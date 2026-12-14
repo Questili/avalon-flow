@@ -433,6 +433,34 @@ def analyze(tree, ax, shot):
         # Local sheet frames cannot be joined to screen-space AX targets.
         targets.clear()
 
+    # UIKit paints the title outside Fabric. A 21 pt title measures about 25 pt high;
+    # the default Home label is only 20.7 pt. Measure the frame, not an inferred font.
+    for bar in ax_nodes:
+        if bar.get("role") != "RNSStackNavigationBar" or "index" not in bar:
+            continue
+        direct = [n for n in ax_nodes if n.get("parentIndex") == bar["index"]
+                  and intersect(box(n.get("rect")), screen)]
+        searches = [n for n in direct if n.get("role") == "UISearchBarTextField" or
+                    (n.get("kind") == "button" and n.get("label") == "Search")]
+        if not searches:
+            continue
+        for n in searches[1:]:
+            find("duplicate-header-search", box(n["rect"]), text=n.get("label"))
+        for n in ax_nodes:
+            if (n.get("parentIndex") != bar["index"] and n.get("hittable") is not False
+                    and n.get("kind") in {"search", "text-field", "textfield"}
+                    and (n.get("label") or "").startswith("Search ")
+                    and intersect(box(n.get("rect")), screen)):
+                find("duplicate-page-search", box(n["rect"]), text=n["label"])
+        labels = [n for n in direct if n.get("role") == "UILabel" and n.get("label")]
+        if labels:
+            # Subtitles (for example, a client count) intentionally use smaller text.
+            title = max(labels, key=lambda n: n["rect"]["height"])
+            height = title["rect"]["height"]
+            if height < 24:
+                find("small-navigation-title", box(title["rect"]), text=title["label"],
+                     evidence=f"Title frame is {height:.1f} pt high; expected at least 24 pt.")
+
     bars, native_text = [], []
     for a in ax_nodes:
         kind = a.get("kind")
