@@ -149,6 +149,7 @@ export const listSectionsShown = Effect.fn("KinShell.listSectionsShown")(functio
       {
         id: def.id,
         name: def.name,
+        team: def.team === true,
         fields: def.fields
           .filter((one) => one.retired !== true)
           .map((one) => ({ key: one.key, type: one.type })),

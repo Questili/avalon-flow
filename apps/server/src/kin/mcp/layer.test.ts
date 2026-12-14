@@ -1432,6 +1432,16 @@ it.effect.each(["enabled", "disabled", "run-now"] as const)(
         const indexBeforeLookup = yield* readIndex;
         assert.isTrue(indexBeforeLookup.startsWith("delegate_task: "));
         assert.include(indexBeforeLookup, "doc_edit: ");
+        for (const name of ["space_shape", "space_catalogue"]) {
+          const line = indexBeforeLookup.split("\n").find((entry) => entry.startsWith(name + ": "));
+          for (const word of ["columns", "sort", "board", "fields"])
+            assert.include(line ?? "", word);
+        }
+        assert.match(indexBeforeLookup, /space_shape: .*built-in.*team/);
+        const shapeSchema = (yield* search("space_shape")).find(
+          (tool) => tool.name === "space_shape",
+        );
+        assert.include(JSON.stringify(shapeSchema?.inputSchema), "addedField");
         assert.notInclude(indexBeforeLookup, "doc_create:");
         assert.notInclude(indexBeforeLookup, "record_create:");
         assert.notInclude(indexBeforeLookup, "records_query:");
