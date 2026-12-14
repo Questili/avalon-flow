@@ -329,7 +329,11 @@ function ProviderAccount(props: {
         <>
           <FieldRow
             key={`${draftId}:callback`}
-            placeholder={m(msg("Final localhost URL"))}
+            placeholder={
+              provider.driver === CLAUDE_DRIVER
+                ? m(msg("Paste the code"))
+                : m(msg("Final localhost URL"))
+            }
             defaultValue=""
             onChange={(text) => setField("callback", text)}
           />

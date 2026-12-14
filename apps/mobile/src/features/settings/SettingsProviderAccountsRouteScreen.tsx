@@ -503,7 +503,10 @@ function ProviderAccount({
           ) : null}
           {showCallback ? (
             <>
-              {field("callback", gt`Final localhost URL`, false)}
+              {/* Claude Code's remote sign-in ends on claude.ai's code page, not a localhost URL. */}
+              {provider.driver === CLAUDE_DRIVER
+                ? field("callback", gt`Paste the code`, true)
+                : field("callback", gt`Final localhost URL`, false)}
               <SettingsActionRow
                 icon="arrow.right"
                 label={gt`Continue`}
