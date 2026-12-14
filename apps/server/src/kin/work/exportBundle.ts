@@ -30,6 +30,7 @@ import type { SecretStoreError } from "../../auth/ServerSecretStore.ts";
 import * as ServerConfig from "../../config.ts";
 import { KinFiles } from "../files/KinFiles.ts";
 import { openStored } from "../files/stored.ts";
+import { checkExportSize } from "./exportSize.ts";
 import { docFileGone } from "./teamView.ts";
 import { KinMemoryChanges } from "../memory/MemoryChanges.ts";
 import * as SecretScan from "../memory/secretScan.ts";
@@ -149,7 +150,8 @@ export const exportLink = Effect.fn("KinExport.link")(function* (
   signer: PayloadSigner<SecretStoreError>,
   input: KinExportLinkInput,
 ) {
-  yield* theOrgOwner(people, input.orgId);
+  const owner = yield* theOrgOwner(people, input.orgId);
+  yield* checkExportSize(input.orgId, owner.personId);
   const sql = yield* SqlClient.SqlClient;
   const [org] = yield* sql<{
     name: string;
@@ -810,37 +812,35 @@ const make = Effect.fn("KinExport.make")(function* (
   const companyFiles = Stream.paginate(0, (after: number) =>
     Effect.gen(function* () {
       const { items, next } = yield* library.exportPage(orgId, actor, after);
-      const entries: Array<ZipEntry<never, never>> = [];
-      for (const { id, path, kind } of items) {
-        if (path === null) {
-          missing.push("Company Files  an item has an invalid path");
-          continue;
-        }
-        const name = `Company Files/${path}`;
-        if (kind === "folder") {
-          entries.push({ name: name + "/", data: Stream.empty });
-          continue;
-        }
-        const data = Stream.unwrap(
-          Effect.gen(function* () {
-            const file = yield* library.bytesFor(orgId, actor, id);
-            const bytes = file === undefined ? undefined : yield* openStored(file);
-            if (bytes === undefined) {
-              missing.push(`${name}  not found on this computer`);
-              return Stream.empty;
-            }
-            return bytes;
-          }),
-        ).pipe(
-          Stream.catch(() => {
+      return [items, next] as const;
+    }),
+  ).pipe(
+    Stream.flatMap(({ id, path, kind, invalidParts }) =>
+      Stream.unwrap(
+        Effect.gen(function* () {
+          if (path === null) {
+            const label = invalidParts
+              ?.map((part) => safeName(part).replace(/^\.{1,2}$/, "untitled"))
+              .join("/");
+            missing.push(`Company Files/${label}  an item has an invalid path`);
+            return Stream.empty;
+          }
+          const name = `Company Files/${path}`;
+          if (kind === "folder") return Stream.make({ name: name + "/", data: Stream.empty });
+          const file = yield* library.bytesFor(orgId, actor, id);
+          const bytes = file === undefined ? undefined : yield* openStored(file);
+          if (bytes === undefined) {
+            missing.push(`${name}  not found on this computer`);
+            return Stream.empty;
+          }
+          const data = Stream.catch(bytes, () => {
             missing.push(`${name}  couldn't be read; the copy here is cut short`);
             return Stream.empty;
-          }),
-        );
-        entries.push({ name, data });
-      }
-      return [entries, next] as const;
-    }),
+          });
+          return Stream.make({ name, data });
+        }),
+      ),
+    ),
   );
   const fileEntries = Stream.suspend(() => Stream.fromIterable(files)).pipe(
     Stream.mapEffect((one) =>
@@ -909,6 +909,7 @@ const make = Effect.fn("KinExport.make")(function* (
     Stream.concat(projectRows),
     Stream.concat(entryRows),
   );
+  const paths = new Set<string>();
   return zipStream(
     Stream.fromIterable<ZipEntry<SqlError.SqlError, never>>([
       { name: "README.txt", data: text(readme) },
@@ -928,6 +929,14 @@ const make = Effect.fn("KinExport.make")(function* (
       Stream.concat(companyFiles),
       // Last: the docs and entries above named the files.
       Stream.concat(fileEntries),
+      Stream.filter(({ name }) => {
+        if (paths.has(name)) {
+          missing.push(`${name}  duplicate path`);
+          return false;
+        }
+        paths.add(name);
+        return true;
+      }),
       Stream.concat(missingEntry),
     ),
     yield* Clock.currentTimeMillis,
@@ -959,5 +968,6 @@ export const exportZip = Effect.fn("KinExport.zip")(function* (
     WHERE p.org_id = ${orgId} AND p.removed_at IS NULL AND ${sql.literal(accessSql("p"))} = 'owner'
     ORDER BY p.access = 'owner' DESC, p.person_id LIMIT 1`;
   if (owner === undefined) return yield* ownerOnly;
+  yield* checkExportSize(orgId, personId);
   return yield* make(orgId, personId, owner.personId);
 }, workFailure);

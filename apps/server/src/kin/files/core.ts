@@ -1652,7 +1652,9 @@ export function build(
       const path = parts.every((part) => typeof checkName(part) === "string")
         ? parts.join("/")
         : null;
-      return [{ id, path, kind: chain.at(-1)!.kind }];
+      return [
+        { id, path, kind: chain.at(-1)!.kind, invalidParts: path === null ? parts : undefined },
+      ];
     });
     return {
       items,

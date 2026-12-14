@@ -723,6 +723,8 @@ export const KinCompanyProfileInput = Schema.Struct({ orgId: KinOrgId });
 export type KinCompanyProfileInput = typeof KinCompanyProfileInput.Type;
 
 /** Where "Download everything" streams the company's zip from; the link's token is the credential. */
+export const KIN_EXPORT_TOO_LARGE =
+  "This export is too large for one file; ask whoever runs the host for a backup.";
 export const KIN_EXPORT_ROUTE = "/api/kin/export";
 /** What that zip holds and leaves out: Settings, the zip's README and the user guide say it in these words. */
 export const KIN_EXPORT_HOLDS =

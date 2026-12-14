@@ -17419,5 +17419,6 @@
   "3411db1623d0eb21": "To nie jest pełna kopia zapasowa. Nie zawiera danych logowania, sesji ani danych bankowych. Szczegóły znajdziesz w README.txt.",
   "f105995dea44bc31": "ZIP zawiera dostępne dla Ciebie czaty i ich załączniki.",
   "b8c70cc9e7bfe696": "Pamięć agentów obejmuje tylko tytuły i podglądy.",
-  "89f0e73b2ae59a16": "ZIP zawiera dostępne dla Ciebie pliki i foldery poza Koszem."
+  "89f0e73b2ae59a16": "ZIP zawiera dostępne dla Ciebie pliki i foldery poza Koszem.",
+  "f5162206cf49628e": "Eksport jest za duży na jeden plik. Poproś administratora serwera o kopię zapasową."
 }

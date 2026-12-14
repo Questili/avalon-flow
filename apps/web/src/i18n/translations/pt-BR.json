@@ -25481,5 +25481,6 @@
   "3411db1623d0eb21": "Não é um backup completo. Credenciais, sessões e dados bancários ficam de fora. Veja README.txt.",
   "f105995dea44bc31": "O ZIP inclui as conversas que você pode ler e seus anexos.",
   "b8c70cc9e7bfe696": "A memória dos agentes inclui apenas títulos e prévias.",
-  "89f0e73b2ae59a16": "O ZIP inclui os arquivos e pastas que você pode abrir, exceto os da lixeira."
+  "89f0e73b2ae59a16": "O ZIP inclui os arquivos e pastas que você pode abrir, exceto os da lixeira.",
+  "f5162206cf49628e": "A exportação é grande demais para um único arquivo; peça um backup a quem administra o servidor."
 }

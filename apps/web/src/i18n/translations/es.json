@@ -25486,5 +25486,6 @@
   "3411db1623d0eb21": "No es una copia de seguridad completa. Se excluyen las credenciales, sesiones y datos bancarios. Consulta README.txt.",
   "f105995dea44bc31": "El ZIP incluye los chats que puedes leer y sus archivos adjuntos.",
   "b8c70cc9e7bfe696": "La memoria de los agentes solo incluye títulos y vistas previas.",
-  "89f0e73b2ae59a16": "El ZIP incluye los archivos y carpetas que puedes abrir, excepto los de la papelera."
+  "89f0e73b2ae59a16": "El ZIP incluye los archivos y carpetas que puedes abrir, excepto los de la papelera.",
+  "f5162206cf49628e": "La exportación es demasiado grande para un solo archivo; pide una copia de seguridad a quien administra el servidor."
 }

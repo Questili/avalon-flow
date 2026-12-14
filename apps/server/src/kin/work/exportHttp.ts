@@ -1,4 +1,9 @@
-import { AuthSessionId, KIN_EXPORT_ROUTE, KinOrgId } from "@t3tools/contracts";
+import {
+  KIN_EXPORT_TOO_LARGE,
+  AuthSessionId,
+  KIN_EXPORT_ROUTE,
+  KinOrgId,
+} from "@t3tools/contracts";
 import * as Context from "effect/Context";
 import * as Effect from "effect/Effect";
 import * as Option from "effect/Option";
@@ -44,9 +49,15 @@ export const layer = HttpRouter.add(
       const people = yield* Context.get(services, KinIdentity).resolve(session.value);
       const owner = yield* theOrgOwner(people, orgId);
       return yield* exportZip(orgId, owner.personId);
-    }).pipe(Effect.provideContext(services), Effect.option);
-    if (Option.isNone(zip)) return refused();
-    const body = zip.value.pipe(
+    }).pipe(Effect.provideContext(services), Effect.result);
+    if (zip._tag === "Failure")
+      return zip.failure.reason === "limit"
+        ? HttpServerResponse.text(KIN_EXPORT_TOO_LARGE, {
+            status: 413,
+            headers: { "cache-control": "no-store" },
+          })
+        : refused();
+    const body = zip.success.pipe(
       Stream.tapError((cause) => Effect.logWarning("Kin export stopped part way.", cause)),
       Stream.provideContext(services),
     );

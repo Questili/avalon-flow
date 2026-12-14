@@ -218,6 +218,8 @@ const unzip = (bytes: Uint8Array) =>
               const parts: Array<Buffer> = [];
               readable.on("data", (part: Buffer) => parts.push(part));
               readable.on("end", () => {
+                if (out.has(entry.fileName))
+                  return reject(new Error("Duplicate ZIP entry: " + entry.fileName));
                 out.set(entry.fileName, Buffer.concat(parts));
                 zip.readEntry();
               });
@@ -266,6 +268,50 @@ const holdings = (orgId: KinOrgId) =>
   });
 
 describe("Download everything", () => {
+  it.effect("refuses oversized ZIPs before issuing a link or starting the stream", () =>
+    Effect.gen(function* () {
+      yield* org(from, "Invented Studio", owner);
+      const sql = yield* SqlClient.SqlClient;
+      const signer = yield* PayloadSigner.fromSecret(new Uint8Array(32).fill(5));
+      const link = () =>
+        exportLink([{ _tag: "person", orgId: from, personId: owner }], "reader", signer, {
+          orgId: from,
+        });
+      const allowed = Effect.gen(function* () {
+        yield* link();
+        assert.isTrue(Option.isSome(yield* Stream.runHead(yield* exportZip(from, owner))));
+      });
+      const refused = Effect.gen(function* () {
+        for (const error of [
+          yield* link().pipe(Effect.flip),
+          yield* exportZip(from, owner).pipe(Effect.flip),
+        ]) {
+          assert.strictEqual(error.reason, "limit");
+          assert.strictEqual(
+            error.message,
+            "This export is too large for one file; ask whoever runs the host for a backup.",
+          );
+        }
+      });
+      const margin = 3.5 * 1024 ** 3;
+      yield* sql`INSERT INTO kin_files (org_id,file_id,serial,kind,parent_id,name,name_key,disk_name,disk_key,
+          bytes,created_at,changed_at,changed_by_kind)
+          VALUES (${from}, 'root', 1, 'folder', NULL, '', '', '', '', NULL, ${NOW}, ${NOW}, 'system'),
+            (${from}, 'big', 2, 'file', 'root', 'Big', 'big', 'Big', 'big', ${margin - 1}, ${NOW}, ${NOW}, 'system')`;
+      yield* allowed;
+      yield* sql`UPDATE kin_files SET bytes = ${margin + 1} WHERE file_id = 'big'`;
+      yield* refused;
+      yield* sql`UPDATE kin_files SET trashed_at = ${NOW} WHERE file_id = 'big'`;
+      yield* sql`WITH RECURSIVE n(x) AS (SELECT 1 UNION ALL SELECT x+1 FROM n WHERE x<59999)
+        INSERT INTO kin_files (org_id,file_id,serial,kind,parent_id,name,name_key,disk_name,disk_key,
+          created_at,changed_at,changed_by_kind)
+          SELECT ${from}, 'id-' || x, 100+x, 'folder', 'root', x, x, x, x, ${NOW}, ${NOW}, 'system' FROM n`;
+      yield* allowed;
+      yield* sql`UPDATE kin_people SET avatar_attachment_id = ${GONE} WHERE person_id = ${owner}`;
+      yield* sql`UPDATE kin_files SET bytes=1, trashed_at=NULL WHERE file_id='big'`;
+      yield* refused;
+    }).pipe(Effect.provide(layer)),
+  );
   it.effect("streams the current Files tree, not the Bin, private mail or another company", () =>
     Effect.gen(function* () {
       yield* org(from, "Invented Studio", owner);
@@ -297,7 +343,7 @@ describe("Download everything", () => {
         [from, "doc", "reports", "Current.txt", "file", data, null],
         [from, "owners", "root", "Owners.txt", "file", data, null],
         [from, "missing", "root", "Missing.txt", "file", null, null],
-        [from, "unsafe", "root", "../unsafe", "file", old, null],
+        [from, "unsafe", "reports", "../unsafe", "file", old, null],
         [from, "bin", "root", "Bin", "folder", null, NOW],
         [from, "child", "bin", CANARY, "file", old, null],
         [from, "deleted", "reports", "Deleted.txt", "file", old, NOW],
@@ -316,8 +362,22 @@ describe("Download everything", () => {
         INSERT INTO kin_files (org_id,file_id,serial,kind,parent_id,name,name_key,disk_name,disk_key,
           created_at,changed_at,changed_by_kind)
           SELECT ${from}, 'id-' || x, 100+x, 'folder', 'root', x, x, x, x, ${NOW}, ${NOW}, 'system' FROM n`;
+      // An item moved into a path that was already written on the first page.
+      const stream = yield* exportZip(from, coOwner);
+      let moved = false;
       const zip = yield* unzip(
-        Buffer.concat(yield* Stream.runCollect(yield* exportZip(from, coOwner))),
+        Buffer.concat(
+          yield* Stream.runCollect(
+            stream.pipe(
+              Stream.tap((chunk) => {
+                if (moved || !Buffer.from(chunk).includes("Company Files/Reports/Current.txt"))
+                  return Effect.void;
+                moved = true;
+                return sql`UPDATE kin_files SET serial = 999 WHERE org_id = ${from} AND file_id = 'doc'`;
+              }),
+            ),
+          ),
+        ),
       );
       for (const folder of ["Reports/", "Reports/Empty/", "201/"])
         assert.isTrue(zip.has("Company Files/" + folder));
@@ -325,6 +385,12 @@ describe("Download everything", () => {
         assert.strictEqual(zip.get("Company Files/" + file)?.toString(), "current copy");
       assert.include(zip.get("MISSING.txt")!.toString(), "Company Files/Missing.txt");
       assert.include(zip.get("MISSING.txt")!.toString(), "an item has an invalid path");
+      assert.include(zip.get("MISSING.txt")!.toString(), "Reports/.. unsafe");
+      assert.include(
+        zip.get("MISSING.txt")!.toString(),
+        "Company Files/Reports/Current.txt  duplicate path",
+      );
+      assert.isFalse(zip.has("Company Files/Missing.txt"));
       assert.isFalse(zip.has("Company Files/Bin/"));
       assert.isFalse(zip.has("Company Files/Reports/Deleted.txt"));
       for (const [path, body] of zip) {
@@ -367,10 +433,15 @@ describe("Download everything", () => {
         mimeType: "image/png",
         sizeBytes: 8,
       };
-      yield* sql`UPDATE kin_messages SET attachments_json = ${JSON.stringify([file, { ...file, id: GONE, name: CANARY }])}
-        WHERE org_id = ${from} AND message_id = 'one2'`;
       yield* sql`INSERT INTO kin_message_attachments VALUES (${ATTACHMENT}, ${from}, 'one', 'one2')`;
       yield* sql`INSERT INTO kin_message_attachments VALUES (${GONE}, ${from}, 'two', 'two2')`;
+      const huge = JSON.stringify([{ ...file, sizeBytes: 4 * 1024 ** 3 }]);
+      yield* sql`UPDATE kin_messages SET attachments_json = ${huge} WHERE message_id = 'one2'`;
+      assert.strictEqual((yield* exportZip(from, coOwner).pipe(Effect.flip)).reason, "limit");
+      yield* sql`UPDATE kin_messages SET attachments_json = ${JSON.stringify([file, { ...file, id: GONE, name: CANARY }])}
+        WHERE message_id = 'one2'`;
+      yield* sql`UPDATE kin_messages SET attachments_json = ${JSON.stringify([{ ...file, id: GONE, sizeBytes: 4 * 1024 ** 3 }])}
+        WHERE message_id = 'two2'`;
       const { attachmentsDir } = yield* ServerConfig.ServerConfig;
       NodeFS.mkdirSync(attachmentsDir, { recursive: true });
       NodeFS.writeFileSync(NodePath.join(attachmentsDir, ATTACHMENT + ".png"), "test png");

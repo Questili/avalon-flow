@@ -25145,5 +25145,6 @@
   "3411db1623d0eb21": "It is not a full backup. Credentials, sessions and bank details stay out. See README.txt for details.",
   "f105995dea44bc31": "The ZIP includes chats you can read and their attachments.",
   "b8c70cc9e7bfe696": "Agent memory includes only titles and previews.",
-  "89f0e73b2ae59a16": "The ZIP includes files and folders you can open, except those in the Bin."
+  "89f0e73b2ae59a16": "The ZIP includes files and folders you can open, except those in the Bin.",
+  "f5162206cf49628e": "This export is too large for one file; ask whoever runs the host for a backup."
 }

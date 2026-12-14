@@ -16336,5 +16336,6 @@
   "3411db1623d0eb21": "Dies ist keine vollständige Sicherung. Zugangsdaten, Sitzungen und Bankdaten bleiben außen vor. Details stehen in README.txt.",
   "f105995dea44bc31": "Die ZIP-Datei enthält Chats, die du lesen kannst, und ihre Anhänge.",
   "b8c70cc9e7bfe696": "Der Agentenspeicher enthält nur Titel und Vorschauen.",
-  "89f0e73b2ae59a16": "Die ZIP-Datei enthält alle Dateien und Ordner, die du öffnen kannst, außer denen im Papierkorb."
+  "89f0e73b2ae59a16": "Die ZIP-Datei enthält alle Dateien und Ordner, die du öffnen kannst, außer denen im Papierkorb.",
+  "f5162206cf49628e": "Dieser Export ist zu groß für eine Datei. Bitte die Person, die den Server betreibt, um eine Sicherung."
 }
