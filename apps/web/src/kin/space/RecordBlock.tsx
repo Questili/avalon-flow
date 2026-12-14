@@ -264,6 +264,7 @@ function FieldEditor(props: {
         taskTitle={props.list === "work" && field.name === "title"}
         placeholder={kit.m(KIN_SPACE_COPY.empty)}
         value={value}
+        date={field.kind === "date"}
         multiline={field.multiline === true}
         onSave={save}
       />
@@ -276,6 +277,7 @@ function TextEditor(props: {
   readonly id: string;
   readonly label: string;
   readonly value: string;
+  readonly date?: boolean;
   readonly multiline?: boolean;
   readonly placeholder?: string;
   readonly taskTitle?: boolean;
@@ -311,6 +313,7 @@ function TextEditor(props: {
     />
   ) : (
     <Input
+      type={props.date ? "date" : "text"}
       unstyled
       className="w-full"
       {...shared}
