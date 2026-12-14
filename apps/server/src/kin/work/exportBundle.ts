@@ -32,6 +32,8 @@ import * as ServerConfig from "../../config.ts";
 import { KinFiles } from "../files/KinFiles.ts";
 import { openStored } from "../files/stored.ts";
 import { checkExportSize } from "./exportSize.ts";
+import { logoFile } from "../gendocs/brand.ts";
+import { CHARACTER_ORIGIN } from "./docs.ts";
 import { docFileGone } from "./teamView.ts";
 import { KinMemoryChanges } from "../memory/MemoryChanges.ts";
 import * as SecretScan from "../memory/secretScan.ts";
@@ -58,6 +60,7 @@ import {
 } from "./registers.ts";
 import { spacesFor, schedulesFor } from "./exportSpaces.ts";
 import { numbersFor, budgetsFor, linksFor, statementsFor } from "./exportFigures.ts";
+import { agentsFor, companyFor } from "./exportCompany.ts";
 import { zipStream, type ZipEntry } from "./zipStream.ts";
 
 /**
@@ -84,6 +87,9 @@ export const EXPORT_READS = [
   "kin_message_attachments",
   "kin_files",
   "kin_file_copies",
+  "kin_leads",
+  "kin_company_profile",
+
   "kin_number_values",
   "kin_money_budgets",
   "kin_record_links",
@@ -372,7 +378,8 @@ const make = Effect.fn("KinExport.make")(function* (
   const pages = (registers: ReadonlyArray<string>, not: boolean) =>
     Stream.paginate("", (after: string) =>
       sql<RecordRow>`${selectRecords} WHERE org_id = ${orgId}
-          AND (r.register_id <> 'docs' OR NOT ${docFileGone(sql)})
+          AND (r.register_id <> 'docs' OR (NOT ${docFileGone(sql)}
+            AND substr(coalesce(r.origin_key,''),1,${CHARACTER_ORIGIN.length}) <> ${CHARACTER_ORIGIN}))
           AND ${not ? sql`register_id NOT IN ${sql.in(registers)}` : sql`register_id IN ${sql.in(registers)}`}
           AND record_id > ${after} ORDER BY record_id LIMIT ${PAGE}`.pipe(
         Effect.map(
@@ -873,6 +880,19 @@ const make = Effect.fn("KinExport.make")(function* (
       );
     }),
   );
+  const company = yield* companyFor(viewer, org?.name ?? "");
+  const companyLogo = Stream.unwrap(
+    Effect.gen(function* () {
+      if (!company.logo || !(yield* chat.attachmentReadable(viewer, company.logo.attachmentId)))
+        return Stream.empty;
+      const file = yield* logoFile(company.logo);
+      if (!file) {
+        missing.push("company/logo  not found or changed");
+        return Stream.empty;
+      }
+      return Stream.make({ name: `company/logo.${file.extension}`, data: Stream.make(file.bytes) });
+    }),
+  );
   const library = yield* KinFiles;
   const actor = { _tag: "person" as const, personId, ownTap: true };
   const companyFiles = Stream.paginate(0, (after: number) =>
@@ -965,7 +985,9 @@ const make = Effect.fn("KinExport.make")(function* (
     "budgets.txt and budgets.jsonl  Spending limits and this month’s spending.",
     "links.txt and links.jsonl  Links between entries you can open.",
     "statements.txt and statements.jsonl  Statement review cards and rows you can see. Recorded transactions are in the entries.",
-    "Not included: private chats and memory you cannot open, agents, connections and their keys, social posts, the Files Bin, settings, project membership, assignments, repeats, doc and entry history, chat pins and promises.",
+    "agents.txt and agents.jsonl  Agents and their current characters as shown on their pages. Character docs are here instead of in docs/.",
+    "company.txt and company.jsonl  Company details without bank information. The current logo is in company/ if you can open it.",
+    "Not included: private chats and memory you cannot open, connections and their keys, social posts, the Files Bin, settings, project membership, assignments, repeats, doc and entry history, chat pins and promises.",
     "",
     `${EXPORT_RECORDS_FILE}  Clients, contacts, projects, every list and its entries with their payments, in the format \`kin import\` reads.`,
     `                   Restore it as the server owner on the computer running Avalon Flow with: kin import --file ${EXPORT_RECORDS_FILE} --apply`,
@@ -1007,6 +1029,9 @@ const make = Effect.fn("KinExport.make")(function* (
       Stream.concat(section("budgets", budgetsFor(viewer))),
       Stream.concat(section("links", linksFor(viewer))),
       Stream.concat(section("statements", statementsFor(viewer))),
+      Stream.concat(section("agents", agentsFor(viewer))),
+      Stream.concat(section("company", Stream.make(company))),
+      Stream.concat(companyLogo),
       Stream.concat(docEntries),
       Stream.concat(companyFiles),
       // Last: the docs and entries above named the files.

@@ -42,6 +42,8 @@ import { makeMigratedSqliteLayer } from "../persistence/migratedSqlite.testkit.t
 import * as KinEventQueue from "../lead/KinEventQueue.ts";
 import * as KinPersistence from "../persistence/KinPersistence.ts";
 import { EXPORT_READS, exportLink, exportZip, readExportToken } from "./exportBundle.ts";
+import { sha256Hex } from "../shortHash.ts";
+import { newCompanyProfileJson } from "./companyProfile.ts";
 import * as KinImport from "./KinImport.ts";
 import * as KinRecords from "./KinRecords.ts";
 
@@ -621,6 +623,96 @@ describe("Download everything", () => {
       }
     }).pipe(Effect.provide(layer)),
   );
+  it.effect(
+    "exports only agents in the viewer’s list, their characters and non-bank company details",
+    () =>
+      Effect.gen(function* () {
+        yield* org(from, "Invented Studio", owner);
+        yield* org(into, "Other Company", ownerInto);
+        const sql = yield* SqlClient.SqlClient;
+        yield* sql`INSERT INTO kin_people (person_id, org_id, handle, display_name, created_at, access)
+        VALUES (${member}, ${from}, 'mate', 'Teammate', ${at}, 'member')`;
+        const profile = JSON.parse(yield* newCompanyProfileJson);
+        const { attachmentsDir } = yield* ServerConfig.ServerConfig;
+        const logoBytes = Buffer.from(
+          '<svg xmlns="http://www.w3.org/2000/svg" width="1" height="1"></svg>',
+        );
+        const attachmentId = ATTACHMENT.replace("-png", "-svg");
+        NodeFS.mkdirSync(attachmentsDir, { recursive: true });
+        NodeFS.writeFileSync(NodePath.join(attachmentsDir, attachmentId + ".svg"), logoBytes);
+        const logo = {
+          attachmentId,
+          name: "studio.svg",
+          mimeType: "image/svg+xml",
+          bytes: logoBytes.length,
+          width: 1,
+          height: 1,
+          sha256: sha256Hex(logoBytes),
+        };
+        for (const [company, reader, name] of [
+          [from, owner, "Invented Trading"],
+          [into, ownerInto, CANARY],
+        ] as const) {
+          yield* sql`INSERT INTO kin_company_profile (org_id,profile_json,rev,updated_at,updated_by_kind,updated_by_id)
+          VALUES (${company},${JSON.stringify({ ...profile, logo, legalName: name, address: "18 Example Road", bank: { ...profile.bank, accountNumber: "00112233445566" } })},1,${NOW},'person',${reader})`;
+        }
+        yield* sql`INSERT INTO kin_registers (org_id, register_id, name, key_prefix, built_in,created_at)
+        VALUES (${from}, 'docs', 'Docs', 'D', 1, ${NOW})`;
+        for (const [agent, key, reader, name, body] of [
+          ["ada", "D-1", owner, "Ada", "Keep explanations short."],
+          ["other", "D-2", member, "Hidden agent", CANARY],
+          ["unsafe", "D-3", owner, "Unsafe agent", "ghp_" + "X".repeat(36)],
+        ] as const) {
+          yield* sql`INSERT INTO kin_agents (agent_id, org_id, display_name, role, owner_person_id, created_at)
+          VALUES (${agent}, ${from}, ${name}, 'lead', ${reader}, ${at})`;
+          yield* sql`INSERT INTO kin_chats(chat_id,org_id,kind,direct_key,last_seq,created_at)
+          VALUES (${agent},${from},'direct',${reader + ":" + agent},0,${at})`;
+          yield* sql`INSERT INTO kin_leads(agent_id,org_id,name,domain,charter,level_since,models_json,worker_projects_json,owner_chat_id)
+          VALUES (${agent},${from},${name},'engineering','Help the studio.',0,'{"instanceId":"claudeAgent","model":"invented"}','[]',${agent})`;
+          yield* sql`INSERT INTO kin_records (org_id, record_id, key, title, register_id, owner_kind,owner_id,created_by_kind,origin_key,created_at,updated_at,confirmed)
+          VALUES (${from},${agent},${key},${name},'docs','person',${reader},'system',${"kin-character:" + agent},${NOW},${NOW},1)`;
+          yield* sql`INSERT INTO kin_doc_versions (org_id, record_id, version, body, title, kind,
+          summary, operations_json, actor_kind, via, origin_key, created_at)
+          VALUES (${from},${agent},1,${body},${name},'created','','[]','person','rpc',${agent},${NOW})`;
+        }
+        const zip = yield* unzip(
+          Buffer.concat(yield* Stream.runCollect(yield* exportZip(from, owner))),
+        );
+        assert.deepStrictEqual(zip.get("company/logo.svg"), logoBytes);
+        for (const ext of ["jsonl", "txt"]) {
+          const agents = zip.get("agents." + ext)!.toString();
+          assert.include(agents, "Ada");
+          assert.include(agents, "Keep explanations short.");
+          assert.include(agents, "Help the studio.");
+          assert.notInclude(agents, "Unsafe agent");
+          assert.notInclude(agents, "Hidden agent");
+          const company = zip.get("company." + ext)!.toString();
+          assert.include(company, "Invented Trading");
+          assert.include(company, "18 Example Road");
+        }
+        for (const [, body] of zip) {
+          assert.notInclude(body.toString(), CANARY);
+          assert.notInclude(body.toString(), "ghp_");
+          assert.notInclude(body.toString(), "00112233445566");
+        }
+        assert.include(
+          zip.get("MISSING.txt")!.toString(),
+          "agents  an item did not pass the secret check",
+        );
+        NodeFS.writeFileSync(
+          NodePath.join(attachmentsDir, attachmentId + ".svg"),
+          "<svg>changed</svg>",
+        );
+        const changed = yield* unzip(
+          Buffer.concat(yield* Stream.runCollect(yield* exportZip(from, owner))),
+        );
+        assert.isFalse(changed.has("company/logo.svg"));
+        assert.include(
+          changed.get("MISSING.txt")!.toString(),
+          "company/logo  not found or changed",
+        );
+      }).pipe(Effect.provide(layer)),
+  );
   it.effect("downloads only readable chat history, with the files of those messages", () =>
     Effect.gen(function* () {
       yield* org(from, "Invented Studio", owner);
@@ -976,6 +1068,10 @@ ${body}`;
           "links.txt",
           "statements.jsonl",
           "statements.txt",
+          "agents.jsonl",
+          "agents.txt",
+          "company.jsonl",
+          "company.txt",
 
           "docs/D-1 Brand guide.md",
           `docs/D-1/${ATTACHMENT}.png`,
@@ -1068,6 +1164,9 @@ ${body}`;
         "kin_message_attachments",
         "kin_files",
         "kin_file_copies",
+        "kin_leads",
+        "kin_company_profile",
+
         "kin_number_values",
         "kin_money_budgets",
         "kin_record_links",
