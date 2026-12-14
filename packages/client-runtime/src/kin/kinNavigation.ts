@@ -404,6 +404,7 @@ export type KinPhoneSettingsRow =
   | "appearance"
   | "team"
   | "agents"
+  | "aiAccounts"
   | "rules"
   | "memory"
   | "company"
@@ -424,6 +425,8 @@ export type KinPhoneSettingsRow =
 export function kinPhoneSettingsRows(input: {
   readonly ownerLevel: boolean;
   readonly rules?: boolean;
+  /** Whether this session may sign the host's AI accounts in or out (`providers:manage`). */
+  readonly aiAccounts?: boolean;
 }): {
   readonly you: ReadonlyArray<KinPhoneSettingsRow>;
   readonly company: ReadonlyArray<KinPhoneSettingsRow>;
@@ -434,6 +437,7 @@ export function kinPhoneSettingsRows(input: {
       ? [
           "team",
           "agents",
+          ...(input.aiAccounts === true ? (["aiAccounts"] as const) : []),
           ...(input.rules === true ? (["rules"] as const) : []),
           "memory",
           "company",

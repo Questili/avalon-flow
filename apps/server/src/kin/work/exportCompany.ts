@@ -51,8 +51,8 @@ export const companyFor = Effect.fn("KinExport.company")(function* (
   };
   const text = [
     name,
-    legalName,
-    tradeName,
+    legalName !== name && legalName,
+    tradeName !== name && tradeName,
     address,
     country,
     `Home currency: ${homeCurrency}`,

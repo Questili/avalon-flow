@@ -107,6 +107,7 @@ export const KinPeopleCreateInviteInput = Schema.Struct({
 });
 export type KinPeopleCreateInviteInput = typeof KinPeopleCreateInviteInput.Type;
 export const KinPeopleCreateInviteResult = Schema.Struct({
+  companyName: Schema.optional(KinTrimmedText),
   inviteId: KinInviteId,
   // Shown once, to the owner who created the invite. Never stored or logged.
   secret: TrimmedNonEmptyString,
@@ -428,7 +429,10 @@ export const KinAppScheme = Schema.String.check(Schema.isPattern(/^[a-z][a-z0-9+
  * a phone's browser opens. The web build is shared with T3 Code, so only the host knows it.
  */
 export const KIN_INVITE_APP_ROUTE = "/api/kin/invites/app";
-export const KinInviteAppResult = Schema.Struct({ appScheme: KinAppScheme });
+export const KinInviteAppResult = Schema.Struct({
+  appScheme: KinAppScheme,
+  companyName: Schema.optional(KinTrimmedText),
+});
 export type KinInviteAppResult = typeof KinInviteAppResult.Type;
 
 export const KIN_PEOPLE_WS_METHODS = {

@@ -451,6 +451,7 @@ const make = Effect.gen(function* () {
         orgName: lead.orgName,
         name: lead.name,
       }).pipe(
+        Effect.provideService(SqlClient.SqlClient, sql),
         Effect.matchEffect({
           onSuccess: () => Effect.sync(() => projectReady.add(key)),
           onFailure: (cause) =>

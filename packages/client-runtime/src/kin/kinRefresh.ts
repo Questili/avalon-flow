@@ -182,21 +182,22 @@ export function noteKinDirectoryOrgs(
 }
 
 /**
- * A read across the directory's orgs: a move of `topic` in any org it last named, or a new session
+ * A read across the directory's orgs: a move of any watched topic, or a new session
  * on a host that can't resume,
  * so an agent made or a person renamed on another device has its name here. Orgs being noted move
  * nothing.
  */
 export function createKinDirectoryTrigger<R, ER>(
   runtime: Atom.AtomRuntime<EnvironmentRegistry.EnvironmentRegistry | R, ER>,
-  topic: KinRefreshTopic = "leads",
+  ...topics: ReadonlyArray<KinRefreshTopic>
 ) {
   const triggers = createKinRefreshTriggers(runtime);
   return ({ environmentId }: { readonly environmentId: EnvironmentId }) =>
     Atom.make((get) => {
       let moved = 0;
       for (const orgId of get(kinDirectoryOrgsAtom(environmentId)))
-        moved += get(triggers.moves(topic)({ environmentId, input: { orgId } }));
+        for (const topic of topics)
+          moved += get(triggers.moves(topic)({ environmentId, input: { orgId } }));
       return `${get(triggers.unresumed(environmentId))}:${moved}`;
     });
 }
