@@ -1,6 +1,10 @@
 import { kinSpaceParentField } from "@t3tools/client-runtime/kin/kinSpaceRecordActions";
 import { KIN_RETRY, kinFailureText } from "@t3tools/client-runtime/kin/kinAnswers";
-import { KIN_SPACE_COPY, kinSpaceBlockTitle } from "@t3tools/client-runtime/kin/kinSpace";
+import {
+  KIN_SPACE_COPY,
+  kinSpaceBlockTitle,
+  kinSpaceEmptyLine,
+} from "@t3tools/client-runtime/kin/kinSpace";
 import {
   kinSpaceCalendarField,
   kinSpaceDrawnLayout,
@@ -420,7 +424,14 @@ function Rows({
       ) : rows.length === 0 ? (
         <View className="px-4 py-3">
           <Text textRole="footnote" className="text-foreground-muted">
-            {kit.m(KIN_SPACE_COPY.nothing)}
+            {kit.m(
+              kinSpaceEmptyLine(
+                kit.view.space,
+                block.id,
+                kit.owner !== null ||
+                  kinSpaceFocusFor(focus?.focus, block.source.list) !== undefined,
+              ),
+            )}
           </Text>
         </View>
       ) : null}
