@@ -1,7 +1,9 @@
 import { CommandId, type KinAgentId, type KinOrgId, ProjectId } from "@t3tools/contracts";
 import * as Effect from "effect/Effect";
+import * as Option from "effect/Option";
 import * as SqlClient from "effect/sql/SqlClient";
 
+import type { Memory } from "../memory/Memory.ts";
 import { savedCompanyName } from "../work/companyProfile.ts";
 import * as ProjectService from "../../project/ProjectService.ts";
 
@@ -47,6 +49,17 @@ export const bootstrapLeadProject = Effect.fn("Kin.bootstrapLeadProject")(functi
     workspaceRoot: input.workspaceRoot,
     title: `Avalon Flow · ${company ?? input.orgName} · ${input.name}`,
   });
+});
+
+export const ensureLeadProject = Effect.fn("Kin.ensureLeadProject")(function* (
+  projects: ProjectService.ProjectService["Service"],
+  memory: Memory["Service"],
+  input: Omit<Parameters<typeof bootstrapLeadProject>[1], "workspaceRoot">,
+) {
+  const { orgId, agentId } = input;
+  if (Option.isSome(yield* projects.getById(leadProjectId(orgId, agentId)))) return;
+  const { read } = yield* memory.prepareWakeup(orgId, undefined, { lead: agentId });
+  yield* bootstrapLeadProject(projects, { ...input, workspaceRoot: read });
 });
 
 /** Archives, once, the projects Kin made before it archived new ones: only ids its rows prove. */

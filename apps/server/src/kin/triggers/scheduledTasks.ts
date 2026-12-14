@@ -31,7 +31,7 @@ import * as KinHandler from "../handler/KinHandler.ts";
 import { scheduleLead, sourceOf } from "../handler/kinds/nativeTask.ts";
 import { armed, cardState, isScheduledTask, scheduledTaskWidgetId } from "../handler/kinds/task.ts";
 import * as LeadDelivery from "../lead/LeadDelivery.ts";
-import { bootstrapLeadProject, leadProjectId } from "../lead/leadProject.ts";
+import { ensureLeadProject } from "../lead/leadProject.ts";
 import { CHIEF_OF_STAFF_DOMAIN, liveLead } from "../lead/orgLeads.ts";
 import * as Memory from "../memory/Memory.ts";
 import * as MemoryCache from "../memory/MemoryCache.ts";
@@ -445,22 +445,13 @@ const make = Effect.gen(function* () {
       if (projectReady.has(key) || now - (projectFailedAt.get(key) ?? -Infinity) < 10 * 60_000)
         continue;
       const agentId = KinAgentId.make(lead.agentId);
-      yield* projects.getById(leadProjectId(orgId, agentId)).pipe(
-        Effect.flatMap((found) =>
-          Option.isSome(found)
-            ? Effect.void
-            : memory.prepareWakeup(orgId, undefined, { lead: agentId }).pipe(
-                Effect.flatMap((pinned) =>
-                  bootstrapLeadProject(projects, {
-                    orgId,
-                    agentId,
-                    workspaceRoot: pinned.read,
-                    orgName: lead.orgName,
-                    name: lead.name,
-                  }).pipe(Effect.provideService(SqlClient.SqlClient, sql)),
-                ),
-              ),
-        ),
+      yield* ensureLeadProject(projects, memory, {
+        orgId,
+        agentId,
+        orgName: lead.orgName,
+        name: lead.name,
+      }).pipe(
+        Effect.provideService(SqlClient.SqlClient, sql),
         Effect.matchEffect({
           onSuccess: () => Effect.sync(() => projectReady.add(key)),
           onFailure: (cause) =>

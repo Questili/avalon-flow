@@ -2248,6 +2248,50 @@ describe("KinPulse", () => {
     }).pipe(Effect.provide(chatLayer)),
   );
 
+  it.effect("document and next-step wakes wait ten minutes from creation or the last edit", () =>
+    Effect.gen(function* () {
+      yield* salesDay;
+      const sql = yield* SqlClient.SqlClient;
+      yield* sql`INSERT INTO kin_registers (org_id, register_id, name, key_prefix, built_in, created_at)
+        VALUES (${orgId}, 'deals', 'deals', 'DL', 1, 0)`;
+      yield* sql`UPDATE kin_people SET sees_money = 0 WHERE person_id = ${mate}`;
+      yield* sql`UPDATE kin_records SET owner_kind = 'person', owner_id = ${mate}
+        WHERE record_id = 'r-C-1'`;
+      const held = { ownerKind: "person", ownerId: mate } as const;
+      const dueAt = NOON_LA + HOUR;
+      for (const n of [41, 42, 43]) {
+        const createdAt = n === 41 ? NOON_LA : NOON_LA - DAY;
+        yield* insert({ id: `W-${n}`, ...held, dueAt, createdAt, amount: 649300 });
+        yield* insert({
+          id: `DL-${n}`,
+          list: "deals",
+          ...held,
+          partyId: "r-C-1",
+          createdAt,
+          fields: '{"stage":"new","value":{"minor":649300,"currency":"EUR"}}',
+        });
+      }
+      yield* sql`UPDATE kin_records SET updated_at = ${NOON_LA} WHERE key IN ('W-42','DL-42')`;
+      const drafted = Effect.fn("test.drafted")(function* (minutes: number) {
+        const at = NOON_LA + minutes * MINUTE;
+        yield* TestClock.setTime(at);
+        return (yield* KinPulse.tick(orgId, at)).drafted
+          .map(({ key }) => key.split(":")[1]!)
+          .filter((key) => /^(?:DL|W)-4[1-3]$/.test(key))
+          .toSorted();
+      });
+      assert.deepStrictEqual(yield* drafted(0), ["DL-43", "W-43"]);
+      const step = (yield* draftEvents).find((event) => event.factKeys[0]?.includes(":DL-43:"));
+      const note = yield* draftWakeText(orgId, step!);
+      assert.include(note!.text, "Leave out fields they cannot see");
+      assert.notMatch(JSON.stringify(note), /price|amount|649300/i);
+      yield* sql`UPDATE kin_records SET state = 'done' WHERE key = 'DL-42'`;
+      assert.deepStrictEqual(yield* drafted(9), []);
+      assert.deepStrictEqual(yield* drafted(10), ["DL-41", "W-41", "W-42"]);
+      assert.deepStrictEqual(yield* drafted(11), []);
+    }).pipe(Effect.provide(chatLayer)),
+  );
+
   it.effect("a due task with no client gets a document head start, and none once one exists", () =>
     Effect.gen(function* () {
       yield* seed;
@@ -2255,6 +2299,8 @@ describe("KinPulse", () => {
       const sql = yield* SqlClient.SqlClient;
       const at = B + 3 * DAY + 12 * HOUR;
       yield* TestClock.setTime(at);
+      yield* sql`UPDATE kin_records SET amount_minor = 649300, currency = 'EUR' WHERE key = 'W-8'`;
+      yield* sql`UPDATE kin_people SET sees_money = 0 WHERE person_id = ${mate}`;
       const late = `task_late:W-8:due=${B + 2 * DAY}`;
       // Files is everyone's: a doc is started for her, whatever her switches.
       assert.deepInclude((yield* KinPulse.tick(orgId, at)).drafted, {
@@ -2265,6 +2311,8 @@ describe("KinPulse", () => {
       assert.strictEqual(made?.agentId, chief);
       const read = yield* draftWakeText(orgId, made!);
       assert.strictEqual(read?.text, DRAFT_DOCUMENT("Meera"));
+      assert.include(read!.text, "Leave out fields they cannot see");
+      assert.notMatch(JSON.stringify(read), /price|amount|649300|gap they must fill/i);
       assert.deepStrictEqual(read?.data, { task: "W-8", title: "Invented W-8", late: true });
       // A doc linked to it that she can't open (labelled) is no first piece of hers: the next day
       // still wakes.

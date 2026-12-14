@@ -408,7 +408,7 @@ const attachments = {
   type: "array",
   items: { type: "string" },
   description:
-    "Avalon Flow's own files to attach, by key: an invoice, quote, receipt or credit note entry (its latest PDF) or a doc key.",
+    "Avalon Flow's own files to attach, by key: an invoice, quote, receipt or credit note entry (its latest PDF) or a doc key. A file in Files goes by its id (F-…) from files_list.",
 };
 const listed = (
   annotations: typeof read,

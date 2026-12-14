@@ -91,7 +91,7 @@ export const KinDocsToolkit = turnEventToolkit(
   }).annotate(McpSchema.EnabledWhen, enabled),
   Tool.make("docs_search", {
     ...shared,
-    description: `Search docs, Work entries, clients, contacts, projects and deals by words (a deal also by its key), best match first; a doc hit names its section. Find a doc before writing a new one. Read-only. sensitiveRows marks confidential hits: keep them out of task briefs, pull requests and chats others read.`,
+    description: `Search docs, tasks, clients, contacts, projects and deals by words (a deal also by its key), best match first; a doc hit names its section. Find a doc before writing a new one. Read-only. sensitiveRows marks confidential hits: keep them out of task briefs, pull requests and chats others read.`,
     parameters: Docs.SearchInput,
     success: SearchResult,
   }).annotate(McpSchema.EnabledWhen, enabled),

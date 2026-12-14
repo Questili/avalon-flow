@@ -8865,7 +8865,6 @@
   "c26bc34c8856a764": "Det här visar data du inte kan se, så det förblir tomt.",
   "558bd7dc2a87b241": "Affärer är avstängda för det här företaget.",
   "13d0e8cd2e9dbb80": "Det här utrymmet är inte öppet för dig",
-  "bc85f8ac74fbe2e7": "Be ägaren eller en delägare att slå på Kunder åt dig.",
   "7492fd301af0b2f8": "Dra ett kort till en annan kolumn, eller tryck Skift och en piltangent, för att flytta det.",
   "d453bcb723e74fdf": "Uppdatera Avalon Flow för att se den här delen.",
   "c0efcb6ab9159a8f": "Den här finns inte i det här utrymmet.",
@@ -16136,5 +16135,12 @@
   "4578ce2d4b0125f2": ["Rad ", ["line"], ": Vad betyder ”", ["source"], "”?"],
   "c9e73baf5e2bf1f0": "Vilket decimaltecken används i filen?",
   "eac2e00be9db834a": "Valet gäller alla affärsbelopp i filen som kan tolkas på två sätt.",
-  "6a468bcefa6d9254": "Välj ett befintligt företag för att fylla i det som saknas utan att ersätta dina uppgifter."
+  "6a468bcefa6d9254": "Välj ett befintligt företag för att fylla i det som saknas utan att ersätta dina uppgifter.",
+  "f15e3f36701a377a": "Zip-filen innehåller kunder, kontakter, projekt, listor, poster, betalningar, kommentarer, kontakthistorik, aktuella dokument och deras filer.",
+  "7d065307dfdafea8": "Även teammedlemmar, roller och behörigheter ingår.",
+  "8281ad7cdd8ba5b8": "Importen återställer kunder, kontakter, projekt och poster. Spara övriga filer som referens.",
+  "3411db1623d0eb21": "Det är ingen fullständig säkerhetskopia. Inloggningsuppgifter, sessioner och bankuppgifter ingår inte. Se README.txt för mer information.",
+  "f11a59986a7e0239": "Du får också chattar, bilagor, filer och mappar som du kan öppna, utom det som ligger i papperskorgen.",
+  "767ab4e7c2056589": "Från företagets minne ingår bara rubriker och förhandsvisningar.",
+  "f5162206cf49628e": "Exporten är för stor för en enda fil. Be den som sköter servern om en säkerhetskopia."
 }

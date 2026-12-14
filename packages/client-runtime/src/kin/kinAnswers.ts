@@ -1,4 +1,8 @@
-import { EnvironmentAuthorizationError, KinChatError } from "@t3tools/contracts";
+import {
+  EnvironmentAuthorizationError,
+  KinChatError,
+  KIN_EXPORT_TOO_LARGE,
+} from "@t3tools/contracts";
 import * as Cause from "effect/Cause";
 import * as Schema from "effect/Schema";
 import { mFallback, msg, type M } from "gt-i18n";
@@ -108,6 +112,14 @@ export function kinFailure(
       retry: true,
     };
   const said = error.message.trim();
+  if (error.reason === "limit" && said === KIN_EXPORT_TOO_LARGE)
+    return {
+      kind: "invalid",
+      text: resolve(
+        msg("This export is too large for one file; ask whoever runs the host for a backup."),
+      ),
+      retry: false,
+    };
   const own =
     kinPersonWords(said) || (error.reason === "invalid_state" && kinWonConflictName(said))
       ? said

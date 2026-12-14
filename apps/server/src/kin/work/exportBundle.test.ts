@@ -1,12 +1,22 @@
+import { scopesNamed } from "../access/KinScopes.testkit.ts";
 // Loaded first: the chat and trigger modules import each other.
-import "../chat/KinChatService.ts";
+import * as Chat from "../chat/KinChatService.ts";
+import * as Hub from "../chat/KinChatHub.ts";
+import * as Repository from "../chat/KinChatRepository.ts";
 // oxlint-disable effecttsgo/node-builtin-import -- the test writes a doc's file where the host keeps attachments.
 import * as NodeFS from "node:fs";
 import * as NodePath from "node:path";
 import * as NodeCrypto from "@effect/platform-node/NodeCrypto";
 import * as NodeServices from "@effect/platform-node/NodeServices";
 import { assert, describe, it } from "@effect/vitest";
-import { KIN_EXPORT_HOLDS, KIN_EXPORT_LEAVES, KinOrgId, KinPersonId } from "@t3tools/contracts";
+import {
+  KIN_SCOPE_COMPANY,
+  kinPrivateScopeId,
+  KIN_EXPORT_HOLDS,
+  KIN_EXPORT_LEAVES,
+  KinOrgId,
+  KinPersonId,
+} from "@t3tools/contracts";
 import * as ConfigProvider from "effect/ConfigProvider";
 import * as Effect from "effect/Effect";
 import * as Layer from "effect/Layer";
@@ -17,6 +27,16 @@ import * as Yauzl from "yauzl";
 
 import * as Option from "effect/Option";
 import * as PayloadSigner from "../../auth/PayloadSigner.ts";
+import { KinIdentity, KinIdentityConfig } from "../chat/KinIdentity.ts";
+import * as Scheduled from "../scheduled/KinScheduled.ts";
+import * as MemoryChanges from "../memory/MemoryChanges.ts";
+import * as MemoryConfig from "../memory/MemoryConfig.ts";
+import * as Memory from "../memory/Memory.ts";
+import * as ScopedMarkdownMemory from "../storage/ScopedMarkdownMemory.ts";
+import * as ScopedMemoryStore from "../storage/ScopedMemoryStore.ts";
+import * as Files from "../files/KinFiles.ts";
+import { blobCopyId } from "../files/stored.ts";
+import * as Blobs from "../storage/BlobStore.ts";
 import * as ServerConfig from "../../config.ts";
 import { makeMigratedSqliteLayer } from "../persistence/migratedSqlite.testkit.ts";
 import * as KinEventQueue from "../lead/KinEventQueue.ts";
@@ -26,9 +46,9 @@ import * as KinImport from "./KinImport.ts";
 import * as KinRecords from "./KinRecords.ts";
 
 // Invented companies, people, amounts and secrets only.
-const from = KinOrgId.make("org-from");
+const from = KinOrgId.make("kin-default");
 const into = KinOrgId.make("org-into");
-const owner = KinPersonId.make("owner-from");
+const owner = KinPersonId.make("kin-default-owner");
 const ownerInto = KinPersonId.make("owner-into");
 const coOwner = KinPersonId.make("coowner-from");
 const member = KinPersonId.make("member-from");
@@ -40,10 +60,22 @@ const GONE = "kin-chat-docs-00000000-0000-4000-8000-000000000002-png";
 const UNREADABLE = "kin-chat-docs-00000000-0000-4000-8000-000000000003-png";
 
 const layer = KinImport.layer.pipe(
-  Layer.provideMerge(KinRecords.layer),
+  Layer.provideMerge(Layer.merge(KinRecords.layer, Scheduled.layer)),
+  Layer.provideMerge(MemoryChanges.layer),
+  Layer.provideMerge(KinIdentity.layer),
+  Layer.provideMerge(KinIdentityConfig.layer),
+  Layer.provideMerge(Files.layer),
+  Layer.provideMerge(Memory.layer),
+  Layer.provideMerge(MemoryConfig.layer([{ orgId: from, repoUrl: "local" }])),
+  Layer.provideMerge(ScopedMemoryStore.layer),
+  Layer.provideMerge(ScopedMarkdownMemory.layer),
+  Layer.provideMerge(Chat.layer),
+  Layer.provideMerge(Hub.layer),
+  Layer.provideMerge(Repository.layer),
   Layer.provideMerge(KinEventQueue.layer),
   Layer.provideMerge(KinPersistence.layer),
   Layer.provideMerge(makeMigratedSqliteLayer()),
+  Layer.provideMerge(Blobs.hostLayer),
   Layer.provideMerge(ServerConfig.layerTest(process.cwd(), { prefix: "kin-export-" })),
   Layer.provideMerge(NodeServices.layer),
   Layer.provideMerge(NodeCrypto.layer),
@@ -53,12 +85,24 @@ const layer = KinImport.layer.pipe(
 const org = (orgId: KinOrgId, name: string, personId: KinPersonId) =>
   Effect.gen(function* () {
     const sql = yield* SqlClient.SqlClient;
-    yield* sql`INSERT INTO kin_orgs VALUES (${orgId}, ${name}, ${at})`;
+    if (orgId === from) {
+      const memory = yield* Memory.Memory;
+      yield* (yield* MemoryChanges.KinMemoryChanges).attachWriter({
+        items: (company) => memory.items(company),
+        undo: () => Effect.die("read only"),
+        retire: () => Effect.die("read only"),
+        restore: () => Effect.die("read only"),
+        relabel: () => Effect.die("read only"),
+        recordDecision: () => Effect.die("read only"),
+      });
+    }
+    yield* sql`INSERT INTO kin_orgs VALUES (${orgId}, ${name}, ${at})
+      ON CONFLICT (org_id) DO UPDATE SET name = excluded.name`;
     yield* sql`INSERT INTO kin_trigger_settings (org_id, time_zone, morning_brief, evening_summary,
         dream, full_rebuild_weekday, owner_check_weekday, owner_check, quiet_hours_json)
       VALUES (${orgId}, 'Asia/Kolkata', '08:00', '18:00', '02:00', 0, 1, '09:00', '[]')`;
     yield* sql`INSERT INTO kin_people (person_id, org_id, handle, display_name, created_at, access)
-      VALUES (${personId}, ${orgId}, ${`h-${personId}`}, 'Owner', ${at}, 'owner')`;
+      VALUES (${personId}, ${orgId}, ${`h-${personId}`}, 'Owner', ${at}, 'owner') ON CONFLICT (person_id) DO NOTHING`;
   });
 
 const header = {
@@ -176,6 +220,8 @@ const unzip = (bytes: Uint8Array) =>
               const parts: Array<Buffer> = [];
               readable.on("data", (part: Buffer) => parts.push(part));
               readable.on("end", () => {
+                if (out.has(entry.fileName))
+                  return reject(new Error("Duplicate ZIP entry: " + entry.fileName));
                 out.set(entry.fileName, Buffer.concat(parts));
                 zip.readEntry();
               });
@@ -224,6 +270,545 @@ const holdings = (orgId: KinOrgId) =>
   });
 
 describe("Download everything", () => {
+  it.effect("refuses oversized ZIPs before issuing a link or starting the stream", () =>
+    Effect.gen(function* () {
+      yield* org(from, "Invented Studio", owner);
+      const sql = yield* SqlClient.SqlClient;
+      const signer = yield* PayloadSigner.fromSecret(new Uint8Array(32).fill(5));
+      const link = () =>
+        exportLink([{ _tag: "person", orgId: from, personId: owner }], "reader", signer, {
+          orgId: from,
+        });
+      const allowed = Effect.gen(function* () {
+        yield* link();
+        assert.isTrue(Option.isSome(yield* Stream.runHead(yield* exportZip(from, owner))));
+      });
+      const refused = Effect.gen(function* () {
+        for (const error of [
+          yield* link().pipe(Effect.flip),
+          yield* exportZip(from, owner).pipe(Effect.flip),
+        ]) {
+          assert.strictEqual(error.reason, "limit");
+          assert.strictEqual(
+            error.message,
+            "This export is too large for one file; ask whoever runs the host for a backup.",
+          );
+        }
+      });
+      const margin = 3.5 * 1024 ** 3;
+      yield* sql`INSERT INTO kin_files (org_id,file_id,serial,kind,parent_id,name,name_key,disk_name,disk_key,
+          bytes,created_at,changed_at,changed_by_kind)
+          VALUES (${from}, 'root', 1, 'folder', NULL, '', '', '', '', NULL, ${NOW}, ${NOW}, 'system'),
+            (${from}, 'big', 2, 'file', 'root', 'Big', 'big', 'Big', 'big', ${margin - 1}, ${NOW}, ${NOW}, 'system')`;
+      yield* allowed;
+      yield* sql`UPDATE kin_files SET bytes = ${margin + 1} WHERE file_id = 'big'`;
+      yield* refused;
+      yield* sql`UPDATE kin_files SET trashed_at = ${NOW} WHERE file_id = 'big'`;
+      yield* sql`WITH RECURSIVE n(x) AS (SELECT 1 UNION ALL SELECT x+1 FROM n WHERE x<59999)
+        INSERT INTO kin_files (org_id,file_id,serial,kind,parent_id,name,name_key,disk_name,disk_key,
+          created_at,changed_at,changed_by_kind)
+          SELECT ${from}, 'id-' || x, 100+x, 'folder', 'root', x, x, x, x, ${NOW}, ${NOW}, 'system' FROM n`;
+      yield* allowed;
+      yield* sql`UPDATE kin_people SET avatar_attachment_id = ${GONE} WHERE person_id = ${owner}`;
+      yield* sql`UPDATE kin_files SET bytes=1, trashed_at=NULL WHERE file_id='big'`;
+      yield* refused;
+    }).pipe(Effect.provide(layer)),
+  );
+  it.effect("streams the current Files tree, not the Bin, private mail or another company", () =>
+    Effect.gen(function* () {
+      yield* org(from, "Invented Studio", owner);
+      yield* org(into, "Elsewhere", ownerInto);
+      const sql = yield* SqlClient.SqlClient;
+      const blobs = yield* Blobs.BlobStore;
+      const data = yield* blobs.put(new TextEncoder().encode("current copy"));
+      const old = yield* blobs.put(new TextEncoder().encode(CANARY));
+      yield* sql`INSERT INTO kin_people (person_id, org_id, handle, display_name, created_at, access)
+        VALUES (${coOwner}, ${from}, 'co', 'Meera', ${at}, 'co_owner'),
+          (${member}, ${from}, 'member', 'Zoya', ${at}, 'member')`;
+      for (const blob of [data, old])
+        yield* sql`INSERT INTO kin_file_copies (org_id, sha256, attachment_id, bytes, made_at)
+          VALUES (${from}, ${blob.sha256}, ${blobCopyId(from, blob.sha256)}, ${blob.bytes}, ${NOW})`;
+      yield* sql`INSERT INTO kin_registers (org_id, register_id, name, key_prefix, built_in,
+          created_at) VALUES (${from}, 'docs', 'Docs', 'D', 1, ${NOW})`;
+      yield* sql`INSERT INTO kin_records (org_id, record_id, register_id, key, title, owner_kind,
+          owner_id, created_by_kind, origin_key, created_at, updated_at, category)
+        VALUES (${from}, 'doc1', 'docs', 'D-1', ${CANARY}, 'person', ${owner}, 'person',
+          'test:doc1', ${NOW}, ${NOW}, 'reference')`;
+      yield* sql`INSERT INTO kin_doc_versions (org_id, record_id, version, body, title, kind,
+          summary, operations_json, actor_kind, via, origin_key, created_at)
+        VALUES (${from}, 'doc1', 1, ${CANARY}, ${CANARY}, 'created', '', '[]', 'person',
+          'owner', 'test:v1', ${NOW})`;
+      for (const [company, id, parent, name, kind, blob, trashed] of [
+        [from, "root", null, "", "folder", null, null],
+        [from, "reports", "root", "Reports", "folder", null, null],
+        [from, "empty", "reports", "Empty", "folder", null, null],
+        [from, "doc", "reports", "Current.txt", "file", data, null],
+        [from, "owners", "root", "Owners.txt", "file", data, null],
+        [from, "missing", "root", "Missing.txt", "file", null, null],
+        [from, "unsafe", "reports", "../unsafe", "file", old, null],
+        [from, "bin", "root", "Bin", "folder", null, NOW],
+        [from, "child", "bin", CANARY, "file", old, null],
+        [from, "deleted", "reports", "Deleted.txt", "file", old, NOW],
+        [into, "root", null, "", "folder", null, null],
+        [into, "foreign", "root", CANARY, "folder", null, null],
+      ] as const) {
+        yield* sql`INSERT INTO kin_files (org_id, file_id, serial, kind, parent_id, name, name_key,
+          disk_name, disk_key, owners_only, record_id, doc_version, sha256, bytes, created_at, changed_at,
+          changed_by_kind, trashed_at)
+          VALUES (${company}, ${id}, (SELECT count(*) + 1 FROM kin_files), ${kind}, ${parent},
+            ${name}, ${name}, ${name}, ${name}, ${id === "owners" ? 1 : 0},
+            ${id === "child" ? "doc1" : null}, ${id === "child" ? 1 : null},
+            ${blob?.sha256 ?? null}, ${blob?.bytes ?? null}, ${NOW}, ${NOW}, 'person', ${trashed})`;
+      }
+      yield* sql`WITH RECURSIVE n(x) AS (SELECT 1 UNION ALL SELECT x+1 FROM n WHERE x<201)
+        INSERT INTO kin_files (org_id,file_id,serial,kind,parent_id,name,name_key,disk_name,disk_key,
+          created_at,changed_at,changed_by_kind)
+          SELECT ${from}, 'id-' || x, 100+x, 'folder', 'root', x, x, x, x, ${NOW}, ${NOW}, 'system' FROM n`;
+      // An item moved into a path that was already written on the first page.
+      const stream = yield* exportZip(from, coOwner);
+      let moved = false;
+      const zip = yield* unzip(
+        Buffer.concat(
+          yield* Stream.runCollect(
+            stream.pipe(
+              Stream.tap((chunk) => {
+                if (moved || !Buffer.from(chunk).includes("Company Files/Reports/Current.txt"))
+                  return Effect.void;
+                moved = true;
+                return sql`UPDATE kin_files SET serial = 999 WHERE org_id = ${from} AND file_id = 'doc'`;
+              }),
+            ),
+          ),
+        ),
+      );
+      for (const folder of ["Reports/", "Reports/Empty/", "201/"])
+        assert.isTrue(zip.has("Company Files/" + folder));
+      for (const file of ["Reports/Current.txt", "Owners.txt"])
+        assert.strictEqual(zip.get("Company Files/" + file)?.toString(), "current copy");
+      assert.include(zip.get("MISSING.txt")!.toString(), "Company Files/Missing.txt");
+      assert.include(zip.get("MISSING.txt")!.toString(), "an item has an invalid path");
+      assert.include(zip.get("MISSING.txt")!.toString(), "Reports/.. unsafe");
+      assert.include(
+        zip.get("MISSING.txt")!.toString(),
+        "Company Files/Reports/Current.txt  duplicate path",
+      );
+      assert.isFalse(zip.has("Company Files/Missing.txt"));
+      assert.isFalse(zip.has("Company Files/Bin/"));
+      assert.isFalse(zip.has("Company Files/Reports/Deleted.txt"));
+      for (const [path, body] of zip) {
+        assert.notInclude(path, CANARY);
+        assert.notInclude(body.toString(), CANARY);
+      }
+      assert.strictEqual((yield* exportZip(from, member).pipe(Effect.flip)).reason, "not_allowed");
+    }).pipe(Effect.provide(layer)),
+  );
+  it.effect.each(["message", "permission"] as const)(
+    "excludes an attachment that fails only its %s check",
+    (guard) =>
+      Effect.gen(function* () {
+        yield* org(from, "Invented Studio", owner);
+        const sql = yield* SqlClient.SqlClient;
+        yield* sql`INSERT INTO kin_chats (chat_id, org_id, kind, direct_key, last_seq, created_at)
+          VALUES ('one', ${from}, 'direct', 'pair', 2, ${at})`;
+        yield* sql`INSERT INTO kin_chat_members (member_id, org_id, chat_id, principal_kind, person_id, role, joined_at, joined_seq)
+          VALUES ('me', ${from}, 'one', 'person', ${owner}, 'owner', ${at}, 1)`;
+        const id = guard === "message" ? ATTACHMENT : ATTACHMENT.replace("docs", "receipt");
+        const files = [{ type: "image", id, name: CANARY, mimeType: "image/png", sizeBytes: 8 }];
+        yield* sql`INSERT INTO kin_messages (org_id, chat_id, message_id, seq, author_kind, author_person_id,
+          author_member_id, author_role, kind, body, mentions_json, status, created_at, attachments_json)
+          VALUES (${from}, 'one', 'msg1', 1, 'human', ${owner}, 'me', 'owner', 'text', 'first', '[]', 'posted', ${at}, ${JSON.stringify(files)}),
+                 (${from}, 'one', 'msg2', 2, 'human', ${owner}, 'me', 'owner', 'text', 'second', '[]', 'posted', ${at}, '[]')`;
+        yield* sql`INSERT INTO kin_message_attachments VALUES (${id}, ${from}, 'one', ${guard === "message" ? "msg2" : "msg1"})`;
+        const chat = yield* Chat.KinChatService;
+        assert.strictEqual(
+          yield* chat.attachmentReadable({ _tag: "person", orgId: from, personId: owner }, id),
+          guard === "message",
+        );
+        const { attachmentsDir } = yield* ServerConfig.ServerConfig;
+        NodeFS.mkdirSync(attachmentsDir, { recursive: true });
+        NodeFS.writeFileSync(NodePath.join(attachmentsDir, id + ".png"), CANARY);
+        const zip = yield* unzip(
+          Buffer.concat(yield* Stream.runCollect(yield* exportZip(from, owner))),
+        );
+        assert.include(zip.get("chats.txt")!.toString(), "first");
+        assert.isFalse(zip.has(`chats/${id}.png`));
+        for (const [, body] of zip) assert.notInclude(body.toString(), CANARY);
+      }).pipe(Effect.provide(layer)),
+  );
+  it.effect("exports the viewer’s Space layout and workflow, not a colleague’s private copy", () =>
+    Effect.gen(function* () {
+      yield* org(from, "Invented Studio", owner);
+      const sql = yield* SqlClient.SqlClient;
+      yield* sql`INSERT INTO kin_people (person_id, org_id, handle, display_name, created_at, access)
+        VALUES (${coOwner}, ${from}, 'co', 'Meera', ${at}, 'co_owner')`;
+      for (const [person, name] of [
+        [owner, "Daily desk"],
+        [coOwner, CANARY],
+      ] as const) {
+        const space = person === owner ? "mine-inventedprivate01" : "mine-inventedprivate02";
+        const body = {
+          version: 1,
+          name,
+          pages: [{ id: "home", title: "Daily layout", blocks: [] }],
+        };
+        yield* sql`INSERT INTO kin_space_shapes (org_id, space_id, person_id, rev, body_json, set_by, via, set_at)
+          VALUES (${from}, ${space}, ${person}, 1, ${JSON.stringify(body)}, ${"person:" + person},'rpc',1)`;
+        const flow = {
+          name: name + " workflow",
+          start: { when: "button" },
+          steps: [
+            { action: "requestApproval", with: { question: "Open a task?" } },
+            { action: "createTask", with: { title: "Invented work" } },
+          ],
+        };
+        yield* sql`INSERT INTO kin_space_processes(org_id,process_id,space_id,person_id,agent_id,rev,version,status,event,changed_at)
+          VALUES (${from},${space},${space},${person},'chief',2,1,'active','button',1)`;
+        yield* sql`INSERT INTO kin_process_versions(org_id,process_id,version,body,created_at)
+          VALUES (${from},${space},1,${JSON.stringify(flow)},1)`;
+      }
+      const zip = yield* unzip(
+        Buffer.concat(yield* Stream.runCollect(yield* exportZip(from, owner))),
+      );
+      for (const format of ["jsonl", "txt"]) {
+        const data = zip.get("spaces." + format)!.toString();
+        assert.include(data, "Daily layout");
+        assert.include(data, "Daily desk workflow");
+        assert.include(data, "Open a task?");
+        assert.notInclude(data, CANARY);
+      }
+    }).pipe(Effect.provide(layer)),
+  );
+  it.effect(
+    "includes visible schedules and check-ins, excluding deleted and unsafe instructions",
+    () =>
+      Effect.gen(function* () {
+        yield* org(from, "Invented Studio", owner);
+        const sql = yield* SqlClient.SqlClient;
+        for (const id of ["daily", "weekly", "removed", "unsafe"]) {
+          yield* sql`INSERT INTO scheduled_tasks (task_id, title, prompt, enabled, schedule_json,
+            project_id, workspace_strategy_json, model_selection_json, runtime_mode,
+            interaction_mode, created_by, creation_source, created_at, updated_at,
+            last_run_status, run_count)
+          VALUES (${id}, ${id + " report"}, ${id === "unsafe" ? "ghp_" + "X".repeat(36) : "Send " + id + " summary"}, 1,
+            '{"type":"fixed_time","timeOfDay":"10:00","weekdays":[1]}', 'project', '{}', '{}',
+            'approval-required', 'plan', 'system', 'server', ${at}, ${at}, 'never', 0)`;
+          yield* sql`INSERT INTO kin_schedules (task_id, org_id, schedule_id, agent_id, chat_id,
+            source_event, said_by, audience, content_sha256, inbox_thread_id, created_at,
+            updated_at, check_in, deleted_at)
+          VALUES (${id}, ${from}, ${id}, 'chief', 'desk', ${"event:" + id}, ${owner}, 'owner_only', 'hash', 'inbox', 0, 0,
+            ${id === "daily" ? 1 : 0},${id === "removed" ? 1 : null})`;
+        }
+        const zip = yield* unzip(
+          Buffer.concat(yield* Stream.runCollect(yield* exportZip(from, owner))),
+        );
+        for (const format of ["jsonl", "txt"]) {
+          const data = zip.get("schedules." + format)!.toString();
+          assert.include(data, "Send daily summary");
+          assert.include(data, "Send weekly summary");
+          assert.notInclude(data, "removed");
+          assert.notInclude(data, "unsafe");
+          assert.notInclude(data, "ghp_");
+        }
+        assert.include(
+          zip.get("MISSING.txt")!.toString(),
+          "schedules  an item did not pass the secret check",
+        );
+      }).pipe(Effect.provide(layer)),
+  );
+  it.effect(
+    "exports tracked numbers with every correction, budgets and links only between visible company entries",
+    () =>
+      Effect.gen(function* () {
+        yield* org(from, "Invented Studio", owner);
+        yield* org(into, "Other studio", ownerInto);
+        const sql = yield* SqlClient.SqlClient;
+        for (const [company, reader, label] of [
+          [from, owner, "Daily sales"],
+          [into, ownerInto, CANARY],
+        ] as const) {
+          yield* sql`INSERT INTO kin_registers(org_id,register_id,name,key_prefix,built_in,created_at)
+          VALUES (${company},'goals','Goals','G',1,${NOW})`;
+          for (const key of ["G-1", "G-2"]) {
+            yield* sql`INSERT INTO kin_records(org_id,record_id,key,title,register_id,owner_kind,owner_id,created_by_kind,origin_key,fields_json,created_at,updated_at,confirmed)
+            VALUES (${company},${key},${key},${label + key},'goals','person',${reader},'system',${key},'{"measure":"manual","unit":"orders"}',${NOW},${NOW},1)`;
+          }
+          yield* sql`INSERT INTO kin_number_values(org_id,record_id,as_of,seq,value,person_id,recorder_name,created_at,write_key)
+          VALUES (${company},'G-1','2026-11-11',1,'12.34567',${reader},${label},${NOW},${CANARY}),
+            (${company},'G-1','2026-11-11',2,'56.78901',${reader},${label},${NOW},null)`;
+          yield* sql`INSERT INTO kin_money_budgets (org_id,budget_id,category,currency,limit_minor,set_by_kind,set_by_id,set_at)
+          VALUES (${company},'budget',${label + " costs"},'INR',25000,'person',${reader},${NOW})`;
+          yield* sql`INSERT INTO kin_record_links(org_id,record_id,kind,target,relation,created_at)
+          VALUES (${company},'G-1','record','G-2','blocks',${NOW}), (${company},'G-1','record',${CANARY},'relates',${NOW}),
+            (${company},'G-1','url',${CANARY},'source',${NOW})`;
+          yield* scopesNamed(company);
+        }
+        yield* sql`WITH RECURSIVE days(n) AS (SELECT 0 UNION ALL SELECT n+1 FROM days WHERE n<99)
+          INSERT INTO kin_number_values (org_id,record_id,as_of,seq,value,person_id,recorder_name,created_at,source)
+          SELECT ${from},'G-1', date('2026-01-01','+' || n || ' days'),1,cast(n as text),${owner},'Owner',${NOW},
+            CASE WHEN n=50 THEN ${"ghp_" + "Y".repeat(36)} ELSE 'Observed' END FROM days`;
+        const zip = yield* unzip(
+          Buffer.concat(yield* Stream.runCollect(yield* exportZip(from, owner))),
+        );
+        for (const ext of ["jsonl", "txt"]) {
+          const numbers = zip.get("numbers." + ext)!.toString();
+          assert.include(numbers, "Daily salesG-1");
+          assert.strictEqual(numbers.split("Observed").length - 1, 99);
+          assert.notInclude(numbers, "ghp_");
+          assert.include(numbers, "12.34567");
+          assert.include(numbers, "56.78901");
+          assert.include(zip.get("budgets." + ext)!.toString(), "Daily sales costs");
+          const links = zip.get("links." + ext)!.toString();
+          assert.include(links, "G-1");
+          assert.include(links, "blocks");
+          assert.include(links, "G-2");
+          assert.notInclude(links, "relates");
+        }
+        for (const [, body] of zip) assert.notInclude(body.toString(), CANARY);
+      }).pipe(Effect.provide(layer)),
+  );
+  it.effect("exports only statement cards this person can read, without review credentials", () =>
+    Effect.gen(function* () {
+      yield* org(from, "Invented Studio", owner);
+      const sql = yield* SqlClient.SqlClient;
+      yield* sql`INSERT INTO kin_people (person_id, org_id, handle, display_name, created_at, access)
+        VALUES (${coOwner}, ${from}, 'co', 'Meera', ${at}, 'co_owner')`;
+      for (const [id, reader, label] of [
+        ["one", owner, "Desk costs"],
+        ["two", coOwner, CANARY],
+      ] as const) {
+        yield* sql`INSERT INTO kin_chats (chat_id, org_id, kind, direct_key, last_seq, created_at)
+          VALUES (${id}, ${from}, 'direct', ${id}, 1, ${at})`;
+        yield* sql`INSERT INTO kin_chat_members (member_id, org_id, chat_id, principal_kind, person_id, role, joined_at, joined_seq)
+          VALUES (${id}, ${from}, ${id}, 'person', ${reader}, 'owner', ${at}, 1)`;
+        yield* sql`INSERT INTO kin_messages (org_id, chat_id, message_id, seq, author_kind, author_person_id,
+          author_member_id, author_role, kind, body, mentions_json, status, created_at,widget_id)
+          VALUES (${from}, ${id}, ${id}, 1, 'human', ${reader}, ${id}, 'owner', 'text', 'Review', '[]', 'posted', ${at}, ${id})`;
+        const card = {
+          statementId: id,
+          hash: CANARY,
+          title: label,
+          text: "Review",
+          summary: ["December"],
+          balance: "adds_up",
+          matched: [],
+          choose: [],
+          unmatched: [
+            {
+              row: 0,
+              date: "2026-12-01",
+              text: label + " rent",
+              amount: "₹120",
+              direction: "debit",
+              suggestion: "expense",
+            },
+          ],
+          counts: { matched: 0, choose: 0, unmatched: 2 },
+          recorded: 0,
+          categories: [],
+          status: "open",
+        };
+        yield* sql`INSERT INTO kin_widgets (widget_id,org_id,chat_id,message_id,widget_class,type,revision,state_json,awaiting_json,updated_at)
+          VALUES (${id},${from},${id},${id},'native','statement_review',1,${JSON.stringify(card)},'[]',${at})`;
+      }
+      const zip = yield* unzip(
+        Buffer.concat(yield* Stream.runCollect(yield* exportZip(from, owner))),
+      );
+      for (const ext of ["jsonl", "txt"]) {
+        const content = zip.get("statements." + ext)!.toString();
+        assert.include(content, "Desk costs rent");
+        assert.include(content, "₹120");
+        assert.notInclude(content, CANARY);
+      }
+    }).pipe(Effect.provide(layer)),
+  );
+  it.effect("downloads only readable chat history, with the files of those messages", () =>
+    Effect.gen(function* () {
+      yield* org(from, "Invented Studio", owner);
+      yield* org(into, "Another company", ownerInto);
+      const sql = yield* SqlClient.SqlClient;
+      yield* sql`INSERT INTO kin_people (person_id, org_id, handle, display_name, created_at, access)
+        VALUES (${coOwner}, ${from}, 'co', 'Meera', ${at}, 'co_owner')`;
+      for (const [id, company, reader, title] of [
+        ["one", from, coOwner, "Our discussion"],
+        ["two", from, owner, "Other person's chat"],
+        ["three", into, ownerInto, "Other company chat"],
+      ] as const) {
+        yield* sql`INSERT INTO kin_chats (chat_id, org_id, kind, title, direct_key, last_seq, created_at)
+          VALUES (${id}, ${company}, 'direct', ${title}, ${CANARY + id}, 102, ${at})`;
+        yield* sql`INSERT INTO kin_chat_members (member_id, org_id, chat_id, principal_kind,
+          person_id, role, joined_at, joined_seq)
+          VALUES (${id}, ${company}, ${id}, 'person', ${reader}, 'owner', ${at}, 2)`;
+        yield* sql`WITH RECURSIVE seq(n) AS (SELECT 1 UNION ALL SELECT n+1 FROM seq WHERE n<102)
+          INSERT INTO kin_messages (org_id, chat_id, message_id, seq, author_kind, author_person_id,
+            author_member_id, author_role, kind, body, mentions_json, status, created_at, client_message_id)
+          SELECT ${company}, ${id}, ${id} || n, n, 'human', ${reader}, ${id}, 'owner', 'text',
+            CASE WHEN n=1 THEN ${CANARY} ELSE ${id} || ' line ' || n END, '[]', 'posted', ${at}, ${CANARY} || n FROM seq`;
+      }
+      yield* sql`INSERT INTO kin_messages (org_id, chat_id, message_id, seq, author_kind, author_person_id,
+        author_member_id, author_role, kind, body, mentions_json, status, created_at)
+        VALUES (${from}, 'one', 'deleted', 103, 'human', ${coOwner}, 'one', 'owner', 'text', ${CANARY}, '[]', 'deleted', ${at})`;
+      yield* sql`INSERT INTO kin_chats (chat_id, org_id, kind, direct_key, last_seq, created_at)
+          VALUES ('untitled', ${from}, 'direct', 'pair', 0, ${at}), ('archived', ${from}, 'direct', 'old', 0, ${at})`;
+      yield* sql`UPDATE kin_chats SET title=${CANARY}, archived_at=${at} WHERE chat_id='archived'`;
+      yield* sql`INSERT INTO kin_chat_members (member_id, org_id, chat_id, principal_kind, person_id, role, joined_at, joined_seq)
+          VALUES ('me', ${from}, 'untitled', 'person', ${coOwner}, 'owner', ${at}, 1),
+            ('peer', ${from}, 'untitled', 'person', ${owner}, 'member', ${at}, 1),
+            ('old', ${from}, 'archived', 'person', ${coOwner}, 'owner', ${at}, 1)`;
+      const file = {
+        type: "image",
+        id: ATTACHMENT,
+        name: "plan.png",
+        mimeType: "image/png",
+        sizeBytes: 8,
+      };
+      yield* sql`INSERT INTO kin_message_attachments VALUES (${ATTACHMENT}, ${from}, 'one', 'one2')`;
+      yield* sql`INSERT INTO kin_message_attachments VALUES (${GONE}, ${from}, 'two', 'two2')`;
+      const huge = JSON.stringify([{ ...file, sizeBytes: 4 * 1024 ** 3 }]);
+      yield* sql`UPDATE kin_messages SET attachments_json = ${huge} WHERE message_id = 'one2'`;
+      assert.strictEqual((yield* exportZip(from, coOwner).pipe(Effect.flip)).reason, "limit");
+      yield* sql`UPDATE kin_messages SET attachments_json = ${JSON.stringify([file, { ...file, id: GONE, name: CANARY }])}
+        WHERE message_id = 'one2'`;
+      yield* sql`UPDATE kin_messages SET attachments_json = ${JSON.stringify([{ ...file, id: GONE, sizeBytes: 4 * 1024 ** 3 }])}
+        WHERE message_id = 'two2'`;
+      const { attachmentsDir } = yield* ServerConfig.ServerConfig;
+      NodeFS.mkdirSync(attachmentsDir, { recursive: true });
+      NodeFS.writeFileSync(NodePath.join(attachmentsDir, ATTACHMENT + ".png"), "test png");
+      NodeFS.writeFileSync(NodePath.join(attachmentsDir, GONE + ".png"), CANARY);
+      const zip = yield* unzip(
+        Buffer.concat(yield* Stream.runCollect(yield* exportZip(from, coOwner))),
+      );
+      const lines = zip.get("chats.jsonl")!.toString().trimEnd().split("\n");
+      assert.strictEqual(lines.length, 103);
+      assert.deepInclude(JSON.parse(lines[0]!).chat, {
+        chatId: "one",
+        kind: "direct",
+        title: "Our discussion",
+        createdAt: at,
+      });
+      const transcript = zip.get("chats.txt")!.toString();
+      assert.include(transcript, "Our discussion");
+      assert.include(transcript, `[${at}] Meera: one line 2`);
+      assert.include(transcript, `plan.png (chats/${ATTACHMENT}.png)`);
+      assert.include(transcript, "# Owner (untitled)");
+      assert.include(zip.get("README.txt")!.toString(), "Archived chats are not included.");
+      assert.deepStrictEqual(
+        [...transcript.matchAll(/one line (\d+)/g)].map((m) => Number(m[1])),
+        Array.from({ length: 101 }, (_, i) => i + 2),
+      );
+      assert.include(transcript, "one line 102");
+      assert.isFalse(zip.has(`chats/${GONE}.png`));
+      const messages = lines.slice(1, -1).map((row) => JSON.parse(row).message);
+      assert.deepStrictEqual(
+        messages.map((row) => row.seq).sort((a, b) => a - b),
+        Array.from({ length: 101 }, (_, i) => i + 2),
+      );
+      assert.deepInclude(
+        messages.find((row) => row.seq === 2),
+        {
+          chatId: "one",
+          messageId: "one2",
+          body: "one line 2",
+          by: "Meera",
+          personId: coOwner,
+          createdAt: at,
+          attachments: [file],
+        },
+      );
+      assert.strictEqual(zip.get(`chats/${ATTACHMENT}.png`)!.toString(), "test png");
+      for (const [, body] of zip) {
+        assert.notInclude(body.toString(), CANARY);
+        assert.notInclude(body.toString(), "Other person");
+        assert.notInclude(body.toString(), "Other company");
+        assert.notInclude(body.toString(), ownerInto);
+      }
+    }).pipe(Effect.provide(layer)),
+  );
+  it.effect(
+    "includes current readable memory without private scopes, credentials or other companies",
+    () =>
+      Effect.gen(function* () {
+        yield* org(from, "Invented Studio", owner);
+        yield* org(into, "Another company", ownerInto);
+        const sql = yield* SqlClient.SqlClient;
+        const blobs = yield* Blobs.BlobStore;
+        yield* sql`INSERT INTO kin_people (person_id, org_id, handle, display_name, created_at, access)
+        VALUES (${coOwner}, ${from}, 'co', 'Meera', ${at}, 'co_owner')`;
+        yield* sql`INSERT INTO kin_secret_allow (org_id, path, rule_id, fingerprint, signed_action_id, created_at)
+        VALUES (${from}, 'MEMORY.md', 'jwt', ${"a".repeat(64)}, ${CANARY}, ${NOW})`;
+        const personal = kinPrivateScopeId(owner);
+        yield* sql`INSERT INTO kin_scopes (org_id, scope_id, kind, label, ref_id, created_at)
+        VALUES (${from}, ${personal}, 'private', 'Owner', ${owner}, ${NOW}) ON CONFLICT DO NOTHING`;
+        yield* sql`INSERT INTO kin_scope_members (org_id, scope_id, person_id, derived_role, granted_at)
+        VALUES (${from}, ${personal}, ${owner}, 'admin', ${NOW}) ON CONFLICT DO NOTHING`;
+        const claim = (id: string, title: string, body: string, ended = false) => `---
+id: ${id}
+kind: claim
+title: "${title}"
+status: open
+due: null
+recorded_at: "${at}"
+valid_from: "${at}"
+invalid_at: ${ended ? '"1970-01-01T00:00:00.000Z"' : "null"}
+superseded_by: null
+review_by: null
+source: "fixture"
+said_by: "${owner}"
+trust: owner
+links: []
+---
+${body}`;
+        yield* TestClock.setTime(NOW);
+        for (const [company, scope, path, content] of [
+          [
+            from,
+            KIN_SCOPE_COMPANY,
+            "claims/public.md",
+            claim("public", "Studio", "Paper first. " + "x".repeat(220) + CANARY),
+          ],
+          [
+            from,
+            KIN_SCOPE_COMPANY,
+            "claims/key.md",
+            claim("key", "Secret", "-----BEGIN PRIVATE KEY----- " + CANARY),
+          ],
+          [from, KIN_SCOPE_COMPANY, "claims/ended.md", claim("ended", CANARY, CANARY, true)],
+          [from, KIN_SCOPE_COMPANY, "MEMORY.md", CANARY],
+          [from, KIN_SCOPE_COMPANY, "rules.md", CANARY],
+          [from, personal, "claims/private.md", claim("private", CANARY, "Only for the owner")],
+          [into, KIN_SCOPE_COMPANY, "claims/other.md", claim("other", CANARY, CANARY)],
+          [from, personal, "USER.md", "Only for the owner"],
+          [into, KIN_SCOPE_COMPANY, "MEMORY.md", CANARY],
+          [from, KIN_SCOPE_COMPANY, "RULES.md", "-----BEGIN PRIVATE KEY-----\n" + CANARY],
+        ] as const) {
+          const blob = yield* blobs.put(new TextEncoder().encode(content));
+          yield* sql`INSERT INTO kin_memory_slots (org_id, scope_id, path, sha256, bytes, updated_at)
+          VALUES (${company}, ${scope}, ${path}, ${blob.sha256}, ${blob.bytes}, ${NOW})`;
+        }
+        for (const reader of [owner, coOwner]) {
+          const zip = yield* unzip(
+            Buffer.concat(yield* Stream.runCollect(yield* exportZip(from, reader))),
+          );
+          const rows = zip
+            .get("memory.jsonl")!
+            .toString()
+            .trimEnd()
+            .split("\n")
+            .map((row) => JSON.parse(row));
+          const app = yield* (yield* MemoryChanges.KinMemoryChanges).list(
+            [{ _tag: "person", personId: reader, orgId: from }],
+            { orgId: from },
+          );
+          const preview = app.items.find((item) => item.title === "Studio")?.preview;
+          assert.include(preview ?? "", "Paper first.");
+          assert.deepStrictEqual(rows, [{ title: "Studio", preview }]);
+          assert.include(zip.get("MISSING.txt")!.toString(), "memory");
+          for (const [, body] of zip) {
+            assert.notInclude(body.toString(), CANARY);
+            assert.notInclude(body.toString(), "Only for the owner");
+          }
+        }
+      }).pipe(Effect.provide(layer)),
+  );
   it.effect("is what kin import makes the company again from, and holds no secret", () =>
     Effect.gen(function* () {
       yield* TestClock.setTime(NOW);
@@ -233,6 +818,19 @@ describe("Download everything", () => {
       yield* sql`INSERT INTO kin_people (person_id, org_id, handle, display_name, created_at, access)
         VALUES (${coOwner}, ${from}, 'co', 'Meera', ${at}, 'co_owner'),
           (${member}, ${from}, 'member', 'Zoya', ${at}, 'member')`;
+      yield* sql`UPDATE kin_people SET role_tags_json = '["design"]', skills = 'Print',
+        github_login = ${CANARY}, github_login_pending = ${CANARY}, sees_clients = 1, time_zone = 'Europe/Paris'
+        WHERE org_id = ${from} AND person_id = ${member}`;
+      yield* sql`INSERT INTO kin_session_bindings (session_id, org_id, person_id, bound_at)
+        VALUES (${CANARY}, ${from}, ${member}, ${at})`;
+      yield* sql`INSERT INTO kin_tasks_keys (session_id, org_id, person_id, label, created_at, expires_at)
+        VALUES (${CANARY}, ${from}, ${member}, ${CANARY}, ${NOW}, ${NOW + 1000})`;
+      yield* sql`INSERT INTO auth_pairing_links (id, credential, method, scopes, subject, created_at, expires_at)
+        VALUES ('test-link', ${CANARY}, 'pairing', '[]', ${member}, ${at}, ${at})`;
+      yield* sql`INSERT INTO kin_space_shapes (org_id, space_id, person_id, rev, body_json, set_by, via, set_at)
+        VALUES (${from}, 'private', ${member}, 1, ${JSON.stringify({ title: CANARY })}, ${member}, 'person', ${NOW})`;
+      yield* sql`INSERT INTO kin_chats (chat_id, org_id, kind, title, direct_key, last_seq, created_at)
+        VALUES ('private', ${from}, 'direct', ${CANARY}, ${CANARY}, 0, ${at})`;
       const imports = yield* KinImport.KinImport;
       const seeded = yield* imports.apply(from, owner, books);
       assert.deepStrictEqual(seeded.problems, []);
@@ -320,11 +918,21 @@ describe("Download everything", () => {
         reader,
       });
       for (const refused of [
+        yield* exportLink(as(ownerInto), "other-session", signer, { orgId: from }).pipe(
+          Effect.flip,
+        ),
         yield* exportLink(as(member), "member-session", signer, { orgId: from }).pipe(Effect.flip),
         yield* exportZip(from, member).pipe(Effect.flip),
         yield* exportZip(from, ownerInto).pipe(Effect.flip),
       ])
         assert.strictEqual(refused.reason, "not_allowed");
+      yield* sql`UPDATE kin_people SET removed_at = ${NOW} WHERE person_id = ${coOwner}`;
+      assert.strictEqual(
+        (yield* exportLink(as(coOwner), reader, signer, { orgId: from }).pipe(Effect.flip)).reason,
+        "not_allowed",
+      );
+      assert.strictEqual((yield* exportZip(from, coOwner).pipe(Effect.flip)).reason, "not_allowed");
+      yield* sql`UPDATE kin_people SET removed_at = NULL WHERE person_id = ${coOwner}`;
       // An already-issued link cannot download after a demotion.
       yield* sql`UPDATE kin_people SET access = 'member' WHERE org_id = ${from} AND person_id = ${coOwner}`;
       assert.strictEqual((yield* exportZip(from, coOwner).pipe(Effect.flip)).reason, "not_allowed");
@@ -352,6 +960,23 @@ describe("Download everything", () => {
           "avalon-flow.jsonl",
           "comments.jsonl",
           "contacts.jsonl",
+          "people.jsonl",
+          "chats.jsonl",
+          "chats.txt",
+          "memory.jsonl",
+          "spaces.jsonl",
+          "spaces.txt",
+          "schedules.jsonl",
+          "schedules.txt",
+          "numbers.jsonl",
+          "numbers.txt",
+          "budgets.jsonl",
+          "budgets.txt",
+          "links.jsonl",
+          "links.txt",
+          "statements.jsonl",
+          "statements.txt",
+
           "docs/D-1 Brand guide.md",
           `docs/D-1/${ATTACHMENT}.png`,
           `docs/D-1/${UNREADABLE}.png`,
@@ -364,6 +989,35 @@ describe("Download everything", () => {
           `docs/D-1/${GONE}  not found on this computer\n` +
           `docs/D-1/${UNREADABLE}.png  couldn't be read; the copy here is cut short\n`,
       );
+      const people = zip
+        .get("people.jsonl")!
+        .toString()
+        .trimEnd()
+        .split("\n")
+        .map((row) => JSON.parse(row));
+      assert.deepStrictEqual(
+        people.map(({ personId, access }) => [personId, access]),
+        [
+          [coOwner, "co_owner"],
+          [owner, "owner"],
+          [member, "member"],
+        ],
+      );
+      assert.deepStrictEqual(people[2], {
+        personId: member,
+        handle: "member",
+        displayName: "Zoya",
+        createdAt: at,
+        access: "member",
+        roleTags: ["design"],
+        skills: "Print",
+        timeZone: "Europe/Paris",
+        seesClients: true,
+        seesDocs: false,
+        seesMoney: false,
+      });
+      assert.notInclude(bytes.toString("latin1"), ownerInto);
+      for (const [, body] of zip) assert.notInclude(body.toString(), ownerInto);
       const said = "2026-11-12T06:00:00.000Z";
       assert.deepStrictEqual(JSON.parse(zip.get("comments.jsonl")!.toString()), {
         entry: task!.key,
@@ -407,6 +1061,23 @@ describe("Download everything", () => {
         "kin_record_comments",
         "kin_client_touches",
         "kin_people",
+        "kin_agents",
+        "kin_chats",
+        "kin_chat_members",
+        "kin_messages",
+        "kin_message_attachments",
+        "kin_files",
+        "kin_file_copies",
+        "kin_number_values",
+        "kin_money_budgets",
+        "kin_record_links",
+        "kin_widgets",
+
+        "kin_space_shapes",
+        "kin_space_processes",
+        "kin_process_versions",
+        "kin_schedules",
+        "kin_scheduled_memory",
       ]);
 
       // Restore is kin import, into a company that has nothing yet.
@@ -476,6 +1147,14 @@ describe("Download everything", () => {
       };
       yield* sql`UPDATE kin_doc_versions SET file_json = ${JSON.stringify(privateMail)}
         WHERE org_id = ${from} AND record_id = 'doc1' AND version = 2`;
+      yield* sql`INSERT INTO kin_files (org_id,file_id,serial,kind,parent_id,name,name_key,disk_name,disk_key,
+          record_id,doc_version,created_at,changed_at,changed_by_kind)
+          VALUES (${from}, 'root', 1, 'folder', NULL, '', '', '', '', NULL, NULL, ${NOW}, ${NOW}, 'system'),
+            (${from}, 'mail', 2, 'file', 'root', 'Mail.txt', 'mail.txt', 'Mail.txt', 'mail.txt',
+              'doc1', 2, ${NOW}, ${NOW}, 'system')`;
+      const mail = "Company Files/Mail.txt";
+      assert.isTrue((yield* unzip(yield* download(owner))).has(mail));
+      assert.isFalse((yield* unzip(yield* download(coOwner))).has(mail));
       const memberFile = `docs/D-1/${ATTACHMENT}.png`;
       assert.isTrue((yield* unzip(yield* download(owner))).has(memberFile));
       assert.isFalse((yield* unzip(yield* download(coOwner))).has(memberFile));

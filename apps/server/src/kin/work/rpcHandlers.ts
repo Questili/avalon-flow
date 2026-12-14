@@ -15,6 +15,7 @@ import {
 } from "@t3tools/contracts";
 import * as Context from "effect/Context";
 import * as Effect from "effect/Effect";
+import * as Layer from "effect/Layer";
 import * as Option from "effect/Option";
 import * as RpcGroup from "effect/rpc/RpcGroup";
 import * as Stream from "effect/Stream";
@@ -32,6 +33,7 @@ import * as ScheduledTaskService from "../../scheduledTasks/ScheduledTaskService
 import * as CheckIns from "../pulse/checkIns.ts";
 import * as Pulse from "../pulse/people.ts";
 import * as Open from "../open/people.ts";
+import { KinScheduled } from "../scheduled/KinScheduled.ts";
 import * as KinSchedules from "../triggers/kinSchedules.ts";
 import { withWatch } from "../watches/readRpcs.ts";
 import * as CountryAsk from "./countryAsk.ts";
@@ -55,6 +57,14 @@ import * as Operations from "../operations/Operations.ts";
 import * as TaskDiscuss from "./taskDiscuss.ts";
 import * as Comments from "./workComments.ts";
 import * as WorkStream from "./workStream.ts";
+
+// The lead runtime can prepare a new agent's project. Until it attaches, keep the
+// socket's scheduler available for agents whose projects already exist.
+const checkInSchedules = Layer.unwrap(
+  Effect.map(KinScheduled, ({ native }) =>
+    native === undefined ? KinSchedules.layer : Layer.succeed(KinSchedules.KinSchedules, native),
+  ),
+);
 
 const group = RpcGroup.make(...KinWorkRpcs, ...KinDealRpcs, ...KinImportRpcs, ...KinDocsRpcs);
 const finance = RpcGroup.make(...KinFinanceRpcs);
@@ -561,7 +571,7 @@ export const makeKinWorkHandlers = Effect.fn("makeKinWorkHandlers")(function* (
         const { tasks, launcher, threads } = scheduling.value;
         return yield* call((people) =>
           CheckIns.save(people, input).pipe(
-            Effect.provide(KinSchedules.layer),
+            Effect.provide(checkInSchedules),
             Effect.provideService(ScheduledTaskService.ScheduledTaskService, tasks),
             Effect.provideService(ThreadLaunchService.ThreadLaunchService, launcher),
             Effect.provideService(ThreadManagementService.ThreadManagementService, threads),
