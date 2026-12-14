@@ -43,5 +43,13 @@ describe("kinViewerScope", () => {
     expect(kinNothingShown("money", leadOnly)?.detail).toBe(
       "Money filed under Invented launch and Invented app shows here. There is none yet.",
     );
+
+    // The names join in the reader's language, not English "and".
+    expect(kinScopeNote("money", leadOnly, undefined, "fr")).toBe(
+      "Only money filed under Invented launch et Invented app.",
+    );
+    expect(kinNothingShown("money", leadOnly, undefined, "de")?.detail).toBe(
+      "Money filed under Invented launch und Invented app shows here. There is none yet.",
+    );
   });
 });

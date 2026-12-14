@@ -107,6 +107,12 @@ describe("kinSpaceOutline", () => {
 
   it("says what each part shows, with names, values and groups, never ids of people", () => {
     expect(text.split("\n")[0]).toBe("Prospects · rev 4 · their own layout");
+    const first = (one: KinSpaceView) => kinSpaceOutline(one, 0).text.split("\n")[0];
+    const untouched = { ...view, from: "starter" as const, rev: 0 };
+    expect(first(untouched)).toBe("Prospects · rev 0 · the starter layout");
+    expect(first({ ...untouched, team: { rev: 2, edit: false, shown: true } })).toBe(
+      "Prospects · rev 0 · the team layout",
+    );
     expect(text).toContain('[mine] figure "My pipeline" · sum of Value of deals · €1,000 over 3');
     expect(text).toContain("Studio site · Zoya Sheikh");
     expect(text).not.toContain("person:zoya");

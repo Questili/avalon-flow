@@ -15,7 +15,7 @@ import { eventSource } from "./validate.ts";
 import { enqueueDates } from "./dates.ts";
 import { eventInputs } from "./source.ts";
 import { authorize, decode, encode, invalid, readJson, schedule, type Saved } from "./store.ts";
-import { runWork } from "./work.ts";
+import { runStep } from "./work.ts";
 import type { Values } from "./model.ts";
 
 interface Job extends Saved {
@@ -52,6 +52,14 @@ interface Result {
   reviewRev?: number | null;
   figures?: readonly { label: string; value: string }[];
 }
+// A step's note rides beside the interpreter's checkpoint, not among the workflow's variables.
+const noteOf = (checkpoint: unknown) =>
+  typeof checkpoint === "object" &&
+  checkpoint !== null &&
+  "note" in checkpoint &&
+  typeof checkpoint.note === "string"
+    ? checkpoint.note
+    : undefined;
 const act = Effect.fn("SpaceProcesses.step")(function* (orgId: KinOrgId, job: Job, now: number) {
   const actor = { orgId, personId: job.person_id, space: job.space_id, agentId: job.agent_id };
   yield* authorize(actor);
@@ -87,6 +95,9 @@ const act = Effect.fn("SpaceProcesses.step")(function* (orgId: KinOrgId, job: Jo
     } as const;
   const checkpoint =
     job.checkpoint === null ? undefined : ((yield* readJson(job.checkpoint)) as Checkpoint);
+  const carried = noteOf(checkpoint);
+  const carry = (saved: Checkpoint, note = carried) =>
+    note === undefined ? saved : { ...saved, note };
   const decision = yield* Effect.try({
     try: () => decide(process, fields, now, checkpoint),
     catch: () => invalid("Check the step and its inputs."),
@@ -104,24 +115,30 @@ const act = Effect.fn("SpaceProcesses.step")(function* (orgId: KinOrgId, job: Jo
         })),
       catch: () => invalid("Check the figures."),
     });
-    return { status: "done", outcome: "Completed", figures } as const;
+    return {
+      status: "done",
+      outcome: carried === undefined ? "Completed" : "Completed. " + carried,
+      figures,
+    } as const;
   }
   if (decision.kind === "wait")
     return {
       status: "waiting",
       next: decision.at,
-      checkpoint: decision.checkpoint,
+      checkpoint: carry(decision.checkpoint),
       outcome: "Waiting until " + iso(decision.at),
     } as const;
   const { effect } = decision;
   const token = shortHash([orgId, job.process_id, job.version, job.run_id, job.step].join(":"), 40);
   const next = (value: string | number | boolean | null) =>
-    effect.saveAs
-      ? {
-          ...decision.checkpoint,
-          variables: { ...decision.checkpoint.variables, [effect.saveAs]: value },
-        }
-      : decision.checkpoint;
+    carry(
+      effect.saveAs
+        ? {
+            ...decision.checkpoint,
+            variables: { ...decision.checkpoint.variables, [effect.saveAs]: value },
+          }
+        : decision.checkpoint,
+    );
   if (effect.action === "requestApproval") {
     const question = effect.values.question;
     if (typeof question !== "string" || !question.trim() || question.length > 1000)
@@ -145,10 +162,21 @@ const act = Effect.fn("SpaceProcesses.step")(function* (orgId: KinOrgId, job: Jo
       outcome: "Sent a private message",
     } as const;
   }
-  const key = yield* runWork({ ...actor, processId: job.process_id, token, effect });
+  const { value: key, note } = yield* runStep({
+    ...actor,
+    processId: job.process_id,
+    token,
+    effect,
+  });
+  const saved = "Saved " + key + (note ? ". " + note : "");
   // A Won rule ends with its sole write. A later reopen cannot cancel a completed task.
-  if (won) return { status: "done", outcome: "Saved " + key } as const;
-  return { status: "queued", next: now, checkpoint: next(key), outcome: "Saved " + key } as const;
+  if (won) return { status: "done", outcome: saved } as const;
+  return {
+    status: "queued",
+    next: now,
+    checkpoint: note === undefined ? next(key) : carry(next(key), note),
+    outcome: saved,
+  } as const;
 });
 
 const advance = Effect.fn("SpaceProcesses.advance")(function* (orgId: KinOrgId, now: number) {

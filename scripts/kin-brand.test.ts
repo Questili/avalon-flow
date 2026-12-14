@@ -592,6 +592,39 @@ describe("kin-brand", () => {
     }).pipe(Effect.provide(TestLayer)),
   );
 
+  it.effect(
+    "the full brand sends desktop downloads to Avalon Flow's releases and never updates",
+    () =>
+      Effect.gen(function* () {
+        const fs = yield* FileSystem.FileSystem;
+        const path = yield* Path.Path;
+        const checkout = yield* path.fromFileUrl(new URL("..", import.meta.url));
+        const read = (file: string) => fs.readFileString(path.join(checkout, file));
+        const rules = yield* parseBrandRules(yield* read("branding/rules.yaml"));
+        const brand = (file: string, source: string) =>
+          applyGuards(file, brandSource(rules, file, source).output);
+        const releases = "https://github.com/Questili/avalon-flow/releases";
+        for (const [file, expected] of [
+          ["apps/web/src/branding.ts", `"${releases}/latest"`],
+          ["apps/web/src/lib/bootError.ts", `"${releases}/latest"`],
+          ["apps/desktop/src/app/DesktopStartupRecovery.ts", `"${releases}"`],
+          ["apps/web/src/components/desktopUpdate.logic.ts", '"Questili/avalon-flow"'],
+          ["apps/desktop/src/updates/DesktopUpdates.ts", "(yield* hasUpdateFeedConfig) && false"],
+        ] as const) {
+          const { output, problems } = brand(file, yield* read(file));
+          assert.deepStrictEqual(problems, [], file);
+          assert.include(output, expected, file);
+          assert.notMatch(output, /t3\.codes\/download|pingdotgg\/t3code/, file);
+        }
+
+        // A feed baked in at build time, or an admin's mirror, is still no feed in the branded app.
+        const updates = "apps/desktop/src/updates/DesktopUpdates.ts";
+        const unbranded = yield* read(updates);
+        assert.include(unbranded, "const hasFeedConfig = yield* hasUpdateFeedConfig;");
+        assert.notInclude(brand(updates, unbranded).output, "const hasFeedConfig = yield*");
+      }).pipe(Effect.provide(TestLayer)),
+  );
+
   it.live("brands web and host together without changing host identities", () =>
     Effect.gen(function* () {
       const fs = yield* FileSystem.FileSystem;

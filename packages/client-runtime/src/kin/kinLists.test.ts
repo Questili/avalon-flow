@@ -55,6 +55,7 @@ import {
   kinTotalsText,
   type KinListContext,
   type KinListFieldView,
+  kinListStateLabel,
 } from "./kinLists.ts";
 import { kinListEntryControls } from "./kinListEntryControls.ts";
 import { formatKinChartValue } from "./kinChart.ts";
@@ -1370,5 +1371,19 @@ describe("kinListMissing", () => {
     // Before the host says who this is, a missing list reads as gone, as before.
     expect(kinListMissing(null)).toEqual(gone);
     expect(kinListMissing({ access: "member" })).toEqual(gone);
+  });
+});
+
+describe("kinListStateLabel", () => {
+  it("says what Tasks says on the Work list and keeps a list's own names", () => {
+    const work = { list: "work", stateLabels: {} };
+    expect(
+      ["open", "doing", "waiting", "done"].map((state) => kinListStateLabel(work, state as "open")),
+    ).toEqual(["Not started", "In progress", "Waiting", "Done"]);
+    expect(kinListStateLabel({ list: "inspections", stateLabels: {} }, "open")).toBe("Open");
+    expect(kinListStateLabel(null, "doing")).toBe("In progress");
+    expect(kinListStateLabel({ list: "work", stateLabels: { open: "Queued" } }, "open")).toBe(
+      "Queued",
+    );
   });
 });

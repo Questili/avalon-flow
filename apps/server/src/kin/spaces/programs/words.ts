@@ -1,6 +1,5 @@
 import type { KinOrgId } from "@t3tools/contracts";
 import * as Effect from "effect/Effect";
-import { STATE_WORDS } from "../../chat/messageLinks.ts";
 import { listDef } from "../../work/registers.ts";
 import { KIN_OWNER_LEVEL, viewerOfPeople } from "../../work/teamView.ts";
 import { customPlan, isSpaceRegister, resolveCustomRegister } from "../customRegisterSource.ts";
@@ -27,9 +26,6 @@ const listWords = Effect.fn("SpaceProcesses.listWords")(function* (orgId: KinOrg
   const fields = new Map(
     shown.map((field) => {
       const options = new Map((field.options ?? []).map((option) => [option.id, option.name]));
-      // Built-in tasks and projects read their states as the Tasks screen and chat do.
-      if (builtIn && field.name === "state")
-        for (const [id, word] of Object.entries(STATE_WORDS)) options.set(id, word);
       const label = field.name === "due" ? (def.dueLabel ?? field.label) : field.label;
       return [field.name === "party" ? "client" : field.name, { label, options }] as const;
     }),
