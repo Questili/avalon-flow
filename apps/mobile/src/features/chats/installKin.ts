@@ -1,5 +1,5 @@
 import { kinNotificationLanding, type KinLinkReader } from "./kinLinkLanding";
-import { kinRevocationReset } from "./kinFormNavigation";
+import { kinRevocationReset, kinShellReset } from "./kinFormNavigation";
 import { installKinNotifications } from "./notifications/installKinNotifications";
 import { installKinNotificationSync } from "./notifications/kinNotificationSync";
 import { CommonActions } from "@react-navigation/native";
@@ -15,6 +15,7 @@ import { startKinOutbox } from "./state/kinOutboxDelivery";
 import { startKinWaiting } from "./state/kinWaitingWatcher";
 import { kinEndSessions } from "./state/kinCompanyDrop";
 import { kinHostAtom } from "./state/useKinHost";
+import { kinLeavingAtom } from "./state/kinLeaving";
 
 export const phoneHome = {
   installShareInbox: (coding: () => () => void) =>
@@ -28,9 +29,11 @@ export const phoneHome = {
 };
 
 const resetToHome = () =>
-  whenRootNavigationReady(() =>
-    rootNavigationRef.dispatch(CommonActions.reset({ index: 0, routes: [{ name: "Home" }] })),
-  );
+  whenRootNavigationReady(() => {
+    const leaving = appAtomRegistry.get(kinLeavingAtom).length > 0;
+    const routes = rootNavigationRef.getRootState()?.routes ?? [];
+    rootNavigationRef.dispatch(CommonActions.reset(kinShellReset(routes, leaving)));
+  });
 
 /**
  * Kin's app services. Install before upstream's notification router: Kin reads the cold-start
