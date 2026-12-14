@@ -25540,7 +25540,16 @@
   "cecfc74c9afcfc51": "Workflow removed. Ask your Chief to bring it back.",
   "c33e2667518bac9c": "Section",
   "e1251b537e0c3a45": "Entries",
+  "08130b53bc897267": "Quelqu’un a déjà activé une règle pour les affaires gagnées. Demandez-lui de la modifier.",
+  "53ff82dd65c0239e": "L’affaire a été rouverte avant la création de la tâche.",
+  "ee05f4e05e946590": "Cette affaire n’est plus disponible pour cette tâche.",
+  "4c1d416b8b1da316": [
+    "Une règle pour les affaires gagnées est déjà active. Modifiez plutôt « ",
+    ["name"],
+    " »."
+  ],
   "fb5e5ebe2f328082": "Workflow steps",
+  "1b7ab6a49c8f466f": "Ce workflow est en pause, car sa liste est archivée.",
   "420e32fb4d99d8f8": "Hide steps",
   "2eb78950760d2f9e": "Spaces",
   "90f7653ef56157aa": ", shared with the team",

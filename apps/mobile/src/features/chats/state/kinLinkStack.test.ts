@@ -1,6 +1,6 @@
 import { describe, expect, it } from "vite-plus/test";
 
-import { kinLinkPlace, type KinLinkRoute } from "./kinLinkStack";
+import { kinLinkPlace, kinSpaceUnder, type KinLinkRoute } from "./kinLinkStack";
 
 const route = (name: string, key?: string): KinLinkRoute => {
   const param = { KinWorkItem: "task", KinClient: "party", KinProject: "project", KinDoc: "doc" }[
@@ -77,5 +77,27 @@ describe("kinLinkPlace", () => {
       "KinDealsConcern",
       "KinDeal",
     ]);
+  });
+});
+
+describe("kinSpaceUnder", () => {
+  const space = { name: "KinSpace", params: { space: "tasks" } };
+  const at = (name: string, key: string) => ({ name, key });
+  it("puts the record's Space under a record a notification opened over its chat", () => {
+    const routes = [at("Home", "h"), at("KinChat", "c"), at("KinRecordLanding", "r")];
+    expect(kinSpaceUnder(routes, "r", space)?.map((one) => one.name)).toEqual([
+      "Home",
+      "KinChat",
+      "KinSpace",
+      "KinRecordLanding",
+    ]);
+  });
+
+  it("adds nothing over a page that already draws the Space, or once the record has gone", () => {
+    expect(kinSpaceUnder([at("KinWork", "w"), at("KinRecordLanding", "r")], "r", space)).toBeNull();
+    expect(
+      kinSpaceUnder([at("KinSpace", "s"), at("KinRecordLanding", "r")], "r", space),
+    ).toBeNull();
+    expect(kinSpaceUnder([at("Home", "h"), at("KinChat", "c")], "r", space)).toBeNull();
   });
 });

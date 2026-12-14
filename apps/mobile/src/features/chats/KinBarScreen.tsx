@@ -18,7 +18,8 @@ import { useKinTextGrows } from "./components/kinTextGrows";
 import { KinWorkFrame, KinWorkLoading } from "./components/KinWorkPieces";
 import { useKinPreventRemove } from "./kinFormNavigation";
 import { NO_LINK, targetOf } from "./KinWorkFormScreens";
-import { kinBarChoiceSymbol, kinBarOrder, kinDockIcons, kinSpaceIdOfTab } from "./kinBar";
+import { kinBarOrder } from "@t3tools/client-runtime/kin/kinBar";
+import { kinBarChoiceSymbol, kinDockIcons, kinSpaceIdOfTab } from "./kinBar";
 import { useKinBar } from "./state/useKinBar";
 import type { KinWorkTarget } from "./state/useKinWork";
 

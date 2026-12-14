@@ -1,3 +1,4 @@
+import { KinLiveActive } from "@t3tools/client-runtime/kin/react/kinHookApp";
 import { useKinComputerAttention } from "@t3tools/client-runtime/kin/react/useKinComputerAttention";
 import { KinComputerAttention } from "./components/KinAppBar";
 import { useAtomSet, useAtomValue } from "@effect/atom-react";
@@ -335,12 +336,11 @@ function KinHomeTabs(props: {
       <KinComputerAttention value={attention}>
         <KinTabContext value={docked ? { bottomClearance, settings, holdDraft } : null}>
           {nextMounted.map((id) => (
-            <Activity
-              key={`${id}:${nextThemes.fresh[id] ?? 0}`}
-              mode={id === tab ? "visible" : "hidden"}
-            >
-              <View className="flex-1">{renderTab(id)}</View>
-            </Activity>
+            <KinLiveActive key={`${id}:${nextThemes.fresh[id] ?? 0}`} active={id === tab}>
+              <Activity mode={id === tab ? "visible" : "hidden"}>
+                <View className="flex-1">{renderTab(id)}</View>
+              </Activity>
+            </KinLiveActive>
           ))}
         </KinTabContext>
       </KinComputerAttention>

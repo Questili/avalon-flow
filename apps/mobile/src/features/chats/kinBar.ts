@@ -1,41 +1,21 @@
 import { kinAttentionBadge } from "@t3tools/client-runtime/kin/kinAttention";
+import {
+  kinBarMiddleTabs,
+  type KinBarChoice,
+  type KinBarTab,
+} from "@t3tools/client-runtime/kin/kinBar";
 import type { KinDockTab } from "@t3tools/client-runtime/kin/kinJoin";
 import {
-  kinPlaceSpace,
-  kinPrimaryLayout,
   kinPrimarySpace,
-  type KinDestination,
   type KinNavigationSpace,
 } from "@t3tools/client-runtime/kin/kinNavigation";
-import {
-  kinListSections,
-  kinPlaceInDock,
-  kinSectionName,
-  kinSectionOn,
-  kinSectionRenamed,
-} from "@t3tools/client-runtime/kin/kinShell";
-import {
-  kinSpaceIcon,
-  type KinShell,
-  type KinSpaceBar,
-  type KinSpaceIcon,
-} from "@t3tools/contracts";
+import { kinSpaceIcon, type KinSpaceIcon } from "@t3tools/contracts";
 
 import type { AppSymbolName } from "../../components/ui/AppSymbol";
-import { kinHomeOpensSpace } from "./kinHomeTabs";
-
-export type KinBarTab = Exclude<KinDockTab, "chats" | "files">;
 
 export type KinBarSpace = KinNavigationSpace & {
   readonly icon?: KinSpaceIcon;
   readonly needsYou?: number;
-};
-
-type Choice = {
-  id: KinBarTab;
-  title?: string;
-  team: boolean;
-  layout?: "starter" | "customized";
 };
 
 /**
@@ -43,7 +23,7 @@ type Choice = {
  * the starter Prospects until that holds something, so it names Prospects' screen too.
  */
 export function kinBarSpaceTitle(
-  choices: readonly Pick<Choice, "id" | "title" | "layout">[],
+  choices: readonly Pick<KinBarChoice, "id" | "title" | "layout">[],
   space: string,
   labels: Readonly<Record<string, string>>,
 ): string | undefined {
@@ -56,7 +36,7 @@ export function kinBarSpaceTitle(
 
 /** A choice's name: its own, else its tab's; Deals opening the starter Prospects is Prospects. */
 export const kinBarChoiceTitle = (
-  choice: Pick<Choice, "id" | "title" | "layout">,
+  choice: Pick<KinBarChoice, "id" | "title" | "layout">,
   labels: Readonly<Record<string, string>>,
   nativeTab: string,
 ) =>
@@ -137,39 +117,6 @@ export function kinDockShownBadges<Tab extends string>(
       return badge === undefined || badge === "" ? [] : [[tab, badge] as const];
     }),
   );
-}
-
-export function kinBarMiddleTabs(tabs: readonly KinDockTab[]): readonly KinBarTab[] {
-  return tabs.filter((tab): tab is KinBarTab => tab !== "chats" && tab !== "files");
-}
-
-export type KinBarPersonalAction =
-  | { readonly kind: "toggle"; readonly tab: KinBarTab }
-  | { readonly kind: "replace"; readonly replace: KinBarTab; readonly add: KinBarTab }
-  | { readonly kind: "reset" };
-
-/** Compute a personal bottom-bar mutation without ever touching team defaults. */
-export function kinBarPersonalMutation(input: {
-  readonly bar: KinSpaceBar | null;
-  readonly current: readonly KinBarTab[];
-  readonly action: KinBarPersonalAction;
-}) {
-  const { bar, current, action } = input;
-  if (bar === null) return { kind: "noop" as const };
-  const save = (tabs: readonly KinBarTab[] | null) => ({
-    kind: "save" as const,
-    scope: "personal" as const,
-    rev: bar.personal.rev,
-    tabs,
-  });
-  if (action.kind === "reset") return save(null);
-  const tab = action.kind === "toggle" ? action.tab : action.add;
-  if (current.includes(tab)) return save(current.filter((id) => id !== tab));
-  if (current.length < 3) return save([...current, tab]);
-  if (action.kind === "replace" && current.includes(action.replace)) {
-    return save(current.map((id) => (id === action.replace ? tab : id)));
-  }
-  return { kind: "full" as const, current };
 }
 
 /** Keep a pending full-bar replacement target open only while live state still needs it. */
@@ -256,7 +203,7 @@ export interface KinArchivedSpaceRow {
 
 /** One Spaces list for All spaces: pinned spaces first in bar order, then the rest, with icons and badges. */
 export function kinAllSpacesModel(input: {
-  readonly choices: readonly (Omit<Choice, "title"> & { readonly title: string })[];
+  readonly choices: readonly (Omit<KinBarChoice, "title"> & { readonly title: string })[];
   readonly spaces: readonly KinBarSpace[];
   readonly tabs: readonly KinDockTab[];
   readonly tasksNeedsYou?: number | null;
@@ -315,104 +262,4 @@ export function kinAllSpacesModel(input: {
       };
     });
   return { spaces, other, archived, pinned, full: pinned.length >= 3 };
-}
-
-/**
- * Older bars could pin both the full view and its Space, Deals once Prospects exists, or Clients
- * once a project-only viewer has the Projects Space. Keep the first position.
- */
-export function kinBarOrder(
-  order: readonly string[],
-  collapse: { readonly deals: boolean; readonly clients: boolean },
-) {
-  return [
-    ...new Set(
-      order.map((tab) => {
-        const canonical = tab.startsWith("space:") ? (kinPrimarySpace(tab.slice(6)) ?? tab) : tab;
-        if (canonical === "deals" && collapse.deals) return "space:prospects";
-        if (canonical === "clients" && collapse.clients) return "space:projects";
-        return canonical;
-      }),
-    ),
-  ];
-}
-
-/** A layout is a preference, never a grant. Resolve names from this viewer's directory. */
-export function kinBarLayout(input: {
-  destinations: readonly KinDestination[];
-  shell: KinShell | null | undefined;
-  seesClients: boolean;
-  bar: KinSpaceBar | undefined;
-  spaces: readonly KinBarSpace[];
-  lists: readonly { list: string; name: string }[];
-}) {
-  const { destinations, shell, bar, seesClients } = input;
-  const choices: Choice[] = [];
-  const defaults: KinDockTab[] = [];
-  const work = destinations.includes("tasks");
-  let collapseDeals = false;
-  let collapseClients = false;
-  if (work) {
-    collapseClients =
-      destinations.includes("clients") &&
-      kinPlaceSpace(input.spaces, "clients", seesClients)?.space === "projects";
-    for (const id of destinations) {
-      if (id === "chats" || id === "files") continue;
-      if (id === "clients" && collapseClients) {
-        if (kinPlaceInDock(shell, id)) defaults.push("space:projects");
-        continue;
-      }
-      const layout = kinPrimaryLayout(input.spaces, id, seesClients);
-      const title = layout?.customized
-        ? layout.name
-        : id === "clients" && kinSectionRenamed(shell)
-          ? kinSectionName(shell, id)
-          : undefined;
-      choices.push({
-        id,
-        team: true,
-        ...(title === undefined ? {} : { title }),
-        ...(layout ? { layout: layout.customized ? "customized" : "starter" } : {}),
-      });
-      if (id === "tasks" || kinPlaceInDock(shell, id)) defaults.push(id);
-    }
-    const clients = seesClients && destinations.includes("clients");
-    const hasProspects =
-      clients && input.spaces.some((space) => space.id === "prospects" && !space.archived);
-    const dealsOn = kinSectionOn(shell, "deals");
-    collapseDeals = hasProspects && dealsOn;
-    // With Spaces, Deals opens the starter Prospects (`kinHomeTabBody`) and goes by its name.
-    if (clients && dealsOn && !hasProspects)
-      choices.push({
-        id: "deals",
-        team: true,
-        ...(kinHomeOpensSpace("prospects", input.spaces) ? { layout: "starter" } : {}),
-      });
-    for (const space of input.spaces) {
-      if (space.archived || kinPrimarySpace(space.id)) continue;
-      if (space.id === "prospects" && !clients) continue;
-      choices.push({
-        id: `space:${space.id}`,
-        title: space.name,
-        team: space.shared === true || ["projects", "prospects"].includes(space.id),
-      });
-    }
-    const names = new Map(input.lists.map((list) => [list.list, list.name]));
-    for (const section of kinListSections(shell)) {
-      const title = names.get(section.list);
-      if (!section.on || title === undefined) continue;
-      choices.push({ id: section.id, title, team: true });
-      if (section.dock && defaults.length < 3) defaults.push(section.id);
-    }
-  }
-  const collapse = { deals: collapseDeals, clients: collapseClients };
-  const selected = bar?.personal.tabs ?? bar?.team.tabs ?? defaults;
-  const offered = new Map<string, Choice>(choices.map((choice) => [choice.id, choice]));
-  const tabs: KinDockTab[] = ["chats"];
-  for (const id of kinBarOrder(selected, collapse)) {
-    const choice = offered.get(id);
-    if (choice && tabs.length < 4 && !tabs.includes(choice.id)) tabs.push(choice.id);
-  }
-  if (work && destinations.includes("files")) tabs.push("files");
-  return { tabs, defaults, choices, collapse };
 }

@@ -15373,7 +15373,16 @@
   "cecfc74c9afcfc51": "Workflow removed. Ask your Chief to bring it back.",
   "c33e2667518bac9c": "Section",
   "e1251b537e0c3a45": "Entries",
+  "08130b53bc897267": "다른 사람이 이미 성사된 거래에 대한 규칙을 켰습니다. 그 사람에게 변경을 요청하세요.",
+  "53ff82dd65c0239e": "작업을 만들기 전에 거래가 다시 열렸습니다.",
+  "ee05f4e05e946590": "이 작업에 더 이상 해당 거래를 사용할 수 없습니다.",
+  "4c1d416b8b1da316": [
+    "성사된 거래에 대한 규칙이 이미 켜져 있습니다. 대신 ‘",
+    ["name"],
+    "’ 규칙을 변경하세요."
+  ],
   "fb5e5ebe2f328082": "Workflow steps",
+  "1b7ab6a49c8f466f": "목록이 보관되어 이 워크플로가 일시 중지되었습니다.",
   "420e32fb4d99d8f8": "Hide steps",
   "0a4d4ddbfd3eff5f": "Loading spaces",
   "f06e9cdf7466b0bd": "Spaces unavailable",

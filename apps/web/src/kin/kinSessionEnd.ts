@@ -12,7 +12,7 @@ import * as Schema from "effect/Schema";
 import { appAtomRegistry } from "../rpc/atomRegistry";
 import { clearKinDraftsEnvironment } from "./kinDraft";
 import { kinLocalPreviews, kinOutbox } from "./kinOutbox";
-import { kinPrimaryAccessEndedAtom } from "./kinPrimaryAccessEnded";
+import { kinEndedEnvironmentsAtom } from "./kinPrimaryAccessEnded";
 import { kinWaiting } from "./kinWaiting";
 
 /** Who each host last said this browser's session is, so a change of person is noticed. */
@@ -116,10 +116,14 @@ let started = false;
 export function startKinSessionEnds(): void {
   if (started) return;
   started = true;
+  let previous = new Set<EnvironmentId>();
   appAtomRegistry.subscribe(
-    kinPrimaryAccessEndedAtom,
-    (environmentId) => {
-      if (environmentId !== null) void endKinSession(environmentId, "removed");
+    kinEndedEnvironmentsAtom,
+    (ended) => {
+      const before = previous;
+      previous = ended;
+      for (const environmentId of ended)
+        if (!before.has(environmentId)) void endKinSession(environmentId, "removed");
     },
     { immediate: true },
   );

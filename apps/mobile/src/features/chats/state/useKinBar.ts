@@ -14,9 +14,9 @@ import {
   kinDockNativeTab,
   kinDockNativeTitles,
 } from "../components/kinDockTitles";
+import { kinBarLayout } from "@t3tools/client-runtime/kin/kinBar";
 import {
   kinBarChoiceTitle,
-  kinBarLayout,
   kinBarSpaceNeedsYou,
   kinBarSpaceTitle,
   type KinBarSpace,

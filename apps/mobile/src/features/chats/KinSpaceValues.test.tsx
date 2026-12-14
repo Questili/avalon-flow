@@ -1,7 +1,25 @@
+import { environmentConnectionAtom } from "@t3tools/client-runtime/state/runtime";
+import { makeKinLiveHooks, useKinLiveViewer } from "@t3tools/client-runtime/kin/react/kinHookApp";
+import * as Option from "effect/Option";
+import * as Cause from "effect/Cause";
+import {
+  AVAILABLE_CONNECTION_STATE,
+  EnvironmentRegistry,
+} from "@t3tools/client-runtime/connection";
+import { kinLiveViewer } from "@t3tools/client-runtime/kin/kinScreenLive";
+import { RegistryContext } from "@effect/atom-react";
+import { kinTeamAccessAtom } from "@t3tools/client-runtime/kin/kinAccess";
+import { makeKinClient } from "@t3tools/client-runtime/kin/kinClient";
+import { makeKinScreenReads } from "@t3tools/client-runtime/kin/kinScreenReads";
+import { makeKinSpaceHooks } from "@t3tools/client-runtime/kin/react/kinSpaceHooks";
+import * as Layer from "effect/Layer";
+import * as Effect from "effect/Effect";
+import { Atom, AtomRegistry, AsyncResult } from "effect/reactivity";
 import { kinSpaceAmount, kinSpaceValueText } from "@t3tools/client-runtime/kin/kinSpace";
 import {
   EnvironmentId,
   KinOrgId,
+  KinPersonId,
   type KinSpaceFigure,
   type KinSpaceRecordBlock as RecordBlock,
   type KinSpaceView,
@@ -420,5 +438,164 @@ it("edits a prospect's fields only as its host allows, picks who looks after it 
     expect(container.textContent).not.toContain("Removed");
   } finally {
     await act(async () => root.unmount());
+  }
+});
+
+function makeSpaceApp() {
+  vi.stubGlobal("IS_REACT_ACT_ENVIRONMENT", true);
+  const registry = AtomRegistry.make();
+  // No host reply until the test supplies one.
+  const runtime = Atom.runtime(Layer.effect(EnvironmentRegistry.EnvironmentRegistry, Effect.never));
+  const { kinClient } = makeKinClient(runtime, registry);
+  return {
+    runtime,
+    registry,
+    kinClient,
+    kinReads: makeKinScreenReads(kinClient, registry),
+    useLiveActive: () => true,
+    useAtomCommand: () => vi.fn(),
+    kinHostConnected: () => true,
+    newId: () => "id",
+  };
+}
+
+it("never shows a former viewer's result while the next Space read is pending", async () => {
+  const { target, view } = space({ me: "person:reader" });
+  const { environmentId, orgId } = target;
+  const app = makeSpaceApp();
+  const { registry, runtime, kinClient } = app;
+  const { useKinSpace } = makeKinSpaceHooks(app);
+  const access = kinTeamAccessAtom(runtime, environmentId, orgId);
+  const me = { personId: KinPersonId.make("reader"), access: "owner" as const };
+  registry.ensureNode(access).setInitialValue(AsyncResult.success(me));
+  const request = { environmentId, input: { orgId, space: view.space, homeOnly: true as const } };
+  const atom = kinClient.spaceLive(request, { viewer: kinLiveViewer(target, me), active: true });
+  registry.ensureNode(atom).setInitialValue(AsyncResult.success(view));
+  const next = { ...me, personId: KinPersonId.make("next") };
+  function Read() {
+    const result = useKinSpace(target, view.space);
+    return result._tag === "ready" ? result.value.body.name : result._tag;
+  }
+  const container = document.createElement("div");
+  const root = createRoot(container);
+  try {
+    await act(async () =>
+      root.render(
+        <RegistryContext.Provider value={registry}>
+          <Read />
+        </RegistryContext.Provider>,
+      ),
+    );
+    expect(container.textContent).toBe("Prospects");
+    await act(async () => registry.ensureNode(access).setInitialValue(AsyncResult.success(next)));
+    expect(container.textContent).toBe("loading");
+    const replacement = kinClient.spaceLive(request, {
+      viewer: kinLiveViewer(target, next),
+      active: true,
+    });
+    await act(async () =>
+      registry.ensureNode(replacement).setInitialValue(
+        AsyncResult.success({
+          ...view,
+          me: "person:next",
+          body: { ...view.body, name: "Next reader" },
+        }),
+      ),
+    );
+    expect(container.textContent).toBe("Next reader");
+  } finally {
+    await act(async () => root.unmount());
+    registry.dispose();
+  }
+});
+
+it("a replacement registration cannot replay a Space even with the same person and role", async () => {
+  const app = makeSpaceApp();
+  const { registry, runtime, kinClient } = app;
+  const { target, view } = space({ me: "person:reader" });
+  const { environmentId, orgId } = target;
+  const { useKinSpace } = makeKinSpaceHooks(app);
+  const connection = environmentConnectionAtom(runtime, environmentId);
+  const register = (supervisor: object) =>
+    registry
+      .ensureNode(connection)
+      .setInitialValue(
+        AsyncResult.success([AVAILABLE_CONNECTION_STATE, Option.none(), supervisor] as never),
+      );
+  const first = {};
+  register(first);
+  const access = kinTeamAccessAtom(runtime, environmentId, orgId);
+  const me = { personId: KinPersonId.make("reader"), access: "owner" as const };
+  registry.ensureNode(access).setInitialValue(AsyncResult.success(me));
+  function Read() {
+    const result = useKinSpace(target, view.space);
+    return result._tag === "ready" ? result.value.body.name : result._tag;
+  }
+  function Scope() {
+    return useKinLiveViewer(app, target).viewer;
+  }
+  const container = document.createElement("div");
+  const root = createRoot(container);
+  const show = (node: ReactNode) =>
+    act(async () =>
+      root.render(<RegistryContext.Provider value={registry}>{node}</RegistryContext.Provider>),
+    );
+  try {
+    await show(<Scope />);
+    const viewer = container.textContent!;
+    expect(viewer).not.toBe("");
+    const atom = kinClient.spaceLive(
+      { environmentId, input: { orgId, space: view.space, homeOnly: true } },
+      { viewer, active: true },
+    );
+    registry.ensureNode(atom.initialValueTarget ?? atom).setInitialValue(AsyncResult.success(view));
+    await show(<Read />);
+    expect(container.textContent).toBe("Prospects");
+    await show(null);
+    register(first);
+    registry.ensureNode(access).setInitialValue(AsyncResult.success(me));
+    await show(<Read />);
+    expect(container.textContent).toBe("Prospects");
+    await show(null);
+    register({});
+    registry.ensureNode(access).setInitialValue(AsyncResult.success(me));
+    await show(<Read />);
+    expect(container.textContent).toBe("loading");
+  } finally {
+    await act(async () => root.unmount());
+    registry.dispose();
+  }
+});
+
+it("uses a plain Money read on an older host even when access.me failed", async () => {
+  const app = makeSpaceApp();
+  const { registry, runtime, kinClient } = app;
+  const { target } = space({});
+  const { environmentId, orgId } = target;
+  const { useKinMoneyLive } = makeKinLiveHooks(app);
+  registry
+    .ensureNode(kinTeamAccessAtom(runtime, environmentId, orgId))
+    .setInitialValue(AsyncResult.failure(Cause.die("unavailable")));
+  const streamed = kinClient.moneyStreamed({ environmentId, input: { orgId } });
+  registry.ensureNode(streamed).setInitialValue(false);
+  function Read() {
+    return useKinMoneyLive(target, "cash") === null ? "plain" : "not plain";
+  }
+  const container = document.createElement("div");
+  const root = createRoot(container);
+  try {
+    await act(async () =>
+      root.render(
+        <RegistryContext.Provider value={registry}>
+          <Read />
+        </RegistryContext.Provider>,
+      ),
+    );
+    expect(container.textContent).toBe("plain");
+    await act(async () => registry.ensureNode(streamed).setInitialValue(true));
+    expect(container.textContent).toBe("not plain");
+  } finally {
+    await act(async () => root.unmount());
+    registry.dispose();
   }
 });

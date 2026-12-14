@@ -1,6 +1,11 @@
 import { KinChatError } from "@t3tools/contracts";
+import { officePreviewKind, type OfficePreviewKind } from "@t3tools/shared/filePreview";
 import * as Effect from "effect/Effect";
+import * as FileSystem from "effect/FileSystem";
+import * as Option from "effect/Option";
+import * as Path from "effect/Path";
 
+import * as DocumentText from "../../provider/DocumentText.ts";
 import { readContained } from "../containedFile.ts";
 import { readPdfPages } from "../work/statements/statementFiles.ts";
 import type { Stored } from "./stored.ts";
@@ -42,7 +47,9 @@ const readFullBody = Effect.fn("KinFiles.readFullBody")(function* (file: CopyRef
   const type = file.mimeType?.toLowerCase().split(";", 1)[0]?.trim();
   const pdf = type === "application/pdf";
   if (!pdf && (type === undefined || !mimeTypes.has(type)))
-    return yield* invalid("Files can read UTF-8 text or a PDF with a text layer here.");
+    return yield* invalid(
+      "Choose text, a PDF with text, an Office or OpenDocument file, RTF, EPUB or a notebook.",
+    );
   if (file.bytes > (pdf ? PDF_BYTES : TEXT_BYTES))
     return yield* invalid("That file is too large to read here.");
   const bytes = yield* load(file);
@@ -69,11 +76,54 @@ export const isReadableFileMime = (mimeType: string | null) => {
 
 export const readAllText = readFullBody;
 
+// The blob has no extension. Give the attachment worker a private copy of just the
+// verified bytes, with a fixed name, and discard its sidecar along with the copy.
+export const makeDocumentReader = Effect.gen(function* () {
+  const services = yield* Effect.all({
+    documents: Effect.serviceOption(DocumentText.DocumentText),
+    fs: Effect.serviceOption(FileSystem.FileSystem),
+    path: Effect.serviceOption(Path.Path),
+  }).pipe(Effect.map(Option.all));
+  return Effect.fn("KinFiles.documentText")(
+    function* (kind: OfficePreviewKind, bytes: Uint8Array) {
+      if (Option.isNone(services)) return yield* invalid("Document reading isn't available here.");
+      const { documents, fs, path } = services.value;
+      const dir = yield* fs.makeTempDirectoryScoped({ prefix: "kin-files-read-" });
+      const name = path.join(dir, `file.${kind}`);
+      yield* fs.writeFile(name, bytes);
+      const extracted = yield* documents.ensure(name);
+      const text = extracted === undefined ? "" : yield* fs.readFileString(extracted);
+      if (!text.trim()) return yield* invalid("Avalon Flow couldn't read text in that document.");
+      return text;
+    },
+    Effect.scoped,
+    Effect.catchTags({
+      PlatformError: () => Effect.fail(invalid("Avalon Flow couldn't read that document.")),
+    }),
+  );
+});
+
 export const readContents = Effect.fn("KinFiles.readContents")(function* (
-  file: CopyRef,
+  file: CopyRef & { readonly name: string },
   offset: number,
+  extract: Effect.Success<typeof makeDocumentReader>,
 ) {
-  const body = yield* readFullBody(file);
+  const kind = officePreviewKind({
+    name: file.name,
+    ...(file.mimeType === null ? {} : { mimeType: file.mimeType }),
+  });
+  if (kind !== null && file.bytes > TEXT_BYTES)
+    return yield* invalid("That file is too large to read here.");
+  // A renamed text file can have an Office extension but still hold plain UTF-8.
+  const body =
+    kind === null
+      ? yield* readFullBody(file)
+      : yield* extract(kind, yield* load(file)).pipe(
+          Effect.catchTags({
+            KinChatError: (error) =>
+              isReadableFileMime(file.mimeType) ? readFullBody(file) : Effect.fail(error),
+          }),
+        );
   // Offsets count UTF-16 units; do not split a surrogate pair across calls.
   const end = Math.min(body.length, offset + TEXT_CHARS);
   const cut = body.charCodeAt(end - 1);

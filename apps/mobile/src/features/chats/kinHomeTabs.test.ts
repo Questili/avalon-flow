@@ -6,9 +6,6 @@ import {
   kinAllSpacesModel,
   kinBarChoiceSymbol,
   kinBarChoiceTitle,
-  kinBarLayout,
-  kinBarOrder,
-  kinBarPersonalMutation,
   kinBarSpaceNeedsYou,
   kinBarSpaceTitle,
   kinDockBadges,
@@ -18,6 +15,11 @@ import {
   kinDockSymbol,
 } from "./kinBar";
 
+import {
+  kinBarLayout,
+  kinBarOrder,
+  kinBarPersonalMutation,
+} from "@t3tools/client-runtime/kin/kinBar";
 import type { KinHost } from "@t3tools/client-runtime/kin/kinHost";
 import { mFallback } from "gt-react-native";
 import {

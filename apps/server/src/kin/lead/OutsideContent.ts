@@ -223,6 +223,11 @@ export const OUTSIDE_TOOLS = {
   files_read: "allowed",
   doc_read: "allowed",
   doc_edit: "allowed",
+  files_make_folder: "refused",
+  files_rename: "refused",
+  files_move: "refused",
+  files_trash: "refused",
+  files_restore: "refused",
   // Kept inside the company, marked untrusted and carrying the turn's outside-read mark.
   files_save: "allowed",
   doc_rewrite: "allowed",
