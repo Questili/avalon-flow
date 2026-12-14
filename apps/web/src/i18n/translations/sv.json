@@ -25161,7 +25161,7 @@
   "7b4e4f1f7fe04710": "Space name",
   "3ff0ea9c88b12a55": "Rename space",
   "5ded077d5a6e5456": "Archive space",
-  "ec9bbc98be04b9c4": "The space will leave everyone’s navigation. Records and layouts stay intact. Owners can restore it from Spaces.",
+  "27dbbd9d1f82767e": "The space will leave everyone’s navigation and its active workflows will pause. Records and layouts stay intact. Owners can restore it from Spaces, but workflows stay paused.",
   "7e1e50a25986d222": "Restore space",
   "512c0fd8ae5f4b68": "Archived",
   "f26cb365b98987ae": "Confirm archive",
