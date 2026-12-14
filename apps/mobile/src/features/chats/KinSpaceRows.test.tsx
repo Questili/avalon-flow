@@ -307,6 +307,7 @@ it("groups tasks by whose move, ticks one through the space and starts its pages
   };
   const kit = (space: KinSpaceView): KinSpaceKit => ({
     view: space,
+    pageControls: kinSpacePageControls(space.body.pages[0]?.blocks ?? [], space.lists),
     target: { environmentId: EnvironmentId.make("env-1"), orgId: KinOrgId.make("org-1") },
     text: (field, value) => kinSpaceValueText(space, field, value, { day: String, locale: "en" }),
     amount: String,
@@ -335,9 +336,36 @@ it("groups tasks by whose move, ticks one through the space and starts its pages
       container.querySelector<HTMLButtonElement>(`button[aria-label="${label}"]`)!.click();
     });
   try {
+    await draw(
+      {
+        ...shown,
+        body: {
+          ...shown.body,
+          pages: [
+            {
+              id: "home",
+              blocks: [
+                {
+                  id: "priority",
+                  type: "figure",
+                  title: "Waiting on you",
+                  agg: { op: "count" },
+                  source: { list: "work", where: [{ field: "owner", op: "is", value: "me" }] },
+                },
+                tasks,
+              ],
+            },
+          ],
+        },
+      },
+      focus,
+    );
+    expect(container.textContent).toContain("Review proof");
+    expect(container.textContent).not.toContain("Waiting on you");
     await draw(shown, focus);
     const text = container.textContent ?? "";
     expect(text).not.toContain("Tasks (3)");
+    expect(text).toContain("Waiting on you (1)");
     expect(text.indexOf("Waiting on you (1)")).toBeLessThan(text.indexOf("Waiting on others (1)"));
     expect(text.indexOf("Waiting on others (1)")).toBeLessThan(text.indexOf("Coming up (1)"));
     expect(text).toContain("Review proofLateChanges asked");
@@ -539,7 +567,7 @@ it("puts a lone list's tools in the bar's one menu, with no heading, and a live 
   function Page({ block, rev }: { readonly block: KinSpaceListBlock; readonly rev: number }) {
     const views = useKinSpacePageViews(rev);
     const plan = kinSpacePageControls([block], shown.lists);
-    const kit = { ...base, views, soleList: plan.single?.id };
+    const kit = { ...base, views, pageControls: plan };
     return (
       <SpaceFocusContext.Provider value={focus}>
         <MenuItems items={kinSpaceReaderMenu({ kit, plan, focus, views })} />

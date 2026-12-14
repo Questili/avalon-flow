@@ -1,3 +1,4 @@
+import type { kinSpacePageControls } from "@t3tools/client-runtime/kin/kinSpaceBlocks";
 import {
   KIN_SPACE_MONEY_OWNER_PARTS,
   KIN_SPACE_SLOT_PART,
@@ -40,8 +41,7 @@ export interface KinSpaceKit extends KinSpaceDisplay {
   readonly narrowTo: (owner: KinWorkPrincipal | null) => void;
   /** The reader's view of each list on the page, picked from the bar's menu. */
   readonly views?: ReturnType<typeof useKinSpacePageViews>;
-  /** The page's one list, drawn without a heading: the bar already names it. */
-  readonly soleList?: string | undefined;
+  readonly pageControls?: ReturnType<typeof kinSpacePageControls>;
 }
 
 /** Only visible, authorized slots subscribe to Money. A null part is its actions, not a figure. */

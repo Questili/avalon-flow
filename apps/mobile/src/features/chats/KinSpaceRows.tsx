@@ -292,7 +292,10 @@ function Rows({
       });
   const shown = groups.filter((group) => group.rows.length > 0);
   // One group says nothing its title doesn't: no band, and the count stays on the title.
-  const banded = shown.length > 1 || layout === "calendar";
+  // A figure uses its author's conditions. Don't repeat it with a different inferred task count.
+  const summaryLeads =
+    byMove && kit.pageControls?.figures.some((part) => part.source.list === name);
+  const banded = (!summaryLeads && shown.length > 1) || layout === "calendar";
   const total = sum(summary, rows);
   const opens = block.opens;
   const ticks = kit.mayChange !== false;
@@ -325,7 +328,7 @@ function Rows({
     fields.get("state")?.options?.find((one) => one.id === "done")?.name ?? KIN_WORK_COPY.done;
   return (
     <ListSection
-      {...(kit.soleList === block.id
+      {...(kit.pageControls?.single?.id === block.id
         ? {}
         : {
             title: counted(kinSpaceBlockTitle(block), banded || count === 0 ? undefined : count),
@@ -336,7 +339,7 @@ function Rows({
           {total}
         </Text>
       ) : null}
-      {shown.map((group) => (
+      {shown.map((group, groupIndex) => (
         <View key={group.key}>
           {!banded || group.title === null ? null : (
             <View className="flex-row flex-wrap items-center justify-between gap-x-3 gap-y-1 bg-subtle px-4 py-2">
@@ -359,7 +362,7 @@ function Rows({
                 sensitive={row.sensitive === true}
                 privateLabel={kit.m(KIN_SPACE_COPY.privateMark)}
                 saving={saving === row.key}
-                first={index === 0}
+                first={index === 0 && (groupIndex === 0 || banded)}
                 onPress={opens === undefined ? undefined : () => kit.open(opens, row.key)}
                 onAct={
                   ticks && shape.row.tick !== null

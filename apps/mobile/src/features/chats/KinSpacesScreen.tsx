@@ -363,7 +363,7 @@ function ReadySpace({
     : layout.page;
   const parts = visibleParts(page?.blocks ?? []);
   const plan = kinSpacePageControls(openKey ? [] : (page?.blocks ?? []), view.lists);
-  const listKit: KinSpaceKit = plan.single ? { ...kit, soleList: plan.single.id } : kit;
+  const listKit: KinSpaceKit = { ...kit, pageControls: plan };
   const deals = useProspectSearch(activeKit, parts, prospects && seesClients === true && dealsOn);
   const addEntry = m(msg("Add entry"));
   const drafting = useKinSpaceDrafting();
