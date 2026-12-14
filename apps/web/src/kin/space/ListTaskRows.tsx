@@ -1,4 +1,11 @@
 import { KIN_SPACE_COPY } from "@t3tools/client-runtime/kin/kinSpace";
+import {
+  KIN_SPACE_MOVE_TITLE,
+  kinSpaceMoveGroups,
+  kinSpaceMoveOrder,
+  kinSpaceMoveRank,
+  type KinSpaceMoveRank,
+} from "@t3tools/client-runtime/kin/kinSpaceTaskMove";
 import { kinLateWords } from "@t3tools/client-runtime/kin/kinTaskRecord";
 import { KIN_TASKS, KIN_TASK_FILTER } from "@t3tools/client-runtime/kin/kinTasksList";
 import { kinWorkDueDays } from "@t3tools/client-runtime/kin/kinWork";
@@ -73,6 +80,7 @@ interface TaskFacts {
   /** As Tasks says it: "Late", "3 days late"; null when it isn't. */
   readonly late: string | null;
   readonly today: boolean;
+  readonly rank: KinSpaceMoveRank;
 }
 
 /**
@@ -93,29 +101,43 @@ const moveOf = (facts: TaskFacts): Move =>
  * title, who has it with one coloured word (late, due today, working), and its own choice on the
  * right. Ungrouped, they fall under whose move it is; a lone heading is never drawn.
  */
-export function ListTaskRows(props: Drawn & { readonly shape: TaskShape }) {
+export function ListTaskRows(
+  props: Drawn & { readonly shape: TaskShape; readonly summaryLeads?: boolean },
+) {
   const { block, kit, shape } = props;
   const [saving, setSaving] = useState<ReadonlySet<string>>(() => new Set());
-  const factsOf = (row: KinSpaceRow): TaskFacts => {
-    const raw = row.values[shape.state.name];
-    const state = isRecordState(raw) ? raw : "open";
-    const due = row.values[shape.due?.name ?? ""];
-    // Days from now the way Tasks counts them, so a row here and in Tasks agree.
-    const dated =
-      typeof due === "string" && !closed(state)
-        ? { dueAt: due as NonNullable<KinRecord["dueAt"]>, dueAllDay: DATE_ONLY.test(due) }
-        : null;
-    const zones = { zone: kit.view.zone ?? null };
-    const now = new Date(kit.now);
-    const days = dated === null ? null : kinWorkDueDays(dated, zones, now);
-    return {
-      state,
-      mine: row.values[shape.owner?.name ?? ""] === kit.view.me,
-      late: dated !== null && days !== null && days < 0 ? kinLateWords(dated, zones, now) : null,
-      today: days === 0,
-    };
-  };
+  const compact = kit.listTools !== undefined;
+  const keepOrder = block.source.sort !== undefined;
+  const zones = { zone: kit.view.zone ?? null };
+  const now = new Date(kit.now);
+  const factsByKey = new Map<string, TaskFacts>();
+  for (const group of props.groups) {
+    for (const row of group.rows) {
+      const raw = row.values[shape.state.name];
+      const state = isRecordState(raw) ? raw : "open";
+      const due = row.values[shape.due?.name ?? ""];
+      const dueRaw = typeof due === "string" ? due : null;
+      const dueAt = dueRaw === null ? Number.NaN : Date.parse(dueRaw);
+      const dueMs = Number.isNaN(dueAt) ? null : dueAt;
+      // Days from now the way Tasks counts them, so a row here and in Tasks agree.
+      const dated =
+        dueRaw !== null && !closed(state)
+          ? { dueAt: dueRaw as NonNullable<KinRecord["dueAt"]>, dueAllDay: DATE_ONLY.test(dueRaw) }
+          : null;
+      const days = dated === null ? null : kinWorkDueDays(dated, zones, now);
+      const mine = row.values[shape.owner?.name ?? ""] === kit.view.me;
+      factsByKey.set(row.key, {
+        state,
+        mine,
+        late: dated !== null && days !== null && days < 0 ? kinLateWords(dated, zones, now) : null,
+        today: days === 0,
+        rank: kinSpaceMoveRank({ state, mine, days, dueMs }),
+      });
+    }
+  }
+  const factsOf = (row: KinSpaceRow) => factsByKey.get(row.key)!;
 
+  const allRows = props.groups.flatMap((group) => group.rows);
   const groups =
     block.groupBy !== undefined
       ? props.groups.map((group) => ({
@@ -124,19 +146,33 @@ export function ListTaskRows(props: Drawn & { readonly shape: TaskShape }) {
           count: props.groupCount?.(group.value) ?? group.rows.length,
           rows: group.rows,
         }))
-      : MOVE_ORDER.map((move) => {
-          const rows = props.groups.flatMap((group) =>
-            group.rows.filter((row) => moveOf(factsOf(row)) === move),
-          );
-          return {
-            key: move,
-            label: <span className="font-semibold text-foreground">{MOVE_LABEL[move]}</span>,
-            // Only the loaded rows are sorted here; a count before the last page would undercount.
-            count: props.complete === true ? rows.length : null,
-            rows,
-          };
-        });
+      : compact
+        ? kinSpaceMoveGroups(allRows, (row) => factsOf(row).rank, keepOrder).map(
+            ({ move, rows }) => ({
+              key: move,
+              label: (
+                <span className="font-semibold text-foreground">{KIN_SPACE_MOVE_TITLE[move]}</span>
+              ),
+              // Only the loaded rows are sorted here; a count before the last page would undercount.
+              count: props.complete === true ? rows.length : null,
+              rows,
+            }),
+          )
+        : MOVE_ORDER.map((move) => {
+            const placed = allRows.filter((row) => moveOf(factsOf(row)) === move);
+            const rows = keepOrder
+              ? placed
+              : [...placed].sort((a, b) => kinSpaceMoveOrder(factsOf(a).rank, factsOf(b).rank));
+            return {
+              key: move,
+              label: <span className="font-semibold text-foreground">{MOVE_LABEL[move]}</span>,
+              // Only the loaded rows are sorted here; a count before the last page would undercount.
+              count: props.complete === true ? rows.length : null,
+              rows,
+            };
+          });
   const shown = groups.filter((group) => group.rows.length > 0);
+  const banded = props.everyBand === true || (shown.length > 1 && props.summaryLeads !== true);
 
   const tick = async (row: KinSpaceRow, to: "done" | "open") => {
     const was = row.values[shape.state.name] ?? null;
@@ -174,36 +210,42 @@ export function ListTaskRows(props: Drawn & { readonly shape: TaskShape }) {
     });
   };
 
+  const renderRow = (row: KinSpaceRow) => (
+    <li key={row.key}>
+      <TaskRow
+        drawn={props}
+        row={row}
+        facts={factsOf(row)}
+        saving={saving.has(row.key)}
+        onTick={
+          shape.state.writes &&
+          row.can.states === undefined &&
+          row.can.edit &&
+          (shape.state.options ?? []).some((one) => one.id === "done") &&
+          (shape.state.options ?? []).some((one) => one.id === "open")
+            ? (to) => void tick(row, to)
+            : null
+        }
+      />
+    </li>
+  );
+
   return (
     <SpaceSurface className="overflow-hidden">
-      {shown.map((group) => (
-        <div key={group.key} className={cn("border-t first:border-t-0", SPACE_HAIRLINE)}>
-          {shown.length < 2 && !props.everyBand ? null : (
+      {!banded ? (
+        <ul className={cn("flex flex-col divide-y px-2", SPACE_HAIRLINE)}>
+          {shown.flatMap((group) => group.rows).map(renderRow)}
+        </ul>
+      ) : (
+        shown.map((group) => (
+          <div key={group.key} className={cn("border-t first:border-t-0", SPACE_HAIRLINE)}>
             <GroupBand label={group.label} count={group.count} sum={null} />
-          )}
-          <ul className={cn("flex flex-col divide-y px-2", SPACE_HAIRLINE)}>
-            {group.rows.map((row) => (
-              <li key={row.key}>
-                <TaskRow
-                  drawn={props}
-                  row={row}
-                  facts={factsOf(row)}
-                  saving={saving.has(row.key)}
-                  onTick={
-                    shape.state.writes &&
-                    row.can.states === undefined &&
-                    row.can.edit &&
-                    (shape.state.options ?? []).some((one) => one.id === "done") &&
-                    (shape.state.options ?? []).some((one) => one.id === "open")
-                      ? (to) => void tick(row, to)
-                      : null
-                  }
-                />
-              </li>
-            ))}
-          </ul>
-        </div>
-      ))}
+            <ul className={cn("flex flex-col divide-y px-2", SPACE_HAIRLINE)}>
+              {group.rows.map(renderRow)}
+            </ul>
+          </div>
+        ))
+      )}
     </SpaceSurface>
   );
 }

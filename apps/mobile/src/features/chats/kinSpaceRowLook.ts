@@ -1,3 +1,11 @@
+import {
+  KIN_SPACE_MOVES,
+  KIN_SPACE_MOVE_TITLE,
+  kinSpaceMoveGroups,
+  kinSpaceMoveOrder,
+  kinSpaceMoveRank,
+  type KinSpaceMove,
+} from "@t3tools/client-runtime/kin/kinSpaceTaskMove";
 import type { KinAvatarView } from "@t3tools/client-runtime/kin/kinScreenState";
 import {
   KIN_TASK_FILTER,
@@ -22,21 +30,13 @@ import * as Schema from "effect/Schema";
 import { kinSpaceOwnerOf } from "./state/kinSpaceKit";
 
 const isRecordState = Schema.is(KinRecordState);
-const DAYS_AHEAD = 7;
 
-/** Where a task row sits by whose move it is, as Tasks groups them. */
-export type KinSpaceMove = "needsYou" | "waiting" | "comingUp" | "closed";
-export const KIN_SPACE_MOVES: ReadonlyArray<KinSpaceMove> = [
-  "needsYou",
-  "waiting",
-  "comingUp",
-  "closed",
-];
-export const KIN_SPACE_MOVE_TITLE: Record<KinSpaceMove, string> = {
-  needsYou: KIN_TASKS.groups.needsYou,
-  waiting: KIN_TASKS.groups.waiting,
-  comingUp: KIN_TASKS.comingUp,
-  closed: KIN_TASK_FILTER.done,
+export {
+  KIN_SPACE_MOVES,
+  KIN_SPACE_MOVE_TITLE,
+  kinSpaceMoveGroups,
+  kinSpaceMoveOrder,
+  type KinSpaceMove,
 };
 
 export interface KinSpaceRowContext {
@@ -181,17 +181,7 @@ export function kinSpaceRowLook(row: KinSpaceRow, context: KinSpaceRowContext): 
   const amount = amountField === undefined ? null : cell(amountField);
   const parts = [holder, lead?.text ?? null, rest || null].filter((one): one is string => !!one);
   const mine = ownerRaw !== null && ownerRaw === context.me;
-  const move: KinSpaceMove = closed
-    ? "closed"
-    : mine
-      ? raw === "waiting" && !late
-        ? "waiting"
-        : late || working || (days !== null && days <= DAYS_AHEAD)
-          ? "needsYou"
-          : "comingUp"
-      : working || raw === "waiting" || late
-        ? "waiting"
-        : "comingUp";
+  const { move } = kinSpaceMoveRank({ state: raw, mine, days, dueMs });
   return {
     // Deals and clients have no task status: their rows stay plain.
     stated: context.list !== "deals" && context.list !== "clients" && stateField?.kind === "choice",
@@ -227,31 +217,6 @@ export function kinSpaceRowLook(row: KinSpaceRow, context: KinSpaceRowContext): 
     late,
     dueMs,
   };
-}
-
-/** Late first, then soonest due, then no date; the host's order otherwise. */
-export function kinSpaceMoveOrder(a: KinSpaceRowLook, b: KinSpaceRowLook): number {
-  if (a.late !== b.late) return a.late ? -1 : 1;
-  if (a.dueMs === b.dueMs) return 0;
-  if (a.dueMs === null) return 1;
-  if (b.dueMs === null) return -1;
-  return a.dueMs - b.dueMs;
-}
-
-/** Rows by whose move they are, in Tasks' order; inside each, late first, then soonest due. */
-export function kinSpaceMoveGroups<R>(
-  rows: ReadonlyArray<R>,
-  look: (row: R) => KinSpaceRowLook,
-  /** The block sorts its rows itself: keep the host's order. */
-  keepOrder: boolean,
-): ReadonlyArray<{ readonly move: KinSpaceMove; readonly rows: ReadonlyArray<R> }> {
-  return KIN_SPACE_MOVES.map((move) => {
-    const placed = rows.filter((row) => look(row).move === move);
-    return {
-      move,
-      rows: keepOrder ? placed : [...placed].sort((a, b) => kinSpaceMoveOrder(look(a), look(b))),
-    };
-  });
 }
 
 /**

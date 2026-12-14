@@ -1610,3 +1610,246 @@ describe("ListBlock views", () => {
     await expect.poll(() => section.getAttribute("data-kin-layout")).toBe("rows");
   });
 });
+
+const WORK_SUMMARY_FIGURE: KinSpaceFigure = {
+  type: "figure",
+  id: "priority",
+  title: "Waiting on you",
+  agg: { op: "count" },
+  source: { list: "work", where: [{ field: "owner", op: "is", value: "me" }] },
+};
+
+const datedTask = (
+  key: string,
+  title: string,
+  owner: string,
+  state: "open" | "doing" | "waiting" | "done",
+  due: string | null,
+): KinSpaceRow => ({
+  key,
+  rev: 1,
+  values: { title, state, owner, due },
+  can: { edit: true, remove: false },
+});
+
+function CompactWorkSpace(props: {
+  readonly rows: ReadonlyArray<KinSpaceRow>;
+  readonly block?: KinSpaceListBlock;
+  readonly fields?: ReadonlyArray<KinSpaceField>;
+  readonly figures?: ReadonlyArray<KinSpaceFigure>;
+  readonly compact?: boolean;
+  readonly more?: number;
+  readonly nextPage?: ReadonlyArray<KinSpaceRow>;
+}) {
+  const m = useMessages();
+  const focus = useKinSpaceFocus();
+  const block = props.block ?? { ...TASKS, columns: ["title", "state", "owner", "due"] };
+  const fields = props.fields ?? TASK_FIELDS;
+  const figures = props.figures ?? [];
+  const more = props.more ?? 0;
+  const total = props.rows.length + more;
+  const view: KinSpaceView = {
+    space: "work",
+    body: {
+      name: "Work",
+      version: 1,
+      pages: [{ id: "home", blocks: [...figures, block] }],
+    },
+    from: "starter",
+    rev: 0,
+    seq: 1,
+    history: [],
+    can: { add: [] },
+    me: "person:me",
+    people: [
+      { id: "person:me", name: "Rhea Kapoor" },
+      { id: "person:zoya", name: "Zoya Sheikh" },
+    ],
+    lists: [
+      {
+        list: block.source.list,
+        fields,
+        rows: props.rows,
+        more,
+        total,
+        nextCursor: more > 0 ? `o:${props.rows.length}` : null,
+      },
+    ],
+    summaries: [{ id: block.id, count: total }],
+  };
+  const send = {
+    rows: async (input: KinSpaceRowsInput) => ({
+      ok: true as const,
+      value: {
+        rows: input.cursor === undefined ? props.rows : (props.nextPage ?? []),
+        total,
+        nextCursor: null,
+        seq: 1,
+        asOf: "2026-12-14T00:00:00.000Z",
+      },
+    }),
+    change: async () => ({ ok: true as const, value: { key: "T-1", rev: 2 } }),
+  } as unknown as Kit["send"];
+  const kit: Kit = {
+    target: TEST_TARGET,
+    view,
+    m,
+    now: Date.parse("2026-12-14T09:00:00.000Z"),
+    param: undefined,
+    settling: false,
+    text: (field, value) =>
+      kinSpaceValueText(view, field, value, { day: (iso) => iso, locale: "en-US" }),
+    amount: (amount, currency) => kinSpaceAmount(amount, currency, "en-US"),
+    reshape: () => undefined,
+    edit: async () => true,
+    send,
+    openKey: null,
+    open: () => undefined,
+    owner: null,
+    narrowTo: () => undefined,
+    ...(props.compact === false
+      ? {}
+      : {
+          listTools: {
+            host: null,
+            searchHost: null,
+            query: "",
+            single: true,
+            work: undefined,
+            native: () => undefined,
+          },
+        }),
+  };
+  return (
+    <SpaceFocusContext.Provider value={focus}>
+      <ListBlock block={block} kit={kit} />
+    </SpaceFocusContext.Provider>
+  );
+}
+
+const rowKeys = (section: Element) =>
+  [...section.querySelectorAll("[data-kin-row]")].map((row) => row.getAttribute("data-kin-row"));
+
+describe("ListBlock compact summary-led parity", () => {
+  it("drops competing count bands and puts overdue ahead of undated on summary-led compact web", async () => {
+    const rows = [
+      datedTask("T-undated", "Undated backlog", "person:me", "open", null),
+      datedTask("T-later", "Far future task", "person:me", "open", "2027-01-10"),
+      datedTask("T-zoya-open", "Zoya backlog", "person:zoya", "open", null),
+      datedTask("T-zoya-late", "Zoya overdue", "person:zoya", "open", "2026-12-13"),
+      datedTask("T-soon", "Due soon", "person:me", "open", "2026-12-16"),
+      datedTask("T-late", "Overdue brief", "person:me", "open", "2026-12-12"),
+    ];
+    await using screen = await render(
+      <CompactWorkSpace rows={rows} figures={[WORK_SUMMARY_FIGURE]} />,
+    );
+    const section = screen.container.querySelector('[data-kin-block="tasks"]')!;
+    await expect.element(screen.getByText("Overdue brief")).toBeVisible();
+    expect(bands(section)).toEqual([]);
+    expect(section.querySelectorAll("ul").length).toBe(1);
+    expect(rowKeys(section)).toEqual([
+      "T-late",
+      "T-soon",
+      "T-zoya-late",
+      "T-later",
+      "T-undated",
+      "T-zoya-open",
+    ]);
+    await expect.element(screen.getByText("2 days late")).toBeVisible();
+  });
+
+  it("keeps compact move bands when no summary figure leads and preserves desktop-wide bands when wide", async () => {
+    const rows = [
+      datedTask("T-undated", "Undated backlog", "person:me", "open", null),
+      datedTask("T-zoya-doing", "Zoya active", "person:zoya", "doing", null),
+      datedTask("T-late", "Overdue brief", "person:me", "open", "2026-12-12"),
+    ];
+    await using compact = await render(<CompactWorkSpace rows={rows} figures={[]} />);
+    const compactSection = compact.container.querySelector('[data-kin-block="tasks"]')!;
+    await expect.element(compact.getByText("Overdue brief")).toBeVisible();
+    expect(bands(compactSection)).toEqual(["Waiting on you1", "Waiting on others1", "Coming up1"]);
+    expect(rowKeys(compactSection)).toEqual(["T-late", "T-zoya-doing", "T-undated"]);
+
+    await using wide = await render(
+      <CompactWorkSpace rows={rows} figures={[WORK_SUMMARY_FIGURE]} compact={false} />,
+    );
+    const wideSection = wide.container.querySelector('[data-kin-block="tasks"]')!;
+    await expect.element(wide.getByText("Overdue brief")).toBeVisible();
+    expect(bands(wideSection)).toEqual(["Waiting on you2", "Rest of the team1"]);
+    expect(rowKeys(wideSection)).toEqual(["T-late", "T-undated", "T-zoya-doing"]);
+  });
+
+  it("preserves explicit sort, explicit grouping with custom state labels, and paging on compact web", async () => {
+    const sortedBlock: KinSpaceListBlock = {
+      ...TASKS,
+      columns: ["title", "state", "owner", "due"],
+      source: { list: "work", sort: { field: "title", dir: "asc" } },
+    };
+    await using sorted = await render(
+      <CompactWorkSpace
+        block={sortedBlock}
+        figures={[WORK_SUMMARY_FIGURE]}
+        rows={[
+          datedTask("T-z", "Zebra overdue", "person:me", "open", "2026-12-11"),
+          datedTask("T-a", "Alpha due soon", "person:me", "open", "2026-12-16"),
+        ]}
+      />,
+    );
+    const sortedSection = sorted.container.querySelector('[data-kin-block="tasks"]')!;
+    await expect.element(sorted.getByText("Alpha due soon")).toBeVisible();
+    expect(bands(sortedSection)).toEqual([]);
+    expect(rowKeys(sortedSection)).toEqual(["T-a", "T-z"]);
+
+    const groupedBlock: KinSpaceListBlock = {
+      ...RELEASES,
+      source: { list: "list:releases" },
+    };
+    const releaseFigure: KinSpaceFigure = {
+      type: "figure",
+      id: "release-count",
+      title: "Releases",
+      agg: { op: "count" },
+      source: { list: "list:releases" },
+    };
+    await using grouped = await render(
+      <CompactWorkSpace
+        block={groupedBlock}
+        fields={RELEASE_FIELDS}
+        figures={[releaseFigure]}
+        rows={[
+          release("R-1", "Beta build", "doing", "2026-12-12"),
+          release("R-2", "Alpha plan", "open", null),
+        ]}
+      />,
+    );
+    const groupedSection = grouped.container.querySelector('[data-kin-block="releases"]')!;
+    await expect.element(grouped.getByText("Beta build")).toBeVisible();
+    expect(bands(groupedSection)).toEqual(["Planned1", "Building1"]);
+
+    const page1 = [
+      ...Array.from({ length: 49 }, (_, i) =>
+        datedTask(`T-p1-${i + 1}`, `Page 1 undated ${i + 1}`, "person:me", "open", null),
+      ),
+      datedTask("T-p1-late", "Page 1 overdue", "person:me", "open", "2026-12-12"),
+    ];
+    await using paged = await render(
+      <CompactWorkSpace
+        figures={[WORK_SUMMARY_FIGURE]}
+        rows={page1}
+        more={1}
+        nextPage={[datedTask("T-p2-late", "Page 2 overdue", "person:me", "open", "2026-12-11")]}
+      />,
+    );
+    const pagedSection = paged.container.querySelector('[data-kin-block="tasks"]')!;
+    await expect.element(paged.getByText("Page 1 overdue")).toBeVisible();
+    expect(bands(pagedSection)).toEqual([]);
+    expect(rowKeys(pagedSection).slice(0, 2)).toEqual(["T-p1-late", "T-p1-1"]);
+    const more = [...pagedSection.querySelectorAll("button")].find(
+      (button) => button.textContent?.trim() === "Show more",
+    )!;
+    more.click();
+    await expect.element(paged.getByText("Page 2 overdue")).toBeVisible();
+    expect(bands(pagedSection)).toEqual([]);
+    expect(rowKeys(pagedSection).slice(0, 3)).toEqual(["T-p2-late", "T-p1-late", "T-p1-1"]);
+  });
+});

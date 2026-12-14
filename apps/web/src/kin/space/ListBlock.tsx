@@ -5,12 +5,14 @@ import {
 } from "@t3tools/client-runtime/kin/kinSpace";
 import {
   kinSpaceFocusFor,
+  kinSpacePageControls,
   kinSpacePickedViewValid,
   kinSpaceSavedLayoutKey,
   kinSpaceShownLayout,
   kinSpaceSummaryMatchesPage,
   type KinSpacePickedView,
 } from "@t3tools/client-runtime/kin/kinSpaceBlocks";
+import { kinSpaceSummaryLeads } from "@t3tools/client-runtime/kin/kinSpaceTaskMove";
 import { useSpaceFocus } from "@t3tools/client-runtime/kin/react/kinSpaceFocus";
 import { kinSpaceRowOpen } from "@t3tools/client-runtime/kin/kinSpaceRowOpen";
 import {
@@ -19,7 +21,6 @@ import {
   kinSpaceGroups,
   kinSpaceSourceRows,
   type KinSpaceBlock,
-  type KinSpaceFigure,
   type KinSpaceListBlock,
   type KinSpaceRow,
   type KinSpaceRowsResult,
@@ -46,45 +47,21 @@ import { SpaceNote } from "./surfaces";
 
 const SPACE_PAGE_SIZE = 50;
 
-const figuresIn = (blocks: ReadonlyArray<KinSpaceBlock>): ReadonlyArray<KinSpaceFigure> => {
-  const out: Array<KinSpaceFigure> = [];
-  const stack: Array<KinSpaceBlock> = [];
-  for (let i = blocks.length - 1; i >= 0; i -= 1) stack.push(blocks[i]!);
-  while (stack.length > 0) {
-    const one = stack.pop()!;
-    if (one.hidden === true) continue;
-    if (one.type === "figure") out.push(one);
-    else if (one.type === "container") {
-      for (let i = one.blocks.length - 1; i >= 0; i -= 1) stack.push(one.blocks[i]!);
-    }
-  }
-  return out;
-};
-
-/** Whether a figure on this block's page already sums what its total would say. */
-function totalShownAbove(kit: Kit, block: KinSpaceListBlock) {
+const pageOf = (kit: Kit, blockId: string) => {
   const holds = (blocks: ReadonlyArray<KinSpaceBlock>): boolean => {
     const stack: Array<KinSpaceBlock> = [];
     for (let i = blocks.length - 1; i >= 0; i -= 1) stack.push(blocks[i]!);
     while (stack.length > 0) {
       const one = stack.pop()!;
-      if (one.id === block.id) return true;
+      if (one.id === blockId) return true;
       if (one.type === "container") {
         for (let i = one.blocks.length - 1; i >= 0; i -= 1) stack.push(one.blocks[i]!);
       }
     }
     return false;
   };
-  const page = kit.view.body.pages.find((one) => holds(one.blocks));
-  const filter = JSON.stringify(block.source.where ?? []);
-  return figuresIn(page?.blocks ?? []).some(
-    (figure) =>
-      figure.agg.op === "sum" &&
-      figure.agg.field === block.total &&
-      figure.source.list === block.source.list &&
-      JSON.stringify(figure.source.where ?? []) === filter,
-  );
-}
+  return kit.view.body.pages.find((one) => holds(one.blocks));
+};
 
 interface PagedState {
   readonly scopeKey: string;
@@ -506,7 +483,29 @@ export function ListBlock(props: { readonly block: KinSpaceListBlock; readonly k
   };
   const tasks = shown === "rows" ? taskShape(drawn) : null;
   const compact = kit.listTools;
-  const total = totalShownAbove(kit, block) ? null : totalText;
+  const page = pageOf(kit, block.id);
+  const pageFigures = kinSpacePageControls(page?.blocks ?? [], kit.view.lists).figures;
+  const filter = JSON.stringify(block.source.where ?? []);
+  const total =
+    block.total !== undefined &&
+    pageFigures.some(
+      (figure) =>
+        figure.agg.op === "sum" &&
+        figure.agg.field === block.total &&
+        figure.source.list === block.source.list &&
+        JSON.stringify(figure.source.where ?? []) === filter,
+    )
+      ? null
+      : totalText;
+  const summaryLeads =
+    compact !== undefined &&
+    kit.param === undefined &&
+    tasks !== null &&
+    kinSpaceSummaryLeads({
+      byMove: groupBy === undefined,
+      list,
+      figures: pageFigures,
+    });
   const controls = (
     <ListTools
       block={block}
@@ -557,7 +556,7 @@ export function ListBlock(props: { readonly block: KinSpaceListBlock; readonly k
       ) : shown === "calendar" ? (
         <ListCalendar {...drawn} />
       ) : tasks !== null ? (
-        <ListTaskRows {...drawn} shape={tasks} />
+        <ListTaskRows {...drawn} shape={tasks} summaryLeads={summaryLeads} />
       ) : (
         <ListRows {...drawn} />
       )}

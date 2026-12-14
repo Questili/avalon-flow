@@ -7,6 +7,7 @@ import {
   kinSpaceFocusPending,
   kinSpaceSummaryMatchesPage,
 } from "@t3tools/client-runtime/kin/kinSpaceBlocks";
+import { kinSpaceSummaryLeads } from "@t3tools/client-runtime/kin/kinSpaceTaskMove";
 import { KIN_WORK_COPY, type KinWorkAction } from "@t3tools/client-runtime/kin/kinWorkChanges";
 import { useSpaceFocus, type SpaceFocus } from "@t3tools/client-runtime/kin/react/kinSpaceFocus";
 import {
@@ -293,8 +294,11 @@ function Rows({
   const shown = groups.filter((group) => group.rows.length > 0);
   // One group says nothing its title doesn't: no band, and the count stays on the title.
   // A figure uses its author's conditions. Don't repeat it with a different inferred task count.
-  const summaryLeads =
-    byMove && kit.pageControls?.figures.some((part) => part.source.list === name);
+  const summaryLeads = kinSpaceSummaryLeads({
+    byMove,
+    list: name,
+    figures: kit.pageControls?.figures,
+  });
   const banded = (!summaryLeads && shown.length > 1) || layout === "calendar";
   const total = sum(summary, rows);
   const opener = useKinSpaceRowOpener(kit, block);
