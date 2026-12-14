@@ -772,6 +772,34 @@ describe("statement files", () => {
     }
   });
 
+  it("checks whole direction words inside a transaction type against its sign", async () => {
+    const header = "Date,Description,Type,Amount\n";
+    for (const entry of [
+      "Direct Debit,+50.00",
+      "Cash Deposit,-50.00",
+      "Debit Credit,+50.00",
+      "Card Purchase,50.00",
+    ]) {
+      const result = await readStatementFile(text(header + "2026-04-01,Utility," + entry));
+      assert.strictEqual(result._tag, "unreadable", entry);
+    }
+    const { statement } = await read(
+      text(
+        header +
+          [
+            "2026-04-01,Utility,Direct Debit,50.00",
+            "2026-04-02,Rent,Standing Order Debit,200.00",
+            "2026-04-03,Cash,Cash Deposit,500.00",
+            "2026-04-04,Refund,Direct Credit,100.00",
+          ].join("\n"),
+      ),
+    );
+    assert.deepStrictEqual(
+      statement.rows.map((row) => row.direction),
+      ["debit", "debit", "credit", "credit"],
+    );
+  });
+
   it("refuses contradictory balance signs and redundant amount columns", async () => {
     const signed =
       "Date,Description,Amount,Balance\n2026-04-01,Cafe,-50.00,900.00\n2026-04-02,Payment,-100.00,";

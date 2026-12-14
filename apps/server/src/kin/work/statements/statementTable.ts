@@ -681,11 +681,9 @@ export const readTable = (lines: ReadonlyArray<Line>, given: StatementReading): 
     const amount = firstAmount(cells.get("amount"), digits, facts.kind);
     const balance = firstAmount(cells.get("balance"), digits);
     const drcr = words(joined(cells.get("drcr")));
-    const marked: Direction | null = /^(cr|c|credit|deposit|direct deposit)$/.test(drcr)
-      ? "credit"
-      : /^(dr|d|debit|withdrawal|cash withdrawal)$/.test(drcr)
-        ? "debit"
-        : null;
+    const creditMark = /^(cr|c)$|\b(credit|deposit)\b/.test(drcr);
+    const debitMark = /^(dr|d)$|\b(debit|withdrawal)\b/.test(drcr);
+    const marked = creditMark ? "credit" : debitMark ? "debit" : null;
     const out = debit !== undefined && debit.minor > 0;
     const incoming = credit !== undefined && credit.minor > 0;
     const chosen = out ? debit : incoming ? credit : amount;
@@ -700,6 +698,7 @@ export const readTable = (lines: ReadonlyArray<Line>, given: StatementReading): 
       (directionOf(value) !== null && directionOf(value) !== direction);
     if (
       (out && incoming) ||
+      (creditMark && debitMark) ||
       balance?.conflictingSign ||
       (marked && marked !== direction) ||
       disagrees(chosen) ||
