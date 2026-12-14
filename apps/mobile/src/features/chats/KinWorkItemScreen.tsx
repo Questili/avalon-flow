@@ -190,6 +190,7 @@ import {
 } from "@t3tools/client-runtime/kin/kinSinceLooked";
 import { KinScrollView } from "./components/KinScrollView";
 import { KinSpaceInlineMenus } from "./KinSpaceInline";
+import { KinWorkProcesses } from "./KinSpaceProcesses";
 import { KinRecordFields } from "./KinRecordFields";
 import { KinWatchLine } from "./KinWatchLine";
 import { KinSinceLookedLine, useKinScreenVisible } from "./components/KinSinceLookedLine";
@@ -1152,7 +1153,12 @@ function KinWorkItemBody(props: ItemTarget) {
           onDismiss={changes.dismiss}
         />
       )}
-      {props.inline ? null : <KinRecordFields target={props} record={itemKey} list="work" />}
+      {props.inline ? null : (
+        <>
+          <KinWorkProcesses target={props} row={shown} />
+          <KinRecordFields target={props} record={itemKey} list="work" />
+        </>
+      )}
       {view.tasks === null ? null : (
         <ListSection title={m(KIN_WORK_MILESTONE.tasks)}>
           {view.tasks.length === 0 ? (

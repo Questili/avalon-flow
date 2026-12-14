@@ -1,5 +1,7 @@
 import type {
   KinSpaceOpenedRecord,
+  KinRecord,
+  KinProjectRow,
   KinSpaceShapeInput,
   KinSpaceShapeResult,
   KinSpaceView,
@@ -19,14 +21,31 @@ export type KinSpaceProcess = NonNullable<KinSpaceView["processes"]>[number];
 type ProcessAction = NonNullable<KinSpaceShapeInput["processAction"]>;
 export type KinSpaceProcessVerb = ProcessAction["action"];
 
+export type KinWorkProcessRow =
+  | Pick<KinRecord, "key" | "rev" | "sensitive" | "sensitiveInherited" | "confirmed" | "shared">
+  | Pick<KinProjectRow, "key" | "rev" | "sensitive" | "sensitiveInherited">;
+
+export type KinProcessRecord =
+  | KinSpaceOpenedRecord
+  | {
+      readonly list: KinSpaceOpenedRecord["list"];
+      readonly row: KinWorkProcessRow;
+    };
+
 export function kinSpaceRecordButtons(
   processes: KinSpaceView["processes"],
-  opened: KinSpaceOpenedRecord,
+  opened: KinProcessRecord,
 ) {
-  if (opened.row.sensitive) return [];
+  const { row } = opened;
+  if (row.sensitive || ("sensitiveInherited" in row && row.sensitiveInherited)) return [];
+  if ("confirmed" in row && (!row.confirmed || !row.shared)) return [];
   return (
     processes?.filter(
-      (process) => process.recordList === opened.list && process.status === "active",
+      (process) =>
+        process.recordList === opened.list &&
+        process.status === "active" &&
+        !process.otherMaker &&
+        !process.listArchived,
     ) ?? []
   );
 }

@@ -6,6 +6,7 @@ import {
   type KinSpaceBlock,
   type KinSpaceList,
 } from "@t3tools/contracts";
+import { AsyncResult } from "effect/reactivity";
 import { mFallback } from "gt-react-native";
 import { act, type ComponentProps, type ReactNode } from "react";
 import { createRoot } from "react-dom/client";
@@ -19,7 +20,7 @@ import {
   useKinSpaceActionAdds,
   useKinSpaceRegisterAdds,
 } from "./KinSpaceActions";
-import { KinSpaceProcesses } from "./KinSpaceProcesses";
+import { KinSpaceProcesses, KinWorkProcesses } from "./KinSpaceProcesses";
 import type { KinSpaceKit } from "./state/kinSpaceKit";
 import { kinSpaceProcessRequests } from "@t3tools/client-runtime/kin/kinSpaceProcesses";
 import type { AlertButton } from "react-native";
@@ -27,6 +28,9 @@ import type { AlertButton } from "react-native";
 const phone = vi.hoisted(() => ({
   alert: vi.fn<(title: string, message?: string, buttons?: AlertButton[]) => void>(),
   navigate: vi.fn(),
+  canShape: true,
+  home: vi.fn(),
+  shape: vi.fn(),
   change: true,
   deal: true,
   entry: true,
@@ -37,8 +41,27 @@ vi.mock("./state/useKinHost", () => ({
   useKinHostAt: () => ({ _tag: "host", environmentId: "env-1", connected: phone.connected }),
 }));
 vi.mock("@effect/atom-react", () => ({
-  useAtomValue: (atom: "change" | "deal" | "entry") =>
-    atom === "change" ? (phone.change ? "granted" : "refused") : phone[atom],
+  useAtomValue: (atom: "change" | "deal" | "entry" | object | boolean) =>
+    typeof atom !== "string"
+      ? atom
+      : atom === "change"
+        ? phone.change
+          ? "granted"
+          : "refused"
+        : phone[atom],
+}));
+vi.mock("./state/kinHookApp", () => ({
+  kinHookApp: {
+    kinClient: {
+      liveViewer: () => ({ viewer: "reader" }),
+      spaceLive: phone.home,
+      spacesList: () => AsyncResult.initial(),
+      spaceShape: { permissionAtom: () => phone.canShape },
+    },
+    useAtomCommand: () => phone.shape,
+    kinHostConnected: () => true,
+    registry: { refresh: () => {} },
+  },
 }));
 vi.mock("./state/kinClient", () => ({
   kinClient: {
@@ -53,6 +76,7 @@ vi.mock("../../lib/uuid", () => {
 });
 type Children = { readonly children: ReactNode };
 vi.mock("react-native", () => ({
+  ActivityIndicator: () => null,
   Alert: { alert: phone.alert },
   Platform: { OS: "ios" },
   useWindowDimensions: () => ({ width: 390, fontScale: 1 }),
@@ -72,7 +96,6 @@ vi.mock("react-native", () => ({
     </button>
   ),
 }));
-vi.mock("../../components/ui/AppActivityIndicator", () => ({ AppActivityIndicator: () => null }));
 vi.mock("../../components/ui/AppSymbol", () => ({ SymbolView: () => null }));
 vi.mock("../../components/ui/AppText", () => ({
   AppText: ({ children }: Children) => <span>{children}</span>,
@@ -602,3 +625,89 @@ it("starts the workflow for the opened task and points back to Workflows", async
     vi.unstubAllGlobals();
   }
 });
+
+it.each(["work", "projects"] as const)(
+  "uses the loaded Space's workflow on a native %s detail",
+  async (list) => {
+    vi.stubGlobal("IS_REACT_ACT_ENVIRONMENT", true);
+    const container = document.createElement("div");
+    const root = createRoot(container);
+    const target = { environmentId: EnvironmentId.make("env-1"), orgId: KinOrgId.make("org-1") };
+    const key = KinRecordKey.make(list === "work" ? "W-2" : "P-4");
+    phone.shape
+      .mockReset()
+      .mockResolvedValue(AsyncResult.success({ ok: true, rev: 1, receipt: "Run requested." }));
+    const space = list === "work" ? "tasks" : "projects";
+    const flow = {
+      id: "plan",
+      name: "Plan next steps",
+      rev: 4,
+      status: "active",
+      manual: false,
+      recordList: list,
+      summary: "",
+    };
+    phone.home.mockReset().mockReturnValue(AsyncResult.initial());
+    const loaded = AsyncResult.success({
+      space,
+      processes: [
+        flow,
+        { ...flow, id: "peer", name: "Other maker", recordList: undefined, otherMaker: "Jai" },
+      ],
+    });
+    const row = {
+      key,
+      rev: 8,
+      sensitive: false,
+      ...(list === "work"
+        ? { confirmed: true, shared: true as const }
+        : { sensitiveInherited: false }),
+    };
+    try {
+      const show = async (sensitiveInherited: boolean, sensitive = false) =>
+        act(async () =>
+          root.render(
+            <KinWorkProcesses target={target} row={{ ...row, sensitiveInherited, sensitive }} />,
+          ),
+        );
+      await show(false);
+      expect(container.querySelector("button")).toBeNull();
+      phone.home.mockReturnValue(loaded);
+      await show(true);
+      expect(container.querySelector("button")).toBeNull();
+      await show(false, true);
+      expect(container.querySelector("button")).toBeNull();
+      phone.canShape = false;
+      await show(false);
+      expect(container.querySelector("button")).toBeNull();
+      phone.canShape = true;
+      await show(false);
+      const button = container.querySelector("button");
+      expect(button?.getAttribute("aria-label")).toBe(flow.name);
+      expect(container.querySelectorAll("button")).toHaveLength(1);
+      await act(async () => button!.click());
+      expect(phone.home.mock.calls.every(([, scope]) => scope.active === false)).toBe(true);
+      expect(phone.home).toHaveBeenCalledWith(
+        {
+          environmentId: target.environmentId,
+          input: { orgId: target.orgId, space, homeOnly: true },
+        },
+        { viewer: "reader", active: false },
+      );
+      expect(phone.shape.mock.calls[0]?.[0].input).toMatchObject({
+        space,
+        processAction: {
+          action: "run",
+          id: flow.id,
+          rev: 4,
+          record: { key, rev: 8 },
+        },
+      });
+      expect(container.textContent).toContain("Started · Workflows → Plan next steps");
+    } finally {
+      phone.canShape = true;
+      await act(async () => root.unmount());
+      vi.unstubAllGlobals();
+    }
+  },
+);

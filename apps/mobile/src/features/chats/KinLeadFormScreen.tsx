@@ -25,7 +25,7 @@ import {
   kinLeadDraftOf,
   kinLeadNoModel,
   kinLeadSaveProblem,
-  kinLeadStartingModel,
+  kinLeadFormModel,
   type KinLeadDraft,
   KIN_AGENTS_COPY,
 } from "@t3tools/client-runtime/kin/kinLeadPresentation";
@@ -212,7 +212,7 @@ function LeadForm(props: {
     (noModels ||
       (AsyncResult.isSuccess(leads) &&
         leads.value.leads.every((held) => held.retired !== undefined)));
-  const modelOptions = useKinAgentModelOptions(environmentId);
+  const { modelOptions, checking } = useKinAgentModelOptions(environmentId);
   const defaults = Option.getOrNull(
     AsyncResult.value(
       useAtomValue(
@@ -221,11 +221,12 @@ function LeadForm(props: {
     ),
   );
   const [pickedModel, setPickedModel] = useState<ModelSelection | null>(null);
-  const starting = kinLeadStartingModel(modelOptions.map((option) => option.selection));
-  const model =
-    pickedModel ??
-    defaults?.model ??
-    (starting === null ? null : kinPickedModel(modelOptions, starting));
+  const model = kinLeadFormModel(
+    modelOptions.map((option) => option.selection),
+    pickedModel ?? defaults?.model,
+    (starting) => kinPickedModel(modelOptions, starting),
+  );
+  const needsModel = creating && (AsyncResult.isInitial(leads) || (firstAgent && model === null));
   const noModel = kinLeadNoModel(useEnvironmentScope(environmentId, AuthProvidersManageScope));
   const dirty =
     draft.name !== initial.name ||
@@ -263,7 +264,7 @@ function LeadForm(props: {
   const refreshLeads = () => refreshKinAgents(environmentId, orgId);
 
   const save = async () => {
-    if (saving) return;
+    if (saving || needsModel) return;
     const checked = kinLeadDraftCheck(draft);
     if (!checked.ok) {
       setProblem({ field: checked.field, text: checked.problem });
@@ -349,12 +350,7 @@ function LeadForm(props: {
         label: creating ? "Create" : "Save",
         onPress: () => void save(),
         loading: saving,
-        disabled:
-          !allowed ||
-          saving ||
-          !checked.ok ||
-          (!creating && !dirty) ||
-          (firstAgent && model === null),
+        disabled: !allowed || saving || !checked.ok || (!creating && !dirty) || needsModel,
       }}
     >
       {problem?.field === null ? <ErrorBanner message={problem.text} /> : null}
@@ -442,7 +438,9 @@ function LeadForm(props: {
           }
         />
       </View>
-      {firstAgent ? (
+      {needsModel && (!firstAgent || checking) ? (
+        <AppActivityIndicator />
+      ) : firstAgent ? (
         <View className="gap-2">
           <ListSection title={KIN_LEAD_MODELS.title}>
             {model === null ? (

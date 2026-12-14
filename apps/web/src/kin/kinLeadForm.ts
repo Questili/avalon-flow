@@ -9,6 +9,12 @@ export interface KinLeadFormTarget {
   readonly lead: KinLeadProfile | null;
   /** What a new one starts filled in with, such as the Chief of staff for a first agent. */
   readonly suggested?: KinLeadDraft;
+  /** Kept only for the round trip to Providers; the original suggestion still governs discard. */
+  readonly draft?: KinLeadDraft & {
+    readonly sells: string;
+    readonly character: string;
+    readonly writeForMe: boolean;
+  };
 }
 
 /** One form at a time, opened from the chat list, a lead's profile or the command palette. */
