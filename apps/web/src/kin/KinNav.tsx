@@ -2,6 +2,7 @@ import { useAtomValue } from "@effect/atom-react";
 import { kinAttentionBadge } from "@t3tools/client-runtime/kin/kinAttention";
 import {
   kinPlaceSpace,
+  kinSpaceDestinations,
   kinSpaceFolded,
   kinSpaceName,
   kinDestinationName,
@@ -99,7 +100,7 @@ function KinNavList(props: KinWorkTarget) {
   const { environmentId } = props;
   const gt = useGT();
   const m = useMessages();
-  const { destinations } = useKinDestinations(props);
+  const places = useKinDestinations(props);
   const unread = useAtomValue(kinInboxUnreadAtom(environmentId));
   // The same number as Tasks' Needs you heading, as the phone's dock badge reads it.
   const tasksNeedYou = useKinTasksNeedsYou(props);
@@ -108,6 +109,7 @@ function KinNavList(props: KinWorkTarget) {
   const { isMobile, setOpenMobile } = useSidebar();
   const { spaces, bar, answered } = useKinNavDirectory(props);
   const seesClients = useKinSeesClients(environmentId);
+  const destinations = kinSpaceDestinations(places.destinations, { spaces, bar }, seesClients);
   const utilities = useKinNavUtilities(props, {
     money: destinations.includes("money"),
     pathname,
