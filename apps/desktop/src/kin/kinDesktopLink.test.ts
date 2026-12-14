@@ -169,6 +169,12 @@ describe("the launch check", () => {
     > = [
       ["signed in", answer({}), "signed-in"],
       ["signed out", answer({ body: { authenticated: false } }), "signed-out"],
+      ["Electron's answer, which carries no address", answer({ url: "" }), "signed-in"],
+      [
+        "Electron's answer when signed out",
+        answer({ url: "", body: { authenticated: false } }),
+        "signed-out",
+      ],
       ["a refused redirect or a timeout", null, "unreachable"],
       ["a followed redirect", answer({ redirected: true }), "unreachable"],
       [
