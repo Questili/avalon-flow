@@ -160,7 +160,7 @@ describe("kinNotificationRoute", () => {
           fallback: { chatId: "chat-1", messageId: "msg 4" },
         },
       },
-      [`${chatLink}?message=msg%204`, "/kin/env-1/kin-default/deals/DL-4"],
+      [`${chatLink}?message=msg%204`, "/kin/env-1/kin-default/records/deal/DL-4"],
     ],
     [
       "a task move, to the task over its source notice even without a chat link",
@@ -175,7 +175,7 @@ describe("kinNotificationRoute", () => {
           fallback: { chatId: "chat-1", messageId: "msg-4" },
         },
       },
-      [`${chatLink}?message=msg-4`, "/kin/env-1/kin-default/work/W-4"],
+      [`${chatLink}?message=msg-4`, "/kin/env-1/kin-default/records/task/W-4"],
     ],
     [
       "a task taken back, to the notice instead of Tasks",
@@ -225,17 +225,17 @@ describe("kinNotificationRoute", () => {
     [
       "a task, to its sheet over the chat",
       { ...deferral, subject: { _tag: "record", key: "W-4", kind: "task" } },
-      [chatLink, "/kin/env-1/kin-default/work/W-4"],
+      [chatLink, "/kin/env-1/kin-default/records/task/W-4"],
     ],
     [
       "an invoice, to its entry over the chat",
       { ...deferral, subject: { _tag: "record", key: "INV-12", kind: "entry" } },
-      [chatLink, "/kin/env-1/kin-default/work/INV-12"],
+      [chatLink, "/kin/env-1/kin-default/records/entry/INV-12"],
     ],
     [
       "a client, to its page over the chat",
       { ...deferral, subject: { _tag: "record", key: "C-1", kind: "client" } },
-      [chatLink, "/kin/env-1/kin-default/clients/C-1"],
+      [chatLink, "/kin/env-1/kin-default/records/client/C-1"],
     ],
     [
       "a doc, to its page over the chat",
@@ -277,12 +277,12 @@ describe("kinNotificationRoute", () => {
     [
       "someone's move on one task, to it over Tasks",
       { kin: 1, orgId: "kin-default", deepLink: "/kin/env-1/kin-default/work/W-31" },
-      ["/kin/env-1/kin-default/work", "/kin/env-1/kin-default/work/W-31"],
+      ["/kin/env-1/kin-default/work", "/kin/env-1/kin-default/records/task/W-31"],
     ],
     [
       "being put on a project, to the project",
       { kin: 1, orgId: "kin-default", deepLink: "/kin/env-1/kin-default/projects/P-2" },
-      "/kin/env-1/kin-default/projects/P-2",
+      "/kin/env-1/kin-default/records/project/P-2",
     ],
   ])("routes %s", (_name, data, path) => {
     const route = kinNotificationRoute(response({ data }));

@@ -38,3 +38,19 @@ export function kinLinkPlace(
         );
   return at < 0 ? { keep: routes.length, again: false } : { keep: at, again: true };
 }
+
+/**
+ * The stack with a record's Space put under it, so Back from a record a notification opened lands
+ * in its Space, as a Space's own row does. Null when the page below already draws a Space (Tasks
+ * reached by its link draws the Tasks Space) or the record has left the stack.
+ */
+export function kinSpaceUnder(
+  routes: ReadonlyArray<KinLinkRoute & { readonly key?: string }>,
+  recordKey: string,
+  space: KinLinkRoute,
+): Array<KinLinkRoute> | null {
+  const at = routes.findIndex((route) => route.key === recordKey);
+  const below = routes[at - 1]?.name;
+  if (at < 0 || below === "KinSpace" || below === "KinWork") return null;
+  return [...routes.slice(0, at), space, ...routes.slice(at)];
+}

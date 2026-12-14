@@ -705,6 +705,7 @@ export const KinSpaceOpenedRecord = Schema.Struct({
 export type KinSpaceOpenedRecord = typeof KinSpaceOpenedRecord.Type;
 
 const SpaceProcess = Schema.Struct({
+  listArchived: Schema.optional(Schema.Literal(true)),
   id: KinSpaceId,
   name: Schema.String,
   rev: NonNegativeInt,

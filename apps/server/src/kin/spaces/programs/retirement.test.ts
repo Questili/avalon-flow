@@ -1,3 +1,5 @@
+import { updateList } from "../../work/ownerMoney.ts";
+import { defineList, proposalFor, listDef } from "../../work/registers.ts";
 import { assert, it } from "@effect/vitest";
 import * as Effect from "effect/Effect";
 import * as KinSpaces from "../KinSpaces.ts";
@@ -90,6 +92,81 @@ it.effect("refuses to edit a workflow that is on or still has pending runs", () 
           (yield* runs(ctx, id)).map((r) => r.status),
           before,
         );
+      }
+    }),
+  ),
+);
+
+it.effect("archiving a list pauses its triggers and nested writes, not unrelated workflows", () =>
+  run((ctx) =>
+    Effect.gen(function* () {
+      const { orgId, personId } = ctx;
+      const people = [{ _tag: "person" as const, orgId, personId }];
+      const shared = yield* proposalFor(orgId, {
+        autoPrefix: true,
+        team: true,
+        name: "Equipment Checks",
+        fields: [{ label: "Desk", type: "text" }],
+      });
+      yield* defineList(orgId, shared, 0);
+      const list = `list:${shared.id}`;
+      const watch = yield* draft(ctx, {
+        ...reviewed,
+        name: "Watch checks",
+        start: { when: "created", list },
+      });
+      const write = yield* draft(ctx, {
+        name: "Log checks",
+        start: { when: "every", minutes: 15 },
+        steps: [
+          // oxlint-disable-next-line unicorn/no-thenable -- The conditional step requires a then branch.
+          { if: true, then: [{ action: "createEntry", with: { list, title: "Invented check" } }] },
+        ],
+      });
+      const other = yield* draft(ctx, {
+        ...reviewed,
+        name: "Unrelated",
+        steps: [{ action: "createTask", with: { title: list } }],
+      });
+      for (const flow of [watch, write, other]) {
+        yield* control(person(ctx), { ...flow, action: "activate", requestId: flow.id });
+      }
+      const rev = (yield* listDef(orgId, shared.id))!.rev;
+      const change = (archived: boolean, rev: number) =>
+        updateList(people, { orgId, list: shared.id, rev, archived });
+      yield* Effect.flip(change(true, rev + 1));
+      assert.strictEqual((yield* stored(ctx, watch.id))?.status, "active");
+      const archived = yield* change(true, rev);
+      for (const flow of [watch, write]) {
+        assert.deepStrictEqual(yield* stored(ctx, flow.id), {
+          status: "paused",
+          rev: 3,
+          version: 1,
+        });
+        assert.isTrue((yield* card(ctx, flow.id))?.listArchived);
+        yield* Effect.flip(
+          control(person(ctx), {
+            id: flow.id,
+            rev: 3,
+            action: "activate",
+            requestId: "blocked" + flow.id,
+          }),
+        );
+      }
+      assert.strictEqual((yield* stored(ctx, other.id))?.status, "active");
+      const [schedule] =
+        yield* ctx.sql`SELECT next_at FROM kin_space_processes WHERE org_id=${orgId} AND process_id=${write.id}`;
+      assert.deepStrictEqual(schedule, { next_at: null });
+      yield* change(false, archived.rev);
+      for (const flow of [watch, write]) {
+        assert.strictEqual((yield* stored(ctx, flow.id))?.status, "paused");
+        assert.isUndefined((yield* card(ctx, flow.id))?.listArchived);
+        yield* control(person(ctx), {
+          id: flow.id,
+          rev: 3,
+          action: "activate",
+          requestId: "resume" + flow.id,
+        });
       }
     }),
   ),
