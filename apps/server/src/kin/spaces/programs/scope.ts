@@ -15,7 +15,12 @@ function requiredClient(term: Term | undefined): string | undefined {
       if (client !== undefined) return client;
     }
   }
-  if (term.calculation !== "equal") return;
+  return clientEquality(term);
+}
+
+function clientEquality(term: Term | undefined): string | undefined {
+  if (!term || typeof term !== "object" || !("calculation" in term) || term.calculation !== "equal")
+    return;
   const [a, b] = term.values;
   const field = typeof a === "string" ? b : a;
   const value = typeof a === "string" ? a : b;
@@ -51,8 +56,7 @@ export const workflowSummary = Effect.fn("SpaceProcesses.workflowSummary")(funct
   mode: "check" | "display",
 ) {
   const { start } = process;
-  const body = describe(process);
-  if (!("list" in start)) return body;
+  if (!("list" in start)) return describe(process);
   const subject =
     start.list === "work"
       ? "shared tasks"
@@ -61,7 +65,7 @@ export const workflowSummary = Effect.fn("SpaceProcesses.workflowSummary")(funct
         : "shared entries";
   const key = workflowClient(process);
   if (key === undefined)
-    return `Checks eligible ${subject} across clients, including those outside this view. Page filters do not apply.\n${body}`;
+    return `Checks eligible ${subject} across clients, including those outside this view. Page filters do not apply.\n${describe(process)}`;
   const client = yield* availableClient(person.orgId, person.personId, key);
   if (!client) {
     const message =
@@ -69,5 +73,7 @@ export const workflowSummary = Effect.fn("SpaceProcesses.workflowSummary")(funct
     if (mode === "check") return yield* new KinChatError({ reason: "not_allowed", message });
     return message;
   }
+  const { condition, ...rest } = process;
+  const body = describe(clientEquality(condition) === key ? rest : process);
   return `Only ${subject} linked to "${escape(client.title, '"')}" (${escape(key, ")")}), including those outside this view.\n${body}`;
 });

@@ -1599,7 +1599,7 @@ it.effect(
           });
           assert.match(summary, /only shared tasks linked to/i);
           assert.include(summary, "River Studio");
-          assert.include(summary, river.key);
+          assert.lengthOf(summary.split(river.key), 2, "show the client key just once");
         } else {
           assert.match(summary, /shared tasks/i);
           assert.match(summary, /across clients/i);
