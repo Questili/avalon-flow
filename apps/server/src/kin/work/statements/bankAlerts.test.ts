@@ -829,6 +829,13 @@ it.effect.each([
     assert.deepStrictEqual(yield* rejectedAlerts(orgId, 0), { unverified: 0, unparsed: unread });
     const fact = yield* unreadableBankAlerts({ orgId, at: NOW, zone: "UTC" });
     assert.strictEqual(fact?.measure.value ?? 0, unread);
+    assert.isEmpty(yield* retryAlertThreads(orgId, "approved-inbox", NOW));
+    // Simulate the next parser: only a parser refusal, never a proved failure, can retry.
+    yield* sql`UPDATE kin_bank_alerts SET reference = 'parser:0003' WHERE reference = 'parser:0004'`;
+    assert.deepStrictEqual(
+      yield* retryAlertThreads(orgId, "approved-inbox", NOW),
+      unread === 1 ? [{ threadId: "sender-gate" }] : [],
+    );
     const coverage = yield* coverageOf(
       orgId,
       { from: "2026-11-18", through: "2026-11-18" },

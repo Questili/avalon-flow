@@ -4,6 +4,7 @@ import { assert, describe, it } from "@effect/vitest";
 import * as Effect from "effect/Effect";
 
 import type { AlertMail, AlertRejection } from "./bankAlerts.ts";
+import { bankAlertCorpus } from "./bankAlertCorpus.testkit.ts";
 import { readApprovedAlert } from "./bankAlertMailReading.ts";
 
 // Synthetic alerts, written for these tests in the shape of a bank's instant alerts. Every account,
@@ -159,6 +160,23 @@ const details = " on 18-11-2026. Reference REF887766.";
 
 const postedBody = (line: string, extra: string) =>
   extra.startsWith("Dear") ? extra + "\n" + line + details : line + details + "\n" + extra;
+
+it.effect.each(bankAlertCorpus)(
+  "bank mail %# $subject: $body",
+  ({ subject, body, accounts, proposal, expected }) =>
+    Effect.gen(function* () {
+      const input = mail(body, { subject });
+      const result = yield* readApprovedAlert(input, "alerts@harborbank.example", accounts, "INR", {
+        read: () => Effect.succeed(proposal),
+      });
+      if (typeof expected === "string") {
+        assert.deepStrictEqual(result, { _tag: "rejected", reason: expected });
+      } else {
+        assert.strictEqual(result._tag, "alert");
+        if (result._tag === "alert") assert.deepInclude(result.alert, expected);
+      }
+    }),
+);
 
 describe("posted bank movements", () => {
   it.effect.each(
