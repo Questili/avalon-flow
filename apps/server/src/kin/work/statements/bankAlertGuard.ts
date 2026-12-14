@@ -18,13 +18,11 @@ const NON_AMOUNT_LABEL =
   /\b(?:account|a\/c|card)(?:\s+(?:no\.?|number|ending(?:\s+(?:in|with))?))?\s*:?\s*$|\b(?:ref(?:erence)?|utr)(?:\s+(?:no\.?|number))?\s*:?\s*$/i;
 const NOT_MOVED =
   /\b(?:not|never|failed|declined|rejected|reversed|scheduled|pending|will|ignore|reply|due|upcoming|hold|blocked|requested|to be)\b/i;
-const STATUS_LABEL =
-  /^(?:(?:the|this|your)\s+)?(?:(?:transaction|txn|payment|transfer)\s+)?status\s*:?$/i;
-const STATUS_PREFIX =
-  /^(?:(?:the|this|your)\s+)?(?:(?:transaction|txn|payment|transfer)\s+(?:status\s*:\s*)?|status\s*:\s*)(?:(?:has\s+been|was|is)\s+)?/i;
-const UNDONE_WORD = /^(?:failed|declined|cancelled|canceled|unsuccessful|reversed|refunded)$/i;
-// Keep “Payment failed?” as a question; entities and abbreviations don't end a sentence.
-const STATUS_BREAK = /(?<!&[a-z0-9#]{1,12});|!|\.(?=\s|$)(?<!\b(?:e\.g|i\.e)\.)|(?<=\?)/i;
+const STATUS_FIELD =
+  /(?:^|([.!]\s+))(?:(?:transaction|txn|payment|transfer|debit|UPI|IMPS|NEFT|RTGS|card)\s+){0,2}status\b(.*)$/i;
+const DONE = /^(?:successful|success|completed|complete|confirmed|processed|approved|done)\b/i;
+const UNDONE =
+  /^(?:failed|declined|reversed|cancelled|canceled|unsuccessful|refunded|rejected)(?:\s*\([^()]*\)|\s+-\s+.+)?[.!,:;)\]]*$/i;
 const CURRENCY_LABEL = /\bcurrency(?: code)?\s*:\s*(\S+)/gi;
 const CURRENCY_TOKEN = String.raw`(?:[A-Z]{3}|[A-Za-z]{0,3}\p{Sc}|[Rr][Ss]\.?)`;
 const currencyBefore = new RegExp(String.raw`(?<![\p{L}\p{Sc}])(${CURRENCY_TOKEN})[ \t]*$`, "u");
@@ -62,20 +60,25 @@ const minorOf = (printed: string, currency: string) => {
 const escaped = (text: string) => text.replace(/[.*+?^${}()|[\]\\]/g, "\\$&");
 
 const hasUndoneStatus = (text: string) => {
-  // A bare word like “Cancelled” can refer to a mandate or a card. Only bind it to the
-  // movement when the bank put the status label immediately above the value.
-  let afterStatusLabel = false;
-  for (const line of text.split(/\r\n?|\n/)) {
-    const blocks = line.split(STATUS_BREAK);
-    for (const [index, part] of blocks.entries()) {
-      const block = part.trim();
-      const prefix = STATUS_PREFIX.exec(block);
-      if (!prefix && !(index === 0 && afterStatusLabel)) continue;
-      if (UNDONE_WORD.test(prefix ? block.slice(prefix[0].length) : block)) return true;
-    }
-    afterStatusLabel = STATUS_LABEL.test(blocks.at(-1)!.trim());
+  const lines = text
+    .split(/[\r\n]+/)
+    .map((line) => line.trim())
+    .filter(Boolean);
+  let undone = false;
+  for (const [i, line] of lines.entries()) {
+    const field = STATUS_FIELD.exec(line);
+    if (!field) continue;
+    const tail = field[2]!.trim();
+    if (field[1] && tail !== ":") continue;
+    const inline = tail.replace(/^[:–-]\s*/, "");
+    const value = inline || lines[i + 1] || "";
+    // A column of possible statuses is a legend, not this movement's result.
+    const next = lines[i + 2] ?? "";
+    if (!inline && /^\w+$/.test(next) && (DONE.test(next) || UNDONE.test(next))) continue;
+    if (DONE.test(value)) return false;
+    if (UNDONE.test(value)) undone = true;
   }
-  return false;
+  return undone;
 };
 
 const wayOf = (block: string) => {
