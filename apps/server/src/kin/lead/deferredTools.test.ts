@@ -177,3 +177,9 @@ it("advertises every memory write key except the filled-in source event, with a 
     enum: ["create", "update", "supersede", "invalidate"],
   });
 });
+
+it("omits the retired known_biller class from the advertised mail_rule schema", () => {
+  const advertised = advertisedJsonSchema(KinLeadToolkit.tools.mail_rule, { kin: true });
+  assert.notInclude(JSON.stringify(advertised), "known_biller");
+  assert.include(JSON.stringify(advertised), "client");
+});

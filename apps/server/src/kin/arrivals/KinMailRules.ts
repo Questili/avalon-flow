@@ -5,6 +5,7 @@ import {
   KinMailRuleCardState,
   type KinWidgetId,
   KinMailRuleCreateInput,
+  kinMailRuleHasRetiredClass,
   type KinMailRuleMatch,
   type KinMailRule,
   type KinMailRuleHistory,
@@ -70,6 +71,10 @@ const notFound = failure("not_found", "Avalon Flow can't find that mail rule.");
 const changed = failure(
   "invalid_state",
   "This mail rule was changed outside Avalon Flow, so it won't run. Remove it and set it up again.",
+);
+const unrunnable = failure(
+  "invalid_state",
+  "This rule can't run because its condition isn't supported anymore. Edit it to choose another condition, or remove it.",
 );
 const notPaused = failure(
   "invalid_state",
@@ -368,7 +373,9 @@ const make = Effect.gen(function* () {
     const { orgId, ruleId, agentId, chatId, tapId } = input;
     const personId = yield* owner(people, orgId);
     const row = yield* one(input);
-    if (checkedMatch(row) === undefined) return yield* changed;
+    const match = checkedMatch(row);
+    if (match === undefined) return yield* changed;
+    if (kinMailRuleHasRetiredClass(match)) return yield* unrunnable;
     if (
       row.state === "on" &&
       row.sourceEvent === tapId &&
@@ -531,7 +538,8 @@ const make = Effect.gen(function* () {
         if (!("match" in rule)) return yield* notFound;
         if (snapshot?.state === "removed") return yield* notFound;
         if (rule.match === null) return yield* changed;
-        if (mailRuleMatchProblem(rule.match) !== undefined) return yield* badRule;
+        const problem = mailRuleMatchProblem(rule.match);
+        if (problem !== undefined) return yield* problem === "retired_class" ? unrunnable : badRule;
         yield* companyMailbox(orgId, rule.connectionId);
         const filter = { connectionId: rule.connectionId, ...rule.match };
         const rows = (yield* candidates(orgId, rule.connectionId)).filter(
@@ -608,6 +616,7 @@ const make = Effect.gen(function* () {
       if (row.state !== "on") return yield* notReady;
       const match = checkedMatch(row);
       if (match === undefined) return yield* changed;
+      if (kinMailRuleHasRetiredClass(match)) return yield* unrunnable;
       yield* stillOwner(orgId, row.saidBy);
       const mailbox = yield* companyMailbox(orgId, row.connectionId);
       yield* directLead(orgId, row.saidBy, row.agentId, row.chatId);

@@ -142,6 +142,8 @@ export function makeKinFilesClient<R, ER>(
       label: "kin:files:setAudience",
       tag: "kin.files.setAudience",
     }),
+    /** Who in a chat can't open some files: Send to chat asks before a copy reaches them. */
+    reach: createKinRpcCommand(runtime, { label: "kin:files:reach", tag: "kin.files.reach" }),
     undo: createKinRpcCommand(runtime, { label: "kin:files:undo", tag: "kin.files.undo" }),
     bringBack: createKinRpcCommand(runtime, {
       label: "kin:files:bringBack",

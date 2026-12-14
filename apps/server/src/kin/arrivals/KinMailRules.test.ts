@@ -59,12 +59,14 @@ import { holdRuleWake, refundRuleWakes } from "./ruleRunStore.ts";
 import { monthlyMailRuleLimit, recordMailRuleWake } from "./ruleLimit.ts";
 import { pauseMailRulesFor } from "./ruleLifecycle.ts";
 import {
+  activeRuleIds,
   checkRuleWake,
   claimRuleMail,
   flushRuleMail,
   mailRuleLimitNotice,
   matchingRules,
 } from "./ruleWake.ts";
+import { mailRuleContentHash } from "./ruleContent.ts";
 
 const orgId = KinOrgId.make("org");
 const agentId = KinAgentId.make("finance");
@@ -1891,3 +1893,79 @@ it("keeps mail-rule writes out of the MCP import graph", () => {
       graph(file);
   }
 });
+
+it.effect(
+  "refuses known_biller on create/update while keeping stored rules decodable, inactive and editable",
+  () =>
+    Effect.gen(function* () {
+      const sql = yield* seed();
+      const rules = yield* MailRules.KinMailRules;
+      const retiredMatch = {
+        from: [],
+        subjectHas: [],
+        withFile: null,
+        classes: ["known_biller"] as const,
+      };
+
+      const createErr = yield* rules
+        .createFromTap(owners, { ...tap, match: retiredMatch })
+        .pipe(Effect.flip);
+      assert.strictEqual(createErr.reason, "invalid_state");
+      assert.include(createErr.message, "previous bill senders");
+
+      const active = yield* rules.createFromTap(owners, {
+        ...tap,
+        match: { ...match, classes: ["client"] },
+      });
+      const updateErr = yield* rules
+        .update(owners, {
+          orgId,
+          ruleId: active.ruleId,
+          match: { ...match, classes: ["known_biller", "client"] },
+          what: active.what,
+        })
+        .pipe(Effect.flip);
+      assert.strictEqual(updateErr.reason, "invalid_state");
+      assert.include(updateErr.message, "previous bill senders");
+
+      const storedJson = JSON.stringify(retiredMatch);
+      const storedWhat = "File bills from known billers.";
+      const storedHash = mailRuleContentHash(storedJson, storedWhat);
+      yield* sql`INSERT INTO kin_mail_rules (org_id, rule_id, connection_id, match_json, what,
+        agent_id, chat_id, said_by, source_event, content_sha256, state, monthly_cap, created_at, updated_at)
+        VALUES (${orgId}, 'rule_legacy_biller', ${connectionId}, ${storedJson}, ${storedWhat},
+          ${agentId}, ${chatId}, ${meera}, 'legacy-tap', ${storedHash}, 'on', 30, 1, 1)`;
+
+      const listed = yield* rules.list(owners, { orgId, connectionId });
+      const legacy = listed.rules.find((one) => one.ruleId === "rule_legacy_biller");
+      assert.isDefined(legacy);
+      assert.isFalse(legacy!.wordingChanged);
+      assert.deepStrictEqual(legacy!.match, retiredMatch);
+
+      assert.deepStrictEqual([...(yield* activeRuleIds(orgId, connectionId))], [active.ruleId]);
+      assert.deepStrictEqual(
+        (yield* matchingRules(orgId, connectionId)).map(({ rule }) => rule.ruleId),
+        [active.ruleId],
+      );
+
+      const runErr = yield* rules
+        .runNow(owners, { orgId, ruleId: "rule_legacy_biller" })
+        .pipe(Effect.flip);
+      assert.strictEqual(runErr.reason, "invalid_state");
+      assert.include(runErr.message, "can't run");
+
+      const fixed = yield* rules.update(owners, {
+        orgId,
+        ruleId: "rule_legacy_biller",
+        match: {
+          from: [{ domain: "juniper.example" }],
+          subjectHas: [],
+          withFile: null,
+          classes: null,
+        },
+        what: storedWhat,
+      });
+      assert.deepStrictEqual(fixed.match?.classes, null);
+      assert.isTrue((yield* activeRuleIds(orgId, connectionId)).has("rule_legacy_biller"));
+    }).pipe(Effect.provide(fixture)),
+);

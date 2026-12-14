@@ -55,6 +55,7 @@ import {
   kinTotalsText,
   type KinListContext,
   type KinListFieldView,
+  kinListStateLabel,
 } from "./kinLists.ts";
 import { kinListEntryControls } from "./kinListEntryControls.ts";
 import { formatKinChartValue } from "./kinChart.ts";
@@ -1227,6 +1228,7 @@ describe("payment receipt entry fields", () => {
     expect(entry.fields.map((field) => field.text).join(" ")).not.toContain("INV-3");
 
     const columns = kinListColumns(receiptsDef, [receiptDetail]);
+    expect(columns[0]?.label).toBe("Receipt");
     expect(columns.map((column) => column.id)).not.toContain("field:payment");
     expect(columns.map((column) => column.id)).not.toContain("field:invoice");
     expect(columns.find((column) => column.id === "field:reference")?.label).toBe(
@@ -1237,6 +1239,242 @@ describe("payment receipt entry fields", () => {
     expect(row.cells["field:payment"]).toBeUndefined();
     expect(row.cells["field:invoice"]).toBeUndefined();
     expect(row.cells["field:reference"]).toBe("UTR987654321");
+  });
+
+  it("hides internal bookkeeping fields, labels built-in fields, and heads the first column with the list's noun", () => {
+    const rawFields = (keys: ReadonlyArray<string>) =>
+      keys.map((key) => ({ key, label: key as never, type: "text" as const, sensitive: false }));
+
+    const workDef = list({
+      list: KinListId.make("work"),
+      name: "Work" as KinListDefinition["name"],
+      prefix: "W",
+      builtIn: true,
+      categories: ["task", "issue", "obligation", "meeting"] as never,
+      dueLabel: "Due" as never,
+      fields: rawFields([
+        "milestone",
+        "size",
+        "reason",
+        "untold",
+        "fromDoc",
+        "fromSection",
+        "fromHash",
+        "attendees",
+        "where",
+        "from",
+        "alsoOn",
+        "promisedTo",
+      ]),
+    });
+    const workRecord = record({
+      key: "W-1",
+      fields: {
+        milestone: "M-1",
+        untold: "person:owner",
+        fromDoc: "D-2",
+        fromSection: "payments",
+        fromHash: "abc123",
+        reason: "picked by lead",
+      },
+    });
+    const workColumns = kinListColumns(workDef, [workRecord]);
+    expect(workColumns.map((column) => column.label)).toEqual([
+      "Task",
+      "Status",
+      "Category",
+      "Due",
+      "Milestone",
+      "Size",
+      "Attendees",
+      "Where",
+      "Where it was promised",
+      "With",
+      "Promised to",
+    ]);
+    const workRow = kinListRow(workRecord, workDef, context);
+    expect(workRow.cells["field:milestone"]).toBe("M-1");
+    for (const hidden of ["reason", "untold", "fromDoc", "fromSection", "fromHash"]) {
+      expect(workRow.cells[`field:${hidden}`]).toBeUndefined();
+    }
+
+    const projectsDef = list({
+      list: KinListId.make("projects"),
+      name: "Projects" as KinListDefinition["name"],
+      prefix: "P",
+      builtIn: true,
+      categories: ["campaign"] as never,
+      dueLabel: "Target" as never,
+      fields: rawFields([
+        "repos",
+        "billing",
+        "value",
+        "billableHours",
+        "hourlyRate",
+        "hourlyCap",
+        "agreedTotal",
+        "startsOn",
+        "renewsOn",
+        "noticeDays",
+        "members",
+        "audience",
+      ]),
+    });
+    expect(kinListColumns(projectsDef, [record({ key: "P-1" })]).map((c) => c.label)).toEqual([
+      "Project",
+      "Status",
+      "Category",
+      "Target",
+      "Repos",
+      "Billing",
+      "Value",
+      "Billable hours",
+      "Hourly rate",
+      "Project cap",
+      "Agreed total",
+      "Starts",
+      "Renews on",
+      "Notice days",
+      "People",
+      "Audience",
+    ]);
+
+    const clientsDef = list({
+      list: KinListId.make("clients"),
+      name: "Clients" as KinListDefinition["name"],
+      prefix: "C",
+      builtIn: true,
+      categories: ["client", "vendor", "prospect"] as never,
+      fields: rawFields([
+        "terms",
+        "address",
+        "gstin",
+        "accountsForTax",
+        "placeOfSupply",
+        "source",
+        "tags",
+        "nickname",
+      ]),
+    });
+    expect(kinListColumns(clientsDef, [record({ key: "C-1" })]).map((c) => c.label)).toEqual([
+      "Client",
+      "Status",
+      "Category",
+      "Terms",
+      "Billing address",
+      "Tax number",
+      "Accounts for the tax themselves",
+      "Place of supply",
+      "Came from",
+      "Tags",
+      "Nickname",
+    ]);
+
+    const contactsDef = list({
+      list: KinListId.make("contacts"),
+      name: "Contacts" as KinListDefinition["name"],
+      prefix: "CT",
+      builtIn: true,
+      fields: rawFields(["role", "email", "phone", "emails", "phones", "tags", "billing"]),
+    });
+    expect(kinListColumns(contactsDef, [record({ key: "CT-1" })]).map((c) => c.label)).toEqual([
+      "Contact",
+      "Status",
+      "Role",
+      "Email",
+      "Phone",
+      "Tags",
+      "Gets invoices",
+    ]);
+
+    const dealsDef = list({
+      list: KinListId.make("deals"),
+      name: "Deals" as KinListDefinition["name"],
+      prefix: "DL",
+      builtIn: true,
+      dueLabel: "Expected" as never,
+      fields: rawFields(["stage", "value", "source", "lostReason", "concerns"]),
+    });
+    expect(kinListColumns(dealsDef, [record({ key: "DL-1" })]).map((c) => c.label)).toEqual([
+      "Deal",
+      "Status",
+      "Expected",
+      "Stage",
+      "Value",
+      "Came from",
+      "Lost reason",
+      "Concerns",
+    ]);
+
+    const goalsDef = list({
+      list: KinListId.make("goals"),
+      name: "Goals" as KinListDefinition["name"],
+      prefix: "G",
+      builtIn: true,
+      fields: rawFields([
+        "measure",
+        "target",
+        "current",
+        "unit",
+        "startsOn",
+        "direction",
+        "above",
+        "below",
+        "every",
+        "spec",
+        "source",
+      ]),
+    });
+    expect(kinListColumns(goalsDef, [record({ key: "G-1" })]).map((c) => c.label)).toEqual([
+      "Goal",
+      "Status",
+      "Measures",
+      "Target",
+      "Now at",
+      "Counts",
+      "From",
+    ]);
+
+    const docsDef = list({
+      list: KinListId.make("docs"),
+      name: "Docs" as KinListDefinition["name"],
+      prefix: "D",
+      builtIn: true,
+      fields: rawFields(["home"]),
+    });
+    expect(kinListColumns(docsDef, [record({ key: "D-1" })]).map((c) => c.label)).toEqual([
+      "Doc",
+      "Status",
+    ]);
+
+    const invoicesDef = list({
+      list: KinListId.make("invoices"),
+      name: "Invoices" as KinListDefinition["name"],
+      prefix: "INV",
+      amount: true,
+    });
+    expect(kinListColumns(invoicesDef, [record({ key: "INV-1" })])[0]?.label).toBe("Invoice");
+
+    // Counterexamples: custom lists use their own noun and keep user fields even if a key collides
+    // with a built-in internal name, and fall back to "Entry" when no noun is present.
+    const customNamed = list({
+      list: KinListId.make("leave_requests"),
+      name: "Leave requests" as KinListDefinition["name"],
+      noun: "leave request" as never,
+      prefix: "LR",
+      fields: [{ key: "reason", label: "Reason" as never, type: "text", sensitive: false }],
+    });
+    expect(kinListColumns(customNamed, [record({ key: "LR-1" })]).map((c) => c.label)).toEqual([
+      "Leave request",
+      "Status",
+      "Reason",
+    ]);
+    const customNoNoun = list({
+      list: KinListId.make("equipment"),
+      name: "Equipment" as KinListDefinition["name"],
+      prefix: "EQ",
+    });
+    expect(kinListColumns(customNoNoun, [record({ key: "EQ-1" })])[0]?.label).toBe("Entry");
   });
 
   it("only revision-checked expenses offer inline settlement", () => {
@@ -1370,5 +1608,19 @@ describe("kinListMissing", () => {
     // Before the host says who this is, a missing list reads as gone, as before.
     expect(kinListMissing(null)).toEqual(gone);
     expect(kinListMissing({ access: "member" })).toEqual(gone);
+  });
+});
+
+describe("kinListStateLabel", () => {
+  it("says what Tasks says on the Work list and keeps a list's own names", () => {
+    const work = { list: "work", stateLabels: {} };
+    expect(
+      ["open", "doing", "waiting", "done"].map((state) => kinListStateLabel(work, state as "open")),
+    ).toEqual(["Not started", "In progress", "Waiting", "Done"]);
+    expect(kinListStateLabel({ list: "inspections", stateLabels: {} }, "open")).toBe("Open");
+    expect(kinListStateLabel(null, "doing")).toBe("In progress");
+    expect(kinListStateLabel({ list: "work", stateLabels: { open: "Queued" } }, "open")).toBe(
+      "Queued",
+    );
   });
 });

@@ -7,6 +7,7 @@ import {
   KinMailRuleCardState,
   KinMailRuleCreateInput,
   KinMailRuleMatch,
+  KinMailRuleOfferedMatch,
   KinPersonId,
   KinWidgetId,
   ThreadId,
@@ -44,7 +45,7 @@ export const MailRuleProposal = Schema.Struct({
       description: "Leave out: the rule runs on you.",
     }),
   ),
-  match: KinMailRuleCreateInput.fields.match,
+  match: KinMailRuleOfferedMatch,
   what: KinMailRuleCreateInput.fields.what,
   monthlyCap: KinMailRuleCreateInput.fields.monthlyCap,
 });

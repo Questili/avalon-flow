@@ -8693,7 +8693,6 @@
   "fd8c46477b95644c": "Replies to mail we sent",
   "7735d0f379314109": "Mail that names one of our invoices or quotes",
   "a55cfee327f0a57e": "Mail from a known contact",
-  "b937355fc3666915": "Mail from a sender whose bill was filed before",
   "2a507ebca43260cd": "Automated notices",
   "3f337917c434eb9b": "Automated mail with a file",
   "994146b33c6b245f": "Newsletters and other automated mail",
@@ -16165,5 +16164,39 @@
   "11069e5870f8cc3e": "Kopiera detaljerna och lägg till dem i ditt meddelande.",
   "189f361bd61303aa": "Kopiera detaljerna och skicka dem till den som satte upp Avalon Flow för ditt företag.",
   "2a25d4c2e2692f29": "Öppna hjälpsidan",
-  "2964c187d48cd6e9": "Det gick inte att kopiera detaljerna. Låt den här appen använda urklipp och kopiera dem sedan igen."
+  "2964c187d48cd6e9": "Det gick inte att kopiera detaljerna. Låt den här appen använda urklipp och kopiera dem sedan igen.",
+  "236089fd38075728": "Den här regeln kan inte köras",
+  "c36edd4ab93edc3a": "Redigera regeln för att välja ett annat villkor, eller ta bort den.",
+  "1551d30392707c7d": "Skicka till chatt",
+  "9ef570d6b4f339e5": "Skicka till en chatt",
+  "edbcc263f35d904f": "Skicka en kopia",
+  "93b9f19e5e88cc30": "Tillbaka",
+  "7fdf6e8823fd9cb5": "Inga chattar du kan skicka till.",
+  "ec282657072eb710": "Läser in chattar…",
+  "f4c20184f4cb2163": "Den här filen kan inte skickas till en chatt.",
+  "4618fa75cdf93ed2": [
+    ["name"],
+    " är större än ",
+    ["max"],
+    ", det mesta en chatt tar emot, så den lades inte till."
+  ],
+  "25a250c20671c614": [
+    "Bara ägare kan öppna den här filen. Om du skickar den får personerna i ",
+    ["chat"],
+    " en kopia."
+  ],
+  "3c57ec7a9206f2a4": "Personerna i chatten du väljer får en kopia. Den väntar i meddelanderutan tills du trycker på Skicka.",
+  "abeabbef3e1e79ec": "Det gick inte att läsa in dina chattar",
+  "a479ed164275778d": "Meddelandet i den chatten har redan så många filer som går. Skicka eller ta bort några först.",
+  "385396fca0f2640a": [
+    [
+      "count",
+      "plural",
+      {
+        "one": [["count"], " person i ", ["chat"], " kan inte öppna den här filen."],
+        "other": [["count"], " personer i ", ["chat"], " kan inte öppna den här filen."]
+      }
+    ],
+    " Om du skickar den får de en kopia."
+  ]
 }

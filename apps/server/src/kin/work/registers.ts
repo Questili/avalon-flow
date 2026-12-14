@@ -3,6 +3,8 @@ import { typedName } from "./nameMatch.ts";
 import { shortHash } from "../shortHash.ts";
 import { listSectionRefused, sectionOfList, sectionOfRegister } from "../shell/sections.ts";
 import {
+  KIN_RECORD_STATE_WORDS,
+  KIN_TASK_STATE_WORDS,
   KinChatError,
   KinCurrency,
   KinListDefinition,
@@ -15,6 +17,8 @@ import {
   KinRecordState,
   KinWidgetId,
   isCalendarDay,
+  kinBuiltInFieldLabel,
+  kinBuiltInInternalField,
 } from "@t3tools/contracts";
 import * as Context from "effect/Context";
 import * as DateTime from "effect/DateTime";
@@ -31,7 +35,6 @@ import {
   type FieldValue,
   isMoney,
   LISTS,
-  WATCHED_NUMBER_FIELDS,
   TEAM_LIST_RESERVED,
   type ListName,
   parseFields,
@@ -275,15 +278,10 @@ export const PRESETS: Record<
   },
 };
 
-const STATE_NAMES: Record<string, string> = {
-  open: "Open",
-  doing: "Doing",
-  waiting: "Waiting",
-  done: "Done",
-  dropped: "Dropped",
-};
 export const stateLabel = (def: ListDef, state: string) =>
-  def.stateLabels[state as keyof ListDef["stateLabels"]] ?? STATE_NAMES[state] ?? state;
+  def.stateLabels[state as keyof ListDef["stateLabels"]] ??
+  (def.id === "work" ? KIN_TASK_STATE_WORDS : KIN_RECORD_STATE_WORDS)[state as KinRecordState] ??
+  state;
 
 /** The Dates template's categories in every country; its own filings come first. */
 const DATE_CATEGORIES = ["income tax", "company", "payroll", "renewal", "other"];
@@ -825,9 +823,11 @@ export const toDefinition = (
   bank = false,
 ): KinListDefinition => {
   const numbering = numberingOf(def);
+  const noun = (def.id === "work" ? "task" : def.noun).trim().slice(0, 60);
   return {
     list: def.id,
     name: def.name,
+    ...(noun === "" ? {} : { noun }),
     prefix: def.prefix,
     builtIn: def.builtIn !== null,
     states: def.states,
@@ -835,11 +835,12 @@ export const toDefinition = (
     defaultState: def.defaultState,
     categories: def.categories,
     fields: def.fields.flatMap((field): ReadonlyArray<FieldDef> => {
-      if (def.id === "goals" && WATCHED_NUMBER_FIELDS.includes(field.key)) return [];
+      if (kinBuiltInInternalField(def.id, field.key)) return [];
       if (field.type === "link" && field.link === "list")
         return accept?.includes("list") ? [field] : [];
       const type = accept?.includes(field.type) ? field.type : legacyFieldType(field);
-      return [field.type === type ? field : { ...field, type }];
+      const label = kinBuiltInFieldLabel(def.id, field);
+      return [field.type === type && field.label === label ? field : { ...field, type, label }];
     }),
     ...(def.remindOn !== undefined && accept?.includes("remindOn")
       ? { remindOn: def.remindOn }

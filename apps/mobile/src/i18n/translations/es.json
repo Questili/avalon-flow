@@ -8775,7 +8775,6 @@
   "fd8c46477b95644c": "Replies to mail we sent",
   "7735d0f379314109": "Mail that names one of our invoices or quotes",
   "a55cfee327f0a57e": "Mail from a known contact",
-  "b937355fc3666915": "Mail from a sender whose bill was filed before",
   "2a507ebca43260cd": "Automated notices",
   "3f337917c434eb9b": "Automated mail with a file",
   "994146b33c6b245f": "Newsletters and other automated mail",
@@ -16337,5 +16336,39 @@
   "11069e5870f8cc3e": "Copia los detalles y añádelos a tu mensaje.",
   "189f361bd61303aa": "Copia los detalles y envíalos a quien configuró Avalon Flow para tu empresa.",
   "2a25d4c2e2692f29": "Abrir página de ayuda",
-  "2964c187d48cd6e9": "No se pudieron copiar los detalles. Permite que esta app use el portapapeles y vuelve a copiarlos."
+  "2964c187d48cd6e9": "No se pudieron copiar los detalles. Permite que esta app use el portapapeles y vuelve a copiarlos.",
+  "236089fd38075728": "Esta regla no puede ejecutarse",
+  "c36edd4ab93edc3a": "Edita esta regla para elegir otra condición o elimínala.",
+  "1551d30392707c7d": "Enviar a un chat",
+  "9ef570d6b4f339e5": "Enviar a un chat",
+  "edbcc263f35d904f": "Enviar una copia",
+  "93b9f19e5e88cc30": "Atrás",
+  "7fdf6e8823fd9cb5": "No hay chats a los que puedas enviar.",
+  "ec282657072eb710": "Cargando chats…",
+  "f4c20184f4cb2163": "Este archivo no se puede enviar a un chat.",
+  "4618fa75cdf93ed2": [
+    ["name"],
+    " supera ",
+    ["max"],
+    ", el máximo que admite un chat, así que no se añadió."
+  ],
+  "25a250c20671c614": [
+    "Solo los propietarios pueden abrir este archivo. Al enviarlo, las personas de ",
+    ["chat"],
+    " recibirán una copia."
+  ],
+  "3c57ec7a9206f2a4": "Las personas del chat que elijas reciben una copia. Espera en el cuadro de mensaje hasta que pulses Enviar.",
+  "abeabbef3e1e79ec": "No se pudieron cargar tus chats",
+  "a479ed164275778d": "El mensaje de ese chat ya tiene tantos archivos como admite. Envía o quita algunos primero.",
+  "385396fca0f2640a": [
+    [
+      "count",
+      "plural",
+      {
+        "one": [["count"], " persona de ", ["chat"], " no puede abrir este archivo."],
+        "other": [["count"], " personas de ", ["chat"], " no pueden abrir este archivo."]
+      }
+    ],
+    " Al enviarlo, recibirán una copia."
+  ]
 }

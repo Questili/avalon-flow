@@ -131,12 +131,18 @@ function RuleRows(props: {
   /** False while the host switches limits off. */
   readonly limitsOn?: boolean;
 }) {
+  const m = useMessages();
   const navigation = useNavigation();
   const now = useNowMinuteMs();
   return (
     <>
       {props.rules.map((rule) => {
-        const row = kinMailRuleRowView(rule, { leads: props.leads, now, limitsOn: props.limitsOn });
+        const row = kinMailRuleRowView(rule, {
+          leads: props.leads,
+          now,
+          limitsOn: props.limitsOn,
+          resolve: m,
+        });
         return (
           <ListRow
             key={rule.ruleId}
@@ -609,6 +615,7 @@ function RulePage(props: {
     mailbox,
     now,
     limitsOff: limitsOn ? undefined : offLines,
+    resolve: m,
   });
   const active = leads.filter((lead) => lead.retired === undefined);
   const mustChoose = view.state.needsLead;

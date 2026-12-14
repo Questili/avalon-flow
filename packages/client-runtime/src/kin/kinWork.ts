@@ -1,5 +1,6 @@
 // oxlint-disable effecttsgo/global-date -- Pure view helpers format host ISO times for React render, outside an Effect runtime.
 import {
+  KIN_TASK_STATE_WORDS,
   EnvironmentAuthorizationError,
   KinAgentId,
   KinChatError,
@@ -729,14 +730,6 @@ export function kinWorkScreenState(input: {
 
 // Rows
 
-const STATE_LABEL: Record<KinRecordState, string> = {
-  open: "Not started",
-  doing: "In progress",
-  waiting: "Waiting",
-  done: "Done",
-  dropped: "Dropped",
-};
-
 // A calendar day is held as that day's UTC midnight and written in UTC, so no device zone moves it.
 const dayFormat = kinWhenFormat("day", { zone: "UTC" });
 const dayYearFormat = kinWhenFormat("dateYear", { zone: "UTC" });
@@ -811,7 +804,7 @@ export const kinWorkStatusText = (
     ? mFallback(msg("Recorded by mistake"))
     : record.state === "waiting" && record.waitingOn !== null && names !== null
       ? `Waiting on ${kinWorkName(record.waitingOn, names, "you")}`
-      : STATE_LABEL[record.state];
+      : KIN_TASK_STATE_WORDS[record.state];
 const statusText = (record: KinRecord, names: KinWorkNames): string =>
   kinWorkStatusText(record, names);
 

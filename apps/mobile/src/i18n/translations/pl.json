@@ -9531,7 +9531,6 @@
   "fd8c46477b95644c": "Replies to mail we sent",
   "7735d0f379314109": "Mail that names one of our invoices or quotes",
   "a55cfee327f0a57e": "Mail from a known contact",
-  "b937355fc3666915": "Mail from a sender whose bill was filed before",
   "2a507ebca43260cd": "Automated notices",
   "3f337917c434eb9b": "Automated mail with a file",
   "994146b33c6b245f": "Newsletters and other automated mail",
@@ -17446,5 +17445,41 @@
   "11069e5870f8cc3e": "Skopiuj szczegóły i dodaj je do swojej wiadomości.",
   "189f361bd61303aa": "Skopiuj szczegóły i wyślij je osobie, która skonfigurowała Avalon Flow w Twojej firmie.",
   "2a25d4c2e2692f29": "Otwórz stronę pomocy",
-  "2964c187d48cd6e9": "Nie udało się skopiować szczegółów. Pozwól tej aplikacji korzystać ze schowka, a potem skopiuj je jeszcze raz."
+  "2964c187d48cd6e9": "Nie udało się skopiować szczegółów. Pozwól tej aplikacji korzystać ze schowka, a potem skopiuj je jeszcze raz.",
+  "236089fd38075728": "Ta reguła nie może działać",
+  "c36edd4ab93edc3a": "Edytuj tę regułę, aby wybrać inny warunek, lub ją usuń.",
+  "1551d30392707c7d": "Wyślij na czat",
+  "9ef570d6b4f339e5": "Wyślij na czat",
+  "edbcc263f35d904f": "Wyślij kopię",
+  "93b9f19e5e88cc30": "Wstecz",
+  "7fdf6e8823fd9cb5": "Brak czatów, na które możesz wysłać.",
+  "ec282657072eb710": "Wczytywanie czatów…",
+  "f4c20184f4cb2163": "Tego pliku nie można wysłać na czat.",
+  "4618fa75cdf93ed2": [
+    ["name"],
+    " jest większy niż ",
+    ["max"],
+    ", maksimum dla czatu, więc nie został dodany."
+  ],
+  "25a250c20671c614": [
+    "Tylko właściciele mogą otworzyć ten plik. Wysłanie go da osobom w ",
+    ["chat"],
+    " kopię."
+  ],
+  "3c57ec7a9206f2a4": "Osoby w wybranym czacie dostaną kopię. Czeka w polu wiadomości, dopóki nie naciśniesz Wyślij.",
+  "abeabbef3e1e79ec": "Nie udało się wczytać czatów",
+  "a479ed164275778d": "Wiadomość w tym czacie ma już maksymalną liczbę plików. Najpierw wyślij lub usuń część.",
+  "385396fca0f2640a": [
+    [
+      "count",
+      "plural",
+      {
+        "one": [["count"], " osoba w ", ["chat"], " nie może otworzyć tego pliku."],
+        "few": [["count"], " osoby w ", ["chat"], " nie mogą otworzyć tego pliku."],
+        "many": [["count"], " osób w ", ["chat"], " nie może otworzyć tego pliku."],
+        "other": [["count"], " osoby w ", ["chat"], " nie może otworzyć tego pliku."]
+      }
+    ],
+    " Wysłanie go da im kopię."
+  ]
 }

@@ -4214,7 +4214,6 @@
   "fd8c46477b95644c": "Replies to mail we sent",
   "7735d0f379314109": "Mail that names one of our invoices or quotes",
   "a55cfee327f0a57e": "Mail from a known contact",
-  "b937355fc3666915": "Mail from a sender whose bill was filed before",
   "2a507ebca43260cd": "Automated notices",
   "3f337917c434eb9b": "Automated mail with a file",
   "994146b33c6b245f": "Newsletters and other automated mail",
@@ -25589,5 +25588,39 @@
   "189f361bd61303aa": "Kopiere die Details und schicke sie der Person, die Avalon Flow für dein Unternehmen eingerichtet hat.",
   "2a25d4c2e2692f29": "Hilfeseite öffnen",
   "2a1bb6d6e945a5e9": "Details kopieren",
-  "2964c187d48cd6e9": "Die Details konnten nicht kopiert werden. Erlaube dieser App den Zugriff auf die Zwischenablage und kopiere sie dann noch einmal."
+  "2964c187d48cd6e9": "Die Details konnten nicht kopiert werden. Erlaube dieser App den Zugriff auf die Zwischenablage und kopiere sie dann noch einmal.",
+  "236089fd38075728": "Diese Regel kann nicht ausgeführt werden",
+  "c36edd4ab93edc3a": "Bearbeite diese Regel, um eine andere Bedingung zu wählen, oder entferne sie.",
+  "1551d30392707c7d": "An Chat senden",
+  "9ef570d6b4f339e5": "An einen Chat senden",
+  "edbcc263f35d904f": "Kopie senden",
+  "93b9f19e5e88cc30": "Zurück",
+  "7fdf6e8823fd9cb5": "Keine Chats, an die du senden kannst.",
+  "ec282657072eb710": "Chats werden geladen…",
+  "f4c20184f4cb2163": "Diese Datei kann nicht an einen Chat gesendet werden.",
+  "4618fa75cdf93ed2": [
+    ["name"],
+    " ist größer als ",
+    ["max"],
+    ", das Maximum für einen Chat, und wurde daher nicht hinzugefügt."
+  ],
+  "25a250c20671c614": [
+    "Nur Inhaber können diese Datei öffnen. Wenn du sie sendest, erhalten die Personen in ",
+    ["chat"],
+    " eine Kopie."
+  ],
+  "3c57ec7a9206f2a4": "Die Personen im gewählten Chat erhalten eine Kopie. Sie wartet im Nachrichtenfeld, bis du auf Senden tippst.",
+  "abeabbef3e1e79ec": "Deine Chats konnten nicht geladen werden",
+  "a479ed164275778d": "Die Nachricht in diesem Chat enthält schon so viele Dateien wie möglich. Sende oder entferne zuerst einige.",
+  "385396fca0f2640a": [
+    [
+      "count",
+      "plural",
+      {
+        "one": [["count"], " Person in ", ["chat"], " kann diese Datei nicht öffnen."],
+        "other": [["count"], " Personen in ", ["chat"], " können diese Datei nicht öffnen."]
+      }
+    ],
+    " Wenn du sie sendest, erhalten sie eine Kopie."
+  ]
 }
