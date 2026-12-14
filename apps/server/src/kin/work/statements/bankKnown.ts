@@ -12,7 +12,7 @@ import * as SqlClient from "effect/sql/SqlClient";
 
 import { dayIn } from "../money.ts";
 import { ownerZone } from "../recordRows.ts";
-import { openingOf, sameAccounts } from "./bankAccounts.ts";
+import { chronologicalRows, openingOf, sameAccounts } from "./bankAccounts.ts";
 import { addDays, daysBetween } from "../../dayText.ts";
 
 /**
@@ -108,16 +108,15 @@ export const knownThrough = (coverage: ReadonlyArray<BankCoverage>, today: strin
 
 const DAY = /^\d{4}-\d{2}-\d{2}$/;
 const dayOr = (value: string | null) => (value !== null && DAY.test(value) ? value : null);
-const RowJson = Schema.fromJsonString(
-  Schema.Struct({
-    index: Schema.Number,
-    date: Schema.String,
-    direction: Schema.Literals(["debit", "credit"]),
-    amountMinor: Schema.Number,
-    balanceMinor: Schema.NullOr(Schema.Number),
-  }),
-);
-const decodeRow = Schema.decodeUnknownOption(RowJson);
+const Row = Schema.Struct({
+  index: Schema.Number,
+  date: Schema.String,
+  direction: Schema.Literals(["debit", "credit"]),
+  amountMinor: Schema.Number,
+  balanceMinor: Schema.NullOr(Schema.Number),
+});
+const decodeRow = Schema.decodeUnknownOption(Schema.fromJsonString(Row));
+const decodeTied = Schema.decodeUnknownOption(Schema.fromJsonString(Schema.Array(Row)));
 
 /**
  * Coverage from the bank-account statements the owner confirmed and has not undone, one account
@@ -126,6 +125,13 @@ const decodeRow = Schema.decodeUnknownOption(RowJson);
  */
 export const confirmedCoverage = Effect.fn("KinBankKnown.coverage")(function* (orgId: KinOrgId) {
   const sql = yield* SqlClient.SqlClient;
+  // Match chronologicalRows. Evaluate the file order once, not once per movement:
+  // finding the last element of a large JSON array inside ORDER BY is quadratic.
+  const ordered = sql`(SELECT
+    json_extract(s.review_json, '$.statement.balanceStep') IS NULL AS byDate,
+    COALESCE(json_extract(s.review_json, '$.statement.balanceStep'), CASE
+    WHEN json_extract(s.review_json, '$.statement.rows[0].date') > json_extract(s.review_json, '$.statement.rows[#-1].date')
+    THEN -1 ELSE 1 END) AS step) CROSS JOIN json_each(s.review_json, '$.statement.rows') j`;
   const rows = yield* sql<{
     bank: string | null;
     digits: string | null;
@@ -138,6 +144,7 @@ export const confirmedCoverage = Effect.fn("KinBankKnown.coverage")(function* (o
     opening: number | null;
     closing: number | null;
     firstRow: string | null;
+    tied: string | null;
     lastBalance: number | null;
   }>`SELECT json_extract(s.review_json, '$.statement.bank') AS bank,
       json_extract(s.review_json, '$.statement.account') AS digits,
@@ -153,15 +160,20 @@ export const confirmedCoverage = Effect.fn("KinBankKnown.coverage")(function* (o
           FROM json_each(s.review_json, '$.statement.rows') j) END AS last,
       json_extract(s.review_json, '$.statement.openingMinor') AS opening,
       json_extract(s.review_json, '$.statement.closingMinor') AS closing,
+      CASE WHEN json_extract(s.review_json, '$.statement.balanceStep') IS NULL
+          AND json_extract(s.review_json, '$.statement.rows[0].date') = json_extract(s.review_json, '$.statement.rows[#-1].date')
+          AND json_extract(s.review_json, '$.statement.rows[1].date') IS NOT NULL
+        THEN json_extract(s.review_json, '$.statement.rows')
+        END AS tied,
       CASE WHEN json_extract(s.review_json, '$.statement.openingMinor') IS NULL
-        THEN (SELECT j.value FROM json_each(s.review_json, '$.statement.rows') j
-          ORDER BY json_extract(j.value, '$.date'), json_extract(j.value, '$.index') LIMIT 1)
+        THEN (SELECT j.value FROM ${ordered}
+          ORDER BY CASE WHEN byDate THEN json_extract(j.value, '$.date') END, step * json_extract(j.value, '$.index') LIMIT 1)
         END AS "firstRow",
       CASE WHEN json_extract(s.review_json, '$.statement.closingMinor') IS NULL
         THEN (SELECT json_extract(j.value, '$.balanceMinor')
-          FROM json_each(s.review_json, '$.statement.rows') j
+          FROM ${ordered}
           WHERE json_extract(j.value, '$.balanceMinor') IS NOT NULL
-          ORDER BY json_extract(j.value, '$.date') DESC, json_extract(j.value, '$.index') DESC
+          ORDER BY CASE WHEN byDate THEN json_extract(j.value, '$.date') END DESC, step * json_extract(j.value, '$.index') DESC
           LIMIT 1) END AS "lastBalance"
     FROM kin_bank_statements s
     WHERE s.org_id = ${orgId} AND s.status = 'read' AND s.review_json IS NOT NULL
@@ -172,8 +184,19 @@ export const confirmedCoverage = Effect.fn("KinBankKnown.coverage")(function* (o
     const ends = dayOr(row.to) ?? dayOr(row.last);
     const starts = dayOr(row.from) ?? dayOr(row.first) ?? ends;
     if (starts === null || ends === null || row.currency === null) return [];
-    const first =
-      row.firstRow === null ? undefined : Option.getOrUndefined(decodeRow(row.firstRow));
+    let first = row.firstRow === null ? undefined : Option.getOrUndefined(decodeRow(row.firstRow));
+    let lastBalance = row.lastBalance;
+    if (row.tied !== null) {
+      const chronological = chronologicalRows({
+        kind: "account",
+        openingMinor: row.opening,
+        closingMinor: row.closing,
+        rows: Option.getOrElse(decodeTied(row.tied), () => []),
+      });
+      first = chronological?.[0];
+      lastBalance =
+        chronological?.findLast((one) => one.balanceMinor !== null)?.balanceMinor ?? null;
+    }
     return [
       {
         kind: "account" as const,
@@ -184,7 +207,7 @@ export const confirmedCoverage = Effect.fn("KinBankKnown.coverage")(function* (o
         from: starts < ends ? starts : ends,
         on: starts < ends ? ends : starts,
         opening: openingOf({ kind: "account", openingMinor: row.opening }, first),
-        closing: row.closing ?? row.lastBalance,
+        closing: row.closing ?? lastBalance,
       },
     ];
   });

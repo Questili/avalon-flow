@@ -148,6 +148,113 @@ describe("solo calendar safety invariants (H1, H2, H3, SF3, SF4)", () => {
       args,
     }).pipe(Effect.provideService(SqlClient.SqlClient, {} as SqlClient.SqlClient));
 
+  const newYork = { timeZone: "America/New_York" };
+  it.effect.each([
+    { start: "2026-11-20 15:00:00Z", ...newYork, reason: "T between the date and time" },
+    { start: "2026-11-20T15:00:00.123456Z", ...newYork, reason: "at most three fractional digits" },
+    { start: "2026-02-30T12:00:00", ...newYork, reason: "not a real date" },
+    { start: "2026-11-20T15:00:00-04:00", ...newYork, reason: "offset does not match" },
+    { start: "2026-11-20T15:00:00", reason: "missing timeZone" },
+  ])("lets the agent correct $start before review", ({ reason, ...args }) =>
+    Effect.gen(function* () {
+      const rejected = yield* prep(baseEvent, [], "calendar_save_event", {
+        title: "Studio check-in",
+        ...args,
+        end: "2026-11-20T16:00:00",
+      }).pipe(Effect.flip);
+      assert.include(rejected.message, reason);
+      assert.include(rejected.message, "local wall time with a named timeZone and no offset");
+      assert.include(rejected.message, "Ask the person only if");
+      assert.notInclude(rejected.message, "Ask the person in one line");
+    }),
+  );
+
+  it.effect.each(["", "   "])("keeps explicit instants with a blank zone %j", (timeZone) =>
+    Effect.gen(function* () {
+      const { prepared } = yield* prep(baseEvent, [], "calendar_save_event", {
+        title: "Studio check-in",
+        start: "2026-11-20T15:00:00-05:00",
+        end: "2026-11-20T16:00:00-05:00",
+        timeZone,
+      });
+      if (prepared._tag !== "event") return assert.fail("Expected an event");
+      assert.isNull(prepared.timeZone);
+      assert.strictEqual(Date.parse(prepared.start), Date.parse("2026-11-20T20:00:00Z"));
+      assert.strictEqual(Date.parse(prepared.end), Date.parse("2026-11-20T21:00:00Z"));
+    }),
+  );
+
+  it.effect("fixes a named calendar time before drawing its card or allowing a solo write", () =>
+    Effect.gen(function* () {
+      const details = {
+        title: "Studio check-in",
+        start: "2026-11-20T15:00:00",
+        end: "2026-11-20T16:00:00",
+        timeZone: "America/New_York",
+      };
+      const save = (args: Record<string, unknown>) =>
+        prep(baseEvent, [], "calendar_save_event", { ...details, ...args });
+      const preview = (prepared: Parameters<typeof sendCard>[0]["prepared"]) =>
+        sendCard({
+          prepared,
+          clock: { zone: "Asia/Kolkata", locale: "en-US" },
+          service: "Calendar",
+          account: ACCOUNT,
+          tool: "calendar_save_event",
+        });
+      for (const invitees of [[], [GROUP_ALIAS]]) {
+        const { prepared, solo } = yield* save({ invitees });
+        assert.strictEqual(solo, invitees.length === 0);
+        if (prepared._tag !== "event") return assert.fail("Expected an event");
+        assert.match(prepared.start, /(?:Z|-05:00)$/);
+        assert.strictEqual(Date.parse(prepared.start), Date.parse("2026-11-20T20:00:00Z"));
+        assert.strictEqual(Date.parse(prepared.end), Date.parse("2026-11-20T21:00:00Z"));
+        const card = preview(prepared);
+        assert.include(card.detail, "3:00 PM to 4:00 PM");
+        assert.include(card.send.body, "America/New_York");
+      }
+
+      for (const args of [
+        { timeZone: "Unknown/City" },
+        { start: "2026-11-20T15:00:00Z", end: "2026-11-20T16:00:00Z", timeZone: 2 },
+        { timeZone: null },
+        { start: "2026-02-30T12:00:00" },
+        { start: "2026-03-08T02:30:00" },
+        { start: "2026-03-08T02:30:00-05:00" },
+        { start: "2026-11-01T01:30:00" },
+        { start: "2026-11-01T00:30:00", end: "2026-11-01T01:30:00" },
+        { end: "2026-11-20T19:30:00Z" },
+      ]) {
+        const rejected = yield* save(args).pipe(Effect.flip);
+        assert.instanceOf(rejected, KinGatewayError);
+      }
+      // The second 01:15 is later than the first 01:45.
+      const fold = yield* save({
+        start: "2026-11-01T01:45:00-04:00",
+        end: "2026-11-01T01:15:00-05:00",
+      });
+      assert.isTrue(fold.solo);
+      assert.include(preview(fold.prepared).detail, "1:45 AM UTC-04:00 to 1:15 AM UTC-05:00");
+      if (fold.prepared._tag !== "event") return assert.fail("Expected an event");
+      // Old pending cards can carry a local time that no longer passes preparation.
+      const failed = yield* sendMail(
+        googleMail,
+        {} as HttpClient.HttpClient,
+        "tok",
+        { ...fold.prepared, start: "2026-11-01T01:30:00" },
+        { account: ACCOUNT, addresses: [ACCOUNT] },
+        () => assert.fail("The ambiguous time reached hand-off"),
+      ).pipe(Effect.flip);
+      assert.instanceOf(failed, KinGatewayError);
+    }).pipe(
+      Effect.provide(
+        ServerConfig.layerTest(process.cwd(), { prefix: "kin-event-time-" }).pipe(
+          Layer.provideMerge(NodeServices.layer),
+        ),
+      ),
+    ),
+  );
+
   it.effect(
     "H1 (inverted P1): a send-as alias counts as another invitee and requires Confirm",
     () =>

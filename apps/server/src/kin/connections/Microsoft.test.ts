@@ -341,6 +341,30 @@ describe("Microsoft mail", () => {
         { emailAddress: { address: "ana@client.example" }, type: "required" },
       ]);
 
+      const event = {
+        calendarId: "primary",
+        eventId: null,
+        title: "Studio check-in",
+        start: "2026-11-20T15:00:00",
+        end: "2026-11-20T16:00:00",
+        timeZone: "America/New_York",
+        location: null,
+        notes: null,
+        invitees: ["ana@client.example"],
+      };
+      yield* microsoftMail.saveEvent(http, TOKEN, event);
+      const invitation = JSON.parse(graph.seen.at(-1)!.body);
+      assert.deepStrictEqual(invitation.start, {
+        dateTime: "2026-11-20T20:00:00",
+        timeZone: "UTC",
+      });
+      assert.deepStrictEqual(invitation.end, { dateTime: "2026-11-20T21:00:00", timeZone: "UTC" });
+      const requests = graph.seen.length;
+      yield* microsoftMail
+        .saveEvent(http, TOKEN, { ...event, start: "2026-11-01T01:30:00" })
+        .pipe(Effect.flip);
+      assert.lengthOf(graph.seen, requests);
+
       const sendAs = yield* microsoftMail.sendAs(http, TOKEN);
       assert.deepStrictEqual(
         sendAs.map((one) => [one.address, one.isDefault]),

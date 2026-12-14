@@ -23664,7 +23664,7 @@
   "7b4e4f1f7fe04710": "Space name",
   "3ff0ea9c88b12a55": "Rename space",
   "5ded077d5a6e5456": "Archive space",
-  "ec9bbc98be04b9c4": "The space will leave everyone’s navigation. Records and layouts stay intact. Owners can restore it from Spaces.",
+  "27dbbd9d1f82767e": "The space will leave everyone’s navigation and its active workflows will pause. Records and layouts stay intact. Owners can restore it from Spaces, but workflows stay paused.",
   "7e1e50a25986d222": "Restore space",
   "512c0fd8ae5f4b68": "Archived",
   "f26cb365b98987ae": "Confirm archive",
@@ -23755,5 +23755,14 @@
   "5fca58d0700744a3": ["Add to ", ["list"]],
   "4cde99c3c6972059": "Filter and view",
   "1050031d78f6d691": "Only mine",
-  "c482c77e0c64f704": "Clear this layout"
+  "c482c77e0c64f704": "Clear this layout",
+  "98d7f9fb420b8b7d": "未知",
+  "d4be56266336421b": ["正在安排发布：", ["count"], " 条"],
+  "badf81f14bf36a19": ["已安排发布：", ["count"], " 条"],
+  "a3a9d3085808c137": ["正在取消：", ["count"], " 条"],
+  "c606e263508ab454": ["状态未知：", ["count"], " 条"],
+  "86a02bf3e403df3a": ["已发布：", ["count"], " 条"],
+  "c66eb3a946604005": ["已取消：", ["count"], " 条"],
+  "9fee6a0560c56ed7": "预定发布时间过后，请到社交平台上查看。只有确定这条帖子没有发出，才把它重新写成一条新帖子。",
+  "23df1fd0caa2da0a": "自动检查已停止。请前往设置 → 连接 → Social accounts，选择“Check again”或通过“New key”重新连接。"
 }

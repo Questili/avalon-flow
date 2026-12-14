@@ -16213,7 +16213,7 @@
   "7b4e4f1f7fe04710": "Space name",
   "3ff0ea9c88b12a55": "Rename space",
   "5ded077d5a6e5456": "Archive space",
-  "ec9bbc98be04b9c4": "The space will leave everyone’s navigation. Records and layouts stay intact. Owners can restore it from Spaces.",
+  "27dbbd9d1f82767e": "The space will leave everyone’s navigation and its active workflows will pause. Records and layouts stay intact. Owners can restore it from Spaces, but workflows stay paused.",
   "7e1e50a25986d222": "Restore space",
   "512c0fd8ae5f4b68": "Archived",
   "f26cb365b98987ae": "Confirm archive",
@@ -16320,5 +16320,14 @@
   "2c70f2f6a387a3c7": ["Pin ", ["title"], " to bottom bar"],
   "b3b87fb870e58948": "Unpin",
   "107ff5d9c23c6c12": "Pin",
-  "c482c77e0c64f704": "Clear this layout"
+  "c482c77e0c64f704": "Clear this layout",
+  "98d7f9fb420b8b7d": "Inconnu",
+  "d4be56266336421b": ["Programmation en cours : ", ["count"]],
+  "badf81f14bf36a19": ["Programmés : ", ["count"]],
+  "a3a9d3085808c137": ["Annulation en cours : ", ["count"]],
+  "c606e263508ab454": ["Statut inconnu : ", ["count"]],
+  "86a02bf3e403df3a": ["Publiés : ", ["count"]],
+  "c66eb3a946604005": ["Annulés : ", ["count"]],
+  "9fee6a0560c56ed7": "Vérifiez sur le réseau social après l’heure prévue. Ne créez une nouvelle publication que si vous avez la certitude que celle-ci n’a pas été publiée.",
+  "23df1fd0caa2da0a": "Les vérifications automatiques se sont arrêtées. Dans Paramètres → Connexions → Social accounts, choisissez « Check again » ou reconnectez-vous avec « New key »."
 }
