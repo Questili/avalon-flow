@@ -37,7 +37,7 @@ import { KIN_ASK_RECORD } from "@t3tools/client-runtime/kin/kinAskRecord";
 import { KIN_BANK_SENDERS } from "@t3tools/client-runtime/kin/kinBankSenders";
 import { KIN_CURRENCY } from "@t3tools/client-runtime/kin/kinCurrency";
 import { KIN_BANK } from "@t3tools/client-runtime/kin/kinLists";
-import { KIN_MONEY_HOME_COPY } from "@t3tools/client-runtime/kin/kinMoneyHome";
+import { KIN_MONEY_HOME_COPY, kinBankHero } from "@t3tools/client-runtime/kin/kinMoneyHome";
 import { KIN_RECEIPTS } from "@t3tools/client-runtime/kin/kinInvoices";
 import { KIN_MONEY_FORMS } from "@t3tools/client-runtime/kin/kinMoneyForms";
 import { KIN_BILLS } from "@t3tools/client-runtime/kin/kinBills";
@@ -76,6 +76,7 @@ import { KinGoals } from "./KinGoals";
 import { openKinSettings } from "./kinSettingsAddress";
 import { openKinLeadForm } from "./KinNewLeadButton";
 import { useKinGoals } from "./useKinAttention";
+import { useNowMinuteMs } from "./useKinClock";
 import {
   useKinAccessMeAt,
   useKinOwnerLevel,
@@ -109,6 +110,11 @@ type HomeProps = KinWorkTarget & {
   /** The blocks shown; each column keeps their order. */
   readonly parts: ReadonlyArray<KinMoneyBlock>;
   readonly block?: KinSpaceSlot | undefined;
+  /**
+   * The Money slots beside this one on a Space's page: only the lead says what they would all
+   * repeat (behind, scope, nothing yet, Retry).
+   */
+  readonly shared?: KinMoneyShared | undefined;
   /** Drawn above the ledger tabs, inside the same scroll, such as a Space's other blocks. */
   readonly children?: ReactNode;
   readonly lists: KinListsHandle;
@@ -124,6 +130,11 @@ type HomeProps = KinWorkTarget & {
     readonly take: () => number | null;
   };
 };
+
+export interface KinMoneyShared {
+  readonly lead: boolean;
+  readonly parts: ReadonlyArray<KinMoneyBlock>;
+}
 
 const noTeamAccessAtom: Atom.Atom<AsyncResult.AsyncResult<KinAccessMeResult, unknown>> = Atom.make(
   AsyncResult.initial(),
@@ -278,12 +289,28 @@ export function KinMoneyHome(props: HomeProps) {
   );
   if (access.countryNeeded === false) return home;
   if (props.block)
-    return <KinCountryFirst environmentId={props.environmentId}>{home}</KinCountryFirst>;
+    return props.shared?.lead === false ? (
+      <CountryQuiet environmentId={props.environmentId}>{home}</CountryQuiet>
+    ) : (
+      <KinCountryFirst environmentId={props.environmentId}>{home}</KinCountryFirst>
+    );
   return (
     <KinCountryFirst environmentId={props.environmentId} waiting={<WaitingMoney {...props} />}>
       {home}
     </KinCountryFirst>
   );
+}
+
+/** A Space's other Money slots while the country waits: the lead's step stands for them all. */
+function CountryQuiet(props: {
+  readonly environmentId: EnvironmentId;
+  readonly children: ReactNode;
+}) {
+  const needed = useKinCountryNeeded(props);
+  const ownerLevel = useKinOwnerLevel(props.environmentId);
+  const reach = useKinPlaceReach(props.environmentId);
+  // KinCountryFirst's own test for showing its step instead of what it wraps.
+  return needed && (ownerLevel || reach?.money === true) ? null : props.children;
 }
 
 /** Money while the country waits: no figures and nothing that records money; Dates and Goals stay. */
@@ -367,14 +394,19 @@ function MoneyHome(
   const canAddLead =
     useAtomValue(kinClient.leadCreate.permissionAtom(props.environmentId)) && ownerLevel;
   const inline = props.block !== undefined;
-  const scopeNote = kinScopeNote("money", scope);
+  const lead = props.shared?.lead ?? true;
+  const pageParts = props.shared?.parts ?? props.parts;
+  const title = props.block?.title;
+  const scopeNote = lead ? kinScopeNote("money", scope) : null;
   const scroller = useRef<HTMLDivElement | null>(null);
   // A Space's other blocks stay whatever Money shows below them.
   const others = !hasExtraBlocks(props.children) ? null : (
     <div className="flex flex-col gap-6">{props.children}</div>
   );
   if (state._tag === "refused")
-    return <KinMoneyNotice notice={KIN_MONEY.onlyOwner}>{props.children}</KinMoneyNotice>;
+    return lead ? (
+      <KinMoneyNotice notice={KIN_MONEY.onlyOwner}>{props.children}</KinMoneyNotice>
+    ) : null;
   const onRetry = () => {
     refresh();
     props.onRefresh?.();
@@ -395,6 +427,13 @@ function MoneyHome(
   const summaryFailed = state._tag === "failed" || state._tag === "gone";
   const hasOwed = props.parts.includes("owed");
   const hasLook = props.parts.includes("look");
+  // On a Space's page, the lead says the summary failed once, and only for a part that reads it.
+  const summaryStatus =
+    props.shared === undefined
+      ? !hasOwed
+      : lead &&
+        !pageParts.includes("owed") &&
+        pageParts.some((part) => part === "look" || part === "folds" || part === "ledgers");
   const lists = kinListsOf(props.lists);
   const view = ready === null ? null : kinMoneyView(ready, lists, shell);
   const empty = view?.empty === true;
@@ -433,7 +472,7 @@ function MoneyHome(
       className={inline ? "contents" : SCROLLS}
     >
       <div className={inline ? "contents" : PAGE}>
-        {props.stale || (state._tag === "ready" && state.stale) ? (
+        {lead && (props.stale || (state._tag === "ready" && state.stale)) ? (
           <KinWorkStaleLine
             environmentId={props.environmentId}
             onRetry={onRetry}
@@ -450,7 +489,7 @@ function MoneyHome(
             onOpenPage={onOpenPage}
           />
         )}
-        {!hasOwed && summaryFailed ? <KinMoneySummaryStatus failed={onRetry} /> : null}
+        {summaryStatus && summaryFailed ? <KinMoneySummaryStatus failed={onRetry} /> : null}
         <Columns
           inline={inline}
           parts={props.parts}
@@ -470,6 +509,7 @@ function MoneyHome(
               ) : ready === null || view === null || empty ? null : (
                 <MoneyLook
                   target={props}
+                  title={title}
                   summary={ready}
                   suggested={view.suggested}
                   onOpenPage={onOpenPage}
@@ -477,10 +517,16 @@ function MoneyHome(
                 />
               ),
             recent: ownerLevel ? (
-              <KinMoneyRecent {...props} onOpenList={onOpenList} onOpenKey={props.onOpenKey} />
+              <KinMoneyRecent
+                {...props}
+                title={title}
+                onOpenList={onOpenList}
+                onOpenKey={props.onOpenKey}
+              />
             ) : null,
             owed: empty ? null : (
               <KinMoneyOwed
+                title={title}
                 summary={ready}
                 failed={summaryLoading ? null : onRetry}
                 lists={lists}
@@ -490,17 +536,23 @@ function MoneyHome(
               />
             ),
             partners: ownerLevel ? (
-              <KinMoneyPartners {...props} ownerLevel={ownerLevel} onOpenPage={onOpenPage} />
+              <KinMoneyPartners
+                {...props}
+                title={title}
+                ownerLevel={ownerLevel}
+                onOpenPage={onOpenPage}
+              />
             ) : null,
             // This month and the next 30 days, or Reports alone while nothing is tracked.
             folds:
               !hasOwed && !hasLook && summaryLoading ? (
                 <KinMoneySummaryStatus failed={null} />
               ) : ready === null ? null : empty ? (
-                <KinMoneyMoreRow onOpenPage={onOpenPage} />
+                <KinMoneyMoreRow title={title} onOpenPage={onOpenPage} />
               ) : (
                 <KinMoneyMonthAndNext
                   {...props}
+                  title={title}
                   summary={ready}
                   outlook={ownerLevel}
                   onOpenPage={onOpenPage}
@@ -508,7 +560,10 @@ function MoneyHome(
               ),
           }}
         />
-        {empty && (!inline || hasOwed || hasLook || props.parts.includes("ledgers")) ? (
+        {empty &&
+        lead &&
+        (!inline ||
+          pageParts.some((part) => part === "owed" || part === "look" || part === "ledgers")) ? (
           <KinWorkNotice
             {...(kinNothingShown("money", scope) ?? KIN_MONEY.none)}
             {...(first === null ? {} : { action: first })}
@@ -537,6 +592,11 @@ export type KinMoneyActionsProps = KinWorkTarget & {
   /** The form Money's address asks for (`invoice`, `expense`), and how it leaves the address. */
   readonly dialog: KinPlaceDialog | null;
   readonly onDialog: (next: KinPlaceDialog | null) => void;
+  /**
+   * In a Space, the setup actions placed beside these only until a balance is read: once one is,
+   * set-up offers them here instead. Money's own page offers all of set-up without them.
+   */
+  readonly spaceBank?: { readonly alerts: boolean; readonly statement: boolean } | undefined;
 };
 
 /**
@@ -619,11 +679,21 @@ function MoneyActions(
   const { ownerLevel } = props;
   // Bank figures and statements are the owner level's; a teammate never asks for them.
   const bankSetup = ownerLevel && !props.inline;
-  const cash = useKinCash(props, bankSetup).state;
+  const placed = ownerLevel && props.inline === true ? (props.spaceBank ?? null) : null;
+  const cash = useKinCash(
+    props,
+    bankSetup || placed?.alerts === true || placed?.statement === true,
+  ).state;
+  const now = useNowMinuteMs();
+  // The placed actions left their slots once a balance was read; before that they are there.
+  const bankRead =
+    cash._tag === "ready" && kinBankHero(cash.value, new Date(now)).state !== "notRead";
   const adds = useKinMoneyAdds(props, props);
   const waiting = !adds.records;
-  const canAlerts =
-    useAtomValue(kinClient.bankSendersList.permissionAtom(props.environmentId)) && bankSetup;
+  const canList = useAtomValue(kinClient.bankSendersList.permissionAtom(props.environmentId));
+  // The same gate as the placed slot's own button, so moving it here grants nothing new.
+  const canAdd = useAtomValue(kinClient.bankSendersAdd.permissionAtom(props.environmentId));
+  const canAlerts = bankSetup ? canList : placed?.alerts === true && bankRead && canAdd;
   const [adding, setAdding] = useState<"receipt" | "invoice" | "expense" | null>(null);
   const [ratesOpen, setRatesOpen] = useState(false);
   // A saved form opens its record, which takes the form out of the address by itself.
@@ -650,7 +720,7 @@ function MoneyActions(
   const anything = adds.receipt || adds.invoice || adds.expense || adds.bills;
   const statement =
     records &&
-    bankSetup &&
+    (bankSetup || (placed?.statement === true && bankRead)) &&
     statementAgent !== null &&
     cash._tag !== "refused" &&
     cash._tag !== "gone"

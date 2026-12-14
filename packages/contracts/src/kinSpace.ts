@@ -1269,6 +1269,34 @@ export function kinSpaceBlocks(body: KinSpaceBody): ReadonlyArray<KinSpaceBlock>
   return out;
 }
 
+export function kinSpaceVisibleBlocks(
+  blocks: ReadonlyArray<KinSpaceBlock>,
+): ReadonlyArray<KinSpaceBlock> {
+  const out: Array<KinSpaceBlock> = [];
+  const stack: Array<KinSpaceBlock> = [];
+  for (let i = blocks.length - 1; i >= 0; i -= 1) stack.push(blocks[i]!);
+  while (stack.length > 0) {
+    const block = stack.pop()!;
+    if (block.hidden === true) continue;
+    out.push(block);
+    if (block.type === "container") {
+      for (let i = block.blocks.length - 1; i >= 0; i -= 1) stack.push(block.blocks[i]!);
+    }
+  }
+  return out;
+}
+
+export function kinSpaceBankSetup(blocks: readonly KinSpaceBlock[]) {
+  let alerts = false;
+  let statement = false;
+  for (const block of kinSpaceVisibleBlocks(blocks)) {
+    if (block.type !== "slot" || block.when !== "bankUnread") continue;
+    if (block.slot === "bankAlerts") alerts = true;
+    if (block.slot === "bankStatement") statement = true;
+  }
+  return { alerts, statement };
+}
+
 type KinSpaceHomeSlotSpec = {
   readonly slot: KinSpaceNativeSlot;
   readonly part: KinSpaceHomePart | null;

@@ -11,7 +11,10 @@ import {
 } from "@t3tools/client-runtime/kin/kinWork";
 import type { KinWorkLive } from "@t3tools/client-runtime/kin/kinWorkStream";
 import {
+  KIN_SPACE_HOME_SLOTS,
   KIN_SPACE_MONEY_OWNER_PARTS,
+  kinSpaceBankSetup,
+  kinSpaceVisibleBlocks,
   type KinRecordKey,
   type KinSpaceSlot,
 } from "@t3tools/contracts";
@@ -28,7 +31,13 @@ import { openKinSettings } from "../kinSettingsAddress";
 import { connectionAtomRuntime } from "../../connection/runtime";
 import { appAtomRegistry } from "../../rpc/atomRegistry";
 import { retryKinAccess } from "../kinClient";
-import { KinMoneyActions, KinMoneyHome, KinMoneyNotice, useKinMoneyAccess } from "../KinWorkMoney";
+import {
+  KinMoneyActions,
+  KinMoneyHome,
+  KinMoneyNotice,
+  useKinMoneyAccess,
+  type KinMoneyShared,
+} from "../KinWorkMoney";
 import { KinLoadFailed } from "../KinWorkParts";
 import {
   KIN_PLACE_PATH,
@@ -60,6 +69,42 @@ const noop = () => {};
 const FALLBACK_SCROLL =
   "@container min-h-0 flex-1 overflow-y-auto overscroll-contain pb-8 scrollbar-gutter-both";
 const FALLBACK_PAGE = "mx-auto flex w-full max-w-6xl flex-col gap-4 px-4 pt-4 @4xl:gap-6 lg:px-6";
+
+const MONEY_SLOT_PART: ReadonlyMap<string, KinMoneyBlock | null> = new Map(
+  KIN_SPACE_HOME_SLOTS.money.map(({ slot, part }) => [slot, part]),
+);
+const ownerOnly = (part: KinMoneyBlock | null | undefined) =>
+  KIN_SPACE_MONEY_OWNER_PARTS.some((id) => id === part);
+const NO_BANK = { alerts: false, statement: false } as const;
+
+/**
+ * What a Money slot shares with the Money slots this reader sees on its page: the first past
+ * Money's actions leads, saying once what each would repeat, and Money's actions take over a setup
+ * action placed only until a balance is read. Null when the slot is on no page of the Space.
+ */
+function moneyPlacement(kit: Kit, block: KinSpaceSlot, ownerLevel: boolean) {
+  for (const page of kit.view.body.pages) {
+    const visible = kinSpaceVisibleBlocks(page.blocks);
+    if (!visible.some((one) => one.id === block.id)) continue;
+    const slots = visible.flatMap((one) =>
+      one.type === "slot" &&
+      MONEY_SLOT_PART.has(one.slot) &&
+      (ownerLevel || !ownerOnly(MONEY_SLOT_PART.get(one.slot)))
+        ? [one]
+        : [],
+    );
+    const lead = slots.find((one) => one.slot !== "moneyActions") ?? slots[0];
+    const shared: KinMoneyShared = {
+      lead: lead?.id === block.id,
+      parts: slots.flatMap((one) => {
+        const part = MONEY_SLOT_PART.get(one.slot);
+        return part ? [part] : [];
+      }),
+    };
+    return { shared, bank: ownerLevel ? kinSpaceBankSetup(page.blocks) : NO_BANK };
+  }
+  return null;
+}
 
 /**
  * Money's own pages, opened from a Space: the same addresses Money's page opens. Each is pushed one
@@ -130,16 +175,20 @@ export function SpaceMoneyHome(props: {
   const access = useKinMoneyAccess(target, { waitForMe: true });
   const { block, kit } = props;
   const part = props.parts[0];
+  const ownerLevel =
+    kit.view.ownerLevel !== false && (access._tag !== "allowed" || access.ownerLevel);
   if (
     block &&
     (work._tag === "refused" ||
       access._tag === "workRefused" ||
       access._tag === "sectionOff" ||
       access._tag === "refused" ||
-      ((kit.view.ownerLevel === false || (access._tag === "allowed" && !access.ownerLevel)) &&
-        KIN_SPACE_MONEY_OWNER_PARTS.some((id) => id === part)))
+      (!ownerLevel && ownerOnly(part)))
   )
     return null;
+  const placement = block ? moneyPlacement(kit, block, ownerLevel) : null;
+  // Offline or failed is said once on the page, by its lead slot.
+  const quiet = placement !== null && !placement.shared.lead;
   const retryAccess = () => {
     retryKinAccess(target.environmentId);
     appAtomRegistry.refresh(
@@ -154,9 +203,11 @@ export function SpaceMoneyHome(props: {
   if (access._tag === "refused")
     return <KinMoneyNotice notice={KIN_MONEY.onlyOwner}>{props.children}</KinMoneyNotice>;
   if (work._tag === "offline")
-    return <KinMoneyNotice notice={kinWorkOffline("money")}>{props.children}</KinMoneyNotice>;
+    return quiet ? null : (
+      <KinMoneyNotice notice={kinWorkOffline("money")}>{props.children}</KinMoneyNotice>
+    );
   if (work._tag === "failed" || access._tag === "failed") {
-    return (
+    return quiet ? null : (
       <SpaceMoneyShell inline={block !== undefined} extras={props.children}>
         <KinLoadFailed
           what={KIN_WORK_LOAD_FAILED}
@@ -184,14 +235,16 @@ export function SpaceMoneyHome(props: {
           live={work.live}
           stale={work.stale}
           inline
+          bank={placement?.bank ?? NO_BANK}
           dialog={kit.form === "invoice" || kit.form === "expense" ? kit.form : null}
           onDialog={kit.close ?? noop}
         />
       </div>
     ) : (
-      <SpaceMoneyReady {...props} stale={work.stale} />
+      <SpaceMoneyReady {...props} shared={placement?.shared} stale={work.stale} />
     );
-  return block?.title && part !== "bank" ? (
+  // Money's own blocks carry the title in their heading; actions and ledgers have none to carry it.
+  return block?.title && (part === undefined || part === "ledgers") ? (
     <>
       <BlockHeader block={block} kit={kit} />
       {content}
@@ -205,6 +258,7 @@ function SpaceMoneyReady(props: {
   readonly kit: Kit;
   readonly parts: ReadonlyArray<KinMoneyBlock>;
   readonly block?: KinSpaceSlot | undefined;
+  readonly shared: KinMoneyShared | undefined;
   readonly stale: boolean;
   readonly children?: ReactNode;
 }) {
@@ -220,6 +274,7 @@ function SpaceMoneyReady(props: {
       names={directory.names}
       parts={props.parts}
       block={props.block}
+      shared={props.shared}
       lists={lists}
       onOpenList={opens.list}
       onOpenKey={opens.entry}
@@ -280,6 +335,7 @@ function SpaceMoneyActionsReady(props: {
   readonly kit: Kit;
   readonly live: KinWorkLive;
   readonly inline?: boolean;
+  readonly bank?: { readonly alerts: boolean; readonly statement: boolean };
   readonly stale: boolean;
   readonly dialog: KinPlaceDialog | null;
   readonly onDialog: (next: KinPlaceDialog | null) => void;
@@ -325,6 +381,7 @@ function SpaceMoneyActionsReady(props: {
         live={props.live}
         inline={props.inline === true}
         stale={props.stale}
+        spaceBank={props.bank}
         lists={lists}
         onOpenKey={opens.entry}
         dialog={props.dialog}

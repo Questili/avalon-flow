@@ -5,6 +5,7 @@ import { KIN_BANK } from "@t3tools/client-runtime/kin/kinLists";
 import type { KinAttentionRow } from "@t3tools/client-runtime/kin/kinAttention";
 import type { KinListOpen, KinMoneyView } from "@t3tools/client-runtime/kin/kinMoney";
 import { kinOutlookView } from "@t3tools/client-runtime/kin/kinMoneyAnswers";
+import { kinNow } from "@t3tools/client-runtime/kin/kinNow";
 import {
   KIN_MONEY_HOME,
   KIN_MONEY_HOME_COPY,
@@ -36,7 +37,11 @@ import { RowPressable } from "../../components/ui/RowPressable";
 import { useNowMinuteMs } from "../../lib/clock";
 import { cn } from "../../lib/cn";
 import { KinLoadFailedRow } from "./components/KinLoadFailed";
-import { KinMoneyHeroSkeleton, KinSkeletonStatus } from "./components/KinSkeletons";
+import {
+  KinMoneyHeroSkeleton,
+  KinSkeletonBlock,
+  KinSkeletonStatus,
+} from "./components/KinSkeletons";
 import { kinLines, useKinTextGrows } from "./components/kinTextGrows";
 import { KinPartnersToName } from "./KinMoneyAnswers";
 import { kinClient } from "./state/kinClient";
@@ -222,8 +227,16 @@ export function KinMoneyBank(
     kinBankHero(state.value, now, rates?.home ?? null).state !== "notRead"
   )
     return null;
-  if (props.slot === "bankAlerts" || props.slot === "bankStatement")
-    return state._tag === "ready" ? <KinBankSetup {...props} action={props.slot} /> : null;
+  if (props.slot === "bankAlerts" || props.slot === "bankStatement") {
+    // A setup-only Space never goes blank: a slow balance holds the place, a failed one keeps the action.
+    if (props.unreadOnly && state._tag === "loading")
+      return (
+        <KinSkeletonStatus label={KIN_MONEY_HOME.loading}>
+          <KinSkeletonBlock className="h-11 w-full rounded-full" />
+        </KinSkeletonStatus>
+      );
+    return <KinBankSetup {...props} action={props.slot} />;
+  }
   const heading = (estimate: boolean) => (
     <View className="flex-row flex-wrap items-center gap-2">
       <Text textRole="footnote" className="shrink font-t3-medium text-foreground-muted">
@@ -294,7 +307,16 @@ export function KinMoneyBank(
   );
 }
 
-/** Separate Space actions use the same native setup and agent draft as an unread bank. */
+/** Whether the bank's balance is read, after which a `bankUnread` setup slot is no longer shown. */
+export function useKinBankRead(target: KinWorkTarget, enabled: boolean) {
+  const { state } = useKinCash(target, enabled);
+  return enabled && state._tag === "ready" && kinBankHero(state.value, kinNow()).state === "read";
+}
+
+/**
+ * Separate Space actions use the same agent draft as an unread bank, and Money's set-up action
+ * for alerts: the sender list, where approved senders are managed and new ones added.
+ */
 function KinBankSetup(
   props: KinWorkTarget & {
     readonly action?: "bankAlerts" | "bankStatement";
@@ -304,14 +326,19 @@ function KinBankSetup(
 ) {
   const agent = useKinAskAgent(props, "money");
   const navigation = useNavigation();
-  const canAlerts = useAtomValue(kinClient.bankSendersAdd.permissionAtom(props.environmentId));
+  const canAlerts = useAtomValue(
+    (props.action === "bankAlerts"
+      ? kinClient.bankSendersList
+      : kinClient.bankSendersAdd
+    ).permissionAtom(props.environmentId),
+  );
+  const base = { environmentId: String(props.environmentId), orgId: String(props.orgId) };
   const alerts =
     canAlerts && props.action !== "bankStatement"
       ? () =>
-          navigation.navigate("KinBankSenderAdd", {
-            environmentId: String(props.environmentId),
-            orgId: String(props.orgId),
-          })
+          props.action === "bankAlerts"
+            ? navigation.navigate("KinCompany", { ...base, section: "bankAlerts" })
+            : navigation.navigate("KinBankSenderAdd", base)
       : null;
   const statement =
     agent === null || props.action === "bankAlerts"

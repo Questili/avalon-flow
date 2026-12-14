@@ -1,4 +1,5 @@
 import {
+  kinSpaceVisibleBlocks,
   KIN_SPACE_LAYOUTS,
   kinSpaceFits,
   kinSpaceHomeDefaults,
@@ -52,7 +53,7 @@ export function kinSpacePageControls(
   blocks: readonly KinSpaceBlock[],
   sources: KinSpaceView["lists"],
 ) {
-  const visible = visibleBlocks(blocks);
+  const visible = kinSpaceVisibleBlocks(blocks);
   const lists = visible.filter(
     (block): block is KinSpaceListBlock =>
       block.type === "list" && sources.some((one) => one.list === block.source.list),
@@ -208,21 +209,6 @@ function containsBlock(blocks: ReadonlyArray<KinSpaceBlock>, id: string): boolea
   return false;
 }
 
-function visibleBlocks(blocks: ReadonlyArray<KinSpaceBlock>): ReadonlyArray<KinSpaceBlock> {
-  const out: Array<KinSpaceBlock> = [];
-  const stack: Array<KinSpaceBlock> = [];
-  for (let i = blocks.length - 1; i >= 0; i -= 1) stack.push(blocks[i]!);
-  while (stack.length > 0) {
-    const one = stack.pop()!;
-    if (one.hidden === true) continue;
-    out.push(one);
-    if (one.type === "container") {
-      for (let i = one.blocks.length - 1; i >= 0; i -= 1) stack.push(one.blocks[i]!);
-    }
-  }
-  return out;
-}
-
 /**
  * Whether a figure acts as a filter button: ungrouped, not on a record page, carrying at least one
  * `where` condition, and paired with a visible list block for the same list on its page.
@@ -236,7 +222,7 @@ export function kinSpaceFigureCanFocus(
   if ((figure.source.where?.length ?? 0) === 0) return false;
   const page = body.pages.find((one) => containsBlock(one.blocks, figure.id));
   if (page === undefined) return false;
-  return visibleBlocks(page.blocks).some(
+  return kinSpaceVisibleBlocks(page.blocks).some(
     (part) => part.type === "list" && part.source.list === figure.source.list,
   );
 }

@@ -8,6 +8,7 @@ import {
   KinSpaceInput,
   KinSpaceListBlock,
   KinSpaceWhere,
+  kinSpaceBankSetup,
   kinSpaceBlockKit,
   kinSpaceBlocks,
   kinSpaceDayIn,
@@ -34,6 +35,29 @@ const decodeBody = Schema.decodeSync(KinSpaceBody);
 const decodeAnyBody = Schema.decodeUnknownSync(KinSpaceBody);
 const decodeBodyExit = Schema.decodeUnknownExit(KinSpaceBody);
 const decodeRowsInput = Schema.decodeSync(KinSpaceRowsInput);
+
+it("keeps only visible, conditional bank setup actions available for management", () => {
+  const setup: KinSpaceBlock = {
+    type: "slot",
+    id: "emails",
+    slot: "bankAlerts",
+    when: "bankUnread",
+  };
+  const uploads: KinSpaceBlock = {
+    type: "slot",
+    id: "uploads",
+    slot: "bankStatement",
+    when: "bankUnread",
+  };
+  expect(
+    kinSpaceBankSetup([
+      { type: "container", id: "setup", blocks: [setup, { ...uploads, hidden: true }] },
+      { type: "container", id: "hidden", hidden: true, blocks: [uploads] },
+      { type: "slot", id: "always", slot: "bankStatement" },
+    ]),
+  ).toEqual({ alerts: true, statement: false });
+  expect(kinSpaceBankSetup([uploads])).toEqual({ alerts: false, statement: true });
+});
 
 describe("a space's sizes stop nothing a person would really ask for", () => {
   const longName =

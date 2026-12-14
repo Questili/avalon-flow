@@ -176,14 +176,18 @@ export function useKinMoneyAccess(target: KinWorkTarget): KinMoneyAccess {
   };
 }
 
+export type KinMoneyBankSetup = { readonly alerts: boolean; readonly statement: boolean };
+const ALL_BANK_SETUP: KinMoneyBankSetup = { alerts: true, statement: true };
+
 /**
  * Money's ways in, as bar menus: Add (the day's four) and set-up. While the country waits,
  * when Money is turned off, or when the viewer may not open Money, returns no menus.
+ * `bankSetup` picks which bank set-up actions the menu offers, as a Space may place them itself.
  */
 export function useKinMoneyMenus(
   target: KinWorkTarget,
   waiting: boolean,
-  bankSetup = true,
+  bankSetup = ALL_BANK_SETUP,
 ): ReadonlyArray<AppBarMenu> {
   const navigation = useNavigation();
   const m = useMessages();
@@ -204,6 +208,7 @@ export function useKinMoneyMenus(
     useAtomValue(kinClient.workNewExpense.permissionAtom(target.environmentId)) && ownerLevel;
   const canBills =
     useAtomValue(kinClient.billsAdd.permissionAtom(target.environmentId)) && ownerLevel;
+  const canAlerts = useAtomValue(kinClient.bankSendersList.permissionAtom(target.environmentId));
   const canRates =
     useAtomValue(kinClient.companyRead.permissionAtom(target.environmentId)) && ownerLevel;
   const reader = useKinBillReader(active ? target : null);
@@ -276,24 +281,24 @@ export function useKinMoneyMenus(
   const addItems = daily;
   // Set once, so behind its own quiet menu: bank alerts and statements (the owner level's), rates.
   const setupItems: ReadonlyArray<AppBarMenuItem> = [
-    ...(ownerLevel && bankSetup
+    ...(ownerLevel && canAlerts && bankSetup.alerts
       ? [
           {
             id: "bank-alerts",
             title: KIN_BANK_SENDERS.title,
             icon: "envelope" as const,
-            onPress: () => navigation.navigate("KinCompany", base),
+            onPress: () => navigation.navigate("KinCompany", { ...base, section: "bankAlerts" }),
           },
-          ...(agent === null
-            ? []
-            : [
-                {
-                  id: "statement",
-                  title: KIN_BANK.upload,
-                  icon: "arrow.up.doc" as const,
-                  onPress: () => agent.ask(KIN_BANK.uploadMessage),
-                },
-              ]),
+        ]
+      : []),
+    ...(ownerLevel && bankSetup.statement && agent !== null
+      ? [
+          {
+            id: "statement",
+            title: KIN_BANK.upload,
+            icon: "arrow.up.doc" as const,
+            onPress: () => agent.ask(KIN_BANK.uploadMessage),
+          },
         ]
       : []),
     ...(canRates

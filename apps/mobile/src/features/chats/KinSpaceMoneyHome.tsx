@@ -17,7 +17,7 @@ import {
   type ReactNode,
 } from "react";
 import { View } from "react-native";
-import { type KinSpaceBlock, type KinSpaceSlot } from "@t3tools/contracts";
+import { kinSpaceBankSetup, type KinSpaceBlock, type KinSpaceSlot } from "@t3tools/contracts";
 import { AppText as Text } from "../../components/ui/AppText";
 import { KinSpaceInlineMenus } from "./KinSpaceInline";
 import { EmptyState } from "../../components/ui/EmptyState";
@@ -27,11 +27,13 @@ import { appAtomRegistry } from "../../state/atom-registry";
 import { KinLoadFailed } from "./components/KinLoadFailed";
 import { KinLoading } from "./components/KinScreenState";
 import { KinMoneyHeroSkeleton } from "./components/KinSkeletons";
+import { useKinBankRead } from "./KinMoneyHome";
 import { KinScrollView } from "./components/KinScrollView";
 import { kinTabActions, kinTabFoot, useKinTab } from "./components/KinTab";
 import { KinWorkFrame, KinWorkStaleNotice } from "./components/KinWorkPieces";
 import {
   KinMoneyReadyPart,
+  type KinMoneyBankSetup,
   useKinMoneyAccess,
   useKinMoneyHome,
   useKinMoneyMenus,
@@ -54,7 +56,12 @@ import {
  */
 export function useKinSpaceMoneyHome(props: {
   readonly kit: KinSpaceKit;
-  readonly inline?: { readonly actions: boolean; readonly showEmpty: boolean };
+  readonly inline?: {
+    readonly actions: boolean;
+    readonly showEmpty: boolean;
+    /** The page's visible `bankUnread` setup slots. */
+    readonly bankSetup: KinMoneyBankSetup;
+  };
   /** The Money blocks this layout shows, in order. The Space owns choosing them. */
   readonly parts: ReadonlyArray<KinMoneyBlock>;
 }) {
@@ -78,10 +85,16 @@ export function useKinSpaceMoneyHome(props: {
     names: directory.names,
     parts: props.parts,
   });
+  // Only a `bankUnread` slot a read balance hid moves to the menu: never a shown or removed one.
+  const placed = props.inline?.bankSetup ?? NO_BANK_SETUP;
+  const bankRead = useKinBankRead(
+    target,
+    allowed && access.ownerLevel && (placed.alerts || placed.statement),
+  );
   const menus = useKinMoneyMenus(
     target,
     !allowed || frame.menusAllowed !== true || props.inline?.actions === false,
-    props.inline === undefined,
+    props.inline === undefined ? undefined : bankRead ? placed : NO_BANK_SETUP,
   );
   const refreshAccess = () => {
     retryKinAccess(target.environmentId);
@@ -192,6 +205,8 @@ export function useKinSpaceMoneyHome(props: {
   };
 }
 
+const NO_BANK_SETUP: KinMoneyBankSetup = { alerts: false, statement: false };
+
 type MoneyParts = ReadonlyMap<string, KinMoneyBlock | null>;
 const SpaceMoney = createContext<{
   readonly first: string;
@@ -215,7 +230,13 @@ export function KinSpaceFrame({
   return first === undefined ? (
     <KinWorkFrame {...frame} />
   ) : (
-    <MoneySlotsFrame {...frame} kit={kit} slots={slots} first={first} />
+    <MoneySlotsFrame
+      {...frame}
+      kit={kit}
+      slots={slots}
+      first={first}
+      bankSetup={kinSpaceBankSetup(parts)}
+    />
   );
 }
 
@@ -223,8 +244,9 @@ function MoneySlotsFrame({
   kit,
   slots,
   first,
+  bankSetup,
   ...frame
-}: FrameProps & { first: string; slots: MoneyParts }) {
+}: FrameProps & { first: string; slots: MoneyParts; bankSetup: KinMoneyBankSetup }) {
   const parts = [...slots.values()];
   const money = useKinSpaceMoneyHome({
     kit,
@@ -232,6 +254,7 @@ function MoneySlotsFrame({
     inline: {
       actions: parts.includes(null),
       showEmpty: parts.some((part) => part === "owed" || part === "look" || part === "ledgers"),
+      bankSetup,
     },
   });
   const pull = {

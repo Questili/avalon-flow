@@ -254,7 +254,14 @@ export function KinMoneyBank(
     return null;
   if (props.slot === "bankAlerts" || props.slot === "bankStatement") {
     const action = props.slot === "bankAlerts" ? alerts : statement;
-    if (action === null || state._tag !== "ready") return null;
+    if (action === null) return null;
+    if (state._tag === "loading")
+      return (
+        <div role="status" aria-label={KIN_MONEY_HOME.loading}>
+          <Skeleton className="h-9 w-44 max-w-full sm:h-8" />
+        </div>
+      );
+    // A failed read still offers the action: it needs no balance, and a setup-only Space stays usable.
     return (
       <Button className="max-w-full self-start" onClick={action}>
         <span className="truncate">
@@ -343,6 +350,7 @@ export function KinMoneyBank(
 /** The bank's newest lines with what each was, five at most; All opens the whole list. */
 export function KinMoneyRecent(
   props: KinWorkTarget & {
+    readonly title?: string | undefined;
     readonly onOpenList: (open: KinListOpen) => void;
     readonly onOpenKey: (key: KinRecordKey) => void;
   },
@@ -353,15 +361,16 @@ export function KinMoneyRecent(
   const view = kinRecentView(state.value, now);
   if (view === null) return null;
   const { all } = view;
+  const title = props.title ?? view.title;
   return (
     <KinMoneyGroup
-      title={view.title}
+      title={title}
       action={
         all === null ? undefined : (
           <Button
             size="xs"
             variant="ghost"
-            aria-label={`${KIN_MONEY_HOME.all}: ${view.title}`}
+            aria-label={`${KIN_MONEY_HOME.all}: ${title}`}
             onClick={() => props.onOpenList(all)}
           >
             {KIN_MONEY_HOME.all}
@@ -385,6 +394,7 @@ export function KinMoneyRecent(
 
 /** Clients owe you, with overdue inside it in red, then You owe; one quiet line with neither. */
 export function KinMoneyOwed(props: {
+  readonly title?: string | undefined;
   readonly summary: KinMoneySummary | null;
   readonly failed?: (() => void) | null;
   readonly lists: ReadonlyArray<KinListDefinition>;
@@ -397,7 +407,7 @@ export function KinMoneyOwed(props: {
   const rows = summary === null ? [] : kinOwedRows(summary, props.lists, props.invoicesOn);
   const failed = props.failed ?? null;
   return (
-    <KinMoneyGroup title={KIN_MONEY_HOME.owed}>
+    <KinMoneyGroup title={props.title ?? KIN_MONEY_HOME.owed}>
       {summary === null ? (
         failed === null ? (
           <LoadingRow label={KIN_MONEY_HOME.loading} />
@@ -448,6 +458,7 @@ export function KinMoneySummaryStatus(props: { readonly failed: (() => void) | n
 /** Who is owed and who holds company money; absent when everyone is even. */
 export function KinMoneyPartners(
   props: KinWorkTarget & {
+    readonly title?: string | undefined;
     readonly ownerLevel: boolean;
     readonly onOpenPage: KinOpenMoneyPage;
   },
@@ -463,12 +474,13 @@ export function KinMoneyPartners(
     ownerLevel && outlook._tag === "ready" ? kinOutlookView(outlook.value, rates, now) : null;
   const unnamed = toName === null ? 0 : toName.partners.length + toName.unsaid.length;
   if (rows.length + unnamed === 0) return null;
+  const title = props.title ?? KIN_MONEY_HOME.partners;
   return (
     <div className="flex flex-col gap-2">
       {rows.length === 0 ? (
-        <h2 className="px-1 text-sm font-semibold text-foreground">{KIN_MONEY_HOME.partners}</h2>
+        <h2 className="px-1 text-sm font-semibold text-foreground">{title}</h2>
       ) : (
-        <KinMoneyGroup title={KIN_MONEY_HOME.partners}>
+        <KinMoneyGroup title={title}>
           {rows.map((row) => (
             <KinMoneyRow
               key={row.id}
@@ -510,6 +522,7 @@ export function useKinMoneyFacts(
  * the page when there are more. Absent when there is nothing.
  */
 export function KinMoneyLook(props: {
+  readonly title?: string | undefined;
   readonly summary: KinMoneySummary;
   readonly facts: ReadonlyArray<KinAttentionRow>;
   readonly suggested: KinMoneyView["suggested"];
@@ -523,15 +536,16 @@ export function KinMoneyLook(props: {
     suggested: props.suggested,
   });
   if (rows.length === 0) return null;
+  const title = props.title ?? KIN_MONEY_HOME.toLook;
   return (
     <KinMoneyGroup
-      title={KIN_MONEY_HOME.toLook}
+      title={title}
       action={
         more ? (
           <Button
             size="xs"
             variant="ghost"
-            aria-label={`${m(KIN_MONEY_HOME_COPY.seeAll)}: ${KIN_MONEY_HOME.toLook}`}
+            aria-label={`${m(KIN_MONEY_HOME_COPY.seeAll)}: ${title}`}
             onClick={() => props.onOpenPage("look")}
           >
             {m(KIN_MONEY_HOME_COPY.seeAll)}
@@ -593,6 +607,7 @@ export function KinMoneyLedgerTabs(props: {
 /** This month and the next 30 days. Reports opens from the ledger tabs. */
 export function KinMoneyMonthAndNext(
   props: KinWorkTarget & {
+    readonly title?: string | undefined;
     readonly summary: KinMoneySummary;
     /** Whether the viewer may read the next 30 days (owner level); otherwise it is never asked. */
     readonly outlook: boolean;
@@ -602,7 +617,7 @@ export function KinMoneyMonthAndNext(
   const outlook = useKinOutlook(props, props.outlook).state;
   const month = kinMonthFold(props.summary);
   return (
-    <KinMoneyGroup title={KIN_MONEY_HOME.monthAndNext}>
+    <KinMoneyGroup title={props.title ?? KIN_MONEY_HOME.monthAndNext}>
       <KinMoneyRow label={month.title} line={month.line} onOpen={() => props.onOpenPage("month")} />
       {!props.outlook || outlook._tag === "refused" || outlook._tag === "gone" ? null : (
         <KinMoneyRow
@@ -622,9 +637,12 @@ export function KinMoneyMonthAndNext(
 }
 
 /** Reports alone, while the month has nothing to show. */
-export function KinMoneyMoreRow(props: { readonly onOpenPage: KinOpenMoneyPage }) {
+export function KinMoneyMoreRow(props: {
+  readonly title?: string | undefined;
+  readonly onOpenPage: KinOpenMoneyPage;
+}) {
   return (
-    <KinMoneyGroup>
+    <KinMoneyGroup {...(props.title === undefined ? {} : { title: props.title })}>
       <KinMoneyRow
         label={KIN_MONEY_HOME.moreTitle}
         line={KIN_MONEY_HOME.setup}

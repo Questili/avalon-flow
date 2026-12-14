@@ -12,6 +12,7 @@ import {
   type KinMoneySummary,
   type KinNamedFigure,
   type KinRecord,
+  type KinSpacePage,
   type KinSpaceView,
 } from "@t3tools/contracts";
 import { environmentSession } from "../state/session";
@@ -193,6 +194,7 @@ vi.mock(import("./useKinAttention"), async (importOriginal) => ({
 }));
 
 import { kinTeamAccessAtom } from "@t3tools/client-runtime/kin/kinAccess";
+import { KIN_BANK_SENDERS } from "@t3tools/client-runtime/kin/kinBankSenders";
 import { KIN_BANK, KIN_LIST_DEFAULT_FILTER } from "@t3tools/client-runtime/kin/kinLists";
 import { KIN_MONEY_BLOCKS, type KinMoneyBlock } from "@t3tools/client-runtime/kin/kinMoney";
 import { kinDirectoryOrgsAtom } from "@t3tools/client-runtime/kin/kinRefresh";
@@ -678,43 +680,66 @@ describe("Money's Expenses row", () => {
   });
 });
 
+/** Opt-in variations; without them the fixture is the Space the first tests were written for. */
+interface CollectionOptions {
+  /** The setup actions show only before a balance is read (`when: "bankUnread"`). */
+  readonly unread?: boolean;
+  /** Only the setup actions: no balance, nothing owed, no Money actions. */
+  readonly setupOnly?: boolean;
+  readonly dueTitle?: string;
+}
+
 function CollectionSpace({
   alerts,
   statement,
+  unread = false,
+  setupOnly = false,
+  dueTitle,
 }: {
   readonly alerts: boolean;
   readonly statement: boolean;
-}) {
-  const home = {
-    id: "home",
+} & CollectionOptions) {
+  const when = unread ? { when: "bankUnread" as const } : {};
+  const controls = {
+    type: "container",
+    id: "controls",
+    title: "Reconcile",
+    direction: "row",
     blocks: [
-      { type: "slot", id: "balance", slot: "moneyBank", title: "Reserve" },
       {
-        type: "container",
-        id: "controls",
-        title: "Reconcile",
-        direction: "row",
-        blocks: [
-          {
-            type: "slot",
-            id: "upload",
-            slot: "bankStatement",
-            title: "Upload proof",
-            hidden: !statement,
-          },
-          {
-            type: "slot",
-            id: "alerts",
-            slot: "bankAlerts",
-            title: "Connect alerts",
-            hidden: !alerts,
-          },
-        ],
+        type: "slot",
+        id: "upload",
+        slot: "bankStatement",
+        title: "Upload proof",
+        hidden: !statement,
+        ...when,
       },
-      { type: "slot", id: "due", slot: "moneyOwed" },
-      { type: "slot", id: "quick", slot: "moneyActions" },
+      {
+        type: "slot",
+        id: "alerts",
+        slot: "bankAlerts",
+        title: "Connect alerts",
+        hidden: !alerts,
+        ...when,
+      },
     ],
   } as const;
+  const home: KinSpacePage = {
+    id: "home",
+    blocks: setupOnly
+      ? [controls]
+      : [
+          { type: "slot", id: "balance", slot: "moneyBank", title: "Reserve" },
+          controls,
+          {
+            type: "slot",
+            id: "due",
+            slot: "moneyOwed",
+            ...(dueTitle === undefined ? {} : { title: dueTitle }),
+          },
+          { type: "slot", id: "quick", slot: "moneyActions" },
+        ],
+  };
   const view: KinSpaceView = {
     space: "collections",
     body: { name: "Collections", version: 1, pages: [home] },
@@ -737,7 +762,12 @@ function CollectionSpace({
 }
 
 describe("bank controls in a composed Space", () => {
-  function collection(owner: boolean, alerts: boolean, statement: boolean) {
+  function collection(
+    owner: boolean,
+    alerts: boolean,
+    statement: boolean,
+    options: CollectionOptions = {},
+  ) {
     const homeOrg = owner ? target.orgId : KinOrgId.make("other-company");
     const me = {
       personId: rhea,
@@ -784,7 +814,7 @@ describe("bank controls in a composed Space", () => {
           ),
         ]}
       >
-        <CollectionSpace alerts={alerts} statement={statement} />
+        <CollectionSpace alerts={alerts} statement={statement} {...options} />
       </RegistryProvider>
     );
   }
@@ -815,6 +845,98 @@ describe("bank controls in a composed Space", () => {
       .not.toBeInTheDocument();
     await userEvent.click(page.getByRole("button", { name: "Connect alerts" }));
     expect(screen.router?.history.location.search).toContain("at=kin-bank-senders");
+  });
+
+  const setupMenu = async () => {
+    await userEvent.click(page.getByRole("button", { name: "Money set-up" }));
+    await expect.element(page.getByRole("menuitem", { name: "Exchange rates" })).toBeVisible();
+    const items = page
+      .getByRole("menuitem")
+      .elements()
+      .map((item) => item.textContent);
+    await userEvent.keyboard("{Escape}");
+    await expect
+      .element(page.getByRole("menuitem", { name: "Exchange rates" }))
+      .not.toBeInTheDocument();
+    return items;
+  };
+
+  it("moves setup placed until a balance is read into Money's set-up once one is, never past a removed or always-shown slot", async () => {
+    const unread = ready(cash([], { accounts: [], recent: [], bankKnown: { through: null } }));
+    setup({ agent: true, cash: unread });
+    await page.viewport(1280, 900);
+    await SpaceMoneyHome.load();
+    {
+      // Before a balance: the placed buttons, and set-up doesn't repeat them.
+      await using _screen = await render(collection(true, true, true, { unread: true }));
+      await expect.element(page.getByRole("button", { name: "Connect alerts" })).toBeVisible();
+      await expect.element(page.getByRole("button", { name: "Upload proof" })).toBeVisible();
+      expect(await setupMenu()).toEqual(["Exchange rates"]);
+    }
+    setup({ agent: true });
+    {
+      // A balance arrived: the buttons leave, and set-up keeps both ways to manage the bank.
+      await using _screen = await render(collection(true, true, true, { unread: true }));
+      await expect.element(page.getByRole("region", { name: "Reserve" })).toBeVisible();
+      expect(page.getByText("Connect alerts").elements()).toHaveLength(0);
+      expect(page.getByText("Upload proof").elements()).toHaveLength(0);
+      expect(await setupMenu()).toEqual([
+        KIN_BANK_SENDERS.title,
+        KIN_BANK.upload,
+        "Exchange rates",
+      ]);
+      await userEvent.click(page.getByRole("button", { name: "Money set-up" }));
+      await userEvent.click(page.getByRole("menuitem", { name: KIN_BANK.upload }));
+      expect(host.asked).toEqual([KIN_BANK.uploadMessage]);
+    }
+    setup({ agent: true });
+    {
+      // A removed alerts slot stays removed.
+      await using _screen = await render(collection(true, false, true, { unread: true }));
+      await expect.element(page.getByRole("region", { name: "Reserve" })).toBeVisible();
+      expect(await setupMenu()).toEqual([KIN_BANK.upload, "Exchange rates"]);
+    }
+    setup({ agent: true });
+    {
+      // Always-shown slots keep their buttons, and set-up doesn't repeat them.
+      await using _screen = await render(collection(true, true, true));
+      await expect.element(page.getByRole("button", { name: "Connect alerts" })).toBeVisible();
+      await expect.element(page.getByRole("button", { name: "Upload proof" })).toBeVisible();
+      expect(await setupMenu()).toEqual(["Exchange rates"]);
+    }
+  });
+
+  it("keeps a setup-only Space usable while the balance is slow or fails", async () => {
+    setup({ agent: true, cash: { _tag: "loading" } });
+    await page.viewport(390, 844);
+    await SpaceMoneyHome.load();
+    {
+      await using _screen = await render(
+        collection(true, true, true, { unread: true, setupOnly: true }),
+      );
+      await expect.element(page.getByRole("status", { name: "Loading…" }).first()).toBeVisible();
+    }
+    setup({ agent: true, cash: { _tag: "failed", cause: null } });
+    {
+      await using _screen = await render(
+        collection(true, true, true, { unread: true, setupOnly: true }),
+      );
+      await expect.element(page.getByRole("button", { name: "Connect alerts" })).toBeVisible();
+      await userEvent.click(page.getByRole("button", { name: "Upload proof" }));
+      expect(host.asked).toEqual([KIN_BANK.uploadMessage]);
+      expect(page.getByText("Couldn't load Money.").elements()).toHaveLength(0);
+    }
+  });
+
+  it("says a failed summary once and a slot's title once", async () => {
+    setup({ agent: true, summaryFailed: true });
+    await page.viewport(1280, 900);
+    await SpaceMoneyHome.load();
+    await using _screen = await render(collection(true, true, true, { dueTitle: "Due" }));
+    await expect.element(page.getByText("Couldn't load Money.")).toBeVisible();
+    expect(page.getByText("Couldn't load Money.").elements()).toHaveLength(1);
+    expect(page.getByRole("heading", { name: "Due" }).elements()).toHaveLength(1);
+    expect(page.getByText("Clients owe you").elements()).toHaveLength(0);
   });
 
   it("keeps shared amounts but never reads bank data for a teammate, even under an owner environment", async () => {
