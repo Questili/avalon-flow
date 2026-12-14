@@ -2265,8 +2265,85 @@ it.effect(
       const withStep = yield* listed("dev");
       assert.isUndefined(withStep?.customized);
       assert.deepStrictEqual(withStep?.fieldPages, [{ list: "work", page: "entry" }]);
+      const hidden = yield* KinSpaces.shape(caller("rhea"), {
+        ...team,
+        rev: 3,
+        ops: [
+          { op: "add", into: "entry", part: { type: "container", id: "group", blocks: [] } },
+          { op: "move", part: "details", into: "group" },
+          { op: "set", part: "group", props: { hidden: true } },
+        ],
+      });
+      assert.isTrue(hidden.ok);
+      // Both clients subscribe to the first field page advertised for a record.
+      assert.isUndefined((yield* listed("dev"))?.fieldPages);
+      assert.deepStrictEqual((yield* listed("rhea"))?.fieldPages, withStep?.fieldPages);
+      assert.isTrue(
+        (yield* KinSpaces.shape(caller("rhea"), {
+          ...team,
+          rev: hidden.rev,
+          ops: [{ op: "set", part: "group", props: { hidden: false } }],
+        })).ok,
+      );
+      assert.deepStrictEqual((yield* listed("dev"))?.fieldPages, withStep?.fieldPages);
+
       assert.isTrue((yield* listed("rhea"))?.customized);
     }).pipe(Effect.provide(layer)),
+);
+
+it.effect("hidden groups keep editable fields but do not stream their records", () =>
+  Effect.gen(function* () {
+    yield* seed;
+    const task = yield* Work.create([owner], {
+      orgId,
+      clientRequestId: "quiet",
+      title: "Invented private work",
+    });
+    const added = yield* shape("rhea", {
+      rev: 0,
+      ops: [
+        {
+          op: "add",
+          into: "home",
+          part: {
+            type: "container",
+            id: "group",
+            blocks: [
+              {
+                type: "list",
+                id: "jobs",
+                layout: "rows",
+                source: { list: "work" },
+                columns: ["title"],
+              },
+            ],
+          },
+        },
+      ],
+    });
+    assert.isTrue(added.ok);
+    const read = () => KinSpaces.view([owner], { orgId, space: "prospects", homeOnly: true });
+    const jobs = (view: KinSpaceView) => view.lists.find((one) => one.list === "work")!;
+    const visible = yield* read();
+    assert.strictEqual(jobs(visible).rows[0]?.key, task.key);
+    const hidden = yield* shape("rhea", {
+      rev: added.rev,
+      ops: [{ op: "set", part: "group", props: { hidden: true } }],
+    });
+    assert.isTrue(hidden.ok);
+    const quiet = yield* read();
+    assert.deepStrictEqual(jobs(quiet).fields, jobs(visible).fields);
+    assert.deepStrictEqual(jobs(quiet).rows, []);
+    assert.strictEqual(jobs(quiet).more, 0);
+    assert.isUndefined(jobs(quiet).total);
+    assert.notInclude(JSON.stringify(quiet), "Invented private work");
+    assert.deepStrictEqual(
+      quiet.lists.filter((one) => one.list !== "work"),
+      visible.lists.filter((one) => one.list !== "work"),
+    );
+    assert.isTrue((yield* shape("rhea", { rev: hidden.rev, undo: true })).ok);
+    assert.deepStrictEqual(jobs(yield* read()), jobs(visible));
+  }).pipe(Effect.provide(layer)),
 );
 
 it.effect(

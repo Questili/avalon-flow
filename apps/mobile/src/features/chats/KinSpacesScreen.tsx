@@ -1,4 +1,6 @@
 import { spaceManagementLabel } from "@t3tools/client-runtime/kin/react/kinTeamLayout";
+import { useKinLiveViewer } from "@t3tools/client-runtime/kin/react/kinHookApp";
+import { kinHookApp } from "./state/kinHookApp";
 import { KinSpaceWorkHome, type KinSpaceWorkHomeProps } from "./KinSpaceWorkHome";
 import { HOME_COPY } from "@t3tools/client-runtime/kin/kinSpaceHome";
 import {
@@ -201,6 +203,11 @@ function pageSearch(focus: SpaceFocus, list: KinSpaceList): AppBarSearch {
 }
 
 function Space(props: SpaceProps) {
+  const { viewer } = useKinLiveViewer(kinHookApp, props.target);
+  return <ViewerSpace key={viewer} {...props} />;
+}
+
+function ViewerSpace(props: SpaceProps) {
   const { target, params, openKey, tab } = props;
   const listedTitle = useKinBarSpaceTitle(target, params.space);
   const homeTitle = tab?.title ?? listedTitle;
@@ -229,7 +236,7 @@ function Space(props: SpaceProps) {
   const fresh = state._tag === "ready" && !state.stale ? state.value : null;
   // A narrowed read is a new read: keep the page, and the search being typed, while it loads.
   const [held, hold] = useState(fresh);
-  if (fresh !== null && fresh !== held) hold(fresh);
+  if (state._tag !== "loading" && fresh !== held) hold(fresh);
   const shown = fresh ?? (state._tag === "loading" ? held : null);
   if (shown && openKey && kinIsDealKey(openKey) && kinSpaceStandaloneDeal(shown.body, params.page))
     return <KinDealScreen route={{ params: { ...target, deal: openKey } }} />;

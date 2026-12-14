@@ -28,6 +28,7 @@ const host = vi.hoisted(() => ({
   cash: { _tag: "loading" } as unknown,
   /** Whether each `useKinCash` asked the host, render by render. */
   cashOn: [] as Array<boolean>,
+  moneyListsOn: false,
   /** Whether each `useKinOutlook` asked the host, render by render. */
   outlookOn: [] as Array<boolean>,
   summaryStale: false,
@@ -70,10 +71,16 @@ vi.mock(import("./useKinMoney"), async (importOriginal) => {
         host.summaryRefreshes += 1;
       },
     })) as never,
-    useKinLists: (() => ({
-      state: { _tag: "ready", value: { lists: [expenses, invoices] }, stale: false },
-      refresh: () => {},
-    })) as never,
+    useKinLists: ((_target: unknown, options: { enabled: boolean; money?: boolean }) => {
+      if (options.money) {
+        host.moneyListsOn = options.enabled;
+        if (!options.enabled) return { state: { _tag: "loading" }, refresh: () => {} };
+      }
+      return {
+        state: { _tag: "ready", value: { lists: [expenses, invoices] }, stale: false },
+        refresh: () => {},
+      };
+    }) as never,
     useKinListContext: (() => ({ names: names(), refs: new Map(), now: new Date(0) })) as never,
     useKinListEntries: ((_target: unknown, _list: unknown, initial: unknown) => {
       const [filter] = useState(() => {
@@ -371,6 +378,7 @@ function setup(over: Partial<typeof host> = {}) {
   host.summaryRefreshes = 0;
   host.ownerLevel = true;
   host.cashOn = [];
+  host.moneyListsOn = false;
   host.outlookOn = [];
   host.reach = null;
   host.directoryOrgs = [];
@@ -1105,3 +1113,28 @@ describe("customized Money Space and secondary orgs", () => {
     }
   });
 });
+
+it.each([390, 1280])(
+  "stops reading the covered Money home when a list opens at %i px",
+  async (width) => {
+    setup();
+    await page.viewport(width, 844);
+    await using _screen = await mount();
+    await userEvent.click(page.getByRole("button", { name: /^Clients owe you/ }));
+    await expect
+      .element(page.getByRole("heading", { name: "Invoices", exact: true, level: 1 }))
+      .toBeVisible();
+    expect(host.moneyListsOn).toBe(false);
+    await back();
+    await expect.element(bank()).toBeVisible();
+    expect(host.moneyListsOn).toBe(true);
+    if (width === 390) {
+      await userEvent.click(page.getByRole("button", { name: /^NEFT to I VARDE/ }));
+      await expect.element(page.getByRole("region", { name: "Entry BT-8" })).toBeVisible();
+      expect(host.moneyListsOn).toBe(false);
+      await userEvent.click(page.getByRole("button", { name: "Close entry" }));
+      await expect.element(bank()).toBeVisible();
+      expect(host.moneyListsOn).toBe(true);
+    }
+  },
+);

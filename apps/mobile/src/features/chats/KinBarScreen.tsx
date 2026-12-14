@@ -1,6 +1,6 @@
 import { useNavigation, type StaticScreenProps } from "@react-navigation/native";
 import type { KinSpaceSetBarInput } from "@t3tools/contracts";
-import { useGT } from "gt-react-native";
+import { useGT, useMessages } from "gt-react-native";
 import { useRef, useState } from "react";
 import { Platform, View } from "react-native";
 
@@ -18,7 +18,8 @@ import { useKinTextGrows } from "./components/kinTextGrows";
 import { KinWorkFrame, KinWorkLoading } from "./components/KinWorkPieces";
 import { useKinPreventRemove } from "./kinFormNavigation";
 import { NO_LINK, targetOf } from "./KinWorkFormScreens";
-import { kinBarChoiceSymbol, kinBarOrder, kinDockIcons, kinSpaceIdOfTab } from "./kinBar";
+import { KIN_BAR_COPY, kinBarOrder } from "@t3tools/client-runtime/kin/kinBar";
+import { kinBarChoiceSymbol, kinDockIcons, kinSpaceIdOfTab } from "./kinBar";
 import { useKinBar } from "./state/useKinBar";
 import type { KinWorkTarget } from "./state/useKinWork";
 
@@ -42,6 +43,7 @@ export function KinBarScreen({ route }: StaticScreenProps<KinBarParams>) {
 
 function KinBarEditor(target: KinWorkTarget) {
   const gt = useGT();
+  const m = useMessages();
   const navigation = useNavigation();
   const { choices, defaults, bar, owner, status, save, collapse, spaces, canEditBar } =
     useKinBar(target);
@@ -217,7 +219,7 @@ function KinBarEditor(target: KinWorkTarget) {
           {selected !== null ? (
             <ListActionRow
               icon="arrow.uturn.backward"
-              label={team ? gt`Restore original order` : gt`Use team default`}
+              label={m(team ? KIN_BAR_COPY.restoreOriginal : KIN_BAR_COPY.followTeam)}
               disabled={locked}
               onPress={() => edit(null)}
             />

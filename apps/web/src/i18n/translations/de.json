@@ -25489,7 +25489,16 @@
   "cecfc74c9afcfc51": "Workflow removed. Ask your Chief to bring it back.",
   "c33e2667518bac9c": "Section",
   "e1251b537e0c3a45": "Entries",
+  "08130b53bc897267": "Jemand anderes hat bereits eine Regel für gewonnene Abschlüsse aktiviert. Bitte diese Person, sie zu ändern.",
+  "53ff82dd65c0239e": "Der Abschluss wurde vor dem Erstellen der Aufgabe wieder geöffnet.",
+  "ee05f4e05e946590": "Der Abschluss ist für diese Aufgabe nicht mehr verfügbar.",
+  "4c1d416b8b1da316": [
+    "Eine Regel für gewonnene Abschlüsse ist bereits aktiv. Ändere stattdessen „",
+    ["name"],
+    "“."
+  ],
   "fb5e5ebe2f328082": "Workflow steps",
+  "1b7ab6a49c8f466f": "Dieser Workflow ist pausiert, weil seine Liste archiviert ist.",
   "420e32fb4d99d8f8": "Hide steps",
   "2eb78950760d2f9e": "Spaces",
   "90f7653ef56157aa": ", shared with the team",
@@ -25515,5 +25524,17 @@
   "4578ce2d4b0125f2": ["Zeile ", ["line"], ": Was bedeutet „", ["source"], "“?"],
   "c9e73baf5e2bf1f0": "Welches Dezimaltrennzeichen verwendet diese Datei?",
   "eac2e00be9db834a": "Diese Auswahl gilt für alle mehrdeutigen Dealbeträge in dieser Datei.",
-  "6a468bcefa6d9254": "Wähle ein vorhandenes Unternehmen aus, um nur fehlende Angaben zu ergänzen."
+  "6a468bcefa6d9254": "Wähle ein vorhandenes Unternehmen aus, um nur fehlende Angaben zu ergänzen.",
+  "6825a81f68af802a": "Weitere Spaces",
+  "11fa0a3f4adcfd09": "Deine angehefteten Spaces konnten nicht geändert werden.",
+  "fed36d992955ccd6": "Loslösen",
+  "d00c9b4bc82bf062": "Anheften statt",
+  "fffa4e9d7d892806": "Anheften",
+  "1a3b577a309d25f7": "Team-Standard gespeichert, ohne die Spaces, die nur du sehen kannst.",
+  "1c8d21fc16ed9695": "Team-Standard gespeichert.",
+  "74cffa2a7b30d73b": "Deine Spaces anordnen",
+  "f731502a1b89f6df": "Team-Standard verwenden",
+  "853da4249ce6ad43": "Team-Standard",
+  "01bf494c1da4e5a9": "Auf meine Reihenfolge setzen",
+  "30c8423abdbbfe1c": "Ursprüngliche Reihenfolge wiederherstellen"
 }

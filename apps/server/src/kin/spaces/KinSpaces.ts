@@ -28,6 +28,7 @@ import {
   kinSpaceBlockKit,
   kinSpaceCanChoose,
   kinSpaceBlocks,
+  kinSpaceVisibleBlocks,
   kinSpaceCurrencyOf,
   kinSpaceDateBucket,
   kinSpaceDayIn,
@@ -2275,7 +2276,7 @@ export const viewWithMeta = Effect.fn("KinSpaces.viewWithMeta")(function* (
     } else if (block.type === "record" || (block.type === "slot" && block.slot === "deal"))
       openedParts.push(block);
   }
-  const walked = walkOf(now$).lists;
+  const { lists: walked, byId } = walkOf(now$);
   // Fields alone read only the lists the opened page shows, and of a work list only the opened row.
   const fieldsOnly = input.fieldsOnly === true && !forOutline;
   const homeOnly =
@@ -2293,6 +2294,14 @@ export const viewWithMeta = Effect.fn("KinSpaces.viewWithMeta")(function* (
           : [],
     ),
   );
+  // Only the screen's row reads use this projection. Editing, links and access checks still
+  // use the full layout, including field definitions for parts the viewer can show again.
+  const shown =
+    !forOutline && !homeOnly && !fieldsOnly && byId.values().some((block) => block.hidden)
+      ? projectBlocks(body, (block) => (block.hidden ? undefined : block))
+      : body;
+  const sources = shown === body ? walked : kinSpaceListsRead(shown);
+  const visibleLists = sources === walked ? null : new Set(sources);
   const names = yield* toolNamesOf(orgId, null);
   const loaded = homeOnly
     ? {
@@ -2304,14 +2313,14 @@ export const viewWithMeta = Effect.fn("KinSpaces.viewWithMeta")(function* (
         ...(yield* readLists(
           people,
           orgId,
-          fieldsOnly ? walked.filter((list) => partLists.has(list)) : walked,
+          fieldsOnly ? walked.filter((list) => partLists.has(list)) : sources,
           viewer,
           {},
           input.narrow,
           walked,
           fieldsOnly
             ? { offset: 0, limit: 0, openKey: input.openKey }
-            : !forOutline && pageWork(body)
+            : !forOutline && pageWork(shown)
               ? {
                   offset: 0,
                   limit: SPACE_LIST_PAGE,
@@ -2322,7 +2331,20 @@ export const viewWithMeta = Effect.fn("KinSpaces.viewWithMeta")(function* (
           names,
         )),
       };
-  const { lists, me, zone } = loaded;
+  const { me, zone } = loaded;
+  let lists = loaded.lists;
+  if (visibleLists && visibleLists.size < walked.length) {
+    const metadata = yield* readListFields(
+      person,
+      orgId,
+      walked.filter((list) => !visibleLists.has(list)),
+      viewer,
+      input.narrow,
+      now$.custom,
+    );
+    const byName = new Map([...lists, ...metadata.lists].map((one) => [one.list, one]));
+    lists = walked.flatMap((list) => byName.get(list) ?? []);
+  }
   const focused =
     !fieldsOnly && input.narrow?.focus && loaded.mode === "full"
       ? lists.map((one) =>
@@ -2457,7 +2479,8 @@ export const viewWithMeta = Effect.fn("KinSpaces.viewWithMeta")(function* (
         ...[...names.agents].map(([id, name]) => ({ id: `agent:${id}`, name })),
       ],
       lists: focused.map((one) => {
-        if (skipRows) return { list: one.list, fields: one.fields, rows: [], more: 0 };
+        if (skipRows || (visibleLists && !visibleLists.has(one.list)))
+          return { list: one.list, fields: one.fields, rows: [], more: 0 };
         const page = one.rows.slice(0, SPACE_LIST_PAGE);
         const total = one.page?.total ?? one.rows.length;
         const more = Math.max(0, total - page.length);
@@ -2802,8 +2825,7 @@ const listedSpaces = Effect.fn("KinSpaces.listedSpaces")(function* (
       for (const page of body.pages) {
         if (!pending.size) break;
         if (page.param !== "key") continue;
-        for (const part of kinSpaceBlocks({ ...body, pages: [page] })) {
-          if (part.hidden) continue;
+        for (const part of kinSpaceVisibleBlocks(page.blocks)) {
           const list =
             part.type === "record"
               ? part.list

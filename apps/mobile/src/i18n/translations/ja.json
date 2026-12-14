@@ -15454,7 +15454,16 @@
   "cecfc74c9afcfc51": "Workflow removed. Ask your Chief to bring it back.",
   "c33e2667518bac9c": "Section",
   "e1251b537e0c3a45": "Entries",
+  "08130b53bc897267": "別の人がすでに受注時のルールを有効にしています。その人に変更を依頼してください。",
+  "53ff82dd65c0239e": "タスクの作成前に商談が再開されました。",
+  "ee05f4e05e946590": "このタスクには商談を利用できなくなりました。",
+  "4c1d416b8b1da316": [
+    "受注時のルールがすでに有効です。代わりに「",
+    ["name"],
+    "」を変更してください。"
+  ],
   "fb5e5ebe2f328082": "Workflow steps",
+  "1b7ab6a49c8f466f": "リストがアーカイブされているため、このワークフローは一時停止しています。",
   "420e32fb4d99d8f8": "Hide steps",
   "0a4d4ddbfd3eff5f": "Loading spaces",
   "f06e9cdf7466b0bd": "Spaces unavailable",

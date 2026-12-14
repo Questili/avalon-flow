@@ -25544,7 +25544,16 @@
   "cecfc74c9afcfc51": "Workflow removed. Ask your Chief to bring it back.",
   "c33e2667518bac9c": "Section",
   "e1251b537e0c3a45": "Entries",
+  "08130b53bc897267": "Quelqu’un a déjà activé une règle pour les affaires gagnées. Demandez-lui de la modifier.",
+  "53ff82dd65c0239e": "L’affaire a été rouverte avant la création de la tâche.",
+  "ee05f4e05e946590": "Cette affaire n’est plus disponible pour cette tâche.",
+  "4c1d416b8b1da316": [
+    "Une règle pour les affaires gagnées est déjà active. Modifiez plutôt « ",
+    ["name"],
+    " »."
+  ],
   "fb5e5ebe2f328082": "Workflow steps",
+  "1b7ab6a49c8f466f": "Ce workflow est en pause, car sa liste est archivée.",
   "420e32fb4d99d8f8": "Hide steps",
   "2eb78950760d2f9e": "Spaces",
   "90f7653ef56157aa": ", shared with the team",
@@ -25570,5 +25579,17 @@
   "4578ce2d4b0125f2": ["Ligne ", ["line"], " : que signifie « ", ["source"], " » ?"],
   "c9e73baf5e2bf1f0": "Quel séparateur décimal ce fichier utilise-t-il ?",
   "eac2e00be9db834a": "Ce choix s’applique à tous les montants ambigus des opportunités de ce fichier.",
-  "6a468bcefa6d9254": "Choisissez une entreprise existante pour compléter les informations manquantes sans remplacer les vôtres."
+  "6a468bcefa6d9254": "Choisissez une entreprise existante pour compléter les informations manquantes sans remplacer les vôtres.",
+  "6825a81f68af802a": "Autres Spaces",
+  "11fa0a3f4adcfd09": "Impossible de modifier vos Spaces épinglés.",
+  "fed36d992955ccd6": "Désépingler",
+  "d00c9b4bc82bf062": "Épingler à la place de",
+  "fffa4e9d7d892806": "Épingler",
+  "1a3b577a309d25f7": "Ordre de l’équipe enregistré, sans les Spaces que vous seul voyez.",
+  "1c8d21fc16ed9695": "Ordre de l’équipe enregistré.",
+  "74cffa2a7b30d73b": "Organiser vos Spaces",
+  "f731502a1b89f6df": "Utiliser l’ordre de l’équipe",
+  "853da4249ce6ad43": "Ordre de l’équipe",
+  "01bf494c1da4e5a9": "Utiliser mon ordre",
+  "30c8423abdbbfe1c": "Restaurer l’ordre d’origine"
 }

@@ -37,8 +37,8 @@ import { admitted, type Lead, leadTool, viewOf } from "../work/leadWork.ts";
 import { sensitiveShown } from "../work/sensitiveReads.ts";
 import { viewerOfPeople } from "../work/teamView.ts";
 import * as KinSpaces from "./KinSpaces.ts";
-import { details, removedProcesses } from "./programs/store.ts";
-import { processGuide } from "./programs/validate.ts";
+import { authorize, details, removedProcesses } from "./programs/store.ts";
+import { workflowGuide } from "./programs/source.ts";
 import { chiefRequest } from "./chief.ts";
 import { shortHash } from "../shortHash.ts";
 
@@ -207,16 +207,25 @@ const runCatalogue = Effect.fnUntraced(function* (
   input: typeof SpaceCatalogueInput.Type,
 ) {
   yield* admitted(lead, "space_catalogue", input);
-  const { orgId, people } = yield* personOf(lead);
+  const { orgId, people, personId } = yield* personOf(lead);
   const viewer = yield* readViewerOf(lead, people);
   const available = yield* KinSpaces.catalogueFor(people, orgId, viewer);
   const all: KinSpaceCatalogue =
-    viewer._tag === "ownerLevel" && (yield* chiefRequest(lead, people[0]!.personId))
+    viewer._tag === "ownerLevel" &&
+    !viewer.keyed &&
+    (yield* chiefRequest(lead, personId)) &&
+    (yield* authorize({ orgId, personId, agentId: lead.agentId }).pipe(
+      Effect.as(true),
+      Effect.catchTags({ KinChatError: () => Effect.succeed(false) }),
+    ))
       ? {
           ...available,
           workflows:
             "Use space_shape with space and workflow only. {preview:details,example?:sampleFields} tests without saving. {draft:details} saves for the owner to review and turn on in the Space. For changes use {id,rev,pause:true}, then {id,rev,draft:details} or {id,rev,restore:version}. Use space_read with workflow:id for details and recent runs. " +
-            processGuide,
+            (yield* workflowGuide(
+              orgId,
+              available.sources.map(({ list }) => list),
+            )),
         }
       : available;
   return input.space === undefined
