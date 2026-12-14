@@ -1,3 +1,5 @@
+import type { KinSpaceList } from "@t3tools/contracts";
+
 // JSON data only. The Chief describes a process; execution and permission checks stay on the host.
 export type Value = string | number | boolean | null;
 export type Values = Readonly<Record<string, Value>>;
@@ -58,6 +60,13 @@ export type Start =
       readonly from?: Value;
     }
   | { readonly when: "every"; readonly minutes: number }
+  | {
+      readonly when: "date";
+      readonly list: KinSpaceList;
+      readonly field: string;
+      readonly days: number;
+    }
+  | { readonly when: "recordButton"; readonly list: KinSpaceList }
   | { readonly when: "button" };
 export interface Process {
   readonly name: string;

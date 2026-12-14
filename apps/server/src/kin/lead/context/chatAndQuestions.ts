@@ -308,6 +308,8 @@ export const chatAndQuestionsProviders: ReadonlyArray<LeadContextProvider> = [
     entries: Effect.fnUntraced(function* (ctx) {
       if (ctx.input.lane === undefined || !asksUndo(ctx.events)) return [];
       const changedLately = yield* recentChanges({
+        wakeupId: ctx.input.wakeupId,
+        directWith: ctx.ownLevel ? ctx.directWith?.personId : undefined,
         orgId: ctx.orgId,
         agentId: ctx.agentId,
         chatId: ctx.input.lane.chatId,

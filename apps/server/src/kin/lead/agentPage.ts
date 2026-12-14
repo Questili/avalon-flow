@@ -34,6 +34,38 @@ const decodeQuiet = Schema.decodeUnknownOption(
 const count = (value: number | null | undefined) =>
   NonNegativeInt.make(Math.max(0, Math.round(value ?? 0)));
 
+export const agentCharacterFor = Effect.fn("KinAgentPage.character")(function* (input: {
+  readonly by: LeadCreator;
+  readonly orgId: KinOrgId;
+  readonly agentId: KinAgentId;
+}) {
+  const sql = yield* SqlClient.SqlClient;
+  const { lead, by } = yield* retirable(input);
+  const { orgId, agentId } = lead;
+  const persistence = toPersistenceSqlError("KinAgentPage.read");
+  const [character] = yield* sql<{ key: string; body: string }>`SELECT r.key, v.body
+    FROM kin_records r JOIN kin_doc_versions v ON v.org_id = r.org_id AND v.record_id = r.record_id
+    WHERE r.org_id = ${orgId} AND r.register_id = 'docs'
+      AND r.origin_key = ${`${CHARACTER_ORIGIN}${agentId}`} AND r.state <> 'dropped'
+      AND v.version = (SELECT MAX(w.version) FROM kin_doc_versions w
+        WHERE w.org_id = v.org_id AND w.record_id = v.record_id)
+    ORDER BY r.key`.pipe(Effect.mapError(persistence));
+  const kin = kinPartFor(lead.domain, lead.name, yield* companyMoney(orgId));
+  return {
+    lead,
+    by,
+    character:
+      character === undefined
+        ? null
+        : {
+            key: KinRecordKey.make(character.key),
+            body: wholeCharacter({ kin, body: character.body }),
+          },
+    kinCharacter: kin ?? null,
+    ownCharacter: character?.body ?? "",
+  };
+});
+
 /**
  * One agent's page for owner-level people: who it is, what it runs on, its character and what it
  * reaches. The caller is checked as for retiring it; anyone else reads it as not found.
@@ -44,18 +76,10 @@ export const ownerLevelAgentPage = Effect.fn("KinAgentPage.read")(function* (inp
   readonly agentId: KinAgentId;
 }) {
   const sql = yield* SqlClient.SqlClient;
-  const { lead, by } = yield* retirable(input);
+  const { lead, by, character, kinCharacter, ownCharacter } = yield* agentCharacterFor(input);
   const { orgId, agentId } = lead;
   const persistence = toPersistenceSqlError("KinAgentPage.read");
   const runs = yield* turnModel(orgId, lead.model).pipe(Effect.mapError(persistence));
-  const [character] = yield* sql<{ key: string; body: string }>`SELECT r.key, v.body
-    FROM kin_records r JOIN kin_doc_versions v ON v.org_id = r.org_id AND v.record_id = r.record_id
-    WHERE r.org_id = ${orgId} AND r.register_id = 'docs'
-      AND r.origin_key = ${`${CHARACTER_ORIGIN}${agentId}`} AND r.state <> 'dropped'
-      AND v.version = (SELECT MAX(w.version) FROM kin_doc_versions w
-        WHERE w.org_id = v.org_id AND w.record_id = v.record_id)
-    ORDER BY r.key`.pipe(Effect.mapError(persistence));
-  const kin = kinPartFor(lead.domain, lead.name, yield* companyMoney(orgId));
   const zone = yield* ownerZone(orgId);
   const today = DateTime.makeZonedUnsafe(yield* Clock.currentTimeMillis, { timeZone: zone });
   const monthStart = `${DateTime.formatIsoDate(today).slice(0, 7)}-01`;
@@ -82,15 +106,9 @@ export const ownerLevelAgentPage = Effect.fn("KinAgentPage.read")(function* (inp
     model: lead.model,
     runsOn: runs.model,
     modelNote: runs.note,
-    character:
-      character === undefined
-        ? null
-        : {
-            key: KinRecordKey.make(character.key),
-            body: wholeCharacter({ kin, body: character.body }),
-          },
-    kinCharacter: kin ?? null,
-    ownCharacter: character?.body ?? "",
+    character,
+    kinCharacter,
+    ownCharacter,
     teamAgent: team === agentId,
     usedThisMonth: { turns: count(used?.turns), tokens: count(used?.tokens) },
     quietHours: Option.getOrElse(decodeQuiet(quiet?.hours), () => KIN_DEFAULT_QUIET_HOURS),

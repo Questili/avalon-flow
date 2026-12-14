@@ -10,6 +10,7 @@ import { connectionAtomRuntime } from "../../../connection/runtime";
 import { appAtomRegistry } from "../../../state/atom-registry";
 import { useAtomCommand } from "../../../state/use-atom-command";
 import {
+  KIN_DEALS_TAB,
   KIN_PROSPECTS_NAME,
   kinDockNativeTab,
   kinDockNativeTitles,
@@ -85,6 +86,12 @@ function useBarLabels() {
 export function useKinBarSpaceTitle(target: KinWorkTarget, space: string) {
   const model = useAtomValue(kinBarAtom(target));
   return kinBarSpaceTitle(model.choices, space, useBarLabels());
+}
+
+/** What the bar calls the place deals live in: Prospects, or the name the team gave it. */
+export function useKinDealsTitle(target: KinWorkTarget) {
+  const m = useMessages();
+  return useKinBarSpaceTitle(target, "prospects") ?? m(KIN_DEALS_TAB);
 }
 
 export function useKinBar(target: KinWorkTarget) {

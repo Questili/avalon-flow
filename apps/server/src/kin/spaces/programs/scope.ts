@@ -1,5 +1,6 @@
 import { KinChatError, type KinOrgId, type KinPersonId } from "@t3tools/contracts";
 import * as Effect from "effect/Effect";
+import { listDef } from "../../work/registers.ts";
 import { sectionOnFor } from "../../shell/KinShell.ts";
 import { describe, escape } from "./describe.ts";
 import { clientEquality, type Process, type Term } from "./model.ts";
@@ -21,7 +22,8 @@ function requiredClient(term: Term | undefined): string | undefined {
 export function workflowClient(process: Process) {
   const { start } = process;
   if (!("list" in start)) return;
-  if (start.field === "client" && typeof start.becomes === "string") return start.becomes;
+  if ("becomes" in start && start.field === "client" && typeof start.becomes === "string")
+    return start.becomes;
   return requiredClient(process.condition);
 }
 
@@ -41,6 +43,21 @@ export const workflowSummary = Effect.fn("SpaceProcesses.workflowSummary")(funct
 ) {
   const { start } = process;
   if (!("list" in start)) return describe(process);
+  let labels;
+  if (start.when === "date") {
+    const list = yield* listDef(person.orgId, start.list.replace(/^list:/, ""));
+    if (list && (list.builtIn || (list.team && !list.sensitive && list.archivedAt === null))) {
+      const field =
+        start.field === "due"
+          ? (list.dueLabel ?? "Due")
+          : start.field === "date"
+            ? (list.dateLabel ?? "Date")
+            : list.fields.find(
+                (f) => f.key === start.field && f.type === "date" && !f.sensitive && !f.retired,
+              )?.label;
+      if (field) labels = { list: list.name, field };
+    }
+  }
   const subject =
     start.list === "deals"
       ? "non-private deals"
@@ -51,7 +68,7 @@ export const workflowSummary = Effect.fn("SpaceProcesses.workflowSummary")(funct
           : "shared entries";
   const key = workflowClient(process);
   if (key === undefined)
-    return `Checks eligible ${subject} across clients, including those outside this view. Page filters do not apply.\n${describe(process)}`;
+    return `Checks eligible ${subject} across clients, including those outside this view. Page filters do not apply.\n${describe(process, labels)}`;
   const client = yield* availableClient(person.orgId, person.personId, key);
   if (!client) {
     const message =
@@ -60,6 +77,6 @@ export const workflowSummary = Effect.fn("SpaceProcesses.workflowSummary")(funct
     return message;
   }
   const { condition, ...rest } = process;
-  const body = describe(clientEquality(condition) === key ? rest : process);
+  const body = describe(clientEquality(condition) === key ? rest : process, labels);
   return `Only ${subject} linked to "${escape(client.title, '"')}" (${escape(key, ")")}), including those outside this view.\n${body}`;
 });

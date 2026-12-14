@@ -319,6 +319,8 @@ export const replayColumns = new Map([
     "kin_recommendations",
     "change_json decided_at decided_by ended_at noticed org_id posted_at quiet_until rec_id rule state subject widget_id",
   ],
+  ["kin_process_date_candidates", "org_id process_id record_id"],
+  ["kin_process_date_decisions", "org_id process_id run_id version"],
   [
     "kin_process_runs",
     "checkpoint created_at due_at event_seq figures org_id outcome process_id question review_rev run_id status step updated_at version",

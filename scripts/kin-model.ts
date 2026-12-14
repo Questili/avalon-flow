@@ -31,6 +31,7 @@ export const MODEL_COVERS: Readonly<Record<string, ReadonlyArray<string>>> = {
   send: [
     "apps/server/src/kin/connections/ConnectionsService.ts",
     "apps/server/src/kin/connections/Sending.ts",
+    "apps/server/src/kin/files/mailFiles.ts",
     "apps/server/src/kin/work/cardAnswers.ts",
     "apps/server/src/kin/layer.ts",
   ],

@@ -11,6 +11,10 @@ import {
   KinOrgId,
   KinPersonId,
   KinSpaceId,
+  type KinSpaceSource,
+  KinSpaceView,
+  kinSpaceStarterEntries,
+  kinSpaceSourceRows,
   ProviderInstanceId,
   ThreadId,
 } from "@t3tools/contracts";
@@ -237,6 +241,266 @@ const createDesk = (team = false) =>
     Effect.map(decodeResult),
   );
 
+it.effect.each(["date", "text"] as const)(
+  "Clients: Renewal date added as %s keeps its meaning",
+  (kind) =>
+    Effect.gen(function* () {
+      yield* seed;
+      yield* chiefRequest;
+      const space = "clients";
+      for (const name of ["Invented Elm", "Invented Spruce", "Invented Pine"])
+        yield* Clients.createParty([owner], { orgId, name, clientRequestId: name });
+      const added = yield* SpaceTools.shape(
+        scope,
+        decodeShape({
+          space,
+          team: true,
+          rev: 0,
+          field: { _tag: "add", list: "clients", label: "Renewal date", kind },
+        }),
+      ).pipe(Effect.map(decodeResult));
+      if (!added.ok || !added.addedField) return assert.fail(JSON.stringify(added));
+      const { name } = added.addedField;
+      assert.deepStrictEqual(added.addedField, {
+        name,
+        list: "clients",
+        label: "Renewal date",
+        kind: "text",
+        ...(kind === "date" ? { format: "date" } : {}),
+      });
+      const view = () =>
+        KinSpaces.view([owner], { orgId, space }).pipe(Effect.map(Schema.decodeSync(KinSpaceView)));
+      const initial = yield* view();
+      assert.deepStrictEqual(initial.team?.fields, [added.addedField]);
+      const clients = initial.lists.find((one) => one.list === "clients")!;
+      assert.strictEqual(clients.fields.find((field) => field.name === name)?.kind, kind);
+      const caller = KinSpaces.personCaller([owner], orgId, "kin.spaces.change");
+      if (isChatError(caller)) return yield* caller;
+      const rows = clients.rows.filter((row) => row.values.kind === "client");
+      const edit = (index: number, value: string | number | null, rev = rows[index]!.rev) => {
+        const { key } = rows[index]!;
+        return KinSpaces.change(caller, {
+          orgId,
+          space,
+          change: { _tag: "edit", list: "clients", key, rev, values: { [name]: value } },
+        });
+      };
+      if (kind === "date") {
+        for (const bad of ["next week", "2027-02-29", "2028-02-29T12:00", 20280229]) {
+          const error = yield* Effect.flip(edit(0, bad));
+          if (!isChatError(error)) return assert.fail(String(error));
+          assert.strictEqual(error.reason, "invalid_state");
+          assert.strictEqual(error.message, "Enter a date as YYYY-MM-DD, like 2028-02-29.");
+        }
+      }
+      const early = kind === "date" ? "2028-02-29" : "April 2029";
+      const late = kind === "date" ? "2029-01-02" : "May 2028";
+      const saved = yield* edit(0, late);
+      yield* edit(1, early);
+      const source = kinSpaceStarterEntries("clients").source;
+      const sorted = (dir: "asc" | "desc") => ({ ...source, sort: { field: name, dir } });
+      const put = yield* SpaceTools.shape(scope, {
+        space,
+        rev: 0,
+        ops: [
+          {
+            op: "set",
+            part: "entries",
+            props: { source: sorted("asc"), columns: ["title", name] },
+          },
+        ],
+      });
+      if (!put.ok) return assert.fail(JSON.stringify(put.errors));
+      const after = yield* view();
+      const list = after.lists.find((one) => one.list === "clients")!;
+      const entries = after.body.pages[0]!.blocks[0]!;
+      if (entries.type !== "list") return assert.fail("Expected Clients list");
+      const values = (filter: KinSpaceSource) =>
+        kinSpaceSourceRows(filter, list.fields, list.rows, {
+          me: after.me,
+          now: Date.parse("2028-02-28"),
+        }).map((row) => row.values[name]);
+      assert.deepStrictEqual(values(entries.source), [early, late, null]);
+      assert.deepStrictEqual(values(sorted("desc")), [late, early, null]);
+      const where = [
+        { field: name, op: "after", value: "today" },
+        { field: name, op: "before", value: "today+7" },
+      ] as const;
+      const calendar = yield* SpaceTools.shape(scope, {
+        space,
+        rev: put.rev,
+        ops: [
+          {
+            op: "set",
+            part: "entries",
+            props: { layout: "calendar", dateField: name, source: { list: "clients", where } },
+          },
+        ],
+      });
+      assert.strictEqual(calendar.ok, kind === "date", JSON.stringify(calendar));
+      assert.deepStrictEqual(values({ list: "clients", where }), kind === "date" ? [early] : []);
+      yield* edit(0, null, saved.rev);
+      const cleared = (yield* view()).lists.find((one) => one.list === "clients")!;
+      assert.isNull(cleared.rows.find((row) => row.key === saved.key)?.values[name]);
+    }).pipe(Effect.provide(layer)),
+);
+
+it.effect.each(["Chief", "screen"] as const)(
+  "placing a new team column reuses its id and rev; undo retires only a same-turn field (added by %s)",
+  (by) =>
+    Effect.gen(function* () {
+      yield* seed;
+      yield* chiefRequest;
+      const target = { space: "tasks", team: true } as const;
+      const before = yield* SpaceTools.read(scope, target);
+      const entries = before.definition.pages[0]!.blocks.find((part) => part.id === "entries");
+      if (entries?.type !== "list") return assert.fail("Tasks needs its entries list");
+      const input = {
+        ...target,
+        rev: before.rev,
+        field: {
+          _tag: "add",
+          list: "work",
+          label: "Priority",
+          kind: "choice",
+          choices: ["High", "Low"],
+        },
+      } as const;
+      const caller = KinSpaces.personCaller([owner], orgId, "kin.spaces.shape");
+      if (isChatError(caller)) return yield* caller;
+      const add =
+        by === "Chief"
+          ? yield* SpaceTools.shape(scope, input).pipe(Effect.map(decodeResult))
+          : yield* KinSpaces.shape(caller, { ...input, orgId });
+      if (!add.ok || !add.addedField) return assert.fail(JSON.stringify(add));
+      assert.include(add.receipt, "Priority");
+      assert.strictEqual(add.rev, before.rev + 1);
+      const columns = [...entries.columns, add.addedField.name];
+      const placed = yield* SpaceTools.shape(scope, {
+        ...target,
+        rev: add.rev,
+        ops: [{ op: "set", part: "entries", props: { columns, hidden: false } }],
+      });
+      if (!placed.ok) return assert.fail(JSON.stringify(placed.errors));
+      const after = yield* SpaceTools.read(scope, target);
+      assert.deepInclude(after.definition.pages[0]!.blocks, { ...entries, columns, hidden: false });
+      const undo = yield* SpaceTools.shape(scope, { ...target, rev: placed.rev, undo: true });
+      assert.isTrue(undo.ok);
+      const back = yield* SpaceTools.read(scope, target);
+      assert.deepStrictEqual(back.definition, before.definition);
+      assert.strictEqual(back.fields?.[0]?.name, add.addedField.name);
+      assert.strictEqual(back.fields?.[0]?.retired, by === "Chief" ? true : undefined);
+    }).pipe(Effect.provide(layer)),
+);
+
+it.effect("the board fix actually shows the hidden Tasks list grouped by status", () =>
+  Effect.gen(function* () {
+    yield* seed;
+    yield* chiefRequest;
+    const target = { space: "tasks", rev: 0 };
+    const result = yield* SpaceTools.shape(scope, {
+      ...target,
+      ops: [{ op: "set", part: "entries", props: { layout: "board" } }],
+    });
+    if (result.ok) return assert.fail("Missing groupBy");
+    const problem = result.errors[0]!;
+    assert.sameMembers([...(problem.allowed ?? [])], ["state", "owner"]);
+    const fixed = yield* SpaceTools.shape(
+      scope,
+      yield* readShapeFix({ ...target, ops: [problem.fix] }),
+    );
+    if (!fixed.ok) return assert.fail(JSON.stringify(fixed.errors));
+    assert.include(fixed.outline, "board by Status");
+  }).pipe(Effect.provide(layer)),
+);
+
+it.effect("a member in a Chief DM hears who can change workflows and team layouts", () =>
+  Effect.gen(function* () {
+    yield* seed;
+    yield* chiefRequest;
+    yield* ownChatOf(zoya);
+    const workflow = yield* SpaceTools.shape(scope, {
+      space: "tasks",
+      workflow: { draft: {} },
+    }).pipe(Effect.flip);
+    assert.match(workflow.message, /Only the owner or a co-owner can set up or change workflows/);
+    const target = { space: "tasks", team: true } as const;
+    const edit = SpaceTools.shape(scope, {
+      ...target,
+      rev: 0,
+      ops: [{ op: "name", name: "Work" }],
+    });
+    for (const error of [
+      yield* SpaceTools.read(scope, target).pipe(Effect.flip),
+      yield* edit.pipe(Effect.flip),
+    ])
+      assert.match(error.message, /owner.*co-owner.*Space editor/);
+    yield* grantEditor("tasks", 0);
+    assert.isTrue((yield* edit).ok);
+  }).pipe(Effect.provide(layer)),
+);
+
+it.effect(
+  "private lists stay out of the catalogue and layout, with directions to the sharing switch",
+  () =>
+    Effect.gen(function* () {
+      yield* seed;
+      yield* chiefRequest;
+      const sql = yield* SqlClient.SqlClient;
+      yield* sql`INSERT INTO kin_registers (org_id, register_id, name, key_prefix, built_in, created_at, definition_json)
+      VALUES (${orgId}, 'renewals', 'Renewals', 'RNW', 0, 0, ${JSON.stringify({
+        noun: "renewal",
+        states: ["open", "done", "dropped"],
+        stateLabels: {},
+        defaultState: "open",
+        categories: [],
+        fields: [],
+        sensitive: false,
+        amount: false,
+        currency: "EUR",
+        team: false,
+      })})`;
+      const catalogue = yield* SpaceTools.catalogue(scope, {});
+      assert.notInclude(JSON.stringify(catalogue), "renewals");
+      const result = yield* SpaceTools.shape(scope, {
+        space: "tasks",
+        rev: 0,
+        ops: [{ op: "set", part: "entries", props: { source: { list: "list:renewals" } } }],
+      });
+      if (result.ok) return assert.fail("Private list used in a Space");
+      for (const answer of [JSON.stringify(catalogue), result.errors[0]!.message]) {
+        assert.include(answer, "List settings");
+        assert.include(answer, "The team works on this list");
+      }
+      assert.strictEqual((yield* SpaceTools.read(scope, { space: "tasks" })).rev, 0);
+    }).pipe(Effect.provide(layer)),
+);
+
+it.effect("the Chief cannot hide or remove the last part instead of archiving a Space", () =>
+  Effect.gen(function* () {
+    yield* seed;
+    yield* chiefRequest;
+    const made = yield* createDesk();
+    if (!made.ok || !made.space) return assert.fail("Expected Cash desk");
+    for (const op of [
+      { op: "remove", part: "setup" },
+      { op: "set", part: "setup", props: { hidden: true } },
+      { op: "archive" },
+      { op: "delete" },
+      { op: "remove_space" },
+    ]) {
+      const result = yield* SpaceTools.shape(scope, {
+        space: made.space,
+        rev: made.rev,
+        ops: [op],
+      });
+      if (result.ok) return assert.fail("Emptied Cash desk");
+      assert.include(result.errors[0]!.message, "Archive space");
+    }
+    assert.strictEqual((yield* SpaceTools.read(scope, { space: made.space })).rev, made.rev);
+  }).pipe(Effect.provide(layer)),
+);
+
 it.effect("Chief binds native controls to the opened record, not a layout-selected target", () =>
   Effect.gen(function* () {
     yield* seed;
@@ -393,6 +657,7 @@ it.effect("the Chief builds a personal space atomically and can undo a slot remo
     if (!made.ok) return;
     assert.isDefined(made.space);
     assert.notStrictEqual(made.space, "new");
+    assert.include(made.receipt, "Cash desk");
     assert.include(made.outline, "Cash desk");
     assert.include(made.outline, "setup");
     const target = { space: made.space };
@@ -1743,6 +2008,9 @@ it.effect(
       yield* chiefRequest;
       const guide = yield* SpaceTools.catalogue(scope, {});
       assert.include(guide.workflows ?? "", "requestApproval");
+      assert.include(guide.workflows ?? "", '{when:"date", list, field, days}');
+      assert.include(guide.workflows ?? "", "-365");
+      assert.include(guide.workflows ?? "", "Records last edited by a coding agent are skipped.");
       const preview = yield* SpaceTools.shape(scope, {
         space: "tasks",
         workflow: { preview: def },

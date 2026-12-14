@@ -21,7 +21,7 @@ It runs on your team's own computer, and its agents use your team's own AI subsc
 - **Code.** An agent hands coding work to T3 Code threads and follows GitHub reviews and issues. Avalon Flow never merges code; a person merges it on GitHub.
 - **Limits.** The owner sets a daily limit on the agents' work and can stop every agent at once.
 
-The [user guide](docs/user/kin.md) covers each of these.
+The [user guide](docs/user/kin.md) covers each of these. A new company's owner starts with [Your company's first day](docs/user/kin-first-day.md).
 
 ## Where it stands
 

@@ -15,10 +15,20 @@ export function kinDesktopMac<
   },
 >(mac: T): T {
   if (!KIN_DESKTOP_ONLY) return mac;
-  const { CFBundleDocumentTypes: _webPages, ...extendInfo } = mac.extendInfo;
+  // The join-only shell denies media access and runs no terminal commands.
+  const {
+    CFBundleDocumentTypes: _webPages,
+    NSCameraUsageDescription: _camera,
+    NSMicrophoneUsageDescription: _microphone,
+    ...extendInfo
+  } = mac.extendInfo;
   return {
     ...mac,
-    extendInfo,
+    extendInfo: {
+      ...extendInfo,
+      NSLocalNetworkUsageDescription:
+        "Avalon Flow connects to your team’s server on the local network.",
+    },
     protocols: mac.protocols.filter(
       (protocol) => !protocol.schemes.some((scheme) => WEB_SCHEMES.has(scheme)),
     ),

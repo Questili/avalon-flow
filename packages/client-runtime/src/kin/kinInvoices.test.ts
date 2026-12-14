@@ -27,6 +27,7 @@ import {
   kinInvoiceDue,
   kinInvoiceHead,
   kinInvoiceHistoryFold,
+  kinInvoiceNumber,
   kinInvoicePaymentsFold,
   kinInvoiceTitle,
   kinPaymentSaveLabel,
@@ -741,6 +742,19 @@ describe("an invoice's own page", () => {
       now,
     );
     expect(kinInvoiceHead(draft, null)).toEqual({ title: "Website build", quiet: null });
+  });
+
+  it("is titled by its number once issued, and the quiet line leaves the number to the bar", () => {
+    const issued = invoice({});
+    expect(kinInvoiceNumber(issued)).toBe("QST/2026-27/008");
+    expect(
+      kinInvoiceHead(kinInvoiceView(issued, invoices, now), "Orbit Dental Care", true),
+    ).toEqual({ title: "Website build", quiet: "Orbit Dental Care" });
+    // A draft has no number yet, and an entry of another list keeps its list's name.
+    expect(kinInvoiceNumber(invoice({ title: "Website build", fields: {}, state: "open" }))).toBe(
+      null,
+    );
+    expect(kinInvoiceNumber(invoice({ list: KinListId.make("expenses") }))).toBe(null);
   });
 
   it("leads an issued invoice with what is still due, as the host sent it", () => {

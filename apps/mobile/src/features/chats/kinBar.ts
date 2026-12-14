@@ -34,15 +34,7 @@ export function kinBarSpaceTitle(
   return choice?.title ?? labels[primary ?? (choice?.id === "deals" ? "prospects" : "")];
 }
 
-/** A choice's name: its own, else its tab's; Deals opening the starter Prospects is Prospects. */
-export const kinBarChoiceTitle = (
-  choice: Pick<KinBarChoice, "id" | "title" | "layout">,
-  labels: Readonly<Record<string, string>>,
-  nativeTab: string,
-) =>
-  choice.title ??
-  labels[choice.id === "deals" && choice.layout ? "prospects" : nativeTab] ??
-  choice.id;
+export { kinBarChoiceTitle } from "@t3tools/client-runtime/kin/kinBar";
 
 export const KIN_SPACE_SYMBOL: Readonly<Record<KinSpaceIcon, AppSymbolName>> = {
   tasks: "checkmark.circle",

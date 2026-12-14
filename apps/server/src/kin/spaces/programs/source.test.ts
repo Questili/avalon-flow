@@ -522,3 +522,24 @@ describe("process eventInputs source projection", () => {
       }).pipe(Effect.provide(layer)),
   );
 });
+
+it.effect("record button inputs exclude hidden fields and previous values", () =>
+  Effect.gen(function* () {
+    yield* seed;
+    const row = yield* createRecord({
+      list: "work",
+      title: "Visit",
+      notes: "Hidden notes",
+      team: true,
+      originKey: "visit",
+    });
+    const process = makeProcess({ when: "recordButton", list: "work" });
+    const seq = yield* latestChangeSeq(row.recordId);
+    const fields = yield* eventInputs(orgId, meera, process, seq, false);
+    assert.isNotNull(fields);
+    assert.strictEqual(fields.title, row.title);
+    assert.isFalse(Object.hasOwn(fields, "notes"));
+    assert.isFalse(Object.hasOwn(fields, "before.title"));
+    yield* assertRefused(process, seq, "not_allowed", { who: zoya });
+  }).pipe(Effect.provide(layer)),
+);

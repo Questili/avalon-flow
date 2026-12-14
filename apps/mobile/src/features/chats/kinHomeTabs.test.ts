@@ -308,6 +308,30 @@ describe("the phone's bottom bar", () => {
       }),
     ).toEqual({ _tag: "place", place: "tasks", searchDeals: false });
   });
+  it("skips unavailable team and personal pins in All spaces and the editor until access returns", () => {
+    for (const scope of ["team", "personal"]) {
+      const bar = { ...layout.bar, [scope]: { rev: 2, tabs: ["money", "tasks", "clients"] } };
+      const spaces = [{ id: "tasks", name: "Tasks" }];
+      const shown = kinBarLayout({ ...layout, spaces, bar, seesClients: false, lists: [] });
+      expect(shown.tabs).toEqual(["chats", "tasks", "files"]);
+      expect(shown.choices.map(({ id }) => id)).toEqual(["tasks"]);
+      expect(
+        kinAllSpacesModel({
+          choices: shown.choices.map((one) => ({ ...one, title: one.id })),
+          spaces,
+          tabs: shown.tabs,
+        }).full,
+      ).toBe(false);
+      const granted = kinBarLayout({
+        ...layout,
+        spaces: [...spaces, { id: "money", name: "Money" }],
+        bar,
+        seesClients: false,
+      });
+      expect(granted.tabs).toEqual(["chats", "money", "tasks", "files"]);
+    }
+  });
+
   it("keeps a listed Projects Space when the company has no Clients destination", () => {
     const bar = kinBarLayout({
       ...layout,

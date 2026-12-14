@@ -3292,13 +3292,13 @@ export const KEEP_WARM_PROMPT =
 export const summaryNote = (summary: string, at: number, now: number, zone: string | undefined) =>
   [
     PROMPT_HEADINGS.summary,
-    `Your session in this chat wrote this summary of its earlier turns at ${chatClock(at, now, zone)}, at Avalon Flow's request, before it was compacted. It was told to keep what was asked and decided, questions still open, what you said you would do and when, and the record keys, ids and names involved, and to leave out tool results, what memory, Work entries and documents hold, and the standing rules; it may have left out more. This chat's own lines and Avalon Flow's tools are the record. The standing rules above are all the owner's rules now and win over anything the summary says: a rule it names that is not among them no longer applies.`,
+    `Your session in this chat wrote this summary of its earlier turns at ${chatClock(at, now, zone)}, at Avalon Flow's request, before it was compacted. It was told to keep what was asked and decided, questions still open, what you said you would do and when, and the record keys, ids and names involved, and to leave out tool results, what memory, tasks and documents hold, and the standing rules; it may have left out more. This chat's own lines and Avalon Flow's tools are the record. The standing rules above are all the owner's rules now and win over anything the summary says: a rule it names that is not among them no longer applies.`,
     quote(QUOTE_LABELS.summary, summary),
   ].join("\n\n");
 
 export const NOTHING_NOW = "(nothing now)";
 export const COMPACT_INSTRUCTIONS =
-  "Write a short summary of what the owner asked and decided in this chat, questions still open, what you said you would do and when, and the record keys, ids and names involved. Leave out tool results and the contents of memory, Work entries and documents: they can be read again. Leave out the owner's standing rules: Avalon Flow sends them again.";
+  "Write a short summary of what the owner asked and decided in this chat, questions still open, what you said you would do and when, and the record keys, ids and names involved. Leave out tool results and the contents of memory, tasks and documents: they can be read again. Leave out the owner's standing rules: Avalon Flow sends them again.";
 /** A steer's last line, which the session reads once (`steer`'s `first`). */
 export const STEER_CLOSING =
   "If it changes the plan, answer it, then continue. Your plain text still goes to the same chat.";

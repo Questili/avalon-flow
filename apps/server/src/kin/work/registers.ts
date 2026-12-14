@@ -55,7 +55,7 @@ import { dayIn, isCurrency } from "./money.ts";
 import { cardAnswer } from "./ownerCards.ts";
 import { BILL_TO_FIELDS, hasBillTo } from "./billTo.ts";
 import { countedEntry } from "./recordRows.ts";
-import { seenBy, type KinViewer } from "./teamView.ts";
+import { seenBy, teamLists, type KinViewer } from "./teamView.ts";
 import { typedSql } from "../chat/keySent.ts";
 import { checkMoves, ListStateMove } from "./listMoves.ts";
 
@@ -516,6 +516,29 @@ export const allLists = Effect.fn("KinRegisters.all")(function* (orgId: KinOrgId
   ]);
 });
 
+/** Resolve tool input only, never a stored id. Only offer names available to this audience. */
+export const listByName = Effect.fn("KinRegisters.listByName")(function* (
+  orgId: KinOrgId,
+  name: string,
+  shared: boolean,
+  known?: ReadonlyMap<string, ListDef>,
+) {
+  const lists = known ?? (yield* allLists(orgId));
+  const team = shared ? yield* teamLists(orgId) : undefined;
+  const choices = [...lists.values()].filter(
+    (list) =>
+      list.archivedAt === null &&
+      (team === undefined || list.builtIn !== null || team.has(list.id)),
+  );
+  const matches = choices.filter((one) => typedName(one.name) === typedName(name));
+  if (matches.length === 1) return matches[0]!;
+  const options = matches.length > 0 ? matches : choices;
+  return yield* new KinChatError({
+    reason: "not_found",
+    message: `${matches.length ? "More than one list matches" : "There is no list"} ${name.slice(0, 60)}. Choose a list by id: ${options.map((one) => `${one.name} (${one.id})`).join(", ")}.`,
+  });
+});
+
 export const unknownList = (id: string) =>
   new KinChatError({
     reason: "not_found",
@@ -948,6 +971,8 @@ const prefixFor = (name: string) =>
     .slice(0, 3) || "L";
 
 /** Picks the first free 1–6 char prefix for a person-created list: default, longer letters, then digits. */
+/** `F-…` names a file in Files wherever a key is asked for, so no list keys its entries so. */
+const FILES_PREFIX = "F";
 const freePrefixFor = Effect.fn("KinRegisters.freePrefixFor")(function* (
   orgId: KinOrgId,
   name: string,
@@ -959,6 +984,7 @@ const freePrefixFor = Effect.fn("KinRegisters.freePrefixFor")(function* (
   const taken = new Set<string>([
     ...rows.map((row) => row.prefix),
     ...Object.values(LISTS).map((list) => list.prefix),
+    FILES_PREFIX,
   ]);
   if (preferred !== undefined && !taken.has(preferred)) return preferred;
   const letters = name.toUpperCase().replace(/[^A-Z]/g, "") || "L";
@@ -1075,7 +1101,11 @@ const checkDraft = (draft: Draft): KinChatError | undefined => {
   if (!/^[A-Z][A-Z0-9]{0,5}$/.test(draft.prefix))
     return invalid("A key prefix is one to six capital letters or digits, such as LV.");
   // Built-in registers are written on first use, so their prefixes are reserved before then.
-  if (isBuiltIn(draft.id) || Object.values(LISTS).some((list) => list.prefix === draft.prefix))
+  if (
+    isBuiltIn(draft.id) ||
+    draft.prefix === FILES_PREFIX ||
+    Object.values(LISTS).some((list) => list.prefix === draft.prefix)
+  )
     return invalid(`The key prefix ${draft.prefix} is Avalon Flow's own. Propose another.`);
   if (!isCurrency(def.currency)) return invalid(`${def.currency} is not a currency code.`);
   const taken = draft.id === "expenses" ? fundingKeyRefusal(def.fields) : undefined;

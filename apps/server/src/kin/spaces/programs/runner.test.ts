@@ -1,11 +1,16 @@
+import * as NodeSqliteClient from "@t3tools/shared/nodeSqliteClient";
+import * as NodeServices from "@effect/platform-node/NodeServices";
+import * as FileSystem from "effect/FileSystem";
+import * as SqlClient from "effect/sql/SqlClient";
 import { assert, it } from "@effect/vitest";
 import * as Effect from "effect/Effect";
 import { run, person, actor, at, chief, drain, reasonOf, type Ctx } from "./workflow.testkit.ts";
-import { KinChatError, type KinPersonId } from "@t3tools/contracts";
+import { KinChatError, KinPersonId, KinRecordKey } from "@t3tools/contracts";
 import * as Schema from "effect/Schema";
 import * as TestClock from "effect/testing/TestClock";
 import { KinRecords, type Writer } from "../../work/KinRecords.ts";
 import * as Deals from "../../work/deals.ts";
+import { defineList, proposalFor } from "../../work/registers.ts";
 import * as KinShell from "../../shell/KinShell.ts";
 import * as KinSpaces from "../KinSpaces.ts";
 import { control, propose } from "./lifecycle.ts";
@@ -983,5 +988,566 @@ it.effect(
           "Someone else already has a rule for won deals turned on. Ask them to change it.",
         );
       }),
+    ),
+);
+
+const recordFlow: Process = {
+  name: "Check this task",
+  start: { when: "recordButton", list: "work" },
+  steps: [{ action: "sendMessage", with: { text: { field: "title" } } }],
+};
+const pressRecord = (
+  ctx: Ctx,
+  id: string,
+  row: { key: string; rev: number },
+  space = "tasks",
+  personId = ctx.personId,
+) =>
+  Effect.gen(function* () {
+    const { orgId } = ctx;
+    const caller = KinSpaces.personCaller(
+      [{ _tag: "person", orgId, personId }],
+      orgId,
+      "kin.spaces.shape",
+    );
+    if (!("person" in caller)) return yield* caller;
+    return yield* KinSpaces.shape(caller, {
+      space,
+      orgId,
+      processAction: {
+        id,
+        rev: 2,
+        action: "run",
+        requestId: "tap",
+        record: { key: KinRecordKey.make(row.key), rev: row.rev },
+      },
+    });
+  });
+
+it.effect("presses a record once and uses its safe values as of the press", () =>
+  run((ctx) =>
+    Effect.gen(function* () {
+      const { river, task, records, writer } = yield* clientWork(ctx);
+      const row = yield* task("Studio tour", river.recordId);
+      const { id } = yield* activated(ctx, recordFlow);
+      const card = (yield* cards(person(ctx)))[0]!;
+      assert.strictEqual(card.recordList, "work");
+      assert.isFalse(card.manual);
+      yield* Effect.flip(act(ctx, id, 2, "run", "no-record"));
+      assert.isTrue((yield* pressRecord(ctx, id, row)).ok);
+      assert.isTrue((yield* pressRecord(ctx, id, row)).ok);
+      assert.lengthOf(yield* runs(ctx, id), 1);
+      yield* records.update(ctx.orgId, writer, row.key, { title: "Changed later" }, row.rev);
+      yield* drain(ctx.orgId);
+      assert.deepStrictEqual(yield* messages(ctx), ["Studio tour"]);
+      assert.strictEqual((yield* cards(person(ctx)))[0]?.latest, "Completed");
+    }),
+  ),
+);
+
+it.effect("refuses private, wrong-list and stale records, and rechecks access on execution", () =>
+  run((ctx) =>
+    Effect.gen(function* () {
+      const { river, task, records, writer } = yield* clientWork(ctx);
+      const { id } = yield* activated(ctx, recordFlow);
+      const peer = KinPersonId.make("peer");
+      yield* ctx.sql`INSERT INTO kin_people(person_id,org_id,handle,display_name,access,created_at)
+      VALUES (${peer},${ctx.orgId},'peer','Peer','co_owner',${at})`;
+      const hidden = yield* task("Private", river.recordId, false);
+      const row = yield* task("Visit", river.recordId);
+      assert.isUndefined(
+        (yield* cards({ ...person(ctx), personId: peer }, "owners"))[0]?.recordList,
+      );
+      yield* Effect.flip(pressRecord(ctx, id, row, "tasks", peer));
+      for (const wrong of [hidden, river, { ...row, rev: row.rev + 1 }])
+        yield* Effect.flip(pressRecord(ctx, id, wrong));
+      assert.lengthOf(yield* runs(ctx, id), 0);
+      yield* pressRecord(ctx, id, row);
+      yield* records.update(ctx.orgId, writer, row.key, { sensitive: true }, row.rev);
+      yield* drain(ctx.orgId);
+      assert.deepStrictEqual(yield* messages(ctx), []);
+    }),
+  ),
+);
+
+it.effect("refuses another member, a paused workflow and an archived Space before enqueueing", () =>
+  run((ctx) =>
+    Effect.gen(function* () {
+      const { orgId, personId, sql } = ctx;
+      const { river, task } = yield* clientWork(ctx);
+      const row = yield* task("Prepare tour", river.recordId);
+      const space = "mine-inventedrota00001";
+      const member = KinPersonId.make("member");
+      yield* sql`INSERT INTO kin_people(person_id,org_id,handle,display_name,access,created_at)
+      VALUES (${member},${orgId},'member','Member','member',${at})`;
+      yield* sql`INSERT INTO kin_space_shapes (org_id,space_id,person_id,rev,body_json,set_by,via,set_at)
+      VALUES (${orgId},${space},${personId},1,'{"version":1,"name":"Rota","pages":[{"id":"home","blocks":[]}]}','person:owner','rpc',1)`;
+      const made = yield* propose({ ...actor(ctx), space }, "press", { draft: recordFlow });
+      const id = made.workflow.id!;
+      const here = { ...person(ctx), space };
+      yield* control(here, { id, rev: 1, action: "activate", requestId: "on" });
+      yield* Effect.flip(pressRecord(ctx, id, row, space, member));
+      yield* control(here, { id, rev: 2, action: "pause", requestId: "pause" });
+      const paused = yield* Effect.flip(pressRecord(ctx, id, row, space));
+      assert.strictEqual(paused.message, "This workflow is paused.");
+      const caller = KinSpaces.personCaller(
+        [{ _tag: "person", orgId, personId }],
+        orgId,
+        "kin.spaces.shape",
+      );
+      if (!("person" in caller)) return yield* caller;
+      yield* KinSpaces.shape(caller, { orgId, space, rev: 1, archive: true });
+      const archived = yield* Effect.flip(pressRecord(ctx, id, row, space));
+      assert.strictEqual(archived.message, "This Space is archived.");
+      assert.lengthOf(yield* runs(ctx, id), 0);
+    }),
+  ),
+);
+
+it.effect("gives the same refusal for every unusable record and queues nothing", () =>
+  run((ctx) =>
+    Effect.gen(function* () {
+      const { sql, orgId, personId } = ctx;
+      const { river, cedar, task, records, writer } = yield* clientWork(ctx);
+      const { id } = yield* activated(ctx, recordFlow);
+      const row = yield* task("Shared", river.recordId);
+      const peer = KinPersonId.make("peer");
+      yield* sql`INSERT INTO kin_people(person_id,org_id,handle,display_name,access,created_at)
+        VALUES (${peer},${orgId},'peer','Peer','co_owner',${at})`;
+      const privateTask = yield* records.create(
+        orgId,
+        { ...ownerWriter(peer), teamShared: false },
+        {
+          list: "work",
+          originKey: "private",
+          title: "Private",
+          owner: { _tag: "person", personId: peer },
+        },
+      );
+      const secret = yield* task("Sensitive", river.recordId);
+      const sensitive = yield* records.update(
+        orgId,
+        writer,
+        secret.key,
+        { sensitive: true },
+        secret.rev,
+      );
+      const other = yield* records.update(orgId, writer, cedar.key, { sensitive: true }, cedar.rev);
+      const held = yield* task("Held", river.recordId);
+      yield* sql`INSERT INTO kin_holds (hold_id,org_id,record_id,until_at,set_by_kind,set_by_id,set_at)
+        VALUES ('hold',${orgId},${held.recordId},60000,'person',${personId},0)`;
+      const suggestion = yield* task("Suggestion", river.recordId);
+      yield* sql`UPDATE kin_records SET confirmed=0 WHERE record_id=${suggestion.recordId}`;
+
+      const list = yield* proposalFor(orgId, {
+        name: "Inspections",
+        fields: [{ label: "Score", type: "number" }],
+        team: true,
+      });
+      yield* defineList(orgId, list, 0);
+      const entry = yield* records.create(orgId, writer, {
+        list: list.id,
+        originKey: "entry",
+        title: "Inspection",
+        owner: { _tag: "person", personId },
+      });
+      const custom = yield* activated(ctx, {
+        ...recordFlow,
+        name: "Inspect",
+        start: { when: "recordButton", list: `list:${list.id}` },
+      });
+      yield* sql`UPDATE kin_registers SET definition_json=json_set(definition_json,'$.teamSince',${entry.row.createdAt + 1})
+        WHERE org_id=${orgId} AND register_id=${list.id}`;
+
+      const cases = [
+        ["missing", id, { key: "W-999", rev: 1 }],
+        ["wrong revision", id, { ...row, rev: row.rev + 1 }],
+        ["other list", id, river],
+        ["sensitive on another list", id, other],
+        ["private to a co-owner", id, privateTask.row],
+        ["sensitive", id, sensitive],
+        ["held", id, held],
+        ["unconfirmed", id, suggestion],
+        ["private list entry", custom.id, entry.row],
+        ["archived list", custom.id, entry.row],
+      ] as const;
+      const answers = [];
+      for (const [name, flow, record] of cases) {
+        if (name === "archived list")
+          yield* sql`UPDATE kin_registers SET archived_at=1,definition_json=json_set(definition_json,'$.teamSince',0)
+            WHERE org_id=${orgId} AND register_id=${list.id}`;
+        const error = yield* Effect.flip(pressRecord(ctx, flow, record));
+        answers.push([name, reasonOf(error), error.message]);
+      }
+      assert.isEmpty(yield* runs(ctx, id));
+      assert.isEmpty(yield* runs(ctx, custom.id));
+      assert.deepStrictEqual(
+        answers,
+        cases.map(([name]) => [
+          name,
+          "invalid_state",
+          "Open a current record this workflow can use.",
+        ]),
+      );
+    }),
+  ),
+);
+
+it.effect("checks a record button condition before starting a run", () =>
+  run((ctx) =>
+    Effect.gen(function* () {
+      const { river, cedar, task, scoped } = yield* clientWork(ctx);
+      const yes = yield* task("Review", river.recordId);
+      const no = yield* task("Visit", cedar.recordId);
+      for (const condition of [
+        { calculation: "equal", values: [{ field: "title" }, "Review"] } as const,
+        scoped.condition!,
+      ]) {
+        const { id } = yield* activated(ctx, {
+          ...recordFlow,
+          name: condition === scoped.condition ? "By client" : "By title",
+          condition,
+        });
+        const error = yield* Effect.flip(pressRecord(ctx, id, no));
+        assert.strictEqual(error.message, "This workflow doesn't apply to this record.");
+        assert.isEmpty(yield* runs(ctx, id));
+        assert.isTrue((yield* pressRecord(ctx, id, yes)).ok);
+        assert.lengthOf(yield* runs(ctx, id), 1);
+      }
+    }),
+  ),
+);
+
+const calendar = Effect.fn("test.calendar")(function* (ctx: Ctx) {
+  const { orgId, personId, sql } = ctx;
+  yield* sql`INSERT INTO kin_trigger_settings VALUES (${orgId}, 'America/New_York', '08:30', '18:30',
+    '03:00', 0, 1, '09:00', '{"from":"22:00","to":"08:30"}')
+    ON CONFLICT(org_id) DO UPDATE SET time_zone=excluded.time_zone,quiet_hours_json=excluded.quiet_hours_json`;
+  const records = yield* KinRecords;
+  const writer = ownerWriter(personId);
+  const create = (title: string, date: string, list = "work") =>
+    records
+      .create(orgId, writer, {
+        list,
+        originKey: title,
+        title,
+        owner: { _tag: "person", personId },
+        ...(list === "work" ? { dueAt: Date.parse(date) } : { fields: { renewal: date } }),
+      })
+      .pipe(Effect.map(({ row }) => row));
+  return { create, records, writer };
+});
+const onDate: Process = {
+  name: "Call before renewal",
+  start: { when: "date", list: "work", field: "due", days: 0 },
+  steps: [
+    {
+      action: "createTask",
+      with: { title: { calculation: "join", values: ["Call ", { field: "title" }] } },
+    },
+  ],
+};
+
+it.effect("date starts use company days across spring DST and month end, after quiet hours", () =>
+  run((ctx) =>
+    Effect.gen(function* () {
+      const { create } = yield* calendar(ctx);
+      const def = {
+        ...onDate,
+        start: { when: "date", list: "work", field: "due", days: -30 },
+      } as const;
+      // April 8 at 03:30 UTC is April 7 in New York. Minus 30 days is March 8.
+      const due = "2026-04-08T03:30:00Z";
+      const preview = yield* propose(actor(ctx), "sample", { preview: def, example: { due } });
+      assert.deepInclude(preview.workflow, { runDay: "2026-03-08" });
+      yield* create("River", due);
+      yield* create("Cedar", "2026-04-08T04:00:00Z");
+      const { id, rev } = yield* activated(ctx, def);
+      assert.include((yield* cards(person(ctx)))[0]!.summary, "30 days before");
+      yield* TestClock.setTime(Date.parse("2026-03-08T12:29:00Z"));
+      yield* tick(ctx.orgId);
+      assert.isEmpty(yield* runs(ctx, id));
+      yield* TestClock.adjust("1 minute");
+      yield* Effect.all([tick(ctx.orgId), tick(ctx.orgId)], { concurrency: 2 });
+      assert.lengthOf(yield* tasks(ctx, "Call River"), 1);
+      assert.isEmpty(yield* tasks(ctx, "Call Cedar"));
+      // A cold pass cannot rely on the last tick, or on the 100 most recent receipts.
+      yield* ctx.sql`DELETE FROM kin_process_runs WHERE process_id=${id}`;
+      yield* act(ctx, id, rev, "pause", "pause");
+      yield* act(ctx, id, rev + 1, "activate", "back");
+      yield* Effect.scoped(
+        Effect.gen(function* () {
+          const fs = yield* FileSystem.FileSystem;
+          const file = (yield* fs.makeTempDirectoryScoped()) + "/restarted.sqlite";
+          yield* ctx.sql`VACUUM INTO ${file}`;
+          yield* Effect.gen(function* () {
+            const sql = yield* SqlClient.SqlClient;
+            yield* tick(ctx.orgId);
+            assert.deepStrictEqual(
+              yield* sql`SELECT next_at FROM kin_space_processes WHERE process_id=${id}`,
+              [{ next_at: Date.parse("2026-03-09T04:00:00Z") }],
+            );
+            assert.isEmpty(yield* runs({ ...ctx, sql }, id));
+            assert.lengthOf(yield* tasks({ ...ctx, sql }, "Call River"), 1);
+          }).pipe(Effect.provide(NodeSqliteClient.layer({ filename: file })));
+        }),
+      ).pipe(Effect.provide(NodeServices.layer));
+      yield* tick(ctx.orgId);
+      assert.isEmpty(yield* runs(ctx, id));
+      yield* TestClock.adjust("1 day");
+      yield* tick(ctx.orgId);
+      assert.lengthOf(yield* tasks(ctx, "Call Cedar"), 1);
+      assert.lengthOf(yield* tasks(ctx, "Call River"), 1);
+    }).pipe(Effect.provide(TestClock.layer())),
+  ),
+);
+
+it.effect(
+  "date starts catch up at most three days after activation, downtime, pause and edits",
+  () =>
+    run((ctx) =>
+      Effect.gen(function* () {
+        const { create, records, writer } = yield* calendar(ctx);
+        const { orgId } = ctx;
+        yield* TestClock.setTime(Date.parse("2026-05-10T15:00:00Z"));
+        const due = (day: number) => `2026-05-${String(day).padStart(2, "0")}T15:00:00Z`;
+        yield* create("Old", due(6));
+        let row = yield* create("Birch", due(7));
+        const { id, rev } = yield* activated(ctx, onDate);
+        yield* tick(orgId);
+        assert.lengthOf(yield* tasks(ctx, "Call Birch"), 1);
+        assert.isEmpty(yield* tasks(ctx, "Call Old"));
+        const move = Effect.fn("test.changeDue")(function* (day: number) {
+          row = yield* records.update(
+            orgId,
+            writer,
+            row.key,
+            { dueAt: Date.parse(due(day)) },
+            row.rev,
+          );
+          yield* tick(orgId);
+        });
+        yield* move(15);
+        yield* move(6);
+        yield* move(7);
+        assert.lengthOf(yield* runs(ctx, id), 1);
+        yield* move(9);
+        yield* create("Late", due(8));
+        yield* tick(orgId);
+        assert.lengthOf(yield* tasks(ctx, "Call Birch"), 2);
+        assert.lengthOf(yield* tasks(ctx, "Call Late"), 1);
+        yield* move(11);
+        yield* act(ctx, id, rev, "pause", "pause");
+        yield* TestClock.adjust("1 day");
+        yield* tick(orgId);
+        assert.lengthOf(yield* runs(ctx, id), 3);
+        yield* TestClock.adjust("3 days");
+        yield* act(ctx, id, rev + 1, "activate", "resume");
+        yield* tick(orgId);
+        assert.lengthOf(yield* tasks(ctx, "Call Birch"), 3);
+        yield* create("Missed", due(15));
+        yield* create("Recent", due(16));
+        yield* tick(orgId);
+        yield* TestClock.adjust("5 days");
+        yield* tick(orgId);
+        assert.isEmpty(yield* tasks(ctx, "Call Missed"));
+        assert.lengthOf(yield* tasks(ctx, "Call Recent"), 1);
+        assert.lengthOf(yield* runs(ctx, id), 5);
+      }).pipe(Effect.provide(TestClock.layer())),
+    ),
+);
+
+it.effect("renaming a date workflow does not repeat today’s or late tasks", () =>
+  run((ctx) =>
+    Effect.gen(function* () {
+      const { create } = yield* calendar(ctx);
+      yield* TestClock.setTime(Date.parse("2026-05-10T15:00:00Z"));
+      yield* create("River", "2026-05-10T16:00:00Z");
+      yield* create("Cedar", "2026-05-07T16:00:00Z");
+      const { id, rev } = yield* activated(ctx, onDate);
+      yield* tick(ctx.orgId);
+      assert.lengthOf(yield* runs(ctx, id), 2);
+      yield* act(ctx, id, rev, "pause", "pause");
+      const renamed = yield* propose(actor(ctx), "rename", {
+        id,
+        rev: rev + 1,
+        draft: { ...onDate, name: "Renewal calls" },
+      });
+      yield* act(ctx, id, renamed.rev, "activate", "resume");
+      yield* tick(ctx.orgId);
+      assert.lengthOf(yield* tasks(ctx, "Call River"), 1);
+      assert.lengthOf(yield* tasks(ctx, "Call Cedar"), 1);
+      assert.lengthOf(yield* runs(ctx, id), 2);
+    }).pipe(Effect.provide(TestClock.layer())),
+  ),
+);
+
+it.effect.each([
+  { edit: "moving the time", due: "2026-04-07T21:00:00Z", allDay: false },
+  { edit: "switching to all-day", due: "2026-04-08T03:59:59.999Z", allDay: true },
+])("$edit on the same company day does not repeat a date run", ({ due, allDay }) =>
+  run((ctx) =>
+    Effect.gen(function* () {
+      const { create, records, writer } = yield* calendar(ctx);
+      yield* TestClock.setTime(Date.parse("2026-03-08T15:00:00Z"));
+      const row = yield* create("River", "2026-04-07T20:00:00Z");
+      const { id } = yield* activated(ctx, {
+        ...onDate,
+        start: { when: "date", list: "work", field: "due", days: -30 },
+      });
+      yield* tick(ctx.orgId);
+      assert.lengthOf(yield* tasks(ctx, "Call River"), 1);
+      const edited = yield* records.update(
+        ctx.orgId,
+        writer,
+        row.key,
+        {
+          dueAt: Date.parse(due),
+          dueAllDay: allDay,
+        },
+        row.rev,
+      );
+      yield* tick(ctx.orgId);
+      assert.lengthOf(yield* tasks(ctx, "Call River"), 1);
+      assert.lengthOf(yield* runs(ctx, id), 1);
+      yield* records.update(
+        ctx.orgId,
+        writer,
+        row.key,
+        {
+          dueAt: Date.parse("2026-04-08T04:00:00Z"),
+          dueAllDay: false,
+        },
+        edited.rev,
+      );
+      yield* TestClock.adjust("1 day");
+      yield* tick(ctx.orgId);
+      assert.lengthOf(yield* tasks(ctx, "Call River"), 2);
+    }).pipe(Effect.provide(TestClock.layer())),
+  ),
+);
+
+it.effect("date starts skip inaccessible records and false conditions without queuing a run", () =>
+  run((ctx) =>
+    Effect.gen(function* () {
+      const { create, records, writer } = yield* calendar(ctx);
+      const { orgId, personId, sql } = ctx;
+      const due = "2026-03-15T16:00:00Z";
+      yield* TestClock.setTime(Date.parse(due));
+      const { id } = yield* activated(ctx, {
+        ...onDate,
+        condition: { calculation: "notEqual", values: [{ field: "title" }, "No"] },
+      });
+      for (const name of ["Yes", "No", "Sensitive", "Private", "Held", "Unconfirmed"])
+        yield* create(name, due);
+      const original = yield* create("First title", due);
+      const keyed = yield* records.update(
+        orgId,
+        writer,
+        original.key,
+        { title: "Keyed" },
+        original.rev,
+      );
+      yield* sql`UPDATE kin_records SET sensitive=1 WHERE title='Sensitive'`;
+      yield* sql`UPDATE kin_records SET team_shared=0 WHERE title='Private'`;
+      yield* sql`UPDATE kin_records SET confirmed=0 WHERE title='Unconfirmed'`;
+      yield* sql`UPDATE kin_record_changes SET coding_agent_key='key-1' WHERE org_id=${orgId} AND record_id=${keyed.recordId} AND rev=${keyed.rev}`;
+      yield* sql`INSERT INTO kin_holds (hold_id,org_id,record_id,until_at,set_by_kind,set_by_id,set_at)
+      SELECT 'hold',org_id,record_id,${Date.parse(due) + 60000},'person',${personId},0 FROM kin_records WHERE title='Held'`;
+      const list = yield* proposalFor(orgId, {
+        name: "Members",
+        team: true,
+        fields: [{ label: "Renewal", type: "date" }],
+      });
+      yield* defineList(orgId, list, 0);
+      const other = yield* create("Other", "2026-03-15", list.id);
+      yield* sql`UPDATE kin_records SET due_at=${Date.parse(due)} WHERE record_id=${other.recordId}`;
+      yield* tick(orgId);
+      assert.lengthOf(yield* tasks(ctx, "Call Yes"), 1);
+      assert.lengthOf(yield* runs(ctx, id), 1);
+      assert.isEmpty(yield* tasks(ctx, "Call Keyed"));
+      assert.include((yield* cards(person(ctx)))[0]!.summary, "last edited by a coding agent");
+      yield* records.update(orgId, writer, keyed.key, { title: "Checked" }, keyed.rev);
+      yield* tick(orgId);
+      assert.lengthOf(yield* tasks(ctx, "Call Checked"), 1);
+      yield* create("Revoked", due);
+      yield* sql`UPDATE kin_people SET access='member' WHERE person_id=${personId}`;
+      yield* tick(orgId);
+      assert.lengthOf(yield* runs(ctx, id), 2);
+    }).pipe(Effect.provide(TestClock.layer())),
+  ),
+);
+
+it.effect(
+  "date starts read only safe team date fields and bound work for a 20,000-entry list",
+  () =>
+    run((ctx) =>
+      Effect.gen(function* () {
+        const { create } = yield* calendar(ctx);
+        const { orgId, personId, sql } = ctx;
+        yield* TestClock.setTime(Date.parse("2026-11-02T14:00:00Z"));
+        const list = yield* proposalFor(orgId, {
+          name: "Members",
+          team: true,
+          fields: [
+            { label: "Renewal", type: "date" },
+            { label: "Memo", type: "text" },
+            { label: "Birthday", type: "date", sensitive: true },
+          ],
+        });
+        yield* defineList(orgId, list, 0);
+        const def = {
+          ...onDate,
+          start: { when: "date", list: `list:${list.id}`, field: "renewal", days: 1 },
+        } as const;
+        const preview = yield* propose(actor(ctx), "sample", {
+          preview: def,
+          example: { renewal: "2026-11-01" },
+        });
+        assert.deepInclude(preview.workflow, { runDay: "2026-11-02" });
+        assert.include(preview.workflow.summary!, '1 day after "Renewal" on "Members"');
+        for (const field of ["memo", "birthday", "before.renewal", "updated"]) {
+          yield* Effect.flip(
+            propose(actor(ctx), "bad", { draft: { ...def, start: { ...def.start, field } } }),
+          );
+        }
+        const privateList = yield* proposalFor(orgId, {
+          name: "Personal",
+          fields: [{ label: "Renewal", type: "date" }],
+        });
+        yield* defineList(orgId, privateList, 0);
+        const denied = yield* Effect.flip(
+          propose(actor(ctx), "private", {
+            draft: { ...def, start: { ...def.start, list: `list:${privateList.id}` } },
+          }),
+        );
+        assert.strictEqual(reasonOf(denied), "not_allowed");
+        yield* create("Aspen", "2026-11-01", list.id);
+        yield* create("Beech", "2026-11-01T23:59", list.id);
+        yield* sql`WITH RECURSIVE nums(n) AS (VALUES(1) UNION ALL SELECT n+1 FROM nums WHERE n<19998)
+      INSERT INTO kin_records(org_id,register_id,record_id,key,title,owner_kind,owner_id,fields_json,created_by_kind,origin_key,created_at,updated_at)
+      SELECT ${orgId},${list.id},'test-'||n,'B-'||n,'Later','person',${personId},'{"renewal":"2027-01-01"}','person','test-'||n,1,1 FROM nums`;
+        yield* sql`INSERT INTO kin_record_changes (org_id,record_id,rev,at,actor_kind,actor_id,via,kind,fields_json)
+          SELECT org_id,record_id,1,1,'person',${personId},'owner','created','[]'
+          FROM kin_records WHERE register_id=${list.id} AND record_id LIKE 'test-%'`;
+        const { id } = yield* activated(ctx, def);
+        yield* tick(orgId);
+        assert.lengthOf(yield* runs(ctx, id), 2);
+        assert.lengthOf(yield* tasks(ctx, "Call Aspen"), 1);
+        assert.lengthOf(yield* tasks(ctx, "Call Beech"), 1);
+        // A second pass sees every date due. Only one bounded batch may leave SQLite.
+        yield* act(ctx, id, 2, "pause", "again");
+        yield* sql`UPDATE kin_records SET fields_json='{"renewal":"2026-11-01"}' WHERE register_id=${list.id}`;
+        yield* act(ctx, id, 3, "activate", "again2");
+        yield* tick(orgId);
+        const pending = sql<{
+          n: number;
+        }>`SELECT count(*) AS n FROM kin_process_date_candidates WHERE process_id=${id}`;
+        assert.deepStrictEqual(yield* pending, [{ n: 19968 }]);
+        yield* tick(orgId);
+        assert.deepStrictEqual(yield* pending, [{ n: 19936 }]);
+        yield* act(ctx, id, 4, "pause", "hold");
+        assert.deepStrictEqual(yield* pending, [{ n: 0 }]);
+      }).pipe(Effect.provide(TestClock.layer())),
     ),
 );

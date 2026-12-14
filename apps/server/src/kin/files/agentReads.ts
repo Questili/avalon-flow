@@ -12,7 +12,7 @@ import {
   renderLabelledForAgent,
 } from "../lead/OutsideContent.ts";
 import { admitted, leadTool } from "../work/leadWork.ts";
-import { filesForTurn } from "./agentActor.ts";
+import { filesForTurn } from "./turnFiles.ts";
 
 const shape = (item: {
   readonly id: string;

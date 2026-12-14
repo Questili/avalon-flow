@@ -105,6 +105,123 @@ function onFakeHost(program: string) {
 const deploy = `(set -euo pipefail; deploy "$(printf 'b%.0s' {1..40})" "$NEW" "$OLD" 24.13.1); echo "status $?"`;
 
 describe("kin update.sh", () => {
+  it("signals a sandbox upgrade only after the switch succeeds", () => {
+    for (const [version, answers, status, current] of [
+      [5, 1, 0, "new"],
+      [6, 1, 42, "new"],
+      [6, 0, 1, "old"],
+    ] as const) {
+      const { out, said } = onFakeHost(`
+NEW="$(build new 149)"
+echo FENCE_VERSION=5 >"$OLD/ops/kin/host/fence-version"
+echo FENCE_VERSION=${version} >"$NEW/ops/kin/host/fence-version"
+SERVER_ANSWERS=${answers}
+${deploy}
+basename "$(readlink "$CURRENT")"`);
+      expect(out, said).toEqual([`status ${status}`, current]);
+      expect(said.includes("/root/kin-ops/ops/kin/host/setup.sh")).toBe(status === 42);
+    }
+  });
+
+  it("reports every host check without exposing service, provider or backup output", () => {
+    const sha = "a".repeat(40);
+    const { out, said } = onFakeHost(`
+source "$(dirname "$SCRIPT")/health.sh" || exit 1
+id() { if [ "$1" = -un ]; then echo kin; else command id "$@"; fi; }
+PROC_DIR="$HOME/proc"
+FENCE_MARKER="$HOME/version"
+mkdir -p "$PROC_DIR/123"
+printf 'SECRET=not-for-output\\0KIN_BUILD_COMMIT=${sha}\\0' >"$PROC_DIR/123/environ"
+echo 'SECRET=not-for-output' >"$SERVICE_ENV"
+ln -sfn "$(build ${sha} 148)" "$CURRENT"
+echo FENCE_VERSION=5 >"$CURRENT/ops/kin/host/fence-version"
+printf 'FENCE_VERSION=5\\nFENCE_MCP_PORT=3773\\n' >"$FENCE_MARKER"
+available=2147483648
+disk_of() { echo "/ $available"; }
+date() { case "$1" in +%s%3N) echo 1800000000000 ;; +%s) echo 1800000000 ;; esac; }
+echo '{"ok":true,"lastGoodAt":1799996400000,"error":"not-for-output"}' >"$BACKUP_STATUS"
+mkdir -p "$(dirname "$BACKUP_ENV")" && echo 'KIN_BACKUP_DEST=/not-for-output' >"$BACKUP_ENV"
+signed=0
+timeout() {
+  echo not-for-output >&2
+  if [ "$2" = codex ]; then echo not-for-output; return "$signed"; fi
+  echo '{"loggedIn":false,"name":"not-for-output"}'
+}
+(health_main --json); echo "status $?"
+signed=1
+(health_main --json); echo "status $?"
+SERVER_STATE=failed; SERVER_ANSWERS=0; available=1
+echo '{"ok":false,"lastGoodAt":1799800000000,"error":"not-for-output"}' >"$BACKUP_STATUS"
+echo FENCE_VERSION=4 >"$FENCE_MARKER"
+sqlite3 "$DB" 'DELETE FROM kin_sql_migrations;'
+printf 'KIN_BUILD_COMMIT=${"b".repeat(40)}\\0' >"$PROC_DIR/123/environ"
+(health_main --json); echo "status $?"
+(health_main); echo "status $?"`);
+    expect(said + out.join(" ")).not.toContain("not-for-output");
+    expect(out[1], said).toBe("status 0");
+    expect(out[0]).toContain(sha);
+    expect(out[3]).toBe("status 1");
+    expect(out[5]).toBe("status 1");
+    const checks = [
+      "service",
+      "port",
+      "commit",
+      "migrations",
+      "sandbox",
+      "backup",
+      "disk",
+      "account",
+    ];
+    const healthy = JSON.parse(out[0]!);
+    const signedOut = JSON.parse(out[2]!);
+    const failed = JSON.parse(out[4]!);
+    expect(failed.commit.value).toBe("b".repeat(40));
+    expect(failed.migrations.value).toBe("80/K0");
+    expect(failed.backup.value).toBe("3333 min old");
+    expect(failed.disk.value).toBe("0 MiB free");
+    for (const name of checks) {
+      expect(healthy[name].ok).toBe(true);
+      expect(signedOut[name].ok).toBe(name !== "account");
+      const failure = failed[name];
+      expect(failure.ok).toBe(false);
+      expect(out).toContain(`FAIL ${name}: ${failure.detail}`);
+    }
+    expect(out.at(-1)).toBe("status 1");
+  });
+
+  it("says nightly backups are off without backup.env, even after a recent good backup", () => {
+    const sha = "a".repeat(40);
+    const { out, said } = onFakeHost(`
+source "$(dirname "$SCRIPT")/health.sh" || exit 1
+id() { if [ "$1" = -un ]; then echo kin; else command id "$@"; fi; }
+PROC_DIR="$HOME/proc"
+FENCE_MARKER="$HOME/version"
+mkdir -p "$PROC_DIR/123" "$BACKUP_DIR"
+printf 'KIN_BUILD_COMMIT=${sha}\\0' >"$PROC_DIR/123/environ"
+ln -sfn "$(build ${sha} 148)" "$CURRENT"
+disk_of() { echo "/ 2147483648"; }
+date() { case "$1" in +%s%3N) echo 1800000000000 ;; +%s) echo 1800000000 ;; esac; }
+timeout() { echo '{"loggedIn":true}'; }
+echo '{"ok":true,"lastGoodAt":1799996400000}' >"$BACKUP_STATUS"
+(health_main --json); echo "status $?"
+(health_main | grep backup)
+mkdir -p "$(dirname "$BACKUP_ENV")" && touch "$BACKUP_ENV"
+(health_main --json); echo "status $?"`);
+    const off = JSON.parse(out[0]!);
+    expect(off.backup, said).toEqual({
+      ok: false,
+      detail: "nightly backups are OFF: ~/.config/kin/backup.env is missing",
+      value: "off",
+    });
+    expect(out[1]).toBe("status 1");
+    expect(out[2]).toBe(
+      "FAIL backup: nightly backups are OFF: ~/.config/kin/backup.env is missing",
+    );
+    const on = JSON.parse(out[3]!);
+    expect(on.backup).toEqual({ ok: true, detail: "60 min old" });
+    expect(out[4]).toBe("status 0");
+  });
+
   it("backs up before migrating, switches to a healthy build, and prunes old builds and backups", () => {
     const { out, said } = onFakeHost(`
 NEW="$(build new 149)"
@@ -784,6 +901,94 @@ grep -E '^systemctl --user (stop|start) kin-litestream$' "$HOME/calls"`);
   });
 });
 
+const drillHost = String.raw`
+sha=aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa
+ln -sfn "$(build "$sha" 149)" "$CURRENT"
+mkdir -p "$HOME/.config/kin" "$HOME/proc/123" "$HOME/.cache/kin-tmp" "$BACKUP_DIR"
+printf 'KIN_BUILD_COMMIT=%s\0' "$sha" >"$HOME/proc/123/environ"
+update="$BACKUP_DIR/statev2-20261214T120000Z-aaaaaaaaaaaa.sqlite"
+cat >"$HOME/drill" <<'BASH'
+source "$(dirname "$SCRIPT")/restore-drill.sh" || exit 1
+PROC_DIR="$HOME/proc"
+id() { if [ "$1" = -un ]; then echo kin; else command id "$@"; fi; }
+systemctl() { [ "$*" = "--user show -P MainPID kin-server" ] && echo 123; }
+drill_main "$@"
+BASH
+`;
+
+describe("kin restore-drill.sh", () => {
+  it("checks the newest snapshot on a copy, comparing older migrations and committed live WAL rows", () => {
+    const { out, said } = onFakeHost(`
+set -e
+${drillHost}
+echo 'KIN_BACKUP_DEST="'"$HOME"'/volume"' >"$HOME/.config/kin/backup.env"
+nightly="$HOME/volume/kin-2026-12-14/userdata/statev2.sqlite"
+mkdir -p "$(dirname "$nightly")"
+echo broken >"$update"
+touch -t 200001010000 "$update"
+sqlite3 "$DB" ".backup '$nightly'"
+before=$(cksum "$nightly" "$update")
+# The writer holds uncheckpointed and uncommitted rows while the drill runs.
+export DB
+node --input-type=module <<'JS'
+import { DatabaseSync } from "node:sqlite";
+import { execFileSync } from "node:child_process";
+const db = new DatabaseSync(process.env.DB);
+db.exec("PRAGMA journal_mode=WAL; INSERT INTO kin_sql_migrations VALUES (149, 'New'); INSERT INTO notes VALUES ('private'); BEGIN; INSERT INTO notes VALUES ('not committed')");
+execFileSync("bash", [process.env.HOME + "/drill"], {stdio: "inherit"});
+db.exec("ROLLBACK");
+db.close();
+JS
+[ "$before" = "$(cksum "$nightly" "$update")" ] && echo "backups unchanged"
+sqlite3 "$DB" 'SELECT count(*) FROM notes;'
+[ -z "$(ls -A "$HOME/.cache/kin-tmp")" ] && echo clean`);
+    expect(out, said).toContain(
+      "nightly: integrity and foreign keys OK; migrations 80/K148 (running 80/K149)",
+    );
+    expect(out).toContain("table backup live");
+    expect(out).toContain("notes 1 2");
+    expect(out.slice(-3)).toEqual(["backups unchanged", "2", "clean"]);
+    expect(out.join(" ") + said).not.toContain("private");
+  });
+
+  it("fails on missing, old, corrupt, orphaned or incompatible backups and removes the copy", () => {
+    const { out, said } = onFakeHost(`
+set -e
+${drillHost}
+sqlite3 "$DB" "INSERT INTO kin_sql_migrations VALUES (149, 'New');"
+run() { bash "$HOME/drill" "$@" 2>&1 || echo "status $?"; }
+run
+sqlite3 "$DB" ".backup '$update'"
+touch -t 200001010000 "$update"
+run
+run --max-days 30000
+echo corrupt >"$update"
+run
+rm "$update"
+sqlite3 "$DB" ".backup '$update'"
+sqlite3 "$update" "PRAGMA foreign_keys=OFF; CREATE TABLE p (id INTEGER PRIMARY KEY); CREATE TABLE c (id INTEGER REFERENCES p); INSERT INTO c VALUES (1);"
+run
+sqlite3 "$update" "DELETE FROM c; INSERT INTO kin_sql_migrations VALUES (150, 'Future');"
+run
+sqlite3 "$update" "DELETE FROM kin_sql_migrations WHERE migration_id=150; UPDATE kin_sql_migrations SET name='other' WHERE migration_id=148;"
+run
+[ -z "$(ls -A "$HOME/.cache/kin-tmp")" ] && echo clean`);
+    expect(
+      out.filter((line) => line.startsWith("status")),
+      said,
+    ).toEqual(Array(6).fill("status 1"));
+    expect(out).toContain("restore-drill.sh: no backup found");
+    expect(out).toContain("restore-drill.sh: backup older than 2 days");
+    expect(out).toContain(
+      "update: integrity and foreign keys OK; migrations 80/K149 (running 80/K149)",
+    );
+    expect(out).toContain("restore-drill.sh: backup failed the SQLite integrity check");
+    expect(out).toContain("restore-drill.sh: backup failed the foreign key check");
+    expect(out.filter((line) => line.includes("incompatible migrations"))).toHaveLength(2);
+    expect(out.at(-1)).toBe("clean");
+  });
+});
+
 describe("kin retire-workers.sh", () => {
   it("prints a restart that reaches kin's user manager from a bare login shell", () => {
     const retire = NodePath.resolve(import.meta.dirname, "../ops/kin/host/retire-workers.sh");
@@ -799,6 +1004,85 @@ env -i HOME="$HOME" PATH="$HOME/stubs:$PATH" LC_ALL=C bash --noprofile --norc -l
 tail -n1 "$HOME/calls"`);
     expect(out, said).toEqual([
       `systemctl --user restart kin-server XDG_RUNTIME_DIR=/run/user/${process.getuid?.()}`,
+    ]);
+  });
+});
+
+describe("kin fleet-health.sh", () => {
+  it("compares commits locally and isolates bad SSH sessions without printing remote text", () => {
+    const { out, said } = onFakeHost(`
+set -e
+unset -f git
+cd "$HOME"
+git init -q
+git config user.name test
+git config user.email test@example.invalid
+git commit -qm first --allow-empty
+export FIRST=$(git rev-parse HEAD)
+git commit -qm second --allow-empty
+export LAST=$(git rev-parse HEAD)
+mkdir bin
+export PATH="$HOME/bin:$PATH"
+mkfifo rendezvous hang
+cat >bin/ssh <<'SSH'
+#!/usr/bin/env bash
+echo private-stderr >&2
+[[ "$*" = *"-l kin -- "* ]] || exit 255
+target="\${!#}"
+[[ "$target" = '~/t3code/ops/kin/host/health.sh --json' ]] || exit 255
+sha=$LAST
+service=true
+backup='"ok":true,"detail":"60 min old"'
+case " $* " in
+  *" nobackup.invalid "*) backup='"ok":false,"detail":"private-backup","value":"off"' ;;
+  *" slow.invalid "*) exec cat "$HOME/hang" ;;
+  *" down.invalid "*) exit 255 ;;
+  *" broken.invalid "*) echo private-banner; exit 0 ;;
+  *" incomplete.invalid "*) echo '{}'; exit 0 ;;
+  *" old.invalid "*) read -r sha <"$HOME/rendezvous" ;;
+  *" failed.invalid "*) echo "$FIRST" >"$HOME/rendezvous"; service=false ;;
+esac
+cat <<JSON
+{"service":{"ok":$service,"detail":"private-service"},"port":{"ok":true,"detail":"private-port"},
+ "commit":{"ok":true,"detail":"$sha"},"migrations":{"ok":true,"detail":"80/K148"},
+ "sandbox":{"ok":true,"detail":"private-name"},"account":{"ok":$service,"detail":"private-account"},
+ "backup":{$backup},"disk":{"ok":true,"detail":"2048 MiB free"}}
+JSON
+[ "$service" = true ]
+SSH
+chmod +x bin/ssh
+fleet="$(dirname "$SCRIPT")/fleet-health.sh"
+echo "ready kin@ready.invalid" >hosts
+echo "$LAST $FIRST"
+"$fleet" hosts HEAD
+cat >hosts <<'HOSTS'
+# No real hosts
+slow slow.invalid
+old old.invalid
+down down.invalid
+broken broken.invalid
+incomplete incomplete.invalid
+failed failed.invalid
+nobackup nobackup.invalid
+HOSTS
+"$fleet" hosts HEAD --timeout 1 || echo "status $?"
+echo "bad root@private-target" >hosts
+"$fleet" hosts HEAD || echo "status $?"
+`);
+    expect(said + out.join(" ")).not.toMatch(/private|\.invalid/);
+    const [last, first] = out[0]!.split(" ");
+    const fields = "migrations=80/K148 backup=60min disk=2048MiB";
+    expect(out.slice(1), said).toEqual([
+      `ready reachable commit=${last} behind=0 ${fields} AI=signed-in OK`,
+      "slow unreachable FAIL: timed out",
+      `old reachable commit=${first} behind=1 ${fields} AI=signed-in OK`,
+      "down unreachable FAIL: SSH failed",
+      "broken reachable FAIL: invalid health report",
+      "incomplete reachable FAIL: invalid health report",
+      `failed reachable commit=${last} behind=0 ${fields} AI=sign-in-needed FAIL: service is not stable`,
+      `nobackup reachable commit=${last} behind=0 migrations=80/K148 backup=off disk=2048MiB AI=signed-in FAIL: nightly backups are off`,
+      "status 1",
+      "status 2",
     ]);
   });
 });

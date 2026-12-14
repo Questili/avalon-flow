@@ -311,6 +311,7 @@ export function KinSpaceRecordBlock({
           fields={controls}
           send={send}
           people={view.people}
+          zone={view.zone}
           headingField={headingInBar === title || showHeading ? first : undefined}
         />
       ) : null}

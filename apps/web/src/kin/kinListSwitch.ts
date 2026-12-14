@@ -9,6 +9,7 @@ import type { KinHost } from "@t3tools/client-runtime/kin/kinHost";
 import { selectKinInboxView } from "@t3tools/client-runtime/kin/kinInboxModel";
 import {
   kinPlaceSpace,
+  kinSpaceDestinations,
   kinPrimarySpace,
   type KinDestination,
 } from "@t3tools/client-runtime/kin/kinNavigation";
@@ -298,33 +299,28 @@ export function registerKinListCommands(
         const link = shown[index];
         // A narrow window's sidebar sheet hides its links while closed, so go by the nav's places.
         const target = link === undefined ? kept : null;
-        const destination = target === null ? undefined : places[index];
-        const go =
-          link !== undefined
-            ? () => link.click()
-            : target !== null && destination !== undefined
-              ? () => {
-                  const read = registry.get(
-                    kinClient.spacesList({
-                      environmentId: target.environmentId,
-                      input: { orgId: target.orgId },
-                    }),
-                  );
-                  const seesClients =
-                    registry.get(kinOwnerLevelHereAtom(target.environmentId)) ||
-                    kinSeesClients(
-                      registry.get(kinAccessMeAtom(connectionAtomRuntime, target.environmentId)),
-                    );
-                  const opens = kinPlaceSpace(
-                    AsyncResult.getOrElse(read, () => null)?.spaces ?? [],
-                    destination,
-                    seesClients,
-                  );
-                  void router.navigate(
-                    kinDestinationLink(destination, target, true, null, opens?.space ?? null),
-                  );
-                }
-              : null;
+        const shortcut = (target: KinWorkTarget) => {
+          const read = registry.get(
+            kinClient.spacesList({
+              environmentId: target.environmentId,
+              input: { orgId: target.orgId },
+            }),
+          );
+          const directory = AsyncResult.getOrElse(read, () => null);
+          const seesClients =
+            registry.get(kinOwnerLevelHereAtom(target.environmentId)) ||
+            kinSeesClients(
+              registry.get(kinAccessMeAtom(connectionAtomRuntime, target.environmentId)),
+            );
+          const destination = kinSpaceDestinations(places, directory, seesClients)[index];
+          if (!destination) return null;
+          const opens = kinPlaceSpace(directory?.spaces ?? [], destination, seesClients);
+          return () =>
+            void router.navigate(
+              kinDestinationLink(destination, target, true, null, opens?.space ?? null),
+            );
+        };
+        const go = link !== undefined ? () => link.click() : target && shortcut(target);
         if (go === null) return false;
         event.preventDefault();
         if (!event.repeat) go();

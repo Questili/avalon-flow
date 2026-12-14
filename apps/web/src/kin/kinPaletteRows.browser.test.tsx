@@ -307,6 +307,20 @@ describe("Kin's rows in the command palette", () => {
     );
   });
 
+  it("leaves workspace focus out of the Avalon Flow desktop window", async () => {
+    setup(["chats", "tasks"]);
+    vi.stubGlobal("kinDesktopWindow", true);
+    try {
+      await using _screen = await renderPalette();
+      const actions = groupsSeen.values.at(-1);
+      expect(actions).toContain("action:settings");
+      expect(actions).not.toContain("action:workspace-focus:1");
+      expect(actions).not.toContain("action:workspace-focus:-1");
+    } finally {
+      vi.unstubAllGlobals();
+    }
+  });
+
   it("over a coding page puts Kin's commands after Open usage and keeps the palette's own", async () => {
     setup(["chats", "tasks"]);
     await using screen = await renderPalette("/usage");
@@ -333,6 +347,22 @@ describe("Kin's rows in the command palette", () => {
     await vi.waitFor(() =>
       expect(screen.router!.state.location.pathname.startsWith("/settings")).toBe(true),
     );
+  });
+
+  it("does not offer primary Spaces missing from a newer directory", async () => {
+    setup(["chats", "tasks", "money", "clients", "files"]);
+    appAtomRegistry.set(
+      spacesSeen.atom as Atom.Writable<unknown>,
+      AsyncResult.success({
+        spaces: [{ id: "tasks", name: "Tasks", rev: 0, mine: false, dock: true }],
+        bar: { team: { rev: 1, tabs: ["money", "clients"] }, personal: { rev: 0, tabs: null } },
+      }),
+    );
+    await using _screen = await renderPalette();
+    const values = groupsSeen.values.at(-1) ?? [];
+    expect(values).toContain("action:kin-tasks");
+    expect(values).not.toContain("action:kin-money");
+    expect(values).not.toContain("action:kin-clients");
   });
 
   it("opens any available primary Space from the one primary command regardless of customized", async () => {

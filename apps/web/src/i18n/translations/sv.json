@@ -1,4 +1,9 @@
 {
+  "1cddd78588e82fc5": "Chattar",
+  "a1136b1496137f5b": "Uppgifter",
+  "4d658c465a6f1248": "Pengar",
+  "a558e491281113bf": "Kunder",
+  "e1abaa529a6bc31c": "Filer",
   "58340a699c9ec941": "Sidochatt",
   "ee478f4526b4ca8f": "Tråd",
   "e059497cb4d3306a": ["Tråd på ", ["machine"]],
@@ -4349,7 +4354,6 @@
   "c26bc34c8856a764": "Det här visar data du inte kan se, så det förblir tomt.",
   "558bd7dc2a87b241": "Affärer är avstängda för det här företaget.",
   "13d0e8cd2e9dbb80": "Det här utrymmet är inte öppet för dig",
-  "bc85f8ac74fbe2e7": "Be ägaren eller en delägare att slå på Kunder åt dig.",
   "7492fd301af0b2f8": "Dra ett kort till en annan kolumn, eller tryck Skift och en piltangent, för att flytta det.",
   "f1a92226021b1db2": "Privat",
   "d453bcb723e74fdf": "Uppdatera Avalon Flow för att se den här delen.",
@@ -24978,6 +24982,9 @@
   "0e9c72718fd411b6": "For information",
   "9837b7e766802c65": ["Now: ", ["state"]],
   "97f1640009c7cb5d": "Open a separate chat with Finance. Invite invoice readers from chat details.",
+  "3f8b7bb6d0fa3917": "Inget AI-konto är inloggat på Avalon Flows dator än. Logga in på ett och kom sedan tillbaka.",
+  "91fe98211115799a": "Inget AI-konto är inloggat på Avalon Flows dator än. Be ägaren att logga in på ett.",
+  "ca482078eb2e9a68": "Logga in på ett AI-konto",
   "7dfd91433f666618": "The agent reads this before every reply. Teammates don't see it.",
   "29c9d886008f6108": "Required",
   "97fbaa7f55824de2": "Draft a mail rule",
@@ -25296,5 +25303,16 @@
   "f731502a1b89f6df": "Använd teamets standard",
   "853da4249ce6ad43": "Teamets standard",
   "01bf494c1da4e5a9": "Använd min ordning",
-  "30c8423abdbbfe1c": "Återställ ursprunglig ordning"
+  "30c8423abdbbfe1c": "Återställ ursprunglig ordning",
+  "f5162206cf49628e": "Exporten är för stor för en enda fil. Be den som sköter servern om en säkerhetskopia.",
+  "8244f511b0fb6130": "En zip med dina kunder, kontakter, projekt, listor, dokument och filer, ditt team och chattarna du kan läsa.",
+  "eec88ac1d53a06af": "Det är ingen fullständig säkerhetskopia: importen återställer kunder, kontakter, projekt och poster. Nycklar, inloggningar och bankuppgifter lämnar aldrig servern.",
+  "aecb583b34e7429b": "AI-konton",
+  "3e599802901a5965": "Inget att logga in på än",
+  "d8da4e798b2c2f75": ["Be den som sköter ", ["environment"], " att konfigurera ett AI-konto där."],
+  "5682adc26bd4d0fc": [
+    "Inte klart på ",
+    ["environment"],
+    " än. Be den som sköter den att konfigurera det."
+  ]
 }

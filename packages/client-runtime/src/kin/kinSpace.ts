@@ -1,5 +1,6 @@
 import {
   formatKinMoney,
+  isCalendarDay,
   KIN_SPACE_COMMANDS,
   KIN_SPACE_RECORD_SLOTS,
   kinSpaceIsRecordSlot,
@@ -106,7 +107,6 @@ export const KIN_SPACE_COPY = {
   notYours: msg("This shows data you can't see, so it stays empty."),
   dealsOff: msg("Deals is turned off for this company."),
   noAccessTitle: msg("This space isn't open to you"),
-  noAccessDetail: msg("Ask the owner or a co-owner to switch Clients on for you."),
   dragHint: msg("Drag a card to another column, or press Shift and an arrow key, to move it."),
   privateMark: msg("Private"),
   showMore: msg("Show more"),
@@ -186,9 +186,13 @@ export function kinSpaceDay(
   const ms = Date.parse(iso);
   if (Number.isNaN(ms)) return iso;
   const zone = options.zone ?? undefined;
+  const dayZone = isCalendarDay(iso) ? "UTC" : zone;
   const sameYear =
-    formatKinWhen(ms, "year", { zone }) === formatKinWhen(options.now, "year", { zone });
-  return formatKinWhen(ms, sameYear ? "date" : "dateYear", { zone, locale: options.locale });
+    formatKinWhen(ms, "year", { zone: dayZone }) === formatKinWhen(options.now, "year", { zone });
+  return formatKinWhen(ms, sameYear ? "date" : "dateYear", {
+    zone: dayZone,
+    locale: options.locale,
+  });
 }
 
 /** An amount in minor units of a currency, or a plain number, as the reader's language writes it. */
