@@ -5173,11 +5173,13 @@ describe("server-side paging for focused Tasks Space", () => {
           SET owner_id = 'dev', state = 'waiting', title = 'Invented Quartz Batch ' || record_id
           WHERE org_id = ${orgId} AND register_id = 'work' AND state = 'open'
             AND updated_at BETWEEN 301 AND 309`;
-        // Dropped and unconfirmed rows matching the same query must never appear.
+        // Dropped, unconfirmed, and wrong-state rows matching the same query must never appear.
         yield* sql`UPDATE kin_records SET state = 'dropped', title = 'Invented Quartz Batch Dropped'
           WHERE org_id = ${orgId} AND key = 'W-202'`;
         yield* sql`UPDATE kin_records SET confirmed = 0, state = 'waiting', title = 'Invented Quartz Batch Draft'
           WHERE org_id = ${orgId} AND key = 'W-204'`;
+        yield* sql`UPDATE kin_records SET state = 'open', owner_id = 'rhea', title = 'Invented Quartz Batch Wrong State'
+          WHERE org_id = ${orgId} AND key = 'W-206'`;
         yield* scopesNamed(orgId);
 
         const base = { orgId, space: "tasks" } as const;
@@ -5315,8 +5317,13 @@ describe("server-side paging for focused Tasks Space", () => {
           part: "entries",
           narrow: byPersonName,
         });
-        assert.isAbove(namedPage.total, 1000);
-        assert.strictEqual(namedView.lists[0]?.total, namedPage.total);
+        const [devCount] = yield* sql<{ n: number }>`SELECT COUNT(*) AS n
+          FROM kin_records
+          WHERE org_id = ${orgId} AND register_id = 'work'
+            AND owner_kind = 'person' AND owner_id = 'dev'
+            AND state NOT IN ('done', 'dropped') AND confirmed = 1`;
+        assert.strictEqual(namedPage.total, devCount!.n);
+        assert.strictEqual(namedView.lists[0]?.total, devCount!.n);
         assert.deepStrictEqual(namedView.lists[0]?.rows, namedPage.rows);
         assert.isTrue(namedPage.rows.every((row) => row.values.owner === "person:dev"));
 
@@ -5375,6 +5382,27 @@ describe("server-side paging for focused Tasks Space", () => {
         assert.isTrue(quartzMeta.hasSensitive);
         // Out-of-focus / done openKey still resolves in opened.
         assert.strictEqual(quartzMeta.view.opened?.[0]?.row.key, "W-1010");
+        const quartzPage2 = yield* KinSpaces.rows(who("rhea"), {
+          ...base,
+          part: "entries",
+          narrow: quartzFocus,
+          cursor: "o:50",
+        });
+        assert.lengthOf(quartzPage2.rows, 10);
+        assert.strictEqual(quartzPage2.total, 60);
+        assert.isNull(quartzPage2.nextCursor);
+        const allQuartz = [...quartzMeta.view.lists[0]!.rows, ...quartzPage2.rows];
+        assert.strictEqual(new Set(allQuartz.map((row) => row.key)).size, 60);
+        assert.isFalse(allQuartz.some((row) => row.key === "W-206"));
+        assert.isTrue(
+          allQuartz.every(
+            (row) =>
+              row.values.owner === "person:rhea" &&
+              row.values.state === "waiting" &&
+              typeof row.values.title === "string" &&
+              row.values.title.includes("Quartz Batch"),
+          ),
+        );
 
         // Dropping mine includes dev's 5 waiting Quartz Batch tasks; dev with mine:true sees only their own 5.
         const allOwnersQuartz = {

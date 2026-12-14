@@ -726,15 +726,33 @@ describe("chiefLayoutProblems", () => {
       columns: ["title", "state", "openBugs"],
       total: "openBugs",
     };
-    const releasesBody = makeBody("Releases", [numbersBox, releasesList]);
+    const releasesActions: Extract<KinSpaceBlock, { readonly type: "actions" }> = {
+      id: "add",
+      type: "actions",
+      title: "Add release",
+      items: [
+        {
+          id: "new-release",
+          label: "New release",
+          op: "record.add",
+          list: "list:releases",
+          ask: ["title"],
+        },
+      ],
+    };
+    const releasesBody = makeBody("Releases", [numbersBox, releasesActions, releasesList]);
     assert.deepStrictEqual(checkCreate("Releases", releasesBody), []);
     const { title: _t, ...untitledNumbers } = numbersBox;
     const { total: _tot, ...noTotalReleases } = releasesList;
     assert.deepStrictEqual(
-      checkEdit(releasesBody, makeBody("Releases", [untitledNumbers, noTotalReleases]), [
-        { op: "set", part: "releases", props: { total: null } },
-        { op: "set", part: "numbers", props: { title: null } },
-      ]),
+      checkEdit(
+        releasesBody,
+        makeBody("Releases", [untitledNumbers, releasesActions, noTotalReleases]),
+        [
+          { op: "set", part: "releases", props: { total: null } },
+          { op: "set", part: "numbers", props: { title: null } },
+        ],
+      ),
       [],
     );
   });

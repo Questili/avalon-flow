@@ -2014,6 +2014,43 @@ it.effect(
         ),
       );
       assert.isTrue(fixedViews.ok);
+      if (!fixedViews.ok) return;
+
+      const sideBypass = decodeResult(
+        yield* SpaceTools.shape(
+          scope,
+          decodeShape({
+            ...teamTarget,
+            rev: fixedViews.rev,
+            ops: [
+              { op: "set", part: "add-deal", props: { column: "side" } },
+              { op: "move", part: "add-deal", into: "home", after: "start" },
+            ],
+          }),
+        ),
+      );
+      assert.isFalse(sideBypass.ok);
+      if (!sideBypass.ok) assert.isTrue(sideBypass.errors.some((one) => one.part === "add-deal"));
+      assert.strictEqual((yield* SpaceTools.read(scope, teamTarget)).rev, fixedViews.rev);
+
+      const editProspects = decodeResult(
+        yield* SpaceTools.shape(
+          scope,
+          decodeShape({
+            space: "prospects",
+            ops: [{ op: "set", part: "pipeline", props: { layout: "rows", groupBy: null } }],
+          }),
+        ),
+      );
+      assert.isTrue(editProspects.ok);
+      if (!editProspects.ok) return;
+      const restored = decodeResult(
+        yield* SpaceTools.shape(
+          scope,
+          decodeShape({ space: "prospects", rev: editProspects.rev, restore: 0 }),
+        ),
+      );
+      assert.isTrue(restored.ok);
 
       // controlsOnly without create/blank/ops or icon from a non-Chief lead is refused.
       assert.strictEqual(

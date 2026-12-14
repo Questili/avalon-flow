@@ -16,9 +16,18 @@ const rows = (ctx: Ctx, chatId: KinChatId) =>
 const send = (ctx: Ctx, token: string, text: string, who: KinPersonId = ctx.personId) =>
   sendPrivate({ orgId: ctx.orgId, personId: who, agentId: chief, token, text });
 
+const seedMeeraChat = Effect.fnUntraced(function* (ctx: Ctx) {
+  const chats = yield* KinChatService;
+  yield* ctx.sql`INSERT INTO kin_people (person_id, org_id, handle, display_name, created_at, access)
+    VALUES ('meera', ${ctx.orgId}, 'meera', 'Meera', ${at}, 'member')`;
+  const meera = { _tag: "person" as const, orgId: ctx.orgId, personId: "meera" as KinPersonId };
+  return yield* chats.createDirect(meera, { orgId: ctx.orgId, agentId: chief });
+});
+
 it.effect("posts once as the Chief in the owner's private chat, without a turn", () =>
   run((ctx) =>
     Effect.gen(function* () {
+      const meeraChat = yield* seedMeeraChat(ctx);
       const first = yield* send(ctx, "run-1:step-2", "Invoice INV-7 is overdue.");
       const again = yield* send(ctx, "run-1:step-2", "Invoice INV-7 is overdue.");
       assert.strictEqual(again, first);
@@ -31,6 +40,7 @@ it.effect("posts once as the Chief in the owner's private chat, without a turn",
           authorKind: "agent",
         },
       ]);
+      assert.lengthOf(yield* rows(ctx, meeraChat.chatId), 0);
       yield* ctx.sql`UPDATE kin_leads SET domain = 'finance' WHERE agent_id = ${chief}`;
       const other = yield* Effect.flip(send(ctx, "run-1:step-3", "Done."));
       assert.include(other.message, "no longer private");
@@ -38,6 +48,7 @@ it.effect("posts once as the Chief in the owner's private chat, without a turn",
       const next = yield* send(ctx, "run-1:step-3", "Done.");
       assert.notStrictEqual(next, first);
       assert.lengthOf(yield* rows(ctx, ctx.chat), 2);
+      assert.lengthOf(yield* rows(ctx, meeraChat.chatId), 0);
     }),
   ),
 );
@@ -45,11 +56,7 @@ it.effect("posts once as the Chief in the owner's private chat, without a turn",
 it.effect("refuses anyone but the Chief's owner, and a chat someone else reads", () =>
   run((ctx) =>
     Effect.gen(function* () {
-      const chats = yield* KinChatService;
-      yield* ctx.sql`INSERT INTO kin_people (person_id, org_id, handle, display_name, created_at, access)
-        VALUES ('meera', ${ctx.orgId}, 'meera', 'Meera', ${at}, 'member')`;
-      const meera = { _tag: "person" as const, orgId: ctx.orgId, personId: "meera" as KinPersonId };
-      const meeraChat = yield* chats.createDirect(meera, { orgId: ctx.orgId, agentId: chief });
+      const meeraChat = yield* seedMeeraChat(ctx);
       const notOwner = yield* Effect.flip(send(ctx, "t", "Hello", "meera" as KinPersonId));
       assert.include(notOwner.message, "no longer private");
       assert.lengthOf(yield* rows(ctx, meeraChat.chatId), 0);

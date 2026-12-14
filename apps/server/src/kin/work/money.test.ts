@@ -2122,6 +2122,15 @@ describe("a list proposed again", () => {
 
         // Enforced across both agent tools (LeadWork) and owner RPCs (OwnerWork).
         const workTurn = yield* turn(5, "Log a leave request");
+        const badCreate = yield* Effect.flip(
+          LeadWork.create(scope, {
+            sourceEventId: workTurn,
+            records: [{ list: "leave_requests", title: "Skip flow", state: "done" }],
+          }),
+        );
+        assert.include(badCreate, { reason: "invalid_state" });
+        assert.include(badCreate.message, "Requested (open)");
+
         const created = yield* LeadWork.create(scope, {
           sourceEventId: workTurn,
           records: [{ list: "leave_requests", title: "Annual break" }],
@@ -2133,10 +2142,18 @@ describe("a list proposed again", () => {
         assert.include(badJump, { reason: "invalid_state" });
         assert.include(badJump.message, "In review (doing)");
 
+        yield* LeadWork.update(scope, { sourceEventId: workTurn, key, state: "doing" });
+        const sentBack = yield* LeadWork.update(scope, {
+          sourceEventId: workTurn,
+          key,
+          state: "open",
+        });
+        assert.strictEqual(sentBack.state, "open");
+
         const inReview = yield* OwnerWork.update(people, {
           orgId,
           key: KinRecordKey.make(key),
-          rev: 1,
+          rev: sentBack.rev,
           state: "doing",
         });
         const approved = yield* OwnerWork.update(people, {
@@ -2146,6 +2163,16 @@ describe("a list proposed again", () => {
           state: "done",
         });
         assert.strictEqual(approved.state, "done");
+        const badReopen = yield* Effect.flip(
+          OwnerWork.update(people, {
+            orgId,
+            key: KinRecordKey.make(key),
+            rev: approved.rev,
+            state: "open",
+          }),
+        );
+        assert.strictEqual(badReopen.reason, "invalid_state");
+        assert.include(badReopen.message, "no next status");
 
         // Card-tap approval (defineProposed) also persists moves on a non-closed cyclic list.
         const rotTurn = yield* turn(6, "Track on-call rotations");

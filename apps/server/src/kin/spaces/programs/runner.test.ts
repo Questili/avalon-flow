@@ -594,6 +594,10 @@ it.effect("retries a failed write from its saved step without repeating earlier 
 
       yield* ctx.sql`DROP TRIGGER fail_second`;
       yield* act(ctx, id, rev + 2, "retry", "fix", retry!);
+      const [requeued] = yield* runs(ctx, id);
+      assert.strictEqual(requeued?.status, "queued");
+      assert.strictEqual(requeued?.step, 1);
+      assert.strictEqual(requeued?.checkpoint, failed.checkpoint);
       assert.isUndefined((yield* cards(person(ctx)))[0]?.retry);
       const twice = yield* Effect.flip(act(ctx, id, rev + 2, "retry", "fix", retry!));
       assert.strictEqual(reasonOf(twice), "invalid_state");

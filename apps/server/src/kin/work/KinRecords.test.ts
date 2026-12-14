@@ -10494,7 +10494,22 @@ it.effect(
       });
       yield* defineList(orgId, privateProposal, 1_000, ownerId);
 
-      // 3. Custom team list with NO moves policy (stays unchanged).
+      // 3. Reversible custom team list (includes doing -> open for agent-change undo).
+      const reversibleProposal = yield* proposalFor(orgId, {
+        name: "Triage",
+        noun: "triage item",
+        team: true,
+        states: ["open", "doing", "done"],
+        moves: [
+          { from: "open", to: "doing" },
+          { from: "doing", to: "open" },
+          { from: "doing", to: "done" },
+          { from: "done", to: "open" },
+        ],
+      });
+      yield* defineList(orgId, reversibleProposal, 1_000, ownerId);
+
+      // 4. Custom team list with NO moves policy (stays unchanged).
       const freeProposal = yield* proposalFor(orgId, {
         name: "Ideas",
         noun: "idea",
@@ -10670,7 +10685,32 @@ it.effect(
         "invalid_state",
       );
 
-      // No-policy custom list remains unchanged.
+      // Reversible policy works with real agent-change Undo (ownerLevelUndoAgentChange).
+      const { row: triage } = yield* records.create(orgId, ownerWriter, {
+        list: "triage",
+        originKey: "triage-1",
+        title: "Customer ticket",
+        owner: ownerPrincipal,
+      });
+      yield* records.update(orgId, agentWriter, triage.key, { state: "doing" });
+      const [change] = yield* agentChanges(KIN_OWNER_LEVEL, orgId, lead);
+      assert.strictEqual(change?.key, triage.key);
+      assert.strictEqual(change?.undo, true);
+      yield* ownerLevelUndoAgentChange({ orgId, agentId: lead, seq: change!.seq, by: ownerId });
+      assert.strictEqual((yield* records.get(orgId, triage.key))?.state, "open");
+
+      // Built-in Work and no-policy custom list remain unchanged.
+      const { row: task } = yield* records.create(orgId, ownerWriter, {
+        list: "work",
+        originKey: "work-free",
+        title: "Ordinary task",
+        state: "done",
+        owner: ownerPrincipal,
+      });
+      assert.strictEqual(task.state, "done");
+      const reopenedTask = yield* records.update(orgId, ownerWriter, task.key, { state: "open" });
+      assert.strictEqual(reopenedTask.state, "open");
+
       const { row: idea } = yield* records.create(orgId, mateWriter, {
         list: "ideas",
         originKey: "idea-free",

@@ -88,16 +88,16 @@ const inaccessible = Effect.fnUntraced(function* (token: string, key: string, an
     "not_found",
     token,
   );
-  assert.strictEqual(
-    yield* refusal(
-      step(token + "-link", {
-        action: "linkRecords",
-        values: { key: anchor, other: key },
-      }),
-    ),
-    "not_found",
-    token,
-  );
+  for (const [suffix, values] of [
+    ["-link", { key: anchor, other: key }],
+    ["-link-rev", { key, other: anchor }],
+  ] as const) {
+    assert.strictEqual(
+      yield* refusal(step(token + suffix, { action: "linkRecords", values })),
+      "not_found",
+      token + suffix,
+    );
+  }
 });
 
 const withHold = Effect.fnUntraced(function* <A, E, R>(
