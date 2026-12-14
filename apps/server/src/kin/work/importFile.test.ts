@@ -513,6 +513,42 @@ describe("bringing a file in", () => {
     }).pipe(Effect.provide(layer)),
   );
 
+  it.effect("lists every warning on a row that still comes in", () =>
+    Effect.gen(function* () {
+      yield* seed;
+      const input = {
+        orgId,
+        file: fileOf("Company;Email;Deal;Stage;Amount\nAcme;bad;Real;in-talks;lots\n"),
+        mapping: {
+          columns: [
+            "client.name",
+            "contact.email",
+            "deal.title",
+            "deal.stage",
+            "deal.value",
+          ] as const,
+          currency: "KWD",
+        },
+      };
+      const check = yield* ImportFile.check([rhea], input);
+      assert.deepStrictEqual(check.leftOut, [
+        {
+          line: 2,
+          reason: "bad isn't an email address, so it stays out; the rest of the row comes in.",
+        },
+        {
+          line: 2,
+          reason:
+            "lots isn't an amount Avalon Flow can read, so the deal comes in without a value.",
+        },
+      ]);
+      assert.strictEqual(check.more, 0);
+      const done = yield* ImportFile.apply([rhea], { ...input, ...reviewed(check) });
+      assert.deepStrictEqual(done.leftOut, check.leftOut);
+      assert.strictEqual(done.added.deals, 1);
+    }).pipe(Effect.provide(layer)),
+  );
+
   it.effect("gives only the chosen reason for a skipped client in a mixed column", () =>
     Effect.gen(function* () {
       yield* seed;
@@ -689,6 +725,30 @@ describe("bringing a file in", () => {
         ["KWD", 12_500],
       ],
     },
+    {
+      // A text marker or a stray space is not grouping: no evidence, and never a thousandth.
+      rule: "stray apostrophes and spaces",
+      rows: [
+        "'12,500;USD",
+        "12,500;USD",
+        "'1,000;JPY",
+        "1, 000;USD",
+        "1 2,500;USD",
+        "12,500';USD",
+        "'1.000;EUR",
+        "1. 000;EUR",
+      ],
+      expected: [
+        ["USD", 1_250_000],
+        ["USD", 1_250_000],
+        ["JPY", 1_000],
+        ["USD", 100_000],
+        ["USD", 1_250_000],
+        ["USD", 1_250_000],
+        ["EUR", 100_000],
+        ["EUR", 100_000],
+      ],
+    },
   ])("imports amounts without a question using $rule", ({ rows, expected }) =>
     Effect.gen(function* () {
       yield* seed;
@@ -790,6 +850,10 @@ describe("bringing a file in", () => {
       assert.isTrue(check.asks.decimalMark);
       assert.strictEqual(check.will.deals, 1);
       assert.deepStrictEqual(check.leftOut, []);
+      // A spreadsheet's text marker doesn't settle the question.
+      const marked = yield* ImportFile.check([rhea], amounts(["'12,500;KWD"]));
+      assert.isTrue(marked.asks.decimalMark);
+      assert.strictEqual(marked.will.deals, 1);
     }).pipe(Effect.provide(layer)),
   );
 

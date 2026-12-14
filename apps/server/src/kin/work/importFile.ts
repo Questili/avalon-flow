@@ -394,7 +394,8 @@ type ColumnMark = DecimalMark | "mixed";
 
 /** A bare $ or ¥ names no currency. The column or the person's choice supplies it. */
 const moneyReadings = (raw: string) => {
-  let text = raw.trim();
+  // A spreadsheet's text marker ('12,500) is not part of the amount.
+  let text = raw.trim().replace(/^'\s*/, "");
   if (text === "") return undefined;
   let currency: string | undefined;
   const code = /^([A-Za-z]{3})\s*|\s*([A-Za-z]{3})$/.exec(text);
@@ -410,18 +411,19 @@ const moneyReadings = (raw: string) => {
       currency = named;
       text = text.replace(symbol, "");
     }
-  text = text.replace(/[$¥]/g, "").trim();
+  // Real space or apostrophe grouping leaves four or more digits before the mark. Anything
+  // shorter is a stray character, and the cell is as ambiguous as it is without it.
+  text = text.replace(/[$¥\s']/g, "");
   const mark = /^[1-9]\d{0,2}([.,])\d{3}$/.exec(text)?.[1];
   if (mark === "." || mark === ",")
     return { currency, mark, decimal: text.replace(",", "."), grouped: text.replace(mark, "") };
 
-  text = text.replace(/[\s']/g, "");
   if (!/^\d[\d.,]*$/.test(text)) return undefined;
   const dot = amountReading(text, ".");
   const comma = amountReading(text, ",");
   if (dot === undefined && comma === undefined) return undefined;
   if (dot === comma) return { currency, amount: dot };
-  // Removing a space or apostrophe can make a decimal look like a grouping mark too.
+  // A leading zero reads both ways; only the reading with a fraction is an amount.
   if (dot !== undefined && (comma === undefined || dot.includes(".")))
     return { currency, amount: dot, evidence: "." as const };
   return { currency, amount: comma, evidence: "," as const };
@@ -650,13 +652,19 @@ const groupBy = <T>(items: ReadonlyArray<T>, keysOf: (item: T) => ReadonlyArray<
 
 type AmountExample = NonNullable<KinImportCheck["asks"]["amountExamples"]>[number];
 type AmountChoice = AmountExample & { readonly currency: string };
+/** A row left out has one reason. A row that comes in can carry several warnings. */
+type Omissions = Map<number | null, ReadonlyArray<string>>;
+const addWarning = (omissions: Omissions, line: number | null, reason: string) => {
+  const prior = omissions.get(line) ?? [];
+  if (!prior.includes(reason)) omissions.set(line, [...prior, reason]);
+};
 type Resolved = {
   readonly check: Omit<
     KinImportCheck,
     "batch" | "rows" | "columns" | "mapping" | "checked" | "leftOut" | "more"
   >;
   readonly amountChoices: ReadonlyMap<number, AmountChoice>;
-  readonly omissions: Map<number | null, string>;
+  readonly omissions: Omissions;
   readonly lines: ReadonlyArray<string>;
   /** The file's line for each engine line, from 1; the header is the engine's line 1. */
   readonly lineOf: ReadonlyArray<number>;
@@ -739,10 +747,11 @@ const resolve = (
   today: string,
   dealsOn: boolean,
 ): Resolved | KinChatError => {
-  const omissions = new Map<number | null, string>();
+  const omissions: Omissions = new Map();
   const leave = (line: number, reason: string) => {
-    omissions.set(line, reason);
+    omissions.set(line, [reason]);
   };
+  const warn = (line: number, reason: string) => addWarning(omissions, line, reason);
   const columns = (target: KinImportTarget) =>
     mapping.columns.flatMap((one, index) => (one === target ? [index] : []));
   const cell = (target: KinImportTarget) => {
@@ -782,7 +791,7 @@ const resolve = (
     for (const one of read.emails(raw).flatMap(splitEmails))
       if (kinEmailOk(one)) emails.push(one);
       else
-        leave(
+        warn(
           line,
           `${clip(one, 80)} isn't an email address, so it stays out; the rest of the row comes in.`,
         );
@@ -1194,7 +1203,7 @@ const resolve = (
       const dealSource = `d${first.line}`;
       if (!dealsOn) {
         if (!stored.dealOrigins.has(`import:${header.batch}:deal:${dealSource}`))
-          leave(first.line, DEALS_OFF);
+          warn(first.line, DEALS_OFF);
         continue;
       }
       const known = stageFor(first.stage);
@@ -1218,7 +1227,7 @@ const resolve = (
         continue;
       }
       if (stage === "skip") {
-        leave(first.line, "Left out, as you chose for its stage.");
+        warn(first.line, "Left out, as you chose for its stage.");
         continue;
       }
       const fresh = !stored.dealOrigins.has(`import:${header.batch}:deal:${dealSource}`);
@@ -1230,7 +1239,7 @@ const resolve = (
           decimalMark: mapping.decimalMark,
         });
       if (money === "conflict") {
-        leave(
+        warn(
           first.line,
           `“${clip(price!.value, 80)}” could mean two amounts. Use one decimal separator throughout the column.`,
         );
@@ -1243,13 +1252,13 @@ const resolve = (
           ...money.choice,
         });
       if (price && !money)
-        leave(
+        warn(
           first.line,
           `${clip(price.value, 40)} isn't an amount Avalon Flow can read, so the deal comes in without a value.`,
         );
       const expected = first.expected === "" ? undefined : parseDayCell(first.expected, dateFormat);
       if (first.expected !== "" && expected === undefined && !needsDateFormat)
-        leave(
+        warn(
           first.line,
           `${clip(first.expected, 40)} isn't a day Avalon Flow can read, so the deal comes in without an expected day.`,
         );
@@ -1366,18 +1375,16 @@ const fileOf = Effect.fn("KinImportFile.file")(function* (
 });
 
 const linesOf = (lines: ReadonlyArray<string>) => Stream.fromIterable(lines);
-const leftOutOf = (omissions: ReadonlyMap<number | null, string>) => {
-  const leftOut: Array<KinImportLeftOut> = [];
-  for (const [line, reason] of omissions) {
-    if (leftOut.length === LISTED) break;
-    leftOut.push({ line, reason });
-  }
-  return { leftOut, more: omissions.size - leftOut.length };
+const leftOutOf = (omissions: ReadonlyMap<number | null, ReadonlyArray<string>>) => {
+  const all = [...omissions].flatMap(([line, reasons]) =>
+    reasons.map((reason): KinImportLeftOut => ({ line, reason })),
+  );
+  return { leftOut: all.slice(0, LISTED), more: Math.max(0, all.length - LISTED) };
 };
 
 const recordProblem = (resolved: Resolved, problem: ImportProblem) => {
   const line = problem.line === null ? null : (resolved.lineOf[problem.line] ?? null);
-  resolved.omissions.set(line, problem.reason);
+  addWarning(resolved.omissions, line, problem.reason);
 };
 
 const plan = Effect.fn("KinImportFile.plan")(function* (
