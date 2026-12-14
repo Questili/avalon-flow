@@ -4,6 +4,8 @@
 source "$(dirname "${BASH_SOURCE[0]}")/update.sh" || exit 1
 PROC_DIR=/proc
 FENCE_MARKER=/etc/kin-agent/version
+# kin-backup.service is skipped while this file is missing, and nothing else fails.
+BACKUP_ENV="$HOME/.config/kin/backup.env"
 
 report() {
   local label=OK
@@ -84,7 +86,9 @@ health_main() {
   done
   age="no backup"
   if [ "$newest" -gt 0 ]; then age="$(( ($(date +%s) - newest) / 60 )) min old"; fi
-  if [[ "$good" =~ ^[1-9][0-9]{12}$ ]] && [ "$newest" -le "$(date +%s)" ] && [ "$(backups_to_keep)" = "$KEEP_BACKUPS_BACKED_UP" ]; then
+  if [ ! -f "$BACKUP_ENV" ]; then
+    report backup false "nightly backups are OFF: ~/.config/kin/backup.env is missing" off
+  elif [[ "$good" =~ ^[1-9][0-9]{12}$ ]] && [ "$newest" -le "$(date +%s)" ] && [ "$(backups_to_keep)" = "$KEEP_BACKUPS_BACKED_UP" ]; then
     report backup true "$age"
   else
     report backup false "$age; verify nightly backup.env and run systemctl --user start kin-backup" "$age"
