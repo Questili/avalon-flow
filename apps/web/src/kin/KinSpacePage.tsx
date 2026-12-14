@@ -493,7 +493,9 @@ function ReadySpace(
         // A deal opens here whatever the layout, so an older one or an old link never strands it.
         (kinIsDealKey(props.openKey) ? WHOLE_DEAL : undefined));
   // A composed Space can still receive the original Task, Project and Client addresses.
+  // Clients' own home already opens a client beside its list.
   const nativeRecord =
+    work === null &&
     homeWork === null &&
     opened === undefined &&
     props.openKey !== null &&

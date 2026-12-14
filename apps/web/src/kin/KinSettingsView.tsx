@@ -386,22 +386,25 @@ function KinSettingsTabs(props: {
   const m = useMessages();
   const pages = props.hub?.pages ?? [];
   if (props.hub === undefined || pages.length < 2) return null;
+  // Pinned, so a tall page never scrolls its sibling tabs out of reach.
   return (
-    <div className="mx-auto w-full max-w-3xl overflow-x-auto px-4 pt-4 sm:px-6">
-      <ToggleGroup
-        aria-label={m(props.hub.title)}
-        value={[props.page]}
-        onValueChange={(value) => {
-          const next = pages.find((one) => one === value[0]);
-          if (next !== undefined) props.onOpen(next);
-        }}
-      >
-        {pages.map((one) => (
-          <Toggle key={one} value={one}>
-            {m(KIN_SETTINGS_PAGE_TITLES[one])}
-          </Toggle>
-        ))}
-      </ToggleGroup>
+    <div className="sticky top-0 z-10 shrink-0 bg-background">
+      <div className="mx-auto w-full max-w-3xl overflow-x-auto px-4 pt-4 pb-2 sm:px-6">
+        <ToggleGroup
+          aria-label={m(props.hub.title)}
+          value={[props.page]}
+          onValueChange={(value) => {
+            const next = pages.find((one) => one === value[0]);
+            if (next !== undefined) props.onOpen(next);
+          }}
+        >
+          {pages.map((one) => (
+            <Toggle key={one} value={one}>
+              {m(KIN_SETTINGS_PAGE_TITLES[one])}
+            </Toggle>
+          ))}
+        </ToggleGroup>
+      </div>
     </div>
   );
 }
