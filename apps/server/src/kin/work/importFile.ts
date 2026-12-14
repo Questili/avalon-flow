@@ -389,14 +389,11 @@ const amountReading = (text: string, mark: "." | ",") => {
   return fraction === undefined ? digits : digits + "." + fraction;
 };
 
-/** A bare $ or ¥ names no currency. The column or the person's choice supplies it.
- * The same punctuation may mean either grouping or a fraction at the currency's precision. */
-export const parseMoneyCell = (
-  raw: string,
-  options: Pick<KinImportMapping, "currency" | "decimalMark"> & {
-    readonly onAmbiguous?: (dot: string, comma: string) => void;
-  } = {},
-): { readonly amount: string; readonly currency: string | undefined } | undefined => {
+type DecimalMark = NonNullable<KinImportMapping["decimalMark"]>;
+type ColumnMark = DecimalMark | "mixed";
+
+/** A bare $ or ¥ names no currency. The column or the person's choice supplies it. */
+const moneyReadings = (raw: string) => {
   let text = raw.trim();
   if (text === "") return undefined;
   let currency: string | undefined;
@@ -415,14 +412,37 @@ export const parseMoneyCell = (
     }
   text = text.replace(/[$¥\s  ']/g, "");
   if (!/^\d[\d.,]*$/.test(text)) return undefined;
-  currency ??= options.currency;
   const dot = amountReading(text, ".");
   const comma = amountReading(text, ",");
-  const only = dot ?? comma;
-  if (only === undefined) return undefined;
-  if (dot === undefined || comma === undefined || dot === comma) return { amount: only, currency };
-  // Until a currency is chosen this reading merely signals that the cell needs one.
-  if (!currency) return { amount: text.replace(/[.,]/g, ""), currency };
+  if (dot === undefined && comma === undefined) return undefined;
+  // A single mark before three digits never sets the convention for other rows.
+  const evidence: DecimalMark | undefined =
+    dot === comma || /^\d+[.,]\d{3}$/.test(text) ? undefined : dot === undefined ? "," : ".";
+  return { currency, dot, comma, evidence };
+};
+
+type MoneyOptions = Pick<KinImportMapping, "currency" | "decimalMark"> & {
+  readonly onAmbiguous?: (dot: string, comma: string) => void;
+};
+
+const readMoney = (
+  readings: ReturnType<typeof moneyReadings>,
+  column: ColumnMark | undefined,
+  options: MoneyOptions,
+) => {
+  if (!readings) return undefined;
+  const { dot, comma } = readings;
+  const currency = readings.currency ?? options.currency;
+  // Grouping never starts with zero, so 0.500 and 0,500 already have just one reading.
+  if (dot === undefined || comma === undefined || dot === comma)
+    return { amount: (dot ?? comma)!, currency };
+  const decimalPoint = dot.includes(".");
+  const grouped = decimalPoint ? comma : dot;
+  if (!currency) return { amount: grouped, currency };
+  if (column === "mixed") return "mixed" as const;
+  if (column) return { amount: column === "." ? dot : comma, currency };
+  if (kinCurrency(currency).decimals !== 3) return { amount: grouped, currency };
+  if (decimalPoint) return { amount: dot, currency };
   const a = parseAmount(dot, currency);
   const b = parseAmount(comma, currency);
   if ("error" in a || "error" in b) {
@@ -432,6 +452,11 @@ export const parseMoneyCell = (
   options.onAmbiguous?.(formatMoney(a.money), formatMoney(b.money));
   if (!options.decimalMark) return undefined;
   return { amount: options.decimalMark === "." ? dot : comma, currency };
+};
+
+export const parseMoneyCell = (raw: string, options: MoneyOptions = {}) => {
+  const result = readMoney(moneyReadings(raw), undefined, options);
+  return result === "mixed" ? undefined : result;
 };
 
 const DATE = /^(\d{1,4})[/.-](\d{1,2})[/.-](\d{1,4})(?:[ T].*)?$/;
@@ -574,7 +599,6 @@ type Row = {
   readonly deal: string;
   readonly stage: string;
   readonly value: string;
-  readonly currency: string;
   readonly expected: string;
   readonly owner: string;
 };
@@ -732,12 +756,15 @@ const resolve = (
     phones: cells("contact.phone"),
     deal: cell("deal.title"),
     stage: cell("deal.stage"),
-    value: cell("deal.value"),
+    valueColumns: columns("deal.value"),
     currency: cell("deal.currency"),
     expected: cell("deal.expected"),
     owner: cell("owner"),
   };
 
+  const hasDeals = dealsOn && columns("deal.title").length > 0;
+  const conventions = new Map<number, ColumnMark>();
+  const valued = [];
   const rows: Array<Row> = [];
   for (const { line, cells: raw } of csv.rows) {
     const emails: Array<string> = [];
@@ -748,6 +775,20 @@ const resolve = (
           line,
           `${clip(one, 80)} isn't an email address, so it stays out; the rest of the row comes in.`,
         );
+    const deal = read.deal(raw);
+    const column = read.valueColumns.find((index) => raw[index]?.trim());
+    const value = column === undefined ? "" : raw[column]!.trim();
+    if (hasDeals && deal && column !== undefined) {
+      const code = read.currency(raw).toUpperCase();
+      const currency = isCurrency(code) ? code : mapping.currency;
+      const readings = moneyReadings(value);
+      const mark = readings?.evidence;
+      if (mark) {
+        const prior = conventions.get(column);
+        conventions.set(column, prior && prior !== mark ? "mixed" : mark);
+      }
+      valued.push({ line, column, value, currency, readings });
+    }
     rows.push({
       line,
       name: read.name(raw),
@@ -764,35 +805,36 @@ const resolve = (
       role: read.role(raw),
       emails,
       phones: read.phones(raw).flatMap(splitPhones),
-      deal: read.deal(raw),
+      deal,
       stage: read.stage(raw),
-      value: read.value(raw),
-      currency: read.currency(raw),
+      value,
       expected: read.expected(raw),
       owner: read.owner(raw),
     });
   }
 
   // What Kin asks once for the whole file: a currency, and how amounts and days are written.
-  const hasDeals = dealsOn && columns("deal.title").length > 0;
-  const valued = hasDeals ? rows.filter((row) => row.deal !== "" && row.value !== "") : [];
-  const prices = new Map<number, ReturnType<typeof parseMoneyCell>>();
+  const prices = new Map<number, ReturnType<typeof readMoney>>();
   const amountExamples: Array<NonNullable<KinImportCheck["asks"]["amountExamples"]>[number]> = [];
   let needsCurrency = false;
-  for (const row of valued) {
-    const code = row.currency.toUpperCase();
+  for (const { line, column, value, currency, readings } of valued) {
     let ambiguous = false;
-    const money = parseMoneyCell(row.value, {
-      currency: isCurrency(code) ? code : mapping.currency,
+    const money = readMoney(readings, conventions.get(column), {
+      currency,
       decimalMark: mapping.decimalMark,
       onAmbiguous: (dot, comma) => {
         ambiguous = true;
         if (amountExamples.length < 3)
-          amountExamples.push({ line: row.line, source: clip(row.value, 80), dot, comma });
+          amountExamples.push({ line, source: clip(value, 80), dot, comma });
       },
     });
-    if (money !== undefined && money.currency === undefined) needsCurrency = true;
-    if (!ambiguous || money) prices.set(row.line, money);
+    if (money === "mixed")
+      leave(
+        line,
+        `“${clip(value, 80)}” could mean two amounts. Use one decimal separator throughout the column.`,
+      );
+    else if (money !== undefined && money.currency === undefined) needsCurrency = true;
+    if (!ambiguous || money) prices.set(line, money);
   }
   const needsMark = mapping.decimalMark === undefined && amountExamples.length > 0;
   const days = hasDeals
@@ -968,7 +1010,8 @@ const resolve = (
               ? clientsOf(domainHits)
               : [];
     if (asked === "same" && !exact) return CLIENTS_CHANGED;
-    if (asked === "new" && !name) return CLIENTS_CHANGED;
+    const canCreate = name !== "" && !(kind === "vendor" && sameName.length > 0);
+    if (asked === "new" && !canCreate) return CLIENTS_CHANGED;
     if (asked !== undefined && asked !== "same" && asked !== "skip" && asked !== "new") {
       const selected = clientByKey.get(asked);
       if (!selected || (exact ? selected.recordId !== exact.id : !near.includes(selected)))
@@ -1002,7 +1045,7 @@ const resolve = (
           key: client.key as KinImportCheck["matches"][number]["key"],
           existing: client.name,
           by: exact.by,
-          ...(exact.by === "name" ? { canCreate: true } : {}),
+          ...(canCreate ? { canCreate: true } : {}),
           detail: exact.detail,
           decision,
           kept: decision === "same" ? kept : [],
@@ -1158,6 +1201,8 @@ const resolve = (
           leave(first.line, DEALS_OFF);
         continue;
       }
+      const money = prices.get(first.line);
+      if (money === "mixed") continue;
       const known = stageFor(first.stage);
       const decided = decisions.stages?.[fold(first.stage)];
       const stage =
@@ -1182,9 +1227,7 @@ const resolve = (
         leave(first.line, "Left out, as you chose for its stage.");
         continue;
       }
-      if (first.value !== "" && !prices.has(first.line)) continue;
-      const money = prices.get(first.line);
-      if (first.value !== "" && money === undefined)
+      if (prices.has(first.line) && money === undefined)
         leave(
           first.line,
           `${clip(first.value, 40)} isn't an amount Avalon Flow can read, so the deal comes in without a value.`,
