@@ -21,14 +21,35 @@ function ifStep(cond: Term, thenSteps: readonly Step[], otherwise?: readonly Ste
 }
 
 describe("parseProcess", () => {
-  it("says who gets a workflow task when a model sets owner", () => {
+  it("takes one assignee name on a task and points owner at it", () => {
+    const task = (extra: Record<string, unknown>) =>
+      baseProcess({
+        steps: [{ action: "createTask", with: { title: "Invented call", ...extra } }],
+      });
+    expect(parseProcess(task({ assignee: " Invented Zoya " })).steps[0]).toEqual({
+      action: "createTask",
+      with: { title: "Invented call", assignee: "Invented Zoya" },
+    });
+    expect(() => parseProcess(task({ owner: "Invented Zoya" }))).toThrow(
+      "Use assignee with a teammate’s name to give the task to them; without it, the task goes to the workflow’s maker.",
+    );
+    for (const assignee of ["", 7, "x".repeat(81)])
+      expect(() => parseProcess(task({ assignee }))).toThrow("assignee takes one teammate’s name.");
     expect(() =>
       parseProcess(
         baseProcess({
-          steps: [{ action: "createTask", with: { title: "Invented follow-up", owner: "Zoya" } }],
+          steps: [
+            {
+              action: "createTask",
+              with: { title: "Invented call", assignee: "Invented Zoya" },
+              saveAs: "call",
+            },
+          ],
         }),
       ),
-    ).toThrow("Leave out owner: a workflow’s tasks go to the workflow’s maker.");
+    ).toThrow(
+      "A task for a teammate takes plain words: they may not see the record that started it. Leave out saveAs.",
+    );
   });
   it("names the lists a record button works on and that workflows send no outside email", () => {
     for (const list of ["clients", "deals", "invoices"])

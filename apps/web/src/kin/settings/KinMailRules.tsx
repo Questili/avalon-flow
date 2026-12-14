@@ -228,7 +228,7 @@ export function KinMailRulesBlock(
   const limitsOn = block._tag !== "ready" || block.limitsOn;
 
   const ruleRow = (rule: KinMailRule) => {
-    const row = kinMailRuleRowView(rule, { leads, now, limitsOn });
+    const row = kinMailRuleRowView(rule, { leads, now, limitsOn, resolve: m });
     const actions = kinMailRuleActions(rule, can, limitsOn);
     const editable = actions.update && kinMailRuleEditOffered(rule, props);
     const busy = controls.busy !== null;
@@ -692,6 +692,7 @@ export function KinMailRulePage(
     mailbox: props.mailbox,
     now,
     limitsOff: limitsOn ? undefined : offLines,
+    resolve: m,
   });
   const closeLimit = () => {
     refocusChange.current = true;

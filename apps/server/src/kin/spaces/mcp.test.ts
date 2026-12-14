@@ -2011,6 +2011,10 @@ it.effect(
       assert.include(guide.workflows ?? "", '{when:"date", list, field, days}');
       assert.include(guide.workflows ?? "", "-365");
       assert.include(guide.workflows ?? "", "Records last edited by a coding agent are skipped.");
+      // The Chief finds people with people_read; list_people is the coding agent key's tool.
+      assert.include(guide.workflows ?? "", "assignee: one teammate’s name from people_read");
+      assert.notInclude(guide.workflows ?? "", "list_people");
+      assert.include(guide.workflows ?? "", "at most 20 a day go to teammates");
       const preview = yield* SpaceTools.shape(scope, {
         space: "tasks",
         workflow: { preview: def },

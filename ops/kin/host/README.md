@@ -22,6 +22,7 @@ Running a client company's host (day one, updates, a lost device, restores, move
 | `restore.md`                                       | The restore drill.                                                                                                                                                                                                                                      |
 | `retire-workers.sh`                                | As root, once: removes what the retired workers installed and lists what they left in kin's files; keeps the GitHub App.                                                                                                                                |
 | `clean-temp.sh`, `kin-temp-clean.{service,timer}`  | Hourly: removes kin's old temporary files (see Storage).                                                                                                                                                                                                |
+| `wipe-company.sh`                                  | As `kin`: dry-runs or wipes one leaving client company's data on the host after exact company-name confirmation, then prints and saves a secret-free receipt and operator checklist.                                                                    |
 
 ## A kin shell
 

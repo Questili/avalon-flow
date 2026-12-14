@@ -103,7 +103,7 @@ describe("pinned cards", () => {
       "task without date",
       { ...task, dueAt: null },
       "Check the cold room",
-      "Open",
+      "Not started",
       "normal",
       "task",
     ],

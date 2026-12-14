@@ -1,5 +1,5 @@
 import {
-  KinMailRuleClass,
+  KinMailRuleOfferedClass,
   type KinAgentId,
   type KinChatId,
   type KinMailRule,
@@ -42,8 +42,10 @@ export const kinMailRuleEditOffered = (
   where.connectionId !== undefined ||
   (where.mailboxes ?? []).some((one) => one.connectionId === rule.connectionId);
 
-export type KinMailRuleKind = typeof KinMailRuleClass.Type;
-export const KIN_MAIL_RULE_KINDS: ReadonlyArray<KinMailRuleKind> = KinMailRuleClass.literals;
+export type KinMailRuleKind = typeof KinMailRuleOfferedClass.Type;
+export const KIN_MAIL_RULE_KINDS: ReadonlyArray<KinMailRuleKind> = KinMailRuleOfferedClass.literals;
+const OFFERED_KINDS: ReadonlySet<string> = new Set(KIN_MAIL_RULE_KINDS);
+const isOfferedKind = (kind: string): kind is KinMailRuleKind => OFFERED_KINDS.has(kind);
 
 /** The host's own limits (`KinMailRuleMatch`, `KinMailRuleCreateInput`). */
 const MAX_SENDERS = 50;
@@ -110,7 +112,6 @@ export const KIN_MAIL_RULE_DRAFT = {
     reply_to_us: msg("Replies to mail we sent"),
     names_money: msg("Mail that names one of our invoices or quotes"),
     client: msg("Mail from a known contact"),
-    known_biller: msg("Mail from a sender whose bill was filed before"),
     automated_notice: msg("Automated notices"),
     automated_file: msg("Automated mail with a file"),
     automated: msg("Newsletters and other automated mail"),
@@ -162,7 +163,7 @@ export const kinMailRuleDraftOf = (rule: KinMailRule): KinMailRuleDraft => ({
   from: (rule.match?.from ?? []).map((one) => one.address ?? one.domain).join(", "),
   subjectHas: (rule.match?.subjectHas ?? []).join("\n"),
   withFile: rule.match?.withFile === true,
-  kinds: rule.match?.classes ?? [],
+  kinds: (rule.match?.classes ?? []).filter(isOfferedKind),
   what: rule.what,
 });
 
@@ -236,6 +237,7 @@ export function kinMailRuleDraftCheck(
 
   if (Object.keys(problems).length > 0 || draft.connectionId === null)
     return { ok: false, problems };
+  const classes = KIN_MAIL_RULE_KINDS.filter((kind) => draft.kinds.includes(kind));
   return {
     ok: true,
     input: {
@@ -246,10 +248,7 @@ export function kinMailRuleDraftCheck(
         from,
         subjectHas,
         withFile: draft.withFile ? true : null,
-        classes:
-          draft.kinds.length === 0
-            ? null
-            : KIN_MAIL_RULE_KINDS.filter((kind) => draft.kinds.includes(kind)),
+        classes: classes.length === 0 ? null : classes,
       },
       what,
     },

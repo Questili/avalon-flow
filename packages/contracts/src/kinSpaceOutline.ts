@@ -97,7 +97,7 @@ export function kinSpaceOutline(view: KinSpaceView, now: number, shared = false)
   const names = new Map(view.people.map((one) => [one.id, one.name]));
   const context = { me: view.me, now, zone: view.zone };
   const lines = [
-    `${view.body.name} · rev ${view.rev} · ${shared ? "the team layout" : view.from === "mine" ? "their own layout" : "the starter layout"}${view.body.dock === false ? " · left out of the dock" : ""}`,
+    `${view.body.name} · rev ${view.rev} · ${shared || (view.from === "starter" && view.team?.shown) ? "the team layout" : view.from === "mine" ? "their own layout" : "the starter layout"}${view.body.dock === false ? " · left out of the dock" : ""}`,
   ];
   const parts: Array<KinSpaceOutlinePart> = [];
   const warnings: Array<string> = [];

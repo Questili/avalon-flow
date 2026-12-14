@@ -70,7 +70,15 @@ const step = (
   token: string,
   effect: PendingAction,
   who: { readonly personId?: KinPersonId } = {},
-) => runWork({ orgId, personId: who.personId ?? rhea, agentId: chief, token, effect });
+) =>
+  runWork({
+    orgId,
+    personId: who.personId ?? rhea,
+    agentId: chief,
+    token,
+    effect,
+    processId: "invented-flow",
+  });
 
 const refusal = <A, E extends { readonly _tag: string }, R>(effect: Effect.Effect<A, E, R>) =>
   Effect.flip(effect).pipe(

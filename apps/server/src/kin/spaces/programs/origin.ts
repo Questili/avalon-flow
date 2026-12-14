@@ -7,7 +7,6 @@ import * as SqlClient from "effect/sql/SqlClient";
 import { KIN_OWNER_LEVEL } from "../../work/teamView.ts";
 import { KIN_SPACE_PRESETS } from "../presets.ts";
 import { spaceHomeOpenTo } from "../spaceOpen.ts";
-import { escape } from "./describe.ts";
 import { decode, saved, type Saved } from "./store.ts";
 import { parseWorkflowOrigin } from "./work.ts";
 
@@ -113,7 +112,7 @@ export const taskWorkflowOrigin = Effect.fn("SpaceProcesses.taskWorkflowOrigin")
   if (def === null) return { openable: false as const };
   return {
     openable: true as const,
-    name: escape(def.name, '"'),
+    name: def.name,
     space: parsed.spaceId,
     spaceName,
     status: row.status,
