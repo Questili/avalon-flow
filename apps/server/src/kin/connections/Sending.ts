@@ -35,6 +35,8 @@ import { listDef, stateLabel } from "../work/registers.ts";
 import { seenBy } from "../work/teamView.ts";
 import { logTouch } from "../work/touches.ts";
 import { KinGatewayError } from "./McpGateway.ts";
+import { calendarTimes } from "./calendarTimes.ts";
+import { agendaZone } from "./MailTools.ts";
 import {
   hasOtherInvitees,
   isPrimaryAccount,
@@ -832,9 +834,7 @@ const prepareOne = Effect.fn("KinSending.prepareOne")(function* (input: {
     const end = optional(args, "end");
     if (title === null || start === null || end === null)
       return yield* refused(`${MAIL_TOOL.saveEvent} needs title, start and end.`);
-    if ([start, end].some((when) => Number.isNaN(Date.parse(when))))
-      return yield* refused("start and end are date-times such as 2026-11-20T15:00:00+05:30.");
-    if (Date.parse(end) <= Date.parse(start)) return yield* refused("end is after start.");
+    const times = yield* calendarTimes({ start, end, timeZone: args.timeZone });
     const invitees = strings(args.invitees);
     const bad = checkAddresses(invitees, "invitees");
     if (bad !== undefined) return yield* bad;
@@ -900,9 +900,7 @@ const prepareOne = Effect.fn("KinSending.prepareOne")(function* (input: {
         eventId,
         current,
         title,
-        start,
-        end,
-        timeZone: optional(args, "timeZone"),
+        ...times,
         location: optional(args, "location"),
         notes: optional(args, "notes"),
         invitees,
@@ -1062,22 +1060,24 @@ export const sameWords = (one: Email, other: Email) =>
 
 const OFFSET = /(?:z|[+-]\d{2}:?\d{2})$/i;
 /**
- * An event's times as a person reads them: in `zone` when the agent gave an offset; a wall-clock
- * time without one stands as written in the event's own zone, which then is named.
+ * Use the event's named zone when present, otherwise the owner's. A legacy card may
+ * still hold bare wall-clock fields; those display as written, never in the host zone.
  */
 const whenOf = (
   prepared: Pick<Extract<Prepared, { _tag: "event" }>, "start" | "end" | "timeZone">,
   clock: TextClock,
 ) => {
+  const named = agendaZone(prepared.timeZone ?? undefined);
   const read = (at: string) => {
     const offset = OFFSET.test(at);
-    const parsed = DateTime.make(offset ? at : `${at}Z`);
+    const timeZone = offset ? (named ?? clock.zone) : "UTC";
+    const parsed = DateTime.makeZoned(offset ? at : `${at}Z`, { timeZone });
     return Option.isNone(parsed)
       ? null
       : {
           ms: DateTime.toEpochMillis(parsed.value),
-          timeZone: offset ? clock.zone : "UTC",
-          offset,
+          timeZone,
+          offset: offset ? DateTime.zonedOffsetIso(parsed.value) : null,
         };
   };
   const start = read(prepared.start);
@@ -1086,11 +1086,18 @@ const whenOf = (
     return `${prepared.start} to ${prepared.end}${prepared.timeZone === null ? "" : ` (${prepared.timeZone})`}`;
   const day = (at: { ms: number; timeZone: string }) =>
     formatKinWhen(at.ms, "day", { zone: at.timeZone, locale: clock.locale });
-  const time = (at: { ms: number; timeZone: string }) =>
-    formatKinWhen(at.ms, "time", { zone: at.timeZone, locale: clock.locale });
-  const shownZone = start.offset ? null : prepared.timeZone;
+  // A repeated hour can otherwise read as ending before it starts.
+  const changes = start.offset !== end.offset;
+  const time = (at: typeof start) => {
+    const label = formatKinWhen(at.ms, "time", { zone: at.timeZone, locale: clock.locale });
+    return changes && at.offset ? `${label} UTC${at.offset}` : label;
+  };
   const ending = day(end) === day(start) ? time(end) : `${day(end)}, ${time(end)}`;
-  return `${day(start)}, ${time(start)} to ${ending}${shownZone === null ? "" : ` (${shownZone})`}`;
+  const zone =
+    named === null
+      ? ""
+      : ` (${named}${!changes && start.offset && named !== "UTC" ? `, UTC${start.offset}` : ""})`;
+  return `${day(start)}, ${time(start)} to ${ending}${zone}`;
 };
 const plainWhen = (...args: Parameters<typeof whenOf>) => `When: ${whenOf(...args)}`;
 const eventTarget = (prepared: Extract<Prepared, { _tag: "event" }>, clock: TextClock) => {
@@ -1132,7 +1139,7 @@ export const sendCard = (input: {
   readonly toolDescription?: string | null;
   readonly prepared: Prepared;
   readonly choices?: ReadonlyArray<FromChoice>;
-  /** The owner's zone, which an event's times are shown in, and the company's locale. */
+  /** The owner's zone for events with no named zone, and the company's locale. */
   readonly clock: TextClock;
 }): { readonly question: string; readonly detail: string; readonly send: KinSendCard } => {
   const card = cardOf(input);
@@ -1267,10 +1274,11 @@ const cardOf = (
   }
   if (prepared._tag === "event") {
     const target = eventTarget(prepared, input.clock);
+    const when = plainWhen(prepared, input.clock);
     const changing = prepared.current?.title ?? null;
     const body = [
       ...target,
-      plainWhen(prepared, input.clock),
+      when,
       ...(prepared.location === null ? [] : [`Where: ${prepared.location}`]),
       ...(prepared.notes === null ? [] : ["", prepared.notes]),
     ].join("\n");
@@ -1281,10 +1289,7 @@ const cardOf = (
           : changing === null
             ? "Change this event and tell the guests?"
             : `Change “${capText(changing, 80)}” and tell the guests?`,
-      detail: capText(
-        [...target, `Event: ${prepared.title}`, plainWhen(prepared, input.clock)].join("\n"),
-        2000,
-      ),
+      detail: capText([...target, `Event: ${prepared.title}`, when].join("\n"), 2000),
       send: {
         service: input.mail?.calendarService ?? input.service,
         action: "event",
@@ -1483,7 +1488,11 @@ export const sendMail = Effect.fn("KinSending.sendMail")(function* (
     request: Effect.Effect<A, E>,
   ) => Effect.Effect<A, E | KinChatError | SqlError.SqlError>,
 ) {
-  if (prepared._tag === "event") return yield* handOff(provider.saveEvent(http, token, prepared));
+  if (prepared._tag === "event") {
+    // Older stored approvals may predate offset normalization. Check before hand-off.
+    const times = yield* calendarTimes(prepared);
+    return yield* handOff(provider.saveEvent(http, token, { ...prepared, ...times }));
+  }
   if (prepared._tag === "eventDelete") {
     const event = yield* provider.calendarEvent(
       http,

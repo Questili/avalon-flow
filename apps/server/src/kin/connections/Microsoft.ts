@@ -29,6 +29,7 @@ import {
   type OutgoingMail,
 } from "./MailProvider.ts";
 import { htmlToText } from "./MailText.ts";
+import { calendarTimes } from "./calendarTimes.ts";
 import { KinGatewayError } from "./McpGateway.ts";
 import {
   agendaPages,
@@ -1187,7 +1188,7 @@ const sendMessage = Effect.fn("KinMicrosoft.sendMessage")(function* (
 
 /** Times go as the exact instant in UTC, so no zone name needs translating for Outlook. */
 const utc = (when: string) => ({
-  dateTime: iso(Date.parse(when)).replace(/(\.\d+)?Z$/, ""),
+  dateTime: iso(Date.parse(when)).replace(/(?:\.000)?Z$/, ""),
   timeZone: "UTC",
 });
 
@@ -1201,10 +1202,11 @@ const saveEvent = Effect.fn("KinMicrosoft.saveEvent")(function* (
   event: MailEvent,
 ) {
   const base = calendarBase(event.calendarId);
+  const times = yield* calendarTimes(event);
   const body = {
     subject: event.title,
-    start: utc(event.start),
-    end: utc(event.end),
+    start: utc(times.start),
+    end: utc(times.end),
     ...(event.location === null ? {} : { location: { displayName: event.location } }),
     ...(event.notes === null ? {} : { body: { contentType: "text", content: event.notes } }),
     ...(event.solo

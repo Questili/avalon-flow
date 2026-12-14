@@ -2660,7 +2660,7 @@ const make = Effect.gen(function* () {
       },
       {
         wake: false,
-        repeat,
+        repeat: next.repeat,
         authors: { title: row.titleBy, notes: row.notesBy },
         kept: keptNext,
       },
@@ -3665,37 +3665,32 @@ const make = Effect.gen(function* () {
         }
         if (patch.dateAllDay !== undefined && (patch.dateAllDay ? 1 : 0) !== row.dateAllDay)
           set("date_all_day", patch.dateAllDay ? 1 : 0);
-        if (patch.repeat !== undefined) {
-          const was = repeatOf(row.repeatJson)?.rule ?? null;
-          if (shownRepeat(was) !== shownRepeat(patch.repeat)) {
-            const stored =
-              patch.repeat === null
-                ? null
-                : yield* storedRepeat(
-                    orgId,
-                    patch.repeat,
-                    patch.dueAt === undefined ? row.dueAt : patch.dueAt,
-                    patch.dateAt === undefined ? row.dateAt : patch.dateAt,
-                  );
-            changes.push({
-              field: "repeat",
-              from: shownRepeat(was),
-              to: shownRepeat(patch.repeat),
-            });
-            set("repeat_json", stored === null ? null : yield* encodeRepeat(stored));
+        if (patch.repeat !== undefined || patch.dateAt !== undefined || patch.dueAt !== undefined) {
+          const previous = repeatOf(row.repeatJson);
+          const was = previous?.rule ?? null;
+          const rule = patch.repeat === undefined ? was : patch.repeat;
+          const changed = shownRepeat(was) !== shownRepeat(rule);
+          const dueAt = patch.dueAt === undefined ? row.dueAt : patch.dueAt;
+          const dateAt = patch.dateAt === undefined ? row.dateAt : patch.dateAt;
+          if (changed) {
+            changes.push({ field: "repeat", from: shownRepeat(was), to: shownRepeat(rule) });
           }
-        } else if (
-          (patch.dueAt !== undefined || patch.dateAt !== undefined) &&
-          repeatOf(row.repeatJson) !== undefined
-        ) {
-          // Moved dates move the days of the month later occurrences keep.
-          const stored = yield* storedRepeat(
-            orgId,
-            repeatOf(row.repeatJson)!.rule,
-            patch.dueAt === undefined ? row.dueAt : patch.dueAt,
-            patch.dateAt === undefined ? row.dateAt : patch.dateAt,
-          );
-          set("repeat_json", yield* encodeRepeat(stored));
+          if (rule === null) {
+            if (changed) set("repeat_json", null);
+          } else if (changed || dueAt !== row.dueAt || dateAt !== row.dateAt) {
+            const stored = yield* storedRepeat(orgId, rule, dueAt, dateAt);
+            // Moving one date must not reset the other one's clamped day or skipped hour.
+            const next = {
+              ...stored,
+              ...(!changed && previous && dueAt === row.dueAt
+                ? { dueDay: previous.dueDay, dueClock: previous.dueClock }
+                : {}),
+              ...(!changed && previous && dateAt === row.dateAt
+                ? { dateDay: previous.dateDay, dateClock: previous.dateClock }
+                : {}),
+            };
+            set("repeat_json", yield* encodeRepeat(next));
+          }
         }
         const storedSteps = stepsOf(row);
         const ticked = patch.tick === undefined ? undefined : storedSteps[patch.tick.index];

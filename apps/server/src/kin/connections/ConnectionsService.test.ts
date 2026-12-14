@@ -3587,6 +3587,45 @@ describe("KinConnections sending", () => {
     ),
   );
 
+  it.effect("asks about clock changes before review and sends the exact time confirmed", () =>
+    withGoogle((vendor, cards) =>
+      Effect.gen(function* () {
+        yield* connectGoogle(vendor);
+        const save = (start: string, end: string) =>
+          sendCall("calendar_save_event", {
+            title: "Studio check-in",
+            start,
+            end,
+            timeZone: "America/New_York",
+            invitees: ["ana@client.example"],
+          });
+        for (const [start, end, reason] of [
+          ["2026-03-08T02:30:00", "2026-03-08T04:00:00", "does not exist"],
+          ["2026-11-01T00:30:00", "2026-11-01T01:30:00", "occurs twice"],
+        ] as const) {
+          const error = yield* save(start, end).pipe(Effect.flip);
+          assert.include(error.message, reason);
+          assert.include(error.message, "Ask the person in one line");
+          assert.notInclude(error.message, "\n");
+        }
+        assert.lengthOf(cards, 0);
+        assert.lengthOf(vendor.vendor.sent, 0);
+
+        yield* save("2026-11-20T15:00:00", "2026-11-20T16:00:00");
+        assert.lengthOf(cards, 1);
+        assert.include(cards[0]!.send!.body, "America/New_York, UTC-05:00");
+        const booked = yield* answer(cards[0]!.widgetId, ownerId, true);
+        yield* (yield* KinConnections).sendAsk(orgId, booked!.askId);
+        assert.lengthOf(vendor.vendor.sent, 1);
+        const body = vendor.vendor.sent[0]!.json;
+        assert.deepStrictEqual(Predicate.hasProperty(body, "start") ? body.start : null, {
+          dateTime: "2026-11-20T15:00:00.000-05:00",
+          timeZone: "America/New_York",
+        });
+      }),
+    ),
+  );
+
   it.effect(
     "refuses a changed invoice with a fresh card, replies in a thread, and books events",
     () =>
