@@ -16386,5 +16386,37 @@
   "2a25d4c2e2692f29": "Ouvrir la page d’aide",
   "2964c187d48cd6e9": "Impossible de copier les détails. Autorisez cette app à utiliser le presse-papiers, puis copiez-les de nouveau.",
   "236089fd38075728": "Cette règle ne peut pas s'exécuter",
-  "c36edd4ab93edc3a": "Modifiez cette règle pour choisir une autre condition, ou supprimez-la."
+  "c36edd4ab93edc3a": "Modifiez cette règle pour choisir une autre condition, ou supprimez-la.",
+  "1551d30392707c7d": "Envoyer dans un chat",
+  "9ef570d6b4f339e5": "Envoyer dans un chat",
+  "edbcc263f35d904f": "Envoyer une copie",
+  "93b9f19e5e88cc30": "Retour",
+  "7fdf6e8823fd9cb5": "Aucun chat où vous pouvez envoyer.",
+  "ec282657072eb710": "Chargement des chats…",
+  "f4c20184f4cb2163": "Ce fichier ne peut pas être envoyé dans un chat.",
+  "4618fa75cdf93ed2": [
+    ["name"],
+    " dépasse ",
+    ["max"],
+    ", le maximum qu'accepte un chat ; il n'a donc pas été ajouté."
+  ],
+  "25a250c20671c614": [
+    "Seuls les propriétaires peuvent ouvrir ce fichier. L'envoyer donne une copie aux personnes de ",
+    ["chat"],
+    "."
+  ],
+  "3c57ec7a9206f2a4": "Les personnes du chat choisi reçoivent une copie. Elle attend dans la zone de message jusqu'à ce que vous appuyiez sur Envoyer.",
+  "abeabbef3e1e79ec": "Impossible de charger vos chats",
+  "a479ed164275778d": "Le message de ce chat contient déjà le maximum de fichiers. Envoyez-en ou retirez-en d'abord.",
+  "385396fca0f2640a": [
+    [
+      "count",
+      "plural",
+      {
+        "one": [["count"], " personne de ", ["chat"], " ne peut pas ouvrir ce fichier."],
+        "other": [["count"], " personnes de ", ["chat"], " ne peuvent pas ouvrir ce fichier."]
+      }
+    ],
+    " L'envoyer leur en donne une copie."
+  ]
 }

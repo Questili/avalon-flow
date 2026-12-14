@@ -25526,5 +25526,37 @@
   "2a1bb6d6e945a5e9": "Copiar detalhes",
   "2964c187d48cd6e9": "Não foi possível copiar os detalhes. Permita que este app use a área de transferência e copie de novo.",
   "236089fd38075728": "Esta regra não pode ser executada",
-  "c36edd4ab93edc3a": "Edite esta regra para escolher outra condição ou remova-a."
+  "c36edd4ab93edc3a": "Edite esta regra para escolher outra condição ou remova-a.",
+  "1551d30392707c7d": "Enviar para um chat",
+  "9ef570d6b4f339e5": "Enviar para um chat",
+  "edbcc263f35d904f": "Enviar uma cópia",
+  "93b9f19e5e88cc30": "Voltar",
+  "7fdf6e8823fd9cb5": "Nenhum chat para onde você possa enviar.",
+  "ec282657072eb710": "Carregando chats…",
+  "f4c20184f4cb2163": "Este arquivo não pode ser enviado para um chat.",
+  "4618fa75cdf93ed2": [
+    ["name"],
+    " é maior que ",
+    ["max"],
+    ", o máximo que um chat aceita, então não foi adicionado."
+  ],
+  "25a250c20671c614": [
+    "Só os proprietários podem abrir este arquivo. Enviá-lo dá uma cópia às pessoas em ",
+    ["chat"],
+    "."
+  ],
+  "3c57ec7a9206f2a4": "As pessoas do chat que você escolher recebem uma cópia. Ela fica na caixa de mensagem até você tocar em Enviar.",
+  "abeabbef3e1e79ec": "Não foi possível carregar seus chats",
+  "a479ed164275778d": "A mensagem desse chat já tem o máximo de arquivos. Envie ou remova alguns primeiro.",
+  "385396fca0f2640a": [
+    [
+      "count",
+      "plural",
+      {
+        "one": [["count"], " pessoa em ", ["chat"], " não pode abrir este arquivo."],
+        "other": [["count"], " pessoas em ", ["chat"], " não podem abrir este arquivo."]
+      }
+    ],
+    " Enviá-lo dá uma cópia a elas."
+  ]
 }

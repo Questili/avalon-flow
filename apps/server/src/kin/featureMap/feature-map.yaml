@@ -1343,6 +1343,20 @@ features:
     tools: [list_define]
     proof: [apps/web/src/kin/KinListsPage.browser.test.tsx]
 
+  - id: file-send-to-chat
+    name: Send a copy of a file to a chat, waiting in its message box until it is sent
+    tab: files
+    web: [files, menu:Send to chat, dialog:Send to a chat]
+    roles: { owner: web, co_owner: web, lead: web, member: web }
+    note: >-
+      Lists the chats the person can post in. Before anything is read, kin.files.reach says how
+      many people in the picked chat can't open the original; when any can't, one line asks first
+      (an older host falls back to asking for an owners-only file). Who may open the original does
+      not change, and nothing is posted until the person presses Send.
+    proof:
+      - packages/client-runtime/src/kin/kinFileSend.test.ts
+      - apps/web/src/kin/KinComposerAttachments.browser.test.tsx
+
   - id: doc
     name: Read and write a doc
     tab: files
@@ -2367,5 +2381,4 @@ unlisted:
   "phone:KinFileName": Files' New folder and Rename sheet on the phone, listed with "web:files".
   "phone:KinFileMove": Files' Move and Make a copy sheet on the phone, listed with "web:files".
   "rpc:kin.files.chips": Served on every host; the web and phone Files screens don't use it yet.
-  "rpc:kin.files.reach": Served on every host; the web and phone Files screens don't use it yet.
   "rpc:kin.files.check": Served on every host; the web and phone Files screens don't use it yet.
