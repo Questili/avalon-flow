@@ -2,6 +2,8 @@ import {
   AuthKinChatScope,
   EnvironmentId,
   KinChatError,
+  type KinDealMoveInput,
+  type KinSpaceShapeInput,
   KIN_CHAT_PROMISE_BATCH,
   KinMessageId,
   type KinChatPromisesInput,
@@ -79,7 +81,11 @@ const connected: SupervisorConnectionState = {
 };
 
 /** A host that answers the named Kin methods and records every call; the rest never answer. */
-const fakeHost = Effect.fn("TestKinHost.make")(function* (answers: Answers) {
+const fakeHost = Effect.fn("TestKinHost.make")(function* (
+  answers: Answers,
+  environmentId = env,
+  other?: EnvironmentSupervisor.EnvironmentSupervisor["Service"],
+) {
   const calls: Array<{ readonly tag: string; readonly input: unknown }> = [];
   const client = new Proxy({} as WsRpcProtocolClient, {
     get: (_target, tag: string) => (input: never) => {
@@ -100,7 +106,7 @@ const fakeHost = Effect.fn("TestKinHost.make")(function* (answers: Answers) {
   const supervisorSession = yield* SubscriptionRef.make(Option.some(session()));
   const supervisor = EnvironmentSupervisor.EnvironmentSupervisor.of({
     target: new PrimaryConnectionTarget({
-      environmentId: env,
+      environmentId,
       label: "Ambermill host",
       httpBaseUrl: "https://host.example.test",
       wsBaseUrl: "wss://host.example.test",
@@ -112,12 +118,13 @@ const fakeHost = Effect.fn("TestKinHost.make")(function* (answers: Answers) {
     disconnect: Effect.void,
     retryNow: Effect.void,
   } satisfies EnvironmentSupervisor.EnvironmentSupervisor["Service"]);
+  const route = (id: EnvironmentId) => (other?.target.environmentId === id ? other : supervisor);
   const registryService = {
-    run: (_id: EnvironmentId, effect: Effect.Effect<unknown, HostRefused, never>) =>
-      Effect.provideService(effect, EnvironmentSupervisor.EnvironmentSupervisor, supervisor),
-    followStream: (_id: EnvironmentId, stream: Stream.Stream<unknown, HostRefused, never>) =>
-      Stream.provideService(stream, EnvironmentSupervisor.EnvironmentSupervisor, supervisor),
-    stateChanges: () => SubscriptionRef.changes(supervisor.state),
+    run: (id: EnvironmentId, effect: Effect.Effect<unknown, HostRefused, never>) =>
+      Effect.provideService(effect, EnvironmentSupervisor.EnvironmentSupervisor, route(id)),
+    followStream: (id: EnvironmentId, stream: Stream.Stream<unknown, HostRefused, never>) =>
+      Stream.provideService(stream, EnvironmentSupervisor.EnvironmentSupervisor, route(id)),
+    stateChanges: (id: EnvironmentId) => SubscriptionRef.changes(route(id).state),
   } as unknown as EnvironmentRegistry.EnvironmentRegistry["Service"];
   const runtime = Atom.runtime(
     Layer.succeed(EnvironmentRegistry.EnvironmentRegistry, registryService),
@@ -125,14 +132,15 @@ const fakeHost = Effect.fn("TestKinHost.make")(function* (answers: Answers) {
   /** The socket dropped and came back: a new session on the same host. */
   const reconnect = SubscriptionRef.set(supervisorSession, Option.some(session()));
   const count = (tag: string) => calls.filter((call) => call.tag === tag).length;
-  return { runtime, calls, count, reconnect };
+  return { runtime, calls, count, reconnect, supervisor };
 });
 
 const setup = Effect.fn("TestKinHost.setup")(function* (
   answers: Answers,
   platform?: KinClientPlatform<never>,
+  other?: EnvironmentSupervisor.EnvironmentSupervisor["Service"],
 ) {
-  const host = yield* fakeHost(answers);
+  const host = yield* fakeHost(answers, env, other);
   const registry = AtomRegistry.make();
   yield* Effect.addFinalizer(() => Effect.sync(() => registry.dispose()));
   return { ...host, registry, ...makeKinClient(host.runtime, registry, platform) };
@@ -258,6 +266,151 @@ describe("makeKinClient", () => {
         expect(Exit.isFailure(yield* settled(registry, choice()))).toBe(true);
       }),
     ),
+  );
+
+  it.effect(
+    "isolates simultaneous moves by host and intent through the next edit and both deal caches",
+    () =>
+      Effect.scoped(
+        Effect.gen(function* () {
+          const otherEnv = EnvironmentId.make("other-host");
+          const key = KinRecordKey.make("DL-1");
+          const gate = yield* Deferred.make<void>();
+          const started = yield* Deferred.make<void>();
+          const answers = (title: string) => {
+            let deal = { key, title, stage: "new", rev: 1 };
+            return {
+              "kin.work.deal": () => Effect.succeed({ deal, seq: deal.rev }),
+              "kin.work.moveDeal": (input: KinDealMoveInput) =>
+                Effect.gen(function* () {
+                  yield* Deferred.succeed(started, undefined);
+                  yield* Deferred.await(gate);
+                  if (input.rev !== deal.rev)
+                    return yield* new KinChatError({ reason: "conflict", message: "Out of date." });
+                  deal = {
+                    ...deal,
+                    stage: input.to._tag === "stage" ? input.to.stage : input.to._tag,
+                    rev: deal.rev + 1,
+                  };
+                  return { deal };
+                }),
+            };
+          };
+          const other = yield* fakeHost(answers("Cedar"), otherEnv);
+          const { kinClient, registry, count } = yield* setup(
+            answers("River"),
+            undefined,
+            other.supervisor,
+          );
+          const page = (environmentId: EnvironmentId) =>
+            kinClient.workDeal({ environmentId, input: { orgId: org, key } });
+          const river = page(env);
+          const cedar = page(otherEnv);
+          yield* settled(registry, river);
+          yield* settled(registry, cedar);
+          const move = (environmentId: EnvironmentId, to: KinDealMoveInput["to"], rev = 1) =>
+            kinClient.workDealMove.run(registry, {
+              environmentId,
+              input: { orgId: org, key, rev, to },
+            });
+          const start = (environmentId: EnvironmentId, to: KinDealMoveInput["to"]) =>
+            Effect.forkChild(Effect.exit(move(environmentId, to)), { startImmediately: true });
+          const first = yield* start(env, { _tag: "stage", stage: "quote" });
+          yield* Deferred.await(started);
+          const second = yield* start(otherEnv, { _tag: "stage", stage: "talks" });
+          const different = yield* start(env, { _tag: "won" });
+          const repeated = yield* start(env, { _tag: "stage", stage: "quote" });
+          yield* Deferred.succeed(gate, undefined);
+          const moved = yield* Fiber.join(first);
+          expect(moved).toMatchObject({ value: { deal: { title: "River", stage: "quote" } } });
+          expect(yield* Fiber.join(second)).toMatchObject({
+            value: { deal: { title: "Cedar", stage: "talks" } },
+          });
+          const rejected = yield* Fiber.join(different);
+          expect(Exit.isFailure(rejected) && Cause.squash(rejected.cause)).toMatchObject({
+            reason: "conflict",
+          });
+          expect(yield* Fiber.join(repeated)).toEqual(moved);
+          expect(count("kin.work.moveDeal")).toBe(1);
+          expect(other.count("kin.work.moveDeal")).toBe(1);
+          registry.refresh(river);
+          registry.refresh(cedar);
+          const a = yield* AtomRegistry.getResult(registry, river, { suspendOnWaiting: true });
+          const b = yield* AtomRegistry.getResult(registry, cedar, { suspendOnWaiting: true });
+          expect(a.deal).toMatchObject({ title: "River", stage: "quote", rev: 2 });
+          expect(b.deal).toMatchObject({ title: "Cedar", stage: "talks", rev: 2 });
+          // A stale write still reaches the right host, and its refusal releases the lane too.
+          const stale = yield* Effect.exit(move(otherEnv, { _tag: "won" }));
+          expect(Exit.isFailure(stale) && Cause.squash(stale.cause)).toMatchObject({
+            reason: "conflict",
+            message: "Out of date.",
+          });
+          expect((yield* move(otherEnv, { _tag: "won" }, b.deal.rev)).deal).toMatchObject({
+            title: "Cedar",
+            stage: "won",
+            rev: 3,
+          });
+          registry.refresh(cedar);
+          expect(
+            (yield* AtomRegistry.getResult(registry, cedar, { suspendOnWaiting: true })).deal.rev,
+          ).toBe(3);
+          expect((yield* AtomRegistry.getResult(registry, river)).deal).toEqual(a.deal);
+          expect(count("kin.work.moveDeal")).toBe(1);
+        }),
+      ),
+  );
+
+  it.effect(
+    "never reports a different workflow action or layout edit as saved in an active Space",
+    () =>
+      Effect.scoped(
+        Effect.gen(function* () {
+          const gate = yield* Deferred.make<void>();
+          const started = yield* Deferred.make<void>();
+          const { kinClient, registry, count } = yield* setup({
+            "kin.spaces.shape": () =>
+              Deferred.succeed(started, undefined).pipe(
+                Effect.andThen(Deferred.await(gate)),
+                Effect.as({ ok: true, rev: 8 }),
+              ),
+          });
+          const shape = (input: KinSpaceShapeInput) =>
+            Effect.forkChild(
+              Effect.exit(kinClient.spaceShape.run(registry, { environmentId: env, input })),
+              { startImmediately: true },
+            );
+          const base = { orgId: org, space: "tasks", rev: 7 };
+          const action = {
+            id: "check-task",
+            rev: 1,
+            requestId: "request-1",
+            action: "activate",
+          } as const;
+          const first = yield* shape({ ...base, processAction: action });
+          yield* Deferred.await(started);
+          const abandoned = yield* shape({ ...base, processAction: action });
+          yield* Fiber.interrupt(abandoned);
+          // The original caller still owns the lane after a second screen stops waiting.
+          const pause = yield* shape({ ...base, processAction: { ...action, action: "pause" } });
+          const review = yield* shape({
+            ...base,
+            processAction: { ...action, action: "approve", run: "run-1" },
+          });
+          const undo = yield* shape({ ...base, undo: true });
+          const duplicate = yield* shape({ processAction: { ...action }, ...base });
+          yield* Deferred.succeed(gate, undefined);
+          const activated = yield* Fiber.join(first);
+          expect(activated).toEqual(Exit.succeed({ ok: true, rev: 8 }));
+          expect(yield* Fiber.join(duplicate)).toEqual(activated);
+          for (const other of [pause, review, undo]) {
+            const rejected = yield* Fiber.join(other);
+            expect(Exit.isFailure(rejected) && Cause.squash(rejected.cause)).toMatchObject({
+              reason: "conflict",
+            });
+          }
+          expect(count("kin.spaces.shape")).toBe(1);
+        }),
+      ),
   );
 
   it.effect("creates one agent per org and name in flight, whatever the domain says", () =>
