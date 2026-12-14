@@ -193,13 +193,13 @@ The AI sign-ins live on the host, not on the device, so they keep working.
 ### Onto a brand-new server
 
 1. Do only the [install step](#install) on the new server, installing the commit the old host ran (its `commit=` in `fleet-health.sh`). Attach the backup volume, or copy the chosen `kin-<date>` folder to a private place on it.
-2. Run [`restore.sh`](../../ops/kin/host/restore.sh) with `--replace-existing` (since `install.sh` created an empty company, `--replace-existing` moves it aside into `~/.t3/before-restore-…/previous/` without deleting it; see [restore.md](../../ops/kin/host/restore.md)):
+2. Run [`restore.sh`](../../ops/kin/host/restore.sh) with `--replace-existing --different-company` (since `install.sh` created an empty company with its own `environment-id`, these flags move it aside into `~/.t3/before-restore-…/previous/` without deleting it; see [restore.md](../../ops/kin/host/restore.md)):
 
    ```bash
-   sudo -iu kin ./t3code/ops/kin/host/restore.sh /mnt/backup/kin/kin-<date> --replace-existing
+   sudo -iu kin ./t3code/ops/kin/host/restore.sh /mnt/backup/kin/kin-<date> --replace-existing --different-company
    ```
 
-   Expect `restore.sh`'s final `health.sh` check to exit non-zero until steps 3–5 below are finished (`backup`, `account`, and for public hosts `public`).
+   Expect `restore.sh` to print `Restore succeeded. Health says: ...` and exit `3` until steps 3–5 below are finished (`backup`, `account`, and for public hosts `public`). Remove `~/.t3/before-restore-*` once step 6 checks out.
 
 3. Put back what the backup doesn't hold: `backup.env` (then run the first backup as on day one), the push key file, Litestream's files if used. If the restored `service.env` sets `T3CODE_PORT`, rerun `sudo /root/kin-ops/ops/kin/host/setup.sh`.
 4. For a public host, point DNS at the new server and rerun [Remote access](#remote-access) there with the same name. The backup restores `KIN_PUBLIC_URL`, not the proxy or certificate. For a private host, set up Tailscale again.

@@ -9,9 +9,13 @@ import { describe, expect, it } from "vite-plus/test";
 const BACKUP_SCRIPT = NodePath.resolve(import.meta.dirname, "../ops/kin/host/backup.sh");
 const RESTORE_SCRIPT = NodePath.resolve(import.meta.dirname, "../ops/kin/host/restore.sh");
 
-// Stubs for backup.sh's mount/passwd lookups so it runs against a throwaway $HOME.
+// Stubs for backup.sh and restore.sh passwd/mount lookups against a throwaway $HOME.
 const BACKUP_STUBS = {
-  getent: `#!/bin/sh\necho "$(id -un):x:0:0::$FAKE_HOME:/bin/sh"\n`,
+  getent: String.raw`#!/bin/sh
+user="$2"
+[ -n "$user" ] || user=kin
+echo "$user:x:1000:1000::$FAKE_HOME:/bin/sh"
+`,
   findmnt: String.raw`#!/bin/sh
 for last; do :; done
 case "$*" in
@@ -22,15 +26,28 @@ esac
 };
 
 // Shared bash setup: creates a small realistic Avalon Flow state (DB row, attachment, Files blob,
-// memory blob, secret file, environment-id, service.env), runs the real backup.sh, and prepares
-// injectable stubs for systemctl, id, curl, sleep, and health_main.
+// memory blob, secret file, UUID environment-id, service.env, installed build migration heads),
+// runs the real backup.sh, and prepares injectable stubs for systemctl, id, curl, sleep, health.
 const HARNESS = String.raw`
 set -euo pipefail
 mkdir -p "$HOME/.t3/userdata/attachments" "$HOME/.t3/userdata/secrets" "$HOME/backup"
 chmod 700 "$HOME/.t3/userdata" "$HOME/.t3/userdata/secrets"
 
+# Installed build at ~/kin-current with migration heads 80/K294.
+BUILD_DIR="$HOME/kin-builds/current"
+mkdir -p "$BUILD_DIR/apps/server/dist" \
+  "$BUILD_DIR/apps/server/src/persistence/Migrations" \
+  "$BUILD_DIR/apps/server/src/kin/persistence/migrations"
+touch "$BUILD_DIR/apps/server/dist/bin.mjs" \
+  "$BUILD_DIR/apps/server/src/persistence/Migrations/080_Last.ts" \
+  "$BUILD_DIR/apps/server/src/kin/persistence/migrations/K294_UnifiedStorage.ts"
+ln -sfn "$BUILD_DIR" "$HOME/kin-current"
+
+ENV_ID_A='11111111-1111-4111-8111-111111111111'
+ENV_ID_B='22222222-2222-4222-8222-222222222222'
+
 DB="$HOME/.t3/userdata/statev2.sqlite"
-printf 'env-restore-test-0001\n' >"$HOME/.t3/userdata/environment-id"
+printf '%s\n' "$ENV_ID_A" >"$HOME/.t3/userdata/environment-id"
 chmod 600 "$HOME/.t3/userdata/environment-id"
 
 printf 'PDF-FAKE-ATTACHMENT-BYTES-0123456789\n' >"$HOME/.t3/userdata/attachments/att-test-1.pdf"
@@ -90,12 +107,20 @@ BEFORE_DB_DUMP="$(sqlite3 -readonly "$DB" .dump)"
 
 # Load restore.sh and stub host services like kin-update.test.ts.
 source "$RESTORE_SCRIPT"
+SPACE_HEADROOM=0
+FAKE_UID=1000
+FAKE_UNAME=kin
 SERVER_STOPPED=0
 LITESTREAM_STATE=inactive
 LITESTREAM_ENABLED=0
+LITESTREAM_STOP_FAIL=0
 HEALTH_EXIT=0
 SERVER_ANSWERS=1
-id() { if [ "$#" -gt 0 ] && [ "$1" = -un ]; then echo kin; else command id "$@"; fi; }
+id() {
+  if [ "$#" -gt 0 ] && [ "$1" = -un ]; then echo "$FAKE_UNAME"
+  elif [ "$#" -gt 0 ] && [ "$1" = -u ]; then echo "$FAKE_UID"
+  else command id "$@"; fi
+}
 sleep() { :; }
 curl() { [ "$SERVER_ANSWERS" = 1 ]; }
 systemctl() {
@@ -110,7 +135,9 @@ systemctl() {
     *"--user cat kin-litestream"*) [ "$LITESTREAM_STATE" != inactive ] || [ "$LITESTREAM_ENABLED" = 1 ] ;;
     *"is-active --quiet kin-litestream"*) [ "$LITESTREAM_STATE" = active ] ;;
     *"is-enabled --quiet kin-litestream"*) [ "$LITESTREAM_ENABLED" = 1 ] ;;
-    *"stop kin-litestream"*) LITESTREAM_STATE=inactive ;;
+    *"stop kin-litestream"*)
+      if [ "$LITESTREAM_STOP_FAIL" = 1 ]; then return 1; fi
+      LITESTREAM_STATE=inactive ;;
     *"start kin-litestream"*) LITESTREAM_STATE=active ;;
     *"reset-failed"*) : ;;
   esac
@@ -120,7 +147,7 @@ restore_run_health() {
   if [ "$HEALTH_EXIT" -eq 0 ]; then
     echo "OK service: active, no restarts"
   else
-    echo "FAIL port: server did not answer"
+    echo "FAIL backup: no backup; verify nightly backup.env and run systemctl --user start kin-backup"
   fi
   return "$HEALTH_EXIT"
 }
@@ -157,7 +184,7 @@ function onFakeHost(program: string) {
 }
 
 describe("kin restore.sh", () => {
-  // The host is Linux: backup.sh and restore.sh use GNU tar, stat, sha256sum and date.
+  // The host is Linux: backup.sh and restore.sh use GNU tar, stat, sha256sum, mv -T and flock.
   it.skipIf(HostProcess.Platform.defaultValue() !== "linux")(
     "restores database, attachment, Files blob, memory blob, secrets, environment-id and service.env byte-for-byte with strict modes",
     () => {
@@ -181,6 +208,7 @@ echo "mode_mem_blob=$(stat -c '%a' "$HOME/.t3/userdata/kin/blobs/$MEM_SHARD/$MEM
 echo "mode_service_env=$(stat -c '%a' "$HOME/.t3/service.env")"
 LEAKED_PERMS="$(find "$HOME/.t3/userdata" "$HOME/.t3/service.env" -perm /077 | wc -l)"
 echo "leaked_perms=$LEAKED_PERMS"
+echo "stage_leftovers=$(ls -1d "$HOME/.t3"/.restore-stage.* 2>/dev/null | wc -l)"
 echo "calls=$(tr '\n' '|' <"$HOME/calls")"
 `);
       expect(status, said).toBe(0);
@@ -198,6 +226,7 @@ echo "calls=$(tr '\n' '|' <"$HOME/calls")"
       expect(out, said).toContain("mode_mem_blob=600");
       expect(out, said).toContain("mode_service_env=600");
       expect(out, said).toContain("leaked_perms=0");
+      expect(out, said).toContain("stage_leftovers=0");
       // Never print secret values anywhere in restore output or stderr.
       expect(stdout + said).not.toContain("INVENTED_CONN_SECRET_DO_NOT_LEAK");
       expect(stdout + said).not.toContain("INVENTED_ENV_SECRET_DO_NOT_LEAK");
@@ -209,6 +238,7 @@ echo "calls=$(tr '\n' '|' <"$HOME/calls")"
       expect(beforeSummaryEnd).toMatch(/blobs: 2 file/);
       expect(beforeSummaryEnd).toMatch(/secrets: 1 file/);
       expect(beforeSummaryEnd).toMatch(/service\.env: restored/);
+      expect(beforeSummaryEnd).toContain("Restore succeeded. Health: OK.");
       // Stop before start, health check at the end.
       const calls = out.find((line) => line.startsWith("calls=")) ?? "";
       expect(calls).toMatch(/stop kin-server.*start kin-server.*health_check/);
@@ -216,7 +246,7 @@ echo "calls=$(tr '\n' '|' <"$HOME/calls")"
   );
 
   it.skipIf(HostProcess.Platform.defaultValue() !== "linux")(
-    "refuses over existing data without --replace-existing, and moves existing data aside with it",
+    "refuses over existing data without --replace-existing, carries kin-backup-status.json on same-host restore, and moves existing data aside",
     () => {
       const { out, said, status } = onFakeHost(String.raw`
 sqlite3 "$HOME/.t3/userdata/statev2.sqlite" "UPDATE kin_records SET title = 'LIVE_NEWER_DATA' WHERE record_id = 'rec-1';"
@@ -237,6 +267,8 @@ prev_dir="$(ls -1d "$HOME/.t3"/before-restore-*/previous | head -n1)"
 echo "prev_row=$(sqlite3 -readonly "$prev_dir/userdata/statev2.sqlite" "SELECT title FROM kin_records WHERE record_id='rec-1';")"
 grep -q 'LIVE_MARKER=1' "$prev_dir/service.env" && echo "prev_env_kept=yes"
 echo "prev_dir_mode=$(stat -c '%a' "$(dirname "$prev_dir")")"
+[ -f "$HOME/.t3/userdata/kin-backup-status.json" ] && echo "backup_status_carried=yes"
+echo "backup_status_mode=$(stat -c '%a' "$HOME/.t3/userdata/kin-backup-status.json")"
 `);
       expect(status, said).toBe(0);
       expect(out, said).toContain("refused=1");
@@ -247,12 +279,14 @@ echo "prev_dir_mode=$(stat -c '%a' "$(dirname "$prev_dir")")"
       expect(out, said).toContain("prev_row=LIVE_NEWER_DATA");
       expect(out, said).toContain("prev_env_kept=yes");
       expect(out, said).toContain("prev_dir_mode=700");
+      expect(out, said).toContain("backup_status_carried=yes");
+      expect(out, said).toContain("backup_status_mode=600");
       expect(said).toMatch(/--replace-existing/);
     },
   );
 
   it.skipIf(HostProcess.Platform.defaultValue() !== "linux")(
-    "refuses corrupted database, tampered blob, missing environment-id, or symlinks before stopping or replacing anything",
+    "refuses corrupted database, tampered blob, missing/invalid environment-id, or any non-regular entry (nested symlink or FIFO) before stopping and leaves no stage",
     () => {
       const { out, said, status } = onFakeHost(String.raw`
 sqlite3 "$HOME/.t3/userdata/statev2.sqlite" "UPDATE kin_records SET title = 'UNTOUCHED_LIVE' WHERE record_id = 'rec-1';"
@@ -260,59 +294,75 @@ sqlite3 "$HOME/.t3/userdata/statev2.sqlite" "UPDATE kin_records SET title = 'UNT
 # 1. Corrupted SQLite database
 cp -a "$BACKUP_DIR_PATH" "$HOME/bad-db"
 printf 'not a sqlite database' >"$HOME/bad-db/userdata/statev2.sqlite"
-set +e
-(restore_main "$HOME/bad-db" --replace-existing)
-echo "bad_db=$?"
-set -e
+set +e; (restore_main "$HOME/bad-db" --replace-existing); echo "bad_db=$?"; set -e
 
 # 2. Tampered Files blob (1 byte changed)
 cp -a "$BACKUP_DIR_PATH" "$HOME/bad-blob"
 printf 'X' >>"$HOME/bad-blob/userdata/kin/blobs/$FILE_SHARD/$FILE_SHA"
-set +e
-(restore_main "$HOME/bad-blob" --replace-existing)
-echo "bad_blob=$?"
-set -e
+set +e; (restore_main "$HOME/bad-blob" --replace-existing); echo "bad_blob=$?"; set -e
 
 # 3. Missing environment-id
 cp -a "$BACKUP_DIR_PATH" "$HOME/bad-envid"
 rm -f "$HOME/bad-envid/userdata/environment-id"
-set +e
-(restore_main "$HOME/bad-envid" --replace-existing)
-echo "bad_envid=$?"
-set -e
+set +e; (restore_main "$HOME/bad-envid" --replace-existing); echo "bad_envid=$?"; set -e
 
-# 4. Symlink planted at service.env
+# 4. Malformed environment-id
+cp -a "$BACKUP_DIR_PATH" "$HOME/bad-envid-fmt"
+printf 'not a valid uuid\nsecond line\n' >"$HOME/bad-envid-fmt/userdata/environment-id"
+set +e; (restore_main "$HOME/bad-envid-fmt" --replace-existing); echo "bad_envid_fmt=$?"; set -e
+
+# 5. Symlink planted at service.env
 cp -a "$BACKUP_DIR_PATH" "$HOME/bad-symlink"
 rm -f "$HOME/bad-symlink/service.env"
 ln -s /etc/passwd "$HOME/bad-symlink/service.env"
-set +e
-(restore_main "$HOME/bad-symlink" --replace-existing)
-echo "bad_symlink=$?"
-set -e
+set +e; (restore_main "$HOME/bad-symlink" --replace-existing); echo "bad_symlink=$?"; set -e
+
+# 6. Symlink planted outside previously checked paths (settings.json and nested under workspaces)
+cp -a "$BACKUP_DIR_PATH" "$HOME/bad-settings-link"
+ln -s /etc/hosts "$HOME/bad-settings-link/userdata/settings.json"
+set +e; (restore_main "$HOME/bad-settings-link" --replace-existing); echo "bad_settings_link=$?"; set -e
+
+cp -a "$BACKUP_DIR_PATH" "$HOME/bad-nested-link"
+mkdir -p "$HOME/bad-nested-link/userdata/kin/workspaces/org1"
+ln -s /etc/hosts "$HOME/bad-nested-link/userdata/kin/workspaces/org1/escape"
+set +e; (restore_main "$HOME/bad-nested-link" --replace-existing); echo "bad_nested_link=$?"; set -e
+
+# 7. FIFO planted inside userdata
+cp -a "$BACKUP_DIR_PATH" "$HOME/bad-fifo"
+mkfifo "$HOME/bad-fifo/userdata/named-pipe"
+set +e; (restore_main "$HOME/bad-fifo" --replace-existing); echo "bad_fifo=$?"; set -e
 
 echo "live_after=$(sqlite3 -readonly "$HOME/.t3/userdata/statev2.sqlite" "SELECT title FROM kin_records WHERE record_id='rec-1';")"
 echo "calls_total=$([ -f "$HOME/calls" ] && wc -l <"$HOME/calls" || echo 0)"
 echo "recovery_dirs=$(ls -1d "$HOME/.t3"/before-restore-* 2>/dev/null | wc -l)"
+echo "stage_leftovers=$(ls -1d "$HOME/.t3"/.restore-stage.* 2>/dev/null | wc -l)"
 `);
       expect(status, said).toBe(0);
       expect(out, said).toContain("bad_db=1");
       expect(out, said).toContain("bad_blob=1");
       expect(out, said).toContain("bad_envid=1");
+      expect(out, said).toContain("bad_envid_fmt=1");
       expect(out, said).toContain("bad_symlink=1");
+      expect(out, said).toContain("bad_settings_link=1");
+      expect(out, said).toContain("bad_nested_link=1");
+      expect(out, said).toContain("bad_fifo=1");
       expect(out, said).toContain("live_after=UNTOUCHED_LIVE");
       expect(out, said).toContain("calls_total=0");
       expect(out, said).toContain("recovery_dirs=0");
+      expect(out, said).toContain("stage_leftovers=0");
     },
   );
 
   it.skipIf(HostProcess.Platform.defaultValue() !== "linux")(
-    "exits non-zero when health.sh fails, and respects --no-start and --no-service-env",
+    "exits 3 with a clear restore-succeeded message when health.sh fails, and respects --no-start, --no-service-env, and loader-var warnings",
     () => {
-      const { out, said, status } = onFakeHost(String.raw`
+      const { out, stdout, said, status } = onFakeHost(String.raw`
 rm -rf "$HOME/.t3/userdata" "$HOME/.t3/service.env"
+cp -a "$BACKUP_DIR_PATH" "$HOME/loader-backup"
+printf 'LD_PRELOAD=/tmp/invented.so\nNODE_OPTIONS=--inspect\n' >>"$HOME/loader-backup/service.env"
 HEALTH_EXIT=1
 set +e
-(restore_main "$BACKUP_DIR_PATH")
+(restore_main "$HOME/loader-backup")
 echo "unhealthy_status=$?"
 set -e
 
@@ -327,11 +377,186 @@ echo "starts_after_nostart=$(grep -c 'start kin-server' "$HOME/calls" || true)"
 echo "health_after_nostart=$(grep -c 'health_check' "$HOME/calls" || true)"
 `);
       expect(status, said).toBe(0);
-      expect(out, said).toContain("unhealthy_status=1");
+      expect(out, said).toContain("unhealthy_status=3");
+      expect(stdout).toContain("Restore succeeded. Health says: FAIL backup:");
+      expect(said).toMatch(/warning:.*service\.env.*LD_PRELOAD/);
+      expect(said).toMatch(/warning:.*service\.env.*NODE_OPTIONS/);
+      expect(stdout + said).not.toContain("INVENTED_ENV_SECRET_DO_NOT_LEAK");
       expect(out, said).toContain("nostart_status=0");
       expect(out, said).toContain("env_preserved=yes");
       expect(out, said).toContain("starts_after_nostart=0");
       expect(out, said).toContain("health_after_nostart=0");
+    },
+  );
+
+  it.skipIf(HostProcess.Platform.defaultValue() !== "linux")(
+    "refuses a backup with newer migration heads than the installed build, and notes when a backup is older",
+    () => {
+      const { out, stdout, said, status } = onFakeHost(String.raw`
+# 1. Newer Kin migration head (99999 > 294)
+cp -a "$BACKUP_DIR_PATH" "$HOME/newer-kin"
+sqlite3 "$HOME/newer-kin/userdata/statev2.sqlite" "INSERT INTO kin_sql_migrations VALUES (99999, 'Future');"
+set +e; (restore_main "$HOME/newer-kin" --replace-existing); echo "newer_kin=$?"; set -e
+
+# 2. Newer T3 migration head (99999 > 80)
+cp -a "$BACKUP_DIR_PATH" "$HOME/newer-t3"
+sqlite3 "$HOME/newer-t3/userdata/statev2.sqlite" "INSERT INTO effect_sql_migrations VALUES (99999, 'FutureT3');"
+set +e; (restore_main "$HOME/newer-t3" --replace-existing); echo "newer_t3=$?"; set -e
+
+echo "calls_after_newer=$([ -f "$HOME/calls" ] && wc -l <"$HOME/calls" || echo 0)"
+echo "stage_leftovers=$(ls -1d "$HOME/.t3"/.restore-stage.* 2>/dev/null | wc -l)"
+
+# 3. Older migration head (290 < 294) succeeds and prints a note
+cp -a "$BACKUP_DIR_PATH" "$HOME/older-kin"
+sqlite3 "$HOME/older-kin/userdata/statev2.sqlite" "UPDATE kin_sql_migrations SET migration_id = 290 WHERE migration_id = 294;"
+restore_main "$HOME/older-kin" --replace-existing
+echo "older_kin=$?"
+`);
+      expect(status, said).toBe(0);
+      expect(out, said).toContain("newer_kin=1");
+      expect(out, said).toContain("newer_t3=1");
+      expect(out, said).toContain("calls_after_newer=0");
+      expect(out, said).toContain("stage_leftovers=0");
+      expect(out, said).toContain("older_kin=0");
+      expect(stdout).toMatch(/80\/K290.*80\/K294.*migrate forward/);
+    },
+  );
+
+  it.skipIf(HostProcess.Platform.defaultValue() !== "linux")(
+    "prints both environment IDs on --replace-existing and refuses a mismatch unless --different-company is passed",
+    () => {
+      const { out, stdout, said, status } = onFakeHost(String.raw`
+printf '%s\n' "$ENV_ID_B" >"$HOME/.t3/userdata/environment-id"
+sqlite3 "$HOME/.t3/userdata/statev2.sqlite" "UPDATE kin_records SET title = 'OTHER_COMPANY_LIVE' WHERE record_id = 'rec-1';"
+
+set +e
+(restore_main "$BACKUP_DIR_PATH" --replace-existing)
+echo "mismatch_refused=$?"
+set -e
+echo "still_other=$(sqlite3 -readonly "$HOME/.t3/userdata/statev2.sqlite" "SELECT title FROM kin_records WHERE record_id='rec-1';")"
+echo "calls_after_mismatch=$([ -f "$HOME/calls" ] && wc -l <"$HOME/calls" || echo 0)"
+
+restore_main "$BACKUP_DIR_PATH" --replace-existing --different-company
+echo "mismatch_allowed=$?"
+echo "after_id=$(cat "$HOME/.t3/userdata/environment-id")"
+echo "carried_status=$([ -e "$HOME/.t3/userdata/kin-backup-status.json" ] && echo yes || echo no)"
+`);
+      expect(status, said).toBe(0);
+      expect(out, said).toContain("mismatch_refused=1");
+      expect(out, said).toContain("still_other=OTHER_COMPANY_LIVE");
+      expect(out, said).toContain("calls_after_mismatch=0");
+      expect(stdout + said).toContain("11111111-1111-4111-8111-111111111111");
+      expect(stdout + said).toContain("22222222-2222-4222-8222-222222222222");
+      expect(said).toContain("--different-company");
+      expect(out, said).toContain("mismatch_allowed=0");
+      expect(out, said).toContain("after_id=11111111-1111-4111-8111-111111111111");
+      // Never carry another company's backup status file onto a different-company restore.
+      expect(out, said).toContain("carried_status=no");
+    },
+  );
+
+  it.skipIf(HostProcess.Platform.defaultValue() !== "linux")(
+    "protects the swap window against TERM signals, rolls back if the second rename fails, and refuses overlapping runs with flock",
+    () => {
+      const { out, stdout, said, status } = onFakeHost(String.raw`
+sqlite3 "$HOME/.t3/userdata/statev2.sqlite" "UPDATE kin_records SET title = 'BEFORE_SWAP' WHERE record_id = 'rec-1';"
+
+# 1. TERM arrives right between the two renames: Recovery directory is printed first,
+#    HUP/INT/TERM are held across both renames so new data lands intact, no orphaned stage.
+set +e
+(
+  restore_after_old_moved() { kill -TERM "$BASHPID"; }
+  restore_main "$BACKUP_DIR_PATH" --replace-existing
+)
+echo "signal_status=$?"
+set -e
+echo "live_after_signal=$(sqlite3 -readonly "$HOME/.t3/userdata/statev2.sqlite" "SELECT title FROM kin_records WHERE record_id='rec-1';")"
+echo "stage_after_signal=$(ls -1d "$HOME/.t3"/.restore-stage.* 2>/dev/null | wc -l)"
+
+# 2. Second rename fails after old userdata moved: EXIT trap puts old data back live.
+sqlite3 "$HOME/.t3/userdata/statev2.sqlite" "UPDATE kin_records SET title = 'PUT_ME_BACK' WHERE record_id = 'rec-1';"
+set +e
+(
+  mv() {
+    if [ "$#" -ge 3 ] && [ "$1" = -T ] && [ "$3" = "$HOME/.t3/userdata" ] && [[ "$2" == *".restore-stage."* ]]; then
+      return 1
+    fi
+    command mv "$@"
+  }
+  restore_main "$BACKUP_DIR_PATH" --replace-existing
+)
+echo "failed_swap_status=$?"
+set -e
+echo "live_after_failed_swap=$(sqlite3 -readonly "$HOME/.t3/userdata/statev2.sqlite" "SELECT title FROM kin_records WHERE record_id='rec-1';")"
+
+# 3. Overlapping restore while lock is held is refused immediately.
+(
+  exec 9>>"$HOME/.t3/.kin-state.lock"
+  flock -n 9
+  set +e
+  (restore_main "$BACKUP_DIR_PATH" --replace-existing)
+  echo "locked_status=$?"
+  set -e
+)
+`);
+      expect(status, said).toBe(0);
+      expect(out, said).toContain("signal_status=143");
+      expect(stdout).toMatch(/Recovery directory: .+\/before-restore-/);
+      expect(out, said).toContain("live_after_signal=INVENTED_ROW_PRIVATE_NOTE");
+      expect(out, said).toContain("stage_after_signal=0");
+      expect(out, said).toContain("failed_swap_status=1");
+      expect(out, said).toContain("live_after_failed_swap=PUT_ME_BACK");
+      expect(out, said).toContain("locked_status=1");
+      expect(said).toMatch(/already running/i);
+    },
+  );
+
+  it.skipIf(HostProcess.Platform.defaultValue() !== "linux")(
+    "restarts kin-server when kin-litestream fails to stop, refuses root/invalid --user, and refuses when disk space is short",
+    () => {
+      const { out, said, status } = onFakeHost(String.raw`
+# 1. kin-litestream refuses to stop after kin-server stopped -> kin-server is restarted
+LITESTREAM_STATE=active
+LITESTREAM_STOP_FAIL=1
+set +e
+(restore_main "$BACKUP_DIR_PATH" --replace-existing)
+echo "ls_fail_status=$?"
+set -e
+echo "server_restarted=$(grep -c 'start kin-server' "$HOME/calls")"
+LITESTREAM_STATE=inactive
+LITESTREAM_STOP_FAIL=0
+
+# 2. --user root and uid 0 refused
+set +e
+(restore_main "$BACKUP_DIR_PATH" --user root)
+echo "root_arg=$?"
+(FAKE_UID=0 FAKE_UNAME=kin restore_main "$BACKUP_DIR_PATH")
+echo "uid_zero=$?"
+set -e
+
+# 3. Free space short -> refused before stopping anything
+: >"$HOME/calls"
+set +e
+(
+  df() { echo "Filesystem 1-blocks Used Available Capacity Mounted"; echo "/dev/data 0 0 100 0% /home"; }
+  SPACE_HEADROOM=$((1024 * 1024 * 1024))
+  restore_main "$BACKUP_DIR_PATH" --replace-existing
+)
+echo "short_space=$?"
+set -e
+echo "calls_after_space=$(wc -l <"$HOME/calls")"
+echo "stage_leftovers=$(ls -1d "$HOME/.t3"/.restore-stage.* 2>/dev/null | wc -l)"
+`);
+      expect(status, said).toBe(0);
+      expect(out, said).toContain("ls_fail_status=1");
+      expect(out, said).toContain("server_restarted=1");
+      expect(said).toContain("kin-server was restarted");
+      expect(said).not.toContain("Nothing was changed");
+      expect(out, said).toContain("root_arg=1");
+      expect(out, said).toContain("uid_zero=1");
+      expect(out, said).toContain("short_space=1");
+      expect(out, said).toContain("calls_after_space=0");
+      expect(out, said).toContain("stage_leftovers=0");
     },
   );
 });
