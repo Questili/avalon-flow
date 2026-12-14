@@ -61,6 +61,17 @@ export const move = change("files_move", (org, actor, input: typeof MoveInput.Ty
 export const trash = change("files_trash", (org, actor, input: typeof ItemInput.Type) =>
   DocItems.trash(org, actor, [input.id]),
 );
-export const restore = change("files_restore", (org, actor, input: typeof ItemInput.Type) =>
-  DocItems.restore(org, actor, [input.id]),
+export const restore = leadTool(
+  "KinFiles.files_restore",
+  Effect.fnUntraced(function* (lead, input: typeof ItemInput.Type) {
+    const actor = yield* writeActor(lead, "files_restore", input);
+    const result: KinFilesChangeResult = yield* DocItems.restore(lead.orgId, actor, [input.id]);
+    if (result._tag !== "changed" || !result.placed?.[0])
+      return yield* new KinChatError({
+        reason: "unavailable",
+        message: "Check the restored item in Files.",
+      });
+    // Restoring elsewhere keeps the item to owners, so a shared turn loses it from items.
+    return { ...result.placed[0], audience: result.items[0]?.audience ?? "owners" };
+  }),
 );

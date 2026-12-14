@@ -1,4 +1,10 @@
-import { KinChatError, KinFileId, OrchestratorMcpFailure } from "@t3tools/contracts";
+import {
+  KinChatError,
+  KinFileAudience,
+  KinFileId,
+  KinFileStep,
+  OrchestratorMcpFailure,
+} from "@t3tools/contracts";
 import * as Context from "effect/Context";
 import * as Fiber from "effect/Fiber";
 import * as Schema from "effect/Schema";
@@ -59,11 +65,17 @@ export const KinFilesSaveToolkit = Toolkit.make(
   }).annotate(McpSchema.EnabledWhen, enabled),
   Tool.make("files_trash", {
     ...shared,
-    description: "Put a file or folder in the bin. Only a person can empty it in Files.",
+    description: "Bin a file or folder. Auto-deletes in 30 days. Tap to empty in Files.",
     parameters: Organise.ItemInput,
   }).annotate(McpSchema.EnabledWhen, enabled),
   Tool.make("files_restore", {
     ...shared,
+    success: Schema.Struct({
+      id: KinFileId,
+      folder: KinFileStep,
+      elsewhere: Schema.Boolean,
+      audience: KinFileAudience,
+    }),
     description: "Restore a file or folder from the bin. Find its ID with files_list, view trash.",
     parameters: Organise.ItemInput,
   }).annotate(McpSchema.EnabledWhen, enabled),

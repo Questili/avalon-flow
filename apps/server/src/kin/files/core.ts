@@ -699,7 +699,8 @@ export function build(
     if (actor._tag !== "agent" || chain.at(-1)?.kind !== "folder") return;
     const draft = draftOf(orgId, viewer);
     const below = yield* subtreeNow(draft, chain);
-    if ((yield* seenNow(draft, viewer, below)).size !== below.length) return yield* notFound;
+    if ((yield* seenNow(draft, viewer, below)).size !== below.length)
+      return yield* refused("Do this in Files.");
   });
   const guardAgentName = Effect.fn("KinFiles.guardAgentName")(function* (
     orgId: KinOrgId,

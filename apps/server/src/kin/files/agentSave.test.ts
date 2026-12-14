@@ -20,6 +20,7 @@ import {
 import { KinFiles } from "./KinFiles.ts";
 import { list, read } from "./agentReads.ts";
 import * as Organise from "./agentOrganise.ts";
+import { KinFilesSaveToolkit } from "./mcp/saveTool.ts";
 import { save, SaveInput, SaveResult } from "./agentSave.ts";
 import * as LeadWork from "../work/leadWork.ts";
 import * as OwnerWork from "../work/ownerWork.ts";
@@ -1835,7 +1836,12 @@ test("a shared turn organises a file for its asker and brings it back with both 
         (yield* list(scope, { view: "trash" })).items.map((item) => item.id),
         [id],
       );
-      yield* Organise.restore(scope, { id });
+      assert.deepStrictEqual(yield* Organise.restore(scope, { id }), {
+        id,
+        folder: { id: folder.id, name: "Published" },
+        elsewhere: false,
+        audience: "team",
+      });
       assert.strictEqual(yield* textOf(id), "Second");
       const { changes } = yield* files.activity(orgId, member, { fileId: id });
       for (const op of ["rename", "move", "trash", "restore"]) {
@@ -1854,6 +1860,33 @@ test("a shared turn organises a file for its asker and brings it back with both 
     );
   }));
 
+test("restore reports the new folder and owners-only audience even when the turn loses access", () =>
+  Effect.gen(function* () {
+    const { files, roleOf, upload } = yield* setup;
+    const turn = yield* seedFilesTurn(true);
+    const company = yield* roleOf("company");
+    const folder = itemOf(yield* files.makeFolder(orgId, owner, company, "Drafts"));
+    const { id } = yield* upload(owner, folder.id, "Notes.txt", "Notes");
+    yield* files.trash(orgId, owner, [id]);
+    yield* files.trash(orgId, owner, [folder.id]);
+    const result = yield* Organise.restore(turn.scope, { id }).pipe(
+      Effect.provide(recordsForFiles),
+      Effect.provideService(KinFiles, files),
+      Effect.provide(turn.identity),
+    );
+    const encode = Schema.encodeEffect(KinFilesSaveToolkit.tools.files_restore.successSchema);
+    assert.deepStrictEqual(yield* encode(result), {
+      id,
+      folder: { id: company, name: "Company" },
+      elsewhere: true,
+      audience: "owners",
+    });
+    const restored = (yield* files.get(orgId, owner, { id })).item;
+    assert.strictEqual(restored.parentId, company);
+    assert.strictEqual(restored.audience, "owners");
+    assert.strictEqual((yield* failure(files.get(orgId, member, { id }))).reason, "not_found");
+  }));
+
 test("a shared turn cannot organise a hidden file, its enclosing folder or another company's file", () =>
   Effect.gen(function* () {
     const { files, sql, roleOf, upload } = yield* setup;
@@ -1869,26 +1902,31 @@ test("a shared turn cannot organise a hidden file, its enclosing folder or anoth
       VALUES ('other','F-1',1,'folder',NULL,'','','','',1,1,'system'),
       ('other', 'F-99999', 99999, 'file', 'F-1', 'Other.txt', 'other.txt', 'Other.txt', 'other.txt', 1, 1, 'system')`;
     yield* Effect.gen(function* () {
-      for (const id of [hidden.id, "F-99999"]) {
+      for (const id of [hidden.id, yield* roleOf("money"), "F-99999"]) {
         assert.strictEqual(
           (yield* failure(Organise.rename(scope, { id, name: "Oops.txt" }))).reason,
           "not_found",
         );
         assert.strictEqual((yield* failure(Organise.trash(scope, { id }))).reason, "not_found");
       }
-      assert.strictEqual(
-        (yield* failure(Organise.trash(scope, { id: folder.id }))).reason,
-        "not_found",
+      const enclosing = { id: folder.id };
+      const refused = (error: KinChatError) =>
+        assert.include(error, {
+          reason: "not_allowed",
+          message: "Do this in Files.",
+        });
+      refused(yield* failure(Organise.trash(scope, enclosing)));
+      refused(
+        yield* failure(Organise.move(scope, { ...enclosing, toId: yield* roleOf("unfiled") })),
       );
-      assert.strictEqual(
-        (yield* failure(Organise.move(scope, { id: folder.id, toId: yield* roleOf("unfiled") })))
-          .reason,
-        "not_found",
-      );
+      refused(yield* failure(Organise.rename(scope, { ...enclosing, name: "Renamed" })));
       assert.strictEqual(
         (yield* files.get(orgId, owner, { id: hidden.id })).item.parentId,
         folder.id,
       );
+      yield* files.trash(orgId, owner, [folder.id]);
+      refused(yield* failure(Organise.restore(scope, enclosing)));
+      yield* files.restore(orgId, owner, [folder.id]);
       yield* files.trash(orgId, owner, [hidden.id]);
       assert.isEmpty((yield* list(scope, { view: "trash" })).items);
       assert.strictEqual(
