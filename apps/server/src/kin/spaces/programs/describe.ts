@@ -1,4 +1,12 @@
-import type { Action, Process, Start, Step, Term, Value } from "./model.ts";
+import {
+  visitProcess,
+  type Action,
+  type Process,
+  type Start,
+  type Step,
+  type Term,
+  type Value,
+} from "./model.ts";
 
 // Plain-words account a person reads before turning a workflow on. Every label is escaped so a
 // name or value cannot fake a new line, a closing quote or reversed text.
@@ -127,7 +135,6 @@ function start(trigger: Start): string {
 function action(
   kind: Action,
   args: Readonly<Record<string, Term>>,
-  initiator: string,
 ): { readonly text: string; readonly used: ReadonlySet<string> } {
   const arg = (name: string) => (args[name] === undefined ? "nothing" : term(args[name]));
   switch (kind) {
@@ -166,7 +173,7 @@ function action(
       };
     case "sendMessage":
       return {
-        text: `Send a private message to ${initiator}, saying ${arg("text")}`,
+        text: `Send a private message to you, saying ${arg("text")}`,
         used: new Set(["text"]),
       };
     default:
@@ -178,7 +185,7 @@ function steps(
   list: readonly Step[],
   prefix: string,
   depth: number,
-  context: Context,
+  routines: ReadonlySet<string>,
   out: string[],
   first = 1,
 ): void {
@@ -190,9 +197,9 @@ function steps(
   list.forEach((step, index) => {
     const number = `${prefix}${index + first}`;
     const line = (text: string) => out.push(`${pad}${number}. ${text}`);
-    const nested = (inner: readonly Step[]) => steps(inner, `${number}.`, depth + 1, context, out);
+    const nested = (inner: readonly Step[]) => steps(inner, `${number}.`, depth + 1, routines, out);
     if ("action" in step) {
-      const done = action(step.action, step.with, context.initiator);
+      const done = action(step.action, step.with);
       const extra = Object.keys(step.with)
         .filter((name) => !done.used.has(name))
         .map((name) => `${fieldName(name)} set to ${term(step.with[name]!)}`);
@@ -206,7 +213,7 @@ function steps(
       nested(step.then);
       if (step.otherwise !== undefined) {
         out.push(`${pad}${" ".repeat(number.length + 2)}Otherwise:`);
-        steps(step.otherwise, `${number}.`, depth + 1, context, out, step.then.length + 1);
+        steps(step.otherwise, `${number}.`, depth + 1, routines, out, step.then.length + 1);
       }
     } else if ("forEach" in step) {
       const items = step.forEach.map((item) => term(item, true));
@@ -215,7 +222,7 @@ function steps(
       );
       nested(step.steps);
     } else if ("follow" in step) {
-      const known = context.routines.has(step.follow) ? "" : " (no routine has this name)";
+      const known = routines.has(step.follow) ? "" : " (no routine has this name)";
       line(`Do routine ${quoted(step.follow)}${known}.`);
     } else if ("waitMinutes" in step) {
       line(`Wait ${waitFor(step.waitMinutes)}.`);
@@ -231,24 +238,16 @@ function steps(
   });
 }
 
-interface Context {
-  readonly initiator: string;
-  readonly routines: ReadonlySet<string>;
-}
-
 export function describe(process: Process): string {
   const routines = process.routines ?? {};
-  const context: Context = {
-    initiator: "you",
-    routines: new Set(Object.keys(routines)),
-  };
+  const routineNames = new Set(Object.keys(routines));
   const out = [start(process.start)];
   if (process.condition !== undefined) out.push(`Only goes ahead if ${term(process.condition)}.`);
 
-  steps(process.steps, "", 1, context, out);
+  steps(process.steps, "", 1, routineNames, out);
   for (const [name, body] of Object.entries(routines)) {
     out.push("", `Routine ${quoted(name)}:`);
-    steps(body, "", 1, context, out);
+    steps(body, "", 1, routineNames, out);
   }
   const transitions = process.transitions ?? [];
   if (transitions.length > 0) {
@@ -271,41 +270,21 @@ export function dependencies(process: Process): readonly string[] {
   const addList = (list: string) => found.add(list.startsWith("list:") ? list : `list:${list}`);
   const addField = (name: string) =>
     found.add(`field:${name.startsWith("before.") ? name.slice(7) : name}`);
-  const visit = (term: Term): void => {
-    const input = shape(term);
-    if (input === undefined) return;
-    if (typeof input.field === "string") addField(input.field);
-    if (Array.isArray(input.values))
-      for (const part of input.values as readonly Term[]) visit(part);
-  };
-  const walk = (list: readonly Step[]): void => {
-    for (const step of list) {
-      if ("action" in step) {
-        if (step.action === "createEntry" && typeof step.with.list === "string")
-          addList(step.with.list);
-        if (step.action === "createEntry")
-          for (const name of Object.keys(step.with)) if (name !== "list") addField(name);
-        for (const argument of Object.values(step.with)) visit(argument);
-      } else if ("remember" in step) visit(step.value);
-      else if ("if" in step) {
-        visit(step.if);
-        walk(step.then);
-        if (step.otherwise !== undefined) walk(step.otherwise);
-      } else if ("forEach" in step) {
-        step.forEach.forEach(visit);
-        walk(step.steps);
-      } else if ("waitMinutes" in step) visit(step.waitMinutes);
-      else if ("waitUntil" in step) visit(step.waitUntil);
-    }
-  };
   if (process.start.when === "created" || process.start.when === "changed") {
     addList(process.start.list);
     if (process.start.field !== undefined) addField(process.start.field);
   }
-  if (process.condition !== undefined) visit(process.condition);
-  walk(process.steps);
-  for (const body of Object.values(process.routines ?? {})) walk(body);
-  for (const move of process.transitions ?? []) if (move.when !== undefined) visit(move.when);
-  for (const figure of Object.values(process.figures ?? {})) visit(figure);
+  visitProcess(process, {
+    onTerm: (input) => {
+      const obj = shape(input);
+      if (obj !== undefined && typeof obj.field === "string") addField(obj.field);
+    },
+    onStep: (step) => {
+      if ("action" in step && step.action === "createEntry") {
+        if (typeof step.with.list === "string") addList(step.with.list);
+        for (const name of Object.keys(step.with)) if (name !== "list") addField(name);
+      }
+    },
+  });
   return [...found].sort();
 }

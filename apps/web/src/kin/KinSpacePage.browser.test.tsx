@@ -1,41 +1,25 @@
 import { RegistryContext } from "@effect/atom-react";
-import { kinAccessMeAtom } from "@t3tools/client-runtime/kin/kinAccess";
-import { kinDirectoryOrgsAtom } from "@t3tools/client-runtime/kin/kinRefresh";
 import { kinTasksNarrowedTo } from "@t3tools/client-runtime/kin/kinTasksList";
+import type { KinSpaceForm } from "@t3tools/client-runtime/kin/kinSpaceBlocks";
 import {
   EnvironmentId,
   KinOrgId,
-  KinPersonId,
   KinRecordKey,
-  type AuthSessionState,
-  type KinShell,
   type KinSpaceBlock,
   type KinSpaceView,
 } from "@t3tools/contracts";
 import { useLocation, useRouter, useSearch } from "@tanstack/react-router";
 import * as Effect from "effect/Effect";
-import { AsyncResult, Atom, AtomRegistry } from "effect/reactivity";
+import { Atom } from "effect/reactivity";
 import { describe, expect, it, vi } from "vite-plus/test";
 import { page, userEvent } from "vite-plus/test/browser";
 
 import "~/index.css";
 import { render } from "../../test/render";
 import { ToastProvider } from "../components/ui/toast";
-import { connectionAtomRuntime } from "../connection/runtime";
-import { environmentSession } from "../state/session";
 import { KinSpacePage } from "./KinSpacePage";
 import { kinClient } from "./kinClient";
-import type { KinSpaceForm } from "@t3tools/client-runtime/kin/kinSpaceBlocks";
-import { kinPlacesAtom } from "./kinPlacesAtom";
-import { environmentCatalog } from "../connection/catalog";
-import { AVAILABLE_CONNECTION_STATE } from "@t3tools/client-runtime/connection";
-import { kinWorkLiveAtom } from "./useKinWork";
-
-const zoya = KinPersonId.make("person-zoya");
-const SHELL: KinShell = {
-  rev: 0,
-  sections: ["clients", "deals", "money", "invoices", "docs"].map((id) => ({ id, on: true })),
-};
+import { makeSpaceTestRegistry, SPACE_TEST_ZOYA } from "./space/space.testkit";
 
 const composedSpace = (space: string, blocks: ReadonlyArray<KinSpaceBlock>): KinSpaceView => ({
   space,
@@ -44,120 +28,10 @@ const composedSpace = (space: string, blocks: ReadonlyArray<KinSpaceBlock>): Kin
   rev: 1,
   history: [],
   can: { add: [] },
-  me: `person:${zoya}`,
+  me: `person:${SPACE_TEST_ZOYA}`,
   people: [],
   lists: [],
 });
-
-function makeRegistry(environmentId: EnvironmentId, orgId: KinOrgId, space: KinSpaceView) {
-  const yes = (atom: Atom.Atom<boolean>) => Atom.initialValue(atom, true);
-  const answer = <A,>(atom: Atom.Atom<AsyncResult.AsyncResult<A, unknown>>, value: unknown) =>
-    Atom.initialValue(atom, AsyncResult.success(value as A));
-  return AtomRegistry.make({
-    initialValues: [
-      Atom.initialValue(kinPlacesAtom({ environmentId, orgId }), {
-        destinations: ["chats", "tasks", "money", "clients", "files"],
-      } as never),
-      Atom.initialValue(kinDirectoryOrgsAtom(environmentId), [orgId]),
-      // Seed the host streams, not the derived route. Discovery would replace that route after mount.
-      Atom.initialValue(
-        environmentCatalog.catalogAtom,
-        AsyncResult.success({
-          isReady: true,
-          entries: new Map([
-            [environmentId, { enabled: true, target: { environmentId, label: "Studio" } }],
-          ]),
-        } as never),
-        { skipInitialRun: true },
-      ),
-      Atom.initialValue(
-        environmentCatalog.stateAtom(environmentId),
-        AsyncResult.success({
-          ...AVAILABLE_CONNECTION_STATE,
-          desired: true,
-          phase: "connected" as const,
-        }),
-        { skipInitialRun: true },
-      ),
-      answer(kinClient.orgs({ environmentId, input: {} }), {
-        orgs: [],
-        me: [{ orgId, personId: zoya }],
-      }),
-      Atom.initialValue(kinClient.workRead.permissionStateAtom(environmentId), "granted" as const),
-      yes(kinClient.workCreate.permissionAtom(environmentId)),
-      yes(kinClient.workProjectCreate.permissionAtom(environmentId)),
-      yes(kinClient.workUpdate.permissionAtom(environmentId)),
-      yes(kinClient.workNewInvoice.permissionAtom(environmentId)),
-      yes(kinClient.workNewExpense.permissionAtom(environmentId)),
-      yes(kinClient.spaceShape.permissionAtom(environmentId)),
-      answer(kinWorkLiveAtom({ environmentId, orgId }), {
-        seq: 1,
-        lists: {},
-        changed: {},
-        rows: null,
-        unnamed: 0,
-        unlisted: 0,
-        failed: false,
-        summary: { parties: { open: 0 }, edits: true },
-      }),
-      Atom.initialValue(kinAccessMeAtom(connectionAtomRuntime, environmentId), {
-        personId: zoya,
-        access: "owner",
-        places: { clients: true, money: true, docs: true },
-        shell: SHELL,
-      } as never),
-      answer(kinClient.spacesList({ environmentId, input: { orgId } }), {
-        spaces: [{ id: space.space, name: "Mine", rev: 1, mine: true, dock: true }],
-      }),
-      answer(kinClient.people({ environmentId, input: { orgId } }), {
-        people: [{ personId: zoya, displayName: "Zoya" }],
-        joined: [],
-        apart: [],
-      }),
-      answer(kinClient.workZone({ environmentId, input: { orgId } }), { timeZone: "UTC" }),
-      answer(kinClient.workChoices({ environmentId, input: { orgId } }), {
-        clients: [],
-        projects: [],
-      }),
-      answer(kinClient.leads({ environmentId, input: { orgId } }), { leads: [] }),
-      Atom.initialValue(
-        environmentSession.sessionStateAtom(environmentId),
-        AsyncResult.success<AuthSessionState>({
-          authenticated: true,
-          scopes: ["kin:chat"],
-          auth: {
-            policy: "loopback-browser",
-            bootstrapMethods: [],
-            sessionMethods: [],
-            sessionCookieName: "test-session",
-          },
-        }),
-      ),
-      answer(
-        kinClient.spaceLive({
-          environmentId,
-          input: { orgId, space: space.space, homeOnly: true },
-        }),
-        space,
-      ),
-      ...(space.opened ?? []).map(({ row }) =>
-        answer(
-          kinClient.spaceLive({
-            environmentId,
-            input: {
-              orgId,
-              space: space.space,
-              homeOnly: true,
-              openPage: "account",
-              openKey: row.key,
-            },
-          }),
-          space,
-        ),
-      ),
-    ],
-  });
-}
 
 /** The Space's route as it is wired: the form rides the address and closing it is Back. */
 function Routed(props: {
@@ -201,7 +75,13 @@ function Routed(props: {
 async function renderSpace(space: KinSpaceView, id: string) {
   const environmentId = EnvironmentId.make(`env-${id}`);
   const orgId = KinOrgId.make(`org-${id}`);
-  const registry = makeRegistry(environmentId, orgId, space);
+  const registry = makeSpaceTestRegistry({
+    environmentId,
+    orgId,
+    space,
+    openPage: "account",
+    connectedHost: true,
+  });
   const closed: Array<unknown> = [];
   const screen = await render(
     <RegistryContext.Provider value={registry}>

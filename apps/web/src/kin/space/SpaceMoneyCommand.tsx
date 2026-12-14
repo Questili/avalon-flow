@@ -3,11 +3,9 @@ import { kinClient } from "../kinClient";
 import { KIN_BILLS } from "@t3tools/client-runtime/kin/kinBills";
 import { KIN_CURRENCY } from "@t3tools/client-runtime/kin/kinCurrency";
 import { KIN_RECEIPTS } from "@t3tools/client-runtime/kin/kinInvoices";
-import { KIN_LIST_DEFAULT_FILTER } from "@t3tools/client-runtime/kin/kinLists";
-import { KIN_QUOTES_LIST } from "@t3tools/client-runtime/kin/kinMoneyAnswers";
 import { KIN_MONEY_FORMS } from "@t3tools/client-runtime/kin/kinMoneyForms";
-import { kinMoneyTabs } from "@t3tools/client-runtime/kin/kinMoneyHome";
 import { kinSectionOn } from "@t3tools/client-runtime/kin/kinShell";
+import { kinSpaceMoneyPageTarget } from "@t3tools/client-runtime/kin/kinSpaceAdd";
 import { KIN_SPACE_COMMANDS } from "@t3tools/contracts";
 import {
   ArrowRightLeftIcon,
@@ -194,33 +192,29 @@ function MoneyPage(props: {
   });
   const dates = useAtomValue(kinClient.workDates.permissionAtom(target.environmentId));
   const bills = useAtomValue(kinClient.billsRead.permissionAtom(target.environmentId));
-  if (
-    !access.ownerLevel ||
-    (command === "moneyDates" && !dates) ||
-    (command === "moneyBills" && !bills)
-  )
-    return null;
-  if (access.countryNeeded === true && command !== "moneyDates") return null;
+  const resolved = kinSpaceMoneyPageTarget({
+    command,
+    ownerLevel: access.ownerLevel,
+    countryNeeded: access.countryNeeded,
+    shell: access.shell,
+    canDates: dates,
+    canReadBills: bills,
+    lists,
+    goals: {
+      ready: goals.state._tag === "ready",
+      count: goals.state._tag === "ready" ? goals.state.value.goals.length : 0,
+      canSave: goals.canSave,
+    },
+  });
+  if (resolved === null) return null;
   const page = PAGES[command];
-  const open =
-    command === "moneyInvoices"
-      ? kinMoneyTabs(lists, invoicesOn).find((tab) => tab.id === "invoices")?.open
-      : command === "moneyQuotes" && invoicesOn && lists.some((one) => one.list === KIN_QUOTES_LIST)
-        ? { list: KIN_QUOTES_LIST, filter: KIN_LIST_DEFAULT_FILTER }
-        : null;
-  if (ledger && open == null) return null;
-  if (
-    command === "moneyGoals" &&
-    (goals.state._tag !== "ready" || (goals.state.value.goals.length === 0 && !goals.canSave))
-  )
-    return null;
   return (
     <SpaceToolButton
       same={command}
       label={KIN_SPACE_COMMANDS[command]}
       icon={page.icon}
       onClick={() => {
-        if (open != null) opens.list(open);
+        if (resolved.kind === "list") opens.list(resolved.open);
         else if (page.where !== null) opens.page(page.where);
       }}
     />

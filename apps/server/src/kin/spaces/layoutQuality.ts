@@ -49,43 +49,18 @@ type Domain = "work" | "projects" | "clients" | "deals" | "money" | KinSpaceRegi
 
 const MAX_COMMANDS_PER_PAGE = 4;
 
-const SECONDARY_COMMANDS: ReadonlySet<string> = new Set<KinSpaceCommand>([
-  "importClients",
-  "addBills",
-  "exchangeRates",
-  "exportClients",
-  "moneyDates",
-  "moneySubscriptions",
-  "moneyBills",
-  "moneyMonth",
-  "moneyOutlook",
-  "moneyReports",
-  "moneyInvoices",
-  "moneyQuotes",
-  "moneyGoals",
+const PRIMARY_COMMANDS: ReadonlySet<string> = new Set<KinSpaceCommand>([
+  "newTask",
+  "newProject",
+  "newClient",
+  "newProspect",
+  "newDeal",
+  "newInvoice",
+  "newExpense",
+  "newReceipt",
 ]);
 
 const SETUP_SLOTS: ReadonlySet<string> = new Set(["bankAlerts", "bankStatement"]);
-
-const WORK_SLOTS: ReadonlySet<string> = new Set([
-  "taskQueue",
-  "projectList",
-  "clientDirectory",
-  "moneyLedgers",
-  "moneyOwed",
-  "moneyLook",
-  "moneyBank",
-  "moneyRecent",
-  "moneyPartners",
-  "moneyFolds",
-  "dealStages",
-  "deal",
-  "closedDeals",
-  "dealFigures",
-  "dealConcerns",
-]);
-
-const UNIQUE_PAGE_SLOTS: ReadonlySet<string> = new Set([...WORK_SLOTS, "dealFilters"]);
 
 const PRIMARY_WORK_SLOTS: ReadonlySet<string> = new Set([
   "taskQueue",
@@ -121,6 +96,48 @@ const COMMANDS_BY_DOMAIN: Readonly<Record<string, ReadonlyArray<KinSpaceCommand>
   ],
 };
 
+const NON_COMMAND_SLOTS_BY_DOMAIN: Readonly<Record<string, ReadonlyArray<string>>> = {
+  work: ["taskQueue"],
+  projects: ["projectList"],
+  clients: ["clientDirectory"],
+  deals: ["dealStages", "deal", "closedDeals", "dealFigures", "dealConcerns", "dealFilters"],
+  money: [
+    "moneyActions",
+    "moneyLedgers",
+    "moneyOwed",
+    "moneyLook",
+    "moneyBank",
+    "moneyRecent",
+    "moneyPartners",
+    "moneyFolds",
+    "bankAlerts",
+    "bankStatement",
+  ],
+};
+
+const SLOT_DOMAIN: ReadonlyMap<string, Domain> = new Map(
+  (
+    [
+      ...Object.entries(COMMANDS_BY_DOMAIN),
+      ...Object.entries(NON_COMMAND_SLOTS_BY_DOMAIN),
+    ] as ReadonlyArray<readonly [Domain, ReadonlyArray<string>]>
+  ).flatMap(([domain, slots]) => slots.map((slot) => [slot, domain] as const)),
+);
+
+const NON_WORK_SLOTS: ReadonlySet<string> = new Set([
+  ...SETUP_SLOTS,
+  "dealFilters",
+  "moneyActions",
+]);
+
+const WORK_SLOTS: ReadonlySet<string> = new Set(
+  Object.values(NON_COMMAND_SLOTS_BY_DOMAIN)
+    .flat()
+    .filter((slot) => !NON_WORK_SLOTS.has(slot)),
+);
+
+const UNIQUE_PAGE_SLOTS: ReadonlySet<string> = new Set([...WORK_SLOTS, "dealFilters"]);
+
 const KNOWN_SLOT_IDS: ReadonlySet<string> = new Set(KIN_SPACE_SLOTS);
 const RAW_TECHNICAL_WORDS: ReadonlySet<string> = new Set([
   "work",
@@ -149,57 +166,7 @@ const INTERNAL_PREFIX = /^(?:list:|mine-|team-|person:|agent:|xSpace)/;
 
 const domainOfList = (list: KinSpaceList): Domain => (list === "invoices" ? "money" : list);
 
-const domainOfSlot = (slot: string): Domain | null => {
-  switch (slot) {
-    case "taskQueue":
-    case "newTask":
-      return "work";
-    case "projectList":
-    case "newProject":
-      return "projects";
-    case "clientDirectory":
-    case "newClient":
-    case "newProspect":
-    case "exportClients":
-    case "importClients":
-      return "clients";
-    case "dealStages":
-    case "deal":
-    case "closedDeals":
-    case "dealFigures":
-    case "dealConcerns":
-    case "dealFilters":
-    case "newDeal":
-      return "deals";
-    case "moneyDates":
-    case "moneySubscriptions":
-    case "moneyBills":
-    case "moneyMonth":
-    case "moneyOutlook":
-    case "moneyReports":
-    case "moneyInvoices":
-    case "moneyQuotes":
-    case "moneyGoals":
-    case "moneyActions":
-    case "moneyLedgers":
-    case "moneyOwed":
-    case "moneyLook":
-    case "moneyBank":
-    case "moneyRecent":
-    case "moneyPartners":
-    case "moneyFolds":
-    case "bankAlerts":
-    case "bankStatement":
-    case "newInvoice":
-    case "newExpense":
-    case "newReceipt":
-    case "addBills":
-    case "exchangeRates":
-      return "money";
-    default:
-      return null;
-  }
-};
+const domainOfSlot = (slot: string): Domain | null => SLOT_DOMAIN.get(slot) ?? null;
 
 const domainLabel = (domain: Domain): string => (domain === "work" ? "tasks" : domain);
 
@@ -209,65 +176,43 @@ const isObject = (value: unknown): value is Record<string, unknown> =>
 const visibleChildren = (blocks: ReadonlyArray<KinSpaceBlock>) =>
   blocks.filter((block) => block.hidden !== true);
 
-const hasWorkOrFigure = (block: KinSpaceBlock): boolean => {
-  if (block.hidden === true) return false;
-  switch (block.type) {
-    case "list":
-    case "figure":
-    case "chart":
-    case "record":
-      return true;
-    case "slot":
-      return WORK_SLOTS.has(block.slot);
-    case "container":
-      return block.blocks.some(hasWorkOrFigure);
-    case "actions":
-      return false;
-  }
-};
+const visibleBlocks = (blocks: ReadonlyArray<KinSpaceBlock>): Array<KinSpaceBlock> =>
+  blocks.flatMap((block) =>
+    block.hidden === true
+      ? []
+      : block.type === "container"
+        ? [block, ...visibleBlocks(block.blocks)]
+        : [block],
+  );
 
-const isCommandLeaf = (block: KinSpaceBlock): boolean => {
-  if (block.hidden === true) return false;
-  if (block.type === "actions") return true;
-  return block.type === "slot" && (kinSpaceIsCommand(block.slot) || block.slot === "moneyActions");
-};
+const visibleLeaves = (blocks: ReadonlyArray<KinSpaceBlock>): Array<KinSpaceBlock> =>
+  visibleBlocks(blocks).filter((block) => block.type !== "container");
+
+const isWorkLeaf = (block: KinSpaceBlock): boolean =>
+  block.hidden !== true &&
+  (block.type === "list" ||
+    block.type === "figure" ||
+    block.type === "chart" ||
+    block.type === "record" ||
+    (block.type === "slot" && WORK_SLOTS.has(block.slot)));
+
+const isCommandLeaf = (block: KinSpaceBlock): boolean =>
+  block.hidden !== true &&
+  (block.type === "actions" ||
+    (block.type === "slot" && (kinSpaceIsCommand(block.slot) || block.slot === "moneyActions")));
 
 const isSetupLeaf = (block: KinSpaceBlock): boolean =>
   block.hidden !== true && block.type === "slot" && SETUP_SLOTS.has(block.slot);
 
-const hasVisibleCommand = (block: KinSpaceBlock): boolean => {
-  if (block.hidden === true) return false;
-  if (isCommandLeaf(block)) return true;
-  if (block.type !== "container") return false;
-  return block.blocks.some(hasVisibleCommand);
-};
+const hasWorkOrFigure = (block: KinSpaceBlock): boolean => visibleLeaves([block]).some(isWorkLeaf);
 
-const visibleCommandLeafIds = (block: KinSpaceBlock): Array<string> => {
-  if (block.hidden === true) return [];
-  if (isCommandLeaf(block)) return [block.id];
-  if (block.type !== "container") return [];
-  const out: Array<string> = [];
-  for (const child of block.blocks) out.push(...visibleCommandLeafIds(child));
-  return out;
-};
+const hasVisibleCommand = (block: KinSpaceBlock): boolean =>
+  visibleLeaves([block]).some(isCommandLeaf);
 
-const visibleBlocks = (blocks: ReadonlyArray<KinSpaceBlock>): Array<KinSpaceBlock> => {
-  const out: Array<KinSpaceBlock> = [];
-  const stack: Array<KinSpaceBlock> = [];
-  for (let i = blocks.length - 1; i >= 0; i -= 1) stack.push(blocks[i]!);
-  while (stack.length > 0) {
-    const block = stack.pop()!;
-    if (block.hidden === true) continue;
-    out.push(block);
-    if (block.type === "container") {
-      for (let i = block.blocks.length - 1; i >= 0; i -= 1) stack.push(block.blocks[i]!);
-    }
-  }
-  return out;
-};
-
-const visibleLeaves = (blocks: ReadonlyArray<KinSpaceBlock>): Array<KinSpaceBlock> =>
-  visibleBlocks(blocks).filter((block) => block.type !== "container");
+const visibleCommandLeafIds = (block: KinSpaceBlock): Array<string> =>
+  visibleLeaves([block])
+    .filter(isCommandLeaf)
+    .map((leaf) => leaf.id);
 
 const canonicalWhereClause = (clause: KinSpaceWhere): string => {
   if (clause.op === "empty" || clause.op === "set") {
@@ -294,21 +239,15 @@ const canonicalWhereClause = (clause: KinSpaceWhere): string => {
   return JSON.stringify([clause.field, clause.op, clause.value ?? null]);
 };
 
-const canonicalSourceParams = (
-  params: KinSpaceSource["params"],
-): ReadonlyArray<readonly [string, string]> => {
-  if (params === undefined) return [];
-  const entries: Array<readonly [string, string]> = [];
-  for (const key of ["anchor", "asOf", "scenario", "since"] as const) {
-    const value = params[key];
-    if (value !== undefined) entries.push([key, value]);
-  }
-  return entries;
-};
-
 const sourceScopeKey = (source: KinSpaceSource): string => {
   const where = [...new Set((source.where ?? []).map(canonicalWhereClause))].sort();
-  const params = canonicalSourceParams(source.params);
+  const srcParams = source.params;
+  const params =
+    srcParams === undefined
+      ? []
+      : (["anchor", "asOf", "scenario", "since"] as const).flatMap((key) =>
+          srcParams[key] === undefined ? [] : ([[key, srcParams[key]]] as const),
+        );
   return JSON.stringify([source.list, params, where]);
 };
 
@@ -352,7 +291,7 @@ const pageCommands = (page: KinSpacePage): Array<CommandEntry> => {
         label: KIN_SPACE_COMMANDS[leaf.slot],
         slot: leaf.slot,
         domain,
-        isSecondary: SECONDARY_COMMANDS.has(leaf.slot),
+        isSecondary: !PRIMARY_COMMANDS.has(leaf.slot),
       });
     } else if (leaf.type === "slot" && leaf.slot === "moneyActions") {
       out.push({
@@ -643,32 +582,7 @@ const groupByKey = <T>(
   return groups;
 };
 
-const idsByKey = <T extends { readonly id: string }>(
-  items: ReadonlyArray<T>,
-  keyOf: (item: T) => string,
-): Map<string, Set<string>> => {
-  const out = new Map<string, Set<string>>();
-  for (const item of items) {
-    const key = keyOf(item);
-    const set = out.get(key);
-    if (set === undefined) out.set(key, new Set([item.id]));
-    else set.add(item.id);
-  }
-  return out;
-};
-
 const EMPTY_IDS: ReadonlySet<string> = new Set();
-
-const omitRecordKey = (
-  record: Readonly<Record<string, unknown>>,
-  key: string,
-): Record<string, unknown> => {
-  const out: Record<string, unknown> = {};
-  for (const [entryKey, value] of Object.entries(record)) {
-    if (entryKey !== key) out[entryKey] = value;
-  }
-  return out;
-};
 
 const totalFixForList = (
   list: KinSpaceListBlock,
@@ -677,7 +591,8 @@ const totalFixForList = (
   fullCheck: boolean,
 ): unknown => {
   if (op?.op === "add" && isObject(op.part) && op.part.id === list.id && "total" in op.part) {
-    return { ...op, part: omitRecordKey(op.part, "total") };
+    const { total: _total, ...part } = op.part;
+    return { ...op, part };
   }
   if (!fullCheck && beforeBlock?.type === "list") {
     if (op?.op === "set" && op.part === list.id && isObject(op.props)) {
@@ -685,7 +600,8 @@ const totalFixForList = (
         return { ...op, props: { ...op.props, total: null } };
       }
       if (Object.keys(op.props).some((key) => key !== "total")) {
-        return { ...op, props: omitRecordKey(op.props, "total") };
+        const { total: _total, ...props } = op.props;
+        return { ...op, props };
       }
       return undefined;
     }
@@ -761,18 +677,32 @@ export function chiefLayoutProblems(
   const fullCheck = creating || blank;
   const info = inspectOps(ops);
   const errors: Array<KinSpaceProblem> = [];
+  const pushProblem = (problem: {
+    readonly code?: KinSpaceProblem["code"];
+    readonly at?: string | undefined;
+    readonly part?: string | undefined;
+    readonly message: string;
+    readonly allowed?: ReadonlyArray<string> | undefined;
+    readonly fix?: unknown;
+  }) => {
+    errors.push({
+      code: problem.code ?? "bad_value",
+      ...(problem.at ? { at: problem.at } : {}),
+      ...(problem.part === undefined ? {} : { part: problem.part }),
+      message: problem.message,
+      ...(problem.allowed && problem.allowed.length > 0 ? { allowed: problem.allowed } : {}),
+      ...(problem.fix === undefined ? {} : { fix: problem.fix }),
+    });
+  };
 
-  if (fullCheck || info.nameOp !== undefined) {
-    if (isIdLikeTitle(after.name)) {
-      const suggested = humanizeTitle(after.name);
-      errors.push({
-        code: "bad_value",
-        ...(info.nameOp ? { at: info.nameOp.at } : {}),
-        message: `Use a human-readable Space name instead of "${after.name}".`,
-        allowed: [suggested],
-        ...(info.nameOp ? { fix: { op: "name", name: suggested } } : {}),
-      });
-    }
+  if ((fullCheck || info.nameOp !== undefined) && isIdLikeTitle(after.name)) {
+    const suggested = humanizeTitle(after.name);
+    pushProblem({
+      at: info.nameOp?.at,
+      message: `Use a human-readable Space name instead of "${after.name}".`,
+      allowed: [suggested],
+      ...(info.nameOp ? { fix: { op: "name", name: suggested } } : {}),
+    });
   }
 
   if (isStarterRebuild(after)) return errors;
@@ -795,38 +725,61 @@ export function chiefLayoutProblems(
     return undefined;
   };
 
+  const reportNewDuplicates = <T extends { readonly id: string }>(
+    items: ReadonlyArray<T>,
+    prevItems: ReadonlyArray<T>,
+    keyOf: (item: T) => string,
+    describe: (
+      dup: T,
+      keeper: T,
+      key: string,
+    ) => { readonly message: string; readonly fix?: unknown },
+  ) => {
+    const prevByKey = groupByKey(prevItems, keyOf);
+    for (const [key, group] of groupByKey(items, keyOf)) {
+      if (group.length < 2) continue;
+      const prevIds = new Set((prevByKey.get(key) ?? []).map((item) => item.id));
+      const keeper = group.find((item) => prevIds.has(item.id)) ?? group[0]!;
+      for (const dup of group) {
+        if (dup.id === keeper.id) continue;
+        if (prevIds.size >= 2 && prevIds.has(dup.id)) continue;
+        const { message, fix } = describe(dup, keeper, key);
+        pushProblem({ at: atForBlock(dup.id), part: dup.id, message, fix });
+      }
+    }
+  };
+
   // Human-readable titles on visible pages, blocks and action labels.
   for (const page of after.pages) {
-    const pageAt = info.atById.get(page.id);
-    const pageOp = info.opById.get(page.id);
-    if (page.title !== undefined && (fullCheck || info.touchedTitles.has(page.id))) {
-      if (isIdLikeTitle(page.title, page.id)) {
-        const suggested = humanizeTitle(page.title);
-        const fix = titleFixForPage(pageOp, page.id, suggested, fullCheck);
-        errors.push({
-          code: "bad_value",
-          ...(pageAt ? { at: pageAt } : {}),
-          part: page.id,
-          message: `Give page ${page.id} a human-readable title instead of "${page.title}".`,
-          allowed: [suggested],
-          ...(fix === undefined ? {} : { fix }),
-        });
-      }
-    } else if (
-      page.title === undefined &&
-      page.param === undefined &&
-      page.id !== "home" &&
-      (fullCheck || info.addedPages.has(page.id))
-    ) {
-      const suggested = humanizeTitle(page.id);
-      const fix = titleFixForPage(pageOp, page.id, suggested, fullCheck);
-      errors.push({
-        code: "bad_value",
-        ...(pageAt ? { at: pageAt } : {}),
+    const pageTitleIssue =
+      page.title !== undefined && (fullCheck || info.touchedTitles.has(page.id))
+        ? isIdLikeTitle(page.title, page.id)
+          ? {
+              suggested: humanizeTitle(page.title),
+              message: `Give page ${page.id} a human-readable title instead of "${page.title}".`,
+            }
+          : undefined
+        : page.title === undefined &&
+            page.param === undefined &&
+            page.id !== "home" &&
+            (fullCheck || info.addedPages.has(page.id))
+          ? {
+              suggested: humanizeTitle(page.id),
+              message: `Give tab page ${page.id} a human-readable title so the tab does not show its id.`,
+            }
+          : undefined;
+    if (pageTitleIssue !== undefined) {
+      pushProblem({
+        at: info.atById.get(page.id),
         part: page.id,
-        message: `Give tab page ${page.id} a human-readable title so the tab does not show its id.`,
-        allowed: [suggested],
-        ...(fix === undefined ? {} : { fix }),
+        message: pageTitleIssue.message,
+        allowed: [pageTitleIssue.suggested],
+        fix: titleFixForPage(
+          info.opById.get(page.id),
+          page.id,
+          pageTitleIssue.suggested,
+          fullCheck,
+        ),
       });
     }
 
@@ -834,45 +787,39 @@ export function chiefLayoutProblems(
       const at = info.atById.get(block.id);
       const op = info.opById.get(block.id);
       const touched = fullCheck || info.touchedTitles.has(block.id);
-      if (block.title !== undefined && touched) {
-        if (isIdLikeTitle(block.title, block.id)) {
-          const suggested = humanizeTitle(block.title);
-          const fix = titleFixForBlock(op, block.id, suggested, fullCheck, beforeBlockIds);
-          errors.push({
-            code: "bad_value",
-            ...(at ? { at } : {}),
-            part: block.id,
-            message: `Give ${block.id} a human-readable title instead of "${block.title}".`,
-            allowed: [suggested],
-            ...(fix === undefined ? {} : { fix }),
-          });
-        }
-      } else if (
-        block.title === undefined &&
-        fullCheck &&
-        (block.type === "list" || block.type === "figure" || block.type === "chart")
-      ) {
-        const suggested = humanizeTitle(block.id);
-        const fix = titleFixForBlock(op, block.id, suggested, fullCheck, beforeBlockIds);
-        errors.push({
-          code: "bad_value",
-          ...(at ? { at } : {}),
+      const blockTitleIssue =
+        block.title !== undefined && touched
+          ? isIdLikeTitle(block.title, block.id)
+            ? {
+                suggested: humanizeTitle(block.title),
+                message: `Give ${block.id} a human-readable title instead of "${block.title}".`,
+              }
+            : undefined
+          : block.title === undefined &&
+              fullCheck &&
+              (block.type === "list" || block.type === "figure" || block.type === "chart")
+            ? {
+                suggested: humanizeTitle(block.id),
+                message: `Give ${block.id} a human-readable title so it never falls back to its id.`,
+              }
+            : undefined;
+      if (blockTitleIssue !== undefined) {
+        pushProblem({
+          at,
           part: block.id,
-          message: `Give ${block.id} a human-readable title so it never falls back to its id.`,
-          allowed: [suggested],
-          ...(fix === undefined ? {} : { fix }),
+          message: blockTitleIssue.message,
+          allowed: [blockTitleIssue.suggested],
+          fix: titleFixForBlock(op, block.id, blockTitleIssue.suggested, fullCheck, beforeBlockIds),
         });
       }
       if (block.type === "actions" && touched) {
         for (const item of block.items) {
           if (isIdLikeTitle(item.label, item.id)) {
-            const suggested = humanizeTitle(item.label);
-            errors.push({
-              code: "bad_value",
-              ...(at ? { at } : {}),
+            pushProblem({
+              at,
               part: block.id,
               message: `Give action "${item.id}" a human-readable label instead of "${item.label}".`,
-              allowed: [suggested],
+              allowed: [humanizeTitle(item.label)],
             });
           }
         }
@@ -895,66 +842,39 @@ export function chiefLayoutProblems(
     );
 
     // D1. Duplicate visible lists over the same records/conditions (ignoring sort, title, layout).
-    const prevListIdsByScope = idsByKey(
+    reportNewDuplicates(
+      lists,
       prevLeaves.filter((leaf): leaf is KinSpaceListBlock => leaf.type === "list"),
       (list) => sourceScopeKey(list.source),
-    );
-    for (const [scope, group] of groupByKey(lists, (list) => sourceScopeKey(list.source))) {
-      if (group.length < 2) continue;
-      const prevIds = prevListIdsByScope.get(scope) ?? EMPTY_IDS;
-      const keeper = group.find((list) => prevIds.has(list.id)) ?? group[0]!;
-      for (const dup of group) {
-        if (dup.id === keeper.id) continue;
-        if (prevIds.size >= 2 && prevIds.has(dup.id)) continue;
-        const at = atForBlock(dup.id);
-        const canOfferViewsFix =
+      (dup, keeper) => ({
+        message: `Page ${page.id} already shows these records in "${keeper.id}". Use that list's views to switch layouts, or give "${dup.id}" a different filter.`,
+        fix:
           !fullCheck &&
           !beforeBlockIds.has(dup.id) &&
           beforeBlockById.get(keeper.id)?.type === "list" &&
           dup.layout !== keeper.layout &&
           keeper.views !== undefined &&
-          !keeper.views.includes(dup.layout);
-        const fix = canOfferViewsFix
-          ? {
-              op: "set",
-              part: keeper.id,
-              props: {
-                views: [...new Set([keeper.layout, ...(keeper.views ?? []), dup.layout])],
-              },
-            }
-          : undefined;
-        const message = `Page ${page.id} already shows these records in "${keeper.id}". Use that list's views to switch layouts, or give "${dup.id}" a different filter.`;
-        errors.push({
-          code: "bad_value",
-          ...(at ? { at } : {}),
-          part: dup.id,
-          message,
-          ...(fix === undefined ? {} : { fix }),
-        });
-      }
-    }
+          !keeper.views.includes(dup.layout)
+            ? {
+                op: "set",
+                part: keeper.id,
+                props: {
+                  views: [...new Set([keeper.layout, ...(keeper.views ?? []), dup.layout])],
+                },
+              }
+            : undefined,
+      }),
+    );
 
     // D2. Duplicate visible figures with the same source scope, aggregation, and groupBy.
-    const prevFigureIdsByMetric = idsByKey(
+    reportNewDuplicates(
+      figures,
       prevLeaves.filter((leaf): leaf is KinSpaceFigure => leaf.type === "figure"),
       figureMetricKey,
+      (dup, keeper) => ({
+        message: `Page ${page.id} already shows ${figureMetricLabel(dup)} in ${keeper.id}. Remove duplicate figure ${dup.id}, or change its filter, aggregation, or groupBy.`,
+      }),
     );
-    for (const [metricKey, group] of groupByKey(figures, figureMetricKey)) {
-      if (group.length < 2) continue;
-      const prevIds = prevFigureIdsByMetric.get(metricKey) ?? EMPTY_IDS;
-      const keeper = group.find((fig) => prevIds.has(fig.id)) ?? group[0]!;
-      for (const dup of group) {
-        if (dup.id === keeper.id) continue;
-        if (prevIds.size >= 2 && prevIds.has(dup.id)) continue;
-        const at = atForBlock(dup.id);
-        errors.push({
-          code: "bad_value",
-          ...(at ? { at } : {}),
-          part: dup.id,
-          message: `Page ${page.id} already shows ${figureMetricLabel(dup)} in ${keeper.id}. Remove duplicate figure ${dup.id}, or change its filter, aggregation, or groupBy.`,
-        });
-      }
-    }
 
     // D3. list.total duplicated by a same-scope sum figure on the same page.
     const sumFiguresByScopeField = groupByKey(
@@ -969,50 +889,35 @@ export function chiefLayoutProblems(
       if (matches === undefined || matches.length === 0) continue;
       if (!fullCheck && prevListTotalConflicts.has(`${list.id}\0${scopeField}`)) continue;
       const figure = matches.find((fig) => beforeBlockIds.has(fig.id)) ?? matches[0]!;
-      const at = atForBlock(list.id) ?? atForBlock(figure.id);
-      const fix = totalFixForList(
-        list,
-        info.opById.get(list.id),
-        beforeBlockById.get(list.id),
-        fullCheck,
-      );
-      errors.push({
-        code: "bad_value",
-        ...(at ? { at } : {}),
+      pushProblem({
+        at: atForBlock(list.id) ?? atForBlock(figure.id),
         part: list.id,
         message: `Page ${page.id} already sums ${list.total} for these ${list.source.list} records in figure ${figure.id}. Drop total from list ${list.id} (or omit figure ${figure.id}) so the same total is not shown twice.`,
-        ...(fix === undefined ? {} : { fix }),
+        fix: totalFixForList(
+          list,
+          info.opById.get(list.id),
+          beforeBlockById.get(list.id),
+          fullCheck,
+        ),
       });
     }
 
     // D4. Repeated identical native work list slot or dealFilters on the same page.
-    const prevSlotIdsByName = idsByKey(
+    reportNewDuplicates(
+      uniqueSlots,
       prevLeaves.filter(
         (leaf): leaf is KinSpaceSlot => leaf.type === "slot" && UNIQUE_PAGE_SLOTS.has(leaf.slot),
       ),
       (slot) => slot.slot,
+      (dup, keeper, slotName) => ({
+        message: `Page ${page.id} already includes the ${slotName} slot in ${keeper.id}. Place ${slotName} at most once per page and remove duplicate ${dup.id}.`,
+      }),
     );
-    for (const [slotName, group] of groupByKey(uniqueSlots, (slot) => slot.slot)) {
-      if (group.length < 2) continue;
-      const prevIds = prevSlotIdsByName.get(slotName) ?? EMPTY_IDS;
-      const keeper = group.find((slot) => prevIds.has(slot.id)) ?? group[0]!;
-      for (const dup of group) {
-        if (dup.id === keeper.id) continue;
-        if (prevIds.size >= 2 && prevIds.has(dup.id)) continue;
-        const at = atForBlock(dup.id);
-        errors.push({
-          code: "bad_value",
-          ...(at ? { at } : {}),
-          part: dup.id,
-          message: `Page ${page.id} already includes the ${slotName} slot in ${keeper.id}. Place ${slotName} at most once per page and remove duplicate ${dup.id}.`,
-        });
-      }
-    }
 
     if (page.param !== undefined) continue;
     const prevHomePage =
       prevPage !== undefined && prevPage.param === undefined ? prevPage : undefined;
-    const hasWork = leaves.some(hasWorkOrFigure);
+    const hasWork = leaves.some(isWorkLeaf);
     const commands = pageCommands(page);
     const hasControls = commands.length > 0 || leaves.some(isSetupLeaf);
 
@@ -1021,12 +926,11 @@ export function chiefLayoutProblems(
       const prevHadControlsOnly =
         prevHomePage !== undefined &&
         !isSingleSetupPage(prevHomePage) &&
-        !visibleLeaves(prevHomePage.blocks).some(hasWorkOrFigure) &&
+        !visibleLeaves(prevHomePage.blocks).some(isWorkLeaf) &&
         (pageCommands(prevHomePage).length > 0 ||
           visibleLeaves(prevHomePage.blocks).some(isSetupLeaf));
       if (fullCheck || !prevHadControlsOnly) {
-        errors.push({
-          code: "bad_value",
+        pushProblem({
           part: page.id,
           message: `Page ${page.id} only has buttons or controls without work or figures. Put the Space's work list or figures on the page first, or pass controlsOnly:true only if the person explicitly asked for a button-only page.`,
           allowed: ["controlsOnly:true", "list", "figure", "chart"],
@@ -1048,28 +952,24 @@ export function chiefLayoutProblems(
         if (!fullCheck && leafIds.length > 0 && leafIds.every((id) => preExistingLeafIds.has(id))) {
           continue;
         }
-        const at = atForBlock(misplaced.cmd.id) ?? atForBlock(misplaced.firstWork.id);
         const canOfferMoveFix =
           !fullCheck &&
           beforeBlockIds.has(misplaced.cmd.id) &&
           beforeHierarchy.directChildren.get(misplaced.parentId)?.has(misplaced.lastWork.id) ===
             true &&
           !isAncestorOf(beforeHierarchy.parentOf, misplaced.cmd.id, misplaced.parentId);
-        errors.push({
-          code: "bad_value",
-          ...(at ? { at } : {}),
+        pushProblem({
+          at: atForBlock(misplaced.cmd.id) ?? atForBlock(misplaced.firstWork.id),
           part: misplaced.cmd.id,
           message: `Put work lists or figures before commands on page ${page.id}; ${misplaced.cmd.id} comes before ${misplaced.firstWork.id}.`,
-          ...(canOfferMoveFix
+          fix: canOfferMoveFix
             ? {
-                fix: {
-                  op: "move",
-                  part: misplaced.cmd.id,
-                  into: misplaced.parentId,
-                  after: misplaced.lastWork.id,
-                },
+                op: "move",
+                part: misplaced.cmd.id,
+                into: misplaced.parentId,
+                after: misplaced.lastWork.id,
               }
-            : {}),
+            : undefined,
         });
       }
     }
@@ -1092,13 +992,11 @@ export function chiefLayoutProblems(
       for (const cmd of commands) {
         if (shownDomains.has(cmd.domain)) continue;
         if (!fullCheck && prevUnrelatedCommands.has(`${cmd.blockId}:${cmd.domain}`)) continue;
-        const at = atForBlock(cmd.blockId);
-        errors.push({
-          code: "bad_value",
-          ...(at ? { at } : {}),
+        pushProblem({
+          at: atForBlock(cmd.blockId),
           part: cmd.blockId,
           message: `${cmd.label} adds to ${domainLabel(cmd.domain)}, which isn't shown on page ${page.id}. Keep only commands for the work shown here (${workDomains.map(domainLabel).join(", ")}), or add that list first.`,
-          ...(allowedCommands.length > 0 ? { allowed: allowedCommands } : {}),
+          allowed: allowedCommands,
         });
       }
     }
@@ -1121,10 +1019,8 @@ export function chiefLayoutProblems(
         prevViolation.first.isSecondary === mainViolation.first.isSecondary;
       if (!unchangedViolation) {
         const { first, preferred, reason } = mainViolation;
-        const at = atForBlock(first.blockId);
-        errors.push({
-          code: "bad_value",
-          ...(at ? { at } : {}),
+        pushProblem({
+          at: atForBlock(first.blockId),
           part: first.blockId,
           message:
             reason === "secondary"
@@ -1140,10 +1036,9 @@ export function chiefLayoutProblems(
       const prevCount = prevHomePage === undefined ? 0 : pageCommands(prevHomePage).length;
       if (fullCheck || commands.length > prevCount) {
         const overflow = commands[MAX_COMMANDS_PER_PAGE]!;
-        const at = atForBlock(overflow.blockId);
-        errors.push({
+        pushProblem({
           code: "limit",
-          ...(at ? { at } : {}),
+          at: atForBlock(overflow.blockId),
           part: overflow.blockId,
           message: `Keep at most 1 main add and ${MAX_COMMANDS_PER_PAGE - 1} secondary commands on page ${page.id} (found ${commands.length}). Remove extra commands, or pass controlsOnly:true only for an explicitly requested button-only page.`,
         });

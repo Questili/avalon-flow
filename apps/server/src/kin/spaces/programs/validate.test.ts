@@ -10,6 +10,10 @@ const baseProcess = (overrides: Record<string, unknown> = {}) => ({
   ...overrides,
 });
 
+const rejects = (overrides: Record<string, unknown>) =>
+  expect(() => parseProcess(baseProcess(overrides))).toThrow();
+const rejectsStep = (step: unknown) => rejects({ steps: [step] });
+
 function ifStep(cond: Term, thenSteps: readonly Step[], otherwise?: readonly Step[]): Step {
   // oxlint-disable-next-line unicorn/no-thenable -- Step contract uses 'then' for branch steps
   return otherwise ? { if: cond, then: thenSteps, otherwise } : { if: cond, then: thenSteps };
@@ -179,64 +183,37 @@ describe("parseProcess", () => {
   });
 
   it("rejects unknown keys across process, start, steps, terms, actions, and transitions", () => {
-    expect(() => parseProcess(baseProcess({ extra: 1 }))).toThrow();
-    expect(() => parseProcess(baseProcess({ start: { when: "button", list: "work" } }))).toThrow();
-    expect(() =>
-      parseProcess(baseProcess({ start: { when: "created", list: "work", from: "open" } })),
-    ).toThrow();
-    expect(() =>
-      parseProcess(baseProcess({ start: { when: "changed", list: "work", becomes: "done" } })),
-    ).toThrow();
-    expect(() =>
-      parseProcess(
-        baseProcess({
-          steps: [{ action: "sendMessage", with: { text: "hi" }, stop: true }],
-        }),
-      ),
-    ).toThrow();
-    expect(() =>
-      parseProcess(
-        baseProcess({
-          condition: { field: "title", variable: "x" },
-        }),
-      ),
-    ).toThrow();
-    expect(() =>
-      parseProcess(
-        baseProcess({
-          transitions: [{ from: "open", to: "done", force: true }],
-        }),
-      ),
-    ).toThrow();
+    for (const overrides of [
+      { extra: 1 },
+      { start: { when: "button", list: "work" } },
+      { start: { when: "created", list: "work", from: "open" } },
+      { start: { when: "changed", list: "work", becomes: "done" } },
+      { steps: [{ action: "sendMessage", with: { text: "hi" }, stop: true }] },
+      { condition: { field: "title", variable: "x" } },
+      { transitions: [{ from: "open", to: "done", force: true }] },
+    ]) {
+      rejects(overrides);
+    }
   });
 
   it("rejects prototype keys everywhere including JSON-parsed __proto__", () => {
-    const withProto = JSON.parse(
+    for (const raw of [
       '{"name":"Safe","start":{"when":"button"},"steps":[{"stop":true}],"__proto__":{"polluted":true}}',
-    );
-    expect(() => parseProcess(withProto)).toThrow();
-
-    const routineProto = JSON.parse(
       '{"name":"Safe","start":{"when":"button"},"steps":[{"stop":true}],"routines":{"__proto__":[{"stop":true}]}}',
-    );
-    expect(() => parseProcess(routineProto)).toThrow();
-
-    const figureCtor = JSON.parse(
       '{"name":"Safe","start":{"when":"button"},"steps":[{"stop":true}],"figures":{"constructor":1}}',
-    );
-    expect(() => parseProcess(figureCtor)).toThrow();
-
-    const entryProto = JSON.parse(
       '{"name":"Safe","start":{"when":"button"},"steps":[{"action":"createEntry","with":{"list":"list:leads_a","title":"Hi","__proto__":1}}]}',
-    );
-    expect(() => parseProcess(entryProto)).toThrow();
+    ]) {
+      expect(() => parseProcess(JSON.parse(raw))).toThrow();
+    }
 
-    expect(() => parseProcess(baseProcess({ condition: { field: "constructor" } }))).toThrow();
-    expect(() => parseProcess(baseProcess({ condition: { field: "before.prototype" } }))).toThrow();
-    expect(() => parseProcess(baseProcess({ condition: { variable: "prototype" } }))).toThrow();
-    expect(() =>
-      parseProcess(baseProcess({ steps: [{ remember: "constructor", value: 1 }] })),
-    ).toThrow();
+    for (const overrides of [
+      { condition: { field: "constructor" } },
+      { condition: { field: "before.prototype" } },
+      { condition: { variable: "prototype" } },
+      { steps: [{ remember: "constructor", value: 1 }] },
+    ]) {
+      rejects(overrides);
+    }
   });
 
   it("enforces allowed sources (work, projects, list:xxx) and rejects governance/notification keys", () => {
@@ -251,243 +228,113 @@ describe("parseProcess", () => {
       "list:bad-dash",
       "list:constructor",
     ]) {
-      expect(() =>
-        parseProcess(baseProcess({ start: { when: "created", list: badSource } })),
-      ).toThrow();
+      rejects({ start: { when: "created", list: badSource } });
     }
 
-    // createEntry requires literal list:xxx
-    expect(() =>
-      parseProcess(
-        baseProcess({
-          steps: [{ action: "createEntry", with: { list: "work", title: "Nope" } }],
-        }),
-      ),
-    ).toThrow();
-    expect(() =>
-      parseProcess(
-        baseProcess({
-          steps: [{ action: "createEntry", with: { list: { field: "list" }, title: "Nope" } }],
-        }),
-      ),
-    ).toThrow();
-
-    // Governance / notification control keys rejected on actions
-    expect(() =>
-      parseProcess(
-        baseProcess({
-          steps: [{ action: "sendMessage", with: { text: "hi", to: "everyone" } }],
-        }),
-      ),
-    ).toThrow();
-    expect(() =>
-      parseProcess(
-        baseProcess({
-          steps: [{ action: "requestApproval", with: { question: "ok?", autoApprove: true } }],
-        }),
-      ),
-    ).toThrow();
-    expect(() =>
-      parseProcess(
-        baseProcess({
-          steps: [
-            {
-              action: "updateRecord",
-              with: { key: "w1", rev: 1, state: "done", permissions: "admin" },
-            },
-          ],
-        }),
-      ),
-    ).toThrow();
-    expect(() =>
-      parseProcess(
-        baseProcess({
-          steps: [
-            {
-              action: "createEntry",
-              with: { list: "list:deals_x", title: "Acme", visibleTo: "all" },
-            },
-          ],
-        }),
-      ),
-    ).toThrow();
-    expect(() =>
-      parseProcess(
-        baseProcess({
-          steps: [
-            {
-              action: "createEntry",
-              with: { list: "list:deals_x", title: "Acme", notify: true },
-            },
-          ],
-        }),
-      ),
-    ).toThrow();
+    // createEntry requires literal list:xxx; governance/notification keys rejected on actions
+    for (const badStep of [
+      { action: "createEntry", with: { list: "work", title: "Nope" } },
+      { action: "createEntry", with: { list: { field: "list" }, title: "Nope" } },
+      { action: "sendMessage", with: { text: "hi", to: "everyone" } },
+      { action: "requestApproval", with: { question: "ok?", autoApprove: true } },
+      { action: "updateRecord", with: { key: "w1", rev: 1, state: "done", permissions: "admin" } },
+      { action: "createEntry", with: { list: "list:deals_x", title: "Acme", visibleTo: "all" } },
+      { action: "createEntry", with: { list: "list:deals_x", title: "Acme", notify: true } },
+    ]) {
+      rejectsStep(badStep);
+    }
   });
 
   it("rejects malformed actions", () => {
-    expect(() =>
-      parseProcess(baseProcess({ steps: [{ action: "deleteRecord", with: { key: "w1" } }] })),
-    ).toThrow();
-    expect(() =>
-      parseProcess(baseProcess({ steps: [{ action: "createTask", with: { title: "   " } }] })),
-    ).toThrow();
-    expect(() =>
-      parseProcess(
-        baseProcess({ steps: [{ action: "createTask", with: { notes: "only notes" } }] }),
-      ),
-    ).toThrow();
-    expect(() =>
-      parseProcess(
-        baseProcess({ steps: [{ action: "updateRecord", with: { key: "w1", rev: 1 } }] }),
-      ),
-    ).toThrow();
-    expect(() =>
-      parseProcess(
-        baseProcess({
-          steps: [{ action: "updateRecord", with: { key: "w1", rev: -1, state: "done" } }],
-        }),
-      ),
-    ).toThrow();
-    expect(() =>
-      parseProcess(
-        baseProcess({
-          steps: [{ action: "updateRecord", with: { key: "w1", rev: "1", state: "done" } }],
-        }),
-      ),
-    ).toThrow();
-    expect(() =>
-      parseProcess(baseProcess({ steps: [{ action: "linkRecords", with: { key: "w1" } }] })),
-    ).toThrow();
-    expect(() =>
-      parseProcess(baseProcess({ steps: [{ action: "requestApproval", with: { question: "" } }] })),
-    ).toThrow();
-    expect(() =>
-      parseProcess(baseProcess({ steps: [{ action: "sendMessage", with: { text: 123 } }] })),
-    ).toThrow();
+    for (const badStep of [
+      { action: "deleteRecord", with: { key: "w1" } },
+      { action: "createTask", with: { title: "   " } },
+      { action: "createTask", with: { notes: "only notes" } },
+      { action: "updateRecord", with: { key: "w1", rev: 1 } },
+      { action: "updateRecord", with: { key: "w1", rev: -1, state: "done" } },
+      { action: "updateRecord", with: { key: "w1", rev: "1", state: "done" } },
+      { action: "linkRecords", with: { key: "w1" } },
+      { action: "requestApproval", with: { question: "" } },
+      { action: "sendMessage", with: { text: 123 } },
+    ]) {
+      rejectsStep(badStep);
+    }
   });
 
   it("rejects cyclic routines, dangling follows, deep routine chains, and DAG expansion bombs", () => {
-    // Direct cycle
-    expect(() =>
-      parseProcess(
-        baseProcess({
-          steps: [{ follow: "loop" }],
-          routines: { loop: [{ follow: "loop" }] },
-        }),
-      ),
-    ).toThrow();
-
-    // Indirect cycle inside branch
-    expect(() =>
-      parseProcess(
-        baseProcess({
-          steps: [{ follow: "first" }],
-          routines: {
-            first: [ifStep(true, [{ follow: "second" }])],
-            second: [{ follow: "first" }],
-          },
-        }),
-      ),
-    ).toThrow();
-
-    // Unreachable cycle in routines
-    expect(() =>
-      parseProcess(
-        baseProcess({
-          steps: [{ stop: true }],
-          routines: {
-            a: [{ follow: "b" }],
-            b: [{ follow: "a" }],
-          },
-        }),
-      ),
-    ).toThrow();
-
-    // Dangling follow (including Object.prototype property name)
-    expect(() => parseProcess(baseProcess({ steps: [{ follow: "missing" }] }))).toThrow();
-    expect(() =>
-      parseProcess(baseProcess({ steps: [{ follow: "toString" }], routines: {} })),
-    ).toThrow();
+    for (const overrides of [
+      { steps: [{ follow: "loop" }], routines: { loop: [{ follow: "loop" }] } },
+      {
+        steps: [{ follow: "first" }],
+        routines: {
+          first: [ifStep(true, [{ follow: "second" }])],
+          second: [{ follow: "first" }],
+        },
+      },
+      { steps: [{ stop: true }], routines: { a: [{ follow: "b" }], b: [{ follow: "a" }] } },
+      { steps: [{ follow: "missing" }] },
+      { steps: [{ follow: "toString" }], routines: {} },
+    ]) {
+      rejects(overrides);
+    }
 
     // Deep routine chain (> 8) even if ordered leaf-first
     const chain: Record<string, readonly Step[]> = { r9: [{ stop: true }] };
     for (let i = 8; i >= 1; i -= 1) {
       chain[`r${i}`] = [{ follow: `r${i + 1}` }];
     }
-    expect(() =>
-      parseProcess(baseProcess({ steps: [{ follow: "r1" }], routines: chain })),
-    ).toThrow();
+    rejects({ steps: [{ follow: "r1" }], routines: chain });
 
     // DAG fanout bomb: 10 levels x 2 calls = 1024+ expanded steps
     const bomb: Record<string, readonly Step[]> = { b10: [{ stop: true }] };
     for (let i = 9; i >= 1; i -= 1) {
       bomb[`b${i}`] = [{ follow: `b${i + 1}` }, { follow: `b${i + 1}` }];
     }
-    expect(() =>
-      parseProcess(baseProcess({ steps: [{ follow: "b1" }], routines: bomb })),
-    ).toThrow();
+    rejects({ steps: [{ follow: "b1" }], routines: bomb });
   });
 
   it("rejects malformed calculations and excessive calculation depth", () => {
-    expect(() =>
-      parseProcess(baseProcess({ condition: { calculation: "eval", values: ["1+1"] } })),
-    ).toThrow();
-    expect(() =>
-      parseProcess(baseProcess({ condition: { calculation: "not", values: [true, false] } })),
-    ).toThrow();
-    expect(() =>
-      parseProcess(baseProcess({ condition: { calculation: "equal", values: [1] } })),
-    ).toThrow();
-    expect(() =>
-      parseProcess(baseProcess({ condition: { calculation: "equal", values: [1, 2, 3] } })),
-    ).toThrow();
-    expect(() =>
-      parseProcess(baseProcess({ condition: { calculation: "add", values: [1] } })),
-    ).toThrow();
-    expect(() =>
-      parseProcess(baseProcess({ condition: { calculation: "all", values: [] } })),
-    ).toThrow();
-    expect(() =>
-      parseProcess(baseProcess({ condition: { calculation: "add", values: "not-a-list" } })),
-    ).toThrow();
+    for (const condition of [
+      { calculation: "eval", values: ["1+1"] },
+      { calculation: "not", values: [true, false] },
+      { calculation: "equal", values: [1] },
+      { calculation: "equal", values: [1, 2, 3] },
+      { calculation: "add", values: [1] },
+      { calculation: "all", values: [] },
+      { calculation: "add", values: "not-a-list" },
+    ]) {
+      rejects({ condition });
+    }
 
     let deep: Term = 1;
     for (let i = 0; i < 14; i += 1) {
       deep = { calculation: "not", values: [deep] };
     }
-    expect(() => parseProcess(baseProcess({ condition: deep }))).toThrow();
+    rejects({ condition: deep });
   });
 
   it("rejects empty names, out-of-range intervals, and invalid step structures", () => {
-    expect(() => parseProcess(baseProcess({ name: "" }))).toThrow();
-    expect(() => parseProcess(baseProcess({ name: "   " }))).toThrow();
-    expect(() => parseProcess(baseProcess({ name: "a".repeat(61) }))).toThrow();
-    expect(() => parseProcess(baseProcess({ name: "Line1\nLine2" }))).toThrow();
+    for (const name of ["", "   ", "a".repeat(61), "Line1\nLine2"]) {
+      rejects({ name });
+    }
 
     expect(() => parseProcess({ name: "Nothing", start: { when: "button" }, steps: [] })).toThrow();
 
     for (const badMinutes of [0, -5, 1.5, 525_601, Number.NaN, Number.POSITIVE_INFINITY, "5"]) {
-      expect(() =>
-        parseProcess(baseProcess({ start: { when: "every", minutes: badMinutes } })),
-      ).toThrow();
-      expect(() => parseProcess(baseProcess({ steps: [{ waitMinutes: badMinutes }] }))).toThrow();
-      expect(() =>
-        parseProcess(baseProcess({ steps: [{ waitUntil: true, timeoutMinutes: badMinutes }] })),
-      ).toThrow();
+      rejects({ start: { when: "every", minutes: badMinutes } });
+      rejectsStep({ waitMinutes: badMinutes });
+      rejectsStep({ waitUntil: true, timeoutMinutes: badMinutes });
     }
 
-    expect(() => parseProcess(baseProcess({ steps: [{ stop: false }] }))).toThrow();
-    expect(() => parseProcess(baseProcess({ figures: { "   ": 1 } }))).toThrow();
-    expect(() => parseProcess(baseProcess({ transitions: [{ from: "", to: "done" }] }))).toThrow();
+    rejectsStep({ stop: false });
+    rejects({ figures: { "   ": 1 } });
+    rejects({ transitions: [{ from: "", to: "done" }] });
   });
 
   it("rejects unsafe, deep, circular, and overlarge (> 64 steps / > 32 KiB) inputs", () => {
-    expect(() => parseProcess(null)).toThrow();
-    expect(() => parseProcess("not an object")).toThrow();
-    expect(() => parseProcess([])).toThrow();
-    expect(() => parseProcess(new Map())).toThrow();
-    expect(() => parseProcess(new Set())).toThrow();
+    for (const bad of [null, "not an object", [], new Map(), new Set()]) {
+      expect(() => parseProcess(bad)).toThrow();
+    }
 
     // Getter trap must not execute
     let getterRan = false;
@@ -512,59 +359,40 @@ describe("parseProcess", () => {
     expect(() => parseProcess(withSym)).toThrow();
 
     // Non-finite number and undefined
-    expect(() =>
-      parseProcess(baseProcess({ steps: [{ remember: "n", value: Number.NaN }] })),
-    ).toThrow();
-    expect(() => parseProcess(baseProcess({ condition: undefined }))).toThrow();
+    rejectsStep({ remember: "n", value: Number.NaN });
+    rejects({ condition: undefined });
 
     // > 64 steps total across steps and routines
-    const sixtyFiveSteps: Step[] = Array.from({ length: 65 }, () => ({ stop: true }));
-    expect(() => parseProcess(baseProcess({ steps: sixtyFiveSteps }))).toThrow();
-
-    const sixtyFourSteps: Step[] = Array.from({ length: 64 }, () => ({ stop: true }));
-    expect(parseProcess(baseProcess({ steps: sixtyFourSteps })).steps).toHaveLength(64);
-
-    expect(() =>
-      parseProcess(
-        baseProcess({
-          steps: Array.from({ length: 60 }, () => ({ stop: true })),
-          routines: { extra: Array.from({ length: 5 }, () => ({ stop: true })) },
-        }),
-      ),
-    ).toThrow();
+    const stops = (length: number): Step[] => Array.from({ length }, () => ({ stop: true }));
+    rejects({ steps: stops(65) });
+    expect(parseProcess(baseProcess({ steps: stops(64) })).steps).toHaveLength(64);
+    rejects({ steps: stops(60), routines: { extra: stops(5) } });
 
     // Step nesting > 6
     let nested: Step = { stop: true };
     for (let i = 0; i < 8; i += 1) {
       nested = ifStep(true, [nested]);
     }
-    expect(() => parseProcess(baseProcess({ steps: [nested] }))).toThrow();
+    rejectsStep(nested);
 
     // > 32 KiB payload (ASCII and multibyte UTF-8 within 64-step limit)
-    const bigSteps: Step[] = Array.from({ length: 12 }, () => ({
-      action: "sendMessage",
-      with: { text: "x".repeat(3_200) },
-    }));
-    expect(() => parseProcess(baseProcess({ steps: bigSteps }))).toThrow();
-
-    const utf8Steps: Step[] = Array.from({ length: 10 }, () => ({
-      action: "sendMessage",
-      with: { text: "€".repeat(1_200) },
-    }));
-    expect(() => parseProcess(baseProcess({ steps: utf8Steps }))).toThrow();
+    for (const [count, text] of [
+      [12, "x".repeat(3_200)],
+      [10, "€".repeat(1_200)],
+    ] as const) {
+      rejects({
+        steps: Array.from({ length: count }, () => ({ action: "sendMessage", with: { text } })),
+      });
+    }
 
     // Cross-routine forEach nesting (> 2) rejected
-    expect(() =>
-      parseProcess(
-        baseProcess({
-          steps: [{ forEach: ["a"], as: "x", steps: [{ follow: "mid" }] }],
-          routines: {
-            mid: [{ forEach: ["b"], as: "y", steps: [{ follow: "leaf" }] }],
-            leaf: [{ forEach: ["c"], as: "z", steps: [{ stop: true }] }],
-          },
-        }),
-      ),
-    ).toThrow();
+    rejects({
+      steps: [{ forEach: ["a"], as: "x", steps: [{ follow: "mid" }] }],
+      routines: {
+        mid: [{ forEach: ["b"], as: "y", steps: [{ follow: "leaf" }] }],
+        leaf: [{ forEach: ["c"], as: "z", steps: [{ stop: true }] }],
+      },
+    });
   });
 });
 

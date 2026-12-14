@@ -1,10 +1,14 @@
 import { useAtomValue } from "@effect/atom-react";
 import { useNavigation } from "@react-navigation/native";
 import { kinHostLink } from "@t3tools/client-runtime/kin/kinHost";
-import { spaceEntryAdds, spaceEntryForm } from "@t3tools/client-runtime/kin/kinSpaceEntry";
+import { spaceEntryAdds } from "@t3tools/client-runtime/kin/kinSpaceEntry";
 import { kinFailureText } from "@t3tools/client-runtime/kin/kinAnswers";
 import { KIN_SPACE_COPY } from "@t3tools/client-runtime/kin/kinSpace";
-import { spaceAddPlan, spaceAddValues } from "@t3tools/client-runtime/kin/kinSpaceAdd";
+import {
+  kinSpaceActionAllowed,
+  spaceAddPlan,
+  spaceAddValues,
+} from "@t3tools/client-runtime/kin/kinSpaceAdd";
 import { type KinWorkReadState } from "@t3tools/client-runtime/kin/kinWorkForms";
 import { kinSpaceRegisterId, type KinSpaceBlock, type KinSpacePage } from "@t3tools/contracts";
 import { msg } from "gt-react-native";
@@ -150,14 +154,12 @@ export function useKinSpaceActionAdds(
   );
   return kinSpaceDedupeAdds(
     items
-      .filter(
-        (item) =>
-          view.can.add.includes(item.list) &&
-          (item.list === "deals"
-            ? canAddDeal
-            : kinSpaceRegisterId(item.list) !== null
-              ? canAddEntry && (spaceEntryForm(item) !== null || controller.granted)
-              : controller.granted),
+      .filter((item) =>
+        kinSpaceActionAllowed(item, view.can.add, {
+          deal: canAddDeal,
+          entry: canAddEntry,
+          change: controller.granted,
+        }),
       )
       .map((item): KinSpaceAdd => {
         const plan = spaceAddPlan(view, item);

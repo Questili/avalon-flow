@@ -6,9 +6,7 @@ import {
   type KinSpaceMorph,
 } from "@t3tools/client-runtime/kin/kinSpace";
 import {
-  kinSpaceCalendarField as calendarField,
   kinSpaceDrawnLayout as drawnLayout,
-  kinSpaceReaderViews as readerViews,
   kinSpaceTableFits as tableFits,
 } from "@t3tools/client-runtime/kin/kinSpaceBlocks";
 import { type KinSpaceBlock } from "@t3tools/contracts";
@@ -43,8 +41,6 @@ export const SHAPE_ICONS: Record<KinSpaceMorph, typeof ListIcon> = {
   calendar: CalendarIcon,
   figure: HashIcon,
 };
-
-export { calendarField, readerViews };
 
 /** The shapes a data block may take now, by name, and the one it has. */
 function shapesOf(block: KinSpaceBlock, kit: Kit) {

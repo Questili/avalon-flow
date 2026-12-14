@@ -17,6 +17,7 @@ import {
 } from "@t3tools/contracts";
 import * as Option from "effect/Option";
 import * as Schema from "effect/Schema";
+import type { KinWorkRef } from "./kinWork.ts";
 
 const decodeKey = Schema.decodeUnknownOption(KinRecordKey);
 
@@ -127,13 +128,13 @@ function targetFor(
 ): KinSpaceRecordActionTarget | null {
   switch (slot) {
     case "taskActions":
-      return list === "work" ? { slot, key, list: "work" } : null;
+      return { slot, key, list: "work" };
     case "projectActions":
-      return list === "projects" ? { slot, key, list: "projects" } : null;
+      return { slot, key, list: "projects" };
     case "clientActions":
-      return list === "clients" ? { slot, key, list: "clients" } : null;
+      return { slot, key, list: "clients" };
     case "invoiceActions":
-      return list === "invoices" ? { slot, key, list: "invoices" } : null;
+      return { slot, key, list: "invoices" };
     case "entryActions": {
       const register = kinSpaceRegisterId(list);
       return register === null ? null : { slot, key, list, register };
@@ -153,8 +154,6 @@ export function kinSpaceRecordActionTarget(
 ): KinSpaceRecordActionTarget | null {
   let target: KinSpaceRecordActionTarget | null = null;
   for (const page of input.view.body.pages) {
-    if (page.param !== "key" || (input.openPage !== undefined && input.openPage !== page.id))
-      continue;
     const record = kinSpacePageRecord(input, page);
     if (record?.panel !== slot) continue;
     if (target && target.list !== record.list) return null;
@@ -185,4 +184,26 @@ export function kinSpaceRecordActionScope(
     resolved.list,
     resolved.key,
   ]);
+}
+
+/** The phone lifts commands to the page bar; web keeps the slot. Both start from the
+ * opened client, never a first-page row or a key supplied by the layout. */
+export function kinSpaceCommandParty(
+  input: KinSpaceRecordActionInput,
+  placement: KinSpacePage | KinSpaceSlot | undefined,
+  canPick: boolean,
+): KinWorkRef | null {
+  if (!canPick || !placement) return null;
+  const record = kinSpacePageRecord(input, placement);
+  if (record?.list !== "clients") return null;
+  // A picker needs the host's client name even when the layout omits the Name field.
+  const title = record.row.values.title;
+  if (typeof title !== "string" || !title.trim()) return null;
+  const placed = record.blocks.some(
+    (block) =>
+      block.type === "slot" &&
+      (block.slot === "newTask" || block.slot === "newProject") &&
+      ("blocks" in placement || block.id === placement.id),
+  );
+  return placed ? { key: record.row.key, title } : null;
 }

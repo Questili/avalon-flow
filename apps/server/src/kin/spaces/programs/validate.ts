@@ -1,6 +1,6 @@
 import { kinSpaceRegisterId } from "@t3tools/contracts";
 
-import { PROCESS_LIMITS } from "./model.ts";
+import { ACTIONS, PROCESS_LIMITS } from "./model.ts";
 import type { Action, Process, Start, Step, Term, Value } from "./model.ts";
 
 const MAX_BYTES = 32_768;
@@ -83,40 +83,6 @@ const GOVERNANCE_KEYS = new Set([
   "override",
 ]);
 
-const PROCESS_KEYS = new Set([
-  "name",
-  "start",
-  "condition",
-  "steps",
-  "routines",
-  "transitions",
-  "figures",
-]);
-const START_CREATED_KEYS = new Set(["when", "list", "field", "becomes"]);
-const START_CHANGED_KEYS = new Set(["when", "list", "field", "becomes", "from"]);
-const START_EVERY_KEYS = new Set(["when", "minutes"]);
-const START_BUTTON_KEYS = new Set(["when"]);
-const TRANSITION_KEYS = new Set(["from", "to", "when"]);
-
-const STEP_ACTION_KEYS = new Set(["action", "with", "saveAs"]);
-const STEP_REMEMBER_KEYS = new Set(["remember", "value"]);
-const STEP_IF_KEYS = new Set(["if", "then", "otherwise"]);
-const STEP_FOR_EACH_KEYS = new Set(["forEach", "as", "steps"]);
-const STEP_FOLLOW_KEYS = new Set(["follow"]);
-const STEP_WAIT_MINUTES_KEYS = new Set(["waitMinutes"]);
-const STEP_WAIT_UNTIL_KEYS = new Set(["waitUntil", "timeoutMinutes"]);
-const STEP_STOP_KEYS = new Set(["stop"]);
-
-const TERM_FIELD_KEYS = new Set(["field"]);
-const TERM_VARIABLE_KEYS = new Set(["variable"]);
-const TERM_CALC_KEYS = new Set(["calculation", "values"]);
-
-const CREATE_TASK_KEYS = new Set(["title", "notes"]);
-const UPDATE_RECORD_KEYS = new Set(["key", "rev", "state", "title"]);
-const LINK_RECORDS_KEYS = new Set(["key", "other"]);
-const REQUEST_APPROVAL_KEYS = new Set(["question"]);
-const SEND_MESSAGE_KEYS = new Set(["text"]);
-
 type CalculationOp = Extract<Term, { readonly calculation: string }>["calculation"];
 
 const CALC_ARITY: Readonly<Record<CalculationOp, readonly [number, number]>> = {
@@ -169,12 +135,13 @@ function leaveObject(ctx: Context, value: object): void {
   ctx.ancestors.delete(value);
 }
 
-function asPlainObject(
+function withPlainObject<T>(
   ctx: Context,
   input: unknown,
   label: string,
   maxKeys: number,
-): Record<string, unknown> {
+  fn: (obj: Record<string, unknown>) => T,
+): T {
   if (typeof input !== "object" || input === null || Array.isArray(input)) {
     fail(`${label} must be a structured entry.`);
   }
@@ -184,68 +151,59 @@ function asPlainObject(
   }
   chargeNode(ctx);
   enterObject(ctx, input);
-
-  const ownKeys = Reflect.ownKeys(input);
-  if (ownKeys.length > maxKeys) {
+  try {
+    const ownKeys = Reflect.ownKeys(input);
+    if (ownKeys.length > maxKeys) fail(`${label} has too many fields.`);
+    const out: Record<string, unknown> = {};
+    for (const key of ownKeys) {
+      if (typeof key !== "string") fail(`${label} contains an unsupported key.`);
+      if (FORBIDDEN_KEYS.has(key)) fail(`${label} contains a disallowed key.`);
+      const desc = Object.getOwnPropertyDescriptor(input, key);
+      if (!desc || !desc.enumerable || desc.get !== undefined || desc.set !== undefined) {
+        fail(`${label} contains an unsupported property.`);
+      }
+      chargeChars(ctx, key.length);
+      out[key] = desc.value;
+    }
+    return fn(out);
+  } finally {
     leaveObject(ctx, input);
-    fail(`${label} has too many fields.`);
   }
-
-  const out: Record<string, unknown> = {};
-  for (const key of ownKeys) {
-    if (typeof key !== "string") {
-      leaveObject(ctx, input);
-      fail(`${label} contains an unsupported key.`);
-    }
-    if (FORBIDDEN_KEYS.has(key)) {
-      leaveObject(ctx, input);
-      fail(`${label} contains a disallowed key.`);
-    }
-    const desc = Object.getOwnPropertyDescriptor(input, key);
-    if (!desc || !desc.enumerable || desc.get !== undefined || desc.set !== undefined) {
-      leaveObject(ctx, input);
-      fail(`${label} contains an unsupported property.`);
-    }
-    chargeChars(ctx, key.length);
-    out[key] = desc.value;
-  }
-  return out;
 }
 
 function checkAllowedKeys(
   obj: Record<string, unknown>,
-  allowed: ReadonlySet<string>,
+  allowed: readonly string[],
   label: string,
 ): void {
   for (const key of Object.keys(obj)) {
-    if (!allowed.has(key)) {
-      fail(`Unknown field in ${label}.`);
-    }
+    if (!allowed.includes(key)) fail(`Unknown field in ${label}.`);
   }
 }
 
-function asArray(
+function withArray<T>(
   ctx: Context,
   input: unknown,
   label: string,
   maxLength: number,
-): readonly unknown[] {
+  fn: (arr: readonly unknown[]) => T,
+): T {
   if (!Array.isArray(input)) fail(`${label} must be a list.`);
   if (input.length > maxLength) fail(`${label} has too many items.`);
   chargeNode(ctx);
   enterObject(ctx, input);
-  for (let i = 0; i < input.length; i += 1) {
-    if (!Object.hasOwn(input, i)) {
-      leaveObject(ctx, input);
-      fail(`${label} cannot contain empty slots.`);
+  try {
+    for (let i = 0; i < input.length; i += 1) {
+      if (!Object.hasOwn(input, i)) fail(`${label} cannot contain empty slots.`);
+      const desc = Object.getOwnPropertyDescriptor(input, i);
+      if (!desc || desc.get !== undefined || desc.set !== undefined) {
+        fail(`${label} contains an unsupported item.`);
+      }
     }
-    const desc = Object.getOwnPropertyDescriptor(input, i);
-    if (!desc || desc.get !== undefined || desc.set !== undefined) {
-      leaveObject(ctx, input);
-      fail(`${label} contains an unsupported item.`);
-    }
+    return fn(input);
+  } finally {
+    leaveObject(ctx, input);
   }
-  return input;
 }
 
 function isCustomList(value: string): boolean {
@@ -278,30 +236,10 @@ function parseLabel(ctx: Context, input: unknown, label: string, exact = false):
   return assertLabelText(input, label, exact);
 }
 
-function parseIdentifier(ctx: Context, input: unknown, label: string): string {
+function parseName(ctx: Context, input: unknown, re: RegExp, label: string, noun = "name"): string {
   if (typeof input !== "string") fail(`${label} must be text.`);
   chargeChars(ctx, input.length);
-  if (!IDENTIFIER_RE.test(input) || FORBIDDEN_KEYS.has(input)) {
-    fail(`${label} is not a valid name.`);
-  }
-  return input;
-}
-
-function parseRoutineName(ctx: Context, input: unknown, label: string): string {
-  if (typeof input !== "string") fail(`${label} must be text.`);
-  chargeChars(ctx, input.length);
-  if (!ROUTINE_NAME_RE.test(input) || FORBIDDEN_KEYS.has(input)) {
-    fail(`${label} is not a valid routine name.`);
-  }
-  return input;
-}
-
-function parseFieldName(ctx: Context, input: unknown, label: string): string {
-  if (typeof input !== "string") fail(`${label} must be text.`);
-  chargeChars(ctx, input.length);
-  if (!FIELD_NAME_RE.test(input) || FORBIDDEN_KEYS.has(input)) {
-    fail(`${label} is not a valid field name.`);
-  }
+  if (!re.test(input) || FORBIDDEN_KEYS.has(input)) fail(`${label} is not a valid ${noun}.`);
   return input;
 }
 
@@ -362,40 +300,32 @@ function parseTerm(ctx: Context, input: unknown, depth: number, label: string): 
     fail(`${label} is not a valid value.`);
   }
 
-  const obj = asPlainObject(ctx, input, label, 2);
-  try {
+  return withPlainObject<Term>(ctx, input, label, 2, (obj) => {
     if (Object.hasOwn(obj, "field")) {
-      checkAllowedKeys(obj, TERM_FIELD_KEYS, "field value");
+      checkAllowedKeys(obj, ["field"], "field value");
       return { field: parseFieldRef(ctx, obj.field) };
     }
     if (Object.hasOwn(obj, "variable")) {
-      checkAllowedKeys(obj, TERM_VARIABLE_KEYS, "saved value");
-      return { variable: parseIdentifier(ctx, obj.variable, "Saved value name") };
+      checkAllowedKeys(obj, ["variable"], "saved value");
+      return { variable: parseName(ctx, obj.variable, IDENTIFIER_RE, "Saved value name") };
     }
     if (Object.hasOwn(obj, "calculation")) {
-      checkAllowedKeys(obj, TERM_CALC_KEYS, "calculation");
+      checkAllowedKeys(obj, ["calculation", "values"], "calculation");
       if (typeof obj.calculation !== "string" || !Object.hasOwn(CALC_ARITY, obj.calculation)) {
         fail("Unsupported calculation.");
       }
       const op = obj.calculation as CalculationOp;
       const [minArity, maxArity] = CALC_ARITY[op];
-      const rawValues = asArray(ctx, obj.values, "Calculation values", maxArity);
-      try {
-        if (rawValues.length < minArity) {
-          fail("Calculation has the wrong number of values.");
-        }
-        const values = rawValues.map((item) =>
-          parseTerm(ctx, item, depth + 1, "Calculation value"),
-        );
-        return { calculation: op, values };
-      } finally {
-        leaveObject(ctx, rawValues);
-      }
+      return withArray(ctx, obj.values, "Calculation values", maxArity, (rawValues) => {
+        if (rawValues.length < minArity) fail("Calculation has the wrong number of values.");
+        return {
+          calculation: op,
+          values: rawValues.map((item) => parseTerm(ctx, item, depth + 1, "Calculation value")),
+        };
+      });
     }
     fail(`${label} is not a valid value.`);
-  } finally {
-    leaveObject(ctx, input);
-  }
+  });
 }
 
 function parseNonEmptyTextTerm(ctx: Context, input: unknown, label: string): Term {
@@ -432,95 +362,90 @@ function parseActionWith(
   rawWith: unknown,
 ): Readonly<Record<string, Term>> {
   const maxKeys = action === "createEntry" ? MAX_ENTRY_FIELDS : 4;
-  const obj = asPlainObject(ctx, rawWith, "action details", maxKeys);
-  try {
-    const out: Record<string, Term> = {};
-    switch (action) {
-      case "createTask": {
-        checkAllowedKeys(obj, CREATE_TASK_KEYS, "createTask details");
-        if (!Object.hasOwn(obj, "title")) fail("createTask requires a title.");
-        out.title = parseNonEmptyTextTerm(ctx, obj.title, "Task title");
-        if (Object.hasOwn(obj, "notes")) {
-          out.notes = parseOptionalTextTerm(ctx, obj.notes, "Task notes");
-        }
-        return out;
-      }
-      case "createEntry": {
-        const keys = Object.keys(obj);
-        if (!Object.hasOwn(obj, "list")) fail("createEntry requires a list.");
-        if (typeof obj.list !== "string" || !isCustomList(obj.list)) {
-          fail("createEntry list must be a custom list (list:<id>).");
-        }
-        chargeChars(ctx, obj.list.length);
-        out.list = obj.list;
-        if (!Object.hasOwn(obj, "title")) fail("createEntry requires a title.");
-        out.title = parseNonEmptyTextTerm(ctx, obj.title, "Entry title");
-        for (const key of keys) {
-          if (key === "list" || key === "title") continue;
-          if (!FIELD_NAME_RE.test(key) || FORBIDDEN_KEYS.has(key) || GOVERNANCE_KEYS.has(key)) {
-            fail("createEntry contains a disallowed field.");
+  return withPlainObject<Readonly<Record<string, Term>>>(
+    ctx,
+    rawWith,
+    "action details",
+    maxKeys,
+    (obj) => {
+      switch (action) {
+        case "createTask": {
+          checkAllowedKeys(obj, ["title", "notes"], "createTask details");
+          if (!Object.hasOwn(obj, "title")) fail("createTask requires a title.");
+          const title = parseNonEmptyTextTerm(ctx, obj.title, "Task title");
+          if (Object.hasOwn(obj, "notes")) {
+            return { title, notes: parseOptionalTextTerm(ctx, obj.notes, "Task notes") };
           }
-          out[key] = parseTerm(ctx, obj[key], 0, "Entry field");
+          return { title };
         }
-        return out;
-      }
-      case "updateRecord": {
-        checkAllowedKeys(obj, UPDATE_RECORD_KEYS, "updateRecord details");
-        if (!Object.hasOwn(obj, "key")) fail("updateRecord requires a record key.");
-        if (!Object.hasOwn(obj, "rev")) fail("updateRecord requires a record revision.");
-        const hasState = Object.hasOwn(obj, "state");
-        const hasTitle = Object.hasOwn(obj, "title");
-        if (!hasState && !hasTitle) {
-          fail("updateRecord must change state, title, or both.");
+        case "createEntry": {
+          if (!Object.hasOwn(obj, "list")) fail("createEntry requires a list.");
+          if (typeof obj.list !== "string" || !isCustomList(obj.list)) {
+            fail("createEntry list must be a custom list (list:<id>).");
+          }
+          chargeChars(ctx, obj.list.length);
+          if (!Object.hasOwn(obj, "title")) fail("createEntry requires a title.");
+          const out: Record<string, Term> = {
+            list: obj.list,
+            title: parseNonEmptyTextTerm(ctx, obj.title, "Entry title"),
+          };
+          for (const key of Object.keys(obj)) {
+            if (key === "list" || key === "title") continue;
+            if (!FIELD_NAME_RE.test(key) || FORBIDDEN_KEYS.has(key) || GOVERNANCE_KEYS.has(key)) {
+              fail("createEntry contains a disallowed field.");
+            }
+            out[key] = parseTerm(ctx, obj[key], 0, "Entry field");
+          }
+          return out;
         }
-        out.key = parseNonEmptyTextTerm(ctx, obj.key, "Record key");
-        out.rev = parseRevTerm(ctx, obj.rev);
-        if (hasState) {
-          const stateTerm = parseNonEmptyTextTerm(ctx, obj.state, "Record state");
-          out.state =
-            typeof stateTerm === "string" ? assertLabelText(stateTerm, "Record state") : stateTerm;
+        case "updateRecord": {
+          checkAllowedKeys(obj, ["key", "rev", "state", "title"], "updateRecord details");
+          if (!Object.hasOwn(obj, "key")) fail("updateRecord requires a record key.");
+          if (!Object.hasOwn(obj, "rev")) fail("updateRecord requires a record revision.");
+          const hasState = Object.hasOwn(obj, "state");
+          const hasTitle = Object.hasOwn(obj, "title");
+          if (!hasState && !hasTitle) fail("updateRecord must change state, title, or both.");
+          const out: Record<string, Term> = {
+            key: parseNonEmptyTextTerm(ctx, obj.key, "Record key"),
+            rev: parseRevTerm(ctx, obj.rev),
+          };
+          if (hasState) {
+            const stateTerm = parseNonEmptyTextTerm(ctx, obj.state, "Record state");
+            out.state =
+              typeof stateTerm === "string"
+                ? assertLabelText(stateTerm, "Record state")
+                : stateTerm;
+          }
+          if (hasTitle) out.title = parseNonEmptyTextTerm(ctx, obj.title, "Record title");
+          return out;
         }
-        if (hasTitle) {
-          out.title = parseNonEmptyTextTerm(ctx, obj.title, "Record title");
+        case "linkRecords": {
+          checkAllowedKeys(obj, ["key", "other"], "linkRecords details");
+          if (!Object.hasOwn(obj, "key") || !Object.hasOwn(obj, "other")) {
+            fail("linkRecords requires both key and other.");
+          }
+          return {
+            key: parseNonEmptyTextTerm(ctx, obj.key, "Record key"),
+            other: parseNonEmptyTextTerm(ctx, obj.other, "Linked record key"),
+          };
         }
-        return out;
-      }
-      case "linkRecords": {
-        checkAllowedKeys(obj, LINK_RECORDS_KEYS, "linkRecords details");
-        if (!Object.hasOwn(obj, "key") || !Object.hasOwn(obj, "other")) {
-          fail("linkRecords requires both key and other.");
+        case "requestApproval": {
+          checkAllowedKeys(obj, ["question"], "requestApproval details");
+          if (!Object.hasOwn(obj, "question")) fail("requestApproval requires a question.");
+          return { question: parseNonEmptyTextTerm(ctx, obj.question, "Approval question") };
         }
-        out.key = parseNonEmptyTextTerm(ctx, obj.key, "Record key");
-        out.other = parseNonEmptyTextTerm(ctx, obj.other, "Linked record key");
-        return out;
+        case "sendMessage": {
+          checkAllowedKeys(obj, ["text"], "sendMessage details");
+          if (!Object.hasOwn(obj, "text")) fail("sendMessage requires text.");
+          return { text: parseNonEmptyTextTerm(ctx, obj.text, "Message text") };
+        }
       }
-      case "requestApproval": {
-        checkAllowedKeys(obj, REQUEST_APPROVAL_KEYS, "requestApproval details");
-        if (!Object.hasOwn(obj, "question")) fail("requestApproval requires a question.");
-        out.question = parseNonEmptyTextTerm(ctx, obj.question, "Approval question");
-        return out;
-      }
-      case "sendMessage": {
-        checkAllowedKeys(obj, SEND_MESSAGE_KEYS, "sendMessage details");
-        if (!Object.hasOwn(obj, "text")) fail("sendMessage requires text.");
-        out.text = parseNonEmptyTextTerm(ctx, obj.text, "Message text");
-        return out;
-      }
-    }
-  } finally {
-    leaveObject(ctx, rawWith as object);
-  }
+    },
+  );
 }
 
 function isAction(value: unknown): value is Action {
-  return (
-    value === "createTask" ||
-    value === "updateRecord" ||
-    value === "createEntry" ||
-    value === "linkRecords" ||
-    value === "requestApproval" ||
-    value === "sendMessage"
-  );
+  return typeof value === "string" && ACTIONS.has(value);
 }
 
 function parseStep(ctx: Context, input: unknown, stepDepth: number, forEachDepth: number): Step {
@@ -528,31 +453,33 @@ function parseStep(ctx: Context, input: unknown, stepDepth: number, forEachDepth
   ctx.steps += 1;
   if (ctx.steps > MAX_STEPS) fail(`Process cannot have more than ${MAX_STEPS} steps.`);
 
-  const obj = asPlainObject(ctx, input, "step", 3);
-  try {
+  return withPlainObject<Step>(ctx, input, "step", 3, (obj) => {
     if (Object.hasOwn(obj, "action")) {
-      checkAllowedKeys(obj, STEP_ACTION_KEYS, "action step");
+      checkAllowedKeys(obj, ["action", "with", "saveAs"], "action step");
       if (!isAction(obj.action)) fail("Unsupported action.");
       if (!Object.hasOwn(obj, "with")) fail("Action step requires details in with.");
       const withArgs = parseActionWith(ctx, obj.action, obj.with);
       if (Object.hasOwn(obj, "saveAs")) {
-        const saveAs = parseIdentifier(ctx, obj.saveAs, "saveAs name");
-        return { action: obj.action, with: withArgs, saveAs };
+        return {
+          action: obj.action,
+          with: withArgs,
+          saveAs: parseName(ctx, obj.saveAs, IDENTIFIER_RE, "saveAs name"),
+        };
       }
       return { action: obj.action, with: withArgs };
     }
 
     if (Object.hasOwn(obj, "remember")) {
-      checkAllowedKeys(obj, STEP_REMEMBER_KEYS, "remember step");
+      checkAllowedKeys(obj, ["remember", "value"], "remember step");
       if (!Object.hasOwn(obj, "value")) fail("Remember step requires a value.");
       return {
-        remember: parseIdentifier(ctx, obj.remember, "Remember name"),
+        remember: parseName(ctx, obj.remember, IDENTIFIER_RE, "Remember name"),
         value: parseTerm(ctx, obj.value, 0, "Remember value"),
       };
     }
 
     if (Object.hasOwn(obj, "if")) {
-      checkAllowedKeys(obj, STEP_IF_KEYS, "if step");
+      checkAllowedKeys(obj, ["if", "then", "otherwise"], "if step");
       if (!Object.hasOwn(obj, "then")) fail("If step requires then steps.");
       const cond = parseTerm(ctx, obj.if, 0, "If condition");
       const thenSteps = parseStepList(
@@ -580,21 +507,17 @@ function parseStep(ctx: Context, input: unknown, stepDepth: number, forEachDepth
     }
 
     if (Object.hasOwn(obj, "forEach")) {
-      checkAllowedKeys(obj, STEP_FOR_EACH_KEYS, "forEach step");
+      checkAllowedKeys(obj, ["forEach", "as", "steps"], "forEach step");
       if (forEachDepth + 1 > MAX_FOR_EACH_DEPTH) {
         fail("Repeat steps cannot be nested that deeply.");
       }
       if (!Object.hasOwn(obj, "as")) fail("forEach step requires an item name in as.");
       if (!Object.hasOwn(obj, "steps")) fail("forEach step requires steps.");
-      const rawItems = asArray(ctx, obj.forEach, "forEach items", MAX_FOR_EACH_ITEMS);
-      let items: Term[];
-      try {
+      const items = withArray(ctx, obj.forEach, "forEach items", MAX_FOR_EACH_ITEMS, (rawItems) => {
         if (rawItems.length === 0) fail("forEach requires at least one item.");
-        items = rawItems.map((item) => parseTerm(ctx, item, 0, "forEach item"));
-      } finally {
-        leaveObject(ctx, rawItems);
-      }
-      const asName = parseIdentifier(ctx, obj.as, "forEach item name");
+        return rawItems.map((item) => parseTerm(ctx, item, 0, "forEach item"));
+      });
+      const asName = parseName(ctx, obj.as, IDENTIFIER_RE, "forEach item name");
       const innerSteps = parseStepList(
         ctx,
         obj.steps,
@@ -607,14 +530,14 @@ function parseStep(ctx: Context, input: unknown, stepDepth: number, forEachDepth
     }
 
     if (Object.hasOwn(obj, "follow")) {
-      checkAllowedKeys(obj, STEP_FOLLOW_KEYS, "follow step");
-      const target = parseRoutineName(ctx, obj.follow, "Routine name");
+      checkAllowedKeys(obj, ["follow"], "follow step");
+      const target = parseName(ctx, obj.follow, ROUTINE_NAME_RE, "Routine name", "routine name");
       ctx.follows.push(target);
       return { follow: target };
     }
 
     if (Object.hasOwn(obj, "waitMinutes")) {
-      checkAllowedKeys(obj, STEP_WAIT_MINUTES_KEYS, "waitMinutes step");
+      checkAllowedKeys(obj, ["waitMinutes"], "waitMinutes step");
       const minutesTerm = parseTerm(ctx, obj.waitMinutes, 0, "Wait minutes");
       if (isPrimitiveValue(minutesTerm)) {
         if (parseMinutes(minutesTerm, "Wait minutes") > PROCESS_LIMITS.maxWaitMinutes)
@@ -624,7 +547,7 @@ function parseStep(ctx: Context, input: unknown, stepDepth: number, forEachDepth
     }
 
     if (Object.hasOwn(obj, "waitUntil")) {
-      checkAllowedKeys(obj, STEP_WAIT_UNTIL_KEYS, "waitUntil step");
+      checkAllowedKeys(obj, ["waitUntil", "timeoutMinutes"], "waitUntil step");
       if (!Object.hasOwn(obj, "timeoutMinutes")) {
         fail("waitUntil step requires timeoutMinutes.");
       }
@@ -638,15 +561,13 @@ function parseStep(ctx: Context, input: unknown, stepDepth: number, forEachDepth
     }
 
     if (Object.hasOwn(obj, "stop")) {
-      checkAllowedKeys(obj, STEP_STOP_KEYS, "stop step");
+      checkAllowedKeys(obj, ["stop"], "stop step");
       if (obj.stop !== true) fail("stop must be true.");
       return { stop: true };
     }
 
     fail("Step is missing a recognized step type.");
-  } finally {
-    leaveObject(ctx, input as object);
-  }
+  });
 }
 
 function parseStepList(
@@ -657,22 +578,20 @@ function parseStepList(
   label: string,
   allowEmpty: boolean,
 ): readonly Step[] {
-  const arr = asArray(ctx, input, label, MAX_STEPS);
-  try {
+  return withArray(ctx, input, label, MAX_STEPS, (arr) => {
     if (!allowEmpty && arr.length === 0) fail(`${label} cannot be empty.`);
     return arr.map((step) => parseStep(ctx, step, stepDepth, forEachDepth));
-  } finally {
-    leaveObject(ctx, arr);
-  }
+  });
 }
 
 function parseStart(ctx: Context, input: unknown): Start {
-  const obj = asPlainObject(ctx, input, "start", 5);
-  try {
+  return withPlainObject<Start>(ctx, input, "start", 5, (obj) => {
     if (obj.when === "created" || obj.when === "changed") {
       checkAllowedKeys(
         obj,
-        obj.when === "created" ? START_CREATED_KEYS : START_CHANGED_KEYS,
+        obj.when === "created"
+          ? ["when", "list", "field", "becomes"]
+          : ["when", "list", "field", "becomes", "from"],
         "start",
       );
       if (typeof obj.list !== "string" || !isAllowedSource(obj.list)) {
@@ -685,7 +604,9 @@ function parseStart(ctx: Context, input: unknown): Start {
       if ((hasBecomes || hasFrom) && !hasField) {
         fail("Start field is required when checking becomes or from.");
       }
-      const field = hasField ? parseFieldName(ctx, obj.field, "Start field") : undefined;
+      const field = hasField
+        ? parseName(ctx, obj.field, FIELD_NAME_RE, "Start field", "field name")
+        : undefined;
       const becomes = hasBecomes ? parseValue(ctx, obj.becomes, "Start becomes value") : undefined;
       const from = hasFrom ? parseValue(ctx, obj.from, "Start from value") : undefined;
       return {
@@ -698,75 +619,73 @@ function parseStart(ctx: Context, input: unknown): Start {
     }
 
     if (obj.when === "every") {
-      checkAllowedKeys(obj, START_EVERY_KEYS, "start");
+      checkAllowedKeys(obj, ["when", "minutes"], "start");
       return { when: "every", minutes: parseMinutes(obj.minutes, "Start interval") };
     }
 
     if (obj.when === "button") {
-      checkAllowedKeys(obj, START_BUTTON_KEYS, "start");
+      checkAllowedKeys(obj, ["when"], "start");
       return { when: "button" };
     }
 
     fail("Start must specify when as created, changed, every, or button.");
-  } finally {
-    leaveObject(ctx, input as object);
-  }
+  });
 }
 
 function parseRoutines(ctx: Context, input: unknown): Readonly<Record<string, readonly Step[]>> {
-  const obj = asPlainObject(ctx, input, "routines", MAX_ROUTINES);
-  try {
+  return withPlainObject(ctx, input, "routines", MAX_ROUTINES, (obj) => {
     const out: Record<string, readonly Step[]> = {};
     for (const key of Object.keys(obj)) {
-      const name = parseRoutineName(ctx, key, "Routine name");
+      const name = parseName(ctx, key, ROUTINE_NAME_RE, "Routine name", "routine name");
       out[name] = parseStepList(ctx, obj[key], 0, 0, "Routine steps", false);
     }
     return out;
-  } finally {
-    leaveObject(ctx, input as object);
-  }
+  });
 }
 
 function parseTransitions(
   ctx: Context,
   input: unknown,
 ): readonly { readonly from: string; readonly to: string; readonly when?: Term }[] {
-  const arr = asArray(ctx, input, "transitions", MAX_TRANSITIONS);
-  try {
-    return arr.map((item) => {
-      const obj = asPlainObject(ctx, item, "transition", 3);
-      try {
-        checkAllowedKeys(obj, TRANSITION_KEYS, "transition");
-        if (!Object.hasOwn(obj, "from") || !Object.hasOwn(obj, "to")) {
-          fail("Transition requires both from and to states.");
-        }
-        const from = parseLabel(ctx, obj.from, "Transition from state");
-        const to = parseLabel(ctx, obj.to, "Transition to state");
-        if (Object.hasOwn(obj, "when")) {
-          return { from, to, when: parseTerm(ctx, obj.when, 0, "Transition condition") };
-        }
-        return { from, to };
-      } finally {
-        leaveObject(ctx, item as object);
-      }
-    });
-  } finally {
-    leaveObject(ctx, arr);
-  }
+  return withArray(ctx, input, "transitions", MAX_TRANSITIONS, (arr) =>
+    arr.map((item) =>
+      withPlainObject<{ readonly from: string; readonly to: string; readonly when?: Term }>(
+        ctx,
+        item,
+        "transition",
+        3,
+        (obj) => {
+          checkAllowedKeys(obj, ["from", "to", "when"], "transition");
+          if (!Object.hasOwn(obj, "from") || !Object.hasOwn(obj, "to")) {
+            fail("Transition requires both from and to states.");
+          }
+          const from = parseLabel(ctx, obj.from, "Transition from state");
+          const to = parseLabel(ctx, obj.to, "Transition to state");
+          if (Object.hasOwn(obj, "when")) {
+            return { from, to, when: parseTerm(ctx, obj.when, 0, "Transition condition") };
+          }
+          return { from, to };
+        },
+      ),
+    ),
+  );
 }
 
 function parseFigures(ctx: Context, input: unknown): Readonly<Record<string, Term>> {
-  const obj = asPlainObject(ctx, input, "figures", MAX_FIGURES);
-  try {
+  return withPlainObject(ctx, input, "figures", MAX_FIGURES, (obj) => {
     const out: Record<string, Term> = {};
     for (const key of Object.keys(obj)) {
       const name = parseLabel(ctx, key, "Figure name", true);
       out[name] = parseTerm(ctx, obj[key], 0, "Figure value");
     }
     return out;
-  } finally {
-    leaveObject(ctx, input as object);
-  }
+  });
+}
+
+interface RoutineStats {
+  readonly steps: number;
+  readonly height: number;
+  readonly forEachDepth: number;
 }
 
 // Rejects routine cycles, deep call chains, and DAG fanout bombs regardless of key order.
@@ -783,59 +702,35 @@ function verifyRoutines(
   if (!routines) return;
 
   const state = new Map<string, "visiting" | "done">();
-  const memo = new Map<
-    string,
-    { readonly steps: number; readonly height: number; readonly forEachDepth: number }
-  >();
+  const memo = new Map<string, RoutineStats>();
 
-  const measureSteps = (
-    list: readonly Step[],
-  ): { readonly steps: number; readonly height: number; readonly forEachDepth: number } => {
+  const measureSteps = (list: readonly Step[]): RoutineStats => {
     let total = 0;
     let maxHeight = 0;
     let maxForEach = 0;
+    const merge = (stats: RoutineStats, dh = 0, df = 0) => {
+      total += stats.steps;
+      maxHeight = Math.max(maxHeight, stats.height + dh);
+      maxForEach = Math.max(maxForEach, stats.forEachDepth + df);
+    };
     for (const step of list) {
       total += 1;
       if ("if" in step) {
-        const thenStats = measureSteps(step.then);
-        total += thenStats.steps;
-        if (thenStats.height > maxHeight) maxHeight = thenStats.height;
-        if (thenStats.forEachDepth > maxForEach) maxForEach = thenStats.forEachDepth;
-        if (step.otherwise) {
-          const otherwiseStats = measureSteps(step.otherwise);
-          total += otherwiseStats.steps;
-          if (otherwiseStats.height > maxHeight) maxHeight = otherwiseStats.height;
-          if (otherwiseStats.forEachDepth > maxForEach) maxForEach = otherwiseStats.forEachDepth;
-        }
+        merge(measureSteps(step.then));
+        if (step.otherwise) merge(measureSteps(step.otherwise));
       } else if ("forEach" in step) {
-        const innerStats = measureSteps(step.steps);
-        total += innerStats.steps;
-        if (innerStats.height > maxHeight) maxHeight = innerStats.height;
-        const nestedForEach = innerStats.forEachDepth + 1;
-        if (nestedForEach > maxForEach) maxForEach = nestedForEach;
+        merge(measureSteps(step.steps), 0, 1);
       } else if ("follow" in step) {
-        const targetStats = visitRoutine(step.follow);
-        total += targetStats.steps;
-        const callHeight = targetStats.height + 1;
-        if (callHeight > maxHeight) maxHeight = callHeight;
-        if (targetStats.forEachDepth > maxForEach) maxForEach = targetStats.forEachDepth;
+        merge(visitRoutine(step.follow), 1, 0);
       }
-      if (total > MAX_EXPANDED_STEPS) {
-        fail("Process expands to too many steps.");
-      }
-      if (maxHeight > MAX_ROUTINE_DEPTH) {
-        fail("Routines are nested too deeply.");
-      }
-      if (maxForEach > MAX_FOR_EACH_DEPTH) {
-        fail("Repeat steps cannot be nested that deeply.");
-      }
+      if (total > MAX_EXPANDED_STEPS) fail("Process expands to too many steps.");
+      if (maxHeight > MAX_ROUTINE_DEPTH) fail("Routines are nested too deeply.");
+      if (maxForEach > MAX_FOR_EACH_DEPTH) fail("Repeat steps cannot be nested that deeply.");
     }
     return { steps: total, height: maxHeight, forEachDepth: maxForEach };
   };
 
-  const visitRoutine = (
-    name: string,
-  ): { readonly steps: number; readonly height: number; readonly forEachDepth: number } => {
+  const visitRoutine = (name: string): RoutineStats => {
     const current = state.get(name);
     if (current === "visiting") fail("Routines cannot circle back to themselves.");
     if (current === "done") return memo.get(name)!;
@@ -862,10 +757,12 @@ export function parseProcess(input: unknown): Process {
     follows: [],
   };
 
-  const obj = asPlainObject(ctx, input, "process", PROCESS_KEYS.size);
-  let process: Process;
-  try {
-    checkAllowedKeys(obj, PROCESS_KEYS, "process");
+  const process = withPlainObject(ctx, input, "process", 7, (obj): Process => {
+    checkAllowedKeys(
+      obj,
+      ["name", "start", "condition", "steps", "routines", "transitions", "figures"],
+      "process",
+    );
     if (!Object.hasOwn(obj, "name")) fail("Process name is required.");
     if (!Object.hasOwn(obj, "start")) fail("Process start is required.");
     if (!Object.hasOwn(obj, "steps")) fail("Process steps are required.");
@@ -892,7 +789,7 @@ export function parseProcess(input: unknown): Process {
 
     verifyRoutines(steps, routines, ctx.follows);
 
-    process = {
+    return {
       name,
       start,
       ...(condition !== undefined ? { condition } : {}),
@@ -901,9 +798,7 @@ export function parseProcess(input: unknown): Process {
       ...(transitions !== undefined ? { transitions } : {}),
       ...(figures !== undefined ? { figures } : {}),
     };
-  } finally {
-    leaveObject(ctx, input as object);
-  }
+  });
 
   const byteSize = Buffer.byteLength(JSON.stringify(process), "utf8");
   if (byteSize > MAX_BYTES) {

@@ -15,7 +15,6 @@ import {
   KIN_SPACE_NATIVE_SLOTS,
   kinSpaceIsHomeSlot,
   kinSpaceIsRecordSlot,
-  KIN_SPACE_RECORD_SLOTS,
   type KinSpaceSlotName,
   type KinSpaceIcon,
   KIN_SPACE_COMMANDS,
@@ -2860,6 +2859,18 @@ export const setBar = Effect.fn("KinSpaces.setBar")(function* (
   );
 }, settled);
 
+const PROJECT_SLOTS = new Set(["newProject", "projectList", "projectActions"]);
+const CLIENT_SLOTS = new Set([
+  "newProspect",
+  "newClient",
+  "importClients",
+  "exportClients",
+  "clientActions",
+  "clientDirectory",
+]);
+const WORK_OPEN_SLOTS = new Set(["taskQueue", "newTask", "taskActions", "entryActions"]);
+const INVOICE_SLOTS = new Set(["newInvoice", "moneyInvoices", "moneyQuotes", "invoiceActions"]);
+
 const allowedSlots = Effect.fn("KinSpaces.allowedSlots")(function* (
   orgId: KinOrgId,
   viewer: KinViewer,
@@ -2877,37 +2888,18 @@ const allowedSlots = Effect.fn("KinSpaces.allowedSlots")(function* (
       deals ??=
         (yield* sectionOnFor(orgId, "deals")) && (yield* dealsAccess(orgId, viewer)) !== null;
       if (!deals) continue;
-    } else if (slot === "newProject" || slot === "projectList" || slot === "projectActions") {
+    } else if (PROJECT_SLOTS.has(slot)) {
       projects ??= yield* homeOpenTo(orgId, viewer, "projects");
       if (!projects) continue;
-    } else if (
-      slot === "newProspect" ||
-      slot === "newClient" ||
-      slot === "importClients" ||
-      slot === "exportClients" ||
-      slot === "clientActions" ||
-      slot === "clientDirectory"
-    ) {
+    } else if (CLIENT_SLOTS.has(slot)) {
       clients ??= yield* homeOpenTo(orgId, viewer, "clients");
       if (!clients) continue;
       if (slot === "newProspect" && !(yield* clientsAccess(orgId, viewer, undefined))?.add)
         continue;
-    } else if (
-      slot !== "taskQueue" &&
-      slot !== "newTask" &&
-      slot !== "taskActions" &&
-      slot !== "entryActions"
-    ) {
+    } else if (!WORK_OPEN_SLOTS.has(slot)) {
       money ??= yield* homeOpenTo(orgId, viewer, "money");
       if (!money) continue;
-      if (
-        (slot === "newInvoice" ||
-          slot === "moneyInvoices" ||
-          slot === "moneyQuotes" ||
-          slot === "invoiceActions") &&
-        !(yield* sectionOnFor(orgId, "invoices"))
-      )
-        continue;
+      if (INVOICE_SLOTS.has(slot) && !(yield* sectionOnFor(orgId, "invoices"))) continue;
     }
     allowed.add(slot);
   }
@@ -2917,7 +2909,6 @@ const allowedSlots = Effect.fn("KinSpaces.allowedSlots")(function* (
 const SLOT_WHAT: Record<(typeof KIN_SPACE_SLOTS)[number], string> = {
   ...KIN_SPACE_NATIVE_SLOTS,
   ...KIN_SPACE_COMMANDS,
-  ...KIN_SPACE_RECORD_SLOTS,
   taskActions: "Task controls on a key page with a work record.",
   projectActions: "Project controls on a key page with a projects record.",
   clientActions: "Client controls on a key page with a clients record.",

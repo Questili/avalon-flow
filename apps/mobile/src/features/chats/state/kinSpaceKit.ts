@@ -1,17 +1,7 @@
 import { createContext, use, type ReactNode } from "react";
 import type { AppBarMenu, AppBarMenuItem } from "../../../components/ui/AppBar.types";
 import type { kinSpacePageControls } from "@t3tools/client-runtime/kin/kinSpaceBlocks";
-import {
-  KIN_SPACE_MONEY_OWNER_PARTS,
-  KIN_SPACE_SLOT_PART,
-  kinSpaceIsNativeSlot,
-  type KinSpaceBlock,
-  type KinSpaceList,
-  type KinRecordKey,
-  type KinSpaceOp,
-  type KinWorkPrincipal,
-} from "@t3tools/contracts";
-import type { KinMoneyBlock } from "@t3tools/client-runtime/kin/kinMoney";
+import type { KinSpaceList, KinRecordKey, KinSpaceOp, KinWorkPrincipal } from "@t3tools/contracts";
 import type { useMessages } from "gt-react-native";
 import type { KinSpaceDisplay } from "@t3tools/client-runtime/kin/kinSpaceDisplay";
 import type { useKinSpacePageViews } from "@t3tools/client-runtime/kin/react/kinSpaceFocus";
@@ -66,21 +56,4 @@ export interface KinSpaceKit extends KinSpaceDisplay {
   readonly pageControls?: ReturnType<typeof kinSpacePageControls>;
 }
 
-/** Only visible, authorized slots subscribe to Money. A null part is its actions, not a figure. */
-export function kinSpaceMoneyParts(
-  parts: readonly KinSpaceBlock[],
-  ownerLevel: boolean | undefined,
-) {
-  const slots = new Map<string, KinMoneyBlock | null>();
-  for (const block of parts) {
-    if (block.type !== "slot" || block.hidden || !kinSpaceIsNativeSlot(block.slot)) continue;
-    const part =
-      block.slot === "bankAlerts" || block.slot === "bankStatement"
-        ? "bank"
-        : KIN_SPACE_SLOT_PART[block.slot];
-    if (part === "tasks" || part === "projects" || part === "clients") continue;
-    if (ownerLevel === false && KIN_SPACE_MONEY_OWNER_PARTS.some((id) => id === part)) continue;
-    slots.set(block.id, part);
-  }
-  return slots;
-}
+export { kinSpaceMoneyParts } from "@t3tools/client-runtime/kin/kinSpaceBlocks";

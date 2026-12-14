@@ -31,6 +31,11 @@ const at = "2026-12-01T00:00:00.000Z";
 const rhea = KinPersonId.make("rhea");
 const zoya = KinPersonId.make("zoya");
 const chief = KinAgentId.make("chief");
+const ownerWriter: KinRecords.Writer = {
+  actor: { _tag: "person", personId: rhea },
+  via: "owner",
+  askedBy: rhea,
+};
 
 const layer = Layer.mergeAll(KinRecords.layer, KinRefreshHub.layer, KinShell.layer).pipe(
   Layer.provideMerge(KinEventQueue.layer),
@@ -83,16 +88,56 @@ const inaccessible = Effect.fnUntraced(function* (token: string, key: string, an
     "not_found",
     token,
   );
-  assert.strictEqual(
-    yield* refusal(
-      step(token + "-link", {
-        action: "linkRecords",
-        values: { key: anchor, other: key },
-      }),
-    ),
-    "not_found",
-    token,
+  for (const [suffix, values] of [
+    ["-link", { key: anchor, other: key }],
+    ["-link-rev", { key, other: anchor }],
+  ] as const) {
+    assert.strictEqual(
+      yield* refusal(step(token + suffix, { action: "linkRecords", values })),
+      "not_found",
+      token + suffix,
+    );
+  }
+});
+
+const withHold = Effect.fnUntraced(function* <A, E, R>(
+  id: string,
+  recordId: string,
+  forPersonId: KinPersonId | null,
+  body: Effect.Effect<A, E, R>,
+) {
+  const sql = yield* SqlClient.SqlClient;
+  const now = yield* Clock.currentTimeMillis;
+  yield* sql`INSERT INTO kin_holds (hold_id, org_id, record_id, for_person_id, until_at, set_by_kind, set_by_id, set_at)
+    VALUES (${id}, ${orgId}, ${recordId}, ${forPersonId}, ${now + 60_000}, 'person', ${rhea}, ${now})`;
+  yield* body;
+  yield* sql`UPDATE kin_holds SET lifted_at = ${now} WHERE hold_id = ${id}`;
+});
+
+const seedClientProject = Effect.fnUntraced(function* (
+  tag: string,
+  clientTitle: string,
+  projectTitle: string,
+  projectOwner: KinPersonId,
+) {
+  const records = yield* KinRecords.KinRecords;
+  const { row: client } = yield* records.create(orgId, ownerWriter, {
+    originKey: `owner:client-${tag}`,
+    list: "clients",
+    title: clientTitle,
+    owner: { _tag: "person", personId: rhea },
+  });
+  const { row: project } = yield* records.create(orgId, ownerWriter, {
+    originKey: `owner:project-${tag}`,
+    list: "projects",
+    partyId: client.recordId,
+    title: projectTitle,
+    owner: { _tag: "person", personId: projectOwner },
+  });
+  const anchorKey = String(
+    yield* step(`anchor-${tag}`, { action: "createTask", values: { title: "Invented anchor" } }),
   );
+  return { client, project, anchorKey };
 });
 
 describe("process work steps", () => {
@@ -196,16 +241,12 @@ describe("process work steps", () => {
 
       const task = yield* step("run-2:4", { action: "createTask", values: { title: "Invented" } });
       const records = yield* KinRecords.KinRecords;
-      const { row: kept } = yield* records.create(
-        orgId,
-        { actor: { _tag: "person", personId: rhea }, via: "owner", askedBy: rhea },
-        {
-          originKey: "owner:invented-press",
-          list: shared.id,
-          title: "Invented press",
-          owner: { _tag: "person", personId: rhea },
-        },
-      );
+      const { row: kept } = yield* records.create(orgId, ownerWriter, {
+        originKey: "owner:invented-press",
+        list: shared.id,
+        title: "Invented press",
+        owner: { _tag: "person", personId: rhea },
+      });
       assert.strictEqual(
         yield* step("run-2:5", {
           action: "linkRecords",
@@ -258,30 +299,12 @@ describe("process work steps", () => {
       Effect.gen(function* () {
         yield* seed;
         const sql = yield* SqlClient.SqlClient;
-        const records = yield* KinRecords.KinRecords;
         const now = yield* Clock.currentTimeMillis;
-        const ownerWriter: KinRecords.Writer = {
-          actor: { _tag: "person", personId: rhea },
-          via: "owner",
-          askedBy: rhea,
-        };
-
-        const { row: client } = yield* records.create(orgId, ownerWriter, {
-          originKey: "owner:client-gov",
-          list: "clients",
-          title: "Invented Kestrel",
-          owner: { _tag: "person", personId: rhea },
-        });
-        const { row: project } = yield* records.create(orgId, ownerWriter, {
-          originKey: "owner:project-gov",
-          list: "projects",
-          partyId: client.recordId,
-          title: "Invented Harbour",
-          owner: { _tag: "person", personId: zoya },
-        });
-        const taskKey = String(
-          yield* step("proj-0", { action: "createTask", values: { title: "Invented anchor" } }),
-        );
+        const {
+          client,
+          project,
+          anchorKey: taskKey,
+        } = yield* seedClientProject("gov", "Invented Kestrel", "Invented Harbour", zoya);
 
         const [projectScope] = yield* sql<{ scopeId: string | null }>`SELECT scope_id AS "scopeId"
           FROM kin_records WHERE org_id = ${orgId} AND record_id = ${project.recordId}`;
@@ -294,24 +317,7 @@ describe("process work steps", () => {
         // Archived projects register blocks both updateRecord and linkRecords.
         yield* sql`UPDATE kin_registers SET archived_at = ${now + 1}
           WHERE org_id = ${orgId} AND register_id = 'projects'`;
-        assert.strictEqual(
-          yield* refusal(
-            step("proj-arch-upd", {
-              action: "updateRecord",
-              values: { key: project.key, rev: 1, title: "Should not save" },
-            }),
-          ),
-          "not_found",
-        );
-        assert.strictEqual(
-          yield* refusal(
-            step("proj-arch-link", {
-              action: "linkRecords",
-              values: { key: project.key, other: taskKey },
-            }),
-          ),
-          "not_found",
-        );
+        yield* inaccessible("proj-arch", project.key, taskKey);
         yield* sql`UPDATE kin_registers SET archived_at = NULL
           WHERE org_id = ${orgId} AND register_id = 'projects'`;
 
@@ -327,67 +333,28 @@ describe("process work steps", () => {
         // Sensitive client blocks both updateRecord and linkRecords on its project.
         yield* sql`UPDATE kin_records SET sensitive = 1
           WHERE org_id = ${orgId} AND record_id = ${client.recordId}`;
-        assert.strictEqual(
-          yield* refusal(
-            step("proj-sens-upd", {
-              action: "updateRecord",
-              values: { key: project.key, rev: 1, title: "Should not save" },
-            }),
-          ),
-          "not_found",
-        );
-        assert.strictEqual(
-          yield* refusal(
-            step("proj-sens-link", {
-              action: "linkRecords",
-              values: { key: project.key, other: taskKey },
-            }),
-          ),
-          "not_found",
-        );
+        yield* inaccessible("proj-sens", project.key, taskKey);
         yield* sql`UPDATE kin_records SET sensitive = 0
           WHERE org_id = ${orgId} AND record_id = ${client.recordId}`;
 
         // Direct hold on project and transitive hold on its client both block updates and links.
-        yield* sql`INSERT INTO kin_holds (hold_id, org_id, record_id, for_person_id, until_at, set_by_kind, set_by_id, set_at)
-          VALUES ('hold-proj', ${orgId}, ${project.recordId}, NULL, ${now + 60_000}, 'person', ${rhea}, ${now})`;
-        yield* inaccessible("proj-hold", project.key, taskKey);
-        yield* sql`UPDATE kin_holds SET lifted_at = ${now} WHERE hold_id = 'hold-proj'`;
-
-        yield* sql`INSERT INTO kin_holds (hold_id, org_id, record_id, for_person_id, until_at, set_by_kind, set_by_id, set_at)
-          VALUES ('hold-client', ${orgId}, ${client.recordId}, NULL, ${now + 60_000}, 'person', ${rhea}, ${now})`;
-        assert.strictEqual(
-          yield* refusal(
-            step("proj-client-hold-upd", {
-              action: "updateRecord",
-              values: { key: project.key, rev: 1, title: "Should not save" },
-            }),
-          ),
-          "not_found",
+        yield* withHold(
+          "hold-proj",
+          project.recordId,
+          null,
+          inaccessible("proj-hold", project.key, taskKey),
         );
-        assert.strictEqual(
-          yield* refusal(
-            step("proj-client-hold-link", {
-              action: "linkRecords",
-              values: { key: project.key, other: taskKey },
-            }),
-          ),
-          "not_found",
+        yield* withHold(
+          "hold-client",
+          client.recordId,
+          null,
+          inaccessible("proj-client-hold", project.key, taskKey),
         );
-        yield* sql`UPDATE kin_holds SET lifted_at = ${now} WHERE hold_id = 'hold-client'`;
 
         // Unconfirmed suggestion project is blocked.
         yield* sql`UPDATE kin_records SET confirmed = 0
           WHERE org_id = ${orgId} AND record_id = ${project.recordId}`;
-        assert.strictEqual(
-          yield* refusal(
-            step("proj-unconf-upd", {
-              action: "updateRecord",
-              values: { key: project.key, rev: 1, title: "Should not save" },
-            }),
-          ),
-          "not_found",
-        );
+        yield* inaccessible("proj-unconf", project.key, taskKey);
         yield* sql`UPDATE kin_records SET confirmed = 1
           WHERE org_id = ${orgId} AND record_id = ${project.recordId}`;
 
@@ -431,25 +398,12 @@ describe("process work steps", () => {
         const sql = yield* SqlClient.SqlClient;
         const records = yield* KinRecords.KinRecords;
         const now = yield* Clock.currentTimeMillis;
-        const ownerWriter: KinRecords.Writer = {
-          actor: { _tag: "person", personId: rhea },
-          via: "owner",
-          askedBy: rhea,
-        };
-
-        const { row: client } = yield* records.create(orgId, ownerWriter, {
-          originKey: "owner:client-task-gov",
-          list: "clients",
-          title: "Invented Lark",
-          owner: { _tag: "person", personId: rhea },
-        });
-        const { row: project } = yield* records.create(orgId, ownerWriter, {
-          originKey: "owner:project-task-gov",
-          list: "projects",
-          partyId: client.recordId,
-          title: "Invented Pier",
-          owner: { _tag: "person", personId: rhea },
-        });
+        const { client, project, anchorKey } = yield* seedClientProject(
+          "task-gov",
+          "Invented Lark",
+          "Invented Pier",
+          rhea,
+        );
         const { row: privateTask } = yield* records.create(orgId, ownerWriter, {
           originKey: "owner:private-task",
           list: "work",
@@ -465,12 +419,6 @@ describe("process work steps", () => {
           projectId: project.recordId,
           owner: { _tag: "person", personId: zoya },
         });
-        const anchorKey = String(
-          yield* step("task-anchor", {
-            action: "createTask",
-            values: { title: "Invented anchor" },
-          }),
-        );
 
         // Private task (team_shared = 0) is refused on both updateRecord and linkRecords.
         yield* inaccessible("priv-task", privateTask.key, anchorKey);
@@ -495,24 +443,7 @@ describe("process work steps", () => {
         ] as const) {
           yield* sql`UPDATE kin_records SET sensitive = 1
             WHERE org_id = ${orgId} AND record_id = ${parentId}`;
-          assert.strictEqual(
-            yield* refusal(
-              step(`task-parent-sens-upd-${label}`, {
-                action: "updateRecord",
-                values: { key: sharedTask.key, rev: 1, title: "Nope" },
-              }),
-            ),
-            "not_found",
-          );
-          assert.strictEqual(
-            yield* refusal(
-              step(`task-parent-sens-link-${label}`, {
-                action: "linkRecords",
-                values: { key: sharedTask.key, other: anchorKey },
-              }),
-            ),
-            "not_found",
-          );
+          yield* inaccessible(`task-parent-sens-${label}`, sharedTask.key, anchorKey);
           yield* sql`UPDATE kin_records SET sensitive = 0
             WHERE org_id = ${orgId} AND record_id = ${parentId}`;
         }
@@ -524,10 +455,12 @@ describe("process work steps", () => {
           ["hold-task-proj", project.recordId, null],
           ["hold-task-client", client.recordId, null],
         ] as const) {
-          yield* sql`INSERT INTO kin_holds (hold_id, org_id, record_id, for_person_id, until_at, set_by_kind, set_by_id, set_at)
-            VALUES (${id}, ${orgId}, ${targetRecordId}, ${forPersonId}, ${now + 60_000}, 'person', ${rhea}, ${now})`;
-          yield* inaccessible(`case-${id}`, sharedTask.key, anchorKey);
-          yield* sql`UPDATE kin_holds SET lifted_at = ${now} WHERE hold_id = ${id}`;
+          yield* withHold(
+            id,
+            targetRecordId,
+            forPersonId,
+            inaccessible(`case-${id}`, sharedTask.key, anchorKey),
+          );
         }
 
         // Another person's personal hold does not block the owner's workflow; update and link succeed.

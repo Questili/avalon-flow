@@ -78,17 +78,25 @@ export const checkMoves = (
     incoming.get(move.to)!.push(move.from);
   }
 
-  // Every status must be reachable from defaultState so no status is inaccessible.
-  const reachable = new Set<KinRecordState>([def.defaultState]);
-  const queue: Array<KinRecordState> = [def.defaultState];
-  for (let i = 0; i < queue.length; i++) {
-    for (const next of outgoing.get(queue[i]!) ?? []) {
-      if (!reachable.has(next)) {
-        reachable.add(next);
-        queue.push(next);
+  const bfs = (
+    starts: ReadonlyArray<KinRecordState>,
+    edges: ReadonlyMap<KinRecordState, ReadonlyArray<KinRecordState>>,
+  ): ReadonlySet<KinRecordState> => {
+    const visited = new Set<KinRecordState>(starts);
+    const queue: Array<KinRecordState> = [...starts];
+    for (let i = 0; i < queue.length; i++) {
+      for (const next of edges.get(queue[i]!) ?? []) {
+        if (!visited.has(next)) {
+          visited.add(next);
+          queue.push(next);
+        }
       }
     }
-  }
+    return visited;
+  };
+
+  // Every status must be reachable from defaultState so no status is inaccessible.
+  const reachable = bfs([def.defaultState], outgoing);
   const unreachable = states.filter((state) => !reachable.has(state));
   if (unreachable.length > 0)
     return invalid(
@@ -98,16 +106,7 @@ export const checkMoves = (
   // Every non-closed status must reach a closed status when the list has one, else have a move out.
   const closed = states.filter(isClosedState);
   if (closed.length > 0) {
-    const canClose = new Set<KinRecordState>(closed);
-    const revQueue: Array<KinRecordState> = [...closed];
-    for (let i = 0; i < revQueue.length; i++) {
-      for (const prev of incoming.get(revQueue[i]!) ?? []) {
-        if (!canClose.has(prev)) {
-          canClose.add(prev);
-          revQueue.push(prev);
-        }
-      }
-    }
+    const canClose = bfs(closed, incoming);
     const stuck = states.filter((state) => !isClosedState(state) && !canClose.has(state));
     if (stuck.length > 0)
       return invalid(
@@ -132,15 +131,6 @@ export const allowedNextStates = (
     ? def.states.filter((state) => state !== from)
     : def.moves.filter((move) => move.from === from).map((move) => move.to);
 
-const moveAllowed = (
-  def: Pick<MoveListDef, "moves">,
-  from: KinRecordState,
-  to: KinRecordState,
-): boolean =>
-  def.moves === undefined ||
-  from === to ||
-  def.moves.some((move) => move.from === from && move.to === to);
-
 export const checkInitialState = (
   def: Pick<MoveListDef, "name" | "defaultState" | "stateLabels" | "moves">,
   state: KinRecordState,
@@ -157,7 +147,12 @@ export const checkStateMove = (
   from: KinRecordState,
   to: KinRecordState,
 ): KinChatError | undefined => {
-  if (moveAllowed(def, from, to)) return undefined;
+  if (
+    def.moves === undefined ||
+    from === to ||
+    def.moves.some((move) => move.from === from && move.to === to)
+  )
+    return undefined;
   const next = allowedNextStates(def, from);
   const shownFrom = namedState(def.stateLabels, from);
   const shownTo = namedState(def.stateLabels, to);
@@ -174,18 +169,12 @@ export const moveLines = (
 ): ReadonlyArray<string> => {
   if (def.moves === undefined || def.moves.length === 0) return [];
   const states = [...new Set(def.states)];
-  const byFrom = new Map<KinRecordState, Array<KinRecordState>>();
-  for (const move of def.moves) {
-    const targets = byFrom.get(move.from);
-    if (targets === undefined) byFrom.set(move.from, [move.to]);
-    else targets.push(move.to);
-  }
   const start = labelOf(def.stateLabels, def.defaultState);
   return [
     `Only these status moves are allowed (starts as ${start}):`,
     ...states.flatMap((from) => {
-      const targets = byFrom.get(from);
-      return targets === undefined || targets.length === 0
+      const targets = allowedNextStates(def, from);
+      return targets.length === 0
         ? []
         : [
             `${labelOf(def.stateLabels, from)} → ${targets.map((to) => labelOf(def.stateLabels, to)).join(", ")}`,

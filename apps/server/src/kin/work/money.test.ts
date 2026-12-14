@@ -2030,18 +2030,6 @@ describe("a list proposed again", () => {
             },
             "status moves are fixed",
           ],
-          [
-            "built-in list refuses moves",
-            {
-              name: "Work",
-              states: ["open", "doing", "done"],
-              moves: [
-                { from: "open", to: "doing" },
-                { from: "doing", to: "done" },
-              ],
-            },
-            "already",
-          ],
         ];
         for (const [label, input, expected] of badCases) {
           const err = yield* Effect.flip(
@@ -2148,22 +2136,26 @@ describe("a list proposed again", () => {
           records: [{ list: "leave_requests", title: "Annual break" }],
         });
         const key = created.records[0]!.key;
-        // Agent cannot jump open -> done directly.
         const badJump = yield* Effect.flip(
           LeadWork.update(scope, { sourceEventId: workTurn, key, state: "done" }),
         );
         assert.include(badJump, { reason: "invalid_state" });
         assert.include(badJump.message, "In review (doing)");
 
-        // Allowed moves work: open -> doing -> open -> doing -> done.
         yield* LeadWork.update(scope, { sourceEventId: workTurn, key, state: "doing" });
-        yield* LeadWork.update(scope, { sourceEventId: workTurn, key, state: "open" });
-        const inReview = yield* LeadWork.update(scope, {
+        const sentBack = yield* LeadWork.update(scope, {
           sourceEventId: workTurn,
           key,
+          state: "open",
+        });
+        assert.strictEqual(sentBack.state, "open");
+
+        const inReview = yield* OwnerWork.update(people, {
+          orgId,
+          key: KinRecordKey.make(key),
+          rev: sentBack.rev,
           state: "doing",
         });
-        // Owner RPC also enforces the rule (can move doing -> done, cannot jump out of terminal done).
         const approved = yield* OwnerWork.update(people, {
           orgId,
           key: KinRecordKey.make(key),

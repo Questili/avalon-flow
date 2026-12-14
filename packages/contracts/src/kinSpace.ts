@@ -1252,38 +1252,35 @@ export function kinSpaceHomeDefaults(
   };
 }
 
-/** Every block of a definition, depth first, page by page. */
-export function kinSpaceBlocks(body: KinSpaceBody): ReadonlyArray<KinSpaceBlock> {
-  const out: Array<KinSpaceBlock> = [];
-  const stack: Array<KinSpaceBlock> = [];
-  for (const page of body.pages) {
-    for (let i = page.blocks.length - 1; i >= 0; i -= 1) stack.push(page.blocks[i]!);
-    while (stack.length > 0) {
-      const block = stack.pop()!;
-      out.push(block);
-      if (block.type === "container") {
-        for (let i = block.blocks.length - 1; i >= 0; i -= 1) stack.push(block.blocks[i]!);
-      }
-    }
-  }
-  return out;
-}
-
-export function kinSpaceVisibleBlocks(
+function walkBlocks(
   blocks: ReadonlyArray<KinSpaceBlock>,
-): ReadonlyArray<KinSpaceBlock> {
-  const out: Array<KinSpaceBlock> = [];
+  onlyVisible: boolean,
+  out: Array<KinSpaceBlock> = [],
+): Array<KinSpaceBlock> {
   const stack: Array<KinSpaceBlock> = [];
   for (let i = blocks.length - 1; i >= 0; i -= 1) stack.push(blocks[i]!);
   while (stack.length > 0) {
     const block = stack.pop()!;
-    if (block.hidden === true) continue;
+    if (onlyVisible && block.hidden === true) continue;
     out.push(block);
     if (block.type === "container") {
       for (let i = block.blocks.length - 1; i >= 0; i -= 1) stack.push(block.blocks[i]!);
     }
   }
   return out;
+}
+
+/** Every block of a definition, depth first, page by page. */
+export function kinSpaceBlocks(body: KinSpaceBody): ReadonlyArray<KinSpaceBlock> {
+  const out: Array<KinSpaceBlock> = [];
+  for (const page of body.pages) walkBlocks(page.blocks, false, out);
+  return out;
+}
+
+export function kinSpaceVisibleBlocks(
+  blocks: ReadonlyArray<KinSpaceBlock>,
+): ReadonlyArray<KinSpaceBlock> {
+  return walkBlocks(blocks, true);
 }
 
 export function kinSpaceBankSetup(blocks: readonly KinSpaceBlock[]) {

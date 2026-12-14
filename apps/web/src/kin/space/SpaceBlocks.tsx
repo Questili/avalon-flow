@@ -1,5 +1,8 @@
 import { KIN_SPACE_COPY } from "@t3tools/client-runtime/kin/kinSpace";
-import { kinSpaceCompactFigures } from "@t3tools/client-runtime/kin/kinSpaceBlocks";
+import {
+  kinSpaceCompactFigures,
+  kinSpaceMoneySlotPart,
+} from "@t3tools/client-runtime/kin/kinSpaceBlocks";
 import {
   kinSpaceIsCommand,
   kinSpaceIsRecordSlot,
@@ -59,8 +62,7 @@ function NativeSlot({
   const connected = kinHostLink(useKinHostAt(kit.target.environmentId)) === "connected";
   // The Space, not each individual list, opens the record in its own pane.
   const listKit = { ...kit, openKey: null };
-  const part =
-    slot === "bankAlerts" || slot === "bankStatement" ? "bank" : KIN_SPACE_SLOT_PART[slot];
+  const part = kinSpaceMoneySlotPart(slot) ?? KIN_SPACE_SLOT_PART[slot];
   return (
     <section
       className="@container flex min-w-0 flex-col gap-2 empty:hidden"

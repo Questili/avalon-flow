@@ -10,7 +10,6 @@ import {
   kinBarPersonalMutation,
   kinBarSpaceNeedsYou,
   kinBarSpaceTitle,
-  kinBarTogglePin,
   kinDockBadges,
   kinDockIcons,
   kinDockNativeDraws,
@@ -391,40 +390,6 @@ describe("mobile All spaces model, icons, badges, and personal pinning", () => {
     expect(kinBarChoiceSymbol("list:visits")).toBe("list.bullet");
   });
 
-  it("toggles personal pins preserving order, handling full bar replacement, and allowing unpin", () => {
-    expect(kinBarTogglePin({ current: ["tasks", "money"], tab: "space:proof-studio" })).toEqual({
-      kind: "save",
-      tabs: ["tasks", "money", "space:proof-studio"],
-    });
-    expect(kinBarTogglePin({ current: ["tasks", "money", "clients"], tab: "money" })).toEqual({
-      kind: "save",
-      tabs: ["tasks", "clients"],
-    });
-    expect(kinBarTogglePin({ current: ["tasks"], tab: "tasks" })).toEqual({
-      kind: "save",
-      tabs: [],
-    });
-    expect(
-      kinBarTogglePin({
-        current: ["tasks", "money", "clients"],
-        tab: "space:proof-studio",
-      }),
-    ).toEqual({
-      kind: "full",
-      current: ["tasks", "money", "clients"],
-    });
-    expect(
-      kinBarTogglePin({
-        current: ["tasks", "money", "clients"],
-        tab: "space:proof-studio",
-        replace: "money",
-      }),
-    ).toEqual({
-      kind: "save",
-      tabs: ["tasks", "space:proof-studio", "clients"],
-    });
-  });
-
   it("builds one Spaces list in pin order with icons, needsYou badges, shared markers, and archived spaces", () => {
     const spaces = [
       { id: "tasks", name: "Tasks" },
@@ -461,10 +426,11 @@ describe("mobile All spaces model, icons, badges, and personal pinning", () => {
       spaces,
       lists: [{ list: "visits", name: "Visits" }],
       bar: {
-        team: { rev: 1, tabs: ["tasks", "space:proof-studio", "money"] },
+        team: { rev: 1, tabs: ["tasks", "space:old-launch", "space:proof-studio", "money"] },
         personal: { rev: 0, tabs: null },
       },
     });
+    expect(layout.tabs).toEqual(["chats", "tasks", "space:proof-studio", "money", "files"]);
     const resolvedChoices = layout.choices.map((choice) => ({
       ...choice,
       title: choice.title ?? choice.id,
@@ -633,7 +599,7 @@ describe("mobile All spaces model, icons, badges, and personal pinning", () => {
       rev: 0,
       tabs: ["tasks", "money", "space:proof-studio"],
     });
-    // Unpinning removes only the chosen tab on personal scope.
+    // Unpinning removes only the chosen tab on personal scope, including the last pinned tab.
     expect(
       kinBarPersonalMutation({
         bar: teamOnlyBar,
@@ -645,6 +611,18 @@ describe("mobile All spaces model, icons, badges, and personal pinning", () => {
       scope: "personal",
       rev: 0,
       tabs: ["tasks"],
+    });
+    expect(
+      kinBarPersonalMutation({
+        bar: teamOnlyBar,
+        current: ["tasks"],
+        action: { kind: "toggle", tab: "tasks" },
+      }),
+    ).toEqual({
+      kind: "save",
+      scope: "personal",
+      rev: 0,
+      tabs: [],
     });
     // Full bar requests replacement, then replaces in place preserving order.
     const fullBar = {
@@ -660,6 +638,19 @@ describe("mobile All spaces model, icons, badges, and personal pinning", () => {
     ).toEqual({
       kind: "full",
       current: ["tasks", "money", "clients"],
+    });
+    // A full bar still unpins: the pinned check comes before the full one.
+    expect(
+      kinBarPersonalMutation({
+        bar: fullBar,
+        current: ["tasks", "money", "clients"],
+        action: { kind: "toggle", tab: "money" },
+      }),
+    ).toEqual({
+      kind: "save",
+      scope: "personal",
+      rev: 1,
+      tabs: ["tasks", "clients"],
     });
     expect(
       kinBarPersonalMutation({
@@ -699,27 +690,19 @@ describe("mobile All spaces model, icons, badges, and personal pinning", () => {
     ).toEqual({ kind: "noop" });
   });
 
-  it("guards All spaces access, auto-closes stale full-bar sheets on live sync, and tracks archive/restore", () => {
-    expect(
-      kinAllSpacesAccessState({ answered: false, status: "loading", work: false, bar: null }),
-    ).toEqual({ kind: "loading" });
-    expect(
-      kinAllSpacesAccessState({ answered: true, status: "unavailable", work: false, bar: null }),
-    ).toEqual({ kind: "unavailable" });
-    expect(
-      kinAllSpacesAccessState({ answered: true, status: "unavailable", work: true, bar: null }),
-    ).toEqual({ kind: "ready", canPin: false, personalCustomized: false });
-    expect(
-      kinAllSpacesAccessState({
-        answered: true,
-        status: "ready",
-        work: true,
-        bar: {
-          team: { rev: 1, tabs: ["tasks"] },
-          personal: { rev: 2, tabs: ["tasks", "space:proof-studio"] },
-        },
-      }),
-    ).toEqual({ kind: "ready", canPin: true, personalCustomized: true });
+  it("guards All spaces access and auto-closes stale full-bar sheets on live sync", () => {
+    expect(kinAllSpacesAccessState({ answered: false, status: "loading", work: false })).toEqual({
+      kind: "loading",
+    });
+    expect(kinAllSpacesAccessState({ answered: true, status: "unavailable", work: false })).toEqual(
+      { kind: "unavailable" },
+    );
+    expect(kinAllSpacesAccessState({ answered: true, status: "unavailable", work: true })).toEqual({
+      kind: "ready",
+    });
+    expect(kinAllSpacesAccessState({ answered: true, status: "ready", work: true })).toEqual({
+      kind: "ready",
+    });
 
     const target = { id: "space:proof-studio" as const, title: "Proof studio" };
     const choices = [{ id: "tasks" as const }, { id: "space:proof-studio" as const }];
@@ -744,39 +727,5 @@ describe("mobile All spaces model, icons, badges, and personal pinning", () => {
         pinned: ["tasks"],
       }),
     ).toBeNull();
-    // Archived Space leaves active Spaces and dock, keeping its icon in Archived.
-    const archivedLayout = kinBarLayout({
-      destinations: ["chats", "tasks", "files"],
-      shell: null,
-      seesClients: false,
-      lists: [],
-      spaces: [
-        { id: "tasks", name: "Tasks" },
-        { id: "proof-studio", name: "Proof studio", icon: "stamp", shared: true, archived: true },
-      ],
-      bar: {
-        team: { rev: 1, tabs: ["tasks", "space:proof-studio"] },
-        personal: { rev: 0, tabs: null },
-      },
-    });
-    expect(archivedLayout.tabs).toEqual(["chats", "tasks", "files"]);
-    const archivedModel = kinAllSpacesModel({
-      choices: archivedLayout.choices.map((c) => ({ ...c, title: c.title ?? c.id })),
-      spaces: [
-        { id: "tasks", name: "Tasks" },
-        { id: "proof-studio", name: "Proof studio", icon: "stamp", shared: true, archived: true },
-      ],
-      tabs: archivedLayout.tabs,
-    });
-    expect(archivedModel.spaces.map((row) => row.id)).toEqual(["tasks"]);
-    expect(archivedModel.archived).toEqual([
-      {
-        id: "proof-studio",
-        name: "Proof studio",
-        icon: "stamp",
-        symbol: KIN_SPACE_SYMBOL.stamp,
-        shared: true,
-      },
-    ]);
   });
 });

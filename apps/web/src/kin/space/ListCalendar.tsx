@@ -1,4 +1,5 @@
 import { KIN_SPACE_COPY } from "@t3tools/client-runtime/kin/kinSpace";
+import { kinSpaceCalendarField } from "@t3tools/client-runtime/kin/kinSpaceBlocks";
 import { KIN_LISTS } from "@t3tools/client-runtime/kin/kinLists";
 import { KIN_TASK_FILTER } from "@t3tools/client-runtime/kin/kinTasksList";
 import { kinWorkDueLabel } from "@t3tools/client-runtime/kin/kinWork";
@@ -9,7 +10,6 @@ import {
   type KinSpaceRow,
 } from "@t3tools/contracts";
 
-import { calendarField } from "./BlockHeader";
 import { ListRows } from "./ListRows";
 import { ListTaskRows, taskShape } from "./ListTaskRows";
 import type { Drawn } from "./listParts";
@@ -76,7 +76,7 @@ function calendarGroups(
  */
 export function ListCalendar(props: Drawn) {
   const { block, kit, fields } = props;
-  const field = calendarField(block, fields);
+  const field = kinSpaceCalendarField(block, fields);
   if (field === undefined) return <SpaceNote>{kit.m(KIN_SPACE_COPY.notHere)}</SpaceNote>;
   const tasks = taskShape(props);
   const zone = kit.view.zone;

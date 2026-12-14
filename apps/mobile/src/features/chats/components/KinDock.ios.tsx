@@ -26,7 +26,6 @@ const NativeSidebarTabBar = requireNativeView<
     badges?: Readonly<Record<string, string>>;
     titles?: Readonly<Record<string, string>>;
     onSelectionChange: (event: NativeSyntheticEvent<{ tab: string }>) => void;
-    onCompose: () => void;
   }
 >("T3NativeControls", "SidebarTabBar");
 
@@ -46,8 +45,6 @@ export function KinDock(props: KinDockProps) {
       {kinDockNativeDraws(props.tabs) ? (
         <SidebarTabBar
           compact={compact}
-          reserveComposeSpace={false}
-          showsLabels
           {...(props.badges === undefined ? {} : { badges: props.badges })}
           titles={titles}
           tabs={props.tabs}
@@ -62,7 +59,12 @@ export function KinDock(props: KinDockProps) {
 }
 
 /** A floating glass capsule in the native bar's place, with each Space's own icon. */
-function KinGlassDock(props: KinDockProps & { readonly compact: boolean }) {
+function KinGlassDock(
+  props: KinDockProps & {
+    readonly compact: boolean;
+    readonly titles: Readonly<Record<string, string>>;
+  },
+) {
   const insets = useSafeAreaInsets();
   const { colors } = useControlTheme();
   const edge = props.compact ? 16 : 24;
@@ -101,7 +103,7 @@ function KinGlassDock(props: KinDockProps & { readonly compact: boolean }) {
             tabs={props.tabs}
             selectedTab={props.selectedTab}
             onSelect={props.onSelect}
-            titles={props.titles ?? {}}
+            titles={props.titles}
             badges={props.badges}
             icons={props.icons}
             indicator="item"
@@ -131,25 +133,14 @@ function SidebarTabBar<Tab extends string>(props: {
   readonly tabs: ReadonlyArray<Tab>;
   readonly selectedTab: string;
   readonly onSelect: (tab: Tab) => void;
-  readonly onNewTask?: () => void;
-  readonly compact?: boolean;
-  readonly reserveComposeSpace?: boolean;
-  readonly maxWidth?: number | undefined;
-  /** Titles under the icons; the workspace's own dock is icon-only. */
-  readonly showsLabels?: boolean;
-  /** A short count on a tab, keyed by tab. */
+  readonly compact: boolean;
   readonly badges?: Partial<Readonly<Record<Tab, string>>>;
-  /** Titles for tabs the bar doesn't name itself, keyed by native name; drawn with a list icon. */
-  readonly titles?: Readonly<Record<string, string>>;
+  readonly titles: Readonly<Record<string, string>>;
 }) {
   const tabs = props.tabs.map(kinDockNativeTab);
   const { colors, colorScheme } = useControlTheme();
   // UIKit loses accessible names when updating nil-titled items in place.
-  const tabBarKey = JSON.stringify([
-    tabs,
-    props.showsLabels,
-    tabs.map((tab) => props.titles?.[tab]),
-  ]);
+  const tabBarKey = JSON.stringify([tabs, tabs.map((tab) => props.titles[tab])]);
   return (
     <NativeSidebarTabBar
       key={tabBarKey}
@@ -157,17 +148,16 @@ function SidebarTabBar<Tab extends string>(props: {
       selectedTab={kinDockNativeTab(props.selectedTab)}
       selectedColor={colors["--color-primary"]}
       appearance={colorScheme}
-      showsCompose={Boolean(props.onNewTask)}
+      showsCompose={false}
       compact={props.compact}
-      showsLabels={props.showsLabels}
-      titles={props.titles ?? {}}
+      showsLabels
+      titles={props.titles}
       badges={Object.fromEntries(
         [...kinDockShownBadges(props.tabs, props.badges)].map(([tab, badge]) => [
           kinDockNativeTab(tab),
           badge,
         ]),
       )}
-      onCompose={() => props.onNewTask?.()}
       onSelectionChange={({ nativeEvent }) => {
         const tab = kinDockTabFromNative(props.tabs, nativeEvent.tab);
         if (tab) props.onSelect(tab);
@@ -177,15 +167,7 @@ function SidebarTabBar<Tab extends string>(props: {
         position: "absolute",
         bottom: 0,
         left: props.compact ? 8 : 0,
-        maxWidth: props.maxWidth,
-        // Keep the tab icons in place when Compose disappears on other destinations.
-        right:
-          (props.compact ? 12 : 0) +
-          ((props.reserveComposeSpace ?? props.compact) && !props.onNewTask
-            ? props.compact
-              ? 64
-              : 76
-            : 0),
+        right: props.compact ? 12 : 0,
         height: 128,
       }}
     />

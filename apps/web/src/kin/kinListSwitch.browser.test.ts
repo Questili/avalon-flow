@@ -73,6 +73,50 @@ function press(key: string): KeyboardEvent {
   return event;
 }
 
+function digit(n: number) {
+  window.dispatchEvent(
+    new KeyboardEvent("keydown", {
+      code: `Digit${n}`,
+      key: String(n),
+      metaKey: true,
+      ctrlKey: true,
+      cancelable: true,
+      bubbles: true,
+    }),
+  );
+}
+
+function renderSwitch(input: {
+  readonly ownerLevel: boolean;
+  readonly destinations: ReadonlyArray<KinDestination>;
+  readonly spaces: ReadonlyArray<{ readonly id: string; readonly name: string }>;
+}) {
+  const stack = new DisposableStack();
+  const registry = stack.adopt(
+    AtomRegistry.make({
+      initialValues: [
+        [kinHostAtom, KIN_HOST_READY],
+        [primaryServerKeybindingsAtom, keybindings],
+        [kinOwnerLevelHereAtom(KIN_TARGET.environmentId), input.ownerLevel],
+        [kinPlacesAtom(KIN_TARGET), { destinations: [...input.destinations], answered: true }],
+        [
+          kinClient.spacesList({
+            environmentId: KIN_TARGET.environmentId,
+            input: { orgId: KIN_TARGET.orgId },
+          }),
+          AsyncResult.success({
+            spaces: input.spaces.map((one) => ({ ...one, dock: true, rev: 0, mine: false })),
+          }) as never,
+        ],
+      ],
+    }),
+    (made) => made.dispose(),
+  );
+  const { router, navigate } = fakeRouter("/kin/kin-host/org/files");
+  stack.defer(registerKinListCommands(router, registry));
+  return { navigate, [Symbol.dispose]: () => stack.dispose() };
+}
+
 describe("registerKinListCommands", () => {
   it.each([
     // Kin offers no coding threads: over Kin, T3's ways into them do nothing.
@@ -286,17 +330,6 @@ describe("registerKinListCommands", () => {
     }
     const { router } = fakeRouter("/kin/kin-host/org/tasks");
     stack.defer(registerKinListCommands(router, registry));
-    const digit = (n: number) =>
-      window.dispatchEvent(
-        new KeyboardEvent("keydown", {
-          code: `Digit${n}`,
-          key: String(n),
-          metaKey: true,
-          ctrlKey: true,
-          cancelable: true,
-          bubbles: true,
-        }),
-      );
 
     digit(5);
     digit(6);
@@ -305,108 +338,46 @@ describe("registerKinListCommands", () => {
   });
 
   it("opens available primary Spaces from narrow-window ⌘1-⌘5 regardless of customized, with old-host and project-only fallback", () => {
-    using stack = new DisposableStack();
-    const spacesAtom = kinClient.spacesList({
-      environmentId: KIN_TARGET.environmentId,
-      input: { orgId: KIN_TARGET.orgId },
+    using sw = renderSwitch({
+      ownerLevel: true,
+      destinations: ["chats", "tasks", "money", "clients", "files"],
+      spaces: [
+        { id: "tasks", name: "Tasks" },
+        { id: "clients", name: "Clients" },
+      ],
     });
-    const registry = stack.adopt(
-      AtomRegistry.make({
-        initialValues: [
-          [kinHostAtom, KIN_HOST_READY],
-          [primaryServerKeybindingsAtom, keybindings],
-          [kinOwnerLevelHereAtom(KIN_TARGET.environmentId), true],
-          [
-            kinPlacesAtom(KIN_TARGET),
-            { destinations: ["chats", "tasks", "money", "clients", "files"], answered: true },
-          ],
-          [
-            spacesAtom,
-            AsyncResult.success({
-              spaces: [
-                { id: "tasks", name: "Tasks", dock: true, rev: 0, mine: false },
-                { id: "clients", name: "Clients", dock: true, rev: 0, mine: false },
-              ],
-            }) as never,
-          ],
-        ],
-      }),
-      (made) => made.dispose(),
-    );
-    const { router, navigate } = fakeRouter("/kin/kin-host/org/files");
-    stack.defer(registerKinListCommands(router, registry));
-    const digit = (n: number) =>
-      window.dispatchEvent(
-        new KeyboardEvent("keydown", {
-          code: `Digit${n}`,
-          key: String(n),
-          metaKey: true,
-          ctrlKey: true,
-          cancelable: true,
-          bubbles: true,
-        }),
-      );
 
     digit(2);
-    expect(navigate).toHaveBeenLastCalledWith({
+    expect(sw.navigate).toHaveBeenLastCalledWith({
       to: "/kin/$environmentId/$orgId/space/$space",
       params: { ...KIN_TARGET, space: "tasks" },
     });
     // Money not advertised -> falls back to full Money home.
     digit(3);
-    expect(navigate).toHaveBeenLastCalledWith({
+    expect(sw.navigate).toHaveBeenLastCalledWith({
       to: "/kin/$environmentId/$orgId/money",
       params: KIN_TARGET,
     });
     // Clients advertised and owner-level -> opens Clients Space.
     digit(4);
-    expect(navigate).toHaveBeenLastCalledWith({
+    expect(sw.navigate).toHaveBeenLastCalledWith({
       to: "/kin/$environmentId/$orgId/space/$space",
       params: { ...KIN_TARGET, space: "clients" },
     });
   });
 
   it("opens the Projects Space on Clients' digit for a project lead without every client", () => {
-    using stack = new DisposableStack();
-    const registry = stack.adopt(
-      AtomRegistry.make({
-        initialValues: [
-          [kinHostAtom, KIN_HOST_READY],
-          [primaryServerKeybindingsAtom, keybindings],
-          [kinOwnerLevelHereAtom(KIN_TARGET.environmentId), false],
-          [
-            kinPlacesAtom(KIN_TARGET),
-            { destinations: ["chats", "tasks", "clients", "files"], answered: true },
-          ],
-          [
-            kinClient.spacesList({
-              environmentId: KIN_TARGET.environmentId,
-              input: { orgId: KIN_TARGET.orgId },
-            }),
-            AsyncResult.success({
-              spaces: [
-                { id: "tasks", name: "Tasks", dock: true, rev: 0, mine: false },
-                { id: "projects", name: "Projects", dock: true, rev: 0, mine: false },
-              ],
-            }) as never,
-          ],
-        ],
-      }),
-      (made) => made.dispose(),
-    );
-    const { router, navigate } = fakeRouter("/kin/kin-host/org/files");
-    stack.defer(registerKinListCommands(router, registry));
-    window.dispatchEvent(
-      new KeyboardEvent("keydown", {
-        code: "Digit3",
-        key: "3",
-        metaKey: true,
-        ctrlKey: true,
-        cancelable: true,
-        bubbles: true,
-      }),
-    );
-    expect(navigate).toHaveBeenLastCalledWith({
+    using sw = renderSwitch({
+      ownerLevel: false,
+      destinations: ["chats", "tasks", "clients", "files"],
+      spaces: [
+        { id: "tasks", name: "Tasks" },
+        { id: "projects", name: "Projects" },
+      ],
+    });
+
+    digit(3);
+    expect(sw.navigate).toHaveBeenLastCalledWith({
       to: "/kin/$environmentId/$orgId/space/$space",
       params: { ...KIN_TARGET, space: "projects" },
     });

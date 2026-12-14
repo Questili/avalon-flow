@@ -10,12 +10,38 @@ import { control, propose } from "./lifecycle.ts";
 import type { Process } from "./model.ts";
 import { tick } from "./runner.ts";
 import { cards } from "./store.ts";
+type ControlAction = Parameters<typeof control>[1]["action"];
+const act = (
+  ctx: Ctx,
+  id: string,
+  rev: number,
+  action: ControlAction,
+  requestId: string,
+  runId?: string,
+) =>
+  control(person(ctx), {
+    id,
+    rev,
+    action,
+    requestId,
+    ...(runId === undefined ? {} : { run: runId }),
+  });
+
 /** Saves a draft through the Chief's own authoring path and turns it on as the owner would. */
 const activated = Effect.fn("test.activated")(function* (ctx: Ctx, def: Process) {
   const draft = yield* propose(actor(ctx), "wake-1", { draft: def });
   const id = draft.workflow.id!;
-  yield* control(person(ctx), { id, rev: draft.rev, action: "activate", requestId: "on-" + id });
+  yield* act(ctx, id, draft.rev, "activate", "on-" + id);
   return { id, rev: draft.rev + 1 };
+});
+
+const approvedRun = Effect.fn("test.approvedRun")(function* (ctx: Ctx, def: Process) {
+  const { id, rev } = yield* activated(ctx, def);
+  yield* act(ctx, id, rev, "run", "go");
+  yield* drain(ctx.orgId);
+  const review = yield* reviewOf(ctx, id);
+  yield* act(ctx, id, rev, "approve", "yes", review);
+  return { id, rev };
 });
 
 const runs = (ctx: Ctx, id: string) =>
@@ -75,23 +101,19 @@ it.effect("runs a button workflow only once on, through decline, approval and a 
       const [stored] = yield* ctx.sql<{ status: string; rev: number }>`SELECT status, rev
         FROM kin_space_processes WHERE org_id = ${ctx.orgId} AND process_id = ${id}`;
       assert.deepStrictEqual(stored, { status: "draft", rev: 1 });
-      const notOn = yield* Effect.flip(
-        control(person(ctx), { id, rev: 1, action: "run", requestId: "early" }),
-      );
+      const notOn = yield* Effect.flip(act(ctx, id, 1, "run", "early"));
       assert.strictEqual(reasonOf(notOn), "invalid_state");
       yield* drain(ctx.orgId);
       assert.lengthOf(yield* runs(ctx, id), 0);
       assert.lengthOf(yield* messages(ctx), 0);
 
-      yield* control(person(ctx), { id, rev: 1, action: "activate", requestId: "on" });
-      const stale = yield* Effect.flip(
-        control(person(ctx), { id, rev: 1, action: "run", requestId: "first" }),
-      );
+      yield* act(ctx, id, 1, "activate", "on");
+      const stale = yield* Effect.flip(act(ctx, id, 1, "run", "first"));
       assert.strictEqual(reasonOf(stale), "invalid_state");
 
       // A doubled button press is one run.
-      yield* control(person(ctx), { id, rev: 2, action: "run", requestId: "first" });
-      yield* control(person(ctx), { id, rev: 2, action: "run", requestId: "first" });
+      yield* act(ctx, id, 2, "run", "first");
+      yield* act(ctx, id, 2, "run", "first");
       assert.lengthOf(yield* runs(ctx, id), 1);
 
       yield* drain(ctx.orgId);
@@ -103,23 +125,19 @@ it.effect("runs a button workflow only once on, through decline, approval and a 
       yield* drain(ctx.orgId);
       assert.lengthOf(yield* messages(ctx), 1);
 
-      yield* control(person(ctx), { id, rev: 2, action: "decline", run: first, requestId: "no" });
-      const again = yield* Effect.flip(
-        control(person(ctx), { id, rev: 2, action: "approve", run: first, requestId: "yes" }),
-      );
+      yield* act(ctx, id, 2, "decline", "no", first);
+      const again = yield* Effect.flip(act(ctx, id, 2, "approve", "yes", first));
       assert.strictEqual(reasonOf(again), "invalid_state");
       yield* drain(ctx.orgId);
       assert.strictEqual((yield* runs(ctx, id))[0]!.status, "stopped");
       assert.lengthOf(yield* tasks(ctx, "Invented: weekly follow-up"), 0);
 
-      yield* control(person(ctx), { id, rev: 2, action: "run", requestId: "second" });
+      yield* act(ctx, id, 2, "run", "second");
       yield* drain(ctx.orgId);
       const second = yield* reviewOf(ctx, id);
       assert.notStrictEqual(second, first);
-      yield* control(person(ctx), { id, rev: 2, action: "approve", run: second, requestId: "ok" });
-      const doubled = yield* Effect.flip(
-        control(person(ctx), { id, rev: 2, action: "approve", run: second, requestId: "ok" }),
-      );
+      yield* act(ctx, id, 2, "approve", "ok", second);
+      const doubled = yield* Effect.flip(act(ctx, id, 2, "approve", "ok", second));
       assert.strictEqual(reasonOf(doubled), "invalid_state");
 
       // The checkpoint resumes after the approval: the opening message isn't sent again.
@@ -155,7 +173,7 @@ it.effect("runs a button workflow only once on, through decline, approval and a 
 it.effect("does no approved work once the Chief is revoked, and keeps the run", () =>
   run((ctx) =>
     Effect.gen(function* () {
-      const { id, rev } = yield* activated(ctx, {
+      const { id } = yield* approvedRun(ctx, {
         name: "Invented approval then task",
         start: { when: "button" },
         steps: [
@@ -163,10 +181,6 @@ it.effect("does no approved work once the Chief is revoked, and keeps the run", 
           { action: "createTask", with: { title: "Invented: venue task" } },
         ],
       });
-      yield* control(person(ctx), { id, rev, action: "run", requestId: "go" });
-      yield* drain(ctx.orgId);
-      const review = yield* reviewOf(ctx, id);
-      yield* control(person(ctx), { id, rev, action: "approve", run: review, requestId: "yes" });
       assert.strictEqual((yield* runs(ctx, id))[0]!.status, "queued");
 
       yield* ctx.sql`UPDATE kin_agents SET retired_at = ${at}
@@ -184,7 +198,7 @@ it.effect("does no approved work once the Chief is revoked, and keeps the run", 
 it.effect("still does nothing when the owner loses owner access after approving", () =>
   run((ctx) =>
     Effect.gen(function* () {
-      const { id, rev } = yield* activated(ctx, {
+      yield* approvedRun(ctx, {
         name: "Invented approval then message",
         start: { when: "button" },
         steps: [
@@ -193,10 +207,6 @@ it.effect("still does nothing when the owner loses owner access after approving"
           { action: "sendMessage", with: { text: "Invented: done." } },
         ],
       });
-      yield* control(person(ctx), { id, rev, action: "run", requestId: "go" });
-      yield* drain(ctx.orgId);
-      const review = yield* reviewOf(ctx, id);
-      yield* control(person(ctx), { id, rev, action: "approve", run: review, requestId: "yes" });
       yield* ctx.sql`UPDATE kin_people SET access = 'member'
         WHERE org_id = ${ctx.orgId} AND person_id = ${ctx.personId}`;
       yield* drain(ctx.orgId);
@@ -413,12 +423,7 @@ it.effect("an unavailable client cannot be previewed, drafted, or enabled by its
       assert.notInclude(hidden!.summary, "River Design");
       assert.notInclude(hidden!.summary, river.key);
       const refusal = yield* Effect.flip(
-        control(person(ctx), {
-          id: draft.workflow.id!,
-          rev: draft.rev,
-          action: "activate",
-          requestId: "on-river",
-        }),
+        act(ctx, draft.workflow.id!, draft.rev, "activate", "on-river"),
       );
       assert.strictEqual(reasonOf(refusal), "not_allowed");
       for (const key of [river.key, "C-99999"]) {
@@ -488,7 +493,7 @@ it.effect("an interval fires once after downtime, and a pause suppresses the nex
       assert.lengthOf(yield* runs(ctx, id), 1);
       const [card] = yield* cards(person(ctx));
       assert.deepStrictEqual(card?.figures, [{ label: "Total", value: "60" }]);
-      yield* control(person(ctx), { id, rev, action: "pause", requestId: "pause" });
+      yield* act(ctx, id, rev, "pause", "pause");
       yield* TestClock.adjust("5 minutes");
       yield* tick(ctx.orgId);
       assert.lengthOf(yield* runs(ctx, id), 1);
@@ -518,13 +523,7 @@ it.effect("an approval cannot silently apply to a different record revision", ()
       yield* tick(ctx.orgId);
       const review = yield* reviewOf(ctx, id);
       yield* records.update(ctx.orgId, writer, row.key, { title: "Order 90 copies?" }, row.rev);
-      yield* control(person(ctx), {
-        id,
-        rev,
-        action: "approve",
-        requestId: "old-quote",
-        run: review,
-      });
+      yield* act(ctx, id, rev, "approve", "old-quote", review);
       yield* tick(ctx.orgId);
       assert.isEmpty(yield* tasks(ctx, "Order print"));
       assert.strictEqual((yield* runs(ctx, id))[0]?.status, "stopped");
@@ -551,7 +550,7 @@ it.effect("rejects a bad source before saving, and timeouts end rather than retr
           { action: "createTask", with: { title: "Should never appear" } },
         ],
       });
-      yield* control(person(ctx), { id, rev, action: "run", requestId: "timer" });
+      yield* act(ctx, id, rev, "run", "timer");
       yield* tick(ctx.orgId);
       yield* TestClock.adjust("3 minutes");
       yield* tick(ctx.orgId);
@@ -575,7 +574,7 @@ it.effect("retries a failed write from its saved step without repeating earlier 
       });
       yield* ctx.sql`CREATE TRIGGER fail_second BEFORE INSERT ON kin_records WHEN NEW.title='Second check'
       BEGIN SELECT RAISE(ABORT,'temporary failure'); END`;
-      yield* control(person(ctx), { id, rev, action: "run", requestId: "two" });
+      yield* act(ctx, id, rev, "run", "two");
       yield* tick(ctx.orgId);
       const failed = (yield* runs(ctx, id))[0]!;
       assert.strictEqual(failed.status, "failed");
@@ -584,9 +583,24 @@ it.effect("retries a failed write from its saved step without repeating earlier 
       assert.lengthOf(yield* tasks(ctx, "First check"), 1);
       assert.isEmpty(yield* tasks(ctx, "Second check"));
       const retry = (yield* cards(person(ctx)))[0]?.retry;
-      assert.isDefined(retry);
+      assert.strictEqual(retry, failed.runId + ":1");
+
+      const wrong = yield* Effect.flip(act(ctx, id, rev, "retry", "r0", failed.runId + ":0"));
+      assert.strictEqual(reasonOf(wrong), "invalid_state");
+      yield* act(ctx, id, rev, "pause", "hold");
+      const paused = yield* Effect.flip(act(ctx, id, rev + 1, "retry", "r1", retry!));
+      assert.strictEqual(reasonOf(paused), "invalid_state");
+      yield* act(ctx, id, rev + 1, "activate", "on2");
+
       yield* ctx.sql`DROP TRIGGER fail_second`;
-      yield* control(person(ctx), { id, rev, action: "retry", run: retry!, requestId: "fix" });
+      yield* act(ctx, id, rev + 2, "retry", "fix", retry!);
+      const [requeued] = yield* runs(ctx, id);
+      assert.strictEqual(requeued?.status, "queued");
+      assert.strictEqual(requeued?.step, 1);
+      assert.strictEqual(requeued?.checkpoint, failed.checkpoint);
+      assert.isUndefined((yield* cards(person(ctx)))[0]?.retry);
+      const twice = yield* Effect.flip(act(ctx, id, rev + 2, "retry", "fix", retry!));
+      assert.strictEqual(reasonOf(twice), "invalid_state");
       yield* tick(ctx.orgId);
       assert.strictEqual((yield* runs(ctx, id))[0]?.status, "done");
       assert.lengthOf(yield* tasks(ctx, "First check"), 1);

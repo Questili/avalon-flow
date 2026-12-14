@@ -1,6 +1,7 @@
 import type { KinSpaceShapeInput, KinSpaceShapeResult, KinSpaceView } from "@t3tools/contracts";
-import { msg } from "gt-i18n";
+import { mFallback, msg, type M } from "gt-i18n";
 
+import { KIN_CHECK_CONNECTION } from "./kinAnswers.ts";
 import type { KinListOutcome } from "./kinLists.ts";
 
 /**
@@ -211,4 +212,33 @@ export function kinSpaceProcessOutcome(
     return { done: false, problem: out.problem, uncertain: !out.changed && out.retry !== false };
   if (out.value.ok) return { done: true };
   return { done: false, problem: out.value.errors[0]?.message ?? null, uncertain: false };
+}
+
+export type KinSpaceProcessRequests = ReturnType<typeof kinSpaceProcessRequests>;
+
+export const kinSpaceProcessKey = (process: KinSpaceProcess): string =>
+  `${process.id}:${process.rev}:${process.review?.run ?? ""}:${process.retry ?? ""}`;
+
+/** Runs one workflow action, settling its request id only once the host gives a definite answer. */
+export async function runKinSpaceProcessAction(
+  process: KinSpaceProcess,
+  action: KinSpaceProcessVerb,
+  requests: KinSpaceProcessRequests,
+  send: {
+    readonly shape: (
+      input: Pick<KinSpaceShapeInput, "processAction">,
+    ) => Promise<KinListOutcome<KinSpaceShapeResult>>;
+  },
+  resolve: M = mFallback,
+): Promise<{ readonly done: true } | { readonly done: false; readonly problem: string }> {
+  const out = await send
+    .shape({
+      processAction: kinSpaceProcessAction(process, action, requests.idFor(process, action)),
+    })
+    .catch(() => null);
+  const result = kinSpaceProcessOutcome(out);
+  if (result.done || !result.uncertain) requests.settle(process, action);
+  return result.done
+    ? { done: true }
+    : { done: false, problem: result.problem ?? resolve(KIN_CHECK_CONNECTION) };
 }

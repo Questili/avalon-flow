@@ -819,6 +819,20 @@ describe("bank controls in a composed Space", () => {
     );
   }
 
+  const setupMenu = async () => {
+    await userEvent.click(page.getByRole("button", { name: "Money set-up" }));
+    await expect.element(page.getByRole("menuitem", { name: "Exchange rates" })).toBeVisible();
+    const items = page
+      .getByRole("menuitem")
+      .elements()
+      .map((item) => item.textContent);
+    await userEvent.keyboard("{Escape}");
+    await expect
+      .element(page.getByRole("menuitem", { name: "Exchange rates" }))
+      .not.toBeInTheDocument();
+    return items;
+  };
+
   it("can remove each setup action independently without losing the balance or the other action", async () => {
     setup({
       agent: true,
@@ -836,30 +850,10 @@ describe("bank controls in a composed Space", () => {
     await screen.rerender(collection(true, true, false));
     await expect.element(page.getByRole("button", { name: "Connect alerts" })).toBeVisible();
     expect(page.getByText("Upload proof").elements()).toHaveLength(0);
-    await userEvent.click(page.getByRole("button", { name: "Money set-up" }));
-    await expect.element(page.getByRole("menuitem", { name: "Exchange rates" })).toBeVisible();
-    expect(page.getByRole("menuitem").elements()).toHaveLength(1);
-    await userEvent.keyboard("{Escape}");
-    await expect
-      .element(page.getByRole("menuitem", { name: "Exchange rates" }))
-      .not.toBeInTheDocument();
+    expect(await setupMenu()).toEqual(["Exchange rates"]);
     await userEvent.click(page.getByRole("button", { name: "Connect alerts" }));
     expect(screen.router?.history.location.search).toContain("at=kin-bank-senders");
   });
-
-  const setupMenu = async () => {
-    await userEvent.click(page.getByRole("button", { name: "Money set-up" }));
-    await expect.element(page.getByRole("menuitem", { name: "Exchange rates" })).toBeVisible();
-    const items = page
-      .getByRole("menuitem")
-      .elements()
-      .map((item) => item.textContent);
-    await userEvent.keyboard("{Escape}");
-    await expect
-      .element(page.getByRole("menuitem", { name: "Exchange rates" }))
-      .not.toBeInTheDocument();
-    return items;
-  };
 
   it("moves setup placed until a balance is read into Money's set-up once one is, never past a removed or always-shown slot", async () => {
     const unread = ready(cash([], { accounts: [], recent: [], bankKnown: { through: null } }));

@@ -1,20 +1,14 @@
-import { KIN_LIST_DEFAULT_FILTER } from "@t3tools/client-runtime/kin/kinLists";
-import { kinContactListOfClients } from "@t3tools/client-runtime/kin/kinMarketing";
-import { KIN_QUOTES_LIST } from "@t3tools/client-runtime/kin/kinMoneyAnswers";
-import { kinMoneyTabs } from "@t3tools/client-runtime/kin/kinMoneyHome";
 import { kinSectionOn } from "@t3tools/client-runtime/kin/kinShell";
 import {
-  KIN_CLIENTS_DEFAULT_FILTER,
-  kinClientsQuery,
-  type KinClientsFilter,
-} from "@t3tools/client-runtime/kin/kinWorkClients";
+  kinSpaceMoneyPageTarget,
+  type KinSpaceMoneyPageCommand,
+} from "@t3tools/client-runtime/kin/kinSpaceAdd";
 import {
   KIN_SPACE_COMMANDS,
   kinSpaceCommandRow,
   kinSpaceIsCommand,
   type EnvironmentId,
   type KinAgentId,
-  type KinContactListInput,
   type KinListDefinition,
   type KinOrgId,
   type KinSpaceBlock,
@@ -42,12 +36,7 @@ export type KinSpaceCommandAction =
     }
   | {
       readonly _tag: "navigate";
-      readonly screen: "KinDealNew";
-      readonly params: { readonly environmentId: EnvironmentId; readonly orgId: KinOrgId };
-    }
-  | {
-      readonly _tag: "navigate";
-      readonly screen: "KinImport";
+      readonly screen: "KinDealNew" | "KinImport";
       readonly params: { readonly environmentId: EnvironmentId; readonly orgId: KinOrgId };
     }
   | {
@@ -124,116 +113,74 @@ export function kinMoneyCommandReady(
   return allowed;
 }
 
-export function kinNewClientCommand(input: {
-  readonly target: KinSpaceCommandTarget;
-  readonly clientsOn: boolean;
-  readonly ownerLevel: boolean;
-  readonly viewOwnerLevel: boolean | undefined;
-  readonly canCreate: boolean;
-  readonly named: (text: string) => string;
-}): KinSpaceCommandSpec | null {
-  if (!input.clientsOn || !input.ownerLevel || input.viewOwnerLevel === false || !input.canCreate)
-    return null;
-  return {
-    command: "newClient",
-    label: input.named(KIN_SPACE_COMMANDS.newClient),
+const OWNER_CLIENT_COMMANDS = {
+  newClient: {
     icon: "plus",
-    requiresConnection: true,
-    action: {
+    action: (params: KinSpaceCommandTarget): KinSpaceCommandAction => ({
       _tag: "navigate",
       screen: "KinClientForm",
-      params: { environmentId: input.target.environmentId, orgId: input.target.orgId },
-    },
-  };
-}
-
-export function kinNewProspectCommand(input: {
-  readonly target: KinSpaceCommandTarget;
-  readonly clientsOn: boolean;
-  readonly seesClients: boolean | null;
-  readonly canCreate: boolean;
-}): KinSpaceCommandSpec | null {
-  if (!input.clientsOn || input.seesClients !== true || !input.canCreate) return null;
-  return {
-    command: "newProspect",
-    label: KIN_SPACE_COMMANDS.newProspect,
-    icon: "plus",
-    requiresConnection: true,
-    action: {
-      _tag: "navigate",
-      screen: "KinClientForm",
-      params: {
-        environmentId: input.target.environmentId,
-        orgId: input.target.orgId,
-        prospect: true,
-      },
-    },
-  };
-}
-
-export function kinNewDealCommand(input: {
-  readonly target: KinSpaceCommandTarget;
-  readonly dealsOn: boolean;
-  readonly seesClients: boolean | null;
-  readonly canAddDeal: boolean;
-}): KinSpaceCommandSpec | null {
-  if (!input.dealsOn || input.seesClients !== true || !input.canAddDeal) return null;
-  return {
-    command: "newDeal",
-    label: KIN_SPACE_COMMANDS.newDeal,
-    icon: "plus",
-    requiresConnection: true,
-    action: {
-      _tag: "navigate",
-      screen: "KinDealNew",
-      params: { environmentId: input.target.environmentId, orgId: input.target.orgId },
-    },
-  };
-}
-
-export function kinImportClientsCommand(input: {
-  readonly target: KinSpaceCommandTarget;
-  readonly clientsOn: boolean;
-  readonly ownerLevel: boolean;
-  readonly viewOwnerLevel: boolean | undefined;
-  readonly canImport: boolean;
-  readonly named: (text: string) => string;
-}): KinSpaceCommandSpec | null {
-  if (!input.clientsOn || !input.ownerLevel || input.viewOwnerLevel === false || !input.canImport)
-    return null;
-  return {
-    command: "importClients",
-    label: input.named(KIN_SPACE_COMMANDS.importClients),
+      params,
+    }),
+  },
+  importClients: {
     icon: "tray.and.arrow.down",
-    requiresConnection: true,
-    action: {
+    action: (params: KinSpaceCommandTarget): KinSpaceCommandAction => ({
       _tag: "navigate",
       screen: "KinImport",
-      params: { environmentId: input.target.environmentId, orgId: input.target.orgId },
-    },
-  };
-}
+      params,
+    }),
+  },
+  exportClients: {
+    icon: "square.and.arrow.up",
+    action: (params: KinSpaceCommandTarget): KinSpaceCommandAction => ({
+      _tag: "exportClients",
+      ...params,
+    }),
+  },
+} as const;
+export type OwnerClientCommand = keyof typeof OWNER_CLIENT_COMMANDS;
 
-export function kinExportClientsCommand(input: {
+export function kinOwnerClientCommand(input: {
   readonly target: KinSpaceCommandTarget;
+  readonly command: OwnerClientCommand;
   readonly clientsOn: boolean;
   readonly ownerLevel: boolean;
   readonly viewOwnerLevel: boolean | undefined;
-  readonly canExport: boolean;
+  readonly permitted: boolean;
   readonly named: (text: string) => string;
 }): KinSpaceCommandSpec | null {
-  if (!input.clientsOn || !input.ownerLevel || input.viewOwnerLevel === false || !input.canExport)
+  if (!input.clientsOn || !input.ownerLevel || input.viewOwnerLevel === false || !input.permitted)
     return null;
+  const { icon, action } = OWNER_CLIENT_COMMANDS[input.command];
   return {
-    command: "exportClients",
-    label: input.named(KIN_SPACE_COMMANDS.exportClients),
-    icon: "square.and.arrow.up",
+    command: input.command,
+    label: input.named(KIN_SPACE_COMMANDS[input.command]),
+    icon,
     requiresConnection: true,
-    action: {
-      _tag: "exportClients",
-      environmentId: input.target.environmentId,
-      orgId: input.target.orgId,
-    },
+    action: action({ environmentId: input.target.environmentId, orgId: input.target.orgId }),
+  };
+}
+
+export type PipelineCommand = "newProspect" | "newDeal";
+
+export function kinPipelineCommand(input: {
+  readonly target: KinSpaceCommandTarget;
+  readonly command: PipelineCommand;
+  readonly enabled: boolean;
+  readonly seesClients: boolean | null;
+  readonly permitted: boolean;
+}): KinSpaceCommandSpec | null {
+  if (!input.enabled || input.seesClients !== true || !input.permitted) return null;
+  const params = { environmentId: input.target.environmentId, orgId: input.target.orgId };
+  return {
+    command: input.command,
+    label: KIN_SPACE_COMMANDS[input.command],
+    icon: "plus",
+    requiresConnection: true,
+    action:
+      input.command === "newProspect"
+        ? { _tag: "navigate", screen: "KinClientForm", params: { ...params, prospect: true } }
+        : { _tag: "navigate", screen: "KinDealNew", params },
   };
 }
 
@@ -299,16 +246,18 @@ export function kinAddBillsCommand(input: {
   };
 }
 
-export type MoneyPageCommand =
-  | "moneyDates"
-  | "moneySubscriptions"
-  | "moneyBills"
-  | "moneyMonth"
-  | "moneyOutlook"
-  | "moneyReports"
-  | "moneyInvoices"
-  | "moneyQuotes"
-  | "moneyGoals";
+export type MoneyPageCommand = KinSpaceMoneyPageCommand;
+
+const MONEY_PAGE_META = {
+  moneyDates: { icon: "calendar.badge.clock", screen: "KinDates" },
+  moneySubscriptions: { icon: "arrow.triangle.2.circlepath", screen: "KinSubscriptions" },
+  moneyBills: { icon: "doc.text", screen: "KinBills" },
+  moneyMonth: { icon: "banknote", screen: "KinMoneyPage", page: "month" },
+  moneyOutlook: { icon: "clock", screen: "KinMoneyPage", page: "outlook" },
+  moneyReports: { icon: "chart.bar.xaxis", screen: "KinMoneyPage", page: "setup" },
+  // Goals live in Reports on mobile, matching web's Reports target.
+  moneyGoals: { icon: "target", screen: "KinMoneyPage", page: "setup" },
+} as const;
 
 export function kinMoneyListsNeeded(input: {
   readonly commands: readonly KinSpaceCommand[];
@@ -342,131 +291,48 @@ export function kinMoneyPageCommand(input: {
   readonly lists?: ReadonlyArray<KinListDefinition>;
   readonly goals?: { readonly ready: boolean; readonly count: number; readonly canSave: boolean };
 }): KinSpaceCommandSpec | null {
-  const { command, target } = input;
-  if (command === "moneyDates") {
-    if (kinMoneyOwnerReady(input.access, input.viewOwnerLevel) === null || !input.canDates)
-      return null;
+  const owner = kinMoneyOwnerReady(input.access, input.viewOwnerLevel);
+  if (owner === null) return null;
+  const resolved = kinSpaceMoneyPageTarget({
+    command: input.command,
+    ownerLevel: true,
+    countryNeeded: owner.countryNeeded,
+    shell: owner.shell,
+    canDates: input.canDates,
+    canReadBills: input.canReadBills,
+    lists: input.lists,
+    goals: input.goals,
+  });
+  if (resolved === null) return null;
+  const params = moneyRouteParams(input.target);
+  if (resolved.kind === "list") {
     return {
-      command,
-      label: KIN_SPACE_COMMANDS[command],
-      icon: "calendar.badge.clock",
+      command: input.command,
+      label: KIN_SPACE_COMMANDS[input.command],
+      icon: input.command === "moneyInvoices" ? "doc.text" : "doc",
       requiresConnection: false,
-      action: { _tag: "navigate", screen: "KinDates", params: moneyRouteParams(target) },
+      action: {
+        _tag: "navigate",
+        screen: "KinList",
+        params: {
+          ...params,
+          list: resolved.open.list,
+          filter: JSON.stringify(resolved.open.filter),
+        },
+      },
     };
   }
-  const ready = kinMoneyCommandReady(input.access, input.viewOwnerLevel);
-  if (ready === null) return null;
-  switch (command) {
-    case "moneySubscriptions":
-      return {
-        command,
-        label: KIN_SPACE_COMMANDS[command],
-        icon: "arrow.triangle.2.circlepath",
-        requiresConnection: false,
-        action: { _tag: "navigate", screen: "KinSubscriptions", params: moneyRouteParams(target) },
-      };
-    case "moneyBills":
-      if (!input.canReadBills) return null;
-      return {
-        command,
-        label: KIN_SPACE_COMMANDS[command],
-        icon: "doc.text",
-        requiresConnection: false,
-        action: { _tag: "navigate", screen: "KinBills", params: moneyRouteParams(target) },
-      };
-    case "moneyMonth":
-      return {
-        command,
-        label: KIN_SPACE_COMMANDS[command],
-        icon: "banknote",
-        requiresConnection: false,
-        action: {
-          _tag: "navigate",
-          screen: "KinMoneyPage",
-          params: { ...moneyRouteParams(target), page: "month" },
-        },
-      };
-    case "moneyOutlook":
-      return {
-        command,
-        label: KIN_SPACE_COMMANDS[command],
-        icon: "clock",
-        requiresConnection: false,
-        action: {
-          _tag: "navigate",
-          screen: "KinMoneyPage",
-          params: { ...moneyRouteParams(target), page: "outlook" },
-        },
-      };
-    case "moneyReports":
-      return {
-        command,
-        label: KIN_SPACE_COMMANDS[command],
-        icon: "chart.bar.xaxis",
-        requiresConnection: false,
-        action: {
-          _tag: "navigate",
-          screen: "KinMoneyPage",
-          params: { ...moneyRouteParams(target), page: "setup" },
-        },
-      };
-    case "moneyGoals":
-      // Goals live in Reports on mobile, matching web's Reports target.
-      if (!input.goals?.ready || (input.goals.count === 0 && !input.goals.canSave)) return null;
-      return {
-        command,
-        label: KIN_SPACE_COMMANDS[command],
-        icon: "target",
-        requiresConnection: false,
-        action: {
-          _tag: "navigate",
-          screen: "KinMoneyPage",
-          params: { ...moneyRouteParams(target), page: "setup" },
-        },
-      };
-    case "moneyInvoices": {
-      const invoicesOn = kinSectionOn(ready.shell, "invoices");
-      const open = kinMoneyTabs(input.lists ?? [], invoicesOn).find(
-        (tab) => tab.id === "invoices",
-      )?.open;
-      if (!open) return null;
-      return {
-        command,
-        label: KIN_SPACE_COMMANDS[command],
-        icon: "doc.text",
-        requiresConnection: false,
-        action: {
-          _tag: "navigate",
-          screen: "KinList",
-          params: {
-            ...moneyRouteParams(target),
-            list: open.list,
-            filter: JSON.stringify(open.filter),
-          },
-        },
-      };
-    }
-    case "moneyQuotes": {
-      const invoicesOn = kinSectionOn(ready.shell, "invoices");
-      const lists = input.lists ?? [];
-      if (!invoicesOn || !lists.some((one) => one.list === KIN_QUOTES_LIST)) return null;
-      return {
-        command,
-        label: KIN_SPACE_COMMANDS[command],
-        icon: "doc",
-        requiresConnection: false,
-        action: {
-          _tag: "navigate",
-          screen: "KinList",
-          params: {
-            ...moneyRouteParams(target),
-            list: KIN_QUOTES_LIST,
-            filter: JSON.stringify(KIN_LIST_DEFAULT_FILTER),
-          },
-        },
-      };
-    }
-  }
+  const meta = MONEY_PAGE_META[resolved.command];
+  return {
+    command: input.command,
+    label: KIN_SPACE_COMMANDS[input.command],
+    icon: meta.icon,
+    requiresConnection: false,
+    action:
+      meta.screen === "KinMoneyPage"
+        ? { _tag: "navigate", screen: meta.screen, params: { ...params, page: meta.page } }
+        : { _tag: "navigate", screen: meta.screen, params },
+  };
 }
 
 /** One way to add from a Space page, gathered into the bar's single add. */
@@ -482,24 +348,9 @@ export interface KinSpaceAdd {
   readonly onPress: () => void;
 }
 
-/** Builds the contact-export request from this viewer's last Clients filter and Prospects dock state. */
-export function kinExportClientsInput(input: {
-  readonly orgId: KinOrgId;
-  readonly chosen: Omit<KinClientsFilter, "text"> | null;
-  readonly prospectsElsewhere: boolean;
-}): KinContactListInput {
-  return kinContactListOfClients(
-    kinClientsQuery(
-      input.orgId,
-      { ...(input.chosen ?? KIN_CLIENTS_DEFAULT_FILTER), text: "" },
-      { prospectsElsewhere: input.prospectsElsewhere },
-    ),
-  );
-}
-
 /** Turns a resolved command spec into a bar entry with consistent offline/busy gating and dedupe key. */
 export function kinSpaceCommandAdd(
-  spec: KinSpaceCommandSpec,
+  spec: Pick<KinSpaceCommandSpec, "command" | "label" | "icon" | "requiresConnection">,
   options: {
     readonly connected: boolean;
     readonly busy?: boolean;

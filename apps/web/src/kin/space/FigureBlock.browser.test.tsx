@@ -1,4 +1,3 @@
-import { kinSpaceAmount, kinSpaceValueText } from "@t3tools/client-runtime/kin/kinSpace";
 import {
   SpaceFocusContext,
   useKinSpaceFocus,
@@ -16,9 +15,7 @@ import { describe, expect, it } from "vite-plus/test";
 
 import { render } from "../../../test/render";
 import { FigureBlock } from "./FigureBlock";
-import type { Kit } from "./kit";
-
-const TEST_TARGET = { environmentId: "env", orgId: "org" } as unknown as Kit["target"];
+import { makeTestKit } from "./space.testkit";
 
 const STAGE: KinSpaceField = {
   name: "stage",
@@ -49,37 +46,26 @@ const FIGURE: KinSpaceFigure = {
   groupBy: "stage",
 };
 
+const figureView = (
+  pages: KinSpaceBody["pages"],
+  rows: ReadonlyArray<KinSpaceRow>,
+): KinSpaceView => ({
+  space: "prospects",
+  body: { name: "Prospects", version: 1, pages },
+  from: "starter",
+  rev: 0,
+  history: [],
+  can: { add: [] },
+  me: "me",
+  people: [],
+  lists: [{ list: "deals", fields: [STAGE, VALUE], rows, more: 0 }],
+});
+
 function Figure(props: { readonly rows: ReadonlyArray<KinSpaceRow> }) {
   const m = useMessages();
-  const view: KinSpaceView = {
-    space: "prospects",
-    body: { name: "Prospects", version: 1, pages: [{ id: "home", blocks: [FIGURE] }] },
-    from: "starter",
-    rev: 0,
-    history: [],
-    can: { add: [] },
-    me: "me",
-    people: [],
-    lists: [{ list: "deals", fields: [STAGE, VALUE], rows: props.rows, more: 0 }],
-  };
-  const kit: Kit = {
-    target: TEST_TARGET,
-    view,
-    m,
-    now: 0,
-    param: undefined,
-    settling: false,
-    text: (field, value) =>
-      kinSpaceValueText(view, field, value, { day: (iso) => iso, locale: "en-IN" }),
-    amount: (amount, currency) => kinSpaceAmount(amount, currency, "en-IN"),
-    reshape: () => undefined,
-    edit: async () => true,
-    send: {} as Kit["send"],
-    openKey: null,
-    open: () => undefined,
-    owner: null,
-    narrowTo: () => undefined,
-  };
+  const kit = makeTestKit(figureView([{ id: "home", blocks: [FIGURE] }], props.rows), m, {
+    locale: "en-IN",
+  });
   return <FigureBlock block={FIGURE} kit={kit} />;
 }
 
@@ -140,37 +126,9 @@ describe("FigureBlock", () => {
     function FocusedFigures(props: { readonly pages: KinSpaceBody["pages"] }) {
       const m = useMessages();
       const focus = useKinSpaceFocus();
-      const view: KinSpaceView = {
-        space: "prospects",
-        body: { name: "Prospects", version: 1, pages: props.pages },
-        from: "starter",
-        rev: 0,
-        history: [],
-        can: { add: [] },
-        me: "me",
-        people: [],
-        lists: [
-          { list: "deals", fields: [STAGE, VALUE], rows: [deal("D-1", "new", 100)], more: 0 },
-        ],
-      };
-      const kit: Kit = {
-        target: TEST_TARGET,
-        view,
-        m,
-        now: 0,
-        param: undefined,
-        settling: false,
-        text: (field, value) =>
-          kinSpaceValueText(view, field, value, { day: (iso) => iso, locale: "en-IN" }),
-        amount: (amount, currency) => kinSpaceAmount(amount, currency, "en-IN"),
-        reshape: () => undefined,
-        edit: async () => true,
-        send: {} as Kit["send"],
-        openKey: null,
-        open: () => undefined,
-        owner: null,
-        narrowTo: () => undefined,
-      };
+      const kit = makeTestKit(figureView(props.pages, [deal("D-1", "new", 100)]), m, {
+        locale: "en-IN",
+      });
       return (
         <SpaceFocusContext.Provider value={focus}>
           <FigureBlock block={filtered} kit={kit} />
@@ -190,7 +148,7 @@ describe("FigureBlock", () => {
     await expect.element(filterButton).toHaveAttribute("aria-pressed", "true");
     expect(screen.container.querySelector('button[aria-label="All deals"]')).toBeNull();
 
-    // When the list is on another page or hidden, neither figure renders a focus button.
+    // With the list on another page, neither figure renders a focus button.
     await screen.rerender(
       <FocusedFigures
         pages={[
