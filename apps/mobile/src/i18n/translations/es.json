@@ -16311,5 +16311,6 @@
   "f15e3f36701a377a": "El ZIP incluye clientes, contactos, proyectos, listas, registros, pagos, comentarios, historial de contactos, documentos actuales y sus archivos.",
   "7d065307dfdafea8": "Incluye a los miembros del equipo, sus roles y permisos.",
   "8281ad7cdd8ba5b8": "La importación restaura clientes, contactos, proyectos y registros. Guarda los demás archivos como referencia.",
-  "3411db1623d0eb21": "No es una copia de seguridad completa. Se excluyen las credenciales, sesiones y datos bancarios. Consulta README.txt."
+  "3411db1623d0eb21": "No es una copia de seguridad completa. Se excluyen las credenciales, sesiones y datos bancarios. Consulta README.txt.",
+  "f105995dea44bc31": "El ZIP incluye los chats que puedes leer y sus archivos adjuntos."
 }

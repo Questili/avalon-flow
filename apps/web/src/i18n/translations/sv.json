@@ -25299,5 +25299,6 @@
   "f15e3f36701a377a": "Zip-filen innehåller kunder, kontakter, projekt, listor, poster, betalningar, kommentarer, kontakthistorik, aktuella dokument och deras filer.",
   "7d065307dfdafea8": "Även teammedlemmar, roller och behörigheter ingår.",
   "8281ad7cdd8ba5b8": "Importen återställer kunder, kontakter, projekt och poster. Spara övriga filer som referens.",
-  "3411db1623d0eb21": "Det är ingen fullständig säkerhetskopia. Inloggningsuppgifter, sessioner och bankuppgifter ingår inte. Se README.txt för mer information."
+  "3411db1623d0eb21": "Det är ingen fullständig säkerhetskopia. Inloggningsuppgifter, sessioner och bankuppgifter ingår inte. Se README.txt för mer information.",
+  "f105995dea44bc31": "Zip-filen innehåller chattar du kan läsa och deras bilagor."
 }

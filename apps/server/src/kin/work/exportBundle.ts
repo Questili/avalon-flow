@@ -5,6 +5,7 @@ import {
   KIN_EXPORT_LEAVES,
   KIN_EXPORT_ROUTE,
   KinChatError,
+  type KinChatId,
   KinAttachment,
   KinRoleTags,
   KinDocFile,
@@ -27,6 +28,7 @@ import { base64UrlDecodeUtf8, base64UrlEncode } from "../../auth/utils.ts";
 import type { PayloadSigner } from "../../auth/PayloadSigner.ts";
 import type { SecretStoreError } from "../../auth/ServerSecretStore.ts";
 import * as ServerConfig from "../../config.ts";
+import { KinChatService } from "../chat/KinChatServiceKey.ts";
 import type { PersonIdentity } from "../chat/KinIdentity.ts";
 import { accessSql, isOwnerLevelSql } from "../people/KinAccess.ts";
 import type {
@@ -66,6 +68,11 @@ export const EXPORT_READS = [
   "kin_record_comments",
   "kin_client_touches",
   "kin_people",
+  "kin_agents",
+  "kin_chats",
+  "kin_chat_members",
+  "kin_messages",
+  "kin_message_attachments",
 ] as const;
 
 /** Rows `kin import` takes as entries; the rest are rows of their own or files here. */
@@ -85,6 +92,8 @@ const ExportClaims = Schema.Struct({
 const ClaimsJson = Schema.fromJsonString(ExportClaims);
 const encodeClaims = Schema.encodeSync(ClaimsJson);
 const decodeClaims = Schema.decodeUnknownOption(ClaimsJson);
+
+const isChatError = Schema.is(KinChatError);
 
 const ownerOnly = new KinChatError({
   reason: "not_allowed",
@@ -278,14 +287,17 @@ const make = Effect.fn("KinExport.make")(function* (
       FROM kin_records WHERE org_id = ${orgId} AND register_id IN ('clients', 'projects')
       ORDER BY record_id`).map((row) => [row.recordId, row.key] as const),
   );
+  const fileKeys = new Set<string>();
   const files: Array<{
     readonly folder: string;
     readonly attachmentId: string;
     readonly name?: string;
   }> = [];
   const keepFile = (folder: string, attachmentId: string, name?: string) => {
-    if (!files.some((one) => one.folder === folder && one.attachmentId === attachmentId))
-      files.push({ folder, attachmentId, ...(name === undefined ? {} : { name }) });
+    const key = `${folder}/${attachmentId}`;
+    if (fileKeys.has(key)) return;
+    fileKeys.add(key);
+    files.push({ folder, attachmentId, ...(name === undefined ? {} : { name }) });
   };
 
   const day = (ms: number | null, allDay: number) =>
@@ -632,6 +644,123 @@ const make = Effect.fn("KinExport.make")(function* (
     ),
   ).pipe(Stream.flatMap((lines) => Stream.fromIterable(lines)));
 
+  const chat = yield* KinChatService;
+  const viewer = { _tag: "person" as const, personId, orgId };
+  // Read each format in pages rather than buffering a second copy of every conversation.
+  const chats = (plain: boolean) =>
+    Stream.paginate("", (after: string) =>
+      sql<{
+        chatId: KinChatId;
+        kind: string;
+        title: string | null;
+        createdAt: string;
+        taskRecordId: string | null;
+      }>`
+      SELECT c.chat_id AS "chatId", c.kind, c.title, c.created_at AS "createdAt",
+        c.task_record_id AS "taskRecordId"
+      FROM kin_chats c WHERE c.org_id = ${orgId} AND c.chat_id > ${after}
+        AND c.archived_at IS NULL AND (c.task_record_id IS NOT NULL OR EXISTS (
+          SELECT 1 FROM kin_chat_members m WHERE m.org_id = c.org_id AND m.chat_id = c.chat_id
+            AND m.principal_kind = 'person' AND m.person_id = ${personId} AND m.left_at IS NULL))
+      ORDER BY c.chat_id LIMIT ${PAGE}`.pipe(
+        Effect.map(
+          (rows) =>
+            [rows, rows.length < PAGE ? Option.none() : Option.some(rows.at(-1)!.chatId)] as const,
+        ),
+      ),
+    ).pipe(
+      Stream.flatMap((room) =>
+        Stream.paginate(Number.MAX_SAFE_INTEGER, (beforeSeq: number) =>
+          Effect.gen(function* () {
+            // History applies membership, join floors and private-card redaction on every page.
+            const result = yield* chat
+              .history(viewer, { chatId: room.chatId, beforeSeq, limit: 100 }, undefined, {
+                allowTaskViewer: room.taskRecordId !== null,
+              })
+              .pipe(Effect.result);
+            if (result._tag === "Failure") {
+              if (isChatError(result.failure) && result.failure.reason === "not_found")
+                return [[], Option.none<number>()] as const;
+              return yield* result.failure;
+            }
+            const { messages, hasMore, reactions } = result.success;
+            const rows: Array<string> = [];
+            if (beforeSeq === Number.MAX_SAFE_INTEGER)
+              rows.push(
+                plain
+                  ? `\n# ${room.title || room.kind} (${room.chatId})\n\n`
+                  : line({ chat: room }),
+              );
+            const authors =
+              messages.length === 0
+                ? []
+                : yield* sql<{ messageId: string; name: string | null }>`
+            SELECT m.message_id AS "messageId", COALESCE(p.display_name, a.display_name) AS name
+            FROM kin_messages m
+            LEFT JOIN kin_people p ON p.org_id = m.org_id AND p.person_id = m.author_person_id
+            LEFT JOIN kin_agents a ON a.org_id = m.org_id AND a.agent_id = m.author_agent_id
+            WHERE m.org_id = ${orgId} AND m.chat_id = ${room.chatId}
+              AND m.message_id IN ${sql.in(messages.map((m) => m.messageId))}`;
+            const names = new Map(authors.map((a) => [a.messageId, a.name]));
+            const attached = messages.filter((m) => m.status === "posted" && m.attachments?.length);
+            const files =
+              attached.length === 0
+                ? []
+                : yield* sql<{ messageId: string; id: string }>`
+            SELECT message_id AS "messageId", attachment_id AS id FROM kin_message_attachments
+            WHERE org_id = ${orgId} AND chat_id = ${room.chatId}
+              AND message_id IN ${sql.in(attached.map((m) => m.messageId))}`;
+            for (const message of messages.toReversed()) {
+              if (message.status !== "posted") continue;
+              const { chatId, messageId, seq, kind, body, createdAt, editedAt, author, replyTo } =
+                message;
+              const by = names.get(messageId) ?? author._tag;
+              const attachments: Array<KinAttachment> = [];
+              for (const file of message.attachments ?? []) {
+                if (!files.some((f) => f.messageId === messageId && f.id === file.id)) continue;
+                if (!(yield* chat.attachmentReadable(viewer, file.id))) continue;
+                attachments.push(file);
+                keepFile("chats", file.id);
+              }
+              if (plain) {
+                rows.push(`[${createdAt}] ${by}: ${body}\n`);
+                for (const file of attachments) rows.push(`  ${file.name} (chats/${file.id})\n`);
+                continue;
+              }
+              const reacted = reactions?.filter((r) => r.messageId === messageId) ?? [];
+              rows.push(
+                line({
+                  message: {
+                    chatId,
+                    messageId,
+                    seq,
+                    kind,
+                    body,
+                    createdAt,
+                    by,
+                    authorKind: author._tag,
+                    ...(author._tag === "human"
+                      ? { personId: author.personId }
+                      : author._tag === "agent"
+                        ? { agentId: author.agentId }
+                        : {}),
+                    ...some("editedAt", editedAt),
+                    ...some("replyTo", replyTo),
+                    ...(attachments.length === 0 ? {} : { attachments }),
+                    ...(reacted.length === 0 ? {} : { reactions: reacted }),
+                  },
+                }),
+              );
+            }
+            return [
+              rows,
+              hasMore && messages[0] ? Option.some(messages[0].seq) : Option.none(),
+            ] as const;
+          }),
+        ),
+      ),
+    );
+
   // A file the zip couldn't hold, or holds only part of, is named in MISSING.txt at the end.
   const missing: Array<string> = [];
   const fileEntries = Stream.suspend(() => Stream.fromIterable(files)).pipe(
@@ -679,7 +808,8 @@ const make = Effect.fn("KinExport.make")(function* (
     KIN_EXPORT_HOLDS,
     "",
     KIN_EXPORT_LEAVES,
-    "Excluded: chats and task discussions, memory, agents, check-ins, connections, social posts, budgets, statements, settings, project membership, assignments, repeats and history.",
+    "chats.txt and chats.jsonl  Chats you can read, each followed by its posted messages, newest first. Attachments are in chats/ by ID.",
+    "Excluded: private chats you cannot open, memory, agents, check-ins, connections, social posts, budgets, statements, settings, project membership, assignments, repeats and history.",
     "",
     `${EXPORT_RECORDS_FILE}  Clients, contacts, projects, every list and its entries with their payments, in the format \`kin import\` reads.`,
     `                   Restore it as the server owner on the computer running Avalon Flow with: kin import --file ${EXPORT_RECORDS_FILE} --apply`,
@@ -706,6 +836,12 @@ const make = Effect.fn("KinExport.make")(function* (
       { name: "contacts.jsonl", data: contactRows.pipe(Stream.encodeText) },
       { name: "people.jsonl", data: people.pipe(Stream.encodeText) },
     ]).pipe(
+      Stream.concat(
+        Stream.make(
+          { name: "chats.jsonl", data: chats(false).pipe(Stream.encodeText) },
+          { name: "chats.txt", data: chats(true).pipe(Stream.encodeText) },
+        ),
+      ),
       Stream.concat(docEntries),
       // Last: the docs and entries above named the files.
       Stream.concat(fileEntries),
