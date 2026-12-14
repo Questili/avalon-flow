@@ -25497,5 +25497,24 @@
     "Ainda não está pronto em ",
     ["environment"],
     ". Peça a quem o administra para configurá-lo."
+  ],
+  "9ae4000ba3327b70": "Só os números compartilhados com a equipe.",
+  "4e915f07f7dc803c": [
+    "Só os números compartilhados com a equipe e o dinheiro registrado em ",
+    ["projects"],
+    "."
+  ],
+  "1123b8fd42e6a61f": ["Só o dinheiro registrado em ", ["projects"], "."],
+  "0eea9719fe9b2c5f": "Nada compartilhado com você",
+  "2a148ee9e40bf4c6": "O dono ou um coproprietário compartilha faturas, pagamentos e despesas com a equipe. Nada foi compartilhado ainda.",
+  "8df3ec986228741b": [
+    "O dono ou um coproprietário compartilha números com a equipe, e o dinheiro registrado em ",
+    ["projects"],
+    " aparece aqui. Ainda não há nenhum."
+  ],
+  "fbe236c89d9bafd3": [
+    "O dinheiro registrado em ",
+    ["projects"],
+    " aparece aqui. Ainda não há nenhum."
   ]
 }

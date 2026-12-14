@@ -25561,5 +25561,24 @@
     "Auf ",
     ["environment"],
     " noch nicht bereit. Bitte die Person, die ihn betreibt, es einzurichten."
+  ],
+  "9ae4000ba3327b70": "Nur Zahlen, die mit dem Team geteilt werden.",
+  "4e915f07f7dc803c": [
+    "Nur Zahlen, die mit dem Team geteilt werden, und Geld, das unter ",
+    ["projects"],
+    " abgelegt ist."
+  ],
+  "1123b8fd42e6a61f": ["Nur Geld, das unter ", ["projects"], " abgelegt ist."],
+  "0eea9719fe9b2c5f": "Nichts mit dir geteilt",
+  "2a148ee9e40bf4c6": "Der Inhaber oder ein Mitinhaber teilt Rechnungen, Zahlungen und Ausgaben mit dem Team. Bisher ist nichts geteilt.",
+  "8df3ec986228741b": [
+    "Der Inhaber oder ein Mitinhaber teilt Zahlen mit dem Team, und Geld, das unter ",
+    ["projects"],
+    " abgelegt ist, erscheint hier. Bisher gibt es keins."
+  ],
+  "fbe236c89d9bafd3": [
+    "Geld, das unter ",
+    ["projects"],
+    " abgelegt ist, erscheint hier. Bisher gibt es keins."
   ]
 }

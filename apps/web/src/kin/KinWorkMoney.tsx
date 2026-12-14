@@ -388,6 +388,7 @@ function MoneyHome(
 ) {
   const { state, refresh } = useKinMoneySummary(props, { enabled: true, use: "screen" });
   const agent = useKinAskAgent(props);
+  const m = useMessages();
   // Invoices and quotes off: what clients owe (invoices) leaves the page.
   const { ownerLevel, shell, scope } = props;
   const invoicesOn = kinSectionOn(shell, "invoices");
@@ -397,7 +398,7 @@ function MoneyHome(
   const lead = props.shared?.lead ?? true;
   const pageParts = props.shared?.parts ?? props.parts;
   const title = props.block?.title;
-  const scopeNote = lead ? kinScopeNote("money", scope) : null;
+  const scopeNote = lead ? kinScopeNote("money", scope, m) : null;
   const scroller = useRef<HTMLDivElement | null>(null);
   // A Space's other blocks stay whatever Money shows below them.
   const others = !hasExtraBlocks(props.children) ? null : (
@@ -565,7 +566,7 @@ function MoneyHome(
         (!inline ||
           pageParts.some((part) => part === "owed" || part === "look" || part === "ledgers")) ? (
           <KinWorkNotice
-            {...(kinNothingShown("money", scope) ?? KIN_MONEY.none)}
+            {...(kinNothingShown("money", scope, m) ?? KIN_MONEY.none)}
             {...(first === null ? {} : { action: first })}
           />
         ) : null}
