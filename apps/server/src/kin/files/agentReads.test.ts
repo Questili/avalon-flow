@@ -15,6 +15,7 @@ import { zip } from "../gendocs/zip.testkit.ts";
 
 import { KinFiles } from "./KinFiles.ts";
 import { read } from "./agentReads.ts";
+import { makeDocumentReader, readContents } from "./readContents.ts";
 import { seedFilesTurn } from "./agentTurn.testkit.ts";
 import { pdf } from "../work/statements/statementPdf.testkit.ts";
 import type { FilesActor } from "./visibility.ts";
@@ -301,3 +302,49 @@ test("a shared turn reads paged Office files and ebooks from Files, not hidden, 
     yield* files.restore(orgId, owner, [id]);
     assert.strictEqual((yield* readInTurn(id)).revision, first.revision);
   }).pipe(Effect.provide(DocumentText.layer.pipe(Layer.provideMerge(NodeServices.layer)))));
+
+const officeLimit = 16 * 1024 * 1024;
+const documentPart = [
+  "word/document.xml",
+  `<w:document xmlns:w="http://schemas.openxmlformats.org/wordprocessingml/2006/main"><w:body><w:p><w:r><w:t>Delivery ${"a".repeat(16_000)}</w:t></w:r></w:p></w:body></w:document>`,
+] as const;
+const illustrated = (size: number) => {
+  const make = (padding: number) =>
+    zip([documentPart, ["word/media/image1.png", "x".repeat(padding)]], { stored: true });
+  return make(size - make(0).length);
+};
+
+const readOffice = Effect.fn("test.readOffice")(
+  function* (data: Uint8Array) {
+    return yield* readContents(
+      { name: "Delivery.docx", mimeType: null, bytes: data.byteLength, data },
+      0,
+      yield* makeDocumentReader,
+    );
+  },
+  Effect.provide(DocumentText.layer.pipe(Layer.provideMerge(NodeServices.layer))),
+);
+
+test("reads one page of a Word file one byte under 16 MiB", () =>
+  Effect.gen(function* () {
+    const page = yield* readOffice(illustrated(officeLimit - 1));
+    assert.isTrue(page.text.startsWith("Delivery "));
+    assert.strictEqual(page.text.length, 16_000);
+    assert.strictEqual(page.nextOffset, 16_000);
+  }));
+
+test("names the Office limit one byte over 16 MiB", () =>
+  Effect.gen(function* () {
+    const error = yield* failure(readOffice(illustrated(officeLimit + 1)));
+    assert.include(error.message, "16 MiB");
+  }));
+
+test("refuses a small Office archive that expands past 32 MiB instead of reading a limit notice", () =>
+  Effect.gen(function* () {
+    // Vary the padding so it stays below the worker's separate 200:1 compression limit.
+    const block = Array.from({ length: 2000 }, (_, i) => String(i).padStart(4, "0")).join("");
+    const data = zip([documentPart, ["word/unused.xml", `<x>${block.repeat(4200)}</x>`]]);
+    assert.isBelow(data.length, 1024 * 1024);
+    const error = yield* failure(readOffice(data));
+    assert.include(error.message, "too large");
+  }));
