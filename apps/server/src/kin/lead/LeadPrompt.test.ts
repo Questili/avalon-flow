@@ -1867,7 +1867,7 @@ it.effect(
         })})`;
       yield* KinShell.set(orgId, personId, 4, [{ id: "list:stock", on: true }]);
       expect((yield* prompt.build(input)).split(TURN_DIVIDER)[1]).toContain(
-        '# This company\n\nThese lists are sections of their own; read and write them with records_query, record_create and record_update. When asked to warn about an entry\'s number or to remind on its date, propose that with list_define (check, remindOn), not a routine or a task:\n- "Stock" (list stock): onHand number, reorderPoint number, counted yesno; states open "In stock", done, dropped; Avalon Flow warns when onHand is below reorderPoint.\n\n',
+        '# This company\n\nList sections: use records_query, record_create and record_update. To arrange or sort a list for display, shape a Space (space_shape).\nUse list_define for number warnings (check) or to remind whoever holds an entry on its date only (remindOn).\nIf a rule can\'t watch it (days before a date, a private list), say so in one sentence and offer a schedule for approval. Don\'t start it unasked or create tasks now.\n- "Stock" (list stock): onHand number, reorderPoint number, counted yesno; states open "In stock", done, dropped; Avalon Flow warns when onHand is below reorderPoint.\n\n',
       );
       // Switched off, it is a list like any other.
       yield* KinShell.set(orgId, personId, 5, [{ id: "list:stock", on: false }]);

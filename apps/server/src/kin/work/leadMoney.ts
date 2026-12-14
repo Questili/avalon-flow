@@ -417,6 +417,7 @@ const shownFields = (fields: ReadonlyArray<FieldDef>) =>
     }));
 
 function fieldLine(field: (typeof ShownField)["Type"]) {
+  if (field.type === "text" && field.choices === undefined) return field.label;
   const type =
     field.choices !== undefined
       ? `one of: ${field.choices.join(", ")}`
