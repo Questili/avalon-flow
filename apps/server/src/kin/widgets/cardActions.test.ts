@@ -2007,10 +2007,10 @@ it.effect("a list change card says when it closes a team list", () =>
         yield* defineList(orgId, yield* proposalFor(orgId, { name, team }), MON);
       }
       for (const [list, team, detail, staysOpen] of [
-        ["bookings", undefined, ["Note (text)"], true],
-        ["supplies", false, ["Note (text)"], false],
-        ["bookings", false, ["Extra (text)", closedLine], false],
-        ["stock", false, ["Note (text)"], true],
+        ["bookings", undefined, ["Note"], true],
+        ["supplies", false, ["Note"], false],
+        ["bookings", false, ["Extra", closedLine], false],
+        ["stock", false, ["Note"], true],
       ] as const) {
         const label = list === "bookings" && team === false ? "Extra" : "Note";
         const asked = yield* kin.turn("finance", chatId, `Add ${label} to ${list}`);

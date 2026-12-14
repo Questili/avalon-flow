@@ -183,6 +183,8 @@ const exceptions: Readonly<Record<string, string>> = {
   "storage/ScopedMemoryStore.ts":
     "MEMORY_LIST_LIMIT MEMORY_INDEX_LIMIT MEMORY_HISTORY_LIMIT MEMORY_SNAPSHOT_MAX_CHARS",
   "work/workStream.ts": "REPLAY_LIMIT",
+  // ZIP32 byte offsets and central directory counts, not an agent allowance.
+  "work/exportSize.ts": "MAX_BYTES MAX_ITEMS",
   "work/zipStream.ts": "LIMIT",
 };
 

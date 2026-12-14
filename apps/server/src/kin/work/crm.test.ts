@@ -6537,7 +6537,7 @@ it.effect(
       // The stages an agent may name, in the company's order.
       assert.strictEqual(
         (yield* LeadWork.dealStages(scope, {})).answer,
-        "4 stages: New, In talks, Proposal, Deciding.",
+        "4 stages: New, In talks, Proposal, Deciding.\nWon and lost aren't stages. Use record_update: state done for won, state dropped with fields.lostReason for lost.",
       );
       const refused = <A, E extends { readonly _tag: string }, R>(effect: Effect.Effect<A, E, R>) =>
         effect.pipe(
@@ -6610,7 +6610,10 @@ it.effect(
         sourceEventId: "ask-event",
         state: "done",
       });
-      assert.strictEqual(won.state, "done");
+      const records = yield* KinRecords.KinRecords;
+      const answer = Schema.encodeEffect(LeadWork.UpdateResult);
+      assert.strictEqual((yield* answer(won)).state, "won");
+      assert.strictEqual((yield* records.get(orgId, key))?.state, "done");
       assert.isUndefined(
         (yield* Clients.party([owner], { orgId, key: prospect.key })).party.prospect,
       );
@@ -6623,6 +6626,14 @@ it.effect(
       const reopened = yield* LeadWork.update(scope, { ...reopening, key });
       assert.strictEqual(reopened.state, "open");
       assert.strictEqual((yield* Deals.page([owner], { orgId, key })).deal.stage, "deciding");
+      const lost = yield* LeadWork.updateMany(scope, {
+        keys: [KinRecordKey.make(key)],
+        sourceEventId: "ask-event",
+        state: "dropped",
+        fields: { lostReason: "Budget cut" },
+      });
+      assert.strictEqual((yield* records.get(orgId, key))?.state, "dropped");
+      assert.strictEqual((yield* answer(lost)).entries?.[0]?.state, "lost");
     }).pipe(Effect.provide(layer)),
 );
 
