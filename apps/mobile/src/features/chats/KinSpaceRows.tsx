@@ -27,7 +27,7 @@ import { AppActivityIndicator } from "../../components/ui/AppActivityIndicator";
 import { AppText as Text } from "../../components/ui/AppText";
 import { Button } from "../../components/ui/Button";
 import { ListSection } from "../../components/ui/ListSection";
-import { KinSpaceRowItem } from "./KinSpaceListParts";
+import { KinSpaceRowItem, useKinSpaceRowOpener } from "./KinSpaceListParts";
 import {
   KIN_SPACE_MOVE_TITLE,
   kinSpaceMoveGroups,
@@ -297,7 +297,7 @@ function Rows({
     byMove && kit.pageControls?.figures.some((part) => part.source.list === name);
   const banded = (!summaryLeads && shown.length > 1) || layout === "calendar";
   const total = sum(summary, rows);
-  const opens = block.opens;
+  const opener = useKinSpaceRowOpener(kit, block);
   const ticks = kit.mayChange !== false;
   const setState = (key: KinSpaceRow["key"], rev: number, state: "done" | "open") =>
     kit.send
@@ -363,7 +363,7 @@ function Rows({
                 privateLabel={kit.m(KIN_SPACE_COPY.privateMark)}
                 saving={saving === row.key}
                 first={index === 0 && (groupIndex === 0 || banded)}
-                onPress={opens === undefined ? undefined : () => kit.open(opens, row.key)}
+                onPress={opener(row.key)}
                 onAct={
                   ticks && shape.row.tick !== null
                     ? (action: KinWorkAction) => void act(row, action)

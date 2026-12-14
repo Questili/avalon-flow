@@ -1365,6 +1365,20 @@ describe("ListBlock tasks", () => {
       .toEqual([{ _tag: "edit", list: "work", key: "T-1", rev: 4, values: { state: "done" } }]);
   });
 
+  it("opens a task from a list that names no record page on the task's own page, over the Space", async () => {
+    const host = { rows: [], changes: [] as Array<unknown>, answer: [] };
+    await using screen = await render(
+      <FocusedTasks rows={[task("W-7", "Pilot launch", "person:me")]} more={0} host={host} />,
+    );
+    await screen.getByRole("button", { name: /^Pilot launch/ }).click();
+    await expect
+      .poll(() => {
+        const at = screen.router!.state.location;
+        return { path: at.pathname, search: at.search, pushed: at.state.kinRecordPushed };
+      })
+      .toEqual({ path: "/kin/env/org/tasks", search: { task: "W-7" }, pushed: true });
+  });
+
   it("reads a list narrowed to Mine again from the host, never filtering the rows it holds", async () => {
     const page = Array.from({ length: 50 }, (_, i) =>
       task(`T-${i + 1}`, `Invented task ${i + 1}`, i % 2 === 0 ? "person:me" : "person:zoya"),

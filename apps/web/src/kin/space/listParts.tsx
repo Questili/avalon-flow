@@ -39,6 +39,8 @@ export interface Drawn {
   readonly groupLabel?: (value: string | null) => { readonly text: string; readonly late: boolean };
   /** Every group keeps its heading, even a lone one: a calendar's day is said nowhere else. */
   readonly everyBand?: boolean;
+  /** The way into a row (`kinSpaceRowOpen`); none leaves it inert. */
+  readonly opener: (row: KinSpaceRow) => (() => void) | undefined;
 }
 
 export const fieldOf = (props: Drawn, name: string | undefined) =>
@@ -70,8 +72,7 @@ export const restColumns = (props: Drawn) =>
     .slice(1)
     .filter((name) => name !== props.block.groupBy && name !== amountColumn(props));
 
-export const openRow = (props: Drawn, row: KinSpaceRow) =>
-  props.block.opens === undefined ? undefined : () => props.kit.open(props.block.opens!, row.key);
+export const openRow = (props: Drawn, row: KinSpaceRow) => props.opener(row);
 
 /** The row's amount, as text, when the block shows one. */
 export const rowTotal = (props: Drawn, row: KinSpaceRow) => {

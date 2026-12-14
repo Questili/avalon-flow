@@ -30,7 +30,6 @@ export function ListRows(props: Drawn) {
   const chip = rest.find((name) => fieldOf(props, name)?.kind === "choice");
   const people = rest.filter((name) => fieldOf(props, name)?.kind === "person");
   const said = rest.filter((name) => name !== chip && !people.includes(name));
-  const opens = block.opens !== undefined;
   const hasTotal = amountColumn(props) !== undefined;
   const banded = block.groupBy !== undefined && (props.everyBand === true || bandsShown(groups));
   const metaOf = (row: KinSpaceRow) => {
@@ -111,7 +110,7 @@ export function ListRows(props: Drawn) {
                         )}
                       </span>
                     ) : null}
-                    {opens ? (
+                    {open !== undefined ? (
                       <ChevronRightIcon
                         aria-hidden
                         className="size-4 shrink-0 text-muted-foreground/60 transition-colors group-hover/row:text-foreground rtl:rotate-180"

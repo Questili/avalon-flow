@@ -1,5 +1,6 @@
 import { kinSpaceValueText } from "@t3tools/client-runtime/kin/kinSpace";
 import { kinSpacePageControls } from "@t3tools/client-runtime/kin/kinSpaceBlocks";
+import { kinSpaceRowOpen } from "@t3tools/client-runtime/kin/kinSpaceRowOpen";
 import {
   SpaceFocusContext,
   useKinSpacePageViews,
@@ -53,7 +54,16 @@ vi.mock("../../components/ui/AppText", () => ({
 }));
 vi.mock("../../components/ui/AppSymbol", () => ({ SymbolView: () => null }));
 vi.mock("./state/useKinShell", () => ({ useKinSectionOn: () => true }));
+// The record screens a row opens, as the Space's stack would push them.
+const pushed = vi.hoisted(() => vi.fn());
 vi.mock("./KinSpaceListParts", () => ({
+  // The real resolver, with the stack push in place of the navigator the test can't load.
+  useKinSpaceRowOpener:
+    (kit: KinSpaceKit, block: KinSpaceListBlock) => (key: KinSpaceRow["key"]) => {
+      const to = kinSpaceRowOpen(block, key, { clients: false, money: false, deals: true });
+      if (to === null) return undefined;
+      return to._tag === "page" ? () => kit.open(to.page, to.key) : () => pushed(to.kind, to.key);
+    },
   KinSpaceRowItem: ({ look, onPress, onAct }: RowProps) => (
     <div>
       {look.row.tick === null || onAct === null ? null : (
@@ -398,6 +408,41 @@ it("groups tasks by whose move, ticks one through the space and starts its pages
     });
     expect(container.textContent).not.toContain("Page two");
     expect(container.textContent).toContain("Mine first");
+  } finally {
+    await act(async () => root.unmount());
+    vi.unstubAllGlobals();
+  }
+});
+
+it("opens a task from a list that names no record page on its own screen, over the Space", async () => {
+  vi.stubGlobal("IS_REACT_ACT_ENVIRONMENT", true);
+  const container = document.createElement("div");
+  const root = createRoot(container);
+  const shown = work([task("W-7", "person:me", "open", null)]);
+  const kit: KinSpaceKit = {
+    view: shown,
+    target: { environmentId: EnvironmentId.make("env-1"), orgId: KinOrgId.make("org-1") },
+    text: (field, value) => kinSpaceValueText(shown, field, value, { day: String, locale: "en" }),
+    amount: String,
+    m: mFallback,
+    now: NOW,
+    param: undefined,
+    openKey: null,
+    owner: null,
+    settling: false,
+    narrowTo: vi.fn(),
+    reshape: vi.fn(),
+    open: vi.fn(),
+    send: { rows: vi.fn(), change: vi.fn(), shape: vi.fn() },
+  };
+  try {
+    await act(async () => root.render(<KinSpaceRows block={tasks} kit={kit} />));
+    const row = [...container.querySelectorAll("button")].find((one) =>
+      one.textContent?.startsWith("W-7"),
+    );
+    await act(async () => row!.click());
+    expect(pushed).toHaveBeenCalledWith("task", "W-7");
+    expect(kit.open).not.toHaveBeenCalled();
   } finally {
     await act(async () => root.unmount());
     vi.unstubAllGlobals();

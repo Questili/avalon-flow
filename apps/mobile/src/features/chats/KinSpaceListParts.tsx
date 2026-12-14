@@ -1,7 +1,9 @@
 import { KIN_SPACE_COPY, kinSpaceBlockTitle } from "@t3tools/client-runtime/kin/kinSpace";
 import type { kinSpacePageControls } from "@t3tools/client-runtime/kin/kinSpaceBlocks";
+import { kinSpaceRowOpen } from "@t3tools/client-runtime/kin/kinSpaceRowOpen";
 import type { KinWorkAction } from "@t3tools/client-runtime/kin/kinWorkChanges";
 import type { SpaceFocus } from "@t3tools/client-runtime/kin/react/kinSpaceFocus";
+import type { KinRecordKey, KinSpaceListBlock } from "@t3tools/contracts";
 import { Pressable, View } from "react-native";
 
 import { AppText as Text } from "../../components/ui/AppText";
@@ -13,12 +15,51 @@ import { KinTaskRowBody, KinWorkPrivateMark } from "./components/KinWorkPieces";
 import { kinLines, useKinTextGrows } from "./components/kinTextGrows";
 import { KIN_SPACE_ONLY_MINE, kinSpaceFilterLabel } from "./kinSpacePageMenu";
 import { kinSpaceFilterChoices, kinSpaceSameWhere, type KinSpaceRowLook } from "./kinSpaceRowLook";
+import { useKinIsOwnerLevel, useKinOpensClients, useKinPlaceReach } from "./state/kinChatOnly";
 import type { KinSpaceKit } from "./state/kinSpaceKit";
+import { useKinWorkLink } from "./state/kinWorkLink";
+import { useKinSectionOn } from "./state/useKinShell";
 
 /**
  * What a Space list draws around its data: each record's row. The page's bar holds the tools that
  * narrow it, and a line above the lists says what narrows them now.
  */
+
+/**
+ * The way into a Space list's row (`kinSpaceRowOpen`): the block's record page, or the record's own
+ * screen pushed over the Space so Back returns to it. None leaves the row inert.
+ */
+export function useKinSpaceRowOpener(
+  kit: Pick<KinSpaceKit, "target" | "open">,
+  block: Pick<KinSpaceListBlock, "opens" | "source">,
+) {
+  const { environmentId, orgId } = kit.target;
+  const openRecord = useKinWorkLink();
+  const ownerLevel = useKinIsOwnerLevel(environmentId);
+  const places = useKinPlaceReach(environmentId);
+  const reach = {
+    clients: useKinOpensClients(environmentId),
+    money: ownerLevel || places?.money === true,
+    deals: useKinSectionOn(environmentId, "deals"),
+  };
+  return (key: KinRecordKey): (() => void) | undefined => {
+    const to = kinSpaceRowOpen(block, key, reach);
+    if (to === null) return undefined;
+    if (to._tag === "page") return () => kit.open(to.page, to.key);
+    const at = { environmentId, orgId };
+    switch (to.kind) {
+      case "client":
+        return () => openRecord("KinClient", { ...at, party: to.key });
+      case "project":
+        return () => openRecord("KinProject", { ...at, project: to.key });
+      case "deal":
+        return () => openRecord("KinDeal", { ...at, deal: to.key });
+      case "task":
+      case "entry":
+        return () => openRecord("KinWorkItem", { ...at, task: to.key });
+    }
+  };
+}
 
 /** The Space's own values and the amount, right of the title. */
 function Aside(props: { readonly look: KinSpaceRowLook; readonly sensitive: boolean }) {

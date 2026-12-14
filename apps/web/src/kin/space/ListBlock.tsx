@@ -12,6 +12,7 @@ import {
   type KinSpacePickedView,
 } from "@t3tools/client-runtime/kin/kinSpaceBlocks";
 import { useSpaceFocus } from "@t3tools/client-runtime/kin/react/kinSpaceFocus";
+import { kinSpaceRowOpen } from "@t3tools/client-runtime/kin/kinSpaceRowOpen";
 import {
   kinSpaceCurrencyOf,
   kinSpaceFits,
@@ -23,10 +24,14 @@ import {
   type KinSpaceRow,
   type KinSpaceRowsResult,
 } from "@t3tools/contracts";
+import { useNavigate } from "@tanstack/react-router";
 import { useEffect, useRef, useState } from "react";
 import { createPortal } from "react-dom";
 
 import { Button } from "../../components/ui/button";
+import { kinRecordPlace } from "../kinPlaces";
+import { useKinOpensClients, useKinOwnerLevel, useKinPlaceReach } from "../useKinOwnerLevel";
+import { useKinSectionOn } from "../useKinShell";
 import { BlockHeader, readerViews } from "./BlockHeader";
 import { reads, summaryOf, summarySumText, sumText, type Kit } from "./kit";
 import { useUnreadWords } from "./UnreadNote";
@@ -128,6 +133,27 @@ export function ListBlock(props: { readonly block: KinSpaceListBlock; readonly k
   const [resync, setResync] = useState(0);
   const syncKey = `${refreshKey}#${resync}`;
   const sentinelRef = useRef<HTMLDivElement | null>(null);
+  const navigate = useNavigate();
+  const { environmentId, orgId } = kit.target;
+  const ownerLevel = useKinOwnerLevel(environmentId);
+  const places = useKinPlaceReach(environmentId);
+  const reach = {
+    clients: useKinOpensClients(environmentId),
+    money: ownerLevel || places?.money === true,
+    deals: useKinSectionOn(environmentId, "deals"),
+  };
+  const opener = (row: KinSpaceRow) => {
+    const to = kinSpaceRowOpen(block, row.key, reach);
+    if (to === null) return undefined;
+    if (to._tag === "page") return () => kit.open(to.page, to.key);
+    // Pushed over the Space, so the record's close (or Back) returns to it.
+    return () =>
+      void navigate({
+        ...kinRecordPlace({ kind: to.kind === "deal" ? "task" : to.kind, key: to.key }),
+        params: { environmentId, orgId },
+        state: { kinRecordPushed: true },
+      });
+  };
   const loadedCountRef = useRef(SPACE_PAGE_SIZE);
   // The rows `paged` holds, beside it, so a refresh can check a delta before drawing it.
   const heldRef = useRef<{ scopeKey: string; rows: ReadonlyArray<KinSpaceRow> } | null>(null);
@@ -462,6 +488,7 @@ export function ListBlock(props: { readonly block: KinSpaceListBlock; readonly k
     paging: canPageBoard,
     refreshKey,
     complete: nextCursor === null && (activePaged !== null || more === 0),
+    opener,
     ...(groupSummaryByValue === undefined
       ? {}
       : {
