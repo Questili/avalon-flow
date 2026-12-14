@@ -118,6 +118,7 @@ import { ListSection } from "../../components/ui/ListSection";
 import { RowPressable } from "../../components/ui/RowPressable";
 import { Menu } from "../../components/ui/Menu";
 import { Notice } from "../../components/ui/Notice";
+import { kinHostNowMs } from "@t3tools/client-runtime/kin/kinNow";
 import { useNowMinuteMs } from "../../lib/clock";
 import { cn } from "../../lib/cn";
 import { tryOpenExternalUrl } from "../../lib/openExternalUrl";
@@ -416,7 +417,9 @@ function KinWorkItemBody(props: ItemTarget) {
   const projectsAllowed = kinTaskProjectsAllowed(
     useAtomValue(kinAccessMeAtom(connectionAtomRuntime, environmentId)),
   );
-  const now = new Date(useNowMinuteMs());
+  const now = new Date(
+    kinHostNowMs(useNowMinuteMs(), work._tag === "ready" ? work.live.summary : null),
+  );
   const visible = useKinScreenVisible();
   const readyItem = state._tag === "ready" ? state.item : null;
   const pinnedLookedAt = useKinPinnedEntryLook(readyItem);
@@ -819,6 +822,29 @@ function KinWorkItemBody(props: ItemTarget) {
   const setLine = kinTaskSetLine({ view, with: withView.people });
   const dated = view.due !== null;
   const repeats = act !== null && view.can.repeat === true && !view.closed;
+  const milestoneChoices = item.milestoneChoices ?? [];
+  // A bare "Link milestone" is setup, not the task: it waits in More until a link or a suggestion
+  // gives it something to say. A milestone's own Link task stays under its tasks.
+  const milestonePlace =
+    item.milestone === undefined && !(canChange && milestoneChoices.length > 0)
+      ? null
+      : item.tasks !== undefined
+        ? "work"
+        : item.milestone !== undefined ||
+            item.automaticMilestone === true ||
+            milestoneChoices.some((choice) => choice.suggested)
+          ? "page"
+          : "more";
+  const milestoneLinks = (
+    <MilestoneLinks
+      key={item.key}
+      target={props}
+      item={item}
+      editable={canChange}
+      disabled={saving}
+      onOpen={(key) => openRecord("KinWorkItem", { environmentId, orgId, task: key })}
+    />
+  );
   const discussChat = item.discussion?.chatId;
   const discussCard = kinTaskDiscussCard({
     discussion: item.discussion,
@@ -1066,42 +1092,13 @@ function KinWorkItemBody(props: ItemTarget) {
           {editFoot(edit)}
         </View>
       )}
-      {view.tasks === null ? null : (
-        <ListSection title={m(KIN_WORK_MILESTONE.tasks)}>
-          {view.tasks.length === 0 ? (
-            <ListRowLayout label={m(KIN_WORK_MILESTONE.noTasks)} disabled />
-          ) : (
-            view.tasks.map((row) => (
-              <KinWorkTaskRow
-                key={row.key}
-                row={row}
-                saving={false}
-                inset
-                discussion={rowChat(row.key)}
-                onAct={null}
-                onPress={() => openRecord("KinWorkItem", { environmentId, orgId, task: row.key })}
-              />
-            ))
-          )}
-        </ListSection>
-      )}
-      {item.milestone !== undefined || (canChange && (item.milestoneChoices?.length ?? 0) > 0) ? (
-        <MilestoneLinks
-          key={item.key}
-          target={props}
-          item={item}
-          editable={canChange}
-          disabled={saving}
-          onOpen={(key) => openRecord("KinWorkItem", { environmentId, orgId, task: key })}
-        />
-      ) : null}
       <KinNextStep
         step={step}
         busy={saving}
         onAct={onStep}
         head={
           !holderOnCard && due === null ? undefined : (
-            <View className="overflow-hidden rounded-xl">
+            <ListSection>
               {!holderOnCard || step.who === null ? null : peopleRows.held.opens ? (
                 <ListRow
                   leading={<KinAvatar avatar={step.who.avatar} size="mini" />}
@@ -1137,7 +1134,7 @@ function KinWorkItemBody(props: ItemTarget) {
                   {...(due.late ? { tone: "danger" as const } : {})}
                 />
               )}
-            </View>
+            </ListSection>
           )
         }
         footnote={
@@ -1153,13 +1150,26 @@ function KinWorkItemBody(props: ItemTarget) {
         />
       )}
       {props.inline ? null : <KinRecordFields target={props} record={itemKey} list="work" />}
-      {discussCard === null || edit !== null ? null : (
-        <KinTaskDiscussRow
-          card={discussCard}
-          busy={discuss.busy}
-          onOpen={() => discuss.open(discussCard)}
-        />
+      {view.tasks === null ? null : (
+        <ListSection title={m(KIN_WORK_MILESTONE.tasks)}>
+          {view.tasks.length === 0 ? (
+            <ListRowLayout label={m(KIN_WORK_MILESTONE.noTasks)} disabled />
+          ) : (
+            view.tasks.map((row) => (
+              <KinWorkTaskRow
+                key={row.key}
+                row={row}
+                saving={false}
+                inset
+                discussion={rowChat(row.key)}
+                onAct={null}
+                onPress={() => openRecord("KinWorkItem", { environmentId, orgId, task: row.key })}
+              />
+            ))
+          )}
+        </ListSection>
       )}
+      {milestonePlace === "work" ? milestoneLinks : null}
       {view.steps === null ? null : (
         <KinTaskSteps
           steps={view.steps}
@@ -1176,6 +1186,14 @@ function KinWorkItemBody(props: ItemTarget) {
               ? null
               : (steps, said) => act({ type: "steps", steps, said })
           }
+        />
+      )}
+      {milestonePlace === "page" ? milestoneLinks : null}
+      {discussCard === null || edit !== null ? null : (
+        <KinTaskDiscussRow
+          card={discussCard}
+          busy={discuss.busy}
+          onOpen={() => discuss.open(discussCard)}
         />
       )}
       <KinPageFold title={KIN_TASK_RECORD.more} summary={KIN_TASK_RECORD.moreHint}>
@@ -1362,6 +1380,7 @@ function KinWorkItemBody(props: ItemTarget) {
             />
           )}
         </ListSection>
+        {milestonePlace === "more" ? milestoneLinks : null}
       </KinPageFold>
       {(edit !== null && edit.part !== "brief") || brief === null ? null : edit !== null ? (
         <View className="gap-3">

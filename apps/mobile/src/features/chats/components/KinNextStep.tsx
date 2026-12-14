@@ -28,8 +28,9 @@ export function KinNextStep(props: {
   // Only the primary reversible action stays put. A waiting draft or question still comes first.
   const toggle = first?.id === "done" || first?.id === "reopen" ? first : null;
   const actions = toggle === null ? step.acts : step.acts.slice(1);
+  // Open on the page, not boxed: the holder and due rows bring their own grouped card.
   return (
-    <View className="gap-2.5 rounded-[20px] border border-border bg-card-alt p-4">
+    <View className="gap-2.5">
       {toggle === null ? null : (
         <Button
           tone="primary"

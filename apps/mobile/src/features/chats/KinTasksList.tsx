@@ -106,6 +106,7 @@ import { Notice } from "../../components/ui/Notice";
 import { ScreenContent } from "../../components/ui/ScreenContent";
 import { connectionAtomRuntime } from "../../connection/runtime";
 import { isAppActive } from "../../lib/appState";
+import { kinHostNowMs } from "@t3tools/client-runtime/kin/kinNow";
 import { useNowMinuteMs } from "../../lib/clock";
 import { cn } from "../../lib/cn";
 import { NativeScrollView } from "../../native/NativeScrollViewMarker";
@@ -235,7 +236,7 @@ export function KinTasksList(
   const hostEdits = kinWorkHostEdits(live.summary);
   const updatePermission = kinClient.workUpdate.permissionAtom(environmentId);
   const canChange = useAtomValue(updatePermission) && hostEdits;
-  const now = new Date(useNowMinuteMs());
+  const now = new Date(kinHostNowMs(useNowMinuteMs(), live.summary));
   const dueChoices = kinWorkDueChoices(now, names.zone);
   const chatsLive = useKinTaskChatsLive(environmentId);
   const rowChat = useKinTaskRowChat(environmentId, orgId);
