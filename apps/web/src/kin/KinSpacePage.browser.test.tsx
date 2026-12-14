@@ -334,3 +334,36 @@ it("keeps a Space mounted on a shell rename but clears it when a section is swit
   await act(() => setSection(false));
   await expect.element(heading).not.toBeInTheDocument();
 });
+
+it("explains which private workflows will pause and that restore does not resume them", async () => {
+  for (const privateArchived of [false, true]) {
+    await using _route = await renderSpace(
+      {
+        ...composedSpace("mine-inventedrota00001", []),
+        privateArchived,
+        processes: privateArchived
+          ? []
+          : [
+              {
+                id: "flow-1",
+                name: "Check the new rota",
+                rev: 2,
+                status: "active",
+                summary: "When a task starts, send me a message.",
+                manual: false,
+              },
+            ],
+      },
+      privateArchived ? "restore" : "archive",
+    );
+    await page.getByRole("button", { name: "Your layout" }).click();
+    const name = privateArchived ? "Restore space" : "Archive space";
+    await page.getByRole("menuitem", { name }).click();
+    const dialog = page.getByRole("dialog", { name });
+    await expect
+      .element(dialog.getByText(privateArchived ? /Workflows stay paused/ : /Check the new rota/))
+      .toBeVisible();
+    await dialog.getByRole("button", { name: "Cancel" }).click();
+    await expect.element(dialog).not.toBeInTheDocument();
+  }
+});

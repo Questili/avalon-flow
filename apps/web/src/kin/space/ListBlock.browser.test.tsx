@@ -1320,6 +1320,7 @@ const RELEASES: KinSpaceListBlock = {
 
 /** A team's Releases list, its company in Kolkata, with every write to the host or layout kept. */
 function ReleasesSpace(props: {
+  readonly archived?: "team" | "private";
   readonly writes: Array<unknown>;
   readonly block?: KinSpaceListBlock;
 }) {
@@ -1337,6 +1338,8 @@ function ReleasesSpace(props: {
     release("R-7", "Front-desk appointment export", "open", null),
   ];
   const view: KinSpaceView = {
+    ...(props.archived === "team" ? { team: { rev: 1, edit: true, archived: true as const } } : {}),
+    ...(props.archived === "private" ? { privateArchived: true } : {}),
     space: "releases",
     body: { name: "Releases", version: 1, pages: [{ id: "home", blocks: [block] }] },
     from: "starter",
@@ -1423,6 +1426,19 @@ describe("ListBlock views", () => {
     await expect.poll(() => section.getAttribute("data-kin-layout")).toBe("rows");
     expect(writes).toEqual([]);
   });
+
+  it.each(["team", "private"] as const)(
+    "does not offer Show as on an archived %s Space",
+    async (archived) => {
+      await using screen = await render(<ReleasesSpace writes={[]} archived={archived} />);
+      await expect
+        .element(screen.getByRole("button", { name: "View: Releases, List" }))
+        .toBeVisible();
+      await expect
+        .element(screen.getByRole("button", { name: /Show as: Releases/ }))
+        .not.toBeInTheDocument();
+    },
+  );
 
   it("still saves a layout through Show as, and the view follows it", async () => {
     const writes: Array<unknown> = [];

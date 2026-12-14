@@ -1,3 +1,4 @@
+import { spaceManagementLabel } from "@t3tools/client-runtime/kin/react/kinTeamLayout";
 import { useKinLiveViewer } from "@t3tools/client-runtime/kin/react/kinHookApp";
 import { kinHookApp } from "./state/kinHookApp";
 import { KinSpaceWorkHome, type KinSpaceWorkHomeProps } from "./KinSpaceWorkHome";
@@ -503,11 +504,13 @@ function ReadySpace({
       disabled: busy,
       onPress: () => void save({ restore: 0 }),
     });
-  if (canShape && view.team?.edit && openKey === null) {
+  const manageLabel = spaceManagementLabel(view);
+  if (view.privateArchived) menu.length = 0;
+  if (canShape && manageLabel && openKey === null) {
     if (editingTeam) return <KinTeamLayout kit={kit} close={() => setEditingTeam(false)} />;
     menu.push({
       id: "team-layout",
-      title: m(copy.teamLayout),
+      title: m(manageLabel),
       disabled: busy,
       onPress: () => setEditingTeam(true),
     });

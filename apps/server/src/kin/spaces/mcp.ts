@@ -278,7 +278,11 @@ const runRead = Effect.fnUntraced(function* (lead: Lead, input: typeof SpaceRead
           before: input.historyBefore,
         });
   const removed =
-    chief && viewer._tag === "ownerLevel" && !viewer.keyed && !view.team?.archived
+    chief &&
+    viewer._tag === "ownerLevel" &&
+    !viewer.keyed &&
+    !view.team?.archived &&
+    !view.privateArchived
       ? yield* removedProcesses({ orgId, personId, space: input.space })
       : [];
   const part = behindPart?.block;

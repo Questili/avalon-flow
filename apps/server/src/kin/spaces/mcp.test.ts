@@ -555,6 +555,78 @@ it.effect(
 );
 
 it.effect(
+  "undo after restoring a private Space skips retirement and undoes the last layout edit",
+  () =>
+    Effect.gen(function* () {
+      yield* seed;
+      yield* chiefRequest;
+      const made = yield* createDesk();
+      if (!made.ok || !made.space) return assert.fail("Expected a private Space");
+      const caller = KinSpaces.personCaller([owner], orgId, "kin.spaces.shape");
+      if (isChatError(caller)) return yield* caller;
+      const target = { orgId, space: made.space };
+      const first = yield* KinSpaces.view([owner], target);
+      const edit = yield* KinSpaces.shape(caller, {
+        ...target,
+        rev: first.rev,
+        ops: [{ op: "name", name: "Changed" }],
+      });
+      assert.isTrue(edit.ok);
+      const archived = yield* KinSpaces.shape(caller, { ...target, rev: edit.rev, archive: true });
+      const restored = yield* KinSpaces.shape(caller, {
+        ...target,
+        rev: archived.rev,
+        archive: false,
+      });
+      assert.strictEqual((yield* KinSpaces.view([owner], target)).body.name, "Changed");
+      assert.isTrue(
+        (yield* KinSpaces.shape(caller, { ...target, rev: restored.rev, undo: true })).ok,
+      );
+      const undone = yield* KinSpaces.view([owner], target);
+      assert.deepStrictEqual(undone.body, first.body);
+      assert.isFalse(undone.privateArchived);
+    }).pipe(Effect.provide(layer)),
+);
+
+it.effect("space_read hides removed workflows only while a private Space is archived", () =>
+  Effect.gen(function* () {
+    yield* seed;
+    yield* chiefRequest;
+    const made = yield* createDesk();
+    if (!made.ok || !made.space) return assert.fail("Expected a private Space");
+    const caller = KinSpaces.personCaller([owner], orgId, "kin.spaces.shape");
+    if (isChatError(caller)) return yield* caller;
+    const space = made.space;
+    const target = { orgId, space };
+    yield* SpaceTools.shape(scope, {
+      space,
+      workflow: {
+        draft: {
+          name: "File receipts",
+          start: { when: "button" },
+          steps: [{ action: "createTask", with: { title: "Check receipts" } }],
+        },
+      },
+    });
+    const flow = (yield* KinSpaces.view([owner], target)).processes![0]!;
+    yield* KinSpaces.shape(caller, {
+      ...target,
+      processAction: { id: flow.id, rev: flow.rev, action: "remove", requestId: "remove-private" },
+    });
+    const read = SpaceTools.read(scope, { space });
+    assert.deepStrictEqual((yield* read).removedWorkflows, [
+      { id: flow.id, name: "File receipts", rev: 2, version: 1 },
+    ]);
+    const archived = yield* KinSpaces.shape(caller, { ...target, rev: made.rev, archive: true });
+    assert.isUndefined((yield* read).removedWorkflows);
+    yield* KinSpaces.shape(caller, { ...target, rev: archived.rev, archive: false });
+    assert.deepStrictEqual((yield* read).removedWorkflows, [
+      { id: flow.id, name: "File receipts", rev: 2, version: 1 },
+    ]);
+  }).pipe(Effect.provide(layer)),
+);
+
+it.effect(
   "the Chief cannot read an archived team layout for an editor until the owner restores it",
   () =>
     Effect.gen(function* () {

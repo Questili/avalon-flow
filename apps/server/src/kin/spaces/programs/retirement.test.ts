@@ -422,3 +422,40 @@ it.effect("archiving a team Space pauses its workflows, and restoring it leaves 
     }),
   ),
 );
+
+it.effect(
+  "only the private Space holder can retire it; restoring brings back pins, not active workflows",
+  () =>
+    run((ctx) =>
+      Effect.gen(function* () {
+        const { sql, orgId, personId } = ctx;
+        const space = "mine-inventedrota00001";
+        const target = { orgId, space };
+        const people = [{ _tag: "person" as const, orgId, personId }];
+        const caller = KinSpaces.personCaller(people, orgId, "kin.spaces.shape");
+        if (!("person" in caller)) return yield* caller;
+        yield* sql`INSERT INTO kin_space_shapes (org_id, space_id, person_id, rev, body_json, set_by, via, set_at)
+        VALUES (${orgId}, ${space}, ${personId}, 1, '{"version":1,"name":"Rota","pages":[{"id":"home","blocks":[]}]}', 'person:owner','rpc',1)`;
+        const pin = "space:" + space;
+        yield* KinSpaces.setBar(people, { orgId, scope: "personal", rev: 0, tabs: [pin] });
+        const made = yield* propose({ ...actor(ctx), space }, "private", { draft: reviewed });
+        const id = made.workflow.id!;
+        yield* control(
+          { ...person(ctx), space },
+          { id, rev: 1, action: "activate", requestId: "on" },
+        );
+        const change = (rev: number, archive: boolean) =>
+          KinSpaces.shape(caller, { ...target, rev, archive });
+        assert.isTrue((yield* change(1, true)).ok);
+        assert.deepStrictEqual(yield* stored(ctx, id), { status: "paused", rev: 3, version: 1 });
+        const hidden = yield* KinSpaces.list(people, orgId);
+        assert.isTrue(hidden.spaces.find((s) => s.id === space)?.archived);
+        assert.deepStrictEqual(hidden.bar.personal.tabs, []);
+        yield* Effect.flip(KinSpaces.checkProcessSpace({ ...person(ctx), space }));
+        assert.isTrue((yield* change(2, false)).ok);
+        assert.deepStrictEqual((yield* KinSpaces.list(people, orgId)).bar.personal.tabs, [pin]);
+        assert.deepStrictEqual(yield* stored(ctx, id), { status: "paused", rev: 3, version: 1 });
+        yield* Effect.flip(KinSpaces.shape(caller, { ...target, rev: 3, restore: 2 }));
+      }),
+    ),
+);

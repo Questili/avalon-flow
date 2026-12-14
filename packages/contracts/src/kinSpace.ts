@@ -725,6 +725,7 @@ const SpaceProcess = Schema.Struct({
   pending: Schema.optional(Schema.Literal(true)),
 });
 export const KinSpaceView = Schema.Struct({
+  privateArchived: Schema.optional(Schema.Boolean),
   processes: Schema.optional(Schema.Array(SpaceProcess)),
   space: KinSpaceId,
   team: Schema.optional(
