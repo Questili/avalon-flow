@@ -1,8 +1,5 @@
 import {
   KinChatError,
-  kinBarDefaults,
-  kinBarOrder,
-  kinPrimarySpace,
   KinSpaceCatalogue,
   KinOrgId,
   KinSpaceBody,
@@ -14,6 +11,9 @@ import {
   KinSpaceOpInput,
   KinSpaceProblem,
   formatKinMoney,
+  kinBarDefaults,
+  kinBarOrder,
+  kinPrimarySpace,
   kinSpaceOutline,
   NonNegativeInt,
   OrchestratorMcpFailure,
@@ -33,12 +33,12 @@ import { McpInvocationContext } from "../../mcp/McpInvocationContext.ts";
 import * as McpToolAccess from "../../mcp/McpToolAccess.ts";
 import { ThreadManagementService } from "../../orchestration-v2/ThreadManagementService.ts";
 import { KinIdentity, type PersonIdentity } from "../chat/KinIdentity.ts";
+import { chatAsker } from "../lead/Audience.ts";
+import { KinLevelGate } from "../lead/LevelGate.ts";
 import { ownTypedTurn } from "../lead/awaySet.ts";
 import { outsideStamp } from "../lead/OutsideContent.ts";
 import { shellFor } from "../shell/listSections.ts";
 import { sectionOn } from "../shell/KinShell.ts";
-import { chatAsker } from "../lead/Audience.ts";
-import { KinLevelGate } from "../lead/LevelGate.ts";
 import { SPACE_ASKER_REFUSAL } from "../lead/SharedTools.ts";
 import { KinRecords } from "../work/KinRecords.ts";
 import { admitted, type Lead, leadTool, viewOf } from "../work/leadWork.ts";
@@ -147,7 +147,7 @@ export const SpaceShapeInput = Schema.Struct({
     description: "Explicit button-only request.",
   }),
   field: KinSpaceShapeInput.fields.field.annotate({
-    description: "team:true. Add separately; use addedField.name and rev for columns.",
+    description: "team:true. Add alone. Use addedField.name + rev. date=YYYY-MM-DD",
   }),
   rev: Schema.optional(NonNegativeInt),
   ops: Schema.optional(Schema.Array(KinSpaceOpInput)),
@@ -234,6 +234,7 @@ const runCatalogue = Effect.fnUntraced(function* (
           ...available,
           workflows:
             "Use space_shape with space and workflow only. {preview:details,example?:sampleFields} tests without saving. {draft:details} saves for the owner to review and turn on in the Space. For changes use {id,rev,pause:true}, then {id,rev,draft:details} or {id,rev,restore:version}. Use space_read with workflow:id for details and recent runs. recordButton accepts work, projects and shared custom lists, not yet clients, deals or invoices. Only the workflow maker sees its name as a button on that list’s record pages, never on sensitive records. " +
+            '\nDate start {when:"date", list, field, days}: due on shared tasks (work) or projects; due or a shared date field on team lists (list:<id>). Not Clients, Deals or Invoices. Whole days -365 to 365 (- before, 0 on, + after). No before.*. Records last edited by a coding agent are skipped. Include the date in an example to see runDay.\n' +
             (yield* workflowGuide(
               orgId,
               available.sources.map(({ list }) => list),

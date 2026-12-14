@@ -11,6 +11,10 @@ import {
   KinOrgId,
   KinPersonId,
   KinSpaceId,
+  type KinSpaceSource,
+  KinSpaceView,
+  kinSpaceStarterEntries,
+  kinSpaceSourceRows,
   ProviderInstanceId,
   ThreadId,
 } from "@t3tools/contracts";
@@ -237,54 +241,108 @@ const createDesk = (team = false) =>
     Effect.map(decodeResult),
   );
 
-it.effect("space_shape changes only the asker's bar and checks live Space access", () =>
-  Effect.gen(function* () {
-    yield* seed;
-    yield* chiefRequest;
-    const sql = yield* SqlClient.SqlClient;
-    const made = yield* createDesk();
-    if (!made.ok || !made.space) return assert.fail("Expected a private Space");
-    const team = "team-sampleboard00001";
-    yield* sql`INSERT INTO kin_space_shapes(org_id,space_id,person_id,rev,body_json,set_by,via,set_at)
-      VALUES (${orgId},${team},'',1,'{"version":1,"name":"Team board","pages":[{"id":"home","blocks":[{"type":"slot","id":"add-task","slot":"newTask"}]}]}','person:rhea','rpc',1)`;
-    yield* sql`INSERT INTO kin_orgs VALUES ('elsewhere','Another company',${at})`;
-    yield* sql`INSERT INTO kin_space_shapes(org_id,space_id,person_id,rev,body_json,set_by,via,set_at)
-      SELECT 'elsewhere','team-foreignboard0001','',1,body_json,set_by,via,set_at FROM kin_space_shapes WHERE space_id=${team}`;
-    const bar = (personId: KinPersonId) =>
-      KinSpaces.list([{ ...owner, personId }], orgId).pipe(Effect.map((value) => value.bar));
-    yield* KinSpaces.setBar([owner], { orgId, scope: "team", rev: 0, tabs: ["tasks", "clients"] });
-    const before = yield* bar(dev);
-    const denied = yield* SpaceTools.shape(
-      scope,
-      decodeShape({ space: team, team: true, rev: 1, ops: [{ op: "dock", show: true }] }),
-    ).pipe(Effect.flip);
-    assert.include(denied.message, "personal");
-    yield* ownChatOf(zoya);
-    const act = (space: string, bar: NonNullable<typeof SpaceTools.SpaceShapeInput.Type.bar>) =>
-      SpaceTools.shape(scope, decodeShape({ space, bar }));
-    yield* act(team, "pin");
-    assert.deepStrictEqual((yield* bar(zoya)).personal.tabs, ["tasks", "clients", "space:" + team]);
-    yield* act(team, "pin");
-    yield* Effect.flip(act("prospects", "pin"));
-    const moved = yield* act(team, "first");
-    if (!moved.ok) return assert.fail("Move refused");
-    assert.include(moved.receipt, "Team board");
-    assert.include(moved.receipt, "Bottom bar");
-    assert.deepStrictEqual((yield* bar(zoya)).personal.tabs, ["space:" + team, "tasks", "clients"]);
-    yield* act("clients", "unpin");
-    assert.deepStrictEqual((yield* bar(zoya)).personal.tabs, ["space:" + team, "tasks"]);
-    for (const id of [made.space, "money", "unknown", "team-foreignboard0001"])
-      yield* Effect.flip(act(id, "pin"));
-    yield* Effect.flip(
-      SpaceTools.shape(scope, decodeShape({ space: "clients", bar: "pin", team: true })),
-    );
-    const caller = KinSpaces.personCaller([owner], orgId, "kin.spaces.shape");
-    if (isChatError(caller)) return yield* caller;
-    yield* KinSpaces.shape(caller, { orgId, space: team, team: true, rev: 1, archive: true });
-    yield* Effect.flip(act(team, "pin"));
-    assert.strictEqual((yield* bar(zoya)).personal.rev, 3);
-    assert.deepStrictEqual(yield* bar(dev), before);
-  }).pipe(Effect.provide(layer)),
+it.effect.each(["date", "text"] as const)(
+  "Clients: Renewal date added as %s keeps its meaning",
+  (kind) =>
+    Effect.gen(function* () {
+      yield* seed;
+      yield* chiefRequest;
+      const space = "clients";
+      for (const name of ["Invented Elm", "Invented Spruce", "Invented Pine"])
+        yield* Clients.createParty([owner], { orgId, name, clientRequestId: name });
+      const added = yield* SpaceTools.shape(
+        scope,
+        decodeShape({
+          space,
+          team: true,
+          rev: 0,
+          field: { _tag: "add", list: "clients", label: "Renewal date", kind },
+        }),
+      ).pipe(Effect.map(decodeResult));
+      if (!added.ok || !added.addedField) return assert.fail(JSON.stringify(added));
+      const { name } = added.addedField;
+      assert.deepStrictEqual(added.addedField, {
+        name,
+        list: "clients",
+        label: "Renewal date",
+        kind: "text",
+        ...(kind === "date" ? { format: "date" } : {}),
+      });
+      const view = () =>
+        KinSpaces.view([owner], { orgId, space }).pipe(Effect.map(Schema.decodeSync(KinSpaceView)));
+      const initial = yield* view();
+      assert.deepStrictEqual(initial.team?.fields, [added.addedField]);
+      const clients = initial.lists.find((one) => one.list === "clients")!;
+      assert.strictEqual(clients.fields.find((field) => field.name === name)?.kind, kind);
+      const caller = KinSpaces.personCaller([owner], orgId, "kin.spaces.change");
+      if (isChatError(caller)) return yield* caller;
+      const rows = clients.rows.filter((row) => row.values.kind === "client");
+      const edit = (index: number, value: string | number | null, rev = rows[index]!.rev) => {
+        const { key } = rows[index]!;
+        return KinSpaces.change(caller, {
+          orgId,
+          space,
+          change: { _tag: "edit", list: "clients", key, rev, values: { [name]: value } },
+        });
+      };
+      if (kind === "date") {
+        for (const bad of ["next week", "2027-02-29", "2028-02-29T12:00", 20280229]) {
+          const error = yield* Effect.flip(edit(0, bad));
+          if (!isChatError(error)) return assert.fail(String(error));
+          assert.strictEqual(error.reason, "invalid_state");
+          assert.strictEqual(error.message, "Enter a date as YYYY-MM-DD, like 2028-02-29.");
+        }
+      }
+      const early = kind === "date" ? "2028-02-29" : "April 2029";
+      const late = kind === "date" ? "2029-01-02" : "May 2028";
+      const saved = yield* edit(0, late);
+      yield* edit(1, early);
+      const source = kinSpaceStarterEntries("clients").source;
+      const sorted = (dir: "asc" | "desc") => ({ ...source, sort: { field: name, dir } });
+      const put = yield* SpaceTools.shape(scope, {
+        space,
+        rev: 0,
+        ops: [
+          {
+            op: "set",
+            part: "entries",
+            props: { source: sorted("asc"), columns: ["title", name] },
+          },
+        ],
+      });
+      if (!put.ok) return assert.fail(JSON.stringify(put.errors));
+      const after = yield* view();
+      const list = after.lists.find((one) => one.list === "clients")!;
+      const entries = after.body.pages[0]!.blocks[0]!;
+      if (entries.type !== "list") return assert.fail("Expected Clients list");
+      const values = (filter: KinSpaceSource) =>
+        kinSpaceSourceRows(filter, list.fields, list.rows, {
+          me: after.me,
+          now: Date.parse("2028-02-28"),
+        }).map((row) => row.values[name]);
+      assert.deepStrictEqual(values(entries.source), [early, late, null]);
+      assert.deepStrictEqual(values(sorted("desc")), [late, early, null]);
+      const where = [
+        { field: name, op: "after", value: "today" },
+        { field: name, op: "before", value: "today+7" },
+      ] as const;
+      const calendar = yield* SpaceTools.shape(scope, {
+        space,
+        rev: put.rev,
+        ops: [
+          {
+            op: "set",
+            part: "entries",
+            props: { layout: "calendar", dateField: name, source: { list: "clients", where } },
+          },
+        ],
+      });
+      assert.strictEqual(calendar.ok, kind === "date", JSON.stringify(calendar));
+      assert.deepStrictEqual(values({ list: "clients", where }), kind === "date" ? [early] : []);
+      yield* edit(0, null, saved.rev);
+      const cleared = (yield* view()).lists.find((one) => one.list === "clients")!;
+      assert.isNull(cleared.rows.find((row) => row.key === saved.key)?.values[name]);
+    }).pipe(Effect.provide(layer)),
 );
 
 it.effect.each(["Chief", "screen"] as const)(
@@ -440,6 +498,56 @@ it.effect("the Chief cannot hide or remove the last part instead of archiving a 
       assert.include(result.errors[0]!.message, "Archive space");
     }
     assert.strictEqual((yield* SpaceTools.read(scope, { space: made.space })).rev, made.rev);
+  }).pipe(Effect.provide(layer)),
+);
+
+it.effect("space_shape changes only the asker's bar and checks live Space access", () =>
+  Effect.gen(function* () {
+    yield* seed;
+    yield* chiefRequest;
+    const sql = yield* SqlClient.SqlClient;
+    const made = yield* createDesk();
+    if (!made.ok || !made.space) return assert.fail("Expected a private Space");
+    const team = "team-sampleboard00001";
+    yield* sql`INSERT INTO kin_space_shapes(org_id,space_id,person_id,rev,body_json,set_by,via,set_at)
+      VALUES (${orgId},${team},'',1,'{"version":1,"name":"Team board","pages":[{"id":"home","blocks":[{"type":"slot","id":"add-task","slot":"newTask"}]}]}','person:rhea','rpc',1)`;
+    yield* sql`INSERT INTO kin_orgs VALUES ('elsewhere','Another company',${at})`;
+    yield* sql`INSERT INTO kin_space_shapes(org_id,space_id,person_id,rev,body_json,set_by,via,set_at)
+      SELECT 'elsewhere','team-foreignboard0001','',1,body_json,set_by,via,set_at FROM kin_space_shapes WHERE space_id=${team}`;
+    const bar = (personId: KinPersonId) =>
+      KinSpaces.list([{ ...owner, personId }], orgId).pipe(Effect.map((value) => value.bar));
+    yield* KinSpaces.setBar([owner], { orgId, scope: "team", rev: 0, tabs: ["tasks", "clients"] });
+    const before = yield* bar(dev);
+    const denied = yield* SpaceTools.shape(
+      scope,
+      decodeShape({ space: team, team: true, rev: 1, ops: [{ op: "dock", show: true }] }),
+    ).pipe(Effect.flip);
+    assert.include(denied.message, "personal");
+    yield* ownChatOf(zoya);
+    const act = (space: string, bar: NonNullable<typeof SpaceTools.SpaceShapeInput.Type.bar>) =>
+      SpaceTools.shape(scope, decodeShape({ space, bar }));
+    yield* act(team, "pin");
+    assert.deepStrictEqual((yield* bar(zoya)).personal.tabs, ["tasks", "clients", "space:" + team]);
+    yield* act(team, "pin");
+    yield* Effect.flip(act("prospects", "pin"));
+    const moved = yield* act(team, "first");
+    if (!moved.ok) return assert.fail("Move refused");
+    assert.include(moved.receipt, "Team board");
+    assert.include(moved.receipt, "Bottom bar");
+    assert.deepStrictEqual((yield* bar(zoya)).personal.tabs, ["space:" + team, "tasks", "clients"]);
+    yield* act("clients", "unpin");
+    assert.deepStrictEqual((yield* bar(zoya)).personal.tabs, ["space:" + team, "tasks"]);
+    for (const id of [made.space, "money", "unknown", "team-foreignboard0001"])
+      yield* Effect.flip(act(id, "pin"));
+    yield* Effect.flip(
+      SpaceTools.shape(scope, decodeShape({ space: "clients", bar: "pin", team: true })),
+    );
+    const caller = KinSpaces.personCaller([owner], orgId, "kin.spaces.shape");
+    if (isChatError(caller)) return yield* caller;
+    yield* KinSpaces.shape(caller, { orgId, space: team, team: true, rev: 1, archive: true });
+    yield* Effect.flip(act(team, "pin"));
+    assert.strictEqual((yield* bar(zoya)).personal.rev, 3);
+    assert.deepStrictEqual(yield* bar(dev), before);
   }).pipe(Effect.provide(layer)),
 );
 
@@ -1950,6 +2058,9 @@ it.effect(
       yield* chiefRequest;
       const guide = yield* SpaceTools.catalogue(scope, {});
       assert.include(guide.workflows ?? "", "requestApproval");
+      assert.include(guide.workflows ?? "", '{when:"date", list, field, days}');
+      assert.include(guide.workflows ?? "", "-365");
+      assert.include(guide.workflows ?? "", "Records last edited by a coding agent are skipped.");
       const preview = yield* SpaceTools.shape(scope, {
         space: "tasks",
         workflow: { preview: def },

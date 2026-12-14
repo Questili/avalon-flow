@@ -23,6 +23,8 @@ import {
 import { workflowClient, workflowSummary } from "./scope.ts";
 import { dependencies, escape } from "./describe.ts";
 import { evaluateBoolean } from "./values.ts";
+import { ownerZone } from "../../work/recordRows.ts";
+import { runDay } from "./dates.ts";
 import { simulate } from "./preview.ts";
 
 const stale = invalid("The workflow changed. Read it again before continuing.");
@@ -85,12 +87,19 @@ export const propose = Effect.fn("SpaceProcesses.propose")(function* (
   if (input.preview !== undefined) {
     const def = yield* checked(input.preview);
     yield* validateInputs(orgId, def);
+    const day =
+      def.start.when === "date"
+        ? runDay(def.start, input.example?.[def.start.field], yield* ownerZone(orgId))
+        : undefined;
+    if (def.start.when === "date" && input.example && !day)
+      return yield* invalid("Include the record’s date in your example.");
     return {
       rev: 0,
       receipt: "Preview only. Nothing saved or sent.",
       workflow: {
         summary: yield* workflowSummary(actor, def, "check"),
         dependencies: dependencies(def),
+        ...(day ? { runDay: day } : {}),
         example: yield* simulate(def, input.example ?? {}, now),
       },
     };

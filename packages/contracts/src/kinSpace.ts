@@ -487,12 +487,17 @@ const FieldSpec = Schema.Struct({
 });
 export const KinSpaceCustomField = Schema.Struct({
   ...FieldSpec.fields,
+  // Older clients reject new custom kinds but already understand date list descriptors.
+  format: Schema.optional(Schema.Literal("date")),
   name: KinSpaceFieldName,
   retired: Schema.optional(Schema.Literal(true)),
 });
 export type KinSpaceCustomField = typeof KinSpaceCustomField.Type;
 const FieldEdit = Schema.Union([
-  Schema.TaggedStruct("add", FieldSpec.fields),
+  Schema.TaggedStruct("add", {
+    ...FieldSpec.fields,
+    kind: Schema.Literals([...FieldSpec.fields.kind.literals, "date"]),
+  }),
   Schema.TaggedStruct("rename", { name: KinSpaceFieldName, label: CustomLabel }),
   Schema.TaggedStruct("retire", { name: KinSpaceFieldName, retired: Schema.Boolean }),
 ]);

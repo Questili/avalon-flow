@@ -13,6 +13,7 @@ import { useState } from "react";
 import { Pressable, View } from "react-native";
 import { AppText as Text } from "../../components/ui/AppText";
 import { ListActionRow } from "../../components/ui/ListActionRow";
+import { KinDayField } from "./components/KinDayField";
 import { KinWorkTextField } from "./components/KinWorkPieces";
 import type { useKinSpaceSend } from "./state/useKinSpaces";
 
@@ -24,8 +25,10 @@ export function KinSpaceFieldValues({
   row,
   send,
   people,
+  zone,
   headingField,
 }: {
+  zone: string | undefined;
   headingField?: string | undefined;
   list: KinSpaceList;
   fields: readonly KinSpaceField[];
@@ -35,6 +38,7 @@ export function KinSpaceFieldValues({
   people?: KinSpaceView["people"];
 }) {
   const m = useMessages();
+  const [now] = useState(() => new Date());
   const [draft, setDraft] = useState<{ name: string; value: string; rev: number } | null>(null);
   const [busy, setBusy] = useState(false);
   const [problem, setProblem] = useState<string | null>(null);
@@ -130,6 +134,16 @@ export function KinSpaceFieldValues({
                     ))}
                 </View>
               </>
+            ) : field.kind === "date" ? (
+              <KinDayField
+                label={field.label}
+                day={draft.value || null}
+                zone={zone ?? null}
+                now={now}
+                none={m(copy.none)}
+                disabled={busy}
+                onPick={(day) => setDraft({ ...draft, value: day ?? "" })}
+              />
             ) : (
               <KinWorkTextField
                 label={field.label}

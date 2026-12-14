@@ -21,6 +21,17 @@ function ifStep(cond: Term, thenSteps: readonly Step[], otherwise?: readonly Ste
 }
 
 describe("parseProcess", () => {
+  it("accepts bounded whole date offsets only", () => {
+    const start = { when: "date", list: "projects", field: "due" };
+    for (const days of [-365, 0, 365])
+      expect(parseProcess(baseProcess({ start: { ...start, days } })).start).toEqual({
+        ...start,
+        days,
+      });
+    for (const days of [undefined, -366, 366, 1.5, "1"]) rejects({ start: { ...start, days } });
+    for (const list of ["deals", "clients", "invoices"])
+      rejects({ start: { ...start, list, days: 0 } });
+  });
   it("accepts a full valid process covering starts, sources, actions, steps, routines, transitions, and figures", () => {
     const input = {
       name: "  Client onboarding handoff  ",

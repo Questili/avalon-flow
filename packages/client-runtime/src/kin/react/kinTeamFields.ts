@@ -10,12 +10,19 @@ import { useState } from "react";
 type Field = KinSpaceCustomField;
 type Edit = NonNullable<KinSpaceShapeInput["field"]>;
 type Draft =
-  | { action: "add"; list: Field["list"]; label: string; kind: Field["kind"]; choices: string }
+  | {
+      action: "add";
+      list: Field["list"];
+      label: string;
+      kind: Extract<Edit, { _tag: "add" }>["kind"];
+      choices: string;
+    }
   | { action: "rename"; field: Field; label: string }
   | { action: "retire" | "restore"; field: Field };
 
 const kinds = {
   text: msg("Text"),
+  date: msg({ context: "a list field's type" })`Date`,
   choice: msg("Choice"),
   step: msg("Step"),
 };
@@ -74,7 +81,7 @@ export function useTeamFields(
       label: field.label,
       detail: [
         m(labels[field.list]),
-        m(kinds[field.kind]),
+        m(kinds[field.format ?? field.kind]),
         ...(field.retired ? [m(msg("Retired"))] : []),
       ].join(" · "),
       rename: () => begin({ action: "rename", field, label: field.label }),
@@ -164,7 +171,7 @@ export function useTeamFields(
       target: draft.action === "add" ? null : draft.field.label,
       kinds:
         draft.action === "add"
-          ? (["text", "choice", "step"] as const).map((kind) => ({
+          ? (["text", "date", "choice", "step"] as const).map((kind) => ({
               label: m(kinds[kind]),
               selected: draft.kind === kind,
               choose: () => begin({ ...draft, kind }),

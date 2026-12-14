@@ -13,6 +13,7 @@ import {
   KIN_SPACE_MONEY_OWNER_PARTS,
   KIN_SPACE_SLOTS,
   KIN_SPACE_NATIVE_SLOTS,
+  isCalendarDay,
   kinSpaceIsHomeSlot,
   kinSpaceIsRecordSlot,
   kinSpaceSlotKnown,
@@ -3373,9 +3374,8 @@ export const change = Effect.fn("KinSpaces.change")(function* (
   if (editsCustom && c._tag === "edit") {
     const names = Object.keys(c.values);
     const name = names[0]!;
-    const value = c.values[name];
-    if (names.length !== 1 || (value !== null && typeof value !== "string"))
-      return yield* invalid("Change one space field at a time.");
+    const value = c.values[name] === "" ? null : c.values[name];
+    if (names.length !== 1) return yield* invalid("Change one space field at a time.");
     const actor = yield* viewerOf([caller.person], orgId);
     const viewer = actor.teammate ? viewerOfPeople([personId]) : KIN_OWNER_LEVEL;
     const outcome = yield* ops.run("record.edit", caller.operations, {
@@ -3410,6 +3410,14 @@ export const change = Effect.fn("KinSpaces.change")(function* (
               (actor.teammate && !(yield* memberFieldEdit(actor.person, c.list, record)))
             )
               return yield* notFound(c.key);
+            if (
+              field.format === "date" &&
+              value !== null &&
+              (typeof value !== "string" || !isCalendarDay(value))
+            )
+              return yield* invalid("Enter a date as YYYY-MM-DD, like 2028-02-29.");
+            if (value !== null && typeof value !== "string")
+              return yield* invalid("Change one space field at a time.");
             const records = yield* KinRecords;
             const row = yield* records.update(
               orgId,
@@ -3420,7 +3428,7 @@ export const change = Effect.fn("KinSpaces.change")(function* (
                 ...(c.list === "deals" ? { deal: true as const } : {}),
               },
               c.key,
-              { fields: { [name]: value === "" ? null : value } },
+              { fields: { [name]: value } },
               c.rev,
             );
             return { key: row.key, rev: row.rev };
