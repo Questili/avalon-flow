@@ -1310,7 +1310,7 @@ function KinWorkItem(
             />
           )}
         </div>
-        <KinRecordFields target={props} record={view.key} list="work" />
+        <KinRecordFields work={shown} target={props} record={view.key} list="work" />
         <KinTaskDiscussCard
           environmentId={environmentId}
           orgId={orgId}

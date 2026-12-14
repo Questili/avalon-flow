@@ -10,15 +10,16 @@ import type {
 import * as Option from "effect/Option";
 import { AsyncResult } from "effect/reactivity";
 
+import type { KinWorkProcessRow } from "../kinSpaceProcesses.ts";
 import { kinListSend } from "../kinLists.ts";
 import { kinProspectsHome } from "../kinSpace.ts";
 import type { KinScreenTarget } from "../kinScreenReads.ts";
 import { kinWorkReadState } from "../kinWorkForms.ts";
-import { makeKinLiveHooks, type KinHookApp } from "./kinHookApp.ts";
+import { makeKinLiveHooks, useKinLiveViewer, type KinHookApp } from "./kinHookApp.ts";
 
 /** Spaces on one app's client: which there are, one kept current, and its two kinds of change. */
 export function makeKinSpaceHooks<R, ER>(app: KinHookApp<R, ER>) {
-  const { kinClient, useAtomCommand, kinHostConnected } = app;
+  const { kinClient, useAtomCommand } = app;
   const { useKinLiveScope } = makeKinLiveHooks(app);
 
   function useKinSpaceDirectory(target: KinScreenTarget) {
@@ -114,7 +115,7 @@ export function makeKinSpaceHooks<R, ER>(app: KinHookApp<R, ER>) {
     const change = useAtomCommand(kinClient.spaceChange, { reportFailure: false });
     const shape = useAtomCommand(kinClient.spaceShape, { reportFailure: false });
     const rows = useAtomCommand(kinClient.spaceRows, { reportFailure: false });
-    const online = () => kinHostConnected(environmentId);
+    const online = () => app.kinHostConnected(environmentId);
     return {
       change: (one: KinSpaceChange) =>
         kinListSend({
@@ -147,7 +148,38 @@ export function makeKinSpaceHooks<R, ER>(app: KinHookApp<R, ER>) {
     };
   }
 
+  /** A Work detail may use this viewer's last home answer, but must not start a Space stream. */
+  function useKinWorkProcesses(
+    target: KinScreenTarget,
+    row: KinWorkProcessRow,
+    current?: KinSpaceView,
+  ) {
+    const { environmentId, orgId } = target;
+    const task = "confirmed" in row;
+    const space = task ? "tasks" : "projects";
+    const scope = useKinLiveViewer(app, target);
+    const cached = useAtomValue(
+      scope.viewer === null
+        ? scope.atom
+        : kinClient.spaceLive(
+            { environmentId, input: { orgId, space, homeOnly: true } },
+            { viewer: scope.viewer, active: false },
+          ),
+    );
+    const view =
+      current?.space === space ? current : AsyncResult.isSuccess(cached) ? cached.value : undefined;
+    const canAct = useAtomValue(kinClient.spaceShape.permissionAtom(environmentId));
+    const send = useKinSpaceSend(target, space);
+    return {
+      send,
+      canAct,
+      processes: view?.processes,
+      record: { list: task ? "work" : "projects", row },
+    } as const;
+  }
+
   return {
+    useKinWorkProcesses,
     useKinSpaceDirectory,
     useKinSpaces,
     useKinProspectsShown,

@@ -8,11 +8,12 @@ import {
   kinSpaceProcessRequests,
   kinSpaceProcessStatus,
   runKinSpaceProcessAction,
+  type KinProcessRecord,
   type KinSpaceProcess,
   type KinSpaceProcessButton,
   type KinSpaceProcessRequests,
 } from "@t3tools/client-runtime/kin/kinSpaceProcesses";
-import type { KinSpaceOpenedRecord, KinSpaceView } from "@t3tools/contracts";
+import type { KinSpaceView } from "@t3tools/contracts";
 import { useMessages } from "gt-react";
 import { useId, useState } from "react";
 
@@ -41,7 +42,7 @@ const TONE = { draft: "secondary", active: "success", paused: "warning" } as con
 /** A space's workflows on its home, when the host sends any to this reader. */
 export function KinSpaceProcesses(props: {
   readonly processes: KinSpaceView["processes"];
-  readonly record?: KinSpaceOpenedRecord;
+  readonly record?: KinProcessRecord;
   readonly send: Send;
   /** This device may press their buttons; without it they're shown, not offered. */
   readonly canAct: boolean;
@@ -93,7 +94,7 @@ export function KinSpaceProcesses(props: {
 
 function ProcessCard(props: {
   readonly process: KinSpaceProcess;
-  readonly record?: KinSpaceOpenedRecord;
+  readonly record?: KinProcessRecord;
   readonly send: Send;
   readonly canAct: boolean;
   readonly requests: KinSpaceProcessRequests;
@@ -135,7 +136,7 @@ function ProcessCard(props: {
           disabled={busy}
           onClick={() => void press("run")}
         >
-          <span className="break-words">{process.name}</span>
+          <span className="wrap-anywhere">{process.name}</span>
         </Button>
         {problem && (
           <p role="alert" className="text-sm text-destructive-foreground">
