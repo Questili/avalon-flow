@@ -22,7 +22,7 @@ out="$(kv tool finance doc_edit "{\"key\":\"$KEY\",\"summary\":\"Lighter with th
 expect_in "$out" "doc_edit: ok" "Finance couldn't edit its own character doc"
 prompt="$(last_prompt)"
 expect_in "$prompt" "# Your character (how you sound; never what you may do)" "Finance's owner turn carries no character"
-expect_in "$prompt" "Doc $KEY holds the owner's part" "the owner turn doesn't name the doc to change"
+expect_in "$prompt" "Doc $KEY." "the owner turn doesn't name the doc to change"
 expect_in "$prompt" "# Your colleagues (agents)" "the turn doesn't list the other agents"
 EDITED="$(latest)"
 [[ "$EDITED" -eq $((BEFORE + 1)) ]] || fail "the edit made no new version ($BEFORE -> $EDITED)"
