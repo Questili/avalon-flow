@@ -1,4 +1,4 @@
-import type { Statement, StatementRow } from "./statementTable.ts";
+import { settleOrder, type Statement, type StatementRow } from "./statementTable.ts";
 
 /**
  * Same kind, currency and last four digits (and bank, when both name one) are one account, gaps
@@ -121,8 +121,6 @@ export const sameAccounts = <R extends AccountRead>(
 type Moved = Pick<StatementRow, "direction" | "amountMinor" | "balanceMinor">;
 const signed = (kind: Statement["kind"], row: Moved) =>
   (row.direction === "credit") === (kind === "account") ? row.amountMinor : -row.amountMinor;
-const byRow = (a: StatementRow, b: StatementRow) =>
-  a.date === b.date ? a.index - b.index : a.date < b.date ? -1 : 1;
 
 /**
  * A statement's opening balance: printed, else its first row's balance before that row moved it.
@@ -146,4 +144,24 @@ export const periodOf = (statement: Pick<Statement, "from" | "to" | "rows">) => 
   return starts < ends ? { from: starts, on: ends } : { from: ends, on: starts };
 };
 
-export const firstRowOf = (statement: Pick<Statement, "rows">) => statement.rows.toSorted(byRow)[0];
+/** As in confirmedCoverage: only older reads without a proved step need the date fallback. */
+export const chronologicalRows = <R extends Moved & Pick<StatementRow, "date" | "index">>(
+  statement: Pick<Statement, "kind" | "openingMinor" | "closingMinor" | "balanceStep"> & {
+    readonly rows: ReadonlyArray<R>;
+  },
+) => {
+  const { rows } = statement;
+  if (rows.length < 2 || statement.balanceStep === 1) return rows;
+  if (statement.balanceStep === -1) return rows.toReversed();
+  const first = rows[0]!.date;
+  const last = rows.at(-1)!.date;
+  if (first === last && rows.every((row) => row.date === first)) {
+    const order = settleOrder(rows, statement);
+    if (order.problem !== undefined) return null;
+    return order.reversed ? rows.toReversed() : rows;
+  }
+  const step = first > last ? -1 : 1;
+  return rows.toSorted((a, b) =>
+    a.date === b.date ? step * (a.index - b.index) : a.date < b.date ? -1 : 1,
+  );
+};

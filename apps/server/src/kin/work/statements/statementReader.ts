@@ -63,6 +63,7 @@ const StatementOut = Schema.Struct({
   to: Schema.NullOr(Day),
   openingMinor: Schema.NullOr(Minor),
   closingMinor: Schema.NullOr(Minor),
+  balanceStep: Schema.optionalKey(Schema.Literals([1, -1])),
   rows: Schema.Array(
     Schema.Struct({
       index: Schema.Int.check(Schema.isGreaterThanOrEqualTo(0)),
@@ -100,6 +101,7 @@ const {
   currency: _currency,
   currencyChoice: _choice,
   dateOrder: _order,
+  balanceStep: _step,
   ...factFields
 } = StatementOut.fields;
 const Outcome = Schema.Union([

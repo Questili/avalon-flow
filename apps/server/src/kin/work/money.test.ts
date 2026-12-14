@@ -9638,6 +9638,44 @@ describe("money answers", () => {
           through: "2026-12-06",
           known: [["Account ••1234", "2026-10-01", "2026-12-06"]],
         });
+        // A newest-first file reverses the order *within* each day too. The October closing
+        // must chain to November's opening, and the very last debit sets the cash figure.
+        yield* sql`DELETE FROM kin_bank_statements`;
+        yield* csv("st_oct", null, [
+          ["2026-10-31", "debit", 250_00, 48_900_00],
+          ["2026-10-31", "credit", 200_00, 49_150_00],
+          ...october.slice(0, 2).toReversed(),
+        ]);
+        yield* csv("st_nov", "1234", [
+          ["2026-11-30", "debit", 20_00, 48_760_00],
+          ["2026-11-30", "debit", 20_00, 48_780_00],
+          ["2026-11-01", "debit", 50_00, 48_800_00],
+          ["2026-11-01", "debit", 50_00, 48_850_00],
+        ]);
+        const newestFirst = yield* seen;
+        assert.deepStrictEqual(newestFirst.known, [["Account ••1234", "2026-10-01", "2026-11-30"]]);
+        assert.deepStrictEqual(newestFirst.accounts, [
+          ["Account ••1234", "₹48,760.00", "2026-11-30"],
+        ]);
+        // Even a file covering just one day can prove its order with signed movements.
+        yield* sql`DELETE FROM kin_bank_statements`;
+        yield* csv("st_oct", null, october);
+        yield* csv("st_nov", "1234", [
+          ["2026-11-01", "debit", 40_00, 48_760_00],
+          ["2026-11-01", "debit", 100_00, 48_800_00],
+        ]);
+        const oneDay = yield* seen;
+        assert.deepStrictEqual(oneDay.known, [["Account ••1234", "2026-10-01", "2026-11-01"]]);
+        assert.deepStrictEqual(oneDay.accounts, [["Account ••1234", "₹48,760.00", "2026-11-01"]]);
+        // A previously confirmed file can cover the day without proving which balance closed it.
+        yield* sql`DELETE FROM kin_bank_statements`;
+        yield* csv("st_day", "1234", [
+          ["2026-12-05", "credit", 10_00, 110_00],
+          ["2026-12-05", "debit", 10_00, 100_00],
+        ]);
+        const ambiguous = yield* cashPosition(orgId, now);
+        assert.isFalse(ambiguous.known);
+        assert.strictEqual(ambiguous.bank.through, "2026-12-05");
         // October and December without November: one account with a gap, seen to October's end.
         yield* sql`DELETE FROM kin_bank_statements`;
         yield* csv("st_oct", "1234", october);
