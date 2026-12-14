@@ -26,6 +26,7 @@ import { evaluateBoolean } from "./values.ts";
 import { ownerZone } from "../../work/recordRows.ts";
 import { runDay } from "./dates.ts";
 import { simulate } from "./preview.ts";
+import { resolveAssignees } from "./assignee.ts";
 
 const stale = invalid("The workflow changed. Read it again before continuing.");
 const edit = Schema.Struct({
@@ -85,7 +86,7 @@ export const propose = Effect.fn("SpaceProcesses.propose")(function* (
   )
     return yield* invalid("Choose one workflow change.");
   if (input.preview !== undefined) {
-    const def = yield* checked(input.preview);
+    const def = yield* resolveAssignees(orgId, yield* checked(input.preview));
     yield* validateInputs(orgId, def);
     const day =
       def.start.when === "date"
@@ -130,7 +131,9 @@ export const propose = Effect.fn("SpaceProcesses.propose")(function* (
     if (!old) return yield* invalid("That version isn’t available.");
     original = yield* decode(old.body);
   }
-  const def = yield* checked(original);
+  const parsed = yield* checked(original);
+  // A restored version keeps its stored people; one who has left gets nothing at run time.
+  const def = input.draft === undefined ? parsed : yield* resolveAssignees(orgId, parsed);
   yield* validateInputs(orgId, def);
   const summary = yield* workflowSummary(actor, def, "check");
   const id =

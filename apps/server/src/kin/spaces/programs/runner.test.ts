@@ -991,6 +991,130 @@ it.effect(
     ),
 );
 
+const forZoya = (ctx: Ctx, access = "member") =>
+  ctx.sql`INSERT INTO kin_people (person_id, org_id, handle, display_name, access, created_at)
+    VALUES ('zoya', ${ctx.orgId}, 'zoya', 'Invented Zoya', ${access}, ${at})`;
+const zoyaFollowUp: Process = {
+  ...followUp,
+  steps: [
+    { action: "createTask", with: { title: "Plan the kickoff call", assignee: "Invented Zoya" } },
+  ],
+};
+const workRows = (ctx: Ctx) =>
+  ctx.sql`SELECT title, team_shared, sensitive, owner_id, party_id, project_id, notes,
+    (SELECT count(*) FROM kin_record_links l WHERE l.org_id=r.org_id AND l.record_id=r.record_id) AS links
+    FROM kin_records r WHERE org_id=${ctx.orgId} AND register_id='work'`;
+
+it.effect("a won deal's task goes to the named teammate, who is told and sees only its title", () =>
+  run((ctx) =>
+    Effect.gen(function* () {
+      const { open, move } = yield* sales(ctx);
+      yield* forZoya(ctx);
+      const { id } = yield* activated(ctx, zoyaFollowUp);
+      const [stored] = yield* ctx.sql<{ body: string }>`SELECT body FROM kin_process_versions
+        WHERE org_id = ${ctx.orgId} AND process_id = ${id}`;
+      assert.include(stored!.body, '"assignee":"zoya"');
+      assert.include(
+        (yield* cards(person(ctx)))[0]!.summary,
+        'Create a team task for "Invented Zoya"',
+      );
+      yield* move(yield* open(), "won");
+      yield* drain(ctx.orgId);
+      assert.deepStrictEqual(yield* workRows(ctx), [
+        {
+          title: "Plan the kickoff call",
+          team_shared: 1,
+          sensitive: 0,
+          owner_id: "zoya",
+          party_id: null,
+          project_id: null,
+          notes: "",
+          links: 0,
+        },
+      ]);
+      assert.strictEqual((yield* runs(ctx, id))[0]?.outcome, "Completed");
+      const told = yield* ctx.sql<{ body: string }>`SELECT body FROM kin_held_posts
+        WHERE org_id = ${ctx.orgId} AND person_id = 'zoya' AND kind LIKE 'kin-task-news:%'`;
+      assert.lengthOf(told, 1);
+      assert.notInclude(told[0]!.body, "confidential");
+    }),
+  ),
+);
+
+it.effect("a task for someone not in the company, or carrying record details, is refused", () =>
+  run((ctx) =>
+    Effect.gen(function* () {
+      yield* sales(ctx);
+      const unknown = yield* Effect.flip(
+        propose(actor(ctx), "nobody", {
+          draft: {
+            ...followUp,
+            steps: [{ action: "createTask", with: { title: "Plan", assignee: "Invented Nobody" } }],
+          },
+        }),
+      );
+      if (!isChatError(unknown)) return assert.fail("Expected a refusal");
+      assert.match(unknown.message, /^No one called Invented Nobody is in the company\./);
+      yield* forZoya(ctx);
+      const copied = yield* Effect.flip(
+        propose(actor(ctx), "copied", {
+          draft: {
+            name: "Invented copy",
+            start: { when: "created", list: "work" },
+            steps: [
+              {
+                action: "createTask",
+                with: { title: { field: "title" }, assignee: "Invented Zoya" },
+              },
+            ],
+          },
+        }),
+      );
+      if (!isChatError(copied)) return assert.fail("Expected a refusal");
+      assert.strictEqual(
+        copied.message,
+        "A task for someone else takes a plain title and notes, so it passes on nothing from the record.",
+      );
+      assert.lengthOf(yield* cards(person(ctx)), 0);
+    }),
+  ),
+);
+
+it.effect("a task meant for a teammate who has left goes to the maker, and the run says so", () =>
+  run((ctx) =>
+    Effect.gen(function* () {
+      const { open, move } = yield* sales(ctx);
+      yield* forZoya(ctx);
+      const won = yield* activated(ctx, zoyaFollowUp);
+      const button = yield* activated(ctx, {
+        name: "Invented two tasks",
+        start: { when: "button" },
+        steps: [
+          zoyaFollowUp.steps[0]!,
+          { action: "createTask", with: { title: "Invented second task" } },
+        ],
+      });
+      yield* ctx.sql`UPDATE kin_people SET removed_at = 1 WHERE person_id = 'zoya'`;
+      yield* move(yield* open(), "won");
+      yield* act(ctx, button.id, button.rev, "run", "go");
+      yield* drain(ctx.orgId);
+      const left = "The person this task was for has left the company, so it went to you.";
+      assert.strictEqual((yield* runs(ctx, won.id))[0]?.outcome, left);
+      assert.strictEqual((yield* runs(ctx, button.id))[0]?.outcome, "Completed. " + left);
+      const owners = yield* ctx.sql<{ owner: string }>`SELECT owner_id AS owner FROM kin_records
+        WHERE org_id = ${ctx.orgId} AND register_id = 'work'`;
+      assert.deepStrictEqual(
+        owners.map((row) => row.owner),
+        [ctx.personId, ctx.personId, ctx.personId],
+      );
+      assert.include(
+        (yield* cards(person(ctx))).find((card) => card.id === won.id)!.summary,
+        'for "the maker, as that person has left"',
+      );
+    }),
+  ),
+);
+
 const recordFlow: Process = {
   name: "Check this task",
   start: { when: "recordButton", list: "work" },

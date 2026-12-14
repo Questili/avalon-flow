@@ -152,8 +152,8 @@ function action(
   switch (kind) {
     case "createTask":
       return {
-        text: `Create a team task titled ${arg("title")}${args.notes === undefined ? "" : `, with notes ${arg("notes")}`}`,
-        used: new Set(["title", "notes"]),
+        text: `Create a team task${args.assignee === undefined ? "" : ` for ${arg("assignee")}`} titled ${arg("title")}${args.notes === undefined ? "" : `, with notes ${arg("notes")}`}`,
+        used: new Set(["title", "notes", "assignee"]),
       };
     case "createEntry": {
       const list = args.list;

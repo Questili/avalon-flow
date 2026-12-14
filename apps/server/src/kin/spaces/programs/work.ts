@@ -15,7 +15,8 @@ import type { OperationCaller } from "../../operations/Operations.ts";
 import { isOwnerLevelSql } from "../../people/KinAccess.ts";
 import { sectionOnFor } from "../../shell/KinShell.ts";
 import { KinRecords, type Writer } from "../../work/KinRecords.ts";
-import { dueMillis } from "../../work/ownerWork.ts";
+import { dueMillis, tellMoved } from "../../work/ownerWork.ts";
+import { personNamed } from "../../people/personNamed.ts";
 import { type RecordRow } from "../../work/recordRows.ts";
 import { isFieldDate, listDef, typedText, type ListDef } from "../../work/registers.ts";
 import { KIN_OWNER_LEVEL, teamLists } from "../../work/teamView.ts";
@@ -224,11 +225,16 @@ const stepOf = (input: WorkInput) => {
   return { writer, caller, originKey: `process:${token}` };
 };
 
+const LEFT = "The person this task was for has left the company, so it went to you.";
 const createTask = Effect.fn("ProcessWork.createTask")(function* (input: WorkInput) {
   const { values } = input.effect;
-  yield* only(values, ["title", "notes"]);
+  yield* only(values, ["title", "notes", "assignee"]);
   const title = yield* required(values, "title", TITLE_MAX);
   const notes = yield* optional(values, "notes", NOTES_MAX);
+  const meant = typeof values.assignee === "string" ? values.assignee : undefined;
+  // The draft's rule again: anyone still in the company. Otherwise the maker keeps it.
+  const found = meant === undefined ? undefined : yield* personNamed(input.orgId, meant);
+  const holder = found?._tag === "found" ? found.item.id : input.personId;
   const { writer, caller, originKey } = stepOf(input);
   const ops = yield* Operations.resolve();
   const outcome = yield* ops.run(OPERATION_REGISTRY["record.add"].name, caller, {
@@ -240,7 +246,7 @@ const createTask = Effect.fn("ProcessWork.createTask")(function* (input: WorkInp
         originKey,
         list: "work",
         title,
-        owner: { _tag: "person", personId: input.personId },
+        owner: { _tag: "person", personId: holder },
         ...(notes === undefined || notes === "" ? {} : { notes }),
       });
       if (row.registerId !== "work" || row.sensitive !== 0)
@@ -248,7 +254,18 @@ const createTask = Effect.fn("ProcessWork.createTask")(function* (input: WorkInp
       return row.key;
     }),
   });
-  return outcome.value;
+  if (holder !== input.personId) {
+    const made = yield* (yield* KinRecords).get(input.orgId, outcome.value);
+    yield* tellMoved(
+      { _tag: "person", orgId: input.orgId, personId: input.personId },
+      undefined,
+      made,
+    );
+  }
+  return {
+    value: outcome.value,
+    ...(meant !== undefined && holder === input.personId ? { note: LEFT } : {}),
+  };
 });
 
 const createEntry = Effect.fn("ProcessWork.createEntry")(function* (input: WorkInput) {
@@ -386,7 +403,7 @@ const isRefused = Schema.is(ProcessWorkRefused);
 /**
  * A process step's work through the same guarded writers an agent's tools use: as the company's
  * Chief of staff for the process's owner, with no turn of its own, on ordinary team work only.
- * Returns the entry's key. `requestApproval` and `sendMessage` are not work and are refused here.
+ * Returns the entry's key, and a note when a task's assignee has left. `requestApproval` and `sendMessage` are not work and are refused here.
  */
 export const runWork = Effect.fn("ProcessWork.run")(function* (input: WorkInput) {
   if (!TOKEN.test(input.token)) return yield* refuse("input", "The step's token isn't usable.");
@@ -395,17 +412,17 @@ export const runWork = Effect.fn("ProcessWork.run")(function* (input: WorkInput)
       case "createTask":
         return createTask(input);
       case "createEntry":
-        return createEntry(input);
+        return Effect.map(createEntry(input), (value) => ({ value }));
       case "updateRecord":
-        return updateRecord(input);
+        return Effect.map(updateRecord(input), (value) => ({ value }));
       case "linkRecords":
-        return linkRecords(input);
+        return Effect.map(linkRecords(input), (value) => ({ value }));
       case "requestApproval":
       case "sendMessage":
         return Effect.fail(refuse("scope", "That step isn't work on an entry."));
     }
   })();
-  const value: Value = yield* run.pipe(
+  const done: { readonly value: Value; readonly note?: string } = yield* run.pipe(
     Effect.mapError((error) =>
       isRefused(error)
         ? error
@@ -417,5 +434,5 @@ export const runWork = Effect.fn("ProcessWork.run")(function* (input: WorkInput)
           ),
     ),
   );
-  return value;
+  return done;
 });

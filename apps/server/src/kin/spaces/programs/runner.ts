@@ -52,6 +52,8 @@ interface Result {
   reviewRev?: number | null;
   figures?: readonly { label: string; value: string }[];
 }
+// No workflow can name a variable this way, so the note reaches the run's last outcome untouched.
+const NOTE = "@note";
 const act = Effect.fn("SpaceProcesses.step")(function* (orgId: KinOrgId, job: Job, now: number) {
   const actor = { orgId, personId: job.person_id, space: job.space_id, agentId: job.agent_id };
   yield* authorize(actor);
@@ -104,7 +106,12 @@ const act = Effect.fn("SpaceProcesses.step")(function* (orgId: KinOrgId, job: Jo
         })),
       catch: () => invalid("Check the figures."),
     });
-    return { status: "done", outcome: "Completed", figures } as const;
+    const note = decision.variables[NOTE];
+    return {
+      status: "done",
+      outcome: typeof note === "string" ? "Completed. " + note : "Completed",
+      figures,
+    } as const;
   }
   if (decision.kind === "wait")
     return {
@@ -145,10 +152,16 @@ const act = Effect.fn("SpaceProcesses.step")(function* (orgId: KinOrgId, job: Jo
       outcome: "Sent a private message",
     } as const;
   }
-  const key = yield* runWork({ ...actor, token, effect });
+  const { value: key, note } = yield* runWork({ ...actor, token, effect });
   // A Won rule ends with its sole write. A later reopen cannot cancel a completed task.
-  if (won) return { status: "done", outcome: "Completed" } as const;
-  return { status: "queued", next: now, checkpoint: next(key), outcome: "Saved " + key } as const;
+  if (won) return { status: "done", outcome: note ?? "Completed" } as const;
+  const saved = next(key);
+  return {
+    status: "queued",
+    next: now,
+    checkpoint: note ? { ...saved, variables: { ...saved.variables, [NOTE]: note } } : saved,
+    outcome: "Saved " + key + (note ? ". " + note : ""),
+  } as const;
 });
 
 const advance = Effect.fn("SpaceProcesses.advance")(function* (orgId: KinOrgId, now: number) {
