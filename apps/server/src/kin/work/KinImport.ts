@@ -227,6 +227,8 @@ export type CheckedClient =
   | { readonly distinctFrom?: string };
 
 export type RunOptions = {
+  /** CSV maps engine problems back to source rows before the report is truncated. */
+  readonly onProblem?: (problem: ImportProblem) => void;
   readonly progress?: Progress | undefined;
   /** Checked in the transaction that starts the run: who may import, from stored rows. */
   readonly guard?: Effect.Effect<void, KinChatError, SqlClient.SqlClient> | undefined;
@@ -399,7 +401,9 @@ const make = Effect.gen(function* () {
     ) => {
       if (kind in SECTION) counts[SECTION[kind as Kind]].problems += 1;
       if (kind === "file") fileProblems += 1;
-      if (problems.length < MAX_LISTED) problems.push({ line, kind, source, reason });
+      const issue = { line, kind, source, reason };
+      options.onProblem?.(issue);
+      if (problems.length < MAX_LISTED) problems.push(issue);
       else more += 1;
       return undefined;
     };

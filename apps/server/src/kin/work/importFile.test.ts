@@ -250,6 +250,11 @@ describe("proposing columns", () => {
       ["1,234", { amount: "1234", currency: undefined }],
       ["12,5", { amount: "12.5", currency: undefined }],
       ["$900", { amount: "900", currency: undefined }],
+      ["USD 1,000", { amount: "1000", currency: "USD" }],
+      ["USD 12,500", { amount: "12500", currency: "USD" }],
+      ["INR 50,000", { amount: "50000", currency: "INR" }],
+      ["JPY 1,000", { amount: "1000", currency: "JPY" }],
+      ["KWD 12.500", { amount: "12.500", currency: "KWD" }],
       ["about ten", undefined],
     ];
     for (const [cell, read] of money)
@@ -373,23 +378,219 @@ describe("bringing a file in", () => {
       }).pipe(Effect.provide(layer)),
   );
 
-  const amounts = (rows: ReadonlyArray<string>) => ({
+  const dealRows = (rows: ReadonlyArray<string>) => ({
     orgId,
-    file: fileOf(
-      "Company;Deal;Stage;Amount;Currency\n" +
-        rows.map((row, i) => `Invented Horizon;Order ${i + 1};in-talks;${row}\n`).join(""),
-    ),
+    file: fileOf("Company;Deal;Stage;Amount;Currency;Other\n" + rows.join("\n") + "\n"),
     mapping: {
-      columns: ["client.name", "deal.title", "deal.stage", "deal.value", "deal.currency"] as const,
+      columns: [
+        "client.name",
+        "deal.title",
+        "deal.stage",
+        "deal.value",
+        "deal.currency",
+        "deal.value",
+      ] as const,
       currency: "KWD",
     },
   });
+  const amounts = (rows: ReadonlyArray<string>) =>
+    dealRows(rows.map((row, i) => `Invented Horizon;Order ${i + 1};in-talks;${row}`));
   const importedAmounts = Effect.gen(function* () {
     const sql = yield* SqlClient.SqlClient;
     return yield* sql`SELECT title, json_extract(fields_json, '$.value.currency') AS currency,
       json_extract(fields_json, '$.value.minor') AS minor FROM kin_records
       WHERE org_id = ${orgId} AND register_id = 'deals' ORDER BY title`;
   });
+
+  const unusedRows = [
+    { why: "no client", row: ";Ghost;in-talks", decisions: {} },
+    { why: "skipped client", row: "Skip;Ghost;in-talks", decisions: { clients: { r2: "skip" } } },
+    { why: "skipped stage", row: "Skip;Ghost;later", decisions: { stages: { later: "skip" } } },
+    { why: "discarded duplicate", row: "Acme;Real;in-talks", decisions: {}, duplicate: true },
+    { why: "no deal", row: "Skip;;in-talks", decisions: {} },
+  ] as const;
+
+  it.effect.each(unusedRows)("does not ask about an unused amount ($why)", (unused) =>
+    Effect.gen(function* () {
+      yield* seed;
+      const rows = [`${unused.row};12,500;KWD`, "Acme;Real;in-talks;500;USD"];
+      if ("duplicate" in unused) rows.reverse();
+      const input = { ...dealRows(rows), decisions: unused.decisions };
+      const check = yield* ImportFile.check([rhea], input);
+      assert.isTrue(check.ready);
+      assert.isNotTrue(check.asks.decimalMark);
+      assert.isUndefined(check.asks.amountExamples);
+      assert.strictEqual(check.will.deals, 1);
+      const done = yield* ImportFile.apply([rhea], { ...input, ...reviewed(check) });
+      assert.deepStrictEqual(done.leftOut, check.leftOut);
+      assert.deepStrictEqual(yield* importedAmounts, [
+        { title: "Real", currency: "USD", minor: 50_000 },
+      ]);
+    }).pipe(Effect.provide(layer)),
+  );
+
+  it.effect.each([
+    ...unusedRows,
+    { why: "excess precision", row: "Skip;Ghost;in-talks", decisions: {}, value: "1.234,567;USD" },
+  ] as const)("still uses the column evidence of an unused amount ($why)", (unused) =>
+    Effect.gen(function* () {
+      yield* seed;
+      const value = "value" in unused ? unused.value : "1.234,50;EUR";
+      const rows = [`${unused.row};${value}`, "Acme;Real;in-talks;12,500;USD"];
+      if ("duplicate" in unused) rows.reverse();
+      const input = { ...dealRows(rows), decisions: unused.decisions };
+      const check = yield* ImportFile.check([rhea], input);
+      assert.isTrue(check.ready);
+      assert.isNotTrue(check.asks.decimalMark);
+      assert.strictEqual(check.will.deals, 0);
+      const line = "duplicate" in unused ? 2 : 3;
+      assert.include(check.leftOut.find((one) => one.line === line)?.reason ?? "", "12,500");
+      const done = yield* ImportFile.apply([rhea], { ...input, ...reviewed(check) });
+      assert.deepStrictEqual(done.leftOut, check.leftOut);
+      assert.deepStrictEqual(yield* importedAmounts, []);
+    }).pipe(Effect.provide(layer)),
+  );
+
+  it.effect("only asks about deals the import engine would create", () =>
+    Effect.gen(function* () {
+      yield* seed;
+      const original = dealRows(["Acme;Existing;in-talks;500;USD"]);
+      const first = yield* ImportFile.check([rhea], original);
+      yield* ImportFile.apply([rhea], { ...original, ...reviewed(first) });
+      const blocked = "Acme;Existing;in-talks;12,500;KWD";
+      const real = "Acme;Real;in-talks;10,500;KWD";
+      const input = dealRows([blocked, real]);
+      const check = yield* ImportFile.check([rhea], input);
+      assert.deepStrictEqual(
+        check.asks.amountExamples?.map(({ line }) => line),
+        [3],
+      );
+      assert.strictEqual(check.will.deals, 1);
+      const answered = { ...input, mapping: { ...input.mapping, decimalMark: "," as const } };
+      const checked = yield* ImportFile.check([rhea], answered);
+      const done = yield* ImportFile.apply([rhea], { ...answered, ...reviewed(checked) });
+      assert.deepStrictEqual(done.leftOut, checked.leftOut);
+      assert.strictEqual(done.added.deals, 1);
+      for (const retry of [input, dealRows([blocked])]) {
+        const preview = yield* ImportFile.check([rhea], retry);
+        assert.isTrue(preview.ready);
+        assert.isUndefined(preview.asks.amountExamples);
+        const applied = yield* ImportFile.apply([rhea], { ...retry, ...reviewed(preview) });
+        assert.deepStrictEqual(applied.leftOut, preview.leftOut);
+        assert.strictEqual(applied.added.deals, 0);
+      }
+      assert.deepStrictEqual(yield* importedAmounts, [
+        { title: "Existing", currency: "USD", minor: 50_000 },
+        { title: "Real", currency: "KWD", minor: 10_500 },
+      ]);
+    }).pipe(Effect.provide(layer)),
+  );
+
+  it.effect("reports a skipped row once even if its contact is invalid", () =>
+    Effect.gen(function* () {
+      yield* seed;
+      const input = {
+        orgId,
+        file: fileOf(
+          "Company;Email;Deal;Stage;Amount\nSkip;bad;Ghost;in-talks;12,500\nAcme;;Real;in-talks;500\n",
+        ),
+        mapping: {
+          columns: [
+            "client.name",
+            "contact.email",
+            "deal.title",
+            "deal.stage",
+            "deal.value",
+          ] as const,
+          currency: "KWD",
+        },
+        decisions: { clients: { r2: "skip" as const } },
+      };
+      const check = yield* ImportFile.check([rhea], input);
+      assert.deepStrictEqual(check.leftOut, [{ line: 2, reason: "Left out, as you chose." }]);
+      const done = yield* ImportFile.apply([rhea], { ...input, ...reviewed(check) });
+      assert.deepStrictEqual(done.leftOut, check.leftOut);
+    }).pipe(Effect.provide(layer)),
+  );
+
+  it.effect("gives only the chosen reason for a skipped client in a mixed column", () =>
+    Effect.gen(function* () {
+      yield* seed;
+      const input = {
+        ...dealRows([
+          "Skip;Ghost;in-talks;1,000;USD",
+          "Acme;One;in-talks;1.25;USD",
+          "Acme;Two;in-talks;1,25;EUR",
+        ]),
+        decisions: { clients: { r2: "skip" as const } },
+      };
+      const check = yield* ImportFile.check([rhea], input);
+      assert.deepStrictEqual(check.leftOut, [{ line: 2, reason: "Left out, as you chose." }]);
+      const done = yield* ImportFile.apply([rhea], { ...input, ...reviewed(check) });
+      assert.deepStrictEqual(done.leftOut, check.leftOut);
+      assert.strictEqual(done.added.deals, 2);
+    }).pipe(Effect.provide(layer)),
+  );
+
+  it.effect.each([
+    {
+      rule: "both decimal marks after four whole digits",
+      rows: ["1234,500;KWD", "1,234.50;USD", "12,500;KWD"],
+      expected: [["KWD", 1_234_500], ["USD", 123_450], null],
+    },
+    {
+      rule: "a decimal comma versus yen and dollars",
+      rows: ["EUR 250,50;", "JPY 1,000;", "USD 12,500;"],
+      expected: [["EUR", 25_050], null, null],
+    },
+    {
+      rule: "a later decimal comma versus whole dollars",
+      rows: ["USD 1,000;", "USD 2,000;", "EUR 99,50;"],
+      expected: [null, null, ["EUR", 9_950]],
+    },
+    {
+      rule: "a decimal point versus yen",
+      rows: ["USD 250.50;", "JPY 1.000;"],
+      expected: [["USD", 25_050], null],
+    },
+    {
+      rule: "a leading zero proves a decimal comma",
+      rows: ["0,125;KWD", "12,500;KWD", "12,500;USD"],
+      expected: [["KWD", 125], ["KWD", 12_500], null],
+    },
+    {
+      rule: "leading zeros prove both decimal marks",
+      rows: ["0,125;KWD", "0.500;KWD", "1,000;USD", "12.500;KWD"],
+      expected: [["KWD", 125], ["KWD", 500], null, null],
+    },
+  ] as const)("leaves out conflicting amounts: $rule", ({ rows, expected }) =>
+    Effect.gen(function* () {
+      yield* seed;
+      const input = amounts(rows);
+      const check = yield* ImportFile.check([rhea], input);
+      assert.isTrue(check.ready);
+      assert.isNotTrue(check.asks.decimalMark);
+      assert.isUndefined(check.asks.amountExamples);
+      const saved = expected.flatMap((value, i) =>
+        value === null ? [] : [{ title: `Order ${i + 1}`, currency: value[0], minor: value[1] }],
+      );
+      assert.strictEqual(check.will.deals, saved.length);
+      assert.deepStrictEqual(
+        check.leftOut.map(({ line }) => line),
+        expected.flatMap((value, i) => (value === null ? [i + 2] : [])),
+      );
+      for (const { line, reason } of check.leftOut)
+        assert.include(reason, `“${rows[line! - 2]!.split(";")[0]}”`);
+      const chosen = yield* ImportFile.check([rhea], {
+        ...input,
+        mapping: { ...input.mapping, decimalMark: "." },
+      });
+      assert.deepStrictEqual(chosen.leftOut, check.leftOut);
+      const done = yield* ImportFile.apply([rhea], { ...input, ...reviewed(check) });
+      assert.deepStrictEqual(done.leftOut, check.leftOut);
+      assert.deepStrictEqual(yield* importedAmounts, saved);
+    }).pipe(Effect.provide(layer)),
+  );
 
   it.effect.each([
     {
@@ -400,9 +601,10 @@ describe("bringing a file in", () => {
         "INR 50,000;",
         "JPY 1,000;",
         "KWD 12.500;",
-        "KWD 0.500;",
-        "0,125;",
-        "USD 0.500;",
+        // Leading zeros are decimal evidence, so keep them in their own source column.
+        ";;KWD 0.500",
+        ";;0,125",
+        ";;USD 0.500",
       ],
       expected: [
         ["USD", 100_000],
@@ -413,6 +615,42 @@ describe("bringing a file in", () => {
         ["KWD", 500],
         ["KWD", 125],
         ["USD", 50],
+      ],
+    },
+    {
+      rule: "space grouping before a decimal comma",
+      rows: ["1 234,500;KWD", "12,500;KWD"],
+      expected: [
+        ["KWD", 1_234_500],
+        ["KWD", 12_500],
+      ],
+    },
+    {
+      rule: "apostrophe grouping before a decimal comma",
+      rows: ["1'234,500;KWD", "12,500;KWD"],
+      expected: [
+        ["KWD", 1_234_500],
+        ["KWD", 12_500],
+      ],
+    },
+    {
+      rule: "Indian, western and apostrophe grouping",
+      rows: ["1,23,456;INR", "1,23,456.78;INR", "1,000,000;USD", "CHF 1'234.50;"],
+      expected: [
+        ["INR", 12_345_600],
+        ["INR", 12_345_678],
+        ["USD", 100_000_000],
+        ["CHF", 123_450],
+      ],
+    },
+    {
+      rule: "a grouping point consistent with a decimal comma",
+      rows: ["EUR 250,50;", "EUR 1.000;", "1.000.000;EUR", "EUR 1 234,50;"],
+      expected: [
+        ["EUR", 25_050],
+        ["EUR", 100_000],
+        ["EUR", 100_000_000],
+        ["EUR", 123_450],
       ],
     },
     {
@@ -457,6 +695,7 @@ describe("bringing a file in", () => {
       const input = amounts(rows);
       const check = yield* ImportFile.check([rhea], input);
       assert.isTrue(check.ready);
+      assert.isNotTrue(check.asks.decimalMark);
       assert.isUndefined(check.asks.amountExamples);
       const done = yield* ImportFile.apply([rhea], { ...input, ...reviewed(check) });
       assert.deepStrictEqual(done.leftOut, []);
@@ -483,6 +722,7 @@ describe("bringing a file in", () => {
       ]);
       const check = yield* ImportFile.check([rhea], input);
       assert.isTrue(check.ready);
+      assert.isNotTrue(check.asks.decimalMark);
       assert.isUndefined(check.asks.amountExamples);
       assert.strictEqual(check.will.deals, 3);
       assert.deepStrictEqual(
@@ -558,7 +798,7 @@ describe("bringing a file in", () => {
     (decimalMark) =>
       Effect.gen(function* () {
         yield* seed;
-        const input = amounts(["12,500;KWD", "JPY 1,000;", "KWD 12.500;", "0,125;"]);
+        const input = amounts(["12,500;KWD", "JPY 1,000;", "KWD 12.500;", ";;0,125"]);
         const check = yield* ImportFile.check([rhea], input);
         assert.isFalse(check.ready);
         assert.isTrue(check.asks.decimalMark);

@@ -46,7 +46,7 @@ import { DEALS_OFF } from "../shell/sections.ts";
 import { companyMoneyState } from "./companyProfile.ts";
 import { contactAll } from "./contactDetails.ts";
 import { stagesOf } from "./dealStages.ts";
-import { type CheckedClient, type ImportReport, KinImport } from "./KinImport.ts";
+import { type CheckedClient, type ImportProblem, KinImport } from "./KinImport.ts";
 import { beating } from "./importUndo.ts";
 import { heldImportFile, holdImportFile, releaseImportFile } from "./importUploads.ts";
 import { clientFamily } from "./KinRecords.ts";
@@ -410,20 +410,24 @@ const moneyReadings = (raw: string) => {
       currency = named;
       text = text.replace(symbol, "");
     }
-  text = text.replace(/[$¥\s  ']/g, "");
+  text = text.replace(/[$¥]/g, "").trim();
+  const mark = /^[1-9]\d{0,2}([.,])\d{3}$/.exec(text)?.[1];
+  if (mark === "." || mark === ",")
+    return { currency, mark, decimal: text.replace(",", "."), grouped: text.replace(mark, "") };
+
+  text = text.replace(/[\s']/g, "");
   if (!/^\d[\d.,]*$/.test(text)) return undefined;
   const dot = amountReading(text, ".");
   const comma = amountReading(text, ",");
   if (dot === undefined && comma === undefined) return undefined;
-  // A single mark before three digits never sets the convention for other rows.
-  const evidence: DecimalMark | undefined =
-    dot === comma || /^\d+[.,]\d{3}$/.test(text) ? undefined : dot === undefined ? "," : ".";
-  return { currency, dot, comma, evidence };
+  if (dot === comma) return { currency, amount: dot };
+  // Removing a space or apostrophe can make a decimal look like a grouping mark too.
+  if (dot !== undefined && (comma === undefined || dot.includes(".")))
+    return { currency, amount: dot, evidence: "." as const };
+  return { currency, amount: comma, evidence: "," as const };
 };
 
-type MoneyOptions = Pick<KinImportMapping, "currency" | "decimalMark"> & {
-  readonly onAmbiguous?: (dot: string, comma: string) => void;
-};
+type MoneyOptions = Pick<KinImportMapping, "currency" | "decimalMark">;
 
 const readMoney = (
   readings: ReturnType<typeof moneyReadings>,
@@ -431,32 +435,27 @@ const readMoney = (
   options: MoneyOptions,
 ) => {
   if (!readings) return undefined;
-  const { dot, comma } = readings;
   const currency = readings.currency ?? options.currency;
-  // Grouping never starts with zero, so 0.500 and 0,500 already have just one reading.
-  if (dot === undefined || comma === undefined || dot === comma)
-    return { amount: (dot ?? comma)!, currency };
-  const decimalPoint = dot.includes(".");
-  const grouped = decimalPoint ? comma : dot;
+  if (!readings.mark) return { amount: readings.amount, currency };
+  const { mark, decimal, grouped } = readings;
+  if (column === "mixed") return "conflict" as const;
   if (!currency) return { amount: grouped, currency };
-  if (column === "mixed") return "mixed" as const;
-  if (column) return { amount: column === "." ? dot : comma, currency };
-  if (kinCurrency(currency).decimals !== 3) return { amount: grouped, currency };
-  if (decimalPoint) return { amount: dot, currency };
-  const a = parseAmount(dot, currency);
-  const b = parseAmount(comma, currency);
-  if ("error" in a || "error" in b) {
-    if ("error" in a && "error" in b) return undefined;
-    return { amount: "error" in a ? comma : dot, currency };
+  if (kinCurrency(currency).decimals !== 3) {
+    if (column === mark) return "conflict" as const;
+    return { amount: grouped, currency };
   }
-  options.onAmbiguous?.(formatMoney(a.money), formatMoney(b.money));
-  if (!options.decimalMark) return undefined;
-  return { amount: options.decimalMark === "." ? dot : comma, currency };
+  if (column) return { amount: column === mark ? decimal : grouped, currency };
+  if (mark === ".") return { amount: decimal, currency };
+  const amount =
+    options.decimalMark === "." ? grouped : options.decimalMark === "," ? decimal : undefined;
+  return { amount, currency, choice: { dot: grouped, comma: decimal, currency } };
 };
 
 export const parseMoneyCell = (raw: string, options: MoneyOptions = {}) => {
   const result = readMoney(moneyReadings(raw), undefined, options);
-  return result === "mixed" ? undefined : result;
+  return result === "conflict" || result?.amount === undefined
+    ? undefined
+    : { amount: result.amount, currency: result.currency };
 };
 
 const DATE = /^(\d{1,4})[/.-](\d{1,2})[/.-](\d{1,4})(?:[ T].*)?$/;
@@ -598,7 +597,14 @@ type Row = {
   readonly phones: ReadonlyArray<string>;
   readonly deal: string;
   readonly stage: string;
-  readonly value: string;
+  readonly price:
+    | {
+        readonly column: number;
+        readonly value: string;
+        readonly currency: string | undefined;
+        readonly readings: ReturnType<typeof moneyReadings>;
+      }
+    | undefined;
   readonly expected: string;
   readonly owner: string;
 };
@@ -642,8 +648,15 @@ const groupBy = <T>(items: ReadonlyArray<T>, keysOf: (item: T) => ReadonlyArray<
   return [...groups.values()];
 };
 
+type AmountExample = NonNullable<KinImportCheck["asks"]["amountExamples"]>[number];
+type AmountChoice = AmountExample & { readonly currency: string };
 type Resolved = {
-  readonly check: Omit<KinImportCheck, "batch" | "rows" | "columns" | "mapping" | "checked">;
+  readonly check: Omit<
+    KinImportCheck,
+    "batch" | "rows" | "columns" | "mapping" | "checked" | "leftOut" | "more"
+  >;
+  readonly amountChoices: ReadonlyMap<number, AmountChoice>;
+  readonly omissions: Map<number | null, string>;
   readonly lines: ReadonlyArray<string>;
   /** The file's line for each engine line, from 1; the header is the engine's line 1. */
   readonly lineOf: ReadonlyArray<number>;
@@ -726,11 +739,9 @@ const resolve = (
   today: string,
   dealsOn: boolean,
 ): Resolved | KinChatError => {
-  const leftOut: Array<KinImportLeftOut> = [];
-  let more = 0;
-  const leave = (line: number | null, reason: string) => {
-    if (leftOut.length < LISTED) leftOut.push({ line, reason });
-    else more += 1;
+  const omissions = new Map<number | null, string>();
+  const leave = (line: number, reason: string) => {
+    omissions.set(line, reason);
   };
   const columns = (target: KinImportTarget) =>
     mapping.columns.flatMap((one, index) => (one === target ? [index] : []));
@@ -764,7 +775,7 @@ const resolve = (
 
   const hasDeals = dealsOn && columns("deal.title").length > 0;
   const conventions = new Map<number, ColumnMark>();
-  const valued = [];
+  let needsCurrency = false;
   const rows: Array<Row> = [];
   for (const { line, cells: raw } of csv.rows) {
     const emails: Array<string> = [];
@@ -775,19 +786,26 @@ const resolve = (
           line,
           `${clip(one, 80)} isn't an email address, so it stays out; the rest of the row comes in.`,
         );
+    // Every parsed cell describes its column, even when its row or deal won't be used.
     const deal = read.deal(raw);
-    const column = read.valueColumns.find((index) => raw[index]?.trim());
-    const value = column === undefined ? "" : raw[column]!.trim();
-    if (hasDeals && deal && column !== undefined) {
-      const code = read.currency(raw).toUpperCase();
-      const currency = isCurrency(code) ? code : mapping.currency;
-      const readings = moneyReadings(value);
-      const mark = readings?.evidence;
-      if (mark) {
-        const prior = conventions.get(column);
-        conventions.set(column, prior && prior !== mark ? "mixed" : mark);
+    let price: Row["price"];
+    if (hasDeals) {
+      for (const column of read.valueColumns) {
+        const value = raw[column]?.trim();
+        if (!value) continue;
+        const readings = moneyReadings(value);
+        const mark = readings?.evidence;
+        if (mark) {
+          const prior = conventions.get(column);
+          conventions.set(column, prior && prior !== mark ? "mixed" : mark);
+        }
+        if (deal && !price) {
+          const code = read.currency(raw).toUpperCase();
+          const currency = isCurrency(code) ? code : mapping.currency;
+          price = { column, value, currency, readings };
+          if (readings && !readings.currency && !currency) needsCurrency = true;
+        }
       }
-      valued.push({ line, column, value, currency, readings });
     }
     rows.push({
       line,
@@ -807,36 +825,14 @@ const resolve = (
       phones: read.phones(raw).flatMap(splitPhones),
       deal,
       stage: read.stage(raw),
-      value,
+      price,
       expected: read.expected(raw),
       owner: read.owner(raw),
     });
   }
 
   // What Kin asks once for the whole file: a currency, and how amounts and days are written.
-  const prices = new Map<number, ReturnType<typeof readMoney>>();
-  const amountExamples: Array<NonNullable<KinImportCheck["asks"]["amountExamples"]>[number]> = [];
-  let needsCurrency = false;
-  for (const { line, column, value, currency, readings } of valued) {
-    let ambiguous = false;
-    const money = readMoney(readings, conventions.get(column), {
-      currency,
-      decimalMark: mapping.decimalMark,
-      onAmbiguous: (dot, comma) => {
-        ambiguous = true;
-        if (amountExamples.length < 3)
-          amountExamples.push({ line, source: clip(value, 80), dot, comma });
-      },
-    });
-    if (money === "mixed")
-      leave(
-        line,
-        `“${clip(value, 80)}” could mean two amounts. Use one decimal separator throughout the column.`,
-      );
-    else if (money !== undefined && money.currency === undefined) needsCurrency = true;
-    if (!ambiguous || money) prices.set(line, money);
-  }
-  const needsMark = mapping.decimalMark === undefined && amountExamples.length > 0;
+  const amountChoices = new Map<number, AmountChoice>();
   const days = hasDeals
     ? rows.filter((row) => row.deal !== "" && row.expected !== "").map((row) => row.expected)
     : [];
@@ -1201,8 +1197,6 @@ const resolve = (
           leave(first.line, DEALS_OFF);
         continue;
       }
-      const money = prices.get(first.line);
-      if (money === "mixed") continue;
       const known = stageFor(first.stage);
       const decided = decisions.stages?.[fold(first.stage)];
       const stage =
@@ -1227,19 +1221,38 @@ const resolve = (
         leave(first.line, "Left out, as you chose for its stage.");
         continue;
       }
-      if (prices.has(first.line) && money === undefined)
+      const fresh = !stored.dealOrigins.has(`import:${header.batch}:deal:${dealSource}`);
+      const price = fresh ? first.price : undefined;
+      const money =
+        price &&
+        readMoney(price.readings, conventions.get(price.column), {
+          currency: price.currency,
+          decimalMark: mapping.decimalMark,
+        });
+      if (money === "conflict") {
         leave(
           first.line,
-          `${clip(first.value, 40)} isn't an amount Avalon Flow can read, so the deal comes in without a value.`,
+          `“${clip(price!.value, 80)}” could mean two amounts. Use one decimal separator throughout the column.`,
         );
-      const currency = money?.currency;
+        continue;
+      }
+      if (price && money?.choice)
+        amountChoices.set(lines.length + 1, {
+          line: first.line,
+          source: clip(price.value, 80),
+          ...money.choice,
+        });
+      if (price && !money)
+        leave(
+          first.line,
+          `${clip(price.value, 40)} isn't an amount Avalon Flow can read, so the deal comes in without a value.`,
+        );
       const expected = first.expected === "" ? undefined : parseDayCell(first.expected, dateFormat);
       if (first.expected !== "" && expected === undefined && !needsDateFormat)
         leave(
           first.line,
           `${clip(first.expected, 40)} isn't a day Avalon Flow can read, so the deal comes in without an expected day.`,
         );
-      const fresh = !stored.dealOrigins.has(`import:${header.batch}:deal:${dealSource}`);
       if (fresh) {
         will.deals += 1;
         if (expected !== undefined && expected < today) datesPassed += 1;
@@ -1254,9 +1267,9 @@ const resolve = (
             client: source,
             title: clip(first.deal, 280),
             stage,
-            ...(money === undefined || currency === undefined
+            ...(money?.amount === undefined || money.currency === undefined
               ? {}
-              : { value: { amount: money.amount, currency } }),
+              : { value: { amount: money.amount, currency: money.currency } }),
             ...(expected === undefined ? {} : { expected }),
             ...(dealOwner === undefined || dealOwner === null ? {} : { owner: dealOwner }),
             ...(cameFrom === "" ? {} : { cameFrom: clip(cameFrom, 500) }),
@@ -1286,7 +1299,6 @@ const resolve = (
         currency: needsCurrency,
         dateFormat: needsDateFormat,
         dateExamples,
-        ...(amountExamples.length ? { decimalMark: needsMark, amountExamples } : {}),
       },
       will,
       matched,
@@ -1296,14 +1308,14 @@ const resolve = (
       companyStages: stored.stages,
       homeCurrency: stored.homeCurrency,
       ownersUnknown,
-      leftOut,
-      more,
       notImported: csv.headers.flatMap((header) =>
         isMailBasis(header) ? [{ header, reason: MAIL_BASIS }] : [],
       ),
-      ready: !needsCurrency && !needsMark && !needsDateFormat && undecided === 0,
+      ready: !needsCurrency && !needsDateFormat && undecided === 0,
     },
     lines,
+    amountChoices,
+    omissions,
     checkedClients,
     lineOf,
     datesPassed,
@@ -1354,11 +1366,50 @@ const fileOf = Effect.fn("KinImportFile.file")(function* (
 });
 
 const linesOf = (lines: ReadonlyArray<string>) => Stream.fromIterable(lines);
-const leftOutOf = (report: ImportReport, lineOf: ReadonlyArray<number>) =>
-  report.problems.map((problem) => ({
-    line: problem.line === null ? null : (lineOf[problem.line] ?? null),
-    reason: problem.reason,
-  }));
+const leftOutOf = (omissions: ReadonlyMap<number | null, string>) => {
+  const leftOut: Array<KinImportLeftOut> = [];
+  for (const [line, reason] of omissions) {
+    if (leftOut.length === LISTED) break;
+    leftOut.push({ line, reason });
+  }
+  return { leftOut, more: omissions.size - leftOut.length };
+};
+
+const recordProblem = (resolved: Resolved, problem: ImportProblem) => {
+  const line = problem.line === null ? null : (resolved.lineOf[problem.line] ?? null);
+  resolved.omissions.set(line, problem.reason);
+};
+
+const plan = Effect.fn("KinImportFile.plan")(function* (
+  orgId: KinOrgId,
+  personId: KinPersonId,
+  file: string,
+  resolved: Resolved,
+) {
+  const imports = yield* KinImport;
+  // Only the engine can reject a deal against existing records. Filter before taking three examples.
+  const rejected = new Set<number>();
+  const report = yield* imports.plan(orgId, personId, linesOf(resolved.lines), {
+    file,
+    checkedClients: resolved.checkedClients,
+    onProblem: (problem) => {
+      if (problem.line !== null && resolved.amountChoices.has(problem.line))
+        rejected.add(problem.line);
+      recordProblem(resolved, problem);
+    },
+  });
+  const amountExamples: Array<AmountExample> = [];
+  for (const [at, { line, source, dot, comma, currency }] of resolved.amountChoices) {
+    if (rejected.has(at)) continue;
+    const a = parseAmount(dot, currency);
+    const b = parseAmount(comma, currency);
+    if ("error" in a) return yield* a.error;
+    if ("error" in b) return yield* b.error;
+    amountExamples.push({ line, source, dot: formatMoney(a.money), comma: formatMoney(b.money) });
+    if (amountExamples.length === 3) break;
+  }
+  return { report, amountExamples };
+});
 
 const resolvedFor = Effect.fn("KinImportFile.resolved")(function* (
   orgId: KinOrgId,
@@ -1434,29 +1485,30 @@ export const check = Effect.fn("KinImportFile.check")(function* (
     upload,
     clientReview: input.mapping === undefined ? undefined : resolved.clientReview,
   };
-  if (input.mapping === undefined || !resolved.check.ready)
+  if (input.mapping === undefined || (!resolved.check.ready && resolved.amountChoices.size === 0))
     return {
       ...base,
       ...resolved.check,
+      ...leftOutOf(resolved.omissions),
       checked: input.mapping !== undefined,
     } satisfies KinImportCheck;
-  const imports = yield* KinImport;
-  const report = yield* imports.plan(input.orgId, personId, linesOf(resolved.lines), {
-    file: input.file.name,
-    checkedClients: resolved.checkedClients,
-  });
-  const leftOut = [...resolved.check.leftOut, ...leftOutOf(report, resolved.lineOf)];
+  const { report, amountExamples } = yield* plan(input.orgId, personId, input.file.name, resolved);
+  const needsMark = mapping.decimalMark === undefined && amountExamples.length > 0;
   return {
     ...base,
     ...resolved.check,
+    asks: {
+      ...resolved.check.asks,
+      ...(amountExamples.length ? { decimalMark: needsMark, amountExamples } : {}),
+    },
+    ready: resolved.check.ready && !needsMark,
     will: {
       prospects: report.prospects,
       clients: report.clients.create - report.prospects,
       contacts: report.contacts.create,
       deals: report.deals.create,
     },
-    leftOut: leftOut.slice(0, LISTED),
-    more: resolved.check.more + report.more + Math.max(0, leftOut.length - LISTED),
+    ...leftOutOf(resolved.omissions),
     checked: true,
   } satisfies KinImportCheck;
 });
@@ -1479,16 +1531,27 @@ export const apply = Effect.fn("KinImportFile.apply")(function* (
     input.decisions,
   );
   if (input.clientReview !== resolved.clientReview) return yield* CLIENTS_CHANGED;
-  if (!resolved.check.ready)
-    return yield* invalid("Some rows still need a decision. Decide them, then import.");
+  const undecided = invalid("Some rows still need a decision. Decide them, then import.");
+  if (!resolved.check.ready) return yield* undecided;
+  let accepted: Resolved = resolved;
+  if (!input.mapping.decimalMark && resolved.amountChoices.size > 0) {
+    const { amountExamples } = yield* plan(input.orgId, personId, input.file.name, resolved);
+    if (amountExamples.length > 0) return yield* undecided;
+    // A rejected deal may stop conflicting between plan and apply. Never write it without its amount.
+    accepted = {
+      ...resolved,
+      lines: resolved.lines.filter((_, i) => !resolved.amountChoices.has(i + 1)),
+      lineOf: resolved.lineOf.filter((_, i) => !resolved.amountChoices.has(i)),
+    };
+  }
   const imports = yield* KinImport;
-  const report = yield* imports.apply(input.orgId, personId, linesOf(resolved.lines), {
+  const report = yield* imports.apply(input.orgId, personId, linesOf(accepted.lines), {
     guard,
     file: input.file.name,
     checkedClients: resolved.checkedClients,
+    onProblem: (problem) => recordProblem(accepted, problem),
   });
   if (upload !== null) yield* releaseImportFile(upload);
-  const leftOut = [...resolved.check.leftOut, ...leftOutOf(report, resolved.lineOf)];
   return {
     batch,
     added: {
@@ -1499,8 +1562,7 @@ export const apply = Effect.fn("KinImportFile.apply")(function* (
     },
     matched: report.clients.matched,
     filled: report.filled,
-    leftOut: leftOut.slice(0, LISTED),
-    more: resolved.check.more + report.more + Math.max(0, leftOut.length - LISTED),
+    ...leftOutOf(resolved.omissions),
     noticed: {
       noNextStep: report.deals.create,
       datesPassed: Math.min(resolved.datesPassed, report.deals.create),
