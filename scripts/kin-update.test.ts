@@ -38,6 +38,8 @@ SERVER_STOPPED=0
 STOP_ATTEMPT=0
 FAIL_STOP=0
 STUCK_STOP=0
+STOP_STATE=inactive
+STOP_PID=0
 SERVER_MIGRATES=1
 SERVER_ANSWERS=1
 LITESTREAM_STATE=inactive
@@ -48,7 +50,9 @@ systemctl() {
   echo "systemctl $*" >>"$HOME/calls"
   case "$*" in
     *"-P ActiveState kin-litestream"*) echo "$LITESTREAM_STATE" ;;
-    *"-P ActiveState kin-server"*) if [ "$SERVER_STOPPED" = 1 ]; then echo inactive; else echo "$SERVER_STATE"; fi ;;
+    *"-P ActiveState kin-server"*) if [ "$SERVER_STOPPED" = 1 ]; then echo "$STOP_STATE"; else echo "$SERVER_STATE"; fi ;;
+    *"-P MainPID kin-server"*) if [ "$SERVER_STOPPED" = 1 ]; then echo "$STOP_PID"; else echo 123; fi ;;
+    *"-P LoadState kin-server"*) if [ -z "$OLD" ]; then echo not-found; else echo loaded; fi ;;
     *"stop kin-server"*)
       STOP_ATTEMPT=$((STOP_ATTEMPT+1))
       if [ "$FAIL_STOP" = "$STOP_ATTEMPT" ]; then return 1; fi
@@ -104,6 +108,8 @@ describe("kin update.sh", () => {
   it("backs up before migrating, switches to a healthy build, and prunes old builds and backups", () => {
     const { out, said } = onFakeHost(`
 NEW="$(build new 149)"
+install_units "$OLD"
+cp "$(dirname "$SCRIPT")/kin-server.service" "$NEW/ops/kin/host/"
 for n in 1 2 3; do build "older$n" 147 >/dev/null; command sleep 0.01; done
 mkdir -p "$BACKUP_DIR"
 for n in $(seq -w 1 12); do touch "$BACKUP_DIR/statev2-202601\${n}T000000Z-aaaaaaaaaaaa.sqlite"; done
@@ -114,6 +120,8 @@ echo "current $(basename "$(readlink "$CURRENT")")"
 echo "env $(grep '^KIN_BUILD_COMMIT=' "$ENV_FILE")"
 echo "env $(grep '^TMPDIR=' "$ENV_FILE" | sed "s|$HOME|~|")"
 echo "units $(ls "$UNIT_DIR" | tr '\\n' ' ')"
+grep '^SuccessExitStatus=' "$UNIT_DIR/kin-server.service"
+grep -E 'daemon-reload|restart kin-server' "$HOME/calls"
 echo "temp clean on $(grep -c 'enable --now kin-temp-clean.timer' "$HOME/calls")"
 printf 'T3CODE_PORT=3999\\nexport TMPDIR="/srv/kin tmp"\\n' >"$SERVICE_ENV"
 echo "host's own temp folder $(kin_tmpdir)"
@@ -130,6 +138,9 @@ echo "database at $(heads)"`);
       `env KIN_BUILD_COMMIT=${"b".repeat(40)}`,
       "env TMPDIR=~/.cache/kin-tmp",
       "units kin-backup.service kin-backup.timer kin-server.service kin-temp-clean.service kin-temp-clean.timer ",
+      "SuccessExitStatus=130 143",
+      "systemctl --user daemon-reload",
+      "systemctl --user restart kin-server",
       "temp clean on 1",
       "host's own temp folder /srv/kin tmp",
       "builds new old older3 ",
@@ -214,7 +225,7 @@ ls "$HOME/.t3/userdata" | grep -q 'restoring\\|failed-' && echo "leftovers"
 # Then the recovery the last line prints, once the disk has room again, typed into a fresh
 # login shell: no user-bus variables and none of this harness's functions.
 mkdir -p "$HOME/stubs"
-printf '#!/bin/sh\\necho "systemctl $* XDG_RUNTIME_DIR=\${XDG_RUNTIME_DIR:-unset} DBUS_SESSION_BUS_ADDRESS=\${DBUS_SESSION_BUS_ADDRESS:-unset}" >>"$HOME/calls"\\ncase "$*" in *"-P ActiveState kin-server"*) echo inactive ;; *"stop kin-litestream"*) touch "$HOME/litestream-stopped" ;; *"is-active --quiet kin-litestream"*) [ ! -f "$HOME/litestream-stopped" ] ;; esac\\n' >"$HOME/stubs/systemctl"
+printf '#!/bin/sh\\necho "systemctl $* XDG_RUNTIME_DIR=\${XDG_RUNTIME_DIR:-unset} DBUS_SESSION_BUS_ADDRESS=\${DBUS_SESSION_BUS_ADDRESS:-unset}" >>"$HOME/calls"\\ncase "$*" in *"-P ActiveState kin-server"*) echo inactive ;; *"-P MainPID kin-server"*) echo 0 ;; *"stop kin-litestream"*) touch "$HOME/litestream-stopped" ;; *"is-active --quiet kin-litestream"*) [ ! -f "$HOME/litestream-stopped" ] ;; esac\\n' >"$HOME/stubs/systemctl"
 printf '#!/bin/sh\\nif [ "$1" = -T ]; then exec python3 -c "import os, sys; os.replace(sys.argv[1], sys.argv[2])" "$2" "$3"; fi\\nexec /bin/mv "$@"\\n' >"$HOME/stubs/mv"
 chmod +x "$HOME/stubs/systemctl" "$HOME/stubs/mv"
 recover="$(tail -n1 "$HOME/said")"
@@ -587,6 +598,76 @@ echo "current $(basename "$(readlink "$CURRENT")")"`);
     expect(failedExplicit.out, failedExplicit.said).toEqual(["status 1"]);
   });
 
+  it("clears a failed stop with no main process before switching and on rollback", () => {
+    const { out, said } = onFakeHost(`
+NEW="$(build new 149)"
+STOP_STATE=failed
+SERVER_ANSWERS=0
+${deploy}
+grep -E '^systemctl --user (reset-failed|restart) kin-server$' "$HOME/calls"
+echo "current $(basename "$(readlink "$CURRENT")") at $(heads)"
+echo "migrated $(sqlite3 "$DB.failed-bbbbbbbbbbbb" "SELECT max(migration_id) FROM kin_sql_migrations;")"`);
+    expect(out, said).toEqual([
+      "status 1",
+      "systemctl --user reset-failed kin-server",
+      "systemctl --user restart kin-server",
+      "systemctl --user reset-failed kin-server",
+      "systemctl --user restart kin-server",
+      "current old at 148",
+      "migrated 149",
+    ]);
+    expect(said).toContain("rolled back to");
+  });
+
+  it.each([
+    { state: "failed", pid: 123 },
+    { state: "inactive", pid: 123 },
+    { state: "active", pid: 0 },
+  ])(
+    "refuses an unverified stop ($state, MainPID=$pid) and waits for the previous build",
+    ({ state, pid }) => {
+      const { out, said } = onFakeHost(`
+NEW="$(build new 149)"
+STOP_STATE=${state}
+STOP_PID=${pid}
+sqlite3() { if [ "$STOP_ATTEMPT" -gt 0 ]; then echo database >>"$HOME/calls"; fi; command sqlite3 "$@"; }
+curl() { echo probe >>"$HOME/calls"; [ "$(grep -c '^probe' "$HOME/calls")" -ge 2 ]; }
+${deploy}
+grep -E 'reset-failed|start kin-server|^probe|^database' "$HOME/calls"
+echo "current $(basename "$(readlink "$CURRENT")") at $(heads)"
+[ ! -e "$BACKUP_DIR" ] && echo "no backup"`);
+      expect(out, said).toEqual([
+        "status 1",
+        "systemctl --user start kin-server",
+        "probe",
+        "probe",
+        "current old at 148",
+        "no backup",
+      ]);
+      expect(said).toContain("could not verify kin-server stopped");
+      expect(said).toContain("The previous build is running and answering.");
+    },
+  );
+
+  it("installs the server unit on first install even when the stop reports a missing unit", () => {
+    const { out, said } = onFakeHost(`
+NEW="$(build new 149)"
+cp "$(dirname "$SCRIPT")/kin-server.service" "$NEW/ops/kin/host/"
+rm "$CURRENT"
+OLD=""
+SERVER_STOPPED=1
+FAIL_STOP=1
+${deploy}
+grep '^SuccessExitStatus=' "$UNIT_DIR/kin-server.service"
+grep -E 'daemon-reload|start kin-server' "$HOME/calls"`);
+    expect(out, said).toEqual([
+      "status 0",
+      "SuccessExitStatus=130 143",
+      "systemctl --user daemon-reload",
+      "systemctl --user restart kin-server",
+    ]);
+  });
+
   it.each(["FAIL_STOP", "STUCK_STOP"])(
     "protects both database copies when kin-server cannot stop (%s)",
     (fault) => {
@@ -598,14 +679,18 @@ ${fault}=${attempt}
 ${deploy}
 echo "current $(basename "$(readlink "$CURRENT")") at $(heads)"
 echo "backups $(ls "$BACKUP_DIR" 2>/dev/null | wc -l | tr -d ' ')"
+echo "starts $(grep -c '^systemctl --user start kin-server$' "$HOME/calls")"
 echo "restarts $(awk '/restart kin-server/ {n++} END {print n+0}' "$HOME/calls")"`);
         expect(out, said).toEqual([
           "status 1",
           attempt === 1 ? "current old at 148" : "current new at 149",
           `backups ${attempt - 1}`,
+          attempt === 1 ? "starts 1" : "starts 0",
           `restarts ${attempt - 1}`,
         ]);
         expect(said).toContain("could not verify kin-server stopped");
+        if (attempt === 1)
+          expect(said).toContain("Could not confirm the previous build is running");
       }
     },
   );

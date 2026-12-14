@@ -65,6 +65,8 @@ import type { PendingUploadOwner } from "../../assets/AttachmentUpload.ts";
 import { resolveAttachmentPath } from "../../attachmentStore.ts";
 import * as ServerConfig from "../../config.ts";
 import { KinAttachmentStore } from "../chat/KinAttachmentStore.ts";
+import type { DuplicateBillPlan } from "../widgets/cardPlans.ts";
+import { KinChatService } from "../chat/KinChatServiceKey.ts";
 import { KinChatHub } from "../chat/KinChatHub.ts";
 import { KinChatRepository } from "../chat/KinChatRepository.ts";
 import { KinRefreshObserver } from "../chat/KinRefreshHub.ts";
@@ -96,7 +98,7 @@ import { billReader } from "./billReader.ts";
 import { KinRecords, type Writer } from "./KinRecords.ts";
 import { currencyDigits, dayIn, farAbove, largestIn } from "./money.ts";
 import { fold } from "./nameMatch.ts";
-import { asViewer, confirm, ownerOnly, theOwner } from "./ownerWork.ts";
+import { asViewer, confirm, ownerOnly, theOwner, update } from "./ownerWork.ts";
 import { payloadHashOf } from "../operations/ActionGateway.ts";
 import * as Operations from "../operations/Operations.ts";
 import { endOfDay, ownerZone, workFailure } from "./recordRows.ts";
@@ -2510,6 +2512,7 @@ const settleRead = Effect.fn("KinBills.settleRead")(function* (
     yield* sql`UPDATE kin_bill_reads SET state = 'duplicate', read_json = ${json},
         duplicate_of = ${twin}, problem = NULL, read_at = ${now}, record_id = NULL
       WHERE org_id = ${orgId} AND sha256 = ${row.sha256}`;
+    yield* offerDuplicate(orgId, row.sha256);
     return "duplicate" as const;
   }
   const made = yield* makeExpense(orgId, row, read, money, zone, "auto");
@@ -3634,6 +3637,21 @@ const savedExpense = Effect.fn("KinBills.savedExpense")(function* (orgId: KinOrg
   return { key: KinRecordKey.make(record!.key), rev: record!.rev };
 });
 
+const closeDuplicate = Effect.fn("KinBills.closeDuplicate")(function* (
+  orgId: KinOrgId,
+  hash: string,
+  text: string,
+) {
+  const chat = yield* Effect.serviceOption(KinChatService);
+  if (Option.isNone(chat)) return;
+  const sql = yield* SqlClient.SqlClient;
+  const asks = yield* sql<{ widgetId: KinWidgetId }>`SELECT widget_id AS "widgetId" FROM kin_asks
+    WHERE org_id = ${orgId} AND ending IS NULL AND json_extract(request_key, '$[0]') = 'kin'
+      AND EXISTS (SELECT 1 FROM json_each(about_json) WHERE value = ${`bill:${hash}`.toUpperCase()})`;
+  for (const { widgetId } of asks)
+    yield* chat.value.closeReplaced({ orgId, widgetId, outcome: { title: "Reviewed", text } });
+});
+
 /** Add anyway makes the duplicate's own suggestion, which can then be kept. */
 export const addAnyway = Effect.fn("KinBills.addAnyway")(function* (
   people: ReadonlyArray<PersonIdentity>,
@@ -3667,7 +3685,7 @@ export const addAnyway = Effect.fn("KinBills.addAnyway")(function* (
       if (row === undefined) return yield* notFound;
       if (row.state !== "duplicate" || row.recordId !== null || row.dismissedAt !== null)
         return yield* invalid("Only a bill that looks like a duplicate is added anyway.");
-      const { enteredBy, ...read } = storedReadOf(row.readJson);
+      const { enteredBy, ...read } = duplicateFigures(row);
       const requestHash = sha256(`${personId}:${clientRequestId}`);
       let made: string;
       if (enteredBy === undefined) {
@@ -3694,6 +3712,7 @@ export const addAnyway = Effect.fn("KinBills.addAnyway")(function* (
         WHERE org_id = ${orgId} AND sha256 = ${hash}`;
       const result = { expense: (yield* savedExpense(orgId, made)).key };
       yield* keepAnswer(orgId, personId, "addAnyway", clientRequestId, inputHash, result);
+      yield* closeDuplicate(orgId, hash, "The new bill was added in Review.");
       yield* refreshCard(orgId, row.batchId);
       return result;
     }).pipe((write) => governedKeep(person, orgId, keep, write)),
@@ -3755,6 +3774,7 @@ export const keepEntered = Effect.fn("KinBills.keepEntered")(function* (
         yield* sql`UPDATE kin_bill_reads SET state = 'duplicate', read_json = ${json},
             duplicate_of = ${twin}, problem = NULL, read_at = ${now}
           WHERE org_id = ${orgId} AND sha256 = ${hash}`;
+        yield* offerDuplicate(orgId, hash);
         result = { duplicateOf: (yield* savedExpense(orgId, twin)).key };
       } else {
         const made = yield* makeExpense(orgId, row, read, money, zone, {
@@ -3793,6 +3813,8 @@ export const dismiss = Effect.fn("KinBills.dismiss")(function* (
         return yield* invalid("Only a duplicate or an unread bill is dismissed; drop its expense.");
       yield* sql`UPDATE kin_bill_reads SET dismissed_at = ${yield* Clock.currentTimeMillis}
         WHERE org_id = ${input.orgId} AND sha256 = ${row.sha256}`;
+      if (row.state === "duplicate")
+        yield* closeDuplicate(input.orgId, row.sha256, "The new bill was dismissed in Review.");
       yield* refreshCard(input.orgId, row.batchId);
       return { dismissed: true };
     }),
@@ -3885,3 +3907,201 @@ export const answeredByHand = Effect.fn("KinBills.answeredByHand")(function* (
       Effect.provideService(KinChatHub, hub.value),
     );
 });
+
+export const duplicateDecision = ({ keep, suggested }: DuplicateBillPlan) => {
+  switch (keep) {
+    case "existing":
+      return {
+        button: suggested ? "Keep suggested bill" : "Keep recorded bill",
+        line: "Dismiss the new bill. Its file stays.",
+      };
+    case "both":
+      return { button: "Keep both", line: "Count both as separate expenses." };
+    case "new":
+      return {
+        button: "Keep new bill",
+        line: suggested
+          ? "Drop the suggestion and keep the new bill."
+          : "Drop the recorded expense and keep the new one.",
+      };
+  }
+};
+
+// Apply the same owner corrections as settleRead. Fix and keep already stored the final figures.
+const duplicateFigures = (row: Row) => {
+  const printed = storedReadOf(row.readJson);
+  const { paidBy: _paidBy, ...values } = saidOf(row)?.values ?? {};
+  return printed.enteredBy === undefined ? { ...printed, ...values } : printed;
+};
+
+const duplicateReview = Effect.fn("KinBills.duplicateReview")(function* (
+  orgId: KinOrgId,
+  hash: string,
+) {
+  const row = yield* billRow(orgId, hash);
+  if (
+    !row ||
+    row.state !== "duplicate" ||
+    !row.duplicateOf ||
+    row.recordId !== null ||
+    row.dismissedAt !== null
+  )
+    return;
+  const old = (yield* recordsById(orgId, [row.duplicateOf])).get(row.duplicateOf);
+  if (!old || old.state === "dropped" || old.minor === null || old.currency === null) return;
+  const sql = yield* SqlClient.SqlClient;
+  const [prior] =
+    yield* sql<Row>`SELECT ${sql.literal(COLUMNS)} FROM kin_bill_reads b WHERE b.org_id = ${orgId} AND b.record_id = ${old.recordId}`;
+  const current = duplicateFigures(row);
+  const original = prior ? duplicateFigures(prior) : undefined;
+  const money = printedMoney(current.amount, current.currency);
+  if (!money || !current.vendor || !current.date) return;
+  const zone = yield* ownerZone(orgId);
+  const sender = typeof old.vendor === "string" ? old.vendor : old.title;
+  if ((yield* sameExpense(orgId, hash, current.vendor, current.date, money, zone)) !== old.recordId)
+    return;
+  const figure = (minor: number, currency: string) =>
+    `${currency} ${formatKinMoney(minor, currency, { bare: true, cents: "always" })}`;
+  const parts = [
+    [old.confirmed ? "Recorded" : "Suggested", "New bill"],
+    [original?.number || old.key, current.number || "Number not shown"],
+    [
+      original?.date ?? (old.dateAt === null ? "Date not shown" : dayIn(old.dateAt, zone)),
+      current.date,
+    ],
+    [figure(old.minor, old.currency), figure(money.minor, money.currency)],
+    [prior?.mailFrom ?? sender, row.mailFrom ?? current.vendor],
+  ] as const;
+  const signature = sha256(
+    yield* encodeStored([
+      hash,
+      row.readJson,
+      row.saidJson,
+      row.eventId,
+      row.reads,
+      old.recordId,
+      old.rev,
+      parts,
+    ]),
+  );
+  const [tie] = yield* sql`SELECT 1 FROM kin_record_payments
+    WHERE org_id = ${orgId} AND record_id = ${old.recordId}
+    UNION ALL SELECT 1 FROM kin_bank_statement_entries
+    WHERE org_id = ${orgId} AND target_record_id = ${old.recordId} LIMIT 1`;
+  return {
+    row,
+    old,
+    signature,
+    parts,
+    vendor: current.vendor,
+    locked: old.state === "done" || tie !== undefined,
+  };
+});
+
+const checkedDuplicate = Effect.fn("KinBills.checkedDuplicate")(function* (
+  orgId: KinOrgId,
+  plan: DuplicateBillPlan,
+) {
+  const match = yield* duplicateReview(orgId, plan.hash);
+  if (match?.signature === plan.signature && !(plan.keep === "new" && match.locked)) return match;
+});
+
+export const duplicateStillWaits = Effect.fn("KinBills.duplicateStillWaits")(function* (
+  orgId: KinOrgId,
+  plan: DuplicateBillPlan,
+) {
+  return (yield* checkedDuplicate(orgId, plan)) !== undefined;
+});
+
+const offerDuplicate = Effect.fn("KinBills.offerDuplicate")(function* (
+  orgId: KinOrgId,
+  hash: string,
+) {
+  const chat = yield* Effect.serviceOption(KinChatService);
+  if (Option.isNone(chat)) return;
+  const comparison = yield* duplicateReview(orgId, hash);
+  if (!comparison) return;
+  const { row, signature, parts, vendor, locked, old } = comparison;
+  const options: DuplicateBillPlan["keep"][] = ["existing", "both"];
+  if (!locked) options.push("new");
+  const choices = options.map((keep) => {
+    const plan: DuplicateBillPlan = {
+      kind: "bill_duplicate",
+      hash,
+      signature,
+      keep,
+      suggested: !old.confirmed,
+    };
+    const { button, line } = duplicateDecision(plan);
+    return { plan, label: button, line };
+  });
+  const question = `${capText(oneLine(vendor), 160)}: which bill should we keep?`;
+  const note = "The recorded bill is already paid or matched to the bank, so it stays.";
+  const detail = parts.map(([label, value]) => `${label} · ${value}`).join("\n");
+  const show = parts.every(
+    ([label, value]) => label.length + value.length <= 46 && label.trim() !== "",
+  )
+    ? [
+        {
+          type: "table" as const,
+          rows: parts.map(([label, value]) => ({ label, value })),
+          fallback: capText(detail, 600),
+        },
+      ]
+    : [0, 1].map((i) => ({
+        type: "text" as const,
+        text: parts.map((pair) => pair[i]).join(" · "),
+        fallback: question,
+      }));
+  yield* chat.value.openHostAsk({
+    source: "host",
+    orgId,
+    agentId: KinAgentId.make(row.agentId),
+    to: { level: "owner" },
+    about: [`bill:${hash}`],
+    clientId: `bill-review:${signature}`,
+    render: () => ({
+      question,
+      detail: locked ? `${detail}\n${note}` : detail,
+      options: choices.map(({ label }) => ({ label, kind: undefined })),
+      plans: choices,
+      blocks: {
+        v: 1,
+        show: locked ? [...show, { type: "text" as const, text: note, fallback: note }] : show,
+        ask: [],
+        buttons: choices.map(({ label }, i) => ({
+          id: `option-${i + 1}`,
+          label,
+          does: "answer" as const,
+        })),
+      },
+    }),
+  });
+});
+
+export const answerDuplicate = Effect.fn("KinBills.answerDuplicate")(function* (
+  orgId: KinOrgId,
+  personId: KinPersonId,
+  plan: DuplicateBillPlan,
+) {
+  const match = yield* checkedDuplicate(orgId, plan);
+  if (!match) return yield* invalid("These bills changed. Review them again.");
+  const people = [{ _tag: "person" as const, orgId, personId }];
+  const { old } = match;
+  const existing = { orgId, key: KinRecordKey.make(old.key), rev: old.rev };
+  if (plan.keep === "new") yield* update(people, { ...existing, state: "dropped" });
+  else if (!old.confirmed) yield* confirm(people, existing);
+  if (plan.keep === "existing") {
+    yield* dismiss(people, { orgId, sha256: plan.hash });
+  } else {
+    const { expense } = yield* addAnyway(people, {
+      orgId,
+      sha256: plan.hash,
+      clientRequestId: `review:${plan.signature}`,
+    });
+    const saved = yield* (yield* KinRecords).get(orgId, expense);
+    if (!saved || saved.state === "dropped") return yield* invalid("Review the new bill again.");
+    if (!saved.confirmed) yield* confirm(people, { orgId, key: expense, rev: saved.rev });
+  }
+  return { title: "Done", text: duplicateDecision(plan).button };
+}, workFailure);

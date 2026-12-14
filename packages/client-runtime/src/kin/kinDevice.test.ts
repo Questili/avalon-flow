@@ -6,6 +6,7 @@ import {
   kinJoinStandingCopy,
   kinJoinSwitchCopy,
   kinReplacedComputers,
+  kinForgetsAlone,
   kinSignOutExits,
   kinSignOutGroup,
   type KinExitCandidate,
@@ -160,6 +161,34 @@ describe("kinSignOutExits", () => {
       kinSignOutGroup([row("live", { team: null }), row("old", { team: null })], "live"),
     ).toEqual(["live", "old"]);
     expect(kinSignOutGroup(rows, "gone")).toEqual([]);
+  });
+});
+
+describe("kinForgetsAlone", () => {
+  const row = (environmentId: string, overrides: Partial<KinExitCandidate> = {}) => ({
+    environmentId,
+    label: "Studio desktop",
+    team: "Ambermill",
+    connected: true,
+    ...overrides,
+  });
+  const forgets = (rows: ReadonlyArray<KinExitCandidate>, host: string) => {
+    const exits = kinSignOutExits(rows, host);
+    return rows.filter((one) => kinForgetsAlone(rows, exits, one.environmentId));
+  };
+
+  it("lets the connection in use go alone while another computer of its team stays", () => {
+    const rows = [row("live"), row("office", { connected: false })];
+    expect(forgets(rows, "live").map((one) => one.environmentId)).toEqual(["live", "office"]);
+    // Forgetting one never takes the other with it; Sign out is the way to leave them all.
+    expect(kinSignOutGroup(rows, "live")).toEqual(["live", "office"]);
+  });
+
+  it("leaves a team's only computer here to its Sign out, and every other team's row its own", () => {
+    const rows = [row("live"), row("other", { team: "Lumen Grove", connected: false })];
+    expect(forgets(rows, "live")).toEqual([]);
+    const stale = [row("live"), row("old", { team: null, connected: false, label: "Old" })];
+    expect(forgets(stale, "live").map((one) => one.environmentId)).toEqual(["old"]);
   });
 });
 

@@ -18,16 +18,31 @@ export type KinBarSpace = KinNavigationSpace & {
   readonly needsYou?: number;
 };
 
-/** The same directory entry names a dock tab, its pushed screen and an old link. */
+/**
+ * The same directory entry names a dock tab, its pushed screen and an old link. Deals stands for
+ * the starter Prospects until that holds something, so it names Prospects' screen too.
+ */
 export function kinBarSpaceTitle(
-  choices: readonly Pick<KinBarChoice, "id" | "title">[],
+  choices: readonly Pick<KinBarChoice, "id" | "title" | "layout">[],
   space: string,
   labels: Readonly<Record<string, string>>,
 ): string | undefined {
   const primary = kinPrimarySpace(space);
-  const choice = choices.find(({ id }) => id === (primary ?? `space:${space}`));
-  return choice?.title ?? (primary ? labels[primary] : undefined);
+  const choice =
+    choices.find(({ id }) => id === (primary ?? `space:${space}`)) ??
+    (space === "prospects" ? choices.find((one) => one.id === "deals" && one.layout) : undefined);
+  return choice?.title ?? labels[primary ?? (choice?.id === "deals" ? "prospects" : "")];
 }
+
+/** A choice's name: its own, else its tab's; Deals opening the starter Prospects is Prospects. */
+export const kinBarChoiceTitle = (
+  choice: Pick<KinBarChoice, "id" | "title" | "layout">,
+  labels: Readonly<Record<string, string>>,
+  nativeTab: string,
+) =>
+  choice.title ??
+  labels[choice.id === "deals" && choice.layout ? "prospects" : nativeTab] ??
+  choice.id;
 
 export const KIN_SPACE_SYMBOL: Readonly<Record<KinSpaceIcon, AppSymbolName>> = {
   tasks: "checkmark.circle",
