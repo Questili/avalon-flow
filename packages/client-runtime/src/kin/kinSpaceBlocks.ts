@@ -249,6 +249,27 @@ export function kinSpaceMoneyParts(
   return slots;
 }
 
+/** Money slots that show Money's own rows; the actions and a bank setup placed until read don't. */
+const MONEY_ROW_SLOTS: ReadonlySet<string> = new Set(
+  KIN_SPACE_HOME_SLOTS.money.flatMap((spec) =>
+    spec.part === null || "when" in spec ? [] : [spec.slot],
+  ),
+);
+
+/**
+ * Whether a page's Money slots earn Money's search: one this viewer sees shows Money's rows. A
+ * page of set-up actions alone has nothing that search would find on it.
+ */
+export function kinSpaceMoneySearches(
+  blocks: readonly KinSpaceBlock[],
+  ownerLevel: boolean | undefined,
+): boolean {
+  const parts = kinSpaceMoneyParts(blocks, ownerLevel);
+  return kinSpaceVisibleBlocks(blocks).some(
+    (block) => block.type === "slot" && parts.has(block.id) && MONEY_ROW_SLOTS.has(block.slot),
+  );
+}
+
 /** Whether a view's block summary still matches a fetched page's snapshot and total count. */
 export function kinSpaceSummaryMatchesPage(input: {
   readonly summaryCount: number | undefined;

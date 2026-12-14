@@ -136,7 +136,16 @@ export function kinBarLayout(input: {
       clients && input.spaces.some((space) => space.id === "prospects" && !space.archived);
     const dealsOn = kinSectionOn(shell, "deals");
     collapseDeals = hasProspects && dealsOn;
-    if (clients && dealsOn && !hasProspects) choices.push({ id: "deals", team: true });
+    // A host that lists Tasks draws Prospects as a Space before listing it; Deals opens it there.
+    const opensProspects =
+      input.spaces.some((space) => space.id === "tasks") &&
+      !input.spaces.some((space) => space.id === "prospects");
+    if (clients && dealsOn && !hasProspects)
+      choices.push({
+        id: "deals",
+        team: true,
+        ...(opensProspects ? { layout: "starter" } : {}),
+      });
     for (const space of input.spaces) {
       if (space.archived || kinPrimarySpace(space.id)) continue;
       if (space.id === "prospects" && !clients) continue;
