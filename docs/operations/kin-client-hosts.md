@@ -59,7 +59,7 @@ The nightly backup is skipped while `~kin/.config/kin/backup.env` is missing. No
 
 Give the hosted web app, phones and desktops one public HTTPS address. We don't use T3 Connect for client hosts.
 
-1. Point a DNS A record at the server's public IPv4 address. Add an AAAA record only if this host also serves IPv6. Use a neutral name such as `h01.example.org` and a neutral host label: anyone can read the label at `/.well-known/t3/environment`. Wait until the records resolve to addresses on this machine.
+1. Point a DNS A record at the server's public IPv4 address. Add an AAAA record only if this host also serves IPv6. Use a neutral name such as `h01.example.org` and a neutral host label: anyone can read the label at `/.well-known/t3/environment`. Each address must reach this host on port 80, even from the host itself. The script checks this with a temporary challenge file, so the public address can sit behind 1:1 NAT.
 2. At the provider, allow inbound TCP **22, 80 and 443 only**. Require SSH keys, not passwords. Keep port 80 open for certificate renewal. The script changes neither the firewall nor SSH. Leave `T3CODE_LAN` and `T3CODE_HOST` unset: only nginx should face the internet.
 3. From the root-owned clone, replacing the name and optional email:
 
@@ -164,14 +164,15 @@ The drill takes the newest database copy, nightly or update. If the second line 
 **Prove who is asking.** Call back the person you wrote down at signing, on the number you wrote down. Never act on the request where it arrived (email, chat, a call from a new number). If they can't be reached, wait.
 
 1. **List the sessions.** In a kin shell, `t3 auth session list`. The owner's devices hold `access:write` in their scopes. Teammates' sessions hold only `kin:chat`. Sessions with subject `cli` or `cli-issued-session` come from the host shell. Find the lost device by its `client:` line and `last connected`. The list doesn't name the person.
-2. **Let the owner back in.** Make a link as on [day one](#the-first-pairing-link) and hand it over the same way.
-3. **Cut off the lost device.** Once the owner is in:
+2. **Cut off the lost device first.** Otherwise a stolen device stays signed in:
 
    ```bash
    t3 auth session revoke <session id>
    ```
 
    It prints `Revoked session <id>.` for each one. On this host a revoke from the shell also blocks that device from pairing again until the owner lets it back in from Settings ([Avalon Flow's sign-in rules](../kin/auth.md#revoking-and-blocking-a-device)). Then `t3 auth session list` no longer shows it.
+
+3. **Let the owner back in.** Make a link as on [day one](#the-first-pairing-link) and hand it over the same way.
 
 The AI sign-ins live on the host, not on the device, so they keep working.
 

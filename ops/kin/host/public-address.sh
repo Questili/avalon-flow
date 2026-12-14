@@ -67,7 +67,16 @@ render_site() {
 server {
     listen 80 default_server;
     listen [::]:80 default_server;
+    server_tokens off;
+    access_log off;
+    error_log /dev/null emerg;
+    return 444;
+}
+server {
+    listen 80;
+    listen [::]:80;
     server_name $name;
+    server_tokens off;
     access_log off;
     error_log /dev/null emerg;
     location ^~ /.well-known/acme-challenge/ { root $WEBROOT; }
@@ -81,38 +90,60 @@ map \$http_upgrade \$kin_connection {
     default upgrade;
     '' close;
 }
+# The binary address is four bytes for IPv4, sixteen for IPv6. Match newline bytes too.
+map \$binary_remote_addr \$kin_client {
+    "~(?s)^(?<kin_prefix>.{8}).{8}$" \$kin_prefix;
+    default \$binary_remote_addr;
+}
 map \$uri \$kin_sensitive {
-    ~^/(oauth/|api/auth/|kin/invites/|api/kin/invites/|kin/github/hook|api/hooks/) \$binary_remote_addr;
+    ~^/(oauth/|api/auth/|kin/invites/|api/kin/invites/|kin/github/|api/kin/github-app/|api/hooks/|api/guest/|api/t3-connect/|api/peer-link/|api/voice/cloud/openrouter/callback) \$kin_client;
     default "";
 }
-limit_req_zone \$kin_sensitive zone=kin_strict:10m rate=20r/s;
-limit_req_zone \$binary_remote_addr zone=kin_general:10m rate=300r/s;
-limit_conn_zone \$binary_remote_addr zone=kin_conn:10m;
+limit_req_zone \$kin_sensitive zone=kin_strict:10m rate=10r/s;
+limit_req_zone \$kin_client zone=kin_requests:10m rate=100r/s;
+limit_conn_zone \$kin_client zone=kin_connections:10m;
 
 server {
     listen 443 ssl default_server;
     listen [::]:443 ssl default_server;
+    server_tokens off;
+    access_log off;
+    error_log /dev/null emerg;
+    ssl_protocols TLSv1.2 TLSv1.3;
+    ssl_reject_handshake on;
+    return 444;
+}
+server {
+    listen 443 ssl;
+    listen [::]:443 ssl;
     server_name $name;
     ssl_certificate $cert/fullchain.pem;
     ssl_certificate_key $cert/privkey.pem;
     ssl_protocols TLSv1.2 TLSv1.3;
+    ssl_ciphers ECDHE-ECDSA-AES128-GCM-SHA256:ECDHE-RSA-AES128-GCM-SHA256:ECDHE-ECDSA-AES256-GCM-SHA384:ECDHE-RSA-AES256-GCM-SHA384:ECDHE-ECDSA-CHACHA20-POLY1305:ECDHE-RSA-CHACHA20-POLY1305;
+    ssl_prefer_server_ciphers off;
+    ssl_session_tickets off;
+    ssl_session_cache shared:kin_tls:10m;
     add_header Strict-Transport-Security "max-age=31536000" always;
+    server_tokens off;
     access_log off;
     error_log /dev/null emerg;
 
-    limit_req zone=kin_strict burst=360 nodelay;
-    limit_req zone=kin_general burst=1800 nodelay;
+    if (\$host != $name) { return 444; }
+    limit_req zone=kin_strict burst=100 delay=20;
+    limit_req zone=kin_requests burst=400 delay=100;
     limit_req_status 429;
-    limit_conn kin_conn 512;
+    limit_conn kin_connections 256;
     limit_conn_status 429;
     client_max_body_size 55m;
-    client_body_timeout 300s;
+    client_body_timeout 60s;
     send_timeout 300s;
     location / {
         proxy_pass http://127.0.0.1:$port;
         proxy_http_version 1.1;
         proxy_set_header Upgrade \$http_upgrade;
         proxy_set_header Connection \$kin_connection;
+        proxy_set_header Forwarded "";
         proxy_set_header X-Forwarded-For \$remote_addr;
         proxy_set_header X-Forwarded-Proto https;
         proxy_set_header X-Forwarded-Host $name;
@@ -127,7 +158,6 @@ EOF
 }
 
 install_site() (
-  local stage
   stage="$(mktemp -d)"
   trap 'rm -rf "$stage"' EXIT
   render_site "$1" >"$stage/site"
@@ -138,6 +168,21 @@ install_site() (
     if [ -f "$stage/old" ]; then cp "$stage/old" "$SITE"; else rm "$SITE"; fi
     exit 1
   fi
+)
+
+# Behind 1:1 NAT the public IP is not on an interface. Prove every DNS answer
+# serves our random body (not just a reflection of the request path).
+check_dns() (
+  probe="$(mktemp "$WEBROOT/.well-known/acme-challenge/kin.XXXXXXXXXXXX")"
+  trap 'rm -f "$probe"' EXIT
+  openssl rand -hex 32 >"$probe"
+  chmod 644 "$probe"
+  for addr in $addresses; do
+    if [[ "$addr" = *:* ]]; then addr="[$addr]"; fi
+    curl -fs --noproxy '*' --resolve "$name:80:$addr" --max-time 5 --max-filesize 128 \
+      --retry 3 --retry-all-errors --retry-delay 1 "http://$name/.well-known/acme-challenge/${probe##*/}" |
+      cmp -s - "$probe" || refuse "$name resolves to $addresses; the challenge did not reach this server at $addr."
+  done
 )
 
 check() {
@@ -172,7 +217,7 @@ forwarding() {
 
 public_main() {
   set -euo pipefail
-  local name="${1:-}" port addresses local_ips addr cert changed failed=0
+  local name="${1:-}" port addresses cert pin changed failed=0
   local usage="Usage: public-address.sh <dns-name> [--email <address>] [--staging]"
   local -a email=(--register-unsafely-without-email) https=(--proto "=https") options=(certonly --webroot -w "$WEBROOT" --non-interactive --agree-tos)
   [ "$(id -u)" = 0 ] || refuse "Run public-address.sh as root from /root/kin-ops."
@@ -185,17 +230,13 @@ public_main() {
   while [ "$#" -gt 0 ]; do
     case "$1" in
       --email) [ -n "${2:-}" ] || refuse "$usage"; email=(--email "$2"); shift ;;
-      --staging) options+=(--staging); cert="$LIVE/$name-staging"; https+=(--cacert "$cert/cert.pem") ;;
+      --staging) options+=(--staging); cert="$LIVE/$name-staging" ;;
       *) refuse "$usage" ;;
     esac
     shift
   done
   addresses="$(getent ahosts "$name" | awk '{print $1}' | sort -u)" || refuse "$name resolves to no address here."
   [ -n "$addresses" ] || refuse "$name resolves to no address here."
-  local_ips="$(ip -o addr show scope global | awk -F '[ /]+' '{print $4}')"
-  for addr in $addresses; do
-    grep -Fxq "$addr" <<<"$local_ips" || refuse "$name resolves to $addresses; point it at this server first."
-  done
   port="$(service_env)"
   [[ "$port" =~ ^[1-9][0-9]{0,4}$ ]] && [ "$port" -le 65535 ] || refuse "Invalid T3CODE_PORT in service.env."
   loopback_only || refuse "Port $port must listen only on loopback."
@@ -218,10 +259,16 @@ public_main() {
   if ! systemctl is-enabled --quiet certbot.timer || ! systemctl is-active --quiet certbot.timer; then
     systemctl enable --now certbot.timer
   fi
+  mkdir -p "$WEBROOT/.well-known/acme-challenge"
+  if ! grep -Fqx "    server_name $name;" "$SITE" 2>/dev/null; then install_site http; fi
+  check_dns
   if [ ! -s "$cert/fullchain.pem" ]; then
-    mkdir -p "$WEBROOT"
-    install_site http
     certbot "${options[@]}" "${email[@]}" --cert-name "${cert##*/}" -d "$name" --deploy-hook 'systemctl reload nginx'
+  fi
+  if [ "$cert" = "$LIVE/$name-staging" ]; then
+    pin="$(openssl x509 -in "$cert/fullchain.pem" -pubkey -noout | openssl pkey -pubin -outform DER |
+      openssl dgst -sha256 -binary | openssl base64 -A)"
+    https+=(--insecure --pinnedpubkey "sha256//$pin")
   fi
   install_site https
   changed="$(service_env "$port" "$name")"

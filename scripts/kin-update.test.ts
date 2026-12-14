@@ -115,7 +115,7 @@ mkdir -p "$HOME/sites"
 id() { echo 0; }
 as_kin() { "$@"; }
 getent() { echo "192.0.2.1 STREAM h01.example.org"; }
-ip() { echo "2: eth0 inet 192.0.2.1/24 scope global"; }
+ip() { echo "2: eth0 inet 10.0.0.5/24 scope global"; }
 ss() { echo "LISTEN 0 511 127.0.0.1:3773 0.0.0.0:*"; }
 dpkg-query() { echo 'install ok installed'; }
 apt-get() { exit 90; }
@@ -124,10 +124,22 @@ certbot() {
   echo "certbot $*" >>"$HOME/calls"
   cat "$SITE" >"$HOME/challenge"
   mkdir -p "$LIVE/h01.example.org-staging"
-  echo certificate >"$LIVE/h01.example.org-staging/fullchain.pem"
+  openssl req -x509 -newkey ec -pkeyopt ec_paramgen_curve:prime256v1 -nodes -subj /CN=h01.example.org \
+    -keyout "$LIVE/key.pem" -out "$LIVE/h01.example.org-staging/fullchain.pem" 2>/dev/null
+  openssl pkey -in "$LIVE/key.pem" -pubout -outform DER | openssl dgst -sha256 -binary | openssl base64 -A >"$HOME/pin"
 }
 curl() {
+  local url
+  for url do :; done
+  if [[ "$url" = https:* ]]; then
+    [[ "$*" = *"--insecure --pinnedpubkey sha256//$(cat "$HOME/pin") "* ]] || return 1
+  fi
   case "$*" in
+    *acme-challenge/*)
+      case "$*" in
+        *"h01.example.org:80:192.0.2.1"*) cat "$WEBROOT/.well-known/acme-challenge/$(basename "$url")" ;;
+        *) echo "wrong server" ;;
+      esac ;;
     *oauth-authorization-server*)
       [[ "$*" = *"X-Forwarded-For: 127.0.0.1"* && "$*" = *"X-Forwarded-Proto: http"* ]] || return 1
       echo '{"issuer":"https://h01.example.org"}' ;;
@@ -160,10 +172,62 @@ cat "$SITE"`);
       expect(config).toContain("access_log off;");
       expect(config).toContain("error_log /dev/null emerg;");
     }
-    expect(site?.match(/access_log off;/g)).toHaveLength(2);
-    expect(site?.match(/error_log \/dev\/null emerg;/g)).toHaveLength(2);
-    expect(site).not.toMatch(/proxy_add_x_forwarded_for|\$http_x_forwarded|\$host\b/);
+    expect(site?.match(/access_log off;/g)).toHaveLength(4);
+    expect(site?.match(/server_tokens off;/g)).toHaveLength(4);
+    expect(site).toMatch(/listen 80 default_server;[^}]+return 444;/);
+    expect(site).toMatch(/listen 443 ssl default_server;[^}]+ssl_reject_handshake on;/);
+    expect(site).toContain("listen 443 ssl;");
+    expect(site).toContain("listen 80;");
+    expect(site).toContain("if ($host != h01.example.org) { return 444; }");
+    expect(site).not.toContain("nodelay");
+    expect(site?.match(/error_log \/dev\/null emerg;/g)).toHaveLength(4);
+    expect(site).not.toMatch(
+      /proxy_add_x_forwarded_for|\$http_x_forwarded|proxy_set_header .*\$host\b/,
+    );
+    const locations = [...site!.matchAll(/location [^{]+\{([^{}]+)\}/g)].filter((m) =>
+      m[1]!.includes("proxy_pass"),
+    );
+    expect(locations.length).toBeGreaterThan(0);
+    expect(site?.match(/proxy_pass /g)).toHaveLength(locations.length);
+    for (const location of locations) {
+      for (const header of [
+        "proxy_set_header Upgrade $http_upgrade;",
+        "proxy_set_header Connection $kin_connection;",
+        "proxy_set_header X-Forwarded-For $remote_addr;",
+        "proxy_set_header X-Forwarded-Proto https;",
+        "proxy_set_header X-Forwarded-Host h01.example.org;",
+        "proxy_set_header Host h01.example.org;",
+        'proxy_set_header Forwarded "";',
+      ])
+        expect(location[1]).toContain(header);
+    }
+    const strict = new RegExp(site!.match(/~(\^\/\(.*\)) \$kin_client;/)![1]!);
+    for (const path of [
+      "/oauth/token",
+      "/api/auth/session",
+      "/kin/invites/accept",
+      "/api/kin/invites/app",
+      "/kin/github/hook",
+      "/api/kin/github-app/new",
+      "/api/hooks/",
+      "/api/guest/redeem",
+      "/api/t3-connect/health",
+      "/api/peer-link/client-pairing",
+      "/api/voice/cloud/openrouter/callback",
+    ])
+      expect(path).toMatch(strict);
+    for (const path of ["/ws", "/mcp", "/api/attachments/file", "/api/kin/export/file"])
+      expect(path).not.toMatch(strict);
+    const client = new RegExp(site!.match(/"~\(\?s\)([^"]+)" \$kin_prefix;/)![1]!, "s");
+    for (const addr of ["ABCD", "ABCD\nDEFxxxxxxxx", "ABCD\nDEFyyyyyyyy"]) {
+      expect(client.exec(addr)?.groups?.kin_prefix ?? addr).toBe(addr.slice(0, 8));
+    }
     for (const directive of [
+      "ssl_prefer_server_ciphers off;",
+      "ssl_session_tickets off;",
+      "ssl_session_cache shared:kin_tls:10m;",
+      "ssl_ciphers ECDHE-ECDSA-AES128-GCM-SHA256:ECDHE-RSA-AES128-GCM-SHA256:ECDHE-ECDSA-AES256-GCM-SHA384:ECDHE-RSA-AES256-GCM-SHA384:ECDHE-ECDSA-CHACHA20-POLY1305:ECDHE-RSA-CHACHA20-POLY1305;",
+
       "listen 443 ssl default_server;",
       "ssl_protocols TLSv1.2 TLSv1.3;",
       'add_header Strict-Transport-Security "max-age=31536000" always;',
@@ -174,12 +238,6 @@ cat "$SITE"`);
       "proxy_http_version 1.1;",
       "map $http_upgrade $kin_connection",
       "default upgrade;",
-      "proxy_set_header Upgrade $http_upgrade;",
-      "proxy_set_header Connection $kin_connection;",
-      "proxy_set_header X-Forwarded-For $remote_addr;",
-      "proxy_set_header X-Forwarded-Proto https;",
-      "proxy_set_header X-Forwarded-Host h01.example.org;",
-      "proxy_set_header Host h01.example.org;",
       "client_max_body_size 55m;",
       "proxy_read_timeout 300s;",
       "proxy_send_timeout 300s;",
@@ -188,16 +246,27 @@ cat "$SITE"`);
       "proxy_request_buffering off;",
       "limit_req_status 429;",
       "limit_conn_status 429;",
-      "limit_conn kin_conn 512;",
-      "limit_conn_zone $binary_remote_addr zone=kin_conn:10m;",
+      "client_body_timeout 60s;",
+      "map $binary_remote_addr $kin_client",
+      "default $binary_remote_addr;",
+      "limit_conn kin_connections 256;",
+      "limit_conn_zone $kin_client zone=kin_connections:10m;",
       "map $uri $kin_sensitive",
-      "limit_req_zone $kin_sensitive zone=kin_strict:10m rate=20r/s;",
-      "limit_req_zone $binary_remote_addr zone=kin_general:10m rate=300r/s;",
-      "limit_req zone=kin_strict burst=360 nodelay;",
-      "limit_req zone=kin_general burst=1800 nodelay;",
-      "oauth/|api/auth/|kin/invites/|api/kin/invites/|kin/github/hook|api/hooks/) $binary_remote_addr;",
+      "limit_req_zone $kin_sensitive zone=kin_strict:10m rate=10r/s;",
+      "limit_req_zone $kin_client zone=kin_requests:10m rate=100r/s;",
+      "limit_req zone=kin_strict burst=100 delay=20;",
+      "limit_req zone=kin_requests burst=400 delay=100;",
     ])
       expect(site).toContain(directive);
+  });
+
+  it("revokes a stolen device before the operator issues a replacement link", () => {
+    const guide = NodeFS.readFileSync(
+      NodePath.resolve(import.meta.dirname, "../docs/operations/kin-client-hosts.md"),
+      "utf8",
+    );
+    const recovery = guide.split("## 3.")[1]!.split("## 4.")[0]!;
+    expect(recovery).toMatch(/t3 auth session revoke[^]*#the-first-pairing-link/);
   });
 
   it("edits only the public URL as kin and does not rewrite, reissue or restart on a second run", () => {
@@ -226,6 +295,19 @@ cat "$HOME/before" "$HOME/calls" "$SERVICE_ENV" "$SITE"`);
     expect(out.join("\n")).toContain("proxy_pass http://127.0.0.1:4812;");
   });
 
+  it("proves every DNS answer reaches the challenge behind NAT before issuing a certificate", () => {
+    const { out, said } = onFakeHost(`${publicHost}
+getent() { printf '192.0.2.1 STREAM\\n192.0.2.2 STREAM\\n'; }
+publish
+cat "$HOME/calls" "$SITE"
+[ ! -e "$SERVICE_ENV" ] && echo untouched
+ls -A "$WEBROOT/.well-known/acme-challenge"`);
+    expect(out, said).toContain("status 1");
+    expect(said).toContain("192.0.2.2");
+    expect(out.join("\n")).not.toMatch(/certbot certonly|proxy_pass|restart kin-server/);
+    expect(out.at(-1)).toBe("untouched");
+  });
+
   it("refuses unsafe hosts before any change", () => {
     for (const [setup, reason] of [
       ["id() { echo 1000; }", "root"],
@@ -233,7 +315,6 @@ cat "$HOME/before" "$HOME/calls" "$SERVICE_ENV" "$SITE"`);
       ["(public_main '192.0.2.1'); echo \"status $?\"; exit", "DNS"],
       ["getent() { return 2; }", "no address"],
       ["curl() { echo '{}'; }", "No Avalon Flow server"],
-      ['getent() { echo "192.0.2.2 STREAM"; }', "192.0.2.2"],
       ['echo T3CODE_LAN=false >"$SERVICE_ENV"', "T3CODE_LAN"],
       ['echo \' T3CODE_HOST="0.0.0.0"\' >"$SERVICE_ENV"', "T3CODE_HOST"],
       ['echo T3CODE_PORT=65536 >"$SERVICE_ENV"', "T3CODE_PORT"],
