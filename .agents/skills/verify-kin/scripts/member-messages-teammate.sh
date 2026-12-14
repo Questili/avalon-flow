@@ -50,7 +50,8 @@ done
 expect_in "$(kv as zoya rpc kin.chats.withPerson "{\"personId\":\"$ZOYA\"}" 2>&1 || true)" "invalid_state" "Zoya opened a chat with herself"
 # On the web: New offers it, and the chat names the only two readers.
 kv as zoya web open chat:chief >/dev/null
-kv as zoya web click --name "New chat, group, agent or teammate" >/dev/null
+# The "+" names only what this person's menu offers; every version starts "New chat".
+kv as zoya web click --name "New chat" >/dev/null
 kv as zoya web click --name "Message someone" >/dev/null
 kv as zoya web wait "Only you and they can read it." >/dev/null || fail "the picker doesn't say who reads the chat"
 kv as zoya web click --name "Arjun Rao" >/dev/null

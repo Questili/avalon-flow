@@ -44,12 +44,18 @@ require("node:fs").writeFileSync(file, JSON.stringify({
   ].join(" && ") } }],
   reply: `Added the dark theme setting. ${pr}`,
 }));' "$VERIFY/turns/$CHILD.json" "$FAKE" "$PR"
-# T3's notice that it finished: read the task, then the one reply.
+# T3's notice that it finished: read the task, then the one reply. A turn no person started
+# posts only through kin_send.
 node -e '
 const [file, pr] = process.argv.slice(1);
+const text = `The dark theme is in ambermill-site: ${pr}`;
 require("node:fs").writeFileSync(file, JSON.stringify({
-  calls: [{ name: "sleep", arguments: { ms: 3000 } }, { name: "task_status", arguments: { taskId: "$task" } }],
-  reply: `The dark theme is in ambermill-site: ${pr}`,
+  calls: [
+    { name: "sleep", arguments: { ms: 3000 } },
+    { name: "task_status", arguments: { taskId: "$task" } },
+    { name: "kin_send", arguments: { text, level: "now" } },
+  ],
+  reply: text,
 }));' "$VERIFY/turns/notice.json" "$PR"
 node -e '
 const [file, origin, clone, child] = process.argv.slice(1);

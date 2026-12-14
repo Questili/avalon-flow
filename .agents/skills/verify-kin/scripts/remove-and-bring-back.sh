@@ -35,7 +35,7 @@ zoya_list() { kv as zoya web open home >/dev/null && kv as zoya web snapshot --f
 ROW='link "Arjun Rao,'
 expect_in "$(zoya_list)" "$ROW" "Zoya's chat with Arjun isn't on her list"
 
-wakeups="$(q "select coalesce(max(rowid), 0) from kin_wakeups")"
+events="$(q "select coalesce(max(rowid), 0) from kin_events")"
 kv as owner web open "/kin?settings=team" >/dev/null
 kv as owner web click --name "Arjun Rao" >/dev/null || fail "Settings → Team has no Arjun Rao to open"
 # The page's Remove access row ends in a Remove button; its confirm is Remove access.
@@ -62,19 +62,20 @@ expect_in "$(q "select w.state_json from kin_widgets w join kin_asks k on k.widg
 needs="$(kv as owner rpc kin.pulse.read '{"acceptSenses":["holder_removed"]}')"
 expect_in "$needs" "whose access was removed" "Needs you doesn't show $task held by someone removed"
 sleep 5
-# The asking agent hears its ask ended (an ended ask tells its asker); nothing else starts.
+# The asking agent hears its ask ended (an ended ask tells its asker); nothing starts on him or
+# his task. Other agents' own timed work (an overdue invoice's pulse) may still run meanwhile.
 AID="$(q "select ask_id from kin_asks where question = '$ASK'")"
 [[ "$(q "select count(*) from kin_events where dedupe_key = 'ask:$AID:moot'")" == 1 ]] ||
   fail "Chief of staff wasn't told once that its ask to Arjun ended"
-ENDED="$(q "select event_id from kin_events where dedupe_key = 'ask:$AID:moot'")"
-[[ "$(q "select count(*) from kin_wakeups where rowid > $wakeups and event_ids <> '[\"$ENDED\"]'")" == 0 ]] ||
-  fail "an agent started work when Arjun was removed"
+[[ "$(q "select count(*) from kin_events where rowid > $events and dedupe_key <> 'ask:$AID:moot' and (json like '%$task%' or json like '%$ARJUN%')")" == 0 ]] ||
+  fail "an agent started work on $task or for Arjun when he was removed"
 
 expect_not_in "$(zoya_list)" "$ROW" "Zoya's chat with Arjun stayed listed after his access ended"
 
 kv as arjun web open /kin >/dev/null || true
-kv as arjun web wait "Your access to Kin has ended" >/dev/null ||
-  fail "Arjun's browser doesn't say his access ended"
+# "Your access to Avalon Flow has ended" on the pairing page; the in-app gate names the company.
+kv as arjun web wait "Your access to" >/dev/null || fail "Arjun's browser doesn't say his access ended"
+expect_in "$(kv as arjun web snapshot)" "has ended" "Arjun's browser doesn't say his access ended"
 
 kv as owner web wait "Make a new link" >/dev/null || fail "Arjun's page offers no new link once removed"
 # Adding him by name again is the same way back, never a second Arjun.
