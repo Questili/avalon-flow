@@ -25431,5 +25431,14 @@
   "5fca58d0700744a3": ["Add to ", ["list"]],
   "4cde99c3c6972059": "Filter and view",
   "1050031d78f6d691": "Only mine",
-  "c482c77e0c64f704": "Clear this layout"
+  "c482c77e0c64f704": "Clear this layout",
+  "98d7f9fb420b8b7d": "Desconhecido",
+  "d4be56266336421b": ["Agendamento em andamento: ", ["count"]],
+  "badf81f14bf36a19": ["Agendados: ", ["count"]],
+  "a3a9d3085808c137": ["Cancelamento em andamento: ", ["count"]],
+  "c606e263508ab454": ["Status desconhecido: ", ["count"]],
+  "86a02bf3e403df3a": ["Publicados: ", ["count"]],
+  "c66eb3a946604005": ["Cancelados: ", ["count"]],
+  "9fee6a0560c56ed7": "Confira a rede social após o horário agendado. Só escreva um novo post se tiver certeza de que este não foi publicado.",
+  "23df1fd0caa2da0a": "As verificações automáticas pararam. Em Configurações → Conexões → Social accounts, escolha “Check again” ou reconecte-se com “New key”."
 }

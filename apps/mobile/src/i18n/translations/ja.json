@@ -15473,5 +15473,14 @@
   "2c70f2f6a387a3c7": ["Pin ", ["title"], " to bottom bar"],
   "b3b87fb870e58948": "Unpin",
   "107ff5d9c23c6c12": "Pin",
-  "c482c77e0c64f704": "Clear this layout"
+  "c482c77e0c64f704": "Clear this layout",
+  "98d7f9fb420b8b7d": "不明",
+  "d4be56266336421b": ["予約処理中：", ["count"], "件"],
+  "badf81f14bf36a19": ["予約済み：", ["count"], "件"],
+  "a3a9d3085808c137": ["キャンセル処理中：", ["count"], "件"],
+  "c606e263508ab454": ["状態不明：", ["count"], "件"],
+  "86a02bf3e403df3a": ["投稿済み：", ["count"], "件"],
+  "c66eb3a946604005": ["キャンセル済み：", ["count"], "件"],
+  "9fee6a0560c56ed7": "投稿予定時刻を過ぎたら、SNS で確認してください。投稿されていないと確かめてから、新しい投稿として書き直してください。",
+  "23df1fd0caa2da0a": "自動確認は終了しました。設定 → 接続 → Social accounts で「Check again」を選ぶか、「New key」で再接続してください。"
 }

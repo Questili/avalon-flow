@@ -158,6 +158,11 @@ export interface SocialProvider {
     },
   ) => Call<{ readonly url: string }>;
   readonly schedule: (key: SocialKey, request: ScheduleRequest) => Call<{ readonly id: string }>;
+  /** Locate a handover whose reply was lost. A miss is not proof that nothing was sent. */
+  readonly findPost: (
+    key: SocialKey,
+    request: Pick<ScheduleRequest, "profileId" | "accountId" | "idempotencyKey">,
+  ) => Call<string | null>;
   readonly status: (key: SocialKey, id: string) => Call<ServicePost>;
   readonly cancel: (key: SocialKey, id: string) => Call<void>;
   readonly retry: (key: SocialKey, id: string) => Call<ServicePost>;
