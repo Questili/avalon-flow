@@ -7,6 +7,7 @@ import {
   EnvironmentAuthorizationError,
   KIN_APP_LEVEL_BOUNDS,
   parseKinAppLevel,
+  parseKinSupportContact,
   type AssetResource,
   type ClientSurface,
 } from "@t3tools/contracts";
@@ -16,6 +17,7 @@ import * as DateTime from "effect/DateTime";
 import * as Effect from "effect/Effect";
 import * as Option from "effect/Option";
 import * as RpcGroup from "effect/rpc/RpcGroup";
+import * as SqlClient from "effect/sql/SqlClient";
 
 import packageJson from "../../package.json" with { type: "json" };
 import { isKinAttachmentId } from "../attachmentStore.ts";
@@ -85,6 +87,26 @@ export const loadAppRequirement = Effect.fn("KinAppRequirement.load")(function* 
     ios: yield* setting("KIN_PHONE_UPDATE_LINK_IOS", httpsLink, "an https link"),
     android: yield* setting("KIN_PHONE_UPDATE_LINK_ANDROID", httpsLink, "an https link"),
   } satisfies KinAppRequirementSettings;
+});
+
+const optional = (name: string) =>
+  Config.String(name).pipe(
+    Config.option,
+    Effect.map(Option.getOrUndefined),
+    Effect.orElseSucceed(() => undefined),
+  );
+
+/** `KIN_SUPPORT_EMAIL`, `KIN_SUPPORT_URL` and the `KIN_BUILD_COMMIT` update.sh records. */
+export const loadAppHelp = Effect.fn("KinAppRequirement.loadHelp")(function* () {
+  const commit = (yield* optional("KIN_BUILD_COMMIT"))?.trim() ?? "";
+  return {
+    support: parseKinSupportContact({
+      email: yield* optional("KIN_SUPPORT_EMAIL"),
+      url: yield* optional("KIN_SUPPORT_URL"),
+    }),
+    hostVersion: packageJson.version,
+    hostCommit: /^[\da-f]{7,64}$/i.test(commit) ? commit : null,
+  };
 });
 
 /** Only a phone is gated: the host serves web Kin itself, and the desktop app loads that. */
@@ -163,6 +185,23 @@ export const makeKinAppHandlers = Effect.fn("makeKinAppHandlers")(function* (
           below: minimum !== null && (phone.kin_level === null || phone.kin_level < minimum),
         })),
       };
+    }),
+    "kin.app.help": Effect.fn("KinApp.help")(function* () {
+      const help = yield* loadAppHelp();
+      const services = Option.flatMap(kin, (server) => server.services);
+      const migrationLevel = Option.isNone(services)
+        ? null
+        : yield* Effect.gen(function* () {
+            const sql = yield* SqlClient.SqlClient;
+            const [row] = yield* sql<{
+              version: number | null;
+            }>`SELECT MAX(migration_id) AS version FROM kin_sql_migrations`;
+            return row?.version ?? null;
+          }).pipe(
+            Effect.provideContext(services.value),
+            Effect.orElseSucceed(() => null),
+          );
+      return { ...help, migrationLevel };
     }),
   });
 });

@@ -72,6 +72,7 @@ import { KinAppearancePage } from "./settings/KinAppearancePage";
 import { KinCompanyPage } from "./settings/KinCompanyPage";
 import { KinConnectionsPage } from "./settings/KinConnectionsPage";
 import { KinDealsPage } from "./settings/KinDealsPage";
+import { KinGetHelp } from "./settings/KinGetHelp";
 import { KinSectionsPage } from "./settings/KinSectionsPage";
 import { KinHostPage } from "./settings/KinHostPage";
 import { KinMemoryPage } from "./settings/KinMemoryPage";
@@ -308,7 +309,8 @@ function KinSettingsMenu(props: {
   readonly onOpen: (page: KinSettingsPage) => void;
 }) {
   const m = useMessages();
-  const attention = useKinComputerAttention(kinClient, kinHostKeptTarget(useKinHost()));
+  const target = kinHostKeptTarget(useKinHost());
+  const attention = useKinComputerAttention(kinClient, target);
   const [computerOpen, setComputerOpen] = useState(false);
   const developer = useAtomValue(kinDeveloperOnAtom);
   return (
@@ -378,6 +380,7 @@ function KinSettingsMenu(props: {
           </section>
         ),
       )}
+      <KinGetHelp target={target} />
     </div>
   );
 }
