@@ -1,6 +1,6 @@
 import * as NodeServices from "@effect/platform-node/NodeServices";
 import { assert, it } from "@effect/vitest";
-import { CommandId, ProjectId } from "@t3tools/contracts";
+import { CommandId, KinPersonId, ProjectId } from "@t3tools/contracts";
 import * as Effect from "effect/Effect";
 import * as FileSystem from "effect/FileSystem";
 import * as Layer from "effect/Layer";
@@ -10,8 +10,22 @@ import * as SqlClient from "effect/sql/SqlClient";
 
 import * as ProjectService from "../../project/ProjectService.ts";
 import { provideDeterministicTestRuntime } from "../../orchestration-v2/testkit/DeterministicRuntime.ts";
+import * as ScheduledTaskService from "../../scheduledTasks/ScheduledTaskService.ts";
+import { KinIdentity } from "../chat/KinIdentity.ts";
+import * as Memory from "../memory/Memory.ts";
+import { MemoryConfig } from "../memory/MemoryConfig.ts";
+import * as CheckIns from "../pulse/checkIns.ts";
+import * as KinSchedules from "../triggers/kinSchedules.ts";
+import { nativeScheduler } from "../triggers/kinSchedules.testkit.ts";
 import { archiveEarlierKinProjects, bootstrapLeadProject, leadProjectId } from "./leadProject.ts";
-import { agentId, orchestrationHarness, orgId, seed } from "./WakeupRunner.testkit.ts";
+import {
+  agentId,
+  harnessWith,
+  orchestrationHarness,
+  orgId,
+  seed,
+  wake,
+} from "./WakeupRunner.testkit.ts";
 
 const withProjects = <A, E, R>(effect: Effect.Effect<A, E, R>) =>
   Effect.gen(function* () {
@@ -47,6 +61,76 @@ it.effect("a new lead project starts archived", () =>
       assert.isNotNull(yield* archivedAt(leadProjectId(orgId, agentId)));
     }),
   ),
+);
+
+it.effect.each(["before", "after"] as const)(
+  "saves one check-in twice %s the agent's first turn",
+  (when) =>
+    Effect.gen(function* () {
+      const fs = yield* FileSystem.FileSystem;
+      const baseDirectory = yield* fs.makeTempDirectoryScoped();
+      const memory = Memory.layer.pipe(
+        Layer.provide(Layer.succeed(MemoryConfig, { baseDirectory, repositories: [] })),
+      );
+      const runtime = harnessWith(
+        { realProjects: yield* Queue.unbounded<string | null>() },
+        memory,
+      );
+      const tasks = Layer.effect(
+        ScheduledTaskService.ScheduledTaskService,
+        ScheduledTaskService.ScheduledTaskService,
+      ).pipe(
+        Layer.provide(nativeScheduler(orgId, agentId, { launches: [], sends: [] }, new Map())),
+      );
+      const owner = { _tag: "person", orgId, personId: KinPersonId.make("owner") } as const;
+      yield* Effect.gen(function* () {
+        yield* seed;
+        const sql = yield* SqlClient.SqlClient;
+        const projects = yield* ProjectService.ProjectService;
+        const projectId = leadProjectId(orgId, agentId);
+        if (when === "after") {
+          yield* wake("first", "owner-chat");
+          assert.lengthOf(yield* sql`SELECT 1 FROM kin_wakeups WHERE status = 'completed'`, 1);
+          const existing = Option.getOrThrow(yield* projects.getById(projectId));
+          yield* fs.writeFileString(`${existing.workspaceRoot}/keep`, "existing");
+        }
+        const input = {
+          orgId,
+          agentId,
+          title: "Morning",
+          what: "Check the day.",
+          at: "09:30",
+          days: [1],
+        };
+        const [saved] = (yield* CheckIns.save([owner], input)).checkIns;
+        assert.include(saved, { agentId, title: input.title });
+        const project = Option.getOrThrow(yield* projects.getById(projectId));
+        assert.isNotNull(project.archivedAt);
+        const files = when === "before" ? [] : ["keep"];
+        assert.deepStrictEqual(yield* fs.readDirectory(project.workspaceRoot), files);
+        yield* CheckIns.save([owner], { ...input, scheduleId: saved!.scheduleId, at: "10:00" });
+        const listed = (yield* CheckIns.list([owner], orgId)).checkIns;
+        assert.lengthOf(listed, 1);
+        assert.include(listed[0], { scheduleId: saved!.scheduleId, agentId, at: "10:00" });
+        assert.lengthOf(
+          yield* sql`SELECT 1 FROM scheduled_tasks WHERE project_id = ${projectId}`,
+          1,
+        );
+        assert.lengthOf(
+          yield* sql`SELECT 1 FROM projection_projects WHERE workspace_root = ${project.workspaceRoot}`,
+          1,
+        );
+        assert.lengthOf(
+          yield* sql`SELECT 1 FROM orchestration_v2_projection_threads
+          WHERE project_id = ${projectId} AND title = 'Avalon Flow · Scheduled runs'`,
+          1,
+        );
+        assert.deepStrictEqual(yield* fs.readDirectory(project.workspaceRoot), files);
+      }).pipe(
+        Effect.updateService(KinIdentity, (identity) => ({ ...identity, owner })),
+        Effect.provide(KinSchedules.layer.pipe(Layer.provide(tasks), Layer.provideMerge(runtime))),
+      );
+    }).pipe(Effect.scoped, Effect.provide(NodeServices.layer), provideDeterministicTestRuntime),
 );
 
 it.effect("archives once the earlier projects Kin's rows prove it made", () =>
