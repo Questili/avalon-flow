@@ -55,7 +55,9 @@ const setup = Effect.gen(function* () {
 });
 
 export const run = <A, E>(
-  test: (ctx: Effect.Success<typeof setup>) => Effect.Effect<A, E, Services>,
+  test: (
+    ctx: Effect.Success<typeof setup>,
+  ) => Effect.Effect<A, E, Services | Layer.Success<typeof authorityLayer>>,
 ) =>
   Effect.gen(function* () {
     const ctx = yield* setup;
