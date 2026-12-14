@@ -8,7 +8,7 @@ Every procedure has the same parts: when you need it, the commands, what you sho
 
 ## Before you start
 
-- **A kin shell.** Most commands run as the `kin` user on the host. `ssh` to the host, then start [a kin shell](../../ops/kin/host/README.md#a-kin-shell). The scripts (`update.sh`, `health.sh`, `restore-drill.sh`) point `systemctl` at kin's user manager themselves, so `sudo -iu kin ./t3code/ops/kin/host/health.sh` works from your own shell. Write `./t3code`, not `~/t3code`: your shell would expand `~` to your own home.
+- **A kin shell.** Most commands run as the `kin` user on the host. `ssh` to the host, then start [a kin shell](../../ops/kin/host/README.md#a-kin-shell). The scripts (`update.sh`, `health.sh`, `restore.sh`, `restore-drill.sh`) point `systemctl` at kin's user manager themselves, so `sudo -iu kin ./t3code/ops/kin/host/health.sh` works from your own shell. Write `./t3code`, not `~/t3code`: your shell would expand `~` to your own home.
 - **The host CLI.** In a kin shell, define this once. The commands below use it:
 
   ```bash
@@ -188,25 +188,23 @@ The AI sign-ins live on the host, not on the device, so they keep working.
 
 ### After a bad update
 
-`update.sh` rolls back by itself when the new build isn't healthy. To go back after a build that passed but misbehaves, follow the roll-back paragraph in [Update](../../ops/kin/host/README.md#update). If the data itself is wrong, restore it with [restore.md](../../ops/kin/host/restore.md).
+`update.sh` rolls back by itself when the new build isn't healthy. To go back after a build that passed but misbehaves, follow the roll-back paragraph in [Update](../../ops/kin/host/README.md#update). If the data itself is wrong, restore it with [`restore.sh`](../../ops/kin/host/restore.sh) (see [restore.md](../../ops/kin/host/restore.md)).
 
 ### Onto a brand-new server
 
 1. Do only the [install step](#install) on the new server, installing the commit the old host ran (its `commit=` in `fleet-health.sh`). Attach the backup volume, or copy the chosen `kin-<date>` folder to a private place on it.
-2. The new install made its own company. Put it aside, as kin:
+2. Run [`restore.sh`](../../ops/kin/host/restore.sh) with `--replace-existing` (since `install.sh` created an empty company, `--replace-existing` moves it aside into `~/.t3/before-restore-…/previous/` without deleting it; see [restore.md](../../ops/kin/host/restore.md)):
 
    ```bash
-   systemctl --user stop kin-server
-   mv ~/.t3/userdata ~/.t3/userdata.fresh-install
+   sudo -iu kin ./t3code/ops/kin/host/restore.sh /mnt/backup/kin/kin-<date> --replace-existing
    ```
 
-   Without this, the restore stops at its environment id check and leaves the server stopped, with nothing changed.
+   Expect `restore.sh`'s final `health.sh` check to exit non-zero until steps 3–5 below are finished (`backup`, `account`, and for public hosts `public`).
 
-3. Run the **Nightly backup** and **Restore and check** blocks of [restore.md](../../ops/kin/host/restore.md).
-4. Put back what the backup doesn't hold: `backup.env` (then run the first backup as on day one), the push key file, Litestream's files if used. If the restored `service.env` sets `T3CODE_PORT`, rerun `sudo /root/kin-ops/ops/kin/host/setup.sh`.
-5. For a public host, point DNS at the new server and rerun [Remote access](#remote-access) there with the same name. The backup restores `KIN_PUBLIC_URL`, not the proxy or certificate. For a private host, set up Tailscale again.
-6. The owner signs in to an AI account again, and reconnects GitHub under **Settings → Connections → GitHub**.
-7. Run `health.sh` and `restore-drill.sh`. Then the checks at the end of restore.md: phones reconnect, recent records are there, an attachment opens.
+3. Put back what the backup doesn't hold: `backup.env` (then run the first backup as on day one), the push key file, Litestream's files if used. If the restored `service.env` sets `T3CODE_PORT`, rerun `sudo /root/kin-ops/ops/kin/host/setup.sh`.
+4. For a public host, point DNS at the new server and rerun [Remote access](#remote-access) there with the same name. The backup restores `KIN_PUBLIC_URL`, not the proxy or certificate. For a private host, set up Tailscale again.
+5. The owner signs in to an AI account again, and reconnects GitHub under **Settings → Connections → GitHub**.
+6. Run `health.sh` and `restore-drill.sh`. Then the checks at the end of [restore.md](../../ops/kin/host/restore.md): phones reconnect, recent records are there, an attachment opens.
 
 **If the old server still runs,** stop it before you start the new one. Both would hold the same environment id.
 

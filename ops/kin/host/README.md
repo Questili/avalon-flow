@@ -19,7 +19,7 @@ Running a client company's host (day one, updates, a lost device, restores, move
 | `backup.sh`, `kin-backup.{service,timer}`          | Nightly backup of `~/.t3/userdata` and `service.env` to an encrypted volume, keeping 14 days.                                                                                                                                                           |
 | `litestream.yml.example`, `kin-litestream.service` | Optional continuous SQLite WAL replication of `statev2.sqlite` to an encrypted S3/R2 bucket (1s sync interval).                                                                                                                                         |
 | `update.sh`                                        | As `kin`: builds the named commit in its own worktree, syncs agent toolchains into `/var/lib/kin-agent/tools`, runs contract tests, then switches `~/kin-current` to it and restarts. Also does the first build (`--sync-tools` refreshes tools alone). |
-| `restore.md`                                       | The restore drill.                                                                                                                                                                                                                                      |
+| `restore.sh`, `restore.md`                         | As `kin`: validates a backup (database integrity, foreign keys, `environment-id`, referenced blobs), moves any existing data aside on `--replace-existing`, restores with strict modes, restarts services, and runs `health.sh`. See `restore.md`.      |
 | `retire-workers.sh`                                | As root, once: removes what the retired workers installed and lists what they left in kin's files; keeps the GitHub App.                                                                                                                                |
 | `clean-temp.sh`, `kin-temp-clean.{service,timer}`  | Hourly: removes kin's old temporary files (see Storage).                                                                                                                                                                                                |
 | `wipe-company.sh`                                  | As `kin`: dry-runs or wipes one leaving client company's data on the host after exact company-name confirmation, then prints and saves a secret-free receipt and operator checklist.                                                                    |
@@ -34,7 +34,7 @@ export PATH="$HOME/.local/bin:$HOME/.local/share/mise/shims:$PATH"
 export XDG_RUNTIME_DIR=/run/user/$(id -u)
 ```
 
-`update.sh` and `health.sh` set this themselves.
+`update.sh`, `health.sh`, `restore.sh` and `restore-drill.sh` set this themselves.
 
 ## Install
 
