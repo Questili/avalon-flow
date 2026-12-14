@@ -344,6 +344,7 @@ export const zernio: SocialProvider = {
           ...(request.media === null
             ? {}
             : { mediaItems: [{ url: request.media.url, type: kindOf(request.media.mimeType) }] }),
+          externalId: request.idempotencyKey,
           metadata: { kinPost: request.idempotencyKey },
         },
       },
@@ -351,6 +352,42 @@ export const zernio: SocialProvider = {
     const id = text(field(body, "post", "_id"));
     if (id === null) return yield* fail("unavailable", "Zernio didn't say what it made.");
     return { id };
+  }),
+  findPost: Effect.fn("KinZernio.findPost")(function* (key, input) {
+    const { profileId, accountId, idempotencyKey } = input;
+    // External IDs are searchable, not unique. Older handovers stored only metadata;
+    // check a bounded account page rather than guessing from a caption or sending again.
+    for (const legacy of [false, true]) {
+      const { body } = yield* call(key, "/posts", {
+        params: {
+          profileId,
+          accountId,
+          fields: "metadata,platforms,externalId",
+          externalId: legacy ? undefined : idempotencyKey,
+          limit: legacy ? "100" : "2",
+        },
+      });
+      const posts = field(body, "posts");
+      if (!Array.isArray(posts) || field(body, "pagination", "nextCursor")) return null;
+      if (!legacy && !posts.length) continue;
+      const matches = list(posts).filter(
+        (one) => field(one, "metadata", "kinPost") === idempotencyKey,
+      );
+      const [post] = matches;
+      const platforms = list(field(post, "platforms"));
+      const account = field(platforms[0], "accountId");
+      if (
+        matches.length !== 1 ||
+        platforms.length !== 1 ||
+        (text(account) ?? text(field(account, "_id"))) !== accountId ||
+        (legacy
+          ? field(post, "externalId") != null
+          : posts.length !== 1 || field(post, "externalId") !== idempotencyKey)
+      )
+        return null;
+      return text(field(post, "_id"));
+    }
+    return null;
   }),
   status: Effect.fn("KinZernio.status")(function* (key, id) {
     const { status, body } = yield* call(key, `/posts/${encodeURIComponent(id)}`).pipe(

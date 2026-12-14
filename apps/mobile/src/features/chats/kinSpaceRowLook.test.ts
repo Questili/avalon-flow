@@ -1,13 +1,9 @@
 import { kinSpaceValueText } from "@t3tools/client-runtime/kin/kinSpace";
+import { kinSpaceMoveGroups } from "@t3tools/client-runtime/kin/kinSpaceTaskMove";
 import type { KinSpaceField, KinSpaceList, KinSpaceRow } from "@t3tools/contracts";
 import { describe, expect, it } from "vite-plus/test";
 
-import {
-  kinSpaceFilterChoices,
-  kinSpaceMoveGroups,
-  kinSpaceRowLook,
-  type KinSpaceRowLook,
-} from "./kinSpaceRowLook";
+import { kinSpaceFilterChoices, kinSpaceRowLook } from "./kinSpaceRowLook";
 
 const DAY = 86_400_000;
 const NOW = Date.parse("2026-12-14T12:00:00.000Z");
@@ -97,7 +93,7 @@ describe("kinSpaceRowLook", () => {
       row("Zoya doing", { owner: "person:zoya", state: "doing" }),
       row("Zoya open", { owner: "person:zoya", state: "open" }),
     ];
-    const looks = new Map<string, KinSpaceRowLook>(rows.map((one) => [one.key, look(one)]));
+    const looks = new Map(rows.map((one) => [one.key, look(one)]));
     const groups = kinSpaceMoveGroups(rows, (one) => looks.get(one.key)!, false).map((group) => [
       group.move,
       group.rows.map((one) => one.key),

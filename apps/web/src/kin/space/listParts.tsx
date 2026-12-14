@@ -4,13 +4,14 @@ import type {
   KinSpaceListBlock,
   KinSpaceRow,
   KinSpaceRowsDelta,
+  KinSpaceRowsResult,
   kinSpaceGroups,
 } from "@t3tools/contracts";
 
 import { cn } from "../../lib/utils";
 import { KIN_TASK_LEAD_TONE } from "../KinTaskRowParts";
 import { KinWorkPrivateMark } from "../KinWorkParts";
-import { groupName, type Kit } from "./kit";
+import { groupName, type Kit, type Send } from "./kit";
 import { SPACE_HAIRLINE, SPACE_WELL } from "./surfaces";
 import { Amount, PersonValue, choiceTone, ToneDot } from "./values";
 
@@ -72,8 +73,6 @@ export const restColumns = (props: Drawn) =>
     .slice(1)
     .filter((name) => name !== props.block.groupBy && name !== amountColumn(props));
 
-export const openRow = (props: Drawn, row: KinSpaceRow) => props.opener(row);
-
 /** The row's amount, as text, when the block shows one. */
 export const rowTotal = (props: Drawn, row: KinSpaceRow) => {
   const name = amountColumn(props);
@@ -81,7 +80,7 @@ export const rowTotal = (props: Drawn, row: KinSpaceRow) => {
 };
 
 /** Applies an incremental host delta (`sinceSeq`) onto an already-loaded row prefix. */
-export function applySpaceRowsDelta(
+function applySpaceRowsDelta(
   prev: ReadonlyArray<KinSpaceRow>,
   delta: KinSpaceRowsDelta,
   limit: number,
@@ -95,6 +94,99 @@ export function applySpaceRowsDelta(
     next.splice(at, 0, item.row);
   }
   return next.length > limit ? next.slice(0, limit) : next;
+}
+
+const SPACE_WINDOW_PAGE_SIZE = 50;
+
+/** Refreshes a loaded row window in place, trying a `sinceSeq` delta before cursor-paging. */
+export async function fetchSpaceRowsWindow(args: {
+  readonly send: Send;
+  readonly part: KinSpaceListBlock["id"];
+  readonly param?: string | undefined;
+  readonly groupValue?: string | null | undefined;
+  readonly targetCount: number;
+  readonly since?:
+    | {
+        readonly seq: number | undefined;
+        readonly stamp: string | undefined;
+      }
+    | null
+    | undefined;
+  readonly getBaseRows: () => ReadonlyArray<KinSpaceRow>;
+  readonly isCurrent: () => boolean;
+}): Promise<{
+  readonly rows: ReadonlyArray<KinSpaceRow>;
+  readonly total: number;
+  readonly cursor: string | null;
+  readonly seq: number | undefined;
+  readonly stamp: string | undefined;
+} | null> {
+  const { send, part, param, groupValue, targetCount, since, getBaseRows, isCurrent } = args;
+  const base = {
+    part,
+    ...(param === undefined ? {} : { param }),
+    ...(groupValue === undefined ? {} : { groupValue }),
+  };
+  const collected: Array<KinSpaceRow> = [];
+  const seen = new Set<string>();
+  let cursor: string | undefined;
+  let total = 0;
+  let nextCursor: string | null = null;
+  let lastSeq: number | undefined;
+  let lastStamp: string | undefined;
+  let keepReading = true;
+  const read = (out: KinSpaceRowsResult) => {
+    total = out.total;
+    nextCursor = out.nextCursor;
+    lastSeq = lastSeq === undefined ? out.seq : Math.min(lastSeq, out.seq);
+    lastStamp = lastStamp === undefined || lastStamp === out.stamp ? out.stamp : "";
+    for (const row of out.rows) {
+      if (!seen.has(row.key)) {
+        seen.add(row.key);
+        collected.push(row);
+      }
+    }
+    cursor = nextCursor ?? undefined;
+    return nextCursor !== null && collected.length < targetCount;
+  };
+  if (since?.seq !== undefined) {
+    const out = await send.rows({
+      ...base,
+      window: targetCount,
+      sinceSeq: since.seq,
+      ...(since.stamp === undefined ? {} : { sinceStamp: since.stamp }),
+    });
+    if (!isCurrent() || !out.ok) return null;
+    const delta = out.value.delta;
+    if (delta !== undefined) {
+      const nextRows = applySpaceRowsDelta(getBaseRows(), delta, targetCount);
+      // A delta that leaves a different number of rows than the host holds is re-read whole.
+      if (nextRows.length === Math.min(out.value.total, targetCount)) {
+        return {
+          rows: nextRows,
+          total: out.value.total,
+          cursor: out.value.nextCursor,
+          seq: out.value.seq,
+          stamp: out.value.stamp,
+        };
+      }
+    } else {
+      // The host sends the held rows again a page at a time; the rest follow its cursor.
+      keepReading = read(out.value);
+    }
+  }
+  while (keepReading) {
+    const remaining = targetCount - collected.length;
+    const limit = Math.max(SPACE_WINDOW_PAGE_SIZE, Math.min(remaining, 100));
+    const out = await send.rows({
+      ...base,
+      limit,
+      ...(cursor === undefined ? {} : { cursor }),
+    });
+    if (!isCurrent() || !out.ok) return null;
+    keepReading = read(out.value);
+  }
+  return { rows: collected, total, cursor: nextCursor, seq: lastSeq, stamp: lastStamp };
 }
 
 /** The record's name, with its private mark. */

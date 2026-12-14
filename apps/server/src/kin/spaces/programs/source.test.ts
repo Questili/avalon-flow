@@ -96,6 +96,30 @@ const makeProcess = (start: Process["start"], extra: Partial<Process> = {}): Pro
   ...extra,
 });
 
+const assertRefused = (
+  process: Process,
+  seq: number,
+  reason: KinChatError["reason"] = "not_allowed",
+  opts: {
+    readonly org?: KinOrgId;
+    readonly who?: KinPersonId;
+    readonly refresh?: boolean;
+  } = {},
+) =>
+  Effect.gen(function* () {
+    assert.strictEqual(
+      yield* chatReason(
+        eventInputs(opts.org ?? orgId, opts.who ?? rhea, process, seq, opts.refresh ?? false),
+      ),
+      reason,
+    );
+  });
+
+const assertNoMatch = (process: Process, seq: number) =>
+  Effect.gen(function* () {
+    assert.isNull(yield* eventInputs(orgId, rhea, process, seq, false));
+  });
+
 describe("process eventInputs source projection", () => {
   it.effect(
     "matches A->B->A transitions, overrides changed fields at first step, refreshes current values on wait, and hides notes",
@@ -170,66 +194,29 @@ describe("process eventInputs source projection", () => {
         assert.strictEqual(refreshed["before.title"], "Original title");
 
         // Non-matching transitions return null.
-        assert.isNull(
-          yield* eventInputs(
-            orgId,
-            rhea,
-            makeProcess({
-              when: "changed",
-              list: "work",
-              field: "state",
-              from: "waiting",
-              becomes: "doing",
-            }),
-            seqAB,
-            false,
-          ),
+        yield* assertNoMatch(
+          makeProcess({
+            when: "changed",
+            list: "work",
+            field: "state",
+            from: "waiting",
+            becomes: "doing",
+          }),
+          seqAB,
         );
-        assert.isNull(
-          yield* eventInputs(
-            orgId,
-            rhea,
-            makeProcess({ when: "created", list: "work" }),
-            seqAB,
-            false,
-          ),
-        );
-        assert.isNull(
-          yield* eventInputs(
-            orgId,
-            rhea,
-            makeProcess({ when: "changed", list: "work" }),
-            seqCreate,
-            false,
-          ),
-        );
-        assert.isNull(
-          yield* eventInputs(
-            orgId,
-            rhea,
-            makeProcess({ when: "changed", list: "projects" }),
-            seqBA,
-            false,
-          ),
-        );
+        yield* assertNoMatch(makeProcess({ when: "created", list: "work" }), seqAB);
+        yield* assertNoMatch(makeProcess({ when: "changed", list: "work" }), seqCreate);
+        yield* assertNoMatch(makeProcess({ when: "changed", list: "projects" }), seqBA);
 
         // Update that only edits notes does not trigger an unqualified changed process.
         yield* updateRecord(created.key, { notes: "Updated secret notes" }, 3);
         const seqNotesOnly = yield* latestChangeSeq(created.recordId);
-        assert.isNull(
-          yield* eventInputs(
-            orgId,
-            rhea,
-            makeProcess({ when: "changed", list: "work" }),
-            seqNotesOnly,
-            false,
-          ),
-        );
+        yield* assertNoMatch(makeProcess({ when: "changed", list: "work" }), seqNotesOnly);
 
         // Coding-agent-keyed change does not match.
         yield* sql`UPDATE kin_record_changes SET coding_agent_key = 'agent-key-1'
           WHERE org_id = ${orgId} AND seq = ${seqAB}`;
-        assert.isNull(yield* eventInputs(orgId, rhea, watchOpenToDoing, seqAB, false));
+        yield* assertNoMatch(watchOpenToDoing, seqAB);
       }).pipe(Effect.provide(layer)),
   );
 
@@ -273,14 +260,9 @@ describe("process eventInputs source projection", () => {
         assert.strictEqual(refreshed["before.state"], null);
 
         // Field that was empty at creation does not match "created with field filled in" after a later update.
-        assert.isNull(
-          yield* eventInputs(
-            orgId,
-            rhea,
-            makeProcess({ when: "created", list: "work", field: "due" }),
-            seqCreate,
-            false,
-          ),
+        yield* assertNoMatch(
+          makeProcess({ when: "created", list: "work", field: "due" }),
+          seqCreate,
         );
       }).pipe(Effect.provide(layer)),
   );
@@ -369,14 +351,9 @@ describe("process eventInputs source projection", () => {
         assert.strictEqual(refreshed.account, null);
 
         // A redacted sensitive link must never falsely match `becomes: null`.
-        assert.isNull(
-          yield* eventInputs(
-            orgId,
-            rhea,
-            makeProcess({ when: "changed", list, field: "account", becomes: null }),
-            seqSpike,
-            false,
-          ),
+        yield* assertNoMatch(
+          makeProcess({ when: "changed", list, field: "account", becomes: null }),
+          seqSpike,
         );
 
         // Referencing sensitive, money, amount, or raw note fields fails anywhere in the process tree.
@@ -385,10 +362,7 @@ describe("process eventInputs source projection", () => {
             { when: "changed", list, field: "score" },
             { steps: [{ action: "createTask", with: { title: { field: badField } } }] },
           );
-          assert.strictEqual(
-            yield* chatReason(eventInputs(orgId, rhea, bad, seqSpike, false)),
-            "not_allowed",
-          );
+          yield* assertRefused(bad, seqSpike);
         }
         const hiddenInRoutine = makeProcess(
           { when: "changed", list, field: "score" },
@@ -397,18 +371,12 @@ describe("process eventInputs source projection", () => {
             routines: { leak: [{ remember: "x", value: { field: "secretCode" } }] },
           },
         );
-        assert.strictEqual(
-          yield* chatReason(eventInputs(orgId, rhea, hiddenInRoutine, seqSpike, false)),
-          "not_allowed",
-        );
+        yield* assertRefused(hiddenInRoutine, seqSpike);
 
         // Pre-teamSince entries on a custom team list are rejected as private.
         yield* sql`UPDATE kin_registers SET definition_json = json_set(definition_json, '$.teamSince', ${entry.createdAt + 10_000})
           WHERE org_id = ${orgId} AND register_id = ${sharedId}`;
-        assert.strictEqual(
-          yield* chatReason(eventInputs(orgId, rhea, process, seqSpike, false)),
-          "not_allowed",
-        );
+        yield* assertRefused(process, seqSpike);
       }).pipe(Effect.provide(layer)),
   );
 
@@ -447,23 +415,12 @@ describe("process eventInputs source projection", () => {
 
         // Active co-owner is allowed; member and removed owner are rejected.
         assert.isNotNull(yield* eventInputs(orgId, meera, workCreated, seqShared, false));
-        assert.strictEqual(
-          yield* chatReason(eventInputs(orgId, zoya, workCreated, seqShared, false)),
-          "not_allowed",
-        );
+        yield* assertRefused(workCreated, seqShared, "not_allowed", { who: zoya });
         yield* sql`UPDATE kin_people SET removed_at = ${at} WHERE org_id = ${orgId} AND person_id = ${meera}`;
-        assert.strictEqual(
-          yield* chatReason(eventInputs(orgId, meera, workCreated, seqShared, false)),
-          "not_allowed",
-        );
+        yield* assertRefused(workCreated, seqShared, "not_allowed", { who: meera });
 
         // Non-event process rejected.
-        assert.strictEqual(
-          yield* chatReason(
-            eventInputs(orgId, rhea, makeProcess({ when: "button" }), seqShared, false),
-          ),
-          "invalid_state",
-        );
+        yield* assertRefused(makeProcess({ when: "button" }), seqShared, "invalid_state");
 
         // Disallowed lists rejected.
         for (const badList of [
@@ -473,59 +430,30 @@ describe("process eventInputs source projection", () => {
           "deals",
           `list:${privateProposal.id}`,
         ]) {
-          assert.strictEqual(
-            yield* chatReason(
-              eventInputs(
-                orgId,
-                rhea,
-                makeProcess({ when: "created", list: badList }),
-                seqShared,
-                false,
-              ),
-            ),
-            "not_allowed",
-          );
+          yield* assertRefused(makeProcess({ when: "created", list: badList }), seqShared);
         }
 
         // Missing / cross-org seq fails cleanly.
-        assert.strictEqual(
-          yield* chatReason(eventInputs(orgId, rhea, workCreated, 999_999, false)),
-          "not_found",
-        );
-        assert.strictEqual(
-          yield* chatReason(eventInputs(otherOrgId, rhea, workCreated, seqShared, false)),
-          "not_allowed",
-        );
+        yield* assertRefused(workCreated, 999_999, "not_found");
+        yield* assertRefused(workCreated, seqShared, "not_allowed", { org: otherOrgId });
 
         // Private task rejected.
-        assert.strictEqual(
-          yield* chatReason(eventInputs(orgId, rhea, workCreated, seqPrivate, false)),
-          "not_allowed",
-        );
+        yield* assertRefused(workCreated, seqPrivate);
 
         // Unconfirmed suggestion rejected.
         yield* sql`UPDATE kin_records SET confirmed = 0 WHERE org_id = ${orgId} AND record_id = ${sharedTask.recordId}`;
-        assert.strictEqual(
-          yield* chatReason(eventInputs(orgId, rhea, workCreated, seqShared, false)),
-          "not_allowed",
-        );
+        yield* assertRefused(workCreated, seqShared);
         yield* sql`UPDATE kin_records SET confirmed = 1 WHERE org_id = ${orgId} AND record_id = ${sharedTask.recordId}`;
 
         // Sensitive record rejected (both first step and wait refresh).
         yield* sql`UPDATE kin_records SET sensitive = 1 WHERE org_id = ${orgId} AND record_id = ${sharedTask.recordId}`;
-        assert.strictEqual(
-          yield* chatReason(eventInputs(orgId, rhea, workCreated, seqShared, true)),
-          "not_allowed",
-        );
+        yield* assertRefused(workCreated, seqShared, "not_allowed", { refresh: true });
         yield* sql`UPDATE kin_records SET sensitive = 0 WHERE org_id = ${orgId} AND record_id = ${sharedTask.recordId}`;
 
         // Direct hold in kin_holds rejects reading; lifting it allows reading again.
         yield* sql`INSERT INTO kin_holds (hold_id, org_id, record_id, for_person_id, until_at, set_by_kind, set_by_id, set_at)
           VALUES ('hold-1', ${orgId}, ${sharedTask.recordId}, NULL, ${now + 60_000}, 'person', ${rhea}, ${now})`;
-        assert.strictEqual(
-          yield* chatReason(eventInputs(orgId, rhea, workCreated, seqShared, false)),
-          "not_allowed",
-        );
+        yield* assertRefused(workCreated, seqShared);
         yield* sql`UPDATE kin_holds SET lifted_at = ${now} WHERE hold_id = 'hold-1'`;
         assert.isNotNull(yield* eventInputs(orgId, rhea, workCreated, seqShared, false));
 
@@ -553,88 +481,39 @@ describe("process eventInputs source projection", () => {
         const projTaskSeq = yield* latestChangeSeq(projectTask.recordId);
 
         // Project reads work when Clients is on, and project commercial fields are refused.
-        const projValues = yield* eventInputs(
-          orgId,
-          rhea,
-          makeProcess({ when: "created", list: "projects" }),
-          projSeq,
-          false,
-        );
+        const projCreated = makeProcess({ when: "created", list: "projects" });
+        const projValues = yield* eventInputs(orgId, rhea, projCreated, projSeq, false);
         assert.isNotNull(projValues);
         assert.strictEqual(projValues.client, client.key);
-        assert.strictEqual(
-          yield* chatReason(
-            eventInputs(
-              orgId,
-              rhea,
-              makeProcess(
-                { when: "created", list: "projects" },
-                { steps: [{ action: "createTask", with: { title: { field: "hourlyRate" } } }] },
-              ),
-              projSeq,
-              false,
-            ),
+        yield* assertRefused(
+          makeProcess(
+            { when: "created", list: "projects" },
+            { steps: [{ action: "createTask", with: { title: { field: "hourlyRate" } } }] },
           ),
-          "not_allowed",
+          projSeq,
         );
 
         // Holding the client transitively blocks tasks under its project.
         yield* sql`INSERT INTO kin_holds (hold_id, org_id, record_id, for_person_id, until_at, set_by_kind, set_by_id, set_at)
           VALUES ('hold-client', ${orgId}, ${client.recordId}, NULL, ${now + 60_000}, 'person', ${rhea}, ${now})`;
-        assert.strictEqual(
-          yield* chatReason(eventInputs(orgId, rhea, workCreated, projTaskSeq, false)),
-          "not_allowed",
-        );
+        yield* assertRefused(workCreated, projTaskSeq);
         yield* sql`UPDATE kin_holds SET lifted_at = ${now} WHERE hold_id = 'hold-client'`;
 
         // Marking the client sensitive blocks both the project and tasks under it.
         yield* sql`UPDATE kin_records SET sensitive = 1 WHERE org_id = ${orgId} AND record_id = ${client.recordId}`;
-        assert.strictEqual(
-          yield* chatReason(
-            eventInputs(
-              orgId,
-              rhea,
-              makeProcess({ when: "created", list: "projects" }),
-              projSeq,
-              false,
-            ),
-          ),
-          "not_allowed",
-        );
-        assert.strictEqual(
-          yield* chatReason(eventInputs(orgId, rhea, workCreated, projTaskSeq, false)),
-          "not_allowed",
-        );
+        yield* assertRefused(projCreated, projSeq);
+        yield* assertRefused(workCreated, projTaskSeq);
         yield* sql`UPDATE kin_records SET sensitive = 0 WHERE org_id = ${orgId} AND record_id = ${client.recordId}`;
 
         // Turning Clients section off blocks projects and any work process referencing client/project.
         yield* KinShell.set(orgId, rhea, 0, [{ id: "clients", on: false }]);
-        assert.strictEqual(
-          yield* chatReason(
-            eventInputs(
-              orgId,
-              rhea,
-              makeProcess({ when: "created", list: "projects" }),
-              projSeq,
-              false,
-            ),
+        yield* assertRefused(projCreated, projSeq);
+        yield* assertRefused(
+          makeProcess(
+            { when: "created", list: "work" },
+            { steps: [{ action: "sendMessage", with: { text: { field: "client" } } }] },
           ),
-          "not_allowed",
-        );
-        assert.strictEqual(
-          yield* chatReason(
-            eventInputs(
-              orgId,
-              rhea,
-              makeProcess(
-                { when: "created", list: "work" },
-                { steps: [{ action: "sendMessage", with: { text: { field: "client" } } }] },
-              ),
-              projTaskSeq,
-              false,
-            ),
-          ),
-          "not_allowed",
+          projTaskSeq,
         );
         const workNoClients = yield* eventInputs(orgId, rhea, workCreated, projTaskSeq, false);
         assert.isNotNull(workNoClients);

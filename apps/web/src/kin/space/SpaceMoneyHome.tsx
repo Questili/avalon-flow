@@ -9,9 +9,9 @@ import {
   kinWorkOffline,
   kinWorkOnlyOwner,
 } from "@t3tools/client-runtime/kin/kinWork";
+import { kinSpaceMoneyParts } from "@t3tools/client-runtime/kin/kinSpaceBlocks";
 import type { KinWorkLive } from "@t3tools/client-runtime/kin/kinWorkStream";
 import {
-  KIN_SPACE_HOME_SLOTS,
   KIN_SPACE_MONEY_OWNER_PARTS,
   kinSpaceBankSetup,
   kinSpaceVisibleBlocks,
@@ -70,11 +70,6 @@ const FALLBACK_SCROLL =
   "@container min-h-0 flex-1 overflow-y-auto overscroll-contain pb-8 scrollbar-gutter-both";
 const FALLBACK_PAGE = "mx-auto flex w-full max-w-6xl flex-col gap-4 px-4 pt-4 @4xl:gap-6 lg:px-6";
 
-const MONEY_SLOT_PART: ReadonlyMap<string, KinMoneyBlock | null> = new Map(
-  KIN_SPACE_HOME_SLOTS.money.map(({ slot, part }) => [slot, part]),
-);
-const ownerOnly = (part: KinMoneyBlock | null | undefined) =>
-  KIN_SPACE_MONEY_OWNER_PARTS.some((id) => id === part);
 const NO_BANK = { alerts: false, statement: false } as const;
 
 /**
@@ -83,27 +78,17 @@ const NO_BANK = { alerts: false, statement: false } as const;
  * action placed only until a balance is read. Null when the slot is on no page of the Space.
  */
 function moneyPlacement(kit: Kit, block: KinSpaceSlot, ownerLevel: boolean) {
-  for (const page of kit.view.body.pages) {
-    const visible = kinSpaceVisibleBlocks(page.blocks);
-    if (!visible.some((one) => one.id === block.id)) continue;
-    const slots = visible.flatMap((one) =>
-      one.type === "slot" &&
-      MONEY_SLOT_PART.has(one.slot) &&
-      (ownerLevel || !ownerOnly(MONEY_SLOT_PART.get(one.slot)))
-        ? [one]
-        : [],
-    );
-    const lead = slots.find((one) => one.slot !== "moneyActions") ?? slots[0];
-    const shared: KinMoneyShared = {
-      lead: lead?.id === block.id,
-      parts: slots.flatMap((one) => {
-        const part = MONEY_SLOT_PART.get(one.slot);
-        return part ? [part] : [];
-      }),
-    };
-    return { shared, bank: ownerLevel ? kinSpaceBankSetup(page.blocks) : NO_BANK };
-  }
-  return null;
+  const page = kit.view.body.pages.find((one) =>
+    kinSpaceVisibleBlocks(one.blocks).some((item) => item.id === block.id),
+  );
+  if (!page) return null;
+  const entries = [...kinSpaceMoneyParts(page.blocks, ownerLevel)];
+  const lead = entries.find(([, part]) => part !== null) ?? entries[0];
+  const shared: KinMoneyShared = {
+    lead: lead?.[0] === block.id,
+    parts: entries.flatMap(([, part]) => (part ? [part] : [])),
+  };
+  return { shared, bank: ownerLevel ? kinSpaceBankSetup(page.blocks) : NO_BANK };
 }
 
 /**
@@ -183,7 +168,7 @@ export function SpaceMoneyHome(props: {
       access._tag === "workRefused" ||
       access._tag === "sectionOff" ||
       access._tag === "refused" ||
-      (!ownerLevel && ownerOnly(part)))
+      (!ownerLevel && KIN_SPACE_MONEY_OWNER_PARTS.some((id) => id === part)))
   )
     return null;
   const placement = block ? moneyPlacement(kit, block, ownerLevel) : null;

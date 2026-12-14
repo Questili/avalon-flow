@@ -1,5 +1,4 @@
 import { validateInputs } from "./source.ts";
-import { encode } from "./store.ts";
 import { KinSpaceId, type KinSpaceShapeInput } from "@t3tools/contracts";
 import * as Clock from "effect/Clock";
 import * as Effect from "effect/Effect";
@@ -11,6 +10,7 @@ import {
   authorize,
   checked,
   decode,
+  encode,
   invalid,
   refused,
   saved,

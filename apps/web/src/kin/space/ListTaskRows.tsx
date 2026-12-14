@@ -26,7 +26,7 @@ import { KIN_TASK_LEAD_TONE, KIN_TASK_ROW_OPEN, KinTaskTick } from "../KinTaskRo
 import { KinWorkPrivateMark } from "../KinWorkParts";
 import { toastKinDone, toastKinUndo } from "../kinUndoToast";
 import { UNDO_FOR } from "./kit";
-import { fieldOf, GroupBand, GroupLabel, nameOf, openRow, type Drawn } from "./listParts";
+import { fieldOf, GroupBand, GroupLabel, nameOf, type Drawn } from "./listParts";
 import { SPACE_HAIRLINE, SpaceSurface } from "./surfaces";
 import { ChoiceValue } from "./values";
 
@@ -300,7 +300,7 @@ function TaskRow(props: {
   ].filter((part) => part !== null && part !== "");
   const chipValue = shape.chip === undefined ? undefined : row.values[shape.chip.name];
   const chipText = text(shape.chip);
-  const open = openRow(drawn, row);
+  const open = drawn.opener(row);
   const body = (
     <>
       <span className="flex min-w-0 items-center gap-1.5">

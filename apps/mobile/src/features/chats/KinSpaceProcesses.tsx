@@ -1,13 +1,13 @@
-import { KIN_CHECK_CONNECTION } from "@t3tools/client-runtime/kin/kinAnswers";
 import {
   KIN_SPACE_PROCESS_COPY as copy,
-  kinSpaceProcessAction,
   kinSpaceProcessButtons,
-  kinSpaceProcessOutcome,
+  kinSpaceProcessKey,
   kinSpaceProcessRequests,
   kinSpaceProcessStatus,
+  runKinSpaceProcessAction,
   type KinSpaceProcess,
   type KinSpaceProcessButton,
+  type KinSpaceProcessRequests,
 } from "@t3tools/client-runtime/kin/kinSpaceProcesses";
 import type { KinSpaceView } from "@t3tools/contracts";
 import { useMessages } from "gt-react-native";
@@ -21,8 +21,6 @@ import { ListSection } from "../../components/ui/ListSection";
 import { cn } from "../../lib/cn";
 import { uuidv4 } from "../../lib/uuid";
 import type { KinSpaceKit } from "./state/kinSpaceKit";
-
-type Requests = ReturnType<typeof kinSpaceProcessRequests>;
 
 /** One set of request ids for a space's workflows, kept while the space is open. */
 export const useKinSpaceProcessRequests = () => useState(() => kinSpaceProcessRequests(uuidv4))[0];
@@ -39,7 +37,7 @@ export function KinSpaceProcesses(props: {
   readonly send: KinSpaceKit["send"];
   /** This device may press their buttons; without it they're shown, not offered. */
   readonly canAct: boolean;
-  readonly requests: Requests;
+  readonly requests: KinSpaceProcessRequests;
 }) {
   const m = useMessages();
   if (!props.processes?.length) return null;
@@ -47,7 +45,7 @@ export function KinSpaceProcesses(props: {
     <ListSection title={m(copy.section)} footer={m(copy.askChief)}>
       {props.processes.map((process, index) => (
         <ProcessRow
-          key={`${process.id}:${process.rev}:${process.review?.run ?? ""}:${process.retry ?? ""}`}
+          key={kinSpaceProcessKey(process)}
           first={index === 0}
           process={process}
           send={props.send}
@@ -64,7 +62,7 @@ function ProcessRow(props: {
   readonly process: KinSpaceProcess;
   readonly send: KinSpaceKit["send"];
   readonly canAct: boolean;
-  readonly requests: Requests;
+  readonly requests: KinSpaceProcessRequests;
 }) {
   const { process, requests } = props;
   const m = useMessages();
@@ -79,17 +77,9 @@ function ProcessRow(props: {
     setBusy(true);
     setProblem(null);
     setNotice(null);
-    const action = kinSpaceProcessAction(
-      process,
-      button.action,
-      requests.idFor(process, button.action),
-    );
-    const out = await props.send.shape({ processAction: action }).catch(() => null);
-    const result = kinSpaceProcessOutcome(out);
-    // An answer the host gave settles the id; a send that may not have arrived keeps it for the retry.
-    if (result.done || !result.uncertain) requests.settle(process, button.action);
+    const result = await runKinSpaceProcessAction(process, button.action, requests, props.send, m);
     setBusy(false);
-    if (!result.done) return setProblem(result.problem ?? m(KIN_CHECK_CONNECTION));
+    if (!result.done) return setProblem(result.problem);
     if (button.action === "run") setNotice(copy.started);
     if (button.action === "retry") setNotice(copy.retrying);
   };

@@ -1,7 +1,5 @@
 import { RegistryContext } from "@effect/atom-react";
 import { KIN_WORK_PAGE } from "@t3tools/client-runtime/kin/kinWorkList";
-import { kinAccessMeAtom } from "@t3tools/client-runtime/kin/kinAccess";
-import { kinSpaceAmount, kinSpaceValueText } from "@t3tools/client-runtime/kin/kinSpace";
 import {
   kinClientsChosenAtom,
   kinClientsChosenKey,
@@ -9,19 +7,16 @@ import {
 import {
   EnvironmentId,
   KinOrgId,
-  KinPersonId,
   KinRecordId,
   KinRecordKey,
-  type AuthSessionState,
   type KinContactListInput,
   type KinPartiesInput,
   type KinPartyPage,
   type KinPartyRow,
-  type KinShell,
   type KinSpaceView,
 } from "@t3tools/contracts";
 import * as Effect from "effect/Effect";
-import { AsyncResult, Atom, AtomRegistry } from "effect/reactivity";
+import { AsyncResult, Atom, type AtomRegistry } from "effect/reactivity";
 import { useMessages } from "gt-react";
 import { useState, type ReactNode } from "react";
 import { describe, expect, it, vi } from "vite-plus/test";
@@ -30,24 +25,14 @@ import { page, userEvent } from "vite-plus/test/browser";
 import "~/index.css";
 import { render } from "../../../test/render";
 import { ToastProvider } from "../../components/ui/toast";
-import { connectionAtomRuntime } from "../../connection/runtime";
-import { environmentSession } from "../../state/session";
 import { appAtomRegistry } from "../../rpc/atomRegistry";
 import { KinSpacePage } from "../KinSpacePage";
 import { kinClient } from "../kinClient";
-import { kinPlacesAtom } from "../kinPlacesAtom";
 import { kinRouteHostAtom } from "../useKinHost";
-import { kinWorkLiveAtom } from "../useKinWork";
 import { ClientsHome, clientsHomeInlineKey } from "./ClientsHome";
 import { ClientsHome as LazyClientsHome } from "./SpaceBlocks";
 import type { Kit } from "./kit";
-
-const zoya = KinPersonId.make("person-zoya");
-
-const SHELL: KinShell = {
-  rev: 0,
-  sections: ["clients", "deals", "money", "invoices", "docs"].map((id) => ({ id, on: true })),
-};
+import { makeSpaceTestRegistry, makeTestKit, SPACE_TEST_ZOYA as zoya } from "./space.testkit";
 
 const row = (key: string, name: string, more: Partial<KinPartyRow> = {}): KinPartyRow => ({
   recordId: KinRecordId.make(`rec-${key}`),
@@ -99,136 +84,62 @@ function makeRegistry(input: {
   readonly canImport?: boolean;
 }) {
   const { environmentId, orgId } = input;
-  const target = { environmentId, orgId };
-  const initialValues = [
-    Atom.initialValue(kinPlacesAtom(target), {
-      destinations: ["chats", "tasks", "money", "clients", "files"],
-    } as never),
-    Atom.initialValue(kinClient.workRead.permissionStateAtom(environmentId), "granted" as const),
-    Atom.initialValue(kinClient.workCreate.permissionAtom(environmentId), true),
-    Atom.initialValue(kinClient.workProjectCreate.permissionAtom(environmentId), true),
-    Atom.initialValue(kinClient.workUpdate.permissionAtom(environmentId), true),
-    Atom.initialValue(kinClient.workNewInvoice.permissionAtom(environmentId), true),
-    Atom.initialValue(kinClient.inviteCreate.permissionAtom(environmentId), false),
-    Atom.initialValue(kinClient.spaceChange.permissionAtom(environmentId), true),
-    Atom.initialValue(kinClient.importApply.permissionAtom(environmentId), input.canImport ?? true),
-    Atom.initialValue(kinClient.workContactsExport.permissionAtom(environmentId), true),
-    Atom.initialValue(
-      kinWorkLiveAtom(target),
-      AsyncResult.success({
-        seq: 1,
-        lists: {},
-        changed: {},
-        rows: null,
-        unnamed: 0,
-        unlisted: 0,
-        failed: false,
-        summary: { parties: { open: 2 }, edits: true },
-      } as never),
-    ),
-    Atom.initialValue(kinAccessMeAtom(connectionAtomRuntime, environmentId), {
-      personId: zoya,
-      access: "owner",
-      places: { clients: true, money: true, docs: true },
-      shell: SHELL,
-    } as never),
-    Atom.initialValue(
-      kinClient.spacesList({ environmentId, input: { orgId } }),
-      AsyncResult.success({
-        spaces: [
-          { id: "clients", name: "Clients", rev: 0, mine: false, dock: true },
-          { id: "prospects", name: "Prospects", rev: 0, mine: false, dock: false },
-        ],
-      } as never),
-    ),
-    Atom.initialValue(
-      kinClient.people({ environmentId, input: { orgId } }),
-      AsyncResult.success({
-        people: [{ personId: zoya, displayName: "Zoya" }],
-        joined: [],
-        apart: [],
-      } as never),
-    ),
-    Atom.initialValue(
-      kinClient.workZone({ environmentId, input: { orgId } }),
-      AsyncResult.success({ timeZone: "UTC" } as never),
-    ),
-    Atom.initialValue(
-      kinClient.workChoices({ environmentId, input: { orgId } }),
-      AsyncResult.success({ clients: [], projects: [] } as never),
-    ),
-    Atom.initialValue(
-      kinClient.profiles({ environmentId, input: { orgId } }),
-      AsyncResult.success({
-        ownerPersonId: zoya,
-        profiles: [
-          {
-            personId: zoya,
-            displayName: "Zoya",
-            handle: "zoya",
-            pictureId: null,
-            roleTags: [],
-            skills: "",
-            timeZone: "UTC",
-            workHours: null,
-            chatOpensIn: "side" as const,
-          },
-        ],
-      } as never),
-    ),
-    Atom.initialValue(
-      kinClient.leads({ environmentId, input: { orgId } }),
-      AsyncResult.success({ leads: [] } as never),
-    ),
-    Atom.initialValue(
-      kinClient.workMarketing({ environmentId, input: { orgId } }),
-      AsyncResult.success({ tags: ["harbour"], cameFrom: [] }),
-    ),
-    Atom.initialValue(
-      kinClient.importRuns({ environmentId, input: { orgId } }),
-      AsyncResult.success({ runs: [] }),
-    ),
-    ...(input.space === undefined
-      ? []
-      : [
-          Atom.initialValue(
-            environmentSession.sessionStateAtom(environmentId),
-            AsyncResult.success<AuthSessionState>({
-              authenticated: true,
-              scopes: ["kin:chat"],
-              auth: {
-                policy: "loopback-browser",
-                bootstrapMethods: [],
-                sessionMethods: [],
-                sessionCookieName: "test-session",
-              },
-            }),
-          ),
-          Atom.initialValue(kinRouteHostAtom(environmentId), {
-            _tag: "host",
-            environmentId,
-            connected: true,
-            probe: { _tag: "ready", orgs: { orgs: [], me: [{ orgId, personId: zoya }] } },
-          }),
-          Atom.initialValue(kinClient.spaceShape.permissionAtom(environmentId), true),
-          Atom.initialValue(
-            kinClient.spaceLive({
+  return makeSpaceTestRegistry({
+    environmentId,
+    orgId,
+    openParties: 2,
+    ...(input.space === undefined ? {} : { space: input.space }),
+    ...(input.detail === undefined ? {} : { detail: input.detail }),
+    spaces: [
+      { id: "clients", name: "Clients", rev: 0, mine: false, dock: true },
+      { id: "prospects", name: "Prospects", rev: 0, mine: false, dock: false },
+    ],
+    extra: [
+      Atom.initialValue(kinClient.inviteCreate.permissionAtom(environmentId), false),
+      Atom.initialValue(
+        kinClient.importApply.permissionAtom(environmentId),
+        input.canImport ?? true,
+      ),
+      Atom.initialValue(kinClient.workContactsExport.permissionAtom(environmentId), true),
+      Atom.initialValue(
+        kinClient.profiles({ environmentId, input: { orgId } }),
+        AsyncResult.success({
+          ownerPersonId: zoya,
+          profiles: [
+            {
+              personId: zoya,
+              displayName: "Zoya",
+              handle: "zoya",
+              pictureId: null,
+              roleTags: [],
+              skills: "",
+              timeZone: "UTC",
+              workHours: null,
+              chatOpensIn: "side" as const,
+            },
+          ],
+        } as never),
+      ),
+      Atom.initialValue(
+        kinClient.workMarketing({ environmentId, input: { orgId } }),
+        AsyncResult.success({ tags: ["harbour"], cameFrom: [] }),
+      ),
+      Atom.initialValue(
+        kinClient.importRuns({ environmentId, input: { orgId } }),
+        AsyncResult.success({ runs: [] }),
+      ),
+      ...(input.space === undefined
+        ? []
+        : [
+            Atom.initialValue(kinRouteHostAtom(environmentId), {
+              _tag: "host",
               environmentId,
-              input: { orgId, space: input.space.space, homeOnly: true },
+              connected: true,
+              probe: { _tag: "ready", orgs: { orgs: [], me: [{ orgId, personId: zoya }] } },
             }),
-            AsyncResult.success(input.space),
-          ),
-        ]),
-    ...(input.detail === undefined
-      ? []
-      : [
-          Atom.initialValue(
-            kinClient.workClient({ environmentId, input: { orgId, key: input.detail.party.key } }),
-            AsyncResult.success(input.detail),
-          ),
-        ]),
-  ];
-  return AtomRegistry.make({ initialValues });
+          ]),
+    ],
+  });
 }
 
 function Harness(props: {
@@ -256,19 +167,9 @@ function Harness(props: {
     people: [{ id: `person:${zoya}`, name: "Zoya" }],
     lists: [],
   };
-  const kit: Kit = {
+  const kit = makeTestKit(view, m, {
     target,
-    view,
-    m,
     now: Date.parse("2026-12-13T10:00:00.000Z"),
-    param: undefined,
-    settling: false,
-    text: (field, value) =>
-      kinSpaceValueText(view, field, value, { day: (iso) => iso, locale: "en-US" }),
-    amount: (amount, currency) => kinSpaceAmount(amount, currency, "en-US"),
-    reshape: () => undefined,
-    edit: async () => true,
-    send: {} as Kit["send"],
     openKey,
     open: (pageName, key) => {
       props.onOpen?.(pageName, key);
@@ -278,9 +179,7 @@ function Harness(props: {
       props.onClose?.();
       setOpenKey(null);
     },
-    owner: null,
-    narrowTo: () => undefined,
-  };
+  });
   return (
     <RegistryContext.Provider value={props.registry}>
       <ToastProvider>

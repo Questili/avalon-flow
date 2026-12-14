@@ -114,29 +114,24 @@ const resolveWorkParties = Effect.fnUntraced(function* (
     readonly strictOk: number;
     readonly ledOk: number;
   };
+  const strictAcl = sql`${clientsPlaceSeenBy(sql, viewer)} AND ${crmSeenBy(sql, viewer)}`;
+  const ledAcl = seenBy(sql, viewer);
+  const both = needStrict && needLed;
+  const privateExpr = !needStrict && ownerPrivate ? sensitiveNow(sql) : sql`0`;
+  const strictExpr = both
+    ? sql`CASE WHEN ${strictAcl} THEN 1 ELSE 0 END`
+    : needStrict
+      ? sql`1`
+      : sql`0`;
+  const ledExpr = both ? sql`CASE WHEN ${ledAcl} THEN 1 ELSE 0 END` : needLed ? sql`1` : sql`0`;
+  const aclWhere = both ? sql`((${strictAcl}) OR ${ledAcl})` : needStrict ? strictAcl : ledAcl;
   for (let offset = 0; offset < allIds.length; offset += CLIENT_LINK_CHUNK) {
     const ids = allIds.slice(offset, offset + CLIENT_LINK_CHUNK);
-    const found = !needStrict
-      ? yield* sql<PartyQueryRow>`SELECT r.record_id AS id, r.key, r.title,
-            ${ownerPrivate ? sensitiveNow(sql) : sql`0`} AS private,
-            0 AS strictOk, 1 AS ledOk
-          FROM kin_records r
-          WHERE r.org_id = ${orgId} AND r.register_id = 'clients'
-            AND r.record_id IN ${sql.in(ids)} AND ${seenBy(sql, viewer)}`
-      : !needLed
-        ? yield* sql<PartyQueryRow>`SELECT r.record_id AS id, r.key, r.title,
-              0 AS private, 1 AS strictOk, 0 AS ledOk
-            FROM kin_records r
-            WHERE r.org_id = ${orgId} AND r.register_id = 'clients'
-              AND r.record_id IN ${sql.in(ids)}
-              AND ${clientsPlaceSeenBy(sql, viewer)} AND ${crmSeenBy(sql, viewer)}`
-        : yield* sql<PartyQueryRow>`SELECT r.record_id AS id, r.key, r.title, 0 AS private,
-              CASE WHEN ${clientsPlaceSeenBy(sql, viewer)} AND ${crmSeenBy(sql, viewer)} THEN 1 ELSE 0 END AS strictOk,
-              CASE WHEN ${seenBy(sql, viewer)} THEN 1 ELSE 0 END AS ledOk
-            FROM kin_records r
-            WHERE r.org_id = ${orgId} AND r.register_id = 'clients'
-              AND r.record_id IN ${sql.in(ids)}
-              AND ((${clientsPlaceSeenBy(sql, viewer)} AND ${crmSeenBy(sql, viewer)}) OR ${seenBy(sql, viewer)})`;
+    const found = yield* sql<PartyQueryRow>`SELECT r.record_id AS id, r.key, r.title,
+        ${privateExpr} AS private, ${strictExpr} AS strictOk, ${ledExpr} AS ledOk
+      FROM kin_records r
+      WHERE r.org_id = ${orgId} AND r.register_id = 'clients'
+        AND r.record_id IN ${sql.in(ids)} AND ${aclWhere}`;
     for (const one of found) {
       resolved.set(one.id, {
         key: one.key,

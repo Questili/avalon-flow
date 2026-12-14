@@ -528,6 +528,9 @@ describe("deals in the Prospects space", () => {
       await page.viewport(390, 900);
       expect(list.getBoundingClientRect().width).toBe(0);
       await userEvent.click(page.getByRole("button", { name: "Close deal" }));
+      await expect
+        .element(page.getByRole("heading", { name: "Invented clinic scheduling pilot", level: 2 }))
+        .not.toBeInTheDocument();
       expect(list.isConnected).toBe(true);
       expect(list.getBoundingClientRect().width).toBeGreaterThan(0);
     },

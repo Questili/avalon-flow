@@ -10,7 +10,6 @@ import {
   fieldOf,
   GroupBand,
   GroupLabel,
-  openRow,
   restColumns,
   rowTotal,
   RowName,
@@ -57,7 +56,7 @@ export function ListRows(props: Drawn) {
             ) : null}
             <ul className={cn("flex flex-col divide-y", SPACE_HAIRLINE)}>
               {group.rows.map((row) => {
-                const open = openRow(props, row);
+                const open = props.opener(row);
                 const total = rowTotal(props, row);
                 const { who, words } = metaOf(row);
                 const chipValue = chip === undefined ? undefined : row.values[chip];

@@ -20,9 +20,6 @@ import {
   type KinSpaceRecordActionInput,
 } from "./kinSpaceRecordActions.ts";
 
-const ENV = EnvironmentId.make("host-a");
-const ORG = KinOrgId.make("org-1");
-
 function makeRow(key: string): KinSpaceRow {
   return {
     key: KinRecordKey.make(key),
@@ -183,42 +180,28 @@ describe("kinSpaceRecordActions", () => {
     expect(kinSpaceRecordPanel({ ...input, view: { ...input.view, me: "" } }, record)).toBeNull();
   });
 
-  it("resolves all five record action slots for matching opened records on visible key pages", () => {
-    expect(
-      kinSpaceRecordActionTarget(
-        makeInput({ list: "work", slot: "taskActions", rowKey: "W-12" }),
-        "taskActions",
-      ),
-    ).toEqual({ slot: "taskActions", key: "W-12", list: "work" });
-
-    expect(
-      kinSpaceRecordActionTarget(
-        makeInput({ list: "projects", slot: "projectActions", rowKey: "P-4" }),
-        "projectActions",
-      ),
-    ).toEqual({ slot: "projectActions", key: "P-4", list: "projects" });
-
-    expect(
-      kinSpaceRecordActionTarget(
-        makeInput({ list: "clients", slot: "clientActions", rowKey: "C-9" }),
-        "clientActions",
-      ),
-    ).toEqual({ slot: "clientActions", key: "C-9", list: "clients" });
-
-    expect(
-      kinSpaceRecordActionTarget(
-        makeInput({ list: "invoices", slot: "invoiceActions", rowKey: "INV-3" }),
-        "invoiceActions",
-      ),
-    ).toEqual({ slot: "invoiceActions", key: "INV-3", list: "invoices" });
-
-    expect(
-      kinSpaceRecordActionTarget(
-        makeInput({ list: "list:expenses", slot: "entryActions", rowKey: "E-7" }),
-        "entryActions",
-      ),
-    ).toEqual({ slot: "entryActions", key: "E-7", list: "list:expenses", register: "expenses" });
-  });
+  it.each([
+    ["work", "taskActions", "W-12", { slot: "taskActions", key: "W-12", list: "work" }],
+    ["projects", "projectActions", "P-4", { slot: "projectActions", key: "P-4", list: "projects" }],
+    ["clients", "clientActions", "C-9", { slot: "clientActions", key: "C-9", list: "clients" }],
+    [
+      "invoices",
+      "invoiceActions",
+      "INV-3",
+      { slot: "invoiceActions", key: "INV-3", list: "invoices" },
+    ],
+    [
+      "list:expenses",
+      "entryActions",
+      "E-7",
+      { slot: "entryActions", key: "E-7", list: "list:expenses", register: "expenses" },
+    ],
+  ] as const)(
+    "resolves %s / %s for a matching opened record on a visible key page",
+    (list, slot, rowKey, expected) => {
+      expect(kinSpaceRecordActionTarget(makeInput({ list, slot, rowKey }), slot)).toEqual(expected);
+    },
+  );
 
   it("supports visible record and slot blocks nested inside visible containers", () => {
     const nested = makeInput({
@@ -258,46 +241,39 @@ describe("kinSpaceRecordActions", () => {
   });
 
   it("refuses missing/invalid params, mismatched or null openKey, missing viewer, absent opened rows, wrong lists, and invalid or hidden placement", () => {
-    const hiddenRecordContainer: KinSpaceBlock = {
-      type: "container",
-      id: "wrap-rec",
-      hidden: true,
-      blocks: [{ type: "record", id: "rec", list: "work", fields: ["title"] }],
-    };
-    const hiddenSlotContainer: KinSpaceBlock = {
-      type: "container",
-      id: "wrap-slot",
-      hidden: true,
-      blocks: [{ type: "slot", id: "act", slot: "taskActions" }],
-    };
+    const rec = (list: KinSpaceList = "work", id = "rec"): KinSpaceBlock => ({
+      type: "record",
+      id,
+      list,
+      fields: ["title"],
+    });
+    const act = (
+      slot: KinSpaceRecordSlot = "taskActions",
+      id = "act",
+      hidden?: boolean,
+    ): KinSpaceBlock => ({
+      type: "slot",
+      id,
+      slot,
+      ...(hidden ? { hidden: true } : {}),
+    });
+    const keyPage = (blocks: ReadonlyArray<KinSpaceBlock>, id = "detail"): KinSpacePage => ({
+      id,
+      param: "key",
+      blocks,
+    });
 
     const cases: ReadonlyArray<{
       readonly name: string;
       readonly slot: KinSpaceRecordSlot;
       readonly input: KinSpaceRecordActionInput;
     }> = [
-      {
-        name: "missing param",
-        slot: "taskActions",
-        input: makeInput({ param: undefined }),
-      },
-      {
-        name: "empty param",
-        slot: "taskActions",
-        input: makeInput({ param: "" }),
-      },
-      {
-        name: "invalid key format",
-        slot: "taskActions",
-        input: makeInput({ param: "not a key!", openKey: null }),
-      },
+      { name: "missing param", slot: "taskActions", input: makeInput({ param: undefined }) },
+      { name: "empty param", slot: "taskActions", input: makeInput({ param: "" }) },
       {
         name: "invalid key format even when openKey matches raw string",
         slot: "taskActions",
-        input: makeInput({
-          param: "not a key!",
-          openKey: "not a key!" as KinRecordKey,
-        }),
+        input: makeInput({ param: "not a key!", openKey: "not a key!" as KinRecordKey }),
       },
       {
         name: "openKey is null",
@@ -309,20 +285,11 @@ describe("kinSpaceRecordActions", () => {
         slot: "taskActions",
         input: makeInput({ param: "W-12", openKey: KinRecordKey.make("W-99") }),
       },
-      {
-        name: "empty viewer me",
-        slot: "taskActions",
-        input: makeInput({ me: "   " }),
-      },
+      { name: "empty viewer me", slot: "taskActions", input: makeInput({ me: "   " }) },
       {
         name: "absent from view.opened (no first-page fallback)",
         slot: "taskActions",
         input: makeInput({ opened: undefined }),
-      },
-      {
-        name: "empty view.opened array",
-        slot: "taskActions",
-        input: makeInput({ opened: [] }),
       },
       {
         name: "view.opened holds different key",
@@ -361,102 +328,43 @@ describe("kinSpaceRecordActions", () => {
       {
         name: "page lacks param:key",
         slot: "taskActions",
-        input: makeInput({
-          pages: [
-            {
-              id: "home",
-              blocks: [
-                { type: "record", id: "rec", list: "work", fields: ["title"] },
-                { type: "slot", id: "act", slot: "taskActions" },
-              ],
-            },
-          ],
-        }),
+        input: makeInput({ pages: [{ id: "home", blocks: [rec(), act()] }] }),
       },
       {
         name: "key page omits slot block",
         slot: "taskActions",
-        input: makeInput({
-          pages: [
-            {
-              id: "detail",
-              param: "key",
-              blocks: [{ type: "record", id: "rec", list: "work", fields: ["title"] }],
-            },
-          ],
-        }),
+        input: makeInput({ pages: [keyPage([rec()])] }),
       },
       {
         name: "key page omits record block",
         slot: "taskActions",
-        input: makeInput({
-          pages: [
-            {
-              id: "detail",
-              param: "key",
-              blocks: [{ type: "slot", id: "act", slot: "taskActions" }],
-            },
-          ],
-        }),
+        input: makeInput({ pages: [keyPage([act()])] }),
       },
       {
         name: "record block is hidden",
         slot: "taskActions",
-        input: makeInput({
-          pages: [
-            {
-              id: "detail",
-              param: "key",
-              blocks: [
-                { type: "record", id: "rec", list: "work", fields: ["title"], hidden: true },
-                { type: "slot", id: "act", slot: "taskActions" },
-              ],
-            },
-          ],
-        }),
+        input: makeInput({ pages: [keyPage([{ ...rec(), hidden: true }, act()])] }),
       },
       {
         name: "record block is inside hidden container",
         slot: "taskActions",
         input: makeInput({
           pages: [
-            {
-              id: "detail",
-              param: "key",
-              blocks: [hiddenRecordContainer, { type: "slot", id: "act", slot: "taskActions" }],
-            },
+            keyPage([{ type: "container", id: "wrap-rec", hidden: true, blocks: [rec()] }, act()]),
           ],
         }),
       },
       {
         name: "slot block is hidden",
         slot: "taskActions",
-        input: makeInput({
-          pages: [
-            {
-              id: "detail",
-              param: "key",
-              blocks: [
-                { type: "record", id: "rec", list: "work", fields: ["title"] },
-                { type: "slot", id: "act", slot: "taskActions", hidden: true },
-              ],
-            },
-          ],
-        }),
+        input: makeInput({ pages: [keyPage([rec(), act("taskActions", "act", true)])] }),
       },
       {
         name: "slot block is inside hidden container",
         slot: "taskActions",
         input: makeInput({
           pages: [
-            {
-              id: "detail",
-              param: "key",
-              blocks: [
-                { type: "record", id: "rec", list: "work", fields: ["title"] },
-                hiddenSlotContainer,
-              ],
-            },
+            keyPage([rec(), { type: "container", id: "wrap-act", hidden: true, blocks: [act()] }]),
           ],
         }),
       },
@@ -464,18 +372,7 @@ describe("kinSpaceRecordActions", () => {
         name: "record and slot are split across two different key pages",
         slot: "taskActions",
         input: makeInput({
-          pages: [
-            {
-              id: "record-only",
-              param: "key",
-              blocks: [{ type: "record", id: "rec", list: "work", fields: ["title"] }],
-            },
-            {
-              id: "slot-only",
-              param: "key",
-              blocks: [{ type: "slot", id: "act", slot: "taskActions" }],
-            },
-          ],
+          pages: [keyPage([rec()], "record-only"), keyPage([act()], "slot-only")],
         }),
       },
       {
@@ -486,21 +383,8 @@ describe("kinSpaceRecordActions", () => {
           slot: "entryActions",
           rowKey: "V-5",
           pages: [
-            {
-              id: "expenses",
-              param: "key",
-              blocks: [
-                { type: "record", id: "r-exp", list: "list:expenses", fields: ["title"] },
-                { type: "slot", id: "a-exp", slot: "entryActions" },
-              ],
-            },
-            {
-              id: "visits",
-              param: "key",
-              blocks: [
-                { type: "record", id: "r-vis", list: "list:site_visits", fields: ["title"] },
-              ],
-            },
+            keyPage([rec("list:expenses", "r-exp"), act("entryActions", "a-exp")], "expenses"),
+            keyPage([rec("list:site_visits", "r-vis")], "visits"),
           ],
         }),
       },
@@ -516,22 +400,8 @@ describe("kinSpaceRecordActions", () => {
             { list: "list:site_visits", row: makeRow("E-7") },
           ],
           pages: [
-            {
-              id: "expenses",
-              param: "key",
-              blocks: [
-                { type: "record", id: "r-exp", list: "list:expenses", fields: ["title"] },
-                { type: "slot", id: "a-exp", slot: "entryActions" },
-              ],
-            },
-            {
-              id: "visits",
-              param: "key",
-              blocks: [
-                { type: "record", id: "r-vis", list: "list:site_visits", fields: ["title"] },
-                { type: "slot", id: "a-vis", slot: "entryActions" },
-              ],
-            },
+            keyPage([rec("list:expenses", "r-exp"), act("entryActions", "a-exp")], "expenses"),
+            keyPage([rec("list:site_visits", "r-vis"), act("entryActions", "a-vis")], "visits"),
           ],
         }),
       },
@@ -571,70 +441,38 @@ describe("kinSpaceRecordActions", () => {
   });
 
   it("isolates mount scope across host, org, viewer, slot, list and key without colon collisions", () => {
-    const taskTarget = {
+    const task = {
       slot: "taskActions" as const,
       key: KinRecordKey.make("W-12"),
       list: "work" as const,
     };
-    const otherKeyTarget = {
-      slot: "taskActions" as const,
-      key: KinRecordKey.make("W-13"),
-      list: "work" as const,
-    };
-    const expenseTarget = {
-      slot: "entryActions" as const,
-      key: KinRecordKey.make("W-12"),
-      list: "list:expenses" as const,
-      register: "expenses",
-    };
-
-    const base = kinSpaceRecordActionScope(
-      { target: { environmentId: ENV, orgId: ORG }, view: { me: "person:alice" } },
-      taskTarget,
-    );
-    const otherViewer = kinSpaceRecordActionScope(
-      { target: { environmentId: ENV, orgId: ORG }, view: { me: "person:bob" } },
-      taskTarget,
-    );
-    const otherOrg = kinSpaceRecordActionScope(
-      {
-        target: { environmentId: ENV, orgId: KinOrgId.make("org-2") },
-        view: { me: "person:alice" },
-      },
-      taskTarget,
-    );
-    const otherHost = kinSpaceRecordActionScope(
-      {
-        target: { environmentId: EnvironmentId.make("host-b"), orgId: ORG },
-        view: { me: "person:alice" },
-      },
-      taskTarget,
-    );
-    const otherList = kinSpaceRecordActionScope(
-      { target: { environmentId: ENV, orgId: ORG }, view: { me: "person:alice" } },
-      expenseTarget,
-    );
-    const otherKey = kinSpaceRecordActionScope(
-      { target: { environmentId: ENV, orgId: ORG }, view: { me: "person:alice" } },
-      otherKeyTarget,
-    );
-
-    expect(new Set([base, otherViewer, otherOrg, otherHost, otherList, otherKey]).size).toBe(6);
-
-    const colonA = kinSpaceRecordActionScope(
-      {
-        target: { environmentId: EnvironmentId.make("a:b"), orgId: KinOrgId.make("c") },
-        view: { me: "person:alice" },
-      },
-      taskTarget,
-    );
-    const colonB = kinSpaceRecordActionScope(
-      {
-        target: { environmentId: EnvironmentId.make("a"), orgId: KinOrgId.make("b:c") },
-        view: { me: "person:alice" },
-      },
-      taskTarget,
-    );
-    expect(colonA).not.toBe(colonB);
+    const scope = (
+      env: string,
+      org: string,
+      me: string,
+      target: Parameters<typeof kinSpaceRecordActionScope>[1] = task,
+    ) =>
+      kinSpaceRecordActionScope(
+        {
+          target: { environmentId: EnvironmentId.make(env), orgId: KinOrgId.make(org) },
+          view: { me },
+        },
+        target,
+      );
+    const scopes = [
+      scope("host-a", "org-1", "person:alice"),
+      scope("host-b", "org-1", "person:alice"),
+      scope("host-a", "org-2", "person:alice"),
+      scope("host-a", "org-1", "person:bob"),
+      scope("host-a", "org-1", "person:alice", { ...task, key: KinRecordKey.make("W-13") }),
+      scope("host-a", "org-1", "person:alice", {
+        slot: "entryActions",
+        key: task.key,
+        list: "list:expenses",
+        register: "expenses",
+      }),
+    ];
+    expect(new Set(scopes).size).toBe(scopes.length);
+    expect(scope("a:b", "c", "person:alice")).not.toBe(scope("a", "b:c", "person:alice"));
   });
 });

@@ -1,19 +1,17 @@
-import { KIN_CHECK_CONNECTION } from "@t3tools/client-runtime/kin/kinAnswers";
 import {
   KIN_SPACE_PROCESS_COPY as copy,
-  kinSpaceProcessAction,
   kinSpaceProcessButtons,
-  kinSpaceProcessOutcome,
+  kinSpaceProcessKey,
   kinSpaceProcessRequests,
   kinSpaceProcessStatus,
+  runKinSpaceProcessAction,
   type KinSpaceProcess,
   type KinSpaceProcessButton,
+  type KinSpaceProcessRequests,
 } from "@t3tools/client-runtime/kin/kinSpaceProcesses";
 import type { KinSpaceView } from "@t3tools/contracts";
 import { useMessages } from "gt-react";
 import { useId, useState } from "react";
-
-type KinSpaceProcessRequests = ReturnType<typeof kinSpaceProcessRequests>;
 
 /** One set of request ids for a space's workflows, kept while the space is open. */
 export const useKinSpaceProcessRequests = () =>
@@ -60,10 +58,7 @@ export function KinSpaceProcesses(props: {
       </div>
       <ul className="grid min-w-0 gap-3 md:grid-cols-2 2xl:grid-cols-3">
         {props.processes.map((process) => (
-          <li
-            key={`${process.id}:${process.rev}:${process.review?.run ?? ""}:${process.retry ?? ""}`}
-            className="min-w-0"
-          >
+          <li key={kinSpaceProcessKey(process)} className="min-w-0">
             <ProcessCard
               process={process}
               send={props.send}
@@ -94,17 +89,9 @@ function ProcessCard(props: {
     if (busy) return;
     setBusy(true);
     setProblem(null);
-    const action = kinSpaceProcessAction(
-      process,
-      button.action,
-      requests.idFor(process, button.action),
-    );
-    const out = await props.send.shape({ processAction: action }).catch(() => null);
-    const result = kinSpaceProcessOutcome(out);
-    // An answer the host gave settles the id; a send that may not have arrived keeps it for the retry.
-    if (result.done || !result.uncertain) requests.settle(process, button.action);
+    const result = await runKinSpaceProcessAction(process, button.action, requests, props.send, m);
     setBusy(false);
-    if (!result.done) return setProblem(result.problem ?? m(KIN_CHECK_CONNECTION));
+    if (!result.done) return setProblem(result.problem);
     if (button.action === "run") toastKinDone(m(copy.started), null);
     if (button.action === "retry") toastKinDone(m(copy.retrying), null);
     if (button.action === "remove") toastKinDone(m(copy.removed), null);

@@ -5,9 +5,10 @@ import {
   type KinOrgId,
   type KinPersonId,
 } from "@t3tools/contracts";
-import * as DateTime from "effect/DateTime";
 import * as Effect from "effect/Effect";
 import * as SqlClient from "effect/sql/SqlClient";
+
+import { iso } from "../../dayText.ts";
 
 import { isOwnerLevelSql } from "../../people/KinAccess.ts";
 import { sectionOnFor } from "../../shell/KinShell.ts";
@@ -30,9 +31,9 @@ import {
 } from "../customRegisterSource.ts";
 import { workflowClient, availableClient } from "./scope.ts";
 import { workflowRecord } from "./recordAccess.ts";
-import type { Process, Step, Term, Value, Values } from "./model.ts";
+import { visitProcess, type Process, type Value, type Values } from "./model.ts";
+import { FORBIDDEN_KEYS, defineOwnValue } from "./values.ts";
 
-const FORBIDDEN_KEYS = new Set(["__proto__", "constructor", "prototype"]);
 const TEAM_SAFE_VIEWER = viewerOfPeople([]);
 
 const refused = (message: string) => new KinChatError({ reason: "not_allowed", message });
@@ -40,13 +41,7 @@ const invalid = (message: string) => new KinChatError({ reason: "invalid_state",
 const missing = (message: string) => new KinChatError({ reason: "not_found", message });
 
 const setProp = (target: Record<string, Value>, key: string, value: Value) => {
-  if (FORBIDDEN_KEYS.has(key)) return;
-  Object.defineProperty(target, key, {
-    value,
-    enumerable: true,
-    writable: true,
-    configurable: true,
-  });
+  if (!FORBIDDEN_KEYS.has(key)) defineOwnValue(target, key, value);
 };
 
 const normalizeNumber = (raw: string | null): number | null => {
@@ -61,50 +56,17 @@ const referencedFields = (process: Process): ReadonlySet<string> => {
   const add = (name: string) => {
     fields.add(name.startsWith("before.") ? name.slice(7) : name);
   };
-  const visitTerm = (term: Term): void => {
-    if (term === null || typeof term !== "object") return;
-    if ("field" in term) {
-      add(term.field);
-      return;
-    }
-    if ("calculation" in term) {
-      for (const child of term.values) visitTerm(child);
-    }
-  };
-  const visitSteps = (steps: readonly Step[]): void => {
-    for (const step of steps) {
-      if ("action" in step) {
-        for (const value of Object.values(step.with)) visitTerm(value);
-      } else if ("remember" in step) {
-        visitTerm(step.value);
-      } else if ("if" in step) {
-        visitTerm(step.if);
-        visitSteps(step.then);
-        if (step.otherwise !== undefined) visitSteps(step.otherwise);
-      } else if ("forEach" in step) {
-        for (const item of step.forEach) visitTerm(item);
-        visitSteps(step.steps);
-      } else if ("waitMinutes" in step) {
-        visitTerm(step.waitMinutes);
-      } else if ("waitUntil" in step) {
-        visitTerm(step.waitUntil);
-      }
-    }
-  };
-
   if (
     (process.start.when === "created" || process.start.when === "changed") &&
     process.start.field !== undefined
   ) {
     add(process.start.field);
   }
-  if (process.condition !== undefined) visitTerm(process.condition);
-  visitSteps(process.steps);
-  for (const routine of Object.values(process.routines ?? {})) visitSteps(routine);
-  for (const transition of process.transitions ?? []) {
-    if (transition.when !== undefined) visitTerm(transition.when);
-  }
-  for (const figure of Object.values(process.figures ?? {})) visitTerm(figure);
+  visitProcess(process, {
+    onTerm: (term) => {
+      if (term !== null && typeof term === "object" && "field" in term) add(term.field);
+    },
+  });
   return fields;
 };
 
@@ -123,7 +85,16 @@ const resolveSource = Effect.fn("KinPrograms.resolveSource")(function* (
   list: string,
 ) {
   const clientsOn = yield* sectionOnFor(orgId, "clients");
+  const allowed = new Set<string>(["key", "rev", "list", "state", "title", "owner", "due"]);
   const fieldKinds = new Map<string, FieldDef["type"] | "link-clients" | "link-projects">();
+  if (clientsOn) {
+    allowed.add("client");
+    fieldKinds.set("client", "link-clients");
+    if (list !== "projects") {
+      allowed.add("project");
+      fieldKinds.set("project", "link-projects");
+    }
+  }
 
   if (list === "work" || list === "projects") {
     if (list === "projects" && !clientsOn) {
@@ -132,15 +103,6 @@ const resolveSource = Effect.fn("KinPrograms.resolveSource")(function* (
     const def = yield* listDef(orgId, list);
     if (def !== undefined && def.archivedAt !== null) {
       return yield* refused("That list is archived and cannot be read by this workflow.");
-    }
-    const allowed = new Set<string>(["key", "rev", "list", "state", "title", "owner", "due"]);
-    if (clientsOn) {
-      allowed.add("client");
-      fieldKinds.set("client", "link-clients");
-      if (list === "work") {
-        allowed.add("project");
-        fieldKinds.set("project", "link-projects");
-      }
     }
     return {
       list,
@@ -162,22 +124,18 @@ const resolveSource = Effect.fn("KinPrograms.resolveSource")(function* (
   }
   // Project with a non-money team viewer so amount, money, sensitive, file and retired fields never leak.
   const plan = yield* customPlan(orgId, TEAM_SAFE_VIEWER, customDef);
-  const allowed = new Set<string>(["key", "rev", "list", "state", "title", "owner", "due"]);
   if (plan.hasCategory) allowed.add("category");
   if (plan.hasDate) allowed.add("date");
-  if (clientsOn) {
-    allowed.add("client");
-    allowed.add("project");
-    fieldKinds.set("client", "link-clients");
-    fieldKinds.set("project", "link-projects");
-  }
   for (const field of plan.storedFields) {
     allowed.add(field.key);
-    if (field.type === "link" && (field.link === "clients" || field.link === "projects")) {
-      fieldKinds.set(field.key, field.link === "clients" ? "link-clients" : "link-projects");
-    } else {
-      fieldKinds.set(field.key, field.type);
-    }
+    fieldKinds.set(
+      field.key,
+      field.type === "link" && (field.link === "clients" || field.link === "projects")
+        ? field.link === "clients"
+          ? "link-clients"
+          : "link-projects"
+        : field.type,
+    );
   }
   return {
     list,
@@ -304,309 +262,278 @@ export const eventInputs = Effect.fn("KinPrograms.eventInputs")(function* (
   process: Process,
   seq: number,
   refresh: boolean,
-): Effect.fn.Return<Values | null, KinChatError, SqlClient.SqlClient> {
-  return yield* Effect.gen(function* () {
-    const start = process.start;
-    if (start.when !== "created" && start.when !== "changed") {
-      return yield* invalid("This workflow does not start from a record event.");
-    }
-    if (!Number.isSafeInteger(seq) || seq <= 0) {
-      return yield* invalid("That record change reference is not valid.");
-    }
+) {
+  const start = process.start;
+  if (start.when !== "created" && start.when !== "changed") {
+    return yield* invalid("This workflow does not start from a record event.");
+  }
+  if (!Number.isSafeInteger(seq) || seq <= 0) {
+    return yield* invalid("That record change reference is not valid.");
+  }
 
-    const sql = yield* SqlClient.SqlClient;
-    const [activeOwner] = yield* sql<{ ok: number }>`SELECT 1 AS ok FROM kin_people p
+  const sql = yield* SqlClient.SqlClient;
+  const [activeOwner] = yield* sql<{ ok: number }>`SELECT 1 AS ok FROM kin_people p
       WHERE p.org_id = ${orgId} AND p.person_id = ${personId}
         AND p.removed_at IS NULL AND ${sql.literal(isOwnerLevelSql("p"))}
       LIMIT 1`;
-    if (activeOwner === undefined) {
-      return yield* refused("Only an active owner or co-owner can run this workflow.");
-    }
+  if (activeOwner === undefined) {
+    return yield* refused("Only an active owner or co-owner can run this workflow.");
+  }
 
-    const source = yield* checkedSource(orgId, process, start.list);
-    const [change] = yield* sql<{
-      seq: number;
-      recordId: string;
-      rev: number;
-      kind: "created" | "updated" | "linked";
-      fieldsJson: string;
-      codingAgentKey: string | null;
-    }>`SELECT seq, record_id AS "recordId", rev, kind, fields_json AS "fieldsJson",
+  const source = yield* checkedSource(orgId, process, start.list);
+  const [change] = yield* sql<{
+    seq: number;
+    recordId: string;
+    rev: number;
+    kind: "created" | "updated" | "linked";
+    fieldsJson: string;
+    codingAgentKey: string | null;
+  }>`SELECT seq, record_id AS "recordId", rev, kind, fields_json AS "fieldsJson",
         coding_agent_key AS "codingAgentKey"
       FROM kin_record_changes
       WHERE org_id = ${orgId} AND seq = ${seq}
       LIMIT 1`;
-    if (change === undefined) {
-      return yield* missing("That record change is no longer available.");
-    }
+  if (change === undefined) {
+    return yield* missing("That record change is no longer available.");
+  }
 
-    const row = yield* workflowRecord(orgId, personId, { recordId: change.recordId });
-    if (row === undefined) return yield* missing("That record is no longer available.");
-    if (row === null) return yield* refused("That record is not available to this workflow.");
-    if (row.registerId !== source.registerId) return null;
-    if (source.customDef !== null) {
-      const teamSince = source.customDef.teamSince;
-      if (typeof teamSince !== "number" || row.createdAt < teamSince)
-        return yield* refused("Private list entries cannot be read by this workflow.");
-    }
+  const row = yield* workflowRecord(orgId, personId, { recordId: change.recordId });
+  if (row === undefined) return yield* missing("That record is no longer available.");
+  if (row === null) return yield* refused("That record is not available to this workflow.");
+  if (row.registerId !== source.registerId) return null;
+  if (source.customDef !== null) {
+    const teamSince = source.customDef.teamSince;
+    if (typeof teamSince !== "number" || row.createdAt < teamSince)
+      return yield* refused("Private list entries cannot be read by this workflow.");
+  }
 
-    if (change.codingAgentKey !== null) return null;
-    if (start.when === "created" && change.kind !== "created") return null;
-    if (start.when === "changed" && change.kind !== "updated") return null;
+  if (change.codingAgentKey !== null) return null;
+  if (start.when === "created" && change.kind !== "created") return null;
+  if (start.when === "changed" && change.kind !== "updated") return null;
 
-    const eventRawChanges = collectChangeMap(source, parseChanges(change.fieldsJson));
-    const laterRows =
-      row.rev > change.rev
-        ? yield* sql<{ fieldsJson: string }>`SELECT fields_json AS "fieldsJson"
+  const eventRawChanges = collectChangeMap(source, parseChanges(change.fieldsJson));
+  const laterRows =
+    row.rev > change.rev
+      ? yield* sql<{ fieldsJson: string }>`SELECT fields_json AS "fieldsJson"
             FROM kin_record_changes
             WHERE org_id = ${orgId} AND record_id = ${row.recordId} AND seq > ${seq}
             ORDER BY seq ASC LIMIT 257`
-        : [];
-    if (laterRows.length > 256)
-      return yield* invalid("Too many later changes. Review the current entry instead.");
-    const firstLaterFrom = new Map<string, string | null>();
-    for (const later of laterRows) {
-      for (const item of parseChanges(later.fieldsJson)) {
-        const name = mapChangeFieldName(item.field);
-        if (source.allowedFields.has(name) && !firstLaterFrom.has(name)) {
-          firstLaterFrom.set(name, item.from);
-        }
+      : [];
+  if (laterRows.length > 256)
+    return yield* invalid("Too many later changes. Review the current entry instead.");
+  const firstLaterFrom = new Map<string, string | null>();
+  for (const later of laterRows) {
+    for (const item of parseChanges(later.fieldsJson)) {
+      const name = mapChangeFieldName(item.field);
+      if (source.allowedFields.has(name) && !firstLaterFrom.has(name)) {
+        firstLaterFrom.set(name, item.from);
       }
     }
+  }
 
-    const parsedStored = source.plan !== null ? parseFields(row.fieldsJson) : {};
-    const linkTokens: Array<string> = [];
-    if (row.partyId !== null) linkTokens.push(row.partyId);
-    if (row.projectId !== null) linkTokens.push(row.projectId);
-    if (source.plan !== null) {
-      for (const field of source.plan.linkFields) {
-        const storedTarget = parsedStored[field.key];
-        if (typeof storedTarget === "string" && storedTarget !== "") linkTokens.push(storedTarget);
-      }
-    }
-    for (const [name, diff] of eventRawChanges) {
-      const kind = source.fieldKinds.get(name);
-      if (kind === "link-clients" || kind === "link-projects") {
-        if (diff.from !== null) linkTokens.push(diff.from);
-        if (diff.to !== null) linkTokens.push(diff.to);
-      }
-    }
-    for (const [name, raw] of firstLaterFrom) {
-      const kind = source.fieldKinds.get(name);
-      if ((kind === "link-clients" || kind === "link-projects") && raw !== null) {
-        linkTokens.push(raw);
-      }
-    }
-    const safeLinks = yield* resolveSafeLinks(orgId, source.clientsOn, linkTokens);
+  const isLink = (name: string) => {
+    const kind = source.fieldKinds.get(name);
+    return kind === "link-clients" || kind === "link-projects";
+  };
 
-    const decodedEvent = new Map<
-      string,
-      {
-        readonly from: Value;
-        readonly to: Value;
-        readonly fromRedacted: boolean;
-        readonly toRedacted: boolean;
-      }
-    >();
-    for (const [name, diff] of eventRawChanges) {
-      const from = decodeChangeValue(source, name, diff.from, safeLinks);
-      const to = decodeChangeValue(source, name, diff.to, safeLinks);
-      const kind = source.fieldKinds.get(name);
-      const isLink = kind === "link-clients" || kind === "link-projects";
-      decodedEvent.set(name, {
-        from,
-        to,
-        fromRedacted: isLink && diff.from !== null && from === null,
-        toRedacted: isLink && diff.to !== null && to === null,
-      });
+  const parsedStored = source.plan !== null ? parseFields(row.fieldsJson) : {};
+  const linkTokens: Array<string> = [];
+  if (row.partyId !== null) linkTokens.push(row.partyId);
+  if (row.projectId !== null) linkTokens.push(row.projectId);
+  if (source.plan !== null) {
+    for (const field of source.plan.linkFields) {
+      const storedTarget = parsedStored[field.key];
+      if (typeof storedTarget === "string" && storedTarget !== "") linkTokens.push(storedTarget);
     }
+  }
+  for (const [name, diff] of eventRawChanges) {
+    if (isLink(name)) {
+      if (diff.from !== null) linkTokens.push(diff.from);
+      if (diff.to !== null) linkTokens.push(diff.to);
+    }
+  }
+  for (const [name, raw] of firstLaterFrom) {
+    if (isLink(name) && raw !== null) linkTokens.push(raw);
+  }
+  const safeLinks = yield* resolveSafeLinks(orgId, source.clientsOn, linkTokens);
+  const decodeLater = (field: string) =>
+    decodeChangeValue(source, field, firstLaterFrom.get(field) ?? null, safeLinks);
 
-    const current: Record<string, Value> = {};
-    if (source.plan !== null) {
-      const linkObjects = new Map<string, { readonly key: KinRecordKey; readonly title: string }>();
-      for (const [lookup, key] of safeLinks) {
-        linkObjects.set(lookup, { key: KinRecordKey.make(key), title: "" });
-      }
-      const projected = registerValues(source.plan.storedFields, parsedStored, linkObjects);
-      for (const field of source.plan.storedFields) {
-        const value = projected[field.key];
-        if (value === undefined || value === null) {
-          setProp(current, field.key, null);
-        } else if (typeof value === "object" && "key" in value) {
-          setProp(current, field.key, value.key);
-        } else if (
-          typeof value === "string" ||
-          typeof value === "number" ||
-          typeof value === "boolean"
-        ) {
-          setProp(current, field.key, value);
-        } else {
-          setProp(current, field.key, null);
-        }
-      }
-      if (source.plan.hasCategory) {
-        setProp(
-          current,
-          "category",
-          row.category !== null && row.category !== "" ? row.category : null,
-        );
-      }
-      if (source.plan.hasDate) {
-        setProp(
-          current,
-          "date",
-          row.dateAt === null ? null : DateTime.formatIso(DateTime.makeUnsafe(row.dateAt)),
-        );
-      }
+  const decodedEvent = new Map<
+    string,
+    {
+      readonly from: Value;
+      readonly to: Value;
+      readonly fromRedacted: boolean;
+      readonly toRedacted: boolean;
     }
-    setProp(current, "key", row.key);
-    setProp(current, "rev", row.rev);
-    setProp(current, "list", source.list);
-    setProp(current, "state", row.state);
-    setProp(current, "title", row.title);
-    setProp(current, "owner", `${row.ownerKind}:${row.ownerId}`);
+  >();
+  for (const [name, diff] of eventRawChanges) {
+    const from = decodeChangeValue(source, name, diff.from, safeLinks);
+    const to = decodeChangeValue(source, name, diff.to, safeLinks);
+    const link = isLink(name);
+    decodedEvent.set(name, {
+      from,
+      to,
+      fromRedacted: link && diff.from !== null && from === null,
+      toRedacted: link && diff.to !== null && to === null,
+    });
+  }
+
+  const current: Record<string, Value> = {};
+  if (source.plan !== null) {
+    const linkObjects = new Map<string, { readonly key: KinRecordKey; readonly title: string }>();
+    for (const [lookup, key] of safeLinks) {
+      linkObjects.set(lookup, { key: KinRecordKey.make(key), title: "" });
+    }
+    const projected = registerValues(source.plan.storedFields, parsedStored, linkObjects);
+    for (const field of source.plan.storedFields) {
+      const value = projected[field.key];
+      const flat: Value =
+        typeof value === "string" || typeof value === "number" || typeof value === "boolean"
+          ? value
+          : value !== null && typeof value === "object" && "key" in value
+            ? value.key
+            : null;
+      setProp(current, field.key, flat);
+    }
+    if (source.plan.hasCategory) {
+      setProp(
+        current,
+        "category",
+        row.category !== null && row.category !== "" ? row.category : null,
+      );
+    }
+    if (source.plan.hasDate) {
+      setProp(current, "date", row.dateAt === null ? null : iso(row.dateAt));
+    }
+  }
+  setProp(current, "key", row.key);
+  setProp(current, "rev", row.rev);
+  setProp(current, "list", source.list);
+  setProp(current, "state", row.state);
+  setProp(current, "title", row.title);
+  setProp(current, "owner", `${row.ownerKind}:${row.ownerId}`);
+  setProp(current, "due", row.dueAt === null ? null : iso(row.dueAt));
+  if (source.allowedFields.has("client")) {
     setProp(
       current,
-      "due",
-      row.dueAt === null ? null : DateTime.formatIso(DateTime.makeUnsafe(row.dueAt)),
+      "client",
+      row.partyId === null ? null : (safeLinks.get(`clients:${row.partyId}`) ?? null),
     );
-    if (source.allowedFields.has("client")) {
-      setProp(
-        current,
-        "client",
-        row.partyId === null ? null : (safeLinks.get(`clients:${row.partyId}`) ?? null),
-      );
-    }
-    if (source.allowedFields.has("project")) {
-      setProp(
-        current,
-        "project",
-        row.projectId === null ? null : (safeLinks.get(`projects:${row.projectId}`) ?? null),
-      );
-    }
+  }
+  if (source.allowedFields.has("project")) {
+    setProp(
+      current,
+      "project",
+      row.projectId === null ? null : (safeLinks.get(`projects:${row.projectId}`) ?? null),
+    );
+  }
 
-    const createdValueOf = (
-      field: string,
-    ): { readonly value: Value; readonly redacted: boolean } => {
-      if (field === "key") return { value: row.key, redacted: false };
-      if (field === "list") return { value: source.list, redacted: false };
-      if (field === "rev") return { value: change.rev, redacted: false };
-      const diff = decodedEvent.get(field);
-      if (diff !== undefined) return { value: diff.to, redacted: diff.toRedacted };
-      // `KinRecords.insert` omits `category` from the initial change array, so reconstruct it if needed.
-      if (field === "category") {
-        if (firstLaterFrom.has("category")) {
-          return {
-            value: decodeChangeValue(
-              source,
-              "category",
-              firstLaterFrom.get("category") ?? null,
-              safeLinks,
-            ),
-            redacted: false,
-          };
-        }
-        return { value: current["category"] ?? null, redacted: false };
+  const createdValueOf = (field: string): { readonly value: Value; readonly redacted: boolean } => {
+    if (field === "key") return { value: row.key, redacted: false };
+    if (field === "list") return { value: source.list, redacted: false };
+    if (field === "rev") return { value: change.rev, redacted: false };
+    const diff = decodedEvent.get(field);
+    if (diff !== undefined) return { value: diff.to, redacted: diff.toRedacted };
+    // `KinRecords.insert` omits `category` from the initial change array, so reconstruct it if needed.
+    if (field === "category") {
+      return {
+        value: firstLaterFrom.has("category")
+          ? decodeLater("category")
+          : (current["category"] ?? null),
+        redacted: false,
+      };
+    }
+    return { value: null, redacted: false };
+  };
+
+  // Match start.field, from, and becomes strictly against the committed transition at `seq`.
+  if (start.when === "created") {
+    if (start.from !== undefined) return null;
+    if (start.field !== undefined) {
+      const created = createdValueOf(start.field);
+      if (created.redacted) return null;
+      if (start.becomes !== undefined) {
+        if (!Object.is(created.value, start.becomes)) return null;
+      } else if (!isFilled(created.value)) {
+        return null;
       }
-      return { value: null, redacted: false };
-    };
-
-    // Match start.field, from, and becomes strictly against the committed transition at `seq`.
-    if (start.when === "created") {
-      if (start.from !== undefined) return null;
-      if (start.field !== undefined) {
-        const created = createdValueOf(start.field);
-        if (created.redacted) return null;
-        if (start.becomes !== undefined) {
-          if (!Object.is(created.value, start.becomes)) return null;
-        } else if (!isFilled(created.value)) {
+    }
+  } else {
+    if (start.field !== undefined) {
+      let fromVal: Value;
+      let toVal: Value;
+      if (start.field === "rev") {
+        fromVal = change.rev > 1 ? change.rev - 1 : null;
+        toVal = change.rev;
+      } else {
+        const diff = decodedEvent.get(start.field);
+        if (diff === undefined) return null;
+        if (
+          (start.from !== undefined && diff.fromRedacted) ||
+          (start.becomes !== undefined && diff.toRedacted) ||
+          (diff.fromRedacted && diff.toRedacted)
+        ) {
           return null;
         }
+        fromVal = diff.from;
+        toVal = diff.to;
       }
+      if (Object.is(fromVal, toVal)) return null;
+      if (start.from !== undefined && !Object.is(fromVal, start.from)) return null;
+      if (start.becomes !== undefined && !Object.is(toVal, start.becomes)) return null;
     } else {
-      if (start.field !== undefined) {
-        let fromVal: Value;
-        let toVal: Value;
-        if (start.field === "rev") {
-          fromVal = change.rev > 1 ? change.rev - 1 : null;
-          toVal = change.rev;
-        } else {
-          const diff = decodedEvent.get(start.field);
-          if (diff === undefined) return null;
-          if (
-            (start.from !== undefined && diff.fromRedacted) ||
-            (start.becomes !== undefined && diff.toRedacted) ||
-            (diff.fromRedacted && diff.toRedacted)
-          ) {
-            return null;
-          }
-          fromVal = diff.from;
-          toVal = diff.to;
-        }
-        if (Object.is(fromVal, toVal)) return null;
-        if (start.from !== undefined && !Object.is(fromVal, start.from)) return null;
-        if (start.becomes !== undefined && !Object.is(toVal, start.becomes)) return null;
-      } else {
-        const anyAccessibleChanged = [...decodedEvent.values()].some(
-          (diff) => !diff.fromRedacted && !diff.toRedacted && !Object.is(diff.from, diff.to),
-        );
-        if (!anyAccessibleChanged) return null;
-      }
+      const anyAccessibleChanged = [...decodedEvent.values()].some(
+        (diff) => !diff.fromRedacted && !diff.toRedacted && !Object.is(diff.from, diff.to),
+      );
+      if (!anyAccessibleChanged) return null;
     }
+  }
 
-    // The original event and the live record must both belong to the client.
-    // A wait, approval or retry must not carry work into another account.
-    const client = workflowClient(process);
-    if (
-      client !== undefined &&
-      (current.client !== client || !(yield* availableClient(orgId, personId, client)))
-    )
-      return null;
-    const out: Record<string, Value> = {};
-    for (const field of source.allowedFields) {
-      let value: Value = current[field] ?? null;
-      if (!refresh || (client !== undefined && field === "client")) {
-        if (field === "rev") {
-          value = change.rev;
-        } else if (start.when === "created") {
-          value = createdValueOf(field).value;
-        } else {
-          const diff = decodedEvent.get(field);
-          if (diff !== undefined) value = diff.to;
-          else if (firstLaterFrom.has(field))
-            value = decodeChangeValue(source, field, firstLaterFrom.get(field) ?? null, safeLinks);
-        }
-      }
-      if (field === "client" && client !== undefined && value !== client) return null;
-      setProp(out, field, value);
-
-      let beforeValue: Value;
-      if (start.when === "created") {
-        beforeValue = null;
-      } else if (field === "rev") {
-        beforeValue = change.rev > 1 ? change.rev - 1 : null;
-      } else if (field === "key") {
-        beforeValue = row.key;
-      } else if (field === "list") {
-        beforeValue = source.list;
+  // The original event and the live record must both belong to the client.
+  // A wait, approval or retry must not carry work into another account.
+  const client = workflowClient(process);
+  if (
+    client !== undefined &&
+    (current.client !== client || !(yield* availableClient(orgId, personId, client)))
+  )
+    return null;
+  const out: Record<string, Value> = {};
+  for (const field of source.allowedFields) {
+    let value: Value = current[field] ?? null;
+    if (!refresh || (client !== undefined && field === "client")) {
+      if (field === "rev") {
+        value = change.rev;
+      } else if (start.when === "created") {
+        value = createdValueOf(field).value;
       } else {
         const diff = decodedEvent.get(field);
-        if (diff !== undefined) {
-          beforeValue = diff.from;
-        } else if (firstLaterFrom.has(field)) {
-          beforeValue = decodeChangeValue(
-            source,
-            field,
-            firstLaterFrom.get(field) ?? null,
-            safeLinks,
-          );
-        } else {
-          beforeValue = current[field] ?? null;
-        }
+        if (diff !== undefined) value = diff.to;
+        else if (firstLaterFrom.has(field)) value = decodeLater(field);
       }
-      setProp(out, `before.${field}`, beforeValue);
     }
+    if (field === "client" && client !== undefined && value !== client) return null;
+    setProp(out, field, value);
 
-    return out;
-  }).pipe(workFailure);
-});
+    let beforeValue: Value;
+    if (start.when === "created") {
+      beforeValue = null;
+    } else if (field === "rev") {
+      beforeValue = change.rev > 1 ? change.rev - 1 : null;
+    } else if (field === "key") {
+      beforeValue = row.key;
+    } else if (field === "list") {
+      beforeValue = source.list;
+    } else {
+      const diff = decodedEvent.get(field);
+      if (diff !== undefined) beforeValue = diff.from;
+      else if (firstLaterFrom.has(field)) beforeValue = decodeLater(field);
+      else beforeValue = current[field] ?? null;
+    }
+    setProp(out, `before.${field}`, beforeValue);
+  }
+
+  const result: Values = out;
+  return result;
+}, workFailure);

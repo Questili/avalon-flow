@@ -1,4 +1,3 @@
-import { kinSpaceAmount, kinSpaceValueText } from "@t3tools/client-runtime/kin/kinSpace";
 import type {
   KinSpaceField,
   KinSpaceListBlock,
@@ -15,8 +14,7 @@ import { render } from "../../../test/render";
 import type { Kit } from "./kit";
 import { ListBlock } from "./ListBlock";
 import { RecordBlock } from "./RecordBlock";
-
-const TEST_TARGET = { environmentId: "env", orgId: "org" } as unknown as Kit["target"];
+import { makeTestKit } from "./space.testkit";
 
 const NAME: KinSpaceField = { name: "name", label: "Name", kind: "text", writes: true };
 const CAME: KinSpaceField = { name: "came", label: "Came from", kind: "text", writes: true };
@@ -69,25 +67,14 @@ function Space(props: { readonly rows: ReadonlyArray<KinSpaceRow>; readonly open
       return { ok: true, value: { rev: 2 } };
     },
   } as unknown as Kit["send"];
-  const kit: Kit = {
-    target: TEST_TARGET,
-    view,
-    m,
-    now: 0,
+  const kit = makeTestKit(view, m, {
+    locale: "en-IN",
     param: open ?? undefined,
-    settling: false,
-    text: (field, value) =>
-      kinSpaceValueText(view, field, value, { day: (iso) => iso, locale: "en-IN" }),
-    amount: (amount, currency) => kinSpaceAmount(amount, currency, "en-IN"),
-    reshape: () => undefined,
-    edit: async () => true,
     send,
     openKey: open,
     open: (_page, key) => setOpen(key),
-    owner: null,
-    narrowTo: () => undefined,
     close: () => setOpen(null),
-  };
+  });
   return open === null ? (
     <ListBlock block={TABLE} kit={{ ...kit, param: undefined }} />
   ) : (
@@ -216,27 +203,16 @@ function Releases(props: {
     people: [],
     lists: [{ list: "list:releases", fields: [RELEASE, STATUS], rows: props.rows, more: 0 }],
   };
-  const kit: Kit = {
-    target: TEST_TARGET,
-    view,
-    m,
-    now: 0,
+  const kit = makeTestKit(view, m, {
+    locale: "en-IN",
     param: props.open,
-    settling: false,
-    text: (field, value) =>
-      kinSpaceValueText(view, field, value, { day: (iso) => iso, locale: "en-IN" }),
-    amount: (amount, currency) => kinSpaceAmount(amount, currency, "en-IN"),
-    reshape: () => undefined,
     edit: async (_list, _row, values) => {
       props.edits.push(values);
       return true;
     },
     send: { change: async () => ({ ok: true, value: { rev: 2 } }) } as unknown as Kit["send"],
     openKey: props.open ?? null,
-    open: () => undefined,
-    owner: null,
-    narrowTo: () => undefined,
-  };
+  });
   return props.open === undefined ? (
     <ListBlock block={RELEASE_BOARD} kit={kit} />
   ) : (

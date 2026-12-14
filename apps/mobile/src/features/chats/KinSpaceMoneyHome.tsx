@@ -110,6 +110,13 @@ export function useKinSpaceMoneyHome(props: {
         frame.onRefresh();
       }
     : refreshAccess;
+  const stopped = (body: ReactNode) => ({
+    ready: undefined,
+    menus: [] as typeof menus,
+    searchable: false,
+    pull: { refreshing: false, onRefresh: refreshAccess },
+    body,
+  });
   if (
     props.inline &&
     (work._tag === "refused" ||
@@ -117,72 +124,37 @@ export function useKinSpaceMoneyHome(props: {
       access._tag === "sectionOff" ||
       access._tag === "refused")
   ) {
-    return {
-      menus: [],
-      searchable: false,
-      pull: { refreshing: false, onRefresh: refreshAccess },
-      body: null,
-    };
+    return stopped(null);
   }
   if (work._tag === "refused" || access._tag === "workRefused") {
-    return {
-      menus: [],
-      searchable: false,
-      pull: { refreshing: false, onRefresh: refreshAccess },
-      body: <EmptyState variant="plain" {...kinWorkOnlyOwner("money")} />,
-    };
+    return stopped(<EmptyState variant="plain" {...kinWorkOnlyOwner("money")} />);
   }
   if (access._tag === "sectionOff") {
-    return {
-      menus: [],
-      searchable: false,
-      pull: { refreshing: false, onRefresh: refreshAccess },
-      body: <EmptyState variant="plain" {...access.notice} />,
-    };
+    return stopped(<EmptyState variant="plain" {...access.notice} />);
   }
   if (access._tag === "refused") {
-    return {
-      menus: [],
-      searchable: false,
-      pull: { refreshing: false, onRefresh: refreshAccess },
-      body: <EmptyState variant="plain" {...KIN_MONEY.onlyOwner} />,
-    };
+    return stopped(<EmptyState variant="plain" {...KIN_MONEY.onlyOwner} />);
   }
   if (work._tag === "offline") {
-    return {
-      menus: [],
-      searchable: false,
-      pull: { refreshing: false, onRefresh: refreshAccess },
-      body: <EmptyState variant="plain" {...kinWorkOffline("money")} />,
-    };
+    return stopped(<EmptyState variant="plain" {...kinWorkOffline("money")} />);
   }
   if (work._tag === "failed" || access._tag === "failed") {
-    return {
-      menus: [],
-      searchable: false,
-      pull: { refreshing: false, onRefresh: refreshAccess },
-      body: (
-        <KinLoadFailed
-          title={KIN_WORK_LOAD_FAILED}
-          cause={access._tag === "failed" ? access.cause : null}
-          onRetry={refreshAccess}
-        />
-      ),
-    };
+    return stopped(
+      <KinLoadFailed
+        title={KIN_WORK_LOAD_FAILED}
+        cause={access._tag === "failed" ? access.cause : null}
+        onRetry={refreshAccess}
+      />,
+    );
   }
   if (work._tag === "loading" || access._tag === "pending") {
-    return {
-      menus: [],
-      searchable: false,
-      pull: { refreshing: false, onRefresh: refreshAccess },
-      body: (
-        <KinLoading
-          label={props.kit.m(KIN_READ_COPY.loading)}
-          onRetry={refreshAccess}
-          skeleton={<KinMoneyHeroSkeleton />}
-        />
-      ),
-    };
+    return stopped(
+      <KinLoading
+        label={props.kit.m(KIN_READ_COPY.loading)}
+        onRetry={refreshAccess}
+        skeleton={<KinMoneyHeroSkeleton />}
+      />,
+    );
   }
   return {
     ready: moneyReady,

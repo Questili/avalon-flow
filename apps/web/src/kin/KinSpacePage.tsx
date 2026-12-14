@@ -71,6 +71,7 @@ import { KinLoadFailed, KinWorkNotice } from "./KinWorkParts";
 import { KinSpaceProcesses, useKinSpaceProcessRequests } from "./KinSpaceProcesses";
 import { shapeProblem, UNDO_FOR, useKit, type Send, type SpaceNativeFilter } from "./space/kit";
 import {
+  CompactTip,
   SpaceAddButton,
   SpaceTools,
   SpaceAddsProvider,
@@ -80,7 +81,6 @@ import {
 import { ClientsHome, WorkHome, SpaceMoneyHome, SpaceBlocks } from "./space/SpaceBlocks";
 
 import { KIN_SPACE_DEAL_PAGE, kinRecordPlace } from "./kinPlaces";
-import { CompactTip } from "./space/SpaceDeal";
 import { SpaceEntryAdds } from "./space/SpaceEntryAdds";
 import { useSpaceEntryAdds } from "./space/SpaceEntryNew";
 import { SpaceSkeleton } from "./space/SpaceSkeleton";
@@ -743,7 +743,7 @@ function SpaceSearchToggle(props: {
   const gt = useGT();
   const label = gt`Search`;
   return (
-    <CompactTip label={label} compact>
+    <CompactTip label={label}>
       <Button
         size="icon-sm"
         variant="ghost"
@@ -842,7 +842,7 @@ function SpaceLayoutMenu(props: {
   return (
     <>
       <Menu>
-        <CompactTip label={label} compact>
+        <CompactTip label={label}>
           <MenuTrigger
             render={
               <Button size="icon-sm" variant="ghost" aria-label={label}>

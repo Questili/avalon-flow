@@ -4,7 +4,7 @@ import { kinHostLink } from "@t3tools/client-runtime/kin/kinHost";
 import { KIN_IMPORT } from "@t3tools/client-runtime/kin/kinImport";
 import { kinPlaceInPlace } from "@t3tools/client-runtime/kin/kinNavigation";
 import { kinSectionNamed, kinSectionOffNotice } from "@t3tools/client-runtime/kin/kinShell";
-import { kinSpaceCommandParty } from "@t3tools/client-runtime/kin/kinSpaceCommandParty";
+import { kinSpaceCommandParty } from "@t3tools/client-runtime/kin/kinSpaceRecordActions";
 import { KIN_SPACE_COPY } from "@t3tools/client-runtime/kin/kinSpace";
 import {
   KIN_WORK_NEW,

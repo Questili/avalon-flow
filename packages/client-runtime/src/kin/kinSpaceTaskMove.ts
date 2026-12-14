@@ -7,12 +7,7 @@ const DAYS_AHEAD = 7;
 /** Where a task row sits by whose move it is, as Tasks groups them on compact surfaces. */
 export type KinSpaceMove = "needsYou" | "waiting" | "comingUp" | "closed";
 
-export const KIN_SPACE_MOVES: ReadonlyArray<KinSpaceMove> = [
-  "needsYou",
-  "waiting",
-  "comingUp",
-  "closed",
-];
+const KIN_SPACE_MOVES: ReadonlyArray<KinSpaceMove> = ["needsYou", "waiting", "comingUp", "closed"];
 
 export const KIN_SPACE_MOVE_TITLE: Record<KinSpaceMove, string> = {
   needsYou: KIN_TASKS.groups.needsYou,

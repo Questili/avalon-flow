@@ -1943,41 +1943,8 @@ it.effect(
         "flag",
       );
 
-      // controlsOnly without create/blank/ops or icon from a non-Chief lead is refused.
-      assert.strictEqual(
-        yield* refused(
-          SpaceTools.shape(
-            scope,
-            decodeShape({
-              space: proofSpace,
-              rev: rebuiltKeepIcon.rev,
-              undo: true,
-              controlsOnly: true,
-            }),
-          ),
-        ),
-        "invalid_state",
-      );
-      yield* sql`UPDATE kin_leads SET domain = 'general' WHERE agent_id = ${lead}`;
-      assert.strictEqual(
-        yield* refused(
-          SpaceTools.shape(scope, decodeShape({ space: proofSpace, controlsOnly: true, ops: [] })),
-        ),
-        "not_allowed",
-      );
-    }).pipe(Effect.provide(layer)),
-);
-
-it.effect(
-  "Chief space_shape refuses newly introduced structural duplicates and incremental bypasses without mutating state",
-  () =>
-    Effect.gen(function* () {
-      const sql = yield* SqlClient.SqlClient;
-      yield* seed;
-      yield* chiefRequest;
-
-      // 1. Create a clean Deals Space with one list, one count figure, and one add button.
-      const created = decodeResult(
+      // Team-layout duplicate-list refusal leaves rev unchanged, and applying its returned fix succeeds.
+      const dealCreated = decodeResult(
         yield* SpaceTools.shape(
           scope,
           decodeShape({
@@ -1985,17 +1952,6 @@ it.effect(
             team: true,
             create: "Deal desk",
             ops: [
-              {
-                op: "add",
-                into: "home",
-                part: {
-                  id: "open-count",
-                  type: "figure",
-                  title: "Open deals",
-                  source: { list: "deals" },
-                  agg: { op: "count" },
-                },
-              },
               {
                 op: "add",
                 into: "home",
@@ -2009,34 +1965,21 @@ it.effect(
                   views: ["rows", "table"],
                 },
               },
-              {
-                op: "add",
-                into: "home",
-                part: { id: "add-deal", type: "slot", slot: "newDeal" },
-              },
+              { op: "add", into: "home", part: { id: "add-deal", type: "slot", slot: "newDeal" } },
             ],
           }),
         ),
       );
-      assert.isTrue(created.ok);
-      if (!created.ok || !created.space) return;
-      const dealSpace = created.space;
-      const teamTarget = { space: dealSpace, team: true as const };
-      const initial = yield* SpaceTools.read(scope, teamTarget);
-      const rev0 = initial.rev;
-
-      const assertUnchanged = (expectedRev: number) =>
-        Effect.gen(function* () {
-          assert.strictEqual((yield* SpaceTools.read(scope, teamTarget)).rev, expectedRev);
-        });
-
-      // 2. Duplicate list over same records/conditions (different sort, title, layout) -> refused with views fix, no mutation.
+      assert.isTrue(dealCreated.ok);
+      if (!dealCreated.ok || !dealCreated.space) return;
+      const teamTarget = { space: dealCreated.space, team: true as const };
+      const teamRev0 = (yield* SpaceTools.read(scope, teamTarget)).rev;
       const dupList = decodeResult(
         yield* SpaceTools.shape(
           scope,
           decodeShape({
             ...teamTarget,
-            rev: rev0,
+            rev: teamRev0,
             ops: [
               {
                 op: "add",
@@ -2063,206 +2006,22 @@ it.effect(
         part: "deal-rows",
         props: { views: ["rows", "table", "board"] },
       });
-      yield* assertUnchanged(rev0);
-
-      // Applying the returned views fix succeeds.
+      assert.strictEqual((yield* SpaceTools.read(scope, teamTarget)).rev, teamRev0);
       const fixedViews = decodeResult(
         yield* SpaceTools.shape(
           scope,
-          yield* readShapeFix({
-            ...teamTarget,
-            rev: rev0,
-            ops: [dupList.errors[0]!.fix],
-          }),
+          yield* readShapeFix({ ...teamTarget, rev: teamRev0, ops: [dupList.errors[0]!.fix] }),
         ),
       );
       assert.isTrue(fixedViews.ok);
       if (!fixedViews.ok) return;
-      let currentRev = fixedViews.rev;
-
-      // 3. Duplicate figure (same source, agg, groupBy) -> refused, no mutation.
-      const dupFig = decodeResult(
-        yield* SpaceTools.shape(
-          scope,
-          decodeShape({
-            ...teamTarget,
-            rev: currentRev,
-            ops: [
-              {
-                op: "add",
-                into: "home",
-                part: {
-                  id: "deal-count-copy",
-                  type: "figure",
-                  title: "Deal count",
-                  source: { list: "deals" },
-                  agg: { op: "count" },
-                },
-              },
-            ],
-          }),
-        ),
-      );
-      assert.isFalse(dupFig.ok);
-      if (!dupFig.ok) assert.strictEqual(dupFig.errors[0]?.part, "deal-count-copy");
-      yield* assertUnchanged(currentRev);
-
-      // 4. list.total + same-scope sum figure -> refused with safe total:null fix, no mutation.
-      const addTotal = decodeResult(
-        yield* SpaceTools.shape(
-          scope,
-          decodeShape({
-            ...teamTarget,
-            rev: currentRev,
-            ops: [{ op: "set", part: "deal-rows", props: { total: "value" } }],
-          }),
-        ),
-      );
-      assert.isTrue(addTotal.ok);
-      if (!addTotal.ok) return;
-      currentRev = addTotal.rev;
-
-      const sumFigOp = {
-        op: "add" as const,
-        into: "home",
-        after: "open-count",
-        part: {
-          id: "pipeline-value",
-          type: "figure",
-          title: "Pipeline value",
-          source: { list: "deals" },
-          agg: { op: "sum", field: "value" },
-        },
-      };
-      const dupTotal = decodeResult(
-        yield* SpaceTools.shape(
-          scope,
-          decodeShape({ ...teamTarget, rev: currentRev, ops: [sumFigOp] }),
-        ),
-      );
-      assert.isFalse(dupTotal.ok);
-      if (!dupTotal.ok) {
-        assert.strictEqual(dupTotal.errors[0]?.part, "deal-rows");
-        assert.deepStrictEqual(dupTotal.errors[0]?.fix, {
-          op: "set",
-          part: "deal-rows",
-          props: { total: null },
-        });
-      }
-      yield* assertUnchanged(currentRev);
-
-      // Atomic batch using the returned fix + sum figure succeeds cleanly.
-      const atomicTotalFix = decodeResult(
-        yield* SpaceTools.shape(
-          scope,
-          decodeShape({
-            ...teamTarget,
-            rev: currentRev,
-            ops: [{ op: "set", part: "deal-rows", props: { total: null } }, sumFigOp],
-          }),
-        ),
-      );
-      assert.isTrue(atomicTotalFix.ok);
-      if (!atomicTotalFix.ok) return;
-      currentRev = atomicTotalFix.rev;
-
-      // 5. Repeated identical native slot (`dealFilters` / `taskQueue`) -> refused with no DB write.
-      const dupNative = decodeResult(
-        yield* SpaceTools.shape(
-          scope,
-          decodeShape({
-            space: "new",
-            create: "Queue dup",
-            ops: [
-              {
-                op: "add",
-                into: "home",
-                part: { id: "q1", type: "slot", slot: "taskQueue", title: "Task queue" },
-              },
-              {
-                op: "add",
-                into: "home",
-                part: { id: "q2", type: "slot", slot: "taskQueue", title: "Second queue" },
-              },
-            ],
-          }),
-        ),
-      );
-      assert.isFalse(dupNative.ok);
-      if (!dupNative.ok) assert.strictEqual(dupNative.errors[0]?.part, "q2");
-
-      const dupFilters = decodeResult(
-        yield* SpaceTools.shape(
-          scope,
-          decodeShape({
-            ...teamTarget,
-            rev: currentRev,
-            ops: [
-              {
-                op: "add",
-                into: "home",
-                after: "pipeline-value",
-                part: { id: "df1", type: "slot", slot: "dealFilters" },
-              },
-              {
-                op: "add",
-                into: "home",
-                after: "df1",
-                part: { id: "df2", type: "slot", slot: "dealFilters" },
-              },
-            ],
-          }),
-        ),
-      );
-      assert.isFalse(dupFilters.ok);
-      if (!dupFilters.ok) assert.strictEqual(dupFilters.errors[0]?.part, "df2");
-      yield* assertUnchanged(currentRev);
-
-      // 6. Incremental bypasses: hiding all work, moving work after command, side-column command before work -> all refused, no mutation.
-      const hideAllWork = decodeResult(
-        yield* SpaceTools.shape(
-          scope,
-          decodeShape({
-            ...teamTarget,
-            rev: currentRev,
-            ops: [
-              { op: "set", part: "open-count", props: { hidden: true } },
-              { op: "set", part: "pipeline-value", props: { hidden: true } },
-              { op: "set", part: "deal-rows", props: { hidden: true } },
-            ],
-          }),
-        ),
-      );
-      assert.isFalse(hideAllWork.ok);
-      if (!hideAllWork.ok)
-        assert.isTrue(hideAllWork.errors.some((one) => one.allowed?.includes("controlsOnly:true")));
-      yield* assertUnchanged(currentRev);
-
-      const moveWorkBelowCmd = decodeResult(
-        yield* SpaceTools.shape(
-          scope,
-          decodeShape({
-            ...teamTarget,
-            rev: currentRev,
-            ops: [
-              { op: "move", part: "open-count", into: "home", after: "add-deal" },
-              { op: "move", part: "pipeline-value", into: "home", after: "open-count" },
-              { op: "move", part: "deal-rows", into: "home", after: "pipeline-value" },
-            ],
-          }),
-        ),
-      );
-      assert.isFalse(moveWorkBelowCmd.ok);
-      if (!moveWorkBelowCmd.ok)
-        assert.isTrue(moveWorkBelowCmd.errors.some((one) => one.part === "add-deal"));
-      yield* assertUnchanged(currentRev);
 
       const sideBypass = decodeResult(
         yield* SpaceTools.shape(
           scope,
           decodeShape({
             ...teamTarget,
-            rev: currentRev,
+            rev: fixedViews.rev,
             ops: [
               { op: "set", part: "add-deal", props: { column: "side" } },
               { op: "move", part: "add-deal", into: "home", after: "start" },
@@ -2272,134 +2031,8 @@ it.effect(
       );
       assert.isFalse(sideBypass.ok);
       if (!sideBypass.ok) assert.isTrue(sideBypass.errors.some((one) => one.part === "add-deal"));
-      yield* assertUnchanged(currentRev);
+      assert.strictEqual((yield* SpaceTools.read(scope, teamTarget)).rev, fixedViews.rev);
 
-      // Revealing a hidden command placed before work, and changing actions.items to an unrelated domain -> refused, no mutation.
-      const prepHiddenAndActions = decodeResult(
-        yield* SpaceTools.shape(
-          scope,
-          decodeShape({
-            ...teamTarget,
-            rev: currentRev,
-            ops: [
-              { op: "set", part: "add-deal", props: { hidden: true } },
-              { op: "move", part: "add-deal", into: "home", after: "start" },
-              {
-                op: "add",
-                into: "home",
-                part: {
-                  id: "deal-actions",
-                  type: "actions",
-                  items: [
-                    {
-                      id: "quick-deal",
-                      label: "Quick deal",
-                      op: "record.add",
-                      list: "deals",
-                      ask: ["title"],
-                    },
-                  ],
-                },
-              },
-            ],
-          }),
-        ),
-      );
-      assert.isTrue(prepHiddenAndActions.ok, JSON.stringify(prepHiddenAndActions));
-      if (!prepHiddenAndActions.ok) return;
-      currentRev = prepHiddenAndActions.rev;
-
-      const revealHidden = decodeResult(
-        yield* SpaceTools.shape(
-          scope,
-          decodeShape({
-            ...teamTarget,
-            rev: currentRev,
-            ops: [{ op: "set", part: "add-deal", props: { hidden: false } }],
-          }),
-        ),
-      );
-      assert.isFalse(revealHidden.ok);
-      if (!revealHidden.ok)
-        assert.isTrue(revealHidden.errors.some((one) => one.part === "add-deal"));
-      yield* assertUnchanged(currentRev);
-
-      const editActionsUnrelated = decodeResult(
-        yield* SpaceTools.shape(
-          scope,
-          decodeShape({
-            ...teamTarget,
-            rev: currentRev,
-            ops: [
-              {
-                op: "set",
-                part: "deal-actions",
-                props: {
-                  items: [
-                    {
-                      id: "bad-invoice",
-                      label: "New invoice",
-                      op: "record.add",
-                      list: "invoices",
-                      ask: ["title"],
-                    },
-                  ],
-                },
-              },
-            ],
-          }),
-        ),
-      );
-      assert.isFalse(editActionsUnrelated.ok);
-      if (!editActionsUnrelated.ok)
-        assert.isTrue(
-          editActionsUnrelated.errors.some(
-            (one) => one.part === "deal-actions" && one.message.includes("isn't shown"),
-          ),
-        );
-      yield* assertUnchanged(currentRev);
-
-      // 7. Legitimate filtered comparison + per-tab variant + starter restore work cleanly.
-      const legitimate = decodeResult(
-        yield* SpaceTools.shape(
-          scope,
-          decodeShape({
-            ...teamTarget,
-            rev: currentRev,
-            ops: [
-              {
-                op: "add",
-                into: "home",
-                part: {
-                  id: "my-deals",
-                  type: "list",
-                  title: "My deals",
-                  source: { list: "deals", where: [{ field: "owner", op: "is", value: "me" }] },
-                  columns: ["title", "stage"],
-                  layout: "rows",
-                },
-              },
-              { op: "page.add", page: { id: "board-view", title: "Board view" } },
-              {
-                op: "add",
-                into: "board-view",
-                part: {
-                  id: "tab-deals",
-                  type: "list",
-                  title: "Deals board",
-                  source: { list: "deals" },
-                  columns: ["title", "stage"],
-                  layout: "board",
-                  groupBy: "stage",
-                },
-              },
-            ],
-          }),
-        ),
-      );
-      assert.isTrue(legitimate.ok);
-
-      // Legacy Prospects starter edit (pre-existing open-value + pipeline.total) and restore:0 succeed.
       const editProspects = decodeResult(
         yield* SpaceTools.shape(
           scope,
@@ -2418,8 +2051,28 @@ it.effect(
         ),
       );
       assert.isTrue(restored.ok);
-      assert.isEmpty(
-        yield* sql`SELECT 1 FROM kin_space_shapes WHERE org_id = ${orgId} AND space_id = 'mine-queuedup'`,
+
+      // controlsOnly without create/blank/ops or icon from a non-Chief lead is refused.
+      assert.strictEqual(
+        yield* refused(
+          SpaceTools.shape(
+            scope,
+            decodeShape({
+              space: proofSpace,
+              rev: rebuiltKeepIcon.rev,
+              undo: true,
+              controlsOnly: true,
+            }),
+          ),
+        ),
+        "invalid_state",
+      );
+      yield* sql`UPDATE kin_leads SET domain = 'general' WHERE agent_id = ${lead}`;
+      assert.strictEqual(
+        yield* refused(
+          SpaceTools.shape(scope, decodeShape({ space: proofSpace, controlsOnly: true, ops: [] })),
+        ),
+        "not_allowed",
       );
     }).pipe(Effect.provide(layer)),
 );

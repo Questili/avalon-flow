@@ -32,15 +32,11 @@ import {
   KIN_CLIENTS,
   KIN_CLIENTS_OLDER_HOST,
   KIN_PROJECTS,
-  KIN_CLIENTS_DEFAULT_FILTER,
-  kinClientsChosenAtom,
-  kinClientsChosenKey,
-  kinClientsQuery,
   kinClientsTabs,
   kinClientsTabShown,
   type KinClientsTab,
 } from "@t3tools/client-runtime/kin/kinWorkClients";
-import { KIN_MARKETING, kinContactListOfClients } from "@t3tools/client-runtime/kin/kinMarketing";
+import { KIN_MARKETING } from "@t3tools/client-runtime/kin/kinMarketing";
 import { KIN_WORK_HOME } from "@t3tools/client-runtime/kin/kinWorkHome";
 import {
   KinOrgId,
@@ -74,7 +70,6 @@ import { hasDesktopWindowChrome } from "./kinDesktopWindow";
 import { useMediaQuery } from "../hooks/useMediaQuery";
 import { appAtomRegistry } from "../rpc/atomRegistry";
 import { toastManager } from "../components/ui/toast";
-import { useKinExportList } from "./KinMarketing";
 import { useKinSectionOn, useKinShell } from "./useKinShell";
 import {
   kinSectionNamed,
@@ -123,6 +118,7 @@ import { KinLoadingLine } from "./KinPageLine";
 import { useKinNextTaskCode } from "./kinNextCode";
 import { cn } from "../lib/utils";
 import { KinLazy } from "./KinLazy";
+import { useKinExportClients } from "./space/ClientsExport";
 import { SPACE_CANVAS, SPACE_VARS, SpaceRowSkeletons } from "./space/surfaces";
 import { KinTaskOpening } from "./KinTaskOpening";
 import {
@@ -158,7 +154,7 @@ import {
   useKinWorkDirectory,
   type KinWorkTarget,
 } from "./useKinWork";
-import { useKinProspectsHome, useKinProspectsShown, useKinSpaceDirectory } from "./useKinSpace";
+import { useKinProspectsShown, useKinSpaceDirectory } from "./useKinSpace";
 
 const PLACES_ROUTE = "/_chat/kin/$environmentId/$orgId/_places";
 
@@ -628,7 +624,6 @@ export function KinPlaceView({
   const ownerLevel = useKinOwnerLevel(environmentId);
   const spaced = kinPrimarySpace(place) !== null;
   const prospects = useKinProspectsShown(props);
-  const prospectsElsewhere = useKinProspectsHome(props);
   const canAddProject = useAtomValue(kinClient.workProjectCreate.permissionAtom(environmentId));
   const canChangeTasks = useAtomValue(kinClient.workUpdate.permissionAtom(environmentId));
   const ready = state._tag === "ready";
@@ -765,23 +760,7 @@ export function KinPlaceView({
   const moneyPageTitle = useKinMoneyPageTitle(props, moneyWhere);
   const moneyHomeScroll = useRef<number | null>(null);
 
-  const exporter = useKinExportList(props);
-  // The list as it is filtered now, as the clients list keeps it for this viewer.
-  const exportClients = async () => {
-    const chosen = appAtomRegistry.get(
-      kinClientsChosenAtom(kinClientsChosenKey(environmentId, directory.names.me)),
-    );
-    const failed = await exporter.run(
-      kinContactListOfClients(
-        kinClientsQuery(
-          props.orgId,
-          { ...(chosen ?? KIN_CLIENTS_DEFAULT_FILTER), text: "" },
-          { prospectsElsewhere: prospectsElsewhere === true },
-        ),
-      ),
-    );
-    if (failed !== null) toastManager.add({ type: "error", title: failed });
-  };
+  const clientsExport = useKinExportClients(props, directory.names.me);
   const canImport = useAtomValue(kinClient.importApply.permissionAtom(environmentId));
   const importing =
     dialog === "import" && place === "clients" && ownerLevel && hostClients && canImport;
@@ -907,8 +886,8 @@ export function KinPlaceView({
                   size="sm"
                   variant="ghost"
                   aria-label={KIN_MARKETING.exportThisList}
-                  disabled={exporter.state === "busy"}
-                  onClick={() => void exportClients()}
+                  disabled={clientsExport.busy}
+                  onClick={() => void clientsExport.run()}
                 >
                   <DownloadIcon />
                   <span className="max-sm:hidden">{KIN_MARKETING.exportThisList}</span>

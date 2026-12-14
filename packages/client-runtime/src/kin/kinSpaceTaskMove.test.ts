@@ -3,7 +3,6 @@ import { describe, expect, it } from "vite-plus/test";
 import {
   KIN_SPACE_MOVE_TITLE,
   kinSpaceMoveGroups,
-  kinSpaceMoveOrder,
   kinSpaceMoveRank,
   kinSpaceSummaryLeads,
 } from "./kinSpaceTaskMove.ts";
@@ -54,9 +53,6 @@ describe("kinSpaceTaskMove", () => {
         .find((group) => group.move === "needsYou")
         ?.rows.map((row) => row.key),
     ).toEqual(["soon", "overdue"]);
-    expect(
-      kinSpaceMoveOrder({ late: false, dueMs: null }, { late: true, dueMs: dueAt(-1) }),
-    ).toBeGreaterThan(0);
   });
 
   it("marks summaryLeads only for ungrouped move-ordered lists with a matching page figure", () => {

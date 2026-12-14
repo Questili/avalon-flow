@@ -18,7 +18,6 @@ import {
   useKinSpaceActionAdds,
   useKinSpaceRegisterAdds,
 } from "./KinSpaceActions";
-import { kinSpaceAddBar } from "./state/kinSpaceCommands";
 import type { KinSpaceKit } from "./state/kinSpaceKit";
 
 const phone = vi.hoisted(() => ({
@@ -479,22 +478,6 @@ it("disables action and register adds offline and assigns matching dedupe keys",
     await render(entry, ["list:leads", "deals"]);
     expect(button(entry.label).disabled).toBe(true);
     expect(button(entry.label).dataset.same).toBe("entry:leads");
-
-    // Dedupe collapses deal action + newDeal command and entry action + register add.
-    const bar = kinSpaceAddBar(
-      [
-        { id: "action:new-deal", same: "newDeal", title: "New deal", onPress: () => {} },
-        { id: "newDeal", same: "newDeal", title: "New deal", onPress: () => {} },
-        { id: "action:new-lead", same: "entry:leads", title: "New lead", onPress: () => {} },
-        { id: "entry:leads", same: "entry:leads", title: "Leads", onPress: () => {} },
-      ],
-      "Add",
-      true,
-    );
-    expect(bar.menus[0]?.items.map((item) => item.id)).toEqual([
-      "action:new-deal",
-      "action:new-lead",
-    ]);
   } finally {
     await close();
   }

@@ -23,6 +23,7 @@ import {
   useRef,
   useState,
   useSyncExternalStore,
+  type ReactElement,
   type ReactNode,
   type RefObject,
 } from "react";
@@ -32,6 +33,16 @@ import { Button } from "../../components/ui/button";
 import { Group, GroupSeparator } from "../../components/ui/group";
 import { Menu, MenuItem, MenuPopup, MenuTrigger } from "../../components/ui/menu";
 import { Tooltip, TooltipPopup, TooltipTrigger } from "../../components/ui/tooltip";
+
+/** An icon button in the header says what it does on hover too. */
+export function CompactTip(props: { readonly label: string; readonly children: ReactElement }) {
+  return (
+    <Tooltip>
+      <TooltipTrigger render={props.children} />
+      <TooltipPopup>{props.label}</TooltipPopup>
+    </Tooltip>
+  );
+}
 
 /** One way to start something from a Space's home, as its header offers it. */
 export interface SpaceAdd {
@@ -286,22 +297,17 @@ export function SpaceTools({ value }: { readonly value: SpaceAddsValue }) {
   return tools.map((tool) => {
     const Icon = tool.icon ?? PanelsTopLeftIcon;
     return (
-      <Tooltip key={tool.key}>
-        <TooltipTrigger
-          render={
-            <Button
-              size="icon-sm"
-              variant="ghost"
-              aria-label={tool.label}
-              disabled={tool.disabled}
-              onClick={tool.run}
-            />
-          }
+      <CompactTip key={tool.key} label={tool.label}>
+        <Button
+          size="icon-sm"
+          variant="ghost"
+          aria-label={tool.label}
+          disabled={tool.disabled}
+          onClick={tool.run}
         >
           <Icon />
-        </TooltipTrigger>
-        <TooltipPopup>{tool.label}</TooltipPopup>
-      </Tooltip>
+        </Button>
+      </CompactTip>
     );
   });
 }
@@ -344,18 +350,15 @@ export function SpaceAddButton(props: {
           <>
             <GroupSeparator />
             <Menu>
-              <Tooltip>
-                <TooltipTrigger
+              <CompactTip label={more}>
+                <MenuTrigger
                   render={
-                    <MenuTrigger
-                      render={<Button size="icon-sm" variant={variant} aria-label={more} />}
-                    />
+                    <Button size="icon-sm" variant={variant} aria-label={more}>
+                      <ChevronDownIcon />
+                    </Button>
                   }
-                >
-                  <ChevronDownIcon />
-                </TooltipTrigger>
-                <TooltipPopup>{more}</TooltipPopup>
-              </Tooltip>
+                />
+              </CompactTip>
               <MenuPopup align="end">{items(rest)}</MenuPopup>
             </Menu>
           </>

@@ -1,12 +1,13 @@
 import { useAtomValue } from "@effect/atom-react";
 import { KIN_SPACE_COPY } from "@t3tools/client-runtime/kin/kinSpace";
 import {
+  kinSpaceActionAllowed,
   spaceAddPlan,
   spaceAddValues,
   type SpaceAddPlan,
 } from "@t3tools/client-runtime/kin/kinSpaceAdd";
-import { spaceEntryForm, spaceEntryOpens } from "@t3tools/client-runtime/kin/kinSpaceEntry";
-import { kinSpaceRegisterId, type KinListId, type KinSpaceActions } from "@t3tools/contracts";
+import { spaceEntryOpens } from "@t3tools/client-runtime/kin/kinSpaceEntry";
+import type { KinListId, KinSpaceActions } from "@t3tools/contracts";
 import { PlusIcon } from "lucide-react";
 import { KIN_CHECK_CONNECTION } from "@t3tools/client-runtime/kin/kinAnswers";
 import { useRef, useState } from "react";
@@ -26,10 +27,6 @@ import { SpaceEntryNewDialog } from "./SpaceEntryNew";
 
 type Item = KinSpaceActions["items"][number];
 
-/** The items this reader may start; none means the block draws nothing. */
-const actionItems = (block: KinSpaceActions, kit: Kit) =>
-  block.items.filter((item) => kit.view.can.add.includes(item.list));
-
 /**
  * What a person may start from a space. On a Space's home the header's add button carries every
  * item, in page order; on a record's page the first item is the one filled button. Each asks for
@@ -41,13 +38,13 @@ export function ActionsBlock(props: { readonly block: KinSpaceActions; readonly 
   const canEntry = useAtomValue(kinClient.workCreate.permissionAtom(kit.target.environmentId));
   const canChange = useAtomValue(kinClient.spaceChange.permissionAtom(kit.target.environmentId));
   const canDeal = useAtomValue(kinClient.workDealCreate.permissionAtom(kit.target.environmentId));
-  const items = actionItems(block, kit).filter((item) => {
-    if (item.list === "deals") return canDeal;
-    if (kinSpaceRegisterId(item.list) === null) return canChange;
-    // Lists' entry adds wait while a record is open beside the home, as the header's always have.
-    if (recordOpen) return false;
-    return canEntry && (spaceEntryForm(item) !== null || canChange);
-  });
+  const items = block.items.filter((item) =>
+    kinSpaceActionAllowed(item, kit.view.can.add, {
+      deal: canDeal,
+      entry: canEntry && !recordOpen,
+      change: canChange,
+    }),
+  );
   if (items.length === 0) return null;
   const drawn = items.map((item, index) => {
     const plan = spaceAddPlan(kit.view, item);

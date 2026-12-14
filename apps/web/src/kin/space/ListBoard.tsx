@@ -1,10 +1,5 @@
 import { KIN_SPACE_COPY, kinSpaceBlockTitle } from "@t3tools/client-runtime/kin/kinSpace";
-import {
-  kinSpaceCanChoose,
-  kinSpaceValueKey,
-  type KinSpaceRow,
-  type KinSpaceRowsResult,
-} from "@t3tools/contracts";
+import { kinSpaceCanChoose, kinSpaceValueKey, type KinSpaceRow } from "@t3tools/contracts";
 import { useEffect, useId, useRef, useState } from "react";
 
 import { Button } from "../../components/ui/button";
@@ -12,10 +7,9 @@ import { Skeleton } from "../../components/ui/skeleton";
 import { cn } from "../../lib/utils";
 import { groupName } from "./kit";
 import {
-  applySpaceRowsDelta,
+  fetchSpaceRowsWindow,
   fieldOf,
   GroupLabel,
-  openRow,
   restColumns,
   rowTotal,
   RowName,
@@ -152,70 +146,20 @@ export function ListBoard(props: Drawn) {
     const keys = nonEmptyLaneKeys.split("\0");
     const nextCursors = new Map<string, string | null>();
     const refreshLane = async (key: string) => {
-      const groupValue = key === NULL_LANE_KEY ? null : key;
-      const targetCount = laneCountsRef.current[key] ?? BOARD_COLUMN_PAGE;
-      const since = laneSeqRef.current[key];
-      const collected: Array<KinSpaceRow> = [];
-      const seen = new Set<string>();
-      let cursor: string | undefined;
-      let nextCursor: string | null = null;
-      let lastSeq: number | undefined;
-      let lastStamp: string | undefined;
-      let keepReading = true;
-      const read = (out: KinSpaceRowsResult) => {
-        nextCursor = out.nextCursor;
-        lastSeq = lastSeq === undefined ? out.seq : Math.min(lastSeq, out.seq);
-        lastStamp = lastStamp === undefined || lastStamp === out.stamp ? out.stamp : "";
-        for (const row of out.rows) {
-          if (!seen.has(row.key)) {
-            seen.add(row.key);
-            collected.push(row);
-          }
-        }
-        cursor = nextCursor ?? undefined;
-        return nextCursor !== null && collected.length < targetCount;
-      };
-      if (since?.seq !== undefined) {
-        const out = await kit.send.rows({
-          part: block.id,
-          ...(kit.param === undefined ? {} : { param: kit.param }),
-          groupValue,
-          window: targetCount,
-          sinceSeq: since.seq,
-          ...(since.stamp === undefined ? {} : { sinceStamp: since.stamp }),
-        });
-        if (!current() || !out.ok) return;
-        const delta = out.value.delta;
-        if (delta !== undefined) {
-          const nextRows = applySpaceRowsDelta(laneRowsRef.current[key] ?? [], delta, targetCount);
-          // A delta that leaves a different number of cards than the host holds is re-read whole.
-          if (nextRows.length === Math.min(out.value.total, targetCount)) {
-            showLane(key, nextRows, out.value.nextCursor, {
-              seq: out.value.seq,
-              stamp: out.value.stamp,
-            });
-            nextCursors.set(key, out.value.nextCursor);
-            return;
-          }
-        } else {
-          // The host sends the held cards again a page at a time; the rest follow its cursor.
-          keepReading = read(out.value);
-        }
-      }
-      while (keepReading) {
-        const limit = Math.max(BOARD_COLUMN_PAGE, Math.min(targetCount - collected.length, 100));
-        const out = await kit.send.rows({
-          part: block.id,
-          ...(kit.param === undefined ? {} : { param: kit.param }),
-          groupValue,
-          limit,
-          ...(cursor === undefined ? {} : { cursor }),
-        });
-        if (!current() || !out.ok) return;
-        keepReading = read(out.value);
-      }
-      showLane(key, collected, nextCursor, { seq: lastSeq, stamp: lastStamp });
-      nextCursors.set(key, nextCursor);
+      const next = await fetchSpaceRowsWindow({
+        send: kit.send,
+        part: block.id,
+        param: kit.param,
+        groupValue: key === NULL_LANE_KEY ? null : key,
+        targetCount: laneCountsRef.current[key] ?? BOARD_COLUMN_PAGE,
+        since: laneSeqRef.current[key],
+        getBaseRows: () => laneRowsRef.current[key] ?? [],
+        isCurrent: current,
+      });
+      // The helper's own check ran one await ago; a newer run may have started since.
+      if (next === null || !current()) return;
+      showLane(key, next.rows, next.cursor, { seq: next.seq, stamp: next.stamp });
+      nextCursors.set(key, next.cursor);
     };
     const refreshLanes = async () => {
       for (const key of keys) {
@@ -332,7 +276,7 @@ export function ListBoard(props: Drawn) {
                   row.can.edit &&
                   moving === null &&
                   !(group === "state" && row.can.states?.length === 0);
-                const open = openRow(props, row);
+                const open = props.opener(row);
                 const total = rowTotal(props, row);
                 const personValue =
                   person === undefined ? null : (
