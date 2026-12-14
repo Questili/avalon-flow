@@ -25523,7 +25523,6 @@
   "01668d2f3d2961e4": ["Creado por el flujo de trabajo ", ["name"]],
   "1551d30392707c7d": "Enviar a un chat",
   "9ef570d6b4f339e5": "Enviar a un chat",
-  "64038e3c2ed16aa9": "Espera en el cuadro de mensaje del chat. No se envía nada hasta que pulses Enviar.",
   "edbcc263f35d904f": "Enviar una copia",
   "93b9f19e5e88cc30": "Atrás",
   "7fdf6e8823fd9cb5": "No hay chats a los que puedas enviar.",
@@ -25539,5 +25538,19 @@
     "Solo los propietarios pueden abrir este archivo. Al enviarlo, las personas de ",
     ["chat"],
     " recibirán una copia."
+  ],
+  "3c57ec7a9206f2a4": "Las personas del chat que elijas reciben una copia. Espera en el cuadro de mensaje hasta que pulses Enviar.",
+  "abeabbef3e1e79ec": "No se pudieron cargar tus chats",
+  "a479ed164275778d": "El mensaje de ese chat ya tiene tantos archivos como admite. Envía o quita algunos primero.",
+  "385396fca0f2640a": [
+    [
+      "count",
+      "plural",
+      {
+        "one": [["count"], " persona de ", ["chat"], " no puede abrir este archivo."],
+        "other": [["count"], " personas de ", ["chat"], " no pueden abrir este archivo."]
+      }
+    ],
+    " Al enviarlo, recibirán una copia."
   ]
 }

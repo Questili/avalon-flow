@@ -25335,7 +25335,6 @@
   "01668d2f3d2961e4": ["Skapad av arbetsflödet ", ["name"]],
   "1551d30392707c7d": "Skicka till chatt",
   "9ef570d6b4f339e5": "Skicka till en chatt",
-  "64038e3c2ed16aa9": "Den väntar i chattens meddelanderuta. Inget skickas förrän du trycker på Skicka.",
   "edbcc263f35d904f": "Skicka en kopia",
   "93b9f19e5e88cc30": "Tillbaka",
   "7fdf6e8823fd9cb5": "Inga chattar du kan skicka till.",
@@ -25351,5 +25350,19 @@
     "Bara ägare kan öppna den här filen. Om du skickar den får personerna i ",
     ["chat"],
     " en kopia."
+  ],
+  "3c57ec7a9206f2a4": "Personerna i chatten du väljer får en kopia. Den väntar i meddelanderutan tills du trycker på Skicka.",
+  "abeabbef3e1e79ec": "Det gick inte att läsa in dina chattar",
+  "a479ed164275778d": "Meddelandet i den chatten har redan så många filer som går. Skicka eller ta bort några först.",
+  "385396fca0f2640a": [
+    [
+      "count",
+      "plural",
+      {
+        "one": [["count"], " person i ", ["chat"], " kan inte öppna den här filen."],
+        "other": [["count"], " personer i ", ["chat"], " kan inte öppna den här filen."]
+      }
+    ],
+    " Om du skickar den får de en kopia."
   ]
 }
