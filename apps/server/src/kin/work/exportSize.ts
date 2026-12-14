@@ -49,6 +49,8 @@ export const checkExportSize = Effect.fn("KinExport.checkSize")(function* (
         LEFT JOIN attachments a ON a.id = f.attachment_id WHERE f.org_id = ${orgId}
       UNION ALL SELECT ${UNSIZED_ATTACHMENT_BYTES} FROM kin_people
         WHERE org_id = ${orgId} AND avatar_attachment_id IS NOT NULL
+      UNION ALL SELECT json_extract(profile_json,'$.logo.bytes') FROM kin_company_profile
+        WHERE org_id = ${orgId} AND json_valid(profile_json) AND json_extract(profile_json,'$.logo.attachmentId') IS NOT NULL
       UNION ALL SELECT coalesce(k.size_bytes, a.bytes) FROM kin_records r
         JOIN json_tree(r.fields_json) j ON j.type = 'text' AND j.value GLOB 'kin-chat-*'
         LEFT JOIN kin_kept_files k ON k.org_id = r.org_id AND k.attachment_id = lower(j.value)
