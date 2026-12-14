@@ -45,6 +45,8 @@ and how much of each provider's usage your agents have spent.
 
 ## Getting started
 
+Setting up a new company? Start with [Your company's first day](./kin-first-day.md).
+
 ### Joining a team
 
 Someone who runs the company sends you a join link. Open it in a browser, or in the Avalon Flow phone app:
