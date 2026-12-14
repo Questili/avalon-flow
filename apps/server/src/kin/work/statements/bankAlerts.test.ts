@@ -46,6 +46,7 @@ import {
   alertCheck,
   alertsBeside,
   rejectedAlerts,
+  retryAlertThreads,
   takeAlerts,
   threadSeen,
   UNREAD_ALERT_MARKER,
@@ -795,6 +796,8 @@ it.effect.each([
   ["Card **9671 used for INR 1250.00", 1],
   ["Payment of INR 1250.00 on account **9671. Status: declined.", 0],
   ["Payment failed for INR 1250.00 on account **9671", 0],
+  ["Payment of INR 1250.00 declined on account **9671 on 18-11-2026", 0],
+  ["Your UPI payment of INR 1,250.00 failed. No money was debited from A/c XX9671.", 0],
 ] as const)("does not record a proposed bank debit for %s", ([body, unread]) =>
   Effect.gen(function* () {
     const sql = yield* senderSetup;
@@ -834,6 +837,36 @@ it.effect.each([
       undefined,
     );
     assert.strictEqual(coverage.covered.join(" ").includes("could not be read"), unread === 1);
+  }).pipe(Effect.provide(layer)),
+);
+
+it.effect.each([
+  [null, "parser:0000"],
+  ["Harbor Bank", "parser:0003"],
+] as const)("recovers an older unread receipt once (bank %s, stamp %s)", ([bank, marker]) =>
+  Effect.gen(function* () {
+    const sql = yield* senderSetup;
+    yield* BankSenders.add(orgId, rhea, {
+      address: harbor,
+      bankName: "Harbor Bank",
+      accounts: ["4821"],
+    });
+    const message = withSender(
+      harbor,
+      debit("632211112245") + "\nPlease do not reply to this email.",
+    );
+    yield* takeOne(message).pipe(
+      Effect.provideService(BankAlertReader.BankAlertReader, BankAlertReader.unavailableReader),
+    );
+    yield* sql`UPDATE kin_bank_alerts SET bank = ${bank}, reference = ${marker} WHERE outcome = 'unparsed'`;
+    assert.deepStrictEqual(yield* retryAlertThreads(orgId, "approved-inbox", NOW), [
+      { threadId: "sender-gate" },
+    ]);
+    assert.strictEqual((yield* takeOne(message)).recorded, 1);
+    assert.strictEqual((yield* takeOne(message)).recorded, 0);
+    assert.deepStrictEqual(yield* sql`SELECT outcome, bank, reference FROM kin_bank_alerts`, [
+      { outcome: "recorded", bank: "Harbor Bank", reference: "632211112245" },
+    ]);
   }).pipe(Effect.provide(layer)),
 );
 

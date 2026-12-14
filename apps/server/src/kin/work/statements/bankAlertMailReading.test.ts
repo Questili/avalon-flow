@@ -116,6 +116,168 @@ const wireRead = {
   balance: null as string | null,
 };
 
+const posted = [
+  ["debit", "Rs.1,250.00 debited from account **4821"],
+  ["debit", "Your A/c XX4821 is debited for INR 1,250.00"],
+  ["credit", "Your A/c XX4821 has been credited by INR 1,250.00"],
+  ["debit", "Your A/c XX4821 has been debited with an amount of INR 1,250.00"],
+  ["debit", "INR 1,250.00 debited from A/c XX4821 via Debit Card XX9671"],
+  ["credit", "Reversal of charges: INR 1,250.00 credited to account **4821"],
+  ["credit", "Credit card payment of INR 1,250.00 received in A/c **4821"],
+  ["debit", "Credit card bill payment: INR 1,250.00 debited from A/c XX4821"],
+] as const;
+const neutral = [
+  "",
+  "Avl bal: Rs. 1,23,456.78",
+  "Avl bal: ₹ 1,23,456.78",
+  "This is a system generated email.",
+  "Please do not reply to this email.",
+  "If you didn't authorize this transaction, call us.",
+  "Best regards,\nHDFC Bank Ltd.",
+  "Mode: UPI",
+  "Account No: XX4821",
+  "Transaction Date: 18-11-2026",
+  "Do not share your debit card PIN. Your card may be blocked if you do.",
+  "If your payment failed or is pending, call us.",
+  "For credit card offers, visit our website.",
+  "Dear Customer,",
+  "If you did not receive a credit, please contact the bank.",
+  "For more details see your pending payments.",
+  "Your debit card may be blocked if you share your PIN.",
+  "For a failed payment, contact the support team.",
+  "हमसे संपर्क करें।",
+];
+const postedRead = {
+  ...transaction,
+  currency: "INR",
+  date_printed: "18-11-2026",
+  reference: "REF887766",
+  counterparty: null,
+  balance: null,
+};
+const details = " on 18-11-2026. Reference REF887766.";
+
+const postedBody = (line: string, extra: string) =>
+  extra.startsWith("Dear") ? extra + "\n" + line + details : line + details + "\n" + extra;
+
+describe("posted bank movements", () => {
+  it.effect.each(
+    posted.flatMap(([direction, line]) =>
+      neutral.map((extra) => [direction, line, extra] as const),
+    ),
+  )("keeps the same %s: %s with %s", ([direction, line, extra]) =>
+    Effect.gen(function* () {
+      const body = postedBody(line, extra);
+      const balance = extra.startsWith("Avl") ? "1,23,456.78" : null;
+      const result = yield* read(mail(body), { ...postedRead, direction, balance });
+      assert.strictEqual(result._tag, "alert");
+      if (result._tag === "alert")
+        assert.deepInclude(result.alert, {
+          account: "4821",
+          direction,
+          amountMinor: 125_000,
+          currency: "INR",
+          reference: "REF887766",
+          date: "2026-11-18",
+          balanceMinor: balance ? 12_345_678 : null,
+        });
+    }),
+  );
+
+  it.effect.each(posted)("refuses a contradicted %s: %s", ([direction, line]) =>
+    Effect.gen(function* () {
+      for (const input of [
+        ...neutral.map((extra) => mail(postedBody(line, extra) + "\nStatus: Pending")),
+        mail(line + " subject to confirmation" + details),
+        mail(line + details, { subject: "Transaction reversed" }),
+        mail(line + details + "\nStatus: Waiting for settlement"),
+      ])
+        assert.deepStrictEqual(yield* read(input, { ...postedRead, direction }), {
+          _tag: "rejected",
+          reason: "unparsed",
+        });
+    }),
+  );
+
+  it.effect("distinguishes a card bill collected from the bank from a credit on the card", () =>
+    Effect.gen(function* () {
+      const bill = "Credit card payment of INR 1,250.00 received from A/c **4821";
+      assert.strictEqual((yield* read(mail(bill + details), postedRead))._tag, "alert");
+      for (const line of [bill + " pending confirmation", bill.replace("from A/c", "on card")])
+        assert.strictEqual((yield* read(mail(line + details), postedRead))._tag, "rejected");
+      assert.strictEqual(
+        (yield* read(mail(bill + details), { ...postedRead, direction: "credit" }))._tag,
+        "rejected",
+      );
+    }),
+  );
+
+  it.effect.each(["Rs.", "Rs", "₹", "INR"])(
+    "reads %s with or without spaces for amount and balance",
+    (currency) =>
+      Effect.gen(function* () {
+        for (const space of ["", " "]) {
+          const amount = currency + space + "1,23,456.78";
+          const text =
+            amount +
+            " debited from account **4821" +
+            details +
+            "\nAvl bal: " +
+            currency +
+            space +
+            "2,34,567.89";
+          const out = yield* read(mail(text), {
+            ...postedRead,
+            currency,
+            amount: "1,23,456.78",
+            balance: "2,34,567.89",
+          });
+          assert.strictEqual(out._tag, "alert");
+          if (out._tag === "alert")
+            assert.deepInclude(out.alert, { amountMinor: 12_345_678, balanceMinor: 23_456_789 });
+        }
+      }),
+  );
+
+  it.effect.each([
+    "Payment of INR 1250.00 declined on account **4821 on 18-11-2026",
+    "Your UPI payment of INR 1,250.00 failed. No money was debited from A/c XX4821.",
+    "Your transfer of INR 1,250.00 from A/c XX4821 was unsuccessful.",
+    "Payment from A/c XX4821 could not be processed.",
+    "Payment of INR 1,250.00 on account **4821. Status:\nDeclined",
+    "The bank rejected your payment from account **4821.",
+    "No money was debited from A/c XX4821.",
+  ])("separates a failed attempt from a contradictory posting: %s", (line) =>
+    Effect.gen(function* () {
+      assert.deepStrictEqual(yield* read(mail(line), postedRead), {
+        _tag: "rejected",
+        reason: "no_movement",
+      });
+      const postedDebit = "INR 1,250.00 debited from account **4821" + details;
+      assert.deepStrictEqual(yield* read(mail(postedDebit + "\n" + line), postedRead), {
+        _tag: "rejected",
+        reason: "unparsed",
+      });
+    }),
+  );
+
+  it.effect.each([
+    "We are reversing INR 1,250.00 debited from account **4821",
+    "Reversal of charges: INR 1,250.00 debited from account **4821",
+    "Your debit of INR 1,250.00 from account **4821 has been reversed",
+    "INR 1,250.00 debited from account **4821 and another debit of 500",
+    "INR 1,250.00 debited from account **4821 via Debit Card XX9671 pending confirmation",
+    "INR 1,250.00 debited from account **4821 via Debit Card XX9671 and account **1234",
+  ])("holds contradictory movement evidence: %s", (line) =>
+    Effect.gen(function* () {
+      assert.deepStrictEqual(yield* read(mail(line + details), postedRead), {
+        _tag: "rejected",
+        reason: "unparsed",
+      });
+    }),
+  );
+});
+
 describe("an authenticated bank alert mail", () => {
   it.effect.each([
     [

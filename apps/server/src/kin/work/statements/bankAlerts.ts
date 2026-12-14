@@ -293,7 +293,7 @@ export const threadSeen = Effect.fn("KinBankAlerts.threadSeen")(function* (
 
 export const ALERT_RETRY_WINDOW = 14 * DAY_MS;
 // Only unparsed rows use reference for an ordered parser marker instead of a bank reference.
-const PARSER_MARKER = "parser:0003";
+const PARSER_MARKER = "parser:0004";
 /** An alert no model was available to read: retried like an older parser's, and told as such. */
 export const UNREAD_ALERT_MARKER = "parser:0000";
 /** Keep the receipt for an explicit failed attempt without treating it as a missed movement. */
@@ -312,7 +312,8 @@ const unparsedRetry = (sql: SqlClient.SqlClient, now: number) =>
     AND COALESCE(reference, '') < ${PARSER_MARKER}
     AND EXISTS (SELECT 1 FROM kin_bank_senders s WHERE s.org_id = kin_bank_alerts.org_id
       AND s.state = 'approved' AND (
-        (s.address = kin_bank_alerts.sender_address AND lower(s.bank_name) = lower(kin_bank_alerts.bank))
+        (s.address = kin_bank_alerts.sender_address
+          AND (kin_bank_alerts.bank IS NULL OR lower(s.bank_name) = lower(kin_bank_alerts.bank)))
         OR (kin_bank_alerts.sender_address IS NULL AND s.matched_from = 'carried')
       ))`;
 

@@ -13,7 +13,7 @@ const CREDIT =
 // Short markers alone are ambiguous (including inside references). Require the amount
 // followed by a direction and explicit account, or a transfer out of that account.
 const DEBIT_FROM =
-  /(?:\d\s+dr|\bwe\s+transferred\s+(?:[A-Z]{3}\s*|\p{Sc}\s*)?\d[\d,.]*)\s+from\s+(?:your\s+)?(?:account|a\/c)\b/iu;
+  /(?:\d\s+dr|\bwe\s+transferred\s+(?:(?:[A-Z]{3}|rs\.?|\p{Sc})\s*)?\d[\d,.]*)\s+from\s+(?:your\s+)?(?:account|a\/c)\b/iu;
 const CREDIT_TO = /\d\s+cr\s+to\s+(?:your\s+)?(?:account|a\/c)\b/i;
 const CARD_NAME = /\b(?:debit|credit)[\s-]*cards?\b/gi;
 const CARD = /\b(?:(?:debit|credit)[\s-]*)?cards?\b/i;
@@ -26,15 +26,14 @@ const NON_AMOUNT_LABEL =
 const NOT_MOVED = /\b(?:not|never|will|ignore|reply|due|to be)\b/i;
 // A fraud footer ("if you did not authorize...") is not a transaction status.
 const UNSETTLED =
-  /\b(?:reversed|reversal|rolled\s+back|scheduled|pending|upcoming|hold|blocked|requested|void(?:ed)?|unsettled|initiated|processing(?!\s+fees?\b)|in\s+progress|cancel\s+request|awaiting\s+confirmation|pre[- ]?authori[sz](?:ed|ation)|authori[sz]ation\s+only|authori[sz]e\s+(?:a\s+)?(?:payment|purchase|transfer))\b/i;
+  /\b(?:reversed|reversing|reversal|suspended|rolled\s+back|scheduled|pending|upcoming|hold|blocked|requested|void(?:ed)?|unsettled|initiated|processing(?!\s+fees?\b)|in\s+progress|cancel\s+request|awaiting\s+confirmation|pre[- ]?authori[sz](?:ed|ation)|authori[sz]ation\s+only|authori[sz]e\s+(?:a\s+)?(?:payment|purchase|transfer))\b/i;
 const UNCERTAIN =
   /\b(?:provisional(?:ly)?|temporary|temporarily|tentative(?:ly)?|conditional(?:ly)?|(?:may|might|would|could|should|can)\s+(?:be|have|still|appear|take|debit|credit))\b/i;
 const CONDITIONAL = /\b(?:if|unless|subject\s+to)\b/i;
-const SAFETY_NOTICE =
-  /\b(?:if\s+you\s+received\s+this\s+(?:alert|message)\s+by\s+mistake|if\s+you\s+did\s+not\s+(?:authori[sz]e|make|recognise|recognize|initiate)|not\s+you|never\s+(?:share|disclose|give)|do\s+not\s+(?:share|reply|disclose))\b/gi;
 const NEGATED =
   /\b(?:not|never|\w+n['’]t|will\s+be|no\s+(?:money|funds|amount|debit|credit|payment|transaction))\b/i;
-const FAILED = /\b(?:failed|declined|rejected|cancelled|canceled|unsuccessful)\b/i;
+const FAILED =
+  /\b(?:failed|declined|rejected|cancelled|canceled|unsuccessful|could not be processed)\b/i;
 const FINAL_STATUS = /^(?:successful|success|completed?|posted|settled|processed|confirmed|done)$/i;
 const CURRENCY_LABEL = /\bcurrency(?: code)?\s*:\s*(\S+)/gi;
 const CURRENCY_TOKEN = String.raw`(?:[A-Z]{3}|[A-Za-z]{0,3}\p{Sc}|[Rr][Ss]\.?)`;
@@ -58,7 +57,12 @@ const minorOf = (printed: string, currency: string) => {
 const escaped = (text: string) => text.replace(/[.*+?^${}()|[\]\\]/g, "\\$&");
 
 const wayOf = (block: string) => {
-  const words = block.replace(CARD_NAME, " ");
+  // For a card bill, "received from A/c" names the source, not a credit to it.
+  const words = (
+    CARD_BILL.test(block)
+      ? block.replace(/\breceived from (?=(?:your )?(?:account|a\/c)\b)/i, "debited from ")
+      : block
+  ).replace(CARD_NAME, " ");
   const debit = DEBIT.test(words) || DEBIT_FROM.test(words);
   return debit === (CREDIT.test(words) || CREDIT_TO.test(words))
     ? debit
@@ -120,102 +124,86 @@ const hasReference = (text: string, reference: string) =>
 
 const endingsIn = (text: string) => [...text.matchAll(ENDING)].map((m) => m[2]!.slice(-4));
 
-// A name can be in any script. Treat unexplained fields and separate sentences
-// as possible status corrections, not as confirmation of a nearby amount.
-const PARTY_FIELD =
-  /^(?:to|from|merchant|beneficiary|recipient|remitter(?: bank)?|counterparty|payer|payee|sender|remittance information)\s*[:=：]/i;
-const REFERENCE_FIELD =
-  /^(?:your\s+)?(?:upi\s+)?(?:transaction\s+)?(?:ref(?:erence)?|utr)\b(?:\s+(?:number|no|details|is))*[\s.:=：][^\d]*\d/i;
-const DATA_FIELD =
-  /^(?:account|a\/c|time|amount|(?:avl|available)\s+bal(?:ance)?|balance)\b[\s.:=：]+(?:[*x•]+|[a-z]{3}\s+|\p{Sc})?\d[\d.,: ]*(?:(?:also )?available (?:on|in) (?:account|a\/c) [*x•]*\d{4,})?$/iu;
-const DATE_FIELD = /^(?:on|(?:value )?date)\b[\s:=：]+([a-z\d,./ -]+)$/i;
-const NOTICE =
-  /^(?:dear|hello|hi|thanks?|thank\s+you|(?:warm|kind)\s+regards|regards|if\s+you|not\s+you|never\s+share|do\s+not\s+reply|for\s+more|call|contact|no\s+processing\s+fee)\b|\bbank$|^\(?https?:\/\//i;
+// An unfamiliar sentence is neutral. Only a status field, a movement claim,
+// or a direct correction can contradict the posting.
 const STATUS_FIELD = /\bstatus\s*[:=：-]\s*(.*)$/i;
-const unexplained = (text: string, subject = false) =>
-  text.split(BLOCK).some((part) => {
-    const clause = part.trim();
-    const status = STATUS_FIELD.exec(clause);
-    if (status) return !FINAL_STATUS.test(status[1]!);
-    const date = DATE_FIELD.exec(clause)?.[1];
-    if (
-      !/\p{L}/u.test(clause) ||
-      FINAL_STATUS.test(clause) ||
-      PARTY_FIELD.test(clause) ||
-      DATA_FIELD.test(clause) ||
-      REFERENCE_FIELD.test(clause) ||
-      (date && (parseDay(date, "dmy") || parseDay(date, "mdy"))) ||
-      NOTICE.test(clause) ||
-      /^(?:details of the transaction:|currency(?: code)?\s*:\s*[A-Z]{3})$/i.test(clause)
-    )
-      return false;
-    if (wayOf(clause) !== null)
-      return !(
-        (/\b(?:debited|credited|received|withdrawn|deposited)\b/i.test(clause) &&
-          /\b(?:account|a\/c)\b/i.test(clause)) ||
-        /^(?:(?:upi|neft|imps|direction:?)\s+)?(?:debit|credit)(?: alert)?$/i.test(clause) ||
-        [...figuresIn(clause)].some((figure) => figure.moneyLike)
-      );
-    // Subjects also carry ordinary mail headings, unlike the transaction body.
-    if (!subject || /^[\p{L}\p{M} ]+[:=：]/u.test(clause) || /[^\p{ASCII}]/u.test(clause))
-      return true;
-    return (
-      /\b(?:transaction|payment|transfer|status)\b/i.test(clause) &&
-      !/\b(?:alert|notification|advice|details|confirmation)$/i.test(clause)
-    );
-  });
+const CORRECTION =
+  /^(?:(?:this|your|the)\s+)?(?:transaction|payment|transfer|amount|debit|credit)\b|^(?:not settled|pending|on hold|reversed|in progress|initiated|scheduled)$/i;
+const TRANSLATED_CORRECTION =
+  /交易已撤销|(?:paiement|transaction)\s+annulée?|transaction:\s*rückgängig gemacht|estado:\s*pendiente|स्थिति:\s*लंबित/iu;
+const NO_POSTING =
+  /\b(?:no\s+(?:money|funds|amount)\s+(?:(?:was|were|has been|have been|is)\s+)?|(?:not|never)\s+(?:been\s+)?)(?:debited|credited|withdrawn|transferred)\b/gi;
+const POSTING =
+  /\b(?:debited|credited|deposited|received|withdrawn|spent|transferred|paid out|paid in|paid to|sent to)\b/i;
+const PAYMENT = /\b(?:transaction|transfer|payment|purchase|withdrawal|debit|credit)\b/i;
+const SAFETY_NOTICE =
+  /^(?:(?:please\s+)?(?:do not|never)\s+(?:share|disclose|reply|give)|not you|(?:if|for|in case of)\b.*\b(?:call|contact|report|notify|inform|block)\b)/i;
 
-/** A status line or the subject can contradict a positive amount line. Neither can prove money moved. */
 export const alertStatus = (subject: string, text: string) => {
-  const evidence = subject + "\n" + text;
-  const body = text.replace(SAFETY_NOTICE, " ");
-  const heading = subject.replace(SAFETY_NOTICE, " ");
-  if (
-    UNSETTLED.test(evidence) ||
-    UNCERTAIN.test(evidence) ||
-    CONDITIONAL.test(body) ||
-    NEGATED.test(body) ||
-    ((NEGATED.test(heading) || CONDITIONAL.test(heading)) &&
-      (wayOf(subject) !== null ||
-        /\b(?:transaction|transfer|payment|settled|approved|go through|confirmed|processed|success|completed?)\b/i.test(
-          subject,
-        )))
-  )
-    return "unparsed";
-  // A failed attempt is not a missed transaction. A failure beside a movement is ambiguous.
-  const failed = FAILED.exec(evidence);
-  if (failed) {
-    const before = evidence.slice(0, failed.index).trimEnd();
-    return wayOf(evidence) === null &&
-      /\b(?:status\s*[:=-]|(?:payment|transaction)(?:\s+was)?)$/i.test(before)
-      ? "no_movement"
-      : "unparsed";
+  if (/\bstatus\s*[:=：-][^;\n]*;\s*for review\b/i.test(text)) return "unparsed";
+  let failed = false;
+  let posted = false;
+  const body = text.replace(/(\bstatus\s*[:=：-])\s+/gi, "$1 ");
+  for (const [index, part] of [subject, ...body.split(BLOCK)].entries()) {
+    const line = part.trim();
+    if (!line) continue;
+    const status = STATUS_FIELD.exec(line)?.[1];
+    const claim = line.replace(NO_POSTING, "");
+    const way = wayOf(claim);
+    const saysPosted =
+      way !== null && (POSTING.test(claim) || DEBIT_FROM.test(claim) || CREDIT_TO.test(claim));
+    if (status === undefined && !saysPosted && SAFETY_NOTICE.test(line)) continue;
+    if (saysPosted) posted = true;
+    if (TRANSLATED_CORRECTION.test(line)) return "unparsed";
+    const heading = index === 0;
+    if (
+      (claim !== line && /\bno (?:money|funds|amount)\b/i.test(line)) ||
+      (FAILED.test(line) && (heading || status !== undefined || way !== null || PAYMENT.test(line)))
+    ) {
+      failed = true;
+      continue;
+    }
+    if (status !== undefined && !FINAL_STATUS.test(status)) return "unparsed";
+    const related = claim !== line || way !== null || CORRECTION.test(line.replace(CARD_NAME, " "));
+    if (!heading && !related) continue;
+    // A reversal can itself be the posted credit. Don't erase a separate
+    // "reversed" or "pending" qualifier on that credit.
+    const assertion =
+      way === "credit" || (heading && way === null)
+        ? line.replace(/\breversal of (?:charges?|fees?)\b/i, "")
+        : line;
+    if (
+      UNSETTLED.test(assertion) ||
+      UNCERTAIN.test(line) ||
+      ((related ||
+        PAYMENT.test(line) ||
+        /\b(?:settled|approved|go through|confirmed|processed|success|completed?)\b/i.test(line)) &&
+        (CONDITIONAL.test(line) || NEGATED.test(line)))
+    )
+      return "unparsed";
   }
-  return unexplained(subject, !STATUS_FIELD.test(subject)) || unexplained(text)
-    ? "unparsed"
-    : undefined;
+  // An unsuccessful attempt isn't a missed transaction. A claimed posting
+  // beside a failure is ambiguous, so keep it unread for a later parser.
+  if (failed) return posted ? "unparsed" : "no_movement";
+  return undefined;
 };
 
-// Match the assertion adjacent to the amount, not a direction word elsewhere
-// in the sentence. "Could be debited" is not "has been debited".
+// Short and nominal markers need to sit next to the amount.
 const MOVEMENT_AFTER =
   /^(?:(?:is|was|has been)\s+)?(?:successfully\s+)?(?:debited|credited|deposited|received|withdrawn|spent|paid out|paid in|paid to|sent to|dr|cr)\b/i;
 const MOVEMENT_BEFORE =
-  /\b(?:we transferred|(?:direct debit|withdrawal|debit card purchase) of|card spend|(?:amount )?(?:debited|credited|deposited|received|withdrawn|spent|paid out|paid in)(?: with)?|money (?:out|in))\s*:?$/i;
+  /\b(?:we transferred|(?:direct debit|withdrawal|debit card purchase) of|card spend|(?:debited|credited|deposited|received|withdrawn|spent|paid out|paid in)(?:\s+(?:with|for|by))?(?:\s+(?:an )?amount of)?|money (?:out|in))\s*:?$/i;
 const AMOUNT_FIELD = /^amount(?:\s+(?:debited|credited|deposited|received|withdrawn))?\s*[:=：]$/i;
 
 const accountMatches = (
-  evidence: string,
+  subject: string,
   block: string,
   account: string,
   direction: BankAlert["direction"],
 ) => {
+  const evidence = subject + "\n" + block;
   const creditCard = CREDIT_CARD.test(evidence);
-  if (
-    creditCard &&
-    (direction !== "debit" || !CARD_BILL.test(evidence) || CARD_SPEND.test(evidence))
-  )
-    return false;
+  if (creditCard && (!CARD_BILL.test(evidence) || CARD_SPEND.test(block))) return false;
   const [primary, other, extra] = block.matchAll(ENDING);
   if (!primary || !primary[2]!.endsWith(account) || extra) return false;
   const before = (index: number) =>
@@ -227,7 +215,11 @@ const accountMatches = (
   // possible source. A card number must never serve as the first account.
   if (other) {
     const opposite = direction === "debit" ? /\bto$/i : /\bfrom$/i;
-    if (!opposite.test(before(other.index))) return false;
+    const viaCard =
+      direction === "debit" &&
+      other[1]?.toLowerCase() === "card" &&
+      /\bvia\s+(?:your\s+)?debit$/i.test(before(other.index));
+    if (!viaCard && !opposite.test(before(other.index))) return false;
   }
   const prefix = before(primary.index);
   if (!primary[1]) {
@@ -235,13 +227,13 @@ const accountMatches = (
     return !CARD.test(evidence) && /\b(?:debited from|credited to)$/i.test(prefix);
   }
   if (primary[1].toLowerCase() === "card") return false;
-  if (!prefix || /^your$/i.test(prefix)) {
+  if (!prefix || /\byour$/i.test(prefix) || prefix.endsWith(",")) {
     const verb = block.slice(primary.index + primary[0].length).trimStart();
     return MOVEMENT_AFTER.test(verb);
   }
   return direction === "credit"
     ? /(?:\b(?:credited|received|deposited|cr)|\d)\s+(?:in|into|to)$/i.test(prefix)
-    : /(?:\b(?:debited|spent|withdrawn|dr)|\d)\s+(?:from|on)$/i.test(prefix);
+    : /(?:\b(?:debited|spent|withdrawn|received|dr)|\d)\s+(?:from|on)$/i.test(prefix);
 };
 
 export const printedAccountEndings = (text: string) => new Set(endingsIn(text));
@@ -296,8 +288,8 @@ export const verifyBankAlert = (
   // Count occurrences, not distinct amounts: two equal debits are still two
   // transactions. A date printed with dots can look like a currency-free amount.
   const [at, extra] = figures.filter(
-    ({ moneyLike, printed, currencies, block, after }) =>
-      (moneyLike || MOVEMENT_AFTER.test(after)) &&
+    ({ moneyLike, printed, currencies, block, before, after }) =>
+      (moneyLike || MOVEMENT_AFTER.test(after) || /\banother (?:debit|credit) of$/i.test(before)) &&
       !(printed === printedDay && currencies.length === 0) &&
       !(BALANCE.test(block) && wayOf(block) === null),
   );
@@ -315,28 +307,37 @@ export const verifyBankAlert = (
     return null;
 
   const lastFour = read.account.slice(-4);
-  const evidence = subject + "\n" + text;
-  if (wayOf(evidence) !== direction) return null;
+  const blocks = text.split(BLOCK);
+  const contradicts = (line: string) => {
+    const way = wayOf(line);
+    return way !== null && way !== direction;
+  };
+  if (
+    contradicts(subject) ||
+    blocks.some((line) => /^\s*direction\s*[:=：]/i.test(line) && contradicts(line))
+  )
+    return null;
   if (AMOUNT_FIELD.test(at.before) && !at.after) {
     // A labelled alert can put its direction or account on a separate line.
     // Never borrow the subject's direction or card digits to fill a missing field.
-    if (CARD.test(evidence) || wayOf(text) !== direction) return null;
+    const claims = blocks.filter((line) => !SAFETY_NOTICE.test(line.trim())).join("\n");
+    if (CARD.test(subject) || CARD.test(at.block) || wayOf(claims) !== direction) return null;
     if (movedWay(at.block) !== direction && NOT_MOVED.test(text)) return null;
-    const records = text.split(BLOCK).filter((line) => endingsIn(line).length > 0);
+    const records = blocks.filter((line) => endingsIn(line).length > 0);
     if (records.length !== 1) return null;
     const line = records[0]!.trim();
-    if (/^(?:account|a\/c)\b/i.test(line) && DATA_FIELD.test(line)) {
+    if (/^(?:account|a\/c)(?:\s+(?:no\.?|number))?\s*[:=：]?\s*[*x•]*\d{4,}$/i.test(line)) {
       if (endingsIn(line)[0] !== lastFour) return null;
     } else if (
       movedWay(line) !== direction ||
-      !accountMatches(evidence, line, lastFour, direction)
+      !accountMatches(subject, line, lastFour, direction)
     ) {
       return null;
     }
   } else if (
     movedWay(at.block) !== direction ||
     !(MOVEMENT_AFTER.test(at.after) || MOVEMENT_BEFORE.test(at.before)) ||
-    !accountMatches(evidence, at.block, lastFour, direction)
+    !accountMatches(subject, at.block, lastFour, direction)
   )
     return null;
 
