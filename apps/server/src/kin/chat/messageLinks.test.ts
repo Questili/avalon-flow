@@ -204,7 +204,7 @@ it.effect("links for each reader only what they may open; a hidden client leaves
       key: "C-1",
       kind: "client",
     });
-    assert.strictEqual(owner.find((link) => link.text === "W-1")?.note, "Logo files · Open");
+    assert.strictEqual(owner.find((link) => link.text === "W-1")?.note, "Logo files · Not started");
     // A key reads as its name to whoever may open it: the printed number, else the title.
     assert.deepStrictEqual(
       owner.filter((link) => link.name !== undefined).map((link) => [link.text, link.name]),
@@ -239,13 +239,13 @@ it.effect("links for each reader only what they may open; a hidden client leaves
       {
         text: "W-1",
         to: { _tag: "record", key: "W-1", kind: "task" },
-        note: "Logo files · Open",
+        note: "Logo files · Not started",
         name: "Logo files",
       },
       {
         text: "Set up the booking API",
         to: { _tag: "record", key: "W-2", kind: "task" },
-        note: "Set up the booking API · Open",
+        note: "Set up the booking API · Not started",
       },
     ]);
     // The private client is not named, numbered or hinted at anywhere in what she is sent.
