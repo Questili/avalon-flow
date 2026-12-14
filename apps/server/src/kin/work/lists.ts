@@ -227,7 +227,7 @@ export const checkFor = (
   const def = LISTS[list];
   if (input.state !== undefined && !def.states.includes(input.state))
     return invalid(
-      `${withArticle(def.noun, "A")} is ${def.states.join(", ")}; ${input.state} is for Work entries.`,
+      `${withArticle(def.noun, "A")} is ${def.states.join(", ")}; ${input.state} is for tasks.`,
     );
   if (
     input.category !== undefined &&

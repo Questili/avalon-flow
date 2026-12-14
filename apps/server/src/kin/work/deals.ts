@@ -653,7 +653,7 @@ export const stepAs = Effect.fn("KinDeals.step")(function* (
 
 // Reads.
 
-const dealState = (state: RecordRow["state"]) =>
+export const dealState = (state: RecordRow["state"]) =>
   state === "done" ? ("won" as const) : state === "dropped" ? ("lost" as const) : ("open" as const);
 
 const NOTHING_CAN: KinDealCan = { edit: false, move: false, give: false, mark: false };
