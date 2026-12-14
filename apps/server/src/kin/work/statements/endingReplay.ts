@@ -33,9 +33,6 @@ const decode = Schema.decodeUnknownOption(Schema.fromJsonString(KinChoiceCardSta
 export const reportEnding = Effect.fn("KinBankAlerts.reportEnding")(function* (
   orgId: KinOrgId,
   recId: string,
-  recorded: number,
-  duplicate: number,
-  failed: number,
 ) {
   const sql = yield* SqlClient.SqlClient;
   const [row] = yield* sql<{
@@ -46,16 +43,16 @@ export const reportEnding = Effect.fn("KinBankAlerts.reportEnding")(function* (
     pending: number;
     state: string;
   }>`
-    UPDATE kin_recommendations SET change_json = json_set(change_json,
-      '$.counted', COALESCE(json_extract(change_json, '$.counted'), 0) + ${recorded},
-      '$.duplicates', COALESCE(json_extract(change_json, '$.duplicates'), 0) + ${duplicate},
-      '$.failed', COALESCE(json_extract(change_json, '$.failed'), 0) + ${failed})
-    WHERE org_id = ${orgId} AND rec_id = ${recId} AND state = 'done' AND rule = 'bank_ending'
-    RETURNING widget_id AS "widgetId", json_extract(change_json, '$.counted') AS counted,
-      json_extract(change_json, '$.duplicates') AS duplicates, json_extract(change_json, '$.failed') AS failed,
-      (SELECT COUNT(*) FROM kin_bank_alerts WHERE org_id = ${orgId} AND outcome = 'other_account'
-        AND reference = ${recId}) AS pending,
-      (SELECT state_json FROM kin_widgets w WHERE w.org_id = ${orgId} AND w.widget_id = kin_recommendations.widget_id) AS state`;
+    SELECT r.widget_id AS "widgetId", w.state_json AS state,
+      COUNT(*) FILTER (WHERE a.outcome = 'recorded') AS counted,
+      COUNT(*) FILTER (WHERE a.outcome = 'duplicate') AS duplicates,
+      COUNT(*) FILTER (WHERE a.outcome = 'other_account' AND a.reference = r.rec_id) AS pending,
+      COUNT(*) FILTER (WHERE a.record_id IS NULL AND a.reference IS NOT r.rec_id) AS failed
+    FROM kin_recommendations r JOIN kin_widgets w ON r.org_id = w.org_id AND r.widget_id = w.widget_id
+    JOIN json_each(r.change_json, '$.replay') j
+    JOIN kin_bank_alerts a ON a.org_id = r.org_id AND a.alert_id = j.value
+    WHERE r.org_id = ${orgId} AND r.rec_id = ${recId} AND r.rule = 'bank_ending' AND r.state = 'done'
+    GROUP BY r.widget_id`;
   if (!row) return;
   const card = Option.getOrUndefined(decode(row.state));
   if (!card?.outcome) return;

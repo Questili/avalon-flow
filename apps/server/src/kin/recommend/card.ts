@@ -284,6 +284,10 @@ export const runRecommend = Effect.fn("KinRecommendCard.run")(function* (
       };
     }
     const pending = yield* armEnding(orgId, plan.recId, address, bankName, ending, now);
+    yield* sql`UPDATE kin_recommendations SET change_json = json_set(change_json, '$.replay',
+        (SELECT json_group_array(alert_id) FROM kin_bank_alerts WHERE org_id = ${orgId}
+          AND sender_address = ${address} AND outcome = 'other_account' AND reference = ${plan.recId}))
+      WHERE org_id = ${orgId} AND rec_id = ${plan.recId}`;
     yield* BankSenders.add(orgId, tap.personId, {
       address,
       bankName,

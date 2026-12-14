@@ -453,7 +453,7 @@ export const takeAlerts = Effect.fn("KinBankAlerts.take")(function* (
   yield* sql.withTransaction(
     Effect.gen(function* () {
       if (!(yield* bankAlertMailbox(orgId, input.connectionId))) return;
-      const results = new Map<string, { recorded: number; duplicate: number; failed: number }>();
+      const results = new Set<string>();
       const current = yield* sendersOf(orgId);
       const written = yield* ledgerOf;
       const ledgerMoved = written.id !== ledger.id || written.currency !== ledger.currency;
@@ -588,13 +588,7 @@ export const takeAlerts = Effect.fn("KinBankAlerts.take")(function* (
           };
         });
         const result = yield* classify;
-        if (seen?.recId) {
-          const counts = results.get(seen.recId) ?? { recorded: 0, duplicate: 0, failed: 0 };
-          if (result.outcome === "recorded") counts.recorded++;
-          else if (result.outcome === "duplicate") counts.duplicate++;
-          else counts.failed++;
-          results.set(seen.recId, counts);
-        }
+        if (seen?.recId) results.add(seen.recId);
         yield* seen !== undefined
           ? sql`UPDATE kin_bank_alerts SET ${sql.update(result)}
                   WHERE org_id = ${orgId} AND alert_id = ${alertId}`
@@ -607,8 +601,7 @@ export const takeAlerts = Effect.fn("KinBankAlerts.take")(function* (
               ...result,
             })}`;
       }
-      for (const [recId, counts] of results)
-        yield* reportEnding(orgId, recId, counts.recorded, counts.duplicate, counts.failed);
+      for (const recId of results) yield* reportEnding(orgId, recId);
       if (input.recheckedThread && !unread) {
         yield* sql`UPDATE kin_bank_alerts SET reference = ${PARSER_MARKER}
           WHERE org_id = ${orgId} AND connection_id = ${input.connectionId}
