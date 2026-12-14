@@ -772,6 +772,91 @@ describe("statement files", () => {
     }
   });
 
+  it("checks whole direction words inside a transaction type against its sign", async () => {
+    const header = "Date,Description,Type,Amount\n";
+    for (const entry of [
+      "Direct Debit,+50.00",
+      "Cash Deposit,-50.00",
+      "Debit Credit,+50.00",
+      "Card Purchase,50.00",
+    ]) {
+      const result = await readStatementFile(text(header + "2026-04-01,Utility," + entry));
+      assert.strictEqual(result._tag, "unreadable", entry);
+    }
+    const { statement } = await read(
+      text(
+        header +
+          [
+            "2026-04-01,Utility,Direct Debit,50.00",
+            "2026-04-02,Rent,Standing Order Debit,200.00",
+            "2026-04-03,Cash,Cash Deposit,500.00",
+            "2026-04-04,Refund,Direct Credit,100.00",
+          ].join("\n"),
+      ),
+    );
+    assert.deepStrictEqual(
+      statement.rows.map((row) => row.direction),
+      ["debit", "debit", "credit", "credit"],
+    );
+  });
+
+  it("follows running balances across value dates, even when the dates suggest the wrong order", async () => {
+    const header = "Opening Balance: 1000.00\nDate,Description,Amount,Balance";
+    const rows = [
+      "2026-04-03,Cafe,100.00,900.00",
+      "2026-04-02,Utility,50.00,850.00",
+      "2026-04-04,Refund,500.00,1350.00",
+    ];
+    for (const last of [rows[2]!, rows[2]!.replace("04-04", "04-01")]) {
+      const entries = [...rows.slice(0, 2), last];
+      for (const order of [entries, entries.toReversed()]) {
+        const { statement } = await read(text([header, ...order].join("\n")));
+        assert.strictEqual(statement.check.status, "adds_up");
+        assert.deepStrictEqual(
+          statement.rows.map((row) => [row.description, row.direction]),
+          order.map((line) => [line.split(",")[1], line.includes("Refund") ? "credit" : "debit"]),
+        );
+      }
+    }
+  });
+
+  it("names the first broken movement when neither balance chain fits", async () => {
+    for (const first of ["2026-04-03", "2026-04-01"]) {
+      const result = await readStatementFile(
+        text(
+          [
+            "Opening Balance: 1000.00",
+            "Date,Description,Amount,Balance",
+            `${first},Cafe,-100.00,900.00`,
+            "2026-04-02,Utility,-50.00,840.00",
+            "2026-04-04,Refund,+500.00,1350.00",
+          ].join("\n"),
+        ),
+      );
+      if (result._tag !== "unreadable") return assert.fail(result._tag);
+      assert.match(result.reason, /running balance.*2026-04-02.*row 2/i);
+    }
+  });
+
+  it("names the column that disagrees with a running balance", async () => {
+    const header =
+      "Opening Balance: 1000.00\nDate,Description,Debit,Credit,Balance\n2026-04-01,Transfer,";
+    for (const [entry, column] of [
+      [",200.00,800.00", "credit"],
+      ["200.00,,1200.00", "debit"],
+    ] as const) {
+      const result = await readStatementFile(text(header + entry));
+      if (result._tag !== "unreadable") return assert.fail(result._tag);
+      assert.include(result.reason, column + " column");
+      assert.include(result.reason, "running balance");
+      assert.include(result.reason, "2026-04-01");
+    }
+    assert.strictEqual(
+      (await read(text(header + ",200.00,1200.00"))).statement.check.status,
+      "adds_up",
+    );
+  });
+
   it("refuses contradictory balance signs and redundant amount columns", async () => {
     const signed =
       "Date,Description,Amount,Balance\n2026-04-01,Cafe,-50.00,900.00\n2026-04-02,Payment,-100.00,";
@@ -815,6 +900,58 @@ describe("statement files", () => {
     }
     const conflict = await readStatementFile(text(header + data.replace("+200.00", "+200.00 CR")));
     assert.strictEqual(conflict._tag, "unreadable");
+  });
+
+  it("holds an unsigned card payment until a previous balance proves it", async () => {
+    const rows = ["2026-04-01,AutoPay Payment,500.00,1000.00", "2026-04-02,Cafe,200.00,1200.00"];
+    for (const number of ["Card No: XXXX XXXX XXXX 7777", ""]) {
+      const header = ["Credit Card Statement", number, "Date,Description,Amount,Balance"];
+      for (const order of [rows, rows.toReversed()]) {
+        const data = [...header, ...order].join("\n");
+        const result = await readStatementFile(text(data));
+        if (result._tag !== "unreadable") return assert.fail(result._tag);
+        assert.include(result.reason, "2026-04-01");
+        assert.include(result.reason, "previous balance");
+        assert.include(result.reason, "row " + (order.indexOf(rows[0]!) + 1));
+        const { statement } = await read(text("Previous Balance: 1500.00\n" + data));
+        assert.strictEqual(statement.kind, "card");
+        assert.strictEqual(statement.check.status, "adds_up");
+        assert.strictEqual(statement.rows[order.indexOf(rows[0]!)]!.direction, "credit");
+      }
+    }
+    // No running balances: a starting balance alone can't prove unmarked spends either.
+    const noEnd = await readStatementFile(
+      text(
+        [
+          "Credit Card Statement",
+          "Previous Balance: 1500.00",
+          "Date,Description,Amount",
+          "2026-04-01,AutoPay Payment,500.00",
+          "2026-04-02,Cafe,200.00",
+        ].join("\n"),
+      ),
+    );
+    assert.strictEqual(noEnd._tag, "unreadable");
+  });
+
+  it("checks card balance signs against dues, including the previous and closing balances", async () => {
+    const data = [
+      "Credit Card Statement",
+      "Card No: XXXX XXXX XXXX 7777",
+      "Previous Balance: +100.00 Dr",
+      "Closing Balance: -500.00 Cr",
+      "Date,Description,Amount,Balance",
+      "2026-04-01,Payment,-600.00,-500.00 Cr",
+    ].join("\n");
+    const { statement } = await read(text(data));
+    assert.deepStrictEqual(
+      [statement.openingMinor, statement.closingMinor, statement.rows[0]!.balanceMinor],
+      [10000, -50000, -50000],
+    );
+    assert.strictEqual(statement.check.status, "adds_up");
+    for (const conflict of [data.replace("Dr", "Cr"), data.replaceAll("Cr", "Dr")]) {
+      assert.strictEqual((await readStatementFile(text(conflict)))._tag, "unreadable");
+    }
   });
 
   it("checks a single day's signed movements in the order proved by the balances", async () => {

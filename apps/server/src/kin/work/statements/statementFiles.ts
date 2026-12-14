@@ -139,7 +139,7 @@ export const readStatementFile = async (
       ? { ...parsed, statement: { ...parsed.statement, currencyChoice: said.choose } }
       : parsed;
   if (table._tag === "no_table")
-    return pages === undefined
+    return pages === undefined || table.hold
       ? { _tag: "unreadable", reason: table.reason }
       : { _tag: "pages", pages, facts: readFacts(lines, reading) };
   if (table.statement.rows.length > STATEMENT_CAPS.rows)

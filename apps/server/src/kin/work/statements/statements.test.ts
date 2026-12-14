@@ -59,6 +59,7 @@ import * as KinRecords from "../KinRecords.ts";
 import * as LeadStatements from "../leadStatements.ts";
 import * as LeadWork from "../leadWork.ts";
 import { OPEN_INVOICE_NOTE } from "./statementCard.ts";
+import { cashPosition } from "../moneyAnswers.ts";
 import { moneySummary } from "../moneyViews.ts";
 import * as OwnerMoney from "../ownerMoney.ts";
 import * as OwnerStatements from "../ownerStatements.ts";
@@ -67,7 +68,7 @@ import { REIMBURSEMENT, REPAID_ON } from "../reimbursement.ts";
 import { makeKinWorkHandlers } from "../rpcHandlers.ts";
 import { readStatementFile } from "./statementFiles.ts";
 import { answerCurrencyCard, recordedPayments } from "./statementReview.ts";
-import { type RowRead, threePageStatement } from "./statementPdf.testkit.ts";
+import { pdf, type RowRead, threePageStatement } from "./statementPdf.testkit.ts";
 import { gatherFacts } from "../../gendocs/facts.ts";
 import { parseRecipe, sourceOf } from "../../gendocs/recipe.ts";
 import { STARTER_FILES } from "../../gendocs/starter.ts";
@@ -3011,6 +3012,83 @@ describe("bank statement safety", () => {
         const edited = yield* Effect.flip(OwnerStatements.apply(people, yield* confirmAll(card)));
         assert.include(edited.message, `${lamp.key} was edited`);
       }).pipe(Effect.provide(layer)),
+  );
+
+  it.effect("uses the proved order for cash and coverage when value dates cross", () =>
+    Effect.gen(function* () {
+      yield* seed;
+      const first = opened(
+        yield* read(
+          1,
+          "crossed.csv",
+          new TextEncoder().encode(
+            [
+              "Currency: INR",
+              "Opening Balance: 1000.00",
+              "Date,Description,Amount,Balance",
+              "2026-04-01,Cafe,100.00,900.00",
+              "2026-04-03,Utility,50.00,850.00",
+              "2026-04-02,Refund,500.00,1350.00",
+            ].join("\n"),
+          ),
+        ),
+      );
+      yield* OwnerStatements.apply(people, confirmOf((yield* reviewCardOf(first.statement)).card));
+      const cash = yield* cashPosition(orgId, NOW);
+      assert.deepStrictEqual(
+        cash.accounts.map((one) => [one.minor, one.on]),
+        [[135_000, "2026-04-03"]],
+      );
+      const next = opened(
+        yield* read(
+          2,
+          "next.csv",
+          new TextEncoder().encode(
+            [
+              "Currency: INR",
+              "Account No: 999999991234",
+              "Date,Description,Amount,Balance",
+              "2026-04-04,Interest,+10.00,1360.00",
+            ].join("\n"),
+          ),
+        ),
+      );
+      yield* OwnerStatements.apply(people, confirmOf((yield* reviewCardOf(next.statement)).card));
+      const combined = yield* cashPosition(orgId, NOW);
+      assert.deepStrictEqual(
+        combined.accounts.map((one) => one.minor),
+        [136_000],
+      );
+      assert.deepStrictEqual(
+        combined.bank.accounts.map((one) => [one.from, one.through]),
+        [["2026-04-01", "2026-04-04"]],
+      );
+    }).pipe(Effect.provide(layer)),
+  );
+
+  it.effect("keeps a card payment with no proven direction out of Confirm", () =>
+    Effect.gen(function* () {
+      yield* seed;
+      const card = (sign: string) =>
+        pdf([
+          [
+            ["Credit Card Statement"],
+            ["Card No: XXXX XXXX XXXX 7777"],
+            ["Date", "Description", "Amount", "Balance"],
+            ["2026-04-01", "AutoPay Payment", sign + "500.00", "1000.00"],
+            ["2026-04-02", "Cafe", "200.00", "1200.00"],
+          ].map((cells) => cells.map((text, index) => ({ text, x: [40, 140, 380, 485][index]! }))),
+        ]);
+      const result = inState(yield* read(1, "card.pdf", card("")), "unreadable");
+      assert.include(result.next, "previous balance");
+      const sql = yield* SqlClient.SqlClient;
+      const [stored] =
+        yield* sql`SELECT review_json, review_widget_id FROM kin_bank_statements WHERE statement_id = ${result.statement}`;
+      assert.deepStrictEqual(stored, { review_json: null, review_widget_id: null });
+      const signed = opened(yield* read(2, "signed.pdf", card("-")));
+      const review = (yield* reviewCardOf(signed.statement)).card;
+      assert.deepStrictEqual([review.balance, review.selection?.ticked], ["unchecked", "none"]);
+    }).pipe(Effect.provide(layer)),
   );
 
   it.effect("starts with nothing ticked when the rows can't be trusted, and says why", () =>
