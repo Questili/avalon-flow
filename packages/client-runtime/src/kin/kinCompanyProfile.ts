@@ -69,9 +69,10 @@ export const KIN_COMPANY = {
         "The ZIP includes clients, contacts, projects, lists, entries, payments, comments, contact history, current docs and their files.",
       ),
       msg("It includes teammates, roles and access."),
-      msg("The ZIP includes chats you can read and their attachments."),
-      msg("Agent memory includes only titles and previews."),
-      msg("The ZIP includes files and folders you can open, except those in the Bin."),
+      msg(
+        "You also get the chats, attachments, files and folders you can open, except items in the Bin.",
+      ),
+      msg("Company memory includes only titles and previews."),
       msg(
         "Import restores clients, contacts, projects and entries. Keep the other files for reference.",
       ),
