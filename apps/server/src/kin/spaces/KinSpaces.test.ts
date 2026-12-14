@@ -515,6 +515,49 @@ describe("the access review's probes", () => {
     }).pipe(Effect.provide(layer)),
   );
 
+  it.effect.each(["space:team-bankandledgers01", "money", "clients"])(
+    "keeps a hidden %s pin across a personal bar edit",
+    (pin) =>
+      Effect.gen(function* () {
+        yield* seed;
+        const sql = yield* SqlClient.SqlClient;
+        yield* sql`INSERT INTO kin_space_shapes (org_id, space_id, person_id, rev, body_json, set_by, via, set_at)
+        VALUES (${orgId}, 'team-bankandledgers01', '', 1, '{"version":1,"name":"Bank and ledgers","composed":true,"pages":[{"id":"home","blocks":[{"type":"slot","slot":"moneyLedgers","id":"ledger"}]}]}', 'person:rhea','rpc',1)`;
+        const clients = pin === "clients";
+        const other = clients ? "money" : "clients";
+        const personal = (name: string) =>
+          Effect.map(KinSpaces.list(who(name), orgId), ({ bar }) => bar.personal);
+        yield* setBar("zoya", "personal", 0, ["clients"]);
+        yield* setBar("mira", "personal", 0, [pin, "tasks"]);
+        const access = (on: number) =>
+          sql`UPDATE kin_people SET sees_money = ${clients ? 1 : on}, sees_clients = ${clients ? on : 1} WHERE person_id = 'mira'`;
+        yield* access(0);
+        const lost = yield* personal("mira");
+        const tabs = ["tasks", other];
+        yield* setBar("mira", "personal", lost.rev, tabs);
+        yield* access(1);
+        assert.deepStrictEqual(yield* personal("mira"), { rev: 2, tabs: [...tabs, pin] });
+        assert.deepStrictEqual(lost.tabs, ["tasks"]);
+        assert.deepStrictEqual(yield* personal("zoya"), { rev: 1, tabs: ["clients"] });
+      }).pipe(Effect.provide(layer)),
+  );
+
+  it.effect("keeps a hidden pin behind three visible pins until there is room again", () =>
+    Effect.gen(function* () {
+      yield* seed;
+      const sql = yield* SqlClient.SqlClient;
+      yield* setBar("mira", "personal", 0, ["money"]);
+      yield* sql`UPDATE kin_people SET sees_money = 0 WHERE person_id = 'mira'`;
+      const full = ["tasks", "clients", "deals"];
+      yield* setBar("mira", "personal", 1, full);
+      yield* sql`UPDATE kin_people SET sees_money = 1 WHERE person_id = 'mira'`;
+      const personal = Effect.map(KinSpaces.list(who("mira"), orgId), ({ bar }) => bar.personal);
+      assert.deepStrictEqual((yield* personal).tabs, full);
+      yield* setBar("mira", "personal", 2, ["tasks", "clients"]);
+      assert.deepStrictEqual((yield* personal).tabs, ["tasks", "clients", "money"]);
+    }).pipe(Effect.provide(layer)),
+  );
+
   it.effect("a private Space belongs to its holder, not even the company owner", () =>
     Effect.gen(function* () {
       yield* seed;
@@ -2161,7 +2204,18 @@ describe("team starter and personal layouts", () => {
         assert.deepStrictEqual(yield* writes, ["not_allowed", "not_allowed"]);
         yield* Effect.flip(view("zoya"));
         assert.deepStrictEqual((yield* KinSpaces.list(who("zoya"), orgId)).bar.team.tabs, []);
+        const changedBar = yield* KinSpaces.setBar(who("rhea"), {
+          orgId,
+          scope: "team",
+          rev: picked.team.rev,
+          tabs: ["tasks"],
+        });
+        assert.deepStrictEqual(changedBar.team.tabs, ["tasks"]);
         yield* KinSpaces.shape(caller("rhea"), { ...team, rev: 4, archive: false });
+        assert.deepStrictEqual((yield* KinSpaces.list(who("zoya"), orgId)).bar.team.tabs, [
+          "tasks",
+          "space:" + space,
+        ]);
         assert.deepStrictEqual(yield* writes, ["saved", "saved"]);
         assert.strictEqual((yield* view("zoya")).body.name, "Shops");
       }).pipe(Effect.provide(layer)),
