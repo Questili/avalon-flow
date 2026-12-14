@@ -65,6 +65,7 @@ import { KinTimeZoneCombobox } from "./KinTimeZoneCombobox";
 import { useKinOwnerLevelKnown } from "./useKinOwnerLevel";
 import { KIN_DIALOG_PARTS, KIN_SHEET_PARTS } from "./kinOverlayParts";
 import { KinMyBlockedDevices, KinMyDevices } from "./KinDevices";
+import { KinRecoveryCode } from "./KinRecoveryCode";
 import { KinPersonTasks } from "./KinPersonTasks";
 import { KIN_PLACE_PATH } from "./kinPlaces";
 import { kinClient } from "./kinClient";
@@ -393,6 +394,7 @@ export function KinProfileBody(props: KinProfileTarget & { readonly afterProfile
       {mine && holding.isOwner ? (
         <KinMyBlockedDevices environmentId={environmentId} orgId={orgId} personId={personId} />
       ) : null}
+      {mine ? <KinRecoveryCode environmentId={environmentId} orgId={orgId} /> : null}
       {/* Only some teams work on GitHub, so it follows what everyone sets. */}
       {profile.githubLogin === undefined ? null : (
         <KinSettingsSection description={KIN_GITHUB_LOGIN.who}>
