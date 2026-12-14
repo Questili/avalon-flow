@@ -145,9 +145,9 @@ const act = Effect.fn("SpaceProcesses.step")(function* (orgId: KinOrgId, job: Jo
       outcome: "Sent a private message",
     } as const;
   }
-  const key = yield* runWork({ ...actor, token, effect });
+  const key = yield* runWork({ ...actor, processId: job.process_id, token, effect });
   // A Won rule ends with its sole write. A later reopen cannot cancel a completed task.
-  if (won) return { status: "done", outcome: "Completed" } as const;
+  if (won) return { status: "done", outcome: "Saved " + key } as const;
   return { status: "queued", next: now, checkpoint: next(key), outcome: "Saved " + key } as const;
 });
 

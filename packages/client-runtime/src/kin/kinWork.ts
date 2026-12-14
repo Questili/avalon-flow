@@ -1277,6 +1277,8 @@ export interface KinWorkItemView {
   readonly handBackTo: string | null;
   /** Things worth a line of their own: unconfirmed, private, owed by the other side. */
   readonly remarks: ReadonlyArray<string>;
+  /** Workflow that created this task, with the Space to open when the reader may open it. */
+  readonly workflow: { readonly label: string; readonly space: string | null } | null;
   readonly notes: string | null;
   readonly links: ReadonlyArray<KinWorkLinkView>;
   readonly history: ReadonlyArray<KinWorkHistoryLine>;
@@ -1994,6 +1996,16 @@ export function kinWorkItemView(
         ? null
         : `${item.afterReading.made ? "Made" : "Changed"} after reading: ${item.afterReading.source}`,
     ].filter((part) => part !== null),
+    workflow:
+      item.workflow === undefined
+        ? null
+        : {
+            label:
+              item.workflow.name === undefined
+                ? m(msg("Made by a workflow"))
+                : m(msg`Made by the workflow ${{ name: item.workflow.name }}`),
+            space: item.workflow.space ?? null,
+          },
     notes: notes === "" ? null : notes,
     links: [...links.values()],
     history: item.changes.map((change) => ({

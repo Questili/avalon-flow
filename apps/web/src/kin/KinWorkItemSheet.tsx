@@ -159,6 +159,7 @@ import { Textarea } from "../components/ui/textarea";
 import { appAtomRegistry } from "../rpc/atomRegistry";
 import { useAtomCommand } from "../state/use-atom-command";
 import { KinAvatar } from "./KinAvatar";
+import { KIN_SPACE_PATH } from "./kinPlaces";
 import { KinNotesVersions } from "./KinConfirm";
 import {
   KinNextStepCard,
@@ -1072,6 +1073,21 @@ function KinWorkItem(
             orgId={orgId}
             promise={kinPromiseOf(shown)}
           />
+          {view.workflow === null ? null : (
+            <p className="text-xs text-muted-foreground">
+              {view.workflow.space === null ? (
+                view.workflow.label
+              ) : (
+                <Link
+                  to={KIN_SPACE_PATH}
+                  params={{ environmentId, orgId, space: view.workflow.space }}
+                  className="rounded-sm underline decoration-muted-foreground/40 underline-offset-2 outline-none ring-ring hover:text-foreground hover:decoration-current focus-visible:ring-2 focus-visible:ring-inset"
+                >
+                  {view.workflow.label}
+                </Link>
+              )}
+            </p>
+          )}
           {view.milestoneSummary === null ? null : (
             <p className="text-sm whitespace-normal text-foreground">{view.milestoneSummary}</p>
           )}

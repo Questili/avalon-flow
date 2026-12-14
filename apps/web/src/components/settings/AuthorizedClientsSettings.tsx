@@ -740,7 +740,7 @@ export const AuthorizedClientsHeaderAction = memo(function AuthorizedClientsHead
             </DialogDescription>
           </DialogHeader>
           <DialogPanel>
-            {localOnly ? <KinPairingLocalOnlyNote /> : null}
+            {localOnly ? <KinPairingLocalOnlyNote environmentId={environmentId} /> : null}
             <label className="block">
               <span className="mb-1.5 block text-xs font-medium text-foreground">
                 <T>Client label (optional)</T>

@@ -25169,6 +25169,8 @@
     " shows here. There is none yet."
   ],
   "fbe236c89d9bafd3": ["Money filed under ", ["projects"], " shows here. There is none yet."],
+  "0ad9235df250bfc5": "Made by a workflow",
+  "01668d2f3d2961e4": ["Made by the workflow ", ["name"]],
   "236089fd38075728": "This rule can't run",
   "c36edd4ab93edc3a": "Edit this rule to choose another condition, or remove it."
 }

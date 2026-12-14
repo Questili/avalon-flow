@@ -25518,6 +25518,8 @@
     " aparece aquí. Todavía no hay."
   ],
   "fbe236c89d9bafd3": ["El dinero archivado en ", ["projects"], " aparece aquí. Todavía no hay."],
+  "0ad9235df250bfc5": "Creado por un flujo de trabajo",
+  "01668d2f3d2961e4": ["Creado por el flujo de trabajo ", ["name"]],
   "236089fd38075728": "Esta regla no puede ejecutarse",
   "c36edd4ab93edc3a": "Edita esta regla para elegir otra condición o elimínala."
 }
