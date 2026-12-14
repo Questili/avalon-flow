@@ -19,6 +19,8 @@ import * as Yauzl from "yauzl";
 
 import * as Option from "effect/Option";
 import * as PayloadSigner from "../../auth/PayloadSigner.ts";
+import * as Blobs from "../storage/BlobStore.ts";
+import { KIN_SCOPE_COMPANY, kinPrivateScopeId } from "@t3tools/contracts";
 import * as ServerConfig from "../../config.ts";
 import { makeMigratedSqliteLayer } from "../persistence/migratedSqlite.testkit.ts";
 import * as KinEventQueue from "../lead/KinEventQueue.ts";
@@ -49,6 +51,7 @@ const layer = KinImport.layer.pipe(
   Layer.provideMerge(KinEventQueue.layer),
   Layer.provideMerge(KinPersistence.layer),
   Layer.provideMerge(makeMigratedSqliteLayer()),
+  Layer.provideMerge(Blobs.hostLayer),
   Layer.provideMerge(ServerConfig.layerTest(process.cwd(), { prefix: "kin-export-" })),
   Layer.provideMerge(NodeServices.layer),
   Layer.provideMerge(NodeCrypto.layer),
@@ -301,6 +304,60 @@ describe("Download everything", () => {
       }
     }).pipe(Effect.provide(layer)),
   );
+  it.effect(
+    "includes current readable memory without private scopes, credentials or other companies",
+    () =>
+      Effect.gen(function* () {
+        yield* org(from, "Invented Studio", owner);
+        yield* org(into, "Another company", ownerInto);
+        const sql = yield* SqlClient.SqlClient;
+        const blobs = yield* Blobs.BlobStore;
+        yield* sql`INSERT INTO kin_people (person_id, org_id, handle, display_name, created_at, access)
+        VALUES (${coOwner}, ${from}, 'co', 'Meera', ${at}, 'co_owner')`;
+        yield* sql`INSERT INTO kin_secret_allow (org_id, path, rule_id, fingerprint, signed_action_id, created_at)
+        VALUES (${from}, 'MEMORY.md', 'jwt', ${"a".repeat(64)}, ${CANARY}, ${NOW})`;
+        const personal = kinPrivateScopeId(owner);
+        yield* sql`INSERT INTO kin_scopes (org_id, scope_id, kind, label, ref_id, created_at)
+        VALUES (${from}, ${personal}, 'private', 'Owner', ${owner}, ${NOW})`;
+        yield* sql`INSERT INTO kin_scope_members (org_id, scope_id, person_id, derived_role, granted_at)
+        VALUES (${from}, ${personal}, ${owner}, 'admin', ${NOW})`;
+        for (const [company, scope, path, content] of [
+          [from, KIN_SCOPE_COMPANY, "MEMORY.md", "# Studio\nPaper first."],
+          [from, personal, "USER.md", "Only for the owner"],
+          [into, KIN_SCOPE_COMPANY, "MEMORY.md", CANARY],
+          [from, KIN_SCOPE_COMPANY, "RULES.md", "-----BEGIN PRIVATE KEY-----\n" + CANARY],
+        ] as const) {
+          const blob = yield* blobs.put(new TextEncoder().encode(content));
+          yield* sql`INSERT INTO kin_memory_slots (org_id, scope_id, path, sha256, bytes, updated_at)
+          VALUES (${company}, ${scope}, ${path}, ${blob.sha256}, ${blob.bytes}, ${NOW})`;
+        }
+        for (const reader of [owner, coOwner]) {
+          const zip = yield* unzip(
+            Buffer.concat(yield* Stream.runCollect(yield* exportZip(from, reader))),
+          );
+          const rows = zip
+            .get("memory.jsonl")!
+            .toString()
+            .trimEnd()
+            .split("\n")
+            .map((row) => JSON.parse(row));
+          assert.strictEqual(rows.length, reader === owner ? 2 : 1);
+          assert.deepInclude(
+            rows.find((row) => row.path === "MEMORY.md"),
+            {
+              scopeId: KIN_SCOPE_COMPANY,
+              content: "# Studio\nPaper first.",
+              updatedAt: "2026-11-12T06:00:00.000Z",
+            },
+          );
+          assert.include(zip.get("MISSING.txt")!.toString(), "memory");
+          for (const [, body] of zip) {
+            assert.notInclude(body.toString(), CANARY);
+            if (reader === coOwner) assert.notInclude(body.toString(), "Only for the owner");
+          }
+        }
+      }).pipe(Effect.provide(layer)),
+  );
   it.effect("is what kin import makes the company again from, and holds no secret", () =>
     Effect.gen(function* () {
       yield* TestClock.setTime(NOW);
@@ -436,6 +493,7 @@ describe("Download everything", () => {
           "contacts.jsonl",
           "people.jsonl",
           "chats.jsonl",
+          "memory.jsonl",
           "docs/D-1 Brand guide.md",
           `docs/D-1/${ATTACHMENT}.png`,
           `docs/D-1/${UNREADABLE}.png`,
@@ -524,6 +582,8 @@ describe("Download everything", () => {
         "kin_chat_members",
         "kin_messages",
         "kin_message_attachments",
+        "kin_memory_slots",
+        "kin_scope_members",
       ]);
 
       // Restore is kin import, into a company that has nothing yet.

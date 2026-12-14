@@ -70,6 +70,7 @@ export const KIN_COMPANY = {
       ),
       msg("It includes teammates, roles and access."),
       msg("The ZIP includes chats you can read and their attachments."),
+      msg("It also includes current agent memory you can read."),
       msg(
         "Import restores clients, contacts, projects and entries. Keep the other files for reference.",
       ),
