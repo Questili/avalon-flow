@@ -12,7 +12,9 @@ CHIEF="$(q "select agent_id from kin_leads where domain = 'chief' limit 1")"
 CHAT="$(q "select chat_id from kin_chats where direct_key = '$ZOYA:$CHIEF'")"
 OWNER_CHAT="$(q "select owner_chat_id from kin_leads where agent_id = '$CHIEF'")"
 WHAT="Proof m$RUN: send the Lumen mockups"
-at() { node -e 'process.stdout.write(new Date(Date.now()+(+process.argv[1])*1000).toISOString().replace("Z","+00:00"))' "$1"; }
+# Seconds after the instance's now: Kin fires them on its moved clock, which runs with the host's.
+MOVED_MS=$(($(clock_moved_minutes) * 60000))
+at() { node -e 'process.stdout.write(new Date(Date.now()+(+process.argv[2])+(+process.argv[1])*1000).toISOString().replace("Z","+00:00"))' "$1" "$MOVED_MS"; }
 DUE="$(at 60)"
 # defer <what> <onDue> <chat> <say> [replaces] [as]
 defer() {

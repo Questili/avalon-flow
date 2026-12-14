@@ -1,7 +1,9 @@
 #!/usr/bin/env bash
 # The owner sets a goal, reads the coming-up dates, and sets an advance against INV-1 on Money; members can do none of it.
 source "$(dirname "$0")/lib.sh"
-day() { DAYS="$1" node -e 'const d=new Date();d.setDate(d.getDate()+Number(process.env.DAYS));process.stdout.write(d.toISOString().slice(0,10))'; }
+# Days after the instance's now (its clock may be ahead of the host's).
+NOW_MS="$(now_ms)"
+day() { node -e 'process.stdout.write(new Date(+process.argv[2]+Number(process.argv[1])*864e5).toISOString().slice(0,10))' -- "$1" "$NOW_MS"; }
 GOAL="Ship two pilots $RUN"
 kv as owner rpc kin.goals.save "{\"title\":\"$GOAL\",\"measure\":\"manual\",\"target\":\"2\",\"current\":0,\"startsOn\":\"$(day 0)\",\"dueOn\":\"$(day 45)\",\"clientRequestId\":\"goal-$RUN\"}" >/dev/null
 expect_in "$(kv as owner rpc kin.goals.list)" "$GOAL" "the owner's goals don't list the new goal"

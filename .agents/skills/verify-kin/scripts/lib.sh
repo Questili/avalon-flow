@@ -62,6 +62,12 @@ clock_moved_minutes() {
   [[ "$line" =~ $re ]] || fail "couldn't read how far the clock moved in \`kv clock show\`: \"$line\""
   printf '%s' "${BASH_REMATCH[1]}"
 }
+# The instance's now in milliseconds: the host's plus the whole minutes `kv clock` moved it.
+now_ms() {
+  local moved
+  moved="$(clock_moved_minutes)" || exit 1
+  echo $(($(date +%s%3N) + moved * 60000))
+}
 # A zone whose wall clock reads hour $1 at the instance's now (Etc/GMT-N is UTC+N).
 zone_at() {
   local now

@@ -31,13 +31,13 @@ sees (`web snapshot`), what left the building (`mail sent --json`, `push sent --
 what the agent was told (`prompt wait`) and what the database holds (`expect_row`,
 `expect_no_row`). Use `$RUN` in every name so it can run again on the same instance.
 
-| Scenario                    | Proves                                                                                                                          |
-| --------------------------- | ------------------------------------------------------------------------------------------------------------------------------- |
-| `edited-mail-reaches-agent` | the owner edits a mail card and sends it: the edited body goes out and the agent's next turn quotes it                          |
-| `dismiss-all-mine`          | dismiss all closes the caller's questions live on their open page and tells the agent; a teammate's stays; a repeat clears none |
-| `question-in-own-words`     | a question without choices is a words card; an empty answer can't be sent; the words reach the agent                            |
-| `owner-devices`             | the owner's own device is current and kept; another is removed and cut off; chat-only and teammate sessions are refused         |
-| `task-chat-push-lands`      | a message in a task's chat rings Zoya's phone once with it; the phone's own tap handler opens the chat at that message          |
+| Scenario                    | Proves                                                                                                                                                             |
+| --------------------------- | ------------------------------------------------------------------------------------------------------------------------------------------------------------------ |
+| `edited-mail-reaches-agent` | the owner edits a mail card and sends it: the edited body goes out and the agent's next turn quotes it                                                             |
+| `dismiss-all-mine`          | dismiss all closes the caller's questions live on their open page; the agent isn't woken and reads them on its next turn; a teammate's stays; a repeat clears none |
+| `question-in-own-words`     | a question without choices is a words card; an empty answer can't be sent; the words reach the agent                                                               |
+| `owner-devices`             | the owner's own device is current and kept; another is removed and cut off; chat-only and teammate sessions are refused                                            |
+| `task-chat-push-lands`      | a message in a task's chat rings Zoya's phone once with it; the phone's own tap handler opens the chat at that message                                             |
 
 ## Start, check, stop
 
@@ -138,6 +138,8 @@ kv device add chat1 --scope kin:chat                   # a narrower pairing; the
   turn starts at once after a move. `mail deliver` stamps mail at the moved now.
   Kin's screens in kv's browsers follow on their next `web` command. `clock age 3d` is the old
   move: it stops the server, moves stored times back and starts it again.
+- A browser can't take an invite link once the moved clock is past the invite's week
+  (`/api/kin/invites/accept` answers 400), so bring someone back before moving days.
 - `db` opens the database read-only. Write through RPCs or tools, never SQL.
 
 ## Lifecycle scripts
