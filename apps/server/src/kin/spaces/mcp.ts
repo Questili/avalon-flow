@@ -1,5 +1,9 @@
+import { askOwner } from "../work/leadMoney.ts";
+import { sealPlans } from "../widgets/cardPlans.ts";
 import {
   KinChatError,
+  KinChatId,
+  KinWidgetId,
   KinSpaceCatalogue,
   KinOrgId,
   KinSpaceBody,
@@ -29,7 +33,7 @@ import { McpInvocationContext } from "../../mcp/McpInvocationContext.ts";
 import * as McpToolAccess from "../../mcp/McpToolAccess.ts";
 import { ThreadManagementService } from "../../orchestration-v2/ThreadManagementService.ts";
 import { KinIdentity, type PersonIdentity } from "../chat/KinIdentity.ts";
-import { chatAsker } from "../lead/Audience.ts";
+import { chatAsker, turnChat } from "../lead/Audience.ts";
 import { KinLevelGate } from "../lead/LevelGate.ts";
 import { SPACE_ASKER_REFUSAL } from "../lead/SharedTools.ts";
 import { KinRecords } from "../work/KinRecords.ts";
@@ -129,12 +133,11 @@ export const SpaceShapeInput = Schema.Struct({
   workflow: Schema.optional(Schema.Unknown),
   space: KinSpaceId,
   team,
+  archive: Schema.optional(Schema.Boolean),
   create: Schema.optional(KinSpaceBody.fields.name.check(Schema.isMaxLength(60))),
   icon: Schema.optional(KinSpaceIcon),
   blank: Schema.optional(Schema.Literal(true)),
-  controlsOnly: Schema.optional(Schema.Literal(true)).annotate({
-    description: "Explicit button-only request.",
-  }),
+  controlsOnly: Schema.optional(Schema.Literal(true)),
   field: KinSpaceShapeInput.fields.field.annotate({
     description: "team:true. Add alone. Use addedField.name + rev. date=YYYY-MM-DD",
   }),
@@ -149,6 +152,7 @@ export const SpaceShapeResult = Schema.Union([
     ok: Schema.Literal(true),
     space: Schema.optional(KinSpaceId),
     workflow: Schema.optional(Schema.Unknown),
+    widgetId: Schema.optional(Schema.String),
     rev: Schema.Number,
     rebasedFrom: Schema.optional(Schema.Number),
     addedField: Schema.optional(KinSpaceCustomField),
@@ -211,6 +215,11 @@ const runCatalogue = Effect.fnUntraced(function* (
   const { orgId, people, personId } = yield* personOf(lead);
   const viewer = yield* readViewerOf(lead, people);
   const available = yield* KinSpaces.catalogueFor(people, orgId, viewer);
+  if (input.space === "archived") {
+    if (!(yield* chiefRequest(lead, personId))) return yield* chiefOnly;
+    const { spaces } = yield* KinSpaces.list(people, orgId);
+    return { ...available, spaces: spaces.filter((one) => one.archived) };
+  }
   const all: KinSpaceCatalogue =
     viewer._tag === "ownerLevel" &&
     !viewer.keyed &&
@@ -345,6 +354,72 @@ const runShape = Effect.fnUntraced(function* (lead: Lead, input: typeof SpaceSha
   const { orgId, personId, person, people } = yield* personOf(lead);
   const viewer = yield* readViewerOf(lead, people);
   const chief = yield* chiefRequest(lead, personId);
+  if (input.archive !== undefined) {
+    if (!chief) return yield* chiefOnly;
+    if (Object.keys(input).some((key) => key !== "archive" && key !== "space"))
+      return yield* invalid("Send only space and archive.");
+    const snapshot = yield* KinSpaces.retirement(person, input.space);
+    const { space, rev, name, archived, workflows } = snapshot;
+    if (archived === input.archive)
+      return yield* invalid(
+        archived ? "This Space is already archived." : "This Space is already open.",
+      );
+    const empty = { ok: true as const, space, rev, parts: [], warnings: [] };
+    if (!input.archive) {
+      const result = yield* KinSpaces.shape(
+        {
+          people,
+          person,
+          audience: viewer,
+          operations: {
+            orgId,
+            actor: { kind: "agent", agentId: lead.agentId, personId },
+            via: `turn:${lead.wakeupId}`,
+            wakeupId: lead.wakeupId,
+          },
+        },
+        {
+          orgId,
+          space,
+          rev,
+          archive: false,
+          ...(space.startsWith("team-") ? { team: true as const } : {}),
+        },
+        {},
+      );
+      if (!result.ok) return result;
+      const receipt = `Restored “${name}”. Its workflows stay paused until you turn them on in Workflows.`;
+      return { ...empty, rev: result.rev, receipt, outline: receipt };
+    }
+    const chat = yield* turnChat(lead);
+    if (!chat) return yield* chiefOnly;
+    const now = yield* Clock.currentTimeMillis;
+    const widgetId = yield* askOwner(
+      lead,
+      {
+        chatId: chat.chatId,
+        clientMessageId: `archive:${lead.wakeupId}:${space}:${rev}`,
+        question: `Archive “${name}”${space.startsWith("team-") ? " for everyone" : ""}?`,
+        detail: [
+          workflows.length ? "These workflows will pause:" : "No workflows will pause.",
+          ...workflows.map((one) => "• " + one.name),
+          "Records stay. Restore from Spaces → Archived.",
+        ].join("\n"),
+        yes: "Archive space",
+        no: "Keep space",
+      },
+      (id) =>
+        sealPlans({
+          orgId,
+          chatId: KinChatId.make(chat.chatId),
+          widgetId: KinWidgetId.make(id),
+          now,
+          plans: [{ optionId: "option-1", plan: { kind: "space_archive", ...snapshot } }],
+        }),
+    );
+    const receipt = `Waiting for your tap to archive “${name}”. You can restore it from Spaces → Archived.`;
+    return { ...empty, widgetId, receipt, outline: receipt };
+  }
   if (input.workflow !== undefined) {
     if (!chief) return yield* chiefOnly;
     if (viewer._tag !== "ownerLevel" || viewer.keyed)
@@ -489,7 +564,7 @@ const shared = {
 export const spaceCatalogueTool = Tool.make("space_catalogue", {
   ...shared,
   description:
-    "Find columns, sort, board, fields. Check existing Spaces and lists before creating either. Returns Space ids, block inputs, built-in and team lists, field names, labels, types and workflows. Private lists stay out of Spaces. Read-only.",
+    'Find columns, sort, board, fields. Check existing Spaces and lists before creating either. Returns Space ids, block inputs, built-in and team lists, field names, labels, types and workflows. Private lists stay out of Spaces. For restore, use space:"archived". Read-only.',
   parameters: SpaceCatalogueInput,
   success: KinSpaceCatalogue,
 }).annotate(McpSchema.EnabledWhen, enabled);
@@ -504,7 +579,7 @@ export const spaceReadTool = Tool.make("space_read", {
 
 export const spaceShapeTool = Tool.make("space_shape", {
   ...shared,
-  description: `Edit built-in/team columns, sort, board, fields. Create, hide parts or undo in a Chief DM only. Remove a Space: archive, never strip parts. Use space_read's id and rev, never a name. Personal unless asked for team (team:true on both; owners create, editors can edit). Example ops: [{"op":"move","part":"prospects","into":"home","after":"start"},{"op":"set","part":"pipeline","props":{"layout":"rows","groupBy":null}}]. Set hidden:true to hide, null to show. undo:true or restore:N. On ok:false nothing changed; apply the supplied fix. Create: space:"new", create:"Name", optional icon, e.g. ops:[{"op":"add","into":"home","part":{"type":"slot","id":"add-task","slot":"newTask"}}]. Part ids lowercase, never camelCase. blank:true rebuild only on request (icon optional). Work/figures first; one main add, ≤3 related actions. Give readable titles. controlsOnly:true only for button-only requests. space_catalogue has fields, slots and workflow guide (draft; owner activates). Reuse lists and Spaces. New tracker: list_define, await approval. Never edits records or grants access (Settings → Team). Tell where in All spaces.`,
+  description: `Edit built-in/team columns, sort, board, fields. Create, hide parts or undo in a Chief DM only. Remove Space: archive:true card, false restores. Only space and archive. Never strip parts. Use space_read's id and rev, never a name. Personal unless asked for team (team:true on both; owners create, editors can edit). Example ops: [{"op":"move","part":"prospects","into":"home","after":"start"},{"op":"set","part":"pipeline","props":{"layout":"rows","groupBy":null}}]. Set hidden:true to hide, null to show. undo:true or restore:N. On ok:false nothing changed; apply the supplied fix. Create: space:"new", create:"Name", optional icon, e.g. ops:[{"op":"add","into":"home","part":{"type":"slot","id":"add-task","slot":"newTask"}}]. Lowercase part ids. blank:true rebuild only on request. Work/figures first; one main add, ≤3 related actions. Clear titles. controlsOnly:true on explicit button-only requests. space_catalogue has fields, slots and workflow guide (draft; owner activates). Reuse lists and Spaces. New tracker: list_define, await approval. Never edits records or grants access (Settings → Team). Tell where in All spaces.`,
   parameters: SpaceShapeInput,
   success: SpaceShapeResult,
 }).annotate(McpSchema.EnabledWhen, enabled);

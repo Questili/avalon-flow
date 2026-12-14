@@ -2104,6 +2104,25 @@ features:
       separate. A layout never grants access or changes notification or delegation rules.
     proof: [apps/mobile/src/features/chats/kinHomeTabs.test.ts]
 
+  - id: space-archive
+    name: Archive or restore a Space
+    synonyms: [Archive space, Remove space, Restore space, Bring back space, Unarchive space]
+    tab: chats
+    web: [home, "section:Spaces"]
+    phone: [tab:chats, "button:All spaces", KinBarPlaces, KinSpace]
+    roles: { owner: both, co_owner: both, lead: both, member: both }
+    note: For restore, start in Archived. Owners and co-owners manage team Spaces in Team layout.
+    proof: [apps/server/src/kin/widgets/cardActions.test.ts]
+
+  - id: space-workflows
+    name: Space workflows
+    synonyms: [Workflows, Pause workflow, Resume workflow, Run workflow]
+    tab: chats
+    web: [home, "section:Spaces", "section:Workflows"]
+    phone: [tab:chats, "button:All spaces", KinBarPlaces, KinSpace, "section:Workflows"]
+    roles: { owner: both, co_owner: both, lead: none, member: none }
+    proof: [apps/mobile/src/features/chats/KinSpaceActions.test.tsx]
+
   - id: appearance
     name: Theme and text size on the phone
     tab: settings

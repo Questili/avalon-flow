@@ -634,6 +634,17 @@ const QuietPlan = Schema.Struct({
 export type QuietPlan = typeof QuietPlan.Type;
 export const isQuiet = Schema.is(QuietPlan);
 export const CardPlan = Schema.Union([
+  Schema.Struct({
+    kind: Schema.Literal("space_archive"),
+    personId: KinPersonId,
+    space: Schema.String,
+    name: Schema.String,
+    rev: Schema.Number,
+    archived: Schema.Boolean,
+    workflows: Schema.Array(
+      Schema.Struct({ id: Schema.String, rev: Schema.Number, name: Schema.String }),
+    ),
+  }),
   RecordPlan,
   StartPlan,
   ListPlan,

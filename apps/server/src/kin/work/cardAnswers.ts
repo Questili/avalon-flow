@@ -1,3 +1,5 @@
+import * as Equal from "effect/Equal";
+import * as KinSpaces from "../spaces/KinSpaces.ts";
 import {
   KIN_DISMISSED_FIELD,
   KinAgentId,
@@ -48,6 +50,55 @@ export const answerChoice = Effect.fn("KinCardAnswers.answer")(function* (
   scope: Scope.Scope,
 ) {
   const sql = yield* SqlClient.SqlClient;
+  if (input.plan?.kind === "space_archive") {
+    const shown = input.plan;
+    if (input.via !== "tap" || input.personId !== shown.personId)
+      return yield* new KinChatError({
+        reason: "not_allowed",
+        message: "Only the person who asked can archive this Space.",
+      });
+    const { orgId, personId } = input;
+    const person = { _tag: "person" as const, orgId, personId };
+    const { space, rev } = shown;
+    const unavailable = new KinChatError({
+      reason: "not_allowed",
+      message: "You can’t archive this Space now.",
+    });
+    const fresh = yield* KinSpaces.retirement(person, space).pipe(
+      Effect.mapError(() => unavailable),
+    );
+    const stale = {
+      title: "Space changed",
+      text: "Nothing was archived. Ask again to review what will pause.",
+      refused: true as const,
+    };
+    if (fresh.archived || !Equal.equals(shown, { kind: "space_archive", ...fresh })) return stale;
+    const result = yield* KinSpaces.shape(
+      {
+        people: [person],
+        person,
+        operations: {
+          orgId,
+          actor: { kind: "person", personId },
+          via: `card:${input.widget.widgetId}`,
+          tappedBy: personId,
+        },
+      },
+      {
+        orgId,
+        space,
+        rev,
+        archive: true,
+        ...(space.startsWith("team-") ? { team: true as const } : {}),
+      },
+    ).pipe(Effect.catchTags({ EnvironmentAuthorizationError: () => Effect.fail(unavailable) }));
+    return result.ok
+      ? {
+          title: "Space archived",
+          text: `Restore “${shown.name}” from Spaces → Archived. Its workflows stay paused until you turn them on.`,
+        }
+      : stale;
+  }
   const followOn = <E, R>(message: string, work: Effect.Effect<void, E, R>) =>
     sql
       .withTransaction(work)

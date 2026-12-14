@@ -2910,6 +2910,65 @@ export const KIN_PLACES = [
     "form": false
   },
   {
+    "id": "space-archive",
+    "name": "Archive or restore a Space",
+    "synonyms": [
+      "Archive space",
+      "Remove space",
+      "Restore space",
+      "Bring back space",
+      "Unarchive space"
+    ],
+    "web": [
+      "home",
+      "section:Spaces"
+    ],
+    "phone": [
+      "tab:chats",
+      "button:All spaces",
+      "KinBarPlaces",
+      "KinSpace"
+    ],
+    "roles": {
+      "owner": "both",
+      "co_owner": "both",
+      "lead": "both",
+      "member": "both"
+    },
+    "note": "For restore, start in Archived. Owners and co-owners manage team Spaces in Team layout.",
+    "form": false
+  },
+  {
+    "id": "space-workflows",
+    "name": "Space workflows",
+    "synonyms": [
+      "Workflows",
+      "Pause workflow",
+      "Resume workflow",
+      "Run workflow"
+    ],
+    "web": [
+      "home",
+      "section:Spaces",
+      "section:Workflows"
+    ],
+    "phone": [
+      "tab:chats",
+      "button:All spaces",
+      "KinBarPlaces",
+      "KinSpace",
+      "section:Workflows"
+    ],
+    "roles": {
+      "owner": "both",
+      "co_owner": "both",
+      "lead": "none",
+      "member": "none"
+    },
+    "note": "",
+    "form": false
+  },
+  {
     "id": "appearance",
     "name": "Theme and text size on the phone",
     "web": [],
