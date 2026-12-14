@@ -5,6 +5,13 @@ import { findPlaces, placeWords } from "./placeTool.ts";
 import { KIN_PLACES } from "./places.ts";
 
 describe("Kin places", () => {
+  it.each(["pin", "pin space", "unpin", "reorder bar"])("finds bar controls for %s", (words) => {
+    expect(findPlaces(words, "member").matches[0]).toMatchObject({
+      id: "bottom-bar",
+      reach: "yes",
+      phone: expect.stringContaining("Bottom bar"),
+    });
+  });
   it("the places module matches the map", () => {
     expect(
       KIN_PLACES,

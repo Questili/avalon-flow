@@ -127,6 +127,8 @@ function sayPlace(place: Place, action: string | undefined) {
       ? place.web.slice(0, -1)
       : place.web;
   const path = placeWords(steps);
+  if (place.id === "bottom-bar")
+    return `${path} › … beside the Space › Pin, Unpin, Move up or Move down`;
   if (place.id !== "check-ins" || adding) return path;
   if (action === "pause") return `${path}. Use the check-in's Turn off switch.`;
   if (action === "set") return `${path}. Open the check-in to edit it; its switch is Turn off.`;
@@ -134,6 +136,7 @@ function sayPlace(place: Place, action: string | undefined) {
 }
 
 function phonePlace(place: Place, action: string | undefined) {
+  if (place.id === "bottom-bar") return "On the phone, open Settings › Bottom bar.";
   if (place.id === "linked-devices")
     return `On the phone: Settings › This phone › Your devices${opensForm(action) ? " › Link a device" : ""}.`;
   if (place.web[0] === "settings" && place.id !== "owner-linked-devices")

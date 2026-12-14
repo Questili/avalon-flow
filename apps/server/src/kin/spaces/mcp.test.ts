@@ -254,6 +254,11 @@ it.effect("space_shape changes only the asker's bar and checks live Space access
       KinSpaces.list([{ ...owner, personId }], orgId).pipe(Effect.map((value) => value.bar));
     yield* KinSpaces.setBar([owner], { orgId, scope: "team", rev: 0, tabs: ["tasks", "clients"] });
     const before = yield* bar(dev);
+    const denied = yield* SpaceTools.shape(
+      scope,
+      decodeShape({ space: team, team: true, rev: 1, ops: [{ op: "dock", show: true }] }),
+    ).pipe(Effect.flip);
+    assert.include(denied.message, "personal");
     yield* ownChatOf(zoya);
     const act = (space: string, bar: NonNullable<typeof SpaceTools.SpaceShapeInput.Type.bar>) =>
       SpaceTools.shape(scope, decodeShape({ space, bar }));
@@ -261,7 +266,10 @@ it.effect("space_shape changes only the asker's bar and checks live Space access
     assert.deepStrictEqual((yield* bar(zoya)).personal.tabs, ["tasks", "clients", "space:" + team]);
     yield* act(team, "pin");
     yield* Effect.flip(act("prospects", "pin"));
-    yield* act(team, "first");
+    const moved = yield* act(team, "first");
+    if (!moved.ok) return assert.fail("Move refused");
+    assert.include(moved.receipt, "Team board");
+    assert.include(moved.receipt, "Bottom bar");
     assert.deepStrictEqual((yield* bar(zoya)).personal.tabs, ["space:" + team, "tasks", "clients"]);
     yield* act("clients", "unpin");
     assert.deepStrictEqual((yield* bar(zoya)).personal.tabs, ["space:" + team, "tasks"]);

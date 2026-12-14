@@ -405,10 +405,13 @@ const changeBar = Effect.fn("KinSpaceTools.changeBar")(function* (
       }
       if (!Equal.equals(tabs, current))
         yield* KinSpaces.setBar(people, { orgId, scope: "personal", rev: bar.personal.rev, tabs });
-      const receipt =
-        action === "unpin"
-          ? `“${target.name}” is off your bottom bar.`
-          : `“${target.name}” is in position ${tabs.indexOf(tab) + 1} on your bottom bar after Chats.`;
+      const names = tabs.map(
+        (id) =>
+          live.find((one) => tabOf(one.id) === id)?.name ??
+          shell.sections.find((section) => section.id === id)?.name ??
+          (id === "deals" ? "Deals" : "List"),
+      );
+      const receipt = `${target.name} is ${action === "unpin" ? "off" : "on"} your bar. After Chats: ${names.join(", ") || "no pins"}. Change it back in Spaces or on your phone in Settings → Bottom bar.`;
       return {
         ok: true as const,
         space: input.space,

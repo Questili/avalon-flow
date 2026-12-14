@@ -1377,7 +1377,8 @@ export const shape = Effect.fn("KinSpaces.shape")(function* (
         if (team && !space.startsWith("team-") && !Object.hasOwn(KIN_SPACE_PRESETS, space))
           return yield* notHere;
       }
-      if (team && input.ops?.some((op) => op.op === "dock")) return yield* notHere;
+      if (team && input.ops?.some((op) => op.op === "dock"))
+        return yield* invalid("Bar visibility is personal. Leave out team to change your own bar.");
       yield* personIn([caller.person], orgId);
       if (team) {
         const rights = yield* teamRights(orgId, space, personId);
