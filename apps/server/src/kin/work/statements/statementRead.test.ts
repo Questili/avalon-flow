@@ -800,6 +800,110 @@ describe("statement files", () => {
     );
   });
 
+  it.each([
+    ["Balance Brought Forward", "Balance Carried Forward"],
+    ["Opening Bal", "Closing Bal"],
+    ["B/F", "C/F"],
+    ["Last Statement Balance", "Amount Due"],
+  ])("uses %s to prove the first unsigned movement in a PDF", async (opening, closing) => {
+    const { statement } = await read(
+      pdf([
+        [
+          [opening + ": 1000.00"],
+          ["Date", "Description", "Amount", "Balance"],
+          ["2026-04-01", "Cafe", "100.00", "900.00"],
+          ["2026-04-02", "Refund", "50.00", "950.00"],
+          [closing + ": 950.00"],
+        ].map((cells) => cells.map((text, i) => ({ text, x: [40, 140, 380, 485][i]! }))),
+      ]),
+    );
+    assert.deepStrictEqual([statement.openingMinor, statement.closingMinor], [100_000, 95_000]);
+    assert.deepStrictEqual(
+      statement.rows.map((row) => row.direction),
+      ["debit", "credit"],
+    );
+    assert.strictEqual(statement.check.status, "adds_up");
+  });
+
+  it("uses only the statement's ends, not the balances carried between pages", async () => {
+    const { statement } = await read(
+      text(
+        [
+          "Date,Description,Amount,Balance",
+          "2026-04-01,B/F,,1000.00",
+          "2026-04-01,Cafe,100.00,900.00",
+          "C/F: 900.00",
+          "B/F: 900.00",
+          "2026-04-02,Refund,50.00,950.00",
+          "C/F: 950.00",
+        ].join("\n"),
+      ),
+    );
+    assert.deepStrictEqual([statement.openingMinor, statement.closingMinor], [100_000, 95_000]);
+    assert.strictEqual(statement.check.status, "adds_up");
+  });
+
+  it("does not take a transaction's words for a missing opening balance", async () => {
+    const result = await readStatementFile(
+      pdf([
+        [
+          ["Date", "Description", "Amount", "Balance"],
+          ["2026-04-01", "Brought forward", "100.00", "200.00"],
+        ].map((cells) => cells.map((text, i) => ({ text, x: [40, 140, 380, 485][i]! }))),
+      ]),
+    );
+    if (result._tag !== "unreadable") return assert.fail(result._tag);
+    assert.include(result.reason, "previous balance");
+  });
+
+  it("checks repeated balances against each day's net in either file order", async () => {
+    const entries = [
+      "2026-04-01,Cafe,-100.00,850.00",
+      "2026-04-01,Gas,-50.00,850.00",
+      "2026-04-02,Refund,200.00,975.00",
+      "2026-04-02,Train,-75.00,975.00",
+    ];
+    const header = "Opening Balance: 1000.00\nDate,Description,Amount,Balance";
+    for (const order of [entries, entries.toReversed()]) {
+      const { statement } = await read(text([header, ...order].join("\n")));
+      assert.strictEqual(statement.check.status, "adds_up");
+      assert.deepStrictEqual(
+        statement.rows.map((row) => row.direction),
+        order.map((line) => (line.includes("Refund") ? "credit" : "debit")),
+      );
+    }
+    // The final total still fits, but the first day doesn't. A partial repeat isn't a daily column.
+    const csv = [header, ...entries].join("\n");
+    for (const broken of [
+      csv.replaceAll("850.00", "840.00"),
+      csv.replace("975.00", "1050.00"),
+      csv.replace("Amount,Balance", "Amount,Running Balance"),
+    ]) {
+      assert.strictEqual((await readStatementFile(text(broken)))._tag, "unreadable");
+    }
+  });
+
+  it.each([
+    ["Debit,Credit", "200.00,", ",50.00", "credit"],
+    ["Amount", "100.00", "50.00", "debit"],
+  ])("checks %s against the day's balance", async (columns, first, second, direction) => {
+    const { statement } = await read(
+      text(
+        [
+          "Opening Balance: 1000.00",
+          "Date,Description," + columns + ",Balance",
+          "2026-04-01,Cafe," + first + ",850.00",
+          "2026-04-01,Train," + second + ",850.00",
+        ].join("\n"),
+      ),
+    );
+    assert.strictEqual(statement.check.status, "adds_up");
+    assert.deepStrictEqual(
+      statement.rows.map((row) => row.direction),
+      ["debit", direction],
+    );
+  });
+
   it("follows running balances across value dates, even when the dates suggest the wrong order", async () => {
     const header = "Opening Balance: 1000.00\nDate,Description,Amount,Balance";
     const rows = [
@@ -855,6 +959,33 @@ describe("statement files", () => {
       (await read(text(header + ",200.00,1200.00"))).statement.check.status,
       "adds_up",
     );
+  });
+
+  it("names the Dr/Cr column when its mark contradicts the balance", async () => {
+    const result = await readStatementFile(
+      text(
+        "Opening Balance: 1000.00\nDate,Description,Dr/Cr,Amount,Balance\n2026-04-01,Cafe,CR,50.00,950.00",
+      ),
+    );
+    if (result._tag !== "unreadable") return assert.fail(result._tag);
+    assert.include(result.reason, "Dr/Cr column");
+  });
+
+  it("asks only for the missing closing balance when both orders fit the opening", async () => {
+    const result = await readStatementFile(
+      text(
+        [
+          "Opening Balance: 100.00",
+          "Date,Description,Amount,Balance",
+          "2026-04-01,Cafe,10.00,110.00",
+          "2026-04-01,Train,10.00,100.00",
+          "2026-04-01,Refund,10.00,90.00",
+        ].join("\n"),
+      ),
+    );
+    if (result._tag !== "unreadable") return assert.fail(result._tag);
+    assert.include(result.reason, "closing balance");
+    assert.notInclude(result.reason, "opening");
   });
 
   it("refuses contradictory balance signs and redundant amount columns", async () => {

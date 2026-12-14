@@ -3066,6 +3066,74 @@ describe("bank statement safety", () => {
     }).pipe(Effect.provide(layer)),
   );
 
+  it.effect("opens an unsigned PDF from its brought-forward balance without asking the agent", () =>
+    Effect.gen(function* () {
+      yield* seed;
+      const bytes = pdf([
+        [
+          ["Balance Brought Forward: 1000.00"],
+          ["Date", "Description", "Amount", "Balance"],
+          ["2026-04-01", "Cafe", "100.00", "900.00"],
+        ].map((cells) => cells.map((text, i) => ({ text, x: [40, 140, 380, 485][i]! }))),
+      ]);
+      const result = opened(yield* read(1, "brought.pdf", bytes));
+      const { card } = yield* reviewCardOf(result.statement);
+      assert.strictEqual(card.unmatched[0]?.direction, "debit");
+      assert.isUndefined(card.readByAgent);
+    }).pipe(Effect.provide(layer)),
+  );
+
+  it.effect("ties daily balances to the PDF without treating them as separate movements", () =>
+    Effect.gen(function* () {
+      yield* seed;
+      const rows = [
+        ["2026-04-01", "Cafe", "200.00", "", "850.00"],
+        ["2026-04-01", "Refund", "", "50.00", "850.00"],
+        ["2026-04-02", "Train", "20.00", "", "830.00"],
+      ];
+      for (const [index, order] of [rows, rows.toReversed()].entries()) {
+        const bytes = pdf([
+          [
+            ["Opening Balance: 1000.00"],
+            ["Date", "Description", "Debit", "Credit", "Balance"],
+            ...order,
+            ["Closing Balance: 830.00"],
+          ].map((cells) => cells.map((text, i) => ({ text, x: [40, 140, 330, 420, 510][i]! }))),
+        ]);
+        const result = opened(yield* read(index + 1, "daily.pdf", bytes));
+        assert.strictEqual(result.rows, 3);
+        const { card } = yield* reviewCardOf(result.statement);
+        assert.strictEqual(card.balance, "adds_up");
+      }
+    }).pipe(Effect.provide(layer)),
+  );
+
+  it.effect("holds a daily balance without an opening unticked and checks only later days", () =>
+    Effect.gen(function* () {
+      yield* seed;
+      const result = opened(
+        yield* read(
+          1,
+          "daily.csv",
+          new TextEncoder().encode(
+            [
+              "Currency: INR",
+              "Date,Description,Debit,Credit,Balance",
+              "2026-04-01,Cafe,100.00,,850.00",
+              "2026-04-01,Train,50.00,,850.00",
+              "2026-04-02,Refund,,200.00,1050.00",
+            ].join("\n"),
+          ),
+        ),
+      );
+      const { card } = yield* reviewCardOf(result.statement);
+      assert.deepStrictEqual([card.balance, card.selection?.ticked], ["adds_up", "none"]);
+      assert.include(card.heldBack, "no opening balance");
+      assert.include(result.balance, "After the first balance");
+      assert.include(result.balance, "850.00");
+    }).pipe(Effect.provide(layer)),
+  );
+
   it.effect("keeps a card payment with no proven direction out of Confirm", () =>
     Effect.gen(function* () {
       yield* seed;
@@ -3150,6 +3218,10 @@ describe("bank statement safety", () => {
         [[keys.exact], "none"],
       );
       assert.include(partlyChecked.heldBack, "no opening balance");
+      assert.include(
+        yield* OwnerStatements.standingOf(orgId, partial.statement),
+        "after the first balance",
+      );
       // Balances that add up start ticked.
       const checked = yield* read(
         2,

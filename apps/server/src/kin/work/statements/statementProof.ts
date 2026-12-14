@@ -1,6 +1,7 @@
 import { KIN_TEXT_LOCALE, kinWhenFormat } from "@t3tools/contracts";
 import { currencyDigits } from "../money.ts";
 import {
+  BALANCE_LABELS,
   type BalanceCheck,
   type Direction,
   END_OF_TABLE,
@@ -546,10 +547,6 @@ export const pagesFor = (
   return pages;
 };
 
-const LABELS = {
-  opening: /\b(?:opening|previous|brought\s+forward|b\/f|last\s+statement)\b/i,
-  closing: /\b(?:closing|carried\s+forward|c\/f|total\s+(?:amount\s+)?dues?|amount\s+due)\b/i,
-};
 /**
  * Whether the statement prints this as its opening or closing balance: beside its label, or on
  * the line under a row of labels. A figure printed anywhere else, such as a row's, isn't one.
@@ -564,7 +561,7 @@ export const stated = (
   return texts.some((text) => {
     const lines = text.split("\n");
     return lines.some((line, at) => {
-      if (!LABELS[which].test(line)) return false;
+      if (!BALANCE_LABELS[which].test(line)) return false;
       const own = tokensOf(line, digits);
       const figures = own.length > 0 ? own : tokensOf(lines[at + 1] ?? "", digits);
       return figures.some((one) => one.minor === Math.abs(minor));
