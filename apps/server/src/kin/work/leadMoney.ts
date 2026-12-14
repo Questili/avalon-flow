@@ -115,6 +115,7 @@ import {
   remindTarget,
   isUnissuedDraft,
   listDef,
+  listByName,
   PRESET_IDS,
   propose,
   proposalFor,
@@ -337,7 +338,7 @@ export const DefineInput = Schema.Struct({
   template: Schema.optional(Schema.Literals(PRESET_IDS)).annotate({
     description: "Start from Avalon Flow's expenses, invoices, dates, receipts or quotes list.",
   }),
-  list: Schema.optional(KinListId).annotate({
+  list: Schema.optional(KinToolText(120)).annotate({
     description: "An existing defined list to add fields, choices or categories to.",
   }),
   name: Schema.optional(Label),
@@ -489,7 +490,11 @@ const runDefine = Effect.fnUntraced(function* (lead: Lead, input: typeof DefineI
       return made;
     }
   }
-  const asked = yield* proposalFor(lead.orgId, input);
+  const list =
+    input.list === undefined || (yield* listDef(lead.orgId, input.list)) !== undefined
+      ? input.list
+      : (yield* listByName(lead.orgId, input.list, false)).id;
+  const asked = yield* proposalFor(lead.orgId, { ...input, list });
   const chat = yield* turnChat(lead);
   if (chat === undefined) return yield* invalid("This turn has no chat to propose a list in.");
   const proposalId = yield* propose({
