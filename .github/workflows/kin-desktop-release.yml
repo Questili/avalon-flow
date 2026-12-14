@@ -222,6 +222,11 @@ jobs:
             echo "::error::A release (or draft) named $tag already exists. Delete the draft or bump the version."
             exit 1
           fi
+          # A bare tag would win over --target, and the notes would name the wrong commit.
+          if gh api "repos/$GH_REPO/git/ref/tags/$tag" >/dev/null 2>&1; then
+            echo "::error::A tag named $tag already exists. Delete the tag or bump the version."
+            exit 1
+          fi
           cat > notes.md <<EOF
           Avalon Flow $VERSION for macOS (Apple silicon and Intel), Windows and Linux, built from $TARGET_SHA.
 
