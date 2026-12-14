@@ -258,7 +258,7 @@
   "packages/client-runtime/src/kin/kinTemplates.ts": 21,
   "packages/client-runtime/src/kin/kinTurnReceipt.ts": 2,
   "packages/client-runtime/src/kin/kinUpdated.ts": 2,
-  "packages/client-runtime/src/kin/kinViewerScope.ts": 21,
+  "packages/client-runtime/src/kin/kinViewerScope.ts": 16,
   "packages/client-runtime/src/kin/kinWaiting.ts": 2,
   "packages/client-runtime/src/kin/kinWatches.ts": 15,
   "packages/client-runtime/src/kin/kinWork.ts": 106,

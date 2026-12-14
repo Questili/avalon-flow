@@ -34,6 +34,7 @@ import * as Hub from "../chat/KinChatHub.ts";
 import * as Repository from "../chat/KinChatRepository.ts";
 import { KinIdentity, KinIdentityConfig } from "../chat/KinIdentity.ts";
 import { KinServer, type Services } from "../KinServer.ts";
+import { setProfile } from "../work/companyProfile.ts";
 import * as KinPeopleHttp from "./http.ts";
 import * as People from "./KinPeople.ts";
 
@@ -111,12 +112,27 @@ it.effect("guards cookie invites and identifies the device that redeems a bearer
       );
     const json = { "content-type": "application/json" };
 
-    // The invite page asks, with no session, which app scheme to hand the link to.
-    const app = yield* Effect.promise(() =>
-      handler(new Request(`http://kin.example${KIN_INVITE_APP_ROUTE}`), routeContext),
+    const { orgId, personId } = identity.owner;
+    const page = Effect.gen(function* () {
+      const app = yield* Effect.promise(() =>
+        handler(new Request(`http://kin.example${KIN_INVITE_APP_ROUTE}`), routeContext),
+      );
+      assert.equal(app.status, 200);
+      return yield* Effect.promise(() => app.json());
+    });
+    const makeInvite = people.createInvite(ownerSession, { orgId, displayName: "New teammate" });
+    const before = yield* makeInvite;
+    const firstPage = yield* page;
+    yield* setProfile(
+      orgId,
+      { _tag: "person", personId },
+      { tradeName: "Mill", legalName: "Mill Ltd", address: "Private address" },
+      0,
     );
-    assert.equal(app.status, 200);
-    assert.deepEqual(yield* Effect.promise(() => app.json()), { appScheme: "kin" });
+    const after = yield* makeInvite;
+    assert.deepEqual([before.companyName, after.companyName], ["Kin", "Mill"]);
+    assert.deepEqual(firstPage, { appScheme: "kin", companyName: "Kin" });
+    assert.deepEqual(yield* page, { appScheme: "kin", companyName: "Mill" });
 
     const forged = yield* invite();
     const crossSite = yield* accept(forged, { ...json, origin: "https://elsewhere.example" });

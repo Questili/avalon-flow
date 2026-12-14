@@ -174,7 +174,7 @@ const setupChanges = Effect.fn("KinLeadPrompt.setupChanges")(function* (turn: Ch
       status === "paused"
         ? "Workflows → Resume"
         : version === 1
-          ? "Workflows → Remove"
+          ? `space_shape workflow:{id:${quoted(id)},rev:${rev},discard:true}`
           : `space_shape workflow:{id:${quoted(id)},rev:${rev},restore:${version - 1}}`;
     changes.push({
       wakeupId,

@@ -159,7 +159,11 @@ const shortIssue = (cause: unknown) =>
     .slice(0, 300);
 
 export type ApplyResult =
-  | { readonly ok: true; readonly body: KinSpaceBody }
+  | {
+      readonly ok: true;
+      readonly body: KinSpaceBody;
+      readonly kept?: ReadonlyArray<string>;
+    }
   | { readonly ok: false; readonly errors: ReadonlyArray<KinSpaceProblem> };
 
 /**
@@ -176,6 +180,7 @@ export function applyOps(
   const next = copyJson(body) as unknown as Json;
   const errors: Array<KinSpaceProblem> = [];
   const touched = new Map<string, string>();
+  const kept = new Map<string, { where: boolean; sort: boolean }>();
   const before = new Set(kinSpaceMisfits(body, fieldsOf).map(problemKey));
   const { pages, places, parts, enter, leave } = indexOf(next);
 
@@ -325,7 +330,11 @@ export function applyOps(
           break;
         }
         pages.splice(pages.indexOf(page), 1);
-        for (const block of page.blocks as Array<Json>) if (isObject(block)) leave(block);
+        for (const block of page.blocks as Array<Json>)
+          if (isObject(block)) {
+            leave(block);
+            for (const one of [block, ...inside(block)]) kept.delete(String(one.id));
+          }
         places.delete(op.page);
         break;
       }
@@ -421,13 +430,35 @@ export function applyOps(
         }
         if (!propsFit(type, op.props, op.part)) break;
         for (const [key, value] of Object.entries(op.props)) {
-          if (value === null) delete found.block[key];
-          else found.block[key] = copyJson(value);
+          if (value === null) {
+            delete found.block[key];
+            if (key === "source") kept.delete(op.part);
+          } else if (key === "source" && agentSpace && isObject(value)) {
+            const merged = copyJson(value);
+            const prev = isObject(found.block.source) ? found.block.source : undefined;
+            if (merged.where === null) delete merged.where;
+            if (merged.sort === null) delete merged.sort;
+            if (prev !== undefined && typeof prev.list === "string" && merged.list === prev.list) {
+              const keptWhere =
+                value.where === undefined && Array.isArray(prev.where) && prev.where.length > 0;
+              const keptSort = value.sort === undefined && isObject(prev.sort);
+              if (keptWhere) merged.where = copyJson(prev.where);
+              if (keptSort) merged.sort = copyJson(prev.sort);
+              if (keptWhere || keptSort) kept.set(op.part, { where: keptWhere, sort: keptSort });
+              else kept.delete(op.part);
+            } else {
+              kept.delete(op.part);
+            }
+            found.block.source = merged;
+          } else {
+            found.block[key] = copyJson(value);
+          }
         }
         if (type !== found.block.type) found.block.type = type;
         // A part that changed kind keeps only what its new kind takes; its source stays.
         const keeps = new Set(propNames(type));
         for (const key of Object.keys(found.block)) if (!keeps.has(key)) delete found.block[key];
+        if (!("source" in found.block)) kept.delete(op.part);
         const wasPlace = places.get(op.part);
         if (wasPlace !== undefined && wasPlace.blocks !== found.block.blocks) {
           for (const block of wasPlace.blocks) if (isObject(block)) leave(block);
@@ -465,6 +496,7 @@ export function applyOps(
         if (found === undefined) break;
         found.place.blocks.splice(found.place.blocks.indexOf(found.block), 1);
         leave(found.block);
+        for (const one of [found.block, ...inside(found.block)]) kept.delete(String(one.id));
         touched.delete(op.part);
         break;
       }
@@ -569,7 +601,13 @@ export function applyOps(
   });
   const order = (one: KinSpaceProblem) => Number(/\d+/.exec(one.at ?? "")?.[0] ?? -1);
   const all = [...errors, ...misfits].sort((a, b) => order(a) - order(b));
-  return all.length > 0 ? { ok: false, errors: all } : { ok: true, body: decoded.value };
+  const keptNotes = [...kept.entries()].map(([part, what]) => {
+    const fields = what.where && what.sort ? "filter and sort" : what.where ? "filter" : "sort";
+    return `kept ${part} ${fields}`;
+  });
+  return all.length > 0
+    ? { ok: false, errors: all }
+    : { ok: true, body: decoded.value, ...(keptNotes.length > 0 ? { kept: keptNotes } : {}) };
 }
 
 /** A change in a few words for its receipt, when its maker gave no reason. */

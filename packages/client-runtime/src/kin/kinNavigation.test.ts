@@ -388,6 +388,14 @@ describe("kinSettingsGroups", () => {
       "agents",
       "rules",
     ]);
+    // AI accounts sit under Agents for an owner-level session that may manage sign-ins.
+    expect(kinPhoneSettingsRows({ ...ROLES.owner, aiAccounts: true }).company.slice(1, 3)).toEqual([
+      "agents",
+      "aiAccounts",
+    ]);
+    expect(kinPhoneSettingsRows({ ...ROLES.member, aiAccounts: true }).company).toEqual([
+      "watches",
+    ]);
     // Clients on or off, a teammate's Company is What Kin checked alone: no read-only Deals.
     expect(kinPhoneSettingsRows(ROLES.member).company).toEqual(["watches"]);
     expect(kinPhoneSettingsRows(ROLES.lead).company).toEqual(["watches"]);

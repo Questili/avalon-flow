@@ -47,6 +47,7 @@ import type {
   ImportList,
   ImportProject,
 } from "./importFormat.ts";
+import { companyName } from "./companyProfile.ts";
 import { LISTS, parseFields, type FieldValues } from "./lists.ts";
 import { dayIn } from "./money.ts";
 import { iso, ownerZone, stepsOf, workFailure } from "./recordRows.ts";
@@ -169,10 +170,7 @@ export const exportLink = Effect.fn("KinExport.link")(function* (
 ) {
   const owner = yield* theOrgOwner(people, input.orgId);
   yield* checkExportSize(input.orgId, owner.personId);
-  const sql = yield* SqlClient.SqlClient;
-  const [org] = yield* sql<{
-    name: string;
-  }>`SELECT name FROM kin_orgs WHERE org_id = ${input.orgId}`;
+  const name = yield* companyName(input.orgId);
   const now = yield* Clock.currentTimeMillis;
   const expiresAt = now + LINK_TTL_MS;
   const payload = base64UrlEncode(
@@ -188,7 +186,7 @@ export const exportLink = Effect.fn("KinExport.link")(function* (
         }),
     ),
   );
-  const fileName = fileNameFor(org?.name ?? "", now, yield* ownerZone(input.orgId));
+  const fileName = fileNameFor(name ?? "", now, yield* ownerZone(input.orgId));
   return {
     url: `${KIN_EXPORT_ROUTE}/${payload}.${signature}/${encodeURIComponent(fileName)}`,
     fileName,
@@ -306,7 +304,7 @@ const make = Effect.fn("KinExport.make")(function* (
   const config = yield* ServerConfig.ServerConfig;
   const { attachmentsDir } = config;
   const zone = yield* ownerZone(orgId);
-  const [org] = yield* sql<{ name: string }>`SELECT name FROM kin_orgs WHERE org_id = ${orgId}`;
+  const displayName = yield* companyName(orgId);
   const lists = yield* allLists(orgId);
   const defined = [...lists.values()].filter((def) => def.builtIn === null);
   const parties = new Map(
@@ -395,7 +393,7 @@ const make = Effect.fn("KinExport.make")(function* (
     format: "kin-import",
     version: 1,
     batch: "kin-export",
-    ...some("source", capText(org?.name ?? "", 60).trim()),
+    ...some("source", capText(displayName ?? "", 60).trim()),
     ...(defined.length === 0 ? {} : { lists: defined.map(listSpec) }),
   };
   const clientRows = pages(["clients"], false).pipe(
@@ -879,7 +877,7 @@ const make = Effect.fn("KinExport.make")(function* (
       );
     }),
   );
-  const company = yield* companyFor(viewer, org?.name ?? "");
+  const company = yield* companyFor(viewer, displayName ?? "");
   const companyLogo = Stream.unwrap(
     Effect.gen(function* () {
       if (!company.logo || !(yield* chat.attachmentReadable(viewer, company.logo.attachmentId)))
@@ -973,7 +971,7 @@ const make = Effect.fn("KinExport.make")(function* (
   );
 
   const readme = [
-    `Everything Avalon Flow keeps for ${org?.name ?? "the company"}, taken out on ${dayIn(yield* Clock.currentTimeMillis, zone)}.`,
+    `Everything Avalon Flow keeps for ${displayName ?? "the company"}, taken out on ${dayIn(yield* Clock.currentTimeMillis, zone)}.`,
     "",
     KIN_EXPORT_HOLDS,
     "",

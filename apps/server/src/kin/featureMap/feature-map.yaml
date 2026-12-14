@@ -486,6 +486,19 @@ features:
       - apps/server/src/kin/lead/WakeupRunner.test.ts
       - .agents/skills/verify-kin/scripts/checkin-new-agent.sh
 
+  - id: ai-accounts
+    name: Sign the AI accounts agents run on in or out
+    tab: settings
+    web: [settings/providers]
+    roles: { owner: web, co_owner: none, lead: none, member: none }
+    note: >-
+      Lists only the providers agents may run on (Codex once agents on other providers are on),
+      each with T3's own account row. The first agent's form links here when nothing is signed in;
+      on the phone the same link opens Providers.
+    proof:
+      - packages/contracts/src/kinProviders.test.ts
+      - apps/mobile/src/lib/kinOnly.test.ts
+
   - id: memory
     name: What Avalon Flow remembers
     tab: chats
@@ -1561,6 +1574,7 @@ features:
     note: >-
       Off until turned on per device. The web opens it from a corner marker, the palette, its shortcut
       and a hint beside a reply; the phone from Settings and a reply's or message's long-press sheet.
+      On the web it also lists Keyboard shortcuts, Environments and All app settings under This computer.
     proof:
       - apps/web/src/kin/KinDeveloper.browser.test.tsx
       - apps/mobile/src/features/chats/KinDeveloperScreen.test.tsx

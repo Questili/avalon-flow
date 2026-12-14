@@ -21,18 +21,18 @@ export const KIN_APP_COPY = {
   phoneApps: {
     title: "Phone apps",
     unreadable: "Couldn't load the phone apps.",
-    minimum: (level: number) => `Oldest app Avalon Flow accepts: level ${level}`,
-    anyVersion: "Any app version is accepted",
+    minimum: (level: number) => `Phones need app release ${level} or newer`,
+    anyVersion: "Any app release can open Avalon Flow",
     iosLink: (set: boolean) => `iPhone update link: ${set ? "set" : "not set"}`,
     androidLink: (set: boolean) => `Android update link: ${set ? "set" : "not set"}`,
     unknownPerson: "Unknown person",
     os: (os: string | null) => (os === "iOS" ? "iPhone" : os === "Android" ? "Android" : null),
     build: (version: string, level: number | null) =>
-      `${version}, ${level === null ? "level unknown" : `level ${level}`}`,
+      `${version}, ${level === null ? "release unknown" : `release ${level}`}`,
     below: "Can't open Avalon Flow",
     none: "No phone has opened Avalon Flow in the last 30 days.",
     footer:
-      "The minimum and the links are set on Avalon Flow's computer. Avalon Flow restarts to apply them.",
+      "Whoever set up Avalon Flow's computer sets the oldest release and the update links there. Avalon Flow restarts to apply them.",
   },
 } as const;
 

@@ -3,7 +3,8 @@
 # connected in Settings and a client's over RPC; Social reads the numbers, drafts five posts (a
 # picture-less Instagram post and a client's account are refused), puts them on one card; the owner
 # removes one and confirms, four are scheduled, Undo cancels one, three go out, one fails and Retry
-# posts it. Each post reached the service once, on its own group's account.
+# posts it. The owner's Confirm sends the client's week too. Each post reached the service once, on
+# its own group's account.
 source "$(dirname "$0")/lib.sh"
 MODEL='{"instanceId":"kinVerifyScript","model":"script"}'
 AGENT="Social $RUN"
@@ -47,7 +48,11 @@ kv as owner web type --name "Profile key" "$(get "$own" key)" >/dev/null
 kv as owner web click --name "Check the key" >/dev/null
 kv as owner web wait "This key reaches" >/dev/null || fail "checking the key listed no accounts"
 kv as owner web click --name "Connect these accounts" >/dev/null
-kv as owner web wait "Ambermill $RUN" >/dev/null || fail "our own group isn't listed after connecting"
+kv as owner web wait "Our own accounts is connected." >/dev/null || fail "connecting our own accounts said nothing"
+kv as owner web click --name "Done" >/dev/null
+# The connected group reads as "Our own" with its accounts, not the service's profile name.
+kv as owner web wait "Threads · @amb$RUN" >/dev/null || fail "our own group isn't listed after connecting"
+expect_in "$(kv as owner web snapshot)" 'button "Open: Our own"' "the connected accounts aren't listed as our own"
 # A key that reaches every profile is refused; a member can't list them.
 whole="$(kv social profile "Whole $RUN" linkedin:whole$RUN all-profiles)"
 refused="$(kv as owner rpc kin.social.check "{\"kind\":\"client\",\"clientId\":\"$LUMEN\",\"key\":\"$(get "$whole" key)\"}" 2>&1 || true)"
@@ -75,7 +80,8 @@ kv tool "$AGENT" social_draft "{\"group\":\"$LUMEN_LABEL\",\"account\":\"faceboo
 [[ "$(kv social posts | node -e 'let s="";process.stdin.on("data",d=>s+=d).on("end",()=>process.stdout.write(String(JSON.parse(s).filter(p=>p.content.includes(process.argv[1])).length)))' "$RUN")" == 0 ]] ||
   fail "a draft reached the service before any Confirm"
 
-# One card for our own; the client's card waits for the client's OK.
+# One card for our own and one for the client. The owner's Confirm is a client card's one approval
+# (2e4aef67a7 removed the client-OK switch): it schedules the client's post on the client's profile.
 kv tool "$AGENT" social_week '{"group":"our own"}' >/dev/null
 kv tool "$AGENT" social_week "{\"group\":\"$LUMEN_LABEL\"}" >/dev/null
 card="$(card_id "W$RUN post 1")"
@@ -83,8 +89,9 @@ lumen="$(card_id "L$RUN")"
 kv as owner web open "$CHAT" >/dev/null
 kv as owner web wait "W$RUN post 5" >/dev/null || fail "the week card isn't in the owner's chat"
 digest() { kv db "select json_extract(state_json, '\$.digest') from kin_widgets where widget_id = '$1'" | tail -1; }
-early="$(kv as owner rpc kin.widgets.act "{\"widgetId\":\"$lumen\",\"revision\":$(card_revision "$lumen"),\"actionId\":\"confirm\",\"value\":\"$(digest "$lumen")\",\"clientActionId\":\"early-$RUN\"}" 2>&1 || true)"
-expect_in "$early" "said OK" "the client's week confirmed without the client's OK: $early"
+act "$lumen" confirm "\"$(digest "$lumen")\""
+for _ in $(seq 1 60); do [[ "$(post_state "L$RUN")" == scheduled ]] && break; sleep 0.5; done
+[[ "$(post_state "L$RUN")" == scheduled ]] || fail "the owner's Confirm left the client's post $(post_state "L$RUN")"
 act "$card" remove "\"$(count "select post_id from kin_social_posts where caption like 'W$RUN post 5%'")\""
 act "$card" confirm "\"$(digest "$card")\""
 scheduled() { count "select count(*) from kin_social_posts where caption like 'W$RUN%' and state = 'scheduled'"; }
@@ -111,14 +118,16 @@ act "$card" retry "\"$failed\""
 retried() { count "select state from kin_social_posts where post_id = '$failed'"; }
 for _ in $(seq 1 240); do [[ "$(retried)" == posted ]] && break; sleep 0.5; done
 [[ "$(retried)" == posted ]] || fail "Retry left the post $(retried)"
+for _ in $(seq 1 240); do [[ "$(post_state "L$RUN")" == posted ]] && break; sleep 0.5; done
+[[ "$(post_state "L$RUN")" == posted ]] || fail "the client's post is $(post_state "L$RUN") after its time"
 
-# At the service: three of ours live once each, all on our own profile; nothing of the client's.
+# At the service: three of ours live once each, all on our own profile; the client's once, on its own.
 summary="$(kv social posts | node -e '
 let s="";process.stdin.on("data",d=>s+=d).on("end",()=>{
   const all=JSON.parse(s);
   const ours=all.filter(p=>p.content.startsWith(process.argv[1]));
   const live=ours.filter(p=>p.status==="published");
-  const client=all.filter(p=>p.content.startsWith(process.argv[3])).length;
-  process.stdout.write(`${live.length} ${new Set(ours.map(p=>p.idempotencyKey)).size} ${ours.every(p=>p.profileId===process.argv[2])} ${client}`)})' "W$RUN" "$own_profile" "L$RUN")"
-[[ "$summary" == "3 3 true 0" ]] || fail "the service holds \"$summary\" (want 3 published, 3 keys, all on our profile, 0 client)"
-pass "pack and reminder with nothing connected; 5 drafted, 1 removed, 4 confirmed, 1 undone, 3 posted after one retry; the client's card held for its OK; no cross-group post"
+  const client=all.filter(p=>p.content.startsWith(process.argv[3]));
+  process.stdout.write(`${live.length} ${new Set(ours.map(p=>p.idempotencyKey)).size} ${ours.every(p=>p.profileId===process.argv[2])} ${client.length} ${client.every(p=>p.profileId===process.argv[4])}`)})' "W$RUN" "$own_profile" "L$RUN" "$(get "$client" profileId)")"
+[[ "$summary" == "3 3 true 1 true" ]] || fail "the service holds \"$summary\" (want 3 published, 3 keys, all on our profile, 1 client post on the client's)"
+pass "pack and reminder with nothing connected; 5 drafted, 1 removed, 4 confirmed, 1 undone, 3 posted after one retry; the owner's Confirm sent the client's post once on its own profile; no cross-group post"

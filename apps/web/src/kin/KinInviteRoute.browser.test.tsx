@@ -73,6 +73,8 @@ describe("the invite page", () => {
     // The test mounts its own router to exercise the real invite route.
     await using screen = await render(<RouterProvider router={router} />, { router: false });
 
+    host.app.resolve(Response.json({ appScheme: "kin", companyName: "North Mill" }));
+    await expect.element(screen.getByText("North Mill")).toBeVisible();
     await expect.element(screen.getByText("Joining your team…")).toBeVisible();
 
     host.accept.resolve(new Response(null, { status: 400 }));
@@ -194,6 +196,20 @@ describe("the invite page", () => {
       .element(screen.getByRole("link", { name: "Open chats" }))
       .toHaveAttribute("href", "/kin");
     expect(screen.getByRole("button", { name: "Try again" }).elements()).toHaveLength(0);
+  });
+
+  it("names the company before spending the invite", async () => {
+    using _link = visitInvite("company");
+    using _phone = vi.spyOn(navigator, "userAgent", "get").mockReturnValue("iPhone");
+    using host = inviteHost();
+    const router = inviteRouter();
+    await using screen = await render(<RouterProvider router={router} />, { router: false });
+    host.app.resolve(Response.json({ appScheme: "kin", companyName: "North Mill" }));
+    await expect.element(screen.getByText("Join your team")).toBeVisible();
+    await expect.element(screen.getByText("North Mill")).toBeVisible();
+    expect(host.requests.mock.calls.map(([url]) => url)).not.toContain(
+      KIN_INVITE_BROWSER_ACCEPT_ROUTE,
+    );
   });
 
   it("on a phone, says only one moment while it asks the host about the app, and joins nothing", async () => {

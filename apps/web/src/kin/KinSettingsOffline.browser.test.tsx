@@ -54,6 +54,8 @@ import { KIN_SECTIONS_PAGE } from "@t3tools/client-runtime/kin/kinShell";
 
 import { render } from "../../test/render";
 import { SidebarProvider } from "../components/ui/sidebar";
+import { AppAtomRegistryProvider } from "../rpc/atomRegistry";
+import { setKinDeveloperOn } from "./kinDeveloperState";
 import { KinSettingsModalHost } from "./settings/KinSettingsModalFrame";
 
 describe("Kin's Settings while its host is offline", () => {
@@ -79,5 +81,38 @@ describe("Kin's Settings while its host is offline", () => {
       { router: "/kin?settings=sections" },
     );
     await expect.element(page.getByText(mFallback(KIN_SECTIONS_PAGE.intro))).toBeVisible();
+  });
+});
+
+describe("This computer in Kin's Settings", () => {
+  const open = async () => {
+    const screen = await render(
+      <AppAtomRegistryProvider>
+        <SidebarProvider>
+          <KinSettingsModalHost />
+        </SidebarProvider>
+      </AppAtomRegistryProvider>,
+      { router: "/kin?settings=profile" },
+    );
+    await userEvent.click(page.getByRole("button", { name: "This computer" }));
+    await expect.element(page.getByRole("link", { name: "AI accounts" })).toBeVisible();
+    return screen;
+  };
+  const developerPages = ["Keyboard shortcuts", "Environments", "All app settings"];
+
+  it("keeps pages only a developer reads out of the list", async () => {
+    setKinDeveloperOn(false);
+    await using _screen = await open();
+    for (const name of developerPages)
+      expect(page.getByRole("link", { name }).elements()).toHaveLength(0);
+    await expect.element(page.getByRole("link", { name: "Maintenance" })).toBeVisible();
+  });
+
+  it("lists them once Developer mode is on", async () => {
+    setKinDeveloperOn(true);
+    await using _screen = await open();
+    for (const name of developerPages)
+      await expect.element(page.getByRole("link", { name })).toBeVisible();
+    setKinDeveloperOn(false);
   });
 });

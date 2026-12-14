@@ -290,10 +290,11 @@ it.effect(
           ok: false,
           text: REFUSAL_WORDS.ownerOnly,
         });
-        assert.deepStrictEqual(yield* askList(yield* says(owner, ask)), {
-          ok: false,
-          text: SHARED_REFUSAL,
-        });
+        for (const speaker of [owner, teammate])
+          assert.deepStrictEqual(yield* askList(yield* says(speaker, ask)), {
+            ok: false,
+            text: SHARED_REFUSAL,
+          });
         const request = yield* chats.send(owner, {
           chatId: ownerChat,
           body: ask,

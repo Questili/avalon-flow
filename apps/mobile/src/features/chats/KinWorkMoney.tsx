@@ -700,11 +700,12 @@ function MoneyReadyBody(
   },
 ) {
   const navigation = useNavigation();
+  const m = useMessages();
   const { target, ownerLevel, scope, parts, view } = props;
   const agent = useKinAskAgent(target);
   const canAddLead =
     useAtomValue(kinClient.leadCreate.permissionAtom(target.environmentId)) && ownerLevel;
-  const scopeNote = kinScopeNote("money", scope);
+  const scopeNote = kinScopeNote("money", scope, m);
   // Before anything is tracked, one sentence says what Money will show; the bank leads the way in.
   const first =
     props.inline || !view.empty || !scope.all ? null : agent !== null ? null : canAddLead ? (
@@ -732,7 +733,7 @@ function MoneyReadyBody(
       {view.empty && (props.inline?.showEmpty ?? true) ? (
         <EmptyState
           variant="plain"
-          {...(kinNothingShown("money", scope) ?? KIN_MONEY.none)}
+          {...(kinNothingShown("money", scope, m) ?? KIN_MONEY.none)}
           {...(first === null ? {} : { action: first })}
         />
       ) : null}

@@ -8542,7 +8542,7 @@
   "c78f941fb7ddf58d": "Whoever runs your team's Avalon Flow removed your access or signed this phone out. Ask them for a new join link: opening it brings you back with your chats and tasks.",
   "a99a18b3c434a921": "Whoever runs your team's Avalon Flow removed your access or signed this browser out. Ask them for a new join link: opening it brings you back with your chats and tasks.",
   "7b7b7987fa461b91": "Limits are switched off on Avalon Flow's computer.",
-  "71ee2239a2ea8eb0": "Turn them on in that computer's settings file.",
+  "b679486bad73767b": "To turn them on, ask whoever set up Avalon Flow's computer.",
   "67d60b5a28d6623a": "New list",
   "bd00c756e373fda6": "Keep track of anything with a name and a few details. It shows here under Lists, and agents can add to it.",
   "bb3fb21e1082762a": "Create list",
@@ -16042,6 +16042,22 @@
   "f5162206cf49628e": "This export is too large for one file; ask whoever runs the host for a backup.",
   "8244f511b0fb6130": "One zip of your clients, contacts, projects, lists, docs and files, your team, and the chats you can read.",
   "eec88ac1d53a06af": "It's not a full backup: import brings back clients, contacts, projects and entries. Keys, sign-ins and bank details never leave.",
+  "631ee75d005b9f39": [["names"], " signed in"],
+  "9ae4000ba3327b70": "Only figures shared with the team.",
+  "4e915f07f7dc803c": [
+    "Only figures shared with the team, and money filed under ",
+    ["projects"],
+    "."
+  ],
+  "1123b8fd42e6a61f": ["Only money filed under ", ["projects"], "."],
+  "0eea9719fe9b2c5f": "Nothing shared with you",
+  "2a148ee9e40bf4c6": "The owner or a co-owner shares invoices, payments and expenses with the team. None are shared yet.",
+  "8df3ec986228741b": [
+    "The owner or a co-owner shares figures with the team, and money filed under ",
+    ["projects"],
+    " shows here. There is none yet."
+  ],
+  "fbe236c89d9bafd3": ["Money filed under ", ["projects"], " shows here. There is none yet."],
   "0ad9235df250bfc5": "Made by a workflow",
   "01668d2f3d2961e4": ["Made by the workflow ", ["name"]]
 }
