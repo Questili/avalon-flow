@@ -6030,6 +6030,99 @@ describe("a Space opens a place as the app's own screen does", () => {
   });
 
   it.effect(
+    "lists only team Spaces with a readable visible part and restores pins after a grant",
+    () =>
+      Effect.gen(function* () {
+        const { lead } = yield* seedLead;
+        const sql = yield* SqlClient.SqlClient;
+        const bank = "team-bankandledgers01";
+        const mixed = "team-mixedactivities1";
+        const privateId = "mine-privateledgers01";
+        const ledger = { id: "ledger", type: "slot", slot: "moneyLedgers" };
+        const tasks = { id: "tasks", type: "slot", slot: "taskQueue" };
+        const sales = {
+          id: "sales",
+          type: "figure",
+          source: { list: "deals" },
+          agg: { op: "count" },
+        };
+        const save = (space: string, name: string, blocks: unknown[], person = "") =>
+          sql`INSERT INTO kin_space_shapes (org_id, space_id, person_id, rev, body_json, set_by, via, set_at)
+          VALUES (${orgId}, ${space}, ${person}, 1, ${JSON.stringify({
+            version: 1,
+            name,
+            composed: true,
+            pages: [{ id: "home", blocks }],
+          })}, 'person:rhea', 'rpc', 1)`;
+        yield* save(bank, "Bank and ledgers", [
+          { type: "slot", id: "bank", slot: "moneyBank" },
+          ledger,
+          { type: "container", id: "other", direction: "row", hidden: true, blocks: [tasks] },
+        ]);
+        const clients = { ...sales, id: "customers", source: { list: "clients" } };
+        yield* save(mixed, "Daily work", [sales, clients, tasks]);
+        const reports = "team-salesreports0001";
+        yield* save(reports, "Sales reports", [sales]);
+        yield* save(privateId, "My ledger", [ledger], "dev");
+        const tabs = ["space:" + bank, "tasks", "space:" + mixed];
+        yield* KinSpaces.setBar(who("rhea"), { orgId, scope: "team", rev: 0, tabs });
+        yield* KinSpaces.setBar(who("mira"), { orgId, scope: "personal", rev: 0, tabs });
+        for (const name of ["dev", "zoya", "mira", "meera", "rhea"]) {
+          const money = !["dev", "zoya"].includes(name);
+          const { spaces, bar } = yield* KinSpaces.list(who(name), orgId);
+          const ids = spaces.map((one) => one.id);
+          assert.strictEqual(ids.includes(bank), money, name);
+          assert.strictEqual(ids.includes("money"), money, name);
+          assert.strictEqual(ids.includes("clients"), name !== "dev", name);
+          assert.strictEqual(ids.includes(privateId), name === "dev", name);
+          assert.include(ids, mixed, name);
+          assert.strictEqual(ids.includes(reports), name !== "dev", name);
+          assert.deepStrictEqual(bar.team.tabs, money ? tabs : tabs.slice(1), name);
+          const catalogue = yield* KinSpaces.catalogue(who(name), orgId);
+          assert.strictEqual(
+            catalogue.spaces.some((one) => one.id === bank),
+            money,
+            name,
+          );
+        }
+        yield* lead;
+        assert.include(yield* listedIds("dev"), bank);
+        assert.notInclude(yield* listedIds("dev"), reports);
+        assert.notInclude(yield* listedIds("dev"), "prospects");
+        for (const grant of [0, 1]) {
+          yield* sql`UPDATE kin_people SET sees_money = ${grant} WHERE person_id = 'mira'`;
+          const { bar } = yield* KinSpaces.list(who("mira"), orgId);
+          assert.deepStrictEqual(bar.personal, { rev: 1, tabs: grant ? tabs : tabs.slice(1) });
+        }
+      }).pipe(Effect.provide(layer)),
+  );
+
+  it.effect("refuses links to a restricted team Space without naming its contents", () =>
+    Effect.gen(function* () {
+      yield* seed;
+      const sql = yield* SqlClient.SqlClient;
+      const space = "team-bankandledgers01";
+      yield* sql`INSERT INTO kin_space_shapes (org_id, space_id, person_id, rev, body_json, set_by, via, set_at)
+        VALUES (${orgId}, ${space}, '', 1, '{"version":1,"name":"Bank and ledgers","composed":true,"pages":[{"id":"home","blocks":[{"type":"slot","slot":"moneyBank","id":"bank"}]}]}', 'person:rhea','rpc',1)`;
+      for (const name of ["zoya", "mira"]) {
+        const failure = yield* Effect.flip(
+          KinSpaces.subscribe(who(name), { orgId, space, homeOnly: true }).pipe(Stream.runHead),
+        );
+        assert.strictEqual(isChatError(failure) && failure.message, "There is no such space.");
+      }
+      for (const name of ["rhea", "meera"]) assert.include(yield* listedIds(name), space);
+      for (const id of ["money", "clients", "prospects"]) {
+        const failure = yield* Effect.flip(
+          KinSpaces.subscribe(who("dev"), { orgId, space: id, homeOnly: true }).pipe(
+            Stream.runHead,
+          ),
+        );
+        assert.strictEqual(isChatError(failure) && failure.message, "There is no such space.");
+      }
+    }).pipe(Effect.provide(layer)),
+  );
+
+  it.effect(
     "Money and its invoices open to a project lead with only their projects' invoices, never to a teammate with neither",
     () =>
       Effect.gen(function* () {

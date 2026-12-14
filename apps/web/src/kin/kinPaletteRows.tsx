@@ -3,6 +3,7 @@ import { kinChatListRows } from "@t3tools/client-runtime/kin/kinChatListRows";
 import { type KinInboxState, selectKinInboxView } from "@t3tools/client-runtime/kin/kinInboxModel";
 import {
   kinPlaceSpace,
+  kinSpaceDestinations,
   kinSpaceFolded,
   kinSpaceName,
   kinPrimarySpace,
@@ -134,23 +135,23 @@ export function useKinPlaceRows(): ReadonlyArray<CommandPaletteActionItem> {
   const me = useKinAccessMeAt(target?.environmentId ?? null);
   const seesClients = ownerLevel || kinSeesClients(me);
   // Every space they can open, docked or not: an undocked Prospects is still where deals live.
-  const spaces =
-    Option.getOrNull(
-      AsyncResult.value(
-        useAtomValue(
-          target === null
-            ? noSpacesAtom
-            : kinClient.spacesList({
-                environmentId: target.environmentId,
-                input: { orgId: target.orgId },
-              }),
-        ),
+  const directory = Option.getOrNull(
+    AsyncResult.value(
+      useAtomValue(
+        target === null
+          ? noSpacesAtom
+          : kinClient.spacesList({
+              environmentId: target.environmentId,
+              input: { orgId: target.orgId },
+            }),
       ),
-    )?.spaces ?? [];
+    ),
+  );
+  const spaces = directory?.spaces ?? [];
   const shell = useKinShell(target?.environmentId ?? null);
   const m = useMessages();
   const named = (text: string) => kinSectionNamed(shell, text);
-  const destinations = shown?.destinations ?? [];
+  const destinations = kinSpaceDestinations(shown?.destinations ?? [], directory, seesClients);
   const reachesLists = useKinListsReach(
     destinations.length === 0 ? null : target,
     destinations.includes("money"),

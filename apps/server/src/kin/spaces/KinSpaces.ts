@@ -1112,7 +1112,7 @@ const homeOpenTo = Effect.fn("KinSpaces.homeOpenTo")(function* (
     if (details?.type === "record" && isSpaceRegister(details.list))
       return (yield* registerFields(orgId, viewer, details.list)) !== null;
     if (details?.type === "record") kind = details.list === "invoices" ? "money" : details.list;
-    else if (kinSpaceListsRead(starter).includes("clients")) kind = "clients";
+    else if (!starter.composed && kinSpaceListsRead(starter).includes("clients")) kind = "clients";
   }
   if (kind === "projects") return (yield* workFields(orgId, viewer, "projects")) !== null;
   if (kind !== "clients" && kind !== "money") return true;
@@ -1881,8 +1881,8 @@ export const history = Effect.fn("KinSpaces.historyPage")(function* (
 ) {
   const person = yield* personIn(people, input.orgId);
   const viewer = yield* viewerFor(people, input.orgId);
-  if (!(yield* homeOpenTo(input.orgId, viewer, input.space))) return yield* unknownSpace;
-  yield* current(input.orgId, input.space, person.personId);
+  const held = yield* current(input.orgId, input.space, person.personId);
+  if (!(yield* spaceOpenTo(person, viewer, held))) return yield* unknownSpace;
   return yield* historyOf(input.orgId, input.space, person.personId, input.before);
 }, settled);
 
@@ -2241,6 +2241,50 @@ function visibleRegisterBody(body: KinSpaceBody, lists: ReadonlyArray<LoadedList
   });
 }
 
+const fullClients = Effect.fn("KinSpaces.fullClients")(function* (
+  orgId: KinOrgId,
+  viewer: KinViewer,
+) {
+  if (!(yield* sectionOnFor(orgId, "clients"))) return false;
+  if (viewer._tag === "ownerLevel") return true;
+  for (const reader of viewer.people) {
+    if (!(yield* placesOf(orgId, reader)).clients) return false;
+  }
+  return viewer.people.length > 0;
+});
+
+// A record page needs a key from elsewhere. It cannot make an otherwise blank home usable.
+const spaceOpenTo = Effect.fn("KinSpaces.spaceOpenTo")(function* (
+  person: PersonIdentity,
+  viewer: KinViewer,
+  {
+    space,
+    body,
+    custom,
+  }: { space: string; body: KinSpaceBody; custom: readonly KinSpaceCustomField[] },
+) {
+  const { orgId } = person;
+  if (!(yield* homeOpenTo(orgId, viewer, space))) return false;
+  if (!space.startsWith("team-") || (viewer._tag === "ownerLevel" && !viewer.keyed)) return true;
+  const layout = composeHome(space, body);
+  const home = projectBlocks(
+    { ...layout, pages: layout.pages.filter((page) => !page.param) },
+    (block) => (block.hidden ? undefined : block),
+  );
+  const slots = nativeSlots(home);
+  if (slots.length && (yield* allowedSlots(orgId, viewer, slots)).size) return true;
+  const data = projectSlots(home, new Set());
+  const sources = kinSpaceListsRead(data);
+  if (!sources.length) return false;
+  const { lists } = yield* readListFields(person, orgId, sources, viewer, {}, custom);
+  const readable = new Map(lists.map((list) => [list.list, list]));
+  return kinSpaceBlocks(visibleRegisterBody(data, lists)).some((block) => {
+    if ("source" in block) return readable.has(block.source.list);
+    if (block.type === "actions") return block.items.some((item) => readable.get(item.list)?.add);
+    return false;
+  });
+});
+
 /** Full view build including whether any counted row is confidential across all pages. */
 export const viewWithMeta = Effect.fn("KinSpaces.viewWithMeta")(function* (
   people: ReadonlyArray<PersonIdentity>,
@@ -2258,7 +2302,9 @@ export const viewWithMeta = Effect.fn("KinSpaces.viewWithMeta")(function* (
   if (authoring?.team && now$.archived && !(yield* ownerLevel(orgId, person.personId)))
     return yield* unknownSpace;
   const { body, rev, from, bodyHash } = now$;
-  if (!(yield* homeOpenTo(orgId, viewer, input.space))) return yield* unknownSpace;
+  if (!(yield* spaceOpenTo(person, viewer, now$))) return yield* unknownSpace;
+  if (input.homeOnly && input.space === "prospects" && !(yield* fullClients(orgId, viewer)))
+    return yield* unknownSpace;
   const openedPage =
     input.openPage !== undefined && input.openKey !== undefined
       ? body.pages.find((page) => page.id === input.openPage && page.param === "key")
@@ -2540,10 +2586,10 @@ export const rows = Effect.fn("KinSpaces.rows")(function* (
   const { orgId } = input;
   const person = yield* personIn(people, orgId);
   const viewer = yield* viewerFor(people, orgId);
-  if (!(yield* homeOpenTo(orgId, viewer, input.space))) return yield* unknownSpace;
+  const now$ = yield* current(orgId, input.space, person.personId);
+  if (!(yield* spaceOpenTo(person, viewer, now$))) return yield* unknownSpace;
   const offset = yield* offsetOf(input.cursor);
   const limit = Math.max(1, Math.min(input.limit ?? SPACE_LIST_PAGE, KIN_RECORDS_PAGE_CAP));
-  const now$ = yield* current(orgId, input.space, person.personId);
   const block = walkOf(now$).byId.get(input.part);
   if (block === undefined || !("source" in block))
     return yield* invalid(`There is no data part ${input.part} in this space.`);
@@ -2679,7 +2725,7 @@ export const partRows = Effect.fn("KinSpaces.partRows")(function* (
   const { orgId } = input;
   const person = yield* personIn(people, orgId);
   const now$ = yield* current(orgId, input.space, person.personId);
-  if (!(yield* homeOpenTo(orgId, viewer, input.space))) return yield* unknownSpace;
+  if (!(yield* spaceOpenTo(person, viewer, now$))) return yield* unknownSpace;
   const block = walkOf(now$).byId.get(input.part);
   if (block === undefined || !("source" in block)) return null;
   const { lists, cache, me, now, zone } = yield* readLists(
@@ -2779,46 +2825,12 @@ const listedSpaces = Effect.fn("KinSpaces.listedSpaces")(function* (
         AND p.status = 'active' AND r.status = 'review' GROUP BY p.space_id`;
     for (const { space, n } of pending) needsYou.set(space, n);
   }
-  const clientsOn = yield* sectionOnFor(orgId, "clients");
-  let clientsAllowed = clientsOn;
-  if (viewer._tag === "people") {
-    if (!viewer.people.length) clientsAllowed = false;
-    for (const reader of viewer.people) {
-      if (!clientsAllowed) break;
-      clientsAllowed = (yield* placesOf(orgId, reader)).clients;
-    }
-  }
-  // Clients' own gate: a project lead reaches their clients' names without the switch.
-  const clientsReach = yield* homeOpenTo(orgId, viewer, "clients");
+  const clientsAllowed = yield* fullClients(orgId, viewer);
   for (const id of yield* spaceIds(orgId, person.personId)) {
-    if (id === "projects" && !(yield* workFields(orgId, viewer, "projects"))) continue;
-    if (id === "money" && !(yield* homeOpenTo(orgId, viewer, "money"))) continue;
-    if (id === "clients" && !clientsReach) continue;
+    if (id === "prospects" && !clientsAllowed) continue;
     const found = yield* current(orgId, id, person.personId).pipe(Effect.option);
     if (Option.isNone(found) || (options.all && found.value.archived)) continue;
-    const teamCopy = id.startsWith("team-") && found.value.teamRev > 0;
-    if (teamCopy) {
-      if (!(yield* homeOpenTo(orgId, viewer, id))) continue;
-      const lists = kinSpaceListsRead(found.value.body);
-      // A copy of Money stays with Money, as the built-in one does when Invoices is off.
-      if (kinSpaceHomeDefaults(id, found.value.body).kind === "money") {
-        if (!(yield* homeOpenTo(orgId, viewer, "money"))) continue;
-      } else if (lists.includes("invoices") && !(yield* workFields(orgId, viewer, "invoices")))
-        continue;
-      if (lists.includes("projects") && !(yield* workFields(orgId, viewer, "projects"))) continue;
-    }
-    // Prospects, changed or not, follows the copies' rule rather than staying an empty shell.
-    if (teamCopy || id === "prospects") {
-      const lists = kinSpaceListsRead(found.value.body);
-      if (lists.includes("deals") && !clientsAllowed) continue;
-      if (lists.includes("clients") && !clientsReach) continue;
-      if (
-        lists.includes("deals") &&
-        !lists.includes("clients") &&
-        !(yield* sectionOnFor(orgId, "deals"))
-      )
-        continue;
-    }
+    if (!(yield* spaceOpenTo(person, viewer, found.value))) continue;
     const waiting = yield* starterWaits(people, orgId, id, found.value.rev);
     if (waiting && options.all !== true) continue;
     const { body, effective, custom, archived } = found.value;
