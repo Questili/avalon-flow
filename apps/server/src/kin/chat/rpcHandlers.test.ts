@@ -155,6 +155,43 @@ const serveRaw = (
     return yield* RpcClient.make(rawGroup).pipe(Effect.provide(transport));
   });
 
+it.effect("the directory shows members the public company name after each save", () =>
+  Effect.gen(function* () {
+    const { person, repo, direct } = yield* seed;
+    const { orgId } = person;
+    const personId = KinPersonId.make("reader");
+    const sessionId = AuthSessionId.make("reader-session");
+    yield* repo.insertPerson({
+      orgId,
+      personId,
+      handle: "reader",
+      displayName: "Reader",
+      githubLogin: null,
+      createdAt: direct.createdAt,
+    });
+    const sql = yield* SqlClient.SqlClient;
+    yield* sql`INSERT INTO kin_session_bindings (session_id, org_id, person_id, bound_at)
+      VALUES (${sessionId}, ${orgId}, ${personId}, 0)`;
+    const owner = yield* makeKinHandlers(session);
+    const member = yield* makeKinHandlers({ ...session, sessionId, scopes: [AuthKinChatScope] });
+    const directory = member["kin.orgs.list"]();
+    assert.strictEqual((yield* directory).orgs[0]?.name, "Avalon Flow");
+    const saved = yield* owner["kin.work.setCompanyProfile"]({
+      orgId,
+      rev: 0,
+      legalName: "North Mill Ltd",
+      address: "Private address",
+    });
+    assert.isTrue(yield* Effect.isFailure(member["kin.work.companyProfile"]({ orgId })));
+    const listed = yield* directory;
+    assert.strictEqual(listed.orgs[0]?.name, "North Mill Ltd");
+    assert.notInclude(JSON.stringify(listed), "Private address");
+    yield* owner["kin.work.setCompanyProfile"]({ orgId, rev: saved.rev, tradeName: "Mill" });
+    assert.strictEqual((yield* directory).orgs[0]?.name, "Mill");
+    assert.strictEqual((yield* owner["kin.orgs.list"]()).orgs[0]?.name, "Mill");
+  }).pipe(Effect.provide(root.pipe(Layer.provideMerge(makeMigratedSqliteLayer())))),
+);
+
 it.effect("serves revision-checked company settings only to the owner level", () =>
   Effect.gen(function* () {
     const getTag = "kin.companySettings.get";
