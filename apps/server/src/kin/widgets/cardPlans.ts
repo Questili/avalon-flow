@@ -721,6 +721,23 @@ export const sealPlans = Effect.fn("KinCardPlans.seal")(function* (input: {
       ON CONFLICT (org_id, widget_id, option_id) DO NOTHING`;
 });
 
+// A newer request supersedes every older one, even if the newer card was declined or dismissed.
+export const archiveCards = Effect.fn("KinCardPlans.archiveCards")(function* (
+  orgId: KinOrgId,
+  chatId: string,
+  space: string,
+) {
+  const sql = yield* SqlClient.SqlClient;
+  return yield* sql<{
+    id: KinWidgetId;
+    closed: number;
+  }>`SELECT p.widget_id AS id,w.closed_at IS NOT NULL AS closed
+    FROM kin_card_plans p JOIN kin_widgets w USING(org_id,chat_id,widget_id)
+    JOIN kin_messages m ON m.org_id=w.org_id AND m.chat_id=w.chat_id AND m.message_id=w.message_id
+    WHERE p.org_id=${orgId} AND p.chat_id=${chatId} AND json_extract(p.plan_json,'$.kind')='space_archive'
+      AND json_extract(p.plan_json,'$.space')=${space} ORDER BY m.seq DESC`;
+});
+
 /** The plan an option runs, and the message of the tap that ran it; undefined for a plain option. */
 export const planFor = Effect.fn("KinCardPlans.planFor")(function* (input: {
   readonly orgId: KinOrgId;

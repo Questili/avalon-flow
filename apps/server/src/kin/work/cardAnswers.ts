@@ -36,7 +36,7 @@ import { answerReceiptCard } from "../gendocs/receiptProposals.ts";
 import { receiptDocument } from "../gendocs/receipts.ts";
 import { answerCurrencyCard } from "./statements/statementReview.ts";
 import * as CardActions from "../widgets/cardActions.ts";
-import { isFactCard, isQuiet } from "../widgets/cardPlans.ts";
+import { archiveCards, isFactCard, isQuiet } from "../widgets/cardPlans.ts";
 import { KinRecords } from "./KinRecords.ts";
 import { answerUnconfirmed } from "./unconfirmedFacts.ts";
 import { iso } from "../dayText.ts";
@@ -64,7 +64,9 @@ export const answerChoice = Effect.fn("KinCardAnswers.answer")(function* (
       reason: "not_allowed",
       message: "You can’t archive this Space now.",
     });
-    const fresh = yield* KinSpaces.retirement(person, space).pipe(
+    const [latest] = yield* archiveCards(orgId, input.widget.chatId, space);
+    if (latest?.id !== input.widget.widgetId) return yield* unavailable;
+    const { snapshot: fresh } = yield* KinSpaces.retirement(person, space).pipe(
       Effect.mapError(() => unavailable),
     );
     const stale = {
@@ -95,7 +97,7 @@ export const answerChoice = Effect.fn("KinCardAnswers.answer")(function* (
     return result.ok
       ? {
           title: "Space archived",
-          text: `Restore “${shown.name}” from Spaces → Archived. Its workflows stay paused until you turn them on.`,
+          text: `Restore “${shown.name}” from Spaces → Archived.`,
         }
       : stale;
   }

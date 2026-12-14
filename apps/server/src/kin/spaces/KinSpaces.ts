@@ -1285,7 +1285,28 @@ export const retirement = Effect.fn("KinSpaces.retirement")(function* (
         name: def.name,
       })),
   );
-  return { space, personId, rev: now.rev, name: now.body.name, archived: now.archived, workflows };
+  const mine = rows.filter((row) => row.status === "paused" && row.person_id === personId);
+  const canResume =
+    now.archived &&
+    Option.isSome(
+      yield* Effect.findFirst(mine, (row) =>
+        Effect.gen(function* () {
+          yield* Processes.authorize({ orgId, personId, agentId: row.agent_id });
+          return !(yield* Processes.hasArchivedList(orgId, yield* Processes.decode(row.body)));
+        }).pipe(Effect.catchTags({ KinChatError: () => Effect.succeed(false) })),
+      ),
+    );
+  return {
+    canResume,
+    snapshot: {
+      space,
+      personId,
+      rev: now.rev,
+      name: now.body.name,
+      archived: now.archived,
+      workflows,
+    },
+  };
 }, settled);
 
 /**

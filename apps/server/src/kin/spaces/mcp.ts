@@ -1,5 +1,5 @@
 import { askOwner } from "../work/leadMoney.ts";
-import { sealPlans } from "../widgets/cardPlans.ts";
+import { archiveCards, sealPlans } from "../widgets/cardPlans.ts";
 import {
   KinChatError,
   KinChatId,
@@ -358,7 +358,7 @@ const runShape = Effect.fnUntraced(function* (lead: Lead, input: typeof SpaceSha
     if (!chief) return yield* chiefOnly;
     if (Object.keys(input).some((key) => key !== "archive" && key !== "space"))
       return yield* invalid("Send only space and archive.");
-    const snapshot = yield* KinSpaces.retirement(person, input.space);
+    const { snapshot, canResume } = yield* KinSpaces.retirement(person, input.space);
     const { space, rev, name, archived, workflows } = snapshot;
     if (archived === input.archive)
       return yield* invalid(
@@ -388,34 +388,50 @@ const runShape = Effect.fnUntraced(function* (lead: Lead, input: typeof SpaceSha
         {},
       );
       if (!result.ok) return result;
-      const receipt = `Restored “${name}”. Its workflows stay paused until you turn them on in Workflows.`;
+      const receipt =
+        `Restored “${name}”.` +
+        (canResume ? " Your workflows stay paused until you turn them on in Workflows." : "");
       return { ...empty, rev: result.rev, receipt, outline: receipt };
     }
     const chat = yield* turnChat(lead);
     if (!chat) return yield* chiefOnly;
-    const now = yield* Clock.currentTimeMillis;
-    const widgetId = yield* askOwner(
-      lead,
-      {
-        chatId: chat.chatId,
-        clientMessageId: `archive:${lead.wakeupId}:${space}:${rev}`,
-        question: `Archive “${name}”${space.startsWith("team-") ? " for everyone" : ""}?`,
-        detail: [
-          workflows.length ? "These workflows will pause:" : "No workflows will pause.",
-          ...workflows.map((one) => "• " + one.name),
-          "Records stay. Restore from Spaces → Archived.",
-        ].join("\n"),
-        yes: "Archive space",
-        no: "Keep space",
-      },
-      (id) =>
-        sealPlans({
-          orgId,
-          chatId: KinChatId.make(chat.chatId),
-          widgetId: KinWidgetId.make(id),
-          now,
-          plans: [{ optionId: "option-1", plan: { kind: "space_archive", ...snapshot } }],
-        }),
+    const sql = yield* SqlClient.SqlClient;
+    const widgetId = yield* sql.withTransaction(
+      Effect.gen(function* () {
+        const now = yield* Clock.currentTimeMillis;
+        const posted = yield* askOwner(
+          lead,
+          {
+            chatId: chat.chatId,
+            clientMessageId: `archive:${lead.wakeupId}:${space}:${rev}`,
+            question: `Archive “${name}”${space.startsWith("team-") ? " for everyone" : ""}?`,
+            detail: [
+              workflows.length ? "These workflows will pause:" : "No workflows will pause.",
+              ...workflows.map((one) => "• " + one.name),
+              "Records stay. Restore from Spaces → Archived.",
+            ].join("\n"),
+            yes: "Archive space",
+            no: "Keep space",
+          },
+          (id) =>
+            sealPlans({
+              orgId,
+              chatId: KinChatId.make(chat.chatId),
+              widgetId: KinWidgetId.make(id),
+              now,
+              plans: [{ optionId: "option-1", plan: { kind: "space_archive", ...snapshot } }],
+            }),
+        );
+        const [latest, ...older] = yield* archiveCards(orgId, chat.chatId, space);
+        if (!latest || latest.id !== posted || latest.closed)
+          return yield* invalid("This archive request is closed.");
+        yield* (yield* KinLevelGate).closeReplaced(
+          lead,
+          older.filter((card) => !card.closed).map((card) => card.id),
+          latest.id,
+        );
+        return posted;
+      }),
     );
     const receipt = `Waiting for your tap to archive “${name}”. You can restore it from Spaces → Archived.`;
     return { ...empty, widgetId, receipt, outline: receipt };
