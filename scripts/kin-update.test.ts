@@ -174,6 +174,10 @@ printf 'KIN_BUILD_COMMIT=${"b".repeat(40)}\\0' >"$PROC_DIR/123/environ"
     const healthy = JSON.parse(out[0]!);
     const signedOut = JSON.parse(out[2]!);
     const failed = JSON.parse(out[4]!);
+    expect(failed.commit.value).toBe("b".repeat(40));
+    expect(failed.migrations.value).toBe("80/K0");
+    expect(failed.backup.value).toBe("3333 min old");
+    expect(failed.disk.value).toBe("0 MiB free");
     for (const name of checks) {
       expect(healthy[name].ok).toBe(true);
       expect(signedOut[name].ok).toBe(name !== "account");
@@ -878,6 +882,81 @@ env -i HOME="$HOME" PATH="$HOME/stubs:$PATH" LC_ALL=C bash --noprofile --norc -l
 tail -n1 "$HOME/calls"`);
     expect(out, said).toEqual([
       `systemctl --user restart kin-server XDG_RUNTIME_DIR=/run/user/${process.getuid?.()}`,
+    ]);
+  });
+});
+
+describe("kin fleet-health.sh", () => {
+  it("compares commits locally and isolates bad SSH sessions without printing remote text", () => {
+    const { out, said } = onFakeHost(`
+set -e
+unset -f git
+cd "$HOME"
+git init -q
+git config user.name test
+git config user.email test@example.invalid
+git commit -qm first --allow-empty
+export FIRST=$(git rev-parse HEAD)
+git commit -qm second --allow-empty
+export LAST=$(git rev-parse HEAD)
+mkdir bin
+export PATH="$HOME/bin:$PATH"
+mkfifo rendezvous hang
+cat >bin/ssh <<'SSH'
+#!/usr/bin/env bash
+echo private-stderr >&2
+[[ "$*" = *"-l kin -- "* ]] || exit 255
+target="\${!#}"
+[[ "$target" = '~/t3code/ops/kin/host/health.sh --json' ]] || exit 255
+sha=$LAST
+service=true
+case " $* " in
+  *" slow.invalid "*) exec cat "$HOME/hang" ;;
+  *" down.invalid "*) exit 255 ;;
+  *" broken.invalid "*) echo private-banner; exit 0 ;;
+  *" incomplete.invalid "*) echo '{}'; exit 0 ;;
+  *" old.invalid "*) read -r sha <"$HOME/rendezvous" ;;
+  *" failed.invalid "*) echo "$FIRST" >"$HOME/rendezvous"; service=false ;;
+esac
+cat <<JSON
+{"service":{"ok":$service,"detail":"private-service"},"port":{"ok":true,"detail":"private-port"},
+ "commit":{"ok":true,"detail":"$sha"},"migrations":{"ok":true,"detail":"80/K148"},
+ "sandbox":{"ok":true,"detail":"private-name"},"account":{"ok":$service,"detail":"private-account"},
+ "backup":{"ok":true,"detail":"60 min old"},"disk":{"ok":true,"detail":"2048 MiB free"}}
+JSON
+[ "$service" = true ]
+SSH
+chmod +x bin/ssh
+fleet="$(dirname "$SCRIPT")/fleet-health.sh"
+echo "ready kin@ready.invalid" >hosts
+echo "$LAST $FIRST"
+"$fleet" hosts HEAD
+cat >hosts <<'HOSTS'
+# No real hosts
+slow slow.invalid
+old old.invalid
+down down.invalid
+broken broken.invalid
+incomplete incomplete.invalid
+failed failed.invalid
+HOSTS
+"$fleet" hosts HEAD --timeout 1 || echo "status $?"
+echo "bad root@private-target" >hosts
+"$fleet" hosts HEAD || echo "status $?"
+`);
+    expect(said + out.join(" ")).not.toMatch(/private|\.invalid/);
+    const [last, first] = out[0]!.split(" ");
+    const fields = "migrations=80/K148 backup=60min disk=2048MiB";
+    expect(out.slice(1), said).toEqual([
+      `ready reachable commit=${last} behind=0 ${fields} AI=signed-in OK`,
+      "slow unreachable FAIL: timed out",
+      `old reachable commit=${first} behind=1 ${fields} AI=signed-in OK`,
+      "down unreachable FAIL: SSH failed",
+      "broken reachable FAIL: invalid health report",
+      "incomplete reachable FAIL: invalid health report",
+      `failed reachable commit=${last} behind=0 ${fields} AI=sign-in-needed FAIL: service is not stable`,
+      "status 1",
+      "status 2",
     ]);
   });
 });

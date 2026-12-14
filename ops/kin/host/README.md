@@ -36,6 +36,8 @@ export XDG_RUNTIME_DIR=/run/user/$(id -u)
 
 On a fresh Ubuntu 24.04 host (amd64 or arm64), use the SHA that passed the [release check](../../../docs/operations/kin-release.md). Copy that release’s `ops/kin/host/install.sh` to `/root/install.sh` as a root-owned file, mode 0700. Never run a root step from a checkout another user can write, including `~kin/t3code`.
 
+Allow outbound access to nodejs.org, mise.run, vite.plus, claude.ai, npm and GitHub. A clean install took about 12 minutes on 2 vCPUs and used 17 GB. Start with at least 40 GB of disk.
+
 Run these commands from an operator shell, replacing `<commit>` with the checked SHA:
 
 ```bash
@@ -53,6 +55,16 @@ sudo -iu kin ./t3code/ops/kin/host/update.sh <commit>   # later releases
 - Owner: sign in under **Settings → Providers**. No credentials go into the install command.
 
 Run health again. Exit 0 means all checks passed. It compares the process commit with the current build, checks both migration heads and the installed sandbox version and port, and requires at least 1 GiB free on the database disk. Backup age includes the latest update snapshot, but a local snapshot never excuses a failed, missing or over-36-hour-old nightly backup. Sign-in checks the two installed CLIs, not plan limits or API availability. JSON has one `{ok, detail}` entry per check.
+
+### Check several hosts
+
+Keep a file outside Git with one `name ssh-target` per line, for example `h01 flow-01`. Use neutral labels, not company or person names. Set up key access and verify each host key as `kin` first. From your local clone:
+
+```bash
+ops/kin/host/fleet-health.sh ~/.config/kin/hosts origin/main
+```
+
+The checks run in parallel as `kin` with a 40-second limit per host (override with `--timeout 60`). Each line shows the running commit, commits missing from the named local revision (`behind`), migrations, backup age, free disk and AI sign-in. Lag alone isn't a failed check. A `?` means unknown. On `FAIL` the command exits nonzero: check SSH for an unreachable host, fetch missing history locally for a comparison failure, or run `~/t3code/ops/kin/host/health.sh` as `kin` there for the next steps. In JSON, failed checks can also include a `value` when the measurement is available.
 
 ### Manual fallback
 

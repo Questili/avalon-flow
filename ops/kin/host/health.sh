@@ -9,7 +9,9 @@ report() {
   local label=OK
   if [ "$2" = false ]; then label=FAIL; failed=1; fi
   if [ "$json" = yes ]; then
-    printf '%s"%s":{"ok":%s,"detail":"%s"}' "$separator" "$1" "$2" "$3"
+    printf '%s"%s":{"ok":%s,"detail":"%s"' "$separator" "$1" "$2" "$3"
+    if [ -n "${4:-}" ]; then printf ',"value":"%s"' "$4"; fi
+    printf '}'
     separator=,
   else
     echo "$label $1: $3"
@@ -45,7 +47,7 @@ health_main() {
   if ! [[ "$sha" =~ ^[0-9a-f]{40}$ ]]; then
     report commit false "cannot verify running build; check kin-server and its KIN_BUILD_COMMIT"
   elif [ "$(readlink "$CURRENT")" != "$BUILDS/$sha" ] || [ ! -f "$CURRENT/apps/server/dist/bin.mjs" ]; then
-    report commit false "$sha running; check kin-current before restarting"
+    report commit false "$sha running; check kin-current before restarting" "$sha"
   else
     report commit true "$sha"
   fi
@@ -54,7 +56,9 @@ health_main() {
   if [[ "$want" =~ ^[1-9][0-9]*" "[1-9][0-9]*$ ]] && [ "$got" = "$want" ]; then
     report migrations true "${got% *}/K${got#* }"
   else
-    report migrations false "cannot confirm both migration heads; check kin-server logs before updating"
+    local heads=""
+    if [[ "$got" =~ ^[0-9]+" "[0-9]+$ ]]; then heads="${got% *}/K${got#* }"; fi
+    report migrations false "cannot confirm both migration heads; check kin-server logs before updating" "$heads"
   fi
   version="$(fence_version "$FENCE_MARKER")"
   if [ ! -e "$FENCE_MARKER" ] && [ ! -d "$AGENT_OPT_DIR" ]; then
@@ -79,7 +83,7 @@ health_main() {
   if [[ "$good" =~ ^[1-9][0-9]{12}$ ]] && [ "$newest" -le "$(date +%s)" ] && [ "$(backups_to_keep)" = "$KEEP_BACKUPS_BACKED_UP" ]; then
     report backup true "$age"
   else
-    report backup false "$age; verify nightly backup.env and run systemctl --user start kin-backup"
+    report backup false "$age; verify nightly backup.env and run systemctl --user start kin-backup" "$age"
   fi
   free="$(disk_of "$(dirname "$DB")" 2>/dev/null)"
   free="${free##* }"
@@ -88,7 +92,8 @@ health_main() {
   elif [ "$free" -ge "$SPACE_HEADROOM" ]; then
     report disk true "$((free / 1048576)) MiB free"
   else
-    report disk false "$((free / 1048576)) MiB free; leave at least 1 GiB on the database volume"
+    free="$((free / 1048576)) MiB free"
+    report disk false "$free; leave at least 1 GiB on the database volume" "$free"
   fi
   if timeout 10 codex login status >/dev/null 2>&1 ||
     timeout 10 claude auth status --json 2>/dev/null |
