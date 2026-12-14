@@ -1,5 +1,6 @@
 // Loaded first: the chat and trigger modules import each other.
 import "../chat/KinChatService.ts";
+import { CodingAgentCall } from "../work/keyCall.ts";
 import { assert, it } from "@effect/vitest";
 import * as NodeServices from "@effect/platform-node/NodeServices";
 import {
@@ -526,6 +527,18 @@ it.effect("space_shape changes only the asker's bar and checks live Space access
     yield* ownChatOf(zoya);
     const act = (space: string, bar: NonNullable<typeof SpaceTools.SpaceShapeInput.Type.bar>) =>
       SpaceTools.shape(scope, decodeShape({ space, bar }));
+    const pin = act(team, "pin");
+    yield* sql`UPDATE kin_chats SET kind='team_group',direct_key=NULL WHERE chat_id='own-chat'`;
+    yield* Effect.flip(pin);
+    yield* sql`UPDATE kin_chats SET kind='direct',direct_key=${directKey(zoya, lead)} WHERE chat_id='own-chat'`;
+    yield* sql`UPDATE kin_events SET tag='deferral.due' WHERE event_id='ask-event'`;
+    yield* Effect.flip(pin);
+    yield* sql`UPDATE kin_events SET tag='chat.message' WHERE event_id='ask-event'`;
+    yield* sql`INSERT INTO kin_wakeup_outside_reads(org_id,wakeup_id,read_at,source) VALUES (${orgId},'wake',0,'mail')`;
+    yield* Effect.flip(pin);
+    yield* sql`DELETE FROM kin_wakeup_outside_reads WHERE wakeup_id='wake'`;
+    yield* Effect.flip(pin.pipe(Effect.provideService(CodingAgentCall, "dev-key")));
+    assert.isNull((yield* bar(zoya)).personal.tabs);
     yield* act(team, "pin");
     assert.deepStrictEqual((yield* bar(zoya)).personal.tabs, ["tasks", "clients", "space:" + team]);
     yield* act(team, "pin");

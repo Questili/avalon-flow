@@ -1438,6 +1438,11 @@ it.effect.each(["enabled", "disabled", "run-now"] as const)(
             assert.include(line ?? "", word);
         }
         assert.match(indexBeforeLookup, /space_shape: .*built-in.*team/);
+        for (const query of ["pin bottom bar", "unpin", "reorder bar"]) {
+          const found = (yield* search(query)).find((tool) => tool.name === "space_shape");
+          assert.include(found?.description ?? "", "bottom bar");
+          assert.include(JSON.stringify(found?.inputSchema), "unpin");
+        }
         const shapeSchema = (yield* search("space_shape")).find(
           (tool) => tool.name === "space_shape",
         );

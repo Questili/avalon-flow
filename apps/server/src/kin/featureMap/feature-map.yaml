@@ -2097,6 +2097,7 @@ features:
     proof: [packages/client-runtime/src/kin/kinDevice.test.ts]
 
   - id: bottom-bar
+    tools: [space_shape]
     name: Choose and reorder the tabs between Chats and Files
     synonyms:
       [Pin, Pin Space, Unpin, Unpin Space, Reorder bar, Reorder bottom bar, Bottom bar, Move Space]
