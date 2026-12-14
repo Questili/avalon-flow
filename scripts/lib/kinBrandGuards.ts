@@ -379,10 +379,19 @@ export const GUARDS: ReadonlyArray<Guard> = [
   {
     file: "apps/desktop/src/app/DesktopStartupRecovery.ts",
     reason:
-      "Startup recovery's reinstall offer opens a release tag of T3 Code's; Kin publishes no " +
-      "releases, so it opens Kin's source instead (see the rules for its text).",
+      "Startup recovery's reinstall offer opens a release tag named after the app's version; " +
+      "Avalon Flow tags releases with its own version, so it opens the releases page instead.",
     pattern: "electronShell.openExternal(`${RELEASES_URL}/tag/v${current.version}`)",
     replace: "electronShell.openExternal(RELEASES_URL)",
+  },
+  {
+    file: "apps/desktop/src/updates/DesktopUpdates.ts",
+    reason:
+      "Avalon Flow's desktop builds are unsigned and its releases carry no update manifests, so " +
+      "the branded app never checks a feed: not one baked in at build time, an admin mirror " +
+      "shared with T3 Code's policy, or a mock server.",
+    pattern: "const hasFeedConfig = yield* hasUpdateFeedConfig;",
+    replace: "const hasFeedConfig = (yield* hasUpdateFeedConfig) && false;",
   },
   {
     file: "apps/server/src/triage/TriageService.ts",

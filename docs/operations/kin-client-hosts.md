@@ -17,6 +17,7 @@ Every procedure has the same parts: when you need it, the commands, what you sho
 
 - **A hosts file** on your own machine, outside Git: one `name ssh-target` per line. Use neutral labels such as `h01`, not company names. See [Check several hosts](../../ops/kin/host/README.md#check-several-hosts).
 - **A checked commit.** Deploy only a commit that passed the [release check](./kin-release.md).
+- **The desktop app.** People install it from the repository's releases; [Cut a desktop release](./kin-release.md#cut-a-desktop-release) makes one and says how to open an unsigned build.
 - **Client contacts.** Write down, at signing, who may ask for owner access and how you will call them back. Procedure 3 depends on it.
 
 ## 1. New host, day one

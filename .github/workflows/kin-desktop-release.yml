@@ -1,0 +1,234 @@
+name: Avalon Flow desktop release
+
+# Builds the branded Avalon Flow desktop app from main and attaches it to a draft
+# GitHub Release on this repository; a person reviews the draft and publishes it.
+# Builds are unsigned and the branded app never checks for updates (see
+# docs/operations/kin-release.md "Cut a desktop release"). Each build brands a
+# copy of the checkout with scripts/kin-brand.ts and packages it with
+# scripts/build-desktop-artifact.ts, the same commands as a local build.
+
+on:
+  workflow_dispatch:
+    inputs:
+      version:
+        description: Avalon Flow version to release, equal to branding/version.json (for example 1.0.0)
+        required: true
+        type: string
+
+permissions: {}
+
+concurrency:
+  group: kin-desktop-release
+  cancel-in-progress: false
+
+jobs:
+  check:
+    name: Check version and branding
+    if: github.repository == 'Questili/avalon-flow'
+    runs-on: ubuntu-24.04
+    timeout-minutes: 45
+    permissions:
+      contents: read
+    outputs:
+      version: ${{ steps.version.outputs.version }}
+    steps:
+      - name: Require main
+        if: github.ref != 'refs/heads/main'
+        run: |
+          echo "::error::Run this workflow from main."
+          exit 1
+
+      - name: Checkout
+        uses: actions/checkout@d23441a48e516b6c34aea4fa41551a30e30af803 # v6.1.0
+        with:
+          persist-credentials: false
+
+      - name: Check version
+        id: version
+        env:
+          VERSION: ${{ inputs.version }}
+        run: |
+          set -euo pipefail
+          VERSION="${VERSION#v}"
+          if [[ ! "$VERSION" =~ ^(0|[1-9][0-9]*)\.(0|[1-9][0-9]*)\.(0|[1-9][0-9]*)$ ]]; then
+            echo "::error::Version must look like 1.0.0."
+            exit 1
+          fi
+          branded="$(jq -r .version branding/version.json)"
+          if [[ "$VERSION" != "$branded" ]]; then
+            echo "::error::branding/version.json says $branded; bump it on main first or release $branded."
+            exit 1
+          fi
+          echo "version=$VERSION" >> "$GITHUB_OUTPUT"
+
+      - name: Setup dependencies
+        uses: ./.github/actions/setup-ci-deps
+
+      # Fails on new upstream identity text, then installs and typechecks the branded copy.
+      - name: Check branding
+        run: node scripts/kin-brand.ts --target "$RUNNER_TEMP/avalon-flow" --check
+
+  build:
+    name: Build ${{ matrix.label }}
+    needs: check
+    runs-on: ${{ matrix.runner }}
+    timeout-minutes: 60
+    permissions:
+      contents: read
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - label: macOS arm64
+            runner: macos-26
+            platform: mac
+            target: dmg
+            arch: arm64
+            rust_target: aarch64-apple-darwin
+            name: mac-arm64
+          - label: macOS x64
+            runner: macos-26
+            platform: mac
+            target: dmg
+            arch: x64
+            rust_target: x86_64-apple-darwin
+            name: mac-x64
+          - label: Windows x64
+            runner: windows-2025
+            platform: win
+            target: nsis
+            arch: x64
+            rust_target: x86_64-pc-windows-msvc
+            name: windows-x64
+          - label: Linux x64
+            runner: ubuntu-24.04
+            platform: linux
+            target: AppImage
+            arch: x64
+            rust_target: x86_64-unknown-linux-gnu
+            name: linux-x64
+    defaults:
+      run:
+        shell: bash
+    steps:
+      # Not sparse: the brand copy reads every tracked file.
+      - name: Checkout
+        uses: actions/checkout@d23441a48e516b6c34aea4fa41551a30e30af803 # v6.1.0
+        with:
+          persist-credentials: false
+
+      - name: Setup dependencies
+        uses: ./.github/actions/setup-ci-deps
+
+      - name: Setup Rust
+        uses: dtolnay/rust-toolchain@683b588c487a69d01f6c6ddf40f036ff682cc2c8 # master
+        with:
+          toolchain: stable
+          targets: ${{ matrix.rust_target }}
+
+      - name: Ensure Rosetta for macOS x64 bytecode generation
+        if: matrix.platform == 'mac' && matrix.arch == 'x64'
+        run: |
+          if [[ "$(uname -m)" == "arm64" ]] && ! /usr/bin/arch -x86_64 /usr/bin/true; then
+            sudo /usr/sbin/softwareupdate --install-rosetta --agree-to-license
+          fi
+
+      - name: Install Linux desktop build libraries
+        if: matrix.platform == 'linux'
+        run: |
+          sudo apt-get update
+          sudo apt-get install -y libsecret-1-dev pkg-config libgtk-3-0t64 libnss3 libasound2t64 libgbm1 imagemagick
+
+      - name: Brand a copy
+        run: node scripts/kin-brand.ts --target "$RUNNER_TEMP/avalon-flow"
+
+      # No signing secrets: electron-builder leaves the app unsigned (ad hoc on Apple silicon).
+      # No GitHub repository in the environment: the build bakes in no update feed.
+      - name: Build desktop app
+        working-directory: ${{ runner.temp }}/avalon-flow
+        env:
+          PLATFORM: ${{ matrix.platform }}
+          TARGET: ${{ matrix.target }}
+          ARCH: ${{ matrix.arch }}
+        run: |
+          set -euo pipefail
+          vp install --frozen-lockfile
+          env -u GITHUB_REPOSITORY -u T3CODE_DESKTOP_UPDATE_REPOSITORY \
+            vp run dist:desktop:artifact --platform "$PLATFORM" --target "$TARGET" --arch "$ARCH" \
+            --output-dir "$RUNNER_TEMP/desktop-out" --verbose
+
+      - name: Name the installer
+        env:
+          VERSION: ${{ needs.check.outputs.version }}
+          NAME: ${{ matrix.name }}
+          TARGET: ${{ matrix.target }}
+        run: |
+          set -euo pipefail
+          case "$TARGET" in
+            dmg) ext=dmg ;;
+            nsis) ext=exe ;;
+            AppImage) ext=AppImage ;;
+          esac
+          shopt -s nullglob
+          found=("$RUNNER_TEMP"/desktop-out/*."$ext")
+          if [[ ${#found[@]} -ne 1 ]]; then
+            echo "::error::Expected one .$ext in the build output, found ${#found[@]}."
+            ls -la "$RUNNER_TEMP/desktop-out"
+            exit 1
+          fi
+          mkdir -p "$RUNNER_TEMP/upload"
+          mv "${found[0]}" "$RUNNER_TEMP/upload/Avalon-Flow-$VERSION-$NAME.$ext"
+
+      - name: Upload installer
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with:
+          name: desktop-${{ matrix.name }}
+          path: ${{ runner.temp }}/upload/*
+          if-no-files-found: error
+          compression-level: 0
+
+  publish:
+    name: Draft GitHub Release
+    needs: [check, build]
+    runs-on: ubuntu-24.04
+    timeout-minutes: 15
+    permissions:
+      contents: write
+    steps:
+      - name: Download installers
+        uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
+        with:
+          pattern: desktop-*
+          path: dist
+          merge-multiple: true
+
+      - name: Write checksums
+        working-directory: dist
+        run: |
+          set -euo pipefail
+          sha256sum -- * > SHA256SUMS
+          cat SHA256SUMS
+
+      - name: Create draft release
+        env:
+          GH_TOKEN: ${{ github.token }}
+          GH_REPO: ${{ github.repository }}
+          VERSION: ${{ needs.check.outputs.version }}
+          TARGET_SHA: ${{ github.sha }}
+        run: |
+          set -euo pipefail
+          tag="v$VERSION"
+          if gh release view "$tag" >/dev/null 2>&1; then
+            echo "::error::A release (or draft) named $tag already exists. Delete the draft or bump the version."
+            exit 1
+          fi
+          cat > notes.md <<EOF
+          Avalon Flow $VERSION for macOS (Apple silicon and Intel), Windows and Linux, built from $TARGET_SHA.
+
+          These builds are not signed. The first time you open one, macOS or Windows asks you to confirm; see "Cut a desktop release" in docs/operations/kin-release.md. The app doesn't update itself: download each new version from this page. Check a download against SHA256SUMS.
+          EOF
+          gh release create "$tag" dist/* \
+            --draft \
+            --target "$TARGET_SHA" \
+            --title "Avalon Flow $VERSION" \
+            --notes-file notes.md
