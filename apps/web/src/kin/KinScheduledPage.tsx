@@ -4,6 +4,7 @@ import { kinHostLacksCall } from "@t3tools/client-runtime/kin/kinHost";
 import {
   KIN_SCHEDULED,
   kinScheduledAllowance,
+  kinScheduledCheckInId,
   kinScheduledDraft,
   kinScheduledDraftProblem,
   kinScheduledEditInput,
@@ -19,6 +20,7 @@ import {
   kinScheduledSorted,
   kinScheduledStatus,
   kinScheduledWhen,
+  kinScheduledWithCheckIn,
   kinScheduledZoneNote,
   type KinScheduledDraft,
   type KinScheduledSaid,
@@ -27,16 +29,20 @@ import {
 } from "@t3tools/client-runtime/kin/kinScheduled";
 import { kinFormTyped } from "@t3tools/client-runtime/kin/kinWorkForms";
 import { scheduledBehavior, scheduledOutcome } from "@t3tools/client-runtime/kin/scheduledText";
-import { squashAtomCommandFailure } from "@t3tools/client-runtime/state/runtime";
+import {
+  squashAtomCommandFailure,
+  type AtomCommandResult,
+} from "@t3tools/client-runtime/state/runtime";
 import {
   formatKinWhen,
+  type KinCheckInsResult,
   type KinScheduledDetail,
   type KinScheduledId,
   type KinScheduledList,
   type KinScheduledRow,
 } from "@t3tools/contracts";
 import * as Option from "effect/Option";
-import { AsyncResult } from "effect/reactivity";
+import { AsyncResult, Atom } from "effect/reactivity";
 import { useGT, useMessages } from "gt-react";
 import { ArrowLeftIcon, CalendarClockIcon } from "lucide-react";
 import { useState, type ReactNode } from "react";
@@ -70,6 +76,7 @@ import { useMediaQuery } from "../hooks/useMediaQuery";
 import { appAtomRegistry } from "../rpc/atomRegistry";
 import { useAtomCommand } from "../state/use-atom-command";
 import { KinConfirm } from "./KinConfirm";
+import { kinClient, refreshKinBriefs } from "./kinClient";
 import { hasDesktopWindowChrome } from "./kinDesktopWindow";
 import { KinLoadFailed, KinWorkNotice, KinWorkRowSkeletons } from "./KinWorkParts";
 import { KinSettingsField, KinSettingsFormDialog } from "./settings/KinSettingsControls";
@@ -80,6 +87,8 @@ import type { KinWorkTarget } from "./useKinWork";
 
 const ROW =
   "flex w-full min-w-0 items-start gap-3 rounded-md px-2 py-2.5 text-start outline-none ring-ring hover:bg-accent focus-visible:ring-2 focus-visible:ring-inset";
+
+const NO_CHECK_INS = Atom.make(AsyncResult.initial<KinCheckInsResult, unknown>());
 
 const STATUS_BADGE = { paused: "warning", waits: "info", failed: "error" } as const;
 
@@ -324,7 +333,21 @@ function ScheduledItem(
   const m = useMessages();
   const itemAtom = kinScheduled.get({ environmentId, input: { orgId, id } });
   const result = useAtomValue(itemAtom);
-  const detail = Option.getOrNull(AsyncResult.value(result));
+  const read = Option.getOrNull(AsyncResult.value(result));
+  // A check-in's switch is its own, as in Settings; whoever may use it gets Pause or Resume here.
+  const checkInId = kinScheduledCheckInId(id);
+  const canSwitchCheckIn = useAtomValue(kinClient.checkInAct.permissionAtom(environmentId));
+  const checkInsAtom: Atom.Atom<AsyncResult.AsyncResult<KinCheckInsResult, unknown>> =
+    checkInId === null || !canSwitchCheckIn
+      ? NO_CHECK_INS
+      : kinClient.checkIns({ environmentId, input: { orgId } });
+  const checkIns = useAtomValue(checkInsAtom);
+  const checkIn =
+    Option.getOrNull(AsyncResult.value(checkIns))?.checkIns.find(
+      (one) => one.scheduleId === checkInId,
+    ) ?? null;
+  const detail = read === null ? null : kinScheduledWithCheckIn(read, checkIn);
+  const switchCheckIn = useAtomCommand(kinClient.checkInAct, { reportFailure: false });
   const run = {
     pause: useAtomCommand(kinScheduled.pause, { reportFailure: false }),
     resume: useAtomCommand(kinScheduled.resume, { reportFailure: false }),
@@ -339,7 +362,7 @@ function ScheduledItem(
 
   /** One change: fresh reads and a line saying so, or the host's refusal in its own words. */
   const settle = async (
-    answer: Awaited<ReturnType<typeof run.pause>>,
+    answer: AtomCommandResult<unknown, unknown>,
     done: string,
     gone = false,
     paused: boolean | null = null,
@@ -372,6 +395,19 @@ function ScheduledItem(
     setSaid(null);
     return settle(await command({ environmentId, input: { orgId, id } }), done, gone, paused);
   };
+  const switchTo = async (on: boolean) => {
+    if (checkIn === null) return;
+    setBusy("change");
+    setProblem(null);
+    setSaid(null);
+    const answer = await switchCheckIn({
+      environmentId,
+      input: { orgId, scheduleId: checkIn.scheduleId, action: on ? "turn_on" : "turn_off" },
+    });
+    // The switch tells the host's Scheduled nothing: Settings' check-ins read again too.
+    refreshKinBriefs(environmentId, orgId);
+    await settle(answer, m(on ? KIN_SCHEDULED.resumed : KIN_SCHEDULED.paused), false, !on);
+  };
 
   let content: ReactNode;
   if (detail === null && AsyncResult.isFailure(result)) {
@@ -399,8 +435,16 @@ function ScheduledItem(
         starting={busy === "run"}
         problem={problem}
         said={detail.item.runState === undefined ? kinScheduledSaidShown(said, detail.item) : null}
-        onPause={() => void act(run.pause, m(KIN_SCHEDULED.paused), false, true)}
-        onResume={() => void act(run.resume, m(KIN_SCHEDULED.resumed), false, false)}
+        onPause={() =>
+          void (checkIn === null
+            ? act(run.pause, m(KIN_SCHEDULED.paused), false, true)
+            : switchTo(false))
+        }
+        onResume={() =>
+          void (checkIn === null
+            ? act(run.resume, m(KIN_SCHEDULED.resumed), false, false)
+            : switchTo(true))
+        }
         onRunNow={() => void act(run.runNow, m(KIN_SCHEDULED.running))}
         onEdit={() => setAsking("edit")}
         onDelete={() => setAsking("delete")}
