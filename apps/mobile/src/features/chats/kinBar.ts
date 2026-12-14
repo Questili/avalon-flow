@@ -1,6 +1,7 @@
 import { kinAttentionBadge } from "@t3tools/client-runtime/kin/kinAttention";
 import type { KinDockTab } from "@t3tools/client-runtime/kin/kinJoin";
 import {
+  kinPlaceSpace,
   kinPrimaryLayout,
   kinPrimarySpace,
   type KinDestination,
@@ -35,6 +36,17 @@ type Choice = {
   team: boolean;
   layout?: "starter" | "customized";
 };
+
+/** The same directory entry names a dock tab, its pushed screen and an old link. */
+export function kinBarSpaceTitle(
+  choices: readonly Pick<Choice, "id" | "title">[],
+  space: string,
+  labels: Readonly<Record<string, string>>,
+): string | undefined {
+  const primary = kinPrimarySpace(space);
+  const choice = choices.find(({ id }) => id === (primary ?? `space:${space}`));
+  return choice?.title ?? (primary ? labels[primary] : undefined);
+}
 
 export const KIN_SPACE_SYMBOL: Readonly<Record<KinSpaceIcon, AppSymbolName>> = {
   tasks: "checkmark.circle",
@@ -362,9 +374,8 @@ export function kinBarLayout(input: {
   let collapseClients = false;
   if (work) {
     collapseClients =
-      !seesClients &&
       destinations.includes("clients") &&
-      input.spaces.some((space) => space.id === "projects" && !space.archived);
+      kinPlaceSpace(input.spaces, "clients", seesClients)?.space === "projects";
     for (const id of destinations) {
       if (id === "chats" || id === "files") continue;
       if (id === "clients" && collapseClients) {
@@ -394,7 +405,6 @@ export function kinBarLayout(input: {
     for (const space of input.spaces) {
       if (space.archived || kinPrimarySpace(space.id)) continue;
       if (space.id === "prospects" && !clients) continue;
-      if (space.id === "projects" && !destinations.includes("clients")) continue;
       choices.push({
         id: `space:${space.id}`,
         title: space.name,

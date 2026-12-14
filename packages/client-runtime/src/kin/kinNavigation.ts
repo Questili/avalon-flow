@@ -51,6 +51,46 @@ export const kinDestinationName = (
 ): string =>
   destination === "clients" ? kinSectionName(shell, "clients") : KIN_DESTINATION_NAMES[destination];
 
+/** A lead without general client access opens Projects in the Clients position. */
+export function kinPlaceSpace(
+  spaces: ReadonlyArray<KinNavigationSpace>,
+  destination: KinDestination,
+  seesClients: boolean,
+): { readonly space: string; readonly name: string | null } | null {
+  const projects = spaces.find((space) => space.id === "projects" && !space.archived);
+  if (destination === "clients" && !seesClients && projects !== undefined)
+    return { space: projects.id, name: projects.name };
+  const layout = kinPrimaryLayout(spaces, destination, seesClients);
+  if (layout === null) return null;
+  return { space: destination, name: layout.customized ? layout.name : null };
+}
+
+/**
+ * Whether a Space this viewer has gets no row of its own in the nav or the palette: Projects
+ * while it stands in Clients' place, and Prospects for anyone without every client, as on the
+ * phone. A layout is a preference, never a grant.
+ */
+export function kinSpaceFolded(
+  space: KinNavigationSpace,
+  destinations: ReadonlyArray<KinDestination>,
+  seesClients: boolean,
+): boolean {
+  const clients = destinations.includes("clients");
+  if (space.id === "prospects") return !(clients && seesClients);
+  return space.id === "projects" && !space.archived && clients && !seesClients;
+}
+
+/**
+ * A Space's name in the nav and the palette: a place's starter, archived or not, goes by the
+ * place's name as this company says it ("Patients"); one the viewer or the team renamed keeps its own.
+ */
+export function kinSpaceName(space: KinNavigationSpace, shell: KinShell | null | undefined) {
+  const place = kinPrimarySpace(space.id);
+  return place === null || space.customized === true || space.mine === true
+    ? space.name
+    : kinDestinationName(place, shell);
+}
+
 /** Places the host has answered it won't show this viewer, which a grant can't tell apart. */
 export interface KinPlacesRefused {
   readonly money: boolean;

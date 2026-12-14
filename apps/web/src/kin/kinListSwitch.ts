@@ -8,7 +8,7 @@ import {
 import type { KinHost } from "@t3tools/client-runtime/kin/kinHost";
 import { selectKinInboxView } from "@t3tools/client-runtime/kin/kinInboxModel";
 import {
-  kinPrimaryLayout,
+  kinPlaceSpace,
   kinPrimarySpace,
   type KinDestination,
 } from "@t3tools/client-runtime/kin/kinNavigation";
@@ -315,12 +315,14 @@ export function registerKinListCommands(
                     kinSeesClients(
                       registry.get(kinAccessMeAtom(connectionAtomRuntime, target.environmentId)),
                     );
-                  const layout = kinPrimaryLayout(
+                  const opens = kinPlaceSpace(
                     AsyncResult.getOrElse(read, () => null)?.spaces ?? [],
                     destination,
                     seesClients,
                   );
-                  void router.navigate(kinDestinationLink(destination, target, true, null, layout));
+                  void router.navigate(
+                    kinDestinationLink(destination, target, true, null, opens?.space ?? null),
+                  );
                 }
               : null;
         if (go === null) return false;
@@ -394,17 +396,17 @@ export const noAttentionAtom = Atom.make(NO_KIN_LIST_ATTENTION).pipe(
   Atom.withLabel("kin:no-attention"),
 );
 
-/** Where a destination opens; the nav and the command palette both go through it. */
+/** Where a destination opens; the nav, the command palette and the digits all go through it. */
 export function kinDestinationLink(
   destination: KinDestination,
   target: KinWorkTarget,
   narrow = false,
   /** Where the person is: Chats pressed in a chat goes to the Chats home, as a tab pressed twice. */
   from: string | null = null,
-  layout: ReturnType<typeof kinPrimaryLayout> = null,
+  /** The Space it opens as (`kinPlaceSpace`), null for its own page. */
+  space: string | null = null,
 ) {
-  if (layout !== null && kinPrimarySpace(destination) !== null)
-    return { to: KIN_SPACE_PATH, params: { ...target, space: destination } } as const;
+  if (space !== null) return { to: KIN_SPACE_PATH, params: { ...target, space } } as const;
   if (destination !== "chats") return { to: KIN_PLACE_PATH[destination], params: target } as const;
   // A wide window shows the list beside the chat, so from elsewhere Chats comes back to the chat
   // you left.

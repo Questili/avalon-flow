@@ -48,15 +48,18 @@ export function useKinNewSpaceAsk(target: KinWorkTarget) {
 /**
  * The sidebar's Spaces in the order the person pinned them on their bar (the team's when they
  * haven't chosen), then the rest in their default order. Pins of lists stay with the utilities.
+ * `clients` is the row Clients stands as, when another Space does (`kinPlaceSpace`).
  */
 export function kinNavSpaceOrder<Row extends { readonly id: string }>(
   rows: ReadonlyArray<Row>,
   bar: KinSpaceBar | undefined,
+  clients = "clients",
 ): ReadonlyArray<Row> {
   const pins = (bar?.personal.tabs ?? bar?.team.tabs ?? []).map((tab) => {
     const id = tab.startsWith("space:") ? tab.slice(6) : tab;
     // An older bar's Deals is Prospects' page now; a pinned Tasks Space is Tasks.
-    return id === "deals" ? "prospects" : (kinPrimarySpace(id) ?? id);
+    const primary = id === "deals" ? "prospects" : (kinPrimarySpace(id) ?? id);
+    return primary === "clients" ? clients : primary;
   });
   const rank = (row: Row) => {
     const at = pins.indexOf(row.id);

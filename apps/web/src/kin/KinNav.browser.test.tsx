@@ -357,6 +357,72 @@ describe("KinNav's Spaces", () => {
       .toHaveAttribute("aria-current", "page");
   });
 
+  it("folds Clients into Projects for a project lead, as the phone's bar does, with one row selected", async () => {
+    setup(true, {
+      seesClients: false,
+      spaces: [
+        DEFAULT_SPACES[0]!,
+        DEFAULT_SPACES[1]!,
+        { id: "projects", name: "Projects", dock: true, rev: 0, mine: false, needsYou: 1 },
+        { id: "prospects", name: "Prospects", dock: false, rev: 0, mine: false },
+      ],
+      bar: { team: { rev: 1, tabs: ["clients"] }, personal: { rev: 0, tabs: null } },
+    });
+    await page.viewport(1280, 800);
+    await using screen = await draw("space/projects");
+    const nav = screen.getByRole("navigation", { name: "Avalon Flow" });
+    await expect.element(spaces()).toBeVisible();
+    const links = [...spaces().element().querySelectorAll("a")];
+    // Clients' pin ranks the Projects Space that stands for it; Prospects is never theirs.
+    expect(links.map((link) => link.querySelector("span")?.textContent)).toEqual([
+      "Projects",
+      "Tasks",
+      "Money",
+    ]);
+    const projects = nav.getByRole("link", { name: /Projects/ });
+    await expect.element(projects).toHaveAttribute("data-kin-destination", "clients");
+    await expect.element(projects).toHaveAttribute("href", placesPath("space/projects"));
+    await expect.element(nav.getByLabelText("1 need you")).toBeVisible();
+    expect(
+      [...nav.element().querySelectorAll('[aria-current="page"]')].map((one) => one.textContent),
+    ).toEqual(["Projects1"]);
+
+    using _commands = {
+      [Symbol.dispose]: registerKinListCommands(screen.router!, appAtomRegistry),
+    };
+    await userEvent.keyboard("{Meta>}{Control>}2{/Control}{/Meta}");
+    await vi.waitFor(() =>
+      expect(screen.router!.state.location.pathname).toBe(placesPath("space/tasks")),
+    );
+    // Clients' digit is still the fourth place's, now its Projects.
+    await userEvent.keyboard("{Meta>}{Control>}4{/Control}{/Meta}");
+    await vi.waitFor(() =>
+      expect(screen.router!.state.location.pathname).toBe(placesPath("space/projects")),
+    );
+  });
+
+  it("selects only an archived starter on screen, never the place it was once the Space of", async () => {
+    setup(true, {
+      spaces: [
+        DEFAULT_SPACES[0]!,
+        { id: "clients", name: "Clients", dock: false, rev: 0, mine: false, archived: true },
+      ],
+    });
+    await page.viewport(1280, 800);
+    await using screen = await draw("space/clients");
+    const nav = screen.getByRole("navigation", { name: "Avalon Flow" });
+    await expect
+      .element(nav.getByRole("button", { name: "Archived" }))
+      .toHaveAttribute("aria-expanded", "true");
+    // Chats' `/kin` holds every Kin page, yet is never announced as the page you're on.
+    const current = [...nav.element().querySelectorAll('[aria-current="page"]')];
+    expect(current.map((one) => one.getAttribute("href"))).toEqual([placesPath("space/clients")]);
+    expect(current[0]?.hasAttribute("data-kin-destination")).toBe(false);
+    await expect
+      .element(nav.getByRole("link", { name: "Clients" }).first())
+      .toHaveAttribute("href", placesPath("clients"));
+  });
+
   it("asks the person's Chief of staff for a new Space from the +, and has no + without one", async () => {
     setup(true, { chief: true });
     await page.viewport(1280, 800);

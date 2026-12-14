@@ -9,6 +9,7 @@ import {
   kinBarOrder,
   kinBarPersonalMutation,
   kinBarSpaceNeedsYou,
+  kinBarSpaceTitle,
   kinBarTogglePin,
   kinDockBadges,
   kinDockIcons,
@@ -171,6 +172,20 @@ describe("the phone's bottom bar", () => {
       personal: { rev: 0, tabs: null },
     },
   } as const;
+  it("uses the same company, custom and translated titles off the dock", () => {
+    const { choices } = kinBarLayout(layout);
+    const labels = { clients: "Clients", tasks: "Tâches", money: "Money" };
+    expect(kinBarSpaceTitle(choices, "clients", labels)).toBe("Patients");
+    expect(kinBarSpaceTitle(choices, "tasks", labels)).toBe("Tâches");
+    expect(kinBarSpaceTitle(choices, "prospects", labels)).toBe("New patients");
+    expect(kinBarSpaceTitle(choices, "my-day", labels)).toBe("Today");
+    expect(kinBarSpaceTitle(choices, "unknown", labels)).toBeUndefined();
+    const custom = kinBarLayout({
+      ...layout,
+      spaces: [{ id: "clients", name: "Care team", customized: true }],
+    });
+    expect(kinBarSpaceTitle(custom.choices, "clients", labels)).toBe("Care team");
+  });
   it("keeps anchors, collapses legacy deals into Prospects when available, and distinguishes empty from reset", () => {
     const inherited = kinBarLayout(layout);
     expect(inherited.tabs).toEqual(["chats", "space:prospects", "list:visits", "files"]);
@@ -255,6 +270,15 @@ describe("the phone's bottom bar", () => {
         space: oldHost.choices.find((item) => item.id === "tasks")?.layout !== undefined,
       }),
     ).toEqual({ _tag: "place", place: "tasks", searchDeals: false });
+  });
+  it("keeps a listed Projects Space when the company has no Clients destination", () => {
+    const bar = kinBarLayout({
+      ...layout,
+      spaces: [{ id: "projects", name: "Delivery" }],
+      destinations: ["chats", "tasks", "files"],
+      seesClients: false,
+    });
+    expect(bar.choices.map((choice) => choice.id)).toContain("space:projects");
   });
   it("a project lead keeps project-only Clients fallback and does not inherit CRM spaces or private lists", () => {
     const lead = kinBarLayout({

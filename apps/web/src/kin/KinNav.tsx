@@ -1,8 +1,10 @@
 import { useAtomValue } from "@effect/atom-react";
 import { kinAttentionBadge } from "@t3tools/client-runtime/kin/kinAttention";
 import {
+  kinPlaceSpace,
+  kinSpaceFolded,
+  kinSpaceName,
   kinDestinationName,
-  kinPrimaryLayout,
   kinPrimarySpace,
   type KinDestination,
 } from "@t3tools/client-runtime/kin/kinNavigation";
@@ -61,6 +63,9 @@ import { useKinShell } from "./useKinShell";
 import type { KinWorkTarget } from "./useKinWork";
 
 const PLACE_ICON = { chats: MessagesSquareIcon, files: FolderIcon } as const;
+// The row says which one is current; the router's own match would also mark `/kin` (Chats) on
+// every page under it.
+const ONLY_HERE = { exact: true, includeSearch: false } as const;
 
 const badgeLabel = (destination: KinDestination, badge: string) =>
   destination === "chats" ? `${badge} unread` : `${badge} need you`;
@@ -114,7 +119,12 @@ function KinNavList(props: KinWorkTarget) {
       icon: PLACE_ICON[destination],
       name: kinDestinationName(destination, shell),
       active: current === destination,
-      link: <Link {...kinDestinationLink(destination, props, isMobile, pathname)} />,
+      link: (
+        <Link
+          activeOptions={ONLY_HERE}
+          {...kinDestinationLink(destination, props, isMobile, pathname)}
+        />
+      ),
       data: { "data-kin-destination": destination },
       ...(badge === null
         ? {}
@@ -130,31 +140,60 @@ function KinNavList(props: KinWorkTarget) {
   const listed = (space: KinNavSpace): KinNavRow => ({
     id: space.id,
     icon: kinSpaceLucide(space.id, space.icon),
-    name: space.name,
+    name: kinSpaceName(space, shell),
     active: openSpace === space.id,
     link: (
-      <Link to="/kin/$environmentId/$orgId/space/$space" params={{ ...props, space: space.id }} />
+      <Link
+        activeOptions={ONLY_HERE}
+        to="/kin/$environmentId/$orgId/space/$space"
+        params={{ ...props, space: space.id }}
+      />
     ),
     data: { "data-kin-space": space.id },
     ...needs(space.needsYou),
     ...(space.shared ? { team: true } : {}),
     ...(space.archived ? { quiet: true } : {}),
   });
+  // An archived Space on screen is its own row's, never the place it was once the Space of.
+  const archivedOnScreen = spaces.some((space) => space.archived && space.id === openSpace);
 
   const primary = destinations.flatMap((destination): KinNavRow[] => {
     if (kinPrimarySpace(destination) === null) return [];
-    const layout = kinPrimaryLayout(spaces, destination, seesClients);
+    const opens = kinPlaceSpace(spaces, destination, seesClients);
+    // Clients standing as the Projects Space is that Space's row, in Clients' place.
+    if (opens !== null && opens.space !== destination) {
+      const space = spaces.find((one) => one.id === opens.space);
+      if (space !== undefined)
+        return [
+          {
+            ...listed(space),
+            active: openSpace === space.id || current === destination,
+            link: (
+              <Link
+                activeOptions={ONLY_HERE}
+                {...kinDestinationLink(destination, props, isMobile, pathname, space.id)}
+              />
+            ),
+            data: { "data-kin-destination": destination, "data-kin-space": space.id },
+          },
+        ];
+    }
     const space = spaces.find((one) => one.id === destination && !one.archived);
     return [
       {
         id: destination,
         icon: kinSpaceLucide(destination),
-        name: layout?.customized ? layout.name : kinDestinationName(destination, shell),
-        active: current === destination,
-        link: <Link {...kinDestinationLink(destination, props, isMobile, pathname, layout)} />,
+        name: opens?.name ?? kinDestinationName(destination, shell),
+        active: current === destination && !archivedOnScreen,
+        link: (
+          <Link
+            activeOptions={ONLY_HERE}
+            {...kinDestinationLink(destination, props, isMobile, pathname, opens?.space ?? null)}
+          />
+        ),
         data: {
           "data-kin-destination": destination,
-          "data-kin-space": layout ? destination : undefined,
+          "data-kin-space": opens?.space,
         },
         ...needs(
           destination === "tasks" ? (tasksNeedYou ?? 0) + (space?.needsYou ?? 0) : space?.needsYou,
@@ -163,11 +202,15 @@ function KinNavList(props: KinWorkTarget) {
       },
     ];
   });
+  const ownRow = (space: KinNavSpace) => !kinSpaceFolded(space, destinations, seesClients);
   const others = spaces
-    .filter((space) => !space.archived && kinPrimarySpace(space.id) === null)
+    .filter((space) => !space.archived && kinPrimarySpace(space.id) === null && ownRow(space))
     .map(listed);
-  const spaceRows = kinNavSpaceOrder([...primary, ...others], bar);
-  const archived = spaces.filter((space) => space.archived).map(listed);
+  const clientsAs = destinations.includes("clients")
+    ? kinPlaceSpace(spaces, "clients", seesClients)?.space
+    : undefined;
+  const spaceRows = kinNavSpaceOrder([...primary, ...others], bar, clientsAs);
+  const archived = spaces.filter((space) => space.archived && ownRow(space)).map(listed);
   const top = (["chats", "files"] as const).filter((one) => destinations.includes(one)).map(place);
 
   const archivedActive = archived.some((row) => row.active);
@@ -343,7 +386,11 @@ function useKinNavUtilities(
             active: /^\/kin\/[^/]+\/[^/]+\/scheduled(?:$|[/?#])/.test(pathname),
             data: { "data-kin-page": "scheduled" },
             link: (
-              <Link to="/kin/$environmentId/$orgId/scheduled" params={{ environmentId, orgId }} />
+              <Link
+                activeOptions={ONLY_HERE}
+                to="/kin/$environmentId/$orgId/scheduled"
+                params={{ environmentId, orgId }}
+              />
             ),
             quiet: true,
           } satisfies KinNavRow,
@@ -357,7 +404,13 @@ function useKinNavUtilities(
             name: KIN_LISTS.title,
             active: /^\/kin\/[^/]+\/[^/]+\/lists(?:$|[/?#])/.test(pathname),
             data: { "data-kin-page": "lists" },
-            link: <Link to="/kin/$environmentId/$orgId/lists" params={{ environmentId, orgId }} />,
+            link: (
+              <Link
+                activeOptions={ONLY_HERE}
+                to="/kin/$environmentId/$orgId/lists"
+                params={{ environmentId, orgId }}
+              />
+            ),
             quiet: true,
           } satisfies KinNavRow,
         ]
@@ -375,6 +428,7 @@ function useKinNavUtilities(
               data: { "data-kin-list-section": section.list },
               link: (
                 <Link
+                  activeOptions={ONLY_HERE}
                   to="/kin/$environmentId/$orgId/list/$list"
                   params={{ environmentId, orgId, list: section.list }}
                 />

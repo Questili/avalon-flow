@@ -10,7 +10,7 @@ import { connectionAtomRuntime } from "../../../connection/runtime";
 import { appAtomRegistry } from "../../../state/atom-registry";
 import { useAtomCommand } from "../../../state/use-atom-command";
 import { kinDockNativeTab, kinDockNativeTitles } from "../components/kinDockTitles";
-import { kinBarLayout, kinBarSpaceNeedsYou, type KinBarSpace } from "../kinBar";
+import { kinBarLayout, kinBarSpaceNeedsYou, kinBarSpaceTitle, type KinBarSpace } from "../kinBar";
 import { kinPlacesAtom } from "./kinChatOnly";
 import { kinClient, kinReads } from "./kinClient";
 import type { KinWorkTarget } from "./useKinWork";
@@ -65,6 +65,11 @@ const family = Atom.family((key: string) => {
 
 export const kinBarAtom = ({ environmentId, orgId }: KinWorkTarget) =>
   family(JSON.stringify({ environmentId, orgId }));
+
+export function useKinBarSpaceTitle(target: KinWorkTarget, space: string) {
+  const model = useAtomValue(kinBarAtom(target));
+  return kinBarSpaceTitle(model.choices, space, kinDockNativeTitles(undefined, useMessages()));
+}
 
 export function useKinBar(target: KinWorkTarget) {
   const model = useAtomValue(kinBarAtom(target));
