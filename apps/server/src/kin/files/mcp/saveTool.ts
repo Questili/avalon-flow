@@ -1,14 +1,22 @@
-import { KinChatError, OrchestratorMcpFailure } from "@t3tools/contracts";
+import {
+  KinChatError,
+  KinFileAudience,
+  KinFileId,
+  KinFileStep,
+  OrchestratorMcpFailure,
+} from "@t3tools/contracts";
 import * as Context from "effect/Context";
 import * as Fiber from "effect/Fiber";
 import * as Schema from "effect/Schema";
 import * as SqlClient from "effect/sql/SqlClient";
 import { McpSchema, Tool, Toolkit } from "effect/ai";
 
+import * as Organise from "../agentOrganise.ts";
 import { McpInvocationContext } from "../../../mcp/McpInvocationContext.ts";
 import * as McpToolAccess from "../../../mcp/McpToolAccess.ts";
 import { ThreadManagementService } from "../../../orchestration-v2/ThreadManagementService.ts";
 import { KinIdentity } from "../../chat/KinIdentity.ts";
+import { KinRecords } from "../../work/KinRecords.ts";
 import { KinDocRenderer } from "../../gendocs/render.ts";
 import { SaveInput, SaveResult } from "../agentSave.ts";
 import { KinFiles } from "../KinFiles.ts";
@@ -25,7 +33,52 @@ const enabled = McpToolAccess.threadBoundGate(() => {
   );
 });
 
+const shared = {
+  dependencies: [
+    McpInvocationContext,
+    KinIdentity,
+    KinFiles,
+    KinRecords,
+    ThreadManagementService,
+    SqlClient.SqlClient,
+  ],
+  failure: Schema.Union([KinChatError, OrchestratorMcpFailure]),
+  failureMode: "return" as const,
+  success: Schema.Struct({ id: KinFileId }),
+};
+
 export const KinFilesSaveToolkit = Toolkit.make(
+  Tool.make("files_make_folder", {
+    ...shared,
+    description: "Create a folder in Files under parentId. Labels require a tap in Files.",
+    parameters: Organise.FolderInput,
+  }).annotate(McpSchema.EnabledWhen, enabled),
+  Tool.make("files_rename", {
+    ...shared,
+    description: "Rename a file or folder by ID. For docs use doc_edit.",
+    parameters: Organise.RenameInput,
+  }).annotate(McpSchema.EnabledWhen, enabled),
+  Tool.make("files_move", {
+    ...shared,
+    description: "Move a file or folder into folder toId. Changing access requires a tap in Files.",
+    parameters: Organise.MoveInput,
+  }).annotate(McpSchema.EnabledWhen, enabled),
+  Tool.make("files_trash", {
+    ...shared,
+    description: "Bin a file or folder. Auto-deletes in 30 days. Tap to empty in Files.",
+    parameters: Organise.ItemInput,
+  }).annotate(McpSchema.EnabledWhen, enabled),
+  Tool.make("files_restore", {
+    ...shared,
+    success: Schema.Struct({
+      id: KinFileId,
+      folder: KinFileStep,
+      elsewhere: Schema.Boolean,
+      audience: KinFileAudience,
+    }),
+    description: "Restore a file or folder from the bin. Find its ID with files_list, view trash.",
+    parameters: Organise.ItemInput,
+  }).annotate(McpSchema.EnabledWhen, enabled),
   Tool.make("files_save", {
     dependencies: [
       McpInvocationContext,
