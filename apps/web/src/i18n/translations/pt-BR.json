@@ -25518,9 +25518,10 @@
     ["projects"],
     " aparece aqui. Ainda não há nenhum."
   ],
+  "0ad9235df250bfc5": "Criado por um fluxo de trabalho",
+  "01668d2f3d2961e4": ["Criado pelo fluxo de trabalho ", ["name"]],
   "1551d30392707c7d": "Enviar para um chat",
   "9ef570d6b4f339e5": "Enviar para um chat",
-  "64038e3c2ed16aa9": "Ele fica na caixa de mensagem do chat. Nada é enviado até você tocar em Enviar.",
   "edbcc263f35d904f": "Enviar uma cópia",
   "93b9f19e5e88cc30": "Voltar",
   "7fdf6e8823fd9cb5": "Nenhum chat para onde você possa enviar.",
@@ -25536,5 +25537,19 @@
     "Só os proprietários podem abrir este arquivo. Enviá-lo dá uma cópia às pessoas em ",
     ["chat"],
     "."
+  ],
+  "3c57ec7a9206f2a4": "As pessoas do chat que você escolher recebem uma cópia. Ela fica na caixa de mensagem até você tocar em Enviar.",
+  "abeabbef3e1e79ec": "Não foi possível carregar seus chats",
+  "a479ed164275778d": "A mensagem desse chat já tem o máximo de arquivos. Envie ou remova alguns primeiro.",
+  "385396fca0f2640a": [
+    [
+      "count",
+      "plural",
+      {
+        "one": [["count"], " pessoa em ", ["chat"], " não pode abrir este arquivo."],
+        "other": [["count"], " pessoas em ", ["chat"], " não podem abrir este arquivo."]
+      }
+    ],
+    " Enviá-lo dá uma cópia a elas."
   ]
 }

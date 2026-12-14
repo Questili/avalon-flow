@@ -17440,9 +17440,10 @@
     ["projects"],
     " pojawiają się tutaj. Na razie ich nie ma."
   ],
+  "0ad9235df250bfc5": "Utworzono przez przepływ pracy",
+  "01668d2f3d2961e4": ["Utworzono przez przepływ pracy ", ["name"]],
   "1551d30392707c7d": "Wyślij na czat",
   "9ef570d6b4f339e5": "Wyślij na czat",
-  "64038e3c2ed16aa9": "Czeka w polu wiadomości czatu. Nic nie zostanie wysłane, dopóki nie naciśniesz Wyślij.",
   "edbcc263f35d904f": "Wyślij kopię",
   "93b9f19e5e88cc30": "Wstecz",
   "7fdf6e8823fd9cb5": "Brak czatów, na które możesz wysłać.",
@@ -17458,5 +17459,21 @@
     "Tylko właściciele mogą otworzyć ten plik. Wysłanie go da osobom w ",
     ["chat"],
     " kopię."
+  ],
+  "3c57ec7a9206f2a4": "Osoby w wybranym czacie dostaną kopię. Czeka w polu wiadomości, dopóki nie naciśniesz Wyślij.",
+  "abeabbef3e1e79ec": "Nie udało się wczytać czatów",
+  "a479ed164275778d": "Wiadomość w tym czacie ma już maksymalną liczbę plików. Najpierw wyślij lub usuń część.",
+  "385396fca0f2640a": [
+    [
+      "count",
+      "plural",
+      {
+        "one": [["count"], " osoba w ", ["chat"], " nie może otworzyć tego pliku."],
+        "few": [["count"], " osoby w ", ["chat"], " nie mogą otworzyć tego pliku."],
+        "many": [["count"], " osób w ", ["chat"], " nie może otworzyć tego pliku."],
+        "other": [["count"], " osoby w ", ["chat"], " nie może otworzyć tego pliku."]
+      }
+    ],
+    " Wysłanie go da im kopię."
   ]
 }

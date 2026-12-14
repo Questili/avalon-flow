@@ -406,12 +406,13 @@ export function selectPairingEndpoint(
   );
 }
 
-/** A loopback server advertises a direct endpoint only once its Tailscale Serve URL answers. */
+/** A loopback server advertises a direct endpoint only once its Tailscale Serve URL answers, or reports a Kin public address behind a reverse proxy. */
 export function isServerNetworkAccessible(input: {
   readonly authPolicy: ServerAuthPolicy | null;
   readonly directEndpoints: ReadonlyArray<ServerDirectEndpoint> | undefined;
+  readonly publicUrl?: string | undefined;
 }): boolean {
-  if (input.authPolicy === "remote-reachable") return true;
+  if (input.authPolicy === "remote-reachable" || Boolean(input.publicUrl)) return true;
   return input.authPolicy === "loopback-browser" && (input.directEndpoints?.length ?? 0) > 0;
 }
 

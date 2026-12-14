@@ -16059,9 +16059,10 @@
     " shows here. There is none yet."
   ],
   "fbe236c89d9bafd3": ["Money filed under ", ["projects"], " shows here. There is none yet."],
+  "0ad9235df250bfc5": "Made by a workflow",
+  "01668d2f3d2961e4": ["Made by the workflow ", ["name"]],
   "1551d30392707c7d": "Send to chat",
   "9ef570d6b4f339e5": "Send to a chat",
-  "64038e3c2ed16aa9": "It waits in the chat's message box. Nothing is sent until you press Send.",
   "edbcc263f35d904f": "Send a copy",
   "93b9f19e5e88cc30": "Back",
   "7fdf6e8823fd9cb5": "No chats you can send to.",
@@ -16077,5 +16078,19 @@
     "Only owners can open this file. Sending it gives the people in ",
     ["chat"],
     " a copy."
+  ],
+  "3c57ec7a9206f2a4": "People in the chat you pick get a copy. It waits in the message box until you press Send.",
+  "abeabbef3e1e79ec": "Couldn't load your chats",
+  "a479ed164275778d": "That chat's message already holds as many files as it can. Send or remove some first.",
+  "385396fca0f2640a": [
+    [
+      "count",
+      "plural",
+      {
+        "one": [["count"], " person in ", ["chat"], " can't open this file."],
+        "other": [["count"], " people in ", ["chat"], " can't open this file."]
+      }
+    ],
+    " Sending it gives them a copy."
   ]
 }
