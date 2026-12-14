@@ -399,7 +399,8 @@ export const checkInIndex = Effect.fn("KinLeadPrompt.checkIns")(function* (
     const label = named(item.itemId, item.title);
     if (item.kind === "scheduled" && item.every !== null) {
       const every = Option.getOrUndefined(decodeEvery(item.every));
-      if (every !== undefined) lines.push(`${label}: ${everyTime(every)}`);
+      if (every !== undefined)
+        lines.push(`${label}: ${everyTime(every)}${item.paused ? " (paused)" : ""}`);
     } else if ((item.kind === "reminder" || item.kind === "follow_up") && item.dueAt !== null) {
       const kind = item.kind === "reminder" ? "reminder" : "follow-up";
       lines.push(`${label}: ${kind} due ${timeIn(item.dueAt, zone)}`);

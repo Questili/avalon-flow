@@ -8947,7 +8947,6 @@
   "c26bc34c8856a764": "Esto muestra datos que no puedes ver, así que queda vacío.",
   "558bd7dc2a87b241": "Los deals están desactivados en esta empresa.",
   "13d0e8cd2e9dbb80": "Este espacio no está abierto para ti",
-  "bc85f8ac74fbe2e7": "Pide a la persona propietaria o a un copropietario que active Clientes para ti.",
   "7492fd301af0b2f8": "Arrastra una tarjeta a otra columna, o pulsa Mayús y una flecha, para moverla.",
   "d453bcb723e74fdf": "Actualiza Avalon Flow para ver esta parte.",
   "c0efcb6ab9159a8f": "Este no está en este espacio.",
@@ -15983,6 +15982,9 @@
   "0e9c72718fd411b6": "For information",
   "9837b7e766802c65": ["Now: ", ["state"]],
   "97f1640009c7cb5d": "Open a separate chat with Finance. Invite invoice readers from chat details.",
+  "3f8b7bb6d0fa3917": "Todavía no hay ninguna cuenta de IA iniciada en el ordenador de Avalon Flow. Inicia sesión en una y vuelve.",
+  "91fe98211115799a": "Todavía no hay ninguna cuenta de IA iniciada en el ordenador de Avalon Flow. Pide al propietario que inicie sesión en una.",
+  "ca482078eb2e9a68": "Iniciar sesión en una cuenta de IA",
   "7dfd91433f666618": "The agent reads this before every reply. Teammates don't see it.",
   "29c9d886008f6108": "Required",
   "97fbaa7f55824de2": "Draft a mail rule",
@@ -16308,5 +16310,8 @@
   "4578ce2d4b0125f2": ["Fila ", ["line"], ": ¿qué significa «", ["source"], "»?"],
   "c9e73baf5e2bf1f0": "¿Qué separador decimal usa este archivo?",
   "eac2e00be9db834a": "Esta opción se aplica a todos los importes ambiguos de las oportunidades de este archivo.",
-  "6a468bcefa6d9254": "Elige una empresa existente para completar los datos que faltan sin reemplazar los tuyos."
+  "6a468bcefa6d9254": "Elige una empresa existente para completar los datos que faltan sin reemplazar los tuyos.",
+  "f5162206cf49628e": "La exportación es demasiado grande para un solo archivo; pide una copia de seguridad a quien administra el servidor.",
+  "8244f511b0fb6130": "Un zip con tus clientes, contactos, proyectos, listas, documentos y archivos, tu equipo y los chats que puedes leer.",
+  "eec88ac1d53a06af": "No es una copia de seguridad completa: la importación recupera clientes, contactos, proyectos y entradas. Las claves, los inicios de sesión y los datos bancarios nunca salen."
 }

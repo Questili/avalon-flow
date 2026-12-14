@@ -180,6 +180,7 @@ function KinSearch(props: SearchProps & { readonly me: KinAccessMeResult }) {
           compactToolbar: false,
           value: state.text,
           placeholder,
+          accessibilityLabel: KIN_SEARCH.title,
           onChangeText: changeText,
         }}
       />

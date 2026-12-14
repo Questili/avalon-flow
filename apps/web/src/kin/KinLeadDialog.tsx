@@ -13,13 +13,18 @@ import {
   kinLeadChanges,
   kinLeadDraftCheck,
   kinLeadDraftOf,
+  kinLeadNoModel,
   kinLeadSaveProblem,
-  kinLeadStartingModel,
+  kinLeadFormModel,
   KIN_AGENTS_COPY,
 } from "@t3tools/client-runtime/kin/kinLeadPresentation";
 import { kinFormTyped } from "@t3tools/client-runtime/kin/kinWorkForms";
 import { KIN_SET_UP } from "@t3tools/client-runtime/kin/kinSetUp";
-import type { ModelSelection } from "@t3tools/contracts";
+import {
+  AuthProvidersManageScope,
+  type ModelSelection,
+  ProviderInstanceId,
+} from "@t3tools/contracts";
 import { squashAtomCommandFailure } from "@t3tools/client-runtime/state/runtime";
 import { useNavigate } from "@tanstack/react-router";
 import * as Option from "effect/Option";
@@ -41,8 +46,10 @@ import {
 import { Checkbox } from "../components/ui/checkbox";
 import { Input } from "../components/ui/input";
 import { Label } from "../components/ui/label";
+import { Spinner } from "../components/ui/spinner";
 import { Textarea } from "../components/ui/textarea";
 import { appAtomRegistry } from "../rpc/atomRegistry";
+import { useEnvironmentScope } from "../state/session";
 import { useAtomCommand } from "../state/use-atom-command";
 import { kinClient, refreshKinAgents } from "./kinClient";
 import { useKinFormDiscard } from "./KinFormDiscard";
@@ -59,8 +66,11 @@ export function KinLeadDialogHost() {
   return <KinLeadDialog key={target.lead?.agentId ?? "new"} target={target} />;
 }
 
+/** Agents run on Claude unless the host allows others, so sign-in starts there. */
+const CLAUDE_INSTANCE = ProviderInstanceId.make("claudeAgent");
+
 function KinLeadDialog(props: { readonly target: KinLeadFormTarget }) {
-  const { environmentId, orgId, lead, suggested } = props.target;
+  const { environmentId, orgId, lead, suggested, draft } = props.target;
   const m = useMessages();
   const navigate = useNavigate();
   const create = useAtomCommand(kinClient.leadCreate, { reportFailure: false });
@@ -78,24 +88,27 @@ function KinLeadDialog(props: { readonly target: KinLeadFormTarget }) {
     (noModels ||
       (AsyncResult.isSuccess(leads) &&
         leads.value.leads.every((held) => held.retired !== undefined)));
-  const { offered, withMediumEffort } = useKinAgentModels(environmentId);
+  const loadingLeads = lead === null && AsyncResult.isInitial(leads);
+  const { offered, withMediumEffort, checking } = useKinAgentModels(environmentId, firstAgent);
   const companyDefault = Option.getOrNull(
     AsyncResult.value(useAtomValue(kinClient.agentDefaults({ environmentId, input: { orgId } }))),
   )?.model;
   const [pickedModel, setPickedModel] = useState<ModelSelection | null>(null);
-  const starting = kinLeadStartingModel(offered);
+  const preferred = pickedModel ?? companyDefault;
   const model =
-    pickedModel ?? companyDefault ?? (starting === null ? null : withMediumEffort(starting));
-  const [character, setCharacter] = useState("");
+    !firstAgent && preferred ? preferred : kinLeadFormModel(offered, preferred, withMediumEffort);
+  const waiting = loadingLeads || (firstAgent && model === null && checking);
+  const noModel = kinLeadNoModel(useEnvironmentScope(environmentId, AuthProvidersManageScope));
+  const [character, setCharacter] = useState(draft?.character ?? "");
   // A new company's first agent asks what it sells; the answer opens What we sell.
-  const [sells, setSells] = useState("");
+  const [sells, setSells] = useState(draft?.sells ?? "");
   const startWhatWeSell = useAtomCommand(kinClient.docStartWhatWeSell, { reportFailure: false });
-  const [writeForMe, setWriteForMe] = useState(false);
+  const [writeForMe, setWriteForMe] = useState(draft?.writeForMe ?? false);
   const setCharacterBody = useAtomCommand(kinClient.characterSet, { reportFailure: false });
-  const [name, setName] = useState(initial.name);
-  const [area, setArea] = useState(initial.area);
-  const [charter, setCharter] = useState(initial.charter);
-  const [intro, setIntro] = useState(initial.intro);
+  const [name, setName] = useState(draft?.name ?? initial.name);
+  const [area, setArea] = useState(draft?.area ?? initial.area);
+  const [charter, setCharter] = useState(draft?.charter ?? initial.charter);
+  const [intro, setIntro] = useState(draft?.intro ?? initial.intro);
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState<string | null>(null);
   const nameId = useId();
@@ -115,10 +128,10 @@ function KinLeadDialog(props: { readonly target: KinLeadFormTarget }) {
     closeLeadForm,
   );
   const areaInvalid = area.trim() !== "" && kinDomainSlug(area) === null;
-  const canSave = checked.ok && !busy && !(firstAgent && model === null);
+  const canSave = checked.ok && !busy && !loadingLeads && !(firstAgent && model === null);
 
   const save = async () => {
-    if (!checked.ok || busy) return;
+    if (!canSave) return;
     const changes = lead === null ? null : kinLeadChanges(lead, checked);
     if (lead !== null && changes === null) return closeLeadForm();
     setBusy(true);
@@ -217,6 +230,35 @@ function KinLeadDialog(props: { readonly target: KinLeadFormTarget }) {
           </DialogHeader>
           <DialogPanel>
             <div className="flex flex-col gap-4">
+              {waiting ? (
+                <Spinner size="md" />
+              ) : lead === null && model === null ? (
+                <Alert variant="info">
+                  <AlertDescription>
+                    {m(noModel.detail)}
+                    {noModel.signIn === null ? null : (
+                      <Button
+                        type="button"
+                        variant="outline"
+                        size="multiline"
+                        className="max-w-full self-start"
+                        onClick={() => {
+                          appAtomRegistry.set(kinLeadFormAtom, {
+                            ...props.target,
+                            draft: { name, area, charter, intro, sells, character, writeForMe },
+                          });
+                          void navigate({
+                            to: "/settings/providers",
+                            search: { environmentId, instanceId: CLAUDE_INSTANCE },
+                          });
+                        }}
+                      >
+                        {m(noModel.signIn)}
+                      </Button>
+                    )}
+                  </AlertDescription>
+                </Alert>
+              ) : null}
               {firstAgent ? (
                 <div className="flex flex-col gap-1.5">
                   <Label htmlFor={sellsId}>{KIN_SET_UP.question}</Label>
@@ -289,25 +331,20 @@ function KinLeadDialog(props: { readonly target: KinLeadFormTarget }) {
                     : m(KIN_AGENTS_COPY.charterHint)}
                 </p>
               </div>
-              {lead === null ? (
+              {lead === null && !loadingLeads && model !== null ? (
                 <fieldset className="flex flex-col gap-2">
                   <legend className="mb-1.5 text-sm font-medium">{KIN_LEAD_MODELS.title}</legend>
-                  {model === null ? (
-                    <p className="text-xs text-destructive-foreground">{KIN_LEAD_MODELS.none}</p>
-                  ) : (
-                    <>
-                      <KinAgentModelPicker
-                        environmentId={environmentId}
-                        disabled={busy}
-                        label={KIN_LEAD_MODELS.title}
-                        selection={model}
-                        onChange={setPickedModel}
-                      />
-                      <p className="text-xs text-muted-foreground">
-                        {firstAgent ? KIN_LEAD_MODELS.hint : KIN_AGENT_PAGE.modelDetail}
-                      </p>
-                    </>
-                  )}
+                  <KinAgentModelPicker
+                    environmentId={environmentId}
+                    firstAgent={firstAgent}
+                    disabled={busy}
+                    label={KIN_LEAD_MODELS.title}
+                    selection={model}
+                    onChange={setPickedModel}
+                  />
+                  <p className="text-xs text-muted-foreground">
+                    {firstAgent ? KIN_LEAD_MODELS.hint : KIN_AGENT_PAGE.modelDetail}
+                  </p>
                 </fieldset>
               ) : null}
               <div className="flex flex-col gap-1.5">

@@ -25,10 +25,15 @@ export const chooseWork = Effect.fn("KinWorkControl.choose")(function* <
   });
 });
 
-export function workReceipt(action: typeof WorkControl.Type.action, name: string, other?: string) {
+export function workReceipt(
+  action: typeof WorkControl.Type.action,
+  name: string,
+  other?: string,
+  place?: string,
+) {
   switch (action) {
     case "pause":
-      return `Paused “${name}”. ${other ? `${other} can resume it.` : "Say “start it again” in chat."}`;
+      return `Paused “${name}”${place ? " in " + place : ""}. ${other ? `${other} can resume it.` : "Say “start it again” in chat."}`;
     case "resume":
       return `Resumed “${name}”.`;
     case "runNow":

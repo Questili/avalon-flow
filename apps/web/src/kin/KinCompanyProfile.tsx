@@ -410,7 +410,7 @@ export function KinCompanyExportSection(props: KinWorkTarget) {
       {open ? (
         <KinSettingsFormDialog
           title={KIN_COMPANY_SETTINGS.exportRow}
-          description={KIN_COMPANY.export.detail}
+          description={m(KIN_COMPANY.export.detail)}
           submitLabel={KIN_COMPANY_SETTINGS.exportSubmit}
           busy={false}
           notReady={state === "preparing" ? KIN_COMPANY.export.preparing : null}
@@ -419,7 +419,9 @@ export function KinCompanyExportSection(props: KinWorkTarget) {
           onSubmit={() => void download()}
           onClose={() => setOpen(false)}
         >
-          <p className="text-pretty text-xs text-muted-foreground">{KIN_COMPANY.export.leaves}</p>
+          <p className="text-pretty text-xs text-muted-foreground">
+            {m(KIN_COMPANY.export.leaves)}
+          </p>
         </KinSettingsFormDialog>
       ) : null}
     </KinSettingsSection>

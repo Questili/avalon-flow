@@ -6,11 +6,13 @@ import type {
   KinLeadProfile,
   KinLeadTracking,
   ModelSelection,
+  ServerProvider,
   ServerProviderModel,
 } from "@t3tools/contracts";
 import {
   DEFAULT_KIN_BACKGROUND_MODEL_SELECTION,
   KIN_PROVIDER_FACTS,
+  kinAgentDriverAllowed,
   kinCantDo,
   kinProviderFacts,
 } from "@t3tools/contracts";
@@ -234,8 +236,68 @@ export function kinProviderLimitLine(driver: string | undefined): string | null 
 export const KIN_LEAD_MODELS = {
   title: "Model",
   hint: "Your agents think with this. Agents you add later use the same one.",
-  none: "This server has no provider set up that agents can run on yet. Set up Claude under Settings, Providers, then come back.",
+  none: msg("No AI account is signed in on Avalon Flow's computer yet. Sign one in and come back."),
+  askOwner: msg(
+    "No AI account is signed in on Avalon Flow's computer yet. Ask the owner to sign one in.",
+  ),
+  signIn: msg("Sign in to an AI account"),
 };
+
+/**
+ * The first agent's form with no model offered: a session that may sign the computer's AI accounts
+ * in gets that as its one next step; any other is told who can.
+ */
+export function kinLeadNoModel(canSignIn: boolean) {
+  return canSignIn
+    ? { detail: KIN_LEAD_MODELS.none, signIn: KIN_LEAD_MODELS.signIn }
+    : { detail: KIN_LEAD_MODELS.askOwner, signIn: null };
+}
+
+/** A catalog can outlive a sign-in. Only an eligible instance's own check can admit it. */
+export function kinLeadAccounts(
+  providers: ReadonlyArray<
+    Pick<
+      ServerProvider,
+      "instanceId" | "driver" | "enabled" | "installed" | "availability" | "status" | "auth"
+    >
+  > | null,
+  otherProviders: boolean,
+) {
+  const signedIn = new Set<ModelSelection["instanceId"]>();
+  let checking = providers === null;
+  for (const provider of providers ?? []) {
+    if (
+      !provider.enabled ||
+      provider.status === "disabled" ||
+      provider.availability === "unavailable" ||
+      !kinAgentDriverAllowed(provider.driver, otherProviders)
+    )
+      continue;
+    // The initial probe reports not installed and warning until the first check finishes.
+    if (!provider.installed && provider.status === "error") continue;
+    if (provider.auth.status === "unknown") checking = true;
+    if (provider.installed && provider.auth.status === "authenticated")
+      signedIn.add(provider.instanceId);
+  }
+  return { signedIn, checking };
+}
+
+/** A pick or company default can belong to an account that signed out while the form was open. */
+export function kinLeadFormModel(
+  offered: ReadonlyArray<ModelSelection>,
+  preferred: ModelSelection | null | undefined,
+  withEffort: (selection: ModelSelection) => ModelSelection,
+) {
+  if (
+    preferred &&
+    offered.some(
+      (option) => option.instanceId === preferred.instanceId && option.model === preferred.model,
+    )
+  )
+    return preferred;
+  const starting = kinLeadStartingModel(offered);
+  return starting === null ? null : withEffort(starting);
+}
 
 /** The model a first agent starts on: the strongest offered, changeable. Null when none is. */
 export function kinLeadStartingModel(models: ReadonlyArray<ModelSelection>): ModelSelection | null {

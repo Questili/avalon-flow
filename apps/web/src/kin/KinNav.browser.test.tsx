@@ -1,4 +1,6 @@
 import { useAtomValue } from "@effect/atom-react";
+import { kinBarLayout } from "@t3tools/client-runtime/kin/kinBar";
+import type { KinPlaces } from "@t3tools/client-runtime/kin/kinPlaces";
 import type { KinHost } from "@t3tools/client-runtime/kin/kinHost";
 import {
   EnvironmentId,
@@ -49,6 +51,7 @@ const fixture = vi.hoisted(() => ({
   refuse: null as string | null,
   chief: false,
   owner: null as unknown,
+  places: null as unknown,
   ask: vi.fn(async (): Promise<string | null> => null),
 }));
 
@@ -77,10 +80,8 @@ vi.mock(import("./useKinHost"), async (importOriginal) => {
   return { ...(await importOriginal()), kinHostAtom: host, useKinHost: () => useAtomValue(host) };
 });
 vi.mock(import("./kinPlacesAtom"), async (importOriginal) => {
-  const places = Atom.make({
-    destinations: ["chats", "tasks", "money", "clients", "files"] as const,
-    answered: true,
-  });
+  const places = Atom.make<KinPlaces>({ destinations: [], answered: false }).pipe(Atom.keepAlive);
+  fixture.places = places;
   const owner = Atom.make(true).pipe(Atom.keepAlive);
   fixture.owner = owner;
   return {
@@ -107,8 +108,9 @@ vi.mock(import("./kinListSwitch"), async (importOriginal) => ({
 }));
 
 import "~/index.css";
+import { KinPhoneBar } from "./KinPhoneBar";
 import { render } from "../../test/render";
-import { Sidebar, SidebarProvider, SidebarTrigger } from "../components/ui/sidebar";
+import { Sidebar, SidebarInset, SidebarProvider, SidebarTrigger } from "../components/ui/sidebar";
 import { ToastProvider } from "../components/ui/toast";
 import { AppAtomRegistryProvider, appAtomRegistry } from "../rpc/atomRegistry";
 import { registerKinListCommands } from "./kinListSwitch";
@@ -142,11 +144,16 @@ const setup = (
     bar?: unknown;
     chief?: boolean;
     seesClients?: boolean;
+    destinations?: KinPlaces["destinations"];
   },
 ) => {
   appAtomRegistry.set(fixture.directory as Atom.Writable<unknown>, {
     spaces: options?.spaces ?? DEFAULT_SPACES,
     bar: options?.bar,
+    answered: true,
+  });
+  appAtomRegistry.set(fixture.places as Atom.Writable<KinPlaces>, {
+    destinations: options?.destinations ?? ["chats", "tasks", "money", "clients", "files"],
     answered: true,
   });
   fixture.saved = [];
@@ -160,6 +167,72 @@ const setup = (
 const placesPath = (place: string) => `/kin/${target.environmentId}/${target.orgId}/${place}`;
 
 describe("KinNav in a narrow window", () => {
+  it.each(["owner", "member"])(
+    "shows the %s's phone tabs and follows navigation only while narrow",
+    async (role) => {
+      const owner = role === "owner";
+      const destinations: KinPlaces["destinations"] = owner
+        ? ["chats", "tasks", "money", "clients", "files"]
+        : ["chats", "tasks", "files"];
+      const spaces = owner ? DEFAULT_SPACES : DEFAULT_SPACES.slice(0, 1);
+      const bar = {
+        personal: { rev: 1, tabs: owner ? ["clients", "money", "tasks"] : null },
+        team: { rev: 1, tabs: ["money", "tasks"] },
+      };
+      const layout = kinBarLayout({
+        destinations,
+        spaces,
+        bar,
+        seesClients: owner,
+        shell: null,
+        lists: [],
+      });
+      setup(true, { spaces, bar, seesClients: owner, destinations });
+      const directory = fixture.directory as Atom.Writable<unknown>;
+      appAtomRegistry.set(directory, { spaces: [], bar: undefined, answered: false });
+      await page.viewport(360, 740);
+      await using screen = await render(
+        <AppAtomRegistryProvider>
+          <SidebarProvider>
+            <Sidebar>
+              <KinNav />
+            </Sidebar>
+            <SidebarInset>
+              <KinPhoneBar />
+            </SidebarInset>
+          </SidebarProvider>
+        </AppAtomRegistryProvider>,
+        { router: placesPath("files") },
+      );
+      const dock = screen.getByRole("navigation", { name: "Spaces" });
+      await expect.element(dock).toBeVisible();
+      const reserved = dock.element().clientHeight;
+      expect(dock.element().querySelector("a")).toBeNull();
+      appAtomRegistry.set(directory, { spaces, bar, answered: true });
+      await expect.element(dock.getByRole("link", { name: "Files" })).toBeVisible();
+      expect(dock.element().clientHeight).toBe(reserved);
+      expect([...dock.element().querySelectorAll("a")].map((a) => a.dataset.kinTab)).toEqual(
+        layout.tabs,
+      );
+      if (!owner)
+        await expect.element(dock.getByRole("link", { name: "Money" })).not.toBeInTheDocument();
+      const files = dock.getByRole("link", { name: "Files" });
+      await expect.element(files).toHaveAttribute("aria-current", "page");
+      const tasks = dock.getByRole("link", { name: "Tasks" });
+      await userEvent.click(tasks);
+      await vi.waitFor(() =>
+        expect(screen.router!.state.location.pathname).toBe(placesPath("space/tasks")),
+      );
+      await expect.element(tasks).toHaveAttribute("aria-current", "page");
+      await expect.element(files).not.toHaveAttribute("aria-current");
+      screen.router!.history.back();
+      await expect.element(files).toHaveAttribute("aria-current", "page");
+      await page.viewport(1200, 844);
+      await vi.waitFor(() => expect(screen.container.querySelector("[data-kin-tab]")).toBeNull());
+      await page.viewport(390, 844);
+    },
+  );
+
   it("is the sidebar sheet's places, and ⌘1 to ⌘5 reach them in the phone's order while it is closed", async () => {
     setup(true);
     await page.viewport(390, 844);
@@ -322,6 +395,29 @@ describe("KinNav's Spaces", () => {
     team: { rev: 0, tabs: null },
     personal: { rev: 2, tabs: ["tasks", "money"] },
   };
+
+  it("does not rebuild missing primary Spaces from a stale places answer", async () => {
+    setup(true, {
+      seesClients: false,
+      spaces: [DEFAULT_SPACES[0]!],
+      bar: {
+        team: { rev: 1, tabs: ["money", "tasks", "clients"] },
+        personal: { rev: 0, tabs: null },
+      },
+    });
+    await page.viewport(1280, 800);
+    await using screen = await draw("space/tasks");
+    await expect.element(spaces()).toBeVisible();
+    expect(pinnedNames()).toEqual(["Tasks"]);
+    expect(spaces().element().textContent).not.toMatch(/Money|Clients/);
+    const directory = fixture.directory as Atom.Writable<{
+      spaces: readonly Listed[];
+      bar: KinSpaceBar;
+    }>;
+    appAtomRegistry.set(directory, { ...appAtomRegistry.get(directory), spaces: DEFAULT_SPACES });
+    await expect.element(screen.getByRole("link", { name: "Money" })).toBeVisible();
+    expect(pinnedNames()).toEqual(["Money", "Tasks", "Clients"]);
+  });
 
   it("lists the pinned Spaces, every other one under More spaces, then the utilities", async () => {
     setup(true, {

@@ -420,6 +420,7 @@ it.effect('"me" is the one person who asked in the turn, and "you" is the lead i
       { key: "W-2", to: "Lead lead (you)" },
     ]);
     const onMe = yield* LeadWork.query(scopeOf(lead), { owner: "me" });
+    assert.notProperty(onMe, "visibility");
     assert.deepStrictEqual(
       onMe.records.map((row) => row.key),
       [made.records[0]!.key],
@@ -7903,6 +7904,8 @@ it.effect("withholds money fields, history and totals from a teammate and their 
     const agentPage = yield* encodeQuery(yield* LeadWork.query(scope, { list: bookings.list }));
     const agentSheet = yield* encodeGet(yield* LeadWork.get(scope, { key: record.key }));
     assert.deepStrictEqual(agentPage.records?.[0]?.fields, { note: "Calendula" });
+    assert.include(agentPage.visibility ?? "", "Missing from this view does not mean empty");
+    assert.notMatch(JSON.stringify(agentPage), /price|2,345|9,876|Concealed/i);
     assert.deepStrictEqual(agentSheet.fields, { note: "Calendula" });
     for (const word of ["2,345", "9,876", "Concealed", '"price"'])
       assert.notInclude(JSON.stringify(agentSheet), word);

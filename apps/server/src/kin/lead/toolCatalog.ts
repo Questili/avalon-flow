@@ -42,4 +42,6 @@ export const TOOL_DISCOVERY_NOTE =
   "For tools not loaded, call tool_search with the exact name or purpose, then tool_call with that name and arguments.";
 
 export const withCatalog = (instructions: string, index: string) =>
-  index.length === 0 ? instructions : `${instructions}\n\n# Tools by name\n${index}`;
+  index.length === 0
+    ? instructions
+    : `${instructions}\nRun via tool_call:\n\n# Tools by name\n${index}`;

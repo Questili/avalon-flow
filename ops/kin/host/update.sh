@@ -237,18 +237,27 @@ wait_for_answer() {
   done
 }
 
-# Empty when the running build is healthy; otherwise one line saying what isn't.
-health() {
-  local build="$1" state restarts url want got
-  # A build that crashes on boot still reads "active" right after restart; Restart=always hides it.
-  sleep 15
+service_problem() {
+  local state restarts
   # systemctl show prints properties in its own order, so read them one at a time.
   state="$(systemctl --user show -P ActiveState kin-server)"
   restarts="$(systemctl --user show -P NRestarts kin-server)"
   if [ "$state" != active ] || [ "$restarts" != 0 ]; then
     echo "it didn't stay up (ActiveState=$state NRestarts=$restarts)"
-    return
   fi
+}
+
+fence_version() {
+  sed -n 's/^FENCE_VERSION=\([1-9][0-9]*\)$/\1/p' "$1" 2>/dev/null || true
+}
+
+# Empty when the running build is healthy; otherwise one line saying what isn't.
+health() {
+  local build="$1" problem restarts url want got
+  # A build that crashes on boot still reads "active" right after restart; Restart=always hides it.
+  sleep 15
+  problem="$(service_problem)"
+  if [ -n "$problem" ]; then echo "$problem"; return; fi
   url="$(server_url)"
   if ! wait_for_answer "$url"; then
     echo "it didn't answer on $url within ${ANSWER_TIMEOUT}s"
@@ -558,6 +567,10 @@ deploy() {
       say "couldn't turn on the hourly temp clean; see systemctl --user status kin-temp-clean.timer."
     prune_builds "$build" "$previous"
     prune_backups
+    if [ -n "$has_previous" ] && [ "$(fence_version "$previous/ops/kin/host/fence-version")" != "$(fence_version "$build/ops/kin/host/fence-version")" ]; then
+      say "sandbox version changed. $sha is running; as root, update /root/kin-ops to $sha and rerun /root/kin-ops/ops/kin/host/setup.sh."
+      return 42
+    fi
     return 0
   fi
 

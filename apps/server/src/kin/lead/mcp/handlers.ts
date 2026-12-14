@@ -102,7 +102,14 @@ export const controlSchedule = Effect.fn("KinLeadToolkit.controlSchedule")(funct
       } else {
         yield* service[action](person, { orgId, id: item.id });
       }
-      return { receipt: workReceipt(action, item.name) };
+      return {
+        receipt: workReceipt(
+          action,
+          item.name,
+          undefined,
+          item.checkIn ? "Check-ins" : "Scheduled",
+        ),
+      };
     }),
   );
 }, Effect.mapError(failure));

@@ -1,4 +1,9 @@
 {
+  "1cddd78588e82fc5": "Chats",
+  "a1136b1496137f5b": "Tasks",
+  "4d658c465a6f1248": "Money",
+  "a558e491281113bf": "Clients",
+  "e1abaa529a6bc31c": "Files",
   "58340a699c9ec941": "Side chat",
   "ee478f4526b4ca8f": "Thread",
   "e059497cb4d3306a": ["Thread on ", ["machine"]],
@@ -4282,7 +4287,6 @@
   "c26bc34c8856a764": "This shows data you can't see, so it stays empty.",
   "558bd7dc2a87b241": "Deals is turned off for this company.",
   "13d0e8cd2e9dbb80": "This space isn't open to you",
-  "bc85f8ac74fbe2e7": "Ask the owner or a co-owner to switch Clients on for you.",
   "7492fd301af0b2f8": "Drag a card to another column, or press Shift and an arrow key, to move it.",
   "f1a92226021b1db2": "Private",
   "d453bcb723e74fdf": "Update Avalon Flow to see this part.",
@@ -24825,6 +24829,9 @@
   "0e9c72718fd411b6": "For information",
   "9837b7e766802c65": ["Now: ", ["state"]],
   "97f1640009c7cb5d": "Open a separate chat with Finance. Invite invoice readers from chat details.",
+  "3f8b7bb6d0fa3917": "No AI account is signed in on Avalon Flow's computer yet. Sign one in and come back.",
+  "91fe98211115799a": "No AI account is signed in on Avalon Flow's computer yet. Ask the owner to sign one in.",
+  "ca482078eb2e9a68": "Sign in to an AI account",
   "7dfd91433f666618": "The agent reads this before every reply. Teammates don't see it.",
   "29c9d886008f6108": "Required",
   "97fbaa7f55824de2": "Draft a mail rule",
@@ -25139,5 +25146,8 @@
   "f731502a1b89f6df": "Use team default",
   "853da4249ce6ad43": "Team default",
   "01bf494c1da4e5a9": "Set to my order",
-  "30c8423abdbbfe1c": "Restore original order"
+  "30c8423abdbbfe1c": "Restore original order",
+  "f5162206cf49628e": "This export is too large for one file; ask whoever runs the host for a backup.",
+  "8244f511b0fb6130": "One zip of your clients, contacts, projects, lists, docs and files, your team, and the chats you can read.",
+  "eec88ac1d53a06af": "It's not a full backup: import brings back clients, contacts, projects and entries. Keys, sign-ins and bank details never leave."
 }

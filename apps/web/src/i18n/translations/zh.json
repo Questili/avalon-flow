@@ -1,4 +1,9 @@
 {
+  "1cddd78588e82fc5": "聊天",
+  "a1136b1496137f5b": "任务",
+  "4d658c465a6f1248": "财务",
+  "a558e491281113bf": "客户",
+  "e1abaa529a6bc31c": "文件",
   "58340a699c9ec941": "侧聊",
   "ee478f4526b4ca8f": "会话",
   "e059497cb4d3306a": [["machine"], " 上的会话"],
@@ -3865,7 +3870,6 @@
   "c26bc34c8856a764": "这里显示的是你看不到的数据，所以保持为空。",
   "558bd7dc2a87b241": "此公司已关闭交易。",
   "13d0e8cd2e9dbb80": "此空间未向你开放",
-  "bc85f8ac74fbe2e7": "请让所有者或共同所有者为你开启客户。",
   "7492fd301af0b2f8": "将卡片拖到另一列，或按 Shift 和方向键来移动它。",
   "f1a92226021b1db2": "私有",
   "d453bcb723e74fdf": "更新 Avalon Flow 才能查看此部分。",
@@ -23481,6 +23485,9 @@
   "0e9c72718fd411b6": "For information",
   "9837b7e766802c65": ["Now: ", ["state"]],
   "97f1640009c7cb5d": "Open a separate chat with Finance. Invite invoice readers from chat details.",
+  "3f8b7bb6d0fa3917": "Avalon Flow 的电脑上还没有登录任何 AI 账号。请登录一个后再回来。",
+  "91fe98211115799a": "Avalon Flow 的电脑上还没有登录任何 AI 账号。请让所有者登录一个。",
+  "ca482078eb2e9a68": "登录 AI 账号",
   "7dfd91433f666618": "The agent reads this before every reply. Teammates don't see it.",
   "29c9d886008f6108": "Required",
   "97fbaa7f55824de2": "Draft a mail rule",
@@ -23795,5 +23802,8 @@
   "f731502a1b89f6df": "使用团队默认顺序",
   "853da4249ce6ad43": "团队默认顺序",
   "01bf494c1da4e5a9": "设为我的顺序",
-  "30c8423abdbbfe1c": "恢复原始顺序"
+  "30c8423abdbbfe1c": "恢复原始顺序",
+  "f5162206cf49628e": "导出内容过大，无法存为单个文件，请向主机管理员索取备份。",
+  "8244f511b0fb6130": "一个 zip，包含你的客户、联系人、项目、列表、文档和文件，你的团队，以及你能读到的聊天。",
+  "eec88ac1d53a06af": "这不是完整备份：导入只会恢复客户、联系人、项目和条目。密钥、登录信息和银行信息绝不会外传。"
 }

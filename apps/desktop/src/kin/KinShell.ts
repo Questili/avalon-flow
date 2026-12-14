@@ -12,6 +12,7 @@ import * as Scope from "effect/Scope";
 import * as Semaphore from "effect/Semaphore";
 
 import * as Electron from "electron";
+import { msg } from "gt-i18n";
 
 import { kinJoinReadProblem } from "@t3tools/client-runtime/kin/kinJoin";
 import { KIN_INVITE_BROWSER_ACCEPT_ROUTE } from "@t3tools/contracts";
@@ -35,6 +36,7 @@ import {
   kinShellAllowsPermission,
   kinShellAllowsReveal,
   kinShellCrashReload,
+  kinShellDownloadName,
   kinShellNavigation,
   kinShellOutsideOpen,
   kinShellRedeemResult,
@@ -120,7 +122,9 @@ const make = Effect.gen(function* () {
   const transitionLock = yield* Semaphore.make(1);
   /** Open once the app's scheme, the session's rules and the IPC guard are installed. */
   const rulesInstalled = yield* Deferred.make<void>();
-  const runPromise = Effect.runPromiseWith(yield* Effect.context<Path.Path>());
+  const context = yield* Effect.context<Path.Path>();
+  const runPromise = Effect.runPromiseWith(context);
+  const runSync = Effect.runSyncWith(context);
 
   const appUrl = getDesktopUrl(environment.isDevelopment);
   const appScheme = getDesktopScheme(environment.isDevelopment);
@@ -550,10 +554,11 @@ const make = Effect.gen(function* () {
     );
     contents.on("did-navigate", (_event, url, httpResponseCode) => {
       const host = owner.hostOrigin();
-      if (host === null || !URL.canParse(url) || new URL(url).origin !== host) return;
+      const target = URL.parse(url);
+      if (target === null || target.origin !== host) return;
       const attempt = owner.attempt();
-      if (attempt !== null && new URL(url).pathname === attempt.page) {
-        owner.committed(attempt.generation);
+      if (attempt !== null) owner.committed(attempt.generation, target);
+      if (attempt !== null && target.pathname === attempt.page) {
         // The host has no such page, so nothing will redeem the link.
         if (httpResponseCode >= 400 && !HOST_DOWN_STATUSES.has(httpResponseCode)) {
           void runPromise(locked(joinFailed(attempt.generation, KIN_SHELL_COPY.notALink)));
@@ -780,6 +785,24 @@ const make = Effect.gen(function* () {
 
   const installSessionRules = Effect.sync(() => {
     const session = Electron.session.defaultSession;
+    session.on("will-download", (event, item, source) => {
+      const main = runSync(mainWindow);
+      const name =
+        Option.isSome(main) && source === main.value.webContents
+          ? kinShellDownloadName(owner.downloadOrigin(), source.mainFrame.origin, item)
+          : null;
+      if (name === null) {
+        event.preventDefault();
+        void runPromise(notify(m(msg("Download blocked. Try again from your team’s Files.")), ""));
+        return;
+      }
+      // Electron otherwise uses the URL, which can carry an export token, as the dialog title.
+      item.setSaveDialogOptions({ title: environment.displayName, defaultPath: name });
+      item.once("done", (_event, state) => {
+        if (state === "completed")
+          void runPromise(electronShell.showItemInFolder(item.getSavePath()));
+      });
+    });
     session.setPermissionRequestHandler((_contents, permission, callback, details) =>
       callback(
         kinShellAllowsPermission({

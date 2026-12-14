@@ -21,6 +21,17 @@ function ifStep(cond: Term, thenSteps: readonly Step[], otherwise?: readonly Ste
 }
 
 describe("parseProcess", () => {
+  it("accepts bounded whole date offsets only", () => {
+    const start = { when: "date", list: "projects", field: "due" };
+    for (const days of [-365, 0, 365])
+      expect(parseProcess(baseProcess({ start: { ...start, days } })).start).toEqual({
+        ...start,
+        days,
+      });
+    for (const days of [undefined, -366, 366, 1.5, "1"]) rejects({ start: { ...start, days } });
+    for (const list of ["deals", "clients", "invoices"])
+      rejects({ start: { ...start, list, days: 0 } });
+  });
   it("accepts a full valid process covering starts, sources, actions, steps, routines, transitions, and figures", () => {
     const input = {
       name: "  Client onboarding handoff  ",
@@ -408,6 +419,8 @@ describe("processGuide", () => {
         ["work", "projects", "list:one", "list:two", "deals", "clients", "invoices"],
         won,
       );
+      expect(processGuide).toContain('{when:"recordButton", list}');
+      expect(processGuide).toContain("no before.* for recordButton");
       expect(processGuide.length).toBeLessThan(2400);
 
       const forbidden =
@@ -428,9 +441,9 @@ describe("processGuide", () => {
         expect(processGuide).toContain("Deal Won");
         expect(processGuide).toContain('"list":"deals"');
       } else {
-        // Pin the original guide with the same readable lists as main.
+        // Pin the guide with the same readable lists as main.
         expect(sha256Hex(processGuide)).toBe(
-          "448b15c09008bf4c00cfab9a25141a5d3422a30312cfd1fb616ded5e904eb23f",
+          "aed4833d44fcc256ac4ec022f9ef7c6215d1848d53ac1c8bfc9828a6d52b9a2a",
         );
       }
     },

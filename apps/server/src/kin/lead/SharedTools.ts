@@ -4,6 +4,7 @@ import * as Predicate from "effect/Predicate";
 import * as SqlClient from "effect/sql/SqlClient";
 import type { SqlError } from "effect/sql/SqlError";
 
+import { REFUSAL_WORDS } from "../refusalWords.ts";
 import { LEAD_T3_TOOLS } from "./t3Tools.ts";
 import { SALES_SHARED_TOOLS } from "../sales/policies.ts";
 import {
@@ -422,6 +423,9 @@ export const toolRefusal = Effect.fn("KinSharedTools.refusal")(
       const closed = yield* closedToTeammates(turn);
       if (closed !== undefined) return closed;
     }
+    // In a shared turn, ownDirectTurn matches only a teammate alone with the agent.
+    if (refusal === SHARED_REFUSAL && (yield* ownDirectTurn(turn, args)))
+      return REFUSAL_WORDS.ownerOnly;
     return refusal;
   },
   Effect.catchCause((cause) =>

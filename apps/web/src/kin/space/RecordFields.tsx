@@ -1,4 +1,5 @@
 import { useAtomValue } from "@effect/atom-react";
+import type { KinWorkProcessRow } from "@t3tools/client-runtime/kin/kinSpaceProcesses";
 import {
   KIN_SPACE_COPY,
   kinRecordFieldPages,
@@ -9,14 +10,16 @@ import { useMessages } from "gt-react";
 import type { kinSpacePageRecord } from "@t3tools/client-runtime/kin/kinSpaceRecordActions";
 import { createContext, useContext } from "react";
 import { kinClient } from "../kinClient";
+import { KinSpaceProcesses, useKinSpaceProcessRequests } from "../KinSpaceProcesses";
 import { KinLoadingLine } from "../KinPageLine";
 import { KinLoadFailed, KinWorkSection } from "../KinWorkParts";
-import { useKinSpace, useKinSpaces, useKinSpaceSend } from "../useKinSpace";
+import { useKinSpace, useKinSpaces, useKinSpaceSend, useKinWorkProcesses } from "../useKinSpace";
 import type { KinWorkTarget } from "../useKinWork";
 import { useFieldKit, type Kit } from "./kit";
 import { RecordProperties } from "./RecordBlock";
 
 type RecordTarget = {
+  readonly work?: KinWorkProcessRow;
   readonly target: KinWorkTarget;
   readonly record: KinRecordKey;
   readonly list: KinSpaceList;
@@ -34,6 +37,7 @@ export function recordPanelFields(kit: Kit, record: ReturnType<typeof kinSpacePa
   return { kit, list, row, fields };
 }
 
+export const WorkHomeView = createContext<KinSpaceView | undefined>(undefined);
 export const RecordPanelFields = createContext<ReturnType<typeof recordPanelFields>>(null);
 
 export function useRecordPanelFields(props: RecordTarget) {
@@ -64,6 +68,7 @@ export function KinRecordFields(props: RecordTarget & { readonly current?: Kit }
   );
   return (
     <>
+      {props.work && !panel && <WorkProcesses target={props.target} row={props.work} />}
       {current && held ? <RecordProperties kit={current} list={props.list} {...held} /> : null}
       {pages.map(({ space, name, page }, index) => {
         const fields = (
@@ -118,4 +123,16 @@ function ReadyFields(props: FieldPage & { readonly view: KinSpaceView }) {
   const kit = useFieldKit(props.view, send, props.target);
   const held = kinRecordFields(props.view, props.list, props.record, props.mayChange);
   return held ? <RecordProperties kit={kit} list={props.list} {...held} /> : null;
+}
+
+function WorkProcesses({
+  target,
+  row,
+}: {
+  readonly target: KinWorkTarget;
+  readonly row: KinWorkProcessRow;
+}) {
+  const controls = useKinWorkProcesses(target, row, useContext(WorkHomeView));
+  const requests = useKinSpaceProcessRequests();
+  return <KinSpaceProcesses {...controls} requests={requests} />;
 }

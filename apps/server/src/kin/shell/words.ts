@@ -58,6 +58,7 @@ const keptLines = (kept: ReadonlyArray<NumberKept>) => {
 
 /** A list shown as a section, as the prompt names it: its fields, states and what Kin watches. */
 export interface ListShown {
+  readonly team: boolean;
   readonly id: string;
   readonly name: string;
   readonly fields: ReadonlyArray<{ readonly key: string; readonly type: string }>;
@@ -68,7 +69,7 @@ export interface ListShown {
 }
 const listLine = (list: ListShown) =>
   [
-    `- ${encoded(list.name)} (list ${list.id}): ${
+    `- ${encoded(list.name)} (list ${list.id}, ${list.team ? "team" : "private"}): ${
       list.fields.length === 0
         ? "no fields"
         : list.fields.map((one) => `${one.key} ${one.type}`).join(", ")
@@ -127,7 +128,9 @@ export const thisCompanyLines = (
     ...(lists.length === 0
       ? []
       : [
-          "These lists are sections of their own; read and write them with records_query, record_create and record_update. When asked to warn about an entry's number or to remind on its date, propose that with list_define (check, remindOn), not a routine or a task:",
+          "List sections: use records_query, record_create and record_update.",
+          "Use list_define for number warnings (check) or to remind whoever holds an entry on its date only (remindOn).",
+          "If a rule can't watch it (days before a date, a private list), say so in one sentence and offer a schedule for approval. Don't start it unasked or create tasks now.",
           ...lists.map(listLine),
         ]),
     ...(watched.length === 0

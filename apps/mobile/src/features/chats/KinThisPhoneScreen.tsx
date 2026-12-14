@@ -10,8 +10,10 @@ import {
   type KinPhoneLeaver,
 } from "@t3tools/client-runtime/kin/kinDevice";
 import type { EnvironmentId } from "@t3tools/contracts";
+import { scheduleKinBounded } from "@t3tools/shared/kinBoundedTimer";
 import { Atom } from "effect/reactivity";
 import { useMessages } from "gt-react-native";
+import { useEffect, useState } from "react";
 import { View } from "react-native";
 
 import { AppBar } from "../../components/ui/AppBar";
@@ -49,6 +51,31 @@ export const KIN_CONNECTION_LABEL: Record<EnvironmentPresentation["connection"][
     error: "Can't connect",
     unsupported: "Update this app",
   };
+
+/** Reconnect attempts back off but never stop, so a computer silent this long reads Offline. */
+const RECONNECT_OFFLINE_AFTER_MS = 30_000;
+
+/** A computer's connection in a word: Reconnecting… until the wait above, then Offline. */
+export function useKinConnectionLabel(
+  connection: EnvironmentPresentation["connection"] | null,
+): string | null {
+  const phase = connection?.phase ?? null;
+  const retrying = phase === "reconnecting" && connection?.awaitingApproval !== true;
+  const [gaveUp, setGaveUp] = useState(false);
+  // oxlint-disable-next-line t3code/no-unreasoned-state-sync -- a timer: no signal says retries gave up
+  useEffect(() => {
+    if (!retrying) return;
+    const stop = scheduleKinBounded({ delayMs: RECONNECT_OFFLINE_AFTER_MS, maxRuns: 1 }, () =>
+      setGaveUp(true),
+    );
+    return () => {
+      stop();
+      setGaveUp(false);
+    };
+  }, [retrying]);
+  if (phase === null) return null;
+  return KIN_CONNECTION_LABEL[retrying && gaveUp ? "offline" : phase];
+}
 
 /** "192.168.1.20:3773" for "http://192.168.1.20:3773/": the scheme and the closing slash say nothing. */
 const shortAddress = (url: string) =>
@@ -234,6 +261,7 @@ export function KinThisPhoneScreen() {
                 icon="iphone"
                 label={m(KIN_DEVICES_COPY.title)}
                 value={KIN_DEVICES_COPY.rowDetail}
+                valuePosition="below"
                 onPress={() =>
                   navigation.navigate("KinDevices", {
                     environmentId: hostId,
@@ -303,6 +331,7 @@ function KinConnection(props: {
   const { environment, onForget } = props;
   const { status, reconnect } = useKinReconnect(environment.environmentId);
   const phase = environment.connection.phase;
+  const label = useKinConnectionLabel(environment.connection);
   return (
     <>
       <View accessible className="bg-grouped-card">
@@ -312,7 +341,7 @@ function KinConnection(props: {
           description={
             environment.displayUrl === null ? undefined : shortAddress(environment.displayUrl)
           }
-          detail={status === "failed" ? "Couldn't reconnect" : KIN_CONNECTION_LABEL[phase]}
+          detail={status === "failed" ? "Couldn't reconnect" : (label ?? undefined)}
         />
       </View>
       {phase === "connected" || reconnect === null ? null : (

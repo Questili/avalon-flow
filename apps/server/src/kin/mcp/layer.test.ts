@@ -11,7 +11,7 @@ import * as CheckIns from "../pulse/checkIns.ts";
 import * as DateTime from "effect/DateTime";
 import { leadProjectId } from "../lead/leadProject.ts";
 import * as KinSchedules from "../triggers/kinSchedules.ts";
-import { nativeScheduler } from "../triggers/kinSchedules.testkit.ts";
+import { knownProjects, nativeScheduler } from "../triggers/kinSchedules.testkit.ts";
 import type { SDKMessage } from "@anthropic-ai/claude-agent-sdk";
 import * as UsageService from "../../usage/UsageService.ts";
 import * as HostProcess from "@t3tools/shared/HostProcess";
@@ -117,7 +117,7 @@ import { KinLeadToolkit } from "../lead/mcp/tools.ts";
 import { kinInstructions } from "../lead/turn/session.ts";
 import { renderInstructions } from "../lead/instructions.ts";
 import { instructionPlacement } from "../lead/turn/providers/provider.ts";
-import { kinExposure } from "../lead/toolCatalog.ts";
+import { kinExposure, withCatalog } from "../lead/toolCatalog.ts";
 import { leadToolNames, leadToolSummaries } from "../lead/leadToolIndex.ts";
 import t3ContextBudget from "../../provider/agentContextBudget.json" with { type: "json" };
 import { t3AcpPromptWithInstructions } from "@t3tools/provider-core/server/orchestrationInstructions";
@@ -496,6 +496,7 @@ it.effect.each(["enabled", "disabled", "run-now"] as const)(
             })),
           ),
         );
+        const projects = new Set<string>();
         const native = nativeScheduler(
           "kin-default",
           "lead",
@@ -523,6 +524,7 @@ it.effect.each(["enabled", "disabled", "run-now"] as const)(
               ),
             ),
           ),
+          Layer.provide(knownProjects(projects)),
           Layer.provide(toolHandlerServices),
           Layer.provide(
             Layer.mock(HttpServer.HttpServer)({
@@ -1430,13 +1432,34 @@ it.effect.each(["enabled", "disabled", "run-now"] as const)(
         const indexBeforeLookup = yield* readIndex;
         assert.isTrue(indexBeforeLookup.startsWith("delegate_task: "));
         assert.include(indexBeforeLookup, "doc_edit: ");
+        for (const name of ["space_shape", "space_catalogue"]) {
+          const line = indexBeforeLookup.split("\n").find((entry) => entry.startsWith(name + ": "));
+          for (const word of ["columns", "sort", "board", "fields"])
+            assert.include(line ?? "", word);
+        }
+        assert.match(indexBeforeLookup, /space_shape: .*built-in.*team/);
+        const shapeSchema = (yield* search("space_shape")).find(
+          (tool) => tool.name === "space_shape",
+        );
+        assert.include(JSON.stringify(shapeSchema?.inputSchema), "addedField");
         assert.notInclude(indexBeforeLookup, "doc_create:");
         assert.notInclude(indexBeforeLookup, "record_create:");
         assert.notInclude(indexBeforeLookup, "records_query:");
         assert.notInclude(indexBeforeLookup, "kin_ask:");
         assert.notInclude(indexBeforeLookup, "schedule_task:");
+        assert.include(
+          (yield* search("sort list columns")).map((tool) => tool.name),
+          "space_shape",
+        );
         assert.isTrue(yield* discoverable("deal_stages"));
         assert.isTrue(yield* discoverable("pipeline_read"));
+        for (const name of ["list_define", "pulse_read", "doc_edit", "docs_search"])
+          assert.include(indexBeforeLookup, `${name}: `);
+        const wrongSearch = yield* leadCall("tool_call", {
+          name: "docs_search",
+          arguments: { query: "Grove" },
+        });
+        expect.soft(wrongSearch).toContain("use text");
         const proxiedPlace = yield* leadCall("tool_call", {
           name: "kin_place",
           arguments: { about: "set the country" },
@@ -1450,10 +1473,11 @@ it.effect.each(["enabled", "disabled", "run-now"] as const)(
         assert.isAbove(Buffer.byteLength(exactSchema!.description!), 500);
         assert.strictEqual(yield* readIndex, indexBeforeLookup);
         assert.isFalse(yield* discoverable("schedule_task"));
-        assert.notInclude(
-          yield* leadCall("tool_call", { name: "schedule_task", arguments: {} }),
-          "Expected inputSchema",
-        );
+        const directRefusal = yield* leadCall("schedule_task", {});
+        const proxied = yield* leadCall("tool_call", { name: "schedule_task", arguments: {} });
+        assert.include(directRefusal, "not found");
+        assert.strictEqual(proxied, directRefusal);
+        assert.notInclude(proxied, "Expected inputSchema");
         assert.strictEqual(
           yield* request(
             "/kin/mcp",
@@ -1844,7 +1868,7 @@ it.effect.each(["enabled", "disabled", "run-now"] as const)(
         assert.deepStrictEqual(
           yield* sql`SELECT attempted FROM kin_gate_hits
           WHERE org_id = ${person.orgId} AND rule = 'tool.hidden' ORDER BY rowid`,
-          [{ attempted: "schedule_task" }, { attempted: hidden }],
+          [{ attempted: "schedule_task" }, { attempted: "schedule_task" }, { attempted: hidden }],
         );
         // With the owner's own login connected, they show.
         if (Option.isSome(kin.services)) {
@@ -2021,7 +2045,8 @@ it.effect.each(["enabled", "disabled", "run-now"] as const)(
         );
         yield* TestClock.adjust("3 hours");
         yield* sql`INSERT INTO kin_memory_heads (org_id, branch, head)
-          VALUES (${person.orgId}, 'main', 'invented-head-two')
+          VALUES (${person.orgId}, 'main', 'invented-head-two'),
+            (${person.orgId}, ${Memory.MIGRATED_MARKER_BRANCH}, 'done')
           ON CONFLICT (org_id, branch) DO UPDATE SET head = excluded.head`;
         yield* startAgentWakeup({ orgId: person.orgId, agentId, threadId }).pipe(
           Effect.provide(services),
@@ -2161,7 +2186,10 @@ it.effect.each(["enabled", "disabled", "run-now"] as const)(
         const nativeCore = t3Tools.filter((tool) => tool._meta?.["anthropic/alwaysLoad"] === true);
         const nativeNames = t3Tools.filter((tool) => !nativeCore.includes(tool));
         const indexBytes = Buffer.byteLength(
-          `\n\n# Tools by name\n${leadToolNames.map((name) => `${name}: ${leadToolSummaries[name]}`).join("\n")}`,
+          withCatalog(
+            "",
+            leadToolNames.map((name) => `${name}: ${leadToolSummaries[name]}`).join("\n"),
+          ),
         );
         assert.isAtMost(
           indexBytes - Buffer.byteLength("\n\n# Tools by name\n"),
@@ -3317,6 +3345,15 @@ it.effect.each(["enabled", "disabled", "run-now"] as const)(
         expect
           .soft(yield* call("kin_schedule_control", { target: "daily", action: "pause" }))
           .toContain(OUTSIDE_REFUSAL);
+        expect
+          .soft(yield* call("kin_schedule", { ...laterRun, checkIn: true }))
+          .toContain('"itemId":"sch-');
+        assert.isTrue(projects.has(leadProjectId(person.orgId, agentId)));
+        assert.deepStrictEqual(
+          yield* sql`SELECT agent_id, check_in FROM kin_schedules
+            WHERE org_id = ${person.orgId} AND source_event = ${sourceEventId}`,
+          [{ agent_id: agentId, check_in: 1 }],
+        );
         expect.soft(yield* call("kin_schedule", laterRun)).toContain('"itemId":"sch-');
         expect
           .soft(yield* call("kin_cancel", { itemId: "earlier-routine", sourceEventId }))

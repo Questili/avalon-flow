@@ -289,8 +289,18 @@ export function KinListEntryBody(
   const finish =
     invoice !== null || !states.some((choice) => choice.state === "done") ? null : entry.finish;
   const recordsPayment = invoice !== null && draftNote === null && entry.finish?.pays != null;
-  const invoiceHead = invoice === null ? null : kinInvoiceHead(invoice, kinBilledName(item));
+  const invoiceHead =
+    invoice === null
+      ? null
+      : kinInvoiceHead(
+          invoice,
+          kinBilledName(item),
+          props.inline !== true && invoice.number !== null,
+        );
   const due = invoice === null ? null : kinInvoiceDue(item, invoice);
+  const heading = invoiceHead?.title ?? creditNote?.heading ?? item.title;
+  const barHeading = headingInBar ?? (props.inline === true ? null : (invoice?.number ?? null));
+  const headingShown = barHeading !== heading;
   const held = Option.getOrNull(AsyncResult.value(useAtomValue(kinWorkChoicesAtom(props))));
   const clients = held?.clients ?? [];
   const projects = held?.projects ?? [];
@@ -734,19 +744,19 @@ export function KinListEntryBody(
   return (
     <>
       <View className="gap-3 px-2">
-        {/* The bar names the list, so the line above the title is the entry's key alone. */}
+        {/* The bar names the list or the invoice's number, so this line never repeats it. */}
         <Text textRole="footnote" selectable className="text-foreground-muted">
           {invoiceHead?.quiet ?? item.key}
         </Text>
-        {headingInBar === (invoiceHead?.title ?? creditNote?.heading ?? item.title) ? null : (
+        {headingShown ? (
           <Text
             textRole="headline"
             accessibilityRole="header"
             className="font-t3-bold text-foreground"
           >
-            {invoiceHead?.title ?? creditNote?.heading ?? item.title}
+            {heading}
           </Text>
-        )}
+        ) : null}
         {due !== null ? (
           <View className="gap-0.5">
             <Text textRole="title" selectable className="font-t3-bold tabular-nums text-foreground">

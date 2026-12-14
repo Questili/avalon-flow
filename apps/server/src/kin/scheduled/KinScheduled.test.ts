@@ -1,3 +1,4 @@
+import { pausedInDirect } from "../lead/tracked.ts";
 import * as ToolkitHandlers from "../lead/mcp/handlers.ts";
 import { withWorkLimitsForTest } from "../agentWorkLimits.testkit.ts";
 import * as NodeServices from "@effect/platform-node/NodeServices";
@@ -1092,17 +1093,18 @@ it.effect.each([
       const chats = yield* KinChatService;
       const lead = yield* Lead.LeadMemory;
       const handler = yield* Handler.KinHandler;
-      const message = yield* chats.send(member, {
-        chatId: office,
-        body: "Every Monday at 9 list my open tasks, and remind me to file the brief.",
-        clientMessageId: "schedule-request",
-      });
-      const source = "member-asks";
-      const wakeup = "member-creation";
-      yield* sql`UPDATE kin_leads SET thread_id = ${threadId} WHERE org_id = ${orgId} AND agent_id = ${agentId}`;
-      yield* sql`INSERT INTO kin_wakeups (org_id, wakeup_id, agent_id, thread_id, event_ids, model, status, started_at, audience)
+      const startTurn = (source: string, wakeup: string, body: string) =>
+        Effect.gen(function* () {
+          const message = yield* chats.send(member, {
+            chatId: office,
+            body,
+            clientMessageId: source,
+          });
+
+          yield* sql`UPDATE kin_leads SET thread_id = ${threadId} WHERE org_id = ${orgId} AND agent_id = ${agentId}`;
+          yield* sql`INSERT INTO kin_wakeups (org_id, wakeup_id, agent_id, thread_id, event_ids, model, status, started_at, audience)
       VALUES (${orgId}, ${wakeup}, ${agentId}, ${threadId}, ${JSON.stringify([source])}, 'fixture', 'running', ${at}, 'shared')`;
-      yield* sql`INSERT INTO kin_events (org_id, event_id, agent_id, tag, priority, json, received_at, queued_at, state, wakeup_id)
+          yield* sql`INSERT INTO kin_events (org_id, event_id, agent_id, tag, priority, json, received_at, queued_at, state, wakeup_id)
       VALUES (${orgId}, ${source}, ${agentId}, 'chat.message', 'P0', ${JSON.stringify({
         _tag: "chat.message",
         orgId,
@@ -1114,6 +1116,14 @@ it.effect.each([
         chatId: office,
         messageId: message.messageId,
       })}, ${at}, ${at}, 'claimed', ${wakeup})`;
+        });
+      const source = "member-asks";
+      const wakeup = "member-creation";
+      yield* startTurn(
+        source,
+        wakeup,
+        "Every Monday at 9 list my open tasks, and remind me to file the brief.",
+      );
 
       const scheduleInput = {
         chatId: office,
@@ -1135,11 +1145,22 @@ it.effect.each([
         yield* Effect.flip(control("pause", nativeId));
         assert.isNull((yield* service.get(owner, key(nativeId))).item.pause);
         const paused = yield* control("pause", schedule.itemId);
+        assert.include(paused.receipt, "Scheduled");
         assert.include(paused.receipt, "start it again");
         assert.isNull((yield* read).item.nextAt);
+        yield* sql`UPDATE kin_wakeups SET status='completed' WHERE org_id=${orgId} AND wakeup_id=${wakeup}`;
+        const again = "ask-again";
+        yield* startTurn(again, "later-turn", "Start it again");
+        const context = pausedInDirect(orgId, office, member.personId, agentId);
+        assert.include((yield* context) ?? "", schedule.itemId);
+        assert.isUndefined(yield* pausedInDirect(orgId, office, owner.personId, agentId));
         yield* control("resume", schedule.itemId);
+        assert.isUndefined(yield* context);
+        yield* service.pause(member, key(scheduleId));
+        assert.include((yield* context) ?? "", "Paused");
+        yield* control("resume", "List my open tasks");
         assert.strictEqual((yield* read).item.nextAt, next);
-        yield* lead.cancel(invocation, { itemId: schedule.itemId, sourceEventId: source });
+        yield* lead.cancel(invocation, { itemId: schedule.itemId, sourceEventId: again });
         assert.strictEqual((yield* Effect.flip(read)).reason, "not_found");
         return;
       }

@@ -5,7 +5,7 @@ import {
 } from "@t3tools/shared/kinJoinLink";
 import { readHashParams } from "@t3tools/shared/remote";
 
-import { isAppScheme } from "./appPage.ts";
+import { isAppPageOrigin, isAppScheme } from "./appPage.ts";
 
 export type KinDesktopLink =
   | { readonly _tag: "Link"; readonly url: string; readonly origin: string }
@@ -155,7 +155,12 @@ export function kinShellSessionProbe(input: {
   if (response === null || response.redirected || response.status < 200 || response.status > 299) {
     return "unreachable";
   }
-  if (!URL.canParse(response.url) || new URL(response.url).origin !== input.origin) {
+  // Electron's session.fetch never sets Response.url; its `redirect: "error"` keeps the answer on
+  // the asked origin. An address that is given must still be the team's own.
+  if (
+    response.url !== "" &&
+    (!URL.canParse(response.url) || new URL(response.url).origin !== input.origin)
+  ) {
     return "unreachable";
   }
   const body = response.body;
@@ -218,4 +223,22 @@ export function kinShellAllowsReveal(input: {
   readonly hostOrigin: string | null;
 }): boolean {
   return input.hostOrigin !== null && input.frameOrigin === input.hostOrigin;
+}
+
+/** Ask Chromium for the response filename only after checking who started the download and every redirect. */
+export function kinShellDownloadName(
+  hostOrigin: string | null,
+  pageOrigin: string,
+  item: Pick<Electron.DownloadItem, "getInitiatorOrigin" | "getURLChain" | "getFilename">,
+): string | null {
+  if (
+    hostOrigin === null ||
+    (pageOrigin !== hostOrigin && !isAppPageOrigin(pageOrigin)) ||
+    item.getInitiatorOrigin() !== pageOrigin
+  )
+    return null;
+  const chain = item.getURLChain();
+  if (chain.length === 0 || chain.some((url) => URL.parse(url)?.origin !== hostOrigin)) return null;
+  const name = item.getFilename();
+  return name === "" || name === "." || name === ".." || /[\\/:\0]/.test(name) ? null : name;
 }

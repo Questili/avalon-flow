@@ -1630,6 +1630,37 @@ export function build(
     const stored = yield* storedOf(orgId, row);
     return stored === undefined ? undefined : { ...stored, name: row.name };
   });
+  /** Page by serial, not the number of results: an entire page can be in the Bin. */
+  const exportPage = Effect.fn("KinFiles.exportPage")(function* (
+    orgId: KinOrgId,
+    actor: FilesActor,
+    after: number,
+  ) {
+    const page = yield* sql<{ fileId: string; serial: number }>`
+      SELECT file_id AS "fileId", serial FROM kin_files WHERE org_id = ${orgId}
+        AND serial > ${after} AND parent_id IS NOT NULL AND trashed_at IS NULL
+      ORDER BY serial LIMIT ${PAGE}`;
+    const shown = yield* visible(
+      orgId,
+      yield* viewerOf(orgId, actor),
+      page.map((item) => item.fileId),
+    );
+    const items = [...shown].flatMap(([id, chain]) => {
+      if (trashedIn(chain)) return [];
+      // Display names can repeat. Files keeps disk names unique in each folder.
+      const parts = chain.slice(1).map((item) => item.diskName);
+      const path = parts.every((part) => typeof checkName(part) === "string")
+        ? parts.join("/")
+        : null;
+      return [
+        { id, path, kind: chain.at(-1)!.kind, invalidParts: path === null ? parts : undefined },
+      ];
+    });
+    return {
+      items,
+      next: page.length < PAGE ? Option.none<number>() : Option.some(page.at(-1)!.serial),
+    };
+  });
   const readForAgent = Effect.fn("KinFiles.readForAgent")(function* (
     orgId: KinOrgId,
     actor: Extract<FilesActor, { readonly _tag: "agent" }>,
@@ -3727,6 +3758,7 @@ export function build(
     chips,
     reach,
     bytesFor,
+    exportPage,
     findWebAddress,
     agentWroteOutsideRule,
     readForAgent,
