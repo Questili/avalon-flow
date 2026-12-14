@@ -112,6 +112,11 @@ function ProcessRow(props: {
           {m(kinSpaceProcessStatus(process))}
         </Text>
       </View>
+      {process.listArchived && (
+        <Text textRole="footnote" className="text-foreground-muted">
+          {m(copy.listArchived)}
+        </Text>
+      )}
       <Pressable
         accessibilityRole="button"
         accessibilityLabel={`${m(expanded ? copy.hideSteps : copy.details)}: ${process.name}`}

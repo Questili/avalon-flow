@@ -20,6 +20,7 @@ export const KIN_SPACE_PROCESS_COPY = {
   active: msg("On"),
   paused: msg("Paused"),
   details: msg("Workflow steps"),
+  listArchived: msg("This workflow is paused because its list is archived."),
   hideSteps: msg("Hide steps"),
   latest: msg("Last time"),
   askChief: msg("Ask your Chief in chat to set up or change a workflow."),
@@ -105,8 +106,8 @@ export function kinSpaceProcessButtons(process: KinSpaceProcess): readonly KinSp
         },
         remove,
       ];
-    case "paused":
-      return [
+    case "paused": {
+      const buttons: KinSpaceProcessButton[] = [
         ...review,
         {
           action: "activate",
@@ -130,6 +131,10 @@ export function kinSpaceProcessButtons(process: KinSpaceProcess): readonly KinSp
           : []),
         remove,
       ];
+      return process.listArchived
+        ? buttons.filter((button) => button.action !== "activate")
+        : buttons;
+    }
     case "active": {
       const first = !process.review && !process.retry;
       return [
