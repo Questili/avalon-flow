@@ -76,7 +76,8 @@ vi.mock(import("./useKinFiles"), async () => {
   } as never;
   const { makeKinFilesHooks } = await import("@t3tools/client-runtime/kin/react/kinFilesHooks");
   const { useAtomCommand } = await import("../state/use-atom-command");
-  const hooks = makeKinFilesHooks({ useAtomCommand }, kinFiles, {
+  const { kinClient } = await import("./kinClient");
+  const hooks = makeKinFilesHooks({ useAtomCommand, kinClient }, kinFiles, {
     saved: Atom.make(null),
     save: () => {},
   });
