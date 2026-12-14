@@ -6,9 +6,11 @@
 source "$(dirname "$0")/lib.sh"
 VERIFY="$ROOT/.t3/kin-verify/${KIN_VERIFY_INSTANCE:-default}/verify"
 FAKE="$VERIFY/github"
-WORK="$VERIFY/scratch-$RUN"
-mkdir -p "$WORK" "$VERIFY/turns"
-trap 'kv as owner rpc kin.github.disconnect "{}" >/dev/null 2>&1 || true' EXIT
+# Company clones never land in Avalon Flow's own folders (its home, ~/.t3, ~/.kin), so the repo
+# and its clones live in a temporary folder of their own.
+WORK="$(mktemp -d "${TMPDIR:-/tmp}/kin-verify-github-$RUN.XXXXXX")"
+mkdir -p "$VERIFY/turns"
+trap 'kv as owner rpc kin.github.disconnect "{}" >/dev/null 2>&1 || true; rm -rf "$WORK"' EXIT
 q() { kv db "$1" | tail -n +2 | tail -1; }
 # Only an engineering agent lists T3's coding tools: a plain name on a fresh instance, else a run suffix.
 ENG="Engineering"

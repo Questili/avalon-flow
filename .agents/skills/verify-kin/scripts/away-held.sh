@@ -6,7 +6,9 @@ source "$(dirname "$0")/lib.sh"
 q() { kv db "$1" | tail -n +2 | tail -1; }
 CAPTURE="$ROOT/.t3/kin-verify/${KIN_VERIFY_INSTANCE:-default}/userdata/kin-push-capture.jsonl"
 ZOYA="$(q "select person_id from kin_people where display_name = 'Zoya Sheikh'")"
-BACK="$(TZ=Asia/Kolkata node -e 'const d=new Date(Date.now()+3*864e5);process.stdout.write(d.toLocaleDateString("en-CA",{timeZone:"Asia/Kolkata"}))')"
+# The instance's now (its clock may have moved ahead of the host's), as ISO.
+now_iso() { kv clock show | sed -E 's/.* · ([0-9T:-]+Z) UTC .*/\1/'; }
+BACK="$(node -e 'const d=new Date(Date.parse(process.argv[1])+3*864e5);process.stdout.write(d.toLocaleDateString("en-CA",{timeZone:"Asia/Kolkata"}))' "$(now_iso)")"
 kv clock advance 11m >/dev/null
 TOKEN="$(node -e 'process.stdout.write(require("node:crypto").createHash("sha256").update("zoya-away-"+process.argv[1]).digest("hex"))' "$RUN")"
 kv as zoya rpc kin.push.registerDevice "{\"token\":\"$TOKEN\",\"platform\":\"ios\",\"apsEnvironment\":\"development\"}" >/dev/null
@@ -43,7 +45,7 @@ for _ in $(seq 1 30); do [[ "$(alerts "$TO_ZOYA")" != "0 0 0" ]] && break; sleep
 
 # Back: nothing posts again.
 kv as zoya rpc kin.people.updateProfile "{\"personId\":\"$ZOYA\",\"awayUntil\":null}" >/dev/null
-[[ -z "$(q "select away_until from kin_people where person_id = '$ZOYA'")" ]] || fail "Zoya's I'm back didn't clear her away day"
+[[ "$(q "select away_until is null from kin_people where person_id = '$ZOYA'")" == 1 ]] || fail "Zoya's I'm back didn't clear her away day"
 sleep 10 # the held-post sweep runs on its next tick; nothing must post
 [[ "$(q "select count(*) from kin_messages where body = '$TO_ZOYA'")" == 1 ]] || fail "after I'm back, the relay reached Zoya again"
 [[ "$(alerts "$TO_ZOYA" | cut -d' ' -f1)" == 1 ]] || fail "after I'm back, Zoya's phone was told again"

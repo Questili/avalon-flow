@@ -4,7 +4,8 @@
 # His browser then says his access ended instead of asking to pair, and Zoya's chat with him leaves
 # her list. A new link from the owner brings him back as the same person: his level, his chat with
 # its history, and his task, and Zoya's chat with him is listed again.
-# What an agent asked him closes with him, its card saying so, while his task stays his. Adding
+# What an agent asked him closes with him, its card saying so, and that agent is told once that
+# its ask ended, while his task stays his and starts no one. Adding
 # "Arjun Rao" again offers to bring him back instead of making a second person, and yes is the link.
 # The owner removes him and makes the new link on the web, from Settings → Team → Arjun, so a
 # teammate page that opens out of reach (behind the Settings modal) fails here.
@@ -34,10 +35,11 @@ zoya_list() { kv as zoya web open home >/dev/null && kv as zoya web snapshot --f
 ROW='link "Arjun Rao,'
 expect_in "$(zoya_list)" "$ROW" "Zoya's chat with Arjun isn't on her list"
 
-wakeups="$(q "select count(*) from kin_wakeups")"
+wakeups="$(q "select coalesce(max(rowid), 0) from kin_wakeups")"
 kv as owner web open "/kin?settings=team" >/dev/null
 kv as owner web click --name "Arjun Rao" >/dev/null || fail "Settings → Team has no Arjun Rao to open"
-kv as owner web click --name "Remove access" >/dev/null ||
+# The page's Remove access row ends in a Remove button; its confirm is Remove access.
+kv as owner web click --name "Remove" >/dev/null ||
   fail "Remove access on Arjun's page can't be clicked on the web"
 kv as owner web wait "Remove Arjun" >/dev/null || fail "Remove access asked nothing"
 kv as owner web click --name "Remove access" >/dev/null || fail "the confirm's Remove access can't be clicked"
@@ -60,7 +62,13 @@ expect_in "$(q "select w.state_json from kin_widgets w join kin_asks k on k.widg
 needs="$(kv as owner rpc kin.pulse.read '{"acceptSenses":["holder_removed"]}')"
 expect_in "$needs" "whose access was removed" "Needs you doesn't show $task held by someone removed"
 sleep 5
-[[ "$(q "select count(*) from kin_wakeups")" == "$wakeups" ]] || fail "an agent started work when Arjun was removed"
+# The asking agent hears its ask ended (an ended ask tells its asker); nothing else starts.
+AID="$(q "select ask_id from kin_asks where question = '$ASK'")"
+[[ "$(q "select count(*) from kin_events where dedupe_key = 'ask:$AID:moot'")" == 1 ]] ||
+  fail "Chief of staff wasn't told once that its ask to Arjun ended"
+ENDED="$(q "select event_id from kin_events where dedupe_key = 'ask:$AID:moot'")"
+[[ "$(q "select count(*) from kin_wakeups where rowid > $wakeups and event_ids <> '[\"$ENDED\"]'")" == 0 ]] ||
+  fail "an agent started work when Arjun was removed"
 
 expect_not_in "$(zoya_list)" "$ROW" "Zoya's chat with Arjun stayed listed after his access ended"
 
@@ -99,4 +107,4 @@ kv as arjun web open tasks >/dev/null
 kv as arjun web wait "$TITLE" >/dev/null || fail "Arjun's task isn't his after he came back"
 expect_in "$(zoya_list)" "$ROW" "Zoya's chat with Arjun didn't come back when he did"
 [[ "$(q "select count(*) from kin_people")" == "$people" ]] || fail "bringing Arjun back made a second person"
-pass "removing Arjun from his page in web Settings kept $task his, under Needs you, with no agent started, and closed Chief of staff's question to him; his browser said his access ended and Zoya's chat with him left her list; adding Arjun Rao again offered to bring him back, and that link brought back his level, chat history and task, and that chat"
+pass "removing Arjun from his page in web Settings kept $task his, under Needs you, with no agent started on it, and closed Chief of staff's question to him, telling it once; his browser said his access ended and Zoya's chat with him left her list; adding Arjun Rao again offered to bring him back, and that link brought back his level, chat history and task, and that chat"

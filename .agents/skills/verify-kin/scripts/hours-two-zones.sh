@@ -4,7 +4,9 @@
 # chats now: Arjun's phone rings, Zoya's gets a quiet alert (no sound). Her quiet hours are hers
 # alone to set. At 10:00 her time nothing arrives again.
 source "$(dirname "$0")/lib.sh"
-zone_at() { node -e 'const h=new Date().getUTCHours();let n=((+process.argv[1]-h)%24+24)%24;if(n>14)n-=24;process.stdout.write(n===0?"Etc/GMT":`Etc/GMT${n>0?"-":"+"}${Math.abs(n)}`)' "$1"; }
+# The instance's now (its clock may have moved ahead of the host's), as ISO.
+now_iso() { kv clock show | sed -E 's/.* · ([0-9T:-]+Z) UTC .*/\1/'; }
+zone_at() { node -e 'const h=new Date(process.argv[2]).getUTCHours();let n=((+process.argv[1]-h)%24+24)%24;if(n>14)n-=24;process.stdout.write(n===0?"Etc/GMT":`Etc/GMT${n>0?"-":"+"}${Math.abs(n)}`)' "$1" "$(now_iso)"; }
 q() { kv db "$1" | tail -n +2 | tail -1; }
 CAPTURE="$ROOT/.t3/kin-verify/${KIN_VERIFY_INSTANCE:-default}/userdata/kin-push-capture.jsonl"
 ZOYA="$(q "select person_id from kin_people where display_name = 'Zoya Sheikh'")"

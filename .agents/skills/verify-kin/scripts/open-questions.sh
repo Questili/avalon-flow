@@ -67,7 +67,14 @@ expect_not_in "$(waiting zoya)" "$RUN" "Zoya's Waiting on you shows the owner's 
 # Its day passes: Finance is woken once, told the owner hasn't answered, and the card stays open.
 kv clock advance "$(hours_to "$(ask "$ASK" due_at)")h" >/dev/null
 until_db "select due_woken_at is not null from kin_asks where ask_id = '$QID'" 1 "the day passed and Finance wasn't woken"
-kv prompt wait "hasn't answered \"$ASK\"" --timeout 90 >/dev/null || fail "Finance's turn wasn't told the ask is unanswered"
+# The turn's event quotes the ask as data, so its quotes are escaped: match its words and this run.
+told=""
+for _ in $(seq 1 30); do
+  told="$(kv prompt wait "Rhea Kapoor hasn't answered" --timeout 10 2>/dev/null || true)"
+  contains "$told" "Drop it or keep it? ($RUN)" && break
+  sleep 3
+done
+expect_in "$told" "Drop it or keep it? ($RUN)" "Finance's turn wasn't told the ask is unanswered"
 [[ "$(ask "$ASK" "coalesce(ending, 'open')")" == open ]] || fail "the ask didn't stay open at its day"
 kv clock advance 1d >/dev/null
 sleep 10 # a second sweep after the move; nothing more must be queued
@@ -92,4 +99,7 @@ expect_in "$out" "kin_ask: ok" "Finance couldn't withdraw its own ask: $out"
 [[ "$(ask "$SEND" ending)" == withdrawn ]] || fail "the INV-1 ask wasn't withdrawn"
 out="$(kv tool finance kin_ask "{\"close\":\"$SID\"}" --say "withdraw it again" --reply "Already withdrawn.")"
 expect_not_in "$out" "kin_ask: ok" "the same ask was withdrawn twice"
+# Leave the clock a whole number of days ahead, so later scripts' hours of the day still hold.
+moved="$(kv clock show | sed -E 's/.*moved \+([0-9]+)m.*/\1/')"
+(((1440 - moved % 1440) % 1440 == 0)) || kv clock advance "$(((1440 - moved % 1440) % 1440))m" >/dev/null
 pass "Finance asked about W-4 ($QID), a default was refused and a second ask replaced the first; the owner saw it waiting and Zoya didn't; its day woke Finance once and it expired a week on; the INV-1 ask ($SID) was withdrawn once"

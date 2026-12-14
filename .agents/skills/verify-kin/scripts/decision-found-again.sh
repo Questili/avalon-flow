@@ -15,7 +15,8 @@ expect_not_in "$(search_as owner)" '"memory"' "a decision was found before anyon
 # The owner answers on the card in his chat.
 kv as owner web open chat:chief >/dev/null
 kv as owner web wait "$QUESTION" >/dev/null || fail "the card never reached the owner's chat"
-kv as owner web click --name "Bluedart" >/dev/null
+# The Waiting list beside the chat carries the same buttons; tap the card in the chat.
+kv as owner web click --name "Bluedart" --within "Question. $QUESTION" >/dev/null
 
 # Memory saves it once the tap commits; it is a git commit, so give it a moment.
 found=""
