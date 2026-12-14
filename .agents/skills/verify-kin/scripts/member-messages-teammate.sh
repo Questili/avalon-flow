@@ -1,33 +1,45 @@
 #!/usr/bin/env bash
 # Zoya messages Arjun from New: one chat, opened again the same; only the two of them read it, and it says so.
-# Sent in Arjun's quiet hours, her message still rings his phone: a teammate is a person, not Kin.
+# Sent outside Arjun's working hours, her message rings his phone while Kin's own line to him at the
+# same hour alerts quietly: a teammate is a person, not Kin.
 source "$(dirname "$0")/lib.sh"
+CAPTURE="$ROOT/.t3/kin-verify/${KIN_VERIFY_INSTANCE:-default}/userdata/kin-push-capture.jsonl"
 ARJUN="$(kv people | awk '$1 == "arjun" { print $NF }')"
 ZOYA="$(kv people | awk '$1 == "zoya" { print $NF }')"
 json() { node -e 'process.stdout.write(String(JSON.parse(process.argv[1])[process.argv[2]]))' "$1" "$2"; }
 chat="$(json "$(kv as zoya rpc kin.chats.withPerson "{\"personId\":\"$ARJUN\"}")" chatId)"
 [[ "$(json "$(kv as arjun rpc kin.chats.withPerson "{\"personId\":\"$ZOYA\"}")" chatId)" == "$chat" ]] ||
   fail "Arjun's way in opened a second chat"
-# 23:00 on Arjun's clock, so he is in his quiet hours (Etc/GMT-N is UTC+N).
+# 20:00 on Arjun's clock, after his 10:00 to 18:00 and before quiet hours (Etc/GMT-N is UTC+N).
 ARJUN_ZONE="$(kv db "select time_zone from kin_people where person_id = '$ARJUN'" | tail -1)"
-trap 'kv as owner rpc kin.people.updateProfile "{\"personId\":\"$ARJUN\",\"timeZone\":\"$ARJUN_ZONE\"}" >/dev/null' EXIT
-NIGHT="$(node -e 'let n=((23-new Date().getUTCHours())%24+24)%24;if(n>14)n-=24;process.stdout.write(n===0?"Etc/GMT":`Etc/GMT${n>0?"-":"+"}${Math.abs(n)}`)')"
-kv as owner rpc kin.people.updateProfile "{\"personId\":\"$ARJUN\",\"timeZone\":\"$NIGHT\"}" >/dev/null
+trap 'kv as owner rpc kin.people.updateProfile "{\"personId\":\"$ARJUN\",\"timeZone\":\"$ARJUN_ZONE\",\"workHours\":null}" >/dev/null' EXIT
+EVENING="$(node -e 'let n=((20-new Date().getUTCHours())%24+24)%24;if(n>14)n-=24;process.stdout.write(n===0?"Etc/GMT":`Etc/GMT${n>0?"-":"+"}${Math.abs(n)}`)')"
+kv as owner rpc kin.people.updateProfile "{\"personId\":\"$ARJUN\",\"timeZone\":\"$EVENING\",\"workHours\":{\"days\":[0,1,2,3,4,5,6],\"start\":\"10:00\",\"end\":\"18:00\"}}" >/dev/null
 TOKEN="$(node -e 'process.stdout.write(require("node:crypto").createHash("sha256").update("arjun-"+process.argv[1]).digest("hex"))' "$RUN")"
 kv as arjun rpc kin.push.registerDevice "{\"token\":\"$TOKEN\",\"platform\":\"ios\",\"apsEnvironment\":\"development\"}" >/dev/null
-# Lines he wrote in the last ten minutes would let Kin's line through: put them out of reach.
+# `<count> <sounds> <passive>` of the pushes to his device whose banner holds the text.
+alerts() {
+  [[ -f "$CAPTURE" ]] || { echo "0 0 0"; return; }
+  node -e '
+const [file, token, text] = process.argv.slice(1);
+const hits = require("node:fs").readFileSync(file, "utf8").split("\n").filter(Boolean).map(JSON.parse)
+  .filter((p) => p.token === token && (p.payload?.aps?.alert?.body ?? "").includes(text));
+const aps = hits.map((p) => p.payload.aps);
+process.stdout.write(`${hits.length} ${aps.filter((a) => a.sound !== undefined).length} ${aps.filter((a) => a["interruption-level"] === "passive").length}`);' "$CAPTURE" "$TOKEN" "$1"
+}
+wait_alert() { for _ in $(seq 1 30); do [[ "$(alerts "$1")" != "0 0 0" ]] && return 0; sleep 1; done; }
+# Lines he wrote in the last ten minutes would let Kin's line ring: put them out of reach.
 kv clock advance 11m >/dev/null
-# Kin's own line to him waits for morning, so these are his quiet hours.
-relay="{\"to\":\"Arjun Rao\",\"text\":\"Proof $RUN: the van comes at nine.\"}"
-expect_in "$(kv tool chief kin_relay "$relay" --as-turn-of owner)" "their time" \
-  "Arjun isn't in his quiet hours, so the ring below proves nothing"
+# Kin's own line to him alerts quietly, so these are hours outside his work.
+VAN="Proof $RUN: the van comes at nine."
+expect_in "$(kv tool chief kin_relay "{\"to\":\"Arjun Rao\",\"text\":\"$VAN\"}" --as-turn-of owner)" "kin_relay: ok" \
+  "the owner's relay to Arjun was refused"
+wait_alert "$VAN"
+[[ "$(alerts "$VAN")" == "1 0 1" ]] || fail "Kin's line to Arjun outside his hours wasn't one quiet alert ($(alerts "$VAN")), so the ring below proves nothing"
 kv as zoya rpc kin.messages.send "{\"chatId\":\"$chat\",\"clientMessageId\":\"pair-$RUN\",\"body\":\"Lunch at one? $RUN\"}" >/dev/null
-for _ in $(seq 1 20); do
-  kv push sent | rg -F "/${TOKEN:0:6}" | rg -qF "Lunch at one? $RUN" && break
-  sleep 1
-done
-expect_in "$(kv push sent | rg -F "/${TOKEN:0:6}" | rg -F "Lunch at one? $RUN" || true)" "Lunch at one? $RUN" \
-  "Zoya's message didn't ring Arjun's phone in his quiet hours"
+wait_alert "Lunch at one? $RUN"
+[[ "$(alerts "Lunch at one? $RUN")" == "1 1 0" ]] ||
+  fail "Zoya's message didn't ring Arjun's phone once outside his hours ($(alerts "Lunch at one? $RUN"))"
 page="{\"chatId\":\"$chat\",\"beforeSeq\":100000,\"limit\":50}"
 expect_in "$(kv as arjun rpc kin.chat.history "$page")" "Lunch at one? $RUN" "Arjun can't read Zoya's message"
 for person in owner meera dev; do
@@ -42,4 +54,4 @@ kv as zoya web wait "Only you and they can read it." >/dev/null || fail "the pic
 kv as zoya web click --name "Arjun Rao" >/dev/null
 kv as zoya web wait "Only you two can read this." >/dev/null || fail "the chat doesn't say only the two of them read it"
 expect_in "$(kv as zoya web snapshot --full)" "Lunch at one? $RUN" "the picker opened another chat"
-pass "Zoya and Arjun share one chat; owner, Meera and Dev can't read it; the chat says so; it rang Arjun at 23:00 while Kin's line waited"
+pass "Zoya and Arjun share one chat; owner, Meera and Dev can't read it; the chat says so; it rang Arjun at 20:00 his time while Kin's line to him was quiet"

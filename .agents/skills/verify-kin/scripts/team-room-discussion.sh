@@ -56,7 +56,7 @@ play "[
   $(say Finance "Print 400 brochures; I'm raising the fair budget to ₹16,000 for this one." ',"intent":"decision","end":"decide","outcome":"Print 400 brochures; the fair budget goes up to ₹16,000 for this fair."'),
   $(say "$SOCIAL" "400 is right, but the glossy stock isn't needed: matte at ₹33 brings it to ₹13,200." ',"intent":"objection"'),
   {\"agent\":\"Finance\",\"calls\":[
-    {\"name\":\"record_create\",\"arguments\":{\"records\":[{\"title\":\"Order the design-fair brochures, matte stock ($RUN)\",\"owner\":\"me\"}]}},
+    {\"name\":\"record_create\",\"arguments\":{\"records\":[{\"title\":\"Order the design-fair brochures, matte stock ($RUN)\",\"owner\":\"you\"}]}},
     {\"name\":\"team_say\",\"arguments\":{\"text\":\"Agreed: 400 on matte, ₹13,200. I've put the order in Tasks.\",\"intent\":\"decision\",\"end\":\"decide\",\"outcome\":\"Print 400 brochures on matte stock for ₹13,200; the fair budget covers it.\"}}
   ]}
 ]"

@@ -20,10 +20,10 @@ task="$(grep -o 'W-[0-9]*' <<<"$made" | head -1)"
 [[ -n "$task" ]] || fail "couldn't give Arjun a task: $made"
 kv tool chief pulse_read '{}' --as-turn-of arjun --say "$SAID" >/dev/null
 ASK="Proof q$RUN: shall I file the clinic photos under 2026?"
-asked="$(kv tool chief kin_ask "{\"question\":\"$ASK\",\"options\":[{\"label\":\"File them\"},{\"label\":\"Leave them\"}],\"default\":\"none\",\"intent\":\"file photos $RUN\"}" \
+asked="$(kv tool chief kin_ask "{\"question\":\"$ASK\",\"answers\":[{\"label\":\"File them\"},{\"label\":\"Leave them\"}]}" \
   --as-turn-of arjun --say "Proof a$RUN: where do the photos go?")"
 expect_in "$asked" "kin_ask: ok" "Chief of staff couldn't ask Arjun: $asked"
-[[ "$(q "select state from kin_questions where question = '$ASK'")" == open ]] ||
+[[ "$(q "select coalesce(ending, 'open') from kin_asks where question = '$ASK'")" == open ]] ||
   fail "Chief of staff's question to Arjun isn't open"
 access="$(q "select access from kin_people where person_id = '$ARJUN'")"
 pair="$(kv as zoya rpc kin.chats.withPerson "{\"personId\":\"$ARJUN\"}" |
@@ -51,10 +51,10 @@ done
   fail "$task left Arjun when his access was removed"
 expect_in "$(q "select c.fields_json from kin_record_changes c join kin_records r on r.record_id = c.record_id where r.key = '$task' order by c.seq desc limit 1")" \
   "accessRemoved" "$task's history doesn't say his access was removed"
-[[ "$(q "select state from kin_questions where question = '$ASK'")" == withdrawn ]] ||
+[[ "$(q "select ending from kin_asks where question = '$ASK'")" == moot ]] ||
   fail "the question to Arjun stayed open after he was removed"
-expect_in "$(q "select w.state_json from kin_widgets w join kin_questions k on k.widget_id = w.widget_id where k.question = '$ASK'")" \
-  "Arjun Rao was removed from the team; nothing will happen on this." "the question's card doesn't say it closed"
+expect_in "$(q "select w.state_json from kin_widgets w join kin_asks k on k.widget_id = w.widget_id where k.question = '$ASK'")" \
+  "The person no longer has access." "the question's card doesn't say it closed"
 [[ "$(q "select count(*) from kin_waiting where person_id = '$ARJUN' and resolved_at is null")" == 0 ]] ||
   fail "something still waits on Arjun after he was removed"
 needs="$(kv as owner rpc kin.pulse.read '{"acceptSenses":["holder_removed"]}')"

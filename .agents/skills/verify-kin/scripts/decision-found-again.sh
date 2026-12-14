@@ -7,7 +7,7 @@ WORD="courier$RUN"
 QUESTION="Which $WORD do we use for the Lumen samples?"
 search_as() { kv as "$1" rpc kin.search "{\"text\":\"$WORD\",\"everything\":true}"; }
 
-out="$(kv tool chief kin_ask "{\"question\":\"$QUESTION\",\"detail\":\"Bluedart is a day faster; DTDC is ₹40 cheaper a parcel.\",\"options\":[{\"label\":\"Bluedart\"},{\"label\":\"DTDC\"}],\"default\":\"none\",\"intent\":\"book the samples courier\"}" \
+out="$(kv tool chief kin_ask "{\"question\":\"$QUESTION\",\"detail\":\"Bluedart is a day faster; DTDC is ₹40 cheaper a parcel.\",\"answers\":[{\"label\":\"Bluedart\"},{\"label\":\"DTDC\"}]}" \
   --say "how do we send the Lumen samples?" --reply "One question for you.")"
 expect_in "$out" "kin_ask: ok" "Chief of staff's ask was refused: $out"
 expect_not_in "$(search_as owner)" '"memory"' "a decision was found before anyone answered"
