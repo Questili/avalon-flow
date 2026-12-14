@@ -28,7 +28,7 @@ const isOffice = (kind: OfficePreviewKind | null) =>
 const invalid = (message: string) => new KinChatError({ reason: "invalid_state", message });
 
 /** Stored bytes, read only inside their own store; a legacy copy may share its bytes as a hard link. */
-const load = Effect.fn("KinFiles.loadContents")(function* (file: CopyRef) {
+export const load = Effect.fn("KinFiles.loadContents")(function* (file: CopyRef) {
   const read =
     "data" in file
       ? { _tag: "ok" as const, bytes: file.data }
