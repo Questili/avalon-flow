@@ -56,11 +56,11 @@ Choose **New → Add teammate**, type their name and choose **Make link**. Avalo
 link for you. Send it yourself; it works once, for a week. They open it in a browser, or tap **Join a
 team** in the phone app.
 
-| Who      | Sees                                                                                                                                                                                                                |
-| -------- | ------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
-| Owner    | Everything.                                                                                                                                                                                                         |
-| Co-owner | Everything, except the owner's private chats. Can add teammates and change settings.                                                                                                                                |
-| Member   | Their own tasks, their projects' and the team's. Client names and contacts while **Can see Clients** is on (it starts on). No money, unless you turn on **Can see Money**, which shows read-only figures you share. |
+| Who      | Sees                                                                                                                                                                                                                                                                               |
+| -------- | ---------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| Owner    | Everything.                                                                                                                                                                                                                                                                        |
+| Co-owner | Everything, except the owner's private chats. Can add teammates and change settings.                                                                                                                                                                                               |
+| Member   | Their own tasks, their projects' and the team's. Client names and contacts while **Can see Clients** is on (it starts on). No money, unless you turn on **Can see Money**, which shows read-only figures you share. A project's lead also sees the money filed under that project. |
 
 Everyone starts as a member. To change that, open them under **Settings → Team** and set **Access**.
 The full list is in [Who sees and does what](./kin.md#who-sees-and-does-what).

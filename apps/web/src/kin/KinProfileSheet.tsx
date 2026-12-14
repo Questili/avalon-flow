@@ -7,6 +7,7 @@ import {
   KIN_PROFILE_NAME_MAX,
   KIN_PROFILE_SKILLS_MAX,
   KIN_PROFILE_TALK_MAX,
+  KIN_GITHUB_LOGIN,
   kinHoursLine,
   kinMayEditProfile,
   kinPersonSeed,
@@ -392,6 +393,19 @@ export function KinProfileBody(props: KinProfileTarget & { readonly afterProfile
       {mine && holding.isOwner ? (
         <KinMyBlockedDevices environmentId={environmentId} orgId={orgId} personId={personId} />
       ) : null}
+      {/* Only some teams work on GitHub, so it follows what everyone sets. */}
+      {profile.githubLogin === undefined ? null : (
+        <KinSettingsSection description={KIN_GITHUB_LOGIN.who}>
+          <KinGithubLoginRow
+            environmentId={environmentId}
+            orgId={orgId}
+            profile={profile}
+            mine={mine}
+            editable={mayEdit}
+            {...(mine ? { searchId: "kin-github-username" } : {})}
+          />
+        </KinSettingsSection>
+      )}
       {mine || ownerLevel === true ? (
         <KinTasksKeysSection
           environmentId={environmentId}
@@ -509,16 +523,6 @@ function KinProfileRows(props: {
           {...found("kin-away")}
         />
       ) : null}
-      {profile.githubLogin === undefined ? null : (
-        <KinGithubLoginRow
-          environmentId={props.environmentId}
-          orgId={props.orgId}
-          profile={profile}
-          mine={mine}
-          editable={mayEdit}
-          {...found("kin-github-username")}
-        />
-      )}
     </KinSettingsSection>
   );
 }

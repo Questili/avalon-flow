@@ -4105,7 +4105,7 @@
   "c78f941fb7ddf58d": "A pessoa que administra o Avalon Flow da sua equipe removeu seu acesso ou desconectou este telefone. Peça a ela um novo link de convite. Ao abrir o link, você terá acesso às suas conversas e tarefas novamente.",
   "a99a18b3c434a921": "A pessoa que administra o Avalon Flow da sua equipe removeu seu acesso ou encerrou a sessão neste navegador. Peça a ela um novo link de convite. Ao abrir o link, você terá acesso às suas conversas e tarefas novamente.",
   "7b7b7987fa461b91": "Os limites estão desligados no computador do Avalon Flow.",
-  "71ee2239a2ea8eb0": "Ligue-os no arquivo de configurações desse computador.",
+  "b679486bad73767b": "Para ligá-los, peça a quem configurou o computador do Avalon Flow.",
   "67d60b5a28d6623a": "Nova lista",
   "bd00c756e373fda6": "Acompanhe qualquer coisa que tenha um nome e alguns detalhes. Ela aparece aqui em Listas, e os agentes podem adicionar itens.",
   "bb3fb21e1082762a": "Criar lista",
@@ -10667,7 +10667,7 @@
   "6695b76e97426e7a": "A thread sairá da seção de fixadas.",
   "d87195520fdeccd9": "Excluir a thread \"esta thread\"?",
   "5291116150ebdb1c": ["Seu acesso a ", ["company"], " terminou"],
-  "de0b308528c96ecf": "Vincular com um token",
+  "17a88c37a88ca65e": "Entrar com um código",
   "e56184b482c4f5d6": "Cole o link de convite da equipe no campo Host e deixe o código de pareamento em branco.",
   "64f451eb72c76433": "Detalhes e atividade",
   "7ce86e97992f0ffe": "O logotipo não foi enviado. Escolha-o de novo.",
@@ -25497,5 +25497,24 @@
     "Ainda não está pronto em ",
     ["environment"],
     ". Peça a quem o administra para configurá-lo."
+  ],
+  "9ae4000ba3327b70": "Só os números compartilhados com a equipe.",
+  "4e915f07f7dc803c": [
+    "Só os números compartilhados com a equipe e o dinheiro registrado em ",
+    ["projects"],
+    "."
+  ],
+  "1123b8fd42e6a61f": ["Só o dinheiro registrado em ", ["projects"], "."],
+  "0eea9719fe9b2c5f": "Nada compartilhado com você",
+  "2a148ee9e40bf4c6": "O dono ou um coproprietário compartilha faturas, pagamentos e despesas com a equipe. Nada foi compartilhado ainda.",
+  "8df3ec986228741b": [
+    "O dono ou um coproprietário compartilha números com a equipe, e o dinheiro registrado em ",
+    ["projects"],
+    " aparece aqui. Ainda não há nenhum."
+  ],
+  "fbe236c89d9bafd3": [
+    "O dinheiro registrado em ",
+    ["projects"],
+    " aparece aqui. Ainda não há nenhum."
   ]
 }

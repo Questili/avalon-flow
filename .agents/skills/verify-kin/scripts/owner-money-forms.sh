@@ -13,7 +13,7 @@ done
 # The project's renewal is a reminder on Overview; Money's agenda lists invoice dates.
 kv as owner web open money >/dev/null
 kv as owner web wait "Renewal due" >/dev/null || fail "the owner's overview doesn't show a renewal"
-expect_in "$(kv as owner web snapshot)" "· P-2 ·" "the owner's renewal isn't for P-2"
+expect_in "$(kv as owner web snapshot)" "Orbit Dental care retainer Renewal due" "the owner's renewal isn't for P-2"
 kv as owner web click --name "Reports" >/dev/null
 kv as owner web click --name "All dates" >/dev/null
 kv as owner web wait "Invoices · Due" >/dev/null || fail "the owner can't reach the due date"

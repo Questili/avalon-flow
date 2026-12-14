@@ -1,0 +1,38 @@
+[
+  {
+    "advisory": "GHSA-ghv9-86vm-4v8m",
+    "package": "cross-spawn",
+    "version": "7.0.6",
+    "lockfile": "pnpm-lock.yaml",
+    "reason": "Windows cmd.exe batch-file injection only; cross-spawn skips cmd.exe escaping on Linux and is not imported on server runtime paths.",
+    "assessedAt": "2026-12-15",
+    "revisitIf": "Running Avalon Flow on a Windows host or importing a cross-spawn caller on Windows."
+  },
+  {
+    "advisory": "GHSA-m6qr-m48x-3xhh",
+    "package": "cross-spawn",
+    "version": "7.0.6",
+    "lockfile": "pnpm-lock.yaml",
+    "reason": "Windows cmd.exe backslash-escaping argument injection only; cross-spawn early-returns on Linux and is not imported on server runtime paths.",
+    "assessedAt": "2026-12-15",
+    "revisitIf": "Running Avalon Flow on a Windows host or importing a cross-spawn caller on Windows."
+  },
+  {
+    "advisory": "GHSA-w3gc-668g-rf8f",
+    "package": "cross-spawn",
+    "version": "7.0.6",
+    "lockfile": "pnpm-lock.yaml",
+    "reason": "Windows cmd.exe batch-file detection bypass only; cross-spawn early-returns on Linux and is not imported on server runtime paths.",
+    "assessedAt": "2026-12-15",
+    "revisitIf": "Running Avalon Flow on a Windows host or importing a cross-spawn caller on Windows."
+  },
+  {
+    "advisory": "GHSA-mrhx-c7xc-m3w5",
+    "package": "zod",
+    "version": "3.25.76",
+    "lockfile": "ops/kin/agent/package-lock.json",
+    "reason": "Local-only agent fence daemon with hardcoded empty trusted arrays, single-element NetworkConfigSchema checks, and a 1 MiB socket frame cap.",
+    "assessedAt": "2026-12-15",
+    "revisitIf": "Accepting untrusted or signed-in user arrays into runner.ts Zod schemas without prior length caps."
+  }
+]

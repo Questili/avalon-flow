@@ -132,3 +132,9 @@ Avalon Flow draws each picture in a browser held in a user systemd scope (1 GB o
 ## Agent work limits
 
 Discretionary caps on agent work (daily unit budgets, per-day/per-hour/per-turn quotas, cooldowns, and Team-room spend caps) are off by default. Spend recording, access checks, person-tapped approvals, and failure handling (retry ceilings, delivery fallbacks, and automatic pauses after repeated failures) stay on either way. To turn discretionary limits back on for a host, set `KIN_AGENT_WORK_LIMITS=true` in the server's environment (for example `~/.t3/service.env`) and restart `kin-server`.
+
+## Security checks in CI
+
+`.github/workflows/kin-security.yml` runs two non-required checks on GitHub's hosted runners. On every pull request and push to `main`, **Secret scan** runs a checksum-verified `gitleaks` binary (`ops/kin/security/gitleaks.toml`) over the commits being added and fails if a credential matches, with matched values redacted from logs. On a weekly schedule and on manual dispatch, **Dependency vulnerabilities** runs `vp pm audit` at high and critical severity against `pnpm-lock.yaml` and `npm audit` against `ops/kin/agent/package-lock.json`, writes the full list to the job summary, lists version-pinned non-exposed advisories from `ops/kin/security/audit-assessed.json` under their own heading without failing, and fails only on unassessed findings that reach the production dependencies of `apps/server` (including its runtime workspace packages) or `ops/kin/agent`.
+
+When **Secret scan** fails, assume the credential is already exposed because this repository is public: revoke or rotate it at the provider first, before editing git history. Only after the old key is dead, remove it from the branch commits (or drop the commit and rewrite the unmerged PR branch) and re-run the check. If a test fixture with an invented key trips a rule, add a narrow, rule-scoped entry with a one-line reason to `ops/kin/security/gitleaks.toml`.

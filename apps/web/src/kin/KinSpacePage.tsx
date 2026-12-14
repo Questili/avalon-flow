@@ -504,7 +504,9 @@ function ReadySpace(
         // A deal opens here whatever the layout, so an older one or an old link never strands it.
         (kinIsDealKey(props.openKey) ? WHOLE_DEAL : undefined));
   // A composed Space can still receive the original Task, Project and Client addresses.
+  // Clients' own home already opens a client beside its list.
   const nativeRecord =
+    work === null &&
     homeWork === null &&
     opened === undefined &&
     props.openKey !== null &&
@@ -862,7 +864,13 @@ function SpaceLayoutMenu(props: {
       .finally(() => setSaving(false));
   };
   const manageLabel = spaceManagementLabel(view);
-  const label = m(view.from === "mine" ? KIN_SPACE_COPY.yours : KIN_SPACE_COPY.starter);
+  const label = m(
+    view.from === "mine"
+      ? KIN_SPACE_COPY.yours
+      : view.team?.shown
+        ? KIN_SPACE_COPY.teamLayout
+        : KIN_SPACE_COPY.starter,
+  );
   return (
     <>
       <Menu>
