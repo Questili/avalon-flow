@@ -16077,5 +16077,10 @@
     "Only owners can open this file. Sending it gives the people in ",
     ["chat"],
     " a copy."
-  ]
+  ],
+  "5ab754afc36c3d33": "Shared file",
+  "8777323de3d56153": "Save to Files",
+  "ae844753cbcb3a09": ["Save to ", ["folder"]],
+  "530cecb78287ab76": "Scan bills",
+  "8757cfa2b03ed38a": "Import clients"
 }

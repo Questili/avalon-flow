@@ -16397,5 +16397,10 @@
     "Seuls les propriétaires peuvent ouvrir ce fichier. L'envoyer donne une copie aux personnes de ",
     ["chat"],
     "."
-  ]
+  ],
+  "5ab754afc36c3d33": "Fichier partagé",
+  "8777323de3d56153": "Enregistrer dans Fichiers",
+  "ae844753cbcb3a09": ["Enregistrer dans ", ["folder"]],
+  "530cecb78287ab76": "Scanner des factures",
+  "8757cfa2b03ed38a": "Importer des clients"
 }

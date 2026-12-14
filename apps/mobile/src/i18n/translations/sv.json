@@ -16177,5 +16177,10 @@
     "Bara ägare kan öppna den här filen. Om du skickar den får personerna i ",
     ["chat"],
     " en kopia."
-  ]
+  ],
+  "5ab754afc36c3d33": "Delad fil",
+  "8777323de3d56153": "Spara i Filer",
+  "ae844753cbcb3a09": ["Spara i ", ["folder"]],
+  "530cecb78287ab76": "Skanna räkningar",
+  "8757cfa2b03ed38a": "Importera kunder"
 }

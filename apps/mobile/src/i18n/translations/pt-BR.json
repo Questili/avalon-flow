@@ -16315,5 +16315,10 @@
     "Só os proprietários podem abrir este arquivo. Enviá-lo dá uma cópia às pessoas em ",
     ["chat"],
     "."
-  ]
+  ],
+  "5ab754afc36c3d33": "Arquivo compartilhado",
+  "8777323de3d56153": "Salvar em Arquivos",
+  "ae844753cbcb3a09": ["Salvar em ", ["folder"]],
+  "530cecb78287ab76": "Digitalizar contas",
+  "8757cfa2b03ed38a": "Importar clientes"
 }

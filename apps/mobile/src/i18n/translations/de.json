@@ -16375,5 +16375,10 @@
     "Nur Inhaber können diese Datei öffnen. Wenn du sie sendest, erhalten die Personen in ",
     ["chat"],
     " eine Kopie."
-  ]
+  ],
+  "5ab754afc36c3d33": "Geteilte Datei",
+  "8777323de3d56153": "In Dateien sichern",
+  "ae844753cbcb3a09": ["In ", ["folder"], " sichern"],
+  "530cecb78287ab76": "Belege scannen",
+  "8757cfa2b03ed38a": "Kunden importieren"
 }

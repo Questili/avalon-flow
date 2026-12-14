@@ -17458,5 +17458,10 @@
     "Tylko właściciele mogą otworzyć ten plik. Wysłanie go da osobom w ",
     ["chat"],
     " kopię."
-  ]
+  ],
+  "5ab754afc36c3d33": "Udostępniony plik",
+  "8777323de3d56153": "Zapisz w Plikach",
+  "ae844753cbcb3a09": ["Zapisz w: ", ["folder"]],
+  "530cecb78287ab76": "Skanuj rachunki",
+  "8757cfa2b03ed38a": "Importuj klientów"
 }

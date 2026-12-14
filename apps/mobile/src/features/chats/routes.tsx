@@ -77,6 +77,7 @@ import { KinInviteScreen } from "./KinInviteScreen";
 import { KinReceiptApplyScreen, KinReceiptNewScreen } from "./KinInvoice";
 import { KinBillFixScreen, KinExpenseNewScreen, KinInvoiceNewScreen } from "./KinMoneyForms";
 import { KinBillsAddScreen, KinBillsScreen } from "./KinBills";
+import { KinSharedFileScreen } from "./KinSharedFileScreen";
 import { KinJoinScreen } from "./KinJoinScreen";
 import { KinBudgetScreen } from "./KinMoneyAnswers";
 import { KinMoneyPageScreen } from "./KinMoneyPages";
@@ -231,6 +232,10 @@ export const KIN_SCREENS = {
   }),
   KinBillsAdd: createNativeStackScreen({
     screen: KinBillsAddScreen,
+    options: sheetRoute({ detent: "full", android: "fullScreen" }),
+  }),
+  KinSharedFile: createNativeStackScreen({
+    screen: KinSharedFileScreen,
     options: sheetRoute({ detent: "full", android: "fullScreen" }),
   }),
   KinBills: createNativeStackScreen({

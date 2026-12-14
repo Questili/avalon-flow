@@ -1,3 +1,5 @@
+import { kinBillFileRefusal } from "@t3tools/client-runtime/kin/kinBills";
+
 /** A file another app handed to Kin: the system's copy on iOS, a content URI on Android. */
 export type KinSharedFile = {
   readonly uri: string;
@@ -5,9 +7,14 @@ export type KinSharedFile = {
   readonly mimeType: string;
 };
 
-/** The existing import screen a shared file opens on, with the file already picked there. */
+/**
+ * Where a shared file can go, offered on its landing: Files and a chat take any file; the import
+ * screen that reads its type, with the file already picked there, is offered beside them.
+ */
+export type KinSharedFileOffer = "files" | "chat" | "KinBillsAdd" | "KinImport";
+
 export type KinSharedFileLanding = {
-  readonly screen: "KinBillsAdd" | "KinImport";
+  readonly offers: ReadonlyArray<KinSharedFileOffer>;
   readonly file: KinSharedFile;
 };
 
@@ -44,9 +51,9 @@ const lastSegment = (uri: string) => {
 };
 
 /**
- * Where a file shared into Kin lands: client imports read spreadsheets, Bills reads photos and
- * PDFs, and anything else goes to Bills, which refuses it as it would a picked one. Null for a
- * link that isn't a file, which the app's own linking handles.
+ * What a file shared into Kin is offered: Save to Files and Send to a chat for any file, client
+ * imports for spreadsheets, Bills for photos and PDFs. Null for a link that isn't a file, which
+ * the app's own linking handles.
  */
 export function kinSharedFileLanding(shared: {
   readonly uri: string;
@@ -61,8 +68,11 @@ export function kinSharedFileLanding(shared: {
     given !== "" && given !== "application/octet-stream"
       ? given
       : (TYPE_OF_EXTENSION[extension] ?? "application/octet-stream");
-  return {
-    screen: IMPORT_TYPES.has(mimeType) ? "KinImport" : "KinBillsAdd",
-    file: { uri: shared.uri, name, mimeType },
-  };
+  const file = { uri: shared.uri, name, mimeType };
+  const reads = IMPORT_TYPES.has(mimeType)
+    ? "KinImport"
+    : kinBillFileRefusal(file) === null
+      ? "KinBillsAdd"
+      : null;
+  return { offers: reads === null ? ["files", "chat"] : ["files", "chat", reads], file };
 }

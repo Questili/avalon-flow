@@ -39,6 +39,8 @@ export function KinSendToChatSheet(props: {
   /** The file's name, under the title. */
   readonly subject: string;
   readonly send: (chat: KinPinnableChat, confirmed: boolean) => Promise<KinFileSendOutcome>;
+  /** Once staged; the chat opens over this screen when unset. */
+  readonly onSent?: (chatId: KinChatId) => void;
   readonly onClose: () => void;
 }) {
   const m = useMessages();
@@ -73,7 +75,8 @@ export function KinSendToChatSheet(props: {
     if (outcome._tag === "confirm") return setAsking({ chat, line: outcome.line });
     if (outcome._tag === "refused") return setProblem(outcome.message);
     props.onClose();
-    openChat(environmentId, orgId, chat.chatId);
+    if (props.onSent === undefined) openChat(environmentId, orgId, chat.chatId);
+    else props.onSent(chat.chatId);
   };
 
   return (

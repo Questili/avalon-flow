@@ -16349,5 +16349,10 @@
     "Solo los propietarios pueden abrir este archivo. Al enviarlo, las personas de ",
     ["chat"],
     " recibirán una copia."
-  ]
+  ],
+  "5ab754afc36c3d33": "Archivo compartido",
+  "8777323de3d56153": "Guardar en Archivos",
+  "ae844753cbcb3a09": ["Guardar en ", ["folder"]],
+  "530cecb78287ab76": "Escanear facturas",
+  "8757cfa2b03ed38a": "Importar clientes"
 }

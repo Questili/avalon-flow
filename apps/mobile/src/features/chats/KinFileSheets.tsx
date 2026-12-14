@@ -2,6 +2,7 @@ import { useAtomValue } from "@effect/atom-react";
 import { useNavigation, type StaticScreenProps } from "@react-navigation/native";
 import {
   KIN_FILES,
+  KIN_FILES_MAX_BYTES,
   kinFilesClashText,
   kinFilesNameTaken,
   kinFilesPickerProblem,
@@ -25,7 +26,7 @@ import * as Option from "effect/Option";
 import { AsyncResult } from "effect/reactivity";
 import * as Schema from "effect/Schema";
 import { useGT, useMessages } from "gt-react-native";
-import { useRef, useState, type ComponentRef } from "react";
+import { useEffect, useRef, useState, type ComponentRef } from "react";
 import { Platform, Pressable, TextInput, View } from "react-native";
 import { useSafeAreaInsets } from "react-native-safe-area-context";
 
@@ -40,7 +41,17 @@ import { KinScrollView } from "./components/KinScrollView";
 import { appAtomRegistry } from "../../state/atom-registry";
 import { KinLoadFailed } from "./components/KinLoadFailed";
 import { KinWorkFieldBox, KinWorkLoading } from "./components/KinWorkPieces";
-import { kinFiles, kinFilesReportDone, useKinFilesChanges } from "./state/useKinFiles";
+import { createComposerFileAttachment } from "../../lib/composerImages";
+import { forgetKinSharedFile } from "./kinSharedFileInbox";
+import { KIN_SHARED_FILE } from "./KinSharedFileScreen";
+import type { KinSharedFile } from "./state/kinSharedFile";
+import {
+  kinFiles,
+  kinFilesReleaseUploads,
+  kinFilesReportDone,
+  kinFilesUploadDrafts,
+  useKinFilesChanges,
+} from "./state/useKinFiles";
 import type { KinWorkTarget } from "./state/useKinWork";
 
 export type KinFileNameParams = {
@@ -57,11 +68,15 @@ export type KinFileNameParams = {
 export type KinFileMoveParams = {
   readonly environmentId: string;
   readonly orgId: string;
-  readonly mode: "move" | "copy";
+  /** `save` puts a file shared into Kin from another app (`file`) in the folder picked. */
+  readonly mode: "move" | "copy" | "save";
+  /** The item moved or copied; empty when saving. */
   readonly id: string;
   readonly name: string;
   /** Where it is now, and where the picker starts; empty at the top. */
   readonly parent: string;
+  readonly file?: string;
+  readonly fileType?: string;
 };
 
 const decodeEnvironmentId = Schema.decodeUnknownOption(EnvironmentId);
@@ -253,6 +268,21 @@ export function KinFileMoveScreen({ route }: StaticScreenProps<KinFileMoveParams
   const id = Option.getOrNull(decodeFileId(route.params.id));
   const parent =
     route.params.parent === "" ? null : Option.getOrNull(decodeFileId(route.params.parent));
+  const { file, mode } = route.params;
+  if (target !== null && mode === "save" && file !== undefined)
+    return (
+      <KinFilePicker
+        {...target}
+        copy={false}
+        start={parent}
+        moving={null}
+        saving={{
+          uri: file,
+          name: route.params.name,
+          mimeType: route.params.fileType ?? "application/octet-stream",
+        }}
+      />
+    );
   if (target === null || id === null)
     return (
       <SheetFrame title={m(KIN_FILES.pickerTitle)} onClose={() => navigation.goBack()}>
@@ -264,7 +294,8 @@ export function KinFileMoveScreen({ route }: StaticScreenProps<KinFileMoveParams
   return (
     <KinFilePicker
       {...target}
-      copy={route.params.mode === "copy"}
+      copy={mode === "copy"}
+      start={parent}
       moving={{ id, parentId: parent, name: route.params.name }}
     />
   );
@@ -273,19 +304,31 @@ export function KinFileMoveScreen({ route }: StaticScreenProps<KinFileMoveParams
 function KinFilePicker(
   props: KinWorkTarget & {
     readonly copy: boolean;
+    /** Where the picker opens. */
+    readonly start: KinFileId | null;
+    /** The item moved or copied; null when `saving`. */
     readonly moving: {
       readonly id: KinFileId;
       readonly parentId: KinFileId | null;
       readonly name: string;
-    };
+    } | null;
+    readonly saving?: KinSharedFile;
   },
 ) {
   const navigation = useNavigation();
   const m = useMessages();
-  const { copy, moving } = props;
+  const { copy, moving, saving } = props;
+  const name = moving?.name ?? saving?.name ?? "";
   const target = { environmentId: props.environmentId, orgId: props.orgId };
   const changes = useKinFilesChanges(target, m);
-  const [at, setAt] = useState<KinFileId | null>(moving.parentId);
+  const [at, setAt] = useState<KinFileId | null>(props.start);
+  // oxlint-disable-next-line t3code/no-unreasoned-state-sync -- the system's copy of a shared file goes when this picker closes, saved or not
+  useEffect(() => {
+    const uri = saving?.uri;
+    return () => {
+      if (uri !== undefined) void forgetKinSharedFile(uri);
+    };
+  }, [saving?.uri]);
   const [busy, setBusy] = useState(false);
   const [problem, setProblem] = useState<string | null>(null);
   const listAtom = kinFiles.list({
@@ -297,7 +340,7 @@ function KinFilePicker(
   const here = listed?.folder ?? null;
   const folders = listed === null ? [] : listed.items.filter((item) => item.kind === "folder");
   const notHere =
-    here === null || listed === null
+    here === null || listed === null || moving === null
       ? null
       : kinFilesPickerProblem([moving], { id: here.id, path: listed.path }, copy, m);
   const hereName = here === null ? "" : here.parentId === null ? m(KIN_FILES.top) : here.name;
@@ -310,8 +353,38 @@ function KinFilePicker(
     setAt(next);
   };
 
+  const save = async (to: KinFileStep, file: KinSharedFile) => {
+    setBusy(true);
+    setProblem(null);
+    const draft = await createComposerFileAttachment({
+      uri: file.uri,
+      name: file.name,
+      mimeType: file.mimeType,
+      sizeBytes: null,
+      maxBytes: KIN_FILES_MAX_BYTES,
+    }).catch((cause: unknown) =>
+      cause instanceof Error ? cause.message : m(KIN_FILES.uploadFailed),
+    );
+    if (typeof draft === "string") {
+      setBusy(false);
+      return setProblem(draft);
+    }
+    const sent = await kinFilesUploadDrafts(props.environmentId, [draft]);
+    if (sent._tag === "failed") {
+      setBusy(false);
+      return setProblem(sent.text);
+    }
+    const outcome = await changes.upload(to.id, sent.attachments);
+    setBusy(false);
+    if (outcome._tag !== "done")
+      await kinFilesReleaseUploads(props.environmentId, sent.attachments);
+    setProblem(settleInSheet(target, outcome, close));
+  };
+
   const put = async (to: KinFileStep, whenWider?: KinFilesWhenWider, plan?: KinFilePlanId) => {
     if (busy || !changes.canChange || notHere !== null || here?.id !== to.id) return;
+    if (saving !== undefined) return save(to, saving);
+    if (moving === null) return;
     setBusy(true);
     const outcome = await changes.moveOrCopy(
       copy ? "copy" : "move",
@@ -347,21 +420,29 @@ function KinFilePicker(
       });
     }
     const refused = settleInSheet(target, outcome, close);
-    setProblem(refused === null ? null : kinFilesClashText(refused, hereName, moving.name, m));
+    setProblem(refused === null ? null : kinFilesClashText(refused, hereName, name, m));
   };
 
   return (
     <SheetFrame
-      title={m(copy ? KIN_FILES.pickerCopyTitle : KIN_FILES.pickerTitle)}
+      title={
+        saving === undefined
+          ? m(copy ? KIN_FILES.pickerCopyTitle : KIN_FILES.pickerTitle)
+          : m(KIN_SHARED_FILE.save)
+      }
       onClose={close}
       footer={
         <Button
           tone="primary"
           fullWidth
           label={
-            here === null
-              ? m(copy ? KIN_FILES.copyHere : KIN_FILES.moveHere)
-              : kinFilesPutLabel(copy, hereName, m)
+            saving !== undefined
+              ? here === null
+                ? m(KIN_SHARED_FILE.save)
+                : m(KIN_SHARED_FILE.saveTo(hereName))
+              : here === null
+                ? m(copy ? KIN_FILES.copyHere : KIN_FILES.moveHere)
+                : kinFilesPutLabel(copy, hereName, m)
           }
           loading={busy}
           disabled={busy || !changes.canChange || here === null || notHere !== null}
@@ -377,7 +458,7 @@ function KinFilePicker(
         ellipsizeMode="middle"
         className="px-4 text-foreground-muted"
       >
-        {moving.name}
+        {name}
       </Text>
       <ListSection title={hereName}>
         {up === null ? null : (
@@ -413,7 +494,12 @@ function KinFilePicker(
           {notHere}
         </Text>
       ) : null}
-      {!copy && changes.canChange && up !== null && here !== null && here.id === moving.parentId ? (
+      {!copy &&
+      moving !== null &&
+      changes.canChange &&
+      up !== null &&
+      here !== null &&
+      here.id === moving.parentId ? (
         <SiblingFolders {...target} parentId={upId} current={here.id} onWalk={walk} />
       ) : null}
     </SheetFrame>

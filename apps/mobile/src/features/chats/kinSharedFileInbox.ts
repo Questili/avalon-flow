@@ -15,7 +15,7 @@ const KIN_SHARED_FILE_NO_KIN =
 const isSystemCopy = (uri: string) =>
   uri.startsWith("file:") && /\/(Documents\/Inbox|tmp\/[^/]+-Inbox)\//.test(uri);
 
-/** Removes the system's copy of a shared file once its import finishes or is left. */
+/** Removes the system's copy of a shared file once it is saved, staged, imported or left. */
 export async function forgetKinSharedFile(uri: string): Promise<void> {
   if (!isSystemCopy(uri)) return;
   try {
@@ -54,7 +54,8 @@ async function stillThere(uri: string) {
 }
 
 /**
- * Opens a shared file on its import screen once Kin knows its host. With no Kin or no company
+ * Opens a shared file on its landing (Files, a chat, or the import screen that reads it) once Kin
+ * knows its host. With no Kin or no company
  * here, says so and keeps nothing.
  */
 function land(landing: KinSharedFileLanding): () => void {
@@ -77,7 +78,7 @@ function land(landing: KinSharedFileLanding): () => void {
       whenRootNavigationReady(() =>
         rootNavigationRef.dispatch(
           // A push, so a second file shared while one waits gets its own screen.
-          StackActions.push(landing.screen, {
+          StackActions.push("KinSharedFile", {
             environmentId: String(host.environmentId),
             orgId: String(org.orgId),
             file: landing.file.uri,
