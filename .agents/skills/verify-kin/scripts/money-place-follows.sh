@@ -11,7 +11,8 @@ kv as zoya web wait "Money isn't open to you" >/dev/null || fail "Zoya, Money of
 place true
 kv as zoya web wait "Only figures shared with the team." >/dev/null || fail "Zoya's open Money page stays refused after the owner switched it on"
 place false
-kv as zoya web wait "Money isn't open to you" >/dev/null || fail "Zoya's open Money page keeps its figures after the owner switched it off"
+# An open Space that is taken away says so in the Space frame's words: "This space isn't open to you".
+kv as zoya web wait "isn't open to you" >/dev/null || fail "Zoya's open Money page keeps its figures after the owner switched it off"
 closed="$(kv as zoya web snapshot)"
 expect_not_in "$closed" "Only figures shared with the team." "Zoya still sees the team summary after removal"
 expect_not_in "$closed" "Reports" "Zoya still sees Reports after removal"
