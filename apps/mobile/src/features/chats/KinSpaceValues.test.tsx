@@ -1,7 +1,18 @@
+import { EnvironmentRegistry } from "@t3tools/client-runtime/connection";
+import { kinLiveViewer } from "@t3tools/client-runtime/kin/kinScreenLive";
+import { RegistryContext } from "@effect/atom-react";
+import { kinTeamAccessAtom } from "@t3tools/client-runtime/kin/kinAccess";
+import { makeKinClient } from "@t3tools/client-runtime/kin/kinClient";
+import { makeKinScreenReads } from "@t3tools/client-runtime/kin/kinScreenReads";
+import { makeKinSpaceHooks } from "@t3tools/client-runtime/kin/react/kinSpaceHooks";
+import * as Layer from "effect/Layer";
+import * as Effect from "effect/Effect";
+import { Atom, AtomRegistry, AsyncResult } from "effect/reactivity";
 import { kinSpaceAmount, kinSpaceValueText } from "@t3tools/client-runtime/kin/kinSpace";
 import {
   EnvironmentId,
   KinOrgId,
+  KinPersonId,
   type KinSpaceFigure,
   type KinSpaceRecordBlock as RecordBlock,
   type KinSpaceView,
@@ -420,5 +431,66 @@ it("edits a prospect's fields only as its host allows, picks who looks after it 
     expect(container.textContent).not.toContain("Removed");
   } finally {
     await act(async () => root.unmount());
+  }
+});
+
+it("never shows a former viewer's result while the next Space read is pending", async () => {
+  const { target, view } = space({ me: "person:reader" });
+  const { environmentId, orgId } = target;
+  const registry = AtomRegistry.make();
+  // No host reply until the test supplies one.
+  const runtime = Atom.runtime(Layer.effect(EnvironmentRegistry.EnvironmentRegistry, Effect.never));
+  const { kinClient } = makeKinClient(runtime, registry);
+  const { useKinSpace } = makeKinSpaceHooks({
+    runtime,
+    registry,
+    kinClient,
+    kinReads: makeKinScreenReads(kinClient, registry),
+    useLiveActive: () => true,
+    useAtomCommand: () => vi.fn(),
+    kinHostConnected: () => true,
+    newId: () => "id",
+  });
+  const access = kinTeamAccessAtom(runtime, environmentId, orgId);
+  const me = { personId: KinPersonId.make("reader"), access: "owner" as const };
+  registry.ensureNode(access).setInitialValue(AsyncResult.success(me));
+  const request = { environmentId, input: { orgId, space: view.space, homeOnly: true as const } };
+  const atom = kinClient.spaceLive(request, { viewer: kinLiveViewer(target, me), active: true });
+  registry.ensureNode(atom).setInitialValue(AsyncResult.success(view));
+  const next = { ...me, personId: KinPersonId.make("next") };
+  function Read() {
+    const result = useKinSpace(target, view.space);
+    return result._tag === "ready" ? result.value.body.name : result._tag;
+  }
+  const container = document.createElement("div");
+  const root = createRoot(container);
+  try {
+    await act(async () =>
+      root.render(
+        <RegistryContext.Provider value={registry}>
+          <Read />
+        </RegistryContext.Provider>,
+      ),
+    );
+    expect(container.textContent).toBe("Prospects");
+    await act(async () => registry.ensureNode(access).setInitialValue(AsyncResult.success(next)));
+    expect(container.textContent).toBe("loading");
+    const replacement = kinClient.spaceLive(request, {
+      viewer: kinLiveViewer(target, next),
+      active: true,
+    });
+    await act(async () =>
+      registry.ensureNode(replacement).setInitialValue(
+        AsyncResult.success({
+          ...view,
+          me: "person:next",
+          body: { ...view.body, name: "Next reader" },
+        }),
+      ),
+    );
+    expect(container.textContent).toBe("Next reader");
+  } finally {
+    await act(async () => root.unmount());
+    registry.dispose();
   }
 });

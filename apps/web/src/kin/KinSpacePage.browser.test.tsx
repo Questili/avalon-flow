@@ -1,21 +1,24 @@
 import { RegistryContext } from "@effect/atom-react";
+import { kinTeamAccessAtom } from "@t3tools/client-runtime/kin/kinAccess";
 import { kinTasksNarrowedTo } from "@t3tools/client-runtime/kin/kinTasksList";
 import type { KinSpaceForm } from "@t3tools/client-runtime/kin/kinSpaceBlocks";
 import {
   EnvironmentId,
   KinOrgId,
+  KinPersonId,
   KinRecordKey,
   type KinSpaceBlock,
   type KinSpaceView,
 } from "@t3tools/contracts";
 import { useLocation, useRouter, useSearch } from "@tanstack/react-router";
 import * as Effect from "effect/Effect";
-import { Atom } from "effect/reactivity";
+import { AsyncResult, Atom } from "effect/reactivity";
 import { describe, expect, it, vi } from "vite-plus/test";
 import { page, userEvent } from "vite-plus/test/browser";
 
 import "~/index.css";
 import { render } from "../../test/render";
+import { connectionAtomRuntime } from "../connection/runtime";
 import { ToastProvider } from "../components/ui/toast";
 import { KinSpacePage } from "./KinSpacePage";
 import { kinClient } from "./kinClient";
@@ -94,6 +97,9 @@ async function renderSpace(space: KinSpaceView, id: string) {
   );
   return {
     screen,
+    registry,
+    environmentId,
+    orgId,
     closed,
     go: (search: Record<string, string>, state: Record<string, unknown> = {}) =>
       screen.router!.navigate({ to: "/", search, state: state as never }),
@@ -249,3 +255,27 @@ describe("KinSpacePage on a composed layout", () => {
     expect(reads).toHaveLength(narrowedReads);
   });
 });
+
+it.each(["person", "role"])(
+  "drops a still-live answer on a %s switch before the replacement arrives",
+  async (change) => {
+    const viewport = { width: window.innerWidth, height: window.innerHeight };
+    await using _restore = {
+      [Symbol.asyncDispose]: () => page.viewport(viewport.width, viewport.height),
+    };
+    await page.viewport(change === "person" ? 390 : 1280, 760);
+    await using space = await renderSpace(composedSpace("tasks", []), "viewer-" + change);
+    const heading = space.screen.getByRole("heading", { name: "Mine" });
+    await expect.element(heading).toBeVisible();
+    const access = kinTeamAccessAtom(connectionAtomRuntime, space.environmentId, space.orgId);
+    space.registry.ensureNode(access).setInitialValue(
+      AsyncResult.success({
+        ...AsyncResult.getOrThrow(space.registry.get(access)),
+        personId: change === "person" ? KinPersonId.make("other") : SPACE_TEST_ZOYA,
+        access: change === "role" ? "member" : "owner",
+      }),
+    );
+    await expect.element(heading).not.toBeInTheDocument();
+    expect(document.querySelector('[data-slot="skeleton"]')).not.toBeNull();
+  },
+);

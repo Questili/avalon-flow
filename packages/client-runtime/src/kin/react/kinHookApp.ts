@@ -1,9 +1,27 @@
-import type { EnvironmentId, KinChatId, KinMoneyPart, KinOrgId } from "@t3tools/contracts";
-import type { Atom, AtomRegistry } from "effect/reactivity";
-import { useEffect, useRef } from "react";
+import { useAtomValue } from "@effect/atom-react";
+import { AsyncResult, Atom, type AtomRegistry } from "effect/reactivity";
+import {
+  kinOwnerLevel,
+  type EnvironmentId,
+  type KinChatId,
+  type KinMoneyPart,
+  type KinOrgId,
+} from "@t3tools/contracts";
+import {
+  createContext,
+  createElement,
+  useContext,
+  useEffect,
+  useRef,
+  useSyncExternalStore,
+  type ReactNode,
+} from "react";
 
 import type * as EnvironmentRegistry from "../../connection/registry.ts";
 import type { AtomCommand, AtomCommandOptions, AtomCommandResult } from "../../state/runtime.ts";
+import { kinTeamAccessAtom } from "../kinAccess.ts";
+import { kinSessionEnds } from "../kinSessionEnd.ts";
+import { kinLiveViewer } from "../kinScreenLive.ts";
 import type { KinClient } from "../kinClient.ts";
 import type { KinMoneyLiveRead, KinScreenReads, KinScreenTarget } from "../kinScreenReads.ts";
 
@@ -20,6 +38,59 @@ export interface KinHookApp<R, ER> {
   readonly kinHostConnected: (environmentId: EnvironmentId) => boolean;
   /** A fresh id for a request the host must see once. */
   readonly newId: () => string;
+  readonly useLiveActive: () => boolean;
+}
+
+const liveContext = createContext(true);
+
+export function KinLiveActive(props: { readonly active: boolean; readonly children: ReactNode }) {
+  const parent = useContext(liveContext);
+  return createElement(liveContext.Provider, { value: parent && props.active }, props.children);
+}
+
+const subscribeEnd = (notify: () => void) => kinSessionEnds.onEnd(notify);
+
+const unanswered = Atom.family((access: ReturnType<typeof kinTeamAccessAtom>) =>
+  Atom.map(access, (result): AsyncResult.AsyncResult<never, unknown> =>
+    AsyncResult.isFailure(result) ? AsyncResult.failure(result.cause) : AsyncResult.initial(),
+  ),
+);
+
+export function useKinLiveViewer<R, ER>(app: KinHookApp<R, ER>, target: KinScreenTarget) {
+  const session = useSyncExternalStore(
+    subscribeEnd,
+    () => kinSessionEnds.namespaceOf(target.environmentId).sessionId,
+    () => "0",
+  );
+  const atom = kinTeamAccessAtom(app.runtime, target.environmentId, target.orgId);
+  const access = useAtomValue(atom);
+  return AsyncResult.isSuccess(access)
+    ? { viewer: kinLiveViewer(target, access.value, session), me: access.value }
+    : { viewer: null, atom: unanswered(atom) };
+}
+
+export function makeKinLiveHooks<R, ER>(app: KinHookApp<R, ER>) {
+  const { useLiveActive, kinClient, kinReads, registry } = app;
+  function useKinLiveScope(target: KinScreenTarget) {
+    const access = useKinLiveViewer(app, target);
+    const visible = useContext(liveContext);
+    const active = useLiveActive();
+    return { ...access, active: visible && active };
+  }
+
+  function useKinMoneyLive<P extends KinMoneyPart>(target: KinScreenTarget, part: P) {
+    const { environmentId, orgId } = target;
+    const streamed = useAtomValue(kinClient.moneyStreamed({ environmentId, input: { orgId } }));
+    const access = useKinLiveScope(target);
+    if (access.viewer === null)
+      return { atom: access.atom, refresh: () => registry.refresh(access.atom) };
+    return kinReads.moneyLive(target, part, kinOwnerLevel(access.me.access), streamed, {
+      viewer: access.viewer,
+      active: access.active,
+    });
+  }
+
+  return { useKinLiveScope, useKinMoneyLive };
 }
 
 /** The app's `useKinOpenChat`: opens a Kin chat, with `draft` ready in its box when given. */

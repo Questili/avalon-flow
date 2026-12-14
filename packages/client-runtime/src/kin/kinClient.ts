@@ -106,6 +106,7 @@ import { previousKinDay } from "./kinCacheDaily.ts";
 import { KIN_LIST_ACCEPT } from "./kinLists.ts";
 import { kinReachPairKey } from "./kinReach.ts";
 import type { KinChatState } from "./kinInboxModel.ts";
+import { makeKinScreenLive } from "./kinScreenLive.ts";
 import { KIN_MONEY_LIVE_LABEL, kinMoneyLiveStream } from "./kinMoneyStream.ts";
 import { KIN_OPEN_LIVE_LABEL, KIN_OPEN_SENSES, kinOpenLiveStream } from "./kinOpenStream.ts";
 import { KIN_SPACE_LABEL, kinSpaceLiveStream } from "./kinSpace.ts";
@@ -1616,10 +1617,7 @@ export function makeKinClient<R, ER>(
     /** Whether the host streams Needs attention; null until its refreshes say. */
     attentionStreamed: kinRefreshOn.serves("pulse"),
     /** Money's parts as the host streams them to the owner level (`useKinMoneyLive`). */
-    moneyLive: createEnvironmentSubscriptionAtomFamily(runtime, {
-      label: KIN_MONEY_LIVE_LABEL,
-      subscribe: kinMoneyLiveStream,
-    }),
+    moneyLive: makeKinScreenLive(runtime, KIN_MONEY_LIVE_LABEL, kinMoneyLiveStream),
     spacesSetBar: createKinRpcCommand(runtime, {
       label: "kin:spaces:set-bar",
       tag: "kin.spaces.setBar",
@@ -1643,10 +1641,7 @@ export function makeKinClient<R, ER>(
       }),
     }),
     /** A space's definition and rows for this viewer, as the host keeps them current. */
-    spaceLive: createEnvironmentSubscriptionAtomFamily(runtime, {
-      label: KIN_SPACE_LABEL,
-      subscribe: kinSpaceLiveStream,
-    }),
+    spaceLive: makeKinScreenLive(runtime, KIN_SPACE_LABEL, kinSpaceLiveStream),
     /** One page of matching rows for a data block in a space. */
     spaceRows: createKinRpcCommand(runtime, {
       label: "kin:spaces:rows",

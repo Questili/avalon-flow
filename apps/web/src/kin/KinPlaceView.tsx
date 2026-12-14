@@ -27,6 +27,7 @@ import {
   type KinWorkFilter,
 } from "@t3tools/client-runtime/kin/kinWork";
 import { kinWorkReadState } from "@t3tools/client-runtime/kin/kinWorkForms";
+import { KinLiveActive } from "@t3tools/client-runtime/kin/react/kinHookApp";
 import { AsyncResult, Atom } from "effect/reactivity";
 import {
   KIN_CLIENTS,
@@ -1368,19 +1369,21 @@ export function KinPlaceView({
                       : "hidden"
                 }
               >
-                <KinLazy
-                  fallback={
-                    spaced ? (
-                      <div className="mx-auto w-full max-w-5xl p-4">
-                        <SpaceRowSkeletons />
-                      </div>
-                    ) : (
-                      <KinWorkRowSkeletons />
-                    )
-                  }
-                >
-                  {placeList()}
-                </KinLazy>
+                <KinLiveActive active={!opening || beside}>
+                  <KinLazy
+                    fallback={
+                      spaced ? (
+                        <div className="mx-auto w-full max-w-5xl p-4">
+                          <SpaceRowSkeletons />
+                        </div>
+                      ) : (
+                        <KinWorkRowSkeletons />
+                      )
+                    }
+                  >
+                    {placeList()}
+                  </KinLazy>
+                </KinLiveActive>
               </div>
             )}
             {!opening ? null : (
@@ -1408,7 +1411,9 @@ export function KinPlaceView({
                     }
                   >
                     <KinSectionOffNote line={offLine(recordSection(record))} />
-                    <KinLazy fallback={<KinWorkRowSkeletons />}>{recordView(record)}</KinLazy>
+                    <KinLiveActive active={!taskPage || (moneyPage && beside)}>
+                      <KinLazy fallback={<KinWorkRowSkeletons />}>{recordView(record)}</KinLazy>
+                    </KinLiveActive>
                   </div>
                 )}
                 {taskPage && openKey !== null ? (
