@@ -192,6 +192,7 @@ const enabled = Layer.effect(
     // Files' backfill and catch-up of docs, Trash expiry, blob collection and check: in the
     // background, so none of it holds up the host's start.
     const kinFiles = yield* KinFiles.KinFiles;
+    yield* (yield* Connections.KinConnections).attachFiles(kinFiles);
     if (!sealed)
       yield* kinFiles.keepSwept(owner.orgId).pipe(Effect.provide(services), Effect.forkIn(scope));
     // Money's ledger copies what it lacks and brings back in step what it already holds, a record

@@ -948,6 +948,8 @@ const prefixFor = (name: string) =>
     .slice(0, 3) || "L";
 
 /** Picks the first free 1–6 char prefix for a person-created list: default, longer letters, then digits. */
+/** `F-…` names a file in Files wherever a key is asked for, so no list keys its entries so. */
+const FILES_PREFIX = "F";
 const freePrefixFor = Effect.fn("KinRegisters.freePrefixFor")(function* (
   orgId: KinOrgId,
   name: string,
@@ -959,6 +961,7 @@ const freePrefixFor = Effect.fn("KinRegisters.freePrefixFor")(function* (
   const taken = new Set<string>([
     ...rows.map((row) => row.prefix),
     ...Object.values(LISTS).map((list) => list.prefix),
+    FILES_PREFIX,
   ]);
   if (preferred !== undefined && !taken.has(preferred)) return preferred;
   const letters = name.toUpperCase().replace(/[^A-Z]/g, "") || "L";
@@ -1075,7 +1078,11 @@ const checkDraft = (draft: Draft): KinChatError | undefined => {
   if (!/^[A-Z][A-Z0-9]{0,5}$/.test(draft.prefix))
     return invalid("A key prefix is one to six capital letters or digits, such as LV.");
   // Built-in registers are written on first use, so their prefixes are reserved before then.
-  if (isBuiltIn(draft.id) || Object.values(LISTS).some((list) => list.prefix === draft.prefix))
+  if (
+    isBuiltIn(draft.id) ||
+    draft.prefix === FILES_PREFIX ||
+    Object.values(LISTS).some((list) => list.prefix === draft.prefix)
+  )
     return invalid(`The key prefix ${draft.prefix} is Avalon Flow's own. Propose another.`);
   if (!isCurrency(def.currency)) return invalid(`${def.currency} is not a currency code.`);
   const taken = draft.id === "expenses" ? fundingKeyRefusal(def.fields) : undefined;

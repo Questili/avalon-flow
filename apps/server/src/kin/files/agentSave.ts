@@ -8,7 +8,8 @@ import { KinDocRenderer } from "../gendocs/render.ts";
 import { leadTool } from "../work/leadWork.ts";
 import { iso } from "../work/recordRows.ts";
 import { seenBy, viewerOfPeople, type KinViewer } from "../work/teamView.ts";
-import { filesForTurn, writeActor } from "./agentActor.ts";
+import { writeActor } from "./agentActor.ts";
+import { filesForTurn } from "./turnFiles.ts";
 import { viewerOf } from "./visibility.ts";
 
 export const SaveInput = Schema.Struct({

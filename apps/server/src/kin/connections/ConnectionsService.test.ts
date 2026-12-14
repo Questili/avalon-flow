@@ -3579,6 +3579,8 @@ describe("KinConnections sending", () => {
         const stale = yield* answer(cards[0]!.widgetId, ownerId, true);
         if (stale?._tag !== "stale" || stale.fresh === undefined) return assert.fail("not stale");
         yield* sql`UPDATE kin_connections SET person_id = ${mateId} WHERE connection_id = ${google}`;
+        // A co-owner reads the invoice; a member who can't is never shown it again (MailEndToEnd).
+        yield* sql`UPDATE kin_people SET access = 'co_owner' WHERE person_id = ${mateId}`;
         const fresh = yield* connections.freshAsk(orgId, stale.fresh, 2);
         if (fresh === undefined) return assert.fail("no fresh card");
         assert.isUndefined(fresh.open);
