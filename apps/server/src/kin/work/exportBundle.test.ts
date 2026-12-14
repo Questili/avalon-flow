@@ -233,6 +233,11 @@ describe("Download everything", () => {
       yield* sql`INSERT INTO kin_people (person_id, org_id, handle, display_name, created_at, access)
         VALUES (${coOwner}, ${from}, 'co', 'Meera', ${at}, 'co_owner'),
           (${member}, ${from}, 'member', 'Zoya', ${at}, 'member')`;
+      yield* sql`UPDATE kin_people SET role_tags_json = '["design"]', skills = 'Print',
+        github_login_pending = ${CANARY}, sees_clients = 1, time_zone = 'Europe/Paris'
+        WHERE org_id = ${from} AND person_id = ${member}`;
+      yield* sql`INSERT INTO kin_session_bindings (session_id, org_id, person_id, bound_at)
+        VALUES (${CANARY}, ${from}, ${member}, ${at})`;
       const imports = yield* KinImport.KinImport;
       const seeded = yield* imports.apply(from, owner, books);
       assert.deepStrictEqual(seeded.problems, []);
@@ -352,6 +357,7 @@ describe("Download everything", () => {
           "avalon-flow.jsonl",
           "comments.jsonl",
           "contacts.jsonl",
+          "people.jsonl",
           "docs/D-1 Brand guide.md",
           `docs/D-1/${ATTACHMENT}.png`,
           `docs/D-1/${UNREADABLE}.png`,
@@ -364,6 +370,35 @@ describe("Download everything", () => {
           `docs/D-1/${GONE}  not found on this computer\n` +
           `docs/D-1/${UNREADABLE}.png  couldn't be read; the copy here is cut short\n`,
       );
+      const people = zip
+        .get("people.jsonl")!
+        .toString()
+        .trimEnd()
+        .split("\n")
+        .map((row) => JSON.parse(row));
+      assert.deepStrictEqual(
+        people.map(({ personId, access }) => [personId, access]),
+        [
+          [coOwner, "co_owner"],
+          [member, "member"],
+          [owner, "owner"],
+        ],
+      );
+      assert.deepStrictEqual(people[1], {
+        personId: member,
+        handle: "member",
+        displayName: "Zoya",
+        createdAt: at,
+        access: "member",
+        roleTags: ["design"],
+        skills: "Print",
+        timeZone: "Europe/Paris",
+        seesClients: true,
+        seesDocs: false,
+        seesMoney: false,
+      });
+      assert.notInclude(bytes.toString("latin1"), ownerInto);
+      for (const [, body] of zip) assert.notInclude(body.toString(), ownerInto);
       const said = "2026-11-12T06:00:00.000Z";
       assert.deepStrictEqual(JSON.parse(zip.get("comments.jsonl")!.toString()), {
         entry: task!.key,

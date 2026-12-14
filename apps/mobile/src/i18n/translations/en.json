@@ -16024,5 +16024,10 @@
   "4578ce2d4b0125f2": ["Row ", ["line"], ": what does “", ["source"], "” mean?"],
   "c9e73baf5e2bf1f0": "Which decimal separator does this file use?",
   "eac2e00be9db834a": "This choice applies to all ambiguous deal values in this file.",
-  "6a468bcefa6d9254": "Choose an existing company to fill in missing details without replacing yours."
+  "6a468bcefa6d9254": "Choose an existing company to fill in missing details without replacing yours.",
+  "f15e3f36701a377a": "The ZIP includes clients, contacts, projects, lists, entries, payments, comments, contact history, current docs and their files.",
+  "7d065307dfdafea8": "It includes teammates, roles and access.",
+  "8281ad7cdd8ba5b8": "Import restores clients, contacts, projects and entries. Keep the other files for reference.",
+  "74b52212c31a01e4": "This is a partial copy. Credentials, sessions and bank details stay out. See README.txt for details.",
+  "7c0a4bbff2af83f2": "On your computer, open Settings › Company details › Download everything."
 }

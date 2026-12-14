@@ -6,6 +6,7 @@ import {
   KIN_EXPORT_ROUTE,
   KinChatError,
   KinAttachment,
+  KinRoleTags,
   KinDocFile,
   type KinExportLink,
   type KinExportLinkInput,
@@ -570,6 +571,55 @@ const make = Effect.fn("KinExport.make")(function* (
     ),
   ).pipe(Stream.flatMap((lines) => Stream.fromIterable(lines)));
 
+  const people = Stream.paginate("", (after: string) =>
+    sql<{
+      personId: string;
+      handle: string;
+      displayName: string;
+      createdAt: string;
+      access: string;
+      roleTags: string;
+      skills: string;
+      timeZone: string | null;
+      seesClients: number;
+      seesDocs: number;
+      seesMoney: number;
+      removedAt: number | null;
+      avatar: string | null;
+    }>`SELECT p.person_id AS "personId", p.handle, p.display_name AS "displayName",
+        p.created_at AS "createdAt", ${sql.literal(accessSql("p"))} AS access,
+        p.role_tags_json AS "roleTags", p.skills, p.time_zone AS "timeZone",
+        p.sees_clients AS "seesClients", p.sees_docs AS "seesDocs", p.sees_money AS "seesMoney",
+        p.removed_at AS "removedAt", p.avatar_attachment_id AS avatar
+      FROM kin_people p WHERE p.org_id = ${orgId} AND p.person_id > ${after}
+      ORDER BY p.person_id LIMIT ${PAGE}`.pipe(
+      Effect.map(
+        (rows) =>
+          [
+            rows.map((row) => {
+              if (row.avatar !== null) keepFile("people", row.avatar);
+              return line({
+                personId: row.personId,
+                handle: row.handle,
+                displayName: row.displayName,
+                createdAt: row.createdAt,
+                access: row.access,
+                roleTags: Option.getOrElse(decodeRoles(row.roleTags), () => []),
+                ...some("skills", row.skills),
+                ...some("timeZone", row.timeZone),
+                ...some("avatar", row.avatar),
+                seesClients: row.seesClients === 1,
+                seesDocs: row.seesDocs === 1,
+                seesMoney: row.seesMoney === 1,
+                ...some("removedAt", row.removedAt === null ? null : iso(row.removedAt)),
+              });
+            }),
+            rows.length < PAGE ? Option.none() : Option.some(rows.at(-1)!.personId),
+          ] as const,
+      ),
+    ),
+  ).pipe(Stream.flatMap((lines) => Stream.fromIterable(lines)));
+
   // A file the zip couldn't hold, or holds only part of, is named in MISSING.txt at the end.
   const missing: Array<string> = [];
   const fileEntries = Stream.suspend(() => Stream.fromIterable(files)).pipe(
@@ -617,6 +667,7 @@ const make = Effect.fn("KinExport.make")(function* (
     KIN_EXPORT_HOLDS,
     "",
     KIN_EXPORT_LEAVES,
+    "Excluded: chats and task discussions, memory, agents, check-ins, connections, social posts, budgets, statements, settings, project membership, assignments, repeats and history.",
     "",
     `${EXPORT_RECORDS_FILE}  Clients, contacts, projects, every list and its entries with their payments, in the format \`kin import\` reads.`,
     `                   Restore it as the server owner on the computer running Avalon Flow with: kin import --file ${EXPORT_RECORDS_FILE} --apply`,
@@ -624,6 +675,7 @@ const make = Effect.fn("KinExport.make")(function* (
     "docs/      Each doc as it reads now, and the files docs show.",
     "files/     Files kept on entries, such as invoice PDFs and receipts, and on their comments.",
     "comments.jsonl  Each entry's comments, oldest first.",
+    "people.jsonl  Teammates, roles and access switches. Profile pictures are in people/.",
     "contacts.jsonl  The contact logged with each client: calls, meetings, emails and messages.",
     `${MISSING_FILE}     Only when a file couldn't be included: which ones, and why.`,
     "",
@@ -640,6 +692,7 @@ const make = Effect.fn("KinExport.make")(function* (
       { name: EXPORT_RECORDS_FILE, data: lines.pipe(Stream.encodeText) },
       { name: "comments.jsonl", data: commentRows.pipe(Stream.encodeText) },
       { name: "contacts.jsonl", data: contactRows.pipe(Stream.encodeText) },
+      { name: "people.jsonl", data: people.pipe(Stream.encodeText) },
     ]).pipe(
       Stream.concat(docEntries),
       // Last: the docs and entries above named the files.
@@ -656,6 +709,7 @@ const safeName = (name: string) =>
     .trim()
     .slice(0, 80) || "untitled";
 const extname = (path: string) => /\.[A-Za-z0-9]{1,10}$/.exec(path)?.[0] ?? "";
+const decodeRoles = Schema.decodeUnknownOption(Schema.fromJsonString(KinRoleTags));
 const decodeDocFile = Schema.decodeUnknownOption(Schema.fromJsonString(KinDocFile));
 const decodeCommentFiles = Schema.decodeUnknownOption(
   Schema.fromJsonString(Schema.Array(KinAttachment)),

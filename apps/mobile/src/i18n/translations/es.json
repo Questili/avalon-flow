@@ -16292,5 +16292,10 @@
   "4578ce2d4b0125f2": ["Fila ", ["line"], ": ¿qué significa «", ["source"], "»?"],
   "c9e73baf5e2bf1f0": "¿Qué separador decimal usa este archivo?",
   "eac2e00be9db834a": "Esta opción se aplica a todos los importes ambiguos de las oportunidades de este archivo.",
-  "6a468bcefa6d9254": "Elige una empresa existente para completar los datos que faltan sin reemplazar los tuyos."
+  "6a468bcefa6d9254": "Elige una empresa existente para completar los datos que faltan sin reemplazar los tuyos.",
+  "f15e3f36701a377a": "El ZIP incluye clientes, contactos, proyectos, listas, registros, pagos, comentarios, historial de contactos, documentos actuales y sus archivos.",
+  "7d065307dfdafea8": "Incluye a los miembros del equipo, sus roles y permisos.",
+  "8281ad7cdd8ba5b8": "La importación restaura clientes, contactos, proyectos y registros. Guarda los demás archivos como referencia.",
+  "74b52212c31a01e4": "Es una copia parcial. Se excluyen las credenciales, sesiones y datos bancarios. Consulta README.txt.",
+  "7c0a4bbff2af83f2": "En tu ordenador, abre Ajustes › Datos de la empresa › Descargar todo."
 }

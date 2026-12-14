@@ -1098,20 +1098,16 @@ To give agents characters you wrote yourself, see
 
 ### Taking your data out
 
-**Settings → Company details → Download everything** (the owner only) saves the company as one zip. On the phone,
-the same row downloads the zip and opens the share sheet.
+On a computer, the owner or a co-owner can save a ZIP from
+On a computer, the owner or a co-owner can save a ZIP from
+**Settings → Company details → Download everything**.
 
-Your clients, contacts, projects, every list with its entries and their payments, each entry's
-comments (for a task, only those written before its discussion moved into a chat), the contact
-logged with each client, each doc as it reads now, and the files entries, comments and docs hold,
-in one zip. Avalon Flow's import makes the clients, contacts, projects and entries
-again; the comments, logged contact, docs and files are there to keep.
+The ZIP includes clients, contacts, projects, lists, entries, payments, comments, contact history,
+current docs and their files. It includes teammates, roles and access. Import restores clients,
+contacts, projects and entries. Keep the other files for reference.
 
-It is not a full backup. Not in it: memory, which stays on your team's server; chats, a task's
-discussion included; people and their access; agents and their characters; check-ins and reminders; connections, social
-accounts and their posts; budgets, bank statements and company details; settings; project repos
-and members; and who holds each entry, how it repeats and its history. Keys, tokens, sign-in
-sessions, pairing codes and bank details never leave.
+This is a partial copy. Credentials, sessions and bank details stay out. See README.txt for
+details.
 
 `avalon-flow.jsonl` inside it is the file [Avalon Flow's import](./kin-import.md) reads (an export made
 before December 2026 calls it `kin.jsonl`; it imports the same way). On the computer running a new
