@@ -410,6 +410,10 @@ const numberFieldOf = (item: Pick<KinRecordDetail, "fields">) => {
   return typeof value === "string" ? value : null;
 };
 
+/** An issued invoice's number, which names its page; null for a draft or any other entry. */
+export const kinInvoiceNumber = (item: Pick<KinRecordDetail, "list" | "title" | "fields">) =>
+  kinIsInvoice(item) ? kinInvoiceTitle(item.title, numberFieldOf(item)).number : null;
+
 /**
  * The question before an issued invoice's total changes, naming the old and new totals; null on a
  * draft, a void invoice, or when the total stays as it is.
@@ -836,9 +840,11 @@ const KIN_INVOICE_PAYMENTS_SHOWN = 3;
 export function kinInvoiceHead(
   invoice: Pick<KinInvoiceView, "heading" | "description" | "number">,
   client: string | null,
+  /** The phone's bar already shows the number (`kinInvoiceNumber`). */
+  numberInBar = false,
 ): { readonly title: string; readonly quiet: string | null } {
   const named = invoice.number !== null && invoice.description !== null;
-  const parts = [named ? invoice.number : null, client].filter(
+  const parts = [named && !numberInBar ? invoice.number : null, client].filter(
     (part): part is string => part !== null && part !== "",
   );
   return {

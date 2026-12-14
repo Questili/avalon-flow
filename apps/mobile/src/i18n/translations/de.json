@@ -16330,11 +16330,7 @@
   "c9e73baf5e2bf1f0": "Welches Dezimaltrennzeichen verwendet diese Datei?",
   "eac2e00be9db834a": "Diese Auswahl gilt für alle mehrdeutigen Dealbeträge in dieser Datei.",
   "6a468bcefa6d9254": "Wähle ein vorhandenes Unternehmen aus, um nur fehlende Angaben zu ergänzen.",
-  "f15e3f36701a377a": "Die ZIP-Datei enthält Kunden, Kontakte, Projekte, Listen, Einträge, Zahlungen, Kommentare, Kontaktverläufe, aktuelle Dokumente und deren Dateien.",
-  "7d065307dfdafea8": "Auch Teammitglieder, Rollen und Zugriffsrechte sind enthalten.",
-  "8281ad7cdd8ba5b8": "Der Import stellt Kunden, Kontakte, Projekte und Einträge wieder her. Bewahre die übrigen Dateien zum Nachschlagen auf.",
-  "3411db1623d0eb21": "Dies ist keine vollständige Sicherung. Zugangsdaten, Sitzungen und Bankdaten bleiben außen vor. Details stehen in README.txt.",
-  "f11a59986a7e0239": "Auch Chats, Anhänge, Dateien und Ordner, die du öffnen kannst, sind dabei, außer Inhalten im Papierkorb.",
-  "767ab4e7c2056589": "Vom Unternehmensgedächtnis sind nur Titel und Vorschauen enthalten.",
-  "f5162206cf49628e": "Dieser Export ist zu groß für eine Datei. Bitte die Person, die den Server betreibt, um eine Sicherung."
+  "f5162206cf49628e": "Dieser Export ist zu groß für eine Datei. Bitte die Person, die den Server betreibt, um eine Sicherung.",
+  "8244f511b0fb6130": "Eine ZIP-Datei mit deinen Kunden, Kontakten, Projekten, Listen, Dokumenten und Dateien, deinem Team und den Chats, die du lesen kannst.",
+  "eec88ac1d53a06af": "Das ist kein vollständiges Backup: Der Import stellt Kunden, Kontakte, Projekte und Einträge wieder her. Schlüssel, Anmeldungen und Bankdaten werden nie exportiert."
 }

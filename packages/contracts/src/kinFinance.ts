@@ -726,7 +726,7 @@ export type KinCompanyProfileInput = typeof KinCompanyProfileInput.Type;
 export const KIN_EXPORT_TOO_LARGE =
   "This export is too large for one file; ask whoever runs the host for a backup.";
 export const KIN_EXPORT_ROUTE = "/api/kin/export";
-/** What that zip holds and leaves out: Settings, the zip's README and the user guide say it in these words. */
+/** What that zip holds and leaves out: the zip's README and the user guide say it in these words. */
 export const KIN_EXPORT_HOLDS =
   "The ZIP includes clients, contacts, projects, lists, entries, payments, comments, contact history, current docs and their files. It includes teammates, roles and access. You also get the chats, attachments, files and folders you can open, except items in the Bin. Company memory includes only titles and previews. Import restores clients, contacts, projects and entries. Keep the other files for reference.";
 export const KIN_EXPORT_LEAVES =

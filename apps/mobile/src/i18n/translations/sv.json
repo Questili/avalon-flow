@@ -16136,11 +16136,7 @@
   "c9e73baf5e2bf1f0": "Vilket decimaltecken används i filen?",
   "eac2e00be9db834a": "Valet gäller alla affärsbelopp i filen som kan tolkas på två sätt.",
   "6a468bcefa6d9254": "Välj ett befintligt företag för att fylla i det som saknas utan att ersätta dina uppgifter.",
-  "f15e3f36701a377a": "Zip-filen innehåller kunder, kontakter, projekt, listor, poster, betalningar, kommentarer, kontakthistorik, aktuella dokument och deras filer.",
-  "7d065307dfdafea8": "Även teammedlemmar, roller och behörigheter ingår.",
-  "8281ad7cdd8ba5b8": "Importen återställer kunder, kontakter, projekt och poster. Spara övriga filer som referens.",
-  "3411db1623d0eb21": "Det är ingen fullständig säkerhetskopia. Inloggningsuppgifter, sessioner och bankuppgifter ingår inte. Se README.txt för mer information.",
-  "f11a59986a7e0239": "Du får också chattar, bilagor, filer och mappar som du kan öppna, utom det som ligger i papperskorgen.",
-  "767ab4e7c2056589": "Från företagets minne ingår bara rubriker och förhandsvisningar.",
-  "f5162206cf49628e": "Exporten är för stor för en enda fil. Be den som sköter servern om en säkerhetskopia."
+  "f5162206cf49628e": "Exporten är för stor för en enda fil. Be den som sköter servern om en säkerhetskopia.",
+  "8244f511b0fb6130": "En zip med dina kunder, kontakter, projekt, listor, dokument och filer, ditt team och chattarna du kan läsa.",
+  "eec88ac1d53a06af": "Det är ingen fullständig säkerhetskopia: importen återställer kunder, kontakter, projekt och poster. Nycklar, inloggningar och bankuppgifter lämnar aldrig servern."
 }

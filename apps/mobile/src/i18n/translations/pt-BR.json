@@ -16270,11 +16270,7 @@
   "c9e73baf5e2bf1f0": "Qual separador decimal este arquivo usa?",
   "eac2e00be9db834a": "Essa escolha vale para todos os valores de negócios que podem ser lidos de duas formas neste arquivo.",
   "6a468bcefa6d9254": "Escolha uma empresa existente para preencher os dados que faltam sem substituir os seus.",
-  "f15e3f36701a377a": "O ZIP inclui clientes, contatos, projetos, listas, registros, pagamentos, comentários, histórico de contatos, documentos atuais e seus arquivos.",
-  "7d065307dfdafea8": "Também inclui as pessoas da equipe, suas funções e permissões.",
-  "8281ad7cdd8ba5b8": "A importação restaura clientes, contatos, projetos e registros. Guarde os outros arquivos para consulta.",
-  "3411db1623d0eb21": "Não é um backup completo. Credenciais, sessões e dados bancários ficam de fora. Veja README.txt.",
-  "f11a59986a7e0239": "Você também recebe as conversas, os anexos, os arquivos e as pastas que pode abrir, exceto os itens na lixeira.",
-  "767ab4e7c2056589": "Da memória da empresa, entram apenas títulos e prévias.",
-  "f5162206cf49628e": "A exportação é grande demais para um único arquivo; peça um backup a quem administra o servidor."
+  "f5162206cf49628e": "A exportação é grande demais para um único arquivo; peça um backup a quem administra o servidor.",
+  "8244f511b0fb6130": "Um zip com seus clientes, contatos, projetos, listas, documentos e arquivos, sua equipe e as conversas que você pode ler.",
+  "eec88ac1d53a06af": "Não é um backup completo: a importação recupera clientes, contatos, projetos e lançamentos. Chaves, logins e dados bancários nunca saem."
 }

@@ -17413,11 +17413,7 @@
   "c9e73baf5e2bf1f0": "Jaki separator dziesiętny jest używany w tym pliku?",
   "eac2e00be9db834a": "Ten wybór dotyczy wszystkich niejednoznacznych kwot transakcji w tym pliku.",
   "6a468bcefa6d9254": "Wybierz istniejącą firmę, aby uzupełnić brakujące dane bez nadpisywania swoich.",
-  "f15e3f36701a377a": "ZIP zawiera klientów, kontakty, projekty, listy, wpisy, płatności, komentarze, historię kontaktów, bieżące dokumenty i ich pliki.",
-  "7d065307dfdafea8": "Zawiera też członków zespołu, ich role i uprawnienia.",
-  "8281ad7cdd8ba5b8": "Import przywraca klientów, kontakty, projekty i wpisy. Zachowaj pozostałe pliki do wglądu.",
-  "3411db1623d0eb21": "To nie jest pełna kopia zapasowa. Nie zawiera danych logowania, sesji ani danych bankowych. Szczegóły znajdziesz w README.txt.",
-  "f11a59986a7e0239": "Otrzymasz też czaty, załączniki, pliki i foldery, które możesz otworzyć, z wyjątkiem zawartości kosza.",
-  "767ab4e7c2056589": "Z pamięci firmy dołączane są tylko tytuły i podglądy.",
-  "f5162206cf49628e": "Eksport jest za duży na jeden plik. Poproś administratora serwera o kopię zapasową."
+  "f5162206cf49628e": "Eksport jest za duży na jeden plik. Poproś administratora serwera o kopię zapasową.",
+  "8244f511b0fb6130": "Jeden plik zip z klientami, kontaktami, projektami, listami, dokumentami i plikami, Twoim zespołem i czatami, które możesz czytać.",
+  "eec88ac1d53a06af": "To nie jest pełna kopia zapasowa: import przywraca klientów, kontakty, projekty i wpisy. Klucze, logowania i dane bankowe nigdy nie wychodzą."
 }
