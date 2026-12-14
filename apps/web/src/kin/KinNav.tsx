@@ -52,7 +52,7 @@ import {
   useKinNewSpaceAsk,
   type KinNavSpace,
 } from "./kinNavSpaces";
-import { KinNavPinMenu, useKinNavPins } from "./KinNavPins";
+import { KinNavBarMenu, KinNavPinMenu, useKinNavPins } from "./KinNavPins";
 import { kinSpaceLucide } from "./kinSpaceIcon";
 import { useKinTasksNeedsYou } from "./useKinAttention";
 import { kinScheduled } from "./useKinScheduled";
@@ -219,20 +219,32 @@ function KinNavList(props: KinWorkTarget) {
     rows.find((row) => row.id === rowOf(tab))?.name ??
     pins.choices.find((choice) => choice.id === tab)?.title ??
     tab;
-  const withMenu = (row: KinNavRow): KinNavRow => {
-    const tab = pins.choices.find((choice) => rowOf(choice.id) === row.id)?.id;
+  const tabOf = (row: KinNavRow | undefined) =>
+    row && pins.choices.find((choice) => rowOf(choice.id) === row.id)?.id;
+  // A pinned row moves past its pinned neighbours; a row with no bar tab has nothing to pin.
+  const withMenu = (row: KinNavRow, above?: KinNavRow, below?: KinNavRow): KinNavRow => {
+    const tab = tabOf(row);
     if (tab === undefined) return row;
     return {
       ...row,
-      menu: <KinNavPinMenu name={row.name} tab={tab} pins={pins} titleOf={titleOf} />,
+      menu: (
+        <KinNavPinMenu
+          name={row.name}
+          tab={tab}
+          pins={pins}
+          titleOf={titleOf}
+          above={tabOf(above)}
+          below={tabOf(below)}
+        />
+      ),
     };
   };
   const pinnedIds = pins.pinned.map(rowOf);
   const pinnedRows = rows
     .filter((row) => pinnedIds.includes(row.id))
     .toSorted((a, b) => pinnedIds.indexOf(a.id) - pinnedIds.indexOf(b.id))
-    .map(withMenu);
-  const moreRows = rows.filter((row) => !pinnedIds.includes(row.id)).map(withMenu);
+    .map((row, at, all) => withMenu(row, all[at - 1], all[at + 1]));
+  const moreRows = rows.filter((row) => !pinnedIds.includes(row.id)).map((row) => withMenu(row));
   const archived = spaces.filter((space) => space.archived && ownRow(space)).map(listed);
   const top = (["chats", "files"] as const).filter((one) => destinations.includes(one)).map(place);
 
@@ -257,6 +269,7 @@ function KinNavList(props: KinWorkTarget) {
               >
                 {gt({ context: "sidebar heading over the work areas" })`Spaces`}
               </h2>
+              <KinNavBarMenu pins={pins} />
               <KinNewSpaceButton {...props} onOpen={close} />
             </div>
             <SidebarMenu>

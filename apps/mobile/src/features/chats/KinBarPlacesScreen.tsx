@@ -1,5 +1,5 @@
 import { StackActions, useNavigation, type StaticScreenProps } from "@react-navigation/native";
-import { useGT } from "gt-react-native";
+import { useGT, useMessages } from "gt-react-native";
 import { Fragment, useRef, useState } from "react";
 import { Platform, Pressable, View } from "react-native";
 import { useResolveClassNames } from "uniwind";
@@ -19,6 +19,7 @@ import { useKinTextGrows } from "./components/kinTextGrows";
 import { KinWorkFrame, KinWorkLoading } from "./components/KinWorkPieces";
 import { useKinListPull } from "./components/useKinListPull";
 import {
+  KIN_BAR_COPY,
   kinBarPersonalMutation,
   type KinBarPersonalAction,
   type KinBarTab,
@@ -91,6 +92,7 @@ function PlacesContent({
 }) {
   const navigation = useNavigation();
   const gt = useGT();
+  const m = useMessages();
   const tasksNeedsYou = useKinTasksNeedsYou(target);
   const model = kinAllSpacesModel({
     choices: barState.choices,
@@ -250,7 +252,7 @@ function PlacesContent({
                 <View className="ml-13 h-px bg-border-subtle" />
                 <ListActionRow
                   icon="arrow.uturn.backward"
-                  label={gt`Use team default`}
+                  label={m(KIN_BAR_COPY.followTeam)}
                   disabled={saving !== null}
                   loading={saving === "reset"}
                   onPress={() => void applyPersonal("reset", { kind: "reset" })}

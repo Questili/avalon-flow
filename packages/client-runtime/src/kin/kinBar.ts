@@ -14,6 +14,13 @@ import {
   kinSectionRenamed,
 } from "./kinShell.ts";
 import type { KinShell, KinSpaceBar } from "@t3tools/contracts";
+import { msg } from "gt-i18n";
+
+/** The bar's words that the phone's editor and the web sidebar's menu both say. */
+export const KIN_BAR_COPY = {
+  followTeam: msg("Use team default"),
+  restoreOriginal: msg("Restore original order"),
+} as const;
 
 /** A place between Chats and Files on a person's bar, the phone's dock and web's pinned Spaces. */
 export type KinBarTab = Exclude<KinDockTab, "chats" | "files">;
@@ -32,6 +39,7 @@ export function kinBarMiddleTabs(tabs: readonly KinDockTab[]): readonly KinBarTa
 export type KinBarPersonalAction =
   | { readonly kind: "toggle"; readonly tab: KinBarTab }
   | { readonly kind: "replace"; readonly replace: KinBarTab; readonly add: KinBarTab }
+  | { readonly kind: "swap"; readonly tab: KinBarTab; readonly with: KinBarTab }
   | { readonly kind: "reset" };
 
 /** Compute a personal bottom-bar mutation without ever touching team defaults. */
@@ -49,6 +57,12 @@ export function kinBarPersonalMutation(input: {
     tabs,
   });
   if (action.kind === "reset") return save(null);
+  if (action.kind === "swap") {
+    if (!current.includes(action.tab) || !current.includes(action.with))
+      return { kind: "noop" as const };
+    const other = (id: KinBarTab) => (id === action.tab ? action.with : action.tab);
+    return save(current.map((id) => (id === action.tab || id === action.with ? other(id) : id)));
+  }
   const tab = action.kind === "toggle" ? action.tab : action.add;
   if (current.includes(tab)) return save(current.filter((id) => id !== tab));
   if (current.length < 3) return save([...current, tab]);

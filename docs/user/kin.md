@@ -21,8 +21,9 @@ default** and save to follow the team again. Chat-only accounts have no bottom b
 
 On the web and desktop, **Chats** and **Files** sit at the top of the sidebar. Under **Spaces** come
 the ones on your bar, in its order, and every other Space you can open is under **More spaces**. Pin
-or unpin a Space from its **…** menu; it's the same bar as on your phone. **Scheduled** and
-**Lists** sit below them. In a narrow window, open the sidebar from
+or unpin a Space from its **…** menu, or move a pinned one up or down; it's the same bar as on your
+phone. The **…** beside **Spaces** takes you back to the team default, and lets owners and co-owners
+make their order the team default. **Scheduled** and **Lists** sit below them. In a narrow window, open the sidebar from
 the menu at the top left. `⌘1` to `⌘5` (`Ctrl` on Windows and Linux) open Chats, Tasks, Money,
 Clients and Files. The **+** beside Spaces opens your chat with your Chief of staff, where you can
 ask for a new Space. Archived Spaces stay under **Archived**. See [Spaces](#spaces).

@@ -576,4 +576,77 @@ describe("KinNav's Spaces", () => {
       .element(nav.getByRole("link", { name: "Studio desk" }))
       .toHaveAttribute("aria-current", "page");
   });
+
+  it("moves a pinned Space up and down, and goes back to the team's order", async () => {
+    setup(true, {
+      seesClients: false,
+      spaces: [...DEFAULT_SPACES, SPACES.find((space) => space.id === "studio-desk")!],
+      bar: {
+        team: { rev: 4, tabs: ["clients", "tasks"] },
+        personal: { rev: 2, tabs: ["tasks", "money", "space:studio-desk"] },
+      },
+    });
+    await page.viewport(1280, 800);
+    await using screen = await draw("tasks");
+    const nav = screen.getByRole("navigation", { name: "Avalon Flow" });
+    expect(pinnedNames()).toEqual(["Tasks", "Money", "Studio desk"]);
+
+    await userEvent.click(nav.getByRole("button", { name: "Actions for Studio desk" }));
+    await expect
+      .element(page.getByRole("menuitem", { name: "Move down" }))
+      .toHaveAttribute("aria-disabled", "true");
+    await userEvent.click(page.getByRole("menuitem", { name: "Move up" }));
+    await vi.waitFor(() => expect(pinnedNames()).toEqual(["Tasks", "Studio desk", "Money"]));
+    expect(fixture.saved).toEqual([
+      { scope: "personal", rev: 2, tabs: ["tasks", "space:studio-desk", "money"] },
+    ]);
+
+    // The row's menu opens from the keyboard too.
+    nav.getByRole("button", { name: "Actions for Tasks" }).element().focus();
+    await userEvent.keyboard("{Enter}");
+    await expect.element(page.getByRole("menuitem", { name: "Move down" })).toBeVisible();
+    await userEvent.click(page.getByRole("menuitem", { name: "Move down" }));
+    await vi.waitFor(() => expect(pinnedNames()).toEqual(["Studio desk", "Tasks", "Money"]));
+
+    // A member has no say in the team's order, only a way back to it.
+    await userEvent.click(nav.getByRole("button", { name: "Arrange your Spaces" }));
+    await expect.element(page.getByText("Set to my order")).not.toBeInTheDocument();
+    await userEvent.click(page.getByRole("menuitem", { name: "Use team default" }));
+    await vi.waitFor(() => expect(pinnedNames()).toEqual(["Clients", "Tasks"]));
+    expect(fixture.saved.at(-1)).toEqual({ scope: "personal", rev: 4, tabs: null });
+    await expect
+      .element(nav.getByRole("button", { name: "Arrange your Spaces" }))
+      .not.toBeInTheDocument();
+  });
+
+  it("lets an owner make their order the team's, without a Space only they see, and undo it", async () => {
+    setup(true, {
+      spaces: SPACES,
+      bar: {
+        team: { rev: 1, tabs: null },
+        personal: { rev: 0, tabs: ["space:studio-desk", "space:proof-studio", "money"] },
+      },
+    });
+    await page.viewport(1280, 800);
+    await using screen = await draw("tasks");
+    const nav = screen.getByRole("navigation", { name: "Avalon Flow" });
+
+    await userEvent.click(nav.getByRole("button", { name: "Arrange your Spaces" }));
+    await userEvent.click(page.getByRole("menuitem", { name: "Set to my order" }));
+    await expect
+      .element(page.getByText("Team default saved without the Spaces only you can see."))
+      .toBeVisible();
+    expect(fixture.saved).toEqual([
+      { scope: "team", rev: 1, tabs: ["space:proof-studio", "money"] },
+    ]);
+    // Their own bar stays as they arranged it.
+    expect(pinnedNames()).toEqual(["Studio desk", "Proof studio", "Money"]);
+
+    await userEvent.click(nav.getByRole("button", { name: "Arrange your Spaces" }));
+    await userEvent.click(page.getByRole("menuitem", { name: "Restore original order" }));
+    await vi.waitFor(() =>
+      expect(fixture.saved.at(-1)).toEqual({ scope: "team", rev: 2, tabs: null }),
+    );
+    await expect.element(page.getByText("Team default saved.", { exact: true })).toBeVisible();
+  });
 });
