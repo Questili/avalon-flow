@@ -414,6 +414,8 @@ function parseActionWith(
     (obj) => {
       switch (action) {
         case "createTask": {
+          if (Object.hasOwn(obj, "owner"))
+            fail("Leave out owner: a workflow’s tasks go to the workflow’s maker.");
           checkAllowedKeys(obj, ["title", "notes"], "createTask details");
           if (!Object.hasOwn(obj, "title")) fail("createTask requires a title.");
           const title = parseNonEmptyTextTerm(ctx, obj.title, "Task title");

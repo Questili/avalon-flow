@@ -21,6 +21,15 @@ function ifStep(cond: Term, thenSteps: readonly Step[], otherwise?: readonly Ste
 }
 
 describe("parseProcess", () => {
+  it("says who gets a workflow task when a model sets owner", () => {
+    expect(() =>
+      parseProcess(
+        baseProcess({
+          steps: [{ action: "createTask", with: { title: "Invented follow-up", owner: "Zoya" } }],
+        }),
+      ),
+    ).toThrow("Leave out owner: a workflow’s tasks go to the workflow’s maker.");
+  });
   it("names the lists a record button works on and that workflows send no outside email", () => {
     for (const list of ["clients", "deals", "invoices"])
       expect(() => parseProcess(baseProcess({ start: { when: "recordButton", list } }))).toThrow(
