@@ -107,10 +107,17 @@ const plural = (count: number, unit: string) => `${count} ${unit}${count === 1 ?
 const waitFor = (minutes: Term) =>
   typeof minutes === "number" ? duration(minutes) : `${term(minutes)} minutes`;
 
-function start(trigger: Start): string {
+type DateLabels = { list: string; field: string };
+function start(trigger: Start, labels?: DateLabels): string {
   switch (trigger.when) {
     case "every":
       return `Every ${duration(trigger.minutes)}.`;
+    case "date": {
+      const { days, field, list } = trigger;
+      const when =
+        days === 0 ? "On" : plural(Math.abs(days), "day") + (days < 0 ? " before" : " after");
+      return `${when} ${quoted(labels?.field ?? field)} on ${labels ? quoted(labels.list) : listName(list)}.`;
+    }
     case "recordButton":
       return `When you press the button on a record in ${listName(trigger.list)}.`;
     case "button":
@@ -243,10 +250,10 @@ function steps(
   });
 }
 
-export function describe(process: Process): string {
+export function describe(process: Process, labels?: DateLabels): string {
   const routines = process.routines ?? {};
   const routineNames = new Set(Object.keys(routines));
-  const out = [start(process.start)];
+  const out = [start(process.start, labels)];
   if (process.condition !== undefined) out.push(`Only goes ahead if ${term(process.condition)}.`);
 
   steps(process.steps, "", 1, routineNames, out);
@@ -281,7 +288,7 @@ export function dependencies(process: Process): readonly string[] {
     found.add(`field:${name.startsWith("before.") ? name.slice(7) : name}`);
   if ("list" in process.start) {
     addList(process.start.list);
-    if (process.start.when !== "recordButton" && process.start.field !== undefined)
+    if ("field" in process.start && process.start.field !== undefined)
       addField(process.start.field);
   }
   visitProcess(process, {

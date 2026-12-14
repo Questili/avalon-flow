@@ -60,6 +60,12 @@ export type Start =
       readonly from?: Value;
     }
   | { readonly when: "every"; readonly minutes: number }
+  | {
+      readonly when: "date";
+      readonly list: KinSpaceList;
+      readonly field: string;
+      readonly days: number;
+    }
   | { readonly when: "recordButton"; readonly list: KinSpaceList }
   | { readonly when: "button" };
 export interface Process {
