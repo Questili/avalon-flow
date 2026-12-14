@@ -112,5 +112,7 @@ describe("kinHelpContact", () => {
     expect(
       kinHelpContact({ support: { email: null, url: "JavaScript:alert(document.cookie)" } }),
     ).toBeNull();
+    // A percent-escape could smuggle a header into the mail draft.
+    expect(kinHelpContact({ support: { email: "a%0ABcc%3Ax@example.com", url: null } })).toBeNull();
   });
 });

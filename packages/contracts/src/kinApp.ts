@@ -53,7 +53,7 @@ export type KinAppBuilds = typeof KinAppBuilds.Type;
 export const KinAppHelpInput = Schema.Struct({});
 export type KinAppHelpInput = typeof KinAppHelpInput.Type;
 
-const EMAIL = /^[\w.%+-]+@[a-z\d-]+(?:\.[a-z\d-]+)+$/i;
+const EMAIL = /^[\w.+-]+@[a-z\d-]+(?:\.[a-z\d-]+)+$/i;
 
 /** A host's support contact as set; anything but a plain email address or an http(s) link is unset. */
 export const parseKinSupportContact = (raw: {
