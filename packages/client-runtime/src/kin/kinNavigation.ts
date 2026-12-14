@@ -3,7 +3,12 @@
  * gear on Chats) holds for each person.
  */
 
-import type { KinShell, KinSpaceBar, KinSpaceListResult } from "@t3tools/contracts";
+import {
+  kinPrimarySpace,
+  type KinShell,
+  type KinSpaceBar,
+  type KinSpaceListResult,
+} from "@t3tools/contracts";
 import { msg } from "gt-i18n";
 
 import { kinSectionName, kinSectionOn } from "./kinShell.ts";
@@ -12,10 +17,7 @@ import { KIN_WATCH_LOG_TITLE } from "./kinWatches.ts";
 
 export type KinDestination = "chats" | "tasks" | "money" | "clients" | "files";
 
-/** Primary Spaces keep their destination IDs so saved links and native dock badges still work. */
-export function kinPrimarySpace(id: string | undefined) {
-  return id === "tasks" || id === "money" || id === "clients" ? id : null;
-}
+export { kinPrimarySpace };
 
 type ListedSpace = (typeof KinSpaceListResult.Type.spaces)[number];
 export type KinNavigationSpace = Pick<

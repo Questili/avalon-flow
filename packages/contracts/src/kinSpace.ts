@@ -13,6 +13,7 @@ import { AuthKinChatScope, EnvironmentAuthorizationError } from "./auth.ts";
 import { KinTrimmedText, NonNegativeInt } from "./baseSchemas.ts";
 import { KinChatError, KinOrgId, KinPersonId, KinLabelText } from "./kinChat.ts";
 import { kinCurrency } from "./kinCurrency.ts";
+import type { KinShell } from "./kinShell.ts";
 import { KinListId, KinMoney } from "./kinMoney.ts";
 import {
   KinNextPageCursor,
@@ -866,6 +867,49 @@ export const KinSpaceRowsResult = Schema.Struct({
   ...KinWorkPageFields,
 });
 export type KinSpaceRowsResult = typeof KinSpaceRowsResult.Type;
+
+/** Primary Spaces keep their destination IDs so saved links and native dock badges still work. */
+export function kinPrimarySpace(id: string | undefined) {
+  return id === "tasks" || id === "money" || id === "clients" ? id : null;
+}
+
+/**
+ * Older bars could pin both the full view and its Space, Deals once Prospects exists, or Clients
+ * once a project-only viewer has the Projects Space. Keep the first position.
+ */
+export function kinBarOrder(
+  order: readonly string[],
+  collapse: { readonly deals: boolean; readonly clients: boolean },
+) {
+  return [
+    ...new Set(
+      order.map((tab) => {
+        const canonical = tab.startsWith("space:") ? (kinPrimarySpace(tab.slice(6)) ?? tab) : tab;
+        if (canonical === "deals" && collapse.deals) return "space:prospects";
+        if (canonical === "clients" && collapse.clients) return "space:projects";
+        return canonical;
+      }),
+    ),
+  ];
+}
+
+export function kinBarDefaults(
+  destinations: readonly string[],
+  shell: KinShell | null | undefined,
+  projects: boolean,
+  lists: readonly `list:${string}`[],
+) {
+  const tabs: ("tasks" | "money" | "clients" | "space:projects" | `list:${string}`)[] = [];
+  for (const id of destinations) {
+    if (id === "tasks") tabs.push(id);
+    if (
+      (id === "money" || id === "clients") &&
+      shell?.sections.find((s) => s.id === id)?.dock !== false
+    )
+      tabs.push(id === "clients" && projects ? "space:projects" : id);
+  }
+  return [...tabs, ...lists].slice(0, 3);
+}
 
 const isListId = Schema.is(KinListId);
 const isSpaceId = Schema.is(KinSpaceId);

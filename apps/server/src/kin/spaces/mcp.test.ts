@@ -237,6 +237,48 @@ const createDesk = (team = false) =>
     Effect.map(decodeResult),
   );
 
+it.effect("space_shape changes only the asker's bar and checks live Space access", () =>
+  Effect.gen(function* () {
+    yield* seed;
+    yield* chiefRequest;
+    const sql = yield* SqlClient.SqlClient;
+    const made = yield* createDesk();
+    if (!made.ok || !made.space) return assert.fail("Expected a private Space");
+    const team = "team-sampleboard00001";
+    yield* sql`INSERT INTO kin_space_shapes(org_id,space_id,person_id,rev,body_json,set_by,via,set_at)
+      VALUES (${orgId},${team},'',1,'{"version":1,"name":"Team board","pages":[{"id":"home","blocks":[{"type":"slot","id":"add-task","slot":"newTask"}]}]}','person:rhea','rpc',1)`;
+    yield* sql`INSERT INTO kin_orgs VALUES ('elsewhere','Another company',${at})`;
+    yield* sql`INSERT INTO kin_space_shapes(org_id,space_id,person_id,rev,body_json,set_by,via,set_at)
+      SELECT 'elsewhere','team-foreignboard0001','',1,body_json,set_by,via,set_at FROM kin_space_shapes WHERE space_id=${team}`;
+    const bar = (personId: KinPersonId) =>
+      KinSpaces.list([{ ...owner, personId }], orgId).pipe(Effect.map((value) => value.bar));
+    yield* KinSpaces.setBar([owner], { orgId, scope: "team", rev: 0, tabs: ["tasks", "clients"] });
+    const before = yield* bar(dev);
+    yield* ownChatOf(zoya);
+    const act = (space: string, bar: NonNullable<typeof SpaceTools.SpaceShapeInput.Type.bar>) =>
+      SpaceTools.shape(scope, decodeShape({ space, bar }));
+    yield* act(team, "pin");
+    assert.deepStrictEqual((yield* bar(zoya)).personal.tabs, ["tasks", "clients", "space:" + team]);
+    yield* act(team, "pin");
+    yield* Effect.flip(act("prospects", "pin"));
+    yield* act(team, "first");
+    assert.deepStrictEqual((yield* bar(zoya)).personal.tabs, ["space:" + team, "tasks", "clients"]);
+    yield* act("clients", "unpin");
+    assert.deepStrictEqual((yield* bar(zoya)).personal.tabs, ["space:" + team, "tasks"]);
+    for (const id of [made.space, "money", "unknown", "team-foreignboard0001"])
+      yield* Effect.flip(act(id, "pin"));
+    yield* Effect.flip(
+      SpaceTools.shape(scope, decodeShape({ space: "clients", bar: "pin", team: true })),
+    );
+    const caller = KinSpaces.personCaller([owner], orgId, "kin.spaces.shape");
+    if (isChatError(caller)) return yield* caller;
+    yield* KinSpaces.shape(caller, { orgId, space: team, team: true, rev: 1, archive: true });
+    yield* Effect.flip(act(team, "pin"));
+    assert.strictEqual((yield* bar(zoya)).personal.rev, 3);
+    assert.deepStrictEqual(yield* bar(dev), before);
+  }).pipe(Effect.provide(layer)),
+);
+
 it.effect("Chief binds native controls to the opened record, not a layout-selected target", () =>
   Effect.gen(function* () {
     yield* seed;
