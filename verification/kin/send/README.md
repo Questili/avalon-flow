@@ -13,6 +13,7 @@
 
 - `apps/server/src/kin/connections/ConnectionsService.ts`: `askFor`, `answerAsk`, `sendAsk`, `freshAsk`, `settled`, `superseded`, `interruptedSends`, `withSignIn`, `signInFinish` (sign in again), `signedInAsShown`, `setSendFrom`, `earlierGone`, `lookInSent`
 - `apps/server/src/kin/connections/Sending.ts`: `sendMail`, `filesOf`, `attachmentsCurrent`
+- `apps/server/src/kin/files/mailFiles.ts`: `mailFilesBlocked`, `mailFileNow`, `mailFileBytes` (a Files item on the card)
 - `apps/server/src/kin/work/cardAnswers.ts`: `answerChoice`, `sendAsked`, `showOutcome`, `resumeInterruptedSends`
 - `apps/server/src/kin/layer.ts`: start-up wiring
 
@@ -33,3 +34,5 @@ Confirmed against `de2553ba2c6`
 **Re-confirmed 2026-12-10** on `fix/connection-result-leftovers` (`node scripts/kin-model.ts send` passed across 40,135 states, every rule holds; no spec change). A sent held MCP call's outcome may now carry a line saying where its answer went or why the confirmer got none; when and how often anything is sent is unchanged.
 
 **Re-confirmed 2026-12-13** for Space workflows (`node scripts/kin-model.ts send`: all rules hold over 40,135 states). The host registers another source of due work in `layer.ts`. Workflow review only continues a saved run. Its private chat messages cannot invoke a mail operation, confirm a send card or change interrupted-send recovery.
+
+**Re-confirmed 2026-12-14** on `feat/kin-mail-attach-files` (`node scripts/kin-model.ts send`: all 10 rules hold over 40,135 states; no spec change). A mail may now carry a file from Files, by id. Its card holds the file's hash like a made document's, so `SentAsShown` and `FailureComesBack` read the same: at Confirm `mailFilesBlocked` (from `askBlocked`) finds a changed hash and gives the same "changed, a fresh card is below" reason `attachmentsCurrent` gives, `freshMail` reads the file again for the new card, and `filesOf` reads its bytes through Files for the person confirming and refuses any that don't match the card. A file removed, in the Bin, or no longer open to the person confirming is refused at the tap with its own reason and no new card, as a voided invoice is (`subjectClosed`); those refusals are left out of the model like that one. `layer.ts` attaches Files to Connections at start-up (`attachFiles`), which sends nothing.
