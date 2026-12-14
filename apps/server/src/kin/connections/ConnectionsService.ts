@@ -278,7 +278,7 @@ import type { KinFiles } from "../files/KinFiles.ts";
 import {
   mailFileBytes,
   mailFileForTurn,
-  mailFileNow,
+  mailFileFor,
   mailFilesBlocked,
 } from "../files/mailFiles.ts";
 import { choiceExpired } from "../widgets/choiceCard.ts";
@@ -6861,7 +6861,8 @@ const make = Effect.gen(function* () {
             owes && drafted?._tag === "email" && connection !== undefined
               ? {
                   prepared: drafted,
-                  row,
+                  // The fresh card is drawn as this tap's person may see each file.
+                  row: { ...row, decidedBy: input.personId },
                   label: connection.label,
                   account: connection?.accountLabel ?? null,
                 }
@@ -7391,14 +7392,16 @@ const make = Effect.gen(function* () {
   /** The fresh card for a stale ask: the same mail with each file as it is now. */
   /** The mail a fresh card would carry: its files made again, a person's saved words kept. */
   const freshMail = Effect.fnUntraced(function* (orgId: KinOrgId, stale: StaleAsk) {
-    const files = mailFiles;
-    const attachments = yield* Effect.forEach(stale.prepared.attachments, (one) =>
+    const made = yield* Effect.forEach(stale.prepared.attachments, (one) =>
       Effect.gen(function* () {
         if (one.fileId === undefined) return yield* attachmentOf(orgId, one.key);
-        if (files === undefined) return yield* noFiles;
-        return yield* mailFileNow(files, orgId, one.fileId);
+        return yield* mailFileFor(mailFiles, orgId, stale.row.decidedBy, one);
       }).pipe(provideSql),
     );
+    // A file from Files the person who confirmed can't send now keeps the mail from coming back.
+    const gone = made.find((one) => "gone" in one);
+    if (gone !== undefined) return { gone: gone.gone };
+    const attachments = made.flatMap((one) => ("gone" in one ? [] : [one]));
     const connection = yield* connectionById(orgId, stale.row.connectionId).pipe(provideSql);
     // Signed in as another account since: the card names it, and the old From doesn't go along.
     const moved = connection !== undefined && !signedInAsShown(stale.row, connection);
@@ -7428,8 +7431,13 @@ const make = Effect.gen(function* () {
     // Only words: a mail that can't be read back keeps the outcome as it was.
     const fresh = yield* Effect.result(freshMail(orgId, stale));
     if (fresh._tag === "Failure") return reason;
-    const { prepared, mail, kept } = fresh.success;
-    const tooBig = mail === undefined ? undefined : oversize(mail, shownMail(prepared, kept));
+    const made = fresh.success;
+    const tooBig =
+      "gone" in made
+        ? `${made.gone}.`
+        : made.mail === undefined
+          ? undefined
+          : oversize(made.mail, shownMail(made.prepared, made.kept));
     if (tooBig === undefined) return reason;
     const gone = `It can't come back as it is now. ${tooBig}`;
     return below.test(reason)
@@ -7457,9 +7465,14 @@ const make = Effect.gen(function* () {
       yield* settled(orgId, stale.row.askId);
       return undefined;
     }
-    const { attachments, connection, named, prepared, mail, kept } = yield* freshMail(orgId, stale);
-    // Files made again since may no longer fit: no card goes up for a mail its provider won't take
+    const made = yield* freshMail(orgId, stale);
+    // Files made again since may no longer fit, or one is gone: no card goes up for that mail
     // (`freshOutcome` says so on the failed card).
+    if ("gone" in made) {
+      yield* settled(orgId, stale.row.askId);
+      return undefined;
+    }
+    const { attachments, connection, named, prepared, mail, kept } = made;
     if (mail !== undefined && oversize(mail, shownMail(prepared, kept)) !== undefined) {
       yield* settled(orgId, stale.row.askId);
       return undefined;

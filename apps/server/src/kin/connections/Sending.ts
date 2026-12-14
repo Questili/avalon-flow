@@ -73,7 +73,9 @@ const Attachment = Schema.Struct({
 });
 export type Attachment = typeof Attachment.Type;
 /** A file in Files as the mail carries it, by id (`MailFiles` in `files/mailFiles.ts`). */
-export type FileOf = (id: string) => Effect.Effect<Attachment, KinChatError | SqlError.SqlError>;
+export type FileOf = (
+  id: string,
+) => Effect.Effect<Attachment, KinChatError | KinGatewayError | SqlError.SqlError>;
 /** A Files attachment's bytes for the send, read only up to `cap`, else what stopped them. */
 export type FileBytesOf = (
   fileId: string,
@@ -636,10 +638,9 @@ export const fromOf = (
 const billedTo = Effect.fn("KinSending.billedTo")(function* (
   orgId: KinOrgId,
   keys: ReadonlyArray<string>,
+  fileOf: FileOf | undefined,
 ) {
-  // A file from Files bills nobody: only Kin's own invoices and receipts name who it goes to.
-  const billed = keys.filter((key) => !isFileId(key));
-  const entries = (yield* attachmentsOf(orgId, billed, undefined)).flatMap((one) =>
+  const entries = (yield* attachmentsOf(orgId, keys, fileOf)).flatMap((one) =>
     one.entryRecordId === null ? [] : [one.entryRecordId],
   );
   if (entries.length === 0) return null;
@@ -721,7 +722,7 @@ export const prepareMail = Effect.fn("KinSending.prepareMail")(function* (
   const { fillRecipient, ...mail } = input;
   const billed =
     fillRecipient && mail.tool === MAIL_TOOL.send && recipients(mail.args.to).length === 0
-      ? yield* billedTo(mail.orgId, strings(mail.args.attachments))
+      ? yield* billedTo(mail.orgId, strings(mail.args.attachments), mail.fileOf)
       : null;
   const { prepared, solo } = yield* prepareOne(
     billed === null ? mail : { ...mail, args: { ...mail.args, to: [billed.email] } },
