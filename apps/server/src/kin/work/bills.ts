@@ -3637,6 +3637,21 @@ const savedExpense = Effect.fn("KinBills.savedExpense")(function* (orgId: KinOrg
   return { key: KinRecordKey.make(record!.key), rev: record!.rev };
 });
 
+const closeDuplicate = Effect.fn("KinBills.closeDuplicate")(function* (
+  orgId: KinOrgId,
+  hash: string,
+  text: string,
+) {
+  const chat = yield* Effect.serviceOption(KinChatService);
+  if (Option.isNone(chat)) return;
+  const sql = yield* SqlClient.SqlClient;
+  const asks = yield* sql<{ widgetId: KinWidgetId }>`SELECT widget_id AS "widgetId" FROM kin_asks
+    WHERE org_id = ${orgId} AND ending IS NULL AND json_extract(request_key, '$[0]') = 'kin'
+      AND EXISTS (SELECT 1 FROM json_each(about_json) WHERE value = ${`bill:${hash}`.toUpperCase()})`;
+  for (const { widgetId } of asks)
+    yield* chat.value.closeReplaced({ orgId, widgetId, outcome: { title: "Reviewed", text } });
+});
+
 /** Add anyway makes the duplicate's own suggestion, which can then be kept. */
 export const addAnyway = Effect.fn("KinBills.addAnyway")(function* (
   people: ReadonlyArray<PersonIdentity>,
@@ -3697,6 +3712,7 @@ export const addAnyway = Effect.fn("KinBills.addAnyway")(function* (
         WHERE org_id = ${orgId} AND sha256 = ${hash}`;
       const result = { expense: (yield* savedExpense(orgId, made)).key };
       yield* keepAnswer(orgId, personId, "addAnyway", clientRequestId, inputHash, result);
+      yield* closeDuplicate(orgId, hash, "The new bill was added in Review.");
       yield* refreshCard(orgId, row.batchId);
       return result;
     }).pipe((write) => governedKeep(person, orgId, keep, write)),
@@ -3797,6 +3813,8 @@ export const dismiss = Effect.fn("KinBills.dismiss")(function* (
         return yield* invalid("Only a duplicate or an unread bill is dismissed; drop its expense.");
       yield* sql`UPDATE kin_bill_reads SET dismissed_at = ${yield* Clock.currentTimeMillis}
         WHERE org_id = ${input.orgId} AND sha256 = ${row.sha256}`;
+      if (row.state === "duplicate")
+        yield* closeDuplicate(input.orgId, row.sha256, "The new bill was dismissed in Review.");
       yield* refreshCard(input.orgId, row.batchId);
       return { dismissed: true };
     }),
@@ -3890,14 +3908,22 @@ export const answeredByHand = Effect.fn("KinBills.answeredByHand")(function* (
     );
 });
 
-export const duplicateDecision = (choice: DuplicateBillPlan["keep"]) => {
-  switch (choice) {
+export const duplicateDecision = ({ keep, suggested }: DuplicateBillPlan) => {
+  switch (keep) {
     case "existing":
-      return { button: "Keep recorded bill", line: "Dismiss the new bill. Its file stays." };
+      return {
+        button: suggested ? "Keep suggested bill" : "Keep recorded bill",
+        line: "Dismiss the new bill. Its file stays.",
+      };
     case "both":
       return { button: "Keep both", line: "Count both as separate expenses." };
     case "new":
-      return { button: "Keep new bill", line: "Drop the recorded expense and keep the new one." };
+      return {
+        button: "Keep new bill",
+        line: suggested
+          ? "Drop the suggestion and keep the new bill."
+          : "Drop the recorded expense and keep the new one.",
+      };
   }
 };
 
@@ -3958,14 +3984,33 @@ const duplicateReview = Effect.fn("KinBills.duplicateReview")(function* (
       parts,
     ]),
   );
-  return { row, old, signature, parts, vendor: current.vendor };
+  const [tie] = yield* sql`SELECT 1 FROM kin_record_payments
+    WHERE org_id = ${orgId} AND record_id = ${old.recordId}
+    UNION ALL SELECT 1 FROM kin_bank_statement_entries
+    WHERE org_id = ${orgId} AND target_record_id = ${old.recordId} LIMIT 1`;
+  return {
+    row,
+    old,
+    signature,
+    parts,
+    vendor: current.vendor,
+    locked: old.state === "done" || tie !== undefined,
+  };
+});
+
+const checkedDuplicate = Effect.fn("KinBills.checkedDuplicate")(function* (
+  orgId: KinOrgId,
+  plan: DuplicateBillPlan,
+) {
+  const match = yield* duplicateReview(orgId, plan.hash);
+  if (match?.signature === plan.signature && !(plan.keep === "new" && match.locked)) return match;
 });
 
 export const duplicateStillWaits = Effect.fn("KinBills.duplicateStillWaits")(function* (
   orgId: KinOrgId,
   plan: DuplicateBillPlan,
 ) {
-  return (yield* duplicateReview(orgId, plan.hash))?.signature === plan.signature;
+  return (yield* checkedDuplicate(orgId, plan)) !== undefined;
 });
 
 const offerDuplicate = Effect.fn("KinBills.offerDuplicate")(function* (
@@ -3976,16 +4021,22 @@ const offerDuplicate = Effect.fn("KinBills.offerDuplicate")(function* (
   if (Option.isNone(chat)) return;
   const comparison = yield* duplicateReview(orgId, hash);
   if (!comparison) return;
-  const { row, signature, parts, vendor } = comparison;
-  const choices = (["existing", "both", "new"] as const).map((keep) => {
-    const { button, line } = duplicateDecision(keep);
-    return {
-      plan: { kind: "bill_duplicate" as const, hash, signature, keep },
-      label: button,
-      line,
+  const { row, signature, parts, vendor, locked, old } = comparison;
+  const options: DuplicateBillPlan["keep"][] = ["existing", "both"];
+  if (!locked) options.push("new");
+  const choices = options.map((keep) => {
+    const plan: DuplicateBillPlan = {
+      kind: "bill_duplicate",
+      hash,
+      signature,
+      keep,
+      suggested: !old.confirmed,
     };
+    const { button, line } = duplicateDecision(plan);
+    return { plan, label: button, line };
   });
   const question = `${capText(oneLine(vendor), 160)}: which bill should we keep?`;
+  const note = "The recorded bill is already paid or matched to the bank, so it stays.";
   const detail = parts.map(([label, value]) => `${label} · ${value}`).join("\n");
   const show = parts.every(
     ([label, value]) => label.length + value.length <= 46 && label.trim() !== "",
@@ -4011,12 +4062,12 @@ const offerDuplicate = Effect.fn("KinBills.offerDuplicate")(function* (
     clientId: `bill-review:${signature}`,
     render: () => ({
       question,
-      detail,
+      detail: locked ? `${detail}\n${note}` : detail,
       options: choices.map(({ label }) => ({ label, kind: undefined })),
       plans: choices,
       blocks: {
         v: 1,
-        show,
+        show: locked ? [...show, { type: "text" as const, text: note, fallback: note }] : show,
         ask: [],
         buttons: choices.map(({ label }, i) => ({
           id: `option-${i + 1}`,
@@ -4033,9 +4084,8 @@ export const answerDuplicate = Effect.fn("KinBills.answerDuplicate")(function* (
   personId: KinPersonId,
   plan: DuplicateBillPlan,
 ) {
-  const match = yield* duplicateReview(orgId, plan.hash);
-  if (!match || match.signature !== plan.signature)
-    return yield* invalid("These bills changed. Review them again.");
+  const match = yield* checkedDuplicate(orgId, plan);
+  if (!match) return yield* invalid("These bills changed. Review them again.");
   const people = [{ _tag: "person" as const, orgId, personId }];
   const { old } = match;
   const existing = { orgId, key: KinRecordKey.make(old.key), rev: old.rev };
@@ -4053,5 +4103,5 @@ export const answerDuplicate = Effect.fn("KinBills.answerDuplicate")(function* (
     if (!saved || saved.state === "dropped") return yield* invalid("Review the new bill again.");
     if (!saved.confirmed) yield* confirm(people, { orgId, key: expense, rev: saved.rev });
   }
-  return { title: "Done", text: duplicateDecision(plan.keep).button };
+  return { title: "Done", text: duplicateDecision(plan).button };
 }, workFailure);

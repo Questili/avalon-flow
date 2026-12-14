@@ -914,7 +914,7 @@ const duplicateBillEntry = define({
   tapper: "owner_level",
   sealedBy: "host",
   input: HostPlan,
-  shown: (plan: DuplicateBillPlan) => Bills.duplicateDecision(plan.keep),
+  shown: (plan: DuplicateBillPlan) => Bills.duplicateDecision(plan),
   prepare: Effect.fn("KinActionCatalogue.prepareDuplicate")(function* (
     input: typeof HostPlan.Type,
     ctx: HostCtx,
@@ -923,7 +923,7 @@ const duplicateBillEntry = define({
     if (plan.kind !== "bill_duplicate") return yield* notTheKind();
     if (!(yield* Bills.duplicateStillWaits(ctx.orgId, plan)))
       return yield* refuse("Review the bills again.");
-    return { plan, ...Bills.duplicateDecision(plan.keep) };
+    return { plan, ...Bills.duplicateDecision(plan) };
   }),
   check: Effect.fn("KinActionCatalogue.checkDuplicate")(function* (
     plan: DuplicateBillPlan,

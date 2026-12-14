@@ -900,7 +900,32 @@ it.effect("a stale list card says whether the list was made or the proposal chan
   }).pipe(Effect.provide(withConnections)),
 );
 
-const possibleBill = Effect.fn("test.possibleBill")(function* (env: Env, automatic = false) {
+const billEnv = Effect.gen(function* () {
+  const seeded = yield* seed();
+  return { ...seeded, lead: yield* askTurn("Review expenses", seeded.direct.chatId) };
+});
+
+type PriorBill = "open" | "paid" | "payment" | "matched" | "suggested";
+const tieBill = Effect.fn("test.tieBill")(function* ({ sql }: Env, id: string, tie: PriorBill) {
+  if (tie === "payment")
+    yield* sql`INSERT INTO kin_record_payments
+    (org_id,payment_id,record_id,amount_minor,currency,paid_on,origin_key,created_at,created_by_kind)
+    VALUES (${orgId},'part',${id},100,'INR','2026-11-20','payment',${started},'person')`;
+  if (tie === "matched") {
+    yield* sql`INSERT INTO kin_bank_statements
+      (org_id,statement_id,attachment_id,file_name,chat_id,agent_id,wakeup_id,status,created_at)
+      VALUES (${orgId},'s1','attachment','statement.csv','chat','finance','wake','read',${started})`;
+    yield* sql`INSERT INTO kin_bank_statement_entries
+      (org_id,statement_id,seq,row_index,bank_record_id,action,target_record_id)
+      VALUES (${orgId},'s1',1,1,'bank','expense_linked',${id})`;
+  }
+});
+
+const possibleBill = Effect.fn("test.possibleBill")(function* (
+  env: Env,
+  automatic = false,
+  prior: PriorBill = "open",
+) {
   yield* expensesList(env);
   const { sql, direct } = env;
   const entered = {
@@ -925,11 +950,13 @@ const possibleBill = Effect.fn("test.possibleBill")(function* (env: Env, automat
     title: entered.vendor,
     owner,
     amount: INR(12),
-    dateAt: Date.parse("2026-11-20T12:00:00Z"),
-    state: "done",
+    dateAt: prior === "paid" ? Date.parse("2026-11-20T12:00:00Z") : null,
+    state: prior === "paid" ? "done" : "open",
+    confirmed: prior !== "suggested",
     fields: { vendor: entered.vendor },
     originKey: `bill:${first}`,
   });
+  yield* tieBill(env, row.recordId, prior);
   for (const [hash, address] of [
     [first, "invoice@harbor.example"],
     [next, "sales@harbor.example"],
@@ -978,8 +1005,7 @@ it.effect.each(["existing", "both", "new", "changed"] as const)(
   "a possible second bill shows both sides and waits for the owner's tap: %s",
   (choice) =>
     Effect.gen(function* () {
-      const seeded = yield* seed();
-      const env: Env = { ...seeded, lead: yield* askTurn("Review expenses", seeded.direct.chatId) };
+      const env = yield* billEnv;
       const { card, row, next } = yield* possibleBill(env, choice === "both");
       const { chat, sql } = env;
       const state = JSON.parse(card.state) as {
@@ -1041,7 +1067,92 @@ it.effect.each(["existing", "both", "new", "changed"] as const)(
       );
       assert.strictEqual(
         (yield* env.records.get(orgId, row.key))?.state,
-        choice === "new" ? "dropped" : "done",
+        choice === "new" ? "dropped" : "open",
       );
     }).pipe(tidewater, Effect.provide(withConnections)),
+);
+
+it.effect.each(["paid", "payment", "matched"] as const)(
+  "a possible second bill cannot replace a tied expense: %s",
+  (tie) =>
+    Effect.gen(function* () {
+      const env = yield* billEnv;
+      const { card, row } = yield* possibleBill(env, false, tie);
+      const state = JSON.parse(card.state) as {
+        options: Array<{ label: string }>;
+        blocks: { show: Array<{ text?: string }> };
+      };
+      assert.deepStrictEqual(
+        state.options.map((o) => o.label),
+        ["Keep recorded bill", "Keep both"],
+      );
+      assert.strictEqual(
+        state.blocks.show.at(-1)?.text,
+        "The recorded bill is already paid or matched to the bank, so it stays.",
+      );
+      const option = (optionId: string) =>
+        planFor({ orgId, chatId: env.direct.chatId, widgetId: card.widgetId, optionId });
+      assert.isUndefined(yield* option("option-3"));
+      const plan = (yield* option("option-1"))?.plan;
+      if (plan?.kind !== "bill_duplicate") return yield* Effect.die("missing comparison");
+      assert.isTrue(
+        yield* Effect.isFailure(
+          Bills.answerDuplicate(orgId, rhea.personId, { ...plan, keep: "new" }),
+        ),
+      );
+      assert.strictEqual((yield* env.records.get(orgId, row.key))?.state, row.state);
+    }).pipe(tidewater, Effect.provide(withConnections)),
+);
+
+it.effect("a possible second bill cannot replace an expense matched after the card was drawn", () =>
+  Effect.gen(function* () {
+    const env = yield* billEnv;
+    const { card, row } = yield* possibleBill(env);
+    yield* tieBill(env, row.recordId, "matched");
+    assert.isTrue(
+      yield* Effect.isFailure(
+        env.chat.act(rhea, {
+          widgetId: card.widgetId,
+          revision: 1,
+          actionId: "choose",
+          value: "option-3",
+          clientActionId: "replace",
+        }),
+      ),
+    );
+    assert.strictEqual((yield* env.records.get(orgId, row.key))?.state, "open");
+  }).pipe(tidewater, Effect.provide(withConnections)),
+);
+
+it.effect.each(["add", "dismiss"] as const)(
+  "Review ends a possible second bill question: %s",
+  (action) =>
+    Effect.gen(function* () {
+      const env = yield* billEnv;
+      const { card, next } = yield* possibleBill(env);
+      if (action === "add")
+        yield* Bills.addAnyway([rhea], { orgId, sha256: next, clientRequestId: "from-review" });
+      else yield* Bills.dismiss([rhea], { orgId, sha256: next });
+      assert.deepStrictEqual(
+        yield* env.sql`SELECT ending FROM kin_asks WHERE org_id=${orgId} AND widget_id=${card.widgetId}`,
+        [{ ending: "moot" }],
+      );
+    }).pipe(tidewater, Effect.provide(withConnections)),
+);
+
+it.effect("a possible second bill calls an unconfirmed expense a suggestion", () =>
+  Effect.gen(function* () {
+    const env = yield* billEnv;
+    const { card, row } = yield* possibleBill(env, false, "suggested");
+    const state = JSON.parse(card.state) as { options: Array<{ label: string }> };
+    assert.strictEqual(state.options[0]?.label, "Keep suggested bill");
+    yield* env.chat.act(rhea, {
+      widgetId: card.widgetId,
+      revision: 1,
+      actionId: "choose",
+      value: "option-1",
+      clientActionId: "suggestion",
+    });
+    assert.strictEqual((yield* env.records.get(orgId, row.key))?.confirmed, 1);
+  }).pipe(tidewater, Effect.provide(withConnections)),
 );

@@ -508,6 +508,7 @@ const DuplicateBillPlan = Schema.Struct({
   hash: Schema.String,
   signature: Schema.String,
   keep: Schema.Literals(["existing", "both", "new"]),
+  suggested: Schema.optionalKey(Schema.Boolean),
 });
 export type DuplicateBillPlan = typeof DuplicateBillPlan.Type;
 
