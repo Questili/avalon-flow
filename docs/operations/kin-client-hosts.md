@@ -133,14 +133,14 @@ The last line `update.sh` prints says what runs now. Its exit code:
 
 One line per host: `name reachable commit=<sha> behind=<n> migrations=<t3>/K<kin> backup=<age> disk=<MiB free> AI=<state>`, then `OK` or `FAIL: <problem>`. `behind` counts commits on your named revision that the host lacks; lag alone is not a failure. `?` means unknown.
 
-| Line ends in                        | Meaning                                                                       |
-| ----------------------------------- | ----------------------------------------------------------------------------- |
-| `unreachable FAIL: timed out`       | No answer within 40 seconds (`--timeout 60` for more).                        |
-| `unreachable FAIL: SSH failed`      | Check SSH, the host key and that the host is up.                              |
-| `FAIL: nightly backups are off`     | `backup.env` is missing. Set backups up as on day one.                        |
-| `FAIL: check the nightly backup`    | No backup succeeded in 36 hours. Run `health.sh` there.                       |
-| `FAIL: AI sign-in needed`           | The owner signs in again under Settings → Providers.                          |
-| `FAIL: service is not stable`, etc. | Run `health.sh` on the host; its line for that check says what to do.         |
+| Line ends in                        | Meaning                                                               |
+| ----------------------------------- | --------------------------------------------------------------------- |
+| `unreachable FAIL: timed out`       | No answer within 40 seconds (`--timeout 60` for more).                |
+| `unreachable FAIL: SSH failed`      | Check SSH, the host key and that the host is up.                      |
+| `FAIL: nightly backups are off`     | `backup.env` is missing. Set backups up as on day one.                |
+| `FAIL: check the nightly backup`    | No backup succeeded in 36 hours. Run `health.sh` there.               |
+| `FAIL: AI sign-in needed`           | The owner signs in again under Settings → Providers.                  |
+| `FAIL: service is not stable`, etc. | Run `health.sh` on the host; its line for that check says what to do. |
 
 ### Monthly restore drill
 
