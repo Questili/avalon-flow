@@ -24,7 +24,6 @@ import { Radio, RadioGroup } from "../components/ui/radio-group";
 import { Switch } from "../components/ui/switch";
 import { useEnvironmentSettings, useUpdateEnvironmentSettings } from "../hooks/useSettings";
 import { appAtomRegistry } from "../rpc/atomRegistry";
-import { serverEnvironment } from "../state/server";
 import { useAtomCommand } from "../state/use-atom-command";
 import { KinAgentModelPicker, useKinAgentModels } from "./KinAgentModelPicker";
 import { kinClient } from "./kinClient";
@@ -139,11 +138,10 @@ function OpenAiAgents(props: KinWorkTarget) {
 function BackgroundModel(props: KinWorkTarget) {
   const { environmentId } = props;
   const settings = useEnvironmentSettings(environmentId);
-  const { providers, offered } = useKinAgentModels(environmentId);
-  const loaded = useAtomValue(serverEnvironment.providersValueAtom(environmentId)) != null;
+  const { providers, offered, checking } = useKinAgentModels(environmentId);
   const [editing, setEditing] = useState(false);
   const managedBy = useKinManagedBy(environmentId, "kinBackgroundModelSelection");
-  const state = kinBackgroundModel(settings.kinBackgroundModelSelection, loaded ? offered : null);
+  const state = kinBackgroundModel(settings.kinBackgroundModelSelection, checking ? null : offered);
   const lineOf = (selection: ModelSelection) =>
     kinAgentModelLine(kinLeadModelName(selection.model, providers), selection);
   const detail =
@@ -177,7 +175,7 @@ function BackgroundModel(props: KinWorkTarget) {
           environmentId={environmentId}
           state={state}
           lineOf={lineOf}
-          offered={loaded ? offered : null}
+          offered={checking ? null : offered}
           onClose={() => setEditing(false)}
         />
       ) : null}
