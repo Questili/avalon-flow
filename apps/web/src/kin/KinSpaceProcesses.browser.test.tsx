@@ -121,3 +121,34 @@ describe("KinSpaceProcesses", () => {
     expect(screen.container.querySelector("button")).toBeNull();
   });
 });
+
+it("shows another maker and Pause only until a former maker's workflow can be removed", async () => {
+  const shape = vi.fn<Shape>(async () => done);
+  for (const active of [true, false]) {
+    const flow: KinSpaceProcess = {
+      id: "rota",
+      name: "Check the new rota",
+      status: active ? "active" : "paused",
+      rev: 2,
+      manual: false,
+      summary: "",
+      otherMaker: "Meera",
+      ...(!active ? { canRemoveOther: true as const } : {}),
+    };
+    await using screen = await render(<Processes processes={[flow]} shape={shape} />);
+    await expect.element(screen.getByText("Created by: Meera")).toBeVisible();
+    await expect.element(screen.getByText("Workflow steps")).not.toBeInTheDocument();
+    expect(
+      Array.from(screen.container.querySelectorAll("button"), (button) => button.textContent),
+    ).toEqual([active ? "Pause" : "Remove"]);
+    if (!active) {
+      await userEvent.click(screen.getByRole("button", { name: "Remove" }));
+      const ask = page.getByRole("alertdialog");
+      await expect.element(ask.getByText(/pending runs will stop/i)).toBeVisible();
+      await userEvent.click(ask.getByRole("button", { name: "Remove" }));
+      await vi.waitFor(() =>
+        expect(sent(shape, 0)).toMatchObject({ id: "rota", action: "remove" }),
+      );
+    }
+  }
+});

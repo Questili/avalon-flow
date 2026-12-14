@@ -705,12 +705,15 @@ export const KinSpaceOpenedRecord = Schema.Struct({
 export type KinSpaceOpenedRecord = typeof KinSpaceOpenedRecord.Type;
 
 const SpaceProcess = Schema.Struct({
+  listArchived: Schema.optional(Schema.Literal(true)),
   id: KinSpaceId,
   name: Schema.String,
   rev: NonNegativeInt,
   status: Schema.Literals(["draft", "active", "paused"]),
   summary: Schema.String,
   manual: Schema.Boolean,
+  otherMaker: Schema.optional(Schema.String),
+  canRemoveOther: Schema.optional(Schema.Literal(true)),
   latest: Schema.optional(Schema.String),
   figures: Schema.optional(
     Schema.Array(Schema.Struct({ label: Schema.String, value: Schema.String })),
@@ -722,6 +725,7 @@ const SpaceProcess = Schema.Struct({
   pending: Schema.optional(Schema.Literal(true)),
 });
 export const KinSpaceView = Schema.Struct({
+  privateArchived: Schema.optional(Schema.Boolean),
   processes: Schema.optional(Schema.Array(SpaceProcess)),
   space: KinSpaceId,
   team: Schema.optional(

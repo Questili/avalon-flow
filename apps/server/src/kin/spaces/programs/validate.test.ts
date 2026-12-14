@@ -1,7 +1,8 @@
 import { describe, expect, it } from "@effect/vitest";
 
+import { sha256Hex } from "../../shortHash.ts";
 import type { Process, Step, Term } from "./model.ts";
-import { parseProcess, processGuide } from "./validate.ts";
+import { parseProcess, processGuide as guideFor } from "./validate.ts";
 
 const baseProcess = (overrides: Record<string, unknown> = {}) => ({
   name: "Follow up on active work",
@@ -397,18 +398,78 @@ describe("parseProcess", () => {
 });
 
 describe("processGuide", () => {
-  it("stays under 2400 characters, avoids programming jargon, and includes a valid example", () => {
-    expect(processGuide.length).toBeLessThan(2400);
+  it("omits the list hint without readable event sources", () => {
+    expect(guideFor([], false)).not.toContain("Lists:");
+  });
+  it.each([false, true])(
+    "stays under 2400 characters, avoids programming jargon, and includes a valid example (Won: %s)",
+    (won) => {
+      const processGuide = guideFor(
+        ["work", "projects", "list:one", "list:two", "deals", "clients", "invoices"],
+        won,
+      );
+      expect(processGuide.length).toBeLessThan(2400);
 
-    const forbidden =
-      /\b(scratch|program|programming|coding|code|engine|vm|dsl|runtime|script|eval|ast|syntax|compile)\b/i;
-    expect(processGuide).not.toMatch(forbidden);
+      const forbidden =
+        /\b(scratch|program|programming|coding|code|engine|vm|dsl|runtime|script|eval|ast|syntax|compile)\b/i;
+      expect(processGuide).not.toMatch(forbidden);
 
-    const marker = "\nExample:\n";
-    const idx = processGuide.indexOf(marker);
-    expect(idx).toBeGreaterThan(0);
-    const exampleJson = processGuide.slice(idx + marker.length).trim();
-    const parsed: Process = parseProcess(JSON.parse(exampleJson));
-    expect(parsed.name).toBe("Kick off onboarding");
+      const marker = "\nExample:\n";
+      const idx = processGuide.indexOf(marker);
+      expect(idx).toBeGreaterThan(0);
+      const exampleJson = processGuide.slice(idx + marker.length).trim();
+      const parsed: Process = parseProcess(JSON.parse(exampleJson));
+      expect(parsed.name).toBe("Kick off onboarding");
+      expect(exampleJson).toContain('"calculation":"join"');
+      expect(exampleJson).toContain('"saveAs":"task"');
+      expect(exampleJson).toContain('"action":"sendMessage"');
+      expect(exampleJson).toContain('"figures":{"FollowUp":{"variable":"task"}}');
+      if (won) {
+        expect(processGuide).toContain("Deal Won");
+        expect(processGuide).toContain('"list":"deals"');
+      } else {
+        // Pin the original guide with the same readable lists as main.
+        expect(sha256Hex(processGuide)).toBe(
+          "448b15c09008bf4c00cfab9a25141a5d3422a30312cfd1fb616ded5e904eb23f",
+        );
+      }
+    },
+  );
+});
+
+it("only accepts an open-to-won deal and one fixed team task, optionally after a delay", () => {
+  const start = { when: "changed", list: "deals", field: "state", from: "open", becomes: "done" };
+  const task = { action: "createTask", with: { title: "Plan the kickoff call" } };
+  const won = { start, steps: [task] };
+  expect(parseProcess(baseProcess(won)).steps).toEqual([task]);
+  for (const patch of [
+    { when: "created" },
+    { from: "dropped" },
+    { becomes: "open" },
+    { field: "title" },
+  ])
+    rejects({ ...won, start: { ...start, ...patch } });
+  for (const details of [
+    { title: { field: "title" } },
+    { title: { field: "client" } },
+    { title: { field: "key" } },
+    { title: "Follow up", notes: "Details" },
+    { title: "Read kin://deal/DL-2" },
+    { title: "Plan\nthe call" },
+    { title: { calculation: "join", values: ["Call ", { field: "title" }] } },
+  ])
+    rejects({ start, steps: [{ ...task, with: details }] });
+  for (const steps of [
+    [task, task],
+    [task, { stop: true }],
+    [{ ...task, saveAs: "key" }],
+    [{ forEach: ["a", "b"], as: "x", steps: [task] }],
+    [{ action: "sendMessage", with: { text: "Won" } }],
+  ])
+    rejects({ start, steps });
+  rejects({ ...won, figures: { Last: { field: "key" } } });
+  rejects({
+    ...won,
+    condition: { calculation: "contains", values: [{ field: "client" }, "River"] },
   });
 });

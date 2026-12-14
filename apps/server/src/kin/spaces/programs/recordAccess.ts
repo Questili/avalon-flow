@@ -36,22 +36,24 @@ type GovernedRecordRow = RecordRow & {
 export const workflowRecord = Effect.fn("KinPrograms.workflowRecord")(function* (
   orgId: KinOrgId,
   personId: KinPersonId,
-  target: { key: string } | { recordId: string } | { clientKey: string },
+  target: { key: string } | { recordId: string } | { wonDealId: string } | { clientKey: string },
 ) {
   const sql = yield* SqlClient.SqlClient;
   const viewer = keyedViewer(KIN_OWNER_LEVEL);
   const match =
     "clientKey" in target
       ? sql`r.register_id = 'clients' AND r.state = 'open' AND r.key = ${target.clientKey}`
-      : "key" in target
-        ? sql`r.key = ${target.key}`
-        : sql`r.record_id = ${target.recordId}`;
+      : "wonDealId" in target
+        ? sql`r.register_id = 'deals' AND r.record_id = ${target.wonDealId} AND r.scope_id = ${kinDeptScopeId("sales")}`
+        : "key" in target
+          ? sql`r.key = ${target.key}`
+          : sql`r.record_id = ${target.recordId}`;
   const [row] = yield* sql<GovernedRecordRow>`${selectRecords(
     sql,
     sql`, r.scope_id AS "scopeId",
       ${keySensitive(sql)} AS "keySensitive",
       ${filesKeptToOwners(sql)} AS "filesKept",
-      CASE WHEN r.register_id IN ('projects','clients') THEN ${crmSeenBy(sql, viewer)}
+      CASE WHEN r.register_id IN ('projects','clients','deals') THEN ${crmSeenBy(sql, viewer)}
         ELSE ${seenBy(sql, viewer)} END AS visible,
       (SELECT g.archived_at FROM kin_registers g
         WHERE g.org_id = r.org_id AND g.register_id = r.register_id) AS "registerArchivedAt",
@@ -73,7 +75,10 @@ export const workflowRecord = Effect.fn("KinPrograms.workflowRecord")(function* 
     (row.registerId !== "projects" &&
       row.scopeId !== null &&
       row.scopeId !== KIN_SCOPE_COMPANY &&
-      !("clientKey" in target && row.scopeId === kinDeptScopeId("sales"))) ||
+      !(
+        ("clientKey" in target || "wonDealId" in target) &&
+        row.scopeId === kinDeptScopeId("sales")
+      )) ||
     (row.registerId === "work" && row.teamShared !== 1)
   )
     return null;

@@ -1,3 +1,4 @@
+import { eventSource } from "./validate.ts";
 import {
   visitProcess,
   type Action,
@@ -119,6 +120,8 @@ function start(trigger: Start): string {
       return `${base} and ${fieldName(trigger.field)} ${shape}.`;
     }
     case "changed": {
+      if (eventSource(trigger) === "deals")
+        return "When someone marks an open deal Won, the whole team will see the task assigned to you. No deal details are copied.";
       const subject =
         trigger.field === undefined
           ? `an entry in list ${listName(trigger.list)}`
@@ -245,6 +248,10 @@ export function describe(process: Process): string {
   if (process.condition !== undefined) out.push(`Only goes ahead if ${term(process.condition)}.`);
 
   steps(process.steps, "", 1, routineNames, out);
+  if (eventSource(process.start) === "deals")
+    out.push(
+      "Reopening the deal cancels pending work. Existing tasks stay. Winning again creates a new task.",
+    );
   for (const [name, body] of Object.entries(routines)) {
     out.push("", `Routine ${quoted(name)}:`);
     steps(body, "", 1, routineNames, out);

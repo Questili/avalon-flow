@@ -41,7 +41,7 @@ export const bankSenderCopy = (input: {
   const excluded =
     shownUnknown.length === 0
       ? ""
-      : ` Avalon Flow won't count alerts about accounts ending ${names.format(shownUnknown)} unless you add ${shownUnknown.length === 1 ? "that account" : "those accounts"} in Settings.`;
+      : ` Avalon Flow will ask in chat before counting alerts for ${names.format(shownUnknown.map((ending) => `••${ending}`))}.`;
   return {
     ask: `Count alerts from ${address} as ${bankName}'s?`,
     noticed: `Avalon Flow has had ${mails} from ${address} in the ${input.company === undefined ? "" : `${input.company} `}mailbox${input.mailboxes.length === 1 ? "" : "es"} ${names.format(input.mailboxes)} since ${input.since}. The mail server that received ${one ? "it confirmed it was" : "them confirmed they were"} sent by ${domain}.${owns} Avalon Flow noticed this address because it matches ${bankName}, the bank ${source}, and the ${one ? "mail mentions" : "mails mention"} ${article}${accountList(mentioned)}.${alternative}`,

@@ -18,6 +18,8 @@ const host = vi.hoisted(() => ({
   allowed: true,
   asked: [] as Array<Confirm>,
   calls: [] as Array<unknown>,
+  canExport: false,
+  exportSays: null as string | null,
 }));
 
 vi.mock("react-native", () => ({
@@ -45,6 +47,13 @@ vi.mock("./state/useKinHost", () => ({ useKinGate: () => null }));
 vi.mock("./state/useKinProfiles", () => ({ useKinProfiles: () => ({ held: null }) }));
 vi.mock("./state/useKinMoney", () => ({
   useKinCompanyProfile: () => ({ state: { _tag: "loading" } }),
+  useKinCompanyExport: () => ({
+    allowed: host.canExport,
+    save: async () => {
+      host.calls.push("export");
+      return host.exportSays;
+    },
+  }),
   useKinBankSenders: () => ({
     state: { _tag: "ready", value: { rows: host.rows } },
     refresh: () => {},
@@ -110,6 +119,7 @@ vi.mock("./components/KinWorkPieces", () => ({
 vi.mock("./KinWorkFormScreens", () => ({ NO_LINK: null, targetOf: () => null }));
 
 const { KinBankSendersSection } = await import("./KinBankSenders");
+const { KinCompanyExportSection } = await import("./KinCompanyExport");
 
 const waiting = (address: string, accounts: ReadonlyArray<string>): Row => ({
   address,
@@ -129,20 +139,20 @@ beforeEach(() => {
   host.asked.length = 0;
   host.calls.length = 0;
   host.allowed = true;
+  host.canExport = false;
+  host.exportSays = null;
 });
 afterEach(async () => {
   await unmount?.();
   unmount = null;
 });
 
-async function render() {
+async function render(Section = KinBankSendersSection) {
   (globalThis as { IS_REACT_ACT_ENVIRONMENT?: boolean }).IS_REACT_ACT_ENVIRONMENT = true;
   const container = document.createElement("div");
   const root = createRoot(container);
   await act(async () =>
-    root.render(
-      <KinBankSendersSection environmentId={"env-1" as never} orgId={"org-1" as never} />,
-    ),
+    root.render(<Section environmentId={"env-1" as never} orgId={"org-1" as never} />),
   );
   unmount = () => act(async () => root.unmount());
   return container;
@@ -192,4 +202,30 @@ it("keeps the chat hint and no answers where the host sent no endings or refuses
   expect(button(container, "Approve: alerts@harbor.example")).toBeNull();
   expect(button(container, "Decline: alerts@harbor.example")).toBeNull();
   expect(container.textContent).toContain("Waiting for the owner to answer in chat");
+});
+
+it("offers Download everything under Company details only to whoever may export, as on the web", async () => {
+  let container = await render(KinCompanyExportSection);
+  expect(container.innerHTML).toBe("");
+  await unmount?.();
+  unmount = null;
+
+  host.canExport = true;
+  container = await render(KinCompanyExportSection);
+  button(container, "Download everything")?.click();
+  expect(host.asked.map((one) => [one.title, one.confirmText])).toEqual([
+    ["Download everything", "Download and share"],
+  ]);
+  expect(host.asked[0]!.message).toContain("It is not a full backup.");
+  expect(host.calls).toEqual([]);
+  await act(async () => host.asked[0]!.onConfirm());
+  expect(host.calls).toEqual(["export"]);
+  expect(container.querySelector('[role="alert"]')).toBeNull();
+
+  host.exportSays = "Couldn't start the download.";
+  button(container, "Download everything")?.click();
+  await act(async () => host.asked[1]!.onConfirm());
+  expect(container.querySelector('[role="alert"]')?.textContent).toBe(
+    "Couldn't start the download.",
+  );
 });

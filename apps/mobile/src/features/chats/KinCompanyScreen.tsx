@@ -39,6 +39,7 @@ import { KinCountryPicker } from "./components/KinCountryPicker";
 import { KinLoadFailed, KinLoadFailedRow } from "./components/KinLoadFailed";
 import { KinBankSendersSection } from "./KinBankSenders";
 import { KinBillSendersSection } from "./KinBillSenders";
+import { KinCompanyExportSection } from "./KinCompanyExport";
 import { kinClient } from "./state/kinClient";
 import { kinHostConnected, useKinGate } from "./state/useKinHost";
 import { useKinCompanyProfile, useKinCountryNeeded } from "./state/useKinMoney";
@@ -239,6 +240,7 @@ function Profile(
       <MilestoneSetting environmentId={environmentId} orgId={orgId} />
       {props.bankFirst ? null : senders}
       <KinBillSendersSection environmentId={environmentId} orgId={orgId} />
+      <KinCompanyExportSection environmentId={environmentId} orgId={orgId} />
     </KinWorkFrame>
   );
 }
