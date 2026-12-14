@@ -1437,6 +1437,10 @@ it.effect.each(["enabled", "disabled", "run-now"] as const)(
         assert.notInclude(indexBeforeLookup, "records_query:");
         assert.notInclude(indexBeforeLookup, "kin_ask:");
         assert.notInclude(indexBeforeLookup, "schedule_task:");
+        assert.include(
+          (yield* search("sort list columns")).map((tool) => tool.name),
+          "space_shape",
+        );
         assert.isTrue(yield* discoverable("deal_stages"));
         assert.isTrue(yield* discoverable("pipeline_read"));
         const proxiedPlace = yield* leadCall("tool_call", {

@@ -233,7 +233,7 @@ suggested true only on an expense, quote or invoice you inferred or couldn't rea
   }).annotate(McpSchema.EnabledWhen, enabled),
   Tool.make("list_define", {
     ...shared,
-    description: `Start tracking something new as a list with typed fields ("track leave"): a template or name and fields, categories, states, their names, optional allowed moves and whether entries carry an amount. To add fields, choices or categories to a list you defined, pass list. First call only proposes. The owner sees a card: just ask “Create this list?” without repeating the fields or internal terms. Only after they tap or say yes in a later turn, call again with just proposal. A no ends it. Never create without owner approval. Only the owner retires fields or archives lists.`,
+    description: `Call as soon as asked to track something new; the first call only posts the card asking the owner. Pass a template or name and typed fields, categories, states, their names, optional allowed moves and whether entries carry an amount. To add fields, choices or categories to a list you defined, pass list. Don't ask first or repeat the fields. Only after the owner taps or says yes in a later turn, call again with just proposal. A no ends it. Only the owner retires fields or archives lists.`,
     parameters: Money.DefineInput,
     success: Money.DefineResult,
   })

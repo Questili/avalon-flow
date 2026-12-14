@@ -1342,7 +1342,12 @@ describe("lists through the tools", () => {
           WHERE p.proposal_id = ${receipts.proposal!}`;
         assert.strictEqual(card!.widgetId, cardOf(`kin-list:${receipts.proposal!}`));
         assert.include(JSON.parse(card!.state).question, "Receipts");
-        assert.include(JSON.parse(card!.state).detail, "Receipt number (text)");
+        assert.include(JSON.parse(card!.state).detail.split("\n"), "Receipt number");
+        assert.deepInclude(receipts.fields, {
+          key: "number",
+          label: "Receipt number",
+          type: "text",
+        });
         const define = (sourceEventId: string, proposal: string) =>
           LeadMoney.define(scope, { sourceEventId, proposal });
 
