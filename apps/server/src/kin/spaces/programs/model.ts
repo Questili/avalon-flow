@@ -74,6 +74,55 @@ export interface PendingAction {
   readonly saveAs?: string;
 }
 
+export const ACTIONS: ReadonlySet<string> = new Set<Action>([
+  "createTask",
+  "updateRecord",
+  "createEntry",
+  "linkRecords",
+  "requestApproval",
+  "sendMessage",
+]);
+
+export function visitProcess(
+  process: Process,
+  visitor: { readonly onTerm: (term: Term) => void; readonly onStep?: (step: Step) => void },
+): void {
+  const visitTerm = (term: Term): void => {
+    visitor.onTerm(term);
+    if (
+      term !== null &&
+      typeof term === "object" &&
+      !Array.isArray(term) &&
+      "values" in term &&
+      Array.isArray(term.values)
+    ) {
+      for (const part of term.values) visitTerm(part);
+    }
+  };
+  const visitSteps = (list: readonly Step[]): void => {
+    for (const step of list) {
+      visitor.onStep?.(step);
+      if ("action" in step) {
+        for (const arg of Object.values(step.with)) visitTerm(arg);
+      } else if ("remember" in step) visitTerm(step.value);
+      else if ("if" in step) {
+        visitTerm(step.if);
+        visitSteps(step.then);
+        if (step.otherwise !== undefined) visitSteps(step.otherwise);
+      } else if ("forEach" in step) {
+        for (const item of step.forEach) visitTerm(item);
+        visitSteps(step.steps);
+      } else if ("waitMinutes" in step) visitTerm(step.waitMinutes);
+      else if ("waitUntil" in step) visitTerm(step.waitUntil);
+    }
+  };
+  if (process.condition !== undefined) visitTerm(process.condition);
+  visitSteps(process.steps);
+  for (const body of Object.values(process.routines ?? {})) visitSteps(body);
+  for (const move of process.transitions ?? []) if (move.when !== undefined) visitTerm(move.when);
+  for (const figure of Object.values(process.figures ?? {})) visitTerm(figure);
+}
+
 export const PROCESS_LIMITS = {
   maxSteps: 500,
   maxActions: 50,

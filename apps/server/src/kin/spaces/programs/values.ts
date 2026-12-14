@@ -1,9 +1,30 @@
 import { MINUTE_MS, DAY_MS } from "../../durations.ts";
 import { PROCESS_LIMITS, type Term, type Value, type Values } from "./model.ts";
 
-const ISO_DATE_ONLY = /^(\d{4})-(\d{2})-(\d{2})$/;
-const ISO_DATE_TIME =
-  /^(\d{4})-(\d{2})-(\d{2})T(\d{2}):(\d{2})(?::(\d{2})(?:\.(\d{1,9}))?)?(Z|([+-])(\d{2}):(\d{2}))$/;
+const ISO_DATE =
+  /^(\d{4})-(\d{2})-(\d{2})(?:T(\d{2}):(\d{2})(?::(\d{2})(?:\.(\d{1,9}))?)?(Z|([+-])(\d{2}):(\d{2})))?$/;
+const MONTH_DAYS = [0, 31, 28, 31, 30, 31, 30, 31, 31, 30, 31, 30, 31] as const;
+const NUM_COMPARE: Readonly<Record<string, (a: number, b: number) => boolean>> = {
+  less: (a, b) => a < b,
+  greater: (a, b) => a > b,
+  atLeast: (a, b) => a >= b,
+  atMost: (a, b) => a <= b,
+};
+
+export const FORBIDDEN_KEYS: ReadonlySet<string> = new Set([
+  "__proto__",
+  "constructor",
+  "prototype",
+]);
+
+export function defineOwnValue(target: Record<string, Value>, key: string, value: Value): void {
+  Object.defineProperty(target, key, {
+    value,
+    enumerable: true,
+    writable: true,
+    configurable: true,
+  });
+}
 
 export function isPlainObject(value: unknown): value is Record<string, unknown> {
   if (typeof value !== "object" || value === null || Array.isArray(value)) {
@@ -37,67 +58,33 @@ export function assertValidValue(value: unknown): Value {
 }
 
 function isValidCalendarDate(year: number, month: number, day: number): boolean {
-  if (month < 1 || month > 12 || day < 1) {
-    return false;
-  }
+  if (month < 1 || month > 12 || day < 1) return false;
   const isLeap = (year % 4 === 0 && year % 100 !== 0) || year % 400 === 0;
-  const maxDay =
-    month === 2
-      ? isLeap
-        ? 29
-        : 28
-      : month === 4 || month === 6 || month === 9 || month === 11
-        ? 30
-        : 31;
-  return day <= maxDay;
+  return day <= (month === 2 && isLeap ? 29 : MONTH_DAYS[month]!);
 }
 
 function parseDateMs(value: Value): number {
-  if (typeof value === "number") {
-    return normalizeNumber(value);
-  }
-  if (typeof value !== "string") {
-    throw new Error("Calculation 'daysBetween' requires valid dates");
-  }
-  const dateOnly = ISO_DATE_ONLY.exec(value);
-  if (dateOnly !== null) {
-    const year = Number(dateOnly[1]);
-    const month = Number(dateOnly[2]);
-    const day = Number(dateOnly[3]);
-    if (!isValidCalendarDate(year, month, day)) {
-      throw new Error("Calculation 'daysBetween' requires valid dates");
-    }
-    return Date.UTC(year, month - 1, day);
-  }
-
-  const dateTime = ISO_DATE_TIME.exec(value);
-  if (dateTime !== null) {
-    const year = Number(dateTime[1]);
-    const month = Number(dateTime[2]);
-    const day = Number(dateTime[3]);
-    const hour = Number(dateTime[4]);
-    const minute = Number(dateTime[5]);
-    const second = dateTime[6] !== undefined ? Number(dateTime[6]) : 0;
-    const frac = dateTime[7] !== undefined ? Number(`0.${dateTime[7]}`) * 1000 : 0;
-    if (!isValidCalendarDate(year, month, day) || hour > 23 || minute > 59 || second > 59) {
-      throw new Error("Calculation 'daysBetween' requires valid dates");
-    }
-    const baseMs = Date.UTC(year, month - 1, day, hour, minute, second) + frac;
-    const tz = dateTime[8]!;
-    if (tz === "Z") {
-      return normalizeNumber(baseMs);
-    }
-    const sign = dateTime[9] === "+" ? 1 : -1;
-    const tzHours = Number(dateTime[10]);
-    const tzMinutes = Number(dateTime[11]);
-    if (tzHours > 23 || tzMinutes > 59) {
-      throw new Error("Calculation 'daysBetween' requires valid dates");
-    }
-    const offsetMs = sign * (tzHours * 60 + tzMinutes) * MINUTE_MS;
-    return normalizeNumber(baseMs - offsetMs);
-  }
-
-  throw new Error("Calculation 'daysBetween' requires valid dates");
+  if (typeof value === "number") return normalizeNumber(value);
+  const badDate = () => new Error("Calculation 'daysBetween' requires valid dates");
+  const match = typeof value === "string" ? ISO_DATE.exec(value) : null;
+  if (match === null) throw badDate();
+  const year = Number(match[1]);
+  const month = Number(match[2]);
+  const day = Number(match[3]);
+  if (!isValidCalendarDate(year, month, day)) throw badDate();
+  if (match[4] === undefined) return Date.UTC(year, month - 1, day);
+  const hour = Number(match[4]);
+  const minute = Number(match[5]);
+  const second = match[6] !== undefined ? Number(match[6]) : 0;
+  const frac = match[7] !== undefined ? Number(`0.${match[7]}`) * 1000 : 0;
+  if (hour > 23 || minute > 59 || second > 59) throw badDate();
+  const baseMs = Date.UTC(year, month - 1, day, hour, minute, second) + frac;
+  if (match[8] === "Z") return normalizeNumber(baseMs);
+  const tzHours = Number(match[10]);
+  const tzMinutes = Number(match[11]);
+  if (tzHours > 23 || tzMinutes > 59) throw badDate();
+  const sign = match[9] === "+" ? 1 : -1;
+  return normalizeNumber(baseMs - sign * (tzHours * 60 + tzMinutes) * MINUTE_MS);
 }
 
 function assertNumberOperand(value: Value, op: string): number {
@@ -169,34 +156,17 @@ function evaluateNode(
     throw new Error("Invalid term");
   }
 
-  if (hasField) {
-    const fieldName = term.field;
+  if (hasField || hasVariable) {
+    const name = hasField ? term.field : term.variable;
     if (
-      typeof fieldName !== "string" ||
-      fieldName.length === 0 ||
-      fieldName.length > PROCESS_LIMITS.maxNameLength
+      typeof name !== "string" ||
+      name.length === 0 ||
+      name.length > PROCESS_LIMITS.maxNameLength
     ) {
-      throw new Error("Field reference is invalid");
+      throw new Error(`${hasField ? "Field" : "Variable"} reference is invalid`);
     }
-    if (!Object.hasOwn(fields, fieldName)) {
-      return null;
-    }
-    return assertValidValue(fields[fieldName]);
-  }
-
-  if (hasVariable) {
-    const variableName = term.variable;
-    if (
-      typeof variableName !== "string" ||
-      variableName.length === 0 ||
-      variableName.length > PROCESS_LIMITS.maxNameLength
-    ) {
-      throw new Error("Variable reference is invalid");
-    }
-    if (!Object.hasOwn(variables, variableName)) {
-      return null;
-    }
-    return assertValidValue(variables[variableName]);
+    const source = hasField ? fields : variables;
+    return Object.hasOwn(source, name) ? assertValidValue(source[name]) : null;
   }
 
   const op = term.calculation;
@@ -209,11 +179,13 @@ function evaluateNode(
     evaluateNode(child, fields, variables, depth + 1, counter);
 
   switch (op) {
-    case "add": {
+    case "add":
+    case "multiply": {
       assertMinArity(values, op, 2);
       let acc = assertNumberOperand(evalChild(values[0]!), op);
       for (let i = 1; i < values.length; i += 1) {
-        acc = normalizeNumber(acc + assertNumberOperand(evalChild(values[i]!), op));
+        const next = assertNumberOperand(evalChild(values[i]!), op);
+        acc = normalizeNumber(op === "add" ? acc + next : acc * next);
       }
       return acc;
     }
@@ -223,15 +195,6 @@ function evaluateNode(
       const left = assertNumberOperand(evalChild(values[0]!), op);
       const right = assertNumberOperand(evalChild(values[1]!), op);
       return normalizeNumber(left - right);
-    }
-
-    case "multiply": {
-      assertMinArity(values, op, 2);
-      let acc = assertNumberOperand(evalChild(values[0]!), op);
-      for (let i = 1; i < values.length; i += 1) {
-        acc = normalizeNumber(acc * assertNumberOperand(evalChild(values[i]!), op));
-      }
-      return acc;
     }
 
     case "divide": {
@@ -258,66 +221,32 @@ function evaluateNode(
       return out;
     }
 
-    case "equal": {
-      assertArity(values, op, 2);
-      return evalChild(values[0]!) === evalChild(values[1]!);
-    }
-
+    case "equal":
     case "notEqual": {
       assertArity(values, op, 2);
-      return evalChild(values[0]!) !== evalChild(values[1]!);
+      const same = evalChild(values[0]!) === evalChild(values[1]!);
+      return op === "equal" ? same : !same;
     }
 
-    case "less": {
-      assertArity(values, op, 2);
-      return (
-        assertNumberOperand(evalChild(values[0]!), op) <
-        assertNumberOperand(evalChild(values[1]!), op)
-      );
-    }
-
-    case "greater": {
-      assertArity(values, op, 2);
-      return (
-        assertNumberOperand(evalChild(values[0]!), op) >
-        assertNumberOperand(evalChild(values[1]!), op)
-      );
-    }
-
-    case "atLeast": {
-      assertArity(values, op, 2);
-      return (
-        assertNumberOperand(evalChild(values[0]!), op) >=
-        assertNumberOperand(evalChild(values[1]!), op)
-      );
-    }
-
+    case "less":
+    case "greater":
+    case "atLeast":
     case "atMost": {
       assertArity(values, op, 2);
-      return (
-        assertNumberOperand(evalChild(values[0]!), op) <=
-        assertNumberOperand(evalChild(values[1]!), op)
+      return NUM_COMPARE[op]!(
+        assertNumberOperand(evalChild(values[0]!), op),
+        assertNumberOperand(evalChild(values[1]!), op),
       );
     }
 
-    case "all": {
-      assertMinArity(values, op, 1);
-      for (const child of values) {
-        if (!assertBooleanOperand(evalChild(child), op)) {
-          return false;
-        }
-      }
-      return true;
-    }
-
+    case "all":
     case "any": {
       assertMinArity(values, op, 1);
+      const stopOn = op === "any";
       for (const child of values) {
-        if (assertBooleanOperand(evalChild(child), op)) {
-          return true;
-        }
+        if (assertBooleanOperand(evalChild(child), op) === stopOn) return stopOn;
       }
-      return false;
+      return !stopOn;
     }
 
     case "not": {

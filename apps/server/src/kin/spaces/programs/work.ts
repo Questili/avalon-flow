@@ -363,18 +363,17 @@ const linkRecords = Effect.fn("ProcessWork.linkRecords")(function* (input: WorkI
       const two = yield* ordinaryRecord(input.orgId, input.personId, other);
       const records = yield* KinRecords;
       // Linking twice changes nothing, so a retried step needs no record of its own.
-      yield* records.link(input.orgId, writer, one.recordId, {
-        kind: "record",
-        target: two.recordId,
-        relation: "relates",
-        label: two.key,
-      });
-      yield* records.link(input.orgId, writer, two.recordId, {
-        kind: "record",
-        target: one.recordId,
-        relation: "relates",
-        label: one.key,
-      });
+      for (const [from, to] of [
+        [one, two],
+        [two, one],
+      ] as const) {
+        yield* records.link(input.orgId, writer, from.recordId, {
+          kind: "record",
+          target: to.recordId,
+          relation: "relates",
+          label: to.key,
+        });
+      }
       return one.key;
     }),
   });
