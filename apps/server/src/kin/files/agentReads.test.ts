@@ -1,18 +1,35 @@
-// oxlint-disable effecttsgo/node-builtin-import -- create a PDF fixture in the test's isolated Files tree.
+// oxlint-disable effecttsgo/node-builtin-import -- create document fixtures in the test's isolated Files tree.
 import * as NodeFS from "node:fs";
 import * as NodePath from "node:path";
 
+import * as NodeServices from "@effect/platform-node/NodeServices";
 import { assert } from "@effect/vitest";
 import { KinChatError, KinOrgId, KinPersonId } from "@t3tools/contracts";
 import * as Effect from "effect/Effect";
+import * as Layer from "effect/Layer";
 import * as Schema from "effect/Schema";
+
+import * as DocumentText from "../../provider/DocumentText.ts";
+import { toXlsx } from "../gendocs/tables.ts";
+import { zip } from "../gendocs/zip.testkit.ts";
 
 import { KinFiles } from "./KinFiles.ts";
 import { read } from "./agentReads.ts";
+import { makeDocumentReader, readContents } from "./readContents.ts";
 import { seedFilesTurn } from "./agentTurn.testkit.ts";
 import { pdf } from "../work/statements/statementPdf.testkit.ts";
 import type { FilesActor } from "./visibility.ts";
-import { filesTest, meera, orgId, owner, ravi, rhea, setup, system } from "./files.testkit.ts";
+import {
+  failure,
+  filesTest,
+  meera,
+  orgId,
+  owner,
+  ravi,
+  rhea,
+  setup,
+  system,
+} from "./files.testkit.ts";
 
 const test = filesTest();
 const isKinChatError = Schema.is(KinChatError);
@@ -191,4 +208,143 @@ test("an owner's ask in a teammate-readable chat uses both people's file reach",
     assert.strictEqual((yield* readInTurn(shared.id)).text, "For the team");
     const error = yield* Effect.flip(readInTurn(privateFile.id));
     assert.strictEqual(isKinChatError(error) && error.reason, "not_found");
+  }));
+
+test("a shared turn reads paged Office files and ebooks from Files, not hidden, trashed or foreign copies", () =>
+  Effect.gen(function* () {
+    const { files, roleOf, stateDir } = yield* setup;
+    const turn = yield* seedFilesTurn(true);
+    const parent = yield* files.own.chainOf(orgId, yield* roleOf("company"));
+    const store = Effect.fn("test.storeDocument")(function* (
+      name: string,
+      mimeType: string,
+      data: Uint8Array,
+    ) {
+      const source = NodePath.join(stateDir, name);
+      yield* Effect.promise(() => NodeFS.promises.writeFile(source, data));
+      return yield* files.own.lockedChange(
+        files.own.addFile(
+          orgId,
+          system,
+          files.own.newBatch(),
+          parent,
+          name,
+          yield* files.own.keepStoreFile(orgId, source),
+          { mimeType },
+        ),
+      );
+    });
+    const readInTurn = (id: string, offset = 0) =>
+      read(turn.scope, { id, offset }).pipe(
+        Effect.provideService(KinFiles, files),
+        Effect.provide(turn.identity),
+      );
+    const body = "A".repeat(15_999) + "🪁delivery";
+    const id = yield* store(
+      "Brief.docx",
+      "application/vnd.openxmlformats-officedocument.wordprocessingml.document",
+      zip([
+        [
+          "word/document.xml",
+          `<w:document xmlns:w="http://schemas.openxmlformats.org/wordprocessingml/2006/main"><w:body><w:p><w:r><w:t>${body}</w:t></w:r></w:p></w:body></w:document>`,
+        ],
+      ]),
+    );
+    const first = yield* readInTurn(id);
+    assert.strictEqual(first.nextOffset, 15_999);
+    const rest = yield* readInTurn(id, first.nextOffset);
+    assert.strictEqual(first.text + rest.text, body);
+    assert.isUndefined(rest.nextOffset);
+    const sheet = yield* store(
+      "Cargo.XLSX",
+      "application/octet-stream",
+      toXlsx([{ name: "Cargo", cells: [[{ text: "Pallets" }], [{ text: "Ten" }]] }]),
+    );
+    assert.include((yield* readInTurn(sheet)).text, "Pallets");
+    const book = yield* store(
+      "Guide.epub",
+      "application/epub+zip",
+      zip([
+        [
+          "META-INF/container.xml",
+          '<container><rootfiles><rootfile full-path="book.opf"/></rootfiles></container>',
+        ],
+        [
+          "book.opf",
+          '<package><manifest><item id="c" href="chapter.xhtml" media-type="application/xhtml+xml"/></manifest><spine><itemref idref="c"/></spine></package>',
+        ],
+        [
+          "chapter.xhtml",
+          '<html xmlns="http://www.w3.org/1999/xhtml"><body><p>Loading bay</p></body></html>',
+        ],
+      ]),
+    );
+    assert.include((yield* readInTurn(book)).text, "Loading bay");
+    const renamed = yield* store(
+      "Renamed.docx",
+      "text/plain",
+      new TextEncoder().encode("Plain words"),
+    );
+    assert.strictEqual((yield* readInTurn(renamed)).text, "Plain words");
+    const broken = yield* store("Broken.epub", "application/epub+zip", new Uint8Array([1, 2, 3]));
+    assert.strictEqual((yield* failure(readInTurn(broken))).reason, "invalid_state");
+    const huge = yield* store("Huge.rtf", "application/rtf", new Uint8Array(1024 * 1024 + 1));
+    assert.include((yield* failure(readInTurn(huge))).message, "too large");
+    yield* files.label(orgId, owner, sheet, "owners");
+    assert.strictEqual((yield* failure(readInTurn(sheet))).reason, "not_found");
+    assert.strictEqual(
+      (yield* failure(files.readForAgent(KinOrgId.make("elsewhere"), agent(rhea), { id }, 0)))
+        .reason,
+      "not_found",
+    );
+    yield* files.trash(orgId, owner, [id]);
+    assert.strictEqual((yield* failure(readInTurn(id))).reason, "not_found");
+    yield* files.restore(orgId, owner, [id]);
+    assert.strictEqual((yield* readInTurn(id)).revision, first.revision);
+  }).pipe(Effect.provide(DocumentText.layer.pipe(Layer.provideMerge(NodeServices.layer)))));
+
+const officeLimit = 16 * 1024 * 1024;
+const documentPart = [
+  "word/document.xml",
+  `<w:document xmlns:w="http://schemas.openxmlformats.org/wordprocessingml/2006/main"><w:body><w:p><w:r><w:t>Delivery ${"a".repeat(16_000)}</w:t></w:r></w:p></w:body></w:document>`,
+] as const;
+const illustrated = (size: number) => {
+  const make = (padding: number) =>
+    zip([documentPart, ["word/media/image1.png", "x".repeat(padding)]], { stored: true });
+  return make(size - make(0).length);
+};
+
+const readOffice = Effect.fn("test.readOffice")(
+  function* (data: Uint8Array) {
+    return yield* readContents(
+      { name: "Delivery.docx", mimeType: null, bytes: data.byteLength, data },
+      0,
+      yield* makeDocumentReader,
+    );
+  },
+  Effect.provide(DocumentText.layer.pipe(Layer.provideMerge(NodeServices.layer))),
+);
+
+test("reads one page of a Word file one byte under 16 MiB", () =>
+  Effect.gen(function* () {
+    const page = yield* readOffice(illustrated(officeLimit - 1));
+    assert.isTrue(page.text.startsWith("Delivery "));
+    assert.strictEqual(page.text.length, 16_000);
+    assert.strictEqual(page.nextOffset, 16_000);
+  }));
+
+test("names the Office limit one byte over 16 MiB", () =>
+  Effect.gen(function* () {
+    const error = yield* failure(readOffice(illustrated(officeLimit + 1)));
+    assert.include(error.message, "16 MiB");
+  }));
+
+test("refuses a small Office archive that expands past 32 MiB instead of reading a limit notice", () =>
+  Effect.gen(function* () {
+    // Vary the padding so it stays below the worker's separate 200:1 compression limit.
+    const block = Array.from({ length: 2000 }, (_, i) => String(i).padStart(4, "0")).join("");
+    const data = zip([documentPart, ["word/unused.xml", `<x>${block.repeat(4200)}</x>`]]);
+    assert.isBelow(data.length, 1024 * 1024);
+    const error = yield* failure(readOffice(data));
+    assert.include(error.message, "too large");
   }));

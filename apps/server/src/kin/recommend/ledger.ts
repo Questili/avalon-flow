@@ -89,6 +89,8 @@ export const factFingerprint = (change: RecommendChange): string => {
       return shortHash(`connection_resume\0${change.connectionId}\0${change.pausedAt}`, 32);
     case "agent_resume":
       return shortHash(`agent_resume\0${change.agentId}\0${change.pausedAt}`, 32);
+    case "bank_ending":
+      return shortHash(`bank_ending\0${change.address}\0${change.ending}`, 32);
     case "bank_sender":
       return shortHash(
         `bank_sender\0${change.address}\0${change.bankName}\0${[...change.accounts].toSorted().join(",")}\0${change.siblingAddress ?? ""}`,

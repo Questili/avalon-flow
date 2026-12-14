@@ -527,6 +527,42 @@ describe("makeKinClient", () => {
     ),
   );
 
+  it.effect("refreshes the mounted Space list on a people change without reconnecting", () =>
+    Effect.scoped(
+      Effect.gen(function* () {
+        const changes = yield* Queue.unbounded<{ people: number }>();
+        let money = false;
+        const { kinClient, registry } = yield* setup({
+          "kin.refreshes.subscribe": () =>
+            Stream.make({ people: 0 }).pipe(Stream.concat(Stream.fromQueue(changes))),
+          "kin.work.subscribe": () => Stream.never,
+          "kin.access.me": () =>
+            Effect.succeed({
+              personId: "dev",
+              access: "member",
+              places: { clients: false, money, docs: true },
+            }),
+          "kin.spaces.list": () =>
+            Effect.succeed({
+              spaces: money
+                ? [{ id: "money", name: "Money", dock: true, rev: 0, mine: false }]
+                : [],
+            }),
+        } as unknown as Answers);
+        const directory = kinClient.spacesList({ environmentId: env, input: { orgId: org } });
+        expect(yield* settled(registry, directory)).toEqual(Exit.succeed({ spaces: [] }));
+        money = true;
+        yield* Queue.offer(changes, { people: 1 });
+        const restored = yield* AtomRegistry.toStream(registry, directory).pipe(
+          Stream.filter(AsyncResult.isSuccess),
+          Stream.filter((result) => result.value.spaces.length > 0),
+          Stream.runHead,
+        );
+        expect(Option.getOrThrow(restored).value.spaces.map((item) => item.id)).toEqual(["money"]);
+      }),
+    ),
+  );
+
   it.effect("reads the agents' In hand lines again when a task in Work changes", () =>
     Effect.scoped(
       Effect.gen(function* () {

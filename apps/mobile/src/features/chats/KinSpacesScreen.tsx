@@ -1,3 +1,6 @@
+import { spaceManagementLabel } from "@t3tools/client-runtime/kin/react/kinTeamLayout";
+import { useKinLiveViewer } from "@t3tools/client-runtime/kin/react/kinHookApp";
+import { kinHookApp } from "./state/kinHookApp";
 import { KinSpaceWorkHome, type KinSpaceWorkHomeProps } from "./KinSpaceWorkHome";
 import { HOME_COPY } from "@t3tools/client-runtime/kin/kinSpaceHome";
 import {
@@ -200,6 +203,11 @@ function pageSearch(focus: SpaceFocus, list: KinSpaceList): AppBarSearch {
 }
 
 function Space(props: SpaceProps) {
+  const { viewer } = useKinLiveViewer(kinHookApp, props.target);
+  return <ViewerSpace key={viewer} {...props} />;
+}
+
+function ViewerSpace(props: SpaceProps) {
   const { target, params, openKey, tab } = props;
   const listedTitle = useKinBarSpaceTitle(target, params.space);
   const homeTitle = tab?.title ?? listedTitle;
@@ -228,7 +236,7 @@ function Space(props: SpaceProps) {
   const fresh = state._tag === "ready" && !state.stale ? state.value : null;
   // A narrowed read is a new read: keep the page, and the search being typed, while it loads.
   const [held, hold] = useState(fresh);
-  if (fresh !== null && fresh !== held) hold(fresh);
+  if (state._tag !== "loading" && fresh !== held) hold(fresh);
   const shown = fresh ?? (state._tag === "loading" ? held : null);
   if (shown && openKey && kinIsDealKey(openKey) && kinSpaceStandaloneDeal(shown.body, params.page))
     return <KinDealScreen route={{ params: { ...target, deal: openKey } }} />;
@@ -253,7 +261,7 @@ function Space(props: SpaceProps) {
           />
         ) : (
           <KinWorkFrame
-            title={homeTitle ?? gt`Spaces`}
+            title={gt`Spaces`}
             {...(prepareSearch ? { search: pageSearch(controls, "work") } : {})}
             {...(dock ? {} : { onBack: () => navigation.goBack() })}
           >
@@ -270,16 +278,10 @@ function Space(props: SpaceProps) {
                   />
                 ) : state._tag === "failed" ? (
                   <KinLoadFailed title={m(copy.loadFailed)} cause={state.cause} onRetry={refresh} />
-                ) : state._tag === "refused" ? (
-                  <EmptyState
-                    variant="plain"
-                    title={m(copy.noAccessTitle)}
-                    detail={m(copy.noAccessDetail)}
-                  />
                 ) : (
                   <EmptyState
                     variant="plain"
-                    title={m(copy.gone)}
+                    title={m(copy.noAccessTitle)}
                     detail={gt`Go back to Chats to open another space.`}
                   />
                 )}
@@ -496,11 +498,13 @@ function ReadySpace({
       disabled: busy,
       onPress: () => void save({ restore: 0 }),
     });
-  if (canShape && view.team?.edit && openKey === null) {
+  const manageLabel = spaceManagementLabel(view);
+  if (view.privateArchived) menu.length = 0;
+  if (canShape && manageLabel && openKey === null) {
     if (editingTeam) return <KinTeamLayout kit={kit} close={() => setEditingTeam(false)} />;
     menu.push({
       id: "team-layout",
-      title: m(copy.teamLayout),
+      title: m(manageLabel),
       disabled: busy,
       onPress: () => setEditingTeam(true),
     });
@@ -657,7 +661,9 @@ function ReadySpace({
             ? gt`Go back and choose another record.`
             : canShape && layout.choices.length
               ? m(HOME_COPY.empty)
-              : m(copy.askAgent)
+              : view.from === "mine"
+                ? m(copy.askAgent)
+                : gt`Go back to Chats to open another space.`
         }
       />
     ) : null;

@@ -35,6 +35,7 @@ import {
   kinShellAllowsPermission,
   kinShellAllowsReveal,
   kinShellCrashReload,
+  kinShellDownloadName,
   kinShellNavigation,
   kinShellOutsideOpen,
   kinShellRedeemResult,
@@ -120,7 +121,9 @@ const make = Effect.gen(function* () {
   const transitionLock = yield* Semaphore.make(1);
   /** Open once the app's scheme, the session's rules and the IPC guard are installed. */
   const rulesInstalled = yield* Deferred.make<void>();
-  const runPromise = Effect.runPromiseWith(yield* Effect.context<Path.Path>());
+  const context = yield* Effect.context<Path.Path>();
+  const runPromise = Effect.runPromiseWith(context);
+  const runSync = Effect.runSyncWith(context);
 
   const appUrl = getDesktopUrl(environment.isDevelopment);
   const appScheme = getDesktopScheme(environment.isDevelopment);
@@ -780,6 +783,24 @@ const make = Effect.gen(function* () {
 
   const installSessionRules = Effect.sync(() => {
     const session = Electron.session.defaultSession;
+    session.on("will-download", (event, item, source) => {
+      const main = runSync(mainWindow);
+      if (Option.isNone(main) || source !== main.value.webContents || owner.attempt() !== null) {
+        event.preventDefault();
+        return;
+      }
+      const name = kinShellDownloadName(owner.remembered(), source.mainFrame.origin, item);
+      if (name === null) {
+        event.preventDefault();
+        return;
+      }
+      // Electron otherwise uses the URL, which can carry an export token, as the dialog title.
+      item.setSaveDialogOptions({ title: environment.displayName, defaultPath: name });
+      item.once("done", (_event, state) => {
+        if (state === "completed")
+          void runPromise(electronShell.showItemInFolder(item.getSavePath()));
+      });
+    });
     session.setPermissionRequestHandler((_contents, permission, callback, details) =>
       callback(
         kinShellAllowsPermission({

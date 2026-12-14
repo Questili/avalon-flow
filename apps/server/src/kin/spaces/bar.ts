@@ -22,7 +22,12 @@ type Spaces = ReadonlyArray<{
   readonly shared?: true;
   readonly archived?: true;
 }>;
-const TabsJson = Schema.fromJsonString(KinSpaceSetBarInput.fields.tabs);
+// Only the visible bar is limited to three. Keep the same tab validation for dormant pins.
+const TabsJson = Schema.fromJsonString(
+  Schema.NullOr(
+    Schema.Array(KinSpaceSetBarInput.fields.tabs.members[0].value).check(Schema.isUnique()),
+  ),
+);
 const decode = Schema.decodeUnknownEffect(TabsJson);
 const encode = Schema.encodeEffect(TabsJson);
 const valid = Schema.is(KinSpaceSetBarInput);
@@ -46,11 +51,12 @@ const read = Effect.fn("KinSpaces.readBar")(function* ({ orgId, personId }: Pers
   return { team, personal };
 });
 
-const visible = (spaces: Spaces, bar: KinSpaceBar, shell?: KinShell) => {
-  // A built-in key is safe even while switched off. A list or space id can itself be private.
+const visible = (spaces: Spaces, bar: KinSpaceBar, shell?: KinShell, deals = false) => {
   const offered = (tab: string, team: boolean) => {
     if (tab.startsWith("list:"))
       return shell?.sections.some((section) => section.id === tab && section.on) === true;
+    if (tab === "deals") return deals;
+    if (tab === "money" || tab === "clients") return spaces.some(({ id }) => id === tab);
     if (!tab.startsWith("space:")) return true;
     const id = tab.slice(6);
     return spaces.some(
@@ -60,14 +66,18 @@ const visible = (spaces: Spaces, bar: KinSpaceBar, shell?: KinShell) => {
         (!team || Object.hasOwn(KIN_SPACE_PRESETS, id) || space.shared),
     );
   };
-  const choice = (value: KinSpaceBar["team"], team: boolean) => ({
-    rev: value.rev,
-    tabs: value.tabs?.filter((tab) => offered(tab, team)) ?? null,
-  });
-  return {
-    bar: { team: choice(bar.team, true), personal: choice(bar.personal, false) },
-    offered,
+  const choice = (value: KinSpaceBar["team"], team: boolean) => {
+    const { rev, tabs } = value;
+    if (!tabs) return { rev, tabs };
+    const shown = tabs.filter((tab) => offered(tab, team)).slice(0, 3);
+    // Older clients round-trip named team defaults even when switched off. Never let one
+    // displace an available pin or expose a private Space or list id.
+    const inherited = tabs
+      .filter((tab) => !tab.includes(":") && bar.team.tabs?.includes(tab) && !shown.includes(tab))
+      .slice(0, 3 - shown.length);
+    return { rev, tabs: tabs.filter((tab) => shown.includes(tab) || inherited.includes(tab)) };
   };
+  return { bar: { team: choice(bar.team, true), personal: choice(bar.personal, false) }, offered };
 };
 
 export const forViewer = Effect.fn("KinSpaces.barForViewer")(function* (
@@ -76,13 +86,14 @@ export const forViewer = Effect.fn("KinSpaces.barForViewer")(function* (
 ) {
   const { orgId, personId } = person;
   const bar = yield* read(person);
-  const hasList = [bar.team, bar.personal].some((choice) =>
-    choice.tabs?.some((tab) => tab.startsWith("list:")),
+  const needsShell = [bar.team, bar.personal].some((choice) =>
+    choice.tabs?.some((tab) => tab.startsWith("list:") || tab === "deals"),
   );
-  if (!hasList) return visible(spaces, bar).bar;
+  if (!needsShell) return visible(spaces, bar).bar;
   const owner = yield* ownerLevel(orgId, personId);
   const shell = yield* shellFor(orgId, owner ? KIN_OWNER_LEVEL : viewerOfPeople([personId]));
-  return visible(spaces, bar, shell).bar;
+  const deals = sectionOn(shell, "deals") && (owner || (yield* placesOf(orgId, personId)).clients);
+  return visible(spaces, bar, shell, deals).bar;
 });
 
 /** In the same transaction as the active membership and visible spaces reads. */
@@ -105,22 +116,22 @@ export const save = Effect.fn("KinSpaces.saveBar")(function* (
       message: "The bottom bar changed. Check the latest layout and try again.",
     });
   const shell = yield* shellFor(orgId, owner ? KIN_OWNER_LEVEL : viewerOfPeople([personId]));
-  const { bar, offered } = visible(spaces, held, shell);
-  const places = owner ? null : yield* placesOf(orgId, personId);
+  const deals = sectionOn(shell, "deals") && (owner || (yield* placesOf(orgId, personId)).clients);
+  const { bar, offered } = visible(spaces, held, shell, deals);
   for (const tab of tabs ?? []) {
-    if (!offered(tab, team)) return yield* unavailable;
-    // Resetting and then editing before Save starts from the team order, even over an override.
-    if (bar[scope].tabs?.includes(tab) || bar.team.tabs?.includes(tab)) continue;
-    if (tab === "clients" || tab === "money" || tab === "deals") {
-      const allowed = places === null || (tab === "deals" ? places.clients : places.reaches[tab]);
-      if (!allowed || !sectionOn(shell, tab)) return yield* unavailable;
-    }
+    if (!offered(tab, team) && !bar[scope].tabs?.includes(tab) && !bar.team.tabs?.includes(tab))
+      return yield* unavailable;
   }
+  // Missing from the editor is not an unpin. A reset (null) alone discards the override.
+  const pending =
+    held[scope].tabs?.filter(
+      (tab) => !tabs?.includes(tab) && (!offered(tab, team) || !bar[scope].tabs?.includes(tab)),
+    ) ?? [];
   const sql = yield* SqlClient.SqlClient;
-  const next = { rev: rev + 1, tabs };
+  const next = { rev: rev + 1, tabs: tabs && [...tabs, ...pending] };
   yield* sql`INSERT INTO kin_space_bars (org_id, audience, rev, tabs_json)
-    VALUES (${orgId}, ${team ? "team" : `person:${personId}`}, ${next.rev}, ${yield* encode(tabs)})
+    VALUES (${orgId}, ${team ? "team" : `person:${personId}`}, ${next.rev}, ${yield* encode(next.tabs)})
     ON CONFLICT (org_id, audience) DO UPDATE SET rev = excluded.rev, tabs_json = excluded.tabs_json`;
   yield* (yield* KinRefreshObserver).touch(orgId, "shell");
-  return { ...bar, [scope]: next };
+  return visible(spaces, { ...held, [scope]: next }, shell, deals).bar;
 });

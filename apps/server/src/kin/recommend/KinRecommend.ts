@@ -275,7 +275,8 @@ export const tick = Effect.fn("KinRecommend.tick")(function* (orgId: KinOrgId, a
                     source: "host",
                     orgId,
                     agentId: lead.agentId,
-                    to: lead.ownerPersonId,
+                    to:
+                      best.change.kind === "bank_ending" ? { level: "owner" } : lead.ownerPersonId,
                     about: [best.subject],
                     clientId: `kin-recommend:${recId}`,
                     // An hour past the run-out, so `closeRanOut` ends it in its own words; it only backs it.
@@ -283,6 +284,20 @@ export const tick = Effect.fn("KinRecommend.tick")(function* (orgId: KinOrgId, a
                     render: () => ({
                       question: capText(best.ask, 240),
                       detail,
+                      ...(best.change.kind === "bank_ending"
+                        ? {
+                            blocks: {
+                              v: 1,
+                              show: [{ type: "text", text: detail, fallback: best.ask }],
+                              ask: [],
+                              buttons: shown.map((one, i) => ({
+                                id: `option-${i + 1}`,
+                                label: one.label,
+                                does: "answer" as const,
+                              })),
+                            },
+                          }
+                        : {}),
                       options: shown.map((one) => ({ label: one.label, kind: undefined })),
                       plans: plans.map((plan, index) => ({ plan, ...shown[index]! })),
                     }),
@@ -367,6 +382,10 @@ const doneNow = Effect.fn("KinRecommend.doneNow")(function* (
   shown: (outcome: string, action?: KinRecommendationRow["action"]) => KinRecommendationRow,
 ) {
   switch (change.kind) {
+    case "bank_ending":
+      return shown(
+        `Done ${decided}: alerts for ••${change.ending} from ${change.address} were approved.`,
+      );
     case "bank_sender":
       return shown(`Done ${decided}: ${change.address} was approved.`);
     case "lead_access": {

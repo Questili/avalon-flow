@@ -5,6 +5,7 @@ import {
   type Direction,
   END_OF_TABLE,
   FOREIGN,
+  FORWARD,
   isExact,
   isHeaderLine,
   looksLikeMoney,
@@ -77,13 +78,15 @@ const CODES = new Set(
   "USD EUR GBP SGD AED AUD CAD JPY CHF HKD NZD SEK THB MYR CNY ZAR SAR QAR".split(" "),
 );
 /** How far a token sits from a column, by right edge or centre, in characters. */
-const farFrom = (token: Pick<Token, "start" | "end">, column: Column) =>
+const farFrom = (token: Pick<Token, "start" | "end">, column: Pick<Column, "start" | "end">) =>
   Math.min(
     Math.abs(column.end - token.end),
     Math.abs((column.start + column.end) / 2 - (token.start + token.end) / 2),
   );
-const nearestOf = (token: Pick<Token, "start" | "end">, columns: ReadonlyArray<Column>) =>
-  columns.toSorted((left, right) => farFrom(token, left) - farFrom(token, right))[0];
+const nearestOf = <T extends Pick<Column, "start" | "end">>(
+  token: Pick<Token, "start" | "end">,
+  columns: ReadonlyArray<T>,
+) => columns.toSorted((left, right) => farFrom(token, left) - farFrom(token, right))[0];
 /** A bare integer is money only right under a money column a header prints. */
 const INTEGER_SLACK = 4;
 
@@ -546,10 +549,13 @@ export const pagesFor = (
   return pages;
 };
 
-const LABELS = {
-  opening: /\b(?:opening|previous|brought\s+forward|b\/f|last\s+statement)\b/i,
-  closing: /\b(?:closing|carried\s+forward|c\/f|total\s+(?:amount\s+)?dues?|amount\s+due)\b/i,
-};
+// Page proof accepts broader labels than the table: the agent supplies the figure to check.
+const OPENING = /\b(?:opening|previous|last\s+statement)\b/i;
+const CLOSING = new RegExp(
+  String.raw`\b(?:(min\.\s+amount\s+due|minimum\s+amount\s+due|min\s+amt\s+due|interest\s+amount\s+due)|closing|${FORWARD.closing.source}|total\s+(?:amount\s+)?dues?|amount\s+due)\b`,
+  "gi",
+);
+
 /**
  * Whether the statement prints this as its opening or closing balance: beside its label, or on
  * the line under a row of labels. A figure printed anywhere else, such as a row's, isn't one.
@@ -564,10 +570,32 @@ export const stated = (
   return texts.some((text) => {
     const lines = text.split("\n");
     return lines.some((line, at) => {
-      if (!LABELS[which].test(line)) return false;
+      const labels = which === "closing" ? [...line.matchAll(CLOSING)] : [];
+      if (which === "opening") {
+        if (!OPENING.test(line) && !FORWARD.opening.test(line)) return false;
+      } else if (labels.length === 0) return false;
       const own = tokensOf(line, digits);
       const figures = own.length > 0 ? own : tokensOf(lines[at + 1] ?? "", digits);
-      return figures.some((one) => one.minor === Math.abs(minor));
+      const matching = figures.filter((one) => one.minor === Math.abs(minor));
+      if (matching.length === 0) return false;
+      if (which === "opening") return true;
+      // Only disambiguate a shared line when a partial due or a fee could vouch for the total.
+      const dated = isDated(line);
+      const columns = labels.map((label) => ({
+        start: label.index,
+        end: label.index + label[0].length,
+        partial:
+          label[1] !== undefined ||
+          (dated && /^closing\s+bal(?:ance)?\s+fee\b/i.test(line.slice(label.index))),
+      }));
+      if (!columns.some((column) => column.partial)) return true;
+      return matching.some((one) => {
+        const label =
+          own.length > 0
+            ? columns.findLast((column) => column.start < one.start)
+            : nearestOf(one, columns);
+        return label?.partial === false;
+      });
     });
   });
 };

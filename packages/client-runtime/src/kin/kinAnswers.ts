@@ -1,4 +1,8 @@
-import { EnvironmentAuthorizationError, KinChatError } from "@t3tools/contracts";
+import {
+  EnvironmentAuthorizationError,
+  KinChatError,
+  KIN_EXPORT_TOO_LARGE,
+} from "@t3tools/contracts";
 import * as Cause from "effect/Cause";
 import * as Schema from "effect/Schema";
 import { mFallback, msg, type M } from "gt-i18n";
@@ -61,6 +65,10 @@ const errorOf = (cause: unknown): unknown =>
       ? Cause.squash(cause.cause)
       : cause;
 
+/** The quoted workflow name is user text, even when it includes underscores or camel case. */
+export const kinWonConflictName = (text: string) =>
+  /^A Won rule is already on\. Change “(.+)” instead\.$/u.exec(text)?.[1];
+
 /**
  * What to say about a failed request. `what` says what didn't happen, as a sentence ("Couldn't
  * load this list."); `gone` replaces the host's words for something no longer there.
@@ -104,7 +112,18 @@ export function kinFailure(
       retry: true,
     };
   const said = error.message.trim();
-  const own = kinPersonWords(said) ? said : null;
+  if (error.reason === "limit" && said === KIN_EXPORT_TOO_LARGE)
+    return {
+      kind: "invalid",
+      text: resolve(
+        msg("This export is too large for one file; ask whoever runs the host for a backup."),
+      ),
+      retry: false,
+    };
+  const own =
+    kinPersonWords(said) || (error.reason === "invalid_state" && kinWonConflictName(said))
+      ? said
+      : null;
   switch (error.reason) {
     case "not_allowed":
       return {

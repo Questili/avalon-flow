@@ -130,6 +130,7 @@ const FINISHED_SHOWN = 50;
 export class KinScheduled extends Context.Service<
   KinScheduled,
   {
+    readonly native: Native.KinSchedules["Service"] | undefined;
     readonly attach: (
       native: Native.KinSchedules["Service"],
     ) => Effect.Effect<void, never, Scope.Scope>;
@@ -566,7 +567,19 @@ const make = Effect.gen(function* () {
         }),
     );
   });
-  return KinScheduled.of({ attach, list, get, pause, resume, delete: remove, runNow, edit });
+  return KinScheduled.of({
+    get native() {
+      return native;
+    },
+    attach,
+    list,
+    get,
+    pause,
+    resume,
+    delete: remove,
+    runNow,
+    edit,
+  });
 });
 
 export const layer = Layer.effect(KinScheduled, make);

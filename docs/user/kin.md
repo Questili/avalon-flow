@@ -19,9 +19,11 @@ To search without leaving Chats, pull down at the top of the list. Tap the searc
 to anyone who hasn't chosen their own order, without changing anyone's access. Choose **Use team
 default** and save to follow the team again. Chat-only accounts have no bottom bar.
 
-On the web and desktop, **Chats** and **Files** sit at the top of the sidebar, and every Space you can
-open is listed under **Spaces**: Tasks, Money, Clients and your other work areas, the ones pinned to
-your bar first. **Scheduled** and **Lists** sit below them. In a narrow window, open the sidebar from
+On the web and desktop, **Chats** and **Files** sit at the top of the sidebar. Under **Spaces** come
+the ones on your bar, in its order, and every other Space you can open is under **More spaces**, open until you arrange a bar of your own. Pin
+or unpin a Space from its **…** menu, or move a pinned one up or down; it's the same bar as on your
+phone. The **…** beside **Spaces** takes you back to the team default, and lets owners and co-owners
+make their order the team default. **Scheduled** and **Lists** sit below them. In a narrow window, open the sidebar from
 the menu at the top left. `⌘1` to `⌘5` (`Ctrl` on Windows and Linux) open Chats, Tasks, Money,
 Clients and Files. The **+** beside Spaces opens your chat with your Chief of staff, where you can
 ask for a new Space. Archived Spaces stay under **Archived**. See [Spaces](#spaces).
@@ -1098,20 +1100,17 @@ To give agents characters you wrote yourself, see
 
 ### Taking your data out
 
-**Settings → Company details → Download everything** (the owner only) saves the company as one zip. On the phone,
-the same row downloads the zip and opens the share sheet.
+The owner or a co-owner can save a ZIP from **Settings → Company details → Download everything**.
+On the phone, the same row downloads the ZIP and opens the share sheet.
 
-Your clients, contacts, projects, every list with its entries and their payments, each entry's
-comments (for a task, only those written before its discussion moved into a chat), the contact
-logged with each client, each doc as it reads now, and the files entries, comments and docs hold,
-in one zip. Avalon Flow's import makes the clients, contacts, projects and entries
-again; the comments, logged contact, docs and files are there to keep.
+The ZIP includes clients, contacts, projects, lists, entries, payments, comments, contact
+history, current docs and their files. It includes teammates, roles and access. You also
+get the chats, attachments, files and folders you can open, except items in the Bin.
+Company memory includes only titles and previews. Import restores clients, contacts,
+projects and entries. Keep the other files for reference.
 
-It is not a full backup. Not in it: memory, which stays on your team's server; chats, a task's
-discussion included; people and their access; agents and their characters; check-ins and reminders; connections, social
-accounts and their posts; budgets, bank statements and company details; settings; project repos
-and members; and who holds each entry, how it repeats and its history. Keys, tokens, sign-in
-sessions, pairing codes and bank details never leave.
+It is not a full backup. Credentials, sessions and bank details stay out. See README.txt for
+details.
 
 `avalon-flow.jsonl` inside it is the file [Avalon Flow's import](./kin-import.md) reads (an export made
 before December 2026 calls it `kin.jsonl`; it imports the same way). On the computer running a new

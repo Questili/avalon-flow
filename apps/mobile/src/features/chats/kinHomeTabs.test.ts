@@ -5,9 +5,7 @@ import {
   kinAllSpacesAccessState,
   kinAllSpacesModel,
   kinBarChoiceSymbol,
-  kinBarLayout,
-  kinBarOrder,
-  kinBarPersonalMutation,
+  kinBarChoiceTitle,
   kinBarSpaceNeedsYou,
   kinBarSpaceTitle,
   kinDockBadges,
@@ -17,7 +15,18 @@ import {
   kinDockSymbol,
 } from "./kinBar";
 
+import {
+  kinBarLayout,
+  kinBarOrder,
+  kinBarPersonalMutation,
+} from "@t3tools/client-runtime/kin/kinBar";
 import type { KinHost } from "@t3tools/client-runtime/kin/kinHost";
+import { mFallback } from "gt-react-native";
+import {
+  KIN_PROSPECTS_NAME,
+  kinDockNativeTab,
+  kinDockNativeTitles,
+} from "./components/kinDockTitles";
 import { KIN_SPACE_ICONS, type EnvironmentId } from "@t3tools/contracts";
 
 import {
@@ -223,6 +232,35 @@ describe("the phone's bottom bar", () => {
     expect(noProspects.tabs).toEqual(["chats", "deals", "list:visits", "files"]);
     expect(noProspects.choices).toContainEqual({ id: "deals", team: true });
   });
+  it("names Deals as the Prospects it opens, in All spaces, on the bar and on the pushed page", () => {
+    const labels = { ...kinDockNativeTitles(undefined), prospects: mFallback(KIN_PROSPECTS_NAME) };
+    const titled = (input: Parameters<typeof kinBarLayout>[0]) => {
+      const { choices } = kinBarLayout(input);
+      const deals = choices.find((choice) => choice.id === "deals")!;
+      return {
+        listed: kinBarChoiceTitle(deals, labels, kinDockNativeTab("deals")),
+        pushed: kinBarSpaceTitle(choices, "prospects", labels),
+        opens: kinHomeTabBody({
+          tab: "deals",
+          work: true,
+          accessEnded: false,
+          space: deals.layout !== undefined,
+        }),
+      };
+    };
+    // No prospects yet, on a host with Spaces: Deals opens the starter Prospects.
+    expect(titled({ ...layout, spaces: [{ id: "tasks", name: "Tasks" }] })).toEqual({
+      listed: "Prospects",
+      pushed: "Prospects",
+      opens: { _tag: "space", space: "prospects" },
+    });
+    // A host without Spaces still opens Deals in Clients, under its own name.
+    expect(titled({ ...layout, spaces: [] })).toEqual({
+      listed: "Deals",
+      pushed: undefined,
+      opens: { _tag: "place", place: "clients", searchDeals: true },
+    });
+  });
   it("opens available primary Spaces regardless of customized and merges saved Space pins", () => {
     const input = {
       ...layout,
@@ -270,6 +308,30 @@ describe("the phone's bottom bar", () => {
       }),
     ).toEqual({ _tag: "place", place: "tasks", searchDeals: false });
   });
+  it("skips unavailable team and personal pins in All spaces and the editor until access returns", () => {
+    for (const scope of ["team", "personal"]) {
+      const bar = { ...layout.bar, [scope]: { rev: 2, tabs: ["money", "tasks", "clients"] } };
+      const spaces = [{ id: "tasks", name: "Tasks" }];
+      const shown = kinBarLayout({ ...layout, spaces, bar, seesClients: false, lists: [] });
+      expect(shown.tabs).toEqual(["chats", "tasks", "files"]);
+      expect(shown.choices.map(({ id }) => id)).toEqual(["tasks"]);
+      expect(
+        kinAllSpacesModel({
+          choices: shown.choices.map((one) => ({ ...one, title: one.id })),
+          spaces,
+          tabs: shown.tabs,
+        }).full,
+      ).toBe(false);
+      const granted = kinBarLayout({
+        ...layout,
+        spaces: [...spaces, { id: "money", name: "Money" }],
+        bar,
+        seesClients: false,
+      });
+      expect(granted.tabs).toEqual(["chats", "money", "tasks", "files"]);
+    }
+  });
+
   it("keeps a listed Projects Space when the company has no Clients destination", () => {
     const bar = kinBarLayout({
       ...layout,

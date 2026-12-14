@@ -30,7 +30,13 @@ import {
   type StatementRow as StoredStatement,
   tryKeptPasswords,
 } from "./statementReview.ts";
-import { currencyIn, isHeaderLine, type Statement, type StatementFacts } from "./statementTable.ts";
+import {
+  currencyIn,
+  dayEndRows,
+  isHeaderLine,
+  type Statement,
+  type StatementFacts,
+} from "./statementTable.ts";
 
 /**
  * The model reads, the server proves. A PDF whose table Kin reads and ties to its text goes
@@ -136,6 +142,17 @@ export const provenTable = (statement: Statement, pages: ReadonlyArray<Statement
     pages: pagesFor(texts, statement.rows, statement.currency, dateOrder),
   });
   const balanced = bound.pages.every((page) => page.rows.every((row) => row.balanceMinor !== null));
+  // Binding restores every printed balance, including repeats of the day's closing figure.
+  const printed = bound.pages.flatMap((page) => page.rows);
+  const rows = dayEndRows(printed);
+  const reverse = rows !== printed && statement.balanceStep === -1;
+  const proofPages =
+    rows === printed
+      ? bound.pages
+      : bound.pages.map((page) => {
+          const ordered = reverse ? page.rows.toReversed() : page.rows;
+          return { page: page.page, rows: ordered.map((row) => rows[row.index]!) };
+        });
   const proof = proveStatement({
     kind: statement.kind,
     currency: statement.currency,
@@ -143,16 +160,14 @@ export const provenTable = (statement: Statement, pages: ReadonlyArray<Statement
     closing: statement.closingMinor,
     from: statement.from,
     to: statement.to,
-    pages: bound.pages,
+    pages: reverse ? proofPages.toReversed() : proofPages,
     bound: {
       problems: bound.problems,
       unproven: balanced ? bound.unproven : [NO_BALANCES, ...bound.unproven],
       gaps: bound.gaps,
     },
   });
-  return proof.check.status === "off"
-    ? undefined
-    : { ...statement, rows: bound.pages.flatMap((page) => page.rows), check: proof.check };
+  return proof.check.status === "off" ? undefined : { ...statement, rows, check: proof.check };
 };
 
 export type Settled =

@@ -69,7 +69,12 @@ import {
   storedNameKey,
   suffixed,
 } from "./names.ts";
-import { isReadableFileMime, readAllText, readContents } from "./readContents.ts";
+import {
+  isReadableFileMime,
+  readAllText,
+  readContents,
+  type makeDocumentReader,
+} from "./readContents.ts";
 import { blobCopyId, docStored, isBlobCopy, type Stored } from "./stored.ts";
 import * as V from "./visibility.ts";
 import {
@@ -226,6 +231,7 @@ export function build(
   blobs: BlobStore["Service"],
   lock: Semaphore.Semaphore,
   started: { readonly wall: number; readonly monotonic: bigint } | undefined,
+  extract: Effect.Success<typeof makeDocumentReader>,
 ) {
   const signals = settledSignals<KinOrgId>("250 millis");
   // Moves `kin.files.subscribe` once the change commits, never for a rollback.
@@ -687,6 +693,32 @@ export function build(
     return new Set(
       chains.flatMap((chain) => (sees(viewer, chain, records) ? [chain.at(-1)!.fileId] : [])),
     );
+  });
+  // A folder move takes even hidden children along, and Trash moves them up a level.
+  // Don't let a turn change a path for an item that not everyone behind it can see.
+  const guardAgentFolder = Effect.fn("KinFiles.guardAgentFolder")(function* (
+    orgId: KinOrgId,
+    actor: FilesActor,
+    viewer: Viewer,
+    chain: ReadonlyArray<Row>,
+  ) {
+    if (actor._tag !== "agent" || chain.at(-1)?.kind !== "folder") return;
+    const draft = draftOf(orgId, viewer);
+    const below = yield* subtreeNow(draft, chain);
+    if ((yield* seenNow(draft, viewer, below)).size !== below.length)
+      return yield* refused("Do this in Files.");
+  });
+  const guardAgentName = Effect.fn("KinFiles.guardAgentName")(function* (
+    orgId: KinOrgId,
+    actor: FilesActor,
+    chain: ReadonlyArray<Row>,
+  ) {
+    if (
+      actor._tag === "agent" &&
+      !reachOf(chain).owners &&
+      (yield* turnSensitive(orgId, actor.wakeupId))
+    )
+      return yield* refused("This turn saw private information and can't name an item here.");
   });
   /** Every step of a change in one transaction, after `beforeCommit`: all of it lands, or none. */
   const runGuarded = Effect.fn("KinFiles.run")(function* <E, R>(
@@ -1598,6 +1630,37 @@ export function build(
     const stored = yield* storedOf(orgId, row);
     return stored === undefined ? undefined : { ...stored, name: row.name };
   });
+  /** Page by serial, not the number of results: an entire page can be in the Bin. */
+  const exportPage = Effect.fn("KinFiles.exportPage")(function* (
+    orgId: KinOrgId,
+    actor: FilesActor,
+    after: number,
+  ) {
+    const page = yield* sql<{ fileId: string; serial: number }>`
+      SELECT file_id AS "fileId", serial FROM kin_files WHERE org_id = ${orgId}
+        AND serial > ${after} AND parent_id IS NOT NULL AND trashed_at IS NULL
+      ORDER BY serial LIMIT ${PAGE}`;
+    const shown = yield* visible(
+      orgId,
+      yield* viewerOf(orgId, actor),
+      page.map((item) => item.fileId),
+    );
+    const items = [...shown].flatMap(([id, chain]) => {
+      if (trashedIn(chain)) return [];
+      // Display names can repeat. Files keeps disk names unique in each folder.
+      const parts = chain.slice(1).map((item) => item.diskName);
+      const path = parts.every((part) => typeof checkName(part) === "string")
+        ? parts.join("/")
+        : null;
+      return [
+        { id, path, kind: chain.at(-1)!.kind, invalidParts: path === null ? parts : undefined },
+      ];
+    });
+    return {
+      items,
+      next: page.length < PAGE ? Option.none<number>() : Option.some(page.at(-1)!.serial),
+    };
+  });
   const readForAgent = Effect.fn("KinFiles.readForAgent")(function* (
     orgId: KinOrgId,
     actor: Extract<FilesActor, { readonly _tag: "agent" }>,
@@ -1615,7 +1678,11 @@ export function build(
     const stored = sha === null ? undefined : yield* storedOf(orgId, row);
     if (sha === null || stored === undefined)
       return yield* invalid("Avalon Flow doesn't have readable bytes for that file.");
-    const body = yield* readContents({ ...stored, mimeType: row.mimeType }, offset);
+    const body = yield* readContents(
+      { ...stored, name: row.name, mimeType: row.mimeType },
+      offset,
+      extract,
+    );
     const reach = reachOf(chain);
     return {
       id: row.fileId,
@@ -1870,6 +1937,7 @@ export function build(
     return yield* lockedChange(
       Effect.gen(function* () {
         const parent = yield* liveFolder(orgId, viewer, parentId);
+        yield* guardAgentName(orgId, actor, parent);
         const draft = draftOf(orgId, viewer);
         const batchId = newBatch();
         const made = yield* planNew(
@@ -2159,6 +2227,7 @@ export function build(
             if (to.some((node) => node.fileId === row.fileId))
               return yield* invalid("A folder can't go inside itself.");
             if (op === "move" && row.parentId === toId) continue;
+            if (op === "move") yield* guardAgentFolder(orgId, actor, viewer, chain);
             chains.push(chain);
           }
           const draft = draftOf(orgId, viewer);
@@ -2253,6 +2322,8 @@ export function build(
         if (row.parentId === null) return yield* invalid(TOP);
         if (row.recordId !== null) return yield* invalid(DOC_IN_DOCS);
         if (row.name === name) return changed(newBatch(), yield* itemsOf(orgId, viewer, [id]));
+        yield* guardAgentName(orgId, actor, chain);
+        yield* guardAgentFolder(orgId, actor, viewer, chain);
         yield* checkChange({
           orgId,
           actor,
@@ -2401,6 +2472,7 @@ export function build(
           const row = chain.at(-1)!;
           if (row.parentId === null) return yield* invalid(TOP);
           if (row.recordId !== null) return yield* invalid(DOC_IN_DOCS);
+          yield* guardAgentFolder(orgId, actor, viewer, chain);
           // A folder Kin files by (a client's, a project's, Company), or one holding such a folder:
           // its docs would lose their home.
           if (
@@ -2557,6 +2629,7 @@ export function build(
         for (const id of new Set(ids)) {
           const chain = yield* seen(orgId, viewer, id, "trashed");
           if (chain.at(-1)!.recordId !== null) return yield* invalid(DOC_IN_DOCS);
+          yield* guardAgentFolder(orgId, actor, viewer, chain);
           chains.push(chain);
         }
         const batchId = newBatch();
@@ -3685,6 +3758,7 @@ export function build(
     chips,
     reach,
     bytesFor,
+    exportPage,
     findWebAddress,
     agentWroteOutsideRule,
     readForAgent,

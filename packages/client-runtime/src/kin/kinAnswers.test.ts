@@ -1,4 +1,5 @@
 import { EnvironmentAuthorizationError, KinChatError } from "@t3tools/contracts";
+import { mFallback, type M, type Msg } from "gt-i18n";
 import * as Cause from "effect/Cause";
 import { AsyncResult } from "effect/reactivity";
 import { describe, expect, it } from "vite-plus/test";
@@ -17,6 +18,22 @@ const refusal = (reason: KinChatError["reason"], message: string) =>
   new KinChatError({ reason, message });
 
 describe("kinFailure", () => {
+  it("translates the ZIP limit with a next step instead of offering a retry", () => {
+    const message =
+      "This export is too large for one file; ask whoever runs the host for a backup.";
+    expect(
+      kinFailure(
+        refusal("limit", message),
+        "",
+        {},
+        ((words: string | Msg) => "translated: " + mFallback(words)) as M,
+      ),
+    ).toEqual({
+      kind: "invalid",
+      text: "translated: " + message,
+      retry: false,
+    });
+  });
   it("offers Retry only when the request never got an answer, or Kin said it can't right now", () => {
     const what = "Couldn't load this list.";
     const cases = [
@@ -64,6 +81,8 @@ describe("kinFailure", () => {
       "This iPhone isn't allowed to change Work.",
       "Only the owner filters by that client.",
     ];
+    const conflict = "A Won rule is already on. Change “River_kickoff” instead.";
+    expect(kinFailure(refusal("invalid_state", conflict), "Couldn't save.").text).toBe(conflict);
     const hidden = [
       "There is no list x. A new list is proposed with list_define first.",
       "Give dueAt as a date.",

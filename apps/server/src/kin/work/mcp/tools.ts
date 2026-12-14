@@ -101,7 +101,7 @@ export const KinWorkToolkit = turnEventToolkit(
   numbersReadTool.annotate(McpSchema.EnabledWhen, enabled),
   Tool.make("records_query", {
     ...shared,
-    description: `Find Work entries and list rows: where work stands, what we spent, what we and a client owe each other (not memory or earlier messages). Filter by owner, states, open, late, dueBefore, text, keys, client, project, side (ours: we owe it; theirs: they owe us) or repo. list clients, contacts, projects or a defined list (expenses, invoices, dates…), whose rows carry amounts, dates and fields; dateFrom and dateTo filter by their date. Closed ones need open false or states. groupBy counts per group with exact totals per currency: quote totals as given (bank transactions: moneyIn, moneyOut, net), never add amounts yourself. summary true returns keys and totals only. Up to limit rows (default 20, at most 50), work under way first, then soonest due; next is the next page's offset. Read-only. ${marked}`,
+    description: `Find tasks and list rows: status, spending and what we and a client owe each other (not memory or chat). Filter by owner (whoever it's assigned to), states, open, late, dueBefore, text, keys, client, project, side (ours: we owe it; theirs: they owe us) or repo. list clients, contacts, projects or a defined list (expenses, invoices, dates…), whose rows carry amounts, dates and fields; dateFrom and dateTo filter by their date. Closed ones need open false or states. groupBy counts per group with exact totals per currency: quote totals as given (bank transactions: moneyIn, moneyOut, net), never add amounts yourself. summary true returns keys and totals only. Up to limit rows (default 20, at most 50), work under way first, then soonest due; next is the next page's offset. Read-only. ${marked}`,
     parameters: Work.QueryInput,
     success: QueryResult,
   }).annotate(McpSchema.EnabledWhen, enabled),
@@ -120,7 +120,7 @@ export const KinWorkToolkit = turnEventToolkit(
   Tool.make("touch_log", {
     ...shared,
     description:
-      "Log contact with a client that a person tells you happened: kind (call, meeting, email, message, other), a one-line note of what happened and was agreed, at (default now), who on our side (default the teller). Only reported contact, never a mention or a guess; invoices, quotes and payments count already. Track agreed work as Work entries too. Don't narrate it.",
+      "Log contact with a client that a person tells you happened: kind (call, meeting, email, message, other), a one-line note of what happened and was agreed, at (default now), who on our side (default the teller). Only reported contact, never a mention or a guess; invoices, quotes and payments count already. Track agreed work as tasks too. Don't narrate it.",
     parameters: Clients.TouchInput,
     success: Clients.TouchResult,
   }).annotate(McpSchema.EnabledWhen, enabled),
@@ -233,7 +233,7 @@ suggested true only on an expense, quote or invoice you inferred or couldn't rea
   }).annotate(McpSchema.EnabledWhen, enabled),
   Tool.make("list_define", {
     ...shared,
-    description: `Start tracking something new as a list with typed fields ("track leave"): a template or name and fields, categories, states, their names, optional allowed moves and whether entries carry an amount. To add fields, choices or categories to a list you defined, pass list. First call only proposes. The owner sees a card: just ask “Create this list?” without repeating the fields or internal terms. Only after they tap or say yes in a later turn, call again with just proposal. A no ends it. Never create without owner approval. Only the owner retires fields or archives lists.`,
+    description: `Call as soon as asked to track something new; the first call only posts the card asking the owner. Pass a template or name and typed fields, categories, states, their names, optional allowed moves and whether entries carry an amount. To add fields, choices or categories to a list you defined, pass list. Don't ask first or repeat the fields. Only after the owner taps or says yes in a later turn, call again with just proposal. A no ends it. Only the owner retires fields or archives lists.`,
     parameters: Money.DefineInput,
     success: Money.DefineResult,
   })

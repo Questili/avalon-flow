@@ -515,6 +515,79 @@ describe("the access review's probes", () => {
     }).pipe(Effect.provide(layer)),
   );
 
+  it.effect.each(["space:team-bankandledgers01", "money", "clients"])(
+    "keeps a hidden %s pin across a personal bar edit",
+    (pin) =>
+      Effect.gen(function* () {
+        yield* seed;
+        const sql = yield* SqlClient.SqlClient;
+        yield* sql`INSERT INTO kin_space_shapes (org_id, space_id, person_id, rev, body_json, set_by, via, set_at)
+        VALUES (${orgId}, 'team-bankandledgers01', '', 1, '{"version":1,"name":"Bank and ledgers","composed":true,"pages":[{"id":"home","blocks":[{"type":"slot","slot":"moneyLedgers","id":"ledger"}]}]}', 'person:rhea','rpc',1)`;
+        const clients = pin === "clients";
+        const other = clients ? "money" : "clients";
+        const personal = (name: string) =>
+          Effect.map(KinSpaces.list(who(name), orgId), ({ bar }) => bar.personal);
+        yield* setBar("zoya", "personal", 0, ["clients"]);
+        yield* setBar("mira", "personal", 0, [pin, "tasks"]);
+        const access = (on: number) =>
+          sql`UPDATE kin_people SET sees_money = ${clients ? 1 : on}, sees_clients = ${clients ? on : 1} WHERE person_id = 'mira'`;
+        yield* access(0);
+        const lost = yield* personal("mira");
+        const tabs = ["tasks", other];
+        yield* setBar("mira", "personal", lost.rev, tabs);
+        yield* access(1);
+        assert.deepStrictEqual(yield* personal("mira"), { rev: 2, tabs: [...tabs, pin] });
+        assert.deepStrictEqual(lost.tabs, ["tasks"]);
+        assert.deepStrictEqual(yield* personal("zoya"), { rev: 1, tabs: ["clients"] });
+      }).pipe(Effect.provide(layer)),
+  );
+
+  it.effect("keeps a hidden pin behind three visible pins until there is room again", () =>
+    Effect.gen(function* () {
+      yield* seed;
+      const sql = yield* SqlClient.SqlClient;
+      yield* setBar("mira", "personal", 0, ["money"]);
+      yield* sql`UPDATE kin_people SET sees_money = 0 WHERE person_id = 'mira'`;
+      const full = ["tasks", "clients", "deals"];
+      yield* setBar("mira", "personal", 1, full);
+      yield* sql`UPDATE kin_people SET sees_money = 1 WHERE person_id = 'mira'`;
+      const personal = Effect.map(KinSpaces.list(who("mira"), orgId), ({ bar }) => bar.personal);
+      assert.deepStrictEqual((yield* personal).tabs, full);
+      yield* setBar("mira", "personal", 2, ["tasks", "clients"]);
+      assert.deepStrictEqual((yield* personal).tabs, ["tasks", "clients", "money"]);
+    }).pipe(Effect.provide(layer)),
+  );
+
+  it.effect("a private Space belongs to its holder, not even the company owner", () =>
+    Effect.gen(function* () {
+      yield* seed;
+      const sql = yield* SqlClient.SqlClient;
+      const space = "mine-inventedprivate01";
+      yield* sql`INSERT INTO kin_space_shapes (org_id, space_id, person_id, rev, body_json, set_by, via, set_at)
+        VALUES (${orgId}, ${space}, 'dev', 1, '{"version":1,"name":"Rota","pages":[{"id":"home","blocks":[]}]}', 'person:dev','rpc',1)`;
+      const agent = {
+        ...caller("dev"),
+        operations: {
+          orgId,
+          actor: { kind: "agent" as const, agentId: KinAgentId.make("chief"), personId: id("dev") },
+          via: "turn:w-1",
+        },
+      };
+      for (const archive of [true, false]) {
+        const change = { orgId, space, archive, rev: archive ? 1 : 2 };
+        assert.strictEqual(yield* reason(KinSpaces.shape(agent, change)), "not_allowed");
+        for (const other of ["rhea", "meera", "zoya"]) {
+          assert.strictEqual(yield* reason(KinSpaces.shape(caller(other), change)), "not_found");
+        }
+        assert.isTrue((yield* KinSpaces.shape(caller("dev"), change)).ok);
+        assert.strictEqual(
+          (yield* KinSpaces.view(who("dev"), { orgId, space })).privateArchived,
+          archive,
+        );
+      }
+    }).pipe(Effect.provide(layer)),
+  );
+
   it.effect(
     "a team bar never shares a private space or names lists or spaces the viewer cannot see",
     () =>
@@ -662,11 +735,23 @@ it.effect("a layout of deal slots alone reads deals with Deals on, and none with
       KinSpaces.view(who("rhea"), { orgId, space: "prospects" }).pipe(
         Effect.map((view) => view.lists.map((one) => one.list)),
       );
+    const listed = Effect.map(KinSpaces.list(who("rhea"), orgId), ({ spaces }) =>
+      spaces.some((space) => space.id === "prospects"),
+    );
+    assert.isTrue(yield* listed);
     assert.deepStrictEqual(yield* lists(), ["deals"]);
     const shell = yield* KinShell.KinShell;
     const { rev } = yield* shell.get(orgId);
     yield* shell.set(orgId, id("rhea"), rev, [{ id: "deals", on: false }]);
     assert.deepStrictEqual(yield* lists(), []);
+    assert.isFalse(yield* listed);
+    assert.isFalse(
+      (yield* KinSpaces.catalogue(who("rhea"), orgId)).spaces.some(
+        (space) => space.id === "prospects",
+      ),
+    );
+    yield* shell.set(orgId, id("rhea"), rev + 1, [{ id: "deals", on: true }]);
+    assert.isTrue(yield* listed);
   }).pipe(Effect.provide(layer)),
 );
 
@@ -2108,9 +2193,42 @@ describe("team starter and personal layouts", () => {
             change: { _tag: "edit", list: "clients", key, rev, values: { [field.name]: "Done" } },
           }),
         );
+        const deal = beforeArchive.lists.find((one) => one.list === "deals")!.rows[0]!;
+        const writes = Effect.forEach(
+          [
+            { _tag: "edit", list: "clients", key, rev, values: { title: "New name" } },
+            {
+              _tag: "edit",
+              list: "deals",
+              key: deal.key,
+              rev: deal.rev,
+              values: { stage: "in-talks" },
+            },
+          ] as const,
+          (change) =>
+            KinSpaces.change(caller("rhea"), { orgId, space, change }).pipe(
+              Effect.match({
+                onSuccess: () => "saved",
+                onFailure: (error) => (isChatError(error) ? error.reason : "unexpected"),
+              }),
+            ),
+        );
+        assert.deepStrictEqual(yield* writes, ["not_allowed", "not_allowed"]);
         yield* Effect.flip(view("zoya"));
         assert.deepStrictEqual((yield* KinSpaces.list(who("zoya"), orgId)).bar.team.tabs, []);
+        const changedBar = yield* KinSpaces.setBar(who("rhea"), {
+          orgId,
+          scope: "team",
+          rev: picked.team.rev,
+          tabs: ["tasks"],
+        });
+        assert.deepStrictEqual(changedBar.team.tabs, ["tasks"]);
         yield* KinSpaces.shape(caller("rhea"), { ...team, rev: 4, archive: false });
+        assert.deepStrictEqual((yield* KinSpaces.list(who("zoya"), orgId)).bar.team.tabs, [
+          "tasks",
+          "space:" + space,
+        ]);
+        assert.deepStrictEqual(yield* writes, ["saved", "saved"]);
         assert.strictEqual((yield* view("zoya")).body.name, "Shops");
       }).pipe(Effect.provide(layer)),
   );
@@ -2244,8 +2362,85 @@ it.effect(
       const withStep = yield* listed("dev");
       assert.isUndefined(withStep?.customized);
       assert.deepStrictEqual(withStep?.fieldPages, [{ list: "work", page: "entry" }]);
+      const hidden = yield* KinSpaces.shape(caller("rhea"), {
+        ...team,
+        rev: 3,
+        ops: [
+          { op: "add", into: "entry", part: { type: "container", id: "group", blocks: [] } },
+          { op: "move", part: "details", into: "group" },
+          { op: "set", part: "group", props: { hidden: true } },
+        ],
+      });
+      assert.isTrue(hidden.ok);
+      // Both clients subscribe to the first field page advertised for a record.
+      assert.isUndefined((yield* listed("dev"))?.fieldPages);
+      assert.deepStrictEqual((yield* listed("rhea"))?.fieldPages, withStep?.fieldPages);
+      assert.isTrue(
+        (yield* KinSpaces.shape(caller("rhea"), {
+          ...team,
+          rev: hidden.rev,
+          ops: [{ op: "set", part: "group", props: { hidden: false } }],
+        })).ok,
+      );
+      assert.deepStrictEqual((yield* listed("dev"))?.fieldPages, withStep?.fieldPages);
+
       assert.isTrue((yield* listed("rhea"))?.customized);
     }).pipe(Effect.provide(layer)),
+);
+
+it.effect("hidden groups keep editable fields but do not stream their records", () =>
+  Effect.gen(function* () {
+    yield* seed;
+    const task = yield* Work.create([owner], {
+      orgId,
+      clientRequestId: "quiet",
+      title: "Invented private work",
+    });
+    const added = yield* shape("rhea", {
+      rev: 0,
+      ops: [
+        {
+          op: "add",
+          into: "home",
+          part: {
+            type: "container",
+            id: "group",
+            blocks: [
+              {
+                type: "list",
+                id: "jobs",
+                layout: "rows",
+                source: { list: "work" },
+                columns: ["title"],
+              },
+            ],
+          },
+        },
+      ],
+    });
+    assert.isTrue(added.ok);
+    const read = () => KinSpaces.view([owner], { orgId, space: "prospects", homeOnly: true });
+    const jobs = (view: KinSpaceView) => view.lists.find((one) => one.list === "work")!;
+    const visible = yield* read();
+    assert.strictEqual(jobs(visible).rows[0]?.key, task.key);
+    const hidden = yield* shape("rhea", {
+      rev: added.rev,
+      ops: [{ op: "set", part: "group", props: { hidden: true } }],
+    });
+    assert.isTrue(hidden.ok);
+    const quiet = yield* read();
+    assert.deepStrictEqual(jobs(quiet).fields, jobs(visible).fields);
+    assert.deepStrictEqual(jobs(quiet).rows, []);
+    assert.strictEqual(jobs(quiet).more, 0);
+    assert.isUndefined(jobs(quiet).total);
+    assert.notInclude(JSON.stringify(quiet), "Invented private work");
+    assert.deepStrictEqual(
+      quiet.lists.filter((one) => one.list !== "work"),
+      visible.lists.filter((one) => one.list !== "work"),
+    );
+    assert.isTrue((yield* shape("rhea", { rev: hidden.rev, undo: true })).ok);
+    assert.deepStrictEqual(jobs(yield* read()), jobs(visible));
+  }).pipe(Effect.provide(layer)),
 );
 
 it.effect(
@@ -5899,6 +6094,170 @@ describe("a Space opens a place as the app's own screen does", () => {
     });
     return { lead };
   });
+
+  it.effect(
+    "lists only team Spaces with a readable visible part and restores pins after a grant",
+    () =>
+      Effect.gen(function* () {
+        const { lead } = yield* seedLead;
+        const sql = yield* SqlClient.SqlClient;
+        const bank = "team-bankandledgers01";
+        const mixed = "team-mixedactivities1";
+        const privateId = "mine-privateledgers01";
+        const ledger = { id: "ledger", type: "slot", slot: "moneyLedgers" };
+        const tasks = { id: "tasks", type: "slot", slot: "taskQueue" };
+        const sales = {
+          id: "sales",
+          type: "figure",
+          source: { list: "deals" },
+          agg: { op: "count" },
+        };
+        const save = (space: string, name: string, blocks: unknown[], person = "") =>
+          sql`INSERT INTO kin_space_shapes (org_id, space_id, person_id, rev, body_json, set_by, via, set_at)
+          VALUES (${orgId}, ${space}, ${person}, 1, ${JSON.stringify({
+            version: 1,
+            name,
+            composed: true,
+            pages: [{ id: "home", blocks }],
+          })}, 'person:rhea', 'rpc', 1)`;
+        yield* save(bank, "Bank and ledgers", [
+          { type: "slot", id: "bank", slot: "moneyBank" },
+          ledger,
+          { type: "container", id: "other", direction: "row", hidden: true, blocks: [tasks] },
+        ]);
+        const clients = { ...sales, id: "customers", source: { list: "clients" } };
+        yield* save(mixed, "Daily work", [sales, clients, tasks]);
+        const reports = "team-salesreports0001";
+        yield* save(reports, "Sales reports", [sales]);
+        yield* save(privateId, "My ledger", [ledger], "dev");
+        const tabs = ["space:" + bank, "tasks", "space:" + mixed];
+        yield* KinSpaces.setBar(who("rhea"), { orgId, scope: "team", rev: 0, tabs });
+        yield* KinSpaces.setBar(who("mira"), { orgId, scope: "personal", rev: 0, tabs });
+        for (const name of ["dev", "zoya", "mira", "meera", "rhea"]) {
+          const money = !["dev", "zoya"].includes(name);
+          const { spaces, bar } = yield* KinSpaces.list(who(name), orgId);
+          const ids = spaces.map((one) => one.id);
+          assert.strictEqual(ids.includes(bank), money, name);
+          assert.strictEqual(ids.includes("money"), money, name);
+          assert.strictEqual(ids.includes("clients"), name !== "dev", name);
+          assert.strictEqual(ids.includes(privateId), name === "dev", name);
+          assert.include(ids, mixed, name);
+          assert.strictEqual(ids.includes(reports), name !== "dev", name);
+          assert.deepStrictEqual(bar.team.tabs, money ? tabs : tabs.slice(1), name);
+          const catalogue = yield* KinSpaces.catalogue(who(name), orgId);
+          assert.strictEqual(
+            catalogue.spaces.some((one) => one.id === bank),
+            money,
+            name,
+          );
+        }
+        yield* lead;
+        assert.include(yield* listedIds("dev"), bank);
+        assert.notInclude(yield* listedIds("dev"), reports);
+        assert.notInclude(yield* listedIds("dev"), "prospects");
+        for (const grant of [0, 1]) {
+          yield* sql`UPDATE kin_people SET sees_money = ${grant} WHERE person_id = 'mira'`;
+          const { bar } = yield* KinSpaces.list(who("mira"), orgId);
+          assert.deepStrictEqual(bar.personal, { rev: 1, tabs: grant ? tabs : tabs.slice(1) });
+        }
+      }).pipe(Effect.provide(layer)),
+  );
+
+  const hidden = "team-bankandledgers01";
+  const missing = "team-doesnotexist0001";
+  const hideFromDev = Effect.gen(function* () {
+    yield* seed;
+    const sql = yield* SqlClient.SqlClient;
+    yield* sql`INSERT INTO kin_space_shapes (org_id, space_id, person_id, rev, body_json, set_by, via, set_at)
+      VALUES (${orgId}, ${hidden}, '', 1, '{"version":1,"name":"Bank and ledgers","composed":true,"pages":[{"id":"home","blocks":[{"type":"slot","slot":"moneyLedgers","id":"ledger"},{"type":"figure","id":"sales","source":{"list":"deals"},"agg":{"op":"count"}}]}]}', 'person:rhea','rpc',1)`;
+  });
+  const refusal = <A, E, R>(read: Effect.Effect<A, E, R>) =>
+    Effect.map(Effect.flip(read), (error) => {
+      if (!isChatError(error)) return assert.fail("Expected a Space refusal");
+      return [error._tag, error.reason, error.message];
+    });
+
+  it.effect.each(["work", "deals"] as const)(
+    "a hidden Space and a missing one refuse the same %s change",
+    (list) =>
+      Effect.gen(function* () {
+        yield* hideFromDev;
+        const person = KinSpaces.personCaller(who("dev"), orgId, "kin.spaces.change");
+        if (isChatError(person)) return yield* person;
+        const edit = (space: string) =>
+          refusal(
+            KinSpaces.change(person, {
+              orgId,
+              space,
+              change: { _tag: "edit", list, key: "W-1", rev: 1, values: { title: "Updated" } },
+            }),
+          );
+        assert.deepStrictEqual(yield* edit(hidden), yield* edit(missing));
+      }).pipe(Effect.provide(layer)),
+  );
+
+  it.effect.each(["empty", "rename"])(
+    "a hidden Space and a missing one refuse the same %s personal shape",
+    (op) =>
+      Effect.gen(function* () {
+        yield* hideFromDev;
+        const edit = (space: string) =>
+          refusal(
+            KinSpaces.shape(caller("dev"), {
+              orgId,
+              space,
+              rev: 0,
+              ops: op === "empty" ? [] : [{ op: "name", name: "Personal" }],
+            }),
+          );
+        assert.deepStrictEqual(yield* edit(hidden), yield* edit(missing));
+      }).pipe(Effect.provide(layer)),
+  );
+
+  it.effect.each(["rows", "partRows", "history"] as const)(
+    "a hidden Space and a missing one refuse the same %s read",
+    (method) =>
+      Effect.gen(function* () {
+        yield* hideFromDev;
+        const read = (space: string) => {
+          const input = { orgId, space, part: "sales" };
+          switch (method) {
+            case "rows":
+              return refusal(KinSpaces.rows(who("dev"), input));
+            case "partRows":
+              return refusal(KinSpaces.partRows(who("dev"), input, viewerOfPeople([id("dev")])));
+            case "history":
+              return refusal(KinSpaces.history(who("dev"), { orgId, space, before: 2 }));
+          }
+        };
+        assert.deepStrictEqual(yield* read(hidden), yield* read(missing));
+      }).pipe(Effect.provide(layer)),
+  );
+
+  it.effect("refuses links to a restricted team Space without naming its contents", () =>
+    Effect.gen(function* () {
+      yield* seed;
+      const sql = yield* SqlClient.SqlClient;
+      const space = "team-bankandledgers01";
+      yield* sql`INSERT INTO kin_space_shapes (org_id, space_id, person_id, rev, body_json, set_by, via, set_at)
+        VALUES (${orgId}, ${space}, '', 1, '{"version":1,"name":"Bank and ledgers","composed":true,"pages":[{"id":"home","blocks":[{"type":"slot","slot":"moneyBank","id":"bank"}]}]}', 'person:rhea','rpc',1)`;
+      for (const name of ["zoya", "mira"]) {
+        const failure = yield* Effect.flip(
+          KinSpaces.subscribe(who(name), { orgId, space, homeOnly: true }).pipe(Stream.runHead),
+        );
+        assert.strictEqual(isChatError(failure) && failure.message, "There is no such space.");
+      }
+      for (const name of ["rhea", "meera"]) assert.include(yield* listedIds(name), space);
+      for (const id of ["money", "clients", "prospects"]) {
+        const failure = yield* Effect.flip(
+          KinSpaces.subscribe(who("dev"), { orgId, space: id, homeOnly: true }).pipe(
+            Stream.runHead,
+          ),
+        );
+        assert.strictEqual(isChatError(failure) && failure.message, "There is no such space.");
+      }
+    }).pipe(Effect.provide(layer)),
+  );
 
   it.effect(
     "Money and its invoices open to a project lead with only their projects' invoices, never to a teammate with neither",

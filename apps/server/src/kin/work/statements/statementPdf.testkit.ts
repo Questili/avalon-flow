@@ -29,7 +29,23 @@ export const pdf = (
     ]);
   const catalog = add("");
   const pagesId = add("");
-  const font = add("<< /Type /Font /Subtype /Type1 /BaseFont /Helvetica >>");
+  // The single-byte fixture font cannot encode ₹. Map its spare byte back to the printed symbol.
+  const rupee = pages.some((page) =>
+    page.some((row) => row.some(({ text }) => text.includes("₹"))),
+  );
+  const unicode = rupee
+    ? add(
+        stream(
+          "",
+          Buffer.from(
+            "begincmap 1 begincodespacerange <00> <FF> endcodespacerange 1 beginbfrange <20> <7E> <0020> endbfrange 1 beginbfchar <80> <20B9> endbfchar endcmap",
+          ),
+        ),
+      )
+    : undefined;
+  const font = add(
+    `<< /Type /Font /Subtype /Type1 /BaseFont /Helvetica ${unicode === undefined ? "" : `/ToUnicode ${unicode} 0 R `}>>`,
+  );
   const kids: Array<number> = [];
   const escape = (text: string) => text.replace(/[\\()]/g, (c) => `\\${c}`);
   for (const lines of pages) {
@@ -37,7 +53,7 @@ export const pdf = (
       .flatMap((cells, index) =>
         cells.map(
           (cell) =>
-            `BT /F1 ${cell.size ?? 8} Tf ${cell.x} ${cell.y ?? 800 - index * 12} Td (${escape(cell.text)}) Tj ET`,
+            `BT /F1 ${cell.size ?? 8} Tf ${cell.x} ${cell.y ?? 800 - index * 12} Td (${escape(cell.text.replaceAll("₹", "\x80"))}) Tj ET`,
         ),
       )
       .join("\n");

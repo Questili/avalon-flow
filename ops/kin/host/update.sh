@@ -228,27 +228,41 @@ server_url() {
   echo "http://127.0.0.1:${port:-3773}"
 }
 
-# Empty when the running build is healthy; otherwise one line saying what isn't.
-health() {
-  local build="$1" state restarts url waited=0 want got
-  # A build that crashes on boot still reads "active" right after restart; Restart=always hides it.
-  sleep 15
+wait_for_answer() {
+  local url="$1" waited=0
+  until curl -sS -o /dev/null --max-time 5 "$url/" 2>/dev/null; do
+    [ "$waited" -lt "$ANSWER_TIMEOUT" ] || return 1
+    sleep 5
+    waited=$((waited + 5))
+  done
+}
+
+service_problem() {
+  local state restarts
   # systemctl show prints properties in its own order, so read them one at a time.
   state="$(systemctl --user show -P ActiveState kin-server)"
   restarts="$(systemctl --user show -P NRestarts kin-server)"
   if [ "$state" != active ] || [ "$restarts" != 0 ]; then
     echo "it didn't stay up (ActiveState=$state NRestarts=$restarts)"
+  fi
+}
+
+fence_version() {
+  sed -n 's/^FENCE_VERSION=\([1-9][0-9]*\)$/\1/p' "$1" 2>/dev/null || true
+}
+
+# Empty when the running build is healthy; otherwise one line saying what isn't.
+health() {
+  local build="$1" problem restarts url want got
+  # A build that crashes on boot still reads "active" right after restart; Restart=always hides it.
+  sleep 15
+  problem="$(service_problem)"
+  if [ -n "$problem" ]; then echo "$problem"; return; fi
+  url="$(server_url)"
+  if ! wait_for_answer "$url"; then
+    echo "it didn't answer on $url within ${ANSWER_TIMEOUT}s"
     return
   fi
-  url="$(server_url)"
-  until curl -sS -o /dev/null --max-time 5 "$url/" 2>/dev/null; do
-    if [ "$waited" -ge "$ANSWER_TIMEOUT" ]; then
-      echo "it didn't answer on $url within ${ANSWER_TIMEOUT}s"
-      return
-    fi
-    sleep 5
-    waited=$((waited + 5))
-  done
   want="$(build_heads "$build")"
   got="$(db_heads)"
   if [ "${got% *}" -lt "${want% *}" ] || [ "${got#* }" -lt "${want#* }" ]; then
@@ -437,11 +451,23 @@ check_opt_runner_drift() {
 }
 
 stop_server() {
+  local state pid
   if ! systemctl --user stop kin-server; then
     # On first installation the unit may not exist yet. A bus error is not proof of absence.
     [ "${1:-}" = first-install ] && [ "$(systemctl --user show -P LoadState kin-server)" = not-found ] || return 1
+    [ "$(systemctl --user show -P ActiveState kin-server)" = inactive ]
+    return
   fi
-  [ "$(systemctl --user show -P ActiveState kin-server)" = inactive ]
+  state="$(systemctl --user show -P ActiveState kin-server)" || return 1
+  pid="$(systemctl --user show -P MainPID kin-server)" || return 1
+  [ "$pid" = 0 ] || return 1
+  case "$state" in
+    inactive)
+      # Rollback also clears the start limit a crash-looping build may have hit.
+      if [ "${1:-}" = rollback ]; then systemctl --user reset-failed kin-server 2>/dev/null || true; fi ;;
+    failed) systemctl --user reset-failed kin-server ;;
+    *) return 1 ;;
+  esac
 }
 
 # Stops kin-litestream before a database swap/rollback and verifies it is no longer running or activating.
@@ -503,7 +529,14 @@ deploy() {
   wait_for_turns
   # Stopped first, so the backup holds every write the previous build made.
   if ! stop_server "${previous:-first-install}"; then
-    say "could not verify kin-server stopped. No backup or switch attempted; check systemctl --user status kin-server."
+    problem="could not verify kin-server stopped. No backup or switch attempted."
+    if [ -z "$has_previous" ]; then
+      say "$problem No previous build to start. See $STATUS."
+    elif systemctl --user start kin-server && wait_for_answer "$(server_url)"; then
+      say "$problem The previous build is running and answering."
+    else
+      say "$problem Could not confirm the previous build is running. See $STATUS."
+    fi
     return 1
   fi
   if ! backup_db "$sha"; then
@@ -534,16 +567,19 @@ deploy() {
       say "couldn't turn on the hourly temp clean; see systemctl --user status kin-temp-clean.timer."
     prune_builds "$build" "$previous"
     prune_backups
+    if [ -n "$has_previous" ] && [ "$(fence_version "$previous/ops/kin/host/fence-version")" != "$(fence_version "$build/ops/kin/host/fence-version")" ]; then
+      say "sandbox version changed. $sha is running; as root, update /root/kin-ops to $sha and rerun /root/kin-ops/ops/kin/host/setup.sh."
+      return 42
+    fi
     return 0
   fi
 
   say "$sha is not healthy: $problem."
   touch "$build/.failed" || true
-  if ! stop_server; then
+  if ! stop_server rollback; then
     say "ROLLBACK STOPPED: could not verify kin-server stopped. Left $build and $DB in place. Check systemctl --user status kin-server before recovery. Backup: ${BACKUP:-none}."
     return 1
   fi
-  systemctl --user reset-failed kin-server 2>/dev/null || true
   if [ -z "$has_previous" ]; then
     # First install: nothing to go back to. Stop the crash loop so a rerun rebuilds.
     rm -f "$CURRENT"

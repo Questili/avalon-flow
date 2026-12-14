@@ -1,6 +1,6 @@
-import { kinSpaceRegisterId } from "@t3tools/contracts";
+import { kinSpaceRegisterId, type KinSpaceRegister } from "@t3tools/contracts";
 
-import { ACTIONS, PROCESS_LIMITS } from "./model.ts";
+import { ACTIONS, PROCESS_LIMITS, clientEquality } from "./model.ts";
 import type { Action, Process, Start, Step, Term, Value } from "./model.ts";
 
 const MAX_BYTES = 32_768;
@@ -206,13 +206,57 @@ function withArray<T>(
   }
 }
 
-function isCustomList(value: string): boolean {
+function isCustomList(value: string): value is KinSpaceRegister {
   const id = kinSpaceRegisterId(value);
   return id !== null && !FORBIDDEN_KEYS.has(id);
 }
 
-function isAllowedSource(value: string): boolean {
-  return value === "work" || value === "projects" || isCustomList(value);
+export const DEAL_WON = {
+  when: "changed",
+  list: "deals",
+  field: "state",
+  from: "open",
+  becomes: "done",
+} as const satisfies Start;
+
+export function eventSource(start: Start) {
+  if (!("list" in start)) return null;
+  const { list } = start;
+  if (list === "work" || list === "projects" || isCustomList(list)) return list;
+  return list === DEAL_WON.list &&
+    start.when === DEAL_WON.when &&
+    start.field === DEAL_WON.field &&
+    start.from === DEAL_WON.from &&
+    start.becomes === DEAL_WON.becomes
+    ? list
+    : null;
+}
+
+function checkFollowUp(process: Process) {
+  const { steps, condition } = process;
+  const task = steps.at(-1);
+  const delay = steps.length === 2 ? steps[0] : undefined;
+  if (condition !== undefined && !clientEquality(condition))
+    fail("Choose one verified client key or ask which client to use.");
+  if (
+    steps.length > 2 ||
+    (delay && (!("waitMinutes" in delay) || typeof delay.waitMinutes !== "number")) ||
+    process.routines ||
+    process.figures ||
+    process.transitions ||
+    !task ||
+    !("action" in task) ||
+    task.action !== "createTask" ||
+    task.saveAs ||
+    task.with.notes !== undefined ||
+    typeof task.with.title !== "string" ||
+    task.with.title.length > 200 ||
+    task.with.title.trim() !== task.with.title ||
+    /[\p{Cc}\p{Cf}\p{Zl}\p{Zp}]|:\/\/|\b(?:DL|C)-\d+\b/iu.test(task.with.title)
+  )
+    fail(
+      "A won deal can only create one task with a plain title, optionally after a delay. Leave out deal details.",
+    );
 }
 
 function assertLabelText(input: string, label: string, exact = false): string {
@@ -594,8 +638,8 @@ function parseStart(ctx: Context, input: unknown): Start {
           : ["when", "list", "field", "becomes", "from"],
         "start",
       );
-      if (typeof obj.list !== "string" || !isAllowedSource(obj.list)) {
-        fail("Start list must be work, projects, or a custom list (list:<id>).");
+      if (typeof obj.list !== "string") {
+        fail("Choose a list to start the workflow.");
       }
       chargeChars(ctx, obj.list.length);
       const hasField = Object.hasOwn(obj, "field");
@@ -800,6 +844,11 @@ export function parseProcess(input: unknown): Process {
     };
   });
 
+  if ("list" in process.start) {
+    const list = eventSource(process.start);
+    if (!list) fail("That record change cannot start a workflow.");
+    if (list === "deals") checkFollowUp(process);
+  }
   const byteSize = Buffer.byteLength(JSON.stringify(process), "utf8");
   if (byteSize > MAX_BYTES) {
     fail("Process exceeds the 32 KiB size limit.");
@@ -807,12 +856,7 @@ export function parseProcess(input: unknown): Process {
   return process;
 }
 
-export const processGuide = [
-  "Use these workflow details.",
-  "",
-  "Process fields:",
-  "- name: title, 1-60 characters.",
-  '- start: {when:"created", list, field?, becomes?} | {when:"changed", list, field?, from?, becomes?} | {when:"every", minutes} (1-525600) | {when:"button"}. Lists: "work", "projects", or "list:<id>".',
+const optionalFields = [
   "- condition (optional): check required before steps run.",
   "- steps: up to 64 steps including routines; 32 KiB.",
   "- routines (optional): named reusable step lists ({name:[...]}); cannot circle back to themselves.",
@@ -820,6 +864,9 @@ export const processGuide = [
   "- figures (optional): named output values ({label: value}).",
   "",
   "Values (used in condition, with, value, if, waitMinutes, waitUntil, figures):",
+].join("\n");
+
+const stepGuide = [
   "- Direct: text, number, true/false, or empty (null).",
   '- Record field: {field:"title"} or prior {field:"before.state"} (key, rev, list, state, title, owner, project, client, due, or shared non-sensitive fields).',
   '- Saved value: {variable:"name"} (from remember, saveAs, or as).',
@@ -838,6 +885,43 @@ export const processGuide = [
   "",
   "Private and sensitive records are excluded. Workflow writes don’t trigger other workflows. Permissions and notifications stay fixed.",
   "",
-  "Example:",
-  '{"name":"Kick off onboarding","start":{"when":"changed","list":"work","field":"state","becomes":"doing"},"steps":[{"action":"createTask","with":{"title":{"calculation":"join","values":["Onboard ",{"field":"title"}]}},"saveAs":"task"},{"action":"sendMessage","with":{"text":"Onboarding task created."}}],"figures":{"FollowUp":{"variable":"task"}}}',
 ].join("\n");
+
+export function processGuide(readable: readonly string[], won: boolean) {
+  const lists = new Set<string>();
+  for (const list of readable) {
+    if (eventSource({ when: "created", list })) lists.add(isCustomList(list) ? "list:<id>" : list);
+  }
+  const hint = lists.size
+    ? " Lists: " +
+      new Intl.ListFormat("en", { type: "disjunction" }).format(
+        [...lists].map((list) => JSON.stringify(list)),
+      ) +
+      "."
+    : "";
+  return [
+    "Use these workflow details.",
+    "",
+    "Process fields:",
+    "- name: title, 1-60 characters.",
+    `- start: {when:"created", list, field?, becomes?} | {when:"changed", list, field?, from?, becomes?} | {when:"every", minutes} (1-525600) | {when:"button"}.${hint}`,
+    won
+      ? [
+          "Deal Won: one team task, fixed title, no deal details. For one client, require client equal to its verified key or ask.",
+          "Won example:",
+          JSON.stringify({
+            name: "Kickoff",
+            start: DEAL_WON,
+            steps: [{ action: "createTask", with: { title: "Plan kickoff" } }],
+          }),
+          "- steps: up to 64 including routines; 32 KiB.",
+          "Optional: condition, routines ({name:[...]}, no cycles), transitions ([{from,to,when?}], team rules apply), figures ({label:value}).",
+          "",
+          "Values:",
+        ].join("\n")
+      : optionalFields,
+    stepGuide,
+    "Example:",
+    '{"name":"Kick off onboarding","start":{"when":"changed","list":"work","field":"state","becomes":"doing"},"steps":[{"action":"createTask","with":{"title":{"calculation":"join","values":["Onboard ",{"field":"title"}]}},"saveAs":"task"},{"action":"sendMessage","with":{"text":"Onboarding task created."}}],"figures":{"FollowUp":{"variable":"task"}}}',
+  ].join("\n");
+}

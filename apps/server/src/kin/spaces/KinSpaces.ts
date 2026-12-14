@@ -15,6 +15,7 @@ import {
   KIN_SPACE_NATIVE_SLOTS,
   kinSpaceIsHomeSlot,
   kinSpaceIsRecordSlot,
+  kinSpaceSlotKnown,
   type KinSpaceSlotName,
   type KinSpaceIcon,
   KIN_SPACE_COMMANDS,
@@ -28,6 +29,7 @@ import {
   kinSpaceBlockKit,
   kinSpaceCanChoose,
   kinSpaceBlocks,
+  kinSpaceVisibleBlocks,
   kinSpaceCurrencyOf,
   kinSpaceDateBucket,
   kinSpaceDayIn,
@@ -356,7 +358,7 @@ const current = Effect.fn("KinSpaces.current")(function* (
     stored,
     effective,
     teamRev: team?.rev ?? 0,
-    archived: team?.archived === true,
+    archived: team?.archived === true || stored?.archived === true,
     custom: team?.custom ?? [],
     from: stored?.body == null ? ("starter" as const) : ("mine" as const),
     bodyHash: effective?.body == null ? presetHash(space, body) : effective.hash,
@@ -1111,7 +1113,7 @@ const homeOpenTo = Effect.fn("KinSpaces.homeOpenTo")(function* (
     if (details?.type === "record" && isSpaceRegister(details.list))
       return (yield* registerFields(orgId, viewer, details.list)) !== null;
     if (details?.type === "record") kind = details.list === "invoices" ? "money" : details.list;
-    else if (kinSpaceListsRead(starter).includes("clients")) kind = "clients";
+    else if (!starter.composed && kinSpaceListsRead(starter).includes("clients")) kind = "clients";
   }
   if (kind === "projects") return (yield* workFields(orgId, viewer, "projects")) !== null;
   if (kind !== "clients" && kind !== "money") return true;
@@ -1284,7 +1286,7 @@ export const shape = Effect.fn("KinSpaces.shape")(function* (
     (input.editor !== undefined ||
       input.field !== undefined ||
       input.create ||
-      input.archive !== undefined) &&
+      (input.archive !== undefined && !space.startsWith("mine-"))) &&
     !team
   )
     return yield* notHere;
@@ -1303,6 +1305,7 @@ export const shape = Effect.fn("KinSpaces.shape")(function* (
     caller.operations.via === "rpc" &&
     caller.operations.actor.personId === personId &&
     (yield* CodingAgentCall) === undefined;
+  if (input.archive !== undefined && !screenPerson) return yield* notHere;
   if (input.processAction) {
     if (
       !screenPerson ||
@@ -1375,7 +1378,7 @@ export const shape = Effect.fn("KinSpaces.shape")(function* (
       }
       const viewer = yield* viewerFor(caller.people, orgId);
       // A blank Space has no stored home until its first revision is written.
-      if (creating === undefined) {
+      if (team && creating === undefined) {
         // An owner can still revoke an editor when the home is unavailable.
         if (input.editor?.grant !== false && !(yield* homeOpenTo(orgId, viewer, space)))
           return yield* notHere;
@@ -1406,18 +1409,35 @@ export const shape = Effect.fn("KinSpaces.shape")(function* (
       }
       const now =
         creating === undefined
-          ? yield* current(orgId, space, audience)
-          : { rev: 0, body: blankSpace(creating), stored: null, custom: [], archived: false };
+          ? yield* current(orgId, space, audience).pipe(
+              Effect.catchIf(
+                (error) => !team && space.startsWith("team-") && error === unknownSpace,
+                () => Effect.fail(notHere),
+              ),
+            )
+          : {
+              space,
+              rev: 0,
+              body: blankSpace(creating),
+              stored: null,
+              custom: [],
+              archived: false,
+            };
+      if (!team && creating === undefined) {
+        if (!(yield* spaceOpenTo(caller.person, viewer, now))) return yield* notHere;
+        if (caller.audience && !(yield* spaceOpenTo(caller.person, caller.audience, now)))
+          return yield* notHere;
+      }
       if (authoring?.blank && input.rev !== now.rev)
         return refused(now.rev, [
           { code: "stale", message: "The layout changed. Read it before rebuilding." },
         ]);
-      if (team && input.rev !== now.rev)
+      if ((team || input.archive !== undefined) && input.rev !== now.rev)
         return refused(now.rev, [
-          { code: "stale", message: "The team layout changed. Check it before trying again." },
+          { code: "stale", message: "The layout changed. Check it before trying again." },
         ]);
       if (input.create || input.archive !== undefined) {
-        if (!team || !(yield* ownerLevel(orgId, personId))) return yield* notHere;
+        if (team && !(yield* ownerLevel(orgId, personId))) return yield* notHere;
         if (
           input.editor ||
           input.field ||
@@ -1430,7 +1450,7 @@ export const shape = Effect.fn("KinSpaces.shape")(function* (
           return yield* invalid("Save this change separately.");
         const added = input.create;
         const target = added?.id ?? space;
-        if (!/^team-[a-z0-9]{16,32}$/.test(target)) return yield* notHere;
+        if (team && !/^team-[a-z0-9]{16,32}$/.test(target)) return yield* notHere;
         const at = yield* Clock.currentTimeMillis;
         if (added) {
           if (!Object.hasOwn(KIN_SPACE_PRESETS, space)) return yield* notHere;
@@ -1462,22 +1482,27 @@ export const shape = Effect.fn("KinSpaces.shape")(function* (
               : { ...KIN_SPACE_PRESETS[space]!, name: added.name }
             : {
                 ...now.body,
-                custom: now.custom,
+                ...(team ? { custom: now.custom } : {}),
                 ...(input.archive ? { archived: true as const } : {}),
               },
         );
         const rev = added ? 1 : now.rev + 1;
-        const receipt = added
-          ? "Team space created"
-          : input.archive
-            ? "Team space archived"
-            : "Team space restored";
+        const receipt = !team
+          ? input.archive
+            ? "Space archived"
+            : "Space restored"
+          : added
+            ? "Team space created"
+            : input.archive
+              ? "Team space archived"
+              : "Team space restored";
         yield* sql`INSERT INTO kin_space_shapes
           (org_id,space_id,person_id,rev,body_json,undo_to,set_by,via,set_at,why)
-          VALUES (${orgId},${target},${TEAM},${rev},${json},${added ? 0 : now.rev},${"person:" + personId},${caller.operations.via},${at},${receipt})`;
+          VALUES (${orgId},${target},${audience},${rev},${json},${added ? 0 : now.rev},${"person:" + personId},${caller.operations.via},${at},${receipt})`;
         if (input.archive)
           yield* sql`UPDATE kin_space_processes SET status='paused',rev=rev+1,next_at=NULL,changed_at=${at}
-          WHERE org_id=${orgId} AND space_id=${target} AND status='active'`;
+          WHERE org_id=${orgId} AND space_id=${target} AND status='active'
+          ${team ? sql`` : sql`AND person_id=${personId}`}`;
         yield* refresh.touch(orgId, "shell");
         return { ok: true as const, rev, receipt };
       }
@@ -1654,14 +1679,14 @@ export const shape = Effect.fn("KinSpaces.shape")(function* (
           return refused(now.rev, [
             { code: "bad_value", message: "There is nothing to undo; this is the starter layout." },
           ]);
-        // Walk past any duplicate earlier revisions so Undo never gets stuck on an identical copy;
-        // stored text is compared, and only the revision it lands on is parsed.
+        // Restoration repeats the previous layout. Undo skips both the copy and the
+        // archived revision so it cannot retire a Space without pausing its workflows.
         const visited = new Set<number>([now.rev]);
         let stepRev = now.stored.undoTo;
         let back = yield* rawAt(orgId, space, audience, stepRev);
         while (back !== undefined && stepRev > 0 && !visited.has(stepRev)) {
           visited.add(stepRev);
-          if (back.json !== now.stored.json) break;
+          if (back.json !== now.stored.json && !parsedOf(back.json).archived) break;
           stepRev = back.undoTo;
           back = yield* rawAt(orgId, space, audience, stepRev);
         }
@@ -1752,6 +1777,8 @@ export const shape = Effect.fn("KinSpaces.shape")(function* (
             message: "Only an owner can show or hide the bank, recent money and partners here.",
           });
       }
+      if (space.startsWith("mine-") && parsedOf(next.json).archived)
+        return yield* invalid("Use Archive space to pause its workflows.");
       if (team && space.startsWith("team-") && (next.body === null || parsedOf(next.json).archived))
         return yield* invalid("Only an owner can archive a team space.");
       if (team && (input.undo || input.restore !== undefined)) {
@@ -1872,8 +1899,8 @@ export const history = Effect.fn("KinSpaces.historyPage")(function* (
 ) {
   const person = yield* personIn(people, input.orgId);
   const viewer = yield* viewerFor(people, input.orgId);
-  if (!(yield* homeOpenTo(input.orgId, viewer, input.space))) return yield* unknownSpace;
-  yield* current(input.orgId, input.space, person.personId);
+  const held = yield* current(input.orgId, input.space, person.personId);
+  if (!(yield* spaceOpenTo(person, viewer, held))) return yield* unknownSpace;
   return yield* historyOf(input.orgId, input.space, person.personId, input.before);
 }, settled);
 
@@ -2207,6 +2234,17 @@ function visibleDataBlock(block: DataBlock, list: LoadedList | undefined): DataB
   };
 }
 
+function actionVisible(
+  item: Extract<KinSpaceBlock, { type: "actions" }>["items"][number],
+  byList: ReadonlyMap<KinSpaceList, LoadedList>,
+) {
+  if (!isSpaceRegister(item.list)) return true;
+  const fields = byList.get(item.list)?.fields;
+  return [...item.ask, ...Object.keys(item.set ?? {})].every((name) =>
+    fields?.some((field) => field.name === name),
+  );
+}
+
 function visibleRegisterBody(body: KinSpaceBody, lists: ReadonlyArray<LoadedList>): KinSpaceBody {
   const byList = new Map(lists.map((list) => [list.list, list]));
   return projectBlocks(body, (block) => {
@@ -2215,13 +2253,7 @@ function visibleRegisterBody(body: KinSpaceBody, lists: ReadonlyArray<LoadedList
       return data ?? undefined;
     }
     if (block.type === "actions") {
-      const items = block.items.filter((item) => {
-        if (!isSpaceRegister(item.list)) return true;
-        const fields = byList.get(item.list)?.fields;
-        return [...item.ask, ...Object.keys(item.set ?? {})].every((name) =>
-          fields?.some((field) => field.name === name),
-        );
-      });
+      const items = block.items.filter((item) => actionVisible(item, byList));
       return items.length ? { ...block, items } : undefined;
     }
     if (block.type !== "record" || !isSpaceRegister(block.list)) return block;
@@ -2231,6 +2263,73 @@ function visibleRegisterBody(body: KinSpaceBody, lists: ReadonlyArray<LoadedList
     return { ...block, fields: fields.length ? fields : ["title"] };
   });
 }
+
+const fullClients = Effect.fn("KinSpaces.fullClients")(function* (
+  orgId: KinOrgId,
+  viewer: KinViewer,
+) {
+  if (!(yield* sectionOnFor(orgId, "clients"))) return false;
+  if (viewer._tag === "ownerLevel") return true;
+  for (const reader of viewer.people) {
+    if (!(yield* placesOf(orgId, reader)).clients) return false;
+  }
+  return viewer.people.length > 0;
+});
+
+// Detail pages need a key from elsewhere. A hidden container hides every child.
+function homeParts(space: string, body: KinSpaceBody) {
+  return composeHome(space, body).pages.flatMap((page) =>
+    page.param ? [] : kinSpaceVisibleBlocks(page.blocks),
+  );
+}
+
+const partReach = Effect.fn("KinSpaces.partReach")(function* (
+  person: PersonIdentity,
+  viewer: KinViewer,
+  parts: readonly KinSpaceBlock[],
+) {
+  const slots = new Set<KinSpaceSlotName>();
+  const sources = new Set<KinSpaceList>();
+  for (const block of parts) {
+    if (block.type === "slot" && kinSpaceSlotKnown(block.slot)) slots.add(block.slot);
+    if ("source" in block) sources.add(block.source.list);
+    if (block.type === "actions") for (const item of block.items) sources.add(item.list);
+  }
+  const allowed = yield* allowedSlots(person.orgId, viewer, [...slots]);
+  const lists = sources.size
+    ? (yield* readListFields(person, person.orgId, [...sources], viewer)).lists
+    : [];
+  return { allowed, readable: new Map(lists.map((list) => [list.list, list])) };
+});
+
+const checkTeamParts = (space: string, viewer: KinViewer) =>
+  space.startsWith("team-") && (viewer._tag !== "ownerLevel" || viewer.keyed);
+
+const spaceOpenTo = Effect.fn("KinSpaces.spaceOpenTo")(function* (
+  person: PersonIdentity,
+  viewer: KinViewer,
+  { space, body }: { space: string; body: KinSpaceBody },
+  directory?: {
+    parts: readonly KinSpaceBlock[];
+    reach: Effect.Success<ReturnType<typeof partReach>>;
+  },
+) {
+  if (!(yield* homeOpenTo(person.orgId, viewer, space))) return false;
+  if (!directory && !checkTeamParts(space, viewer)) return true;
+  const parts = directory?.parts ?? homeParts(space, body);
+  const { allowed, readable } = directory?.reach ?? (yield* partReach(person, viewer, parts));
+  return parts.some((block) => {
+    if (block.type === "slot") return kinSpaceSlotKnown(block.slot) && allowed.has(block.slot);
+    if ("source" in block) {
+      const list = readable.get(block.source.list);
+      return list && visibleDataBlock(block, list) !== null;
+    }
+    if (block.type !== "actions") return false;
+    return block.items.some(
+      (item) => readable.get(item.list)?.add && actionVisible(item, readable),
+    );
+  });
+});
 
 /** Full view build including whether any counted row is confidential across all pages. */
 export const viewWithMeta = Effect.fn("KinSpaces.viewWithMeta")(function* (
@@ -2249,7 +2348,13 @@ export const viewWithMeta = Effect.fn("KinSpaces.viewWithMeta")(function* (
   if (authoring?.team && now$.archived && !(yield* ownerLevel(orgId, person.personId)))
     return yield* unknownSpace;
   const { body, rev, from, bodyHash } = now$;
-  if (!(yield* homeOpenTo(orgId, viewer, input.space))) return yield* unknownSpace;
+  // A granted editor can repair an empty team layout. The copied home's own gate still applies.
+  const open = authoring?.team
+    ? yield* homeOpenTo(orgId, viewer, input.space)
+    : yield* spaceOpenTo(person, viewer, now$);
+  if (!open) return yield* unknownSpace;
+  if (input.homeOnly && input.space === "prospects" && !(yield* fullClients(orgId, viewer)))
+    return yield* unknownSpace;
   const openedPage =
     input.openPage !== undefined && input.openKey !== undefined
       ? body.pages.find((page) => page.id === input.openPage && page.param === "key")
@@ -2267,7 +2372,7 @@ export const viewWithMeta = Effect.fn("KinSpaces.viewWithMeta")(function* (
     } else if (block.type === "record" || (block.type === "slot" && block.slot === "deal"))
       openedParts.push(block);
   }
-  const walked = walkOf(now$).lists;
+  const { lists: walked, byId } = walkOf(now$);
   // Fields alone read only the lists the opened page shows, and of a work list only the opened row.
   const fieldsOnly = input.fieldsOnly === true && !forOutline;
   const homeOnly =
@@ -2285,6 +2390,14 @@ export const viewWithMeta = Effect.fn("KinSpaces.viewWithMeta")(function* (
           : [],
     ),
   );
+  // Only the screen's row reads use this projection. Editing, links and access checks still
+  // use the full layout, including field definitions for parts the viewer can show again.
+  const shown =
+    !forOutline && !homeOnly && !fieldsOnly && byId.values().some((block) => block.hidden)
+      ? projectBlocks(body, (block) => (block.hidden ? undefined : block))
+      : body;
+  const sources = shown === body ? walked : kinSpaceListsRead(shown);
+  const visibleLists = sources === walked ? null : new Set(sources);
   const names = yield* toolNamesOf(orgId, null);
   const loaded = homeOnly
     ? {
@@ -2296,14 +2409,14 @@ export const viewWithMeta = Effect.fn("KinSpaces.viewWithMeta")(function* (
         ...(yield* readLists(
           people,
           orgId,
-          fieldsOnly ? walked.filter((list) => partLists.has(list)) : walked,
+          fieldsOnly ? walked.filter((list) => partLists.has(list)) : sources,
           viewer,
           {},
           input.narrow,
           walked,
           fieldsOnly
             ? { offset: 0, limit: 0, openKey: input.openKey }
-            : !forOutline && pageWork(body)
+            : !forOutline && pageWork(shown)
               ? {
                   offset: 0,
                   limit: SPACE_LIST_PAGE,
@@ -2314,7 +2427,20 @@ export const viewWithMeta = Effect.fn("KinSpaces.viewWithMeta")(function* (
           names,
         )),
       };
-  const { lists, me, zone } = loaded;
+  const { me, zone } = loaded;
+  let lists = loaded.lists;
+  if (visibleLists && visibleLists.size < walked.length) {
+    const metadata = yield* readListFields(
+      person,
+      orgId,
+      walked.filter((list) => !visibleLists.has(list)),
+      viewer,
+      input.narrow,
+      now$.custom,
+    );
+    const byName = new Map([...lists, ...metadata.lists].map((one) => [one.list, one]));
+    lists = walked.flatMap((list) => byName.get(list) ?? []);
+  }
   const focused =
     !fieldsOnly && input.narrow?.focus && loaded.mode === "full"
       ? lists.map((one) =>
@@ -2402,7 +2528,10 @@ export const viewWithMeta = Effect.fn("KinSpaces.viewWithMeta")(function* (
     !now$.archived &&
     (!forOutline || authoring) &&
     (yield* ownerLevel(orgId, person.personId))
-      ? yield* Processes.cards({ orgId, personId: person.personId, space: input.space })
+      ? yield* Processes.cards(
+          { orgId, personId: person.personId, space: input.space },
+          forOutline ? "maker" : "owners",
+        )
       : [];
   return {
     hasSensitive,
@@ -2410,6 +2539,7 @@ export const viewWithMeta = Effect.fn("KinSpaces.viewWithMeta")(function* (
     view: {
       space: input.space,
       ...(processes.length ? { processes } : {}),
+      ...(input.space.startsWith("mine-") ? { privateArchived: now$.archived } : {}),
       ...((!forOutline || authoring?.team) &&
       (Object.hasOwn(KIN_SPACE_PRESETS, input.space) || now$.teamRev > 0)
         ? {
@@ -2448,7 +2578,8 @@ export const viewWithMeta = Effect.fn("KinSpaces.viewWithMeta")(function* (
         ...[...names.agents].map(([id, name]) => ({ id: `agent:${id}`, name })),
       ],
       lists: focused.map((one) => {
-        if (skipRows) return { list: one.list, fields: one.fields, rows: [], more: 0 };
+        if (skipRows || (visibleLists && !visibleLists.has(one.list)))
+          return { list: one.list, fields: one.fields, rows: [], more: 0 };
         const page = one.rows.slice(0, SPACE_LIST_PAGE);
         const total = one.page?.total ?? one.rows.length;
         const more = Math.max(0, total - page.length);
@@ -2505,10 +2636,10 @@ export const rows = Effect.fn("KinSpaces.rows")(function* (
   const { orgId } = input;
   const person = yield* personIn(people, orgId);
   const viewer = yield* viewerFor(people, orgId);
-  if (!(yield* homeOpenTo(orgId, viewer, input.space))) return yield* unknownSpace;
+  const now$ = yield* current(orgId, input.space, person.personId);
+  if (!(yield* spaceOpenTo(person, viewer, now$))) return yield* unknownSpace;
   const offset = yield* offsetOf(input.cursor);
   const limit = Math.max(1, Math.min(input.limit ?? SPACE_LIST_PAGE, KIN_RECORDS_PAGE_CAP));
-  const now$ = yield* current(orgId, input.space, person.personId);
   const block = walkOf(now$).byId.get(input.part);
   if (block === undefined || !("source" in block))
     return yield* invalid(`There is no data part ${input.part} in this space.`);
@@ -2644,7 +2775,7 @@ export const partRows = Effect.fn("KinSpaces.partRows")(function* (
   const { orgId } = input;
   const person = yield* personIn(people, orgId);
   const now$ = yield* current(orgId, input.space, person.personId);
-  if (!(yield* homeOpenTo(orgId, viewer, input.space))) return yield* unknownSpace;
+  if (!(yield* spaceOpenTo(person, viewer, now$))) return yield* unknownSpace;
   const block = walkOf(now$).byId.get(input.part);
   if (block === undefined || !("source" in block)) return null;
   const { lists, cache, me, now, zone } = yield* readLists(
@@ -2744,58 +2875,35 @@ const listedSpaces = Effect.fn("KinSpaces.listedSpaces")(function* (
         AND p.status = 'active' AND r.status = 'review' GROUP BY p.space_id`;
     for (const { space, n } of pending) needsYou.set(space, n);
   }
-  const clientsOn = yield* sectionOnFor(orgId, "clients");
-  let clientsAllowed = clientsOn;
-  if (viewer._tag === "people") {
-    if (!viewer.people.length) clientsAllowed = false;
-    for (const reader of viewer.people) {
-      if (!clientsAllowed) break;
-      clientsAllowed = (yield* placesOf(orgId, reader)).clients;
-    }
-  }
-  // Clients' own gate: a project lead reaches their clients' names without the switch.
-  const clientsReach = yield* homeOpenTo(orgId, viewer, "clients");
+  const clientsAllowed = yield* fullClients(orgId, viewer);
+  const candidates = [];
   for (const id of yield* spaceIds(orgId, person.personId)) {
-    if (id === "projects" && !(yield* workFields(orgId, viewer, "projects"))) continue;
-    if (id === "money" && !(yield* homeOpenTo(orgId, viewer, "money"))) continue;
-    if (id === "clients" && !clientsReach) continue;
+    if (id === "prospects" && !clientsAllowed) continue;
     const found = yield* current(orgId, id, person.personId).pipe(Effect.option);
-    if (Option.isNone(found)) continue;
-    const teamCopy = id.startsWith("team-") && found.value.teamRev > 0;
-    if (teamCopy) {
-      if (!(yield* homeOpenTo(orgId, viewer, id))) continue;
-      const lists = kinSpaceListsRead(found.value.body);
-      // A copy of Money stays with Money, as the built-in one does when Invoices is off.
-      if (kinSpaceHomeDefaults(id, found.value.body).kind === "money") {
-        if (!(yield* homeOpenTo(orgId, viewer, "money"))) continue;
-      } else if (lists.includes("invoices") && !(yield* workFields(orgId, viewer, "invoices")))
-        continue;
-      if (lists.includes("projects") && !(yield* workFields(orgId, viewer, "projects"))) continue;
-      if (options.all && found.value.archived) continue;
-    }
-    // Prospects, changed or not, follows the copies' rule rather than staying an empty shell.
-    if (teamCopy || id === "prospects") {
-      const lists = kinSpaceListsRead(found.value.body);
-      if (lists.includes("deals") && !clientsAllowed) continue;
-      if (lists.includes("clients") && !clientsReach) continue;
-      if (
-        lists.includes("deals") &&
-        !lists.includes("clients") &&
-        !(yield* sectionOnFor(orgId, "deals"))
-      )
-        continue;
-    }
-    const waiting = yield* starterWaits(people, orgId, id, found.value.rev);
+    if (Option.isNone(found) || (options.all && found.value.archived)) continue;
+    const parts =
+      id === "prospects" || checkTeamParts(id, viewer)
+        ? homeParts(id, found.value.body)
+        : undefined;
+    candidates.push({ held: found.value, parts });
+  }
+  const reach = yield* partReach(
+    person,
+    viewer,
+    candidates.flatMap(({ parts }) => parts ?? []),
+  );
+  for (const { held, parts } of candidates) {
+    const { space: id, body, effective, custom, archived } = held;
+    if (!(yield* spaceOpenTo(person, viewer, held, parts && { parts, reach }))) continue;
+    const waiting = yield* starterWaits(people, orgId, id, held.rev);
     if (waiting && options.all !== true) continue;
-    const { body, effective, custom, archived } = found.value;
     const fieldPages: { list: KinSpaceList; page: string }[] = [];
     if (!options.all && !archived && custom.length) {
       const pending = new Set(custom.filter((field) => !field.retired).map((field) => field.list));
       for (const page of body.pages) {
         if (!pending.size) break;
         if (page.param !== "key") continue;
-        for (const part of kinSpaceBlocks({ ...body, pages: [page] })) {
-          if (part.hidden) continue;
+        for (const part of kinSpaceVisibleBlocks(page.blocks)) {
           const list =
             part.type === "record"
               ? part.list
@@ -2814,21 +2922,21 @@ const listedSpaces = Effect.fn("KinSpaces.listedSpaces")(function* (
     spaces.push({
       id,
       ...(fieldPages.length ? { fieldPages } : {}),
-      name: found.value.body.name,
+      name: body.name,
       ...(body.icon ? { icon: body.icon } : {}),
       ...(needsYou.has(id) && !archived ? { needsYou: needsYou.get(id)! } : {}),
-      rev: found.value.rev,
-      mine: found.value.from === "mine",
+      rev: held.rev,
+      mine: held.from === "mine",
       ...(options.all !== true &&
       effective?.body != null &&
       !NodeUtil.isDeepStrictEqual(body, KIN_SPACE_PRESETS[id])
         ? { customized: true as const }
         : {}),
-      ...(found.value.teamRev > 0 && !Object.hasOwn(KIN_SPACE_PRESETS, id)
+      ...(held.teamRev > 0 && !Object.hasOwn(KIN_SPACE_PRESETS, id)
         ? { shared: true as const }
         : {}),
-      ...(found.value.archived ? { archived: true as const } : {}),
-      dock: !waiting && !found.value.archived && found.value.body.dock !== false,
+      ...(archived ? { archived: true as const } : {}),
+      dock: !waiting && !archived && body.dock !== false,
     });
   }
   return { person, spaces };
@@ -3154,9 +3262,11 @@ export const change = Effect.fn("KinSpaces.change")(function* (
 ) {
   const { orgId } = input;
   const { personId } = yield* personIn([caller.person], orgId);
-  const { body } = yield* current(orgId, input.space, personId);
-  if (!(yield* homeOpenTo(orgId, yield* viewerFor(caller.people, orgId), input.space)))
-    return yield* unknownSpace;
+  const held = yield* current(orgId, input.space, personId);
+  const reader = yield* viewerFor(caller.people, orgId);
+  if (!(yield* spaceOpenTo(caller.person, reader, held))) return yield* unknownSpace;
+  const { body, archived } = held;
+  if (archived) return yield* notHere;
   if (!kinSpaceListsRead(body).includes(input.change.list))
     return yield* invalid(`This space doesn't show ${input.change.list}.`);
   const ops = yield* Operations.resolve();

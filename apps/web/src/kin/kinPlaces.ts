@@ -1,5 +1,6 @@
 import { kinIsDealKey } from "@t3tools/client-runtime/kin/kinDeals";
 import { kinSearchHitRecord } from "@t3tools/client-runtime/kin/kinDocs";
+import { kinRecordSpaceReached } from "@t3tools/client-runtime/kin/kinSpaceRowOpen";
 import {
   kinPrimaryLayout,
   type KinNavigationSpace,
@@ -112,10 +113,7 @@ export function kinSpaceRecordAddress(
           : "project" in record
             ? { space: "projects", page: "project", open: record.project }
             : null;
-  if (want === null) return null;
-  if (!spaces || (want.space === "clients" && seesClients === null)) return undefined;
-  if (want.space === "clients" && !seesClients) return null;
-  return spaces.some((space) => space.id === want.space && !space.archived) ? want : null;
+  return want === null ? null : kinRecordSpaceReached(want, spaces, seesClients);
 }
 
 export const KIN_SPACE_PATH = "/kin/$environmentId/$orgId/space/$space";

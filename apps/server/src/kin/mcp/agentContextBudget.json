@@ -5,7 +5,7 @@
     "owner": 11360,
     "confined": 11349
   },
-  "kinSharedInstructionsHash": "3d5fb500e1e2f8919e6466bdb0642eaf7abd78e324e6c3fb0fc5e8391c68e4bb",
+  "kinSharedInstructionsHash": "a55e5242c23bdf8ecc06d9e02f92d392e584dd5a2bb1aa13fe654c6a84bef1cc",
   "kinLeadOwnerNativeTools": ["Bash", "Read", "Edit", "Write", "WebSearch"],
   "kinLeadToolBytes": {
     "agent_update": {
@@ -86,12 +86,17 @@
     },
     "files_list": {
       "desc": 315,
-      "schema": 115
+      "schema": 157
     },
     "files_read": {
       "desc": 198,
       "schema": 108
     },
+    "files_make_folder": { "desc": 71, "schema": 117 },
+    "files_rename": { "desc": 53, "schema": 105 },
+    "files_move": { "desc": 80, "schema": 105 },
+    "files_trash": { "desc": 69, "schema": 73 },
+    "files_restore": { "desc": 79, "schema": 73 },
     "files_save": {
       "desc": 438,
       "schema": 449
@@ -451,11 +456,11 @@
     "groupReply": 3108,
     "teamRoom": 2761
   },
-  "kinToolIndexBytes": 9209,
+  "kinToolIndexBytes": 9486,
   "kinTurnStartBytes": {
-    "claudeAgent": 37138,
-    "codex": 37000,
-    "acpRegistry": 38598,
-    "antigravity": 37389
+    "claudeAgent": 37416,
+    "codex": 37278,
+    "acpRegistry": 38876,
+    "antigravity": 37667
   }
 }

@@ -1,6 +1,11 @@
 import { describe, expect, it } from "@effect/vitest";
 
-import { EnvironmentId } from "@t3tools/contracts";
+import {
+  EnvironmentId,
+  KinOrgId,
+  type KinSpaceInput,
+  type KinMoneySubscribeInput,
+} from "@t3tools/contracts";
 
 import * as Deferred from "effect/Deferred";
 
@@ -29,6 +34,8 @@ import * as EnvironmentSupervisor from "../connection/supervisor.ts";
 
 import type * as RpcSession from "../rpc/session.ts";
 
+import { makeKinClient } from "../kin/kinClient.ts";
+import { makeKinScreenReads } from "../kin/kinScreenReads.ts";
 import type { QueryPersistence } from "./queryPersistence.ts";
 
 import {
@@ -303,6 +310,124 @@ describe("environment query lifecycle", () => {
         yield* harness.replaceSupervisor();
         yield* Effect.yieldNow;
         expect(Option.getOrNull(AsyncResult.value(registry.get(atom)))).toBe(2);
+      }),
+    ),
+  );
+});
+
+describe("Space and Money subscriptions", () => {
+  it.effect("keeps only the current Space live, without borrowing another viewer’s answer", () =>
+    Effect.scoped(
+      Effect.gen(function* () {
+        const active = new Set<string>();
+        const rpcSession = {
+          client: {
+            "kin.spaces.subscribe": ({ space }: KinSpaceInput) =>
+              Stream.unwrap(
+                Effect.acquireRelease(
+                  Effect.sync(() => active.add(space)),
+                  () =>
+                    Effect.sync(() => {
+                      active.delete(space);
+                    }),
+                ).pipe(
+                  Effect.as(Stream.succeed({ space, rev: 1 }).pipe(Stream.concat(Stream.never))),
+                ),
+              ),
+          },
+        } as unknown as RpcSession.RpcSession;
+        const { runtime } = yield* makeEnvironmentQueryHarness(Effect.void, { rpcSession });
+        const registry = AtomRegistry.make();
+        yield* Effect.addFinalizer(() => Effect.sync(() => registry.dispose()));
+        const { kinClient } = makeKinClient(runtime, registry);
+        const read = (space: string, viewer = "a", visible = true) =>
+          kinClient.spaceLive(
+            {
+              environmentId: QUERY_ENVIRONMENT.environmentId,
+              input: { orgId: KinOrgId.make("org"), space, homeOnly: true },
+            },
+            { viewer, active: visible },
+          );
+        let close = () => {};
+        for (let i = 0; i < 20; i++) {
+          close();
+          const id = "saved-" + i;
+          const atom = read(id);
+          close = registry.mount(atom);
+          const value = yield* AtomRegistry.getResult(registry, atom, { suspendOnWaiting: false });
+          expect(value.space).toBe(id);
+          yield* Effect.yieldNow;
+          expect([...active]).toEqual([id]);
+        }
+        expect(registry.get(read("saved-19", "b"))._tag).toBe("Initial");
+        close();
+        yield* Effect.yieldNow;
+        expect(active.size).toBe(0);
+        expect(registry.get(read("saved-0"))).toMatchObject({
+          _tag: "Success",
+          value: { space: "saved-0" },
+        });
+      }),
+    ),
+  );
+
+  it.effect("releases the shared Money page at the last reader, not the first", () =>
+    Effect.scoped(
+      Effect.gen(function* () {
+        const active = new Set<KinMoneySubscribeInput>();
+        const rpcSession = {
+          client: {
+            "kin.money.subscribe": (input: KinMoneySubscribeInput) =>
+              Stream.unwrap(
+                Effect.acquireRelease(
+                  Effect.sync(() => active.add(input)),
+                  () =>
+                    Effect.sync(() => {
+                      active.delete(input);
+                    }),
+                ).pipe(
+                  Effect.as(
+                    Stream.succeed({
+                      _tag: "snapshot",
+                      hash: "a",
+                      live: { cash: { asOf: "today" }, budgets: {} },
+                    }).pipe(Stream.concat(Stream.never)),
+                  ),
+                ),
+              ),
+          },
+        } as unknown as RpcSession.RpcSession;
+        const { runtime } = yield* makeEnvironmentQueryHarness(Effect.void, { rpcSession });
+        const registry = AtomRegistry.make();
+        yield* Effect.addFinalizer(() => Effect.sync(() => registry.dispose()));
+        const { kinClient } = makeKinClient(runtime, registry);
+        const reads = makeKinScreenReads(kinClient, registry);
+        const target = {
+          environmentId: QUERY_ENVIRONMENT.environmentId,
+          orgId: KinOrgId.make("org"),
+        };
+        const scope = { viewer: "a", active: true };
+        const cash = reads.moneyLive(target, "cash", true, true, scope)!.atom;
+        const close = registry.mount(cash);
+        const second = registry.mount(reads.moneyLive(target, "budgets", true, true, scope)!.atom);
+        yield* Effect.yieldNow;
+        expect(AsyncResult.getOrThrow(registry.get(cash))).toEqual({ asOf: "today" });
+        expect(active.size).toBe(1);
+        second();
+        yield* Effect.yieldNow;
+        expect(active.size).toBe(1);
+        const paused = registry.mount(
+          reads.moneyLive(target, "cash", true, true, { ...scope, active: false })!.atom,
+        );
+        close();
+        yield* Effect.yieldNow;
+        expect(active.size).toBe(0);
+        expect(
+          registry.get(
+            reads.moneyLive(target, "cash", true, true, { viewer: "b", active: true })!.atom,
+          )._tag,
+        ).toBe("Initial");
+        paused();
       }),
     ),
   );

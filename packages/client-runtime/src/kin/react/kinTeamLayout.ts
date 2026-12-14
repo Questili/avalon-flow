@@ -42,7 +42,22 @@ export const SPACE_MANAGE = {
   restore: msg("Restore space"),
   archived: msg("Archived"),
   confirm: msg("Confirm archive"),
+  willPause: msg("These workflows will pause:"),
+  nothing: msg("Nothing runs from this Space."),
+  privateHint: msg(
+    "Your records and layout stay intact. You can restore this Space from Archived.",
+  ),
+  restoreHint: msg("Workflows stay paused until you resume them individually."),
 };
+export const spaceManagementLabel = (view: KinSpaceView) =>
+  view.privateArchived !== undefined
+    ? view.privateArchived
+      ? SPACE_MANAGE.restore
+      : SPACE_MANAGE.archive
+    : view.team?.edit
+      ? KIN_SPACE_COPY.teamLayout
+      : null;
+
 type Change = Omit<KinSpaceShapeInput, "orgId" | "space">;
 
 /** Whether this sheet offers a new team space, so the app reads list definitions only then. */
@@ -70,7 +85,10 @@ export function useTeamLayout(
   shell: KinShell | null | undefined,
 ) {
   const team = view.team;
-  const [action, setAction] = useState<"create" | "rename" | "archive" | null>(null);
+  const personal = view.privateArchived !== undefined;
+  const [action, setAction] = useState<"create" | "rename" | "archive" | "restore" | null>(
+    personal ? (view.privateArchived ? "restore" : "archive") : null,
+  );
   const [name, setName] = useState("");
   const [source, setSource] = useState<KinSpaceRegister | null>(null);
   const [id] = useState(() => "team-" + newId().replaceAll("-", "").slice(0, 24).toLowerCase());
@@ -78,7 +96,7 @@ export function useTeamLayout(
   const archived = team?.archived === true;
   const pending = useRef(false);
   const failure = m(msg("Couldn’t save this change."));
-  const [rev] = useState(team?.rev);
+  const [rev] = useState(personal ? view.rev : team?.rev);
   const [busy, setBusy] = useState(false);
   const [problem, setProblem] = useState<string | null>(null);
   const [draft, setDraft] = useState<ReadonlyMap<string, { mode: KinSpaceMorph; op: KinSpaceOp }>>(
@@ -86,11 +104,15 @@ export function useTeamLayout(
   );
   const [confirm, setConfirm] = useState<string | null>(null);
   const submit = async (change: Change) => {
-    if (!team?.edit || pending.current || rev === undefined) return;
+    if ((!personal && !team?.edit) || pending.current || rev === undefined) return;
     pending.current = true;
     setBusy(true);
     setProblem(null);
-    const out = await shape({ ...change, team: true, rev }).catch((cause: unknown) => ({
+    const out = await shape({
+      ...change,
+      ...(!personal ? { team: true as const } : {}),
+      rev,
+    }).catch((cause: unknown) => ({
       ok: false as const,
       problem: kinFailure(cause, failure, {}, m).text,
     }));
@@ -168,6 +190,9 @@ export function useTeamLayout(
       },
     ];
   });
+  const retiring = action === "archive" || action === "restore";
+  const active =
+    action === "archive" ? view.processes?.filter((flow) => flow.status === "active") : undefined;
   return {
     busy,
     problem,
@@ -209,16 +234,26 @@ export function useTeamLayout(
     dialog: action
       ? {
           title: m(SPACE_MANAGE[action]),
+          impact:
+            action === "archive" && personal
+              ? active?.length
+                ? [m(SPACE_MANAGE.willPause), ...active.map((flow) => flow.name)].join("\n")
+                : m(SPACE_MANAGE.nothing)
+              : null,
           hint:
-            action === "rename"
-              ? null
-              : m(
-                  action === "archive"
-                    ? SPACE_MANAGE.archiveHint
-                    : source === null
-                      ? SPACE_MANAGE.createHint
-                      : SPACE_MANAGE.createListHint,
-                ),
+            action === "restore"
+              ? m(SPACE_MANAGE.restoreHint)
+              : action === "rename"
+                ? null
+                : m(
+                    action === "archive"
+                      ? personal
+                        ? SPACE_MANAGE.privateHint
+                        : SPACE_MANAGE.archiveHint
+                      : source === null
+                        ? SPACE_MANAGE.createHint
+                        : SPACE_MANAGE.createListHint,
+                  ),
           sources:
             action === "create" && sources.length > 0
               ? {
@@ -238,25 +273,23 @@ export function useTeamLayout(
                 }
               : null,
           submit: m(action === "archive" ? SPACE_MANAGE.confirm : SPACE_MANAGE[action]),
-          input:
-            action === "archive"
-              ? null
-              : { label: m(SPACE_MANAGE.name), value: name, change: setName },
+          input: retiring ? null : { label: m(SPACE_MANAGE.name), value: name, change: setName },
           valid:
-            action === "archive" ||
+            retiring ||
             (!!name.trim() &&
               (action === "create"
                 ? source === null || chosen !== null
                 : name.trim() !== view.body.name)),
           cancel: () => {
+            if (personal) return close();
             setAction(null);
             setSource(null);
             setProblem(null);
           },
           save: () =>
             void submit(
-              action === "archive"
-                ? { archive: true }
+              retiring
+                ? { archive: action === "archive" }
                 : action === "create"
                   ? { create: { id, name: name.trim(), ...(chosen ? { list: chosen.ref } : {}) } }
                   : { ops: [{ op: "name", name: name.trim() }] },

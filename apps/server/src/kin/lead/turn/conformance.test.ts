@@ -272,9 +272,9 @@ it.effect.each([false, true, "defect"] as const)(
 );
 
 it.each([
-  ["codex", "71ec33afa6ccc5d59259f4f38a8d93f8e1586a20ad432bb35c8b2d4c09050aa5"],
-  ["acpRegistry", "258d7dab152e571f50adc680f10de4747e98f1bb3ec6eadfb580535ec4cf8a43"],
-  ["antigravity", "258d7dab152e571f50adc680f10de4747e98f1bb3ec6eadfb580535ec4cf8a43"],
+  ["codex", "d424e226b105c1ca3a1580f56b411f383b9068e9042bc6f03f921ee5dcacf3f5"],
+  ["acpRegistry", "f972c68a07871902dbe44b1dadf7dcfaf2810ae06559671fe95d761f41534d7d"],
+  ["antigravity", "f972c68a07871902dbe44b1dadf7dcfaf2810ae06559671fe95d761f41534d7d"],
 ])("pins both %s seats at the provider boundary", (driver, expected) => {
   const pair = [kinInstructions("owner", driver), kinInstructions("confined", driver)];
   assert.deepStrictEqual(
@@ -1257,6 +1257,7 @@ describe.each(FAKES.map((fake) => [fake.driver, fake] as const))("Kin on %s", (d
             Buffer.from(first.instructions ?? ""),
           );
           const [body, index] = (first.instructions ?? "").split("\n\n# Tools by name\n");
+          assert.isTrue(body?.endsWith("Run via tool_call:"));
           assert.strictEqual(index, catalog);
           assert.isDefined(body);
           const largest = (body ?? "")

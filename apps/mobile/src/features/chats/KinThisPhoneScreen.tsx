@@ -3,6 +3,7 @@ import { StackActions, useNavigation } from "@react-navigation/native";
 import { KIN_DEVICES_COPY } from "@t3tools/client-runtime/kin/kinDevices";
 import {
   KIN_THIS_PHONE_COPY,
+  kinForgetsAlone,
   kinLeftEverything,
   kinSignOutExits,
   kinSignOutGroup,
@@ -115,8 +116,6 @@ export function KinThisPhoneScreen() {
   }));
   const exitIds = kinSignOutExits(candidates, hostId);
   const exits = exitIds.flatMap((id) => leavable.filter((one) => one.environmentId === id));
-  const hasExit = (environmentId: EnvironmentId) =>
-    exits.some((one) => one.environmentId === environmentId);
 
   const leaverOf = (environment: EnvironmentPresentation): KinPhoneLeaver =>
     !teammateIds.includes(environment.environmentId)
@@ -199,15 +198,18 @@ export function KinThisPhoneScreen() {
       ],
     );
   };
-  // A row whose team has its Sign out below leaves by that; any other row offers Forget.
+  // Forget lets one computer go; a team's only computer here leaves by its Sign out below.
   const row = (environment: EnvironmentPresentation) => (
     <KinConnection
       key={environment.environmentId}
       environment={environment}
       // The team's name where it is known: the computer's own name ("DESKTOP-…") means nothing here.
       name={knownTeamOf(environment) ?? nameOf(environment)}
+      computer={nameOf(environment)}
       onForget={
-        inCodingApp || hasExit(environment.environmentId) ? null : () => askForget(environment)
+        inCodingApp || !kinForgetsAlone(candidates, exitIds, environment.environmentId)
+          ? null
+          : () => askForget(environment)
       }
     />
   );
@@ -294,6 +296,8 @@ export function KinThisPhoneScreen() {
 function KinConnection(props: {
   readonly environment: EnvironmentPresentation;
   readonly name: string;
+  /** The computer as its Forget question names it, told apart by address from a same-named one. */
+  readonly computer: string;
   readonly onForget: (() => void) | null;
 }) {
   const { environment, onForget } = props;
@@ -322,7 +326,7 @@ function KinConnection(props: {
         <ListActionRow
           tone="danger"
           label={KIN_THIS_PHONE_COPY.forget}
-          accessibilityLabel={KIN_THIS_PHONE_COPY.forgetTitle(environment.label).replace(/\?$/, "")}
+          accessibilityLabel={KIN_THIS_PHONE_COPY.forgetTitle(props.computer).replace(/\?$/, "")}
           onPress={onForget}
         />
       )}

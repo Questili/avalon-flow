@@ -1,10 +1,13 @@
 import { KinDocFile, type KinOrgId } from "@t3tools/contracts";
 import * as Effect from "effect/Effect";
 import * as Option from "effect/Option";
+import * as PlatformError from "effect/PlatformError";
 import * as Schema from "effect/Schema";
 import * as SqlClient from "effect/sql/SqlClient";
+import * as Stream from "effect/Stream";
 import type { SqlError } from "effect/sql/SqlError";
 
+import { type ContainedHandle, openContainedFile } from "../containedFile.ts";
 import { resolveAttachmentPathById } from "../../attachmentStore.ts";
 
 /**
@@ -46,3 +49,44 @@ export const docStored = Effect.fn("KinFiles.docStored")(function* (
   if (path === null) return recover === undefined ? undefined : yield* recover(file);
   return { bytes: file.bytes, path, root: attachmentsDir } satisfies Stored;
 });
+
+/** The download or ZIP entry owns this descriptor until it finishes or is interrupted. */
+export const openStored = Effect.fn("KinFiles.openStored")(function* (file: Stored) {
+  if ("data" in file) return Stream.make(file.data);
+  const opened = yield* Effect.acquireRelease(
+    Effect.promise(() =>
+      openContainedFile(file.path, {
+        allowedRoots: [{ kind: "server", path: file.root }],
+        maxBytes: file.bytes,
+        singleLink: false,
+      }),
+    ),
+    (one) =>
+      one._tag === "ok" ? Effect.promise(() => one.handle.close().catch(() => {})) : Effect.void,
+  );
+  if (opened._tag !== "ok" || opened.info.size !== BigInt(file.bytes)) return undefined;
+  return bytesOf(opened.handle, file.bytes);
+});
+
+const CHUNK_BYTES = 64 * 1024;
+/** The opened descriptor's bytes in order, read by position, never past what Files recorded. */
+const bytesOf = (handle: ContainedHandle, size: number) =>
+  Stream.unfold(0, (at) =>
+    at >= size
+      ? Effect.undefined
+      : Effect.tryPromise({
+          try: async () => {
+            const chunk = new Uint8Array(Math.min(CHUNK_BYTES, size - at));
+            const { bytesRead } = await handle.read(chunk, 0, chunk.byteLength, at);
+            if (bytesRead === 0) throw new Error("The file ended before the bytes Files recorded.");
+            return [chunk.subarray(0, bytesRead), at + bytesRead] as const;
+          },
+          catch: (cause) =>
+            PlatformError.systemError({
+              _tag: "Unknown",
+              module: "FileSystem",
+              method: "read",
+              cause,
+            }),
+        }),
+  );

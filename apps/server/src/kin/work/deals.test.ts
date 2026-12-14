@@ -137,6 +137,34 @@ const newDeal = (party: string, title: string, extra: object = {}) => ({
   ...extra,
 });
 
+it.effect("deal writes resolve one shown stage and never guess between two", () =>
+  Effect.gen(function* () {
+    const { corran } = yield* seed;
+    const made = yield* Deals.create([owner], newDeal(corran, "Pilot", { stage: " New " }));
+    assert.strictEqual(made.deal.stage, "new");
+    const moved = yield* Deals.move([owner], {
+      orgId,
+      key: made.deal.key,
+      rev: made.deal.rev,
+      to: { _tag: "stage", stage: "  IN taLks " },
+    });
+    assert.strictEqual(moved.deal.stage, "in-talks");
+    const sql = yield* SqlClient.SqlClient;
+    const stages = [
+      { id: "first", name: "Review" },
+      { id: "second", name: "REVIEW" },
+    ];
+    yield* sql`UPDATE kin_registers SET definition_json = ${JSON.stringify({ stages })}
+      WHERE org_id = ${orgId} AND register_id = 'deals'`;
+    for (const stage of ["review", "missing"]) {
+      const error = yield* Deals.create([owner], newDeal(corran, stage, { stage })).pipe(
+        Effect.flip,
+      );
+      assert.include(error.message, "Review (first), REVIEW (second)");
+    }
+  }).pipe(Effect.provide(layer)),
+);
+
 it.effect(
   "Prospects editors change stage labels and order without counts, removal, reassignment or reminder authority",
   () =>

@@ -5,12 +5,11 @@ import * as Schema from "effect/Schema";
 import * as SqlClient from "effect/sql/SqlClient";
 
 import { KinDocRenderer } from "../gendocs/render.ts";
-import { turnAsker } from "../lead/Audience.ts";
-import { isOrgPaused } from "../lead/orgState.ts";
-import { admitted, leadTool } from "../work/leadWork.ts";
+import { leadTool } from "../work/leadWork.ts";
 import { iso } from "../work/recordRows.ts";
 import { seenBy, viewerOfPeople, type KinViewer } from "../work/teamView.ts";
-import { filesForTurn } from "./agentActor.ts";
+import { writeActor } from "./agentActor.ts";
+import { filesForTurn } from "./turnFiles.ts";
 import { viewerOf } from "./visibility.ts";
 
 export const SaveInput = Schema.Struct({
@@ -58,20 +57,7 @@ const makePdf = Effect.fn("KinFiles.makePdf")(function* (body: string) {
 export const save = leadTool(
   "KinFiles.agentSave",
   Effect.fnUntraced(function* (lead, input: typeof SaveInput.Type) {
-    const authorize = Effect.fn("KinFiles.agentSaveAuthority")(function* () {
-      yield* admitted(lead, "files_save", input);
-      const sql = yield* SqlClient.SqlClient;
-      const [running] = yield* sql`SELECT 1 FROM kin_wakeups WHERE org_id = ${lead.orgId}
-      AND agent_id = ${lead.agentId} AND wakeup_id = ${lead.wakeupId} AND status = 'running'`;
-      const forPerson = yield* turnAsker(lead);
-      if (running === undefined || forPerson === null || (yield* isOrgPaused(lead.orgId)))
-        return yield* new KinChatError({
-          reason: "not_allowed",
-          message: "Save files only in an active turn for the person who asked.",
-        });
-      const { actor } = yield* filesForTurn(lead);
-      return { ...actor, forPerson };
-    });
+    const authorize = () => writeActor(lead, "files_save", input);
     const { files } = yield* filesForTurn(lead);
     if ("task" in input.target) {
       const actor = yield* authorize();
