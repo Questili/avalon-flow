@@ -299,6 +299,41 @@ ${UPI_DEBIT}`),
       { amountMinor: 52_000, currency: "JPY" },
     ],
     [
+      "non-breaking spaces after the currency",
+      mail(
+        "Rs. 1,250.00 debited from account **4821 on 18-11-26. Reference 632211110001.\nAvl bal: ₹ 4,10,250.50",
+      ),
+      { ...transaction, counterparty: null },
+      { amountMinor: 125_000, currency: "INR", balanceMinor: 41_025_050 },
+    ],
+    ...(["-500.00", "500.00"] as const).map(
+      (balance) =>
+        [
+          `a negative balance signed before its currency, read as ${balance}`,
+          mail(
+            "INR 1,250.00 debited from account **4821 on 18-11-26. Reference 632211110001.\nAvl bal: -INR 500.00",
+          ),
+          { ...transaction, currency: "INR", counterparty: null, balance },
+          { amountMinor: 125_000, currency: "INR", balanceMinor: -50_000 },
+        ] as const,
+    ),
+    [
+      "a negative balance signed after its currency",
+      mail(
+        "INR 1,250.00 debited from account **4821 on 18-11-26. Reference 632211110001.\nAvl bal: INR -500.00",
+      ),
+      { ...transaction, currency: "INR", counterparty: null, balance: "-500.00" },
+      { amountMinor: 125_000, currency: "INR", balanceMinor: -50_000 },
+    ],
+    [
+      "a minus on a charge is not a negative balance",
+      mail(
+        "INR 1,250.00 debited from account **4821 on 18-11-26. Reference 632211110001.\nCharges -INR 10.00\nAvl bal: INR 500.00",
+      ),
+      { ...transaction, currency: "INR", counterparty: null, balance: "500.00" },
+      { amountMinor: 125_000, currency: "INR", balanceMinor: 50_000 },
+    ],
+    [
       "unproven optional values dropped",
       mail(UPI_DEBIT),
       { ...transaction, balance: "1,250.00", counterparty: "NOT PRINTED" },
