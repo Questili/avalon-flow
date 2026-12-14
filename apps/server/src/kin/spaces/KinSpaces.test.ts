@@ -735,11 +735,23 @@ it.effect("a layout of deal slots alone reads deals with Deals on, and none with
       KinSpaces.view(who("rhea"), { orgId, space: "prospects" }).pipe(
         Effect.map((view) => view.lists.map((one) => one.list)),
       );
+    const listed = Effect.map(KinSpaces.list(who("rhea"), orgId), ({ spaces }) =>
+      spaces.some((space) => space.id === "prospects"),
+    );
+    assert.isTrue(yield* listed);
     assert.deepStrictEqual(yield* lists(), ["deals"]);
     const shell = yield* KinShell.KinShell;
     const { rev } = yield* shell.get(orgId);
     yield* shell.set(orgId, id("rhea"), rev, [{ id: "deals", on: false }]);
     assert.deepStrictEqual(yield* lists(), []);
+    assert.isFalse(yield* listed);
+    assert.isFalse(
+      (yield* KinSpaces.catalogue(who("rhea"), orgId)).spaces.some(
+        (space) => space.id === "prospects",
+      ),
+    );
+    yield* shell.set(orgId, id("rhea"), rev + 1, [{ id: "deals", on: true }]);
+    assert.isTrue(yield* listed);
   }).pipe(Effect.provide(layer)),
 );
 
@@ -6148,6 +6160,77 @@ describe("a Space opens a place as the app's own screen does", () => {
           const { bar } = yield* KinSpaces.list(who("mira"), orgId);
           assert.deepStrictEqual(bar.personal, { rev: 1, tabs: grant ? tabs : tabs.slice(1) });
         }
+      }).pipe(Effect.provide(layer)),
+  );
+
+  const hidden = "team-bankandledgers01";
+  const missing = "team-doesnotexist0001";
+  const hideFromDev = Effect.gen(function* () {
+    yield* seed;
+    const sql = yield* SqlClient.SqlClient;
+    yield* sql`INSERT INTO kin_space_shapes (org_id, space_id, person_id, rev, body_json, set_by, via, set_at)
+      VALUES (${orgId}, ${hidden}, '', 1, '{"version":1,"name":"Bank and ledgers","composed":true,"pages":[{"id":"home","blocks":[{"type":"slot","slot":"moneyLedgers","id":"ledger"},{"type":"figure","id":"sales","source":{"list":"deals"},"agg":{"op":"count"}}]}]}', 'person:rhea','rpc',1)`;
+  });
+  const refusal = <A, E, R>(read: Effect.Effect<A, E, R>) =>
+    Effect.map(Effect.flip(read), (error) => {
+      if (!isChatError(error)) return assert.fail("Expected a Space refusal");
+      return [error._tag, error.reason, error.message];
+    });
+
+  it.effect.each(["work", "deals"] as const)(
+    "a hidden Space and a missing one refuse the same %s change",
+    (list) =>
+      Effect.gen(function* () {
+        yield* hideFromDev;
+        const person = KinSpaces.personCaller(who("dev"), orgId, "kin.spaces.change");
+        if (isChatError(person)) return yield* person;
+        const edit = (space: string) =>
+          refusal(
+            KinSpaces.change(person, {
+              orgId,
+              space,
+              change: { _tag: "edit", list, key: "W-1", rev: 1, values: { title: "Updated" } },
+            }),
+          );
+        assert.deepStrictEqual(yield* edit(hidden), yield* edit(missing));
+      }).pipe(Effect.provide(layer)),
+  );
+
+  it.effect.each(["empty", "rename"])(
+    "a hidden Space and a missing one refuse the same %s personal shape",
+    (op) =>
+      Effect.gen(function* () {
+        yield* hideFromDev;
+        const edit = (space: string) =>
+          refusal(
+            KinSpaces.shape(caller("dev"), {
+              orgId,
+              space,
+              rev: 0,
+              ops: op === "empty" ? [] : [{ op: "name", name: "Personal" }],
+            }),
+          );
+        assert.deepStrictEqual(yield* edit(hidden), yield* edit(missing));
+      }).pipe(Effect.provide(layer)),
+  );
+
+  it.effect.each(["rows", "partRows", "history"] as const)(
+    "a hidden Space and a missing one refuse the same %s read",
+    (method) =>
+      Effect.gen(function* () {
+        yield* hideFromDev;
+        const read = (space: string) => {
+          const input = { orgId, space, part: "sales" };
+          switch (method) {
+            case "rows":
+              return refusal(KinSpaces.rows(who("dev"), input));
+            case "partRows":
+              return refusal(KinSpaces.partRows(who("dev"), input, viewerOfPeople([id("dev")])));
+            case "history":
+              return refusal(KinSpaces.history(who("dev"), { orgId, space, before: 2 }));
+          }
+        };
+        assert.deepStrictEqual(yield* read(hidden), yield* read(missing));
       }).pipe(Effect.provide(layer)),
   );
 
