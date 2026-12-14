@@ -11,6 +11,9 @@ import {
   KinSpaceOpInput,
   KinSpaceProblem,
   formatKinMoney,
+  kinBarDefaults,
+  kinBarOrder,
+  kinPrimarySpace,
   kinSpaceOutline,
   NonNegativeInt,
   OrchestratorMcpFailure,
@@ -20,6 +23,7 @@ import { McpSchema, Tool } from "effect/ai";
 import * as Clock from "effect/Clock";
 import * as Context from "effect/Context";
 import * as Effect from "effect/Effect";
+import * as Equal from "effect/Equal";
 import * as Fiber from "effect/Fiber";
 import * as Schema from "effect/Schema";
 import * as Struct from "effect/Struct";
@@ -31,11 +35,16 @@ import { ThreadManagementService } from "../../orchestration-v2/ThreadManagement
 import { KinIdentity, type PersonIdentity } from "../chat/KinIdentity.ts";
 import { chatAsker } from "../lead/Audience.ts";
 import { KinLevelGate } from "../lead/LevelGate.ts";
+import { CodingAgentCall } from "../work/keyCall.ts";
+import { ownTypedTurn } from "../lead/awaySet.ts";
+import { outsideStamp } from "../lead/OutsideContent.ts";
+import { shellFor } from "../shell/listSections.ts";
+import { sectionOn } from "../shell/KinShell.ts";
 import { SPACE_ASKER_REFUSAL } from "../lead/SharedTools.ts";
 import { KinRecords } from "../work/KinRecords.ts";
 import { admitted, type Lead, leadTool, viewOf } from "../work/leadWork.ts";
 import { sensitiveShown } from "../work/sensitiveReads.ts";
-import { viewerOfPeople } from "../work/teamView.ts";
+import { placesOf, viewerOfPeople } from "../work/teamView.ts";
 import * as KinSpaces from "./KinSpaces.ts";
 import { authorize, details, removedProcesses } from "./programs/store.ts";
 import { workflowGuide } from "./programs/source.ts";
@@ -126,6 +135,9 @@ export const SpaceReadResult = Schema.Struct({
 });
 
 export const SpaceShapeInput = Schema.Struct({
+  bar: Schema.optional(Schema.Literals(["pin", "unpin", "first", "second", "third"])).annotate({
+    description: "My bottom bar. Send only space and bar.",
+  }),
   workflow: Schema.optional(Schema.Unknown),
   space: KinSpaceId,
   team,
@@ -340,8 +352,85 @@ const runRead = Effect.fnUntraced(function* (lead: Lead, input: typeof SpaceRead
   };
 });
 
+const changeBar = Effect.fn("KinSpaceTools.changeBar")(function* (
+  lead: Lead,
+  input: typeof SpaceShapeInput.Type,
+  action: NonNullable<typeof SpaceShapeInput.Type.bar>,
+) {
+  if (Object.keys(input).some((key) => key !== "space" && key !== "bar"))
+    return yield* invalid("Change your bottom bar separately from the layout.");
+  const sql = yield* SqlClient.SqlClient;
+  return yield* sql.withTransaction(
+    Effect.gen(function* () {
+      const { orgId, personId, people } = yield* personOf(lead);
+      if (
+        (yield* CodingAgentCall) !== undefined ||
+        (yield* ownTypedTurn(lead))?.personId !== personId ||
+        (yield* outsideStamp(lead)) !== undefined
+      )
+        return yield* invalid("Ask me in your own chat to change your bottom bar.");
+      const { spaces, bar } = yield* KinSpaces.list(people, orgId);
+      const live = spaces.filter((s) => !s.archived);
+      const target = live.find((s) => s.id === input.space);
+      if (!target) return yield* invalid("Choose a Space you can open.");
+      const viewer = yield* KinSpaces.viewerFor(people, orgId);
+      const shell = yield* shellFor(orgId, viewer);
+      const seesClients =
+        viewer._tag === "ownerLevel" || (yield* placesOf(orgId, personId)).clients;
+      const ids = new Set(live.map((s) => s.id));
+      const clients = ids.has("clients") && !seesClients && ids.has("projects");
+      const deals = seesClients && ids.has("prospects") && sectionOn(shell, "deals");
+      const lists = shell.sections.filter((s) => s.id.startsWith("list:") && s.on);
+      const defaults = kinBarDefaults(
+        ["tasks", "money", "clients"].filter((id) => ids.has(id)),
+        shell,
+        clients,
+        lists.flatMap((s) => (s.dock ? [`list:${s.id.slice(5)}` as const] : [])),
+      );
+      const tabOf = (id: string) => kinPrimarySpace(id) ?? "space:" + id;
+      const offered = new Set([...live.map((s) => tabOf(s.id)), ...lists.map((s) => s.id)]);
+      if (seesClients && !ids.has("prospects") && sectionOn(shell, "deals")) offered.add("deals");
+      const tab = tabOf(input.space);
+      if (clients && tab === "clients") return yield* invalid("Choose a Space you can open.");
+      const current = kinBarOrder(bar.personal.tabs ?? bar.team.tabs ?? defaults, {
+        clients,
+        deals,
+      }).filter((id) => offered.has(id));
+      const pinned = current.includes(tab);
+      const tabs = current.filter((id) => id !== tab);
+      if (action === "pin" && !pinned && tabs.length >= 3)
+        return yield* invalid("Your bottom bar is full. Which Space should I unpin?");
+      if (action !== "pin" && action !== "unpin") {
+        if (!pinned) return yield* invalid("Pin that Space before moving it.");
+        tabs.splice(["first", "second", "third"].indexOf(action), 0, tab);
+      } else if (action === "pin") {
+        tabs.splice(pinned ? current.indexOf(tab) : tabs.length, 0, tab);
+      }
+      if (!Equal.equals(tabs, current))
+        yield* KinSpaces.setBar(people, { orgId, scope: "personal", rev: bar.personal.rev, tabs });
+      const names = tabs.map(
+        (id) =>
+          live.find((one) => tabOf(one.id) === id)?.name ??
+          shell.sections.find((section) => section.id === id)?.name ??
+          (id === "deals" ? "Deals" : "List"),
+      );
+      const receipt = `${target.name} is ${action === "unpin" ? "off" : "on"} your bar. After Chats: ${names.join(", ") || "no pins"}. Change it back in Spaces or on your phone in Settings → Bottom bar.`;
+      return {
+        ok: true as const,
+        space: input.space,
+        rev: target.rev,
+        receipt,
+        outline: receipt,
+        parts: [],
+        warnings: [],
+      };
+    }),
+  );
+});
+
 const runShape = Effect.fnUntraced(function* (lead: Lead, input: typeof SpaceShapeInput.Type) {
   yield* admitted(lead, "space_shape", input);
+  if (input.bar) return yield* changeBar(lead, input, input.bar);
   const { orgId, personId, person, people } = yield* personOf(lead);
   const viewer = yield* readViewerOf(lead, people);
   const chief = yield* chiefRequest(lead, personId);
@@ -504,7 +593,7 @@ export const spaceReadTool = Tool.make("space_read", {
 
 export const spaceShapeTool = Tool.make("space_shape", {
   ...shared,
-  description: `Edit built-in/team columns, sort, board, fields. Create, hide parts or undo in a Chief DM only. Remove a Space: archive, never strip parts. Use space_read's id and rev, never a name. Personal unless asked for team (team:true on both; owners create, editors can edit). Example ops: [{"op":"move","part":"prospects","into":"home","after":"start"},{"op":"set","part":"pipeline","props":{"layout":"rows","groupBy":null}}]. Set hidden:true to hide, null to show. undo:true or restore:N. On ok:false nothing changed; apply the supplied fix. Create: space:"new", create:"Name", optional icon, e.g. ops:[{"op":"add","into":"home","part":{"type":"slot","id":"add-task","slot":"newTask"}}]. Part ids lowercase, never camelCase. blank:true rebuild only on request (icon optional). Work/figures first; one main add, ≤3 related actions. Give readable titles. controlsOnly:true only for button-only requests. space_catalogue has fields, slots and workflow guide (draft; owner activates). Reuse lists and Spaces. New tracker: list_define, await approval. Never edits records or grants access (Settings → Team). Tell where in All spaces.`,
+  description: `Edit built-in/team columns, sort, board, fields. Pin, unpin or reorder your own bottom bar. Create, hide parts or undo in a Chief DM only. Remove a Space: archive, never strip parts. Use space_read's id and rev, never a name. Personal unless asked for team (team:true on both; owners create, editors can edit). Example ops: [{"op":"move","part":"prospects","into":"home","after":"start"},{"op":"set","part":"pipeline","props":{"layout":"rows","groupBy":null}}]. Set hidden:true to hide, null to show. undo:true or restore:N. On ok:false nothing changed; apply the supplied fix. Create: space:"new", create:"Name", optional icon, e.g. ops:[{"op":"add","into":"home","part":{"type":"slot","id":"add-task","slot":"newTask"}}]. Part ids lowercase, never camelCase. blank:true rebuild only on request (icon optional). Work/figures first; one main add, ≤3 related actions. Give readable titles. controlsOnly:true only for button-only requests. space_catalogue has fields, slots and workflow guide (draft; owner activates). Reuse lists and Spaces. New tracker: list_define, await approval. Never edits records or grants access (Settings → Team). Tell where in All spaces.`,
   parameters: SpaceShapeInput,
   success: SpaceShapeResult,
 }).annotate(McpSchema.EnabledWhen, enabled);

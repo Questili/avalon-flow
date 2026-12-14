@@ -2907,17 +2907,30 @@ export const KIN_PLACES = [
   {
     "id": "bottom-bar",
     "name": "Choose and reorder the tabs between Chats and Files",
-    "web": [],
+    "synonyms": [
+      "Pin",
+      "Pin Space",
+      "Unpin",
+      "Unpin Space",
+      "Reorder bar",
+      "Reorder bottom bar",
+      "Bottom bar",
+      "Move Space"
+    ],
+    "web": [
+      "home",
+      "section:Spaces"
+    ],
     "phone": [
       "SettingsKin",
       "KinBarPlaces",
       "KinBar"
     ],
     "roles": {
-      "owner": "phone",
-      "co_owner": "phone",
-      "lead": "phone",
-      "member": "phone"
+      "owner": "both",
+      "co_owner": "both",
+      "lead": "both",
+      "member": "both"
     },
     "note": "Each person can follow the team default or save their own order. Owners and co-owners can change the team default.",
     "form": false

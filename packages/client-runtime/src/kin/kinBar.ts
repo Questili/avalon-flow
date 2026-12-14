@@ -7,14 +7,8 @@ import {
   type KinDestination,
   type KinNavigationSpace,
 } from "./kinNavigation.ts";
-import {
-  kinListSections,
-  kinPlaceInDock,
-  kinSectionName,
-  kinSectionOn,
-  kinSectionRenamed,
-} from "./kinShell.ts";
-import type { KinShell, KinSpaceBar } from "@t3tools/contracts";
+import { kinListSections, kinSectionName, kinSectionOn, kinSectionRenamed } from "./kinShell.ts";
+import { kinBarDefaults, kinBarOrder, type KinShell, type KinSpaceBar } from "@t3tools/contracts";
 import { msg } from "gt-i18n";
 
 /** The bar's words that the phone's editor and the web sidebar's menu both say. */
@@ -96,25 +90,7 @@ export function kinBarPersonalMutation(input: {
   return { kind: "full" as const, current };
 }
 
-/**
- * Older bars could pin both the full view and its Space, Deals once Prospects exists, or Clients
- * once a project-only viewer has the Projects Space. Keep the first position.
- */
-export function kinBarOrder(
-  order: readonly string[],
-  collapse: { readonly deals: boolean; readonly clients: boolean },
-) {
-  return [
-    ...new Set(
-      order.map((tab) => {
-        const canonical = tab.startsWith("space:") ? (kinPrimarySpace(tab.slice(6)) ?? tab) : tab;
-        if (canonical === "deals" && collapse.deals) return "space:prospects";
-        if (canonical === "clients" && collapse.clients) return "space:projects";
-        return canonical;
-      }),
-    ),
-  ];
-}
+export { kinBarOrder };
 
 /** A layout is a preference, never a grant. Resolve names from this viewer's directory. */
 export function kinBarLayout(input: {
@@ -127,18 +103,18 @@ export function kinBarLayout(input: {
 }) {
   const { destinations, shell, bar, seesClients } = input;
   const choices: KinBarChoice[] = [];
-  const defaults: KinDockTab[] = [];
+  const listDefaults: `list:${string}`[] = [];
   const work = destinations.includes("tasks");
+  const places = work ? kinSpaceDestinations(destinations, input, seesClients) : [];
   let collapseDeals = false;
   let collapseClients = false;
   if (work) {
     collapseClients =
       destinations.includes("clients") &&
       kinPlaceSpace(input.spaces, "clients", seesClients)?.space === "projects";
-    for (const id of kinSpaceDestinations(destinations, input, seesClients)) {
+    for (const id of places) {
       if (id === "chats" || id === "files") continue;
       if (id === "clients" && collapseClients) {
-        if (kinPlaceInDock(shell, id)) defaults.push("space:projects");
         continue;
       }
       const layout = kinPrimaryLayout(input.spaces, id, seesClients);
@@ -153,7 +129,6 @@ export function kinBarLayout(input: {
         ...(title === undefined ? {} : { title }),
         ...(layout ? { layout: layout.customized ? "customized" : "starter" } : {}),
       });
-      if (id === "tasks" || kinPlaceInDock(shell, id)) defaults.push(id);
     }
     const clients = seesClients && destinations.includes("clients");
     const hasProspects =
@@ -184,10 +159,11 @@ export function kinBarLayout(input: {
       const title = names.get(section.list);
       if (!section.on || title === undefined) continue;
       choices.push({ id: section.id, title, team: true });
-      if (section.dock && defaults.length < 3) defaults.push(section.id);
+      if (section.dock) listDefaults.push(section.id);
     }
   }
   const collapse = { deals: collapseDeals, clients: collapseClients };
+  const defaults = kinBarDefaults(places, shell, collapseClients, listDefaults);
   const selected = bar?.personal.tabs ?? bar?.team.tabs ?? defaults;
   const offered = new Map<string, KinBarChoice>(choices.map((choice) => [choice.id, choice]));
   const tabs: KinDockTab[] = ["chats"];

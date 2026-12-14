@@ -1,5 +1,6 @@
 // Loaded first: the chat and trigger modules import each other.
 import "../chat/KinChatService.ts";
+import { CodingAgentCall } from "../work/keyCall.ts";
 import { assert, it } from "@effect/vitest";
 import * as NodeServices from "@effect/platform-node/NodeServices";
 import {
@@ -498,6 +499,68 @@ it.effect("the Chief cannot hide or remove the last part instead of archiving a 
       assert.include(result.errors[0]!.message, "Archive space");
     }
     assert.strictEqual((yield* SpaceTools.read(scope, { space: made.space })).rev, made.rev);
+  }).pipe(Effect.provide(layer)),
+);
+
+it.effect("space_shape changes only the asker's bar and checks live Space access", () =>
+  Effect.gen(function* () {
+    yield* seed;
+    yield* chiefRequest;
+    const sql = yield* SqlClient.SqlClient;
+    const made = yield* createDesk();
+    if (!made.ok || !made.space) return assert.fail("Expected a private Space");
+    const team = "team-sampleboard00001";
+    yield* sql`INSERT INTO kin_space_shapes(org_id,space_id,person_id,rev,body_json,set_by,via,set_at)
+      VALUES (${orgId},${team},'',1,'{"version":1,"name":"Team board","pages":[{"id":"home","blocks":[{"type":"slot","id":"add-task","slot":"newTask"}]}]}','person:rhea','rpc',1)`;
+    yield* sql`INSERT INTO kin_orgs VALUES ('elsewhere','Another company',${at})`;
+    yield* sql`INSERT INTO kin_space_shapes(org_id,space_id,person_id,rev,body_json,set_by,via,set_at)
+      SELECT 'elsewhere','team-foreignboard0001','',1,body_json,set_by,via,set_at FROM kin_space_shapes WHERE space_id=${team}`;
+    const bar = (personId: KinPersonId) =>
+      KinSpaces.list([{ ...owner, personId }], orgId).pipe(Effect.map((value) => value.bar));
+    yield* KinSpaces.setBar([owner], { orgId, scope: "team", rev: 0, tabs: ["tasks", "clients"] });
+    const before = yield* bar(dev);
+    const denied = yield* SpaceTools.shape(
+      scope,
+      decodeShape({ space: team, team: true, rev: 1, ops: [{ op: "dock", show: true }] }),
+    ).pipe(Effect.flip);
+    assert.include(denied.message, "personal");
+    yield* ownChatOf(zoya);
+    const act = (space: string, bar: NonNullable<typeof SpaceTools.SpaceShapeInput.Type.bar>) =>
+      SpaceTools.shape(scope, decodeShape({ space, bar }));
+    const pin = act(team, "pin");
+    yield* sql`UPDATE kin_chats SET kind='team_group',direct_key=NULL WHERE chat_id='own-chat'`;
+    yield* Effect.flip(pin);
+    yield* sql`UPDATE kin_chats SET kind='direct',direct_key=${directKey(zoya, lead)} WHERE chat_id='own-chat'`;
+    yield* sql`UPDATE kin_events SET tag='deferral.due' WHERE event_id='ask-event'`;
+    yield* Effect.flip(pin);
+    yield* sql`UPDATE kin_events SET tag='chat.message' WHERE event_id='ask-event'`;
+    yield* sql`INSERT INTO kin_wakeup_outside_reads(org_id,wakeup_id,read_at,source) VALUES (${orgId},'wake',0,'mail')`;
+    yield* Effect.flip(pin);
+    yield* sql`DELETE FROM kin_wakeup_outside_reads WHERE wakeup_id='wake'`;
+    yield* Effect.flip(pin.pipe(Effect.provideService(CodingAgentCall, "dev-key")));
+    assert.isNull((yield* bar(zoya)).personal.tabs);
+    yield* act(team, "pin");
+    assert.deepStrictEqual((yield* bar(zoya)).personal.tabs, ["tasks", "clients", "space:" + team]);
+    yield* act(team, "pin");
+    yield* Effect.flip(act("prospects", "pin"));
+    const moved = yield* act(team, "first");
+    if (!moved.ok) return assert.fail("Move refused");
+    assert.include(moved.receipt, "Team board");
+    assert.include(moved.receipt, "Bottom bar");
+    assert.deepStrictEqual((yield* bar(zoya)).personal.tabs, ["space:" + team, "tasks", "clients"]);
+    yield* act("clients", "unpin");
+    assert.deepStrictEqual((yield* bar(zoya)).personal.tabs, ["space:" + team, "tasks"]);
+    for (const id of [made.space, "money", "unknown", "team-foreignboard0001"])
+      yield* Effect.flip(act(id, "pin"));
+    yield* Effect.flip(
+      SpaceTools.shape(scope, decodeShape({ space: "clients", bar: "pin", team: true })),
+    );
+    const caller = KinSpaces.personCaller([owner], orgId, "kin.spaces.shape");
+    if (isChatError(caller)) return yield* caller;
+    yield* KinSpaces.shape(caller, { orgId, space: team, team: true, rev: 1, archive: true });
+    yield* Effect.flip(act(team, "pin"));
+    assert.strictEqual((yield* bar(zoya)).personal.rev, 3);
+    assert.deepStrictEqual(yield* bar(dev), before);
   }).pipe(Effect.provide(layer)),
 );
 
