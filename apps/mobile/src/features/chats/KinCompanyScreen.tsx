@@ -39,6 +39,7 @@ import { KinCountryPicker } from "./components/KinCountryPicker";
 import { KinLoadFailed, KinLoadFailedRow } from "./components/KinLoadFailed";
 import { KinBankSendersSection } from "./KinBankSenders";
 import { KinBillSendersSection } from "./KinBillSenders";
+import { KinCompanyExportSection } from "./KinCompanyExport";
 import { kinClient } from "./state/kinClient";
 import { kinHostConnected, useKinGate } from "./state/useKinHost";
 import { useKinCompanyProfile, useKinCountryNeeded } from "./state/useKinMoney";
@@ -153,7 +154,6 @@ function Profile(
     canEdit && waiting
       ? kinCompanyCountrySuggestion(kinCompanyDraftOf(profile, region, true), region, true)
       : null;
-  const canExport = useAtomValue(kinClient.exportLink.permissionAtom(environmentId));
   const senders = <KinBankSendersSection environmentId={environmentId} orgId={orgId} />;
   return (
     <KinWorkFrame
@@ -240,15 +240,7 @@ function Profile(
       <MilestoneSetting environmentId={environmentId} orgId={orgId} />
       {props.bankFirst ? null : senders}
       <KinBillSendersSection environmentId={environmentId} orgId={orgId} />
-      {canExport ? (
-        <Text textRole="footnote" className="px-2 text-foreground-muted">
-          {[
-            m(KIN_COMPANY.export.onComputer),
-            ...KIN_COMPANY.export.detail.map((part) => m(part)),
-            m(KIN_COMPANY.export.leaves),
-          ].join(" ")}
-        </Text>
-      ) : null}
+      <KinCompanyExportSection environmentId={environmentId} orgId={orgId} />
     </KinWorkFrame>
   );
 }

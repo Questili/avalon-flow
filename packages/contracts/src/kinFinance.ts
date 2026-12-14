@@ -728,7 +728,7 @@ export const KIN_EXPORT_ROUTE = "/api/kin/export";
 export const KIN_EXPORT_HOLDS =
   "The ZIP includes clients, contacts, projects, lists, entries, payments, comments, contact history, current docs and their files. It includes teammates, roles and access. The ZIP includes chats you can read and their attachments. Import restores clients, contacts, projects and entries. Keep the other files for reference.";
 export const KIN_EXPORT_LEAVES =
-  "This is a partial copy. Credentials, sessions and bank details stay out. See README.txt for details.";
+  "It is not a full backup. Credentials, sessions and bank details stay out. See README.txt for details.";
 export const KinExportLinkInput = Schema.Struct({ orgId: KinOrgId });
 export type KinExportLinkInput = typeof KinExportLinkInput.Type;
 /** A relative link, good for minutes and for the session that asked for it. */

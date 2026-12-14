@@ -43,6 +43,7 @@ const MAIL_ACTIONS = {
  */
 export const KIN_CARD_ACTIONS = {
   "bills.sender": "bill_sender",
+  "bills.duplicate": "bill_duplicate",
   "people.leaver": "leaver",
   "facts.waited": "waited_answer",
   "facts.move_due": "move_due",
@@ -75,7 +76,7 @@ export const isCompanyAskPlan = (plan: CardPlan) => Object.hasOwn(MONEY_ACTIONS,
 
 /** Plans that move or record company money: always asked privately of an owner-level decider. */
 export const isMoneyAskPlan = (plan: CardPlan) =>
-  isCompanyAskPlan(plan) || plan.kind === "undo_repaid";
+  isCompanyAskPlan(plan) || plan.kind === "undo_repaid" || plan.kind === "bill_duplicate";
 
 /** Plans that send or cancel outbound mail: always asked privately of the decider. */
 export const isMailAskPlan = (plan: CardPlan) =>
@@ -441,6 +442,14 @@ export type TakenPlan = typeof TakenPlan.Type;
 /** The one setting a recommendation's Do it changes, as the setting's own place would. */
 export const RecommendChange = Schema.Union([
   Schema.Struct({
+    kind: Schema.Literal("bank_ending"),
+    address: Schema.String,
+    bankName: Schema.String,
+    ending: Schema.String,
+    accounts: Schema.Array(Schema.String),
+    mailboxes: Schema.Array(Schema.String),
+  }),
+  Schema.Struct({
     kind: Schema.Literal("bank_sender"),
     address: Schema.String,
     bankName: Schema.String,
@@ -501,6 +510,15 @@ const MailRulePlan = Schema.Struct({
   }),
 });
 export type MailRulePlan = typeof MailRulePlan.Type;
+
+const DuplicateBillPlan = Schema.Struct({
+  kind: Schema.Literal("bill_duplicate"),
+  hash: Schema.String,
+  signature: Schema.String,
+  keep: Schema.Literals(["existing", "both", "new"]),
+  suggested: Schema.optionalKey(Schema.Boolean),
+});
+export type DuplicateBillPlan = typeof DuplicateBillPlan.Type;
 
 const BillSenderPlan = Schema.Struct({
   kind: Schema.Literal("bill_sender"),
@@ -629,6 +647,7 @@ export const CardPlan = Schema.Union([
   RecommendPlan,
   MailRulePlan,
   BillSenderPlan,
+  DuplicateBillPlan,
   AnsweredPlan,
   LeaverPlan,
   WaitedPlan,

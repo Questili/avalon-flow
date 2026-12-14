@@ -211,6 +211,7 @@ import PulseSnoozes from "./migrations/K297_PulseSnoozes.ts";
 import SpaceEditors from "./migrations/K298_SpaceEditors.ts";
 import ChatPromises from "./migrations/K299_ChatPromises.ts";
 import SpaceProcesses from "./migrations/K300_SpaceProcesses.ts";
+import DealWorkflowVisibility from "./migrations/K301_DealWorkflowVisibility.ts";
 
 import * as Effect from "effect/Effect";
 import * as Migrator from "effect/sql/Migrator";
@@ -523,6 +524,7 @@ const migrations = {
   "298_SpaceEditors": SpaceEditors,
   "299_ChatPromises": ChatPromises,
   "300_SpaceProcesses": SpaceProcesses,
+  "301_DealWorkflowVisibility": DealWorkflowVisibility,
 };
 export const kinMigrationLoader = Migrator.fromRecord(migrations);
 

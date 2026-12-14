@@ -64,6 +64,8 @@ describe("kinFailure", () => {
       "This iPhone isn't allowed to change Work.",
       "Only the owner filters by that client.",
     ];
+    const conflict = "A Won rule is already on. Change “River_kickoff” instead.";
+    expect(kinFailure(refusal("invalid_state", conflict), "Couldn't save.").text).toBe(conflict);
     const hidden = [
       "There is no list x. A new list is proposed with list_define first.",
       "Give dueAt as a date.",

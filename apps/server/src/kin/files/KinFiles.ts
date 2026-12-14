@@ -13,6 +13,7 @@ import { KinAttachmentStore } from "../chat/KinAttachmentStore.ts";
 import { BlobStore, hostBlobsDir } from "../storage/BlobStore.ts";
 import { build } from "./core.ts";
 import { KinDocFiling } from "./docFiling.ts";
+import { makeDocumentReader } from "./readContents.ts";
 import { withUpkeep } from "./upkeep.ts";
 
 export { ASK_OWNER, OUTSIDE_FILES, OWNERS_ALWAYS } from "./core.ts";
@@ -44,6 +45,7 @@ export const make = Effect.fn("KinFiles.make")(function* (roots: {
       blobs,
       lock,
       started,
+      yield* makeDocumentReader,
     ),
   );
 });

@@ -299,6 +299,92 @@ ${UPI_DEBIT}`),
       { amountMinor: 52_000, currency: "JPY" },
     ],
     [
+      "non-breaking spaces after the currency",
+      mail(
+        "Rs. 1,250.00 debited from account **4821 on 18-11-26. Reference 632211110001.\nAvl bal: ₹ 4,10,250.50",
+      ),
+      { ...transaction, counterparty: null },
+      { amountMinor: 125_000, currency: "INR", balanceMinor: 41_025_050 },
+    ],
+    ...(
+      [
+        ["-500.00", -50_000],
+        ["\u2212500.00", -50_000],
+        // Read without its sign, the balance stays what main records.
+        ["500.00", 50_000],
+      ] as const
+    ).map(
+      ([balance, balanceMinor]) =>
+        [
+          `a negative balance signed before its currency, read as ${balance}`,
+          mail(
+            "INR 1,250.00 debited from account **4821 on 18-11-26. Reference 632211110001.\nAvl bal: -INR 500.00",
+          ),
+          { ...transaction, currency: "INR", counterparty: null, balance },
+          { amountMinor: 125_000, currency: "INR", balanceMinor },
+        ] as const,
+    ),
+    [
+      "a negative balance signed after its currency",
+      mail(
+        "INR 1,250.00 debited from account **4821 on 18-11-26. Reference 632211110001.\nAvl bal: INR -500.00",
+      ),
+      { ...transaction, currency: "INR", counterparty: null, balance: "-500.00" },
+      { amountMinor: 125_000, currency: "INR", balanceMinor: -50_000 },
+    ],
+    [
+      "a minus on a charge is not a negative balance",
+      mail(
+        "INR 1,250.00 debited from account **4821 on 18-11-26. Reference 632211110001.\nCharges -INR 10.00\nAvl bal: INR 500.00",
+      ),
+      { ...transaction, currency: "INR", counterparty: null, balance: "500.00" },
+      { amountMinor: 125_000, currency: "INR", balanceMinor: 50_000 },
+    ],
+    ...(
+      [
+        // A dash between the label and the currency is a separator, whatever the reader read.
+        ["Avl bal - INR 500.00", "500.00", 50_000],
+        ["Avl bal: - INR 500.00", "500.00", 50_000],
+        ["Avl bal-INR 500.00", "500.00", 50_000],
+        ["Avl Bal:-INR 500.00", "500.00", 50_000],
+        ["Avl Bal:-INR 500.00", "-500.00", null],
+        ["Avl bal - INR 500.00", "-500.00", null],
+        // Only a minus right after the balance's own label signs it.
+        ["Charges -INR 500.00, Avl bal INR 500.00", "500.00", 50_000],
+        ["Charges -INR 500.00, Avl bal INR 500.00", "-500.00", null],
+        ["Opening balance: -INR 500.00, Closing balance: INR 500.00", "500.00", 50_000],
+        ["Fee INR 500.00, Avl bal -INR 500.00", "-500.00", -50_000],
+        ["Avl bal: -INR -500.00", "-500.00", -50_000],
+        // Across a non-breaking space only a real currency counts.
+        ["AVL BAL\u00a0500.00", "500.00", 50_000],
+        ["Avl bal INR 500.00\u00a0FOR A/C", "500.00", 50_000],
+      ] as const
+    ).map(
+      ([line, balance, balanceMinor]) =>
+        [
+          `a balance's sign comes from its own minus and the reader together (${line} read as ${balance})`,
+          mail(
+            `INR 1,250.00 debited from account **4821 on 18-11-26. Reference 632211110001.\n${line}`,
+          ),
+          { ...transaction, currency: "INR", counterparty: null, balance },
+          { amountMinor: 125_000, currency: "INR", balanceMinor },
+        ] as const,
+    ),
+    ...(
+      [
+        "INR 1,250.00 debited from account **4821 on 18-11-26 (DEC\u00a018). Reference 632211110001.",
+        "INR 1,250.00 debited from account **4821 on 18-11-26 at 14:05\u00a0IST. Reference 632211110001.",
+      ] as const
+    ).map(
+      (text) =>
+        [
+          `a word beside a non-breaking space is not a currency (${text.slice(50, 68)})`,
+          mail(text),
+          { ...transaction, currency: "INR", counterparty: null },
+          { amountMinor: 125_000, currency: "INR", balanceMinor: null },
+        ] as const,
+    ),
+    [
       "unproven optional values dropped",
       mail(UPI_DEBIT),
       { ...transaction, balance: "1,250.00", counterparty: "NOT PRINTED" },

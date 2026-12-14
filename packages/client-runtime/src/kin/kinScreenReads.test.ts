@@ -34,12 +34,13 @@ describe("kinLiveOrPlain", () => {
 describe("makeKinScreenReads", () => {
   it("gives a teammate's Money the plain read and the owner level the stream", () => {
     const reads = setup();
-    expect(reads.moneyLive(target, "summary", false, true)).toBeNull();
-    expect(reads.moneyLive(target, "summary", true, null)).toBeUndefined();
-    const live = reads.moneyLive(target, "summary", true, true);
+    const scope = { viewer: "owner", active: true };
+    expect(reads.moneyLive(target, "summary", false, true, scope)).toBeNull();
+    expect(reads.moneyLive(target, "summary", true, null, scope)).toBeUndefined();
+    const live = reads.moneyLive(target, "summary", true, true, scope);
     expect(live).not.toBeNull();
     // Each part has one atom per host and org, whichever screen asks.
-    expect(reads.moneyLive(target, "summary", true, true)?.atom).toBe(live?.atom);
+    expect(reads.moneyLive(target, "summary", true, true, scope)?.atom).toBe(live?.atom);
     const plain = reads.money(target, "screen");
     expect(reads.chosen(live, plain, true).atom).toBe(live?.atom);
     expect(reads.chosen(null, plain, true).atom).toBe(plain);
