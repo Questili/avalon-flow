@@ -1,5 +1,6 @@
 import { AVAILABLE_CONNECTION_STATE } from "@t3tools/client-runtime/connection";
-import { kinAccessMeAtom } from "@t3tools/client-runtime/kin/kinAccess";
+import { kinLiveViewer } from "@t3tools/client-runtime/kin/kinScreenLive";
+import { kinAccessMeAtom, kinTeamAccessAtom } from "@t3tools/client-runtime/kin/kinAccess";
 import { kinDirectoryOrgsAtom } from "@t3tools/client-runtime/kin/kinRefresh";
 import { kinSpaceAmount, kinSpaceValueText } from "@t3tools/client-runtime/kin/kinSpace";
 import {
@@ -55,6 +56,13 @@ export function makeSpaceTestRegistry(input: {
   const { environmentId, orgId, space, openPage, detail } = input;
   const personId = input.personId ?? SPACE_TEST_ZOYA;
   const target = { environmentId, orgId };
+  const me = {
+    personId,
+    access: "owner" as const,
+    places: { clients: true, money: true, docs: true },
+    shell: SPACE_TEST_SHELL,
+  };
+  const scope = { viewer: kinLiveViewer(target, me), active: true };
   const answer = <A>(atom: Atom.Atom<AsyncResult.AsyncResult<A, unknown>>, value: unknown) =>
     Atom.initialValue(atom, AsyncResult.success(value as A));
   return AtomRegistry.make({
@@ -80,12 +88,8 @@ export function makeSpaceTestRegistry(input: {
         failed: false,
         summary: { parties: { open: input.openParties ?? 0 }, edits: true },
       }),
-      Atom.initialValue(kinAccessMeAtom(connectionAtomRuntime, environmentId), {
-        personId,
-        access: "owner",
-        places: { clients: true, money: true, docs: true },
-        shell: SPACE_TEST_SHELL,
-      } as never),
+      Atom.initialValue(kinAccessMeAtom(connectionAtomRuntime, environmentId), me),
+      answer(kinTeamAccessAtom(connectionAtomRuntime, environmentId, orgId), me),
       answer(kinClient.people({ environmentId, input: { orgId } }), {
         people: [{ personId, displayName: "Zoya" }],
         joined: [],
@@ -156,26 +160,32 @@ export function makeSpaceTestRegistry(input: {
               }),
             ),
             answer(
-              kinClient.spaceLive({
-                environmentId,
-                input: { orgId, space: space.space, homeOnly: true },
-              }),
+              kinClient.spaceLive(
+                {
+                  environmentId,
+                  input: { orgId, space: space.space, homeOnly: true },
+                },
+                scope,
+              ),
               space,
             ),
             ...(openPage === undefined
               ? []
               : (space.opened ?? []).map(({ row }) =>
                   answer(
-                    kinClient.spaceLive({
-                      environmentId,
-                      input: {
-                        orgId,
-                        space: space.space,
-                        homeOnly: true,
-                        openPage,
-                        openKey: row.key,
+                    kinClient.spaceLive(
+                      {
+                        environmentId,
+                        input: {
+                          orgId,
+                          space: space.space,
+                          homeOnly: true,
+                          openPage,
+                          openKey: row.key,
+                        },
                       },
-                    }),
+                      scope,
+                    ),
                     space,
                   ),
                 )),
