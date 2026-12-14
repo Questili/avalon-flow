@@ -40,7 +40,7 @@ import {
 import * as Option from "effect/Option";
 import * as Schema from "effect/Schema";
 import { msg } from "gt-react-native";
-import { useMessages } from "gt-react-native";
+import { useGT, useMessages } from "gt-react-native";
 import { useState } from "react";
 import { View } from "react-native";
 
@@ -59,6 +59,7 @@ import { cn } from "../../lib/cn";
 import { useNowMinuteMs } from "../../lib/clock";
 import { uuidv4 } from "../../lib/uuid";
 import { KinAsideNote } from "./KinAttention";
+import { KinSpaceInlineBar } from "./KinSpaceInline";
 import { kinHaptics } from "./kinHaptics";
 import { KinDayField } from "./components/KinDayField";
 import { KinDealOwnerRow, KinDealQuoteRow } from "./components/KinDealPicks";
@@ -110,7 +111,27 @@ export function KinDealScreen({ route }: StaticScreenProps<KinDealParams>) {
   return <KinDealStates key={key} environmentId={environmentId} orgId={orgId} dealKey={key} />;
 }
 
-type DealTarget = KinWorkTarget & { readonly dealKey: KinRecordKey };
+/** Canonical governed deal panel embedded inside a Space record page, which owns bar and scroll. */
+export function KinDealInline(
+  props: KinWorkTarget & { readonly dealKey: KinRecordKey; readonly fieldsOnPage: boolean },
+) {
+  return (
+    <KinDealStates
+      key={`${props.environmentId}:${props.orgId}:${props.dealKey}`}
+      environmentId={props.environmentId}
+      orgId={props.orgId}
+      dealKey={props.dealKey}
+      inline
+      fieldsOnPage={props.fieldsOnPage}
+    />
+  );
+}
+
+type DealTarget = KinWorkTarget & {
+  readonly dealKey: KinRecordKey;
+  readonly inline?: boolean | undefined;
+  readonly fieldsOnPage?: boolean;
+};
 
 function KinDealStates(props: DealTarget) {
   const navigation = useNavigation();
@@ -127,15 +148,17 @@ function KinDealStates(props: DealTarget) {
         onRefresh={refresh}
       />
     );
+  const pending =
+    state._tag === "loading" ? (
+      <KinLoading label="Loading deal" onRetry={refresh} skeleton={<KinDetailSkeleton />} />
+    ) : state._tag === "failed" ? (
+      <KinLoadFailed title={KIN_DEALS.loadFailed} cause={state.cause} onRetry={refresh} />
+    ) : null;
+  // A deal that is gone or not the viewer's leaves the Space page's other blocks to speak.
+  if (props.inline) return pending;
   return (
     <KinWorkFrame title={KIN_DEALS.title} onBack={() => navigation.goBack()}>
-      {state._tag === "loading" ? (
-        <KinLoading label="Loading deal" onRetry={refresh} skeleton={<KinDetailSkeleton />} />
-      ) : state._tag === "failed" ? (
-        <KinLoadFailed title={KIN_DEALS.loadFailed} cause={state.cause} onRetry={refresh} />
-      ) : (
-        <EmptyState variant="plain" title={KIN_DEALS.title} detail={KIN_DEALS.gone} />
-      )}
+      {pending ?? <EmptyState variant="plain" title={KIN_DEALS.title} detail={KIN_DEALS.gone} />}
     </KinWorkFrame>
   );
 }
@@ -173,6 +196,7 @@ function KinDealBody(
   const canAddTask = useAtomValue(kinClient.workCreate.permissionAtom(environmentId));
   const promises = kinDealPromises(page, names, now);
   const m = useMessages();
+  const gt = useGT();
   const form = useKinAgreement(target, deal, names, now);
   const [busy, setBusy] = useState(false);
   const [problem, setProblem] = useState<string | null>(null);
@@ -247,13 +271,8 @@ function KinDealBody(
     })),
   };
 
-  return (
-    <KinWorkFrame
-      title="Deal"
-      onBack={() => navigation.goBack()}
-      refresh={{ accessibilityLabel: "Refresh", onPress: props.onRefresh }}
-      {...(deal.can.move ? { menus: [moveMenu] } : {})}
-    >
+  const content = (
+    <>
       {offLine === null ? null : (
         <Text textRole="footnote" className="px-2 text-foreground-muted">
           {offLine}
@@ -271,13 +290,23 @@ function KinDealBody(
           </Text>
           {deal.sensitive ? <KinWorkPrivateMark /> : null}
         </View>
-        <Text
-          textRole="headline"
-          accessibilityRole="header"
-          className="font-t3-bold text-foreground"
-        >
-          {deal.title}
-        </Text>
+        {props.inline ? (
+          <View className="-mx-4">
+            <KinSpaceInlineBar
+              title={deal.title}
+              menus={deal.can.move ? [moveMenu] : []}
+              refresh={{ accessibilityLabel: gt`Refresh`, onPress: props.onRefresh }}
+            />
+          </View>
+        ) : (
+          <Text
+            textRole="headline"
+            accessibilityRole="header"
+            className="font-t3-bold text-foreground"
+          >
+            {deal.title}
+          </Text>
+        )}
         {deal.value === undefined && when === null ? null : (
           <View className="flex-row flex-wrap items-baseline gap-2">
             {deal.value === undefined ? null : (
@@ -295,7 +324,7 @@ function KinDealBody(
       </View>
       <KinAsideNote {...target} record={deal.key} names={names} />
       <KinWatchLine {...target} recordKey={deal.key} />
-      {deal.state === "open" ? (
+      {!props.fieldsOnPage && deal.state === "open" ? (
         <KinRecordFields list="deals" record={deal.key} target={target} />
       ) : null}
 
@@ -668,6 +697,17 @@ function KinDealBody(
           </View>
         </ListSection>
       )}
+    </>
+  );
+  if (props.inline) return <View className="gap-4">{content}</View>;
+  return (
+    <KinWorkFrame
+      title="Deal"
+      onBack={() => navigation.goBack()}
+      refresh={{ accessibilityLabel: "Refresh", onPress: props.onRefresh }}
+      {...(deal.can.move ? { menus: [moveMenu] } : {})}
+    >
+      {content}
     </KinWorkFrame>
   );
 }

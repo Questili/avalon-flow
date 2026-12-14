@@ -163,9 +163,7 @@ function PlacesContent({
     if (body._tag === "list") {
       navigation.dispatch(StackActions.push("KinList", { ...target, list: body.list }));
     } else if (body._tag === "space") {
-      navigation.dispatch(
-        StackActions.push("KinSpace", { ...target, space: body.space, settings: true }),
-      );
+      navigation.dispatch(StackActions.push("KinSpace", { ...target, space: body.space }));
     } else if (body._tag === "place") {
       navigation.dispatch(
         StackActions.push("KinWork", {
@@ -274,7 +272,7 @@ function PlacesContent({
                   shared={space.shared}
                   onOpen={() =>
                     navigation.dispatch(
-                      StackActions.push("KinSpace", { ...target, space: space.id, settings: true }),
+                      StackActions.push("KinSpace", { ...target, space: space.id }),
                     )
                   }
                 />

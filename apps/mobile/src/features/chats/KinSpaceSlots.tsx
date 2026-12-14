@@ -8,6 +8,7 @@ import { KIN_READ_COPY } from "@t3tools/client-runtime/kin/kinAnswers";
 import {
   KIN_DEALS,
   kinDealRow,
+  kinIsDealKey,
   kinDealPill,
   kinDealsMatching,
   kinDealsCount,
@@ -24,6 +25,8 @@ import {
   kinSpaceIsNativeSlot,
   KIN_SPACE_SLOT_PART,
   type KinSpaceNativeSlot,
+  type KinSpaceBody,
+  type KinRecordKey,
   type KinDealState,
   type KinDealsResult,
   type KinSpaceBlock,
@@ -87,6 +90,14 @@ export function useKinSpaceTabs(kit: KinSpaceKit, onSelect?: () => void) {
   return { layout, tabs, activeKit: { ...kit, view: { ...view, body, can } } };
 }
 
+/** Old links and the starter deal page open the full deal. An authored page owns its other blocks. */
+export function kinSpaceStandaloneDeal(body: KinSpaceBody, pageId: string | undefined) {
+  const page = body.pages.find((one) => one.id === pageId && one.param === "key");
+  if (!page) return true;
+  const parts = visibleParts(page.blocks);
+  return parts.length === 1 && parts[0]?.type === "slot" && parts[0].slot === "deal";
+}
+
 type SlotProps = {
   readonly kit: KinSpaceKit;
   readonly block: Extract<KinSpaceBlock, { type: "slot" }>;
@@ -96,7 +107,9 @@ export function KinSpaceSlot({
   block,
   kit,
   renderNative,
+  renderDeal,
 }: SlotProps & {
+  readonly renderDeal?: (key: KinRecordKey) => ReactNode;
   readonly renderNative: (part: (typeof KIN_SPACE_SLOT_PART)[KinSpaceNativeSlot]) => ReactNode;
 }) {
   // A command is an entry of the bar's add, never a button in the page.
@@ -119,7 +132,12 @@ export function KinSpaceSlot({
     case "dealConcerns":
       return reads(kit, "deals") ? <DealSummary block={block} kit={kit} /> : null;
     case "deal":
-      return null;
+      return kit.openKey &&
+        kinIsDealKey(kit.openKey) &&
+        kit.param === kit.openKey &&
+        reads(kit, "deals")
+        ? (renderDeal?.(kit.openKey) ?? null)
+        : null;
     default:
       return (
         <Text textRole="footnote" className="text-foreground-muted">

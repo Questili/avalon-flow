@@ -7,17 +7,28 @@ import {
   kinWorkOnlyOwner,
 } from "@t3tools/client-runtime/kin/kinWork";
 
-import { createContext, use, type ComponentProps } from "react";
+import {
+  createContext,
+  use,
+  useEffect,
+  useRef,
+  type ComponentProps,
+  type ComponentRef,
+  type ReactNode,
+} from "react";
 import { View } from "react-native";
 import { type KinSpaceBlock, type KinSpaceSlot } from "@t3tools/contracts";
 import { AppText as Text } from "../../components/ui/AppText";
 import { KinSpaceInlineMenus } from "./KinSpaceInline";
 import { EmptyState } from "../../components/ui/EmptyState";
+import { RefreshControl } from "../../components/ui/RefreshControl";
 import { connectionAtomRuntime } from "../../connection/runtime";
 import { appAtomRegistry } from "../../state/atom-registry";
 import { KinLoadFailed } from "./components/KinLoadFailed";
 import { KinLoading } from "./components/KinScreenState";
 import { KinMoneyHeroSkeleton } from "./components/KinSkeletons";
+import { KinScrollView } from "./components/KinScrollView";
+import { kinTabActions, kinTabFoot, useKinTab } from "./components/KinTab";
 import { KinWorkFrame, KinWorkStaleNotice } from "./components/KinWorkPieces";
 import {
   KinMoneyReadyPart,
@@ -25,15 +36,21 @@ import {
   useKinMoneyHome,
   useKinMoneyMenus,
 } from "./KinWorkMoney";
+import { KinWorkSearch } from "./KinWorkSearch";
 import { retryKinAccess } from "./state/kinClient";
 import { kinSpaceMoneyParts, type KinSpaceKit } from "./state/kinSpaceKit";
-import { refreshKinWorkLive, useKinWork, useKinWorkDirectory } from "./state/useKinWork";
+import {
+  refreshKinWorkLive,
+  useKinWork,
+  useKinWorkDirectory,
+  type KinWorkTarget,
+} from "./state/useKinWork";
 
 /**
  * Money's home inside a Space: the same blocks, rows, pages and bar menus as Money's own page.
  * `body` goes in the Space's scroll view (it has none of its own); `menus` and `pull` are that
  * frame's. `searchable` is true once this person may use Money, as Money's page offers its search
- * then.
+ * then. Inline, with no parts of its own, `body` keeps Money's notices: stale, scope and empty.
  */
 export function useKinSpaceMoneyHome(props: {
   readonly kit: KinSpaceKit;
@@ -160,7 +177,7 @@ export function useKinSpaceMoneyHome(props: {
     searchable: true,
     pull: { refreshing: frame.refreshing, onRefresh },
     body:
-      props.parts.length === 0 ? null : (
+      props.parts.length === 0 && props.inline === undefined ? null : (
         <>
           {frame.stale ? (
             <KinWorkStaleNotice
@@ -182,7 +199,10 @@ const SpaceMoney = createContext<{
   readonly money: ReturnType<typeof useKinSpaceMoneyHome>;
 } | null>(null);
 
-type FrameProps = ComponentProps<typeof KinWorkFrame> & { readonly kit: KinSpaceKit };
+type FrameProps = Pick<
+  ComponentProps<typeof KinWorkFrame>,
+  "title" | "onBack" | "actions" | "menus" | "search" | "form" | "showTop" | "pull" | "children"
+> & { readonly kit: KinSpaceKit };
 
 /** Subscribe once per Space, even when several Money sections are mixed into its page. */
 export function KinSpaceFrame({
@@ -214,19 +234,77 @@ function MoneySlotsFrame({
       showEmpty: parts.some((part) => part === "owed" || part === "look" || part === "ledgers"),
     },
   });
+  const pull = {
+    refreshing: money.pull.refreshing || frame.pull?.refreshing === true,
+    onRefresh: () => {
+      frame.pull?.onRefresh();
+      money.pull.onRefresh();
+    },
+  };
+  // A page whose lists share a search keeps it; otherwise Money's own search is its one search.
+  const moneySearch = money.searchable && frame.search === undefined && kit.openKey === null;
   return (
     <SpaceMoney value={{ first, money, slots }}>
-      <KinWorkFrame
-        {...frame}
-        pull={{
-          refreshing: money.pull.refreshing || frame.pull?.refreshing === true,
-          onRefresh: () => {
-            frame.pull?.onRefresh();
-            money.pull.onRefresh();
-          },
-        }}
-      />
+      {moneySearch ? (
+        <KinSpaceMoneySearchFrame target={kit.target} bar={frame} pull={pull}>
+          {frame.children}
+        </KinSpaceMoneySearchFrame>
+      ) : (
+        <KinWorkFrame {...frame} pull={pull} />
+      )}
     </SpaceMoney>
+  );
+}
+
+/** Money's page searches from its bar; a Space showing Money has the same search, behind the same gate. */
+export function KinSpaceMoneySearchFrame(props: {
+  readonly target: KinWorkTarget;
+  readonly bar: Pick<FrameProps, "title" | "onBack" | "actions" | "menus" | "showTop">;
+  readonly pull: { readonly refreshing: boolean; readonly onRefresh: () => void };
+  readonly children: ReactNode;
+}) {
+  const { bar, pull } = props;
+  const tab = useKinTab();
+  const scroll = useRef<ComponentRef<typeof KinScrollView>>(null);
+  const { showTop } = bar;
+  // oxlint-disable-next-line t3code/no-unreasoned-state-sync -- moves the native scroll view so a layout problem, drawn at the top, isn't left out of sight
+  useEffect(() => {
+    if (showTop) scroll.current?.scrollTo({ y: 0, animated: true });
+  }, [showTop]);
+  return (
+    <View collapsable={false} className="flex-1 bg-screen">
+      <KinWorkSearch
+        {...props.target}
+        inline={{
+          header: {
+            title: bar.title,
+            ...(bar.onBack ? { onBack: bar.onBack } : {}),
+            actions: kinTabActions(tab, bar.actions ?? []),
+            ...(bar.menus ? { menus: bar.menus } : {}),
+          },
+          refreshing: pull.refreshing,
+          onRefresh: pull.onRefresh,
+          bottomClearance: tab?.bottomClearance ?? 0,
+        }}
+      >
+        <KinScrollView
+          ref={scroll}
+          className="flex-1"
+          contentInsetAdjustmentBehavior="automatic"
+          keyboardShouldPersistTaps="handled"
+          refreshControl={
+            <RefreshControl refreshing={pull.refreshing} onRefresh={pull.onRefresh} />
+          }
+          contentContainerStyle={{
+            paddingTop: 8,
+            paddingBottom: kinTabFoot(tab?.bottomClearance ?? 0),
+            gap: 16,
+          }}
+        >
+          <View className="gap-4 px-4">{props.children}</View>
+        </KinScrollView>
+      </KinWorkSearch>
+    </View>
   );
 }
 

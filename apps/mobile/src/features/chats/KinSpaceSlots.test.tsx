@@ -17,7 +17,12 @@ import { act, useState, type ReactNode } from "react";
 import { createRoot } from "react-dom/client";
 import { expect, it, vi } from "vite-plus/test";
 
-import { KinSpaceSlot, useProspectSearch, useKinSpaceTabs } from "./KinSpaceSlots";
+import {
+  KinSpaceSlot,
+  kinSpaceStandaloneDeal,
+  useProspectSearch,
+  useKinSpaceTabs,
+} from "./KinSpaceSlots";
 
 import { kinSpaceCommandsOf } from "./state/kinSpaceCommands";
 import { kinSpaceMoneyParts, type KinSpaceKit } from "./state/kinSpaceKit";
@@ -693,4 +698,28 @@ it("narrows every native list in a Space by the page's one search and keeps thei
   } finally {
     await act(async () => root.unmount());
   }
+});
+
+it("opens the whole deal only for a bare deal slot or an older link", () => {
+  const deal = { type: "slot", id: "current", slot: "deal" } as const;
+  const extra = {
+    type: "list",
+    id: "next",
+    source: { list: "work" },
+    layout: "rows",
+    columns: ["title"],
+  } as const;
+  const body = {
+    version: 1,
+    name: "Pipeline",
+    pages: [
+      { id: "deal", param: "key", blocks: [deal, { ...extra, hidden: true }] },
+      { id: "details", param: "key", blocks: [deal, extra] },
+      { id: "context", param: "key", blocks: [extra] },
+    ],
+  } as const;
+  expect(kinSpaceStandaloneDeal(body, "deal")).toBe(true);
+  expect(kinSpaceStandaloneDeal(body, "old")).toBe(true);
+  expect(kinSpaceStandaloneDeal(body, "details")).toBe(false);
+  expect(kinSpaceStandaloneDeal(body, "context")).toBe(false);
 });
