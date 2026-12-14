@@ -21,7 +21,12 @@ function requiredClient(term: Term | undefined): string | undefined {
 export function workflowClient(process: Process) {
   const { start } = process;
   if (!("list" in start)) return;
-  if (start.field === "client" && typeof start.becomes === "string") return start.becomes;
+  if (
+    start.when !== "recordButton" &&
+    start.field === "client" &&
+    typeof start.becomes === "string"
+  )
+    return start.becomes;
   return requiredClient(process.condition);
 }
 

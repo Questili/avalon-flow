@@ -367,3 +367,62 @@ it("explains which private workflows will pause and that restore does not resume
     await expect.element(dialog).not.toBeInTheDocument();
   }
 });
+
+it("offers only the matching workflow on the opened record", async () => {
+  const key = KinRecordKey.make("T-7");
+  const view = composedSpace("tasks", []);
+  const flow = {
+    id: "follow-up",
+    name: "Schedule follow-up",
+    rev: 2,
+    status: "active",
+    manual: false,
+    summary: "Create a follow-up task.",
+    recordList: "work",
+  } as const;
+  await using space = await renderSpace(
+    {
+      ...view,
+      body: {
+        ...view.body,
+        name: "Studio tasks",
+        pages: [
+          ...view.body.pages,
+          {
+            id: "account",
+            param: "key",
+            blocks: [{ type: "record", id: "task", list: "work", fields: ["title", "state"] }],
+          },
+        ],
+      },
+      lists: [
+        {
+          list: "work",
+          fields: [
+            { name: "title", label: "Title", kind: "text", writes: false },
+            { name: "state", label: "Status", kind: "text", writes: false },
+          ],
+          rows: [],
+          more: 1,
+        },
+      ],
+      opened: [
+        {
+          list: "work",
+          row: {
+            key,
+            rev: 1,
+            values: { title: "Prepare studio tour", state: "Open" },
+            can: { edit: false, remove: false },
+          },
+        },
+      ],
+      processes: [flow, { ...flow, id: "other", recordList: "projects", name: "Review project" }],
+    },
+    "record-workflow",
+  );
+  await space.go({ page: "account", open: key });
+  await expect.element(page.getByText("Prepare studio tour").first()).toBeVisible();
+  expect(page.getByRole("button", { name: "Review project" }).query()).toBeNull();
+  await expect.element(page.getByRole("button", { name: flow.name })).toBeVisible();
+});

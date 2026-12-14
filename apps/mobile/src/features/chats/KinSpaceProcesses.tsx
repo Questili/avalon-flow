@@ -1,6 +1,8 @@
 import {
   KIN_SPACE_PROCESS_COPY as copy,
   kinSpaceProcessButtons,
+  kinSpaceRecordButtons,
+  kinSpaceRecordStarted,
   kinSpaceProcessKey,
   kinSpaceProcessMessage,
   kinSpaceProcessRequests,
@@ -10,7 +12,7 @@ import {
   type KinSpaceProcessButton,
   type KinSpaceProcessRequests,
 } from "@t3tools/client-runtime/kin/kinSpaceProcesses";
-import type { KinSpaceView } from "@t3tools/contracts";
+import type { KinSpaceOpenedRecord, KinSpaceView } from "@t3tools/contracts";
 import { useMessages } from "gt-react-native";
 import { useState } from "react";
 import { Pressable, View } from "react-native";
@@ -35,6 +37,7 @@ const TONE = {
 /** A space's workflows on its home, when the host sends any to this reader. */
 export function KinSpaceProcesses(props: {
   readonly processes: KinSpaceView["processes"];
+  readonly record?: KinSpaceOpenedRecord;
   readonly send: KinSpaceKit["send"];
   /** This device may press their buttons; without it they're shown, not offered. */
   readonly canAct: boolean;
@@ -42,6 +45,22 @@ export function KinSpaceProcesses(props: {
 }) {
   const m = useMessages();
   if (!props.processes?.length) return null;
+  if (props.record) {
+    const record = props.record;
+    return props.canAct
+      ? kinSpaceRecordButtons(props.processes, record).map((process) => (
+          <ProcessRow
+            key={process.id + ":" + record.row.key}
+            process={process}
+            send={props.send}
+            canAct
+            requests={props.requests}
+            record={record}
+            first
+          />
+        ))
+      : null;
+  }
   return (
     <ListSection title={m(copy.section)} footer={m(copy.askChief)}>
       {props.processes.map((process, index) => (
@@ -61,6 +80,7 @@ export function KinSpaceProcesses(props: {
 function ProcessRow(props: {
   readonly first: boolean;
   readonly process: KinSpaceProcess;
+  readonly record?: KinSpaceOpenedRecord;
   readonly send: KinSpaceKit["send"];
   readonly canAct: boolean;
   readonly requests: KinSpaceProcessRequests;
@@ -71,22 +91,50 @@ function ProcessRow(props: {
   const [busy, setBusy] = useState(false);
   const [problem, setProblem] = useState<string | null>(null);
   const [notice, setNotice] = useState<typeof copy.started | typeof copy.retrying | null>(null);
-  const buttons = props.canAct ? kinSpaceProcessButtons(process) : [];
+  const buttons = props.canAct && !props.record ? kinSpaceProcessButtons(process) : [];
 
-  const press = async (button: KinSpaceProcessButton) => {
+  const press = async (action: KinSpaceProcessButton["action"]) => {
     if (busy) return;
     setBusy(true);
     setProblem(null);
     setNotice(null);
-    const result = await runKinSpaceProcessAction(process, button.action, requests, props.send, m);
+    const result = await runKinSpaceProcessAction(
+      process,
+      action,
+      requests,
+      props.send,
+      m,
+      props.record?.row,
+    );
     setBusy(false);
     if (!result.done) return setProblem(result.problem);
-    if (button.action === "run") setNotice(copy.started);
-    if (button.action === "retry") setNotice(copy.retrying);
+    if (action === "run") setNotice(copy.started);
+    if (action === "retry") setNotice(copy.retrying);
   };
+  if (props.record)
+    return (
+      <View className="gap-2">
+        <Button
+          tone="secondary"
+          label={process.name}
+          accessibilityLabel={process.name}
+          disabled={busy}
+          onPress={() => void press("run")}
+        />
+        {problem ? (
+          <Text accessibilityRole="alert" className="text-danger-foreground">
+            {problem}
+          </Text>
+        ) : notice ? (
+          <Text accessibilityLiveRegion="polite" className="text-foreground-muted">
+            {kinSpaceRecordStarted(process, m)}
+          </Text>
+        ) : null}
+      </View>
+    );
   const ask = (button: KinSpaceProcessButton) => {
     if (busy) return;
-    if (!button.confirm) return void press(button);
+    if (!button.confirm) return void press(button.action);
     const detail =
       button.confirm.detail === "question" ? (process.review?.question ?? "") : process.summary;
     Dialog.confirm({
@@ -96,7 +144,7 @@ function ProcessRow(props: {
         .join("\n\n"),
       cancelText: m(copy.cancel),
       confirmText: m(button.label),
-      onConfirm: () => void press(button),
+      onConfirm: () => void press(button.action),
     });
   };
 

@@ -1,6 +1,8 @@
 import {
   KIN_SPACE_PROCESS_COPY as copy,
   kinSpaceProcessButtons,
+  kinSpaceRecordButtons,
+  kinSpaceRecordStarted,
   kinSpaceProcessKey,
   kinSpaceProcessMessage,
   kinSpaceProcessRequests,
@@ -10,7 +12,7 @@ import {
   type KinSpaceProcessButton,
   type KinSpaceProcessRequests,
 } from "@t3tools/client-runtime/kin/kinSpaceProcesses";
-import type { KinSpaceView } from "@t3tools/contracts";
+import type { KinSpaceOpenedRecord, KinSpaceView } from "@t3tools/contracts";
 import { useMessages } from "gt-react";
 import { useId, useState } from "react";
 
@@ -39,6 +41,7 @@ const TONE = { draft: "secondary", active: "success", paused: "warning" } as con
 /** A space's workflows on its home, when the host sends any to this reader. */
 export function KinSpaceProcesses(props: {
   readonly processes: KinSpaceView["processes"];
+  readonly record?: KinSpaceOpenedRecord;
   readonly send: Send;
   /** This device may press their buttons; without it they're shown, not offered. */
   readonly canAct: boolean;
@@ -49,6 +52,21 @@ export function KinSpaceProcesses(props: {
   const m = useMessages();
   const headingId = useId();
   if (!props.processes?.length) return null;
+  if (props.record) {
+    const record = props.record;
+    return props.canAct
+      ? kinSpaceRecordButtons(props.processes, record).map((process) => (
+          <ProcessCard
+            key={process.id + ":" + record.row.key}
+            process={process}
+            send={props.send}
+            canAct
+            requests={props.requests}
+            record={record}
+          />
+        ))
+      : null;
+  }
   return (
     <section aria-labelledby={headingId} className="flex min-w-0 flex-col gap-3">
       <div className="flex flex-col gap-0.5">
@@ -75,6 +93,7 @@ export function KinSpaceProcesses(props: {
 
 function ProcessCard(props: {
   readonly process: KinSpaceProcess;
+  readonly record?: KinSpaceOpenedRecord;
   readonly send: Send;
   readonly canAct: boolean;
   readonly requests: KinSpaceProcessRequests;
@@ -84,21 +103,47 @@ function ProcessCard(props: {
   const [busy, setBusy] = useState(false);
   const [problem, setProblem] = useState<string | null>(null);
   const [asking, setAsking] = useState<KinSpaceProcessButton | null>(null);
-  const buttons = props.canAct ? kinSpaceProcessButtons(process) : [];
+  const buttons = props.canAct && !props.record ? kinSpaceProcessButtons(process) : [];
 
-  const press = async (button: KinSpaceProcessButton) => {
+  const press = async (action: KinSpaceProcessButton["action"]) => {
     if (busy) return;
     setBusy(true);
     setProblem(null);
-    const result = await runKinSpaceProcessAction(process, button.action, requests, props.send, m);
+    const result = await runKinSpaceProcessAction(
+      process,
+      action,
+      requests,
+      props.send,
+      m,
+      props.record?.row,
+    );
     setBusy(false);
     if (!result.done) return setProblem(result.problem);
-    if (button.action === "run") toastKinDone(m(copy.started), null);
-    if (button.action === "retry") toastKinDone(m(copy.retrying), null);
-    if (button.action === "remove")
+    if (action === "run")
+      toastKinDone(props.record ? kinSpaceRecordStarted(process, m) : m(copy.started), null);
+    if (action === "retry") toastKinDone(m(copy.retrying), null);
+    if (action === "remove")
       toastKinDone(m(process.canRemoveOther ? copy.removedOther : copy.removed), null);
   };
 
+  if (props.record)
+    return (
+      <div className="flex flex-col items-start gap-2">
+        <Button
+          variant="outline"
+          size="multiline"
+          disabled={busy}
+          onClick={() => void press("run")}
+        >
+          <span className="break-words">{process.name}</span>
+        </Button>
+        {problem && (
+          <p role="alert" className="text-sm text-destructive-foreground">
+            {problem}
+          </p>
+        )}
+      </div>
+    );
   return (
     <SpaceSurface
       className="flex h-full min-w-0 flex-col gap-3 px-4 py-3.5 sm:px-5"
@@ -164,7 +209,7 @@ function ProcessCard(props: {
               variant={button.primary ? "default" : "outline"}
               disabled={busy}
               aria-busy={busy}
-              onClick={() => (button.confirm ? setAsking(button) : void press(button))}
+              onClick={() => (button.confirm ? setAsking(button) : void press(button.action))}
             >
               {m(button.label)}
             </Button>
@@ -195,7 +240,7 @@ function ProcessCard(props: {
                 onClick={() => {
                   const chosen = asking;
                   setAsking(null);
-                  void press(chosen);
+                  void press(chosen.action);
                 }}
               >
                 {m(asking.label)}

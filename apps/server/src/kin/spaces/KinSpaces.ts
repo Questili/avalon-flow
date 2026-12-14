@@ -1155,8 +1155,9 @@ export const checkProcessSpace = Effect.fn("KinSpaces.checkProcessSpace")(functi
 ) {
   const { orgId, personId, space } = person;
   const held = yield* current(orgId, space, personId);
-  if (held.archived || !(yield* homeOpenTo(orgId, { _tag: "ownerLevel" }, space)))
-    return yield* notHere;
+  if (held.archived)
+    return yield* new KinChatError({ reason: "not_allowed", message: "This Space is archived." });
+  if (!(yield* homeOpenTo(orgId, { _tag: "ownerLevel" }, space))) return yield* notHere;
   return held.rev;
 });
 

@@ -1,5 +1,5 @@
 import { eventSource } from "./validate.ts";
-import { validateInputs } from "./source.ts";
+import { eventInputs, validateInputs } from "./source.ts";
 import { KinSpaceId, type KinSpaceShapeInput } from "@t3tools/contracts";
 import * as Clock from "effect/Clock";
 import * as Effect from "effect/Effect";
@@ -22,6 +22,7 @@ import {
 } from "./store.ts";
 import { workflowClient, workflowSummary } from "./scope.ts";
 import { dependencies, escape } from "./describe.ts";
+import { evaluateBoolean } from "./values.ts";
 import { simulate } from "./preview.ts";
 
 const stale = invalid("The workflow changed. Read it again before continuing.");
@@ -183,6 +184,11 @@ export const control = Effect.fn("SpaceProcesses.control")(function* (
   if (!row) return yield* refused;
   if (row.person_id === person.personId) yield* authorize({ ...person, agentId: row.agent_id });
   else if (action !== "pause" && !(action === "remove" && row.orphaned)) return yield* refused;
+  if (input.record && action !== "run") return yield* refused;
+  if (action === "run" && row.status === "paused")
+    return yield* invalid("This workflow is paused.");
+  if (action === "run" && row.status === "removed")
+    return yield* invalid("This workflow was removed.");
   if (row.rev !== rev || row.status === "removed") return yield* stale;
   const now = yield* Clock.currentTimeMillis;
   const def = yield* decode(row.body);
@@ -237,10 +243,34 @@ export const control = Effect.fn("SpaceProcesses.control")(function* (
     return RECEIPT.pause;
   }
   if (action === "run") {
-    if (def.start.when !== "button") return yield* refused;
-    const run = "manual:" + shortHash(input.requestId, 32);
-    yield* sql`INSERT INTO kin_process_runs(org_id,process_id,version,run_id,status,due_at,created_at,updated_at)
-      VALUES(${orgId},${id},${row.version},${run},'queued',${now},${now},${now}) ON CONFLICT DO NOTHING`;
+    let seq: number | null = null;
+    let run = "manual:" + shortHash(input.requestId, 32);
+    if (def.start.when === "recordButton" && input.record) {
+      const { key, rev } = input.record;
+      const [change] = yield* sql<{ seq: number }>`SELECT c.seq FROM kin_records r
+        JOIN kin_record_changes c ON c.org_id=r.org_id AND c.record_id=r.record_id AND c.rev=r.rev
+        WHERE r.org_id=${orgId} AND r.key=${key} AND r.rev=${rev} ORDER BY c.seq DESC LIMIT 1`;
+      // A missing change, a different list and a refused projection must be indistinguishable.
+      const fields =
+        change &&
+        (yield* eventInputs(orgId, person.personId, def, change.seq, "press").pipe(
+          Effect.catchTags({ KinChatError: () => Effect.succeed(null) }),
+        ));
+      if (!change || !fields) return yield* invalid("Open a current record this workflow can use.");
+      const { condition } = def;
+      if (condition !== undefined) {
+        const applies = yield* Effect.try({
+          try: () => evaluateBoolean(condition, fields, {}, "Process condition"),
+          catch: () => invalid("Check the workflow’s condition."),
+        });
+        if (!applies) return yield* invalid("This workflow doesn't apply to this record.");
+      }
+      seq = change.seq;
+      run =
+        "press:" + shortHash([person.personId, row.version, key, input.requestId].join("\0"), 32);
+    } else if (def.start.when !== "button" || input.record) return yield* refused;
+    yield* sql`INSERT INTO kin_process_runs(org_id,process_id,version,run_id,event_seq,status,due_at,created_at,updated_at)
+      VALUES(${orgId},${id},${row.version},${run},${seq},'queued',${now},${now},${now}) ON CONFLICT DO NOTHING`;
   } else {
     if (!input.run) return yield* refused;
     // The token names one run at one step: a retry repeats exactly the step that failed.

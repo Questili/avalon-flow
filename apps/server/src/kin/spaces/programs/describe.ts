@@ -111,6 +111,8 @@ function start(trigger: Start): string {
   switch (trigger.when) {
     case "every":
       return `Every ${duration(trigger.minutes)}.`;
+    case "recordButton":
+      return `When you press the button on a record in ${listName(trigger.list)}.`;
     case "button":
       return "When you choose Run now.";
     case "created": {
@@ -277,9 +279,10 @@ export function dependencies(process: Process): readonly string[] {
   const addList = (list: string) => found.add(list.startsWith("list:") ? list : `list:${list}`);
   const addField = (name: string) =>
     found.add(`field:${name.startsWith("before.") ? name.slice(7) : name}`);
-  if (process.start.when === "created" || process.start.when === "changed") {
+  if ("list" in process.start) {
     addList(process.start.list);
-    if (process.start.field !== undefined) addField(process.start.field);
+    if (process.start.when !== "recordButton" && process.start.field !== undefined)
+      addField(process.start.field);
   }
   visitProcess(process, {
     onTerm: (input) => {
