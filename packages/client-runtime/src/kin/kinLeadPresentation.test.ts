@@ -17,6 +17,7 @@ import {
   kinLeadDraftCheck,
   kinLeadDraftOf,
   kinLeadModelName,
+  kinLeadNoModel,
   kinLeadStartingModel,
   kinLeadTrackingDetail,
   kinWorkingAgents,
@@ -203,6 +204,20 @@ describe("a first agent's model", () => {
     ).toEqual(model("claude-opus-4-6"));
     expect(kinLeadStartingModel([model("claude-custom")])).toEqual(model("claude-custom"));
     expect(kinLeadStartingModel([])).toBeNull();
+  });
+
+  it("with none offered, offers sign-in only to a session that may sign an AI account in", () => {
+    expect(kinLeadNoModel(true)).toEqual({
+      detail:
+        "No AI account is signed in on Avalon Flow's computer yet. Sign one in and come back.",
+      signIn: "Sign in to an AI account",
+    });
+    // A co-owner joined by invite runs the company but not the computer's AI accounts.
+    expect(kinLeadNoModel(false)).toEqual({
+      detail:
+        "No AI account is signed in on Avalon Flow's computer yet. Ask the owner to sign one in.",
+      signIn: null,
+    });
   });
 });
 

@@ -116,7 +116,9 @@ To create a direct pairing link, open Avalon Flow on the server and go to **Sett
 
 ## Create the first lead
 
-A fresh host has no lead, so the phone shows "No chats yet". Pair the phone first (above), then in a kin shell find its session id:
+The owner can create the first lead in the app, on the web, the desktop or the phone. On a fresh host the chat list offers a Chief of staff. If no AI account is signed in on the host, the form says so and leads to Providers, where the owner signs one in. With `KIN_AGENT_FENCE=on`, fenced agents ignore that sign-in and use only the token in `~/.t3/service.env` (see the agent fence above), so set the token up before you hand the host over.
+
+To create it from a shell instead, pair the phone first (above), then in a kin shell find its session id:
 
 ```bash
 KIN_ENABLED=true node ~/kin-current/apps/server/dist/bin.mjs auth session list --base-dir ~/.t3

@@ -2,6 +2,7 @@ import { useKinPreventRemove } from "./kinFormNavigation";
 import { useAtomValue } from "@effect/atom-react";
 import { useNavigation, type StaticScreenProps } from "@react-navigation/native";
 import {
+  AuthProvidersManageScope,
   EnvironmentId,
   KinAgentId,
   KinOrgId,
@@ -22,6 +23,7 @@ import {
   KIN_LEAD_INTRO_MAX,
   kinLeadDraftCheck,
   kinLeadDraftOf,
+  kinLeadNoModel,
   kinLeadSaveProblem,
   kinLeadStartingModel,
   type KinLeadDraft,
@@ -42,9 +44,11 @@ import { AppText as Text } from "../../components/ui/AppText";
 import * as Dialog from "../../components/ui/Dialog";
 import { EmptyState } from "../../components/ui/EmptyState";
 import { ErrorBanner } from "../../components/ui/ErrorBanner";
+import { ListActionRow } from "../../components/ui/ListActionRow";
 import { ListSection } from "../../components/ui/ListSection";
 import { ScreenContent } from "../../components/ui/ScreenContent";
 import { KinScrollView } from "./components/KinScrollView";
+import { useEnvironmentScope } from "../../state/session";
 import { useAtomCommand } from "../../state/use-atom-command";
 import { kinClient, refreshKinAgents } from "./state/kinClient";
 import { KinWorkFieldBox } from "./components/KinWorkPieces";
@@ -222,6 +226,7 @@ function LeadForm(props: {
     pickedModel ??
     defaults?.model ??
     (starting === null ? null : kinPickedModel(modelOptions, starting));
+  const noModel = kinLeadNoModel(useEnvironmentScope(environmentId, AuthProvidersManageScope));
   const dirty =
     draft.name !== initial.name ||
     draft.area !== initial.area ||
@@ -440,7 +445,15 @@ function LeadForm(props: {
       {firstAgent ? (
         <View className="gap-2">
           <ListSection title={KIN_LEAD_MODELS.title}>
-            {model === null ? null : (
+            {model === null ? (
+              noModel.signIn === null ? null : (
+                <ListActionRow
+                  tone="accent"
+                  label={m(noModel.signIn)}
+                  onPress={() => navigation.navigate("SettingsProviderAccounts")}
+                />
+              )
+            ) : (
               <>
                 <KinAgentModelRow
                   label={KIN_AGENT_PAGE.model}
@@ -460,10 +473,7 @@ function LeadForm(props: {
             )}
           </ListSection>
           {model === null ? null : <KinAgentEffortAdvice value={model} options={modelOptions} />}
-          <Note
-            problem={model === null ? KIN_LEAD_MODELS.none : null}
-            hint={KIN_LEAD_MODELS.hint}
-          />
+          <Note problem={model === null ? m(noModel.detail) : null} hint={KIN_LEAD_MODELS.hint} />
         </View>
       ) : null}
       <View className="gap-2">

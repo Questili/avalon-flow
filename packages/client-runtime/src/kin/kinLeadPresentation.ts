@@ -234,8 +234,22 @@ export function kinProviderLimitLine(driver: string | undefined): string | null 
 export const KIN_LEAD_MODELS = {
   title: "Model",
   hint: "Your agents think with this. Agents you add later use the same one.",
-  none: "This server has no provider set up that agents can run on yet. Set up Claude under Settings, Providers, then come back.",
+  none: msg("No AI account is signed in on Avalon Flow's computer yet. Sign one in and come back."),
+  askOwner: msg(
+    "No AI account is signed in on Avalon Flow's computer yet. Ask the owner to sign one in.",
+  ),
+  signIn: msg("Sign in to an AI account"),
 };
+
+/**
+ * The first agent's form with no model offered: a session that may sign the computer's AI accounts
+ * in gets that as its one next step; any other is told who can.
+ */
+export function kinLeadNoModel(canSignIn: boolean) {
+  return canSignIn
+    ? { detail: KIN_LEAD_MODELS.none, signIn: KIN_LEAD_MODELS.signIn }
+    : { detail: KIN_LEAD_MODELS.askOwner, signIn: null };
+}
 
 /** The model a first agent starts on: the strongest offered, changeable. Null when none is. */
 export function kinLeadStartingModel(models: ReadonlyArray<ModelSelection>): ModelSelection | null {
