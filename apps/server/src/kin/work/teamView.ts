@@ -1363,6 +1363,9 @@ export const linkedFromOf = Effect.fn("KinTeamView.linkedFrom")(function* (
   } satisfies Pick<KinRecordDetail, "linkedFrom" | "linkedFromMore">;
 });
 
+export const VISIBLE_FIELDS_ONLY =
+  "Leave out fields they cannot see, in both the work and your reply. Missing from this view does not mean empty. Never ask them to fill in an omitted field.";
+
 export const TEAM_REFUSED = new KinChatError({
   reason: "not_allowed",
   message: "Only the owner or a co-owner changes that.",
