@@ -1,0 +1,434 @@
+name: Kin security
+
+# Avalon Flow security checks on GitHub's hosted runners (not required checks).
+# - secrets: scans commits added by every PR and push to main with a checksum-verified
+#   MIT gitleaks binary (no org licence key required) and redacts matched values.
+# - dependencies: runs weekly and on manual dispatch against pnpm-lock.yaml (vp pm audit)
+#   and ops/kin/agent/package-lock.json (npm audit), writes high/critical findings to the job
+#   summary, lists version-pinned assessed non-exposed advisories (ops/kin/security/audit-assessed.json)
+#   separately without failing, and fails only on unassessed apps/server or ops/kin/agent production
+#   advisories.
+on:
+  pull_request:
+    branches:
+      - main
+  push:
+    branches:
+      - main
+  schedule:
+    # Weekly on Monday at 07:13 UTC.
+    - cron: "13 7 * * 1"
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+concurrency:
+  group: kin-security-${{ github.event.pull_request.number || github.ref }}-${{ github.event_name }}
+  cancel-in-progress: ${{ github.event_name == 'pull_request' }}
+
+jobs:
+  secrets:
+    name: Secret scan
+    if: github.event_name == 'pull_request' || github.event_name == 'push'
+    runs-on: ubuntu-24.04
+    timeout-minutes: 5
+    env:
+      GITLEAKS_VERSION: 8.30.1
+      GITLEAKS_SHA256: 551f6fc83ea457d62a0d98237cbad105af8d557003051f41f3e7ca7b3f2470eb
+    steps:
+      - name: Checkout
+        uses: actions/checkout@d23441a48e516b6c34aea4fa41551a30e30af803 # v6.1.0
+        with:
+          fetch-depth: 0
+
+      - name: Cache gitleaks archive
+        uses: actions/cache@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
+        with:
+          path: ~/.cache/kin-gitleaks
+          key: kin-gitleaks-v8.30.1-linux-x64-551f6fc83ea457d62a0d98237cbad105af8d557003051f41f3e7ca7b3f2470eb
+
+      - name: Install and verify gitleaks
+        run: |
+          set -euo pipefail
+          cache_dir="$HOME/.cache/kin-gitleaks"
+          tarball="$cache_dir/gitleaks_${GITLEAKS_VERSION}_linux_x64.tar.gz"
+          mkdir -p "$cache_dir" "$RUNNER_TEMP/gitleaks-bin"
+          if [[ ! -f "$tarball" ]]; then
+            tmp="$tarball.tmp"
+            curl -fsSL \
+              "https://github.com/gitleaks/gitleaks/releases/download/v${GITLEAKS_VERSION}/gitleaks_${GITLEAKS_VERSION}_linux_x64.tar.gz" \
+              -o "$tmp"
+            mv "$tmp" "$tarball"
+          fi
+          printf '%s  %s\n' "$GITLEAKS_SHA256" "$tarball" | sha256sum -c -
+          tar -xzf "$tarball" -C "$RUNNER_TEMP/gitleaks-bin" gitleaks
+          chmod +x "$RUNNER_TEMP/gitleaks-bin/gitleaks"
+          echo "$RUNNER_TEMP/gitleaks-bin" >> "$GITHUB_PATH"
+          "$RUNNER_TEMP/gitleaks-bin/gitleaks" version
+
+      - name: Resolve commit range
+        id: range
+        env:
+          EVENT_NAME: ${{ github.event_name }}
+          PR_BASE: ${{ github.event.pull_request.base.sha }}
+          PR_HEAD: ${{ github.event.pull_request.head.sha }}
+          PUSH_BEFORE: ${{ github.event.before }}
+          PUSH_AFTER: ${{ github.sha }}
+        run: |
+          set -euo pipefail
+          if [[ "$EVENT_NAME" == "pull_request" ]]; then
+            if git rev-parse --verify HEAD^2 >/dev/null 2>&1; then
+              log_opts="HEAD^1..HEAD^2"
+            else
+              log_opts="${PR_BASE}..${PR_HEAD}"
+            fi
+          elif [[ -n "$PUSH_BEFORE" && ! "$PUSH_BEFORE" =~ ^0+$ ]] && git cat-file -e "${PUSH_BEFORE}^{commit}" 2>/dev/null; then
+            log_opts="${PUSH_BEFORE}..${PUSH_AFTER}"
+          else
+            log_opts="-n 1 ${PUSH_AFTER}"
+          fi
+          echo "Scanning git range: $log_opts"
+          echo "log_opts=$log_opts" >> "$GITHUB_OUTPUT"
+
+      - name: Scan added commits for secrets
+        env:
+          LOG_OPTS: ${{ steps.range.outputs.log_opts }}
+        run: |
+          set -euo pipefail
+          if ! gitleaks git \
+            --config ops/kin/security/gitleaks.toml \
+            --redact \
+            --no-banner \
+            --no-color \
+            --verbose \
+            --exit-code 1 \
+            --log-opts="$LOG_OPTS" \
+            .; then
+            echo "::error::Potential secret detected in added commits. Because this repository is public, revoke or rotate the credential first, then remove it from git history. See docs/operations/kin-release.md."
+            exit 1
+          fi
+
+  dependencies:
+    name: Dependency vulnerabilities
+    if: github.event_name == 'schedule' || github.event_name == 'workflow_dispatch'
+    runs-on: ubuntu-24.04
+    timeout-minutes: 5
+    steps:
+      - name: Checkout
+        uses: actions/checkout@d23441a48e516b6c34aea4fa41551a30e30af803 # v6.1.0
+
+      - name: Setup Vite+
+        uses: ./.github/actions/setup-ci-deps
+        with:
+          install: "false"
+
+      - name: Audit lockfile and write summary
+        run: |
+          set -euo pipefail
+          all_json="$RUNNER_TEMP/audit-all.json"
+          prod_json="$RUNNER_TEMP/audit-prod.json"
+          agent_json="$RUNNER_TEMP/audit-agent.json"
+
+          # Both audit commands exit 1 when advisories are found; validate each JSON payload below.
+          vp pm audit --level high --json > "$all_json" || true
+          vp pm audit --level high --production --json > "$prod_json" || true
+          npm audit --prefix ops/kin/agent --package-lock-only --omit=dev --audit-level=high --json > "$agent_json" || true
+
+          AUDIT_ALL="$all_json" AUDIT_PROD="$prod_json" AUDIT_AGENT="$agent_json" ASSESSED_FILE="ops/kin/security/audit-assessed.json" node --input-type=module <<'JS'
+          import * as fs from "node:fs";
+          import * as path from "node:path";
+
+          const readJsonPayload = (file, label) => {
+            const raw = fs.readFileSync(file, "utf8");
+            const start = raw.indexOf("{");
+            if (start < 0) {
+              throw new Error(`${label} did not return JSON:\n${raw.slice(0, 500)}`);
+            }
+            const data = JSON.parse(raw.slice(start));
+            if (data.error) {
+              throw new Error(`${label} failed: ${JSON.stringify(data.error)}`);
+            }
+            return data;
+          };
+
+          const readPnpmAudit = (file, label) => {
+            const data = readJsonPayload(file, `vp pm audit (${label})`);
+            if (!data.advisories || !data.metadata) {
+              throw new Error(`vp pm audit (${label}) returned an unexpected payload.`);
+            }
+            return data;
+          };
+
+          const readNpmAudit = (file, label) => {
+            const data = readJsonPayload(file, `npm audit (${label})`);
+            if (!data.vulnerabilities || !data.metadata) {
+              throw new Error(`npm audit (${label}) returned an unexpected payload.`);
+            }
+            return data;
+          };
+
+          const readAssessed = (file) => {
+            const parsed = JSON.parse(fs.readFileSync(file, "utf8"));
+            if (!Array.isArray(parsed)) {
+              throw new Error(`${file} must be a JSON array.`);
+            }
+            const required = ["advisory", "package", "version", "lockfile", "reason", "assessedAt", "revisitIf"];
+            for (const entry of parsed) {
+              for (const field of required) {
+                if (typeof entry?.[field] !== "string" || entry[field].trim() === "") {
+                  throw new Error(`${file}: entry missing non-empty "${field}"`);
+                }
+              }
+            }
+            return parsed;
+          };
+
+          // Transitive workspace:* production dependencies of apps/server.
+          const workspaceDirs = ["apps", "packages"].flatMap((root) =>
+            fs.existsSync(root)
+              ? fs
+                  .readdirSync(root, { withFileTypes: true })
+                  .filter((entry) => entry.isDirectory())
+                  .map((entry) => path.posix.join(root, entry.name))
+                  .filter((dir) => fs.existsSync(path.join(dir, "package.json")))
+              : [],
+          );
+          const byName = new Map();
+          for (const dir of workspaceDirs) {
+            const pkg = JSON.parse(fs.readFileSync(path.join(dir, "package.json"), "utf8"));
+            if (pkg.name) byName.set(pkg.name, { dir, pkg });
+          }
+          const serverProdDirs = new Set();
+          const queue = ["apps/server"];
+          while (queue.length > 0) {
+            const dir = queue.shift();
+            if (serverProdDirs.has(dir)) continue;
+            serverProdDirs.add(dir);
+            const pkg = JSON.parse(fs.readFileSync(path.join(dir, "package.json"), "utf8"));
+            for (const [dep, spec] of Object.entries(pkg.dependencies ?? {})) {
+              if (String(spec).startsWith("workspace:") && byName.has(dep)) {
+                queue.push(byName.get(dep).dir);
+              }
+            }
+          }
+          const serverRoots = new Set([...serverProdDirs].map((dir) => dir.replaceAll("/", "__")));
+
+          const severityRank = { critical: 0, high: 1 };
+          const sortFindings = (a, b) =>
+            severityRank[a.severity] - severityRank[b.severity] ||
+            a.packageName.localeCompare(b.packageName) ||
+            a.advisoryId.localeCompare(b.advisoryId);
+
+          const assessedList = readAssessed(process.env.ASSESSED_FILE);
+          const findAssessed = (finding) =>
+            assessedList.find(
+              (entry) =>
+                entry.lockfile === finding.lockfile &&
+                entry.advisory === finding.advisoryId &&
+                entry.package === finding.packageName &&
+                finding.versions.length > 0 &&
+                finding.versions.every((ver) => ver === entry.version),
+            );
+
+          const allData = readPnpmAudit(process.env.AUDIT_ALL, "all");
+          const prodData = readPnpmAudit(process.env.AUDIT_PROD, "production");
+          const agentData = readNpmAudit(process.env.AUDIT_AGENT, "ops/kin/agent");
+          const agentLock = JSON.parse(fs.readFileSync("ops/kin/agent/package-lock.json", "utf8"));
+
+          const pnpmVersions = (adv) =>
+            [...new Set((adv.findings ?? []).map((finding) => finding.version).filter(Boolean))].sort();
+
+          const serverProdRaw = [];
+          const serverProdKeys = new Set();
+          for (const adv of Object.values(prodData.advisories)) {
+            if (adv.severity !== "critical" && adv.severity !== "high") continue;
+            const matchingPaths = [
+              ...new Set(
+                (adv.findings ?? [])
+                  .flatMap((finding) => finding.paths ?? [])
+                  .filter((entry) => serverRoots.has(entry.split(">")[0])),
+              ),
+            ];
+            if (matchingPaths.length === 0) continue;
+            const versions = pnpmVersions(adv);
+            const advisoryId = adv.github_advisory_id ?? String(adv.id);
+            serverProdKeys.add(`${advisoryId}:${adv.module_name}:${versions.join(",")}`);
+            serverProdRaw.push({
+              lockfile: "pnpm-lock.yaml",
+              severity: adv.severity,
+              packageName: adv.module_name,
+              versions,
+              advisoryId,
+              url: adv.url ?? "",
+              title: adv.title ?? "",
+              patched: adv.patched_versions ?? "",
+              examplePath: matchingPaths[0].replace(/^([^>]+)/, (m) => m.replaceAll("__", "/")),
+              extraPaths: matchingPaths.length - 1,
+            });
+          }
+
+          const seenAgentKeys = new Set();
+          for (const [pkgName, vuln] of Object.entries(agentData.vulnerabilities)) {
+            const directVias = (vuln.via ?? []).filter((item) => typeof item === "object" && item !== null);
+            if (directVias.length === 0) continue;
+            const versions = [
+              ...new Set(
+                (vuln.nodes ?? [])
+                  .map((nodePath) => agentLock.packages?.[nodePath]?.version)
+                  .filter(Boolean),
+              ),
+            ].sort();
+            for (const item of directVias) {
+              if (item.severity !== "critical" && item.severity !== "high") continue;
+              const advisoryId = /GHSA-[a-z0-9-]+/i.exec(item.url ?? "")?.[0] ?? String(item.source ?? "");
+              const dedupeKey = `${advisoryId}:${pkgName}:${versions.join(",")}`;
+              if (seenAgentKeys.has(dedupeKey)) continue;
+              seenAgentKeys.add(dedupeKey);
+              serverProdRaw.push({
+                lockfile: "ops/kin/agent/package-lock.json",
+                severity: item.severity,
+                packageName: pkgName,
+                versions,
+                advisoryId,
+                url: item.url ?? "",
+                title: item.title ?? "",
+                patched: item.range ? `outside ${item.range}` : "",
+                examplePath: `ops/kin/agent>${pkgName}`,
+                extraPaths: 0,
+              });
+            }
+          }
+
+          serverProdRaw.sort(sortFindings);
+
+          const unassessedServerHits = [];
+          const assessedHits = [];
+          for (const finding of serverProdRaw) {
+            const matched = findAssessed(finding);
+            if (matched) {
+              assessedHits.push({ finding, assessed: matched });
+            } else {
+              unassessedServerHits.push(finding);
+            }
+          }
+
+          const otherHits = [];
+          for (const adv of Object.values(allData.advisories)) {
+            if (adv.severity !== "critical" && adv.severity !== "high") continue;
+            const versions = pnpmVersions(adv);
+            const advisoryId = adv.github_advisory_id ?? String(adv.id);
+            if (serverProdKeys.has(`${advisoryId}:${adv.module_name}:${versions.join(",")}`)) continue;
+            const workspaces = [
+              ...new Set(
+                (adv.findings ?? [])
+                  .flatMap((finding) => finding.paths ?? [])
+                  .map((entry) => entry.split(">")[0].replaceAll("__", "/")),
+              ),
+            ].sort();
+            otherHits.push({
+              severity: adv.severity,
+              packageName: adv.module_name,
+              versions,
+              advisoryId,
+              url: adv.url ?? "",
+              title: adv.title ?? "",
+              patched: adv.patched_versions ?? "",
+              workspaces,
+            });
+          }
+          otherHits.sort(sortFindings);
+
+          const escapeCell = (value) =>
+            String(value ?? "")
+              .replaceAll("|", "\\|")
+              .replaceAll("\n", " ");
+          const escapeText = (value) =>
+            escapeCell(value).replaceAll("<", "&lt;").replaceAll(">", "&gt;");
+          const advisoryLink = (finding) =>
+            finding.url ? `[${finding.advisoryId}](${finding.url})` : finding.advisoryId;
+
+          const lines = [
+            "## Dependency vulnerability report (high & critical)",
+            "",
+            `- **Server production — unassessed (\`apps/server\` + ${serverProdDirs.size - 1} runtime workspace packages, \`ops/kin/agent\`):** ${unassessedServerHits.length} advisory(s)`,
+            `- **Assessed advisories (not exposed, report only):** ${assessedHits.length} advisory(s)`,
+            `- **Other workspace & dev dependencies (report only):** ${otherHits.length} advisory(s)`,
+            "",
+          ];
+
+          if (unassessedServerHits.length > 0) {
+            lines.push(
+              "### Server production dependencies — unassessed (fails this job)",
+              "",
+              "| Severity | Package | Installed | Lockfile | Advisory | Patched | Example path |",
+              "| --- | --- | --- | --- | --- | --- | --- |",
+            );
+            for (const hit of unassessedServerHits) {
+              const suffix = hit.extraPaths > 0 ? ` (+${hit.extraPaths} more)` : "";
+              lines.push(
+                `| **${hit.severity}** | \`${escapeCell(hit.packageName)}\` | \`${escapeCell(hit.versions.join(", "))}\` | \`${escapeCell(hit.lockfile)}\` | ${advisoryLink(hit)} — ${escapeText(hit.title)} | \`${escapeCell(hit.patched)}\` | \`${escapeCell(hit.examplePath)}\`${suffix} |`,
+              );
+            }
+            lines.push("");
+          } else {
+            lines.push(
+              "### Server production dependencies — unassessed",
+              "",
+              "No unassessed high or critical advisories found.",
+              "",
+            );
+          }
+
+          if (assessedHits.length > 0) {
+            lines.push(
+              "### Assessed advisories (not exposed, report only)",
+              "",
+              "| Severity | Package | Installed | Lockfile | Advisory | Reason | Assessed | Revisit if |",
+              "| --- | --- | --- | --- | --- | --- | --- | --- |",
+            );
+            for (const { finding, assessed } of assessedHits) {
+              lines.push(
+                `| ${finding.severity} | \`${escapeCell(finding.packageName)}\` | \`${escapeCell(finding.versions.join(", "))}\` | \`${escapeCell(finding.lockfile)}\` | ${advisoryLink(finding)} | ${escapeText(assessed.reason)} | ${escapeText(assessed.assessedAt)} | ${escapeText(assessed.revisitIf)} |`,
+              );
+            }
+            lines.push("");
+          }
+
+          if (otherHits.length > 0) {
+            lines.push(
+              "### Other workspace and dev dependencies (report only)",
+              "",
+              "| Severity | Package | Installed | Advisory | Patched | Workspaces |",
+              "| --- | --- | --- | --- | --- | --- |",
+            );
+            for (const hit of otherHits) {
+              const shown = hit.workspaces.slice(0, 4).join(", ");
+              const suffix = hit.workspaces.length > 4 ? ` (+${hit.workspaces.length - 4} more)` : "";
+              lines.push(
+                `| ${hit.severity} | \`${escapeCell(hit.packageName)}\` | \`${escapeCell(hit.versions.join(", "))}\` | ${advisoryLink(hit)} — ${escapeText(hit.title)} | \`${escapeCell(hit.patched)}\` | ${escapeText(shown)}${suffix} |`,
+              );
+            }
+            lines.push("");
+          } else {
+            lines.push(
+              "### Other workspace and dev dependencies (report only)",
+              "",
+              "No high or critical advisories found.",
+              "",
+            );
+          }
+
+          const report = lines.join("\n");
+          if (process.env.GITHUB_STEP_SUMMARY) {
+            fs.appendFileSync(process.env.GITHUB_STEP_SUMMARY, `${report}\n`);
+          }
+          process.stdout.write(report);
+
+          if (unassessedServerHits.length > 0) {
+            console.error(
+              `::error::Found ${unassessedServerHits.length} unassessed high/critical advisory(s) in server production dependencies. See the job summary for details.`,
+            );
+            process.exit(1);
+          }
+          JS

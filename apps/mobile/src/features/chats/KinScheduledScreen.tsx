@@ -18,6 +18,8 @@ import {
   kinScheduledSorted,
   kinScheduledStatus,
   kinScheduledWhen,
+  kinScheduledCheckInId,
+  kinScheduledWithCheckIn,
   type KinScheduledSaid,
   type KinScheduledScope,
   type KinScheduledStatus,
@@ -64,7 +66,6 @@ import { KinWorkLoading } from "./components/KinWorkPieces";
 import { useKinHostAt } from "./state/useKinHost";
 import { kinScheduled } from "./state/kinScheduled";
 import { kinClient, refreshKinBriefs } from "./state/kinClient";
-import { kinScheduledCheckInId, kinScheduledWithCheckIn } from "./state/kinScheduledCheckIn";
 import type { KinWorkTarget } from "./state/useKinWork";
 
 export type KinScheduledParams = {

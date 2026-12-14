@@ -744,6 +744,8 @@ export const KinSpaceView = Schema.Struct({
       editors: Schema.optional(Schema.Array(KinPersonId)),
       eligible: Schema.optional(Schema.Array(KinPersonId)),
       fields: Schema.optional(Schema.Array(KinSpaceCustomField)),
+      /** Without a copy of their own, this person sees the team's changed layout, not the starter. */
+      shown: Schema.optional(Schema.Literal(true)),
     }),
   ),
   /** This person's definition: their own copy, or the starter one until they change it. */

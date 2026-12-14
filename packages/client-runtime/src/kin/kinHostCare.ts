@@ -59,7 +59,7 @@ export const KIN_HOST_COPY = {
   restarted: "Last restarted",
   nothingFailing: "Nothing is failing.",
   signInOnComputer:
-    "Sign in again from Avalon Flow on a computer: Settings › This computer › Providers and models.",
+    "Sign in again from Avalon Flow on a computer: Settings › This computer › AI accounts.",
   kinData: "Avalon Flow's data",
   temporary: "Temporary files",
   everythingElse: "Everything else on this computer",

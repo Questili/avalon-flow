@@ -1286,7 +1286,11 @@ export function KinPlaceView({
         style={spaced ? SPACE_VARS : undefined}
       >
         {state._tag === "refused" ? (
-          <KinWorkNotice {...kinSectionNamedWords(shell, kinWorkOnlyOwner(place))} />
+          <KinWorkNotice
+            {...(place === "money"
+              ? KIN_MONEY.onlyOwner
+              : kinSectionNamedWords(shell, kinWorkOnlyOwner(place)))}
+          />
         ) : sectionOff !== null && !opening ? (
           <KinWorkNotice {...sectionOff} />
         ) : placeRefused && !opening ? (

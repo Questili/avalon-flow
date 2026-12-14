@@ -580,15 +580,15 @@ version. Review the new draft before turning it on again.
 ### Prospects
 
 On your phone, open **Clients → Prospects**. You can find it there even when it's not pinned
-on your computer. If you're starting without any prospects, open **Clients → Deals → New deal**.
+on your computer. If you're starting without any prospects, open it there and add the first one.
 Search finds prospects and deals without clearing your person filter. The phone groups board cards by stage and shows table rows as a list. Open a deal to change its
 stage. To adjust your layout, open **Settings → Spaces → Prospects → Your layout**. Changes follow you across devices.
 
 **Prospects** is the space for sales: your open pipeline, won and lost deals, how deals are going,
 what prospects worry about, and the prospects themselves, with **New prospect** and **New deal** at
 the top. **Looked after by** narrows its deals to one person's for the moment, without changing
-your layout. It appears in your sidebar once you can see a prospect or a deal, or once you change
-its layout; a member also needs **Can see Clients**.
+your layout. A new company finds it under **More spaces** in the sidebar, ready for its first
+prospect or deal; pin it to keep it in view. A member also needs **Can see Clients**.
 
 ## Money
 

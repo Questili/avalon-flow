@@ -1,11 +1,7 @@
 import { kinTeamAccessAtom } from "@t3tools/client-runtime/kin/kinAccess";
 import { KIN_READ_COPY } from "@t3tools/client-runtime/kin/kinAnswers";
 import { KIN_MONEY, type KinMoneyBlock } from "@t3tools/client-runtime/kin/kinMoney";
-import {
-  KIN_WORK_LOAD_FAILED,
-  kinWorkOffline,
-  kinWorkOnlyOwner,
-} from "@t3tools/client-runtime/kin/kinWork";
+import { KIN_WORK_LOAD_FAILED, kinWorkOffline } from "@t3tools/client-runtime/kin/kinWork";
 
 import {
   createContext,
@@ -128,7 +124,7 @@ export function useKinSpaceMoneyHome(props: {
     return stopped(null);
   }
   if (work._tag === "refused" || access._tag === "workRefused") {
-    return stopped(<EmptyState variant="plain" {...kinWorkOnlyOwner("money")} />);
+    return stopped(<EmptyState variant="plain" {...KIN_MONEY.onlyOwner} />);
   }
   if (access._tag === "sectionOff") {
     return stopped(<EmptyState variant="plain" {...access.notice} />);
@@ -311,6 +307,18 @@ export function KinSpaceMoneySearchFrame(props: {
       </KinWorkSearch>
     </View>
   );
+}
+
+/** The Money space hidden from this reader says why as Money does, never as a missing space. */
+export function KinSpaceMoneyRefused(props: {
+  readonly target: KinWorkTarget;
+  readonly fallback: ReactNode;
+}) {
+  const access = useKinMoneyAccess(props.target);
+  if (access._tag === "sectionOff") return <EmptyState variant="plain" {...access.notice} />;
+  if (access._tag === "refused" || access._tag === "workRefused")
+    return <EmptyState variant="plain" {...KIN_MONEY.onlyOwner} />;
+  return props.fallback;
 }
 
 export function KinSpaceMoneySlot({ block }: { block: KinSpaceSlot }) {

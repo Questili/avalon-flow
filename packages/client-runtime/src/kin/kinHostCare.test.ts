@@ -177,7 +177,7 @@ describe("kinHostTroubleCardView", () => {
     expect(kinHostTroubleCardView(trouble(signin), at)).toMatchObject({
       instanceId: "claude",
       signInElsewhere:
-        "Sign in again from Avalon Flow on a computer: Settings › This computer › Providers and models.",
+        "Sign in again from Avalon Flow on a computer: Settings › This computer › AI accounts.",
       actions: [{ action: "sign_in" }, { action: "retry" }],
     });
     expect(

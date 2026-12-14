@@ -1915,7 +1915,7 @@ export const shape = Effect.fn("KinSpaces.shape")(function* (
           : next.json ===
             (now.stored?.body != null ? now.stored.json : yield* encodeBody(now.body));
       // Bringing a starter in that waits for its first record (`starterWaits`) keeps it the
-      // starter, and is a change: it is what makes the space theirs to see.
+      // starter, and is a change: it is what puts the space in their dock.
       const bringsIn =
         unchanged &&
         now.stored === null &&
@@ -2646,6 +2646,9 @@ export const viewWithMeta = Effect.fn("KinSpaces.viewWithMeta")(function* (
         ? {
             team: {
               rev: now$.teamRev,
+              ...(from === "starter" && now$.effective?.body != null
+                ? { shown: true as const }
+                : {}),
               ...(now$.archived ? { archived: true as const } : {}),
               ...(now$.custom.length
                 ? {
@@ -2951,9 +2954,9 @@ const starterWaits = (
       );
 
 /**
- * The spaces this person has, by the name their definition gives each. The starter Prospects is
- * left out while it would be empty and they never changed it; `all` keeps it, out of the dock,
- * for their agent, whose `dock` change (or any other) brings it in.
+ * The spaces this person has, by the name their definition gives each. The starter Prospects
+ * stays out of the dock while it would be empty and they never changed it, but is listed, so a
+ * new company can find it and add its first prospect or deal.
  */
 const listedSpaces = Effect.fn("KinSpaces.listedSpaces")(function* (
   people: ReadonlyArray<PersonIdentity>,
@@ -2997,7 +3000,6 @@ const listedSpaces = Effect.fn("KinSpaces.listedSpaces")(function* (
     const { space: id, body, effective, custom, archived } = held;
     if (!(yield* spaceOpenTo(person, viewer, held, parts && { parts, reach }))) continue;
     const waiting = yield* starterWaits(people, orgId, id, held.rev);
-    if (waiting && options.all !== true) continue;
     const fieldPages: { list: KinSpaceList; page: string }[] = [];
     if (!options.all && !archived && custom.length) {
       const pending = new Set(custom.filter((field) => !field.retired).map((field) => field.list));

@@ -27,6 +27,7 @@ import {
   kinListCheckFields,
   kinListCheckInput,
   kinListCheckWords,
+  kinListMissing,
   kinListRemindChoices,
   kinListWatches,
   kinListWatchesEditable,
@@ -100,7 +101,7 @@ import { KinTasksUndoToast } from "./KinWorkTasks";
 import { useNowMinuteMs } from "./useKinClock";
 import { useKinWorkChoices, type KinWorkDirectory, type KinWorkTarget } from "./useKinWork";
 import { useKinAttention } from "./useKinAttention";
-import { useKinOwnerLevel } from "./useKinOwnerLevel";
+import { useKinAccessMeAt, useKinOwnerLevel } from "./useKinOwnerLevel";
 import { useKinSectionNamed, useKinSectionOn, useKinShell } from "./useKinShell";
 
 const ANY = "any";
@@ -132,6 +133,7 @@ export function KinWorkListPage(
     archived: true,
   });
   const { state } = lists;
+  const missing = kinListMissing(useKinAccessMeAt(props.environmentId));
   if (state._tag === "refused") return <KinWorkNotice {...KIN_LISTS.onlyOwner} />;
   if (state._tag === "loading") {
     return (
@@ -142,6 +144,8 @@ export function KinWorkListPage(
   }
   const def =
     state._tag === "ready" ? state.value.lists.find((one) => one.list === props.list) : undefined;
+  if (def === undefined && state._tag === "ready" && missing === KIN_LISTS.onlyOwner)
+    return <KinWorkNotice {...missing} />;
   if (def === undefined) {
     const failure = kinFailure(state._tag === "failed" ? state.cause : null, "", undefined, m);
     const retry = state._tag !== "ready" && failure.retry;

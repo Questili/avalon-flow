@@ -247,6 +247,9 @@ export async function runBrandSweep(name: string, output: string, only?: string)
             await page.route("**/*", (route) =>
               route.request().resourceType() === "script" ? route.abort() : route.continue(),
             );
+          // Developer mode lists every page under This computer, so each one can be swept.
+          if ("witness" in screen && screen.settings)
+            await page.addInitScript(() => localStorage.setItem("t3code:kin:developer", "1"));
           cleanup = await scene?.setup?.(page, host);
           await page.goto(url.href, { waitUntil: "domcontentloaded" });
           let evidence: ReadonlyArray<string> = [];

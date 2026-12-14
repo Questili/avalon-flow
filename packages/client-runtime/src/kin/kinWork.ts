@@ -123,8 +123,8 @@ const KIN_CLIENTS_OFF = {
   detail: "The owner or a co-owner decides who sees Clients.",
 };
 
-/** The refusal on a work page, naming that page. */
-export const kinWorkOnlyOwner = (place: KinWorkPageName) => {
+/** The refusal on a work page, naming that page. Money's is `KIN_MONEY.onlyOwner`. */
+export const kinWorkOnlyOwner = (place: Exclude<KinWorkPageName, "money">) => {
   if (place === "clients") return KIN_CLIENTS_OFF;
   const { name, plural } = PLACE_NOUN[place];
   return {

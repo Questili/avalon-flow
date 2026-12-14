@@ -103,5 +103,5 @@ export function useKinLoadAhead(
   }, [drawn, load, afterNetwork]);
 }
 
-/** The task's code, where task rows show (Tasks, Today); Chats on a phone loads nothing ahead. */
+/** The task's code, where task rows show (Tasks, Today). */
 export const useKinNextTaskCode = (drawn: boolean) => useKinLoadAhead(drawn, loadKinTaskCode);

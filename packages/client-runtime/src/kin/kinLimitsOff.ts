@@ -6,7 +6,7 @@ import type { M } from "gt-i18n";
 const KIN_LIMITS_OFF = {
   line: msg("Limits are switched off on Avalon Flow's computer."),
   /** Only the owner, who looks after that computer, is told where. */
-  where: msg("Turn them on in that computer's settings file."),
+  where: msg("To turn them on, ask whoever set up Avalon Flow's computer."),
 };
 
 /** Whether a view's limits hold any work. A host that doesn't say is older and still applies them. */
