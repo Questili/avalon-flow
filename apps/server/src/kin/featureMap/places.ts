@@ -630,6 +630,22 @@ export const KIN_PLACES = [
     "form": true
   },
   {
+    "id": "ai-accounts",
+    "name": "Sign the AI accounts agents run on in or out",
+    "web": [
+      "settings/providers"
+    ],
+    "phone": [],
+    "roles": {
+      "owner": "web",
+      "co_owner": "none",
+      "lead": "none",
+      "member": "none"
+    },
+    "note": "Lists only the providers agents may run on (Codex once agents on other providers are on), each with T3's own account row. The first agent's form links here when nothing is signed in; on the phone the same link opens Providers.",
+    "form": false
+  },
+  {
     "id": "memory",
     "name": "What Avalon Flow remembers",
     "web": [
@@ -2199,7 +2215,7 @@ export const KIN_PLACES = [
       "lead": "none",
       "member": "none"
     },
-    "note": "Off until turned on per device. The web opens it from a corner marker, the palette, its shortcut and a hint beside a reply; the phone from Settings and a reply's or message's long-press sheet.",
+    "note": "Off until turned on per device. The web opens it from a corner marker, the palette, its shortcut and a hint beside a reply; the phone from Settings and a reply's or message's long-press sheet. On the web it also lists Keyboard shortcuts, Environments and All app settings under This computer.",
     "form": false
   },
   {

@@ -86,7 +86,7 @@ function setup(limitsOn?: boolean, viewer: "owner" | "co_owner" = "owner") {
 }
 
 const OFF = "Limits are switched off on Avalon Flow's computer.";
-const WHERE = "Turn them on in that computer's settings file.";
+const WHERE = "To turn them on, ask whoever set up Avalon Flow's computer.";
 
 const setting = () => (
   <AppAtomRegistryProvider>
