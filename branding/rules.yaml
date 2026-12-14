@@ -1113,42 +1113,34 @@ text:
   - files: [apps/web/src/components/HostedEmptyState.tsx]
     from: Start T3 Code there first.
     to: Start Avalon Flow there first.
-  - files: [apps/web/src/components/HostedEmptyState.tsx]
-    from: Or download the desktop app
-    to: Open Avalon Flow's source
-    exact: true
+  # Desktop downloads, startup recovery and update release notes open Avalon Flow's releases
+  # (.github/workflows/kin-desktop-release.yml), never T3 Code's. The reinstall link's tag path is
+  # dropped in kinBrandGuards.ts: release tags follow Avalon Flow's version, not the app's.
   - files: [apps/web/src/branding.ts, apps/web/src/lib/bootError.ts]
     from: https://t3.codes/download
-    to: https://github.com/Questili/avalon-flow
+    to: https://github.com/Questili/avalon-flow/releases/latest
     exact: true
-  # Startup recovery: Avalon Flow publishes no releases, so its recovery links open its source, not
-  # T3 Code's releases (the reinstall link's tag path is dropped in kinBrandGuards.ts).
   - files: [apps/desktop/src/app/DesktopStartupRecovery.ts]
     from: https://github.com/pingdotgg/t3code/releases
-    to: https://github.com/Questili/avalon-flow
+    to: https://github.com/Questili/avalon-flow/releases
     exact: true
-  - files: [apps/desktop/src/app/DesktopStartupRecovery.ts]
-    from: Get a different version from the releases page.
-    to: Avalon Flow doesn't publish releases yet. Build a different version from Avalon Flow's source.
-    exact: true
-  - files: [apps/desktop/src/app/DesktopStartupRecovery.ts]
-    from: Open releases
-    to: Open Avalon Flow's source
+  - files: [apps/web/src/components/desktopUpdate.logic.ts]
+    from: pingdotgg/t3code
+    to: Questili/avalon-flow
     exact: true
   - files: [apps/desktop/src/app/DesktopStartupRecovery.ts]
     from: Download it and install it to go back.
-    to: Build it from Avalon Flow's source to go back.
-  - files: [apps/desktop/src/app/DesktopStartupRecovery.ts]
-    from: "Download "
-    to: "Build "
+    to: Get it from Avalon Flow's releases page to go back.
+  # Avalon Flow's desktop builds are unsigned, and unsigned macOS apps can't apply updates, so the
+  # branded build never checks for one (kinBrandGuards.ts); this says where new versions are.
+  - files: [apps/desktop/src/updates/DesktopUpdates.ts]
+    from: Automatic updates are not available because no update feed is configured.
+    to: Avalon Flow doesn't update itself yet. Download new versions from Avalon Flow's releases page.
+    exact: true
   # The startup error page's bug report goes to Kin's tracker, not T3 Code's.
   - files: [apps/web/src/lib/bootError.ts]
     from: https://github.com/pingdotgg/t3code/issues/new
     to: https://github.com/Questili/avalon-flow/issues/new
-    exact: true
-  - files: [apps/web/src/lib/bootError.ts]
-    from: Download and reinstall T3 Code
-    to: Open Avalon Flow's source
     exact: true
   - files:
       - apps/web/src/lib/bootError.ts
@@ -1754,13 +1746,10 @@ leaks:
       text: "^https://github\\.com/pingdotgg/t3code$"
       files: [apps/server/package.json, apps/desktop/gnome-extension/metadata.json]
     - reason: >-
-        Upstream's repository name, for the GitHub star prompt and the desktop update's release
-        notes link; Kin has no repository of its own to point at yet.
+        Upstream's repository name, for the GitHub star prompt.
       leak: expo-owner
       text: "^pingdotgg/t3code$"
-      files:
-        - apps/web/src/components/GitHubStarPrompt.tsx
-        - apps/web/src/components/desktopUpdate.logic.ts
+      files: [apps/web/src/components/GitHubStarPrompt.tsx]
     - reason: The custom frontend warning cites T3 Tools' own terms, not an Avalon Flow policy.
       leak: t3-domain
       text: "^https://t3[.]codes/terms-of-service#liability$"
@@ -1869,12 +1858,6 @@ leaks:
       leak: t3-domain
       files:
         [apps/web/src/legalLinks.ts, apps/mobile/src/features/settings/lib/legal-document-url.ts]
-    - reason: >-
-        "Download the desktop app" links. Kin publishes no desktop build, so they open T3 Code's
-        download page; replace once Kin ships one.
-      leak: t3-domain
-      text: "^https://t3\\.codes/download$"
-      files: [apps/web/src/branding.ts, apps/web/src/lib/bootError.ts]
     - reason: >-
         The schema URL and description of t3.json, the project file teams commit; Kin reads the
         same file (like .t3code), so editors keep validating it.

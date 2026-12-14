@@ -12,6 +12,22 @@ An Avalon Flow release is a commit on `main` that runs on the host. The release 
 4. Deploy the commit you checked: `ssh` to the host, then `sudo -iu kin ./t3code/ops/kin/host/update.sh <commit>`; `summary.md` ends with the line when the check passed. It builds that commit even if `main` has moved on, so a merge after the check doesn't ship unchecked. It backs up the database, switches, checks health, and rolls back by itself. A non-zero exit means the host is on the previous build again. Its last lines say why. The first deploy that brings the Avalon Flow name and its check needs the host's clone fast-forwarded first: see [Update](../../ops/kin/host/README.md#update).
 5. Mark it: `node scripts/kin-release-check.ts --mark-released <commit>`, then commit `ops/kin/releases.json` to `main`.
 
+## Cut a desktop release
+
+The desktop app is built by GitHub and attached to a draft release on this repository. Product links to the desktop app open the latest published release.
+
+1. Set `branding/version.json` on `main` to the version you are releasing, if it isn't already.
+2. Actions → **Avalon Flow desktop release** → **Run workflow** on `main`, with that version (for example `1.0.0`). It checks the branding, then builds macOS (Apple silicon and Intel), Windows x64 and Linux x64 (AppImage) from the same branded copy a local build uses.
+3. Open the draft release `v<version>`. Check it holds four installers and `SHA256SUMS`, and install at least the build for your own computer. Then **Publish release**. Publishing creates the tag. To start over, delete the draft and run the workflow again.
+
+The builds are unsigned, and the app doesn't update itself, since macOS only applies updates to signed apps. People download each new version from the releases page and install it over the old one; their data stays. Signing and updates need signing certificates, update manifests on the release, and removing the updater guard in `scripts/lib/kinBrandGuards.ts`.
+
+What people see the first time they open an unsigned build:
+
+- **macOS:** open the disk image and drag Avalon Flow to Applications. Opening it says Apple could not verify it and offers only **Done** and **Move to Trash**. Click **Done**, open **System Settings → Privacy & Security**, scroll to **Security**, click **Open Anyway** (shown for about an hour after the attempt), enter your login password, then **Open Anyway** again. Later opens work normally.
+- **Windows:** the installer shows "Windows protected your PC". Click **More info**, then **Run anyway**. If the browser warns that the file isn't commonly downloaded, choose **Keep** (in Edge, **…** → **Keep** → **Show more** → **Keep anyway**).
+- **Linux:** make the AppImage executable (`chmod +x Avalon-Flow-*.AppImage`) and run it. Ubuntu 24.04 needs `sudo apt install libfuse2t64` first.
+
 ## Publishing phone updates
 
 iOS and Android builds stay local. Our update feed serves static files from our domain; the installed app verifies each manifest against the certificate baked into that build. The feed itself does not use an Expo account or token, but the phone release needs Avalon Flow's Expo project ID. Set `KIN_EAS_PROJECT_ID` and run `node scripts/kin-brand.ts --check --mobile` before preparing a release. The production configuration refuses to build without it. A local debug build can leave it unset by setting `APP_VARIANT=development`; remote updates are then disabled. The first update-capable build, a feed URL, channel or certificate change, or a different native fingerprint still needs a new phone install.
