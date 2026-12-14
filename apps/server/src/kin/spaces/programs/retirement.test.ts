@@ -1,7 +1,11 @@
 import { assert, it } from "@effect/vitest";
 import * as Effect from "effect/Effect";
+import { KinPersonId, type KinSpaceShapeInput } from "@t3tools/contracts";
+import { KinChatService } from "../../chat/KinChatService.ts";
+import { scopesNamed } from "../../access/KinScopes.testkit.ts";
+import * as Clients from "../../work/ownerClients.ts";
 import * as KinSpaces from "../KinSpaces.ts";
-import { run, person, actor, drain, reasonOf, type Ctx } from "./workflow.testkit.ts";
+import { run, person, actor, at, chief, drain, reasonOf, type Ctx } from "./workflow.testkit.ts";
 import { control, propose } from "./lifecycle.ts";
 import type { Process } from "./model.ts";
 import { cards } from "./store.ts";
@@ -29,6 +33,143 @@ const draft = (ctx: Ctx, def: Process) =>
     id: d.workflow.id!,
     rev: d.rev,
   }));
+
+it.effect(
+  "only owners can pause one another’s shared workflows, never change them or see private work",
+  () =>
+    run((ctx) =>
+      Effect.gen(function* () {
+        const { orgId, personId, sql } = ctx;
+        const meera = KinPersonId.make("meera");
+        const lead = KinPersonId.make("lead");
+        const member = KinPersonId.make("member");
+        yield* sql`INSERT INTO kin_people(person_id,org_id,handle,display_name,access,created_at) VALUES
+        (${meera},${orgId},'meera','Meera','co_owner',${at}),
+        (${lead},${orgId},'lead','Lead','member',${at}),
+        (${member},${orgId},'member','Member','member',${at})`;
+        yield* scopesNamed(orgId);
+        const who = (id: KinPersonId) => ({ _tag: "person" as const, orgId, personId: id });
+        yield* Clients.createProject([who(personId)], {
+          orgId,
+          name: "Invented rota",
+          owner: who(lead),
+          clientRequestId: "project",
+        });
+        const team = "team-inventedrota00001";
+        const personal = "mine-inventedrota00001";
+        for (const [space, audience] of [
+          [team, ""],
+          [personal, personId],
+        ] as const) {
+          yield* sql`INSERT INTO kin_space_shapes (org_id,space_id,person_id,rev,body_json,set_by,via,set_at)
+        VALUES (${orgId},${space},${audience},1,'{"version":1,"name":"Rota","pages":[{"id":"home","blocks":[]}]}','person:owner','rpc',1)`;
+        }
+        const view = (id: KinPersonId, space: string) =>
+          KinSpaces.view([who(id)], { orgId, space });
+        const tap = (
+          id: KinPersonId,
+          space: string,
+          processAction: NonNullable<KinSpaceShapeInput["processAction"]>,
+        ) =>
+          Effect.gen(function* () {
+            const caller = KinSpaces.personCaller([who(id)], orgId, "kin.spaces.shape");
+            if (!("person" in caller)) return yield* caller;
+            return yield* KinSpaces.shape(caller, { orgId, space, processAction });
+          });
+        const privateFlow = yield* propose({ ...actor(ctx), space: personal }, "personal", {
+          draft: reviewed,
+        });
+        const privateId = privateFlow.workflow.id!;
+        yield* tap(personId, personal, {
+          id: privateId,
+          action: "activate",
+          rev: 1,
+          requestId: "private",
+        });
+        assert.strictEqual((yield* view(personId, personal)).processes?.[0]?.id, privateId);
+        for (const outsider of [meera, lead, member]) {
+          yield* Effect.flip(view(outsider, personal));
+          yield* Effect.flip(
+            tap(outsider, personal, {
+              id: privateId,
+              action: "pause",
+              rev: 2,
+              requestId: "private-" + outsider,
+            }),
+          );
+        }
+        yield* sql`INSERT INTO kin_orgs VALUES ('elsewhere','Another company',${at})`;
+        yield* sql`INSERT INTO kin_space_processes(org_id,process_id,space_id,person_id,agent_id,rev,version,status,event,changed_at)
+        VALUES ('elsewhere','foreign','tasks','maker','chief',2,1,'active','button',1)`;
+        yield* sql`INSERT INTO kin_process_versions(org_id,process_id,version,body,created_at)
+        VALUES ('elsewhere','foreign',1,${JSON.stringify(reviewed)},1)`;
+        yield* Effect.flip(
+          tap(meera, "tasks", {
+            id: "foreign",
+            action: "pause",
+            rev: 2,
+            requestId: "other-company",
+          }),
+        );
+        for (const [maker, peer, space] of [
+          [personId, meera, "tasks"],
+          [meera, personId, team],
+        ] as const) {
+          const made = yield* propose(
+            { ...actor(ctx), personId: maker, space },
+            "shared-" + maker,
+            { draft: reviewed },
+          );
+          const id = made.workflow.id!;
+          const press = (
+            as: KinPersonId,
+            action: NonNullable<KinSpaceShapeInput["processAction"]>["action"],
+            rev: number,
+          ) => tap(as, space, { id, action, rev, requestId: action + as + space });
+          yield* press(maker, "activate", 1);
+          yield* press(maker, "run", 2);
+          yield* drain(orgId);
+          assert.isDefined((yield* view(maker, space)).processes?.[0]?.review);
+          for (const outsider of [lead, member]) {
+            assert.isUndefined((yield* view(outsider, space)).processes);
+            yield* Effect.flip(press(outsider, "pause", 2));
+          }
+          const visible = (yield* view(peer, space)).processes;
+          assert.deepStrictEqual(
+            visible?.map((flow) => flow.id),
+            [id],
+          );
+          assert.isString(visible?.[0]?.otherMaker);
+          if (maker === meera) assert.strictEqual(visible?.[0]?.otherMaker, "Meera");
+          assert.isUndefined(visible?.[0]?.review);
+          assert.notInclude(JSON.stringify(visible), "File the invented task?");
+          assert.isUndefined(
+            (yield* KinSpaces.list([who(peer)], orgId)).spaces.find((one) => one.id === space)
+              ?.needsYou,
+          );
+          yield* Effect.flip(press(peer, "pause", 1));
+          for (const action of ["run", "approve", "decline", "retry"] as const)
+            yield* Effect.flip(press(peer, action, 2));
+          assert.isTrue((yield* press(peer, "pause", 2)).ok);
+          for (const action of ["activate", "remove", "stop"] as const)
+            yield* Effect.flip(press(peer, action, 3));
+          yield* Effect.flip(
+            propose({ ...actor(ctx), personId: peer, space }, "edit-" + peer, {
+              id,
+              rev: 3,
+              draft: { ...reviewed, name: "Changed by peer" },
+            }),
+          );
+          assert.deepStrictEqual(yield* stored(ctx, id), { status: "paused", rev: 3, version: 1 });
+          assert.deepStrictEqual(yield* runs(ctx, id), [{ status: "review" }]);
+          yield* press(maker, "activate", 3);
+          assert.isDefined((yield* view(maker, space)).processes?.[0]?.review);
+          if (maker === personId)
+            yield* (yield* KinChatService).createDirect(who(meera), { orgId, agentId: chief });
+        }
+      }),
+    ),
+);
 
 it.effect("refuses to edit a workflow that is on or still has pending runs", () =>
   run((ctx) =>

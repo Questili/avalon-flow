@@ -173,9 +173,10 @@ export const control = Effect.fn("SpaceProcesses.control")(function* (
   const { orgId } = person;
   const { id, action, rev } = input;
   const sql = yield* SqlClient.SqlClient;
-  const [row] = yield* saved(person, id);
+  const [row] = yield* saved(person, id, action === "pause" ? "owners" : "maker");
   if (!row) return yield* refused;
-  yield* authorize({ ...person, agentId: row.agent_id });
+  if (row.person_id === person.personId) yield* authorize({ ...person, agentId: row.agent_id });
+  else if (action !== "pause") return yield* refused;
   if (row.rev !== rev || row.status === "removed") return yield* stale;
   const now = yield* Clock.currentTimeMillis;
   const def = yield* decode(row.body);

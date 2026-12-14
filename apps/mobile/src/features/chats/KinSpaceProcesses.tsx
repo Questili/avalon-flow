@@ -112,22 +112,30 @@ function ProcessRow(props: {
           {m(kinSpaceProcessStatus(process))}
         </Text>
       </View>
-      <Pressable
-        accessibilityRole="button"
-        accessibilityLabel={`${m(expanded ? copy.hideSteps : copy.details)}: ${process.name}`}
-        accessibilityState={{ expanded }}
-        className="min-h-[44px] justify-center active:opacity-60"
-        onPress={() => setExpanded(!expanded)}
-      >
-        <Text textRole="footnote" className="font-t3-medium text-foreground-muted">
-          {m(expanded ? copy.hideSteps : copy.details)}
-        </Text>
-      </Pressable>
-      {expanded ? (
+      {process.otherMaker !== undefined ? (
         <Text textRole="footnote" className="text-foreground-muted">
-          {process.summary}
+          {m(copy.maker)}: {process.otherMaker}
         </Text>
-      ) : null}
+      ) : (
+        <>
+          <Pressable
+            accessibilityRole="button"
+            accessibilityLabel={`${m(expanded ? copy.hideSteps : copy.details)}: ${process.name}`}
+            accessibilityState={{ expanded }}
+            className="min-h-[44px] justify-center active:opacity-60"
+            onPress={() => setExpanded(!expanded)}
+          >
+            <Text textRole="footnote" className="font-t3-medium text-foreground-muted">
+              {m(expanded ? copy.hideSteps : copy.details)}
+            </Text>
+          </Pressable>
+          {expanded ? (
+            <Text textRole="footnote" className="text-foreground-muted">
+              {process.summary}
+            </Text>
+          ) : null}
+        </>
+      )}
       {process.latest ? (
         <Text textRole="footnote" className="text-foreground">
           <Text textRole="footnote" className="text-foreground-muted">

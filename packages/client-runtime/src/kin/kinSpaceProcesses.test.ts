@@ -55,6 +55,21 @@ describe("kinSpaceProcessButtons", () => {
       ],
     ],
     [
+      "another owner's active workflow only offers pause",
+      { ...base, status: "active", otherMaker: "Meera" },
+      [["pause", null]],
+    ],
+    [
+      "another owner's paused workflow has no controls",
+      { ...base, status: "paused", otherMaker: "Meera" },
+      [],
+    ],
+    [
+      "another owner's draft has no controls",
+      { ...base, status: "draft", otherMaker: "Meera" },
+      [],
+    ],
+    [
       "an active one runs by hand and pauses without asking",
       { ...base, status: "active" },
       [

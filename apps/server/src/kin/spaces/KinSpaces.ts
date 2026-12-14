@@ -2424,7 +2424,10 @@ export const viewWithMeta = Effect.fn("KinSpaces.viewWithMeta")(function* (
     !now$.archived &&
     (!forOutline || authoring) &&
     (yield* ownerLevel(orgId, person.personId))
-      ? yield* Processes.cards({ orgId, personId: person.personId, space: input.space })
+      ? yield* Processes.cards(
+          { orgId, personId: person.personId, space: input.space },
+          forOutline ? "maker" : "owners",
+        )
       : [];
   return {
     hasSensitive,

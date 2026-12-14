@@ -109,10 +109,16 @@ function ProcessCard(props: {
           {m(kinSpaceProcessStatus(process))}
         </Badge>
       </div>
-      <details open={process.status === "draft"} className="text-sm text-muted-foreground">
-        <summary className="cursor-pointer">{m(copy.details)}</summary>
-        <p className="pt-2 whitespace-pre-line break-words">{process.summary}</p>
-      </details>
+      {process.otherMaker !== undefined ? (
+        <p className="text-sm text-muted-foreground break-words">
+          {m(copy.maker)}: {process.otherMaker}
+        </p>
+      ) : (
+        <details open={process.status === "draft"} className="text-sm text-muted-foreground">
+          <summary className="cursor-pointer">{m(copy.details)}</summary>
+          <p className="pt-2 whitespace-pre-line break-words">{process.summary}</p>
+        </details>
+      )}
       {process.latest || process.figures?.length ? (
         <div className="flex flex-col gap-2 border-t border-border/70 pt-3 dark:border-foreground/[0.08]">
           {process.latest ? (

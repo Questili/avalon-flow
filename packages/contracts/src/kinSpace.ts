@@ -711,6 +711,7 @@ const SpaceProcess = Schema.Struct({
   status: Schema.Literals(["draft", "active", "paused"]),
   summary: Schema.String,
   manual: Schema.Boolean,
+  otherMaker: Schema.optional(Schema.String),
   latest: Schema.optional(Schema.String),
   figures: Schema.optional(
     Schema.Array(Schema.Struct({ label: Schema.String, value: Schema.String })),
