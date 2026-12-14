@@ -1,5 +1,5 @@
 #!/usr/bin/env bash
-# The owner marks W-6 "Only me"; the project's lead and members find it nowhere: Tasks, the project page (which loads for each) and its count, search, pulse.
+# The owner keeps W-6 to "Owners and people on it"; the project's lead and members find it nowhere: Tasks, the project page (which loads for each) and its count, search, pulse.
 source "$(dirname "$0")/lib.sh"
 TITLE="Beta release to two pilot clinics"
 # A task each of them holds in P-1, by title: rows show who has it, not the key.
@@ -11,15 +11,23 @@ holds() {
   esac
 }
 kv as owner web open "tasks?task=W-6" >/dev/null
+kv as owner web wait "Add a link" >/dev/null
+# Who sees a task sits under the sheet's More fold.
+kv as owner web click --name "More With, project, client and more" >/dev/null
 kv as owner web click --name "Who can see this" >/dev/null
-kv as owner web click --name "Only me" --role menuitemradio >/dev/null
-kv as owner web wait "Only you" >/dev/null || fail "the owner's sheet never said 'Only you'"
+kv as owner web click --name "Owners and people on it" --role menuitemradio >/dev/null
+kv as owner web wait "Only you, the owners and whoever has it" >/dev/null || fail "the owner's sheet never said who sees it now"
 kv as owner web open tasks >/dev/null
 expect_in "$(kv as owner web snapshot)" "$TITLE" "the owner lost his own private task"
 for person in dev zoya arjun; do
+  # Tasks opens on Mine; everything else they may see is under Team, with their own task in it.
   kv as "$person" web open tasks >/dev/null
+  kv as "$person" web wait "Mine" >/dev/null
+  kv as "$person" web click --name "Team" --within "Whose list" >/dev/null
+  kv as "$person" web wait "$(holds "$person")" >/dev/null || fail "$person's Team list never loaded"
   expect_not_in "$(kv as "$person" web snapshot --full)" "$TITLE" "$person's Tasks shows it"
   kv as "$person" web open "clients?project=P-1" >/dev/null
+  kv as "$person" web wait "Tasks · " >/dev/null || fail "$person's project page never listed its tasks"
   page="$(kv as "$person" web snapshot --full)"
   expect_not_in "$page" "$TITLE" "$person's project page shows it"
   expect_not_in "$page" "W-6" "$person's project page shows its key"
@@ -29,10 +37,18 @@ for person in dev zoya arjun; do
   expect_not_in "$(kv as "$person" rpc kin.search "{\"text\":\"Beta release\"}")" "W-6" "$person's search finds it"
   expect_not_in "$(kv as "$person" rpc kin.pulse.read)" "W-6" "$person's pulse names it"
 done
-# The project's lead sees a count; it must be the count of the tasks he is shown.
+# The project's lead sees a count; it must be the count of the tasks he is shown, the first few
+# on the page and the rest behind "All N open tasks".
 kv as dev web open "clients?project=P-1" >/dev/null
-page="$(kv as dev web snapshot)"
-count="$(grep -oE '[0-9]+ open' <<<"$page" | head -1 | cut -d' ' -f1)"
-rows="$(grep -c 'button "Mark done: ' <<<"$page" || true)"
-[[ "$count" == "$rows" ]] || fail "Dev's project page says $count open but lists $rows tasks"
+kv as dev web wait "Tasks · " >/dev/null
+page="$(kv as dev web snapshot --full)"
+count="$(grep -oE 'heading "Tasks · [0-9]+ open"' <<<"$page" | grep -oE '[0-9]+' | head -1)"
+rows="$(sed -n '/heading "Tasks · /,/heading "People/p' <<<"$page" | grep 'button "' |
+  grep -c -v -e ' Milestone · ' -e 'button "Add a task"' -e 'button "All [0-9]* open task' || true)"
+[[ -n "$count" ]] || fail "Dev's project page gives no open count"
+if ((count > rows)); then
+  expect_in "$page" "All $count open task" "Dev's project page says $count open, lists $rows and no way to the rest"
+else
+  [[ "$count" == "$rows" ]] || fail "Dev's project page says $count open but lists $rows tasks"
+fi
 pass "W-6 is hidden from Dev, Zoya and Arjun everywhere; Dev's count ($count) matches his list"

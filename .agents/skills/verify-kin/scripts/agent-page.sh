@@ -11,7 +11,7 @@ last_model() { q "select model from kin_wakeups where agent_id = '$FIN' order by
 script_model() { echo "{\"instanceId\":\"kinVerifyScript\",\"model\":\"$1\"}"; }
 
 kv as owner web open "/kin?settings=agents" >/dev/null
-kv as owner web click --name Finance --role link >/dev/null || fail "Settings → Agents has no Finance to open"
+kv as owner web click --name "Open Finance" --role button >/dev/null || fail "Settings → Agents has no Finance to open"
 kv as owner web wait "Character" >/dev/null || fail "Finance's page didn't open from Settings → Agents"
 opened="$(kv as owner web snapshot)"
 expect_in "$opened" 'dialog "Finance"' "Settings → Agents → Finance opened something other than its page"
@@ -26,7 +26,7 @@ kv tool finance money_summary '{}' --say "where are we this month?" >/dev/null
 
 # A provider behind the host's switch is refused while it's off, and Finance keeps its model.
 refused="$(kv as owner rpc kin.lead.update "{\"agentId\":\"$FIN\",\"model\":{\"instanceId\":\"codex\",\"model\":\"gpt-5\"}}" 2>&1 || true)"
-expect_in "$refused" "Kin agents can't run on codex" "a model on a switched-off provider was accepted"
+expect_in "$refused" "agents can't run on codex" "a model on a switched-off provider was accepted"
 expect_in "$(page)" "script-b" "a refused change still changed the model"
 
 # By chat: the owner asks Chief of staff; a member's turn is refused. Saved means this host has

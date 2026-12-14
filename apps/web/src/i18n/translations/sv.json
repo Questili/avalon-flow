@@ -25306,5 +25306,13 @@
   "30c8423abdbbfe1c": "Återställ ursprunglig ordning",
   "f5162206cf49628e": "Exporten är för stor för en enda fil. Be den som sköter servern om en säkerhetskopia.",
   "8244f511b0fb6130": "En zip med dina kunder, kontakter, projekt, listor, dokument och filer, ditt team och chattarna du kan läsa.",
-  "eec88ac1d53a06af": "Det är ingen fullständig säkerhetskopia: importen återställer kunder, kontakter, projekt och poster. Nycklar, inloggningar och bankuppgifter lämnar aldrig servern."
+  "eec88ac1d53a06af": "Det är ingen fullständig säkerhetskopia: importen återställer kunder, kontakter, projekt och poster. Nycklar, inloggningar och bankuppgifter lämnar aldrig servern.",
+  "aecb583b34e7429b": "AI-konton",
+  "3e599802901a5965": "Inget att logga in på än",
+  "d8da4e798b2c2f75": ["Be den som sköter ", ["environment"], " att konfigurera ett AI-konto där."],
+  "5682adc26bd4d0fc": [
+    "Inte klart på ",
+    ["environment"],
+    " än. Be den som sköter den att konfigurera det."
+  ]
 }

@@ -1,13 +1,17 @@
 #!/usr/bin/env bash
 # Give all open tasks to… The owner opens Zoya's page in Settings → Team and finds the offer with
 # her count; over RPC Arjun can't give Zoya's tasks away. The owner gives everything she holds to
-# Arjun: each task moves as one change, Arjun is told once for all of them, and Undo hands them
-# back. Zoya then gives her own open tasks to Dev and back again.
+# Arjun: each task moves as one change, Arjun's phone gets one banner for all of them and no chat
+# line, and Undo hands them back. Zoya then gives her own open tasks to Dev and back again.
 source "$(dirname "$0")/lib.sh"
 q() { kv db "$1" | tail -n +2 | tail -1; }
 ZOYA="$(q "select person_id from kin_people where display_name = 'Zoya Sheikh'")"
 ARJUN="$(q "select person_id from kin_people where display_name = 'Arjun Rao'")"
 DEV="$(q "select person_id from kin_people where display_name = 'Dev Malhotra'")"
+CAPTURE="$ROOT/.t3/kin-verify/${KIN_VERIFY_INSTANCE:-default}/userdata/kin-push-capture.jsonl"
+TOKEN="$(node -e 'process.stdout.write(require("node:crypto").createHash("sha256").update("arjun-hand-"+process.argv[1]).digest("hex"))' "$RUN")"
+kv as arjun rpc kin.push.registerDevice "{\"token\":\"$TOKEN\",\"platform\":\"ios\",\"apsEnvironment\":\"development\"}" >/dev/null
+banners() { [[ -f "$CAPTURE" ]] && node -e 'const [f,t]=process.argv.slice(1);process.stdout.write(String(require("node:fs").readFileSync(f,"utf8").split("\n").filter(Boolean).map(JSON.parse).filter((p)=>p.token===t&&p.payload?.aps?.alert!==undefined).length))' "$CAPTURE" "$TOKEN" || echo 0; }
 held() { q "select count(*) from kin_records where register_id = 'work' and owner_kind = 'person' and owner_id = '$1' and state in ('open','doing','waiting')"; }
 keys_of() { node -e 'let s="";process.stdin.on("data",d=>s+=d).on("end",()=>process.stdout.write(JSON.stringify(JSON.parse(s).keys)))'; }
 from() { printf '{"_tag":"person","personId":"%s"}' "$1"; }
@@ -26,20 +30,24 @@ refused="$(kv as arjun rpc kin.work.handOver "{\"from\":$(from "$ZOYA"),\"to\":$
 titles="$(q "select group_concat(title, '|') from kin_records where register_id = 'work' and owner_kind = 'person' and owner_id = '$ZOYA' and state in ('open','doing','waiting')")"
 first="${titles%%|*}"
 # Message seq counts within a chat, so count what reached Arjun's own chats instead.
-told_arjun() { q "select count(*) from kin_messages m join kin_chats c on c.chat_id = m.chat_id where c.kind = 'direct' and c.direct_key like '$ARJUN:%' and m.body like '%$first%'"; }
-told0="$(told_arjun)"
+in_chats() { q "select count(*) from kin_messages m join kin_chats c on c.chat_id = m.chat_id where c.kind = 'direct' and c.direct_key like '$ARJUN:%' and m.body like '%$first%'"; }
+chats0="$(in_chats)"
+banners0="$(banners)"
 cseq0="$(q "select coalesce(max(seq), 0) from kin_record_changes")"
 keys="$(kv as owner rpc kin.work.handOver "{\"from\":$(from "$ZOYA"),\"to\":$(from "$ARJUN")}" | keys_of)"
 [[ "$(held "$ZOYA")" == 0 && "$(held "$ARJUN")" -ge "$open_count" ]] ||
   fail "after the hand-over Zoya still holds $(held "$ZOYA")"
 changes="$(q "select count(*) from kin_record_changes c join kin_records r on r.record_id = c.record_id where c.seq > $cseq0 and r.owner_id = '$ARJUN' and c.fields_json like '%owner%' and c.actor_kind = 'person'")"
 [[ "$changes" -ge "$open_count" ]] || fail "the moves weren't each recorded as a change ($changes)"
+# A person's moves are told in one banner a minute after the last tap, never in a chat.
+flush_news
 for _ in $(seq 1 30); do
-  (($(told_arjun) > told0)) && break
+  (($(banners) > banners0)) && break
   sleep 1
 done
-told=$(($(told_arjun) - told0))
-[[ "$told" == 1 ]] || fail "Arjun was told $told times, not once"
+told=$(($(banners) - banners0))
+[[ "$told" == 1 ]] || fail "Arjun's phone got $told banners for the hand-over, not one"
+[[ "$(in_chats)" == "$chats0" ]] || fail "the hand-over posted a line in Arjun's chats"
 
 kv as owner rpc kin.work.handOver "{\"from\":$(from "$ARJUN"),\"to\":$(from "$ZOYA"),\"keys\":$keys}" >/dev/null
 [[ "$(held "$ZOYA")" == "$open_count" ]] || fail "Undo didn't hand Zoya her tasks back"
@@ -48,4 +56,4 @@ mine="$(kv as zoya rpc kin.work.handOver "{\"from\":$(from "$ZOYA"),\"to\":$(fro
 [[ "$(held "$ZOYA")" == 0 ]] || fail "Zoya couldn't give her own tasks to Dev"
 kv as owner rpc kin.work.handOver "{\"from\":$(from "$DEV"),\"to\":$(from "$ZOYA"),\"keys\":$mine}" >/dev/null
 [[ "$(held "$ZOYA")" == "$open_count" ]] || fail "her tasks didn't come back from Dev"
-pass "the owner gave Zoya's $open_count open tasks to Arjun from her page, Arjun was told once, Undo put them back; Arjun couldn't; Zoya gave hers to Dev"
+pass "the owner gave Zoya's $open_count open tasks to Arjun from her page, Arjun got one banner and no chat line, Undo put them back; Arjun couldn't; Zoya gave hers to Dev"

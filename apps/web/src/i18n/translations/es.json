@@ -25490,5 +25490,17 @@
   "30c8423abdbbfe1c": "Restaurar el orden original",
   "f5162206cf49628e": "La exportación es demasiado grande para un solo archivo; pide una copia de seguridad a quien administra el servidor.",
   "8244f511b0fb6130": "Un zip con tus clientes, contactos, proyectos, listas, documentos y archivos, tu equipo y los chats que puedes leer.",
-  "eec88ac1d53a06af": "No es una copia de seguridad completa: la importación recupera clientes, contactos, proyectos y entradas. Las claves, los inicios de sesión y los datos bancarios nunca salen."
+  "eec88ac1d53a06af": "No es una copia de seguridad completa: la importación recupera clientes, contactos, proyectos y entradas. Las claves, los inicios de sesión y los datos bancarios nunca salen.",
+  "aecb583b34e7429b": "Cuentas de IA",
+  "3e599802901a5965": "Aún no hay nada en lo que iniciar sesión",
+  "d8da4e798b2c2f75": [
+    "Pide a quien gestiona ",
+    ["environment"],
+    " que configure allí una cuenta de IA."
+  ],
+  "5682adc26bd4d0fc": [
+    "Aún no está listo en ",
+    ["environment"],
+    ". Pide a quien lo gestiona que lo configure."
+  ]
 }

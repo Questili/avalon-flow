@@ -27142,5 +27142,17 @@
   "30c8423abdbbfe1c": "Przywróć pierwotną kolejność",
   "f5162206cf49628e": "Eksport jest za duży na jeden plik. Poproś administratora serwera o kopię zapasową.",
   "8244f511b0fb6130": "Jeden plik zip z klientami, kontaktami, projektami, listami, dokumentami i plikami, Twoim zespołem i czatami, które możesz czytać.",
-  "eec88ac1d53a06af": "To nie jest pełna kopia zapasowa: import przywraca klientów, kontakty, projekty i wpisy. Klucze, logowania i dane bankowe nigdy nie wychodzą."
+  "eec88ac1d53a06af": "To nie jest pełna kopia zapasowa: import przywraca klientów, kontakty, projekty i wpisy. Klucze, logowania i dane bankowe nigdy nie wychodzą.",
+  "aecb583b34e7429b": "Konta AI",
+  "3e599802901a5965": "Na razie nie ma się do czego zalogować",
+  "d8da4e798b2c2f75": [
+    "Poproś osobę, która prowadzi ",
+    ["environment"],
+    ", o skonfigurowanie tam konta AI."
+  ],
+  "5682adc26bd4d0fc": [
+    "Jeszcze niegotowe na ",
+    ["environment"],
+    ". Poproś osobę, która go prowadzi, o konfigurację."
+  ]
 }

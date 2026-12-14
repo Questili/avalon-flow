@@ -2883,7 +2883,7 @@ const make = Effect.gen(function* () {
               workspaceRoot: pinned.read,
               orgName: record.orgName,
               name: record.name,
-            });
+            }).pipe(provideSql);
             const chatId = turnChatId;
             // The lead's checkout holds the owner's memory, so a shared turn, and a bills turn
             // reading outside text, works in its chat's own folder, which holds none.
