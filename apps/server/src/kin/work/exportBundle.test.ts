@@ -233,6 +233,19 @@ describe("Download everything", () => {
       yield* sql`INSERT INTO kin_people (person_id, org_id, handle, display_name, created_at, access)
         VALUES (${coOwner}, ${from}, 'co', 'Meera', ${at}, 'co_owner'),
           (${member}, ${from}, 'member', 'Zoya', ${at}, 'member')`;
+      yield* sql`UPDATE kin_people SET role_tags_json = '["design"]', skills = 'Print',
+        github_login = ${CANARY}, github_login_pending = ${CANARY}, sees_clients = 1, time_zone = 'Europe/Paris'
+        WHERE org_id = ${from} AND person_id = ${member}`;
+      yield* sql`INSERT INTO kin_session_bindings (session_id, org_id, person_id, bound_at)
+        VALUES (${CANARY}, ${from}, ${member}, ${at})`;
+      yield* sql`INSERT INTO kin_tasks_keys (session_id, org_id, person_id, label, created_at, expires_at)
+        VALUES (${CANARY}, ${from}, ${member}, ${CANARY}, ${NOW}, ${NOW + 1000})`;
+      yield* sql`INSERT INTO auth_pairing_links (id, credential, method, scopes, subject, created_at, expires_at)
+        VALUES ('test-link', ${CANARY}, 'pairing', '[]', ${member}, ${at}, ${at})`;
+      yield* sql`INSERT INTO kin_space_shapes (org_id, space_id, person_id, rev, body_json, set_by, via, set_at)
+        VALUES (${from}, 'private', ${member}, 1, ${JSON.stringify({ title: CANARY })}, ${member}, 'person', ${NOW})`;
+      yield* sql`INSERT INTO kin_chats (chat_id, org_id, kind, title, direct_key, last_seq, created_at)
+        VALUES ('private', ${from}, 'direct', ${CANARY}, ${CANARY}, 0, ${at})`;
       const imports = yield* KinImport.KinImport;
       const seeded = yield* imports.apply(from, owner, books);
       assert.deepStrictEqual(seeded.problems, []);
@@ -320,11 +333,21 @@ describe("Download everything", () => {
         reader,
       });
       for (const refused of [
+        yield* exportLink(as(ownerInto), "other-session", signer, { orgId: from }).pipe(
+          Effect.flip,
+        ),
         yield* exportLink(as(member), "member-session", signer, { orgId: from }).pipe(Effect.flip),
         yield* exportZip(from, member).pipe(Effect.flip),
         yield* exportZip(from, ownerInto).pipe(Effect.flip),
       ])
         assert.strictEqual(refused.reason, "not_allowed");
+      yield* sql`UPDATE kin_people SET removed_at = ${NOW} WHERE person_id = ${coOwner}`;
+      assert.strictEqual(
+        (yield* exportLink(as(coOwner), reader, signer, { orgId: from }).pipe(Effect.flip)).reason,
+        "not_allowed",
+      );
+      assert.strictEqual((yield* exportZip(from, coOwner).pipe(Effect.flip)).reason, "not_allowed");
+      yield* sql`UPDATE kin_people SET removed_at = NULL WHERE person_id = ${coOwner}`;
       // An already-issued link cannot download after a demotion.
       yield* sql`UPDATE kin_people SET access = 'member' WHERE org_id = ${from} AND person_id = ${coOwner}`;
       assert.strictEqual((yield* exportZip(from, coOwner).pipe(Effect.flip)).reason, "not_allowed");
@@ -352,6 +375,7 @@ describe("Download everything", () => {
           "avalon-flow.jsonl",
           "comments.jsonl",
           "contacts.jsonl",
+          "people.jsonl",
           "docs/D-1 Brand guide.md",
           `docs/D-1/${ATTACHMENT}.png`,
           `docs/D-1/${UNREADABLE}.png`,
@@ -364,6 +388,35 @@ describe("Download everything", () => {
           `docs/D-1/${GONE}  not found on this computer\n` +
           `docs/D-1/${UNREADABLE}.png  couldn't be read; the copy here is cut short\n`,
       );
+      const people = zip
+        .get("people.jsonl")!
+        .toString()
+        .trimEnd()
+        .split("\n")
+        .map((row) => JSON.parse(row));
+      assert.deepStrictEqual(
+        people.map(({ personId, access }) => [personId, access]),
+        [
+          [coOwner, "co_owner"],
+          [member, "member"],
+          [owner, "owner"],
+        ],
+      );
+      assert.deepStrictEqual(people[1], {
+        personId: member,
+        handle: "member",
+        displayName: "Zoya",
+        createdAt: at,
+        access: "member",
+        roleTags: ["design"],
+        skills: "Print",
+        timeZone: "Europe/Paris",
+        seesClients: true,
+        seesDocs: false,
+        seesMoney: false,
+      });
+      assert.notInclude(bytes.toString("latin1"), ownerInto);
+      for (const [, body] of zip) assert.notInclude(body.toString(), ownerInto);
       const said = "2026-11-12T06:00:00.000Z";
       assert.deepStrictEqual(JSON.parse(zip.get("comments.jsonl")!.toString()), {
         entry: task!.key,

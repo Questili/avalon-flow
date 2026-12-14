@@ -25538,5 +25538,9 @@
   "f731502a1b89f6df": "Team-Standard verwenden",
   "853da4249ce6ad43": "Team-Standard",
   "01bf494c1da4e5a9": "Auf meine Reihenfolge setzen",
-  "30c8423abdbbfe1c": "Ursprüngliche Reihenfolge wiederherstellen"
+  "30c8423abdbbfe1c": "Ursprüngliche Reihenfolge wiederherstellen",
+  "f15e3f36701a377a": "Die ZIP-Datei enthält Kunden, Kontakte, Projekte, Listen, Einträge, Zahlungen, Kommentare, Kontaktverläufe, aktuelle Dokumente und deren Dateien.",
+  "7d065307dfdafea8": "Auch Teammitglieder, Rollen und Zugriffsrechte sind enthalten.",
+  "8281ad7cdd8ba5b8": "Der Import stellt Kunden, Kontakte, Projekte und Einträge wieder her. Bewahre die übrigen Dateien zum Nachschlagen auf.",
+  "3411db1623d0eb21": "Dies ist keine vollständige Sicherung. Zugangsdaten, Sitzungen und Bankdaten bleiben außen vor. Details stehen in README.txt."
 }

@@ -16351,5 +16351,9 @@
   "4578ce2d4b0125f2": ["Ligne ", ["line"], " : que signifie « ", ["source"], " » ?"],
   "c9e73baf5e2bf1f0": "Quel séparateur décimal ce fichier utilise-t-il ?",
   "eac2e00be9db834a": "Ce choix s’applique à tous les montants ambigus des opportunités de ce fichier.",
-  "6a468bcefa6d9254": "Choisissez une entreprise existante pour compléter les informations manquantes sans remplacer les vôtres."
+  "6a468bcefa6d9254": "Choisissez une entreprise existante pour compléter les informations manquantes sans remplacer les vôtres.",
+  "f15e3f36701a377a": "Le ZIP contient les clients, contacts, projets, listes, entrées, paiements, commentaires, l’historique des contacts, les documents actuels et leurs fichiers.",
+  "7d065307dfdafea8": "Il inclut les membres de l’équipe, leurs rôles et leurs droits d’accès.",
+  "8281ad7cdd8ba5b8": "L’import restaure les clients, contacts, projets et entrées. Conservez les autres fichiers pour consultation.",
+  "3411db1623d0eb21": "Ce n’est pas une sauvegarde complète. Les identifiants, sessions et données bancaires sont exclus. Consultez README.txt."
 }

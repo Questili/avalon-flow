@@ -25138,5 +25138,9 @@
   "f731502a1b89f6df": "Use team default",
   "853da4249ce6ad43": "Team default",
   "01bf494c1da4e5a9": "Set to my order",
-  "30c8423abdbbfe1c": "Restore original order"
+  "30c8423abdbbfe1c": "Restore original order",
+  "f15e3f36701a377a": "The ZIP includes clients, contacts, projects, lists, entries, payments, comments, contact history, current docs and their files.",
+  "7d065307dfdafea8": "It includes teammates, roles and access.",
+  "8281ad7cdd8ba5b8": "Import restores clients, contacts, projects and entries. Keep the other files for reference.",
+  "3411db1623d0eb21": "It is not a full backup. Credentials, sessions and bank details stay out. See README.txt for details."
 }

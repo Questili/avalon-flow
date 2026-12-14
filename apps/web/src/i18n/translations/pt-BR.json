@@ -25474,5 +25474,9 @@
   "f731502a1b89f6df": "Usar o padrão da equipe",
   "853da4249ce6ad43": "Padrão da equipe",
   "01bf494c1da4e5a9": "Usar minha ordem",
-  "30c8423abdbbfe1c": "Restaurar a ordem original"
+  "30c8423abdbbfe1c": "Restaurar a ordem original",
+  "f15e3f36701a377a": "O ZIP inclui clientes, contatos, projetos, listas, registros, pagamentos, comentários, histórico de contatos, documentos atuais e seus arquivos.",
+  "7d065307dfdafea8": "Também inclui as pessoas da equipe, suas funções e permissões.",
+  "8281ad7cdd8ba5b8": "A importação restaura clientes, contatos, projetos e registros. Guarde os outros arquivos para consulta.",
+  "3411db1623d0eb21": "Não é um backup completo. Credenciais, sessões e dados bancários ficam de fora. Veja README.txt."
 }

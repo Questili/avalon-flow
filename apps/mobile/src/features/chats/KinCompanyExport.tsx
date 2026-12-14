@@ -1,4 +1,5 @@
 import { KIN_COMPANY, KIN_COMPANY_SETTINGS } from "@t3tools/client-runtime/kin/kinCompanyProfile";
+import { useMessages } from "gt-react-native";
 import { useEffect, useRef, useState } from "react";
 
 import * as Dialog from "../../components/ui/Dialog";
@@ -10,6 +11,7 @@ import type { KinWorkTarget } from "./state/useKinWork";
 
 /** Download everything, in the web's words, under Company details on the phone. */
 export function KinCompanyExportSection(props: KinWorkTarget) {
+  const m = useMessages();
   const exported = useKinCompanyExport(props);
   const [preparing, setPreparing] = useState(false);
   const [problem, setProblem] = useState<string | null>(null);
@@ -40,7 +42,7 @@ export function KinCompanyExportSection(props: KinWorkTarget) {
         onPress={() =>
           Dialog.confirm({
             title: KIN_COMPANY_SETTINGS.exportRow,
-            message: `${KIN_COMPANY.export.detail}\n\n${KIN_COMPANY.export.leaves}`,
+            message: `${KIN_COMPANY.export.detail.map((part) => m(part)).join(" ")}\n\n${m(KIN_COMPANY.export.leaves)}`,
             confirmText: KIN_COMPANY.export.share,
             onConfirm: () => void download(),
           })

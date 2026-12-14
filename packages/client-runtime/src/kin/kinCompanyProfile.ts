@@ -1,6 +1,4 @@
 import {
-  KIN_EXPORT_HOLDS,
-  KIN_EXPORT_LEAVES,
   KinCompanyBank,
   KinCompanyProfileData,
   KinCompanyTax,
@@ -66,8 +64,18 @@ export const KIN_COMPANY = {
   },
   export: {
     title: "Your data",
-    detail: KIN_EXPORT_HOLDS,
-    leaves: KIN_EXPORT_LEAVES,
+    detail: [
+      msg(
+        "The ZIP includes clients, contacts, projects, lists, entries, payments, comments, contact history, current docs and their files.",
+      ),
+      msg("It includes teammates, roles and access."),
+      msg(
+        "Import restores clients, contacts, projects and entries. Keep the other files for reference.",
+      ),
+    ],
+    leaves: msg(
+      "It is not a full backup. Credentials, sessions and bank details stay out. See README.txt for details.",
+    ),
     action: "Download everything",
     preparing: "Preparing…",
     started: "Your download has started.",

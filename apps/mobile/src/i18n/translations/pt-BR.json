@@ -16269,5 +16269,9 @@
   "4578ce2d4b0125f2": ["Linha ", ["line"], ": o que significa “", ["source"], "”?"],
   "c9e73baf5e2bf1f0": "Qual separador decimal este arquivo usa?",
   "eac2e00be9db834a": "Essa escolha vale para todos os valores de negócios que podem ser lidos de duas formas neste arquivo.",
-  "6a468bcefa6d9254": "Escolha uma empresa existente para preencher os dados que faltam sem substituir os seus."
+  "6a468bcefa6d9254": "Escolha uma empresa existente para preencher os dados que faltam sem substituir os seus.",
+  "f15e3f36701a377a": "O ZIP inclui clientes, contatos, projetos, listas, registros, pagamentos, comentários, histórico de contatos, documentos atuais e seus arquivos.",
+  "7d065307dfdafea8": "Também inclui as pessoas da equipe, suas funções e permissões.",
+  "8281ad7cdd8ba5b8": "A importação restaura clientes, contatos, projetos e registros. Guarde os outros arquivos para consulta.",
+  "3411db1623d0eb21": "Não é um backup completo. Credenciais, sessões e dados bancários ficam de fora. Veja README.txt."
 }
