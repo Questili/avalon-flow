@@ -175,9 +175,14 @@ export const control = Effect.fn("SpaceProcesses.control")(function* (
   const { orgId } = person;
   const { id, action, rev } = input;
   const sql = yield* SqlClient.SqlClient;
-  const [row] = yield* saved(person, id);
+  const [row] = yield* saved(
+    person,
+    id,
+    action === "pause" || action === "remove" ? "owners" : "maker",
+  );
   if (!row) return yield* refused;
-  yield* authorize({ ...person, agentId: row.agent_id });
+  if (row.person_id === person.personId) yield* authorize({ ...person, agentId: row.agent_id });
+  else if (action !== "pause" && !(action === "remove" && row.orphaned)) return yield* refused;
   if (row.rev !== rev || row.status === "removed") return yield* stale;
   const now = yield* Clock.currentTimeMillis;
   const def = yield* decode(row.body);
@@ -224,7 +229,7 @@ export const control = Effect.fn("SpaceProcesses.control")(function* (
     yield* sql`UPDATE kin_space_processes SET status=${action === "remove" ? "removed" : row.status},
       rev=rev+1,next_at=NULL,changed_at=${now} WHERE org_id=${orgId} AND process_id=${id}`;
     yield* notify(person);
-    return RECEIPT[action];
+    return row.person_id !== person.personId ? "Workflow removed." : RECEIPT[action];
   }
   if (row.status !== "active") return yield* stale;
   if (action === "pause") {
