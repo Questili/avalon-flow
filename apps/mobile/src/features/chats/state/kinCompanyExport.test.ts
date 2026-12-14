@@ -1,0 +1,52 @@
+import { KinChatError, type KinExportLink } from "@t3tools/contracts";
+import * as Cause from "effect/Cause";
+import { AsyncResult } from "effect/reactivity";
+import { describe, expect, it } from "vite-plus/test";
+
+import { kinCompanyExportSave } from "./kinCompanyExport";
+
+const link: KinExportLink = {
+  url: "/api/kin/export/t0k3n/avalon-flow-2026-12-14.zip",
+  fileName: "avalon-flow-2026-12-14.zip",
+  expiresAt: "2026-12-14T21:00:00.000Z",
+};
+
+describe("Download everything on the phone", () => {
+  it("hands the host's own link and file name on to be saved", async () => {
+    const saved: Array<KinExportLink> = [];
+    const said = await kinCompanyExportSave({
+      ask: async () => AsyncResult.success(link),
+      save: async (one) => {
+        saved.push(one);
+        return null;
+      },
+    });
+    expect([said, saved]).toEqual([null, [link]]);
+  });
+
+  it("saves nothing when the host refuses, and says why in its words", async () => {
+    const saved: Array<KinExportLink> = [];
+    const said = await kinCompanyExportSave({
+      ask: async () =>
+        AsyncResult.failure(
+          Cause.fail(
+            new KinChatError({ reason: "not_allowed", message: "Only the owner can do that." }),
+          ),
+        ),
+      save: async (one) => {
+        saved.push(one);
+        return null;
+      },
+    });
+    expect(saved).toEqual([]);
+    expect(said).toBe("Only the owner can do that.");
+  });
+
+  it("says the download didn't start when the zip can't be fetched or handed on", async () => {
+    const said = await kinCompanyExportSave({
+      ask: async () => AsyncResult.success(link),
+      save: async () => "Couldn't open that file.",
+    });
+    expect(said).toBe("Couldn't start the download.");
+  });
+});
