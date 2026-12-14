@@ -1,10 +1,22 @@
-import { KIN_FILES, type KinFilesOutcome } from "@t3tools/client-runtime/kin/kinFiles";
+import {
+  KIN_FILES,
+  kinFilesRefusal,
+  type KinFilesOutcome,
+} from "@t3tools/client-runtime/kin/kinFiles";
+import type { KinFileSendOpened } from "@t3tools/client-runtime/kin/kinFileSend";
+import { runKinCommand } from "@t3tools/client-runtime/kin/kinRunCommand";
 import { KIN_CHECK_CONNECTION } from "@t3tools/client-runtime/kin/kinAnswers";
 import { createKinFileLinkReader } from "@t3tools/client-runtime/kin/kinFileLink";
 import { makeKinFilesClient } from "@t3tools/client-runtime/kin/kinFilesClient";
 import { makeKinFilesHooks } from "@t3tools/client-runtime/kin/react/kinFilesHooks";
-import { settlePromise } from "@t3tools/client-runtime/state/runtime";
-import type { EnvironmentId, KinAttachment, KinOrgId } from "@t3tools/contracts";
+import { settlePromise, squashAtomCommandFailure } from "@t3tools/client-runtime/state/runtime";
+import type {
+  EnvironmentId,
+  KinAttachment,
+  KinChatId,
+  KinFileId,
+  KinOrgId,
+} from "@t3tools/contracts";
 import * as Effect from "effect/Effect";
 import { AsyncResult, Atom } from "effect/reactivity";
 
@@ -25,6 +37,8 @@ import { environmentSession } from "../../../state/session";
 import { uploadComposerAttachmentShared } from "../../../state/composer-attachment-uploads";
 import { kinFilesDownload } from "./kinFilesLocal";
 import { kinHookApp } from "./kinHookApp";
+import { kinDeviceAttachmentSteps } from "./kinDeviceAttachmentSteps";
+import { kinLocalAttachment } from "./kinLocalAttachment";
 
 export { kinFilesPick } from "./kinFilesLocal";
 
@@ -189,6 +203,74 @@ export async function kinFilesShare(input: {
     return null;
   } catch (cause) {
     return nativeViewerErrorMessage(cause);
+  } finally {
+    local.dispose();
+  }
+}
+
+/** Send to chat: what the host says of a file now, its stored size included, before any bytes move. */
+export async function kinFilesChatOpen(input: {
+  readonly environmentId: EnvironmentId;
+  readonly orgId: KinOrgId;
+  readonly id: KinFileId;
+}) {
+  const failed = m(KIN_FILES.openFailed);
+  const answer = await runKinCommand(appAtomRegistry, kinFiles.get, {
+    environmentId: input.environmentId,
+    input: { orgId: input.orgId, id: input.id },
+  });
+  if (answer._tag !== "Success")
+    return {
+      _tag: "refused" as const,
+      message: kinFilesRefusal(squashAtomCommandFailure(answer), failed),
+    };
+  const open = answer.value.open;
+  if (open === undefined) return { _tag: "refused" as const, message: failed };
+  return { _tag: "open" as const, ...open };
+}
+
+/** How many people in a chat can't open a file (`kin.files.reach`); null when the host can't say. */
+export async function kinFilesCannotOpen(input: {
+  readonly environmentId: EnvironmentId;
+  readonly orgId: KinOrgId;
+  readonly chatId: KinChatId;
+  readonly id: KinFileId;
+}) {
+  const answer = await runKinCommand(appAtomRegistry, kinFiles.reach, {
+    environmentId: input.environmentId,
+    input: { orgId: input.orgId, chatId: input.chatId, ids: [input.id] },
+  });
+  if (answer._tag !== "Success") return null;
+  return answer.value.files.find((one) => one.id === input.id)?.cannotOpen.length ?? null;
+}
+
+/**
+ * Send to chat: an opened file's bytes, read with this phone's own session once they are known to
+ * fit, as a copy a chat's box owns; what went wrong otherwise.
+ */
+export async function kinFilesChatFetch(input: {
+  readonly environmentId: EnvironmentId;
+  readonly opened: KinFileSendOpened & { readonly url: string };
+  readonly maxBytes: number;
+  readonly signal: AbortSignal;
+}) {
+  const failed = m(KIN_FILES.openFailed);
+  const { opened } = input;
+  const local = await kinFilesFetchLocal(input.environmentId, opened.url, input.signal);
+  if (local === null) return { _tag: "refused" as const, message: failed };
+  try {
+    const body = await kinLocalAttachment(
+      {
+        file: { uri: local.uri, name: opened.name, mimeType: opened.mimeType, sizeBytes: null },
+        maxBytes: input.maxBytes,
+        failed,
+        resolve: m,
+      },
+      kinDeviceAttachmentSteps,
+    );
+    return { _tag: "read" as const, body };
+  } catch (cause) {
+    return { _tag: "refused" as const, message: cause instanceof Error ? cause.message : failed };
   } finally {
     local.dispose();
   }

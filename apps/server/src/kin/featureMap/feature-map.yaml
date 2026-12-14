@@ -1347,7 +1347,8 @@ features:
     name: Send a copy of a file to a chat, waiting in its message box until it is sent
     tab: files
     web: [files, menu:Send to chat, dialog:Send to a chat]
-    roles: { owner: web, co_owner: web, lead: web, member: web }
+    phone: [tab:files, menu:Send to chat]
+    roles: { owner: both, co_owner: both, lead: both, member: both }
     note: >-
       Lists the chats the person can post in. Before anything is read, kin.files.reach says how
       many people in the picked chat can't open the original; when any can't, one line asks first
@@ -1356,6 +1357,7 @@ features:
     proof:
       - packages/client-runtime/src/kin/kinFileSend.test.ts
       - apps/web/src/kin/KinComposerAttachments.browser.test.tsx
+      - apps/mobile/src/features/chats/state/kinFilesMenu.test.ts
 
   - id: doc
     name: Read and write a doc

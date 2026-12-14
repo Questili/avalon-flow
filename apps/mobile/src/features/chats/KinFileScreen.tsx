@@ -7,6 +7,7 @@ import {
   kinFileVersions,
   type KinFileVersionView,
 } from "@t3tools/client-runtime/kin/kinFiles";
+import { kinFileSendable, KIN_FILE_SEND } from "@t3tools/client-runtime/kin/kinFileSend";
 import { squashAtomCommandFailure } from "@t3tools/client-runtime/state/runtime";
 import { EnvironmentId, KinFileId, KinOrgId, type KinFilesGetResult } from "@t3tools/contracts";
 import { FILE_TEXT_PREVIEW_MAX_BYTES } from "@t3tools/shared/filePreview";
@@ -15,7 +16,7 @@ import * as Option from "effect/Option";
 import { AsyncResult } from "effect/reactivity";
 import * as Schema from "effect/Schema";
 import { useMessages } from "gt-react-native";
-import { useEffect, useRef, useState } from "react";
+import { lazy, Suspense, useEffect, useRef, useState } from "react";
 import { Pressable, View } from "react-native";
 
 import { AppActivityIndicator } from "../../components/ui/AppActivityIndicator";
@@ -50,6 +51,10 @@ import {
 import { useKinHostAt } from "./state/useKinHost";
 import { useKinRetry } from "./state/useKinReconnect";
 import { useKinWorkDirectory, type KinWorkTarget } from "./state/useKinWork";
+
+const KinFileSendSheet = lazy(() =>
+  import("./components/KinSendToChatSheet").then((mod) => ({ default: mod.KinFileSendSheet })),
+);
 
 export type KinFileParams = {
   readonly environmentId: string;
@@ -140,6 +145,8 @@ function KinFileView(
   const [again, setAgain] = useState<"share" | "view" | null>(null);
   // What is opening, shown on its own row so nothing below moves.
   const [busy, setBusy] = useState<"share" | "view" | null>(null);
+  const [sending, setSending] = useState(false);
+  const { canPost } = useKinFilesChanges(props, m);
   const [viewing, setViewing] = useState<{
     readonly source: FilePreviewSource;
     readonly dispose: () => void;
@@ -336,9 +343,31 @@ function KinFileView(
             disabled={waiting}
             onPress={() => void share()}
           />
+          {!canPost || !kinFileSendable(item) ? null : (
+            <ListRow
+              icon="bubble.left"
+              label={m(KIN_FILE_SEND.action)}
+              disabled={waiting}
+              onPress={() => {
+                setAgain(null);
+                setProblem(null);
+                setSending(true);
+              }}
+            />
+          )}
         </ListSection>
       )}
       <KinFileVersions {...props} names={names} now={now} />
+      {sending ? (
+        <Suspense fallback={null}>
+          <KinFileSendSheet
+            environmentId={environmentId}
+            orgId={orgId}
+            item={item}
+            onClose={() => setSending(false)}
+          />
+        </Suspense>
+      ) : null}
       <FilePreviewModal
         source={viewing?.source ?? null}
         onRequestClose={() => {

@@ -1905,12 +1905,15 @@ export const KIN_PLACES = [
       "menu:Send to chat",
       "dialog:Send to a chat"
     ],
-    "phone": [],
+    "phone": [
+      "tab:files",
+      "menu:Send to chat"
+    ],
     "roles": {
-      "owner": "web",
-      "co_owner": "web",
-      "lead": "web",
-      "member": "web"
+      "owner": "both",
+      "co_owner": "both",
+      "lead": "both",
+      "member": "both"
     },
     "note": "Lists the chats the person can post in. Before anything is read, kin.files.reach says how many people in the picked chat can't open the original; when any can't, one line asks first (an older host falls back to asking for an owners-only file). Who may open the original does not change, and nothing is posted until the person presses Send.",
     "form": false
