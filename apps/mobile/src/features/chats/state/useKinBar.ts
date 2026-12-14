@@ -9,7 +9,11 @@ import { useMessages } from "gt-react-native";
 import { connectionAtomRuntime } from "../../../connection/runtime";
 import { appAtomRegistry } from "../../../state/atom-registry";
 import { useAtomCommand } from "../../../state/use-atom-command";
-import { kinDockNativeTab, kinDockNativeTitles } from "../components/kinDockTitles";
+import {
+  KIN_PROSPECTS_NAME,
+  kinDockNativeTab,
+  kinDockNativeTitles,
+} from "../components/kinDockTitles";
 import {
   kinBarChoiceTitle,
   kinBarLayout,
@@ -72,14 +76,20 @@ const family = Atom.family((key: string) => {
 export const kinBarAtom = ({ environmentId, orgId }: KinWorkTarget) =>
   family(JSON.stringify({ environmentId, orgId }));
 
+/** The dock's names in the language on screen, and the one Deals takes while it opens Prospects. */
+function useBarLabels() {
+  const m = useMessages();
+  return { ...kinDockNativeTitles(undefined, m), prospects: m(KIN_PROSPECTS_NAME) };
+}
+
 export function useKinBarSpaceTitle(target: KinWorkTarget, space: string) {
   const model = useAtomValue(kinBarAtom(target));
-  return kinBarSpaceTitle(model.choices, space, kinDockNativeTitles(undefined, useMessages()));
+  return kinBarSpaceTitle(model.choices, space, useBarLabels());
 }
 
 export function useKinBar(target: KinWorkTarget) {
   const model = useAtomValue(kinBarAtom(target));
-  const labels = kinDockNativeTitles(undefined, useMessages());
+  const labels = useBarLabels();
   const choices = model.choices.map((choice) => ({
     ...choice,
     title: kinBarChoiceTitle(choice, labels, kinDockNativeTab(choice.id)),

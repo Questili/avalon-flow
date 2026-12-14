@@ -19,7 +19,12 @@ import {
 } from "./kinBar";
 
 import type { KinHost } from "@t3tools/client-runtime/kin/kinHost";
-import { kinDockNativeTab, kinDockNativeTitles } from "./components/kinDockTitles";
+import { mFallback } from "gt-react-native";
+import {
+  KIN_PROSPECTS_NAME,
+  kinDockNativeTab,
+  kinDockNativeTitles,
+} from "./components/kinDockTitles";
 import { KIN_SPACE_ICONS, type EnvironmentId } from "@t3tools/contracts";
 
 import {
@@ -226,7 +231,7 @@ describe("the phone's bottom bar", () => {
     expect(noProspects.choices).toContainEqual({ id: "deals", team: true });
   });
   it("names Deals as the Prospects it opens, in All spaces, on the bar and on the pushed page", () => {
-    const labels = kinDockNativeTitles(undefined);
+    const labels = { ...kinDockNativeTitles(undefined), prospects: mFallback(KIN_PROSPECTS_NAME) };
     const titled = (input: Parameters<typeof kinBarLayout>[0]) => {
       const { choices } = kinBarLayout(input);
       const deals = choices.find((choice) => choice.id === "deals")!;
