@@ -11,6 +11,7 @@ import { checkProcessSpace } from "../KinSpaces.ts";
 import { evaluate } from "./values.ts";
 import { decide, type Checkpoint } from "./decide.ts";
 import { sendPrivate } from "./message.ts";
+import { eventSource } from "./validate.ts";
 import { eventInputs } from "./source.ts";
 import { authorize, decode, encode, invalid, readJson, schedule, type Saved } from "./store.ts";
 import { runWork } from "./work.ts";
@@ -55,7 +56,8 @@ const act = Effect.fn("SpaceProcesses.step")(function* (orgId: KinOrgId, job: Jo
   yield* authorize(actor);
   yield* checkProcessSpace(actor);
   const process = yield* decode(job.body);
-  const fields: Values | null =
+  const won = eventSource(process.start) === "deals";
+  const fields: Values | string | null =
     job.event_seq === null
       ? "list" in process.start
         ? null
@@ -69,9 +71,10 @@ const act = Effect.fn("SpaceProcesses.step")(function* (orgId: KinOrgId, job: Jo
         ).pipe(
           Effect.catchIf(
             (error) => error.reason === "not_allowed" || error.reason === "not_found",
-            () => Effect.succeed(null),
+            (error) => Effect.succeed(won ? error.message : null),
           ),
         );
+  if (typeof fields === "string") return { status: "stopped", outcome: fields } as const;
   if (!fields && job.checkpoint !== null)
     return { status: "stopped", outcome: "The entry is no longer available." } as const;
   if (!fields) return { status: "skipped", outcome: "The change did not match." } as const;
@@ -142,6 +145,8 @@ const act = Effect.fn("SpaceProcesses.step")(function* (orgId: KinOrgId, job: Jo
     } as const;
   }
   const key = yield* runWork({ ...actor, token, effect });
+  // A Won rule ends with its sole write. A later reopen cannot cancel a completed task.
+  if (won) return { status: "done", outcome: "Completed" } as const;
   return { status: "queued", next: now, checkpoint: next(key), outcome: "Saved " + key } as const;
 });
 

@@ -25421,6 +25421,14 @@
   "cecfc74c9afcfc51": "Workflow removed. Ask your Chief to bring it back.",
   "c33e2667518bac9c": "Section",
   "e1251b537e0c3a45": "Entries",
+  "08130b53bc897267": "Outra pessoa já ativou uma regra para negócios ganhos. Peça a ela que altere a regra.",
+  "53ff82dd65c0239e": "O negócio foi reaberto antes da criação da tarefa.",
+  "ee05f4e05e946590": "O negócio não está mais disponível para esta tarefa.",
+  "4c1d416b8b1da316": [
+    "Já há uma regra ativa para negócios ganhos. Altere “",
+    ["name"],
+    "” em vez de ativar outra."
+  ],
   "fb5e5ebe2f328082": "Workflow steps",
   "420e32fb4d99d8f8": "Hide steps",
   "2eb78950760d2f9e": "Spaces",
