@@ -31,6 +31,18 @@ describe("Kin places", () => {
   });
 
   it.each([
+    ["archive space", "space-archive"],
+    ["restore space", "space-archive"],
+    ["workflows", "space-workflows"],
+  ])("finds web and phone paths for %s", (about, id) => {
+    expect(findPlaces(about, "owner").matches[0]).toMatchObject({
+      id,
+      say: expect.stringContaining(about === "restore space" ? "Archived" : "Spaces"),
+      phone: expect.stringContaining("All spaces"),
+    });
+  });
+
+  it.each([
     ["connection-add", "Settings › Connections › Company mail › Add company mail"],
     ["sections-settings", "Settings › Sections"],
     ["company", "Settings › Company details"],

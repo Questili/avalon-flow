@@ -119,6 +119,9 @@ for (const place of KIN_PLACES) {
 const opensForm = (action: string | undefined) =>
   action === "add" || action === "invite" || action === "link";
 
+const restoring = (action?: string) =>
+  action === "restore" || action === "unarchive" || action === "bring";
+
 function sayPlace(place: Place, action: string | undefined) {
   if (place.id === "bottom-bar")
     return `${placeWords(place.web)} › … beside the Space › Pin, Unpin, Move up or Move down`;
@@ -129,6 +132,14 @@ function sayPlace(place: Place, action: string | undefined) {
       ? place.web.slice(0, -1)
       : place.web;
   const path = placeWords(steps);
+  if (place.id === "space-archive")
+    return (
+      path +
+      (restoring(action)
+        ? " › Archived › the Space › Restore space"
+        : " › the Space › Archive space") +
+      " (under Team layout for a team Space, for owners and co-owners)"
+    );
   if (place.id !== "check-ins" || adding) return path;
   if (action === "pause") return `${path}. Use the check-in's Turn off switch.`;
   if (action === "set") return `${path}. Open the check-in to edit it; its switch is Turn off.`;
@@ -136,6 +147,14 @@ function sayPlace(place: Place, action: string | undefined) {
 }
 
 function phonePlace(place: Place, action: string | undefined) {
+  if (place.id === "space-workflows")
+    return "On the phone, open All spaces › the Space › Workflows.";
+  if (place.id === "space-archive")
+    return (
+      "On the phone, open All spaces" +
+      (restoring(action) ? " › Archived" : "") +
+      " › the Space › More."
+    );
   if (place.id === "linked-devices")
     return `On the phone: Settings › This phone › Your devices${opensForm(action) ? " › Link a device" : ""}.`;
   if (place.id === "bottom-bar") return "On the phone, open Settings › Bottom bar.";

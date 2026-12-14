@@ -112,7 +112,10 @@ const catalogueShown = (plan: CardPlan) => {
 };
 
 const LABEL_MAX = 80;
-type PresentedPlan = Exclude<CardPlan, { kind: "undo_repaid" } | { readonly kind: "mail_rule" }>;
+type PresentedPlan = Exclude<
+  CardPlan,
+  { kind: "undo_repaid" } | { readonly kind: "mail_rule" | "space_archive" }
+>;
 /** The option's button for a plan: the verb and its key, written by the server, never the agent. */
 const labelOf = (plan: PresentedPlan): string => {
   switch (plan.kind) {
@@ -305,6 +308,7 @@ const drawDefault = Effect.fn("KinCardActions.drawDefault")(function* (
   if (
     sealed?.kind === "let_talk" ||
     sealed?.kind === "recommend" ||
+    sealed?.kind === "space_archive" ||
     sealed?.kind === "mail_rule" ||
     sealed?.kind === "bill_sender" ||
     sealed?.kind === "bill_duplicate" ||
@@ -445,6 +449,7 @@ export const redraw = Effect.fn("KinCardActions.redraw")(function* (
   if (
     sealed.kind === "let_talk" ||
     sealed.kind === "recommend" ||
+    sealed.kind === "space_archive" ||
     sealed.kind === "mail_rule" ||
     sealed.kind === "bill_sender" ||
     sealed.kind === "bill_duplicate" ||
@@ -583,6 +588,7 @@ const runPlan = Effect.fn("KinCardActions.runPlan")(function* (
 ) {
   if (plan.kind === "let_talk") return yield* runRoute(tap, plan);
   if (plan.kind === "recommend") return yield* runRecommend(tap, plan);
+  if (plan.kind === "space_archive") return yield* notAllowed("Answer on the archive card.");
   if (plan.kind === "mail_rule") return yield* notAllowed("Answer the mail rule on its own card.");
   if (plan.kind === "bill_sender") {
     yield* BillSenders.decide(
