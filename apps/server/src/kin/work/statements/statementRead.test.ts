@@ -738,6 +738,170 @@ describe("statement files", () => {
     );
   });
 
+  it("reads complete direction markers, not the first letter of a transaction type", async () => {
+    const header = "Date,Description,Type,Amount";
+    const { statement } = await read(
+      text(
+        [
+          header,
+          "2026-04-01,Income,Direct Deposit,5000.00",
+          "2026-04-02,Check,Check,-1200.00",
+          "2026-04-03,Shop,Card Purchase,-300.00",
+          "2026-04-04,Cash,Cash Withdrawal,-200.00",
+          "2026-04-05,Transfer,DR,20.00",
+          "2026-04-06,Refund,C,25.00",
+        ].join("\n"),
+      ),
+    );
+    assert.deepStrictEqual(
+      statement.rows.map((row) => row.direction),
+      ["credit", "debit", "debit", "debit", "debit", "credit"],
+    );
+    assert.strictEqual(statement.check.status, "unchecked");
+
+    for (const conflict of [
+      "Credit,-25.00",
+      "D,+25.00",
+      "CR,25.00 DR",
+      "DR,25.00 CR",
+      ",-25.00 CR",
+      ",+25.00 DR",
+    ]) {
+      const result = await readStatementFile(text(header + "\n2026-04-01,Transfer," + conflict));
+      assert.strictEqual(result._tag, "unreadable", conflict);
+    }
+  });
+
+  it("refuses contradictory balance signs and redundant amount columns", async () => {
+    const signed =
+      "Date,Description,Amount,Balance\n2026-04-01,Cafe,-50.00,900.00\n2026-04-02,Payment,-100.00,";
+    const split = "Date,Description,Debit,Credit,Amount\n2026-04-01,Cafe,";
+    for (const data of [
+      signed + "+800.00 Dr",
+      signed + "-800.00 Cr",
+      "Opening Balance: +950.00 Dr\n" + signed + "800.00",
+      "Closing Balance: -800.00 Cr\n" + signed + "800.00",
+      split + "50.00,,+50.00",
+      split + ",100.00,-100.00",
+      split + "50.00,,50.00 CR",
+      split + "50.00,,-150.00",
+    ]) {
+      const result = await readStatementFile(text(data));
+      assert.strictEqual(result._tag, "unreadable", data);
+    }
+    const paired = await read(text(split + "50.00,,-50.00\n2026-04-02,Deposit,,100.00,+100.00"));
+    assert.deepStrictEqual(
+      paired.statement.rows.map((row) => row.direction),
+      ["debit", "credit"],
+    );
+    const coherent = await read(text(signed + "+800.00 Cr"));
+    assert.strictEqual(coherent.statement.check.status, "adds_up");
+  });
+
+  it("uses the card's debt convention for both signs, not the account convention", async () => {
+    const header = "Credit Card Statement\nCard No: XXXX XXXX XXXX 7777\nDate,Description,Amount\n";
+    const data = "2026-04-01,Cafe,+200.00\n2026-04-02,Payment,-100.00";
+    for (const entries of [
+      data,
+      data.replace("+", ""),
+      data.replace("+200.00", "+200.00 DR").replace("-100.00", "-100.00 CR"),
+    ]) {
+      const { statement } = await read(text(header + entries));
+      assert.strictEqual(statement.kind, "card");
+      assert.deepStrictEqual(
+        statement.rows.map((row) => row.direction),
+        ["debit", "credit"],
+      );
+    }
+    const conflict = await readStatementFile(text(header + data.replace("+200.00", "+200.00 CR")));
+    assert.strictEqual(conflict._tag, "unreadable");
+  });
+
+  it("checks a single day's signed movements in the order proved by the balances", async () => {
+    const rows = ["2026-04-01,Cafe,-10.00,90.00", "2026-04-01,Cash,-20.00,70.00"];
+    for (const order of [rows, rows.toReversed()]) {
+      const { statement } = await read(
+        text(["Date,Description,Amount,Balance", ...order].join("\n")),
+      );
+      assert.strictEqual(statement.check.status, "adds_up");
+      assert.deepStrictEqual(
+        statement.rows.map((row) => row.description),
+        order.map((row) => row.split(",")[1]),
+      );
+      assert.deepStrictEqual(
+        statement.rows.map((row) => row.index),
+        [0, 1],
+      );
+    }
+  });
+
+  it("holds a same-day statement when both orders balance but give different closings", async () => {
+    const header = "Date,Description,Amount,Balance";
+    const rows = ["2026-12-05,Salary,+10.00,110.00", "2026-12-05,Groceries,-10.00,100.00"];
+    // A missing final balance can also leave two different last printed balances.
+    const partial = [...rows, "2026-12-05,Refund,+10.00,"];
+    for (const order of [partial, partial.toReversed()]) {
+      const result = await readStatementFile(text([header, ...order].join("\n")));
+      assert.strictEqual(result._tag, "unreadable");
+    }
+    for (const order of [rows, rows.toReversed()]) {
+      const data = [header, ...order].join("\n");
+      const result = await readStatementFile(text(data));
+      assert.strictEqual(result._tag, "unreadable", data);
+      for (const boundary of ["Opening Balance: 100.00", "Closing Balance: 100.00"]) {
+        const { statement } = await read(text(boundary + "\n" + data));
+        assert.strictEqual(statement.check.status, "adds_up");
+        assert.match(statement.check.line, /= .*100\.00\.$/);
+      }
+    }
+  });
+
+  it("uses the whole day when the first two balances fit either order", async () => {
+    const rows = [
+      "2026-12-05,Salary,+10.00,110.00",
+      "2026-12-05,Groceries,-10.00,100.00",
+      "2026-12-05,Cafe,-20.00,80.00",
+      "2026-12-05,Refund,+20.00,100.00",
+    ];
+    for (const order of [rows, rows.toReversed()]) {
+      const { statement } = await read(
+        text(["Date,Description,Amount,Balance", ...order].join("\n")),
+      );
+      assert.strictEqual(statement.check.status, "adds_up");
+      assert.match(statement.check.line, /= .*100\.00\.$/);
+    }
+  });
+
+  it("settles unsigned rows chronologically and refuses to guess the first movement", async () => {
+    const header = "Date,Description,Amount,Balance";
+    const rows = [
+      "2026-04-01,C,200.00,1000.00",
+      "2026-04-03,B,200.00,800.00",
+      "2026-04-05,A,200.00,600.00",
+    ];
+    for (const order of [rows, rows.toReversed()]) {
+      const data = [header, ...order].join("\n");
+      const unknown = await readStatementFile(text(data));
+      assert.strictEqual(unknown._tag, "unreadable");
+      const { statement } = await read(text("Opening Balance: 1200.00\n" + data));
+      assert.strictEqual(statement.check.status, "adds_up");
+      assert.deepStrictEqual(
+        statement.rows.map((row) => row.description),
+        order.map((line) => line.split(",")[1]),
+      );
+      assert.deepStrictEqual(
+        statement.rows.map((row) => row.direction),
+        ["debit", "debit", "debit"],
+      );
+      const marked = await read(text(data.replace("C,200.00", "C,200.00 CR")));
+      assert.deepStrictEqual(
+        marked.statement.rows.map((row) => row.direction),
+        order.map((line) => (line.includes(",C,") ? "credit" : "debit")),
+      );
+      assert.strictEqual(marked.statement.check.status, "adds_up");
+    }
+  });
+
   it("says plainly when the balances don't add up, instead of guessing", async () => {
     const { statement } = await read(
       text(
