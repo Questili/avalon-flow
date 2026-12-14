@@ -4,6 +4,7 @@ import * as Option from "effect/Option";
 import * as SqlClient from "effect/sql/SqlClient";
 
 import type { Memory } from "../memory/Memory.ts";
+import { savedCompanyName } from "../work/companyProfile.ts";
 import * as ProjectService from "../../project/ProjectService.ts";
 
 /** A project per lead, rooted at its own memory checkout: its wake-ups and scheduled runs use it. */
@@ -31,7 +32,7 @@ export const bootstrapKinProject = Effect.fn("Kin.bootstrapProject")(function* (
     : result;
 });
 
-export const bootstrapLeadProject = (
+export const bootstrapLeadProject = Effect.fn("Kin.bootstrapLeadProject")(function* (
   projects: ProjectService.ProjectService["Service"],
   input: {
     readonly orgId: KinOrgId;
@@ -40,13 +41,15 @@ export const bootstrapLeadProject = (
     readonly orgName: string;
     readonly name: string;
   },
-) =>
-  bootstrapKinProject(projects, {
+) {
+  const company = yield* savedCompanyName(input.orgId);
+  return yield* bootstrapKinProject(projects, {
     commandId: CommandId.make(`kin-project:${input.orgId}:${input.agentId}`),
     projectId: leadProjectId(input.orgId, input.agentId),
     workspaceRoot: input.workspaceRoot,
-    title: `Avalon Flow · ${input.orgName} · ${input.name}`,
+    title: `Avalon Flow · ${company ?? input.orgName} · ${input.name}`,
   });
+});
 
 export const ensureLeadProject = Effect.fn("Kin.ensureLeadProject")(function* (
   projects: ProjectService.ProjectService["Service"],

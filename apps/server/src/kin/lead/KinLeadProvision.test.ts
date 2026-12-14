@@ -167,10 +167,13 @@ describe("KinLeadProvision", () => {
           ),
           "not_owner",
         );
-        assert.strictEqual(
-          yield* refusal(Provision.create(input(session(AuthStandardClientScopes.slice(1))))),
-          "not_owner",
-        );
+        const unpaired = yield* Provision.create(
+          input(session(AuthStandardClientScopes.slice(1))),
+        ).pipe(Effect.flip);
+        if (!isRefusal(unpaired)) return assert.fail("Expected an owner refusal");
+        assert.strictEqual(unpaired.reason, "not_owner");
+        assert.notInclude(unpaired.message, "--");
+        assert.include(unpaired.message, "sign in");
         assert.strictEqual(yield* refusal(Provision.create(input())), "unknown_project");
         // A provider Kin plans no session for, or Codex with the switch off, is refused.
         for (const instanceId of ["codex", "mine", "missing"]) {

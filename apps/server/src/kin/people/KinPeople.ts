@@ -116,7 +116,7 @@ import {
 import { KIN_DEFAULT_QUIET_HOURS, stillAway, storedWorkHours } from "../triggers/quietHours.ts";
 import { profileSets } from "./profileFields.ts";
 import { reholdAfter, validZone } from "../triggers/quietHold.ts";
-import { companyMoney, countryNeeded } from "../work/companyProfile.ts";
+import { companyMoney, companyName, countryNeeded } from "../work/companyProfile.ts";
 import { ownerZone } from "../work/recordRows.ts";
 import { closeHeldQuestions } from "../questions/openQuestions.ts";
 import { TEAM_ROOM_MUTED } from "../team/teamRoom.ts";
@@ -449,6 +449,10 @@ export const make = Effect.gen(function* () {
     input: KinPeopleCreateInviteInput,
   ) {
     yield* owner(session, input.orgId);
+    const company = yield* companyName(input.orgId).pipe(
+      Effect.provideService(SqlClient.SqlClient, sql),
+      Effect.mapError(toPersistenceSqlError("KinPeople.createInvite")),
+    );
     const secret = NodeCrypto.randomBytes(32).toString("base64url");
     let inviteId = KinInviteId.make(NodeCrypto.randomUUID());
     let now = (yield* DateTime.now).epochMilliseconds;
@@ -522,6 +526,7 @@ export const make = Effect.gen(function* () {
       .pipe(Effect.mapError(sqlError("KinPeople.createInvite")));
     return {
       inviteId,
+      companyName: company,
       secret: `${input.orgId}.${inviteId}.${secret}`,
       displayName: input.displayName,
       handle,

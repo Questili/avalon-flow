@@ -39,6 +39,7 @@ import {
   type SweepFile,
   type SweepPlan,
 } from "../chat/sweepFiles.ts";
+import { savedCompanyName } from "../work/companyProfile.ts";
 import { kinMigrations } from "../persistence/KinMigrations.ts";
 
 const fail = (message: string) => Effect.fail(new ClearAllChatsError({ message }));
@@ -77,12 +78,14 @@ const chooseOrg = Effect.fn("kin.chats.chooseOrg")(function* (requested: Option.
   const sql = yield* SqlClient.SqlClient;
   const orgs = yield* sql<{ orgId: KinOrgId; name: string }>`SELECT org_id AS "orgId", name
     FROM kin_orgs ORDER BY org_id`;
-  if (Option.isSome(requested)) {
-    const found = orgs.find((org) => org.orgId === requested.value);
-    if (found === undefined) return yield* fail(`No company ${requested.value} on this host.`);
-    return found;
-  }
-  if (orgs.length === 1) return orgs[0]!;
+  const found = Option.isSome(requested)
+    ? orgs.find((org) => org.orgId === requested.value)
+    : orgs.length === 1
+      ? orgs[0]
+      : undefined;
+  if (found !== undefined)
+    return { ...found, name: (yield* savedCompanyName(found.orgId)) ?? found.name };
+  if (Option.isSome(requested)) return yield* fail(`No company ${requested.value} on this host.`);
   return yield* fail(
     orgs.length === 0
       ? "No company on this host yet."

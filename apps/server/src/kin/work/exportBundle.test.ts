@@ -734,6 +734,11 @@ describe("Download everything", () => {
           Buffer.concat(yield* Stream.runCollect(yield* exportZip(from, owner))),
         );
         assert.deepStrictEqual(zip.get("company/logo.svg"), logoBytes);
+        assert.include(JSON.parse(zip.get("company.jsonl")!.toString()), {
+          name: "Invented Trading",
+        });
+        assert.notInclude(zip.get("company.txt")!.toString(), "Invented Studio");
+        assert.include(zip.get("README.txt")!.toString(), "for Invented Trading");
         for (const ext of ["jsonl", "txt"]) {
           const agents = zip.get("agents." + ext)!.toString();
           assert.include(agents, "Ada");

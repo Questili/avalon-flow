@@ -9,6 +9,7 @@ Running a client company's host (day one, updates, a lost device, restores, move
 | File                                               | What it does                                                                                                                                                                                                                                            |
 | -------------------------------------------------- | ------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
 | `setup.sh`                                         | As root, from `/root/kin-ops`: creates `kin` and the powerless `kin-agent` user, installs sandbox tools (`bubblewrap`, `socat`, `ripgrep`), handles AppArmor, turns on linger, masks sleep, installs units and policy, prints a checklist.              |
+| `public-address.sh`                                | As root, from `/root/kin-ops`: puts nginx and a renewable HTTPS certificate in front of the loopback server and sets `KIN_PUBLIC_URL`.                                                                                                                  |
 | `kin`                                              | Wrapper installed to `~kin/.local/bin/kin` by `setup.sh` so a kin shell can run the current build's `kin` CLI against `~/.t3` with `KIN_ENABLED=true`.                                                                                                  |
 | `policy.json`                                      | Root-owned managed host policy installed to `/etc/t3code/policy.json` by `setup.sh` (locks linked environments, guest sharing, workflows, telemetry, browser cookie import, and updates off).                                                           |
 | `kin-server.service`                               | The server, as a systemd user unit for `kin`.                                                                                                                                                                                                           |
@@ -52,7 +53,7 @@ sudo -iu kin ./t3code/ops/kin/host/update.sh <commit>   # later releases
 
 **Finish by hand.** The installer prints the pairing command, not a link. A fresh server can be running while install and health still exit nonzero for missing backups and sign-in.
 
-- Operator: arrange DNS and [remote access](#link-the-laptop-and-phone), then run `node ~/kin-current/apps/server/dist/bin.mjs pair` in a kin shell. Give the link privately to the owner.
+- Operator: set up [remote access](#link-the-laptop-and-phone) and give the first pairing link privately to the owner.
 - Operator: configure [push notification keys](#phone-notifications) and a separate encrypted [backup volume](#backups). Start the first backup with `systemctl --user start kin-backup` as kin.
 - Owner: sign in under **Settings → Providers**. No credentials go into the install command.
 
@@ -135,7 +136,9 @@ Keep the protected copy and any old remote history until you've checked the impo
 
 ## Link the laptop and phone
 
-Use `connect link`, not `up --connect`. On Linux with systemd, `up` installs the upstream background service: it downloads the pinned upstream release that matches the version and writes `~/.config/systemd/user/t3.service`. That would be a second server on kin's state.
+For a client host, follow [Remote access](../../../docs/operations/kin-client-hosts.md#remote-access) and [The first pairing link](../../../docs/operations/kin-client-hosts.md#the-first-pairing-link). Don't use T3 Connect.
+
+For a non-client host using T3 Connect, use `connect link`, not `up --connect`. On Linux with systemd, `up` installs the upstream background service: it downloads the pinned upstream release that matches the version and writes `~/.config/systemd/user/t3.service`. That would be a second server on kin's state.
 
 ```bash
 node ~/kin-current/apps/server/dist/bin.mjs connect link --base-dir ~/.t3 --headless
