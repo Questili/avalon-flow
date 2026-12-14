@@ -37,7 +37,7 @@ export const SPACE_MANAGE = {
   rename: msg("Rename space"),
   archive: msg("Archive space"),
   archiveHint: msg(
-    "The space will leave everyone’s navigation. Records and layouts stay intact. Owners can restore it from Spaces.",
+    "The space will leave everyone’s navigation and its active workflows will pause. Records and layouts stay intact. Owners can restore it from Spaces, but workflows stay paused.",
   ),
   restore: msg("Restore space"),
   archived: msg("Archived"),
