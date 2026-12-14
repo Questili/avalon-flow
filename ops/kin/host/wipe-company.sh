@@ -88,6 +88,8 @@ load_mounts() {
   MOUNTS_LIST=""
   if command -v findmnt >/dev/null 2>&1; then
     MOUNTS_LIST="$(findmnt -ln -o TARGET 2>/dev/null)" || die "could not inspect mount points with findmnt."
+  else
+    say "note: findmnt is not installed, so mount points under the targets were not checked."
   fi
 }
 
@@ -161,7 +163,9 @@ is_safe_owned_custom_tmpdir() {
   [ "$p" != "$KIN_HOME_REAL" ] && [ "$p" != "${HOME:-}" ] || return 1
   is_same_or_under "$p" "$KIN_HOME_REAL" || return 1
   # Never delete unowned config/CLI/ssh dirs or receipt dir via service.env TMPDIR.
-  for cur in "$DATA_DIR" "$UPDATE_BACKUPS_DIR" "$CLEAR_ALL_BACKUP_DIR" "$KIN_TMP_DIR" "$RECEIPT_DIR" \
+  # The receipt folder is home by default, so only a receipt folder inside the tmpdir rules it out.
+  if is_same_or_under "$RECEIPT_DIR" "$p"; then return 1; fi
+  for cur in "$DATA_DIR" "$UPDATE_BACKUPS_DIR" "$CLEAR_ALL_BACKUP_DIR" "$KIN_TMP_DIR" \
     "$KIN_HOME_REAL/.config" "$KIN_HOME_REAL/.claude" "$KIN_HOME_REAL/.codex" "$KIN_HOME_REAL/.ssh" "$KIN_HOME_REAL/.local"; do
     if is_same_or_under "$p" "$cur" || is_same_or_under "$cur" "$p"; then return 1; fi
   done
@@ -658,6 +662,7 @@ wipe_main() {
     say "WIPE INCOMPLETE ($reason)."
     say "State: units stopped=${#STOPPED_UNITS[@]}, targets removed=${#done_paths[@]}/${#t_paths[@]}."
     say "Re-run after resolving the issue: $rerun_cmd"
+    say "If that is refused because the database is still readable, re-run with --company \"<name>\" instead of --no-name-check --host."
     receipt_body="$({
       printf 'Avalon Flow company wipe receipt — INCOMPLETE\nStatus: INCOMPLETE (%s)\nHost: %s\nTime (UTC): %s\n' "$reason" "$this_host" "$utc_now"
       printf 'Deletion method: plain deletion (not secure erase; destroy the server and volumes at the provider for disk-level erasure)\n'

@@ -565,6 +565,8 @@ printf 'clear-all-data\n' >"$KIN_HOME_STUB/kin-clear-all-backup/statev2.sqlite"
 printf 'TMPDIR=%s\n' "$KIN_HOME_STUB/custom-kin-tmp" >>"$KIN_HOME_STUB/.t3/service.env"
 rm -rf "$KIN_HOME_STUB/kin-update-backups"
 chmod 000 "$LITESTREAM_ENV_STUB"
+# The default receipt folder is home; the tmpdir under it must still go.
+RECEIPT_DIR="$KIN_HOME_STUB"
 (wipe_main --company "Acme Studio" --yes-delete-this-company); status=$?
 chmod 600 "$LITESTREAM_ENV_STUB"
 echo "status $status"
