@@ -1745,7 +1745,7 @@ it.effect(
       assert.include(guide.workflows ?? "", "requestApproval");
       assert.include(guide.workflows ?? "", '{when:"date", list, field, days}');
       assert.include(guide.workflows ?? "", "-365");
-      assert.include(guide.workflows ?? "", "last edited by a coding agent");
+      assert.include(guide.workflows ?? "", "Records last edited by a coding agent are skipped.");
       const preview = yield* SpaceTools.shape(scope, {
         space: "tasks",
         workflow: { preview: def },
