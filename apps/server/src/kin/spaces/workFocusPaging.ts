@@ -1,4 +1,5 @@
 import {
+  kinSpaceFilterValue,
   type KinOrgId,
   type KinRecordState,
   type KinSpaceCustomField,
@@ -119,9 +120,10 @@ export function planWorkFocus(input: {
     clauses.push({ _tag: "ownerIs", principal: self });
   }
 
-  const wanted = (text: string) => (text === "me" ? me : text === "$param.key" ? "" : text);
   for (const clause of focus.where ?? []) {
-    const one = typeof clause.value === "string" ? wanted(clause.value) : null;
+    const wanted = kinSpaceFilterValue(clause, { me });
+    if (wanted === null) return { kind: "empty" };
+    const one = typeof wanted === "string" ? wanted : null;
     if (clause.field === "state") {
       switch (clause.op) {
         case "empty":
@@ -136,8 +138,8 @@ export function planWorkFocus(input: {
           if (one !== null) clauses.push({ _tag: "stateNot", value: one });
           break;
         case "in": {
-          if (!Array.isArray(clause.value)) return { kind: "empty" };
-          const values = [...new Set(clause.value.map(wanted).filter((value) => value !== ""))];
+          if (!Array.isArray(wanted)) return { kind: "empty" };
+          const values = [...new Set(wanted.filter((value) => value !== ""))];
           if (values.length === 0) return { kind: "empty" };
           clauses.push({ _tag: "stateIn", values });
           break;
@@ -178,11 +180,11 @@ export function planWorkFocus(input: {
           break;
         }
         case "in": {
-          if (!Array.isArray(clause.value)) return { kind: "empty" };
+          if (!Array.isArray(wanted)) return { kind: "empty" };
           const people = new Set<string>();
           const agents = new Set<string>();
-          for (const entry of clause.value) {
-            const principal = toPrincipal(wanted(entry));
+          for (const entry of wanted) {
+            const principal = toPrincipal(entry);
             if (principal === null) continue;
             if (principal.kind === "person") people.add(principal.id);
             else agents.add(principal.id);

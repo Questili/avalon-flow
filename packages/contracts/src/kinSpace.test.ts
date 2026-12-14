@@ -538,6 +538,29 @@ describe("kinSpaceHomeDefaults and homeOnly input", () => {
   });
 });
 
+it("never widens a record filter when its page key is missing", () => {
+  const rows: KinSpaceRow[] = ["C-1", "C-2", null].map((party, i) => ({
+    key: `W-${i + 1}`,
+    rev: 1,
+    values: { party },
+    can: { edit: false, remove: false },
+  }));
+  const keys = (op: KinSpaceWhere["op"], value: KinSpaceWhere["value"], param?: string) =>
+    kinSpaceSourceRows(
+      { list: "work", where: [{ field: "party", op, value }] },
+      [{ name: "party", kind: "link", label: "Client", writes: false }],
+      rows,
+      { me: "person:rhea", now: 0, param },
+    ).map((row) => row.key);
+  const key = "$param.key";
+  expect(keys("not", key)).toEqual([]);
+  expect(keys("has", key, "")).toEqual([]);
+  expect(keys("in", [key, "C-1"])).toEqual([]);
+  expect(keys("is", key, "C-1")).toEqual(["W-1"]);
+  expect(keys("not", key, "C-1")).toEqual(["W-2", "W-3"]);
+  expect(keys("in", [key, "C-1"], "C-2")).toEqual(["W-1", "W-2"]);
+});
+
 describe("money before/after filters", () => {
   const moneyField: KinSpaceField = {
     name: "value",

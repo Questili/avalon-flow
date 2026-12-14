@@ -1794,15 +1794,31 @@ export interface KinSpaceContext {
   readonly zone?: string | undefined;
 }
 
+/** Missing input is not a blank value. An unresolved reference makes the whole clause false. */
+export function kinSpaceFilterValue(
+  { op, value }: KinSpaceWhere,
+  context: Pick<KinSpaceContext, "me" | "param">,
+): KinSpaceWhere["value"] | null {
+  if (op === "empty" || op === "set" || value === undefined) return undefined;
+  const resolve = (text: string) => {
+    if (text === "me") return context.me;
+    if (text === "$param.key") return context.param?.trim() ? context.param : null;
+    return text;
+  };
+  if (typeof value === "string") return resolve(value);
+  const values = value.map(resolve);
+  return values.every((item) => item !== null) ? values : null;
+}
+
 const matches = (
   where: KinSpaceWhere,
   raw: KinSpaceValue | undefined,
   context: KinSpaceContext,
   field: KinSpaceField | undefined,
 ): boolean => {
-  const wanted = (text: string) =>
-    text === "me" ? context.me : text === "$param.key" ? (context.param ?? "") : text;
-  const one = typeof where.value === "string" ? wanted(where.value) : null;
+  const wanted = kinSpaceFilterValue(where, context);
+  if (wanted === null) return false;
+  const one = typeof wanted === "string" ? wanted : null;
   const value = kinSpaceValueKey(raw);
   const empty = value === null;
   switch (where.op) {
@@ -1815,7 +1831,7 @@ const matches = (
     case "not":
       return one === null || value !== one;
     case "in":
-      return Array.isArray(where.value) && where.value.map(wanted).includes(value ?? "");
+      return Array.isArray(wanted) && wanted.includes(value ?? "");
     case "has":
       return one !== null && !empty && value.toLowerCase().includes(one.toLowerCase());
     case "before":
