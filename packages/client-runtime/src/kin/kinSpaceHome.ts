@@ -104,11 +104,12 @@ export function kinSpaceHome(view: KinSpaceView, m: M, selected?: string) {
     tabs,
     work: kind && kind !== "money" && !hidden.has(kind) ? kind : null,
     money,
-    choices: view.team?.archived
-      ? []
-      : view.ownerLevel === undefined
-        ? choices.filter((choice) => !choice.change.hiddenParts)
-        : choices,
+    choices:
+      view.team?.archived || view.privateArchived
+        ? []
+        : view.ownerLevel === undefined
+          ? choices.filter((choice) => !choice.change.hiddenParts)
+          : choices,
     page: page && {
       ...page,
       blocks: blocks.filter(

@@ -5,9 +5,6 @@ import {
   kinAllSpacesAccessState,
   kinAllSpacesModel,
   kinBarChoiceSymbol,
-  kinBarLayout,
-  kinBarOrder,
-  kinBarPersonalMutation,
   kinBarSpaceNeedsYou,
   kinBarSpaceTitle,
   kinDockBadges,
@@ -17,6 +14,11 @@ import {
   kinDockSymbol,
 } from "./kinBar";
 
+import {
+  kinBarLayout,
+  kinBarOrder,
+  kinBarPersonalMutation,
+} from "@t3tools/client-runtime/kin/kinBar";
 import type { KinHost } from "@t3tools/client-runtime/kin/kinHost";
 import { KIN_SPACE_ICONS, type EnvironmentId } from "@t3tools/contracts";
 

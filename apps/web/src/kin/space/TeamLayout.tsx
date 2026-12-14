@@ -68,6 +68,9 @@ export function TeamLayout({
             {dialog.hint && <DialogDescription>{dialog.hint}</DialogDescription>}
           </DialogHeader>
           <DialogPanel>
+            {dialog.impact && (
+              <p className="text-sm whitespace-pre-line break-words">{dialog.impact}</p>
+            )}
             {dialog.sources && (
               <LayoutOptions
                 title={dialog.sources.label}

@@ -50,6 +50,7 @@ import * as Clients from "../work/ownerClients.ts";
 import * as RecordReads from "../work/recordReads.ts";
 import { turnSensitive } from "../work/sensitiveReads.ts";
 import * as SpaceTools from "./mcp.ts";
+import { parseProcess } from "./programs/validate.ts";
 import { KIN_OWNER_LEVEL, keyedViewer } from "../work/teamView.ts";
 import * as KinShell from "../shell/KinShell.ts";
 import * as KinSpaces from "./KinSpaces.ts";
@@ -551,6 +552,78 @@ it.effect(
       );
       assert.deepStrictEqual((yield* SpaceTools.read(scope, money)).definition, first.definition);
     }).pipe(Effect.provide(layer)),
+);
+
+it.effect(
+  "undo after restoring a private Space skips retirement and undoes the last layout edit",
+  () =>
+    Effect.gen(function* () {
+      yield* seed;
+      yield* chiefRequest;
+      const made = yield* createDesk();
+      if (!made.ok || !made.space) return assert.fail("Expected a private Space");
+      const caller = KinSpaces.personCaller([owner], orgId, "kin.spaces.shape");
+      if (isChatError(caller)) return yield* caller;
+      const target = { orgId, space: made.space };
+      const first = yield* KinSpaces.view([owner], target);
+      const edit = yield* KinSpaces.shape(caller, {
+        ...target,
+        rev: first.rev,
+        ops: [{ op: "name", name: "Changed" }],
+      });
+      assert.isTrue(edit.ok);
+      const archived = yield* KinSpaces.shape(caller, { ...target, rev: edit.rev, archive: true });
+      const restored = yield* KinSpaces.shape(caller, {
+        ...target,
+        rev: archived.rev,
+        archive: false,
+      });
+      assert.strictEqual((yield* KinSpaces.view([owner], target)).body.name, "Changed");
+      assert.isTrue(
+        (yield* KinSpaces.shape(caller, { ...target, rev: restored.rev, undo: true })).ok,
+      );
+      const undone = yield* KinSpaces.view([owner], target);
+      assert.deepStrictEqual(undone.body, first.body);
+      assert.isFalse(undone.privateArchived);
+    }).pipe(Effect.provide(layer)),
+);
+
+it.effect("space_read hides removed workflows only while a private Space is archived", () =>
+  Effect.gen(function* () {
+    yield* seed;
+    yield* chiefRequest;
+    const made = yield* createDesk();
+    if (!made.ok || !made.space) return assert.fail("Expected a private Space");
+    const caller = KinSpaces.personCaller([owner], orgId, "kin.spaces.shape");
+    if (isChatError(caller)) return yield* caller;
+    const space = made.space;
+    const target = { orgId, space };
+    yield* SpaceTools.shape(scope, {
+      space,
+      workflow: {
+        draft: {
+          name: "File receipts",
+          start: { when: "button" },
+          steps: [{ action: "createTask", with: { title: "Check receipts" } }],
+        },
+      },
+    });
+    const flow = (yield* KinSpaces.view([owner], target)).processes![0]!;
+    yield* KinSpaces.shape(caller, {
+      ...target,
+      processAction: { id: flow.id, rev: flow.rev, action: "remove", requestId: "remove-private" },
+    });
+    const read = SpaceTools.read(scope, { space });
+    assert.deepStrictEqual((yield* read).removedWorkflows, [
+      { id: flow.id, name: "File receipts", rev: 2, version: 1 },
+    ]);
+    const archived = yield* KinSpaces.shape(caller, { ...target, rev: made.rev, archive: true });
+    assert.isUndefined((yield* read).removedWorkflows);
+    yield* KinSpaces.shape(caller, { ...target, rev: archived.rev, archive: false });
+    assert.deepStrictEqual((yield* read).removedWorkflows, [
+      { id: flow.id, name: "File receipts", rev: 2, version: 1 },
+    ]);
+  }).pipe(Effect.provide(layer)),
 );
 
 it.effect(
@@ -2105,4 +2178,52 @@ it.effect(
         "not_allowed",
       );
     }).pipe(Effect.provide(layer)),
+);
+
+it.effect("the Chief offers the Won start only when the same workflow can be turned on", () =>
+  Effect.gen(function* () {
+    yield* seed;
+    const guide = SpaceTools.catalogue(scope, {}).pipe(Effect.map((c) => c.workflows));
+    assert.isUndefined(yield* guide);
+    yield* chiefRequest;
+    const on = yield* guide;
+    assert.include(on ?? "", "Won");
+    const definition = parseProcess(JSON.parse(on!.split("\nWon example:\n")[1]!.split("\n")[0]!));
+    assert.deepStrictEqual(definition.start, {
+      when: "changed",
+      list: "deals",
+      field: "state",
+      from: "open",
+      becomes: "done",
+    });
+    const draft = { space: "tasks", workflow: { draft: definition } };
+    assert.isTrue((yield* SpaceTools.shape(scope, draft)).ok);
+    const [card] = (yield* KinSpaces.view([owner], { orgId, space: "tasks" })).processes ?? [];
+    assert.isDefined(card);
+    const caller = KinSpaces.personCaller([owner], orgId, "kin.spaces.shape");
+    if (isChatError(caller)) return assert.fail("Expected owner");
+    const shell = yield* KinShell.KinShell;
+    for (const id of ["deals", "clients"] as const) {
+      yield* shell.set(orgId, rhea, (yield* shell.get(orgId)).rev, [{ id, on: false }]);
+      const off = yield* guide;
+      assert.include(off ?? "", '"work"');
+      assert.notInclude(off ?? "", '"deals"');
+      if (id === "clients") assert.notInclude(off ?? "", '"projects"');
+      assert.strictEqual(yield* refused(SpaceTools.shape(scope, draft)), "not_allowed");
+      assert.strictEqual(
+        yield* refused(
+          KinSpaces.shape(caller, {
+            orgId,
+            space: "tasks",
+            processAction: { id: card!.id, rev: card!.rev, action: "activate", requestId: id },
+          }),
+        ),
+        "not_allowed",
+      );
+    }
+    yield* shell.set(orgId, rhea, (yield* shell.get(orgId)).rev, []);
+    assert.include((yield* guide) ?? "", "Won");
+    yield* ownChatOf(zoya);
+    assert.isUndefined(yield* guide);
+  }).pipe(Effect.provide(layer)),
 );

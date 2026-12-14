@@ -50,11 +50,12 @@ const runs = (ctx: Ctx, id: string) =>
   ctx.sql<{
     runId: string;
     status: string;
+    outcome: string | null;
     step: number;
     checkpoint: string | null;
     dueAt: number | null;
   }>`
-    SELECT run_id AS "runId", status, step, checkpoint, due_at AS "dueAt" FROM kin_process_runs
+    SELECT run_id AS "runId", status, outcome, step, checkpoint, due_at AS "dueAt" FROM kin_process_runs
     WHERE org_id = ${ctx.orgId} AND process_id = ${id} ORDER BY created_at, rowid`;
 
 const messages = (ctx: Ctx) =>
@@ -747,7 +748,7 @@ it.effect.each([
   run((ctx) =>
     Effect.gen(function* () {
       const { orgId, sql, personId } = ctx;
-      const { open, move, river, records, writer, people } = yield* sales(ctx);
+      const { open, move, river, records, writer } = yield* sales(ctx);
       const { id } = yield* activated(ctx, {
         ...followUp,
         steps: [{ waitMinutes: 1 }, ...followUp.steps],
@@ -756,8 +757,7 @@ it.effect.each([
       yield* drain(orgId);
       assert.strictEqual((yield* runs(ctx, id))[0]?.status, "waiting");
       if (reason === "reopened") yield* move(won, "reopen");
-      if (reason === "superseded")
-        yield* Deals.update(people, { orgId, key: won.key, rev: won.rev, title: "New title" });
+      if (reason === "superseded") yield* move(yield* move(won, "reopen"), "won");
       if (reason === "hidden")
         yield* records.update(orgId, writer, river.key, { sensitive: true }, river.rev);
       if (reason === "held")
@@ -772,6 +772,15 @@ it.effect.each([
       assert.strictEqual(yield* workCount(ctx), 0);
       if (reason !== "owner removed")
         assert.strictEqual((yield* runs(ctx, id))[0]?.status, "stopped");
+      if (reason === "superseded") {
+        assert.strictEqual(
+          (yield* runs(ctx, id))[0]?.outcome,
+          "The deal was reopened before the task was made.",
+        );
+        yield* TestClock.adjust("1 minute");
+        yield* drain(orgId);
+        assert.strictEqual(yield* workCount(ctx), 1);
+      }
     }),
   ),
 );
@@ -795,4 +804,184 @@ it.effect("a retry rechecks the won revision even if another win replaced it", (
       assert.strictEqual(yield* workCount(ctx), 1);
     }),
   ),
+);
+
+it.effect.each(["amount", "notes", "title"] as const)(
+  "a win survives a later edit to the %s, even across a wait",
+  (field) =>
+    run((ctx) =>
+      Effect.gen(function* () {
+        const { orgId } = ctx;
+        const { open, move, people } = yield* sales(ctx);
+        const wait = field !== "amount";
+        const { id } = yield* activated(
+          ctx,
+          wait ? { ...followUp, steps: [{ waitMinutes: 1 }, ...followUp.steps] } : followUp,
+        );
+        const won = yield* move(yield* open(), "won");
+        if (wait) {
+          yield* drain(orgId);
+          assert.strictEqual((yield* runs(ctx, id))[0]?.status, "waiting");
+        }
+        const patch =
+          field === "amount"
+            ? { value: { currency: "EUR", minor: 140000 } }
+            : field === "notes"
+              ? { notes: "Private next steps" }
+              : { title: "New title" };
+        yield* Deals.update(people, { orgId, key: won.key, rev: won.rev, ...patch });
+        yield* TestClock.adjust("1 minute");
+        yield* drain(orgId);
+        assert.strictEqual(yield* workCount(ctx), 1);
+        assert.strictEqual((yield* runs(ctx, id))[0]?.status, "done");
+      }),
+    ),
+);
+
+it.effect.each(["reopen", "private", "rewin"] as const)(
+  "before the first tick, %s stops the original win with a safe receipt",
+  (change) =>
+    run((ctx) =>
+      Effect.gen(function* () {
+        const { orgId } = ctx;
+        const { open, move, people } = yield* sales(ctx);
+        const { id } = yield* activated(ctx, followUp);
+        const won = yield* move(yield* open(), "won");
+        if (change === "private") {
+          yield* Deals.update(people, { orgId, key: won.key, rev: won.rev, sensitive: true });
+        } else {
+          const reopened = yield* move(won, "reopen");
+          if (change === "rewin") yield* move(reopened, "won");
+        }
+        yield* drain(orgId);
+        const receipt =
+          change === "private"
+            ? "The deal is no longer available for this task."
+            : "The deal was reopened before the task was made.";
+        const history = yield* runs(ctx, id);
+        assert.strictEqual(history[0]?.status, "stopped");
+        assert.strictEqual(history[0]?.outcome, receipt);
+        assert.strictEqual(yield* workCount(ctx), change === "rewin" ? 1 : 0);
+        if (change === "rewin") assert.strictEqual(history.at(-1)?.status, "done");
+        else assert.strictEqual((yield* cards(person(ctx)))[0]?.latest, receipt);
+      }),
+    ),
+);
+
+it.effect("only one active Won rule can cover a client, even after pausing and resuming", () =>
+  run((ctx) =>
+    Effect.gen(function* () {
+      const { open, move, river, cedar, people } = yield* sales(ctx);
+      const scoped = (name: string, key: string): Process => ({
+        ...followUp,
+        name,
+        condition: { calculation: "equal", values: [{ field: "client" }, key] },
+      });
+      const first = yield* activated(ctx, scoped("River kickoff", river.key));
+      const other = yield* propose(actor(ctx), "another", {
+        draft: scoped("Another kickoff", river.key),
+      });
+      const id = other.workflow.id!;
+      const caller = KinSpaces.personCaller(people, ctx.orgId, "kin.spaces.shape");
+      if (isChatError(caller)) return yield* caller;
+      const conflict = yield* Effect.flip(
+        KinSpaces.shape(caller, {
+          orgId: ctx.orgId,
+          space: "tasks",
+          processAction: { id, rev: other.rev, action: "activate", requestId: "second" },
+        }),
+      );
+      if (!isChatError(conflict)) return assert.fail("Expected the host to refuse activation");
+      assert.strictEqual(conflict.reason, "invalid_state");
+      assert.strictEqual(
+        conflict.message,
+        "A Won rule is already on. Change “River kickoff” instead.",
+      );
+      const separate = yield* activated(ctx, scoped("Cedar kickoff", cedar.key));
+      const all = yield* propose(actor(ctx), "all", { draft: followUp });
+      const broad = yield* Effect.flip(act(ctx, all.workflow.id!, all.rev, "activate", "all-on"));
+      assert.strictEqual(reasonOf(broad), "invalid_state");
+      yield* move(yield* open(), "won");
+      yield* drain(ctx.orgId);
+      assert.strictEqual(yield* workCount(ctx), 1);
+      assert.strictEqual((yield* runs(ctx, first.id))[0]?.status, "done");
+      assert.lengthOf(yield* runs(ctx, id), 0);
+      yield* act(ctx, first.id, first.rev, "pause", "pause");
+      yield* act(ctx, id, other.rev, "activate", "replace");
+      assert.strictEqual(
+        reasonOf(yield* Effect.flip(act(ctx, first.id, first.rev + 1, "activate", "resume"))),
+        "invalid_state",
+      );
+      yield* act(ctx, id, other.rev + 1, "pause", "next-pause");
+      yield* act(ctx, id, other.rev + 2, "remove", "remove");
+      yield* act(ctx, first.id, first.rev + 1, "activate", "resume-again");
+      yield* move(yield* open(cedar.key), "won");
+      yield* drain(ctx.orgId);
+      assert.deepStrictEqual(
+        (yield* runs(ctx, separate.id)).map((r) => r.status),
+        ["skipped", "done"],
+      );
+      assert.deepStrictEqual(
+        (yield* runs(ctx, first.id)).map((r) => r.status),
+        ["done", "skipped"],
+      );
+      assert.strictEqual(yield* workCount(ctx), 2);
+    }),
+  ),
+);
+
+it.effect("retrying the same win after a note edit still makes just one task", () =>
+  run((ctx) =>
+    Effect.gen(function* () {
+      const { orgId, sql } = ctx;
+      const { open, move, people } = yield* sales(ctx);
+      const { id, rev } = yield* activated(ctx, followUp);
+      yield* sql`CREATE TRIGGER fail_won BEFORE INSERT ON kin_records WHEN NEW.register_id='work'
+      BEGIN SELECT RAISE(ABORT,'temporary failure'); END`;
+      const won = yield* move(yield* open(), "won");
+      yield* drain(orgId);
+      const retry = (yield* cards(person(ctx)))[0]?.retry;
+      assert.isDefined(retry);
+      yield* sql`DROP TRIGGER fail_won`;
+      const edited = yield* Deals.update(people, {
+        orgId,
+        key: won.key,
+        rev: won.rev,
+        notes: "Another note",
+      });
+      yield* act(ctx, id, rev, "retry", "retry-edit", retry!);
+      yield* drain(orgId);
+      yield* move(edited.deal, "won");
+      yield* drain(orgId);
+      assert.strictEqual((yield* runs(ctx, id))[0]?.status, "done");
+      assert.strictEqual(yield* workCount(ctx), 1);
+    }),
+  ),
+);
+
+it.effect(
+  "an active company-wide Won rule blocks a new client rule without disclosing someone else's name",
+  () =>
+    run((ctx) =>
+      Effect.gen(function* () {
+        const { river } = yield* sales(ctx);
+        const { id } = yield* activated(ctx, followUp);
+        yield* ctx.sql`UPDATE kin_space_processes SET person_id='another-person',space_id='other-space'
+      WHERE org_id=${ctx.orgId} AND process_id=${id}`;
+        const draft = yield* propose(actor(ctx), "river-2", {
+          draft: {
+            ...followUp,
+            condition: { calculation: "equal", values: [{ field: "client" }, river.key] },
+          },
+        });
+        const result = yield* Effect.flip(
+          act(ctx, draft.workflow.id!, draft.rev, "activate", "mine"),
+        );
+        if (!isChatError(result)) return assert.fail("Expected a refusal");
+        assert.strictEqual(
+          result.message,
+          "Someone else already has a rule for won deals turned on. Ask them to change it.",
+        );
+      }),
+    ),
 );

@@ -82,6 +82,7 @@ export function ShapeMenu(props: {
   readonly className?: string | undefined;
 }) {
   const { kit, block } = props;
+  if (kit.view.team?.archived || kit.view.privateArchived) return null;
   const shapes = shapesOf(block, kit);
   if (shapes.morphs.length < 2 || shapes.current === null) return null;
   const title = kinSpaceBlockTitle(block);

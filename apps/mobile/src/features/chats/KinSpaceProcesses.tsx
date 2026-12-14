@@ -2,6 +2,7 @@ import {
   KIN_SPACE_PROCESS_COPY as copy,
   kinSpaceProcessButtons,
   kinSpaceProcessKey,
+  kinSpaceProcessMessage,
   kinSpaceProcessRequests,
   kinSpaceProcessStatus,
   runKinSpaceProcessAction,
@@ -112,28 +113,41 @@ function ProcessRow(props: {
           {m(kinSpaceProcessStatus(process))}
         </Text>
       </View>
-      <Pressable
-        accessibilityRole="button"
-        accessibilityLabel={`${m(expanded ? copy.hideSteps : copy.details)}: ${process.name}`}
-        accessibilityState={{ expanded }}
-        className="min-h-[44px] justify-center active:opacity-60"
-        onPress={() => setExpanded(!expanded)}
-      >
-        <Text textRole="footnote" className="font-t3-medium text-foreground-muted">
-          {m(expanded ? copy.hideSteps : copy.details)}
-        </Text>
-      </Pressable>
-      {expanded ? (
+      {process.listArchived && (
         <Text textRole="footnote" className="text-foreground-muted">
-          {process.summary}
+          {m(copy.listArchived)}
         </Text>
-      ) : null}
+      )}
+      {process.otherMaker !== undefined ? (
+        <Text textRole="footnote" className="text-foreground-muted">
+          {m(copy.maker)}: {process.otherMaker}
+        </Text>
+      ) : (
+        <>
+          <Pressable
+            accessibilityRole="button"
+            accessibilityLabel={`${m(expanded ? copy.hideSteps : copy.details)}: ${process.name}`}
+            accessibilityState={{ expanded }}
+            className="min-h-[44px] justify-center active:opacity-60"
+            onPress={() => setExpanded(!expanded)}
+          >
+            <Text textRole="footnote" className="font-t3-medium text-foreground-muted">
+              {m(expanded ? copy.hideSteps : copy.details)}
+            </Text>
+          </Pressable>
+          {expanded ? (
+            <Text textRole="footnote" className="text-foreground-muted">
+              {process.summary}
+            </Text>
+          ) : null}
+        </>
+      )}
       {process.latest ? (
         <Text textRole="footnote" className="text-foreground">
           <Text textRole="footnote" className="text-foreground-muted">
             {m(copy.latest)}:{" "}
           </Text>
-          {process.latest}
+          {kinSpaceProcessMessage(process.latest, m)}
         </Text>
       ) : null}
       {process.figures?.length ? (
@@ -162,7 +176,7 @@ function ProcessRow(props: {
       ) : null}
       {problem ? (
         <Text textRole="footnote" accessibilityRole="alert" className="text-danger-foreground">
-          {problem}
+          {kinSpaceProcessMessage(problem, m)}
         </Text>
       ) : notice ? (
         <Text

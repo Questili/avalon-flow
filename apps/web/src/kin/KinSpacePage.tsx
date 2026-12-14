@@ -1,3 +1,6 @@
+import { spaceManagementLabel } from "@t3tools/client-runtime/kin/react/kinTeamLayout";
+import { KinLiveActive, useKinLiveViewer } from "@t3tools/client-runtime/kin/react/kinHookApp";
+import { kinHookApp } from "./kinHookApp";
 import { kinSpacePageRecord } from "@t3tools/client-runtime/kin/kinSpaceRecordActions";
 import {
   kinComposedIntent,
@@ -113,6 +116,11 @@ type Opening = {
  * opens in. Nothing here knows which space it is; every block takes its records from its source.
  */
 export function KinSpacePage(props: KinWorkTarget & Opening & { readonly space: string }) {
+  const { viewer } = useKinLiveViewer(kinHookApp, props);
+  return <ViewerSpace key={JSON.stringify([viewer, props.space])} {...props} />;
+}
+
+function ViewerSpace(props: KinWorkTarget & Opening & { readonly space: string }) {
   const m = useMessages();
   const target = { environmentId: props.environmentId, orgId: props.orgId };
   const [drawn, setDrawn] = useState<KinSpaceView | null>(null);
@@ -135,11 +143,6 @@ export function KinSpacePage(props: KinWorkTarget & Opening & { readonly space: 
           ? typed
           : undefined,
   };
-  const [focusedSpace, setFocusedSpace] = useState(props.space);
-  if (focusedSpace !== props.space) {
-    setFocusedSpace(props.space);
-    focus.clear();
-  }
   const narrow = {
     ...(props.owner === null ? {} : { owner: props.owner }),
     ...(focus.focus === undefined ? {} : { focus: focus.focus }),
@@ -148,6 +151,7 @@ export function KinSpacePage(props: KinWorkTarget & Opening & { readonly space: 
   const send = useKinSpaceSend(target, props.space, narrow);
   // Opening a record or narrowing reads the space again; what was drawn stays until it comes.
   if (state._tag === "ready" && state.value !== drawn) setDrawn(state.value);
+  if (state._tag !== "ready" && state._tag !== "loading" && drawn !== null) setDrawn(null);
   const view = state._tag === "ready" ? state.value : state._tag === "loading" ? drawn : null;
   // The host knows no one by the name the address narrows to: that is no choice at all.
   const nobody =
@@ -366,6 +370,7 @@ function ReadySpace(
   const homeBlocks = home ? kinSpaceBlocks({ ...body, pages: [home] }) : [];
   const gt = useGT();
   const small = useMediaQuery("(width < 40rem)");
+  const wideScreen = useMediaQuery("(width >= 64rem)");
   const [toolHost, setToolHost] = useState<HTMLDivElement | null>(null);
   const [searchHost, setSearchHost] = useState<HTMLDivElement | null>(null);
   const [native, setNative] = useState<readonly SpaceNativeFilter[]>([]);
@@ -623,43 +628,45 @@ function ReadySpace(
                 </ToggleGroup>
               </nav>
             ) : null}
-            <KinLazy
-              fallback={
-                <SpaceCanvas>
-                  <SpaceSkeleton />
-                </SpaceCanvas>
-              }
-            >
-              {homeWork ? (
-                <WorkHome
-                  connected={connected}
-                  main={main}
-                  hideList={!shownWork}
-                  kit={{ ...homeKit, openKey: opened ? null : props.openKey }}
-                  kind={homeWork}
-                  {...(newTask ? { dialog: "new" as const, onDialog: homeKit.close } : {})}
-                >
-                  {extras}
-                </WorkHome>
-              ) : work === "clients" ? (
-                <ClientsHome
-                  connected={connected}
-                  main={main}
-                  hideList={!layout.work}
-                  kit={{ ...homeKit, openKey: opened ? null : props.openKey }}
-                >
-                  {extras}
-                </ClientsHome>
-              ) : layout.money.length ? (
-                <SpaceMoneyHome kit={homeKit} parts={layout.money}>
-                  {extras}
-                </SpaceMoneyHome>
-              ) : (
-                <SpaceCanvas key={home?.id} wide={wide}>
-                  {extras}
-                </SpaceCanvas>
-              )}
-            </KinLazy>
+            <KinLiveActive active={!(opened || nativeRecord) || (!main && wideScreen)}>
+              <KinLazy
+                fallback={
+                  <SpaceCanvas>
+                    <SpaceSkeleton />
+                  </SpaceCanvas>
+                }
+              >
+                {homeWork ? (
+                  <WorkHome
+                    connected={connected}
+                    main={main}
+                    hideList={!shownWork}
+                    kit={{ ...homeKit, openKey: opened ? null : props.openKey }}
+                    kind={homeWork}
+                    {...(newTask ? { dialog: "new" as const, onDialog: homeKit.close } : {})}
+                  >
+                    {extras}
+                  </WorkHome>
+                ) : work === "clients" ? (
+                  <ClientsHome
+                    connected={connected}
+                    main={main}
+                    hideList={!layout.work}
+                    kit={{ ...homeKit, openKey: opened ? null : props.openKey }}
+                  >
+                    {extras}
+                  </ClientsHome>
+                ) : layout.money.length ? (
+                  <SpaceMoneyHome kit={homeKit} parts={layout.money}>
+                    {extras}
+                  </SpaceMoneyHome>
+                ) : (
+                  <SpaceCanvas key={home?.id} wide={wide}>
+                    {extras}
+                  </SpaceCanvas>
+                )}
+              </KinLazy>
+            </KinLiveActive>
           </div>
           {/* A record's own adds stay on its page, beside it. */}
           <SpaceAddsProvider value={null}>
@@ -838,6 +845,7 @@ function SpaceLayoutMenu(props: {
       .catch(() => toastKinDone("", m(KIN_SPACE_COPY.drawFailed)))
       .finally(() => setSaving(false));
   };
+  const manageLabel = spaceManagementLabel(view);
   const label = m(view.from === "mine" ? KIN_SPACE_COPY.yours : KIN_SPACE_COPY.starter);
   return (
     <>
@@ -864,25 +872,26 @@ function SpaceLayoutMenu(props: {
               <MenuSeparator />
             </MenuGroup>
           )}
-          <MenuItem disabled={saving || view.rev === 0} onClick={() => shape({ undo: true })}>
+          <MenuItem
+            disabled={saving || view.privateArchived || view.rev === 0}
+            onClick={() => shape({ undo: true })}
+          >
             {m(KIN_SPACE_COPY.undoLayout)}
           </MenuItem>
           <MenuItem
-            disabled={saving || view.from === "starter"}
+            disabled={saving || view.privateArchived || view.from === "starter"}
             onClick={() => shape({ restore: 0 })}
           >
             {m(view.space.startsWith("mine-") ? KIN_SPACE_COPY.clearLayout : KIN_SPACE_COPY.reset)}
           </MenuItem>
-          {view.team?.edit && (
-            <MenuItem onClick={() => setTeam(true)}>{m(KIN_SPACE_COPY.teamLayout)}</MenuItem>
-          )}
+          {manageLabel && <MenuItem onClick={() => setTeam(true)}>{m(manageLabel)}</MenuItem>}
           <MenuSeparator />
           <p className="max-w-64 px-2 py-1.5 text-xs text-muted-foreground">
             {m(KIN_SPACE_COPY.askAgent)}
           </p>
         </MenuPopup>
       </Menu>
-      {team && view.team?.edit && (
+      {team && manageLabel && (
         <TeamLayout target={props.target} view={view} send={send} close={() => setTeam(false)} />
       )}
     </>

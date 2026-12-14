@@ -211,7 +211,7 @@ function isCustomList(value: string): value is KinSpaceRegister {
   return id !== null && !FORBIDDEN_KEYS.has(id);
 }
 
-const DEAL_WON = {
+export const DEAL_WON = {
   when: "changed",
   list: "deals",
   field: "state",
@@ -856,12 +856,7 @@ export function parseProcess(input: unknown): Process {
   return process;
 }
 
-export const processGuide = [
-  "Use these workflow details.",
-  "",
-  "Process fields:",
-  "- name: title, 1-60 characters.",
-  '- start: {when:"created", list, field?, becomes?} | {when:"changed", list, field?, from?, becomes?} | {when:"every", minutes} (1-525600) | {when:"button"}. Lists: "work", "projects", or "list:<id>".',
+const optionalFields = [
   "- condition (optional): check required before steps run.",
   "- steps: up to 64 steps including routines; 32 KiB.",
   "- routines (optional): named reusable step lists ({name:[...]}); cannot circle back to themselves.",
@@ -869,6 +864,9 @@ export const processGuide = [
   "- figures (optional): named output values ({label: value}).",
   "",
   "Values (used in condition, with, value, if, waitMinutes, waitUntil, figures):",
+].join("\n");
+
+const stepGuide = [
   "- Direct: text, number, true/false, or empty (null).",
   '- Record field: {field:"title"} or prior {field:"before.state"} (key, rev, list, state, title, owner, project, client, due, or shared non-sensitive fields).',
   '- Saved value: {variable:"name"} (from remember, saveAs, or as).',
@@ -887,6 +885,43 @@ export const processGuide = [
   "",
   "Private and sensitive records are excluded. Workflow writes don’t trigger other workflows. Permissions and notifications stay fixed.",
   "",
-  "Example:",
-  '{"name":"Kick off onboarding","start":{"when":"changed","list":"work","field":"state","becomes":"doing"},"steps":[{"action":"createTask","with":{"title":{"calculation":"join","values":["Onboard ",{"field":"title"}]}},"saveAs":"task"},{"action":"sendMessage","with":{"text":"Onboarding task created."}}],"figures":{"FollowUp":{"variable":"task"}}}',
 ].join("\n");
+
+export function processGuide(readable: readonly string[], won: boolean) {
+  const lists = new Set<string>();
+  for (const list of readable) {
+    if (eventSource({ when: "created", list })) lists.add(isCustomList(list) ? "list:<id>" : list);
+  }
+  const hint = lists.size
+    ? " Lists: " +
+      new Intl.ListFormat("en", { type: "disjunction" }).format(
+        [...lists].map((list) => JSON.stringify(list)),
+      ) +
+      "."
+    : "";
+  return [
+    "Use these workflow details.",
+    "",
+    "Process fields:",
+    "- name: title, 1-60 characters.",
+    `- start: {when:"created", list, field?, becomes?} | {when:"changed", list, field?, from?, becomes?} | {when:"every", minutes} (1-525600) | {when:"button"}.${hint}`,
+    won
+      ? [
+          "Deal Won: one team task, fixed title, no deal details. For one client, require client equal to its verified key or ask.",
+          "Won example:",
+          JSON.stringify({
+            name: "Kickoff",
+            start: DEAL_WON,
+            steps: [{ action: "createTask", with: { title: "Plan kickoff" } }],
+          }),
+          "- steps: up to 64 including routines; 32 KiB.",
+          "Optional: condition, routines ({name:[...]}, no cycles), transitions ([{from,to,when?}], team rules apply), figures ({label:value}).",
+          "",
+          "Values:",
+        ].join("\n")
+      : optionalFields,
+    stepGuide,
+    "Example:",
+    '{"name":"Kick off onboarding","start":{"when":"changed","list":"work","field":"state","becomes":"doing"},"steps":[{"action":"createTask","with":{"title":{"calculation":"join","values":["Onboard ",{"field":"title"}]}},"saveAs":"task"},{"action":"sendMessage","with":{"text":"Onboarding task created."}}],"figures":{"FollowUp":{"variable":"task"}}}',
+  ].join("\n");
+}

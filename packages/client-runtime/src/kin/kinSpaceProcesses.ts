@@ -1,7 +1,7 @@
 import type { KinSpaceShapeInput, KinSpaceShapeResult, KinSpaceView } from "@t3tools/contracts";
 import { mFallback, msg, type M } from "gt-i18n";
 
-import { KIN_CHECK_CONNECTION } from "./kinAnswers.ts";
+import { KIN_CHECK_CONNECTION, kinWonConflictName } from "./kinAnswers.ts";
 import type { KinListOutcome } from "./kinLists.ts";
 
 /**
@@ -20,9 +20,11 @@ export const KIN_SPACE_PROCESS_COPY = {
   active: msg("On"),
   paused: msg("Paused"),
   details: msg("Workflow steps"),
+  listArchived: msg("This workflow is paused because its list is archived."),
   hideSteps: msg("Hide steps"),
   latest: msg("Last time"),
   askChief: msg("Ask your Chief in chat to set up or change a workflow."),
+  maker: msg("Created by"),
   turnOn: msg("Turn on"),
   resume: msg("Resume"),
   pause: msg("Pause"),
@@ -51,7 +53,21 @@ export const KIN_SPACE_PROCESS_COPY = {
   started: msg("Started"),
   retrying: msg("Trying that step again"),
   removed: msg("Workflow removed. Ask your Chief to bring it back."),
+  removeOtherDetail: msg("Pending runs will stop. The workflow history will be kept."),
+  removedOther: msg("Workflow removed."),
 } as const;
+
+const otherPerson = msg(
+  "Someone else already has a rule for won deals turned on. Ask them to change it.",
+);
+const reopened = msg("The deal was reopened before the task was made.");
+const unavailable = msg("The deal is no longer available for this task.");
+
+export function kinSpaceProcessMessage(text: string, resolve: M = mFallback) {
+  if (text === reopened || text === unavailable || text === otherPerson) return resolve(text);
+  const name = kinWonConflictName(text);
+  return name ? resolve(msg`A Won rule is already on. Change “${{ name }}” instead.`) : text;
+}
 
 type Copy = (typeof KIN_SPACE_PROCESS_COPY)[keyof typeof KIN_SPACE_PROCESS_COPY];
 
@@ -71,6 +87,12 @@ const c = KIN_SPACE_PROCESS_COPY;
 
 /** The buttons a workflow offers in its current state; a pending review comes first. */
 export function kinSpaceProcessButtons(process: KinSpaceProcess): readonly KinSpaceProcessButton[] {
+  const pause: KinSpaceProcessButton = {
+    action: "pause",
+    label: c.pause,
+    confirm: null,
+    primary: false,
+  };
   const review: KinSpaceProcessButton[] = process.review
     ? [
         {
@@ -90,9 +112,17 @@ export function kinSpaceProcessButtons(process: KinSpaceProcess): readonly KinSp
   const remove: KinSpaceProcessButton = {
     action: "remove",
     label: c.remove,
-    confirm: { title: c.confirmRemove, detail: "summary", note: c.confirmRemoveDetail },
+    confirm: {
+      title: c.confirmRemove,
+      detail: "summary",
+      note: process.canRemoveOther ? c.removeOtherDetail : c.confirmRemoveDetail,
+    },
     primary: false,
   };
+  if (process.otherMaker !== undefined) {
+    if (process.status === "active") return [pause];
+    return process.canRemoveOther ? [remove] : [];
+  }
   switch (process.status) {
     case "draft":
       return [
@@ -105,8 +135,8 @@ export function kinSpaceProcessButtons(process: KinSpaceProcess): readonly KinSp
         },
         remove,
       ];
-    case "paused":
-      return [
+    case "paused": {
+      const buttons: KinSpaceProcessButton[] = [
         ...review,
         {
           action: "activate",
@@ -130,6 +160,10 @@ export function kinSpaceProcessButtons(process: KinSpaceProcess): readonly KinSp
           : []),
         remove,
       ];
+      return process.listArchived
+        ? buttons.filter((button) => button.action !== "activate")
+        : buttons;
+    }
     case "active": {
       const first = !process.review && !process.retry;
       return [
@@ -140,7 +174,7 @@ export function kinSpaceProcessButtons(process: KinSpaceProcess): readonly KinSp
         ...(process.manual
           ? [{ action: "run" as const, label: c.run, confirm: null, primary: first }]
           : []),
-        { action: "pause", label: c.pause, confirm: null, primary: false },
+        pause,
       ];
     }
   }
