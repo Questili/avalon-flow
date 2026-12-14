@@ -6,7 +6,10 @@ import {
   kinHasEffort,
   kinWithMediumEffort,
 } from "@t3tools/client-runtime/kin/kinAgentPage";
-import { kinAgentDriverAllowed } from "@t3tools/client-runtime/kin/kinLeadPresentation";
+import {
+  kinAgentDriverAllowed,
+  kinLeadAccounts,
+} from "@t3tools/client-runtime/kin/kinLeadPresentation";
 import { kinModelCostAdvice } from "@t3tools/client-runtime/kin/kinModelCost";
 import type { EnvironmentId, KinWorkLane, ModelSelection } from "@t3tools/contracts";
 import { createModelSelection } from "@t3tools/shared/model";
@@ -21,15 +24,18 @@ import { providerInstanceEntriesFor } from "../providerInstances";
 import { EMPTY_SERVER_PROVIDERS, serverEnvironment } from "../state/server";
 
 /** The models this server really offers that agents may run on: Claude, and Codex when allowed. */
-export function useKinAgentModels(environmentId: EnvironmentId) {
+export function useKinAgentModels(environmentId: EnvironmentId, firstAgent = false) {
   const settings = useEnvironmentSettings(environmentId);
-  const providers =
-    useAtomValue(serverEnvironment.providersValueAtom(environmentId)) ?? EMPTY_SERVER_PROVIDERS;
+  const snapshot = useAtomValue(serverEnvironment.providersValueAtom(environmentId));
+  const accounts = firstAgent ? kinLeadAccounts(snapshot, settings.kinNonClaudeAgents) : null;
+  const providers = snapshot ?? EMPTY_SERVER_PROVIDERS;
   const instanceEntries = providerInstanceEntriesFor(providers, settings, null).filter(
     (entry) =>
-      kinAgentDriverAllowed(entry.driverKind, settings.kinNonClaudeAgents) &&
       entry.enabled &&
-      entry.isAvailable,
+      entry.isAvailable &&
+      (accounts === null
+        ? kinAgentDriverAllowed(entry.driverKind, settings.kinNonClaudeAgents)
+        : accounts.signedIn.has(entry.instanceId)),
   );
   const modelOptionsByInstance = getCustomModelOptionsByInstance(settings, providers);
   const offered = instanceEntries.flatMap((entry) =>
@@ -43,7 +49,14 @@ export function useKinAgentModels(environmentId: EnvironmentId) {
       selection,
       instanceEntries.find((one) => one.instanceId === selection.instanceId)?.models ?? [],
     );
-  return { providers, instanceEntries, modelOptionsByInstance, offered, withMediumEffort };
+  return {
+    checking: accounts?.checking === true,
+    providers,
+    instanceEntries,
+    modelOptionsByInstance,
+    offered,
+    withMediumEffort,
+  };
 }
 
 /**
@@ -55,6 +68,7 @@ export function KinAgentModelPicker(props: {
   readonly environmentId: EnvironmentId;
   readonly label: string;
   readonly selection: ModelSelection;
+  readonly firstAgent?: boolean;
   readonly lane?: KinWorkLane;
   readonly disabled?: boolean;
   readonly onChange: (selection: ModelSelection) => void;
@@ -62,6 +76,7 @@ export function KinAgentModelPicker(props: {
   const m = useMessages();
   const { instanceEntries, modelOptionsByInstance, withMediumEffort } = useKinAgentModels(
     props.environmentId,
+    props.firstAgent,
   );
   const { selection } = props;
   const entry = instanceEntries.find((one) => one.instanceId === selection.instanceId);

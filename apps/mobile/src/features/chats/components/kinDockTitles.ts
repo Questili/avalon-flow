@@ -1,4 +1,5 @@
-import { mFallback, msg, type M } from "gt-react-native";
+import { KIN_DOCK_PLACES } from "@t3tools/client-runtime/kin/kinBar";
+import { mFallback, type M } from "gt-react-native";
 
 /**
  * Installed bars know Chats and Files by their workspace IDs. Android draws the list icon only
@@ -14,18 +15,7 @@ export function kinDockNativeTab(tab: string) {
 export const kinDockTabFromNative = <Tab extends string>(tabs: readonly Tab[], key: string) =>
   tabs.find((tab) => kinDockNativeTab(tab) === key);
 
-export const KIN_DEALS_TAB = msg("Deals");
-/** What Deals goes by while it opens the starter Prospects Space (`kinBarChoiceTitle`). */
-export const KIN_PROSPECTS_NAME = msg("Prospects");
-
-const KIN_DOCK_PLACES = {
-  chats: msg({ context: "navigation tab, list of chat threads" })`Chats`,
-  tasks: msg({ context: "navigation tab, the team's tasks" })`Tasks`,
-  money: msg({ context: "navigation tab, the company's money" })`Money`,
-  clients: msg({ context: "navigation tab, the company's clients" })`Clients`,
-  files: msg({ context: "navigation tab, the company's files" })`Files`,
-  deals: KIN_DEALS_TAB,
-};
+export { KIN_DEALS_TAB, KIN_PROSPECTS_NAME } from "@t3tools/client-runtime/kin/kinBar";
 
 export const kinDockNativeTitles = (
   titles: Readonly<Record<string, string>> | undefined,

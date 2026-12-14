@@ -13,6 +13,7 @@ import {
   KIN_SPACE_MONEY_OWNER_PARTS,
   KIN_SPACE_SLOTS,
   KIN_SPACE_NATIVE_SLOTS,
+  isCalendarDay,
   kinSpaceIsHomeSlot,
   kinSpaceIsRecordSlot,
   kinSpaceSlotKnown,
@@ -176,6 +177,11 @@ const settled = <A, E, R>(effect: Effect.Effect<A, E, R>) =>
   );
 const isoOf = (ms: number) => DateTime.formatIso(DateTime.makeUnsafe(ms));
 const unknownSpace = new KinChatError({ reason: "not_found", message: "There is no such space." });
+const editorOnly = new KinChatError({
+  reason: "not_allowed",
+  message:
+    "Only the owner, a co-owner or a Space editor can change this team layout or its fields.",
+});
 const notHere = new KinChatError({ reason: "not_allowed", message: REFUSAL_WORDS.ownerOnly });
 const accessEnded = new KinChatError({
   reason: "not_allowed",
@@ -212,6 +218,7 @@ interface Parsed {
 }
 
 interface Version extends Parsed {
+  readonly via: string;
   readonly rev: number;
   readonly undoTo: number;
 }
@@ -292,7 +299,11 @@ const latest = Effect.fn("KinSpaces.latest")(function* (
   personId: Audience,
 ) {
   const sql = yield* SqlClient.SqlClient;
-  const [row] = yield* sql<{ rev: number; undoTo: number }>`SELECT rev, undo_to AS "undoTo"
+  const [row] = yield* sql<{
+    rev: number;
+    undoTo: number;
+    via: string;
+  }>`SELECT rev, undo_to AS "undoTo", via
     FROM kin_space_shapes
     WHERE org_id = ${orgId} AND space_id = ${space} AND person_id = ${personId}
     ORDER BY rev DESC LIMIT 1`;
@@ -1155,8 +1166,9 @@ export const checkProcessSpace = Effect.fn("KinSpaces.checkProcessSpace")(functi
 ) {
   const { orgId, personId, space } = person;
   const held = yield* current(orgId, space, personId);
-  if (held.archived || !(yield* homeOpenTo(orgId, { _tag: "ownerLevel" }, space)))
-    return yield* notHere;
+  if (held.archived)
+    return yield* new KinChatError({ reason: "not_allowed", message: "This Space is archived." });
+  if (!(yield* homeOpenTo(orgId, { _tag: "ownerLevel" }, space))) return yield* notHere;
   return held.rev;
 });
 
@@ -1370,7 +1382,11 @@ export const shape = Effect.fn("KinSpaces.shape")(function* (
       yield* personIn([caller.person], orgId);
       if (team) {
         const rights = yield* teamRights(orgId, space, personId);
-        if (!rights.edit || (input.editor && !rights.manage)) return yield* notHere;
+        if (input.editor && !rights.manage) return yield* notHere;
+        if (!rights.edit)
+          return yield* input.create || input.archive !== undefined || creating !== undefined
+            ? notHere
+            : editorOnly;
         if (input.editor && input.editor.rev !== rights.editorRev)
           return refused(input.rev ?? 0, [
             { code: "stale", message: "The editor list changed. Check it before trying again." },
@@ -1558,6 +1574,8 @@ export const shape = Effect.fn("KinSpaces.shape")(function* (
         ]);
       let next: { body: KinSpaceBody | null; json: string | null; undoTo: number };
       let receipt: string;
+      let addedField: KinSpaceCustomField | undefined;
+      const fieldNameAt = (rev: number) => "xSpace" + viewHash(`${orgId}:${space}:${rev}`);
       let rebasedFrom: number | undefined;
       if (input.field) {
         const field = input.field;
@@ -1569,12 +1587,7 @@ export const shape = Effect.fn("KinSpaces.shape")(function* (
         const available = yield* readableFields(caller.people, orgId, viewer);
         const builtIns = available.get(list)?.fields;
         if (!builtIns || builtIns.length < 2) return yield* notHere;
-        const custom = editFields(
-          now.custom,
-          field,
-          "xSpace" + viewHash(`${orgId}:${space}:${now.rev}`),
-          builtIns,
-        );
+        const custom = editFields(now.custom, field, fieldNameAt(now.rev), builtIns);
         if (typeof custom === "string")
           return refused(now.rev, [{ code: "bad_value", message: custom }]);
         next = {
@@ -1582,7 +1595,10 @@ export const shape = Effect.fn("KinSpaces.shape")(function* (
           json: yield* encodeBody({ ...now.body, custom }),
           undoTo: now.rev,
         };
-        receipt = "Team fields updated";
+        if (field._tag === "add") addedField = custom.at(-1);
+        receipt = addedField
+          ? `Added ${addedField.label} to ${now.body.name}`
+          : "Team fields updated";
       } else if (input.ops !== undefined) {
         if (input.rev !== undefined && input.rev > now.rev)
           return refused(now.rev, [
@@ -1598,12 +1614,17 @@ export const shape = Effect.fn("KinSpaces.shape")(function* (
           : authoring
             ? composeHome(space, now.body)
             : now.body;
-        const applied = applyOps(base, input.ops, (list) => {
-          const fields = readable.get(list)?.fields;
-          return fields && fields.length > 1
-            ? [...fields, ...customFor(now.custom, list).map((field) => customSpec(field, false))]
-            : fields;
-        });
+        const applied = applyOps(
+          base,
+          input.ops,
+          (list) => {
+            const fields = readable.get(list)?.fields;
+            return fields && fields.length > 1
+              ? [...fields, ...customFor(now.custom, list).map((field) => customSpec(field, false))]
+              : fields;
+          },
+          caller.operations.actor.kind === "agent" ? space : undefined,
+        );
         if (!applied.ok)
           return refused(
             now.rev,
@@ -1640,17 +1661,31 @@ export const shape = Effect.fn("KinSpaces.shape")(function* (
             hiddenParts: (applied.body.hiddenParts ?? []).filter((part) => part !== "entries"),
           };
         }
+        // A field id belongs to its creation revision. Only its immediate placement by the
+        // same Chief turn shares the undo target; another editor or turn keeps a separate undo.
+        const added = now.custom.at(-1);
+        const placing =
+          team &&
+          authoring &&
+          now.stored?.via === caller.operations.via &&
+          added?.name === fieldNameAt(now.rev - 1) &&
+          kinSpaceBlocks(nextBody).some(
+            (block) =>
+              block.type === "list" &&
+              block.source.list === added.list &&
+              block.columns.includes(added.name),
+          );
         next = {
           body: nextBody,
           json: yield* encodeBody(
             team && now.custom.length ? { ...nextBody, custom: now.custom } : nextBody,
           ),
-          undoTo: now.rev,
+          undoTo: placing ? now.stored!.undoTo : now.rev,
         };
         receipt =
           input.why ??
           (creating !== undefined
-            ? "Space created"
+            ? `Created ${nextBody.name} in All spaces`
             : authoring?.blank
               ? "Space rebuilt"
               : describeOps(base, input.ops));
@@ -1843,6 +1878,7 @@ export const shape = Effect.fn("KinSpaces.shape")(function* (
         ok: true as const,
         rev,
         receipt,
+        ...(addedField ? { addedField } : {}),
         ...(rebasedFrom === undefined ? {} : { rebasedFrom }),
       };
     }),
@@ -2343,7 +2379,7 @@ export const viewWithMeta = Effect.fn("KinSpaces.viewWithMeta")(function* (
   const person = yield* personIn(people, orgId);
   const audience = authoring?.team ? TEAM : person.personId;
   if (authoring?.team && !(yield* teamRights(orgId, input.space, person.personId)).edit)
-    return yield* notHere;
+    return yield* editorOnly;
   const now$ = yield* current(orgId, input.space, audience);
   if (authoring?.team && now$.archived && !(yield* ownerLevel(orgId, person.personId)))
     return yield* unknownSpace;
@@ -3337,9 +3373,8 @@ export const change = Effect.fn("KinSpaces.change")(function* (
   if (editsCustom && c._tag === "edit") {
     const names = Object.keys(c.values);
     const name = names[0]!;
-    const value = c.values[name];
-    if (names.length !== 1 || (value !== null && typeof value !== "string"))
-      return yield* invalid("Change one space field at a time.");
+    const value = c.values[name] === "" ? null : c.values[name];
+    if (names.length !== 1) return yield* invalid("Change one space field at a time.");
     const actor = yield* viewerOf([caller.person], orgId);
     const viewer = actor.teammate ? viewerOfPeople([personId]) : KIN_OWNER_LEVEL;
     const outcome = yield* ops.run("record.edit", caller.operations, {
@@ -3374,6 +3409,14 @@ export const change = Effect.fn("KinSpaces.change")(function* (
               (actor.teammate && !(yield* memberFieldEdit(actor.person, c.list, record)))
             )
               return yield* notFound(c.key);
+            if (
+              field.format === "date" &&
+              value !== null &&
+              (typeof value !== "string" || !isCalendarDay(value))
+            )
+              return yield* invalid("Enter a date as YYYY-MM-DD, like 2028-02-29.");
+            if (value !== null && typeof value !== "string")
+              return yield* invalid("Change one space field at a time.");
             const records = yield* KinRecords;
             const row = yield* records.update(
               orgId,
@@ -3384,7 +3427,7 @@ export const change = Effect.fn("KinSpaces.change")(function* (
                 ...(c.list === "deals" ? { deal: true as const } : {}),
               },
               c.key,
-              { fields: { [name]: value === "" ? null : value } },
+              { fields: { [name]: value } },
               c.rev,
             );
             return { key: row.key, rev: row.rev };

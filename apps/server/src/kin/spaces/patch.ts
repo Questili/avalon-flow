@@ -2,13 +2,16 @@ import {
   KIN_SPACE_BLOCK_TYPES,
   KIN_SPACE_OP_NAMES,
   KinSpaceBody,
+  KinSpaceList,
   KinSpaceOp,
   KinSpacePart,
+  kinSpaceComposeHome,
+  kinSpaceFits,
   kinSpaceMisfits,
   kinSpacePropsOf,
+  kinSpaceVisibleBlocks,
   type KinSpaceBlockType,
   type KinSpaceField,
-  type KinSpaceList,
   type KinSpaceOpInput,
   type KinSpaceProblem,
 } from "@t3tools/contracts";
@@ -29,6 +32,17 @@ interface Place {
 }
 
 const isOp = Schema.is(KinSpaceOp);
+const isList = Schema.is(KinSpaceList);
+const ARCHIVE_SPACE = {
+  code: "not_a_space_change",
+  message:
+    "Keep something visible. To remove a Space, choose Archive space in its menu (for a team Space, ask an owner to open Team layout).",
+} as const;
+const hasHomeContent = (space: string, body: KinSpaceBody) =>
+  kinSpaceComposeHome(space, body).pages.some(
+    (page) =>
+      !page.param && kinSpaceVisibleBlocks(page.blocks).some((part) => part.type !== "container"),
+  );
 const decodeBody = Schema.decodeUnknownExit(KinSpaceBody);
 const decodePart = Schema.decodeUnknownExit(KinSpacePart);
 const isObject = (value: unknown): value is Json =>
@@ -157,6 +171,7 @@ export function applyOps(
   body: KinSpaceBody,
   ops: ReadonlyArray<KinSpaceOpInput>,
   fieldsOf: (list: KinSpaceList) => ReadonlyArray<KinSpaceField> | undefined,
+  agentSpace?: string,
 ): ApplyResult {
   const next = copyJson(body) as unknown as Json;
   const errors: Array<KinSpaceProblem> = [];
@@ -170,7 +185,9 @@ export function applyOps(
     const taken = (id: string) => places.has(id) || parts.has(id);
     const name = String(raw.op);
     if (!isOp(raw)) {
-      if (NOT_SHAPE_OPS.has(name)) fail({ code: "not_a_space_change", message: WHO_SEES_WORDS });
+      if (name === "archive" || name === "delete" || name === "remove_space") fail(ARCHIVE_SPACE);
+      else if (NOT_SHAPE_OPS.has(name))
+        fail({ code: "not_a_space_change", message: WHO_SEES_WORDS });
       else if (DATA_OPS.test(name)) fail({ code: "not_a_space_change", message: DATA_WORDS });
       else if (KIN_SPACE_OP_NAMES.includes(name as (typeof KIN_SPACE_OP_NAMES)[number]))
         fail({
@@ -481,6 +498,36 @@ export function applyOps(
     const decoded = decodePart(block);
     if (Exit.isFailure(decoded)) {
       const type = found.block.type;
+      if (type === "list" && isObject(block.source) && isList(block.source.list)) {
+        const board = block.layout === "board";
+        const key = board ? "groupBy" : "dateField";
+        const fields = fieldsOf(block.source.list);
+        if ((board || block.layout === "calendar") && block[key] === undefined && fields) {
+          const allowed = fields
+            .filter(board ? kinSpaceFits.group : kinSpaceFits.date)
+            .map((field) => field.name);
+          const preferred =
+            (board ? ["stage", "state"] : ["due", "expected"]).find((name) =>
+              allowed.includes(name),
+            ) ?? allowed[0];
+          const props = {
+            layout: block.layout,
+            [key]: preferred,
+            ...(block.hidden === true ? { hidden: null } : {}),
+          };
+          errors.push({
+            at,
+            part: id,
+            code: "bad_value",
+            message: board
+              ? "A board needs groupBy (a choice or person field)."
+              : "A calendar needs dateField (a date field).",
+            allowed,
+            ...(preferred ? { fix: { op: "set", part: id, props } } : {}),
+          });
+          continue;
+        }
+      }
       const missing = isType(type)
         ? kinSpacePropsOf(type).filter(
             (prop) => !prop.endsWith("?") && found.block[prop] === undefined,
@@ -509,6 +556,8 @@ export function applyOps(
       ],
     };
   if (Exit.isFailure(decoded)) return { ok: false, errors };
+  if (agentSpace && !hasHomeContent(agentSpace, decoded.value) && hasHomeContent(agentSpace, body))
+    errors.push(ARCHIVE_SPACE);
   // Every problem a change brings is reported, however deep; one already there before it only
   // where the change touched its part, so a starter part over a list someone can't read stays.
   const malformed = new Set(errors.slice(opErrors).map((one) => one.part));

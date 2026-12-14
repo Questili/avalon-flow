@@ -7,9 +7,8 @@ import {
   type KinBarPersonalAction,
   type KinBarTab,
 } from "@t3tools/client-runtime/kin/kinBar";
-import type { KinDestination, KinNavigationSpace } from "@t3tools/client-runtime/kin/kinNavigation";
 import { kinListSections } from "@t3tools/client-runtime/kin/kinShell";
-import type { KinShell, KinSpaceBar, KinSpaceSetBarInput } from "@t3tools/contracts";
+import type { KinSpaceSetBarInput } from "@t3tools/contracts";
 import { useGT, useMessages } from "gt-react";
 import {
   ArrowDownIcon,
@@ -41,32 +40,32 @@ import { kinListsOf, useKinLists } from "./useKinMoney";
 import { useKinOwnerLevel } from "./useKinOwnerLevel";
 import type { KinWorkTarget } from "./useKinWork";
 
+type BarInput = Omit<Parameters<typeof kinBarLayout>[0], "lists">;
+
+export function useKinNavLayout(target: KinWorkTarget, input: BarInput) {
+  const sections = kinListSections(input.shell).some((section) => section.on);
+  const lists = useKinLists(target, { enabled: sections });
+  return {
+    ...kinBarLayout({ ...input, lists: kinListsOf(lists) }),
+    listsState: sections ? lists.state._tag : "ready",
+  };
+}
+
 /**
  * The person's bar as the phone's dock shows it (`kinBarLayout`), so a pin made on one device is
  * the pin on every other, and the way to change it. The host refuses what this viewer can't open.
  */
-export function useKinNavPins(
-  target: KinWorkTarget,
-  input: {
-    readonly destinations: ReadonlyArray<KinDestination>;
-    readonly shell: KinShell | null | undefined;
-    readonly seesClients: boolean;
-    readonly spaces: ReadonlyArray<KinNavigationSpace>;
-    readonly bar: KinSpaceBar | undefined;
-  },
-) {
+export function useKinNavPins(target: KinWorkTarget, input: BarInput) {
   const gt = useGT();
   const m = useMessages();
-  const sections = kinListSections(input.shell).some((section) => section.on);
-  const lists = useKinLists(target, { enabled: sections });
-  const layout = kinBarLayout({ ...input, lists: kinListsOf(lists) });
+  const layout = useKinNavLayout(target, input);
   const pinned = kinBarMiddleTabs(layout.tabs);
   const { allowed, save } = useKinSetBar(target);
   const owner = useKinOwnerLevel(target.environmentId);
   const [busy, setBusy] = useState(false);
   const { bar } = input;
   // A pinned list counts toward the three, so editing waits until the lists are read.
-  const known = bar !== undefined && (!sections || lists.state._tag === "ready");
+  const known = bar !== undefined && layout.listsState === "ready";
   const send = async (change: Omit<KinSpaceSetBarInput, "orgId">) => {
     if (busy) return false;
     setBusy(true);

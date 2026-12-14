@@ -1910,13 +1910,15 @@ export function kinWorkItemView(
     done: item.tasks?.filter((task) => task.state === "done").length ?? 0,
     total: item.tasks?.filter((task) => task.state !== "dropped").length ?? 0,
   };
+  // A milestone is due on a day in the company's zone, even one an agent or import gave a time.
+  const due = { dueAt: item.dueAt, dueAllDay: item.dueAllDay || milestone };
   const dueDate = item.dueAt === null ? null : new Date(item.dueAt);
   const deadline =
     !milestone || dueDate === null || Number.isNaN(dueDate.getTime())
       ? null
-      : kinWhenFormat(item.dueAllDay ? "dayYear" : "dateTimeYear", {
-          zone: kinWorkDueZone(item.dueAllDay, names) ?? undefined,
-        }).format(dueDate);
+      : kinWhenFormat("dayYear", { zone: kinWorkDueZone(true, names) ?? undefined }).format(
+          dueDate,
+        );
   const ownerName = kinWorkName(item.owner, names);
   const move = kinWorkGiven(item);
   const giver: KinWorkPrincipal | null =
@@ -1973,7 +1975,7 @@ export function kinWorkItemView(
       lead: item.owner._tag === "agent",
       retired: row.ownerRetired,
     },
-    due: kinWorkDueText(item, names, now),
+    due: kinWorkDueText(due, names, now),
     given,
     reason: handBack !== undefined ? (handBack.to ?? null) : item.reason?.trim() || null,
     handBackTo:
@@ -2021,7 +2023,7 @@ export function kinWorkItemView(
         : isClosed
           ? `Reopening gives it back to ${ownerName} to do.`
           : `${ownerName} ${item.working ? "is working on this now" : "has this"}. Marking it done, dropping it or taking it back tells ${ownerName} to stop.`,
-    dueDay: kinWorkAllDay(item.dueAt, item.dueAllDay, names),
+    dueDay: kinWorkAllDay(item.dueAt, due.dueAllDay, names),
     waitingOn: item.state === "waiting" ? item.waitingOn : null,
     party: item.party === undefined ? null : { key: item.party.key, title: item.party.title },
     project:

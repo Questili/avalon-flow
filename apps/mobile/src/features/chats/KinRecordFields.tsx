@@ -71,7 +71,13 @@ function LiveFields(
   const held = kinRecordFields(state.value, props.list, props.record, mayChange);
   if (!held) return null;
   const fields = (
-    <KinSpaceFieldValues key={state.value.me} send={send} list={props.list} {...held} />
+    <KinSpaceFieldValues
+      key={state.value.me}
+      zone={state.value.zone}
+      send={send}
+      list={props.list}
+      {...held}
+    />
   );
   return props.inline ? <ListSection>{fields}</ListSection> : fields;
 }

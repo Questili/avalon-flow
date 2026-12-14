@@ -417,7 +417,10 @@ export default defineConfig(({ command, mode }) => {
       tasks: {},
     },
     assetsInclude: ["**/*.wasm"],
-    ...(process.env.KIN_VERIFY_DIR && { cacheDir: `${process.env.KIN_VERIFY_DIR}/.vite` }),
+    // Keep prebundled dependencies out of React Compiler, which excludes node_modules.
+    ...(process.env.KIN_VERIFY_DIR && {
+      cacheDir: `${process.env.KIN_VERIFY_DIR}/node_modules/.vite`,
+    }),
     plugins: [
       kinBrandDevPlugin(),
       bootstrapTitlePlugin(),

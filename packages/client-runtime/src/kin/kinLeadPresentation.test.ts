@@ -3,6 +3,7 @@ import {
   DEFAULT_KIN_BACKGROUND_MODEL_SELECTION,
   KinAgentId,
   KinPersonId,
+  ProviderDriverKind,
   ProviderInstanceId,
 } from "@t3tools/contracts";
 import { describe, expect, it } from "vite-plus/test";
@@ -13,10 +14,13 @@ import {
   kinChatReadOnlyLine,
   kinDomainLabel,
   kinDomainSlug,
+  kinLeadAccounts,
+  kinLeadFormModel,
   kinLeadChanges,
   kinLeadDraftCheck,
   kinLeadDraftOf,
   kinLeadModelName,
+  kinLeadNoModel,
   kinLeadStartingModel,
   kinLeadTrackingDetail,
   kinWorkingAgents,
@@ -193,6 +197,50 @@ describe("a first agent's model", () => {
   const claude = ProviderInstanceId.make("claudeAgent");
   const model = (slug: string) => ({ instanceId: claude, model: slug });
 
+  const account = {
+    instanceId: claude,
+    driver: ProviderDriverKind.make(claude),
+    installed: true,
+    enabled: true,
+    status: "ready",
+    auth: { status: "authenticated" },
+  } as const;
+
+  it("offers only signed-in instances, even for two accounts on one provider", () => {
+    const out = { ...account, auth: { status: "unauthenticated" } } as const;
+    const other = { ...account, instanceId: ProviderInstanceId.make("other") };
+    expect(kinLeadAccounts([account], false)).toEqual({
+      signedIn: new Set([claude]),
+      checking: false,
+    });
+    expect(kinLeadAccounts([out], false)).toEqual({ signedIn: new Set(), checking: false });
+    expect(kinLeadAccounts([out, other], false).signedIn).toEqual(new Set([other.instanceId]));
+  });
+
+  it("waits for the snapshot and the first check, but not a provider that is off", () => {
+    const unknown = { ...account, auth: { status: "unknown" } } as const;
+    const waiting = { signedIn: new Set(), checking: true };
+    expect(kinLeadAccounts(null, false)).toEqual(waiting);
+    expect(kinLeadAccounts([unknown], false)).toEqual(waiting);
+    expect(kinLeadAccounts([{ ...unknown, installed: false, status: "warning" }], false)).toEqual(
+      waiting,
+    );
+    const none = { signedIn: new Set(), checking: false };
+    expect(kinLeadAccounts([], false)).toEqual(none);
+    expect(kinLeadAccounts([{ ...account, enabled: false }], false)).toEqual(none);
+    expect(kinLeadAccounts([{ ...unknown, enabled: false }], false)).toEqual(none);
+    expect(kinLeadAccounts([{ ...account, availability: "unavailable" }], false)).toEqual(none);
+  });
+
+  it("drops a signed-out default or pick, even if a signed-in account offers the same model", () => {
+    const pick = model("shared");
+    const other = { ...pick, instanceId: ProviderInstanceId.make("other") };
+    const unchanged = (selection: typeof pick) => selection;
+    expect(kinLeadFormModel([], pick, unchanged)).toBeNull();
+    expect(kinLeadFormModel([other], pick, unchanged)).toEqual(other);
+    expect(kinLeadFormModel([other, pick], pick, unchanged)).toEqual(pick);
+  });
+
   it("starts on the strongest offered", () => {
     expect(
       kinLeadStartingModel([
@@ -203,6 +251,20 @@ describe("a first agent's model", () => {
     ).toEqual(model("claude-opus-4-6"));
     expect(kinLeadStartingModel([model("claude-custom")])).toEqual(model("claude-custom"));
     expect(kinLeadStartingModel([])).toBeNull();
+  });
+
+  it("with none offered, offers sign-in only to a session that may sign an AI account in", () => {
+    expect(kinLeadNoModel(true)).toEqual({
+      detail:
+        "No AI account is signed in on Avalon Flow's computer yet. Sign one in and come back.",
+      signIn: "Sign in to an AI account",
+    });
+    // A co-owner joined by invite runs the company but not the computer's AI accounts.
+    expect(kinLeadNoModel(false)).toEqual({
+      detail:
+        "No AI account is signed in on Avalon Flow's computer yet. Ask the owner to sign one in.",
+      signIn: null,
+    });
   });
 });
 

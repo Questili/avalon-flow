@@ -1,4 +1,9 @@
 {
+  "1cddd78588e82fc5": "Chats",
+  "a1136b1496137f5b": "Tareas",
+  "4d658c465a6f1248": "Dinero",
+  "a558e491281113bf": "Clientes",
+  "e1abaa529a6bc31c": "Archivos",
   "58340a699c9ec941": "Chat lateral",
   "ee478f4526b4ca8f": "Hilo",
   "e059497cb4d3306a": ["Hilo en ", ["machine"]],
@@ -25161,6 +25166,9 @@
   "0e9c72718fd411b6": "For information",
   "9837b7e766802c65": ["Now: ", ["state"]],
   "97f1640009c7cb5d": "Open a separate chat with Finance. Invite invoice readers from chat details.",
+  "3f8b7bb6d0fa3917": "Todavía no hay ninguna cuenta de IA iniciada en el ordenador de Avalon Flow. Inicia sesión en una y vuelve.",
+  "91fe98211115799a": "Todavía no hay ninguna cuenta de IA iniciada en el ordenador de Avalon Flow. Pide al propietario que inicie sesión en una.",
+  "ca482078eb2e9a68": "Iniciar sesión en una cuenta de IA",
   "7dfd91433f666618": "The agent reads this before every reply. Teammates don't see it.",
   "29c9d886008f6108": "Required",
   "97fbaa7f55824de2": "Draft a mail rule",
@@ -25480,11 +25488,7 @@
   "853da4249ce6ad43": "Predeterminado del equipo",
   "01bf494c1da4e5a9": "Usar mi orden",
   "30c8423abdbbfe1c": "Restaurar el orden original",
-  "f15e3f36701a377a": "El ZIP incluye clientes, contactos, proyectos, listas, registros, pagos, comentarios, historial de contactos, documentos actuales y sus archivos.",
-  "7d065307dfdafea8": "Incluye a los miembros del equipo, sus roles y permisos.",
-  "8281ad7cdd8ba5b8": "La importación restaura clientes, contactos, proyectos y registros. Guarda los demás archivos como referencia.",
-  "3411db1623d0eb21": "No es una copia de seguridad completa. Se excluyen las credenciales, sesiones y datos bancarios. Consulta README.txt.",
-  "f11a59986a7e0239": "También recibes los chats, adjuntos, archivos y carpetas que puedes abrir, salvo lo que esté en la papelera.",
-  "767ab4e7c2056589": "De la memoria de la empresa solo se incluyen títulos y vistas previas.",
-  "f5162206cf49628e": "La exportación es demasiado grande para un solo archivo; pide una copia de seguridad a quien administra el servidor."
+  "f5162206cf49628e": "La exportación es demasiado grande para un solo archivo; pide una copia de seguridad a quien administra el servidor.",
+  "8244f511b0fb6130": "Un zip con tus clientes, contactos, proyectos, listas, documentos y archivos, tu equipo y los chats que puedes leer.",
+  "eec88ac1d53a06af": "No es una copia de seguridad completa: la importación recupera clientes, contactos, proyectos y entradas. Las claves, los inicios de sesión y los datos bancarios nunca salen."
 }

@@ -39,6 +39,29 @@ const block = (body: typeof starter, id: string) =>
   kinSpaceBlocks(body).find((one) => one.id === id);
 
 describe("applyOps", () => {
+  it("offers a usable board or calendar change from the list's own fields", () => {
+    const tasks = KIN_SPACE_PRESETS.tasks!;
+    const fields = [
+      ...CLIENTS,
+      { name: "due", label: "Due", kind: "date", writes: true },
+      { name: "state", label: "Status", kind: "choice", writes: true },
+    ] as const;
+    for (const [layout, allowed, props] of [
+      ["board", ["kind", "owner", "state"], { groupBy: "state" }],
+      ["calendar", ["updated", "due"], { dateField: "due" }],
+    ] as const) {
+      const out = applyOps(
+        tasks,
+        [{ op: "set", part: "entries", props: { layout } }],
+        () => fields,
+      );
+      if (out.ok) return expect.fail("Missing layout field");
+      const fix = { op: "set", part: "entries", props: { layout, ...props } };
+      expect(out.errors[0]).toMatchObject({ allowed, fix });
+      expect(applyOps(tasks, [fix], () => fields).ok).toBe(true);
+    }
+  });
+
   it("morphs a board into a table by owner with a count, keeping its source", () => {
     const out = applyOps(
       starter,

@@ -1,3 +1,4 @@
+import { KinRecordKey, type KinSpaceShapeInput } from "@t3tools/contracts";
 import { describe, expect, it } from "vite-plus/test";
 
 import {
@@ -5,6 +6,7 @@ import {
   kinSpaceProcessButtons,
   kinSpaceProcessOutcome,
   kinSpaceProcessRequests,
+  runKinSpaceProcessAction,
   type KinSpaceProcess,
 } from "./kinSpaceProcesses.ts";
 
@@ -182,4 +184,31 @@ describe("kinSpaceProcessOutcome", () => {
   ])("%s", (_, out, expected) => {
     expect(kinSpaceProcessOutcome(out)).toEqual(expected);
   });
+});
+
+it("binds double taps and retries to the opened record only", async () => {
+  const flow = { ...base, status: "active", manual: false, recordList: "work" } as const;
+  let next = 0;
+  const requests = kinSpaceProcessRequests(() => String(++next));
+  const sent: KinSpaceShapeInput["processAction"][] = [];
+  const tap = (key: string) =>
+    runKinSpaceProcessAction(
+      flow,
+      "run",
+      requests,
+      {
+        shape: async ({ processAction }) => {
+          sent.push(processAction);
+          return { ok: true, value: { ok: true, rev: 1, receipt: "" } };
+        },
+      },
+      undefined,
+      { key: KinRecordKey.make(key), rev: 5 },
+    );
+  await tap("T-1");
+  await tap("T-1");
+  await tap("T-2");
+  expect(sent[0]).toMatchObject({ action: "run", record: { key: "T-1", rev: 5 } });
+  expect(sent[1]).toEqual(sent[0]);
+  expect(sent[2]?.requestId).not.toEqual(sent[0]?.requestId);
 });

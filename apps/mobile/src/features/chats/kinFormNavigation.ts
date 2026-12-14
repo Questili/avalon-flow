@@ -26,6 +26,13 @@ export function kinRevocationReset(
   };
 }
 
+/** Home afresh, keeping a join link on top that waits for a sign-out still finishing. */
+export function kinShellReset(current: readonly StackRoute[], leaving: boolean) {
+  const top = current.at(-1);
+  const join = top?.name === "KinJoin" && leaving ? [{ name: top.name, params: top.params }] : [];
+  return { index: join.length, routes: [{ name: "Home" }, ...join] };
+}
+
 export function useKinPreventRemove(
   prevent: boolean,
   confirm: Parameters<typeof usePreventRemove>[1],

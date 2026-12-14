@@ -1,4 +1,4 @@
-import { kinRevocationReset } from "./kinFormNavigation";
+import { kinRevocationReset, kinShellReset } from "./kinFormNavigation";
 import * as NodeFS from "node:fs";
 import * as NodeURL from "node:url";
 import {
@@ -194,6 +194,19 @@ describe("Mobile form discard guards", () => {
     env.preventHandler?.({ data: { action } });
     expect(env.alerts).toHaveLength(1);
     expect(env.dispatched[0]).toBe(action);
+  });
+
+  it("starts Home afresh, keeping only a join link that waits for a sign-out", () => {
+    const home = { name: "Home", key: "home" };
+    const join = { name: "KinJoin", key: "join", params: { link: "t3code://pair#x" } };
+    const work = { name: "KinWorkNew", key: "work" };
+    expect(kinShellReset([home, work, join], true)).toEqual({
+      index: 1,
+      routes: [{ name: "Home" }, { name: "KinJoin", params: join.params }],
+    });
+    const fresh = { index: 0, routes: [{ name: "Home" }] };
+    expect(kinShellReset([home, work, join], false)).toEqual(fresh);
+    expect(kinShellReset([home, join, work], true)).toEqual(fresh);
   });
 
   it("tracks dirty state accurately for mobile connection and brief forms and releases before goBack on save", () => {

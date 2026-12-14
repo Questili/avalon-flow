@@ -12,6 +12,7 @@ import * as Scope from "effect/Scope";
 import * as Semaphore from "effect/Semaphore";
 
 import * as Electron from "electron";
+import { msg } from "gt-i18n";
 
 import { kinJoinReadProblem } from "@t3tools/client-runtime/kin/kinJoin";
 import { KIN_INVITE_BROWSER_ACCEPT_ROUTE } from "@t3tools/contracts";
@@ -553,10 +554,11 @@ const make = Effect.gen(function* () {
     );
     contents.on("did-navigate", (_event, url, httpResponseCode) => {
       const host = owner.hostOrigin();
-      if (host === null || !URL.canParse(url) || new URL(url).origin !== host) return;
+      const target = URL.parse(url);
+      if (target === null || target.origin !== host) return;
       const attempt = owner.attempt();
-      if (attempt !== null && new URL(url).pathname === attempt.page) {
-        owner.committed(attempt.generation);
+      if (attempt !== null) owner.committed(attempt.generation, target);
+      if (attempt !== null && target.pathname === attempt.page) {
         // The host has no such page, so nothing will redeem the link.
         if (httpResponseCode >= 400 && !HOST_DOWN_STATUSES.has(httpResponseCode)) {
           void runPromise(locked(joinFailed(attempt.generation, KIN_SHELL_COPY.notALink)));
@@ -785,13 +787,13 @@ const make = Effect.gen(function* () {
     const session = Electron.session.defaultSession;
     session.on("will-download", (event, item, source) => {
       const main = runSync(mainWindow);
-      if (Option.isNone(main) || source !== main.value.webContents || owner.attempt() !== null) {
-        event.preventDefault();
-        return;
-      }
-      const name = kinShellDownloadName(owner.remembered(), source.mainFrame.origin, item);
+      const name =
+        Option.isSome(main) && source === main.value.webContents
+          ? kinShellDownloadName(owner.downloadOrigin(), source.mainFrame.origin, item)
+          : null;
       if (name === null) {
         event.preventDefault();
+        void runPromise(notify(m(msg("Download blocked. Try again from your team’s Files.")), ""));
         return;
       }
       // Electron otherwise uses the URL, which can carry an export token, as the dialog title.

@@ -84,7 +84,19 @@ if [ "$dry" = no ]; then
     mise --version >/dev/null 2>&1 || curl -fsSL https://mise.run | sh
     [ "$(node -v 2>/dev/null)" = "v$1" ] || mise use -g "node@$1"
     mise reshim
-    vp --version >/dev/null 2>&1 || npm install -g "vite-plus@$2"
+    # The npm package alone cannot build: its vp finds no package manager and loads a second
+    # copy of the test runner. Use the Vite+ installer, placed as .devcontainer/on-create.sh does.
+    export VP_BIN_DIR="$HOME/.local/share/vite-plus/bin" VP_DATA_DIR="$HOME/.local/share/vite-plus"
+    export VP_CACHE_DIR="$HOME/.cache/vite-plus"
+    if [ ! -x "$VP_BIN_DIR/vp" ]; then
+      installer="$(mktemp)"
+      curl -fsSL https://vite.plus -o "$installer"
+      VP_VERSION="$2" VP_NODE_MANAGER=no bash "$installer"
+      rm -f "$installer"
+    fi
+    mkdir -p "$HOME/.local/bin"
+    ln -sfn "$VP_BIN_DIR/vp" "$HOME/.local/bin/vp"
+    vp --version >/dev/null
     claude --version >/dev/null 2>&1 || curl -fsSL https://claude.ai/install.sh | bash
     codex --version >/dev/null 2>&1 || npm install -g @openai/codex
     mise reshim

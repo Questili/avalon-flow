@@ -13,7 +13,7 @@ import * as SqlClient from "effect/sql/SqlClient";
 import * as Stream from "effect/Stream";
 import { KinChatService } from "../chat/KinChatServiceKey.ts";
 import type { PersonIdentity } from "../chat/KinIdentity.ts";
-import * as Numbers from "../numbers/KinNumbers.ts";
+import { KinNumbers } from "../numbers/KinNumbers.ts";
 import { budgets } from "./ownerMoneyAnswers.ts";
 import * as Statements from "./ownerStatements.ts";
 import * as Work from "./ownerWork.ts";
@@ -21,10 +21,12 @@ import * as Work from "./ownerWork.ts";
 const amount = ({ minor, currency }: { minor: number; currency: string }) =>
   formatKinMoney(minor, currency);
 
-export const numbersFor = (viewer: PersonIdentity) =>
-  Stream.unwrap(
+export const numbersFor = (viewer: PersonIdentity, missing: string[]) => {
+  const failed = new Set<string>();
+  return Stream.unwrap(
     Effect.gen(function* () {
-      const { numbers } = yield* Numbers.list(viewer);
+      const service = yield* KinNumbers;
+      const { numbers } = yield* service.list(viewer);
       const sql = yield* SqlClient.SqlClient;
       return Stream.fromIterable(numbers).pipe(
         Stream.flatMap((number) => {
@@ -36,6 +38,7 @@ export const numbersFor = (viewer: PersonIdentity) =>
                 ? value
                 : value.map(amount).join(", ");
           const header = { row: { number }, text: `# ${key}: ${name} · ${current} ${unit ?? ""}` };
+          if (failed.has(key)) return Stream.make(header);
           // Bound each values read by the next batch of days, retaining all same-day corrections.
           const history = Stream.paginate("", (after: string) =>
             Effect.gen(function* () {
@@ -46,9 +49,16 @@ export const numbersFor = (viewer: PersonIdentity) =>
           AND r.register_id='goals' AND v.as_of>${after} ORDER BY day LIMIT 100`;
               if (!days.length) return [[], Option.none<string>()] as const;
               const last = days.at(-1)!.day;
-              const { values } = yield* Numbers.values(viewer, key, days[0]!.day, last);
+              const page = yield* service
+                .values(viewer, key, days[0]!.day, last)
+                .pipe(Effect.option);
+              if (Option.isNone(page)) {
+                missing.push(`numbers/${key}  could not finish reading this number’s history`);
+                failed.add(key);
+                return [[], Option.none<string>()] as const;
+              }
               return [
-                values.map((value) => ({
+                page.value.values.map((value) => ({
                   row: { number: key, value },
                   text: `${value.asOf}  ${value.value}  ${value.by.name}${value.source ? " · " + value.source : ""}`,
                 })),
@@ -61,6 +71,7 @@ export const numbersFor = (viewer: PersonIdentity) =>
       );
     }),
   );
+};
 
 export const budgetsFor = (viewer: PersonIdentity) =>
   Stream.unwrap(
@@ -83,7 +94,7 @@ export const linksFor = (viewer: PersonIdentity) =>
       const open = (recordId: KinRecordId) =>
         Work.get([viewer], { orgId, recordId }).pipe(
           Effect.catchIf(
-            (error) => error.reason === "not_found",
+            (error) => ["not_found", "not_allowed", "disabled"].includes(error.reason),
             () => Effect.undefined,
           ),
         );

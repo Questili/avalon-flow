@@ -8,6 +8,10 @@ import {
   KinOrgId,
   KinPersonId,
   KinRecordKey,
+  KinRecordId,
+  kinSpaceStarterEntries,
+  type KinRecordDetail,
+  type KinProjectPage,
   type KinSpaceBlock,
   type KinSpaceView,
 } from "@t3tools/contracts";
@@ -23,6 +27,7 @@ import { connectionAtomRuntime } from "../connection/runtime";
 import { ToastProvider } from "../components/ui/toast";
 import { KinSpacePage } from "./KinSpacePage";
 import { kinClient } from "./kinClient";
+import { kinHookApp } from "./kinHookApp";
 import { makeSpaceTestRegistry, SPACE_TEST_ZOYA } from "./space/space.testkit";
 
 const composedSpace = (space: string, blocks: ReadonlyArray<KinSpaceBlock>): KinSpaceView => ({
@@ -76,7 +81,14 @@ function Routed(props: {
   );
 }
 
-async function renderSpace(space: KinSpaceView, id: string) {
+async function renderSpace(
+  space: KinSpaceView,
+  id: string,
+  extra?: (
+    environmentId: EnvironmentId,
+    orgId: KinOrgId,
+  ) => NonNullable<Parameters<typeof makeSpaceTestRegistry>[0]["extra"]>,
+) {
   const environmentId = EnvironmentId.make(`env-${id}`);
   const orgId = KinOrgId.make(`org-${id}`);
   const registry = makeSpaceTestRegistry({
@@ -85,6 +97,7 @@ async function renderSpace(space: KinSpaceView, id: string) {
     space,
     openPage: "account",
     connectedHost: true,
+    extra: extra?.(environmentId, orgId) ?? [],
   });
   const closed: Array<unknown> = [];
   const screen = await render(
@@ -367,3 +380,186 @@ it("explains which private workflows will pause and that restore does not resume
     await expect.element(dialog).not.toBeInTheDocument();
   }
 });
+
+it("offers only the matching workflow on the opened record", async () => {
+  const key = KinRecordKey.make("T-7");
+  const view = composedSpace("tasks", []);
+  const flow = {
+    id: "follow-up",
+    name: "Schedule follow-up",
+    rev: 2,
+    status: "active",
+    manual: false,
+    summary: "Create a follow-up task.",
+    recordList: "work",
+  } as const;
+  await using space = await renderSpace(
+    {
+      ...view,
+      body: {
+        ...view.body,
+        name: "Studio tasks",
+        pages: [
+          ...view.body.pages,
+          {
+            id: "account",
+            param: "key",
+            blocks: [{ type: "record", id: "task", list: "work", fields: ["title", "state"] }],
+          },
+        ],
+      },
+      lists: [
+        {
+          list: "work",
+          fields: [
+            { name: "title", label: "Title", kind: "text", writes: false },
+            { name: "state", label: "Status", kind: "text", writes: false },
+          ],
+          rows: [],
+          more: 1,
+        },
+      ],
+      opened: [
+        {
+          list: "work",
+          row: {
+            key,
+            rev: 1,
+            values: { title: "Prepare studio tour", state: "Open" },
+            can: { edit: false, remove: false },
+          },
+        },
+      ],
+      processes: [flow, { ...flow, id: "other", recordList: "projects", name: "Review project" }],
+    },
+    "record-workflow",
+  );
+  await space.go({ page: "account", open: key });
+  await expect.element(page.getByText("Prepare studio tour").first()).toBeVisible();
+  expect(page.getByRole("button", { name: "Review project" }).query()).toBeNull();
+  await expect.element(page.getByRole("button", { name: flow.name })).toBeVisible();
+});
+
+it.each(["tasks", "projects"] as const)(
+  "runs a workflow on the built-in %s detail, not its list",
+  async (home) => {
+    const task = home === "tasks";
+    const key = KinRecordKey.make(task ? "W-8" : "P-4");
+    const title = task ? "Book the studio" : "Spring exhibition";
+    const name = task ? "Schedule follow-up" : "Prepare project update";
+    const flow = {
+      id: "follow-up",
+      name,
+      rev: 2,
+      status: "active",
+      manual: false,
+      summary: "Check the next steps.",
+      recordList: task ? "work" : "projects",
+    } as const;
+    const view = {
+      ...composedSpace(home, []),
+      from: "starter" as const,
+      body: {
+        name: task ? "Tasks" : "Projects",
+        version: 1 as const,
+        pages: [{ id: "home", blocks: [kinSpaceStarterEntries(home)] }],
+      },
+      processes: [
+        flow,
+        { ...flow, id: "paused", name: "Send reminder", status: "paused" as const },
+      ],
+    };
+    const time = "2026-12-14T10:00:00.000Z";
+    const owner = { _tag: "person", personId: SPACE_TEST_ZOYA } as const;
+    const base = {
+      recordId: KinRecordId.make("studio"),
+      key,
+      owner,
+      state: "open",
+      sensitive: false,
+      rev: 7,
+      createdAt: time,
+      updatedAt: time,
+      closedAt: null,
+      seq: 1,
+    } as const;
+
+    using shape = vi
+      .spyOn(kinClient.spaceShape, "run")
+      .mockImplementation(() =>
+        Effect.succeed({ ok: true as const, rev: 1, receipt: "Run requested." }),
+      );
+    await using space = await renderSpace(view, "builtin-" + home, (environmentId, orgId) => {
+      const target = { environmentId, input: { orgId, key } };
+      return task
+        ? [
+            Atom.initialValue(
+              kinClient.workItem(target),
+              AsyncResult.success<KinRecordDetail>({
+                ...base,
+                orgId,
+                title,
+                waitingOn: null,
+                category: null,
+                side: "ours",
+                dueAt: null,
+                dueAllDay: false,
+                late: false,
+                confirmed: true,
+                shared: true,
+                working: false,
+                pullRequest: null,
+                notes: "Reserve the room for Friday.",
+                source: { chatId: null, messageId: null },
+                assignedBy: null,
+                assignedAt: null,
+                createdBy: owner,
+                links: [],
+                changes: [],
+              }),
+            ),
+          ]
+        : [
+            Atom.initialValue(
+              kinClient.workProject(target),
+              AsyncResult.success<KinProjectPage>({
+                project: {
+                  ...base,
+                  name: title,
+                  party: null,
+                  targetAt: null,
+                  targetAllDay: true,
+                  open: 0,
+                  late: 0,
+                  health: "on_track",
+                  sensitiveInherited: false,
+                  notes: "",
+                  repos: [],
+                  healthBecause: { targetPassed: false, late: 0, waitingOverAWeek: 0 },
+                },
+                counts: { open: 0, doing: 0, waiting: 0, done: 0, dropped: 0, late: 0 },
+                blocked: [],
+                nextDue: null,
+                pullRequests: [],
+                changedThisWeek: { items: [], total: 0 },
+                seq: 1,
+                asOf: time,
+              }),
+            ),
+          ];
+    });
+    const button = page.getByRole("button", { name, exact: true });
+    expect(button.query()).toBeNull();
+    await space.go({ page: task ? "task" : "project", open: key });
+    await expect.element(page.getByText(title, { exact: true }).first()).toBeVisible();
+    expect(page.getByRole("button", { name: "Send reminder" }).query()).toBeNull();
+    await expect.element(button).toBeVisible();
+    using _online = vi.spyOn(kinHookApp, "kinHostConnected").mockReturnValue(true);
+    await userEvent.click(button);
+    await expect.element(page.getByText(`Started · Workflows → ${name}`)).toBeVisible();
+    expect(shape.mock.calls[0]?.[1].input).toMatchObject({
+      space: home,
+      processAction: { id: flow.id, rev: 2, action: "run", record: { key, rev: 7 } },
+    });
+  },
+);
