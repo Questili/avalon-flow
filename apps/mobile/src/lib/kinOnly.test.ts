@@ -23,3 +23,14 @@ it("builds the Kin-only app when EXPO_PUBLIC_KIN_ONLY is 1, and the full app oth
   expect(await buildPlugins(undefined)).toEqual({ opensFiles: false, androidSharing: true });
   expect(await buildPlugins("0")).toEqual({ opensFiles: false, androidSharing: true });
 });
+
+it("lists only the providers agents may run on in the Kin-only app, and every one otherwise", async () => {
+  const { kinOnlyProviders } = await import("./kinOnlyProviders");
+  const providers = ["codex", "claudeAgent", "grok", "antigravity", "acpRegistry"].map(
+    (driver) => ({ driver }),
+  );
+  const drivers = (list: ReadonlyArray<{ driver: string }>) => list.map(({ driver }) => driver);
+  expect(drivers(kinOnlyProviders(providers, false, true))).toEqual(["claudeAgent"]);
+  expect(drivers(kinOnlyProviders(providers, true, true))).toEqual(["codex", "claudeAgent"]);
+  expect(drivers(kinOnlyProviders(providers, false, false))).toEqual(drivers(providers));
+});

@@ -39,6 +39,7 @@ import { SettingsScreen } from "./components/SettingsScreen";
 import { SettingsSection } from "./components/SettingsSection";
 import { AddClaudeAccount, ClaudeAccount } from "./ClaudeAccounts";
 import { CLAUDE_DRIVER } from "./claude-accounts";
+import { KIN_ONLY, kinOnlyProviders } from "../../lib/kinOnlyProviders";
 import { useSettingsEnvironmentFilter, type SettingsTarget } from "./settings-environment-filter";
 
 export function SettingsProviderAccountsRouteScreen() {
@@ -75,7 +76,10 @@ export function SettingsProviderAccountsRouteScreen() {
               ) : (
                 <EnvironmentProviders
                   environment={environment}
-                  providers={managedProviders(environment, providersByEnvironment)}
+                  providers={kinOnlyProviders(
+                    managedProviders(environment, providersByEnvironment),
+                    environment.serverConfig.settings.kinNonClaudeAgents,
+                  )}
                 />
               )}
             </SettingsSection>
@@ -98,10 +102,8 @@ function EnvironmentProviders({
   const claudeAccounts = providers.filter(
     (provider) => provider.driver === CLAUDE_DRIVER && !canManageProvider(provider),
   );
-  const canAddClaude = isManagedDriverAllowed(
-    environment.serverConfig.managedPolicy,
-    CLAUDE_DRIVER,
-  );
+  const canAddClaude =
+    !KIN_ONLY && isManagedDriverAllowed(environment.serverConfig.managedPolicy, CLAUDE_DRIVER);
   return (
     <>
       {accounts.map((provider, index) => (
