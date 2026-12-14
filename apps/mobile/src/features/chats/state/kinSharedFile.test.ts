@@ -1,6 +1,12 @@
 import { describe, expect, it } from "vite-plus/test";
 
-import { kinSharedFileLanding } from "./kinSharedFile";
+import {
+  kinSharedFileFromSystem,
+  kinSharedFileHold,
+  kinSharedFileLanding,
+  kinSharedFileSystemCopy,
+  kinSharedPayloadLanding,
+} from "./kinSharedFile";
 
 const inbox = "file:///private/var/mobile/Containers/Data/Application/A1/Documents/Inbox";
 
@@ -63,5 +69,102 @@ describe("kinSharedFileLanding", () => {
   it("leaves links that aren't files to the app's own linking", () => {
     expect(kinSharedFileLanding({ uri: "t3code://kin/env/org/chats/c1" })).toBeNull();
     expect(kinSharedFileLanding({ uri: "https://app.t3.codes/threads/a/b" })).toBeNull();
+  });
+});
+
+describe("kinSharedFileFromSystem", () => {
+  const container = "file:///private/var/mobile/Containers/Data/Application/A1";
+  const ios = {
+    os: "ios",
+    inboxes: [`${container}/Documents/Inbox`, `${container}/tmp/com.avalonflow.app-Inbox`],
+  };
+  const android = { os: "android", inboxes: [] };
+
+  it.each([
+    [
+      "Android's content URI",
+      "content://com.android.providers.downloads/document/42",
+      android,
+      true,
+    ],
+    [
+      "an Android file: path",
+      "file:///data/user/0/com.avalonflow.app/files/secrets.db",
+      android,
+      false,
+    ],
+    ["the iOS Inbox copy", `${container}/Documents/Inbox/invoice.pdf`, ios, true],
+    ["the iOS tmp Inbox copy", `${container}/tmp/com.avalonflow.app-Inbox/scan.pdf`, ios, true],
+    ["an iOS path outside the Inbox", `${container}/Documents/drafts.json`, ios, false],
+    ["an iOS Inbox path that climbs out", `${container}/Documents/Inbox/../../x`, ios, false],
+    [
+      "an iOS Inbox path that climbs out, encoded",
+      `${container}/Documents/Inbox/%2E%2E/%2E%2E/x`,
+      ios,
+      false,
+    ],
+    ["a content URI on iOS", "content://media/external/file/42", ios, false],
+  ])("%s", (_name, uri, place, taken) => {
+    expect(kinSharedFileFromSystem(uri, place)).toBe(taken);
+  });
+
+  it("deletes only the system's copy, never a path that climbs out of the Inbox", () => {
+    expect(kinSharedFileSystemCopy(`${container}/Documents/Inbox/invoice.pdf`, ios.inboxes)).toBe(
+      true,
+    );
+    expect(kinSharedFileSystemCopy(`${container}/Documents/Inbox/../../x`, ios.inboxes)).toBe(
+      false,
+    );
+    expect(
+      kinSharedFileSystemCopy(`${container}/Documents/Inbox/%2E%2E/drafts.json`, ios.inboxes),
+    ).toBe(false);
+  });
+});
+
+describe("kinSharedPayloadLanding", () => {
+  it("lands the first file Android's Share handed over", () => {
+    const landing = kinSharedPayloadLanding([
+      { value: "Look at this", shareType: "text" },
+      {
+        value: "content://media/external/file/42",
+        shareType: "file",
+        mimeType: "application/pdf",
+        originalName: "quote.pdf",
+      },
+    ]);
+    expect(landing).toMatchObject({ file: { name: "quote.pdf", mimeType: "application/pdf" } });
+  });
+
+  it.each([
+    ["words", [{ value: "Look at this", shareType: "text" as const }]],
+    ["a link", [{ value: "https://example.com", shareType: "url" as const }]],
+  ])("says the app doesn't take %s", (_name, payloads) => {
+    expect(kinSharedPayloadLanding(payloads)).toBe("notFile");
+  });
+
+  it("has nothing to say when nothing came", () => {
+    expect(kinSharedPayloadLanding([])).toBeNull();
+  });
+});
+
+describe("kinSharedFileHold", () => {
+  const uri = "file:///private/var/mobile/Containers/Data/Application/A1/Documents/Inbox/scan.pdf";
+  const forgot: Array<string> = [];
+  const forget = (one: string) => forgot.push(one);
+
+  it("lets the system's copy go when its screen is left without handing it on", () => {
+    forgot.length = 0;
+    const hold = kinSharedFileHold(uri, forget);
+    hold.leave();
+    hold.leave();
+    expect(forgot).toEqual([uri]);
+  });
+
+  it("leaves it to the screen it was handed to", () => {
+    forgot.length = 0;
+    const hold = kinSharedFileHold(uri, forget);
+    hold.handOn();
+    hold.leave();
+    expect(forgot).toEqual([]);
   });
 });

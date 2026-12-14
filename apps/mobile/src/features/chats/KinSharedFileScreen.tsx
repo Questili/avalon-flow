@@ -7,20 +7,20 @@ import * as Option from "effect/Option";
 import { AsyncResult } from "effect/reactivity";
 import * as Schema from "effect/Schema";
 import { msg, useMessages } from "gt-react-native";
-import { useEffect, useRef, useState } from "react";
+import { useState } from "react";
 
 import { AppText as Text } from "../../components/ui/AppText";
 import { EmptyState } from "../../components/ui/EmptyState";
 import { ListRow } from "../../components/ui/ListRow";
 import { ListSection } from "../../components/ui/ListSection";
-import { appendComposerDraftAttachments } from "../../state/use-composer-drafts";
-import { KinSendToChatSheet } from "./components/KinSendToChatSheet";
+import { KinSendToChatSheet, useKinFileSendMaxBytes } from "./components/KinSendToChatSheet";
 import { KinWorkFrame } from "./components/KinWorkPieces";
-import { forgetKinSharedFile } from "./kinSharedFileInbox";
+import { useKinSharedFileHold } from "./kinSharedFileInbox";
 import { kinClient } from "./state/kinClient";
 import { kinDraftKey } from "./state/kinDraftKey";
-import { kinLocalAttachment } from "./state/kinLocalAttachment";
+import { kinDeviceAttachmentSteps } from "./state/kinDeviceAttachmentSteps";
 import { kinSharedFileLanding } from "./state/kinSharedFile";
+import { kinStageLocalFile } from "./state/kinStageInBox";
 import { kinFiles, useKinFilesChanges } from "./state/useKinFiles";
 
 export const KIN_SHARED_FILE = {
@@ -52,14 +52,7 @@ export function KinSharedFileScreen({ route }: StaticScreenProps<KinSharedFilePa
   const environmentId = Option.getOrNull(decodeEnvironmentId(route.params.environmentId));
   const orgId = Option.getOrNull(decodeOrgId(route.params.orgId));
   const { file, fileName, fileType } = route.params;
-  const handedOn = useRef(false);
-  // oxlint-disable-next-line t3code/no-unreasoned-state-sync -- the system's copy of the shared file goes when this landing closes without handing it to another screen
-  useEffect(
-    () => () => {
-      if (!handedOn.current) void forgetKinSharedFile(file);
-    },
-    [file],
-  );
+  const handedOn = useKinSharedFileHold(file);
   const close = () => navigation.goBack();
   if (environmentId === null || orgId === null)
     return (
@@ -72,7 +65,7 @@ export function KinSharedFileScreen({ route }: StaticScreenProps<KinSharedFilePa
       </KinWorkFrame>
     );
   const handOn = (screen: "KinFileMove" | "KinBillsAdd" | "KinImport", params: object) => {
-    handedOn.current = true;
+    handedOn();
     navigation.dispatch(StackActions.replace(screen, params));
   };
   return (
@@ -109,6 +102,7 @@ function KinSharedFileOffers(props: {
   const base = { environmentId: String(environmentId), orgId: String(orgId) };
   const sharedParams = { file: shared.uri, fileName: shared.name, fileType: shared.mimeType };
   const failed = m(KIN_FILES.uploadFailed);
+  const maxBytes = useKinFileSendMaxBytes(environmentId);
 
   return (
     <KinWorkFrame title={m(KIN_SHARED_FILE.title)} onClose={props.onClose}>
@@ -163,17 +157,20 @@ function KinSharedFileOffers(props: {
           orgId={orgId}
           subject={shared.name}
           onClose={() => setSending(false)}
-          send={async (chat) => {
-            try {
-              const attachment = await kinLocalAttachment(shared, failed);
-              appendComposerDraftAttachments(kinDraftKey(environmentId, orgId, chat.chatId), [
-                attachment,
-              ]);
-              return { _tag: "staged" };
-            } catch (cause) {
-              return { _tag: "refused", message: cause instanceof Error ? cause.message : failed };
-            }
-          }}
+          // A full box is said on the sheet, which stays: nothing left, so the system's copy stays.
+          send={(chat) =>
+            kinStageLocalFile(
+              {
+                file: { ...shared, sizeBytes: null },
+                maxBytes,
+                failed,
+                resolve: m,
+                draftKey: kinDraftKey(environmentId, orgId, chat.chatId),
+                full: m(KIN_FILE_SEND.full),
+              },
+              kinDeviceAttachmentSteps,
+            )
+          }
           // The landing gives way to the chat; leaving it lets the system's copy go.
           onSent={(chatId) =>
             navigation.dispatch(StackActions.replace("KinChat", { ...base, chatId }))

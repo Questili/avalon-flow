@@ -1,30 +1,58 @@
 import { StackActions } from "@react-navigation/native";
 import * as Linking from "expo-linking";
+import { msg } from "gt-react-native";
+import { useEffect, useState } from "react";
 import { Platform } from "react-native";
 
 import * as Dialog from "../../components/ui/Dialog";
+import { m } from "../../i18n/messages";
 import { rootNavigationRef, whenRootNavigationReady } from "../../lib/rootNavigation";
 import { appAtomRegistry } from "../../state/atom-registry";
-import { kinSharedFileLanding, type KinSharedFileLanding } from "./state/kinSharedFile";
+import {
+  kinSharedFileFromSystem,
+  kinSharedFileHold,
+  kinSharedFileLanding,
+  kinSharedFileSystemCopy,
+  kinSharedPayloadLanding,
+  type KinSharedFileLanding,
+} from "./state/kinSharedFile";
 import { kinHostAtom } from "./state/useKinHost";
 
-const KIN_SHARED_FILE_NO_KIN =
-  "Connect this phone to your company's Avalon Flow, then share the file again.";
+const KIN_SHARED_FILE_ALERT = {
+  noKin: msg("Connect this phone to your company's Avalon Flow, then share the file again."),
+  notFile: msg("Avalon Flow takes files, not text or links. Share the file itself."),
+};
 
 /** iOS copies a file opened in Kin into an Inbox (tmp/<bundle>-Inbox, once Documents/Inbox). */
-const isSystemCopy = (uri: string) =>
-  uri.startsWith("file:") && /\/(Documents\/Inbox|tmp\/[^/]+-Inbox)\//.test(uri);
+async function systemInboxes(): Promise<ReadonlyArray<string>> {
+  if (Platform.OS !== "ios") return [];
+  const [{ Paths }, { applicationId }] = await Promise.all([
+    import("expo-file-system"),
+    import("expo-application"),
+  ]);
+  const documents = Paths.document.uri.replace(/\/$/, "");
+  const tmp = documents.replace(/Documents$/, "tmp");
+  return [`${documents}/Inbox`, ...(applicationId ? [`${tmp}/${applicationId}-Inbox`] : [])];
+}
 
 /** Removes the system's copy of a shared file once it is saved, staged, imported or left. */
 export async function forgetKinSharedFile(uri: string): Promise<void> {
-  if (!isSystemCopy(uri)) return;
   try {
+    if (!kinSharedFileSystemCopy(uri, await systemInboxes())) return;
     const { File } = await import("expo-file-system");
     const file = new File(uri);
     if (file.exists) file.delete();
   } catch (cause) {
     console.warn("Removing a file shared into Kin failed", cause);
   }
+}
+
+/** Holds a shared file while a screen has it; the answer marks it handed on to another screen. */
+export function useKinSharedFileHold(uri: string | null): () => void {
+  const [hold] = useState(() => kinSharedFileHold(uri, forgetKinSharedFile));
+  // oxlint-disable-next-line t3code/no-unreasoned-state-sync -- the system's copy of a shared file goes when its screen closes without handing it on
+  useEffect(() => hold.leave, [hold]);
+  return hold.handOn;
 }
 
 /** Copies left by an app closed mid-import, all but the one this launch opens. */
@@ -71,7 +99,7 @@ function land(landing: KinSharedFileLanding): () => void {
       const org =
         host._tag === "host" && host.probe._tag === "ready" ? host.probe.orgs.orgs[0] : undefined;
       if (host._tag !== "host" || org === undefined) {
-        Dialog.alert(KIN_SHARED_FILE_NO_KIN);
+        Dialog.alert(m(KIN_SHARED_FILE_ALERT.noKin));
         void forgetKinSharedFile(landing.file.uri);
         return;
       }
@@ -96,17 +124,11 @@ function land(landing: KinSharedFileLanding): () => void {
 /** Android's SEND arrives as `<scheme>://expo-sharing` with the file in expo-sharing's payloads. */
 async function sharedOnAndroid() {
   const { clearSharedPayloads, getSharedPayloads } = await import("expo-sharing");
-  const payload = getSharedPayloads().find(
-    (one) => one.shareType !== "text" && one.shareType !== "url",
-  );
+  const landing = kinSharedPayloadLanding(getSharedPayloads());
   clearSharedPayloads();
-  return payload === undefined
-    ? null
-    : kinSharedFileLanding({
-        uri: payload.value,
-        name: payload.originalName,
-        mimeType: payload.mimeType,
-      });
+  if (landing !== "notFile") return landing;
+  Dialog.alert(m(KIN_SHARED_FILE_ALERT.notFile));
+  return null;
 }
 
 /** Files shared into Kin from another app: iOS's "Open in Kin", Android's Share and Open with. */
@@ -115,9 +137,12 @@ export function startKinSharedFileInbox(): () => void {
   let stopped = false;
   const take = async (url: string | null) => {
     if (url === null) return;
-    const landing = url.includes("://expo-sharing")
+    const offered = url.includes("://expo-sharing")
       ? await sharedOnAndroid()
       : kinSharedFileLanding({ uri: url });
+    const place = { os: Platform.OS, inboxes: await systemInboxes() };
+    const landing =
+      offered !== null && kinSharedFileFromSystem(offered.file.uri, place) ? offered : null;
     // A reload reads the launch link again; its file is gone once its import ended.
     if (landing === null || stopped || !(await stillThere(landing.file.uri))) return;
     waits.add(land(landing));
