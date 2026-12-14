@@ -2462,13 +2462,19 @@ it.effect(
         SpaceTools.shape(scope, { space, workflow: { action, target: name } }).pipe(
           Effect.map(decodeResult),
         );
-      for (const name of ["Morning reminders", "Evening reminders"]) {
+      for (const [name, start] of [
+        ["Morning reminders", { when: "button" }],
+        ["Evening reminders", { when: "button" }],
+        ["Paycheck", { when: "button" }],
+        ["On date", { when: "date", list: "work", field: "due", days: 0 }],
+        ["On record", { when: "recordButton", list: "work" }],
+      ] as const) {
         yield* SpaceTools.shape(scope, {
           space: "tasks",
           workflow: {
             draft: {
               name,
-              start: { when: "button" },
+              start,
               steps: [{ action: "createTask", with: { title: "Check receipts" } }],
             },
           },
@@ -2482,7 +2488,9 @@ it.effect(
           processAction: { id: flow.id, rev: 1, action: "activate", requestId: flow.id },
         });
       }
-      const choices = yield* Effect.flip(change("pause", "reminders"));
+      for (const name of ["On date", "On record"]) yield* Effect.flip(change("runNow", name));
+      yield* Effect.flip(change("pause", "check"));
+      const choices = yield* Effect.flip(change("pause", "remind"));
       assert.include(choices.message, "Morning reminders");
       assert.include(choices.message, "Evening reminders");
       assert.isEmpty(yield* sql`SELECT 1 FROM kin_space_processes WHERE status!='active'`);

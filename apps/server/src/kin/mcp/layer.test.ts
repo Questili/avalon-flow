@@ -1426,6 +1426,13 @@ it.effect.each(["enabled", "disabled", "run-now"] as const)(
               }>;
             }),
           );
+        for (const query of ["pause", "resume", "stop", "run now"]) {
+          assert.include(
+            (yield* search(query)).map((tool) => tool.name),
+            "kin_schedule_control",
+            query,
+          );
+        }
         const discoverable = (name: string) =>
           search(name).pipe(Effect.map((tools) => tools.some((tool) => tool.name === name)));
         const readIndex = leadCatalog(threadId).pipe(Effect.provideService(Kin.KinServer, kin));

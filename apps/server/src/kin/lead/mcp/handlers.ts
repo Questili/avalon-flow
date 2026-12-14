@@ -1,3 +1,5 @@
+import { outsideRead } from "../OutsideContent.ts";
+import { CodingAgentCall } from "../../work/keyCall.ts";
 import * as SqlClient from "effect/sql/SqlClient";
 import type { McpInvocationScope } from "../../../mcp/McpInvocationContext.ts";
 import { ownTypedTurn } from "../awaySet.ts";
@@ -80,7 +82,7 @@ export const controlSchedule = Effect.fn("KinLeadToolkit.controlSchedule")(funct
       const lead = yield* resolveLead(scope);
       yield* admitted(lead, "kin_schedule_control", input);
       const typed = yield* ownTypedTurn(lead);
-      if (!typed)
+      if (!typed || (yield* CodingAgentCall) !== undefined || (yield* outsideRead(lead)))
         return yield* new KinChatError({
           reason: "not_allowed",
           message: "Ask me in your own chat to change a schedule.",
@@ -101,6 +103,17 @@ export const controlSchedule = Effect.fn("KinLeadToolkit.controlSchedule")(funct
         });
       } else {
         yield* service[action](person, { orgId, id: item.id });
+      }
+      if (action === "pause" && item.paused) {
+        const hint = item.checkIn || item.canResume ? " Say “start it again” in chat." : "";
+        return {
+          receipt: `“${item.name}” is already paused in ${item.checkIn ? "Check-ins" : "Scheduled"}.${hint}`,
+        };
+      }
+      if (action === "resume" && !item.paused) return { receipt: `“${item.name}” is already on.` };
+      if (action === "runNow" && (item.waiting || item.runState)) {
+        const state = item.runState === "running" ? "running" : item.waiting ? "waiting" : "queued";
+        return { receipt: `“${item.name}” is already ${state}.` };
       }
       return {
         receipt: workReceipt(

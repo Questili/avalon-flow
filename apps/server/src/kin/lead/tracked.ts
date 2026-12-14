@@ -104,11 +104,12 @@ export const tracked = Effect.fn("KinTracked.tracked")(function* (
     UNION ALL
     SELECT 'scheduled', s.title, NULL, COALESCE(w.chat_id, s.chat_id), s.agent_id, 3, s.updated_at,
       NULL, NULL, 0, NULL, NULL, (SELECT m.seq FROM kin_messages m WHERE m.org_id = w.org_id AND m.message_id = w.message_id), s.schedule_id, json_extract(w.state_json, '$.askedBy'), json_extract(w.state_json, '$.every'),
-      1, s.owner_time_json, NOT s.configured_on
+      1, s.owner_time_json, NOT s.configured_on OR x.paused_at IS NOT NULL
     FROM (${scheduleState(sql)}) s
+    LEFT JOIN kin_scheduled_control x ON x.org_id=s.org_id AND x.id='native:' || s.schedule_id
     LEFT JOIN kin_widgets w ON w.org_id = s.org_id
       AND w.widget_id = 'scheduled:' || s.org_id || ':' || s.schedule_id
-    WHERE s.org_id = ${orgId} AND (s.live OR
+    WHERE s.org_id = ${orgId} AND x.deleted_at IS NULL AND (${includePaused} OR x.paused_at IS NULL) AND (s.live OR
       (${includePaused} AND NOT s.configured_on AND s.has_native_task AND s.deleted_at IS NULL AND s.lead_active AND NOT s.setup_missing))
       AND ${alarmChatId === undefined}
     ORDER BY rank, at, title`.pipe(

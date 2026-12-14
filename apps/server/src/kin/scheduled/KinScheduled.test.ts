@@ -1,3 +1,4 @@
+import { CodingAgentCall } from "../work/keyCall.ts";
 import { pausedInDirect } from "../lead/tracked.ts";
 import * as ToolkitHandlers from "../lead/mcp/handlers.ts";
 import { withWorkLimitsForTest } from "../agentWorkLimits.testkit.ts";
@@ -330,6 +331,10 @@ it.effect("shows a running Settings check-in to company owners", () =>
         runState: "running",
       },
     );
+    const request = CheckIns.act([owner], { orgId, scheduleId, action: "run_now" }).pipe(
+      Effect.provide(scheduleIdentity(KinAgentId.make("lead-a"), ThreadId.make("settings"))),
+    );
+    assert.include((yield* Effect.flip(request)).message, "already running");
     const detail = yield* service.get(coOwner, key(id));
     assert.deepInclude(detail.item, {
       runState: "running",
@@ -340,6 +345,8 @@ it.effect("shows a running Settings check-in to company owners", () =>
     assert.isFalse(detail.item.can.pause);
     assert.isFalse(detail.item.can.runNow);
     assert.strictEqual((yield* service.get(member, key(id)).pipe(Effect.flip)).reason, "not_found");
+    yield* sql`UPDATE kin_events SET state = 'queued' WHERE event_id = 'studio-pulse'`;
+    assert.include((yield* Effect.flip(request)).message, "already queued");
     yield* sql`UPDATE kin_events SET state = 'done' WHERE event_id = 'studio-pulse'`;
     assert.isUndefined((yield* service.get(owner, key(id))).item.runState);
   }).pipe(Effect.provide(layer)),
@@ -1144,6 +1151,12 @@ it.effect.each([
         assert.isNotNull(next);
         yield* Effect.flip(control("pause", nativeId));
         assert.isNull((yield* service.get(owner, key(nativeId))).item.pause);
+        yield* service.pause(owner, key(scheduleId));
+        const held = yield* control("pause", schedule.itemId);
+        assert.include(held.receipt, "already paused");
+        assert.notInclude(held.receipt, "start it again");
+        yield* Effect.flip(control("resume", schedule.itemId));
+        yield* service.resume(owner, key(scheduleId));
         const paused = yield* control("pause", schedule.itemId);
         assert.include(paused.receipt, "Scheduled");
         assert.include(paused.receipt, "start it again");
@@ -2090,27 +2103,54 @@ it.effect(
           },
           { action, target },
         ).pipe(Effect.provide(scheduleIdentity(agentId, threadId)));
+      const reject = act("pause", nativeId);
+      yield* sql`UPDATE kin_chats SET kind='team_group',direct_key=NULL WHERE chat_id=${chatId}`;
+      yield* Effect.flip(reject);
+      yield* sql`UPDATE kin_chats SET kind='direct',direct_key='owner-a:lead-a' WHERE chat_id=${chatId}`;
+      yield* sql`UPDATE kin_events SET tag='pulse' WHERE event_id='ask'`;
+      yield* Effect.flip(reject);
+      yield* sql`UPDATE kin_events SET tag='chat.message' WHERE event_id='ask'`;
+      yield* sql`INSERT INTO kin_wakeup_outside_reads(org_id,wakeup_id,read_at,source) VALUES(${orgId},'control',0,'mail')`;
+      yield* Effect.flip(reject);
+      yield* sql`DELETE FROM kin_wakeup_outside_reads WHERE wakeup_id='control'`;
+      yield* Effect.flip(reject.pipe(Effect.provideService(CodingAgentCall, "agent-key")));
+      assert.isNull((yield* service.get(owner, key(nativeId))).item.pause);
       const ambiguous = yield* Effect.flip(act("pause", "daily"));
       assert.include(ambiguous.message, "Daily note");
       assert.include(ambiguous.message, "Daily brief");
       assert.isNull((yield* service.get(owner, key(nativeId))).item.pause);
       yield* Effect.flip(act("pause", "unknown"));
+      yield* Effect.flip(act("pause", "aily"));
+      yield* Effect.flip(act("pause", "Dailx"));
+      assert.include((yield* act("resume", nativeId)).receipt, "already on");
       const before = (yield* service.get(owner, key(nativeId))).item.nextAt;
       assert.isNotNull(before);
       assert.include((yield* act("pause", "Daily note")).receipt, "start it again");
       assert.isNull((yield* service.get(owner, key(nativeId))).item.nextAt);
       assert.isNotNull((yield* service.get(owner, key(nativeId))).item.pause);
+      assert.include((yield* act("pause", nativeId)).receipt, "already paused");
       yield* Effect.flip(act("runNow", nativeId));
       yield* act("resume", nativeId);
       assert.strictEqual((yield* service.get(owner, key(nativeId))).item.nextAt, before);
+      yield* sql`UPDATE kin_scheduled_control SET waiting_until=${at + 10000},waiting_fire='held' WHERE id=${nativeId}`;
+      assert.include((yield* act("runNow", nativeId)).receipt, "already waiting");
+      yield* sql`UPDATE kin_scheduled_control SET waiting_until=NULL,waiting_fire=NULL WHERE id=${nativeId}`;
       yield* act("runNow", nativeId);
       assert.strictEqual((yield* service.get(owner, key(nativeId))).item.runState, "starting");
+      assert.include((yield* act("runNow", nativeId)).receipt, "already queued");
+      yield* (yield* makeNativeTap())(orgId);
+      yield* (yield* Handler.KinHandler).drainNative(orgId);
+      assert.include((yield* act("runNow", nativeId)).receipt, "already running");
       yield* act("pause", "Daily brief");
+      assert.include((yield* act("pause", scheduleId)).receipt, "already paused");
+      assert.include((yield* Effect.flip(act("runNow", scheduleId))).message, "paused");
       assert.isNotNull(
         (yield* service.get(owner, key(scheduledId("native", scheduleId)))).item.pause,
       );
       yield* act("resume", scheduleId);
+      assert.include((yield* act("resume", scheduleId)).receipt, "already on");
       yield* act("runNow", scheduleId);
+      assert.include((yield* Effect.flip(act("runNow", scheduleId))).message, "already queued");
       assert.lengthOf(
         yield* sql`SELECT 1 FROM kin_schedules WHERE schedule_id=${scheduleId} AND pending_enabled=1 AND run_now_at IS NOT NULL`,
         1,

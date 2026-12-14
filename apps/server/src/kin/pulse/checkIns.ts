@@ -1,3 +1,5 @@
+import { paused } from "../scheduled/controls.ts";
+import { scheduleRows, scheduledId } from "../scheduled/rows.ts";
 import { isSealed } from "../replay/sealed.ts";
 import {
   KinAgentId,
@@ -161,8 +163,29 @@ export const act = Effect.fn("KinCheckIns.act")(function* (
   const where = sql`org_id = ${input.orgId} AND task_id = ${row.taskId} AND deleted_at IS NULL`;
   switch (input.action) {
     case "run_now":
-      yield* sql`UPDATE kin_schedules SET run_now_at = ${now}
-        WHERE ${where} AND run_now_at IS NULL`;
+      yield* sql.withTransaction(
+        Effect.gen(function* () {
+          const [current] = yield* scheduleRows(sql, input.orgId, {
+            id: scheduledId("native", input.scheduleId),
+            includeCheckIns: true,
+          });
+          if (!current) return yield* invalid("That check-in is no longer available.");
+          if (paused(current))
+            return yield* invalid(
+              "This check-in is paused, so turn it on in Check-ins before running it.",
+            );
+          if (current.runState === "running")
+            return yield* invalid("This check-in is already running.");
+          if (
+            current.runState ||
+            current.waitingUntil !== null ||
+            (yield* nativeTapPending(sql, row))
+          )
+            return yield* invalid("This check-in is already queued.");
+          yield* sql`UPDATE kin_schedules SET run_now_at = ${now}
+          WHERE ${where} AND run_now_at IS NULL`;
+        }),
+      );
       break;
     case "turn_off":
     case "turn_on":

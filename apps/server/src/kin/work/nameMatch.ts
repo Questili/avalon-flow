@@ -48,6 +48,7 @@ export type NameMatch<T> =
 export const matchName = <T extends { readonly key?: string | null; readonly name: string }>(
   typed: string,
   candidates: ReadonlyArray<T>,
+  mode: "fuzzy" | "wordPrefix" = "fuzzy",
 ): NameMatch<T> => {
   const wanted = fold(typed);
   const byKey = candidates.filter(
@@ -58,6 +59,15 @@ export const matchName = <T extends { readonly key?: string | null; readonly nam
   const exact = candidates.filter((one) => one.name.trim() === typed.trim());
   if (exact.length === 1) return { _tag: "found", item: exact[0]! };
   const folded = candidates.map((one) => ({ one, name: fold(one.name) }));
+  if (mode === "wordPrefix") {
+    const matches = folded
+      .filter(({ name }) => name.startsWith(wanted) || name.includes(" " + wanted))
+      .map(({ one }) => one);
+    if (!matches.length) return { _tag: "none", nearest: [] };
+    return matches.length === 1
+      ? { _tag: "found", item: matches[0]! }
+      : { _tag: "ambiguous", items: matches };
+  }
   const same = folded.filter(({ name }) => name === wanted);
   const starts = folded.filter(({ name }) => name !== wanted && name.startsWith(wanted));
   const pool = [...same, ...starts];

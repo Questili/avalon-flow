@@ -145,6 +145,10 @@ export class KinScheduled extends Context.Service<
         name: string;
         by: string;
         checkIn: boolean;
+        paused: boolean;
+        canResume: boolean;
+        waiting: boolean;
+        runState: SourceRow["runState"];
       }>,
       KinChatError
     >;
@@ -216,6 +220,10 @@ const make = Effect.gen(function* () {
         name: row.title,
         by: row.ownerName,
         checkIn: row.checkIn === 1,
+        paused: paused(row),
+        canResume: canResume(viewer, row),
+        waiting: row.waitingUntil !== null,
+        runState: row.runState,
       }));
   }, Effect.catch(asChatError));
 
