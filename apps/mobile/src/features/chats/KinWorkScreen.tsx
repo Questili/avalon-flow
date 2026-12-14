@@ -43,6 +43,7 @@ import { KinLoading } from "./components/KinScreenState";
 import { KinMoneyHeroSkeleton, KinWorkRowSkeletons } from "./components/KinSkeletons";
 import { KinPushedSpace, KinSpaceTab } from "./KinSpacesScreen";
 import { kinHomeOpensSpace } from "./kinHomeTabs";
+import { useKinBarSpaceTitle } from "./state/useKinBar";
 import { useKinSpaceDirectory } from "./state/useKinSpaces";
 import { KinMissingLink, KinWorkMessage } from "./components/KinWorkPieces";
 import {
@@ -257,9 +258,10 @@ function WorkLink({ target, params }: { target: KinWorkTarget; params: KinWorkPa
     (deals
       ? kinHomeOpensSpace("prospects", spaces)
       : kinHomeOpensSpace("clients", spaces) || kinHomeOpensSpace("projects", spaces));
+  const linkTitle = useKinBarSpaceTitle(target, kind ?? "");
   if (kind && (spaces === null || waitingForCrm))
     return (
-      <KinWorkMessage title={KIN_WORK_TITLE}>
+      <KinWorkMessage title={linkTitle ?? KIN_WORK_TITLE}>
         <KinWorkRowSkeletons />
       </KinWorkMessage>
     );

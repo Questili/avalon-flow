@@ -69,6 +69,7 @@ import { EmptyState } from "../../components/ui/EmptyState";
 import { ScreenContent } from "../../components/ui/ScreenContent";
 import { KinSegmentedControl } from "./components/KinSegmentedControl";
 import { cn } from "../../lib/cn";
+import { kinHostNowMs } from "@t3tools/client-runtime/kin/kinNow";
 import { useNowMinuteMs } from "../../lib/clock";
 import { NativeScrollView } from "../../native/NativeScrollViewMarker";
 import { appAtomRegistry } from "../../state/atom-registry";
@@ -1132,7 +1133,7 @@ function ClientsView(
   const openRecord = useKinWorkLink();
   const { environmentId, orgId } = props;
   const scope = useKinViewerScope(environmentId);
-  const now = new Date(useNowMinuteMs());
+  const now = new Date(kinHostNowMs(useNowMinuteMs(), props.live.summary));
   const counts = { mine: clientsCount(props.mine), everyone: clientsCount(props.everyone) };
   // A Mine that can't be read opens nothing of its own: the list opens on Everyone.
   const opens =
@@ -1271,7 +1272,7 @@ function ProjectsView(props: ProjectsViewProps) {
   const { environmentId, orgId } = props;
   const add = useKinProjectsAdd(props);
   const scope = useKinViewerScope(environmentId);
-  const now = new Date(useNowMinuteMs());
+  const now = new Date(kinHostNowMs(useNowMinuteMs(), props.live.summary));
   const { filter } = state;
   useKinSpacePageQuery(props.inline, filter.text, (text) =>
     list.setFilter({ ...list.getState().filter, text }),

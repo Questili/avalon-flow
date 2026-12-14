@@ -564,6 +564,7 @@ export function ClientsHome({
         {dialog !== "search" ? null : (
           <KinSearchDialog
             {...target}
+            initialText={kit.listTools?.query ?? ""}
             onClose={() => setDialog(null)}
             onOpen={(hit) => {
               setDialog(null);

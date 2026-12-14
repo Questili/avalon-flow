@@ -237,6 +237,7 @@ function ClientsList(props: ClientsListProps & { readonly prospectsElsewhere: bo
     }
     list.setFilter(next);
   };
+  const reset = (text: string) => setFilter({ ...KIN_CLIENTS_DEFAULT_FILTER, text });
   const marketing = useKinMarketing(props);
   const { filter } = state;
   useSpaceWorkQuery(props.spaceTools, list, filter.text);
@@ -299,7 +300,12 @@ function ClientsList(props: ClientsListProps & { readonly prospectsElsewhere: bo
               readAt={state.readAt}
             />
           ) : null}
-          <SpaceWorkTools tools={props.spaceTools} title={KIN_CLIENTS.title}>
+          <SpaceWorkTools
+            tools={props.spaceTools}
+            title={KIN_CLIENTS.title}
+            narrowed={chip === "" ? null : chip}
+            onReset={reset}
+          >
             <div className="flex flex-col gap-2 sm:flex-row sm:items-center">
               {props.spaceTools ? null : (
                 <div className="min-w-0 flex-1">
@@ -318,7 +324,7 @@ function ClientsList(props: ClientsListProps & { readonly prospectsElsewhere: bo
               )}
               <KinFilter
                 chip={chip === "" ? null : chip}
-                onClear={() => setFilter({ ...KIN_CLIENTS_DEFAULT_FILTER, text: filter.text })}
+                onClear={() => reset(filter.text)}
                 groups={[
                   {
                     label: KIN_CLIENTS.show,
@@ -628,7 +634,17 @@ export function KinWorkProjectsTab(
           {listShown === "rows" && (props.stale || state.stale) ? (
             <KinWorkStaleLine environmentId={props.environmentId} onRetry={list.refresh} />
           ) : null}
-          <SpaceWorkTools tools={props.spaceTools} title={KIN_PROJECTS.title}>
+          <SpaceWorkTools
+            tools={props.spaceTools}
+            title={KIN_PROJECTS.title}
+            narrowed={
+              filter.view === KIN_PROJECTS_DEFAULT_FILTER.view ? null : kinProjectsChip(filter)
+            }
+            // The client the page opened the projects for stays.
+            onReset={(text) =>
+              list.setFilter({ ...filter, view: KIN_PROJECTS_DEFAULT_FILTER.view, text })
+            }
+          >
             <div className="flex flex-col gap-2 sm:flex-row sm:items-center">
               {props.spaceTools ? null : (
                 <div className="min-w-0 flex-1">

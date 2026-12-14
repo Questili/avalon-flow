@@ -55,6 +55,7 @@ import {
   KIN_WORK_DEFAULT_FILTER,
   kinWorkOverview,
   kinWorkRow,
+  kinWorkSameFilter,
   kinWorkShown,
   type KinTaskGroupBy,
   type KinWorkFilter,
@@ -83,6 +84,7 @@ import {
 import {
   KIN_WORK_HOME,
   kinWorkFilterCleared,
+  kinWorkFilterLabel,
   kinWorkOwnerSelected,
 } from "@t3tools/client-runtime/kin/kinWorkHome";
 import {
@@ -287,6 +289,15 @@ export function KinWorkTaskList(
     if (next.groupBy !== undefined && next.groupBy !== filter.groupBy) saveGroupBy(next.groupBy);
     list.setFilter(next);
   };
+  // Back where the page opened the list, its client or project kept, in the same grouping.
+  const restarted = (text: string): KinWorkFilter => ({
+    ...initial,
+    text,
+    ...(filter.groupBy === undefined ? {} : { groupBy: filter.groupBy }),
+  });
+  const narrowed = kinWorkSameFilter(restarted(filter.text), filter)
+    ? null
+    : kinWorkFilterLabel(filter, names);
   // The host counts each task under its holder; the reader's own row counts what they are on too.
   const overview = kinWorkOverview(
     live.summary,
@@ -425,7 +436,12 @@ export function KinWorkTaskList(
                 readAt={listState.readAt}
               />
             ) : null}
-            <SpaceWorkTools tools={props.spaceTools} title={named(KIN_WORK_HOME.places.tasks)}>
+            <SpaceWorkTools
+              tools={props.spaceTools}
+              title={named(KIN_WORK_HOME.places.tasks)}
+              narrowed={narrowed}
+              onReset={(text) => setFilter(restarted(text))}
+            >
               <KinWorkFilters
                 pageSearch={!!props.spaceTools}
                 overview={overview}
@@ -545,7 +561,10 @@ export function KinWorkTaskList(
                 </Button>
               </div>
             )}
-            {!searching || props.onSearchAll === undefined ? null : (
+            {!searching ||
+            props.onSearchAll === undefined ||
+            props.inline === true ||
+            props.spaceTools ? null : (
               <div className="mx-auto flex w-full max-w-5xl flex-col items-start gap-1 px-6 py-3">
                 <Button
                   size="sm"

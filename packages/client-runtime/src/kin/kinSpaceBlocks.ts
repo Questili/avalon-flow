@@ -1,6 +1,7 @@
 import {
   KIN_SPACE_LAYOUTS,
   kinSpaceFits,
+  kinSpaceHomeDefaults,
   kinSpaceLayoutsFor,
   type KinSpaceBlock,
   type KinSpaceBody,
@@ -84,9 +85,32 @@ export function kinSpacePageControls(
     single,
     mine,
     figures,
+    slots,
     dealFilters,
     nativeSearch,
     search: dealFilters ? undefined : (lists[0]?.source.list ?? nativeSearch),
+  };
+}
+
+export type KinSpaceForm = "new" | "invoice" | "expense";
+
+/** A link can ask for a form or a narrowed list that the composed layout no longer includes. */
+export function kinComposedIntent(
+  view: Pick<KinSpaceView, "space" | "body">,
+  slots: ReturnType<typeof kinSpacePageControls>["slots"],
+  asked?: KinSpaceForm,
+) {
+  if (!view.body.composed) return null;
+  const domain = kinSpaceHomeDefaults(view.space, view.body).kind;
+  const fits = asked === "new" ? domain === "tasks" : domain === "money";
+  return {
+    form: asked !== undefined && fits ? asked : null,
+    narrows:
+      domain === "tasks" && !slots.has("taskQueue")
+        ? ("tasks" as const)
+        : domain === "projects" && !slots.has("projectList")
+          ? ("projects" as const)
+          : null,
   };
 }
 

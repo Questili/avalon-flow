@@ -26,6 +26,7 @@ import {
   kinSpaceBlockTitle,
 } from "@t3tools/client-runtime/kin/kinSpace";
 import {
+  kinComposedIntent,
   kinSpaceCompactFigures,
   kinSpacePageControls,
 } from "@t3tools/client-runtime/kin/kinSpaceBlocks";
@@ -605,6 +606,18 @@ function ReadySpace({
         }
       />
     ) : null;
+  const missingList = !openKey && narrowed ? kinComposedIntent(view, plan.slots)?.narrows : null;
+  if (missingList && (missingList === "tasks" || filter?.party)) {
+    return (
+      <KinSpaceWorkHome
+        kit={kit}
+        kind={missingList}
+        {...filter}
+        title={title}
+        onRefresh={refresh}
+      />
+    );
+  }
   const work = layout.kind;
   if (!openKey && work && work !== "money") {
     const hideList = !layout.work && !narrowed;

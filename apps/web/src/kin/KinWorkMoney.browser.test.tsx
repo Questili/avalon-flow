@@ -781,6 +781,9 @@ describe("bank controls in a composed Space", () => {
     await expect.element(page.getByRole("menuitem", { name: "Exchange rates" })).toBeVisible();
     expect(page.getByRole("menuitem").elements()).toHaveLength(1);
     await userEvent.keyboard("{Escape}");
+    await expect
+      .element(page.getByRole("menuitem", { name: "Exchange rates" }))
+      .not.toBeInTheDocument();
     await userEvent.click(page.getByRole("button", { name: "Connect alerts" }));
     expect(screen.router?.history.location.search).toContain("at=kin-bank-senders");
   });

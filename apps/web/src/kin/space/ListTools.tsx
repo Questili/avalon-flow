@@ -6,7 +6,7 @@ import type { KinSpaceLayout, KinSpaceListBlock, KinSpaceWhere } from "@t3tools/
 import { useGT } from "gt-react";
 import { useEffect, useRef } from "react";
 
-import { ChevronDownIcon } from "lucide-react";
+import { ChevronDownIcon, XIcon } from "lucide-react";
 import { Button } from "../../components/ui/button";
 import {
   Menu,
@@ -205,7 +205,9 @@ function FocusTools(props: {
 export function SpacePageSearch({
   focus,
   list,
+  searchHost,
 }: {
+  searchHost: (host: HTMLDivElement | null) => void;
   focus: SpaceFocus;
   list: KinSpaceListBlock["source"]["list"];
 }) {
@@ -218,21 +220,37 @@ export function SpacePageSearch({
   const text = focus.typed?.query ?? "";
   return (
     <div data-kin-list-search="" className="mx-auto w-full max-w-5xl px-3 pt-3 sm:px-6 lg:px-8">
-      <Input
-        ref={field}
-        type="search"
-        size="sm"
-        aria-label={gt`Search`}
-        placeholder={gt`Search`}
-        value={text}
-        onChange={(e) => focus.search(list, e.currentTarget.value)}
-        onKeyDown={(event) => {
-          if (event.key !== "Escape") return;
-          event.preventDefault();
-          if (text !== "") focus.search(list, "");
-          else focus.toggleSearch();
-        }}
-      />
+      <div className="flex items-center gap-1">
+        <Input
+          ref={field}
+          type="search"
+          size="sm"
+          aria-label={gt`Search`}
+          placeholder={gt`Search`}
+          value={text}
+          onChange={(e) => focus.search(list, e.currentTarget.value)}
+          onKeyDown={(event) => {
+            if (event.key !== "Escape") return;
+            event.preventDefault();
+            if (text !== "") focus.search(list, "");
+            else focus.toggleSearch();
+          }}
+        />
+        {text ? (
+          <Button
+            size="icon-sm"
+            variant="ghost"
+            aria-label={gt`Clear`}
+            onClick={() => {
+              focus.search(list, "");
+              field.current?.focus();
+            }}
+          >
+            <XIcon />
+          </Button>
+        ) : null}
+      </div>
+      <div ref={searchHost} className="mt-1 flex min-w-0 empty:hidden" />
     </div>
   );
 }

@@ -449,7 +449,7 @@ export function WorkHome(props: {
         {dialog !== "search" ? null : (
           <KinSearchDialog
             {...target}
-            initialText={searchFrom}
+            initialText={kit.listTools?.query || searchFrom}
             onClose={() => {
               setSearchFrom("");
               setDialog(null);

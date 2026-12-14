@@ -53,6 +53,7 @@ import { ListRowLayout } from "../../components/ui/ListRowLayout";
 import { ListSection } from "../../components/ui/ListSection";
 import type { ScreenScrollView } from "../../components/ui/ScreenScrollView";
 import { Sheet } from "../../components/ui/Sheet";
+import { kinHostNowMs } from "@t3tools/client-runtime/kin/kinNow";
 import { useNowMinuteMs } from "../../lib/clock";
 import { tryOpenExternalUrl } from "../../lib/openExternalUrl";
 import { useAtomCommand } from "../../state/use-atom-command";
@@ -262,7 +263,7 @@ function KinProjectBody(
   const canNote = useAtomValue(kinClient.workProjectNote.permissionAtom(environmentId));
   const dealsOn = useKinSectionOn(environmentId, "deals");
   const update = useAtomCommand(kinClient.workProjectUpdate, { reportFailure: false });
-  const now = new Date(useNowMinuteMs());
+  const now = new Date(kinHostNowMs(useNowMinuteMs(), props.live.summary));
   const [problem, setProblem] = useState<KinWorkFormProblem | null>(null);
   const [busy, setBusy] = useState(false);
   const [pinning, setPinning] = useState(false);

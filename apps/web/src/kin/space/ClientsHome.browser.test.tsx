@@ -648,7 +648,7 @@ describe("ClientsHome", () => {
     expect(pages.element().scrollWidth).toBeLessThanOrEqual(pages.element().clientWidth);
   });
 
-  it("in a team Space, the header carries Search, Export and the adds once, beside a Team label", async () => {
+  it("in a team Space, the header carries Search, Export and the adds once, beside a Team label, and a phone marks and clears the list's own Filter", async () => {
     const environmentId = EnvironmentId.make("env-clients-header");
     const orgId = KinOrgId.make("org-clients-header");
     const space: KinSpaceView = {
@@ -681,7 +681,7 @@ describe("ClientsHome", () => {
       people: [],
       lists: [],
     };
-    using _clients = vi
+    using clients = vi
       .spyOn(kinClient.workClients, "run")
       .mockImplementation(() =>
         Effect.succeed({ parties: [], total: 0, nextCursor: null, seq: 1, asOf: "2026-12-13" }),
@@ -689,6 +689,10 @@ describe("ClientsHome", () => {
     using _history = vi
       .spyOn(kinClient.workHistory, "run")
       .mockImplementation(() => Effect.succeed({ items: [], nextCursor: null, seq: 1 }));
+    using _forget = {
+      [Symbol.dispose]: () =>
+        appAtomRegistry.set(kinClientsChosenAtom(kinClientsChosenKey(environmentId, zoya)), null),
+    };
     await page.viewport(1280, 800);
     await LazyClientsHome.load();
     const registry = makeRegistry({ environmentId, orgId, space });
@@ -742,11 +746,48 @@ describe("ClientsHome", () => {
     await expect.element(page.getByRole("searchbox")).not.toBeInTheDocument();
     await userEvent.click(header.getByRole("button", { name: "Search", exact: true }));
     await expect.element(page.getByRole("searchbox")).toHaveFocus();
+    await expect.element(page.getByRole("button", { name: "Search your work" })).toBeVisible();
     await userEvent.keyboard("{Escape}");
     await userEvent.click(header.getByRole("button", { name: "Filter and view" }));
     const tools = page.getByRole("dialog");
-    await expect.element(tools.getByRole("button", { name: "Search your work" })).toBeVisible();
+    await expect
+      .element(tools.getByRole("button", { name: "Search your work" }))
+      .not.toBeInTheDocument();
     await expect.element(tools.getByRole("button", { name: "Filter", exact: true })).toBeVisible();
+    // The list's own Filter sits in the closed popup: the header marks it and one Clear takes it off.
+    const filterAndView = header.getByRole("button", { name: "Filter and view" });
+    const reads = () =>
+      clients.mock.calls.map(([, call]) => (call as { input: KinPartiesInput }).input);
+    await userEvent.click(tools.getByRole("button", { name: "Filter", exact: true }));
+    await userEvent.click(page.getByRole("menuitemradio", { name: "Vendors" }));
+    await vi.waitFor(() => expect(reads().at(-1)).toMatchObject({ kind: "vendor" }));
+    await userEvent.keyboard("{Escape}");
+    await expect.element(page.getByRole("dialog")).not.toBeInTheDocument();
+    await expect.element(filterAndView).toHaveAttribute("aria-pressed", "true");
+    await expect.element(screen.getByText("Vendors", { exact: true })).toBeVisible();
+    const before = reads().length;
+    await userEvent.click(page.getByRole("button", { name: "Clear", exact: true }));
+    await expect.element(filterAndView).toHaveAttribute("aria-pressed", "false");
+    await expect.element(screen.getByText("Vendors", { exact: true })).not.toBeInTheDocument();
+    await vi.waitFor(() => expect(reads()).toHaveLength(before + 1));
+    expect(reads().at(-1)).not.toHaveProperty("kind");
+    // Picked again, the popup's own Clear takes it off too.
+    await userEvent.click(filterAndView);
+    await userEvent.click(
+      page.getByRole("dialog").getByRole("button", { name: "Filter", exact: true }),
+    );
+    await userEvent.click(page.getByRole("menuitemradio", { name: "Vendors" }));
+    await vi.waitFor(() => expect(reads().at(-1)).toMatchObject({ kind: "vendor" }));
+    await userEvent.keyboard("{Escape}");
+    await expect.element(page.getByRole("dialog")).not.toBeInTheDocument();
+    await expect.element(filterAndView).toHaveAttribute("aria-pressed", "true");
+    await userEvent.click(filterAndView);
+    await userEvent.click(
+      page.getByRole("dialog").getByRole("button", { name: "Clear", exact: true }),
+    );
+    await vi.waitFor(() => expect(reads().at(-1)).not.toHaveProperty("kind"));
+    await expect.element(filterAndView).toHaveAttribute("aria-pressed", "false");
+    expect(page.getByRole("button", { name: "Clear", exact: true }).elements()).toHaveLength(0);
     await userEvent.keyboard("{Escape}");
     await page.viewport(1280, 800);
     await inHeader("Search your work");

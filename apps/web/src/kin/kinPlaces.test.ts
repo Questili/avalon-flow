@@ -1,4 +1,15 @@
-import { KinAgentId, KinBillBatchId, KinListId, KinRecordKey } from "@t3tools/contracts";
+import {
+  KinAgentId,
+  KinBillBatchId,
+  KinListId,
+  KinRecordKey,
+  type KinSpaceBlock,
+  type KinSpaceBody,
+} from "@t3tools/contracts";
+import {
+  kinComposedIntent,
+  kinSpacePageControls,
+} from "@t3tools/client-runtime/kin/kinSpaceBlocks";
 import { describe, expect, it } from "vite-plus/test";
 
 import {
@@ -20,6 +31,37 @@ import {
 
 const key = KinRecordKey.make("T-12");
 const party = KinRecordKey.make("C-3");
+
+it("keeps a composed Space's place: its form opens once, and a narrowing its home can't draw goes to the place's list", () => {
+  const body = (blocks: ReadonlyArray<KinSpaceBlock>, composed = true): KinSpaceBody => ({
+    name: "Mine",
+    version: 1,
+    ...(composed ? { composed: true as const } : {}),
+    pages: [{ id: "home", blocks: [...blocks] }],
+  });
+  const intent = (space: string, blocks: ReadonlyArray<KinSpaceBlock>, form?: "new" | "invoice") =>
+    kinComposedIntent({ space, body: body(blocks) }, kinSpacePageControls(blocks, []).slots, form);
+  const queue: KinSpaceBlock = { type: "slot", id: "queue", slot: "taskQueue" };
+  const projects: KinSpaceBlock = { type: "slot", id: "projects", slot: "projectList" };
+  const hidden = (block: KinSpaceBlock): KinSpaceBlock => ({
+    type: "container",
+    id: "box",
+    hidden: true,
+    blocks: [block],
+  });
+
+  expect(kinComposedIntent({ space: "tasks", body: body([], false) }, new Set(), "new")).toBeNull();
+  expect(intent("tasks", [], "new")).toEqual({ form: "new", narrows: "tasks" });
+  expect(intent("tasks", [queue], "new")).toEqual({ form: "new", narrows: null });
+  expect(intent("tasks", [hidden(queue)])).toEqual({ form: null, narrows: "tasks" });
+  expect(intent("tasks", [], "invoice")?.form).toBeNull();
+  expect(intent("money", [], "invoice")).toEqual({ form: "invoice", narrows: null });
+  expect(intent("money", [], "new")?.form).toBeNull();
+  expect(intent("projects", [queue])).toEqual({ form: null, narrows: "projects" });
+  expect(intent("projects", [projects], "new")).toEqual({ form: null, narrows: null });
+  // A personal Space stands for no place, so it takes neither.
+  expect(intent("mine-notes", [], "new")).toEqual({ form: null, narrows: null });
+});
 
 it("does not replace a Clients link with Projects while the chat-only viewer is loading", () => {
   const spaces = [

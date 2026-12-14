@@ -55,6 +55,7 @@ import { ListRow } from "../../components/ui/ListRow";
 import { ListRowLayout } from "../../components/ui/ListRowLayout";
 import { ListSection } from "../../components/ui/ListSection";
 import { Notice } from "../../components/ui/Notice";
+import { kinHostNowMs } from "@t3tools/client-runtime/kin/kinNow";
 import { useNowMinuteMs } from "../../lib/clock";
 import { cn } from "../../lib/cn";
 import { tryOpenExternalUrl } from "../../lib/openExternalUrl";
@@ -269,7 +270,9 @@ function KinClientBody(
     useAtomValue(kinClient.workUpdate.permissionAtom(environmentId)) &&
     kinWorkHostEdits(work._tag === "ready" ? work.live.summary : null);
   const update = useAtomCommand(kinClient.workClientUpdate, { reportFailure: false });
-  const now = new Date(useNowMinuteMs());
+  const now = new Date(
+    kinHostNowMs(useNowMinuteMs(), work._tag === "ready" ? work.live.summary : null),
+  );
   const [problem, setProblem] = useState<KinWorkFormProblem | null>(null);
   const [busy, setBusy] = useState(false);
   const [closedNotice, setClosedNotice] = useState<{

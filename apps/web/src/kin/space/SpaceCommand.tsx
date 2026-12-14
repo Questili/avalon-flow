@@ -49,6 +49,9 @@ import { WORK_HOME_PAGE } from "./WorkHome";
 const SpaceMoneyCommand = kinLazy(() =>
   import("./SpaceMoneyCommand").then(({ SpaceMoneyCommand }) => ({ default: SpaceMoneyCommand })),
 );
+const SpaceMoneyForm = kinLazy(() =>
+  import("./SpaceMoneyCommand").then(({ SpaceMoneyForm }) => ({ default: SpaceMoneyForm })),
+);
 
 const MONEY_COMMANDS = [
   "newInvoice",
@@ -170,16 +173,37 @@ function useClientsGate(target: KinWorkTarget) {
   return { ...work, open, ownerLevel, seesClients, shell };
 }
 
+/**
+ * The form an address asks a composed Space for (⌘N, the palette, an old Tasks or Money address):
+ * the one its command opens, behind the same gate, drawn once whatever the layout holds. Closing
+ * it leaves the address; a saved record takes its place there, so Back never reopens it.
+ */
+export function SpaceFormIntent(props: {
+  readonly kit: Kit;
+  readonly form: "new" | "invoice" | "expense";
+  readonly onClose: () => void;
+}) {
+  const { kit, form, onClose } = props;
+  return form === "new" ? (
+    <NewTaskForm kit={kit} onClose={onClose} onSaved={() => {}} />
+  ) : (
+    <KinLazy fallback={null}>
+      <SpaceMoneyForm kit={kit} form={form} onClose={onClose} />
+    </KinLazy>
+  );
+}
+
+function useCanAddTask(target: KinWorkTarget) {
+  const { ready } = useWorkGate(target);
+  return useAtomValue(kinClient.workCreate.permissionAtom(target.environmentId)) && ready;
+}
+
 function NewTask(props: { readonly kit: Kit }) {
   const { kit } = props;
-  const { target } = kit;
   const [open, setOpen] = useState(false);
-  const connected = useSpaceCommandConnected(target);
-  const { ready, hostClients, pickers } = useWorkGate(target);
-  const canAdd = useAtomValue(kinClient.workCreate.permissionAtom(target.environmentId)) && ready;
-  const directory = useKinWorkDirectory(target, open);
-  const choices = useKinWorkChoices(target, open && hostClients, true);
-  if (!canAdd) return null;
+  const connected = useSpaceCommandConnected(kit.target);
+  if (!useCanAddTask(kit.target)) return null;
+  const close = () => setOpen(false);
   return (
     <>
       <SpaceCommandButton
@@ -188,22 +212,41 @@ function NewTask(props: { readonly kit: Kit }) {
         disabled={!connected}
         onClick={() => setOpen(true)}
       />
-      <KinLazy line fallback={<KinLoadingLine />} onDismiss={() => setOpen(false)}>
-        {open && connected ? (
-          <KinWorkNewDialog
-            {...target}
-            directory={directory}
-            choices={pickers ? choices : null}
-            start={KIN_WORK_NO_DRAFT}
-            onAdded={(key) => {
-              setOpen(false);
-              kit.open(WORK_HOME_PAGE.tasks, key);
-            }}
-            onClose={() => setOpen(false)}
-          />
-        ) : null}
-      </KinLazy>
+      {open ? <NewTaskForm kit={kit} onClose={close} onSaved={close} /> : null}
     </>
+  );
+}
+
+/** Tasks' blank new task; a saved one opens in this Space. */
+function NewTaskForm(props: {
+  readonly kit: Kit;
+  readonly onClose: () => void;
+  /** Before the saved task opens, which takes an address's form out by itself. */
+  readonly onSaved: () => void;
+}) {
+  const { kit } = props;
+  const { target } = kit;
+  const connected = useSpaceCommandConnected(target);
+  const { hostClients, pickers } = useWorkGate(target);
+  const canAdd = useCanAddTask(target);
+  const directory = useKinWorkDirectory(target, true);
+  const choices = useKinWorkChoices(target, hostClients, true);
+  return (
+    <KinLazy line fallback={<KinLoadingLine />} onDismiss={props.onClose}>
+      {canAdd && connected ? (
+        <KinWorkNewDialog
+          {...target}
+          directory={directory}
+          choices={pickers ? choices : null}
+          start={KIN_WORK_NO_DRAFT}
+          onAdded={(key) => {
+            props.onSaved();
+            kit.open(WORK_HOME_PAGE.tasks, key);
+          }}
+          onClose={props.onClose}
+        />
+      ) : null}
+    </KinLazy>
   );
 }
 

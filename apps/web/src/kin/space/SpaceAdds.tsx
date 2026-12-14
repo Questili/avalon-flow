@@ -6,6 +6,7 @@ import {
   type KinSpaceBody,
 } from "@t3tools/contracts";
 import type { Kit } from "./kit";
+import { KIN_TASKS } from "@t3tools/client-runtime/kin/kinTasksList";
 import { KIN_WORK_HOME } from "@t3tools/client-runtime/kin/kinWorkHome";
 import { useGT } from "gt-react";
 import {
@@ -221,7 +222,7 @@ function HomeAdd(props: { readonly add: SpaceAdd }) {
   return null;
 }
 
-/** On a phone the page owns Search. Offer the wider work search just once in its tools. */
+/** On a phone the page owns Search. Offer the wider work search just once under its field. */
 export function SpaceWorkSearch(props: {
   readonly tools: Kit["listTools"];
   readonly list: KinSpaceList;
@@ -229,20 +230,16 @@ export function SpaceWorkSearch(props: {
 }) {
   const value = useContext(SpaceAddsContext);
   if (props.tools?.work) {
-    return props.tools.work === props.list && props.tools.host
+    const { work, searchHost, query } = props.tools;
+    return work === props.list && searchHost
       ? createPortal(
-          <Button
-            variant="ghost"
-            size="sm"
-            onClick={() => {
-              props.tools?.close();
-              props.onSearch();
-            }}
-          >
+          <Button variant="ghost" size="sm" onClick={props.onSearch}>
             <SearchIcon />
-            {KIN_WORK_HOME.search}
+            <span className="min-w-0 truncate">
+              {query.trim() ? KIN_TASKS.searchAll(query.trim()) : KIN_WORK_HOME.search}
+            </span>
           </Button>,
-          props.tools.host,
+          searchHost,
         )
       : null;
   }

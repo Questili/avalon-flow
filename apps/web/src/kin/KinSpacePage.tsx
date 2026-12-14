@@ -1,4 +1,7 @@
-import { kinSpacePageControls } from "@t3tools/client-runtime/kin/kinSpaceBlocks";
+import {
+  kinComposedIntent,
+  kinSpacePageControls,
+} from "@t3tools/client-runtime/kin/kinSpaceBlocks";
 import { kinHostLink } from "@t3tools/client-runtime/kin/kinHost";
 import { useKinHostAt } from "./useKinHost";
 import { useAtomValue } from "@effect/atom-react";
@@ -45,6 +48,8 @@ import { Button } from "../components/ui/button";
 import { Popover, PopoverTrigger, PopoverPopup } from "../components/ui/popover";
 import { useMediaQuery } from "../hooks/useMediaQuery";
 import { SpacePageSearch } from "./space/ListTools";
+import { useKinShell } from "./useKinShell";
+import { kinDestinationName, kinPrimarySpace } from "@t3tools/client-runtime/kin/kinNavigation";
 import {
   Menu,
   MenuItem,
@@ -62,7 +67,7 @@ import { kinClient, retryKinAccess } from "./kinClient";
 import { toastKinDone, toastKinUndo } from "./kinUndoToast";
 import { KinLoadFailed, KinWorkNotice } from "./KinWorkParts";
 import { KinSpaceProcesses, useKinSpaceProcessRequests } from "./KinSpaceProcesses";
-import { shapeProblem, UNDO_FOR, useKit, type Send } from "./space/kit";
+import { shapeProblem, UNDO_FOR, useKit, type Send, type SpaceNativeFilter } from "./space/kit";
 import {
   SpaceAddButton,
   SpaceTools,
@@ -86,6 +91,9 @@ const SpaceMoneyActions = kinLazy(() =>
   import("./space/SpaceMoneyHome").then(({ SpaceMoneyActions }) => ({
     default: SpaceMoneyActions,
   })),
+);
+const SpaceFormIntent = kinLazy(() =>
+  import("./space/SpaceCommand").then(({ SpaceFormIntent }) => ({ default: SpaceFormIntent })),
 );
 type Opening = {
   readonly form?: "new" | "invoice" | "expense" | undefined;
@@ -343,6 +351,9 @@ function ReadySpace(
   const main = props.opensIn === "main";
   const connected = kinHostLink(useKinHostAt(props.environmentId)) === "connected";
   const { body } = props.view;
+  const shell = useKinShell(props.environmentId);
+  const primary = props.view.from === "starter" ? kinPrimarySpace(props.view.space) : null;
+  const spaceName = primary ? kinDestinationName(primary, shell) : body.name;
   const [selected, select] = useState<string>();
   const layout = kinSpaceHome(props.view, kit.m, selected);
   const home = layout.page;
@@ -354,18 +365,23 @@ function ReadySpace(
   const gt = useGT();
   const small = useMediaQuery("(width < 40rem)");
   const [toolHost, setToolHost] = useState<HTMLDivElement | null>(null);
-  const [toolsOpen, setToolsOpen] = useState(false);
+  const [searchHost, setSearchHost] = useState<HTMLDivElement | null>(null);
+  const [native, setNative] = useState<readonly SpaceNativeFilter[]>([]);
   const plan = kinSpacePageControls(home?.blocks ?? [], props.view.lists);
   const { dealFilters } = plan;
   const shows = (block: (typeof homeBlocks)[number]) => block.hidden !== true;
   const work = layout.kind;
+  const composed = kinComposedIntent(props.view, plan.slots, props.form);
+  const narrowable = work ?? composed?.narrows ?? null;
   const narrowed = useLocation({
     select: ({ state }) =>
-      (work === "tasks" && !!state.kinTasksNarrow) ||
-      (work === "projects" && !!state.kinProjectsParty),
+      (narrowable === "tasks" && !!state.kinTasksNarrow) ||
+      (narrowable === "projects" && !!state.kinProjectsParty),
   });
-  const shownWork =
-    layout.work ?? (narrowed && (work === "tasks" || work === "projects") ? work : null);
+  // A composed home without the list a narrowing names draws the place's own list for it.
+  const homeWork =
+    work === "tasks" || work === "projects" ? work : narrowed ? composed?.narrows : null;
+  const shownWork = layout.work ?? (narrowed ? (homeWork ?? null) : null);
   const homeList = shownWork === "tasks" ? "work" : shownWork;
   const workTools = small ? (homeList ?? plan.nativeSearch) : undefined;
   const nativeSearch = !workTools && (shownWork !== null || work === "money");
@@ -380,6 +396,20 @@ function ReadySpace(
         props.view.lists.some((one) => one.list === block.source.list && one.fields.length),
       ));
   const activeFigure = plan.figures.find((figure) => focus?.active(figure.source));
+  // A search shows in its own box; Mine, a figure's filter and the list's own Filter hide in the popup.
+  const narrowedBy = [
+    focus?.focus?.mine ? gt`Only mine` : null,
+    focus?.focus?.where?.length
+      ? activeFigure
+        ? kinSpaceBlockTitle(activeFigure)
+        : gt`Filter`
+      : null,
+    ...native.map((filter) => filter.label),
+  ].filter((part) => part !== null);
+  const clearAll = () => {
+    for (const filter of native) filter.reset("");
+    focus?.clear();
+  };
   const wide = homeBlocks.some(
     (block) =>
       (block.type === "list" && shows(block) && block.layout === "board") ||
@@ -394,15 +424,18 @@ function ReadySpace(
   const processRequests = useKinSpaceProcessRequests();
   const homeKit = {
     ...kit,
-    form: props.form,
+    // A composed layout's own slots and commands never open it: `SpaceFormIntent` does, once.
+    form: composed === null ? props.form : undefined,
     dealFilters,
     ...(small
       ? {
           listTools: {
             host: toolHost,
-            close: () => setToolsOpen(false),
+            searchHost,
+            query: focus?.typed?.query ?? "",
             single: plan.single !== undefined && !workTools,
             work: workTools,
+            native: setNative,
           },
         }
       : {}),
@@ -431,16 +464,17 @@ function ReadySpace(
   const plain = !layout.work && !narrowed && !layout.money.length;
   // A page of adds alone, which the header carries, still says there is nothing to show yet.
   const onlyAdds = plain && !processes && home !== undefined && !home.blocks.some(spaceBlockShows);
-  const blocks = home?.blocks.length ? (
-    <>
-      <SpaceBlocks page={home} kit={{ ...homeKit, openKey: null }} />
-      {onlyAdds ? <SpaceNote>{kit.m(KIN_SPACE_COPY.nothing)}</SpaceNote> : null}
-    </>
-  ) : !processes && plain ? (
-    <p className="text-sm text-muted-foreground">
-      {kit.m(canShape && layout.choices.length ? HOME_COPY.empty : KIN_SPACE_COPY.nothing)}
-    </p>
-  ) : null;
+  const blocks =
+    narrowed && composed?.narrows ? null : home?.blocks.length ? (
+      <>
+        <SpaceBlocks page={home} kit={{ ...homeKit, openKey: null }} />
+        {onlyAdds ? <SpaceNote>{kit.m(KIN_SPACE_COPY.nothing)}</SpaceNote> : null}
+      </>
+    ) : !processes && plain ? (
+      <p className="text-sm text-muted-foreground">
+        {kit.m(canShape && layout.choices.length ? HOME_COPY.empty : KIN_SPACE_COPY.nothing)}
+      </p>
+    ) : null;
   const extras =
     processes || blocks ? (
       <>
@@ -457,7 +491,7 @@ function ReadySpace(
         (kinIsDealKey(props.openKey) ? WHOLE_DEAL : undefined));
   // A composed Space can still receive the original Task, Project and Client addresses.
   const nativeRecord =
-    work === null &&
+    homeWork === null &&
     opened === undefined &&
     props.openKey !== null &&
     (props.openPage === "task" || props.openPage === "project" || props.openPage === "client")
@@ -475,23 +509,21 @@ function ReadySpace(
         <SpaceHeader
           target={props}
           space={props.view.space}
-          name={body.name}
+          name={spaceName}
           record={kinSpaceFullRecord(props.view, props.openKey)}
         >
           {searchList && focus && !nativeSearch && !props.openKey ? (
             <SpaceSearchToggle focus={focus} />
           ) : null}
           {showTools ? (
-            <Popover open={toolsOpen} onOpenChange={setToolsOpen}>
+            <Popover>
               <PopoverTrigger
                 render={
                   <Button
                     size="icon-sm"
-                    variant={
-                      focus?.focus?.mine || focus?.focus?.where?.length ? "secondary" : "ghost"
-                    }
+                    variant={narrowedBy.length ? "secondary" : "ghost"}
                     aria-label={gt`Filter and view`}
-                    aria-pressed={!!(focus?.focus?.mine || focus?.focus?.where?.length)}
+                    aria-pressed={narrowedBy.length > 0}
                   />
                 }
               >
@@ -503,8 +535,8 @@ function ReadySpace(
                     <SpaceSearchToggle focus={focus} />
                   ) : null}
                   <div className="flex flex-col gap-4" ref={setToolHost} />
-                  {focus?.focus ? (
-                    <Button size="sm" variant="ghost" onClick={focus.clear}>
+                  {focus?.focus || native.length ? (
+                    <Button size="sm" variant="ghost" onClick={clearAll}>
                       {kit.m(KIN_SPACE_COPY.clear)}
                     </Button>
                   ) : null}
@@ -522,6 +554,11 @@ function ReadySpace(
               <SpaceMoneyActions kit={homeKit} dialog={newMoney} onDialog={homeKit.close} />
             </KinLazy>
           ) : null}
+          {composed?.form ? (
+            <KinLazy fallback={null}>
+              <SpaceFormIntent kit={homeKit} form={composed.form} onClose={homeKit.close} />
+            </KinLazy>
+          ) : null}
           {canShape ? (
             <SpaceLayoutMenu
               target={props}
@@ -532,23 +569,12 @@ function ReadySpace(
           ) : null}
         </SpaceHeader>
         {searchList && focus?.searchOpen && !props.openKey ? (
-          <SpacePageSearch focus={focus} list={searchList} />
+          <SpacePageSearch focus={focus} list={searchList} searchHost={setSearchHost} />
         ) : null}
-        {showTools && focus && (focus.focus?.mine || !!focus.focus?.where?.length) ? (
+        {showTools && narrowedBy.length ? (
           <div className="flex items-center gap-2 px-4 pt-2 text-sm text-muted-foreground">
-            <span className="min-w-0 flex-1 truncate">
-              {[
-                focus.focus.mine ? gt`Only mine` : null,
-                focus.focus.where?.length
-                  ? activeFigure
-                    ? kinSpaceBlockTitle(activeFigure)
-                    : gt`Filter`
-                  : null,
-              ]
-                .filter(Boolean)
-                .join(" · ")}
-            </span>
-            <Button size="sm" variant="ghost" onClick={focus.clear}>
+            <span className="min-w-0 flex-1 truncate">{narrowedBy.join(" · ")}</span>
+            <Button size="sm" variant="ghost" onClick={clearAll}>
               {kit.m(KIN_SPACE_COPY.clear)}
             </Button>
           </div>
@@ -592,13 +618,13 @@ function ReadySpace(
                 </SpaceCanvas>
               }
             >
-              {work === "tasks" || work === "projects" ? (
+              {homeWork ? (
                 <WorkHome
                   connected={connected}
                   main={main}
                   hideList={!shownWork}
                   kit={{ ...homeKit, openKey: opened ? null : props.openKey }}
-                  kind={work}
+                  kind={homeWork}
                   {...(newTask ? { dialog: "new" as const, onDialog: homeKit.close } : {})}
                 >
                   {extras}

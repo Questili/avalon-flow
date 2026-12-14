@@ -23,7 +23,7 @@ import {
   TargetIcon,
   type LucideIcon,
 } from "lucide-react";
-import { useState } from "react";
+import { useRef, useState } from "react";
 
 import { KinRatesDialog } from "../KinMoneyEstimate";
 import { KinNewExpenseDialog, KinNewInvoiceDialog } from "../KinMoneyForms";
@@ -55,6 +55,46 @@ export function SpaceMoneyCommand(props: {
   if (isPage(props.command))
     return <MoneyPage kit={props.kit} command={props.command} access={access} />;
   return <Allowed {...props} command={props.command} access={access} />;
+}
+
+/**
+ * Money's invoice or expense form, asked for by address on a composed Space, behind Money's own
+ * gate. A save opens the record in the form's place, as Money's address-opened form does.
+ */
+export function SpaceMoneyForm(props: {
+  readonly kit: Kit;
+  readonly form: "invoice" | "expense";
+  readonly onClose: () => void;
+}) {
+  const access = useKinMoneyAccess(props.kit.target, { waitForMe: true });
+  return access._tag === "allowed" ? <MoneyForm {...props} access={access} /> : null;
+}
+
+function MoneyForm(
+  props: Parameters<typeof SpaceMoneyForm>[0] & {
+    readonly access: Extract<KinMoneyAccess, { readonly _tag: "allowed" }>;
+  },
+) {
+  const { target } = props.kit;
+  const adds = useKinMoneyAdds(target, props.access, null);
+  const opens = useMoneyOpens(target, true);
+  // The record replacing the form closes it too; that close must not also leave the address.
+  const saved = useRef(false);
+  const openSaved = (key: Parameters<typeof opens.entry>[0]) => {
+    saved.current = true;
+    opens.entry(key);
+  };
+  const close = () => {
+    if (!saved.current) props.onClose();
+    saved.current = false;
+  };
+  if (props.form === "invoice")
+    return adds.invoice ? (
+      <KinNewInvoiceDialog {...target} onOpenKey={openSaved} onClose={close} />
+    ) : null;
+  return adds.expense ? (
+    <KinNewExpenseDialog {...target} onOpenKey={openSaved} onClose={close} />
+  ) : null;
 }
 
 function Allowed(props: {

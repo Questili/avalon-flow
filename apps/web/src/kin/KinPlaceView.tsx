@@ -782,7 +782,11 @@ export function KinPlaceView({
     );
     if (failed !== null) toastManager.add({ type: "error", title: failed });
   };
+  const canImport = useAtomValue(kinClient.importApply.permissionAtom(environmentId));
+  const importing =
+    dialog === "import" && place === "clients" && ownerLevel && hostClients && canImport;
   const clientsSwitch =
+    !importing &&
     place === "clients" &&
     ready &&
     hostClients &&
@@ -794,8 +798,9 @@ export function KinPlaceView({
       electron={hasDesktopWindowChrome}
       className={spaced ? "border-b border-border/70" : undefined}
     >
-      {/* A place is reached from the sidebar, so only a record has a Back. */}
-      {!recordPushed && ((record === null && !taskPage) || (listBeside && !moneyPage)) ? null : (
+      {!importing &&
+      !recordPushed &&
+      ((record === null && !taskPage) || (listBeside && !moneyPage)) ? null : (
         <Button
           size="icon-sm"
           variant="ghost"
@@ -805,7 +810,13 @@ export function KinPlaceView({
               : gt`Back to ${{ place: title }}`
           }
           onClick={() =>
-            taskPage ? setOpenKey(null) : recordPushed ? router.history.back() : open(null)
+            importing
+              ? onDialog(null)
+              : taskPage
+                ? setOpenKey(null)
+                : recordPushed
+                  ? router.history.back()
+                  : open(null)
           }
         >
           <ArrowLeftIcon />
@@ -826,16 +837,18 @@ export function KinPlaceView({
         <WorkspaceBreadcrumbItem current>
           {/* Clients' own switch already says where you are, so the title is for readers only. */}
           <h1 className={clientsSwitch ? "sr-only" : "truncate"}>
-            {record !== null && (!wide || moneyPage) && !taskPage && "dates" in record
-              ? KIN_DATES.title
-              : record !== null && (!wide || moneyPage) && !taskPage && "subscriptions" in record
-                ? KIN_SUBSCRIPTIONS.title
-                : record !== null && (!wide || moneyPage) && !taskPage && "bills" in record
-                  ? KIN_BILLS.scanned
-                  : moneyPage && record !== null && "list" in record
-                    ? (kinListsOf(moneyLists).find((one) => one.list === record.list)?.name ??
-                      title)
-                    : (moneyPageTitle ?? title)}
+            {importing
+              ? KIN_IMPORT.entry
+              : record !== null && (!wide || moneyPage) && !taskPage && "dates" in record
+                ? KIN_DATES.title
+                : record !== null && (!wide || moneyPage) && !taskPage && "subscriptions" in record
+                  ? KIN_SUBSCRIPTIONS.title
+                  : record !== null && (!wide || moneyPage) && !taskPage && "bills" in record
+                    ? KIN_BILLS.scanned
+                    : moneyPage && record !== null && "list" in record
+                      ? (kinListsOf(moneyLists).find((one) => one.list === record.list)?.name ??
+                        title)
+                      : (moneyPageTitle ?? title)}
           </h1>
         </WorkspaceBreadcrumbItem>
       </WorkspaceBreadcrumb>
@@ -855,7 +868,7 @@ export function KinPlaceView({
           ))}
         </ToggleGroup>
       )}
-      {!ready ? null : (
+      {!ready || importing ? null : (
         <div className="ms-auto flex items-center gap-1">
           <Button
             size="icon-sm"
@@ -916,7 +929,7 @@ export function KinPlaceView({
                     </MenuItem>
                   ) : null}
                   <MenuItem onClick={addProject}>{KIN_PROJECTS.add}</MenuItem>
-                  {ownerLevel ? (
+                  {ownerLevel && canImport ? (
                     <MenuItem onClick={() => onDialog("import")}>{KIN_IMPORT.entry}</MenuItem>
                   ) : null}
                 </MenuPopup>
@@ -1234,7 +1247,6 @@ export function KinPlaceView({
     />
   );
   // Import a file takes the Clients place over while it is open; the host decides who may.
-  const importing = dialog === "import" && place === "clients" && ownerLevel && hostClients;
 
   // A doc on a narrow window is the whole page, under its own header with its own way back.
   const docAlone = record !== null && "doc" in record && !listBeside && !taskPage;
