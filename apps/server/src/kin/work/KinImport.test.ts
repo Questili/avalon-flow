@@ -1751,6 +1751,37 @@ describe("KinImport", () => {
     }).pipe(Effect.provide(layer)),
   );
 
+  it.effect("matches vendors separately from clients and prospects within and across batches", () =>
+    Effect.gen(function* () {
+      yield* seed;
+      const imports = yield* KinImport.KinImport;
+      const name = "Seaside Tools";
+      const parties = [
+        { client: { source: "v", name, kind: "vendor" } },
+        { client: { source: "c", name } },
+        { client: { source: "p", name, kind: "prospect" } },
+        { client: { source: "v2", name, kind: "vendor" } },
+      ];
+      const applied = yield* imports.apply(
+        orgId,
+        ownerId,
+        linesOf({ ...header, lists: [] }, parties),
+      );
+      assert.strictEqual(applied.clients.create, 2);
+      const expected = [
+        { source: "p", name, key: "C-2", made: null },
+        { source: "v2", name, key: "C-1", made: null },
+      ];
+      assert.deepStrictEqual(applied.clientMatches, expected);
+      const preview = yield* imports.plan(
+        orgId,
+        ownerId,
+        linesOf({ ...header, lists: [], batch: "more" }, parties.slice(2)),
+      );
+      assert.deepStrictEqual(preview.clientMatches, expected);
+    }).pipe(Effect.provide(layer)),
+  );
+
   it.effect("names each client it matches by name, and not one whose GSTIN differs", () =>
     Effect.gen(function* () {
       yield* seed;

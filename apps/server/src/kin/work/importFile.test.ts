@@ -3,9 +3,13 @@ import "../chat/KinChatService.ts";
 import * as NodeServices from "@effect/platform-node/NodeServices";
 import { assert, describe, it } from "@effect/vitest";
 import {
+  KIN_CURRENCY_CODES,
+  formatKinMoney,
   KIN_IMPORT_MAX_FILE_BYTES,
   KinAgentId,
   KinChatError,
+  KinImportApplyInput,
+  KinImportCheck,
   type KinImportMapping,
   type KinImportTarget,
   KinOrgId,
@@ -33,7 +37,7 @@ import * as KinPersistence from "../persistence/KinPersistence.ts";
 import * as ImportFile from "./importFile.ts";
 import * as KinImport from "./KinImport.ts";
 import * as KinRecords from "./KinRecords.ts";
-import { dayIn } from "./money.ts";
+import { dayIn, parseAmount } from "./money.ts";
 import * as KinShell from "../shell/KinShell.ts";
 import * as Clients from "./ownerClients.ts";
 
@@ -115,6 +119,9 @@ const utf16 = (text: string, big: boolean, mark: boolean) => {
   const bom = big ? [0xfe, 0xff] : [0xff, 0xfe];
   return new Uint8Array(mark ? [...bom, ...le] : [...le]);
 };
+const decodeCheck = Schema.decodeEffect(KinImportCheck);
+const decodeApply = Schema.decodeEffect(KinImportApplyInput);
+const reviewed = ({ batch, clientReview }: KinImportCheck) => ({ batch, clientReview });
 const refusal = <A, E extends { readonly _tag: string }, R>(effect: Effect.Effect<A, E, R>) =>
   effect.pipe(
     Effect.flip,
@@ -247,6 +254,24 @@ describe("proposing columns", () => {
     ];
     for (const [cell, read] of money)
       assert.deepStrictEqual(ImportFile.parseMoneyCell(cell), read, cell);
+    for (const currency of KIN_CURRENCY_CODES) {
+      for (const minor of [1, 500, 12_500, 123_456_789_012]) {
+        const formatted = formatKinMoney(minor, currency, { cents: "always" });
+        for (const decimalMark of [".", ","] as const) {
+          const cell =
+            decimalMark === "."
+              ? formatted
+              : formatted.replace(/[.,]/g, (mark) => (mark === "." ? "," : "."));
+          const value = ImportFile.parseMoneyCell(cell, { currency, decimalMark });
+          assert.isDefined(value, cell);
+          assert.deepStrictEqual(
+            parseAmount(value!.amount, value!.currency!),
+            { money: { minor, currency } },
+            cell,
+          );
+        }
+      }
+    }
     assert.deepStrictEqual(
       [
         ImportFile.parseDayCell("2026-04-03", undefined),
@@ -348,6 +373,245 @@ describe("bringing a file in", () => {
       }).pipe(Effect.provide(layer)),
   );
 
+  it.effect("checks both readings of ambiguous deal values and applies only the chosen one", () =>
+    Effect.gen(function* () {
+      yield* seed;
+      const sql = yield* SqlClient.SqlClient;
+      const input = {
+        orgId,
+        file: fileOf(
+          "Company;Deal;Stage;Amount;Currency\n" +
+            "Invented Horizon;Full;in-talks;KWD 12.500;\n" +
+            "Invented Horizon;Cell;in-talks;12,500;KWD\n" +
+            "Invented Horizon;Mapped;in-talks;0,125;\n" +
+            "Invented Horizon;Small;in-talks;USD 0.500;\n" +
+            "Invented Horizon;Grouped;in-talks;1.234,500;KWD\n",
+        ),
+        mapping: {
+          columns: [
+            "client.name",
+            "deal.title",
+            "deal.stage",
+            "deal.value",
+            "deal.currency",
+          ] as const,
+          currency: "KWD",
+        },
+      };
+      const check = yield* ImportFile.check([rhea], input);
+      assert.isFalse(check.ready);
+      assert.isTrue(check.asks.decimalMark);
+      const small = formatKinMoney(12_500, "KWD", { cents: "always" });
+      const big = formatKinMoney(12_500_000, "KWD", { cents: "always" });
+      assert.deepStrictEqual(check.asks.amountExamples, [
+        { line: 2, source: "KWD 12.500", dot: small, comma: big },
+        { line: 3, source: "12,500", dot: big, comma: small },
+      ]);
+      const apply = { ...input, ...reviewed(check) };
+      assert.include(yield* refusal(ImportFile.apply([rhea], apply)), "invalid_state");
+      assert.deepStrictEqual(
+        yield* sql`SELECT title FROM kin_records WHERE org_id=${orgId} AND title='Invented Horizon'`,
+        [],
+      );
+      const resolved = { ...apply, mapping: { ...input.mapping, decimalMark: "." as const } };
+      const checked = yield* ImportFile.check([rhea], resolved);
+      assert.isTrue(checked.ready);
+      assert.deepStrictEqual(checked.asks.amountExamples, check.asks.amountExamples);
+      assert.include(yield* refusal(ImportFile.apply([rhea], resolved)), "Check the file again");
+      const done = yield* ImportFile.apply([rhea], { ...resolved, ...reviewed(checked) });
+      assert.deepStrictEqual(done.leftOut, []);
+      const deals = yield* sql`SELECT title, json_extract(fields_json, '$.value.minor') AS minor
+        FROM kin_records WHERE org_id = ${orgId} AND register_id = 'deals' ORDER BY title`;
+      assert.deepStrictEqual(deals, [
+        { title: "Cell", minor: 12_500_000 },
+        { title: "Full", minor: 12_500 },
+        { title: "Grouped", minor: 1_234_500 },
+        { title: "Mapped", minor: 125 },
+        { title: "Small", minor: 50 },
+      ]);
+    }).pipe(Effect.provide(layer)),
+  );
+
+  it.effect.each([{ same: "vendor" }, { same: "one client" }, { same: "two clients" }])(
+    "keeps contacts and deals with the approved new client despite a matching name ($same)",
+    ({ same }) =>
+      Effect.gen(function* () {
+        yield* seed;
+        const sql = yield* SqlClient.SqlClient;
+        const name = "Seaside Tools";
+        const first = yield* Clients.createParty([rhea], {
+          orgId,
+          name,
+          kind: same === "vendor" ? "vendor" : "client",
+          clientRequestId: "first",
+        });
+        if (same === "two clients")
+          yield* Clients.createParty([rhea], {
+            orgId,
+            name,
+            distinctFrom: first.key,
+            clientRequestId: "second",
+          });
+        const mapping: KinImportMapping = {
+          columns: ["client.name", "contact.name", "contact.email", "deal.title", "deal.stage"],
+        };
+        const input = {
+          orgId,
+          file: fileOf(
+            "Company,Person,Email,Deal,Stage\nSeaside Tools,Sam,sam@seaside.example,Launch,in-talks\n",
+          ),
+          mapping,
+        };
+        const check = yield* ImportFile.check([rhea], input);
+        if (same === "one client") {
+          assert.deepInclude(check.matches[0], {
+            key: first.key,
+            decision: "same",
+            canCreate: true,
+          });
+          assert.strictEqual(check.matched, 1);
+          assert.strictEqual(check.will.clients, 0);
+        } else assert.deepStrictEqual(check.matches, []);
+        if (same === "two clients") assert.strictEqual(check.decide[0]?.candidates.length, 2);
+        const chosen = {
+          ...input,
+          batch: check.batch,
+          decisions: same === "vendor" ? {} : { clients: { r2: "new" as const } },
+        };
+        const checked = yield* ImportFile.check([rhea], chosen);
+        if (same === "one client") assert.strictEqual(checked.matches[0]?.decision, "new");
+        assert.strictEqual(checked.matched, 0);
+        const applying = { ...chosen, ...reviewed(checked) };
+        const result = yield* ImportFile.apply([rhea], applying);
+        const links = yield* sql`SELECT child.title, parent.category, parent.origin_key AS origin
+          FROM kin_records child JOIN kin_records parent
+            ON parent.org_id = child.org_id AND parent.record_id = child.party_id
+          WHERE child.org_id = ${orgId} AND parent.title = ${name} ORDER BY child.title`;
+        const origin = `import:${check.batch}:client:r2`;
+        assert.deepStrictEqual(links, [
+          { title: "Launch", category: "client", origin },
+          { title: "Sam", category: "client", origin },
+        ]);
+        assert.deepStrictEqual(result.added, { clients: 1, contacts: 1, deals: 1, prospects: 0 });
+        assert.deepStrictEqual(checked.will, result.added);
+        assert.deepStrictEqual((yield* ImportFile.apply([rhea], applying)).added, {
+          clients: 0,
+          contacts: 0,
+          deals: 0,
+          prospects: 0,
+        });
+        yield* sql`UPDATE kin_records SET title = 'Other' WHERE org_id = ${orgId} AND origin_key = ${origin}`;
+        assert.include(
+          yield* refusal(ImportFile.apply([rhea], applying)),
+          "Review the previous import",
+        );
+      }).pipe(Effect.provide(layer)),
+  );
+
+  it.effect.each(["one left", "none left", "exact replaced", "new now matches"])(
+    "refuses a changed client identity between check and apply (%s)",
+    (change) =>
+      Effect.gen(function* () {
+        yield* seed;
+        const sql = yield* SqlClient.SqlClient;
+        const name = "Seaside Tools";
+        const first = yield* Clients.createParty([rhea], { orgId, name, clientRequestId: "first" });
+        const another = Clients.createParty([rhea], {
+          orgId,
+          name,
+          distinctFrom: first.key,
+          clientRequestId: "second",
+        });
+        const choose = change === "one left" || change === "none left";
+        if (choose) yield* another;
+        if (change === "new now matches")
+          yield* sql`UPDATE kin_records SET title = 'Other' WHERE org_id = ${orgId} AND key = ${first.key}`;
+        const input = {
+          orgId,
+          file: fileOf("Company,Contact,Deal,Stage\nSeaside Tools,Sam,Launch,in-talks\n"),
+          mapping: {
+            columns: ["client.name", "contact.name", "deal.title", "deal.stage"] as const,
+          },
+        };
+        const decisions = choose ? { clients: { r2: first.key } } : {};
+        const check = yield* ImportFile.check([rhea], { ...input, decisions });
+        assert.isTrue(check.ready);
+        if (choose)
+          assert.include(
+            check.decide[0]!.candidates.map((one) => one.key),
+            first.key,
+          );
+        else if (change === "exact replaced") assert.strictEqual(check.matches[0]?.key, first.key);
+        else assert.strictEqual(check.will.clients, 1);
+        if (change === "exact replaced" || change === "new now matches") yield* another;
+        if (change === "none left")
+          yield* sql`UPDATE kin_records SET state = 'dropped' WHERE org_id = ${orgId} AND title = ${name}`;
+        else if (change !== "new now matches")
+          yield* sql`UPDATE kin_records SET title = 'Other' WHERE org_id = ${orgId} AND key = ${first.key}`;
+        const outcome = yield* ImportFile.apply([rhea], {
+          ...input,
+          ...reviewed(check),
+          decisions,
+        }).pipe(Effect.result);
+        const writes = yield* sql`SELECT r.title, p.key AS parent FROM kin_records r
+          LEFT JOIN kin_records p ON p.org_id = r.org_id AND p.record_id = r.party_id
+          WHERE r.org_id = ${orgId} AND r.origin_key LIKE ${`import:${check.batch}:%`} ORDER BY r.title`;
+        assert.deepStrictEqual(writes, []);
+        assert.strictEqual(outcome._tag, "Failure");
+        if (outcome._tag === "Failure")
+          assert.include(outcome.failure.message, "Check the file again");
+      }).pipe(Effect.provide(layer)),
+  );
+
+  it.effect("only applies the confirmed client key and keeps it on a retry", () =>
+    Effect.gen(function* () {
+      const { kestrel } = yield* seed;
+      const name = "Invented Kestrel Freight";
+      const second = yield* Clients.createParty([rhea], {
+        orgId,
+        name,
+        distinctFrom: kestrel,
+        clientRequestId: "second",
+      });
+      const input = {
+        orgId,
+        file: fileOf(`Company,Contact,Deal,Stage\n${name},Sam,Launch,in-talks\n`),
+        mapping: { columns: ["client.name", "contact.name", "deal.title", "deal.stage"] as const },
+        decisions: { clients: { r2: second.key } },
+      };
+      const check = yield* decodeCheck(yield* ImportFile.check([rhea], input));
+      assert.strictEqual(check.decide[0]?.decision, second.key);
+      const apply = yield* decodeApply({ ...input, ...reviewed(check) });
+      assert.include(
+        yield* refusal(ImportFile.apply([rhea], { ...input, batch: check.batch })),
+        "Update Avalon Flow",
+      );
+      assert.include(
+        yield* refusal(
+          ImportFile.apply([rhea], {
+            ...apply,
+            decisions: { clients: { r2: kestrel } },
+          }),
+        ),
+        "Check the file again",
+      );
+      const actual = yield* ImportFile.apply([rhea], apply);
+      assert.deepStrictEqual(actual.added, { clients: 0, prospects: 0, contacts: 1, deals: 1 });
+      const retry = yield* ImportFile.apply([rhea], apply);
+      assert.deepStrictEqual(retry.added, { clients: 0, prospects: 0, contacts: 0, deals: 0 });
+      const sql = yield* SqlClient.SqlClient;
+      assert.deepStrictEqual(
+        yield* sql`SELECT r.title, p.key AS parent FROM kin_records r
+        JOIN kin_records p ON p.org_id = r.org_id AND p.record_id = r.party_id
+        WHERE r.org_id = ${orgId} AND r.origin_key LIKE ${`import:${check.batch}:%`} ORDER BY r.title`,
+        [
+          { title: "Launch", parent: second.key },
+          { title: "Sam", parent: second.key },
+        ],
+      );
+    }).pipe(Effect.provide(layer)),
+  );
+
   it.effect("finds each same name by the title index as it did without it", () =>
     Effect.gen(function* () {
       const { kestrel, orbit } = yield* seed;
@@ -357,7 +621,7 @@ describe("bringing a file in", () => {
         stages: { negotiation: "deciding" },
       };
       const first = fileOf(csvText);
-      const { batch } = yield* ImportFile.check([rhea], {
+      const firstCheck = yield* ImportFile.check([rhea], {
         orgId,
         file: first,
         mapping: mapping(ready),
@@ -368,7 +632,7 @@ describe("bringing a file in", () => {
         file: first,
         mapping: mapping(ready),
         decisions,
-        batch,
+        ...reviewed(firstCheck),
       });
       // Names Kin has in another case, a contact and a deal at their client, a deal's name at
       // another client, and one deal twice in the file.
@@ -425,7 +689,7 @@ describe("bringing a file in", () => {
         assert.deepStrictEqual(checked.leftOut, [
           { line: 2, reason: "Deals is turned off for this company." },
         ]);
-        const applied = yield* ImportFile.apply([rhea], { ...input, batch: on.batch });
+        const applied = yield* ImportFile.apply([rhea], { ...input, ...reviewed(on) });
         assert.deepStrictEqual(applied.added, { ...on.will, deals: 0 });
         assert.deepStrictEqual(applied.leftOut, checked.leftOut);
         assert.deepStrictEqual(
@@ -435,7 +699,7 @@ describe("bringing a file in", () => {
         );
         yield* shell.set(orgId, ownerId, 1, [{ id: "deals", on: true }]);
         assert.strictEqual(
-          (yield* ImportFile.apply([rhea], { ...input, batch: on.batch })).added.deals,
+          (yield* ImportFile.apply([rhea], { ...input, ...reviewed(on) })).added.deals,
           1,
         );
       }).pipe(Effect.provide(layer)),
@@ -459,7 +723,7 @@ describe("bringing a file in", () => {
             "rhea at team isn't an email address, so it stays out; the rest of the row comes in.",
         },
       ]);
-      const applied = yield* ImportFile.apply([rhea], { ...input, batch: checked.batch });
+      const applied = yield* ImportFile.apply([rhea], { ...input, ...reviewed(checked) });
       assert.strictEqual(applied.added.contacts, 1);
       assert.deepStrictEqual(applied.leftOut, checked.leftOut);
       const sql = yield* SqlClient.SqlClient;
@@ -533,7 +797,7 @@ describe("bringing a file in", () => {
           file,
           mapping: mapping(ready),
           decisions,
-          batch: checked.batch,
+          ...reviewed(checked),
         });
         assert.deepStrictEqual(applied.added, { prospects: 3, clients: 1, contacts: 4, deals: 2 });
         assert.strictEqual(applied.matched, 3);
@@ -623,7 +887,7 @@ describe("bringing a file in", () => {
           file,
           mapping: mapping(ready),
           decisions,
-          batch: checked.batch,
+          ...reviewed(checked),
         });
         assert.deepStrictEqual(
           [again.added, again.filled],
@@ -661,7 +925,7 @@ describe("bringing a file in", () => {
           orgId,
           file,
           mapping: { columns },
-          batch: checked.batch,
+          ...reviewed(checked),
         });
         // Someone changes Orbit, which the import filled, and one contact the import made.
         const [orbitRow] = yield* sql<{ rev: number }>`SELECT rev FROM kin_records
@@ -737,7 +1001,7 @@ describe("bringing a file in", () => {
           orgId,
           file,
           mapping: { columns },
-          batch: checked.batch,
+          ...reviewed(checked),
         });
         const keyOf = (title: string) =>
           sql<{ key: string }>`SELECT key FROM kin_records
@@ -820,7 +1084,7 @@ describe("bringing a file in", () => {
             orgId,
             file,
             mapping: { columns },
-            batch: checked.batch,
+            ...reviewed(checked),
           });
           return { checked, applied };
         });
@@ -954,7 +1218,7 @@ describe("bringing a file in", () => {
           orgId,
           file,
           mapping: { columns },
-          batch: checked.batch,
+          ...reviewed(checked),
         });
         assert.strictEqual(applied.added.clients, 1);
         const refused = "not_allowed: Only the owner or a co-owner brings a file in.";
@@ -976,7 +1240,7 @@ describe("bringing a file in", () => {
               orgId,
               file: fileOf("Company\nInvented Other\n"),
               mapping: { columns },
-              batch: checked.batch,
+              ...reviewed(checked),
             }),
           ),
           "invalid_state: This isn't the file you checked. Check it again before importing.",
@@ -1023,7 +1287,7 @@ describe("bringing a file in", () => {
           orgId,
           file: held,
           mapping,
-          batch: first.batch,
+          ...reviewed(again),
         });
         assert.strictEqual(applied.added.clients, 1);
         assert.strictEqual(yield* refusal(ImportFile.check([rhea], { orgId, file: held })), gone);
@@ -1032,20 +1296,21 @@ describe("bringing a file in", () => {
         const next = fileOf("Company\nInvented Harbour Tiles\n");
         const later = (yield* ImportFile.check([rhea], { orgId, file: next })).upload!;
         yield* TestClock.adjust("60 minutes");
-        const batch = (yield* ImportFile.check([rhea], { orgId, file: next, mapping })).batch;
+        const latest = yield* ImportFile.check([rhea], { orgId, file: next, mapping });
         assert.strictEqual(
           yield* refusal(
             ImportFile.apply([rhea], {
               orgId,
               file: { name: next.name, upload: later },
               mapping,
-              batch,
+              ...reviewed(latest),
             }),
           ),
           gone,
         );
         assert.strictEqual(
-          (yield* ImportFile.apply([rhea], { orgId, file: next, mapping, batch })).added.clients,
+          (yield* ImportFile.apply([rhea], { orgId, file: next, mapping, ...reviewed(latest) }))
+            .added.clients,
           1,
         );
       }).pipe(Effect.provide(layer)),
