@@ -16358,5 +16358,6 @@
   "8281ad7cdd8ba5b8": "L’import restaure les clients, contacts, projets et entrées. Conservez les autres fichiers pour consultation.",
   "3411db1623d0eb21": "Ce n’est pas une sauvegarde complète. Les identifiants, sessions et données bancaires sont exclus. Consultez README.txt.",
   "f105995dea44bc31": "Le ZIP inclut les discussions que vous pouvez lire et leurs pièces jointes.",
-  "b8c70cc9e7bfe696": "La mémoire des agents ne contient que les titres et les aperçus."
+  "b8c70cc9e7bfe696": "La mémoire des agents ne contient que les titres et les aperçus.",
+  "89f0e73b2ae59a16": "Le ZIP contient les fichiers et dossiers que vous pouvez ouvrir, sauf ceux de la corbeille."
 }

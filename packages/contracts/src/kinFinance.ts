@@ -726,7 +726,7 @@ export type KinCompanyProfileInput = typeof KinCompanyProfileInput.Type;
 export const KIN_EXPORT_ROUTE = "/api/kin/export";
 /** What that zip holds and leaves out: Settings, the zip's README and the user guide say it in these words. */
 export const KIN_EXPORT_HOLDS =
-  "The ZIP includes clients, contacts, projects, lists, entries, payments, comments, contact history, current docs and their files. It includes teammates, roles and access. The ZIP includes chats you can read and their attachments. Agent memory includes only titles and previews. Import restores clients, contacts, projects and entries. Keep the other files for reference.";
+  "The ZIP includes clients, contacts, projects, lists, entries, payments, comments, contact history, current docs and their files. It includes teammates, roles and access. The ZIP includes chats you can read and their attachments. Agent memory includes only titles and previews. The ZIP includes files and folders you can open, except those in the Bin. Import restores clients, contacts, projects and entries. Keep the other files for reference.";
 export const KIN_EXPORT_LEAVES =
   "It is not a full backup. Credentials, sessions and bank details stay out. See README.txt for details.";
 export const KinExportLinkInput = Schema.Struct({ orgId: KinOrgId });

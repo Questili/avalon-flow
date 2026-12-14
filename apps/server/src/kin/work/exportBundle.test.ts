@@ -32,6 +32,8 @@ import * as MemoryConfig from "../memory/MemoryConfig.ts";
 import * as Memory from "../memory/Memory.ts";
 import * as ScopedMarkdownMemory from "../storage/ScopedMarkdownMemory.ts";
 import * as ScopedMemoryStore from "../storage/ScopedMemoryStore.ts";
+import * as Files from "../files/KinFiles.ts";
+import { blobCopyId } from "../files/stored.ts";
 import * as Blobs from "../storage/BlobStore.ts";
 import * as ServerConfig from "../../config.ts";
 import { makeMigratedSqliteLayer } from "../persistence/migratedSqlite.testkit.ts";
@@ -60,6 +62,7 @@ const layer = KinImport.layer.pipe(
   Layer.provideMerge(MemoryChanges.layer),
   Layer.provideMerge(KinIdentity.layer),
   Layer.provideMerge(KinIdentityConfig.layer),
+  Layer.provideMerge(Files.layer),
   Layer.provideMerge(Memory.layer),
   Layer.provideMerge(MemoryConfig.layer([{ orgId: from, repoUrl: "local" }])),
   Layer.provideMerge(ScopedMemoryStore.layer),
@@ -263,6 +266,74 @@ const holdings = (orgId: KinOrgId) =>
   });
 
 describe("Download everything", () => {
+  it.effect("streams the current Files tree, not the Bin, private mail or another company", () =>
+    Effect.gen(function* () {
+      yield* org(from, "Invented Studio", owner);
+      yield* org(into, "Elsewhere", ownerInto);
+      const sql = yield* SqlClient.SqlClient;
+      const blobs = yield* Blobs.BlobStore;
+      const data = yield* blobs.put(new TextEncoder().encode("current copy"));
+      const old = yield* blobs.put(new TextEncoder().encode(CANARY));
+      yield* sql`INSERT INTO kin_people (person_id, org_id, handle, display_name, created_at, access)
+        VALUES (${coOwner}, ${from}, 'co', 'Meera', ${at}, 'co_owner'),
+          (${member}, ${from}, 'member', 'Zoya', ${at}, 'member')`;
+      for (const blob of [data, old])
+        yield* sql`INSERT INTO kin_file_copies (org_id, sha256, attachment_id, bytes, made_at)
+          VALUES (${from}, ${blob.sha256}, ${blobCopyId(from, blob.sha256)}, ${blob.bytes}, ${NOW})`;
+      yield* sql`INSERT INTO kin_registers (org_id, register_id, name, key_prefix, built_in,
+          created_at) VALUES (${from}, 'docs', 'Docs', 'D', 1, ${NOW})`;
+      yield* sql`INSERT INTO kin_records (org_id, record_id, register_id, key, title, owner_kind,
+          owner_id, created_by_kind, origin_key, created_at, updated_at, category)
+        VALUES (${from}, 'doc1', 'docs', 'D-1', ${CANARY}, 'person', ${owner}, 'person',
+          'test:doc1', ${NOW}, ${NOW}, 'reference')`;
+      yield* sql`INSERT INTO kin_doc_versions (org_id, record_id, version, body, title, kind,
+          summary, operations_json, actor_kind, via, origin_key, created_at)
+        VALUES (${from}, 'doc1', 1, ${CANARY}, ${CANARY}, 'created', '', '[]', 'person',
+          'owner', 'test:v1', ${NOW})`;
+      for (const [company, id, parent, name, kind, blob, trashed] of [
+        [from, "root", null, "", "folder", null, null],
+        [from, "reports", "root", "Reports", "folder", null, null],
+        [from, "empty", "reports", "Empty", "folder", null, null],
+        [from, "doc", "reports", "Current.txt", "file", data, null],
+        [from, "owners", "root", "Owners.txt", "file", data, null],
+        [from, "missing", "root", "Missing.txt", "file", null, null],
+        [from, "unsafe", "root", "../unsafe", "file", old, null],
+        [from, "bin", "root", "Bin", "folder", null, NOW],
+        [from, "child", "bin", CANARY, "file", old, null],
+        [from, "deleted", "reports", "Deleted.txt", "file", old, NOW],
+        [into, "root", null, "", "folder", null, null],
+        [into, "foreign", "root", CANARY, "folder", null, null],
+      ] as const) {
+        yield* sql`INSERT INTO kin_files (org_id, file_id, serial, kind, parent_id, name, name_key,
+          disk_name, disk_key, owners_only, record_id, doc_version, sha256, bytes, created_at, changed_at,
+          changed_by_kind, trashed_at)
+          VALUES (${company}, ${id}, (SELECT count(*) + 1 FROM kin_files), ${kind}, ${parent},
+            ${name}, ${name}, ${name}, ${name}, ${id === "owners" ? 1 : 0},
+            ${id === "child" ? "doc1" : null}, ${id === "child" ? 1 : null},
+            ${blob?.sha256 ?? null}, ${blob?.bytes ?? null}, ${NOW}, ${NOW}, 'person', ${trashed})`;
+      }
+      yield* sql`WITH RECURSIVE n(x) AS (SELECT 1 UNION ALL SELECT x+1 FROM n WHERE x<201)
+        INSERT INTO kin_files (org_id,file_id,serial,kind,parent_id,name,name_key,disk_name,disk_key,
+          created_at,changed_at,changed_by_kind)
+          SELECT ${from}, 'id-' || x, 100+x, 'folder', 'root', x, x, x, x, ${NOW}, ${NOW}, 'system' FROM n`;
+      const zip = yield* unzip(
+        Buffer.concat(yield* Stream.runCollect(yield* exportZip(from, coOwner))),
+      );
+      for (const folder of ["Reports/", "Reports/Empty/", "201/"])
+        assert.isTrue(zip.has("Company Files/" + folder));
+      for (const file of ["Reports/Current.txt", "Owners.txt"])
+        assert.strictEqual(zip.get("Company Files/" + file)?.toString(), "current copy");
+      assert.include(zip.get("MISSING.txt")!.toString(), "Company Files/Missing.txt");
+      assert.include(zip.get("MISSING.txt")!.toString(), "an item has an invalid path");
+      assert.isFalse(zip.has("Company Files/Bin/"));
+      assert.isFalse(zip.has("Company Files/Reports/Deleted.txt"));
+      for (const [path, body] of zip) {
+        assert.notInclude(path, CANARY);
+        assert.notInclude(body.toString(), CANARY);
+      }
+      assert.strictEqual((yield* exportZip(from, member).pipe(Effect.flip)).reason, "not_allowed");
+    }).pipe(Effect.provide(layer)),
+  );
   it.effect("downloads only readable chat history, with the files of those messages", () =>
     Effect.gen(function* () {
       yield* org(from, "Invented Studio", owner);
@@ -677,6 +748,8 @@ ${body}`;
         "kin_chat_members",
         "kin_messages",
         "kin_message_attachments",
+        "kin_files",
+        "kin_file_copies",
       ]);
 
       // Restore is kin import, into a company that has nothing yet.
@@ -746,6 +819,14 @@ ${body}`;
       };
       yield* sql`UPDATE kin_doc_versions SET file_json = ${JSON.stringify(privateMail)}
         WHERE org_id = ${from} AND record_id = 'doc1' AND version = 2`;
+      yield* sql`INSERT INTO kin_files (org_id,file_id,serial,kind,parent_id,name,name_key,disk_name,disk_key,
+          record_id,doc_version,created_at,changed_at,changed_by_kind)
+          VALUES (${from}, 'root', 1, 'folder', NULL, '', '', '', '', NULL, NULL, ${NOW}, ${NOW}, 'system'),
+            (${from}, 'mail', 2, 'file', 'root', 'Mail.txt', 'mail.txt', 'Mail.txt', 'mail.txt',
+              'doc1', 2, ${NOW}, ${NOW}, 'system')`;
+      const mail = "Company Files/Mail.txt";
+      assert.isTrue((yield* unzip(yield* download(owner))).has(mail));
+      assert.isFalse((yield* unzip(yield* download(coOwner))).has(mail));
       const memberFile = `docs/D-1/${ATTACHMENT}.png`;
       assert.isTrue((yield* unzip(yield* download(owner))).has(memberFile));
       assert.isFalse((yield* unzip(yield* download(coOwner))).has(memberFile));
