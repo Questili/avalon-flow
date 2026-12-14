@@ -25637,6 +25637,8 @@
     ["projects"],
     " s'affiche ici. Il n'y en a pas encore."
   ],
+  "0ad9235df250bfc5": "Créé par un workflow",
+  "01668d2f3d2961e4": ["Créé par le workflow ", ["name"]],
   "1551d30392707c7d": "Envoyer dans un chat",
   "9ef570d6b4f339e5": "Envoyer dans un chat",
   "64038e3c2ed16aa9": "Il attend dans la zone de message du chat. Rien n'est envoyé avant que vous appuyiez sur Envoyer.",

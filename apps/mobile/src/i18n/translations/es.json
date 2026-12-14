@@ -16331,6 +16331,8 @@
     " aparece aquí. Todavía no hay."
   ],
   "fbe236c89d9bafd3": ["El dinero archivado en ", ["projects"], " aparece aquí. Todavía no hay."],
+  "0ad9235df250bfc5": "Creado por un flujo de trabajo",
+  "01668d2f3d2961e4": ["Creado por el flujo de trabajo ", ["name"]],
   "1551d30392707c7d": "Enviar a un chat",
   "9ef570d6b4f339e5": "Enviar a un chat",
   "64038e3c2ed16aa9": "Espera en el cuadro de mensaje del chat. No se envía nada hasta que pulses Enviar.",
