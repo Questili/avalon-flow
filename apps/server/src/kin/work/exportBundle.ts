@@ -56,6 +56,7 @@ import {
   type ListDef,
   type PresetId,
 } from "./registers.ts";
+import { spacesFor, schedulesFor } from "./exportSpaces.ts";
 import { zipStream, type ZipEntry } from "./zipStream.ts";
 
 /**
@@ -82,6 +83,11 @@ export const EXPORT_READS = [
   "kin_message_attachments",
   "kin_files",
   "kin_file_copies",
+  "kin_space_shapes",
+  "kin_space_processes",
+  "kin_process_versions",
+  "kin_schedules",
+  "kin_scheduled_memory",
 ] as const;
 
 /** Rows `kin import` takes as entries; the rest are rows of their own or files here. */
@@ -798,6 +804,51 @@ const make = Effect.fn("KinExport.make")(function* (
   const missing: Array<string> = [];
   const service = yield* KinMemoryChanges;
   const scanner = yield* SecretScan.KinSecretScan.pipe(Effect.provide(SecretScan.layer));
+  const safeToWrite = Effect.fn("KinExport.safeToWrite")(function* (
+    name: string,
+    words: string,
+    report = true,
+  ) {
+    const checked = yield* scanner
+      .scan({
+        orgId,
+        files: [{ path: `${name}.jsonl`, content: new TextEncoder().encode(words) }],
+      })
+      .pipe(Effect.option);
+    if (Option.isSome(checked) && checked.value.length === 0) return true;
+    if (report) missing.push(`${name}  an item did not pass the secret check`);
+    return false;
+  });
+  // Read twice so neither format needs an in-memory copy of the company. Screen the same projection for both.
+  const section = <E, R>(
+    name: string,
+    source: Stream.Stream<{ row: unknown; text: string }, E, R>,
+  ) =>
+    Stream.fromIterable(["jsonl", "txt"]).pipe(
+      Stream.mapEffect((format) =>
+        Effect.gen(function* () {
+          const context = yield* Effect.context<R>();
+          return {
+            name: `${name}.${format}`,
+            data: source.pipe(
+              Stream.provideContext(context),
+              Stream.mapEffect(({ row, text }) =>
+                Effect.gen(function* () {
+                  const json = line(row);
+                  if (!(yield* safeToWrite(name, json + text, format === "jsonl"))) return "";
+                  return format === "jsonl" ? json : text + "\n\n";
+                }),
+              ),
+              Stream.catch(() => {
+                missing.push(`${name}.${format}  could not finish reading this section`);
+                return Stream.empty;
+              }),
+              Stream.encodeText,
+            ),
+          };
+        }),
+      ),
+    );
   const memory = Stream.unwrap(
     Effect.gen(function* () {
       // list reads the company branch only. Raw slots also contain rules and private notes.
@@ -809,21 +860,7 @@ const make = Effect.fn("KinExport.make")(function* (
       return Stream.fromIterable(current.value.items).pipe(
         Stream.mapEffect(({ title, preview }) =>
           Effect.gen(function* () {
-            const checked = yield* scanner
-              .scan({
-                orgId,
-                files: [
-                  {
-                    path: "memory.jsonl",
-                    content: new TextEncoder().encode(`${title}\n${preview}`),
-                  },
-                ],
-              })
-              .pipe(Effect.option);
-            if (Option.isNone(checked) || checked.value.length > 0) {
-              missing.push("memory  an item did not pass the secret check");
-              return "";
-            }
+            if (!(yield* safeToWrite("memory", `${title}\n${preview}`))) return "";
             return line({ title, preview });
           }),
         ),
@@ -915,7 +952,9 @@ const make = Effect.fn("KinExport.make")(function* (
     KIN_EXPORT_LEAVES,
     "chats.txt and chats.jsonl  Chats you can read, each followed by its posted messages, oldest first. Archived chats are not included. Attachments are in chats/ by ID.",
     "memory.jsonl  Current company memory titles and previews as shown in the app. Full memory stays on the host.",
-    "Not included: private chats and memory you cannot open, agents, check-ins, connections and their keys, social posts, the Files Bin, budgets, statements, settings, project membership, assignments, repeats, doc and entry history, chat pins and promises.",
+    "spaces.txt and spaces.jsonl  Layouts for your Spaces and the workflow summaries you can see.",
+    "schedules.txt and schedules.jsonl  Schedules and check-ins in the company list, including recent completed items.",
+    "Not included: private chats and memory you cannot open, agents, connections and their keys, social posts, the Files Bin, budgets, statements, settings, project membership, assignments, repeats, doc and entry history, chat pins and promises.",
     "",
     `${EXPORT_RECORDS_FILE}  Clients, contacts, projects, every list and its entries with their payments, in the format \`kin import\` reads.`,
     `                   Restore it as the server owner on the computer running Avalon Flow with: kin import --file ${EXPORT_RECORDS_FILE} --apply`,
@@ -951,6 +990,8 @@ const make = Effect.fn("KinExport.make")(function* (
         ),
       ),
       Stream.concat(Stream.make({ name: "memory.jsonl", data: memory.pipe(Stream.encodeText) })),
+      Stream.concat(section("spaces", spacesFor(viewer))),
+      Stream.concat(section("schedules", schedulesFor(viewer))),
       Stream.concat(docEntries),
       Stream.concat(companyFiles),
       // Last: the docs and entries above named the files.
