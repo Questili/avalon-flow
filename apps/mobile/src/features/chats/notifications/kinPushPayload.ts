@@ -80,14 +80,12 @@ const decodeSegment = (segment: string): string | null => {
 
 const kinPath = (environmentId: string, orgId: string, ...rest: ReadonlyArray<string>) =>
   `/kin/${[environmentId, orgId, ...rest].map(encodeURIComponent).join("/")}`;
-const RECORD_SCREEN = {
-  task: "work",
-  entry: "work",
-  client: "clients",
-  project: "projects",
-  doc: "docs",
-  deal: "deals",
-} as const;
+type RecordKind = Extract<KinPushLanding, { readonly _tag: "record" }>["recordKind"];
+/** A doc opens its page; any other record its own screen, with its Space under it when it has one. */
+const recordPath = (environmentId: string, orgId: string, kind: RecordKind, key: string) =>
+  kind === "doc"
+    ? kinPath(environmentId, orgId, "docs", key)
+    : kinPath(environmentId, orgId, "records", kind, key);
 
 type LinkTarget = {
   readonly environmentId: string;
@@ -117,7 +115,9 @@ function linkTarget(data: KinPushData): LinkTarget | null {
     return { environmentId, path: path(kind, id), kind: "chat", chatId: id };
   }
   if (kind === "work" || kind === "projects")
-    return { environmentId, path: path(kind, id), kind: kind === "work" ? "work" : "project" };
+    return kind === "work"
+      ? { environmentId, path: recordPath(environmentId, orgId, "task", id), kind: "work" }
+      : { environmentId, path: recordPath(environmentId, orgId, "project", id), kind: "project" };
   if (kind === "actions") {
     if (data.pendingActionId !== undefined && data.pendingActionId !== id) return null;
     return { environmentId, path: path("chats"), kind: "retired" };
@@ -135,7 +135,7 @@ function landing(read: NonNullable<ReturnType<typeof pushData>>, target: LinkTar
 
   const root = (...rest: string[]) => kinPath(environmentId, data.orgId, ...rest);
   const work = root("work");
-  const fallback = path.startsWith(`${work}/`) ? [work, path] : [path];
+  const fallback = target.kind === "work" && path !== work ? [work, path] : [path];
   const chatId = target.kind === "chat" ? target.chatId : data.chatId;
   const overChat = (page: string) => route(target.kind === "chat" ? [path, page] : [page]);
   const anchor = (chat: string, message?: string | null) => {
@@ -168,19 +168,20 @@ function landing(read: NonNullable<ReturnType<typeof pushData>>, target: LinkTar
       // The phone has no set screen. Never pick one member from the older subject.
       return overChat(work);
     case "record": {
-      const page = root(RECORD_SCREEN[to.recordKind], to.key);
+      const page = recordPath(environmentId, data.orgId, to.recordKind, to.key);
       if (to.fallback !== undefined) {
         const source = anchor(to.fallback.chatId, to.fallback.messageId);
         return route(source === null ? fallback : [source, page]);
       }
-      if (target.kind === "work" && RECORD_SCREEN[to.recordKind] === "work")
+      if (target.kind === "work" && (to.recordKind === "task" || to.recordKind === "entry"))
         return route([work, page]);
       return overChat(page);
     }
   }
 
   if (legacy === null) return route(fallback);
-  if (legacy._tag === "record") return overChat(root(RECORD_SCREEN[legacy.kind], legacy.key));
+  if (legacy._tag === "record")
+    return overChat(recordPath(environmentId, data.orgId, legacy.kind, legacy.key));
   if (legacy._tag === "tasks") return overChat(work);
   const source = anchor(legacy.chatId, legacy.messageId);
   return route([source ?? path], source !== null && read.landing === undefined && card);
