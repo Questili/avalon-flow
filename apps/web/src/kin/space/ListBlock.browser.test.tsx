@@ -1104,6 +1104,8 @@ const TASKS: KinSpaceListBlock = {
 
 /** Tasks in a space, under the screen's focus, with every host call kept. */
 function FocusedTasks(props: {
+  readonly block?: KinSpaceListBlock;
+  readonly fields?: KinSpaceView["lists"][number]["fields"];
   readonly rows: ReadonlyArray<KinSpaceRow>;
   readonly more?: number;
   readonly summaries?: KinSpaceView["summaries"];
@@ -1122,7 +1124,10 @@ function FocusedTasks(props: {
   const more = props.more ?? 0;
   const total = props.rows.length + more;
   const block =
-    props.compact === undefined ? TASKS : { ...TASKS, columns: ["title", "state", "owner", "due"] };
+    props.block ??
+    (props.compact === undefined
+      ? TASKS
+      : { ...TASKS, columns: ["title", "state", "owner", "due"] });
   const summaries =
     props.summaries ?? (props.compact === undefined ? undefined : [{ id: block.id, count: total }]);
   const view: KinSpaceView = {
@@ -1141,8 +1146,8 @@ function FocusedTasks(props: {
     ...(summaries === undefined ? {} : { summaries }),
     lists: [
       {
-        list: "work",
-        fields: TASK_FIELDS,
+        list: block.source.list,
+        fields: props.fields ?? TASK_FIELDS,
         rows: props.rows,
         more,
         total,
@@ -1532,7 +1537,51 @@ describe("ListBlock compact summary-led parity", () => {
     expect(rowKeys(wideSection)).toEqual(["T-late", "T-undated", "T-zoya-doing"]);
   });
 
-  it("keeps summary-led compact ordering across paged rows", async () => {
+  it("preserves explicit sort, explicit grouping with custom state labels, and paging on compact web", async () => {
+    const sortedBlock: KinSpaceListBlock = {
+      ...TASKS,
+      columns: ["title", "state", "owner", "due"],
+      source: { list: "work", sort: { field: "title", dir: "asc" } },
+    };
+    await using sorted = await render(
+      <FocusedTasks
+        compact
+        block={sortedBlock}
+        figures={[WORK_SUMMARY_FIGURE]}
+        rows={[
+          datedTask("T-z", "Zebra overdue", "person:me", "open", "2026-12-11"),
+          datedTask("T-a", "Alpha due soon", "person:me", "open", "2026-12-16"),
+        ]}
+      />,
+    );
+    const sortedSection = sorted.container.querySelector('[data-kin-block="tasks"]')!;
+    await expect.element(sorted.getByText("Alpha due soon")).toBeVisible();
+    expect(bands(sortedSection)).toEqual([]);
+    expect(rowKeys(sortedSection)).toEqual(["T-a", "T-z"]);
+
+    const releaseFigure: KinSpaceFigure = {
+      type: "figure",
+      id: "release-count",
+      title: "Releases",
+      agg: { op: "count" },
+      source: { list: "list:releases" },
+    };
+    await using grouped = await render(
+      <FocusedTasks
+        compact
+        block={{ ...RELEASES, source: { list: "list:releases" } }}
+        fields={RELEASE_FIELDS}
+        figures={[releaseFigure]}
+        rows={[
+          release("R-1", "Beta build", "doing", "2026-12-12"),
+          release("R-2", "Alpha plan", "open", null),
+        ]}
+      />,
+    );
+    const groupedSection = grouped.container.querySelector('[data-kin-block="releases"]')!;
+    await expect.element(grouped.getByText("Beta build")).toBeVisible();
+    expect(bands(groupedSection)).toEqual(["Planned1", "Building1"]);
+
     const page1 = [
       ...Array.from({ length: 49 }, (_, i) =>
         datedTask(`T-p1-${i + 1}`, `Page 1 undated ${i + 1}`, "person:me", "open", null),

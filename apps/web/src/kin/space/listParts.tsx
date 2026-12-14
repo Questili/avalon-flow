@@ -112,7 +112,7 @@ export async function fetchSpaceRowsWindow(args: {
       }
     | null
     | undefined;
-  readonly baseRows: ReadonlyArray<KinSpaceRow>;
+  readonly getBaseRows: () => ReadonlyArray<KinSpaceRow>;
   readonly isCurrent: () => boolean;
 }): Promise<{
   readonly rows: ReadonlyArray<KinSpaceRow>;
@@ -121,7 +121,7 @@ export async function fetchSpaceRowsWindow(args: {
   readonly seq: number | undefined;
   readonly stamp: string | undefined;
 } | null> {
-  const { send, part, param, groupValue, targetCount, since, baseRows, isCurrent } = args;
+  const { send, part, param, groupValue, targetCount, since, getBaseRows, isCurrent } = args;
   const base = {
     part,
     ...(param === undefined ? {} : { param }),
@@ -159,7 +159,7 @@ export async function fetchSpaceRowsWindow(args: {
     if (!isCurrent() || !out.ok) return null;
     const delta = out.value.delta;
     if (delta !== undefined) {
-      const nextRows = applySpaceRowsDelta(baseRows, delta, targetCount);
+      const nextRows = applySpaceRowsDelta(getBaseRows(), delta, targetCount);
       // A delta that leaves a different number of rows than the host holds is re-read whole.
       if (nextRows.length === Math.min(out.value.total, targetCount)) {
         return {

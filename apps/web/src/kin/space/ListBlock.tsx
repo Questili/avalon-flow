@@ -251,7 +251,7 @@ export function ListBlock(props: { readonly block: KinSpaceListBlock; readonly k
         param: kit.param,
         targetCount,
         since,
-        baseRows: heldRef.current?.scopeKey === scopeKey ? heldRef.current.rows : rows,
+        getBaseRows: () => (heldRef.current?.scopeKey === scopeKey ? heldRef.current.rows : rows),
         isCurrent: current,
       });
       if (next === null) return done(null);

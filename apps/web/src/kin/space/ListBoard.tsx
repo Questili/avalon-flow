@@ -153,7 +153,7 @@ export function ListBoard(props: Drawn) {
         groupValue: key === NULL_LANE_KEY ? null : key,
         targetCount: laneCountsRef.current[key] ?? BOARD_COLUMN_PAGE,
         since: laneSeqRef.current[key],
-        baseRows: laneRowsRef.current[key] ?? [],
+        getBaseRows: () => laneRowsRef.current[key] ?? [],
         isCurrent: current,
       });
       if (next === null) return;
