@@ -8,6 +8,7 @@ import { run, person, actor, at, chief, drain, reasonOf, type Ctx } from "./work
 import {
   EnvironmentId,
   KinChatError,
+  KinChatId,
   KinPersonId,
   KinRecordKey,
   ProviderInstanceId,
@@ -20,6 +21,7 @@ import { scopesNamed } from "../../access/KinScopes.testkit.ts";
 import { KinChatService } from "../../chat/KinChatService.ts";
 import { startAgentWakeup } from "../../chat/WakeupAuthority.testkit.ts";
 import { KinRecords, type Writer } from "../../work/KinRecords.ts";
+import { CodingAgentCall } from "../../work/keyCall.ts";
 import * as Deals from "../../work/deals.ts";
 import * as LeadWork from "../../work/leadWork.ts";
 import * as KinWork from "../../work/ownerWork.ts";
@@ -1610,10 +1612,18 @@ it.effect(
         const { orgId, personId, sql, chat } = ctx;
         const { open, move, records, writer } = yield* sales(ctx);
         const coOwner = KinPersonId.make("co-owner");
+        const leadPerson = KinPersonId.make("lead-person");
         const member = KinPersonId.make("member");
-        yield* sql`INSERT INTO kin_people(person_id,org_id,handle,display_name,access,created_at)
-          VALUES (${coOwner},${orgId},'coowner','Meera','co_owner',${at}),
-            (${member},${orgId},'member','Zoya','member',${at})`;
+        yield* sql`INSERT INTO kin_people(person_id,org_id,handle,display_name,access,sees_clients,created_at)
+          VALUES (${coOwner},${orgId},'coowner','Meera','co_owner',1,${at}),
+            (${leadPerson},${orgId},'leadperson','Kabir','member',1,${at}),
+            (${member},${orgId},'member','Zoya','member',0,${at})`;
+        yield* records.create(orgId, writer, {
+          originKey: "owner:lead-project",
+          list: "projects",
+          title: "Lead's project",
+          owner: { _tag: "person", personId: leadPerson },
+        });
         yield* scopesNamed(orgId);
 
         const chats = yield* KinChatService;
@@ -1630,10 +1640,22 @@ it.effect(
             providerInstanceId: ProviderInstanceId.make("codex"),
           },
         };
+        const leadChat = (yield* chats.createDirect(
+          { _tag: "person", orgId, personId: leadPerson },
+          { orgId, agentId: chief },
+        )).chatId;
         const memberChat = (yield* chats.createDirect(
           { _tag: "person", orgId, personId: member },
           { orgId, agentId: chief },
         )).chatId;
+        const ownersGroup = KinChatId.make("owners-group");
+        yield* sql`INSERT INTO kin_chats (chat_id, org_id, kind, last_seq, created_at)
+          VALUES (${ownersGroup}, ${orgId}, 'team_group', 0, ${at})`;
+        yield* sql`INSERT INTO kin_chat_members (member_id, org_id, chat_id, principal_kind, person_id, role, joined_at)
+          VALUES ('og-owner', ${orgId}, ${ownersGroup}, 'person', ${personId}, 'owner', ${at}),
+            ('og-co', ${orgId}, ${ownersGroup}, 'person', ${coOwner}, 'member', ${at})`;
+        yield* sql`INSERT INTO kin_chat_members (member_id, org_id, chat_id, principal_kind, agent_id, role, joined_at)
+          VALUES ('og-chief', ${orgId}, ${ownersGroup}, 'agent', ${chief}, 'member', ${at})`;
         const wakeFrom = Effect.fn("test.wakeFrom")(function* (
           chatId: typeof chat,
           askerId: KinPersonId,
@@ -1703,7 +1725,18 @@ it.effect(
           status: "active",
         });
 
-        // Member gets only the bare fact (no workflow name, Space, or status).
+        // Lead viewer and member get only the bare fact (no workflow name, Space, or status).
+        yield* wakeFrom(leadChat, leadPerson, "lead-turn");
+        assert.deepStrictEqual((yield* LeadWork.get(scope, { key: wonKey })).workflow, {
+          madeByWorkflow: true,
+        });
+        assert.deepStrictEqual(
+          (yield* KinWork.get([{ _tag: "person", orgId, personId: leadPerson }], {
+            orgId,
+            key: wonKey,
+          })).workflow,
+          {},
+        );
         yield* wakeFrom(memberChat, member, "member-turn");
         const memberRecord = yield* LeadWork.get(scope, { key: wonKey });
         assert.deepStrictEqual(memberRecord.workflow, { madeByWorkflow: true });
@@ -1713,7 +1746,14 @@ it.effect(
         });
         assert.deepStrictEqual(memberDetail.workflow, {});
 
-        // Pausing the workflow updates status to "paused" live.
+        // A coding-agent key also gets only the bare fact (no workflow name, Space, or status).
+        const keyedDetail = yield* KinWork.get([{ _tag: "person", orgId, personId }], {
+          orgId,
+          key: wonKey,
+        }).pipe(Effect.provideService(CodingAgentCall, "key-laptop"));
+        assert.deepStrictEqual(keyedDetail.workflow, {});
+
+        // Pausing updates status to "paused"; renaming shows the current name; removing returns bare fact for everyone.
         yield* control(
           { orgId, personId, space: "prospects" },
           { id: wonId, rev: wonDraft.rev + 1, action: "pause", requestId: "pause-won" },
@@ -1726,6 +1766,53 @@ it.effect(
           spaceName: "Prospects",
           status: "paused",
         });
+        const renamedDraft = yield* propose({ ...actor(ctx), space: "prospects" }, "wake-rename", {
+          id: wonId,
+          rev: wonDraft.rev + 2,
+          draft: { ...wonFlow, name: "Deal won kickoff v2" },
+        });
+        yield* control(
+          { orgId, personId, space: "prospects" },
+          { id: wonId, rev: renamedDraft.rev, action: "activate", requestId: "on-won-v2" },
+        );
+        assert.deepStrictEqual(
+          (yield* KinWork.get([{ _tag: "person", orgId, personId: coOwner }], {
+            orgId,
+            key: wonKey,
+          })).workflow,
+          {
+            name: "Deal won kickoff v2",
+            space: "prospects",
+            spaceName: "Prospects",
+            status: "active",
+          },
+        );
+        yield* control(
+          { orgId, personId, space: "prospects" },
+          { id: wonId, rev: renamedDraft.rev + 1, action: "pause", requestId: "pause-won-v2" },
+        );
+        yield* control(
+          { orgId, personId, space: "prospects" },
+          { id: wonId, rev: renamedDraft.rev + 2, action: "remove", requestId: "remove-won" },
+        );
+        yield* wakeFrom(chat, personId, "owner-removed");
+        assert.deepStrictEqual((yield* LeadWork.get(scope, { key: wonKey })).workflow, {
+          madeByWorkflow: true,
+        });
+        assert.deepStrictEqual(
+          (yield* KinWork.get([{ _tag: "person", orgId, personId }], {
+            orgId,
+            key: wonKey,
+          })).workflow,
+          {},
+        );
+        assert.deepStrictEqual(
+          (yield* KinWork.get([{ _tag: "person", orgId, personId: coOwner }], {
+            orgId,
+            key: wonKey,
+          })).workflow,
+          {},
+        );
 
         // 2. Personal mine-* Space workflow: owner sees it, co-owner gets bare fact only.
         const personalSpace = "mine-desk";
@@ -1774,6 +1861,19 @@ it.effect(
         });
         assert.deepStrictEqual(coOwnerMine.workflow, {});
 
+        // Owner + co-owner chat about one owner's private-Space workflow returns bare fact only.
+        yield* wakeFrom(chat, personId, "owner-dm-mine");
+        assert.deepStrictEqual((yield* LeadWork.get(scope, { key: mineKey })).workflow, {
+          name: "Private owner rule",
+          space: personalSpace,
+          spaceName: "My Desk",
+          status: "active",
+        });
+        yield* wakeFrom(ownersGroup, personId, "owners-group-mine");
+        assert.deepStrictEqual((yield* LeadWork.get(scope, { key: mineKey })).workflow, {
+          madeByWorkflow: true,
+        });
+
         // Archiving the Space falls back to bare fact (no link to an archived Space).
         const ownerCaller = KinSpaces.personCaller(
           [{ _tag: "person", orgId, personId }],
@@ -1793,7 +1893,107 @@ it.effect(
         });
         assert.deepStrictEqual(archivedMine.workflow, {});
 
-        // 3. Hand-made task and pre-change workflow task ("process:<hash>") have no workflow origin.
+        // 3. Space openability: section off, archived list, and team-* custom register Space.
+        const shell = yield* KinShell.KinShell;
+        const projFlow: Process = {
+          name: "Project kickoff",
+          start: { when: "button" },
+          steps: [{ action: "createTask", with: { title: "Project workflow task" } }],
+        };
+        const projDraft = yield* propose({ ...actor(ctx), space: "projects" }, "wake-proj", {
+          draft: projFlow,
+        });
+        const projId = projDraft.workflow.id!;
+        yield* control(
+          { orgId, personId, space: "projects" },
+          { id: projId, rev: projDraft.rev, action: "activate", requestId: "on-proj" },
+        );
+        yield* control(
+          { orgId, personId, space: "projects" },
+          { id: projId, rev: projDraft.rev + 1, action: "run", requestId: "go-proj" },
+        );
+        yield* drain(orgId);
+        const [projTaskRow] = yield* sql<{ key: string }>`SELECT key FROM kin_records
+          WHERE org_id = ${orgId} AND register_id = 'work' AND title = 'Project workflow task'`;
+        const projKey = KinRecordKey.make(projTaskRow!.key);
+        assert.deepStrictEqual(
+          (yield* KinWork.get([{ _tag: "person", orgId, personId }], { orgId, key: projKey }))
+            .workflow,
+          { name: "Project kickoff", space: "projects", spaceName: "Projects", status: "active" },
+        );
+        // Switching the Clients section off hides Projects Space -> bare fact only.
+        const s0 = yield* shell.get(orgId);
+        yield* shell.set(orgId, personId, s0.rev, [{ id: "clients", on: false }]);
+        assert.deepStrictEqual(
+          (yield* KinWork.get([{ _tag: "person", orgId, personId }], { orgId, key: projKey }))
+            .workflow,
+          {},
+        );
+        const s1 = yield* shell.get(orgId);
+        yield* shell.set(orgId, personId, s1.rev, []);
+
+        // team-* custom register Space: open while team-shared, bare fact when unshared or archived.
+        const customList = yield* proposalFor(orgId, {
+          name: "Renewals",
+          team: true,
+          fields: [{ label: "Vendor", type: "text" }],
+        });
+        yield* defineList(orgId, customList, 0);
+        const teamSpace = "team-renewals00000001";
+        const createdTeam = yield* KinSpaces.shape(ownerCaller, {
+          orgId,
+          space: "tasks",
+          team: true,
+          rev: 0,
+          create: { id: teamSpace, name: "Renewals", list: `list:${customList.id}` },
+        });
+        assert.isTrue(createdTeam.ok);
+        const teamFlow: Process = {
+          name: "Renewal check",
+          start: { when: "button" },
+          steps: [{ action: "createTask", with: { title: "Renewal workflow task" } }],
+        };
+        const teamDraft = yield* propose({ ...actor(ctx), space: teamSpace }, "wake-team", {
+          draft: teamFlow,
+        });
+        const teamFlowId = teamDraft.workflow.id!;
+        yield* control(
+          { orgId, personId, space: teamSpace },
+          { id: teamFlowId, rev: teamDraft.rev, action: "activate", requestId: "on-team" },
+        );
+        yield* control(
+          { orgId, personId, space: teamSpace },
+          { id: teamFlowId, rev: teamDraft.rev + 1, action: "run", requestId: "go-team" },
+        );
+        yield* drain(orgId);
+        const [teamTaskRow] = yield* sql<{ key: string }>`SELECT key FROM kin_records
+          WHERE org_id = ${orgId} AND register_id = 'work' AND title = 'Renewal workflow task'`;
+        const teamKey = KinRecordKey.make(teamTaskRow!.key);
+        assert.deepStrictEqual(
+          (yield* KinWork.get([{ _tag: "person", orgId, personId: coOwner }], {
+            orgId,
+            key: teamKey,
+          })).workflow,
+          { name: "Renewal check", space: teamSpace, spaceName: "Renewals", status: "active" },
+        );
+        // Unsharing the custom list (team = false) closes the team-* Space -> bare fact only.
+        yield* sql`UPDATE kin_registers SET definition_json = json_set(definition_json, '$.team', json('false'))
+          WHERE org_id = ${orgId} AND register_id = ${customList.id}`;
+        assert.deepStrictEqual(
+          (yield* KinWork.get([{ _tag: "person", orgId, personId }], { orgId, key: teamKey }))
+            .workflow,
+          {},
+        );
+        // Re-sharing and archiving the custom list also returns bare fact only.
+        yield* sql`UPDATE kin_registers SET definition_json = json_set(definition_json, '$.team', json('true')), archived_at = 1
+          WHERE org_id = ${orgId} AND register_id = ${customList.id}`;
+        assert.deepStrictEqual(
+          (yield* KinWork.get([{ _tag: "person", orgId, personId }], { orgId, key: teamKey }))
+            .workflow,
+          {},
+        );
+
+        // 4. Hand-made task and pre-change workflow task ("process:<hash>") have no workflow origin.
         const { row: handMade } = yield* records.create(orgId, writer, {
           originKey: "owner:hand-made",
           list: "work",

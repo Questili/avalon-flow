@@ -504,7 +504,7 @@ export const KinWorkflowOrigin = Schema.Struct({
   name: Schema.optional(KinTrimmedText),
   space: Schema.optional(Schema.String.check(Schema.isPattern(/^[a-z][a-z0-9-]{0,39}$/))),
   spaceName: Schema.optional(KinTrimmedText),
-  status: Schema.optional(Schema.Literals(["active", "paused", "draft", "removed"])),
+  status: Schema.optional(Schema.Literals(["active", "paused", "draft"])),
 });
 export type KinWorkflowOrigin = typeof KinWorkflowOrigin.Type;
 

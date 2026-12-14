@@ -494,7 +494,7 @@ export const GetResult = Schema.Struct({
         name: Schema.String,
         space: Schema.String,
         spaceName: Schema.String,
-        status: Schema.Literals(["active", "paused", "draft", "removed"]),
+        status: Schema.Literals(["active", "paused", "draft"]),
       }),
       Schema.Struct({
         madeByWorkflow: Schema.Literal(true),
