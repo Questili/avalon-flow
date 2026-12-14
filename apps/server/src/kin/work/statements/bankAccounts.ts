@@ -1,4 +1,4 @@
-import { settleDay, type Statement, type StatementRow } from "./statementTable.ts";
+import { settleOrder, type Statement, type StatementRow } from "./statementTable.ts";
 
 /**
  * Same kind, currency and last four digits (and bank, when both name one) are one account, gaps
@@ -144,19 +144,20 @@ export const periodOf = (statement: Pick<Statement, "from" | "to" | "rows">) => 
   return starts < ends ? { from: starts, on: ends } : { from: ends, on: starts };
 };
 
-/** As in confirmedCoverage: newest first reverses the index tie-break within a day. */
+/** As in confirmedCoverage: only older reads without a proved step need the date fallback. */
 export const chronologicalRows = <R extends Moved & Pick<StatementRow, "date" | "index">>(
-  statement: Pick<Statement, "kind" | "openingMinor" | "closingMinor"> & {
+  statement: Pick<Statement, "kind" | "openingMinor" | "closingMinor" | "balanceStep"> & {
     readonly rows: ReadonlyArray<R>;
   },
 ) => {
   const { rows } = statement;
-  if (rows.length < 2) return rows;
+  if (rows.length < 2 || statement.balanceStep === 1) return rows;
+  if (statement.balanceStep === -1) return rows.toReversed();
   const first = rows[0]!.date;
   const last = rows.at(-1)!.date;
   if (first === last && rows.every((row) => row.date === first)) {
-    const order = settleDay(rows, statement);
-    if (order === null) return null;
+    const order = settleOrder(rows, statement);
+    if (order.problem !== undefined) return null;
     return order.reversed ? rows.toReversed() : rows;
   }
   const step = first > last ? -1 : 1;

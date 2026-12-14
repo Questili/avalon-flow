@@ -74,7 +74,10 @@ const closingOf = (statement: Statement) => {
   }
   return withBalance?.balanceMinor == null
     ? undefined
-    : { minor: withBalance.balanceMinor, on: withBalance.date };
+    : {
+        minor: withBalance.balanceMinor,
+        on: withBalance === statement.rows.at(-1) ? lastDay! : withBalance.date,
+      };
 };
 
 /** Only a statement's four digits name its account: the rest of what it says is the bank's text. */

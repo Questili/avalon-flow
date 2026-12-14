@@ -220,7 +220,8 @@ const heldBackWhy = (review: Review) =>
         ? "Nothing is ticked: the statement doesn't check out, so a row may be misread. Check each, then tick it."
         : review.statement.check.status === "unchecked"
           ? "Nothing is ticked: Avalon Flow couldn't check these rows against the statement's own balances and text. Check each, then tick it."
-          : review.source === "file" &&
+          : // PDFs go through provenTable: without a printed opening its proof is already unchecked.
+            review.source === "file" &&
               review.format !== "pdf" &&
               review.statement.openingMinor === null &&
               review.statement.rows.some((row) => row.balanceMinor !== null)
