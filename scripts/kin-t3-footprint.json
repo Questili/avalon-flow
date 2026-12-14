@@ -316,6 +316,7 @@
     "apps/mobile/src/features/pull-requests/PullRequestMedia.tsx",
     "apps/mobile/src/features/settings/CloudVoiceSection.tsx",
     "apps/mobile/src/features/settings/SettingsAboutRouteScreen.tsx",
+    "apps/mobile/src/features/settings/SettingsProviderAccountsRouteScreen.tsx",
     "apps/mobile/src/features/settings/SettingsRouteScreen.tsx",
     "apps/mobile/src/features/settings/appearance/useScaledTextRole.ts",
     "apps/mobile/src/features/settings/components/SettingsRow.tsx",
