@@ -161,6 +161,11 @@ export class KinMemoryChanges extends Context.Service<
       KinMemoryRules,
       KinChatError | KinMemoryRulesPairAgain | KinMemoryRulesTooLarge
     >;
+    /** Server-only, for "Download everything": the standing rules, behind `list`'s owner check. */
+    readonly exportRules: (
+      people: ReadonlyArray<PersonIdentity>,
+      input: { readonly orgId: KinOrgId },
+    ) => Effect.Effect<KinMemoryRules, KinChatError>;
     readonly saveRules: (
       session: AuthenticatedSession,
       input: KinMemorySaveRulesInput,
@@ -753,6 +758,11 @@ const make = Effect.gen(function* () {
         Effect.mapError((error) => (error._tag === "KinMemoryRulesTooLarge" ? error : unavailable)),
       );
     }),
+    exportRules: Effect.fn("KinMemoryChanges.exportRules")(function* (people, input) {
+      const { port } = yield* ownerOf(people, input.orgId);
+      if (port.readRulesBook === undefined) return yield* unavailable;
+      return yield* port.readRulesBook(input.orgId);
+    }, failed),
     saveRules: Effect.fn("KinMemoryChanges.saveRules")(function* (session, input) {
       const check = rulesOwner(session, input.orgId);
       yield* check;
