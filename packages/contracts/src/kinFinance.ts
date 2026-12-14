@@ -111,6 +111,8 @@ export type KinListCheck = typeof KinListCheck.Type;
 export const KinListDefinition = Schema.Struct({
   list: KinListId,
   name: Label,
+  /** Singular noun for one entry ("task", "invoice", "leave request"); optional for older hosts. */
+  noun: Schema.optional(Label),
   /** Its entries' key prefix: `EXP` makes `EXP-31`. */
   prefix: Schema.String.check(Schema.isPattern(/^[A-Z][A-Z0-9]{0,5}$/)),
   /** Work and the light CRM: code depends on them and their shape is fixed. */
@@ -154,6 +156,110 @@ export const KinListDefinition = Schema.Struct({
   open: NonNegativeInt,
 });
 export type KinListDefinition = typeof KinListDefinition.Type;
+
+/** Internal bookkeeping fields on built-in lists; never shown to people as list columns or details. */
+const KIN_BUILT_IN_INTERNAL_FIELDS: Readonly<Record<string, ReadonlySet<string>>> = {
+  work: new Set(["reason", "untold", "fromDoc", "fromSection", "fromHash"]),
+  contacts: new Set(["emails", "phones"]),
+  goals: new Set(["direction", "above", "below", "every", "spec", "source"]),
+  docs: new Set(["home"]),
+};
+
+const KIN_BUILT_IN_FIELD_LABELS: Readonly<Record<string, Readonly<Record<string, string>>>> = {
+  work: {
+    milestone: "Milestone",
+    size: "Size",
+    attendees: "Attendees",
+    where: "Where",
+    from: "Where it was promised",
+    alsoOn: "With",
+    promisedTo: "Promised to",
+  },
+  projects: {
+    repos: "Repos",
+    billing: "Billing",
+    value: "Value",
+    billableHours: "Billable hours",
+    hourlyRate: "Hourly rate",
+    hourlyCap: "Project cap",
+    agreedTotal: "Agreed total",
+    startsOn: "Starts",
+    renewsOn: "Renews on",
+    noticeDays: "Notice days",
+    members: "People",
+    audience: "Audience",
+  },
+  clients: {
+    terms: "Terms",
+    address: "Billing address",
+    gstin: "Tax number",
+    accountsForTax: "Accounts for the tax themselves",
+    placeOfSupply: "Place of supply",
+    source: "Came from",
+    tags: "Tags",
+    nickname: "Nickname",
+  },
+  contacts: {
+    role: "Role",
+    email: "Email",
+    phone: "Phone",
+    tags: "Tags",
+    billing: "Gets invoices",
+  },
+  goals: {
+    measure: "Measures",
+    target: "Target",
+    current: "Now at",
+    unit: "Counts",
+    startsOn: "From",
+  },
+  deals: {
+    stage: "Stage",
+    value: "Value",
+    source: "Came from",
+    lostReason: "Lost reason",
+    concerns: "Concerns",
+  },
+};
+
+export const kinBuiltInInternalField = (list: string | undefined, key: string): boolean =>
+  list !== undefined && KIN_BUILT_IN_INTERNAL_FIELDS[list]?.has(key) === true;
+
+export const kinBuiltInFieldLabel = (
+  list: string | undefined,
+  field: Pick<KinListField, "key" | "label">,
+): string =>
+  list !== undefined && field.label === field.key
+    ? (KIN_BUILT_IN_FIELD_LABELS[list]?.[field.key] ?? field.label)
+    : field.label;
+
+const KIN_LIST_TITLE_LABELS: Readonly<Record<string, string>> = {
+  work: "Task",
+  clients: "Client",
+  contacts: "Contact",
+  projects: "Project",
+  milestones: "Milestone",
+  goals: "Goal",
+  deals: "Deal",
+  docs: "Doc",
+  invoices: "Invoice",
+  expenses: "Expense",
+  receipts: "Receipt",
+  quotes: "Quote",
+  dates: "Date",
+  credit_notes: "Credit note",
+};
+
+/** Singular heading for a list's first column, falling back to "Entry" when none is known. */
+export const kinListTitleLabel = (
+  def: Pick<KinListDefinition, "list" | "noun" | "bankRegister">,
+): string => {
+  const noun = def.noun?.trim();
+  if (noun !== undefined && noun !== "" && !(def.list === "work" && noun.toLowerCase() === "entry"))
+    return noun[0]!.toUpperCase() + noun.slice(1);
+  if (def.bankRegister === true) return "Bank transaction";
+  return KIN_LIST_TITLE_LABELS[def.list] ?? "Entry";
+};
 
 const DEBIT = /^(debit|dr|out|withdrawal|paid|spent|money out)/i;
 const CREDIT = /^(credit|cr|in|deposit|received|money in)/i;
