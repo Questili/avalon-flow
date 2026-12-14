@@ -89,12 +89,10 @@ export const EXPORT_READS = [
   "kin_file_copies",
   "kin_leads",
   "kin_company_profile",
-
   "kin_number_values",
   "kin_money_budgets",
   "kin_record_links",
   "kin_widgets",
-
   "kin_space_shapes",
   "kin_space_processes",
   "kin_process_versions",
@@ -1029,7 +1027,7 @@ const make = Effect.fn("KinExport.make")(function* (
       Stream.concat(Stream.make({ name: "memory.jsonl", data: memory.pipe(Stream.encodeText) })),
       Stream.concat(section("spaces", spacesFor(viewer))),
       Stream.concat(section("schedules", schedulesFor(viewer))),
-      Stream.concat(section("numbers", numbersFor(viewer))),
+      Stream.concat(section("numbers", numbersFor(viewer, missing))),
       Stream.concat(section("budgets", budgetsFor(viewer))),
       Stream.concat(section("links", linksFor(viewer))),
       Stream.concat(section("statements", statementsFor(viewer))),
