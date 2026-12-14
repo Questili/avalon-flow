@@ -120,6 +120,8 @@ import {
   proposalFor,
 } from "./registers.ts";
 import { ensureBankList } from "./statements/bankList.ts";
+import * as BankSenders from "./statements/bankSenders.ts";
+import { openEntries } from "./statements/invoiceCredits.ts";
 import { waitLine } from "./statements/passwordBudget.ts";
 import * as OwnerMoneyAnswers from "./ownerMoneyAnswers.ts";
 import * as OwnerWork from "./ownerWork.ts";
@@ -2625,6 +2627,9 @@ describe("invoices", () => {
     "agent edited it",
     "not from the bank",
     "sender approval removed",
+    "address re-approved for a different bank",
+    "alert bank unknown",
+    "alert from before sender tracking",
     "another client",
     "already used",
     "another currency",
@@ -2663,7 +2668,12 @@ describe("invoices", () => {
       const agent = { actor: { _tag: "agent" as const, agentId: lead }, via: "lead" as const };
       const approved = evidence === "approved alert";
       const statement = evidence === "confirmed statement";
-      const alert = approved || evidence === "sender approval removed";
+      const alert =
+        approved ||
+        evidence === "sender approval removed" ||
+        evidence === "address re-approved for a different bank" ||
+        evidence === "alert bank unknown" ||
+        evidence === "alert from before sender tracking";
       const address = "alerts@bank.example";
       const { row } = yield* records.create(orgId, evidence === "agent wrote it" ? agent : system, {
         list: bankList.id,
@@ -2690,11 +2700,28 @@ describe("invoices", () => {
         yield* sql`UPDATE kin_record_changes SET actor_kind = 'agent', kind = 'updated'
             WHERE org_id = ${orgId} AND record_id = ${row.recordId}`;
       if (alert) {
-        yield* sql`INSERT INTO kin_bank_senders (org_id, address, bank_key, bank_name, state, created_at)
-            VALUES (${orgId}, ${address}, 'invented', 'Invented Bank', ${approved ? "approved" : "removed"}, ${NOW})`;
+        const carried = evidence === "alert from before sender tracking";
+        const sender = {
+          address,
+          bankName: carried ? "HDFC Bank" : "Invented Bank",
+          accounts: ["4821"],
+        };
+        yield* BankSenders.add(orgId, ownerId, sender);
         yield* sql`INSERT INTO kin_bank_alerts (org_id, alert_id, connection_id, thread_id, outcome,
-            record_id, seen_at, sender_address)
-            VALUES (${orgId}, 'alert', 'mailbox', 'thread', 'recorded', ${row.recordId}, ${NOW}, ${address})`;
+            record_id, seen_at, sender_address, bank, account)
+            VALUES (${orgId}, 'alert', 'mailbox', 'thread', 'recorded', ${row.recordId}, ${NOW}, ${carried ? null : address},
+              ${evidence === "alert bank unknown" ? null : sender.bankName}, '4821')`;
+        if (!approved && !carried) {
+          yield* BankSenders.remove(orgId, ownerId, address);
+          if (evidence !== "sender approval removed")
+            yield* BankSenders.add(orgId, ownerId, { ...sender, bankName: "Other Bank" });
+        }
+        const offers = yield* openEntries(orgId, bankList, "credit", undefined);
+        assert.deepStrictEqual(
+          offers.map((entry) => entry.key),
+          approved || carried ? [row.key] : [],
+        );
+        assert.strictEqual((yield* records.get(orgId, row.key))?.rev, row.rev);
       }
       const claim = (amount: string) =>
         LeadMoney.payment(scope, {

@@ -232,6 +232,16 @@ export const accountLabel = (statement: Pick<Statement, "bank" | "account" | "ki
     ? (statement.bank ?? (statement.kind === "card" ? "Card" : "Bank account"))
     : `${statement.bank ?? (statement.kind === "card" ? "Card" : "Account")} ••${statement.account}`;
 
+/** Only the full label written by rowFields proves which bank owns a matching ending. */
+export function sameBankAccount(label: unknown, bank: string | null, account: string | null) {
+  return (
+    typeof label === "string" &&
+    !!bank &&
+    !!account &&
+    label.trim().toLowerCase() === accountLabel({ kind: "account", bank, account }).toLowerCase()
+  );
+}
+
 /**
  * The account a row's identity names: its keyed id and currency, so only the same account's rows
  * are one; an unidentified account's only within its own statement. A statement first read before
@@ -388,6 +398,12 @@ export const knownRows = Effect.fn("KinBankList.known")(function* (
         return false;
       if (dayIn(other.dateAt, zone) !== row.date) return false;
       const fields = parseFields(other.fieldsJson);
+      if (
+        isAlertEntry(other) &&
+        (statement.kind !== "account" ||
+          !sameBankAccount(fields.account, statement.bank, statement.account))
+      )
+        return false;
       const direction = typeof fields.direction === "string" ? fields.direction : null;
       if (direction !== null && kinBankDirection(direction) !== row.direction) return false;
       const account = last4(typeof fields.account === "string" ? fields.account : null);

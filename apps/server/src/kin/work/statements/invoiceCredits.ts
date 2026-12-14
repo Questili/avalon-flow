@@ -53,11 +53,18 @@ export const noAgentHand = (sql: SqlClient.SqlClient) => sql`r.created_by_kind <
   AND NOT EXISTS (SELECT 1 FROM kin_record_changes c WHERE c.org_id = r.org_id
     AND c.record_id = r.record_id AND c.actor_kind = 'agent' AND c.kind <> 'linked')`;
 
-// Duplicates can point to statement entries; only the alert that created an entry can taint it.
+// A sender can be removed and added for a different bank. Unread mail has no bank of record.
+export const approvedAlertSender = (sql: SqlClient.SqlClient) => sql`
+    s.org_id = a.org_id AND s.address = a.sender_address AND s.state = 'approved'
+    AND (lower(s.bank_name) = lower(a.bank)
+      OR (a.bank IS NULL AND a.outcome IN ('unparsed', 'unverified')))`;
+
+// Duplicates can point to statement entries. Pre-sender records remain in the list but can't
+// establish approval in bankSource.
 export const notRemovedAlert = (sql: SqlClient.SqlClient) => sql`NOT EXISTS (
-    SELECT 1 FROM kin_bank_alerts a JOIN kin_bank_senders s
-      ON s.org_id = a.org_id AND s.address = a.sender_address AND s.state = 'removed'
-    WHERE a.org_id = r.org_id AND a.record_id = r.record_id AND a.outcome = 'recorded')`;
+    SELECT 1 FROM kin_bank_alerts a LEFT JOIN kin_bank_senders s ON ${approvedAlertSender(sql)}
+    WHERE a.org_id = r.org_id AND a.record_id = r.record_id AND a.outcome = 'recorded'
+      AND a.sender_address IS NOT NULL AND s.address IS NULL)`;
 
 /** Whether an agent wrote this entry or changed it since, so Kin won't take it for money in. */
 export const agentWrote = Effect.fn("KinStatements.agentWrote")(function* (
@@ -72,8 +79,7 @@ export const agentWrote = Effect.fn("KinStatements.agentWrote")(function* (
 
 export const bankSource = (sql: SqlClient.SqlClient) => sql`(
     r.origin_key LIKE ${originKeyOf("%")}
-    OR EXISTS (SELECT 1 FROM kin_bank_alerts a JOIN kin_bank_senders s
-      ON s.org_id = a.org_id AND s.address = a.sender_address AND s.state = 'approved'
+    OR EXISTS (SELECT 1 FROM kin_bank_alerts a JOIN kin_bank_senders s ON ${approvedAlertSender(sql)}
       WHERE a.org_id = r.org_id AND a.record_id = r.record_id AND a.outcome = 'recorded')
   )`;
 

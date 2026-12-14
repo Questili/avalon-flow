@@ -33,6 +33,7 @@ import { alertsBeside, type AlertBalance } from "./statements/bankAlerts.ts";
 import { bankKnown } from "./statements/bankKnown.ts";
 import {
   type AccountRead,
+  bankNameKey,
   chronologicalRows,
   openingOf,
   periodOf,
@@ -158,7 +159,7 @@ const recordedMoney = Effect.fn("KinMoneyAnswers.recorded")(function* (
 
 type Read = AccountRead & {
   readonly statementId: string;
-  /** Everything Kin stores of an account: kind, bank, last four digits, and currency. */
+  /** Keep separate reads for distinct keyed numbers even when their printed endings match. */
   readonly identity: string;
   readonly label: string;
   readonly minor: number;
@@ -193,24 +194,43 @@ export const cashPosition = Effect.fn("KinMoneyAnswers.cash")(function* (
     FROM kin_bank_statements
     WHERE org_id = ${orgId} AND status = 'read' AND review_json IS NOT NULL
     ORDER BY read_at, statement_id`;
+  // Even an unconfirmed statement can establish that an ending identifies two accounts.
+  // It cannot supply a balance, nor can an alert with just those digits choose between them.
+  const numbers = new Map<string, { bank: string | null; ids: Set<string> }>();
+  const ending = (bank: string | null, account: string | null, currency: string) =>
+    [bank?.toLowerCase() ?? "", account ?? "", currency].join("\u0000");
+  // A missing name or punctuation variant can make a match ambiguous, never prove one.
+  const collides = ({
+    bank,
+    account,
+    currency,
+  }: Pick<AlertBalance, "bank" | "account" | "currency">) => {
+    if (numbers.has(ending(null, account, currency))) return true;
+    const match = numbers.get(ending(bankNameKey(bank) ?? bank, account, currency));
+    return match !== undefined && (match.bank !== bank.toLowerCase() || match.ids.size > 1);
+  };
   const reads = stored.flatMap((row): ReadonlyArray<Read> => {
     const statement = reviewOf(row.reviewJson)?.statement;
     if (!statement) return [];
+    const digits = /^\d{4}$/.test(statement.account ?? "") ? statement.account : null;
+    if (statement.kind === "account" && digits) {
+      const bank = statement.bank?.toLowerCase() ?? null;
+      const key = ending(bankNameKey(bank) ?? bank, digits, statement.currency);
+      const match = numbers.get(key) ?? { bank, ids: new Set<string>() };
+      if (match.bank !== bank) match.bank = null;
+      if (statement.accountId) match.ids.add(statement.accountId);
+      numbers.set(key, match);
+    }
     const rows = chronologicalRows(statement);
     if (rows === null) return [];
+    const identity = ending(statement.bank, statement.account, statement.currency);
     const closing = closingOf({ ...statement, rows });
     const period = periodOf(statement);
     if (closing === undefined || period === undefined) return [];
-    const digits = /^\d{4}$/.test(statement.account ?? "") ? statement.account : null;
     return [
       {
         statementId: row.statementId,
-        identity: [
-          statement.kind,
-          (statement.bank ?? "").toLowerCase(),
-          statement.account ?? "",
-          statement.currency,
-        ].join("\u0000"),
+        identity: [statement.kind, identity, statement.accountId ?? ""].join("\u0000"),
         label: accountLabel(statement),
         kind: statement.kind,
         bank: statement.bank,
@@ -235,18 +255,29 @@ export const cashPosition = Effect.fn("KinMoneyAnswers.cash")(function* (
     ];
   });
   const byDay = (a: Read, b: Read) => (a.on === b.on ? 0 : a.on < b.on ? -1 : 1);
-  const groups = sameAccounts(reads.filter((one) => one.standing === undefined));
+  const groups = sameAccounts(reads.filter((one) => one.standing === undefined)).map((group) => ({
+    ...group,
+    accountId: group.reads.find((one) => one.accountId !== null)?.accountId ?? null,
+  }));
   // A read not of record belongs beside the one account it could be, when there is just one.
   const candidates = (read: Read) =>
     groups.filter((group) => {
       const head = group.reads.at(-1)!;
+      if (
+        head.kind !== read.kind ||
+        head.currency !== read.currency ||
+        (group.digits !== null && read.digits !== null && group.digits !== read.digits) ||
+        group.bank?.toLowerCase() !== read.bank?.toLowerCase()
+      )
+        return false;
+      if (read.accountId !== null && group.accountId !== null)
+        return group.accountId === read.accountId;
+      if (read.kind === "card") return true;
       return (
-        head.kind === read.kind &&
-        head.currency === read.currency &&
-        (group.digits === null || read.digits === null || group.digits === read.digits) &&
-        (group.bank === null ||
-          read.bank === null ||
-          group.bank.toLowerCase() === read.bank.toLowerCase())
+        read.bank !== null &&
+        read.digits !== null &&
+        group.digits !== null &&
+        !collides({ bank: read.bank, account: read.digits, currency: read.currency })
       );
     });
   // The newest read not of record per identity, unless a balance of record is as new.
@@ -283,7 +314,7 @@ export const cashPosition = Effect.fn("KinMoneyAnswers.cash")(function* (
         (a.label === b.label ? 0 : a.label < b.label ? -1 : 1) ||
         byDay(a, b),
     );
-  const alerts = yield* alertsBeside(orgId, statementAccounts);
+  const alerts = yield* alertsBeside(orgId, statementAccounts, collides);
   const accounts = statementAccounts.map((one) => ({ ...one, alert: alerts.beside.get(one) }));
   const shownBeside = new Set(
     accounts.flatMap((one) => (one.newerRead === undefined ? [] : [one.newerRead])),
@@ -297,6 +328,7 @@ export const cashPosition = Effect.fn("KinMoneyAnswers.cash")(function* (
   // An alert on its own is its own account, unless it could be one a statement has: then Kin
   // can't tell one account from two, and gives no total.
   const couldBe = (alert: AlertBalance) =>
+    collides(alert) ||
     held.some(
       (one) =>
         one.currency === alert.currency &&
@@ -344,7 +376,7 @@ export const cashPosition = Effect.fn("KinMoneyAnswers.cash")(function* (
     };
   });
   const everyAlert = [...alerts.beside.values(), ...alerts.alone];
-  const bankFigures = [...new Set([...currencies, ...alertOnly.map((one) => one.currency)])]
+  const bankFigures = [...new Set([...currencies, ...alerts.alone.map((one) => one.currency)])]
     .toSorted()
     .flatMap((currency): ReadonlyArray<BankFigures> => {
       const these = held.filter((one) => one.currency === currency);
@@ -362,6 +394,7 @@ export const cashPosition = Effect.fn("KinMoneyAnswers.cash")(function* (
             currency,
             withheld: [...parts, ...maybeSame.map((one) => alertPart(alertLabel(one), one))],
             unsure: maybeSame.map(alertLabel),
+            sameEnding: maybeSame.some(collides),
           },
         ];
       const oldest = Math.min(...parts.map((one) => one.at));
@@ -451,6 +484,7 @@ type BankFigures =
       readonly withheld: ReadonlyArray<BankPart>;
       /** The alerts that may be an account a statement has. */
       readonly unsure: ReadonlyArray<string>;
+      readonly sameEnding: boolean;
     }
   | BankTotal;
 type BankTotal = {
@@ -562,12 +596,16 @@ export const cashAnswer = (cash: CashPosition) => {
             ? { totalOfTheseAccounts: formatMinor(figures.balance.minor, currency) }
             : named?.withheld !== undefined
               ? {
-                  totalWithheld: `Avalon Flow can't tell whether the bank alert of ${named.unsure.join(" or ")} is of an account a statement already gives, so ${currency} has no total. A statement with that account's last four digits would tell.`,
+                  totalWithheld:
+                    `Avalon Flow can't tell whether the bank alert of ${named.unsure.join(" or ")} is of an account a statement already gives, so ${currency} has no total.` +
+                    (named.sameEnding
+                      ? ""
+                      : " A statement with that account's last four digits would tell."),
                 }
               : {
                   totalWithheld: `Avalon Flow can't tell apart balances that may be one account's, so ${currency} has no total. A statement that opens on another's closing balance links them.`,
                 }),
-          ...(legacy === undefined
+          ...(legacy === undefined && figures !== undefined
             ? {
                 noConfirmedStatement: `No bank statement the owner confirmed gives a balance in ${currency}: this total is the bank's alert mails only.`,
               }

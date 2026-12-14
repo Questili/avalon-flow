@@ -54,6 +54,8 @@ import { ensureBankList, findBankList, knownRows } from "./bankList.ts";
 import { creditMatches, openEntries } from "./invoiceCredits.ts";
 import type { Statement, StatementRow } from "./statementTable.ts";
 import { DAY_MS } from "../../durations.ts";
+import { unreadableBankAlerts } from "../../pulse/senses/bank.ts";
+import { coverageOf } from "./moneyInCoverage.ts";
 
 // Invented: Lakeview Studio's owner Rhea gets Harbor Bank alerts in two connected mailboxes.
 const orgId = KinOrgId.make("lakeview");
@@ -786,6 +788,78 @@ it.effect.each([
   }).pipe(Effect.provide(layer)),
 );
 
+it.effect.each([
+  ["INR 1250.00 debited from account **9671.\nStatus: Pending", 1],
+  ["INR 1250.00 debited from account **9671.\nTransaction reversed", 1],
+  ["INR 1250.00 spent on credit card ending 9671", 1],
+  ["Card **9671 used for INR 1250.00", 1],
+  ["Payment of INR 1250.00 on account **9671. Status: declined.", 0],
+  ["Payment failed for INR 1250.00 on account **9671", 0],
+] as const)("does not record a proposed bank debit for %s", ([body, unread]) =>
+  Effect.gen(function* () {
+    const sql = yield* senderSetup;
+    yield* BankSenders.add(orgId, rhea, {
+      address: harbor,
+      bankName: "Harbor Bank",
+      accounts: ["9671"],
+    });
+    const message = withSender(harbor, body + "\non 18-11-2026. Reference REF887765.");
+    yield* takeOne(message).pipe(
+      Effect.provideService(BankAlertReader.BankAlertReader, {
+        read: () =>
+          Effect.succeed({
+            kind: "transaction" as const,
+            direction: "debit" as const,
+            amount: "1250.00",
+            currency: "INR",
+            account: "9671",
+            date_printed: "18-11-2026",
+            date: "2026-11-18",
+            reference: "REF887765",
+            counterparty: null,
+            balance: null,
+          }),
+      }),
+    );
+    assert.isEmpty(yield* entries);
+    assert.lengthOf(yield* sql`SELECT 1 FROM kin_bank_alerts`, 1);
+    assert.deepStrictEqual(yield* rejectedAlerts(orgId, 0), { unverified: 0, unparsed: unread });
+    const fact = yield* unreadableBankAlerts({ orgId, at: NOW, zone: "UTC" });
+    assert.strictEqual(fact?.measure.value ?? 0, unread);
+    const coverage = yield* coverageOf(
+      orgId,
+      { from: "2026-11-18", through: "2026-11-18" },
+      "UTC",
+      NOW,
+      undefined,
+    );
+    assert.strictEqual(coverage.covered.join(" ").includes("could not be read"), unread === 1);
+  }).pipe(Effect.provide(layer)),
+);
+
+it.effect("an unread alert cannot follow a reapproved address to another bank", () =>
+  Effect.gen(function* () {
+    yield* TestClock.setTime(NOW);
+    const sql = yield* senderSetup;
+    const sender = { address: harbor, bankName: "Harbor Bank", accounts: ["4821"] };
+    yield* BankSenders.add(orgId, rhea, sender);
+    const mail = withSender(harbor, debit("632211112244"));
+    yield* takeOne(mail).pipe(
+      Effect.provideService(BankAlertReader.BankAlertReader, BankAlertReader.unavailableReader),
+    );
+    yield* BankSenders.remove(orgId, rhea, harbor);
+    yield* BankSenders.add(orgId, rhea, { ...sender, bankName: "South Bank" });
+    assert.strictEqual((yield* takeOne(mail)).recorded, 0);
+    assert.deepStrictEqual(yield* sql`SELECT outcome, bank, reference FROM kin_bank_alerts`, [
+      { outcome: "unparsed", bank: "Harbor Bank", reference: UNREAD_ALERT_MARKER },
+    ]);
+    yield* BankSenders.remove(orgId, rhea, harbor);
+    yield* BankSenders.add(orgId, rhea, { ...sender, bankName: "HARBOR BANK" });
+    assert.strictEqual((yield* takeOne(mail)).recorded, 1);
+    assert.strictEqual((yield* takeOne(mail)).recorded, 0);
+  }).pipe(Effect.provide(layer)),
+);
+
 it.effect("a removed sender keeps old entries but cannot add or offer more money", () =>
   Effect.gen(function* () {
     const sql = yield* senderSetup;
@@ -809,6 +883,100 @@ it.effect("a removed sender keeps old entries but cannot add or offer more money
       { outcome: "recorded" },
       { outcome: "sender" },
     ]);
+  }).pipe(Effect.provide(layer)),
+);
+
+it.effect("a conflicting amount for the same reference cannot replace or duplicate an entry", () =>
+  Effect.gen(function* () {
+    const sql = yield* senderSetup;
+    yield* BankSenders.add(orgId, rhea, {
+      address: harbor,
+      bankName: "Harbor Bank",
+      accounts: ["4821"],
+    });
+    const original = debit("632211110001");
+    assert.strictEqual((yield* takeOne(withSender(harbor, original))).recorded, 1);
+    const before = yield* entries;
+    const changed = withSender(harbor, original.replace("1,250.00", "1,255.00"), "correction");
+    const result = yield* takeOne(changed);
+    assert.deepStrictEqual(yield* entries, before);
+    assert.strictEqual(result.rejected, 1);
+    assert.lengthOf(
+      yield* sql`SELECT 1 FROM kin_bank_alerts WHERE outcome='unparsed' AND record_id IS NULL AND balance_minor IS NULL`,
+      1,
+    );
+  }).pipe(Effect.provide(layer)),
+);
+
+it.effect("bank references are local to a bank, including when a statement arrives later", () =>
+  Effect.gen(function* () {
+    const sql = yield* senderSetup;
+    const south = "advice@south.example";
+    const reference = "632211110001";
+    for (const [address, bankName] of [
+      [harbor, "Harbor Bank"],
+      [south, "South Bank"],
+    ] as const)
+      yield* BankSenders.add(orgId, rhea, { address, bankName, accounts: ["4821"] });
+    const read = (bank: string, id: string, text = debit(reference)) =>
+      takeOne(withSender(bank, text, id));
+    assert.strictEqual((yield* read(harbor, "first")).recorded, 1);
+    const def = yield* findBankList(orgId);
+    const southStatement: Statement = {
+      bank: "South Bank",
+      kind: "account",
+      account: "4821",
+      accountId: "south-1",
+      currency: "INR",
+      from: "2026-11-18",
+      to: "2026-11-18",
+      openingMinor: null,
+      closingMinor: null,
+      rows: [
+        {
+          index: 0,
+          date: "2026-11-18",
+          description: "Lakeview Cafe",
+          reference,
+          amountMinor: 125000,
+          direction: "debit",
+          balanceMinor: null,
+          foreign: null,
+        },
+      ],
+      check: { status: "unchecked", line: "" },
+    };
+    const match = () => knownRows(orgId, def, southStatement, "south");
+    assert.isEmpty([...(yield* match()).known.values()]);
+    assert.strictEqual((yield* read(south, "second")).recorded, 1);
+    assert.strictEqual((yield* read(south, "again")).duplicate, 1);
+    const [row] =
+      yield* sql`SELECT record_id AS id FROM kin_bank_alerts WHERE bank='South Bank' AND outcome='recorded'`;
+    assert.isDefined(row);
+    assert.strictEqual((yield* match()).known.get(0)?.recordId, row?.id);
+    assert.deepStrictEqual(
+      (yield* entries).map((one) => one.amountMinor),
+      [125000, 125000],
+    );
+    const other = "632211110002";
+    const records = yield* KinRecords.KinRecords;
+    yield* records.create(
+      orgId,
+      { actor: { _tag: "person", personId: rhea }, via: "owner" },
+      {
+        list: def!.id,
+        originKey: "bank:south-statement",
+        title: "Lakeview Cafe",
+        owner: { _tag: "person", personId: rhea },
+        amount: { minor: 125_000, currency: "INR" },
+        dateAt: Date.parse("2026-11-18T12:00:00Z"),
+        dateAllDay: true,
+        fields: { direction: "debit", reference: other, account: "South Bank ••4821" },
+      },
+    );
+    assert.strictEqual((yield* read(harbor, "foreign", debit(other))).recorded, 1);
+    assert.strictEqual((yield* read(south, "local", debit(other))).duplicate, 1);
+    assert.lengthOf(yield* entries, 4);
   }).pipe(Effect.provide(layer)),
 );
 
@@ -1236,6 +1404,41 @@ it.effect("does not read or raise an address again after the owner declines it",
     yield* next.pass;
     assert.deepStrictEqual(next.reads, []);
     assert.include((yield* BankSenders.list(orgId))[0], { state: "declined", seenCount: 1 });
+  }).pipe(Effect.provide(layer)),
+);
+
+it.effect("an unavailable reader recovers on an empty mail pass and replay adds nothing", () =>
+  Effect.gen(function* () {
+    yield* TestClock.setTime(NOW);
+    const sql = yield* senderSetup;
+    for (const tool of [MAIL_TOOL.list, MAIL_TOOL.read]) {
+      yield* sql`INSERT INTO kin_connection_tools (org_id, connection_id, tool_name,
+        definition_json, pin_digest, mode, suggested_mode, open_world, first_seen_at)
+        VALUES (${orgId}, 'approved-inbox', ${tool}, '{}', 'digest', 'read', 'read', 0, ${NOW})`;
+    }
+    yield* BankSenders.add(orgId, rhea, {
+      address: harbor,
+      bankName: "Harbor Bank",
+      accounts: ["4821"],
+    });
+    const { activity, connections } = candidatePass(
+      material("retry", {
+        body: debit("632211112204").replace(
+          "to VPA lakeview.cafe@invented LAKEVIEW CAFE",
+          "to pay your credit card bill",
+        ),
+      }),
+    );
+    const pass = takeAlertMail(connections, orgId, activity);
+    yield* pass.pipe(
+      Effect.provideService(BankAlertReader.BankAlertReader, BankAlertReader.unavailableReader),
+    );
+    assert.isEmpty(yield* entries);
+    yield* TestClock.adjust(DAY_MS);
+    const recovered = yield* takeAlertMail(connections, orgId, { ...activity, mail: [] });
+    assert.strictEqual(recovered.recorded, 1);
+    assert.deepStrictEqual(yield* pass, { threads: 0, recorded: 0, duplicate: 0, rejected: 0 });
+    assert.lengthOf(yield* entries, 1);
   }).pipe(Effect.provide(layer)),
 );
 

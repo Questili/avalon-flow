@@ -5,8 +5,10 @@ import * as SqlClient from "effect/sql/SqlClient";
 import { dayIn } from "../money.ts";
 import { endOfDay, startOfDay } from "../recordRows.ts";
 import { confirmedCoverage, shortDay, type BankCoverage } from "./bankKnown.ts";
+import { NO_MOVEMENT_ALERT_MARKER } from "./bankAlerts.ts";
 import { last4 } from "./bankList.ts";
 import { companyAlertMailbox, list, liveHeldMail } from "./bankSenderRows.ts";
+import { approvedAlertSender } from "./invoiceCredits.ts";
 import { daysBetween } from "../../dayText.ts";
 
 export { addDays as checkDay, daysBetween as dayGap } from "../../dayText.ts";
@@ -92,12 +94,12 @@ export const coverageOf = Effect.fn("KinMoneyInCheck.coverage")(function* (
   }>`SELECT s.bank_name AS bank, a.account AS digits, MIN(a.sent_at) AS first,
       MAX(a.sent_at) AS last, COUNT(*) AS count, (a.outcome IN ('recorded', 'duplicate')) AS read
     FROM kin_bank_alerts a
-    JOIN kin_bank_senders s ON s.org_id = a.org_id AND s.address = a.sender_address
-      AND s.state = 'approved'
+    JOIN kin_bank_senders s ON ${approvedAlertSender(sql)}
     JOIN kin_connections c ON c.org_id = a.org_id AND c.connection_id = a.connection_id
     WHERE a.org_id = ${orgId} AND c.person_id IS NULL
       AND a.sent_at BETWEEN ${from} AND ${through}
       AND a.outcome IN ('recorded', 'duplicate', 'unparsed', 'unverified')
+      AND a.reference IS NOT ${NO_MOVEMENT_ALERT_MARKER}
       AND (${input.account ?? null} IS NULL OR a.account = ${input.account ?? null}
         OR (a.account IS NULL AND ${input.account ?? null} IN (SELECT value FROM json_each(s.accounts_json))))
     GROUP BY s.bank_name, a.account, read ORDER BY s.bank_name, a.account, read`;

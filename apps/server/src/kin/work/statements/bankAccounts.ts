@@ -28,7 +28,7 @@ export interface Account<R extends AccountRead> {
   readonly apart: boolean;
 }
 
-const fold = (bank: string | null) => {
+export const bankNameKey = (bank: string | null) => {
   const folded = (bank ?? "").toLowerCase().replace(/[^a-z0-9]+/g, "");
   return folded === "" ? null : folded;
 };
@@ -48,7 +48,7 @@ const fits = (reads: ReadonlyArray<AccountRead>, read: AccountRead) =>
       one.kind === read.kind &&
       one.currency === read.currency &&
       agree(one.digits, read.digits) &&
-      agree(fold(one.bank), fold(read.bank)) &&
+      agree(bankNameKey(one.bank), bankNameKey(read.bank)) &&
       agree(one.accountId, read.accountId) &&
       !overlaps(one, read),
   );
@@ -71,7 +71,7 @@ const lookAlike = (a: Group, b: Group) => {
     one.kind === other.kind &&
     one.currency === other.currency &&
     agree(a.digits, b.digits) &&
-    agree(fold(a.bank), fold(b.bank)) &&
+    agree(bankNameKey(a.bank), bankNameKey(b.bank)) &&
     agree(
       a.reads.find((read) => read.accountId !== null)?.accountId ?? null,
       b.reads.find((read) => read.accountId !== null)?.accountId ?? null,

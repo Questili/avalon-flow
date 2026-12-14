@@ -54,9 +54,9 @@ const OWN_READS: Readonly<Record<string, number>> = {
   "work/bills.ts": 2,
   // A statement's own rows, and the entries and recorded payments one row may match.
   "work/statements/bankList.ts": 1,
-  // The entries one bank alert may already be, and a statement's alert entries listed one by
-  // one against its rows: amounts matched and named, nothing summed.
-  "work/statements/bankAlerts.ts": 2,
+  // The unique origin's amount checked for a conflicting reference, nearby candidates, and
+  // a statement's alert entries listed against its rows: amounts matched, nothing summed.
+  "work/statements/bankAlerts.ts": 3,
   "work/statements/statementReview.ts": 3,
   // Each kept bill or competing expense is matched by its own amount, never added up here.
   "work/statements/debitBill.ts": 3,

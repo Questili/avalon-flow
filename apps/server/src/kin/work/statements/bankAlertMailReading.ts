@@ -5,7 +5,7 @@ import type { MailAuthResults } from "../../connections/MailProvider.ts";
 import { dmarcPassedFor } from "../../connections/MailText.ts";
 import type { AlertMail, AlertReading, AlertRejection } from "./bankAlerts.ts";
 import type * as BankAlertReader from "./BankAlertReader.ts";
-import { printedAccountEndings, verifyBankAlert } from "./bankAlertGuard.ts";
+import { alertStatus, printedAccountEndings, verifyBankAlert } from "./bankAlertGuard.ts";
 
 const rejected = (reason: AlertRejection): AlertReading => ({ _tag: "rejected", reason });
 
@@ -42,9 +42,11 @@ export const readApprovedAlert = Effect.fn("KinBankAlerts.readApproved")(functio
   if (!accounts.some((account) => printed.has(account)))
     return rejected(printed.size === 0 ? "unparsed" : "other_account");
 
+  const status = alertStatus(mail.subject, mail.text);
+  if (status !== undefined) return rejected(status);
   const proposal = yield* reader.read({ subject: mail.subject, text: mail.text });
   if (proposal === "not_one_transaction") return rejected("unparsed");
-  const alert = verifyBankAlert(mail.text, proposal, fallbackCurrency, sentAt);
+  const alert = verifyBankAlert(mail.text, mail.subject, proposal, fallbackCurrency, sentAt);
   if (alert === null) return rejected("unparsed");
   if (!accounts.includes(alert.account)) return rejected("other_account");
   return { _tag: "alert", alert, unlabelled: proposal.currency === null } as const;

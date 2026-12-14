@@ -16,7 +16,7 @@ import { dayIn, formatMoney, formatMoneyPlain, monthOf, shiftMonth } from "../..
 import { endOfDay, owedInvoices, recordName, startOfDay } from "../../work/recordRows.ts";
 import { BANK_SENDER_RULE, liveHeldMail } from "../../work/statements/bankSenderRows.ts";
 import { bankKnown, shortDay } from "../../work/statements/bankKnown.ts";
-import { UNREAD_ALERT_MARKER } from "../../work/statements/bankAlerts.ts";
+import { NO_MOVEMENT_ALERT_MARKER, UNREAD_ALERT_MARKER } from "../../work/statements/bankAlerts.ts";
 import { billMatches, billPaidFactKey } from "../../work/statements/debitBill.ts";
 import { type RepaidMatch, repaidMatches } from "../../work/statements/debitRepaid.ts";
 import {
@@ -112,6 +112,7 @@ export const unreadableBankAlerts = Effect.fn("KinPulse.unreadableBankAlerts")(f
     COUNT(*) AS count, MIN(sent_at) AS first, MAX(sent_at) AS last,
     SUM(CASE WHEN reference = ${UNREAD_ALERT_MARKER} THEN 1 ELSE 0 END) AS unread
     FROM kin_bank_alerts WHERE org_id = ${ctx.orgId} AND outcome = 'unparsed'
+      AND reference IS NOT ${NO_MOVEMENT_ALERT_MARKER}
       AND sent_at BETWEEN ${ctx.at - 14 * DAY_MS} AND ${ctx.at}
     HAVING COUNT(*) > 0`;
   if (alerts === undefined) return undefined;

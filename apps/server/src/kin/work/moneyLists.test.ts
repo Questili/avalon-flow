@@ -17,7 +17,7 @@ import * as KinEventQueue from "../lead/KinEventQueue.ts";
 import * as KinPersistence from "../persistence/KinPersistence.ts";
 import * as KinRecords from "./KinRecords.ts";
 import { sheetCells } from "../gendocs/tables.ts";
-import { recentMoney } from "./moneyAnswers.ts";
+import { cashAnswer, cashPosition, recentMoney } from "./moneyAnswers.ts";
 import * as OwnerClients from "./ownerClients.ts";
 import * as OwnerMoney from "./ownerMoney.ts";
 import * as OwnerWork from "./ownerWork.ts";
@@ -359,6 +359,106 @@ describe("Money's lists, second review", () => {
         ["done", [{ key: "INV-1", credited: true }]],
       );
     }).pipe(Effect.provide(layer)),
+  );
+
+  it.effect.each([
+    { bank: "Invented Bank", keyed: true },
+    { bank: "Invented Bank", keyed: false },
+    { bank: "Invented-Bank", keyed: true },
+    { bank: null, keyed: true },
+    { bank: "Invented Bank", keyed: true, tied: true },
+  ])(
+    "a second account with the same ending makes a later alert ambiguous (bank: $bank, keyed statement: $keyed, tied: $tied)",
+    ({ bank: secondBank, keyed, tied }) =>
+      Effect.gen(function* () {
+        const sql = yield* seed("Asia/Kolkata");
+        const bank = "Invented Bank";
+        const addStatement = (
+          id: string,
+          accountId: string | null,
+          to: string,
+          confirmed: boolean,
+          name: string | null = bank,
+        ) => {
+          // Both orders fit the balances. The account is still known even when its closing isn't.
+          const uncertain = id === "b" && tied;
+          const review = {
+            statement: {
+              kind: "account",
+              bank: name,
+              account: "4821",
+              accountId,
+              currency: "INR",
+              from: to,
+              to,
+              openingMinor: null,
+              closingMinor: uncertain ? null : confirmed ? 200_000 : 300_000,
+              rows: uncertain
+                ? [
+                    {
+                      index: 0,
+                      date: to,
+                      direction: "credit",
+                      amountMinor: 1000,
+                      balanceMinor: 11000,
+                    },
+                    {
+                      index: 1,
+                      date: to,
+                      direction: "debit",
+                      amountMinor: 1000,
+                      balanceMinor: 10000,
+                    },
+                  ]
+                : [],
+              check: { status: "adds_up", line: "" },
+            },
+            format: "csv",
+            source: "file",
+            known: [],
+            matches: [],
+          };
+          return sql`INSERT INTO kin_bank_statements (org_id, statement_id, attachment_id, file_name,
+          chat_id, agent_id, wakeup_id, status, review_json, created_at,read_at,applied_at)
+          VALUES (${orgId},${id},${"att-" + id},'sample.csv','chat','agent','wake','read',
+          ${JSON.stringify(review)},0,1,${confirmed ? 1 : null})`;
+        };
+        yield* addStatement("a", keyed ? "account-a" : null, "2026-11-02", true);
+        yield* addStatement("recent-a", "account-a", "2026-11-03", false);
+        yield* sql`INSERT INTO kin_bank_alerts (org_id, alert_id, connection_id, thread_id, sent_at,
+        outcome, bank, account, currency, balance_minor, seen_at)
+        VALUES (${orgId},'alert','inbox','alert',${now},'recorded',${bank.toUpperCase()},'4821','INR',240000,${now})`;
+        const one = yield* cashPosition(orgId, now);
+        assert.strictEqual(one.accounts[0]?.alert?.balanceMinor, 240_000);
+        assert.strictEqual(one.accounts[0]?.newerRead?.statementId, "recent-a");
+        yield* addStatement(
+          "b",
+          secondBank === null ? null : "account-b",
+          "2026-11-07",
+          false,
+          secondBank,
+        );
+        const two = yield* cashPosition(orgId, now);
+        assert.strictEqual(two.accounts[0]?.newerRead?.statementId, keyed ? "recent-a" : undefined);
+        assert.deepStrictEqual(
+          two.notOfRecord.map((read) => read.statementId),
+          tied ? [] : keyed ? ["b"] : ["recent-a", "b"],
+        );
+        assert.isUndefined(two.accounts[0]?.alert);
+        assert.strictEqual(two.alertAccounts[0]?.balanceMinor, 240_000);
+        const answer = cashAnswer(two);
+        if (!answer.known) return assert.fail(answer.note);
+        const currency = answer.byCurrency[0];
+        if (!currency || !("totalWithheld" in currency))
+          return assert.fail("An ambiguous alert cannot supply the total.");
+        assert.notInclude(currency.totalWithheld, "last four digits");
+        // Undo removes the confirmed balance, not the evidence that two accounts share those digits.
+        yield* sql`UPDATE kin_bank_statements SET undone_at = ${now} WHERE org_id = ${orgId} AND statement_id = 'a'`;
+        const undone = cashAnswer(yield* cashPosition(orgId, now));
+        if (!undone.known) return assert.fail(undone.note);
+        assert.property(undone.byCurrency[0], "totalWithheld");
+        assert.notProperty(undone.byCurrency[0], "noConfirmedStatement");
+      }).pipe(Effect.provide(layer)),
   );
 
   it.effect("a bank row's way is one rule in Recent and in the list's totals", () =>

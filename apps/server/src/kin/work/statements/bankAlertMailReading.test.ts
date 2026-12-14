@@ -322,6 +322,155 @@ ${UPI_DEBIT}`),
   );
 
   it.effect.each([
+    "may be debited from account **4821",
+    "would be debited from account **4821",
+    "could be debited from account **4821",
+    "was provisionally debited from account **4821",
+    "was debited from account **4821 subject to confirmation",
+    "was debited from account **4821 subject to final approval",
+    "was debited from account **4821 if authorized",
+    "was spent on your VISA **4821",
+    "was spent on your VISA **4821 linked to account **4821",
+    "was debited to account **4821 from account **6666",
+    "was debited to account **6666 from account **4821",
+    "was debited from account **4821 or from account **1234",
+    "debited from account **4821 and INR 1,250.00 debited from account **4821",
+    "debited from account **4821 and another 2 debited",
+    "debited from account **4821. Reference 632211110002.\nINR 1,250.00 debited from account **4821",
+  ])("requires one settled debit on the proposed account: %s", (claim) =>
+    Effect.gen(function* () {
+      const text = `INR 1,250.00 ${claim} on 18-11-26. Reference number: 632211110001.`;
+      assert.deepStrictEqual(yield* read(mail(text), { ...transaction, currency: "INR" }), {
+        _tag: "rejected",
+        reason: "unparsed",
+      });
+    }),
+  );
+
+  it.effect.each([
+    "Your account **1234 was debited INR 66,000.00",
+    "INR 66,000.00 DR from account **1234",
+    "INR 66,000.00 debited from account **1234 to account **4821",
+    "INR 66,000.00 debited from **1234",
+    "We transferred INR 66,000.00 from account **1234",
+    "Debit card purchase of INR 66,000.00 from account **1234",
+    "Transaction status: Completed. INR 66,000.00 debited from account **1234. No processing fee. If you received this alert by mistake, contact us.",
+    "INR 66,000.00 debited from account **1234 to pay your credit card bill",
+    "Credit card bill payment: INR 66,000.00 debited from A/c XX1234",
+  ])("accepts a bank debit with direct account evidence: %s", (line) =>
+    Effect.gen(function* () {
+      const out = yield* read(mail(line + " on 18-Nov-2026. Ref IMPS987654."), imps);
+      assert.strictEqual(out._tag, "alert");
+    }),
+  );
+
+  it.effect("checks evidence across line breaks, punctuation, amount order and subject", () =>
+    Effect.gen(function* () {
+      const debit = "INR 66,000.00 debited from account **1234";
+      const suffix = " on 18-Nov-2026. Reference: IMPS987654.";
+      for (const status of [
+        "Pending",
+        "DECLINED",
+        "Cancelled",
+        "Canceled",
+        "Reversed",
+        "On hold",
+        "Not successful",
+        "Failed",
+        "Reversal",
+        "In progress",
+        "Initiated",
+        "Rolled back",
+      ]) {
+        for (const input of [
+          mail(debit + suffix + "\r\nStatus: " + status),
+          mail("Status:\n" + status + "; " + debit + suffix),
+          mail(debit + suffix, { subject: "Transaction " + status }),
+        ])
+          assert.strictEqual((yield* read(input, imps))._tag, "rejected", status);
+      }
+      const credit = { ...imps, direction: "credit" as const };
+      assert.strictEqual(
+        (yield* read(mail("INR 66,000.00 CR to A/c XX1234" + suffix), credit))._tag,
+        "alert",
+      );
+      for (const line of [
+        "INR 66,000.00 credited to credit card **1234",
+        "INR 66,000.00 credited to VISA **1234 linked to account **1234",
+        "INR 66,000.00 credited to your card **1234 in account **1234",
+        "Your Credit\nCard **1234 received INR 66,000.00",
+        "INR 66,000.00 credited to account **1234.\nDirection: debit",
+      ])
+        assert.strictEqual((yield* read(mail(line + suffix), credit))._tag, "rejected", line);
+      for (const input of [
+        mail("INR 66,000.00 spent on Credit-Card **1234" + suffix),
+        mail("Credit card **1234.\nAmount spent: INR 66,000.00" + suffix),
+        mail(
+          "Card **1234 used for INR 66,000.00" +
+            suffix +
+            "\nAccount **1234. Available balance: INR 75,999.00",
+        ),
+        mail("INR 66,000.00 spent on **1234" + suffix, { subject: "Credit card transaction" }),
+        mail("Card **1234 used for INR 66,000.00 from account **9999" + suffix),
+        mail("We transferred INR 66,000.00 to account **1234" + suffix),
+        mail(debit + suffix + "\nStatus: Checking"),
+        mail("No money was debited from account **1234: INR 66,000.00" + suffix),
+        mail("Card account **1234 used for INR 66,000.00" + suffix),
+        mail("Card **1234 used for INR 66,000.00 linked to account **1234" + suffix),
+      ])
+        assert.strictEqual((yield* read(input, imps))._tag, "rejected", input.text);
+    }),
+  );
+
+  it.effect.each([
+    "Amount has not been debited",
+    "This transaction did not go through",
+    "Transaction was not approved",
+    "Status: Confirmed. Not settled.",
+    "Estado: pendiente",
+    "स्थिति: लंबित",
+    "交易已撤销",
+    "Paiement annulé",
+    "Transaction annulée",
+    "Status：处理中",
+    "交易已撤销 18/11/26",
+    "Payment temporarily suspended",
+    "Status: Success — provisional",
+    "Transaction: Rückgängig gemacht",
+    "Debit suspended on account **1234",
+    "Status: Success; for review",
+  ])("holds a local debit when a separate clause is negative or unsupported: %s", (line) =>
+    Effect.gen(function* () {
+      const debit =
+        "INR 66,000.00 debited from account **1234 on 18-Nov-2026. Reference: IMPS987654.";
+      for (const input of [
+        mail(debit + "\n" + line),
+        mail(line + "\n" + debit),
+        mail(debit, { subject: line }),
+      ]) {
+        assert.strictEqual((yield* read(input, imps))._tag, "rejected", line);
+      }
+    }),
+  );
+  it.effect(
+    "keeps multilingual counterparties and conditional safety notices distinct from status",
+    () =>
+      Effect.gen(function* () {
+        for (const name of ["東京商店", "Café São José", "प्रिया"]) {
+          const line = labelledDebit.replace("To: Juniper Cold Chain", "Merchant: " + name);
+          const reading = yield* read(
+            mail(
+              line + "\nIf you did not authorize this transfer, contact us. Never share a code.",
+            ),
+            { ...imps, counterparty: name },
+          );
+          assert.strictEqual(reading._tag, "alert");
+          if (reading._tag === "alert") assert.strictEqual(reading.alert.counterparty, name);
+        }
+      }),
+  );
+
+  it.effect.each([
     ["invented amount", labelledDebit, { ...imps, amount: "66,001.00" }],
     ["partial amount", labelledDebit, { ...imps, amount: "6,000.00" }],
     ["balance as amount", labelledDebit, { ...imps, amount: "75,999.00", balance: null }],

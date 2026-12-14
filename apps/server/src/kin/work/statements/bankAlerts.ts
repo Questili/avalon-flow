@@ -17,7 +17,7 @@ import {
   bankStates,
   directionOf,
   ensureBankList,
-  last4,
+  sameBankAccount,
   referenceKey,
   rowFields,
   rowTitle,
@@ -80,7 +80,8 @@ export type AlertRejection =
   | "unverified"
   /** From the bank, verified, but not one transaction read one way, or no model could read it. */
   | "unparsed"
-  | "other_account";
+  | "other_account"
+  | "no_movement";
 
 export type AlertReading =
   | {
@@ -164,11 +165,26 @@ const existingEntry = Effect.fn("KinBankAlerts.existing")(function* (
   const sql = yield* SqlClient.SqlClient;
   const def = yield* bankListToBe(orgId);
   if (def === undefined) return undefined;
-  const [own] = yield* sql<{ recordId: string }>`SELECT record_id AS "recordId" FROM kin_records
-    WHERE org_id = ${orgId} AND register_id = ${def.id} AND origin_key = ${alertOriginKey(sender, alert)}`;
-  if (own !== undefined) return own.recordId;
   const zone = yield* ownerZone(orgId);
   const day = Date.parse(`${alert.date}T00:00:00Z`);
+  const nearDay = (dateAt: number) =>
+    Math.abs(Date.parse(`${dayIn(dateAt, zone)}T00:00:00Z`) - day) <= 2 * DAY_MS;
+  const [own] = yield* sql<{
+    recordId: string;
+    currency: string | null;
+    amountMinor: number | null;
+    dateAt: number | null;
+  }>`
+    SELECT record_id AS "recordId", currency, amount_minor AS "amountMinor", date_at AS "dateAt" FROM kin_records
+    WHERE org_id = ${orgId} AND register_id = ${def.id} AND origin_key = ${alertOriginKey(sender, alert)}`;
+  // A reused reference with different evidence is neither a replay nor a new entry.
+  if (own !== undefined)
+    return (own.currency ?? def.currency) === alert.currency &&
+      own.amountMinor === alert.amountMinor &&
+      own.dateAt !== null &&
+      nearDay(own.dateAt)
+      ? own.recordId
+      : null;
   const near = yield* sql<{
     recordId: string;
     currency: string | null;
@@ -184,13 +200,14 @@ const existingEntry = Effect.fn("KinBankAlerts.existing")(function* (
     ORDER BY date_at, record_id`;
   const reference = referenceKey(alert.reference);
   const candidates = near.flatMap((one) => {
-    if ((one.currency ?? def.currency) !== alert.currency) return [];
+    if (one.originKey.startsWith("alert:") || (one.currency ?? def.currency) !== alert.currency)
+      return [];
     const fields = parseFields(one.fieldsJson);
     const said = typeof fields.reference === "string" ? referenceKey(fields.reference) : "";
-    const account = last4(typeof fields.account === "string" ? fields.account : null);
+    if (!sameBankAccount(fields.account, sender.bankName, alert.account)) return [];
     const date = dayIn(one.dateAt, zone);
     const direction = directionOf(fields);
-    const exact = account === alert.account && direction === alert.direction && date === alert.date;
+    const exact = direction === alert.direction && date === alert.date;
     return [
       {
         ...one,
@@ -199,8 +216,7 @@ const existingEntry = Effect.fn("KinBankAlerts.existing")(function* (
         matchesReference:
           said === reference &&
           direction !== (alert.direction === "debit" ? "credit" : "debit") &&
-          (account === null || account === alert.account) &&
-          Math.abs(Date.parse(`${date}T00:00:00Z`) - day) <= 2 * DAY_MS,
+          nearDay(one.dateAt),
       },
     ];
   });
@@ -208,8 +224,7 @@ const existingEntry = Effect.fn("KinBankAlerts.existing")(function* (
   if (matching !== undefined) return matching.recordId;
   const manual = candidates.filter((one) => one.exact);
   for (const one of manual) {
-    if (one.said !== "" || one.createdByKind !== "agent" || one.originKey.startsWith("alert:"))
-      continue;
+    if (one.said !== "" || one.createdByKind !== "agent") continue;
     const claims = yield* sql<{ reference: string }>`SELECT DISTINCT reference FROM kin_bank_alerts
       WHERE org_id = ${orgId} AND record_id = ${one.recordId} AND bank = ${sender.bankName}
         AND account = ${alert.account} AND currency = ${alert.currency} AND reference IS NOT NULL`;
@@ -227,6 +242,7 @@ const recordAlert = Effect.fn("KinBankAlerts.record")(function* (
   now: number,
 ) {
   const found = yield* existingEntry(orgId, sender, alert);
+  if (found === null) return null;
   if (found !== undefined) return { outcome: "duplicate" as const, recordId: found };
   const records = yield* KinRecords;
   const def = yield* ensureBankList(orgId, now);
@@ -280,6 +296,8 @@ export const ALERT_RETRY_WINDOW = 14 * DAY_MS;
 const PARSER_MARKER = "parser:0003";
 /** An alert no model was available to read: retried like an older parser's, and told as such. */
 export const UNREAD_ALERT_MARKER = "parser:0000";
+/** Keep the receipt for an explicit failed attempt without treating it as a missed movement. */
+export const NO_MOVEMENT_ALERT_MARKER = "status:no_movement";
 
 const REMOVED_MARKER = "removed:pending";
 
@@ -290,8 +308,13 @@ const retryableOnApproval = (sql: SqlClient.SqlClient, now: number) =>
       AND s.address = kin_bank_alerts.sender_address AND s.state = 'approved')`;
 
 const unparsedRetry = (sql: SqlClient.SqlClient, now: number) =>
-  sql`outcome = 'unparsed' AND sent_at BETWEEN ${now - ALERT_RETRY_WINDOW} AND ${now}
-    AND COALESCE(reference, '') < ${PARSER_MARKER}`;
+  sql`outcome = 'unparsed' AND reference IS NOT ${NO_MOVEMENT_ALERT_MARKER} AND sent_at BETWEEN ${now - ALERT_RETRY_WINDOW} AND ${now}
+    AND COALESCE(reference, '') < ${PARSER_MARKER}
+    AND EXISTS (SELECT 1 FROM kin_bank_senders s WHERE s.org_id = kin_bank_alerts.org_id
+      AND s.state = 'approved' AND (
+        (s.address = kin_bank_alerts.sender_address AND lower(s.bank_name) = lower(kin_bank_alerts.bank))
+        OR (kin_bank_alerts.sender_address IS NULL AND s.matched_from = 'carried')
+      ))`;
 
 const canRetryAlert = (sql: SqlClient.SqlClient, now: number, address?: string) =>
   address === undefined
@@ -393,6 +416,8 @@ export const takeAlerts = Effect.fn("KinBankAlerts.take")(function* (
       !(yield* bankAlertMailbox(orgId, input.connectionId))
         ? undefined
         : (yield* sendersOf(orgId, address)).get(address);
+    // Receipts predating sender addresses came from the sole legacy bank (K229).
+    if (seen?.address === null && sender?.bankKey !== "hdfc") continue;
     const hint =
       address !== undefined && address === input.candidate?.address
         ? input.candidate.hint
@@ -470,6 +495,7 @@ export const takeAlerts = Effect.fn("KinBankAlerts.take")(function* (
               seen_at: input.now,
               ...identity,
               outcome: "unparsed",
+              bank: authorized?.bankName ?? null,
               reference: UNREAD_ALERT_MARKER,
             })}`;
             tally.rejected++;
@@ -530,11 +556,19 @@ export const takeAlerts = Effect.fn("KinBankAlerts.take")(function* (
             authorized === undefined ||
             records === undefined
           ) {
+            if (refusal === "no_movement")
+              return {
+                ...identity,
+                outcome: "unparsed",
+                account: null,
+                reference: NO_MOVEMENT_ALERT_MARKER,
+              };
             const outcome = refusal ?? "sender";
             if (outcome !== "sender") tally.rejected++;
             return {
               ...identity,
               outcome,
+              bank: outcome === "unparsed" ? (authorized?.bankName ?? null) : null,
               account: null,
               reference: outcome === "unparsed" ? PARSER_MARKER : null,
             };
@@ -547,6 +581,16 @@ export const takeAlerts = Effect.fn("KinBankAlerts.take")(function* (
             alert,
             input.now,
           ).pipe(Effect.provideService(KinRecords, records));
+          if (done === null) {
+            tally.rejected++;
+            return {
+              ...identity,
+              outcome: "unparsed",
+              bank: authorized.bankName,
+              account: null,
+              reference: PARSER_MARKER,
+            };
+          }
           tally[done.outcome]++;
           return {
             ...identity,
@@ -617,7 +661,8 @@ export const rejectedAlerts = Effect.fn("KinBankAlerts.rejected")(function* (
   const sql = yield* SqlClient.SqlClient;
   const rows = yield* sql<{ outcome: "unverified" | "unparsed"; count: number }>`SELECT outcome,
       COUNT(*) AS count FROM kin_bank_alerts
-    WHERE org_id = ${orgId} AND outcome IN ('unverified', 'unparsed') AND seen_at >= ${since}
+    WHERE org_id = ${orgId} AND outcome IN ('unverified', 'unparsed')
+      AND reference IS NOT ${NO_MOVEMENT_ALERT_MARKER} AND seen_at >= ${since}
     GROUP BY outcome ORDER BY outcome`;
   return {
     unverified: rows.find((one) => one.outcome === "unverified")?.count ?? 0,
@@ -643,6 +688,7 @@ interface CashAccount {
 export const alertsBeside = Effect.fn("KinBankAlerts.beside")(function* <A extends CashAccount>(
   orgId: KinOrgId,
   accounts: ReadonlyArray<A>,
+  collides: (balance: AlertBalance) => boolean = () => false,
 ) {
   const zone = yield* ownerZone(orgId);
   const beside = new Map<A, AlertBalance>();
@@ -655,7 +701,7 @@ export const alertsBeside = Effect.fn("KinBankAlerts.beside")(function* <A exten
         one.digits === balance.account &&
         (one.bank === null || one.bank.toLowerCase() === balance.bank.toLowerCase()),
     );
-    if (fits.length !== 1) alone.push(balance);
+    if (fits.length !== 1 || collides(balance)) alone.push(balance);
     else if (dayIn(balance.sentAt, zone) > fits[0]!.on) beside.set(fits[0]!, balance);
   }
   return { beside, alone };

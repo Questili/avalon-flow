@@ -20,6 +20,7 @@ import { makeMigratedSqliteLayer } from "../../persistence/migratedSqlite.testki
 import { homeCurrency, newCompanyProfileJson } from "../companyProfile.ts";
 import { ensureBankList } from "./bankList.ts";
 import { approveFixtureAlertSender, seedFixtureAlertMailbox } from "./bankAlerts.testkit.ts";
+import * as BankSenders from "./bankSenders.ts";
 import * as Schema from "effect/Schema";
 import { checkMoneyIn, MoneyInCheckInput, moneyInCheck } from "./moneyInCheck.ts";
 
@@ -353,6 +354,32 @@ it.effect("an explained transfer counts, but is not a listed payment", () =>
       text,
       "1 more credit was explained by a person as transfer, interest, refund or other money.",
     );
+  }).pipe(Effect.provide(layer)),
+);
+
+it.effect("a re-approved address cannot lend another bank its credits or alert coverage", () =>
+  Effect.gen(function* () {
+    yield* seed;
+    yield* seedFixtureAlertMailbox(org, "work-mail");
+    const address = "alerts@harborbank.example";
+    const approve = (bankName: string) =>
+      BankSenders.add(org, owner, { address, bankName, accounts: ["4821"] });
+    yield* approve("Harbor Bank");
+    yield* bank(1, { day: 3, source: "alert" });
+    yield* alert("duplicate", 28, "duplicate", "4821");
+    const before = yield* checkMoneyIn(org, range, now);
+    assert.strictEqual(before.counts.bankOnly, 1);
+    assert.include(before.text, "Alert mails from 3 Nov to 28 Nov are checked");
+    yield* BankSenders.remove(org, owner, address);
+    yield* approve("Other Bank");
+    const changed = yield* checkMoneyIn(org, range, now);
+    assert.notInclude(changed.text, "Alert mails from");
+    assert.strictEqual(changed.counts.bankOnly, 0);
+    yield* BankSenders.remove(org, owner, address);
+    yield* approve("HARBOR BANK");
+    const restored = yield* checkMoneyIn(org, range, now);
+    assert.deepStrictEqual(restored.lines, before.lines);
+    assert.include(restored.text, "Alert mails from 3 Nov to 28 Nov are checked");
   }).pipe(Effect.provide(layer)),
 );
 
