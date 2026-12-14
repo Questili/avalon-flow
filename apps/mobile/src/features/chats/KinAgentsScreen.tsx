@@ -32,6 +32,7 @@ import * as Dialog from "../../components/ui/Dialog";
 import { EmptyState } from "../../components/ui/EmptyState";
 import { KinAvatar } from "./components/KinAvatar";
 import { KinClearUpdatesSection } from "./components/KinClearUpdatesSection";
+import { KinOtherProvidersSection } from "./components/KinOtherProvidersSection";
 import { KinLoadFailed } from "./components/KinLoadFailed";
 import { KinFoldSection } from "./components/KinWorkPieces";
 import { ListRow } from "../../components/ui/ListRow";
@@ -217,6 +218,7 @@ function KinAgentsBody(props: { readonly environmentId: EnvironmentId; readonly 
         </Text>
       ) : null}
       <KinClearUpdatesSection environmentId={environmentId} />
+      <KinOtherProvidersSection environmentId={environmentId} />
     </KinAgentsFrame>
   );
 }

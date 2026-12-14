@@ -40,6 +40,7 @@ import { SettingsSection } from "./components/SettingsSection";
 import { AddClaudeAccount, ClaudeAccount } from "./ClaudeAccounts";
 import { CLAUDE_DRIVER } from "./claude-accounts";
 import { KIN_ONLY, kinOnlyProviders } from "../../lib/kinOnlyProviders";
+import { KinProvidersOtherAgents } from "../chats/components/KinOtherProvidersSection";
 import { useSettingsEnvironmentFilter, type SettingsTarget } from "./settings-environment-filter";
 
 export function SettingsProviderAccountsRouteScreen() {
@@ -85,6 +86,7 @@ export function SettingsProviderAccountsRouteScreen() {
             </SettingsSection>
           ))
         )}
+        <KinProvidersOtherAgents targets={selectedTargets} />
       </ScreenScrollView>
     </SettingsScreen>
   );
