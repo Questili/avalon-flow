@@ -3654,7 +3654,7 @@ function setInChatLine(
           "time",
           { zone: timeZone, locale: KIN_TEXT_LOCALE },
         )}, asked by ${who}`
-      : `routine ${encoded(item.itemId)}${titled} ${everyWords(item.every)}, set by ${who}`;
+      : `routine ${encoded(item.itemId)}${titled}${item.paused ? " (paused)" : ""} ${everyWords(item.every)}, set by ${who}`;
   });
   return `Set in this chat: ${listed.join("; ")}. Only the person who asked, the owner or a co-owner can change one; kin_cancel takes its id.`;
 }

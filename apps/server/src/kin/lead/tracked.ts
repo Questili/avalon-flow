@@ -1,3 +1,7 @@
+import { paused } from "../scheduled/controls.ts";
+import { scheduleRows } from "../scheduled/rows.ts";
+import { privateDirectChat } from "../scheduled/personal.ts";
+import { encoded } from "./quote.ts";
 import {
   KinAgentId,
   KinCardAsker,
@@ -40,6 +44,7 @@ const TrackedRow = Schema.Struct({
   /** A native schedule's: its `every` is on the host's clock, and this the owner's own time. */
   hostClock: Schema.Number,
   ownerTime: Schema.NullOr(Schema.String),
+  paused: Schema.Number,
 });
 const decodeTracked = Schema.decodeUnknownEffect(Schema.Array(TrackedRow));
 
@@ -51,6 +56,7 @@ const decodeTracked = Schema.decodeUnknownEffect(Schema.Array(TrackedRow));
 export const tracked = Effect.fn("KinTracked.tracked")(function* (
   orgId: KinOrgId,
   alarmChatId?: string,
+  includePaused = false,
 ) {
   const sql = yield* SqlClient.SqlClient;
   const firstLead = sql`(SELECT m.agent_id FROM kin_chat_members m
@@ -68,7 +74,7 @@ export const tracked = Effect.fn("KinTracked.tracked")(function* (
       CASE WHEN e.state = 'waiting' THEN e.waiting_on_kind END AS "waitingOnKind",
       CASE WHEN e.state = 'waiting' THEN e.waiting_on_id END AS "waitingOnId",
       NULL AS "anchorSeq", NULL AS "itemId", NULL AS "askedBy", NULL AS every,
-      0 AS "hostClock", NULL AS "ownerTime"
+      0 AS "hostClock", NULL AS "ownerTime", 0 AS paused
     FROM kin_records e WHERE e.org_id = ${orgId} AND e.register_id = 'work'
       AND e.owner_kind = 'agent' AND e.state NOT IN ('done', 'dropped')
       AND ${alarmChatId === undefined}
@@ -76,7 +82,7 @@ export const tracked = Effect.fn("KinTracked.tracked")(function* (
     SELECT CASE r.on_due WHEN 'remind' THEN 'reminder' ELSE 'follow_up' END,
       COALESCE(json_extract(w.state_json, '$.title'), ''), COALESCE(f.next_run_at, r.due_at),
       w.chat_id, ${firstLead}, 2, COALESCE(f.next_run_at, r.due_at, r.updated_at), NULL, NULL, 0,
-      NULL, NULL, (SELECT m.seq FROM kin_messages m WHERE m.org_id = w.org_id AND m.message_id = w.message_id), r.item_id, json_extract(w.state_json, '$.askedBy'), json_extract(w.state_json, '$.every'), 0, NULL
+      NULL, NULL, (SELECT m.seq FROM kin_messages m WHERE m.org_id = w.org_id AND m.message_id = w.message_id), r.item_id, json_extract(w.state_json, '$.askedBy'), json_extract(w.state_json, '$.every'), 0, NULL, 0
     FROM kin_deferral_runs r
     JOIN kin_widgets w ON w.org_id = r.org_id
       AND w.widget_id = 'deferral:' || r.org_id || ':' || r.item_id
@@ -87,22 +93,24 @@ export const tracked = Effect.fn("KinTracked.tracked")(function* (
       ${alarmChatId === undefined ? sql`` : sql`AND w.chat_id = ${alarmChatId} AND r.state <> 'asked'`}
     UNION ALL
     SELECT 'scheduled', COALESCE(json_extract(w.state_json, '$.title'), ''), NULL, w.chat_id,
-      ${firstLead}, 3, t.updated_at, NULL, NULL, 0, NULL, NULL, (SELECT m.seq FROM kin_messages m WHERE m.org_id = w.org_id AND m.message_id = w.message_id), t.item_id, json_extract(w.state_json, '$.askedBy'), json_extract(w.state_json, '$.every'), 0, NULL
+      ${firstLead}, 3, t.updated_at, NULL, NULL, 0, NULL, NULL, (SELECT m.seq FROM kin_messages m WHERE m.org_id = w.org_id AND m.message_id = w.message_id), t.item_id, json_extract(w.state_json, '$.askedBy'), json_extract(w.state_json, '$.every'), 0, NULL, t.paused
     FROM kin_scheduled_tasks t
     JOIN kin_widgets w ON w.org_id = t.org_id
       AND w.widget_id = 'scheduled:' || t.org_id || ':' || t.item_id
-    JOIN kin_triggers f ON f.org_id = t.org_id
+    LEFT JOIN kin_triggers f ON f.org_id = t.org_id
       AND f.trigger_id = 'schedule:' || t.item_id AND f.enabled = 1 AND f.next_run_at IS NOT NULL
-    WHERE t.org_id = ${orgId} AND t.state = 'active' AND t.paused = 0
+    WHERE t.org_id = ${orgId} AND t.state = 'active' AND ((t.paused=0 AND f.enabled=1) OR (t.paused=1 AND ${includePaused || alarmChatId !== undefined}))
       ${alarmChatId === undefined ? sql`` : sql`AND w.chat_id = ${alarmChatId}`}
     UNION ALL
     SELECT 'scheduled', s.title, NULL, COALESCE(w.chat_id, s.chat_id), s.agent_id, 3, s.updated_at,
       NULL, NULL, 0, NULL, NULL, (SELECT m.seq FROM kin_messages m WHERE m.org_id = w.org_id AND m.message_id = w.message_id), s.schedule_id, json_extract(w.state_json, '$.askedBy'), json_extract(w.state_json, '$.every'),
-      1, s.owner_time_json
+      1, s.owner_time_json, NOT s.configured_on OR x.paused_at IS NOT NULL
     FROM (${scheduleState(sql)}) s
+    LEFT JOIN kin_scheduled_control x ON x.org_id=s.org_id AND x.id='native:' || s.schedule_id
     LEFT JOIN kin_widgets w ON w.org_id = s.org_id
       AND w.widget_id = 'scheduled:' || s.org_id || ':' || s.schedule_id
-    WHERE s.org_id = ${orgId} AND s.live
+    WHERE s.org_id = ${orgId} AND x.deleted_at IS NULL AND (${includePaused} OR x.paused_at IS NULL) AND (s.live OR
+      (${includePaused} AND NOT s.configured_on AND s.has_native_task AND s.deleted_at IS NULL AND s.lead_active AND NOT s.setup_missing))
       AND ${alarmChatId === undefined}
     ORDER BY rank, at, title`.pipe(
     Effect.mapError(toPersistenceSqlError("KinLeadProvision.tracked")),
@@ -124,6 +132,7 @@ type SetInChat =
     }
   | {
       readonly kind: "routine";
+      readonly paused: boolean;
       readonly itemId: string;
       readonly title: string;
       readonly every: MemoryItemEvery;
@@ -131,8 +140,8 @@ type SetInChat =
     };
 
 /**
- * A shared chat's own live reminders and routines, in due order, reminders first: the same list
- * the leads' tracking reads (`tracked`), kept to this chat, each routine in the owner's own time.
+ * A shared chat's own reminders and routines, in due order, reminders first: the same list
+ * the leads' tracking reads (`tracked`), kept to this chat, each routine (including paused ones) in the owner's own time.
  * A title is omitted when its card is below the room’s history floor.
  */
 export const setInChat = Effect.fn("KinTracked.setInChat")(function* (
@@ -147,7 +156,7 @@ export const setInChat = Effect.fn("KinTracked.setInChat")(function* (
       Effect.gen(function* () {
         const [row] = yield* sql<{ floor: number | null }>`
       SELECT ${historyFloor(sql, orgId, chatId)} AS floor`;
-        return { floor: row?.floor ?? 0, items: yield* tracked(orgId) };
+        return { floor: row?.floor ?? 0, items: yield* tracked(orgId, undefined, true) };
       }),
     )
     .pipe(NodeSqliteClient.readOnly);
@@ -168,8 +177,38 @@ export const setInChat = Effect.fn("KinTracked.setInChat")(function* (
     const card = item.every === null ? undefined : Option.getOrUndefined(decodeEvery(item.every));
     if (item.kind === "scheduled" && card !== undefined) {
       const every = item.hostClock === 1 ? inOwnerTime(card, item.ownerTime, zone, now) : card;
-      return [{ kind: "routine" as const, itemId: item.itemId, title: item.title, every, asker }];
+      return [
+        {
+          kind: "routine" as const,
+          itemId: item.itemId,
+          title: (item.anchorSeq ?? 0) < floor ? "" : item.title,
+          every,
+          asker,
+          paused: Boolean(item.paused),
+        },
+      ];
     }
     return [];
   });
+});
+
+// Direct chats have no shared card index. Read the same personal rows as Scheduled, even when off.
+export const pausedInDirect = Effect.fn("KinTracked.pausedInDirect")(function* (
+  orgId: KinOrgId,
+  chatId: string,
+  personId: string,
+  agentId: string,
+) {
+  const sql = yield* SqlClient.SqlClient;
+  if (!(yield* privateDirectChat(sql, orgId, chatId, personId, agentId))) return undefined;
+  const rows = yield* scheduleRows(sql, orgId, { owner: personId, reader: personId });
+  const names = rows
+    .filter(
+      (row) => row.chatId === chatId && row.agentId === agentId && !row.completed && paused(row),
+    )
+    .slice(0, 20)
+    .map((row) => encoded([row.itemId, row.title]));
+  return names.length
+    ? "Paused in Scheduled (resume with kin_schedule_control): " + names.join(", ")
+    : undefined;
 });

@@ -2515,6 +2515,84 @@ it.effect(
     }).pipe(Effect.provide(layer)),
 );
 
+it.effect(
+  "chat workflow controls use the maker and shared owner buttons, never draft activation",
+  () =>
+    Effect.gen(function* () {
+      yield* seed;
+      yield* chiefRequest;
+      const sql = yield* SqlClient.SqlClient;
+      const caller = KinSpaces.personCaller([owner], orgId, "kin.spaces.shape");
+      if (isChatError(caller)) return yield* caller;
+      const target = { orgId, space: "tasks" };
+      const change = (action: string, name: string, space = "tasks") =>
+        SpaceTools.shape(scope, { space, workflow: { action, target: name } }).pipe(
+          Effect.map(decodeResult),
+        );
+      for (const [name, start] of [
+        ["Morning reminders", { when: "button" }],
+        ["Evening reminders", { when: "button" }],
+        ["Paycheck", { when: "button" }],
+        ["On date", { when: "date", list: "work", field: "due", days: 0 }],
+        ["On record", { when: "recordButton", list: "work" }],
+      ] as const) {
+        yield* SpaceTools.shape(scope, {
+          space: "tasks",
+          workflow: {
+            draft: {
+              name,
+              start,
+              steps: [{ action: "createTask", with: { title: "Check receipts" } }],
+            },
+          },
+        });
+        const flow = (yield* KinSpaces.view([owner], target)).processes!.find(
+          (row) => row.name === name,
+        )!;
+        yield* Effect.flip(change("resume", flow.id));
+        yield* KinSpaces.shape(caller, {
+          ...target,
+          processAction: { id: flow.id, rev: 1, action: "activate", requestId: flow.id },
+        });
+      }
+      for (const name of ["On date", "On record"]) yield* Effect.flip(change("runNow", name));
+      yield* Effect.flip(change("pause", "check"));
+      const choices = yield* Effect.flip(change("pause", "remind"));
+      assert.include(choices.message, "Morning reminders");
+      assert.include(choices.message, "Evening reminders");
+      assert.isEmpty(yield* sql`SELECT 1 FROM kin_space_processes WHERE status!='active'`);
+      const name = "Morning reminders";
+      yield* sql`INSERT INTO kin_orgs VALUES ('elsewhere','Another company',${at})`;
+      yield* sql`INSERT INTO kin_space_processes(org_id,process_id,space_id,person_id,agent_id,rev,version,status,event,changed_at)
+      VALUES ('elsewhere','foreign','tasks',${rhea},${lead},2,1,'active','button',1)`;
+      yield* sql`INSERT INTO kin_process_versions SELECT 'elsewhere','foreign',1,body,1 FROM kin_process_versions LIMIT 1`;
+      for (const unknown of ["foreign", "missing"]) yield* Effect.flip(change("pause", unknown));
+      yield* ownChatOf(dev);
+      for (const action of ["pause", "resume", "runNow"]) yield* Effect.flip(change(action, name));
+      yield* sql`UPDATE kin_wakeups SET audience='owner_only', shared_since=NULL WHERE wakeup_id='wake'`;
+      yield* sql`UPDATE kin_people SET access='co_owner' WHERE person_id=${zoya}`;
+      yield* ownChatOf(zoya);
+      yield* Effect.flip(change("runNow", name));
+      const paused = yield* change("pause", name);
+      if (!paused.ok) return assert.fail("Expected pause");
+      assert.include(paused.receipt, name);
+      assert.include(paused.receipt.toLowerCase(), "resume");
+      yield* Effect.flip(change("resume", name));
+      yield* ownChatOf(rhea);
+      yield* change("resume", name);
+      yield* change("runNow", name);
+      yield* change("runNow", name);
+      assert.lengthOf(yield* sql`SELECT 1 FROM kin_process_runs`, 1);
+      yield* change("pause", name);
+      assert.lengthOf(yield* sql`SELECT 1 FROM kin_space_processes WHERE status='paused'`, 1);
+      const made = yield* createDesk();
+      if (!made.ok || !made.space) return assert.fail("Expected a private Space");
+      yield* sql`UPDATE kin_space_processes SET space_id=${made.space} WHERE org_id=${orgId}`;
+      yield* KinSpaces.shape(caller, { orgId, space: made.space, rev: made.rev, archive: true });
+      yield* Effect.flip(change("resume", name, made.space));
+    }).pipe(Effect.provide(layer)),
+);
+
 it.effect("the Chief offers the Won start only when the same workflow can be turned on", () =>
   Effect.gen(function* () {
     yield* seed;

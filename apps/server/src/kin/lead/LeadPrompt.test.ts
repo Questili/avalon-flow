@@ -5882,6 +5882,17 @@ it.effect(
       expect(line(yield* prompt.build(turn))).toContain(
         `routine "sch-plans" ("Open tasks") every ${dayNames[turned.days[0]!]} ${turned.at}, set by`,
       );
+      yield* sql`INSERT INTO kin_scheduled_control(org_id,id,paused_at) VALUES(${orgId},'native:sch-plans',1)`;
+      expect(line(yield* prompt.build(turn))).toContain(
+        'routine "sch-plans" ("Open tasks") (paused)',
+      );
+      yield* sql`DELETE FROM kin_scheduled_control WHERE org_id=${orgId} AND id='native:sch-plans'`;
+      yield* sql`UPDATE kin_schedules SET pending_enabled=0 WHERE schedule_id='sch-plans'`;
+      expect(line(yield* prompt.build(turn))).toContain(
+        'routine "sch-plans" ("Open tasks") (paused)',
+      );
+      yield* sql`UPDATE kin_schedules SET deleted_at=1 WHERE schedule_id='sch-plans'`;
+      expect(line(yield* prompt.build(turn))).not.toContain("sch-plans");
       // A direct chat never gets the line.
       expect(yield* prompt.build({ ...input, lane: { chatId, mode: "notice" } })).not.toContain(
         "Set in this chat",

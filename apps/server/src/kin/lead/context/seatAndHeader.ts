@@ -6,7 +6,7 @@ import { promptLine as connectionsLine } from "../../connections/ConnectionRows.
 import { companyAccounts } from "../../github/githubWatchStore.ts";
 import { triggerWords } from "../../reply/turnVoice.ts";
 import { encoded } from "../quote.ts";
-import { setInChat } from "../tracked.ts";
+import { setInChat, pausedInDirect } from "../tracked.ts";
 import {
   FALLBACK_LEAD_NAME,
   GITHUB_ACCOUNTS_SHOWN,
@@ -129,6 +129,18 @@ export const seatAndHeaderProviders: ReadonlyArray<LeadContextProvider> = [
         ),
       );
 
+      const pausedHere =
+        ctx.laneChat?.kind === "direct" && ctx.directWith
+          ? yield* pausedInDirect(
+              ctx.orgId,
+              ctx.laneChat.chatId,
+              ctx.directWith.personId,
+              ctx.agentId,
+            ).pipe(
+              Effect.provideService(SqlClient.SqlClient, ctx.sql),
+              Effect.orElseSucceed(() => undefined),
+            )
+          : undefined;
       const setHere =
         ctx.laneChat == null || ctx.laneChat.kind === "direct"
           ? undefined
@@ -234,6 +246,7 @@ export const seatAndHeaderProviders: ReadonlyArray<LeadContextProvider> = [
                         ),
                       ),
                     ]),
+              ...(pausedHere === undefined ? [] : [sharedPart("header", pausedHere)]),
               ...(setHere === undefined ? [] : [sharedPart("header", setHere)]),
               ...(ctx.input.lane.mode === "reply" || ctx.inTeamRoom
                 ? []
