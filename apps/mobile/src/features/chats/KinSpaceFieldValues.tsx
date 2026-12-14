@@ -6,6 +6,7 @@ import {
   type KinSpaceField,
   type KinSpaceList,
   type KinSpaceRow,
+  type KinSpaceView,
 } from "@t3tools/contracts";
 import { useMessages } from "gt-react-native";
 import { useState } from "react";
@@ -22,11 +23,14 @@ export function KinSpaceFieldValues({
   fields,
   row,
   send,
+  people,
 }: {
   list: KinSpaceList;
   fields: readonly KinSpaceField[];
   row: KinSpaceRow;
   send: Send;
+  /** Who a person field may name; without it, a person field only reads. */
+  people?: KinSpaceView["people"];
 }) {
   const m = useMessages();
   const [draft, setDraft] = useState<{ name: string; value: string; rev: number } | null>(null);
@@ -53,13 +57,19 @@ export function KinSpaceFieldValues({
     <>
       {fields.map((field) => {
         const value = kinSpaceValueKey(row.values[field.name]) ?? "";
-        const shown = field.options?.find((option) => option.id === value)?.name ?? value;
-        // A task's or team list entry's own title and status can't be cleared.
-        const taskField =
-          (list === "work" || list.startsWith("list:")) &&
-          (field.name === "title" || field.name === "state");
+        const options = field.kind === "person" ? people : field.options;
+        const shown = options?.find((option) => option.id === value)?.name ?? value;
+        const taskTitle = (list === "work" || list.startsWith("list:")) && field.name === "title";
+        // A name can't be emptied, and only a custom or team list choice can be cleared: the host
+        // keeps a status, a stage or who looks after a client.
+        const kept =
+          field.name === "title" ||
+          (options !== undefined &&
+            !field.name.startsWith("xSpace") &&
+            !(list.startsWith("list:") && field.name !== "state"));
         const stuck = field.name === "state" && row.can.states?.length === 0;
-        if (!field.writes || !row.can.edit || stuck)
+        const unpicked = field.kind === "person" && people === undefined;
+        if (!field.writes || !row.can.edit || stuck || unpicked)
           return (
             <View key={field.name} className="gap-1 px-4 py-2">
               <Text textRole="footnote" className="text-foreground-muted">
@@ -84,11 +94,11 @@ export function KinSpaceFieldValues({
           );
         return (
           <View key={field.name} className="gap-3 px-4 py-3">
-            {field.options ? (
+            {options ? (
               <>
                 <Text>{field.label}</Text>
                 <View className="gap-1">
-                  {field.options
+                  {options
                     .filter(
                       (option) =>
                         (row.can.states !== undefined && option.id === value) ||
@@ -106,7 +116,7 @@ export function KinSpaceFieldValues({
                           if (!busy)
                             setDraft({
                               ...draft,
-                              value: !taskField && draft.value === option.id ? "" : option.id,
+                              value: !kept && draft.value === option.id ? "" : option.id,
                             });
                         }}
                       >
@@ -123,9 +133,11 @@ export function KinSpaceFieldValues({
                 label={field.label}
                 disabled={busy}
                 value={draft.value}
-                {...(taskField
+                {...(taskTitle
                   ? { hint: kinWorkTitleCount(draft.value) ?? undefined }
-                  : { maxLength: 500 })}
+                  : field.multiline
+                    ? { multiline: true }
+                    : { maxLength: 500 })}
                 {...(field.kind === "number" ? { keyboard: "numbers" as const } : {})}
                 onChangeText={(text) => setDraft({ ...draft, value: text })}
               />
@@ -148,7 +160,8 @@ export function KinSpaceFieldValues({
                 loading={busy}
                 disabled={
                   draft.value.trim() === value ||
-                  (taskField && (!draft.value.trim() || kinWorkTitleTooLong(draft.value)))
+                  (kept && !draft.value.trim()) ||
+                  (taskTitle && kinWorkTitleTooLong(draft.value))
                 }
                 onPress={() => void save()}
               />

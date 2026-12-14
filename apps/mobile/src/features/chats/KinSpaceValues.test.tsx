@@ -7,23 +7,35 @@ import {
   type KinSpaceView,
 } from "@t3tools/contracts";
 import { mFallback } from "gt-react-native";
-import type { ReactNode } from "react";
+import { act, type ReactNode } from "react";
+import { createRoot } from "react-dom/client";
 import { renderToStaticMarkup } from "react-dom/server";
 import { expect, it, vi } from "vite-plus/test";
 
 import { KinSpaceFigureBlock, KinSpaceRecordBlock } from "./KinSpaceValues";
 import type { KinSpaceKit } from "./state/kinSpaceKit";
 
-type Props = { readonly children?: ReactNode };
+type Props = { readonly children?: ReactNode; readonly onPress?: () => void };
+const alert = vi.hoisted(() => vi.fn());
 vi.mock("react-native", () => ({
+  Alert: { alert },
   Platform: { OS: "ios" },
   View: ({ children }: Props) => <div>{children}</div>,
+  Pressable: ({ children, onPress }: Props) => (
+    <button type="button" onClick={onPress}>
+      {children}
+    </button>
+  ),
 }));
 vi.mock("../../components/ui/AppText", () => ({
   AppText: ({ children }: Props) => <span>{children}</span>,
 }));
 vi.mock("../../components/ui/ListActionRow", () => ({
-  ListActionRow: ({ label }: { label: string }) => <button type="button">{label}</button>,
+  ListActionRow: ({ label, onPress }: Props & { label: string }) => (
+    <button type="button" onClick={onPress}>
+      {label}
+    </button>
+  ),
 }));
 vi.mock("./components/KinWorkPieces", () => ({
   KinWorkPrivateMark: ({ label }: { label: string }) => <span>{label}</span>,
@@ -270,4 +282,113 @@ it("offers a team list entry's writable fields as editors, keeps its title and n
     "StatusPlanned",
   );
   expect(html(kitFor(["done"], false))).not.toContain("<button");
+});
+
+it("edits a prospect's fields only as its host allows, picks who looks after it and removes it with Undo", async () => {
+  const fields: KinSpaceView["lists"][number]["fields"] = [
+    { name: "title", kind: "text", label: "Name", writes: true },
+    { name: "source", kind: "text", label: "Came from", writes: true },
+    { name: "owner", kind: "person", label: "Looks after", writes: true },
+    { name: "notes", kind: "text", label: "Notes", writes: true, multiline: true },
+    { name: "updated", kind: "date", label: "Last changed", writes: false },
+  ];
+  const record: RecordBlock = {
+    type: "record",
+    id: "prospect-record",
+    list: "clients",
+    fields: ["title", "source", "owner", "notes", "updated"],
+  };
+  const change = vi.fn<KinSpaceKit["send"]["change"]>();
+  // The host's own answers: the owner level edits, hands over and removes; a teammate who looks
+  // after it edits but neither hands it on nor removes it.
+  const kitFor = (ownerLevel: boolean, mayChange: boolean): KinSpaceKit => {
+    const kit = space({
+      people: [
+        { id: "person:ana", name: "Ana" },
+        { id: "person:bo", name: "Bo" },
+      ],
+      lists: [
+        {
+          list: "clients",
+          fields: fields.map((f) => (f.name === "owner" ? { ...f, writes: ownerLevel } : f)),
+          rows: [
+            {
+              key: "C-1",
+              rev: 1,
+              can: { edit: true, remove: ownerLevel },
+              values: { title: "Acme", source: "Fair", owner: "person:ana", notes: null },
+            },
+          ],
+          more: 0,
+        },
+      ],
+    });
+    return { ...kit, mayChange, send: { ...kit.send, change } };
+  };
+  const html = (kit: KinSpaceKit) =>
+    renderToStaticMarkup(<KinSpaceRecordBlock block={record} kit={kit} />);
+  const owner = html(kitFor(true, true));
+  for (const label of ["Name", "Came from", "Looks after", "Notes", "Remove"])
+    expect(owner).toMatch(new RegExp(`<button[^>]*>${label}</button>`));
+  const teammate = html(kitFor(false, true));
+  for (const label of ["Name", "Came from", "Notes"])
+    expect(teammate).toMatch(new RegExp(`<button[^>]*>${label}</button>`));
+  expect(teammate).not.toMatch(/<button[^>]*>(Looks after|Remove)<\/button>/);
+  expect(text(<KinSpaceRecordBlock block={record} kit={kitFor(false, true)} />)).toContain(
+    "Looks afterAna",
+  );
+  expect(html(kitFor(true, false))).not.toContain("<button");
+
+  vi.stubGlobal("IS_REACT_ACT_ENVIRONMENT", true);
+  const container = document.createElement("div");
+  const root = createRoot(container);
+  const press = (label: string) =>
+    act(async () =>
+      [...container.querySelectorAll("button")]
+        .find((one) => one.textContent === label)
+        ?.dispatchEvent(new MouseEvent("click", { bubbles: true })),
+    );
+  try {
+    await act(async () =>
+      root.render(<KinSpaceRecordBlock block={record} kit={kitFor(true, true)} />),
+    );
+    await press("Looks after");
+    expect(container.textContent).toContain("✓ Ana");
+    expect(container.textContent).toContain("Bo");
+    await press("Cancel");
+
+    change
+      .mockResolvedValueOnce({ ok: false, changed: false, problem: "Not now" })
+      .mockResolvedValueOnce({ ok: true, value: { key: "C-1", rev: 2 } })
+      .mockResolvedValueOnce({ ok: true, value: { key: "C-1", rev: 3 } });
+    const confirm = async () => {
+      const buttons = alert.mock.lastCall?.[2] as Array<{ style: string; onPress: () => void }>;
+      expect(buttons.map((button) => button.style)).toEqual(["cancel", "destructive"]);
+      await act(async () => buttons[1]!.onPress());
+    };
+    await press("Remove");
+    expect(change).not.toHaveBeenCalled();
+    await confirm();
+    expect(container.textContent).toContain("Not now");
+    await press("Remove");
+    await confirm();
+    expect(change).toHaveBeenLastCalledWith({
+      _tag: "remove",
+      list: "clients",
+      key: "C-1",
+      rev: 1,
+    });
+    expect(container.textContent).toContain("Removed: Acme");
+    await press("Undo");
+    expect(change).toHaveBeenLastCalledWith({
+      _tag: "restore",
+      list: "clients",
+      key: "C-1",
+      rev: 2,
+    });
+    expect(container.textContent).toContain("Came from");
+    expect(container.textContent).not.toContain("Removed");
+  } finally {
+    await act(async () => root.unmount());
+  }
 });

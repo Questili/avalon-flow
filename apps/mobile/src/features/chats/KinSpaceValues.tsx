@@ -1,4 +1,5 @@
 import { kinSpaceRecordText } from "@t3tools/client-runtime/kin/kinSpaceDisplay";
+import { KIN_WORK_COPY } from "@t3tools/client-runtime/kin/kinWorkChanges";
 import { KinSpaceFieldValues } from "./KinSpaceFieldValues";
 import { KIN_SPACE_COPY, kinSpaceBlockTitle } from "@t3tools/client-runtime/kin/kinSpace";
 import {
@@ -6,14 +7,18 @@ import {
   kinSpaceGroups,
   kinSpaceSourceRows,
   type KinSpaceBlockSummary,
+  type KinSpaceChange,
   type KinSpaceFigure,
   type KinSpaceRecordBlock as RecordBlock,
   type KinSpaceRow,
   type KinSpaceView,
 } from "@t3tools/contracts";
+import { useState } from "react";
 import { View } from "react-native";
 
 import { AppText as Text } from "../../components/ui/AppText";
+import * as Dialog from "../../components/ui/Dialog";
+import { ListActionRow } from "../../components/ui/ListActionRow";
 import { ListSection } from "../../components/ui/ListSection";
 import { KinWorkPrivateMark } from "./components/KinWorkPieces";
 import {
@@ -137,8 +142,48 @@ export function KinSpaceRecordBlock({
   readonly kit: KinSpaceKit;
   readonly block: RecordBlock;
 }) {
+  const [removed, setRemoved] = useState<{
+    readonly key: KinSpaceRow["key"];
+    readonly rev: number;
+    readonly title: string;
+  } | null>(null);
+  const [busy, setBusy] = useState(false);
+  const [problem, setProblem] = useState<string | null>(null);
   if (block.hidden) return null;
-  const { view, param, m } = kit;
+  const { view, param, m, send } = kit;
+  const run = async (one: KinSpaceChange, done: (rev: number) => void) => {
+    setBusy(true);
+    setProblem(null);
+    const out = await send.change(one).finally(() => setBusy(false));
+    if (!out.ok) return setProblem(out.problem);
+    done(out.value.rev);
+  };
+  // Removed here: it says so, with a way to bring it back, until the page is left.
+  if (removed !== null && removed.key === param)
+    return (
+      <ListSection>
+        <Text textRole="body" className="px-4 py-3">
+          {m(KIN_SPACE_COPY.removed) + ": " + removed.title}
+        </Text>
+        {problem ? (
+          <Text accessibilityRole="alert" className="px-4 pb-2 text-danger-foreground">
+            {problem}
+          </Text>
+        ) : null}
+        <ListActionRow
+          tone="accent"
+          label={KIN_WORK_COPY.undo}
+          accessibilityLabel={KIN_WORK_COPY.undo + ": " + removed.title}
+          loading={busy}
+          onPress={() =>
+            void run(
+              { _tag: "restore", list: block.list, key: removed.key, rev: removed.rev },
+              () => setRemoved(null),
+            )
+          }
+        />
+      </ListSection>
+    );
   const list = view.lists.find((one) => one.list === block.list);
   const selected = view.opened?.find((one) => one.list === block.list && one.row.key === param);
   const row = selected?.row ?? list?.rows.find((one) => one.key === param);
@@ -151,16 +196,15 @@ export function KinSpaceRecordBlock({
   const fields = new Map(list.fields.map((field) => [field.name, field]));
   const custom = list.fields.filter((field) => field.name.startsWith("xSpace"));
   const [first, ...rest] = block.fields.filter((name) => !name.startsWith("xSpace"));
-  const editable = kit.mayChange && row.can.edit;
-  // A task's or team list entry's fields its host marks as writable, in the layout's order.
-  const taskFields =
-    (block.list === "work" || block.list.startsWith("list:")) && editable
-      ? block.fields.flatMap((name) => {
-          const field = fields.get(name);
-          return !name.startsWith("xSpace") && field?.writes ? [field] : [];
-        })
-      : [];
-  const controls = [...taskFields, ...custom];
+  const editable = kit.mayChange === true && row.can.edit;
+  // The record's own fields its host marks as writable, in the layout's order.
+  const writable = editable
+    ? block.fields.flatMap((name) => {
+        const field = fields.get(name);
+        return !name.startsWith("xSpace") && field?.writes ? [field] : [];
+      })
+    : [];
+  const controls = [...writable, ...custom];
   const heading = fields.get(first ?? "");
   const title = (heading && kit.text(heading, row.values[heading.name])) ?? row.key;
   const recordText = selected ? kinSpaceRecordText(selected, kit.amount) : "";
@@ -178,7 +222,7 @@ export function KinSpaceRecordBlock({
         ) : null}
         {rest.map((name) => {
           const field = fields.get(name);
-          if (field === undefined || taskFields.includes(field)) return null;
+          if (field === undefined || writable.includes(field)) return null;
           const value = kit.text(field, row.values[name]);
           if (value === null || value === "") return null;
           return (
@@ -199,8 +243,37 @@ export function KinSpaceRecordBlock({
           row={editable ? row : { ...row, can: { ...row.can, edit: false } }}
           list={block.list}
           fields={controls}
-          send={kit.send}
+          send={send}
+          people={view.people}
         />
+      ) : null}
+      {kit.mayChange === true && row.can.remove ? (
+        <>
+          {problem ? (
+            <Text accessibilityRole="alert" className="px-4 py-2 text-danger-foreground">
+              {problem}
+            </Text>
+          ) : null}
+          <ListActionRow
+            tone="danger"
+            label={m(KIN_SPACE_COPY.remove)}
+            accessibilityLabel={m(KIN_SPACE_COPY.remove) + ": " + title}
+            loading={busy}
+            onPress={() =>
+              Dialog.confirm({
+                title: m(KIN_SPACE_COPY.remove) + ": " + title + "?",
+                cancelText: m(KIN_SPACE_COPY.cancel),
+                confirmText: m(KIN_SPACE_COPY.remove),
+                destructive: true,
+                onConfirm: () =>
+                  void run(
+                    { _tag: "remove", list: block.list, key: row.key, rev: row.rev },
+                    (rev) => setRemoved({ key: row.key, rev, title }),
+                  ),
+              })
+            }
+          />
+        </>
       ) : null}
     </ListSection>
   );
