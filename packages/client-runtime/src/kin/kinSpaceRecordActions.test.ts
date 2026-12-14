@@ -15,6 +15,7 @@ import {
   kinSpaceRecordActionScope,
   kinSpaceRecordPanel,
   kinSpacePageRecord,
+  kinSpaceParentField,
   kinSpaceRecordActionTarget,
   type KinSpaceRecordActionInput,
 } from "./kinSpaceRecordActions.ts";
@@ -126,6 +127,35 @@ describe("kinSpaceRecordActions", () => {
         page,
       ),
     ).toBeNull();
+  });
+
+  it("omits a parent link only when the page names it and every row must belong to it", () => {
+    const record = { type: "record", id: "client", list: "clients", fields: ["title"] } as const;
+    const field = {
+      kind: "link",
+      to: "clients",
+      name: "party",
+      label: "Client",
+      writes: false,
+    } as const;
+    const block = {
+      type: "list",
+      id: "tasks",
+      layout: "rows",
+      columns: ["title"],
+      source: { list: "work", where: [{ field: "party", op: "is", value: "$param.key" }] },
+    } as const;
+    const input = makeInput({
+      list: "clients",
+      rowKey: "C-91",
+      pages: [{ id: "account", param: "key", blocks: [record, block] }],
+    });
+    expect(kinSpaceParentField(input, block, [field])).toBe("party");
+    expect(
+      kinSpaceParentField(input, { ...block, source: { list: "work" } }, [field]),
+    ).toBeUndefined();
+    expect(kinSpaceParentField({ ...input, openKey: null }, block, [field])).toBeUndefined();
+    expect(kinSpaceParentField(input, block, [{ ...field, to: "projects" }])).toBeUndefined();
   });
 
   it("gives the native panel the heading only for its own opened, visible record block", () => {

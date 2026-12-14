@@ -52,6 +52,7 @@ export interface KinSpaceRowContext {
   readonly zone: string | undefined;
   /** The field the rows are grouped by, which no row repeats. */
   readonly groupedBy: string | undefined;
+  readonly parentField?: string | undefined;
 }
 
 /** One Space row as the phone draws it: Tasks' row for anything with a status, a plain one otherwise. */
@@ -154,6 +155,7 @@ export function kinSpaceRowLook(row: KinSpaceRow, context: KinSpaceRowContext): 
     "due",
     amountField,
     context.groupedBy,
+    context.parentField,
     ...aside,
   ]);
   const waiting =

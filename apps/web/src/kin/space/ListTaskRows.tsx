@@ -1,3 +1,4 @@
+import { kinSpaceParentField } from "@t3tools/client-runtime/kin/kinSpaceRecordActions";
 import { KIN_SPACE_COPY } from "@t3tools/client-runtime/kin/kinSpace";
 import {
   KIN_SPACE_MOVE_TITLE,
@@ -59,11 +60,14 @@ export function taskShape(drawn: Drawn): TaskShape | null {
     .slice(1)
     .map((name) => fieldOf(drawn, name))
     .find((field) => field?.kind === "choice" && field.name !== "state");
+  const parent = kinSpaceParentField(drawn.kit, drawn.block, drawn.fields);
   return {
     state,
     owner: owner?.kind === "person" ? owner : undefined,
     due: due?.kind === "date" ? due : undefined,
-    party: drawn.fields.find((field) => field.kind === "link" && field.to === "clients"),
+    party: drawn.fields.find(
+      (field) => field.kind === "link" && field.to === "clients" && field.name !== parent,
+    ),
     chip,
   };
 }

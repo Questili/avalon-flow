@@ -9,6 +9,8 @@ import {
   type KinOrgId,
   type KinSpacePage,
   type KinSpaceSlot,
+  type KinSpaceField,
+  type KinSpaceListBlock,
   type KinSpaceList,
   type KinSpaceRecordSlot,
   type KinSpaceView,
@@ -50,7 +52,7 @@ export interface KinSpaceRecordActionScopeInput {
  * opened record, never the first row of a list, the previous page or a caller's text. */
 export function kinSpacePageRecord(
   input: KinSpaceRecordActionInput,
-  placement: KinSpacePage | KinSpaceRecordBlock | KinSpaceSlot | undefined,
+  placement: KinSpacePage | KinSpaceRecordBlock | KinSpaceSlot | KinSpaceListBlock | undefined,
 ) {
   if (!placement || !input.view.me.trim()) return null;
   const key = Option.getOrNull(decodeKey(input.param));
@@ -96,6 +98,26 @@ export function kinSpacePageRecord(
     return { list, row, title, blocks, fields, declarations, panel };
   }
   return null;
+}
+
+/** Only omit the relationship the page already names and the whole list is pinned to. */
+export function kinSpaceParentField(
+  input: KinSpaceRecordActionInput,
+  block: KinSpaceListBlock,
+  fields: readonly KinSpaceField[],
+) {
+  if (!input.openKey || !block.source.where?.length) return undefined;
+  const record = kinSpacePageRecord(input, block);
+  if (!record?.title) return undefined;
+  return fields.find(
+    (field) =>
+      field.kind === "link" &&
+      field.to === record.list &&
+      block.source.where?.some(
+        (clause) =>
+          clause.field === field.name && clause.op === "is" && clause.value === "$param.key",
+      ),
+  )?.name;
 }
 
 function targetFor(

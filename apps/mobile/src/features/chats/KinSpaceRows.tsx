@@ -1,3 +1,4 @@
+import { kinSpaceParentField } from "@t3tools/client-runtime/kin/kinSpaceRecordActions";
 import { KIN_RETRY, kinFailureText } from "@t3tools/client-runtime/kin/kinAnswers";
 import { KIN_SPACE_COPY, kinSpaceBlockTitle } from "@t3tools/client-runtime/kin/kinSpace";
 import {
@@ -239,6 +240,7 @@ function Rows({
   const byMove = groupBy === undefined && name === "work" && fields.get("state")?.kind === "choice";
   const rows = page?.rows ?? [];
   const complete = page?.nextCursor === null;
+  const parentField = kinSpaceParentField(kit, block, list.fields);
   const looks = new Map<string, KinSpaceRowLook>(
     rows.map((row) => [
       row.key,
@@ -251,6 +253,7 @@ function Rows({
         now: kit.now,
         zone: kit.view.zone,
         groupedBy: groupBy,
+        parentField,
       }),
     ]),
   );
