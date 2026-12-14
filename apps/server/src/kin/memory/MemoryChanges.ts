@@ -166,6 +166,19 @@ export class KinMemoryChanges extends Context.Service<
       people: ReadonlyArray<PersonIdentity>,
       input: { readonly orgId: KinOrgId },
     ) => Effect.Effect<KinMemoryRules, KinChatError>;
+    /** Server-only, for "Download everything": `list`'s current items, read once, with full text. */
+    readonly exportItems: (
+      people: ReadonlyArray<PersonIdentity>,
+      input: { readonly orgId: KinOrgId },
+    ) => Effect.Effect<
+      ReadonlyArray<{
+        readonly itemId: KinMemoryItemId;
+        readonly title: string;
+        readonly preview: string;
+        readonly body: string;
+      }>,
+      KinChatError
+    >;
     readonly saveRules: (
       session: AuthenticatedSession,
       input: KinMemorySaveRulesInput,
@@ -381,6 +394,19 @@ const make = Effect.gen(function* () {
       return yield* ownerOnly;
     if (port === undefined) return yield* unavailable;
     return { person, port };
+  });
+  /** `ownerOf`, and still on the team, as the export's own gate (`activeOwner`) asks. */
+  const exportOwnerOf = Effect.fn("KinMemoryChanges.exportOwnerOf")(function* (
+    people: ReadonlyArray<PersonIdentity>,
+    orgId: KinOrgId,
+  ) {
+    const found = yield* ownerOf(people, orgId);
+    const [here] = yield* sql`SELECT 1 AS one FROM kin_people WHERE org_id = ${orgId}
+      AND person_id = ${found.person.personId} AND removed_at IS NULL`.pipe(
+      Effect.orElseSucceed(() => []),
+    );
+    if (here === undefined) return yield* ownerOnly;
+    return found;
   });
   const failed = <A, E extends { readonly _tag: string }>(effect: Effect.Effect<A, E>) =>
     effect.pipe(
@@ -759,9 +785,19 @@ const make = Effect.gen(function* () {
       );
     }),
     exportRules: Effect.fn("KinMemoryChanges.exportRules")(function* (people, input) {
-      const { port } = yield* ownerOf(people, input.orgId);
+      const { port } = yield* exportOwnerOf(people, input.orgId).pipe(NodeSqliteClient.readOnly);
       if (port.readRulesBook === undefined) return yield* unavailable;
       return yield* port.readRulesBook(input.orgId);
+    }, failed),
+    exportItems: Effect.fn("KinMemoryChanges.exportItems")(function* (people, input) {
+      const { port } = yield* exportOwnerOf(people, input.orgId).pipe(NodeSqliteClient.readOnly);
+      const all = yield* port.items(input.orgId);
+      return current(all, yield* Clock.currentTimeMillis).map((item) => ({
+        itemId: item.head.id,
+        title: item.head.title,
+        preview: previewOf(item),
+        body: item.body,
+      }));
     }, failed),
     saveRules: Effect.fn("KinMemoryChanges.saveRules")(function* (session, input) {
       const check = rulesOwner(session, input.orgId);

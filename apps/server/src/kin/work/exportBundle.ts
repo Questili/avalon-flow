@@ -863,36 +863,27 @@ const make = Effect.fn("KinExport.make")(function* (
         }),
       ),
     );
-  // `list` is the Memory page's owner check and reads the company branch only; raw slots also hold
-  // private notes. Bodies come from that branch's items by id, so nothing it leaves out is written.
-  // Scanned before the README, which counts what was held back; memory's cache already holds
-  // every item whole, so this keeps only ids.
-  const listed = yield* service.list([viewer], { orgId }).pipe(Effect.option);
-  if (Option.isNone(listed)) missing.push("memory  the list could not be read");
-  const memoryItems = Option.isSome(listed) ? listed.value.items : [];
-  const bodies = new Map(
-    (memoryItems.length === 0 || service.currentItems === undefined
-      ? []
-      : yield* service.currentItems(orgId)
-    ).map(({ head, body }) => [head.id as string, body] as const),
+  // The Memory page's owner check and current items, read once with their text: the company
+  // branch only, never private scopes or agent branches. Scanned before the README, which counts
+  // what was held back; memory's cache already holds every item, so this keeps only flags.
+  const read = yield* service.exportItems([viewer], { orgId }).pipe(Effect.option);
+  if (Option.isNone(read)) missing.push("memory  memory could not be read");
+  const memoryItems = Option.getOrElse(read, () => []);
+  const held: Array<boolean> = [];
+  for (const { title, preview, body } of memoryItems)
+    held.push(!(yield* safeToWrite("memory", `${title}\n${preview}\n${body}`)));
+  const memory = Stream.range(0, memoryItems.length - 1).pipe(
+    Stream.map((index) => {
+      const { title, preview, body } = memoryItems[index]!;
+      return held[index] ? line({ redacted: true }) : line({ title, preview, body });
+    }),
   );
-  const heldItems = new Set<string>();
-  for (const { itemId, title, preview } of memoryItems)
-    if (!(yield* safeToWrite("memory", `${title}\n${preview}\n${bodies.get(itemId) ?? ""}`)))
-      heldItems.add(itemId);
-  const memory = Stream.fromIterable(memoryItems).pipe(
-    Stream.map(({ itemId, title, preview }) =>
-      heldItems.has(itemId)
-        ? line({ redacted: true })
-        : line({ title, preview, ...some("body", bodies.get(itemId)) }),
-    ),
-  );
-  // One text of at most 256 KiB, behind the same owner check as `list`.
+  // One text of at most 256 KiB, behind the same owner check.
   const rules = yield* service.exportRules([viewer], { orgId }).pipe(Effect.option);
   if (Option.isNone(rules)) missing.push(`${RULES_FILE}  the standing rules could not be read`);
   const rulesText = Option.isSome(rules) ? rules.value.text.trim() : "";
   const rulesHeld = rulesText !== "" && !(yield* safeToWrite("standing-rules", rulesText));
-  const heldBack = heldItems.size + (rulesHeld ? 1 : 0);
+  const heldBack = held.filter(Boolean).length + (rulesHeld ? 1 : 0);
   const company = yield* companyFor(viewer, displayName ?? "");
   const companyLogo = Stream.unwrap(
     Effect.gen(function* () {
@@ -994,7 +985,7 @@ const make = Effect.fn("KinExport.make")(function* (
     KIN_EXPORT_LEAVES,
     "chats.txt and chats.jsonl  Chats you can read, each followed by its posted messages, oldest first. Archived chats are not included. Attachments are in chats/ by ID.",
     "memory.jsonl  Current company memory as the Memory page lists it, with each item's full text.",
-    `${RULES_FILE}  The standing rules every agent follows.`,
+    ...(rulesText === "" ? [] : [`${RULES_FILE}  The standing rules every agent follows.`]),
     ...(heldBack === 0
       ? []
       : [
