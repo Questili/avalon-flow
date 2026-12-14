@@ -116,7 +116,7 @@ function start(trigger: Start, labels?: DateLabels): string {
       const { days, field, list } = trigger;
       const when =
         days === 0 ? "On" : plural(Math.abs(days), "day") + (days < 0 ? " before" : " after");
-      return `${when} ${quoted(labels?.field ?? field)} on ${labels ? quoted(labels.list) : listName(list)}.`;
+      return `${when} ${quoted(labels?.field ?? field)} on ${labels ? quoted(labels.list) : listName(list)}.\nSkips records last edited by a coding agent.`;
     }
     case "recordButton":
       return `When you press the button on a record in ${listName(trigger.list)}.`;

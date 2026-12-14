@@ -78,10 +78,8 @@ const collect = Effect.fn("SpaceProcesses.collectDates")(function* (
     AND record_id IN (SELECT record_id FROM kin_process_date_candidates WHERE ${where} ORDER BY record_id LIMIT 32)
     RETURNING record_id`;
   if (!batch.length) return;
-  const allDay =
-    start.field === "due" || start.field === "date" ? sql(start.field + "_all_day") : sql`0`;
-  const records = yield* sql<{ record_id: string; seq: number | null; allDay: number }>`
-    SELECT r.record_id, ${allDay} AS "allDay",
+  const records = yield* sql<{ record_id: string; seq: number | null }>`
+    SELECT r.record_id,
       (SELECT c.seq FROM kin_record_changes c WHERE c.org_id=r.org_id AND c.record_id=r.record_id
         AND c.rev=r.rev ORDER BY c.seq DESC LIMIT 1) AS seq
     FROM kin_records r WHERE r.org_id=${orgId} AND r.record_id IN ${sql.in(batch.map((r) => r.record_id))}`;
@@ -94,15 +92,18 @@ const collect = Effect.fn("SpaceProcesses.collectDates")(function* (
       ),
     );
     if (!fields) continue;
-    const value = fields[start.field];
-    const day = runDay(start, value, zone);
+    const day = runDay(start, fields[start.field], zone);
     if (!day || day < earliest || day > today) continue;
-    // An all-day date retains its identity when the company changes time zone.
-    const key = record.allDay ? addDays(day, -start.days) : value;
-    const run = "date:" + shortHash([row.version, record.record_id, key].join("\0"), 32);
+    const recordDay = addDays(day, -start.days);
+    const run = "date:" + shortHash([record.record_id, recordDay].join("\0"), 32);
+    // Walk versions first so each decision lookup uses the whole primary key, not all past runs.
     const decided =
       yield* sql`INSERT INTO kin_process_date_decisions(org_id,process_id,version,run_id)
-      VALUES(${orgId},${id},${row.version},${run}) ON CONFLICT DO NOTHING RETURNING run_id`;
+      SELECT ${orgId},${id},${row.version},${run} WHERE NOT EXISTS (
+        SELECT 1 FROM kin_process_versions v
+        CROSS JOIN kin_process_date_decisions d USING(org_id,process_id,version)
+        WHERE v.org_id=${orgId} AND v.process_id=${id} AND d.run_id=${run}
+      ) RETURNING run_id`;
     if (!decided.length) continue;
     if (condition !== undefined) {
       if (!Option.getOrUndefined(matches(condition, fields, {}, "Process condition"))) continue;

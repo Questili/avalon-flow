@@ -898,23 +898,23 @@ const optionalFields = [
 ].join("\n");
 
 const stepGuide = [
-  "- Text, number, true/false or null.",
-  '- Field: {field:"title"} or prior {field:"before.state"} (no before.* for recordButton or date). Use key, rev, list, state, title, owner, project, client, due or safe shared fields.',
-  '- {variable:"name"} from remember, saveAs or as.',
-  "- {calculation, values:[...]} (1: not; 2: subtract, divide, equal, notEqual, less, greater, atLeast, atMost, contains, daysBetween; 2+: add, multiply, join; 1+: all, any).",
+  "- Direct: text, number, true/false, or empty (null).",
+  '- Field: {field:"title"} or prior {field:"before.state"} (no before.* for recordButton). Use key, rev, list, state, title, owner, project, client, due or safe shared fields.',
+  '- Saved value: {variable:"name"} (from remember, saveAs, or as).',
+  "- Calculation: {calculation, values:[...]} (1 value: not; 2 values: subtract, divide, equal, notEqual, less, greater, atLeast, atMost, contains, daysBetween; 2+: add, multiply, join; 1+: all, any).",
   "",
   "Steps:",
   "- {action, with:{...}, saveAs?}:",
   "  - createTask: shared task with title, optional notes",
-  '  - createEntry: list ("list:<id>", shared), title, plain fields',
+  '  - createEntry: add to a shared list ("list:<id>"), title and plain fields',
   "  - updateRecord: key, rev, plus state and/or title",
   "  - linkRecords: key, other",
-  "  - requestApproval: question (human review, no extra authority)",
-  "  - sendMessage: text (private to initiator)",
+  "  - requestApproval: question (human review of the run; never grants extra authority)",
+  "  - sendMessage: text (private DM to the initiator only)",
   '- {remember:"name", value} | {if, then:[...], otherwise?:[...]} | {forEach:[...], as:"name", steps:[...]}',
-  '- {follow:"routineName"} | {waitMinutes} | {waitUntil, timeoutMinutes} (delay ≤30 days; condition ≤7 days) | {stop:true}',
+  '- {follow:"routineName"} | {waitMinutes} | {waitUntil, timeoutMinutes} (up to 30 days for a delay or 7 days for a condition) | {stop:true}',
   "",
-  "No private or sensitive records. Workflow writes don’t trigger workflows. Permissions and alerts stay fixed.",
+  "Private and sensitive records are excluded. Workflow writes don’t trigger other workflows. Permissions and notifications stay fixed.",
   "",
 ].join("\n");
 
@@ -931,10 +931,9 @@ export function processGuide(readable: readonly string[], won: boolean) {
       "."
     : "";
   return [
-    "Workflow:",
-    "- name: 1-60 characters.",
+    "Process fields:",
+    "- name: title, 1-60 characters.",
     `- start: {when:"created", list, field?, becomes?} | {when:"changed", list, field?, from?, becomes?} | {when:"every", minutes} (1-525600) | {when:"button"} | {when:"recordButton", list}.${hint}`,
-    '- {when:"date", list, field, days}: work/projects: due; team lists: due or shared dates. Whole days −365..365 (− before, 0 on, + after).',
     won
       ? [
           "Deal Won: one team task, fixed title, no deal details. For one client, require client equal to its verified key or ask.",

@@ -1357,10 +1357,80 @@ it.effect(
     ),
 );
 
-it.effect("date starts skip inaccessible records and false conditions without queuing a run", () =>
+it.effect("renaming a date workflow does not repeat today’s or late tasks", () =>
   run((ctx) =>
     Effect.gen(function* () {
       const { create } = yield* calendar(ctx);
+      yield* TestClock.setTime(Date.parse("2026-05-10T15:00:00Z"));
+      yield* create("River", "2026-05-10T16:00:00Z");
+      yield* create("Cedar", "2026-05-07T16:00:00Z");
+      const { id, rev } = yield* activated(ctx, onDate);
+      yield* tick(ctx.orgId);
+      assert.lengthOf(yield* runs(ctx, id), 2);
+      yield* act(ctx, id, rev, "pause", "pause");
+      const renamed = yield* propose(actor(ctx), "rename", {
+        id,
+        rev: rev + 1,
+        draft: { ...onDate, name: "Renewal calls" },
+      });
+      yield* act(ctx, id, renamed.rev, "activate", "resume");
+      yield* tick(ctx.orgId);
+      assert.lengthOf(yield* tasks(ctx, "Call River"), 1);
+      assert.lengthOf(yield* tasks(ctx, "Call Cedar"), 1);
+      assert.lengthOf(yield* runs(ctx, id), 2);
+    }).pipe(Effect.provide(TestClock.layer())),
+  ),
+);
+
+it.effect.each([
+  { edit: "moving the time", due: "2026-04-07T21:00:00Z", allDay: false },
+  { edit: "switching to all-day", due: "2026-04-08T03:59:59.999Z", allDay: true },
+])("$edit on the same company day does not repeat a date run", ({ due, allDay }) =>
+  run((ctx) =>
+    Effect.gen(function* () {
+      const { create, records, writer } = yield* calendar(ctx);
+      yield* TestClock.setTime(Date.parse("2026-03-08T15:00:00Z"));
+      const row = yield* create("River", "2026-04-07T20:00:00Z");
+      const { id } = yield* activated(ctx, {
+        ...onDate,
+        start: { when: "date", list: "work", field: "due", days: -30 },
+      });
+      yield* tick(ctx.orgId);
+      assert.lengthOf(yield* tasks(ctx, "Call River"), 1);
+      const edited = yield* records.update(
+        ctx.orgId,
+        writer,
+        row.key,
+        {
+          dueAt: Date.parse(due),
+          dueAllDay: allDay,
+        },
+        row.rev,
+      );
+      yield* tick(ctx.orgId);
+      assert.lengthOf(yield* tasks(ctx, "Call River"), 1);
+      assert.lengthOf(yield* runs(ctx, id), 1);
+      yield* records.update(
+        ctx.orgId,
+        writer,
+        row.key,
+        {
+          dueAt: Date.parse("2026-04-08T04:00:00Z"),
+          dueAllDay: false,
+        },
+        edited.rev,
+      );
+      yield* TestClock.adjust("1 day");
+      yield* tick(ctx.orgId);
+      assert.lengthOf(yield* tasks(ctx, "Call River"), 2);
+    }).pipe(Effect.provide(TestClock.layer())),
+  ),
+);
+
+it.effect("date starts skip inaccessible records and false conditions without queuing a run", () =>
+  run((ctx) =>
+    Effect.gen(function* () {
+      const { create, records, writer } = yield* calendar(ctx);
       const { orgId, personId, sql } = ctx;
       const due = "2026-03-15T16:00:00Z";
       yield* TestClock.setTime(Date.parse(due));
@@ -1368,12 +1438,20 @@ it.effect("date starts skip inaccessible records and false conditions without qu
         ...onDate,
         condition: { calculation: "notEqual", values: [{ field: "title" }, "No"] },
       });
-      for (const name of ["Yes", "No", "Sensitive", "Private", "Held", "Unconfirmed", "Keyed"])
+      for (const name of ["Yes", "No", "Sensitive", "Private", "Held", "Unconfirmed"])
         yield* create(name, due);
+      const original = yield* create("First title", due);
+      const keyed = yield* records.update(
+        orgId,
+        writer,
+        original.key,
+        { title: "Keyed" },
+        original.rev,
+      );
       yield* sql`UPDATE kin_records SET sensitive=1 WHERE title='Sensitive'`;
       yield* sql`UPDATE kin_records SET team_shared=0 WHERE title='Private'`;
       yield* sql`UPDATE kin_records SET confirmed=0 WHERE title='Unconfirmed'`;
-      yield* sql`UPDATE kin_record_changes SET coding_agent_key='key-1' WHERE record_id IN (SELECT record_id FROM kin_records WHERE title='Keyed')`;
+      yield* sql`UPDATE kin_record_changes SET coding_agent_key='key-1' WHERE org_id=${orgId} AND record_id=${keyed.recordId} AND rev=${keyed.rev}`;
       yield* sql`INSERT INTO kin_holds (hold_id,org_id,record_id,until_at,set_by_kind,set_by_id,set_at)
       SELECT 'hold',org_id,record_id,${Date.parse(due) + 60000},'person',${personId},0 FROM kin_records WHERE title='Held'`;
       const list = yield* proposalFor(orgId, {
@@ -1387,10 +1465,15 @@ it.effect("date starts skip inaccessible records and false conditions without qu
       yield* tick(orgId);
       assert.lengthOf(yield* tasks(ctx, "Call Yes"), 1);
       assert.lengthOf(yield* runs(ctx, id), 1);
+      assert.isEmpty(yield* tasks(ctx, "Call Keyed"));
+      assert.include((yield* cards(person(ctx)))[0]!.summary, "last edited by a coding agent");
+      yield* records.update(orgId, writer, keyed.key, { title: "Checked" }, keyed.rev);
+      yield* tick(orgId);
+      assert.lengthOf(yield* tasks(ctx, "Call Checked"), 1);
       yield* create("Revoked", due);
       yield* sql`UPDATE kin_people SET access='member' WHERE person_id=${personId}`;
       yield* tick(orgId);
-      assert.lengthOf(yield* runs(ctx, id), 1);
+      assert.lengthOf(yield* runs(ctx, id), 2);
     }).pipe(Effect.provide(TestClock.layer())),
   ),
 );
