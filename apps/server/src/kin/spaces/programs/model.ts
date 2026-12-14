@@ -85,6 +85,8 @@ export interface PendingAction {
   readonly action: Action;
   readonly values: Values;
   readonly saveAs?: string;
+  /** An updateRecord title worked out from the record or a saved value, not typed. */
+  readonly computedTitle?: true;
 }
 
 export function clientEquality(term: Term | undefined): string | undefined {

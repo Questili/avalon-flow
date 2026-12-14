@@ -4,6 +4,7 @@ import {
   KinMailRuleMatch,
   KinMessageId,
   formatKinWhen,
+  kinMailRuleHasRetiredClass,
   kinMailRuleMatchLine,
   type KinAgentId,
   type KinChatId,
@@ -76,9 +77,15 @@ export const activeRuleIds = Effect.fn("KinMailRules.activeIds")(function* (
   connectionId: string,
 ) {
   const sql = yield* SqlClient.SqlClient;
-  const rows = yield* sql<{ ruleId: string }>`SELECT rule_id AS "ruleId" FROM kin_mail_rules
+  const rows = yield* sql<{ ruleId: string; matchJson: string }>`SELECT rule_id AS "ruleId",
+    match_json AS "matchJson" FROM kin_mail_rules
     WHERE org_id = ${orgId} AND connection_id = ${connectionId} AND state = 'on'`;
-  return new Set(rows.map((row) => row.ruleId));
+  return new Set(
+    rows.flatMap((row) => {
+      const match = Option.getOrUndefined(decodeMatch(row.matchJson));
+      return match !== undefined && !kinMailRuleHasRetiredClass(match) ? [row.ruleId] : [];
+    }),
+  );
 });
 
 export const matchingRules = Effect.fn("KinMailRules.forMailbox")(function* (
@@ -91,7 +98,9 @@ export const matchingRules = Effect.fn("KinMailRules.forMailbox")(function* (
       AND state IN ('on', 'paused') ORDER BY created_at, rule_id`;
   return rows.flatMap((rule) => {
     const match = Option.getOrUndefined(decodeMatch(rule.matchJson));
-    return match === undefined ? [] : [{ rule, filter: { ...match, connectionId } }];
+    return match === undefined || kinMailRuleHasRetiredClass(match)
+      ? []
+      : [{ rule, filter: { ...match, connectionId } }];
   });
 });
 
@@ -134,7 +143,11 @@ const checked = Effect.fn("KinMailRules.checkWake")(function* (rule: WakeRule) {
   if ((yield* directRuleLead(rule.orgId, rule.saidBy, rule.agentId, rule.chatId)) === undefined)
     return held("destination_unavailable");
   const match = Option.getOrUndefined(decodeMatch(rule.matchJson));
-  if (mailRuleContentHash(rule.matchJson, rule.what) !== rule.contentHash || match === undefined)
+  if (
+    mailRuleContentHash(rule.matchJson, rule.what) !== rule.contentHash ||
+    match === undefined ||
+    kinMailRuleHasRetiredClass(match)
+  )
     return held("wording_changed");
   return { mailbox, setterName: author.name, match };
 });

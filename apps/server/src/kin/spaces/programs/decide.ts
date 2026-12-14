@@ -758,10 +758,17 @@ export function decide(
           enforceTransitions(process, fields, variables, evaluatedValues);
         }
         frames[frames.length - 1] = advanceFrame(frame);
-        const effect: PendingAction =
-          actionStep.saveAs !== undefined
-            ? { action: actionStep.action, values: evaluatedValues, saveAs: actionStep.saveAs }
-            : { action: actionStep.action, values: evaluatedValues };
+        const title = actionStep.with.title;
+        const effect: PendingAction = {
+          action: actionStep.action,
+          values: evaluatedValues,
+          ...(actionStep.saveAs !== undefined ? { saveAs: actionStep.saveAs } : {}),
+          ...(actionStep.action === "updateRecord" &&
+          title !== undefined &&
+          typeof title !== "string"
+            ? { computedTitle: true as const }
+            : {}),
+        };
         return {
           kind: "action",
           effect,

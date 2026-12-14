@@ -3,6 +3,8 @@ import { typedName } from "./nameMatch.ts";
 import { shortHash } from "../shortHash.ts";
 import { listSectionRefused, sectionOfList, sectionOfRegister } from "../shell/sections.ts";
 import {
+  KIN_RECORD_STATE_WORDS,
+  KIN_TASK_STATE_WORDS,
   KinChatError,
   KinCurrency,
   KinListDefinition,
@@ -275,15 +277,10 @@ export const PRESETS: Record<
   },
 };
 
-const STATE_NAMES: Record<string, string> = {
-  open: "Open",
-  doing: "Doing",
-  waiting: "Waiting",
-  done: "Done",
-  dropped: "Dropped",
-};
 export const stateLabel = (def: ListDef, state: string) =>
-  def.stateLabels[state as keyof ListDef["stateLabels"]] ?? STATE_NAMES[state] ?? state;
+  def.stateLabels[state as keyof ListDef["stateLabels"]] ??
+  (def.id === "work" ? KIN_TASK_STATE_WORDS : KIN_RECORD_STATE_WORDS)[state as KinRecordState] ??
+  state;
 
 /** The Dates template's categories in every country; its own filings come first. */
 const DATE_CATEGORIES = ["income tax", "company", "payroll", "renewal", "other"];
