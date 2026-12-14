@@ -280,6 +280,20 @@ it.effect("links for each reader only what they may open; a hidden client leaves
       (yield* nameKeys(orgId, "finance-chat", "Logo files (W-1) moved.")).body,
       "Logo files moved.",
     );
+    for (const [input, expected] of [
+      ['W-1, "Logo files"', '"Logo files"'],
+      ["W-1, “Logo files”", "“Logo files”"],
+      ["**Logo files** (W-1)", "**Logo files**"],
+      ['"Logo files" (W-1)', '"Logo files"'],
+      ["“Logo files” (W-1)", "“Logo files”"],
+      ["W-1", "Logo files"],
+    ] as const) {
+      const result = yield* nameKeys(orgId, "finance-chat", `Moved ${input}.`);
+      assert.strictEqual(result.body, `Moved ${expected}.`);
+      assert.deepStrictEqual(result.names, named.names);
+    }
+    const different = 'W-1, "Logo files approved"';
+    assert.strictEqual((yield* nameKeys(orgId, "finance-chat", different)).body, different);
     // Where Zoya reads, the private client's key stays a key: its name would tell her more.
     yield* sql`INSERT INTO kin_chats (chat_id, org_id, kind, direct_key, last_seq, created_at)
       VALUES ('zoya-chat', ${orgId}, 'direct', 'zoya:finance', 0, ${at})`;
