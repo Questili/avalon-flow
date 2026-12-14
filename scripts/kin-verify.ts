@@ -261,6 +261,28 @@ function listening(port: number | undefined): Array<number> {
   return (lsof.stdout ?? "").split("\n").filter(Boolean).map(Number);
 }
 
+function browserFor(instance: Instance, person: string) {
+  return Web.openWeb(instance, person, {
+    pairingUrl: () => pairingUrlFor(instance, readState(instance)!.web!),
+    inviteSecret: () => deviceInvite(instance, person),
+  });
+}
+
+// Exercise a lazy route without taking the owner away from the page under test.
+async function checkFiles(instance: Instance) {
+  const session = await browserFor(instance, "owner");
+  const page = await session.page.context().newPage();
+  try {
+    await Web.open({ ...session, page }, "files");
+    const search = page.getByRole("searchbox", { name: "Search files by name" });
+    const error = page.getByRole("heading", { name: "Something went wrong." });
+    await search.or(error).first().waitFor({ timeout: 10_000 });
+    if (await error.isVisible()) throw new VerifyError("Files showed the app error screen");
+  } finally {
+    await page.close();
+  }
+}
+
 async function doctor(instance: Instance) {
   const state = readState(instance);
   const problems: Array<string> = [];
@@ -287,6 +309,13 @@ async function doctor(instance: Instance) {
   if (readSeed(instance) === undefined) problems.push("not seeded: kin-verify up");
   const health = await healthy(instance);
   if (health !== undefined) problems.push(`owner RPC: ${health}`);
+  if (problems.length === 0) {
+    try {
+      await checkFiles(instance);
+    } catch (error) {
+      problems.push(`web: ${(error as Error).message.split("\n")[0]}`);
+    }
+  }
   const db = database(instance);
   const stuck = db
     .prepare("SELECT COUNT(*) AS n FROM kin_wakeups WHERE status = 'running' AND started_at < ?")
@@ -314,10 +343,7 @@ async function chatRoute(instance: Instance, person: string, route: string) {
 
 async function web(instance: Instance, person: string, args: Args) {
   const [action, ...rest] = args.positional;
-  const session = await Web.openWeb(instance, person, {
-    pairingUrl: () => pairingUrlFor(instance, readState(instance)!.web!),
-    inviteSecret: () => deviceInvite(instance, person),
-  });
+  const session = await browserFor(instance, person);
   switch (action) {
     case "open": {
       const route = rest[0];
@@ -490,10 +516,7 @@ async function wire(instance: Instance, person: string, args: Args) {
   const probes = [];
   for (const one of watch) {
     if (one !== "owner") personIdOf(instance, one);
-    const session = await Web.openWeb(instance, one, {
-      pairingUrl: () => pairingUrlFor(instance, readState(instance)!.web!),
-      inviteSecret: () => deviceInvite(instance, one),
-    });
+    const session = await browserFor(instance, one);
     const probe = await Probe.attach(session.page);
     const watched = { person: one, probe, from: probe.mark(), found: 0 };
     if (find !== undefined)
@@ -799,9 +822,13 @@ async function main() {
     return;
   }
   let instanceName = process.env.KIN_VERIFY_INSTANCE ?? "default";
-  if (argv[0] === "--instance") {
-    instanceName = argv[1] ?? "";
-    argv.splice(0, 2);
+  const index = argv.indexOf("--instance");
+  if (index !== -1) {
+    instanceName = argv[index + 1] ?? "";
+    if (!instanceName || instanceName.startsWith("--"))
+      throw new VerifyError("--instance needs a name");
+    argv.splice(index, 2);
+    if (argv.includes("--instance")) throw new VerifyError("specify --instance only once");
   }
   const instance = instanceOf(instanceName);
   let person = "owner";
