@@ -16,11 +16,13 @@ import {
   kinSpaceListsRead,
   kinSpaceNextDayAt,
   kinSpaceMisfits,
+  kinSpaceSourceRows,
   KinSpaceRowsInput,
   type KinSpaceBlock,
   type KinSpaceContainer,
   type KinSpaceField,
   type KinSpaceRow,
+  type KinSpaceValue,
   type KinSpaceView,
 } from "./kinSpace.ts";
 import { kinSpaceOutline } from "./kinSpaceOutline.ts";
@@ -509,5 +511,210 @@ describe("kinSpaceHomeDefaults and homeOnly input", () => {
         }),
       ).hidden.has("entries"),
     ).toBe(false);
+  });
+});
+
+describe("money before/after filters", () => {
+  const moneyField: KinSpaceField = {
+    name: "value",
+    label: "Value",
+    kind: "money",
+    writes: false,
+  };
+  const numberField: KinSpaceField = {
+    name: "score",
+    label: "Score",
+    kind: "number",
+    writes: false,
+  };
+  const context = { me: "person:rhea", now: Date.parse("2026-12-10T12:00:00.000Z") };
+  const row = (key: string, values: Record<string, KinSpaceValue>): KinSpaceRow => ({
+    key: key as KinSpaceRow["key"],
+    rev: 1,
+    values,
+    can: { edit: false, remove: false },
+  });
+  const keep = (
+    rows: ReadonlyArray<KinSpaceRow>,
+    where: ReadonlyArray<{
+      readonly field: string;
+      readonly op: "before" | "after" | "empty" | "set";
+      readonly value?: string | ReadonlyArray<string>;
+    }>,
+    fields: ReadonlyArray<KinSpaceField> = [moneyField, numberField],
+  ) =>
+    kinSpaceSourceRows(
+      { list: "deals", where: where as ReadonlyArray<KinSpaceWhere> },
+      fields,
+      rows,
+      context,
+    ).map((one) => one.key);
+
+  it("scales zero-, two-, and three-decimal currencies by kinCurrency decimals", () => {
+    const rows = [
+      row("D-jpy-low", { value: { minor: 500, currency: "JPY" } }),
+      row("D-jpy-high", { value: { minor: 1500, currency: "JPY" } }),
+      row("D-pkr-zero", { value: { minor: 0, currency: "PKR" } }),
+      row("D-usd-low", { value: { minor: 1500, currency: "USD" } }),
+      row("D-usd-high", { value: { minor: 150_000, currency: "USD" } }),
+      row("D-kwd-low", { value: { minor: 1500, currency: "KWD" } }),
+      row("D-kwd-high", { value: { minor: 1_500_000, currency: "KWD" } }),
+    ];
+
+    expect(keep(rows, [{ field: "value", op: "after", value: "1000" }])).toEqual([
+      "D-jpy-high",
+      "D-usd-high",
+      "D-kwd-high",
+    ]);
+    expect(keep(rows, [{ field: "value", op: "before", value: "20" }])).toEqual([
+      "D-pkr-zero",
+      "D-usd-low",
+      "D-kwd-low",
+    ]);
+    expect(keep(rows, [{ field: "value", op: "before", value: "2" }])).toEqual([
+      "D-pkr-zero",
+      "D-kwd-low",
+    ]);
+    expect(keep(rows, [{ field: "value", op: "after", value: "1" }])).toEqual([
+      "D-jpy-low",
+      "D-jpy-high",
+      "D-usd-low",
+      "D-usd-high",
+      "D-kwd-low",
+      "D-kwd-high",
+    ]);
+    expect(keep(rows, [{ field: "value", op: "after", value: "-1" }])).toEqual(
+      rows.map((one) => one.key),
+    );
+    expect(keep(rows, [{ field: "value", op: "before", value: "0" }])).toEqual([]);
+  });
+
+  it("compares exact decimal major units without floating-point boundary drift", () => {
+    const cases = [
+      {
+        minor: 1999,
+        currency: "USD",
+        equal: ["19.99", "19.990"],
+        below: "19.985",
+        above: "19.995",
+      },
+      { minor: 14, currency: "USD", equal: ["0.14", "0.140"], below: "0.13", above: "0.15" },
+      { minor: 115, currency: "INR", equal: ["1.15", "1.150"], below: "1.14", above: "1.16" },
+      {
+        minor: 1250,
+        currency: "EUR",
+        equal: ["12.5", "12.50", "12.500"],
+        below: "12.49",
+        above: "12.51",
+      },
+      { minor: 58, currency: "KWD", equal: ["0.058", "0.0580"], below: "0.057", above: "0.059" },
+      {
+        minor: 1234,
+        currency: "BHD",
+        equal: ["1.234", "1.2340"],
+        below: "1.2335",
+        above: "1.2345",
+      },
+      {
+        minor: 1500,
+        currency: "JPY",
+        equal: ["1500", "1500.0", "1500.00"],
+        below: "1499.5",
+        above: "1500.5",
+      },
+      {
+        minor: Number.MAX_SAFE_INTEGER,
+        currency: "USD",
+        equal: ["90071992547409.91"],
+        below: "90071992547409.90",
+        above: "90071992547409.92",
+      },
+    ] as const;
+
+    for (const item of cases) {
+      const target = [row("D-1", { value: { minor: item.minor, currency: item.currency } })];
+      for (const bound of item.equal) {
+        expect(keep(target, [{ field: "value", op: "before", value: bound }])).toEqual([]);
+        expect(keep(target, [{ field: "value", op: "after", value: bound }])).toEqual([]);
+      }
+      expect(keep(target, [{ field: "value", op: "after", value: item.below }])).toEqual(["D-1"]);
+      expect(keep(target, [{ field: "value", op: "before", value: item.below }])).toEqual([]);
+      expect(keep(target, [{ field: "value", op: "before", value: item.above }])).toEqual(["D-1"]);
+      expect(keep(target, [{ field: "value", op: "after", value: item.above }])).toEqual([]);
+    }
+  });
+
+  it("handles unknown currencies, hidden values, hidden fields, and invalid bounds", () => {
+    const unknownCurrency = row("D-zzz", { value: { minor: 1550, currency: "ZZZ" } });
+    const hiddenValue = row("D-hidden", { value: null });
+    const missingValue = row("D-missing", {});
+    const badCurrencyLower = row("D-lower", { value: { minor: 1500, currency: "jpy" } });
+    const badCurrencyEmpty = row("D-empty-cur", { value: { minor: 1500, currency: "" } });
+    const badMinor = row("D-float", { value: { minor: 12.5, currency: "USD" } });
+    const wrongKind = row("D-num", { value: 1500 });
+    const all = [
+      unknownCurrency,
+      hiddenValue,
+      missingValue,
+      badCurrencyLower,
+      badCurrencyEmpty,
+      badMinor,
+      wrongKind,
+    ];
+
+    // Unknown 3-letter ISO-shaped codes default to two decimals, matching kinCurrency/formatKinMoney.
+    expect(keep(all, [{ field: "value", op: "after", value: "15" }])).toEqual(["D-zzz"]);
+    expect(keep(all, [{ field: "value", op: "before", value: "16" }])).toEqual(["D-zzz"]);
+    expect(keep(all, [{ field: "value", op: "before", value: "15.50" }])).toEqual([]);
+    expect(keep(all, [{ field: "value", op: "after", value: "15.50" }])).toEqual([]);
+
+    // Hidden/missing values never match before/after, even for negative or huge bounds.
+    expect(
+      keep([hiddenValue, missingValue], [{ field: "value", op: "after", value: "-1" }]),
+    ).toEqual([]);
+    expect(
+      keep([hiddenValue, missingValue], [{ field: "value", op: "before", value: "1000000" }]),
+    ).toEqual([]);
+    expect(keep([hiddenValue, missingValue], [{ field: "value", op: "empty" }])).toEqual([
+      "D-hidden",
+      "D-missing",
+    ]);
+
+    // Hidden/unknown fields omitted from fields never fall through to date parsing.
+    const jpyRow = [row("D-jpy", { value: { minor: 1500, currency: "JPY" } })];
+    expect(keep(jpyRow, [{ field: "value", op: "before", value: "2000" }], [])).toEqual([]);
+    expect(keep(jpyRow, [{ field: "value", op: "after", value: "1000" }], [])).toEqual([]);
+
+    // Invalid bounds never match.
+    const valid = [row("D-usd", { value: { minor: 1500, currency: "USD" } })];
+    for (const bad of [
+      "",
+      "   ",
+      "abc",
+      "NaN",
+      "Infinity",
+      "-Infinity",
+      "0x10",
+      "12.3.4",
+      "$10",
+      "USD 10",
+      "1,000",
+    ]) {
+      expect(keep(valid, [{ field: "value", op: "before", value: bad }])).toEqual([]);
+      expect(keep(valid, [{ field: "value", op: "after", value: bad }])).toEqual([]);
+    }
+    expect(keep(valid, [{ field: "value", op: "after" }])).toEqual([]);
+    expect(keep(valid, [{ field: "value", op: "after", value: ["10"] }])).toEqual([]);
+
+    // Number fields still compare numerically and ignore blank bounds or non-number values.
+    const scored = [
+      row("D-10", { score: 10 }),
+      row("D-money", { score: { minor: 1000, currency: "USD" } }),
+      row("D-null", { score: null }),
+    ];
+    expect(keep(scored, [{ field: "score", op: "after", value: "9.5" }])).toEqual(["D-10"]);
+    expect(keep(scored, [{ field: "score", op: "before", value: "10.5" }])).toEqual(["D-10"]);
+    expect(keep(scored, [{ field: "score", op: "after", value: "" }])).toEqual([]);
+    expect(keep(scored, [{ field: "score", op: "after", value: "   " }])).toEqual([]);
   });
 });

@@ -1,5 +1,7 @@
+import * as BigDecimal from "effect/BigDecimal";
 import * as DateTime from "effect/DateTime";
 import * as Effect from "effect/Effect";
+import * as Option from "effect/Option";
 import * as Rpc from "effect/rpc/Rpc";
 import * as Schema from "effect/Schema";
 import * as SchemaAST from "effect/SchemaAST";
@@ -10,6 +12,7 @@ import * as SchemaTransformation from "effect/SchemaTransformation";
 import { AuthKinChatScope, EnvironmentAuthorizationError } from "./auth.ts";
 import { KinTrimmedText, NonNegativeInt } from "./baseSchemas.ts";
 import { KinChatError, KinOrgId, KinPersonId, KinLabelText } from "./kinChat.ts";
+import { kinCurrency } from "./kinCurrency.ts";
 import { KinListId, KinMoney } from "./kinMoney.ts";
 import {
   KinNextPageCursor,
@@ -1736,6 +1739,17 @@ export const kinSpaceValueKey = (value: KinSpaceValue | undefined): string | nul
   if (typeof value === "number") return String(value);
   return "key" in value ? value.key : String(value.minor);
 };
+
+const isMoney = Schema.is(KinMoney);
+
+const compareMoney = (raw: KinSpaceValue | undefined, boundText: string): number | null => {
+  if (!isMoney(raw) || !boundText.trim()) return null;
+  const bound = BigDecimal.fromString(boundText.trim());
+  if (Option.isNone(bound)) return null;
+  const at = BigDecimal.make(BigInt(raw.minor), kinCurrency(raw.currency).decimals);
+  return BigDecimal.Order(at, bound.value);
+};
+
 const amountOf = (value: KinSpaceValue | undefined): number | null =>
   typeof value === "number"
     ? value
@@ -1779,12 +1793,19 @@ const matches = (
     case "before":
     case "after": {
       if (empty || one === null) return false;
-      if (field?.kind === "number" || field?.kind === "money") {
-        const at = amountOf(raw);
-        const bound = Number(one) * (field.kind === "money" ? 100 : 1);
-        if (at === null || !Number.isFinite(bound)) return false;
-        return where.op === "before" ? at < bound : at > bound;
+      if (field?.kind === "money") {
+        const order = compareMoney(raw, one);
+        if (order === null) return false;
+        return where.op === "before" ? order < 0 : order > 0;
       }
+      if (field?.kind === "number") {
+        if (typeof raw !== "number" || !Number.isFinite(raw)) return false;
+        const trimmed = one.trim();
+        const bound = trimmed === "" ? Number.NaN : Number(trimmed);
+        if (!Number.isFinite(bound)) return false;
+        return where.op === "before" ? raw < bound : raw > bound;
+      }
+      if (field?.kind !== "date") return false;
       const at = dayOf(value, context);
       const bound = dayOf(one, context);
       if (at === null || bound === null) return false;
