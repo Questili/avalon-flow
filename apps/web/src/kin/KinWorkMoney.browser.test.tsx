@@ -1,4 +1,6 @@
 import {
+  AuthStandardClientScopes,
+  type AuthSessionState,
   EnvironmentId,
   KinListId,
   KinOrgId,
@@ -12,6 +14,7 @@ import {
   type KinRecord,
   type KinSpaceView,
 } from "@t3tools/contracts";
+import { environmentSession } from "../state/session";
 import { RegistryProvider } from "@effect/atom-react";
 import { AsyncResult, Atom } from "effect/reactivity";
 import { describe, expect, it, vi } from "vite-plus/test";
@@ -735,6 +738,7 @@ function CollectionSpace({
 
 describe("bank controls in a composed Space", () => {
   function collection(owner: boolean, alerts: boolean, statement: boolean) {
+    const homeOrg = owner ? target.orgId : KinOrgId.make("other-company");
     const me = {
       personId: rhea,
       access: owner ? "owner" : "member",
@@ -747,12 +751,36 @@ describe("bank controls in a composed Space", () => {
             kinClient.workRead.permissionStateAtom(target.environmentId),
             "granted" as const,
           ),
-          Atom.initialValue(kinClient.bankSendersAdd.permissionAtom(target.environmentId), true),
-          Atom.initialValue(kinClient.bankSendersList.permissionAtom(target.environmentId), true),
-          Atom.initialValue(kinClient.companyRead.permissionAtom(target.environmentId), true),
+          // The live permission depends on both the signed-in session and its company role.
+          Atom.initialValue(kinDirectoryOrgsAtom(target.environmentId), [homeOrg]),
+          ...(owner
+            ? []
+            : [
+                Atom.initialValue(
+                  kinTeamAccessAtom(connectionAtomRuntime, target.environmentId, homeOrg),
+                  AsyncResult.success({ ...me, access: "owner" as const }),
+                  { skipInitialRun: true },
+                ),
+              ]),
+          Atom.initialValue(
+            environmentSession.sessionStateAtom(target.environmentId),
+            AsyncResult.success<AuthSessionState>({
+              authenticated: true,
+              permissions: AuthStandardClientScopes,
+              sessionMethod: "browser-session-cookie",
+              auth: {
+                policy: "loopback-browser",
+                bootstrapMethods: [],
+                sessionMethods: ["browser-session-cookie"],
+                sessionCookieName: "test-session",
+              },
+            }),
+            { skipInitialRun: true },
+          ),
           Atom.initialValue(
             kinTeamAccessAtom(connectionAtomRuntime, target.environmentId, target.orgId),
             AsyncResult.success(me),
+            { skipInitialRun: true },
           ),
         ]}
       >
@@ -776,6 +804,7 @@ describe("bank controls in a composed Space", () => {
     await userEvent.click(page.getByRole("button", { name: "Upload proof" }));
     expect(host.asked).toEqual([KIN_BANK.uploadMessage]);
     await screen.rerender(collection(true, true, false));
+    await expect.element(page.getByRole("button", { name: "Connect alerts" })).toBeVisible();
     expect(page.getByText("Upload proof").elements()).toHaveLength(0);
     await userEvent.click(page.getByRole("button", { name: "Money set-up" }));
     await expect.element(page.getByRole("menuitem", { name: "Exchange rates" })).toBeVisible();
