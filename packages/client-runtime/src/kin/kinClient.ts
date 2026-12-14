@@ -49,6 +49,7 @@ import {
   type KinOrgsListResult,
   type KinOwnerTimeZoneGetInput,
   type KinOrgId,
+  type KinSpaceListResult,
   type KinPersonId,
   type KinPartyPageInput,
   type KinVisualHostsInput,
@@ -83,7 +84,7 @@ import * as Effect from "effect/Effect";
 import * as PubSub from "effect/PubSub";
 import * as Schema from "effect/Schema";
 import * as Stream from "effect/Stream";
-import { Atom, AtomRegistry } from "effect/reactivity";
+import { type AsyncResult, Atom, AtomRegistry } from "effect/reactivity";
 
 import * as EnvironmentSupervisor from "../connection/supervisor.ts";
 import type * as EnvironmentRegistry from "../connection/registry.ts";
@@ -106,7 +107,7 @@ import { previousKinDay } from "./kinCacheDaily.ts";
 import { KIN_LIST_ACCEPT } from "./kinLists.ts";
 import { kinReachPairKey } from "./kinReach.ts";
 import type { KinChatState } from "./kinInboxModel.ts";
-import { makeKinScreenLive } from "./kinScreenLive.ts";
+import { makeKinScreenLive, makeKinLiveViewer } from "./kinScreenLive.ts";
 import { KIN_MONEY_LIVE_LABEL, kinMoneyLiveStream } from "./kinMoneyStream.ts";
 import { KIN_OPEN_LIVE_LABEL, KIN_OPEN_SENSES, kinOpenLiveStream } from "./kinOpenStream.ts";
 import { KIN_SPACE_LABEL, kinSpaceLiveStream } from "./kinSpace.ts";
@@ -732,6 +733,41 @@ export function makeKinClient<R, ER>(
     // A new direct chat may be with an agent the directory hasn't named yet.
     registry.refresh(kinClient.orgs({ environmentId, input: {} }));
     for (const orgId of orgIds) refreshLeads(environmentId, orgId);
+  });
+
+  const liveViewer = makeKinLiveViewer(runtime);
+  const spaces = createKinQueryAtomFamily(runtime, {
+    label: "kin:spaces:list",
+    execute: Effect.fn("KinClient.spacesList")(function* ({
+      orgId,
+    }: {
+      readonly orgId: KinOrgId;
+      readonly viewer: string;
+    }) {
+      return yield* readSpaces({ orgId });
+    }),
+    staleTimeMs: 60_000,
+    // A first prospect or deal brings Prospects in (`KinSpaces.list`), so those changes read it again.
+    refreshTrigger: kinWorkRefreshOn(["clients", "deals"], (target) => {
+      const shell = kinRefreshOn("shell")(target);
+      const lists = kinRefreshOn("workLists")(target);
+      const people = kinRefreshOn("people")(target);
+      const leads = kinRefreshOn("leads")(target);
+      return Atom.make((get) => `${get(shell)}|${get(lists)}|${get(people)}|${get(leads)}`);
+    }),
+  });
+  const directory = Atom.family((key: string) => {
+    const [environmentId, orgId] = JSON.parse(key) as [EnvironmentId, KinOrgId];
+    type Directory = Atom.Atom<AsyncResult.AsyncResult<typeof KinSpaceListResult.Type, unknown>>;
+    const current = Atom.map(liveViewer({ environmentId, orgId }), (scope): Directory =>
+      scope.viewer === null
+        ? scope.atom
+        : spaces({ environmentId, input: { orgId, viewer: scope.viewer } }),
+    );
+    return Atom.readable(
+      (get) => get(get(current)),
+      (refresh) => refresh(registry.get(current)),
+    ).pipe(Atom.setIdleTTL(0));
   });
 
   /** Web's Kin reads and commands. Mobile's twin adds the device cache and push. */
@@ -1626,20 +1662,14 @@ export function makeKinClient<R, ER>(
         key: ({ input }) => JSON.stringify([input.orgId, input.scope]),
       },
     }),
-    /** The spaces this viewer can open, by the name they are shown. */
-    spacesList: createKinQueryAtomFamily(runtime, {
-      label: "kin:spaces:list",
-      execute: Effect.fn("KinClient.spacesList")(function* (input: { readonly orgId: KinOrgId }) {
-        return yield* readSpaces(input);
-      }),
-      staleTimeMs: 60_000,
-      // A first prospect or deal brings Prospects in (`KinSpaces.list`), so those changes read it again.
-      refreshTrigger: kinWorkRefreshOn(["clients", "deals"], (target) => {
-        const shell = kinRefreshOn("shell")(target);
-        const lists = kinRefreshOn("workLists")(target);
-        return Atom.make((get) => `${get(shell)}|${get(lists)}`);
-      }),
-    }),
+    liveViewer,
+    spacesList: ({
+      environmentId,
+      input,
+    }: {
+      readonly environmentId: EnvironmentId;
+      readonly input: { readonly orgId: KinOrgId };
+    }) => directory(JSON.stringify([environmentId, input.orgId])),
     /** A space's definition and rows for this viewer, as the host keeps them current. */
     spaceLive: makeKinScreenLive(runtime, KIN_SPACE_LABEL, kinSpaceLiveStream),
     /** One page of matching rows for a data block in a space. */

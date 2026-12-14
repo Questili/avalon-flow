@@ -1,3 +1,4 @@
+import { kinSessionEnds } from "@t3tools/client-runtime/kin/kinSessionEnd";
 import { RegistryContext } from "@effect/atom-react";
 import { kinTeamAccessAtom } from "@t3tools/client-runtime/kin/kinAccess";
 import { kinTasksNarrowedTo } from "@t3tools/client-runtime/kin/kinTasksList";
@@ -17,7 +18,7 @@ import { describe, expect, it, vi } from "vite-plus/test";
 import { page, userEvent } from "vite-plus/test/browser";
 
 import "~/index.css";
-import { render } from "../../test/render";
+import { act, render } from "../../test/render";
 import { connectionAtomRuntime } from "../connection/runtime";
 import { ToastProvider } from "../components/ui/toast";
 import { KinSpacePage } from "./KinSpacePage";
@@ -279,3 +280,57 @@ it.each(["person", "role"])(
     expect(document.querySelector('[data-slot="skeleton"]')).not.toBeNull();
   },
 );
+
+it.each(["role", "session"])(
+  "drops the scoped Spaces directory after a %s change",
+  async (change) => {
+    await using space = await renderSpace(composedSpace("tasks", []), "directory-" + change);
+    const { registry, environmentId, orgId } = space;
+    const directory = kinClient.spacesList({ environmentId, input: { orgId } });
+    const access = kinTeamAccessAtom(connectionAtomRuntime, environmentId, orgId);
+    const close = registry.mount(directory);
+    using _close = { [Symbol.dispose]: close };
+    registry.ensureNode(directory).setInitialValue(
+      AsyncResult.success({
+        spaces: [{ id: "mine", name: "Mine", mine: true, rev: 1, dock: true }],
+      }),
+    );
+    expect(AsyncResult.getOrThrow(registry.get(directory)).spaces[0]?.name).toBe("Mine");
+    if (change === "session") await kinSessionEnds.end(environmentId, "sign_out");
+    else
+      registry.ensureNode(access).setInitialValue(
+        AsyncResult.success({
+          ...AsyncResult.getOrThrow(registry.get(access)),
+          access: "member",
+        }),
+      );
+    expect(registry.get(directory)._tag).toBe("Initial");
+  },
+);
+
+it("keeps a Space mounted on a shell rename but clears it when a section is switched off", async () => {
+  await using space = await renderSpace(composedSpace("tasks", []), "rename");
+  const { registry, environmentId, orgId } = space;
+  const access = kinTeamAccessAtom(connectionAtomRuntime, environmentId, orgId);
+  const me = AsyncResult.getOrThrow(registry.get(access));
+  const heading = space.screen.getByRole("heading", { name: "Mine" });
+  await expect.element(heading).toBeVisible();
+  const initial = heading.element();
+  const setSection = (on: boolean) =>
+    registry.ensureNode(access.initialValueTarget ?? access).setInitialValue(
+      AsyncResult.success({
+        ...me,
+        shell: {
+          rev: 1,
+          sections: me.shell!.sections.map((section) =>
+            section.id === "clients" ? { ...section, name: "Customers", on } : section,
+          ),
+        },
+      }),
+    );
+  await act(() => setSection(true));
+  expect(AsyncResult.getOrThrow(registry.get(access)).shell?.rev).toBe(1);
+  expect(heading.element()).toBe(initial);
+  await act(() => setSection(false));
+  await expect.element(heading).not.toBeInTheDocument();
+});
