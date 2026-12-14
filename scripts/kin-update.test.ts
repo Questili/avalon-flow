@@ -47,7 +47,6 @@ LITESTREAM_ENABLED=0
 LITESTREAM_STOP_FAIL=0
 LITESTREAM_STAYS_STATE=""
 systemctl() {
-  case "$*" in "is-enabled --quiet certbot.timer"|"is-active --quiet certbot.timer") return 0 ;; esac
   echo "systemctl $*" >>"$HOME/calls"
   case "$*" in
     *"-P ActiveState kin-litestream"*) echo "$LITESTREAM_STATE" ;;
@@ -110,10 +109,29 @@ source "$(dirname "$SCRIPT")/public-address.sh" || exit 1
 SITE="$HOME/sites/kin"
 LIVE="$HOME/live"
 WEBROOT="$HOME/webroot"
-NEW=none
+systemctl() {
+  case "$*" in
+    "is-active --quiet nginx") [ ! -f "$HOME/nginx-stopped" ] ;;
+    "is-enabled --quiet certbot.timer"|"is-active --quiet certbot.timer") return 0 ;;
+    *) echo "systemctl $*" >>"$HOME/calls" ;;
+  esac
+}
 mkdir -p "$HOME/sites"
 id() { echo 0; }
-as_kin() { "$@"; }
+PROC_DIR="$HOME/proc"
+mkdir -p "$PROC_DIR/123"
+as_kin() {
+  case "$*" in
+    "systemctl --user show -P MainPID kin-server") echo 123 ;;
+    "systemctl --user is-active --quiet kin-server") [ ! -f "$HOME/kin-stopped" ] ;;
+    "systemctl --user restart kin-server")
+      "$@"
+      if [ -f "$HOME/fail" ]; then return 1; fi
+      rm -f "$HOME/kin-stopped"
+      if [ ! -f "$HOME/stale" ]; then printf 'OTHER=private\0KIN_PUBLIC_URL=https://h01.example.org\0' >"$PROC_DIR/123/environ"; fi ;;
+    *) "$@" ;;
+  esac
+}
 getent() { echo "192.0.2.1 STREAM h01.example.org"; }
 ip() { echo "2: eth0 inet 10.0.0.5/24 scope global"; }
 ss() { echo "LISTEN 0 511 127.0.0.1:3773 0.0.0.0:*"; }
@@ -143,7 +161,7 @@ curl() {
     *oauth-authorization-server*)
       [[ "$*" = *"X-Forwarded-For: 127.0.0.1"* && "$*" = *"X-Forwarded-Proto: http"* ]] || return 1
       echo '{"issuer":"https://h01.example.org"}' ;;
-    *t3/environment*) echo '{"environmentId":"fake"}' ;;
+    *t3/environment*) [ ! -f "$HOME/kin-stopped" ] || return 1; echo '{"environmentId":"fake"}' ;;
     *) echo "308 https://h01.example.org/" ;;
   esac
 }
@@ -162,8 +180,8 @@ cat "$SITE"`);
     expect(out.filter((line) => line.startsWith("OK "))).toHaveLength(4);
     const [bootstrap, site] = out.join("\n").split("---site");
     expect(bootstrap).toMatch(/certbot certonly .*--webroot .*--staging/);
-    expect(bootstrap).toContain("--email ops@example.org");
-    expect(bootstrap).toContain("--deploy-hook systemctl reload nginx");
+    expect(bootstrap).toContain("--email=ops@example.org");
+    expect(bootstrap).toContain("--deploy-hook systemctl reload-or-restart nginx");
     expect(bootstrap).not.toMatch(/listen .*443|proxy_pass/);
     for (const config of [bootstrap, site]) {
       expect(config).toContain("listen 80 default_server;");
@@ -293,6 +311,44 @@ cat "$HOME/before" "$HOME/calls" "$SERVICE_ENV" "$SITE"`);
       expect.arrayContaining(["# retained", 'T3CODE_PORT="4812"', "OTHER=$(exit 7)"]),
     );
     expect(out.join("\n")).toContain("proxy_pass http://127.0.0.1:4812;");
+  });
+
+  it("repairs a failed restart even when the file is correct and nginx has stopped", () => {
+    const { out, said } = onFakeHost(`${publicHost}
+touch "$HOME/fail"
+publish
+rm "$HOME/fail"
+touch "$HOME/nginx-stopped" "$HOME/stale"
+publish
+rm "$HOME/nginx-stopped" "$HOME/stale"
+touch "$HOME/kin-stopped"
+publish
+cat "$HOME/calls"`);
+    expect(
+      out.filter((line) => line.startsWith("status ")),
+      said,
+    ).toEqual(["status 1", "status 1", "status 0"]);
+    expect(out.filter((line) => line === "systemctl --user restart kin-server")).toHaveLength(3);
+    expect(out.filter((line) => line === "systemctl reload-or-restart nginx")).toHaveLength(3);
+    expect(out.filter((line) => line.startsWith("certbot certonly"))).toHaveLength(1);
+    expect(said + out.join(" ")).not.toContain("private");
+  });
+
+  it("removes the uncommitted service.env copy when replacement fails", () => {
+    const { out, said } = onFakeHost(`${publicHost}
+as_kin() {
+  shift 3
+  python3 -I -c 'import os,sys
+def fail(*args): raise OSError("replace refused")
+os.replace = fail
+exec(sys.stdin.read())' "$@"
+}
+echo OTHER=retained >"$SERVICE_ENV"
+(service_env 3773 h01.example.org); echo "status $?"
+cat "$SERVICE_ENV"
+ls -A "$HOME/.t3"`);
+    expect(said).toContain("replace refused");
+    expect(out).toEqual(["status 1", "OTHER=retained", "service.env", "userdata"]);
   });
 
   it("proves every DNS answer reaches the challenge behind NAT before issuing a certificate", () => {

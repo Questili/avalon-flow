@@ -67,7 +67,7 @@ Give the hosted web app, phones and desktops one public HTTPS address. We don't 
    sudo /root/kin-ops/ops/kin/host/public-address.sh h01.example.org --email ops@example.org
    ```
 
-**You should see** four `OK` lines: the public address returns this server's environment id, HTTP redirects to HTTPS, the server port stays on loopback, and the OAuth issuer stays HTTPS even with forged headers. The last check can't see the client IP without signing in. The script installs nginx and Certbot, gets a Let's Encrypt certificate, sets `KIN_PUBLIC_URL` in `~kin/.t3/service.env` and restarts the server when that file changes. Public uploads stop at 50 MB.
+**You should see** four `OK` lines: the public address returns this server's environment id, HTTP redirects to HTTPS, the server port stays on loopback, and the OAuth issuer stays HTTPS even with forged headers. The last check can't see the client IP without signing in. The script installs nginx and Certbot, gets a Let's Encrypt certificate, sets `KIN_PUBLIC_URL` in `~kin/.t3/service.env` and checks that the running server picked it up. If a restart failed, rerun the same command. Public uploads stop at 50 MB.
 
 **If not:** check DNS and the provider rules, then `sudo nginx -t` and `sudo systemctl status certbot.timer`. Rerun the command after fixing the problem or changing the server port. The site keeps no request logs, even for proxy failures or rate limits, because URLs can contain credentials. Use `--staging` only on a test server: devices and health checks won't trust its certificate.
 

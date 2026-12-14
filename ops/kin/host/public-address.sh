@@ -1,5 +1,6 @@
 #!/usr/bin/env bash
 # Run from /root/kin-ops on a dedicated Ubuntu 24.04 host after install.sh.
+PROC_DIR=/proc
 SITE=/etc/nginx/sites-enabled/kin
 LIVE=/etc/letsencrypt/live
 WEBROOT=/var/www/kin-acme
@@ -47,15 +48,27 @@ else:
         new += b"\n"
     new += b"KIN_PUBLIC_URL=https://" + sys.argv[2].encode() + b"\n"
     if new != old:
-        with tempfile.NamedTemporaryFile(dir=path.parent, delete=False) as f:
-            f.write(new)
-            if path.exists():
-                st = path.stat()
-                os.fchown(f.fileno(), st.st_uid, st.st_gid)
-                os.fchmod(f.fileno(), st.st_mode & 0o777)
-        os.replace(f.name, path)
+        f = tempfile.NamedTemporaryFile(dir=path.parent, delete=False)
+        try:
+            with f:
+                f.write(new)
+                if path.exists():
+                    st = path.stat()
+                    os.fchown(f.fileno(), st.st_uid, st.st_gid)
+                    os.fchmod(f.fileno(), st.st_mode & 0o777)
+            os.replace(f.name, path)
+        except OSError:
+            os.unlink(f.name)
+            raise
         print("changed")
 PY
+}
+
+running_public_url() {
+  local pid
+  pid="$(as_kin systemctl --user show -P MainPID kin-server </dev/null)" || return 1
+  [[ "$pid" =~ ^[1-9][0-9]*$ ]] &&
+    as_kin grep -Fzxq "KIN_PUBLIC_URL=https://$name" "$PROC_DIR/$pid/environ" </dev/null 2>/dev/null
 }
 
 loopback_only() {
@@ -164,7 +177,7 @@ install_site() (
   if cmp -s "$stage/site" "$SITE"; then return 0; fi
   if [ -f "$SITE" ]; then cp "$SITE" "$stage/old"; fi
   install -m 644 "$stage/site" "$SITE"
-  if ! nginx -t || ! systemctl reload nginx; then
+  if ! nginx -t || ! systemctl reload-or-restart nginx; then
     if [ -f "$stage/old" ]; then cp "$stage/old" "$SITE"; else rm "$SITE"; fi
     exit 1
   fi
@@ -202,7 +215,7 @@ print(value)' 2>/dev/null
 descriptor() {
   local expected actual
   expected="$(environment_id --retry 10 --retry-connrefused --retry-delay 2 "http://127.0.0.1:$port/.well-known/t3/environment")" &&
-    actual="$(environment_id "${https[@]}" "https://$name/.well-known/t3/environment")" && [ "$expected" = "$actual" ]
+    actual="$(environment_id "${https[@]}" "https://$name/.well-known/t3/environment")" && [ "$expected" = "$actual" ] && running_public_url
 }
 
 redirect() {
@@ -229,7 +242,7 @@ public_main() {
   shift
   while [ "$#" -gt 0 ]; do
     case "$1" in
-      --email) [ -n "${2:-}" ] || refuse "$usage"; email=(--email "$2"); shift ;;
+      --email) [ -n "${2:-}" ] || refuse "$usage"; email=(--email="$2"); shift ;;
       --staging) options+=(--staging); cert="$LIVE/$name-staging" ;;
       *) refuse "$usage" ;;
     esac
@@ -240,7 +253,10 @@ public_main() {
   port="$(service_env)"
   [[ "$port" =~ ^[1-9][0-9]{0,4}$ ]] && [ "$port" -le 65535 ] || refuse "Invalid T3CODE_PORT in service.env."
   loopback_only || refuse "Port $port must listen only on loopback."
-  environment_id "http://127.0.0.1:$port/.well-known/t3/environment" >/dev/null ||
+  if [ -f "$SITE" ] && ! as_kin systemctl --user is-active --quiet kin-server </dev/null; then
+    as_kin systemctl --user restart kin-server </dev/null
+  fi
+  environment_id --retry 10 --retry-connrefused --retry-delay 2 "http://127.0.0.1:$port/.well-known/t3/environment" >/dev/null ||
     refuse "No Avalon Flow server on 127.0.0.1:$port. Check kin-server and T3CODE_PORT."
 
   echo "Provider firewall: open only TCP 22, 80 and 443. Use SSH keys only."
@@ -260,10 +276,14 @@ public_main() {
     systemctl enable --now certbot.timer
   fi
   mkdir -p "$WEBROOT/.well-known/acme-challenge"
-  if ! grep -Fqx "    server_name $name;" "$SITE" 2>/dev/null; then install_site http; fi
+  if ! grep -Fqx "    server_name $name;" "$SITE" 2>/dev/null; then
+    install_site http
+  elif ! systemctl is-active --quiet nginx; then
+    systemctl reload-or-restart nginx
+  fi
   check_dns
   if [ ! -s "$cert/fullchain.pem" ]; then
-    certbot "${options[@]}" "${email[@]}" --cert-name "${cert##*/}" -d "$name" --deploy-hook 'systemctl reload nginx'
+    certbot "${options[@]}" "${email[@]}" --cert-name "${cert##*/}" -d "$name" --deploy-hook 'systemctl reload-or-restart nginx'
   fi
   if [ "$cert" = "$LIVE/$name-staging" ]; then
     pin="$(openssl x509 -in "$cert/fullchain.pem" -pubkey -noout | openssl pkey -pubin -outform DER |
@@ -272,8 +292,10 @@ public_main() {
   fi
   install_site https
   changed="$(service_env "$port" "$name")"
-  if [ "$changed" = changed ]; then as_kin systemctl --user restart kin-server </dev/null; fi
-  check "https://$name/.well-known/t3/environment matches this server" descriptor
+  if [ "$changed" = changed ] || ! running_public_url; then
+    as_kin systemctl --user restart kin-server </dev/null
+  fi
+  check "https://$name/.well-known/t3/environment matches this server and its running public address" descriptor
   check "HTTP redirects to HTTPS" redirect
   check "port $port is loopback only" loopback_only
   check "spoofed headers: HTTPS issuer (client IP is not observable without a session)" forwarding
