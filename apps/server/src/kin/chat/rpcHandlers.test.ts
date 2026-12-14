@@ -1762,6 +1762,12 @@ it.effect("creates many leads over RPC for the owner only, through the CLI's cre
       charter: "Grow signups.",
       model: claude,
     };
+    const { model: _model, ...noModel } = input;
+    const missing = yield* client["kin.lead.create"](noModel).pipe(Effect.flip);
+    assert.include(missing, { reason: "no_models" });
+    assert.notInclude(missing.message, "--");
+    assert.include(missing.message, "Settings → Providers");
+    assert.include(missing.message, "owner");
     const growth = yield* client["kin.lead.create"](input);
     assert.include(growth, {
       outcome: "created",
@@ -1770,7 +1776,6 @@ it.effect("creates many leads over RPC for the owner only, through the CLI's cre
       createdByPersonId: person.personId,
     });
     // The third lead copies the first lead's model.
-    const { model: _model, ...noModel } = input;
     const social = yield* client["kin.lead.create"]({
       ...noModel,
       name: "Social",
