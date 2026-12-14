@@ -56,9 +56,9 @@ export function kinHomeTabBody(input: {
 type ListedSpace = { readonly id: string; readonly archived?: boolean };
 
 /**
- * Whether a home opens as its Space. The host lists every Space this person may open, but leaves
- * a starter Prospects out until it holds something; a host that lists Tasks draws every home as a
- * Space, so that Prospects opens too. A host that lists no Spaces (an older one) keeps its places.
+ * Whether a home opens as its Space. The host lists every Space this person may open (an older
+ * one left a starter Prospects out until it held something); a host that lists Tasks draws every
+ * home as a Space, so that Prospects opens too. A host that lists no Spaces keeps its places.
  */
 export function kinHomeOpensSpace(
   space: "tasks" | "money" | "clients" | "projects" | "prospects",

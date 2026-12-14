@@ -66,6 +66,19 @@ export type KinRecordKey = typeof KinRecordKey.Type;
 const KIN_RECORD_STATES = ["open", "doing", "waiting", "done", "dropped"] as const;
 export const KinRecordState = Schema.Literals(KIN_RECORD_STATES);
 export type KinRecordState = typeof KinRecordState.Type;
+/** What every screen calls a state its list never renamed; the stored and tool value stays the id. */
+export const KIN_RECORD_STATE_WORDS: Readonly<Record<KinRecordState, string>> = {
+  open: "Open",
+  doing: "In progress",
+  waiting: "Waiting",
+  done: "Done",
+  dropped: "Dropped",
+};
+/** A task not started isn't "Open": Tasks' Open view also holds the ones in progress or waiting. */
+export const KIN_TASK_STATE_WORDS: Readonly<Record<KinRecordState, string>> = {
+  ...KIN_RECORD_STATE_WORDS,
+  open: "Not started",
+};
 /** The Work list's kinds: one field, so a request that turns out to be a bug keeps its key. */
 /** A `meeting` has its start as `dateAt` and the people in it as `attendees`. */
 export const KinRecordCategory = Schema.Literals(["task", "issue", "obligation", "meeting"]);
@@ -499,6 +512,15 @@ export const KinRecordAfterReading = Schema.Struct({
 });
 export type KinRecordAfterReading = typeof KinRecordAfterReading.Type;
 
+/** Which workflow created a task; name, Space and status only when the reader may open it. */
+export const KinWorkflowOrigin = Schema.Struct({
+  name: Schema.optional(KinTrimmedText),
+  space: Schema.optional(Schema.String.check(Schema.isPattern(/^[a-z][a-z0-9-]{0,39}$/))),
+  spaceName: Schema.optional(KinTrimmedText),
+  status: Schema.optional(Schema.Literals(["active", "paused", "draft"])),
+});
+export type KinWorkflowOrigin = typeof KinWorkflowOrigin.Type;
+
 /** An entry with everything the entry sheet shows. */
 export const KinRecordDetail = Schema.Struct({
   creditOffer: Schema.optionalKey(
@@ -540,6 +562,8 @@ export const KinRecordDetail = Schema.Struct({
   /** The one line on why its holder was picked. */
   reason: Schema.optional(KinText),
   createdBy: KinWorkActor,
+  /** Set when a Space workflow created this task; absent on hand-made or older tasks. */
+  workflow: Schema.optional(KinWorkflowOrigin),
   links: Schema.Array(KinRecordLink),
   ...KinLinkedFromFields,
   /** Newest first, at most `KIN_RECORD_CHANGES_CAP`. */

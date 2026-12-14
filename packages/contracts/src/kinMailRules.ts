@@ -14,6 +14,21 @@ const count = Schema.Int.check(Schema.isGreaterThanOrEqualTo(0));
 const time = Schema.Int;
 const error = Schema.Union([KinChatError, EnvironmentAuthorizationError]);
 
+export const KinMailRuleOfferedClass = Schema.Literals([
+  "reply_to_us",
+  "names_money",
+  "client",
+  "automated_notice",
+  "automated_file",
+  "automated",
+  "copied",
+  "unknown_person",
+  "other",
+]).annotate({
+  message:
+    "Choose a supported kind of mail. Mail isn't matched by previous bill senders; filter by sender address or domain instead.",
+});
+
 export const KinMailRuleClass = Schema.Literals([
   "reply_to_us",
   "names_money",
@@ -39,6 +54,15 @@ export const KinMailRuleMatch = Schema.Struct({
   classes: Schema.NullOr(Schema.Array(KinMailRuleClass).check(Schema.isMinLength(1))),
 });
 export type KinMailRuleMatch = typeof KinMailRuleMatch.Type;
+export const KinMailRuleOfferedMatch = Schema.Struct({
+  from: KinMailRuleMatch.fields.from,
+  subjectHas: KinMailRuleMatch.fields.subjectHas,
+  withFile: KinMailRuleMatch.fields.withFile,
+  classes: Schema.NullOr(Schema.Array(KinMailRuleOfferedClass).check(Schema.isMinLength(1))),
+});
+/** Classes kept decodable so stored rules still load, even though mail is never classified as them. */
+export const kinMailRuleHasRetiredClass = (match: KinMailRuleMatch | null): boolean =>
+  match?.classes?.includes("known_biller") === true;
 type KinMailRuleSender = KinMailRuleMatch["from"][number];
 
 /** A kind of mail in words, as a rule's line and page say it. */

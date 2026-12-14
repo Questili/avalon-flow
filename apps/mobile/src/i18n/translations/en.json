@@ -8542,7 +8542,7 @@
   "c78f941fb7ddf58d": "Whoever runs your team's Avalon Flow removed your access or signed this phone out. Ask them for a new join link: opening it brings you back with your chats and tasks.",
   "a99a18b3c434a921": "Whoever runs your team's Avalon Flow removed your access or signed this browser out. Ask them for a new join link: opening it brings you back with your chats and tasks.",
   "7b7b7987fa461b91": "Limits are switched off on Avalon Flow's computer.",
-  "71ee2239a2ea8eb0": "Turn them on in that computer's settings file.",
+  "b679486bad73767b": "To turn them on, ask whoever set up Avalon Flow's computer.",
   "67d60b5a28d6623a": "New list",
   "bd00c756e373fda6": "Keep track of anything with a name and a few details. It shows here under Lists, and agents can add to it.",
   "bb3fb21e1082762a": "Create list",
@@ -8616,7 +8616,6 @@
   "fd8c46477b95644c": "Replies to mail we sent",
   "7735d0f379314109": "Mail that names one of our invoices or quotes",
   "a55cfee327f0a57e": "Mail from a known contact",
-  "b937355fc3666915": "Mail from a sender whose bill was filed before",
   "2a507ebca43260cd": "Automated notices",
   "3f337917c434eb9b": "Automated mail with a file",
   "994146b33c6b245f": "Newsletters and other automated mail",
@@ -8802,6 +8801,7 @@
   "401c73a6f27db756": "Couldn't load how deals are going",
   "27b90497293caf28": "Couldn't load what we hear",
   "feb78818de3e0a2c": "No deals to count for this choice. Clear it to see everyone's.",
+  "bd1e86ae1481587b": "Track the people you hope to win and the deals you're working on.",
   "c3f3e8be67d68cf9": "Try again",
   "3f26df4c4183171b": "Trying again…",
   "c2ad0a7fa1f605a6": [
@@ -16042,5 +16042,29 @@
   "f5162206cf49628e": "This export is too large for one file; ask whoever runs the host for a backup.",
   "8244f511b0fb6130": "One zip of your clients, contacts, projects, lists, docs and files, your team, and the chats you can read.",
   "eec88ac1d53a06af": "It's not a full backup: import brings back clients, contacts, projects and entries. Keys, sign-ins and bank details never leave.",
-  "631ee75d005b9f39": [["names"], " signed in"]
+  "631ee75d005b9f39": [["names"], " signed in"],
+  "9ae4000ba3327b70": "Only figures shared with the team.",
+  "4e915f07f7dc803c": [
+    "Only figures shared with the team, and money filed under ",
+    ["projects"],
+    "."
+  ],
+  "1123b8fd42e6a61f": ["Only money filed under ", ["projects"], "."],
+  "0eea9719fe9b2c5f": "Nothing shared with you",
+  "2a148ee9e40bf4c6": "The owner or a co-owner shares invoices, payments and expenses with the team. None are shared yet.",
+  "8df3ec986228741b": [
+    "The owner or a co-owner shares figures with the team, and money filed under ",
+    ["projects"],
+    " shows here. There is none yet."
+  ],
+  "fbe236c89d9bafd3": ["Money filed under ", ["projects"], " shows here. There is none yet."],
+  "0ad9235df250bfc5": "Made by a workflow",
+  "01668d2f3d2961e4": ["Made by the workflow ", ["name"]],
+  "fd11d2b11236decf": "Get help",
+  "11069e5870f8cc3e": "Copy details and add them to your message.",
+  "189f361bd61303aa": "Copy details and send them to whoever set up Avalon Flow for your company.",
+  "2a25d4c2e2692f29": "Open help page",
+  "2964c187d48cd6e9": "Couldn't copy the details. Let this app use the clipboard, then copy them again.",
+  "236089fd38075728": "This rule can't run",
+  "c36edd4ab93edc3a": "Edit this rule to choose another condition, or remove it."
 }

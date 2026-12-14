@@ -1,4 +1,7 @@
 import { kinOwnerLevel, type KinAccessMeResult } from "@t3tools/contracts";
+import { mFallback, msg, type M } from "gt-i18n";
+
+import { formatConjunctionList } from "../listFormat.ts";
 
 /**
  * What part of the company a viewer is looking at. The owner and co-owners see everything, so an
@@ -9,36 +12,44 @@ export interface KinViewerScope {
   readonly all: boolean;
   /** Titles of the projects they lead, where they see more than the team does. */
   readonly leads: ReadonlyArray<string>;
+  /** Can see Money: the figures shared with the team. A lead without it sees only their projects'. */
+  readonly money: boolean;
 }
 
-export const KIN_SCOPE_ALL: KinViewerScope = { all: true, leads: [] };
+export const KIN_SCOPE_ALL: KinViewerScope = { all: true, leads: [], money: true };
 
 /** Until the host says who the viewer is, words stay as for a teammate: never overclaim. */
 export function kinViewerScope(
-  me: Pick<KinAccessMeResult, "access" | "leads"> | null | undefined,
+  me: Pick<KinAccessMeResult, "access" | "leads" | "places"> | null | undefined,
 ): KinViewerScope {
   if (me != null && kinOwnerLevel(me.access)) return KIN_SCOPE_ALL;
-  return { all: false, leads: (me?.leads ?? []).map((lead) => lead.title) };
+  return {
+    all: false,
+    leads: (me?.leads ?? []).map((lead) => lead.title),
+    money: me?.places?.money === true,
+  };
 }
-
-const listed = (names: ReadonlyArray<string>) =>
-  names.length <= 1
-    ? (names[0] ?? "")
-    : `${names.slice(0, -1).join(", ")} and ${names[names.length - 1]}`;
-
-const WHO_SHARES = "The owner or a co-owner shares";
 
 export type KinScopedPlace = "money" | "clients" | "projects" | "docs" | "tasks" | "search";
 
 /** One line under a place's title saying what a teammate is looking at; null for the owner level. */
-export function kinScopeNote(place: KinScopedPlace, scope: KinViewerScope): string | null {
+export function kinScopeNote(
+  place: KinScopedPlace,
+  scope: KinViewerScope,
+  resolve: M = mFallback,
+  locale = "en-US",
+): string | null {
   if (scope.all) return null;
-  const led = scope.leads.length === 0 ? null : listed(scope.leads);
+  const led = scope.leads.length === 0 ? null : formatConjunctionList(scope.leads, locale, resolve);
   switch (place) {
     case "money":
       return led === null
-        ? "Only figures shared with the team."
-        : `Only figures shared with the team, and money filed under ${led}.`;
+        ? resolve(msg("Only figures shared with the team."))
+        : scope.money
+          ? resolve(
+              msg`Only figures shared with the team, and money filed under ${{ projects: led }}.`,
+            )
+          : resolve(msg`Only money filed under ${{ projects: led }}.`);
     case "clients":
     case "projects":
       return "Only what you can see. Private clients don't show here.";
@@ -58,17 +69,27 @@ export function kinScopeNote(place: KinScopedPlace, scope: KinViewerScope): stri
 export function kinNothingShown(
   place: KinScopedPlace,
   scope: KinViewerScope,
+  resolve: M = mFallback,
+  locale = "en-US",
 ): { readonly title: string; readonly detail: string } | null {
   if (scope.all) return null;
-  const led = scope.leads.length === 0 ? null : listed(scope.leads);
+  const led = scope.leads.length === 0 ? null : formatConjunctionList(scope.leads, locale, resolve);
   switch (place) {
     case "money":
       return {
-        title: "Nothing shared with you",
+        title: resolve(msg("Nothing shared with you")),
         detail:
           led === null
-            ? `${WHO_SHARES} invoices, payments and expenses with the team. None are shared yet.`
-            : `${WHO_SHARES} figures with the team, and money filed under ${led} shows here. There is none yet.`,
+            ? resolve(
+                msg(
+                  "The owner or a co-owner shares invoices, payments and expenses with the team. None are shared yet.",
+                ),
+              )
+            : scope.money
+              ? resolve(
+                  msg`The owner or a co-owner shares figures with the team, and money filed under ${{ projects: led }} shows here. There is none yet.`,
+                )
+              : resolve(msg`Money filed under ${{ projects: led }} shows here. There is none yet.`),
       };
     case "clients":
       return {

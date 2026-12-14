@@ -2,7 +2,6 @@ import type { KinReadState } from "@t3tools/client-runtime/kin/kinAnswers";
 import { kinWorkListsMoved } from "@t3tools/client-runtime/kin/kinWorkStream";
 import { useNavigate } from "@tanstack/react-router";
 
-import { useMediaQuery } from "../hooks/useMediaQuery";
 import { cn } from "../lib/utils";
 import { appAtomRegistry } from "../rpc/atomRegistry";
 import { retryKinAccess } from "./kinClient";
@@ -16,8 +15,8 @@ import { kinWorkLiveAtom, useKinWork, useKinWorkDirectory, type KinWorkTarget } 
 const WAITING_FOR_WORK = { records: null, state: { _tag: "loading" }, retry: () => {} } as const;
 
 /**
- * A wide window with no chat open: what needs you today, the same rows Tasks leads with. For a
- * teammate that is what is on them. Until Work answers it says where the read stands, with Try
+ * Kin with no chat open: what needs you today, above the chat list on a phone. For a teammate
+ * that is what is on them. Until Work answers it says where the read stands, with Try
  * again; the fallback stands in only where this person can't read Work.
  */
 export function KinToday(props: KinWorkTarget & { readonly fallback: React.ReactNode }) {
@@ -31,9 +30,7 @@ export function KinToday(props: KinWorkTarget & { readonly fallback: React.React
     ready ? directory.names.me : null,
     ready && !state.stale ? kinWorkListsMoved(state.live, ["work"]) : null,
   );
-  // A phone's Chats keeps Today mounted but hidden, and nothing on it can be tapped there.
-  const shown = useMediaQuery("md");
-  useKinNextTaskCode(ready && !state.stale && shown);
+  useKinNextTaskCode(ready && !state.stale);
   // Someone the host keeps from Work gets the fallback; a device whose sign-in can't read it is told.
   if (state._tag === "refused" && state.device !== true) return props.fallback;
   const params = { environmentId, orgId };
@@ -42,8 +39,8 @@ export function KinToday(props: KinWorkTarget & { readonly fallback: React.React
   const blocked = ready && state.stale && mine.records === null;
   const workState: KinReadState = !ready ? state : blocked ? { _tag: "failed" } : { _tag: "ready" };
   return (
-    <div className={cn("min-h-full w-full self-start", SPACE_CANVAS)} style={SPACE_VARS}>
-      <div className="mx-auto flex w-full max-w-4xl flex-col gap-2.5 px-5 py-4">
+    <div className={cn("w-full self-start md:min-h-full", SPACE_CANVAS)} style={SPACE_VARS}>
+      <div className="mx-auto flex w-full max-w-4xl flex-col gap-2.5 px-3 py-3 md:px-5 md:py-4">
         <KinNeedsYou
           environmentId={environmentId}
           orgId={orgId}

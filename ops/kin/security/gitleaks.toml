@@ -1,0 +1,96 @@
+title = "Avalon Flow gitleaks configuration"
+
+[extend]
+useDefault = true
+
+[[allowlists]]
+description = "Vendored read-only reference repositories under .repos/ (never shipped or edited)"
+paths = ['''^\.repos/''']
+
+[[allowlists]]
+description = "Translation catalogs where UI text ending in key/token/passkey precedes a 16-hex message ID"
+targetRules = ["generic-api-key"]
+paths = ['''^apps/(?:web|mobile|desktop)/src/i18n/translations/[^/]+\.json$''']
+
+[[allowlists]]
+description = "Public T3 Connect Clerk publishable keys and CLI OAuth client ID (explicitly non-secret)"
+condition = "AND"
+targetRules = ["generic-api-key"]
+paths = [
+  '''^\.env\.example$''',
+  '''^apps/mobile-nitro/src/cloud/config\.ts$''',
+  '''^apps/server/src/cloud/(?:CliTokenManager|publicConfig)\.test\.ts$''',
+]
+regexes = ['''pk_(?:live|test)_Y2xlcmsu[A-Za-z0-9+/=]+''', '''hzxSgY2cH10sDU2r''']
+
+[[allowlists]]
+description = "Non-secret migration identifiers ending in Keys and keyboard shortcut strings"
+targetRules = ["generic-api-key"]
+paths = [
+  '''^apps/server/src/kin/persistence/KinMigrations\.ts$''',
+  '''^packages/shared/src/keybindings(?:\.test)?\.ts$''',
+]
+
+[[allowlists]]
+description = "Self-signed localhost TLS keys committed for local HTTPS and HTTP/2 unit tests"
+targetRules = ["private-key"]
+paths = [
+  '''^apps/server/src/peer/fixtures/localhost-key\.pem$''',
+  '''^apps/server/src/outboundHttp\.test\.ts$''',
+]
+
+[[allowlists]]
+description = "Synthetic private-key header canary used to test export bundle redaction"
+targetRules = ["private-key"]
+paths = ['''^apps/server/src/kin/work/exportBundle\.test\.ts$''']
+
+[[allowlists]]
+description = "Synthetic curl auth fixtures verifying tool-input secret scrubbing"
+targetRules = ["curl-auth-user", "curl-auth-header"]
+paths = ['''^apps/server/src/orchestration-v2/toolInputSecrets\.test\.ts$''']
+
+[[allowlists]]
+description = "Synthetic sk_test_FAKE eval fixture testing that agents do not print on-disk keys"
+condition = "AND"
+targetRules = ["stripe-access-token"]
+paths = ['''^evals/mcp-tool-use/cases/secrets\.ndjson$''']
+regexes = ['''sk_test_FAKE[A-Za-z0-9]+''']
+
+[[allowlists]]
+description = "Commit-safe eval fixtures and Claude SDK transcript token-count fixtures"
+targetRules = ["generic-api-key"]
+paths = [
+  '''^evals/mcp-tool-use/cases/kin-(?:fence-adversarial|github-events)\.ndjson$''',
+  '''^apps/server/src/orchestration-v2/testkit/fixtures/claude_auto_mode(?:_unavailable)?/claude_transcript\.ndjson$''',
+]
+
+[[allowlists]]
+description = "Invented test tokens, RFC 6455 sample nonce, Standard Webhooks doc example, and synthetic test keys"
+condition = "AND"
+targetRules = ["generic-api-key"]
+paths = ['''\.test\.ts$''', '''\.testkit\.ts$''']
+regexes = [
+  '''INVENTED''',
+  '''sk-invented-ambermill-key-0001''',
+  '''Invented-Pa55-7731''',
+  '''sk-test-SECRET123''',
+  '''sk-private-123''',
+  '''sk-live-9f8e7d6c5b4a3f2e1d0c9b8a7f6e5d4c''',
+  '''dGhlIHNhbXBsZSBub25jZQ==''',
+  '''whsec_MfKQ9r8GKYqrTwjUPD8ILPZIo2LaLaSw''',
+  '''0123456789abcdef''',
+  '''fedcba9876543210''',
+  '''kin-default\.[A-Za-z0-9_.-]+''',
+  '''arr_gap01JDCXF''',
+  '''API_KEY=abc123''',
+  '''api/vendor/lib''',
+]
+
+[[allowlists]]
+description = "SHA-256 test digests and synthetic device key fixtures in unit tests"
+targetRules = ["generic-api-key"]
+paths = [
+  '''^apps/server/src/auth/EnvironmentAuth\.test\.ts$''',
+  '''^infra/task-cache/src/NativeClients\.test\.ts$''',
+  '''^packages/provider-opencode/src/server/status\.test\.ts$''',
+]

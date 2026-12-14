@@ -186,3 +186,9 @@ it("offers reversible schedule controls separately from cancellation", () => {
   expect(schema.properties).toHaveProperty("action.enum", ["pause", "resume", "runNow"]);
   expect(Object.keys(schema.properties ?? {})).toEqual(["action", "target"]);
 });
+
+it("omits the retired known_biller class from the advertised mail_rule schema", () => {
+  const advertised = advertisedJsonSchema(KinLeadToolkit.tools.mail_rule, { kin: true });
+  assert.notInclude(JSON.stringify(advertised), "known_biller");
+  assert.include(JSON.stringify(advertised), "client");
+});

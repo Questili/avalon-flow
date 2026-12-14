@@ -142,3 +142,34 @@ it("lists every list and field a workflow relies on", () => {
     dependencies({ name: "Bare", start: { when: "created", list: "leads" }, steps: [] }),
   ).toEqual(["list:leads"]);
 });
+
+it("falls back to a raw name, unquoted, when a screen has no label for it", () => {
+  const words = new Map([
+    [
+      "work",
+      {
+        name: "Work",
+        noun: "task",
+        fields: new Map([
+          ["state", { label: "Status", options: new Map([["doing", "In progress"]]) }],
+        ]),
+      },
+    ],
+  ]);
+  const text = describeProcess(
+    {
+      name: "Invented fallback",
+      start: { when: "changed", list: "work", field: "state", becomes: "doing" },
+      condition: { calculation: "equal", values: [{ field: "priority" }, "high"] },
+      steps: [{ action: "createEntry", with: { list: "list:gone", title: "Invented entry" } }],
+    },
+    words,
+  );
+  expect(text).toBe(
+    [
+      "When a task’s Status changes to In progress.",
+      'Only goes ahead if the task’s priority equals "high".',
+      '  1. Add an entry to gone, titled "Invented entry".',
+    ].join("\n"),
+  );
+});

@@ -74,9 +74,9 @@ function KinWaitingAskFacts(props: { readonly ask: KinWaitingAskView }) {
 }
 
 /**
- * An ask in Waiting on you, short: its status and its main button. The row above it is the way
- * to the whole card (its chat, or the card in place). The card is read once by id, as its
- * in-place line reads it.
+ * An ask in Waiting on you, short: its status and its main button, or every answer of a choice.
+ * The row above it is the way to the whole card (its chat, or the card in place). The card is
+ * read once by id, as its in-place line reads it.
  */
 function KinWaitingOneAsk(props: KinWaitingAskProps & { readonly askId: KinAskId }) {
   const { environmentId, item } = props;
@@ -100,6 +100,13 @@ function KinWaitingOneAsk(props: KinWaitingAskProps & { readonly askId: KinAskId
   if (view !== null && view.kind !== "blocks") return <KinWaitingQuestion {...props} />;
   const main =
     view === null || view.ask.length > 0 ? null : (view.buttons.find((one) => one.main) ?? null);
+  // A choice shows all its answers, so the first is never read as the only one.
+  const shown =
+    main === null || view === null
+      ? []
+      : main.does === "answer"
+        ? view.buttons.filter((one) => one.does === "answer")
+        : [main];
   const tap = async (button: KinAskButtonView) => {
     if (widget === null || view === null || pending !== null) return;
     const outcome = await createKinCardActions<KinWidget, string>({
@@ -140,14 +147,18 @@ function KinWaitingOneAsk(props: KinWaitingAskProps & { readonly askId: KinAskId
           )}
           {main === null || !canAct ? null : (
             <div className="flex flex-wrap gap-1.5">
-              <Button
-                size="compact"
-                disabled={pending !== null || !main.mayTap}
-                aria-busy={pending === main.id}
-                onClick={() => void tap(main)}
-              >
-                <KinPendingLabel pending={pending === main.id}>{main.label}</KinPendingLabel>
-              </Button>
+              {shown.map((button) => (
+                <Button
+                  key={button.id}
+                  size="compact"
+                  variant={button.main ? "default" : "outline"}
+                  disabled={pending !== null || !button.mayTap}
+                  aria-busy={pending === button.id}
+                  onClick={() => void tap(button)}
+                >
+                  <KinPendingLabel pending={pending === button.id}>{button.label}</KinPendingLabel>
+                </Button>
+              ))}
             </div>
           )}
         </div>

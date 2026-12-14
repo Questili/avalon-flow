@@ -6,6 +6,7 @@ import {
   KinMailRuleCardState,
   kinMailGapText,
   KIN_MAIL_RULE_CLASS_NAMES,
+  kinMailRuleHasRetiredClass,
   kinMailRuleMatchLine,
   kinMailRuleSenderWords,
   kinWhenParts,
@@ -28,6 +29,7 @@ import * as Effect from "effect/Effect";
 import * as Option from "effect/Option";
 import * as Schema from "effect/Schema";
 import { AsyncResult, Atom } from "effect/reactivity";
+import { mFallback, msg, type M } from "gt-i18n";
 
 import type * as EnvironmentRegistry from "../connection/registry.ts";
 import { createKinQueryAtomFamily, createKinRpcCommand, type KinPermission } from "./kinAccess.ts";
@@ -156,6 +158,8 @@ export const KIN_MAIL_RULES = {
   },
   changed:
     "This mail rule was changed outside Avalon Flow, so it won't run. Remove it and set it up again.",
+  unrunnableLabel: msg("This rule can't run"),
+  unrunnableDetail: msg("Edit this rule to choose another condition, or remove it."),
   proposed: "It waits for a tap on Turn on in chat.",
   historyTitle: "Runs in the last 30 days",
   historyEmpty: "No mail has matched this rule in the last 30 days.",
@@ -304,16 +308,25 @@ export function kinMailRuleState(
   options: {
     readonly leads: ReadonlyArray<KinMailRuleLead>;
     readonly words?: KinMailRuleWords | undefined;
+    readonly resolve?: M | undefined;
   },
 ): KinMailRuleStateView {
   const copy = KIN_MAIL_RULES;
+  const resolve = options.resolve ?? mFallback;
   if (rule.wordingChanged || rule.match === null)
     return { label: copy.states.changed, tone: "error", detail: copy.changed, needsLead: false };
   const state: KinMailRuleState = rule.state;
-  if (state === "proposed")
-    return { label: copy.states.proposed, tone: "quiet", detail: copy.proposed, needsLead: false };
   if (state === "removed")
     return { label: copy.states.removed, tone: "quiet", detail: null, needsLead: false };
+  if (kinMailRuleHasRetiredClass(rule.match))
+    return {
+      label: resolve(copy.unrunnableLabel),
+      tone: "error",
+      detail: resolve(copy.unrunnableDetail),
+      needsLead: false,
+    };
+  if (state === "proposed")
+    return { label: copy.states.proposed, tone: "quiet", detail: copy.proposed, needsLead: false };
   if (state === "on") {
     if (rule.setterDemoted === true)
       return {
@@ -368,11 +381,12 @@ export function kinMailRuleRowView(
     readonly words?: KinMailRuleWords | undefined;
     /** False while the host switches limits off: the count stands alone. */
     readonly limitsOn?: boolean | undefined;
+    readonly resolve?: M | undefined;
   },
 ): KinMailRuleRowView {
   const words = options.words ?? {};
   const copy = KIN_MAIL_RULES;
-  const state = kinMailRuleState(rule, { leads: options.leads, words });
+  const state = kinMailRuleState(rule, { leads: options.leads, words, resolve: options.resolve });
   const removed = rule.state === "removed";
   // Not lastWakeAt: a wake that was held, or still waits, never ran.
   const ranAt = rule.lastRanAt === undefined ? null : Date.parse(rule.lastRanAt);
@@ -467,6 +481,7 @@ export function kinMailRulePageView(
      * (from `kinLimitsOffLines`) in place of the limit.
      */
     readonly limitsOff?: ReadonlyArray<string> | undefined;
+    readonly resolve?: M | undefined;
   },
 ): KinMailRulePageView {
   const copy = KIN_MAIL_RULES;
@@ -519,7 +534,7 @@ export function kinMailRulePageView(
     title: kinMailRuleMatchLine(match),
     facts,
     what: rule.what,
-    state: kinMailRuleState(rule, { leads: options.leads, words }),
+    state: kinMailRuleState(rule, { leads: options.leads, words, resolve: options.resolve }),
     removed:
       rule.state === "removed" ? copy.removedNote(day(rule.updatedAt, options.now, words)) : null,
   };
@@ -595,17 +610,20 @@ export function kinMailRuleActions(
   limitsOn = true,
 ): KinMailRuleActions {
   const sound = !rule.wordingChanged && rule.match !== null;
+  const retired = kinMailRuleHasRetiredClass(rule.match);
+  const canRun = sound && !retired;
   const runnable = (rule.state === "on" && rule.setterDemoted !== true) || rule.state === "paused";
   const removed = rule.state === "removed";
   return {
     open: can.ready,
-    pause: can.pause && rule.state === "on",
-    resume: can.resume && sound && rule.state === "paused",
+    pause: can.pause && !retired && rule.state === "on",
+    resume: can.resume && canRun && rule.state === "paused",
     remove: can.remove && !removed,
-    runNow: can.runNow && sound && runnable,
-    preview: can.preview && sound && !removed,
+    runNow: can.runNow && canRun && runnable,
+    preview: can.preview && canRun && !removed,
     history: can.history && sound,
-    setLimit: limitsOn && can.setLimit && sound && (rule.state === "on" || rule.state === "paused"),
+    setLimit:
+      limitsOn && can.setLimit && canRun && (rule.state === "on" || rule.state === "paused"),
     update: can.update && sound && (rule.state === "on" || rule.state === "paused"),
   };
 }

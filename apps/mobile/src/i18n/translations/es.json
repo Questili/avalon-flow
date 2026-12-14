@@ -8701,7 +8701,7 @@
   "c78f941fb7ddf58d": "La persona que administra el Avalon Flow de tu equipo te quitó el acceso o cerró la sesión de este teléfono. Pídele un enlace de invitación nuevo. Al abrirlo, recuperarás tus chats y tareas.",
   "a99a18b3c434a921": "La persona que administra el Avalon Flow de tu equipo te quitó el acceso o cerró la sesión de este navegador. Pídele un enlace de invitación nuevo. Al abrirlo, recuperarás tus chats y tareas.",
   "7b7b7987fa461b91": "Los límites están desactivados en el ordenador de Avalon Flow.",
-  "71ee2239a2ea8eb0": "Actívalos en el archivo de configuración de ese ordenador.",
+  "b679486bad73767b": "Para activarlos, pídeselo a quien configuró el ordenador de Avalon Flow.",
   "67d60b5a28d6623a": "Nueva lista",
   "bd00c756e373fda6": "Lleva el control de cualquier cosa con un nombre y algunos datos. Aparece aquí en Listas y los agentes pueden añadir elementos.",
   "bb3fb21e1082762a": "Crear lista",
@@ -8775,7 +8775,6 @@
   "fd8c46477b95644c": "Replies to mail we sent",
   "7735d0f379314109": "Mail that names one of our invoices or quotes",
   "a55cfee327f0a57e": "Mail from a known contact",
-  "b937355fc3666915": "Mail from a sender whose bill was filed before",
   "2a507ebca43260cd": "Automated notices",
   "3f337917c434eb9b": "Automated mail with a file",
   "994146b33c6b245f": "Newsletters and other automated mail",
@@ -8965,6 +8964,7 @@
   "401c73a6f27db756": "No se pudo cargar cómo van los deals",
   "27b90497293caf28": "No se pudo cargar lo que oímos",
   "feb78818de3e0a2c": "No hay deals que contar con esta elección. Quítala para ver los de todos.",
+  "bd1e86ae1481587b": "Sigue a las personas que quieres ganar y los deals en los que trabajas.",
   "c3f3e8be67d68cf9": "Reintentar",
   "3f26df4c4183171b": "Reintentando…",
   "c2ad0a7fa1f605a6": [
@@ -16314,5 +16314,29 @@
   "f5162206cf49628e": "La exportación es demasiado grande para un solo archivo; pide una copia de seguridad a quien administra el servidor.",
   "8244f511b0fb6130": "Un zip con tus clientes, contactos, proyectos, listas, documentos y archivos, tu equipo y los chats que puedes leer.",
   "eec88ac1d53a06af": "No es una copia de seguridad completa: la importación recupera clientes, contactos, proyectos y entradas. Las claves, los inicios de sesión y los datos bancarios nunca salen.",
-  "631ee75d005b9f39": [["names"], ": sesión iniciada"]
+  "631ee75d005b9f39": [["names"], ": sesión iniciada"],
+  "9ae4000ba3327b70": "Solo las cifras compartidas con el equipo.",
+  "4e915f07f7dc803c": [
+    "Solo las cifras compartidas con el equipo y el dinero archivado en ",
+    ["projects"],
+    "."
+  ],
+  "1123b8fd42e6a61f": ["Solo el dinero archivado en ", ["projects"], "."],
+  "0eea9719fe9b2c5f": "No hay nada compartido contigo",
+  "2a148ee9e40bf4c6": "El propietario o un copropietario comparte facturas, pagos y gastos con el equipo. Todavía no hay nada compartido.",
+  "8df3ec986228741b": [
+    "El propietario o un copropietario comparte cifras con el equipo, y el dinero archivado en ",
+    ["projects"],
+    " aparece aquí. Todavía no hay."
+  ],
+  "fbe236c89d9bafd3": ["El dinero archivado en ", ["projects"], " aparece aquí. Todavía no hay."],
+  "0ad9235df250bfc5": "Creado por un flujo de trabajo",
+  "01668d2f3d2961e4": ["Creado por el flujo de trabajo ", ["name"]],
+  "fd11d2b11236decf": "Obtener ayuda",
+  "11069e5870f8cc3e": "Copia los detalles y añádelos a tu mensaje.",
+  "189f361bd61303aa": "Copia los detalles y envíalos a quien configuró Avalon Flow para tu empresa.",
+  "2a25d4c2e2692f29": "Abrir página de ayuda",
+  "2964c187d48cd6e9": "No se pudieron copiar los detalles. Permite que esta app use el portapapeles y vuelve a copiarlos.",
+  "236089fd38075728": "Esta regla no puede ejecutarse",
+  "c36edd4ab93edc3a": "Edita esta regla para elegir otra condición o elimínala."
 }

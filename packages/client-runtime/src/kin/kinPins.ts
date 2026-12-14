@@ -1,4 +1,5 @@
 import {
+  KIN_TASK_STATE_WORDS,
   formatKinWhen,
   type KinChatId,
   type KinChatMember,
@@ -82,14 +83,6 @@ const weekday = (at: string, zone: string | null) =>
     zone: zone ?? undefined,
   });
 
-const stateText = {
-  open: "Open",
-  doing: "In progress",
-  waiting: "Waiting",
-  done: "Done",
-  dropped: "Dropped",
-} as const;
-
 const figures = new Intl.NumberFormat(undefined, { maximumFractionDigits: 3 });
 
 export const kinPinView = (pin: KinChatPin, now: Date, names: KinPinZones): KinPinView => {
@@ -101,7 +94,7 @@ export const kinPinView = (pin: KinChatPin, now: Date, names: KinPinZones): KinP
   const title = pin._tag === "project" ? pin.name : pin.title;
   const opens = { kind: pin._tag, key: pin.key };
   if (pin.state === "done" || pin.state === "dropped")
-    return { title, line: stateText[pin.state], tone: "muted", opens };
+    return { title, line: KIN_TASK_STATE_WORDS[pin.state], tone: "muted", opens };
 
   if (pin._tag === "goal") {
     const unit =
@@ -142,7 +135,7 @@ export const kinPinView = (pin: KinChatPin, now: Date, names: KinPinZones): KinP
   }
   return {
     title,
-    line: parts.length === 0 ? stateText[pin.state] : parts.join(" · "),
+    line: parts.length === 0 ? KIN_TASK_STATE_WORDS[pin.state] : parts.join(" · "),
     tone: pin.late || (days !== null && days < 0) ? "late" : "normal",
     opens,
   };

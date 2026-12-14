@@ -1,7 +1,22 @@
-import { KinListId, type KinListDefinition } from "@t3tools/contracts";
+import { KinListId, type KinListDefinition, type KinSpaceView } from "@t3tools/contracts";
+import { mFallback } from "gt-i18n";
 import { describe, expect, it } from "vite-plus/test";
 
-import { kinSpaceSourceLists } from "./kinTeamLayout.ts";
+import { kinSpaceArchiveImpact, kinSpaceSourceLists } from "./kinTeamLayout.ts";
+
+const spaceView = (patch: Partial<KinSpaceView> = {}): KinSpaceView => ({
+  space: "team-ops00001" as KinSpaceView["space"],
+  body: { version: 1, name: "Team ops", pages: [{ id: "home", blocks: [] }] },
+  from: "starter",
+  rev: 1,
+  history: [],
+  can: { add: [] },
+  me: "person:owner",
+  people: [],
+  lists: [],
+  team: { rev: 1, edit: true, manage: true, shown: true },
+  ...patch,
+});
 
 const list = (id: string, patch: Partial<KinListDefinition>): KinListDefinition => ({
   list: KinListId.make(id),
@@ -39,5 +54,72 @@ describe("kinSpaceSourceLists", () => {
     expect(kinSpaceSourceLists(lists, undefined)).toEqual([
       { ref: "list:equipment", name: "equipment" },
     ]);
+  });
+});
+
+describe("kinSpaceArchiveImpact", () => {
+  it("lists active workflows on a team Space, including another owner’s, and omits inactive ones", () => {
+    const view = spaceView({
+      processes: [
+        {
+          id: "p1",
+          name: "Chase open invoices",
+          rev: 1,
+          status: "active",
+          summary: "",
+          manual: false,
+        },
+        {
+          id: "p2",
+          name: "Notify ops on urgent tasks",
+          rev: 1,
+          status: "active",
+          otherMaker: "Meera",
+          summary: "",
+          manual: false,
+        },
+        { id: "p3", name: "Weekly digest", rev: 1, status: "paused", summary: "", manual: false },
+        { id: "p4", name: "Draft handoff", rev: 1, status: "draft", summary: "", manual: false },
+      ],
+    });
+    expect(kinSpaceArchiveImpact(view, mFallback)).toBe(
+      "These workflows will pause:\nChase open invoices\nNotify ops on urgent tasks",
+    );
+  });
+
+  it("shows no workflow list when a team Space has no active workflows", () => {
+    const view = spaceView({
+      processes: [
+        { id: "p1", name: "Paused flow", rev: 1, status: "paused", summary: "", manual: false },
+      ],
+    });
+    expect(kinSpaceArchiveImpact(view, mFallback)).toBe("Nothing runs from this Space.");
+  });
+
+  it("matches the private Space wording with and without active workflows", () => {
+    const active = spaceView({
+      space: "mine-rota00001" as KinSpaceView["space"],
+      privateArchived: false,
+      team: undefined,
+      processes: [
+        {
+          id: "p1",
+          name: "Check the new rota",
+          rev: 1,
+          status: "active",
+          summary: "",
+          manual: false,
+        },
+      ],
+    });
+    const empty = spaceView({
+      space: "mine-rota00001" as KinSpaceView["space"],
+      privateArchived: false,
+      team: undefined,
+    });
+    expect(kinSpaceArchiveImpact(active, mFallback)).toBe(
+      "These workflows will pause:\nCheck the new rota",
+    );
+    expect(kinSpaceArchiveImpact(empty, mFallback)).toBe("Nothing runs from this Space.");
   });
 });

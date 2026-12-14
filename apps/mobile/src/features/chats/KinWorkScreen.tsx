@@ -1,6 +1,7 @@
 import { kinTasksNarrowedTo } from "@t3tools/client-runtime/kin/kinTasksList";
 import { KIN_DEALS } from "@t3tools/client-runtime/kin/kinDeals";
 import { KIN_FILES } from "@t3tools/client-runtime/kin/kinFiles";
+import { KIN_MONEY } from "@t3tools/client-runtime/kin/kinMoney";
 import { useMessages } from "gt-react-native";
 import type { StaticScreenProps } from "@react-navigation/native";
 import {
@@ -385,7 +386,10 @@ function KinWorkPlace(props: Parameters<typeof KinPlace>[0]) {
   return (
     <KinWorkMessage title={title}>
       {state._tag === "refused" ? (
-        <EmptyState variant="plain" {...kinWorkOnlyOwner(place.place)} />
+        <EmptyState
+          variant="plain"
+          {...(place.place === "money" ? KIN_MONEY.onlyOwner : kinWorkOnlyOwner(place.place))}
+        />
       ) : state._tag === "offline" ? (
         <EmptyState variant="plain" {...kinWorkOffline(place.place)} />
       ) : state._tag === "failed" ? (

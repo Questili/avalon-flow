@@ -1771,28 +1771,65 @@ describe("Prospects for a company with a fixed list of clients", () => {
     KinSpaces.list(who(name), orgId).pipe(
       Effect.map(({ spaces }) => spaces.some((one) => one.id === "prospects")),
     );
+  const docked = (name: string) =>
+    KinSpaces.list(who(name), orgId).pipe(
+      Effect.map(({ spaces }) => spaces.find((one) => one.id === "prospects")?.dock === true),
+    );
+  const reason = <A, E, R>(effect: Effect.Effect<A, E, R>) =>
+    effect.pipe(
+      Effect.flip,
+      Effect.map((error) => (isChatError(error) ? error.reason : String(error))),
+    );
 
   it.effect(
-    "shows no Prospects until the first prospect or deal, and Clients lists clients without them",
+    "lists Prospects out of the dock until the first prospect or deal, only to who sees Clients",
     () =>
       Effect.gen(function* () {
         const harbour = yield* seedPlain;
-        for (const name of ["rhea", "zoya", "dev"]) assert.isFalse(yield* listed(name));
-        // Their agent still finds it, out of the dock, to bring in when asked.
+        // Empty, it is still listed to find and pin, but not docked; Dev, without Clients, gets none.
+        for (const name of ["rhea", "zoya"]) {
+          assert.isTrue(yield* listed(name), name);
+          assert.isFalse(yield* docked(name), name);
+        }
+        assert.isFalse(yield* listed("dev"));
+        assert.strictEqual(
+          yield* reason(KinSpaces.view(who("dev"), { ...space, homeOnly: true })),
+          "not_found",
+        );
+        assert.deepStrictEqual((yield* KinSpaces.view(who("dev"), space)).lists, []);
+        assert.strictEqual(
+          yield* reason(
+            KinSpaces.setBar(who("dev"), {
+              orgId,
+              scope: "personal",
+              rev: 0,
+              tabs: ["space:prospects"],
+            }),
+          ),
+          "invalid_state",
+        );
+        const pinned = yield* KinSpaces.setBar(who("rhea"), {
+          orgId,
+          scope: "personal",
+          rev: 0,
+          tabs: ["space:prospects"],
+        });
+        assert.deepStrictEqual(pinned.personal.tabs, ["space:prospects"]);
+        // Their agent finds it too, out of the dock, to bring in when asked.
         const offered = (yield* KinSpaces.catalogue(who("zoya"), orgId)).spaces.find(
           (one) => one.id === "prospects",
         );
         assert.deepInclude(offered, { dock: false, rev: 0 });
 
-        // The first prospect brings it in for whoever can see it, and Clients leaves it out.
+        // The first prospect docks it for whoever can see it, and Clients leaves it out.
         const first = yield* Clients.createParty([owner], {
           orgId,
           name: "Invented Fernhill Bakery",
           clientRequestId: "fernhill",
           prospect: true,
         });
-        assert.isTrue(yield* listed("rhea"));
-        assert.isTrue(yield* listed("zoya"));
+        assert.isTrue(yield* docked("rhea"));
+        assert.isTrue(yield* docked("zoya"));
         assert.isFalse(yield* listed("dev"));
         const plain = yield* Clients.parties([owner], { orgId, withoutProspects: true });
         assert.deepStrictEqual(
@@ -1812,14 +1849,14 @@ describe("Prospects for a company with a fixed list of clients", () => {
           rev: first.rev,
           prospect: false,
         });
-        assert.isFalse(yield* listed("rhea"));
+        assert.isFalse(yield* docked("rhea"));
         yield* Deals.create([owner], {
           orgId,
           party: harbour.key,
           title: "Invented clinic renewal",
           clientRequestId: "renewal",
         });
-        assert.isTrue(yield* listed("rhea"));
+        assert.isTrue(yield* docked("rhea"));
       }).pipe(Effect.provide(layer)),
   );
 
@@ -1830,8 +1867,8 @@ describe("Prospects for a company with a fixed list of clients", () => {
         yield* seedPlain;
         const done = yield* shape("zoya", { ops: [{ op: "dock", show: true }] });
         assert.isTrue(done.ok);
-        assert.isTrue(yield* listed("zoya"));
-        assert.isFalse(yield* listed("rhea"));
+        assert.isTrue(yield* docked("zoya"));
+        assert.isFalse(yield* docked("rhea"));
         const view = yield* KinSpaces.view(who("zoya"), space);
         assert.strictEqual(view.from, "starter");
         // A second ask changes nothing more.
@@ -5379,6 +5416,11 @@ describe("server-side paging for focused Tasks Space", () => {
 
         const base = { orgId, space: "tasks" } as const;
         const rheaFields = (yield* workFields(orgId, KIN_OWNER_LEVEL, "work"))!;
+        // The Status column, its filter and group headings say what the Tasks list says.
+        assert.deepStrictEqual(
+          rheaFields.find((field) => field.name === "state")?.options?.map((option) => option.name),
+          ["Not started", "In progress", "Waiting", "Done", "Dropped"],
+        );
         const names = yield* toolNamesOf(orgId, null);
 
         // 1. Prove server-side paging materializes <= 50 rows on 5,000-row dataset for Mine, state and search.

@@ -4,11 +4,7 @@ import {
   type KinListOpen,
   type KinMoneyBlock,
 } from "@t3tools/client-runtime/kin/kinMoney";
-import {
-  KIN_WORK_LOAD_FAILED,
-  kinWorkOffline,
-  kinWorkOnlyOwner,
-} from "@t3tools/client-runtime/kin/kinWork";
+import { KIN_WORK_LOAD_FAILED, kinWorkOffline } from "@t3tools/client-runtime/kin/kinWork";
 import { kinSpaceMoneyParts } from "@t3tools/client-runtime/kin/kinSpaceBlocks";
 import type { KinWorkLive } from "@t3tools/client-runtime/kin/kinWorkStream";
 import {
@@ -147,6 +143,18 @@ function SpaceMoneyShell(props: {
  * pages. It scrolls by itself, so it goes in a flex column below the Space's header. `parts` are the
  * blocks shown; `children` are the Space's other blocks, drawn above the ledger tabs.
  */
+/** The Money space hidden from this reader says why as Money does, never as a missing space. */
+export function SpaceMoneyRefused(props: {
+  readonly target: KinWorkTarget;
+  readonly fallback: ReactNode;
+}) {
+  const access = useKinMoneyAccess(props.target, { waitForMe: true });
+  if (access._tag === "sectionOff") return <KinMoneyNotice notice={access.notice} />;
+  if (access._tag === "refused" || access._tag === "workRefused")
+    return <KinMoneyNotice notice={KIN_MONEY.onlyOwner} />;
+  return props.fallback;
+}
+
 export function SpaceMoneyHome(props: {
   readonly kit: Kit;
   readonly parts: ReadonlyArray<KinMoneyBlock>;
@@ -182,7 +190,7 @@ export function SpaceMoneyHome(props: {
     appAtomRegistry.refresh(kinWorkLiveAtom(target));
   };
   if (work._tag === "refused" || access._tag === "workRefused")
-    return <KinMoneyNotice notice={kinWorkOnlyOwner("money")}>{props.children}</KinMoneyNotice>;
+    return <KinMoneyNotice notice={KIN_MONEY.onlyOwner}>{props.children}</KinMoneyNotice>;
   if (access._tag === "sectionOff")
     return <KinMoneyNotice notice={access.notice}>{props.children}</KinMoneyNotice>;
   if (access._tag === "refused")

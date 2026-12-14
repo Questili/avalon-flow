@@ -9574,6 +9574,7 @@ describe("WakeupRunner", () => {
     Effect.gen(function* () {
       const holdOwner = yield* Deferred.make<void>();
       const ownerRunning = yield* Deferred.make<void>();
+      const teammateRunning = yield* Deferred.make<void>();
       const prompts: KinLeadPromptInput[] = [];
       const chatOf = new Map<ThreadId, string>();
       // Provider sessions open only in a folder that exists.
@@ -9658,8 +9659,9 @@ describe("WakeupRunner", () => {
           ],
         );
         assert.notStrictEqual(both[0]!.threadId, both[1]!.threadId);
-        // The fixture's provider start takes longer than three seconds for any turn, through
-        // timers that each start after real work before them, so the clock moves until it lands.
+        // The teammate's provider start reads its folder from disk (the real project service and
+        // runtime policy), which no clock step waits for: await its turn, then only timers remain.
+        yield* Deferred.await(teammateRunning);
         const worker = yield* EffectWorker.OrchestrationEffectWorkerV2;
         const passUntil = (statuses: ReadonlyArray<string>) =>
           Effect.gen(function* () {
@@ -9751,7 +9753,7 @@ describe("WakeupRunner", () => {
               onTurn: ({ threadId }) =>
                 chatOf.get(threadId) === "direct"
                   ? Deferred.succeed(ownerRunning, undefined).pipe(Effect.asVoid)
-                  : Effect.void,
+                  : Deferred.succeed(teammateRunning, undefined).pipe(Effect.asVoid),
               replyText: (_ordinal, threadId) => answer(chatOf.get(threadId)),
             },
             ReplyBridge.layer.pipe(Layer.provideMerge(chatLayers)),

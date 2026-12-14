@@ -12,6 +12,8 @@ import { AsyncResult } from "effect/reactivity";
 import { describe, expect, it } from "vite-plus/test";
 
 import {
+  KIN_MAIL_RULE_DRAFT,
+  KIN_MAIL_RULE_KINDS,
   kinMailRuleCreateSend,
   kinMailRuleDraftCheck,
   kinMailRuleDraftOf,
@@ -39,7 +41,7 @@ describe("kinMailRuleDraftCheck: the card's fields, as the host takes them", () 
         from: "Billing@JuniperCold.example, @harbor.example\nharbor.example ,billing@JuniperCold.example",
         subjectHas: "Invoice\n\n  past due  \nInvoice",
         withFile: true,
-        kinds: ["automated", "known_biller"],
+        kinds: ["automated", "client"],
       }),
     );
     expect(checked).toEqual({
@@ -53,7 +55,7 @@ describe("kinMailRuleDraftCheck: the card's fields, as the host takes them", () 
           subjectHas: ["Invoice", "past due"],
           withFile: true,
           // In the host's order of kinds, not the order they were ticked.
-          classes: ["known_biller", "automated"],
+          classes: ["client", "automated"],
         },
         what: "File the bill and tell me if it's more than usual.",
       },
@@ -208,7 +210,7 @@ describe("Edit: the form filled in from a rule, saved onto the same rule", () =>
       from: [{ address: "billing@junipercold.example" }, { domain: "harbor.example" }],
       subjectHas: ["invoice", "past due"],
       withFile: true,
-      classes: ["known_biller", "automated"],
+      classes: ["client", "automated"],
     },
     what: "File the bill.",
     monthlyCap: 12,
@@ -222,7 +224,7 @@ describe("Edit: the form filled in from a rule, saved onto the same rule", () =>
       from: "billing@junipercold.example, harbor.example",
       subjectHas: "invoice\npast due",
       withFile: true,
-      kinds: ["known_biller", "automated"],
+      kinds: ["client", "automated"],
       what: "File the bill.",
     });
     const checked = kinMailRuleDraftCheck(orgId, draft);
@@ -288,5 +290,18 @@ describe("Edit: the form filled in from a rule, saved onto the same rule", () =>
       },
     });
     expect(offline).toEqual({ ok: false, problem: expect.any(String) });
+  });
+
+  it("omits the retired known_biller condition from offered kinds and strips it on edit", () => {
+    expect(KIN_MAIL_RULE_KINDS).not.toContain("known_biller");
+    expect(Object.keys(KIN_MAIL_RULE_DRAFT.kindNames)).not.toContain("known_biller");
+    const retiredOnly = {
+      ...stored,
+      match: { from: [], subjectHas: [], withFile: null, classes: ["known_biller"] },
+    } as unknown as KinMailRule;
+    const draft = kinMailRuleDraftOf(retiredOnly);
+    expect(draft.kinds).toEqual([]);
+    const checked = kinMailRuleDraftCheck(orgId, draft);
+    expect(checked.ok && checked.input.match.classes).toBeNull();
   });
 });

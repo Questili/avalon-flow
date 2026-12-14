@@ -23,7 +23,9 @@ import type {
   KinWorkListInput,
   KinWritableListFieldType,
   KinWorkPrincipal,
+  KinPersonAccess,
 } from "@t3tools/contracts";
+import { KIN_RECORD_STATE_WORDS, KIN_TASK_STATE_WORDS, kinOwnerLevel } from "@t3tools/contracts";
 import {
   KIN_BILL_TO_NAME,
   kinBillToEditable,
@@ -298,6 +300,21 @@ export const KIN_LISTS = {
   },
 };
 
+/**
+ * Why an opened list isn't among someone's lists: put away or renamed, or, for someone without
+ * Money (a lead's lists leave Money's out), one they may not open, said as a member hears it.
+ * Until the host says who they are (`me` null), it reads as gone.
+ */
+export const kinListMissing = (
+  me: {
+    readonly access?: KinPersonAccess | undefined;
+    readonly places?: { readonly money: boolean } | undefined;
+  } | null,
+) =>
+  me?.places === undefined || kinOwnerLevel(me.access) || me.places.money
+    ? { title: KIN_LISTS.listGone, detail: KIN_LISTS.goneDetail }
+    : KIN_LISTS.onlyOwner;
+
 // Money
 
 /** How many digits follow the point in `currency`: 2 for rupees, 0 for yen. */
@@ -439,19 +456,13 @@ export function kinPeriodLabel(period: KinPeriod): string {
 
 // Definitions
 
-const STATE_NAMES: Record<KinRecordState, string> = {
-  open: "Open",
-  doing: "Doing",
-  waiting: "Waiting",
-  done: "Done",
-  dropped: "Dropped",
-};
-
 /** What a list calls a state, or the plain word when it never renamed it. */
 export const kinListStateLabel = (
-  def: Pick<KinListDefinition, "stateLabels"> | null,
+  def: (Pick<KinListDefinition, "stateLabels"> & { readonly list?: string }) | null,
   state: KinRecordState,
-) => def?.stateLabels[state] ?? STATE_NAMES[state];
+) =>
+  def?.stateLabels[state] ??
+  (def?.list === "work" ? KIN_TASK_STATE_WORDS : KIN_RECORD_STATE_WORDS)[state];
 
 export const KIN_SUGGESTED = "Suggested";
 /**

@@ -3455,6 +3455,9 @@ it.effect.each(["enabled", "disabled", "run-now"] as const)(
             .soft(yield* propose({ ...proposal, match: { ...match, from: [{ domain }] } }))
             .toContain(reason);
         }
+        expect
+          .soft(yield* propose({ ...proposal, match: { ...match, classes: ["known_biller"] } }))
+          .toContain("previous bill senders");
         expect.soft(yield* cards()).toEqual([]);
         expect.soft(yield* rules()).toEqual([]);
         const notTypedRefusal =

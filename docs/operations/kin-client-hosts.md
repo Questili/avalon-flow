@@ -17,6 +17,7 @@ Every procedure has the same parts: when you need it, the commands, what you sho
 
 - **A hosts file** on your own machine, outside Git: one `name ssh-target` per line. Use neutral labels such as `h01`, not company names. See [Check several hosts](../../ops/kin/host/README.md#check-several-hosts).
 - **A checked commit.** Deploy only a commit that passed the [release check](./kin-release.md).
+- **The desktop app.** People install it from the repository's releases; [Cut a desktop release](./kin-release.md#cut-a-desktop-release) makes one and says how to open an unsigned build.
 - **Client contacts.** Write down, at signing, who may ask for owner access and how you will call them back. Procedure 3 depends on it.
 
 ## 1. New host, day one
@@ -59,7 +60,7 @@ The nightly backup is skipped while `~kin/.config/kin/backup.env` is missing. No
 
 Give the hosted web app, phones and desktops one public HTTPS address. We don't use T3 Connect for client hosts.
 
-1. Point a DNS A record at the server's public IPv4 address. Add an AAAA record only if this host also serves IPv6. Use a neutral name such as `h01.example.org` and a neutral host label: anyone can read the label at `/.well-known/t3/environment`. Each address must reach this host on port 80, even from the host itself. The script checks this with a temporary challenge file, so the public address can sit behind 1:1 NAT.
+1. Point a DNS A record at the server's public IPv4 address. Add an AAAA record only if this host also serves IPv6. Use a neutral name such as `h01.example.org` and a neutral host label: anyone can read the label at `/.well-known/t3/environment`. A neutral DNS name keeps the company out of DNS and certificate logs, not hidden from someone who already knows the host's address: `GET /api/kin/invites/app` returns the company's name without signing in, by design, so the join page can name it. Each address must reach this host on port 80, even from the host itself. The script checks this with a temporary challenge file, so the public address can sit behind 1:1 NAT.
 2. At the provider, allow inbound TCP **22, 80 and 443 only**. Require SSH keys, not passwords. Keep port 80 open for certificate renewal. The script changes neither the firewall nor SSH. Leave `T3CODE_LAN` and `T3CODE_HOST` unset: only nginx should face the internet.
 3. From the root-owned clone, replacing the name and optional email:
 
@@ -91,7 +92,7 @@ Look for `Issued client pairing token <id>.`, then `Token:`, **`Pair URL: https:
 
 ### The owner signs in to an AI account
 
-In the app: **Settings → Providers**, then sign in. For Claude, the host runs Claude's own `claude auth login` and the owner pastes the whole one-time code from claude.ai into the app, including the part after `#`; no terminal is needed. Codex signs in the same way once the owner has turned on agents on other providers, which today is a setting on the web only.
+In the app: **Settings → Providers**, then sign in. For Claude, the host runs Claude's own `claude auth login` and the owner pastes the whole one-time code from claude.ai into the app, including the part after `#`; no terminal is needed. Codex signs in the same way once the owner has turned on agents on other providers (under **Settings → Agents** on the web, or **Settings → Providers** or **Settings → Agents** on the phone).
 
 **You should see** `OK account: signed in` from `health.sh`.
 
@@ -102,6 +103,7 @@ If the owner later turns on the agent fence (`KIN_AGENT_FENCE=on`), fenced agent
 - Phone notifications: set up the keys as in [Phone notifications](../../ops/kin/host/README.md#phone-notifications).
 - Run `health.sh` once more. Exit 0, every line `OK`.
 - Add the host to your hosts file. Its line in `fleet-health.sh` ends in `OK`.
+- Support contact: set `KIN_SUPPORT_EMAIL` and/or `KIN_SUPPORT_URL` (an `https://` page) in `~kin/.t3/service.env` and restart `kin-server`, so **Settings → Get help** shows how to reach you. Unset or malformed values show nothing.
 
 ## 2. Routine
 
@@ -244,18 +246,38 @@ Wait until the owner confirms they opened the ZIP.
 
 ### Remove the company
 
-There is no command that deletes a company. Destroying the server and its backups is the procedure. Some things live outside the server and survive that, so end them first:
+Do not wipe the host until the owner has exported their data (**Download everything** above) and confirmed they opened the ZIP.
 
-1. **AI accounts:** the owner signs out of each AI account under **Settings → Providers**. If `~/.t3/service.env` holds a provider token, the owner revokes it in their provider account.
-2. **In the client's accounts** (the owner does these; the server can't):
-   - GitHub: **Disconnect** under Settings → Connections → GitHub, then revoke GitHub CLI in GitHub's Settings → Applications. If Avalon Flow made a GitHub App, delete it on GitHub from its settings page and uninstall it from their organisations.
-   - Mail: remove Avalon Flow's access in each Google or Microsoft account. If they made a sign-in client only for Avalon Flow, delete it; one their other mail apps share stays.
+1. **Owner disconnects external accounts** (the host cannot end these):
+   - **AI accounts:** sign out under **Settings → Providers**, and revoke any provider token stored in `~/.t3/service.env`.
+   - **GitHub:** **Disconnect** under **Settings → Connections → GitHub**, revoke GitHub CLI in GitHub's Settings → Applications, and delete/uninstall any GitHub App Avalon Flow created.
+   - **Mail:** remove Avalon Flow's access in each Google or Microsoft account (and delete any sign-in client created only for Avalon Flow).
 
-   **Operator:** after the owner disconnects everything, remove the DNS record before releasing the IP address, or remove the server from the tailnet.
+2. **Dry run on the host** as `kin`, typing the company name exactly as stored on the host:
 
-3. **Backups:** the backup volume (14 days of `kin-<date>` folders), `~/kin-update-backups` and any `~/kin-clear-all-backup` on the server, the Litestream bucket path and its access key if used, any folder you copied for a move or a drill, and every snapshot or image of the server or its volumes at the provider.
-4. **The server:** destroy it with its disks at the provider. The Android push key file and the `KIN_APNS_*` keys on it belong to the Avalon Flow app, not the client. If anyone else ever had a shell on that server, replace those keys.
-5. **Confirm nothing is left:** the provider console shows no server, volume, snapshot or image for the client; the Litestream bucket has nothing under its path; the host is gone from your hosts file and `fleet-health.sh`; no copy of a `kin-<date>` folder is on your own machine.
+   ```bash
+   sudo -iu kin ./t3code/ops/kin/host/wipe-company.sh --dry-run --company "<company name>"
+   ```
+
+   **You should see** every path the wipe will remove (with file counts and byte sizes), the units it will stop, and the operator checklist with the nightly backup destination. Nothing is stopped or deleted.
+
+3. **Run the wipe** once the dry run matches the right host:
+
+   ```bash
+   sudo -iu kin ./t3code/ops/kin/host/wipe-company.sh --company "<company name>" --yes-delete-this-company
+   ```
+
+   If the database is missing or unreadable, confirm the hostname instead: `--no-name-check --host "<hostname>" --yes-delete-this-company`.
+
+   The script stops and disables the server and timers, removes the data directory contents (`userdata`, `worktrees`, `workflows`, `caches`, `service.env`), `~/kin-update-backups`, `~/kin-clear-all-backup`, local temp staging (`~/.cache/kin-tmp` and any `kin`-owned `TMPDIR` under home), and `~/.config/kin/backup.env`, then prints a receipt (also saved in `~kin/`, path printed) with no company content or secrets. It uses plain deletion, not secure erase: disk-level erasure is destroying the server and its volumes at the provider.
+
+4. **Copy the receipt off the host** before destroying it: the receipt file lives in `~kin/` and dies with the server. Keep it for the client and your records.
+
+5. **Finish the operator checklist** printed in the receipt, in order:
+   - **Destroy the server and volumes:** delete the cloud server, all attached volumes, and every provider snapshot or image. The Android push key file and `KIN_APNS_*` keys belong to the Avalon Flow app, not the client; replace them if anyone else had shell access.
+   - **Delete off-box backups** after the agreed retention: remove the backup destination listed in the receipt, any custom `KIN_UPDATE_BACKUPS` folder, any Litestream bucket path and its access key, and any manual copy made for a move or drill.
+   - **Remove DNS:** delete the DNS A/AAAA records before releasing the IP address (or remove the host from Tailscale) and remove the host from your hosts file.
+   - **Confirm nothing is left:** the provider console shows no server, volume, snapshot, or image for the client; the Litestream bucket has nothing under its path; the host is gone from your hosts file and `fleet-health.sh`; no copy of a `kin-<date>` folder is on your own machine.
 
 ## 7. Something is wrong
 

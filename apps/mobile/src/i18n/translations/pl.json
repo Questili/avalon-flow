@@ -9457,7 +9457,7 @@
   "c78f941fb7ddf58d": "Osoba zarządzająca Avalon Flow Twojego zespołu odebrała Ci dostęp lub wylogowała ten telefon. Poproś ją o nowy link z zaproszeniem. Po otwarciu linku odzyskasz dostęp do czatów i zadań.",
   "a99a18b3c434a921": "Osoba zarządzająca Avalon Flow Twojego zespołu odebrała Ci dostęp lub wylogowała tę przeglądarkę. Poproś ją o nowy link z zaproszeniem. Po otwarciu linku odzyskasz dostęp do czatów i zadań.",
   "7b7b7987fa461b91": "Limity są wyłączone na komputerze Avalon Flow.",
-  "71ee2239a2ea8eb0": "Włącz je w pliku ustawień tego komputera.",
+  "b679486bad73767b": "Aby je włączyć, poproś osobę, która skonfigurowała komputer Avalon Flow.",
   "67d60b5a28d6623a": "Nowa lista",
   "bd00c756e373fda6": "Śledź wszystko, co ma nazwę i kilka szczegółów. Lista pojawi się tutaj w sekcji Listy, a agenci mogą do niej dodawać.",
   "bb3fb21e1082762a": "Utwórz listę",
@@ -9531,7 +9531,6 @@
   "fd8c46477b95644c": "Replies to mail we sent",
   "7735d0f379314109": "Mail that names one of our invoices or quotes",
   "a55cfee327f0a57e": "Mail from a known contact",
-  "b937355fc3666915": "Mail from a sender whose bill was filed before",
   "2a507ebca43260cd": "Automated notices",
   "3f337917c434eb9b": "Automated mail with a file",
   "994146b33c6b245f": "Newsletters and other automated mail",
@@ -9723,6 +9722,7 @@
   "401c73a6f27db756": "Nie udało się wczytać, jak idą deale",
   "27b90497293caf28": "Nie udało się wczytać tego, co słyszymy",
   "feb78818de3e0a2c": "Dla tego wyboru nie ma deali do policzenia. Wyczyść go, aby zobaczyć deale wszystkich.",
+  "bd1e86ae1481587b": "Śledź osoby, które chcesz pozyskać, i deale, nad którymi pracujesz.",
   "c3f3e8be67d68cf9": "Spróbuj ponownie",
   "3f26df4c4183171b": "Ponawianie…",
   "c2ad0a7fa1f605a6": [
@@ -17419,5 +17419,33 @@
   "f5162206cf49628e": "Eksport jest za duży na jeden plik. Poproś administratora serwera o kopię zapasową.",
   "8244f511b0fb6130": "Jeden plik zip z klientami, kontaktami, projektami, listami, dokumentami i plikami, Twoim zespołem i czatami, które możesz czytać.",
   "eec88ac1d53a06af": "To nie jest pełna kopia zapasowa: import przywraca klientów, kontakty, projekty i wpisy. Klucze, logowania i dane bankowe nigdy nie wychodzą.",
-  "631ee75d005b9f39": [["names"], " – zalogowano"]
+  "631ee75d005b9f39": [["names"], " – zalogowano"],
+  "9ae4000ba3327b70": "Tylko kwoty udostępnione zespołowi.",
+  "4e915f07f7dc803c": [
+    "Tylko kwoty udostępnione zespołowi i pieniądze przypisane do ",
+    ["projects"],
+    "."
+  ],
+  "1123b8fd42e6a61f": ["Tylko pieniądze przypisane do ", ["projects"], "."],
+  "0eea9719fe9b2c5f": "Nic ci nie udostępniono",
+  "2a148ee9e40bf4c6": "Właściciel lub współwłaściciel udostępnia zespołowi faktury, płatności i wydatki. Nic jeszcze nie udostępniono.",
+  "8df3ec986228741b": [
+    "Właściciel lub współwłaściciel udostępnia zespołowi kwoty, a pieniądze przypisane do ",
+    ["projects"],
+    " pojawiają się tutaj. Na razie ich nie ma."
+  ],
+  "fbe236c89d9bafd3": [
+    "Pieniądze przypisane do ",
+    ["projects"],
+    " pojawiają się tutaj. Na razie ich nie ma."
+  ],
+  "0ad9235df250bfc5": "Utworzono przez przepływ pracy",
+  "01668d2f3d2961e4": ["Utworzono przez przepływ pracy ", ["name"]],
+  "fd11d2b11236decf": "Uzyskaj pomoc",
+  "11069e5870f8cc3e": "Skopiuj szczegóły i dodaj je do swojej wiadomości.",
+  "189f361bd61303aa": "Skopiuj szczegóły i wyślij je osobie, która skonfigurowała Avalon Flow w Twojej firmie.",
+  "2a25d4c2e2692f29": "Otwórz stronę pomocy",
+  "2964c187d48cd6e9": "Nie udało się skopiować szczegółów. Pozwól tej aplikacji korzystać ze schowka, a potem skopiuj je jeszcze raz.",
+  "236089fd38075728": "Ta reguła nie może działać",
+  "c36edd4ab93edc3a": "Edytuj tę regułę, aby wybrać inny warunek, lub ją usuń."
 }

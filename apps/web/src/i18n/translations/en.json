@@ -4034,7 +4034,7 @@
   "c78f941fb7ddf58d": "Whoever runs your team's Avalon Flow removed your access or signed this phone out. Ask them for a new join link: opening it brings you back with your chats and tasks.",
   "a99a18b3c434a921": "Whoever runs your team's Avalon Flow removed your access or signed this browser out. Ask them for a new join link: opening it brings you back with your chats and tasks.",
   "7b7b7987fa461b91": "Limits are switched off on Avalon Flow's computer.",
-  "71ee2239a2ea8eb0": "Turn them on in that computer's settings file.",
+  "b679486bad73767b": "To turn them on, ask whoever set up Avalon Flow's computer.",
   "67d60b5a28d6623a": "New list",
   "bd00c756e373fda6": "Keep track of anything with a name and a few details. It shows here under Lists, and agents can add to it.",
   "bb3fb21e1082762a": "Create list",
@@ -4108,7 +4108,6 @@
   "fd8c46477b95644c": "Replies to mail we sent",
   "7735d0f379314109": "Mail that names one of our invoices or quotes",
   "a55cfee327f0a57e": "Mail from a known contact",
-  "b937355fc3666915": "Mail from a sender whose bill was filed before",
   "2a507ebca43260cd": "Automated notices",
   "3f337917c434eb9b": "Automated mail with a file",
   "994146b33c6b245f": "Newsletters and other automated mail",
@@ -4307,6 +4306,7 @@
   "401c73a6f27db756": "Couldn't load how deals are going",
   "27b90497293caf28": "Couldn't load what we hear",
   "feb78818de3e0a2c": "No deals to count for this choice. Clear it to see everyone's.",
+  "bd1e86ae1481587b": "Track the people you hope to win and the deals you're working on.",
   "c3f3e8be67d68cf9": "Try again",
   "3f26df4c4183171b": "Trying again…",
   "c2ad0a7fa1f605a6": [
@@ -10461,7 +10461,7 @@
   "6695b76e97426e7a": "This will move the thread out of your pinned section.",
   "d87195520fdeccd9": "Delete thread \"this thread\"?",
   "5291116150ebdb1c": ["Your access to ", ["company"], " has ended"],
-  "de0b308528c96ecf": "Pair with a token instead",
+  "17a88c37a88ca65e": "Sign in with a code instead",
   "e56184b482c4f5d6": "Paste your team's join link into Host and leave the pairing code blank.",
   "64f451eb72c76433": "Details & activity",
   "7ce86e97992f0ffe": "The logo didn't upload. Choose it again.",
@@ -25153,5 +25153,30 @@
   "aecb583b34e7429b": "AI accounts",
   "3e599802901a5965": "Nothing to sign in to yet",
   "d8da4e798b2c2f75": ["Ask whoever runs ", ["environment"], " to set up an AI account there."],
-  "5682adc26bd4d0fc": ["Not ready on ", ["environment"], " yet. Ask whoever runs it to set it up."]
+  "5682adc26bd4d0fc": ["Not ready on ", ["environment"], " yet. Ask whoever runs it to set it up."],
+  "9ae4000ba3327b70": "Only figures shared with the team.",
+  "4e915f07f7dc803c": [
+    "Only figures shared with the team, and money filed under ",
+    ["projects"],
+    "."
+  ],
+  "1123b8fd42e6a61f": ["Only money filed under ", ["projects"], "."],
+  "0eea9719fe9b2c5f": "Nothing shared with you",
+  "2a148ee9e40bf4c6": "The owner or a co-owner shares invoices, payments and expenses with the team. None are shared yet.",
+  "8df3ec986228741b": [
+    "The owner or a co-owner shares figures with the team, and money filed under ",
+    ["projects"],
+    " shows here. There is none yet."
+  ],
+  "fbe236c89d9bafd3": ["Money filed under ", ["projects"], " shows here. There is none yet."],
+  "0ad9235df250bfc5": "Made by a workflow",
+  "01668d2f3d2961e4": ["Made by the workflow ", ["name"]],
+  "fd11d2b11236decf": "Get help",
+  "11069e5870f8cc3e": "Copy details and add them to your message.",
+  "189f361bd61303aa": "Copy details and send them to whoever set up Avalon Flow for your company.",
+  "2a25d4c2e2692f29": "Open help page",
+  "2a1bb6d6e945a5e9": "Copy details",
+  "2964c187d48cd6e9": "Couldn't copy the details. Let this app use the clipboard, then copy them again.",
+  "236089fd38075728": "This rule can't run",
+  "c36edd4ab93edc3a": "Edit this rule to choose another condition, or remove it."
 }

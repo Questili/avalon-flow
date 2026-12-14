@@ -135,10 +135,10 @@ export const deepScenes: ReadonlyArray<BrandScene> = [
     },
     witness: { target: "text:Ambermill demo device", scroll: true },
   }),
-  settings("providers", "Providers and models", providerFixtureLabel("managed")),
+  settings("providers", "AI accounts", providerFixtureLabel("managed")),
   settings(
     "provider-disabled",
-    "Providers and models",
+    "AI accounts",
     "This provider is installed but disabled for new sessions in T3 Code.",
     {
       probe: true,
@@ -155,7 +155,7 @@ export const deepScenes: ReadonlyArray<BrandScene> = [
     setup: providerConfig("welcome"),
     witness: { target: "role:dialog:Your ChatGPT plan is connected" },
   },
-  settings("provider-multiple-accounts", "Providers and models", "More info", {
+  settings("provider-multiple-accounts", "AI accounts", "More info", {
     setup: providerConfig("multiple"),
     async act(page) {
       await button(page, "Add provider").click();
@@ -167,7 +167,7 @@ export const deepScenes: ReadonlyArray<BrandScene> = [
     },
     witness: { target: "link:More info", scroll: true },
   }),
-  settings("provider-managed", "Providers and models", "Selected by T3 Code.", {
+  settings("provider-managed", "AI accounts", "Selected by T3 Code.", {
     setup: providerConfig("managed"),
     async act(page) {
       if (await text(page, "Selected by T3 Code.").isVisible())
@@ -192,7 +192,7 @@ export const deepScenes: ReadonlyArray<BrandScene> = [
       return ["The branded web Legal section shows licenses, not the phone's privacy/terms links."];
     },
   }),
-  settings("keybinding-condition", "Keybindings", "Unknown condition: ambermillCondition", {
+  settings("keybinding-condition", "Keyboard shortcuts", "Unknown condition: ambermillCondition", {
     async act(page) {
       await button(page, "Edit when clause for Usage: Toggle").click();
       const expression = page.getByRole("textbox", { name: "When expression" });

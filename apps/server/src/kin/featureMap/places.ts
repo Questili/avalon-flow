@@ -449,7 +449,7 @@ export const KIN_PLACES = [
       "lead": "none",
       "member": "none"
     },
-    "note": "The Social agent drafts from last week's numbers; one card per group, nothing scheduled before Confirm, Undo until it goes out, and a client's week needs the client's OK.",
+    "note": "The Social agent drafts from last week's numbers; one card per group, nothing scheduled before Confirm, Undo until it goes out; on a client's week the owner's Confirm is the one approval, and Make a preview gives a PDF to send the client.",
     "form": false
   },
   {
@@ -2215,7 +2215,7 @@ export const KIN_PLACES = [
       "lead": "none",
       "member": "none"
     },
-    "note": "Off until turned on per device. The web opens it from a corner marker, the palette, its shortcut and a hint beside a reply; the phone from Settings and a reply's or message's long-press sheet.",
+    "note": "Off until turned on per device. The web opens it from a corner marker, the palette, its shortcut and a hint beside a reply; the phone from Settings and a reply's or message's long-press sheet. On the web it also lists Keyboard shortcuts, Environments and All app settings under This computer.",
     "form": false
   },
   {

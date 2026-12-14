@@ -137,6 +137,7 @@ unset KIN_UPDATES_PRIVATE_KEY
 certificate_path=$KIN_UPDATES_CODE_SIGNING_CERT
 
 export APP_VARIANT=production
+export EXPO_PUBLIC_KIN_BUILD_COMMIT=$commit
 export KIN_UPDATES_CHANNEL=${KIN_UPDATES_CHANNEL:-production}
 message=$(git show -s --format='%h %s' "$commit")
 

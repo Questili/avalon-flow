@@ -14,7 +14,9 @@ import {
 import { describe, expect, it } from "vite-plus/test";
 
 import {
+  kinListMissing,
   KIN_LIST_DEFAULT_FILTER,
+  KIN_LISTS,
   kinFieldText,
   kinListColumns,
   kinListOffersClients,
@@ -53,6 +55,7 @@ import {
   kinTotalsText,
   type KinListContext,
   type KinListFieldView,
+  kinListStateLabel,
 } from "./kinLists.ts";
 import { kinListEntryControls } from "./kinListEntryControls.ts";
 import { formatKinChartValue } from "./kinChart.ts";
@@ -1352,5 +1355,35 @@ describe("payment receipt entry fields", () => {
         null,
       ),
     ).toBeNull();
+  });
+});
+
+describe("kinListMissing", () => {
+  it("tells a lead without Money a list isn't theirs, and anyone with Money that it's gone", () => {
+    const gone = { title: KIN_LISTS.listGone, detail: KIN_LISTS.goneDetail };
+    // A lead's lists leave Money's out: an invoices link is refused as a member hears it.
+    expect(kinListMissing({ access: "member", places: { money: false } })).toBe(
+      KIN_LISTS.onlyOwner,
+    );
+    expect(kinListMissing({ access: "member", places: { money: true } })).toEqual(gone);
+    for (const access of ["owner", "co_owner"] as const)
+      expect(kinListMissing({ access, places: { money: false } })).toEqual(gone);
+    // Before the host says who this is, a missing list reads as gone, as before.
+    expect(kinListMissing(null)).toEqual(gone);
+    expect(kinListMissing({ access: "member" })).toEqual(gone);
+  });
+});
+
+describe("kinListStateLabel", () => {
+  it("says what Tasks says on the Work list and keeps a list's own names", () => {
+    const work = { list: "work", stateLabels: {} };
+    expect(
+      ["open", "doing", "waiting", "done"].map((state) => kinListStateLabel(work, state as "open")),
+    ).toEqual(["Not started", "In progress", "Waiting", "Done"]);
+    expect(kinListStateLabel({ list: "inspections", stateLabels: {} }, "open")).toBe("Open");
+    expect(kinListStateLabel(null, "doing")).toBe("In progress");
+    expect(kinListStateLabel({ list: "work", stateLabels: { open: "Queued" } }, "open")).toBe(
+      "Queued",
+    );
   });
 });

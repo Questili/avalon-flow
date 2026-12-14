@@ -1,5 +1,6 @@
 // oxlint-disable effecttsgo/global-date -- Pure view helpers format host ISO times for React render, outside an Effect runtime.
 import {
+  KIN_TASK_STATE_WORDS,
   EnvironmentAuthorizationError,
   KinAgentId,
   KinChatError,
@@ -123,8 +124,8 @@ const KIN_CLIENTS_OFF = {
   detail: "The owner or a co-owner decides who sees Clients.",
 };
 
-/** The refusal on a work page, naming that page. */
-export const kinWorkOnlyOwner = (place: KinWorkPageName) => {
+/** The refusal on a work page, naming that page. Money's is `KIN_MONEY.onlyOwner`. */
+export const kinWorkOnlyOwner = (place: Exclude<KinWorkPageName, "money">) => {
   if (place === "clients") return KIN_CLIENTS_OFF;
   const { name, plural } = PLACE_NOUN[place];
   return {
@@ -729,14 +730,6 @@ export function kinWorkScreenState(input: {
 
 // Rows
 
-const STATE_LABEL: Record<KinRecordState, string> = {
-  open: "Not started",
-  doing: "In progress",
-  waiting: "Waiting",
-  done: "Done",
-  dropped: "Dropped",
-};
-
 // A calendar day is held as that day's UTC midnight and written in UTC, so no device zone moves it.
 const dayFormat = kinWhenFormat("day", { zone: "UTC" });
 const dayYearFormat = kinWhenFormat("dateYear", { zone: "UTC" });
@@ -811,7 +804,7 @@ export const kinWorkStatusText = (
     ? mFallback(msg("Recorded by mistake"))
     : record.state === "waiting" && record.waitingOn !== null && names !== null
       ? `Waiting on ${kinWorkName(record.waitingOn, names, "you")}`
-      : STATE_LABEL[record.state];
+      : KIN_TASK_STATE_WORDS[record.state];
 const statusText = (record: KinRecord, names: KinWorkNames): string =>
   kinWorkStatusText(record, names);
 
@@ -1277,6 +1270,8 @@ export interface KinWorkItemView {
   readonly handBackTo: string | null;
   /** Things worth a line of their own: unconfirmed, private, owed by the other side. */
   readonly remarks: ReadonlyArray<string>;
+  /** Workflow that created this task, with the Space to open when the reader may open it. */
+  readonly workflow: { readonly label: string; readonly space: string | null } | null;
   readonly notes: string | null;
   readonly links: ReadonlyArray<KinWorkLinkView>;
   readonly history: ReadonlyArray<KinWorkHistoryLine>;
@@ -1994,6 +1989,16 @@ export function kinWorkItemView(
         ? null
         : `${item.afterReading.made ? "Made" : "Changed"} after reading: ${item.afterReading.source}`,
     ].filter((part) => part !== null),
+    workflow:
+      item.workflow === undefined
+        ? null
+        : {
+            label:
+              item.workflow.name === undefined
+                ? m(msg("Made by a workflow"))
+                : m(msg`Made by the workflow ${{ name: item.workflow.name }}`),
+            space: item.workflow.space ?? null,
+          },
     notes: notes === "" ? null : notes,
     links: [...links.values()],
     history: item.changes.map((change) => ({

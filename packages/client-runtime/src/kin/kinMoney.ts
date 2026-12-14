@@ -83,9 +83,11 @@ export const KIN_MONEY = {
   /** Before the first agent exists, the way in is making one. */
   createChief: "Create Chief of staff",
   askMessage: "Start tracking our expenses and invoices.",
+  /** Every way Money is refused a teammate says this, whichever read is refused first. */
   onlyOwner: {
-    title: "Money isn't open to you",
-    detail: "The owner and co-owners keep Money. Ask one of them if you need something from it.",
+    title: "Money isn't on for you",
+    detail:
+      "The owner and co-owners keep Money and decide who sees it. Ask one of them if you need something from it.",
   },
   /** A company made new records no money until its country is chosen (`countryNeeded`). */
   countryFirst: {

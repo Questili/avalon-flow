@@ -128,7 +128,17 @@ export const KIN_SPACE_COPY = {
   figuresFailed: msg("Couldn't load how deals are going"),
   concernsFailed: msg("Couldn't load what we hear"),
   narrowedNothing: msg("No deals to count for this choice. Clear it to see everyone's."),
+  prospectsStart: msg("Track the people you hope to win and the deals you're working on."),
 } as const;
+
+/**
+ * What an empty list says in place of Nothing here: Prospects' pipeline, while nothing narrows
+ * it, says what the space is for, so a new company knows what to add first.
+ */
+export const kinSpaceEmptyLine = (space: string, block: string, narrowed: boolean) =>
+  space === "prospects" && block === "pipeline" && !narrowed
+    ? KIN_SPACE_COPY.prospectsStart
+    : KIN_SPACE_COPY.nothing;
 
 /**
  * Whether prospects have a home of their own for this viewer: their Prospects space is in their

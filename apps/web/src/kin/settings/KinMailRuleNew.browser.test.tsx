@@ -410,4 +410,44 @@ describe("KinMailRuleEdit: a rule's Edit", () => {
     await expect.element(page.getByText("Ledger: File the bill.")).toBeVisible();
     await expect.element(page.getByRole("button", { name: "Edit" })).not.toBeInTheDocument();
   });
+
+  it("omits known_biller from the picker and marks an existing stored rule as unable to run", async () => {
+    setup();
+    const retiredRule = {
+      ...rule,
+      ruleId: "rule_retired",
+      match: { from: [], subjectHas: [], withFile: null, classes: ["known_biller"] },
+    } as unknown as KinMailRule;
+    host.rules = [retiredRule];
+    await using _view = await render(
+      <AppAtomRegistryProvider>
+        <KinMailRulesBlock {...target} connectionId="conn_mail" onOpen={() => {}} />
+      </AppAtomRegistryProvider>,
+    );
+    await expect.element(page.getByText("This rule can't run")).toBeVisible();
+    await expect
+      .element(page.getByText("Edit this rule to choose another condition, or remove it."))
+      .toBeVisible();
+
+    await page.getByRole("button", { name: "New rule" }).click();
+    await expect.element(page.getByText("Mail from a known contact")).toBeVisible();
+    await expect
+      .element(page.getByText("Mail from a sender whose bill was filed before"))
+      .not.toBeInTheDocument();
+    await page.getByRole("button", { name: "Cancel" }).click();
+
+    await page.getByRole("button", { name: "Edit" }).click();
+    await expect
+      .element(page.getByText("Mail from a sender whose bill was filed before"))
+      .not.toBeInTheDocument();
+    await page.getByRole("button", { name: "Save" }).click();
+    expect(host.updated).toEqual([
+      {
+        orgId: "org_1",
+        ruleId: "rule_retired",
+        match: { from: [], subjectHas: [], withFile: null, classes: null },
+        what: "File the bill.",
+      },
+    ]);
+  });
 });

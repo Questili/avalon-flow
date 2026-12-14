@@ -93,6 +93,7 @@ const hidden = /(?![\t\n\r])[\p{Cc}\p{Cf}\p{Default_Ignorable_Code_Point}]/u;
 export const hasHiddenCharacters = (text: string) => hidden.test(text);
 
 export const mailRuleMatchProblem = (match: MailRuleFilters) => {
+  if (match.classes?.includes("known_biller") === true) return "retired_class" as const;
   const raw = [
     ...match.from.map((sender) => ("address" in sender ? sender.address : sender.domain)),
     ...match.subjectHas,

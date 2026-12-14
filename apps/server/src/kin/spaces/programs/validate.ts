@@ -414,13 +414,32 @@ function parseActionWith(
     (obj) => {
       switch (action) {
         case "createTask": {
-          checkAllowedKeys(obj, ["title", "notes"], "createTask details");
+          if (Object.hasOwn(obj, "owner"))
+            fail(
+              "Use assignee with a teammate’s name to give the task to them; without it, the task goes to the workflow’s maker.",
+            );
+          checkAllowedKeys(obj, ["title", "notes", "assignee"], "createTask details");
           if (!Object.hasOwn(obj, "title")) fail("createTask requires a title.");
           const title = parseNonEmptyTextTerm(ctx, obj.title, "Task title");
-          if (Object.hasOwn(obj, "notes")) {
-            return { title, notes: parseOptionalTextTerm(ctx, obj.notes, "Task notes") };
+          const notes = Object.hasOwn(obj, "notes")
+            ? parseOptionalTextTerm(ctx, obj.notes, "Task notes")
+            : undefined;
+          const assignee = obj.assignee;
+          if (assignee !== undefined) {
+            if (typeof assignee !== "string" || !assignee.trim() || assignee.length > 80)
+              fail("assignee takes one teammate’s name.");
+            // The record that started the run may be one the assignee can't see.
+            if (typeof title !== "string" || (notes !== undefined && typeof notes !== "string"))
+              fail(
+                "A task for someone else takes a plain title and notes, so it passes on nothing from the record.",
+              );
+            chargeChars(ctx, assignee.length);
           }
-          return { title };
+          return {
+            title,
+            ...(notes !== undefined ? { notes } : {}),
+            ...(typeof assignee === "string" ? { assignee: assignee.trim() } : {}),
+          };
         }
         case "createEntry": {
           if (!Object.hasOwn(obj, "list")) fail("createEntry requires a list.");
@@ -503,6 +522,11 @@ function parseStep(ctx: Context, input: unknown, stepDepth: number, forEachDepth
       if (!isAction(obj.action)) fail("Unsupported action.");
       if (!Object.hasOwn(obj, "with")) fail("Action step requires details in with.");
       const withArgs = parseActionWith(ctx, obj.action, obj.with);
+      // A saved task key lets a later step retitle it from the record.
+      if (Object.hasOwn(obj, "saveAs") && withArgs.assignee !== undefined)
+        fail(
+          "A task for a teammate takes plain words: they may not see the record that started it. Leave out saveAs.",
+        );
       if (Object.hasOwn(obj, "saveAs")) {
         return {
           action: obj.action,
@@ -681,7 +705,7 @@ function parseStart(ctx: Context, input: unknown): Start {
         fail(
           obj.when === "date"
             ? "Choose shared tasks, projects or a team list for the date."
-            : "Choose shared tasks, projects or a team list for the button.",
+            : "Record buttons work on shared tasks (work), projects and team lists (list:<id>), not Clients, Deals or Invoices. Workflows can’t send email outside the company.",
         );
       chargeChars(ctx, list.length);
       if (obj.when === "date") {

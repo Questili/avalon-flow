@@ -12,6 +12,7 @@ const { MAILBOX, RULE, state } = vi.hoisted(() => ({
     limitsOn: true,
     viewer: "owner" as "owner" | "co_owner",
     paused: false,
+    classes: null as ReadonlyArray<string> | null,
     leads: [{ agentId: "agt_finance", name: "Finance" }] as Array<Record<string, unknown>>,
     resumed: [] as Array<string>,
     asked: [] as Array<string>,
@@ -30,7 +31,7 @@ const rule = (): KinMailRule =>
       from: [{ domain: "junipercold.example" }],
       subjectHas: ["invoice"],
       withFile: true,
-      classes: null,
+      classes: state.classes,
     },
     wordingChanged: false,
     what: "File the bill and tell me the amount.",
@@ -199,7 +200,7 @@ vi.mock("../components/KinWorkPieces", () => ({
 import { KinMailRuleScreen } from "./KinMailRules";
 
 const OFF = "Limits are switched off on Avalon Flow's computer.";
-const WHERE = "Turn them on in that computer's settings file.";
+const WHERE = "To turn them on, ask whoever set up Avalon Flow's computer.";
 const RUN_NOW_ON = "Runs it once on the newest mail it matches, even past its monthly limit.";
 const RUN_NOW_OFF = "Runs it once on the newest mail it matches.";
 
@@ -218,6 +219,7 @@ async function render(
   state.limitsOn = limitsOn;
   state.viewer = viewer;
   state.paused = paused;
+  state.classes = null;
   state.leads = leads;
   state.resumed = [];
   state.asked = [];
@@ -296,5 +298,22 @@ describe("a mail rule's page on the phone", () => {
     await tap(container, "Resume");
     expect(state.asked).toEqual([]);
     expect(state.resumed).toEqual(["agt_ops"]);
+  });
+
+  it("marks a stored rule with known_biller as unable to run while keeping Remove", async () => {
+    state.classes = ["known_biller"];
+    (globalThis as { IS_REACT_ACT_ENVIRONMENT?: boolean }).IS_REACT_ACT_ENVIRONMENT = true;
+    const container = document.createElement("div");
+    const root = createRoot(container);
+    await act(async () =>
+      root.render(<KinMailRuleScreen route={{ params: { ruleId: RULE } } as never} />),
+    );
+    unmount = () => act(async () => root.unmount());
+    expect(seen(container)).toContain("This rule can't run");
+    expect(seen(container)).toContain("Edit this rule to choose another condition, or remove it.");
+    expect(buttons(container)).toContain("Remove");
+    expect(buttons(container)).not.toContain("Run now");
+    expect(buttons(container)).not.toContain("Preview");
+    expect(buttons(container)).not.toContain("Pause");
   });
 });
