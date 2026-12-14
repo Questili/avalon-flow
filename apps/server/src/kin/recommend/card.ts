@@ -16,8 +16,9 @@ import { KinBudget } from "../lead/KinBudget.ts";
 import * as LeadProvision from "../lead/KinLeadProvision.ts";
 import { isOrgPaused } from "../lead/orgState.ts";
 import { isOwnerLevelSql } from "../people/KinAccess.ts";
+import { armEnding } from "../work/statements/endingReplay.ts";
 import * as BankSenders from "../work/statements/bankSenders.ts";
-import type { RecommendPlan } from "../widgets/cardPlans.ts";
+import { RecommendChange as Change, type RecommendPlan } from "../widgets/cardPlans.ts";
 import { onlyOwner, ruleContext, storedRows } from "./ledger.ts";
 import { accountList } from "./bankSenderCopy.ts";
 import { type RecommendChange, agentNow, connectionNow, limitNow, ruleFor } from "./rules.ts";
@@ -32,6 +33,8 @@ const labelled = (label: string, fallback: string) =>
 /** The verb on Do it, from the stored names. */
 const doLabel = (change: RecommendChange) => {
   switch (change.kind) {
+    case "bank_ending":
+      return "Yes";
     case "bank_sender":
       return labelled(`Yes, it's ${change.bankName}`, "Yes");
     case "lead_access":
@@ -62,6 +65,8 @@ export const RAN_OUT = {
 
 const doLine = (change: RecommendChange) => {
   switch (change.kind) {
+    case "bank_ending":
+      return `Count alerts for ••${change.ending}`;
     case "bank_sender":
       return `Count alerts about accounts ending ${change.accounts.join(", ")}`;
     case "lead_access":
@@ -78,11 +83,14 @@ const doLine = (change: RecommendChange) => {
 /** The card's button and the line under it, for each answer: written by Kin. */
 export const recommendShown = (plan: Pick<RecommendPlan, "answer" | "change">) =>
   plan.answer === "not_now"
-    ? plan.change.kind === "bank_sender"
-      ? { label: "No", line: "Don't count alerts from this address" }
-      : { label: NOT_NOW, line: "Leave it as it is" }
+    ? plan.change.kind === "bank_ending"
+      ? { label: "No", line: `Ignore alerts for ••${plan.change.ending}` }
+      : plan.change.kind === "bank_sender"
+        ? { label: "No", line: "Don't count alerts from this address" }
+        : { label: NOT_NOW, line: "Leave it as it is" }
     : { label: doLabel(plan.change), line: doLine(plan.change) };
 
+const sameChange = Schema.toEquivalence(Change);
 const isChatError = Schema.is(KinChatError);
 const unavailable = () =>
   new KinChatError({ reason: "unavailable", message: "Avalon Flow is unavailable." });
@@ -98,6 +106,8 @@ const subjectMoved = Effect.fn("KinRecommendCard.subjectMoved")(function* (
   const sql = yield* SqlClient.SqlClient;
   const renamed = "the names on this card have changed since Avalon Flow drew it";
   switch (change.kind) {
+    case "bank_ending":
+      return null;
     case "bank_sender": {
       const sender = (yield* BankSenders.list(orgId)).find((one) => one.address === change.address);
       return sender?.state === "candidate" && sender.bankName === change.bankName
@@ -162,6 +172,8 @@ const stillHolds = Effect.fn("KinRecommendCard.stillHolds")(function* (
   );
   if (verdict === undefined) return "it changed";
   if (verdict._tag === "silent") return verdict.reason;
+  if (plan.change.kind === "bank_ending" && !sameChange(verdict.candidate.change, plan.change))
+    return "the bank, mailbox or account endings changed";
   if (plan.change.kind === "bank_sender") {
     const current = verdict.candidate.change;
     if (
@@ -179,7 +191,7 @@ const stillHolds = Effect.fn("KinRecommendCard.stillHolds")(function* (
 const make = Effect.fn("KinRecommendCard.make")(function* (
   orgId: KinOrgId,
   personId: KinPersonId,
-  change: Exclude<RecommendChange, { readonly kind: "bank_sender" }>,
+  change: Exclude<RecommendChange, { readonly kind: "bank_sender" | "bank_ending" }>,
 ) {
   const people = [{ _tag: "person" as const, orgId, personId }];
   switch (change.kind) {
@@ -255,10 +267,30 @@ export const runRecommend = Effect.fn("KinRecommendCard.run")(function* (
   });
   const reason =
     (yield* subjectMoved(orgId, plan.change)) ??
-    (plan.answer === "do" ? yield* stillHolds(orgId, tap.personId, now, plan) : null);
+    (plan.answer === "do" || plan.change.kind === "bank_ending"
+      ? yield* stillHolds(orgId, tap.personId, now, plan)
+      : null);
   if (reason !== null) {
     yield* settle("stale", null);
     return { title: "Nothing changed", text: `Nothing changed: ${reason}.` };
+  }
+  if (plan.change.kind === "bank_ending") {
+    const { address, bankName, accounts, ending } = plan.change;
+    if (plan.answer === "not_now") {
+      yield* settle("declined", null);
+      return {
+        title: "No",
+        text: `Alerts for ••${ending} stay off. You can change this in Settings under Bank alert addresses.`,
+      };
+    }
+    const pending = yield* armEnding(orgId, plan.recId, address, bankName, ending, now);
+    yield* BankSenders.add(orgId, tap.personId, {
+      address,
+      bankName,
+      accounts: [...accounts, ending],
+    });
+    yield* settle("done", null);
+    return { title: `Counting alerts for ••${ending}`, text: `${pending} not read yet.` };
   }
   if (plan.change.kind === "bank_sender") {
     const { address, accounts } = plan.change;

@@ -45,8 +45,12 @@ import { newCompanyProfileJson } from "../work/companyProfile.ts";
 import { MAIL_TOOL, type MailMessage } from "../connections/MailProvider.ts";
 import { takeAlertMail } from "../work/statements/alertMail.ts";
 import * as BankSenders from "../work/statements/bankSenders.ts";
-import { BankAlertReader } from "../work/statements/BankAlertReader.ts";
-import { fixtureBankAlertReader } from "../work/statements/bankAlerts.testkit.ts";
+import * as OwnerDocs from "../work/ownerDocs.ts";
+import { BankAlertReader, unavailableReader } from "../work/statements/BankAlertReader.ts";
+import {
+  fixtureBankAlertReader,
+  seedFixtureAlertMailbox,
+} from "../work/statements/bankAlerts.testkit.ts";
 import { KinConnections } from "../connections/ConnectionsService.ts";
 import { KinBudget } from "../lead/KinBudget.ts";
 import * as LeadProvision from "../lead/KinLeadProvision.ts";
@@ -1592,9 +1596,7 @@ it.effect.each([
             : []),
           `If you say yes, each alert from this address ${variant.gives} becomes a Bank transaction, marked Unexplained, and the ${copies === 3 ? "3 mails already here are" : "1 mail already here is"} added. Nothing is marked paid without you.`,
           ...("multiple" in variant
-            ? [
-                "Avalon Flow won't count alerts about accounts ending 7310 unless you add that account in Settings.",
-              ]
+            ? ["Avalon Flow will ask in chat before counting alerts for ••7310."]
             : []),
           "Say yes only if you know Harbor Bank sends alerts from exactly this address. Anyone can set up an address that looks like a bank's.",
         ].join(" "),
@@ -2381,6 +2383,248 @@ it.effect(
         assert.deepStrictEqual(
           yield* ctx.sql`SELECT message_id, state FROM kin_bill_mail WHERE org_id = ${ctx.orgId}`,
           [{ message_id: "current", state: "waiting" }],
+        );
+      }),
+    ),
+);
+
+const endingMail = Effect.fn("RecommendTest.endingMail")(function* (ctx: Ctx) {
+  yield* idle(ctx);
+  const { orgId, sql } = ctx;
+  yield* seedFixtureAlertMailbox(orgId, "accounts");
+  yield* sql`UPDATE kin_connections SET account_label = 'ops@tidewater.example'
+    WHERE org_id = ${orgId} AND connection_id = 'accounts'`;
+  for (const tool of [MAIL_TOOL.list, MAIL_TOOL.read])
+    yield* sql`INSERT INTO kin_connection_tools (org_id, connection_id, tool_name,
+      definition_json, pin_digest, mode, suggested_mode, open_world, first_seen_at)
+      VALUES (${orgId}, 'accounts', ${tool}, '{}', 'digest', 'read', 'read', 0, ${BANK_NOW})`;
+  for (const address of [harborAddress, siblingAddress])
+    yield* BankSenders.add(orgId, ctx.owner.personId, {
+      address,
+      bankName: "Harbor Bank",
+      accounts: ["4821"],
+    });
+  const messages: Array<MailMessage> = [];
+  const reads: Array<string> = [];
+  const pass = (newMail: ReadonlyArray<MailMessage>) =>
+    takeAlertMail({ readThread: () => Effect.succeed(messages) }, orgId, {
+      _tag: "mail",
+      connectionId: KinConnectionId.make("accounts"),
+      account: "ops@tidewater.example",
+      since: 0,
+      until: BANK_NOW,
+      cursor: null,
+      calendar: [],
+      mail: newMail.map((mail) => ({ ...mail, receivedBy: null })),
+    });
+  const withReader = Effect.provideService(BankAlertReader, {
+    read: (input) => {
+      reads.push(input.text);
+      return fixtureBankAlertReader.read(input);
+    },
+  });
+  const arrive = (ending: string, address = harborAddress, suffix = "") => {
+    const id = messages.length + 1;
+    const mail: MailMessage = {
+      threadId: "mixed",
+      from: address,
+      fromAddress: address,
+      to: [],
+      replyTo: [],
+      toLine: null,
+      ccLine: null,
+      deliveredTo: [],
+      date: DateTime.formatIso(DateTime.makeUnsafe(Date.parse(mailTime) + id * 1000)),
+      subject: "Alert",
+      preview: "",
+      unread: true,
+      messageId: `<${id}@harborbank.example>`,
+      references: null,
+      authResults: ["mx.google.com; dmarc=pass header.from=harborbank.example"],
+      body: {
+        text: `INR 1,250.00 has been credited to account **${ending} on 24-11-2026 ${suffix}. UTR No: INVENTED${id}.`,
+        attachments: [],
+      },
+    };
+    messages.push(mail);
+    return pass([mail]).pipe(withReader);
+  };
+  const offer = Effect.gen(function* () {
+    const posted = yield* tick(ctx);
+    assert.strictEqual(posted._tag, "posted");
+    if (posted._tag !== "posted") return yield* Effect.die("missing approval");
+    return posted;
+  });
+  const entries = sql`SELECT origin_key FROM kin_records WHERE org_id = ${orgId} AND register_id = 'bank_transactions'`;
+  return {
+    arrive,
+    offer,
+    replay: pass([]).pipe(withReader),
+    outage: pass([]).pipe(Effect.provideService(BankAlertReader, unavailableReader)),
+    reads,
+    entries,
+  };
+});
+
+it.effect("new bank ending: one private card per sender and ending, never a member surface", () =>
+  runBank(({ ctx }) =>
+    Effect.gen(function* () {
+      const { arrive, offer, reads, entries } = yield* endingMail(ctx);
+      yield* arrive("9671");
+      yield* arrive("9671");
+      const posted = yield* offer;
+      yield* tick(ctx);
+      const rows = yield* cards(ctx);
+      assert.lengthOf(rows, 1);
+      const card = rows[0]!;
+      assert.strictEqual(card.state.question, "Count alerts for ••9671 too?");
+      assert.deepStrictEqual(
+        card.state.options.map((o) => o.label),
+        ["Yes", "No"],
+      );
+      for (const part of [
+        "Harbor Bank",
+        harborAddress,
+        "ops@tidewater.example",
+        "2 messages",
+        "24 Nov",
+        "••4821",
+      ])
+        assert.include(card.state.detail, part);
+      assert.include(JSON.stringify(card.state), '"show":[{"type":"text","text":"Harbor Bank');
+      assert.strictEqual(card.silent, 1);
+      const { orgId, meera, sql } = ctx;
+      assert.isTrue(
+        yield* Effect.isFailure(
+          ctx.chats.history(meera, { chatId: ctx.chiefChat, beforeSeq: 99, limit: 20 }),
+        ),
+      );
+      assert.isEmpty(
+        (yield* ctx.chats.history(meera, { chatId: ctx.direct, beforeSeq: 99, limit: 20 })).widgets,
+      );
+      assert.isEmpty(
+        yield* sql`SELECT 1 FROM kin_waiting WHERE org_id = ${orgId} AND person_id = ${meera.personId} AND widget_id = ${posted.widgetId}`,
+      );
+      assert.isEmpty(
+        yield* sql`SELECT 1 FROM kin_push_sent WHERE org_id = ${orgId} AND person_id = ${meera.personId}`,
+      );
+      assert.isEmpty(
+        yield* sql`SELECT 1 FROM kin_space_shapes WHERE org_id = ${orgId} AND body_json LIKE '%9671%'`,
+      );
+      assert.isEmpty(
+        (yield* OwnerDocs.search([meera], { orgId, text: "9671", everything: true, closed: true }))
+          .hits,
+      );
+      assert.include(yield* memberTaps(ctx, posted.widgetId, "option-1"), {
+        reason: "not_allowed",
+      });
+      assert.isTrue(yield* Effect.isFailure(list(ctx, meera.personId)));
+      assert.lengthOf(yield* list(ctx, ctx.devId), 1);
+      assert.isEmpty(reads);
+      assert.isEmpty(yield* entries);
+    }),
+  ),
+);
+
+it.effect.each(["once", "concurrently", "after an outage"] as const)(
+  "new bank ending: Yes %s counts only the approved alerts once, reporting failed rechecks",
+  (mode) =>
+    runBank(({ ctx }) =>
+      Effect.gen(function* () {
+        const { arrive, offer, replay, outage, reads, entries } = yield* endingMail(ctx);
+        for (let i = 0; i < 3; i++) yield* arrive("9671");
+        yield* arrive("9671", harborAddress, "Transaction reversed.");
+        yield* arrive("9671", siblingAddress);
+        yield* arrive("7210");
+        assert.isEmpty(reads);
+        const { widgetId } = yield* offer;
+        const yes = tap(ctx, widgetId, "option-1");
+        if (mode === "concurrently") {
+          const attempts = yield* Effect.all(
+            [Effect.result(yes), Effect.result(tap(ctx, widgetId, "option-1", "phone"))],
+            { concurrency: "unbounded" },
+          );
+          assert.isTrue(attempts.some((one) => one._tag === "Success"));
+        } else yield* yes;
+        yield* yes;
+        assert.notProperty((yield* cards(ctx))[0]!.state, "answerWords");
+        if (mode === "after an outage") {
+          yield* outage;
+          assert.isEmpty(yield* entries);
+          assert.include((yield* outcomeOf(ctx))!.text, "4 not read yet");
+        }
+        yield* replay;
+        yield* replay;
+        assert.lengthOf(yield* entries, 3);
+        assert.lengthOf(reads, 4);
+        assert.deepStrictEqual(
+          (yield* BankSenders.sendersOf(ctx.orgId)).get(harborAddress)?.accounts,
+          ["4821", "9671"],
+        );
+        assert.deepStrictEqual(
+          yield* ctx.sql`SELECT sender_address AS address, account FROM kin_bank_alerts WHERE org_id = ${ctx.orgId} AND outcome = 'other_account' ORDER BY account`,
+          [
+            { address: harborAddress, account: "7210" },
+            { address: siblingAddress, account: "9671" },
+          ],
+        );
+        assert.include((yield* outcomeOf(ctx))!.text, "3 counted, 1 could not be read");
+      }),
+    ),
+);
+
+it.effect(
+  "new bank ending: No stays quiet across later arrivals and another ending, until Ask again",
+  () =>
+    runBank(({ ctx }) =>
+      Effect.gen(function* () {
+        const { arrive, offer, replay, reads, entries } = yield* endingMail(ctx);
+        yield* arrive("9671");
+        const first = yield* offer;
+        yield* tap(ctx, first.widgetId, "option-2");
+        yield* arrive("9671");
+        assert.include(yield* tick(ctx), { why: "nothing" });
+        yield* arrive("7210");
+        const second = yield* offer;
+        assert.strictEqual((yield* cards(ctx))[1]!.state.question, "Count alerts for ••7210 too?");
+        yield* tap(ctx, second.widgetId, "option-2");
+        yield* replay;
+        assert.isEmpty(reads);
+        assert.isEmpty(yield* entries);
+        assert.deepStrictEqual(
+          (yield* BankSenders.sendersOf(ctx.orgId)).get(harborAddress)?.accounts,
+          ["4821"],
+        );
+        yield* KinRecommend.askAgain(ctx.orgId, ctx.owner.personId, first.recId);
+        const again = yield* offer;
+        yield* tap(ctx, again.widgetId, "option-1");
+        yield* replay;
+        assert.lengthOf(yield* entries, 2);
+      }),
+    ),
+);
+
+it.effect.each(["bank", "mailbox", "accounts"] as const)(
+  "new bank ending: a changed %s invalidates Yes",
+  (change) =>
+    runBank(({ ctx }) =>
+      Effect.gen(function* () {
+        const { arrive, offer, replay, entries } = yield* endingMail(ctx);
+        yield* arrive("9671");
+        const { widgetId } = yield* offer;
+        if (change === "mailbox")
+          yield* ctx.sql`UPDATE kin_connections SET paused_at = 1 WHERE org_id = ${ctx.orgId}`;
+        else
+          yield* BankSenders.add(ctx.orgId, ctx.owner.personId, {
+            address: harborAddress,
+            bankName: change === "bank" ? "Different" : "Harbor Bank",
+            accounts: change === "accounts" ? ["1111"] : ["4821"],
+          });
+        yield* tap(ctx, widgetId, "option-1");
+        yield* replay;
+        assert.isEmpty(yield* entries);
+        assert.isFalse(
+          (yield* BankSenders.sendersOf(ctx.orgId)).get(harborAddress)!.accounts.includes("9671"),
         );
       }),
     ),

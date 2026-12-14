@@ -22,6 +22,8 @@ import {
   rowFields,
   rowTitle,
 } from "./bankList.ts";
+import { printedAccountEndings } from "./bankAlertGuard.ts";
+import { reportEnding } from "./endingReplay.ts";
 import { authenticationRejection, readApprovedAlert } from "./bankAlertMailReading.ts";
 import {
   companyAlertMailbox,
@@ -284,10 +286,16 @@ export const UNREAD_ALERT_MARKER = "parser:0000";
 const REMOVED_MARKER = "removed:pending";
 
 const retryableOnApproval = (sql: SqlClient.SqlClient, now: number) =>
-  sql`(outcome = 'held' OR (outcome = 'sender' AND reference = ${REMOVED_MARKER}))
+  sql`(outcome = 'held' OR (outcome = 'sender' AND reference = ${REMOVED_MARKER})
+    OR (outcome = 'other_account' AND EXISTS (SELECT 1 FROM kin_recommendations r
+      WHERE r.org_id = kin_bank_alerts.org_id AND r.rec_id = kin_bank_alerts.reference
+        AND r.rule = 'bank_ending' AND r.state = 'done'
+        AND r.subject = kin_bank_alerts.sender_address || ':' || kin_bank_alerts.account)))
     AND sent_at BETWEEN ${now - HELD_ALERT_WINDOW} AND ${now}
     AND EXISTS (SELECT 1 FROM kin_bank_senders s WHERE s.org_id = kin_bank_alerts.org_id
-      AND s.address = kin_bank_alerts.sender_address AND s.state = 'approved')`;
+      AND s.address = kin_bank_alerts.sender_address AND s.state = 'approved'
+      AND (kin_bank_alerts.outcome <> 'other_account' OR (s.bank_name = kin_bank_alerts.bank
+        AND kin_bank_alerts.account IN (SELECT value FROM json_each(s.accounts_json)))))`;
 
 const unparsedRetry = (sql: SqlClient.SqlClient, now: number) =>
   sql`outcome = 'unparsed' AND sent_at BETWEEN ${now - ALERT_RETRY_WINDOW} AND ${now}
@@ -355,7 +363,14 @@ export const takeAlerts = Effect.fn("KinBankAlerts.take")(function* (
       : Option.getOrElse(availableReader, () => BankAlertReader.unavailableReader);
   const retryable = canRetryAlert(sql, input.now, input.replayAddress);
   const seenAlert = (alertId: string) =>
-    sql<{ retry: number | null; address: string | null }>`SELECT sender_address AS address,
+    sql<{
+      retry: number | null;
+      address: string | null;
+      ending: string | null;
+      recId: string | null;
+    }>`SELECT sender_address AS address,
+      CASE WHEN outcome = 'other_account' THEN account END AS ending,
+      CASE WHEN outcome = 'other_account' THEN reference END AS "recId",
       (${retryable} AND thread_id = ${input.threadId}) AS retry FROM kin_bank_alerts
     WHERE org_id = ${orgId} AND alert_id = ${alertId}`.pipe(Effect.map((rows) => rows[0]));
   const skip = (seen: { retry: number | null } | undefined) =>
@@ -404,7 +419,7 @@ export const takeAlerts = Effect.fn("KinBankAlerts.take")(function* (
       const reading = yield* readApprovedAlert(
         message,
         address,
-        sender.accounts,
+        seen?.ending ? [seen.ending] : sender.accounts,
         ledger.currency,
         reader,
       ).pipe(
@@ -438,6 +453,7 @@ export const takeAlerts = Effect.fn("KinBankAlerts.take")(function* (
   yield* sql.withTransaction(
     Effect.gen(function* () {
       if (!(yield* bankAlertMailbox(orgId, input.connectionId))) return;
+      const results = new Map<string, { recorded: number; duplicate: number; failed: number }>();
       const current = yield* sendersOf(orgId);
       const written = yield* ledgerOf;
       const ledgerMoved = written.id !== ledger.id || written.currency !== ledger.currency;
@@ -532,6 +548,17 @@ export const takeAlerts = Effect.fn("KinBankAlerts.take")(function* (
           ) {
             const outcome = refusal ?? "sender";
             if (outcome !== "sender") tally.rejected++;
+            if (outcome === "other_account" && authorized && !seen?.ending) {
+              const printed = printedAccountEndings(message.text);
+              if (printed.size === 1)
+                return {
+                  ...identity,
+                  outcome,
+                  bank: authorized.bankName,
+                  account: [...printed][0],
+                  reference: null,
+                };
+            }
             return {
               ...identity,
               outcome,
@@ -560,22 +587,28 @@ export const takeAlerts = Effect.fn("KinBankAlerts.take")(function* (
             balance_minor: alert.balanceMinor,
           };
         });
-        yield* classify.pipe(
-          Effect.flatMap((result) =>
-            seen !== undefined
-              ? sql`UPDATE kin_bank_alerts SET ${sql.update(result)}
+        const result = yield* classify;
+        if (seen?.recId) {
+          const counts = results.get(seen.recId) ?? { recorded: 0, duplicate: 0, failed: 0 };
+          if (result.outcome === "recorded") counts.recorded++;
+          else if (result.outcome === "duplicate") counts.duplicate++;
+          else counts.failed++;
+          results.set(seen.recId, counts);
+        }
+        yield* seen !== undefined
+          ? sql`UPDATE kin_bank_alerts SET ${sql.update(result)}
                   WHERE org_id = ${orgId} AND alert_id = ${alertId}`
-              : sql`INSERT INTO kin_bank_alerts ${sql.insert({
-                  org_id: orgId,
-                  alert_id: alertId,
-                  connection_id: input.connectionId,
-                  thread_id: input.threadId,
-                  seen_at: input.now,
-                  ...result,
-                })}`,
-          ),
-        );
+          : sql`INSERT INTO kin_bank_alerts ${sql.insert({
+              org_id: orgId,
+              alert_id: alertId,
+              connection_id: input.connectionId,
+              thread_id: input.threadId,
+              seen_at: input.now,
+              ...result,
+            })}`;
       }
+      for (const [recId, counts] of results)
+        yield* reportEnding(orgId, recId, counts.recorded, counts.duplicate, counts.failed);
       if (input.recheckedThread && !unread) {
         yield* sql`UPDATE kin_bank_alerts SET reference = ${PARSER_MARKER}
           WHERE org_id = ${orgId} AND connection_id = ${input.connectionId}

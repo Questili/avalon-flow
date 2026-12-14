@@ -441,6 +441,14 @@ export type TakenPlan = typeof TakenPlan.Type;
 /** The one setting a recommendation's Do it changes, as the setting's own place would. */
 export const RecommendChange = Schema.Union([
   Schema.Struct({
+    kind: Schema.Literal("bank_ending"),
+    address: Schema.String,
+    bankName: Schema.String,
+    ending: Schema.String,
+    accounts: Schema.Array(Schema.String),
+    mailboxes: Schema.Array(Schema.String),
+  }),
+  Schema.Struct({
     kind: Schema.Literal("bank_sender"),
     address: Schema.String,
     bankName: Schema.String,
