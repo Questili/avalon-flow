@@ -5,7 +5,6 @@ import {
   kinSpaceCalendarField,
   kinSpaceDrawnLayout,
   kinSpaceFocusFor,
-  kinSpaceFocusPending,
   kinSpaceSummaryMatchesPage,
 } from "@t3tools/client-runtime/kin/kinSpaceBlocks";
 import { kinSpaceSummaryLeads } from "@t3tools/client-runtime/kin/kinSpaceTaskMove";
@@ -207,7 +206,7 @@ function Rows({
   readonly focus: SpaceFocus | null;
   readonly layout: KinSpaceLayout;
 }) {
-  const pending = kinSpaceFocusPending(focus);
+  const pending = focus?.pending === true;
   const { page, baseStamp, context, loading, more, problem } = usePages(
     { kit, block },
     list,

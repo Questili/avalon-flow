@@ -11,7 +11,6 @@ import {
   kinSpaceCompactFigures,
   kinSpaceDrawnLayout,
   kinSpaceFigureCanFocus,
-  kinSpaceFocusPending,
   kinSpacePageControls,
   kinSpaceFocusFor,
   kinSpacePickedViewValid,
@@ -216,11 +215,7 @@ describe("kinSpaceBlocks", () => {
     ).toBe(false);
   });
 
-  it("detects pending focus and rejects stale summaries when stamp, seq or total disagree", () => {
-    expect(kinSpaceFocusPending(null)).toBe(false);
-    expect(kinSpaceFocusPending({ focus: undefined })).toBe(false);
-    expect(kinSpaceFocusPending({ focus: { list: "work", query: "a" }, pending: true })).toBe(true);
-
+  it("rejects stale summaries when stamp, seq or total disagree", () => {
     const summary = {
       summaryCount: 10,
       viewSeq: 3,

@@ -1,6 +1,10 @@
 // oxlint-disable effecttsgo/global-date -- Pure view helpers format host ISO times for React render, outside an Effect runtime.
 import { mFallback, msg, type M } from "gt-i18n";
-import { KIN_MARKETING, type KinCampaignResultId } from "./kinMarketing.ts";
+import {
+  KIN_MARKETING,
+  kinContactListOfClients,
+  type KinCampaignResultId,
+} from "./kinMarketing.ts";
 import { KIN_CHECK_CONNECTION } from "./kinAnswers.ts";
 import { KIN_BILL_TO } from "./kinBillTo.ts";
 import {
@@ -696,6 +700,21 @@ export function kinClientsQuery(
     ...(filter.cameFrom == null ? {} : { source: filter.cameFrom }),
     ...(filter.tag == null ? {} : { tag: filter.tag }),
   };
+}
+
+/** Builds the contact-export request from this viewer's last Clients filter and Prospects dock state. */
+export function kinExportClientsInput(input: {
+  readonly orgId: KinOrgId;
+  readonly chosen: Omit<KinClientsFilter, "text"> | null;
+  readonly prospectsElsewhere: boolean;
+}): KinContactListInput {
+  return kinContactListOfClients(
+    kinClientsQuery(
+      input.orgId,
+      { ...(input.chosen ?? KIN_CLIENTS_DEFAULT_FILTER), text: "" },
+      { prospectsElsewhere: input.prospectsElsewhere },
+    ),
+  );
 }
 
 /** The Clients list a campaign's count opens: who came from it, as that count reads them. */

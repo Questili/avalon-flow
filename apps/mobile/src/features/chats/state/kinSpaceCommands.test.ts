@@ -1,5 +1,7 @@
-import { kinSpaceCommandParty } from "@t3tools/client-runtime/kin/kinSpaceCommandParty";
+import { kinSpaceMoneyParts } from "@t3tools/client-runtime/kin/kinSpaceBlocks";
+import { kinSpaceCommandParty } from "@t3tools/client-runtime/kin/kinSpaceRecordActions";
 import { KIN_LIST_DEFAULT_FILTER } from "@t3tools/client-runtime/kin/kinLists";
+import { kinExportClientsInput } from "@t3tools/client-runtime/kin/kinWorkClients";
 import {
   EnvironmentId,
   KIN_SPACE_COMMANDS,
@@ -20,7 +22,6 @@ import {
   kinAddBillsCommand,
   kinBillsReaderTarget,
   kinExportClientsCommand,
-  kinExportClientsInput,
   kinImportClientsCommand,
   kinMoneyCommandReady,
   kinMoneyFormCommand,
@@ -36,7 +37,6 @@ import {
   kinSpaceCommandsOf,
   kinSpaceDedupeAdds,
 } from "./kinSpaceCommands";
-import { kinSpaceMoneyParts } from "./kinSpaceKit";
 
 const target = {
   environmentId: EnvironmentId.make("env-1"),

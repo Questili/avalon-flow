@@ -1,7 +1,9 @@
 import {
   kinSpaceBlocks,
   kinSpaceVisibleBlocks,
+  KIN_SPACE_HOME_SLOTS,
   KIN_SPACE_LAYOUTS,
+  KIN_SPACE_MONEY_OWNER_PARTS,
   kinSpaceFits,
   kinSpaceHomeDefaults,
   kinSpaceLayoutsFor,
@@ -9,12 +11,12 @@ import {
   type KinSpaceBody,
   type KinSpaceField,
   type KinSpaceFigure,
-  type KinSpaceFocus,
   type KinSpaceLayout,
   type KinSpaceListBlock,
   type KinSpacePage,
   type KinSpaceView,
 } from "@t3tools/contracts";
+import type { KinMoneyBlock } from "./kinMoney.ts";
 
 export { kinSpaceFocusFor } from "@t3tools/contracts";
 
@@ -223,14 +225,29 @@ export function kinSpaceFigureCanFocus(
   );
 }
 
-export interface KinSpaceFocusState {
-  readonly focus: KinSpaceFocus | undefined;
-  readonly pending?: boolean | undefined;
-}
+const MONEY_SLOT_PART: ReadonlyMap<string, KinMoneyBlock | null> = new Map(
+  KIN_SPACE_HOME_SLOTS.money.map(({ slot, part }) => [slot, part]),
+);
 
-/** Whether the parent Space screen is still loading a new narrowed view over the previous one. */
-export const kinSpaceFocusPending = (focus: KinSpaceFocusState | null | undefined): boolean =>
-  focus?.pending === true;
+/** The Money home part a native slot renders, `null` for `moneyActions`, or `undefined` otherwise. */
+export const kinSpaceMoneySlotPart = (slot: string): KinMoneyBlock | null | undefined =>
+  MONEY_SLOT_PART.get(slot);
+
+/** Visible Money slots this viewer may subscribe to, mapped from block id to part (`null` for actions). */
+export function kinSpaceMoneyParts(
+  blocks: readonly KinSpaceBlock[],
+  ownerLevel: boolean | undefined,
+): Map<string, KinMoneyBlock | null> {
+  const slots = new Map<string, KinMoneyBlock | null>();
+  for (const block of kinSpaceVisibleBlocks(blocks)) {
+    if (block.type !== "slot") continue;
+    const part = MONEY_SLOT_PART.get(block.slot);
+    if (part === undefined) continue;
+    if (ownerLevel === false && KIN_SPACE_MONEY_OWNER_PARTS.some((id) => id === part)) continue;
+    slots.set(block.id, part);
+  }
+  return slots;
+}
 
 /** Whether a view's block summary still matches a fetched page's snapshot and total count. */
 export function kinSpaceSummaryMatchesPage(input: {

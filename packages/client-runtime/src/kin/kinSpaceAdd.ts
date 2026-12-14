@@ -1,6 +1,8 @@
 import {
   KinPartyCreateInput,
+  type KinListDefinition,
   type KinListId,
+  type KinShell,
   type KinSpaceActions,
   type KinSpaceField,
   kinSpaceRegisterId,
@@ -9,6 +11,11 @@ import {
 } from "@t3tools/contracts";
 import * as Schema from "effect/Schema";
 import { msg, type Msg } from "gt-i18n";
+import { KIN_LIST_DEFAULT_FILTER } from "./kinLists.ts";
+import type { KinListOpen } from "./kinMoney.ts";
+import { KIN_QUOTES_LIST } from "./kinMoneyAnswers.ts";
+import { kinMoneyTabs } from "./kinMoneyHome.ts";
+import { kinSectionOn } from "./kinShell.ts";
 import { kinSpaceOwnerOf } from "./kinSpaceDisplay.ts";
 import { spaceEntryForm } from "./kinSpaceEntry.ts";
 import { KIN_WORK_FORM_LIMITS } from "./kinWorkForms.ts";
@@ -171,4 +178,71 @@ export function spaceAddValues(
     values[question.name] = value;
   }
   return values;
+}
+
+/** Whether this viewer may run a space action item on this surface. */
+export function kinSpaceActionAllowed(
+  item: Item,
+  canAdd: readonly string[],
+  can: { readonly deal: boolean; readonly entry: boolean; readonly change: boolean },
+): boolean {
+  if (!canAdd.includes(item.list)) return false;
+  if (item.list === "deals") return can.deal;
+  if (kinSpaceRegisterId(item.list) === null) return can.change;
+  return can.entry && (spaceEntryForm(item) !== null || can.change);
+}
+
+export type KinSpaceMoneyPageCommand =
+  | "moneyDates"
+  | "moneySubscriptions"
+  | "moneyBills"
+  | "moneyMonth"
+  | "moneyOutlook"
+  | "moneyReports"
+  | "moneyInvoices"
+  | "moneyQuotes"
+  | "moneyGoals";
+
+export type KinSpaceMoneyPageTarget =
+  | {
+      readonly kind: "page";
+      readonly command: Exclude<KinSpaceMoneyPageCommand, "moneyInvoices" | "moneyQuotes">;
+    }
+  | { readonly kind: "list"; readonly open: KinListOpen };
+
+/** Resolves a Space Money navigation command to its gated target, or null when suppressed. */
+export function kinSpaceMoneyPageTarget(input: {
+  readonly command: KinSpaceMoneyPageCommand;
+  readonly ownerLevel: boolean;
+  readonly countryNeeded?: boolean | undefined;
+  readonly shell: KinShell | null | undefined;
+  readonly canDates?: boolean | undefined;
+  readonly canReadBills?: boolean | undefined;
+  readonly lists?: ReadonlyArray<KinListDefinition> | undefined;
+  readonly goals?:
+    | { readonly ready: boolean; readonly count: number; readonly canSave: boolean }
+    | undefined;
+}): KinSpaceMoneyPageTarget | null {
+  if (!input.ownerLevel) return null;
+  const { command } = input;
+  if (command === "moneyDates") return input.canDates ? { kind: "page", command } : null;
+  if (input.countryNeeded === true) return null;
+  if (command === "moneyBills") return input.canReadBills ? { kind: "page", command } : null;
+  if (command === "moneyGoals")
+    return input.goals?.ready && (input.goals.count > 0 || input.goals.canSave)
+      ? { kind: "page", command }
+      : null;
+  if (command === "moneyInvoices") {
+    const open = kinMoneyTabs(input.lists ?? [], kinSectionOn(input.shell, "invoices")).find(
+      (tab) => tab.id === "invoices",
+    )?.open;
+    return open ? { kind: "list", open } : null;
+  }
+  if (command === "moneyQuotes") {
+    return kinSectionOn(input.shell, "invoices") &&
+      (input.lists ?? []).some((one) => one.list === KIN_QUOTES_LIST)
+      ? { kind: "list", open: { list: KIN_QUOTES_LIST, filter: KIN_LIST_DEFAULT_FILTER } }
+      : null;
+  }
+  return { kind: "page", command };
 }

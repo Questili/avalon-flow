@@ -6,6 +6,7 @@ import {
 import {
   kinSpaceFocusFor,
   kinSpacePageControls,
+  kinSpacePageOf,
   kinSpacePickedViewValid,
   kinSpaceSavedLayoutKey,
   kinSpaceShownLayout,
@@ -20,7 +21,6 @@ import {
   kinSpaceFits,
   kinSpaceGroups,
   kinSpaceSourceRows,
-  type KinSpaceBlock,
   type KinSpaceListBlock,
   type KinSpaceRow,
   type KinSpaceRowsResult,
@@ -46,22 +46,6 @@ import { ListTools } from "./ListTools";
 import { SpaceNote } from "./surfaces";
 
 const SPACE_PAGE_SIZE = 50;
-
-const pageOf = (kit: Kit, blockId: string) => {
-  const holds = (blocks: ReadonlyArray<KinSpaceBlock>): boolean => {
-    const stack: Array<KinSpaceBlock> = [];
-    for (let i = blocks.length - 1; i >= 0; i -= 1) stack.push(blocks[i]!);
-    while (stack.length > 0) {
-      const one = stack.pop()!;
-      if (one.id === blockId) return true;
-      if (one.type === "container") {
-        for (let i = one.blocks.length - 1; i >= 0; i -= 1) stack.push(one.blocks[i]!);
-      }
-    }
-    return false;
-  };
-  return kit.view.body.pages.find((one) => holds(one.blocks));
-};
 
 interface PagedState {
   readonly scopeKey: string;
@@ -483,7 +467,7 @@ export function ListBlock(props: { readonly block: KinSpaceListBlock; readonly k
   };
   const tasks = shown === "rows" ? taskShape(drawn) : null;
   const compact = kit.listTools;
-  const page = pageOf(kit, block.id);
+  const page = kinSpacePageOf(kit.view.body, block.id);
   const pageFigures = kinSpacePageControls(page?.blocks ?? [], kit.view.lists).figures;
   const filter = JSON.stringify(block.source.where ?? []);
   const total =
