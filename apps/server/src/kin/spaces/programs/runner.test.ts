@@ -6,6 +6,7 @@ import * as Schema from "effect/Schema";
 import * as TestClock from "effect/testing/TestClock";
 import { KinRecords, type Writer } from "../../work/KinRecords.ts";
 import * as Deals from "../../work/deals.ts";
+import { defineList, proposalFor } from "../../work/registers.ts";
 import * as KinShell from "../../shell/KinShell.ts";
 import * as KinSpaces from "../KinSpaces.ts";
 import { control, propose } from "./lifecycle.ts";
@@ -1095,6 +1096,120 @@ it.effect("refuses another member, a paused workflow and an archived Space befor
       const archived = yield* Effect.flip(pressRecord(ctx, id, row, space));
       assert.strictEqual(archived.message, "This Space is archived.");
       assert.lengthOf(yield* runs(ctx, id), 0);
+    }),
+  ),
+);
+
+it.effect("gives the same refusal for every unusable record and queues nothing", () =>
+  run((ctx) =>
+    Effect.gen(function* () {
+      const { sql, orgId, personId } = ctx;
+      const { river, cedar, task, records, writer } = yield* clientWork(ctx);
+      const { id } = yield* activated(ctx, recordFlow);
+      const row = yield* task("Shared", river.recordId);
+      const peer = KinPersonId.make("peer");
+      yield* sql`INSERT INTO kin_people(person_id,org_id,handle,display_name,access,created_at)
+        VALUES (${peer},${orgId},'peer','Peer','co_owner',${at})`;
+      const privateTask = yield* records.create(
+        orgId,
+        { ...ownerWriter(peer), teamShared: false },
+        {
+          list: "work",
+          originKey: "private",
+          title: "Private",
+          owner: { _tag: "person", personId: peer },
+        },
+      );
+      const secret = yield* task("Sensitive", river.recordId);
+      const sensitive = yield* records.update(
+        orgId,
+        writer,
+        secret.key,
+        { sensitive: true },
+        secret.rev,
+      );
+      const other = yield* records.update(orgId, writer, cedar.key, { sensitive: true }, cedar.rev);
+      const held = yield* task("Held", river.recordId);
+      yield* sql`INSERT INTO kin_holds (hold_id,org_id,record_id,until_at,set_by_kind,set_by_id,set_at)
+        VALUES ('hold',${orgId},${held.recordId},60000,'person',${personId},0)`;
+      const suggestion = yield* task("Suggestion", river.recordId);
+      yield* sql`UPDATE kin_records SET confirmed=0 WHERE record_id=${suggestion.recordId}`;
+
+      const list = yield* proposalFor(orgId, {
+        name: "Inspections",
+        fields: [{ label: "Score", type: "number" }],
+        team: true,
+      });
+      yield* defineList(orgId, list, 0);
+      const entry = yield* records.create(orgId, writer, {
+        list: list.id,
+        originKey: "entry",
+        title: "Inspection",
+        owner: { _tag: "person", personId },
+      });
+      const custom = yield* activated(ctx, {
+        ...recordFlow,
+        name: "Inspect",
+        start: { when: "recordButton", list: `list:${list.id}` },
+      });
+      yield* sql`UPDATE kin_registers SET definition_json=json_set(definition_json,'$.teamSince',${entry.row.createdAt + 1})
+        WHERE org_id=${orgId} AND register_id=${list.id}`;
+
+      const cases = [
+        ["missing", id, { key: "W-999", rev: 1 }],
+        ["wrong revision", id, { ...row, rev: row.rev + 1 }],
+        ["other list", id, river],
+        ["sensitive on another list", id, other],
+        ["private to a co-owner", id, privateTask.row],
+        ["sensitive", id, sensitive],
+        ["held", id, held],
+        ["unconfirmed", id, suggestion],
+        ["private list entry", custom.id, entry.row],
+        ["archived list", custom.id, entry.row],
+      ] as const;
+      const answers = [];
+      for (const [name, flow, record] of cases) {
+        if (name === "archived list")
+          yield* sql`UPDATE kin_registers SET archived_at=1,definition_json=json_set(definition_json,'$.teamSince',0)
+            WHERE org_id=${orgId} AND register_id=${list.id}`;
+        const error = yield* Effect.flip(pressRecord(ctx, flow, record));
+        answers.push([name, reasonOf(error), error.message]);
+      }
+      assert.isEmpty(yield* runs(ctx, id));
+      assert.isEmpty(yield* runs(ctx, custom.id));
+      assert.deepStrictEqual(
+        answers,
+        cases.map(([name]) => [
+          name,
+          "invalid_state",
+          "Open a current record this workflow can use.",
+        ]),
+      );
+    }),
+  ),
+);
+
+it.effect("checks a record button condition before starting a run", () =>
+  run((ctx) =>
+    Effect.gen(function* () {
+      const { river, cedar, task, scoped } = yield* clientWork(ctx);
+      const yes = yield* task("Review", river.recordId);
+      const no = yield* task("Visit", cedar.recordId);
+      for (const condition of [
+        { calculation: "equal", values: [{ field: "title" }, "Review"] } as const,
+        scoped.condition!,
+      ]) {
+        const { id } = yield* activated(ctx, {
+          ...recordFlow,
+          name: condition === scoped.condition ? "By client" : "By title",
+          condition,
+        });
+        const error = yield* Effect.flip(pressRecord(ctx, id, no));
+        assert.strictEqual(error.message, "This workflow doesn't apply to this record.");
+        assert.isEmpty(yield* runs(ctx, id));
+        assert.isTrue((yield* pressRecord(ctx, id, yes)).ok);
+        assert.lengthOf(yield* runs(ctx, id), 1);
+      }
     }),
   ),
 );

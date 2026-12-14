@@ -22,6 +22,7 @@ import {
 } from "./store.ts";
 import { workflowClient, workflowSummary } from "./scope.ts";
 import { dependencies, escape } from "./describe.ts";
+import { evaluateBoolean } from "./values.ts";
 import { simulate } from "./preview.ts";
 
 const stale = invalid("The workflow changed. Read it again before continuing.");
@@ -249,8 +250,21 @@ export const control = Effect.fn("SpaceProcesses.control")(function* (
       const [change] = yield* sql<{ seq: number }>`SELECT c.seq FROM kin_records r
         JOIN kin_record_changes c ON c.org_id=r.org_id AND c.record_id=r.record_id AND c.rev=r.rev
         WHERE r.org_id=${orgId} AND r.key=${key} AND r.rev=${rev} ORDER BY c.seq DESC LIMIT 1`;
-      if (!change || !(yield* eventInputs(orgId, person.personId, def, change.seq, false)))
-        return yield* invalid("Open a current record this workflow can use.");
+      // A missing change, a different list and a refused projection must be indistinguishable.
+      const fields =
+        change &&
+        (yield* eventInputs(orgId, person.personId, def, change.seq, "press").pipe(
+          Effect.catchTags({ KinChatError: () => Effect.succeed(null) }),
+        ));
+      if (!change || !fields) return yield* invalid("Open a current record this workflow can use.");
+      const { condition } = def;
+      if (condition !== undefined) {
+        const applies = yield* Effect.try({
+          try: () => evaluateBoolean(condition, fields, {}, "Process condition"),
+          catch: () => invalid("Check the workflow’s condition."),
+        });
+        if (!applies) return yield* invalid("This workflow doesn't apply to this record.");
+      }
       seq = change.seq;
       run =
         "press:" + shortHash([person.personId, row.version, key, input.requestId].join("\0"), 32);

@@ -221,7 +221,7 @@ const runCatalogue = Effect.fnUntraced(function* (
       ? {
           ...available,
           workflows:
-            'Use space_shape with space and workflow only. {preview:details,example?:sampleFields} tests without saving. {draft:details} saves for the owner to review and turn on in the Space. For changes use {id,rev,pause:true}, then {id,rev,draft:details} or {id,rev,restore:version}. Use space_read with workflow:id for details and recent runs. For a button on a record use start:{when:"recordButton",list}. The workflow name labels the button on that list’s record pages for its maker. ' +
+            "Use space_shape with space and workflow only. {preview:details,example?:sampleFields} tests without saving. {draft:details} saves for the owner to review and turn on in the Space. For changes use {id,rev,pause:true}, then {id,rev,draft:details} or {id,rev,restore:version}. Use space_read with workflow:id for details and recent runs. recordButton accepts work, projects and shared custom lists, not yet clients, deals or invoices. Only the workflow maker sees its name as a button on that list’s record pages, never on sensitive records. " +
             (yield* workflowGuide(
               orgId,
               available.sources.map(({ list }) => list),

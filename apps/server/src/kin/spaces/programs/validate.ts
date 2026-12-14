@@ -880,7 +880,7 @@ const optionalFields = [
 
 const stepGuide = [
   "- Direct: text, number, true/false, or empty (null).",
-  '- Record field: {field:"title"} or prior {field:"before.state"} (key, rev, list, state, title, owner, project, client, due, or shared non-sensitive fields).',
+  '- Field: {field:"title"} or prior {field:"before.state"} (no before.* for recordButton). Use key, rev, list, state, title, owner, project, client, due or safe shared fields.',
   '- Saved value: {variable:"name"} (from remember, saveAs, or as).',
   "- Calculation: {calculation, values:[...]} (1 value: not; 2 values: subtract, divide, equal, notEqual, less, greater, atLeast, atMost, contains, daysBetween; 2+: add, multiply, join; 1+: all, any).",
   "",
@@ -912,11 +912,9 @@ export function processGuide(readable: readonly string[], won: boolean) {
       "."
     : "";
   return [
-    "Use these workflow details.",
-    "",
     "Process fields:",
     "- name: title, 1-60 characters.",
-    `- start: {when:"created", list, field?, becomes?} | {when:"changed", list, field?, from?, becomes?} | {when:"every", minutes} (1-525600) | {when:"button"}.${hint}`,
+    `- start: {when:"created", list, field?, becomes?} | {when:"changed", list, field?, from?, becomes?} | {when:"every", minutes} (1-525600) | {when:"button"} | {when:"recordButton", list}.${hint}`,
     won
       ? [
           "Deal Won: one team task, fixed title, no deal details. For one client, require client equal to its verified key or ask.",

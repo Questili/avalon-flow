@@ -286,7 +286,7 @@ export const eventInputs = Effect.fn("KinPrograms.eventInputs")(function* (
   personId: KinPersonId,
   process: Process,
   seq: number,
-  refresh: boolean,
+  refresh: boolean | "press",
 ) {
   const start = process.start;
   if (start.when !== "created" && start.when !== "changed" && start.when !== "recordButton") {
@@ -562,16 +562,15 @@ export const eventInputs = Effect.fn("KinPrograms.eventInputs")(function* (
 
   // The original event and the live record must both belong to the client.
   // A wait, approval or retry must not carry work into another account.
-  const client = workflowClient(process);
-  if (
-    client !== undefined &&
-    (current.client !== client || !(yield* availableClient(orgId, personId, client)))
-  )
-    return null;
+  const required = workflowClient(process);
+  // At press the condition itself checks client equality; a running job must stay in scope.
+  const client = refresh === "press" ? undefined : required;
+  if (client !== undefined && current.client !== client) return null;
+  if (required !== undefined && !(yield* availableClient(orgId, personId, required))) return null;
   const out: Record<string, Value> = {};
   for (const field of source.allowedFields) {
     let value: Value = current[field] ?? null;
-    if (!refresh || (client !== undefined && field === "client")) {
+    if (refresh !== true || (client !== undefined && field === "client")) {
       if (field === "rev") {
         value = change.rev;
       } else if (start.when === "created") {
