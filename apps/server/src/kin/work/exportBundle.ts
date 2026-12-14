@@ -305,7 +305,8 @@ const make = Effect.fn("KinExport.make")(function* (
 ) {
   const sql = yield* SqlClient.SqlClient;
   const fs = yield* FileSystem.FileSystem;
-  const { attachmentsDir } = yield* ServerConfig.ServerConfig;
+  const config = yield* ServerConfig.ServerConfig;
+  const { attachmentsDir } = config;
   const zone = yield* ownerZone(orgId);
   const [org] = yield* sql<{ name: string }>`SELECT name FROM kin_orgs WHERE org_id = ${orgId}`;
   const lists = yield* allLists(orgId);
@@ -885,7 +886,10 @@ const make = Effect.fn("KinExport.make")(function* (
     Effect.gen(function* () {
       if (!company.logo || !(yield* chat.attachmentReadable(viewer, company.logo.attachmentId)))
         return Stream.empty;
-      const file = yield* logoFile(company.logo);
+      const file = yield* logoFile(company.logo).pipe(
+        Effect.provideService(FileSystem.FileSystem, fs),
+        Effect.provideService(ServerConfig.ServerConfig, config),
+      );
       if (!file) {
         missing.push("company/logo  not found or changed");
         return Stream.empty;
