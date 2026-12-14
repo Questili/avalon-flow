@@ -14,8 +14,8 @@ with the owner's access. Open it on the device you use most:
   the whole link into **Host**.
 
 The link works once and only for a short time. If it has expired or was already used, the page shows
-an error instead of opening Avalon Flow. Ask the person who sent it for a new one. Add your other devices later from
-**Your devices**; see [Your devices](./kin.md#your-devices).
+an error instead of opening Avalon Flow. Ask the person who sent it for a new one. Add your other
+devices later from **Your devices**; see [Your devices](./kin.md#your-devices).
 
 ## 2. Sign in an AI account
 
@@ -30,7 +30,7 @@ On the web you can also go there yourself: **Settings → This computer → Prov
   that code there. Then, on the web, turn on **Settings → Agents & automation → Agents → Let agents
   run on OpenAI models**.
 
-When it worked, the provider shows the account you signed in with. You need no terminal for either.
+When it worked, the provider shows as signed in. You need no terminal for either.
 
 ## 3. Your first conversation
 
@@ -78,8 +78,8 @@ with it. A workflow arrives as a draft. Open its Space and choose **Turn on** wh
 - **"Undo that."** Say it in the chat, and the agent puts back what it just changed.
 - **A workflow:** in its Space, choose **Pause**. Waiting runs hold until you resume. **Stop pending
   runs** ends them. **Remove** takes a paused workflow away and keeps its history.
-- **Something on a schedule:** open it under **Scheduled** and choose **Pause** or **Delete**. Turn
-  check-ins on or off under **Settings → Profile**.
+- **Something on a schedule:** open it under **Scheduled** and choose **Pause** or **Delete**. Change
+  your own check-ins under **Your check-ins** in Settings (on the web, in **Profile**).
 - **Everything at once:** **Stop all agents** in Settings (on the web, under **Agents & automation →
   Agents**). Messages wait, and nothing goes out until you choose **Resume**.
 
