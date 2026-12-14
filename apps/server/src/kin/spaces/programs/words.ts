@@ -1,11 +1,11 @@
 import type { KinOrgId } from "@t3tools/contracts";
 import * as Effect from "effect/Effect";
 import { STATE_WORDS } from "../../chat/messageLinks.ts";
-import { listDef } from "../../work/registers.ts";
+import { isBuiltIn, listDef } from "../../work/registers.ts";
 import { KIN_OWNER_LEVEL, viewerOfPeople } from "../../work/teamView.ts";
 import { customPlan, isSpaceRegister, resolveCustomRegister } from "../customRegisterSource.ts";
 import { workFields } from "../workSources.ts";
-import type { ListWords, Words } from "./describe.ts";
+import { dependencies, type ListWords, type Words } from "./describe.ts";
 import type { Process } from "./model.ts";
 
 // The fields a workflow may read on a team list are the ones a team member would see.
@@ -65,4 +65,35 @@ export const workflowWords = Effect.fn("SpaceProcesses.workflowWords")(function*
     if (found) words.set(ref, found);
   }
   return words satisfies Words;
+});
+
+/** Whether every custom list a peer workflow touches is still open to the team (and its fields team-safe). */
+export const customListsTeamSafe = Effect.fn("SpaceProcesses.customListsTeamSafe")(function* (
+  orgId: KinOrgId,
+  process: Process,
+  active: boolean,
+) {
+  const deps = dependencies(process);
+  const fields = new Set(deps.filter((dep) => dep.startsWith("field:")).map((dep) => dep.slice(6)));
+  for (const dep of deps) {
+    if (!dep.startsWith("list:")) continue;
+    const registerId = dep.slice(5);
+    if (isBuiltIn(registerId)) continue;
+    if (!isSpaceRegister(dep)) return false;
+    if (active) {
+      const custom = yield* resolveCustomRegister(orgId, KIN_OWNER_LEVEL, dep);
+      if (custom === null) return false;
+      const plan = yield* customPlan(orgId, TEAM_SAFE_VIEWER, custom);
+      const visibleFields = new Set(plan.storedFields.map((field) => field.key));
+      if (custom.fields.some((field) => fields.has(field.key) && !visibleFields.has(field.key))) {
+        return false;
+      }
+    } else {
+      const list = yield* listDef(orgId, registerId);
+      if (list === undefined || list.builtIn !== null || list.team !== true || list.sensitive) {
+        return false;
+      }
+    }
+  }
+  return true;
 });

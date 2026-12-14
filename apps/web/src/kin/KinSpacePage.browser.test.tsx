@@ -381,6 +381,66 @@ it("explains which private workflows will pause and that restore does not resume
   }
 });
 
+it("lists active team workflows on team Space archive, counts hidden ones, and shows no list when none", async () => {
+  const baseTeam: KinSpaceView = {
+    ...composedSpace("team-inventedrota00001", []),
+    body: {
+      name: "Team rota",
+      version: 1,
+      composed: true,
+      pages: [{ id: "home", blocks: [] }],
+    },
+    from: "starter",
+    team: { rev: 1, edit: true, manage: true, shown: true },
+  };
+  {
+    await using _route = await renderSpace(
+      {
+        ...baseTeam,
+        team: { ...baseTeam.team!, hiddenWorkflows: 2 },
+        processes: [
+          {
+            id: "flow-1",
+            name: "Check the weekly rota",
+            rev: 2,
+            status: "active",
+            summary: "When a task starts, send me a message.",
+            manual: false,
+          },
+          {
+            id: "flow-2",
+            name: "Paused draft workflow",
+            rev: 1,
+            status: "paused",
+            summary: "",
+            manual: false,
+          },
+        ],
+      },
+      "team-archive-with-hidden",
+    );
+    await page.getByRole("button", { name: "Team layout" }).click();
+    await page.getByRole("menuitem", { name: "Team layout" }).click();
+    await page.getByRole("button", { name: "Archive space" }).click();
+    const dialog = page.getByRole("dialog", { name: "Archive space" });
+    await expect.element(dialog.getByText(/These workflows will pause:/)).toBeVisible();
+    await expect.element(dialog.getByText(/Check the weekly rota/)).toBeVisible();
+    await expect.element(dialog.getByText(/and 2 more/)).toBeVisible();
+    await expect.element(dialog.getByText(/Paused draft workflow/)).not.toBeInTheDocument();
+    await dialog.getByRole("button", { name: "Cancel" }).click();
+  }
+  {
+    await using _route = await renderSpace({ ...baseTeam, processes: [] }, "team-archive-none");
+    await page.getByRole("button", { name: "Team layout" }).click();
+    await page.getByRole("menuitem", { name: "Team layout" }).click();
+    await page.getByRole("button", { name: "Archive space" }).click();
+    const dialog = page.getByRole("dialog", { name: "Archive space" });
+    await expect.element(dialog.getByText("Nothing runs from this Space.")).toBeVisible();
+    await expect.element(dialog.getByText(/These workflows will pause:/)).not.toBeInTheDocument();
+    await dialog.getByRole("button", { name: "Cancel" }).click();
+  }
+});
+
 it("offers only the matching workflow on the opened record", async () => {
   const key = KinRecordKey.make("T-7");
   const view = composedSpace("tasks", []);

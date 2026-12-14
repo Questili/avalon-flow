@@ -27176,5 +27176,18 @@
     " pojawiają się tutaj. Na razie ich nie ma."
   ],
   "0ad9235df250bfc5": "Utworzono przez przepływ pracy",
-  "01668d2f3d2961e4": ["Utworzono przez przepływ pracy ", ["name"]]
+  "01668d2f3d2961e4": ["Utworzono przez przepływ pracy ", ["name"]],
+  "1a933af6b7874bf9": ["i jeszcze ", ["count"]],
+  "42dbfd4b145f1f68": [
+    [
+      "count",
+      "plural",
+      {
+        "one": [["count"], " przepływ pracy zostanie wstrzymany."],
+        "few": [["count"], " przepływy pracy zostaną wstrzymane."],
+        "many": [["count"], " przepływów pracy zostanie wstrzymanych."],
+        "other": [["count"], " przepływu pracy zostanie wstrzymane."]
+      }
+    ]
+  ]
 }

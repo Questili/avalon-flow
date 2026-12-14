@@ -16358,5 +16358,16 @@
     " abgelegt ist, erscheint hier. Bisher gibt es keins."
   ],
   "0ad9235df250bfc5": "Erstellt durch einen Workflow",
-  "01668d2f3d2961e4": ["Erstellt durch den Workflow ", ["name"]]
+  "01668d2f3d2961e4": ["Erstellt durch den Workflow ", ["name"]],
+  "1a933af6b7874bf9": ["und ", ["count"], " weitere"],
+  "42dbfd4b145f1f68": [
+    [
+      "count",
+      "plural",
+      {
+        "one": [["count"], " Workflow wird pausiert."],
+        "other": [["count"], " Workflows werden pausiert."]
+      }
+    ]
+  ]
 }

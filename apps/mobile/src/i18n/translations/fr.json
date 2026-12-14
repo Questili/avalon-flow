@@ -16380,5 +16380,16 @@
     " s'affiche ici. Il n'y en a pas encore."
   ],
   "0ad9235df250bfc5": "Créé par un workflow",
-  "01668d2f3d2961e4": ["Créé par le workflow ", ["name"]]
+  "01668d2f3d2961e4": ["Créé par le workflow ", ["name"]],
+  "1a933af6b7874bf9": ["et ", ["count"], " de plus"],
+  "42dbfd4b145f1f68": [
+    [
+      "count",
+      "plural",
+      {
+        "one": [["count"], " workflow sera suspendu."],
+        "other": [["count"], " workflows seront suspendus."]
+      }
+    ]
+  ]
 }

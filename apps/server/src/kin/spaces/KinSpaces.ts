@@ -2540,6 +2540,26 @@ export const viewWithMeta = Effect.fn("KinSpaces.viewWithMeta")(function* (
           forOutline ? "maker" : "owners",
         )
       : [];
+  const showTeam =
+    (!forOutline || authoring?.team) &&
+    (Object.hasOwn(KIN_SPACE_PRESETS, input.space) || now$.teamRev > 0);
+  const rights = showTeam
+    ? authoring?.team
+      ? { edit: true }
+      : yield* teamRights(orgId, input.space, person.personId)
+    : null;
+  const hiddenWorkflows =
+    rights &&
+    "manage" in rights &&
+    rights.manage &&
+    !now$.archived &&
+    input.space.startsWith("team-")
+      ? Math.max(
+          0,
+          (yield* Processes.activeCount(orgId, input.space)) -
+            processes.filter((flow) => flow.status === "active").length,
+        )
+      : 0;
   return {
     hasSensitive,
     bodyHash: visible === body ? bodyHash : viewHash(yield* encodeBody(visible)),
@@ -2547,8 +2567,7 @@ export const viewWithMeta = Effect.fn("KinSpaces.viewWithMeta")(function* (
       space: input.space,
       ...(processes.length ? { processes } : {}),
       ...(input.space.startsWith("mine-") ? { privateArchived: now$.archived } : {}),
-      ...((!forOutline || authoring?.team) &&
-      (Object.hasOwn(KIN_SPACE_PRESETS, input.space) || now$.teamRev > 0)
+      ...(rights
         ? {
             team: {
               rev: now$.teamRev,
@@ -2563,9 +2582,8 @@ export const viewWithMeta = Effect.fn("KinSpaces.viewWithMeta")(function* (
                     ),
                   }
                 : {}),
-              ...(authoring?.team
-                ? { edit: true }
-                : yield* teamRights(orgId, input.space, person.personId)),
+              ...rights,
+              ...(hiddenWorkflows > 0 ? { hiddenWorkflows } : {}),
             },
           }
         : {}),

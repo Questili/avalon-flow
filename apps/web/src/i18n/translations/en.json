@@ -25171,5 +25171,16 @@
   ],
   "fbe236c89d9bafd3": ["Money filed under ", ["projects"], " shows here. There is none yet."],
   "0ad9235df250bfc5": "Made by a workflow",
-  "01668d2f3d2961e4": ["Made by the workflow ", ["name"]]
+  "01668d2f3d2961e4": ["Made by the workflow ", ["name"]],
+  "1a933af6b7874bf9": ["and ", ["count"], " more"],
+  "42dbfd4b145f1f68": [
+    [
+      "count",
+      "plural",
+      {
+        "one": [["count"], " workflow will pause."],
+        "other": [["count"], " workflows will pause."]
+      }
+    ]
+  ]
 }

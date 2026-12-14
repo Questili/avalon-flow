@@ -16298,5 +16298,16 @@
     " aparece aqui. Ainda não há nenhum."
   ],
   "0ad9235df250bfc5": "Criado por um fluxo de trabalho",
-  "01668d2f3d2961e4": ["Criado pelo fluxo de trabalho ", ["name"]]
+  "01668d2f3d2961e4": ["Criado pelo fluxo de trabalho ", ["name"]],
+  "1a933af6b7874bf9": ["e mais ", ["count"]],
+  "42dbfd4b145f1f68": [
+    [
+      "count",
+      "plural",
+      {
+        "one": [["count"], " fluxo de trabalho será pausado."],
+        "other": [["count"], " fluxos de trabalho serão pausados."]
+      }
+    ]
+  ]
 }

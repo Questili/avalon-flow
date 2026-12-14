@@ -25520,5 +25520,16 @@
   ],
   "fbe236c89d9bafd3": ["El dinero archivado en ", ["projects"], " aparece aquí. Todavía no hay."],
   "0ad9235df250bfc5": "Creado por un flujo de trabajo",
-  "01668d2f3d2961e4": ["Creado por el flujo de trabajo ", ["name"]]
+  "01668d2f3d2961e4": ["Creado por el flujo de trabajo ", ["name"]],
+  "1a933af6b7874bf9": ["y ", ["count"], " más"],
+  "42dbfd4b145f1f68": [
+    [
+      "count",
+      "plural",
+      {
+        "one": [["count"], " flujo de trabajo se pausará."],
+        "other": [["count"], " flujos de trabajo se pausarán."]
+      }
+    ]
+  ]
 }
