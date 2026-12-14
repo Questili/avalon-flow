@@ -1,5 +1,7 @@
 // Loaded first: the chat and trigger modules import each other.
-import "../chat/KinChatService.ts";
+import * as Chat from "../chat/KinChatService.ts";
+import * as Hub from "../chat/KinChatHub.ts";
+import * as Repository from "../chat/KinChatRepository.ts";
 // oxlint-disable effecttsgo/node-builtin-import -- the test writes a doc's file where the host keeps attachments.
 import * as NodeFS from "node:fs";
 import * as NodePath from "node:path";
@@ -41,6 +43,9 @@ const UNREADABLE = "kin-chat-docs-00000000-0000-4000-8000-000000000003-png";
 
 const layer = KinImport.layer.pipe(
   Layer.provideMerge(KinRecords.layer),
+  Layer.provideMerge(Chat.layer),
+  Layer.provideMerge(Hub.layer),
+  Layer.provideMerge(Repository.layer),
   Layer.provideMerge(KinEventQueue.layer),
   Layer.provideMerge(KinPersistence.layer),
   Layer.provideMerge(makeMigratedSqliteLayer()),
@@ -224,6 +229,78 @@ const holdings = (orgId: KinOrgId) =>
   });
 
 describe("Download everything", () => {
+  it.effect("downloads only readable chat history, with the files of those messages", () =>
+    Effect.gen(function* () {
+      yield* org(from, "Invented Studio", owner);
+      yield* org(into, "Another company", ownerInto);
+      const sql = yield* SqlClient.SqlClient;
+      yield* sql`INSERT INTO kin_people (person_id, org_id, handle, display_name, created_at, access)
+        VALUES (${coOwner}, ${from}, 'co', 'Meera', ${at}, 'co_owner')`;
+      for (const [id, company, reader, title] of [
+        ["one", from, coOwner, "Our discussion"],
+        ["two", from, owner, "Other person's chat"],
+        ["three", into, ownerInto, "Other company chat"],
+      ] as const) {
+        yield* sql`INSERT INTO kin_chats (chat_id, org_id, kind, title, direct_key, last_seq, created_at)
+          VALUES (${id}, ${company}, 'direct', ${title}, ${CANARY + id}, 102, ${at})`;
+        yield* sql`INSERT INTO kin_chat_members (member_id, org_id, chat_id, principal_kind,
+          person_id, role, joined_at, joined_seq)
+          VALUES (${id}, ${company}, ${id}, 'person', ${reader}, 'owner', ${at}, 2)`;
+        yield* sql`WITH RECURSIVE seq(n) AS (SELECT 1 UNION ALL SELECT n+1 FROM seq WHERE n<102)
+          INSERT INTO kin_messages (org_id, chat_id, message_id, seq, author_kind, author_person_id,
+            author_member_id, author_role, kind, body, mentions_json, status, created_at, client_message_id)
+          SELECT ${company}, ${id}, ${id} || n, n, 'human', ${reader}, ${id}, 'owner', 'text',
+            CASE WHEN n=1 THEN ${CANARY} ELSE ${id} || ' line ' || n END, '[]', 'posted', ${at}, ${CANARY} || n FROM seq`;
+      }
+      const file = {
+        type: "image",
+        id: ATTACHMENT,
+        name: "plan.png",
+        mimeType: "image/png",
+        sizeBytes: 8,
+      };
+      yield* sql`UPDATE kin_messages SET attachments_json = ${JSON.stringify([file])}
+        WHERE org_id = ${from} AND message_id = 'one2'`;
+      yield* sql`INSERT INTO kin_message_attachments VALUES (${ATTACHMENT}, ${from}, 'one', 'one2')`;
+      const { attachmentsDir } = yield* ServerConfig.ServerConfig;
+      NodeFS.mkdirSync(attachmentsDir, { recursive: true });
+      NodeFS.writeFileSync(NodePath.join(attachmentsDir, ATTACHMENT + ".png"), "test png");
+      const zip = yield* unzip(
+        Buffer.concat(yield* Stream.runCollect(yield* exportZip(from, coOwner))),
+      );
+      const lines = zip.get("chats.jsonl")!.toString().trimEnd().split("\n");
+      assert.strictEqual(lines.length, 102);
+      assert.deepInclude(JSON.parse(lines[0]!).chat, {
+        chatId: "one",
+        kind: "direct",
+        title: "Our discussion",
+        createdAt: at,
+      });
+      const messages = lines.slice(1).map((row) => JSON.parse(row).message);
+      assert.deepStrictEqual(
+        messages.map((row) => row.seq).sort((a, b) => a - b),
+        Array.from({ length: 101 }, (_, i) => i + 2),
+      );
+      assert.deepInclude(
+        messages.find((row) => row.seq === 2),
+        {
+          chatId: "one",
+          messageId: "one2",
+          body: "one line 2",
+          personId: coOwner,
+          createdAt: at,
+          attachments: [file],
+        },
+      );
+      assert.strictEqual(zip.get(`chats/${ATTACHMENT}.png`)!.toString(), "test png");
+      for (const [, body] of zip) {
+        assert.notInclude(body.toString(), CANARY);
+        assert.notInclude(body.toString(), "Other person");
+        assert.notInclude(body.toString(), "Other company");
+        assert.notInclude(body.toString(), ownerInto);
+      }
+    }).pipe(Effect.provide(layer)),
+  );
   it.effect("is what kin import makes the company again from, and holds no secret", () =>
     Effect.gen(function* () {
       yield* TestClock.setTime(NOW);
@@ -358,6 +435,7 @@ describe("Download everything", () => {
           "comments.jsonl",
           "contacts.jsonl",
           "people.jsonl",
+          "chats.jsonl",
           "docs/D-1 Brand guide.md",
           `docs/D-1/${ATTACHMENT}.png`,
           `docs/D-1/${UNREADABLE}.png`,
@@ -442,6 +520,10 @@ describe("Download everything", () => {
         "kin_record_comments",
         "kin_client_touches",
         "kin_people",
+        "kin_chats",
+        "kin_chat_members",
+        "kin_messages",
+        "kin_message_attachments",
       ]);
 
       // Restore is kin import, into a company that has nothing yet.
