@@ -134,7 +134,8 @@ export function KinImportView(
   const named = useKinSectionNamed(props.environmentId);
   const [picked, setPicked] = useState<Picked | null>(null);
   const [checked, setChecked] = useState<KinImportCheck | null>(null);
-  const decimal = kinImportDecimalChoice(checked, useMessages());
+  const m = useMessages();
+  const decimal = kinImportDecimalChoice(checked, m);
   const [mapping, setMapping] = useState<KinImportMapping | null>(null);
   const [choices, setChoices] = useState<KinImportChoices>(KIN_IMPORT_NO_CHOICES);
   const [applied, setApplied] = useState<KinImportApplied | null>(null);
@@ -542,7 +543,7 @@ export function KinImportView(
               <h3 className="font-semibold">
                 {KIN_IMPORT.matchesTitle} · {checked.matches.length + checked.decide.length}
               </h3>
-              <p className="text-xs text-muted-foreground">{KIN_IMPORT.matchesHint}</p>
+              <p className="text-xs text-muted-foreground">{m(KIN_IMPORT.matchesHint)}</p>
             </div>
             <ul className="flex flex-col divide-y divide-border">
               {checked.matches.map((match) => (

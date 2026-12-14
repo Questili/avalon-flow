@@ -15474,10 +15474,11 @@
   "b3b87fb870e58948": "Unpin",
   "107ff5d9c23c6c12": "Pin",
   "c482c77e0c64f704": "Clear this layout",
-  "afe07f629c10fc97": "Decimal point (.)",
-  "2027e72ef3d2881f": "Decimal comma (,)",
-  "36976fbc1ef4d1eb": ["Row ", ["line"], ": “", ["source"], "” → ", ["amount"]],
-  "4578ce2d4b0125f2": ["Row ", ["line"], ": what does “", ["source"], "” mean?"],
-  "c9e73baf5e2bf1f0": "Which decimal separator does this file use?",
-  "eac2e00be9db834a": "This choice applies to all ambiguous deal values in this file."
+  "afe07f629c10fc97": "小数点はピリオド（.）",
+  "2027e72ef3d2881f": "小数点はカンマ（,）",
+  "36976fbc1ef4d1eb": ["行 ", ["line"], "：「", ["source"], "」→ ", ["amount"]],
+  "4578ce2d4b0125f2": ["行 ", ["line"], "：「", ["source"], "」はどの金額ですか？"],
+  "c9e73baf5e2bf1f0": "このファイルの小数点はどちらですか？",
+  "eac2e00be9db834a": "この選択は、ファイル内で複数の読み方があるすべての商談金額に適用されます。",
+  "6a468bcefa6d9254": "既存の会社を選ぶと、入力済みの情報はそのままで、不足している情報だけが追加されます。"
 }

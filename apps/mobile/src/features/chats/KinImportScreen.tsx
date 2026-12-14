@@ -177,7 +177,8 @@ function Importing(props: KinWorkTarget & { readonly shared: ImportAsset | null 
   const nameOf = (personId: string) => directory.names.people.get(personId) ?? "Someone";
   const [picked, setPicked] = useState<KinImportFile | null>(null);
   const [checked, setChecked] = useState<KinImportCheck | null>(null);
-  const decimal = kinImportDecimalChoice(checked, useMessages());
+  const m = useMessages();
+  const decimal = kinImportDecimalChoice(checked, m);
   const [mapping, setMapping] = useState<KinImportMapping | null>(null);
   const [choices, setChoices] = useState<KinImportChoices>(KIN_IMPORT_NO_CHOICES);
   const [applied, setApplied] = useState<KinImportApplied | null>(null);
@@ -528,7 +529,7 @@ function Importing(props: KinWorkTarget & { readonly shared: ImportAsset | null 
           ))}
         </ListSection>
         {checked.matches.length + checked.decide.length === 0 ? null : (
-          <ListSection title={KIN_IMPORT.matchesTitle} footer={KIN_IMPORT.matchesHint}>
+          <ListSection title={KIN_IMPORT.matchesTitle} footer={m(KIN_IMPORT.matchesHint)}>
             {checked.matches.map((match) => (
               <PickRow
                 key={match.source}

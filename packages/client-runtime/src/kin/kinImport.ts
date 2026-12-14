@@ -62,7 +62,9 @@ export const KIN_IMPORT = {
   monthFirst: "Month first",
   whatWillHappen: "What will happen",
   matchesTitle: "Matches what you have",
-  matchesHint: "Choose “Same company” to fill in missing details without replacing what you typed.",
+  matchesHint: msg(
+    "Choose an existing company to fill in missing details without replacing yours.",
+  ),
   inFile: "In the file",
   inKin: "Already in Avalon Flow",
   matchedBy: "Matched by",

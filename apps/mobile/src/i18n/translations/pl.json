@@ -17382,10 +17382,11 @@
   "b3b87fb870e58948": "Unpin",
   "107ff5d9c23c6c12": "Pin",
   "c482c77e0c64f704": "Clear this layout",
-  "afe07f629c10fc97": "Decimal point (.)",
-  "2027e72ef3d2881f": "Decimal comma (,)",
-  "36976fbc1ef4d1eb": ["Row ", ["line"], ": “", ["source"], "” → ", ["amount"]],
-  "4578ce2d4b0125f2": ["Row ", ["line"], ": what does “", ["source"], "” mean?"],
-  "c9e73baf5e2bf1f0": "Which decimal separator does this file use?",
-  "eac2e00be9db834a": "This choice applies to all ambiguous deal values in this file."
+  "afe07f629c10fc97": "Kropka dziesiętna (.)",
+  "2027e72ef3d2881f": "Przecinek dziesiętny (,)",
+  "36976fbc1ef4d1eb": ["Wiersz ", ["line"], ": „", ["source"], "” → ", ["amount"]],
+  "4578ce2d4b0125f2": ["Wiersz ", ["line"], ": co oznacza „", ["source"], "”?"],
+  "c9e73baf5e2bf1f0": "Jaki separator dziesiętny jest używany w tym pliku?",
+  "eac2e00be9db834a": "Ten wybór dotyczy wszystkich niejednoznacznych kwot transakcji w tym pliku.",
+  "6a468bcefa6d9254": "Wybierz istniejącą firmę, aby uzupełnić brakujące dane bez nadpisywania swoich."
 }
