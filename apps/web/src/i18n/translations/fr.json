@@ -1,4 +1,9 @@
 {
+  "1cddd78588e82fc5": "Messages",
+  "a1136b1496137f5b": "Tâches",
+  "4d658c465a6f1248": "Argent",
+  "a558e491281113bf": "Clients",
+  "e1abaa529a6bc31c": "Fichiers",
   "58340a699c9ec941": "Discussion annexe",
   "ee478f4526b4ca8f": "Fil",
   "e059497cb4d3306a": ["Fil sur ", ["machine"]],
@@ -25275,6 +25280,9 @@
   "0e9c72718fd411b6": "For information",
   "9837b7e766802c65": ["Now: ", ["state"]],
   "97f1640009c7cb5d": "Open a separate chat with Finance. Invite invoice readers from chat details.",
+  "3f8b7bb6d0fa3917": "Aucun compte d’IA n’est encore connecté sur l’ordinateur d’Avalon Flow. Connectez-en un, puis revenez.",
+  "91fe98211115799a": "Aucun compte d’IA n’est encore connecté sur l’ordinateur d’Avalon Flow. Demandez au propriétaire d’en connecter un.",
+  "ca482078eb2e9a68": "Se connecter à un compte d’IA",
   "7dfd91433f666618": "The agent reads this before every reply. Teammates don't see it.",
   "29c9d886008f6108": "Required",
   "97fbaa7f55824de2": "Draft a mail rule",
@@ -25594,11 +25602,19 @@
   "853da4249ce6ad43": "Ordre de l’équipe",
   "01bf494c1da4e5a9": "Utiliser mon ordre",
   "30c8423abdbbfe1c": "Restaurer l’ordre d’origine",
-  "f15e3f36701a377a": "Le ZIP contient les clients, contacts, projets, listes, entrées, paiements, commentaires, l’historique des contacts, les documents actuels et leurs fichiers.",
-  "7d065307dfdafea8": "Il inclut les membres de l’équipe, leurs rôles et leurs droits d’accès.",
-  "8281ad7cdd8ba5b8": "L’import restaure les clients, contacts, projets et entrées. Conservez les autres fichiers pour consultation.",
-  "3411db1623d0eb21": "Ce n’est pas une sauvegarde complète. Les identifiants, sessions et données bancaires sont exclus. Consultez README.txt.",
-  "f11a59986a7e0239": "Vous obtenez aussi les discussions, pièces jointes, fichiers et dossiers que vous pouvez ouvrir, sauf ceux de la corbeille.",
-  "767ab4e7c2056589": "Seuls les titres et aperçus de la mémoire de l’entreprise sont inclus.",
-  "f5162206cf49628e": "Cet export est trop volumineux pour un seul fichier ; demandez une sauvegarde à la personne qui gère le serveur."
+  "f5162206cf49628e": "Cet export est trop volumineux pour un seul fichier ; demandez une sauvegarde à la personne qui gère le serveur.",
+  "8244f511b0fb6130": "Un zip de vos clients, contacts, projets, listes, documents et fichiers, de votre équipe et des discussions que vous pouvez lire.",
+  "eec88ac1d53a06af": "Ce n'est pas une sauvegarde complète : l'import restaure les clients, contacts, projets et entrées. Les clés, les connexions et les coordonnées bancaires ne sortent jamais.",
+  "aecb583b34e7429b": "Comptes IA",
+  "3e599802901a5965": "Rien à quoi se connecter pour l’instant",
+  "d8da4e798b2c2f75": [
+    "Demandez à la personne qui gère ",
+    ["environment"],
+    " d’y configurer un compte IA."
+  ],
+  "5682adc26bd4d0fc": [
+    "Pas encore prêt sur ",
+    ["environment"],
+    ". Demandez à la personne qui le gère de le configurer."
+  ]
 }

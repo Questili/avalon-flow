@@ -12,6 +12,7 @@ import { evaluate } from "./values.ts";
 import { decide, type Checkpoint } from "./decide.ts";
 import { sendPrivate } from "./message.ts";
 import { eventSource } from "./validate.ts";
+import { enqueueDates } from "./dates.ts";
 import { eventInputs } from "./source.ts";
 import { authorize, decode, encode, invalid, readJson, schedule, type Saved } from "./store.ts";
 import { runWork } from "./work.ts";
@@ -212,6 +213,7 @@ export const tick = Effect.fn("SpaceProcesses.tick")(function* (orgId: KinOrgId)
     yield* sql`SELECT 1 FROM kin_space_processes WHERE org_id=${orgId} AND status='active' LIMIT 1`;
   if (!ready) return;
   yield* sql.withTransaction(enqueue(orgId, now));
+  yield* sql.withTransaction(enqueueDates(orgId, now));
   for (let i = 0; i < 16; i++) {
     if (!(yield* sql.withTransaction(advance(orgId, now)))) break;
   }

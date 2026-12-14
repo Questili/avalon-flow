@@ -30,6 +30,7 @@ import { KIN_DEVELOPER_COPY } from "@t3tools/client-runtime/kin/kinBlocks";
 import { KIN_DEVELOPER_PANEL_COPY } from "@t3tools/client-runtime/kin/kinDeveloper";
 import { appAtomRegistry } from "../rpc/atomRegistry";
 import { kinClient } from "./kinClient";
+import { isInKinDesktopWindow } from "./kinDesktopWindow";
 import { kinDeveloperOnAtom, openKinDeveloperPanel, setKinDeveloperOn } from "./kinDeveloperState";
 import { kinListShownAt, kinReturnHref } from "./kinListSwitch";
 import { kinSearchHitPlace } from "./kinPlaces";
@@ -338,7 +339,7 @@ export function useKinPalette(input: {
         .filter(
           (item) =>
             (item.value.startsWith("action:kin-") && item.value !== "action:kin-switch-list") ||
-            item.value.startsWith("action:workspace-focus:") ||
+            (!isInKinDesktopWindow() && item.value.startsWith("action:workspace-focus:")) ||
             KEPT_OVER_KIN.has(item.value),
         )
         .map((item) =>

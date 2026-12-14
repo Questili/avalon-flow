@@ -42,7 +42,7 @@ export function KinCompanyExportSection(props: KinWorkTarget) {
         onPress={() =>
           Dialog.confirm({
             title: KIN_COMPANY_SETTINGS.exportRow,
-            message: `${KIN_COMPANY.export.detail.map((part) => m(part)).join(" ")}\n\n${m(KIN_COMPANY.export.leaves)}`,
+            message: `${m(KIN_COMPANY.export.detail)}\n\n${m(KIN_COMPANY.export.leaves)}`,
             confirmText: KIN_COMPANY.export.share,
             onConfirm: () => void download(),
           })

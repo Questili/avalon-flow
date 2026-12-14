@@ -24,6 +24,7 @@ export function makeKinShellTransitions(remembered: string | null) {
 
   return {
     remembered: () => team,
+    downloadOrigin: () => (attempt === null ? team : null),
     attempt: () => attempt,
     /** The origin the window may show now: the link being redeemed, else the remembered team. */
     hostOrigin: () => attempt?.origin ?? team,
@@ -39,8 +40,15 @@ export function makeKinShellTransitions(remembered: string | null) {
       attempt = { ...next, committed: false };
       return attempt;
     },
-    committed: (seen: number) => {
-      if (attempt?.generation === seen) attempt = { ...attempt, committed: true };
+    committed: (seen: number, url: URL) => {
+      if (attempt?.generation !== seen || url.origin !== attempt.origin) return;
+      if (url.pathname === attempt.page) {
+        attempt = { ...attempt, committed: true };
+      } else if (attempt.committed && attempt.origin === team && url.pathname === "/kin") {
+        // “Open chats” on an already signed-in invite never posts a redemption result.
+        attempt = null;
+        generation++;
+      }
     },
     /** The link worked: it becomes the team, and the old team (if another) is to be cleared. */
     joined: (seen: number) => {

@@ -728,6 +728,15 @@ function ReadySpace(
                         kit={detailKit}
                       />
                     </RecordPanelFields>
+                    {identity && (
+                      <KinSpaceProcesses
+                        processes={props.view.processes}
+                        record={identity}
+                        send={props.send}
+                        canAct={canShape}
+                        requests={processRequests}
+                      />
+                    )}
                   </div>
                 )}
               </aside>

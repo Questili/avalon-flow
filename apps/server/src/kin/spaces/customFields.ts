@@ -36,7 +36,13 @@ export function editFields(
         )
           return "Give at least two different choices.";
       } else if (choices !== undefined) return "Only a choice field takes options.";
-      const field: Field = { list, label, name, kind: op.kind, ...(choices ? { choices } : {}) };
+      const field: Field = {
+        list,
+        label,
+        name,
+        ...(op.kind === "date" ? { kind: "text", format: "date" } : { kind: op.kind }),
+        ...(choices ? { choices } : {}),
+      };
       return [...current, field];
     }
     case "rename":
@@ -71,7 +77,7 @@ export function customSpec(field: Field, writes: boolean): KinSpaceField {
     name: field.name,
     label: field.label,
     writes,
-    kind: choices ? "choice" : "text",
+    kind: choices ? "choice" : (field.format ?? "text"),
     ...(choices ? { options: choices.map((name) => ({ id: name, name })) } : {}),
   };
 }

@@ -97,6 +97,7 @@ import {
   type KinWorkDirectory,
   type KinWorkTarget,
 } from "./state/useKinWork";
+import { KinWorkProcesses } from "./KinSpaceProcesses";
 import { KinRecordFields } from "./KinRecordFields";
 import { KinSpaceInlineMenus } from "./KinSpaceInline";
 import { KinAsideNote, KinAttentionSection } from "./KinAttention";
@@ -551,7 +552,10 @@ function KinProjectBody(
         attention={
           <>
             {props.inline ? null : (
-              <KinRecordFields target={props} record={view.key} list="projects" />
+              <>
+                <KinWorkProcesses target={props} row={props.page.project} />
+                <KinRecordFields target={props} record={view.key} list="projects" />
+              </>
             )}
             <KinAsideNote
               environmentId={environmentId}

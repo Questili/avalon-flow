@@ -1,11 +1,18 @@
 import {
+  AuthProvidersManageScope,
+  type AuthSessionState,
   EnvironmentId,
+  ProviderDriverKind,
+  ProviderInstanceId,
+  type ServerProvider,
   KinAgentId,
   KinChatId,
   KinOrgId,
   type KinAgentPage,
   type KinLeadProfile,
 } from "@t3tools/contracts";
+import { AsyncResult } from "effect/reactivity";
+import { useLocation } from "@tanstack/react-router";
 import { describe, expect, it, vi } from "vite-plus/test";
 import { page, userEvent } from "vite-plus/test/browser";
 
@@ -24,6 +31,8 @@ vi.mock(import("./kinClient"), async (importOriginal) => {
   const Cause = await import("effect/Cause");
   const { KinChatError: Refused } = await import("@t3tools/contracts");
   const allowed = Atom.make(true);
+  const empty = Atom.make(AsyncResult.success({ leads: [] }));
+  const defaults = Atom.make(AsyncResult.success({ model: null }));
   const agentPage = Atom.make(() => AsyncResult.success(host.page)).pipe(Atom.keepAlive);
   const leads = Atom.make(() =>
     AsyncResult.success({ leads: [(host.page as KinAgentPage).profile] }),
@@ -33,7 +42,9 @@ vi.mock(import("./kinClient"), async (importOriginal) => {
     kinClient: {
       ...real.kinClient,
       agentPage: () => agentPage,
-      leads: () => leads,
+      leads: ({ environmentId }: { environmentId: string }) =>
+        environmentId === "empty" ? empty : leads,
+      agentDefaults: () => defaults,
       memorySetVisibility: { ...real.kinClient.memorySetVisibility, permissionAtom: () => allowed },
       leadUpdate: {
         label: "test:leadUpdate",
@@ -52,8 +63,11 @@ vi.mock(import("./kinClient"), async (importOriginal) => {
 });
 
 import "~/index.css";
-import { render } from "../../test/render";
-import { AppAtomRegistryProvider } from "../rpc/atomRegistry";
+import { act, render } from "../../test/render";
+import { environmentSession } from "../state/session";
+import { serverEnvironment } from "../state/server";
+import { kinLeadFormAtom } from "./kinLeadForm";
+import { appAtomRegistry, AppAtomRegistryProvider } from "../rpc/atomRegistry";
 import { KinAgentDetails } from "./KinAgentPage";
 import { KinLeadDialogHost } from "./KinLeadDialog";
 
@@ -152,4 +166,69 @@ describe("an agent's page", () => {
       .toBeVisible();
     await expect.element(box).toHaveValue("Invoices, the bank and payroll.");
   });
+});
+
+function LeadRoute() {
+  const path = useLocation({ select: (location) => location.pathname });
+  return path === "/kin" ? <KinLeadDialogHost /> : null;
+}
+
+it("keeps the first agent draft through Providers when installed models are signed out", async () => {
+  const environmentId = EnvironmentId.make("empty");
+  appAtomRegistry.ensureNode(environmentSession.sessionStateAtom(environmentId)).setInitialValue(
+    AsyncResult.success<AuthSessionState>({
+      authenticated: true,
+      scopes: [AuthProvidersManageScope],
+      auth: {
+        policy: "loopback-browser",
+        bootstrapMethods: [],
+        sessionMethods: [],
+        sessionCookieName: "test-session",
+      },
+    }),
+  );
+  const providers = appAtomRegistry.ensureNode(serverEnvironment.providersValueAtom(environmentId));
+  const provider: ServerProvider = {
+    instanceId: ProviderInstanceId.make("claudeAgent"),
+    driver: ProviderDriverKind.make("claudeAgent"),
+    enabled: true,
+    installed: true,
+    version: null,
+    status: "error",
+    auth: { status: "unauthenticated" },
+    models: [{ slug: "invented-model", name: "Invented", isCustom: false, capabilities: null }],
+    checkedAt: "2026-12-14T00:00:00.000Z",
+    skills: [],
+    slashCommands: [],
+  };
+  providers.setInitialValue([{ ...provider, auth: { status: "unknown" } }]);
+  appAtomRegistry.set(kinLeadFormAtom, { environmentId, orgId: target.orgId, lead: null });
+  try {
+    await using screen = await render(
+      <AppAtomRegistryProvider>
+        <LeadRoute />
+      </AppAtomRegistryProvider>,
+      { router: "/kin" },
+    );
+    const name = page.getByRole("textbox", { name: "Name", exact: true });
+    const charter = page.getByRole("textbox", { name: "What it's responsible for" });
+    await userEvent.type(name, "Accounts");
+    await userEvent.type(charter, "Checks invoices.");
+    await expect.element(page.getByRole("status", { name: "Loading" })).toBeVisible();
+    await expect.element(page.getByText(/No AI account is signed in/)).not.toBeInTheDocument();
+    await expect.element(page.getByRole("button", { name: "Create agent" })).toBeDisabled();
+    await act(() => providers.setInitialValue([provider]));
+    await expect.element(page.getByText(/No AI account is signed in/)).toBeVisible();
+    await expect.element(page.getByRole("button", { name: "Create agent" })).toBeDisabled();
+    await userEvent.click(page.getByRole("button", { name: "Sign in to an AI account" }));
+    await vi.waitFor(() =>
+      expect(screen.router!.state.location.pathname).toBe("/settings/providers"),
+    );
+    await expect.element(page.getByRole("dialog")).not.toBeInTheDocument();
+    screen.router!.history.back();
+    await expect.element(name).toHaveValue("Accounts");
+    await expect.element(charter).toHaveValue("Checks invoices.");
+  } finally {
+    appAtomRegistry.set(kinLeadFormAtom, null);
+  }
 });

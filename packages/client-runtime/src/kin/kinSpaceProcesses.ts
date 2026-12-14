@@ -1,4 +1,11 @@
-import type { KinSpaceShapeInput, KinSpaceShapeResult, KinSpaceView } from "@t3tools/contracts";
+import type {
+  KinSpaceOpenedRecord,
+  KinRecord,
+  KinProjectRow,
+  KinSpaceShapeInput,
+  KinSpaceShapeResult,
+  KinSpaceView,
+} from "@t3tools/contracts";
 import { mFallback, msg, type M } from "gt-i18n";
 
 import { KIN_CHECK_CONNECTION, kinWonConflictName } from "./kinAnswers.ts";
@@ -13,6 +20,35 @@ import type { KinListOutcome } from "./kinLists.ts";
 export type KinSpaceProcess = NonNullable<KinSpaceView["processes"]>[number];
 type ProcessAction = NonNullable<KinSpaceShapeInput["processAction"]>;
 export type KinSpaceProcessVerb = ProcessAction["action"];
+
+export type KinWorkProcessRow =
+  | Pick<KinRecord, "key" | "rev" | "sensitive" | "sensitiveInherited" | "confirmed" | "shared">
+  | Pick<KinProjectRow, "key" | "rev" | "sensitive" | "sensitiveInherited">;
+
+export type KinProcessRecord =
+  | KinSpaceOpenedRecord
+  | {
+      readonly list: KinSpaceOpenedRecord["list"];
+      readonly row: KinWorkProcessRow;
+    };
+
+export function kinSpaceRecordButtons(
+  processes: KinSpaceView["processes"],
+  opened: KinProcessRecord,
+) {
+  const { row } = opened;
+  if (row.sensitive || ("sensitiveInherited" in row && row.sensitiveInherited)) return [];
+  if ("confirmed" in row && (!row.confirmed || !row.shared)) return [];
+  return (
+    processes?.filter(
+      (process) =>
+        process.recordList === opened.list &&
+        process.status === "active" &&
+        !process.otherMaker &&
+        !process.listArchived,
+    ) ?? []
+  );
+}
 
 export const KIN_SPACE_PROCESS_COPY = {
   section: msg("Workflows"),
@@ -84,6 +120,9 @@ export interface KinSpaceProcessButton {
 }
 
 const c = KIN_SPACE_PROCESS_COPY;
+
+export const kinSpaceRecordStarted = (process: KinSpaceProcess, resolve: M) =>
+  `${resolve(c.started)} · ${resolve(c.section)} → ${process.name}`;
 
 /** The buttons a workflow offers in its current state; a pending review comes first. */
 export function kinSpaceProcessButtons(process: KinSpaceProcess): readonly KinSpaceProcessButton[] {
@@ -209,25 +248,45 @@ export function kinSpaceProcessAction(
  */
 export function kinSpaceProcessRequests(newId: () => string) {
   const ids = new Map<string, string>();
-  const intent = (process: KinSpaceProcess, action: KinSpaceProcessVerb) =>
-    JSON.stringify([
-      process.id,
-      process.rev,
-      action,
-      process.review?.run ?? null,
-      process.retry ?? null,
-    ]);
+  let recent: { key: string; id: string; at: number } | undefined;
+  const intent = (
+    process: KinSpaceProcess,
+    action: KinSpaceProcessVerb,
+    record?: ProcessAction["record"],
+  ) =>
+    record
+      ? JSON.stringify([process.id, process.rev, action, record.key, record.rev])
+      : JSON.stringify([
+          process.id,
+          process.rev,
+          action,
+          process.review?.run ?? null,
+          process.retry ?? null,
+        ]);
   return {
-    idFor: (process: KinSpaceProcess, action: KinSpaceProcessVerb) => {
-      const key = intent(process, action);
+    idFor: (
+      process: KinSpaceProcess,
+      action: KinSpaceProcessVerb,
+      record?: ProcessAction["record"],
+    ) => {
+      const key = intent(process, action, record);
+      // A local host can acknowledge the first tap before the second tap lands.
+      if (record && recent?.key === key && performance.now() - recent.at < 750) return recent.id;
       const known = ids.get(key);
       if (known !== undefined) return known;
       const id = newId();
       ids.set(key, id);
       return id;
     },
-    settle: (process: KinSpaceProcess, action: KinSpaceProcessVerb) => {
-      ids.delete(intent(process, action));
+    settle: (
+      process: KinSpaceProcess,
+      action: KinSpaceProcessVerb,
+      record?: ProcessAction["record"],
+    ) => {
+      const key = intent(process, action, record);
+      const id = ids.get(key);
+      if (record && id) recent = { key, id, at: performance.now() };
+      ids.delete(key);
     },
   };
 }
@@ -264,14 +323,18 @@ export async function runKinSpaceProcessAction(
     ) => Promise<KinListOutcome<KinSpaceShapeResult>>;
   },
   resolve: M = mFallback,
+  record?: ProcessAction["record"],
 ): Promise<{ readonly done: true } | { readonly done: false; readonly problem: string }> {
   const out = await send
     .shape({
-      processAction: kinSpaceProcessAction(process, action, requests.idFor(process, action)),
+      processAction: {
+        ...kinSpaceProcessAction(process, action, requests.idFor(process, action, record)),
+        ...(record ? { record: { key: record.key, rev: record.rev } } : {}),
+      },
     })
     .catch(() => null);
   const result = kinSpaceProcessOutcome(out);
-  if (result.done || !result.uncertain) requests.settle(process, action);
+  if (result.done || !result.uncertain) requests.settle(process, action, record);
   return result.done
     ? { done: true }
     : { done: false, problem: result.problem ?? resolve(KIN_CHECK_CONNECTION) };

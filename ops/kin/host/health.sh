@@ -4,21 +4,35 @@
 source "$(dirname "${BASH_SOURCE[0]}")/update.sh" || exit 1
 PROC_DIR=/proc
 FENCE_MARKER=/etc/kin-agent/version
+# kin-backup.service is skipped while this file is missing, and nothing else fails.
+BACKUP_ENV="$HOME/.config/kin/backup.env"
 
 report() {
   local label=OK
   if [ "$2" = false ]; then label=FAIL; failed=1; fi
   if [ "$json" = yes ]; then
-    printf '%s"%s":{"ok":%s,"detail":"%s"}' "$separator" "$1" "$2" "$3"
+    printf '%s"%s":{"ok":%s,"detail":"%s"' "$separator" "$1" "$2" "$3"
+    if [ -n "${4:-}" ]; then printf ',"value":"%s"' "$4"; fi
+    printf '}'
     separator=,
   else
     echo "$label $1: $3"
   fi
 }
 
+# The link may have moved since systemd started the process.
+running_commit() {
+  local pid sha
+  pid="$(systemctl --user show -P MainPID kin-server 2>/dev/null)" || return 1
+  [[ "$pid" =~ ^[1-9][0-9]*$ ]] || return 1
+  sha="$(tr '\0' '\n' 2>/dev/null <"$PROC_DIR/$pid/environ" | sed -n 's/^KIN_BUILD_COMMIT=//p')" || return 1
+  [[ "$sha" =~ ^[0-9a-f]{40}$ ]] || return 1
+  echo "$sha"
+}
+
 health_main() {
   set -uo pipefail
-  local json=no separator='{' failed=0 url pid sha want got version good age newest file modified free
+  local json=no separator='{' failed=0 url sha want got version good age newest file modified free
   if [ "${1:-}" = --json ]; then json=yes; shift; fi
   [ "$#" -eq 0 ] || { echo "Usage: health.sh [--json]" >&2; return 2; }
   [ "$(id -un)" = kin ] || { echo "Run health.sh as kin." >&2; return 2; }
@@ -36,16 +50,10 @@ health_main() {
     report port false "$url did not answer; check T3CODE_PORT and restart kin-server"
   fi
 
-  # The link may have moved since systemd started the process.
-  pid="$(systemctl --user show -P MainPID kin-server 2>/dev/null)"
-  sha=""
-  if [[ "$pid" =~ ^[1-9][0-9]*$ ]]; then
-    sha="$(tr '\0' '\n' 2>/dev/null <"$PROC_DIR/$pid/environ" | sed -n 's/^KIN_BUILD_COMMIT=//p')"
-  fi
-  if ! [[ "$sha" =~ ^[0-9a-f]{40}$ ]]; then
+  if ! sha="$(running_commit)"; then
     report commit false "cannot verify running build; check kin-server and its KIN_BUILD_COMMIT"
   elif [ "$(readlink "$CURRENT")" != "$BUILDS/$sha" ] || [ ! -f "$CURRENT/apps/server/dist/bin.mjs" ]; then
-    report commit false "$sha running; check kin-current before restarting"
+    report commit false "$sha running; check kin-current before restarting" "$sha"
   else
     report commit true "$sha"
   fi
@@ -54,7 +62,9 @@ health_main() {
   if [[ "$want" =~ ^[1-9][0-9]*" "[1-9][0-9]*$ ]] && [ "$got" = "$want" ]; then
     report migrations true "${got% *}/K${got#* }"
   else
-    report migrations false "cannot confirm both migration heads; check kin-server logs before updating"
+    local heads=""
+    if [[ "$got" =~ ^[0-9]+" "[0-9]+$ ]]; then heads="${got% *}/K${got#* }"; fi
+    report migrations false "cannot confirm both migration heads; check kin-server logs before updating" "$heads"
   fi
   version="$(fence_version "$FENCE_MARKER")"
   if [ ! -e "$FENCE_MARKER" ] && [ ! -d "$AGENT_OPT_DIR" ]; then
@@ -76,10 +86,12 @@ health_main() {
   done
   age="no backup"
   if [ "$newest" -gt 0 ]; then age="$(( ($(date +%s) - newest) / 60 )) min old"; fi
-  if [[ "$good" =~ ^[1-9][0-9]{12}$ ]] && [ "$newest" -le "$(date +%s)" ] && [ "$(backups_to_keep)" = "$KEEP_BACKUPS_BACKED_UP" ]; then
+  if [ ! -f "$BACKUP_ENV" ]; then
+    report backup false "nightly backups are OFF: ~/.config/kin/backup.env is missing" off
+  elif [[ "$good" =~ ^[1-9][0-9]{12}$ ]] && [ "$newest" -le "$(date +%s)" ] && [ "$(backups_to_keep)" = "$KEEP_BACKUPS_BACKED_UP" ]; then
     report backup true "$age"
   else
-    report backup false "$age; verify nightly backup.env and run systemctl --user start kin-backup"
+    report backup false "$age; verify nightly backup.env and run systemctl --user start kin-backup" "$age"
   fi
   free="$(disk_of "$(dirname "$DB")" 2>/dev/null)"
   free="${free##* }"
@@ -88,7 +100,8 @@ health_main() {
   elif [ "$free" -ge "$SPACE_HEADROOM" ]; then
     report disk true "$((free / 1048576)) MiB free"
   else
-    report disk false "$((free / 1048576)) MiB free; leave at least 1 GiB on the database volume"
+    free="$((free / 1048576)) MiB free"
+    report disk false "$free; leave at least 1 GiB on the database volume" "$free"
   fi
   if timeout 10 codex login status >/dev/null 2>&1 ||
     timeout 10 claude auth status --json 2>/dev/null |

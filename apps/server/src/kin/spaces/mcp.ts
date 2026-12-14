@@ -130,14 +130,14 @@ export const SpaceShapeInput = Schema.Struct({
   space: KinSpaceId,
   team,
   create: Schema.optional(KinSpaceBody.fields.name.check(Schema.isMaxLength(60))),
-  icon: Schema.optional(KinSpaceIcon).annotate({
-    description: "Icon on create or rebuild.",
-  }),
+  icon: Schema.optional(KinSpaceIcon),
   blank: Schema.optional(Schema.Literal(true)),
   controlsOnly: Schema.optional(Schema.Literal(true)).annotate({
-    description: "True only on explicit request for a button-only page (no lists or figures).",
+    description: "Explicit button-only request.",
   }),
-  field: KinSpaceShapeInput.fields.field,
+  field: KinSpaceShapeInput.fields.field.annotate({
+    description: "team:true. Add alone. Use addedField.name + rev. date=YYYY-MM-DD",
+  }),
   rev: Schema.optional(NonNegativeInt),
   ops: Schema.optional(Schema.Array(KinSpaceOpInput)),
   undo: Schema.optional(Schema.Literal(true)),
@@ -151,6 +151,7 @@ export const SpaceShapeResult = Schema.Union([
     workflow: Schema.optional(Schema.Unknown),
     rev: Schema.Number,
     rebasedFrom: Schema.optional(Schema.Number),
+    addedField: Schema.optional(KinSpaceCustomField),
     /** What the person's screen says, with an Undo beside it. */
     receipt: Schema.String,
     ...Outline,
@@ -221,7 +222,8 @@ const runCatalogue = Effect.fnUntraced(function* (
       ? {
           ...available,
           workflows:
-            "Use space_shape with space and workflow only. {preview:details,example?:sampleFields} tests without saving. {draft:details} saves for the owner to review and turn on in the Space. For changes use {id,rev,pause:true}, then {id,rev,draft:details} or {id,rev,restore:version}. Use space_read with workflow:id for details and recent runs. " +
+            "Use space_shape with space and workflow only. {preview:details,example?:sampleFields} tests without saving. {draft:details} saves for the owner to review and turn on in the Space. For changes use {id,rev,pause:true}, then {id,rev,draft:details} or {id,rev,restore:version}. Use space_read with workflow:id for details and recent runs. recordButton accepts work, projects and shared custom lists, not yet clients, deals or invoices. Only the workflow maker sees its name as a button on that list’s record pages, never on sensitive records. " +
+            '\nDate start {when:"date", list, field, days}: due on shared tasks (work) or projects; due or a shared date field on team lists (list:<id>). Not Clients, Deals or Invoices. Whole days -365 to 365 (- before, 0 on, + after). No before.*. Records last edited by a coding agent are skipped. Include the date in an example to see runDay.\n' +
             (yield* workflowGuide(
               orgId,
               available.sources.map(({ list }) => list),
@@ -344,7 +346,12 @@ const runShape = Effect.fnUntraced(function* (lead: Lead, input: typeof SpaceSha
   const viewer = yield* readViewerOf(lead, people);
   const chief = yield* chiefRequest(lead, personId);
   if (input.workflow !== undefined) {
-    if (!chief || viewer._tag !== "ownerLevel" || viewer.keyed) return yield* chiefOnly;
+    if (!chief) return yield* chiefOnly;
+    if (viewer._tag !== "ownerLevel" || viewer.keyed)
+      return yield* new KinChatError({
+        reason: "not_allowed",
+        message: "Only the owner or a co-owner can set up or change workflows.",
+      });
     if (Object.keys(input).some((key) => key !== "space" && key !== "workflow"))
       return yield* invalid("Change the workflow separately from the layout.");
     const out = yield* KinSpaces.workflow(
@@ -482,7 +489,7 @@ const shared = {
 export const spaceCatalogueTool = Tool.make("space_catalogue", {
   ...shared,
   description:
-    "Find Space layout options to show a list's entries, choose its columns and set sort order. Returns Space ids, block kinds and inputs, readable lists with field names, labels and types, and workflows blocks can run. A list or field that isn't here doesn't exist for them. Read-only.",
+    "Find columns, sort, board, fields. Check existing Spaces and lists before creating either. Returns Space ids, block inputs, built-in and team lists, field names, labels, types and workflows. Private lists stay out of Spaces. Read-only.",
   parameters: SpaceCatalogueInput,
   success: KinSpaceCatalogue,
 }).annotate(McpSchema.EnabledWhen, enabled);
@@ -497,7 +504,7 @@ export const spaceReadTool = Tool.make("space_read", {
 
 export const spaceShapeTool = Tool.make("space_shape", {
   ...shared,
-  description: `Edit Space layout: show a list's entries, choose its columns and sort order, reorder a pipeline board or list. Create, hide or undo in a Chief DM only. Use space_read's space id and rev, never its name. Personal unless asked for team (team:true on both; owners create, editors can edit). Example ops: [{"op":"move","part":"prospects","into":"home","after":"start"},{"op":"set","part":"pipeline","props":{"layout":"rows","groupBy":null}}]. Hide via set hidden:true. undo:true or restore:N. On ok:false nothing changed; apply the supplied fix. Create: space:"new", create:"Name", optional icon, e.g. ops:[{"op":"add","into":"home","part":{"type":"slot","id":"add-task","slot":"newTask"}}]. Part ids lowercase, never camelCase. blank:true rebuild only on request. Work/figures first; one main add, ≤3 related actions. Give readable titles. Only explicit button-only requests get controlsOnly:true. space_catalogue has fields, slots and workflow guide (draft; owner activates). Separate team field edits. New list: list_define then await approval. Never edits records or grants access (Settings → Team). Tell where in All spaces.`,
+  description: `Edit built-in/team columns, sort, board, fields. Create, hide parts or undo in a Chief DM only. Remove a Space: archive, never strip parts. Use space_read's id and rev, never a name. Personal unless asked for team (team:true on both; owners create, editors can edit). Example ops: [{"op":"move","part":"prospects","into":"home","after":"start"},{"op":"set","part":"pipeline","props":{"layout":"rows","groupBy":null}}]. Set hidden:true to hide, null to show. undo:true or restore:N. On ok:false nothing changed; apply the supplied fix. Create: space:"new", create:"Name", optional icon, e.g. ops:[{"op":"add","into":"home","part":{"type":"slot","id":"add-task","slot":"newTask"}}]. Part ids lowercase, never camelCase. blank:true rebuild only on request (icon optional). Work/figures first; one main add, ≤3 related actions. Give readable titles. controlsOnly:true only for button-only requests. space_catalogue has fields, slots and workflow guide (draft; owner activates). Reuse lists and Spaces. New tracker: list_define, await approval. Never edits records or grants access (Settings → Team). Tell where in All spaces.`,
   parameters: SpaceShapeInput,
   success: SpaceShapeResult,
 }).annotate(McpSchema.EnabledWhen, enabled);
