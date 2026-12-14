@@ -11,6 +11,7 @@
 #   sudo /root/kin-ops/ops/kin/host/setup.sh [--dry-run] [--user kin] [--agent-user kin-agent] [--checkout /home/kin/t3code] [--node /usr/bin/node]
 #
 # --checkout is kin's source clone. Builds live in ~kin/kin-builds; update.sh makes them.
+# --prepare defers the checklist until install.sh has run the first build.
 set -euo pipefail
 
 KIN_USER=kin
@@ -22,17 +23,19 @@ SYSTEM_UNIT_DIR=/etc/systemd/system
 CHECKOUT=""
 NODE_OVERRIDE=""
 DRY_RUN=0
+PREPARE=0
 SCRIPT_DIR="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)"
 AGENT_SRC="$(cd "$SCRIPT_DIR/.." && pwd)/agent"
 ORIG_ARGS=("$@")
 
 usage() {
-  sed -n '2,12p' "${BASH_SOURCE[0]}" | sed 's/^# \{0,1\}//'
+  sed -n '2,14p' "${BASH_SOURCE[0]}" | sed 's/^# \{0,1\}//'
 }
 
 while [ $# -gt 0 ]; do
   case "$1" in
     --dry-run) DRY_RUN=1 ;;
+    --prepare) PREPARE=1 ;;
     --user) KIN_USER="${2:?--user needs a name}"; shift ;;
     --agent-user) AGENT_USER="${2:?--agent-user needs a name}"; shift ;;
     --checkout) CHECKOUT="${2:?--checkout needs a path}"; shift ;;
@@ -427,7 +430,7 @@ find_root_node() {
   if [ -n "$NODE_OVERRIDE" ]; then
     candidates+=("$NODE_OVERRIDE")
   fi
-  candidates+=(/usr/bin/node /usr/local/bin/node)
+  candidates+=(/usr/bin/node /usr/local/bin/node /root/kin-runner-node)
   if command -v node >/dev/null 2>&1; then
     candidates+=("$(command -v node)")
   fi
@@ -941,6 +944,8 @@ else
 fi
 
 # 5. Checklist.
+# install.sh runs the full checklist after kin has installed the tools and built the server.
+if [ "$PREPARE" = 1 ] && [ "$DRY_RUN" = 0 ]; then exit 0; fi
 say ""
 say "Avalon Flow host checklist ($KIN_USER, $KIN_HOME)"
 FAILED=0
