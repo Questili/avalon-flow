@@ -201,7 +201,7 @@ export const access: readonly MultiScenario[] = [
     title: "A co-owner is demoted while reading Money",
     async prepare(host) {
       const personId = personIdOf(host.instance, "meera");
-      const denied = text("Money isn't open to you");
+      const denied = text("Money isn't on for you");
       return {
         actors: { a: actor("owner", "money"), b: actor("meera", "money") },
         cleanup: async () => {

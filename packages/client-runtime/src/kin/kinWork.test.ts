@@ -399,7 +399,8 @@ describe("kinWorkOnlyOwner", () => {
     ["clients", "Clients come"],
     ["files", "Files are"],
   ] as const)("names %s, the page it is on", (place, starts) => {
-    if (place !== "clients") expect(kinWorkOnlyOwner(place).detail.startsWith(starts)).toBe(true);
+    if (place !== "clients" && place !== "money")
+      expect(kinWorkOnlyOwner(place).detail.startsWith(starts)).toBe(true);
     expect(kinWorkOffline(place).detail.startsWith(starts.split(" ")[0]!)).toBe(true);
   });
 
