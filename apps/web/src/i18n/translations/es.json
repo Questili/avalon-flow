@@ -25426,7 +25426,16 @@
   "cecfc74c9afcfc51": "Workflow removed. Ask your Chief to bring it back.",
   "c33e2667518bac9c": "Section",
   "e1251b537e0c3a45": "Entries",
+  "08130b53bc897267": "Otra persona ya tiene activa una regla para tratos ganados. Pídele que la modifique.",
+  "53ff82dd65c0239e": "El trato se volvió a abrir antes de crear la tarea.",
+  "ee05f4e05e946590": "El trato ya no está disponible para esta tarea.",
+  "4c1d416b8b1da316": [
+    "Ya hay una regla activa para los tratos ganados. Modifica «",
+    ["name"],
+    "» en su lugar."
+  ],
   "fb5e5ebe2f328082": "Workflow steps",
+  "1b7ab6a49c8f466f": "Este flujo de trabajo está en pausa porque su lista está archivada.",
   "420e32fb4d99d8f8": "Hide steps",
   "2eb78950760d2f9e": "Spaces",
   "90f7653ef56157aa": ", shared with the team",
@@ -25452,5 +25461,17 @@
   "4578ce2d4b0125f2": ["Fila ", ["line"], ": ¿qué significa «", ["source"], "»?"],
   "c9e73baf5e2bf1f0": "¿Qué separador decimal usa este archivo?",
   "eac2e00be9db834a": "Esta opción se aplica a todos los importes ambiguos de las oportunidades de este archivo.",
-  "6a468bcefa6d9254": "Elige una empresa existente para completar los datos que faltan sin reemplazar los tuyos."
+  "6a468bcefa6d9254": "Elige una empresa existente para completar los datos que faltan sin reemplazar los tuyos.",
+  "6825a81f68af802a": "Más Spaces",
+  "11fa0a3f4adcfd09": "No se pudieron cambiar tus Spaces fijados.",
+  "fed36d992955ccd6": "Desfijar",
+  "d00c9b4bc82bf062": "Fijar en lugar de",
+  "fffa4e9d7d892806": "Fijar",
+  "1a3b577a309d25f7": "Predeterminado del equipo guardado sin los Spaces que solo tú puedes ver.",
+  "1c8d21fc16ed9695": "Predeterminado del equipo guardado.",
+  "74cffa2a7b30d73b": "Organizar tus Spaces",
+  "f731502a1b89f6df": "Usar el predeterminado del equipo",
+  "853da4249ce6ad43": "Predeterminado del equipo",
+  "01bf494c1da4e5a9": "Usar mi orden",
+  "30c8423abdbbfe1c": "Restaurar el orden original"
 }

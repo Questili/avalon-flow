@@ -5,9 +5,8 @@ import type * as EnvironmentRegistry from "../connection/registry.ts";
 import { kinAccessMeAtom } from "./kinAccess.ts";
 import type { KinClient } from "./kinClient.ts";
 import { kinPlaceReach } from "./kinJoin.ts";
-import { KIN_MONEY_SUMMARY } from "./kinMoneyStream.ts";
 import { kinDestinations, type KinDestination, type KinPlacesRefused } from "./kinNavigation.ts";
-import { kinLiveOrPlain, type KinScreenTarget } from "./kinScreenReads.ts";
+import type { KinScreenTarget } from "./kinScreenReads.ts";
 import {
   kinWorkFailuresOf,
   kinWorkHostClients,
@@ -52,7 +51,7 @@ export function kinPlacesFromMe(input: {
 /**
  * The destinations this person has, for the nav, the palette, the shortcuts and the phone's dock:
  * from what the host's `kin.access.me` says it refuses. Only a host older than that answer is
- * asked through Work's and Money's own streams; a newer one's stay shut outside the place.
+ * asked through Work and Money; a newer one's stay shut outside the place.
  */
 export function makeKinPlaces<R, ER>(input: {
   readonly kinClient: KinClient;
@@ -75,20 +74,11 @@ export function makeKinPlaces<R, ER>(input: {
       );
       const work = kinWorkScreenState({ allowed, link: "connected", live });
       const ready = work._tag === "ready";
-      // Money's line as the screens read it: its stream for the owner level, else a plain read.
-      const where = kinLiveOrPlain(
-        ownerLevel,
-        get(kinClient.moneyStreamed({ environmentId, input: { orgId } })),
-      );
+      // A legacy host needs a refusal probe, not a live Money screen in the dock.
       const moneyRefused =
         ready &&
-        where !== "waiting" &&
         refusedBy(
-          where === "live"
-            ? get(
-                kinClient.moneyLive({ environmentId, input: { orgId, parts: KIN_MONEY_SUMMARY } }),
-              )
-            : get(kinClient.workOwed({ environmentId, input: { orgId, upcomingRows: false } })),
+          get(kinClient.workOwed({ environmentId, input: { orgId, upcomingRows: false } })),
         );
       const destinations = kinDestinations({
         work: work._tag !== "refused",

@@ -25242,7 +25242,16 @@
   "cecfc74c9afcfc51": "Workflow removed. Ask your Chief to bring it back.",
   "c33e2667518bac9c": "Section",
   "e1251b537e0c3a45": "Entries",
+  "08130b53bc897267": "Någon annan har redan aktiverat en regel för vunna affärer. Be den personen att ändra regeln.",
+  "53ff82dd65c0239e": "Affären öppnades igen innan uppgiften skapades.",
+  "ee05f4e05e946590": "Affären är inte längre tillgänglig för den här uppgiften.",
+  "4c1d416b8b1da316": [
+    "En regel för vunna affärer är redan aktiv. Ändra ”",
+    ["name"],
+    "” i stället."
+  ],
   "fb5e5ebe2f328082": "Workflow steps",
+  "1b7ab6a49c8f466f": "Arbetsflödet är pausat eftersom listan är arkiverad.",
   "420e32fb4d99d8f8": "Hide steps",
   "2eb78950760d2f9e": "Spaces",
   "90f7653ef56157aa": ", shared with the team",
@@ -25268,5 +25277,17 @@
   "4578ce2d4b0125f2": ["Rad ", ["line"], ": Vad betyder ”", ["source"], "”?"],
   "c9e73baf5e2bf1f0": "Vilket decimaltecken används i filen?",
   "eac2e00be9db834a": "Valet gäller alla affärsbelopp i filen som kan tolkas på två sätt.",
-  "6a468bcefa6d9254": "Välj ett befintligt företag för att fylla i det som saknas utan att ersätta dina uppgifter."
+  "6a468bcefa6d9254": "Välj ett befintligt företag för att fylla i det som saknas utan att ersätta dina uppgifter.",
+  "6825a81f68af802a": "Fler Spaces",
+  "11fa0a3f4adcfd09": "Det gick inte att ändra dina fästa Spaces.",
+  "fed36d992955ccd6": "Lossa",
+  "d00c9b4bc82bf062": "Fäst i stället för",
+  "fffa4e9d7d892806": "Fäst",
+  "1a3b577a309d25f7": "Teamets standard sparad utan de Spaces som bara du ser.",
+  "1c8d21fc16ed9695": "Teamets standard sparad.",
+  "74cffa2a7b30d73b": "Ordna dina Spaces",
+  "f731502a1b89f6df": "Använd teamets standard",
+  "853da4249ce6ad43": "Teamets standard",
+  "01bf494c1da4e5a9": "Använd min ordning",
+  "30c8423abdbbfe1c": "Återställ ursprunglig ordning"
 }

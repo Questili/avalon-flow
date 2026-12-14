@@ -1,3 +1,10 @@
+import {
+  AVAILABLE_CONNECTION_STATE,
+  ConnectionBlockedError,
+} from "@t3tools/client-runtime/connection";
+import { kinSessionEnds } from "@t3tools/client-runtime/kin/kinSessionEnd";
+import { environmentCatalog } from "../connection/catalog";
+import { startKinSessionEnds } from "./kinSessionEnd";
 import { EnvironmentId } from "@t3tools/contracts";
 import { AsyncResult, Atom } from "effect/reactivity";
 import { expect, it, vi } from "vite-plus/test";
@@ -51,3 +58,42 @@ it.each([
     await expect.element(screen.getByText("Invented project detail")).not.toBeInTheDocument();
   },
 );
+
+it("ends a rejected secondary session once without ending the primary or a transient disconnect", () => {
+  const secondary = EnvironmentId.make("secondary");
+  const primary = EnvironmentId.make("invented-host");
+  const session = (id: EnvironmentId) => kinSessionEnds.namespaceOf(id).sessionId;
+  const primarySession = session(primary);
+  const previous = session(secondary);
+  const state = appAtomRegistry.ensureNode(environmentCatalog.stateAtom(secondary));
+  const catalog = appAtomRegistry.ensureNode(environmentCatalog.catalogValueAtom);
+  appAtomRegistry.set(
+    fixture.inbox as Atom.Writable<AsyncResult.AsyncResult<{ readonly access?: "ended" }>>,
+    AsyncResult.success({}),
+  );
+  catalog.setInitialValue({ isReady: true, entries: new Map([[secondary, {}]]) } as never);
+  state.setInitialValue(
+    AsyncResult.success({ ...AVAILABLE_CONNECTION_STATE, phase: "backoff" as const }),
+  );
+  startKinSessionEnds();
+  expect(session(secondary)).toBe(previous);
+  const rejected = () =>
+    state.setInitialValue(
+      AsyncResult.success({
+        ...AVAILABLE_CONNECTION_STATE,
+        phase: "blocked" as const,
+        lastFailure: new ConnectionBlockedError({
+          reason: "authentication",
+          detail: "refused",
+          hop: "server",
+          sessionCredentialRejected: true,
+        }),
+      }),
+    );
+  rejected();
+  expect(session(secondary)).not.toBe(previous);
+  const ended = session(secondary);
+  rejected();
+  expect(session(secondary)).toBe(ended);
+  expect(session(primary)).toBe(primarySession);
+});
