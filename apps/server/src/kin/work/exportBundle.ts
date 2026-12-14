@@ -28,6 +28,8 @@ import { base64UrlDecodeUtf8, base64UrlEncode } from "../../auth/utils.ts";
 import type { PayloadSigner } from "../../auth/PayloadSigner.ts";
 import type { SecretStoreError } from "../../auth/ServerSecretStore.ts";
 import * as ServerConfig from "../../config.ts";
+import { KinMemoryChanges } from "../memory/MemoryChanges.ts";
+import * as SecretScan from "../memory/secretScan.ts";
 import { KinChatService } from "../chat/KinChatServiceKey.ts";
 import type { PersonIdentity } from "../chat/KinIdentity.ts";
 import { accessSql, isOwnerLevelSql } from "../people/KinAccess.ts";
@@ -54,8 +56,8 @@ import { zipStream, type ZipEntry } from "./zipStream.ts";
 /**
  * Everything the owner can take away: the company's clients, projects and entries as the JSONL
  * `kin import` reads, its docs as files, and the files its entries and docs hold, as one zip
- * streamed page by page. Memory stays in its own repository. Only these tables are read, so no
- * connection token, key, session, pairing code, invite or push token can be in it.
+ * streamed page by page. The list names content sources. Chat history and memory screening
+ * also consult their own visibility rules. Never dump raw rows or walk the host's blob store.
  */
 export const EXPORT_READS = [
   "kin_orgs",
@@ -763,6 +765,40 @@ const make = Effect.fn("KinExport.make")(function* (
 
   // A file the zip couldn't hold, or holds only part of, is named in MISSING.txt at the end.
   const missing: Array<string> = [];
+  const service = yield* KinMemoryChanges;
+  const scanner = yield* SecretScan.KinSecretScan.pipe(Effect.provide(SecretScan.layer));
+  const memory = Stream.unwrap(
+    Effect.gen(function* () {
+      // list reads the company branch only. Raw slots also contain rules and private notes.
+      const current = yield* service.list([viewer], { orgId }).pipe(Effect.option);
+      if (Option.isNone(current)) {
+        missing.push("memory  the list could not be read");
+        return Stream.empty;
+      }
+      return Stream.fromIterable(current.value.items).pipe(
+        Stream.mapEffect(({ title, preview }) =>
+          Effect.gen(function* () {
+            const checked = yield* scanner
+              .scan({
+                orgId,
+                files: [
+                  {
+                    path: "memory.jsonl",
+                    content: new TextEncoder().encode(`${title}\n${preview}`),
+                  },
+                ],
+              })
+              .pipe(Effect.option);
+            if (Option.isNone(checked) || checked.value.length > 0) {
+              missing.push("memory  an item did not pass the secret check");
+              return "";
+            }
+            return line({ title, preview });
+          }),
+        ),
+      );
+    }),
+  );
   const fileEntries = Stream.suspend(() => Stream.fromIterable(files)).pipe(
     Stream.mapEffect((one) =>
       Effect.gen(function* () {
@@ -809,7 +845,8 @@ const make = Effect.fn("KinExport.make")(function* (
     "",
     KIN_EXPORT_LEAVES,
     "chats.txt and chats.jsonl  Chats you can read, each followed by its posted messages, newest first. Attachments are in chats/ by ID.",
-    "Excluded: private chats you cannot open, memory, agents, check-ins, connections, social posts, budgets, statements, settings, project membership, assignments, repeats and history.",
+    "memory.jsonl  Current company memory titles and previews as shown in the app. Full memory stays on the host.",
+    "Excluded: private chats and memory you cannot open, agents, check-ins, connections, social posts, budgets, statements, settings, project membership, assignments, repeats and history.",
     "",
     `${EXPORT_RECORDS_FILE}  Clients, contacts, projects, every list and its entries with their payments, in the format \`kin import\` reads.`,
     `                   Restore it as the server owner on the computer running Avalon Flow with: kin import --file ${EXPORT_RECORDS_FILE} --apply`,
@@ -842,6 +879,7 @@ const make = Effect.fn("KinExport.make")(function* (
           { name: "chats.txt", data: chats(true).pipe(Stream.encodeText) },
         ),
       ),
+      Stream.concat(Stream.make({ name: "memory.jsonl", data: memory.pipe(Stream.encodeText) })),
       Stream.concat(docEntries),
       // Last: the docs and entries above named the files.
       Stream.concat(fileEntries),

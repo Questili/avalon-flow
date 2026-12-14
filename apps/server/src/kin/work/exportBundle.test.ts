@@ -8,7 +8,14 @@ import * as NodePath from "node:path";
 import * as NodeCrypto from "@effect/platform-node/NodeCrypto";
 import * as NodeServices from "@effect/platform-node/NodeServices";
 import { assert, describe, it } from "@effect/vitest";
-import { KIN_EXPORT_HOLDS, KIN_EXPORT_LEAVES, KinOrgId, KinPersonId } from "@t3tools/contracts";
+import {
+  KIN_SCOPE_COMPANY,
+  kinPrivateScopeId,
+  KIN_EXPORT_HOLDS,
+  KIN_EXPORT_LEAVES,
+  KinOrgId,
+  KinPersonId,
+} from "@t3tools/contracts";
 import * as ConfigProvider from "effect/ConfigProvider";
 import * as Effect from "effect/Effect";
 import * as Layer from "effect/Layer";
@@ -19,6 +26,13 @@ import * as Yauzl from "yauzl";
 
 import * as Option from "effect/Option";
 import * as PayloadSigner from "../../auth/PayloadSigner.ts";
+import { KinIdentity, KinIdentityConfig } from "../chat/KinIdentity.ts";
+import * as MemoryChanges from "../memory/MemoryChanges.ts";
+import * as MemoryConfig from "../memory/MemoryConfig.ts";
+import * as Memory from "../memory/Memory.ts";
+import * as ScopedMarkdownMemory from "../storage/ScopedMarkdownMemory.ts";
+import * as ScopedMemoryStore from "../storage/ScopedMemoryStore.ts";
+import * as Blobs from "../storage/BlobStore.ts";
 import * as ServerConfig from "../../config.ts";
 import { makeMigratedSqliteLayer } from "../persistence/migratedSqlite.testkit.ts";
 import * as KinEventQueue from "../lead/KinEventQueue.ts";
@@ -28,9 +42,9 @@ import * as KinImport from "./KinImport.ts";
 import * as KinRecords from "./KinRecords.ts";
 
 // Invented companies, people, amounts and secrets only.
-const from = KinOrgId.make("org-from");
+const from = KinOrgId.make("kin-default");
 const into = KinOrgId.make("org-into");
-const owner = KinPersonId.make("owner-from");
+const owner = KinPersonId.make("kin-default-owner");
 const ownerInto = KinPersonId.make("owner-into");
 const coOwner = KinPersonId.make("coowner-from");
 const member = KinPersonId.make("member-from");
@@ -43,12 +57,20 @@ const UNREADABLE = "kin-chat-docs-00000000-0000-4000-8000-000000000003-png";
 
 const layer = KinImport.layer.pipe(
   Layer.provideMerge(KinRecords.layer),
+  Layer.provideMerge(MemoryChanges.layer),
+  Layer.provideMerge(KinIdentity.layer),
+  Layer.provideMerge(KinIdentityConfig.layer),
+  Layer.provideMerge(Memory.layer),
+  Layer.provideMerge(MemoryConfig.layer([{ orgId: from, repoUrl: "local" }])),
+  Layer.provideMerge(ScopedMemoryStore.layer),
+  Layer.provideMerge(ScopedMarkdownMemory.layer),
   Layer.provideMerge(Chat.layer),
   Layer.provideMerge(Hub.layer),
   Layer.provideMerge(Repository.layer),
   Layer.provideMerge(KinEventQueue.layer),
   Layer.provideMerge(KinPersistence.layer),
   Layer.provideMerge(makeMigratedSqliteLayer()),
+  Layer.provideMerge(Blobs.hostLayer),
   Layer.provideMerge(ServerConfig.layerTest(process.cwd(), { prefix: "kin-export-" })),
   Layer.provideMerge(NodeServices.layer),
   Layer.provideMerge(NodeCrypto.layer),
@@ -58,12 +80,24 @@ const layer = KinImport.layer.pipe(
 const org = (orgId: KinOrgId, name: string, personId: KinPersonId) =>
   Effect.gen(function* () {
     const sql = yield* SqlClient.SqlClient;
-    yield* sql`INSERT INTO kin_orgs VALUES (${orgId}, ${name}, ${at})`;
+    if (orgId === from) {
+      const memory = yield* Memory.Memory;
+      yield* (yield* MemoryChanges.KinMemoryChanges).attachWriter({
+        items: (company) => memory.items(company),
+        undo: () => Effect.die("read only"),
+        retire: () => Effect.die("read only"),
+        restore: () => Effect.die("read only"),
+        relabel: () => Effect.die("read only"),
+        recordDecision: () => Effect.die("read only"),
+      });
+    }
+    yield* sql`INSERT INTO kin_orgs VALUES (${orgId}, ${name}, ${at})
+      ON CONFLICT (org_id) DO UPDATE SET name = excluded.name`;
     yield* sql`INSERT INTO kin_trigger_settings (org_id, time_zone, morning_brief, evening_summary,
         dream, full_rebuild_weekday, owner_check_weekday, owner_check, quiet_hours_json)
       VALUES (${orgId}, 'Asia/Kolkata', '08:00', '18:00', '02:00', 0, 1, '09:00', '[]')`;
     yield* sql`INSERT INTO kin_people (person_id, org_id, handle, display_name, created_at, access)
-      VALUES (${personId}, ${orgId}, ${`h-${personId}`}, 'Owner', ${at}, 'owner')`;
+      VALUES (${personId}, ${orgId}, ${`h-${personId}`}, 'Owner', ${at}, 'owner') ON CONFLICT (person_id) DO NOTHING`;
   });
 
 const header = {
@@ -313,6 +347,92 @@ describe("Download everything", () => {
       }
     }).pipe(Effect.provide(layer)),
   );
+  it.effect(
+    "includes current readable memory without private scopes, credentials or other companies",
+    () =>
+      Effect.gen(function* () {
+        yield* org(from, "Invented Studio", owner);
+        yield* org(into, "Another company", ownerInto);
+        const sql = yield* SqlClient.SqlClient;
+        const blobs = yield* Blobs.BlobStore;
+        yield* sql`INSERT INTO kin_people (person_id, org_id, handle, display_name, created_at, access)
+        VALUES (${coOwner}, ${from}, 'co', 'Meera', ${at}, 'co_owner')`;
+        yield* sql`INSERT INTO kin_secret_allow (org_id, path, rule_id, fingerprint, signed_action_id, created_at)
+        VALUES (${from}, 'MEMORY.md', 'jwt', ${"a".repeat(64)}, ${CANARY}, ${NOW})`;
+        const personal = kinPrivateScopeId(owner);
+        yield* sql`INSERT INTO kin_scopes (org_id, scope_id, kind, label, ref_id, created_at)
+        VALUES (${from}, ${personal}, 'private', 'Owner', ${owner}, ${NOW}) ON CONFLICT DO NOTHING`;
+        yield* sql`INSERT INTO kin_scope_members (org_id, scope_id, person_id, derived_role, granted_at)
+        VALUES (${from}, ${personal}, ${owner}, 'admin', ${NOW}) ON CONFLICT DO NOTHING`;
+        const claim = (id: string, title: string, body: string, ended = false) => `---
+id: ${id}
+kind: claim
+title: "${title}"
+status: open
+due: null
+recorded_at: "${at}"
+valid_from: "${at}"
+invalid_at: ${ended ? '"1970-01-01T00:00:00.000Z"' : "null"}
+superseded_by: null
+review_by: null
+source: "fixture"
+said_by: "${owner}"
+trust: owner
+links: []
+---
+${body}`;
+        yield* TestClock.setTime(NOW);
+        for (const [company, scope, path, content] of [
+          [
+            from,
+            KIN_SCOPE_COMPANY,
+            "claims/public.md",
+            claim("public", "Studio", "Paper first. " + "x".repeat(220) + CANARY),
+          ],
+          [
+            from,
+            KIN_SCOPE_COMPANY,
+            "claims/key.md",
+            claim("key", "Secret", "-----BEGIN PRIVATE KEY----- " + CANARY),
+          ],
+          [from, KIN_SCOPE_COMPANY, "claims/ended.md", claim("ended", CANARY, CANARY, true)],
+          [from, KIN_SCOPE_COMPANY, "MEMORY.md", CANARY],
+          [from, KIN_SCOPE_COMPANY, "rules.md", CANARY],
+          [from, personal, "claims/private.md", claim("private", CANARY, "Only for the owner")],
+          [into, KIN_SCOPE_COMPANY, "claims/other.md", claim("other", CANARY, CANARY)],
+          [from, personal, "USER.md", "Only for the owner"],
+          [into, KIN_SCOPE_COMPANY, "MEMORY.md", CANARY],
+          [from, KIN_SCOPE_COMPANY, "RULES.md", "-----BEGIN PRIVATE KEY-----\n" + CANARY],
+        ] as const) {
+          const blob = yield* blobs.put(new TextEncoder().encode(content));
+          yield* sql`INSERT INTO kin_memory_slots (org_id, scope_id, path, sha256, bytes, updated_at)
+          VALUES (${company}, ${scope}, ${path}, ${blob.sha256}, ${blob.bytes}, ${NOW})`;
+        }
+        for (const reader of [owner, coOwner]) {
+          const zip = yield* unzip(
+            Buffer.concat(yield* Stream.runCollect(yield* exportZip(from, reader))),
+          );
+          const rows = zip
+            .get("memory.jsonl")!
+            .toString()
+            .trimEnd()
+            .split("\n")
+            .map((row) => JSON.parse(row));
+          const app = yield* (yield* MemoryChanges.KinMemoryChanges).list(
+            [{ _tag: "person", personId: reader, orgId: from }],
+            { orgId: from },
+          );
+          const preview = app.items.find((item) => item.title === "Studio")?.preview;
+          assert.include(preview ?? "", "Paper first.");
+          assert.deepStrictEqual(rows, [{ title: "Studio", preview }]);
+          assert.include(zip.get("MISSING.txt")!.toString(), "memory");
+          for (const [, body] of zip) {
+            assert.notInclude(body.toString(), CANARY);
+            assert.notInclude(body.toString(), "Only for the owner");
+          }
+        }
+      }).pipe(Effect.provide(layer)),
+  );
   it.effect("is what kin import makes the company again from, and holds no secret", () =>
     Effect.gen(function* () {
       yield* TestClock.setTime(NOW);
@@ -467,6 +587,7 @@ describe("Download everything", () => {
           "people.jsonl",
           "chats.jsonl",
           "chats.txt",
+          "memory.jsonl",
           "docs/D-1 Brand guide.md",
           `docs/D-1/${ATTACHMENT}.png`,
           `docs/D-1/${UNREADABLE}.png`,
@@ -489,11 +610,11 @@ describe("Download everything", () => {
         people.map(({ personId, access }) => [personId, access]),
         [
           [coOwner, "co_owner"],
-          [member, "member"],
           [owner, "owner"],
+          [member, "member"],
         ],
       );
-      assert.deepStrictEqual(people[1], {
+      assert.deepStrictEqual(people[2], {
         personId: member,
         handle: "member",
         displayName: "Zoya",

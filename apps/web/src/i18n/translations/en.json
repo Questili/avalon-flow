@@ -25143,5 +25143,6 @@
   "7d065307dfdafea8": "It includes teammates, roles and access.",
   "8281ad7cdd8ba5b8": "Import restores clients, contacts, projects and entries. Keep the other files for reference.",
   "3411db1623d0eb21": "It is not a full backup. Credentials, sessions and bank details stay out. See README.txt for details.",
-  "f105995dea44bc31": "The ZIP includes chats you can read and their attachments."
+  "f105995dea44bc31": "The ZIP includes chats you can read and their attachments.",
+  "b8c70cc9e7bfe696": "Agent memory includes only titles and previews."
 }
