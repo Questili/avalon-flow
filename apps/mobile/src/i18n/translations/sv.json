@@ -16141,5 +16141,6 @@
   "6a468bcefa6d9254": "Välj ett befintligt företag för att fylla i det som saknas utan att ersätta dina uppgifter.",
   "f5162206cf49628e": "Exporten är för stor för en enda fil. Be den som sköter servern om en säkerhetskopia.",
   "8244f511b0fb6130": "En zip med dina kunder, kontakter, projekt, listor, dokument och filer, ditt team och chattarna du kan läsa.",
-  "eec88ac1d53a06af": "Det är ingen fullständig säkerhetskopia: importen återställer kunder, kontakter, projekt och poster. Nycklar, inloggningar och bankuppgifter lämnar aldrig servern."
+  "eec88ac1d53a06af": "Det är ingen fullständig säkerhetskopia: importen återställer kunder, kontakter, projekt och poster. Nycklar, inloggningar och bankuppgifter lämnar aldrig servern.",
+  "631ee75d005b9f39": [["names"], " inloggad"]
 }

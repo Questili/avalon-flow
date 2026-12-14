@@ -96,7 +96,7 @@ export function KinInviteLink(props: {
     {
       link,
       displayName: invite.displayName,
-      workspaceName: props.workspaceName,
+      workspaceName: invite.companyName ?? props.workspaceName,
       inviterName: props.inviterName,
     },
     m,

@@ -140,7 +140,7 @@ import * as ScheduledTasks from "../widgets/scheduledTaskCard.ts";
 import { settleStandingReminder } from "../triggers/standingReminder.ts";
 import * as ReminderCard from "../widgets/reminderCard.ts";
 import * as SocialCards from "../social/cards.ts";
-import { answerChange } from "../work/companyProfile.ts";
+import { answerChange, savedCompanyName } from "../work/companyProfile.ts";
 import { answerShellChange } from "../shell/changes.ts";
 import { KinRefreshHub, KinRefreshObserver, KinWorkRefresh } from "./KinRefreshHub.ts";
 import { failedReplyRequest, replaceSystemNotice } from "./systemNotice.ts";
@@ -3863,6 +3863,10 @@ const make = Effect.gen(function* () {
         identities,
         Effect.fn("KinChatService.org")(function* (identity) {
           const org = yield* requireRecord(repo.getOrg(identity));
+          const name = yield* savedCompanyName(org.orgId).pipe(
+            Effect.provideService(SqlClient.SqlClient, sql),
+            Effect.mapError(toPersistenceSqlError("KinChatService.org")),
+          );
           const agents = yield* repo.listAgents(identity);
           // The agents this person owns (the owner owns every one), may message (any not
           // restricted for them), or shares a chat with; the rest only by name, so a task's holder
@@ -3888,6 +3892,7 @@ const make = Effect.gen(function* () {
           });
           return {
             ...org,
+            name: name ?? org.name,
             agents: agents.filter(({ agentId }) => visible.has(agentId)).map(named),
             otherAgents: agents.filter(({ agentId }) => !visible.has(agentId)).map(named),
           };
