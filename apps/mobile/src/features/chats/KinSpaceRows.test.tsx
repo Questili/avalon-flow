@@ -1,14 +1,14 @@
 import { kinSpaceValueText } from "@t3tools/client-runtime/kin/kinSpace";
-import { kinSpaceReaderViews } from "@t3tools/client-runtime/kin/kinSpaceBlocks";
+import { kinSpacePageControls } from "@t3tools/client-runtime/kin/kinSpaceBlocks";
 import {
   SpaceFocusContext,
+  useKinSpacePageViews,
   type SpaceFocus,
 } from "@t3tools/client-runtime/kin/react/kinSpaceFocus";
 import {
   EnvironmentId,
   KinAgentId,
   KinOrgId,
-  type KinSpaceLayout,
   type KinSpaceListBlock,
   type KinSpaceRow,
   type KinSpaceView,
@@ -18,6 +18,8 @@ import { act, type ReactNode } from "react";
 import { createRoot } from "react-dom/client";
 import { expect, it, vi } from "vite-plus/test";
 
+import type { AppBarMenuItem } from "../../components/ui/AppBar.types";
+import { kinSpaceReaderMenu } from "./kinSpacePageMenu";
 import { KinSpaceRows } from "./KinSpaceRows";
 import type { KinSpaceRowLook } from "./kinSpaceRowLook";
 import type { KinSpaceKit } from "./state/kinSpaceKit";
@@ -52,34 +54,6 @@ vi.mock("../../components/ui/AppText", () => ({
 vi.mock("../../components/ui/AppSymbol", () => ({ SymbolView: () => null }));
 vi.mock("./state/useKinShell", () => ({ useKinSectionOn: () => true }));
 vi.mock("./KinSpaceListParts", () => ({
-  KinSpaceFocusBar: () => null,
-  KinSpaceListTrailing: ({
-    block,
-    list,
-    layout,
-    onLayout,
-  }: {
-    readonly block: KinSpaceListBlock;
-    readonly list: KinSpaceView["lists"][number];
-    readonly layout: KinSpaceLayout;
-    readonly onLayout: (next: KinSpaceLayout) => void;
-  }) => {
-    const views = kinSpaceReaderViews(block, list.fields);
-    return (
-      <div data-layout={layout} data-views={views.join(",")}>
-        {views.length < 2
-          ? null
-          : views.map((one) => (
-              <button
-                key={one}
-                type="button"
-                aria-label={`view:${one}`}
-                onClick={() => onLayout(one)}
-              />
-            ))}
-      </div>
-    );
-  },
   KinSpaceRowItem: ({ look, onPress, onAct }: RowProps) => (
     <div>
       {look.row.tick === null || onAct === null ? null : (
@@ -511,12 +485,41 @@ it("handles pending search stamp mismatch without transient error or mixing prio
   }
 });
 
-it("resyncs layout when the saved layout changes live and defaults picker views like web", async () => {
+function MenuItems({ items }: { readonly items: ReadonlyArray<AppBarMenuItem> }) {
+  return items.map((item) =>
+    "items" in item ? (
+      <div key={item.id} role="group" aria-label={item.title}>
+        <MenuItems items={item.items} />
+      </div>
+    ) : (
+      <button
+        key={item.id}
+        type="button"
+        aria-label={item.title}
+        aria-pressed={item.selected === true}
+        onClick={item.onPress}
+      />
+    ),
+  );
+}
+
+it("puts a lone list's tools in the bar's one menu, with no heading, and a live saved layout still wins", async () => {
   vi.stubGlobal("IS_REACT_ACT_ENVIRONMENT", true);
   const container = document.createElement("div");
   const root = createRoot(container);
   const shown = work([task("Write notes", "person:me", "open", null)]);
-  const kit: KinSpaceKit = {
+  const focus: SpaceFocus = {
+    focus: undefined,
+    searchOpen: false,
+    toggleSearch: vi.fn(),
+    search: vi.fn(),
+    mine: vi.fn(),
+    filter: vi.fn(),
+    clear: vi.fn(),
+    active: () => false,
+    select: vi.fn(),
+  };
+  const base: KinSpaceKit = {
     view: shown,
     target: { environmentId: EnvironmentId.make("env-1"), orgId: KinOrgId.make("org-1") },
     text: (field, value) => kinSpaceValueText(shown, field, value, { day: String, locale: "en" }),
@@ -532,28 +535,71 @@ it("resyncs layout when the saved layout changes live and defaults picker views 
     open: vi.fn(),
     send: { rows: vi.fn(), change: vi.fn(), shape: vi.fn() },
   };
-  const renderBlock = (current: KinSpaceListBlock) =>
-    act(async () => root.render(<KinSpaceRows block={current} kit={kit} />));
-  const trailing = () => container.querySelector<HTMLElement>("[data-layout]")!;
+  // The screen keys picks by the layout revision, which a saved change moves.
+  function Page({ block, rev }: { readonly block: KinSpaceListBlock; readonly rev: number }) {
+    const views = useKinSpacePageViews(rev);
+    const plan = kinSpacePageControls([block], shown.lists);
+    const kit = { ...base, views, soleList: plan.single?.id };
+    return (
+      <SpaceFocusContext.Provider value={focus}>
+        <MenuItems items={kinSpaceReaderMenu({ kit, plan, focus, views })} />
+        <KinSpaceRows block={block} kit={kit} />
+      </SpaceFocusContext.Provider>
+    );
+  }
+  const renderBlock = (current: KinSpaceListBlock, rev = 0) =>
+    act(async () => root.render(<Page block={current} rev={rev} />));
+  const button = (label: string) =>
+    container.querySelector<HTMLButtonElement>(`button[aria-label="${label}"]`)!;
+  const pressed = () =>
+    [...container.querySelectorAll('[aria-label="Show as"] button[aria-pressed="true"]')].map(
+      (one) => one.getAttribute("aria-label"),
+    );
   try {
-    // Omitted block.views defaults to every valid layout for these fields & 3 columns (no table).
     await renderBlock(tasks);
-    expect(trailing().dataset.views).toBe("rows,board,calendar");
-    expect(trailing().dataset.layout).toBe("rows");
+    // The bar names a lone list; no heading or toolbar repeats it.
+    expect(container.textContent).not.toContain("Tasks");
+    expect(
+      [...container.querySelectorAll("button, [role=group]")]
+        .slice(0, 3)
+        .map((one) => one.getAttribute("aria-label")),
+    ).toEqual(["Only mine", "Filter", "Status"]);
+    // Omitted block.views defaults to every valid layout for these fields & 3 columns (no table).
+    expect(
+      [...container.querySelectorAll('[aria-label="Show as"] button')].map((one) =>
+        one.getAttribute("aria-label"),
+      ),
+    ).toEqual(["List", "Board", "Calendar"]);
+    expect(pressed()).toEqual(["List"]);
+
+    await act(async () => button("Only mine").click());
+    expect(focus.mine).toHaveBeenCalledWith("work", true);
+    await act(async () => button("Late").click());
+    expect(focus.filter).toHaveBeenCalledWith("work", [expect.objectContaining({ field: "due" })]);
 
     // Reader picks board locally.
-    await act(async () => {
-      container.querySelector<HTMLButtonElement>('button[aria-label="view:board"]')!.click();
-    });
-    expect(trailing().dataset.layout).toBe("board");
+    await act(async () => button("Board").click());
+    expect(pressed()).toEqual(["Board"]);
 
     // Live saved layout change to calendar wins over the reader's local pick.
-    await renderBlock({ ...tasks, layout: "calendar", dateField: "due" });
-    expect(trailing().dataset.layout).toBe("calendar");
+    await renderBlock({ ...tasks, layout: "calendar", dateField: "due" }, 1);
+    expect(pressed()).toEqual(["Calendar"]);
 
     // Reverting saved layout back to rows keeps rows and does not resurrect stale board pick.
-    await renderBlock(tasks);
-    expect(trailing().dataset.layout).toBe("rows");
+    await renderBlock(tasks, 2);
+    expect(pressed()).toEqual(["List"]);
+
+    // Several lists: each keeps its own tools under its own name, and none offers Only mine.
+    const notes = { ...tasks, id: "notes", title: "Notes" };
+    const plan = kinSpacePageControls([tasks, notes], shown.lists);
+    const views = { shown: () => "rows" as const, pick: vi.fn() };
+    const items = kinSpaceReaderMenu({ kit: base, plan, focus, views });
+    expect(items.map((one) => one.title)).toEqual(["Tasks", "Notes"]);
+    // One filter per list: the second block of the same list keeps only its own Show as.
+    expect(items.map((one) => ("items" in one ? one.items.map((i) => i.title) : []))).toEqual([
+      ["Filter", "Show as"],
+      ["Show as"],
+    ]);
   } finally {
     await act(async () => root.unmount());
     vi.unstubAllGlobals();

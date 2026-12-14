@@ -11,6 +11,8 @@ import {
   kinSpaceDrawnLayout,
   kinSpaceFigureCanFocus,
   kinSpaceFocusPending,
+  kinSpacePageControls,
+  kinSpaceFocusFor,
   kinSpacePickedViewValid,
   kinSpaceReaderViews,
   kinSpaceSavedLayoutKey,
@@ -44,6 +46,59 @@ const listBlock = (overrides: Partial<KinSpaceListBlock> = {}): KinSpaceListBloc
   }) as KinSpaceListBlock;
 
 describe("kinSpaceBlocks", () => {
+  it("plans controls for the visible page, not per list or per person field", () => {
+    const work = { list: "work", fields: FIELDS, rows: [], more: 0 } as const;
+    const block = listBlock();
+    const other = listBlock({ id: "partners", source: { list: "clients" } });
+    const figure: KinSpaceFigure = {
+      type: "figure",
+      id: "due-now",
+      source: { list: "work" },
+      agg: { op: "count" },
+    };
+    const plan = kinSpacePageControls(
+      [
+        { type: "container", id: "summary", blocks: [figure] },
+        block,
+        { type: "container", id: "hidden", hidden: true, blocks: [other] },
+      ],
+      [work, { ...work, list: "clients" }],
+    );
+    expect(plan.single).toBe(block);
+    expect(plan.mine).toBe("work");
+    expect(plan.search).toBe("work");
+    expect(plan.figures).toEqual([figure]);
+    expect(
+      kinSpacePageControls(
+        [block],
+        [
+          {
+            ...work,
+            fields: [{ name: "reviewer", label: "Reviewer", kind: "person", writes: false }],
+          },
+        ],
+      ).mine,
+    ).toBeUndefined();
+    const multiple = kinSpacePageControls([block, other], [work, { ...work, list: "clients" }]);
+    expect(multiple.lists).toEqual([block, other]);
+    expect(multiple.single).toBeUndefined();
+    expect(multiple.search).toBe("work");
+    expect(multiple.mine).toBeUndefined();
+    expect(kinSpacePageControls([other], [work]).search).toBeUndefined();
+    expect(
+      kinSpacePageControls(
+        [other, { type: "slot", id: "people", slot: "dealFilters" }],
+        [{ ...work, list: "clients" }],
+      ).search,
+    ).toBeUndefined();
+    const local = { list: "work", query: "studio", mine: true } as const;
+    expect(kinSpaceFocusFor(local, "clients")).toBeUndefined();
+    expect(kinSpaceFocusFor({ ...local, pageSearch: true }, "clients")).toEqual({
+      list: "clients",
+      query: "studio",
+    });
+  });
+
   it("defaults reader views to every valid layout the fields and columns fit", () => {
     expect(kinSpaceReaderViews(listBlock(), FIELDS)).toEqual([
       "rows",

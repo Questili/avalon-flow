@@ -10,6 +10,7 @@ import {
 import type { KinMoneyBlock } from "@t3tools/client-runtime/kin/kinMoney";
 import type { useMessages } from "gt-react-native";
 import type { KinSpaceDisplay } from "@t3tools/client-runtime/kin/kinSpaceDisplay";
+import type { useKinSpacePageViews } from "@t3tools/client-runtime/kin/react/kinSpaceFocus";
 import type { useKinSpaceSend } from "./useKinSpaces";
 import type { KinWorkTarget } from "./useKinWork";
 
@@ -37,6 +38,10 @@ export interface KinSpaceKit extends KinSpaceDisplay {
   readonly open: (page: string, key: KinRecordKey) => void;
   readonly owner: KinWorkPrincipal | null;
   readonly narrowTo: (owner: KinWorkPrincipal | null) => void;
+  /** The reader's view of each list on the page, picked from the bar's menu. */
+  readonly views?: ReturnType<typeof useKinSpacePageViews>;
+  /** The page's one list, drawn without a heading: the bar already names it. */
+  readonly soleList?: string | undefined;
 }
 
 /** Only visible, authorized slots subscribe to Money. A null part is its actions, not a figure. */

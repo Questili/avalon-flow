@@ -531,9 +531,13 @@ This is your own preference. Narrow screens show one view at a time.
 To reassign a task, discuss an invoice or manage a project, choose **Full view**
 in the header. It keeps the record you selected.
 
-Open **Space layout** to switch a list to a table or board. You can also ask an agent
-to rearrange your view. Personal changes follow you across devices. **Undo** reverses
-the latest change. Reset your layout to follow the team again.
+On your phone, tap **Search** to find records across the lists on a page. Tap **⋯**
+to filter the list or switch between the available views, such as a board or calendar.
+**Only mine** shows records you look after. Choose **Clear** to see the whole list again.
+
+Switching views this way leaves the saved layout alone. Ask your Chief to rearrange
+the Space if you want the change to follow you across devices. **Undo** reverses the
+latest layout change. Reset your layout to follow the team again.
 
 Open **Team layout** to change the shared view. Owners can choose editors or start a
 **New team space**. Under **Start from**, keep this Space’s records or choose a

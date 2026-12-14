@@ -1,5 +1,10 @@
-import { KIN_SPACE_COPY, kinSpaceListView } from "@t3tools/client-runtime/kin/kinSpace";
 import {
+  KIN_SPACE_COPY,
+  kinSpaceListView,
+  kinSpaceBlockTitle,
+} from "@t3tools/client-runtime/kin/kinSpace";
+import {
+  kinSpaceFocusFor,
   kinSpacePickedViewValid,
   kinSpaceSavedLayoutKey,
   kinSpaceShownLayout,
@@ -19,6 +24,7 @@ import {
   type KinSpaceRowsResult,
 } from "@t3tools/contracts";
 import { useEffect, useRef, useState } from "react";
+import { createPortal } from "react-dom";
 
 import { Button } from "../../components/ui/button";
 import { BlockHeader, readerViews } from "./BlockHeader";
@@ -110,10 +116,7 @@ export function ListBlock(props: { readonly block: KinSpaceListBlock; readonly k
   const canPageList = canRead && more > 0 && hasRowsRpc && !savedBoard;
   const focus = useSpaceFocus();
   // The host narrows this list to the reader's Mine, search or filter; only its own pages say so.
-  const focused =
-    focus?.focus !== undefined && focus.focus.list === block.source.list
-      ? JSON.stringify(focus.focus)
-      : "";
+  const focused = JSON.stringify(kinSpaceFocusFor(focus?.focus, block.source.list)) ?? "";
   const needsInitialFetch =
     (block.source.where?.length ?? 0) > 0 || block.source.sort !== undefined || focused !== "";
   // A list narrowed to someone's deals is read again from the top, never mixed with everyone's.
@@ -475,31 +478,48 @@ export function ListBlock(props: { readonly block: KinSpaceListBlock; readonly k
         }),
   };
   const tasks = shown === "rows" ? taskShape(drawn) : null;
+  const compact = kit.listTools;
+  const total = totalShownAbove(kit, block) ? null : totalText;
+  const controls = (
+    <ListTools
+      block={block}
+      kit={kit}
+      focus={focus}
+      view={{
+        views,
+        shown,
+        pick: (view) => setPicked({ blockId: block.id, view, over: kinSpaceSavedLayoutKey(block) }),
+      }}
+    />
+  );
   return (
     <section
       className="group/block @container/block flex min-w-0 flex-col gap-3"
       data-kin-block={block.id}
       data-kin-layout={shown}
     >
-      <BlockHeader
-        block={block}
-        kit={kit}
-        count={totalCount}
-        total={totalShownAbove(kit, block) ? null : totalText}
-        tools={
-          <ListTools
-            block={block}
-            kit={kit}
-            focus={focus}
-            view={{
-              views,
-              shown,
-              pick: (view) =>
-                setPicked({ blockId: block.id, view, over: kinSpaceSavedLayoutKey(block) }),
-            }}
-          />
-        }
-      />
+      {compact?.host
+        ? createPortal(
+            <div className="flex min-w-0 flex-col gap-2">
+              {!compact.single && (
+                <span className="truncate text-sm font-medium">{kinSpaceBlockTitle(block)}</span>
+              )}
+              {controls}
+            </div>,
+            compact.host,
+          )
+        : null}
+      {compact?.single && !total ? (
+        <h2 className="sr-only">{kinSpaceBlockTitle(block)}</h2>
+      ) : (
+        <BlockHeader
+          block={block}
+          kit={kit}
+          count={totalCount}
+          total={total}
+          tools={compact ? null : controls}
+        />
+      )}
       {totalCount === 0 && kept.length === 0 ? (
         <SpaceNote>{kit.m(KIN_SPACE_COPY.nothing)}</SpaceNote>
       ) : shown === "board" ? (

@@ -63,7 +63,8 @@ export function FigureBlock(props: {
   const frame = cn(
     "group/figure relative flex min-w-0 flex-col px-4 py-2",
     framed && "h-full",
-    props.compact && "max-sm:flex-row max-sm:items-center max-sm:gap-2 max-sm:px-3",
+    props.compact &&
+      "max-sm:min-h-11 max-sm:flex-col-reverse max-sm:justify-end max-sm:p-0 max-sm:[&>div]:min-h-0",
     selected && "bg-primary/5",
   );
   if (!reads(kit, block.source.list))
@@ -137,7 +138,7 @@ export function FigureBlock(props: {
               large
               className={cn(
                 "text-xl leading-tight font-semibold tracking-tight tabular-nums sm:text-2xl",
-                props.compact && "max-sm:text-sm",
+                props.compact && "max-sm:text-base",
                 late && one.amount > 0
                   ? "text-destructive"
                   : selected

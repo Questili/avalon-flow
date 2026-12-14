@@ -20,8 +20,11 @@ import {
   kinSpaceMorph,
   kinSpaceBlockTitle,
 } from "@t3tools/client-runtime/kin/kinSpace";
+import { kinSpacePageControls } from "@t3tools/client-runtime/kin/kinSpaceBlocks";
+import { KIN_SEARCH } from "@t3tools/client-runtime/kin/kinDocs";
 import {
   useKinSpaceFocus,
+  useKinSpacePageViews,
   SpaceFocusContext,
   type SpaceFocus,
 } from "@t3tools/client-runtime/kin/react/kinSpaceFocus";
@@ -40,11 +43,11 @@ import { Button } from "../../components/ui/Button";
 import { EmptyState } from "../../components/ui/EmptyState";
 import { IconButton } from "../../components/ui/IconButton";
 import { RefreshControl } from "../../components/ui/RefreshControl";
-import type { AppBarAction, AppBarMenuItem } from "../../components/ui/AppBar.types";
+import type { AppBarMenuItem, AppBarSearch } from "../../components/ui/AppBar.types";
 import { useNowMinuteMs } from "../../lib/clock";
 import { useDebouncedValue } from "../../state/queries";
 import { useKinListPull } from "./components/useKinListPull";
-import { kinTabActions, kinTabFoot, useKinTab } from "./components/KinTab";
+import { KinTabContext, kinTabActions, kinTabFoot, useKinTab } from "./components/KinTab";
 import { KinScrollView } from "./components/KinScrollView";
 import { KinWorkSearch } from "./KinWorkSearch";
 import { KinWorkFrame, KinWorkLoading } from "./components/KinWorkPieces";
@@ -60,6 +63,8 @@ import {
 } from "./KinSpaceActions";
 import { KinSpaceProcesses, useKinSpaceProcessRequests } from "./KinSpaceProcesses";
 import { KinSpaceRows } from "./KinSpaceRows";
+import { KinSpaceNarrowed } from "./KinSpaceListParts";
+import { kinSpaceReaderMenu } from "./kinSpacePageMenu";
 import { useKinSpaceCommandAdds } from "./KinSpaceCommands";
 import { kinBarOneAdd } from "./kinBarAdds";
 import { KinSpaceSlot, DealFilters, useProspectSearch, useKinSpaceTabs } from "./KinSpaceSlots";
@@ -95,14 +100,25 @@ export function KinSpaceTab({
   space,
   ...tab
 }: Tab & { readonly target: KinWorkTarget; readonly space: KinSpaceId }) {
+  const dock = useKinTab();
+  // Settings stays on Chats; a Space's bar keeps its room for the Space's own tools.
+  const room =
+    dock === null
+      ? null
+      : {
+          bottomClearance: dock.bottomClearance,
+          ...(dock.holdDraft ? { holdDraft: dock.holdDraft } : {}),
+        };
   return (
-    <Space
-      key={JSON.stringify([target.environmentId, target.orgId, space])}
-      target={target}
-      params={{ ...target, space }}
-      openKey={null}
-      tab={tab}
-    />
+    <KinTabContext value={room}>
+      <Space
+        key={JSON.stringify([target.environmentId, target.orgId, space])}
+        target={target}
+        params={{ ...target, space }}
+        openKey={null}
+        tab={tab}
+      />
+    </KinTabContext>
   );
 }
 
@@ -283,7 +299,8 @@ function ReadySpace({
   const gt = useGT();
   const navigation = useNavigation();
   const openRecord = useKinWorkLink();
-  const now = useNowMinuteMs();
+  const localNow = useNowMinuteMs();
+  const now = view.dayEndsAt === undefined ? localNow : view.dayEndsAt - 1;
   const locale = useLocale();
   const { names } = useKinWorkDirectory(target, true);
   const allowed = useAtomValue(kinClient.spaceShape.permissionAtom(target.environmentId));
@@ -298,6 +315,7 @@ function ReadySpace({
   const [saving, setSaving] = useState(false);
   const [receipt, setReceipt] = useState<{ rev: number; text: string; undo: boolean } | null>(null);
   const [dismissedRev, dismiss] = useState<number | null>(null);
+  const views = useKinSpacePageViews(view.rev);
 
   const busy = saving || (receipt !== null && receipt.rev > view.rev);
   const save = async (change: Parameters<typeof send.shape>[0]) => {
@@ -325,6 +343,7 @@ function ReadySpace({
     send,
     owner,
     narrowTo,
+    views,
     openKey,
     param: openKey ?? undefined,
     settling: busy,
@@ -354,6 +373,8 @@ function ReadySpace({
     ? view.body.pages.find((p) => p.id === params.page && p.param === "key")
     : layout.page;
   const parts = visibleParts(page?.blocks ?? []);
+  const plan = kinSpacePageControls(openKey ? [] : (page?.blocks ?? []), view.lists);
+  const listKit: KinSpaceKit = plan.single ? { ...kit, soleList: plan.single.id } : kit;
   const deals = useProspectSearch(activeKit, parts, prospects && seesClients === true && dealsOn);
   const addEntry = m(msg("Add entry"));
   const drafting = useKinSpaceDrafting();
@@ -460,36 +481,36 @@ function ReadySpace({
           ? { text: gt`${{ name: last.by }} changed your layout.`, undo: false }
           : null;
   const title = tab?.title ?? (!openKey && tabs ? view.body.name : (page?.title ?? view.body.name));
-  const searchLists = !openKey && !deals.search && content.some((part) => part.type === "list");
-  const choices = canShape ? menu : [];
-  if (layout.kind && searchLists) {
-    choices.unshift({
-      id: "search-lists",
-      title: focus.searchOpen ? gt`Close search` : gt`Search`,
-      icon: "magnifyingglass",
-      onPress: focus.toggleSearch,
-    });
-  }
+  const shapes = canShape ? menu : [];
+  const choices = [...kinSpaceReaderMenu({ kit, plan, focus, views }), ...shapes];
   const menus = [
     ...addBar.menus,
     ...(choices.length
-      ? [{ title: m(copy.yours), icon: "ellipsis" as const, items: choices }]
+      ? [
+          {
+            title: shapes.length ? m(copy.yours) : gt`More actions`,
+            icon: "ellipsis" as const,
+            items: choices,
+          },
+        ]
       : []),
   ];
-  // The page's lists narrow in place; a Space without one, or with Deals' own search, has no toggle.
-  const search: AppBarAction[] = searchLists
-    ? [
-        {
-          accessibilityLabel: focus.searchOpen ? gt`Close search` : gt`Search`,
-          icon: "magnifyingglass",
-          selected: focus.searchOpen,
-          onPress: focus.toggleSearch,
-        },
-      ]
-    : [];
+  // One field narrows every list on the page; Prospects keeps its own, and record pages have none.
+  const anchor = deals.search ? undefined : plan.search;
+  const search: AppBarSearch | undefined = anchor
+    ? {
+        value: focus.typed?.query ?? "",
+        onChangeText: (text) => focus.search(anchor, text),
+        placement: "top",
+        compactToolbar: false,
+        placeholder: KIN_SEARCH.title,
+        closeAccessibilityLabel: gt`Close search`,
+        clearAccessibilityLabel: m(copy.clear),
+      }
+    : undefined;
   // Workflows that wait on this reader stay first; the rest follow the page's own work.
   const reviews = openKey ? undefined : view.processes?.filter((one) => one.review);
-  const running = openKey ? undefined : view.processes?.filter((one) => !one.review);
+  const running = openKey || focus.focus ? undefined : view.processes?.filter((one) => !one.review);
   const processes = (shown: typeof view.processes) => (
     <KinSpaceProcesses processes={shown} send={send} canAct={allowed} requests={processRequests} />
   );
@@ -525,6 +546,7 @@ function ReadySpace({
           />
         </View>
       ) : null}
+      <KinSpaceNarrowed kit={kit} plan={plan} focus={focus} />
       <KinSpaceAddDraft kit={kit} />
       {processes(reviews)}
     </>
@@ -534,7 +556,7 @@ function ReadySpace({
     return (
       <Part
         key={paged ? `${refreshId}:${block.id}` : block.id}
-        kit={kit}
+        kit={listKit}
         block={block}
         filter={filter}
       />
@@ -543,6 +565,7 @@ function ReadySpace({
   const bar = {
     title,
     menus,
+    ...(search ? { search } : {}),
     showTop: problem,
     ...(dock ? {} : { onBack: () => navigation.goBack() }),
   };
@@ -602,10 +625,9 @@ function ReadySpace({
       title={title}
       {...(dock ? {} : { onBack: () => navigation.goBack() })}
       pull={pull}
-      {...(deals.search ? { search: deals.search } : {})}
+      {...((deals.search ?? search) ? { search: deals.search ?? search } : {})}
       showTop={problem}
       actions={[
-        ...search,
         ...(record
           ? [
               {

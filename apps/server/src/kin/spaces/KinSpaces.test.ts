@@ -1569,10 +1569,14 @@ describe("round four: what an open page is sent", () => {
       yield* TestClock.setTime(Date.parse("2026-12-09T18:00:00.000Z"));
       yield* expectedAfterToday;
       // 23:30 on the 9th in Kolkata: the deal is still after today.
-      assert.strictEqual(futureCount(yield* KinSpaces.view(who("rhea"), space)), 1);
+      const previousDay = yield* KinSpaces.view(who("rhea"), space);
+      assert.strictEqual(futureCount(previousDay), 1);
+      assert.strictEqual(previousDay.dayEndsAt, Date.parse("2026-12-09T18:30:00Z"));
       // 00:01 on the 10th there, still the 9th in UTC: it is today now.
       yield* TestClock.setTime(Date.parse("2026-12-09T18:31:00.000Z"));
-      assert.strictEqual(futureCount(yield* KinSpaces.view(who("rhea"), space)), 0);
+      const nextDay = yield* KinSpaces.view(who("rhea"), space);
+      assert.strictEqual(futureCount(nextDay), 0);
+      assert.strictEqual(nextDay.dayEndsAt, Date.parse("2026-12-10T18:30:00Z"));
       const sql = yield* SqlClient.SqlClient;
       yield* sql`UPDATE kin_trigger_settings SET time_zone = 'America/New_York' WHERE org_id = ${orgId}`;
       // 23:30 on the 9th in New York, already the 10th in UTC: still after today there.
@@ -4577,6 +4581,37 @@ describe("KinSpaceNarrow.focus and pending workflow reviews", () => {
           ["Invented studio site"],
         );
         assert.strictEqual(rheaStudioRows.total, 1);
+
+        const pageSearch = {
+          focus: {
+            list: "deals",
+            query: "bakery",
+            pageSearch: true,
+            mine: true,
+            where: [{ field: "title", op: "is", value: "Invented bakery app" }],
+          },
+        } as const;
+        const found = yield* KinSpaces.view(who("rhea"), { ...space, narrow: pageSearch });
+        assert.deepStrictEqual(titlesOf(found, "deals"), ["Invented bakery app"]);
+        // Search reaches the other section; the pipeline's title condition and Mine do not.
+        assert.deepStrictEqual(titlesOf(found, "clients"), ["Invented Tidewater Bakery"]);
+        assert.strictEqual(summaryOf(found, "prospects")?.count, 1);
+        assert.strictEqual(summaryOf(found, "prospect-count")?.count, 2);
+        const pageRows = yield* KinSpaces.rows(who("rhea"), {
+          ...space,
+          part: "prospects",
+          narrow: pageSearch,
+          sinceStamp: unfiltered.stamp,
+          sinceSeq: unfiltered.seq,
+          window: 50,
+        });
+        assert.strictEqual(pageRows.stamp, found.stamp);
+        assert.deepStrictEqual(
+          pageRows.rows.map((r) => r.values.title),
+          ["Invented Tidewater Bakery"],
+        );
+        assert.strictEqual(pageRows.total, 1);
+        assert.strictEqual(titlesOf(rheaStudio, "clients").length, 2);
 
         // Returning to unfiltered reads after focused reads never reuses focused cache entries or deltas.
         const afterUnfiltered = yield* KinSpaces.view(who("rhea"), space);

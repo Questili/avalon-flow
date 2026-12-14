@@ -707,6 +707,34 @@ describe("a Space's adds in its header", () => {
     expect(await offered()).not.toContain("Record a prospect");
   });
 
+  it("keeps phone lists free of toolbar rows and searches two sections from one field", async () => {
+    await page.viewport(390, 844);
+    lifted();
+    const pipeline = STARTER.pages[0]!.blocks.find((one) => one.id === "pipeline")!;
+    held.view = {
+      ...VIEW,
+      body: { ...LIFTED, pages: [{ id: "home", blocks: [prospects, pipeline] }, LIFTED.pages[1]!] },
+    } as KinSpaceView;
+    await using _screen = await render(<Space />);
+    const tools = page.getByRole("button", { name: "Filter and view" });
+    await expect.element(tools).toBeVisible();
+    expect(page.getByRole("button", { name: "Filter", exact: true }).elements()).toHaveLength(0);
+    expect(page.getByRole("button", { name: "Mine", exact: true }).elements()).toHaveLength(0);
+    await userEvent.click(page.getByRole("button", { name: "Search", exact: true }));
+    const field = page.getByRole("searchbox");
+    await expect.element(field).toBeVisible();
+    expect(field.elements()).toHaveLength(1);
+    await userEvent.fill(field, "studio");
+    await userEvent.keyboard("{Escape}");
+    await expect.element(field).toHaveValue("");
+    await userEvent.keyboard("{Escape}");
+    await expect.element(field).not.toBeInTheDocument();
+    await userEvent.click(tools);
+    await expect
+      .element(page.getByRole("button", { name: "Filter", exact: true }).first())
+      .toBeVisible();
+  });
+
   it("collapses to one plus at phone width", async () => {
     await page.viewport(390, 900);
     lifted();

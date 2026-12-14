@@ -280,7 +280,7 @@ function TaskRow(props: {
             </>
           )}
           {lead === null && rest.length === 0 ? null : (
-            <span className="min-w-0 max-sm:line-clamp-2 sm:truncate">
+            <span className="min-w-0 max-sm:basis-full max-sm:text-pretty sm:truncate">
               {holder === null ? null : (
                 <span aria-hidden className="max-sm:hidden">
                   ·{" "}

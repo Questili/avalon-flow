@@ -5,6 +5,7 @@ import {
   type KinSpaceContainer,
 } from "@t3tools/contracts";
 
+import { useSpaceFocus } from "@t3tools/client-runtime/kin/react/kinSpaceFocus";
 import { cn } from "../../lib/utils";
 import { BlockHeader } from "./BlockHeader";
 import { FigureBlock } from "./FigureBlock";
@@ -36,6 +37,7 @@ export function ContainerBlock(props: {
   readonly Child: React.ComponentType<{ readonly block: KinSpaceBlock; readonly kit: Kit }>;
 }) {
   const { block, kit } = props;
+  const focus = useSpaceFocus();
   const lifting = useSpaceAddsOn();
   const visible = block.blocks.filter((child) => child.hidden !== true);
   // On a home the header carries the adds: they stay mounted for what they open, out of the frame.
@@ -52,6 +54,7 @@ export function ContainerBlock(props: {
   const strip = row && shown.length > 1 && shown.every((child) => child.type === "figure");
   const chips =
     strip && shown.length <= 4 && shown.every((child) => child.type === "figure" && !child.groupBy);
+  if (chips && kit.listTools && focus?.focus) return null;
   const commands = kinSpaceCommandRow(block);
   return (
     <section className="flex min-w-0 flex-col gap-3" data-kin-block={block.id}>
@@ -70,7 +73,7 @@ export function ContainerBlock(props: {
           <div
             className={cn(
               "-ms-px -mt-px flex flex-wrap",
-              chips && "max-sm:m-0 max-sm:flex-nowrap max-sm:gap-2",
+              chips && "max-sm:m-0 max-sm:flex-nowrap max-sm:gap-3",
             )}
           >
             {shown.map((child) =>
@@ -80,8 +83,7 @@ export function ContainerBlock(props: {
                   className={cn(
                     "min-w-0 border-s border-t",
                     SPACE_HAIRLINE,
-                    chips &&
-                      "max-sm:w-max max-sm:min-w-max max-sm:grow-0 max-sm:basis-auto max-sm:overflow-hidden max-sm:rounded-full max-sm:border max-sm:bg-card",
+                    chips && "max-sm:min-w-11 max-sm:grow max-sm:basis-auto max-sm:border-0",
                     child.groupBy === undefined ? "grow basis-40" : "grow-4 basis-88",
                   )}
                 >

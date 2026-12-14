@@ -3,16 +3,12 @@ import { KIN_SPACE_COPY, kinSpaceBlockTitle } from "@t3tools/client-runtime/kin/
 import {
   kinSpaceCalendarField,
   kinSpaceDrawnLayout,
+  kinSpaceFocusFor,
   kinSpaceFocusPending,
-  kinSpacePickedViewValid,
-  kinSpaceReaderViews,
-  kinSpaceSavedLayoutKey,
-  kinSpaceShownLayout,
   kinSpaceSummaryMatchesPage,
-  type KinSpacePickedView,
 } from "@t3tools/client-runtime/kin/kinSpaceBlocks";
 import { KIN_WORK_COPY, type KinWorkAction } from "@t3tools/client-runtime/kin/kinWorkChanges";
-import { useSpaceFocus } from "@t3tools/client-runtime/kin/react/kinSpaceFocus";
+import { useSpaceFocus, type SpaceFocus } from "@t3tools/client-runtime/kin/react/kinSpaceFocus";
 import {
   kinSpaceFits,
   kinSpaceGroups,
@@ -31,12 +27,7 @@ import { AppActivityIndicator } from "../../components/ui/AppActivityIndicator";
 import { AppText as Text } from "../../components/ui/AppText";
 import { Button } from "../../components/ui/Button";
 import { ListSection } from "../../components/ui/ListSection";
-import {
-  KinSpaceFocusBar,
-  KinSpaceListTrailing,
-  KinSpaceRowItem,
-  type Narrowing,
-} from "./KinSpaceListParts";
+import { KinSpaceRowItem } from "./KinSpaceListParts";
 import {
   KIN_SPACE_MOVE_TITLE,
   kinSpaceMoveGroups,
@@ -208,15 +199,12 @@ function Rows({
   block,
   list,
   focus,
-  held,
   layout,
-  onLayout,
-}: Props &
-  Narrowing & {
-    readonly list: List;
-    readonly layout: KinSpaceLayout;
-    readonly onLayout: (layout: KinSpaceLayout) => void;
-  }) {
+}: Props & {
+  readonly list: List;
+  readonly focus: SpaceFocus | null;
+  readonly layout: KinSpaceLayout;
+}) {
   const pending = kinSpaceFocusPending(focus);
   const { page, baseStamp, context, loading, more, problem } = usePages(
     { kit, block },
@@ -337,18 +325,11 @@ function Rows({
     fields.get("state")?.options?.find((one) => one.id === "done")?.name ?? KIN_WORK_COPY.done;
   return (
     <ListSection
-      title={counted(kinSpaceBlockTitle(block), banded || count === 0 ? undefined : count)}
-      trailing={
-        <KinSpaceListTrailing
-          kit={kit}
-          block={block}
-          list={list}
-          focus={focus}
-          held={held}
-          layout={layout}
-          onLayout={onLayout}
-        />
-      }
+      {...(kit.soleList === block.id
+        ? {}
+        : {
+            title: counted(kinSpaceBlockTitle(block), banded || count === 0 ? undefined : count),
+          })}
     >
       {total ? (
         <Text textRole="body" className="px-4 pt-3 font-t3-medium tabular-nums">
@@ -433,14 +414,6 @@ function Rows({
           <Text textRole="footnote" className="text-foreground-muted">
             {kit.m(KIN_SPACE_COPY.nothing)}
           </Text>
-          {held === undefined || focus === null ? null : (
-            <Button
-              tone="text"
-              fullWidth
-              label={kit.m(KIN_SPACE_COPY.clear)}
-              onPress={focus.clear}
-            />
-          )}
         </View>
       ) : null}
     </ListSection>
@@ -451,7 +424,6 @@ export function KinSpaceRows({ kit, block }: Props) {
   const { view, target } = kit;
   const dealsOn = useKinSectionOn(target.environmentId, "deals");
   const focus = useSpaceFocus();
-  const [picked, setPicked] = useState<KinSpacePickedView | null>(null);
   const list = view.lists.find((one) => one.list === block.source.list);
   if (list === undefined) {
     return (
@@ -466,10 +438,8 @@ export function KinSpaceRows({ kit, block }: Props) {
       </ListSection>
     );
   }
-  const views = kinSpaceReaderViews(block, list.fields);
-  if (picked !== null && !kinSpacePickedViewValid(picked, block, views)) setPicked(null);
-  const layout = kinSpaceShownLayout(picked, block, views);
-  const held = focus?.focus?.list === block.source.list ? focus.focus : undefined;
+  const layout = kit.views?.shown(block, list.fields) ?? kinSpaceDrawnLayout(block);
+  const held = kinSpaceFocusFor(focus?.focus, block.source.list);
   // A new focus is a new list on the host: its pages start again from the first.
   const scope = JSON.stringify([
     target.environmentId,
@@ -484,21 +454,5 @@ export function KinSpaceRows({ kit, block }: Props) {
     kit.owner,
     held ?? null,
   ]);
-  return (
-    <View className="gap-3">
-      <KinSpaceFocusBar kit={kit} list={list} focus={focus} held={held} />
-      <Rows
-        key={scope}
-        kit={kit}
-        block={block}
-        list={list}
-        focus={focus}
-        held={held}
-        layout={layout}
-        onLayout={(next) =>
-          setPicked({ blockId: block.id, view: next, over: kinSpaceSavedLayoutKey(block) })
-        }
-      />
-    </View>
-  );
+  return <Rows key={scope} kit={kit} block={block} list={list} focus={focus} layout={layout} />;
 }

@@ -1,3 +1,4 @@
+import { kinSpacePageControls } from "@t3tools/client-runtime/kin/kinSpaceBlocks";
 import { kinHostLink } from "@t3tools/client-runtime/kin/kinHost";
 import { useKinHostAt } from "./useKinHost";
 import { useAtomValue } from "@effect/atom-react";
@@ -27,13 +28,23 @@ import {
 import { useGT, useMessages } from "gt-react";
 import { Link, useLocation } from "@tanstack/react-router";
 
-import { EllipsisIcon, PanelsTopLeftIcon, SearchIcon, UsersIcon, XIcon } from "lucide-react";
+import {
+  SlidersHorizontalIcon,
+  EllipsisIcon,
+  PanelsTopLeftIcon,
+  SearchIcon,
+  UsersIcon,
+  XIcon,
+} from "lucide-react";
 import { useEffect, useRef, useState } from "react";
 
 import { RenderErrorBoundary } from "../components/RenderErrorBoundary";
 import { WorkspaceBreadcrumb, WorkspaceBreadcrumbItem } from "../components/WorkspaceBreadcrumb";
 import { WorkspacePageHeader } from "../components/WorkspacePageHeader";
 import { Button } from "../components/ui/button";
+import { Popover, PopoverTrigger, PopoverPopup } from "../components/ui/popover";
+import { useMediaQuery } from "../hooks/useMediaQuery";
+import { SpacePageSearch } from "./space/ListTools";
 import {
   Menu,
   MenuItem,
@@ -271,8 +282,8 @@ function SpaceHeader(props: {
                     params={{ environmentId, orgId }}
                     state={
                       record.kind === "task" || record.kind === "entry"
-                        ? { kinTasks: 1 }
-                        : { kinRecordPushed: true }
+                        ? { kinTasks: 1, kinFullRecord: true }
+                        : { kinRecordPushed: true, kinFullRecord: true }
                     }
                   />
                 )
@@ -340,18 +351,14 @@ function ReadySpace(
   const [tools, setTools] = useState<HTMLDivElement | null>(null);
   const adds = useSpaceAddsRoot(body, home, props.openKey !== null, tools);
   const homeBlocks = home ? kinSpaceBlocks({ ...body, pages: [home] }) : [];
-  // Search narrows a Space's own lists: a page without one has nothing for it to search, and
-  // Prospects' filters already carry their own search across prospects and deals.
+  const gt = useGT();
+  const small = useMediaQuery("(width < 40rem)");
+  const [toolHost, setToolHost] = useState<HTMLDivElement | null>(null);
+  const plan = kinSpacePageControls(home?.blocks ?? [], props.view.lists);
+  const { dealFilters } = plan;
   const shows = (block: (typeof homeBlocks)[number]) => block.hidden !== true;
-  const dealFilters = homeBlocks.some(
-    (block) => block.type === "slot" && block.slot === "dealFilters" && shows(block),
-  );
-  const searchable = homeBlocks.some(
-    (block) =>
-      block.type === "list" &&
-      shows(block) &&
-      (!dealFilters || (block.source.list !== "clients" && block.source.list !== "deals")),
-  );
+  const showTools = small && plan.lists.length > 0 && !props.openKey;
+  const activeFigure = plan.figures.find((figure) => focus?.active(figure.source));
   const wide = homeBlocks.some(
     (block) =>
       (block.type === "list" && shows(block) && block.layout === "board") ||
@@ -376,7 +383,7 @@ function ReadySpace(
     ...kit,
     form: props.form,
     dealFilters,
-    inlineSearch: nativeSearch,
+    ...(small ? { listTools: { host: toolHost, single: plan.single !== undefined } } : {}),
     param: undefined,
     close: () => props.onOpen(null),
     ...(home && layout.tabs.length > 1
@@ -417,7 +424,7 @@ function ReadySpace(
       <>
         {reviewFirst ? processes : null}
         {blocks}
-        {reviewFirst ? null : processes}
+        {reviewFirst || (small && focus?.focus) ? null : processes}
       </>
     ) : null;
   const opened =
@@ -449,7 +456,40 @@ function ReadySpace(
           name={body.name}
           record={kinSpaceFullRecord(props.view, props.openKey)}
         >
-          {searchable && focus && !nativeSearch ? <SpaceSearchToggle focus={focus} /> : null}
+          {plan.search && focus && !nativeSearch && !props.openKey ? (
+            <SpaceSearchToggle focus={focus} />
+          ) : null}
+          {showTools ? (
+            <Popover>
+              <PopoverTrigger
+                render={
+                  <Button
+                    size="icon-sm"
+                    variant={
+                      focus?.focus?.mine || focus?.focus?.where?.length ? "secondary" : "ghost"
+                    }
+                    aria-label={gt`Filter and view`}
+                    aria-pressed={!!(focus?.focus?.mine || focus?.focus?.where?.length)}
+                  />
+                }
+              >
+                <SlidersHorizontalIcon />
+              </PopoverTrigger>
+              <PopoverPopup align="end" width="md">
+                <div className="flex max-h-[60dvh] flex-col gap-4 overflow-y-auto">
+                  {nativeSearch && focus && plan.search ? (
+                    <SpaceSearchToggle focus={focus} />
+                  ) : null}
+                  <div className="flex flex-col gap-4" ref={setToolHost} />
+                  {focus?.focus ? (
+                    <Button size="sm" variant="ghost" onClick={focus.clear}>
+                      {kit.m(KIN_SPACE_COPY.clear)}
+                    </Button>
+                  ) : null}
+                </div>
+              </PopoverPopup>
+            </Popover>
+          ) : null}
           <div ref={setTools} className="contents" />
           <SpaceTools value={adds} />
           <SpaceEntryAdds kit={homeKit} body={body} home={home} adds={entryAdds} />
@@ -469,6 +509,28 @@ function ReadySpace(
             />
           ) : null}
         </SpaceHeader>
+        {plan.search && focus?.searchOpen && !props.openKey ? (
+          <SpacePageSearch focus={focus} list={plan.search} />
+        ) : null}
+        {showTools && focus && (focus.focus?.mine || !!focus.focus?.where?.length) ? (
+          <div className="flex items-center gap-2 px-4 pt-2 text-sm text-muted-foreground">
+            <span className="min-w-0 flex-1 truncate">
+              {[
+                focus.focus.mine ? gt`Only mine` : null,
+                focus.focus.where?.length
+                  ? activeFigure
+                    ? kinSpaceBlockTitle(activeFigure)
+                    : gt`Filter`
+                  : null,
+              ]
+                .filter(Boolean)
+                .join(" · ")}
+            </span>
+            <Button size="sm" variant="ghost" onClick={focus.clear}>
+              {kit.m(KIN_SPACE_COPY.clear)}
+            </Button>
+          </div>
+        ) : null}
         <div className="flex min-h-0 flex-1">
           <div
             className={cn(
@@ -615,7 +677,7 @@ function ReadySpace(
   );
 }
 
-/** Search for the Space's lists, which draw their own field while it is open. */
+/** Search all the lists on this page. */
 function SpaceSearchToggle(props: {
   readonly focus: NonNullable<ReturnType<typeof useSpaceFocus>>;
 }) {

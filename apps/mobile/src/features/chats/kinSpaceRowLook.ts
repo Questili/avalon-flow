@@ -165,7 +165,8 @@ export function kinSpaceRowLook(row: KinSpaceRow, context: KinSpaceRowContext): 
     .filter((name) => !said.has(name) && fields.get(name)?.kind !== "number")
     .map(cell)
     .find((one) => !!one);
-  const rest = [dueText, waiting, details].filter(Boolean).join(" · ");
+  const timing = [dueText, waiting].filter(Boolean).join(" · ");
+  const rest = timing && details ? timing + "\n" + details : timing || details || "";
   const title = cell(block.columns[0] ?? "title") ?? cell("title") ?? row.key;
   const tick =
     row.can.states !== undefined ||

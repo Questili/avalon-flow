@@ -599,6 +599,15 @@ export function KinTaskRowBody(props: KinTaskRowProps) {
   );
   const menu = props.onMenu === undefined ? [] : (props.menu ?? []);
   const { onMenu } = props;
+  const detail = (
+    <>
+      {line.lead === null ? null : (
+        <Text className={cn("font-t3-medium", LEAD_TONE[line.lead.tone])}>{line.lead.text}</Text>
+      )}
+      {line.lead !== null && line.rest !== "" ? " · " : null}
+      {line.rest}
+    </>
+  );
   const title = (
     <Pressable
       {...(props.onPress === undefined ? { disabled: true } : { accessibilityRole: "button" })}
@@ -640,7 +649,13 @@ export function KinTaskRowBody(props: KinTaskRowProps) {
       line.audience === null &&
       line.lead === null &&
       line.rest === "" ? null : (
-        <View className={cn("min-w-0 flex-row items-center gap-1.5", grows && "flex-wrap")}>
+        <View
+          className={cn(
+            "min-w-0 flex-row gap-1.5",
+            props.aside ? "items-start" : "items-center",
+            grows && "flex-wrap",
+          )}
+        >
           {line.urgent ? (
             <SymbolView
               name={KIN_URGENT_SYMBOL}
@@ -649,45 +664,57 @@ export function KinTaskRowBody(props: KinTaskRowProps) {
               type="monochrome"
             />
           ) : null}
-          {line.holder === null ? null : (
-            <>
-              <KinAvatar avatar={props.avatar} size="mini" />
-              <Text
-                textRole="footnote"
-                numberOfLines={kinLines(1, grows)}
-                className={cn("text-foreground", !grows && "max-w-[50%] shrink-0")}
-              >
-                {line.holder}
-              </Text>
-            </>
-          )}
-          {line.with === null ? null : (
-            <Text textRole="footnote" className="shrink-0 text-foreground-muted">
-              {line.holder === null ? null : "· "}
-              {line.with}
-            </Text>
-          )}
-          {line.audience === null ? null : (
-            <Text textRole="footnote" className="shrink-0 text-foreground-muted">
-              {line.holder === null && line.with === null ? null : "· "}
-              {line.audience}
-            </Text>
-          )}
-          {line.lead === null && line.rest === "" ? null : (
+          {line.holder === null ? null : <KinAvatar avatar={props.avatar} size="mini" />}
+          {props.aside ? (
             <Text
               textRole="footnote"
-              numberOfLines={kinLines(1, grows)}
-              className="min-w-0 shrink text-foreground-muted"
+              numberOfLines={kinLines(2, grows)}
+              className="min-w-0 flex-1 text-foreground-muted"
             >
-              {line.holder === null && line.with === null && line.audience === null ? null : "· "}
-              {line.lead === null ? null : (
-                <Text className={cn("font-t3-medium", LEAD_TONE[line.lead.tone])}>
-                  {line.lead.text}
+              {line.holder ? <Text className="text-foreground">{line.holder}</Text> : null}
+              {line.with ? (line.holder ? " · " : "") + line.with : null}
+              {line.audience ? (line.holder || line.with ? " · " : "") + line.audience : null}
+              {(line.holder || line.with || line.audience) && (line.lead || line.rest)
+                ? " · "
+                : null}
+              {detail}
+            </Text>
+          ) : (
+            <>
+              {line.holder === null ? null : (
+                <Text
+                  textRole="footnote"
+                  numberOfLines={kinLines(1, grows)}
+                  className={cn("text-foreground", !grows && "max-w-[50%] shrink-0")}
+                >
+                  {line.holder}
                 </Text>
               )}
-              {line.lead !== null && line.rest !== "" ? " · " : null}
-              {line.rest}
-            </Text>
+              {line.with === null ? null : (
+                <Text textRole="footnote" className="shrink-0 text-foreground-muted">
+                  {line.holder === null ? null : "· "}
+                  {line.with}
+                </Text>
+              )}
+              {line.audience === null ? null : (
+                <Text textRole="footnote" className="shrink-0 text-foreground-muted">
+                  {line.holder === null && line.with === null ? null : "· "}
+                  {line.audience}
+                </Text>
+              )}
+              {line.lead === null && line.rest === "" ? null : (
+                <Text
+                  textRole="footnote"
+                  numberOfLines={kinLines(1, grows)}
+                  className="min-w-0 shrink text-foreground-muted"
+                >
+                  {line.holder === null && line.with === null && line.audience === null
+                    ? null
+                    : "· "}
+                  {detail}
+                </Text>
+              )}
+            </>
           )}
         </View>
       )}

@@ -1,5 +1,6 @@
 import { requireNativeView } from "expo";
 import { View, type NativeSyntheticEvent, type ViewProps } from "react-native";
+import Svg, { Defs, LinearGradient, Rect, Stop } from "react-native-svg";
 import { useSafeAreaInsets } from "react-native-safe-area-context";
 
 import { GlassSurface } from "../../../components/ui/GlassSurface";
@@ -65,40 +66,59 @@ function KinGlassDock(props: KinDockProps & { readonly compact: boolean }) {
   const insets = useSafeAreaInsets();
   const { colors } = useControlTheme();
   const edge = props.compact ? 16 : 24;
+  const bottom = Math.max(insets.bottom - 12, 12);
+  const surface = colors["--color-screen"];
   return (
-    <View
-      pointerEvents="box-none"
-      style={{
-        position: "absolute",
-        left: edge,
-        right: edge,
-        // Stays inside kinDockClearance, so a tab's last row still clears it.
-        bottom: Math.max(insets.bottom - 12, 12),
-        alignItems: "center",
-      }}
-    >
-      <GlassSurface style={{ width: "100%", maxWidth: props.tabs.length * 96, borderRadius: 31 }}>
-        <KinDockBar
-          tabs={props.tabs}
-          selectedTab={props.selectedTab}
-          onSelect={props.onSelect}
-          titles={props.titles ?? {}}
-          badges={props.badges}
-          icons={props.icons}
-          indicator="item"
-          height={62}
-          labelSize={10}
-          colors={{
-            selected: colors["--color-primary"],
-            unselected: colors["--color-foreground"],
-            indicator: themeColorWithAlpha(colors["--color-foreground"], 0.08),
-            badge: colors["--color-danger"],
-            badgeText: colors["--color-danger-foreground"],
-          }}
-          style={{ paddingHorizontal: 4 }}
-        />
-      </GlassSurface>
-    </View>
+    <>
+      <View
+        pointerEvents="none"
+        className="absolute inset-x-0 bottom-0"
+        style={{ height: bottom + 92 }}
+      >
+        <Svg width="100%" height="100%">
+          <Defs>
+            <LinearGradient id="dockFade" x1="0%" x2="0%" y1="0%" y2="100%">
+              <Stop offset="0%" stopColor={surface} stopOpacity={0} />
+              <Stop offset="55%" stopColor={surface} />
+            </LinearGradient>
+          </Defs>
+          <Rect width="100%" height="100%" fill="url(#dockFade)" />
+        </Svg>
+      </View>
+      <View
+        pointerEvents="box-none"
+        style={{
+          position: "absolute",
+          left: edge,
+          right: edge,
+          // Stays inside kinDockClearance, so a tab's last row still clears it.
+          bottom,
+          alignItems: "center",
+        }}
+      >
+        <GlassSurface style={{ width: "100%", maxWidth: props.tabs.length * 96, borderRadius: 31 }}>
+          <KinDockBar
+            tabs={props.tabs}
+            selectedTab={props.selectedTab}
+            onSelect={props.onSelect}
+            titles={props.titles ?? {}}
+            badges={props.badges}
+            icons={props.icons}
+            indicator="item"
+            height={62}
+            labelSize={10}
+            colors={{
+              selected: colors["--color-primary"],
+              unselected: colors["--color-foreground"],
+              indicator: themeColorWithAlpha(colors["--color-foreground"], 0.08),
+              badge: colors["--color-danger"],
+              badgeText: colors["--color-danger-foreground"],
+            }}
+            style={{ paddingHorizontal: 4 }}
+          />
+        </GlassSurface>
+      </View>
+    </>
   );
 }
 

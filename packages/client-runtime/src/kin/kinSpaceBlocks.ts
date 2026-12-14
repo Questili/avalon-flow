@@ -9,7 +9,46 @@ import {
   type KinSpaceFocus,
   type KinSpaceLayout,
   type KinSpaceListBlock,
+  type KinSpaceView,
 } from "@t3tools/contracts";
+
+export { kinSpaceFocusFor } from "@t3tools/contracts";
+
+/** A page owns its tools. Blocks describe the records, never additional search fields or toolbars. */
+export function kinSpacePageControls(
+  blocks: readonly KinSpaceBlock[],
+  sources: KinSpaceView["lists"],
+) {
+  const visible = visibleBlocks(blocks);
+  const lists = visible.filter(
+    (block): block is KinSpaceListBlock =>
+      block.type === "list" && sources.some((one) => one.list === block.source.list),
+  );
+  const slots = new Set(visible.flatMap((block) => (block.type === "slot" ? [block.slot] : [])));
+  const dealFilters = slots.has("dealFilters");
+  const native = slots.has("taskQueue") || slots.has("projectList") || slots.has("clientDirectory");
+  const single = !native && lists.length === 1 ? lists[0] : undefined;
+  const mine =
+    !dealFilters &&
+    single &&
+    sources
+      .find((one) => one.list === single.source.list)
+      ?.fields.some((field) => field.name === "owner" && field.kind === "person")
+      ? single.source.list
+      : undefined;
+  const figures = visible.filter(
+    (one): one is KinSpaceFigure =>
+      one.type === "figure" && sources.some((source) => source.list === one.source.list),
+  );
+  return {
+    lists,
+    single,
+    mine,
+    figures,
+    dealFilters,
+    search: dealFilters ? undefined : lists[0]?.source.list,
+  };
+}
 
 /** A table earns its columns from four up; fewer read better as rows. */
 export const kinSpaceTableFits = (block: KinSpaceListBlock): boolean => block.columns.length >= 4;

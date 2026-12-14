@@ -38,6 +38,7 @@ import {
   kinTasksWithTicked,
   type KinTaskTicked,
   type KinTasksItem,
+  type KinTasksScope,
 } from "@t3tools/client-runtime/kin/kinTasksList";
 import {
   KIN_WORK_LOAD_FAILED,
@@ -81,7 +82,7 @@ import type { KinRecord, KinRecordKey } from "@t3tools/contracts";
 import * as Option from "effect/Option";
 import { AsyncResult } from "effect/reactivity";
 import { useEffect, useRef, useState } from "react";
-import { Platform, Pressable, View } from "react-native";
+import { Platform, Pressable, ScrollView, View } from "react-native";
 import { LinearTransition, ReduceMotion } from "react-native-reanimated";
 
 import { AppActivityIndicator } from "../../components/ui/AppActivityIndicator";
@@ -501,6 +502,11 @@ export function KinTasksList(
     items.flatMap((item) => (item.type === "task" ? [item.record] : [])),
   );
   const grouped = kinTaskGroupedChip(within === undefined ? filter.groupBy : undefined);
+  // One resting row under the header: Mine | Team, or once narrowed, the chips saying how (the
+  // switch then lives in the Filter).
+  const chipped = narrowed !== null || grouped !== null || filter.view === "closed";
+  const scoped = kinTasksScope(filter);
+  const pickScope = (one: KinTasksScope) => list.setFilter(kinTasksScoped(filter, one, names.me));
   const nothing =
     filter.view === "waiting" && filter.text.trim() === ""
       ? {
@@ -563,6 +569,8 @@ export function KinTasksList(
     choices: within === undefined ? props.choices : null,
     records,
     named,
+    scope:
+      within === undefined ? { selected: scoped, totals: scopeTotals, onPick: pickScope } : null,
     onChange: (next) => list.setFilter(next),
   });
   const chatResult = within === undefined ? kinChatAgreementResult(filter) : null;
@@ -660,7 +668,7 @@ export function KinTasksList(
                   />
                 </View>
               ) : null}
-              {within !== undefined ? null : (
+              {within === undefined && !chipped ? (
                 <View className="px-4">
                   <KinSegmentedControl
                     options={(["mine", "team"] as const).map((one) => {
@@ -677,34 +685,20 @@ export function KinTasksList(
                             : `${KIN_TASK_FILTER[one]}, ${total}`,
                       };
                     })}
-                    selected={kinTasksScope(filter)}
-                    onSelect={(one) => list.setFilter(kinTasksScoped(filter, one, names.me))}
+                    selected={scoped}
+                    onSelect={pickScope}
                     size="compact"
                   />
                 </View>
-              )}
-              {filter.view === "closed" ? (
-                <View className="flex-row flex-wrap gap-2 px-4">
-                  {KIN_CLOSED_RESULTS.map(({ id, label }) => (
-                    <Chip
-                      key={id}
-                      selected={(filter.result ?? "both") === id}
-                      label={resolve(label)}
-                      onPress={() => list.setFilter({ ...filter, result: id })}
-                    />
-                  ))}
-                </View>
               ) : null}
-              {chatResult ? (
-                <KinChatPromises
-                  key={chatResult}
-                  environmentId={environmentId}
-                  orgId={orgId}
-                  result={chatResult}
-                />
-              ) : null}
-              {narrowed === null && grouped === null ? null : (
-                <View className="flex-row flex-wrap gap-2 px-4">
+              {!chipped ? null : (
+                // One line that scrolls sideways, so Closed's results never wrap into a second row.
+                <ScrollView
+                  horizontal
+                  showsHorizontalScrollIndicator={false}
+                  keyboardShouldPersistTaps="handled"
+                  contentContainerClassName="gap-2 px-4"
+                >
                   {grouped === null ? null : (
                     <Chip
                       label={grouped}
@@ -719,7 +713,11 @@ export function KinTasksList(
                       label={narrowed}
                       selected
                       trailingIcon="xmark"
-                      accessibilityLabel={gt`Showing ${{ narrowed }}. ${{ clear: KIN_WORK_HOME.clearFilter }}`}
+                      accessibilityLabel={
+                        // The switch is in the Filter while this row stands in for it.
+                        (within === undefined ? `${KIN_TASK_FILTER[scoped]}. ` : "") +
+                        gt`Showing ${{ narrowed }}. ${{ clear: KIN_WORK_HOME.clearFilter }}`
+                      }
                       onPress={() =>
                         list.setFilter({
                           ...kinWorkFilterCleared(filter),
@@ -731,8 +729,26 @@ export function KinTasksList(
                       }
                     />
                   )}
-                </View>
+                  {filter.view !== "closed"
+                    ? null
+                    : KIN_CLOSED_RESULTS.map(({ id, label }) => (
+                        <Chip
+                          key={id}
+                          selected={(filter.result ?? "both") === id}
+                          label={resolve(label)}
+                          onPress={() => list.setFilter({ ...filter, result: id })}
+                        />
+                      ))}
+                </ScrollView>
               )}
+              {chatResult ? (
+                <KinChatPromises
+                  key={chatResult}
+                  environmentId={environmentId}
+                  orgId={orgId}
+                  result={chatResult}
+                />
+              ) : null}
               {feedback === null || feedback.undo !== null ? null : (
                 <View className="px-4">
                   <Notice
@@ -1168,9 +1184,15 @@ function kinWorkFilterMenu(props: {
   /** The rows in view, whose projects the Filter offers too. */
   readonly records: ReadonlyArray<KinRecord>;
   readonly named: (text: string) => string;
+  /** Mine | Team, which a project's own list leaves out. */
+  readonly scope: {
+    readonly selected: KinTasksScope;
+    readonly totals: Record<KinTasksScope, number | null>;
+    readonly onPick: (scope: KinTasksScope) => void;
+  } | null;
   readonly onChange: (filter: KinWorkFilter) => void;
 }) {
-  const { overview, sheet, filter, choices, onChange } = props;
+  const { overview, sheet, filter, choices, scope, onChange } = props;
   const pickMenu = (
     id: string,
     title: string,
@@ -1206,6 +1228,25 @@ function kinWorkFilterMenu(props: {
     title: KIN_WORK_HOME.filter,
     icon: "line.3.horizontal.decrease.circle" as const,
     items: [
+      ...(scope === null
+        ? []
+        : [
+            {
+              id: "scope",
+              title: KIN_TASK_FILTER.scope,
+              inline: true,
+              items: (["mine", "team"] as const).map((one) => {
+                const total = scope.totals[one];
+                return {
+                  id: `scope:${one}`,
+                  title:
+                    total === null ? KIN_TASK_FILTER[one] : `${KIN_TASK_FILTER[one]} (${total})`,
+                  selected: scope.selected === one,
+                  onPress: () => scope.onPick(one),
+                };
+              }),
+            },
+          ]),
       {
         id: "status",
         // Untitled, the iOS toolbar would head the group with its items' labels run together.

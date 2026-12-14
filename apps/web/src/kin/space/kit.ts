@@ -48,7 +48,8 @@ export interface Kit {
   readonly edit: (list: KinSpaceList, row: KinSpaceRow, values: KinSpaceValues) => Promise<boolean>;
   readonly send: Send;
   readonly dealFilters?: boolean;
-  readonly inlineSearch?: boolean;
+  /** Narrow pages put the lists' controls in one header popup, not a toolbar before each list. */
+  readonly listTools?: { readonly host: HTMLElement | null; readonly single: boolean };
   readonly form?: "new" | "invoice" | "expense" | undefined;
   readonly openKey: KinRecordKey | null;
   readonly open: (page: string, key: KinRecordKey) => void;
@@ -73,7 +74,8 @@ export function useFieldKit(
 ): Pick<Kit, "view" | "m" | "text" | "edit" | "amount" | "now" | "send" | "target"> {
   const m = useMessages();
   const locale = useLocale();
-  const now = useNowMinuteMs();
+  const localNow = useNowMinuteMs();
+  const now = view.dayEndsAt === undefined ? localNow : view.dayEndsAt - 1;
   const { names } = useKinWorkDirectory(
     { environmentId: open.environmentId, orgId: open.orgId },
     true,

@@ -771,6 +771,8 @@ export const KinSpaceView = Schema.Struct({
   seq: Schema.optional(NonNegativeInt),
   /** What this reader's rows depend on besides record changes (access, sections, stages, the day); a paged list's `sinceStamp`. */
   stamp: Schema.optional(Schema.String),
+  /** Stable across reads until company midnight, so a phone's clock cannot disagree with the figures. */
+  dayEndsAt: Schema.optional(NonNegativeInt),
   /** The company's time zone, whose calendar days "today" and date groups count in. */
   zone: Schema.optional(Schema.String),
 });
@@ -782,11 +784,21 @@ export type KinSpaceView = typeof KinSpaceView.Type;
  */
 export const KinSpaceFocus = Schema.Struct({
   list: KinSpaceList,
+  /** Only free text crosses lists. A column condition or Mine always belongs to its own list. */
+  pageSearch: Schema.optional(Schema.Literal(true)),
   mine: Schema.optional(Schema.Boolean),
   query: Schema.optional(Schema.String.check(Schema.isMaxLength(256))),
   where: Schema.optional(Schema.Array(KinSpaceWhere).check(Schema.isMaxLength(16))),
 });
 export type KinSpaceFocus = typeof KinSpaceFocus.Type;
+export function kinSpaceFocusFor(
+  focus: KinSpaceFocus | undefined,
+  list: KinSpaceList,
+): KinSpaceFocus | undefined {
+  if (!focus || focus.list === list) return focus;
+  return focus.pageSearch && focus.query ? { list, query: focus.query } : undefined;
+}
+
 export const KinSpaceNarrow = Schema.Struct({
   owner: Schema.optional(KinWorkPrincipal),
   focus: Schema.optional(KinSpaceFocus),

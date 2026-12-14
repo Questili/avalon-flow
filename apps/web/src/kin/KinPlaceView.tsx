@@ -172,6 +172,8 @@ declare module "@tanstack/react-router" {
     kinHistoryPushed?: boolean;
     /** A Space or a related record sits immediately below this page. */
     kinRecordPushed?: boolean;
+    /** Full view opens only the detail pane, rather than redirecting to its originating Space. */
+    kinFullRecord?: boolean;
     kinMoneyList?: KinListOpen;
     kinInvalidLink?: KinInvalidLink;
   }
@@ -277,10 +279,15 @@ export function KinPlacesRoute() {
   const ownerLevel = useKinOwnerLevel(target.environmentId);
   // A record whose section is off keeps its place, which says so above it.
   const clientsOff = kinSectionOffLine(shell, "clients", ownerLevel) !== null;
+  // During Back the outgoing route still has its old search, but location already belongs to
+  // the destination. Redirecting that stale record would replace the page we just went back to.
+  if (!location.pathname.endsWith("/" + place)) return null;
   // Files keeps its own page; every other place is drawn by its Space wherever it has one.
   const space = place === "files" ? null : kinPlaceHome(spaces, place, tab, crm);
   const recordSpace =
-    place === "files" ? null : kinSpaceRecordAddress(search, spaces, crm, clientsOff);
+    place === "files" || location.state.kinFullRecord
+      ? null
+      : kinSpaceRecordAddress(search, spaces, crm, clientsOff);
   if (recordSpace === undefined) return <SpaceRowSkeletons />;
   if (recordSpace !== null) {
     const state = location.state;

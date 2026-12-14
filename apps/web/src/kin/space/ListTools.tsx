@@ -3,6 +3,7 @@ import { KIN_SPACE_COPY, kinSpaceBlockTitle } from "@t3tools/client-runtime/kin/
 import { KIN_LISTS } from "@t3tools/client-runtime/kin/kinLists";
 import { KIN_TASK_FILTER } from "@t3tools/client-runtime/kin/kinTasksList";
 import type { KinSpaceLayout, KinSpaceListBlock, KinSpaceWhere } from "@t3tools/contracts";
+import { useGT } from "gt-react";
 import { useEffect, useRef } from "react";
 
 import { ChevronDownIcon } from "lucide-react";
@@ -83,7 +84,7 @@ function ViewSwitch(props: {
             variant="outline"
             aria-label={`${KIN_LISTS.view}: ${kinSpaceBlockTitle(props.block)}, ${names[view.shown]}`}
           >
-            <Icon /> <span className="max-sm:hidden">{names[view.shown]}</span> <ChevronDownIcon />
+            <Icon /> <span>{names[view.shown]}</span> <ChevronDownIcon />
           </Button>
         }
       />
@@ -118,24 +119,10 @@ function FocusTools(props: {
   readonly list: KinSpaceListBlock["source"]["list"];
   readonly shape: React.ReactNode;
 }) {
-  const { block, kit, focus, list } = props;
+  const { kit, focus, list } = props;
   const mine = focus.focus?.list === list ? focus.focus : undefined;
   const where = mine?.where ?? [];
-  const text = focus.typed?.list === list ? (focus.typed.query ?? "") : "";
-  const field = useRef<HTMLInputElement | null>(null);
-  const title = kinSpaceBlockTitle(block);
   const sharedScope = kit.dealFilters && (list === "clients" || list === "deals");
-  const showField = !sharedScope && (kit.inlineSearch || focus.searchOpen || text !== "");
-
-  // oxlint-disable-next-line t3code/no-unreasoned-state-sync -- moves keyboard focus into the first list's search field when the screen's search button opens it
-  useEffect(() => {
-    if (!focus.searchOpen) return;
-    const active = document.activeElement;
-    if (active instanceof HTMLElement && active.closest("[data-kin-list-search]") !== null) return;
-    field.current?.focus();
-  }, [focus.searchOpen, field]);
-
-  const type = (next: string) => focus.search(list, next);
   const choices = fieldsOf(kit, list).filter(
     (one) =>
       one.kind === "choice" &&
@@ -146,7 +133,10 @@ function FocusTools(props: {
     const one = where.find((w) => w.field === name && w.op === "is");
     return typeof one?.value === "string" ? one.value : null;
   };
-  const groups: ReadonlyArray<KinFilterGroup> = choices.map((one) => ({
+  const hasOwner =
+    !sharedScope &&
+    fieldsOf(kit, list).some((field) => field.name === "owner" && field.kind === "person");
+  const groups: KinFilterGroup[] = choices.map((one) => ({
     label: one.label,
     value: picked(one.name) ?? ANY,
     options: [
@@ -160,6 +150,16 @@ function FocusTools(props: {
       focus.filter(list, next);
     },
   }));
+  if (kit.listTools && hasOwner)
+    groups.unshift({
+      label: KIN_TASK_FILTER.scope,
+      value: mine?.mine ? "mine" : "team",
+      options: [
+        { value: "mine", label: KIN_TASK_FILTER.mine },
+        { value: "team", label: KIN_TASK_FILTER.team },
+      ],
+      onChange: (next) => focus.mine(list, next === "mine"),
+    });
   const named = where.flatMap((w) => {
     const one = choices.find((choice) => choice.name === w.field);
     const option = one?.options?.find((o) => o.id === w.value);
@@ -179,7 +179,7 @@ function FocusTools(props: {
       className="flex min-w-0 basis-full flex-wrap items-center gap-2 @2xl/block:basis-auto"
       data-kin-list-tools
     >
-      {sharedScope || !fieldsOf(kit, list).some((field) => field.name === "owner") ? null : (
+      {!hasOwner || kit.listTools ? null : (
         <ToggleGroup
           aria-label={KIN_TASK_FILTER.scope}
           value={[mine?.mine === true ? "mine" : "team"]}
@@ -192,36 +192,48 @@ function FocusTools(props: {
           <Toggle value="team">{KIN_TASK_FILTER.team}</Toggle>
         </ToggleGroup>
       )}
-      {/* The screen's search button opens these; a search typed here keeps its field. */}
-      {!showField ? (
-        <span className="flex-1" />
-      ) : (
-        <div
-          data-kin-list-search
-          className="min-w-0 flex-1 max-sm:order-last max-sm:basis-full @2xl/block:w-52 @2xl/block:flex-none"
-        >
-          <Input
-            ref={field}
-            type="search"
-            size="sm"
-            aria-label={`${SEARCH_LABEL} ${title}`}
-            placeholder={SEARCH_LABEL}
-            value={text}
-            onChange={(event) => type(event.currentTarget.value)}
-            onKeyDown={(event) => {
-              if (event.key !== "Escape") return;
-              event.preventDefault();
-              if (text !== "") type("");
-              else if (focus.searchOpen) focus.toggleSearch();
-            }}
-          />
-        </div>
-      )}
-      <KinFilter groups={groups} chip={chip} onClear={() => focus.filter(list, [])} />
+      {kit.listTools ? null : <span className="flex-1" />}
+      {groups.length || where.length ? (
+        <KinFilter groups={groups} chip={chip} onClear={() => focus.filter(list, [])} />
+      ) : null}
       {props.shape}
     </div>
   );
 }
 
-const SEARCH_LABEL = "Search";
+/** One field across the page; typing never cancels another list's query. */
+export function SpacePageSearch({
+  focus,
+  list,
+}: {
+  focus: SpaceFocus;
+  list: KinSpaceListBlock["source"]["list"];
+}) {
+  const gt = useGT();
+  const field = useRef<HTMLInputElement>(null);
+  // oxlint-disable-next-line t3code/no-unreasoned-state-sync -- the user's Search command moves keyboard focus to this field.
+  useEffect(() => {
+    field.current?.focus();
+  }, []);
+  const text = focus.typed?.query ?? "";
+  return (
+    <div data-kin-list-search="" className="mx-auto w-full max-w-5xl px-3 pt-3 sm:px-6 lg:px-8">
+      <Input
+        ref={field}
+        type="search"
+        size="sm"
+        aria-label={gt`Search`}
+        placeholder={gt`Search`}
+        value={text}
+        onChange={(e) => focus.search(list, e.currentTarget.value)}
+        onKeyDown={(event) => {
+          if (event.key !== "Escape") return;
+          event.preventDefault();
+          if (text !== "") focus.search(list, "");
+          else focus.toggleSearch();
+        }}
+      />
+    </div>
+  );
+}
 const ANY_LABEL = "Any";

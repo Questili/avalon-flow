@@ -34,6 +34,7 @@ import {
   kinSpaceDayIn,
   kinProspectMatches,
   kinSpaceFits,
+  kinSpaceFocusFor,
   kinSpaceGroups,
   kinSpaceHomeDefaults,
   kinSpaceIsBuiltin,
@@ -932,14 +933,15 @@ const readLists = Effect.fn("KinSpaces.readLists")(function* (
         : yield* workFields(orgId, viewer, list);
       if (fields !== null) {
         const listFields = [...fields, ...specs];
+        const focus = kinSpaceFocusFor(narrow.focus, list);
         const workPage: WorkPage | undefined =
-          page !== undefined && page.limit > 0 && narrow.focus?.list === list
+          page !== undefined && page.limit > 0 && focus
             ? {
                 ...page,
                 focus: planWorkFocus({
                   list,
                   fields: listFields,
-                  focus: narrow.focus,
+                  focus,
                   me,
                   names,
                   extra,
@@ -2316,7 +2318,12 @@ export const viewWithMeta = Effect.fn("KinSpaces.viewWithMeta")(function* (
   const focused =
     !fieldsOnly && input.narrow?.focus && loaded.mode === "full"
       ? lists.map((one) =>
-          focusedList(one, input.narrow?.focus, { me, now: loaded.now, zone }, names),
+          focusedList(
+            one,
+            kinSpaceFocusFor(input.narrow?.focus, one.list),
+            { me, now: loaded.now, zone },
+            names,
+          ),
         )
       : lists;
   const layout = authoring ? composeHome(input.space, body) : body;
@@ -2458,6 +2465,7 @@ export const viewWithMeta = Effect.fn("KinSpaces.viewWithMeta")(function* (
       ...(opened.length > 0 ? { opened } : {}),
       // Without rows nothing pages, so a write to another record changes nothing sent.
       ...(skipRows || loaded.mode !== "full" ? {} : { seq: loaded.seq, stamp: loaded.stamp }),
+      ...(loaded.mode === "full" ? { dayEndsAt: kinSpaceNextDayAt(loaded.now, zone) } : {}),
       zone,
     } satisfies KinSpaceView,
   };
@@ -2524,7 +2532,14 @@ export const rows = Effect.fn("KinSpaces.rows")(function* (
     now$.custom,
     names,
   );
-  const list = lists[0] && focusedList(lists[0], input.narrow?.focus, { me, now, zone }, names);
+  const list =
+    lists[0] &&
+    focusedList(
+      lists[0],
+      kinSpaceFocusFor(input.narrow?.focus, lists[0].list),
+      { me, now, zone },
+      names,
+    );
   if (list === undefined || visibleDataBlock(block, list) === null)
     return {
       rows: [],

@@ -2,11 +2,12 @@ import { kinSpaceBlockTitle } from "@t3tools/client-runtime/kin/kinSpace";
 import { kinSpaceFigureCanFocus } from "@t3tools/client-runtime/kin/kinSpaceBlocks";
 import { useSpaceFocus } from "@t3tools/client-runtime/kin/react/kinSpaceFocus";
 import type { KinSpaceContainer } from "@t3tools/contracts";
-import { Pressable, ScrollView, View } from "react-native";
+import { Pressable, View } from "react-native";
 import { AppText as Text } from "../../components/ui/AppText";
 import { figureValues } from "./KinSpaceValues";
 import type { KinSpaceKit } from "./state/kinSpaceKit";
 
+/** A single summary row; tapping a number narrows its list. */
 export function KinSpaceFigures({
   kit,
   block,
@@ -15,12 +16,10 @@ export function KinSpaceFigures({
   readonly block: KinSpaceContainer;
 }) {
   const controls = useSpaceFocus();
+  // These are whole-list figures. A scoped view shows its query or Clear in their place.
+  if (controls?.focus) return null;
   return (
-    <ScrollView
-      horizontal
-      showsHorizontalScrollIndicator={false}
-      contentContainerStyle={{ gap: 8 }}
-    >
+    <View className="flex-row gap-3">
       {block.blocks.map((part) => {
         if (part.hidden || part.type !== "figure") return null;
         const list = kit.view.lists.find((one) => one.list === part.source.list);
@@ -29,22 +28,22 @@ export function KinSpaceFigures({
         const name = kinSpaceBlockTitle(part);
         const canFocus =
           controls !== null && kinSpaceFigureCanFocus(kit.view.body, part, kit.param);
-        const selected = canFocus && controls.active(part.source);
         const late =
           value !== "0" && part.source.where?.some((w) => w.op === "before" && w.value === "today");
         const content = (
           <>
             <Text
-              textRole="footnote"
-              className={selected ? "text-primary" : "text-foreground-muted"}
-            >
-              {name}
-            </Text>
-            <Text
-              textRole="footnote"
-              className={late ? "font-t3-medium text-danger-foreground" : "font-t3-medium"}
+              textRole="body"
+              className={
+                late
+                  ? "font-t3-semibold tabular-nums text-danger-foreground"
+                  : "font-t3-semibold tabular-nums text-foreground"
+              }
             >
               {value}
+            </Text>
+            <Text textRole="caption" className="text-foreground-muted">
+              {name.replaceAll("-", "‑")}
             </Text>
           </>
         );
@@ -54,7 +53,7 @@ export function KinSpaceFigures({
               key={part.id}
               accessible
               accessibilityLabel={name + ": " + value}
-              className="min-h-[44px] flex-row items-center gap-2 rounded-full bg-foreground/5 px-3"
+              className="min-h-[44px] min-w-[44px] grow shrink gap-0.5"
             >
               {content}
             </View>
@@ -65,14 +64,13 @@ export function KinSpaceFigures({
             key={part.id}
             accessibilityRole="button"
             accessibilityLabel={name + ": " + value}
-            accessibilityState={{ selected }}
             onPress={() => controls.select(part.source)}
-            className={`min-h-[44px] flex-row items-center gap-2 rounded-full px-3 active:opacity-70 ${selected ? "bg-primary/10" : "bg-foreground/5"}`}
+            className="min-h-[44px] min-w-[44px] grow shrink gap-0.5 active:opacity-60"
           >
             {content}
           </Pressable>
         );
       })}
-    </ScrollView>
+    </View>
   );
 }
