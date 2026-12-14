@@ -1,3 +1,4 @@
+import { kinSpaceCommandParty } from "@t3tools/client-runtime/kin/kinSpaceCommandParty";
 import { KIN_LIST_DEFAULT_FILTER } from "@t3tools/client-runtime/kin/kinLists";
 import {
   EnvironmentId,
@@ -5,6 +6,8 @@ import {
   KinAgentId,
   KinListId,
   KinOrgId,
+  KinRecordKey,
+  type KinSpacePage,
   kinSpaceIsCommand,
   kinSpaceIsNativeSlot,
   type KinListDefinition,
@@ -74,6 +77,54 @@ const asPatients = (text: string) =>
   text.replace(/\bclients\b/g, "patients").replace(/\bclient\b/g, "patient");
 
 describe("kinSpaceCommands", () => {
+  it("prefills only from the active visible client record, with no clientActions slot required", () => {
+    const openKey = KinRecordKey.make("C-7");
+    const title = "Invented Bakery";
+    const slot = { type: "slot", id: "follow-up", slot: "newTask" } as const;
+    const page: KinSpacePage = {
+      id: "account",
+      param: "key",
+      blocks: [
+        {
+          type: "container",
+          id: "details",
+          blocks: [{ type: "record", id: "customer", list: "clients", fields: ["title"] }],
+        },
+        slot,
+      ],
+    };
+    const other: KinSpacePage = {
+      id: "another",
+      param: "key",
+      blocks: [{ ...slot, id: "unrelated" }],
+    };
+    const view = {
+      me: "person:owner",
+      body: { name: "Accounts", version: 1 as const, pages: [page, other] },
+      opened: [
+        {
+          list: "clients" as const,
+          row: { key: openKey, rev: 1, values: { title }, can: { edit: false, remove: false } },
+        },
+      ],
+    };
+    const kit = { view, param: openKey, openKey };
+    expect(kinSpaceCommandParty(kit, page, true)).toEqual({ key: openKey, title });
+    expect(kinSpaceCommandParty(kit, other, true)).toBeNull();
+    expect(kinSpaceCommandParty(kit, page, false)).toBeNull();
+    expect(kinSpaceCommandParty({ ...kit, param: "C-8" }, page, true)).toBeNull();
+    expect(kinSpaceCommandParty({ ...kit, view: { ...view, opened: [] } }, page, true)).toBeNull();
+    expect(kinSpaceCommandParty({ ...kit, view: { ...view, me: "" } }, page, true)).toBeNull();
+    const hidden = { ...page, blocks: [{ ...page.blocks[0]!, hidden: true }, slot] };
+    expect(
+      kinSpaceCommandParty(
+        { ...kit, view: { ...view, body: { ...view.body, pages: [hidden] } } },
+        hidden,
+        true,
+      ),
+    ).toBeNull();
+  });
+
   it("keeps all 21 command IDs separate from native slots and Money home subscriptions", () => {
     const commands = Object.keys(KIN_SPACE_COMMANDS) as Array<KinSpaceCommand>;
     expect(commands).toEqual([

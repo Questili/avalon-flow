@@ -31,10 +31,13 @@ vi.mock("../../components/ui/AppText", () => ({
   AppText: ({ children }: Props) => <span>{children}</span>,
 }));
 vi.mock("../../components/ui/ListActionRow", () => ({
-  ListActionRow: ({ label, onPress }: Props & { label: string }) => (
-    <button type="button" onClick={onPress}>
-      {label}
-    </button>
+  ListActionRow: ({ label, detail, onPress }: Props & { label: string; detail?: string }) => (
+    <>
+      <button type="button" onClick={onPress}>
+        {label}
+      </button>
+      {detail}
+    </>
   ),
 }));
 vi.mock("./components/KinWorkPieces", () => ({
@@ -327,7 +330,34 @@ it("edits a prospect's fields only as its host allows, picks who looks after it 
   };
   const html = (kit: KinSpaceKit) =>
     renderToStaticMarkup(<KinSpaceRecordBlock block={record} kit={kit} />);
-  const owner = html(kitFor(true, true));
+  const ownerKit = kitFor(true, true);
+  const owner = html(ownerKit);
+  expect(owner.match(/Acme/g)).toHaveLength(1);
+  const row = ownerKit.view.lists[0]!.rows[0]!;
+  const paired: KinSpaceKit = {
+    ...ownerKit,
+    view: {
+      ...ownerKit.view,
+      opened: [{ list: "clients", row }],
+      body: {
+        ...ownerKit.view.body,
+        pages: [
+          {
+            id: "client",
+            param: "key",
+            blocks: [record, { type: "slot", id: "controls", slot: "clientActions" }],
+          },
+        ],
+      },
+    },
+  };
+  const extra = html(paired);
+  expect(extra).not.toMatch(/Acme|Remove/);
+  expect(extra).toContain("Came from");
+  expect(extra).toContain("Notes");
+  expect(text(<KinSpaceRecordBlock block={{ ...record, fields: ["title"] }} kit={paired} />)).toBe(
+    "",
+  );
   for (const label of ["Name", "Came from", "Looks after", "Notes", "Remove"])
     expect(owner).toMatch(new RegExp(`<button[^>]*>${label}</button>`));
   const teammate = html(kitFor(false, true));

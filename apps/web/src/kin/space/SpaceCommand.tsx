@@ -4,10 +4,11 @@ import { kinHostLink } from "@t3tools/client-runtime/kin/kinHost";
 import { KIN_IMPORT } from "@t3tools/client-runtime/kin/kinImport";
 import { kinPlaceInPlace } from "@t3tools/client-runtime/kin/kinNavigation";
 import { kinSectionNamed, kinSectionOffNotice } from "@t3tools/client-runtime/kin/kinShell";
+import { kinSpaceCommandParty } from "@t3tools/client-runtime/kin/kinSpaceCommandParty";
 import { KIN_SPACE_COPY } from "@t3tools/client-runtime/kin/kinSpace";
 import {
   KIN_WORK_NEW,
-  KIN_WORK_NO_DRAFT,
+  kinWorkDraftFor,
   kinWorkHostClients,
 } from "@t3tools/client-runtime/kin/kinWork";
 import { KIN_CLIENTS, KIN_PROJECTS } from "@t3tools/client-runtime/kin/kinWorkClients";
@@ -95,9 +96,9 @@ export function SpaceCommand(props: {
           <SpaceMoneyCommand kit={kit} command={command} />
         </KinLazy>
       ) : command === "newTask" ? (
-        <NewTask kit={kit} />
+        <NewTask kit={kit} block={props.block} />
       ) : command === "newProject" ? (
-        <NewProject kit={kit} />
+        <NewProject kit={kit} block={props.block} />
       ) : command === "newDeal" ? (
         <NewDeal kit={kit} />
       ) : command === "importClients" ? (
@@ -198,7 +199,7 @@ function useCanAddTask(target: KinWorkTarget) {
   return useAtomValue(kinClient.workCreate.permissionAtom(target.environmentId)) && ready;
 }
 
-function NewTask(props: { readonly kit: Kit }) {
+function NewTask(props: { readonly kit: Kit; readonly block: KinSpaceSlot }) {
   const { kit } = props;
   const [open, setOpen] = useState(false);
   const connected = useSpaceCommandConnected(kit.target);
@@ -212,13 +213,14 @@ function NewTask(props: { readonly kit: Kit }) {
         disabled={!connected}
         onClick={() => setOpen(true)}
       />
-      {open ? <NewTaskForm kit={kit} onClose={close} onSaved={close} /> : null}
+      {open ? <NewTaskForm kit={kit} block={props.block} onClose={close} onSaved={close} /> : null}
     </>
   );
 }
 
-/** Tasks' blank new task; a saved one opens in this Space. */
+/** A shortcut starts blank; a command on a client record starts with that client. */
 function NewTaskForm(props: {
+  readonly block?: KinSpaceSlot;
   readonly kit: Kit;
   readonly onClose: () => void;
   /** Before the saved task opens, which takes an address's form out by itself. */
@@ -228,6 +230,7 @@ function NewTaskForm(props: {
   const { target } = kit;
   const connected = useSpaceCommandConnected(target);
   const { hostClients, pickers } = useWorkGate(target);
+  const seesClients = useKinSeesClients(target.environmentId);
   const canAdd = useCanAddTask(target);
   const directory = useKinWorkDirectory(target, true);
   const choices = useKinWorkChoices(target, hostClients, true);
@@ -238,7 +241,9 @@ function NewTaskForm(props: {
           {...target}
           directory={directory}
           choices={pickers ? choices : null}
-          start={KIN_WORK_NO_DRAFT}
+          start={kinWorkDraftFor({
+            party: kinSpaceCommandParty(kit, props.block, pickers && seesClients),
+          })}
           onAdded={(key) => {
             props.onSaved();
             kit.open(WORK_HOME_PAGE.tasks, key);
@@ -250,7 +255,7 @@ function NewTaskForm(props: {
   );
 }
 
-function NewProject(props: { readonly kit: Kit }) {
+function NewProject(props: { readonly kit: Kit; readonly block: KinSpaceSlot }) {
   const { kit } = props;
   const { target } = kit;
   const { environmentId } = target;
@@ -258,6 +263,7 @@ function NewProject(props: { readonly kit: Kit }) {
   const connected = useSpaceCommandConnected(target);
   const { ready, hostClients, pickers } = useWorkGate(target);
   const opensClients = useKinOpensClients(environmentId);
+  const seesClients = useKinSeesClients(environmentId);
   const canAdd =
     useAtomValue(kinClient.workProjectCreate.permissionAtom(environmentId)) &&
     ready &&
@@ -283,7 +289,7 @@ function NewProject(props: { readonly kit: Kit }) {
           <KinProjectDialog
             {...target}
             editing={null}
-            party={null}
+            party={kinSpaceCommandParty(kit, props.block, pickers && seesClients)}
             choices={choices}
             directory={directory}
             onSaved={opened}

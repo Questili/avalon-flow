@@ -45,7 +45,14 @@ export function KinSpaceRecordActions(props: {
       panel = <KinProjectInline key={scope} {...target} projectKey={resolved.key} />;
       break;
     case "clientActions":
-      panel = <KinClientInline key={scope} {...target} clientKey={resolved.key} />;
+      panel = (
+        <KinClientInline
+          key={scope}
+          {...target}
+          clientKey={resolved.key}
+          {...(props.kit.clientTools ? { tools: props.kit.clientTools } : {})}
+        />
+      );
       break;
     case "invoiceActions":
       panel = (

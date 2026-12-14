@@ -111,6 +111,8 @@ import { KinAsideNote } from "./KinAttention";
 import { useKinOpenPlace, useKinOpenPlaceList } from "./state/kinHomeTab";
 import { useKinWorkLink } from "./state/kinWorkLink";
 import { KinRecordFields } from "./KinRecordFields";
+import { kinBarOneAdd } from "./kinBarAdds";
+import type { KinSpaceKit } from "./state/kinSpaceKit";
 import { KinSpaceInlineMenus } from "./KinSpaceInline";
 import { KinWatchLine } from "./KinWatchLine";
 import { useKinTaskRowChat } from "./components/KinTaskDiscuss";
@@ -151,13 +153,14 @@ export function KinClientScreen({ route }: StaticScreenProps<KinClientParams>) {
 }
 
 /** Canonical governed client panel embedded inside a Space record page. */
-export function KinClientInline(props: KinWorkTarget & { readonly clientKey: KinRecordKey }) {
+export function KinClientInline(props: ClientTarget) {
   return (
     <KinClientGate
       key={`${props.environmentId}:${props.orgId}:${props.clientKey}`}
       environmentId={props.environmentId}
       orgId={props.orgId}
       clientKey={props.clientKey}
+      tools={props.tools}
       inline
     />
   );
@@ -166,6 +169,7 @@ export function KinClientInline(props: KinWorkTarget & { readonly clientKey: Kin
 type ClientTarget = KinWorkTarget & {
   readonly clientKey: KinRecordKey;
   readonly inline?: boolean | undefined;
+  readonly tools?: KinSpaceKit["clientTools"];
 };
 
 function KinClientGate(props: ClientTarget) {
@@ -448,6 +452,7 @@ function KinClientBody(
           },
         ]
       : []),
+    ...(props.tools?.more ?? []),
   ];
   const tasks = () => [...page.weOwe.records, ...page.theyOwe.records];
   const feedback = kinTaskFeedback(changed, changes, names, kinWorkAnswersOf(target), tasks);
@@ -625,21 +630,21 @@ function KinClientBody(
           ),
           bottomInset: Math.max(insets.bottom, 12),
         };
-  const menus = [
-    ...(addItems.length === 0
-      ? []
-      : [{ title: "Add", icon: "plus" as const, primary: true, items: addItems }]),
-    ...(moreItems.length === 0
-      ? []
-      : [{ title: "More", icon: "ellipsis" as const, items: moreItems }]),
-  ];
+  const { menus } = kinBarOneAdd({
+    actions: [],
+    same: { task: "newTask", project: "newProject" },
+    menus: [
+      ...(addItems.length === 0
+        ? []
+        : [{ title: "Add", icon: "plus" as const, primary: true, items: addItems }]),
+      ...(moreItems.length === 0
+        ? []
+        : [{ title: "More", icon: "ellipsis" as const, items: moreItems }]),
+      ...(props.tools?.adds ?? []),
+    ],
+  });
   const content = (
     <>
-      {props.inline && menus.length > 0 ? (
-        <View className="flex-row flex-wrap items-center gap-2">
-          <KinSpaceInlineMenus menus={menus} />
-        </View>
-      ) : null}
       {props.inline ? toast : null}
       {feedback?.undo === null ? (
         <Notice message={feedback.text} tone="danger" onDismiss={feedback.dismiss} />
@@ -649,43 +654,39 @@ function KinClientBody(
           {offLine}
         </Text>
       )}
-      <View className="gap-1 px-2">
-        <Text
-          textRole="headline"
-          accessibilityRole="header"
-          className="font-t3-bold text-foreground"
-        >
-          {view.name}
-        </Text>
-        <Text
-          textRole="footnote"
-          className={view.prospect ? "font-t3-medium text-primary-text" : "text-foreground-muted"}
-        >
-          {view.line}
-        </Text>
-        <View className={cn("flex-row items-center gap-1.5", grows && "flex-wrap")}>
-          <Text textRole="footnote" className="text-foreground-muted">
-            {KIN_CLIENTS.lookedAfterBy}
-          </Text>
-          <KinAvatar avatar={view.lookedAfter.avatar} size="mini" />
+      <View className="flex-row items-center gap-2 px-2">
+        <View className="min-w-0 flex-1 gap-1">
           <Text
             textRole="footnote"
-            numberOfLines={kinLines(1, grows)}
-            className="shrink text-foreground"
+            className={view.prospect ? "font-t3-medium text-primary-text" : "text-foreground-muted"}
           >
-            {view.lookedAfter.name}
+            {view.line}
           </Text>
+          <View className={cn("flex-row items-center gap-1.5", grows && "flex-wrap")}>
+            <Text textRole="footnote" className="text-foreground-muted">
+              {KIN_CLIENTS.lookedAfterBy}
+            </Text>
+            <KinAvatar avatar={view.lookedAfter.avatar} size="mini" />
+            <Text
+              textRole="footnote"
+              numberOfLines={kinLines(1, grows)}
+              className="shrink text-foreground"
+            >
+              {view.lookedAfter.name}
+            </Text>
+          </View>
+          {view.contract === null ? null : (
+            <Text
+              textRole="footnote"
+              accessibilityLabel={`${KIN_PROMISES.contract}: ${view.contract.text}`}
+              className={view.contract.soon ? "text-warning-foreground" : "text-foreground-muted"}
+            >
+              {view.contract.text}
+            </Text>
+          )}
+          {view.privacy.private ? <KinWorkPrivateMark /> : null}
         </View>
-        {view.contract === null ? null : (
-          <Text
-            textRole="footnote"
-            accessibilityLabel={`${KIN_PROMISES.contract}: ${view.contract.text}`}
-            className={view.contract.soon ? "text-warning-foreground" : "text-foreground-muted"}
-          >
-            {view.contract.text}
-          </Text>
-        )}
-        {view.privacy.private ? <KinWorkPrivateMark /> : null}
+        {props.inline ? <KinSpaceInlineMenus compact menus={menus} /> : null}
       </View>
       {props.stale ? (
         <KinWorkStaleNotice environmentId={environmentId} onRetry={props.onRefresh} />
@@ -693,7 +694,11 @@ function KinClientBody(
       {problem === null ? null : (
         <KinWorkProblemNotice problem={problem} onDismiss={() => setProblem(null)} />
       )}
-      {props.inline ? null : <KinRecordFields target={props} record={view.key} list="clients" />}
+      {props.inline ? (
+        props.tools?.fields
+      ) : (
+        <KinRecordFields target={props} record={view.key} list="clients" />
+      )}
       <KinAsideNote {...target} record={view.key} names={names} />
       <KinWatchLine {...target} recordKey={view.key} />
       {main === null && balance === undefined ? null : (
@@ -1129,13 +1134,7 @@ function KinClientBody(
   if (props.inline) return <View className="gap-4">{content}</View>;
   return (
     <KinWorkFrame
-      title={
-        view.vendor
-          ? KIN_CLIENTS.kindVendor
-          : view.prospect
-            ? KIN_CLIENTS.kindProspect
-            : KIN_CLIENTS.kindClient
-      }
+      title={view.name}
       onBack={() => navigation.goBack()}
       refresh={{ accessibilityLabel: "Refresh", onPress: props.onRefresh }}
       footer={closeFooter}

@@ -1,3 +1,4 @@
+import { kinSpaceRecordPanel } from "@t3tools/client-runtime/kin/kinSpaceRecordActions";
 import { kinSpaceRecordText } from "@t3tools/client-runtime/kin/kinSpaceDisplay";
 import { KIN_WORK_COPY } from "@t3tools/client-runtime/kin/kinWorkChanges";
 import { KinSpaceFieldValues } from "./KinSpaceFieldValues";
@@ -135,22 +136,20 @@ export function KinSpaceFigureBlock({
   );
 }
 
-export function KinSpaceRecordBlock({
-  kit,
-  block,
-}: {
-  readonly kit: KinSpaceKit;
-  readonly block: RecordBlock;
-}) {
+export function useKinSpaceRemoval(
+  kit: KinSpaceKit,
+  list: RecordBlock["list"] | undefined,
+  row: KinSpaceRow | undefined,
+) {
   const [removed, setRemoved] = useState<{
     readonly key: KinSpaceRow["key"];
+    readonly list: RecordBlock["list"];
     readonly rev: number;
     readonly title: string;
   } | null>(null);
   const [busy, setBusy] = useState(false);
   const [problem, setProblem] = useState<string | null>(null);
-  if (block.hidden) return null;
-  const { view, param, m, send } = kit;
+  const { param, m, send } = kit;
   const run = async (one: KinSpaceChange, done: (rev: number) => void) => {
     setBusy(true);
     setProblem(null);
@@ -159,8 +158,8 @@ export function KinSpaceRecordBlock({
     done(out.value.rev);
   };
   // Removed here: it says so, with a way to bring it back, until the page is left.
-  if (removed !== null && removed.key === param)
-    return (
+  const undo =
+    removed !== null && removed.key === param ? (
       <ListSection>
         <Text textRole="body" className="px-4 py-3">
           {m(KIN_SPACE_COPY.removed) + ": " + removed.title}
@@ -177,16 +176,59 @@ export function KinSpaceRecordBlock({
           loading={busy}
           onPress={() =>
             void run(
-              { _tag: "restore", list: block.list, key: removed.key, rev: removed.rev },
+              { _tag: "restore", list: removed.list, key: removed.key, rev: removed.rev },
               () => setRemoved(null),
             )
           }
         />
       </ListSection>
-    );
+    ) : null;
+  const name = row?.values.title;
+  const title = typeof name === "string" && name ? name : row?.key;
+  const action =
+    kit.mayChange && list && row?.can.remove && !undo
+      ? {
+          id: "remove-record",
+          title: m(KIN_SPACE_COPY.remove),
+          disabled: busy,
+          destructive: true,
+          onPress: () =>
+            Dialog.confirm({
+              title: m(KIN_SPACE_COPY.remove) + ": " + title + "?",
+              cancelText: m(KIN_SPACE_COPY.cancel),
+              confirmText: m(KIN_SPACE_COPY.remove),
+              destructive: true,
+              onConfirm: () =>
+                void run({ _tag: "remove", list, key: row.key, rev: row.rev }, (rev) =>
+                  setRemoved({ list, key: row.key, rev, title: title ?? row.key }),
+                ),
+            }),
+        }
+      : null;
+  const error =
+    !undo && problem ? (
+      <Text accessibilityRole="alert" className="px-4 py-2 text-danger-foreground">
+        {problem}
+      </Text>
+    ) : null;
+  return { action, error, undo };
+}
+
+export function KinSpaceRecordBlock({
+  kit,
+  block,
+}: {
+  readonly kit: KinSpaceKit;
+  readonly block: RecordBlock;
+}) {
+  const { view, param, m, send } = kit;
   const list = view.lists.find((one) => one.list === block.list);
   const selected = view.opened?.find((one) => one.list === block.list && one.row.key === param);
   const row = selected?.row ?? list?.rows.find((one) => one.key === param);
+  const paired = kinSpaceRecordPanel(kit, block) !== null;
+  const { action, undo, error } = useKinSpaceRemoval(kit, block.list, paired ? undefined : row);
+  if (block.hidden) return null;
+  if (undo) return undo;
   if (list === undefined || row === undefined)
     return (
       <Text textRole="footnote" className="text-foreground-muted">
@@ -195,38 +237,49 @@ export function KinSpaceRecordBlock({
     );
   const fields = new Map(list.fields.map((field) => [field.name, field]));
   const custom = list.fields.filter((field) => field.name.startsWith("xSpace"));
-  const [first, ...rest] = block.fields.filter((name) => !name.startsWith("xSpace"));
+  const standard = block.fields.filter(
+    (name) => !name.startsWith("xSpace") && !(paired && name === "title"),
+  );
+  const first = paired ? undefined : standard[0];
   const editable = kit.mayChange === true && row.can.edit;
-  // The record's own fields its host marks as writable, in the layout's order.
   const writable = editable
-    ? block.fields.flatMap((name) => {
+    ? standard.flatMap((name) => {
         const field = fields.get(name);
-        return !name.startsWith("xSpace") && field?.writes ? [field] : [];
+        return field?.writes ? [field] : [];
       })
     : [];
   const controls = [...writable, ...custom];
   const heading = fields.get(first ?? "");
   const title = (heading && kit.text(heading, row.values[heading.name])) ?? row.key;
-  const recordText = selected ? kinSpaceRecordText(selected, kit.amount) : "";
+  const showHeading = !paired && !(heading && writable.includes(heading));
+  const recordText = !paired && selected ? kinSpaceRecordText(selected, kit.amount) : "";
+  const details = standard.flatMap((name) => {
+    const field = fields.get(name);
+    if (name === first || !field || writable.includes(field)) return [];
+    const value = kit.text(field, row.values[name]);
+    return value ? [{ field, value }] : [];
+  });
+  const summary = showHeading || recordText || details.length || (!paired && row.sensitive);
+  if (!summary && !controls.length && !action && !error) return null;
   return (
     <ListSection>
-      <View className="gap-3 px-4 py-3">
-        {row.sensitive ? <KinWorkPrivateMark label={m(KIN_SPACE_COPY.privateMark)} /> : null}
-        <Text textRole="headline" accessibilityRole="header" className="font-t3-medium">
-          {title}
-        </Text>
-        {recordText ? (
-          <Text textRole="body" selectable>
-            {recordText}
-          </Text>
-        ) : null}
-        {rest.map((name) => {
-          const field = fields.get(name);
-          if (field === undefined || writable.includes(field)) return null;
-          const value = kit.text(field, row.values[name]);
-          if (value === null || value === "") return null;
-          return (
-            <View key={name} className="gap-1">
+      {summary ? (
+        <View className="gap-3 px-4 py-3">
+          {!paired && row.sensitive ? (
+            <KinWorkPrivateMark label={m(KIN_SPACE_COPY.privateMark)} />
+          ) : null}
+          {showHeading ? (
+            <Text textRole="headline" accessibilityRole="header" className="font-t3-medium">
+              {title}
+            </Text>
+          ) : null}
+          {recordText ? (
+            <Text textRole="body" selectable>
+              {recordText}
+            </Text>
+          ) : null}
+          {details.map(({ field, value }) => (
+            <View key={field.name} className="gap-1">
               <Text textRole="footnote" className="text-foreground-muted">
                 {field.label}
               </Text>
@@ -234,9 +287,9 @@ export function KinSpaceRecordBlock({
                 {value}
               </Text>
             </View>
-          );
-        })}
-      </View>
+          ))}
+        </View>
+      ) : null}
       {controls.length ? (
         <KinSpaceFieldValues
           key={row.key}
@@ -247,33 +300,15 @@ export function KinSpaceRecordBlock({
           people={view.people}
         />
       ) : null}
-      {kit.mayChange === true && row.can.remove ? (
-        <>
-          {problem ? (
-            <Text accessibilityRole="alert" className="px-4 py-2 text-danger-foreground">
-              {problem}
-            </Text>
-          ) : null}
-          <ListActionRow
-            tone="danger"
-            label={m(KIN_SPACE_COPY.remove)}
-            accessibilityLabel={m(KIN_SPACE_COPY.remove) + ": " + title}
-            loading={busy}
-            onPress={() =>
-              Dialog.confirm({
-                title: m(KIN_SPACE_COPY.remove) + ": " + title + "?",
-                cancelText: m(KIN_SPACE_COPY.cancel),
-                confirmText: m(KIN_SPACE_COPY.remove),
-                destructive: true,
-                onConfirm: () =>
-                  void run(
-                    { _tag: "remove", list: block.list, key: row.key, rev: row.rev },
-                    (rev) => setRemoved({ key: row.key, rev, title }),
-                  ),
-              })
-            }
-          />
-        </>
+      {error}
+      {action ? (
+        <ListActionRow
+          tone="danger"
+          label={action.title}
+          accessibilityLabel={action.title + ": " + title}
+          loading={action.disabled}
+          onPress={action.onPress}
+        />
       ) : null}
     </ListSection>
   );

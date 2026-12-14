@@ -1,4 +1,5 @@
 import { RegistryContext } from "@effect/atom-react";
+import { kinSpaceValueText } from "@t3tools/client-runtime/kin/kinSpace";
 import { kinAccessMeAtom } from "@t3tools/client-runtime/kin/kinAccess";
 import {
   EnvironmentId,
@@ -9,6 +10,7 @@ import {
   type KinPartyPage,
   type KinSpaceBlock,
   type KinSpaceRecordSlot,
+  type KinSpaceRecordBlock,
   type KinSpaceRow,
   type KinSpaceView,
 } from "@t3tools/contracts";
@@ -16,6 +18,7 @@ import { AsyncResult, Atom, AtomRegistry } from "effect/reactivity";
 import { useMessages } from "gt-react";
 import { useState } from "react";
 import { describe, expect, it } from "vite-plus/test";
+import { page } from "vite-plus/test/browser";
 
 import "~/index.css";
 import { render } from "../../../test/render";
@@ -24,6 +27,8 @@ import { connectionAtomRuntime } from "../../connection/runtime";
 import { kinClient } from "../kinClient";
 import { kinWorkLiveAtom } from "../useKinWork";
 import type { Kit } from "./kit";
+import { RecordPanelFields, recordPanelFields } from "./RecordFields";
+import { RecordBlock } from "./RecordBlock";
 import { SpaceRecordActions } from "./SpaceRecordActions";
 
 const environmentId = EnvironmentId.make("env-record-actions");
@@ -34,10 +39,20 @@ const CLIENT = KinRecordKey.make("C-1");
 const clientRow: KinSpaceRow = {
   key: CLIENT,
   rev: 1,
-  values: { name: "Tidewater" },
-  can: { edit: false, remove: false },
+  values: {
+    title: "Tidewater Bakeries",
+    source: "Referral",
+    xSpaceArea: "Westside",
+    owner: `person:${zoya}`,
+  },
+  can: { edit: true, remove: true },
 };
-const RECORD: KinSpaceBlock = { type: "record", id: "record", list: "clients", fields: ["name"] };
+const RECORD: KinSpaceRecordBlock = {
+  type: "record",
+  id: "record",
+  list: "clients",
+  fields: ["title", "source", "owner"],
+};
 const SLOT = (slot: KinSpaceRecordSlot): KinSpaceBlock => ({ type: "slot", id: "acts", slot });
 
 function viewOf(input: {
@@ -66,11 +81,16 @@ function viewOf(input: {
     history: [],
     can: { add: [] },
     me: `person:${zoya}`,
-    people: [],
+    people: [{ id: `person:${zoya}`, name: "Zoya" }],
     lists: [
       {
         list: "clients",
-        fields: [],
+        fields: [
+          { name: "title", label: "Name", kind: "text", writes: true },
+          { name: "source", label: "Came from", kind: "text", writes: true },
+          { name: "owner", label: "Looks after", kind: "person", writes: true },
+          { name: "xSpaceArea", label: "Area", kind: "text", writes: true },
+        ],
         rows: input.firstPageRow ? [clientRow] : [],
         more: input.firstPageRow ? 0 : 1,
       },
@@ -121,6 +141,7 @@ const registry = () =>
     initialValues: [
       Atom.initialValue(kinClient.workRead.permissionStateAtom(environmentId), "granted" as const),
       Atom.initialValue(kinClient.workCreate.permissionAtom(environmentId), true),
+      Atom.initialValue(kinClient.spaceChange.permissionAtom(environmentId), true),
       Atom.initialValue(kinClient.workUpdate.permissionAtom(environmentId), true),
       Atom.initialValue(kinClient.workNewInvoice.permissionAtom(environmentId), true),
       Atom.initialValue(
@@ -159,6 +180,7 @@ const registry = () =>
 
 function Harness(props: {
   readonly view: KinSpaceView;
+  readonly withRecord?: boolean;
   readonly param: string | undefined;
   readonly openKey?: KinRecordKey | null;
   readonly slot: KinSpaceRecordSlot;
@@ -174,6 +196,8 @@ function Harness(props: {
   const kit = {
     target: { environmentId, orgId },
     view: props.view,
+    text: (field: Parameters<Kit["text"]>[0], value: Parameters<Kit["text"]>[1]) =>
+      kinSpaceValueText(props.view, field, value, { day: (iso) => iso, locale: "en-IN" }),
     m,
     param: props.param,
     openKey,
@@ -183,7 +207,14 @@ function Harness(props: {
     <RegistryContext.Provider value={atoms}>
       <ToastProvider>
         <div data-testid="page">
-          <SpaceRecordActions kit={kit} slot={props.slot} />
+          <RecordPanelFields
+            value={
+              props.withRecord ? recordPanelFields(kit, props.view.body.pages[1]!.blocks) : null
+            }
+          >
+            {props.withRecord ? <RecordBlock block={RECORD} kit={kit} /> : null}
+            <SpaceRecordActions kit={kit} slot={props.slot} />
+          </RecordPanelFields>
         </div>
       </ToastProvider>
     </RegistryContext.Provider>
@@ -191,20 +222,46 @@ function Harness(props: {
 }
 
 describe("SpaceRecordActions", () => {
-  it("draws the client's own governed page for the opened client", async () => {
-    await using screen = await render(
-      <Harness
-        view={viewOf({ param: "key", blocks: [RECORD, SLOT("clientActions")] })}
-        param="C-1"
-        openKey={CLIENT}
-        slot="clientActions"
-      />,
-    );
-    await expect
-      .element(screen.getByRole("heading", { name: "Tidewater Bakeries", level: 2 }))
-      .toBeVisible();
-    await expect.element(screen.getByRole("button", { name: "Log contact" })).toBeVisible();
-  });
+  it.each([true, false])(
+    "draws the client's own governed page for the opened client (remove: %s)",
+    async (remove) => {
+      const view = viewOf({ param: "key", blocks: [RECORD, SLOT("clientActions")] });
+      const row = { ...clientRow, can: { ...clientRow.can, remove } };
+      await using screen = await render(
+        <Harness
+          withRecord
+          view={{ ...view, opened: [{ list: "clients", row }] }}
+          param="C-1"
+          openKey={CLIENT}
+          slot="clientActions"
+        />,
+      );
+      await expect
+        .element(screen.getByRole("heading", { name: "Tidewater Bakeries", level: 2 }))
+        .toBeVisible();
+      await expect.element(screen.getByRole("button", { name: "Log contact" })).toBeVisible();
+      await expect.element(screen.getByRole("textbox", { name: "Name" })).not.toBeInTheDocument();
+      await expect
+        .element(screen.getByRole("button", { name: "Remove: Tidewater Bakeries" }))
+        .not.toBeInTheDocument();
+      await expect.element(screen.getByRole("textbox", { name: "Area" })).toHaveValue("Westside");
+      await expect
+        .element(screen.getByRole("textbox", { name: "Came from" }))
+        .toHaveValue("Referral");
+      await expect
+        .element(
+          screen.getByRole("combobox", { name: "Looks after" }).getByText("Zoya", { exact: true }),
+        )
+        .toBeVisible();
+      await expect.element(screen.getByText("Looked after by")).not.toBeInTheDocument();
+      await expect.element(screen.getByRole("button", { name: "Edit", exact: true })).toBeVisible();
+      await screen.getByRole("button", { name: "More", exact: true }).click();
+      await expect.element(page.getByRole("menu")).toBeVisible();
+      const item = page.getByRole("menuitem", { name: "Remove", exact: true });
+      if (remove) await expect.element(item).toBeVisible();
+      else await expect.element(item).not.toBeInTheDocument();
+    },
+  );
 
   it("never falls back to a first-page list row when view.opened omits the record", async () => {
     await using screen = await render(

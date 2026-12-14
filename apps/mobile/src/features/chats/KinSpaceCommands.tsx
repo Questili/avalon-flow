@@ -1,4 +1,5 @@
 import { kinHostLink } from "@t3tools/client-runtime/kin/kinHost";
+import { kinSpaceCommandParty } from "@t3tools/client-runtime/kin/kinSpaceCommandParty";
 import { KIN_SPACE_COPY } from "@t3tools/client-runtime/kin/kinSpace";
 import {
   kinClientsChosenAtom,
@@ -6,7 +7,7 @@ import {
 } from "@t3tools/client-runtime/kin/kinWorkClients";
 import { useAtomValue } from "@effect/atom-react";
 import { useNavigation } from "@react-navigation/native";
-import { KIN_SPACE_COMMANDS, type KinSpaceCommand } from "@t3tools/contracts";
+import { KIN_SPACE_COMMANDS, type KinSpaceCommand, type KinSpacePage } from "@t3tools/contracts";
 import { useState } from "react";
 
 import * as Dialog from "../../components/ui/Dialog";
@@ -45,8 +46,6 @@ import { useKinSectionNamed, useKinSectionOn } from "./state/useKinShell";
 import { useKinProspectsHome } from "./state/useKinSpaces";
 import { useKinWorkDirectory } from "./state/useKinWork";
 
-const NO_TASK_NARROW = { party: null, project: null } as const;
-
 /**
  * The commands a page places, as entries of the bar's add. Each keeps its own gates and opens its
  * canonical form, screen or callback; a layout supplies neither the label nor any arguments.
@@ -54,6 +53,7 @@ const NO_TASK_NARROW = { party: null, project: null } as const;
 export function useKinSpaceCommandAdds(
   kit: KinSpaceKit,
   commands: readonly KinSpaceCommand[],
+  page: KinSpacePage | undefined,
 ): KinSpaceAdd[] {
   const navigation = useNavigation();
   const { target, view } = kit;
@@ -65,8 +65,9 @@ export function useKinSpaceCommandAdds(
   const ownerLevel = useKinIsOwnerLevel(environmentId);
   const named = useKinSectionNamed(environmentId);
   const connected = kinHostLink(useKinHostAt(environmentId)) === "connected";
-  const newTask = useKinTasksAdd(target, NO_TASK_NARROW);
-  const newProject = useKinProjectsAdd(target);
+  const party = kinSpaceCommandParty(kit, page, clientsOn && seesClients === true);
+  const newTask = useKinTasksAdd(target, { party, project: null });
+  const newProject = useKinProjectsAdd(target, party);
   const canCreateClient = useAtomValue(kinClient.workClientCreate.permissionAtom(environmentId));
   const canAddDeal = useAtomValue(kinClient.workDealCreate.permissionAtom(environmentId));
   const canImport = useAtomValue(kinClient.importApply.permissionAtom(environmentId));

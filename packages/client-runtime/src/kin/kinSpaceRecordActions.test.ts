@@ -13,6 +13,7 @@ import { describe, expect, it } from "vite-plus/test";
 
 import {
   kinSpaceRecordActionScope,
+  kinSpaceRecordPanel,
   kinSpaceRecordActionTarget,
   type KinSpaceRecordActionInput,
 } from "./kinSpaceRecordActions.ts";
@@ -72,6 +73,31 @@ function makeInput(options: {
 }
 
 describe("kinSpaceRecordActions", () => {
+  it("gives the native panel the heading only for its own opened, visible record block", () => {
+    const record = { id: "client", type: "record", list: "clients", fields: ["title"] } as const;
+    const slot = { id: "panel", type: "slot", slot: "clientActions" } as const;
+    const other = { ...record, id: "plain" };
+    const input = makeInput({
+      list: "clients",
+      rowKey: "C-7",
+      pages: [
+        { id: "plain-page", param: "key", blocks: [other] },
+        {
+          id: "full-page",
+          param: "key",
+          blocks: [record, { id: "group", type: "container", blocks: [slot] }],
+        },
+      ],
+    });
+    expect(kinSpaceRecordPanel(input, record)).toBe("clientActions");
+    expect(kinSpaceRecordPanel(input, other)).toBeNull();
+    expect(kinSpaceRecordPanel({ ...input, openKey: null }, record)).toBeNull();
+    expect(
+      kinSpaceRecordPanel({ ...input, view: { ...input.view, opened: [] } }, record),
+    ).toBeNull();
+    expect(kinSpaceRecordPanel({ ...input, view: { ...input.view, me: "" } }, record)).toBeNull();
+  });
+
   it("resolves all five record action slots for matching opened records on visible key pages", () => {
     expect(
       kinSpaceRecordActionTarget(

@@ -1,10 +1,12 @@
 import {
+  kinSpaceVisibleBlocks,
+  kinSpaceIsRecordSlot,
+  type KinSpaceRecordBlock,
   KinRecordKey,
   kinSpaceRecordSlotMatches,
   kinSpaceRegisterId,
   type EnvironmentId,
   type KinOrgId,
-  type KinSpaceBlock,
   type KinSpaceBody,
   type KinSpaceList,
   type KinSpaceRecordSlot,
@@ -28,6 +30,7 @@ export type KinSpaceRecordActionTarget =
     };
 
 export interface KinSpaceRecordActionInput {
+  readonly canReadWork?: boolean;
   readonly view: Pick<KinSpaceView, "body" | "me" | "opened">;
   readonly param: string | undefined;
   readonly openKey: KinRecordKey | null;
@@ -41,21 +44,6 @@ export interface KinSpaceRecordActionScopeInput {
   readonly view: Pick<KinSpaceView, "me">;
 }
 
-function visibleBlocks(blocks: ReadonlyArray<KinSpaceBlock>): ReadonlyArray<KinSpaceBlock> {
-  const out: Array<KinSpaceBlock> = [];
-  const stack: Array<KinSpaceBlock> = [];
-  for (let i = blocks.length - 1; i >= 0; i -= 1) stack.push(blocks[i]!);
-  while (stack.length > 0) {
-    const block = stack.pop()!;
-    if (block.hidden === true) continue;
-    out.push(block);
-    if (block.type === "container") {
-      for (let i = block.blocks.length - 1; i >= 0; i -= 1) stack.push(block.blocks[i]!);
-    }
-  }
-  return out;
-}
-
 function hasMatchingRecordPage(
   body: KinSpaceBody,
   slot: KinSpaceRecordSlot,
@@ -63,7 +51,7 @@ function hasMatchingRecordPage(
 ): boolean {
   return body.pages.some((page) => {
     if (page.param !== "key") return false;
-    const blocks = visibleBlocks(page.blocks);
+    const blocks = kinSpaceVisibleBlocks(page.blocks);
     return (
       blocks.some((block) => block.type === "record" && block.list === list) &&
       blocks.some((block) => block.type === "slot" && block.slot === slot)
@@ -102,7 +90,7 @@ export function kinSpaceRecordActionTarget(
   input: KinSpaceRecordActionInput,
   slot: KinSpaceRecordSlot,
 ): KinSpaceRecordActionTarget | null {
-  if (input.view.me.trim() === "") return null;
+  if (input.canReadWork === false || input.view.me.trim() === "") return null;
   const key = Option.getOrNull(decodeKey(input.param));
   if (key === null || input.openKey !== key) return null;
   const matches = (input.view.opened ?? []).filter(
@@ -115,6 +103,29 @@ export function kinSpaceRecordActionTarget(
   if (opened === undefined) return null;
   if (matches.some((one) => one.list !== opened.list)) return null;
   return targetFor(slot, key, opened.list);
+}
+
+/** Only the visible panel paired with this exact block can take over its heading. */
+export function kinSpaceRecordPanel(
+  input: KinSpaceRecordActionInput,
+  record: KinSpaceRecordBlock,
+): KinSpaceRecordSlot | null {
+  if (record.hidden || !input.openKey) return null;
+  for (const page of input.view.body.pages) {
+    if (page.param !== "key") continue;
+    const blocks = kinSpaceVisibleBlocks(page.blocks);
+    if (
+      !blocks.some(
+        (part) => part.type === "record" && part.id === record.id && part.list === record.list,
+      )
+    )
+      continue;
+    for (const part of blocks) {
+      if (part.type !== "slot" || !kinSpaceIsRecordSlot(part.slot)) continue;
+      if (kinSpaceRecordActionTarget(input, part.slot)?.list === record.list) return part.slot;
+    }
+  }
+  return null;
 }
 
 /** React mount scope for a record-action panel, isolated per host, org, viewer, slot, list and key. */

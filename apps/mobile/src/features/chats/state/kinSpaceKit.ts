@@ -1,3 +1,5 @@
+import type { ReactNode } from "react";
+import type { AppBarMenu, AppBarMenuItem } from "../../../components/ui/AppBar.types";
 import type { kinSpacePageControls } from "@t3tools/client-runtime/kin/kinSpaceBlocks";
 import {
   KIN_SPACE_MONEY_OWNER_PARTS,
@@ -41,6 +43,12 @@ export interface KinSpaceKit extends KinSpaceDisplay {
   readonly narrowTo: (owner: KinWorkPrincipal | null) => void;
   /** The reader's view of each list on the page, picked from the bar's menu. */
   readonly views?: ReturnType<typeof useKinSpacePageViews>;
+  readonly canReadWork?: boolean;
+  readonly clientTools?: {
+    readonly fields: ReactNode;
+    readonly adds: readonly AppBarMenu[];
+    readonly more: readonly AppBarMenuItem[];
+  };
   readonly pageControls?: ReturnType<typeof kinSpacePageControls>;
 }
 

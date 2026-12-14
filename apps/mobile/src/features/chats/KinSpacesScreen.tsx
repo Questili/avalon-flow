@@ -83,7 +83,8 @@ import {
 } from "./KinSpaceSlots";
 import { KinSpaceChartBlock } from "./KinSpaceChartBlock";
 import { KinSpaceFigures } from "./KinSpaceFigures";
-import { KinSpaceFigureBlock, KinSpaceRecordBlock } from "./KinSpaceValues";
+import { kinSpaceRecordPanel } from "@t3tools/client-runtime/kin/kinSpaceRecordActions";
+import { KinSpaceFigureBlock, KinSpaceRecordBlock, useKinSpaceRemoval } from "./KinSpaceValues";
 import { keyParam, targetOf } from "./KinWorkFormScreens";
 import { kinClient } from "./state/kinClient";
 import {
@@ -370,6 +371,7 @@ function ReadySpace({
     openKey,
     param: openKey ?? undefined,
     settling: busy,
+    canReadWork: useAtomValue(kinClient.workRead.permissionAtom(target.environmentId)),
     mayChange: useAtomValue(kinClient.spaceChange.permissionAtom(target.environmentId)),
     text: (field, value) => kinSpaceValueText(view, field, value, { day, locale }),
     amount: (value, currency) => kinSpaceAmount(value, currency, locale),
@@ -397,7 +399,11 @@ function ReadySpace({
     : layout.page;
   const parts = visibleParts(page?.blocks ?? []);
   const plan = kinSpacePageControls(openKey ? [] : (page?.blocks ?? []), view.lists);
-  const listKit: KinSpaceKit = { ...kit, pageControls: plan };
+  const paired = parts.find((part) => part.type === "record" && kinSpaceRecordPanel(kit, part));
+  const pairedList = paired?.type === "record" ? paired.list : undefined;
+  const row = view.opened?.find((one) => one.list === pairedList && one.row.key === openKey)?.row;
+  const removal = useKinSpaceRemoval(kit, pairedList, row);
+  const clientRecord = paired?.type === "record" && paired.list === "clients" ? paired : null;
   const deals = useProspectSearch(activeKit, parts, prospects && seesClients === true && dealsOn);
   const addEntry = m(msg("Add entry"));
   const drafting = useKinSpaceDrafting();
@@ -410,11 +416,11 @@ function ReadySpace({
     same: add.same,
     onPress: add.onPress,
   }));
-  const commandAdds = useKinSpaceCommandAdds(kit, drafting ? [] : kinSpaceCommandsOf(parts));
+  const commandAdds = useKinSpaceCommandAdds(kit, drafting ? [] : kinSpaceCommandsOf(parts), page);
   const addBar = kinSpaceAddBar(
     [...actionAdds, ...entryAdds, ...commandAdds],
     m(HOME_COPY.add),
-    !layout.kind,
+    !layout.kind && !clientRecord,
   );
   const [refreshId, setRefreshId] = useState(0);
   const pull = useKinListPull(deals.waiting, () => {
@@ -424,6 +430,7 @@ function ReadySpace({
   });
   // Omit empty tiles when the corresponding list already explains the empty state.
   const content = parts.filter((part) => {
+    if (part === clientRecord) return false;
     if (kinSpaceIsCommandPart(part) || part.type === "actions") return false;
     if (focus.focus && part.type === "figure") return false;
     if (part.type !== "figure" || !view.summaries?.some((s) => s.id === part.id && s.count === 0))
@@ -435,7 +442,7 @@ function ReadySpace({
         view.summaries?.some((s) => s.id === other.id && s.count === 0),
     );
   });
-  const record = kinSpaceFullRecord(view, openKey);
+  const record = paired ? null : kinSpaceFullRecord(view, openKey);
   const menu: AppBarMenuItem[] = [];
   if (!openKey && layout.choices.length) {
     menu.push({
@@ -504,21 +511,39 @@ function ReadySpace({
         : last?.agent && last.rev === view.rev && last.rev > entryRev
           ? { text: gt`${{ name: last.by }} changed your layout.`, undo: false }
           : null;
-  const title = (openKey ? page?.title : homeTitle) ?? view.body.name;
+  const clientName = clientRecord && row?.values.title;
+  const title =
+    (typeof clientName === "string" && clientName.trim()) ||
+    (openKey ? page?.title : homeTitle) ||
+    view.body.name;
   const shapes = canShape ? menu : [];
-  const choices = [...kinSpaceReaderMenu({ kit, plan, focus, views }), ...shapes];
-  const menus = [
-    ...addBar.menus,
-    ...(choices.length
-      ? [
-          {
-            title: shapes.length ? m(copy.yours) : gt`More actions`,
-            icon: "ellipsis" as const,
-            items: choices,
-          },
-        ]
-      : []),
+  const choices = [
+    ...kinSpaceReaderMenu({ kit, plan, focus, views }),
+    ...(clientRecord && shapes.length
+      ? [{ id: "space-layout", title: m(copy.yours), items: shapes }]
+      : shapes),
+    ...(removal.action ? [removal.action] : []),
   ];
+  const listKit: KinSpaceKit = {
+    ...kit,
+    pageControls: plan,
+    ...(clientRecord
+      ? {
+          clientTools: {
+            fields: <KinSpaceRecordBlock kit={kit} block={clientRecord} />,
+            adds: addBar.menus,
+            more: choices,
+          },
+        }
+      : {}),
+  };
+  const menus = clientRecord ? [] : [...addBar.menus];
+  if (!clientRecord && choices.length)
+    menus.push({
+      title: shapes.length ? m(copy.yours) : gt`More actions`,
+      icon: "ellipsis",
+      items: choices,
+    });
   // One field narrows every list on the page; Prospects keeps its own, and record pages have none.
   const anchor = deals.search ? undefined : plan.search;
   const search: AppBarSearch | undefined = anchor
@@ -686,8 +711,9 @@ function ReadySpace({
         {owner && !parts.some((b) => b.type === "slot" && b.slot === "dealFilters") ? (
           <DealFilters kit={kit} />
         ) : null}
+        {removal.error}
         {empty}
-        {blocks}
+        {removal.undo ?? blocks}
         {processes(running)}
       </Activity>
     </KinSpaceFrame>

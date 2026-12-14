@@ -1021,7 +1021,7 @@ function ClientsEveryone(props: ClientsProps) {
 }
 
 /** Projects' New project, for a viewer who may create one and reaches clients. */
-export function useKinProjectsAdd(target: KinWorkTarget) {
+export function useKinProjectsAdd(target: KinWorkTarget, party: KinWorkRef | null = null) {
   const navigation = useNavigation();
   const { environmentId, orgId } = target;
   const canCreate = useAtomValue(kinClient.workProjectCreate.permissionAtom(environmentId));
@@ -1030,7 +1030,12 @@ export function useKinProjectsAdd(target: KinWorkTarget) {
     ? {
         label: KIN_PROJECTS.add,
         same: "newProject",
-        onPress: () => navigation.navigate("KinProjectForm", { environmentId, orgId }),
+        onPress: () =>
+          navigation.navigate("KinProjectForm", {
+            environmentId,
+            orgId,
+            ...(party === null ? {} : { party: party.key, partyName: party.title }),
+          }),
       }
     : null;
 }

@@ -140,6 +140,21 @@ function makeRegistry(environmentId: EnvironmentId, orgId: KinOrgId, space: KinS
         }),
         space,
       ),
+      ...(space.opened ?? []).map(({ row }) =>
+        answer(
+          kinClient.spaceLive({
+            environmentId,
+            input: {
+              orgId,
+              space: space.space,
+              homeOnly: true,
+              openPage: "account",
+              openKey: row.key,
+            },
+          }),
+          space,
+        ),
+      ),
     ],
   });
 }
@@ -151,7 +166,11 @@ function Routed(props: {
   readonly space: string;
   readonly closed: Array<unknown>;
 }) {
-  const search = useSearch({ strict: false }) as { form?: KinSpaceForm; open?: KinRecordKey };
+  const search = useSearch({ strict: false }) as {
+    form?: KinSpaceForm;
+    open?: KinRecordKey;
+    page?: string;
+  };
   const router = useRouter();
   const pushed = useLocation({ select: (location) => location.state.kinDialogPushed === true });
   return (
@@ -161,7 +180,7 @@ function Routed(props: {
       space={props.space}
       opensIn="main"
       form={search.form}
-      openPage={search.open === undefined ? null : "task"}
+      openPage={search.open === undefined ? null : (search.page ?? "task")}
       openKey={search.open ?? null}
       owner={null}
       onOwner={() => {}}
@@ -232,6 +251,58 @@ describe("KinSpacePage on a composed layout", () => {
       expect(dialogs("New task")).toHaveLength(1);
       await userEvent.keyboard("{Escape}");
       await expect.element(form).not.toBeInTheDocument();
+    }
+  });
+
+  it("starts record commands with the opened client even outside the picker’s first page", async () => {
+    const key = KinRecordKey.make("C-7");
+    const client = "Invented Bakery";
+    const view = composedSpace("accounts", []);
+    await using space = await renderSpace(
+      {
+        ...view,
+        body: {
+          ...view.body,
+          pages: [
+            ...view.body.pages,
+            {
+              id: "account",
+              param: "key",
+              blocks: [
+                { type: "record", id: "customer", list: "clients", fields: ["title"] },
+                { type: "slot", id: "follow-up", slot: "newTask" },
+                { type: "slot", id: "plan", slot: "newProject" },
+              ],
+            },
+          ],
+        },
+        lists: [
+          {
+            list: "clients",
+            fields: [{ name: "title", label: "Name", kind: "text", writes: false }],
+            rows: [],
+            more: 1,
+          },
+        ],
+        opened: [
+          {
+            list: "clients",
+            row: { key, rev: 1, values: { title: client }, can: { edit: false, remove: false } },
+          },
+        ],
+      },
+      "record-commands",
+    );
+    await space.go({ page: "account", open: key });
+    for (const name of ["New task", "New project"]) {
+      const command = page.getByRole("button", { name, exact: true });
+      await expect.element(command).toBeVisible();
+      await command.click();
+      const dialog = page.getByRole("dialog", { name });
+      await expect.element(dialog).toBeVisible();
+      await expect.element(dialog.getByRole("combobox", { name: /Client/ })).toHaveValue(client);
+      await userEvent.keyboard("{Escape}");
+      await expect.element(dialog).not.toBeInTheDocument();
     }
   });
 

@@ -1,3 +1,4 @@
+import { kinSpaceRecordPanel } from "@t3tools/client-runtime/kin/kinSpaceRecordActions";
 import { KIN_WORK_TITLE_TOO_LONG, kinWorkTitleTooLong } from "@t3tools/client-runtime/kin/kinWork";
 import { kinSpaceRecordText } from "@t3tools/client-runtime/kin/kinSpaceDisplay";
 import { KIN_SPACE_COPY, kinSpaceListView } from "@t3tools/client-runtime/kin/kinSpace";
@@ -36,40 +37,16 @@ import { ChoiceValue, FieldValue, NoValue, PersonValue } from "./values";
 const QUIET_FIELD =
   "-ms-2 flex w-[calc(100%+0.5rem)] min-w-0 items-center rounded-md border border-transparent text-foreground transition-colors duration-150 motion-reduce:transition-none hover:bg-foreground/[0.04] has-focus-visible:border-ring has-focus-visible:bg-background has-focus-visible:ring-2 has-focus-visible:ring-ring/20 has-focus-visible:ring-inset [&_input]:px-2 [&_textarea]:px-2";
 
-/** The page's record: its name, then its fields as quiet editors where this reader may change them. */
-export function RecordBlock(props: { readonly block: KinSpaceRecordBlock; readonly kit: Kit }) {
-  const { block, kit } = props;
-  const { m, view } = kit;
+export function useRecordRemove(kit: Kit, list: KinSpaceList, row: KinSpaceRow | undefined) {
   const [removing, setRemoving] = useState(false);
-  const { fields, rows } = kinSpaceListView(view, block.list);
-  const selected = view.opened?.find((one) => one.list === block.list && one.row.key === kit.param);
-  const row = selected?.row ?? rows.find((one) => one.key === kit.param);
-  // Removed, stale or hidden: still a way back, since a phone shows nothing else.
-  if (row === undefined)
-    return (
-      <div className="flex items-start gap-2">
-        <div className="min-w-0 flex-1">
-          <SpaceNote>{m(KIN_SPACE_COPY.notOpen)}</SpaceNote>
-        </div>
-        {kit.close === undefined ? null : <CloseRecord kit={kit} />}
-      </div>
-    );
-  const recordText = selected ? kinSpaceRecordText(selected, kit.amount) : "";
-  const requested = [
-    ...new Set([
-      ...block.fields,
-      ...fields.filter((field) => field.name.startsWith("xSpace")).map((field) => field.name),
-    ]),
-  ];
-  // If a task layout starts with Status, keep its picker instead of editing a label as text.
-  const [first, ...rest] =
-    block.list === "work" && requested[0] === "state" ? [undefined, ...requested] : requested;
-  const titleField = fields.find((field) => field.name === first);
-  const title = kit.text(titleField, row.values[first ?? ""]) ?? row.key;
-  const remove = async () => {
+  if (!row?.can.remove) return null;
+  const { m } = kit;
+  const remove = async (
+    title = typeof row.values.title === "string" ? row.values.title : row.key,
+  ) => {
     setRemoving(true);
     const out = await kit.send
-      .change({ _tag: "remove", list: block.list, key: row.key, rev: row.rev })
+      .change({ _tag: "remove", list, key: row.key, rev: row.rev })
       .finally(() => setRemoving(false));
     if (!out.ok) {
       toastKinDone("", out.problem);
@@ -83,7 +60,7 @@ export function RecordBlock(props: { readonly block: KinSpaceRecordBlock; readon
       undo: async () => {
         const back = await kit.send.change({
           _tag: "restore",
-          list: block.list,
+          list,
           key: row.key,
           rev: out.value.rev,
         });
@@ -91,6 +68,50 @@ export function RecordBlock(props: { readonly block: KinSpaceRecordBlock; readon
       },
     });
   };
+  return { removing, remove };
+}
+
+/** The page's record: its name, then its fields as quiet editors where this reader may change them. */
+export function RecordBlock(props: { readonly block: KinSpaceRecordBlock; readonly kit: Kit }) {
+  const { block, kit } = props;
+  const { m, view } = kit;
+  const { fields, rows } = kinSpaceListView(view, block.list);
+  const selected = view.opened?.find((one) => one.list === block.list && one.row.key === kit.param);
+  const row = selected?.row ?? rows.find((one) => one.key === kit.param);
+  const removal = useRecordRemove(kit, block.list, row);
+  // Removed, stale or hidden: still a way back, since a phone shows nothing else.
+  if (row === undefined)
+    return (
+      <div className="flex items-start gap-2">
+        <div className="min-w-0 flex-1">
+          <SpaceNote>{m(KIN_SPACE_COPY.notOpen)}</SpaceNote>
+        </div>
+        {kit.close === undefined ? null : <CloseRecord kit={kit} />}
+      </div>
+    );
+  const panel = kinSpaceRecordPanel(kit, block);
+  if (panel && panel !== "entryActions") return null;
+  const requested = [
+    ...new Set([
+      ...block.fields,
+      ...fields.filter((field) => field.name.startsWith("xSpace")).map((field) => field.name),
+    ]),
+  ];
+  if (panel) {
+    // A register entry has no native custom-field host.
+    const properties = requested.flatMap((name) =>
+      name === "title" ? [] : fields.filter((field) => field.name === name),
+    );
+    return properties.length ? (
+      <RecordProperties kit={kit} list={block.list} row={row} fields={properties} />
+    ) : null;
+  }
+  const recordText = selected ? kinSpaceRecordText(selected, kit.amount) : "";
+  // If a task layout starts with Status, keep its picker instead of editing a label as text.
+  const [first, ...rest] =
+    block.list === "work" && requested[0] === "state" ? [undefined, ...requested] : requested;
+  const titleField = fields.find((field) => field.name === first);
+  const title = kit.text(titleField, row.values[first ?? ""]) ?? row.key;
   return (
     <section className="flex flex-col gap-5" data-kin-block={block.id} data-kin-record={row.key}>
       <div className="flex flex-col gap-2">
@@ -123,14 +144,14 @@ export function RecordBlock(props: { readonly block: KinSpaceRecordBlock; readon
               </h2>
             )}
           </div>
-          {row.can.remove ? (
+          {removal ? (
             <Button
               size="icon-xs"
               variant="ghost"
               className="mt-2"
               aria-label={`${m(KIN_SPACE_COPY.remove)}: ${title}`}
-              disabled={removing}
-              onClick={() => void remove()}
+              disabled={removal.removing}
+              onClick={() => void removal.remove(title)}
             >
               <Trash2Icon />
             </Button>

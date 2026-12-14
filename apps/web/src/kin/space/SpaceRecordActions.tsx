@@ -1,4 +1,5 @@
 import { useAtomValue } from "@effect/atom-react";
+import { KIN_SPACE_COPY } from "@t3tools/client-runtime/kin/kinSpace";
 import { kinInMoney, type KinListOpen } from "@t3tools/client-runtime/kin/kinMoney";
 import {
   kinSpaceRecordActionScope,
@@ -17,6 +18,7 @@ import type { KinRecordKey, KinSpaceRecordSlot } from "@t3tools/contracts";
 import { useNavigate } from "@tanstack/react-router";
 import { useState } from "react";
 
+import { MenuItem } from "../../components/ui/menu";
 import { kinClient } from "../kinClient";
 import { openKinDoc } from "../KinFilePreview";
 import { KinLazy } from "../KinLazy";
@@ -36,6 +38,7 @@ import {
   type KinWorkTarget,
 } from "../useKinWork";
 import type { Kit } from "./kit";
+import { useRecordRemove } from "./RecordBlock";
 
 /** Where the native pages send a person from a record, by the record, never to a fixed list. */
 function useRecordGo(target: KinWorkTarget) {
@@ -91,7 +94,7 @@ export function SpaceRecordActions(props: {
   if (resolved === null) return null;
   const scope = kinSpaceRecordActionScope(kit, resolved);
   return (
-    <section className="flex min-w-0 flex-col" data-kin-record-actions={resolved.slot}>
+    <section className="flex min-w-0 flex-col max-sm:-mx-4" data-kin-record-actions={resolved.slot}>
       <RecordPanel key={scope} kit={kit} slot={resolved.slot} recordKey={resolved.key} />
     </section>
   );
@@ -116,6 +119,14 @@ function RecordPanel(props: {
   const pickers = hostClients && clientsOn;
   const canAdd = useAtomValue(kinClient.workCreate.permissionAtom(environmentId)) && ready;
   const canChangeTasks = useAtomValue(kinClient.workUpdate.permissionAtom(environmentId));
+  const mayChange = useAtomValue(kinClient.spaceChange.permissionAtom(environmentId));
+  const removal = useRecordRemove(
+    kit,
+    "clients",
+    slot === "clientActions" && mayChange
+      ? kit.view.opened?.find((one) => one.list === "clients" && one.row.key === recordKey)?.row
+      : undefined,
+  );
   const directory = useKinWorkDirectory(target, true);
   const changes = useKinWorkChanges(target);
   const [adding, setAdding] = useState<Adding>(null);
@@ -167,6 +178,17 @@ function RecordPanel(props: {
       <KinWorkClientPage
         {...target}
         clientKey={recordKey}
+        removeAction={
+          removal ? (
+            <MenuItem
+              variant="destructive"
+              disabled={removal.removing}
+              onClick={() => void removal.remove()}
+            >
+              {kit.m(KIN_SPACE_COPY.remove)}
+            </MenuItem>
+          ) : null
+        }
         directory={directory}
         changes={changes}
         choices={choices}

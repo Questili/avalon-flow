@@ -2,6 +2,7 @@ import {
   kinComposedIntent,
   kinSpacePageControls,
 } from "@t3tools/client-runtime/kin/kinSpaceBlocks";
+import { RecordPanelFields, recordPanelFields } from "./space/RecordFields";
 import { kinHostLink } from "@t3tools/client-runtime/kin/kinHost";
 import { useKinHostAt } from "./useKinHost";
 import { useAtomValue } from "@effect/atom-react";
@@ -500,7 +501,10 @@ function ReadySpace(
   // A record page's own title row carries the close, as a whole deal does; any other page gets a bar for it.
   const first = opened?.blocks.find((block) => block.hidden !== true);
   const dealFirst = first?.type === "slot" && first.slot === "deal";
-  const closesInRecord = first?.type === "record" || dealFirst;
+  const detailKit = { ...kit, param: props.openKey ?? undefined, close: () => props.onOpen(null) };
+  const panelFields = opened ? recordPanelFields(detailKit, opened.blocks) : null;
+  const closesInRecord =
+    dealFirst || (first?.type === "record" && first.list !== panelFields?.list);
   // The whole deal brings its own padding, as in Deals' pane; what follows it keeps the page's.
   const rest = dealFirst ? opened!.blocks.filter((block) => block !== first) : [];
   return (
@@ -697,10 +701,7 @@ function ReadySpace(
                   </div>
                 )}
                 {dealFirst ? (
-                  <SpaceBlocks
-                    page={{ ...opened, blocks: [first] }}
-                    kit={{ ...kit, param: props.openKey, close: () => props.onOpen(null) }}
-                  />
+                  <SpaceBlocks page={{ ...opened, blocks: [first] }} kit={detailKit} />
                 ) : null}
                 {dealFirst && rest.length === 0 ? null : (
                   <div
@@ -710,10 +711,12 @@ function ReadySpace(
                       closesInRecord && "pt-5",
                     )}
                   >
-                    <SpaceBlocks
-                      page={dealFirst ? { ...opened, blocks: rest } : opened}
-                      kit={{ ...kit, param: props.openKey, close: () => props.onOpen(null) }}
-                    />
+                    <RecordPanelFields value={panelFields}>
+                      <SpaceBlocks
+                        page={dealFirst ? { ...opened, blocks: rest } : opened}
+                        kit={detailKit}
+                      />
+                    </RecordPanelFields>
                   </div>
                 )}
               </aside>

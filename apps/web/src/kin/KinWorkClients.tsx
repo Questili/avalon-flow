@@ -119,7 +119,7 @@ import { useAtomCommand } from "../state/use-atom-command";
 import { KinAvatar } from "./KinAvatar";
 import { KinClientContact } from "./KinClientTouches";
 import { KinAsideNote } from "./KinAttention";
-import { KinRecordFields } from "./space/RecordFields";
+import { KinRecordFields, useRecordPanelFields } from "./space/RecordFields";
 import { KinWatchLine } from "./KinWatchLine";
 import { KinFileList } from "./KinFileList";
 import { KinClientDialog, KinContactDialog, KinProjectDialog } from "./KinWorkForms";
@@ -878,6 +878,7 @@ type ClientDialog =
 export function KinWorkClientPage(
   props: KinWorkTarget & {
     readonly clientKey: KinRecordKey;
+    readonly removeAction?: React.ReactNode;
     readonly directory: KinWorkDirectory;
     readonly changes: KinWorkChangesHandle;
     readonly choices: KinWorkChoices;
@@ -977,6 +978,7 @@ function ClientPage(
     m,
   );
   const { can } = view;
+  const panel = useRecordPanelFields({ target: props, record: view.key, list: "clients" });
   // Clients on, or the owner level: what's owed, the contact log, notes and history show.
   const full = can.log;
   const keepsContacts = can.contacts ?? can.edit;
@@ -1118,11 +1120,13 @@ function ClientPage(
               <p className="text-sm text-muted-foreground">
                 <span className={cn(view.prospect && "font-medium text-primary")}>{view.line}</span>
               </p>
-              <p className="flex min-w-0 items-center gap-1.5 text-sm text-muted-foreground">
-                {KIN_CLIENTS.lookedAfterBy}
-                <KinAvatar avatar={view.lookedAfter.avatar} size="xs" />
-                <span className="truncate text-foreground">{view.lookedAfter.name}</span>
-              </p>
+              {panel?.fields.some((field) => field.name === "owner") ? null : (
+                <p className="flex min-w-0 items-center gap-1.5 text-sm text-muted-foreground">
+                  {KIN_CLIENTS.lookedAfterBy}
+                  <KinAvatar avatar={view.lookedAfter.avatar} size="xs" />
+                  <span className="truncate text-foreground">{view.lookedAfter.name}</span>
+                </p>
+              )}
               {view.contract === null ? null : (
                 <div>
                   <Badge
@@ -1173,6 +1177,7 @@ function ClientPage(
                         {view.closed ? KIN_CLIENTS.reopen : KIN_CLIENTS.close}
                       </MenuItem>
                     ) : null}
+                    {can.owner ? props.removeAction : null}
                   </MenuPopup>
                 </Menu>
               </div>
