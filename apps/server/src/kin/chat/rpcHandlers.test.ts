@@ -1766,8 +1766,8 @@ it.effect("creates many leads over RPC for the owner only, through the CLI's cre
     const missing = yield* client["kin.lead.create"](noModel).pipe(Effect.flip);
     assert.include(missing, { reason: "no_models" });
     assert.notInclude(missing.message, "--");
+    assert.include(missing.message, "Choose a model");
     assert.include(missing.message, "Settings → Providers");
-    assert.include(missing.message, "owner");
     const growth = yield* client["kin.lead.create"](input);
     assert.include(growth, {
       outcome: "created",
