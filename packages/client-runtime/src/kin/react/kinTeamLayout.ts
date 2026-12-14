@@ -75,6 +75,14 @@ export const kinSpaceSourceLists = (
       : [],
   );
 
+/** Plain-words workflow impact shown before archiving a private or team Space. */
+export function kinSpaceArchiveImpact(view: KinSpaceView, m: M): string {
+  const active = (view.processes ?? []).filter((flow) => flow.status === "active");
+  return active.length > 0
+    ? [m(SPACE_MANAGE.willPause), ...active.map((flow) => flow.name)].join("\n")
+    : m(SPACE_MANAGE.nothing);
+}
+
 export function useTeamLayout(
   view: KinSpaceView,
   shape: (change: Change) => Promise<KinListOutcome<KinSpaceShapeResult>>,
@@ -191,8 +199,6 @@ export function useTeamLayout(
     ];
   });
   const retiring = action === "archive" || action === "restore";
-  const active =
-    action === "archive" ? view.processes?.filter((flow) => flow.status === "active") : undefined;
   return {
     busy,
     problem,
@@ -234,12 +240,7 @@ export function useTeamLayout(
     dialog: action
       ? {
           title: m(SPACE_MANAGE[action]),
-          impact:
-            action === "archive" && personal
-              ? active?.length
-                ? [m(SPACE_MANAGE.willPause), ...active.map((flow) => flow.name)].join("\n")
-                : m(SPACE_MANAGE.nothing)
-              : null,
+          impact: action === "archive" ? kinSpaceArchiveImpact(view, m) : null,
           hint:
             action === "restore"
               ? m(SPACE_MANAGE.restoreHint)

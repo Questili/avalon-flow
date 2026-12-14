@@ -4179,7 +4179,6 @@
   "fd8c46477b95644c": "Replies to mail we sent",
   "7735d0f379314109": "Mail that names one of our invoices or quotes",
   "a55cfee327f0a57e": "Mail from a known contact",
-  "b937355fc3666915": "Mail from a sender whose bill was filed before",
   "2a507ebca43260cd": "Automated notices",
   "3f337917c434eb9b": "Automated mail with a file",
   "994146b33c6b245f": "Newsletters and other automated mail",
@@ -25517,5 +25516,15 @@
     "O dinheiro registrado em ",
     ["projects"],
     " aparece aqui. Ainda não há nenhum."
-  ]
+  ],
+  "0ad9235df250bfc5": "Criado por um fluxo de trabalho",
+  "01668d2f3d2961e4": ["Criado pelo fluxo de trabalho ", ["name"]],
+  "fd11d2b11236decf": "Obter ajuda",
+  "11069e5870f8cc3e": "Copie os detalhes e adicione-os à sua mensagem.",
+  "189f361bd61303aa": "Copie os detalhes e envie para quem configurou o Avalon Flow na sua empresa.",
+  "2a25d4c2e2692f29": "Abrir página de ajuda",
+  "2a1bb6d6e945a5e9": "Copiar detalhes",
+  "2964c187d48cd6e9": "Não foi possível copiar os detalhes. Permita que este app use a área de transferência e copie de novo.",
+  "236089fd38075728": "Esta regra não pode ser executada",
+  "c36edd4ab93edc3a": "Edite esta regra para escolher outra condição ou remova-a."
 }

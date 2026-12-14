@@ -17,6 +17,7 @@ Every procedure has the same parts: when you need it, the commands, what you sho
 
 - **A hosts file** on your own machine, outside Git: one `name ssh-target` per line. Use neutral labels such as `h01`, not company names. See [Check several hosts](../../ops/kin/host/README.md#check-several-hosts).
 - **A checked commit.** Deploy only a commit that passed the [release check](./kin-release.md).
+- **The desktop app.** People install it from the repository's releases; [Cut a desktop release](./kin-release.md#cut-a-desktop-release) makes one and says how to open an unsigned build.
 - **Client contacts.** Write down, at signing, who may ask for owner access and how you will call them back. Procedure 3 depends on it.
 
 ## 1. New host, day one
@@ -59,7 +60,7 @@ The nightly backup is skipped while `~kin/.config/kin/backup.env` is missing. No
 
 Give the hosted web app, phones and desktops one public HTTPS address. We don't use T3 Connect for client hosts.
 
-1. Point a DNS A record at the server's public IPv4 address. Add an AAAA record only if this host also serves IPv6. Use a neutral name such as `h01.example.org` and a neutral host label: anyone can read the label at `/.well-known/t3/environment`. Each address must reach this host on port 80, even from the host itself. The script checks this with a temporary challenge file, so the public address can sit behind 1:1 NAT.
+1. Point a DNS A record at the server's public IPv4 address. Add an AAAA record only if this host also serves IPv6. Use a neutral name such as `h01.example.org` and a neutral host label: anyone can read the label at `/.well-known/t3/environment`. A neutral DNS name keeps the company out of DNS and certificate logs, not hidden from someone who already knows the host's address: `GET /api/kin/invites/app` returns the company's name without signing in, by design, so the join page can name it. Each address must reach this host on port 80, even from the host itself. The script checks this with a temporary challenge file, so the public address can sit behind 1:1 NAT.
 2. At the provider, allow inbound TCP **22, 80 and 443 only**. Require SSH keys, not passwords. Keep port 80 open for certificate renewal. The script changes neither the firewall nor SSH. Leave `T3CODE_LAN` and `T3CODE_HOST` unset: only nginx should face the internet.
 3. From the root-owned clone, replacing the name and optional email:
 
@@ -91,7 +92,7 @@ Look for `Issued client pairing token <id>.`, then `Token:`, **`Pair URL: https:
 
 ### The owner signs in to an AI account
 
-In the app: **Settings → Providers**, then sign in. For Claude, the host runs Claude's own `claude auth login` and the owner pastes the whole one-time code from claude.ai into the app, including the part after `#`; no terminal is needed. Codex signs in the same way once the owner has turned on agents on other providers, which today is a setting on the web only.
+In the app: **Settings → Providers**, then sign in. For Claude, the host runs Claude's own `claude auth login` and the owner pastes the whole one-time code from claude.ai into the app, including the part after `#`; no terminal is needed. Codex signs in the same way once the owner has turned on agents on other providers (under **Settings → Agents** on the web, or **Settings → Providers** or **Settings → Agents** on the phone).
 
 **You should see** `OK account: signed in` from `health.sh`.
 
@@ -102,6 +103,7 @@ If the owner later turns on the agent fence (`KIN_AGENT_FENCE=on`), fenced agent
 - Phone notifications: set up the keys as in [Phone notifications](../../ops/kin/host/README.md#phone-notifications).
 - Run `health.sh` once more. Exit 0, every line `OK`.
 - Add the host to your hosts file. Its line in `fleet-health.sh` ends in `OK`.
+- Support contact: set `KIN_SUPPORT_EMAIL` and/or `KIN_SUPPORT_URL` (an `https://` page) in `~kin/.t3/service.env` and restart `kin-server`, so **Settings → Get help** shows how to reach you. Unset or malformed values show nothing.
 
 ## 2. Routine
 

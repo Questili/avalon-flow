@@ -23,6 +23,7 @@ case "${1:-}" in
         vp install --frozen-lockfile --ignore-scripts --filter '@t3tools/scripts...' --filter '@t3tools/web...'
       env -i HOME="$HOME" PATH="$PATH" TMPDIR="${TMPDIR:-/tmp}" CI=1 \
         VITE_HOSTED_APP_URL="$origin" VITE_HOSTED_APP_CHANNEL=avalon T3CODE_WEB_SOURCEMAP=0 \
+        VITE_KIN_BUILD_COMMIT="$(git -C "$repo" rev-parse HEAD)" \
         vp run --filter @t3tools/web build
     )
     mkdir -p "$scratch/deploy/.vercel/output"

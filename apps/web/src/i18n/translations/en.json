@@ -4108,7 +4108,6 @@
   "fd8c46477b95644c": "Replies to mail we sent",
   "7735d0f379314109": "Mail that names one of our invoices or quotes",
   "a55cfee327f0a57e": "Mail from a known contact",
-  "b937355fc3666915": "Mail from a sender whose bill was filed before",
   "2a507ebca43260cd": "Automated notices",
   "3f337917c434eb9b": "Automated mail with a file",
   "994146b33c6b245f": "Newsletters and other automated mail",
@@ -25169,5 +25168,15 @@
     ["projects"],
     " shows here. There is none yet."
   ],
-  "fbe236c89d9bafd3": ["Money filed under ", ["projects"], " shows here. There is none yet."]
+  "fbe236c89d9bafd3": ["Money filed under ", ["projects"], " shows here. There is none yet."],
+  "0ad9235df250bfc5": "Made by a workflow",
+  "01668d2f3d2961e4": ["Made by the workflow ", ["name"]],
+  "fd11d2b11236decf": "Get help",
+  "11069e5870f8cc3e": "Copy details and add them to your message.",
+  "189f361bd61303aa": "Copy details and send them to whoever set up Avalon Flow for your company.",
+  "2a25d4c2e2692f29": "Open help page",
+  "2a1bb6d6e945a5e9": "Copy details",
+  "2964c187d48cd6e9": "Couldn't copy the details. Let this app use the clipboard, then copy them again.",
+  "236089fd38075728": "This rule can't run",
+  "c36edd4ab93edc3a": "Edit this rule to choose another condition, or remove it."
 }

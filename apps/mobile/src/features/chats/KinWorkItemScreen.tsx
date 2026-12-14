@@ -1043,6 +1043,33 @@ function KinWorkItemBody(props: ItemTarget) {
             }
           />
         )}
+        {view.workflow === null ? null : view.workflow.space === null ? (
+          <Text textRole="footnote" className="text-foreground-muted">
+            {view.workflow.label}
+          </Text>
+        ) : (
+          (() => {
+            const { label, space } = view.workflow;
+            return (
+              <Pressable
+                accessibilityRole="link"
+                hitSlop={8}
+                onPress={() =>
+                  navigation.navigate("KinSpace", {
+                    environmentId,
+                    orgId,
+                    space,
+                  })
+                }
+                className="min-h-11 justify-center py-1 active:opacity-60"
+              >
+                <Text textRole="footnote" className="text-foreground-muted underline">
+                  {label}
+                </Text>
+              </Pressable>
+            );
+          })()
+        )}
         {view.milestoneSummary === null ? null : (
           <Text textRole="body" className="text-foreground">
             {view.milestoneSummary}

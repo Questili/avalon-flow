@@ -441,4 +441,54 @@ describe("changing a task from its sheet", () => {
       .not.toBeInTheDocument();
     expect(host.looked).toEqual([]);
   });
+
+  it("shows workflow origin with a Space link when openable, bare text without access, and nothing on hand-made tasks", async () => {
+    const chief = { _tag: "agent", agentId: KinAgentId.make("chief") } as const;
+    const base = {
+      title: "Plan the kickoff call",
+      createdBy: chief,
+      changes: [
+        {
+          seq: 1,
+          at: "2026-11-10T08:00:00.000Z",
+          by: chief,
+          via: "lead" as const,
+          askedBy: rhea.personId,
+          kind: "created" as const,
+          fields: [],
+        },
+      ],
+    };
+
+    await page.viewport(1280, 800);
+    setup("T-47", null, {
+      ...base,
+      workflow: {
+        name: "Deal won kickoff",
+        space: "prospects",
+        spaceName: "Prospects",
+        status: "active",
+      },
+    });
+    {
+      await using _screen = await screen("T-47");
+      const link = page.getByRole("link", { name: "Made by the workflow Deal won kickoff" });
+      await expect.element(link).toBeVisible();
+      expect(link.element().getAttribute("href")).toContain("/space/prospects");
+    }
+
+    await page.viewport(390, 844);
+    setup("T-48", null, { ...base, workflow: {} });
+    {
+      await using _screen = await screen("T-48");
+      await expect.element(page.getByText("Made by a workflow")).toBeVisible();
+      await expect.element(page.getByRole("link", { name: /Made by/ })).not.toBeInTheDocument();
+    }
+
+    setup("T-49", null, base);
+    {
+      await using _screen = await screen("T-49");
+      await expect.element(page.getByText(/Made by (the|a) workflow/)).not.toBeInTheDocument();
+    }
+  });
 });

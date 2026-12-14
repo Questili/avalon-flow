@@ -15,6 +15,7 @@ import {
   kinDomainLabel,
   kinDomainSlug,
   kinLeadAccounts,
+  kinLeadCreateModel,
   kinLeadFormModel,
   kinLeadChanges,
   kinLeadDraftCheck,
@@ -23,6 +24,7 @@ import {
   kinLeadNoModel,
   kinLeadStartingModel,
   kinLeadTrackingDetail,
+  kinOtherProviderAgentsSwitch,
   kinWorkingAgents,
 } from "./kinLeadPresentation.ts";
 
@@ -241,6 +243,23 @@ describe("a first agent's model", () => {
     expect(kinLeadFormModel([other, pick], pick, unchanged)).toEqual(pick);
   });
 
+  it("names a new agent's model only when picked, first, or the host's default can't run", () => {
+    const usual = model("usual");
+    const other = { ...usual, instanceId: ProviderInstanceId.make("other") };
+    const later = { firstAgent: false, picked: false };
+    expect(kinLeadCreateModel({ ...later, model: usual, hostDefault: usual })).toBeUndefined();
+    expect(kinLeadCreateModel({ ...later, model: other, hostDefault: usual })).toEqual(other);
+    expect(kinLeadCreateModel({ ...later, model: other, hostDefault: undefined })).toBeUndefined();
+    expect(kinLeadCreateModel({ ...later, model: other, hostDefault: null })).toBeUndefined();
+    expect(kinLeadCreateModel({ ...later, model: null, hostDefault: usual })).toBeUndefined();
+    expect(
+      kinLeadCreateModel({ ...later, picked: true, model: usual, hostDefault: usual }),
+    ).toEqual(usual);
+    expect(
+      kinLeadCreateModel({ firstAgent: true, picked: false, model: usual, hostDefault: undefined }),
+    ).toEqual(usual);
+  });
+
   it("starts on the strongest offered", () => {
     expect(
       kinLeadStartingModel([
@@ -265,6 +284,28 @@ describe("a first agent's model", () => {
         "No AI account is signed in on Avalon Flow's computer yet. Ask the owner to sign one in.",
       signIn: null,
     });
+  });
+
+  it("gates and patches the non-Claude agents switch from settings, write scope and policy", () => {
+    expect(kinOtherProviderAgentsSwitch(null, true)).toBeNull();
+    expect(
+      kinOtherProviderAgentsSwitch({ settings: { kinNonClaudeAgents: false } }, false),
+    ).toBeNull();
+    const open = kinOtherProviderAgentsSwitch({ settings: { kinNonClaudeAgents: false } }, true);
+    expect(open).toMatchObject({ checked: false, managed: false, organization: undefined });
+    expect(open?.patch(true)).toEqual({ kinNonClaudeAgents: true });
+    expect(
+      kinOtherProviderAgentsSwitch(
+        {
+          settings: { kinNonClaudeAgents: true },
+          managedPolicy: {
+            organization: "Tidewater Freight",
+            lockedSettings: ["kinNonClaudeAgents"],
+          },
+        },
+        true,
+      ),
+    ).toMatchObject({ checked: true, managed: true, organization: "Tidewater Freight" });
   });
 });
 

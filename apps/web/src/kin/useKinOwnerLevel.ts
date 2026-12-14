@@ -81,9 +81,13 @@ export function useKinClientsStart(environmentId: EnvironmentId): KinClientsFilt
  * The host's public address, for a link shown to another device; undefined when it has none or
  * is older. Read again as the link shows: the address follows the host's tunnel.
  */
-export function useKinPublicUrl(environmentId: EnvironmentId): string | undefined {
-  const publicUrl = useAtomValue(kinAccessMeAtom(connectionAtomRuntime, environmentId))?.publicUrl;
+export function useKinPublicUrl(environmentId: EnvironmentId | null): string | undefined {
+  const publicUrl = useAtomValue(
+    environmentId === null ? noMeAtom : kinAccessMeAtom(connectionAtomRuntime, environmentId),
+  )?.publicUrl;
   // oxlint-disable-next-line t3code/no-unreasoned-state-sync -- nothing announces a tunnel coming up or going down, so a shown link reads the host again.
-  useEffect(() => refreshKinAccessMe(environmentId), [environmentId]);
+  useEffect(() => {
+    if (environmentId !== null) refreshKinAccessMe(environmentId);
+  }, [environmentId]);
   return publicUrl;
 }

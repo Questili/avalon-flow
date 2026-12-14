@@ -776,6 +776,7 @@ const KIN_RPC_ACCESS = {
   // Never refused for an old phone: it is how the phone learns it must update.
   "kin.app.requirement": "person",
   "kin.app.builds": "owner_level",
+  "kin.app.help": "person",
 } as const satisfies Record<(typeof KinRpcs)[number]["_tag"], KinRpcAccess>;
 export const kinRpcAccess = (method: string): KinRpcAccess | undefined =>
   (KIN_RPC_ACCESS as Record<string, KinRpcAccess>)[method];
@@ -1168,4 +1169,5 @@ export const KIN_RPC_AGGREGATES = {
   "kin.media.issueUrl": "kin-chat",
   "kin.app.requirement": "kin-app",
   "kin.app.builds": "kin-app",
+  "kin.app.help": "kin-app",
 } as const;

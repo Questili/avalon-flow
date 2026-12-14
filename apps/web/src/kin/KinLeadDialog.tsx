@@ -15,6 +15,7 @@ import {
   kinLeadDraftOf,
   kinLeadNoModel,
   kinLeadSaveProblem,
+  kinLeadCreateModel,
   kinLeadFormModel,
   KIN_AGENTS_COPY,
 } from "@t3tools/client-runtime/kin/kinLeadPresentation";
@@ -89,15 +90,14 @@ function KinLeadDialog(props: { readonly target: KinLeadFormTarget }) {
       (AsyncResult.isSuccess(leads) &&
         leads.value.leads.every((held) => held.retired !== undefined)));
   const loadingLeads = lead === null && AsyncResult.isInitial(leads);
-  const { offered, withMediumEffort, checking } = useKinAgentModels(environmentId, firstAgent);
+  const { offered, withMediumEffort, checking } = useKinAgentModels(environmentId);
   const companyDefault = Option.getOrNull(
     AsyncResult.value(useAtomValue(kinClient.agentDefaults({ environmentId, input: { orgId } }))),
   )?.model;
   const [pickedModel, setPickedModel] = useState<ModelSelection | null>(null);
   const preferred = pickedModel ?? companyDefault;
-  const model =
-    !firstAgent && preferred ? preferred : kinLeadFormModel(offered, preferred, withMediumEffort);
-  const waiting = loadingLeads || (firstAgent && model === null && checking);
+  const model = kinLeadFormModel(offered, preferred, withMediumEffort);
+  const waiting = loadingLeads || (lead === null && model === null && checking);
   const noModel = kinLeadNoModel(useEnvironmentScope(environmentId, AuthProvidersManageScope));
   const [character, setCharacter] = useState(draft?.character ?? "");
   // A new company's first agent asks what it sells; the answer opens What we sell.
@@ -128,7 +128,13 @@ function KinLeadDialog(props: { readonly target: KinLeadFormTarget }) {
     closeLeadForm,
   );
   const areaInvalid = area.trim() !== "" && kinDomainSlug(area) === null;
-  const canSave = checked.ok && !busy && !loadingLeads && !(firstAgent && model === null);
+  const canSave = checked.ok && !busy && !loadingLeads && !(lead === null && model === null);
+  const createModel = kinLeadCreateModel({
+    firstAgent,
+    picked: pickedModel !== null,
+    model,
+    hostDefault: companyDefault,
+  });
 
   const save = async () => {
     if (!canSave) return;
@@ -148,7 +154,7 @@ function KinLeadDialog(props: { readonly target: KinLeadFormTarget }) {
               domain,
               charter: leadCharter,
               ...(leadIntro === "" ? undefined : { intro: leadIntro }),
-              ...((firstAgent || pickedModel !== null) && model !== null ? { model } : undefined),
+              ...(createModel === undefined ? undefined : { model: createModel }),
             },
           }).then(async (result) => {
             if (result._tag !== "Success") return { cause: squashAtomCommandFailure(result) };
@@ -336,7 +342,6 @@ function KinLeadDialog(props: { readonly target: KinLeadFormTarget }) {
                   <legend className="mb-1.5 text-sm font-medium">{KIN_LEAD_MODELS.title}</legend>
                   <KinAgentModelPicker
                     environmentId={environmentId}
-                    firstAgent={firstAgent}
                     disabled={busy}
                     label={KIN_LEAD_MODELS.title}
                     selection={model}

@@ -8775,7 +8775,6 @@
   "fd8c46477b95644c": "Replies to mail we sent",
   "7735d0f379314109": "Mail that names one of our invoices or quotes",
   "a55cfee327f0a57e": "Mail from a known contact",
-  "b937355fc3666915": "Mail from a sender whose bill was filed before",
   "2a507ebca43260cd": "Automated notices",
   "3f337917c434eb9b": "Automated mail with a file",
   "994146b33c6b245f": "Newsletters and other automated mail",
@@ -16330,5 +16329,14 @@
     ["projects"],
     " aparece aquí. Todavía no hay."
   ],
-  "fbe236c89d9bafd3": ["El dinero archivado en ", ["projects"], " aparece aquí. Todavía no hay."]
+  "fbe236c89d9bafd3": ["El dinero archivado en ", ["projects"], " aparece aquí. Todavía no hay."],
+  "0ad9235df250bfc5": "Creado por un flujo de trabajo",
+  "01668d2f3d2961e4": ["Creado por el flujo de trabajo ", ["name"]],
+  "fd11d2b11236decf": "Obtener ayuda",
+  "11069e5870f8cc3e": "Copia los detalles y añádelos a tu mensaje.",
+  "189f361bd61303aa": "Copia los detalles y envíalos a quien configuró Avalon Flow para tu empresa.",
+  "2a25d4c2e2692f29": "Abrir página de ayuda",
+  "2964c187d48cd6e9": "No se pudieron copiar los detalles. Permite que esta app use el portapapeles y vuelve a copiarlos.",
+  "236089fd38075728": "Esta regla no puede ejecutarse",
+  "c36edd4ab93edc3a": "Edita esta regla para elegir otra condición o elimínala."
 }

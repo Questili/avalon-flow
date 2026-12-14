@@ -151,6 +151,14 @@ export const readHealth = Effect.fn("KinWhy.readHealth")(function* (
       r.monthly_cap AS cap FROM kin_mail_rules r
     JOIN kin_connections c ON c.org_id = r.org_id AND c.connection_id = r.connection_id
     WHERE r.org_id = ${orgId} AND r.state = 'on' AND c.person_id IS NULL
+      AND NOT (
+        json_valid(r.match_json)
+        AND json_type(r.match_json, '$.classes') = 'array'
+        AND EXISTS (
+          SELECT 1 FROM json_each(r.match_json, '$.classes')
+          WHERE value = 'known_biller'
+        )
+      )
       ${from("mail_rule_allowance", sql.literal("r.rule_id"))}
     ORDER BY r.rule_id LIMIT ${max}`) {
     yield* allowance("mail_rule_allowance", row.id, row.fired, row.cap, resetMonth);

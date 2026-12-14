@@ -1,5 +1,7 @@
 import {
   AuthKinChatScope,
+  AuthProvidersManageScope,
+  AuthSettingsWriteScope,
   type AuthEnvironmentScope,
   AuthStandardClientScopes,
   DEFAULT_SERVER_SETTINGS,
@@ -175,5 +177,30 @@ it.effect.each(
     expect(
       yield* RpcAuthorization.authorizeRpc([AuthKinChatScope], method, undefined).pipe(Effect.flip),
     ).toMatchObject({ _tag: "EnvironmentAuthorizationError" });
+  }),
+);
+
+it.effect("refuses a member or non-settings session changing kinNonClaudeAgents", () =>
+  Effect.gen(function* () {
+    const payload = { patch: { kinNonClaudeAgents: true } };
+    expect(
+      yield* RpcAuthorization.authorizeRpc(
+        [AuthKinChatScope],
+        "server.updateSettings",
+        payload,
+      ).pipe(Effect.flip),
+    ).toMatchObject({ _tag: "EnvironmentAuthorizationError" });
+    expect(
+      yield* RpcAuthorization.authorizeRpc(
+        [AuthProvidersManageScope],
+        "server.updateSettings",
+        payload,
+      ).pipe(Effect.flip),
+    ).toMatchObject({ _tag: "EnvironmentAuthorizationError" });
+    yield* RpcAuthorization.authorizeRpc(
+      [AuthSettingsWriteScope],
+      "server.updateSettings",
+      payload,
+    );
   }),
 );
