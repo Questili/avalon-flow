@@ -3,7 +3,14 @@
  * sends. The host decides who may do what (`can`); this only words what it answered.
  */
 
-import { formatKinWhen, type KinScheduledEdit, type KinScheduledRow } from "@t3tools/contracts";
+import {
+  formatKinWhen,
+  type KinCheckIn,
+  type KinScheduledDetail,
+  type KinScheduledEdit,
+  type KinScheduledId,
+  type KinScheduledRow,
+} from "@t3tools/contracts";
 import { mFallback, msg } from "gt-i18n";
 import type { M } from "gt-i18n";
 
@@ -339,3 +346,25 @@ export const kinScheduledEditInput = (
   words: draft.words.trim(),
   every: { at: draft.at, days: [...draft.days].sort((a, b) => a - b) },
 });
+
+const NATIVE = "native:";
+
+/** The check-in a Scheduled item stands for: Scheduled lists a check-in as `native:<its id>`. */
+export const kinScheduledCheckInId = (id: KinScheduledId): string | null =>
+  id.startsWith(NATIVE) ? id.slice(NATIVE.length) : null;
+
+/**
+ * Scheduled offers no controls on a check-in: its switch is the check-in's own, as in Settings.
+ * For someone who may use that switch, the item offers it here too, so a paused check-in has a
+ * way back from the page that says it is paused.
+ */
+export function kinScheduledWithCheckIn(
+  detail: KinScheduledDetail,
+  checkIn: KinCheckIn | null,
+): KinScheduledDetail {
+  if (checkIn === null || detail.item.completed) return detail;
+  return {
+    ...detail,
+    item: { ...detail.item, can: { ...detail.item.can, pause: checkIn.on, resume: !checkIn.on } },
+  };
+}

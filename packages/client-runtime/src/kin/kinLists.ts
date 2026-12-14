@@ -23,7 +23,9 @@ import type {
   KinWorkListInput,
   KinWritableListFieldType,
   KinWorkPrincipal,
+  KinPersonAccess,
 } from "@t3tools/contracts";
+import { kinOwnerLevel } from "@t3tools/contracts";
 import {
   KIN_BILL_TO_NAME,
   kinBillToEditable,
@@ -297,6 +299,21 @@ export const KIN_LISTS = {
     detail: "The owner and co-owners keep lists and money. Ask one of them if you need something.",
   },
 };
+
+/**
+ * Why an opened list isn't among someone's lists: put away or renamed, or, for someone without
+ * Money (a lead's lists leave Money's out), one they may not open, said as a member hears it.
+ * Until the host says who they are (`me` null), it reads as gone.
+ */
+export const kinListMissing = (
+  me: {
+    readonly access?: KinPersonAccess | undefined;
+    readonly places?: { readonly money: boolean } | undefined;
+  } | null,
+) =>
+  me?.places === undefined || kinOwnerLevel(me.access) || me.places.money
+    ? { title: KIN_LISTS.listGone, detail: KIN_LISTS.goneDetail }
+    : KIN_LISTS.onlyOwner;
 
 // Money
 
