@@ -1,4 +1,5 @@
 import {
+  kinSpaceBlocks,
   kinSpaceVisibleBlocks,
   KIN_SPACE_LAYOUTS,
   kinSpaceFits,
@@ -11,6 +12,7 @@ import {
   type KinSpaceFocus,
   type KinSpaceLayout,
   type KinSpaceListBlock,
+  type KinSpacePage,
   type KinSpaceView,
 } from "@t3tools/contracts";
 
@@ -196,17 +198,11 @@ export function kinSpaceShownLayout(
   return kinSpacePickedViewValid(picked, block, views) ? picked.view : kinSpaceDrawnLayout(block);
 }
 
-function containsBlock(blocks: ReadonlyArray<KinSpaceBlock>, id: string): boolean {
-  const stack: Array<KinSpaceBlock> = [];
-  for (let i = blocks.length - 1; i >= 0; i -= 1) stack.push(blocks[i]!);
-  while (stack.length > 0) {
-    const one = stack.pop()!;
-    if (one.id === id) return true;
-    if (one.type === "container") {
-      for (let i = one.blocks.length - 1; i >= 0; i -= 1) stack.push(one.blocks[i]!);
-    }
-  }
-  return false;
+/** The page holding a block id, including inside nested or hidden containers. */
+export function kinSpacePageOf(body: KinSpaceBody, blockId: string): KinSpacePage | undefined {
+  return body.pages.find((page) =>
+    kinSpaceBlocks({ ...body, pages: [page] }).some((block) => block.id === blockId),
+  );
 }
 
 /**
@@ -220,7 +216,7 @@ export function kinSpaceFigureCanFocus(
 ): boolean {
   if (figure.hidden === true || figure.groupBy !== undefined || param !== undefined) return false;
   if ((figure.source.where?.length ?? 0) === 0) return false;
-  const page = body.pages.find((one) => containsBlock(one.blocks, figure.id));
+  const page = kinSpacePageOf(body, figure.id);
   if (page === undefined) return false;
   return kinSpaceVisibleBlocks(page.blocks).some(
     (part) => part.type === "list" && part.source.list === figure.source.list,

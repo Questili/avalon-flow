@@ -127,13 +127,13 @@ function targetFor(
 ): KinSpaceRecordActionTarget | null {
   switch (slot) {
     case "taskActions":
-      return list === "work" ? { slot, key, list: "work" } : null;
+      return { slot, key, list: "work" };
     case "projectActions":
-      return list === "projects" ? { slot, key, list: "projects" } : null;
+      return { slot, key, list: "projects" };
     case "clientActions":
-      return list === "clients" ? { slot, key, list: "clients" } : null;
+      return { slot, key, list: "clients" };
     case "invoiceActions":
-      return list === "invoices" ? { slot, key, list: "invoices" } : null;
+      return { slot, key, list: "invoices" };
     case "entryActions": {
       const register = kinSpaceRegisterId(list);
       return register === null ? null : { slot, key, list, register };
@@ -153,8 +153,6 @@ export function kinSpaceRecordActionTarget(
 ): KinSpaceRecordActionTarget | null {
   let target: KinSpaceRecordActionTarget | null = null;
   for (const page of input.view.body.pages) {
-    if (page.param !== "key" || (input.openPage !== undefined && input.openPage !== page.id))
-      continue;
     const record = kinSpacePageRecord(input, page);
     if (record?.panel !== slot) continue;
     if (target && target.list !== record.list) return null;

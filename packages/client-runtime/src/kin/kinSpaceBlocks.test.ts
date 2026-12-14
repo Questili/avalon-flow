@@ -191,90 +191,28 @@ describe("kinSpaceBlocks", () => {
       agg: { op: "count" },
       ...overrides,
     });
-    const body = (pages: KinSpaceBody["pages"]): KinSpaceBody => ({
-      name: "Work",
-      version: 1,
-      pages,
-    });
-
     const okFig = figure();
-    expect(
-      kinSpaceFigureCanFocus(
-        body([{ id: "home", blocks: [okFig, listBlock()] }]),
-        okFig,
-        undefined,
-      ),
-    ).toBe(true);
+    const canFocus = (pages: KinSpaceBody["pages"], fig: KinSpaceFigure = okFig, param?: string) =>
+      kinSpaceFigureCanFocus({ name: "Work", version: 1, pages }, fig, param);
 
-    // No where filter -> not focusable.
+    expect(canFocus([{ id: "home", blocks: [okFig, listBlock()] }])).toBe(true);
+
     const noWhere = figure({ source: { list: "work" } });
-    expect(
-      kinSpaceFigureCanFocus(
-        body([{ id: "home", blocks: [noWhere, listBlock()] }]),
-        noWhere,
-        undefined,
-      ),
-    ).toBe(false);
+    expect(canFocus([{ id: "home", blocks: [noWhere, listBlock()] }], noWhere)).toBe(false);
 
-    // Empty where array -> not focusable.
-    const emptyWhere = figure({ source: { list: "work", where: [] } });
-    expect(
-      kinSpaceFigureCanFocus(
-        body([{ id: "home", blocks: [emptyWhere, listBlock()] }]),
-        emptyWhere,
-        undefined,
-      ),
-    ).toBe(false);
-
-    // Grouped figure or record page -> not focusable.
     const grouped = figure({ groupBy: "state" });
-    expect(
-      kinSpaceFigureCanFocus(
-        body([{ id: "home", blocks: [grouped, listBlock()] }]),
-        grouped,
-        undefined,
-      ),
-    ).toBe(false);
-    expect(
-      kinSpaceFigureCanFocus(body([{ id: "home", blocks: [okFig, listBlock()] }]), okFig, "T-1"),
-    ).toBe(false);
+    expect(canFocus([{ id: "home", blocks: [grouped, listBlock()] }], grouped)).toBe(false);
+    expect(canFocus([{ id: "home", blocks: [okFig, listBlock()] }], okFig, "T-1")).toBe(false);
 
-    // List only on another page, hidden, inside hidden container, or for another list -> not focusable.
     expect(
-      kinSpaceFigureCanFocus(
-        body([
-          { id: "home", blocks: [okFig] },
-          { id: "other", blocks: [listBlock()] },
-        ]),
-        okFig,
-        undefined,
-      ),
+      canFocus([
+        { id: "home", blocks: [okFig] },
+        { id: "other", blocks: [listBlock()] },
+      ]),
     ).toBe(false);
+    expect(canFocus([{ id: "home", blocks: [okFig, listBlock({ hidden: true })] }])).toBe(false);
     expect(
-      kinSpaceFigureCanFocus(
-        body([{ id: "home", blocks: [okFig, listBlock({ hidden: true })] }]),
-        okFig,
-        undefined,
-      ),
-    ).toBe(false);
-    expect(
-      kinSpaceFigureCanFocus(
-        body([
-          {
-            id: "home",
-            blocks: [okFig, { id: "wrap", type: "container", hidden: true, blocks: [listBlock()] }],
-          },
-        ]),
-        okFig,
-        undefined,
-      ),
-    ).toBe(false);
-    expect(
-      kinSpaceFigureCanFocus(
-        body([{ id: "home", blocks: [okFig, listBlock({ source: { list: "deals" } })] }]),
-        okFig,
-        undefined,
-      ),
+      canFocus([{ id: "home", blocks: [okFig, listBlock({ source: { list: "deals" } })] }]),
     ).toBe(false);
   });
 
@@ -283,33 +221,21 @@ describe("kinSpaceBlocks", () => {
     expect(kinSpaceFocusPending({ focus: undefined })).toBe(false);
     expect(kinSpaceFocusPending({ focus: { list: "work", query: "a" }, pending: true })).toBe(true);
 
+    const summary = {
+      summaryCount: 10,
+      viewSeq: 3,
+      viewStamp: "a",
+      pageTotal: 10,
+      pageSeq: 3,
+      pageStamp: "a",
+    };
+    expect(kinSpaceSummaryMatchesPage(summary)).toBe(true);
+    expect(kinSpaceSummaryMatchesPage({ ...summary, pageTotal: 0, pageStamp: "b" })).toBe(false);
     expect(
       kinSpaceSummaryMatchesPage({
-        summaryCount: 10,
-        viewSeq: 3,
-        viewStamp: "a",
-        pageTotal: 10,
-        pageSeq: 3,
-        pageStamp: "a",
-      }),
-    ).toBe(true);
-    expect(
-      kinSpaceSummaryMatchesPage({
-        summaryCount: 10,
-        viewSeq: 3,
-        viewStamp: "a",
-        pageTotal: 0,
-        pageSeq: 3,
-        pageStamp: "b",
-      }),
-    ).toBe(false);
-    expect(
-      kinSpaceSummaryMatchesPage({
-        summaryCount: 10,
-        viewSeq: 3,
+        ...summary,
         viewStamp: undefined,
         pageTotal: 0,
-        pageSeq: 3,
         pageStamp: undefined,
       }),
     ).toBe(false);

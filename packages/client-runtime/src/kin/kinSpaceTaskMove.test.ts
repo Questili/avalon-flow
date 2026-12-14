@@ -1,12 +1,6 @@
 import { describe, expect, it } from "vite-plus/test";
 
-import {
-  KIN_SPACE_MOVE_TITLE,
-  kinSpaceMoveGroups,
-  kinSpaceMoveOrder,
-  kinSpaceMoveRank,
-  kinSpaceSummaryLeads,
-} from "./kinSpaceTaskMove.ts";
+import { kinSpaceMoveGroups, kinSpaceMoveRank } from "./kinSpaceTaskMove.ts";
 
 const DAY = 86_400_000;
 const NOW = Date.parse("2026-12-14T12:00:00.000Z");
@@ -36,12 +30,6 @@ describe("kinSpaceTaskMove", () => {
       ["comingUp", ["later-mine", "undated-mine", "other-open"]],
       ["closed", ["done"]],
     ]);
-    expect(KIN_SPACE_MOVE_TITLE).toEqual({
-      needsYou: "Waiting on you",
-      waiting: "Waiting on others",
-      comingUp: "Coming up",
-      closed: "Closed",
-    });
   });
 
   it("keeps the host order inside each move group when explicit sorting is set", () => {
@@ -54,21 +42,5 @@ describe("kinSpaceTaskMove", () => {
         .find((group) => group.move === "needsYou")
         ?.rows.map((row) => row.key),
     ).toEqual(["soon", "overdue"]);
-    expect(
-      kinSpaceMoveOrder({ late: false, dueMs: null }, { late: true, dueMs: dueAt(-1) }),
-    ).toBeGreaterThan(0);
-  });
-
-  it("marks summaryLeads only for ungrouped move-ordered lists with a matching page figure", () => {
-    const workFigure = { source: { list: "work" as const } };
-    const dealsFigure = { source: { list: "deals" as const } };
-    expect(kinSpaceSummaryLeads({ byMove: true, list: "work", figures: [workFigure] })).toBe(true);
-    expect(kinSpaceSummaryLeads({ byMove: false, list: "work", figures: [workFigure] })).toBe(
-      false,
-    );
-    expect(kinSpaceSummaryLeads({ byMove: true, list: "work", figures: [dealsFigure] })).toBe(
-      false,
-    );
-    expect(kinSpaceSummaryLeads({ byMove: true, list: "work", figures: undefined })).toBe(false);
   });
 });

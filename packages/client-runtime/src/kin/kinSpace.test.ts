@@ -1,12 +1,19 @@
 import {
+  KIN_SPACE_HOME_SLOTS,
+  KIN_SPACE_SLOT_PART,
+  kinSpaceComposeHome,
   kinSpaceStarterEntries,
   type KinSpaceBody,
   type KinSpaceField,
+  type KinSpaceHomeKind,
+  type KinSpaceHomePart,
+  type KinSpaceSlot,
   type KinSpaceView,
 } from "@t3tools/contracts";
 import { mFallback } from "gt-i18n";
 import { describe, expect, it } from "vite-plus/test";
 
+import { KIN_MONEY_BLOCKS } from "./kinMoney.ts";
 import {
   kinProspectsHome,
   kinSpaceFullRecord,
@@ -204,9 +211,139 @@ describe("kinSpaceHome", () => {
     expect(shownAll.kind).toBe("tasks");
     expect(shownAll.page?.blocks.map((block) => block.id)).toEqual(["entries"]);
 
-    const customTitle = kinSpaceHome(tasksView({}, "Urgent tasks"), m);
+    const customView = tasksView({}, "Urgent tasks");
+    const customTitle = kinSpaceHome(customView, m);
     expect(customTitle.kind).toBe("tasks");
     expect(customTitle.page?.blocks.map((block) => block.id)).toEqual(["entries"]);
+    const composedCustom = kinSpaceHome(
+      { ...customView, body: kinSpaceComposeHome("tasks", customView.body) },
+      m,
+    );
+    expect(composedCustom.page?.blocks.map((block) => block.id)).toEqual(["entries", "task-queue"]);
+  });
+
+  it("orders composed Money parts to match KIN_MONEY_BLOCKS and keeps composed homes equivalent to rev0", () => {
+    const parts = KIN_SPACE_HOME_SLOTS.money.flatMap(({ part }) => (part === null ? [] : [part]));
+    expect([...new Set(parts)]).toEqual(KIN_MONEY_BLOCKS);
+
+    const starterBody = (
+      name: string,
+      kind: KinSpaceHomeKind,
+      overrides: Partial<KinSpaceBody> = {},
+    ): KinSpaceBody => {
+      const entries = kinSpaceStarterEntries(kind);
+      return {
+        name,
+        version: 1,
+        pages: [
+          { id: "home", blocks: [entries] },
+          {
+            id: "entry",
+            param: "key",
+            blocks: [
+              {
+                type: "record",
+                id: "details",
+                list: entries.source.list,
+                fields: entries.columns,
+              },
+            ],
+          },
+        ],
+        ...overrides,
+      };
+    };
+    const visibleParts = (blocks: ReadonlyArray<{ type: string; slot?: string }>) => {
+      const seen = new Set<KinSpaceHomePart>();
+      const out: Array<KinSpaceHomePart> = [];
+      for (const block of blocks) {
+        if (block.type !== "slot" || !block.slot) continue;
+        const part =
+          block.slot === "bankAlerts" || block.slot === "bankStatement"
+            ? "bank"
+            : KIN_SPACE_SLOT_PART[block.slot as keyof typeof KIN_SPACE_SLOT_PART];
+        if (!part || seen.has(part)) continue;
+        seen.add(part);
+        out.push(part);
+      }
+      return out;
+    };
+    const invoices = [{ list: "invoices" as const, fields: [], rows: [], more: 0 }];
+    const cases: ReadonlyArray<{
+      readonly space: KinSpaceHomeKind;
+      readonly name: string;
+      readonly overrides?: Partial<KinSpaceBody>;
+      readonly lists?: KinSpaceView["lists"];
+      readonly ownerLevel?: boolean;
+    }> = [
+      { space: "tasks", name: "Tasks" },
+      { space: "tasks", name: "Tasks", overrides: { hiddenParts: [] } },
+      { space: "tasks", name: "Tasks", overrides: { hiddenParts: ["tasks", "entries"] } },
+      { space: "money", name: "Money", lists: invoices },
+      { space: "money", name: "Money", ownerLevel: false, lists: invoices },
+      {
+        space: "money",
+        name: "Money",
+        overrides: { hiddenParts: ["bank", "owed", "entries"] },
+        lists: invoices,
+      },
+    ];
+    for (const c of cases) {
+      const rev0Body = starterBody(c.name, c.space, c.overrides);
+      const baseView: KinSpaceView = {
+        ...tasksView(),
+        space: c.space,
+        body: rev0Body,
+        ownerLevel: c.ownerLevel ?? true,
+        lists: c.lists ?? [],
+      };
+      const rev0 = kinSpaceHome(baseView, m);
+      const composed = kinSpaceHome(
+        { ...baseView, body: kinSpaceComposeHome(c.space, rev0Body) },
+        m,
+      );
+      expect(rev0.kind).toBe(c.space);
+      expect(composed.kind).toBeNull();
+      expect(composed.work).toBeNull();
+      expect(composed.money).toEqual([]);
+      expect(visibleParts(composed.page?.blocks ?? [])).toEqual(
+        c.space === "money" ? rev0.money : rev0.work ? [rev0.work] : [],
+      );
+      expect((composed.page?.blocks ?? []).some((b) => b.id === "entries")).toBe(
+        (rev0.page?.blocks ?? []).some((b) => b.id === "entries"),
+      );
+      expect(rev0.tabs).toEqual([{ id: "home", title: c.name }]);
+      expect(composed.tabs).toEqual([{ id: "home", title: c.name }]);
+    }
+
+    const moneyBody = starterBody("Money", "money");
+    const composedMoney = kinSpaceComposeHome("money", moneyBody);
+    const composedNonOwner = kinSpaceHome(
+      { ...tasksView(), space: "money", body: composedMoney, ownerLevel: false, lists: [] },
+      m,
+    );
+    expect(
+      (composedNonOwner.page?.blocks ?? [])
+        .filter((b): b is KinSpaceSlot => b.type === "slot")
+        .map((b) => b.slot),
+    ).toEqual(["moneyActions", "moneyLedgers", "moneyOwed", "moneyLook", "moneyFolds"]);
+    expect(composedNonOwner.choices.map((c) => c.id)).toEqual([
+      "block:money-actions",
+      "block:money-ledgers",
+      "block:money-owed",
+      "block:money-look",
+      "block:money-folds",
+    ]);
+    const archivedTeam = { rev: 1, edit: true, archived: true as const };
+    expect(
+      kinSpaceHome({ ...tasksView(), space: "money", body: composedMoney, team: archivedTeam }, m)
+        .choices,
+    ).toEqual([]);
+
+    expect(kinSpaceComposeHome("prospects", body)).toBe(body);
+    const prospects = kinSpaceHome({ ...tasksView(), space: "prospects", body }, m);
+    expect(prospects.kind).toBeNull();
+    expect(prospects.page?.blocks.map((b) => b.id)).toEqual(["pipeline"]);
   });
 });
 
