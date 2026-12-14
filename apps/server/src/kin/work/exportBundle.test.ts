@@ -1301,6 +1301,13 @@ ${body}`;
             ${JSON.stringify([{ field, from: "open", to }])})`;
       yield* change(90, "state", "done");
       yield* change(91, "notes", "login ghp_INVENTED" + "X".repeat(28));
+      // A doc's changes stay out of the entry history: docs/history/ has its own gated reads.
+      const [doc] = yield* sql<{ id: string }>`SELECT record_id AS id FROM kin_records
+        WHERE org_id = ${from} AND key = 'D-1'`;
+      yield* sql`INSERT INTO kin_record_changes (org_id, record_id, rev, at, actor_kind, actor_id, via,
+          kind, fields_json)
+        VALUES (${from}, ${doc!.id}, 92, ${NOW}, 'person', ${coOwner}, 'owner', 'updated',
+          ${JSON.stringify([{ field: "title", from: "Brand guide", to: "Renamed guide" }])})`;
       const bytes = yield* download(coOwner);
       // Import doesn't make people's places again, so compare without them.
       yield* sql`UPDATE kin_records SET fields_json = ${project!.fields}
@@ -1342,6 +1349,7 @@ ${body}`;
         `${task!.key} updated by Meera (owner)`,
       );
       assert.include(zip.get("entry-history.txt")!.toString(), "state: open → done");
+      assert.notInclude(zip.get("entry-history.txt")!.toString(), "Renamed guide");
       assert.strictEqual(
         zip.get("docs/history/D-1 v1 Brand guide.md")!.toString().split("\n").at(-2),
         "Old words.",

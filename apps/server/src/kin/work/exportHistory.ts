@@ -115,7 +115,11 @@ export const numberSeriesFor = (orgId: KinOrgId) =>
     }),
   );
 
-/** Every change to every entry, oldest first: who, when, through what, and each field's before and after. */
+/**
+ * Every change to every entry, oldest first: who, when, through what, and each field's before and
+ * after. Docs stay out: some are private to one person, and docs/history/ goes through History's
+ * own reads.
+ */
 export const entryHistoryFor = (orgId: KinOrgId) =>
   paged(
     0,
@@ -134,7 +138,7 @@ export const entryHistoryFor = (orgId: KinOrgId) =>
             c.via, c.kind, c.fields_json AS "fieldsJson"
           FROM kin_record_changes c
           JOIN kin_records r ON r.org_id = c.org_id AND r.record_id = c.record_id
-          WHERE c.org_id = ${orgId} AND c.seq > ${after}
+          WHERE c.org_id = ${orgId} AND r.register_id <> 'docs' AND c.seq > ${after}
           ORDER BY c.seq LIMIT ${PAGE}`;
       }),
     (row) => row.seq,
