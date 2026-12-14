@@ -356,7 +356,7 @@ const current = Effect.fn("KinSpaces.current")(function* (
     stored,
     effective,
     teamRev: team?.rev ?? 0,
-    archived: team?.archived === true,
+    archived: team?.archived === true || stored?.archived === true,
     custom: team?.custom ?? [],
     from: stored?.body == null ? ("starter" as const) : ("mine" as const),
     bodyHash: effective?.body == null ? presetHash(space, body) : effective.hash,
@@ -1284,7 +1284,7 @@ export const shape = Effect.fn("KinSpaces.shape")(function* (
     (input.editor !== undefined ||
       input.field !== undefined ||
       input.create ||
-      input.archive !== undefined) &&
+      (input.archive !== undefined && !space.startsWith("mine-"))) &&
     !team
   )
     return yield* notHere;
@@ -1303,6 +1303,7 @@ export const shape = Effect.fn("KinSpaces.shape")(function* (
     caller.operations.via === "rpc" &&
     caller.operations.actor.personId === personId &&
     (yield* CodingAgentCall) === undefined;
+  if (input.archive !== undefined && !screenPerson) return yield* notHere;
   if (input.processAction) {
     if (
       !screenPerson ||
@@ -1412,12 +1413,12 @@ export const shape = Effect.fn("KinSpaces.shape")(function* (
         return refused(now.rev, [
           { code: "stale", message: "The layout changed. Read it before rebuilding." },
         ]);
-      if (team && input.rev !== now.rev)
+      if ((team || input.archive !== undefined) && input.rev !== now.rev)
         return refused(now.rev, [
-          { code: "stale", message: "The team layout changed. Check it before trying again." },
+          { code: "stale", message: "The layout changed. Check it before trying again." },
         ]);
       if (input.create || input.archive !== undefined) {
-        if (!team || !(yield* ownerLevel(orgId, personId))) return yield* notHere;
+        if (team && !(yield* ownerLevel(orgId, personId))) return yield* notHere;
         if (
           input.editor ||
           input.field ||
@@ -1430,7 +1431,7 @@ export const shape = Effect.fn("KinSpaces.shape")(function* (
           return yield* invalid("Save this change separately.");
         const added = input.create;
         const target = added?.id ?? space;
-        if (!/^team-[a-z0-9]{16,32}$/.test(target)) return yield* notHere;
+        if (team && !/^team-[a-z0-9]{16,32}$/.test(target)) return yield* notHere;
         const at = yield* Clock.currentTimeMillis;
         if (added) {
           if (!Object.hasOwn(KIN_SPACE_PRESETS, space)) return yield* notHere;
@@ -1467,17 +1468,22 @@ export const shape = Effect.fn("KinSpaces.shape")(function* (
               },
         );
         const rev = added ? 1 : now.rev + 1;
-        const receipt = added
-          ? "Team space created"
-          : input.archive
-            ? "Team space archived"
-            : "Team space restored";
+        const receipt = !team
+          ? input.archive
+            ? "Space archived"
+            : "Space restored"
+          : added
+            ? "Team space created"
+            : input.archive
+              ? "Team space archived"
+              : "Team space restored";
         yield* sql`INSERT INTO kin_space_shapes
           (org_id,space_id,person_id,rev,body_json,undo_to,set_by,via,set_at,why)
-          VALUES (${orgId},${target},${TEAM},${rev},${json},${added ? 0 : now.rev},${"person:" + personId},${caller.operations.via},${at},${receipt})`;
+          VALUES (${orgId},${target},${audience},${rev},${json},${added ? 0 : now.rev},${"person:" + personId},${caller.operations.via},${at},${receipt})`;
         if (input.archive)
           yield* sql`UPDATE kin_space_processes SET status='paused',rev=rev+1,next_at=NULL,changed_at=${at}
-          WHERE org_id=${orgId} AND space_id=${target} AND status='active'`;
+          WHERE org_id=${orgId} AND space_id=${target} AND status='active'
+          ${team ? sql`` : sql`AND person_id=${personId}`}`;
         yield* refresh.touch(orgId, "shell");
         return { ok: true as const, rev, receipt };
       }
@@ -1752,6 +1758,8 @@ export const shape = Effect.fn("KinSpaces.shape")(function* (
             message: "Only an owner can show or hide the bank, recent money and partners here.",
           });
       }
+      if (space.startsWith("mine-") && parsedOf(next.json).archived)
+        return yield* invalid("Use Archive space to pause its workflows.");
       if (team && space.startsWith("team-") && (next.body === null || parsedOf(next.json).archived))
         return yield* invalid("Only an owner can archive a team space.");
       if (team && (input.undo || input.restore !== undefined)) {
@@ -2410,6 +2418,7 @@ export const viewWithMeta = Effect.fn("KinSpaces.viewWithMeta")(function* (
     view: {
       space: input.space,
       ...(processes.length ? { processes } : {}),
+      ...(input.space.startsWith("mine-") ? { privateArchived: now$.archived } : {}),
       ...((!forOutline || authoring?.team) &&
       (Object.hasOwn(KIN_SPACE_PRESETS, input.space) || now$.teamRev > 0)
         ? {
@@ -2760,7 +2769,7 @@ const listedSpaces = Effect.fn("KinSpaces.listedSpaces")(function* (
     if (id === "money" && !(yield* homeOpenTo(orgId, viewer, "money"))) continue;
     if (id === "clients" && !clientsReach) continue;
     const found = yield* current(orgId, id, person.personId).pipe(Effect.option);
-    if (Option.isNone(found)) continue;
+    if (Option.isNone(found) || (options.all && found.value.archived)) continue;
     const teamCopy = id.startsWith("team-") && found.value.teamRev > 0;
     if (teamCopy) {
       if (!(yield* homeOpenTo(orgId, viewer, id))) continue;
@@ -2771,7 +2780,6 @@ const listedSpaces = Effect.fn("KinSpaces.listedSpaces")(function* (
       } else if (lists.includes("invoices") && !(yield* workFields(orgId, viewer, "invoices")))
         continue;
       if (lists.includes("projects") && !(yield* workFields(orgId, viewer, "projects"))) continue;
-      if (options.all && found.value.archived) continue;
     }
     // Prospects, changed or not, follows the copies' rule rather than staying an empty shell.
     if (teamCopy || id === "prospects") {

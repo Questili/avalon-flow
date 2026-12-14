@@ -1,3 +1,4 @@
+import { spaceManagementLabel } from "@t3tools/client-runtime/kin/react/kinTeamLayout";
 import { kinSpacePageRecord } from "@t3tools/client-runtime/kin/kinSpaceRecordActions";
 import {
   kinComposedIntent,
@@ -838,6 +839,7 @@ function SpaceLayoutMenu(props: {
       .catch(() => toastKinDone("", m(KIN_SPACE_COPY.drawFailed)))
       .finally(() => setSaving(false));
   };
+  const manageLabel = spaceManagementLabel(view);
   const label = m(view.from === "mine" ? KIN_SPACE_COPY.yours : KIN_SPACE_COPY.starter);
   return (
     <>
@@ -864,25 +866,26 @@ function SpaceLayoutMenu(props: {
               <MenuSeparator />
             </MenuGroup>
           )}
-          <MenuItem disabled={saving || view.rev === 0} onClick={() => shape({ undo: true })}>
+          <MenuItem
+            disabled={saving || view.privateArchived || view.rev === 0}
+            onClick={() => shape({ undo: true })}
+          >
             {m(KIN_SPACE_COPY.undoLayout)}
           </MenuItem>
           <MenuItem
-            disabled={saving || view.from === "starter"}
+            disabled={saving || view.privateArchived || view.from === "starter"}
             onClick={() => shape({ restore: 0 })}
           >
             {m(view.space.startsWith("mine-") ? KIN_SPACE_COPY.clearLayout : KIN_SPACE_COPY.reset)}
           </MenuItem>
-          {view.team?.edit && (
-            <MenuItem onClick={() => setTeam(true)}>{m(KIN_SPACE_COPY.teamLayout)}</MenuItem>
-          )}
+          {manageLabel && <MenuItem onClick={() => setTeam(true)}>{m(manageLabel)}</MenuItem>}
           <MenuSeparator />
           <p className="max-w-64 px-2 py-1.5 text-xs text-muted-foreground">
             {m(KIN_SPACE_COPY.askAgent)}
           </p>
         </MenuPopup>
       </Menu>
-      {team && view.team?.edit && (
+      {team && manageLabel && (
         <TeamLayout target={props.target} view={view} send={send} close={() => setTeam(false)} />
       )}
     </>

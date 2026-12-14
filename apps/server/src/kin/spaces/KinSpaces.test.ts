@@ -515,6 +515,27 @@ describe("the access review's probes", () => {
     }).pipe(Effect.provide(layer)),
   );
 
+  it.effect("a private Space belongs to its holder, not even the company owner", () =>
+    Effect.gen(function* () {
+      yield* seed;
+      const sql = yield* SqlClient.SqlClient;
+      const space = "mine-inventedprivate01";
+      yield* sql`INSERT INTO kin_space_shapes (org_id, space_id, person_id, rev, body_json, set_by, via, set_at)
+        VALUES (${orgId}, ${space}, 'dev', 1, '{"version":1,"name":"Rota","pages":[{"id":"home","blocks":[]}]}', 'person:dev','rpc',1)`;
+      for (const archive of [true, false]) {
+        const change = { orgId, space, archive, rev: archive ? 1 : 2 };
+        for (const other of ["rhea", "meera", "zoya"]) {
+          assert.strictEqual(yield* reason(KinSpaces.shape(caller(other), change)), "not_found");
+        }
+        assert.isTrue((yield* KinSpaces.shape(caller("dev"), change)).ok);
+        assert.strictEqual(
+          (yield* KinSpaces.view(who("dev"), { orgId, space })).privateArchived,
+          archive,
+        );
+      }
+    }).pipe(Effect.provide(layer)),
+  );
+
   it.effect(
     "a team bar never shares a private space or names lists or spaces the viewer cannot see",
     () =>
