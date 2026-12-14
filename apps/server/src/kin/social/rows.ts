@@ -153,6 +153,15 @@ export type PostRow = {
   readonly updatedAt: number;
 };
 
+// A missing handover reply isn't a refusal. Older failed Undos even left a scheduled
+// row with no handle. Pending rows keep a reason only while a check is unresolved.
+export const outcomeUnknown = (post: PostRow) =>
+  (post.state === "scheduled" && (post.servicePostId === null || post.reason !== null)) ||
+  (post.state === "undoing" && post.reason !== null) ||
+  ((post.state === "scheduling" || post.state === "failed") &&
+    post.attemptAt !== null &&
+    post.servicePostId === null);
+
 export const OWN_LABEL = "Our own";
 
 const groupColumns = (sql: SqlClient.SqlClient) => sql`g.org_id AS "orgId", g.group_id AS "groupId",
@@ -292,8 +301,12 @@ export const LATE_MS = 15 * 60_000;
 export const duePosts = Effect.fn("KinSocialRows.due")(function* (now: number) {
   const sql = yield* SqlClient.SqlClient;
   return yield* sql<PostRow>`SELECT ${postColumns(sql)} FROM kin_social_posts
-    WHERE kind = 'post' AND (state IN ('scheduling', 'undoing')
-      OR (state = 'scheduled' AND at_ms + ${READ_AFTER_MS} <= ${now}
+    WHERE kind = 'post' AND ((state = 'scheduling'
+          AND (reason IS NULL OR polled_at IS NULL OR polled_at + ${REREAD_MS} <= ${now}))
+      OR ((state = 'undoing' OR (state = 'scheduled' AND (service_post_id IS NULL OR reason IS NOT NULL)))
+          AND (polled_at IS NULL OR (polled_at + ${REREAD_MS} <= ${now}
+              AND MAX(at_ms, COALESCE(confirmed_at, 0)) > ${now - GIVE_UP_READING_MS})))
+      OR (state = 'scheduled' AND service_post_id IS NOT NULL AND reason IS NULL AND at_ms + ${READ_AFTER_MS} <= ${now}
         AND MAX(at_ms, COALESCE(confirmed_at, 0)) > ${now - GIVE_UP_READING_MS}
         AND (polled_at IS NULL OR polled_at + ${REREAD_MS} <= ${now})))
     ORDER BY at_ms, org_id, post_id LIMIT 100`;

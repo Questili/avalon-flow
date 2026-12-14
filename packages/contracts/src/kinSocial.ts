@@ -170,6 +170,8 @@ export const KinSocialCardPost = Schema.Struct({
   /** "Mon 18 Nov · 7:00 pm", in the owner's zone. */
   when: Text(80),
   state: KinSocialPostState,
+  /** Delivery is unconfirmed. Keep the action state for older clients and for recovery. */
+  outcomeUnknown: Schema.optional(Schema.Literal(true)),
   /** The live post, once it is out. */
   url: Schema.NullOr(Text(2000)),
   /** Why it failed, or why Undo or Retry isn't offered, in plain words. */

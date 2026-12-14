@@ -30,6 +30,7 @@ import {
 import * as Option from "effect/Option";
 import { AsyncResult } from "effect/reactivity";
 import * as Schema from "effect/Schema";
+import { mFallback, msg, type M } from "gt-i18n";
 
 import { squashAtomCommandFailure, type AtomCommandResult } from "../state/runtime.ts";
 import { kinFailureText } from "./kinAnswers.ts";
@@ -334,7 +335,10 @@ export const kinSocialWeekEyebrow = (group: KinSocialWeekGroup, shell?: KinShell
     : `${group.label} · ${kinSectionNamed(shell, "client")}`;
 
 /** The week's posts for one group, in the owner's zone, with only the taps that still work. */
-export function kinSocialWeekView(widget: KinWidget): KinSocialWeekView | null {
+export function kinSocialWeekView(
+  widget: KinWidget,
+  resolve: M = mFallback,
+): KinSocialWeekView | null {
   if (widget.type !== KIN_SOCIAL_WEEK_CARD) return null;
   const decoded = decodeWeek(widget.state);
   if (Option.isNone(decoded)) return null;
@@ -342,7 +346,12 @@ export function kinSocialWeekView(widget: KinWidget): KinSocialWeekView | null {
   const closed = widget.closedAt !== null || card.replaced;
   const confirmed = card.confirmedAt !== null;
   const posts = card.posts.map((post): KinSocialPostView => {
-    const words = STATE_WORDS[post.state];
+    const words = post.outcomeUnknown
+      ? {
+          label: resolve(msg({ context: "social post delivery status" })`Unknown`),
+          tone: "error" as const,
+        }
+      : STATE_WORDS[post.state];
     const actions: Array<"remove" | "retry"> = [];
     if (!closed && !confirmed && post.state === "proposed") actions.push("remove");
     if (post.state === "failed") actions.push("retry");
@@ -363,18 +372,29 @@ export function kinSocialWeekView(widget: KinWidget): KinSocialWeekView | null {
     };
   });
   const left = card.posts.filter((post) => post.state === "proposed").length;
-  const count = (state: KinSocialCardPost["state"]) =>
-    card.posts.filter((post) => post.state === state).length;
+  const counts = new Map<KinSocialCardPost["state"] | "unknown", number>();
+  for (const post of card.posts) {
+    const state = post.outcomeUnknown ? "unknown" : post.state;
+    counts.set(state, (counts.get(state) ?? 0) + 1);
+  }
+  const summary = (
+    state: KinSocialCardPost["state"] | "unknown",
+    label: (count: number) => string,
+  ) => {
+    const count = counts.get(state);
+    return count === undefined ? null : label(count);
+  };
   const status = card.replaced
     ? "A newer card for these posts replaced this one."
     : confirmed
       ? [
-          count("scheduled") + count("scheduling") > 0
-            ? `${count("scheduled") + count("scheduling")} scheduled`
-            : null,
-          count("posted") > 0 ? `${count("posted")} posted` : null,
-          count("failed") > 0 ? `${count("failed")} failed` : null,
-          count("cancelled") > 0 ? `${count("cancelled")} cancelled` : null,
+          summary("scheduling", (count) => resolve(msg`${{ count }} scheduling`)),
+          summary("scheduled", (count) => resolve(msg`${{ count }} scheduled`)),
+          summary("undoing", (count) => resolve(msg`${{ count }} cancelling`)),
+          summary("unknown", (count) => resolve(msg`${{ count }} unknown`)),
+          summary("posted", (count) => resolve(msg`${{ count }} posted`)),
+          summary("failed", (count) => resolve(msg`${{ count }} failed`)),
+          summary("cancelled", (count) => resolve(msg`${{ count }} cancelled`)),
         ]
           .filter((part) => part !== null)
           .join(" · ") || "Confirmed."

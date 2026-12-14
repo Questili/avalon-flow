@@ -16238,5 +16238,12 @@
   "2c70f2f6a387a3c7": ["Pin ", ["title"], " to bottom bar"],
   "b3b87fb870e58948": "Unpin",
   "107ff5d9c23c6c12": "Pin",
-  "c482c77e0c64f704": "Clear this layout"
+  "c482c77e0c64f704": "Clear this layout",
+  "98d7f9fb420b8b7d": "Desconhecido",
+  "d4be56266336421b": ["Agendamento em andamento: ", ["count"]],
+  "badf81f14bf36a19": ["Agendados: ", ["count"]],
+  "a3a9d3085808c137": ["Cancelamento em andamento: ", ["count"]],
+  "c606e263508ab454": ["Status desconhecido: ", ["count"]],
+  "86a02bf3e403df3a": ["Publicados: ", ["count"]],
+  "c66eb3a946604005": ["Cancelados: ", ["count"]]
 }

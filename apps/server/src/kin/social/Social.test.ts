@@ -632,6 +632,7 @@ it.effect(
         assert.equal(card!.card.posts.find((post) => post.postId === ids[1])?.state, "posted");
         assert.lengthOf(fake.load().posts, 4);
 
+        const beforeRecovery = fake.load().calls.filter((call) => call === "POST /posts").length;
         // The client's post: Kin restarted after handing it over but before saving the answer,
         // and was off at its time. It can't tell if it went, says so, and Retry finds it.
         let [, client] = yield* weekCard;
@@ -640,12 +641,17 @@ it.effect(
         yield* social.runDue;
         [, client] = yield* weekCard;
         assert.equal(client!.card.posts[0]?.state, "failed");
-        assert.match(client!.card.posts[0]?.reason ?? "", /can't tell/);
+        assert.isTrue(client!.card.posts[0]?.outcomeUnknown);
+        assert.match(client!.card.posts[0]?.reason ?? "", /can't tell.*without sending it again/);
         yield* tap(client!, "retry", client!.card.posts[0]!.postId);
         yield* social.runDue;
         yield* social.runDue;
         [, client] = yield* weekCard;
         assert.equal(client!.card.posts[0]?.state, "posted");
+        assert.lengthOf(
+          fake.load().calls.filter((call) => call === "POST /posts"),
+          beforeRecovery,
+        );
         assert.lengthOf(fake.load().posts, 4);
 
         // Lost again, and the account moved out of the client's profile: refused, and the card
@@ -672,6 +678,175 @@ it.effect(
     );
   },
 );
+
+it.effect("a refused handover can be retried by the owner without reposting an unknown one", () => {
+  const { fake, run, beforeFetch } = harness();
+  return run(
+    Effect.gen(function* () {
+      yield* setUp;
+      const social = yield* KinSocial;
+      yield* connectGroup(fake, { kind: "own" }, OWN);
+      yield* social.draft(scope, {
+        group: "our own",
+        account: "linkedin",
+        caption: "Rate-limited handover",
+        at: iso(NOW + DAY),
+      });
+      yield* social.week(scope, { group: "our own" });
+      const first = (yield* weekCard)[0]!;
+      beforeFetch.run = async (request, next) =>
+        request.method === "POST" && new URL(request.url).pathname.endsWith("/posts")
+          ? new Response(null, { status: 429 })
+          : next(request);
+      yield* tap(first, "confirm", first.card.digest);
+      yield* social.runDue;
+      const [refused] = yield* postsOfCard(orgId, first.widgetId);
+      assert.strictEqual(refused?.state, "failed");
+      assert.match(refused?.reason ?? "", /too often/);
+      assert.isNull(refused?.attemptAt);
+      assert.isEmpty(fake.load().posts);
+      beforeFetch.run = undefined;
+      yield* at(NOW + 60_000);
+      yield* social.runDue;
+      assert.isEmpty(fake.load().posts);
+      yield* tap((yield* weekCard)[0]!, "retry", first.card.posts[0]!.postId);
+      yield* social.runDue;
+      assert.strictEqual((yield* weekCard)[0]!.card.posts[0]!.state, "scheduled");
+      assert.lengthOf(
+        fake.load().calls.filter((call) => call === "POST /posts"),
+        1,
+      );
+      assert.lengthOf(fake.load().posts, 1);
+      // A saved id is not proof of publication if the status read fails.
+      beforeFetch.run = async (request, next) =>
+        request.method === "GET" && new URL(request.url).pathname.includes("/posts/")
+          ? new Response(null, { status: 503 })
+          : next(request);
+      yield* at(NOW + DAY + 5 * 60_000);
+      yield* social.runDue;
+      assert.isTrue((yield* weekCard)[0]!.card.posts[0]?.outcomeUnknown);
+      beforeFetch.run = undefined;
+      yield* at(NOW + DAY + 20 * 60_000);
+      yield* social.runDue;
+      const settled = (yield* weekCard)[0]!.card.posts[0]!;
+      assert.equal(settled.state, "posted");
+      assert.isUndefined(settled.outcomeUnknown);
+      assert.lengthOf(fake.load().posts, 1);
+    }),
+  );
+});
+
+it.effect.each([
+  "expired key",
+  "denied cancel",
+  "denied cancel with saved id",
+  "published before reconnect",
+  "ambiguous match",
+  "older card",
+] as const)("reconciles an unconfirmed Undo without resending: %s", (problem) => {
+  const { fake, run, beforeFetch } = harness();
+  return run(
+    Effect.gen(function* () {
+      yield* setUp;
+      const social = yield* KinSocial;
+      const group = yield* connectGroup(fake, { kind: "own" }, OWN);
+      const groupId = group.view.groups[0]!.groupId;
+      yield* social.draft(scope, {
+        group: "our own",
+        account: "linkedin",
+        caption: "Invented campaign",
+        at: iso(NOW + DAY),
+      });
+      yield* social.week(scope, { group: "our own" });
+      const first = (yield* weekCard)[0]!;
+      const postId = first.card.posts[0]!.postId;
+      const held = () => postsOfCard(orgId, first.widgetId).pipe(Effect.map((rows) => rows[0]!));
+      beforeFetch.run = async (request, next) => {
+        if (!new URL(request.url).pathname.endsWith("/posts")) return next(request);
+        // Confirm also wakes the background pass. Keep the service unreachable until Undo.
+        if (request.method === "GET") return new Response(null, { status: 503 });
+        const response = await next(request);
+        if (request.method === "POST") {
+          assert.ok(response.ok);
+          throw new Error("Lost the reply after acceptance");
+        }
+        return response;
+      };
+      const savedId = problem === "denied cancel with saved id";
+      if (savedId) beforeFetch.run = undefined;
+      yield* tap(first, "confirm", first.card.digest);
+      yield* social.runDue;
+      if (!savedId) {
+        assert.isNull((yield* held()).servicePostId);
+        assert.isTrue((yield* weekCard)[0]!.card.posts[0]?.outcomeUnknown);
+      }
+      const remote = fake.load().posts[0]!;
+      assert.isDefined(remote);
+      const creates = () => fake.load().calls.filter((call) => call === "POST /posts").length;
+      assert.strictEqual(creates(), 1);
+      const legacy = problem === "older card";
+      const alreadyPublished = problem === "published before reconnect" || legacy;
+      if (problem === "expired key" || alreadyPublished) fake.expireKey(group.made.key);
+      beforeFetch.run = async (request, next) => {
+        if (problem === "ambiguous match" && new URL(request.url).pathname.endsWith("/posts")) {
+          const { posts } = (await (await next(request)).json()) as { posts: unknown[] };
+          return Response.json({ posts: [...posts, ...posts] });
+        }
+        return request.method === "DELETE" ? new Response(null, { status: 403 }) : next(request);
+      };
+      if (legacy) {
+        // Older failed Undos left a scheduled row with no id, and metadata only at the service.
+        const sql = yield* SqlClient.SqlClient;
+        Object.assign(remote, { externalId: undefined });
+        yield* sql`UPDATE kin_social_posts SET state = 'scheduled', polled_at = NULL
+                 WHERE org_id = ${orgId} AND post_id = ${postId}`;
+      } else {
+        yield* tap((yield* weekCard)[0]!, "undo", postId);
+      }
+      yield* social.runDue;
+      const pending = yield* held();
+      assert.strictEqual(
+        pending.servicePostId,
+        problem === "denied cancel" || savedId ? remote.id : null,
+      );
+      const displayed = (yield* weekCard)[0]!.card.posts[0]!;
+      assert.isTrue(displayed.outcomeUnknown);
+      assert.strictEqual(displayed.state, legacy ? "scheduling" : "undoing");
+      assert.match(displayed.reason ?? "", /not confirmed/);
+      assert.strictEqual(creates(), 1);
+
+      beforeFetch.run = undefined;
+      const read = (yield* social.read(scope, { group: "our own" })) as {
+        calendar: ReadonlyArray<{ state: string }>;
+      };
+      assert.strictEqual(read.calendar[0]?.state, "unknown");
+      if (alreadyPublished) yield* at(NOW + DAY + 30 * 60_000);
+      fake.expireKey(group.made.key, false);
+      const check = yield* social.check(asOwner, {
+        orgId,
+        kind: "own",
+        groupId,
+        key: Redacted.make(group.made.key),
+      });
+      yield* social.connect(asOwner, { orgId, checkId: check.checkId });
+      yield* social.runDue;
+      yield* at(NOW + DAY + 30 * 60_000);
+      yield* social.runDue;
+      const after = (yield* weekCard)[0]!.card.posts[0]!;
+      assert.isUndefined(after.outcomeUnknown);
+      assert.strictEqual((yield* held()).servicePostId, remote.id);
+      assert.strictEqual(creates(), 1);
+      if (alreadyPublished) {
+        assert.strictEqual(after.state, "posted");
+        assert.strictEqual(after.url, fake.load().posts[0]?.url);
+        assert.isFalse(fake.load().calls.some((call) => call.startsWith("DELETE ")));
+      } else {
+        assert.strictEqual(after.state, "cancelled");
+        assert.isEmpty(fake.load().posts);
+      }
+    }),
+  );
+});
 
 it.effect(
   "a teammate's personal turn saves a draft but only the owner's Confirm hands it over",
@@ -2183,8 +2358,9 @@ it.effect("a post the service kept failing past its time says only what is known
       assert.equal(card!.card.posts[0]?.state, "failed");
       assert.equal(
         card!.card.posts[0]?.reason,
-        "Zernio hadn't taken it by 15 minutes past its time, and an earlier try may have reached it, so Avalon Flow can't tell if it posted it there. Retry posts it now, never twice.",
+        "Avalon Flow hadn't tried to send it by 15 minutes past its time, so it wasn't sent. Retry posts it now.",
       );
+      assert.notInclude(fake.load().calls, "POST /posts");
       assert.lengthOf(fake.load().posts, 0);
     }),
   );

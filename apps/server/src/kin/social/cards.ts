@@ -48,6 +48,7 @@ import {
   accountsOf,
   digestOf,
   mediaOf,
+  outcomeUnknown,
   ownerLevelGroup,
   postById,
   postsOfCard,
@@ -128,10 +129,11 @@ const cardPost = (
       ? undefined
       : accountsOf(group).find((one) => one.accountId === post.accountId);
   if (account === undefined) return undefined;
+  const delivery =
+    post.state === "scheduled" && post.servicePostId === null ? "scheduling" : post.state;
   const state =
-    post.state === "draft" || post.state === "discarded" || post.state === "ready"
-      ? "removed"
-      : post.state;
+    delivery === "draft" || delivery === "discarded" || delivery === "ready" ? "removed" : delivery;
+  const unknown = outcomeUnknown(post);
   const undoable =
     (state === "scheduled" || state === "scheduling") && post.atMs - UNDO_CLOSES_MS > now;
   return {
@@ -142,10 +144,11 @@ const cardPost = (
     at: iso(post.atMs),
     when: whenLabel(post.atMs, clock),
     state,
+    ...(unknown ? { outcomeUnknown: true } : {}),
     url: post.url,
     reason:
       post.reason ??
-      ((state === "scheduled" || state === "scheduling") && !undoable
+      ((state === "scheduled" || state === "scheduling") && !undoable && !unknown
         ? "It goes out in a few minutes; Undo has closed."
         : null),
     undoUntil: undoable ? iso(post.atMs - UNDO_CLOSES_MS) : null,
@@ -562,7 +565,7 @@ export const applyWeekTap = Effect.fn("KinSocialCards.applyWeek")(function* (
         "social.undo",
         [row],
         sql`UPDATE kin_social_posts
-          SET state = 'undoing', updated_at = ${now}
+          SET state = 'undoing', reason = NULL, polled_at = NULL, updated_at = ${now}
           WHERE org_id = ${orgId} AND post_id = ${row.postId}`,
       );
       break;

@@ -93,11 +93,21 @@ describe("kinSocialWeekView", () => {
       widget({
         confirmedAt: "2026-11-16T09:00:00.000Z",
         digest: null,
-        posts: [post("a", "scheduled", "2026-11-18T13:25:00.000Z"), post("b", "failed")],
+        posts: [
+          post("a", "scheduled", "2026-11-18T13:25:00.000Z"),
+          post("b", "failed"),
+          post("c", "scheduling"),
+          post("d", "undoing"),
+          { ...post("e", "undoing"), outcomeUnknown: true },
+          { ...post("f", "failed"), outcomeUnknown: true },
+        ],
       }),
     )!;
     expect(view.confirm).toBeNull();
-    expect(view.status).toBe("1 scheduled · 1 failed");
+    expect(view.status).toBe("1 scheduling · 1 scheduled · 1 cancelling · 2 unknown · 1 failed");
+    expect(view.posts.slice(-2).map((one) => one.state)).toEqual(["Unknown", "Unknown"]);
+    expect(view.posts.at(-2)?.actions).toEqual([]);
+    expect(view.posts.at(-1)?.actions).toEqual(["retry"]);
     const [scheduled, failed] = view.posts;
     expect(kinSocialPostActions(scheduled!, Date.parse("2026-11-18T13:20:00.000Z"))).toEqual([
       "undo",

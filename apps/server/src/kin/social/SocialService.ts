@@ -74,6 +74,7 @@ import {
   mediaOf,
   mediaProblem,
   newId,
+  outcomeUnknown,
   OWN_LABEL,
   ownerLevelClients,
   ownerLevelGroup,
@@ -435,6 +436,18 @@ const make = Effect.fn("KinSocial.make")(function* (provider: SocialProvider) {
     } satisfies KinSocialCheck;
   });
 
+  const recheckPending = Effect.fn("KinSocial.recheckPending")(function* (
+    orgId: KinOrgId,
+    groupId: string,
+  ) {
+    yield* sql`UPDATE kin_social_posts SET polled_at = NULL
+      WHERE org_id = ${orgId} AND group_id = ${groupId} AND (state = 'undoing'
+        OR (state = 'scheduling' AND attempt_at IS NOT NULL)
+        OR (state = 'scheduled' AND (service_post_id IS NULL OR reason IS NOT NULL)))`.pipe(
+      Effect.mapError(() => unavailable("Avalon Flow couldn't recheck pending posts.")),
+    );
+  });
+
   const connect = Effect.fn("KinSocial.connect")(function* (
     people: ReadonlyArray<PersonIdentity>,
     input: KinSocialConnectInput,
@@ -489,7 +502,10 @@ const make = Effect.fn("KinSocial.make")(function* (provider: SocialProvider) {
         `${taken.profileId === one.profileId ? "That profile" : one.label} is already connected as ${taken.label}. One profile is one group.`,
       );
     }
-    if (!fresh) yield* secrets.setSocialKey(groupId, one.key);
+    if (!fresh) {
+      yield* secrets.setSocialKey(groupId, one.key);
+      yield* recheckPending(one.orgId, groupId);
+    }
     // Every other device showing Connections reads them again.
     yield* refreshes.touch(input.orgId, "connections");
     return yield* view(input.orgId);
@@ -540,6 +556,7 @@ const make = Effect.fn("KinSocial.make")(function* (provider: SocialProvider) {
     if (group === undefined)
       return yield* invalid("Those social accounts aren't connected any more.");
     yield* recheck(group);
+    yield* recheckPending(input.orgId, input.groupId);
     yield* refreshes.touch(input.orgId, "connections");
     return yield* view(input.orgId);
   });
@@ -556,7 +573,7 @@ const make = Effect.fn("KinSocial.make")(function* (provider: SocialProvider) {
       // Drafts and posts on open cards can't be confirmed any more; what's already at the service stays.
       yield* sql`UPDATE kin_social_posts SET state = 'removed', updated_at = ${now}
           WHERE org_id = ${input.orgId} AND group_id = ${input.groupId} AND state IN ('draft', 'proposed')`;
-      yield* sql`UPDATE kin_social_posts SET reason = ${`Its accounts were disconnected in Avalon Flow; it is still scheduled at ${provider.label}.`}
+      yield* sql`UPDATE kin_social_posts SET reason = ${`Its accounts were disconnected in Avalon Flow. Check the post at ${provider.label}.`}
           WHERE org_id = ${input.orgId} AND group_id = ${input.groupId} AND state = 'scheduled'`;
     }).pipe(
       sql.withTransaction,
@@ -744,7 +761,7 @@ const make = Effect.fn("KinSocial.make")(function* (provider: SocialProvider) {
           : (groups.find((one) => one.groupId === post.groupId)?.label ?? "another group"),
       where: post.whereText ?? post.accountId,
       when: whenLabel(post.atMs, { zone, locale: KIN_TEXT_LOCALE }),
-      state: post.state,
+      state: outcomeUnknown(post) ? "unknown" : post.state,
       caption: capText(post.caption, 80),
     }));
     return {
@@ -1227,24 +1244,23 @@ const make = Effect.fn("KinSocial.make")(function* (provider: SocialProvider) {
     post: PostRow,
     fields: {
       readonly state: PostRow["state"];
-      readonly servicePostId?: string | null;
       readonly url?: string | null;
       readonly reason?: string | null;
-      readonly attemptAt?: number | null;
       readonly polledAt?: number | null;
     },
   ) {
     yield* Effect.gen(function* () {
       const now = yield* Clock.currentTimeMillis;
       yield* sql`UPDATE kin_social_posts SET state = ${fields.state},
-            service_post_id = ${fields.servicePostId === undefined ? post.servicePostId : fields.servicePostId},
             url = ${fields.url === undefined ? post.url : fields.url},
             reason = ${fields.reason === undefined ? post.reason : fields.reason},
-            attempt_at = ${fields.attemptAt === undefined ? post.attemptAt : fields.attemptAt},
             polled_at = ${fields.polledAt === undefined ? post.polledAt : fields.polledAt},
             updated_at = ${now}
           WHERE org_id = ${post.orgId} AND post_id = ${post.postId} AND state = ${post.state}`;
-      if (post.cardId !== null) yield* Cards.refreshWeekCard(post.orgId, post.cardId);
+      const repeatedWarning =
+        fields.state === post.state && post.reason !== null && fields.reason === post.reason;
+      if (!repeatedWarning && post.cardId !== null)
+        yield* Cards.refreshWeekCard(post.orgId, post.cardId);
     }).pipe(sql.withTransaction, Effect.provide(context));
   });
 
@@ -1255,6 +1271,32 @@ const make = Effect.fn("KinSocial.make")(function* (provider: SocialProvider) {
       .readFile(path)
       .pipe(Effect.mapError(() => invalid("Avalon Flow couldn't read the picture.")));
   });
+
+  // A POST can create a second post after the service's idempotency window. Only a read
+  // can recover an uncertain handover; persist the handle before another call can fail.
+  const recoverId = Effect.fn("KinSocial.recoverId")(function* (
+    post: PostRow,
+    group: GroupRow,
+    key: SocialKey,
+  ) {
+    if (post.servicePostId !== null) return post.servicePostId;
+    const id =
+      post.accountId && post.digest
+        ? yield* run(
+            provider.findPost(key, {
+              profileId: group.profileId,
+              accountId: post.accountId,
+              idempotencyKey: idempotencyKey(post),
+            }),
+          )
+        : null;
+    if (!id) return yield* unavailable("No unique match was found for the original post.");
+    yield* sql`UPDATE kin_social_posts SET service_post_id = ${id}
+        WHERE org_id = ${post.orgId} AND post_id = ${post.postId} AND digest = ${post.digest}`;
+    return id;
+  });
+
+  const uncertainDelivery = `Avalon Flow can't tell if it went out at ${provider.label}. Retry checks the original post without sending it again.`;
 
   /** Hands one confirmed post to the service, at most once whatever restarts in between. */
   const handOver = Effect.fn("KinSocial.handOver")(function* (
@@ -1271,15 +1313,14 @@ const make = Effect.fn("KinSocial.make")(function* (provider: SocialProvider) {
         seen.state === "failed" ? yield* run(provider.retry(key, post.servicePostId)) : seen;
       return yield* settle(post, after.state, after.url, after.reason, now);
     }
-    // Confirmed for a time long past: never sent late on its own. Whether Kin was off or the
-    // service kept failing isn't known; only whether a try was made.
+    // Never send late on our own. A failed account check or upload is not a handover.
     if (post.atMs < now - LATE_MS && (post.confirmedAt ?? 0) < post.atMs)
       return yield* setPost(post, {
         state: "failed",
         reason:
-          post.attemptAt === null
-            ? `Avalon Flow hadn't tried to send it by ${LATE_MINUTES} minutes past its time, so it wasn't sent. Retry posts it now.`
-            : `${provider.label} hadn't taken it by ${LATE_MINUTES} minutes past its time, and an earlier try may have reached it, so Avalon Flow can't tell if it posted it there. Retry posts it now, never twice.`,
+          post.attemptAt !== null
+            ? uncertainDelivery
+            : `Avalon Flow hadn't tried to send it by ${LATE_MINUTES} minutes past its time, so it wasn't sent. Retry posts it now.`,
       });
     // "Nothing was sent" holds only when no earlier attempt may have reached the service.
     const unsure =
@@ -1297,6 +1338,11 @@ const make = Effect.fn("KinSocial.make")(function* (provider: SocialProvider) {
         state: "failed",
         reason: `Avalon Flow no longer knows this account, ${unsure}`,
       });
+    if (post.attemptAt !== null) {
+      const id = yield* recoverId(post, group, key);
+      const status = yield* run(provider.status(key, id));
+      return yield* settle(post, status.state, status.url, status.reason, now);
+    }
     const media = mediaOf(post);
     const bytes = media === null ? null : yield* fileBytes(media.attachmentId);
     const uploaded =
@@ -1310,8 +1356,10 @@ const make = Effect.fn("KinSocial.make")(function* (provider: SocialProvider) {
               onProgress,
             }),
           );
-    yield* sql`UPDATE kin_social_posts SET attempt_at = ${now}
-        WHERE org_id = ${post.orgId} AND post_id = ${post.postId}`;
+    const claimed = yield* sql`UPDATE kin_social_posts SET attempt_at = ${now}
+        WHERE org_id = ${post.orgId} AND post_id = ${post.postId}
+          AND state = 'scheduling' AND attempt_at IS NULL RETURNING post_id`;
+    if (!claimed.length) return;
     const made = yield* run(
       provider.schedule(key, {
         profileId: group.profileId,
@@ -1325,15 +1373,26 @@ const make = Effect.fn("KinSocial.make")(function* (provider: SocialProvider) {
         at: iso(Math.max(post.atMs, now)),
         idempotencyKey: idempotencyKey(post),
       }),
+    ).pipe(
+      // Only a definite refusal releases the claim. Even a fresh Retry after a lost
+      // response must look up the existing handover rather than create another one.
+      Effect.catchIf(
+        (error) => error.kind !== "unavailable" && error.kind !== "conflict",
+        (error) =>
+          Effect.gen(function* () {
+            yield* sql`UPDATE kin_social_posts SET attempt_at = NULL
+            WHERE org_id = ${post.orgId} AND post_id = ${post.postId} AND attempt_at = ${now}`;
+            if (error.kind === "rate_limit") return yield* invalid(error.message);
+            return yield* error;
+          }),
+      ),
     );
     // Saved whatever the post's state now: an Undo may have landed during the call.
     yield* sql`UPDATE kin_social_posts SET service_post_id = ${made.id}
         WHERE org_id = ${post.orgId} AND post_id = ${post.postId}`;
     return yield* setPost(post, {
       state: "scheduled",
-      servicePostId: made.id,
       reason: null,
-      attemptAt: now,
     });
   });
 
@@ -1358,77 +1417,85 @@ const make = Effect.fn("KinSocial.make")(function* (provider: SocialProvider) {
               reason: `Removed at ${provider.label}.`,
               polledAt: now,
             })
-          : setPost(post, { state: "scheduled", polledAt: now });
+          : setPost(post, {
+              state: "scheduled",
+              reason:
+                state === "unknown"
+                  ? `Status not confirmed. Check the post at ${provider.label}.`
+                  : null,
+              polledAt: now,
+            });
 
-  const cancelOne = Effect.fn("KinSocial.cancel")(function* (post: PostRow, key: SocialKey) {
+  const cancelOne = Effect.fn("KinSocial.cancel")(function* (
+    post: PostRow,
+    group: GroupRow,
+    key: SocialKey,
+  ) {
     const now = yield* Clock.currentTimeMillis;
-    let id = post.servicePostId;
-    // Handed over or not, the same key finds what the first attempt made, if it made anything.
-    if (id === null && post.attemptAt !== null && post.accountId !== null) {
-      const group =
-        post.groupId === null ? undefined : yield* ownerLevelGroup(post.orgId, post.groupId);
-      const account =
-        group === undefined
-          ? undefined
-          : accountsOf(group).find((one) => one.accountId === post.accountId);
-      // A future time, so a first attempt that made nothing can't publish now: Kin cancels it next.
-      // A refusal means the key found no earlier post, so there is nothing to cancel.
-      if (group !== undefined && account !== undefined)
-        id = yield* run(
-          provider.schedule(key, {
-            profileId: group.profileId,
-            accountId: account.accountId,
-            platform: account.platform,
-            caption: post.caption,
-            media: null,
-            at: iso(Math.max(post.atMs, now + DAY_MS)),
-            idempotencyKey: idempotencyKey(post),
-          }),
-        ).pipe(
-          Effect.map((made): string | null => made.id),
-          Effect.catchIf(
-            (error) => error.kind === "invalid" || error.kind === "platform",
-            () => Effect.succeed(null),
-          ),
-        );
-      // Kept first, so an Undo that can't go through still leaves a post Kin reads.
-      if (id !== null)
-        yield* sql`UPDATE kin_social_posts SET service_post_id = ${id}
-            WHERE org_id = ${post.orgId} AND post_id = ${post.postId}`;
-    }
-    if (id !== null)
+    if (post.servicePostId !== null || (post.attemptAt !== null && post.digest !== null)) {
+      const id = yield* recoverId(post, group, key);
+      const status = yield* run(provider.status(key, id));
+      if (
+        status.state === "unknown" ||
+        status.state === "publishing" ||
+        (status.state === "scheduled" && post.atMs <= now)
+      )
+        return yield* unavailable("The service could already be publishing it.");
+      if (status.state !== "scheduled")
+        return yield* settle(post, status.state, status.url, status.reason, now);
       yield* run(provider.cancel(key, id)).pipe(
         Effect.catchIf(
           (error) => error.kind === "not_found",
           () => Effect.void,
         ),
       );
+    }
     return yield* setPost(post, { state: "cancelled", reason: null, polledAt: now });
   });
 
   const onError = Effect.fn("KinSocial.onError")(function* (post: PostRow, cause: unknown) {
     const now = yield* Clock.currentTimeMillis;
     const error = isProviderError(cause) ? cause : asKinError(cause);
+    if (isProviderError(error) && error.kind === "auth" && post.groupId !== null)
+      yield* sql`UPDATE kin_social_groups SET problem = ${error.message}
+            WHERE org_id = ${post.orgId} AND group_id = ${post.groupId}`;
+    if (post.state === "undoing")
+      return yield* setPost(post, {
+        state: "undoing",
+        reason: capText(
+          `Undo is not confirmed. It may still go out. Check the post at ${provider.label}. ${error.message}`,
+          500,
+        ),
+        polledAt: now,
+      });
+    // The attempt marker and handle may have changed before the failure.
+    const current = post.servicePostId === null ? yield* postById(post.orgId, post.postId) : post;
+    if (!current || current.state !== post.state) return;
+    if (
+      post.state === "scheduled" ||
+      current.servicePostId !== null ||
+      current.attemptAt !== null
+    ) {
+      const missed =
+        post.state === "scheduling" && current.servicePostId === null && post.atMs < now - LATE_MS;
+      return yield* setPost(current, {
+        state: missed ? "failed" : current.servicePostId !== null ? "scheduled" : post.state,
+        reason: missed
+          ? uncertainDelivery
+          : `Status not confirmed. Check the post at ${provider.label}.`,
+        polledAt: now,
+      });
+    }
     if (
       isProviderError(error) &&
       (error.kind === "unavailable" || error.kind === "rate_limit" || error.kind === "conflict")
     ) {
-      // Unknown outcome: the next pass tries again with the same key, so nothing doubles.
-      yield* sql`UPDATE kin_social_posts SET attempt_at = ${now}, polled_at = ${now}
-            WHERE org_id = ${post.orgId} AND post_id = ${post.postId}`;
+      // Only an attempted handover needs recovery; a failed account read or upload can restart.
+      yield* sql`UPDATE kin_social_posts SET polled_at = ${now}
+            WHERE org_id = ${post.orgId} AND post_id = ${post.postId} AND state = ${post.state}`;
       return;
     }
-    if (post.state === "undoing")
-      return yield* setPost(post, {
-        state: "scheduled",
-        reason: `Undo didn't go through: ${error.message}`,
-      });
-    if (post.state === "scheduled")
-      return yield* setPost(post, { state: "scheduled", polledAt: now });
     yield* setPost(post, { state: "failed", reason: error.message });
-    if (isProviderError(error) && error.kind === "auth" && post.groupId !== null)
-      yield* sql`UPDATE kin_social_groups SET problem = ${error.message}
-            WHERE org_id = ${post.orgId} AND group_id = ${post.groupId}`;
   });
 
   const pass = Effect.fn("KinSocial.pass")(function* () {
@@ -1443,20 +1510,20 @@ const make = Effect.fn("KinSocial.make")(function* (provider: SocialProvider) {
           if (post.state === "scheduling")
             return yield* setPost(post, {
               state: "failed",
-              reason: "Its accounts were disconnected in Avalon Flow, so nothing was sent.",
+              reason:
+                post.attemptAt !== null || post.servicePostId !== null
+                  ? `Its accounts were disconnected in Avalon Flow. Check the post at ${provider.label}.`
+                  : "Its accounts were disconnected in Avalon Flow, so nothing was sent.",
             });
           if (post.state === "undoing")
-            return yield* setPost(post, {
-              state: "scheduled",
-              reason: `Its accounts were disconnected in Avalon Flow; cancel it at ${provider.label}.`,
-            });
+            return yield* unavailable("Its accounts were disconnected in Avalon Flow.");
           return yield* setPost(post, { state: "scheduled", polledAt: now });
         }
         const key = yield* keyOf(group);
-        if (post.state === "undoing") return yield* cancelOne(post, key);
+        if (post.state === "undoing") return yield* cancelOne(post, group, key);
         if (post.state === "scheduled") {
-          if (post.servicePostId === null) return;
-          const status = yield* run(provider.status(key, post.servicePostId));
+          const id = yield* recoverId(post, group, key);
+          const status = yield* run(provider.status(key, id));
           return yield* settle(post, status.state, status.url, status.reason, now);
         }
         // The group's key must still reach exactly its profile, and the account be in it, now.
