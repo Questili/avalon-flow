@@ -6,6 +6,7 @@ import {
   KinAgentId,
   KinChatError,
   KinDealStage,
+  KinDealState,
   KinChatId,
   KinMessageId,
   KinPersonId,
@@ -1042,7 +1043,7 @@ const recordArgumentError = (
 const Updated = Schema.Struct({
   key: Schema.String,
   rev: Schema.Number,
-  state: KinRecordState,
+  state: Schema.Union([KinRecordState, KinDealState]),
   /** On an invoice an agent asked to issue or settle by its state: still a draft. */
   stateLabel: Schema.optional(Schema.String),
   changed: Schema.Array(Schema.String),
@@ -3950,7 +3951,7 @@ const dealUpdate = Effect.fnUntraced(function* (
   const out: typeof Updated.Type & { readonly noLongerSeenBy?: ReadonlyArray<string> } = {
     key: after.key,
     rev: after.rev,
-    state: after.state,
+    state: Deals.dealState(after.state),
     changed: input.next === undefined ? changed : [...changed, "next"],
     ...marksOf(yield* allLists(lead.orgId), after),
     ...(after.state === "open"
@@ -4928,7 +4929,7 @@ const runDealStages = Effect.fnUntraced(function* (lead: Lead, _input: unknown) 
   const { stages } = yield* stagesOf(lead.orgId);
   return {
     stages,
-    answer: `${stages.length} ${stages.length === 1 ? "stage" : "stages"}: ${stages.map((stage) => stage.name).join(", ")}.`,
+    answer: `${stages.length} ${stages.length === 1 ? "stage" : "stages"}: ${stages.map((stage) => stage.name).join(", ")}.\nWon and lost aren't stages. Use record_update: state done for won, state dropped with fields.lostReason for lost.`,
   };
 });
 export const dealStages = leadTool("KinWorkTools.dealStages", runDealStages);
