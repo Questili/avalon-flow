@@ -246,12 +246,48 @@ export const KIN_SPACE_COMMANDS = {
   newReceipt: "New receipt",
   addBills: "Add bills",
   exchangeRates: "Exchange rates",
+  exportClients: "Export clients",
+  moneyDates: "All dates",
+  moneySubscriptions: "Subscriptions",
+  moneyBills: "Scanned bills",
+  moneyMonth: "This month",
+  moneyOutlook: "Next 30 days",
+  moneyReports: "Reports",
+  moneyInvoices: "Invoices",
+  moneyQuotes: "Quotes",
+  moneyGoals: "Goals",
 } as const;
 export type KinSpaceCommand = keyof typeof KIN_SPACE_COMMANDS;
 export const kinSpaceIsCommand = (slot: string): slot is KinSpaceCommand =>
   Object.hasOwn(KIN_SPACE_COMMANDS, slot);
 export const kinSpaceIsHomeSlot = (slot: string): slot is KinSpaceNativeSlot | KinSpaceCommand =>
   kinSpaceIsNativeSlot(slot) || kinSpaceIsCommand(slot);
+
+/** These use only the record opened by the reader, never a layout-supplied key. */
+export const KIN_SPACE_RECORD_SLOTS = {
+  taskActions: "Task actions",
+  projectActions: "Project actions",
+  clientActions: "Client actions",
+  invoiceActions: "Invoice actions",
+  entryActions: "List entry actions",
+} as const;
+export type KinSpaceRecordSlot = keyof typeof KIN_SPACE_RECORD_SLOTS;
+export const kinSpaceIsRecordSlot = (slot: string): slot is KinSpaceRecordSlot =>
+  Object.hasOwn(KIN_SPACE_RECORD_SLOTS, slot);
+export function kinSpaceRecordSlotMatches(slot: KinSpaceRecordSlot, list: KinSpaceList) {
+  switch (slot) {
+    case "taskActions":
+      return list === "work";
+    case "projectActions":
+      return list === "projects";
+    case "clientActions":
+      return list === "clients";
+    case "invoiceActions":
+      return list === "invoices";
+    case "entryActions":
+      return isSpaceRegister(list);
+  }
+}
 
 /** Pieces the clients draw themselves, by name; a client without one says to update. */
 const DEAL_SLOTS = [
@@ -264,6 +300,7 @@ const DEAL_SLOTS = [
 ] as const;
 export const KIN_SPACE_SLOTS = [
   ...DEAL_SLOTS,
+  ...(Object.keys(KIN_SPACE_RECORD_SLOTS) as Array<KinSpaceRecordSlot>),
   ...(Object.keys(KIN_SPACE_NATIVE_SLOTS) as Array<KinSpaceNativeSlot>),
   ...(Object.keys(KIN_SPACE_COMMANDS) as Array<KinSpaceCommand>),
 ] as const;
@@ -1250,6 +1287,16 @@ const OWNER_SLOTS: ReadonlySet<string> = new Set([
   "newReceipt",
   "addBills",
   "exchangeRates",
+  "exportClients",
+  "moneyDates",
+  "moneySubscriptions",
+  "moneyBills",
+  "moneyMonth",
+  "moneyOutlook",
+  "moneyReports",
+  "moneyInvoices",
+  "moneyQuotes",
+  "moneyGoals",
   ...KIN_SPACE_HOME_SLOTS.money.flatMap(({ slot, part }) =>
     KIN_SPACE_MONEY_OWNER_PARTS.some((owner) => owner === part) ? [slot] : [],
   ),
@@ -1419,8 +1466,23 @@ export function kinSpaceMisfits(
     out.push({ code: "duplicate_id", message: "Two pages share an id." });
   for (const page of body.pages) {
     const slots = new Set<string>();
-    for (const block of kinSpaceBlocks({ ...body, pages: [page] })) {
-      if (block.type !== "slot" || !kinSpaceIsHomeSlot(block.slot)) continue;
+    const blocks = kinSpaceBlocks({ ...body, pages: [page] });
+    for (const block of blocks) {
+      if (block.type !== "slot") continue;
+      const slot = block.slot;
+      if (kinSpaceIsRecordSlot(slot)) {
+        if (
+          page.param !== "key" ||
+          !blocks.some(
+            (item) => item.type === "record" && kinSpaceRecordSlotMatches(slot, item.list),
+          )
+        )
+          out.push({
+            code: "bad_value",
+            part: block.id,
+            message: `Place ${KIN_SPACE_RECORD_SLOTS[slot]} beside its record on a page with param "key".`,
+          });
+      } else if (!kinSpaceIsHomeSlot(slot)) continue;
       if (block.when && block.slot !== "bankAlerts" && block.slot !== "bankStatement")
         out.push({
           code: "bad_value",

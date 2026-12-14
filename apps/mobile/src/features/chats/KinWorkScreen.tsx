@@ -42,6 +42,7 @@ import { KinLoadFailed } from "./components/KinLoadFailed";
 import { KinLoading } from "./components/KinScreenState";
 import { KinMoneyHeroSkeleton, KinWorkRowSkeletons } from "./components/KinSkeletons";
 import { KinPushedSpace, KinSpaceTab } from "./KinSpacesScreen";
+import { kinHomeOpensSpace } from "./kinHomeTabs";
 import { useKinSpaceDirectory } from "./state/useKinSpaces";
 import { KinMissingLink, KinWorkMessage } from "./components/KinWorkPieces";
 import {
@@ -253,18 +254,16 @@ function WorkLink({ target, params }: { target: KinWorkTarget; params: KinWorkPa
     needsCrm &&
     crm === null &&
     spaces !== null &&
-    spaces.some(
-      (space) =>
-        !space.archived &&
-        (deals ? space.id === "prospects" : space.id === "clients" || space.id === "projects"),
-    );
+    (deals
+      ? kinHomeOpensSpace("prospects", spaces)
+      : kinHomeOpensSpace("clients", spaces) || kinHomeOpensSpace("projects", spaces));
   if (kind && (spaces === null || waitingForCrm))
     return (
       <KinWorkMessage title={KIN_WORK_TITLE}>
         <KinWorkRowSkeletons />
       </KinWorkMessage>
     );
-  if (kind && spaces?.some((space) => space.id === kind && !space.archived)) {
+  if (kind && spaces && kinHomeOpensSpace(kind, spaces)) {
     return <KinPushedSpace target={target} space={kind} filter={filter} />;
   }
   return (

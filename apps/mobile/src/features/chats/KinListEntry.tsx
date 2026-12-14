@@ -239,6 +239,8 @@ export function KinListEntryBody(
     readonly onOpenSinceLooked?: () => void;
     /** Make invoice and Make its PDF turn the sheet into their form. */
     readonly onMake: (step: KinMakeStep) => void;
+    /** Rendered inside a Space record page, which already draws its own custom fields. */
+    readonly inline?: boolean | undefined;
   },
 ) {
   const navigation = useNavigation();
@@ -965,7 +967,7 @@ export function KinListEntryBody(
         onPress={() => props.onOpenSinceLooked?.()}
         className="px-2"
       />
-      {invoice === null ? null : (
+      {invoice === null || props.inline ? null : (
         <KinRecordFields target={props} record={item.key} list="invoices" />
       )}
       {invoice === null ? details : null}

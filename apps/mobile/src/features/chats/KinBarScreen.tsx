@@ -43,7 +43,8 @@ export function KinBarScreen({ route }: StaticScreenProps<KinBarParams>) {
 function KinBarEditor(target: KinWorkTarget) {
   const gt = useGT();
   const navigation = useNavigation();
-  const { choices, defaults, bar, owner, status, save, collapse, spaces } = useKinBar(target);
+  const { choices, defaults, bar, owner, status, save, collapse, spaces, canEditBar } =
+    useKinBar(target);
   const [scope, setScope] = useState<Scope>("personal");
   const [draft, setDraft] = useState<Draft | null>(null);
   const [saving, setSaving] = useState(false);
@@ -68,7 +69,7 @@ function KinBarEditor(target: KinWorkTarget) {
 
   const back = () => navigation.goBack();
   const team = scope === "team";
-  if (status !== "ready" || bar === null || (team && !owner)) {
+  if (!canEditBar || status !== "ready" || bar === null || (team && !owner)) {
     return (
       <KinWorkFrame title={gt`Bottom bar`} onBack={back}>
         {status === "loading" ? (

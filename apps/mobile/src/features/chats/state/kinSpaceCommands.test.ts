@@ -1,26 +1,37 @@
+import { KIN_LIST_DEFAULT_FILTER } from "@t3tools/client-runtime/kin/kinLists";
 import {
   EnvironmentId,
   KIN_SPACE_COMMANDS,
   KinAgentId,
+  KinListId,
   KinOrgId,
   kinSpaceIsCommand,
   kinSpaceIsNativeSlot,
+  type KinListDefinition,
   type KinSpaceCommand,
 } from "@t3tools/contracts";
-import { describe, expect, it } from "vite-plus/test";
+import { describe, expect, it, vi } from "vite-plus/test";
 
 import type { KinMoneyAccess } from "../KinWorkMoney";
 import {
-  kinSpaceAddBar,
-  kinSpaceCommandsOf,
   kinAddBillsCommand,
   kinBillsReaderTarget,
-  kinMoneyFormCommand,
+  kinExportClientsCommand,
+  kinExportClientsInput,
   kinImportClientsCommand,
   kinMoneyCommandReady,
+  kinMoneyFormCommand,
+  kinMoneyGoalsNeeded,
+  kinMoneyListsNeeded,
+  kinMoneyOwnerReady,
+  kinMoneyPageCommand,
   kinNewClientCommand,
   kinNewDealCommand,
   kinNewProspectCommand,
+  kinSpaceAddBar,
+  kinSpaceCommandAdd,
+  kinSpaceCommandsOf,
+  kinSpaceDedupeAdds,
 } from "./kinSpaceCommands";
 import { kinSpaceMoneyParts } from "./kinSpaceKit";
 
@@ -40,12 +51,30 @@ const allowedMoney = (
   ...patch,
 });
 
+const listDef = (id: string): KinListDefinition => ({
+  list: KinListId.make(id),
+  name: id,
+  builtIn: true,
+  prefix: id.slice(0, 3).toUpperCase(),
+  states: ["open", "done"],
+  stateLabels: { open: "Open", done: "Done" },
+  defaultState: "open",
+  categories: [],
+  fields: [],
+  sensitive: false,
+  amount: true,
+  currency: "USD",
+  archivedAt: null,
+  rev: 1,
+  open: 0,
+});
+
 const identity = (text: string) => text;
 const asPatients = (text: string) =>
   text.replace(/\bclients\b/g, "patients").replace(/\bclient\b/g, "patient");
 
 describe("kinSpaceCommands", () => {
-  it("keeps all 11 command IDs separate from native slots and Money home subscriptions", () => {
+  it("keeps all 21 command IDs separate from native slots and Money home subscriptions", () => {
     const commands = Object.keys(KIN_SPACE_COMMANDS) as Array<KinSpaceCommand>;
     expect(commands).toEqual([
       "newTask",
@@ -59,6 +88,16 @@ describe("kinSpaceCommands", () => {
       "newReceipt",
       "addBills",
       "exchangeRates",
+      "exportClients",
+      "moneyDates",
+      "moneySubscriptions",
+      "moneyBills",
+      "moneyMonth",
+      "moneyOutlook",
+      "moneyReports",
+      "moneyInvoices",
+      "moneyQuotes",
+      "moneyGoals",
     ]);
     for (const command of commands) {
       expect(kinSpaceIsCommand(command)).toBe(true);
@@ -69,7 +108,7 @@ describe("kinSpaceCommands", () => {
     expect([...kinSpaceMoneyParts(blocks, false)]).toEqual([]);
   });
 
-  it("gates newClient and importClients to owners with Clients on and respects renamed Clients", () => {
+  it("gates newClient, importClients and exportClients to owners with Clients on and respects renamed Clients", () => {
     const client = {
       target,
       clientsOn: true,
@@ -82,6 +121,7 @@ describe("kinSpaceCommands", () => {
       command: "newClient",
       label: "New client",
       icon: "plus",
+      requiresConnection: true,
       action: { _tag: "navigate", screen: "KinClientForm", params: target },
     });
     expect(kinNewClientCommand({ ...client, named: asPatients })?.label).toBe("New patient");
@@ -102,6 +142,7 @@ describe("kinSpaceCommands", () => {
       command: "importClients",
       label: "Import patients",
       icon: "tray.and.arrow.down",
+      requiresConnection: true,
       action: { _tag: "navigate", screen: "KinImport", params: target },
     });
     expect(
@@ -114,6 +155,26 @@ describe("kinSpaceCommands", () => {
     ).toBeNull();
     expect(kinImportClientsCommand({ ...files, clientsOn: false, named: identity })).toBeNull();
     expect(kinImportClientsCommand({ ...files, canImport: false, named: identity })).toBeNull();
+
+    const exportInput = {
+      target,
+      clientsOn: true,
+      ownerLevel: true,
+      viewOwnerLevel: true,
+      canExport: true,
+      named: asPatients,
+    };
+    expect(kinExportClientsCommand(exportInput)).toEqual({
+      command: "exportClients",
+      label: "Export patients",
+      icon: "square.and.arrow.up",
+      requiresConnection: true,
+      action: { _tag: "exportClients", ...target },
+    });
+    expect(kinExportClientsCommand({ ...exportInput, ownerLevel: false })).toBeNull();
+    expect(kinExportClientsCommand({ ...exportInput, viewOwnerLevel: false })).toBeNull();
+    expect(kinExportClientsCommand({ ...exportInput, clientsOn: false })).toBeNull();
+    expect(kinExportClientsCommand({ ...exportInput, canExport: false })).toBeNull();
   });
 
   it("allows teammates with Clients on to open canonical newProspect and newDeal forms, and fails closed otherwise", () => {
@@ -122,6 +183,7 @@ describe("kinSpaceCommands", () => {
       command: "newProspect",
       label: "New prospect",
       icon: "plus",
+      requiresConnection: true,
       action: {
         _tag: "navigate",
         screen: "KinClientForm",
@@ -137,6 +199,7 @@ describe("kinSpaceCommands", () => {
       command: "newDeal",
       label: "New deal",
       icon: "plus",
+      requiresConnection: true,
       action: { _tag: "navigate", screen: "KinDealNew", params: target },
     });
     expect(kinNewDealCommand({ ...deal, dealsOn: false })).toBeNull();
@@ -144,7 +207,7 @@ describe("kinSpaceCommands", () => {
     expect(kinNewDealCommand({ ...deal, canAddDeal: false })).toBeNull();
   });
 
-  it("gates all Money commands on allowed owner access without countryNeeded, never falls back to AI for expense, and suppresses bill-reader reads when disallowed", () => {
+  it("gates all Money write commands on allowed owner access without countryNeeded, and suppresses bill-reader reads when disallowed", () => {
     const blockedStates: ReadonlyArray<KinMoneyAccess> = [
       { _tag: "workRefused" },
       { _tag: "sectionOff", notice: { title: "Off", detail: "Off" } },
@@ -173,6 +236,7 @@ describe("kinSpaceCommands", () => {
         command,
         label,
         icon,
+        requiresConnection: true,
         action: { _tag: "navigate", screen, params: target },
       });
       expect(kinMoneyFormCommand({ ...money, command, permitted: false })).toBeNull();
@@ -225,11 +289,243 @@ describe("kinSpaceCommands", () => {
       command: "addBills",
       label: "Add bills",
       icon: "photo",
+      requiresConnection: true,
       action: { _tag: "openBills", ...target, agentId },
     });
   });
 
-  it("gathers every placed command into one add: a button for one, a labelled menu otherwise", () => {
+  it("gates all 9 Money navigation commands to owner-level canonical targets and suppresses unauthorized reads", () => {
+    const invoicesOff = allowedMoney({
+      shell: { rev: 1, sections: [{ id: "invoices", on: false }] },
+    });
+    const countryNeeded = allowedMoney({ countryNeeded: true });
+    const lists = [listDef("invoices"), listDef("quotes")];
+    const readyGoals = { ready: true, count: 1, canSave: false };
+
+    // All dates stays available while country setup waits, matching Money's home.
+    expect(kinMoneyOwnerReady(countryNeeded, true)).toEqual(countryNeeded);
+    expect(kinMoneyOwnerReady(countryNeeded, false)).toBeNull();
+    expect(
+      kinMoneyPageCommand({
+        target,
+        command: "moneyDates",
+        access: countryNeeded,
+        viewOwnerLevel: true,
+        canDates: true,
+      }),
+    ).toEqual({
+      command: "moneyDates",
+      label: "All dates",
+      icon: "calendar.badge.clock",
+      requiresConnection: false,
+      action: { _tag: "navigate", screen: "KinDates", params: target },
+    });
+    expect(
+      kinMoneyPageCommand({
+        target,
+        command: "moneyDates",
+        access: allowedMoney(),
+        viewOwnerLevel: true,
+        canDates: false,
+      }),
+    ).toBeNull();
+    expect(
+      kinMoneyPageCommand({
+        target,
+        command: "moneyDates",
+        access: allowedMoney({ ownerLevel: false }),
+        viewOwnerLevel: true,
+        canDates: true,
+      }),
+    ).toBeNull();
+
+    // Other Money pages open their canonical screens and stay blocked on countryNeeded or non-owner.
+    const base = {
+      target,
+      access: allowedMoney(),
+      viewOwnerLevel: true,
+      canDates: true,
+      canReadBills: true,
+      lists,
+      goals: readyGoals,
+    };
+    expect(kinMoneyPageCommand({ ...base, command: "moneySubscriptions" })).toEqual({
+      command: "moneySubscriptions",
+      label: "Subscriptions",
+      icon: "arrow.triangle.2.circlepath",
+      requiresConnection: false,
+      action: { _tag: "navigate", screen: "KinSubscriptions", params: target },
+    });
+    expect(kinMoneyPageCommand({ ...base, command: "moneyBills" })).toEqual({
+      command: "moneyBills",
+      label: "Scanned bills",
+      icon: "doc.text",
+      requiresConnection: false,
+      action: { _tag: "navigate", screen: "KinBills", params: target },
+    });
+    expect(kinMoneyPageCommand({ ...base, command: "moneyBills", canReadBills: false })).toBeNull();
+    expect(kinMoneyPageCommand({ ...base, command: "moneyMonth" })).toEqual({
+      command: "moneyMonth",
+      label: "This month",
+      icon: "banknote",
+      requiresConnection: false,
+      action: { _tag: "navigate", screen: "KinMoneyPage", params: { ...target, page: "month" } },
+    });
+    expect(kinMoneyPageCommand({ ...base, command: "moneyOutlook" })).toEqual({
+      command: "moneyOutlook",
+      label: "Next 30 days",
+      icon: "clock",
+      requiresConnection: false,
+      action: { _tag: "navigate", screen: "KinMoneyPage", params: { ...target, page: "outlook" } },
+    });
+    expect(kinMoneyPageCommand({ ...base, command: "moneyReports" })).toEqual({
+      command: "moneyReports",
+      label: "Reports",
+      icon: "chart.bar.xaxis",
+      requiresConnection: false,
+      action: { _tag: "navigate", screen: "KinMoneyPage", params: { ...target, page: "setup" } },
+    });
+    expect(kinMoneyPageCommand({ ...base, command: "moneyInvoices" })).toEqual({
+      command: "moneyInvoices",
+      label: "Invoices",
+      icon: "doc.text",
+      requiresConnection: false,
+      action: {
+        _tag: "navigate",
+        screen: "KinList",
+        params: {
+          ...target,
+          list: "invoices",
+          filter: JSON.stringify(KIN_LIST_DEFAULT_FILTER),
+        },
+      },
+    });
+    expect(kinMoneyPageCommand({ ...base, command: "moneyQuotes" })).toEqual({
+      command: "moneyQuotes",
+      label: "Quotes",
+      icon: "doc",
+      requiresConnection: false,
+      action: {
+        _tag: "navigate",
+        screen: "KinList",
+        params: {
+          ...target,
+          list: "quotes",
+          filter: JSON.stringify(KIN_LIST_DEFAULT_FILTER),
+        },
+      },
+    });
+    expect(kinMoneyPageCommand({ ...base, command: "moneyGoals" })).toEqual({
+      command: "moneyGoals",
+      label: "Goals",
+      icon: "target",
+      requiresConnection: false,
+      action: { _tag: "navigate", screen: "KinMoneyPage", params: { ...target, page: "setup" } },
+    });
+
+    // Invoices and Quotes obey the invoices section and list presence.
+    expect(
+      kinMoneyPageCommand({ ...base, command: "moneyInvoices", access: invoicesOff }),
+    ).toBeNull();
+    expect(
+      kinMoneyPageCommand({ ...base, command: "moneyQuotes", access: invoicesOff }),
+    ).toBeNull();
+    expect(kinMoneyPageCommand({ ...base, command: "moneyInvoices", lists: [] })).toBeNull();
+    expect(kinMoneyPageCommand({ ...base, command: "moneyQuotes", lists: [] })).toBeNull();
+
+    // Goals requires ready state and either existing goals or permission to save a new one.
+    expect(
+      kinMoneyPageCommand({
+        ...base,
+        command: "moneyGoals",
+        goals: { ready: false, count: 1, canSave: true },
+      }),
+    ).toBeNull();
+    expect(
+      kinMoneyPageCommand({
+        ...base,
+        command: "moneyGoals",
+        goals: { ready: true, count: 0, canSave: false },
+      }),
+    ).toBeNull();
+    expect(
+      kinMoneyPageCommand({
+        ...base,
+        command: "moneyGoals",
+        goals: { ready: true, count: 0, canSave: true },
+      }),
+    ).not.toBeNull();
+
+    for (const command of [
+      "moneySubscriptions",
+      "moneyBills",
+      "moneyMonth",
+      "moneyOutlook",
+      "moneyReports",
+      "moneyInvoices",
+      "moneyQuotes",
+      "moneyGoals",
+    ] as const) {
+      expect(kinMoneyPageCommand({ ...base, command, access: countryNeeded })).toBeNull();
+      expect(kinMoneyPageCommand({ ...base, command, viewOwnerLevel: false })).toBeNull();
+      expect(
+        kinMoneyPageCommand({ ...base, command, access: allowedMoney({ ownerLevel: false }) }),
+      ).toBeNull();
+    }
+
+    // Conditional reads stay off when commands aren't placed, disallowed, or invoices is off.
+    expect(
+      kinMoneyListsNeeded({
+        commands: ["moneyReports"],
+        access: allowedMoney(),
+        viewOwnerLevel: true,
+      }),
+    ).toBe(false);
+    expect(
+      kinMoneyListsNeeded({
+        commands: ["moneyInvoices"],
+        access: invoicesOff,
+        viewOwnerLevel: true,
+      }),
+    ).toBe(false);
+    expect(
+      kinMoneyListsNeeded({
+        commands: ["moneyQuotes"],
+        access: allowedMoney(),
+        viewOwnerLevel: false,
+      }),
+    ).toBe(false);
+    expect(
+      kinMoneyListsNeeded({
+        commands: ["moneyQuotes"],
+        access: allowedMoney(),
+        viewOwnerLevel: true,
+      }),
+    ).toBe(true);
+    expect(
+      kinMoneyGoalsNeeded({
+        commands: ["moneyReports"],
+        access: allowedMoney(),
+        viewOwnerLevel: true,
+      }),
+    ).toBe(false);
+    expect(
+      kinMoneyGoalsNeeded({
+        commands: ["moneyGoals"],
+        access: countryNeeded,
+        viewOwnerLevel: true,
+      }),
+    ).toBe(false);
+    expect(
+      kinMoneyGoalsNeeded({
+        commands: ["moneyGoals"],
+        access: allowedMoney(),
+        viewOwnerLevel: true,
+      }),
+    ).toBe(true);
+  });
+
+  it("gathers every placed command and deduplicates action, register and command adds cleanly", () => {
     const parts = [
       { type: "slot" as const, id: "a", slot: "newTask" },
       {
@@ -240,11 +536,18 @@ describe("kinSpaceCommands", () => {
           { type: "slot" as const, id: "b", slot: "newInvoice" },
           { type: "slot" as const, id: "c", slot: "newTask" },
           { type: "slot" as const, id: "d", slot: "addBills", hidden: true },
+          { type: "slot" as const, id: "f", slot: "exportClients" },
+          { type: "slot" as const, id: "g", slot: "moneyReports" },
         ],
       },
       { type: "slot" as const, id: "e", slot: "dealFilters" },
     ];
-    expect(kinSpaceCommandsOf(parts)).toEqual(["newTask", "newInvoice"]);
+    expect(kinSpaceCommandsOf(parts)).toEqual([
+      "newTask",
+      "newInvoice",
+      "exportClients",
+      "moneyReports",
+    ]);
 
     const onPress = () => {};
     const task = { id: "newTask", title: "New task", onPress };
@@ -253,6 +556,74 @@ describe("kinSpaceCommands", () => {
       actions: [
         { accessibilityLabel: "New task", icon: "plus", primary: true, disabled: true, onPress },
       ],
+      menus: [],
+    });
+    // A single direct non-plus command keeps its own icon in the bar.
+    expect(
+      kinSpaceAddBar(
+        [{ id: "exportClients", title: "Export clients", icon: "square.and.arrow.up", onPress }],
+        "Add",
+        true,
+      ),
+    ).toEqual({
+      actions: [
+        {
+          accessibilityLabel: "Export clients",
+          icon: "square.and.arrow.up",
+          primary: true,
+          onPress,
+        },
+      ],
+      menus: [],
+    });
+    // Action, register and command adds targeting the same form collapse to one item.
+    const dealAction = {
+      id: "action:start-deal",
+      same: "newDeal",
+      title: "Start deal",
+      icon: "plus" as const,
+      onPress,
+    };
+    const dealCommand = {
+      id: "newDeal",
+      same: "newDeal",
+      title: "New deal",
+      icon: "plus" as const,
+      onPress,
+    };
+    const entryAction = {
+      id: "action:add-lead",
+      same: "entry:leads",
+      title: "Add lead",
+      icon: "plus" as const,
+      onPress,
+    };
+    const registerAdd = {
+      id: "entry:leads",
+      title: "Leads",
+      icon: "plus" as const,
+      onPress,
+    };
+    const refusedAction = {
+      id: "action:broken-deal",
+      title: "Broken deal",
+      why: "Can't run",
+      onPress,
+    };
+    expect(
+      kinSpaceDedupeAdds([
+        dealAction,
+        dealCommand,
+        entryAction,
+        registerAdd,
+        refusedAction,
+        { id: "moneyReports", same: "moneyReports", title: "Reports", onPress },
+        { id: "moneyReports", same: "moneyReports", title: "Reports", onPress },
+      ]).map((one) => one.id),
+    ).toEqual(["action:start-deal", "action:add-lead", "action:broken-deal", "moneyReports"]);
+    // Two duplicates of the same runnable form collapse into a single direct action button.
+    expect(kinSpaceAddBar([dealAction, dealCommand], "Add", true)).toEqual({
+      actions: [{ accessibilityLabel: "Start deal", icon: "plus", primary: true, onPress }],
       menus: [],
     });
     // Beside a home's own add, or when the one add is refused, it stays a menu that says why.
@@ -273,5 +644,68 @@ describe("kinSpaceCommands", () => {
       { id: "newTask", title: "New task", onPress },
       { id: "x", title: "Lead", subtitle: "Can't run", disabled: true, onPress },
     ]);
+  });
+
+  it("disables write/export commands offline and while busy, keeps read-only Money page links enabled, and builds export query from viewer filter", () => {
+    const run = vi.fn();
+    const exportSpec = kinExportClientsCommand({
+      target,
+      clientsOn: true,
+      ownerLevel: true,
+      viewOwnerLevel: true,
+      canExport: true,
+      named: identity,
+    })!;
+    const offlineExport = kinSpaceCommandAdd(exportSpec, { connected: false, onPress: run });
+    expect(offlineExport.disabled).toBe(true);
+    expect(offlineExport.same).toBe("exportClients");
+    offlineExport.onPress();
+    expect(run).not.toHaveBeenCalled();
+
+    const busyExport = kinSpaceCommandAdd(exportSpec, {
+      connected: true,
+      busy: true,
+      onPress: run,
+    });
+    expect(busyExport.disabled).toBe(true);
+    busyExport.onPress();
+    expect(run).not.toHaveBeenCalled();
+
+    const readyExport = kinSpaceCommandAdd(exportSpec, { connected: true, onPress: run });
+    expect(readyExport.disabled).toBeUndefined();
+    readyExport.onPress();
+    expect(run).toHaveBeenCalledTimes(1);
+
+    const reportsSpec = kinMoneyPageCommand({
+      target,
+      command: "moneyReports",
+      access: allowedMoney(),
+      viewOwnerLevel: true,
+    })!;
+    const offlineReports = kinSpaceCommandAdd(reportsSpec, { connected: false, onPress: run });
+    expect(offlineReports.disabled).toBeUndefined();
+    offlineReports.onPress();
+    expect(run).toHaveBeenCalledTimes(2);
+
+    expect(
+      kinExportClientsInput({
+        orgId: target.orgId,
+        chosen: { show: "open", lookedAfter: "anyone", tag: "vip" },
+        prospectsElsewhere: true,
+      }),
+    ).toEqual({
+      orgId: target.orgId,
+      parties: { withoutProspects: true, tag: "vip" },
+    });
+    expect(
+      kinExportClientsInput({
+        orgId: target.orgId,
+        chosen: null,
+        prospectsElsewhere: false,
+      }),
+    ).toEqual({
+      orgId: target.orgId,
+      parties: {},
+    });
   });
 });

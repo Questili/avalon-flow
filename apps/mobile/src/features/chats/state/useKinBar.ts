@@ -73,6 +73,7 @@ export function useKinBar(target: KinWorkTarget) {
     ...choice,
     title: choice.title ?? labels[kinDockNativeTab(choice.id)] ?? choice.id,
   }));
+  const canEditBar = useAtomValue(kinClient.spacesSetBar.permissionAtom(target.environmentId));
   const run = useAtomCommand(kinClient.spacesSetBar, { reportFailure: false });
   const refresh = () => {
     appAtomRegistry.refresh(directory(target));
@@ -82,6 +83,7 @@ export function useKinBar(target: KinWorkTarget) {
     rev: number,
     tabs: KinSpaceSetBarInput["tabs"],
   ) => {
+    if (!canEditBar) return false;
     const result = await run({
       environmentId: target.environmentId,
       input: { orgId: target.orgId, scope, rev, tabs },
@@ -89,5 +91,5 @@ export function useKinBar(target: KinWorkTarget) {
     appAtomRegistry.refresh(directory(target));
     return result._tag === "Success";
   };
-  return { ...model, choices, save, refresh };
+  return { ...model, choices, save, refresh, canEditBar };
 }

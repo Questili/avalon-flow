@@ -11,6 +11,10 @@ import {
   kinBarSpaceNeedsYou,
   kinBarTogglePin,
   kinDockBadges,
+  kinDockIcons,
+  kinDockNativeDraws,
+  kinDockShownBadges,
+  kinDockSymbol,
 } from "./kinBar";
 
 import type { KinHost } from "@t3tools/client-runtime/kin/kinHost";
@@ -539,6 +543,52 @@ describe("mobile All spaces model, icons, badges, and personal pinning", () => {
         spaceNeedsYou: {},
       }),
     ).toEqual({});
+  });
+
+  it("gives each dock tab its Space's chosen icon, and keeps a dock of built-ins on the native bar", () => {
+    const icons = kinDockIcons([
+      { id: "tasks", name: "Tasks", icon: "flag" },
+      { id: "proof-studio", name: "Proof studio", icon: "stamp" },
+      { id: "old-desk", name: "Old desk", icon: "heart", archived: true },
+      { id: "plain-desk", name: "Plain desk" },
+    ]);
+    expect(icons).toEqual({ tasks: "flag", "space:proof-studio": "stamp" });
+    expect(
+      ["chats", "tasks", "space:proof-studio", "space:plain-desk", "deals", "files"].map((tab) =>
+        kinDockSymbol(tab, icons),
+      ),
+    ).toEqual([
+      "text.bubble",
+      // A primary place keeps its own symbol, whatever its Space row says.
+      KIN_SPACE_SYMBOL.tasks,
+      KIN_SPACE_SYMBOL.stamp,
+      KIN_SPACE_SYMBOL.layers,
+      KIN_SPACE_SYMBOL.prospects,
+      "doc.text",
+    ]);
+    expect(kinDockNativeDraws(["chats", "tasks", "money", "clients", "list:L-1", "files"])).toBe(
+      true,
+    );
+    expect(kinDockNativeDraws(["chats", "tasks", "space:proof-studio", "files"])).toBe(false);
+    expect(kinDockNativeDraws(["chats", "deals", "files"])).toBe(false);
+  });
+
+  it("draws a badge only on a tab the dock holds", () => {
+    expect(
+      kinDockShownBadges(["chats", "space:proof-studio", "files"], {
+        chats: "4",
+        tasks: "2",
+        "space:proof-studio": "1",
+        "space:unpinned": "7",
+        files: "",
+      }),
+    ).toEqual(
+      new Map([
+        ["chats", "4"],
+        ["space:proof-studio", "1"],
+      ]),
+    );
+    expect(kinDockShownBadges(["chats"], undefined).size).toBe(0);
   });
 
   it("mutates personal bottom bar without changing team defaults, handles full bar and reset", () => {

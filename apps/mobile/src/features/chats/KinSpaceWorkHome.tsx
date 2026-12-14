@@ -37,6 +37,7 @@ import { appAtomRegistry } from "../../state/atom-registry";
 import { KinLoadFailed } from "./components/KinLoadFailed";
 import { KinLoading } from "./components/KinScreenState";
 import { KinWorkRowSkeletons } from "./components/KinSkeletons";
+import { kinBarOneAdd } from "./kinBarAdds";
 import { KinSpaceInlineContent } from "./KinSpaceInline";
 import { KinTasksList, useKinTasksAdd } from "./KinTasksList";
 import {
@@ -150,9 +151,16 @@ function WorkHomeUnlisted(
   const newTask = useKinTasksAdd(target, kinSpaceTasksInitial(props));
   const project = useKinProjectsAdd(target);
   const canSearch = useAtomValue(kinClient.search.permissionAtom(target.environmentId));
-  const asAction = (add: { readonly label: string; readonly onPress: () => void } | null) =>
+  const asAction = (
+    add: {
+      readonly label: string;
+      readonly same?: string | undefined;
+      readonly onPress: () => void;
+    } | null,
+  ) =>
     add && {
       accessibilityLabel: add.label,
+      ...(add.same === undefined ? {} : { same: add.same }),
       icon: "plus" as const,
       primary: true,
       onPress: add.onPress,
@@ -170,19 +178,23 @@ function WorkHomeUnlisted(
         }),
       ),
   };
+  const bar = kinBarOneAdd({
+    actions: [
+      ...(canSearch ? [search] : []),
+      ...(clients?.bring ? [clients.bring] : []),
+      ...(clients?.share ? [clients.share] : []),
+      ...(add ? [add] : []),
+    ],
+    menus: [...(addMenu ? [addMenu] : []), ...(props.menus ?? [])].filter(
+      (menu) => menu.items.length > 0,
+    ),
+  });
   return (
     <KinWorkFrame
       title={kinSpaceWorkHomeTitle({ kind, shell, view, title: props.title })}
       {...(tab ? {} : { onBack: props.onBack ?? (() => navigation.goBack()) })}
-      actions={[
-        ...(canSearch ? [search] : []),
-        ...(clients?.bring ? [clients.bring] : []),
-        ...(clients?.share ? [clients.share] : []),
-        ...(add ? [add] : []),
-      ]}
-      menus={[...(addMenu ? [addMenu] : []), ...(props.menus ?? [])].filter(
-        (menu) => menu.items.length > 0,
-      )}
+      actions={bar.actions}
+      menus={bar.menus}
       pull={{ refreshing: false, onRefresh: () => props.onRefresh?.() }}
     >
       {props.header}

@@ -39,12 +39,13 @@ import { NativeStackScreenOptions } from "../../native/StackHeader";
 import { appAtomRegistry } from "../../state/atom-registry";
 import { environmentSession } from "../../state/session";
 import { KinChatsList } from "./KinChatsScreen";
-import { kinDockBadges } from "./kinBar";
+import { kinDockBadges, kinDockIcons } from "./kinBar";
 import {
   kinBarDuringDraft,
   kinHomeEnded,
   kinHomeTabBody,
   kinMountedTabs,
+  kinTabOpensSpace,
   kinTabThemes,
   type KinHomeEnded,
   type KinTabThemes,
@@ -168,7 +169,9 @@ function KinHomeWithWork(props: {
       tabs={dock.tabs}
       layouts={Object.fromEntries(bar.choices.map((choice) => [choice.id, choice.layout]))}
       titles={Object.fromEntries(bar.choices.map((choice) => [choice.id, choice.title]))}
+      icons={kinDockIcons(bar.spaces)}
       spaceNeedsYou={bar.spaceNeedsYou}
+      spaces={!bar.answered || bar.status === "loading" ? null : bar.spaces}
       known={dock.known && bar.known}
       workTarget={props.workTarget}
       hostOlder={props.hostOlder}
@@ -182,7 +185,10 @@ function KinHomeTabs(props: {
   readonly tabs: ReadonlyArray<KinDockTab>;
   readonly titles?: Readonly<Record<string, string>>;
   readonly layouts?: Readonly<Record<string, "starter" | "customized" | undefined>>;
+  readonly icons?: KinDockProps["icons"];
   readonly spaceNeedsYou?: Readonly<Record<string, number>>;
+  /** The Spaces the host lists for this person; null until it has said. */
+  readonly spaces?: ReadonlyArray<{ readonly id: string; readonly archived?: boolean }> | null;
   /** The host has said which places these are; a cached or not-yet-known dock moves nobody. */
   readonly known: boolean;
   readonly workTarget: KinWorkTarget | null;
@@ -216,8 +222,14 @@ function KinHomeTabs(props: {
   const collapsedDeals =
     held.tab === "deals" && !props.tabs.includes("deals") && props.tabs.includes("space:prospects");
   const heldTab: KinDockTab = collapsedDeals ? "space:prospects" : held.tab;
+  const opensSpace = (id: KinDockTab) =>
+    kinTabOpensSpace(
+      id,
+      props.layouts?.[id] !== undefined,
+      props.spaces === undefined ? [] : props.spaces,
+    );
   // Don't swap out an open draft when a primary Space arrives; losing access still takes effect at once.
-  const space = props.layouts?.[heldTab] !== undefined;
+  const space = opensSpace(heldTab);
   const [lastSpace, setLastSpace] = useState(space);
   if (!editing && space !== lastSpace) setLastSpace(space);
   const tabs = kinBarDuringDraft(props.tabs, heldTab, editing, props.titles);
@@ -262,10 +274,7 @@ function KinHomeTabs(props: {
   const renderTab = (id: KinDockTab) => {
     const body = kinHomeTabBody({
       tab: id,
-      space:
-        editing && id === heldTab && props.layouts?.[id] !== undefined
-          ? lastSpace
-          : props.layouts?.[id] !== undefined,
+      space: editing && id === heldTab && opensSpace(id) ? lastSpace : opensSpace(id),
       accessEnded: ended !== null,
       work: workTarget !== null,
     });
@@ -351,6 +360,7 @@ function KinHomeTabs(props: {
       ) : null}
       {!docked ? null : workTarget === null ? (
         <KinDock
+          {...(props.icons === undefined ? {} : { icons: props.icons })}
           tabs={tabs}
           selectedTab={tab}
           onSelect={select}
@@ -358,6 +368,7 @@ function KinHomeTabs(props: {
         />
       ) : (
         <KinBadgedDock
+          {...(props.icons === undefined ? {} : { icons: props.icons })}
           {...workTarget}
           {...(props.titles === undefined ? {} : { titles: props.titles })}
           {...(props.spaceNeedsYou === undefined ? {} : { spaceNeedsYou: props.spaceNeedsYou })}
@@ -389,6 +400,7 @@ function KinBadgedDock(
   });
   return (
     <KinDock
+      {...(props.icons === undefined ? {} : { icons: props.icons })}
       tabs={props.tabs}
       selectedTab={props.selectedTab}
       onSelect={props.onSelect}

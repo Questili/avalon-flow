@@ -1266,6 +1266,7 @@ const TASKS: KinSpaceListBlock = {
 function FocusedTasks(props: {
   readonly rows: ReadonlyArray<KinSpaceRow>;
   readonly more: number;
+  readonly summaries?: KinSpaceView["summaries"];
   readonly host: {
     readonly rows: Array<KinSpaceRowsInput>;
     readonly changes: Array<unknown>;
@@ -1287,6 +1288,7 @@ function FocusedTasks(props: {
       { id: "person:zoya", name: "Zoya Sheikh" },
     ],
     seq: 1,
+    ...(props.summaries === undefined ? {} : { summaries: props.summaries }),
     lists: [
       {
         list: "work",
@@ -1379,6 +1381,26 @@ describe("ListBlock tasks", () => {
       .element(screen.getByText("Invented task 1", { exact: true }))
       .not.toBeInTheDocument();
   });
+
+  it("shows Nothing here with zero prior view rows when a narrowed paged list returns zero rows", async () => {
+    const page = Array.from({ length: 50 }, (_, i) =>
+      task(`T-${i + 1}`, `Invented task ${i + 1}`, "person:zoya"),
+    );
+    const host = { rows: [] as Array<KinSpaceRowsInput>, changes: [], answer: [] };
+    await using screen = await render(
+      <FocusedTasks rows={page} more={60} summaries={[{ id: "tasks", count: 110 }]} host={host} />,
+    );
+    await expect.element(screen.getByText("Invented task 1", { exact: true })).toBeVisible();
+    await screen.getByRole("button", { name: "Mine", exact: true }).click();
+    await expect.poll(() => host.rows.some((one) => one.cursor === undefined)).toBe(true);
+    await expect.element(screen.getByText("Nothing here")).toBeVisible();
+    await expect
+      .element(screen.getByText("Invented task 1", { exact: true }))
+      .not.toBeInTheDocument();
+    expect(screen.container.querySelector('[data-kin-block="tasks"] h2 + span')?.textContent).toBe(
+      "0",
+    );
+  });
 });
 
 const RELEASE_FIELDS: ReadonlyArray<KinSpaceField> = [
@@ -1418,9 +1440,13 @@ const RELEASES: KinSpaceListBlock = {
 };
 
 /** A team's Releases list, its company in Kolkata, with every write to the host or layout kept. */
-function ReleasesSpace(props: { readonly writes: Array<unknown> }) {
+function ReleasesSpace(props: {
+  readonly writes: Array<unknown>;
+  readonly block?: KinSpaceListBlock;
+}) {
   const m = useMessages();
   const focus = useKinSpaceFocus();
+  const block = props.block ?? RELEASES;
   const rows = [
     release("R-6", "Booking app 0.9 internal build", "done", "2026-12-05"),
     release("R-3", "Recall dashboard v2", "doing", "2026-12-12"),
@@ -1433,7 +1459,7 @@ function ReleasesSpace(props: { readonly writes: Array<unknown> }) {
   ];
   const view: KinSpaceView = {
     space: "releases",
-    body: { name: "Releases", version: 1, pages: [{ id: "home", blocks: [RELEASES] }] },
+    body: { name: "Releases", version: 1, pages: [{ id: "home", blocks: [block] }] },
     from: "starter",
     rev: 3,
     history: [],
@@ -1478,7 +1504,7 @@ function ReleasesSpace(props: { readonly writes: Array<unknown> }) {
   };
   return (
     <SpaceFocusContext.Provider value={focus}>
-      <ListBlock block={RELEASES} kit={kit} />
+      <ListBlock block={block} kit={kit} />
     </SpaceFocusContext.Provider>
   );
 }
@@ -1548,5 +1574,25 @@ describe("ListBlock views", () => {
           },
         ],
       ]);
+  });
+
+  it("resyncs to a live saved layout change and does not resurrect an older pick on revert", async () => {
+    const writes: Array<unknown> = [];
+    const calendarSaved: KinSpaceListBlock = {
+      ...RELEASES,
+      layout: "calendar",
+      dateField: "due",
+    };
+    await using screen = await render(<ReleasesSpace writes={writes} block={RELEASES} />);
+    const section = screen.container.querySelector('[data-kin-block="releases"]')!;
+    await screen.getByRole("button", { name: "View: Releases, List", exact: true }).click();
+    await screen.getByRole("menuitemradio", { name: "Board", exact: true }).click();
+    await expect.poll(() => section.getAttribute("data-kin-layout")).toBe("board");
+
+    await screen.rerender(<ReleasesSpace writes={writes} block={calendarSaved} />);
+    await expect.poll(() => section.getAttribute("data-kin-layout")).toBe("calendar");
+
+    await screen.rerender(<ReleasesSpace writes={writes} block={RELEASES} />);
+    await expect.poll(() => section.getAttribute("data-kin-layout")).toBe("rows");
   });
 });

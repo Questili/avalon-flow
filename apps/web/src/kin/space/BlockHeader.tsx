@@ -6,14 +6,12 @@ import {
   type KinSpaceMorph,
 } from "@t3tools/client-runtime/kin/kinSpace";
 import {
-  KIN_SPACE_LAYOUTS,
-  kinSpaceFits,
-  kinSpaceLayoutsFor,
-  type KinSpaceBlock,
-  type KinSpaceField,
-  type KinSpaceLayout,
-  type KinSpaceListBlock,
-} from "@t3tools/contracts";
+  kinSpaceCalendarField as calendarField,
+  kinSpaceDrawnLayout as drawnLayout,
+  kinSpaceReaderViews as readerViews,
+  kinSpaceTableFits as tableFits,
+} from "@t3tools/client-runtime/kin/kinSpaceBlocks";
+import { type KinSpaceBlock } from "@t3tools/contracts";
 import {
   CalendarIcon,
   ChevronDownIcon,
@@ -46,52 +44,7 @@ export const SHAPE_ICONS: Record<KinSpaceMorph, typeof ListIcon> = {
   figure: HashIcon,
 };
 
-/** A table earns its columns from four up; fewer read better as rows. */
-const tableFits = (block: KinSpaceListBlock) => block.columns.length >= 4;
-
-/** How a list is drawn: as its layout says, except a table too narrow for one, drawn as rows. */
-export const drawnLayout = (block: KinSpaceListBlock) =>
-  block.layout === "table" && !tableFits(block) ? "rows" : block.layout;
-
-/**
- * The date a calendar files records under: its own `dateField`, else the first date it shows, else
- * the list's due or first date, as "Show as" picks one.
- */
-export function calendarField(
-  block: KinSpaceListBlock,
-  fields: ReadonlyArray<KinSpaceField>,
-): KinSpaceField | undefined {
-  const dated = (name: string | undefined) =>
-    fields.find((one) => one.name === name && kinSpaceFits.date(one));
-  return (
-    (block.layout === "calendar" ? dated(block.dateField) : undefined) ??
-    block.columns.map(dated).find((one) => one !== undefined) ??
-    dated("due") ??
-    fields.find(kinSpaceFits.date)
-  );
-}
-
-/**
- * The ways a reader may look at a list for now, its saved one always among them: the block's
- * `views`, else every layout its fields fit, less those it can't draw. Picking one writes nothing.
- */
-export function readerViews(
-  block: KinSpaceListBlock,
-  fields: ReadonlyArray<KinSpaceField>,
-): ReadonlyArray<KinSpaceLayout> {
-  const saved = drawnLayout(block);
-  const draws = (one: KinSpaceLayout) =>
-    one === "table"
-      ? tableFits(block)
-      : one === "board"
-        ? fields.some(kinSpaceFits.group)
-        : one === "calendar"
-          ? calendarField(block, fields) !== undefined
-          : true;
-  const offered = new Set((block.views ?? kinSpaceLayoutsFor(fields)).filter(draws));
-  offered.add(saved);
-  return KIN_SPACE_LAYOUTS.filter((one) => offered.has(one));
-}
+export { calendarField, drawnLayout, readerViews };
 
 /** The shapes a data block may take now, by name, and the one it has. */
 function shapesOf(block: KinSpaceBlock, kit: Kit) {

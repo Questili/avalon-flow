@@ -6,6 +6,7 @@ import {
 } from "@t3tools/client-runtime/kin/kinNavigation";
 import type { KinClientsTab } from "@t3tools/client-runtime/kin/kinWorkClients";
 import { kinInMoney } from "@t3tools/client-runtime/kin/kinMoney";
+import { kinWorkEntryKind } from "@t3tools/client-runtime/kin/kinWork";
 import {
   KinAgentId,
   KinBillBatchId,
@@ -85,6 +86,36 @@ export function kinDealAddress(search: Pick<KinPlaceSearch, "tab" | "task">) {
     to: KIN_SPACE_PATH,
     search: deal === null ? {} : { page: KIN_SPACE_DEAL_PAGE, open: deal },
   };
+}
+
+/**
+ * Where an old address naming one task, client or project lands now: that record open in its
+ * Space, beside the Space's own list. Undefined while access is unknown; null keeps the address,
+ * as with no such Space, Clients unseen or turned off, or more than one thing open.
+ */
+export function kinSpaceRecordAddress(
+  search: KinPlaceSearch,
+  spaces: readonly KinNavigationSpace[] | null,
+  seesClients: boolean | null,
+  clientsOff: boolean,
+) {
+  if (search.open !== undefined || search.invalidLink !== undefined) return null;
+  const record = kinRecordOf(search);
+  const task = search.task;
+  const want =
+    record === null && task !== undefined && kinWorkEntryKind(task).noun === "task"
+      ? { space: "tasks", page: "task", open: task }
+      : record === null || task !== undefined || clientsOff
+        ? null
+        : "party" in record
+          ? { space: "clients", page: "client", open: record.party }
+          : "project" in record
+            ? { space: "projects", page: "project", open: record.project }
+            : null;
+  if (want === null) return null;
+  if (!spaces || (want.space === "clients" && seesClients === null)) return undefined;
+  if (want.space === "clients" && !seesClients) return null;
+  return spaces.some((space) => space.id === want.space && !space.archived) ? want : null;
 }
 
 export const KIN_SPACE_PATH = "/kin/$environmentId/$orgId/space/$space";

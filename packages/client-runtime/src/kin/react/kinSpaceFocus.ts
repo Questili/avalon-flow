@@ -7,6 +7,7 @@ import type {
 import { createContext, useContext, useState } from "react";
 
 export type SpaceFocus = {
+  readonly pending?: boolean;
   readonly typed?: KinSpaceFocus | undefined;
   readonly focus: KinSpaceFocus | undefined;
   readonly searchOpen: boolean;

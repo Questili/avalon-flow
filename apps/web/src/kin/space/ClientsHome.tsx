@@ -1,7 +1,7 @@
 import { useAtomValue } from "@effect/atom-react";
 import { kinIsDealKey } from "@t3tools/client-runtime/kin/kinDeals";
 import { KIN_IMPORT } from "@t3tools/client-runtime/kin/kinImport";
-import { KIN_MARKETING, kinContactListOfClients } from "@t3tools/client-runtime/kin/kinMarketing";
+import { KIN_MARKETING } from "@t3tools/client-runtime/kin/kinMarketing";
 import { kinInMoney, type KinListOpen } from "@t3tools/client-runtime/kin/kinMoney";
 import { kinPlaceInPlace } from "@t3tools/client-runtime/kin/kinNavigation";
 import {
@@ -24,12 +24,8 @@ import {
 } from "@t3tools/client-runtime/kin/kinWork";
 import {
   KIN_CLIENTS,
-  KIN_CLIENTS_DEFAULT_FILTER,
   KIN_CLIENTS_OLDER_HOST,
   KIN_PROJECTS,
-  kinClientsChosenAtom,
-  kinClientsChosenKey,
-  kinClientsQuery,
 } from "@t3tools/client-runtime/kin/kinWorkClients";
 import {
   KIN_WORK_FORM_COPY,
@@ -39,20 +35,17 @@ import { KIN_WORK_HOME } from "@t3tools/client-runtime/kin/kinWorkHome";
 import type { KinRecordKey } from "@t3tools/contracts";
 import { useNavigate, useRouter } from "@tanstack/react-router";
 import { useGT } from "gt-react";
-import { ArrowLeftIcon, DownloadIcon, PlusIcon, SearchIcon, UploadIcon, XIcon } from "lucide-react";
+import { ArrowLeftIcon, PlusIcon, SearchIcon, UploadIcon, XIcon } from "lucide-react";
 import { useState, type ReactNode } from "react";
 
 import { Button } from "../../components/ui/button";
 import { Menu, MenuItem, MenuPopup, MenuTrigger } from "../../components/ui/menu";
-import { toastManager } from "../../components/ui/toast";
-import { Tooltip, TooltipPopup, TooltipTrigger } from "../../components/ui/tooltip";
 import { useMediaQuery } from "../../hooks/useMediaQuery";
 import { cn } from "../../lib/utils";
 import { appAtomRegistry } from "../../rpc/atomRegistry";
 import { kinClient, retryKinAccess } from "../kinClient";
 import { openKinDoc } from "../KinFilePreview";
 import { KinLazy } from "../KinLazy";
-import { useKinExportList } from "../KinMarketing";
 import { KinLoadingLine } from "../KinPageLine";
 import {
   KinClientDialog,
@@ -76,7 +69,7 @@ import { KinLoadFailed, KinWorkNotice, KinWorkRowSkeletons } from "../KinWorkPar
 import { useKinOwnerLevel, useKinSeesClients } from "../useKinOwnerLevel";
 import { useKinDestinations } from "../useKinPlaces";
 import { useKinSectionOn, useKinShell } from "../useKinShell";
-import { useKinProspectsHome, useKinProspectsShown } from "../useKinSpace";
+import { useKinProspectsShown } from "../useKinSpace";
 import {
   kinWorkLiveAtom,
   useKinWork,
@@ -86,6 +79,7 @@ import {
 } from "../useKinWork";
 import type { Kit } from "./kit";
 import { SpaceHomeAdds, SpaceHomeTool, useSpaceAddsOn, type SpaceAdd } from "./SpaceAdds";
+import { ClientsExport } from "./ClientsExport";
 import { SpaceRowSkeletons } from "./surfaces";
 import { WORK_HOME_PAGE } from "./WorkHome";
 
@@ -161,7 +155,6 @@ export function ClientsHome({
   const named = (text: string) => kinSectionNamed(shell, text);
   const title = named(KIN_WORK_HOME.places.clients);
   const prospects = useKinProspectsShown(target);
-  const prospectsElsewhere = useKinProspectsHome(target);
 
   const ready = state._tag === "ready";
   const summary = ready ? state.live.summary : null;
@@ -186,7 +179,7 @@ export function ClientsHome({
     true,
   );
   const changes = useKinWorkChanges(target);
-  const exporter = useKinExportList(target);
+  const canImport = useAtomValue(kinClient.importApply.permissionAtom(environmentId));
 
   const params = { environmentId, orgId };
   const openClient = (key: KinRecordKey) => kit.open("client", key);
@@ -269,26 +262,15 @@ export function ClientsHome({
       : null;
   const addLabel = named(ownerLevel ? KIN_CLIENTS.add : KIN_CLIENTS.addProspect);
 
-  const exportClients = async () => {
-    const chosen = appAtomRegistry.get(
-      kinClientsChosenAtom(kinClientsChosenKey(environmentId, directory.names.me)),
-    );
-    const failed = await exporter.run(
-      kinContactListOfClients(
-        kinClientsQuery(
-          orgId,
-          { ...(chosen ?? KIN_CLIENTS_DEFAULT_FILTER), text: "" },
-          { prospectsElsewhere: prospectsElsewhere === true },
-        ),
-      ),
-    );
-    if (failed !== null) toastManager.add({ type: "error", title: failed });
-  };
-
   const compactToolbar = inline || (opening && beside);
   // Import takes the pane over; the list stays mounted under it so its filters and words return.
   const importing =
-    dialog === "import" && ownerLevel && hostClients && !placeRefused && sectionOff === null;
+    dialog === "import" &&
+    ownerLevel &&
+    canImport &&
+    hostClients &&
+    !placeRefused &&
+    sectionOff === null;
   // In a Space the header carries Search, Export and the adds, while the list is on screen.
   const lifted = useSpaceAddsOn();
   const toolbar = !importing && (!opening || beside);
@@ -302,6 +284,14 @@ export function ClientsHome({
       <SearchIcon />
     </Button>
   );
+  const exportTool = ownerLevel ? (
+    <ClientsExport
+      target={target}
+      me={directory.names.me}
+      label={KIN_MARKETING.exportThisList}
+      compact={compactToolbar}
+    />
+  ) : null;
   const headerAdds: ReadonlyArray<SpaceAdd> = [
     ...(addClient === null
       ? []
@@ -324,7 +314,7 @@ export function ClientsHome({
     ...(addProject === null
       ? []
       : [{ label: KIN_PROJECTS.add, run: addProject, same: "newProject" }]),
-    ...(addClient !== null && ownerLevel
+    ...(addClient !== null && ownerLevel && canImport
       ? [
           {
             label: KIN_IMPORT.entry,
@@ -381,47 +371,15 @@ export function ClientsHome({
               {!hostClients || placeRefused || sectionOff !== null ? null : lifted ? (
                 toolbar ? (
                   <>
-                    <SpaceHomeTool>
-                      {search}
-                      {ownerLevel ? (
-                        <Tooltip>
-                          <TooltipTrigger
-                            render={
-                              <Button
-                                size="icon-sm"
-                                variant="ghost"
-                                aria-label={KIN_MARKETING.exportThisList}
-                                disabled={exporter.state === "busy"}
-                                onClick={() => void exportClients()}
-                              />
-                            }
-                          >
-                            <DownloadIcon />
-                          </TooltipTrigger>
-                          <TooltipPopup>{KIN_MARKETING.exportThisList}</TooltipPopup>
-                        </Tooltip>
-                      ) : null}
-                    </SpaceHomeTool>
+                    <SpaceHomeTool>{search}</SpaceHomeTool>
+                    {exportTool}
                     <SpaceHomeAdds adds={headerAdds} />
                   </>
                 ) : null
               ) : (
                 <div className="mx-auto flex w-full max-w-5xl shrink-0 items-center justify-end gap-1 px-4 pt-3 pb-1">
                   {search}
-                  {ownerLevel ? (
-                    <Button
-                      size="sm"
-                      variant="ghost"
-                      aria-label={KIN_MARKETING.exportThisList}
-                      disabled={exporter.state === "busy"}
-                      onClick={() => void exportClients()}
-                    >
-                      <DownloadIcon />
-                      <span className={cn("max-sm:hidden", compactToolbar && "hidden")}>
-                        {KIN_MARKETING.exportThisList}
-                      </span>
-                    </Button>
-                  ) : null}
+                  {exportTool}
                   {addClient !== null && addProject !== null ? (
                     <Menu>
                       <MenuTrigger render={<Button size="sm" disabled={!connected} />}>
@@ -438,7 +396,7 @@ export function ClientsHome({
                           </MenuItem>
                         ) : null}
                         <MenuItem onClick={addProject}>{KIN_PROJECTS.add}</MenuItem>
-                        {ownerLevel ? (
+                        {ownerLevel && canImport ? (
                           <MenuItem onClick={() => setDialog("import")}>
                             {KIN_IMPORT.entry}
                           </MenuItem>

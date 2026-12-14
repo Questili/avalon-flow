@@ -11,6 +11,7 @@ import {
   kinRecordPlace,
   kinSearchHitPlace,
   kinSearchOf,
+  kinSpaceRecordAddress,
   kinTaskAddress,
   validateKinAgentSearch,
   validateKinPlaceSearch,
@@ -134,6 +135,45 @@ describe("kinDealAddress", () => {
     [{}, null],
   ] as const)("forwards %j to %j", (search, to) => {
     expect(kinDealAddress(search)).toEqual(to);
+  });
+});
+
+describe("kinSpaceRecordAddress", () => {
+  const spaces = [
+    { id: "tasks", name: "Tasks" },
+    { id: "clients", name: "Clients" },
+    { id: "projects", name: "Projects" },
+  ];
+  const task = KinRecordKey.make("W-4");
+  const project = KinRecordKey.make("P-2");
+  it.each([
+    // One task, client or project opens in its Space, whichever place the address named.
+    [{ task }, { space: "tasks", page: "task", open: task }],
+    [{ client: party }, { space: "clients", page: "client", open: party }],
+    [
+      { project, tab: "projects" },
+      { space: "projects", page: "project", open: project },
+    ],
+    // Entries, stacked records, dialogs, malformed links and Money's own pages keep the place.
+    [{ task: KinRecordKey.make("INV-1") }, null],
+    [{ client: party, task }, null],
+    [{ task, open: "search" }, null],
+    [{ task, invalidLink: "doc" }, null],
+    [{ money: "bank" }, null],
+    [{}, null],
+  ] as const)("sends %j to %j", (search, to) => {
+    expect(kinSpaceRecordAddress(search, spaces, true, false)).toEqual(to);
+  });
+
+  it("waits for access, and keeps the place without the Space, Clients or its section", () => {
+    expect(kinSpaceRecordAddress({ task }, null, true, false)).toBeUndefined();
+    expect(kinSpaceRecordAddress({ client: party }, spaces, null, false)).toBeUndefined();
+    expect(kinSpaceRecordAddress({ client: party }, spaces, false, false)).toBeNull();
+    expect(kinSpaceRecordAddress({ client: party }, spaces, true, true)).toBeNull();
+    expect(
+      kinSpaceRecordAddress({ task }, [{ ...spaces[0]!, archived: true }], true, false),
+    ).toBeNull();
+    expect(kinSpaceRecordAddress({ project }, spaces.slice(0, 2), true, false)).toBeNull();
   });
 });
 

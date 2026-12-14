@@ -96,6 +96,7 @@ import {
   type KinWorkTarget,
 } from "./state/useKinWork";
 import { KinRecordFields } from "./KinRecordFields";
+import { KinSpaceInlineMenus } from "./KinSpaceInline";
 import { KinAsideNote, KinAttentionSection } from "./KinAttention";
 import { KinProjectNoteSection } from "./components/KinProjectNote";
 import { KinSinceLookedLine, useKinScreenVisible } from "./components/KinSinceLookedLine";
@@ -137,7 +138,23 @@ export function KinProjectScreen({ route }: StaticScreenProps<KinProjectParams>)
   return <KinProjectGate key={key} environmentId={environmentId} orgId={orgId} projectKey={key} />;
 }
 
-type ProjectTarget = KinWorkTarget & { readonly projectKey: KinRecordKey };
+/** Canonical governed project panel embedded inside a Space record page. */
+export function KinProjectInline(props: KinWorkTarget & { readonly projectKey: KinRecordKey }) {
+  return (
+    <KinProjectGate
+      key={`${props.environmentId}:${props.orgId}:${props.projectKey}`}
+      environmentId={props.environmentId}
+      orgId={props.orgId}
+      projectKey={props.projectKey}
+      inline
+    />
+  );
+}
+
+type ProjectTarget = KinWorkTarget & {
+  readonly projectKey: KinRecordKey;
+  readonly inline?: boolean | undefined;
+};
 
 function KinProjectGate(props: ProjectTarget) {
   const navigation = useNavigation();
@@ -147,6 +164,16 @@ function KinProjectGate(props: ProjectTarget) {
   );
   // A teammate who follows a link asks the host nothing.
   if (gate !== null) {
+    if (props.inline) {
+      return gate === "refused" ? null : (
+        <KinGateView
+          gate={gate}
+          refused={kinWorkOnlyOwner("clients")}
+          offline={kinWorkOffline("clients")}
+          label={KIN_PROJECTS.title}
+        />
+      );
+    }
     return (
       <KinWorkFrame title={KIN_PROJECTS.title} onBack={() => navigation.goBack()}>
         <KinGateView
@@ -180,6 +207,25 @@ function KinProjectStates(props: ProjectTarget) {
       />
     );
   }
+  const offlineView = <EmptyState variant="plain" {...kinWorkOffline("clients")} />;
+  const failedView = (
+    <EmptyState
+      variant="plain"
+      {...KIN_PROJECT_FAILED}
+      action={<Button tone="secondary" label={m(KIN_RETRY)} onPress={refresh} />}
+    />
+  );
+  const loadingView = (
+    <KinLoading label="Loading project" onRetry={refresh} skeleton={<KinDetailSkeleton />} />
+  );
+  if (props.inline) {
+    if (state._tag === "gone" || state._tag === "refused" || work._tag === "refused") return null;
+    return work._tag === "offline"
+      ? offlineView
+      : state._tag === "failed" || work._tag === "failed"
+        ? failedView
+        : loadingView;
+  }
   return (
     <KinWorkFrame title={KIN_PROJECTS.title} onBack={() => navigation.goBack()}>
       {state._tag === "gone" ? (
@@ -189,15 +235,11 @@ function KinProjectStates(props: ProjectTarget) {
       ) : work._tag === "refused" ? (
         <EmptyState variant="plain" {...kinWorkOnlyOwner("clients")} />
       ) : work._tag === "offline" ? (
-        <EmptyState variant="plain" {...kinWorkOffline("clients")} />
+        offlineView
       ) : state._tag === "failed" || work._tag === "failed" ? (
-        <EmptyState
-          variant="plain"
-          {...KIN_PROJECT_FAILED}
-          action={<Button tone="secondary" label={m(KIN_RETRY)} onPress={refresh} />}
-        />
+        failedView
       ) : (
-        <KinLoading label="Loading project" onRetry={refresh} skeleton={<KinDetailSkeleton />} />
+        loadingView
       )}
     </KinWorkFrame>
   );
@@ -335,6 +377,12 @@ function KinProjectBody(
             },
           ]),
   ];
+  const openEdit = () =>
+    navigation.navigate("KinProjectForm", {
+      environmentId,
+      orgId,
+      project: view.key,
+    });
   const bar = {
     actions: [
       ...(canEdit
@@ -343,12 +391,7 @@ function KinProjectBody(
               accessibilityLabel: KIN_PROJECTS.edit,
               icon: "pencil" as const,
               disabled: busy,
-              onPress: () =>
-                navigation.navigate("KinProjectForm", {
-                  environmentId,
-                  orgId,
-                  project: view.key,
-                }),
+              onPress: openEdit,
             },
           ]
         : []),
@@ -368,193 +411,228 @@ function KinProjectBody(
         ? []
         : [{ title: "More", icon: "ellipsis" as const, items: moreItems }],
   };
-  return (
+  const body = (
     <>
-      <KinWorkFrame
-        title="Project"
-        onBack={() => navigation.goBack()}
-        actions={bar.actions}
-        menus={bar.menus}
-        scrollRef={scrollRef}
-      >
-        {offLine === null ? null : (
-          <Text textRole="footnote" className="px-2 text-foreground-muted">
-            {offLine}
-          </Text>
-        )}
-        <KinProjectSummary
-          view={view}
-          sinceLooked={sinceLooked}
-          changedOpen={changedOpen}
-          onChangedOpenChange={setChangedOpen}
-          moreOpen={moreOpen}
-          onMoreOpenChange={setMoreOpen}
-          onChangedLayout={(y) => {
-            changedY.current = y;
-          }}
-          onOpenSinceLooked={() => {
-            if (ownerLevel) setHistoryOpen(true);
-            else {
-              setMoreOpen(true);
-              setChangedOpen(true);
-              if (changedY.current !== null) {
-                scrollRef.current?.scrollTo({
-                  y: Math.max(0, changedY.current - 12),
-                  animated: true,
-                });
-              }
+      {offLine === null ? null : (
+        <Text textRole="footnote" className="px-2 text-foreground-muted">
+          {offLine}
+        </Text>
+      )}
+      <KinProjectSummary
+        view={view}
+        sinceLooked={sinceLooked}
+        changedOpen={changedOpen}
+        onChangedOpenChange={setChangedOpen}
+        moreOpen={moreOpen}
+        onMoreOpenChange={setMoreOpen}
+        onChangedLayout={(y) => {
+          changedY.current = y;
+        }}
+        onOpenSinceLooked={() => {
+          if (ownerLevel) setHistoryOpen(true);
+          else {
+            setMoreOpen(true);
+            setChangedOpen(true);
+            if (changedY.current !== null) {
+              scrollRef.current?.scrollTo({
+                y: Math.max(0, changedY.current - 12),
+                animated: true,
+              });
             }
-          }}
-          problem={problem}
-          onDismissProblem={() => setProblem(null)}
-          onConfirmHourly={canChange ? (confirmHourly) => void change({ confirmHourly }) : null}
-          hourlyDisabled={busy || props.stale}
-          onOpenTask={openTask}
-          onOpenClient={(to) => openRecord("KinClient", { environmentId, orgId, party: to })}
-          onSeeWaiting={() =>
-            openPlace("tasks", { party: null, project: view.ref, view: "waiting" })
           }
-          onAddMilestone={
-            (canChange || leads) && view.adds && view.state === "open"
-              ? () =>
-                  navigation.navigate("KinMilestoneForm", {
-                    environmentId,
-                    orgId,
-                    project: view.key,
-                  })
-              : null
-          }
-          onChangeLead={
-            canChange
-              ? () =>
-                  navigation.navigate("KinProjectLead", {
-                    environmentId,
-                    orgId,
-                    project: view.key,
-                  })
-              : null
-          }
-          privacy={{
-            shown: canChange,
-            disabled: busy || view.privacy.inherited,
-            onChange: (sensitive) => void change({ sensitive }),
-          }}
-          tasks={
-            <KinProjectTasksSection
-              environmentId={environmentId}
-              orgId={orgId}
-              view={view}
-              names={props.directory.names}
-              now={now}
-              onOpenTask={openTask}
-              onAddTask={addTask}
-              onSeeTasks={(to) => openPlace("tasks", { party: null, project: view.ref, view: to })}
-            />
-          }
-          people={
-            <KinProjectPeopleSection
-              environmentId={environmentId}
-              orgId={orgId}
-              view={view}
-              shown={KIN_PROJECT_SHOWN.phone.people}
-              onChanged={props.onRefresh}
-              onChangeLead={
-                canChange
-                  ? () =>
-                      navigation.navigate("KinProjectLead", {
-                        environmentId,
-                        orgId,
-                        project: view.key,
-                      })
-                  : null
-              }
-              onAdd={() =>
-                navigation.navigate("KinProjectPeople", {
+        }}
+        problem={problem}
+        onDismissProblem={() => setProblem(null)}
+        onConfirmHourly={canChange ? (confirmHourly) => void change({ confirmHourly }) : null}
+        hourlyDisabled={busy || props.stale}
+        onOpenTask={openTask}
+        onOpenClient={(to) => openRecord("KinClient", { environmentId, orgId, party: to })}
+        onSeeWaiting={() => openPlace("tasks", { party: null, project: view.ref, view: "waiting" })}
+        onAddMilestone={
+          (canChange || leads) && view.adds && view.state === "open"
+            ? () =>
+                navigation.navigate("KinMilestoneForm", {
                   environmentId,
                   orgId,
                   project: view.key,
                 })
-              }
+            : null
+        }
+        onChangeLead={
+          canChange
+            ? () =>
+                navigation.navigate("KinProjectLead", {
+                  environmentId,
+                  orgId,
+                  project: view.key,
+                })
+            : null
+        }
+        privacy={{
+          shown: canChange,
+          disabled: busy || view.privacy.inherited,
+          onChange: (sensitive) => void change({ sensitive }),
+        }}
+        tasks={
+          <KinProjectTasksSection
+            environmentId={environmentId}
+            orgId={orgId}
+            view={view}
+            names={props.directory.names}
+            now={now}
+            onOpenTask={openTask}
+            onAddTask={addTask}
+            onSeeTasks={(to) => openPlace("tasks", { party: null, project: view.ref, view: to })}
+          />
+        }
+        people={
+          <KinProjectPeopleSection
+            environmentId={environmentId}
+            orgId={orgId}
+            view={view}
+            shown={KIN_PROJECT_SHOWN.phone.people}
+            onChanged={props.onRefresh}
+            onChangeLead={
+              canChange
+                ? () =>
+                    navigation.navigate("KinProjectLead", {
+                      environmentId,
+                      orgId,
+                      project: view.key,
+                    })
+                : null
+            }
+            onAdd={() =>
+              navigation.navigate("KinProjectPeople", {
+                environmentId,
+                orgId,
+                project: view.key,
+              })
+            }
+          />
+        }
+        results={
+          props.page.results === undefined ? null : (
+            <KinCampaignResultsSection
+              results={props.page.results}
+              audience={view.audience}
+              deals={dealsOn}
+              shell={shell}
+              onOpen={(id) => {
+                const opened = kinCampaignResultOpens(orgId, view.key, view.name, id);
+                navigation.navigate("KinMarketingList", {
+                  environmentId,
+                  orgId,
+                  title: opened.title,
+                  ...(opened.to === "contacts"
+                    ? { campaign: view.key }
+                    : opened.to === "deals"
+                      ? { campaign: view.key, deals: id === "won" ? "won" : "open" }
+                      : {
+                          cameFrom: opened.filter.cameFrom ?? "",
+                          show: id === "prospects" ? "prospects" : "clients",
+                        }),
+                });
+              }}
             />
-          }
-          results={
-            props.page.results === undefined ? null : (
-              <KinCampaignResultsSection
-                results={props.page.results}
-                audience={view.audience}
-                deals={dealsOn}
-                shell={shell}
-                onOpen={(id) => {
-                  const opened = kinCampaignResultOpens(orgId, view.key, view.name, id);
-                  navigation.navigate("KinMarketingList", {
-                    environmentId,
-                    orgId,
-                    title: opened.title,
-                    ...(opened.to === "contacts"
-                      ? { campaign: view.key }
-                      : opened.to === "deals"
-                        ? { campaign: view.key, deals: id === "won" ? "won" : "open" }
-                        : {
-                            cameFrom: opened.filter.cameFrom ?? "",
-                            show: id === "prospects" ? "prospects" : "clients",
-                          }),
-                  });
-                }}
-              />
-            )
-          }
-          docs={
-            <KinFileList
-              environmentId={environmentId}
-              orgId={orgId}
-              names={props.directory.names}
-              filedUnder={view.key}
-              shown={KIN_PROJECT_SHOWN.phone.docs}
-            />
-          }
-          attention={
-            <>
+          )
+        }
+        docs={
+          <KinFileList
+            environmentId={environmentId}
+            orgId={orgId}
+            names={props.directory.names}
+            filedUnder={view.key}
+            shown={KIN_PROJECT_SHOWN.phone.docs}
+          />
+        }
+        attention={
+          <>
+            {props.inline ? null : (
               <KinRecordFields target={props} record={view.key} list="projects" />
-              <KinAsideNote
-                environmentId={environmentId}
-                orgId={orgId}
-                record={view.key}
-                names={props.directory.names}
-              />
-              <KinAttentionSection
-                environmentId={environmentId}
-                orgId={orgId}
-                scope={{ type: "project", key: view.key }}
-                names={props.directory.names}
-                onOpen={(to) => {
-                  if (to.type === "record") openTask(to.key);
-                }}
-              />
-            </>
-          }
-          lists={
-            <KinPlaceLists
+            )}
+            <KinAsideNote
               environmentId={environmentId}
               orgId={orgId}
-              place={{ project: { key: view.key, title: view.name } }}
-              seq={props.stale ? null : props.page.seq}
-              directory={props.directory}
+              record={view.key}
+              names={props.directory.names}
             />
-          }
-          note={
-            props.page.can?.note === undefined ? null : (
-              <KinProjectNoteSection
-                environmentId={environmentId}
-                orgId={orgId}
-                projectKey={view.key}
-                note={props.page.note ?? null}
-                canEdit={props.page.can.note && canNote}
-                onChanged={props.onRefresh}
-              />
-            )
-          }
-        />
-      </KinWorkFrame>
+            <KinAttentionSection
+              environmentId={environmentId}
+              orgId={orgId}
+              scope={{ type: "project", key: view.key }}
+              names={props.directory.names}
+              onOpen={(to) => {
+                if (to.type === "record") openTask(to.key);
+              }}
+            />
+          </>
+        }
+        lists={
+          <KinPlaceLists
+            environmentId={environmentId}
+            orgId={orgId}
+            place={{ project: { key: view.key, title: view.name } }}
+            seq={props.stale ? null : props.page.seq}
+            directory={props.directory}
+          />
+        }
+        note={
+          props.page.can?.note === undefined ? null : (
+            <KinProjectNoteSection
+              environmentId={environmentId}
+              orgId={orgId}
+              projectKey={view.key}
+              note={props.page.note ?? null}
+              canEdit={props.page.can.note && canNote}
+              onChanged={props.onRefresh}
+            />
+          )
+        }
+      />
+    </>
+  );
+  return (
+    <>
+      {props.inline ? (
+        <View className="gap-4">
+          {canEdit || addTask !== null || bar.menus.length > 0 ? (
+            <View className="flex-row flex-wrap items-center gap-2">
+              {addTask === null ? null : (
+                <Button
+                  tone="primary"
+                  size="compact"
+                  icon="plus"
+                  label={KIN_PROJECTS.addATask}
+                  onPress={addTask}
+                />
+              )}
+              {canEdit ? (
+                <Button
+                  tone="secondary"
+                  size="compact"
+                  icon="pencil"
+                  label={KIN_PROJECTS.edit}
+                  disabled={busy}
+                  onPress={openEdit}
+                />
+              ) : null}
+              <KinSpaceInlineMenus menus={bar.menus} />
+            </View>
+          ) : null}
+          {body}
+        </View>
+      ) : (
+        <KinWorkFrame
+          title="Project"
+          onBack={() => navigation.goBack()}
+          actions={bar.actions}
+          menus={bar.menus}
+          scrollRef={scrollRef}
+        >
+          {body}
+        </KinWorkFrame>
+      )}
       {ownerLevel && historyOpen ? (
         <KinProjectHistorySheet
           environmentId={environmentId}

@@ -1,5 +1,6 @@
 import { KIN_SEARCH } from "@t3tools/client-runtime/kin/kinDocs";
 import { KIN_SPACE_COPY } from "@t3tools/client-runtime/kin/kinSpace";
+import { kinSpaceReaderViews } from "@t3tools/client-runtime/kin/kinSpaceBlocks";
 import { KIN_TASK_FILTER } from "@t3tools/client-runtime/kin/kinTasksList";
 import type { KinWorkAction } from "@t3tools/client-runtime/kin/kinWorkChanges";
 import { KIN_WORK_HOME } from "@t3tools/client-runtime/kin/kinWorkHome";
@@ -234,7 +235,7 @@ export function KinSpaceListTrailing({
   layout: KinSpaceLayout;
   onLayout: (layout: KinSpaceLayout) => void;
 }) {
-  const views = [...new Set([block.layout, ...(block.views ?? [])])];
+  const views = kinSpaceReaderViews(block, list.fields);
   const where = held?.where ?? [];
   const choices = focus === null ? null : kinSpaceFilterChoices(list.fields, block.source.where);
   const offered = choices !== null && (choices.menus.length > 0 || choices.dates.length > 0);

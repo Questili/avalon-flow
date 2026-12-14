@@ -1,6 +1,7 @@
 import { KIN_SPACE_COPY } from "@t3tools/client-runtime/kin/kinSpace";
 import {
   kinSpaceIsCommand,
+  kinSpaceIsRecordSlot,
   kinSpaceIsNativeSlot,
   KIN_SPACE_NATIVE_SLOTS,
   KIN_SPACE_SLOT_PART,
@@ -32,6 +33,11 @@ export const WorkHome = kinLazy(() =>
 );
 export const ClientsHome = kinLazy(() =>
   import("./ClientsHome").then(({ ClientsHome }) => ({ default: ClientsHome })),
+);
+const SpaceRecordActions = kinLazy(() =>
+  import("./SpaceRecordActions").then(({ SpaceRecordActions }) => ({
+    default: SpaceRecordActions,
+  })),
 );
 const SpaceCommand = kinLazy(() =>
   import("./SpaceCommand").then(({ SpaceCommand }) => ({ default: SpaceCommand })),
@@ -109,6 +115,12 @@ function SpaceBlock(props: { readonly block: KinSpaceBlock; readonly kit: Kit })
     case "record":
       return <RecordBlock block={block} kit={kit} />;
     case "slot":
+      if (kinSpaceIsRecordSlot(block.slot))
+        return !kit.param ? null : (
+          <KinLazy fallback={<SpaceRowSkeletons />}>
+            <SpaceRecordActions kit={kit} slot={block.slot} />
+          </KinLazy>
+        );
       if (kinSpaceIsCommand(block.slot))
         return (
           <SpaceAddPlace block={block.id}>

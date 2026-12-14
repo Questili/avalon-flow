@@ -34,6 +34,7 @@ import {
 } from "@t3tools/client-runtime/kin/kinMoneyForms";
 import { kinDefaultTemplate, KIN_TEMPLATES } from "@t3tools/client-runtime/kin/kinTemplates";
 import { kinWorkDayOf, kinWorkDueLabel } from "@t3tools/client-runtime/kin/kinWork";
+import { KIN_WORK_COPY } from "@t3tools/client-runtime/kin/kinWorkChanges";
 import {
   EnvironmentId,
   KinListId,
@@ -681,7 +682,11 @@ const targetOf = (params: { readonly environmentId: string; readonly orgId: stri
  */
 export function KinMakeDocumentStep(
   props: KinWorkTarget &
-    KinMakeStep & { readonly itemKey: KinRecordKey; readonly onBack: () => void },
+    KinMakeStep & {
+      readonly itemKey: KinRecordKey;
+      readonly onBack: () => void;
+      readonly inline?: boolean | undefined;
+    },
 ) {
   const navigation = useNavigation();
   const actions = useKinMoneyActions(props);
@@ -751,12 +756,25 @@ export function KinMakeDocumentStep(
   const [requestId] = useState(uuidv4);
   const close = props.onBack;
   const title = KIN_INVOICES.makePdf;
-  if (!allowed)
+  if (!allowed) {
+    const gateView = (
+      <KinGateView gate={gate ?? "refused"} refused={KIN_LISTS.onlyOwner} label={title} />
+    );
+    if (props.inline)
+      return (
+        <View className="gap-3">
+          {gateView}
+          <View className="flex-row justify-start">
+            <Button tone="secondary" size="compact" label={KIN_WORK_COPY.cancel} onPress={close} />
+          </View>
+        </View>
+      );
     return (
       <KinWorkFrame title={title} onBack={close} guardBack>
-        <KinGateView gate={gate ?? "refused"} refused={KIN_LISTS.onlyOwner} label={title} />
+        {gateView}
       </KinWorkFrame>
     );
+  }
   const { state } = recipes;
   const templates = state._tag === "ready" ? kinTemplatesFor(state.value.recipes, props.list) : [];
   const recipe = templates.find((one) => one.name === picked) ?? kinDefaultTemplate(templates);
@@ -779,29 +797,22 @@ export function KinMakeDocumentStep(
     setPreviewed(recipe.name);
   };
   const ready = recipe !== null && previewed === recipe.name;
-  return (
-    <KinWorkFrame
-      title={title}
-      form
-      showTop={linesProblem}
-      onBack={close}
-      guardBack
-      confirm={
-        recipe === null
-          ? undefined
-          : {
-              label: KIN_INVOICES.file,
-              loading: actions.busy && ready,
-              disabled: actions.busy || !ready,
-              onPress: async () => {
-                const inputs = inputsOf(recipe);
-                if (inputs === null) return;
-                if ((await actions.file(recipe.name, props.itemKey, requestId, inputs)) !== null)
-                  close();
-              },
-            }
-      }
-    >
+  const confirm =
+    recipe === null
+      ? undefined
+      : {
+          label: KIN_INVOICES.file,
+          loading: actions.busy && ready,
+          disabled: actions.busy || !ready,
+          onPress: async () => {
+            const inputs = inputsOf(recipe);
+            if (inputs === null) return;
+            if ((await actions.file(recipe.name, props.itemKey, requestId, inputs)) !== null)
+              close();
+          },
+        };
+  const body = (
+    <>
       {state._tag === "loading" ? (
         <KinWorkLoading label="Loading templates" />
       ) : state._tag !== "ready" ? (
@@ -909,6 +920,47 @@ export function KinMakeDocumentStep(
           setShown(null);
         }}
       />
+    </>
+  );
+  if (props.inline) {
+    return (
+      <View className="gap-4">
+        <View className="flex-row items-center justify-between gap-2 px-2">
+          <Text textRole="headline" accessibilityRole="header" className="font-t3-medium">
+            {title}
+          </Text>
+          <Button
+            tone="secondary"
+            size="compact"
+            label={KIN_WORK_COPY.cancel}
+            disabled={actions.busy}
+            onPress={close}
+          />
+        </View>
+        {body}
+        {confirm === undefined ? null : (
+          <Button
+            tone="primary"
+            fullWidth
+            label={confirm.label}
+            loading={confirm.loading}
+            disabled={confirm.disabled}
+            onPress={() => void confirm.onPress()}
+          />
+        )}
+      </View>
+    );
+  }
+  return (
+    <KinWorkFrame
+      title={title}
+      form
+      showTop={linesProblem}
+      onBack={close}
+      guardBack
+      confirm={confirm}
+    >
+      {body}
     </KinWorkFrame>
   );
 }

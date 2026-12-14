@@ -1,6 +1,8 @@
 import {
   formatKinMoney,
   KIN_SPACE_COMMANDS,
+  KIN_SPACE_RECORD_SLOTS,
+  kinSpaceIsRecordSlot,
   KIN_SPACE_NATIVE_SLOTS,
   kinSpaceIsCommand,
   kinSpaceIsNativeSlot,
@@ -278,6 +280,8 @@ export function kinSpaceMorph(
 /** Older saved layouts can omit a title. Never display the internal part key in its place. */
 export function kinSpaceBlockTitle(block: KinSpaceBlock | KinSpaceContainer, m: M = mFallback) {
   if (block.type === "slot" && kinSpaceIsCommand(block.slot)) return KIN_SPACE_COMMANDS[block.slot];
+  if (block.type === "slot" && kinSpaceIsRecordSlot(block.slot))
+    return KIN_SPACE_RECORD_SLOTS[block.slot];
   if (block.title?.trim()) return block.title;
   if (block.type === "actions") return block.items.map((item) => item.label).join(" / ");
   if (block.type === "container")

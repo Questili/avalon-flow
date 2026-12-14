@@ -301,6 +301,33 @@ describe("round four", () => {
   });
 });
 
+describe("record-bound Space controls", () => {
+  it.each([
+    ["taskActions", "work"],
+    ["projectActions", "projects"],
+    ["clientActions", "clients"],
+    ["invoiceActions", "invoices"],
+    ["entryActions", "list:releases"],
+  ] as const)("binds %s only to an opened %s record", (slot, list) => {
+    const actions = { type: "slot", id: "buttons", slot } as const;
+    const record = { type: "record", id: "details", list, fields: ["title"] } as const;
+    const check = (blocks: readonly KinSpaceBlock[], key = true) =>
+      kinSpaceMisfits(
+        {
+          name: "Work",
+          version: 1,
+          pages: [{ id: "detail", ...(key ? { param: "key" as const } : {}), blocks }],
+        },
+        () => [{ name: "title", label: "Title", kind: "text", writes: false }],
+      ).map((item) => item.part);
+    expect(check([record, actions])).toEqual([]);
+    expect(check([actions])).toContain("buttons");
+    expect(check([record, actions], false)).toContain("buttons");
+    expect(check([{ ...record, list: "deals" }, actions])).toContain("buttons");
+    expect(check([record, actions, { ...actions, id: "again" }])).toContain("again");
+  });
+});
+
 describe("a slot this client has no piece for", () => {
   it("decodes, so the rest of the space still draws, and the client says to update for it", () => {
     const body = decodeAnyBody({

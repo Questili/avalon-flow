@@ -1,4 +1,11 @@
 import { KIN_SPACE_COPY, kinSpaceListView } from "@t3tools/client-runtime/kin/kinSpace";
+import {
+  kinSpacePickedViewValid,
+  kinSpaceSavedLayoutKey,
+  kinSpaceShownLayout,
+  kinSpaceSummaryMatchesPage,
+  type KinSpacePickedView,
+} from "@t3tools/client-runtime/kin/kinSpaceBlocks";
 import { useSpaceFocus } from "@t3tools/client-runtime/kin/react/kinSpaceFocus";
 import {
   kinSpaceCurrencyOf,
@@ -7,7 +14,6 @@ import {
   kinSpaceSourceRows,
   type KinSpaceBlock,
   type KinSpaceFigure,
-  type KinSpaceLayout,
   type KinSpaceListBlock,
   type KinSpaceRow,
   type KinSpaceRowsResult,
@@ -15,7 +21,7 @@ import {
 import { useEffect, useRef, useState } from "react";
 
 import { Button } from "../../components/ui/button";
-import { BlockHeader, drawnLayout, readerViews } from "./BlockHeader";
+import { BlockHeader, readerViews } from "./BlockHeader";
 import { reads, summaryOf, summarySumText, sumText, type Kit } from "./kit";
 import { useUnreadWords } from "./UnreadNote";
 import { ListBoard } from "./ListBoard";
@@ -74,6 +80,8 @@ interface PagedState {
   readonly rows: ReadonlyArray<KinSpaceRow>;
   readonly total: number | null;
   readonly nextCursor: string | null;
+  readonly seq: number | undefined;
+  readonly stamp: string | undefined;
   readonly loading: boolean;
 }
 
@@ -90,12 +98,11 @@ export function ListBlock(props: { readonly block: KinSpaceListBlock; readonly k
       ? ""
       : `${serverSummary.count}:${(serverSummary.groups ?? []).map((g) => `${g.value ?? ""}=${g.count}`).join(",")}`;
   const layout = block.layout;
-  const saved = drawnLayout(block);
   const views = readerViews(block, fields);
   // The reader's own view, held only here: browsing writes nothing, and a new saved layout wins.
-  const [picked, setPicked] = useState<{ view: KinSpaceLayout; over: string } | null>(null);
-  const shown =
-    picked !== null && picked.over === saved && views.includes(picked.view) ? picked.view : saved;
+  const [picked, setPicked] = useState<KinSpacePickedView | null>(null);
+  if (picked !== null && !kinSpacePickedViewValid(picked, block, views)) setPicked(null);
+  const shown = kinSpaceShownLayout(picked, block, views);
   // A board pages by lane only as saved, where the host groups it; any other view pages flat.
   const savedBoard = layout === "board" && shown === "board";
   const hasRowsRpc = typeof kit.send.rows === "function";
@@ -161,6 +168,8 @@ export function ListBlock(props: { readonly block: KinSpaceListBlock; readonly k
             rows,
             total: serverSummary?.count ?? listView?.total ?? null,
             nextCursor: cursor,
+            seq: kit.view.seq,
+            stamp: kit.view.stamp,
             loading: true,
           },
     );
@@ -204,6 +213,8 @@ export function ListBlock(props: { readonly block: KinSpaceListBlock; readonly k
       rows: merged,
       total: out.value.total,
       nextCursor: out.value.nextCursor,
+      seq: out.value.seq,
+      stamp: out.value.stamp,
       loading: false,
     });
   };
@@ -291,6 +302,8 @@ export function ListBlock(props: { readonly block: KinSpaceListBlock; readonly k
                 rows: nextRows,
                 total: out.value.total,
                 nextCursor: out.value.nextCursor,
+                seq: out.value.seq,
+                stamp: out.value.stamp,
                 loading: false,
               },
               out.value.seq,
@@ -316,7 +329,19 @@ export function ListBlock(props: { readonly block: KinSpaceListBlock; readonly k
         if (!out.ok) return done(null);
         keepReading = read(out.value);
       }
-      show({ scopeKey, rows: collected, total, nextCursor, loading: false }, lastSeq, lastStamp);
+      show(
+        {
+          scopeKey,
+          rows: collected,
+          total,
+          nextCursor,
+          seq: lastSeq,
+          stamp: lastStamp,
+          loading: false,
+        },
+        lastSeq,
+        lastStamp,
+      );
       done(nextCursor);
     };
     void refreshInPlace();
@@ -379,10 +404,22 @@ export function ListBlock(props: { readonly block: KinSpaceListBlock; readonly k
     );
   const context = { me: kit.view.me, now: kit.now, param: kit.param, zone: kit.view.zone };
   const kept =
-    activePaged !== null && activePaged.rows.length > 0
+    activePaged !== null
       ? activePaged.rows
       : kinSpaceSourceRows(block.source, fields, rows, context);
-  const totalCount = serverSummary?.count ?? activePaged?.total ?? kept.length;
+  const summary =
+    activePaged === null ||
+    kinSpaceSummaryMatchesPage({
+      summaryCount: serverSummary?.count,
+      viewSeq: kit.view.seq,
+      viewStamp: kit.view.stamp,
+      pageTotal: activePaged.total,
+      pageSeq: activePaged.seq,
+      pageStamp: activePaged.stamp,
+    })
+      ? serverSummary
+      : undefined;
+  const totalCount = summary?.count ?? activePaged?.total ?? kept.length;
   const groupBy =
     shown === "board" ? (block.groupBy ?? fields.find(kinSpaceFits.group)?.name) : block.groupBy;
   // A calendar files the rows by day itself.
@@ -391,26 +428,26 @@ export function ListBlock(props: { readonly block: KinSpaceListBlock; readonly k
       ? [{ value: null, rows: kept }]
       : kinSpaceGroups(block.source, fields, kept, groupBy, context);
   const currency =
-    serverSummary?.currency !== undefined
-      ? serverSummary.currency
+    summary?.currency !== undefined
+      ? summary.currency
       : block.total === undefined
         ? null
         : kinSpaceCurrencyOf({ op: "sum", field: block.total }, kept);
   const totalText =
     block.total === undefined
       ? null
-      : serverSummary !== undefined
-        ? summarySumText(kit, serverSummary.sums, {
-            count: serverSummary.count,
-            ...(serverSummary.unseen === true ? { unseen: true } : {}),
+      : summary !== undefined
+        ? summarySumText(kit, summary.sums, {
+            count: summary.count,
+            ...(summary.unseen === true ? { unseen: true } : {}),
             zeroIn: currency,
           })
         : sumText(kit, block.total, kept);
   // The host counts groups as the block is saved; a view grouped otherwise counts its own rows.
   const groupSummaryByValue =
-    serverSummary?.groups === undefined || groupBy !== block.groupBy || shown === "calendar"
+    summary?.groups === undefined || groupBy !== block.groupBy || shown === "calendar"
       ? undefined
-      : new Map(serverSummary.groups.map((one) => [one.value, one] as const));
+      : new Map(summary.groups.map((one) => [one.value, one] as const));
   const drawn: Drawn = {
     block: groupBy === block.groupBy ? block : ({ ...block, groupBy } as KinSpaceListBlock),
     kit,
@@ -454,7 +491,12 @@ export function ListBlock(props: { readonly block: KinSpaceListBlock; readonly k
             block={block}
             kit={kit}
             focus={focus}
-            view={{ views, shown, pick: (view) => setPicked({ view, over: saved }) }}
+            view={{
+              views,
+              shown,
+              pick: (view) =>
+                setPicked({ blockId: block.id, view, over: kinSpaceSavedLayoutKey(block) }),
+            }}
           />
         }
       />

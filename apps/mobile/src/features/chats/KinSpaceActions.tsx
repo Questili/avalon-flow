@@ -1,5 +1,6 @@
 import { useAtomValue } from "@effect/atom-react";
 import { useNavigation } from "@react-navigation/native";
+import { kinHostLink } from "@t3tools/client-runtime/kin/kinHost";
 import { spaceEntryAdds, spaceEntryForm } from "@t3tools/client-runtime/kin/kinSpaceEntry";
 import { kinFailureText } from "@t3tools/client-runtime/kin/kinAnswers";
 import { KIN_SPACE_COPY } from "@t3tools/client-runtime/kin/kinSpace";
@@ -26,8 +27,9 @@ import { KinListPickRow } from "./components/KinListPickRow";
 import { useKinTab } from "./components/KinTab";
 import { KinWorkTextField, useKinAskBeforeDiscard } from "./components/KinWorkPieces";
 import { kinClient } from "./state/kinClient";
-import type { KinSpaceAdd } from "./state/kinSpaceCommands";
+import { kinSpaceDedupeAdds, type KinSpaceAdd } from "./state/kinSpaceCommands";
 import type { KinSpaceKit } from "./state/kinSpaceKit";
+import { useKinHostAt } from "./state/useKinHost";
 
 type Item = Extract<KinSpaceBlock, { type: "actions" }>["items"][number];
 
@@ -35,17 +37,22 @@ export function useKinSpaceRegisterAdds(kit: KinSpaceKit, page: KinSpacePage | u
   const navigation = useNavigation();
   const { target, view } = kit;
   const canCreate = useAtomValue(kinClient.workCreate.permissionAtom(target.environmentId));
+  const connected = kinHostLink(useKinHostAt(target.environmentId)) === "connected";
   const drafting = useKinSpaceDrafting();
   if (!canCreate || drafting) return [];
   return spaceEntryAdds(page, view, kit.openKey).map(({ list, title }) => ({
     list,
     title,
-    onPress: () =>
+    same: "entry:" + list,
+    disabled: !connected,
+    onPress: () => {
+      if (!connected) return;
       navigation.navigate("KinListEntryNew", {
         environmentId: target.environmentId,
         orgId: target.orgId,
         list,
-      }),
+      });
+    },
   }));
 }
 
@@ -136,36 +143,51 @@ export function useKinSpaceActionAdds(
   const controller = useContext(DraftContext);
   const canAddDeal = useAtomValue(kinClient.workDealCreate.permissionAtom(target.environmentId));
   const canAddEntry = useAtomValue(kinClient.workCreate.permissionAtom(target.environmentId));
+  const connected = kinHostLink(useKinHostAt(target.environmentId)) === "connected";
   if (!controller || controller.draft) return [];
-  const items = parts.flatMap((part) => (part.type === "actions" ? part.items : []));
-  return items
-    .filter(
-      (item) =>
-        view.can.add.includes(item.list) &&
-        (item.list === "deals"
-          ? canAddDeal
-          : kinSpaceRegisterId(item.list) !== null
-            ? canAddEntry && (spaceEntryForm(item) !== null || controller.granted)
-            : controller.granted),
-    )
-    .map((item): KinSpaceAdd => {
-      const plan = spaceAddPlan(view, item);
-      const add = { id: "action:" + item.id, title: item.label, icon: "plus" as const };
-      if (plan._tag === "refused") return { ...add, why: kit.m(plan.why), onPress: () => {} };
-      return {
-        ...add,
-        onPress: () =>
-          plan._tag === "entry"
-            ? navigation.navigate("KinListEntryNew", {
+  const items = parts.flatMap((part) =>
+    part.type === "actions" && !part.hidden ? part.items : [],
+  );
+  return kinSpaceDedupeAdds(
+    items
+      .filter(
+        (item) =>
+          view.can.add.includes(item.list) &&
+          (item.list === "deals"
+            ? canAddDeal
+            : kinSpaceRegisterId(item.list) !== null
+              ? canAddEntry && (spaceEntryForm(item) !== null || controller.granted)
+              : controller.granted),
+      )
+      .map((item): KinSpaceAdd => {
+        const plan = spaceAddPlan(view, item);
+        const add = { id: "action:" + item.id, title: item.label, icon: "plus" as const };
+        if (plan._tag === "refused") return { ...add, why: kit.m(plan.why), onPress: () => {} };
+        return {
+          ...add,
+          ...(plan._tag === "entry"
+            ? { same: "entry:" + plan.list }
+            : plan._tag === "deal"
+              ? { same: "newDeal" }
+              : {}),
+          disabled: !connected,
+          onPress: () => {
+            if (!connected) return;
+            if (plan._tag === "entry") {
+              navigation.navigate("KinListEntryNew", {
                 environmentId: target.environmentId,
                 orgId: target.orgId,
                 list: plan.list,
-              })
-            : plan._tag === "deal"
-              ? navigation.navigate("KinDealNew", target)
-              : controller.start(item),
-      };
-    });
+              });
+            } else if (plan._tag === "deal") {
+              navigation.navigate("KinDealNew", target);
+            } else {
+              controller.start(item);
+            }
+          },
+        };
+      }),
+  );
 }
 
 export function KinSpaceAddDraft({ kit }: { readonly kit: KinSpaceKit }) {

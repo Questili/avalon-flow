@@ -110,6 +110,7 @@ import { KinAsideNote } from "./KinAttention";
 import { useKinOpenPlace, useKinOpenPlaceList } from "./state/kinHomeTab";
 import { useKinWorkLink } from "./state/kinWorkLink";
 import { KinRecordFields } from "./KinRecordFields";
+import { KinSpaceInlineMenus } from "./KinSpaceInline";
 import { KinWatchLine } from "./KinWatchLine";
 import { useKinTaskRowChat } from "./components/KinTaskDiscuss";
 import { useKinProspectsShown } from "./state/useKinSpaces";
@@ -148,7 +149,23 @@ export function KinClientScreen({ route }: StaticScreenProps<KinClientParams>) {
   return <KinClientGate key={key} environmentId={environmentId} orgId={orgId} clientKey={key} />;
 }
 
-type ClientTarget = KinWorkTarget & { readonly clientKey: KinRecordKey };
+/** Canonical governed client panel embedded inside a Space record page. */
+export function KinClientInline(props: KinWorkTarget & { readonly clientKey: KinRecordKey }) {
+  return (
+    <KinClientGate
+      key={`${props.environmentId}:${props.orgId}:${props.clientKey}`}
+      environmentId={props.environmentId}
+      orgId={props.orgId}
+      clientKey={props.clientKey}
+      inline
+    />
+  );
+}
+
+type ClientTarget = KinWorkTarget & {
+  readonly clientKey: KinRecordKey;
+  readonly inline?: boolean | undefined;
+};
 
 function KinClientGate(props: ClientTarget) {
   const navigation = useNavigation();
@@ -157,6 +174,7 @@ function KinClientGate(props: ClientTarget) {
   const allowed = useAtomValue(kinClient.workRead.permissionAtom(props.environmentId));
   // A teammate who follows a link asks the host nothing.
   if (!allowed) {
+    if (props.inline) return null;
     return (
       <KinWorkFrame title={KIN_CLIENTS.title} onBack={() => navigation.goBack()}>
         <EmptyState variant="plain" {...kinSectionNamedWords(shell, KIN_CLIENT_REFUSED)} />
@@ -174,6 +192,22 @@ function KinClientStates(props: ClientTarget) {
   const { state, refresh } = useKinClientPage(props, props.clientKey);
   if (state._tag === "ready") {
     return <KinClientBody {...props} page={state.value} stale={state.stale} onRefresh={refresh} />;
+  }
+  if (props.inline) {
+    if (state._tag === "gone" || state._tag === "refused") return null;
+    return state._tag === "loading" ? (
+      <KinLoading
+        label={kinSectionNamed(shell, "Loading client")}
+        onRetry={refresh}
+        skeleton={<KinDetailSkeleton />}
+      />
+    ) : (
+      <EmptyState
+        variant="plain"
+        {...kinSectionNamedWords(shell, KIN_CLIENT_FAILED)}
+        action={<Button tone="secondary" label={m(KIN_RETRY)} onPress={refresh} />}
+      />
+    );
   }
   return (
     <KinWorkFrame title={KIN_CLIENTS.title} onBack={() => navigation.goBack()}>
@@ -588,27 +622,22 @@ function KinClientBody(
           ),
           bottomInset: Math.max(insets.bottom, 12),
         };
-  return (
-    <KinWorkFrame
-      title={
-        view.vendor
-          ? KIN_CLIENTS.kindVendor
-          : view.prospect
-            ? KIN_CLIENTS.kindProspect
-            : KIN_CLIENTS.kindClient
-      }
-      onBack={() => navigation.goBack()}
-      refresh={{ accessibilityLabel: "Refresh", onPress: props.onRefresh }}
-      footer={closeFooter}
-      menus={[
-        ...(addItems.length === 0
-          ? []
-          : [{ title: "Add", icon: "plus" as const, primary: true, items: addItems }]),
-        ...(moreItems.length === 0
-          ? []
-          : [{ title: "More", icon: "ellipsis" as const, items: moreItems }]),
-      ]}
-    >
+  const menus = [
+    ...(addItems.length === 0
+      ? []
+      : [{ title: "Add", icon: "plus" as const, primary: true, items: addItems }]),
+    ...(moreItems.length === 0
+      ? []
+      : [{ title: "More", icon: "ellipsis" as const, items: moreItems }]),
+  ];
+  const content = (
+    <>
+      {props.inline && menus.length > 0 ? (
+        <View className="flex-row flex-wrap items-center gap-2">
+          <KinSpaceInlineMenus menus={menus} />
+        </View>
+      ) : null}
+      {props.inline ? toast : null}
       {feedback?.undo === null ? (
         <Notice message={feedback.text} tone="danger" onDismiss={feedback.dismiss} />
       ) : null}
@@ -661,7 +690,7 @@ function KinClientBody(
       {problem === null ? null : (
         <KinWorkProblemNotice problem={problem} onDismiss={() => setProblem(null)} />
       )}
-      <KinRecordFields target={props} record={view.key} list="clients" />
+      {props.inline ? null : <KinRecordFields target={props} record={view.key} list="clients" />}
       <KinAsideNote {...target} record={view.key} names={names} />
       <KinWatchLine {...target} recordKey={view.key} />
       {main === null && balance === undefined ? null : (
@@ -1092,6 +1121,24 @@ function KinClientBody(
           </KinFoldSection>
         )}
       </View>
+    </>
+  );
+  if (props.inline) return <View className="gap-4">{content}</View>;
+  return (
+    <KinWorkFrame
+      title={
+        view.vendor
+          ? KIN_CLIENTS.kindVendor
+          : view.prospect
+            ? KIN_CLIENTS.kindProspect
+            : KIN_CLIENTS.kindClient
+      }
+      onBack={() => navigation.goBack()}
+      refresh={{ accessibilityLabel: "Refresh", onPress: props.onRefresh }}
+      footer={closeFooter}
+      menus={menus}
+    >
+      {content}
     </KinWorkFrame>
   );
 }

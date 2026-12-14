@@ -91,6 +91,7 @@ import {
 } from "./state/useKinWork";
 import { KinLoadFailed } from "./components/KinLoadFailed";
 import { useKinHostAt } from "./state/useKinHost";
+import { kinBarOneAdd } from "./kinBarAdds";
 import { KinDealsView, KinListPinned, kinScopeMenu } from "./KinDealsList";
 import { useKinExportList, useKinMarketing } from "./KinMarketing";
 import { kinLines, useKinTextGrows } from "./components/kinTextGrows";
@@ -277,7 +278,11 @@ function NamedList(props: {
   readonly search: { readonly text: string; readonly placeholder: string };
   readonly onSearch: (text: string) => void;
   readonly nothing: React.ReactNode;
-  readonly add: { readonly label: string; readonly onPress: () => void } | null;
+  readonly add: {
+    readonly label: string;
+    readonly same?: string | undefined;
+    readonly onPress: () => void;
+  } | null;
   readonly addMenu?: AppBarMenu | null | undefined;
   /** Beside Add: Clients' Import a file, for the owner level. */
   readonly bring?: AppBarAction | null;
@@ -305,31 +310,36 @@ function NamedList(props: {
   const Bar = inline ? KinSpaceInlineBar : AppBar;
   const Content = inline ? KinSpaceInlineContent : ScreenContent;
   const List = inline ? KinSpaceInlineList<ListItem> : LegendList<ListItem>;
+  const bar = kinBarOneAdd({
+    actions: [
+      ...(props.bring === undefined || props.bring === null ? [] : [props.bring]),
+      ...(props.share === undefined || props.share === null ? [] : [props.share]),
+      ...(add === null
+        ? []
+        : [
+            {
+              accessibilityLabel: add.label,
+              ...(add.same === undefined ? {} : { same: add.same }),
+              icon: "plus" as const,
+              primary: true,
+              onPress: add.onPress,
+            },
+          ]),
+    ],
+    menus: [
+      props.menu,
+      ...(props.addMenu === undefined || props.addMenu === null ? [] : [props.addMenu]),
+      ...(props.extraMenus ?? []).filter((menu) => menu.items.length > 0),
+    ],
+  });
   return (
     <View collapsable={false} className={inline ? "-mx-4" : "flex-1 bg-screen"}>
       <Bar
         title={props.title}
         subtitle={props.subtitle}
         refresh={{ accessibilityLabel: "Refresh", onPress: list.refresh }}
-        actions={kinTabActions(inline ? null : tab, [
-          ...(props.bring === undefined || props.bring === null ? [] : [props.bring]),
-          ...(props.share === undefined || props.share === null ? [] : [props.share]),
-          ...(add === null
-            ? []
-            : [
-                {
-                  accessibilityLabel: add.label,
-                  icon: "plus" as const,
-                  primary: true,
-                  onPress: add.onPress,
-                },
-              ]),
-        ])}
-        menus={[
-          props.menu,
-          ...(props.addMenu === undefined || props.addMenu === null ? [] : [props.addMenu]),
-          ...(props.extraMenus ?? []).filter((menu) => menu.items.length > 0),
-        ]}
+        actions={kinTabActions(inline ? null : tab, bar.actions)}
+        menus={bar.menus}
         {...kinTabBar(tab, {
           onBack: props.onBack ?? (() => navigation.goBack()),
           search: {
@@ -1017,6 +1027,7 @@ export function useKinProjectsAdd(target: KinWorkTarget) {
   return canCreate && reachesClients
     ? {
         label: KIN_PROJECTS.add,
+        same: "newProject",
         onPress: () => navigation.navigate("KinProjectForm", { environmentId, orgId }),
       }
     : null;
@@ -1049,7 +1060,7 @@ export function useKinClientsAdd(target: KinWorkTarget, canAdd: boolean) {
     ...(canAddClient
       ? [
           {
-            id: "client",
+            id: scope.all ? "newClient" : "newProspect",
             title: scope.all ? KIN_CLIENTS.add : KIN_CLIENTS.addProspect,
             onPress: () =>
               navigation.navigate("KinClientForm", {
@@ -1061,7 +1072,7 @@ export function useKinClientsAdd(target: KinWorkTarget, canAdd: boolean) {
           ...(scope.all && prospects
             ? [
                 {
-                  id: "prospect",
+                  id: "newProspect",
                   title: named(KIN_WORK_FORM_COPY.party.prospectTitle),
                   onPress: () =>
                     navigation.navigate("KinClientForm", {
@@ -1076,10 +1087,11 @@ export function useKinClientsAdd(target: KinWorkTarget, canAdd: boolean) {
       : []),
     ...(project === null
       ? []
-      : [{ id: "project", title: project.label, onPress: project.onPress }]),
+      : [{ id: "newProject", title: project.label, onPress: project.onPress }]),
   ];
   const onlyAdd = addItems.length === 1 ? addItems[0]! : null;
-  const add = onlyAdd === null ? null : { label: onlyAdd.title, onPress: onlyAdd.onPress };
+  const add =
+    onlyAdd === null ? null : { label: onlyAdd.title, same: onlyAdd.id, onPress: onlyAdd.onPress };
   const addMenu: AppBarMenu | null =
     addItems.length > 1
       ? { title: KIN_WORK_HOME.add, icon: "plus" as const, primary: true, items: addItems }

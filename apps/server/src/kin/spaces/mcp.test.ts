@@ -235,6 +235,57 @@ const createDesk = (team = false) =>
     Effect.map(decodeResult),
   );
 
+it.effect("Chief binds native controls to the opened record, not a layout-selected target", () =>
+  Effect.gen(function* () {
+    yield* seed;
+    yield* chiefRequest;
+    const sql = yield* SqlClient.SqlClient;
+    const before = yield* sql`SELECT key,rev FROM kin_records ORDER BY key`;
+    const create = (slot: string) =>
+      SpaceTools.shape(
+        scope,
+        decodeShape({
+          space: "new",
+          team: true,
+          create: "Review desk",
+          ops: [
+            {
+              op: "add",
+              into: "home",
+              part: {
+                id: "queue",
+                title: "Pending work",
+                type: "list",
+                source: { list: "work" },
+                layout: "rows",
+                columns: ["title"],
+                opens: "entry",
+              },
+            },
+            { op: "page.add", page: { id: "entry", param: "key", title: "Work details" } },
+            {
+              op: "add",
+              into: "entry",
+              part: { id: "details", type: "record", list: "work", fields: ["title", "state"] },
+            },
+            { op: "add", into: "entry", part: { id: "buttons", type: "slot", slot } },
+          ],
+        }),
+      );
+    const mismatch = yield* create("invoiceActions");
+    assert.isFalse(mismatch.ok);
+    if (!mismatch.ok) assert.isTrue(mismatch.errors.some((item) => item.part === "buttons"));
+    const made = yield* create("taskActions");
+    assert.isTrue(made.ok);
+    if (!made.ok || !made.space) return;
+    const read = yield* SpaceTools.read(scope, { space: made.space });
+    assert.isTrue(
+      kinSpaceBlocks(read.definition).some((b) => b.type === "slot" && b.slot === "taskActions"),
+    );
+    assert.deepStrictEqual(yield* sql`SELECT key,rev FROM kin_records ORDER BY key`, before);
+  }).pipe(Effect.provide(layer)),
+);
+
 it.effect(
   "Chief places forms without running them; each reader only receives permitted controls",
   () =>
@@ -290,7 +341,7 @@ it.effect(
       yield* shell.set(orgId, rhea, (yield* shell.get(orgId)).rev, [{ id: "invoices", on: false }]);
       assert.sameMembers(
         yield* projected(),
-        commands.filter((slot) => slot !== "newInvoice"),
+        commands.filter((slot) => slot !== "newInvoice" && slot !== "moneyInvoices"),
       );
       yield* ownChatOf(zoya);
       const member = ["newTask", "newProject", "newProspect", "newDeal"];

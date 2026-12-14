@@ -105,7 +105,7 @@ function PlacesContent({
   const busy = useRef(false);
 
   const { bar, save, choices, spaces } = barState;
-  const canPin = bar !== null;
+  const canPin = barState.canEditBar && bar !== null;
   const personalCustomized = bar !== null && bar.personal.tabs !== null;
   const activeReplace = kinActiveReplaceTarget({
     target: replaceFor,

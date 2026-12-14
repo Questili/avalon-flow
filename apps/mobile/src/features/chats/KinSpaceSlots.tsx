@@ -14,10 +14,12 @@ import {
   kinDealsHeader,
   kinDealsNotRead,
 } from "@t3tools/client-runtime/kin/kinDeals";
+import { KinSpaceRecordActions } from "./KinSpaceRecordActions";
 import { KIN_SPACE_COPY } from "@t3tools/client-runtime/kin/kinSpace";
 import {
   KIN_DEALS_CAP,
   kinSpaceIsCommand,
+  kinSpaceIsRecordSlot,
   kinSpaceListsRead,
   kinSpaceIsNativeSlot,
   KIN_SPACE_SLOT_PART,
@@ -99,6 +101,8 @@ export function KinSpaceSlot({
 }) {
   // A command is an entry of the bar's add, never a button in the page.
   if (block.hidden || kinSpaceIsCommand(block.slot)) return null;
+  if (kinSpaceIsRecordSlot(block.slot))
+    return !kit.param ? null : <KinSpaceRecordActions kit={kit} slot={block.slot} />;
   if (kinSpaceIsNativeSlot(block.slot)) return renderNative(KIN_SPACE_SLOT_PART[block.slot]);
   switch (block.slot) {
     case "dealFilters":

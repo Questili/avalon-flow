@@ -76,20 +76,23 @@ export function useKinExportList(target: KinWorkTarget) {
   const run = async (input: KinContactListInput) => {
     setState("busy");
     const result = await exportList({ environmentId: target.environmentId, input });
-    if (!AsyncResult.isSuccess(result))
-      return setState({
-        failed: kinFailureText(
-          AsyncResult.isFailure(result) ? squashAtomCommandFailure(result) : null,
-          KIN_MARKETING.exportFailed,
-          undefined,
-          m,
-        ),
-      });
+    if (!AsyncResult.isSuccess(result)) {
+      const failed = kinFailureText(
+        AsyncResult.isFailure(result) ? squashAtomCommandFailure(result) : null,
+        KIN_MARKETING.exportFailed,
+        undefined,
+        m,
+      );
+      setState({ failed });
+      return failed;
+    }
     try {
       await shareCsv(result.value);
       setState("idle");
     } catch (cause) {
-      setState({ failed: cause instanceof Error ? cause.message : KIN_MARKETING.exportFailed });
+      const failed = cause instanceof Error ? cause.message : KIN_MARKETING.exportFailed;
+      setState({ failed });
+      return failed;
     }
   };
   return { state, run };

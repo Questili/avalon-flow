@@ -1,0 +1,181 @@
+import {
+  KIN_SPACE_LAYOUTS,
+  kinSpaceFits,
+  kinSpaceLayoutsFor,
+  type KinSpaceBlock,
+  type KinSpaceBody,
+  type KinSpaceField,
+  type KinSpaceFigure,
+  type KinSpaceFocus,
+  type KinSpaceLayout,
+  type KinSpaceListBlock,
+} from "@t3tools/contracts";
+
+/** A table earns its columns from four up; fewer read better as rows. */
+export const kinSpaceTableFits = (block: KinSpaceListBlock): boolean => block.columns.length >= 4;
+
+/** How a list is drawn: as its layout says, except a table too narrow for one, drawn as rows. */
+export const kinSpaceDrawnLayout = (block: KinSpaceListBlock): KinSpaceLayout =>
+  block.layout === "table" && !kinSpaceTableFits(block) ? "rows" : block.layout;
+
+/**
+ * The date a calendar files records under: its own `dateField`, else the first date it shows, else
+ * the list's due or first date, as "Show as" picks one.
+ */
+export function kinSpaceCalendarField(
+  block: KinSpaceListBlock,
+  fields: ReadonlyArray<KinSpaceField>,
+): KinSpaceField | undefined {
+  const dated = (name: string | undefined) =>
+    fields.find((one) => one.name === name && kinSpaceFits.date(one));
+  return (
+    (block.layout === "calendar" ? dated(block.dateField) : undefined) ??
+    block.columns.map(dated).find((one) => one !== undefined) ??
+    dated("due") ??
+    fields.find(kinSpaceFits.date)
+  );
+}
+
+/**
+ * The ways a reader may look at a list for now, its saved one always among them: the block's
+ * `views`, else every layout its fields fit, less those it can't draw. Picking one writes nothing.
+ */
+export function kinSpaceReaderViews(
+  block: KinSpaceListBlock,
+  fields: ReadonlyArray<KinSpaceField>,
+): ReadonlyArray<KinSpaceLayout> {
+  const saved = kinSpaceDrawnLayout(block);
+  const draws = (one: KinSpaceLayout) =>
+    one === "table"
+      ? kinSpaceTableFits(block)
+      : one === "board"
+        ? fields.some(kinSpaceFits.group)
+        : one === "calendar"
+          ? kinSpaceCalendarField(block, fields) !== undefined
+          : true;
+  const offered = new Set((block.views ?? kinSpaceLayoutsFor(fields)).filter(draws));
+  offered.add(saved);
+  return KIN_SPACE_LAYOUTS.filter((one) => offered.has(one));
+}
+
+/** A reader's local view choice, held over one saved layout until that saved layout changes. */
+export interface KinSpacePickedView {
+  readonly blockId: string;
+  readonly view: KinSpaceLayout;
+  readonly over: string;
+}
+
+/** Identifies the block's saved and drawn layout so any live layout change wins over a local pick. */
+export const kinSpaceSavedLayoutKey = (block: KinSpaceListBlock): string =>
+  `${block.layout}:${kinSpaceDrawnLayout(block)}`;
+
+/** Whether a reader's local view choice still applies over the current saved block and valid views. */
+export function kinSpacePickedViewValid(
+  picked: KinSpacePickedView | null,
+  block: KinSpaceListBlock,
+  views: ReadonlyArray<KinSpaceLayout>,
+): picked is KinSpacePickedView {
+  return (
+    picked !== null &&
+    picked.blockId === block.id &&
+    picked.over === kinSpaceSavedLayoutKey(block) &&
+    views.includes(picked.view)
+  );
+}
+
+/** The layout drawn now: the reader's valid local pick, else the saved layout. */
+export function kinSpaceShownLayout(
+  picked: KinSpacePickedView | null,
+  block: KinSpaceListBlock,
+  views: ReadonlyArray<KinSpaceLayout>,
+): KinSpaceLayout {
+  return kinSpacePickedViewValid(picked, block, views) ? picked.view : kinSpaceDrawnLayout(block);
+}
+
+function containsBlock(blocks: ReadonlyArray<KinSpaceBlock>, id: string): boolean {
+  const stack: Array<KinSpaceBlock> = [];
+  for (let i = blocks.length - 1; i >= 0; i -= 1) stack.push(blocks[i]!);
+  while (stack.length > 0) {
+    const one = stack.pop()!;
+    if (one.id === id) return true;
+    if (one.type === "container") {
+      for (let i = one.blocks.length - 1; i >= 0; i -= 1) stack.push(one.blocks[i]!);
+    }
+  }
+  return false;
+}
+
+function visibleBlocks(blocks: ReadonlyArray<KinSpaceBlock>): ReadonlyArray<KinSpaceBlock> {
+  const out: Array<KinSpaceBlock> = [];
+  const stack: Array<KinSpaceBlock> = [];
+  for (let i = blocks.length - 1; i >= 0; i -= 1) stack.push(blocks[i]!);
+  while (stack.length > 0) {
+    const one = stack.pop()!;
+    if (one.hidden === true) continue;
+    out.push(one);
+    if (one.type === "container") {
+      for (let i = one.blocks.length - 1; i >= 0; i -= 1) stack.push(one.blocks[i]!);
+    }
+  }
+  return out;
+}
+
+/**
+ * Whether a figure acts as a filter button: ungrouped, not on a record page, carrying at least one
+ * `where` condition, and paired with a visible list block for the same list on its page.
+ */
+export function kinSpaceFigureCanFocus(
+  body: KinSpaceBody,
+  figure: KinSpaceFigure,
+  param: string | undefined,
+): boolean {
+  if (figure.hidden === true || figure.groupBy !== undefined || param !== undefined) return false;
+  if ((figure.source.where?.length ?? 0) === 0) return false;
+  const page = body.pages.find((one) => containsBlock(one.blocks, figure.id));
+  if (page === undefined) return false;
+  return visibleBlocks(page.blocks).some(
+    (part) => part.type === "list" && part.source.list === figure.source.list,
+  );
+}
+
+export interface KinSpaceFocusState {
+  readonly focus: KinSpaceFocus | undefined;
+  readonly pending?: boolean | undefined;
+}
+
+/** Whether the parent Space screen is still loading a new narrowed view over the previous one. */
+export const kinSpaceFocusPending = (focus: KinSpaceFocusState | null | undefined): boolean =>
+  focus?.pending === true;
+
+/** Whether a view's block summary still matches a fetched page's snapshot and total count. */
+export function kinSpaceSummaryMatchesPage(input: {
+  readonly summaryCount: number | undefined;
+  readonly viewSeq: number | undefined;
+  readonly viewStamp: string | undefined;
+  readonly pageTotal: number | null;
+  readonly pageSeq: number | undefined;
+  readonly pageStamp: string | undefined;
+}): boolean {
+  if (
+    input.viewSeq !== undefined &&
+    input.pageSeq !== undefined &&
+    input.pageSeq !== input.viewSeq
+  ) {
+    return false;
+  }
+  if (
+    input.viewStamp !== undefined &&
+    input.pageStamp !== undefined &&
+    input.pageStamp !== input.viewStamp
+  ) {
+    return false;
+  }
+  if (
+    input.summaryCount !== undefined &&
+    input.pageTotal !== null &&
+    input.pageTotal !== input.summaryCount
+  ) {
+    return false;
+  }
+  return true;
+}

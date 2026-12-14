@@ -3,9 +3,9 @@ import {
   kinSpaceBlockTitle,
   kinSpaceListView,
 } from "@t3tools/client-runtime/kin/kinSpace";
+import { kinSpaceFigureCanFocus } from "@t3tools/client-runtime/kin/kinSpaceBlocks";
 import {
   kinSpaceAggregate,
-  kinSpaceBlocks,
   kinSpaceCurrencyOf,
   kinSpaceGroups,
   kinSpaceSourceRows,
@@ -38,13 +38,7 @@ export function FigureBlock(props: {
   const framed = props.framed !== false;
   const title = kinSpaceBlockTitle(block);
   const controls = useSpaceFocus();
-  const canFocus =
-    controls &&
-    !block.groupBy &&
-    !kit.param &&
-    kinSpaceBlocks(kit.view.body).some(
-      (part) => part.type === "list" && !part.hidden && part.source.list === block.source.list,
-    );
+  const canFocus = controls !== null && kinSpaceFigureCanFocus(kit.view.body, block, kit.param);
   const selected = canFocus && controls.active(block.source);
   const late = block.source.where?.some((w) => w.op === "before" && w.value === "today");
   const Frame = framed ? SpaceSurface : "div";

@@ -61,6 +61,7 @@ import {
 import { KinSpaceProcesses, useKinSpaceProcessRequests } from "./KinSpaceProcesses";
 import { KinSpaceRows } from "./KinSpaceRows";
 import { useKinSpaceCommandAdds } from "./KinSpaceCommands";
+import { kinBarOneAdd } from "./kinBarAdds";
 import { KinSpaceSlot, DealFilters, useProspectSearch, useKinSpaceTabs } from "./KinSpaceSlots";
 import { KinSpaceChartBlock } from "./KinSpaceChartBlock";
 import { KinSpaceFigures } from "./KinSpaceFigures";
@@ -198,7 +199,7 @@ function Space(props: SpaceProps) {
   const shown = fresh ?? (state._tag === "loading" ? held : null);
   const narrowed = owner !== null || controls.focus !== undefined;
   return (
-    <SpaceFocusContext.Provider value={{ ...controls, focus }}>
+    <SpaceFocusContext.Provider value={{ ...controls, focus, pending: fresh === null }}>
       <KinSpaceDraftProvider target={target} state={state}>
         {shown !== null ? (
           <ReadySpace
@@ -361,6 +362,8 @@ function ReadySpace({
     id: "entry:" + add.list,
     title: add.title ?? addEntry,
     icon: "plus",
+    disabled: add.disabled,
+    same: add.same,
     onPress: add.onPress,
   }));
   const commandAdds = useKinSpaceCommandAdds(kit, drafting ? [] : kinSpaceCommandsOf(parts));
@@ -457,24 +460,33 @@ function ReadySpace({
           ? { text: gt`${{ name: last.by }} changed your layout.`, undo: false }
           : null;
   const title = tab?.title ?? (!openKey && tabs ? view.body.name : (page?.title ?? view.body.name));
+  const searchLists = !openKey && !deals.search && content.some((part) => part.type === "list");
+  const choices = canShape ? menu : [];
+  if (layout.kind && searchLists) {
+    choices.unshift({
+      id: "search-lists",
+      title: focus.searchOpen ? gt`Close search` : gt`Search`,
+      icon: "magnifyingglass",
+      onPress: focus.toggleSearch,
+    });
+  }
   const menus = [
     ...addBar.menus,
-    ...(canShape && menu.length
-      ? [{ title: m(copy.yours), icon: "ellipsis" as const, items: menu }]
+    ...(choices.length
+      ? [{ title: m(copy.yours), icon: "ellipsis" as const, items: choices }]
       : []),
   ];
   // The page's lists narrow in place; a Space without one, or with Deals' own search, has no toggle.
-  const search: AppBarAction[] =
-    !openKey && !deals.search && content.some((part) => part.type === "list")
-      ? [
-          {
-            accessibilityLabel: focus.searchOpen ? gt`Close search` : gt`Search`,
-            icon: "magnifyingglass",
-            selected: focus.searchOpen,
-            onPress: focus.toggleSearch,
-          },
-        ]
-      : [];
+  const search: AppBarAction[] = searchLists
+    ? [
+        {
+          accessibilityLabel: focus.searchOpen ? gt`Close search` : gt`Search`,
+          icon: "magnifyingglass",
+          selected: focus.searchOpen,
+          onPress: focus.toggleSearch,
+        },
+      ]
+    : [];
   // Workflows that wait on this reader stay first; the rest follow the page's own work.
   const reviews = openKey ? undefined : view.processes?.filter((one) => one.review);
   const running = openKey ? undefined : view.processes?.filter((one) => !one.review);
@@ -626,6 +638,14 @@ function ReadySpace({
   );
 }
 
+/** Money's own adds, by the Space command that opens the same form. */
+const MONEY_ADD_SAME = {
+  invoice: "newInvoice",
+  expense: "newExpense",
+  bills: "addBills",
+  receipt: "newReceipt",
+} as const;
+
 function MoneyFrame({
   kit,
   parts,
@@ -645,7 +665,11 @@ function MoneyFrame({
   useEffect(() => {
     if (showTop) scroll.current?.scrollTo({ y: 0, animated: true });
   }, [showTop]);
-  const menus = [...money.menus, ...(bar.menus ?? [])];
+  const { menus } = kinBarOneAdd({
+    actions: [],
+    menus: [...money.menus, ...(bar.menus ?? [])],
+    same: MONEY_ADD_SAME,
+  });
   const onRefresh = () => {
     refresh();
     money.pull.onRefresh();

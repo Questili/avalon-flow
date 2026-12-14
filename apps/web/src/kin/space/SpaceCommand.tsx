@@ -12,7 +12,7 @@ import {
 } from "@t3tools/client-runtime/kin/kinWork";
 import { KIN_CLIENTS, KIN_PROJECTS } from "@t3tools/client-runtime/kin/kinWorkClients";
 import { KIN_WORK_FORM_COPY } from "@t3tools/client-runtime/kin/kinWorkForms";
-import type { KinSpaceCommand, KinSpaceSlot } from "@t3tools/contracts";
+import { KIN_SPACE_COMMANDS, type KinSpaceCommand, type KinSpaceSlot } from "@t3tools/contracts";
 import { useNavigate } from "@tanstack/react-router";
 import { PlusIcon, UploadIcon, XIcon, type LucideIcon } from "lucide-react";
 import { useState } from "react";
@@ -39,6 +39,7 @@ import {
   useKinWorkDirectory,
   type KinWorkTarget,
 } from "../useKinWork";
+import { ClientsExport } from "./ClientsExport";
 import type { Kit } from "./kit";
 import { useSpaceAdd, useSpaceAddsLifted } from "./SpaceAdds";
 import { dealPageOf, SpaceNewDeal } from "./SpaceDeal";
@@ -55,6 +56,15 @@ const MONEY_COMMANDS = [
   "newReceipt",
   "addBills",
   "exchangeRates",
+  "moneyDates",
+  "moneySubscriptions",
+  "moneyBills",
+  "moneyMonth",
+  "moneyOutlook",
+  "moneyReports",
+  "moneyInvoices",
+  "moneyQuotes",
+  "moneyGoals",
 ] as const satisfies ReadonlyArray<KinSpaceCommand>;
 export type SpaceMoneyCommandName = (typeof MONEY_COMMANDS)[number];
 const isMoney = (command: KinSpaceCommand): command is SpaceMoneyCommandName =>
@@ -89,6 +99,8 @@ export function SpaceCommand(props: {
         <NewDeal kit={kit} />
       ) : command === "importClients" ? (
         <ImportClients kit={kit} />
+      ) : command === "exportClients" ? (
+        <ExportClients kit={kit} />
       ) : (
         <NewClient kit={kit} start={command === "newClient" ? "client" : "prospect"} />
       )}
@@ -365,5 +377,23 @@ function ImportClients(props: { readonly kit: Kit }) {
         />
       </KinLazy>
     </SpaceSurface>
+  );
+}
+
+/** Clients' Export where a layout puts it, for whoever Clients' home offers it to; one per header. */
+function ExportClients(props: { readonly kit: Kit }) {
+  const { target } = props.kit;
+  const connected = useSpaceCommandConnected(target);
+  const gate = useClientsGate(target);
+  const allowed = gate.open && gate.ownerLevel;
+  const directory = useKinWorkDirectory(target, allowed);
+  if (!allowed) return null;
+  return (
+    <ClientsExport
+      target={target}
+      me={directory.names.me}
+      label={KIN_SPACE_COMMANDS.exportClients}
+      disabled={!connected}
+    />
   );
 }

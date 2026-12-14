@@ -40,7 +40,10 @@ export function kinHomeTabBody(input: {
   if (primary && input.space) return { _tag: "space", space: primary } as const;
   if (primary || tab === "files")
     return { _tag: "place", place: primary ?? "files", searchDeals: false } as const;
-  if (tab === "deals") return { _tag: "place", place: "clients", searchDeals: true } as const;
+  if (tab === "deals")
+    return input.space
+      ? ({ _tag: "space", space: "prospects" } as const)
+      : ({ _tag: "place", place: "clients", searchDeals: true } as const);
   const list = kinListOfSection(tab);
   if (list !== null) return { _tag: "list", list } as const;
   if (tab.startsWith("space:")) {
@@ -48,6 +51,37 @@ export function kinHomeTabBody(input: {
     if (isSpace(space)) return { _tag: "space", space } as const;
   }
   return { _tag: "chats" } as const;
+}
+
+type ListedSpace = { readonly id: string; readonly archived?: boolean };
+
+/**
+ * Whether a home opens as its Space. The host lists every Space this person may open, but leaves
+ * a starter Prospects out until it holds something; a host that lists Tasks draws every home as a
+ * Space, so that Prospects opens too. A host that lists no Spaces (an older one) keeps its places.
+ */
+export function kinHomeOpensSpace(
+  space: "tasks" | "money" | "clients" | "projects" | "prospects",
+  spaces: ReadonlyArray<ListedSpace>,
+) {
+  const listed = spaces.find((one) => one.id === space);
+  if (listed) return listed.archived !== true;
+  return space === "prospects" && spaces.some((one) => one.id === "tasks");
+}
+
+/**
+ * Whether a dock tab opens its Space. A primary place does while the host hasn't said which
+ * Spaces it has, so a host with Spaces never draws the old screen first; once it has said, one it
+ * left out is closed to this person and its place says why.
+ */
+export function kinTabOpensSpace(
+  tab: string,
+  layout: boolean,
+  spaces: ReadonlyArray<ListedSpace> | null,
+) {
+  if (layout) return true;
+  if (kinPrimarySpace(tab)) return spaces === null;
+  return tab === "deals" && spaces !== null && kinHomeOpensSpace("prospects", spaces);
 }
 
 /** The environments in `next` that `previous` didn't hold: access that ended just now. */

@@ -54,6 +54,7 @@ import { KinSpaceProcesses, useKinSpaceProcessRequests } from "./KinSpaceProcess
 import { shapeProblem, UNDO_FOR, useKit, type Send } from "./space/kit";
 import {
   SpaceAddButton,
+  SpaceTools,
   SpaceAddsProvider,
   spaceBlockShows,
   useSpaceAddsRoot,
@@ -143,7 +144,7 @@ export function KinSpacePage(props: KinWorkTarget & Opening & { readonly space: 
   };
   if (view !== null)
     return (
-      <SpaceFocusContext.Provider value={focus}>
+      <SpaceFocusContext.Provider value={{ ...focus, pending: state._tag === "loading" }}>
         <RenderErrorBoundary
           resetKeys={[view.rev]}
           fallback={
@@ -450,6 +451,7 @@ function ReadySpace(
         >
           {searchable && focus && !nativeSearch ? <SpaceSearchToggle focus={focus} /> : null}
           <div ref={setTools} className="contents" />
+          <SpaceTools value={adds} />
           <SpaceEntryAdds kit={homeKit} body={body} home={home} adds={entryAdds} />
           {/* Money's own Add leads its layout, so this one is outlined beside it. */}
           <SpaceAddButton value={adds} primary={layout.kind !== "money"} />

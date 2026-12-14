@@ -48,6 +48,16 @@ const SECONDARY_COMMANDS: ReadonlySet<string> = new Set<KinSpaceCommand>([
   "importClients",
   "addBills",
   "exchangeRates",
+  "exportClients",
+  "moneyDates",
+  "moneySubscriptions",
+  "moneyBills",
+  "moneyMonth",
+  "moneyOutlook",
+  "moneyReports",
+  "moneyInvoices",
+  "moneyQuotes",
+  "moneyGoals",
 ]);
 
 const SETUP_SLOTS: ReadonlySet<string> = new Set(["bankAlerts", "bankStatement"]);
@@ -84,9 +94,24 @@ const PRIMARY_WORK_SLOTS: ReadonlySet<string> = new Set([
 const COMMANDS_BY_DOMAIN: Readonly<Record<string, ReadonlyArray<KinSpaceCommand>>> = {
   work: ["newTask"],
   projects: ["newProject"],
-  clients: ["newClient", "newProspect", "importClients"],
+  clients: ["newClient", "newProspect", "importClients", "exportClients"],
   deals: ["newDeal"],
-  money: ["newInvoice", "newExpense", "newReceipt", "addBills", "exchangeRates"],
+  money: [
+    "newInvoice",
+    "newExpense",
+    "newReceipt",
+    "addBills",
+    "exchangeRates",
+    "moneyDates",
+    "moneySubscriptions",
+    "moneyBills",
+    "moneyMonth",
+    "moneyOutlook",
+    "moneyReports",
+    "moneyInvoices",
+    "moneyQuotes",
+    "moneyGoals",
+  ],
 };
 
 const KNOWN_SLOT_IDS: ReadonlySet<string> = new Set(KIN_SPACE_SLOTS);
@@ -128,6 +153,7 @@ const domainOfSlot = (slot: string): Domain | null => {
     case "clientDirectory":
     case "newClient":
     case "newProspect":
+    case "exportClients":
     case "importClients":
       return "clients";
     case "dealStages":
@@ -138,6 +164,15 @@ const domainOfSlot = (slot: string): Domain | null => {
     case "dealFilters":
     case "newDeal":
       return "deals";
+    case "moneyDates":
+    case "moneySubscriptions":
+    case "moneyBills":
+    case "moneyMonth":
+    case "moneyOutlook":
+    case "moneyReports":
+    case "moneyInvoices":
+    case "moneyQuotes":
+    case "moneyGoals":
     case "moneyActions":
     case "moneyLedgers":
     case "moneyOwed":

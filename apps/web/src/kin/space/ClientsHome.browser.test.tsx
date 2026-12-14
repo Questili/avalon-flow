@@ -96,6 +96,7 @@ function makeRegistry(input: {
   readonly orgId: KinOrgId;
   readonly detail?: KinPartyPage;
   readonly space?: KinSpaceView;
+  readonly canImport?: boolean;
 }) {
   const { environmentId, orgId } = input;
   const target = { environmentId, orgId };
@@ -110,6 +111,8 @@ function makeRegistry(input: {
     Atom.initialValue(kinClient.workNewInvoice.permissionAtom(environmentId), true),
     Atom.initialValue(kinClient.inviteCreate.permissionAtom(environmentId), false),
     Atom.initialValue(kinClient.spaceChange.permissionAtom(environmentId), true),
+    Atom.initialValue(kinClient.importApply.permissionAtom(environmentId), input.canImport ?? true),
+    Atom.initialValue(kinClient.workContactsExport.permissionAtom(environmentId), true),
     Atom.initialValue(
       kinWorkLiveAtom(target),
       AsyncResult.success({
@@ -654,8 +657,15 @@ describe("ClientsHome", () => {
         name: "Client desk",
         version: 1,
         pages: [
-          // A command for the same form the home offers: the header shows it once.
-          { id: "home", blocks: [{ type: "slot", id: "add-client", slot: "newClient" }] },
+          // Commands for what the home already offers (a form, Export): the header shows each once.
+          {
+            id: "home",
+            blocks: [
+              { type: "slot", id: "add-client", slot: "newClient" },
+              { type: "slot", id: "export", slot: "exportClients" },
+              { type: "slot", id: "reports", slot: "moneyReports" },
+            ],
+          },
           {
             id: "entry",
             param: "key",
@@ -713,6 +723,8 @@ describe("ClientsHome", () => {
     await inHeader("Search your work");
     await inHeader("Export this list");
     await inHeader("New client");
+    await inHeader("Reports");
+    expect(page.getByRole("button", { name: "Export clients" }).elements()).toHaveLength(0);
     await vi.waitFor(() =>
       expect(screen.container.querySelector('[data-kin-command="newClient"]')).not.toBeNull(),
     );
@@ -728,6 +740,34 @@ describe("ClientsHome", () => {
     expect(newClient.elements()).toHaveLength(1);
     // No host link in this harness: the header's add waits greyed, as the home's own did.
     await expect.element(newClient).toBeDisabled();
+
+    // Reports opens Money's own page one step over the Space, so Back comes here.
+    await userEvent.click(page.getByRole("button", { name: "Reports", exact: true }));
+    await vi.waitFor(() => {
+      const { location } = screen.router!.state;
+      expect(location.pathname).toBe(`/kin/${environmentId}/${orgId}/money`);
+      expect(location.search).toEqual({ money: "more" });
+      expect(location.state.kinDepth).toBe(1);
+    });
+  });
+
+  it("offers Import only to whoever may apply one, and Export without it", async () => {
+    const environmentId = EnvironmentId.make("env-clients-no-import");
+    const orgId = KinOrgId.make("org-clients-no-import");
+    using _clients = vi
+      .spyOn(kinClient.workClients, "run")
+      .mockImplementation(() =>
+        Effect.succeed({ parties: [], total: 0, nextCursor: null, seq: 1, asOf: "2026-12-13" }),
+      );
+    const registry = makeRegistry({ environmentId, orgId, canImport: false });
+    using _dispose = { [Symbol.dispose]: () => registry.dispose() };
+    await using _screen = await render(
+      <Harness environmentId={environmentId} orgId={orgId} registry={registry} connected />,
+    );
+    await expect.element(page.getByRole("button", { name: "Export this list" })).toBeVisible();
+    await userEvent.click(page.getByRole("button", { name: "Add", exact: true }));
+    await expect.element(page.getByRole("menuitem", { name: "New project" })).toBeVisible();
+    expect(page.getByRole("menuitem", { name: "Import a file" }).elements()).toHaveLength(0);
   });
 
   it("identifies only client openKeys for inline detail", () => {

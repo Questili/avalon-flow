@@ -69,6 +69,48 @@ export function kinBarChoiceSymbol(tab: string, icon?: KinSpaceIcon): AppSymbolN
   return "list.bullet";
 }
 
+/** A dock tab's symbol: Chats and Files keep theirs, every other place shows its Space's icon. */
+export function kinDockSymbol(
+  tab: string,
+  icons?: Readonly<Record<string, KinSpaceIcon>>,
+): AppSymbolName {
+  if (tab === "chats") return "text.bubble";
+  if (tab === "files") return "doc.text";
+  return kinBarChoiceSymbol(tab, icons?.[tab]);
+}
+
+/** Each listed Space's chosen icon, keyed by its dock tab. */
+export function kinDockIcons(
+  spaces: readonly KinBarSpace[],
+): Readonly<Record<string, KinSpaceIcon>> {
+  const icons: Record<string, KinSpaceIcon> = {};
+  for (const space of spaces) {
+    if (space.archived || space.icon === undefined) continue;
+    icons[kinPrimarySpace(space.id) ?? `space:${space.id}`] = space.icon;
+  }
+  return icons;
+}
+
+/**
+ * iOS's native bar draws Chats, Files, lists and the primary places with their own symbols, and
+ * any other place with a list icon. Only a dock of those keeps the native bar.
+ */
+export const kinDockNativeDraws = (tabs: readonly string[]) =>
+  tabs.every((tab) => tab !== "deals" && !tab.startsWith("space:"));
+
+/** Only shown tabs carry a badge, so a count never reaches a place this dock doesn't hold. */
+export function kinDockShownBadges<Tab extends string>(
+  tabs: readonly Tab[],
+  badges: Partial<Readonly<Record<string, string>>> | undefined,
+): ReadonlyMap<Tab, string> {
+  return new Map(
+    tabs.flatMap((tab) => {
+      const badge = badges?.[tab];
+      return badge === undefined || badge === "" ? [] : [[tab, badge] as const];
+    }),
+  );
+}
+
 export function kinBarMiddleTabs(tabs: readonly KinDockTab[]): readonly KinBarTab[] {
   return tabs.filter((tab): tab is KinBarTab => tab !== "chats" && tab !== "files");
 }

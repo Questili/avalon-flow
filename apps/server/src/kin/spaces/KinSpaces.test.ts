@@ -47,7 +47,10 @@ import * as OwnerMoney from "../work/ownerMoney.ts";
 import * as Work from "../work/ownerWork.ts";
 import { defineList, presetDefinition, proposalFor } from "../work/registers.ts";
 import { KIN_OWNER_LEVEL, keyedViewer, viewerOfPeople } from "../work/teamView.ts";
+import { toolNamesOf } from "../work/toolNames.ts";
 import * as KinSpaces from "./KinSpaces.ts";
+import { planWorkFocus } from "./workFocusPaging.ts";
+import { workFields, workRows } from "./workSources.ts";
 import { propose } from "./programs/lifecycle.ts";
 import type { Process } from "./programs/model.ts";
 import {
@@ -5245,6 +5248,760 @@ describe("work task client link display in spaces", () => {
           );
           assert.notInclude(JSON.stringify(offPage2), "Invented Cedar Labs", name);
         }
+      }).pipe(Effect.provide(layer)),
+  );
+});
+
+describe("server-side paging for focused Tasks Space", () => {
+  it.effect(
+    "pages 5,000-row Tasks Space in SQL for Mine/Team, state filters, searches, Unicode, residual fallback, stale and reverse paths",
+    () =>
+      Effect.gen(function* () {
+        yield* seed;
+        const sql = yield* SqlClient.SqlClient;
+        yield* sql`INSERT INTO kin_agents (agent_id, org_id, display_name, role, owner_person_id, created_at)
+          VALUES ('chief', ${orgId}, 'Chief Steward', 'lead', 'rhea', ${at})`;
+        yield* Work.create([owner], { orgId, clientRequestId: "work-seed", title: "First" });
+        yield* sql`WITH RECURSIVE many(n) AS (SELECT 1 UNION ALL SELECT n+1 FROM many WHERE n<5000)
+          INSERT INTO kin_records (org_id,record_id,register_id,key,title,state,owner_kind,owner_id,side,category,sensitive,confirmed,notes,fields_json,rev,created_by_kind,created_by_id,origin_key,created_at,updated_at)
+          SELECT ${orgId}, 'work-'||n, 'work', 'W-'||(n+1),'Example '||n,
+            CASE WHEN n%2=0 THEN 'done' ELSE 'open' END,
+            'person', CASE WHEN n%4=1 THEN 'rhea' ELSE 'dev' END,
+            'ours','task',0,1,'','{}',1,'person','rhea','example-'||n,n,n FROM many`;
+        // Special rows past page 1 (outside 11..119 Quartz Batch range): Unicode fold targets, non-ASCII, SQL wildcards, agent owner, due date, sensitive, dropped, unconfirmed.
+        yield* sql`UPDATE kin_records SET title = 'Invented AB\u0130 Audit', state = 'waiting', owner_id = 'rhea'
+          WHERE org_id = ${orgId} AND key = 'W-1002'`;
+        yield* sql`UPDATE kin_records SET title = 'Invented \u0130stanbul Plan', state = 'waiting', owner_id = 'rhea'
+          WHERE org_id = ${orgId} AND key = 'W-1004'`;
+        yield* sql`UPDATE kin_records SET title = 'Invented \u212Aelvin Calibration', state = 'doing', owner_id = 'rhea'
+          WHERE org_id = ${orgId} AND key = 'W-1006'`;
+        yield* sql`UPDATE kin_records SET title = 'Invented CAF\u00C9 Roast', state = 'waiting', owner_id = 'rhea',
+            due_at = ${Date.parse("2026-12-15T10:30:00.000Z")}
+          WHERE org_id = ${orgId} AND key = 'W-1008'`;
+        yield* sql`UPDATE kin_records SET title = 'Invented Caf\u00E9 Closed', state = 'done', owner_id = 'rhea'
+          WHERE org_id = ${orgId} AND key = 'W-1010'`;
+        yield* sql`UPDATE kin_records SET title = 'Invented M\u00DCNCHEN Dispatch', state = 'doing', owner_id = 'dev'
+          WHERE org_id = ${orgId} AND key = 'W-1012'`;
+        yield* sql`UPDATE kin_records SET title = 'Invented 100%_literal\\check', state = 'waiting', owner_id = 'rhea'
+          WHERE org_id = ${orgId} AND key = 'W-1014'`;
+        yield* sql`UPDATE kin_records SET title = 'Invented Steward Task', state = 'waiting', owner_kind = 'agent', owner_id = 'chief'
+          WHERE org_id = ${orgId} AND key = 'W-1016'`;
+        // 60 waiting batch rows for rhea (55 past page 1 + 5 inside page 1), plus 1 sensitive row on page 2.
+        yield* sql`UPDATE kin_records
+          SET state = 'waiting', owner_kind = 'person', owner_id = 'rhea',
+            title = 'Invented Quartz Batch ' || record_id,
+            due_at = CASE WHEN updated_at <= 31 THEN ${Date.parse("2026-12-10T00:00:00.000Z")} ELSE ${Date.parse("2026-12-25T00:00:00.000Z")} END
+          WHERE org_id = ${orgId} AND register_id = 'work' AND state = 'open'
+            AND ((updated_at BETWEEN 11 AND 119) OR (updated_at BETWEEN 4991 AND 4999))`;
+        yield* sql`UPDATE kin_records SET sensitive = 1
+          WHERE org_id = ${orgId} AND register_id = 'work' AND updated_at = 11`;
+        // Dropped and unconfirmed rows matching the same query must never appear.
+        yield* sql`UPDATE kin_records SET state = 'dropped', title = 'Invented Quartz Batch Dropped'
+          WHERE org_id = ${orgId} AND key = 'W-202'`;
+        yield* sql`UPDATE kin_records SET confirmed = 0, state = 'waiting', title = 'Invented Quartz Batch Draft'
+          WHERE org_id = ${orgId} AND key = 'W-204'`;
+        yield* scopesNamed(orgId);
+
+        const base = { orgId, space: "tasks" } as const;
+        const rheaFields = (yield* workFields(orgId, KIN_OWNER_LEVEL, "work"))!;
+        const names = yield* toolNamesOf(orgId, null);
+
+        // 1. Prove server-side paging materializes <= 50 rows on 5,000-row dataset for Mine, state and search.
+        const mineFocus = { list: "work" as const, mine: true };
+        const minePlan = planWorkFocus({
+          list: "work",
+          fields: rheaFields,
+          focus: mineFocus,
+          me: "person:rhea",
+          names,
+          extra: [],
+        });
+        assert.strictEqual(minePlan.kind, "exact");
+        const mineDirect = yield* workRows(
+          orgId,
+          KIN_OWNER_LEVEL,
+          "work",
+          { offset: 0, limit: 50, focus: minePlan },
+          [],
+        );
+        assert.lengthOf(mineDirect.rows, 50);
+        assert.isAbove(mineDirect.page?.total ?? 0, 1000);
+
+        const mineView = yield* KinSpaces.view(who("rhea"), {
+          ...base,
+          narrow: { focus: mineFocus },
+        });
+        assert.lengthOf(mineView.lists[0]!.rows, 50);
+        assert.strictEqual(mineView.lists[0]?.total, mineDirect.page?.total);
+        assert.strictEqual(
+          mineView.summaries?.find((s) => s.id === "entries")?.count,
+          mineDirect.page?.total,
+        );
+        assert.strictEqual(mineView.lists[0]?.nextCursor, "o:50");
+        assert.isTrue(mineView.lists[0]!.rows.every((row) => row.values.owner === "person:rhea"));
+
+        // Reverse path: Mine -> Team (mine: false and clearing focus) restores full team count.
+        const teamView = yield* KinSpaces.view(who("rhea"), {
+          ...base,
+          narrow: { focus: { list: "work", mine: false } },
+        });
+        const clearedView = yield* KinSpaces.view(who("rhea"), base);
+        assert.strictEqual(teamView.lists[0]?.total, clearedView.lists[0]?.total);
+        assert.isAbove(teamView.lists[0]?.total ?? 0, mineView.lists[0]?.total ?? 0);
+        assert.notStrictEqual(mineView.stamp, clearedView.stamp);
+
+        // 2. Common state filters (is, in, not, has, set, empty, done) + owner filters.
+        const stateIn = {
+          focus: {
+            list: "work" as const,
+            where: [{ field: "state", op: "in" as const, value: ["doing", "waiting"] }],
+          },
+        };
+        const stateInView = yield* KinSpaces.view(who("rhea"), { ...base, narrow: stateIn });
+        const stateInPage2 = yield* KinSpaces.rows(who("rhea"), {
+          ...base,
+          part: "entries",
+          narrow: stateIn,
+          cursor: "o:50",
+        });
+        assert.lengthOf(stateInView.lists[0]!.rows, 50);
+        assert.strictEqual(stateInView.lists[0]?.total, 67);
+        assert.strictEqual(stateInPage2.total, 67);
+        assert.lengthOf(stateInPage2.rows, 17);
+        assert.isNull(stateInPage2.nextCursor);
+        assert.isTrue(
+          [...stateInView.lists[0]!.rows, ...stateInPage2.rows].every(
+            (row) => row.values.state === "doing" || row.values.state === "waiting",
+          ),
+        );
+
+        const stateDone = yield* KinSpaces.view(who("rhea"), {
+          ...base,
+          narrow: { focus: { list: "work", where: [{ field: "state", op: "is", value: "done" }] } },
+        });
+        assert.strictEqual(stateDone.lists[0]?.total, 0);
+        assert.strictEqual(stateDone.summaries?.find((s) => s.id === "entries")?.count, 0);
+
+        const stateEmpty = yield* KinSpaces.view(who("rhea"), {
+          ...base,
+          narrow: { focus: { list: "work", where: [{ field: "state", op: "empty" }] } },
+        });
+        assert.strictEqual(stateEmpty.lists[0]?.total, 0);
+
+        const stateHas = yield* KinSpaces.view(who("rhea"), {
+          ...base,
+          narrow: {
+            focus: { list: "work", where: [{ field: "state", op: "has", value: "wait" }] },
+          },
+        });
+        assert.strictEqual(stateHas.lists[0]?.total, 65);
+
+        const ownerAgent = yield* KinSpaces.view(who("rhea"), {
+          ...base,
+          narrow: {
+            focus: { list: "work", where: [{ field: "owner", op: "is", value: "agent:chief" }] },
+          },
+        });
+        assert.deepStrictEqual(
+          ownerAgent.lists[0]!.rows.map((row) => row.key),
+          ["W-1016"],
+        );
+
+        // 3. Focused searches: agent display name, literal SQL wildcards, status label, date ISO, whitespace-only.
+        const byAgent = yield* KinSpaces.view(who("rhea"), {
+          ...base,
+          narrow: { focus: { list: "work", query: "chief steward" } },
+        });
+        assert.deepStrictEqual(
+          byAgent.lists[0]!.rows.map((row) => row.key),
+          ["W-1016"],
+        );
+
+        const literalWildcard = yield* KinSpaces.view(who("rhea"), {
+          ...base,
+          narrow: { focus: { list: "work", query: "100%_LITERAL\\" } },
+        });
+        assert.deepStrictEqual(
+          literalWildcard.lists[0]!.rows.map((row) => row.key),
+          ["W-1014"],
+        );
+
+        const byDate = yield* KinSpaces.view(who("rhea"), {
+          ...base,
+          narrow: { focus: { list: "work", query: "2026-12-15" } },
+        });
+        assert.deepStrictEqual(
+          byDate.lists[0]!.rows.map((row) => row.key),
+          ["W-1008"],
+        );
+
+        const whitespaceQuery = yield* KinSpaces.view(who("rhea"), {
+          ...base,
+          narrow: { focus: { list: "work", query: "   " } },
+        });
+        assert.strictEqual(whitespaceQuery.lists[0]?.total, clearedView.lists[0]?.total);
+
+        // 4. Combined mine + state + query across pages + page-2 sensitive detection + held-window refresh + openKey.
+        const quartzFocus = {
+          focus: {
+            list: "work" as const,
+            mine: true,
+            query: "QUARTZ BATCH",
+            where: [{ field: "state", op: "is" as const, value: "waiting" }],
+          },
+        };
+        const quartzMeta = yield* KinSpaces.viewWithMeta(
+          who("rhea"),
+          { ...base, narrow: quartzFocus, openPage: "entry", openKey: "W-1010" },
+          KIN_OWNER_LEVEL,
+        );
+        assert.lengthOf(quartzMeta.view.lists[0]!.rows, 50);
+        assert.strictEqual(quartzMeta.view.lists[0]?.total, 60);
+        assert.strictEqual(quartzMeta.view.lists[0]?.nextCursor, "o:50");
+        // Page-2 sensitive row marks hasSensitive even though page 1 contains only non-sensitive rows.
+        assert.isFalse(quartzMeta.view.lists[0]!.rows.some((row) => row.sensitive === true));
+        assert.isTrue(quartzMeta.hasSensitive);
+        // Out-of-focus / done openKey still resolves in opened.
+        assert.strictEqual(quartzMeta.view.opened?.[0]?.row.key, "W-1010");
+
+        // Non-sensitive focused match stays hasSensitive = false.
+        const cleanMeta = yield* KinSpaces.viewWithMeta(
+          who("rhea"),
+          { ...base, narrow: { focus: { list: "work", query: "Steward Task" } } },
+          KIN_OWNER_LEVEL,
+        );
+        assert.isFalse(cleanMeta.hasSensitive);
+
+        // Held-window refresh at offset 0 returns all 60 focused rows with delta undefined.
+        const quartzRefresh = yield* KinSpaces.rows(who("rhea"), {
+          ...base,
+          part: "entries",
+          narrow: quartzFocus,
+          sinceSeq: quartzMeta.view.seq,
+          sinceStamp: clearedView.stamp,
+          window: 100,
+          limit: 50,
+        });
+        assert.isUndefined(quartzRefresh.delta);
+        assert.lengthOf(quartzRefresh.rows, 60);
+        assert.strictEqual(quartzRefresh.total, 60);
+        assert.isNull(quartzRefresh.nextCursor);
+        assert.strictEqual(quartzRefresh.stamp, quartzMeta.view.stamp);
+
+        // Stale cursor past end returns empty page cleanly; malformed cursor fails with invalid_state.
+        const pastEnd = yield* KinSpaces.rows(who("rhea"), {
+          ...base,
+          part: "entries",
+          narrow: quartzFocus,
+          cursor: "o:500",
+        });
+        assert.deepStrictEqual(pastEnd.rows, []);
+        assert.strictEqual(pastEnd.total, 60);
+        assert.isNull(pastEnd.nextCursor);
+        const badCursor = yield* Effect.flip(
+          KinSpaces.rows(who("rhea"), {
+            ...base,
+            part: "entries",
+            narrow: quartzFocus,
+            cursor: "stale-token",
+          }),
+        );
+        assert.strictEqual(
+          isChatError(badCursor) ? badCursor.reason : "unexpected",
+          "invalid_state",
+        );
+
+        // 5. Unicode behavior: ASCII queries hitting U+0130 (İ) & U+212A (K), and non-ASCII fallback (CAFÉ, MÜNCHEN).
+        const abi = yield* KinSpaces.view(who("rhea"), {
+          ...base,
+          narrow: { focus: { list: "work", query: "abi" } },
+        });
+        assert.deepStrictEqual(
+          abi.lists[0]!.rows.map((row) => row.key),
+          ["W-1002"],
+        );
+        const ist = yield* KinSpaces.view(who("rhea"), {
+          ...base,
+          narrow: { focus: { list: "work", query: "ist" } },
+        });
+        assert.isFalse(ist.lists[0]!.rows.some((row) => row.key === "W-1004"));
+        const kelvin = yield* KinSpaces.view(who("rhea"), {
+          ...base,
+          narrow: { focus: { list: "work", query: "kelvin" } },
+        });
+        assert.deepStrictEqual(
+          kelvin.lists[0]!.rows.map((row) => row.key),
+          ["W-1006"],
+        );
+
+        // Non-ASCII queries use exact fallback, exclude done consistently, and preserve openKey.
+        const cafeFocus = { focus: { list: "work" as const, query: "caf\u00E9" } };
+        const cafeView = yield* KinSpaces.view(who("rhea"), {
+          ...base,
+          narrow: cafeFocus,
+          openPage: "entry",
+          openKey: "W-1010",
+        });
+        const cafeRows = yield* KinSpaces.rows(who("rhea"), {
+          ...base,
+          part: "entries",
+          narrow: cafeFocus,
+        });
+        assert.deepStrictEqual(
+          cafeView.lists[0]!.rows.map((row) => row.key),
+          ["W-1008"],
+        );
+        assert.strictEqual(cafeView.lists[0]?.total, 1);
+        assert.strictEqual(cafeView.summaries?.find((s) => s.id === "entries")?.count, 1);
+        assert.deepStrictEqual(cafeRows.rows, cafeView.lists[0]!.rows);
+        assert.strictEqual(cafeRows.total, 1);
+        assert.strictEqual(cafeView.opened?.[0]?.row.key, "W-1010");
+
+        const munchen = yield* KinSpaces.view(who("rhea"), {
+          ...base,
+          narrow: { focus: { list: "work", query: "m\u00FCnchen" } },
+        });
+        assert.deepStrictEqual(
+          munchen.lists[0]!.rows.map((row) => row.key),
+          ["W-1012"],
+        );
+
+        // 6. Exact residual filtering (due before + mine + state, unknown field -> empty while keeping openKey).
+        const dueFocus = {
+          focus: {
+            list: "work" as const,
+            mine: true,
+            where: [
+              { field: "state", op: "is" as const, value: "waiting" },
+              { field: "due", op: "before" as const, value: "2026-12-20" },
+            ],
+          },
+        };
+        const dueView = yield* KinSpaces.view(who("rhea"), { ...base, narrow: dueFocus });
+        const dueRows = yield* KinSpaces.rows(who("rhea"), {
+          ...base,
+          part: "entries",
+          narrow: dueFocus,
+        });
+        // 11..31 odd = 11 Quartz Batch rows due 2026-12-10 + W-1008 due 2026-12-15 = 12 rows.
+        assert.strictEqual(dueView.lists[0]?.total, 12);
+        assert.strictEqual(dueRows.total, 12);
+        assert.deepStrictEqual(dueRows.rows, dueView.lists[0]!.rows);
+
+        const unknownFieldView = yield* KinSpaces.view(who("rhea"), {
+          ...base,
+          narrow: {
+            focus: { list: "work", where: [{ field: "noSuchField", op: "is", value: "x" }] },
+          },
+          openPage: "entry",
+          openKey: "W-1008",
+        });
+        assert.strictEqual(unknownFieldView.lists[0]?.total, 0);
+        assert.strictEqual(unknownFieldView.opened?.[0]?.row.key, "W-1008");
+
+        // Custom space field on work: Mine/state stays exact SQL-paged; custom-field filter and search use exact fallback.
+        const addedField = yield* KinSpaces.shape(caller("rhea"), {
+          ...base,
+          team: true,
+          rev: 0,
+          field: {
+            _tag: "add",
+            list: "work",
+            kind: "choice",
+            label: "Priority",
+            choices: ["UrgentTier", "NormalTier"],
+          },
+        });
+        assert.isTrue(addedField.ok);
+        const withCustom = yield* KinSpaces.view(who("rhea"), base);
+        const customFieldName = withCustom.team?.fields?.[0]?.name;
+        assert.isDefined(customFieldName);
+        yield* sql`UPDATE kin_records SET fields_json = ${JSON.stringify({ [customFieldName!]: "UrgentTier" })}
+          WHERE org_id = ${orgId} AND key = 'W-1016'`;
+        assert.strictEqual(
+          planWorkFocus({
+            list: "work",
+            fields: withCustom.lists[0]!.fields,
+            focus: {
+              list: "work",
+              mine: true,
+              where: [{ field: "state", op: "is", value: "waiting" }],
+            },
+            me: "person:rhea",
+            names,
+            extra: withCustom.team!.fields!,
+          }).kind,
+          "exact",
+        );
+        const customWhereView = yield* KinSpaces.view(who("rhea"), {
+          ...base,
+          narrow: {
+            focus: {
+              list: "work",
+              where: [{ field: customFieldName!, op: "is", value: "UrgentTier" }],
+            },
+          },
+        });
+        assert.deepStrictEqual(
+          customWhereView.lists[0]!.rows.map((row) => row.key),
+          ["W-1016"],
+        );
+        const customQueryView = yield* KinSpaces.view(who("rhea"), {
+          ...base,
+          narrow: { focus: { list: "work", query: "urgenttier" } },
+        });
+        assert.deepStrictEqual(
+          customQueryView.lists[0]!.rows.map((row) => row.key),
+          ["W-1016"],
+        );
+        assert.isTrue(
+          (yield* KinSpaces.shape(caller("rhea"), {
+            ...base,
+            team: true,
+            rev: 1,
+            field: { _tag: "retire", name: customFieldName!, retired: true },
+          })).ok,
+        );
+
+        // 7. Reverse mutation path: closing a focused task drops it; reopening brings it back.
+        const firstQuartz = quartzMeta.view.lists[0]!.rows[0]!;
+        const closed = yield* Work.update([owner], {
+          orgId,
+          key: firstQuartz.key,
+          rev: firstQuartz.rev,
+          state: "done",
+        });
+        assert.strictEqual(
+          (yield* KinSpaces.view(who("rhea"), { ...base, narrow: quartzFocus })).lists[0]?.total,
+          59,
+        );
+        yield* Work.update([owner], {
+          orgId,
+          key: closed.key,
+          rev: closed.rev,
+          state: "waiting",
+        });
+        assert.strictEqual(
+          (yield* KinSpaces.view(who("rhea"), { ...base, narrow: quartzFocus })).lists[0]?.total,
+          60,
+        );
+
+        // 8. Summary & figure independence + restore reverse path.
+        const withFigure = yield* KinSpaces.shape(caller("rhea"), {
+          ...base,
+          ops: [
+            {
+              op: "add",
+              into: "home",
+              part: {
+                id: "open-tasks-fig",
+                type: "figure",
+                source: { list: "work", where: [{ field: "state", op: "not", value: "done" }] },
+                agg: { op: "count" },
+              },
+            },
+          ],
+        });
+        assert.isTrue(withFigure.ok);
+        const figView = yield* KinSpaces.view(who("rhea"), { ...base, narrow: quartzFocus });
+        assert.strictEqual(figView.summaries?.find((s) => s.id === "entries")?.count, 60);
+        assert.strictEqual(
+          figView.summaries?.find((s) => s.id === "open-tasks-fig")?.count,
+          clearedView.lists[0]?.total,
+        );
+        const figRowsPage2 = yield* KinSpaces.rows(who("rhea"), {
+          ...base,
+          part: "entries",
+          narrow: quartzFocus,
+          cursor: "o:50",
+        });
+        assert.lengthOf(figRowsPage2.rows, 10);
+        assert.strictEqual(figRowsPage2.total, 60);
+        assert.isTrue((yield* KinSpaces.shape(caller("rhea"), { ...base, restore: 0 })).ok);
+        assert.strictEqual(
+          (yield* KinSpaces.view(who("rhea"), { ...base, narrow: quartzFocus })).lists[0]?.total,
+          60,
+        );
+      }).pipe(Effect.provide(layer)),
+  );
+
+  it.effect(
+    "searches Tasks Space by readable client under every viewer ACL, keyed scope and Clients section toggle",
+    () =>
+      Effect.gen(function* () {
+        yield* seed;
+        const sql = yield* SqlClient.SqlClient;
+        yield* sql`INSERT INTO kin_people (person_id, org_id, handle, display_name, created_at, access)
+          VALUES ('nina', ${orgId}, 'nina', 'Nina', ${at}, NULL)`;
+        yield* scopesNamed(orgId);
+
+        const person = (name: string) => ({ _tag: "person" as const, personId: id(name) });
+        const harbor = yield* Clients.createParty([owner], {
+          orgId,
+          name: "Invented Harbor Co",
+          clientRequestId: "fs-harbor",
+        });
+        const kelvinClient = yield* Clients.createParty([owner], {
+          orgId,
+          name: "Invented \u212Aelvin Studio",
+          clientRequestId: "fs-kelvin",
+        });
+        const privateClient = yield* Clients.createParty([owner], {
+          orgId,
+          name: "Invented Private Vault",
+          clientRequestId: "fs-private",
+          sensitive: true,
+        });
+        const ownersScopedClient = yield* Clients.createParty([owner], {
+          orgId,
+          name: "Invented Owners Scope Co",
+          clientRequestId: "fs-owners-scope",
+        });
+        const ledProject = yield* Clients.createProject([owner], {
+          orgId,
+          party: harbor.key,
+          name: "Invented Led Project",
+          clientRequestId: "fs-led-proj",
+          owner: person("dev"),
+          members: [person("zoya"), person("mira")],
+        });
+        const sideProject = yield* Clients.createProject([owner], {
+          orgId,
+          party: harbor.key,
+          name: "Invented Side Project",
+          clientRequestId: "fs-side-proj",
+          owner: person("rhea"),
+          members: [person("dev"), person("zoya"), person("mira")],
+        });
+        const stealthProject = yield* Clients.createProject([owner], {
+          orgId,
+          party: harbor.key,
+          name: "Invented Stealth Project",
+          clientRequestId: "fs-stealth-proj",
+          owner: person("dev"),
+          sensitive: true,
+        });
+        const privateLedProject = yield* Clients.createProject([owner], {
+          orgId,
+          party: privateClient.key,
+          name: "Invented Private Led Project",
+          clientRequestId: "fs-priv-led-proj",
+          owner: person("dev"),
+        });
+
+        const records = yield* KinRecords.KinRecords;
+        const page2KelvinTask = (yield* records.create(orgId, Work.ownerWriter(owner), {
+          originKey: "fs-page2-kelvin",
+          title: "Page two studio work",
+          partyId: kelvinClient.recordId,
+          owner: person("zoya"),
+          team: true,
+        })).row;
+        const page2PrivateTask = (yield* records.create(orgId, Work.ownerWriter(owner), {
+          originKey: "fs-page2-private",
+          title: "Page two vault work",
+          partyId: privateClient.recordId,
+          owner: person("zoya"),
+          team: true,
+        })).row;
+        yield* sql`UPDATE kin_records SET updated_at = 100
+          WHERE org_id = ${orgId} AND record_id = ${page2KelvinTask.recordId}`;
+        yield* sql`UPDATE kin_records SET updated_at = 90
+          WHERE org_id = ${orgId} AND record_id = ${page2PrivateTask.recordId}`;
+
+        // 55 unlinked filler tasks push the linked tasks past page 1.
+        yield* sql`WITH RECURSIVE many(n) AS (SELECT 1 UNION ALL SELECT n+1 FROM many WHERE n<=55)
+          INSERT INTO kin_records (org_id,record_id,register_id,key,title,state,owner_kind,owner_id,side,category,sensitive,team_shared,confirmed,notes,fields_json,rev,created_by_kind,created_by_id,origin_key,created_at,updated_at)
+          SELECT ${orgId}, 'fs-fill-'||n, 'work', 'W-'||(600+n), 'Invented filler '||n, 'open',
+            'person','rhea','ours','task',0,1,1,'','{}',1,'person','rhea','fs-fill-'||n,1000+n,1000+n FROM many`;
+        yield* scopesNamed(orgId);
+        yield* sql`UPDATE kin_records SET scope_id = 'owners'
+          WHERE org_id = ${orgId} AND record_id = ${ownersScopedClient.recordId}`;
+
+        const ledTask = (yield* records.create(orgId, Work.ownerWriter(owner), {
+          originKey: "fs-led-task",
+          title: "Alpha alpha",
+          partyId: harbor.recordId,
+          projectId: ledProject.recordId,
+          owner: person("zoya"),
+          team: true,
+        })).row;
+        const sideTask = (yield* records.create(orgId, Work.ownerWriter(owner), {
+          originKey: "fs-side-task",
+          title: "Beta beta",
+          partyId: harbor.recordId,
+          projectId: sideProject.recordId,
+          owner: person("dev"),
+          team: true,
+        })).row;
+        const stealthTask = (yield* records.create(orgId, Work.ownerWriter(owner), {
+          originKey: "fs-stealth-task",
+          title: "Gamma gamma",
+          partyId: harbor.recordId,
+          projectId: stealthProject.recordId,
+          owner: person("dev"),
+          team: true,
+        })).row;
+        const privateLedTask = (yield* records.create(orgId, Work.ownerWriter(owner), {
+          originKey: "fs-private-led",
+          title: "Delta delta",
+          partyId: privateClient.recordId,
+          projectId: privateLedProject.recordId,
+          owner: person("dev"),
+          team: true,
+        })).row;
+        const ownersScopeTask = (yield* records.create(orgId, Work.ownerWriter(owner), {
+          originKey: "fs-owners-scope",
+          title: "Epsilon epsilon",
+          partyId: ownersScopedClient.recordId,
+          owner: person("zoya"),
+          team: true,
+        })).row;
+        const ninaTask = (yield* records.create(orgId, Work.ownerWriter(owner), {
+          originKey: "fs-nina-task",
+          title: "Zeta zeta",
+          partyId: harbor.recordId,
+          owner: person("nina"),
+        })).row;
+
+        const searchKeys = (
+          personName: string,
+          query: string,
+          viewer?: Parameters<typeof KinSpaces.viewWithMeta>[2],
+        ) =>
+          Effect.gen(function* () {
+            const narrow = { focus: { list: "work" as const, query } };
+            const meta = viewer
+              ? yield* KinSpaces.viewWithMeta(
+                  who(personName),
+                  { orgId, space: "tasks", narrow },
+                  viewer,
+                )
+              : {
+                  view: yield* KinSpaces.view(who(personName), { orgId, space: "tasks", narrow }),
+                  hasSensitive: false,
+                };
+            return {
+              keys: meta.view.lists[0]!.rows.map((row) => row.key).sort(),
+              total: meta.view.lists[0]?.total,
+              hasSensitive: meta.hasSensitive,
+            };
+          });
+
+        // Owner (unkeyed): searches by client title, client key, Unicode K client, and private client.
+        const rheaHarbor = yield* searchKeys("rhea", "Harbor Co", KIN_OWNER_LEVEL);
+        assert.deepStrictEqual(
+          rheaHarbor.keys,
+          [ledTask.key, sideTask.key, stealthTask.key, ninaTask.key].sort(),
+        );
+        assert.strictEqual(
+          (yield* searchKeys("rhea", harbor.key, KIN_OWNER_LEVEL)).total,
+          rheaHarbor.total,
+        );
+        assert.deepStrictEqual((yield* searchKeys("rhea", "kelvin", KIN_OWNER_LEVEL)).keys, [
+          page2KelvinTask.key,
+        ]);
+        const rheaPrivate = yield* searchKeys("rhea", "Private Vault", KIN_OWNER_LEVEL);
+        assert.deepStrictEqual(rheaPrivate.keys, [page2PrivateTask.key, privateLedTask.key].sort());
+        assert.isTrue(rheaPrivate.hasSensitive);
+
+        // Zoya (sees_clients = 1): finds readable Harbor & Kelvin clients, never private or owners-scoped.
+        const zoyaHarbor = yield* searchKeys("zoya", "Harbor Co", viewerOfPeople([id("zoya")]));
+        assert.deepStrictEqual(
+          zoyaHarbor.keys,
+          [ledTask.key, sideTask.key, stealthTask.key].sort(),
+        );
+        assert.deepStrictEqual(
+          (yield* searchKeys("zoya", "kelvin", viewerOfPeople([id("zoya")]))).keys,
+          [page2KelvinTask.key],
+        );
+        for (const forbidden of [
+          "Private Vault",
+          privateClient.key,
+          "Owners Scope",
+          ownersScopedClient.key,
+        ]) {
+          const hit = yield* searchKeys("zoya", forbidden, viewerOfPeople([id("zoya")]));
+          assert.deepStrictEqual(hit.keys, [], forbidden);
+          assert.isFalse(hit.hasSensitive, forbidden);
+        }
+        assert.isFalse(
+          (yield* searchKeys("zoya", "Epsilon", viewerOfPeople([id("zoya")]))).keys.length === 0,
+        );
+        assert.strictEqual(ownersScopeTask.key.length > 0, true);
+
+        // Dev (leads ledProject without sees_clients): finds Harbor ONLY on ledTask, never side/stealth/private.
+        for (const q of ["Harbor Co", harbor.key]) {
+          const devHit = yield* searchKeys("dev", q);
+          assert.deepStrictEqual(devHit.keys, [ledTask.key], q);
+        }
+        assert.deepStrictEqual((yield* searchKeys("dev", "Private Vault")).keys, []);
+
+        // Nina (no sees_clients, leads no project): party field absent, searching Harbor or filtering party yields 0.
+        assert.deepStrictEqual((yield* searchKeys("nina", "Harbor Co")).keys, []);
+        const ninaPartyWhere = yield* KinSpaces.view(who("nina"), {
+          orgId,
+          space: "tasks",
+          narrow: { focus: { list: "work", where: [{ field: "party", op: "set" }] } },
+        });
+        assert.strictEqual(ninaPartyWhere.lists[0]?.total, 0);
+
+        // Narrowed shared viewers: [zoya, mira] sees Harbor (never private); [zoya, dev] sees no clients.
+        assert.deepStrictEqual(
+          (yield* searchKeys("zoya", "Harbor Co", viewerOfPeople([id("zoya"), id("mira")]))).keys,
+          [ledTask.key, sideTask.key, stealthTask.key].sort(),
+        );
+        assert.deepStrictEqual(
+          (yield* searchKeys("zoya", "Private Vault", viewerOfPeople([id("zoya"), id("mira")])))
+            .keys,
+          [],
+        );
+        assert.deepStrictEqual(
+          (yield* searchKeys("zoya", "Harbor Co", viewerOfPeople([id("zoya"), id("dev")]))).keys,
+          [],
+        );
+
+        // Keyed viewers: see readable non-sensitive client, never private client or sensitive tasks, hasSensitive = false.
+        const keyedOwnerHarbor = yield* searchKeys(
+          "rhea",
+          "Harbor Co",
+          keyedViewer(KIN_OWNER_LEVEL),
+        );
+        assert.deepStrictEqual(
+          keyedOwnerHarbor.keys,
+          [ledTask.key, sideTask.key, ninaTask.key].sort(),
+        );
+        assert.isFalse(keyedOwnerHarbor.hasSensitive);
+        const keyedOwnerPrivate = yield* searchKeys(
+          "rhea",
+          "Private Vault",
+          keyedViewer(KIN_OWNER_LEVEL),
+        );
+        assert.deepStrictEqual(keyedOwnerPrivate.keys, []);
+        assert.isFalse(keyedOwnerPrivate.hasSensitive);
+        const keyedZoyaHarbor = yield* searchKeys(
+          "zoya",
+          "Harbor Co",
+          keyedViewer(viewerOfPeople([id("zoya")])),
+        );
+        assert.deepStrictEqual(keyedZoyaHarbor.keys, [ledTask.key, sideTask.key].sort());
+        assert.isFalse(keyedZoyaHarbor.hasSensitive);
+        assert.deepStrictEqual(
+          (yield* searchKeys("zoya", "Private Vault", keyedViewer(viewerOfPeople([id("zoya")]))))
+            .keys,
+          [],
+        );
+
+        // Clients section OFF -> 0 matches for everyone; Clients section ON (reverse) -> matches restored.
+        const shell = yield* KinShell.KinShell;
+        const { rev } = yield* shell.get(orgId);
+        yield* shell.set(orgId, id("rhea"), rev, [{ id: "clients", on: false }]);
+        for (const name of ["rhea", "zoya", "dev"]) {
+          assert.deepStrictEqual((yield* searchKeys(name, "Harbor Co")).keys, [], `${name} off`);
+        }
+        yield* shell.set(orgId, id("rhea"), rev + 1, [{ id: "clients", on: true }]);
+        assert.deepStrictEqual((yield* searchKeys("dev", "Harbor Co")).keys, [ledTask.key]);
+        assert.deepStrictEqual((yield* searchKeys("zoya", "kelvin")).keys, [page2KelvinTask.key]);
       }).pipe(Effect.provide(layer)),
   );
 });

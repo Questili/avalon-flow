@@ -1,4 +1,5 @@
 import { kinSpaceValueText } from "@t3tools/client-runtime/kin/kinSpace";
+import { kinSpaceReaderViews } from "@t3tools/client-runtime/kin/kinSpaceBlocks";
 import {
   SpaceFocusContext,
   type SpaceFocus,
@@ -7,6 +8,7 @@ import {
   EnvironmentId,
   KinAgentId,
   KinOrgId,
+  type KinSpaceLayout,
   type KinSpaceListBlock,
   type KinSpaceRow,
   type KinSpaceView,
@@ -33,8 +35,11 @@ type RowProps = {
 vi.mock("react-native", () => ({
   Platform: { OS: "ios" },
   useWindowDimensions: () => ({ fontScale: 1 }),
-  ActivityIndicator: () => null,
-  View: ({ children }: Props) => <div>{children}</div>,
+  ActivityIndicator: () => <span role="progressbar" />,
+  ScrollView: ({ children }: Props) => <div>{children}</div>,
+  View: ({ children, accessibilityLabel }: Props) => (
+    <div aria-label={accessibilityLabel}>{children}</div>
+  ),
   Pressable: ({ children, onPress, accessibilityLabel }: Props) => (
     <button type="button" onClick={onPress} aria-label={accessibilityLabel}>
       {children}
@@ -48,7 +53,33 @@ vi.mock("../../components/ui/AppSymbol", () => ({ SymbolView: () => null }));
 vi.mock("./state/useKinShell", () => ({ useKinSectionOn: () => true }));
 vi.mock("./KinSpaceListParts", () => ({
   KinSpaceFocusBar: () => null,
-  KinSpaceListTrailing: () => null,
+  KinSpaceListTrailing: ({
+    block,
+    list,
+    layout,
+    onLayout,
+  }: {
+    readonly block: KinSpaceListBlock;
+    readonly list: KinSpaceView["lists"][number];
+    readonly layout: KinSpaceLayout;
+    readonly onLayout: (next: KinSpaceLayout) => void;
+  }) => {
+    const views = kinSpaceReaderViews(block, list.fields);
+    return (
+      <div data-layout={layout} data-views={views.join(",")}>
+        {views.length < 2
+          ? null
+          : views.map((one) => (
+              <button
+                key={one}
+                type="button"
+                aria-label={`view:${one}`}
+                onClick={() => onLayout(one)}
+              />
+            ))}
+      </div>
+    );
+  },
   KinSpaceRowItem: ({ look, onPress, onAct }: RowProps) => (
     <div>
       {look.row.tick === null || onAct === null ? null : (
@@ -365,6 +396,164 @@ it("groups tasks by whose move, ticks one through the space and starts its pages
     });
     expect(container.textContent).not.toContain("Page two");
     expect(container.textContent).toContain("Mine first");
+  } finally {
+    await act(async () => root.unmount());
+    vi.unstubAllGlobals();
+  }
+});
+
+it("handles pending search stamp mismatch without transient error or mixing prior rows into an empty result", async () => {
+  vi.stubGlobal("IS_REACT_ACT_ENVIRONMENT", true);
+  const container = document.createElement("div");
+  const root = createRoot(container);
+  const rows = vi
+    .fn<Read>()
+    .mockResolvedValueOnce({
+      ok: true,
+      value: {
+        rows: [row("Matched deal", 40)],
+        total: 1,
+        seq: 4,
+        stamp: "new-search-stamp",
+        nextCursor: null,
+        asOf: "2026-12-14T00:00:00.000Z",
+      },
+    })
+    .mockResolvedValueOnce({
+      ok: true,
+      value: {
+        rows: [],
+        total: 0,
+        seq: 4,
+        stamp: "empty-search-stamp",
+        nextCursor: null,
+        asOf: "2026-12-14T00:00:00.000Z",
+      },
+    })
+    .mockResolvedValueOnce({
+      ok: true,
+      value: {
+        rows: [],
+        total: 0,
+        seq: 4,
+        stamp: "empty-search-stamp",
+        nextCursor: null,
+        asOf: "2026-12-14T00:00:00.000Z",
+      },
+    });
+  const baseFocus: SpaceFocus = {
+    focus: { list: "deals", query: "match" },
+    searchOpen: true,
+    toggleSearch: vi.fn(),
+    search: vi.fn(),
+    mine: vi.fn(),
+    filter: vi.fn(),
+    clear: vi.fn(),
+    active: () => false,
+    select: vi.fn(),
+  };
+  const makeKit = (space: KinSpaceView): KinSpaceKit => ({
+    view: space,
+    target: { environmentId: EnvironmentId.make("env-1"), orgId: KinOrgId.make("org-1") },
+    text: (field, value) => kinSpaceValueText(space, field, value, { day: String, locale: "en" }),
+    amount: String,
+    m: mFallback,
+    now: NOW,
+    param: undefined,
+    openKey: null,
+    owner: null,
+    settling: false,
+    narrowTo: vi.fn(),
+    reshape: vi.fn(),
+    open: vi.fn(),
+    send: { rows, change: vi.fn(), shape: vi.fn() },
+  });
+  const draw = (targetBlock: KinSpaceListBlock, space: KinSpaceView, held: SpaceFocus) =>
+    act(async () =>
+      root.render(
+        <SpaceFocusContext.Provider value={held}>
+          <KinSpaceRows block={targetBlock} kit={makeKit(space)} />
+        </SpaceFocusContext.Provider>,
+      ),
+    );
+  const press = (label: string) =>
+    act(async () => {
+      container.querySelector<HTMLButtonElement>(`button[aria-label="${label}"]`)!.click();
+    });
+  try {
+    // 1. Parent reports pending: hold off firing send.rows against old view.stamp and show loading.
+    await draw(block, view, { ...baseFocus, pending: true } as SpaceFocus);
+    expect(rows).not.toHaveBeenCalled();
+    expect(container.querySelector('[role="progressbar"]')).not.toBeNull();
+    expect(container.textContent).not.toContain("Couldn't load");
+
+    // 2. Without pending, page 1 returning a newer stamp than old view.stamp succeeds cleanly
+    // and drops the stale view summary (count 2, sum 67) in favor of the fetched page (1, 40).
+    await draw(block, view, baseFocus);
+    expect(rows).toHaveBeenCalledTimes(1);
+    expect(container.textContent).toContain("Matched deal");
+    expect(container.textContent).toContain("Pipeline (1)40");
+    expect(container.textContent).not.toMatch(/Couldn't load|Unsorted|67/);
+
+    // 3. Unsorted paged list whose page 2 returns a new stamp restarts cleanly from page 1;
+    // an empty result renders Nothing here with zero prior view rows mixed in.
+    const unsortedWork = work([task("Stale task", "person:me", "doing", null)], "c1");
+    await draw(tasks, unsortedWork, { ...baseFocus, focus: { list: "work", query: "zzz" } });
+    expect(container.textContent).toContain("Stale task");
+    await press("Show more");
+    expect(rows).toHaveBeenLastCalledWith({ part: "tasks" });
+    expect(container.textContent).toContain("Nothing here");
+    expect(container.textContent).not.toContain("Stale task");
+    expect(container.textContent).not.toContain("Couldn't load");
+  } finally {
+    await act(async () => root.unmount());
+    vi.unstubAllGlobals();
+  }
+});
+
+it("resyncs layout when the saved layout changes live and defaults picker views like web", async () => {
+  vi.stubGlobal("IS_REACT_ACT_ENVIRONMENT", true);
+  const container = document.createElement("div");
+  const root = createRoot(container);
+  const shown = work([task("Write notes", "person:me", "open", null)]);
+  const kit: KinSpaceKit = {
+    view: shown,
+    target: { environmentId: EnvironmentId.make("env-1"), orgId: KinOrgId.make("org-1") },
+    text: (field, value) => kinSpaceValueText(shown, field, value, { day: String, locale: "en" }),
+    amount: String,
+    m: mFallback,
+    now: NOW,
+    param: undefined,
+    openKey: null,
+    owner: null,
+    settling: false,
+    narrowTo: vi.fn(),
+    reshape: vi.fn(),
+    open: vi.fn(),
+    send: { rows: vi.fn(), change: vi.fn(), shape: vi.fn() },
+  };
+  const renderBlock = (current: KinSpaceListBlock) =>
+    act(async () => root.render(<KinSpaceRows block={current} kit={kit} />));
+  const trailing = () => container.querySelector<HTMLElement>("[data-layout]")!;
+  try {
+    // Omitted block.views defaults to every valid layout for these fields & 3 columns (no table).
+    await renderBlock(tasks);
+    expect(trailing().dataset.views).toBe("rows,board,calendar");
+    expect(trailing().dataset.layout).toBe("rows");
+
+    // Reader picks board locally.
+    await act(async () => {
+      container.querySelector<HTMLButtonElement>('button[aria-label="view:board"]')!.click();
+    });
+    expect(trailing().dataset.layout).toBe("board");
+
+    // Live saved layout change to calendar wins over the reader's local pick.
+    await renderBlock({ ...tasks, layout: "calendar", dateField: "due" });
+    expect(trailing().dataset.layout).toBe("calendar");
+
+    // Reverting saved layout back to rows keeps rows and does not resurrect stale board pick.
+    await renderBlock(tasks);
+    expect(trailing().dataset.layout).toBe("rows");
   } finally {
     await act(async () => root.unmount());
     vi.unstubAllGlobals();

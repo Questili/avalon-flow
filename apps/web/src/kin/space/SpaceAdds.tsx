@@ -5,7 +5,7 @@ import {
   type KinSpaceBody,
 } from "@t3tools/contracts";
 import { useGT } from "gt-react";
-import { ChevronDownIcon, PlusIcon, type LucideIcon } from "lucide-react";
+import { PanelsTopLeftIcon, ChevronDownIcon, PlusIcon, type LucideIcon } from "lucide-react";
 import {
   createContext,
   useContext,
@@ -81,6 +81,7 @@ function createAdds() {
 
 interface SpaceAddsValue {
   readonly adds: ReturnType<typeof createAdds>;
+  readonly actions: ReturnType<typeof createAdds>;
   readonly rank: (block: string) => number;
   /** A record is open beside the home; Lists' entry adds wait until it closes. */
   readonly recordOpen: boolean;
@@ -118,12 +119,14 @@ export function useSpaceAddsRoot(
   tools: HTMLElement | null,
 ): SpaceAddsValue {
   const [adds] = useState(createAdds);
+  const [actions] = useState(createAdds);
   const anchor = useRef<HTMLDivElement | null>(null);
   const order = new Map(
     kinSpaceBlocks({ ...body, pages: home ? [home] : [] }).map((block, index) => [block.id, index]),
   );
   return {
     adds,
+    actions,
     anchor,
     tools,
     recordOpen,
@@ -165,11 +168,11 @@ export function useSpaceAddsLifted() {
  * Offers `add` in the header when this block's adds are lifted there, and says so: the caller
  * then draws no button of its own, only what the add opens. `null` withdraws it.
  */
-export function useSpaceAdd(add: SpaceAdd | null): boolean {
+export function useSpaceAdd(add: SpaceAdd | null, kind: "adds" | "actions" = "adds"): boolean {
   const value = useContext(SpaceAddsContext);
   const at = useContext(SpaceAddAt);
-  const store = value !== null && at !== null ? value.adds : null;
-  const block = at?.block ?? "";
+  const store = value !== null && (at !== null || kind === "actions") ? value[kind] : null;
+  const block = at?.block ?? SPACE_HOME_ADDS;
   const index = at?.index ?? 0;
   const rank = value?.rank(block) ?? 0;
   const label = add?.label;
@@ -214,6 +217,55 @@ export function SpaceHomeTool(props: { readonly children: ReactNode }) {
   const value = useContext(SpaceAddsContext);
   if (value === null) return props.children;
   return value.tools === null ? null : createPortal(props.children, value.tools);
+}
+
+/** Secondary destinations and exports share the page's order and deduplication, not the Add menu. */
+export function SpaceTools({ value }: { readonly value: SpaceAddsValue }) {
+  const gt = useGT();
+  const { actions } = value;
+  const tools = useSyncExternalStore(actions.subscribe, actions.read, actions.read);
+  if (tools.length > 2)
+    return (
+      <Menu>
+        <MenuTrigger
+          render={<Button size="icon-sm" variant="ghost" aria-label={gt`More actions`} />}
+        >
+          <PanelsTopLeftIcon />
+        </MenuTrigger>
+        <MenuPopup align="end">
+          {tools.map((tool) => {
+            const Icon = tool.icon ?? PanelsTopLeftIcon;
+            return (
+              <MenuItem key={tool.key} disabled={tool.disabled} onClick={tool.run}>
+                <Icon />
+                {tool.label}
+              </MenuItem>
+            );
+          })}
+        </MenuPopup>
+      </Menu>
+    );
+  return tools.map((tool) => {
+    const Icon = tool.icon ?? PanelsTopLeftIcon;
+    return (
+      <Tooltip key={tool.key}>
+        <TooltipTrigger
+          render={
+            <Button
+              size="icon-sm"
+              variant="ghost"
+              aria-label={tool.label}
+              disabled={tool.disabled}
+              onClick={tool.run}
+            />
+          }
+        >
+          <Icon />
+        </TooltipTrigger>
+        <TooltipPopup>{tool.label}</TooltipPopup>
+      </Tooltip>
+    );
+  });
 }
 
 /**

@@ -156,7 +156,10 @@ function KinNavList(props: KinWorkTarget) {
           "data-kin-destination": destination,
           "data-kin-space": layout ? destination : undefined,
         },
-        ...needs(destination === "tasks" ? (tasksNeedYou ?? 0) : space?.needsYou, destination),
+        ...needs(
+          destination === "tasks" ? (tasksNeedYou ?? 0) + (space?.needsYou ?? 0) : space?.needsYou,
+          destination,
+        ),
       },
     ];
   });

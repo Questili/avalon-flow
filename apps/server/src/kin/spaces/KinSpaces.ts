@@ -14,6 +14,8 @@ import {
   KIN_SPACE_SLOTS,
   KIN_SPACE_NATIVE_SLOTS,
   kinSpaceIsHomeSlot,
+  kinSpaceIsRecordSlot,
+  KIN_SPACE_RECORD_SLOTS,
   type KinSpaceSlotName,
   type KinSpaceIcon,
   KIN_SPACE_COMMANDS,
@@ -128,6 +130,7 @@ import {
   protectedSlots,
 } from "./composition.ts";
 import { applyOps, describeOps } from "./patch.ts";
+import { planWorkFocus } from "./workFocusPaging.ts";
 import { openWorkRecord, workFields, workRows, workLists, type WorkPage } from "./workSources.ts";
 import { KIN_SPACE_PRESETS, registerStarter } from "./presets.ts";
 
@@ -443,8 +446,8 @@ interface LoadedList {
   readonly page?: {
     total: number;
     private: boolean;
-    opened: KinSpaceRow | undefined;
   };
+  readonly opened?: KinSpaceRow | undefined;
   /** Every key this reader may see in the list, built on first need. */
   keys?: ReadonlySet<string>;
 }
@@ -868,6 +871,7 @@ const readLists = Effect.fn("KinSpaces.readLists")(function* (
   scopeLists: ReadonlyArray<KinSpaceList> = lists,
   page?: WorkPage,
   custom: readonly KinSpaceCustomField[] = [],
+  names?: ToolNames,
 ) {
   const person = yield* personIn(people, orgId);
   const me = `person:${person.personId}`;
@@ -926,14 +930,30 @@ const readLists = Effect.fn("KinSpaces.readLists")(function* (
       const fields = register
         ? yield* registerFields(orgId, viewer, list)
         : yield* workFields(orgId, viewer, list);
-      if (fields !== null)
+      if (fields !== null) {
+        const listFields = [...fields, ...specs];
+        const workPage: WorkPage | undefined =
+          page !== undefined && page.limit > 0 && narrow.focus?.list === list
+            ? {
+                ...page,
+                focus: planWorkFocus({
+                  list,
+                  fields: listFields,
+                  focus: narrow.focus,
+                  me,
+                  names,
+                  extra,
+                }),
+              }
+            : page;
         out.push({
           id,
           list,
-          fields: [...fields, ...specs],
-          ...(yield* workRows(orgId, viewer, list, page, extra)),
+          fields: listFields,
+          ...(yield* workRows(orgId, viewer, list, workPage, extra)),
           add: register && addsEntries(viewer),
         });
+      }
       continue;
     }
     // A section the company switched off shows nothing here, as everywhere else.
@@ -1681,12 +1701,18 @@ export const shape = Effect.fn("KinSpaces.shape")(function* (
         next.body ??
         (Object.hasOwn(KIN_SPACE_PRESETS, space) ? KIN_SPACE_PRESETS[space] : undefined);
       if (landedBody) {
-        const slots = nativeSlots(landedBody).filter(kinSpaceIsHomeSlot);
+        const slots = nativeSlots(landedBody).filter(
+          (slot) => kinSpaceIsHomeSlot(slot) || kinSpaceIsRecordSlot(slot),
+        );
         if (slots.length || now.body.composed || landedBody.composed) {
           if (!authoring && input.ops && slots.length) {
             const held = new Map(kinSpaceBlocks(now.body).map((block) => [block.id, block]));
             for (const block of kinSpaceBlocks(landedBody)) {
-              if (block.type !== "slot" || !kinSpaceIsHomeSlot(block.slot)) continue;
+              if (
+                block.type !== "slot" ||
+                !(kinSpaceIsHomeSlot(block.slot) || kinSpaceIsRecordSlot(block.slot))
+              )
+                continue;
               const prior = held.get(block.id);
               if (prior?.type !== "slot" || prior.slot !== block.slot) return yield* notHere;
             }
@@ -2095,21 +2121,15 @@ const summariesForPages = Effect.fn("KinSpaces.summariesForPages")(function* (
   return { summaries: out, hasSensitive };
 });
 
-/** Layout, field or name edits alone must not turn a paged list into a full-register read. */
-function pageWork(body: KinSpaceBody) {
-  const blocks = kinSpaceBlocks(body);
-  const list = blocks.find((block) => block.type === "list");
+function pageableWorkList(block: KinSpaceBlock) {
   if (
-    !list ||
-    (list.layout !== "rows" && list.layout !== "table") ||
-    list.groupBy ||
-    list.total ||
-    blocks.some(
-      (block) => block !== list && (block.type !== "record" || block.list !== list.source.list),
-    )
+    block.type !== "list" ||
+    (block.layout !== "rows" && block.layout !== "table") ||
+    block.groupBy ||
+    block.total
   )
     return false;
-  const { params, sort, where = [], list: source } = list.source;
+  const { params, sort, where = [], list: source } = block.source;
   if (params || sort?.field !== "updated" || sort.dir !== "desc") return false;
   if (source === "invoices") return where.length === 0;
   const filter = where[0];
@@ -2120,6 +2140,21 @@ function pageWork(body: KinSpaceBody) {
     filter.op === "not" &&
     filter.value === "done"
   );
+}
+
+/** Layout, field or name edits alone must not turn a paged list into a full-register read. */
+function pageWork(body: KinSpaceBody) {
+  const blocks = kinSpaceBlocks(body);
+  const list = blocks.find((block) => block.type === "list");
+  if (
+    !list ||
+    !pageableWorkList(list) ||
+    blocks.some(
+      (block) => block !== list && (block.type !== "record" || block.list !== list.source.list),
+    )
+  )
+    return false;
+  return true;
 }
 
 function isHomeOnly(space: string, body: KinSpaceBody): boolean {
@@ -2248,6 +2283,7 @@ export const viewWithMeta = Effect.fn("KinSpaces.viewWithMeta")(function* (
           : [],
     ),
   );
+  const names = yield* toolNamesOf(orgId, null);
   const loaded = homeOnly
     ? {
         mode: "homeOnly" as const,
@@ -2265,7 +2301,7 @@ export const viewWithMeta = Effect.fn("KinSpaces.viewWithMeta")(function* (
           walked,
           fieldsOnly
             ? { offset: 0, limit: 0, openKey: input.openKey }
-            : !forOutline && !input.narrow?.focus && pageWork(body)
+            : !forOutline && pageWork(body)
               ? {
                   offset: 0,
                   limit: SPACE_LIST_PAGE,
@@ -2273,9 +2309,9 @@ export const viewWithMeta = Effect.fn("KinSpaces.viewWithMeta")(function* (
                 }
               : undefined,
           now$.custom,
+          names,
         )),
       };
-  const names = yield* toolNamesOf(orgId, null);
   const { lists, me, zone } = loaded;
   const focused =
     !fieldsOnly && input.narrow?.focus && loaded.mode === "full"
@@ -2322,7 +2358,7 @@ export const viewWithMeta = Effect.fn("KinSpaces.viewWithMeta")(function* (
           seenLists.add(block.list);
           const openedList = listByName.get(block.list);
           const found =
-            openedList?.page?.opened ?? openedList?.rows.find((row) => row.key === input.openKey);
+            openedList?.opened ?? openedList?.rows.find((row) => row.key === input.openKey);
           if (found === undefined) continue;
           if (
             block.list !== "clients" &&
@@ -2473,6 +2509,7 @@ export const rows = Effect.fn("KinSpaces.rows")(function* (
     input.sinceSeq !== undefined && offset === 0
       ? Math.min(windowSize, KIN_RECORDS_PAGE_CAP)
       : limit;
+  const names = input.narrow?.focus?.query?.trim() ? yield* toolNamesOf(orgId, null) : undefined;
   const { lists, cache, me, now, seq, stamp, zone } = yield* readLists(
     people,
     orgId,
@@ -2481,15 +2518,12 @@ export const rows = Effect.fn("KinSpaces.rows")(function* (
     {},
     input.narrow,
     walkOf(now$).lists,
-    !input.narrow?.focus &&
-      pageWork(now$.body) &&
-      input.prospectSearch === undefined &&
-      input.groupValue === undefined
-      ? { offset, limit: size }
+    pageableWorkList(block) && input.prospectSearch === undefined && input.groupValue === undefined
+      ? { offset, limit: size, needPrivate: false }
       : undefined,
     now$.custom,
+    names,
   );
-  const names = input.narrow?.focus?.query ? yield* toolNamesOf(orgId, null) : undefined;
   const list = lists[0] && focusedList(lists[0], input.narrow?.focus, { me, now, zone }, names);
   if (list === undefined || visibleDataBlock(block, list) === null)
     return {
@@ -2815,27 +2849,41 @@ const allowedSlots = Effect.fn("KinSpaces.allowedSlots")(function* (
   let projects: boolean | undefined;
   for (const slot of new Set(requested)) {
     if (ownerSlot(slot) && viewer._tag !== "ownerLevel") continue;
-    if (slot === "newDeal" || !kinSpaceIsHomeSlot(slot)) {
+    if (slot === "newDeal" || (!kinSpaceIsHomeSlot(slot) && !kinSpaceIsRecordSlot(slot))) {
       deals ??=
         (yield* sectionOnFor(orgId, "deals")) && (yield* dealsAccess(orgId, viewer)) !== null;
       if (!deals) continue;
-    } else if (slot === "newProject" || slot === "projectList") {
+    } else if (slot === "newProject" || slot === "projectList" || slot === "projectActions") {
       projects ??= yield* homeOpenTo(orgId, viewer, "projects");
       if (!projects) continue;
     } else if (
       slot === "newProspect" ||
       slot === "newClient" ||
       slot === "importClients" ||
+      slot === "exportClients" ||
+      slot === "clientActions" ||
       slot === "clientDirectory"
     ) {
       clients ??= yield* homeOpenTo(orgId, viewer, "clients");
       if (!clients) continue;
       if (slot === "newProspect" && !(yield* clientsAccess(orgId, viewer, undefined))?.add)
         continue;
-    } else if (slot !== "taskQueue" && slot !== "newTask") {
+    } else if (
+      slot !== "taskQueue" &&
+      slot !== "newTask" &&
+      slot !== "taskActions" &&
+      slot !== "entryActions"
+    ) {
       money ??= yield* homeOpenTo(orgId, viewer, "money");
       if (!money) continue;
-      if (slot === "newInvoice" && !(yield* sectionOnFor(orgId, "invoices"))) continue;
+      if (
+        (slot === "newInvoice" ||
+          slot === "moneyInvoices" ||
+          slot === "moneyQuotes" ||
+          slot === "invoiceActions") &&
+        !(yield* sectionOnFor(orgId, "invoices"))
+      )
+        continue;
     }
     allowed.add(slot);
   }
@@ -2845,6 +2893,12 @@ const allowedSlots = Effect.fn("KinSpaces.allowedSlots")(function* (
 const SLOT_WHAT: Record<(typeof KIN_SPACE_SLOTS)[number], string> = {
   ...KIN_SPACE_NATIVE_SLOTS,
   ...KIN_SPACE_COMMANDS,
+  ...KIN_SPACE_RECORD_SLOTS,
+  taskActions: "Task controls on a key page with a work record.",
+  projectActions: "Project controls on a key page with a projects record.",
+  clientActions: "Client controls on a key page with a clients record.",
+  invoiceActions: "Invoice controls on a key page with an invoices record.",
+  entryActions: "Entry controls on a key page with a shared list record.",
   addBills: "Open the bill reader’s chat. Nothing is uploaded by the layout.",
   bankAlerts:
     "Open bank alert setup. Placing this button does not connect a bank or turn alerts on.",

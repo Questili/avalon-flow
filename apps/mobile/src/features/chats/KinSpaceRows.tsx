@@ -1,5 +1,16 @@
 import { KIN_RETRY, kinFailureText } from "@t3tools/client-runtime/kin/kinAnswers";
 import { KIN_SPACE_COPY, kinSpaceBlockTitle } from "@t3tools/client-runtime/kin/kinSpace";
+import {
+  kinSpaceCalendarField,
+  kinSpaceDrawnLayout,
+  kinSpaceFocusPending,
+  kinSpacePickedViewValid,
+  kinSpaceReaderViews,
+  kinSpaceSavedLayoutKey,
+  kinSpaceShownLayout,
+  kinSpaceSummaryMatchesPage,
+  type KinSpacePickedView,
+} from "@t3tools/client-runtime/kin/kinSpaceBlocks";
 import { KIN_WORK_COPY, type KinWorkAction } from "@t3tools/client-runtime/kin/kinWorkChanges";
 import { useSpaceFocus } from "@t3tools/client-runtime/kin/react/kinSpaceFocus";
 import {
@@ -53,10 +64,11 @@ interface Page {
   readonly total: number;
   readonly nextCursor: string | null;
   readonly pages: number;
+  readonly seq: number | undefined;
   readonly stamp: string | undefined;
 }
 
-function usePages({ block, kit }: Props, list: List) {
+function usePages({ block, kit }: Props, list: List, pending: boolean) {
   const { view, param } = kit;
   const context = { me: view.me, now: kit.now, zone: view.zone, param };
   const [want, setWant] = useState({ pages: 1 });
@@ -85,16 +97,21 @@ function usePages({ block, kit }: Props, list: List) {
           total: local ? first.length : (list.total ?? first.length + list.more),
           nextCursor: local ? null : (list.nextCursor ?? null),
           pages: 1,
+          seq: view.seq,
           stamp: baseStamp,
         });
   const settled = current?.want === want;
-  const loading =
-    !settled && (page === null || (page.nextCursor !== null && page.pages < want.pages));
+  const needsFetch =
+    !pending &&
+    !settled &&
+    (page === null || (page.nextCursor !== null && page.pages < want.pages));
+  const loading = pending || needsFetch;
   const read = useEffectEvent(async (signal: AbortSignal) => {
     let held = page;
     const prefix = [...(held?.rows ?? [])];
     const seen = new Set(prefix.map((row) => row.key));
     let problem: string | null = null;
+    let restarted = false;
     while (held === null || (held.nextCursor !== null && held.pages < want.pages)) {
       const out = await kit.send.rows({
         part: block.id,
@@ -107,24 +124,37 @@ function usePages({ block, kit }: Props, list: List) {
         break;
       }
       const next = out.value;
-      const stamp = held?.stamp ?? baseStamp;
-      if (
-        (view.seq !== undefined && next.seq !== view.seq) ||
-        (stamp !== undefined && next.stamp !== stamp) ||
-        next.rows.some((row) => seen.has(row.key))
-      ) {
-        problem = kit.m(KIN_SPACE_COPY.loadFailed);
-        break;
+      if (held !== null) {
+        const mismatch =
+          (held.seq !== undefined && next.seq !== held.seq) ||
+          (held.stamp !== undefined && next.stamp !== held.stamp);
+        if (mismatch) {
+          if (!restarted) {
+            // Focus or snapshot moved ahead of the held prefix: restart cleanly from page 1.
+            restarted = true;
+            held = null;
+            prefix.length = 0;
+            seen.clear();
+            continue;
+          }
+          problem = kit.m(KIN_SPACE_COPY.loadFailed);
+          break;
+        }
+        if (next.rows.some((row) => seen.has(row.key))) {
+          problem = kit.m(KIN_SPACE_COPY.loadFailed);
+          break;
+        }
       }
       for (const row of next.rows) {
         prefix.push(row);
         seen.add(row.key);
       }
       held = {
-        rows: prefix,
+        rows: [...prefix],
         pages: (held?.pages ?? 0) + 1,
         nextCursor: next.nextCursor,
         total: next.total,
+        seq: next.seq,
         stamp: next.stamp,
       };
     }
@@ -132,19 +162,20 @@ function usePages({ block, kit }: Props, list: List) {
   });
   // oxlint-disable-next-line t3code/no-unreasoned-state-sync -- fetch the requested prefix again when the host announces a new records sequence
   useEffect(() => {
-    if (!loading) return;
+    if (!needsFetch) return;
     const controller = new AbortController();
     void read(controller.signal).then((result) => {
       if (result && !controller.signal.aborted) setAnswer({ seq: view.seq, want, ...result });
     });
     return () => controller.abort();
-  }, [loading, want, view.seq]);
+  }, [needsFetch, want, view.seq]);
 
   return {
     page,
+    baseStamp,
     context,
     loading,
-    problem: settled ? current.problem : null,
+    problem: pending ? null : settled ? current.problem : null,
     more: () => setWant({ pages: (page?.pages ?? 0) + 1 }),
   };
 }
@@ -158,15 +189,8 @@ function groupFor(
   layout: KinSpaceLayout,
   fields: List["fields"],
 ): string | undefined {
-  if (layout === "calendar") {
-    if (block.layout === "calendar") return block.dateField;
-    return (
-      block.columns.find((name) =>
-        fields.some((field) => field.name === name && kinSpaceFits.date(field)),
-      ) ?? fields.find(kinSpaceFits.date)?.name
-    );
-  }
-  if (layout === block.layout) return block.groupBy;
+  if (layout === "calendar") return kinSpaceCalendarField(block, fields)?.name;
+  if (layout === kinSpaceDrawnLayout(block) || layout === block.layout) return block.groupBy;
   if (layout === "board") return block.groupBy ?? fields.find(kinSpaceFits.group)?.name;
   return undefined;
 }
@@ -193,7 +217,12 @@ function Rows({
     readonly layout: KinSpaceLayout;
     readonly onLayout: (layout: KinSpaceLayout) => void;
   }) {
-  const { page, context, loading, more, problem } = usePages({ kit, block }, list);
+  const pending = kinSpaceFocusPending(focus);
+  const { page, baseStamp, context, loading, more, problem } = usePages(
+    { kit, block },
+    list,
+    pending,
+  );
   const [saving, setSaving] = useState<string | null>(null);
   const [failed, setFailed] = useState<string | null>(null);
   const [undo, setUndo] = useState<{
@@ -201,7 +230,19 @@ function Rows({
     readonly rev: number;
     readonly title: string;
   } | null>(null);
-  const summary = summaryOf(kit, block.id);
+  const rawSummary = summaryOf(kit, block.id);
+  const summary =
+    page === null ||
+    kinSpaceSummaryMatchesPage({
+      summaryCount: rawSummary?.count,
+      viewSeq: kit.view.seq,
+      viewStamp: baseStamp,
+      pageTotal: page.total,
+      pageSeq: page.seq,
+      pageStamp: page.stamp,
+    })
+      ? rawSummary
+      : undefined;
   const count = summary?.count ?? page?.total;
   const name = block.source.list;
   const fields = new Map(list.fields.map((field) => [field.name, field]));
@@ -410,7 +451,7 @@ export function KinSpaceRows({ kit, block }: Props) {
   const { view, target } = kit;
   const dealsOn = useKinSectionOn(target.environmentId, "deals");
   const focus = useSpaceFocus();
-  const [layout, setLayout] = useState<KinSpaceLayout>(block.layout);
+  const [picked, setPicked] = useState<KinSpacePickedView | null>(null);
   const list = view.lists.find((one) => one.list === block.source.list);
   if (list === undefined) {
     return (
@@ -425,6 +466,9 @@ export function KinSpaceRows({ kit, block }: Props) {
       </ListSection>
     );
   }
+  const views = kinSpaceReaderViews(block, list.fields);
+  if (picked !== null && !kinSpacePickedViewValid(picked, block, views)) setPicked(null);
+  const layout = kinSpaceShownLayout(picked, block, views);
   const held = focus?.focus?.list === block.source.list ? focus.focus : undefined;
   // A new focus is a new list on the host: its pages start again from the first.
   const scope = JSON.stringify([
@@ -451,7 +495,9 @@ export function KinSpaceRows({ kit, block }: Props) {
         focus={focus}
         held={held}
         layout={layout}
-        onLayout={setLayout}
+        onLayout={(next) =>
+          setPicked({ blockId: block.id, view: next, over: kinSpaceSavedLayoutKey(block) })
+        }
       />
     </View>
   );

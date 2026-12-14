@@ -87,7 +87,7 @@ import { LinearTransition, ReduceMotion } from "react-native-reanimated";
 import { AppActivityIndicator } from "../../components/ui/AppActivityIndicator";
 import { AppBar } from "./components/KinAppBar";
 import { KinSpaceInlineBar, KinSpaceInlineContent, KinSpaceInlineList } from "./KinSpaceInline";
-import type { AppBarAction, AppBarMenu, AppBarMenuItem } from "../../components/ui/AppBar.types";
+import type { AppBarMenu, AppBarMenuItem } from "../../components/ui/AppBar.types";
 import { SymbolView } from "../../components/ui/AppSymbol";
 import { AppText as Text } from "../../components/ui/AppText";
 import { Button } from "../../components/ui/Button";
@@ -108,6 +108,7 @@ import { useNowMinuteMs } from "../../lib/clock";
 import { cn } from "../../lib/cn";
 import { NativeScrollView } from "../../native/NativeScrollViewMarker";
 import { appAtomRegistry } from "../../state/atom-registry";
+import { kinBarOneAdd, type KinBarAction } from "./kinBarAdds";
 import { kinHaptics } from "./kinHaptics";
 import { kinTaskReminders } from "@t3tools/client-runtime/kin/kinAttention";
 import { KinAttentionHandled, KinAttentionItem } from "./KinAttention";
@@ -158,7 +159,7 @@ const ELSEWHERE = ["clients", "contacts", "projects", "docs"] as const;
 export function useKinTasksAdd(
   target: KinWorkTarget,
   narrowed: Pick<KinWorkFilter, "party" | "project">,
-): AppBarAction | null {
+): KinBarAction | null {
   const navigation = useNavigation();
   const { environmentId, orgId } = target;
   const canAdd = useAtomValue(kinClient.workCreate.permissionAtom(environmentId));
@@ -166,6 +167,7 @@ export function useKinTasksAdd(
   if (!canAdd) return null;
   return {
     accessibilityLabel: KIN_WORK_NEW,
+    same: "newTask",
     icon: "plus",
     primary: true,
     // Nothing can be saved without the host, so it waits greyed.
@@ -571,6 +573,10 @@ export function KinTasksList(
     inWithin: within !== undefined,
     spaceMenus: props.space?.menus,
   });
+  const bar = kinBarOneAdd({
+    actions: [...(add === null ? [] : [add]), ...(within?.bar.actions ?? [])],
+    menus: barMenus,
+  });
   const inline = props.space?.inline;
   const Bar = inline ? KinSpaceInlineBar : AppBar;
   const Content = inline ? KinSpaceInlineContent : ScreenContent;
@@ -585,11 +591,8 @@ export function KinTasksList(
           accessibilityLabel: gt({ context: "button: reload the list" })`Refresh`,
           onPress: refresh,
         }}
-        actions={kinTabActions(inline ? null : tab, [
-          ...(add === null ? [] : [add]),
-          ...(within?.bar.actions ?? []),
-        ])}
-        menus={barMenus}
+        actions={kinTabActions(inline ? null : tab, bar.actions)}
+        menus={bar.menus}
         {...kinTabBar(tab, {
           onBack: props.onBack ?? (() => navigation.goBack()),
           search: {
