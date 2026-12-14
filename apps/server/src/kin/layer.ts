@@ -6,6 +6,7 @@ import { isSealed } from "./replay/sealed.ts";
 import * as KinScheduled from "./scheduled/KinScheduled.ts";
 import * as ServerHttp from "../http.ts";
 import * as KinPeopleHttp from "./people/http.ts";
+import * as KinRecoveryHttp from "./auth/recoveryHttp.ts";
 import * as KinExportHttp from "./work/exportHttp.ts";
 import * as KinFilesHttp from "./files/http.ts";
 import * as KinOutsideMediaHttp from "./media/http.ts";
@@ -447,6 +448,7 @@ export const layerRoutes = Layer.mergeAll(
   ServerHttp.layerKinVisualLibraryRoute,
   KinVisualFonts.layer,
   KinPeopleHttp.layer,
+  KinRecoveryHttp.layer,
   KinExportHttp.layer,
   KinFilesHttp.layer,
   KinOutsideMediaHttp.layer,

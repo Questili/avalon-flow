@@ -6,6 +6,7 @@ import * as RpcGroup from "effect/rpc/RpcGroup";
 import { EnvironmentAuth, type AuthenticatedSession } from "../../auth/EnvironmentAuth.ts";
 import { KinServer } from "../KinServer.ts";
 import * as People from "./KinPeople.ts";
+import * as Recovery from "../auth/recoveryCodes.ts";
 import { SessionStore } from "../../auth/SessionStore.ts";
 import { CloudLink } from "../../cloud/CloudLink.ts";
 import { KinPeople } from "./KinPeople.ts";
@@ -37,6 +38,18 @@ export const makeKinPeopleHandlers = Effect.fn("makeKinPeopleHandlers")(function
       Effect.mapError(() => unavailable),
     );
   });
+  const recoveryCodes = Effect.fn("makeKinPeopleHandlers.recoveryCodes")(function* () {
+    const services = Option.flatMap(kin, (k) => k.services);
+    if (Option.isNone(services)) return yield* unavailable;
+    return yield* Recovery.make.pipe(Effect.provideContext(services.value));
+  });
+  const recovery = <A>(
+    body: (service: Recovery.KinRecoveryCodes["Service"]) => Effect.Effect<A, unknown>,
+  ) =>
+    recoveryCodes().pipe(
+      Effect.flatMap(body),
+      Effect.mapError((e) => (isKinError(e) ? e : unavailable)),
+    );
   // `kin.access.me` names the tunnel's address from it.
   const withCloud = <A, E, R>(effect: Effect.Effect<A, E, R>) =>
     Option.isSome(cloud) ? Effect.provideService(effect, CloudLink, cloud.value) : effect;
@@ -67,6 +80,9 @@ export const makeKinPeopleHandlers = Effect.fn("makeKinPeopleHandlers")(function
     "kin.people.revokeDevice": (input) => run((p) => p.revokeDevice(session, input)),
     "kin.people.letDeviceBackIn": (input) => run((p) => p.letDeviceBackIn(session, input)),
     "kin.people.linkDevice": (input) => run((p) => p.linkDevice(session, input)),
+    "kin.people.recoveryCode": (input) => recovery((r) => r.state(session, input.orgId)),
+    "kin.people.makeRecoveryCode": (input) => recovery((r) => r.make(session, input.orgId)),
+    "kin.people.removeRecoveryCode": (input) => recovery((r) => r.remove(session, input.orgId)),
     "kin.people.removeAccess": (input) => run((p) => p.removeAccess(session, input)),
     "kin.people.setGithubLogin": (input) => run((p) => p.setGithubLogin(session, input)),
     "kin.people.setAccess": (input) => run((p) => p.setAccess(session, input)),

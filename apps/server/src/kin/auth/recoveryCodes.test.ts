@@ -1,0 +1,323 @@
+// oxlint-disable effecttsgo/node-builtin-import -- hashing the code as the host stores it.
+import * as NodeCrypto from "node:crypto";
+import { assert, describe, it } from "@effect/vitest";
+import {
+  AuthSessionId,
+  AuthStandardClientScopes,
+  KIN_RECOVERY_REDEEM_ROUTE,
+  KinAgentId,
+  KinChatId,
+  ThreadId,
+  type KinOrgId,
+} from "@t3tools/contracts";
+import * as Context from "effect/Context";
+import * as Duration from "effect/Duration";
+import * as Effect from "effect/Effect";
+import * as Layer from "effect/Layer";
+import * as Option from "effect/Option";
+import * as SqlClient from "effect/sql/SqlClient";
+import * as HttpRouter from "effect/http/HttpRouter";
+import * as HttpServer from "effect/http/HttpServer";
+import * as TestClock from "effect/testing/TestClock";
+
+import { EnvironmentAuth } from "../../auth/EnvironmentAuth.ts";
+import { SessionStore } from "../../auth/SessionStore.ts";
+import * as Hub from "../chat/KinChatHub.ts";
+import * as Repository from "../chat/KinChatRepository.ts";
+import { KinIdentity, KinIdentityConfig } from "../chat/KinIdentity.ts";
+import { KinServer, type Services } from "../KinServer.ts";
+import * as People from "../people/KinPeople.ts";
+import { layerKinAuthTest, pairSession } from "./ProofKeySessions.testkit.ts";
+import * as Recovery from "./recoveryCodes.ts";
+import * as RecoveryHttp from "./recoveryHttp.ts";
+
+const identities = KinIdentity.layer.pipe(
+  Layer.provide(
+    Layer.succeed(KinIdentityConfig, {
+      orgName: "Larkspur",
+      ownerHandle: "owner",
+      ownerDisplayName: "Asha",
+    }),
+  ),
+  Layer.provideMerge(Repository.layer),
+);
+const layer = People.layer.pipe(
+  Layer.provideMerge(Hub.layer),
+  Layer.provideMerge(identities),
+  Layer.provideMerge(layerKinAuthTest("kin-recovery-")),
+);
+const ownerSession = {
+  sessionId: AuthSessionId.make("owner-laptop"),
+  subject: "browser",
+  method: "browser-session-cookie" as const,
+  scopes: AuthStandardClientScopes,
+};
+const CODE = /^(?:[0-9A-HJKMNP-TV-Z]{4}-){6}[0-9A-HJKMNP-TV-Z]{4}$/;
+const REFUSED = { _tag: "refused" } as const;
+
+/** The host's people: the owner, Meera made a co-owner and Zoya a member, each signed in once. */
+const setup = Effect.gen(function* () {
+  const people = yield* People.KinPeople;
+  const identity = yield* KinIdentity;
+  const sessions = yield* SessionStore;
+  const repo = yield* Repository.KinChatRepository;
+  const sql = yield* SqlClient.SqlClient;
+  const { orgId } = identity.owner;
+  yield* pairSession(ownerSession.sessionId);
+  const join = Effect.fn("RecoveryTest.join")(function* (displayName: string) {
+    const invite = yield* people.createInvite(ownerSession, { orgId, displayName });
+    const joined = yield* people.accept({ secret: invite.secret });
+    return {
+      personId: joined.person.personId,
+      session: yield* sessions.verify(joined.accessToken),
+    };
+  });
+  const meera = yield* join("Meera");
+  yield* people.setAccess(ownerSession, { orgId, personId: meera.personId, access: "co_owner" });
+  const zoya = yield* join("Zoya");
+  // A lead whose owner chat carries the host's alerts to the owner level.
+  const agentId = KinAgentId.make("lead-recovery");
+  const chatId = KinChatId.make("owner-chat-recovery");
+  const at = "2026-12-15T09:00:00.000Z";
+  yield* repo.insertAgent({
+    orgId,
+    agentId,
+    ownerPersonId: identity.owner.personId,
+    displayName: "Chief of staff",
+    role: "lead",
+    createdAt: at,
+  });
+  const threadId = ThreadId.make("thread-recovery");
+  yield* repo.registerAgentThread({ orgId, agentId, threadId, startedAt: at, endedAt: null });
+  yield* repo.createChat({
+    orgId,
+    chatId,
+    kind: "team_group",
+    title: "Chief of staff",
+    teamId: null,
+    directKey: null,
+    lastMessageAt: null,
+    createdAt: at,
+    archivedAt: null,
+  });
+  yield* sql`INSERT INTO kin_leads (org_id, agent_id, name, level_since, thread_id, models_json,
+      worker_projects_json, owner_chat_id)
+    VALUES (${orgId}, ${agentId}, 'Chief of staff', 0, ${threadId}, '{}', '[]', ${chatId})`;
+  const recovery = yield* Recovery.make;
+  return { people, identity, sessions, sql, orgId, meera, zoya, recovery, chatId };
+});
+
+const alerts = (sql: SqlClient.SqlClient, orgId: KinOrgId) =>
+  sql<{ body: string; chatId: string }>`SELECT body, chat_id AS "chatId" FROM kin_messages
+    WHERE org_id = ${orgId} AND message_id LIKE 'recovery-used:%' ORDER BY seq`;
+
+describe("recovery codes", () => {
+  it.effect("an owner's code is stored as a hash only, and a new one replaces it", () =>
+    Effect.gen(function* () {
+      const { recovery, sql, orgId } = yield* setup;
+      const first = yield* recovery.make(ownerSession, orgId);
+      assert.match(first.code, CODE);
+      const stored = yield* sql<Record<string, unknown>>`SELECT * FROM kin_recovery_codes`;
+      assert.lengthOf(stored, 1);
+      const normal = first.code.replaceAll("-", "");
+      assert.strictEqual(
+        stored[0]!.code_hash,
+        NodeCrypto.createHash("sha256").update(normal).digest("hex"),
+      );
+      assert.notInclude(JSON.stringify(stored), normal);
+      const second = yield* recovery.make(ownerSession, orgId);
+      assert.notStrictEqual(second.code, first.code);
+      assert.lengthOf(yield* sql`SELECT 1 FROM kin_recovery_codes`, 1);
+      assert.deepStrictEqual(yield* recovery.redeem(first.code), REFUSED);
+      const state = yield* recovery.state(ownerSession, orgId);
+      assert.deepStrictEqual(state, { code: { madeAt: second.madeAt, usedAt: null } });
+      assert.deepStrictEqual(yield* recovery.remove(ownerSession, orgId), { removed: true });
+      assert.deepStrictEqual(yield* recovery.state(ownerSession, orgId), { code: null });
+      assert.deepStrictEqual(yield* recovery.redeem(second.code), REFUSED);
+    }).pipe(Effect.provide(layer)),
+  );
+
+  it.effect("the owner's code pairs a device as the owner once, and the owner level hears", () =>
+    Effect.gen(function* () {
+      const { recovery, people, identity, sessions, sql, orgId } = yield* setup;
+      const auth = yield* EnvironmentAuth;
+      const made = yield* recovery.make(ownerSession, orgId);
+      // Typed loosely: lower case, spaces, and an O for a zero.
+      const typed = made.code.toLowerCase().replaceAll("-", " ").replaceAll("0", "o");
+      const redeemed = yield* recovery.redeem(typed);
+      assert.strictEqual(redeemed._tag, "signIn");
+      if (redeemed._tag !== "signIn") return;
+      assert.deepStrictEqual(Object.keys(redeemed.result).toSorted(), ["credential", "signIn"]);
+      assert.strictEqual(redeemed.result.signIn, "pair");
+      // The same exchange `t3 auth pairing create` links go through.
+      const exchanged = yield* auth.exchangeBootstrapCredentialForAccessToken(
+        redeemed.result.credential,
+        undefined,
+        { deviceType: "mobile" },
+      );
+      const session = yield* sessions.verify(exchanged.access_token);
+      assert.deepStrictEqual(
+        [...session.scopes].toSorted(),
+        [...AuthStandardClientScopes].toSorted(),
+      );
+      assert.deepStrictEqual(yield* identity.resolve(session), [identity.owner]);
+      const devices = yield* people.listDevices(ownerSession, {
+        orgId,
+        personId: identity.owner.personId,
+      });
+      assert.isTrue(devices.devices.some((device) => device.sessionId === session.sessionId));
+      assert.isNotNull((yield* recovery.state(ownerSession, orgId)).code?.usedAt);
+      assert.deepStrictEqual(yield* alerts(sql, orgId), [
+        {
+          body: "Asha signed in on a new device with a recovery code. If that's unexpected, remove the device in Settings → Team.",
+          chatId: "owner-chat-recovery",
+        },
+      ]);
+      // Spent: refused exactly as a wrong code, and nothing more is said.
+      assert.deepStrictEqual(yield* recovery.redeem(made.code), REFUSED);
+      assert.deepStrictEqual(yield* recovery.redeem("0000-0000-0000-0000-0000-0000-0000"), REFUSED);
+      assert.lengthOf(yield* alerts(sql, orgId), 1);
+      // A new code replaces the used one.
+      yield* recovery.make(ownerSession, orgId);
+      assert.isNull((yield* recovery.state(ownerSession, orgId)).code?.usedAt);
+    }).pipe(Effect.provide(layer)),
+  );
+
+  it.effect("a co-owner's code signs a device in as them through their join link", () =>
+    Effect.gen(function* () {
+      const { recovery, people, sql, orgId, meera } = yield* setup;
+      const made = yield* recovery.make(meera.session, orgId);
+      const redeemed = yield* recovery.redeem(made.code);
+      assert.strictEqual(redeemed._tag, "signIn");
+      if (redeemed._tag !== "signIn") return;
+      assert.strictEqual(redeemed.result.signIn, "invite");
+      const joined = yield* people.accept({ secret: redeemed.result.credential });
+      assert.strictEqual(joined.person.personId, meera.personId);
+      assert.strictEqual(joined.person.access, "co_owner");
+      const devices = yield* people.listDevices(meera.session, { orgId, personId: meera.personId });
+      assert.isTrue(devices.devices.some((device) => device.sessionId === joined.sessionId));
+      // Their first device stays signed in.
+      assert.isTrue(devices.devices.some((device) => device.sessionId === meera.session.sessionId));
+      assert.deepStrictEqual(
+        (yield* alerts(sql, orgId)).map((alert) => alert.body.split(" signed in")[0]),
+        ["Meera"],
+      );
+      assert.deepStrictEqual(yield* recovery.redeem(made.code), REFUSED);
+    }).pipe(Effect.provide(layer)),
+  );
+
+  it.effect("members can't make one, and lowering or removing a person ends theirs", () =>
+    Effect.gen(function* () {
+      const { recovery, people, sql, orgId, meera, zoya } = yield* setup;
+      const refused = yield* Effect.flip(recovery.make(zoya.session, orgId));
+      assert.strictEqual(refused.message, "Only the owner or a co-owner can make a recovery code.");
+      assert.isTrue(yield* Effect.isFailure(recovery.state(zoya.session, orgId)));
+      // A co-owner put back to member.
+      const lowered = yield* recovery.make(meera.session, orgId);
+      yield* people.setAccess(ownerSession, { orgId, personId: meera.personId, access: "member" });
+      assert.lengthOf(yield* sql`SELECT 1 FROM kin_recovery_codes`, 0);
+      assert.deepStrictEqual(yield* recovery.redeem(lowered.code), REFUSED);
+      // A co-owner removed from the company.
+      yield* people.setAccess(ownerSession, {
+        orgId,
+        personId: meera.personId,
+        access: "co_owner",
+      });
+      const removed = yield* recovery.make(meera.session, orgId);
+      yield* people.removeAccess(ownerSession, { orgId, personId: meera.personId });
+      assert.lengthOf(yield* sql`SELECT 1 FROM kin_recovery_codes`, 0);
+      assert.deepStrictEqual(yield* recovery.redeem(removed.code), REFUSED);
+      // The owner from a session that can't manage access.
+      const narrow = {
+        ...ownerSession,
+        scopes: AuthStandardClientScopes.filter((s) => s !== "access:write"),
+      };
+      assert.isTrue(yield* Effect.isFailure(recovery.make(narrow, orgId)));
+    }).pipe(Effect.provide(layer)),
+  );
+
+  it.effect("ten failed tries lock redeeming for fifteen minutes, then it works again", () =>
+    Effect.gen(function* () {
+      const { recovery, orgId } = yield* setup;
+      const made = yield* recovery.make(ownerSession, orgId);
+      for (let n = 1; n < Recovery.RECOVERY_FAILURE_LIMIT; n++)
+        assert.deepStrictEqual(yield* recovery.redeem(`not a code ${n}`), REFUSED);
+      // Failures out of the window start the count again.
+      yield* TestClock.adjust(Duration.millis(Recovery.RECOVERY_WINDOW_MS));
+      for (let n = 1; n < Recovery.RECOVERY_FAILURE_LIMIT; n++)
+        assert.deepStrictEqual(yield* recovery.redeem("wrong"), REFUSED);
+      assert.deepStrictEqual(yield* recovery.redeem("wrong"), REFUSED);
+      // Locked: even the right code waits, and waiting is not a failure.
+      assert.deepStrictEqual(yield* recovery.redeem(made.code), { _tag: "locked" });
+      yield* TestClock.adjust(Duration.millis(Recovery.RECOVERY_LOCK_MS - 1));
+      assert.deepStrictEqual(yield* recovery.redeem(made.code), { _tag: "locked" });
+      yield* TestClock.adjust(Duration.millis(1));
+      assert.strictEqual((yield* recovery.redeem(made.code))._tag, "signIn");
+    }).pipe(Effect.provide(layer)),
+  );
+
+  it.effect(
+    "the route answers one refusal, a lock, and a credential only once a code matched",
+    () =>
+      Effect.gen(function* () {
+        const { recovery, orgId } = yield* setup;
+        const made = yield* recovery.make(ownerSession, orgId);
+        const context = yield* Effect.context<
+          | SqlClient.SqlClient
+          | KinIdentity
+          | SessionStore
+          | Repository.KinChatRepository
+          | Hub.KinChatHub
+        >();
+        const routeContext = yield* Layer.build(
+          Layer.mergeAll(
+            Layer.succeed(KinServer)({
+              taskCardUpdater: Layer.empty,
+              services: Option.some(context as unknown as Context.Context<Services>),
+              subscribeForViewer: Option.none(),
+            }),
+            Layer.succeedContext(context),
+          ),
+        );
+        const auth = yield* EnvironmentAuth;
+        const { handler, dispose } = HttpRouter.toWebHandler(
+          RecoveryHttp.layer.pipe(
+            Layer.provide(Layer.succeed(EnvironmentAuth, auth)),
+            Layer.provide(HttpServer.layerServices),
+          ),
+          { disableLogger: true },
+        );
+        yield* Effect.addFinalizer(() => Effect.promise(dispose));
+        const post = (body: string) =>
+          Effect.promise(async () => {
+            const response = await handler(
+              new Request(`http://kin.example${KIN_RECOVERY_REDEEM_ROUTE}`, {
+                method: "POST",
+                headers: { host: "kin.example", "content-type": "application/json" },
+                body,
+              }),
+              routeContext,
+            );
+            return { status: response.status, body: await response.text() };
+          });
+        const wrong = yield* post(JSON.stringify({ code: "0000-0000-0000-0000-0000-0000-0000" }));
+        const garbled = yield* post("{");
+        assert.deepStrictEqual(
+          [wrong, garbled],
+          [
+            { status: 400, body: "" },
+            { status: 400, body: "" },
+          ],
+        );
+        const right = yield* post(JSON.stringify({ code: made.code }));
+        assert.strictEqual(right.status, 200);
+        assert.deepStrictEqual(Object.keys(JSON.parse(right.body)).toSorted(), [
+          "credential",
+          "signIn",
+        ]);
+        assert.deepStrictEqual(yield* post(JSON.stringify({ code: made.code })), wrong);
+        for (let n = 3; n < Recovery.RECOVERY_FAILURE_LIMIT; n++) yield* post("{}");
+        assert.deepStrictEqual(yield* post("{}"), { status: 429, body: "" });
+      }).pipe(Effect.provide(layer)),
+  );
+});
