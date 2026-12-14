@@ -566,40 +566,45 @@ const balanceValue = (amount: ParsedAmount, kind: Statement["kind"]) =>
     ? -amount.minor
     : amount.minor;
 
-export const BALANCE_LABELS = {
-  opening:
-    /\b(?:(?:opening|previous|last\s+statement)(?:\s*(?:(?:statement\s+)?bal(?:ance)?|dues?))?|(?:bal(?:ance)?\s+)?(?:brought\s+forward|b\/f))\b/i,
-  closing:
-    /\b(?:closing(?:\s*(?:bal(?:ance)?|dues?|amount\s+due))?|(?:bal(?:ance)?\s+)?(?:carried\s+forward|c\/f)|total\s*bal(?:ance)?)\b|(?:^\s*|(?<=\t| {2}))total\s*(?:amount\s+)?dues?\b|^\s*amount\s+due\b/i,
+const OPENING = /^(opening|previous|last statement)\s*(bal|balance|statement balance|dues?)\b/;
+const CLOSING = /^(closing|total)\s*(bal|balance|dues?|amount due)\b|^total amount due\b/;
+export const FORWARD = {
+  opening: /\b(?:brought\s+forward|b\/f)\b/i,
+  closing: /\b(?:carried\s+forward|c\/f)\b/i,
 };
-const { opening: OPENING, closing: CLOSING } = BALANCE_LABELS;
-const BALANCE_LABEL = String.raw`(${OPENING.source}|${CLOSING.source})\.?`;
-const SUMMARY_LABEL = new RegExp(String.raw`^${BALANCE_LABEL}`, "i");
+const FORWARD_LABEL = new RegExp(
+  String.raw`^(?:bal(?:ance)?\s+)?(${FORWARD.opening.source}|${FORWARD.closing.source})`,
+  "i",
+);
 
 /**
  * Opening and closing balances, written beside their label ("Opening Balance : 1,000.00") or
  * as a summary row of labels with the figures on the line under it.
  */
 const statedBalances = (lines: ReadonlyArray<Line>, digits: number, kind: Statement["kind"]) => {
-  const stated = new RegExp(
-    String.raw`${BALANCE_LABEL}\s*(?::|-\s)?\s*(?:([a-z]{3})\s+)?([+-]?\s*(?:₹|rs\.?|inr|[$€£¥])?\s*[+-]?[\d,]+${digits === 0 ? "" : String.raw`\.\d{${digits}}`}\s*(?:cr|dr)?)`,
-    "gi",
+  const inline = (labels: string) =>
+    new RegExp(
+      String.raw`(${labels})\s*(?::|-\s)?\s*(?:([a-z]{3})\s+)?([+-]?\s*(?:₹|rs\.?|inr|[$€£¥])?\s*[+-]?[\d,]+${digits === 0 ? "" : String.raw`\.\d{${digits}}`}\s*(?:cr|dr)?)`,
+      "gi",
+    );
+  const stated = inline(
+    "opening balance|previous balance|closing balance|closing bal|total dues|total amount due",
   );
-  let openingMinor: number | null = null;
-  let closingMinor: number | null = null;
-  let conflictingBalances = false;
-  const set = (label: string, amount: ParsedAmount | undefined) => {
+  const extra = inline(
+    String.raw`(?:\b(?:opening|closing)\s+bal\b|${FORWARD.opening.source}|${FORWARD.closing.source})\.?`,
+  );
+  type Side = "opening" | "closing";
+  const balances: Partial<Record<Side, ParsedAmount>> = {};
+  const fallback: Partial<Record<Side, ParsedAmount>> = {};
+  const set = (label: string, amount: ParsedAmount | undefined, added: boolean) => {
     if (amount === undefined) return;
-    if (amount.conflictingSign) {
-      conflictingBalances = true;
-      return;
-    }
-    const signed = balanceValue(amount, kind);
-    if (openingMinor === null && OPENING.test(label)) openingMinor = signed;
-    else if (closingMinor === null && CLOSING.test(label)) closingMinor = signed;
+    const side =
+      OPENING.test(words(label)) || (added && FORWARD.opening.test(label)) ? "opening" : "closing";
+    const target = added ? fallback : balances;
+    if (amount.conflictingSign || target[side] === undefined) target[side] = amount;
   };
-  // Page breaks repeat carried and brought-forward figures. Only a balance outside the
-  // transactions can anchor the statement; a dated opening line has no transaction amount.
+  // Page breaks repeat carry figures. Only use the new labels outside the transactions;
+  // the original labels can appear even on dated rows inside the table.
   const header = findHeader(lines);
   const transaction = (line: Line, at: number) => {
     if (header === undefined) return isDated(lineText(line).trimStart());
@@ -617,29 +622,29 @@ const statedBalances = (lines: ReadonlyArray<Line>, digits: number, kind: Statem
   const first = lines.findIndex(transaction);
   const last = lines.findLastIndex(transaction);
   for (const [at, line] of lines.entries()) {
-    if (at >= first && at <= last) continue;
-    // Keep cell starts for totals; a PDF's page text separates columns with spaces.
-    const text = line.map((cell) => cell.text.trim()).join("\t");
+    const text = lineText(line);
+    const outside = at < first || at > last;
     for (const found of text.matchAll(stated)) {
-      if (found[2] !== undefined && !isCurrency(found[2].toUpperCase())) continue;
-      set(found[1]!, parseAmount(found[3]!, digits, kind));
+      // "Closing balance fee" in a transaction isn't a label followed by a currency code.
+      if (found[2]?.toLowerCase() === "fee" && transaction(line, at)) continue;
+      set(found[1]!, parseAmount(found[3]!, digits, kind), false);
+    }
+    if (outside) {
+      for (const found of text.matchAll(extra)) {
+        if (found[2] !== undefined && !isCurrency(found[2].toUpperCase())) continue;
+        set(found[1]!, parseAmount(found[3]!, digits, kind), true);
+      }
     }
     const labels = line.flatMap((cell, index) => {
-      const normalized = words(cell.text);
-      const said = SUMMARY_LABEL.exec(normalized)?.[1] ?? SUMMARY_LABEL.exec(cell.text.trim())?.[1];
-      if (said === undefined) return [];
-      // "Previous" alone can label a balance, but "Previous payments" cannot.
-      if (
-        /^(?:opening|previous|last\s+statement|closing)$/i.test(said) &&
-        normalized !== words(said)
-      )
-        return [];
-      return [{ said, index, cell }];
+      const said = words(cell.text);
+      if (OPENING.test(said) || CLOSING.test(said)) return [{ said, index, cell, added: false }];
+      const forward = outside && at + 1 !== first && FORWARD_LABEL.exec(cell.text.trim());
+      return forward ? [{ said: forward[1]!, index, cell, added: true }] : [];
     });
     if (labels.length === 0 || /\d[.,]\d{2}/.test(text) || findHeader([line]) !== undefined)
       continue;
     const next = lines[at + 1];
-    if (next === undefined || at + 1 === first) continue;
+    if (next === undefined) continue;
     const figures = next.filter((cell) => parseAmount(cell.text, digits, kind) !== undefined);
     for (const label of labels) {
       const figure =
@@ -650,12 +655,19 @@ const statedBalances = (lines: ReadonlyArray<Line>, digits: number, kind: Statem
                 Math.abs(centerOf(left) - centerOf(label.cell)) -
                 Math.abs(centerOf(right) - centerOf(label.cell)),
             )[0];
-      set(label.said, figure === undefined ? undefined : parseAmount(figure.text, digits, kind));
+      if (figure !== undefined)
+        set(label.said, parseAmount(figure.text, digits, kind), label.added);
     }
   }
-  return conflictingBalances
+  // A carry or abbreviation can fill a missing balance, never displace a printed one.
+  const opening = balances.opening ?? fallback.opening;
+  const closing = balances.closing ?? fallback.closing;
+  return opening?.conflictingSign || closing?.conflictingSign
     ? { openingMinor: null, closingMinor: null, conflictingBalances: true as const }
-    : { openingMinor, closingMinor };
+    : {
+        openingMinor: opening === undefined ? null : balanceValue(opening, kind),
+        closingMinor: closing === undefined ? null : balanceValue(closing, kind),
+      };
 };
 const centerOf = (cell: Cell) => ((cell.x ?? 0) + (cell.right ?? cell.x ?? 0)) / 2;
 

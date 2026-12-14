@@ -3092,6 +3092,11 @@ describe("bank statement safety", () => {
                 lines.map((line) => line.map((text, i) => ({ text, x: [40, 165, 380, 485][i]! }))),
               ]);
         const result = opened(yield* read(1, name, bytes));
+        const sql = yield* SqlClient.SqlClient;
+        const [stored] = yield* sql<{ closing: number | null }>`SELECT
+          json_extract(review_json, '$.statement.closingMinor') AS closing
+          FROM kin_bank_statements WHERE statement_id = ${result.statement}`;
+        assert.strictEqual(stored?.closing, 85_000);
         const { card } = yield* reviewCardOf(result.statement);
         assert.deepStrictEqual([card.balance, card.selection?.ticked], ["adds_up", "all"]);
         assert.deepStrictEqual(

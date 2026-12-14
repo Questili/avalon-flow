@@ -804,7 +804,6 @@ describe("statement files", () => {
     ["Balance Brought Forward", "Balance Carried Forward"],
     ["Opening Bal", "Closing Bal"],
     ["B/F", "C/F"],
-    ["Last Statement Balance", "Amount Due"],
   ])("uses %s to prove the first unsigned movement in a PDF", async (opening, closing) => {
     const { statement } = await read(
       pdf([
@@ -823,6 +822,21 @@ describe("statement files", () => {
       ["debit", "credit"],
     );
     assert.strictEqual(statement.check.status, "adds_up");
+  });
+
+  it("does not infer an unsigned debit from page-only labels", async () => {
+    const result = await readStatementFile(
+      pdf([
+        [
+          ["Last Statement Balance: 1000.00"],
+          ["Date", "Description", "Amount", "Balance"],
+          ["2026-04-01", "Cafe", "100.00", "900.00"],
+          ["2026-04-02", "Refund", "50.00", "950.00"],
+          ["Amount Due: 950.00"],
+        ].map((cells) => cells.map((text, i) => ({ text, x: [40, 140, 380, 485][i]! }))),
+      ]),
+    );
+    assert.strictEqual(result._tag, "unreadable");
   });
 
   it.each([
