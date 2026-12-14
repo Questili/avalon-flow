@@ -1596,6 +1596,7 @@ leaks:
         - ops/kin/host/retire-workers.sh
         - ops/kin/host/setup.sh
         - ops/kin/host/update.sh
+        - ops/kin/host/wipe-company.sh
         - apps/server/src/kin/lead/hostSpace.ts
     - reason: >-
         kin-verify drives the unbranded dev client from a source checkout (T3's dev scheme and
