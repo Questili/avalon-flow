@@ -11,7 +11,6 @@ import {
   KinMessageId,
   KinPersonId,
   KinDay,
-  KinListId,
   KinPartyKind,
   KinRecordKey,
   KinRepeatRule,
@@ -169,6 +168,8 @@ import {
   isInvoiceDraft,
   type ListDef,
   listEntryFor,
+  listByName,
+  isRecipeList,
   listOrPreset,
   sensitiveKeys,
   stateLabel,
@@ -242,7 +243,7 @@ const Steps = Schema.Array(
 ).check(Schema.isMaxLength(30));
 const Title = KinToolText(280);
 const Notes = Schema.String;
-const List = KinListId.annotate({
+const List = KinToolText(120).annotate({
   description:
     "work (default), clients, contacts, projects, milestones, goals, deals, or a defined list such as expenses or invoices.",
 });
@@ -901,7 +902,7 @@ const createRowWithFields = rawCreate.pipe(
   Schema.toEncoded,
   Schema.decodeTo(Schema.Unknown, {
     decode: SchemaGetter.transformEffect((row) => {
-      const list = row.list ?? "work";
+      const list = typedName(row.list ?? "work");
       return liftRecordFields(row, isFieldList(list) ? [list] : [], CreateRow.fields);
     }),
     encode: SchemaGetter.transform((value) => {
@@ -2073,8 +2074,13 @@ const partyWords = (
 });
 
 /** A list a lead named, as this org has it. */
-const listFor = Effect.fn("KinWorkTools.list")(function* (lead: Lead, id: string) {
+const listFor = Effect.fn("KinWorkTools.list")(function* (
+  lead: Lead,
+  id: string,
+  shared?: boolean,
+) {
   const def = yield* listOrPreset(lead.orgId, id, yield* Clock.currentTimeMillis);
+  if (def === undefined && shared !== undefined) return yield* listByName(lead.orgId, id, shared);
   if (def === undefined) return yield* unknownList(id);
   return def;
 });
@@ -2470,7 +2476,8 @@ const runQuery = Effect.fnUntraced(function* (lead: Lead, input: typeof QueryInp
   // Every row is limited to what they all see (`viewSees`), so a list or project only narrows it.
   if (team !== undefined && ownersInput({ ...input, project: undefined }))
     return yield* TEAM_REFUSED;
-  const list = input.list === undefined ? undefined : yield* listFor(lead, input.list);
+  const list =
+    input.list === undefined ? undefined : yield* listFor(lead, input.list, team !== undefined);
   const owner = input.owner === undefined ? undefined : yield* resolveWho(lead, input.owner);
   const dueBy = input.dueBefore === undefined ? undefined : calendarTimeMillis(input.dueBefore);
   if (dueBy !== undefined && !Number.isFinite(dueBy))
@@ -3305,10 +3312,21 @@ const createRow = Effect.fnUntraced(function* (
   team: View | undefined,
   source: Effect.Success<ReturnType<typeof sourceOf>>,
   lists: Lists,
-  asked: typeof canonicalCreate.Type,
+  input: typeof canonicalCreate.Type,
   notices: Array<AssignNotice>,
 ) {
   const records = yield* KinRecords;
+  const asked =
+    input.list === undefined ||
+    lists.has(input.list) ||
+    isRecipeList(input.list) ||
+    input.list === "expenses" ||
+    input.list === "credit_notes"
+      ? input
+      : {
+          ...input,
+          list: (yield* listByName(lead.orgId, input.list, team !== undefined, lists)).id,
+        };
   if (asked.list === "expenses") {
     const refusal = yield* expenseFileRefusal(lead);
     if (refusal !== undefined)
@@ -3351,7 +3369,7 @@ const createRow = Effect.fnUntraced(function* (
       stateLabel: "Draft",
     };
   }
-  const def = yield* listFor(lead, asked.list ?? "work");
+  const def = yield* listFor(lead, asked.list ?? "work", team !== undefined);
   const list = def.id;
   if (
     team !== undefined &&

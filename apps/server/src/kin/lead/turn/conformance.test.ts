@@ -1257,6 +1257,7 @@ describe.each(FAKES.map((fake) => [fake.driver, fake] as const))("Kin on %s", (d
             Buffer.from(first.instructions ?? ""),
           );
           const [body, index] = (first.instructions ?? "").split("\n\n# Tools by name\n");
+          assert.isTrue(body?.endsWith("Run via tool_call:"));
           assert.strictEqual(index, catalog);
           assert.isDefined(body);
           const largest = (body ?? "")

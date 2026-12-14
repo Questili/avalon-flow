@@ -117,7 +117,7 @@ import { KinLeadToolkit } from "../lead/mcp/tools.ts";
 import { kinInstructions } from "../lead/turn/session.ts";
 import { renderInstructions } from "../lead/instructions.ts";
 import { instructionPlacement } from "../lead/turn/providers/provider.ts";
-import { kinExposure } from "../lead/toolCatalog.ts";
+import { kinExposure, withCatalog } from "../lead/toolCatalog.ts";
 import { leadToolNames, leadToolSummaries } from "../lead/leadToolIndex.ts";
 import t3ContextBudget from "../../provider/agentContextBudget.json" with { type: "json" };
 import { t3AcpPromptWithInstructions } from "@t3tools/provider-core/server/orchestrationInstructions";
@@ -1443,6 +1443,13 @@ it.effect.each(["enabled", "disabled", "run-now"] as const)(
         );
         assert.isTrue(yield* discoverable("deal_stages"));
         assert.isTrue(yield* discoverable("pipeline_read"));
+        for (const name of ["list_define", "pulse_read", "doc_edit", "docs_search"])
+          assert.include(indexBeforeLookup, `${name}: `);
+        const wrongSearch = yield* leadCall("tool_call", {
+          name: "docs_search",
+          arguments: { query: "Grove" },
+        });
+        expect.soft(wrongSearch).toContain("use text");
         const proxiedPlace = yield* leadCall("tool_call", {
           name: "kin_place",
           arguments: { about: "set the country" },
@@ -1456,10 +1463,11 @@ it.effect.each(["enabled", "disabled", "run-now"] as const)(
         assert.isAbove(Buffer.byteLength(exactSchema!.description!), 500);
         assert.strictEqual(yield* readIndex, indexBeforeLookup);
         assert.isFalse(yield* discoverable("schedule_task"));
-        assert.notInclude(
-          yield* leadCall("tool_call", { name: "schedule_task", arguments: {} }),
-          "Expected inputSchema",
-        );
+        const directRefusal = yield* leadCall("schedule_task", {});
+        const proxied = yield* leadCall("tool_call", { name: "schedule_task", arguments: {} });
+        assert.include(directRefusal, "not found");
+        assert.strictEqual(proxied, directRefusal);
+        assert.notInclude(proxied, "Expected inputSchema");
         assert.strictEqual(
           yield* request(
             "/kin/mcp",
@@ -1850,7 +1858,7 @@ it.effect.each(["enabled", "disabled", "run-now"] as const)(
         assert.deepStrictEqual(
           yield* sql`SELECT attempted FROM kin_gate_hits
           WHERE org_id = ${person.orgId} AND rule = 'tool.hidden' ORDER BY rowid`,
-          [{ attempted: "schedule_task" }, { attempted: hidden }],
+          [{ attempted: "schedule_task" }, { attempted: "schedule_task" }, { attempted: hidden }],
         );
         // With the owner's own login connected, they show.
         if (Option.isSome(kin.services)) {
@@ -2168,7 +2176,10 @@ it.effect.each(["enabled", "disabled", "run-now"] as const)(
         const nativeCore = t3Tools.filter((tool) => tool._meta?.["anthropic/alwaysLoad"] === true);
         const nativeNames = t3Tools.filter((tool) => !nativeCore.includes(tool));
         const indexBytes = Buffer.byteLength(
-          `\n\n# Tools by name\n${leadToolNames.map((name) => `${name}: ${leadToolSummaries[name]}`).join("\n")}`,
+          withCatalog(
+            "",
+            leadToolNames.map((name) => `${name}: ${leadToolSummaries[name]}`).join("\n"),
+          ),
         );
         assert.isAtMost(
           indexBytes - Buffer.byteLength("\n\n# Tools by name\n"),

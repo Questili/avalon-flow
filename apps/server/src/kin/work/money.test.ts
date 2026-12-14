@@ -914,6 +914,48 @@ describe("lists through the tools", () => {
     }).pipe(Effect.provide(layer)),
   );
 
+  it.effect(
+    "record tools accept a unique list name and offer ids for ambiguous and unknown names",
+    () =>
+      Effect.gen(function* () {
+        yield* seed;
+        const sql = yield* SqlClient.SqlClient;
+        const proposed = yield* LeadMoney.define(scope, {
+          sourceEventId: yield* turn(1, "Make a Room bookings list"),
+          name: "Room bookings",
+          fields: [{ label: "Room", type: "text" }],
+        });
+        const made = yield* LeadMoney.define(scope, {
+          sourceEventId: yield* turn(2, "Yes"),
+          proposal: proposed.proposal!,
+        });
+        const sourceEventId = yield* turn(3, "Book Juniper");
+        const create = yield* decodeCreateInput({
+          sourceEventId,
+          records: [{ list: "  ROOM bookings ", title: "Juniper", fields: { room: "4" } }],
+        });
+        const result = yield* LeadWork.create(scope, create);
+        const extended = yield* LeadMoney.define(scope, {
+          sourceEventId: yield* turn(4, "Add an organiser"),
+          list: " ROOM bookings ",
+          fields: [{ label: "Organiser", type: "text" }],
+        });
+        assert.strictEqual(extended.list, made.list);
+        const query = (list: string) => LeadWork.query(scope, { list });
+        const found = yield* query(" room BOOKINGS ");
+        assert.strictEqual(found.records[0]?.key, result.records[0]?.key);
+        yield* sql`INSERT INTO kin_registers (org_id, register_id, name, key_prefix, built_in, created_at, definition_json)
+        SELECT org_id, 'other', 'ROOM BOOKINGS', 'OTH', 0, created_at, definition_json
+        FROM kin_registers WHERE org_id = ${orgId} AND register_id = ${made.list}`;
+        for (const name of ["Room bookings", "Room"]) {
+          const refused = yield* query(name).pipe(Effect.flip);
+          assert.include(refused.message, `Room bookings (${made.list})`);
+          assert.include(refused.message, "ROOM BOOKINGS (other)");
+        }
+        assert.strictEqual((yield* query(made.list)).records[0]?.key, result.records[0]?.key);
+      }).pipe(Effect.provide(layer)),
+  );
+
   it.effect("remind on a list's own date: late and due today reach the holder; null stops it", () =>
     Effect.gen(function* () {
       yield* seed;
