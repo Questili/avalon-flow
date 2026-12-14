@@ -5,7 +5,7 @@ import * as SqlClient from "effect/sql/SqlClient";
 
 import { attachmentOf, type Attachment, type Prepared } from "../connections/Sending.ts";
 import type { Lead } from "../work/leadWork.ts";
-import { filesForTurn } from "./agentActor.ts";
+import { filesForTurn } from "./turnFiles.ts";
 import { KinFiles } from "./KinFiles.ts";
 import { load } from "./readContents.ts";
 import type { FilesActor } from "./visibility.ts";
