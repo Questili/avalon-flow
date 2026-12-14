@@ -61,8 +61,13 @@ export const answerChoice = Effect.fn("KinCardAnswers.answer")(function* (
     input.widget.state !== null &&
     "askId" in input.widget.state
   ) {
-    if (input.plan === undefined || input.via !== "tap")
+    if (input.via !== "tap")
       return yield* new KinChatError({ reason: "not_allowed", message: "Answer it on the card." });
+    // Without a plan, `KinAsks.answer` found an agent's plain answer: it is a decision.
+    if (input.plan === undefined) {
+      yield* followOn("Kin couldn't prepare the card decision", saveDecision(input, scope));
+      return undefined;
+    }
     const done = yield* CardActions.run(input, input.plan, {
       records: yield* KinRecords,
       chat: yield* KinChatService,

@@ -496,7 +496,7 @@ features:
       each with T3's own account row. The first agent's form links here when nothing is signed in;
       on the phone the same link opens Providers.
     proof:
-      - apps/server/src/provider/ClaudeAuth.test.ts
+      - packages/contracts/src/kinProviders.test.ts
       - apps/mobile/src/lib/kinOnly.test.ts
 
   - id: memory

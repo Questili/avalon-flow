@@ -27154,5 +27154,24 @@
     "Jeszcze niegotowe na ",
     ["environment"],
     ". Poproś osobę, która go prowadzi, o konfigurację."
+  ],
+  "9ae4000ba3327b70": "Tylko kwoty udostępnione zespołowi.",
+  "4e915f07f7dc803c": [
+    "Tylko kwoty udostępnione zespołowi i pieniądze przypisane do ",
+    ["projects"],
+    "."
+  ],
+  "1123b8fd42e6a61f": ["Tylko pieniądze przypisane do ", ["projects"], "."],
+  "0eea9719fe9b2c5f": "Nic ci nie udostępniono",
+  "2a148ee9e40bf4c6": "Właściciel lub współwłaściciel udostępnia zespołowi faktury, płatności i wydatki. Nic jeszcze nie udostępniono.",
+  "8df3ec986228741b": [
+    "Właściciel lub współwłaściciel udostępnia zespołowi kwoty, a pieniądze przypisane do ",
+    ["projects"],
+    " pojawiają się tutaj. Na razie ich nie ma."
+  ],
+  "fbe236c89d9bafd3": [
+    "Pieniądze przypisane do ",
+    ["projects"],
+    " pojawiają się tutaj. Na razie ich nie ma."
   ]
 }

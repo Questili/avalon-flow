@@ -1039,6 +1039,43 @@ it.effect("a workflow's summary names tasks, deals, dates and team fields as the
   ),
 );
 
+it.effect(
+  "preview and draft name the co-owner whose Won rule is on, and say nothing about it",
+  () =>
+    run((ctx) =>
+      Effect.gen(function* () {
+        const { river, cedar } = yield* sales(ctx);
+        const scoped = (key: string): Process => ({
+          ...followUp,
+          condition: { calculation: "equal", values: [{ field: "client" }, key] },
+        });
+        const mine = yield* propose(actor(ctx), "mine", { draft: followUp });
+        const { id } = yield* activated(ctx, {
+          ...scoped(river.key),
+          name: "Invented private rule",
+        });
+        yield* ctx.sql`INSERT INTO kin_people (person_id, org_id, handle, display_name, access, created_at)
+        VALUES ('peer', ${ctx.orgId}, 'peer', 'Invented Zoya', 'co_owner', ${at})`;
+        yield* ctx.sql`UPDATE kin_space_processes SET person_id = 'peer', space_id = 'other-space'
+        WHERE org_id = ${ctx.orgId} AND process_id = ${id}`;
+        const refusals = [
+          yield* Effect.flip(propose(actor(ctx), "check", { preview: scoped(river.key) })),
+          yield* Effect.flip(propose(actor(ctx), "save", { draft: followUp })),
+          yield* Effect.flip(act(ctx, mine.workflow.id!, mine.rev, "activate", "race")),
+        ];
+        for (const error of refusals) {
+          if (!isChatError(error)) return assert.fail("Expected a refusal");
+          assert.strictEqual(
+            error.message,
+            "“Invented Zoya” already has a rule for won deals turned on. Ask them to change it.",
+          );
+        }
+        assert.lengthOf(yield* cards(person(ctx)), 1);
+        yield* propose(actor(ctx), "separate", { draft: scoped(cedar.key) });
+      }),
+    ),
+);
+
 const recordFlow: Process = {
   name: "Check this task",
   start: { when: "recordButton", list: "work" },
