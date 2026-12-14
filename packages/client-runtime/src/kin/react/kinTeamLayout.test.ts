@@ -58,7 +58,7 @@ describe("kinSpaceSourceLists", () => {
 });
 
 describe("kinSpaceArchiveImpact", () => {
-  it("lists only active workflows on a team Space and appends a hidden count", () => {
+  it("lists active workflows on a team Space, including another owner’s, and omits inactive ones", () => {
     const view = spaceView({
       processes: [
         {
@@ -69,25 +69,22 @@ describe("kinSpaceArchiveImpact", () => {
           summary: "",
           manual: false,
         },
-        { id: "p2", name: "Weekly digest", rev: 1, status: "paused", summary: "", manual: false },
-        { id: "p3", name: "Draft handoff", rev: 1, status: "draft", summary: "", manual: false },
+        {
+          id: "p2",
+          name: "Notify ops on urgent tasks",
+          rev: 1,
+          status: "active",
+          otherMaker: "Meera",
+          summary: "",
+          manual: false,
+        },
+        { id: "p3", name: "Weekly digest", rev: 1, status: "paused", summary: "", manual: false },
+        { id: "p4", name: "Draft handoff", rev: 1, status: "draft", summary: "", manual: false },
       ],
-      team: { rev: 1, edit: true, manage: true, shown: true, hiddenWorkflows: 2 },
     });
     expect(kinSpaceArchiveImpact(view, mFallback)).toBe(
-      "These workflows will pause:\nChase open invoices\nand 2 more",
+      "These workflows will pause:\nChase open invoices\nNotify ops on urgent tasks",
     );
-  });
-
-  it("reports hidden workflows without naming them when none are visible", () => {
-    const oneHidden = spaceView({
-      team: { rev: 1, edit: true, manage: true, shown: true, hiddenWorkflows: 1 },
-    });
-    const twoHidden = spaceView({
-      team: { rev: 1, edit: true, manage: true, shown: true, hiddenWorkflows: 2 },
-    });
-    expect(kinSpaceArchiveImpact(oneHidden, mFallback)).toBe("1 workflow will pause.");
-    expect(kinSpaceArchiveImpact(twoHidden, mFallback)).toBe("2 workflows will pause.");
   });
 
   it("shows no workflow list when a team Space has no active workflows", () => {

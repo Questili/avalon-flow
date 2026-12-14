@@ -4,7 +4,7 @@ import { sectionOnFor } from "../../shell/KinShell.ts";
 import { describe, escape } from "./describe.ts";
 import { clientEquality, type Process, type Term } from "./model.ts";
 import { workflowRecord } from "./recordAccess.ts";
-import { customListsTeamSafe, workflowWords } from "./words.ts";
+import { workflowWords } from "./words.ts";
 
 // Only a required equality narrows the audience. A reference inside an alternative,
 // negation, prior value or later step cannot establish a single-client workflow.
@@ -65,18 +65,4 @@ export const workflowSummary = Effect.fn("SpaceProcesses.workflowSummary")(funct
   const { condition, ...rest } = process;
   const body = describe(clientEquality(condition) === key ? rest : process, words);
   return `Only ${subject} linked to "${escape(client.title, '"')}" (${escape(key, ")")}), including those outside this view.\n${body}`;
-});
-
-/** Whether another owner may see a peer workflow on a shared Space without leaking held/private scope. */
-export const peerWorkflowVisible = Effect.fn("SpaceProcesses.peerWorkflowVisible")(function* (
-  orgId: KinOrgId,
-  personId: KinPersonId,
-  process: Process,
-  active: boolean,
-) {
-  const clientKey = workflowClient(process);
-  if (clientKey !== undefined && !(yield* availableClient(orgId, personId, clientKey))) {
-    return false;
-  }
-  return yield* customListsTeamSafe(orgId, process, active);
 });

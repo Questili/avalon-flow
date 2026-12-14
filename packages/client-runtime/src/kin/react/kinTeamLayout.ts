@@ -8,7 +8,7 @@ import type {
   KinSpaceOp,
   KinSpaceRegister,
 } from "@t3tools/contracts";
-import { msg, part, plural, type M } from "gt-i18n";
+import { msg, type M } from "gt-i18n";
 import { useRef, useState } from "react";
 import { kinFailure } from "../kinAnswers.ts";
 import { kinListOpenToTeam, type KinListOutcome } from "../kinLists.ts";
@@ -43,16 +43,6 @@ export const SPACE_MANAGE = {
   archived: msg("Archived"),
   confirm: msg("Confirm archive"),
   willPause: msg("These workflows will pause:"),
-  andMore: (count: number) =>
-    msg({ context: "hidden workflows paused on Space archive" })`and ${{ count }} more`,
-  hiddenOnly: (count: number) =>
-    msg`${plural(
-      { count },
-      {
-        one: part`${{ count }} workflow will pause.`,
-        other: part`${{ count }} workflows will pause.`,
-      },
-    )}`,
   nothing: msg("Nothing runs from this Space."),
   privateHint: msg(
     "Your records and layout stay intact. You can restore this Space from Archived.",
@@ -88,15 +78,9 @@ export const kinSpaceSourceLists = (
 /** Plain-words workflow impact shown before archiving a private or team Space. */
 export function kinSpaceArchiveImpact(view: KinSpaceView, m: M): string {
   const active = (view.processes ?? []).filter((flow) => flow.status === "active");
-  const hidden = view.privateArchived !== undefined ? 0 : (view.team?.hiddenWorkflows ?? 0);
-  if (active.length === 0) {
-    return hidden > 0 ? m(SPACE_MANAGE.hiddenOnly(hidden)) : m(SPACE_MANAGE.nothing);
-  }
-  return [
-    m(SPACE_MANAGE.willPause),
-    ...active.map((flow) => flow.name),
-    ...(hidden > 0 ? [m(SPACE_MANAGE.andMore(hidden))] : []),
-  ].join("\n");
+  return active.length > 0
+    ? [m(SPACE_MANAGE.willPause), ...active.map((flow) => flow.name)].join("\n")
+    : m(SPACE_MANAGE.nothing);
 }
 
 export function useTeamLayout(

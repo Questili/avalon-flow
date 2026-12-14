@@ -746,8 +746,6 @@ export const KinSpaceView = Schema.Struct({
       fields: Schema.optional(Schema.Array(KinSpaceCustomField)),
       /** Without a copy of their own, this person sees the team's changed layout, not the starter. */
       shown: Schema.optional(Schema.Literal(true)),
-      /** Active workflows on this team Space hidden from the viewer, counted on archive. */
-      hiddenWorkflows: Schema.optional(NonNegativeInt),
     }),
   ),
   /** This person's definition: their own copy, or the starter one until they change it. */

@@ -381,7 +381,7 @@ it("explains which private workflows will pause and that restore does not resume
   }
 });
 
-it("lists active team workflows on team Space archive, counts hidden ones, and shows no list when none", async () => {
+it("lists active team workflows on team Space archive, including peers’, and shows no list when none", async () => {
   const baseTeam: KinSpaceView = {
     ...composedSpace("team-inventedrota00001", []),
     body: {
@@ -397,7 +397,6 @@ it("lists active team workflows on team Space archive, counts hidden ones, and s
     await using _route = await renderSpace(
       {
         ...baseTeam,
-        team: { ...baseTeam.team!, hiddenWorkflows: 2 },
         processes: [
           {
             id: "flow-1",
@@ -409,6 +408,15 @@ it("lists active team workflows on team Space archive, counts hidden ones, and s
           },
           {
             id: "flow-2",
+            name: "Notify ops on urgent tasks",
+            rev: 1,
+            status: "active",
+            otherMaker: "Meera",
+            summary: "",
+            manual: false,
+          },
+          {
+            id: "flow-3",
             name: "Paused draft workflow",
             rev: 1,
             status: "paused",
@@ -417,7 +425,7 @@ it("lists active team workflows on team Space archive, counts hidden ones, and s
           },
         ],
       },
-      "team-archive-with-hidden",
+      "team-archive-with-active",
     );
     await page.getByRole("button", { name: "Team layout" }).click();
     await page.getByRole("menuitem", { name: "Team layout" }).click();
@@ -425,7 +433,7 @@ it("lists active team workflows on team Space archive, counts hidden ones, and s
     const dialog = page.getByRole("dialog", { name: "Archive space" });
     await expect.element(dialog.getByText(/These workflows will pause:/)).toBeVisible();
     await expect.element(dialog.getByText(/Check the weekly rota/)).toBeVisible();
-    await expect.element(dialog.getByText(/and 2 more/)).toBeVisible();
+    await expect.element(dialog.getByText(/Notify ops on urgent tasks/)).toBeVisible();
     await expect.element(dialog.getByText(/Paused draft workflow/)).not.toBeInTheDocument();
     await dialog.getByRole("button", { name: "Cancel" }).click();
   }

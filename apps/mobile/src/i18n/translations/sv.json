@@ -16160,13 +16160,5 @@
   ],
   "fbe236c89d9bafd3": ["Pengar som hör till ", ["projects"], " visas här. Det finns inga än."],
   "0ad9235df250bfc5": "Skapad av ett arbetsflöde",
-  "01668d2f3d2961e4": ["Skapad av arbetsflödet ", ["name"]],
-  "1a933af6b7874bf9": ["och ", ["count"], " till"],
-  "42dbfd4b145f1f68": [
-    [
-      "count",
-      "plural",
-      { "one": [["count"], " arbetsflöde pausas."], "other": [["count"], " arbetsflöden pausas."] }
-    ]
-  ]
+  "01668d2f3d2961e4": ["Skapad av arbetsflödet ", ["name"]]
 }

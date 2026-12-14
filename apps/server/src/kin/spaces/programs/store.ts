@@ -12,7 +12,7 @@ import * as SqlClient from "effect/sql/SqlClient";
 import { KIN_SPACE_PRESETS } from "../presets.ts";
 import { isOwnerLevelSql, ownerLevel } from "../../people/KinAccess.ts";
 import { directKey } from "../../lead/LeadAccess.ts";
-import { peerWorkflowVisible, workflowSummary } from "./scope.ts";
+import { workflowSummary } from "./scope.ts";
 import { dependencies, describe, escape } from "./describe.ts";
 import { parseProcess } from "./validate.ts";
 import type { Process } from "./model.ts";
@@ -168,16 +168,6 @@ type Outcome = {
   step: number;
   figures: string | null;
 };
-export const activeCount = Effect.fn("SpaceProcesses.activeCount")(function* (
-  orgId: KinOrgId,
-  space: string,
-) {
-  const sql = yield* SqlClient.SqlClient;
-  const [row] = yield* sql<{ count: number }>`SELECT COUNT(*) AS count FROM kin_space_processes
-    WHERE org_id=${orgId} AND space_id=${space} AND status='active'`;
-  return row?.count ?? 0;
-});
-
 export const cards = Effect.fn("SpaceProcesses.cards")(function* (
   person: Person,
   audience: "maker" | "owners" = "maker",
@@ -190,8 +180,6 @@ export const cards = Effect.fn("SpaceProcesses.cards")(function* (
     const def = yield* decode(row.body);
     const id = row.process_id;
     const peer = row.person_id !== person.personId;
-    if (peer && !(yield* peerWorkflowVisible(orgId, person.personId, def, row.status === "active")))
-      continue;
     // A summary quotes private messages and review questions addressed to the maker.
     const [latest] = peer
       ? []
