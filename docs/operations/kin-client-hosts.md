@@ -238,9 +238,9 @@ The AI sign-ins live on the host, not on the device, so they keep working.
 
 ### Give them their data
 
-The owner or a co-owner downloads **Settings → Company details → Download everything**. Its `README.txt` says what it holds. In short: clients, contacts, projects, lists, entries, payments, comments, docs and their files, the team, and the chats, files and folders the person downloading can open. `avalon-flow.jsonl` can be imported into another Avalon Flow with `kin import`.
+The owner or a co-owner downloads **Settings → Company details → Download everything**. Its `README.txt` says what it holds. In short: clients, contacts, projects and who is on them, lists, entries, payments, comments, docs and their files, the team, company memory in full, the standing rules, social posts, and the chats, files and folders the person downloading can open. `avalon-flow.jsonl` can be imported into another Avalon Flow with `kin import`.
 
-It is not a full backup. It leaves out credentials, sessions and bank details; archived chats; private chats and memory the downloader can't open; full memory (only titles and previews); connections and their keys; social posts; the Files Bin; settings; project membership, assignments and repeats; doc and entry history; chat pins and promises; and the invoice number counter.
+It is not a full backup. It leaves out credentials, sessions and bank details; archived chats; private chats and memory the downloader can't open; connections and their keys; the Files Bin; settings; assignments and repeats; doc and entry history; chat pins and promises; and the invoice number counter.
 
 Wait until the owner confirms they opened the ZIP.
 

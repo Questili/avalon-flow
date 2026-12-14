@@ -61,7 +61,8 @@ import {
 } from "./registers.ts";
 import { spacesFor, schedulesFor } from "./exportSpaces.ts";
 import { numbersFor, budgetsFor, linksFor, statementsFor } from "./exportFigures.ts";
-import { agentsFor, companyFor } from "./exportCompany.ts";
+import { agentsFor, companyFor, projectMembersFor } from "./exportCompany.ts";
+import { socialPostsFor } from "./exportSocial.ts";
 import { zipStream, type ZipEntry } from "./zipStream.ts";
 
 /**
@@ -99,12 +100,15 @@ export const EXPORT_READS = [
   "kin_process_versions",
   "kin_schedules",
   "kin_scheduled_memory",
+  "kin_social_groups",
+  "kin_social_posts",
 ] as const;
 
 /** Rows `kin import` takes as entries; the rest are rows of their own or files here. */
 const NOT_ENTRIES = ["clients", "projects", "docs"];
 const PAGE = 200;
 const MISSING_FILE = "MISSING.txt";
+const RULES_FILE = "standing-rules.md";
 const MISSING_HEAD = "These files belong in this export but aren't fully in it:";
 const LINK_TTL_MS = 10 * 60 * 1000;
 const NUMBER = /^[A-Za-z0-9/-]{1,32}$/;
@@ -859,24 +863,27 @@ const make = Effect.fn("KinExport.make")(function* (
         }),
       ),
     );
-  const memory = Stream.unwrap(
-    Effect.gen(function* () {
-      // list reads the company branch only. Raw slots also contain rules and private notes.
-      const current = yield* service.list([viewer], { orgId }).pipe(Effect.option);
-      if (Option.isNone(current)) {
-        missing.push("memory  the list could not be read");
-        return Stream.empty;
-      }
-      return Stream.fromIterable(current.value.items).pipe(
-        Stream.mapEffect(({ title, preview }) =>
-          Effect.gen(function* () {
-            if (!(yield* safeToWrite("memory", `${title}\n${preview}`))) return "";
-            return line({ title, preview });
-          }),
-        ),
-      );
+  // The Memory page's owner check and current items, read once with their text: the company
+  // branch only, never private scopes or agent branches. Scanned before the README, which counts
+  // what was held back; memory's cache already holds every item, so this keeps only flags.
+  const read = yield* service.exportItems([viewer], { orgId }).pipe(Effect.option);
+  if (Option.isNone(read)) missing.push("memory  memory could not be read");
+  const memoryItems = Option.getOrElse(read, () => []);
+  const held: Array<boolean> = [];
+  for (const { title, preview, body } of memoryItems)
+    held.push(!(yield* safeToWrite("memory", `${title}\n${preview}\n${body}`)));
+  const memory = Stream.range(0, memoryItems.length - 1).pipe(
+    Stream.map((index) => {
+      const { title, preview, body } = memoryItems[index]!;
+      return held[index] ? line({ redacted: true }) : line({ title, preview, body });
     }),
   );
+  // One text of at most 256 KiB, behind the same owner check.
+  const rules = yield* service.exportRules([viewer], { orgId }).pipe(Effect.option);
+  if (Option.isNone(rules)) missing.push(`${RULES_FILE}  the standing rules could not be read`);
+  const rulesText = Option.isSome(rules) ? rules.value.text.trim() : "";
+  const rulesHeld = rulesText !== "" && !(yield* safeToWrite("standing-rules", rulesText));
+  const heldBack = held.filter(Boolean).length + (rulesHeld ? 1 : 0);
   const company = yield* companyFor(viewer, displayName ?? "");
   const companyLogo = Stream.unwrap(
     Effect.gen(function* () {
@@ -977,7 +984,13 @@ const make = Effect.fn("KinExport.make")(function* (
     "",
     KIN_EXPORT_LEAVES,
     "chats.txt and chats.jsonl  Chats you can read, each followed by its posted messages, oldest first. Archived chats are not included. Attachments are in chats/ by ID.",
-    "memory.jsonl  Current company memory titles and previews as shown in the app. Full memory stays on the host.",
+    "memory.jsonl  Current company memory as the Memory page lists it, with each item's full text.",
+    ...(rulesText === "" ? [] : [`${RULES_FILE}  The standing rules every agent follows.`]),
+    ...(heldBack === 0
+      ? []
+      : [
+          `Redacted: ${heldBack} of these looked like they held a password or key, so they are marked redacted instead.`,
+        ]),
     "spaces.txt and spaces.jsonl  Layouts for your Spaces and the workflow summaries you can see.",
     "schedules.txt and schedules.jsonl  Schedules and check-ins in the company list, including recent completed items.",
     "numbers.txt and numbers.jsonl  Tracked numbers and recorded values, including corrections.",
@@ -987,7 +1000,9 @@ const make = Effect.fn("KinExport.make")(function* (
     "statements.txt and statements.jsonl  Statement review cards and rows you can see. Recorded transactions are in the entries.",
     "agents.txt and agents.jsonl  Agents and their current characters as shown on their pages. Character docs are here instead of in docs/.",
     "company.txt and company.jsonl  Company details without bank information. The current logo is in company/ if you can open it.",
-    "Not included: private chats and memory you cannot open, connections and their keys, social posts, the Files Bin, settings, project membership, assignments, repeats, doc and entry history, chat pins and promises.",
+    "social-posts.txt and social-posts.jsonl  Social posts, drafts and scheduled ones too: what each says, its state, the account and when.",
+    "project-members.txt and project-members.jsonl  Who leads each project and who is on it.",
+    "Not included: private chats and memory you cannot open, connections and their keys, the Files Bin, settings, assignments, repeats, doc and entry history, chat pins and promises.",
     "",
     `${EXPORT_RECORDS_FILE}  Clients, contacts, projects, every list and its entries with their payments, in the format \`kin import\` reads.`,
     `                   Restore it as the server owner on the computer running Avalon Flow with: kin import --file ${EXPORT_RECORDS_FILE} --apply`,
@@ -1023,6 +1038,18 @@ const make = Effect.fn("KinExport.make")(function* (
         ),
       ),
       Stream.concat(Stream.make({ name: "memory.jsonl", data: memory.pipe(Stream.encodeText) })),
+      Stream.concat(
+        rulesText === ""
+          ? Stream.empty
+          : Stream.make({
+              name: RULES_FILE,
+              data: text(
+                rulesHeld
+                  ? "Redacted: these rules looked like they held a password or key. Open them in Settings.\n"
+                  : `${rulesText}\n`,
+              ),
+            }),
+      ),
       Stream.concat(section("spaces", spacesFor(viewer))),
       Stream.concat(section("schedules", schedulesFor(viewer))),
       Stream.concat(section("numbers", numbersFor(viewer, missing))),
@@ -1031,6 +1058,8 @@ const make = Effect.fn("KinExport.make")(function* (
       Stream.concat(section("statements", statementsFor(viewer))),
       Stream.concat(section("agents", agentsFor(viewer))),
       Stream.concat(section("company", Stream.make(company))),
+      Stream.concat(section("social-posts", socialPostsFor(orgId))),
+      Stream.concat(section("project-members", projectMembersFor(orgId))),
       Stream.concat(companyLogo),
       Stream.concat(docEntries),
       Stream.concat(companyFiles),

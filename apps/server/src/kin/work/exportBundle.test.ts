@@ -13,6 +13,8 @@ import { assert, describe, it } from "@effect/vitest";
 import {
   KIN_SCOPE_COMPANY,
   kinPrivateScopeId,
+  kinProjectScopeId,
+  KinRecordId,
   KIN_EXPORT_HOLDS,
   KIN_EXPORT_LEAVES,
   KinChatError,
@@ -93,6 +95,8 @@ const org = (orgId: KinOrgId, name: string, personId: KinPersonId) =>
       const memory = yield* Memory.Memory;
       yield* (yield* MemoryChanges.KinMemoryChanges).attachWriter({
         items: (company) => memory.items(company),
+        readRulesBook: (company) =>
+          memory.readRulesBook(company, "").pipe(Effect.map(({ book }) => book)),
         undo: () => Effect.die("read only"),
         retire: () => Effect.die("read only"),
         restore: () => Effect.die("read only"),
@@ -875,6 +879,96 @@ describe("Download everything", () => {
       }
     }).pipe(Effect.provide(layer)),
   );
+  it.effect("exports social posts with their state and account, without the service's ids", () =>
+    Effect.gen(function* () {
+      yield* org(from, "Invented Studio", owner);
+      yield* org(into, "Another company", ownerInto);
+      const sql = yield* SqlClient.SqlClient;
+      const accounts = JSON.stringify([
+        {
+          accountId: `acct-${CANARY}`,
+          platform: "instagram",
+          name: "Studio",
+          handle: "@studio",
+          problem: null,
+        },
+      ]);
+      yield* sql`INSERT INTO kin_social_groups (org_id, group_id, party_id, service, profile_id,
+          profile_name, accounts_json, created_at)
+        VALUES (${from}, 'g1', NULL, 'social', ${`profile-${CANARY}`}, 'Studio', ${accounts}, ${NOW})`;
+      // A client's own accounts, labelled with the client's name.
+      yield* sql`INSERT INTO kin_registers (org_id, register_id, name, key_prefix, built_in, created_at)
+        VALUES (${from}, 'clients', 'Clients', 'C', 1, ${NOW}) ON CONFLICT DO NOTHING`;
+      yield* sql`INSERT INTO kin_records (org_id, record_id, register_id, key, title, owner_kind,
+          owner_id, created_by_kind, origin_key, created_at, updated_at)
+        VALUES (${from}, 'client1', 'clients', 'C-1', 'Invented Bakery', 'person', ${owner}, 'person',
+          'test:client1', ${NOW}, ${NOW})`;
+      yield* sql`INSERT INTO kin_social_groups (org_id, group_id, party_id, service, profile_id,
+          profile_name, accounts_json, created_at)
+        VALUES (${from}, 'g2', 'client1', 'social', 'profile-bakery', 'Bakery', '[]', ${NOW})`;
+      const post = (
+        id: string,
+        company: KinOrgId,
+        state: string,
+        caption: string,
+        atMs: number,
+        group = "g1",
+      ) =>
+        sql`INSERT INTO kin_social_posts (org_id, post_id, kind, group_id, account_id, where_text,
+            caption, at_ms, state, card_id, digest, service_post_id, url, agent_id, created_at, updated_at)
+          VALUES (${company}, ${id}, 'post', ${group}, ${`acct-${CANARY}`}, 'Instagram @studio', ${caption},
+            ${atMs}, ${state}, ${`card-${CANARY}`}, ${`digest-${CANARY}`}, ${`svc-${CANARY}`},
+            ${state === "posted" ? "https://social.invented.example/p/1" : null}, 'agent-1', ${NOW}, ${NOW})`;
+      yield* post("p1", from, "posted", "Spring sale is on.", NOW - 1000);
+      yield* post("p2", from, "scheduled", "New prints on Friday.", NOW + 1000);
+      yield* post("p3", from, "draft", "Behind the scenes.", NOW + 2000);
+      yield* post("p4", into, "posted", "Other company", NOW);
+      yield* post("p5", from, "draft", "Fresh bread daily.", NOW + 3000, "g2");
+      // A key in a caption drops that post from both files.
+      yield* post("p6", from, "draft", "login ghp_INVENTED" + "X".repeat(28), NOW + 4000);
+      const zip = yield* unzip(
+        Buffer.concat(yield* Stream.runCollect(yield* exportZip(from, owner))),
+      );
+      const rows = zip
+        .get("social-posts.jsonl")!
+        .toString()
+        .trimEnd()
+        .split("\n")
+        .map((row) => JSON.parse(row));
+      assert.deepStrictEqual(
+        rows.map(({ state, caption, account, where }) => [state, caption, account, where]),
+        [
+          ["posted", "Spring sale is on.", "Our own", "Instagram @studio"],
+          ["scheduled", "New prints on Friday.", "Our own", "Instagram @studio"],
+          ["draft", "Behind the scenes.", "Our own", "Instagram @studio"],
+          ["draft", "Fresh bread daily.", "Invented Bakery", "Instagram @studio"],
+        ],
+      );
+      assert.include(zip.get("social-posts.txt")!.toString(), "Fresh bread daily.");
+      assert.include(zip.get("MISSING.txt")!.toString(), "social-posts");
+      assert.strictEqual(rows[0].url, "https://social.invented.example/p/1");
+      for (const row of rows)
+        assert.sameMembers(Object.keys(row), [
+          "kind",
+          "state",
+          "account",
+          "where",
+          "at",
+          "caption",
+          "media",
+          "confirmedAt",
+          "url",
+          "reason",
+          "createdAt",
+        ]);
+      assert.include(zip.get("social-posts.txt")!.toString(), "Spring sale is on.");
+      for (const [, body] of zip) {
+        assert.notInclude(body.toString(), CANARY);
+        assert.notInclude(body.toString(), "Other company");
+        assert.notInclude(body.toString(), "ghp_");
+      }
+    }).pipe(Effect.provide(layer)),
+  );
   it.effect(
     "includes current readable memory without private scopes, credentials or other companies",
     () =>
@@ -887,11 +981,21 @@ describe("Download everything", () => {
         VALUES (${coOwner}, ${from}, 'co', 'Meera', ${at}, 'co_owner')`;
         yield* sql`INSERT INTO kin_secret_allow (org_id, path, rule_id, fingerprint, signed_action_id, created_at)
         VALUES (${from}, 'MEMORY.md', 'jwt', ${"a".repeat(64)}, ${CANARY}, ${NOW})`;
+        yield* sql`INSERT INTO kin_people (person_id, org_id, handle, display_name, created_at, access)
+        VALUES (${member}, ${from}, 'member', 'Zoya', ${at}, 'member')`;
         const personal = kinPrivateScopeId(owner);
-        yield* sql`INSERT INTO kin_scopes (org_id, scope_id, kind, label, ref_id, created_at)
-        VALUES (${from}, ${personal}, 'private', 'Owner', ${owner}, ${NOW}) ON CONFLICT DO NOTHING`;
-        yield* sql`INSERT INTO kin_scope_members (org_id, scope_id, person_id, derived_role, granted_at)
-        VALUES (${from}, ${personal}, ${owner}, 'admin', ${NOW}) ON CONFLICT DO NOTHING`;
+        const theirs = kinPrivateScopeId(member);
+        // An agent's shadow branch: what it noted before the company branch took it.
+        const shadow = kinProjectScopeId(KinRecordId.make("shadow:agent-1"));
+        for (const [scope, person] of [
+          [personal, owner],
+          [theirs, member],
+        ] as const) {
+          yield* sql`INSERT INTO kin_scopes (org_id, scope_id, kind, label, ref_id, created_at)
+          VALUES (${from}, ${scope}, 'private', 'Own', ${person}, ${NOW}) ON CONFLICT DO NOTHING`;
+          yield* sql`INSERT INTO kin_scope_members (org_id, scope_id, person_id, derived_role, granted_at)
+          VALUES (${from}, ${scope}, ${person}, 'admin', ${NOW}) ON CONFLICT DO NOTHING`;
+        }
         const claim = (id: string, title: string, body: string, ended = false) => `---
 id: ${id}
 kind: claim
@@ -915,7 +1019,7 @@ ${body}`;
             from,
             KIN_SCOPE_COMPANY,
             "claims/public.md",
-            claim("public", "Studio", "Paper first. " + "x".repeat(220) + CANARY),
+            claim("public", "Studio", "Paper first. " + "x".repeat(220) + " Full text tail."),
           ],
           [
             from,
@@ -923,9 +1027,28 @@ ${body}`;
             "claims/key.md",
             claim("key", "Secret", "-----BEGIN PRIVATE KEY----- " + CANARY),
           ],
+          [
+            from,
+            KIN_SCOPE_COMPANY,
+            "claims/deploy.md",
+            claim(
+              "deploy",
+              "Deploy",
+              "Deploy notes. " + "y".repeat(220) + " ghp_INVENTED" + "X".repeat(28),
+            ),
+          ],
           [from, KIN_SCOPE_COMPANY, "claims/ended.md", claim("ended", CANARY, CANARY, true)],
+          // Ended, under the same id as the current Studio item.
+          [
+            from,
+            KIN_SCOPE_COMPANY,
+            "claims/public-old.md",
+            claim("public", "Studio", "INVENTED old words", true),
+          ],
+          [from, theirs, "claims/theirs.md", claim("theirs", "Zoya's", "INVENTED note of Zoya's")],
+          [from, shadow, "claims/shadow.md", claim("shadow", "Shadow", "INVENTED shadow note")],
           [from, KIN_SCOPE_COMPANY, "MEMORY.md", CANARY],
-          [from, KIN_SCOPE_COMPANY, "rules.md", CANARY],
+          [from, KIN_SCOPE_COMPANY, "rules.md", "Invented rule: quote in INR.\n"],
           [from, personal, "claims/private.md", claim("private", CANARY, "Only for the owner")],
           [into, KIN_SCOPE_COMPANY, "claims/other.md", claim("other", CANARY, CANARY)],
           [from, personal, "USER.md", "Only for the owner"],
@@ -952,13 +1075,68 @@ ${body}`;
           );
           const preview = app.items.find((item) => item.title === "Studio")?.preview;
           assert.include(preview ?? "", "Paper first.");
-          assert.deepStrictEqual(rows, [{ title: "Studio", preview }]);
+          assert.notInclude(preview ?? "", "Full text tail.");
+          // The full text, past the preview's cut; an item the secret check stops stands redacted.
+          assert.sameDeepMembers(rows, [
+            {
+              title: "Studio",
+              preview,
+              body: "Paper first. " + "x".repeat(220) + " Full text tail.",
+            },
+            { redacted: true },
+            { redacted: true },
+          ]);
           assert.include(zip.get("MISSING.txt")!.toString(), "memory");
+          assert.include(
+            zip.get("README.txt")!.toString(),
+            "Redacted: 2 of these looked like they held a password or key",
+          );
+          assert.strictEqual(
+            zip.get("standing-rules.md")!.toString(),
+            "Invented rule: quote in INR.\n",
+          );
+          assert.include(
+            zip.get("README.txt")!.toString(),
+            "standing-rules.md  The standing rules every agent follows.",
+          );
           for (const [, body] of zip) {
             assert.notInclude(body.toString(), CANARY);
+            assert.notInclude(body.toString(), "ghp_");
             assert.notInclude(body.toString(), "Only for the owner");
+            assert.notInclude(body.toString(), "INVENTED");
           }
         }
+        // Only the owner level of this company reads memory or the rules for an export.
+        const changes = yield* MemoryChanges.KinMemoryChanges;
+        const refused = (people: ReadonlyArray<{ personId: KinPersonId; orgId: KinOrgId }>) =>
+          Effect.gen(function* () {
+            const as = people.map((one) => ({ _tag: "person" as const, ...one }));
+            const items = yield* changes.exportItems(as, { orgId: from }).pipe(Effect.flip);
+            const rules = yield* changes.exportRules(as, { orgId: from }).pipe(Effect.flip);
+            for (const { reason } of [items, rules])
+              assert.oneOf(reason, ["not_allowed", "not_found"]);
+          });
+        yield* refused([{ personId: member, orgId: from }]);
+        yield* refused([{ personId: ownerInto, orgId: into }]);
+        yield* sql`UPDATE kin_people SET removed_at = ${NOW} WHERE person_id = ${coOwner}`;
+        yield* refused([{ personId: coOwner, orgId: from }]);
+
+        // A key in the rules: only the notice is written, counted and named.
+        const keyed = yield* blobs.put(
+          new TextEncoder().encode("Quote in INR.\ntoken ghp_INVENTED" + "X".repeat(28) + "\n"),
+        );
+        yield* sql`UPDATE kin_memory_slots SET sha256 = ${keyed.sha256}, bytes = ${keyed.bytes}
+          WHERE org_id = ${from} AND scope_id = ${KIN_SCOPE_COMPANY} AND path = 'rules.md'`;
+        const zip = yield* unzip(
+          Buffer.concat(yield* Stream.runCollect(yield* exportZip(from, owner))),
+        );
+        assert.strictEqual(
+          zip.get("standing-rules.md")!.toString(),
+          "Redacted: these rules looked like they held a password or key. Open them in Settings.\n",
+        );
+        assert.include(zip.get("README.txt")!.toString(), "Redacted: 3 of these");
+        assert.include(zip.get("MISSING.txt")!.toString(), "standing-rules");
+        for (const [, body] of zip) assert.notInclude(body.toString(), "ghp_");
       }).pipe(Effect.provide(layer)),
   );
   it.effect("is what kin import makes the company again from, and holds no secret", () =>
@@ -1103,8 +1281,25 @@ ${body}`;
           ),
           Effect.map((parts) => Buffer.concat(parts)),
         );
+      // Who leads a project and who is on it; an agent no longer here isn't named.
+      const [project] = yield* sql<{ key: string; fields: string }>`SELECT key,
+          fields_json AS fields FROM kin_records WHERE org_id = ${from} AND title = 'Website'`;
+      yield* sql`UPDATE kin_records SET owner_kind = 'person', owner_id = ${coOwner},
+          fields_json = json_set(fields_json, '$.members', json_array(${`person:${member}`}, 'agent:gone'))
+        WHERE org_id = ${from} AND title = 'Website'`;
       const bytes = yield* download(coOwner);
+      // Import doesn't make people's places again, so compare without them.
+      yield* sql`UPDATE kin_records SET fields_json = ${project!.fields}
+        WHERE org_id = ${from} AND title = 'Website'`;
       const zip = yield* unzip(bytes);
+      assert.deepStrictEqual(JSON.parse(zip.get("project-members.jsonl")!.toString()), {
+        project: project!.key,
+        name: "Website",
+        state: "open",
+        lead: "Meera",
+        members: ["Zoya"],
+      });
+      assert.include(zip.get("project-members.txt")!.toString(), "Lead: Meera\nOn it: Zoya");
       assert.deepStrictEqual(
         [...zip.keys()],
         [
@@ -1132,6 +1327,10 @@ ${body}`;
           "agents.txt",
           "company.jsonl",
           "company.txt",
+          "social-posts.jsonl",
+          "social-posts.txt",
+          "project-members.jsonl",
+          "project-members.txt",
           "docs/D-1 Brand guide.md",
           `docs/D-1/${ATTACHMENT}.png`,
           `docs/D-1/${UNREADABLE}.png`,
@@ -1201,6 +1400,25 @@ ${body}`;
         assert.include(zip.get("README.txt")!.toString(), words);
         assert.include(guide, words);
       }
+      // Each section the zip holds is named in its README and in the app's short form.
+      const shortForm = NodeFS.readFileSync(
+        NodePath.resolve(
+          import.meta.dirname,
+          "../../../../../packages/client-runtime/src/kin/kinCompanyProfile.ts",
+        ),
+        "utf8",
+      );
+      for (const [file, said] of [
+        ["memory.jsonl", "company memory"],
+        ["social-posts.jsonl", "social posts"],
+        ["project-members.jsonl", "who is on each project"],
+      ] as const) {
+        assert.include(zip.get("README.txt")!.toString(), file);
+        assert.include(file === "project-members.jsonl" ? KIN_EXPORT_HOLDS : shortForm, said);
+      }
+      assert.include(shortForm, "standing rules");
+      // No rules saved here, so no file and no line for one.
+      assert.notInclude(zip.get("README.txt")!.toString(), "standing-rules.md");
 
       // Nothing kept outside the company's records leaves: no token, key, session or invite.
       assert.notInclude(bytes.toString("latin1"), CANARY);
@@ -1234,6 +1452,8 @@ ${body}`;
         "kin_process_versions",
         "kin_schedules",
         "kin_scheduled_memory",
+        "kin_social_groups",
+        "kin_social_posts",
       ]);
 
       // Restore is kin import, into a company that has nothing yet.
