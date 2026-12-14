@@ -33,7 +33,7 @@ import { alertsBeside, type AlertBalance } from "./statements/bankAlerts.ts";
 import { bankKnown } from "./statements/bankKnown.ts";
 import {
   type AccountRead,
-  firstRowOf,
+  chronologicalRows,
   openingOf,
   periodOf,
   sameAccounts,
@@ -63,10 +63,7 @@ const shown = (totals: ReadonlyArray<KinMoney>) =>
 
 /** A statement's last stated balance and the day it stood on, if it states one. */
 const closingOf = (statement: Statement) => {
-  const withBalance = statement.rows
-    .filter((row) => row.balanceMinor !== null)
-    .toSorted((a, b) => (a.date === b.date ? a.index - b.index : a.date < b.date ? -1 : 1))
-    .at(-1);
+  const withBalance = statement.rows.findLast((row) => row.balanceMinor !== null);
   const lastDay = statement.rows.reduce<string | null>(
     (latest, row) => (latest === null || row.date > latest ? row.date : latest),
     null,
@@ -198,9 +195,12 @@ export const cashPosition = Effect.fn("KinMoneyAnswers.cash")(function* (
     ORDER BY read_at, statement_id`;
   const reads = stored.flatMap((row): ReadonlyArray<Read> => {
     const statement = reviewOf(row.reviewJson)?.statement;
-    const closing = statement === undefined ? undefined : closingOf(statement);
-    const period = statement === undefined ? undefined : periodOf(statement);
-    if (statement === undefined || closing === undefined || period === undefined) return [];
+    if (!statement) return [];
+    const rows = chronologicalRows(statement);
+    if (rows === null) return [];
+    const closing = closingOf({ ...statement, rows });
+    const period = periodOf(statement);
+    if (closing === undefined || period === undefined) return [];
     const digits = /^\d{4}$/.test(statement.account ?? "") ? statement.account : null;
     return [
       {
@@ -219,7 +219,7 @@ export const cashPosition = Effect.fn("KinMoneyAnswers.cash")(function* (
         currency: statement.currency,
         from: period.from < closing.on ? period.from : closing.on,
         on: closing.on,
-        opening: openingOf(statement, firstRowOf(statement)),
+        opening: openingOf(statement, rows[0]),
         closing: closing.minor,
         minor: closing.minor,
         check: statement.check.status,

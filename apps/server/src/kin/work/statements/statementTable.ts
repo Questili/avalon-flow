@@ -183,6 +183,7 @@ export type ParsedAmount = {
   readonly minor: number;
   readonly negative: boolean;
   readonly marker: Direction | null;
+  readonly conflictingSign?: true;
 };
 const AMOUNT =
   /^(?<pre>[+-]|\()?\s*(?:₹|rs\.?|inr|[$€£¥]|c)?\s*(?<sign>[+-])?\s*(?<num>\d{1,3}(?:,\d{2,3})*(?:\.\d{1,3})?|\d+(?:\.\d{1,3})?)\s*(?<post>\)|-)?\s*(?<mark>cr|dr|c|d)?\.?$/i;
@@ -191,7 +192,11 @@ const AMOUNT =
  * An amount as statements print it, in minor units of a currency with `digits` of them:
  * "1,23,456.78", "(500.00)", "1,200.00 Cr", "-45", "₹ 99"; "1,500" in yen.
  */
-export const parseAmount = (text: string, digits = 2): ParsedAmount | undefined => {
+export const parseAmount = (
+  text: string,
+  digits = 2,
+  kind: Statement["kind"] = "account",
+): ParsedAmount | undefined => {
   const said = text.trim().replace(/ /g, " ");
   if (said === "" || said.length > 40) return undefined;
   const found = AMOUNT.exec(said);
@@ -203,10 +208,17 @@ export const parseAmount = (text: string, digits = 2): ParsedAmount | undefined 
     Number(whole) * 10 ** digits + Number(fraction.slice(0, digits).padEnd(digits, "0") || "0");
   if (!Number.isSafeInteger(minor)) return undefined;
   const marker = mark === undefined ? null : /^c/i.test(mark) ? "credit" : "debit";
+  const positive = pre === "+" || sign === "+";
+  const negative = pre === "-" || pre === "(" || sign === "-" || post === "-" || post === ")";
+  const plus = kind === "account" ? "credit" : "debit";
+  const conflict =
+    (positive && negative) ||
+    (marker !== null && (positive ? marker !== plus : negative && marker === plus));
   return {
     minor,
-    negative: pre === "-" || pre === "(" || sign === "-" || post === "-" || post === ")",
-    marker: pre === "+" || sign === "+" ? "credit" : marker,
+    negative,
+    marker: positive ? plus : marker,
+    ...(conflict ? { conflictingSign: true as const } : {}),
   };
 };
 const SHAPES = [0, 1, 2, 3, 4].map((digits) =>
@@ -475,9 +487,13 @@ const joined = (cells: ReadonlyArray<Cell> | undefined) =>
     .join(" ")
     .replace(/\s+/g, " ")
     .trim();
-const firstAmount = (cells: ReadonlyArray<Cell> | undefined, digits: number) => {
+const firstAmount = (
+  cells: ReadonlyArray<Cell> | undefined,
+  digits: number,
+  kind: Statement["kind"] = "account",
+) => {
   for (const cell of cells ?? []) {
-    const amount = parseAmount(cell.text, digits);
+    const amount = parseAmount(cell.text, digits, kind);
     if (amount !== undefined) return amount;
   }
   return undefined;
@@ -492,8 +508,7 @@ type Draft = {
   reference: string | null;
   amountMinor: number;
   direction: Direction | null;
-  negative: boolean;
-  marker: Direction | null;
+  signedAmount: boolean;
   balanceMinor: number | null;
 };
 
@@ -550,13 +565,18 @@ const CLOSING = /^(closing|total)\s*(bal|balance|dues?|amount due)\b|^total amou
  */
 const statedBalances = (lines: ReadonlyArray<Line>, digits: number) => {
   const stated = new RegExp(
-    String.raw`(opening balance|previous balance|closing balance|closing bal|total dues|total amount due)\s*[:-]?\s*(?:[a-z]{3}\s+)?((?:₹|rs\.?|inr|[$€£¥])?\s*-?[\d,]+${digits === 0 ? "" : String.raw`\.\d{${digits}}`}\s*(?:cr|dr)?)`,
+    String.raw`(opening balance|previous balance|closing balance|closing bal|total dues|total amount due)\s*(?::|-\s)?\s*(?:[a-z]{3}\s+)?([+-]?\s*(?:₹|rs\.?|inr|[$€£¥])?\s*[+-]?[\d,]+${digits === 0 ? "" : String.raw`\.\d{${digits}}`}\s*(?:cr|dr)?)`,
     "gi",
   );
   let openingMinor: number | null = null;
   let closingMinor: number | null = null;
+  let conflictingBalances = false;
   const set = (label: string, amount: ParsedAmount | undefined) => {
     if (amount === undefined) return;
+    if (amount.conflictingSign) {
+      conflictingBalances = true;
+      return;
+    }
     const signed = amount.negative || amount.marker === "debit" ? -amount.minor : amount.minor;
     if (openingMinor === null && OPENING.test(label)) openingMinor = signed;
     else if (closingMinor === null && CLOSING.test(label)) closingMinor = signed;
@@ -586,7 +606,9 @@ const statedBalances = (lines: ReadonlyArray<Line>, digits: number) => {
       set(label.said, figure === undefined ? undefined : parseAmount(figure.text, digits));
     }
   }
-  return { openingMinor, closingMinor };
+  return conflictingBalances
+    ? { openingMinor: null, closingMinor: null, conflictingBalances: true as const }
+    : { openingMinor, closingMinor };
 };
 const centerOf = (cell: Cell) => ((cell.x ?? 0) + (cell.right ?? cell.x ?? 0)) / 2;
 
@@ -613,6 +635,12 @@ export const readTable = (lines: ReadonlyArray<Line>, given: StatementReading): 
     ),
   };
   const facts = readFacts(lines, reading);
+  if (facts.conflictingBalances)
+    return {
+      _tag: "no_table",
+      reason:
+        "A balance sign disagrees with its debit or credit mark. Send an export with consistent balances.",
+    };
   const drafts: Array<Draft> = [];
   let ended = false;
   for (const line of lines.slice(header.at + 1)) {
@@ -648,33 +676,46 @@ export const readTable = (lines: ReadonlyArray<Line>, given: StatementReading): 
       continue;
     }
     if (ended) continue;
-    const debit = firstAmount(cells.get("debit"), digits);
-    const credit = firstAmount(cells.get("credit"), digits);
-    const amount = firstAmount(cells.get("amount"), digits);
+    const debit = firstAmount(cells.get("debit"), digits, facts.kind);
+    const credit = firstAmount(cells.get("credit"), digits, facts.kind);
+    const amount = firstAmount(cells.get("amount"), digits, facts.kind);
     const balance = firstAmount(cells.get("balance"), digits);
     const drcr = words(joined(cells.get("drcr")));
-    const marked: Direction | null = /^(cr|c|credit|deposit)/.test(drcr)
+    const marked: Direction | null = /^(cr|c|credit|deposit|direct deposit)$/.test(drcr)
       ? "credit"
-      : /^(dr|d|debit|withdrawal)/.test(drcr)
+      : /^(dr|d|debit|withdrawal|cash withdrawal)$/.test(drcr)
         ? "debit"
         : null;
-    const chosen =
-      debit !== undefined && debit.minor > 0
-        ? { amount: debit, direction: "debit" as Direction | null }
-        : credit !== undefined && credit.minor > 0
-          ? { amount: credit, direction: "credit" as Direction | null }
-          : amount !== undefined && amount.minor > 0
-            ? { amount, direction: marked ?? amount.marker }
-            : undefined;
-    if (chosen === undefined) continue;
+    const out = debit !== undefined && debit.minor > 0;
+    const incoming = credit !== undefined && credit.minor > 0;
+    const chosen = out ? debit : incoming ? credit : amount;
+    if (!chosen?.minor) continue;
+    const column = out ? "debit" : incoming ? "credit" : null;
+    const directionOf = (value: ParsedAmount) =>
+      value.marker ?? (value.negative ? (facts.kind === "card" ? "credit" : "debit") : null);
+    const direction = column ?? marked ?? directionOf(chosen);
+    const disagrees = (value: ParsedAmount) =>
+      value.conflictingSign ||
+      value.minor !== chosen.minor ||
+      (directionOf(value) !== null && directionOf(value) !== direction);
+    if (
+      (out && incoming) ||
+      balance?.conflictingSign ||
+      (marked && marked !== direction) ||
+      disagrees(chosen) ||
+      (amount && amount !== chosen && disagrees(amount))
+    )
+      return {
+        _tag: "no_table",
+        reason: `The signs and debit or credit marks disagree on ${date}. Send an export with a single direction for each row.`,
+      };
     drafts.push({
       date,
       description: joined(cells.get("description")),
       reference: joined(cells.get("reference")) || null,
-      amountMinor: chosen.amount.minor,
-      direction: chosen.direction,
-      negative: chosen.amount.negative,
-      marker: chosen.amount.marker,
+      amountMinor: chosen.minor,
+      direction,
+      signedAmount: column === null && chosen.negative,
       balanceMinor:
         balance === undefined
           ? null
@@ -688,46 +729,32 @@ export const readTable = (lines: ReadonlyArray<Line>, given: StatementReading): 
       _tag: "no_table",
       reason: "Avalon Flow found the table's columns but no transactions in it.",
     };
-  const rows = settleDirections(drafts, facts.kind, facts.openingMinor);
-  return {
-    _tag: "read",
-    statement: {
-      ...facts,
-      currency,
-      dateOrder: reading.dateOrder,
-      rows,
-      check: checkBalances(facts.kind, rows, facts.openingMinor, facts.closingMinor, currency),
-    },
-  };
-};
-
-/**
- * Which way each row went. A debit or credit column says it; a single amount column goes by its
- * Cr/Dr mark or sign, and where running balances are given, by which way the balance moved.
- */
-const settleDirections = (
-  drafts: ReadonlyArray<Draft>,
-  kind: "account" | "card",
-  opening: number | null,
-): ReadonlyArray<StatementRow> => {
-  let previous = opening;
-  return drafts.map((draft, index) => {
-    let direction = draft.direction;
-    if (direction === null && previous !== null && draft.balanceMinor !== null) {
-      const moved = draft.balanceMinor - previous;
-      if (Math.abs(moved) === draft.amountMinor)
-        direction = moved > 0 === (kind === "account") ? "credit" : "debit";
-    }
-    if (direction === null)
-      direction =
-        kind === "card"
-          ? draft.negative
-            ? "credit"
-            : "debit"
-          : draft.negative
-            ? "debit"
-            : "credit";
-    if (draft.balanceMinor !== null) previous = draft.balanceMinor;
+  // Only running balances depend on order. A card may group purchases by category.
+  // Keep rows in file order for matching and Undo, checking the balances oldest first.
+  const running = drafts.some((row) => row.balanceMinor !== null);
+  const descending = running && drafts[0]!.date > drafts.at(-1)!.date;
+  if (
+    running &&
+    drafts.some((one, i) => {
+      const previous = drafts[i - 1];
+      return previous && (descending ? one.date > previous.date : one.date < previous.date);
+    })
+  )
+    return {
+      _tag: "no_table",
+      reason:
+        "The transactions are out of date order. Send the statement in date order with its running balances.",
+    };
+  const tied = running && drafts.length > 1 && drafts[0]!.date === drafts.at(-1)!.date;
+  const settled = tied ? settleDay(drafts, facts) : settleDirections(drafts, facts, descending);
+  if (settled === null)
+    return {
+      _tag: "no_table",
+      reason: tied
+        ? "Avalon Flow couldn't verify the order of these transactions. Send a statement with an opening or closing balance."
+        : "The statement doesn't show which way every amount went. Send a file with debit and credit columns, signed amounts, or an opening balance and running balances.",
+    };
+  const rows = drafts.map((draft, index): StatementRow => {
     const foreign = FOREIGN.exec(draft.description);
     const foreignAmount =
       foreign === null
@@ -739,7 +766,7 @@ const settleDirections = (
       description: draft.description.slice(0, 500),
       reference: draft.reference === null ? null : draft.reference.slice(0, 120),
       amountMinor: draft.amountMinor,
-      direction,
+      direction: settled.directions[index]!,
       balanceMinor: draft.balanceMinor,
       foreign:
         foreign === null || foreignAmount === undefined
@@ -747,6 +774,85 @@ const settleDirections = (
           : { currency: (foreign[1] ?? foreign[4])!, amountMinor: foreignAmount.minor },
     };
   });
+  const check = checkBalances(
+    facts.kind,
+    settled.reversed ? rows.toReversed() : rows,
+    facts.openingMinor,
+    facts.closingMinor,
+    currency,
+  );
+  return {
+    _tag: "read",
+    statement: {
+      ...facts,
+      currency,
+      dateOrder: reading.dateOrder,
+      rows,
+      check,
+    },
+  };
+};
+
+const movement = (kind: Statement["kind"], direction: Direction, minor: number) =>
+  (direction === "credit") === (kind === "account") ? BigInt(minor) : -BigInt(minor);
+
+type Movement = Pick<Draft, "balanceMinor" | "amountMinor" | "direction"> & {
+  readonly signedAmount?: boolean;
+};
+type Balances = Pick<StatementFacts, "kind" | "openingMinor" | "closingMinor">;
+
+/** Unticked rows are also filed on Confirm, so never send an unresolved direction for review. */
+const settleDirections = (
+  drafts: ReadonlyArray<Movement>,
+  { kind, openingMinor, closingMinor }: Balances,
+  reversed: boolean,
+) => {
+  let previous = openingMinor === null ? null : BigInt(openingMinor);
+  const signed = drafts.some((one) => one.signedAmount);
+  const directions: Direction[] = [];
+  let fits = true;
+  let lastStated = null;
+  for (let position = 0; position < drafts.length; position++) {
+    const index = reversed ? drafts.length - 1 - position : position;
+    const draft = drafts[index]!;
+    const balance = draft.balanceMinor ?? (position === drafts.length - 1 ? closingMinor : null);
+    if (balance !== null) lastStated = balance;
+    let direction = draft.direction;
+    if (previous !== null && balance !== null) {
+      const moved = BigInt(balance) - previous;
+      if (moved === BigInt(draft.amountMinor) || moved === -BigInt(draft.amountMinor)) {
+        const inferred = moved > 0n === (kind === "account") ? "credit" : "debit";
+        if (direction && direction !== inferred) return null;
+        direction = inferred;
+      } else fits = false;
+    }
+    if (direction === null) {
+      if (kind === "card") direction = "debit";
+      else if (signed) direction = "credit";
+      else return null;
+    }
+    if (balance !== null) previous = BigInt(balance);
+    else if (previous !== null) previous += movement(kind, direction, draft.amountMinor);
+    directions[index] = direction;
+  }
+  if (closingMinor !== null && previous !== BigInt(closingMinor)) fits = false;
+  return { directions, closing: previous, lastStated, fits, reversed };
+};
+
+/** Dates can't order a single day. Both complete sequences must agree on the money
+ * if neither the running balances nor a printed boundary rules one out. */
+export const settleDay = (rows: ReadonlyArray<Movement>, facts: Balances) => {
+  const forward = settleDirections(rows, facts, false);
+  const backward = settleDirections(rows, facts, true);
+  if (!backward?.fits) return forward;
+  if (!forward?.fits) return backward;
+  if (
+    forward.closing !== backward.closing ||
+    forward.lastStated !== backward.lastStated ||
+    forward.directions.some((direction, i) => direction !== backward.directions[i])
+  )
+    return null;
+  return forward;
 };
 
 /** A signed amount for people; only ever given one `isExact` holds. */
@@ -767,14 +873,14 @@ export const checkBalances = (
   closing: number | null,
   currency: string,
 ): BalanceCheck => {
-  const sign = (row: StatementRow) =>
-    BigInt(
-      (row.direction === "credit") === (kind === "account") ? row.amountMinor : -row.amountMinor,
-    );
+  const sign = (row: StatementRow) => movement(kind, row.direction, row.amountMinor);
   const tooLarge = { status: "off", line: TOO_LARGE } as const;
   let previous = opening === null ? null : BigInt(opening);
   for (const row of rows) {
-    if (row.balanceMinor === null) continue;
+    if (row.balanceMinor === null) {
+      if (previous !== null) previous += sign(row);
+      continue;
+    }
     if (previous !== null && previous + sign(row) !== BigInt(row.balanceMinor))
       return isExact(previous + sign(row))
         ? {
@@ -786,27 +892,25 @@ export const checkBalances = (
   }
   const total = (some: ReadonlyArray<StatementRow>, each: (row: StatementRow) => bigint) =>
     some.reduce((sum, row) => sum + each(row), 0n);
-  const net = total(rows, sign);
-  const firstBalance = rows.find((row) => row.balanceMinor !== null);
-  const start =
-    opening !== null
-      ? BigInt(opening)
-      : firstBalance === undefined
-        ? null
-        : BigInt(firstBalance.balanceMinor!) - total(rows.slice(0, firstBalance.index + 1), sign);
-  const last = rows.findLast((row) => row.balanceMinor !== null)?.balanceMinor ?? null;
-  const end = closing ?? last;
-  if (start === null || end === null)
+  // Without a printed opening, start at the first printed balance and check only
+  // what follows. Subtracting the first transaction would make it prove itself.
+  const first = rows[0]?.balanceMinor ?? null;
+  const initial = opening ?? first;
+  const end = closing ?? rows.at(-1)?.balanceMinor ?? null;
+  if (initial === null || end === null || (opening === null && rows.length === 1))
     return {
       status: "unchecked",
-      line: "The statement gives no balances, so Avalon Flow couldn't check its totals.",
+      line: "There aren't enough balances to check the statement's totals.",
     };
+  const start = BigInt(initial);
+  const checked = opening === null ? rows.slice(1) : rows;
+  const net = total(checked, sign);
   const credits = total(
-    rows.filter((row) => row.direction === "credit"),
+    checked.filter((row) => row.direction === "credit"),
     (row) => BigInt(row.amountMinor),
   );
   const debits = total(
-    rows.filter((row) => row.direction === "debit"),
+    checked.filter((row) => row.direction === "debit"),
     (row) => BigInt(row.amountMinor),
   );
   if (![net, start, credits, debits, start + net].every(isExact)) return tooLarge;
@@ -820,7 +924,13 @@ export const checkBalances = (
       status: "off",
       line: `It doesn't add up: ${sum} is ${money(start + net, currency)}, but the statement's closing balance is ${money(end, currency)}, ${money(gap < 0n ? -gap : gap, currency)} apart.`,
     };
-  return { status: "adds_up", line: `It adds up: ${sum} = ${money(end, currency)}.` };
+  return {
+    status: "adds_up",
+    line:
+      opening === null
+        ? `After the first balance: ${sum} = ${money(end, currency)}.`
+        : `It adds up: ${sum} = ${money(end, currency)}.`,
+  };
 };
 
 /** A file past one of the readers' bounds: reported as unreadable, never read further. */

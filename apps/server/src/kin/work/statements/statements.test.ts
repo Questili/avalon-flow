@@ -3030,6 +3030,48 @@ describe("bank statement safety", () => {
       assert.include(card.heldBack, "couldn't check these rows");
       const ticked = yield* choose(card, [{ _tag: "tickAll", ticked: true }]);
       assert.strictEqual(ticked.chosen?.matched, 1);
+      // A lone running balance is not independent proof of the opening balance.
+      const movement = "2026-10-02,NEFT CR-BRIGHTLINE MEDIA LLP,118000.00,128000.00";
+      const unproved = yield* read(
+        3,
+        "unproved.csv",
+        new TextEncoder().encode("Currency: INR\nDate,Narration,Credit,Balance\n" + movement),
+      );
+      const unprovedCard = (yield* reviewCardOf(unproved.statement)).card;
+      assert.deepStrictEqual(
+        [
+          unprovedCard.balance,
+          unprovedCard.matched.map((one) => one.target.key),
+          unprovedCard.selection?.ticked,
+        ],
+        ["unchecked", [keys.exact], "none"],
+      );
+      // No signed amount or direction column: an unticked row would still get filed on confirm.
+      inState(
+        yield* read(
+          4,
+          "unsigned.csv",
+          new TextEncoder().encode("Currency: INR\nDate,Narration,Amount,Balance\n" + movement),
+        ),
+        "unreadable",
+      );
+      // A later negative shows the amount column is signed. The later movement adds up but
+      // the first amount has no opening balance to check against, so it still needs a tick.
+      const partial = yield* read(
+        5,
+        "partial.csv",
+        new TextEncoder().encode(
+          "Currency: INR\nDate,Narration,Amount,Balance\n" +
+            movement +
+            "\n2026-10-03,Coffee,-20.00,127980.00",
+        ),
+      );
+      const partlyChecked = (yield* reviewCardOf(partial.statement)).card;
+      assert.deepStrictEqual(
+        [partlyChecked.matched.map((one) => one.target.key), partlyChecked.selection?.ticked],
+        [[keys.exact], "none"],
+      );
+      assert.include(partlyChecked.heldBack, "no opening balance");
       // Balances that add up start ticked.
       const checked = yield* read(
         2,
