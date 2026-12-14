@@ -353,7 +353,7 @@ function fromCall(file: string, helper: string, message: string): SourceMessage 
       ts.isCallExpression(node) &&
       ts.isIdentifier(node.expression) &&
       node.expression.text === helper &&
-      text(node.arguments[helper === "fail" ? 1 : 0]) === message
+      text(node.arguments[helper === "fail" || helper === "refuse" ? 1 : 0]) === message
     ) {
       const reason = helper === "invalid" ? "invalid_state" : text(node.arguments[0]);
       if (reason !== undefined)
@@ -439,18 +439,13 @@ function handlerMessages() {
 }
 
 const noModels = () => {
-  const file = "kin/lead/KinLeadProvision.ts";
-  const source = read(file);
-  const message = "This org has no agent to copy a model from. Pass --model.";
-  const expected = `refuse("no_models", ${JSON.stringify(message)})`;
-  const offset = source.text.indexOf(expected);
-  if (offset < 0) throw new Error(`Refresh server message provenance: ${file}: ${message}`);
-  return {
-    tag: "KinChatError",
-    reason: "no_models",
-    message,
-    source: `${file}:${source.getLineAndCharacterOfPosition(offset).line + 1}`,
-  };
+  const hit = fromCall(
+    "kin/lead/KinLeadProvision.ts",
+    "refuse",
+    "Choose a model for this agent. If none is offered, sign in to an AI account in Settings → Providers.",
+  );
+  if (hit.reason !== "no_models") throw new Error("Refresh the missing model refusal.");
+  return hit;
 };
 
 let reference: ReadonlyMap<string, SourceMessage> | undefined;
