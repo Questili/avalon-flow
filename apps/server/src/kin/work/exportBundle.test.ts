@@ -8,7 +8,14 @@ import * as NodePath from "node:path";
 import * as NodeCrypto from "@effect/platform-node/NodeCrypto";
 import * as NodeServices from "@effect/platform-node/NodeServices";
 import { assert, describe, it } from "@effect/vitest";
-import { KIN_EXPORT_HOLDS, KIN_EXPORT_LEAVES, KinOrgId, KinPersonId } from "@t3tools/contracts";
+import {
+  KIN_SCOPE_COMPANY,
+  kinPrivateScopeId,
+  KIN_EXPORT_HOLDS,
+  KIN_EXPORT_LEAVES,
+  KinOrgId,
+  KinPersonId,
+} from "@t3tools/contracts";
 import * as ConfigProvider from "effect/ConfigProvider";
 import * as Effect from "effect/Effect";
 import * as Layer from "effect/Layer";
@@ -19,8 +26,13 @@ import * as Yauzl from "yauzl";
 
 import * as Option from "effect/Option";
 import * as PayloadSigner from "../../auth/PayloadSigner.ts";
+import { KinIdentity, KinIdentityConfig } from "../chat/KinIdentity.ts";
+import * as MemoryChanges from "../memory/MemoryChanges.ts";
+import * as MemoryConfig from "../memory/MemoryConfig.ts";
+import * as Memory from "../memory/Memory.ts";
+import * as ScopedMarkdownMemory from "../storage/ScopedMarkdownMemory.ts";
+import * as ScopedMemoryStore from "../storage/ScopedMemoryStore.ts";
 import * as Blobs from "../storage/BlobStore.ts";
-import { KIN_SCOPE_COMPANY, kinPrivateScopeId } from "@t3tools/contracts";
 import * as ServerConfig from "../../config.ts";
 import { makeMigratedSqliteLayer } from "../persistence/migratedSqlite.testkit.ts";
 import * as KinEventQueue from "../lead/KinEventQueue.ts";
@@ -30,9 +42,9 @@ import * as KinImport from "./KinImport.ts";
 import * as KinRecords from "./KinRecords.ts";
 
 // Invented companies, people, amounts and secrets only.
-const from = KinOrgId.make("org-from");
+const from = KinOrgId.make("kin-default");
 const into = KinOrgId.make("org-into");
-const owner = KinPersonId.make("owner-from");
+const owner = KinPersonId.make("kin-default-owner");
 const ownerInto = KinPersonId.make("owner-into");
 const coOwner = KinPersonId.make("coowner-from");
 const member = KinPersonId.make("member-from");
@@ -45,6 +57,13 @@ const UNREADABLE = "kin-chat-docs-00000000-0000-4000-8000-000000000003-png";
 
 const layer = KinImport.layer.pipe(
   Layer.provideMerge(KinRecords.layer),
+  Layer.provideMerge(MemoryChanges.layer),
+  Layer.provideMerge(KinIdentity.layer),
+  Layer.provideMerge(KinIdentityConfig.layer),
+  Layer.provideMerge(Memory.layer),
+  Layer.provideMerge(MemoryConfig.layer([{ orgId: from, repoUrl: "local" }])),
+  Layer.provideMerge(ScopedMemoryStore.layer),
+  Layer.provideMerge(ScopedMarkdownMemory.layer),
   Layer.provideMerge(Chat.layer),
   Layer.provideMerge(Hub.layer),
   Layer.provideMerge(Repository.layer),
@@ -61,12 +80,24 @@ const layer = KinImport.layer.pipe(
 const org = (orgId: KinOrgId, name: string, personId: KinPersonId) =>
   Effect.gen(function* () {
     const sql = yield* SqlClient.SqlClient;
-    yield* sql`INSERT INTO kin_orgs VALUES (${orgId}, ${name}, ${at})`;
+    if (orgId === from) {
+      const memory = yield* Memory.Memory;
+      yield* (yield* MemoryChanges.KinMemoryChanges).attachWriter({
+        items: (company) => memory.items(company),
+        undo: () => Effect.die("read only"),
+        retire: () => Effect.die("read only"),
+        restore: () => Effect.die("read only"),
+        relabel: () => Effect.die("read only"),
+        recordDecision: () => Effect.die("read only"),
+      });
+    }
+    yield* sql`INSERT INTO kin_orgs VALUES (${orgId}, ${name}, ${at})
+      ON CONFLICT (org_id) DO UPDATE SET name = excluded.name`;
     yield* sql`INSERT INTO kin_trigger_settings (org_id, time_zone, morning_brief, evening_summary,
         dream, full_rebuild_weekday, owner_check_weekday, owner_check, quiet_hours_json)
       VALUES (${orgId}, 'Asia/Kolkata', '08:00', '18:00', '02:00', 0, 1, '09:00', '[]')`;
     yield* sql`INSERT INTO kin_people (person_id, org_id, handle, display_name, created_at, access)
-      VALUES (${personId}, ${orgId}, ${`h-${personId}`}, 'Owner', ${at}, 'owner')`;
+      VALUES (${personId}, ${orgId}, ${`h-${personId}`}, 'Owner', ${at}, 'owner') ON CONFLICT (person_id) DO NOTHING`;
   });
 
 const header = {
@@ -255,6 +286,9 @@ describe("Download everything", () => {
           SELECT ${company}, ${id}, ${id} || n, n, 'human', ${reader}, ${id}, 'owner', 'text',
             CASE WHEN n=1 THEN ${CANARY} ELSE ${id} || ' line ' || n END, '[]', 'posted', ${at}, ${CANARY} || n FROM seq`;
       }
+      yield* sql`INSERT INTO kin_messages (org_id, chat_id, message_id, seq, author_kind, author_person_id,
+        author_member_id, author_role, kind, body, mentions_json, status, created_at)
+        VALUES (${from}, 'one', 'deleted', 103, 'human', ${coOwner}, 'one', 'owner', 'text', ${CANARY}, '[]', 'deleted', ${at})`;
       const file = {
         type: "image",
         id: ATTACHMENT,
@@ -262,12 +296,14 @@ describe("Download everything", () => {
         mimeType: "image/png",
         sizeBytes: 8,
       };
-      yield* sql`UPDATE kin_messages SET attachments_json = ${JSON.stringify([file])}
+      yield* sql`UPDATE kin_messages SET attachments_json = ${JSON.stringify([file, { ...file, id: GONE, name: CANARY }])}
         WHERE org_id = ${from} AND message_id = 'one2'`;
       yield* sql`INSERT INTO kin_message_attachments VALUES (${ATTACHMENT}, ${from}, 'one', 'one2')`;
+      yield* sql`INSERT INTO kin_message_attachments VALUES (${GONE}, ${from}, 'two', 'two2')`;
       const { attachmentsDir } = yield* ServerConfig.ServerConfig;
       NodeFS.mkdirSync(attachmentsDir, { recursive: true });
       NodeFS.writeFileSync(NodePath.join(attachmentsDir, ATTACHMENT + ".png"), "test png");
+      NodeFS.writeFileSync(NodePath.join(attachmentsDir, GONE + ".png"), CANARY);
       const zip = yield* unzip(
         Buffer.concat(yield* Stream.runCollect(yield* exportZip(from, coOwner))),
       );
@@ -279,6 +315,12 @@ describe("Download everything", () => {
         title: "Our discussion",
         createdAt: at,
       });
+      const transcript = zip.get("chats.txt")!.toString();
+      assert.include(transcript, "Our discussion");
+      assert.include(transcript, `[${at}] Meera: one line 2`);
+      assert.include(transcript, "plan.png");
+      assert.include(transcript, "one line 102");
+      assert.isFalse(zip.has(`chats/${GONE}.png`));
       const messages = lines.slice(1).map((row) => JSON.parse(row).message);
       assert.deepStrictEqual(
         messages.map((row) => row.seq).sort((a, b) => a - b),
@@ -290,6 +332,7 @@ describe("Download everything", () => {
           chatId: "one",
           messageId: "one2",
           body: "one line 2",
+          by: "Meera",
           personId: coOwner,
           createdAt: at,
           attachments: [file],
@@ -318,11 +361,45 @@ describe("Download everything", () => {
         VALUES (${from}, 'MEMORY.md', 'jwt', ${"a".repeat(64)}, ${CANARY}, ${NOW})`;
         const personal = kinPrivateScopeId(owner);
         yield* sql`INSERT INTO kin_scopes (org_id, scope_id, kind, label, ref_id, created_at)
-        VALUES (${from}, ${personal}, 'private', 'Owner', ${owner}, ${NOW})`;
+        VALUES (${from}, ${personal}, 'private', 'Owner', ${owner}, ${NOW}) ON CONFLICT DO NOTHING`;
         yield* sql`INSERT INTO kin_scope_members (org_id, scope_id, person_id, derived_role, granted_at)
-        VALUES (${from}, ${personal}, ${owner}, 'admin', ${NOW})`;
+        VALUES (${from}, ${personal}, ${owner}, 'admin', ${NOW}) ON CONFLICT DO NOTHING`;
+        const claim = (id: string, title: string, body: string, ended = false) => `---
+id: ${id}
+kind: claim
+title: "${title}"
+status: open
+due: null
+recorded_at: "${at}"
+valid_from: "${at}"
+invalid_at: ${ended ? '"1970-01-01T00:00:00.000Z"' : "null"}
+superseded_by: null
+review_by: null
+source: "fixture"
+said_by: "${owner}"
+trust: owner
+links: []
+---
+${body}`;
+        yield* TestClock.setTime(NOW);
         for (const [company, scope, path, content] of [
-          [from, KIN_SCOPE_COMPANY, "MEMORY.md", "# Studio\nPaper first."],
+          [
+            from,
+            KIN_SCOPE_COMPANY,
+            "claims/public.md",
+            claim("public", "Studio", "Paper first. " + "x".repeat(220) + CANARY),
+          ],
+          [
+            from,
+            KIN_SCOPE_COMPANY,
+            "claims/key.md",
+            claim("key", "Secret", "-----BEGIN PRIVATE KEY----- " + CANARY),
+          ],
+          [from, KIN_SCOPE_COMPANY, "claims/ended.md", claim("ended", CANARY, CANARY, true)],
+          [from, KIN_SCOPE_COMPANY, "MEMORY.md", CANARY],
+          [from, KIN_SCOPE_COMPANY, "rules.md", CANARY],
+          [from, personal, "claims/private.md", claim("private", CANARY, "Only for the owner")],
+          [into, KIN_SCOPE_COMPANY, "claims/other.md", claim("other", CANARY, CANARY)],
           [from, personal, "USER.md", "Only for the owner"],
           [into, KIN_SCOPE_COMPANY, "MEMORY.md", CANARY],
           [from, KIN_SCOPE_COMPANY, "RULES.md", "-----BEGIN PRIVATE KEY-----\n" + CANARY],
@@ -341,19 +418,17 @@ describe("Download everything", () => {
             .trimEnd()
             .split("\n")
             .map((row) => JSON.parse(row));
-          assert.strictEqual(rows.length, reader === owner ? 2 : 1);
-          assert.deepInclude(
-            rows.find((row) => row.path === "MEMORY.md"),
-            {
-              scopeId: KIN_SCOPE_COMPANY,
-              content: "# Studio\nPaper first.",
-              updatedAt: "2026-11-12T06:00:00.000Z",
-            },
+          const app = yield* (yield* MemoryChanges.KinMemoryChanges).list(
+            [{ _tag: "person", personId: reader, orgId: from }],
+            { orgId: from },
           );
+          const preview = app.items.find((item) => item.title === "Studio")?.preview;
+          assert.include(preview ?? "", "Paper first.");
+          assert.deepStrictEqual(rows, [{ title: "Studio", preview }]);
           assert.include(zip.get("MISSING.txt")!.toString(), "memory");
           for (const [, body] of zip) {
             assert.notInclude(body.toString(), CANARY);
-            if (reader === coOwner) assert.notInclude(body.toString(), "Only for the owner");
+            assert.notInclude(body.toString(), "Only for the owner");
           }
         }
       }).pipe(Effect.provide(layer)),
@@ -368,10 +443,18 @@ describe("Download everything", () => {
         VALUES (${coOwner}, ${from}, 'co', 'Meera', ${at}, 'co_owner'),
           (${member}, ${from}, 'member', 'Zoya', ${at}, 'member')`;
       yield* sql`UPDATE kin_people SET role_tags_json = '["design"]', skills = 'Print',
-        github_login_pending = ${CANARY}, sees_clients = 1, time_zone = 'Europe/Paris'
+        github_login = ${CANARY}, github_login_pending = ${CANARY}, sees_clients = 1, time_zone = 'Europe/Paris'
         WHERE org_id = ${from} AND person_id = ${member}`;
       yield* sql`INSERT INTO kin_session_bindings (session_id, org_id, person_id, bound_at)
         VALUES (${CANARY}, ${from}, ${member}, ${at})`;
+      yield* sql`INSERT INTO kin_tasks_keys (session_id, org_id, person_id, label, created_at, expires_at)
+        VALUES (${CANARY}, ${from}, ${member}, ${CANARY}, ${NOW}, ${NOW + 1000})`;
+      yield* sql`INSERT INTO auth_pairing_links (id, credential, method, scopes, subject, created_at, expires_at)
+        VALUES ('test-link', ${CANARY}, 'pairing', '[]', ${member}, ${at}, ${at})`;
+      yield* sql`INSERT INTO kin_space_shapes (org_id, space_id, person_id, rev, body_json, set_by, via, set_at)
+        VALUES (${from}, 'private', ${member}, 1, ${JSON.stringify({ title: CANARY })}, ${member}, 'person', ${NOW})`;
+      yield* sql`INSERT INTO kin_chats (chat_id, org_id, kind, title, direct_key, last_seq, created_at)
+        VALUES ('private', ${from}, 'direct', ${CANARY}, ${CANARY}, 0, ${at})`;
       const imports = yield* KinImport.KinImport;
       const seeded = yield* imports.apply(from, owner, books);
       assert.deepStrictEqual(seeded.problems, []);
@@ -459,11 +542,21 @@ describe("Download everything", () => {
         reader,
       });
       for (const refused of [
+        yield* exportLink(as(ownerInto), "other-session", signer, { orgId: from }).pipe(
+          Effect.flip,
+        ),
         yield* exportLink(as(member), "member-session", signer, { orgId: from }).pipe(Effect.flip),
         yield* exportZip(from, member).pipe(Effect.flip),
         yield* exportZip(from, ownerInto).pipe(Effect.flip),
       ])
         assert.strictEqual(refused.reason, "not_allowed");
+      yield* sql`UPDATE kin_people SET removed_at = ${NOW} WHERE person_id = ${coOwner}`;
+      assert.strictEqual(
+        (yield* exportLink(as(coOwner), reader, signer, { orgId: from }).pipe(Effect.flip)).reason,
+        "not_allowed",
+      );
+      assert.strictEqual((yield* exportZip(from, coOwner).pipe(Effect.flip)).reason, "not_allowed");
+      yield* sql`UPDATE kin_people SET removed_at = NULL WHERE person_id = ${coOwner}`;
       // An already-issued link cannot download after a demotion.
       yield* sql`UPDATE kin_people SET access = 'member' WHERE org_id = ${from} AND person_id = ${coOwner}`;
       assert.strictEqual((yield* exportZip(from, coOwner).pipe(Effect.flip)).reason, "not_allowed");
@@ -493,6 +586,7 @@ describe("Download everything", () => {
           "contacts.jsonl",
           "people.jsonl",
           "chats.jsonl",
+          "chats.txt",
           "memory.jsonl",
           "docs/D-1 Brand guide.md",
           `docs/D-1/${ATTACHMENT}.png`,
@@ -516,11 +610,11 @@ describe("Download everything", () => {
         people.map(({ personId, access }) => [personId, access]),
         [
           [coOwner, "co_owner"],
-          [member, "member"],
           [owner, "owner"],
+          [member, "member"],
         ],
       );
-      assert.deepStrictEqual(people[1], {
+      assert.deepStrictEqual(people[2], {
         personId: member,
         handle: "member",
         displayName: "Zoya",
@@ -578,12 +672,11 @@ describe("Download everything", () => {
         "kin_record_comments",
         "kin_client_touches",
         "kin_people",
+        "kin_agents",
         "kin_chats",
         "kin_chat_members",
         "kin_messages",
         "kin_message_attachments",
-        "kin_memory_slots",
-        "kin_scope_members",
       ]);
 
       // Restore is kin import, into a company that has nothing yet.

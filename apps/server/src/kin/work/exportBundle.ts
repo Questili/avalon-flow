@@ -4,7 +4,6 @@ import {
   KIN_EXPORT_HOLDS,
   KIN_EXPORT_LEAVES,
   KIN_EXPORT_ROUTE,
-  KIN_SCOPE_COMPANY,
   KinChatError,
   type KinChatId,
   KinAttachment,
@@ -29,12 +28,11 @@ import { base64UrlDecodeUtf8, base64UrlEncode } from "../../auth/utils.ts";
 import type { PayloadSigner } from "../../auth/PayloadSigner.ts";
 import type { SecretStoreError } from "../../auth/ServerSecretStore.ts";
 import * as ServerConfig from "../../config.ts";
-import { inPersonScopeSql } from "../access/scopeSight.ts";
+import { KinMemoryChanges } from "../memory/MemoryChanges.ts";
 import * as SecretScan from "../memory/secretScan.ts";
-import { BlobStore } from "../storage/BlobStore.ts";
 import { KinChatService } from "../chat/KinChatServiceKey.ts";
 import type { PersonIdentity } from "../chat/KinIdentity.ts";
-import { accessSql, ownerLevel } from "../people/KinAccess.ts";
+import { accessSql, isOwnerLevelSql } from "../people/KinAccess.ts";
 import type {
   ImportClient,
   ImportEntry,
@@ -72,12 +70,11 @@ export const EXPORT_READS = [
   "kin_record_comments",
   "kin_client_touches",
   "kin_people",
+  "kin_agents",
   "kin_chats",
   "kin_chat_members",
   "kin_messages",
   "kin_message_attachments",
-  "kin_memory_slots",
-  "kin_scope_members",
 ] as const;
 
 /** Rows `kin import` takes as entries; the rest are rows of their own or files here. */
@@ -105,13 +102,25 @@ const ownerOnly = new KinChatError({
   message: "Only the owner or a co-owner can download everything.",
 });
 
+const activeOwner = Effect.fn("KinExport.activeOwner")(function* (
+  orgId: KinOrgId,
+  personId: KinPersonId,
+) {
+  const sql = yield* SqlClient.SqlClient;
+  const rows =
+    yield* sql`SELECT 1 FROM kin_people p WHERE p.org_id = ${orgId} AND p.person_id = ${personId}
+    AND p.removed_at IS NULL AND ${sql.literal(isOwnerLevelSql("p"))}`;
+  return rows.length > 0;
+}, workFailure);
+
 /** The owner-level person of `orgId` among the caller's people, or the refusal. */
 export const theOrgOwner = Effect.fn("KinExport.owner")(function* (
   people: ReadonlyArray<PersonIdentity>,
   orgId: KinOrgId,
 ) {
   const person = people.find((one) => one.orgId === orgId);
-  if (person === undefined || !(yield* ownerLevel(orgId, person.personId))) return yield* ownerOnly;
+  if (person === undefined || !(yield* activeOwner(orgId, person.personId)))
+    return yield* ownerOnly;
   return person;
 });
 
@@ -639,14 +648,16 @@ const make = Effect.fn("KinExport.make")(function* (
 
   const chat = yield* KinChatService;
   const viewer = { _tag: "person" as const, personId, orgId };
-  const chats = Stream.paginate("", (after: string) =>
-    sql<{
-      chatId: KinChatId;
-      kind: string;
-      title: string | null;
-      createdAt: string;
-      taskRecordId: string | null;
-    }>`
+  // Read each format in pages rather than buffering a second copy of every conversation.
+  const chats = (plain: boolean) =>
+    Stream.paginate("", (after: string) =>
+      sql<{
+        chatId: KinChatId;
+        kind: string;
+        title: string | null;
+        createdAt: string;
+        taskRecordId: string | null;
+      }>`
       SELECT c.chat_id AS "chatId", c.kind, c.title, c.created_at AS "createdAt",
         c.task_record_id AS "taskRecordId"
       FROM kin_chats c WHERE c.org_id = ${orgId} AND c.chat_id > ${after}
@@ -654,125 +665,139 @@ const make = Effect.fn("KinExport.make")(function* (
           SELECT 1 FROM kin_chat_members m WHERE m.org_id = c.org_id AND m.chat_id = c.chat_id
             AND m.principal_kind = 'person' AND m.person_id = ${personId} AND m.left_at IS NULL))
       ORDER BY c.chat_id LIMIT ${PAGE}`.pipe(
-      Effect.map(
-        (rows) =>
-          [rows, rows.length < PAGE ? Option.none() : Option.some(rows.at(-1)!.chatId)] as const,
+        Effect.map(
+          (rows) =>
+            [rows, rows.length < PAGE ? Option.none() : Option.some(rows.at(-1)!.chatId)] as const,
+        ),
       ),
-    ),
-  ).pipe(
-    Stream.flatMap((room) =>
-      Stream.paginate(Number.MAX_SAFE_INTEGER, (beforeSeq: number) =>
-        Effect.gen(function* () {
-          // History applies membership, join floors and private-card redaction on every page.
-          const result = yield* chat
-            .history(viewer, { chatId: room.chatId, beforeSeq, limit: 100 }, undefined, {
-              allowTaskViewer: true,
-            })
-            .pipe(Effect.result);
-          if (result._tag === "Failure") {
-            if (isChatError(result.failure) && result.failure.reason === "not_found")
-              return [[], Option.none<number>()] as const;
-            return yield* result.failure;
-          }
-          const { messages, hasMore, reactions } = result.success;
-          const rows = beforeSeq === Number.MAX_SAFE_INTEGER ? [line({ chat: room })] : [];
-          const attached = messages.filter((m) => m.status === "posted" && m.attachments?.length);
-          const files =
-            attached.length === 0
-              ? []
-              : yield* sql<{ messageId: string; id: string }>`
+    ).pipe(
+      Stream.flatMap((room) =>
+        Stream.paginate(Number.MAX_SAFE_INTEGER, (beforeSeq: number) =>
+          Effect.gen(function* () {
+            // History applies membership, join floors and private-card redaction on every page.
+            const result = yield* chat
+              .history(viewer, { chatId: room.chatId, beforeSeq, limit: 100 }, undefined, {
+                allowTaskViewer: room.taskRecordId !== null,
+              })
+              .pipe(Effect.result);
+            if (result._tag === "Failure") {
+              if (isChatError(result.failure) && result.failure.reason === "not_found")
+                return [[], Option.none<number>()] as const;
+              return yield* result.failure;
+            }
+            const { messages, hasMore, reactions } = result.success;
+            const rows: Array<string> = [];
+            if (beforeSeq === Number.MAX_SAFE_INTEGER)
+              rows.push(
+                plain
+                  ? `\n# ${room.title || room.kind} (${room.chatId})\n\n`
+                  : line({ chat: room }),
+              );
+            const authors =
+              messages.length === 0
+                ? []
+                : yield* sql<{ messageId: string; name: string | null }>`
+            SELECT m.message_id AS "messageId", COALESCE(p.display_name, a.display_name) AS name
+            FROM kin_messages m
+            LEFT JOIN kin_people p ON p.org_id = m.org_id AND p.person_id = m.author_person_id
+            LEFT JOIN kin_agents a ON a.org_id = m.org_id AND a.agent_id = m.author_agent_id
+            WHERE m.org_id = ${orgId} AND m.chat_id = ${room.chatId}
+              AND m.message_id IN ${sql.in(messages.map((m) => m.messageId))}`;
+            const names = new Map(authors.map((a) => [a.messageId, a.name]));
+            const attached = messages.filter((m) => m.status === "posted" && m.attachments?.length);
+            const files =
+              attached.length === 0
+                ? []
+                : yield* sql<{ messageId: string; id: string }>`
             SELECT message_id AS "messageId", attachment_id AS id FROM kin_message_attachments
             WHERE org_id = ${orgId} AND chat_id = ${room.chatId}
               AND message_id IN ${sql.in(attached.map((m) => m.messageId))}`;
-          for (const message of messages.toReversed()) {
-            if (message.status !== "posted") continue;
-            const { chatId, messageId, seq, kind, body, createdAt, editedAt, author, replyTo } =
-              message;
-            const attachments =
-              message.attachments?.filter((file) =>
-                files.some((f) => f.messageId === messageId && f.id === file.id),
-              ) ?? [];
-            for (const file of attachments) keepFile("chats", file.id);
-            const reacted = reactions?.filter((r) => r.messageId === messageId) ?? [];
-            rows.push(
-              line({
-                message: {
-                  chatId,
-                  messageId,
-                  seq,
-                  kind,
-                  body,
-                  createdAt,
-                  authorKind: author._tag,
-                  ...(author._tag === "human"
-                    ? { personId: author.personId }
-                    : author._tag === "agent"
-                      ? { agentId: author.agentId }
-                      : {}),
-                  ...some("editedAt", editedAt),
-                  ...some("replyTo", replyTo),
-                  ...(attachments.length === 0 ? {} : { attachments }),
-                  ...(reacted.length === 0 ? {} : { reactions: reacted }),
-                },
-              }),
-            );
-          }
-          return [
-            rows,
-            hasMore && messages[0] ? Option.some(messages[0].seq) : Option.none(),
-          ] as const;
-        }),
+            for (const message of messages.toReversed()) {
+              if (message.status !== "posted") continue;
+              const { chatId, messageId, seq, kind, body, createdAt, editedAt, author, replyTo } =
+                message;
+              const by = names.get(messageId) ?? author._tag;
+              const attachments: Array<KinAttachment> = [];
+              for (const file of message.attachments ?? []) {
+                if (!files.some((f) => f.messageId === messageId && f.id === file.id)) continue;
+                if (!(yield* chat.attachmentReadable(viewer, file.id))) continue;
+                attachments.push(file);
+                keepFile("chats", file.id);
+              }
+              if (plain) {
+                rows.push(`[${createdAt}] ${by}: ${body}\n`);
+                for (const file of attachments) rows.push(`  ${file.name} (chats/${file.id})\n`);
+                continue;
+              }
+              const reacted = reactions?.filter((r) => r.messageId === messageId) ?? [];
+              rows.push(
+                line({
+                  message: {
+                    chatId,
+                    messageId,
+                    seq,
+                    kind,
+                    body,
+                    createdAt,
+                    by,
+                    authorKind: author._tag,
+                    ...(author._tag === "human"
+                      ? { personId: author.personId }
+                      : author._tag === "agent"
+                        ? { agentId: author.agentId }
+                        : {}),
+                    ...some("editedAt", editedAt),
+                    ...some("replyTo", replyTo),
+                    ...(attachments.length === 0 ? {} : { attachments }),
+                    ...(reacted.length === 0 ? {} : { reactions: reacted }),
+                  },
+                }),
+              );
+            }
+            return [
+              rows,
+              hasMore && messages[0] ? Option.some(messages[0].seq) : Option.none(),
+            ] as const;
+          }),
+        ),
       ),
-    ),
-  );
+    );
 
   // A file the zip couldn't hold, or holds only part of, is named in MISSING.txt at the end.
   const missing: Array<string> = [];
-  const blobs = yield* BlobStore;
+  const service = yield* KinMemoryChanges;
   const scanner = yield* SecretScan.KinSecretScan.pipe(Effect.provide(SecretScan.layer));
-  const memory = Stream.paginate(
-    { scopeId: "", path: "" },
-    (after: { scopeId: string; path: string }) =>
-      sql<{ scopeId: string; path: string; sha256: string; updatedAt: number }>`
-        SELECT s.scope_id AS "scopeId", s.path, s.sha256, s.updated_at AS "updatedAt"
-        FROM kin_memory_slots s WHERE s.org_id = ${orgId}
-          AND (s.scope_id = ${KIN_SCOPE_COMPANY} OR ${inPersonScopeSql(sql, orgId, personId, sql`s.scope_id`)})
-          AND (s.scope_id, s.path) > (${after.scopeId}, ${after.path})
-        ORDER BY s.scope_id, s.path LIMIT ${PAGE}`.pipe(
-        Effect.map((rows) => {
-          const last = rows.at(-1);
-          return [
-            rows,
-            rows.length < PAGE || last === undefined
-              ? Option.none()
-              : Option.some({ scopeId: last.scopeId, path: last.path }),
-          ] as const;
-        }),
-      ),
-  ).pipe(
-    Stream.mapEffect((slot) =>
-      Effect.gen(function* () {
-        const content = yield* blobs.get(slot.sha256, { verify: true }).pipe(Effect.option);
-        if (Option.isNone(content)) {
-          missing.push("memory  a file could not be read");
-          return "";
-        }
-        const checked = yield* scanner
-          .scan({ orgId, files: [{ path: slot.path, content: content.value }] })
-          .pipe(Effect.option);
-        // A secret can appear in the path as well as the text.
-        if (Option.isNone(checked) || checked.value.length > 0) {
-          missing.push("memory  a file did not pass the secret check");
-          return "";
-        }
-        return line({
-          scopeId: slot.scopeId,
-          path: slot.path,
-          updatedAt: iso(slot.updatedAt),
-          content: new TextDecoder().decode(content.value),
-        });
-      }),
-    ),
+  const memory = Stream.unwrap(
+    Effect.gen(function* () {
+      // list reads the company branch only. Raw slots also contain rules and private notes.
+      const current = yield* service.list([viewer], { orgId }).pipe(Effect.option);
+      if (Option.isNone(current)) {
+        missing.push("memory  the list could not be read");
+        return Stream.empty;
+      }
+      return Stream.fromIterable(current.value.items).pipe(
+        Stream.mapEffect(({ title, preview }) =>
+          Effect.gen(function* () {
+            const checked = yield* scanner
+              .scan({
+                orgId,
+                files: [
+                  {
+                    path: "memory.jsonl",
+                    content: new TextEncoder().encode(`${title}\n${preview}`),
+                  },
+                ],
+              })
+              .pipe(Effect.option);
+            if (Option.isNone(checked) || checked.value.length > 0) {
+              missing.push("memory  an item did not pass the secret check");
+              return "";
+            }
+            return line({ title, preview });
+          }),
+        ),
+      );
+    }),
   );
   const fileEntries = Stream.suspend(() => Stream.fromIterable(files)).pipe(
     Stream.mapEffect((one) =>
@@ -819,8 +844,8 @@ const make = Effect.fn("KinExport.make")(function* (
     KIN_EXPORT_HOLDS,
     "",
     KIN_EXPORT_LEAVES,
-    "chats.jsonl  Chats you can read, each followed by its posted messages, newest first. Attachments are in chats/ by ID.",
-    "memory.jsonl  Current agent memory by scope and path, including standing rules. See MISSING.txt for unreadable files or failed secret checks.",
+    "chats.txt and chats.jsonl  Chats you can read, each followed by its posted messages, newest first. Attachments are in chats/ by ID.",
+    "memory.jsonl  Current company memory titles and previews as shown in the app. Full memory stays on the host.",
     "Excluded: private chats and memory you cannot open, agents, check-ins, connections, social posts, budgets, statements, settings, project membership, assignments, repeats and history.",
     "",
     `${EXPORT_RECORDS_FILE}  Clients, contacts, projects, every list and its entries with their payments, in the format \`kin import\` reads.`,
@@ -829,7 +854,7 @@ const make = Effect.fn("KinExport.make")(function* (
     "docs/      Each doc as it reads now, and the files docs show.",
     "files/     Files kept on entries, such as invoice PDFs and receipts, and on their comments.",
     "comments.jsonl  Each entry's comments, oldest first.",
-    "people.jsonl  Teammates, roles and access switches. Profile pictures are in people/.",
+    "people.jsonl  Teammates, their @handles, roles and access switches. Profile pictures are in people/.",
     "contacts.jsonl  The contact logged with each client: calls, meetings, emails and messages.",
     `${MISSING_FILE}     Only when a file couldn't be included: which ones, and why.`,
     "",
@@ -848,7 +873,12 @@ const make = Effect.fn("KinExport.make")(function* (
       { name: "contacts.jsonl", data: contactRows.pipe(Stream.encodeText) },
       { name: "people.jsonl", data: people.pipe(Stream.encodeText) },
     ]).pipe(
-      Stream.concat(Stream.make({ name: "chats.jsonl", data: chats.pipe(Stream.encodeText) })),
+      Stream.concat(
+        Stream.make(
+          { name: "chats.jsonl", data: chats(false).pipe(Stream.encodeText) },
+          { name: "chats.txt", data: chats(true).pipe(Stream.encodeText) },
+        ),
+      ),
       Stream.concat(Stream.make({ name: "memory.jsonl", data: memory.pipe(Stream.encodeText) })),
       Stream.concat(docEntries),
       // Last: the docs and entries above named the files.
@@ -877,7 +907,7 @@ export const exportZip = Effect.fn("KinExport.zip")(function* (
   orgId: KinOrgId,
   personId: KinPersonId,
 ) {
-  if (!(yield* ownerLevel(orgId, personId))) return yield* ownerOnly;
+  if (!(yield* activeOwner(orgId, personId))) return yield* ownerOnly;
   const sql = yield* SqlClient.SqlClient;
   const [owner] = yield* sql<{ personId: KinPersonId }>`SELECT p.person_id AS "personId"
     FROM kin_people p
