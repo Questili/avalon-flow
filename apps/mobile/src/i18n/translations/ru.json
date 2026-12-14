@@ -9480,7 +9480,6 @@
   "fd8c46477b95644c": "Replies to mail we sent",
   "7735d0f379314109": "Mail that names one of our invoices or quotes",
   "a55cfee327f0a57e": "Mail from a known contact",
-  "b937355fc3666915": "Mail from a sender whose bill was filed before",
   "2a507ebca43260cd": "Automated notices",
   "3f337917c434eb9b": "Automated mail with a file",
   "994146b33c6b245f": "Newsletters and other automated mail",
@@ -17178,5 +17177,7 @@
     ["projects"],
     ", появляются здесь. Пока их нет."
   ],
-  "fbe236c89d9bafd3": ["Деньги, записанные на ", ["projects"], ", появляются здесь. Пока их нет."]
+  "fbe236c89d9bafd3": ["Деньги, записанные на ", ["projects"], ", появляются здесь. Пока их нет."],
+  "236089fd38075728": "Это правило не может выполняться",
+  "c36edd4ab93edc3a": "Измените правило, чтобы выбрать другое условие, или удалите его."
 }

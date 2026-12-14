@@ -3809,7 +3809,6 @@
   "fd8c46477b95644c": "Replies to mail we sent",
   "7735d0f379314109": "Mail that names one of our invoices or quotes",
   "a55cfee327f0a57e": "Mail from a known contact",
-  "b937355fc3666915": "Mail from a sender whose bill was filed before",
   "2a507ebca43260cd": "Automated notices",
   "3f337917c434eb9b": "Automated mail with a file",
   "994146b33c6b245f": "Newsletters and other automated mail",
@@ -24275,5 +24274,7 @@
     ["projects"],
     "에 등록된 돈은 여기에 표시됩니다. 아직 없습니다."
   ],
-  "fbe236c89d9bafd3": [["projects"], "에 등록된 돈은 여기에 표시됩니다. 아직 없습니다."]
+  "fbe236c89d9bafd3": [["projects"], "에 등록된 돈은 여기에 표시됩니다. 아직 없습니다."],
+  "236089fd38075728": "이 규칙은 실행할 수 없습니다",
+  "c36edd4ab93edc3a": "다른 조건을 선택하도록 이 규칙을 편집하거나 삭제하세요."
 }

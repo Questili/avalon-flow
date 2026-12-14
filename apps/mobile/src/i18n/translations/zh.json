@@ -8135,7 +8135,6 @@
   "fd8c46477b95644c": "Replies to mail we sent",
   "7735d0f379314109": "Mail that names one of our invoices or quotes",
   "a55cfee327f0a57e": "Mail from a known contact",
-  "b937355fc3666915": "Mail from a sender whose bill was filed before",
   "2a507ebca43260cd": "Automated notices",
   "3f337917c434eb9b": "Automated mail with a file",
   "994146b33c6b245f": "Newsletters and other automated mail",
@@ -15068,5 +15067,7 @@
     ["projects"],
     "下的款项会显示在这里。目前还没有。"
   ],
-  "fbe236c89d9bafd3": ["记在", ["projects"], "下的款项会显示在这里。目前还没有。"]
+  "fbe236c89d9bafd3": ["记在", ["projects"], "下的款项会显示在这里。目前还没有。"],
+  "236089fd38075728": "此规则无法运行",
+  "c36edd4ab93edc3a": "请编辑此规则以选择其他条件，或将其删除。"
 }

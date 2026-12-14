@@ -237,6 +237,29 @@ describe("kinMailRuleState: the state → sentence table", () => {
       },
     ],
     [
+      {
+        match: { from: [], subjectHas: [], withFile: null, classes: ["known_biller"] },
+      },
+      {
+        label: "This rule can't run",
+        tone: "error",
+        detail: "Edit this rule to choose another condition, or remove it.",
+        needsLead: false,
+      },
+    ],
+    [
+      {
+        state: "removed",
+        match: { from: [], subjectHas: [], withFile: null, classes: ["known_biller"] },
+      },
+      {
+        label: "Removed",
+        tone: "quiet",
+        detail: null,
+        needsLead: false,
+      },
+    ],
+    [
       { setterDemoted: true, setterName: "Meera" },
       {
         label: "Held",

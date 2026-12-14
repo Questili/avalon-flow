@@ -41,6 +41,8 @@ const noLead = new KinChatError({
 });
 
 const matchProblem = {
+  retired_class:
+    "Mail isn't matched by previous bill senders, so a rule can't use that condition. Filter by sender address or domain instead.",
   public_suffix: "Use a company domain, such as junipercold.example, instead of a public suffix.",
   mixed_scripts: "Use a sender domain whose labels do not mix Latin, Cyrillic or Greek letters.",
   invalid_sender: "Use a valid sender address or domain.",
