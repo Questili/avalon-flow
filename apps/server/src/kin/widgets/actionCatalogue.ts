@@ -39,6 +39,7 @@ import { toolAdmitted } from "../lead/SharedTools.ts";
 import { ownerLevel } from "../people/KinAccess.ts";
 import { retell } from "../pulse/KinPulse.ts";
 import { billPaidFactKey } from "../work/statements/debitBill.ts";
+import * as Bills from "../work/bills.ts";
 import * as BillSenders from "../work/billMail/billSenders.ts";
 import { leaverShown, runLeaver } from "../people/leaver.ts";
 import { factCardShown } from "../pulse/factCards.ts";
@@ -116,6 +117,7 @@ import {
   type BillPaidPlan,
   type BillPlan,
   type BillSenderPlan,
+  type DuplicateBillPlan,
   type CardDraw,
   CardPlan,
   type CorrectPlan,
@@ -905,6 +907,43 @@ const billSenderWaits = Effect.fn("KinActionCatalogue.billSenderWaits")(function
   return row?.state === "candidate" ? row : undefined;
 });
 
+const duplicateBillEntry = define({
+  name: "bills.duplicate",
+  kind: "bill_duplicate",
+  protected: true,
+  tapper: "owner_level",
+  sealedBy: "host",
+  input: HostPlan,
+  shown: (plan: DuplicateBillPlan) => Bills.duplicateDecision(plan),
+  prepare: Effect.fn("KinActionCatalogue.prepareDuplicate")(function* (
+    input: typeof HostPlan.Type,
+    ctx: HostCtx,
+  ) {
+    const { plan } = input;
+    if (plan.kind !== "bill_duplicate") return yield* notTheKind();
+    if (!(yield* Bills.duplicateStillWaits(ctx.orgId, plan)))
+      return yield* refuse("Review the bills again.");
+    return { plan, ...Bills.duplicateDecision(plan) };
+  }),
+  check: Effect.fn("KinActionCatalogue.checkDuplicate")(function* (
+    plan: DuplicateBillPlan,
+    ctx: TapCtx,
+  ) {
+    if (!ctx.owner)
+      return yield* notAllowed("Only an owner or co-owner can choose which bills to keep.");
+    if (!(yield* Bills.duplicateStillWaits(ctx.tap.orgId, plan)))
+      return yield* stale("the bills changed since this card was drawn");
+  }),
+  run: Effect.fn("KinActionCatalogue.runDuplicate")(function* (
+    plan: DuplicateBillPlan,
+    ctx: TapCtx,
+  ) {
+    return yield* Bills.answerDuplicate(ctx.tap.orgId, ctx.tap.personId, plan).pipe(
+      Effect.provideService(KinRecords, ctx.records),
+    );
+  }),
+});
+
 const billSenderEntry = define({
   name: "bills.sender",
   kind: "bill_sender",
@@ -1137,6 +1176,7 @@ const suggestionEntry = define({
 
 const KIN_CARD_ENTRIES = [
   billSenderEntry,
+  duplicateBillEntry,
   leaverEntry,
   waitedEntry,
   dueEntry("facts.move_due", "move_due"),
