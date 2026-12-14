@@ -268,12 +268,15 @@ Do not wipe the host until the owner has exported their data (**Download everyth
 
    If the database is missing or unreadable, confirm the hostname instead: `--no-name-check --host "<hostname>" --yes-delete-this-company`.
 
-   The script stops and disables the server and timers, removes the data directory contents (`userdata`, `worktrees`, `workflows`, `caches`, `service.env`), `~/kin-update-backups`, local temp staging (`~/.cache/kin-tmp`), and `~/.config/kin/backup.env`, then prints a receipt (also saved outside the wiped tree, path printed) with no company content or secrets. It uses plain deletion, not secure erase: disk-level erasure is destroying the server and its volumes at the provider.
+   The script stops and disables the server and timers, removes the data directory contents (`userdata`, `worktrees`, `workflows`, `caches`, `service.env`), `~/kin-update-backups`, `~/kin-clear-all-backup`, local temp staging (`~/.cache/kin-tmp` and any `kin`-owned `TMPDIR` under home), and `~/.config/kin/backup.env`, then prints a receipt (also saved in `~kin/`, path printed) with no company content or secrets. It uses plain deletion, not secure erase: disk-level erasure is destroying the server and its volumes at the provider.
 
-4. **Finish the operator checklist** printed in the receipt:
+4. **Copy the receipt off the host** before destroying it: the receipt file lives in `~kin/` and dies with the server. Keep it for the client and your records.
+
+5. **Finish the operator checklist** printed in the receipt, in order:
    - **Destroy the server and volumes:** delete the cloud server, all attached volumes, and every provider snapshot or image. The Android push key file and `KIN_APNS_*` keys belong to the Avalon Flow app, not the client; replace them if anyone else had shell access.
-   - **Delete off-box backups** after the agreed retention: remove the backup destination listed in the receipt, any Litestream bucket path and its access key, and any manual copies made for a move or drill.
-   - **Remove DNS:** delete the DNS A/AAAA records before releasing the IP address (or remove the host from Tailscale), remove the host from your hosts file, and confirm nothing remains in the provider console or `fleet-health.sh`.
+   - **Delete off-box backups** after the agreed retention: remove the backup destination listed in the receipt, any custom `KIN_UPDATE_BACKUPS` folder, any Litestream bucket path and its access key, and any manual copy made for a move or drill.
+   - **Remove DNS:** delete the DNS A/AAAA records before releasing the IP address (or remove the host from Tailscale) and remove the host from your hosts file.
+   - **Confirm nothing is left:** the provider console shows no server, volume, snapshot, or image for the client; the Litestream bucket has nothing under its path; the host is gone from your hosts file and `fleet-health.sh`; no copy of a `kin-<date>` folder is on your own machine.
 
 ## 7. Something is wrong
 

@@ -10,9 +10,12 @@
 # for disk-level erasure. Does not touch off-box backups, DNS, TLS, or third-party accounts.
 # Sourcing this file defines its functions and runs nothing (scripts/kin-wipe-company.test.ts).
 
-KIN_USER="${KIN_USER:-kin}"
-LITESTREAM_ENV="${LITESTREAM_ENV:-/etc/kin-litestream/litestream.env}"
-AGENT_IN_DIR="${AGENT_IN_DIR:-/var/lib/kin-agent/in}"
+# Pin fixed paths and clear derived path variables so exported env vars cannot move targets.
+KIN_USER="kin"
+LITESTREAM_DIR="/etc/kin-litestream"
+LITESTREAM_ENV="/etc/kin-litestream/litestream.env"
+AGENT_IN_DIR="/var/lib/kin-agent/in"
+unset DATA_DIR UPDATE_BACKUPS_DIR KIN_TMP_DIR BACKUP_ENV CLEAR_ALL_BACKUP_DIR RECEIPT_DIR
 TIMERS=(kin-backup.timer kin-temp-clean.timer)
 SERVICES=(kin-backup.service kin-temp-clean.service kin-litestream.service kin-server.service)
 
@@ -50,13 +53,55 @@ is_same_or_under() {
   [ -n "$2" ] && { [ "$1" = "$2" ] || [[ "$1" == "$2/"* ]]; }
 }
 
+refuse_if_symlink() {
+  local p="$1" dest
+  if [ -L "$p" ]; then
+    dest="$(readlink "$p" 2>/dev/null || echo unknown)"
+    die "refusing symlink $p -> $dest; move the data back or remove it by hand before wiping."
+  fi
+}
+
 check_no_symlinks_under() {
-  local cur base="$2" label="$3"
+  local cur base="$2"
   cur="$(strip_slashes "$1")"
   while [ "$cur" != "$base" ] && [ "$cur" != "/" ]; do
-    [ ! -L "$cur" ] || die "$label path ($cur) is a symlink."
+    refuse_if_symlink "$cur"
     cur="$(dirname "$cur")"
   done
+}
+
+check_tree_readable() {
+  local p="$1" bad_dir=""
+  [ -e "$p" ] || return 0
+  refuse_if_symlink "$p"
+  if [ -d "$p" ]; then
+    [ -r "$p" ] && [ -x "$p" ] || die "unreadable directory $p (permission denied); fix permissions before wiping."
+    bad_dir="$(find "$p" -type d \( ! -perm -u+r -o ! -perm -u+x \) -print 2>/dev/null | head -n1 || true)"
+    [ -z "$bad_dir" ] || die "unreadable directory under $p (permission denied); fix permissions before wiping."
+    find "$p" >/dev/null 2>&1 || die "unreadable entry under $p (permission denied); fix permissions before wiping."
+  elif [ ! -r "$p" ]; then
+    die "unreadable file $p (permission denied); fix permissions before wiping."
+  fi
+}
+
+load_mounts() {
+  MOUNTS_LIST=""
+  if command -v findmnt >/dev/null 2>&1; then
+    MOUNTS_LIST="$(findmnt -ln -o TARGET 2>/dev/null)" || die "could not inspect mount points with findmnt."
+  fi
+}
+
+check_no_mounts_under() {
+  local target mp
+  [ -n "${MOUNTS_LIST:-}" ] || return 0
+  target="$(strip_slashes "$1")"
+  while IFS= read -r mp; do
+    [ -n "$mp" ] || continue
+    mp="$(strip_slashes "$mp")"
+    if is_same_or_under "$mp" "$target"; then
+      die "refusing to wipe $target: mount point active at $mp; unmount it first."
+    fi
+  done <<<"$MOUNTS_LIST"
 }
 
 validate_kin_home() {
@@ -64,7 +109,8 @@ validate_kin_home() {
   raw="$(resolve_kin_home)" || die "cannot resolve home directory for $KIN_USER."
   reject_bad_path "$raw" "home directory"
   raw="$(strip_slashes "$raw")"
-  [ ! -L "$raw" ] && [ -d "$raw" ] || die "home directory $raw must be an existing non-symlink directory."
+  refuse_if_symlink "$raw"
+  [ -d "$raw" ] || die "home directory $raw does not exist."
   KIN_HOME_REAL="$(cd -P "$raw" && pwd)" || die "cannot resolve home directory $raw."
   case "$KIN_HOME_REAL" in
     "" | / | /home | /root | /tmp | /var | /etc | /usr) die "refusing unsafe home directory $KIN_HOME_REAL." ;;
@@ -79,7 +125,7 @@ validate_data_dir() {
   if [ "$dir" = "$KIN_HOME_REAL" ] || [ "$dir" = "${HOME:-}" ] || { [ -n "$home_real" ] && [ "$dir" = "$home_real" ]; }; then
     die "refusing home directory as data directory ($dir)."
   fi
-  [ ! -L "$dir" ] || die "data directory $dir is a symlink."
+  refuse_if_symlink "$dir"
   parent="$(dirname "$dir")"
   base="$(basename "$dir")"
   [ ! -L "$parent" ] && [ -d "$parent" ] || die "data directory parent $parent is not a real directory."
@@ -96,12 +142,39 @@ validate_owned_home_path() {
   p="$(strip_slashes "$p")"
   if [ "$p" = "$KIN_HOME_REAL" ] || [ "$p" = "${HOME:-}" ]; then die "refusing home directory as $label ($p)."; fi
   is_same_or_under "$p" "$KIN_HOME_REAL" || die "$label ($p) is outside $KIN_HOME_REAL."
-  check_no_symlinks_under "$p" "$KIN_HOME_REAL" "$label"
+  check_no_symlinks_under "$p" "$KIN_HOME_REAL"
   anc="$(dirname "$p")"
   while [ ! -e "$anc" ] && [ "$anc" != "/" ]; do anc="$(dirname "$anc")"; done
   [ -d "$anc" ] || die "$label ancestor $anc is not a directory."
   anc_real="$(cd -P "$anc" && pwd)" || die "cannot resolve $label ancestor $anc."
   is_same_or_under "$anc_real" "$KIN_HOME_REAL" || die "$label ($p) resolves outside $KIN_HOME_REAL."
+}
+
+is_safe_owned_custom_tmpdir() {
+  local p="$1" anc anc_real cur
+  [ -n "$p" ] || return 1
+  case "$p" in *$'\n'* | *$'\r'*) return 1 ;; esac
+  [[ "$p" = /* ]] || return 1
+  p="$(strip_slashes "$p")"
+  [ "$p" != "/" ] || return 1
+  case "/$p/" in */../* | */./*) return 1 ;; esac
+  [ "$p" != "$KIN_HOME_REAL" ] && [ "$p" != "${HOME:-}" ] || return 1
+  is_same_or_under "$p" "$KIN_HOME_REAL" || return 1
+  # Never delete unowned config/CLI/ssh dirs or receipt dir via service.env TMPDIR.
+  for cur in "$DATA_DIR" "$UPDATE_BACKUPS_DIR" "$CLEAR_ALL_BACKUP_DIR" "$KIN_TMP_DIR" "$RECEIPT_DIR" \
+    "$KIN_HOME_REAL/.config" "$KIN_HOME_REAL/.claude" "$KIN_HOME_REAL/.codex" "$KIN_HOME_REAL/.ssh" "$KIN_HOME_REAL/.local"; do
+    if is_same_or_under "$p" "$cur" || is_same_or_under "$cur" "$p"; then return 1; fi
+  done
+  cur="$p"
+  while [ "$cur" != "$KIN_HOME_REAL" ] && [ "$cur" != "/" ]; do
+    [ ! -L "$cur" ] || return 1
+    cur="$(dirname "$cur")"
+  done
+  [ -d "$p" ] && [ ! -L "$p" ] && [ -O "$p" ] && [ -w "$p" ] || return 1
+  anc="$(cd -P "$p" 2>/dev/null && pwd)" || return 1
+  is_same_or_under "$anc" "$KIN_HOME_REAL" || return 1
+  anc_real="$anc"
+  [ "$anc_real" != "$KIN_HOME_REAL" ]
 }
 
 validate_receipt_dir() {
@@ -111,7 +184,8 @@ validate_receipt_dir() {
   [ ! -L "$dir" ] && [ -d "$dir" ] && [ -w "$dir" ] || die "receipt directory $dir is not a writable non-symlink directory."
   real="$(cd -P "$dir" && pwd)" || die "cannot resolve receipt directory $dir."
   if is_same_or_under "$real" "$DATA_DIR" || is_same_or_under "$real" "$UPDATE_BACKUPS_DIR" ||
-    is_same_or_under "$real" "$KIN_TMP_DIR" || is_same_or_under "$real" "$AGENT_IN_DIR"; then
+    is_same_or_under "$real" "$CLEAR_ALL_BACKUP_DIR" || is_same_or_under "$real" "$KIN_TMP_DIR" ||
+    is_same_or_under "$real" "$AGENT_IN_DIR"; then
     die "receipt directory ($real) must be outside the wiped paths."
   fi
   RECEIPT_DIR="$real"
@@ -123,14 +197,15 @@ safe_remove_under() {
   reject_bad_path "$allowed_base" "removal base"
   target="$(strip_slashes "$target")"
   allowed_base="$(strip_slashes "$allowed_base")"
-  [ -d "$allowed_base" ] && [ ! -L "$allowed_base" ] || die "removal base $allowed_base is not a real directory."
-  base_real="$(cd -P "$allowed_base" && pwd)" || die "cannot resolve removal base $allowed_base."
+  [ ! -L "$target" ] || { say "refusing symlink target $target."; return 1; }
+  [ -d "$allowed_base" ] && [ ! -L "$allowed_base" ] || { say "removal base $allowed_base is not a real directory."; return 1; }
+  base_real="$(cd -P "$allowed_base" && pwd)" || return 1
   [ "$target" != "$base_real" ] && [ "$target" != "$KIN_HOME_REAL" ] && [ "$target" != "${HOME:-}" ] ||
-    die "refusing to remove base directory $target."
+    { say "refusing to remove base directory $target."; return 1; }
   base_name="$(basename "$target")"
-  [ -n "$base_name" ] && [ "$base_name" != "." ] && [ "$base_name" != ".." ] || die "refusing unsafe basename for $target."
-  parent_real="$(cd -P "$(dirname "$target")" && pwd)" || die "cannot resolve parent of $target."
-  is_same_or_under "$parent_real" "$base_real" || die "refusing to remove $target outside $base_real."
+  [ -n "$base_name" ] && [ "$base_name" != "." ] && [ "$base_name" != ".." ] || return 1
+  parent_real="$(cd -P "$(dirname "$target")" && pwd)" || return 1
+  is_same_or_under "$parent_real" "$base_real" || { say "refusing to remove $target outside $base_real."; return 1; }
   target="$parent_real/$base_name"
   if [ -d "$target" ] && [ ! -L "$target" ]; then
     find "$target" -type d ! -perm -u+w -exec chmod u+w -- {} + 2>/dev/null || true
@@ -155,7 +230,18 @@ read_env_value() {
 }
 
 sanitize_dest() {
-  printf '%s' "$1" | tr -d '\000-\037\177' | sed -E 's#([a-zA-Z][a-zA-Z0-9+.-]*://)[^/@]+@#\1<redacted>@#g'
+  local v
+  v="$(printf '%s' "$1" | tr -d '\000-\037\177')"
+  case "$v" in
+    [a-zA-Z]*://*@*)
+      printf '%s' "$v" | sed -E 's#^([a-zA-Z][a-zA-Z0-9+.-]*://).*@#\1<redacted>@#' ;;
+    /*)
+      printf '%s' "$v" ;;
+    *@*:*)
+      printf '%s' "$v" | sed -E 's#^.*@([^@/]+:)#<redacted>@\1#' ;;
+    *)
+      printf '%s' "$v" ;;
+  esac
 }
 
 read_company_name() {
@@ -195,9 +281,9 @@ path_byte_size() {
   elif [ -f "$1" ]; then wc -c <"$1" | tr -d ' '
   elif [ -d "$1" ]; then
     if stat -c '%s' "$1" >/dev/null 2>&1; then
-      find "$1" -type f -exec stat -c '%s' {} + 2>/dev/null | awk '{s+=$1} END {print s+0}'
+      find "$1" -type f -exec stat -c '%s' {} + 2>/dev/null | awk '{s+=$1} END {printf "%.0f\n", s+0}'
     else
-      find "$1" -type f -exec stat -f '%z' {} + 2>/dev/null | awk '{s+=$1} END {print s+0}'
+      find "$1" -type f -exec stat -f '%z' {} + 2>/dev/null | awk '{s+=$1} END {printf "%.0f\n", s+0}'
     fi
   else echo 0; fi
 }
@@ -211,13 +297,27 @@ format_bytes() {
   }'
 }
 
+disable_unit_tracked() {
+  local unit="$1"
+  if systemctl --user disable "$unit" >/dev/null 2>&1; then
+    DISABLED_UNITS+=("$unit")
+  else
+    DISABLE_FAILED_UNITS+=("$unit")
+  fi
+}
+
 stop_unit_checked() {
   local unit="$1" load state pid
   load="$(systemctl --user show -P LoadState "$unit" 2>/dev/null || true)"
   state="$(systemctl --user show -P ActiveState "$unit" 2>/dev/null || true)"
   if [ "$unit" = "kin-server.service" ]; then
+    if [ "$load" = "not-found" ] && [ "$state" = "inactive" ]; then
+      NOT_FOUND_UNITS+=("$unit")
+      return 0
+    fi
     if ! systemctl --user stop "$unit"; then
       [ "$load" = "not-found" ] && [ "$state" = "inactive" ] || die "could not stop $unit."
+      NOT_FOUND_UNITS+=("$unit")
       return 0
     fi
     state="$(systemctl --user show -P ActiveState "$unit")" || die "could not verify $unit state."
@@ -228,8 +328,8 @@ stop_unit_checked() {
       failed) systemctl --user reset-failed "$unit" 2>/dev/null || true ;;
       *) die "$unit is still $state after stop." ;;
     esac
-    systemctl --user disable "$unit" 2>/dev/null || true
     STOPPED_UNITS+=("$unit")
+    disable_unit_tracked "$unit"
     return 0
   fi
   if [ "$unit" = "kin-litestream.service" ]; then
@@ -243,18 +343,22 @@ stop_unit_checked() {
         [ "$state" = "active" ] || [ "$state" = "activating" ] || [ "$state" = "reloading" ] || [ "$state" = "deactivating" ]; then
         die "$unit is still ${state:-active} after stop."
       fi
-      systemctl --user disable "$unit" 2>/dev/null || true
       STOPPED_UNITS+=("$unit")
+      disable_unit_tracked "$unit"
+    else
+      NOT_FOUND_UNITS+=("$unit")
     fi
     return 0
   fi
-  if [ "$load" != "not-found" ] || [ "$state" = "active" ] || [ "$state" = "activating" ] || [ "$state" = "deactivating" ]; then
-    systemctl --user stop "$unit" || die "could not stop $unit."
-    state="$(systemctl --user show -P ActiveState "$unit" 2>/dev/null || true)"
-    case "$state" in active | activating | reloading | deactivating) die "$unit is still $state after stop." ;; esac
-    systemctl --user disable "$unit" 2>/dev/null || true
-    STOPPED_UNITS+=("$unit")
+  if [ "$load" = "not-found" ] && [ "$state" != "active" ] && [ "$state" != "activating" ] && [ "$state" != "deactivating" ]; then
+    NOT_FOUND_UNITS+=("$unit")
+    return 0
   fi
+  systemctl --user stop "$unit" || die "could not stop $unit."
+  state="$(systemctl --user show -P ActiveState "$unit" 2>/dev/null || true)"
+  case "$state" in active | activating | reloading | deactivating) die "$unit is still $state after stop." ;; esac
+  STOPPED_UNITS+=("$unit")
+  disable_unit_tracked "$unit"
 }
 
 wipe_main() {
@@ -280,16 +384,31 @@ wipe_main() {
 
   validate_kin_home
   if [ -z "${DATA_DIR+x}" ]; then DATA_DIR="$KIN_HOME_REAL/.t3"; fi
-  if [ -z "${UPDATE_BACKUPS_DIR+x}" ]; then UPDATE_BACKUPS_DIR="${KIN_UPDATE_BACKUPS:-$KIN_HOME_REAL/kin-update-backups}"; fi
+  if [ -z "${UPDATE_BACKUPS_DIR+x}" ]; then UPDATE_BACKUPS_DIR="$KIN_HOME_REAL/kin-update-backups"; fi
+  if [ -z "${CLEAR_ALL_BACKUP_DIR+x}" ]; then CLEAR_ALL_BACKUP_DIR="$KIN_HOME_REAL/kin-clear-all-backup"; fi
   if [ -z "${KIN_TMP_DIR+x}" ]; then KIN_TMP_DIR="$KIN_HOME_REAL/.cache/kin-tmp"; fi
   if [ -z "${BACKUP_ENV+x}" ]; then BACKUP_ENV="$KIN_HOME_REAL/.config/kin/backup.env"; fi
   if [ -n "$receipt_arg" ]; then RECEIPT_DIR="$receipt_arg"; elif [ -z "${RECEIPT_DIR+x}" ]; then RECEIPT_DIR="$KIN_HOME_REAL"; fi
 
   validate_data_dir "$DATA_DIR"
   validate_owned_home_path "$UPDATE_BACKUPS_DIR" "update backups directory"
+  validate_owned_home_path "$CLEAR_ALL_BACKUP_DIR" "chats clear-all backup"
   validate_owned_home_path "$KIN_TMP_DIR" "temporary staging directory"
   validate_owned_home_path "$BACKUP_ENV" "backup config"
   validate_receipt_dir "$RECEIPT_DIR"
+
+  # Refuse symlinks on data dir children before reading the DB or stopping anything.
+  local entry name
+  if [ -d "$DATA_DIR" ]; then
+    check_tree_readable "$DATA_DIR"
+    while IFS= read -r -d '' entry; do
+      [ -n "$entry" ] || continue
+      refuse_if_symlink "$entry"
+    done < <(find "$DATA_DIR" -mindepth 1 -maxdepth 1 -print0 2>/dev/null | LC_ALL=C sort -z)
+  fi
+  refuse_if_symlink "$DATA_DIR/userdata"
+  refuse_if_symlink "$DATA_DIR/userdata/statev2.sqlite"
+  refuse_if_symlink "$DATA_DIR/service.env"
 
   local this_host
   this_host="$(hostname)"
@@ -313,35 +432,86 @@ wipe_main() {
     die "refusing without --yes-delete-this-company (run with --dry-run first to inspect)."
   fi
 
-  # Read backup destinations BEFORE backup.env is deleted; never read or print credentials.
-  local backup_dest="" ls_bucket="" ls_endpoint="" ls_path="" ls_dest=""
+  # Read backup destinations and custom TMPDIR BEFORE deleting configs; never read credentials.
+  local backup_dest="" ls_bucket="" ls_endpoint="" ls_path="" ls_dest="" litestream_present=0 ls_load=""
+  local service_tmpdir="" custom_tmpdir_wipe="" custom_tmpdir_manual="" agent_in_manual=""
   backup_dest="$(sanitize_dest "$(read_env_value "$BACKUP_ENV" "KIN_BACKUP_DEST")")"
   ls_bucket="$(sanitize_dest "$(read_env_value "$LITESTREAM_ENV" "KIN_LITESTREAM_BUCKET")")"
   ls_endpoint="$(sanitize_dest "$(read_env_value "$LITESTREAM_ENV" "KIN_LITESTREAM_ENDPOINT")")"
   ls_path="$(sanitize_dest "$(read_env_value "$LITESTREAM_ENV" "KIN_LITESTREAM_PATH")")"
-  if [ -n "$ls_bucket" ]; then ls_dest="s3://${ls_bucket}${ls_path:+/$ls_path}${ls_endpoint:+ (endpoint: $ls_endpoint)}"; fi
+  if [ -d "$LITESTREAM_DIR" ] || [ -e "$LITESTREAM_ENV" ] || [ -n "$ls_bucket" ] || [ -n "$ls_endpoint" ] || [ -n "$ls_path" ]; then
+    litestream_present=1
+  else
+    ls_load="$(user_bus; systemctl --user show -P LoadState kin-litestream.service 2>/dev/null || true)"
+    if [ -n "$ls_load" ] && [ "$ls_load" != "not-found" ]; then litestream_present=1; fi
+  fi
+  if [ "$litestream_present" -eq 1 ]; then
+    if [ -n "$ls_bucket" ]; then
+      ls_dest="s3://${ls_bucket}${ls_path:+/$ls_path}${ls_endpoint:+ (endpoint: $ls_endpoint)}"
+    elif [ -n "$ls_endpoint" ] || [ -n "$ls_path" ]; then
+      ls_dest="endpoint=${ls_endpoint:-unknown} path=${ls_path:-unknown} (bucket unreadable — check the replica: it holds full database copies)"
+    else
+      ls_dest="destination unreadable from $LITESTREAM_ENV — check the replica: it holds full database copies"
+    fi
+  fi
 
-  local -a t_paths=() t_bases=() t_labels=() t_modes=() t_files=() t_bytes=() missing=() manual_paths=()
-  local entry name total_files=0 total_bytes=0
+  service_tmpdir="$(read_env_value "$DATA_DIR/service.env" "TMPDIR")"
+  if [ -n "$service_tmpdir" ]; then
+    local clean_tmp
+    clean_tmp="$(strip_slashes "$(printf '%s' "$service_tmpdir" | tr -d '\000-\037\177')")"
+    if [ "$clean_tmp" != "$KIN_TMP_DIR" ] && ! is_same_or_under "$clean_tmp" "$DATA_DIR"; then
+      if is_safe_owned_custom_tmpdir "$clean_tmp"; then
+        custom_tmpdir_wipe="$clean_tmp"
+      else
+        custom_tmpdir_manual="$clean_tmp"
+      fi
+    fi
+  fi
+
+  local -a t_paths=() t_bases=() t_labels=() t_modes=() t_files=() t_bytes=() status_notes=() manual_cli=()
+  local total_files=0 total_bytes=0
 
   record_target() {
-    local p="$1" base="$2" label="$3" mode="${4:-remove}" c b
+    local p="$1" base="$2" label="$3" mode="${4:-remove}" absent_note="${5:-not present}" c b
     if [ "$mode" = "empty-dir" ]; then
-      if [ -d "$p" ] && [ ! -L "$p" ] && [ -O "$p" ] && [ -w "$p" ] && [ -n "$(ls -A "$p" 2>/dev/null)" ]; then
-        c="$(path_file_count "$p")"; b="$(path_byte_size "$p")"
-        t_paths+=("$p"); t_bases+=("$base"); t_labels+=("$label"); t_modes+=("$mode"); t_files+=("$c"); t_bytes+=("$b")
-        total_files=$((total_files + c)); total_bytes=$((total_bytes + b))
-      else
-        missing+=("$p ($label)")
+      refuse_if_symlink "$p"
+      if [ ! -e "$p" ]; then
+        status_notes+=("$p ($label: not present)")
+        return 0
       fi
+      [ -d "$p" ] || die "$p ($label) exists and is not a directory."
+      if [ ! -O "$p" ]; then
+        status_notes+=("$p ($label: exists, not owned by $KIN_USER — skipped)")
+        agent_in_manual="$p (exists, not owned by $KIN_USER)"
+        return 0
+      fi
+      if [ ! -w "$p" ]; then
+        status_notes+=("$p ($label: exists, not writable by $KIN_USER — skipped)")
+        agent_in_manual="$p (exists, not writable by $KIN_USER)"
+        return 0
+      fi
+      check_tree_readable "$p"
+      if [ -z "$(ls -A "$p" 2>/dev/null)" ]; then
+        status_notes+=("$p ($label: already empty)")
+        return 0
+      fi
+      while IFS= read -r -d '' entry; do
+        [ -n "$entry" ] || continue
+        refuse_if_symlink "$entry"
+      done < <(find "$p" -mindepth 1 -maxdepth 1 -print0 2>/dev/null | LC_ALL=C sort -z)
+      c="$(path_file_count "$p")"; b="$(path_byte_size "$p")"
+      t_paths+=("$p"); t_bases+=("$base"); t_labels+=("$label"); t_modes+=("$mode"); t_files+=("$c"); t_bytes+=("$b")
+      total_files=$((total_files + c)); total_bytes=$((total_bytes + b))
       return 0
     fi
-    if [ -e "$p" ] || [ -L "$p" ]; then
+    refuse_if_symlink "$p"
+    if [ -e "$p" ]; then
+      check_tree_readable "$p"
       c="$(path_file_count "$p")"; b="$(path_byte_size "$p")"
       t_paths+=("$p"); t_bases+=("$base"); t_labels+=("$label"); t_modes+=("$mode"); t_files+=("$c"); t_bytes+=("$b")
       total_files=$((total_files + c)); total_bytes=$((total_bytes + b))
     else
-      missing+=("$p ($label)")
+      status_notes+=("$p ($label: $absent_note)")
     fi
   }
 
@@ -350,7 +520,7 @@ wipe_main() {
   record_target "$DATA_DIR/worktrees" "$DATA_DIR" "server worktrees"
   record_target "$DATA_DIR/workflows" "$DATA_DIR" "workflows"
   record_target "$DATA_DIR/caches" "$DATA_DIR" "server caches"
-  if [ -d "$DATA_DIR" ] && [ ! -L "$DATA_DIR" ]; then
+  if [ -d "$DATA_DIR" ]; then
     while IFS= read -r -d '' entry; do
       [ -n "$entry" ] || continue
       name="$(basename "$entry")"
@@ -358,8 +528,13 @@ wipe_main() {
       record_target "$entry" "$DATA_DIR" "other data directory entry"
     done < <(find "$DATA_DIR" -mindepth 1 -maxdepth 1 -print0 2>/dev/null | LC_ALL=C sort -z)
   fi
-  record_target "$UPDATE_BACKUPS_DIR" "$KIN_HOME_REAL" "update backups directory"
+  record_target "$UPDATE_BACKUPS_DIR" "$KIN_HOME_REAL" "update backups directory" "remove" \
+    "default directory absent — check if KIN_UPDATE_BACKUPS was used elsewhere"
+  record_target "$CLEAR_ALL_BACKUP_DIR" "$KIN_HOME_REAL" "chats clear-all backup"
   record_target "$KIN_TMP_DIR" "$KIN_HOME_REAL" "local temporary/staging directory"
+  if [ -n "$custom_tmpdir_wipe" ]; then
+    record_target "$custom_tmpdir_wipe" "$KIN_HOME_REAL" "service.env TMPDIR"
+  fi
   record_target "$BACKUP_ENV" "$KIN_HOME_REAL" "nightly backup config"
   if [ -n "$AGENT_IN_DIR" ]; then
     reject_bad_path "$AGENT_IN_DIR" "agent input directory"
@@ -368,34 +543,72 @@ wipe_main() {
       record_target "$AGENT_IN_DIR" "$AGENT_IN_DIR" "fenced agent staged inputs" "empty-dir"
     fi
   fi
-  for entry in "$KIN_HOME_REAL/.claude" "$KIN_HOME_REAL/.claude.json" "$KIN_HOME_REAL/.codex" "$KIN_HOME_REAL/.config/gh" "$KIN_HOME_REAL/kin-clear-all-backup"; do
-    if [ -e "$entry" ] || [ -L "$entry" ]; then manual_paths+=("$entry"); fi
+
+  # Check mount points across data dir and every target before stopping anything.
+  load_mounts
+  check_no_mounts_under "$DATA_DIR"
+  local idx
+  for ((idx = 0; idx < ${#t_paths[@]}; idx++)); do
+    check_no_mounts_under "${t_paths[$idx]}"
   done
+
+  for entry in "$KIN_HOME_REAL/.claude" "$KIN_HOME_REAL/.claude.json" "$KIN_HOME_REAL/.codex"; do
+    if [ -e "$entry" ] || [ -L "$entry" ]; then
+      manual_cli+=("$entry (provider CLI sign-in state and company conversation transcripts)")
+    fi
+  done
+  if [ -e "$KIN_HOME_REAL/.config/gh" ] || [ -L "$KIN_HOME_REAL/.config/gh" ]; then
+    manual_cli+=("$KIN_HOME_REAL/.config/gh (GitHub CLI sign-in state)")
+  fi
 
   local utc_now stamp
   utc_now="$(date -u +%Y-%m-%dT%H:%M:%SZ)"
   stamp="$(date -u +%Y%m%dT%H%M%SZ)"
 
   render_checklist() {
-    local mp
+    local item
     printf 'Not touched — operator checklist:\n'
     if [ -n "$backup_dest" ]; then
       printf '  - Off-box backups: delete backups at %s after agreed retention, plus any provider volume snapshots or images.\n' "$backup_dest"
     else
       printf '  - Off-box backups: delete the backup volume (no KIN_BACKUP_DEST was set in backup.env) and any provider volume snapshots or images.\n'
     fi
-    if [ -n "$ls_dest" ]; then
+    printf '  - Custom update backups: if KIN_UPDATE_BACKUPS was ever set outside ~/kin-update-backups, delete that directory by hand.\n'
+    if [ -n "$custom_tmpdir_manual" ]; then
+      printf '  - Custom service.env TMPDIR (not wiped automatically): remove %s by hand.\n' "$custom_tmpdir_manual"
+    fi
+    if [ -n "$agent_in_manual" ]; then
+      printf '  - Fenced agent staged inputs (skipped): review and remove %s as root.\n' "$agent_in_manual"
+    fi
+    if [ "$litestream_present" -eq 1 ]; then
       printf '  - Litestream WAL replica: delete %s, revoke its bucket access key, and remove /etc/kin-litestream/ as root.\n' "$ls_dest"
     fi
     printf '  - Cloud server and volumes: destroy the server and every attached volume at the provider (plain deletion on the host is not disk-level erasure).\n'
     printf '  - DNS and network: remove DNS records before releasing the IP address (or remove from Tailscale) and remove this host from your hosts file.\n'
     printf '  - TLS certificates and nginx: not touched (removed when the server is destroyed; remove nginx site and /etc/letsencrypt if reusing the host).\n'
     printf '  - Third-party accounts: confirm the owner signed out/revoked AI providers, revoked tokens that were in service.env, disconnected GitHub/deleted the GitHub App, and removed Google/Microsoft mail access.\n'
-    if [ "${#manual_paths[@]}" -gt 0 ]; then
-      printf '  - Unowned local sign-in/backup paths (not deleted automatically; review or remove manually if reusing host):\n'
-      for mp in "${manual_paths[@]}"; do printf '      * %s\n' "$mp"; done
+    if [ "${#manual_cli[@]}" -gt 0 ]; then
+      printf '  - Unowned local CLI folders (hold provider sign-ins and company conversation transcripts; not deleted automatically — remove manually if reusing host):\n'
+      for item in "${manual_cli[@]}"; do printf '      * %s\n' "$item"; done
     fi
-    printf '  - Other host state: OS keyring entries (if any), /var/lib/kin-agent/work (owned by kin-agent), and Avalon Flow app push keys if anyone else had shell access.\n'
+    printf '  - Other host traces: kin-owned entries in /tmp, systemd journals (the service user'\''s journal and the system journal for kin-agent@* units), nginx logs if the public address was set up, the service user'\''s shell history, OS keyring entries, /var/lib/kin-agent/work, Avalon Flow app push keys (replace if anyone else had shell access), and other tools'\'' folders under ~/.config, ~/.local/share, and ~/.ssh (destroying the server and its volumes removes all of them).\n'
+  }
+
+  render_unit_status() {
+    if [ "${#STOPPED_UNITS[@]}" -gt 0 ]; then
+      printf 'Units stopped: %s\n' "${STOPPED_UNITS[*]}"
+    else
+      printf 'Units stopped: (none loaded)\n'
+    fi
+    if [ "${#DISABLED_UNITS[@]}" -gt 0 ]; then
+      printf 'Units disabled: %s\n' "${DISABLED_UNITS[*]}"
+    fi
+    if [ "${#DISABLE_FAILED_UNITS[@]}" -gt 0 ]; then
+      printf 'Units stopped but NOT disabled (disable failed — disable manually): %s\n' "${DISABLE_FAILED_UNITS[*]}"
+    fi
+    if [ "${#NOT_FOUND_UNITS[@]}" -gt 0 ]; then
+      printf 'Units not installed (not-found): %s\n' "${NOT_FOUND_UNITS[*]}"
+    fi
   }
 
   render_items() {
@@ -409,9 +622,9 @@ wipe_main() {
       printf '  - (none)\n'
     fi
     printf 'Total: %s file(s), %s bytes (%s)\n' "$total_files" "$total_bytes" "$(format_bytes "$total_bytes")"
-    if [ "${#missing[@]}" -gt 0 ]; then
-      printf 'Not present:\n'
-      for item in "${missing[@]}"; do printf '  - %s\n' "$item"; done
+    if [ "${#status_notes[@]}" -gt 0 ]; then
+      printf 'Skipped / not present:\n'
+      for item in "${status_notes[@]}"; do printf '  - %s\n' "$item"; done
     fi
   }
 
@@ -427,28 +640,96 @@ wipe_main() {
 
   user_bus
   STOPPED_UNITS=()
-  local unit i child
+  DISABLED_UNITS=()
+  DISABLE_FAILED_UNITS=()
+  NOT_FOUND_UNITS=()
+  local unit
   for unit in "${TIMERS[@]}" "${SERVICES[@]}"; do stop_unit_checked "$unit"; done
-  for ((i = 0; i < ${#t_paths[@]}; i++)); do
-    if [ "${t_modes[$i]}" = "empty-dir" ]; then
+
+  local -a done_paths=() done_labels=() done_files=() done_bytes=()
+  local done_total_files=0 done_total_bytes=0 wipe_phase="deleting" wipe_idx=0 incomplete_handled=0
+
+  write_incomplete_receipt() {
+    local reason="$1" code="${2:-1}" j receipt_body receipt_file rerun_cmd
+    if [ "$incomplete_handled" -eq 1 ]; then exit "$code"; fi
+    incomplete_handled=1
+    trap - ERR INT TERM
+    rerun_cmd="wipe-company.sh --no-name-check --host \"$this_host\" --yes-delete-this-company"
+    say "WIPE INCOMPLETE ($reason)."
+    say "State: units stopped=${#STOPPED_UNITS[@]}, targets removed=${#done_paths[@]}/${#t_paths[@]}."
+    say "Re-run after resolving the issue: $rerun_cmd"
+    receipt_body="$({
+      printf 'Avalon Flow company wipe receipt — INCOMPLETE\nStatus: INCOMPLETE (%s)\nHost: %s\nTime (UTC): %s\n' "$reason" "$this_host" "$utc_now"
+      printf 'Deletion method: plain deletion (not secure erase; destroy the server and volumes at the provider for disk-level erasure)\n'
+      render_unit_status
+      printf 'Removed before failure:\n'
+      if [ "${#done_paths[@]}" -gt 0 ]; then
+        for ((j = 0; j < ${#done_paths[@]}; j++)); do
+          printf '  - %s (%s): %s file(s), %s bytes (%s)\n' "${done_paths[$j]}" "${done_labels[$j]}" "${done_files[$j]}" "${done_bytes[$j]}" "$(format_bytes "${done_bytes[$j]}")"
+        done
+      else
+        printf '  - (none)\n'
+      fi
+      printf 'Total removed so far: %s file(s), %s bytes (%s)\n' "$done_total_files" "$done_total_bytes" "$(format_bytes "$done_total_bytes")"
+      if [ "$wipe_idx" -lt "${#t_paths[@]}" ]; then
+        printf 'Not yet removed / failed:\n'
+        for ((j = wipe_idx; j < ${#t_paths[@]}; j++)); do
+          printf '  - %s (%s)\n' "${t_paths[$j]}" "${t_labels[$j]}"
+        done
+      fi
+      printf 'Re-run command: %s\n' "$rerun_cmd"
+      render_checklist
+    })"
+    if receipt_file="$(umask 077 && mktemp "$RECEIPT_DIR/kin-wipe-receipt-${stamp}.XXXXXX" 2>/dev/null)" &&
+      (umask 077 && printf '%s\n' "$receipt_body" >"$receipt_file"); then
+      printf '%s\nReceipt written to: %s\n' "$receipt_body" "$receipt_file"
+    else
+      printf '%s\n' "$receipt_body"
+      say "warning: could not write incomplete receipt file in $RECEIPT_DIR."
+    fi
+    exit "$code"
+  }
+
+  set -E
+  trap 'write_incomplete_receipt "interrupted by SIGINT during $wipe_phase" 130' INT
+  trap 'write_incomplete_receipt "terminated by SIGTERM during $wipe_phase" 143' TERM
+  trap 'write_incomplete_receipt "command failed during $wipe_phase" 1' ERR
+
+  local child
+  for ((wipe_idx = 0; wipe_idx < ${#t_paths[@]}; wipe_idx++)); do
+    if [ "${t_modes[$wipe_idx]}" = "empty-dir" ]; then
       while IFS= read -r -d '' child; do
         [ -n "$child" ] || continue
-        safe_remove_under "$child" "${t_bases[$i]}"
-      done < <(find "${t_paths[$i]}" -mindepth 1 -maxdepth 1 -print0 2>/dev/null | LC_ALL=C sort -z)
+        safe_remove_under "$child" "${t_bases[$wipe_idx]}" ||
+          write_incomplete_receipt "failed removing $child" 1
+      done < <(find "${t_paths[$wipe_idx]}" -mindepth 1 -maxdepth 1 -print0 2>/dev/null | LC_ALL=C sort -z)
     else
-      safe_remove_under "${t_paths[$i]}" "${t_bases[$i]}"
+      safe_remove_under "${t_paths[$wipe_idx]}" "${t_bases[$wipe_idx]}" ||
+        write_incomplete_receipt "failed removing ${t_paths[$wipe_idx]}" 1
     fi
+    done_paths+=("${t_paths[$wipe_idx]}")
+    done_labels+=("${t_labels[$wipe_idx]}")
+    done_files+=("${t_files[$wipe_idx]}")
+    done_bytes+=("${t_bytes[$wipe_idx]}")
+    done_total_files=$((done_total_files + t_files[wipe_idx]))
+    done_total_bytes=$((done_total_bytes + t_bytes[wipe_idx]))
   done
 
+  wipe_phase="verifying"
+  if [ -d "$DATA_DIR" ] && [ ! -L "$DATA_DIR" ]; then
+    local leftover=""
+    leftover="$(find "$DATA_DIR" -mindepth 1 -maxdepth 1 -exec basename {} \; 2>/dev/null | LC_ALL=C sort | tr '\n' ' ' | sed 's/ $//')"
+    if [ -n "$leftover" ]; then
+      write_incomplete_receipt "data directory $DATA_DIR is not empty after deletion (found: $leftover)" 1
+    fi
+  fi
+
+  trap - ERR INT TERM
   local receipt_body receipt_file
   receipt_body="$({
     printf 'Avalon Flow company wipe receipt\nHost: %s\nTime (UTC): %s\n' "$this_host" "$utc_now"
     printf 'Deletion method: plain deletion (not secure erase; destroy the server and volumes at the provider for disk-level erasure)\n'
-    if [ "${#STOPPED_UNITS[@]}" -gt 0 ]; then
-      printf 'Units stopped and disabled: %s\n' "${STOPPED_UNITS[*]}"
-    else
-      printf 'Units stopped and disabled: (none loaded)\n'
-    fi
+    render_unit_status
     render_items "Removed:"
     render_checklist
   })"

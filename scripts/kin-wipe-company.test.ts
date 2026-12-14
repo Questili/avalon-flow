@@ -118,6 +118,7 @@ systemctl() {
 }
 
 source "$SCRIPT" || exit 98
+LITESTREAM_DIR="$(dirname "$LITESTREAM_ENV_STUB")"
 LITESTREAM_ENV="$LITESTREAM_ENV_STUB"
 AGENT_IN_DIR="$AGENT_IN_STUB"
 RECEIPT_DIR="$RECEIPT_OUT"
@@ -427,5 +428,286 @@ printf 'KIN_BACKUP_DEST="s3://backup-user:INVENTED-inline-pass-000@bucket.exampl
     const source = NodeFS.readFileSync(SCRIPT, "utf8");
     expect(source).not.toMatch(/(^|[;&|]\s*)set\s+-[a-zA-Z]*x/);
     expect(source).not.toMatch(/\b(pkill|pgrep|killall)\b/);
+  });
+
+  it("refuses when any target or direct child of data dir is a symlink (Item 1)", () => {
+    const { stdout, said } = onFakeHost(`
+mkdir -p "$ROOT/big-disk/userdata"
+cp -a "$KIN_HOME_STUB/.t3/userdata/." "$ROOT/big-disk/userdata/"
+rm -rf "$KIN_HOME_STUB/.t3/userdata"
+ln -s "$ROOT/big-disk/userdata" "$KIN_HOME_STUB/.t3/userdata"
+(wipe_main --dry-run --company "Acme Studio"); echo "dry-status $?"
+(wipe_main --company "Acme Studio" --yes-delete-this-company); echo "live-status $?"
+echo "stop-calls $(grep -c ' stop ' "$CALLS_LOG" || true)"
+test -L "$KIN_HOME_STUB/.t3/userdata" && echo "link-kept"
+test -f "$ROOT/big-disk/userdata/statev2.sqlite" && echo "target-kept"
+`);
+    expect(stdout, said).toContain("dry-status 1");
+    expect(stdout).toContain("live-status 1");
+    expect(stdout).toContain("stop-calls 0");
+    expect(stdout).toContain("link-kept");
+    expect(stdout).toContain("target-kept");
+    expect(said).toContain("userdata");
+    expect(said).toContain("big-disk/userdata");
+    expect(said.toLowerCase()).toMatch(/move.*back|by hand/);
+  });
+
+  it("refuses when findmnt reports a mount at or under any target (Item 2)", () => {
+    const { stdout, said } = onFakeHost(`
+mkdir -p "$KIN_HOME_STUB/.t3/worktrees/bind-src"
+findmnt() {
+  printf '/\n/home\n%s\n' "$KIN_HOME_STUB/.t3/worktrees/bind-src"
+}
+(wipe_main --dry-run --company "Acme Studio"); echo "dry-status $?"
+(wipe_main --company "Acme Studio" --yes-delete-this-company); echo "live-status $?"
+echo "stop-calls $(grep -c ' stop ' "$CALLS_LOG" || true)"
+test -d "$KIN_HOME_STUB/.t3/worktrees/bind-src" && echo "mount-untouched"
+`);
+    expect(stdout, said).toContain("dry-status 1");
+    expect(stdout).toContain("live-status 1");
+    expect(stdout).toContain("stop-calls 0");
+    expect(stdout).toContain("mount-untouched");
+    expect(said).toContain("bind-src");
+    expect(said.toLowerCase()).toContain("mount");
+  });
+
+  it("ignores exported target overrides and handles not-found units via the real command entry point (Items 3, 7)", () => {
+    const { stdout, said } = onFakeHost(String.raw`
+mkdir -p "$ROOT/cli-bin" "$KIN_HOME_STUB/kin-clear-all-backup"
+printf 'clear-all-copy\n' >"$KIN_HOME_STUB/kin-clear-all-backup/statev2.sqlite"
+cat >"$ROOT/cli-bin/id" <<'SH'
+#!/bin/sh
+case "$1" in
+  -un) echo kin ;;
+  -u) echo 1001 ;;
+  *) /usr/bin/id "$@" ;;
+esac
+SH
+cat >"$ROOT/cli-bin/getent" <<SH
+#!/bin/sh
+if [ "\$1" = passwd ] && [ "\$2" = kin ]; then
+  echo "kin:x:1001:1001::$KIN_HOME_STUB:/bin/bash"
+  exit 0
+fi
+exit 2
+SH
+cat >"$ROOT/cli-bin/hostname" <<'SH'
+#!/bin/sh
+echo h01-cli
+SH
+cat >"$ROOT/cli-bin/findmnt" <<'SH'
+#!/bin/sh
+printf '/\n/home\n'
+SH
+cat >"$ROOT/cli-bin/systemctl" <<SH
+#!/bin/sh
+echo "systemctl \$*" >>"$ROOT/cli-calls"
+case "\$*" in
+  *"show -P LoadState kin-litestream.service"* | *"show -P LoadState kin-temp-clean.timer"*) echo not-found ;;
+  *"show -P LoadState"*) echo loaded ;;
+  *"show -P ActiveState kin-server.service"*)
+    if [ -f "$ROOT/srv-stopped" ]; then echo inactive; else echo active; fi ;;
+  *"show -P MainPID kin-server.service"*)
+    if [ -f "$ROOT/srv-stopped" ]; then echo 0; else echo 777; fi ;;
+  *"show -P ActiveState"*) echo inactive ;;
+  *"is-active --quiet kin-litestream.service"* | *"is-enabled --quiet kin-litestream.service"* | *"cat kin-litestream.service"*) exit 1 ;;
+  *"stop kin-server.service"*) touch "$ROOT/srv-stopped"; exit 0 ;;
+  *"stop "* | *"disable "* | *"reset-failed "*) exit 0 ;;
+esac
+SH
+chmod +x "$ROOT/cli-bin/"*
+
+# Export hostile overrides that must be ignored when invoked as a command.
+run_cli() {
+  PATH="$ROOT/cli-bin:$PATH" \
+  KIN_USER=alice \
+  AGENT_IN_DIR="$KIN_HOME_STUB/.config" \
+  KIN_UPDATE_BACKUPS="$KIN_HOME_STUB/.claude" \
+  DATA_DIR="$SIBLING_DIR" \
+  UPDATE_BACKUPS_DIR="$SIBLING_DIR" \
+  KIN_TMP_DIR="$SIBLING_DIR" \
+  BACKUP_ENV="$SIBLING_DIR/keep.txt" \
+  CLEAR_ALL_BACKUP_DIR="$SIBLING_DIR" \
+  RECEIPT_DIR="$SIBLING_DIR" \
+  bash "$SCRIPT" "$@"
+}
+
+run_cli --company "Wrong Corp" --yes-delete-this-company; echo "refuse-status $?"
+test -f "$KIN_HOME_STUB/.t3/service.env" && echo "refuse-intact"
+run_cli --company "Acme Studio" --yes-delete-this-company; echo "wipe-status $?"
+test -f "$SIBLING_DIR/keep.txt" && echo "sibling-safe"
+test -f "$KIN_HOME_STUB/.claude/.credentials.json" && echo "claude-safe"
+test -f "$KIN_HOME_STUB/.config/gh/hosts.yml" && echo "gh-safe"
+test ! -e "$KIN_HOME_STUB/.t3/userdata" && echo "userdata-wiped"
+test ! -e "$KIN_HOME_STUB/kin-clear-all-backup" && echo "clear-all-wiped"
+ls -1 "$KIN_HOME_STUB"/kin-wipe-receipt-* >/dev/null 2>&1 && echo "receipt-in-home"
+test ! -e "$SIBLING_DIR"/kin-wipe-receipt-* && echo "no-receipt-in-sibling"
+grep -c 'stop kin-litestream.service' "$ROOT/cli-calls" || true
+`);
+    expect(stdout, said).toContain("refuse-status 1");
+    expect(stdout).toContain("refuse-intact");
+    expect(stdout).toContain("wipe-status 0");
+    expect(stdout).toContain("sibling-safe");
+    expect(stdout).toContain("claude-safe");
+    expect(stdout).toContain("gh-safe");
+    expect(stdout).toContain("userdata-wiped");
+    expect(stdout).toContain("clear-all-wiped");
+    expect(stdout).toContain("receipt-in-home");
+    expect(stdout).toContain("no-receipt-in-sibling");
+    expect(stdout).toContain("Host: h01-cli");
+  });
+
+  it("handles custom service.env TMPDIR, custom update-backup note, unreadable Litestream config, kin-clear-all-backup, honest CLI labels, and remaining host traces (Item 4)", () => {
+    const ownedTmp = onFakeHost(`
+mkdir -p "$KIN_HOME_STUB/custom-kin-tmp" "$KIN_HOME_STUB/kin-clear-all-backup"
+printf 'custom-tmp-data\n' >"$KIN_HOME_STUB/custom-kin-tmp/export.zip"
+printf 'clear-all-data\n' >"$KIN_HOME_STUB/kin-clear-all-backup/statev2.sqlite"
+printf 'TMPDIR=%s\n' "$KIN_HOME_STUB/custom-kin-tmp" >>"$KIN_HOME_STUB/.t3/service.env"
+rm -rf "$KIN_HOME_STUB/kin-update-backups"
+chmod 000 "$LITESTREAM_ENV_STUB"
+(wipe_main --company "Acme Studio" --yes-delete-this-company); status=$?
+chmod 600 "$LITESTREAM_ENV_STUB"
+echo "status $status"
+test ! -e "$KIN_HOME_STUB/custom-kin-tmp" && echo "owned-tmp-wiped"
+test ! -e "$KIN_HOME_STUB/kin-clear-all-backup" && echo "clear-all-wiped"
+`);
+    expect(ownedTmp.stdout, ownedTmp.said).toContain("status 0");
+    expect(ownedTmp.stdout).toContain("owned-tmp-wiped");
+    expect(ownedTmp.stdout).toContain("clear-all-wiped");
+    expect(ownedTmp.stdout).toContain("KIN_UPDATE_BACKUPS");
+    expect(ownedTmp.stdout).toContain("check the replica: it holds full database copies");
+    expect(ownedTmp.stdout.toLowerCase()).toContain("transcript");
+    expect(ownedTmp.stdout).toContain("/tmp");
+    expect(ownedTmp.stdout.toLowerCase()).toContain("journal");
+    expect(ownedTmp.stdout.toLowerCase()).toContain("nginx");
+    expect(ownedTmp.stdout.toLowerCase()).toContain("shell history");
+    expect(ownedTmp.stdout).toContain("~/.local/share");
+    expect(ownedTmp.stdout).toContain("~/.ssh");
+
+    const externalTmp = onFakeHost(`
+mkdir -p "$ROOT/srv-kin-tmp"
+printf 'outside-tmp\n' >"$ROOT/srv-kin-tmp/file.tmp"
+printf 'TMPDIR=%s\n' "$ROOT/srv-kin-tmp" >>"$KIN_HOME_STUB/.t3/service.env"
+rm -rf "$LITESTREAM_DIR"
+(wipe_main --company "Acme Studio" --yes-delete-this-company); echo "status $?"
+test -f "$ROOT/srv-kin-tmp/file.tmp" && echo "outside-tmp-kept"
+`);
+    expect(externalTmp.stdout, externalTmp.said).toContain("status 0");
+    expect(externalTmp.stdout).toContain("outside-tmp-kept");
+    expect(externalTmp.stdout).toContain("srv-kin-tmp");
+    expect(externalTmp.stdout).toContain("check the replica: it holds full database copies");
+  });
+
+  it("handles partial failure receipt, unreadable dir, post-delete data-dir check, disable failures, agent-in states, and >2 GiB sums (Item 5)", () => {
+    // 5a: Partial failure writes INCOMPLETE receipt with exact re-run command.
+    const partial = onFakeHost(`
+rm() {
+  for arg in "$@"; do
+    case "$arg" in
+      *kin-update-backups*) return 1 ;;
+    esac
+  done
+  command rm "$@"
+}
+(wipe_main --company "Acme Studio" --yes-delete-this-company); echo "status $?"
+echo "===RECEIPT==="
+cat "$RECEIPT_OUT"/kin-wipe-receipt-*
+`);
+    expect(partial.stdout, partial.said).toContain("status 1");
+    expect(partial.said).toContain("INCOMPLETE");
+    expect(partial.said).toContain('--no-name-check --host "h01-acme" --yes-delete-this-company');
+    expect(partial.stdout).toContain("INCOMPLETE");
+    expect(partial.stdout).toContain('--no-name-check --host "h01-acme" --yes-delete-this-company');
+    expect(partial.stdout).toContain("/.t3/userdata");
+
+    // 5b: Unreadable directory under tree refuses plainly (even in --dry-run).
+    const unreadable = onFakeHost(`
+mkdir -p "$KIN_HOME_STUB/.t3/worktrees/locked-dir"
+printf 'locked\n' >"$KIN_HOME_STUB/.t3/worktrees/locked-dir/file.txt"
+chmod 000 "$KIN_HOME_STUB/.t3/worktrees/locked-dir"
+(wipe_main --dry-run --company "Acme Studio"); status=$?
+chmod 700 "$KIN_HOME_STUB/.t3/worktrees/locked-dir"
+echo "status $status"
+`);
+    expect(unreadable.stdout, unreadable.said).toContain("status 1");
+    expect(unreadable.said.toLowerCase()).toMatch(/unreadable|permission/);
+
+    // 5c: File written into data dir after/during delete fails instead of reporting done.
+    const leftover = onFakeHost(`
+rm() {
+  command rm "$@"
+  for arg in "$@"; do
+    case "$arg" in
+      */.t3/caches) printf 'late-write\n' >"$KIN_HOME_STUB/.t3/late-file.txt" ;;
+    esac
+  done
+}
+(wipe_main --company "Acme Studio" --yes-delete-this-company); echo "status $?"
+`);
+    expect(leftover.stdout, leftover.said).toContain("status 1");
+    expect(leftover.said).toContain("late-file.txt");
+    expect(leftover.stdout).toContain("INCOMPLETE");
+
+    // 5d & 5e: Disable failure tracked separately; empty/unwritable agent-in reported accurately.
+    const honest = onFakeHost(`
+orig_systemctl="$(declare -f systemctl)"
+eval "\${orig_systemctl/systemctl ()/systemctl_base ()}"
+systemctl() {
+  if [ "$*" = "--user disable kin-backup.timer" ]; then return 1; fi
+  systemctl_base "$@"
+}
+rm -rf "$AGENT_IN_STUB/thread-1"
+(wipe_main --company "Acme Studio" --yes-delete-this-company); echo "status $?"
+`);
+    expect(honest.stdout, honest.said).toContain("status 0");
+    expect(honest.stdout).toMatch(
+      /NOT disabled.*kin-backup\.timer|disable failed.*kin-backup\.timer/i,
+    );
+    expect(honest.stdout).toContain("already empty");
+
+    const unwritableAgentIn = onFakeHost(`
+chmod 500 "$AGENT_IN_STUB"
+(wipe_main --dry-run --company "Acme Studio"); status=$?
+chmod 700 "$AGENT_IN_STUB"
+echo "status $status"
+`);
+    expect(unwritableAgentIn.stdout, unwritableAgentIn.said).toContain("status 0");
+    expect(unwritableAgentIn.stdout.toLowerCase()).toContain("not writable");
+
+    // 5f: >2 GiB sum prints exact integer (no scientific notation) and works in bash arithmetic.
+    const bigSum = onFakeHost(String.raw`
+mkdir -p "$ROOT/big-bin"
+printf '#!/bin/sh\necho 2500000000\n' >"$ROOT/big-bin/stat"
+chmod +x "$ROOT/big-bin/stat"
+bytes="$(PATH="$ROOT/big-bin:$PATH" path_byte_size "$KIN_HOME_STUB/.t3/worktrees")"
+echo "bytes $bytes"
+echo "added $((bytes + 1))"
+`);
+    expect(bigSum.stdout, bigSum.said).toContain("bytes 2500000000");
+    expect(bigSum.stdout).toContain("added 2500000001");
+  });
+
+  it("redacts passwords containing @ or / in URLs and scp-style destinations (Item 6)", () => {
+    const { stdout, said } = onFakeHost(`
+for raw in \
+  's3://user:INVENTED-p@ss@bucket.example/acme' \
+  's3://user:INVENTED-p/w@bucket.example/acme' \
+  'user:INVENTED-scp-pw@backup.example:/srv/acme' \
+  'user:INVENTED-scp-p@w/1@backup.example:/srv/acme' \
+  '/mnt/backup/acme'; do
+  printf '%s\n' "$(sanitize_dest "$raw")"
+done
+`);
+    expect(stdout, said).toBe(
+      [
+        "s3://<redacted>@bucket.example/acme",
+        "s3://<redacted>@bucket.example/acme",
+        "<redacted>@backup.example:/srv/acme",
+        "<redacted>@backup.example:/srv/acme",
+        "/mnt/backup/acme",
+        "",
+      ].join("\n"),
+    );
+    expect(`${stdout}\n${said}`).not.toContain("INVENTED");
   });
 });
