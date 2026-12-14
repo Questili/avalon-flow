@@ -630,6 +630,22 @@ export const KIN_PLACES = [
     "form": true
   },
   {
+    "id": "ai-accounts",
+    "name": "Sign the AI accounts agents run on in or out",
+    "web": [
+      "settings/providers"
+    ],
+    "phone": [],
+    "roles": {
+      "owner": "web",
+      "co_owner": "none",
+      "lead": "none",
+      "member": "none"
+    },
+    "note": "Lists only the providers agents may run on (Codex once agents on other providers are on), each with T3's own account row. The first agent's form links here when nothing is signed in; on the phone the same link opens Providers.",
+    "form": false
+  },
+  {
     "id": "memory",
     "name": "What Avalon Flow remembers",
     "web": [

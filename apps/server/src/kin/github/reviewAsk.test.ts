@@ -88,7 +88,7 @@ import { KinGitHubApp, make as makeApp } from "./KinGitHubApp.ts";
 import { appHost, fakeHttp, installApp } from "./KinGitHubApp.testkit.ts";
 import { isWatchedRepo, setRepo, setTriage } from "./githubWatchStore.ts";
 import { ownerFlagKey, triagedKey } from "./boundIssue.ts";
-import { SHARED_REFUSAL } from "../lead/Audience.ts";
+import { REFUSAL_WORDS } from "../refusalWords.ts";
 import { REVIEW_REFUSAL } from "../lead/outsideReview.ts";
 import { isOutsideTriage } from "../lead/outsideTriage.ts";
 import { blocksKey, headKey, POSTING } from "./boundReview.ts";
@@ -3424,7 +3424,7 @@ it.effect(
       yield* ask("meera", yield* directOf("meera"), "Watch the guide repo too");
       const refused = yield* callAs("tech", "kin_github_watch", { repo, watch: true });
       assert.isFalse(refused.ok);
-      assert.strictEqual(refused.value.message, SHARED_REFUSAL);
+      assert.strictEqual(refused.value.message, REFUSAL_WORDS.ownerOnly);
       assert.isFalse(yield* isWatchedRepo(orgId, repo));
     }).pipe(Effect.provide(layer));
   },

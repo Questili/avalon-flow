@@ -11,7 +11,9 @@ import {
   AuthSessionId,
   AuthStandardClientScopes,
   EnvironmentId,
+  KIN_CHOICE_DISMISS_ACTION,
   KinAgentId,
+  type KinAskId,
   KinChatId,
   KinEvent,
   type KinChatListEvent,
@@ -59,7 +61,8 @@ import { environment } from "../chat/TaskCard.testkit.ts";
 import { authorityLayerWithDatabase, startAgentWakeup } from "../chat/WakeupAuthority.testkit.ts";
 import * as Kin from "../layer.ts";
 import * as KinToolGate from "../mcp/KinToolGate.ts";
-import { effectiveAudience, SHARED_REFUSAL } from "../lead/Audience.ts";
+import { effectiveAudience } from "../lead/Audience.ts";
+import { REFUSAL_WORDS } from "../refusalWords.ts";
 import * as Handoff from "../lead/Handoff.ts";
 import { LeadMemory } from "../lead/LeadMemory.ts";
 import { KinLeadPrompt } from "../lead/LeadPrompt.ts";
@@ -67,6 +70,7 @@ import * as Memory from "../memory/Memory.ts";
 import { entryAfterReading, markOutside, storedStamp } from "../lead/OutsideContent.ts";
 import { ownerLevelAsked } from "../people/KinAccess.ts";
 import { KinMemoryChanges } from "../memory/MemoryChanges.ts";
+import { markPrivate } from "../connections/privateTurn.ts";
 import type { KinDecision } from "../memory/MemoryWriter.ts";
 import { handlers as leadHandlers } from "../lead/mcp/handlers.ts";
 import { KinLeadToolkit } from "../lead/mcp/tools.ts";
@@ -900,6 +904,73 @@ it.effect("a question with no safe default is raised once, then waits for its an
         link: `card:${raised.widgetId}`,
       });
       assert.match(decisions[0]!.body, /^Chose “Hold it” over “Send it”\./);
+    }).pipe(Effect.provide(layer)),
+  ),
+);
+
+it.effect("the owner's plain answer on a kin_ask card is a decision; a dismissal is none", () =>
+  Effect.andThen(
+    TestClock.setTime(IST_MON_1130),
+    Effect.gen(function* () {
+      const { chats, owner, orgId, services, chatOf, wake } = yield* ambermill;
+      const saved = yield* Queue.unbounded<KinDecision>();
+      yield* Context.get(services, KinMemoryChanges).attachWriter({
+        undo: () => Effect.die("unused"),
+        relabel: () => Effect.die("unused"),
+        retire: () => Effect.die("unused"),
+        restore: () => Effect.die("unused"),
+        items: () => Effect.succeed([]),
+        recordDecision: (_org, decision) =>
+          Queue.offer(saved, decision).pipe(Effect.as({ recorded: true })),
+      });
+      const ask = Effect.fn("test.ask")(function* (question: string, isPrivate = false) {
+        const turn = yield* wake(
+          "chief",
+          yield* chats.send(owner, {
+            chatId: chatOf("chief"),
+            body: question,
+            clientMessageId: question,
+          }),
+        );
+        if (isPrivate) yield* markPrivate({ orgId, wakeupId: turn }, owner.personId);
+        const asked = yield* callAs("chief", "kin_ask", {
+          question,
+          detail: "Bluedart is a day faster.",
+          answers: [{ label: "Bluedart" }, { label: "DTDC" }],
+        });
+        assert.isTrue(asked.ok, JSON.stringify(asked.value));
+        return (yield* chats.readAsk([owner], asked.value.askId as KinAskId)).widget;
+      });
+      const tap = (widget: KinWidget, actionId: string, clientActionId: string) =>
+        chats.act(owner, {
+          widgetId: widget.widgetId,
+          revision: widget.revision,
+          actionId,
+          value: "option-1",
+          clientActionId,
+        });
+      // Dismissed, or asked from a turn private to her own mailbox: neither is remembered.
+      yield* tap(
+        yield* ask("Courier for the Lumen samples?"),
+        KIN_CHOICE_DISMISS_ACTION,
+        "dismiss",
+      );
+      yield* tap(yield* ask("Courier for the mailbox samples?", true), "choose", "private");
+      const plain = yield* ask("Courier for the Ostara samples?");
+      yield* tap(plain, "choose", "plain");
+      const first = yield* Queue.take(saved);
+      assert.deepInclude(first, {
+        title: "Courier for the Ostara samples?",
+        trust: "owner",
+        chat: chatOf("chief"),
+        link: `card:${plain.widgetId}`,
+      });
+      assert.strictEqual(first.body, "Chose “Bluedart” over “DTDC”.\n\nBluedart is a day faster.");
+      // Her repeated tap replays; the next card's answer is the next decision, not a second one.
+      yield* tap(plain, "choose", "plain");
+      const next = yield* ask("Courier for the Vela samples?");
+      yield* tap(next, "choose", "next");
+      assert.strictEqual((yield* Queue.take(saved)).link, `card:${next.widgetId}`);
     }).pipe(Effect.provide(layer)),
   ),
 );
@@ -2307,7 +2378,7 @@ it.effect("a tap on a question asked for someone goes back to the chat that aske
           text: "Dev asks what the shoot may cost.",
         }),
       );
-      assert.strictEqual(ownerOnly.message, SHARED_REFUSAL);
+      assert.strictEqual(ownerOnly.message, REFUSAL_WORDS.ownerOnly);
     }).pipe(Effect.provide(layer)),
   ),
 );
