@@ -1,6 +1,6 @@
 import { describe, expect, it } from "vite-plus/test";
 
-import { kinSpaceMoveGroups, kinSpaceMoveRank } from "./kinSpaceTaskMove.ts";
+import { kinSpaceMoveGroups, kinSpaceMoveRank, kinSpaceSummaryLeads } from "./kinSpaceTaskMove.ts";
 
 const DAY = 86_400_000;
 const NOW = Date.parse("2026-12-14T12:00:00.000Z");
@@ -42,5 +42,18 @@ describe("kinSpaceTaskMove", () => {
         .find((group) => group.move === "needsYou")
         ?.rows.map((row) => row.key),
     ).toEqual(["soon", "overdue"]);
+  });
+
+  it("marks summaryLeads only for ungrouped move-ordered lists with a matching page figure", () => {
+    const workFigure = { source: { list: "work" as const } };
+    const dealsFigure = { source: { list: "deals" as const } };
+    expect(kinSpaceSummaryLeads({ byMove: true, list: "work", figures: [workFigure] })).toBe(true);
+    expect(kinSpaceSummaryLeads({ byMove: false, list: "work", figures: [workFigure] })).toBe(
+      false,
+    );
+    expect(kinSpaceSummaryLeads({ byMove: true, list: "work", figures: [dealsFigure] })).toBe(
+      false,
+    );
+    expect(kinSpaceSummaryLeads({ byMove: true, list: "work", figures: undefined })).toBe(false);
   });
 });
