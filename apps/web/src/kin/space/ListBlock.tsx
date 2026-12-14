@@ -8,6 +8,7 @@ import {
   kinSpacePageControls,
   kinSpacePageOf,
   kinSpacePickedViewValid,
+  kinSpaceReaderViews,
   kinSpaceSavedLayoutKey,
   kinSpaceShownLayout,
   kinSpaceSummaryMatchesPage,
@@ -23,7 +24,6 @@ import {
   kinSpaceSourceRows,
   type KinSpaceListBlock,
   type KinSpaceRow,
-  type KinSpaceRowsResult,
 } from "@t3tools/contracts";
 import { useNavigate } from "@tanstack/react-router";
 import { useEffect, useRef, useState } from "react";
@@ -33,12 +33,12 @@ import { Button } from "../../components/ui/button";
 import { kinRecordPlace } from "../kinPlaces";
 import { useKinOpensClients, useKinOwnerLevel, useKinPlaceReach } from "../useKinOwnerLevel";
 import { useKinSectionOn } from "../useKinShell";
-import { BlockHeader, readerViews } from "./BlockHeader";
+import { BlockHeader } from "./BlockHeader";
 import { reads, summaryOf, summarySumText, sumText, type Kit } from "./kit";
 import { useUnreadWords } from "./UnreadNote";
 import { ListBoard } from "./ListBoard";
 import { ListCalendar } from "./ListCalendar";
-import { applySpaceRowsDelta, type Drawn } from "./listParts";
+import { fetchSpaceRowsWindow, type Drawn } from "./listParts";
 import { ListRows } from "./ListRows";
 import { ListTable } from "./ListTable";
 import { ListTaskRows, taskShape } from "./ListTaskRows";
@@ -70,7 +70,7 @@ export function ListBlock(props: { readonly block: KinSpaceListBlock; readonly k
       ? ""
       : `${serverSummary.count}:${(serverSummary.groups ?? []).map((g) => `${g.value ?? ""}=${g.count}`).join(",")}`;
   const layout = block.layout;
-  const views = readerViews(block, fields);
+  const views = kinSpaceReaderViews(block, fields);
   // The reader's own view, held only here: browsing writes nothing, and a new saved layout wins.
   const [picked, setPicked] = useState<KinSpacePickedView | null>(null);
   if (picked !== null && !kinSpacePickedViewValid(picked, block, views)) setPicked(null);
@@ -245,94 +245,30 @@ export function ListBlock(props: { readonly block: KinSpaceListBlock; readonly k
       put(next);
     };
     const refreshInPlace = async () => {
-      const collected: Array<KinSpaceRow> = [];
-      const seen = new Set<string>();
-      const keep = (some: ReadonlyArray<KinSpaceRow>) => {
-        for (const row of some) {
-          if (!seen.has(row.key)) {
-            seen.add(row.key);
-            collected.push(row);
-          }
-        }
-      };
-      let cursor: string | undefined;
-      let total = 0;
-      let nextCursor: string | null = null;
-      let lastSeq: number | undefined;
-      let lastStamp: string | undefined;
-      let keepReading = true;
-      const read = (out: KinSpaceRowsResult) => {
-        total = out.total;
-        nextCursor = out.nextCursor;
-        lastSeq = lastSeq === undefined ? out.seq : Math.min(lastSeq, out.seq);
-        lastStamp = lastStamp === undefined || lastStamp === out.stamp ? out.stamp : "";
-        keep(out.rows);
-        cursor = nextCursor ?? undefined;
-        return nextCursor !== null && collected.length < targetCount;
-      };
-      if (since?.seq !== undefined) {
-        const out = await kit.send.rows({
-          part: block.id,
-          ...(kit.param === undefined ? {} : { param: kit.param }),
-          window: targetCount,
-          sinceSeq: since.seq,
-          ...(since.stamp === undefined ? {} : { sinceStamp: since.stamp }),
-        });
-        if (!current()) return;
-        if (!out.ok) return done(null);
-        const delta = out.value.delta;
-        if (delta !== undefined) {
-          const base = heldRef.current?.scopeKey === scopeKey ? heldRef.current.rows : rows;
-          const nextRows = applySpaceRowsDelta(base, delta, targetCount);
-          // A delta that leaves a different number of rows than the host holds is re-read whole.
-          if (nextRows.length === Math.min(out.value.total, targetCount)) {
-            show(
-              {
-                scopeKey,
-                rows: nextRows,
-                total: out.value.total,
-                nextCursor: out.value.nextCursor,
-                seq: out.value.seq,
-                stamp: out.value.stamp,
-                loading: false,
-              },
-              out.value.seq,
-              out.value.stamp,
-            );
-            return done(out.value.nextCursor);
-          }
-        } else {
-          // The host sends the held rows again a page at a time; the rest follow its cursor.
-          keepReading = read(out.value);
-        }
-      }
-      while (keepReading) {
-        const remaining = targetCount - collected.length;
-        const limit = Math.max(SPACE_PAGE_SIZE, Math.min(remaining, 100));
-        const out = await kit.send.rows({
-          part: block.id,
-          ...(kit.param === undefined ? {} : { param: kit.param }),
-          limit,
-          ...(cursor === undefined ? {} : { cursor }),
-        });
-        if (!current()) return;
-        if (!out.ok) return done(null);
-        keepReading = read(out.value);
-      }
+      const next = await fetchSpaceRowsWindow({
+        send: kit.send,
+        part: block.id,
+        param: kit.param,
+        targetCount,
+        since,
+        baseRows: heldRef.current?.scopeKey === scopeKey ? heldRef.current.rows : rows,
+        isCurrent: current,
+      });
+      if (next === null) return done(null);
       show(
         {
           scopeKey,
-          rows: collected,
-          total,
-          nextCursor,
-          seq: lastSeq,
-          stamp: lastStamp,
+          rows: next.rows,
+          total: next.total,
+          nextCursor: next.cursor,
+          seq: next.seq,
+          stamp: next.stamp,
           loading: false,
         },
-        lastSeq,
-        lastStamp,
+        next.seq,
+        next.stamp,
       );
-      done(nextCursor);
+      done(next.cursor);
     };
     void refreshInPlace();
   }, [

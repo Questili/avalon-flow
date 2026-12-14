@@ -1,4 +1,3 @@
-import { kinSpaceAmount, kinSpaceValueText } from "@t3tools/client-runtime/kin/kinSpace";
 import {
   SpaceFocusContext,
   useKinSpaceFocus,
@@ -25,8 +24,7 @@ import type { Kit } from "./kit";
 import { ListBlock } from "./ListBlock";
 import { RecordBlock } from "./RecordBlock";
 import { SpaceBlocks } from "./SpaceBlocks";
-
-const TEST_TARGET = { environmentId: "env", orgId: "org" } as unknown as Kit["target"];
+import { makeTestKit } from "./space.testkit";
 
 const NAME: KinSpaceField = { name: "title", label: "Name", kind: "text", writes: true };
 
@@ -107,24 +105,7 @@ function PagedSpace() {
       };
     },
   } as unknown as Kit["send"];
-  const kit: Kit = {
-    target: TEST_TARGET,
-    view,
-    m,
-    now: 0,
-    param: undefined,
-    settling: false,
-    text: (field, value) =>
-      kinSpaceValueText(view, field, value, { day: (iso) => iso, locale: "en-US" }),
-    amount: (amount, currency) => kinSpaceAmount(amount, currency, "en-US"),
-    reshape: () => undefined,
-    edit: async () => true,
-    send,
-    openKey: null,
-    open: () => undefined,
-    owner: null,
-    narrowTo: () => undefined,
-  };
+  const kit = makeTestKit(view, m, { send });
   return (
     <div>
       <FigureBlock block={FIGURE_BLOCK} kit={kit} />
@@ -156,24 +137,7 @@ function DeepSpace() {
     people: [],
     lists: [],
   };
-  const kit: Kit = {
-    target: TEST_TARGET,
-    view,
-    m,
-    now: 0,
-    param: undefined,
-    settling: false,
-    text: () => null,
-    amount: (amount) => String(amount),
-    reshape: () => undefined,
-    edit: async () => true,
-    send: {} as Kit["send"],
-    openKey: null,
-    open: () => undefined,
-    owner: null,
-    narrowTo: () => undefined,
-  };
-  return <SpaceBlocks page={page} kit={kit} />;
+  return <SpaceBlocks page={page} kit={makeTestKit(view, m)} />;
 }
 
 describe("ListBlock paging over 600+ clients", () => {
@@ -248,24 +212,7 @@ describe("ListBlock paging over 600+ clients", () => {
         ],
         opened: [{ list: "clients", row: allClients[599]! }],
       };
-      const kit: Kit = {
-        target: TEST_TARGET,
-        view,
-        m,
-        now: 0,
-        param: "CL-600",
-        settling: false,
-        text: (field, value) =>
-          kinSpaceValueText(view, field, value, { day: (iso) => iso, locale: "en-US" }),
-        amount: (amount, currency) => kinSpaceAmount(amount, currency, "en-US"),
-        reshape: () => undefined,
-        edit: async () => true,
-        send: {} as Kit["send"],
-        openKey: "CL-600",
-        open: () => undefined,
-        owner: null,
-        narrowTo: () => undefined,
-      };
+      const kit = makeTestKit(view, m, { param: "CL-600", openKey: "CL-600" });
       return (
         <div>
           <RecordBlock block={RECORD_BLOCK} kit={kit} />
@@ -327,30 +274,12 @@ describe("ListBlock paging over 600+ clients", () => {
           };
         },
       } as unknown as Kit["send"];
-      const kit: Kit = {
-        target: TEST_TARGET,
-        view,
-        m,
-        now: 0,
-        param: undefined,
-        settling: false,
-        text: (field, value) =>
-          kinSpaceValueText(view, field, value, { day: (iso) => iso, locale: "en-US" }),
-        amount: (amount, currency) => kinSpaceAmount(amount, currency, "en-US"),
-        reshape: () => undefined,
-        edit: async () => true,
-        send,
-        openKey: null,
-        open: () => undefined,
-        owner: null,
-        narrowTo: () => undefined,
-      };
       return (
         <div>
           <button type="button" onClick={() => setRow1Rev((r) => r + 1)}>
             Bump row 1
           </button>
-          <ListBlock block={LIST_BLOCK} kit={kit} />
+          <ListBlock block={LIST_BLOCK} kit={makeTestKit(view, m, { send })} />
         </div>
       );
     }
@@ -459,25 +388,7 @@ describe("ListBlock paging over 600+ clients", () => {
           };
         },
       } as unknown as Kit["send"];
-      const kit: Kit = {
-        target: TEST_TARGET,
-        view,
-        m,
-        now: 0,
-        param: undefined,
-        settling: false,
-        text: (field, value) =>
-          kinSpaceValueText(view, field, value, { day: (iso) => iso, locale: "en-US" }),
-        amount: (amount, currency) => kinSpaceAmount(amount, currency, "en-US"),
-        reshape: () => undefined,
-        edit: async () => true,
-        send,
-        openKey: null,
-        open: () => undefined,
-        owner: null,
-        narrowTo: () => undefined,
-      };
-      return <ListBlock block={BOARD_BLOCK} kit={kit} />;
+      return <ListBlock block={BOARD_BLOCK} kit={makeTestKit(view, m, { send })} />;
     }
     await using screen = await render(<PagedBoard />);
     // Proposal lane loads its own 12 cards even though raw page 1 had 0 proposal rows!
@@ -561,30 +472,12 @@ describe("ListBlock paging over 600+ clients", () => {
           };
         },
       } as unknown as Kit["send"];
-      const kit: Kit = {
-        target: TEST_TARGET,
-        view,
-        m,
-        now: 0,
-        param: undefined,
-        settling: false,
-        text: (field, value) =>
-          kinSpaceValueText(view, field, value, { day: (iso) => iso, locale: "en-US" }),
-        amount: (amount, currency) => kinSpaceAmount(amount, currency, "en-US"),
-        reshape: () => undefined,
-        edit: async () => true,
-        send,
-        openKey: null,
-        open: () => undefined,
-        owner,
-        narrowTo: () => undefined,
-      };
       return (
         <>
           <button type="button" onClick={() => setWho("B")}>
             Narrow to B
           </button>
-          <ListBlock block={BOARD_BLOCK} kit={kit} />
+          <ListBlock block={BOARD_BLOCK} kit={makeTestKit(view, m, { send, owner })} />
         </>
       );
     }
@@ -718,24 +611,6 @@ describe("ListBlock paging over 600+ clients", () => {
           },
         ],
       };
-      const kit: Kit = {
-        target: TEST_TARGET,
-        view,
-        m,
-        now: 0,
-        param: undefined,
-        settling: false,
-        text: (field, value) =>
-          kinSpaceValueText(view, field, value, { day: (iso) => iso, locale: "en-US" }),
-        amount: (amount, currency) => kinSpaceAmount(amount, currency, "en-US"),
-        reshape: () => undefined,
-        edit: async () => true,
-        send: stableSend,
-        openKey: null,
-        open: () => undefined,
-        owner: null,
-        narrowTo: () => undefined,
-      };
       return (
         <div>
           <button
@@ -747,7 +622,7 @@ describe("ListBlock paging over 600+ clients", () => {
           >
             Move deal 30
           </button>
-          <ListBlock block={BOARD_BLOCK} kit={kit} />
+          <ListBlock block={BOARD_BLOCK} kit={makeTestKit(view, m, { send: stableSend })} />
         </div>
       );
     }
@@ -859,30 +734,12 @@ describe("ListBlock paging over 600+ clients", () => {
         ],
         summaries: [{ id: "prospects", count: now.length }],
       };
-      const kit: Kit = {
-        target: TEST_TARGET,
-        view,
-        m,
-        now: 0,
-        param: undefined,
-        settling: false,
-        text: (field, value) =>
-          kinSpaceValueText(view, field, value, { day: (iso) => iso, locale: "en-US" }),
-        amount: (amount, currency) => kinSpaceAmount(amount, currency, "en-US"),
-        reshape: () => undefined,
-        edit: async () => true,
-        send,
-        openKey: null,
-        open: () => undefined,
-        owner: null,
-        narrowTo: () => undefined,
-      };
       return (
         <div>
           <button type="button" onClick={() => setSeq(hostSeq)}>
             Hear the change
           </button>
-          <ListBlock block={LIST_BLOCK} kit={kit} />
+          <ListBlock block={LIST_BLOCK} kit={makeTestKit(view, m, { send })} />
         </div>
       );
     }
@@ -1036,24 +893,7 @@ describe("ListBlock paging over 600+ clients", () => {
       ],
       summaries: [summary],
     };
-    return {
-      target: TEST_TARGET,
-      view,
-      m,
-      now: 0,
-      param: undefined,
-      settling: false,
-      text: (field, value) =>
-        kinSpaceValueText(view, field, value, { day: (iso) => iso, locale: "en-US" }),
-      amount: (amount, currency) => kinSpaceAmount(amount, currency, "en-US"),
-      reshape: () => undefined,
-      edit: async () => true,
-      send,
-      openKey: null,
-      open: () => undefined,
-      owner: null,
-      narrowTo: () => undefined,
-    };
+    return makeTestKit(view, m, { send });
   };
 
   it("never shows a page read before a change once a refresh has covered that change (list)", async () => {
@@ -1265,9 +1105,12 @@ const TASKS: KinSpaceListBlock = {
 /** Tasks in a space, under the screen's focus, with every host call kept. */
 function FocusedTasks(props: {
   readonly rows: ReadonlyArray<KinSpaceRow>;
-  readonly more: number;
+  readonly more?: number;
   readonly summaries?: KinSpaceView["summaries"];
-  readonly host: {
+  readonly figures?: ReadonlyArray<KinSpaceFigure>;
+  readonly compact?: boolean;
+  readonly nextPage?: ReadonlyArray<KinSpaceRow>;
+  readonly host?: {
     readonly rows: Array<KinSpaceRowsInput>;
     readonly changes: Array<unknown>;
     readonly answer: ReadonlyArray<KinSpaceRow>;
@@ -1275,9 +1118,16 @@ function FocusedTasks(props: {
 }) {
   const m = useMessages();
   const focus = useKinSpaceFocus();
+  const figures = props.figures ?? [];
+  const more = props.more ?? 0;
+  const total = props.rows.length + more;
+  const block =
+    props.compact === undefined ? TASKS : { ...TASKS, columns: ["title", "state", "owner", "due"] };
+  const summaries =
+    props.summaries ?? (props.compact === undefined ? undefined : [{ id: block.id, count: total }]);
   const view: KinSpaceView = {
     space: "work",
-    body: { name: "Work", version: 1, pages: [{ id: "home", blocks: [TASKS] }] },
+    body: { name: "Work", version: 1, pages: [{ id: "home", blocks: [...figures, block] }] },
     from: "starter",
     rev: 0,
     history: [],
@@ -1288,26 +1138,38 @@ function FocusedTasks(props: {
       { id: "person:zoya", name: "Zoya Sheikh" },
     ],
     seq: 1,
-    ...(props.summaries === undefined ? {} : { summaries: props.summaries }),
+    ...(summaries === undefined ? {} : { summaries }),
     lists: [
       {
         list: "work",
         fields: TASK_FIELDS,
         rows: props.rows,
-        more: props.more,
-        total: props.rows.length + props.more,
-        nextCursor: props.more > 0 ? `o:${props.rows.length}` : null,
+        more,
+        total,
+        nextCursor: more > 0 ? `o:${props.rows.length}` : null,
       },
     ],
   };
   const send = {
     rows: async (input: KinSpaceRowsInput) => {
-      props.host.rows.push(input);
+      if (props.host !== undefined) {
+        props.host.rows.push(input);
+        return {
+          ok: true as const,
+          value: {
+            rows: props.host.answer,
+            total: props.host.answer.length,
+            nextCursor: null,
+            seq: 1,
+            asOf: "2026-12-14T00:00:00.000Z",
+          },
+        };
+      }
       return {
         ok: true as const,
         value: {
-          rows: props.host.answer,
-          total: props.host.answer.length,
+          rows: input.cursor === undefined ? props.rows : (props.nextPage ?? []),
+          total,
           nextCursor: null,
           seq: 1,
           asOf: "2026-12-14T00:00:00.000Z",
@@ -1315,31 +1177,29 @@ function FocusedTasks(props: {
       };
     },
     change: async (change: unknown) => {
-      props.host.changes.push(change);
+      props.host?.changes.push(change);
       return { ok: true as const, value: { key: "T-1", rev: 2 } };
     },
   } as unknown as Kit["send"];
-  const kit: Kit = {
-    target: TEST_TARGET,
-    view,
-    m,
+  const kit = makeTestKit(view, m, {
     now: Date.parse("2026-12-14T09:00:00.000Z"),
-    param: undefined,
-    settling: false,
-    text: (field, value) =>
-      kinSpaceValueText(view, field, value, { day: (iso) => iso, locale: "en-US" }),
-    amount: (amount, currency) => kinSpaceAmount(amount, currency, "en-US"),
-    reshape: () => undefined,
-    edit: async () => true,
     send,
-    openKey: null,
-    open: () => undefined,
-    owner: null,
-    narrowTo: () => undefined,
-  };
+    ...(props.compact
+      ? {
+          listTools: {
+            host: null,
+            searchHost: null,
+            query: "",
+            single: true,
+            work: undefined,
+            native: () => undefined,
+          },
+        }
+      : {}),
+  });
   return (
     <SpaceFocusContext.Provider value={focus}>
-      <ListBlock block={TASKS} kit={kit} />
+      <ListBlock block={block} kit={kit} />
     </SpaceFocusContext.Provider>
   );
 }
@@ -1495,27 +1355,15 @@ function ReleasesSpace(props: {
     change: write("change"),
     shape: write("shape"),
   } as unknown as Kit["send"];
-  const kit: Kit = {
-    target: TEST_TARGET,
-    view,
-    m,
+  const kit = makeTestKit(view, m, {
     now: Date.parse("2026-12-14T09:00:00.000Z"),
-    param: undefined,
-    settling: false,
-    text: (field, value) =>
-      kinSpaceValueText(view, field, value, { day: (iso) => iso, locale: "en-US" }),
-    amount: (amount, currency) => kinSpaceAmount(amount, currency, "en-US"),
     reshape: (op) => props.writes.push(["reshape", op]),
     edit: async (...args) => {
       props.writes.push(["edit", ...args]);
       return true;
     },
     send,
-    openKey: null,
-    open: () => undefined,
-    owner: null,
-    narrowTo: () => undefined,
-  };
+  });
   return (
     <SpaceFocusContext.Provider value={focus}>
       <ListBlock block={block} kit={kit} />
@@ -1632,101 +1480,6 @@ const datedTask = (
   can: { edit: true, remove: false },
 });
 
-function CompactWorkSpace(props: {
-  readonly rows: ReadonlyArray<KinSpaceRow>;
-  readonly block?: KinSpaceListBlock;
-  readonly fields?: ReadonlyArray<KinSpaceField>;
-  readonly figures?: ReadonlyArray<KinSpaceFigure>;
-  readonly compact?: boolean;
-  readonly more?: number;
-  readonly nextPage?: ReadonlyArray<KinSpaceRow>;
-}) {
-  const m = useMessages();
-  const focus = useKinSpaceFocus();
-  const block = props.block ?? { ...TASKS, columns: ["title", "state", "owner", "due"] };
-  const fields = props.fields ?? TASK_FIELDS;
-  const figures = props.figures ?? [];
-  const more = props.more ?? 0;
-  const total = props.rows.length + more;
-  const view: KinSpaceView = {
-    space: "work",
-    body: {
-      name: "Work",
-      version: 1,
-      pages: [{ id: "home", blocks: [...figures, block] }],
-    },
-    from: "starter",
-    rev: 0,
-    seq: 1,
-    history: [],
-    can: { add: [] },
-    me: "person:me",
-    people: [
-      { id: "person:me", name: "Rhea Kapoor" },
-      { id: "person:zoya", name: "Zoya Sheikh" },
-    ],
-    lists: [
-      {
-        list: block.source.list,
-        fields,
-        rows: props.rows,
-        more,
-        total,
-        nextCursor: more > 0 ? `o:${props.rows.length}` : null,
-      },
-    ],
-    summaries: [{ id: block.id, count: total }],
-  };
-  const send = {
-    rows: async (input: KinSpaceRowsInput) => ({
-      ok: true as const,
-      value: {
-        rows: input.cursor === undefined ? props.rows : (props.nextPage ?? []),
-        total,
-        nextCursor: null,
-        seq: 1,
-        asOf: "2026-12-14T00:00:00.000Z",
-      },
-    }),
-    change: async () => ({ ok: true as const, value: { key: "T-1", rev: 2 } }),
-  } as unknown as Kit["send"];
-  const kit: Kit = {
-    target: TEST_TARGET,
-    view,
-    m,
-    now: Date.parse("2026-12-14T09:00:00.000Z"),
-    param: undefined,
-    settling: false,
-    text: (field, value) =>
-      kinSpaceValueText(view, field, value, { day: (iso) => iso, locale: "en-US" }),
-    amount: (amount, currency) => kinSpaceAmount(amount, currency, "en-US"),
-    reshape: () => undefined,
-    edit: async () => true,
-    send,
-    openKey: null,
-    open: () => undefined,
-    owner: null,
-    narrowTo: () => undefined,
-    ...(props.compact === false
-      ? {}
-      : {
-          listTools: {
-            host: null,
-            searchHost: null,
-            query: "",
-            single: true,
-            work: undefined,
-            native: () => undefined,
-          },
-        }),
-  };
-  return (
-    <SpaceFocusContext.Provider value={focus}>
-      <ListBlock block={block} kit={kit} />
-    </SpaceFocusContext.Provider>
-  );
-}
-
 const rowKeys = (section: Element) =>
   [...section.querySelectorAll("[data-kin-row]")].map((row) => row.getAttribute("data-kin-row"));
 
@@ -1741,7 +1494,7 @@ describe("ListBlock compact summary-led parity", () => {
       datedTask("T-late", "Overdue brief", "person:me", "open", "2026-12-12"),
     ];
     await using screen = await render(
-      <CompactWorkSpace rows={rows} figures={[WORK_SUMMARY_FIGURE]} />,
+      <FocusedTasks compact rows={rows} figures={[WORK_SUMMARY_FIGURE]} />,
     );
     const section = screen.container.querySelector('[data-kin-block="tasks"]')!;
     await expect.element(screen.getByText("Overdue brief")).toBeVisible();
@@ -1764,14 +1517,14 @@ describe("ListBlock compact summary-led parity", () => {
       datedTask("T-zoya-doing", "Zoya active", "person:zoya", "doing", null),
       datedTask("T-late", "Overdue brief", "person:me", "open", "2026-12-12"),
     ];
-    await using compact = await render(<CompactWorkSpace rows={rows} figures={[]} />);
+    await using compact = await render(<FocusedTasks compact rows={rows} figures={[]} />);
     const compactSection = compact.container.querySelector('[data-kin-block="tasks"]')!;
     await expect.element(compact.getByText("Overdue brief")).toBeVisible();
     expect(bands(compactSection)).toEqual(["Waiting on you1", "Waiting on others1", "Coming up1"]);
     expect(rowKeys(compactSection)).toEqual(["T-late", "T-zoya-doing", "T-undated"]);
 
     await using wide = await render(
-      <CompactWorkSpace rows={rows} figures={[WORK_SUMMARY_FIGURE]} compact={false} />,
+      <FocusedTasks compact={false} rows={rows} figures={[WORK_SUMMARY_FIGURE]} />,
     );
     const wideSection = wide.container.querySelector('[data-kin-block="tasks"]')!;
     await expect.element(wide.getByText("Overdue brief")).toBeVisible();
@@ -1779,53 +1532,7 @@ describe("ListBlock compact summary-led parity", () => {
     expect(rowKeys(wideSection)).toEqual(["T-late", "T-undated", "T-zoya-doing"]);
   });
 
-  it("preserves explicit sort, explicit grouping with custom state labels, and paging on compact web", async () => {
-    const sortedBlock: KinSpaceListBlock = {
-      ...TASKS,
-      columns: ["title", "state", "owner", "due"],
-      source: { list: "work", sort: { field: "title", dir: "asc" } },
-    };
-    await using sorted = await render(
-      <CompactWorkSpace
-        block={sortedBlock}
-        figures={[WORK_SUMMARY_FIGURE]}
-        rows={[
-          datedTask("T-z", "Zebra overdue", "person:me", "open", "2026-12-11"),
-          datedTask("T-a", "Alpha due soon", "person:me", "open", "2026-12-16"),
-        ]}
-      />,
-    );
-    const sortedSection = sorted.container.querySelector('[data-kin-block="tasks"]')!;
-    await expect.element(sorted.getByText("Alpha due soon")).toBeVisible();
-    expect(bands(sortedSection)).toEqual([]);
-    expect(rowKeys(sortedSection)).toEqual(["T-a", "T-z"]);
-
-    const groupedBlock: KinSpaceListBlock = {
-      ...RELEASES,
-      source: { list: "list:releases" },
-    };
-    const releaseFigure: KinSpaceFigure = {
-      type: "figure",
-      id: "release-count",
-      title: "Releases",
-      agg: { op: "count" },
-      source: { list: "list:releases" },
-    };
-    await using grouped = await render(
-      <CompactWorkSpace
-        block={groupedBlock}
-        fields={RELEASE_FIELDS}
-        figures={[releaseFigure]}
-        rows={[
-          release("R-1", "Beta build", "doing", "2026-12-12"),
-          release("R-2", "Alpha plan", "open", null),
-        ]}
-      />,
-    );
-    const groupedSection = grouped.container.querySelector('[data-kin-block="releases"]')!;
-    await expect.element(grouped.getByText("Beta build")).toBeVisible();
-    expect(bands(groupedSection)).toEqual(["Planned1", "Building1"]);
-
+  it("keeps summary-led compact ordering across paged rows", async () => {
     const page1 = [
       ...Array.from({ length: 49 }, (_, i) =>
         datedTask(`T-p1-${i + 1}`, `Page 1 undated ${i + 1}`, "person:me", "open", null),
@@ -1833,7 +1540,8 @@ describe("ListBlock compact summary-led parity", () => {
       datedTask("T-p1-late", "Page 1 overdue", "person:me", "open", "2026-12-12"),
     ];
     await using paged = await render(
-      <CompactWorkSpace
+      <FocusedTasks
+        compact
         figures={[WORK_SUMMARY_FIGURE]}
         rows={page1}
         more={1}

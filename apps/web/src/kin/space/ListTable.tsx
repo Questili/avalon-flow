@@ -7,7 +7,6 @@ import {
   fieldOf,
   GroupLabel,
   nameOf,
-  openRow,
   restColumns,
   type Drawn,
 } from "./listParts";
@@ -98,7 +97,7 @@ export function ListTable(props: Drawn) {
                 </tr>
               )}
               {group.rows.map((row) => {
-                const open = openRow(props, row);
+                const open = props.opener(row);
                 return (
                   <tr
                     key={row.key}

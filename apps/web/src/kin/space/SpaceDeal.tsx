@@ -7,11 +7,10 @@ import type { KinDealsInput, KinRecordKey, KinSpaceBody, KinSpaceSlot } from "@t
 import { useAtomValue } from "@effect/atom-react";
 import { useNavigate } from "@tanstack/react-router";
 import { PlusIcon, TrendingUpIcon } from "lucide-react";
-import { useState, type ReactElement } from "react";
+import { useState } from "react";
 
 import { Button } from "../../components/ui/button";
 import { Toggle, ToggleGroup } from "../../components/ui/toggle-group";
-import { Tooltip, TooltipPopup, TooltipTrigger } from "../../components/ui/tooltip";
 import { kinClient } from "../kinClient";
 import { KinDealRowButton } from "../KinDealRow";
 import { KinLazy } from "../KinLazy";
@@ -44,21 +43,6 @@ export const dealPageOf = (body: KinSpaceBody) =>
 /** A deal opens on the layout's own deal page, or on the one the space draws for any layout. */
 export const openDeal = (kit: Kit, key: KinRecordKey) =>
   kit.open(dealPageOf(kit.view.body) ?? KIN_SPACE_DEAL_PAGE, key);
-
-/** A header button that shows only its icon at phone width says what it does on hover too. */
-export function CompactTip(props: {
-  readonly label: string;
-  readonly compact: boolean;
-  readonly children: ReactElement;
-}) {
-  if (!props.compact) return props.children;
-  return (
-    <Tooltip>
-      <TooltipTrigger render={props.children} />
-      <TooltipPopup>{props.label}</TooltipPopup>
-    </Tooltip>
-  );
-}
 
 type Adding =
   | { readonly type: "task"; readonly draft: KinWorkDraft }
@@ -273,7 +257,7 @@ function ClosedDeals(props: { readonly block: KinSpaceSlot; readonly kit: Kit })
     <section className="flex flex-col gap-3" data-kin-block={props.block.id}>
       <BlockHeader block={props.block} kit={kit} count={counts.won + counts.lost} />
       <ToggleGroup
-        aria-label={kinBlockName(props.block, kit)}
+        aria-label={props.block.title ?? kit.m(KIN_SPACE_COPY.closedDeals)}
         value={shown === null ? [] : [shown]}
         onValueChange={(value) => setShown((value[0] as Closed | undefined) ?? null)}
         className="self-start"
@@ -291,9 +275,6 @@ function ClosedDeals(props: { readonly block: KinSpaceSlot; readonly kit: Kit })
     </section>
   );
 }
-
-const kinBlockName = (block: KinSpaceSlot, kit: Kit) =>
-  block.title ?? kit.m(KIN_SPACE_COPY.closedDeals);
 
 function ClosedRows(props: { readonly kit: Kit; readonly state: Closed }) {
   const [pages, setPages] = useState(1);
