@@ -31,7 +31,6 @@ export type PartyMatch =
   | {
       readonly kind: "ids";
       readonly both: ReadonlyArray<string>;
-      readonly strictOnly: ReadonlyArray<string>;
       readonly ledOnly: ReadonlyArray<string>;
     }
   | { readonly kind: "overflow" };
@@ -77,12 +76,7 @@ export type WorkFocusPlan =
       readonly preFilter: ReadonlyArray<ExactClause>;
     };
 
-const isAscii = (value: string) => {
-  for (let i = 0; i < value.length; i += 1) {
-    if (value.charCodeAt(i) > 0x7f) return false;
-  }
-  return true;
-};
+const isAscii = (value: string) => /^[\x00-\x7f]*$/.test(value);
 
 const toPrincipal = (value: string): PrincipalFilter | null => {
   const parsed = storedPrincipal(value);
@@ -318,49 +312,35 @@ export const resolveMatchingWorkClients = Effect.fnUntraced(function* (
   access: WorkClientAccess,
 ) {
   if ((viewer._tag === "people" && viewer.people.length === 0) || (!access.strict && !access.led)) {
-    return { kind: "ids", both: [], strictOnly: [], ledOnly: [] } satisfies PartyMatch;
+    return { kind: "ids", both: [], ledOnly: [] } satisfies PartyMatch;
   }
   const sql = yield* SqlClient.SqlClient;
   const clientMatch = sql`(${asciiFoldMatch(sql, sql`r.title`, query)} OR ${asciiFoldMatch(sql, sql`r.key`, query)})`;
-  type Row = { readonly id: string; readonly strictOk: number; readonly ledOk: number };
+  type Row = { readonly id: string; readonly strictOk: number };
+  const strictExpr =
+    viewer._tag === "ownerLevel" || !access.led
+      ? sql`1`
+      : !access.strict
+        ? sql`0`
+        : sql`CASE WHEN ${clientsPlaceSeenBy(sql, viewer)} AND ${crmSeenBy(sql, viewer)} THEN 1 ELSE 0 END`;
   // crmSeenBy implies seenBy on clients, so the combined case filters once by seenBy.
-  const rows =
-    viewer._tag === "ownerLevel"
-      ? yield* sql<Row>`SELECT r.record_id AS id, 1 AS strictOk, 1 AS ledOk
-          FROM kin_records r
-          WHERE r.org_id = ${orgId} AND r.register_id = 'clients'
-            AND ${seenBy(sql, viewer)} AND ${clientMatch}
-          LIMIT ${CLIENT_LINK_CHUNK + 1}`
-      : !access.led
-        ? yield* sql<Row>`SELECT r.record_id AS id, 1 AS strictOk, 1 AS ledOk
-            FROM kin_records r
-            WHERE r.org_id = ${orgId} AND r.register_id = 'clients'
-              AND ${clientMatch}
-              AND ${clientsPlaceSeenBy(sql, viewer)} AND ${crmSeenBy(sql, viewer)}
-            LIMIT ${CLIENT_LINK_CHUNK + 1}`
-        : !access.strict
-          ? yield* sql<Row>`SELECT r.record_id AS id, 0 AS strictOk, 1 AS ledOk
-              FROM kin_records r
-              WHERE r.org_id = ${orgId} AND r.register_id = 'clients'
-                AND ${clientMatch} AND ${seenBy(sql, viewer)}
-              LIMIT ${CLIENT_LINK_CHUNK + 1}`
-          : yield* sql<Row>`SELECT r.record_id AS id,
-                CASE WHEN ${clientsPlaceSeenBy(sql, viewer)} AND ${crmSeenBy(sql, viewer)} THEN 1 ELSE 0 END AS strictOk,
-                1 AS ledOk
-              FROM kin_records r
-              WHERE r.org_id = ${orgId} AND r.register_id = 'clients'
-                AND ${clientMatch} AND ${seenBy(sql, viewer)}
-              LIMIT ${CLIENT_LINK_CHUNK + 1}`;
+  const aclWhere =
+    viewer._tag !== "ownerLevel" && !access.led
+      ? sql`${clientsPlaceSeenBy(sql, viewer)} AND ${crmSeenBy(sql, viewer)}`
+      : seenBy(sql, viewer);
+  const rows = yield* sql<Row>`SELECT r.record_id AS id, ${strictExpr} AS strictOk
+    FROM kin_records r
+    WHERE r.org_id = ${orgId} AND r.register_id = 'clients'
+      AND ${clientMatch} AND ${aclWhere}
+    LIMIT ${CLIENT_LINK_CHUNK + 1}`;
   if (rows.length > CLIENT_LINK_CHUNK) return { kind: "overflow" } satisfies PartyMatch;
   const both: Array<string> = [];
-  const strictOnly: Array<string> = [];
   const ledOnly: Array<string> = [];
   for (const row of rows) {
-    if (row.strictOk === 1 && row.ledOk === 1) both.push(row.id);
-    else if (row.strictOk === 1) strictOnly.push(row.id);
-    else if (row.ledOk === 1) ledOnly.push(row.id);
+    if (row.strictOk === 1) both.push(row.id);
+    else ledOnly.push(row.id);
   }
-  return { kind: "ids", both, strictOnly, ledOnly } satisfies PartyMatch;
+  return { kind: "ids", both, ledOnly } satisfies PartyMatch;
 });
 
 const partyIdsSql = (
@@ -371,13 +351,10 @@ const partyIdsSql = (
 ): Statement.Fragment | null => {
   const branches: Array<Statement.Fragment> = [];
   if (match.both.length > 0) branches.push(sql`r.party_id IN ${sql.in(match.both)}`);
-  if (match.strictOnly.length > 0 || match.ledOnly.length > 0) {
-    const leadsProject = leadsVisibleProject(sql, orgId, viewer);
-    if (match.strictOnly.length > 0)
-      branches.push(sql`(NOT ${leadsProject} AND r.party_id IN ${sql.in(match.strictOnly)})`);
-    if (match.ledOnly.length > 0)
-      branches.push(sql`(${leadsProject} AND r.party_id IN ${sql.in(match.ledOnly)})`);
-  }
+  if (match.ledOnly.length > 0)
+    branches.push(
+      sql`(${leadsVisibleProject(sql, orgId, viewer)} AND r.party_id IN ${sql.in(match.ledOnly)})`,
+    );
   if (branches.length === 0) return null;
   return sql`(r.party_id IS NOT NULL AND (${sql.or(branches)}))`;
 };
