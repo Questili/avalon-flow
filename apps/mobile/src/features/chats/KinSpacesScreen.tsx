@@ -404,7 +404,7 @@ function ReadySpace({
   const plan = kinSpacePageControls(openKey ? [] : (page?.blocks ?? []), view.lists);
   const identity = kinSpacePageRecord(kit, page);
   const paired = identity?.panel ? identity : null;
-  const removal = useKinSpaceRemoval(kit, paired?.list, paired?.row);
+  const removal = useKinSpaceRemoval(kit, identity?.list, identity?.row);
   const clientRecord = paired?.list === "clients" ? paired.declarations[0] : undefined;
   const { width, fontScale } = useWindowDimensions();
   const deals = useProspectSearch(activeKit, parts, prospects && seesClients === true && dealsOn);
@@ -516,8 +516,23 @@ function ReadySpace({
           : null;
   const shapes = canShape ? menu : [];
   const choices = [
+    ...(record
+      ? [
+          {
+            id: "open-full-record",
+            title: m(copy.fullView),
+            icon: "list.bullet" as const,
+            onPress: () =>
+              record.kind === "client"
+                ? openRecord("KinClient", { ...target, party: record.key })
+                : record.kind === "project"
+                  ? openRecord("KinProject", { ...target, project: record.key })
+                  : openRecord("KinWorkItem", { ...target, task: record.key }),
+          },
+        ]
+      : []),
     ...kinSpaceReaderMenu({ kit, plan, focus, views }),
-    ...(clientRecord && shapes.length
+    ...(identity && shapes.length
       ? [{ id: "space-layout", title: m(copy.yours), items: shapes }]
       : shapes),
     ...(removal.action ? [removal.action] : []),
@@ -525,6 +540,7 @@ function ReadySpace({
   const listKit: KinSpaceKit = {
     ...kit,
     pageControls: plan,
+    removalInBar: identity?.list,
     ...(clientRecord && paired
       ? {
           clientTools: {
@@ -544,19 +560,20 @@ function ReadySpace({
   const menus = clientRecord ? [] : [...addBar.menus];
   if (!clientRecord && choices.length)
     menus.push({
-      title: shapes.length ? m(copy.yours) : gt`More actions`,
+      title: shapes.length && !identity ? m(copy.yours) : gt`More actions`,
       icon: "ellipsis",
       items: choices,
     });
   // Keep a long name in the wrapping body instead of cutting it off in a single-line bar.
-  const buttons = 1 + menus.length + addBar.actions.length + (record ? 1 : 0);
+  const buttons = 1 + menus.length + addBar.actions.length;
   const heading =
     identity?.title &&
     !removal.undo &&
     headerTitleRoom(fontScale, identity.title) <= width - 32 - buttons * HEADER_BUTTON
       ? { key: identity.row.key, title: identity.title }
       : null;
-  const title = heading?.title ?? (openKey ? page?.title : homeTitle) ?? view.body.name;
+  const title =
+    heading?.title ?? (openKey && !identity?.title ? page?.title : homeTitle) ?? view.body.name;
   // One field narrows every list on the page; Prospects keeps its own, and record pages have none.
   const anchor = deals.search ? undefined : plan.search;
   const search: AppBarSearch | undefined = anchor
@@ -699,23 +716,7 @@ function ReadySpace({
       pull={pull}
       {...((deals.search ?? search) ? { search: deals.search ?? search } : {})}
       showTop={problem}
-      actions={[
-        ...(record
-          ? [
-              {
-                accessibilityLabel: m(copy.fullView),
-                icon: "list.bullet" as const,
-                onPress: () =>
-                  record.kind === "client"
-                    ? openRecord("KinClient", { ...target, party: record.key })
-                    : record.kind === "project"
-                      ? openRecord("KinProject", { ...target, project: record.key })
-                      : openRecord("KinWorkItem", { ...target, task: record.key }),
-              },
-            ]
-          : []),
-        ...addBar.actions,
-      ]}
+      actions={addBar.actions}
       menus={menus}
     >
       {deals.results}

@@ -504,6 +504,7 @@ function ReadySpace(
   const dealFirst = first?.type === "slot" && first.slot === "deal";
   const detailKit = {
     ...kit,
+    canReadWork: useAtomValue(kinClient.workRead.permissionAtom(props.environmentId)),
     openPage: opened?.id,
     param: props.openKey ?? undefined,
     close: () => props.onOpen(null),

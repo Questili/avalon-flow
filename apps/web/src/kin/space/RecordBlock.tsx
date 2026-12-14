@@ -41,9 +41,8 @@ export function useRecordRemove(kit: Kit, list: KinSpaceList, row: KinSpaceRow |
   const [removing, setRemoving] = useState(false);
   if (!row?.can.remove) return null;
   const { m } = kit;
-  const remove = async (
-    title = typeof row.values.title === "string" ? row.values.title : row.key,
-  ) => {
+  const remove = async (label?: string) => {
+    const title = label ?? (typeof row.values.title === "string" ? row.values.title : row.key);
     setRemoving(true);
     const out = await kit.send
       .change({ _tag: "remove", list, key: row.key, rev: row.rev })

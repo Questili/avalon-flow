@@ -228,7 +228,11 @@ export function KinSpaceRecordBlock({
   const row = selected?.row ?? list?.rows.find((one) => one.key === param);
   const paired = kinSpaceRecordPanel(kit, block) !== null;
   const headingInBar = useKinSpaceHeading(param ?? "");
-  const { action, undo, error } = useKinSpaceRemoval(kit, block.list, paired ? undefined : row);
+  const { action, undo, error } = useKinSpaceRemoval(
+    kit,
+    block.list,
+    paired || kit.removalInBar === block.list ? undefined : row,
+  );
   if (block.hidden) return null;
   if (undo) return undo;
   if (list === undefined || row === undefined)
@@ -257,7 +261,10 @@ export function KinSpaceRecordBlock({
   const controls = [...writable, ...custom];
   const heading = fields.get(first ?? "");
   const title = (heading && kit.text(heading, row.values[heading.name])) ?? row.key;
-  const showHeading = !paired && headingInBar !== title && !(heading && writable.includes(heading));
+  const showHeading =
+    !paired &&
+    headingInBar !== title &&
+    (selected !== undefined || !(heading && writable.includes(heading)));
   const recordText = !paired && selected ? kinSpaceRecordText(selected, kit.amount) : "";
   const details = standard.flatMap((name) => {
     const field = fields.get(name);
@@ -304,7 +311,7 @@ export function KinSpaceRecordBlock({
           fields={controls}
           send={send}
           people={view.people}
-          headingField={headingInBar === title ? first : undefined}
+          headingField={headingInBar === title || showHeading ? first : undefined}
         />
       ) : null}
       {error}

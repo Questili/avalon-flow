@@ -6,6 +6,7 @@ import {
   KIN_SPACE_SLOT_PART,
   kinSpaceIsNativeSlot,
   type KinSpaceBlock,
+  type KinSpaceList,
   type KinRecordKey,
   type KinSpaceOp,
   type KinWorkPrincipal,
@@ -55,6 +56,7 @@ export interface KinSpaceKit extends KinSpaceDisplay {
   /** The reader's view of each list on the page, picked from the bar's menu. */
   readonly views?: ReturnType<typeof useKinSpacePageViews>;
   readonly canReadWork?: boolean;
+  readonly removalInBar?: KinSpaceList | undefined;
   readonly clientTools?: {
     readonly fields: ReactNode;
     readonly showsOwner: boolean;
