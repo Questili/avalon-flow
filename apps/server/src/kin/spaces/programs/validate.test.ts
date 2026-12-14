@@ -36,6 +36,18 @@ describe("parseProcess", () => {
     for (const assignee of ["", 7, "x".repeat(81)])
       expect(() => parseProcess(task({ assignee }))).toThrow("assignee takes one teammate’s name.");
   });
+  it("names the lists a record button works on and that workflows send no outside email", () => {
+    for (const list of ["clients", "deals", "invoices"])
+      expect(() => parseProcess(baseProcess({ start: { when: "recordButton", list } }))).toThrow(
+        "Record buttons work on shared tasks (work), projects and team lists (list:<id>), not Clients, Deals or Invoices. Workflows can’t send email outside the company.",
+      );
+    expect(
+      parseProcess(baseProcess({ start: { when: "recordButton", list: "work" } })).start,
+    ).toEqual({
+      when: "recordButton",
+      list: "work",
+    });
+  });
   it("accepts bounded whole date offsets only", () => {
     const start = { when: "date", list: "projects", field: "due" };
     for (const days of [-365, 0, 365])

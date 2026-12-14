@@ -65,7 +65,7 @@ expect_in "$ALL" '"changed":2' "Protect all didn't protect the two it could: $AL
 expect_in "$ALL" "\"repo\":\"$FREE\"" "Protect all didn't name the repo it couldn't"
 expect_in "$ALL" '"problem":"plan"' "Protect all didn't say why"
 [[ "$(guard "$OPEN_ORG")" == "protected true -" ]] || fail "$OPEN_ORG isn't protected by Kin"
-expect_in "$(rulesets "$OPEN_OWN")" "Kin: only admins change the default branch" "no Kin ruleset on $OPEN_OWN"
+expect_in "$(rulesets "$OPEN_OWN")" "Avalon Flow: only admins change the default branch" "no Avalon Flow ruleset on $OPEN_OWN"
 
 # Remove takes off Kin's own and never the owner's.
 KEPT="$(kv as owner rpc kin.github.guard.set "{\"repos\":[\"$OWN_RULES\"],\"on\":false}")"

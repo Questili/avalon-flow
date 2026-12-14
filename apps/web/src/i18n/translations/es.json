@@ -25490,5 +25490,32 @@
   "30c8423abdbbfe1c": "Restaurar el orden original",
   "f5162206cf49628e": "La exportación es demasiado grande para un solo archivo; pide una copia de seguridad a quien administra el servidor.",
   "8244f511b0fb6130": "Un zip con tus clientes, contactos, proyectos, listas, documentos y archivos, tu equipo y los chats que puedes leer.",
-  "eec88ac1d53a06af": "No es una copia de seguridad completa: la importación recupera clientes, contactos, proyectos y entradas. Las claves, los inicios de sesión y los datos bancarios nunca salen."
+  "eec88ac1d53a06af": "No es una copia de seguridad completa: la importación recupera clientes, contactos, proyectos y entradas. Las claves, los inicios de sesión y los datos bancarios nunca salen.",
+  "aecb583b34e7429b": "Cuentas de IA",
+  "3e599802901a5965": "Aún no hay nada en lo que iniciar sesión",
+  "d8da4e798b2c2f75": [
+    "Pide a quien gestiona ",
+    ["environment"],
+    " que configure allí una cuenta de IA."
+  ],
+  "5682adc26bd4d0fc": [
+    "Aún no está listo en ",
+    ["environment"],
+    ". Pide a quien lo gestiona que lo configure."
+  ],
+  "9ae4000ba3327b70": "Solo las cifras compartidas con el equipo.",
+  "4e915f07f7dc803c": [
+    "Solo las cifras compartidas con el equipo y el dinero archivado en ",
+    ["projects"],
+    "."
+  ],
+  "1123b8fd42e6a61f": ["Solo el dinero archivado en ", ["projects"], "."],
+  "0eea9719fe9b2c5f": "No hay nada compartido contigo",
+  "2a148ee9e40bf4c6": "El propietario o un copropietario comparte facturas, pagos y gastos con el equipo. Todavía no hay nada compartido.",
+  "8df3ec986228741b": [
+    "El propietario o un copropietario comparte cifras con el equipo, y el dinero archivado en ",
+    ["projects"],
+    " aparece aquí. Todavía no hay."
+  ],
+  "fbe236c89d9bafd3": ["El dinero archivado en ", ["projects"], " aparece aquí. Todavía no hay."]
 }

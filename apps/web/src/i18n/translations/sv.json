@@ -25306,5 +25306,28 @@
   "30c8423abdbbfe1c": "Återställ ursprunglig ordning",
   "f5162206cf49628e": "Exporten är för stor för en enda fil. Be den som sköter servern om en säkerhetskopia.",
   "8244f511b0fb6130": "En zip med dina kunder, kontakter, projekt, listor, dokument och filer, ditt team och chattarna du kan läsa.",
-  "eec88ac1d53a06af": "Det är ingen fullständig säkerhetskopia: importen återställer kunder, kontakter, projekt och poster. Nycklar, inloggningar och bankuppgifter lämnar aldrig servern."
+  "eec88ac1d53a06af": "Det är ingen fullständig säkerhetskopia: importen återställer kunder, kontakter, projekt och poster. Nycklar, inloggningar och bankuppgifter lämnar aldrig servern.",
+  "aecb583b34e7429b": "AI-konton",
+  "3e599802901a5965": "Inget att logga in på än",
+  "d8da4e798b2c2f75": ["Be den som sköter ", ["environment"], " att konfigurera ett AI-konto där."],
+  "5682adc26bd4d0fc": [
+    "Inte klart på ",
+    ["environment"],
+    " än. Be den som sköter den att konfigurera det."
+  ],
+  "9ae4000ba3327b70": "Bara siffror som delas med teamet.",
+  "4e915f07f7dc803c": [
+    "Bara siffror som delas med teamet, och pengar som hör till ",
+    ["projects"],
+    "."
+  ],
+  "1123b8fd42e6a61f": ["Bara pengar som hör till ", ["projects"], "."],
+  "0eea9719fe9b2c5f": "Inget delat med dig",
+  "2a148ee9e40bf4c6": "Ägaren eller en delägare delar fakturor, betalningar och utgifter med teamet. Inget är delat än.",
+  "8df3ec986228741b": [
+    "Ägaren eller en delägare delar siffror med teamet, och pengar som hör till ",
+    ["projects"],
+    " visas här. Det finns inga än."
+  ],
+  "fbe236c89d9bafd3": ["Pengar som hör till ", ["projects"], " visas här. Det finns inga än."]
 }

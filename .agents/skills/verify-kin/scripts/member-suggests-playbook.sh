@@ -4,10 +4,14 @@ source "$(dirname "$0")/lib.sh"
 DOC="$(kv db "select key from kin_records where register_id = 'docs' and title = 'Chasing money' limit 1" | tail -1)"
 [[ "$DOC" == D-* ]] || fail "no Chasing money playbook in the seed"
 kv as zoya web open "docs?doc=$DOC" >/dev/null
-kv as zoya web click --name "Doc actions" >/dev/null
+# Suggest a change sits on the doc's own bar; the owner's Change this is neither there nor in Doc actions.
 kv as zoya web wait "Suggest a change" >/dev/null || fail "the playbook offers Zoya no way to suggest a change"
-expect_not_in "$(kv as zoya web snapshot)" "Change this" "Zoya is offered the owner's Change this"
-kv as zoya web click --name "Suggest a change" --role menuitem >/dev/null
+kv as zoya web click --name "Doc actions" >/dev/null
+offered="$(kv as zoya web snapshot)"
+expect_in "$offered" 'menu "Doc actions"' "Zoya's Doc actions didn't open"
+expect_not_in "$offered" "Change this" "Zoya is offered the owner's Change this"
+kv as zoya web click --name "Doc actions" >/dev/null
+kv as zoya web click --name "Suggest a change" --role button >/dev/null
 kv as zoya web wait "Chief of staff" >/dev/null || fail "Suggest a change didn't open the team agent's chat"
 composer="$(kv as zoya web snapshot --full)"
 expect_in "$composer" "Say what you'd change in Chasing money. The owner decides." "the composer doesn't say the owner decides"

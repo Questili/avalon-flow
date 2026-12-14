@@ -6,6 +6,8 @@ import { useGT } from "gt-react";
 
 import { ProviderSettingsPanel } from "../components/settings/ProviderSettingsPanel";
 import { useSettingsScope } from "../components/settings/SettingsScopeContext";
+import { KinProvidersPage } from "../kin/settings/KinProvidersPage";
+import { KIN_WEB_ONLY } from "../kin/kinWebOnly";
 
 const decodeEnvironmentId = Schema.decodeUnknownOption(EnvironmentId);
 const decodeProviderInstanceId = Schema.decodeUnknownOption(ProviderInstanceId);
@@ -23,6 +25,7 @@ function SettingsProvidersRoute() {
       </p>
     );
   }
+  if (KIN_WEB_ONLY) return <KinProvidersPage environment={environment} />;
   return (
     <ProviderSettingsPanel
       environmentId={environment.environmentId}

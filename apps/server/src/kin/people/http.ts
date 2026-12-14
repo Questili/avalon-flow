@@ -7,6 +7,7 @@ import {
   sessionIsChatOnly,
   type KinInviteAppResult,
 } from "@t3tools/contracts";
+import * as Context from "effect/Context";
 import * as Config from "effect/Config";
 import * as DateTime from "effect/DateTime";
 import * as Effect from "effect/Effect";
@@ -18,6 +19,8 @@ import { EnvironmentAuth } from "../../auth/EnvironmentAuth.ts";
 import { SessionStore } from "../../auth/SessionStore.ts";
 import { deriveAuthClientMetadata } from "../../auth/utils.ts";
 import { requestUrl } from "../../requestUrl.ts";
+import { KinIdentity } from "../chat/KinIdentity.ts";
+import { companyName } from "../work/companyProfile.ts";
 import { KinServer } from "../KinServer.ts";
 import * as People from "./KinPeople.ts";
 
@@ -39,10 +42,14 @@ export const layer = Layer.effectDiscard(
       "GET",
       KIN_INVITE_APP_ROUTE,
       Effect.gen(function* () {
-        if (Option.isNone((yield* KinServer).services))
-          return HttpServerResponse.empty({ status: 503 });
-        const result: KinInviteAppResult = { appScheme };
-        return yield* HttpServerResponse.json(result);
+        const { services } = yield* KinServer;
+        if (Option.isNone(services)) return HttpServerResponse.empty({ status: 503 });
+        const { orgId } = Context.get(services.value, KinIdentity).owner;
+        const result: KinInviteAppResult = {
+          appScheme,
+          companyName: yield* companyName(orgId).pipe(Effect.provideContext(services.value)),
+        };
+        return yield* HttpServerResponse.json(result, { headers: { "cache-control": "no-store" } });
       }).pipe(Effect.orElseSucceed(() => HttpServerResponse.empty({ status: 500 }))),
     );
     yield* router.add(

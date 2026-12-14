@@ -11,7 +11,7 @@ export const KIN_ONLY_SHARED_ROUTES = [
   "SettingsAppearance",
   // Settings → Language, from Kin's own Settings.
   "SettingsLanguage",
-  // AI account sign-in, from the first agent's form when the computer has no model to offer.
+  // AI account sign-in, from Settings and from the first agent's form when nothing is signed in.
   "SettingsProviderAccounts",
   "SettingsAbout",
   "SettingsOpenSourceLicenses",

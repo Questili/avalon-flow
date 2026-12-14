@@ -124,3 +124,68 @@ it.effect("does not count removed workflows toward the eight, but restoring one 
     }),
   ),
 );
+
+it.effect(
+  "a draft that leaves out earlier parts says what it dropped, and an unchanged one says nothing",
+  () =>
+    run((ctx) =>
+      Effect.gen(function* () {
+        const full: Process = {
+          ...reviewed,
+          condition: { calculation: "equal", values: [1, 1] },
+          figures: { Asked: "yes" },
+        };
+        const { id, rev } = yield* draft(ctx, full);
+        const same = yield* propose(actor(ctx), "same", { id, rev, draft: full });
+        assert.isUndefined(same.workflow.dropped);
+        const slim = yield* propose(actor(ctx), "slim", {
+          id,
+          rev: same.rev,
+          draft: { ...reviewed, steps: reviewed.steps.slice(1) },
+        });
+        assert.strictEqual(
+          slim.workflow.dropped,
+          "Left out of this version: the condition, figure “Asked”, 1 of 2 steps. Tell the person, or draft again including them.",
+        );
+      }),
+    ),
+);
+
+it.effect("the Chief discards only its own draft that was never turned on", () =>
+  run((ctx) =>
+    Effect.gen(function* () {
+      const fresh = yield* draft(ctx, reviewed);
+      const gone = yield* propose(actor(ctx), "undo", { ...fresh, discard: true });
+      assert.strictEqual(gone.receipt, "Workflow removed. Your Chief can bring it back.");
+      assert.deepStrictEqual(yield* stored(ctx, fresh.id), {
+        status: "removed",
+        rev: 2,
+        version: 1,
+      });
+      assert.isUndefined(yield* card(ctx, fresh.id));
+
+      const once = yield* draft(ctx, { ...reviewed, name: "Invented once on" });
+      yield* control(person(ctx), { ...once, action: "activate", requestId: "on" });
+      yield* control(person(ctx), { id: once.id, rev: 2, action: "pause", requestId: "off" });
+      const discard = (rev: number) =>
+        Effect.flip(propose(actor(ctx), "undo-" + rev, { id: once.id, rev, discard: true }));
+      const paused = yield* discard(3);
+      const edited = yield* propose(actor(ctx), "edit", { id: once.id, rev: 3, draft: reviewed });
+      for (const refusal of [paused, yield* discard(edited.rev)])
+        assert.strictEqual(
+          refusal.message,
+          "Only a draft that was never turned on can be discarded. Pause or remove this one in the Space; its history stays.",
+        );
+      assert.strictEqual((yield* stored(ctx, once.id))?.status, "draft");
+
+      const peer = yield* draft(ctx, { ...reviewed, name: "Invented peer draft" });
+      yield* ctx.sql`UPDATE kin_space_processes SET person_id = 'someone-else'
+        WHERE org_id = ${ctx.orgId} AND process_id = ${peer.id}`;
+      const notTheirs = yield* Effect.flip(
+        propose(actor(ctx), "undo-peer", { ...peer, discard: true }),
+      );
+      assert.strictEqual(reasonOf(notTheirs), "not_allowed");
+      assert.strictEqual((yield* stored(ctx, peer.id))?.status, "draft");
+    }),
+  ),
+);
