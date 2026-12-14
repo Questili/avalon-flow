@@ -28,14 +28,15 @@ export function kinSpacePageControls(
   const dealFilters = slots.has("dealFilters");
   const native = slots.has("taskQueue") || slots.has("projectList") || slots.has("clientDirectory");
   const single = !native && lists.length === 1 ? lists[0] : undefined;
-  const mine =
-    !dealFilters &&
-    single &&
-    sources
-      .find((one) => one.list === single.source.list)
-      ?.fields.some((field) => field.name === "owner" && field.kind === "person")
-      ? single.source.list
-      : undefined;
+  const mine = new Set(
+    lists.flatMap(({ source: { list } }) => {
+      if (dealFilters && (list === "clients" || list === "deals")) return [];
+      const fields = sources.find((one) => one.list === list)?.fields;
+      return fields?.some((field) => field.name === "owner" && field.kind === "person")
+        ? [list]
+        : [];
+    }),
+  );
   const figures = visible.filter(
     (one): one is KinSpaceFigure =>
       one.type === "figure" && sources.some((source) => source.list === one.source.list),

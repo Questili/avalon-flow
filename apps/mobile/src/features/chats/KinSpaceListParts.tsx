@@ -170,6 +170,7 @@ export function KinSpaceNarrowed({
   });
   const figure = plan.figures.find((one) => focus.active(one.source));
   const labels = [
+    ...(!plan.single && block ? [kinSpaceBlockTitle(block)] : []),
     ...(held.mine ? [KIN_SPACE_ONLY_MINE] : []),
     ...(figure
       ? [kinSpaceBlockTitle(figure)]

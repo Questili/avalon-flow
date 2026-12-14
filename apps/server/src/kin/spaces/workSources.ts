@@ -1,4 +1,5 @@
 import {
+  CLIENT_LINK_CHUNK,
   leadsVisibleProject,
   resolveMatchingWorkClients,
   workFocusSql,
@@ -57,8 +58,6 @@ import {
 
 export const workLists = ["work", "projects", "invoices"] as const;
 export type WorkList = (typeof workLists)[number] | KinSpaceRegister;
-
-const CLIENT_LINK_CHUNK = 500;
 
 const workClientAccess = Effect.fnUntraced(function* (orgId: KinOrgId, viewer: KinViewer) {
   if (!(yield* sectionOnFor(orgId, "clients"))) return null;

@@ -469,7 +469,7 @@ const shared = {
 export const spaceCatalogueTool = Tool.make("space_catalogue", {
   ...shared,
   description:
-    "Parts for building Spaces from scratch or changing them in chat: each block kind and what it takes, the lists they may read with each field's name, label and type, and what a block may run for them. A list or field that isn't here doesn't exist for them. Read-only.",
+    "Find Space ids, blocks, fields and workflows: each block kind and what it takes, the lists they may read with each field's name, label and type, and what a block may run for them. A list or field that isn't here doesn't exist for them. Read-only.",
   parameters: SpaceCatalogueInput,
   success: KinSpaceCatalogue,
 }).annotate(McpSchema.EnabledWhen, enabled);
@@ -477,14 +477,14 @@ export const spaceCatalogueTool = Tool.make("space_catalogue", {
 export const spaceReadTool = Tool.make("space_read", {
   ...shared,
   description:
-    "Read a Space layout (prospects, pipeline) and rev. Personal unless team:true. Returns an outline of what their page shows (each part by id, counts, up to three titles per list or column, figure values, warnings, how it looks on a phone), the definition with its rev, and their latest layout changes. behind: a part's id also lists the records behind its number. Read-only; records change with the record tools.",
+    "Read a Space layout (prospects, pipeline) and rev. Pass the exact id, never its displayed name. For a named Space first look up its id via space_catalogue with no arguments. The pipeline lives in prospects. Personal unless team:true. Returns the definition, page outline, counts, sample titles, warnings and history. behind: part id for records behind a number. Read-only.",
   parameters: SpaceReadInput,
   success: SpaceReadResult,
 }).annotate(McpSchema.EnabledWhen, enabled);
 
 export const spaceShapeTool = Tool.make("space_shape", {
   ...shared,
-  description: `Build, reorder or undo a Space page layout. Chief DM only. Use space_read for part ids and rev. New ids: start a-z, then a-z, 0-9 or hyphens, max 40 chars. Personal unless explicitly asked for team (team:true on both; owners create, owners/editors edit). Example ops: [{"op":"move","part":"prospects","into":"home","after":"start"},{"op":"set","part":"pipeline","props":{"layout":"rows","groupBy":null}}]. Hide via set hidden:true. undo:true takes back the last change; restore:N restores rev N. On ok:false nothing changed; use the supplied fix. Create with space:"new", create:"Name", optional icon and ops on empty home; keep returned id. blank:true replaces a layout only on request. Work lists/figures first, then one main add and up to 3 related actions. Use readable titles, not ids. Button-only needs an explicit request and controlsOnly:true. See space_catalogue for fields, slots, ops and workflows (preview/draft; owner activates). Send team field edits separately. New list: list_define then wait for approval. Layout never edits records, grants access or confirms actions. Say where to open it in All spaces.`,
+  description: `Edit Space layout (pipeline board/list, reorder). Create, hide or undo in a Chief DM only. Use space_read's space id and rev, never its name. Personal unless asked for team (team:true on both; owners create, editors can edit). Example ops: [{"op":"move","part":"prospects","into":"home","after":"start"},{"op":"set","part":"pipeline","props":{"layout":"rows","groupBy":null}}]. Hide via set hidden:true. undo:true or restore:N. On ok:false nothing changed; apply the supplied fix. Create: space:"new", create:"Name", optional icon, e.g. ops:[{"op":"add","into":"home","part":{"type":"slot","id":"add-task","slot":"newTask"}}]. Part ids lowercase, never camelCase. blank:true rebuild only on request. Work/figures first; one main add, ≤3 related actions. Give readable titles. Only explicit button-only requests get controlsOnly:true. space_catalogue has fields, slots and workflow guide (draft; owner activates). Separate team field edits. New list: list_define then await approval. Never edits records or grants access (Settings → Team). Tell where in All spaces.`,
   parameters: SpaceShapeInput,
   success: SpaceShapeResult,
 }).annotate(McpSchema.EnabledWhen, enabled);

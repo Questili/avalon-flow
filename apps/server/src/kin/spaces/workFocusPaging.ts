@@ -23,7 +23,8 @@ import type { WorkList } from "./workSources.ts";
 const WORK_STATES: ReadonlyArray<KinRecordState> = ["open", "doing", "waiting", "done", "dropped"];
 const DATE_QUERY_RE = /^[0-9\-t:.z+]+$/;
 const KNOWN_WORK_FIELDS = new Set(["title", "state", "owner", "due", "updated", "party"]);
-const CLIENT_MATCH_CAP = 500;
+// Match and hydrate one SQL batch of client ids. Wider searches use the exact full projection.
+export const CLIENT_LINK_CHUNK = 500;
 
 export type PartyMatch =
   | {
@@ -327,28 +328,28 @@ export const resolveMatchingWorkClients = Effect.fnUntraced(function* (
           FROM kin_records r
           WHERE r.org_id = ${orgId} AND r.register_id = 'clients'
             AND ${seenBy(sql, viewer)} AND ${clientMatch}
-          LIMIT ${CLIENT_MATCH_CAP + 1}`
+          LIMIT ${CLIENT_LINK_CHUNK + 1}`
       : !access.led
         ? yield* sql<Row>`SELECT r.record_id AS id, 1 AS strictOk, 1 AS ledOk
             FROM kin_records r
             WHERE r.org_id = ${orgId} AND r.register_id = 'clients'
               AND ${clientMatch}
               AND ${clientsPlaceSeenBy(sql, viewer)} AND ${crmSeenBy(sql, viewer)}
-            LIMIT ${CLIENT_MATCH_CAP + 1}`
+            LIMIT ${CLIENT_LINK_CHUNK + 1}`
         : !access.strict
           ? yield* sql<Row>`SELECT r.record_id AS id, 0 AS strictOk, 1 AS ledOk
               FROM kin_records r
               WHERE r.org_id = ${orgId} AND r.register_id = 'clients'
                 AND ${clientMatch} AND ${seenBy(sql, viewer)}
-              LIMIT ${CLIENT_MATCH_CAP + 1}`
+              LIMIT ${CLIENT_LINK_CHUNK + 1}`
           : yield* sql<Row>`SELECT r.record_id AS id,
                 CASE WHEN ${clientsPlaceSeenBy(sql, viewer)} AND ${crmSeenBy(sql, viewer)} THEN 1 ELSE 0 END AS strictOk,
                 1 AS ledOk
               FROM kin_records r
               WHERE r.org_id = ${orgId} AND r.register_id = 'clients'
                 AND ${clientMatch} AND ${seenBy(sql, viewer)}
-              LIMIT ${CLIENT_MATCH_CAP + 1}`;
-  if (rows.length > CLIENT_MATCH_CAP) return { kind: "overflow" } satisfies PartyMatch;
+              LIMIT ${CLIENT_LINK_CHUNK + 1}`;
+  if (rows.length > CLIENT_LINK_CHUNK) return { kind: "overflow" } satisfies PartyMatch;
   const both: Array<string> = [];
   const strictOnly: Array<string> = [];
   const ledOnly: Array<string> = [];

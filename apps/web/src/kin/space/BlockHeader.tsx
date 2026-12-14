@@ -44,7 +44,7 @@ export const SHAPE_ICONS: Record<KinSpaceMorph, typeof ListIcon> = {
   figure: HashIcon,
 };
 
-export { calendarField, drawnLayout, readerViews };
+export { calendarField, readerViews };
 
 /** The shapes a data block may take now, by name, and the one it has. */
 function shapesOf(block: KinSpaceBlock, kit: Kit) {

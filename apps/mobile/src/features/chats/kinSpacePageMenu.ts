@@ -111,30 +111,27 @@ export function kinSpaceReaderMenu(input: {
     const list = kit.view.lists.find((one) => one.list === block.source.list);
     if (list === undefined) return [];
     // A filter narrows the whole list, so two blocks of one list share the first block's.
-    const filter = filtered.has(list.list) ? null : filterItems(kit, block, list, focus);
+    const first = !filtered.has(list.list);
+    const selected = kinSpaceFocusFor(focus.focus, list.list)?.mine === true;
+    const mine =
+      first && plan.mine.has(list.list)
+        ? {
+            id: "mine:" + block.id,
+            title: KIN_SPACE_ONLY_MINE,
+            selected,
+            onPress: () => focus.mine(list.list, !selected),
+          }
+        : null;
+    const filter = first ? filterItems(kit, block, list, focus) : null;
     filtered.add(list.list);
-    const items = [filter, viewItems(kit, block, list, views)].filter((one) => one !== null);
+    const items = [mine, filter, viewItems(kit, block, list, views)].filter((one) => one !== null);
     return items.length === 0 ? [] : [{ block, items }];
   });
-  const mine = plan.mine;
-  const mineOn = mine !== undefined && kinSpaceFocusFor(focus.focus, mine)?.mine === true;
-  return [
-    ...(mine === undefined
-      ? []
-      : [
-          {
-            id: "mine",
-            title: KIN_SPACE_ONLY_MINE,
-            selected: mineOn,
-            onPress: () => focus.mine(mine, !mineOn),
-          },
-        ]),
-    ...(plan.single !== undefined
-      ? groups.flatMap((group) => group.items)
-      : groups.map(({ block, items }) => ({
-          id: `list:${block.id}`,
-          title: kinSpaceBlockTitle(block),
-          items,
-        }))),
-  ];
+  return plan.single
+    ? groups.flatMap((group) => group.items)
+    : groups.map(({ block, items }) => ({
+        id: "list:" + block.id,
+        title: kinSpaceBlockTitle(block),
+        items,
+      }));
 }

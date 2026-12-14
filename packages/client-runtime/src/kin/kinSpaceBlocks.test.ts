@@ -65,7 +65,7 @@ describe("kinSpaceBlocks", () => {
       [work, { ...work, list: "clients" }],
     );
     expect(plan.single).toBe(block);
-    expect(plan.mine).toBe("work");
+    expect([...plan.mine]).toEqual(["work"]);
     expect(plan.search).toBe("work");
     expect(plan.figures).toEqual([figure]);
     expect(
@@ -77,13 +77,13 @@ describe("kinSpaceBlocks", () => {
             fields: [{ name: "reviewer", label: "Reviewer", kind: "person", writes: false }],
           },
         ],
-      ).mine,
-    ).toBeUndefined();
+      ).mine.size,
+    ).toBe(0);
     const multiple = kinSpacePageControls([block, other], [work, { ...work, list: "clients" }]);
     expect(multiple.lists).toEqual([block, other]);
     expect(multiple.single).toBeUndefined();
     expect(multiple.search).toBe("work");
-    expect(multiple.mine).toBeUndefined();
+    expect([...multiple.mine]).toEqual(["work", "clients"]);
     expect(kinSpacePageControls([other], [work]).search).toBeUndefined();
     expect(
       kinSpacePageControls(

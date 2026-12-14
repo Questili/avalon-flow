@@ -47,7 +47,7 @@ import type { AppBarMenuItem, AppBarSearch } from "../../components/ui/AppBar.ty
 import { useNowMinuteMs } from "../../lib/clock";
 import { useDebouncedValue } from "../../state/queries";
 import { useKinListPull } from "./components/useKinListPull";
-import { KinTabContext, kinTabActions, kinTabFoot, useKinTab } from "./components/KinTab";
+import { kinTabActions, kinTabFoot, useKinTab } from "./components/KinTab";
 import { KinScrollView } from "./components/KinScrollView";
 import { KinWorkSearch } from "./KinWorkSearch";
 import { KinWorkFrame, KinWorkLoading } from "./components/KinWorkPieces";
@@ -100,25 +100,14 @@ export function KinSpaceTab({
   space,
   ...tab
 }: Tab & { readonly target: KinWorkTarget; readonly space: KinSpaceId }) {
-  const dock = useKinTab();
-  // Settings stays on Chats; a Space's bar keeps its room for the Space's own tools.
-  const room =
-    dock === null
-      ? null
-      : {
-          bottomClearance: dock.bottomClearance,
-          ...(dock.holdDraft ? { holdDraft: dock.holdDraft } : {}),
-        };
   return (
-    <KinTabContext value={room}>
-      <Space
-        key={JSON.stringify([target.environmentId, target.orgId, space])}
-        target={target}
-        params={{ ...target, space }}
-        openKey={null}
-        tab={tab}
-      />
-    </KinTabContext>
+    <Space
+      key={JSON.stringify([target.environmentId, target.orgId, space])}
+      target={target}
+      params={{ ...target, space }}
+      openKey={null}
+      tab={tab}
+    />
   );
 }
 

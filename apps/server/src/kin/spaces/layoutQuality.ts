@@ -9,20 +9,25 @@ import {
   type KinSpaceBlock,
   type KinSpaceBody,
   type KinSpaceCommand,
+  type KinSpaceFigure,
   type KinSpaceList,
+  type KinSpaceListBlock,
   type KinSpaceOpInput,
   type KinSpacePage,
   type KinSpaceProblem,
   type KinSpaceRegister,
+  type KinSpaceSlot,
+  type KinSpaceSource,
+  type KinSpaceWhere,
 } from "@t3tools/contracts";
 
 import { KIN_SPACE_PRESETS } from "./presets.ts";
 
 /**
- * Pure Chief layout quality rules. Checked before saving a Chief-authored layout so Spaces open
- * with work and figures first, put the main add first with few secondary commands, keep adds
- * related to the work shown, use human-readable titles, and build button-only pages only when
- * explicitly requested via `controlsOnly: true`.
+ * Pure Chief layout quality rules. Checked against the whole candidate layout before saving so
+ * Spaces open with work and figures first, put the main add first with few secondary commands,
+ * keep adds related to the work shown, use human-readable titles, reject newly introduced
+ * structural duplicates on a page, and build button-only pages only via `controlsOnly: true`.
  */
 
 export interface ChiefLayoutQualityInput {
@@ -79,6 +84,8 @@ const WORK_SLOTS: ReadonlySet<string> = new Set([
   "dealFigures",
   "dealConcerns",
 ]);
+
+const UNIQUE_PAGE_SLOTS: ReadonlySet<string> = new Set([...WORK_SLOTS, "dealFilters"]);
 
 const PRIMARY_WORK_SLOTS: ReadonlySet<string> = new Set([
   "taskQueue",
@@ -228,26 +235,97 @@ const isCommandLeaf = (block: KinSpaceBlock): boolean => {
 const isSetupLeaf = (block: KinSpaceBlock): boolean =>
   block.hidden !== true && block.type === "slot" && SETUP_SLOTS.has(block.slot);
 
-const isPureCommandBlock = (block: KinSpaceBlock): boolean => {
+const hasVisibleCommand = (block: KinSpaceBlock): boolean => {
   if (block.hidden === true) return false;
   if (isCommandLeaf(block)) return true;
   if (block.type !== "container") return false;
-  const shown = visibleChildren(block.blocks);
-  return (
-    shown.length > 0 &&
-    shown.every((child) => isPureCommandBlock(child) || isSetupLeaf(child)) &&
-    shown.some(isPureCommandBlock)
-  );
+  return block.blocks.some(hasVisibleCommand);
 };
 
-const visibleLeaves = (blocks: ReadonlyArray<KinSpaceBlock>): Array<KinSpaceBlock> => {
+const visibleCommandLeafIds = (block: KinSpaceBlock): Array<string> => {
+  if (block.hidden === true) return [];
+  if (isCommandLeaf(block)) return [block.id];
+  if (block.type !== "container") return [];
+  const out: Array<string> = [];
+  for (const child of block.blocks) out.push(...visibleCommandLeafIds(child));
+  return out;
+};
+
+const visibleBlocks = (blocks: ReadonlyArray<KinSpaceBlock>): Array<KinSpaceBlock> => {
   const out: Array<KinSpaceBlock> = [];
-  for (const block of blocks) {
+  const stack: Array<KinSpaceBlock> = [];
+  for (let i = blocks.length - 1; i >= 0; i -= 1) stack.push(blocks[i]!);
+  while (stack.length > 0) {
+    const block = stack.pop()!;
     if (block.hidden === true) continue;
-    if (block.type === "container") out.push(...visibleLeaves(block.blocks));
-    else out.push(block);
+    out.push(block);
+    if (block.type === "container") {
+      for (let i = block.blocks.length - 1; i >= 0; i -= 1) stack.push(block.blocks[i]!);
+    }
   }
   return out;
+};
+
+const visibleLeaves = (blocks: ReadonlyArray<KinSpaceBlock>): Array<KinSpaceBlock> =>
+  visibleBlocks(blocks).filter((block) => block.type !== "container");
+
+const canonicalWhereClause = (clause: KinSpaceWhere): string => {
+  if (clause.op === "empty" || clause.op === "set") {
+    return JSON.stringify([clause.field, clause.op]);
+  }
+  if (clause.op === "in") {
+    const values = Array.isArray(clause.value)
+      ? [...new Set(clause.value)].sort()
+      : clause.value === undefined
+        ? []
+        : [clause.value];
+    if (values.length === 1 && values[0] !== "$param.key") {
+      return JSON.stringify([clause.field, "is", values[0]]);
+    }
+    return JSON.stringify([clause.field, "in", values]);
+  }
+  if (clause.op === "has" && typeof clause.value === "string") {
+    const value =
+      clause.value === "me" || clause.value === "$param.key"
+        ? clause.value
+        : clause.value.toLowerCase();
+    return JSON.stringify([clause.field, "has", value]);
+  }
+  return JSON.stringify([clause.field, clause.op, clause.value ?? null]);
+};
+
+const canonicalSourceParams = (
+  params: KinSpaceSource["params"],
+): ReadonlyArray<readonly [string, string]> => {
+  if (params === undefined) return [];
+  const entries: Array<readonly [string, string]> = [];
+  for (const key of ["anchor", "asOf", "scenario", "since"] as const) {
+    const value = params[key];
+    if (value !== undefined) entries.push([key, value]);
+  }
+  return entries;
+};
+
+const sourceScopeKey = (source: KinSpaceSource): string => {
+  const where = [...new Set((source.where ?? []).map(canonicalWhereClause))].sort();
+  const params = canonicalSourceParams(source.params);
+  return JSON.stringify([source.list, params, where]);
+};
+
+const figureMetricKey = (block: KinSpaceFigure): string =>
+  JSON.stringify([
+    sourceScopeKey(block.source),
+    block.agg.op,
+    block.agg.op === "sum" ? block.agg.field : null,
+    block.groupBy ?? null,
+  ]);
+
+const figureMetricLabel = (block: KinSpaceFigure): string => {
+  const agg =
+    block.agg.op === "count"
+      ? `count of ${block.source.list}`
+      : `sum of ${block.agg.field} on ${block.source.list}`;
+  return block.groupBy === undefined ? agg : `${agg} grouped by ${block.groupBy}`;
 };
 
 const isSingleSetupPage = (page: KinSpacePage): boolean => {
@@ -355,20 +433,6 @@ const STARTER_PAGES: ReadonlyArray<ReadonlyArray<KinSpacePage>> = Object.entries
 const isStarterRebuild = (body: KinSpaceBody): boolean =>
   STARTER_PAGES.some((pages) => NodeUtil.isDeepStrictEqual(body.pages, pages));
 
-const rawPartHasCommand = (part: unknown): boolean => {
-  if (!isObject(part)) return false;
-  if (part.type === "actions") return true;
-  if (
-    part.type === "slot" &&
-    typeof part.slot === "string" &&
-    (kinSpaceIsCommand(part.slot) || part.slot === "moneyActions" || SETUP_SLOTS.has(part.slot))
-  )
-    return true;
-  if (part.type === "container" && Array.isArray(part.blocks))
-    return part.blocks.some(rawPartHasCommand);
-  return false;
-};
-
 const rawPartIds = (part: unknown): Array<string> => {
   if (!isObject(part)) return [];
   const ids: Array<string> = [];
@@ -379,14 +443,12 @@ const rawPartIds = (part: unknown): Array<string> => {
   return ids;
 };
 
-const inspectOps = (ops: ReadonlyArray<KinSpaceOpInput>, after: KinSpaceBody) => {
-  const afterById = new Map(kinSpaceBlocks(after).map((block) => [block.id, block] as const));
+const inspectOps = (ops: ReadonlyArray<KinSpaceOpInput>) => {
   const atById = new Map<string, string>();
   const opById = new Map<string, KinSpaceOpInput>();
   const touchedTitles = new Set<string>();
   const addedPages = new Set<string>();
   let nameOp: { readonly at: string; readonly op: KinSpaceOpInput } | undefined;
-  let addsCommand = false;
 
   for (const [index, op] of ops.entries()) {
     const at = `ops[${index}]`;
@@ -416,7 +478,6 @@ const inspectOps = (ops: ReadonlyArray<KinSpaceOpInput>, after: KinSpaceBody) =>
             opById.set(id, op);
             touchedTitles.add(id);
           }
-          if (rawPartHasCommand(op.part)) addsCommand = true;
         }
         break;
       case "set":
@@ -424,26 +485,46 @@ const inspectOps = (ops: ReadonlyArray<KinSpaceOpInput>, after: KinSpaceBody) =>
           atById.set(op.part, at);
           opById.set(op.part, op);
           if ("title" in op.props || "items" in op.props) touchedTitles.add(op.part);
-          if (
-            op.props.type === "actions" ||
-            (typeof op.props.slot === "string" &&
-              (kinSpaceIsCommand(op.props.slot) || op.props.slot === "moneyActions"))
-          )
-            addsCommand = true;
         }
         break;
       case "move":
         if (typeof op.part === "string") {
           atById.set(op.part, at);
           opById.set(op.part, op);
-          const moved = afterById.get(op.part);
-          if (moved !== undefined && (isPureCommandBlock(moved) || isSetupLeaf(moved)))
-            addsCommand = true;
         }
         break;
     }
   }
-  return { atById, opById, touchedTitles, addedPages, nameOp, addsCommand };
+  return { atById, opById, touchedTitles, addedPages, nameOp };
+};
+
+const indexParents = (body: KinSpaceBody) => {
+  const parentOf = new Map<string, string>();
+  const directChildren = new Map<string, Set<string>>();
+  const visit = (placeId: string, blocks: ReadonlyArray<KinSpaceBlock>) => {
+    const children = new Set<string>();
+    directChildren.set(placeId, children);
+    for (const block of blocks) {
+      children.add(block.id);
+      parentOf.set(block.id, placeId);
+      if (block.type === "container") visit(block.id, block.blocks);
+    }
+  };
+  for (const page of body.pages) visit(page.id, page.blocks);
+  return { parentOf, directChildren };
+};
+
+const isAncestorOf = (
+  parentOf: ReadonlyMap<string, string>,
+  ancestorId: string,
+  nodeId: string,
+): boolean => {
+  let cursor: string | undefined = nodeId;
+  while (cursor !== undefined) {
+    if (cursor === ancestorId) return true;
+    cursor = parentOf.get(cursor);
+  }
+  return false;
 };
 
 interface MisplacedCommand {
@@ -453,43 +534,193 @@ interface MisplacedCommand {
   readonly parentId: string;
 }
 
-const findCommandsBeforeWork = (
+const findMisplacedInFlow = (
   parentId: string,
-  blocks: ReadonlyArray<KinSpaceBlock>,
-  skipSide: boolean,
+  flow: ReadonlyArray<KinSpaceBlock>,
 ): Array<MisplacedCommand> => {
   const out: Array<MisplacedCommand> = [];
-  const flow = blocks.filter(
-    (block) => block.hidden !== true && (!skipSide || block.column !== "side"),
-  );
   const firstWorkIndex = flow.findIndex(hasWorkOrFigure);
-  if (firstWorkIndex > 0) {
-    const firstWork = flow[firstWorkIndex]!;
-    let lastWork = firstWork;
-    for (const block of flow) if (hasWorkOrFigure(block)) lastWork = block;
-    for (let i = 0; i < firstWorkIndex; i += 1) {
-      const candidate = flow[i]!;
-      if (isPureCommandBlock(candidate))
-        out.push({ cmd: candidate, firstWork, lastWork, parentId });
+  if (firstWorkIndex <= 0) return out;
+  const firstWork = flow[firstWorkIndex]!;
+  let lastWork = firstWork;
+  for (const block of flow) if (hasWorkOrFigure(block)) lastWork = block;
+  for (let i = 0; i < firstWorkIndex; i += 1) {
+    const candidate = flow[i]!;
+    if (hasVisibleCommand(candidate)) {
+      out.push({ cmd: candidate, firstWork, lastWork, parentId });
     }
-  }
-  for (const block of blocks) {
-    if (block.hidden !== true && block.type === "container")
-      out.push(...findCommandsBeforeWork(block.id, block.blocks, false));
   }
   return out;
 };
 
-const beforeCommandIdsBeforeWork = (page: KinSpacePage | undefined): ReadonlySet<string> =>
-  page === undefined
-    ? new Set()
-    : new Set(findCommandsBeforeWork(page.id, page.blocks, true).map((one) => one.cmd.id));
+const findCommandsBeforeWork = (page: KinSpacePage): Array<MisplacedCommand> => {
+  const out: Array<MisplacedCommand> = [];
+  const seen = new Set<string>();
+  const pushAll = (items: ReadonlyArray<MisplacedCommand>) => {
+    for (const item of items) {
+      if (seen.has(item.cmd.id)) continue;
+      seen.add(item.cmd.id);
+      out.push(item);
+    }
+  };
+
+  const topVisible = visibleChildren(page.blocks);
+  pushAll(findMisplacedInFlow(page.id, topVisible));
+  if (topVisible.some((block) => block.column === "side")) {
+    pushAll(
+      findMisplacedInFlow(
+        page.id,
+        topVisible.filter((block) => block.column !== "side"),
+      ),
+    );
+    pushAll(
+      findMisplacedInFlow(
+        page.id,
+        topVisible.filter((block) => block.column === "side"),
+      ),
+    );
+  }
+
+  const walkContainers = (blocks: ReadonlyArray<KinSpaceBlock>) => {
+    for (const block of blocks) {
+      if (block.hidden === true || block.type !== "container") continue;
+      pushAll(findMisplacedInFlow(block.id, visibleChildren(block.blocks)));
+      walkContainers(block.blocks);
+    }
+  };
+  walkContainers(page.blocks);
+  return out;
+};
+
+const beforeMisplacedCommandLeafIds = (page: KinSpacePage | undefined): ReadonlySet<string> => {
+  if (page === undefined || page.param !== undefined) return new Set();
+  const ids = new Set<string>();
+  for (const misplaced of findCommandsBeforeWork(page)) {
+    for (const leafId of visibleCommandLeafIds(misplaced.cmd)) ids.add(leafId);
+  }
+  return ids;
+};
+
+const mainAddFirstViolation = (
+  commands: ReadonlyArray<CommandEntry>,
+  primaryDomain: Domain | undefined,
+): {
+  readonly first: CommandEntry;
+  readonly preferred: CommandEntry;
+  readonly reason: "secondary" | "domain";
+} | null => {
+  if (commands.length < 2) return null;
+  const first = commands[0]!;
+  const firstPrimary = commands.find((cmd) => !cmd.isSecondary);
+  if (first.isSecondary && firstPrimary !== undefined) {
+    return { first, preferred: firstPrimary, reason: "secondary" };
+  }
+  const matchingMain =
+    primaryDomain === undefined
+      ? undefined
+      : commands.find((cmd) => !cmd.isSecondary && cmd.domain === primaryDomain);
+  if (
+    matchingMain !== undefined &&
+    first.domain !== primaryDomain &&
+    first.blockId !== matchingMain.blockId
+  ) {
+    return { first, preferred: matchingMain, reason: "domain" };
+  }
+  return null;
+};
+
+const groupByKey = <T>(
+  items: ReadonlyArray<T>,
+  keyOf: (item: T) => string,
+): Map<string, Array<T>> => {
+  const groups = new Map<string, Array<T>>();
+  for (const item of items) {
+    const key = keyOf(item);
+    const list = groups.get(key);
+    if (list === undefined) groups.set(key, [item]);
+    else list.push(item);
+  }
+  return groups;
+};
+
+const idsByKey = <T extends { readonly id: string }>(
+  items: ReadonlyArray<T>,
+  keyOf: (item: T) => string,
+): Map<string, Set<string>> => {
+  const out = new Map<string, Set<string>>();
+  for (const item of items) {
+    const key = keyOf(item);
+    const set = out.get(key);
+    if (set === undefined) out.set(key, new Set([item.id]));
+    else set.add(item.id);
+  }
+  return out;
+};
+
+const EMPTY_IDS: ReadonlySet<string> = new Set();
+
+const omitRecordKey = (
+  record: Readonly<Record<string, unknown>>,
+  key: string,
+): Record<string, unknown> => {
+  const out: Record<string, unknown> = {};
+  for (const [entryKey, value] of Object.entries(record)) {
+    if (entryKey !== key) out[entryKey] = value;
+  }
+  return out;
+};
+
+const totalFixForList = (
+  list: KinSpaceListBlock,
+  op: KinSpaceOpInput | undefined,
+  beforeBlock: KinSpaceBlock | undefined,
+  fullCheck: boolean,
+): unknown => {
+  if (op?.op === "add" && isObject(op.part) && op.part.id === list.id && "total" in op.part) {
+    return { ...op, part: omitRecordKey(op.part, "total") };
+  }
+  if (!fullCheck && beforeBlock?.type === "list") {
+    if (op?.op === "set" && op.part === list.id && isObject(op.props)) {
+      if (beforeBlock.total !== undefined) {
+        return { ...op, props: { ...op.props, total: null } };
+      }
+      if (Object.keys(op.props).some((key) => key !== "total")) {
+        return { ...op, props: omitRecordKey(op.props, "total") };
+      }
+      return undefined;
+    }
+    if (beforeBlock.total !== undefined) {
+      return { op: "set", part: list.id, props: { total: null } };
+    }
+  }
+  return undefined;
+};
+
+const listTotalConflictKeys = (page: KinSpacePage | undefined): ReadonlySet<string> => {
+  if (page === undefined) return EMPTY_IDS;
+  const leaves = visibleLeaves(page.blocks);
+  const sumKeys = new Set<string>();
+  for (const leaf of leaves) {
+    if (leaf.type === "figure" && leaf.agg.op === "sum") {
+      sumKeys.add(`${sourceScopeKey(leaf.source)}\0${leaf.agg.field}`);
+    }
+  }
+  if (sumKeys.size === 0) return EMPTY_IDS;
+  const conflicts = new Set<string>();
+  for (const leaf of leaves) {
+    if (leaf.type !== "list" || leaf.total === undefined) continue;
+    const key = `${sourceScopeKey(leaf.source)}\0${leaf.total}`;
+    if (sumKeys.has(key)) conflicts.add(`${leaf.id}\0${key}`);
+  }
+  return conflicts;
+};
 
 const titleFixForBlock = (
   op: KinSpaceOpInput | undefined,
   blockId: string,
   suggested: string,
   fullCheck: boolean,
+  beforeBlockIds: ReadonlySet<string>,
 ): unknown => {
   if (op?.op === "add" && isObject(op.part) && op.part.id === blockId) {
     return { ...op, part: { ...op.part, title: suggested } };
@@ -497,7 +728,9 @@ const titleFixForBlock = (
   if (op?.op === "set" && op.part === blockId && isObject(op.props)) {
     return { ...op, props: { ...op.props, title: suggested } };
   }
-  if (!fullCheck) return { op: "set", part: blockId, props: { title: suggested } };
+  if (!fullCheck && beforeBlockIds.has(blockId)) {
+    return { op: "set", part: blockId, props: { title: suggested } };
+  }
   return undefined;
 };
 
@@ -526,7 +759,7 @@ export function chiefLayoutProblems(
 ): ReadonlyArray<KinSpaceProblem> {
   const { before, after, ops, creating, blank, controlsOnly = false } = input;
   const fullCheck = creating || blank;
-  const info = inspectOps(ops, after);
+  const info = inspectOps(ops);
   const errors: Array<KinSpaceProblem> = [];
 
   if (fullCheck || info.nameOp !== undefined) {
@@ -544,7 +777,25 @@ export function chiefLayoutProblems(
 
   if (isStarterRebuild(after)) return errors;
 
-  // Human-readable titles on pages, blocks and action labels.
+  const beforePages = new Map(before.pages.map((page) => [page.id, page] as const));
+  const beforeBlockById = new Map(
+    kinSpaceBlocks(before).map((block) => [block.id, block] as const),
+  );
+  const beforeBlockIds = new Set(beforeBlockById.keys());
+  const beforeHierarchy = indexParents(before);
+  const afterHierarchy = indexParents(after);
+
+  const atForBlock = (blockId: string): string | undefined => {
+    let cursor: string | undefined = blockId;
+    while (cursor !== undefined) {
+      const at = info.atById.get(cursor);
+      if (at !== undefined) return at;
+      cursor = afterHierarchy.parentOf.get(cursor);
+    }
+    return undefined;
+  };
+
+  // Human-readable titles on visible pages, blocks and action labels.
   for (const page of after.pages) {
     const pageAt = info.atById.get(page.id);
     const pageOp = info.opById.get(page.id);
@@ -579,15 +830,14 @@ export function chiefLayoutProblems(
       });
     }
 
-    for (const block of kinSpaceBlocks({ ...after, pages: [page] })) {
-      if (block.hidden === true) continue;
+    for (const block of visibleBlocks(page.blocks)) {
       const at = info.atById.get(block.id);
       const op = info.opById.get(block.id);
       const touched = fullCheck || info.touchedTitles.has(block.id);
       if (block.title !== undefined && touched) {
         if (isIdLikeTitle(block.title, block.id)) {
           const suggested = humanizeTitle(block.title);
-          const fix = titleFixForBlock(op, block.id, suggested, fullCheck);
+          const fix = titleFixForBlock(op, block.id, suggested, fullCheck, beforeBlockIds);
           errors.push({
             code: "bad_value",
             ...(at ? { at } : {}),
@@ -603,7 +853,7 @@ export function chiefLayoutProblems(
         (block.type === "list" || block.type === "figure" || block.type === "chart")
       ) {
         const suggested = humanizeTitle(block.id);
-        const fix = titleFixForBlock(op, block.id, suggested, fullCheck);
+        const fix = titleFixForBlock(op, block.id, suggested, fullCheck, beforeBlockIds);
         errors.push({
           code: "bad_value",
           ...(at ? { at } : {}),
@@ -630,16 +880,138 @@ export function chiefLayoutProblems(
     }
   }
 
-  // Structural checks apply when creating, rebuilding from blank, or adding/moving commands.
-  if (!fullCheck && !info.addsCommand) return errors;
-
-  const beforePages = new Map(before.pages.map((page) => [page.id, page] as const));
-  const beforeBlockIds = new Set(kinSpaceBlocks(before).map((block) => block.id));
-
+  // Structural checks evaluate the full candidate layout against `before` so incremental,
+  // side-column, container, visibility, and action-item edits cannot bypass them.
   for (const page of after.pages) {
-    if (page.param !== undefined) continue;
     const prevPage = beforePages.get(page.id);
     const leaves = visibleLeaves(page.blocks);
+
+    // Newly introduced structural duplicates on a page (checked per page so per-tab variants stay allowed).
+    const prevLeaves = fullCheck || prevPage === undefined ? [] : visibleLeaves(prevPage.blocks);
+    const lists = leaves.filter((leaf): leaf is KinSpaceListBlock => leaf.type === "list");
+    const figures = leaves.filter((leaf): leaf is KinSpaceFigure => leaf.type === "figure");
+    const uniqueSlots = leaves.filter(
+      (leaf): leaf is KinSpaceSlot => leaf.type === "slot" && UNIQUE_PAGE_SLOTS.has(leaf.slot),
+    );
+
+    // D1. Duplicate visible lists over the same records/conditions (ignoring sort, title, layout).
+    const prevListIdsByScope = idsByKey(
+      prevLeaves.filter((leaf): leaf is KinSpaceListBlock => leaf.type === "list"),
+      (list) => sourceScopeKey(list.source),
+    );
+    for (const [scope, group] of groupByKey(lists, (list) => sourceScopeKey(list.source))) {
+      if (group.length < 2) continue;
+      const prevIds = prevListIdsByScope.get(scope) ?? EMPTY_IDS;
+      const keeper = group.find((list) => prevIds.has(list.id)) ?? group[0]!;
+      for (const dup of group) {
+        if (dup.id === keeper.id) continue;
+        if (prevIds.size >= 2 && prevIds.has(dup.id)) continue;
+        const at = atForBlock(dup.id);
+        const canOfferViewsFix =
+          !fullCheck &&
+          !beforeBlockIds.has(dup.id) &&
+          beforeBlockById.get(keeper.id)?.type === "list" &&
+          dup.layout !== keeper.layout &&
+          keeper.views !== undefined &&
+          !keeper.views.includes(dup.layout);
+        const fix = canOfferViewsFix
+          ? {
+              op: "set",
+              part: keeper.id,
+              props: {
+                views: [...new Set([keeper.layout, ...(keeper.views ?? []), dup.layout])],
+              },
+            }
+          : undefined;
+        const message = `Page ${page.id} already shows these records in "${keeper.id}". Use that list's views to switch layouts, or give "${dup.id}" a different filter.`;
+        errors.push({
+          code: "bad_value",
+          ...(at ? { at } : {}),
+          part: dup.id,
+          message,
+          ...(fix === undefined ? {} : { fix }),
+        });
+      }
+    }
+
+    // D2. Duplicate visible figures with the same source scope, aggregation, and groupBy.
+    const prevFigureIdsByMetric = idsByKey(
+      prevLeaves.filter((leaf): leaf is KinSpaceFigure => leaf.type === "figure"),
+      figureMetricKey,
+    );
+    for (const [metricKey, group] of groupByKey(figures, figureMetricKey)) {
+      if (group.length < 2) continue;
+      const prevIds = prevFigureIdsByMetric.get(metricKey) ?? EMPTY_IDS;
+      const keeper = group.find((fig) => prevIds.has(fig.id)) ?? group[0]!;
+      for (const dup of group) {
+        if (dup.id === keeper.id) continue;
+        if (prevIds.size >= 2 && prevIds.has(dup.id)) continue;
+        const at = atForBlock(dup.id);
+        errors.push({
+          code: "bad_value",
+          ...(at ? { at } : {}),
+          part: dup.id,
+          message: `Page ${page.id} already shows ${figureMetricLabel(dup)} in ${keeper.id}. Remove duplicate figure ${dup.id}, or change its filter, aggregation, or groupBy.`,
+        });
+      }
+    }
+
+    // D3. list.total duplicated by a same-scope sum figure on the same page.
+    const sumFiguresByScopeField = groupByKey(
+      figures.filter((fig) => fig.agg.op === "sum"),
+      (fig) => `${sourceScopeKey(fig.source)}\0${fig.agg.op === "sum" ? fig.agg.field : ""}`,
+    );
+    const prevListTotalConflicts = fullCheck ? EMPTY_IDS : listTotalConflictKeys(prevPage);
+    for (const list of lists) {
+      if (list.total === undefined) continue;
+      const scopeField = `${sourceScopeKey(list.source)}\0${list.total}`;
+      const matches = sumFiguresByScopeField.get(scopeField);
+      if (matches === undefined || matches.length === 0) continue;
+      if (!fullCheck && prevListTotalConflicts.has(`${list.id}\0${scopeField}`)) continue;
+      const figure = matches.find((fig) => beforeBlockIds.has(fig.id)) ?? matches[0]!;
+      const at = atForBlock(list.id) ?? atForBlock(figure.id);
+      const fix = totalFixForList(
+        list,
+        info.opById.get(list.id),
+        beforeBlockById.get(list.id),
+        fullCheck,
+      );
+      errors.push({
+        code: "bad_value",
+        ...(at ? { at } : {}),
+        part: list.id,
+        message: `Page ${page.id} already sums ${list.total} for these ${list.source.list} records in figure ${figure.id}. Drop total from list ${list.id} (or omit figure ${figure.id}) so the same total is not shown twice.`,
+        ...(fix === undefined ? {} : { fix }),
+      });
+    }
+
+    // D4. Repeated identical native work list slot or dealFilters on the same page.
+    const prevSlotIdsByName = idsByKey(
+      prevLeaves.filter(
+        (leaf): leaf is KinSpaceSlot => leaf.type === "slot" && UNIQUE_PAGE_SLOTS.has(leaf.slot),
+      ),
+      (slot) => slot.slot,
+    );
+    for (const [slotName, group] of groupByKey(uniqueSlots, (slot) => slot.slot)) {
+      if (group.length < 2) continue;
+      const prevIds = prevSlotIdsByName.get(slotName) ?? EMPTY_IDS;
+      const keeper = group.find((slot) => prevIds.has(slot.id)) ?? group[0]!;
+      for (const dup of group) {
+        if (dup.id === keeper.id) continue;
+        if (prevIds.size >= 2 && prevIds.has(dup.id)) continue;
+        const at = atForBlock(dup.id);
+        errors.push({
+          code: "bad_value",
+          ...(at ? { at } : {}),
+          part: dup.id,
+          message: `Page ${page.id} already includes the ${slotName} slot in ${keeper.id}. Place ${slotName} at most once per page and remove duplicate ${dup.id}.`,
+        });
+      }
+    }
+
+    if (page.param !== undefined) continue;
+    const prevHomePage =
+      prevPage !== undefined && prevPage.param === undefined ? prevPage : undefined;
     const hasWork = leaves.some(hasWorkOrFigure);
     const commands = pageCommands(page);
     const hasControls = commands.length > 0 || leaves.some(isSetupLeaf);
@@ -647,10 +1019,11 @@ export function chiefLayoutProblems(
     // 1. Command-only page only on explicit request (`controlsOnly: true`), keeping single setup requests working.
     if (!hasWork && hasControls && !isSingleSetupPage(page) && !controlsOnly) {
       const prevHadControlsOnly =
-        prevPage !== undefined &&
-        !isSingleSetupPage(prevPage) &&
-        !visibleLeaves(prevPage.blocks).some(hasWorkOrFigure) &&
-        (pageCommands(prevPage).length > 0 || visibleLeaves(prevPage.blocks).some(isSetupLeaf));
+        prevHomePage !== undefined &&
+        !isSingleSetupPage(prevHomePage) &&
+        !visibleLeaves(prevHomePage.blocks).some(hasWorkOrFigure) &&
+        (pageCommands(prevHomePage).length > 0 ||
+          visibleLeaves(prevHomePage.blocks).some(isSetupLeaf));
       if (fullCheck || !prevHadControlsOnly) {
         errors.push({
           code: "bad_value",
@@ -667,16 +1040,27 @@ export function chiefLayoutProblems(
 
     // 2. Work / figures first.
     if (hasWork) {
-      const preExisting = fullCheck ? new Set<string>() : beforeCommandIdsBeforeWork(prevPage);
-      for (const misplaced of findCommandsBeforeWork(page.id, page.blocks, true)) {
-        if (preExisting.has(misplaced.cmd.id)) continue;
-        const at = info.atById.get(misplaced.cmd.id);
+      const preExistingLeafIds = fullCheck
+        ? EMPTY_IDS
+        : beforeMisplacedCommandLeafIds(prevHomePage);
+      for (const misplaced of findCommandsBeforeWork(page)) {
+        const leafIds = visibleCommandLeafIds(misplaced.cmd);
+        if (!fullCheck && leafIds.length > 0 && leafIds.every((id) => preExistingLeafIds.has(id))) {
+          continue;
+        }
+        const at = atForBlock(misplaced.cmd.id) ?? atForBlock(misplaced.firstWork.id);
+        const canOfferMoveFix =
+          !fullCheck &&
+          beforeBlockIds.has(misplaced.cmd.id) &&
+          beforeHierarchy.directChildren.get(misplaced.parentId)?.has(misplaced.lastWork.id) ===
+            true &&
+          !isAncestorOf(beforeHierarchy.parentOf, misplaced.cmd.id, misplaced.parentId);
         errors.push({
           code: "bad_value",
           ...(at ? { at } : {}),
           part: misplaced.cmd.id,
           message: `Put work lists or figures before commands on page ${page.id}; ${misplaced.cmd.id} comes before ${misplaced.firstWork.id}.`,
-          ...(!fullCheck && beforeBlockIds.has(misplaced.cmd.id)
+          ...(canOfferMoveFix
             ? {
                 fix: {
                   op: "move",
@@ -695,15 +1079,20 @@ export function chiefLayoutProblems(
     if (hasWork && commands.length > 0) {
       const shownDomains = new Set<Domain>(workDomains);
       const allowedCommands = workDomains.flatMap((domain) => COMMANDS_BY_DOMAIN[domain] ?? []);
-      const prevCommands = new Set(
-        prevPage === undefined
+      const prevShownDomains = new Set<Domain>(
+        prevHomePage === undefined ? [] : pageWorkInfo(prevHomePage).domains,
+      );
+      const prevUnrelatedCommands = new Set(
+        prevHomePage === undefined
           ? []
-          : pageCommands(prevPage).map((one) => `${one.blockId}:${one.domain}`),
+          : pageCommands(prevHomePage)
+              .filter((one) => !prevShownDomains.has(one.domain))
+              .map((one) => `${one.blockId}:${one.domain}`),
       );
       for (const cmd of commands) {
         if (shownDomains.has(cmd.domain)) continue;
-        if (!fullCheck && prevCommands.has(`${cmd.blockId}:${cmd.domain}`)) continue;
-        const at = info.atById.get(cmd.blockId);
+        if (!fullCheck && prevUnrelatedCommands.has(`${cmd.blockId}:${cmd.domain}`)) continue;
+        const at = atForBlock(cmd.blockId);
         errors.push({
           code: "bad_value",
           ...(at ? { at } : {}),
@@ -715,53 +1104,43 @@ export function chiefLayoutProblems(
     }
 
     // 4. Main add first.
-    if (commands.length >= 2) {
-      const first = commands[0]!;
-      const firstPrimary = commands.find((cmd) => !cmd.isSecondary);
-      const matchingMain =
-        primaryDomain === undefined
-          ? undefined
-          : commands.find((cmd) => !cmd.isSecondary && cmd.domain === primaryDomain);
-      const prevFirst = prevPage === undefined ? undefined : pageCommands(prevPage)[0];
-      const unchangedOrder =
-        !fullCheck &&
-        prevFirst !== undefined &&
-        prevFirst.blockId === first.blockId &&
-        prevFirst.label === first.label;
-
-      if (!unchangedOrder) {
-        if (first.isSecondary && firstPrimary !== undefined) {
-          const at = info.atById.get(first.blockId);
-          errors.push({
-            code: "bad_value",
-            ...(at ? { at } : {}),
-            part: first.blockId,
-            message: `Put the main add command (${firstPrimary.label}) before secondary command ${first.label}.`,
-            allowed: [firstPrimary.slot ?? firstPrimary.label],
-          });
-        } else if (
-          matchingMain !== undefined &&
-          first.domain !== primaryDomain &&
-          first.blockId !== matchingMain.blockId
-        ) {
-          const at = info.atById.get(first.blockId);
-          errors.push({
-            code: "bad_value",
-            ...(at ? { at } : {}),
-            part: first.blockId,
-            message: `Put the main add command (${matchingMain.label}) first to match page ${page.id}'s primary work (${domainLabel(primaryDomain!)}).`,
-            allowed: [matchingMain.slot ?? matchingMain.label],
-          });
-        }
+    const mainViolation = mainAddFirstViolation(commands, primaryDomain);
+    if (mainViolation !== null) {
+      const prevViolation =
+        fullCheck || prevHomePage === undefined
+          ? null
+          : mainAddFirstViolation(
+              pageCommands(prevHomePage),
+              pageWorkInfo(prevHomePage).primaryDomain,
+            );
+      const unchangedViolation =
+        prevViolation !== null &&
+        prevViolation.reason === mainViolation.reason &&
+        prevViolation.first.blockId === mainViolation.first.blockId &&
+        prevViolation.first.domain === mainViolation.first.domain &&
+        prevViolation.first.isSecondary === mainViolation.first.isSecondary;
+      if (!unchangedViolation) {
+        const { first, preferred, reason } = mainViolation;
+        const at = atForBlock(first.blockId);
+        errors.push({
+          code: "bad_value",
+          ...(at ? { at } : {}),
+          part: first.blockId,
+          message:
+            reason === "secondary"
+              ? `Put the main add command (${preferred.label}) before secondary command ${first.label}.`
+              : `Put the main add command (${preferred.label}) first to match page ${page.id}'s primary work (${domainLabel(primaryDomain!)}).`,
+          allowed: [preferred.slot ?? preferred.label],
+        });
       }
     }
 
     // 5. Few secondary commands (at most 1 main add + 3 secondary commands per page).
     if (commands.length > MAX_COMMANDS_PER_PAGE) {
-      const prevCount = prevPage === undefined ? 0 : pageCommands(prevPage).length;
+      const prevCount = prevHomePage === undefined ? 0 : pageCommands(prevHomePage).length;
       if (fullCheck || commands.length > prevCount) {
         const overflow = commands[MAX_COMMANDS_PER_PAGE]!;
-        const at = info.atById.get(overflow.blockId);
+        const at = atForBlock(overflow.blockId);
         errors.push({
           code: "limit",
           ...(at ? { at } : {}),

@@ -589,7 +589,7 @@ it("puts a lone list's tools in the bar's one menu, with no heading, and a live 
     await renderBlock(tasks, 2);
     expect(pressed()).toEqual(["List"]);
 
-    // Several lists: each keeps its own tools under its own name, and none offers Only mine.
+    // Several sections of the same list share Only mine and Filter.
     const notes = { ...tasks, id: "notes", title: "Notes" };
     const plan = kinSpacePageControls([tasks, notes], shown.lists);
     const views = { shown: () => "rows" as const, pick: vi.fn() };
@@ -597,7 +597,7 @@ it("puts a lone list's tools in the bar's one menu, with no heading, and a live 
     expect(items.map((one) => one.title)).toEqual(["Tasks", "Notes"]);
     // One filter per list: the second block of the same list keeps only its own Show as.
     expect(items.map((one) => ("items" in one ? one.items.map((i) => i.title) : []))).toEqual([
-      ["Filter", "Show as"],
+      ["Only mine", "Filter", "Show as"],
       ["Show as"],
     ]);
   } finally {
