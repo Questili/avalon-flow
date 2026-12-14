@@ -11,7 +11,7 @@ import * as CheckIns from "../pulse/checkIns.ts";
 import * as DateTime from "effect/DateTime";
 import { leadProjectId } from "../lead/leadProject.ts";
 import * as KinSchedules from "../triggers/kinSchedules.ts";
-import { nativeScheduler } from "../triggers/kinSchedules.testkit.ts";
+import { knownProjects, nativeScheduler } from "../triggers/kinSchedules.testkit.ts";
 import type { SDKMessage } from "@anthropic-ai/claude-agent-sdk";
 import * as UsageService from "../../usage/UsageService.ts";
 import * as HostProcess from "@t3tools/shared/HostProcess";
@@ -496,6 +496,7 @@ it.effect.each(["enabled", "disabled", "run-now"] as const)(
             })),
           ),
         );
+        const projects = new Set<string>();
         const native = nativeScheduler(
           "kin-default",
           "lead",
@@ -523,6 +524,7 @@ it.effect.each(["enabled", "disabled", "run-now"] as const)(
               ),
             ),
           ),
+          Layer.provide(knownProjects(projects)),
           Layer.provide(toolHandlerServices),
           Layer.provide(
             Layer.mock(HttpServer.HttpServer)({
@@ -2021,7 +2023,8 @@ it.effect.each(["enabled", "disabled", "run-now"] as const)(
         );
         yield* TestClock.adjust("3 hours");
         yield* sql`INSERT INTO kin_memory_heads (org_id, branch, head)
-          VALUES (${person.orgId}, 'main', 'invented-head-two')
+          VALUES (${person.orgId}, 'main', 'invented-head-two'),
+            (${person.orgId}, ${Memory.MIGRATED_MARKER_BRANCH}, 'done')
           ON CONFLICT (org_id, branch) DO UPDATE SET head = excluded.head`;
         yield* startAgentWakeup({ orgId: person.orgId, agentId, threadId }).pipe(
           Effect.provide(services),
@@ -3314,6 +3317,15 @@ it.effect.each(["enabled", "disabled", "run-now"] as const)(
           at: "09:00",
           days: [0, 1, 2, 3, 4, 5, 6],
         };
+        expect
+          .soft(yield* call("kin_schedule", { ...laterRun, checkIn: true }))
+          .toContain('"itemId":"sch-');
+        assert.isTrue(projects.has(leadProjectId(person.orgId, agentId)));
+        assert.deepStrictEqual(
+          yield* sql`SELECT agent_id, check_in FROM kin_schedules
+            WHERE org_id = ${person.orgId} AND source_event = ${sourceEventId}`,
+          [{ agent_id: agentId, check_in: 1 }],
+        );
         expect.soft(yield* call("kin_schedule", laterRun)).toContain('"itemId":"sch-');
         expect
           .soft(yield* call("kin_cancel", { itemId: "earlier-routine", sourceEventId }))

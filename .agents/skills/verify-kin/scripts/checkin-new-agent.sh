@@ -23,8 +23,9 @@ for person in owner meera; do
 done
 # A member's Settings is hers alone: the address of Check-ins opens it on her profile.
 kv as zoya web open "/kin?settings=check-ins" >/dev/null
-kv as zoya web wait "Edit profile" >/dev/null || fail "Zoya's Settings didn't land on her profile"
+kv as zoya web wait "Working hours" >/dev/null || fail "Zoya's Settings didn't land on her profile"
 member="$(kv as zoya web snapshot)"
+expect_in "$member" "Edit name: Zoya Sheikh" "Settings didn't show Zoya's own profile"
 expect_not_in "$member" "Check-ins" "Zoya's Settings offer the company's Check-ins"
 expect_not_in "$member" "Round $RUN" "Zoya's Settings list the owner's check-ins"
 schedule="$(kv as owner rpc kin.checkIns.list | node -e 'let s="";process.stdin.on("data",d=>s+=d).on("end",()=>{const r=JSON.parse(s);process.stdout.write(r.checkIns.find(c=>c.title===process.argv[1])?.scheduleId??"")})' "Round $RUN")"
@@ -36,4 +37,6 @@ for _ in $(seq 1 120); do
   sleep 0.5
 done
 [[ "$status" == "completed" ]] || fail "Run now didn't complete a wake-up for $AGENT (last: ${status:-none})"
+expect_row "select agent_id from kin_wakeups where agent_id = '$agent_id' group by agent_id having count(*) = 1" \
+  "Run now should wake $AGENT exactly once"
 pass "$AGENT got a check-in from Settings › Check-ins, listed for Rhea and Meera only, and Run now woke it once"

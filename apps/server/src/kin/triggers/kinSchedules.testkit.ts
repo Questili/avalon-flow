@@ -71,7 +71,7 @@ const project = (id: string, title: string, workspaceRoot: string) =>
     deletedAt: null,
   });
 /** Projects by id, as T3's service keeps them; `made` holds the ids that exist. */
-const knownProjects = (made: Set<string>) =>
+export const knownProjects = (made: Set<string>) =>
   Layer.mock(ProjectService.ProjectService)({
     getById: (projectId) =>
       Effect.succeed(
