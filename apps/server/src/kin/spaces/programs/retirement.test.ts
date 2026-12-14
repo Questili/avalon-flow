@@ -64,7 +64,7 @@ it.effect(
           [personal, personId],
         ] as const) {
           yield* sql`INSERT INTO kin_space_shapes (org_id,space_id,person_id,rev,body_json,set_by,via,set_at)
-        VALUES (${orgId},${space},${audience},1,'{"version":1,"name":"Rota","pages":[{"id":"home","blocks":[]}]}','person:owner','rpc',1)`;
+        VALUES (${orgId},${space},${audience},1,'{"version":1,"name":"Rota","pages":[{"id":"home","blocks":[{"type":"slot","id":"tasks","slot":"taskQueue"}]}]}','person:owner','rpc',1)`;
         }
         const view = (id: KinPersonId, space: string) =>
           KinSpaces.view([who(id)], { orgId, space });
