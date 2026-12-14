@@ -22,6 +22,7 @@ import {
 } from "@t3tools/contracts";
 
 import type { AppSymbolName } from "../../components/ui/AppSymbol";
+import { kinHomeOpensSpace } from "./kinHomeTabs";
 
 export type KinBarTab = Exclude<KinDockTab, "chats" | "files">;
 
@@ -37,16 +38,31 @@ type Choice = {
   layout?: "starter" | "customized";
 };
 
-/** The same directory entry names a dock tab, its pushed screen and an old link. */
+/**
+ * The same directory entry names a dock tab, its pushed screen and an old link. Deals stands for
+ * the starter Prospects until that holds something, so it names Prospects' screen too.
+ */
 export function kinBarSpaceTitle(
-  choices: readonly Pick<Choice, "id" | "title">[],
+  choices: readonly Pick<Choice, "id" | "title" | "layout">[],
   space: string,
   labels: Readonly<Record<string, string>>,
 ): string | undefined {
   const primary = kinPrimarySpace(space);
-  const choice = choices.find(({ id }) => id === (primary ?? `space:${space}`));
-  return choice?.title ?? (primary ? labels[primary] : undefined);
+  const choice =
+    choices.find(({ id }) => id === (primary ?? `space:${space}`)) ??
+    (space === "prospects" ? choices.find((one) => one.id === "deals" && one.layout) : undefined);
+  return choice?.title ?? labels[primary ?? (choice?.id === "deals" ? "prospects" : "")];
 }
+
+/** A choice's name: its own, else its tab's; Deals opening the starter Prospects is Prospects. */
+export const kinBarChoiceTitle = (
+  choice: Pick<Choice, "id" | "title" | "layout">,
+  labels: Readonly<Record<string, string>>,
+  nativeTab: string,
+) =>
+  choice.title ??
+  labels[choice.id === "deals" && choice.layout ? "prospects" : nativeTab] ??
+  choice.id;
 
 export const KIN_SPACE_SYMBOL: Readonly<Record<KinSpaceIcon, AppSymbolName>> = {
   tasks: "checkmark.circle",
@@ -365,7 +381,13 @@ export function kinBarLayout(input: {
       clients && input.spaces.some((space) => space.id === "prospects" && !space.archived);
     const dealsOn = kinSectionOn(shell, "deals");
     collapseDeals = hasProspects && dealsOn;
-    if (clients && dealsOn && !hasProspects) choices.push({ id: "deals", team: true });
+    // With Spaces, Deals opens the starter Prospects (`kinHomeTabBody`) and goes by its name.
+    if (clients && dealsOn && !hasProspects)
+      choices.push({
+        id: "deals",
+        team: true,
+        ...(kinHomeOpensSpace("prospects", input.spaces) ? { layout: "starter" } : {}),
+      });
     for (const space of input.spaces) {
       if (space.archived || kinPrimarySpace(space.id)) continue;
       if (space.id === "prospects" && !clients) continue;

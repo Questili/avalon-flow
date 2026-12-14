@@ -23,6 +23,8 @@ const KIN_DOCK_PLACES = {
   clients: msg({ context: "navigation tab, the company's clients" })`Clients`,
   files: msg({ context: "navigation tab, the company's files" })`Files`,
   deals: KIN_DEALS_TAB,
+  // Not a tab: the name Deals goes by while it opens the starter Prospects Space.
+  prospects: msg("Prospects"),
 };
 
 export const kinDockNativeTitles = (

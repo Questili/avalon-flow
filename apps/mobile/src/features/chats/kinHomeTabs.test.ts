@@ -5,6 +5,7 @@ import {
   kinAllSpacesAccessState,
   kinAllSpacesModel,
   kinBarChoiceSymbol,
+  kinBarChoiceTitle,
   kinBarLayout,
   kinBarOrder,
   kinBarPersonalMutation,
@@ -18,6 +19,7 @@ import {
 } from "./kinBar";
 
 import type { KinHost } from "@t3tools/client-runtime/kin/kinHost";
+import { kinDockNativeTab, kinDockNativeTitles } from "./components/kinDockTitles";
 import { KIN_SPACE_ICONS, type EnvironmentId } from "@t3tools/contracts";
 
 import {
@@ -222,6 +224,35 @@ describe("the phone's bottom bar", () => {
     });
     expect(noProspects.tabs).toEqual(["chats", "deals", "list:visits", "files"]);
     expect(noProspects.choices).toContainEqual({ id: "deals", team: true });
+  });
+  it("names Deals as the Prospects it opens, in All spaces, on the bar and on the pushed page", () => {
+    const labels = kinDockNativeTitles(undefined);
+    const titled = (input: Parameters<typeof kinBarLayout>[0]) => {
+      const { choices } = kinBarLayout(input);
+      const deals = choices.find((choice) => choice.id === "deals")!;
+      return {
+        listed: kinBarChoiceTitle(deals, labels, kinDockNativeTab("deals")),
+        pushed: kinBarSpaceTitle(choices, "prospects", labels),
+        opens: kinHomeTabBody({
+          tab: "deals",
+          work: true,
+          accessEnded: false,
+          space: deals.layout !== undefined,
+        }),
+      };
+    };
+    // No prospects yet, on a host with Spaces: Deals opens the starter Prospects.
+    expect(titled({ ...layout, spaces: [{ id: "tasks", name: "Tasks" }] })).toEqual({
+      listed: "Prospects",
+      pushed: "Prospects",
+      opens: { _tag: "space", space: "prospects" },
+    });
+    // A host without Spaces still opens Deals in Clients, under its own name.
+    expect(titled({ ...layout, spaces: [] })).toEqual({
+      listed: "Deals",
+      pushed: undefined,
+      opens: { _tag: "place", place: "clients", searchDeals: true },
+    });
   });
   it("opens available primary Spaces regardless of customized and merges saved Space pins", () => {
     const input = {

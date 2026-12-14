@@ -10,7 +10,13 @@ import { connectionAtomRuntime } from "../../../connection/runtime";
 import { appAtomRegistry } from "../../../state/atom-registry";
 import { useAtomCommand } from "../../../state/use-atom-command";
 import { kinDockNativeTab, kinDockNativeTitles } from "../components/kinDockTitles";
-import { kinBarLayout, kinBarSpaceNeedsYou, kinBarSpaceTitle, type KinBarSpace } from "../kinBar";
+import {
+  kinBarChoiceTitle,
+  kinBarLayout,
+  kinBarSpaceNeedsYou,
+  kinBarSpaceTitle,
+  type KinBarSpace,
+} from "../kinBar";
 import { kinPlacesAtom } from "./kinChatOnly";
 import { kinClient, kinReads } from "./kinClient";
 import type { KinWorkTarget } from "./useKinWork";
@@ -76,7 +82,7 @@ export function useKinBar(target: KinWorkTarget) {
   const labels = kinDockNativeTitles(undefined, useMessages());
   const choices = model.choices.map((choice) => ({
     ...choice,
-    title: choice.title ?? labels[kinDockNativeTab(choice.id)] ?? choice.id,
+    title: kinBarChoiceTitle(choice, labels, kinDockNativeTab(choice.id)),
   }));
   const canEditBar = useAtomValue(kinClient.spacesSetBar.permissionAtom(target.environmentId));
   const run = useAtomCommand(kinClient.spacesSetBar, { reportFailure: false });

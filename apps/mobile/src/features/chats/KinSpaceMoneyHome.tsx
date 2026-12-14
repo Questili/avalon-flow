@@ -41,6 +41,7 @@ import {
 import { KinWorkSearch } from "./KinWorkSearch";
 import { retryKinAccess } from "./state/kinClient";
 import { kinSpaceMoneyParts, type KinSpaceKit } from "./state/kinSpaceKit";
+import { kinSpaceMoneySearches } from "@t3tools/client-runtime/kin/kinSpaceBlocks";
 import {
   refreshKinWorkLive,
   useKinWork,
@@ -208,6 +209,7 @@ export function KinSpaceFrame({
       slots={slots}
       first={first}
       bankSetup={kinSpaceBankSetup(parts)}
+      searches={kinSpaceMoneySearches(parts, kit.view.ownerLevel)}
     />
   );
 }
@@ -217,8 +219,14 @@ function MoneySlotsFrame({
   slots,
   first,
   bankSetup,
+  searches,
   ...frame
-}: FrameProps & { first: string; slots: MoneyParts; bankSetup: KinMoneyBankSetup }) {
+}: FrameProps & {
+  first: string;
+  slots: MoneyParts;
+  bankSetup: KinMoneyBankSetup;
+  searches: boolean;
+}) {
   const parts = [...slots.values()];
   const money = useKinSpaceMoneyHome({
     kit,
@@ -236,8 +244,10 @@ function MoneySlotsFrame({
       money.pull.onRefresh();
     },
   };
-  // A page whose lists share a search keeps it; otherwise Money's own search is its one search.
-  const moneySearch = money.searchable && frame.search === undefined && kit.openKey === null;
+  // A page whose lists share a search keeps it; otherwise Money's own search is its one search,
+  // once the page shows Money's rows: a set-up action alone has nothing for it to find.
+  const moneySearch =
+    searches && money.searchable && frame.search === undefined && kit.openKey === null;
   return (
     <SpaceMoney value={{ first, money, slots }}>
       {moneySearch ? (
