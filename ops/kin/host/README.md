@@ -290,6 +290,14 @@ The server tries to notify the owner of a recorded failure after a manual reques
 
 **Verify the run.** Check `journalctl --user -u kin-backup` and `~/.t3/userdata/kin-backup-status.json`. Look for a new `ranAt` for this run, `ok: true` and a matching `lastGoodAt` (times are Unix milliseconds). If the record is missing or stale, treat the run as unverified. Check the destination and test a [restore](restore.md) before relying on it. The nightly script checks the stored files and memory blobs named by the SQLite snapshot against their hashes before replacing a backup. It doesn't verify every legacy attachment or test a restore.
 
+### Test the newest database backup
+
+As `kin`, run `~/t3code/ops/kin/host/restore-drill.sh` while the server is running. It checks the newest SQLite snapshot by modification time across the nightly volume and update backups. The limit is two days; use `--max-days 7` to test an older file. Allow space for the copy plus 1 GiB in the host's temporary folder.
+
+Integrity and foreign key checks run on a private copy, removed on exit. Its migration history must match the start of the live history, up to the running build's two migration heads. The totals compare ordinary tables, not individual records (`-` means absent). Each live count is a separate read-only SQLite query so it sees committed WAL data without holding a snapshot across the whole scan. Totals can change during the drill.
+
+On failure, check the backup mount and `journalctl --user -u kin-backup`. Preserve a damaged or incompatible backup for diagnosis, make a fresh backup and rerun the drill. A pass on an update snapshot does not verify the nightly volume. For files, secrets and a full recovery, follow [restore.md](restore.md).
+
 ### Continuous WAL replication (Litestream)
 
 For near-zero RPO on `statev2.sqlite` between nightly backups, install [Litestream](https://litestream.io/) **0.5+** and enable `kin-litestream.service`. Keep nightly `backup.sh` running alongside it: Litestream replicates only `statev2.sqlite`, not file or memory blobs, attachments, `secrets/`, recipes, or `service.env`.
