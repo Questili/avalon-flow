@@ -2566,6 +2566,18 @@ const make = Effect.gen(function* () {
                 Effect.mapError(askError),
                 Effect.filterOrFail(Predicate.isNotUndefined, () => askUnavailable),
               ),
+        decided: (option) =>
+          handler === undefined
+            ? Effect.void
+            : handler({
+                orgId: identity.orgId,
+                widget,
+                personId: identity.personId,
+                memberId: member?.memberId,
+                option,
+                via: "tap",
+                now: tapAt,
+              }).pipe(Effect.asVoid, Effect.mapError(askError)),
       })
       .pipe(Effect.mapError(askError));
     if (isKinChatError(settled)) return settled;

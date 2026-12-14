@@ -4,6 +4,7 @@ import * as Predicate from "effect/Predicate";
 import * as SqlClient from "effect/sql/SqlClient";
 import type { SqlError } from "effect/sql/SqlError";
 
+import { REFUSAL_WORDS } from "../refusalWords.ts";
 import { LEAD_T3_TOOLS } from "./t3Tools.ts";
 import { SALES_SHARED_TOOLS } from "../sales/policies.ts";
 import {
@@ -160,7 +161,50 @@ export const MONEY_IN_CHECK_REFUSAL =
 export const SPACE_ASKER_REFUSAL =
   "I read or change a space page for one person at a time, for whoever asks. Ask me again in your own message.";
 
+// These actions require owner level. A conditional tool like kin_defer can instead
+// refuse a destination, even in a teammate's own direct chat.
+const ownerLevelTools = {
+  // An agent's model is the owner's call, made in the owner's own chat.
+  agent_update: "refused",
+  team_open: "refused",
+  // Who may know an item is the owner's to decide.
+  memory_label: "refused",
+  kin_github_watch: "refused",
+  // Defining a list, payments and the company profile are the owner's (design 9.3, 4.9).
+  list_define: "refused",
+  payment_record: "refused",
+  money_propose: "refused",
+  money_query: "refused",
+  budget_set: "refused",
+  company_profile: "refused",
+  // How Kin is set up for the company is the owner level's to change.
+  company_sections: "refused",
+  numbers_watch: "refused",
+  // A statement is the owner's bank account; reading one marks the turn as a sensitive read.
+  statement_read: "refused",
+  statement_rows: "refused",
+  // Bills become the owner's expenses.
+  bills_add: "refused",
+  bills_list: "refused",
+  bill_set: "refused",
+  bill_recut: "refused",
+  // Generated files, recipes and issued numbers read and make the owner's records and money.
+  kin_document: "refused",
+  kin_recipes: "refused",
+  kin_issue: "refused",
+  kin_recipe_undo: "refused",
+  kin_receipt: "refused",
+  kin_connection_offer: "refused",
+  kin_connection_note: "refused",
+  mail_rule: "refused",
+  social_read: "refused",
+  social_lookup: "refused",
+  social_week: "refused",
+  social_pack: "refused",
+} as const;
+
 export const SHARED_TOOLS = {
+  ...ownerLevelTools,
   kin_chat_post: inTurnChat,
   kin_widget_upsert: inTurnChat,
   kin_ask: "allowed",
@@ -181,8 +225,6 @@ export const SHARED_TOOLS = {
   kin_chat_read: inAskedChat,
   // Lists only the names of the leads in the asked chat (`KinHandoff.leads`).
   kin_leads: "allowed",
-  // An agent's model is the owner's call, made in the owner's own chat.
-  agent_update: "refused",
   // Why agents can't work and the computer's state: no company data, and the asker's answer.
   kin_computer: "allowed",
   kin_place: "allowed",
@@ -198,15 +240,12 @@ export const SHARED_TOOLS = {
   kin_take_private: "allowed",
   // The asker's request, quoted as theirs, to someone who decides for them (`KinHandoff.relay`).
   kin_relay: "allowed",
-  // The Team room is owner-level: a turn someone else reads neither opens nor speaks there.
-  team_open: "refused",
+  // Speaking needs the agent's discussion turn, not just an owner-level asker.
   team_say: "refused",
   memory_search: "team_memory",
   memory_read: "team_memory",
   memory_write: "team_memory",
   kin_journal: "team_memory",
-  // Who may know an item is the owner's to decide.
-  memory_label: "refused",
   kin_defer: chatReminder,
   kin_schedule: chatRoutine,
   kin_schedule_control: ownDirectTurn,
@@ -222,7 +261,6 @@ export const SHARED_TOOLS = {
   kin_github_review_ask: "allowed",
   // A watched PR on a visible task, checked again in the write.
   kin_github_link: "view",
-  kin_github_watch: "refused",
   // Work tasks every person behind the turn may see, shaped as their own screens show them.
   records_query: "view",
   record_get: "view",
@@ -269,61 +307,30 @@ export const SHARED_TOOLS = {
   docs_search: "view",
   doc_history: "view",
   doc_restore: "view",
-  // Defining a list, payments and the company profile are the owner's (design 9.3, 4.9).
-  list_define: "refused",
-  payment_record: "refused",
-  money_propose: "refused",
   // Figures and dates of the money lines every person behind the turn sees, such as their
   // project's; the bank, budgets and the company's own figures stay the owner's.
   // The company's stage names: no deal, figure or client in them.
   deal_stages: "view",
   money_summary: "view",
-  money_query: "refused",
   money_in_check: "refused",
-  budget_set: "refused",
   // The numbers every person behind the turn sees; company money figures stay the owner level's.
   number_record: "view",
   numbers_read: "view",
   dates_query: "view",
-  company_profile: "refused",
-  // How Kin is set up for the company is the owner level's to change.
-  company_sections: "refused",
   // A space is one person's own page: read and shaped for the one person who asked, in any chat.
   space_read: spaceAsker,
   space_shape: spaceAsker,
   space_catalogue: spaceAsker,
-  numbers_watch: "refused",
-  // A statement is the owner's bank account; reading one marks the turn as a sensitive read.
-  statement_read: "refused",
-  statement_rows: "refused",
-  // Bills become the owner's expenses.
-  bills_add: "refused",
-  bills_list: "refused",
-  bill_set: "refused",
-  bill_recut: "refused",
   bill_cut: "refused",
   bill_read: "refused",
-  // Generated files, recipes and issued numbers read and make the owner's records and money.
-  kin_document: "refused",
-  kin_recipes: "refused",
-  kin_issue: "refused",
-  kin_recipe_undo: "refused",
-  kin_receipt: "refused",
   // Company mailboxes stay owner-only and personal connections stay own-direct (`turnMailboxes`);
   // company remote tools are authorized per tool by who asked (`ConnectionsService`), and a key
   // only on their own connection's card (`keyFromCard`).
   kin_connection_tools: connectionToolAllowed,
   kin_connection_call: connectionToolAllowed,
-  kin_connection_offer: "refused",
-  kin_connection_note: "refused",
   kin_connection_key: ownDirectTurn,
-  mail_rule: "refused",
   // Only making a draft is available outside the owner's Social turn.
-  social_read: "refused",
-  social_lookup: "refused",
   social_draft: ownDirectTurn,
-  social_week: "refused",
-  social_pack: "refused",
   ...SALES_SHARED_TOOLS,
   // A shell's worth of reach as the owner, on his GitHub login (`AgentSession`).
   ...t3ToolsRefused,
@@ -422,6 +429,8 @@ export const toolRefusal = Effect.fn("KinSharedTools.refusal")(
       const closed = yield* closedToTeammates(turn);
       if (closed !== undefined) return closed;
     }
+    if (Object.hasOwn(ownerLevelTools, name) && (yield* ownDirectTurn(turn, args)))
+      return REFUSAL_WORDS.ownerOnly;
     return refusal;
   },
   Effect.catchCause((cause) =>

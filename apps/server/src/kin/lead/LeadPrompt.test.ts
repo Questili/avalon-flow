@@ -2324,7 +2324,9 @@ it.effect("an owner turn names who is talking and states what the lead started a
     yield* sql`DELETE FROM kin_lead_tool_calls WHERE call_key = 'setup:sch-recap'`;
     yield* sql`UPDATE kin_schedules SET created_at = ${now - 1} WHERE task_id = 'scheduled'`;
     const draft = section(yield* build("undo-draft"));
-    expect(draft).toMatch(/Review rota.*Workflows → Remove/);
+    expect(draft).toMatch(
+      /Review rota.*space_shape workflow:\{id:"Review rota",rev:1,discard:true\}/,
+    );
     expect(draft).toMatch(/Morning recap.*kin_schedule replaces:"sch-recap"/);
     yield* sql`INSERT INTO kin_process_versions (org_id, process_id, version, body, created_at)
       VALUES (${orgId}, 'Review rota', 2, '{"name":"New rota"}', ${now + 7})`;
