@@ -153,9 +153,20 @@ jobs:
         run: |
           set -euo pipefail
           vp install --frozen-lockfile
-          env -u GITHUB_REPOSITORY -u T3CODE_DESKTOP_UPDATE_REPOSITORY \
-            vp run dist:desktop:artifact --platform "$PLATFORM" --target "$TARGET" --arch "$ARCH" \
-            --output-dir "$RUNNER_TEMP/desktop-out" --verbose
+          # The Intel build runs packaged x64 Electron under Rosetta to make its compile cache,
+          # within a 120s limit. The first run's translation on this 3-core runner can exceed it.
+          attempts=1
+          if [[ "$PLATFORM" == mac && "$ARCH" == x64 ]]; then attempts=2; fi
+          for attempt in $(seq 1 "$attempts"); do
+            rm -rf "$RUNNER_TEMP/desktop-out"
+            if env -u GITHUB_REPOSITORY -u T3CODE_DESKTOP_UPDATE_REPOSITORY \
+              vp run dist:desktop:artifact --platform "$PLATFORM" --target "$TARGET" --arch "$ARCH" \
+              --output-dir "$RUNNER_TEMP/desktop-out" --verbose; then
+              exit 0
+            fi
+            echo "::warning::Build attempt $attempt of $attempts failed."
+          done
+          exit 1
 
       - name: Name the installer
         env:
@@ -187,9 +198,11 @@ jobs:
           if-no-files-found: error
           compression-level: 0
 
+  # Runs when a build failed too: Linux, Windows and Apple silicon are required, Intel Mac is not.
   publish:
     name: Draft GitHub Release
     needs: [check, build]
+    if: ${{ !cancelled() && needs.check.result == 'success' }}
     runs-on: ubuntu-24.04
     timeout-minutes: 15
     permissions:
@@ -202,10 +215,23 @@ jobs:
           path: dist
           merge-multiple: true
 
-      - name: Write checksums
+      - name: Check builds and write checksums
         working-directory: dist
+        env:
+          VERSION: ${{ needs.check.outputs.version }}
         run: |
           set -euo pipefail
+          missing=()
+          for file in mac-arm64.dmg windows-x64.exe linux-x64.AppImage; do
+            [[ -f "Avalon-Flow-$VERSION-$file" ]] || missing+=("$file")
+          done
+          if [[ ${#missing[@]} -gt 0 ]]; then
+            echo "::error::Required builds missing: ${missing[*]}. No draft release made."
+            exit 1
+          fi
+          if [[ ! -f "Avalon-Flow-$VERSION-mac-x64.dmg" ]]; then
+            echo "::warning::The Intel Mac build failed; the draft says it has no Intel Mac build."
+          fi
           sha256sum -- * > SHA256SUMS
           cat SHA256SUMS
 
@@ -227,8 +253,17 @@ jobs:
             echo "::error::A tag named $tag already exists. Delete the tag or bump the version."
             exit 1
           fi
+          intel="Intel Mac: Avalon-Flow-$VERSION-mac-x64.dmg"
+          if [[ ! -f "dist/Avalon-Flow-$VERSION-mac-x64.dmg" ]]; then
+            intel="No Intel Mac build in this release."
+          fi
           cat > notes.md <<EOF
-          Avalon Flow $VERSION for macOS (Apple silicon and Intel), Windows and Linux, built from $TARGET_SHA.
+          Avalon Flow $VERSION, built from $TARGET_SHA.
+
+          - Mac with Apple silicon: Avalon-Flow-$VERSION-mac-arm64.dmg
+          - $intel
+          - Windows: Avalon-Flow-$VERSION-windows-x64.exe
+          - Linux: Avalon-Flow-$VERSION-linux-x64.AppImage
 
           These builds are not signed. The first time you open one, macOS or Windows asks you to confirm; see "Cut a desktop release" in docs/operations/kin-release.md. The app doesn't update itself: download each new version from this page. Check a download against SHA256SUMS.
           EOF
