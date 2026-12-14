@@ -11,6 +11,7 @@ import {
   checked,
   decode,
   encode,
+  hasArchivedList,
   invalid,
   refused,
   saved,
@@ -181,6 +182,8 @@ export const control = Effect.fn("SpaceProcesses.control")(function* (
   const def = yield* decode(row.body);
   if (action === "activate") {
     if (row.status === "active") return yield* stale;
+    if (yield* hasArchivedList(orgId, def))
+      return yield* invalid("Restore the archived list before turning on this workflow.");
     yield* validateInputs(orgId, def);
     yield* workflowSummary(person, def, "check");
     yield* sql`UPDATE kin_space_processes SET status='active',rev=rev+1,next_at=${schedule(def, now)},changed_at=${now}

@@ -109,6 +109,9 @@ function ProcessCard(props: {
           {m(kinSpaceProcessStatus(process))}
         </Badge>
       </div>
+      {process.listArchived && (
+        <p className="text-sm text-muted-foreground">{m(copy.listArchived)}</p>
+      )}
       <details open={process.status === "draft"} className="text-sm text-muted-foreground">
         <summary className="cursor-pointer">{m(copy.details)}</summary>
         <p className="pt-2 whitespace-pre-line break-words">{process.summary}</p>
