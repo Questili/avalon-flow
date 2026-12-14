@@ -25480,6 +25480,7 @@
   "853da4249ce6ad43": "Predeterminado del equipo",
   "01bf494c1da4e5a9": "Usar mi orden",
   "30c8423abdbbfe1c": "Restaurar el orden original",
+  "f5162206cf49628e": "La exportación es demasiado grande para un solo archivo; pide una copia de seguridad a quien administra el servidor.",
   "8244f511b0fb6130": "Un zip con tus clientes, contactos, proyectos, listas, documentos y archivos, tu equipo y los chats que puedes leer.",
   "eec88ac1d53a06af": "No es una copia de seguridad completa: la importación recupera clientes, contactos, proyectos y entradas. Las claves, los inicios de sesión y los datos bancarios nunca salen."
 }

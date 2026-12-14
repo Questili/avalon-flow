@@ -25475,6 +25475,7 @@
   "853da4249ce6ad43": "Padrão da equipe",
   "01bf494c1da4e5a9": "Usar minha ordem",
   "30c8423abdbbfe1c": "Restaurar a ordem original",
+  "f5162206cf49628e": "A exportação é grande demais para um único arquivo; peça um backup a quem administra o servidor.",
   "8244f511b0fb6130": "Um zip com seus clientes, contatos, projetos, listas, documentos e arquivos, sua equipe e as conversas que você pode ler.",
   "eec88ac1d53a06af": "Não é um backup completo: a importação recupera clientes, contatos, projetos e lançamentos. Chaves, logins e dados bancários nunca saem."
 }

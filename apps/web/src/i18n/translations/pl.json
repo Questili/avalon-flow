@@ -27132,6 +27132,7 @@
   "853da4249ce6ad43": "Domyślny układ zespołu",
   "01bf494c1da4e5a9": "Ustaw moją kolejność",
   "30c8423abdbbfe1c": "Przywróć pierwotną kolejność",
+  "f5162206cf49628e": "Eksport jest za duży na jeden plik. Poproś administratora serwera o kopię zapasową.",
   "8244f511b0fb6130": "Jeden plik zip z klientami, kontaktami, projektami, listami, dokumentami i plikami, Twoim zespołem i czatami, które możesz czytać.",
   "eec88ac1d53a06af": "To nie jest pełna kopia zapasowa: import przywraca klientów, kontakty, projekty i wpisy. Klucze, logowania i dane bankowe nigdy nie wychodzą."
 }
