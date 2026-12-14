@@ -1,5 +1,6 @@
 import { assert, describe, it } from "@effect/vitest";
 
+import { kinShellDownloadName, kinTeamHome, readKinDesktopLink } from "./kinDesktopLink.ts";
 import { makeKinShellTransitions } from "./kinShellTransitions.ts";
 
 const ARJUN = "https://kin.ambermill.example";
@@ -27,10 +28,50 @@ describe("makeKinShellTransitions", () => {
     assert.isNull(owner.joined(spent.generation));
 
     const working = owner.startJoin(OTHER, "/kin/invite", INVITE_ROUTE);
-    owner.committed(working.generation);
+    owner.committed(working.generation, new URL("/kin/invite", OTHER));
+    owner.committed(working.generation, new URL(kinTeamHome(OTHER)));
     assert.isTrue(owner.attempt()?.committed);
+    assert.isNull(owner.downloadOrigin());
     assert.deepStrictEqual(owner.joined(working.generation), { origin: OTHER, clear: ARJUN });
     assert.strictEqual(owner.remembered(), OTHER);
+  });
+
+  it("resumes downloads when Open chats leaves an unused same-team invite", () => {
+    const owner = makeKinShellTransitions(ARJUN);
+    owner.begin();
+    const link = readKinDesktopLink(`${ARJUN}/kin/invite#org-1.invite-1.s3cret`);
+    if (link._tag !== "Link") return assert.fail("expected a join link");
+    const invite = new URL(link.url);
+    const join = owner.startJoin(link.origin, invite.pathname, INVITE_ROUTE);
+    const home = new URL(kinTeamHome(ARJUN));
+    owner.committed(join.generation, home);
+    assert.isNotNull(owner.attempt());
+    owner.committed(join.generation, invite);
+    assert.isTrue(owner.attempt()?.committed);
+    owner.committed(join.generation, home);
+    assert.isNull(owner.attempt());
+    assert.isNull(owner.joined(join.generation));
+    assert.strictEqual(owner.remembered(), ARJUN);
+
+    const file = {
+      getFilename: () => "Brief.pdf",
+      getInitiatorOrigin: () => ARJUN,
+      getURLChain: () => [`${ARJUN}/files/1`],
+    };
+    assert.strictEqual(kinShellDownloadName(owner.downloadOrigin(), ARJUN, file), "Brief.pdf");
+    assert.isNull(
+      kinShellDownloadName(owner.downloadOrigin(), ARJUN, {
+        ...file,
+        getURLChain: () => [`${OTHER}/files/1`],
+      }),
+    );
+    owner.forget();
+    assert.isNull(kinShellDownloadName(owner.downloadOrigin(), ARJUN, file));
+    const again = owner.startJoin(ARJUN, invite.pathname, INVITE_ROUTE);
+    owner.committed(again.generation, invite);
+    assert.isNull(owner.downloadOrigin());
+    owner.joined(again.generation);
+    assert.strictEqual(kinShellDownloadName(owner.downloadOrigin(), ARJUN, file), "Brief.pdf");
   });
 
   it("ignores an answer for a link the person has since left", () => {
