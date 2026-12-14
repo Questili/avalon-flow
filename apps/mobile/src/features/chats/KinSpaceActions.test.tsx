@@ -18,9 +18,13 @@ import {
   useKinSpaceActionAdds,
   useKinSpaceRegisterAdds,
 } from "./KinSpaceActions";
+import { KinSpaceProcesses } from "./KinSpaceProcesses";
 import type { KinSpaceKit } from "./state/kinSpaceKit";
+import { kinSpaceProcessRequests } from "@t3tools/client-runtime/kin/kinSpaceProcesses";
+import type { AlertButton } from "react-native";
 
 const phone = vi.hoisted(() => ({
+  alert: vi.fn<(title: string, message?: string, buttons?: AlertButton[]) => void>(),
   navigate: vi.fn(),
   change: true,
   deal: true,
@@ -48,6 +52,7 @@ vi.mock("../../lib/uuid", () => {
 });
 type Children = { readonly children: ReactNode };
 vi.mock("react-native", () => ({
+  Alert: { alert: phone.alert },
   Platform: { OS: "ios" },
   useWindowDimensions: () => ({ width: 390, fontScale: 1 }),
   View: ({ children }: Children) => <div>{children}</div>,
@@ -480,5 +485,65 @@ it("disables action and register adds offline and assigns matching dedupe keys",
     expect(button(entry.label).dataset.same).toBe("entry:leads");
   } finally {
     await close();
+  }
+});
+
+it("asks before Turn on with who the workflow covers, and Cancel leaves it a draft", async () => {
+  vi.stubGlobal("IS_REACT_ACT_ENVIRONMENT", true);
+  const container = document.createElement("div");
+  const root = createRoot(container);
+  const shape = vi.fn<KinSpaceKit["send"]["shape"]>(async () => ({
+    ok: true,
+    value: { ok: true, rev: 4, receipt: "receipt-1" },
+  }));
+  const send = { shape } as unknown as KinSpaceKit["send"];
+  const scopes = [
+    'Only shared tasks linked to "Cedar Dental" (C-7), including those outside this view.',
+    "Checks eligible shared tasks across clients, including those outside this view. Page filters do not apply.",
+  ];
+  try {
+    for (const scope of scopes) {
+      phone.alert.mockClear();
+      shape.mockClear();
+      const process = {
+        id: "follow-up",
+        name: "Follow up quiet leads",
+        rev: 3,
+        status: "draft",
+        manual: true,
+        summary: `${scope}\nEach Monday, make a task for every lead nobody has spoken to.`,
+      } as NonNullable<KinSpaceKit["view"]["processes"]>[number];
+      await act(async () =>
+        root.render(
+          <KinSpaceProcesses
+            processes={[process]}
+            send={send}
+            canAct
+            requests={kinSpaceProcessRequests(() => "request-1")}
+          />,
+        ),
+      );
+      const turnOn = container.querySelector<HTMLButtonElement>(
+        'button[aria-label="Turn on: Follow up quiet leads"]',
+      )!;
+      await act(async () => turnOn.click());
+      // The scope is in the one message the dialog reads out with its title, before any button.
+      expect(phone.alert).toHaveBeenCalledTimes(1);
+      const [title, message, buttons] = phone.alert.mock.calls[0]!;
+      expect(title).toBe("Turn on this workflow?");
+      expect(message?.split(scope)).toHaveLength(2);
+      expect(message?.startsWith("Follow up quiet leads\n\n" + scope)).toBe(true);
+      const [cancel, confirm] = buttons!;
+      expect([cancel!.text, cancel!.style, confirm!.text]).toEqual(["Cancel", "cancel", "Turn on"]);
+      // Cancel sends nothing, so the workflow stays a draft with no runs.
+      cancel!.onPress?.();
+      expect(shape).not.toHaveBeenCalled();
+      await act(async () => confirm!.onPress?.());
+      expect(shape).toHaveBeenCalledTimes(1);
+      expect(shape.mock.calls[0]![0].processAction).toMatchObject({ action: "activate" });
+    }
+  } finally {
+    await act(async () => root.unmount());
+    vi.unstubAllGlobals();
   }
 });

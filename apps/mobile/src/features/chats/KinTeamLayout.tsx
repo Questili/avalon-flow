@@ -32,6 +32,7 @@ export function KinTeamLayout({ kit, close }: { kit: KinSpaceKit; close: () => v
     return (
       <KinWorkFrame form title={dialog.title} onBack={dialog.cancel}>
         {dialog.hint && <Text className="text-foreground-muted">{dialog.hint}</Text>}
+        {dialog.impact && <Text>{dialog.impact}</Text>}
         {dialog.sources && (
           <LayoutOptions
             title={dialog.sources.label}
@@ -54,7 +55,7 @@ export function KinTeamLayout({ kit, close }: { kit: KinSpaceKit; close: () => v
           </Text>
         )}
         <ListActionRow
-          tone={dialog.input ? "accent" : "danger"}
+          tone={dialog.impact || (!dialog.input && !view.privateArchived) ? "danger" : "accent"}
           disabled={!dialog.valid}
           loading={edit.busy}
           label={dialog.submit}

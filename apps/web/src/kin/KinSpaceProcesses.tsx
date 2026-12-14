@@ -2,6 +2,7 @@ import {
   KIN_SPACE_PROCESS_COPY as copy,
   kinSpaceProcessButtons,
   kinSpaceProcessKey,
+  kinSpaceProcessMessage,
   kinSpaceProcessRequests,
   kinSpaceProcessStatus,
   runKinSpaceProcessAction,
@@ -94,7 +95,8 @@ function ProcessCard(props: {
     if (!result.done) return setProblem(result.problem);
     if (button.action === "run") toastKinDone(m(copy.started), null);
     if (button.action === "retry") toastKinDone(m(copy.retrying), null);
-    if (button.action === "remove") toastKinDone(m(copy.removed), null);
+    if (button.action === "remove")
+      toastKinDone(m(process.canRemoveOther ? copy.removedOther : copy.removed), null);
   };
 
   return (
@@ -109,16 +111,25 @@ function ProcessCard(props: {
           {m(kinSpaceProcessStatus(process))}
         </Badge>
       </div>
-      <details open={process.status === "draft"} className="text-sm text-muted-foreground">
-        <summary className="cursor-pointer">{m(copy.details)}</summary>
-        <p className="pt-2 whitespace-pre-line break-words">{process.summary}</p>
-      </details>
+      {process.listArchived && (
+        <p className="text-sm text-muted-foreground">{m(copy.listArchived)}</p>
+      )}
+      {process.otherMaker !== undefined ? (
+        <p className="text-sm text-muted-foreground break-words">
+          {m(copy.maker)}: {process.otherMaker}
+        </p>
+      ) : (
+        <details open={process.status === "draft"} className="text-sm text-muted-foreground">
+          <summary className="cursor-pointer">{m(copy.details)}</summary>
+          <p className="pt-2 whitespace-pre-line break-words">{process.summary}</p>
+        </details>
+      )}
       {process.latest || process.figures?.length ? (
         <div className="flex flex-col gap-2 border-t border-border/70 pt-3 dark:border-foreground/[0.08]">
           {process.latest ? (
             <p className="text-sm break-words">
               <span className="text-muted-foreground">{m(copy.latest)}: </span>
-              {process.latest}
+              {kinSpaceProcessMessage(process.latest, m)}
             </p>
           ) : null}
           {process.figures?.length ? (
@@ -140,8 +151,8 @@ function ProcessCard(props: {
         </div>
       ) : null}
       {problem === null ? null : (
-        <p role="alert" className="text-sm text-destructive-foreground">
-          {problem}
+        <p role="alert" className="text-sm break-words text-destructive-foreground">
+          {kinSpaceProcessMessage(problem, m)}
         </p>
       )}
       {buttons.length ? (

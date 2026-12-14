@@ -510,7 +510,7 @@ type Draft = {
   reference: string | null;
   amountMinor: number;
   direction: Direction | null;
-  column: Direction | null;
+  column: Direction | "Dr/Cr" | null;
   signedAmount: boolean;
   balanceMinor: number | null;
 };
@@ -568,36 +568,78 @@ const balanceValue = (amount: ParsedAmount, kind: Statement["kind"]) =>
 
 const OPENING = /^(opening|previous|last statement)\s*(bal|balance|statement balance|dues?)\b/;
 const CLOSING = /^(closing|total)\s*(bal|balance|dues?|amount due)\b|^total amount due\b/;
+export const FORWARD = {
+  opening: /\b(?:brought\s+forward|b\/f)\b/i,
+  closing: /\b(?:carried\s+forward|c\/f)\b/i,
+};
+const FORWARD_LABEL = new RegExp(
+  String.raw`^(?:bal(?:ance)?\s+)?(${FORWARD.opening.source}|${FORWARD.closing.source})`,
+  "i",
+);
 
 /**
  * Opening and closing balances, written beside their label ("Opening Balance : 1,000.00") or
  * as a summary row of labels with the figures on the line under it.
  */
 const statedBalances = (lines: ReadonlyArray<Line>, digits: number, kind: Statement["kind"]) => {
-  const stated = new RegExp(
-    String.raw`(opening balance|previous balance|closing balance|closing bal|total dues|total amount due)\s*(?::|-\s)?\s*(?:[a-z]{3}\s+)?([+-]?\s*(?:₹|rs\.?|inr|[$€£¥])?\s*[+-]?[\d,]+${digits === 0 ? "" : String.raw`\.\d{${digits}}`}\s*(?:cr|dr)?)`,
-    "gi",
+  const inline = (labels: string) =>
+    new RegExp(
+      String.raw`(${labels})\s*(?::|-\s)?\s*(?:([a-z]{3})\s+)?([+-]?\s*(?:₹|rs\.?|inr|[$€£¥])?\s*[+-]?[\d,]+${digits === 0 ? "" : String.raw`\.\d{${digits}}`}\s*(?:cr|dr)?)`,
+      "gi",
+    );
+  const stated = inline(
+    "opening balance|previous balance|closing balance|closing bal|total dues|total amount due",
   );
-  let openingMinor: number | null = null;
-  let closingMinor: number | null = null;
-  let conflictingBalances = false;
-  const set = (label: string, amount: ParsedAmount | undefined) => {
+  const extra = inline(
+    String.raw`(?:\b(?:opening|closing)\s+bal\b|${FORWARD.opening.source}|${FORWARD.closing.source})\.?`,
+  );
+  type Side = "opening" | "closing";
+  const balances: Partial<Record<Side, ParsedAmount>> = {};
+  const fallback: Partial<Record<Side, ParsedAmount>> = {};
+  const set = (label: string, amount: ParsedAmount | undefined, added: boolean) => {
     if (amount === undefined) return;
-    if (amount.conflictingSign) {
-      conflictingBalances = true;
-      return;
-    }
-    const signed = balanceValue(amount, kind);
-    if (openingMinor === null && OPENING.test(label)) openingMinor = signed;
-    else if (closingMinor === null && CLOSING.test(label)) closingMinor = signed;
+    const side =
+      OPENING.test(words(label)) || (added && FORWARD.opening.test(label)) ? "opening" : "closing";
+    const target = added ? fallback : balances;
+    if (amount.conflictingSign || target[side] === undefined) target[side] = amount;
   };
+  // Page breaks repeat carry figures. Only use the new labels outside the transactions;
+  // the original labels can appear even on dated rows inside the table.
+  const header = findHeader(lines);
+  const transaction = (line: Line, at: number) => {
+    if (header === undefined) return isDated(lineText(line).trimStart());
+    if (at <= header.at) return false;
+    const cells = placeCells(line, header, digits);
+    const day = cells.get("date")?.[0];
+    return (
+      day !== undefined &&
+      (day.serial !== undefined || isDated(day.text)) &&
+      (firstAmount(cells.get("amount"), digits) ??
+        firstAmount(cells.get("debit"), digits) ??
+        firstAmount(cells.get("credit"), digits)) !== undefined
+    );
+  };
+  const first = lines.findIndex(transaction);
+  const last = lines.findLastIndex(transaction);
   for (const [at, line] of lines.entries()) {
     const text = lineText(line);
-    for (const found of text.matchAll(stated))
-      set(words(found[1]!), parseAmount(found[2]!, digits, kind));
+    const outside = at < first || at > last;
+    for (const found of text.matchAll(stated)) {
+      // "Closing balance fee" in a transaction isn't a label followed by a currency code.
+      if (found[2]?.toLowerCase() === "fee" && transaction(line, at)) continue;
+      set(found[1]!, parseAmount(found[3]!, digits, kind), false);
+    }
+    if (outside) {
+      for (const found of text.matchAll(extra)) {
+        if (found[2] !== undefined && !isCurrency(found[2].toUpperCase())) continue;
+        set(found[1]!, parseAmount(found[3]!, digits, kind), true);
+      }
+    }
     const labels = line.flatMap((cell, index) => {
       const said = words(cell.text);
-      return OPENING.test(said) || CLOSING.test(said) ? [{ said, index, cell }] : [];
+      if (OPENING.test(said) || CLOSING.test(said)) return [{ said, index, cell, added: false }];
+      const forward = outside && at + 1 !== first && FORWARD_LABEL.exec(cell.text.trim());
+      return forward ? [{ said: forward[1]!, index, cell, added: true }] : [];
     });
     if (labels.length === 0 || /\d[.,]\d{2}/.test(text) || findHeader([line]) !== undefined)
       continue;
@@ -613,12 +655,19 @@ const statedBalances = (lines: ReadonlyArray<Line>, digits: number, kind: Statem
                 Math.abs(centerOf(left) - centerOf(label.cell)) -
                 Math.abs(centerOf(right) - centerOf(label.cell)),
             )[0];
-      set(label.said, figure === undefined ? undefined : parseAmount(figure.text, digits, kind));
+      if (figure !== undefined)
+        set(label.said, parseAmount(figure.text, digits, kind), label.added);
     }
   }
-  return conflictingBalances
+  // A carry or abbreviation can fill a missing balance, never displace a printed one.
+  const opening = balances.opening ?? fallback.opening;
+  const closing = balances.closing ?? fallback.closing;
+  return opening?.conflictingSign || closing?.conflictingSign
     ? { openingMinor: null, closingMinor: null, conflictingBalances: true as const }
-    : { openingMinor, closingMinor };
+    : {
+        openingMinor: opening === undefined ? null : balanceValue(opening, kind),
+        closingMinor: closing === undefined ? null : balanceValue(closing, kind),
+      };
 };
 const centerOf = (cell: Cell) => ((cell.x ?? 0) + (cell.right ?? cell.x ?? 0)) / 2;
 
@@ -724,7 +773,7 @@ export const readTable = (lines: ReadonlyArray<Line>, given: StatementReading): 
       reference: joined(cells.get("reference")) || null,
       amountMinor: chosen.minor,
       direction,
-      column,
+      column: column ?? (marked === null ? null : "Dr/Cr"),
       signedAmount: column === null && chosen.negative,
       balanceMinor: balance === undefined ? null : balanceValue(balance, facts.kind),
     });
@@ -734,16 +783,31 @@ export const readTable = (lines: ReadonlyArray<Line>, given: StatementReading): 
       _tag: "no_table",
       reason: "Avalon Flow found the table's columns but no transactions in it.",
     };
-  const settled = settleOrder(drafts, facts);
+  const running = /\brunning\s+bal(?:ance)?\b/i.test(lineText(lines[header.at]!));
+  const step = running ? undefined : dailyStep(drafts);
+  const settled = step === undefined ? settleOrder(drafts, facts) : settleDays(drafts, facts, step);
   if (settled.problem !== undefined) {
-    if (settled.problem === "ambiguous")
+    if (settled.problem === "ambiguous") {
+      const missing =
+        facts.openingMinor === null
+          ? facts.closingMinor === null
+            ? "an opening or closing balance"
+            : "an opening balance"
+          : facts.closingMinor === null
+            ? "a closing balance"
+            : "signed amounts";
       return {
         _tag: "no_table",
-        reason:
-          "Avalon Flow couldn't verify the order of these transactions. Send a statement with an opening or closing balance.",
+        reason: `Avalon Flow couldn't verify the order of these transactions. Send a statement with ${missing}.`,
       };
+    }
     const row = drafts[settled.index]!;
     const where = `on ${row.date} (row ${settled.index + 1})`;
+    if (settled.problem === "daily")
+      return {
+        _tag: "no_table",
+        reason: `The amounts on ${row.date} don't match the day's balance. Check that day's transactions in the bank's export.`,
+      };
     if (settled.problem === "unknown")
       return {
         _tag: "no_table",
@@ -757,7 +821,7 @@ export const readTable = (lines: ReadonlyArray<Line>, given: StatementReading): 
       reason: `The ${balance} and ${source} disagree ${where}. Check that row in the bank's export.`,
     };
   }
-  const rows = drafts.map((draft, index): StatementRow => {
+  const printed = drafts.map((draft, index): StatementRow => {
     const foreign = FOREIGN.exec(draft.description);
     const foreignAmount =
       foreign === null
@@ -777,6 +841,7 @@ export const readTable = (lines: ReadonlyArray<Line>, given: StatementReading): 
           : { currency: (foreign[1] ?? foreign[4])!, amountMinor: foreignAmount.minor },
     };
   });
+  const rows = step === undefined ? printed : dayEndRows(printed, step);
   const check = checkBalances(
     facts.kind,
     settled.reversed ? rows.toReversed() : rows,
@@ -804,6 +869,75 @@ type Movement = Pick<Draft, "date" | "balanceMinor" | "amountMinor" | "direction
   readonly signedAmount?: boolean;
 };
 type Balances = Pick<StatementFacts, "kind" | "openingMinor" | "closingMinor">;
+
+/** Only a complete column, constant within every day and in date order, can be daily.
+ * A single repeated balance amid changing same-day balances is still a broken running chain. */
+const dailyStep = (rows: ReadonlyArray<Movement>) => {
+  if (rows.length < 2) return undefined;
+  const reversed = rows[0]!.date > rows.at(-1)!.date;
+  let repeated = false;
+  for (const [i, row] of rows.entries()) {
+    if (row.balanceMinor === null) return undefined;
+    const before = rows[i - 1];
+    if (before === undefined) continue;
+    if (before.date === row.date) {
+      if (before.balanceMinor !== row.balanceMinor) return undefined;
+      repeated = true;
+    } else if (before.date > row.date !== reversed) return undefined;
+  }
+  return repeated ? (reversed ? -1 : 1) : undefined;
+};
+
+/** An end-of-day balance says nothing about the balance after an earlier row that day. */
+export const dayEndRows = (rows: ReadonlyArray<StatementRow>, step = dailyStep(rows)) => {
+  return step === undefined
+    ? rows
+    : rows.map((row, index) =>
+        rows[index + step]?.date === row.date ? { ...row, balanceMinor: null } : row,
+      );
+};
+
+const settleDays = (
+  rows: ReadonlyArray<Movement>,
+  { kind, openingMinor }: Balances,
+  step: 1 | -1,
+) => {
+  const directions: Direction[] = [];
+  const signed = rows.some((one) => one.signedAmount);
+  let previous = openingMinor;
+  let net = 0n;
+  let unsigned = 0n;
+  const pending: number[] = [];
+  for (
+    let index = step === 1 ? 0 : rows.length - 1;
+    index >= 0 && index < rows.length;
+    index += step
+  ) {
+    const row = rows[index]!;
+    const direction = row.direction ?? (signed ? (kind === "card" ? "debit" : "credit") : null);
+    if (direction === null) {
+      pending.push(index);
+      unsigned += BigInt(row.amountMinor);
+    } else {
+      directions[index] = direction;
+      net += movement(kind, direction, row.amountMinor);
+    }
+    if (rows[index + step]?.date === row.date) continue;
+    const change = previous === null ? null : BigInt(row.balanceMinor!) - BigInt(previous);
+    if (pending.length > 0) {
+      // Only the two extremes prove that every unmarked amount went the same way.
+      if (change === null || (change !== net + unsigned && change !== net - unsigned))
+        return { problem: "unknown", index: pending[0]! } as const;
+      for (const i of pending)
+        directions[i] = change > net === (kind === "account") ? "credit" : "debit";
+    } else if (change !== null && change !== net) return { problem: "daily", index } as const;
+    previous = row.balanceMinor;
+    net = 0n;
+    unsigned = 0n;
+    pending.length = 0;
+  }
+  return { directions, lastStated: previous, reversed: step === -1 };
+};
 
 /** Unticked rows are also filed on Confirm, so never send an unresolved direction for review. */
 const settleDirections = (
@@ -912,16 +1046,17 @@ export const checkBalances = (
     some.reduce((sum, row) => sum + each(row), 0n);
   // Without a printed opening, start at the first printed balance and check only
   // what follows. Subtracting the first transaction would make it prove itself.
-  const first = rows[0]?.balanceMinor ?? null;
+  const firstIndex = opening === null ? rows.findIndex((row) => row.balanceMinor !== null) : 0;
+  const first = rows[firstIndex]?.balanceMinor ?? null;
   const initial = opening ?? first;
   const end = closing ?? rows.at(-1)?.balanceMinor ?? null;
-  if (initial === null || end === null || (opening === null && rows.length === 1))
+  if (initial === null || end === null || (opening === null && firstIndex === rows.length - 1))
     return {
       status: "unchecked",
       line: "There aren't enough balances to check the statement's totals.",
     };
   const start = BigInt(initial);
-  const checked = opening === null ? rows.slice(1) : rows;
+  const checked = opening === null ? rows.slice(firstIndex + 1) : rows;
   const net = total(checked, sign);
   const credits = total(
     checked.filter((row) => row.direction === "credit"),

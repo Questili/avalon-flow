@@ -27,6 +27,7 @@ import {
   type KinWorkFilter,
 } from "@t3tools/client-runtime/kin/kinWork";
 import { kinWorkReadState } from "@t3tools/client-runtime/kin/kinWorkForms";
+import { KinLiveActive } from "@t3tools/client-runtime/kin/react/kinHookApp";
 import { AsyncResult, Atom } from "effect/reactivity";
 import {
   KIN_CLIENTS,
@@ -642,7 +643,6 @@ export function KinPlaceView({
     enabled: ready && askedRecord !== null && "list" in askedRecord,
     archived: true,
   });
-  const moneyLists = useKinLists(props, { enabled: ready && place === "money", money: true });
   const [adding, setAdding] = useState<Adding>(null);
   // Tasks' address alone asks for a blank new task, as ⌘N and the palette's New task do.
   const newTask =
@@ -757,6 +757,13 @@ export function KinPlaceView({
   // Money's lists and places open as their own full-width page, never squeezed beside Money.
   const moneyPage = place === "money" && record !== null;
   const moneyWhere = moneyPage && record !== null && "money" in record ? record : null;
+  const moneyLists = useKinLists(props, {
+    enabled:
+      ready &&
+      place === "money" &&
+      (!opening || (!moneyPage && listBeside) || (moneyWhere !== null && (!taskPage || beside))),
+    money: true,
+  });
   const moneyPageTitle = useKinMoneyPageTitle(props, moneyWhere);
   const moneyHomeScroll = useRef<number | null>(null);
 
@@ -825,8 +832,7 @@ export function KinPlaceView({
                   : record !== null && (!wide || moneyPage) && !taskPage && "bills" in record
                     ? KIN_BILLS.scanned
                     : moneyPage && record !== null && "list" in record
-                      ? (kinListsOf(moneyLists).find((one) => one.list === record.list)?.name ??
-                        title)
+                      ? (kinListsOf(lists).find((one) => one.list === record.list)?.name ?? title)
                       : (moneyPageTitle ?? title)}
           </h1>
         </WorkspaceBreadcrumbItem>
@@ -1368,19 +1374,21 @@ export function KinPlaceView({
                       : "hidden"
                 }
               >
-                <KinLazy
-                  fallback={
-                    spaced ? (
-                      <div className="mx-auto w-full max-w-5xl p-4">
-                        <SpaceRowSkeletons />
-                      </div>
-                    ) : (
-                      <KinWorkRowSkeletons />
-                    )
-                  }
-                >
-                  {placeList()}
-                </KinLazy>
+                <KinLiveActive active={!opening || beside}>
+                  <KinLazy
+                    fallback={
+                      spaced ? (
+                        <div className="mx-auto w-full max-w-5xl p-4">
+                          <SpaceRowSkeletons />
+                        </div>
+                      ) : (
+                        <KinWorkRowSkeletons />
+                      )
+                    }
+                  >
+                    {placeList()}
+                  </KinLazy>
+                </KinLiveActive>
               </div>
             )}
             {!opening ? null : (
@@ -1408,7 +1416,9 @@ export function KinPlaceView({
                     }
                   >
                     <KinSectionOffNote line={offLine(recordSection(record))} />
-                    <KinLazy fallback={<KinWorkRowSkeletons />}>{recordView(record)}</KinLazy>
+                    <KinLiveActive active={!taskPage || (moneyPage && beside)}>
+                      <KinLazy fallback={<KinWorkRowSkeletons />}>{recordView(record)}</KinLazy>
+                    </KinLiveActive>
                   </div>
                 )}
                 {taskPage && openKey !== null ? (

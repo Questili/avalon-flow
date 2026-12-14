@@ -9,10 +9,11 @@ import {
 import * as Schema from "effect/Schema";
 import * as Effect from "effect/Effect";
 import * as SqlClient from "effect/sql/SqlClient";
-import { ownerLevel } from "../../people/KinAccess.ts";
+import { KIN_SPACE_PRESETS } from "../presets.ts";
+import { isOwnerLevelSql, ownerLevel } from "../../people/KinAccess.ts";
 import { directKey } from "../../lead/LeadAccess.ts";
 import { workflowSummary } from "./scope.ts";
-import { describe, escape } from "./describe.ts";
+import { dependencies, describe, escape } from "./describe.ts";
 import { parseProcess } from "./validate.ts";
 import type { Process } from "./model.ts";
 
@@ -22,6 +23,8 @@ export type Saved = {
   process_id: string;
   space_id: string;
   person_id: KinPersonId;
+  maker?: string;
+  orphaned?: number;
   agent_id: KinAgentId;
   rev: number;
   version: number;
@@ -39,7 +42,7 @@ export const authorize = Effect.fn("SpaceProcesses.authorize")(function* ({
   orgId,
   personId,
   agentId,
-}: Actor) {
+}: Omit<Actor, "space">) {
   if (!(yield* ownerLevel(orgId, personId))) return yield* refused;
   const sql = yield* SqlClient.SqlClient;
   const [live] = yield* sql<{ domain: string }>`SELECT l.domain FROM kin_agents a
@@ -56,11 +59,25 @@ export const authorize = Effect.fn("SpaceProcesses.authorize")(function* ({
 export const saved = Effect.fn("SpaceProcesses.saved")(function* (
   { orgId, personId, space }: Person,
   id?: string,
+  audience: "maker" | "owners" = "maker",
 ) {
   const sql = yield* SqlClient.SqlClient;
-  return yield* sql<Saved>`SELECT p.*,v.body FROM kin_space_processes p JOIN kin_process_versions v
-    USING(org_id,process_id,version) WHERE p.org_id=${orgId} AND p.space_id=${space} AND p.person_id=${personId}
-    ${id ? sql`AND p.process_id=${id}` : sql`AND p.status!='removed'`} ORDER BY p.process_id LIMIT 9`;
+  const shared =
+    audience === "owners" && (space.startsWith("team-") || Object.hasOwn(KIN_SPACE_PRESETS, space));
+  return yield* sql<Saved>`SELECT p.*,v.body, maker.display_name AS maker,
+      CASE WHEN maker.person_id IS NOT NULL AND maker.removed_at IS NULL
+        AND ${sql.literal(isOwnerLevelSql("maker"))} THEN 0 ELSE 1 END AS orphaned
+    FROM kin_space_processes p JOIN kin_process_versions v USING(org_id,process_id,version)
+    LEFT JOIN kin_people maker ON maker.org_id=p.org_id AND maker.person_id=p.person_id
+    WHERE p.org_id=${orgId} AND p.space_id=${space}
+    AND ${
+      shared
+        ? sql`EXISTS (SELECT 1 FROM kin_people viewer
+      WHERE viewer.org_id=p.org_id AND viewer.person_id=${personId} AND viewer.removed_at IS NULL
+        AND ${sql.literal(isOwnerLevelSql("viewer"))})`
+        : sql`p.person_id=${personId}`
+    }
+    ${id ? sql`AND p.process_id=${id}` : sql`AND p.status!='removed'`} ORDER BY p.process_id`;
 });
 
 /** What the Chief can bring back: removed workflows keep their versions and run history. */
@@ -104,6 +121,38 @@ const readFigures = Schema.decodeEffect(
 );
 export const decode = (text: string) => readJson(text).pipe(Effect.flatMap(checked));
 
+export const pauseForList = Effect.fn("SpaceProcesses.pauseForList")(function* (
+  orgId: KinOrgId,
+  list: string,
+  now: number,
+) {
+  const sql = yield* SqlClient.SqlClient;
+  const ref = "list:" + list;
+  // A list may also be a write target inside a branch or routine, not just the trigger.
+  const candidates = yield* sql<{ id: string; body: string }>`SELECT p.process_id AS id,v.body
+    FROM kin_space_processes p JOIN kin_process_versions v USING(org_id,process_id,version)
+    WHERE p.org_id=${orgId} AND p.status='active' AND instr(v.body,${ref})>0`;
+  for (const row of candidates) {
+    if (!dependencies(yield* decode(row.body)).includes(ref)) continue;
+    yield* sql`UPDATE kin_space_processes SET status='paused',rev=rev+1,next_at=NULL,changed_at=${now}
+      WHERE org_id=${orgId} AND process_id=${row.id} AND status='active'`;
+  }
+});
+
+export const hasArchivedList = Effect.fn("SpaceProcesses.hasArchivedList")(function* (
+  orgId: KinOrgId,
+  def: Process,
+) {
+  const lists = dependencies(def)
+    .filter((key) => key.startsWith("list:"))
+    .map((key) => key.slice(5));
+  if (!lists.length) return false;
+  const sql = yield* SqlClient.SqlClient;
+  const [archived] = yield* sql`SELECT 1 FROM kin_registers
+    WHERE org_id=${orgId} AND register_id IN ${sql.in(lists)} AND archived_at IS NOT NULL LIMIT 1`;
+  return !!archived;
+});
+
 export function schedule(def: Process, now: number) {
   return def.start.when === "every" ? now + def.start.minutes * 60_000 : null;
 }
@@ -119,24 +168,30 @@ type Outcome = {
   step: number;
   figures: string | null;
 };
-export const cards = Effect.fn("SpaceProcesses.cards")(function* (person: Person) {
+export const cards = Effect.fn("SpaceProcesses.cards")(function* (
+  person: Person,
+  audience: "maker" | "owners" = "maker",
+) {
   const { orgId } = person;
   const sql = yield* SqlClient.SqlClient;
   const results: Card[] = [];
-  for (const row of yield* saved(person)) {
+  for (const row of yield* saved(person, undefined, audience)) {
     if (row.status === "removed") continue;
     const def = yield* decode(row.body);
     const id = row.process_id;
-    const [latest] =
-      yield* sql<Outcome>`SELECT * FROM kin_process_runs WHERE org_id=${orgId} AND process_id=${id}
+    const peer = row.person_id !== person.personId;
+    // A summary quotes private messages and review questions addressed to the maker.
+    const [latest] = peer
+      ? []
+      : yield* sql<Outcome>`SELECT * FROM kin_process_runs WHERE org_id=${orgId} AND process_id=${id}
       AND version=${row.version} AND status NOT IN ('skipped','queued','executing') ORDER BY updated_at DESC,rowid DESC LIMIT 1`;
     const [review] =
-      row.status !== "active"
+      peer || row.status !== "active"
         ? []
         : yield* sql<Outcome>`SELECT * FROM kin_process_runs
       WHERE org_id=${orgId} AND process_id=${id} AND version=${row.version} AND status='review' ORDER BY updated_at,rowid LIMIT 1`;
     const [pending] =
-      row.status !== "paused"
+      peer || row.status !== "paused"
         ? []
         : yield* sql`SELECT 1 FROM kin_process_runs WHERE org_id=${orgId} AND process_id=${id}
       AND status IN ('queued','waiting','review') LIMIT 1`;
@@ -145,8 +200,10 @@ export const cards = Effect.fn("SpaceProcesses.cards")(function* (person: Person
       name: escape(def.name, '"'),
       rev: row.rev,
       status: row.status,
-      summary: yield* workflowSummary(person, def, "display"),
-      manual: def.start.when === "button",
+      ...(peer && row.orphaned && row.status !== "active" ? { canRemoveOther: true as const } : {}),
+      ...(peer ? { otherMaker: row.maker ?? row.person_id } : {}),
+      summary: peer ? "" : yield* workflowSummary(person, def, "display"),
+      manual: !peer && def.start.when === "button",
       ...(latest && latest.status !== "review"
         ? { latest: latest.outcome ?? "Waiting to start" }
         : {}),
@@ -156,6 +213,9 @@ export const cards = Effect.fn("SpaceProcesses.cards")(function* (person: Person
         : {}),
       ...(row.status === "active" && latest?.status === "failed"
         ? { retry: latest.run_id + ":" + latest.step }
+        : {}),
+      ...(row.status === "paused" && (yield* hasArchivedList(orgId, def))
+        ? { listArchived: true as const }
         : {}),
       ...(pending ? { pending: true as const } : {}),
     });

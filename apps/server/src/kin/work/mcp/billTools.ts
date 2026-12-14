@@ -13,6 +13,7 @@ import { McpInvocationContext } from "../../../mcp/McpInvocationContext.ts";
 import * as McpToolAccess from "../../../mcp/McpToolAccess.ts";
 import { ThreadManagementService } from "../../../orchestration-v2/ThreadManagementService.ts";
 import { KinAttachmentStore } from "../../chat/KinAttachmentStore.ts";
+import { KinChatService } from "../../chat/KinChatServiceKey.ts";
 import { KinChatHub } from "../../chat/KinChatHub.ts";
 import { KinChatRepository } from "../../chat/KinChatRepository.ts";
 import { KinIdentity } from "../../chat/KinIdentity.ts";
@@ -67,6 +68,7 @@ export const KinBillToolkit = turnEventToolkit(
   }).annotate(McpSchema.EnabledWhen, enabled),
   Tool.make("bill_set", {
     ...shared,
+    dependencies: [...shared.dependencies, KinChatService],
     description:
       "Set fields on bills not yet kept, only with what the person's own message in this turn says, such as a date for one bill or a category for several. Avalon Flow shows each value as theirs on the card they tap to keep. Never a figure you read off a picture, and never from anyone else's words. For paidBy, use who they said paid or is to be repaid, here or in their upload for this batch. Use me for its author. The owner's keep records what the company owes back. Never offer \"reply yes\" for values you suggested: a yes isn't their values. Say they can type the values themselves or use Fix and keep on the bill in Money › Bills added.",
     parameters: Bills.SetInput,
@@ -81,6 +83,7 @@ export const KinBillToolkit = turnEventToolkit(
   }).annotate(McpSchema.EnabledWhen, enabled),
   Tool.make("bill_read", {
     ...shared,
+    dependencies: [...shared.dependencies, KinChatService],
     description:
       "Read the bills Avalon Flow handed this turn in one call, with 1 to 12 entries in bills. A bill over several pages is one entry. Send only what is printed. Leave blanks blank; never guess or convert. Use bill_cut if the file shows separate bills.",
     parameters: Bills.ReadInput,
