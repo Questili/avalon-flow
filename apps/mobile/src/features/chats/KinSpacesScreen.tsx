@@ -47,7 +47,9 @@ import {
 import * as Schema from "effect/Schema";
 import { msg, useGT, useMessages, useLocale } from "gt-react-native";
 import { Activity, useState } from "react";
-import { Platform, View } from "react-native";
+import { HEADER_BUTTON, headerTitleRoom } from "../../components/ui/headerFit";
+import { KinSpaceHeading } from "./state/kinSpaceKit";
+import { Platform, View, useWindowDimensions } from "react-native";
 import { AppText as Text } from "../../components/ui/AppText";
 import { Button } from "../../components/ui/Button";
 import { EmptyState } from "../../components/ui/EmptyState";
@@ -83,7 +85,7 @@ import {
 } from "./KinSpaceSlots";
 import { KinSpaceChartBlock } from "./KinSpaceChartBlock";
 import { KinSpaceFigures } from "./KinSpaceFigures";
-import { kinSpaceRecordPanel } from "@t3tools/client-runtime/kin/kinSpaceRecordActions";
+import { kinSpacePageRecord } from "@t3tools/client-runtime/kin/kinSpaceRecordActions";
 import { KinSpaceFigureBlock, KinSpaceRecordBlock, useKinSpaceRemoval } from "./KinSpaceValues";
 import { keyParam, targetOf } from "./KinWorkFormScreens";
 import { kinClient } from "./state/kinClient";
@@ -369,6 +371,7 @@ function ReadySpace({
     narrowTo,
     views,
     openKey,
+    openPage: params.page,
     param: openKey ?? undefined,
     settling: busy,
     canReadWork: useAtomValue(kinClient.workRead.permissionAtom(target.environmentId)),
@@ -399,11 +402,11 @@ function ReadySpace({
     : layout.page;
   const parts = visibleParts(page?.blocks ?? []);
   const plan = kinSpacePageControls(openKey ? [] : (page?.blocks ?? []), view.lists);
-  const paired = parts.find((part) => part.type === "record" && kinSpaceRecordPanel(kit, part));
-  const pairedList = paired?.type === "record" ? paired.list : undefined;
-  const row = view.opened?.find((one) => one.list === pairedList && one.row.key === openKey)?.row;
-  const removal = useKinSpaceRemoval(kit, pairedList, row);
-  const clientRecord = paired?.type === "record" && paired.list === "clients" ? paired : null;
+  const identity = kinSpacePageRecord(kit, page);
+  const paired = identity?.panel ? identity : null;
+  const removal = useKinSpaceRemoval(kit, paired?.list, paired?.row);
+  const clientRecord = paired?.list === "clients" ? paired.declarations[0] : undefined;
+  const { width, fontScale } = useWindowDimensions();
   const deals = useProspectSearch(activeKit, parts, prospects && seesClients === true && dealsOn);
   const addEntry = m(msg("Add entry"));
   const drafting = useKinSpaceDrafting();
@@ -430,7 +433,7 @@ function ReadySpace({
   });
   // Omit empty tiles when the corresponding list already explains the empty state.
   const content = parts.filter((part) => {
-    if (part === clientRecord) return false;
+    if (clientRecord && part.type === "record" && part.list === "clients") return false;
     if (kinSpaceIsCommandPart(part) || part.type === "actions") return false;
     if (focus.focus && part.type === "figure") return false;
     if (part.type !== "figure" || !view.summaries?.some((s) => s.id === part.id && s.count === 0))
@@ -511,11 +514,6 @@ function ReadySpace({
         : last?.agent && last.rev === view.rev && last.rev > entryRev
           ? { text: gt`${{ name: last.by }} changed your layout.`, undo: false }
           : null;
-  const clientName = clientRecord && row?.values.title;
-  const title =
-    (typeof clientName === "string" && clientName.trim()) ||
-    (openKey ? page?.title : homeTitle) ||
-    view.body.name;
   const shapes = canShape ? menu : [];
   const choices = [
     ...kinSpaceReaderMenu({ kit, plan, focus, views }),
@@ -527,10 +525,16 @@ function ReadySpace({
   const listKit: KinSpaceKit = {
     ...kit,
     pageControls: plan,
-    ...(clientRecord
+    ...(clientRecord && paired
       ? {
           clientTools: {
-            fields: <KinSpaceRecordBlock kit={kit} block={clientRecord} />,
+            fields: (
+              <KinSpaceRecordBlock
+                kit={kit}
+                block={{ ...clientRecord, fields: [...paired.fields] }}
+              />
+            ),
+            showsOwner: paired.fields.has("owner") && paired.row.values.owner != null,
             adds: addBar.menus,
             more: choices,
           },
@@ -544,6 +548,15 @@ function ReadySpace({
       icon: "ellipsis",
       items: choices,
     });
+  // Keep a long name in the wrapping body instead of cutting it off in a single-line bar.
+  const buttons = 1 + menus.length + addBar.actions.length + (record ? 1 : 0);
+  const heading =
+    identity?.title &&
+    !removal.undo &&
+    headerTitleRoom(fontScale, identity.title) <= width - 32 - buttons * HEADER_BUTTON
+      ? { key: identity.row.key, title: identity.title }
+      : null;
+  const title = heading?.title ?? (openKey ? page?.title : homeTitle) ?? view.body.name;
   // One field narrows every list on the page; Prospects keeps its own, and record pages have none.
   const anchor = deals.search ? undefined : plan.search;
   const search: AppBarSearch | undefined = anchor
@@ -713,7 +726,9 @@ function ReadySpace({
         ) : null}
         {removal.error}
         {empty}
-        {removal.undo ?? blocks}
+        {removal.undo ?? (
+          <KinSpaceHeading.Provider value={heading}>{blocks}</KinSpaceHeading.Provider>
+        )}
         {processes(running)}
       </Activity>
     </KinSpaceFrame>

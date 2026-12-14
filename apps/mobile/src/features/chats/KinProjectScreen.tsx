@@ -1,3 +1,4 @@
+import { useKinSpaceHeading } from "./state/kinSpaceKit";
 import { useMessages } from "gt-react-native";
 import { KIN_RETRY } from "@t3tools/client-runtime/kin/kinAnswers";
 import { kinFeedViewer } from "@t3tools/client-runtime/kin/kinChatFeed";
@@ -830,6 +831,7 @@ function KinProjectSummary(props: {
   /** Its note for every task, behind More. */
   readonly note: ReactNode;
 }) {
+  const headingInBar = useKinSpaceHeading(props.view.key);
   const m = useMessages();
   const { view } = props;
   const { party } = view;
@@ -840,13 +842,15 @@ function KinProjectSummary(props: {
     <>
       <View className="gap-1 px-2">
         <View className="flex-row items-start justify-between gap-3">
-          <Text
-            textRole="headline"
-            accessibilityRole="header"
-            className="min-w-0 flex-1 font-t3-bold text-foreground"
-          >
-            {view.name}
-          </Text>
+          {headingInBar === view.name ? null : (
+            <Text
+              textRole="headline"
+              accessibilityRole="header"
+              className="min-w-0 flex-1 font-t3-bold text-foreground"
+            >
+              {view.name}
+            </Text>
+          )}
           {view.health === null ? (
             <Text textRole="footnote" className="font-t3-medium text-foreground-muted">
               {view.closed}

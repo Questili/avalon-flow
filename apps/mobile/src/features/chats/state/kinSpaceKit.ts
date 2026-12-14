@@ -1,4 +1,4 @@
-import type { ReactNode } from "react";
+import { createContext, use, type ReactNode } from "react";
 import type { AppBarMenu, AppBarMenuItem } from "../../../components/ui/AppBar.types";
 import type { kinSpacePageControls } from "@t3tools/client-runtime/kin/kinSpaceBlocks";
 import {
@@ -28,6 +28,16 @@ export {
   kinSpaceOwnerParam,
 } from "@t3tools/client-runtime/kin/kinSpaceDisplay";
 
+/** Only the matching record may omit its body heading when the bar already names it. */
+export const KinSpaceHeading = createContext<{
+  readonly key: KinRecordKey;
+  readonly title: string;
+} | null>(null);
+export function useKinSpaceHeading(key: string) {
+  const heading = use(KinSpaceHeading);
+  return heading?.key === key ? heading.title : null;
+}
+
 export interface KinSpaceKit extends KinSpaceDisplay {
   readonly target: KinWorkTarget;
   readonly m: ReturnType<typeof useMessages>;
@@ -37,6 +47,7 @@ export interface KinSpaceKit extends KinSpaceDisplay {
   readonly mayChange?: boolean;
   readonly reshape: (op: KinSpaceOp | null) => void;
   readonly send: ReturnType<typeof useKinSpaceSend>;
+  readonly openPage?: string | undefined;
   readonly openKey: KinRecordKey | null;
   readonly open: (page: string, key: KinRecordKey) => void;
   readonly owner: KinWorkPrincipal | null;
@@ -46,6 +57,7 @@ export interface KinSpaceKit extends KinSpaceDisplay {
   readonly canReadWork?: boolean;
   readonly clientTools?: {
     readonly fields: ReactNode;
+    readonly showsOwner: boolean;
     readonly adds: readonly AppBarMenu[];
     readonly more: readonly AppBarMenuItem[];
   };

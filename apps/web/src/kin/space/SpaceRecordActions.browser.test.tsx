@@ -1,3 +1,4 @@
+import { kinSpacePageRecord } from "@t3tools/client-runtime/kin/kinSpaceRecordActions";
 import { RegistryContext } from "@effect/atom-react";
 import { kinSpaceValueText } from "@t3tools/client-runtime/kin/kinSpace";
 import { kinAccessMeAtom } from "@t3tools/client-runtime/kin/kinAccess";
@@ -209,7 +210,9 @@ function Harness(props: {
         <div data-testid="page">
           <RecordPanelFields
             value={
-              props.withRecord ? recordPanelFields(kit, props.view.body.pages[1]!.blocks) : null
+              props.withRecord
+                ? recordPanelFields(kit, kinSpacePageRecord(kit, props.view.body.pages[1]))
+                : null
             }
           >
             {props.withRecord ? <RecordBlock block={RECORD} kit={kit} /> : null}

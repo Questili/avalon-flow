@@ -1,3 +1,4 @@
+import { useKinSpaceHeading } from "./state/kinSpaceKit";
 import { KIN_CHAT_AGREEMENT } from "@t3tools/client-runtime/kin/react/kinAgreementHooks";
 import { msg } from "gt-react-native";
 import { kinPromiseOf } from "@t3tools/client-runtime/kin/kinPromises";
@@ -342,6 +343,7 @@ function KinWorkItemGate(props: ItemTarget) {
 }
 
 function KinWorkItemBody(props: ItemTarget) {
+  const headingInBar = useKinSpaceHeading(props.itemKey);
   const m = useMessages();
   const titleField = useRef<ComponentRef<typeof TextInput>>(null);
   const briefField = useRef<ComponentRef<typeof TextInput>>(null);
@@ -1012,7 +1014,7 @@ function KinWorkItemBody(props: ItemTarget) {
             </Text>
           )}
         </View>
-        {retitling ? null : (
+        {retitling || headingInBar === view.title ? null : (
           <Text
             textRole="title"
             accessibilityRole="header"

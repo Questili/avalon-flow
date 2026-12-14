@@ -8,7 +8,7 @@ import {
   type KinSpaceRow,
   type KinSpaceView,
 } from "@t3tools/contracts";
-import { useMessages } from "gt-react-native";
+import { msg, useMessages } from "gt-react-native";
 import { useState } from "react";
 import { Pressable, View } from "react-native";
 import { AppText as Text } from "../../components/ui/AppText";
@@ -24,7 +24,9 @@ export function KinSpaceFieldValues({
   row,
   send,
   people,
+  headingField,
 }: {
+  headingField?: string | undefined;
   list: KinSpaceList;
   fields: readonly KinSpaceField[];
   row: KinSpaceRow;
@@ -82,8 +84,8 @@ export function KinSpaceFieldValues({
           return (
             <ListActionRow
               key={field.name}
-              label={field.label}
-              detail={shown || m(copy.none)}
+              label={headingField === field.name ? m(msg("Rename")) : field.label}
+              {...(headingField === field.name ? {} : { detail: shown || m(copy.none) })}
               accessibilityLabel={field.label + ": " + (shown || m(copy.none))}
               disabled={draft !== null}
               onPress={() => {

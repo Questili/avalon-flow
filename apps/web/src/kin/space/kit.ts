@@ -62,6 +62,7 @@ export interface Kit {
     ) => void;
   };
   readonly form?: "new" | "invoice" | "expense" | undefined;
+  readonly openPage?: string | undefined;
   readonly openKey: KinRecordKey | null;
   readonly open: (page: string, key: KinRecordKey) => void;
   /** Closes the open record's page, where the kit draws one. */

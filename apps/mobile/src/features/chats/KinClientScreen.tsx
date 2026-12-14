@@ -112,7 +112,7 @@ import { useKinOpenPlace, useKinOpenPlaceList } from "./state/kinHomeTab";
 import { useKinWorkLink } from "./state/kinWorkLink";
 import { KinRecordFields } from "./KinRecordFields";
 import { kinBarOneAdd } from "./kinBarAdds";
-import type { KinSpaceKit } from "./state/kinSpaceKit";
+import { useKinSpaceHeading, type KinSpaceKit } from "./state/kinSpaceKit";
 import { KinSpaceInlineMenus } from "./KinSpaceInline";
 import { KinWatchLine } from "./KinWatchLine";
 import { useKinTaskRowChat } from "./components/KinTaskDiscuss";
@@ -244,6 +244,7 @@ function KinClientBody(
     readonly onRefresh: () => void;
   },
 ) {
+  const headingInBar = useKinSpaceHeading(props.page.party.key);
   const m = useMessages();
   const navigation = useNavigation();
   const openRecord = useKinWorkLink();
@@ -656,25 +657,36 @@ function KinClientBody(
       )}
       <View className="flex-row items-center gap-2 px-2">
         <View className="min-w-0 flex-1 gap-1">
+          {props.inline && headingInBar !== view.name ? (
+            <Text
+              textRole="headline"
+              accessibilityRole="header"
+              className="font-t3-bold text-foreground"
+            >
+              {view.name}
+            </Text>
+          ) : null}
           <Text
             textRole="footnote"
             className={view.prospect ? "font-t3-medium text-primary-text" : "text-foreground-muted"}
           >
             {view.line}
           </Text>
-          <View className={cn("flex-row items-center gap-1.5", grows && "flex-wrap")}>
-            <Text textRole="footnote" className="text-foreground-muted">
-              {KIN_CLIENTS.lookedAfterBy}
-            </Text>
-            <KinAvatar avatar={view.lookedAfter.avatar} size="mini" />
-            <Text
-              textRole="footnote"
-              numberOfLines={kinLines(1, grows)}
-              className="shrink text-foreground"
-            >
-              {view.lookedAfter.name}
-            </Text>
-          </View>
+          {props.tools?.showsOwner ? null : (
+            <View className={cn("flex-row items-center gap-1.5", grows && "flex-wrap")}>
+              <Text textRole="footnote" className="text-foreground-muted">
+                {KIN_CLIENTS.lookedAfterBy}
+              </Text>
+              <KinAvatar avatar={view.lookedAfter.avatar} size="mini" />
+              <Text
+                textRole="footnote"
+                numberOfLines={kinLines(1, grows)}
+                className="shrink text-foreground"
+              >
+                {view.lookedAfter.name}
+              </Text>
+            </View>
+          )}
           {view.contract === null ? null : (
             <Text
               textRole="footnote"

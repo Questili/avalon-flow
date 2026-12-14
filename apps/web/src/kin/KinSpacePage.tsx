@@ -1,3 +1,4 @@
+import { kinSpacePageRecord } from "@t3tools/client-runtime/kin/kinSpaceRecordActions";
 import {
   kinComposedIntent,
   kinSpacePageControls,
@@ -501,8 +502,14 @@ function ReadySpace(
   // A record page's own title row carries the close, as a whole deal does; any other page gets a bar for it.
   const first = opened?.blocks.find((block) => block.hidden !== true);
   const dealFirst = first?.type === "slot" && first.slot === "deal";
-  const detailKit = { ...kit, param: props.openKey ?? undefined, close: () => props.onOpen(null) };
-  const panelFields = opened ? recordPanelFields(detailKit, opened.blocks) : null;
+  const detailKit = {
+    ...kit,
+    openPage: opened?.id,
+    param: props.openKey ?? undefined,
+    close: () => props.onOpen(null),
+  };
+  const identity = kinSpacePageRecord(detailKit, opened);
+  const panelFields = recordPanelFields(detailKit, identity);
   const closesInRecord =
     dealFirst || (first?.type === "record" && first.list !== panelFields?.list);
   // The whole deal brings its own padding, as in Deals' pane; what follows it keeps the page's.
@@ -680,7 +687,7 @@ function ReadySpace(
             )}
             {opened === undefined || props.openKey === null ? null : (
               <aside
-                aria-label={kinSpaceBlockTitle({ ...opened, type: "container" })}
+                aria-label={identity?.title ?? kinSpaceBlockTitle({ ...opened, type: "container" })}
                 className={cn(
                   "flex min-h-0 w-full flex-col overflow-y-auto scrollbar-gutter-both",
                   !main &&

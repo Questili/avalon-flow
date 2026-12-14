@@ -23,6 +23,7 @@ import { ListActionRow } from "../../components/ui/ListActionRow";
 import { ListSection } from "../../components/ui/ListSection";
 import { KinWorkPrivateMark } from "./components/KinWorkPieces";
 import {
+  useKinSpaceHeading,
   groupName,
   summaryOf,
   summarySumText,
@@ -226,6 +227,7 @@ export function KinSpaceRecordBlock({
   const selected = view.opened?.find((one) => one.list === block.list && one.row.key === param);
   const row = selected?.row ?? list?.rows.find((one) => one.key === param);
   const paired = kinSpaceRecordPanel(kit, block) !== null;
+  const headingInBar = useKinSpaceHeading(param ?? "");
   const { action, undo, error } = useKinSpaceRemoval(kit, block.list, paired ? undefined : row);
   if (block.hidden) return null;
   if (undo) return undo;
@@ -240,7 +242,11 @@ export function KinSpaceRecordBlock({
   const standard = block.fields.filter(
     (name) => !name.startsWith("xSpace") && !(paired && name === "title"),
   );
-  const first = paired ? undefined : standard[0];
+  const first = paired
+    ? undefined
+    : standard.includes("title")
+      ? "title"
+      : standard.find((name) => name === "name");
   const editable = kit.mayChange === true && row.can.edit;
   const writable = editable
     ? standard.flatMap((name) => {
@@ -251,7 +257,7 @@ export function KinSpaceRecordBlock({
   const controls = [...writable, ...custom];
   const heading = fields.get(first ?? "");
   const title = (heading && kit.text(heading, row.values[heading.name])) ?? row.key;
-  const showHeading = !paired && !(heading && writable.includes(heading));
+  const showHeading = !paired && headingInBar !== title && !(heading && writable.includes(heading));
   const recordText = !paired && selected ? kinSpaceRecordText(selected, kit.amount) : "";
   const details = standard.flatMap((name) => {
     const field = fields.get(name);
@@ -298,6 +304,7 @@ export function KinSpaceRecordBlock({
           fields={controls}
           send={send}
           people={view.people}
+          headingField={headingInBar === title ? first : undefined}
         />
       ) : null}
       {error}

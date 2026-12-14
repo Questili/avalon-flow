@@ -107,9 +107,8 @@ export function RecordBlock(props: { readonly block: KinSpaceRecordBlock; readon
     ) : null;
   }
   const recordText = selected ? kinSpaceRecordText(selected, kit.amount) : "";
-  // If a task layout starts with Status, keep its picker instead of editing a label as text.
-  const [first, ...rest] =
-    block.list === "work" && requested[0] === "state" ? [undefined, ...requested] : requested;
+  const first = requested.includes("title") ? "title" : requested.find((name) => name === "name");
+  const rest = requested.filter((name) => name !== first);
   const titleField = fields.find((field) => field.name === first);
   const title = kit.text(titleField, row.values[first ?? ""]) ?? row.key;
   return (

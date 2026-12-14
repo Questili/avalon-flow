@@ -1,3 +1,4 @@
+import { useKinSpaceHeading } from "./state/kinSpaceKit";
 import { KIN_QUOTES_LIST, kinQuoteRow } from "@t3tools/client-runtime/kin/kinMoneyAnswers";
 import { useAtomValue } from "@effect/atom-react";
 import { kinPersonChoices } from "@t3tools/client-runtime/kin/kinMoneyForms";
@@ -243,6 +244,7 @@ export function KinListEntryBody(
     readonly inline?: boolean | undefined;
   },
 ) {
+  const headingInBar = useKinSpaceHeading(props.item.key);
   const navigation = useNavigation();
   const openRecord = useKinWorkLink();
   const { item, view, environmentId, orgId } = props;
@@ -736,13 +738,15 @@ export function KinListEntryBody(
         <Text textRole="footnote" selectable className="text-foreground-muted">
           {invoiceHead?.quiet ?? item.key}
         </Text>
-        <Text
-          textRole="headline"
-          accessibilityRole="header"
-          className="font-t3-bold text-foreground"
-        >
-          {invoiceHead?.title ?? creditNote?.heading ?? item.title}
-        </Text>
+        {headingInBar === (invoiceHead?.title ?? creditNote?.heading ?? item.title) ? null : (
+          <Text
+            textRole="headline"
+            accessibilityRole="header"
+            className="font-t3-bold text-foreground"
+          >
+            {invoiceHead?.title ?? creditNote?.heading ?? item.title}
+          </Text>
+        )}
         {due !== null ? (
           <View className="gap-0.5">
             <Text textRole="title" selectable className="font-t3-bold tabular-nums text-foreground">

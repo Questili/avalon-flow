@@ -14,6 +14,7 @@ import { describe, expect, it } from "vite-plus/test";
 import {
   kinSpaceRecordActionScope,
   kinSpaceRecordPanel,
+  kinSpacePageRecord,
   kinSpaceRecordActionTarget,
   type KinSpaceRecordActionInput,
 } from "./kinSpaceRecordActions.ts";
@@ -73,6 +74,60 @@ function makeInput(options: {
 }
 
 describe("kinSpaceRecordActions", () => {
+  it("binds the name to the active visible record, not its first field, slot, or a saved string", () => {
+    const block = {
+      id: "customer",
+      type: "record",
+      list: "clients",
+      fields: ["notes", "title"],
+    } as const;
+    const page = { id: "client", title: "Details", param: "key", blocks: [block] } as const;
+    const hidden = {
+      id: "hidden",
+      param: "key",
+      blocks: [
+        { type: "container", id: "group", hidden: true, blocks: [{ ...block, id: "parked" }] },
+      ],
+    } as const;
+    const notes = {
+      id: "notes",
+      param: "key",
+      blocks: [{ ...block, id: "memo", fields: ["notes"] }],
+    } as const;
+    const input = makeInput({ rowKey: "C-8", list: "clients", pages: [page, hidden, notes] });
+    const renamed = {
+      ...input,
+      view: {
+        ...input.view,
+        opened: [
+          {
+            list: "clients" as const,
+            row: { ...makeRow("C-8"), values: { title: "Renamed", notes: "Private text" } },
+          },
+        ],
+      },
+    };
+    expect(kinSpacePageRecord(input, page)).toMatchObject({ title: "Record title", panel: null });
+    expect(kinSpacePageRecord(renamed, block)?.title).toBe("Renamed");
+    expect(kinSpacePageRecord(renamed, notes)?.title).toBeNull();
+    expect(kinSpacePageRecord(renamed, hidden)).toBeNull();
+    expect(kinSpacePageRecord({ ...renamed, openPage: notes.id }, page)).toBeNull();
+    expect(kinSpacePageRecord({ ...renamed, param: "C-9" }, page)).toBeNull();
+    expect(kinSpacePageRecord({ ...renamed, view: { ...renamed.view, me: "" } }, page)).toBeNull();
+    expect(
+      kinSpacePageRecord({ ...renamed, view: { ...renamed.view, opened: [] } }, page),
+    ).toBeNull();
+    expect(
+      kinSpacePageRecord(
+        {
+          ...renamed,
+          view: { ...renamed.view, opened: [...renamed.view.opened, ...renamed.view.opened] },
+        },
+        page,
+      ),
+    ).toBeNull();
+  });
+
   it("gives the native panel the heading only for its own opened, visible record block", () => {
     const record = { id: "client", type: "record", list: "clients", fields: ["title"] } as const;
     const slot = { id: "panel", type: "slot", slot: "clientActions" } as const;
