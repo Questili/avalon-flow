@@ -31,6 +31,46 @@ const fieldName = (name: string) => `the record’s ${quoted(name)}`;
 const savedName = (name: string) => `saved ${quoted(name)}`;
 const listName = (list: string) => quoted(list.startsWith("list:") ? list.slice(5) : list);
 
+/** A list as its screens name it: "Members", one "member", and each field's label and choices. */
+export type ListWords = {
+  readonly name: string;
+  readonly noun: string;
+  readonly fields: ReadonlyMap<
+    string,
+    { readonly label: string; readonly options: ReadonlyMap<string, string> }
+  >;
+};
+export type Words = ReadonlyMap<string, ListWords>;
+// A screen's own label or a raw name read as words: escaped, but not quoted.
+const plain = (text: string) => escape(text, "");
+const one = (noun: string) => `${/^[aeiou]/i.test(noun) ? "an" : "a"} ${plain(noun)}`;
+
+/** Names fields and values for one list; without words, as the raw quoted names. */
+type Speaker = {
+  readonly field: (name: string) => string;
+  readonly label: (name: string) => string;
+  readonly literal: (literal: Value, field?: string) => string;
+};
+const RAW: Speaker = {
+  field: fieldName,
+  label: (name) => name,
+  literal: (literal) => value(literal),
+};
+function speaker(list: ListWords | undefined): Speaker {
+  const label = (name: string) => plain(list?.fields.get(name)?.label ?? name);
+  return {
+    field: (name) => `the ${plain(list?.noun ?? "record")}’s ${label(name)}`,
+    label,
+    literal: (literal, field) => {
+      const option =
+        typeof literal === "string" && field !== undefined
+          ? list?.fields.get(field.replace(/^before\./, ""))?.options.get(literal)
+          : undefined;
+      return option === undefined ? value(literal) : plain(option);
+    },
+  };
+}
+
 function value(literal: Value): string {
   if (literal === null) return "empty";
   if (typeof literal === "boolean") return literal ? "yes" : "no";
@@ -62,17 +102,22 @@ function shape(input: Term): Readonly<Record<string, unknown>> | undefined {
     : undefined;
 }
 
-function term(literalOrRef: Term, nested = false): string {
+function term(literalOrRef: Term, say: Speaker, nested = false, about?: string): string {
   const input = shape(literalOrRef);
-  if (input === undefined) return value(literalOrRef as Value);
+  if (input === undefined) return say.literal(literalOrRef as Value, about);
   if (typeof input.field === "string") {
     return input.field.startsWith("before.")
-      ? `${fieldName(input.field.slice(7))} before the change`
-      : fieldName(input.field);
+      ? `${say.field(input.field.slice(7))} before the change`
+      : say.field(input.field);
   }
   if (typeof input.variable === "string") return savedName(input.variable);
   if (typeof input.calculation === "string" && Array.isArray(input.values)) {
-    const parts = (input.values as readonly Term[]).map((part) => term(part, true));
+    const values = input.values as readonly Term[];
+    // A typed value beside a field reads as that field's choice: Status equals In progress.
+    const field = values
+      .map((part) => shape(part)?.field)
+      .find((name): name is string => typeof name === "string");
+    const parts = values.map((part) => term(part, say, true, field));
     const text = calculation(input.calculation, parts);
     return nested && parts.length > 1 ? `(${text})` : text;
   }
@@ -104,40 +149,64 @@ function duration(minutes: number): string {
 
 const plural = (count: number, unit: string) => `${count} ${unit}${count === 1 ? "" : "s"}`;
 
-const waitFor = (minutes: Term) =>
-  typeof minutes === "number" ? duration(minutes) : `${term(minutes)} minutes`;
+const waitFor = (minutes: Term, say: Speaker) =>
+  typeof minutes === "number" ? duration(minutes) : `${term(minutes, say)} minutes`;
 
-type DateLabels = { list: string; field: string };
-function start(trigger: Start, labels?: DateLabels): string {
+function start(trigger: Start, words: Words | undefined, say: Speaker): string {
+  const list = "list" in trigger ? words?.get(trigger.list) : undefined;
+  const subject = (ref: string) =>
+    words === undefined ? undefined : list ? one(list.noun) : `a record in ${plain(ref)}`;
   switch (trigger.when) {
     case "every":
       return `Every ${duration(trigger.minutes)}.`;
     case "date": {
-      const { days, field, list } = trigger;
+      const { days, field } = trigger;
       const when =
         days === 0 ? "On" : plural(Math.abs(days), "day") + (days < 0 ? " before" : " after");
-      return `${when} ${quoted(labels?.field ?? field)} on ${labels ? quoted(labels.list) : listName(list)}.\nSkips records last edited by a coding agent.`;
+      const what = subject(trigger.list);
+      const on =
+        what === undefined
+          ? `${quoted(field)} on ${listName(trigger.list)}`
+          : `${what}’s ${say.label(field)}`;
+      return `${when} ${on}.\nSkips records last edited by a coding agent.`;
     }
-    case "recordButton":
-      return `When you press the button on a record in ${listName(trigger.list)}.`;
+    case "recordButton": {
+      const what = subject(trigger.list);
+      return what === undefined
+        ? `When you press the button on a record in ${listName(trigger.list)}.`
+        : `When you press the button on ${what}.`;
+    }
     case "button":
       return "When you choose Run now.";
     case "created": {
-      const base = `When an entry is added to list ${listName(trigger.list)}`;
+      const what = subject(trigger.list);
+      const base =
+        what === undefined
+          ? `When an entry is added to list ${listName(trigger.list)}`
+          : `When ${what} is added`;
       if (trigger.field === undefined) return `${base}.`;
-      const shape = trigger.becomes === undefined ? "is filled in" : `is ${value(trigger.becomes)}`;
-      return `${base} and ${fieldName(trigger.field)} ${shape}.`;
+      const shape =
+        trigger.becomes === undefined
+          ? "is filled in"
+          : `is ${say.literal(trigger.becomes, trigger.field)}`;
+      return `${base} and ${say.field(trigger.field)} ${shape}.`;
     }
     case "changed": {
       if (eventSource(trigger) === "deals")
         return "When someone marks an open deal Won, the whole team will see the task assigned to you. No deal details are copied.";
-      const subject =
-        trigger.field === undefined
-          ? `an entry in list ${listName(trigger.list)}`
-          : `${fieldName(trigger.field)} in list ${listName(trigger.list)}`;
-      const from = trigger.from === undefined ? "" : ` from ${value(trigger.from)}`;
-      const to = trigger.becomes === undefined ? "" : ` to ${value(trigger.becomes)}`;
-      return `When ${subject} changes${from}${to}.`;
+      const what = subject(trigger.list);
+      const field = trigger.field;
+      const changing =
+        what === undefined
+          ? field === undefined
+            ? `an entry in list ${listName(trigger.list)}`
+            : `${fieldName(field)} in list ${listName(trigger.list)}`
+          : field === undefined
+            ? what
+            : `${what}’s ${say.label(field)}`;
+      const from = trigger.from === undefined ? "" : ` from ${say.literal(trigger.from, field)}`;
+      const to = trigger.becomes === undefined ? "" : ` to ${say.literal(trigger.becomes, field)}`;
+      return `When ${changing} changes${from}${to}.`;
     }
     default:
       return "At an unrecognised moment.";
@@ -147,8 +216,11 @@ function start(trigger: Start, labels?: DateLabels): string {
 function action(
   kind: Action,
   args: Readonly<Record<string, Term>>,
+  words: Words | undefined,
+  say: Speaker,
 ): { readonly text: string; readonly used: ReadonlySet<string> } {
-  const arg = (name: string) => (args[name] === undefined ? "nothing" : term(args[name]));
+  const arg = (name: string, about?: string) =>
+    args[name] === undefined ? "nothing" : term(args[name], say, false, about);
   switch (kind) {
     case "createTask":
       return {
@@ -157,16 +229,24 @@ function action(
       };
     case "createEntry": {
       const list = args.list;
-      const where = typeof list === "string" ? `list ${listName(list)}` : `the list ${arg("list")}`;
+      const target = typeof list === "string" ? words?.get(list) : undefined;
+      const where =
+        target !== undefined
+          ? `${one(target.noun)} to ${plain(target.name)}`
+          : typeof list !== "string"
+            ? `an entry to the list ${arg("list")}`
+            : words === undefined
+              ? `an entry to list ${listName(list)}`
+              : `an entry to ${plain(list.replace(/^list:/, ""))}`;
       return {
-        text: `Add an entry to ${where}, titled ${arg("title")}`,
+        text: `Add ${where}, titled ${arg("title")}`,
         used: new Set(["list", "title"]),
       };
     }
     case "updateRecord": {
       const changes = [
-        args.state === undefined ? "" : `state to ${arg("state")}`,
-        args.title === undefined ? "" : `title to ${arg("title")}`,
+        args.state === undefined ? "" : `${say.label("state")} to ${arg("state", "state")}`,
+        args.title === undefined ? "" : `${say.label("title")} to ${arg("title")}`,
       ].filter(Boolean);
       return {
         text: `Change record ${arg("key")} as of version ${arg("rev")}: ${changes.length === 0 ? "no changes" : changes.join(", ")}`,
@@ -193,14 +273,20 @@ function action(
   }
 }
 
+type Context = {
+  readonly routines: ReadonlySet<string>;
+  readonly words: Words | undefined;
+  readonly say: Speaker;
+};
 function steps(
   list: readonly Step[],
   prefix: string,
   depth: number,
-  routines: ReadonlySet<string>,
+  context: Context,
   out: string[],
   first = 1,
 ): void {
+  const { routines, words, say } = context;
   const pad = "  ".repeat(depth);
   if (list.length === 0) {
     out.push(`${pad}Nothing.`);
@@ -209,26 +295,32 @@ function steps(
   list.forEach((step, index) => {
     const number = `${prefix}${index + first}`;
     const line = (text: string) => out.push(`${pad}${number}. ${text}`);
-    const nested = (inner: readonly Step[]) => steps(inner, `${number}.`, depth + 1, routines, out);
+    const nested = (inner: readonly Step[]) => steps(inner, `${number}.`, depth + 1, context, out);
     if ("action" in step) {
-      const done = action(step.action, step.with);
+      const done = action(step.action, step.with, words, say);
+      const target =
+        step.action === "createEntry" && typeof step.with.list === "string" && words
+          ? speaker(words.get(step.with.list))
+          : say;
       const extra = Object.keys(step.with)
         .filter((name) => !done.used.has(name))
-        .map((name) => `${fieldName(name)} set to ${term(step.with[name]!)}`);
+        .map(
+          (name) => `${target.field(name)} set to ${term(step.with[name]!, target, false, name)}`,
+        );
       const save =
         step.saveAs === undefined ? "" : `, and save the result as ${quoted(step.saveAs)}`;
       line(`${done.text}${extra.length === 0 ? "" : `, with ${extra.join(", ")}`}${save}.`);
     } else if ("remember" in step) {
-      line(`Save ${quoted(step.remember)} as ${term(step.value)}.`);
+      line(`Save ${quoted(step.remember)} as ${term(step.value, say)}.`);
     } else if ("if" in step) {
-      line(`If ${term(step.if)}:`);
+      line(`If ${term(step.if, say)}:`);
       nested(step.then);
       if (step.otherwise !== undefined) {
         out.push(`${pad}${" ".repeat(number.length + 2)}Otherwise:`);
-        steps(step.otherwise, `${number}.`, depth + 1, routines, out, step.then.length + 1);
+        steps(step.otherwise, `${number}.`, depth + 1, context, out, step.then.length + 1);
       }
     } else if ("forEach" in step) {
-      const items = step.forEach.map((item) => term(item, true));
+      const items = step.forEach.map((item) => term(item, say, true));
       line(
         `For each of ${items.length === 0 ? "nothing" : items.join(", ")}, calling it ${quoted(step.as)}:`,
       );
@@ -237,10 +329,10 @@ function steps(
       const known = routines.has(step.follow) ? "" : " (no routine has this name)";
       line(`Do routine ${quoted(step.follow)}${known}.`);
     } else if ("waitMinutes" in step) {
-      line(`Wait ${waitFor(step.waitMinutes)}.`);
+      line(`Wait ${waitFor(step.waitMinutes, say)}.`);
     } else if ("waitUntil" in step) {
       line(
-        `Wait until ${term(step.waitUntil)}. Stop if still waiting after ${duration(step.timeoutMinutes)}.`,
+        `Wait until ${term(step.waitUntil, say)}. Stop if still waiting after ${duration(step.timeoutMinutes)}.`,
       );
     } else if ("stop" in step) {
       line("Stop the run here.");
@@ -250,33 +342,47 @@ function steps(
   });
 }
 
-export function describe(process: Process, labels?: DateLabels): string {
+/**
+ * Without `words` every list, field and value is its raw quoted name; with them, as the screens
+ * name it, falling back to the raw name unquoted.
+ */
+export function describe(process: Process, words?: Words): string {
   const routines = process.routines ?? {};
-  const routineNames = new Set(Object.keys(routines));
-  const out = [start(process.start, labels)];
-  if (process.condition !== undefined) out.push(`Only goes ahead if ${term(process.condition)}.`);
+  const list = "list" in process.start ? words?.get(process.start.list) : undefined;
+  const say = words === undefined ? RAW : speaker(list);
+  const context = { routines: new Set(Object.keys(routines)), words, say };
+  const out = [start(process.start, words, say)];
+  if (process.condition !== undefined)
+    out.push(`Only goes ahead if ${term(process.condition, say)}.`);
 
-  steps(process.steps, "", 1, routineNames, out);
+  steps(process.steps, "", 1, context, out);
   if (eventSource(process.start) === "deals")
     out.push(
       "Reopening the deal cancels pending work. Existing tasks stay. Winning again creates a new task.",
     );
   for (const [name, body] of Object.entries(routines)) {
     out.push("", `Routine ${quoted(name)}:`);
-    steps(body, "", 1, routineNames, out);
+    steps(body, "", 1, context, out);
   }
   const transitions = process.transitions ?? [];
   if (transitions.length > 0) {
-    out.push("", "It may change a record's state only in these ways:");
+    out.push(
+      "",
+      words === undefined
+        ? "It may change a record's state only in these ways:"
+        : `It may change ${one(list?.noun ?? "record")}’s ${say.label("state")} only in these ways:`,
+    );
     for (const move of transitions) {
-      const when = move.when === undefined ? "" : `, only if ${term(move.when)}`;
-      out.push(`  - from ${quoted(move.from)} to ${quoted(move.to)}${when}`);
+      const when = move.when === undefined ? "" : `, only if ${term(move.when, say)}`;
+      out.push(
+        `  - from ${say.literal(move.from, "state")} to ${say.literal(move.to, "state")}${when}`,
+      );
     }
   }
   const figures = Object.entries(process.figures ?? {});
   if (figures.length > 0) {
     out.push("Results:");
-    for (const [name, figure] of figures) out.push(`  - ${quoted(name)}: ${term(figure)}`);
+    for (const [name, figure] of figures) out.push(`  - ${quoted(name)}: ${term(figure, say)}`);
   }
   return out.join("\n").replace(/([?!]")\./g, "$1");
 }

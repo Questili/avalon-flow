@@ -991,6 +991,54 @@ it.effect(
     ),
 );
 
+it.effect("a workflow's summary names tasks, deals, dates and team fields as the screens do", () =>
+  run((ctx) =>
+    Effect.gen(function* () {
+      yield* sales(ctx);
+      const summary = (def: Process) =>
+        Effect.map(
+          propose(actor(ctx), "words", { preview: def }),
+          (preview) => preview.workflow.summary,
+        );
+      const notify = [{ action: "sendMessage", with: { text: "Invented note" } }] as const;
+      assert.include(
+        yield* summary({
+          name: "Invented start",
+          start: { when: "changed", list: "work", field: "state", becomes: "doing" },
+          steps: notify,
+        }),
+        "When a task’s Status changes to In progress.",
+      );
+      assert.include(
+        yield* summary({
+          name: "Invented due",
+          start: { when: "date", list: "work", field: "due", days: -2 },
+          steps: notify,
+        }),
+        "2 days before a task’s Due.",
+      );
+      assert.include(
+        yield* summary(followUp),
+        "When someone marks an open deal Won, the whole team will see the task assigned to you.",
+      );
+      const list = yield* proposalFor(ctx.orgId, {
+        name: "Incidents",
+        team: true,
+        fields: [{ label: "Severity", type: "choice", choices: ["Low", "Critical"] }],
+      });
+      yield* defineList(ctx.orgId, list, 0);
+      const incident = yield* summary({
+        name: "Invented incident",
+        start: { when: "created", list: `list:${list.id}` },
+        condition: { calculation: "equal", values: [{ field: "severity" }, "Critical"] },
+        steps: [{ action: "createTask", with: { title: "Invented follow-up" } }],
+      });
+      assert.include(incident, "Only goes ahead if the incident’s Severity equals Critical.");
+      assert.notInclude(incident, '"severity"');
+    }),
+  ),
+);
+
 it.effect(
   "preview and draft name the co-owner whose Won rule is on, and say nothing about it",
   () =>
@@ -1542,7 +1590,10 @@ it.effect(
           example: { renewal: "2026-11-01" },
         });
         assert.deepInclude(preview.workflow, { runDay: "2026-11-02" });
-        assert.include(preview.workflow.summary!, '1 day after "Renewal" on "Members"');
+        assert.include(
+          preview.workflow.summary!,
+          '1 day after a member’s Renewal.\nSkips records last edited by a coding agent.\n  1. Create a team task titled "Call " joined with the member’s title.',
+        );
         for (const field of ["memo", "birthday", "before.renewal", "updated"]) {
           yield* Effect.flip(
             propose(actor(ctx), "bad", { draft: { ...def, start: { ...def.start, field } } }),

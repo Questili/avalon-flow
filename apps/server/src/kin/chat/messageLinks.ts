@@ -138,7 +138,7 @@ export function linkMatcher(
   };
 }
 
-const STATE_WORDS: Record<string, string> = {
+export const STATE_WORDS: Record<string, string> = {
   open: "Open",
   doing: "In progress",
   waiting: "Waiting",
