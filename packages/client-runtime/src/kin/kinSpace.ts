@@ -94,6 +94,7 @@ export const KIN_SPACE_COPY = {
   total: msg("Total"),
   undoLayout: msg("Undo last layout change"),
   reset: msg("Back to the starter layout"),
+  clearLayout: msg("Clear this layout"),
   backToStarter: msg("Back to the starter layout"),
   yours: msg("Your layout"),
   starter: msg("Starter layout"),

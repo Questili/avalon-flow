@@ -26,8 +26,14 @@ export function kinSpacePageControls(
   );
   const slots = new Set(visible.flatMap((block) => (block.type === "slot" ? [block.slot] : [])));
   const dealFilters = slots.has("dealFilters");
-  const native = slots.has("taskQueue") || slots.has("projectList") || slots.has("clientDirectory");
-  const single = !native && lists.length === 1 ? lists[0] : undefined;
+  const nativeSearch: "work" | "clients" | "projects" | undefined = slots.has("taskQueue")
+    ? "work"
+    : slots.has("clientDirectory")
+      ? "clients"
+      : slots.has("projectList")
+        ? "projects"
+        : undefined;
+  const single = !nativeSearch && lists.length === 1 ? lists[0] : undefined;
   const mine = new Set(
     lists.flatMap(({ source: { list } }) => {
       if (dealFilters && (list === "clients" || list === "deals")) return [];
@@ -47,7 +53,8 @@ export function kinSpacePageControls(
     mine,
     figures,
     dealFilters,
-    search: dealFilters ? undefined : lists[0]?.source.list,
+    nativeSearch,
+    search: dealFilters ? undefined : (lists[0]?.source.list ?? nativeSearch),
   };
 }
 

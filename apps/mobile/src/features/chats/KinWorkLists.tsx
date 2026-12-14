@@ -59,6 +59,7 @@ import { Pressable, View } from "react-native";
 
 import { AppBar } from "./components/KinAppBar";
 import { KinSpaceInlineBar, KinSpaceInlineContent, KinSpaceInlineList } from "./KinSpaceInline";
+import { useKinSpacePageQuery } from "@t3tools/client-runtime/kin/react/kinSpaceFocus";
 import type { AppBarAction, AppBarMenu, AppBarMenuItem } from "../../components/ui/AppBar.types";
 import { SymbolView } from "../../components/ui/AppSymbol";
 import { AppText as Text } from "../../components/ui/AppText";
@@ -1145,6 +1146,12 @@ function ClientsView(
   // While Mine's count decides the side, its own read shows as loading.
   const { state, list } = opens === "everyone" || props.mine === null ? props.everyone : props.mine;
   const { filter } = state;
+  // Both sides search alike, so each count says where the matches are.
+  const searchBoth = (text: string) => {
+    for (const side of [props.mine, props.everyone])
+      side?.list.setFilter({ ...side.list.getState().filter, text });
+  };
+  useKinSpacePageQuery(props.inline, filter.text, searchBoth);
   const prospects = useKinProspectsShown(props);
   const m = useMessages();
   const nothing = kinClientsNothing(
@@ -1171,7 +1178,7 @@ function ClientsView(
       )}
       extraMenus={props.extraMenus}
       subtitle={
-        props.mine === null
+        props.mine === null || (props.inline && filter.text.trim() && !state.records.length)
           ? undefined
           : kinMineChoices(counts).find((one) => one.value === opens)?.label
       }
@@ -1202,24 +1209,30 @@ function ClientsView(
         text: filter.text,
         placeholder: kinClientsSearchLabel(KIN_CLIENTS.search, filter.text, state.total),
       }}
-      // Both sides search alike, so each count says where the matches are.
-      onSearch={(text) => {
-        props.mine?.list.setFilter({ ...props.mine.state.filter, text });
-        props.everyone.list.setFilter({ ...props.everyone.state.filter, text });
-      }}
+      onSearch={searchBoth}
       nothing={
-        <EmptyState
-          variant="plain"
-          title={nothing.title}
-          detail={nothing.detail}
-          {...(nothing.offerNew && addProspect !== null
-            ? {
-                action: (
-                  <Button tone="primary" label={addProspect.label} onPress={addProspect.onPress} />
-                ),
-              }
-            : {})}
-        />
+        props.inline && filter.text.trim() ? (
+          <Text textRole="footnote" className="text-foreground-muted">
+            {nothing.title}
+          </Text>
+        ) : (
+          <EmptyState
+            variant="plain"
+            title={nothing.title}
+            detail={nothing.detail}
+            {...(nothing.offerNew && addProspect !== null
+              ? {
+                  action: (
+                    <Button
+                      tone="primary"
+                      label={addProspect.label}
+                      onPress={addProspect.onPress}
+                    />
+                  ),
+                }
+              : {})}
+          />
+        )
       }
       add={add}
       addMenu={addMenu}
@@ -1260,6 +1273,9 @@ function ProjectsView(props: ProjectsViewProps) {
   const scope = useKinViewerScope(environmentId);
   const now = new Date(useNowMinuteMs());
   const { filter } = state;
+  useKinSpacePageQuery(props.inline, filter.text, (text) =>
+    list.setFilter({ ...list.getState().filter, text }),
+  );
   const { party } = filter;
   const m = useMessages();
   const items = kinProjectsByClient(state.records, props.directory.names, now, m).flatMap(
@@ -1338,7 +1354,7 @@ function ProjectsView(props: ProjectsViewProps) {
       search={{ text: filter.text, placeholder: KIN_PROJECTS.search }}
       onSearch={(text) => list.setFilter({ ...filter, text })}
       nothing={
-        props.header == null ? (
+        props.header == null && !(props.inline && filter.text.trim()) ? (
           <EmptyState
             variant="plain"
             title={nothing.title}

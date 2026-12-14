@@ -7,7 +7,7 @@ import type {
   KinSpaceSource,
   KinSpaceWhere,
 } from "@t3tools/contracts";
-import { createContext, useContext, useState } from "react";
+import { createContext, useContext, useEffect, useState } from "react";
 
 import {
   kinSpaceReaderViews,
@@ -60,6 +60,22 @@ export type SpaceFocus = {
 export const SpaceFocusContext = createContext<SpaceFocus | null>(null);
 export function useSpaceFocus() {
   return useContext(SpaceFocusContext);
+}
+
+/**
+ * Inside a Space a list's search text is the page's query, so clearing it leaves the list's other
+ * narrowing (owner, view, client, project) as it was. Outside a Space the list keeps its own.
+ */
+export function useKinSpacePageQuery(
+  inline: boolean | undefined,
+  text: string,
+  apply: (query: string) => void,
+) {
+  const query = useSpaceFocus()?.typed?.query ?? "";
+  // oxlint-disable-next-line t3code/no-unreasoned-state-sync -- the list reads from the host for its filter; the page's search lives outside it
+  useEffect(() => {
+    if (inline && text !== query) apply(query);
+  }, [inline, text, query, apply]);
 }
 
 export function useKinSpaceFocus(): SpaceFocus {

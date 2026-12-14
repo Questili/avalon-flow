@@ -38,6 +38,7 @@ export function FigureBlock(props: {
   const framed = props.framed !== false;
   const title = kinSpaceBlockTitle(block);
   const controls = useSpaceFocus();
+  if (kit.listTools && controls?.focus) return null;
   const canFocus = controls !== null && kinSpaceFigureCanFocus(kit.view.body, block, kit.param);
   const selected = canFocus && controls.active(block.source);
   const late = block.source.where?.some((w) => w.op === "before" && w.value === "today");

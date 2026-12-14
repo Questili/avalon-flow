@@ -712,13 +712,9 @@ describe("ClientsHome", () => {
         </ToastProvider>
       </RegistryContext.Provider>,
     );
-    const header = screen.container.querySelector("header")!;
+    const header = screen.getByRole("banner");
     const inHeader = (name: string) =>
-      vi.waitFor(() =>
-        expect(page.getByRole("button", { name, exact: true }).element().closest("header")).toBe(
-          header,
-        ),
-      );
+      expect.element(header.getByRole("button", { name, exact: true })).toBeVisible();
     await expect.element(screen.getByText("Team", { exact: true })).toBeVisible();
     await inHeader("Search your work");
     await inHeader("Export this list");
@@ -740,6 +736,21 @@ describe("ClientsHome", () => {
     expect(newClient.elements()).toHaveLength(1);
     // No host link in this harness: the header's add waits greyed, as the home's own did.
     await expect.element(newClient).toBeDisabled();
+
+    await page.viewport(390, 844);
+    await inHeader("Search");
+    await expect.element(page.getByRole("searchbox")).not.toBeInTheDocument();
+    await userEvent.click(header.getByRole("button", { name: "Search", exact: true }));
+    await expect.element(page.getByRole("searchbox")).toHaveFocus();
+    await userEvent.keyboard("{Escape}");
+    await userEvent.click(header.getByRole("button", { name: "Filter and view" }));
+    const tools = page.getByRole("dialog");
+    await expect.element(tools.getByRole("button", { name: "Search your work" })).toBeVisible();
+    await expect.element(tools.getByRole("button", { name: "Filter", exact: true })).toBeVisible();
+    await userEvent.keyboard("{Escape}");
+    await page.viewport(1280, 800);
+    await inHeader("Search your work");
+    await expect.element(page.getByRole("searchbox", { name: "Search clients" })).toBeVisible();
 
     // Reports opens Money's own page one step over the Space, so Back comes here.
     await userEvent.click(page.getByRole("button", { name: "Reports", exact: true }));

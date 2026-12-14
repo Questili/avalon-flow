@@ -49,7 +49,11 @@ export interface Kit {
   readonly send: Send;
   readonly dealFilters?: boolean;
   /** Narrow pages put the lists' controls in one header popup, not a toolbar before each list. */
-  readonly listTools?: { readonly host: HTMLElement | null; readonly single: boolean };
+  readonly listTools?: {
+    readonly host: HTMLElement | null;
+    readonly single: boolean;
+    readonly work: KinSpaceList | undefined;
+  };
   readonly form?: "new" | "invoice" | "expense" | undefined;
   readonly openKey: KinRecordKey | null;
   readonly open: (page: string, key: KinRecordKey) => void;

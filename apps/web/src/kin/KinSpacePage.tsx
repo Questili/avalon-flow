@@ -357,7 +357,27 @@ function ReadySpace(
   const plan = kinSpacePageControls(home?.blocks ?? [], props.view.lists);
   const { dealFilters } = plan;
   const shows = (block: (typeof homeBlocks)[number]) => block.hidden !== true;
-  const showTools = small && plan.lists.length > 0 && !props.openKey;
+  const work = layout.kind;
+  const narrowed = useLocation({
+    select: ({ state }) =>
+      (work === "tasks" && !!state.kinTasksNarrow) ||
+      (work === "projects" && !!state.kinProjectsParty),
+  });
+  const shownWork =
+    layout.work ?? (narrowed && (work === "tasks" || work === "projects") ? work : null);
+  const homeList = shownWork === "tasks" ? "work" : shownWork;
+  const workTools = small ? (homeList ?? plan.nativeSearch) : undefined;
+  const nativeSearch = !workTools && (shownWork !== null || work === "money");
+  const searchList = dealFilters
+    ? undefined
+    : (workTools ?? (plan.lists.length ? plan.search : undefined));
+  const showTools =
+    small &&
+    !props.openKey &&
+    (workTools !== undefined ||
+      plan.lists.some((block) =>
+        props.view.lists.some((one) => one.list === block.source.list && one.fields.length),
+      ));
   const activeFigure = plan.figures.find((figure) => focus?.active(figure.source));
   const wide = homeBlocks.some(
     (block) =>
@@ -369,21 +389,21 @@ function ReadySpace(
     layout.kind === "money" && (props.form === "invoice" || props.form === "expense")
       ? props.form
       : null;
-  const work = layout.kind;
-  // Tasks, Projects and Clients bring their own Search to the header; one magnifier is enough.
-  const nativeSearch = layout.work !== null || layout.kind === "money";
-  const narrowed = useLocation({
-    select: ({ state }) =>
-      (work === "tasks" && !!state.kinTasksNarrow) ||
-      (work === "projects" && !!state.kinProjectsParty),
-  });
   const canShape = useAtomValue(kinClient.spaceShape.permissionAtom(props.environmentId));
   const processRequests = useKinSpaceProcessRequests();
   const homeKit = {
     ...kit,
     form: props.form,
     dealFilters,
-    ...(small ? { listTools: { host: toolHost, single: plan.single !== undefined } } : {}),
+    ...(small
+      ? {
+          listTools: {
+            host: toolHost,
+            single: plan.single !== undefined && !workTools,
+            work: workTools,
+          },
+        }
+      : {}),
     param: undefined,
     close: () => props.onOpen(null),
     ...(home && layout.tabs.length > 1
@@ -456,7 +476,7 @@ function ReadySpace(
           name={body.name}
           record={kinSpaceFullRecord(props.view, props.openKey)}
         >
-          {plan.search && focus && !nativeSearch && !props.openKey ? (
+          {searchList && focus && !nativeSearch && !props.openKey ? (
             <SpaceSearchToggle focus={focus} />
           ) : null}
           {showTools ? (
@@ -509,8 +529,8 @@ function ReadySpace(
             />
           ) : null}
         </SpaceHeader>
-        {plan.search && focus?.searchOpen && !props.openKey ? (
-          <SpacePageSearch focus={focus} list={plan.search} />
+        {searchList && focus?.searchOpen && !props.openKey ? (
+          <SpacePageSearch focus={focus} list={searchList} />
         ) : null}
         {showTools && focus && (focus.focus?.mine || !!focus.focus?.where?.length) ? (
           <div className="flex items-center gap-2 px-4 pt-2 text-sm text-muted-foreground">
@@ -574,7 +594,7 @@ function ReadySpace(
                 <WorkHome
                   connected={connected}
                   main={main}
-                  hideList={!layout.work && !narrowed}
+                  hideList={!shownWork}
                   kit={{ ...homeKit, openKey: opened ? null : props.openKey }}
                   kind={work}
                   {...(newTask ? { dialog: "new" as const, onDialog: homeKit.close } : {})}
@@ -812,7 +832,7 @@ function SpaceLayoutMenu(props: {
             disabled={saving || view.from === "starter"}
             onClick={() => shape({ restore: 0 })}
           >
-            {m(KIN_SPACE_COPY.reset)}
+            {m(view.space.startsWith("mine-") ? KIN_SPACE_COPY.clearLayout : KIN_SPACE_COPY.reset)}
           </MenuItem>
           {view.team?.edit && (
             <MenuItem onClick={() => setTeam(true)}>{m(KIN_SPACE_COPY.teamLayout)}</MenuItem>

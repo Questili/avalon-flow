@@ -35,7 +35,7 @@ import { KIN_WORK_HOME } from "@t3tools/client-runtime/kin/kinWorkHome";
 import type { KinRecordKey } from "@t3tools/contracts";
 import { useNavigate, useRouter } from "@tanstack/react-router";
 import { useGT } from "gt-react";
-import { ArrowLeftIcon, PlusIcon, SearchIcon, UploadIcon, XIcon } from "lucide-react";
+import { ArrowLeftIcon, PlusIcon, UploadIcon, XIcon } from "lucide-react";
 import { useState, type ReactNode } from "react";
 
 import { Button } from "../../components/ui/button";
@@ -78,7 +78,7 @@ import {
   useKinWorkDirectory,
 } from "../useKinWork";
 import type { Kit } from "./kit";
-import { SpaceHomeAdds, SpaceHomeTool, useSpaceAddsOn, type SpaceAdd } from "./SpaceAdds";
+import { SpaceHomeAdds, SpaceWorkSearch, useSpaceAddsOn, type SpaceAdd } from "./SpaceAdds";
 import { ClientsExport } from "./ClientsExport";
 import { SpaceRowSkeletons } from "./surfaces";
 import { WORK_HOME_PAGE } from "./WorkHome";
@@ -275,14 +275,7 @@ export function ClientsHome({
   const lifted = useSpaceAddsOn();
   const toolbar = !importing && (!opening || beside);
   const search = (
-    <Button
-      size="icon-sm"
-      variant="ghost"
-      aria-label={KIN_WORK_HOME.search}
-      onClick={() => setDialog("search")}
-    >
-      <SearchIcon />
-    </Button>
+    <SpaceWorkSearch tools={kit.listTools} list="clients" onSearch={() => setDialog("search")} />
   );
   const exportTool = ownerLevel ? (
     <ClientsExport
@@ -371,7 +364,7 @@ export function ClientsHome({
               {!hostClients || placeRefused || sectionOff !== null ? null : lifted ? (
                 toolbar ? (
                   <>
-                    <SpaceHomeTool>{search}</SpaceHomeTool>
+                    {search}
                     {exportTool}
                     <SpaceHomeAdds adds={headerAdds} />
                   </>
@@ -446,6 +439,13 @@ export function ClientsHome({
                   </div>
                 ) : (
                   <KinWorkClientsList
+                    spaceTools={
+                      kit.listTools?.work
+                        ? importing
+                          ? { ...kit.listTools, host: null }
+                          : kit.listTools
+                        : undefined
+                    }
                     inline={inline}
                     {...target}
                     live={state.live}

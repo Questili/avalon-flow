@@ -1,21 +1,26 @@
 import { KIN_SPACE_COPY } from "@t3tools/client-runtime/kin/kinSpace";
 import { useMessages } from "gt-react-native";
-import { Fragment, useRef, useState, type ReactNode } from "react";
-import { View, type TextInputInstance } from "react-native";
+import { Fragment, useState, type ReactNode } from "react";
+import { View } from "react-native";
 
-import type { AppBarMenu, AppBarProps } from "../../components/ui/AppBar.types";
+import type { AppBarMenu, AppBarMenuItem, AppBarProps } from "../../components/ui/AppBar.types";
+import { SymbolView } from "../../components/ui/AppSymbol";
 import { AppText as Text } from "../../components/ui/AppText";
 import { Button } from "../../components/ui/Button";
 import { Chip } from "../../components/ui/Chip";
-import { IconButton } from "../../components/ui/IconButton";
 import { Menu } from "../../components/ui/Menu";
 import {
   findAppBarMenuItem,
   menuActionsFromAppBarItems,
 } from "../../components/ui/menuActionItems";
-import { SearchField } from "../../components/ui/SearchField";
 
-export function KinSpaceInlineMenus({ menus }: { menus: readonly AppBarMenu[] }) {
+export function KinSpaceInlineMenus({
+  menus,
+  compact,
+}: {
+  menus: readonly AppBarMenu[];
+  compact?: boolean;
+}) {
   return menus.map((menu) =>
     menu.items.length === 0 ? null : (
       <Menu
@@ -29,58 +34,60 @@ export function KinSpaceInlineMenus({ menus }: { menus: readonly AppBarMenu[] })
           if (action && !action.disabled) action.onPress();
         }}
       >
-        <View className="min-h-11 justify-center">
-          <Chip label={menu.title} icon={menu.icon} trailingIcon="chevron.down" wrap />
-        </View>
+        {compact ? (
+          <View className="size-11 items-center justify-center">
+            <SymbolView name={menu.icon} size={22} tintColorClassName="accent-foreground" />
+          </View>
+        ) : (
+          <View className="min-h-11 justify-center">
+            <Chip label={menu.title} icon={menu.icon} trailingIcon="chevron.down" wrap />
+          </View>
+        )}
       </Menu>
     ),
   );
 }
 
-/** In a composed Space the page owns the native header and scroll. Keep each list's own controls. */
-export function KinSpaceInlineBar({
-  title,
-  subtitle,
-  actions,
-  menus,
-  search,
-  refresh,
-}: AppBarProps) {
-  const inputRef = useRef<TextInputInstance>(null);
+/**
+ * In a composed Space the page owns the native header, scroll and its one search field; a list
+ * keeps its other controls and follows that search through `useKinSpacePageQuery`.
+ */
+export function KinSpaceInlineBar({ title, subtitle, actions, menus, refresh }: AppBarProps) {
+  const m = useMessages();
+  const items: AppBarMenuItem[] = (actions ?? []).map((action, index) => ({
+    id: "action:" + index,
+    title: action.accessibilityLabel,
+    disabled: !!(action.disabled || action.loading),
+    onPress: action.onPress,
+  }));
+  for (const menu of menus ?? []) {
+    if (menu.items.length === 0) continue;
+    if (menu.icon === "ellipsis") items.push(...menu.items);
+    else items.push({ id: "menu:" + items.length, title: menu.title, items: menu.items });
+  }
+  if (refresh)
+    items.push({
+      id: "refresh-list",
+      title: refresh.accessibilityLabel,
+      disabled: !!refresh.disabled,
+      onPress: refresh.onPress,
+    });
   return (
-    <View className="gap-2 px-4">
-      <View className="flex-row flex-wrap items-center">
-        <View className="grow basis-32">
-          <Text accessibilityRole="header" textRole="headline" className="text-foreground">
-            {title}
+    <View className="flex-row items-center px-4">
+      <View className="min-w-0 flex-1">
+        <Text accessibilityRole="header" textRole="headline" className="text-foreground">
+          {title}
+        </Text>
+        {subtitle ? (
+          <Text textRole="footnote" className="text-foreground-muted">
+            {subtitle}
           </Text>
-          {subtitle ? (
-            <Text textRole="footnote" className="text-foreground-muted">
-              {subtitle}
-            </Text>
-          ) : null}
-        </View>
-        {actions?.map((action) => (
-          <IconButton key={action.accessibilityLabel} {...action} />
-        ))}
-        {refresh && <IconButton {...refresh} icon="arrow.clockwise" />}
+        ) : null}
       </View>
-      {search && (
-        <View className="flex-row">
-          <SearchField
-            inputRef={inputRef}
-            autoFocus={false}
-            accessibilityLabel={search.accessibilityLabel ?? search.placeholder}
-            clearAccessibilityLabel={search.clearAccessibilityLabel ?? search.placeholder}
-            value={search.value}
-            placeholder={search.placeholder}
-            onChangeText={search.onChangeText}
-          />
-        </View>
-      )}
-      <View className="flex-row flex-wrap items-center gap-x-2">
-        <KinSpaceInlineMenus menus={menus ?? []} />
-      </View>
+      <KinSpaceInlineMenus
+        menus={[{ title: title + " · " + m(KIN_SPACE_COPY.moreActions), icon: "ellipsis", items }]}
+        compact
+      />
     </View>
   );
 }

@@ -1,5 +1,10 @@
 import { visibleParts } from "@t3tools/client-runtime/kin/react/kinProspectSearch";
 import {
+  SpaceFocusContext,
+  useKinSpaceFocus,
+  useKinSpacePageQuery,
+} from "@t3tools/client-runtime/kin/react/kinSpaceFocus";
+import {
   EnvironmentId,
   KIN_SPACE_COMMANDS,
   KinOrgId,
@@ -13,6 +18,7 @@ import { createRoot } from "react-dom/client";
 import { expect, it, vi } from "vite-plus/test";
 
 import { KinSpaceSlot, useProspectSearch, useKinSpaceTabs } from "./KinSpaceSlots";
+
 import { kinSpaceCommandsOf } from "./state/kinSpaceCommands";
 import { kinSpaceMoneyParts, type KinSpaceKit } from "./state/kinSpaceKit";
 
@@ -637,5 +643,54 @@ it("moves command slots to the bar's add across nested tabs in a blank team spac
   } finally {
     await act(async () => root.unmount());
     vi.unstubAllGlobals();
+  }
+});
+
+it("narrows every native list in a Space by the page's one search and keeps their narrowing when it clears", async () => {
+  vi.stubGlobal("IS_REACT_ACT_ENVIRONMENT", true);
+  function NativeList(props: {
+    readonly name: string;
+    readonly owner: string;
+    readonly inline: boolean;
+    readonly text?: string;
+  }) {
+    const [filter, setFilter] = useState({ owner: props.owner, text: props.text ?? "" });
+    useKinSpacePageQuery(props.inline, filter.text, (text) =>
+      setFilter((previous) => ({ ...previous, text })),
+    );
+    return <span>{`[${props.name}:${filter.owner}:${filter.text}]`}</span>;
+  }
+  function Page() {
+    const focus = useKinSpaceFocus();
+    return (
+      <SpaceFocusContext.Provider value={focus}>
+        <button type="button" onClick={() => focus.search("work", "acme")}>
+          type
+        </button>
+        <button type="button" onClick={() => focus.search("work", "")}>
+          clear
+        </button>
+        <NativeList name="tasks" owner="me" inline />
+        <NativeList name="clients" owner="anyone" inline />
+        <NativeList name="home" owner="me" inline={false} text="kept" />
+      </SpaceFocusContext.Provider>
+    );
+  }
+  const container = document.createElement("div");
+  const root = createRoot(container);
+  const press = (label: string) =>
+    act(() =>
+      [...container.querySelectorAll("button")].find((b) => b.textContent === label)!.click(),
+    );
+  try {
+    await act(async () => root.render(<Page />));
+    await press("type");
+    expect(container.textContent).toBe(
+      "typeclear[tasks:me:acme][clients:anyone:acme][home:me:kept]",
+    );
+    await press("clear");
+    expect(container.textContent).toBe("typeclear[tasks:me:][clients:anyone:][home:me:kept]");
+  } finally {
+    await act(async () => root.unmount());
   }
 });

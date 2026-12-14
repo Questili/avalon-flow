@@ -85,6 +85,15 @@ describe("kinSpaceBlocks", () => {
     expect(multiple.search).toBe("work");
     expect([...multiple.mine]).toEqual(["work", "clients"]);
     expect(kinSpacePageControls([other], [work]).search).toBeUndefined();
+    const queue = { type: "slot", id: "queue", slot: "taskQueue" } as const;
+    const directory = { type: "slot", id: "directory", slot: "clientDirectory" } as const;
+    expect(kinSpacePageControls([queue, directory], []).search).toBe("work");
+    expect(kinSpacePageControls([{ ...queue, hidden: true }, directory], []).search).toBe(
+      "clients",
+    );
+    const mixed = kinSpacePageControls([queue, other], [{ ...work, list: "clients" }]);
+    expect(mixed.single).toBeUndefined();
+    expect(mixed.search).toBe("clients");
     expect(
       kinSpacePageControls(
         [other, { type: "slot", id: "people", slot: "dealFilters" }],

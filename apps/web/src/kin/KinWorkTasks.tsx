@@ -1,3 +1,4 @@
+import { SpaceWorkTools, useSpaceWorkQuery, type WorkTools } from "./space/SpaceWorkTools";
 import { kinChatAgreementResult } from "@t3tools/client-runtime/kin/react/kinAgreementHooks";
 import { KinChatPromises } from "./KinChatPromises";
 import { msg } from "gt-react";
@@ -199,6 +200,7 @@ export function KinWorkTaskList(
     readonly within?: "project";
     readonly header?: React.ReactNode;
     readonly inline?: boolean;
+    readonly spaceTools?: WorkTools;
     /** Opens the one search box over every Space with these words; this list stays as it is. */
     readonly onSearchAll?: (text: string) => void;
   },
@@ -279,6 +281,7 @@ export function KinWorkTaskList(
   }, [list, taskSeq, props.stale]);
 
   const { filter } = listState;
+  useSpaceWorkQuery(props.spaceTools, list, filter.text);
   const shown = kinListShown(listState, kinHostLink(useKinHostAt(environmentId)));
   const setFilter = (next: KinWorkFilter) => {
     if (next.groupBy !== undefined && next.groupBy !== filter.groupBy) saveGroupBy(next.groupBy);
@@ -422,24 +425,27 @@ export function KinWorkTaskList(
                 readAt={listState.readAt}
               />
             ) : null}
-            <KinWorkFilters
-              overview={overview}
-              filter={filter}
-              names={names}
-              choices={within === undefined ? props.choices : null}
-              records={records}
-              everyone={within === undefined}
-              scope={within === undefined ? kinTasksScopeTotals(unnarrowed, counts) : null}
-              shown={listState.total}
-              of={
-                unnarrowed.chips.find(
-                  (chip) => chip.id === (filter.view === "closed" ? "closed" : "open"),
-                )?.count ?? null
-              }
-              grouped={grouped}
-              named={named}
-              onChange={setFilter}
-            />
+            <SpaceWorkTools tools={props.spaceTools} title={named(KIN_WORK_HOME.places.tasks)}>
+              <KinWorkFilters
+                pageSearch={!!props.spaceTools}
+                overview={overview}
+                filter={filter}
+                names={names}
+                choices={within === undefined ? props.choices : null}
+                records={records}
+                everyone={within === undefined}
+                scope={within === undefined ? kinTasksScopeTotals(unnarrowed, counts) : null}
+                shown={listState.total}
+                of={
+                  unnarrowed.chips.find(
+                    (chip) => chip.id === (filter.view === "closed" ? "closed" : "open"),
+                  )?.count ?? null
+                }
+                grouped={grouped}
+                named={named}
+                onChange={setFilter}
+              />
+            </SpaceWorkTools>
             {filter.view === "closed" ? (
               <div
                 role="group"
@@ -498,6 +504,10 @@ export function KinWorkTaskList(
                   onRetry={list.refresh}
                   className="py-4"
                 />
+              ) : props.spaceTools && props.inline && filter.text.trim() ? (
+                <p role="status" className="text-sm text-muted-foreground">
+                  {nothing.title}
+                </p>
               ) : (
                 <KinWorkNotice
                   title={nothing.title}
@@ -1072,6 +1082,7 @@ const EVERYONE = "all";
  * project, Team's grouping, and how many of how many it shows with Reset.
  */
 function KinWorkFilters(props: {
+  readonly pageSearch: boolean;
   readonly overview: KinWorkOverview;
   readonly filter: KinWorkFilter;
   readonly names: KinWorkNames;
@@ -1133,7 +1144,10 @@ function KinWorkFilters(props: {
       <div
         className={cn(
           "grid grid-cols-1 items-center gap-2 @xl:flex",
-          sheet.chip === null && props.grouped === null && "grid-cols-[minmax(0,1fr)_auto]",
+          !props.pageSearch &&
+            sheet.chip === null &&
+            props.grouped === null &&
+            "grid-cols-[minmax(0,1fr)_auto]",
         )}
       >
         {props.scope === null ? null : (
@@ -1161,15 +1175,17 @@ function KinWorkFilters(props: {
             ))}
           </ToggleGroup>
         )}
-        <div className="min-w-0 flex-1">
-          <Input
-            type="search"
-            aria-label={KIN_WORK_SEARCH_PLACEHOLDER}
-            placeholder={KIN_WORK_SEARCH_PLACEHOLDER}
-            value={filter.text}
-            onChange={(event) => props.onChange({ ...filter, text: event.currentTarget.value })}
-          />
-        </div>
+        {props.pageSearch ? null : (
+          <div className="min-w-0 flex-1">
+            <Input
+              type="search"
+              aria-label={KIN_WORK_SEARCH_PLACEHOLDER}
+              placeholder={KIN_WORK_SEARCH_PLACEHOLDER}
+              value={filter.text}
+              onChange={(event) => props.onChange({ ...filter, text: event.currentTarget.value })}
+            />
+          </div>
+        )}
         <KinFilter
           chip={sheet.chip}
           onClear={() => props.onChange(kinWorkFilterCleared(filter))}

@@ -2,10 +2,19 @@ import {
   kinSpaceBlocks,
   kinSpaceIsCommand,
   type KinSpaceBlock,
+  type KinSpaceList,
   type KinSpaceBody,
 } from "@t3tools/contracts";
+import type { Kit } from "./kit";
+import { KIN_WORK_HOME } from "@t3tools/client-runtime/kin/kinWorkHome";
 import { useGT } from "gt-react";
-import { PanelsTopLeftIcon, ChevronDownIcon, PlusIcon, type LucideIcon } from "lucide-react";
+import {
+  SearchIcon,
+  PanelsTopLeftIcon,
+  ChevronDownIcon,
+  PlusIcon,
+  type LucideIcon,
+} from "lucide-react";
 import {
   createContext,
   useContext,
@@ -212,11 +221,36 @@ function HomeAdd(props: { readonly add: SpaceAdd }) {
   return null;
 }
 
-/** A home's own tool (Search, Export), drawn in the Space's header when it has one. */
-export function SpaceHomeTool(props: { readonly children: ReactNode }) {
+/** On a phone the page owns Search. Offer the wider work search just once in its tools. */
+export function SpaceWorkSearch(props: {
+  readonly tools: Kit["listTools"];
+  readonly list: KinSpaceList;
+  readonly onSearch: () => void;
+}) {
   const value = useContext(SpaceAddsContext);
-  if (value === null) return props.children;
-  return value.tools === null ? null : createPortal(props.children, value.tools);
+  if (props.tools?.work) {
+    return props.tools.work === props.list && props.tools.host
+      ? createPortal(
+          <Button variant="ghost" size="sm" onClick={props.onSearch}>
+            <SearchIcon />
+            {KIN_WORK_HOME.search}
+          </Button>,
+          props.tools.host,
+        )
+      : null;
+  }
+  const button = (
+    <Button
+      size="icon-sm"
+      variant="ghost"
+      aria-label={KIN_WORK_HOME.search}
+      onClick={props.onSearch}
+    >
+      <SearchIcon />
+    </Button>
+  );
+  if (value === null) return button;
+  return value.tools === null ? null : createPortal(button, value.tools);
 }
 
 /** Secondary destinations and exports share the page's order and deduplication, not the Add menu. */

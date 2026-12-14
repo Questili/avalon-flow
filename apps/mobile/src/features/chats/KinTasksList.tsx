@@ -88,6 +88,7 @@ import { LinearTransition, ReduceMotion } from "react-native-reanimated";
 import { AppActivityIndicator } from "../../components/ui/AppActivityIndicator";
 import { AppBar } from "./components/KinAppBar";
 import { KinSpaceInlineBar, KinSpaceInlineContent, KinSpaceInlineList } from "./KinSpaceInline";
+import { useKinSpacePageQuery } from "@t3tools/client-runtime/kin/react/kinSpaceFocus";
 import type { AppBarMenu, AppBarMenuItem } from "../../components/ui/AppBar.types";
 import { SymbolView } from "../../components/ui/AppSymbol";
 import { AppText as Text } from "../../components/ui/AppText";
@@ -248,7 +249,8 @@ export function KinTasksList(
     );
   const [kept] = useState(() =>
     kinTaskLists.take(
-      `${environmentId}\u0000${orgId}\u0000${JSON.stringify(props.initial)}`,
+      // A Space's list takes its text from the page, so it never hands that text to a Tasks home.
+      `${environmentId}\u0000${orgId}\u0000${JSON.stringify(props.initial)}${props.space?.inline ? "\u0000space" : ""}`,
       (onChange) =>
         createKinWorkList({
           orgId,
@@ -527,14 +529,14 @@ export function KinTasksList(
   const newTask = useKinTasksAdd(props, filter);
   const add = within?.adds === false ? null : newTask;
   // The whole company's tasks also find clients, projects and docs, and say what needs you.
-  const everywhere = within === undefined;
+  const everywhere = within === undefined && !props.space?.inline;
   const canSearch = useAtomValue(kinClient.search.permissionAtom(environmentId));
   const { state: matches, search } = useKinSearch(props, ELSEWHERE, true);
   const found =
     matches.loading || matches.failed || matches.text !== filter.text
       ? { ...matches, hits: null }
       : matches;
-  const elsewhere = searching && canSearch;
+  const elsewhere = everywhere && searching && canSearch;
   const refresh = () => {
     refreshKinWorkLive({ environmentId, orgId });
     list.refresh();
@@ -544,6 +546,9 @@ export function KinTasksList(
   const pull = useKinListPull(
     listState.loading || listState.refreshing || (elsewhere && found.loading),
     refresh,
+  );
+  useKinSpacePageQuery(props.space?.inline, filter.text, (text) =>
+    list.setFilter({ ...list.getState().filter, text }),
   );
   const named = useKinSectionNamed(props.environmentId);
   const focused = useIsFocused();
@@ -559,7 +564,10 @@ export function KinTasksList(
   }, [list, focused, search, everywhere, canSearch]);
   const steps = useKinTaskSteps({ environmentId, orgId });
   const base = { environmentId: String(environmentId), orgId: String(orgId) };
-  const taskMenus = useKinTaskMenus({ environmentId, orgId }, everywhere ? "tasks" : "project");
+  const taskMenus = useKinTaskMenus(
+    { environmentId, orgId },
+    within === undefined ? "tasks" : "project",
+  );
   const filterMenu = kinWorkFilterMenu({
     overview,
     sheet,
@@ -668,7 +676,7 @@ export function KinTasksList(
                   />
                 </View>
               ) : null}
-              {within === undefined && !chipped ? (
+              {within === undefined && !inline && !chipped ? (
                 <View className="px-4">
                   <KinSegmentedControl
                     options={(["mine", "team"] as const).map((one) => {
@@ -780,6 +788,10 @@ export function KinTasksList(
                     cause={listState.failed}
                     onRetry={list.refresh}
                   />
+                ) : inline && searching ? (
+                  <Text textRole="footnote" className="text-foreground-muted">
+                    {nothing.title}
+                  </Text>
                 ) : elsewhere && (found.hits?.length ?? 0) > 0 ? null : (
                   <EmptyState
                     variant="plain"
@@ -814,7 +826,7 @@ export function KinTasksList(
                   />
                 </View>
               )}
-              {elsewhere ? (
+              {searching && canSearch ? (
                 <View className="items-start gap-1 px-5 pt-4">
                   <Button
                     tone="secondary"
@@ -826,9 +838,11 @@ export function KinTasksList(
                       )
                     }
                   />
-                  <Text textRole="footnote" className="text-foreground-muted">
-                    {KIN_TASKS.searchAllNote}
-                  </Text>
+                  {!inline && (
+                    <Text textRole="footnote" className="text-foreground-muted">
+                      {KIN_TASKS.searchAllNote}
+                    </Text>
+                  )}
                 </View>
               ) : null}
               {elsewhere ? (

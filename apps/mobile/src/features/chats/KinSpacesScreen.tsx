@@ -32,12 +32,13 @@ import {
   KinSpaceId,
   kinSpaceCommandRow,
   type KinSpaceBlock,
+  type KinSpaceList,
   type KinRecordKey,
 } from "@t3tools/contracts";
 import * as Schema from "effect/Schema";
 import { msg, useGT, useMessages, useLocale } from "gt-react-native";
 import { Activity, type ComponentRef, useEffect, useRef, useState } from "react";
-import { View } from "react-native";
+import { Platform, View } from "react-native";
 import { AppText as Text } from "../../components/ui/AppText";
 import { Button } from "../../components/ui/Button";
 import { EmptyState } from "../../components/ui/EmptyState";
@@ -173,6 +174,17 @@ type SpaceProps = {
   readonly params: Params;
   readonly openKey: KinRecordKey | null;
 };
+
+function pageSearch(focus: SpaceFocus, list: KinSpaceList): AppBarSearch {
+  return {
+    value: focus.typed?.query ?? "",
+    onChangeText: (text) => focus.search(list, text),
+    placement: "top",
+    compactToolbar: false,
+    placeholder: KIN_SEARCH.title,
+  };
+}
+
 function Space(props: SpaceProps) {
   const { target, params, openKey, tab } = props;
   const dock = useKinTab();
@@ -203,6 +215,9 @@ function Space(props: SpaceProps) {
   if (fresh !== null && fresh !== held) hold(fresh);
   const shown = fresh ?? (state._tag === "loading" ? held : null);
   const narrowed = owner !== null || controls.focus !== undefined;
+  // UIKit needs its search controller when the page is pushed, before the host returns
+  // the layout. Free text already searches every list; no field filter is set here.
+  const prepareSearch = Platform.OS === "ios" && !dock && !openKey && state._tag === "loading";
   return (
     <SpaceFocusContext.Provider value={{ ...controls, focus, pending: fresh === null }}>
       <KinSpaceDraftProvider target={target} state={state}>
@@ -220,6 +235,7 @@ function Space(props: SpaceProps) {
         ) : (
           <KinWorkFrame
             title={tab?.title ?? gt`Spaces`}
+            {...(prepareSearch ? { search: pageSearch(controls, "work") } : {})}
             {...(dock ? {} : { onBack: () => navigation.goBack() })}
           >
             {tab?.header}
@@ -391,6 +407,7 @@ function ReadySpace({
   // Omit empty tiles when the corresponding list already explains the empty state.
   const content = parts.filter((part) => {
     if (kinSpaceIsCommandPart(part) || part.type === "actions") return false;
+    if (focus.focus && part.type === "figure") return false;
     if (part.type !== "figure" || !view.summaries?.some((s) => s.id === part.id && s.count === 0))
       return true;
     return !parts.some(
@@ -447,7 +464,7 @@ function ReadySpace({
   if (view.from === "mine")
     menu.push({
       id: "reset",
-      title: m(copy.reset),
+      title: m(view.space.startsWith("mine-") ? copy.clearLayout : copy.reset),
       disabled: busy,
       onPress: () => void save({ restore: 0 }),
     });
@@ -488,11 +505,7 @@ function ReadySpace({
   const anchor = deals.search ? undefined : plan.search;
   const search: AppBarSearch | undefined = anchor
     ? {
-        value: focus.typed?.query ?? "",
-        onChangeText: (text) => focus.search(anchor, text),
-        placement: "top",
-        compactToolbar: false,
-        placeholder: KIN_SEARCH.title,
+        ...pageSearch(focus, anchor),
         closeAccessibilityLabel: gt`Close search`,
         clearAccessibilityLabel: m(copy.clear),
       }

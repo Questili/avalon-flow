@@ -19,12 +19,11 @@ import {
   type KinWorkDraft,
   type KinWorkFilter,
 } from "@t3tools/client-runtime/kin/kinWork";
-import { KIN_WORK_HOME } from "@t3tools/client-runtime/kin/kinWorkHome";
 import { KIN_CLIENTS_OLDER_HOST, KIN_PROJECTS } from "@t3tools/client-runtime/kin/kinWorkClients";
 import type { KinRecordKey } from "@t3tools/contracts";
 import { useLocation, useNavigate, useRouter } from "@tanstack/react-router";
 import { useGT } from "gt-react";
-import { ArrowLeftIcon, PlusIcon, SearchIcon, XIcon } from "lucide-react";
+import { ArrowLeftIcon, PlusIcon, XIcon } from "lucide-react";
 import { useEffect, useRef, useState } from "react";
 
 import { Button } from "../../components/ui/button";
@@ -66,7 +65,7 @@ import {
   useKinWorkDirectory,
 } from "../useKinWork";
 import type { Kit } from "./kit";
-import { SpaceHomeAdds, SpaceHomeTool, useSpaceAddsOn, type SpaceAdd } from "./SpaceAdds";
+import { SpaceHomeAdds, SpaceWorkSearch, useSpaceAddsOn, type SpaceAdd } from "./SpaceAdds";
 import { SpaceRowSkeletons } from "./surfaces";
 
 declare module "@tanstack/react-router" {
@@ -248,6 +247,7 @@ export function WorkHome(props: {
       </div>
     ) : kind === "tasks" ? (
       <KinWorkTaskList
+        spaceTools={kit.listTools?.work ? kit.listTools : undefined}
         inline={props.inline === true}
         key={JSON.stringify([narrow.party?.key, narrow.project?.key, narrow.owner, narrow.view])}
         {...target}
@@ -269,6 +269,7 @@ export function WorkHome(props: {
       />
     ) : (
       <KinWorkProjectsTab
+        spaceTools={kit.listTools?.work ? kit.listTools : undefined}
         inline={props.inline === true}
         key={party?.key ?? "all"}
         projectOnly={!seesClients}
@@ -354,14 +355,11 @@ export function WorkHome(props: {
     same: kind === "tasks" ? "newTask" : "newProject",
   });
   const search = (
-    <Button
-      size="icon-sm"
-      variant="ghost"
-      aria-label={KIN_WORK_HOME.search}
-      onClick={() => setDialog("search")}
-    >
-      <SearchIcon />
-    </Button>
+    <SpaceWorkSearch
+      tools={kit.listTools}
+      list={kind === "tasks" ? "work" : "projects"}
+      onSearch={() => setDialog("search")}
+    />
   );
   return (
     <div className="flex min-h-0 flex-1 flex-col">
@@ -404,7 +402,7 @@ export function WorkHome(props: {
             {lifted ? (
               <>
                 <SpaceHomeAdds adds={add === null || !toolbar ? [] : [headerAdd(add)]} />
-                {toolbar ? <SpaceHomeTool>{search}</SpaceHomeTool> : null}
+                {toolbar ? search : null}
               </>
             ) : (
               <div className="mx-auto flex w-full max-w-5xl shrink-0 items-center justify-end gap-1 px-4 pt-3">
