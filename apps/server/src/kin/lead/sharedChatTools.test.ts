@@ -57,6 +57,7 @@ import { handlers as leadHandlers } from "./mcp/handlers.ts";
 import { KinLeadToolkit } from "./mcp/tools.ts";
 import * as ConnectionsMcp from "../connections/mcp.ts";
 import { CLOSED_TO_TEAMMATES_UNNAMED } from "../connections/turnMailbox.ts";
+import { REFUSAL_WORDS } from "../refusalWords.ts";
 import { PRIVATE_DESTINATION, PRIVATE_UNOPENED, SHARED_REFUSAL } from "./Audience.ts";
 import { KinChatToolkit, handlers as chatHandlers } from "../mcp/KinChatToolkit.ts";
 
@@ -180,7 +181,7 @@ const call = Effect.fn("test.call")(function* (name: string, args: Record<string
 });
 
 it.effect(
-  "through the agent's tools, a group's reminders and routines are set and stopped by who may",
+  "through the agent's tools, direct and group chats enforce who may define lists and set or stop routines and reminders",
   () =>
     Effect.andThen(
       TestClock.setTime(Date.UTC(2026, 10, 16, 6)),
@@ -276,6 +277,34 @@ it.effect(
             sourceEventId,
             ...extra,
           });
+        const askList = (sourceEventId: string) =>
+          call("list_define", {
+            sourceEventId,
+            name: "Suppliers",
+            noun: "supplier",
+            prefix: "SUP",
+            team: true,
+          });
+        const ask = "Create a team list of suppliers.";
+        assert.deepStrictEqual(yield* askList(yield* sayDirect(ask)), {
+          ok: false,
+          text: REFUSAL_WORDS.ownerOnly,
+        });
+        assert.deepStrictEqual(yield* askList(yield* says(owner, ask)), {
+          ok: false,
+          text: SHARED_REFUSAL,
+        });
+        const request = yield* chats.send(owner, {
+          chatId: ownerChat,
+          body: ask,
+          clientMessageId: "owner-list",
+        });
+        const allowed = yield* askList(
+          `event:${yield* startAgentWakeup({ orgId, agentId: chief, threadId, message: request })}`,
+        );
+        assert.isTrue(allowed.ok, allowed.text);
+        assert.include(allowed.text, "proposed");
+
         const sourceEventId = yield* sayDirect("Every Monday at 9 list my open tasks.");
         const setPersonal = yield* personal(sourceEventId);
         assert.isTrue(setPersonal.ok, setPersonal.text);
