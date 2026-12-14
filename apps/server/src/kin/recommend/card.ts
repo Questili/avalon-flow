@@ -280,7 +280,7 @@ export const runRecommend = Effect.fn("KinRecommendCard.run")(function* (
       yield* settle("declined", null);
       return {
         title: "No",
-        text: `Alerts for ••${ending} stay off. You can change this in Settings under Bank alert addresses.`,
+        text: `Alerts for ••${ending} stay off. You can change this in Settings under Bank alert addresses, or choose Ask again.`,
       };
     }
     const pending = yield* armEnding(orgId, plan.recId, address, bankName, ending, now);

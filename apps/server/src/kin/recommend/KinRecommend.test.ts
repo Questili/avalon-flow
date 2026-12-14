@@ -2423,7 +2423,7 @@ const endingMail = Effect.fn("RecommendTest.endingMail")(function* (ctx: Ctx) {
       return fixtureBankAlertReader.read(input);
     },
   });
-  const arrive = (ending: string, address = harborAddress, suffix = "") => {
+  const mail = (ending: string, address = harborAddress, suffix = "") => {
     const id = messages.length + 1;
     const mail: MailMessage = {
       threadId: "mixed",
@@ -2447,8 +2447,9 @@ const endingMail = Effect.fn("RecommendTest.endingMail")(function* (ctx: Ctx) {
       },
     };
     messages.push(mail);
-    return pass([mail]).pipe(withReader);
+    return mail;
   };
+  const arrive = (...args: Parameters<typeof mail>) => pass([mail(...args)]).pipe(withReader);
   const offer = Effect.gen(function* () {
     const posted = yield* tick(ctx);
     assert.strictEqual(posted._tag, "posted");
@@ -2458,6 +2459,8 @@ const endingMail = Effect.fn("RecommendTest.endingMail")(function* (ctx: Ctx) {
   const entries = sql`SELECT origin_key FROM kin_records WHERE org_id = ${orgId} AND register_id = 'bank_transactions'`;
   return {
     arrive,
+    pass,
+    mail,
     offer,
     replay: pass([]).pipe(withReader),
     outage: pass([]).pipe(Effect.provideService(BankAlertReader, unavailableReader)),
@@ -2628,4 +2631,73 @@ it.effect.each(["bank", "mailbox", "accounts"] as const)(
         );
       }),
     ),
+);
+
+it.effect(
+  "new bank ending: Yes during a poll also releases the late other_account exactly once",
+  () =>
+    runBank(({ ctx }) =>
+      Effect.gen(function* () {
+        const { arrive, offer, pass, mail, replay, entries } = yield* endingMail(ctx);
+        yield* arrive("9671");
+        const { widgetId } = yield* offer;
+        // The second 9671 was classified without a model. The approved 4821 holds this thread before its batch write.
+        const entered = yield* Deferred.make<void>();
+        const resume = yield* Deferred.make<void>();
+        const poll = pass([mail("9671"), mail("4821")]).pipe(
+          Effect.provideService(BankAlertReader, {
+            read: (input) =>
+              Deferred.succeed(entered, undefined).pipe(
+                Effect.andThen(Deferred.await(resume)),
+                Effect.andThen(fixtureBankAlertReader.read(input)),
+              ),
+          }),
+        );
+        yield* Effect.all(
+          [
+            poll,
+            Effect.gen(function* () {
+              yield* Deferred.await(entered);
+              yield* tap(ctx, widgetId, "option-1");
+              yield* Deferred.succeed(resume, undefined);
+            }),
+          ],
+          { concurrency: "unbounded" },
+        );
+        assert.lengthOf(
+          yield* ctx.sql`SELECT 1 FROM kin_bank_alerts WHERE org_id=${ctx.orgId}
+      AND account='9671' AND outcome='other_account' AND reference IS NULL`,
+          1,
+        );
+        assert.strictEqual((yield* replay).recorded, 2);
+        assert.strictEqual((yield* replay).threads, 0);
+        assert.lengthOf(yield* entries, 3);
+        assert.include((yield* outcomeOf(ctx))!.text, "1 counted.");
+      }),
+    ),
+);
+
+it.effect("new bank ending: Settings after No releases just that sender and ending", () =>
+  runBank(({ ctx }) =>
+    Effect.gen(function* () {
+      const { arrive, offer, replay, entries } = yield* endingMail(ctx);
+      yield* arrive("9671");
+      yield* tap(ctx, (yield* offer).widgetId, "option-2");
+      yield* arrive("9671");
+      yield* arrive("9671", siblingAddress);
+      yield* arrive("7210");
+      yield* BankSenders.add(ctx.orgId, ctx.owner.personId, {
+        address: harborAddress,
+        bankName: "Harbor Bank",
+        accounts: ["4821", "9671"],
+      });
+      assert.strictEqual((yield* replay).recorded, 2);
+      assert.strictEqual((yield* replay).threads, 0);
+      assert.lengthOf(yield* entries, 2);
+      assert.include(
+        (yield* outcomeOf(ctx))!.text,
+        "You can change this in Settings under Bank alert addresses, or choose Ask again.",
+      );
+    }),
+  ),
 );

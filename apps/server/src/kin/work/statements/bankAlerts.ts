@@ -287,10 +287,7 @@ const REMOVED_MARKER = "removed:pending";
 
 const retryableOnApproval = (sql: SqlClient.SqlClient, now: number) =>
   sql`(outcome = 'held' OR (outcome = 'sender' AND reference = ${REMOVED_MARKER})
-    OR (outcome = 'other_account' AND EXISTS (SELECT 1 FROM kin_recommendations r
-      WHERE r.org_id = kin_bank_alerts.org_id AND r.rec_id = kin_bank_alerts.reference
-        AND r.rule = 'bank_ending' AND r.state = 'done'
-        AND r.subject = kin_bank_alerts.sender_address || ':' || kin_bank_alerts.account)))
+    OR (outcome = 'other_account' AND account IS NOT NULL))
     AND sent_at BETWEEN ${now - HELD_ALERT_WINDOW} AND ${now}
     AND EXISTS (SELECT 1 FROM kin_bank_senders s WHERE s.org_id = kin_bank_alerts.org_id
       AND s.address = kin_bank_alerts.sender_address AND s.state = 'approved'
