@@ -11,6 +11,7 @@ import * as Effect from "effect/Effect";
 import * as SqlClient from "effect/sql/SqlClient";
 import { ownerLevel } from "../../people/KinAccess.ts";
 import { directKey } from "../../lead/LeadAccess.ts";
+import { workflowSummary } from "./scope.ts";
 import { describe, escape } from "./describe.ts";
 import { parseProcess } from "./validate.ts";
 import type { Process } from "./model.ts";
@@ -144,7 +145,7 @@ export const cards = Effect.fn("SpaceProcesses.cards")(function* (person: Person
       name: escape(def.name, '"'),
       rev: row.rev,
       status: row.status,
-      summary: describe(def),
+      summary: yield* workflowSummary(person, def, "display"),
       manual: def.start.when === "button",
       ...(latest && latest.status !== "review"
         ? { latest: latest.outcome ?? "Waiting to start" }

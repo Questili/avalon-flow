@@ -18,7 +18,8 @@ import {
   type Actor,
   type Person,
 } from "./store.ts";
-import { describe, dependencies } from "./describe.ts";
+import { workflowSummary } from "./scope.ts";
+import { dependencies } from "./describe.ts";
 import { simulate } from "./preview.ts";
 
 const stale = invalid("The workflow changed. Read it again before continuing.");
@@ -37,6 +38,17 @@ const edit = Schema.Struct({
   pause: Schema.optional(Schema.Literal(true)),
 });
 const edited = Schema.decodeUnknownSync(edit, { onExcessProperty: "error" });
+// A preview still passes Operations authorization, but is not an executed draft.
+export function onlyPreview(data: unknown) {
+  return (
+    !!data &&
+    typeof data === "object" &&
+    Object.hasOwn(data, "preview") &&
+    Object.keys(data).every(
+      (key) => key === "preview" || key === "example" || key === "id" || key === "rev",
+    )
+  );
+}
 const notify = (person: Person) =>
   Effect.flatMap(KinRefreshObserver, (hub) => hub.touch(person.orgId, "shell"));
 const pause = Effect.fn("SpaceProcesses.pause")(function* (
@@ -74,7 +86,7 @@ export const propose = Effect.fn("SpaceProcesses.propose")(function* (
       rev: 0,
       receipt: "Preview only. Nothing saved or sent.",
       workflow: {
-        summary: describe(def),
+        summary: yield* workflowSummary(actor, def, "check"),
         dependencies: dependencies(def),
         example: yield* simulate(def, input.example ?? {}, now),
       },
@@ -108,6 +120,7 @@ export const propose = Effect.fn("SpaceProcesses.propose")(function* (
   }
   const def = yield* checked(original);
   yield* validateInputs(orgId, def);
+  const summary = yield* workflowSummary(actor, def, "check");
   const id =
     existing?.process_id ??
     "flow-" + shortHash([orgId, personId, space, wake, def.name].join("\0"), 24);
@@ -138,7 +151,7 @@ export const propose = Effect.fn("SpaceProcesses.propose")(function* (
   return {
     rev,
     receipt: "Draft saved. Review and turn it on in the Space.",
-    workflow: { id, version, summary: describe(def), dependencies: dependencies(def) },
+    workflow: { id, version, summary, dependencies: dependencies(def) },
   };
 });
 
@@ -169,6 +182,7 @@ export const control = Effect.fn("SpaceProcesses.control")(function* (
   if (action === "activate") {
     if (row.status === "active") return yield* stale;
     yield* validateInputs(orgId, def);
+    yield* workflowSummary(person, def, "check");
     yield* sql`UPDATE kin_space_processes SET status='active',rev=rev+1,next_at=${schedule(def, now)},changed_at=${now}
       WHERE org_id=${orgId} AND process_id=${id}`;
     yield* notify(person);

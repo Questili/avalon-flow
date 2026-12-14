@@ -85,6 +85,8 @@ const act = Effect.fn("SpaceProcesses.step")(function* (orgId: KinOrgId, job: Jo
     try: () => decide(process, fields, now, checkpoint),
     catch: () => invalid("Check the step and its inputs."),
   });
+  if (decision.kind === "skipped")
+    return { status: "skipped", outcome: "The change did not match." } as const;
   if (decision.kind === "expired")
     return { status: "stopped", outcome: "The wait ended before the condition was met." } as const;
   if (decision.kind === "done") {

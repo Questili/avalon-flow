@@ -28,6 +28,7 @@ import {
   resolveCustomRegister,
   type CustomPlan,
 } from "../customRegisterSource.ts";
+import { workflowClient, availableClient } from "./scope.ts";
 import { workflowRecord } from "./recordAccess.ts";
 import type { Process, Step, Term, Value, Values } from "./model.ts";
 
@@ -553,10 +554,18 @@ export const eventInputs = Effect.fn("KinPrograms.eventInputs")(function* (
       }
     }
 
+    // The original event and the live record must both belong to the client.
+    // A wait, approval or retry must not carry work into another account.
+    const client = workflowClient(process);
+    if (
+      client !== undefined &&
+      (current.client !== client || !(yield* availableClient(orgId, personId, client)))
+    )
+      return null;
     const out: Record<string, Value> = {};
     for (const field of source.allowedFields) {
       let value: Value = current[field] ?? null;
-      if (!refresh) {
+      if (!refresh || (client !== undefined && field === "client")) {
         if (field === "rev") {
           value = change.rev;
         } else if (start.when === "created") {
@@ -568,6 +577,7 @@ export const eventInputs = Effect.fn("KinPrograms.eventInputs")(function* (
             value = decodeChangeValue(source, field, firstLaterFrom.get(field) ?? null, safeLinks);
         }
       }
+      if (field === "client" && client !== undefined && value !== client) return null;
       setProp(out, field, value);
 
       let beforeValue: Value;

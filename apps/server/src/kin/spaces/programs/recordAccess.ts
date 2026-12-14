@@ -1,5 +1,6 @@
 import {
   KIN_SCOPE_COMPANY,
+  kinDeptScopeId,
   KIN_SCOPE_OWNERS,
   type KinOrgId,
   type KinPersonId,
@@ -35,23 +36,29 @@ type GovernedRecordRow = RecordRow & {
 export const workflowRecord = Effect.fn("KinPrograms.workflowRecord")(function* (
   orgId: KinOrgId,
   personId: KinPersonId,
-  target: { key: string } | { recordId: string },
+  target: { key: string } | { recordId: string } | { clientKey: string },
 ) {
   const sql = yield* SqlClient.SqlClient;
   const viewer = keyedViewer(KIN_OWNER_LEVEL);
+  const match =
+    "clientKey" in target
+      ? sql`r.register_id = 'clients' AND r.state = 'open' AND r.key = ${target.clientKey}`
+      : "key" in target
+        ? sql`r.key = ${target.key}`
+        : sql`r.record_id = ${target.recordId}`;
   const [row] = yield* sql<GovernedRecordRow>`${selectRecords(
     sql,
     sql`, r.scope_id AS "scopeId",
       ${keySensitive(sql)} AS "keySensitive",
       ${filesKeptToOwners(sql)} AS "filesKept",
-      CASE WHEN r.register_id = 'projects' THEN ${crmSeenBy(sql, viewer)}
+      CASE WHEN r.register_id IN ('projects','clients') THEN ${crmSeenBy(sql, viewer)}
         ELSE ${seenBy(sql, viewer)} END AS visible,
       (SELECT g.archived_at FROM kin_registers g
         WHERE g.org_id = r.org_id AND g.register_id = r.register_id) AS "registerArchivedAt",
       (SELECT ppc.key FROM kin_records ppc WHERE ppc.org_id = pj.org_id
         AND ppc.record_id = pj.party_id) AS "projectPartyKey"`,
   )}
-    WHERE r.org_id = ${orgId} AND ${"key" in target ? sql`r.key = ${target.key}` : sql`r.record_id = ${target.recordId}`}
+    WHERE r.org_id = ${orgId} AND ${match}
     ORDER BY r.record_id LIMIT 1`;
   if (row === undefined) return undefined;
   if (
@@ -63,7 +70,10 @@ export const workflowRecord = Effect.fn("KinPrograms.workflowRecord")(function* 
     row.visible !== 1 ||
     row.registerArchivedAt !== null ||
     isPrivateScope(row.scopeId) ||
-    (row.registerId !== "projects" && row.scopeId !== null && row.scopeId !== KIN_SCOPE_COMPANY) ||
+    (row.registerId !== "projects" &&
+      row.scopeId !== null &&
+      row.scopeId !== KIN_SCOPE_COMPANY &&
+      !("clientKey" in target && row.scopeId === kinDeptScopeId("sales"))) ||
     (row.registerId === "work" && row.teamShared !== 1)
   )
     return null;
@@ -75,7 +85,11 @@ export const workflowRecord = Effect.fn("KinPrograms.workflowRecord")(function* 
       (covers(hold, {
         subject: { recordId: row.recordId as KinRecordId },
         scope: {
-          ...(row.partyKey === null ? {} : { clientKey: row.partyKey }),
+          ...("clientKey" in target
+            ? { clientKey: target.clientKey }
+            : row.partyKey === null
+              ? {}
+              : { clientKey: row.partyKey }),
           ...(row.projectKey === null ? {} : { projectKey: row.projectKey }),
         },
       }) ||

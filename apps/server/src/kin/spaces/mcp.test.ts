@@ -1539,6 +1539,86 @@ it.effect(
       assert.include(shown, "1,000");
     }).pipe(Effect.provide(layer)),
 );
+
+it.effect(
+  "the Chief preview and owner card disclose the same workflow scope without a preview write",
+  () =>
+    Effect.gen(function* () {
+      yield* seed;
+      yield* chiefRequest;
+      const sql = yield* SqlClient.SqlClient;
+      const river = yield* Clients.createParty([owner], {
+        orgId,
+        name: "River Studio",
+        clientRequestId: "river",
+      });
+      const cedar = yield* Clients.createParty([owner], {
+        orgId,
+        name: "Cedar",
+        clientRequestId: "cedar",
+      });
+      const forRiver = { calculation: "equal", values: [{ field: "client" }, river.key] };
+      const either = {
+        calculation: "any",
+        values: [forRiver, { calculation: "equal", values: [{ field: "client" }, cedar.key] }],
+      };
+      const activity = sql`SELECT
+      (SELECT COUNT(*) FROM kin_space_processes) AS workflows,
+      (SELECT COUNT(*) FROM kin_process_versions) AS versions,
+      (SELECT COUNT(*) FROM kin_process_runs) AS runs,
+      (SELECT COUNT(*) FROM kin_record_changes) AS changes,
+      (SELECT COUNT(*) FROM kin_messages) AS messages,
+      (SELECT COUNT(*) FROM kin_audit) AS audit,
+      (SELECT COUNT(*) FROM kin_operations WHERE operation = 'space.workflow.draft') AS drafts`;
+      const readSummary = Schema.decodeUnknownEffect(Schema.Struct({ summary: Schema.String }));
+      for (const [name, condition] of [
+        ["Check all work", undefined],
+        ["Check one client", forRiver],
+        ["Check either client", either],
+      ] as const) {
+        const definition = {
+          name,
+          start: { when: "changed", list: "work", field: "state", becomes: "doing" },
+          ...(condition ? { condition } : {}),
+          figures: { Last: { field: "title" } },
+          steps: [{ action: "createTask", with: { title: "Review the brief" } }],
+        };
+        const before = yield* activity;
+        const preview = decodeResult(
+          yield* SpaceTools.shape(scope, {
+            space: "tasks",
+            workflow: { preview: definition, example: { client: cedar.key, title: "Cedar quote" } },
+          }),
+        );
+        if (!preview.ok) return assert.fail("Expected preview");
+        assert.deepStrictEqual(yield* activity, before);
+        const { summary } = yield* readSummary(preview.workflow);
+        if (condition === forRiver) {
+          assert.deepInclude(preview.workflow as object, {
+            example: { steps: [], finished: true, skipped: true },
+          });
+          assert.match(summary, /only shared tasks linked to/i);
+          assert.include(summary, "River Studio");
+          assert.include(summary, river.key);
+        } else {
+          assert.match(summary, /shared tasks/i);
+          assert.match(summary, /across clients/i);
+          assert.notMatch(summary, /only shared tasks linked to/i);
+          assert.match(summary, /outside this view/i);
+        }
+        const saved = decodeResult(
+          yield* SpaceTools.shape(scope, { space: "tasks", workflow: { draft: definition } }),
+        );
+        if (!saved.ok) return assert.fail("Expected draft");
+        assert.strictEqual((yield* readSummary(saved.workflow)).summary, summary);
+        const view = yield* KinSpaces.view([owner], { orgId, space: "tasks" });
+        const card = view.processes?.find((one) => one.name === definition.name);
+        assert.strictEqual(card?.status, "draft");
+        assert.strictEqual(card?.summary, summary);
+      }
+    }).pipe(Effect.provide(layer)),
+);
+
 it.effect(
   "only the Chief can draft owner workflows; neither previews nor layout edits activate them",
   () =>

@@ -1,6 +1,6 @@
 import { chiefLayoutProblems } from "./layoutQuality.ts";
 import * as Processes from "./programs/store.ts";
-import { control, propose } from "./programs/lifecycle.ts";
+import { control, propose, onlyPreview } from "./programs/lifecycle.ts";
 import * as NodeUtil from "node:util";
 import { isSpaceRegister } from "./customRegisterSource.ts";
 import { customFor, customSpec, customValues, editFields } from "./customFields.ts";
@@ -1176,6 +1176,7 @@ export const workflow = Effect.fn("KinSpaces.workflow")(function* (
     },
     {
       operation: "space.workflow.draft",
+      writeRow: !onlyPreview(data),
       target: space,
       args: { space },
       execute: Effect.fn("KinSpaces.propose")(function* () {

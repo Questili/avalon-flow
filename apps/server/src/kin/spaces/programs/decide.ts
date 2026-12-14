@@ -74,6 +74,7 @@ export interface Checkpoint {
 
 export type Decision =
   | { readonly kind: "expired" }
+  | { readonly kind: "skipped" }
   | { readonly kind: "done"; readonly variables: Values }
   | { readonly kind: "wait"; readonly at: number; readonly checkpoint: Checkpoint }
   | { readonly kind: "action"; readonly effect: PendingAction; readonly checkpoint: Checkpoint };
@@ -551,7 +552,7 @@ export function decide(
     variables = {};
     if (process.condition !== undefined) {
       if (!evaluateBoolean(process.condition, fields, variables, "Process condition")) {
-        return { kind: "done", variables };
+        return { kind: "skipped" };
       }
     }
     frames = [{ kind: "block", path: ROOT_PATH, next: 0 }];

@@ -1,9 +1,11 @@
 import { assert, it } from "@effect/vitest";
 import * as Effect from "effect/Effect";
 import { run, person, actor, at, chief, drain, reasonOf, type Ctx } from "./workflow.testkit.ts";
-import type { KinPersonId } from "@t3tools/contracts";
+import { KinChatError, type KinPersonId } from "@t3tools/contracts";
+import * as Schema from "effect/Schema";
 import * as TestClock from "effect/testing/TestClock";
 import { KinRecords, type Writer } from "../../work/KinRecords.ts";
+import * as KinSpaces from "../KinSpaces.ts";
 import { control, propose } from "./lifecycle.ts";
 import type { Process } from "./model.ts";
 import { tick } from "./runner.ts";
@@ -242,6 +244,196 @@ it.effect("answers each change of A→B→A inside one interval, making one Work
       yield* drain(ctx.orgId);
       assert.lengthOf(yield* runs(ctx, id), 2);
       assert.strictEqual(yield* workCount(ctx), before + 1);
+    }),
+  ),
+);
+
+const isChatError = Schema.is(KinChatError);
+const clientWork = Effect.fn("test.clientWork")(function* (ctx: Ctx) {
+  const { orgId, personId } = ctx;
+  const records = yield* KinRecords;
+  const writer = ownerWriter(personId);
+  const owner = { _tag: "person" as const, personId };
+  const client = (title: string) =>
+    records.create(orgId, writer, { list: "clients", originKey: title, title, owner });
+  const { row: river } = yield* client("River Studio");
+  const { row: cedar } = yield* client("Cedar");
+  const task = (title: string, partyId: string, teamShared = true) =>
+    records
+      .create(
+        orgId,
+        { ...writer, teamShared },
+        { list: "work", originKey: title, title, owner, partyId },
+      )
+      .pipe(Effect.map(({ row }) => row));
+  const start = (row: Effect.Success<ReturnType<typeof task>>) =>
+    records.update(orgId, writer, row.key, { state: "doing" }, row.rev);
+  const broad: Process = {
+    name: "Review new work",
+    start: { when: "changed", list: "work", field: "state", becomes: "doing" },
+    steps: [
+      {
+        action: "createTask",
+        with: { title: { calculation: "join", values: ["Review ", { field: "title" }] } },
+      },
+    ],
+  };
+  const scoped: Process = {
+    ...broad,
+    name: "Check River work",
+    condition: { calculation: "equal", values: [{ field: "client" }, river.key] },
+    steps: [
+      {
+        action: "createTask",
+        with: { title: { calculation: "join", values: ["Check ", { field: "title" }] } },
+      },
+    ],
+    figures: { Last: { field: "title" } },
+  };
+  return { river, cedar, task, start, broad, scoped, records, writer };
+});
+
+it.effect(
+  "a filtered task view does not narrow a workflow or broaden an explicit client condition",
+  () =>
+    run((ctx) =>
+      Effect.gen(function* () {
+        const { orgId, personId } = ctx;
+        const { river, cedar, task, start, broad, scoped } = yield* clientWork(ctx);
+        const proof = yield* task("proof", river.recordId);
+        const quote = yield* task("quote", cedar.recordId);
+        const people = [{ _tag: "person" as const, orgId, personId }];
+        const caller = KinSpaces.personCaller(people, orgId, "kin.spaces.shape");
+        if (isChatError(caller)) return yield* caller;
+        const filter = (rev: number, key: string) =>
+          KinSpaces.shape(caller, {
+            orgId,
+            space: "tasks",
+            rev,
+            ops: [
+              {
+                op: "set",
+                part: "entries",
+                props: {
+                  source: { list: "work", where: [{ field: "party", op: "is", value: key }] },
+                },
+              },
+            ],
+          });
+        const showing = KinSpaces.rows(people, {
+          orgId,
+          space: "tasks",
+          part: "entries",
+          limit: 50,
+        }).pipe(Effect.map((page) => page.rows.map((row) => row.key)));
+        const layout = yield* filter(0, river.key);
+        assert.isTrue(layout.ok);
+        assert.deepStrictEqual(yield* showing, [proof.key]);
+        yield* activated(ctx, broad);
+        const { id } = yield* activated(ctx, scoped);
+        yield* start(quote);
+        yield* drain(orgId);
+        assert.lengthOf(yield* tasks(ctx, "Review quote"), 1);
+        assert.isEmpty(yield* tasks(ctx, "Check quote"));
+        assert.isUndefined((yield* cards(person(ctx))).find((card) => card.id === id)?.figures);
+        assert.isTrue((yield* filter(layout.rev, cedar.key)).ok);
+        assert.deepStrictEqual(yield* showing, [quote.key]);
+        yield* start(proof);
+        yield* drain(orgId);
+        assert.lengthOf(yield* tasks(ctx, "Review proof"), 1);
+        assert.lengthOf(yield* tasks(ctx, "Check proof"), 1);
+        const privateTask = yield* task("private", river.recordId, false);
+        yield* start(privateTask);
+        yield* drain(orgId);
+        assert.isEmpty(yield* tasks(ctx, "Review private"));
+        assert.isEmpty(yield* tasks(ctx, "Check private"));
+        const statuses = (yield* runs(ctx, id)).map((row) => row.status);
+        assert.deepStrictEqual(statuses, ["skipped", "done", "skipped"]);
+        assert.deepStrictEqual(
+          (yield* cards(person(ctx))).find((card) => card.id === id)?.figures,
+          [{ label: "Last", value: "proof" }],
+        );
+      }),
+    ),
+);
+
+it.effect.each(["reassigned", "removed"] as const)(
+  "does not resume work for a %s client after waiting",
+  (reason) =>
+    run((ctx) =>
+      Effect.gen(function* () {
+        const { orgId } = ctx;
+        const { river, cedar, task, start, scoped, records, writer } = yield* clientWork(ctx);
+        const { id } = yield* activated(ctx, {
+          ...scoped,
+          steps: [{ waitMinutes: 1 }, ...scoped.steps],
+        });
+        const changed = yield* start(yield* task("proof", river.recordId));
+        yield* drain(orgId);
+        assert.strictEqual((yield* runs(ctx, id))[0]?.status, "waiting");
+        if (reason === "reassigned") {
+          yield* records.update(
+            orgId,
+            writer,
+            changed.key,
+            { partyId: cedar.recordId },
+            changed.rev,
+          );
+        } else {
+          // A client can only be closed once its work is finished.
+          yield* records.update(orgId, writer, changed.key, { state: "done" }, changed.rev);
+          yield* records.update(orgId, writer, river.key, { state: "dropped" }, river.rev);
+        }
+        yield* TestClock.adjust("1 minute");
+        yield* drain(orgId);
+        assert.isEmpty(yield* tasks(ctx, "Check proof"));
+        assert.strictEqual((yield* runs(ctx, id))[0]?.status, "stopped");
+        assert.isUndefined((yield* cards(person(ctx)))[0]?.figures);
+      }),
+    ),
+);
+
+it.effect("an unavailable client cannot be previewed, drafted, or enabled by its old key", () =>
+  run((ctx) =>
+    Effect.gen(function* () {
+      const { river, scoped, records, writer } = yield* clientWork(ctx);
+      const draft = yield* propose(actor(ctx), "river", { draft: scoped });
+      const renamed = yield* records.update(
+        ctx.orgId,
+        writer,
+        river.key,
+        { title: "River Design" },
+        river.rev,
+      );
+      const [card] = yield* cards(person(ctx));
+      assert.include(card!.summary, "River Design");
+      assert.include(card!.summary, river.key);
+      yield* records.update(ctx.orgId, writer, river.key, { sensitive: true }, renamed.rev);
+      const [hidden] = yield* cards(person(ctx));
+      assert.notInclude(hidden!.summary, "River Design");
+      assert.notInclude(hidden!.summary, river.key);
+      const refusal = yield* Effect.flip(
+        control(person(ctx), {
+          id: draft.workflow.id!,
+          rev: draft.rev,
+          action: "activate",
+          requestId: "on-river",
+        }),
+      );
+      assert.strictEqual(reasonOf(refusal), "not_allowed");
+      for (const key of [river.key, "C-99999"]) {
+        const def = {
+          ...scoped,
+          condition: { calculation: "equal", values: [{ field: "client" }, key] },
+        };
+        for (const input of [{ preview: def, example: { client: key } }, { draft: def }]) {
+          const error = yield* Effect.flip(propose(actor(ctx), "other", input));
+          assert.strictEqual(reasonOf(error), "not_allowed");
+        }
+      }
+      const remaining = yield* cards(person(ctx));
+      assert.lengthOf(remaining, 1);
+      assert.strictEqual(remaining[0]?.status, "draft");
     }),
   ),
 );

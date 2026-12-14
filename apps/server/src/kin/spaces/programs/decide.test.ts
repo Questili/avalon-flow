@@ -251,7 +251,7 @@ describe("decide", () => {
     });
 
     const skipped = decide(process, { amount: 500 }, BASE_NOW);
-    expect(skipped).toEqual({ kind: "done", variables: {} });
+    expect(skipped).toEqual({ kind: "skipped" });
 
     const triggered = decide(process, { amount: 1500 }, BASE_NOW);
     expect(triggered.kind).toBe("action");

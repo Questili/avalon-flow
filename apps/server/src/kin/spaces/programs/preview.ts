@@ -12,6 +12,7 @@ export const simulate = (def: Process, fields: Values, now: number) =>
       let checkpoint: Checkpoint | undefined;
       for (let index = 0; index < 64; index++) {
         const next = decide(def, fields, now, checkpoint);
+        if (next.kind === "skipped") return { steps, finished: true, skipped: true };
         if (next.kind === "expired") return { steps, finished: true };
         if (next.kind === "done") {
           const figures = Object.entries(def.figures ?? {}).map(([label, term]) => ({
