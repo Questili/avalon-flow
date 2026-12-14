@@ -16330,5 +16330,7 @@
   "4578ce2d4b0125f2": ["Zeile ", ["line"], ": Was bedeutet „", ["source"], "“?"],
   "c9e73baf5e2bf1f0": "Welches Dezimaltrennzeichen verwendet diese Datei?",
   "eac2e00be9db834a": "Diese Auswahl gilt für alle mehrdeutigen Dealbeträge in dieser Datei.",
-  "6a468bcefa6d9254": "Wähle ein vorhandenes Unternehmen aus, um nur fehlende Angaben zu ergänzen."
+  "6a468bcefa6d9254": "Wähle ein vorhandenes Unternehmen aus, um nur fehlende Angaben zu ergänzen.",
+  "fdd2d1f026828ed1": "Eine ZIP-Datei mit deinen Kunden, Kontakten, Projekten, Listen, Dokumenten und Dateien.",
+  "1e1646076db87c7e": "Das ist kein vollständiges Backup: Gedächtnis und Einstellungen bleiben auf deinem Server. Schlüssel, Anmeldungen und Bankdaten verlassen ihn nie."
 }

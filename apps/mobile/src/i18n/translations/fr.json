@@ -16352,5 +16352,7 @@
   "4578ce2d4b0125f2": ["Ligne ", ["line"], " : que signifie « ", ["source"], " » ?"],
   "c9e73baf5e2bf1f0": "Quel séparateur décimal ce fichier utilise-t-il ?",
   "eac2e00be9db834a": "Ce choix s’applique à tous les montants ambigus des opportunités de ce fichier.",
-  "6a468bcefa6d9254": "Choisissez une entreprise existante pour compléter les informations manquantes sans remplacer les vôtres."
+  "6a468bcefa6d9254": "Choisissez une entreprise existante pour compléter les informations manquantes sans remplacer les vôtres.",
+  "fdd2d1f026828ed1": "Un zip de vos clients, contacts, projets, listes, documents et fichiers.",
+  "1e1646076db87c7e": "Ce n'est pas une sauvegarde complète : la mémoire et les réglages restent sur votre serveur. Les clés, les connexions et les coordonnées bancaires ne sortent jamais."
 }

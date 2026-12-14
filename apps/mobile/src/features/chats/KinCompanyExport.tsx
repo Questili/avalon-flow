@@ -2,6 +2,7 @@ import { KIN_COMPANY, KIN_COMPANY_SETTINGS } from "@t3tools/client-runtime/kin/k
 import { useEffect, useRef, useState } from "react";
 
 import * as Dialog from "../../components/ui/Dialog";
+import { m } from "../../i18n/messages";
 import { ListActionRow } from "../../components/ui/ListActionRow";
 import { ListSection } from "../../components/ui/ListSection";
 import { Notice } from "../../components/ui/Notice";
@@ -40,7 +41,7 @@ export function KinCompanyExportSection(props: KinWorkTarget) {
         onPress={() =>
           Dialog.confirm({
             title: KIN_COMPANY_SETTINGS.exportRow,
-            message: `${KIN_COMPANY.export.detail}\n\n${KIN_COMPANY.export.leaves}`,
+            message: `${m(KIN_COMPANY.export.detail)}\n\n${m(KIN_COMPANY.export.leaves)}`,
             confirmText: KIN_COMPANY.export.share,
             onConfirm: () => void download(),
           })

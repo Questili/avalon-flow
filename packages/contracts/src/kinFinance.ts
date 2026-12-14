@@ -724,7 +724,7 @@ export type KinCompanyProfileInput = typeof KinCompanyProfileInput.Type;
 
 /** Where "Download everything" streams the company's zip from; the link's token is the credential. */
 export const KIN_EXPORT_ROUTE = "/api/kin/export";
-/** What that zip holds and leaves out: Settings, the zip's README and the user guide say it in these words. */
+/** What that zip holds and leaves out: the zip's README and the user guide say it in these words. */
 export const KIN_EXPORT_HOLDS =
   "Your clients, contacts, projects, every list with its entries and their payments, each entry's comments (for a task, only those written before its discussion moved into a chat), the contact logged with each client, each doc as it reads now, and the files entries, comments and docs hold, in one zip. Avalon Flow's import makes the clients, contacts, projects and entries again; the comments, logged contact, docs and files are there to keep.";
 export const KIN_EXPORT_LEAVES =

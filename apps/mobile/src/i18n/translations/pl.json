@@ -17413,5 +17413,7 @@
   "4578ce2d4b0125f2": ["Wiersz ", ["line"], ": co oznacza „", ["source"], "”?"],
   "c9e73baf5e2bf1f0": "Jaki separator dziesiętny jest używany w tym pliku?",
   "eac2e00be9db834a": "Ten wybór dotyczy wszystkich niejednoznacznych kwot transakcji w tym pliku.",
-  "6a468bcefa6d9254": "Wybierz istniejącą firmę, aby uzupełnić brakujące dane bez nadpisywania swoich."
+  "6a468bcefa6d9254": "Wybierz istniejącą firmę, aby uzupełnić brakujące dane bez nadpisywania swoich.",
+  "fdd2d1f026828ed1": "Jeden plik zip z klientami, kontaktami, projektami, listami, dokumentami i plikami.",
+  "1e1646076db87c7e": "To nie jest pełna kopia zapasowa: pamięć i ustawienia zostają na Twoim serwerze. Klucze, logowania i dane bankowe nigdy go nie opuszczają."
 }

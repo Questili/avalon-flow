@@ -16308,5 +16308,7 @@
   "4578ce2d4b0125f2": ["Fila ", ["line"], ": ¿qué significa «", ["source"], "»?"],
   "c9e73baf5e2bf1f0": "¿Qué separador decimal usa este archivo?",
   "eac2e00be9db834a": "Esta opción se aplica a todos los importes ambiguos de las oportunidades de este archivo.",
-  "6a468bcefa6d9254": "Elige una empresa existente para completar los datos que faltan sin reemplazar los tuyos."
+  "6a468bcefa6d9254": "Elige una empresa existente para completar los datos que faltan sin reemplazar los tuyos.",
+  "fdd2d1f026828ed1": "Un zip con tus clientes, contactos, proyectos, listas, documentos y archivos.",
+  "1e1646076db87c7e": "No es una copia de seguridad completa: la memoria y los ajustes se quedan en tu servidor. Las claves, los inicios de sesión y los datos bancarios nunca salen."
 }

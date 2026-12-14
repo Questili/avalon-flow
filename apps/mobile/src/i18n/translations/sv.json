@@ -16136,5 +16136,7 @@
   "4578ce2d4b0125f2": ["Rad ", ["line"], ": Vad betyder ”", ["source"], "”?"],
   "c9e73baf5e2bf1f0": "Vilket decimaltecken används i filen?",
   "eac2e00be9db834a": "Valet gäller alla affärsbelopp i filen som kan tolkas på två sätt.",
-  "6a468bcefa6d9254": "Välj ett befintligt företag för att fylla i det som saknas utan att ersätta dina uppgifter."
+  "6a468bcefa6d9254": "Välj ett befintligt företag för att fylla i det som saknas utan att ersätta dina uppgifter.",
+  "fdd2d1f026828ed1": "En zip med dina kunder, kontakter, projekt, listor, dokument och filer.",
+  "1e1646076db87c7e": "Det är ingen fullständig säkerhetskopia: minnet och inställningarna stannar på din server. Nycklar, inloggningar och bankuppgifter lämnar den aldrig."
 }

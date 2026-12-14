@@ -146,6 +146,7 @@ import { connectionAtomRuntime } from "../../connection/runtime";
 import { KinDayField } from "./components/KinDayField";
 import { KinWorkStatusRow } from "./components/KinWorkTaskMenus";
 import { KinWorkPlacePicker } from "./components/KinWorkPlacePicker";
+import { kinInvoiceNumber } from "@t3tools/client-runtime/kin/kinInvoices";
 import { KinListEntryBody } from "./KinListEntry";
 import { kinListsOf, useKinLists } from "./state/useKinMoney";
 import { KinMakeDocumentStep } from "./KinInvoice";
@@ -641,7 +642,7 @@ function KinWorkItemBody(props: ItemTarget) {
     );
     if (props.inline) return <View className="gap-4">{entryContent}</View>;
     return (
-      <KinWorkFrame title={listName} onBack={back} scrollRef={scrollRef}>
+      <KinWorkFrame title={kinInvoiceNumber(item) ?? listName} onBack={back} scrollRef={scrollRef}>
         {entryContent}
       </KinWorkFrame>
     );

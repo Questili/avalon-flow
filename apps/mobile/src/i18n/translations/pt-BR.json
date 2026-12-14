@@ -16270,5 +16270,7 @@
   "4578ce2d4b0125f2": ["Linha ", ["line"], ": o que significa “", ["source"], "”?"],
   "c9e73baf5e2bf1f0": "Qual separador decimal este arquivo usa?",
   "eac2e00be9db834a": "Essa escolha vale para todos os valores de negócios que podem ser lidos de duas formas neste arquivo.",
-  "6a468bcefa6d9254": "Escolha uma empresa existente para preencher os dados que faltam sem substituir os seus."
+  "6a468bcefa6d9254": "Escolha uma empresa existente para preencher os dados que faltam sem substituir os seus.",
+  "fdd2d1f026828ed1": "Um zip com seus clientes, contatos, projetos, listas, documentos e arquivos.",
+  "1e1646076db87c7e": "Não é um backup completo: a memória e as configurações ficam no seu servidor. Chaves, logins e dados bancários nunca saem."
 }

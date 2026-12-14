@@ -16036,5 +16036,7 @@
   "4578ce2d4b0125f2": ["Row ", ["line"], ": what does “", ["source"], "” mean?"],
   "c9e73baf5e2bf1f0": "Which decimal separator does this file use?",
   "eac2e00be9db834a": "This choice applies to all ambiguous deal values in this file.",
-  "6a468bcefa6d9254": "Choose an existing company to fill in missing details without replacing yours."
+  "6a468bcefa6d9254": "Choose an existing company to fill in missing details without replacing yours.",
+  "fdd2d1f026828ed1": "One zip of your clients, contacts, projects, lists, docs and files.",
+  "1e1646076db87c7e": "It's not a full backup: memory and settings stay on your server. Keys, sign-ins and bank details never leave."
 }
