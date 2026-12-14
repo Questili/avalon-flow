@@ -1,6 +1,12 @@
 import { describe, expect, it } from "vite-plus/test";
 
-import { kinSharedFileLanding } from "./kinSharedFile";
+import {
+  kinSharedFileFromSystem,
+  kinSharedFileHold,
+  kinSharedFileLanding,
+  kinSharedFileSystemCopy,
+  kinSharedPayloadLanding,
+} from "./kinSharedFile";
 
 const inbox = "file:///private/var/mobile/Containers/Data/Application/A1/Documents/Inbox";
 
@@ -9,23 +15,23 @@ describe("kinSharedFileLanding", () => {
     [
       "a PDF opened from Files",
       { uri: `${inbox}/Tidewater%20invoice%20Nov.pdf` },
-      { screen: "KinBillsAdd", name: "Tidewater invoice Nov.pdf", mimeType: "application/pdf" },
+      { reads: "KinBillsAdd", name: "Tidewater invoice Nov.pdf", mimeType: "application/pdf" },
     ],
     [
       "a photo",
       { uri: `${inbox}/receipt.HEIC` },
-      { screen: "KinBillsAdd", name: "receipt.HEIC", mimeType: "image/heic" },
+      { reads: "KinBillsAdd", name: "receipt.HEIC", mimeType: "image/heic" },
     ],
     [
       "a CSV",
       { uri: `${inbox}/clients.csv` },
-      { screen: "KinImport", name: "clients.csv", mimeType: "text/csv" },
+      { reads: "KinImport", name: "clients.csv", mimeType: "text/csv" },
     ],
     [
       "an XLSX",
       { uri: `${inbox}/crm-export.xlsx` },
       {
-        screen: "KinImport",
+        reads: "KinImport",
         name: "crm-export.xlsx",
         mimeType: "application/vnd.openxmlformats-officedocument.spreadsheetml.sheet",
       },
@@ -33,16 +39,29 @@ describe("kinSharedFileLanding", () => {
     [
       "an Android share naming its type and name",
       { uri: "content://media/external/file/42", name: "patients.csv", mimeType: "text/csv" },
-      { screen: "KinImport", name: "patients.csv", mimeType: "text/csv" },
+      { reads: "KinImport", name: "patients.csv", mimeType: "text/csv" },
     ],
     [
-      "a type Kin doesn't read, which Bills refuses as it would a picked one",
+      "a type no import screen reads, which still goes to Files or a chat",
       { uri: `${inbox}/notes.docx` },
-      { screen: "KinBillsAdd", name: "notes.docx", mimeType: "application/octet-stream" },
+      { reads: null, name: "notes.docx", mimeType: "application/octet-stream" },
     ],
-  ])("sends %s to its import screen", (_case, shared, landing) => {
+    [
+      "an Android share of a Word file naming its type",
+      {
+        uri: "content://com.android.providers.downloads.documents/document/9",
+        name: "Harbourline brief.docx",
+        mimeType: "application/vnd.openxmlformats-officedocument.wordprocessingml.document",
+      },
+      {
+        reads: null,
+        name: "Harbourline brief.docx",
+        mimeType: "application/vnd.openxmlformats-officedocument.wordprocessingml.document",
+      },
+    ],
+  ])("offers %s Files, a chat and the import screen that reads it", (_case, shared, landing) => {
     expect(kinSharedFileLanding(shared)).toEqual({
-      screen: landing.screen,
+      offers: landing.reads === null ? ["files", "chat"] : ["files", "chat", landing.reads],
       file: { uri: shared.uri, name: landing.name, mimeType: landing.mimeType },
     });
   });
@@ -50,5 +69,102 @@ describe("kinSharedFileLanding", () => {
   it("leaves links that aren't files to the app's own linking", () => {
     expect(kinSharedFileLanding({ uri: "t3code://kin/env/org/chats/c1" })).toBeNull();
     expect(kinSharedFileLanding({ uri: "https://app.t3.codes/threads/a/b" })).toBeNull();
+  });
+});
+
+describe("kinSharedFileFromSystem", () => {
+  const container = "file:///private/var/mobile/Containers/Data/Application/A1";
+  const ios = {
+    os: "ios",
+    inboxes: [`${container}/Documents/Inbox`, `${container}/tmp/com.avalonflow.app-Inbox`],
+  };
+  const android = { os: "android", inboxes: [] };
+
+  it.each([
+    [
+      "Android's content URI",
+      "content://com.android.providers.downloads/document/42",
+      android,
+      true,
+    ],
+    [
+      "an Android file: path",
+      "file:///data/user/0/com.avalonflow.app/files/secrets.db",
+      android,
+      false,
+    ],
+    ["the iOS Inbox copy", `${container}/Documents/Inbox/invoice.pdf`, ios, true],
+    ["the iOS tmp Inbox copy", `${container}/tmp/com.avalonflow.app-Inbox/scan.pdf`, ios, true],
+    ["an iOS path outside the Inbox", `${container}/Documents/drafts.json`, ios, false],
+    ["an iOS Inbox path that climbs out", `${container}/Documents/Inbox/../../x`, ios, false],
+    [
+      "an iOS Inbox path that climbs out, encoded",
+      `${container}/Documents/Inbox/%2E%2E/%2E%2E/x`,
+      ios,
+      false,
+    ],
+    ["a content URI on iOS", "content://media/external/file/42", ios, false],
+  ])("%s", (_name, uri, place, taken) => {
+    expect(kinSharedFileFromSystem(uri, place)).toBe(taken);
+  });
+
+  it("deletes only the system's copy, never a path that climbs out of the Inbox", () => {
+    expect(kinSharedFileSystemCopy(`${container}/Documents/Inbox/invoice.pdf`, ios.inboxes)).toBe(
+      true,
+    );
+    expect(kinSharedFileSystemCopy(`${container}/Documents/Inbox/../../x`, ios.inboxes)).toBe(
+      false,
+    );
+    expect(
+      kinSharedFileSystemCopy(`${container}/Documents/Inbox/%2E%2E/drafts.json`, ios.inboxes),
+    ).toBe(false);
+  });
+});
+
+describe("kinSharedPayloadLanding", () => {
+  it("lands the first file Android's Share handed over", () => {
+    const landing = kinSharedPayloadLanding([
+      { value: "Look at this", shareType: "text" },
+      {
+        value: "content://media/external/file/42",
+        shareType: "file",
+        mimeType: "application/pdf",
+        originalName: "quote.pdf",
+      },
+    ]);
+    expect(landing).toMatchObject({ file: { name: "quote.pdf", mimeType: "application/pdf" } });
+  });
+
+  it.each([
+    ["words", [{ value: "Look at this", shareType: "text" as const }]],
+    ["a link", [{ value: "https://example.com", shareType: "url" as const }]],
+  ])("says the app doesn't take %s", (_name, payloads) => {
+    expect(kinSharedPayloadLanding(payloads)).toBe("notFile");
+  });
+
+  it("has nothing to say when nothing came", () => {
+    expect(kinSharedPayloadLanding([])).toBeNull();
+  });
+});
+
+describe("kinSharedFileHold", () => {
+  const uri = "file:///private/var/mobile/Containers/Data/Application/A1/Documents/Inbox/scan.pdf";
+  const forgot: Array<string> = [];
+  const forget = (one: string) => forgot.push(one);
+
+  it("lets the system's copy go when its screen is left without handing it on", () => {
+    forgot.length = 0;
+    const hold = kinSharedFileHold(uri, forget);
+    hold.leave();
+    hold.leave();
+    expect(forgot).toEqual([uri]);
+  });
+
+  it("leaves it to the screen it was handed to", () => {
+    forgot.length = 0;
+    const hold = kinSharedFileHold(uri, forget);
+    hold.handOn();
+    hold.leave();
+    expect(forgot).toEqual([]);
   });
 });

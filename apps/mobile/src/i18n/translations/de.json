@@ -16423,5 +16423,12 @@
       }
     ],
     " Wenn du sie sendest, erhalten sie eine Kopie."
-  ]
+  ],
+  "5ab754afc36c3d33": "Geteilte Datei",
+  "8777323de3d56153": "In Dateien sichern",
+  "ae844753cbcb3a09": ["In ", ["folder"], " sichern"],
+  "530cecb78287ab76": "Belege scannen",
+  "8757cfa2b03ed38a": "Kunden importieren",
+  "234c4d638ceda54f": "Verbinde dieses Telefon mit dem Avalon Flow deiner Firma und teile die Datei dann erneut.",
+  "5c348dcee542e7e5": "Avalon Flow nimmt Dateien an, keinen Text und keine Links. Teile die Datei selbst."
 }

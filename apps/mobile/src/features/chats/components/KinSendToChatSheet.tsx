@@ -44,6 +44,8 @@ export function KinSendToChatSheet(props: {
   /** The file's name, under the title. */
   readonly subject: string;
   readonly send: (chat: KinPinnableChat, confirmed: boolean) => Promise<KinFileSendOutcome>;
+  /** Once staged; the chat opens over this screen when unset. */
+  readonly onSent?: (chatId: KinChatId) => void;
   /** Why no chat can take it, said in place of the list (a file over the chat's limit). */
   readonly refused?: string | null;
   readonly onClose: () => void;
@@ -82,7 +84,8 @@ export function KinSendToChatSheet(props: {
     if (outcome._tag === "confirm") return setAsking({ chat, line: outcome.line });
     if (outcome._tag === "refused") return setProblem(outcome.message);
     props.onClose();
-    openChat(environmentId, orgId, chat.chatId);
+    if (props.onSent === undefined) openChat(environmentId, orgId, chat.chatId);
+    else props.onSent(chat.chatId);
   };
 
   return (

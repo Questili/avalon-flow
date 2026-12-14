@@ -1424,6 +1424,18 @@ features:
     tools: [doc_move]
     proof: [apps/server/src/kin/work/docs.test.ts]
 
+  - id: file-share-in
+    name: A file shared into Avalon Flow from another app goes to Files, a chat, Bills or client import
+    tab: files
+    phone: [KinSharedFile, KinFileMove]
+    form: true
+    roles: { owner: phone, co_owner: phone, lead: phone, member: phone }
+    note: >-
+      Any file can be saved to a folder the person may change (Unfiled first) or sent to a chat they
+      can post in, where it waits in the message box. Bills is offered for photos and PDFs, client
+      import for spreadsheets.
+    proof: [apps/mobile/src/features/chats/state/kinSharedFile.test.ts]
+
   - id: list-new
     name: Make a new list without asking an agent
     tab: chats
@@ -2382,7 +2394,7 @@ unlisted:
   "rpc:kin.numbers.definitions": Served; Numbers has no screen, and agents set numbers up through their tools.
   "rpc:kin.numbers.record": Served; Numbers has no screen, and agents record values through their tools.
   "rpc:kin.numbers.save": Served; Numbers has no screen, and agents watch numbers through their tools.
-  "phone:KinBillsAdd": Where a photo or PDF shared into Avalon Flow lands; it opens the chat bills are added in at once.
+  "phone:KinBillsAdd": Scan bills on a shared photo or PDF's landing (KinSharedFile); it opens the chat bills are added in at once.
   "web:team": Old address; opens the Settings modal on Team.
   "web:memory": Old address; opens the Settings modal on Memory.
   # /settings/approvals is only a compatibility redirect to Kin Settings.

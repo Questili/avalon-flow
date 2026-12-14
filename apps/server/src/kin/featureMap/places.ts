@@ -2023,6 +2023,23 @@ export const KIN_PLACES = [
     "form": true
   },
   {
+    "id": "file-share-in",
+    "name": "A file shared into Avalon Flow from another app goes to Files, a chat, Bills or client import",
+    "web": [],
+    "phone": [
+      "KinSharedFile",
+      "KinFileMove"
+    ],
+    "roles": {
+      "owner": "phone",
+      "co_owner": "phone",
+      "lead": "phone",
+      "member": "phone"
+    },
+    "note": "Any file can be saved to a folder the person may change (Unfiled first) or sent to a chat they can post in, where it waits in the message box. Bills is offered for photos and PDFs, client import for spreadsheets.",
+    "form": true
+  },
+  {
     "id": "list-new",
     "name": "Make a new list without asking an agent",
     "web": [

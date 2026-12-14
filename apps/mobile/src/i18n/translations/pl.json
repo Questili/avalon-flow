@@ -17504,5 +17504,12 @@
       }
     ],
     " Wysłanie go da im kopię."
-  ]
+  ],
+  "5ab754afc36c3d33": "Udostępniony plik",
+  "8777323de3d56153": "Zapisz w Plikach",
+  "ae844753cbcb3a09": ["Zapisz w: ", ["folder"]],
+  "530cecb78287ab76": "Skanuj rachunki",
+  "8757cfa2b03ed38a": "Importuj klientów",
+  "234c4d638ceda54f": "Połącz ten telefon z Avalon Flow swojej firmy, a potem udostępnij plik ponownie.",
+  "5c348dcee542e7e5": "Avalon Flow przyjmuje pliki, a nie tekst ani linki. Udostępnij sam plik."
 }

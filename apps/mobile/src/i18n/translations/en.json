@@ -16121,5 +16121,12 @@
       }
     ],
     " Sending it gives them a copy."
-  ]
+  ],
+  "5ab754afc36c3d33": "Shared file",
+  "8777323de3d56153": "Save to Files",
+  "ae844753cbcb3a09": ["Save to ", ["folder"]],
+  "530cecb78287ab76": "Scan bills",
+  "8757cfa2b03ed38a": "Import clients",
+  "234c4d638ceda54f": "Connect this phone to your company's Avalon Flow, then share the file again.",
+  "5c348dcee542e7e5": "Avalon Flow takes files, not text or links. Share the file itself."
 }

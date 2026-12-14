@@ -16397,5 +16397,12 @@
       }
     ],
     " Al enviarlo, recibirán una copia."
-  ]
+  ],
+  "5ab754afc36c3d33": "Archivo compartido",
+  "8777323de3d56153": "Guardar en Archivos",
+  "ae844753cbcb3a09": ["Guardar en ", ["folder"]],
+  "530cecb78287ab76": "Escanear facturas",
+  "8757cfa2b03ed38a": "Importar clientes",
+  "234c4d638ceda54f": "Conecta este teléfono al Avalon Flow de tu empresa y vuelve a compartir el archivo.",
+  "5c348dcee542e7e5": "Avalon Flow acepta archivos, no texto ni enlaces. Comparte el archivo en sí."
 }

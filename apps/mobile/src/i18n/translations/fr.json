@@ -16445,5 +16445,12 @@
       }
     ],
     " L'envoyer leur en donne une copie."
-  ]
+  ],
+  "5ab754afc36c3d33": "Fichier partagé",
+  "8777323de3d56153": "Enregistrer dans Fichiers",
+  "ae844753cbcb3a09": ["Enregistrer dans ", ["folder"]],
+  "530cecb78287ab76": "Scanner des factures",
+  "8757cfa2b03ed38a": "Importer des clients",
+  "234c4d638ceda54f": "Connectez ce téléphone à l'Avalon Flow de votre entreprise, puis partagez de nouveau le fichier.",
+  "5c348dcee542e7e5": "Avalon Flow accepte les fichiers, pas le texte ni les liens. Partagez le fichier lui-même."
 }
