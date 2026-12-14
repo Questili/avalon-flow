@@ -25,13 +25,17 @@ export type Term =
         | "daysBetween";
       readonly values: readonly Term[];
     };
-export type Action =
-  | "createTask"
-  | "updateRecord"
-  | "createEntry"
-  | "linkRecords"
-  | "requestApproval"
-  | "sendMessage";
+const actions = [
+  "createTask",
+  "updateRecord",
+  "createEntry",
+  "linkRecords",
+  "requestApproval",
+  "sendMessage",
+] as const;
+export type Action = (typeof actions)[number];
+export const ACTIONS: ReadonlySet<string> = new Set(actions);
+
 export type Step =
   | {
       readonly action: Action;
@@ -74,14 +78,21 @@ export interface PendingAction {
   readonly saveAs?: string;
 }
 
-export const ACTIONS: ReadonlySet<string> = new Set<Action>([
-  "createTask",
-  "updateRecord",
-  "createEntry",
-  "linkRecords",
-  "requestApproval",
-  "sendMessage",
-]);
+export function clientEquality(term: Term | undefined): string | undefined {
+  if (!term || typeof term !== "object" || !("calculation" in term) || term.calculation !== "equal")
+    return;
+  const [a, b] = term.values;
+  const field = typeof a === "string" ? b : a;
+  const value = typeof a === "string" ? a : b;
+  if (
+    field &&
+    typeof field === "object" &&
+    "field" in field &&
+    field.field === "client" &&
+    typeof value === "string"
+  )
+    return value;
+}
 
 export function visitProcess(
   process: Process,

@@ -5,6 +5,8 @@ import { KinChatError, type KinPersonId } from "@t3tools/contracts";
 import * as Schema from "effect/Schema";
 import * as TestClock from "effect/testing/TestClock";
 import { KinRecords, type Writer } from "../../work/KinRecords.ts";
+import * as Deals from "../../work/deals.ts";
+import * as KinShell from "../../shell/KinShell.ts";
 import * as KinSpaces from "../KinSpaces.ts";
 import { control, propose } from "./lifecycle.ts";
 import type { Process } from "./model.ts";
@@ -605,6 +607,192 @@ it.effect("retries a failed write from its saved step without repeating earlier 
       assert.strictEqual((yield* runs(ctx, id))[0]?.status, "done");
       assert.lengthOf(yield* tasks(ctx, "First check"), 1);
       assert.lengthOf(yield* tasks(ctx, "Second check"), 1);
+    }),
+  ),
+);
+
+const followUp: Process = {
+  name: "Kickoff",
+  start: { when: "changed", list: "deals", field: "state", from: "open", becomes: "done" },
+  steps: [{ action: "createTask", with: { title: "Plan the kickoff call" } }],
+};
+
+const sales = Effect.fn("test.sales")(function* (ctx: Ctx) {
+  const { orgId, personId } = ctx;
+  const people = [{ _tag: "person" as const, orgId, personId }];
+  const { river, cedar, records, writer } = yield* clientWork(ctx);
+  const open = (party = river.key, sensitive = false) =>
+    Deals.create(people, {
+      orgId,
+      party,
+      sensitive,
+      title: "Invented confidential pitch",
+      clientRequestId: party,
+      value: { currency: "EUR", minor: 123456 },
+    }).pipe(Effect.map(({ deal }) => deal));
+  type Deal = Effect.Success<ReturnType<typeof open>>;
+  const move = (deal: Deal, to: "won" | "reopen") =>
+    Deals.move(people, { orgId, key: deal.key, rev: deal.rev, to: { _tag: to } }).pipe(
+      Effect.map((result) => result.deal),
+    );
+  return { open, move, people, river, cedar, records, writer };
+});
+
+it.effect(
+  "a human win makes one unlinked team task, replay and reopening make none, a fresh win makes one more",
+  () =>
+    run((ctx) =>
+      Effect.gen(function* () {
+        const { orgId, personId, sql } = ctx;
+        const { open, move, river, cedar } = yield* sales(ctx);
+        const { id } = yield* activated(ctx, {
+          ...followUp,
+          condition: { calculation: "equal", values: [{ field: "client" }, river.key] },
+        });
+        yield* move(yield* open(cedar.key), "won");
+        yield* drain(orgId);
+        assert.strictEqual(yield* workCount(ctx), 0);
+        const won = yield* move(yield* open(), "won");
+        yield* drain(orgId);
+        yield* move(won, "won");
+        yield* drain(orgId);
+        assert.deepStrictEqual(
+          yield* sql`SELECT title, team_shared, owner_id, owner_kind, party_id, project_id, notes,
+       (SELECT count(*) FROM kin_record_links l WHERE l.org_id=r.org_id AND l.record_id=r.record_id) AS links
+       FROM kin_records r WHERE org_id=${orgId} AND register_id='work'`,
+          [
+            {
+              title: "Plan the kickoff call",
+              team_shared: 1,
+              owner_id: personId,
+              owner_kind: "person",
+              party_id: null,
+              project_id: null,
+              notes: "",
+              links: 0,
+            },
+          ],
+        );
+        const again = yield* move(won, "reopen");
+        yield* drain(orgId);
+        assert.strictEqual(yield* workCount(ctx), 1);
+        yield* move(again, "won");
+        yield* drain(orgId);
+        assert.strictEqual(yield* workCount(ctx), 2);
+        assert.lengthOf(
+          (yield* runs(ctx, id)).filter((r) => r.status === "done"),
+          2,
+        );
+      }),
+    ),
+);
+
+it.effect("a win by an agent is not a person's win", () =>
+  run((ctx) =>
+    Effect.gen(function* () {
+      const { orgId, personId } = ctx;
+      const { open, move } = yield* sales(ctx);
+      yield* activated(ctx, followUp);
+      const deal = yield* open();
+      const agent = yield* Deals.agentActor(orgId, {
+        actor: { _tag: "agent", agentId: chief },
+        via: "lead",
+        askedBy: personId,
+      });
+      const moved = yield* Deals.moveAs(agent, deal.key, { _tag: "won" }, deal.rev);
+      yield* drain(orgId);
+      assert.strictEqual(yield* workCount(ctx), 0);
+      const reopened = yield* move({ ...deal, rev: moved.row.rev }, "reopen");
+      yield* move(reopened, "won");
+      yield* drain(orgId);
+      assert.strictEqual(yield* workCount(ctx), 1);
+    }),
+  ),
+);
+
+it.effect(
+  "neither a private deal nor a private client can turn a past win into a shared task by unhiding it",
+  () =>
+    run((ctx) =>
+      Effect.gen(function* () {
+        const { orgId } = ctx;
+        const { open, move, river, cedar, records, writer, people } = yield* sales(ctx);
+        yield* activated(ctx, followUp);
+        const won = yield* move(yield* open(river.key, true), "won");
+        yield* Deals.update(people, { orgId, key: won.key, rev: won.rev, sensitive: false });
+        const deal = yield* open(cedar.key);
+        const hidden = yield* records.update(
+          orgId,
+          writer,
+          cedar.key,
+          { sensitive: true },
+          cedar.rev,
+        );
+        yield* move(deal, "won");
+        yield* records.update(orgId, writer, cedar.key, { sensitive: false }, hidden.rev);
+        yield* drain(orgId);
+        assert.strictEqual(yield* workCount(ctx), 0);
+      }),
+    ),
+);
+
+it.effect.each([
+  "reopened",
+  "superseded",
+  "held",
+  "hidden",
+  "section off",
+  "owner removed",
+] as const)("a delayed win does no work when %s", (reason) =>
+  run((ctx) =>
+    Effect.gen(function* () {
+      const { orgId, sql, personId } = ctx;
+      const { open, move, river, records, writer, people } = yield* sales(ctx);
+      const { id } = yield* activated(ctx, {
+        ...followUp,
+        steps: [{ waitMinutes: 1 }, ...followUp.steps],
+      });
+      const won = yield* move(yield* open(), "won");
+      yield* drain(orgId);
+      assert.strictEqual((yield* runs(ctx, id))[0]?.status, "waiting");
+      if (reason === "reopened") yield* move(won, "reopen");
+      if (reason === "superseded")
+        yield* Deals.update(people, { orgId, key: won.key, rev: won.rev, title: "New title" });
+      if (reason === "hidden")
+        yield* records.update(orgId, writer, river.key, { sensitive: true }, river.rev);
+      if (reason === "held")
+        yield* sql`INSERT INTO kin_holds (hold_id, org_id, record_id, for_person_id, until_at, set_by_kind, set_by_id, set_at)
+      VALUES ('hold', ${orgId}, ${river.recordId}, ${personId}, 120000, 'person', ${personId}, 0)`;
+      if (reason === "owner removed")
+        yield* sql`UPDATE kin_people SET removed_at=${at} WHERE org_id=${orgId} AND person_id=${personId}`;
+      if (reason === "section off")
+        yield* KinShell.set(orgId, personId, 0, [{ id: "deals", on: false }]);
+      yield* TestClock.adjust("1 minute");
+      yield* drain(orgId);
+      assert.strictEqual(yield* workCount(ctx), 0);
+      if (reason !== "owner removed")
+        assert.strictEqual((yield* runs(ctx, id))[0]?.status, "stopped");
+    }),
+  ),
+);
+
+it.effect("a retry rechecks the won revision even if another win replaced it", () =>
+  run((ctx) =>
+    Effect.gen(function* () {
+      const { orgId, sql } = ctx;
+      const { open, move } = yield* sales(ctx);
+      const { id, rev } = yield* activated(ctx, followUp);
+      yield* sql`CREATE TRIGGER fail_task BEFORE INSERT ON kin_records WHEN NEW.register_id='work'
+      BEGIN SELECT RAISE(ABORT,'temporary failure'); END`;
+      const won = yield* move(yield* open(), "won");
+      yield* drain(orgId);
+      const retry = (yield* cards(person(ctx)))[0]?.retry;
+      assert.isDefined(retry);
+      yield* sql`DROP TRIGGER fail_task`;
+      yield* move(yield* move(won, "reopen"), "won");
+      yield* act(ctx, id, rev, "retry", "try-again", retry!);
+      yield* drain(orgId);
+      assert.strictEqual(yield* workCount(ctx), 1);
     }),
   ),
 );

@@ -24,14 +24,14 @@ import { listDef, type FieldDef, type ListDef } from "../../work/registers.ts";
 import { KIN_OWNER_LEVEL, crmSeenBy, keyedViewer, viewerOfPeople } from "../../work/teamView.ts";
 import {
   customPlan,
-  isSpaceRegister,
   registerValues,
   resolveCustomRegister,
   type CustomPlan,
 } from "../customRegisterSource.ts";
 import { workflowClient, availableClient } from "./scope.ts";
 import { workflowRecord } from "./recordAccess.ts";
-import { visitProcess, type Process, type Value, type Values } from "./model.ts";
+import { eventSource } from "./validate.ts";
+import { visitProcess, type Start, type Process, type Value, type Values } from "./model.ts";
 import { FORBIDDEN_KEYS, defineOwnValue } from "./values.ts";
 
 const TEAM_SAFE_VIEWER = viewerOfPeople([]);
@@ -82,11 +82,26 @@ interface ResolvedSource {
 
 const resolveSource = Effect.fn("KinPrograms.resolveSource")(function* (
   orgId: KinOrgId,
-  list: string,
+  start: Start,
 ) {
+  const list = eventSource(start);
+  if (list === null) return yield* refused("That change cannot start a workflow.");
   const clientsOn = yield* sectionOnFor(orgId, "clients");
   const allowed = new Set<string>(["key", "rev", "list", "state", "title", "owner", "due"]);
   const fieldKinds = new Map<string, FieldDef["type"] | "link-clients" | "link-projects">();
+  if (list === "deals") {
+    if (!(yield* sectionOnFor(orgId, "deals")))
+      return yield* refused("Turn on Clients and Deals to use this workflow.");
+    return {
+      list,
+      registerId: list,
+      clientsOn,
+      customDef: null,
+      plan: null,
+      allowedFields: new Set(["state", "client"]),
+      fieldKinds,
+    } satisfies ResolvedSource;
+  }
   if (clientsOn) {
     allowed.add("client");
     fieldKinds.set("client", "link-clients");
@@ -115,9 +130,6 @@ const resolveSource = Effect.fn("KinPrograms.resolveSource")(function* (
     } satisfies ResolvedSource;
   }
 
-  if (!isSpaceRegister(list)) {
-    return yield* refused("Only Work, Projects, and team custom lists can start a workflow.");
-  }
   const customDef = yield* resolveCustomRegister(orgId, KIN_OWNER_LEVEL, list);
   if (customDef === null) {
     return yield* refused("That list is not an accessible team list.");
@@ -151,9 +163,8 @@ const resolveSource = Effect.fn("KinPrograms.resolveSource")(function* (
 const checkedSource = Effect.fn("SpaceProcesses.checkedSource")(function* (
   orgId: KinOrgId,
   process: Process,
-  list: string,
 ) {
-  const source = yield* resolveSource(orgId, list);
+  const source = yield* resolveSource(orgId, process.start);
   for (const field of referencedFields(process)) {
     if (!source.allowedFields.has(field)) {
       return yield* refused(`Field "${field.slice(0, 40)}" is not accessible to this workflow.`);
@@ -168,7 +179,7 @@ export const validateInputs = Effect.fn("SpaceProcesses.validateInputs")(functio
   process: Process,
 ) {
   if ("list" in process.start) {
-    yield* checkedSource(orgId, process, process.start.list);
+    yield* checkedSource(orgId, process);
   } else if (referencedFields(process).size) {
     return yield* invalid("Choose a record change to use record fields in this workflow.");
   }
@@ -280,7 +291,7 @@ export const eventInputs = Effect.fn("KinPrograms.eventInputs")(function* (
     return yield* refused("Only an active owner or co-owner can run this workflow.");
   }
 
-  const source = yield* checkedSource(orgId, process, start.list);
+  const source = yield* checkedSource(orgId, process);
   const [change] = yield* sql<{
     seq: number;
     recordId: string;
@@ -288,8 +299,9 @@ export const eventInputs = Effect.fn("KinPrograms.eventInputs")(function* (
     kind: "created" | "updated" | "linked";
     fieldsJson: string;
     codingAgentKey: string | null;
+    human: number;
   }>`SELECT seq, record_id AS "recordId", rev, kind, fields_json AS "fieldsJson",
-        coding_agent_key AS "codingAgentKey"
+        coding_agent_key AS "codingAgentKey", (actor_kind='person' AND actor_id IS NOT NULL AND via='owner') AS human
       FROM kin_record_changes
       WHERE org_id = ${orgId} AND seq = ${seq}
       LIMIT 1`;
@@ -297,7 +309,11 @@ export const eventInputs = Effect.fn("KinPrograms.eventInputs")(function* (
     return yield* missing("That record change is no longer available.");
   }
 
-  const row = yield* workflowRecord(orgId, personId, { recordId: change.recordId });
+  const row = yield* workflowRecord(
+    orgId,
+    personId,
+    source.list === "deals" ? { wonDealId: change.recordId } : { recordId: change.recordId },
+  );
   if (row === undefined) return yield* missing("That record is no longer available.");
   if (row === null) return yield* refused("That record is not available to this workflow.");
   if (row.registerId !== source.registerId) return null;
@@ -312,6 +328,25 @@ export const eventInputs = Effect.fn("KinPrograms.eventInputs")(function* (
   if (start.when === "changed" && change.kind !== "updated") return null;
 
   const eventRawChanges = collectChangeMap(source, parseChanges(change.fieldsJson));
+  if (source.list === "deals") {
+    const state = eventRawChanges.get("state");
+    if (
+      !change.human ||
+      row.rev !== change.rev ||
+      row.state !== start.becomes ||
+      state?.from !== start.from ||
+      state?.to !== start.becomes ||
+      !row.partyKey
+    )
+      return null;
+    const client = yield* availableClient(orgId, personId, row.partyKey);
+    if (!client || client.recordId !== row.partyId || client.category === "vendor") return null;
+    const key = workflowClient(process);
+    if (key !== undefined && client.key !== key) return null;
+    // Only the optional client condition needs a value. Never project the deal into a step.
+    const inputs: Values = key === undefined ? {} : { client: key };
+    return inputs;
+  }
   const laterRows =
     row.rev > change.rev
       ? yield* sql<{ fieldsJson: string }>`SELECT fields_json AS "fieldsJson"
