@@ -77,7 +77,7 @@ vi.mock("../state/use-atom-command", async () => {
 });
 
 const OFF = "Limits are switched off on Avalon Flow's computer.";
-const WHERE = "Turn them on in that computer's settings file.";
+const WHERE = "To turn them on, ask whoever set up Avalon Flow's computer.";
 
 const INTRO_ON =
   "Agents make photo-like pictures with a service you pay for when anyone asks in a chat, and each counts toward the monthly limit. Without a key, agents still design posters, quote cards and infographics.";

@@ -29,8 +29,8 @@ export function KinProvidersPage({
   const gt = useGT();
   const environmentId = environment.environmentId;
   const settings = useEnvironmentSettings(environmentId);
-  const providers =
-    useAtomValue(serverEnvironment.providersValueAtom(environmentId)) ?? EMPTY_SERVER_PROVIDERS;
+  const loaded = useAtomValue(serverEnvironment.providersValueAtom(environmentId));
+  const providers = loaded ?? EMPTY_SERVER_PROVIDERS;
   const sessionState = useEnvironmentSessionState(environmentId);
   const access = classifyProviderEnvironmentAccess({
     connectionPhase: environment.connection.phase,
@@ -47,7 +47,7 @@ export function KinProvidersPage({
   );
   return (
     <SettingsPageContainer>
-      {shown.length === 0 ? (
+      {loaded != null && shown.length === 0 ? (
         <SettingsSection title={gt`AI accounts`}>
           <SettingsRow
             title={gt`Nothing to sign in to yet`}

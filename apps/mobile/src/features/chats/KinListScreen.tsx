@@ -34,6 +34,7 @@ import {
   KIN_LIST_WATCH,
   KIN_LIST_WATCHES_CHANGE,
   KIN_LISTS,
+  kinListMissing,
   kinCategoryLabel,
   kinListChips,
   kinListColumns,
@@ -255,6 +256,14 @@ function KinListGate(
       : undefined;
   if (def === undefined) {
     const found = lists.state._tag === "ready";
+    const words = kinListMissing(me);
+    if (found && words === KIN_LISTS.onlyOwner) {
+      return (
+        <KinWorkFrame title={KIN_LISTS.title} onBack={back}>
+          <EmptyState variant="plain" title={words.title} detail={words.detail} />
+        </KinWorkFrame>
+      );
+    }
     const failure = kinFailure(
       lists.state._tag === "failed" ? lists.state.cause : null,
       "",

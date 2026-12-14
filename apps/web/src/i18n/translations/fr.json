@@ -4153,7 +4153,7 @@
   "c78f941fb7ddf58d": "La personne qui gère l’espace Avalon Flow de votre équipe a retiré votre accès ou déconnecté ce téléphone. Demandez-lui un nouveau lien d’invitation. En l’ouvrant, vous retrouverez vos conversations et vos tâches.",
   "a99a18b3c434a921": "La personne qui gère l’espace Avalon Flow de votre équipe a retiré votre accès ou déconnecté ce navigateur. Demandez-lui un nouveau lien d’invitation. En l’ouvrant, vous retrouverez vos conversations et vos tâches.",
   "7b7b7987fa461b91": "Les limites sont désactivées sur l’ordinateur d’Avalon Flow.",
-  "71ee2239a2ea8eb0": "Activez-les dans le fichier de réglages de cet ordinateur.",
+  "b679486bad73767b": "Pour les activer, demandez à la personne qui a installé l'ordinateur d'Avalon Flow.",
   "67d60b5a28d6623a": "Nouvelle liste",
   "bd00c756e373fda6": "Suivez tout ce qui a un nom et quelques détails. Elle apparaît ici sous Listes, et les agents peuvent y ajouter des éléments.",
   "bb3fb21e1082762a": "Créer la liste",
@@ -4430,6 +4430,7 @@
   "401c73a6f27db756": "Impossible de charger l’avancement des deals",
   "27b90497293caf28": "Impossible de charger ce qu’on entend",
   "feb78818de3e0a2c": "Aucun deal à compter pour ce choix. Effacez-le pour voir ceux de tout le monde.",
+  "bd1e86ae1481587b": "Suivez les personnes que vous espérez gagner et les deals en cours.",
   "c3f3e8be67d68cf9": "Réessayer",
   "3f26df4c4183171b": "Nouvel essai…",
   "c2ad0a7fa1f605a6": [
@@ -10711,7 +10712,7 @@
   "6695b76e97426e7a": "Le fil sera retiré de votre section des épinglés.",
   "d87195520fdeccd9": "Supprimer le fil « ce fil » ?",
   "5291116150ebdb1c": ["Votre accès à ", ["company"], " a pris fin"],
-  "de0b308528c96ecf": "Associer avec un jeton à la place",
+  "17a88c37a88ca65e": "Se connecter avec un code à la place",
   "e56184b482c4f5d6": "Collez le lien d’invitation de votre équipe dans le champ Hôte et laissez le code d’appairage vide.",
   "64f451eb72c76433": "Détails et activité",
   "7ce86e97992f0ffe": "Le logo n’a pas été envoyé. Choisissez-le à nouveau.",
@@ -25616,5 +25617,24 @@
     "Pas encore prêt sur ",
     ["environment"],
     ". Demandez à la personne qui le gère de le configurer."
+  ],
+  "9ae4000ba3327b70": "Seulement les chiffres partagés avec l'équipe.",
+  "4e915f07f7dc803c": [
+    "Seulement les chiffres partagés avec l'équipe, et l'argent classé sous ",
+    ["projects"],
+    "."
+  ],
+  "1123b8fd42e6a61f": ["Seulement l'argent classé sous ", ["projects"], "."],
+  "0eea9719fe9b2c5f": "Rien n'est partagé avec vous",
+  "2a148ee9e40bf4c6": "Le propriétaire ou un copropriétaire partage les factures, paiements et dépenses avec l'équipe. Rien n'est encore partagé.",
+  "8df3ec986228741b": [
+    "Le propriétaire ou un copropriétaire partage des chiffres avec l'équipe, et l'argent classé sous ",
+    ["projects"],
+    " s'affiche ici. Il n'y en a pas encore."
+  ],
+  "fbe236c89d9bafd3": [
+    "L'argent classé sous ",
+    ["projects"],
+    " s'affiche ici. Il n'y en a pas encore."
   ]
 }

@@ -507,4 +507,128 @@ describe("every route into a stored layout passes the same checks (review H5, H6
     );
     expect(codes(out)).toEqual([["unknown_part", "b"]]);
   });
+
+  it("keeps an omitted filter or sort on agent same-list source edits, clears explicitly, and leaves screen edits replacing whole", () => {
+    const sortOnly = applyOps(
+      starter,
+      [
+        {
+          op: "set",
+          part: "prospects",
+          props: { source: { list: "clients", sort: { field: "title", dir: "asc" } } },
+        },
+      ],
+      both,
+      "prospects",
+    );
+    expect(sortOnly.ok).toBe(true);
+    if (!sortOnly.ok) return;
+    expect(block(sortOnly.body, "prospects")).toMatchObject({
+      source: {
+        list: "clients",
+        where: [{ field: "kind", op: "is", value: "prospect" }],
+        sort: { field: "title", dir: "asc" },
+      },
+    });
+    expect(sortOnly.kept).toEqual(["kept prospects filter"]);
+
+    const filterOnly = applyOps(
+      starter,
+      [
+        {
+          op: "set",
+          part: "pipeline",
+          props: {
+            source: { list: "deals", where: [{ field: "stage", op: "is", value: "quoted" }] },
+          },
+        },
+      ],
+      both,
+      "prospects",
+    );
+    expect(filterOnly.ok).toBe(true);
+    if (!filterOnly.ok) return;
+    expect(block(filterOnly.body, "pipeline")).toMatchObject({
+      source: {
+        list: "deals",
+        where: [{ field: "stage", op: "is", value: "quoted" }],
+        sort: { field: "expected" },
+      },
+    });
+    expect(filterOnly.kept).toEqual(["kept pipeline sort"]);
+
+    const clearedNull = applyOps(
+      sortOnly.body,
+      [
+        {
+          op: "set",
+          part: "prospects",
+          props: { source: { list: "clients", where: null, sort: null } },
+        },
+      ],
+      both,
+      "prospects",
+    );
+    expect(clearedNull.ok).toBe(true);
+    if (!clearedNull.ok) return;
+    expect(block(clearedNull.body, "prospects")).toHaveProperty("source", { list: "clients" });
+    expect(clearedNull.kept).toBeUndefined();
+
+    const clearedEmpty = applyOps(
+      sortOnly.body,
+      [
+        {
+          op: "set",
+          part: "prospects",
+          props: { source: { list: "clients", where: [], sort: { field: "title", dir: "desc" } } },
+        },
+      ],
+      both,
+      "prospects",
+    );
+    expect(clearedEmpty.ok).toBe(true);
+    if (!clearedEmpty.ok) return;
+    expect(block(clearedEmpty.body, "prospects")).toHaveProperty("source", {
+      list: "clients",
+      where: [],
+      sort: { field: "title", dir: "desc" },
+    });
+    expect(clearedEmpty.kept).toBeUndefined();
+
+    const otherList = applyOps(
+      starter,
+      [
+        {
+          op: "set",
+          part: "prospects",
+          props: { source: { list: "deals" }, columns: ["title"] },
+        },
+      ],
+      both,
+      "prospects",
+    );
+    expect(otherList.ok).toBe(true);
+    if (!otherList.ok) return;
+    expect(block(otherList.body, "prospects")).toHaveProperty("source", { list: "deals" });
+    expect(otherList.kept).toBeUndefined();
+
+    const screenEdit = applyOps(
+      starter,
+      [
+        {
+          op: "set",
+          part: "prospects",
+          props: { source: { list: "clients", sort: { field: "title", dir: "asc" } } },
+        },
+      ],
+      both,
+    );
+    expect(screenEdit.ok).toBe(true);
+    if (!screenEdit.ok) return;
+    expect(block(screenEdit.body, "prospects")).toHaveProperty("source", {
+      list: "clients",
+      sort: { field: "title", dir: "asc" },
+    });
+    expect(screenEdit.kept).toBeUndefined();
+  });
 });

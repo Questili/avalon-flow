@@ -546,7 +546,7 @@ describe("Money's home", () => {
     });
     await page.viewport(1280, 900);
     await using screen = await mount();
-    await expect.element(page.getByText("Money isn't open to you")).toBeVisible();
+    await expect.element(page.getByText("Money isn't on for you")).toBeVisible();
     expect(screen.container.textContent).not.toContain("In the bank");
     expect(screen.container.textContent).not.toContain("Next 30 days");
   });
@@ -636,7 +636,7 @@ describe("a Money page's address", () => {
       money: "entries",
       figure: '["partners.owed","person","tidewater-ishan"]\nIshan Varde',
     });
-    await expect.element(page.getByText("Money isn't open to you")).toBeVisible();
+    await expect.element(page.getByText("Money isn't on for you")).toBeVisible();
     await expect.element(page.getByRole("heading", { name: "Money", exact: true })).toBeVisible();
     expect(screen.container.textContent).not.toContain("Ishan");
     expect(page.getByText(/behind this figure/).elements()).toHaveLength(0);

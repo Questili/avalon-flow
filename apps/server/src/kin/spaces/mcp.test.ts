@@ -2545,3 +2545,120 @@ it.effect("the Chief offers the Won start only when the same workflow can be tur
     assert.isUndefined(yield* guide);
   }).pipe(Effect.provide(layer)),
 );
+
+it.effect(
+  "agent sort changes keep the existing filter and say so, while explicit clears and screen edits remove it",
+  () =>
+    Effect.gen(function* () {
+      yield* seed;
+      yield* Clients.createParty([owner], {
+        orgId,
+        name: "Invented Cedar Co",
+        clientRequestId: "cedar-client",
+        prospect: false,
+      });
+
+      const sorted = yield* SpaceTools.shape(scope, {
+        space,
+        rev: 0,
+        why: "Sort prospects by name",
+        ops: [
+          {
+            op: "set",
+            part: "prospects",
+            props: { source: { list: "clients", sort: { field: "title", dir: "asc" } } },
+          },
+        ],
+      });
+      if (!sorted.ok) return assert.fail("Expected sort update to succeed");
+      assert.include(sorted.receipt, "kept prospects filter");
+      const afterSort = yield* SpaceTools.read(scope, { space, behind: "prospects" });
+      const prospectsAfterSort = kinSpaceBlocks(afterSort.definition).find(
+        (part) => part.id === "prospects",
+      );
+      assert.deepStrictEqual(
+        prospectsAfterSort && "source" in prospectsAfterSort ? prospectsAfterSort.source : null,
+        {
+          list: "clients",
+          where: [{ field: "kind", op: "is", value: "prospect" }],
+          sort: { field: "title", dir: "asc" },
+        },
+      );
+      assert.isFalse(afterSort.behind?.some((row) => row.title === "Invented Cedar Co"));
+
+      // Omitting both where and sort on the same list reports what was kept even on No change.
+      const unchanged = yield* SpaceTools.shape(scope, {
+        space,
+        rev: sorted.rev,
+        ops: [{ op: "set", part: "prospects", props: { source: { list: "clients" } } }],
+      });
+      if (!unchanged.ok) return assert.fail("Expected no-op source edit to succeed");
+      assert.strictEqual(unchanged.rev, sorted.rev);
+      assert.include(unchanged.receipt, "No change");
+      assert.include(unchanged.receipt, "kept prospects filter and sort");
+
+      // Explicit where: null clears the filter and returns regular clients too.
+      const cleared = yield* SpaceTools.shape(scope, {
+        space,
+        rev: sorted.rev,
+        ops: [
+          {
+            op: "set",
+            part: "prospects",
+            props: {
+              source: { list: "clients", where: null, sort: { field: "title", dir: "asc" } },
+            },
+          },
+        ],
+      });
+      if (!cleared.ok) return assert.fail("Expected explicit filter clear to succeed");
+      assert.notInclude(cleared.receipt, "kept");
+      const afterClear = yield* SpaceTools.read(scope, { space, behind: "prospects" });
+      assert.isTrue(afterClear.behind?.some((row) => row.title === "Invented Cedar Co"));
+
+      // Switching to a different list replaces source whole without carrying old sort/where.
+      const switched = yield* SpaceTools.shape(scope, {
+        space,
+        rev: cleared.rev,
+        ops: [
+          {
+            op: "set",
+            part: "prospects",
+            props: { source: { list: "deals" }, columns: ["title"] },
+          },
+        ],
+      });
+      if (!switched.ok) return assert.fail("Expected list switch to succeed");
+      assert.notInclude(switched.receipt, "kept");
+      const afterSwitch = yield* SpaceTools.read(scope, { space });
+      const switchedPart = kinSpaceBlocks(afterSwitch.definition).find(
+        (part) => part.id === "prospects",
+      );
+      assert.deepStrictEqual(
+        switchedPart && "source" in switchedPart ? switchedPart.source : null,
+        { list: "deals" },
+      );
+
+      // Screen edits keep whole-source replacement when omitting where.
+      const caller = KinSpaces.personCaller([owner], orgId, "kin.spaces.shape");
+      if (isChatError(caller)) return assert.fail("Expected owner caller");
+      const reset = yield* KinSpaces.shape(caller, { orgId, space, rev: switched.rev, restore: 0 });
+      if (!reset.ok) return assert.fail("Expected restore to succeed");
+      const screen = yield* KinSpaces.shape(caller, {
+        orgId,
+        space,
+        rev: reset.rev,
+        ops: [
+          {
+            op: "set",
+            part: "prospects",
+            props: { source: { list: "clients", sort: { field: "title", dir: "asc" } } },
+          },
+        ],
+      });
+      if (!screen.ok) return assert.fail("Expected screen edit to succeed");
+      assert.notInclude(screen.receipt, "kept");
+      const afterScreen = yield* SpaceTools.read(scope, { space, behind: "prospects" });
+      assert.isTrue(afterScreen.behind?.some((row) => row.title === "Invented Cedar Co"));
+    }).pipe(Effect.provide(layer)),
+);

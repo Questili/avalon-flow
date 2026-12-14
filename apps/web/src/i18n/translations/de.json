@@ -4140,7 +4140,7 @@
   "c78f941fb7ddf58d": "Die Person, die Avalon Flow für dein Team verwaltet, hat deinen Zugriff entfernt oder dieses Telefon abgemeldet. Bitte sie um einen neuen Einladungslink. Damit erhältst du wieder Zugriff auf deine Chats und Aufgaben.",
   "a99a18b3c434a921": "Die Person, die Avalon Flow für dein Team verwaltet, hat deinen Zugriff entfernt oder diesen Browser abgemeldet. Bitte sie um einen neuen Einladungslink. Damit erhältst du wieder Zugriff auf deine Chats und Aufgaben.",
   "7b7b7987fa461b91": "Limits sind auf dem Computer von Avalon Flow ausgeschaltet.",
-  "71ee2239a2ea8eb0": "Schalte sie in der Einstellungsdatei dieses Computers ein.",
+  "b679486bad73767b": "Um sie einzuschalten, frag die Person, die den Computer von Avalon Flow eingerichtet hat.",
   "67d60b5a28d6623a": "Neue Liste",
   "bd00c756e373fda6": "Behalte alles im Blick, was einen Namen und ein paar Angaben hat. Die Liste erscheint hier unter Listen, und Agenten können etwas hinzufügen.",
   "bb3fb21e1082762a": "Liste erstellen",
@@ -4417,6 +4417,7 @@
   "401c73a6f27db756": "Der Stand der Deals konnte nicht geladen werden",
   "27b90497293caf28": "„Was wir hören“ konnte nicht geladen werden",
   "feb78818de3e0a2c": "Für diese Auswahl gibt es keine Deals zu zählen. Setze sie zurück, um die von allen zu sehen.",
+  "bd1e86ae1481587b": "Behalte die Menschen, die du gewinnen willst, und die Deals, an denen du arbeitest, im Blick.",
   "c3f3e8be67d68cf9": "Erneut versuchen",
   "3f26df4c4183171b": "Erneuter Versuch …",
   "c2ad0a7fa1f605a6": [
@@ -10725,7 +10726,7 @@
   "6695b76e97426e7a": "Dadurch wird der Thread aus deinem Bereich „Angeheftet“ entfernt.",
   "d87195520fdeccd9": "Thread „dieser Thread“ löschen?",
   "5291116150ebdb1c": ["Dein Zugriff auf ", ["company"], " ist beendet"],
-  "de0b308528c96ecf": "Stattdessen mit einem Token koppeln",
+  "17a88c37a88ca65e": "Stattdessen mit einem Code anmelden",
   "e56184b482c4f5d6": "Füge den Einladungslink deines Teams in das Feld „Host“ ein und lass den Kopplungscode leer.",
   "64f451eb72c76433": "Details & Aktivität",
   "7ce86e97992f0ffe": "Das Logo wurde nicht hochgeladen. Wähle es erneut.",
@@ -25561,5 +25562,24 @@
     "Auf ",
     ["environment"],
     " noch nicht bereit. Bitte die Person, die ihn betreibt, es einzurichten."
+  ],
+  "9ae4000ba3327b70": "Nur Zahlen, die mit dem Team geteilt werden.",
+  "4e915f07f7dc803c": [
+    "Nur Zahlen, die mit dem Team geteilt werden, und Geld, das unter ",
+    ["projects"],
+    " abgelegt ist."
+  ],
+  "1123b8fd42e6a61f": ["Nur Geld, das unter ", ["projects"], " abgelegt ist."],
+  "0eea9719fe9b2c5f": "Nichts mit dir geteilt",
+  "2a148ee9e40bf4c6": "Der Inhaber oder ein Mitinhaber teilt Rechnungen, Zahlungen und Ausgaben mit dem Team. Bisher ist nichts geteilt.",
+  "8df3ec986228741b": [
+    "Der Inhaber oder ein Mitinhaber teilt Zahlen mit dem Team, und Geld, das unter ",
+    ["projects"],
+    " abgelegt ist, erscheint hier. Bisher gibt es keins."
+  ],
+  "fbe236c89d9bafd3": [
+    "Geld, das unter ",
+    ["projects"],
+    " abgelegt ist, erscheint hier. Bisher gibt es keins."
   ]
 }

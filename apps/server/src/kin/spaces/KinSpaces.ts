@@ -1575,6 +1575,7 @@ export const shape = Effect.fn("KinSpaces.shape")(function* (
         ]);
       let next: { body: KinSpaceBody | null; json: string | null; undoTo: number };
       let receipt: string;
+      let keptNote: string | undefined;
       let addedField: KinSpaceCustomField | undefined;
       const fieldNameAt = (rev: number) => "xSpace" + viewHash(`${orgId}:${space}:${rev}`);
       let rebasedFrom: number | undefined;
@@ -1640,6 +1641,7 @@ export const shape = Effect.fn("KinSpaces.shape")(function* (
               : applied.errors,
           );
         if (input.rev !== undefined && input.rev < now.rev) rebasedFrom = input.rev;
+        if (applied.kept?.length) keptNote = applied.kept.join("; ");
         const icon = authoring?.icon ?? now.body.icon;
         let nextBody = icon ? { ...applied.body, icon } : applied.body;
         if (authoring && !nextBody.pages.some((page) => !page.param))
@@ -1683,13 +1685,14 @@ export const shape = Effect.fn("KinSpaces.shape")(function* (
           ),
           undoTo: placing ? now.stored!.undoTo : now.rev,
         };
-        receipt =
+        const baseReceipt =
           input.why ??
           (creating !== undefined
             ? `Created ${nextBody.name} in All spaces`
             : authoring?.blank
               ? "Space rebuilt"
               : describeOps(base, input.ops));
+        receipt = keptNote ? `${baseReceipt} (${keptNote})` : baseReceipt;
       } else if (input.hiddenParts !== undefined) {
         const hide = new Set(input.hiddenParts);
         // An editor's toggles never reach the owner's Money parts: each stays as the team has it.
@@ -1851,7 +1854,7 @@ export const shape = Effect.fn("KinSpaces.shape")(function* (
           : next.json ===
             (now.stored?.body != null ? now.stored.json : yield* encodeBody(now.body));
       // Bringing a starter in that waits for its first record (`starterWaits`) keeps it the
-      // starter, and is a change: it is what makes the space theirs to see.
+      // starter, and is a change: it is what puts the space in their dock.
       const bringsIn =
         unchanged &&
         now.stored === null &&
@@ -1862,7 +1865,7 @@ export const shape = Effect.fn("KinSpaces.shape")(function* (
         return {
           ok: true as const,
           rev: now.rev,
-          receipt: "No change",
+          receipt: keptNote ? `No change (${keptNote})` : "No change",
           ...(rebasedFrom === undefined ? {} : { rebasedFrom }),
         };
       }
@@ -2582,6 +2585,9 @@ export const viewWithMeta = Effect.fn("KinSpaces.viewWithMeta")(function* (
         ? {
             team: {
               rev: now$.teamRev,
+              ...(from === "starter" && now$.effective?.body != null
+                ? { shown: true as const }
+                : {}),
               ...(now$.archived ? { archived: true as const } : {}),
               ...(now$.custom.length
                 ? {
@@ -2887,9 +2893,9 @@ const starterWaits = (
       );
 
 /**
- * The spaces this person has, by the name their definition gives each. The starter Prospects is
- * left out while it would be empty and they never changed it; `all` keeps it, out of the dock,
- * for their agent, whose `dock` change (or any other) brings it in.
+ * The spaces this person has, by the name their definition gives each. The starter Prospects
+ * stays out of the dock while it would be empty and they never changed it, but is listed, so a
+ * new company can find it and add its first prospect or deal.
  */
 const listedSpaces = Effect.fn("KinSpaces.listedSpaces")(function* (
   people: ReadonlyArray<PersonIdentity>,
@@ -2933,7 +2939,6 @@ const listedSpaces = Effect.fn("KinSpaces.listedSpaces")(function* (
     const { space: id, body, effective, custom, archived } = held;
     if (!(yield* spaceOpenTo(person, viewer, held, parts && { parts, reach }))) continue;
     const waiting = yield* starterWaits(people, orgId, id, held.rev);
-    if (waiting && options.all !== true) continue;
     const fieldPages: { list: KinSpaceList; page: string }[] = [];
     if (!options.all && !archived && custom.length) {
       const pending = new Set(custom.filter((field) => !field.retired).map((field) => field.list));

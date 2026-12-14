@@ -30,8 +30,14 @@ kv as owner web wait "Who should the team talk to instead?" >/dev/null ||
 expect_in "$(kv as owner web snapshot)" 'button "Retire agent" [disabled]' "the confirm retires with nobody picked"
 kv as owner web click --name "Choose an agent" >/dev/null || fail "the picker can't be opened"
 kv as owner web click --name "Finance" --role menuitemradio >/dev/null || fail "Finance isn't offered"
-# The pick leaves its menu open over the confirm; its trigger, now named for the pick, closes it.
-kv as owner web click --name "Finance" --role button >/dev/null
+# The pick closes its menu and names the pick on its trigger, so the confirm is in reach.
+for _ in $(seq 1 10); do
+  picked="$(kv as owner web snapshot --full)"
+  [[ "$picked" != *menuitemradio* ]] && break
+  sleep 0.5
+done
+expect_not_in "$picked" "menuitemradio" "the picker stays open after Finance is picked"
+expect_in "$picked" 'button "Finance"' "the picker doesn't show Finance as the pick"
 kv as owner web click --name "Retire agent" --role button >/dev/null ||
   fail "the confirm's Retire agent can't be clicked"
 for _ in $(seq 1 20); do

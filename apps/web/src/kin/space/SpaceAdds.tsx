@@ -268,6 +268,40 @@ export function SpaceWorkSearch(props: {
   return value.tools === null ? null : createPortal(button, value.tools);
 }
 
+const NO_ADDS: ReadonlyArray<Entry> = [];
+const noAdds = () => NO_ADDS;
+const noListen = () => () => {};
+
+/** The header's adds again as buttons, for an empty part that offers the first one. */
+export function SpaceAddsInline() {
+  const adds = useContext(SpaceAddsContext)?.adds;
+  const entries = useSyncExternalStore(
+    adds?.subscribe ?? noListen,
+    adds?.read ?? noAdds,
+    adds?.read ?? noAdds,
+  );
+  if (entries.length === 0) return null;
+  return (
+    <span className="flex flex-wrap justify-center gap-2">
+      {entries.map((entry) => {
+        const Icon = entry.icon ?? PlusIcon;
+        return (
+          <Button
+            key={entry.key}
+            size="sm"
+            variant="outline"
+            disabled={entry.disabled}
+            onClick={entry.run}
+          >
+            <Icon />
+            {entry.label}
+          </Button>
+        );
+      })}
+    </span>
+  );
+}
+
 /** Secondary destinations and exports share the page's order and deduplication, not the Add menu. */
 export function SpaceTools({ value }: { readonly value: SpaceAddsValue }) {
   const gt = useGT();
