@@ -1820,24 +1820,26 @@ it.effect(
         const renamedDraft = yield* propose({ ...actor(ctx), space: "prospects" }, "wake-rename", {
           id: wonId,
           rev: wonDraft.rev + 2,
-          draft: { ...wonFlow, name: "Deal won kickoff v2" },
+          draft: { ...wonFlow, name: 'Ship "v2" \\ kickoff' },
         });
         yield* control(
           { orgId, personId, space: "prospects" },
           { id: wonId, rev: renamedDraft.rev, action: "activate", requestId: "on-won-v2" },
         );
+        const renamed = {
+          name: 'Ship "v2" \\ kickoff',
+          space: "prospects",
+          spaceName: "Prospects",
+          status: "active" as const,
+        };
         assert.deepStrictEqual(
           (yield* KinWork.get([{ _tag: "person", orgId, personId: coOwner }], {
             orgId,
             key: wonKey,
           })).workflow,
-          {
-            name: "Deal won kickoff v2",
-            space: "prospects",
-            spaceName: "Prospects",
-            status: "active",
-          },
+          renamed,
         );
+        assert.deepStrictEqual((yield* LeadWork.get(scope, { key: wonKey })).workflow, renamed);
         yield* control(
           { orgId, personId, space: "prospects" },
           { id: wonId, rev: renamedDraft.rev + 1, action: "pause", requestId: "pause-won-v2" },
