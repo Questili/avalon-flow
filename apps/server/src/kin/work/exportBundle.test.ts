@@ -27,6 +27,7 @@ import * as Yauzl from "yauzl";
 import * as Option from "effect/Option";
 import * as PayloadSigner from "../../auth/PayloadSigner.ts";
 import { KinIdentity, KinIdentityConfig } from "../chat/KinIdentity.ts";
+import * as Scheduled from "../scheduled/KinScheduled.ts";
 import * as MemoryChanges from "../memory/MemoryChanges.ts";
 import * as MemoryConfig from "../memory/MemoryConfig.ts";
 import * as Memory from "../memory/Memory.ts";
@@ -58,7 +59,7 @@ const GONE = "kin-chat-docs-00000000-0000-4000-8000-000000000002-png";
 const UNREADABLE = "kin-chat-docs-00000000-0000-4000-8000-000000000003-png";
 
 const layer = KinImport.layer.pipe(
-  Layer.provideMerge(KinRecords.layer),
+  Layer.provideMerge(Layer.merge(KinRecords.layer, Scheduled.layer)),
   Layer.provideMerge(MemoryChanges.layer),
   Layer.provideMerge(KinIdentity.layer),
   Layer.provideMerge(KinIdentityConfig.layer),
@@ -433,6 +434,86 @@ describe("Download everything", () => {
         for (const [, body] of zip) assert.notInclude(body.toString(), CANARY);
       }).pipe(Effect.provide(layer)),
   );
+  it.effect("exports the viewer’s Space layout and workflow, not a colleague’s private copy", () =>
+    Effect.gen(function* () {
+      yield* org(from, "Invented Studio", owner);
+      const sql = yield* SqlClient.SqlClient;
+      yield* sql`INSERT INTO kin_people (person_id, org_id, handle, display_name, created_at, access)
+        VALUES (${coOwner}, ${from}, 'co', 'Meera', ${at}, 'co_owner')`;
+      for (const [person, name] of [
+        [owner, "Daily desk"],
+        [coOwner, CANARY],
+      ] as const) {
+        const space = person === owner ? "mine-inventedprivate01" : "mine-inventedprivate02";
+        const body = {
+          version: 1,
+          name,
+          pages: [{ id: "home", title: "Daily layout", blocks: [] }],
+        };
+        yield* sql`INSERT INTO kin_space_shapes (org_id, space_id, person_id, rev, body_json, set_by, via, set_at)
+          VALUES (${from}, ${space}, ${person}, 1, ${JSON.stringify(body)}, ${"person:" + person},'rpc',1)`;
+        const flow = {
+          name: name + " workflow",
+          start: { when: "button" },
+          steps: [
+            { action: "requestApproval", with: { question: "Open a task?" } },
+            { action: "createTask", with: { title: "Invented work" } },
+          ],
+        };
+        yield* sql`INSERT INTO kin_space_processes(org_id,process_id,space_id,person_id,agent_id,rev,version,status,event,changed_at)
+          VALUES (${from},${space},${space},${person},'chief',2,1,'active','button',1)`;
+        yield* sql`INSERT INTO kin_process_versions(org_id,process_id,version,body,created_at)
+          VALUES (${from},${space},1,${JSON.stringify(flow)},1)`;
+      }
+      const zip = yield* unzip(
+        Buffer.concat(yield* Stream.runCollect(yield* exportZip(from, owner))),
+      );
+      for (const format of ["jsonl", "txt"]) {
+        const data = zip.get("spaces." + format)!.toString();
+        assert.include(data, "Daily layout");
+        assert.include(data, "Daily desk workflow");
+        assert.include(data, "Open a task?");
+        assert.notInclude(data, CANARY);
+      }
+    }).pipe(Effect.provide(layer)),
+  );
+  it.effect(
+    "includes visible schedules and check-ins, excluding deleted and unsafe instructions",
+    () =>
+      Effect.gen(function* () {
+        yield* org(from, "Invented Studio", owner);
+        const sql = yield* SqlClient.SqlClient;
+        for (const id of ["daily", "weekly", "removed", "unsafe"]) {
+          yield* sql`INSERT INTO scheduled_tasks (task_id, title, prompt, enabled, schedule_json,
+            project_id, workspace_strategy_json, model_selection_json, runtime_mode,
+            interaction_mode, created_by, creation_source, created_at, updated_at,
+            last_run_status, run_count)
+          VALUES (${id}, ${id + " report"}, ${id === "unsafe" ? "ghp_" + "X".repeat(36) : "Send " + id + " summary"}, 1,
+            '{"type":"fixed_time","timeOfDay":"10:00","weekdays":[1]}', 'project', '{}', '{}',
+            'approval-required', 'plan', 'system', 'server', ${at}, ${at}, 'never', 0)`;
+          yield* sql`INSERT INTO kin_schedules (task_id, org_id, schedule_id, agent_id, chat_id,
+            source_event, said_by, audience, content_sha256, inbox_thread_id, created_at,
+            updated_at, check_in, deleted_at)
+          VALUES (${id}, ${from}, ${id}, 'chief', 'desk', ${"event:" + id}, ${owner}, 'owner_only', 'hash', 'inbox', 0, 0,
+            ${id === "daily" ? 1 : 0},${id === "removed" ? 1 : null})`;
+        }
+        const zip = yield* unzip(
+          Buffer.concat(yield* Stream.runCollect(yield* exportZip(from, owner))),
+        );
+        for (const format of ["jsonl", "txt"]) {
+          const data = zip.get("schedules." + format)!.toString();
+          assert.include(data, "Send daily summary");
+          assert.include(data, "Send weekly summary");
+          assert.notInclude(data, "removed");
+          assert.notInclude(data, "unsafe");
+          assert.notInclude(data, "ghp_");
+        }
+        assert.include(
+          zip.get("MISSING.txt")!.toString(),
+          "schedules  an item did not pass the secret check",
+        );
+      }).pipe(Effect.provide(layer)),
+  );
   it.effect("downloads only readable chat history, with the files of those messages", () =>
     Effect.gen(function* () {
       yield* org(from, "Invented Studio", owner);
@@ -776,6 +857,10 @@ ${body}`;
           "chats.jsonl",
           "chats.txt",
           "memory.jsonl",
+          "spaces.jsonl",
+          "spaces.txt",
+          "schedules.jsonl",
+          "schedules.txt",
           "docs/D-1 Brand guide.md",
           `docs/D-1/${ATTACHMENT}.png`,
           `docs/D-1/${UNREADABLE}.png`,
@@ -867,6 +952,11 @@ ${body}`;
         "kin_message_attachments",
         "kin_files",
         "kin_file_copies",
+        "kin_space_shapes",
+        "kin_space_processes",
+        "kin_process_versions",
+        "kin_schedules",
+        "kin_scheduled_memory",
       ]);
 
       // Restore is kin import, into a company that has nothing yet.
