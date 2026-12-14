@@ -75,10 +75,14 @@ function* figuresIn(text: string) {
       const after = block.slice(match.index + match[0].length);
       if (NON_AMOUNT_LABEL.test(before)) continue;
       const prefix = currencyBefore.exec(before)?.[1];
-      // "-INR 500.00": the sign is printed before the currency, outside the figure.
+      // "Avl bal: -INR 500.00": the sign is printed before the currency, outside the figure, and
+      // counts only right after the balance's own label, not after another figure's.
       // "Avl bal - INR 500.00" and "bal-INR 500.00" use the dash as a separator.
+      const lead = before.replace(currencyBefore, "");
       const negative =
-        prefix !== undefined && /(?:^|[\s:(])[-−]$/.test(before.replace(currencyBefore, ""));
+        prefix !== undefined &&
+        /(?:^|[\s:(])[-−]$/.test(lead) &&
+        BALANCE.test(lead.slice(lead.search(/\d\D*$/) + 1));
       const suffix = currencyAfter.exec(after)?.[1];
       if (
         (prefix === undefined && /[\p{L}\d*/#-]$/u.test(before)) ||
@@ -206,13 +210,14 @@ export const verifyBankAlert = (
   if (!endings.has(lastFour) || (endings.size > 1 && endingsIn(at.block)[0] !== lastFour))
     return null;
 
-  const balance = figures.find(
+  const balances = figures.filter(
     ({ printed, negative, block, currencies }) =>
       read.balance !== null &&
       (printed === read.balance || (negative && `-${printed}` === read.balance)) &&
       BALANCE.test(block) &&
       currencies.every((token) => currencyCode(token) === currency),
   );
+  const balance = balances.find(({ negative }) => negative) ?? balances[0];
   const balanceMinor =
     balance === undefined
       ? null

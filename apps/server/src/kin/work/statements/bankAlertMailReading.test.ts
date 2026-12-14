@@ -344,6 +344,23 @@ ${UPI_DEBIT}`),
           { amountMinor: 125_000, currency: "INR", balanceMinor: 50_000 },
         ] as const,
     ),
+    ...(
+      [
+        ["Charges -INR 500.00, Avl bal INR 500.00", 50_000],
+        ["Avl bal INR 500.00, charges -INR 500.00", 50_000],
+        ["Fee INR 500.00, Avl bal -INR 500.00", -50_000],
+      ] as const
+    ).map(
+      ([line, balanceMinor]) =>
+        [
+          `only a minus after the balance's own label signs it (${line})`,
+          mail(
+            `INR 1,250.00 debited from account **4821 on 18-11-26. Reference 632211110001.\n${line}`,
+          ),
+          { ...transaction, currency: "INR", counterparty: null, balance: "500.00" },
+          { amountMinor: 125_000, currency: "INR", balanceMinor },
+        ] as const,
+    ),
     [
       "unproven optional values dropped",
       mail(UPI_DEBIT),
