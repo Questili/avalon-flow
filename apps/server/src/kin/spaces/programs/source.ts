@@ -56,13 +56,13 @@ const referencedFields = (process: Process): ReadonlySet<string> => {
   const fields = new Set<string>();
   const add = (name: string) => {
     fields.add(
-      process.start.when !== "recordButton" && name.startsWith("before.") ? name.slice(7) : name,
+      (process.start.when === "created" || process.start.when === "changed") &&
+        name.startsWith("before.")
+        ? name.slice(7)
+        : name,
     );
   };
-  if (
-    (process.start.when === "created" || process.start.when === "changed") &&
-    process.start.field !== undefined
-  ) {
+  if ("field" in process.start && process.start.field !== undefined) {
     add(process.start.field);
   }
   visitProcess(process, {
@@ -185,6 +185,14 @@ const checkedSource = Effect.fn("SpaceProcesses.checkedSource")(function* (
     }
   }
 
+  const { start } = process;
+  if (
+    start.when === "date" &&
+    start.field !== "due" &&
+    !(start.field === "date" && source.plan?.hasDate) &&
+    source.fieldKinds.get(start.field) !== "date"
+  )
+    return yield* invalid("Choose the due date or a shared date field on this list.");
   return source;
 });
 
@@ -289,7 +297,7 @@ export const eventInputs = Effect.fn("KinPrograms.eventInputs")(function* (
   refresh: boolean | "press",
 ) {
   const start = process.start;
-  if (start.when !== "created" && start.when !== "changed" && start.when !== "recordButton") {
+  if (!("list" in start)) {
     return yield* invalid("This workflow does not start from a record event.");
   }
   if (!Number.isSafeInteger(seq) || seq <= 0) {
@@ -327,10 +335,10 @@ export const eventInputs = Effect.fn("KinPrograms.eventInputs")(function* (
   if (start.when === "created" && change.kind !== "created") return null;
   if (start.when === "changed" && change.kind !== "updated") return null;
 
-  // A press pins the current revision. Its last edit supplies neither a trigger nor prior values.
+  // A button or calendar start pins the current revision. Its last edit supplies neither a trigger nor prior values.
   const eventRawChanges = collectChangeMap(
     source,
-    start.when === "recordButton" ? [] : parseChanges(change.fieldsJson),
+    start.when === "recordButton" || start.when === "date" ? [] : parseChanges(change.fieldsJson),
   );
   if (source.list === "deals") {
     // The trigger also queues ordinary edits. Only a person's committed win merits a receipt.
@@ -584,7 +592,7 @@ export const eventInputs = Effect.fn("KinPrograms.eventInputs")(function* (
     if (field === "client" && client !== undefined && value !== client) return null;
     setProp(out, field, value);
 
-    if (start.when === "recordButton") continue;
+    if (start.when === "recordButton" || start.when === "date") continue;
     let beforeValue: Value;
     if (start.when === "created") {
       beforeValue = null;

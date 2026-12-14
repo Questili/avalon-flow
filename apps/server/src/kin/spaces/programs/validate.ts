@@ -667,15 +667,34 @@ function parseStart(ctx: Context, input: unknown): Start {
       return { when: "every", minutes: parseMinutes(obj.minutes, "Start interval") };
     }
 
-    if (obj.when === "recordButton") {
-      checkAllowedKeys(obj, ["when", "list"], "start");
+    if (obj.when === "recordButton" || obj.when === "date") {
+      checkAllowedKeys(
+        obj,
+        obj.when === "date" ? ["when", "list", "field", "days"] : ["when", "list"],
+        "start",
+      );
       const list = obj.list;
       if (
         typeof list !== "string" ||
         (list !== "work" && list !== "projects" && !isCustomList(list))
       )
-        fail("Choose shared tasks, projects or a team list for the button.");
+        fail(
+          obj.when === "date"
+            ? "Choose shared tasks, projects or a team list for the date."
+            : "Choose shared tasks, projects or a team list for the button.",
+        );
       chargeChars(ctx, list.length);
+      if (obj.when === "date") {
+        const { days } = obj;
+        if (typeof days !== "number" || !Number.isInteger(days) || Math.abs(days) > 365)
+          fail("Choose a whole number of days from -365 to 365.");
+        return {
+          when: "date",
+          list,
+          field: parseName(ctx, obj.field, FIELD_NAME_RE, "Start field", "field name"),
+          days,
+        };
+      }
       return { when: "recordButton", list };
     }
 
@@ -684,7 +703,7 @@ function parseStart(ctx: Context, input: unknown): Start {
       return { when: "button" };
     }
 
-    fail("Start must specify when as created, changed, every, button or recordButton.");
+    fail("Start must specify when as created, changed, every, button, recordButton or date.");
   });
 }
 
