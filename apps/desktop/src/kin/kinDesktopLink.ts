@@ -155,7 +155,12 @@ export function kinShellSessionProbe(input: {
   if (response === null || response.redirected || response.status < 200 || response.status > 299) {
     return "unreachable";
   }
-  if (!URL.canParse(response.url) || new URL(response.url).origin !== input.origin) {
+  // Electron's session.fetch never sets Response.url; its `redirect: "error"` keeps the answer on
+  // the asked origin. An address that is given must still be the team's own.
+  if (
+    response.url !== "" &&
+    (!URL.canParse(response.url) || new URL(response.url).origin !== input.origin)
+  ) {
     return "unreachable";
   }
   const body = response.body;
