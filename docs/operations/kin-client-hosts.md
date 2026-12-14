@@ -88,7 +88,7 @@ It prints a link and a QR code, its expiry, and notes. The link holds the server
 
 ### The owner signs in to an AI account
 
-In the app: **Settings → Providers**, then sign in. For Claude, the host runs Claude's own `claude auth login` and the owner pastes the one-time code from claude.ai into the app; no terminal is needed. <!-- Depends on the provider sign-in check under way on 15 Dec 2026; correct this sentence if it finds otherwise. -->
+In the app: **Settings → Providers**, then sign in. For Claude, the host runs Claude's own `claude auth login` and the owner pastes the whole one-time code from claude.ai into the app, including the part after `#`; no terminal is needed. Codex signs in the same way once the owner has turned on agents on other providers, which today is a setting on the web only.
 
 **You should see** `OK account: signed in` from `health.sh`.
 
@@ -137,7 +137,8 @@ One line per host: `name reachable commit=<sha> behind=<n> migrations=<t3>/K<kin
 | ----------------------------------- | ----------------------------------------------------------------------------- |
 | `unreachable FAIL: timed out`       | No answer within 40 seconds (`--timeout 60` for more).                        |
 | `unreachable FAIL: SSH failed`      | Check SSH, the host key and that the host is up.                              |
-| `FAIL: check the nightly backup`    | Backups are not set up, or none succeeded in 36 hours. Run `health.sh` there. |
+| `FAIL: nightly backups are off`     | `backup.env` is missing. Set backups up as on day one.                        |
+| `FAIL: check the nightly backup`    | No backup succeeded in 36 hours. Run `health.sh` there.                       |
 | `FAIL: AI sign-in needed`           | The owner signs in again under Settings → Providers.                          |
 | `FAIL: service is not stable`, etc. | Run `health.sh` on the host; its line for that check says what to do.         |
 
