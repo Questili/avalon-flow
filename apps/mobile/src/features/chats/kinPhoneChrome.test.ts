@@ -37,6 +37,15 @@ function enclosingObject(text: string, index: number) {
 }
 
 describe("Kin phone chrome", () => {
+  it("keys the Tasks tab and its fallback by both host and company", () => {
+    // A ready host can replace another without a loading screen. Both can have a W-1.
+    for (const file of ["KinWorkScreen.tsx", "KinSpaceWorkHome.tsx"]) {
+      const screen = sources.find(({ name }) => name === file)?.text ?? "";
+      const mount = screen.match(/<(?:KinWorkPlace|KinTasksList)\s[^>]+>/)?.[0];
+      expect(mount, file).toMatch(/\bkey=\{[^}]*\benvironmentId\b[^}]*\borgId\b/);
+    }
+  });
+
   it("keeps every list's add button out of Android's overflow menu", () => {
     const folded = sources.flatMap(({ name, text }) =>
       [...text.matchAll(/icon: "plus"/g)]

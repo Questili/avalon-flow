@@ -746,11 +746,16 @@ export const amountOf = (row: RecordRow) =>
     ? undefined
     : { minor: row.amountMinor, currency: row.currency };
 
+// Only a clock moved through a daylight gap needs a reminder of its original time.
+const RepeatClock = Schema.Struct({ hour: Schema.Int, minute: Schema.Int, second: Schema.Int });
+
 /** A repeat rule as stored, with the day of the month each date keeps. */
 export const StoredRepeat = Schema.Struct({
   rule: KinRepeatRule,
   dueDay: Schema.optional(Schema.Int),
   dateDay: Schema.optional(Schema.Int),
+  dueClock: Schema.optional(RepeatClock),
+  dateClock: Schema.optional(RepeatClock),
 });
 export type StoredRepeat = typeof StoredRepeat.Type;
 const RepeatJson = Schema.fromJsonString(StoredRepeat);

@@ -1084,6 +1084,7 @@ export const outlook = Effect.fn("KinMoneyAnswers.outlook")(function* (
     const repeat = repeatOf(head.repeatJson);
     if (repeat === undefined) continue;
     const start = {
+      repeat,
       dueAt: head.dueAt,
       dueAllDay: head.dueAllDay === 1,
       dateAt: head.dateAt,
@@ -1096,7 +1097,7 @@ export const outlook = Effect.fn("KinMoneyAnswers.outlook")(function* (
       skipped === 0 ? start : { ...start, ...nextDates(repeat, start, zone, skipped) };
     let ended = false;
     for (let step = 0; step < REPEATS_PER_ENTRY; step += 1) {
-      const next = nextDates(repeat, current, zone);
+      const next = nextDates(current.repeat, current, zone);
       const at = next.dueAt ?? next.dateAt;
       if (at === null || at > last) {
         ended = true;

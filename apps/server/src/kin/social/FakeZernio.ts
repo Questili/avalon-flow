@@ -25,6 +25,8 @@ export type FakeSocialPost = {
   readonly scheduledFor: string;
   readonly mediaUrl: string | null;
   readonly idempotencyKey: string | null;
+  readonly externalId?: string | undefined;
+  readonly metadata?: { readonly kinPost?: string } | undefined;
   status: "scheduled" | "publishing" | "published" | "failed" | "cancelled";
   url: string | null;
   error: string | null;
@@ -192,6 +194,8 @@ export const makeFakeZernio = (
 
   const postBody = (post: FakeSocialPost) => ({
     _id: post.id,
+    externalId: post.externalId,
+    metadata: post.metadata,
     content: post.content,
     status: post.status,
     scheduledFor: post.scheduledFor,
@@ -405,6 +409,26 @@ export const makeFakeZernio = (
         }),
       );
     }
+    if (method === "GET" && path === "/posts") {
+      const profileId = url.searchParams.get("profileId") ?? "";
+      const accountId = url.searchParams.get("accountId");
+      const externalId = url.searchParams.get("externalId");
+      if (!reaches(profileId))
+        return finish(refuse(403, "Profile not accessible", "permission_error"));
+      const posts = state.posts.filter(
+        (post) =>
+          post.profileId === profileId &&
+          post.accountId === accountId &&
+          (externalId === null || post.externalId === externalId),
+      );
+      const limit = Number(url.searchParams.get("limit"));
+      return finish(
+        json({
+          posts: posts.slice(0, limit).map(postBody),
+          pagination: { nextCursor: posts.length > limit ? "more" : null },
+        }),
+      );
+    }
     if (method === "POST" && path === "/posts") {
       const idem = request.headers.get("idempotency-key");
       const repeat =
@@ -413,6 +437,8 @@ export const makeFakeZernio = (
       const body = (await request.json()) as {
         content?: string;
         scheduledFor?: string;
+        metadata?: { kinPost?: string };
+        externalId?: string;
         platforms?: ReadonlyArray<{ platform: string; accountId: string }>;
         mediaItems?: ReadonlyArray<{ url: string }>;
       };
@@ -433,6 +459,8 @@ export const makeFakeZernio = (
         scheduledFor: body.scheduledFor ?? new Date(now()).toISOString(),
         mediaUrl: body.mediaItems?.[0]?.url ?? null,
         idempotencyKey: idem,
+        metadata: body.metadata,
+        externalId: body.externalId,
         status: "scheduled",
         url: null,
         error: null,

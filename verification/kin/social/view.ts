@@ -16,13 +16,15 @@ export const rules: Record<string, string> = {
   NeverOtherGroup: "A post goes only to an account in its own group: ours, or that one client's.",
   RemovedNeverScheduled: "A post you removed from the card is never scheduled.",
   AtMostOneEntry: "Restarts and lost answers never put one post at the service twice.",
+  UndoStillUnknown: "An unconfirmed Undo stays unknown until the service answers.",
   CancelledIsTrue: "When the card says Cancelled, nothing at the service can still go out.",
   LateIsTrue:
     "When the card says a late post wasn't sent, the service really holds nothing for it.",
   AccountFailIsTrue:
     "When the card says a post wasn't sent because its account left the group, the service really holds nothing for it.",
   PostedIsTrue: "The card says Posted only for a post the service posted.",
-  RetryNeverLate: "Retry on a post whose time passed sends it now; it never fails as late again.",
+  RetryNeverLate:
+    "Retry checks a previous attempt or sends a missed post now; it never fails as late again.",
   ConfirmedSettles:
     "After Confirm, every post leaves Scheduling: it ends scheduled, failed with a reason, or cancelled, whatever restarts.",
   UndoCancels:
@@ -53,7 +55,12 @@ export const variants = [
   {
     name: "new-key-per-attempt",
     breaks: "AtMostOneEntry",
-    what: "each attempt carries a new idempotency key",
+    what: "a lost reply triggers another create with a new key instead of a lookup",
+  },
+  {
+    name: "assume-scheduled",
+    breaks: "UndoStillUnknown",
+    what: "a failed Undo reports Scheduled instead of an unknown outcome",
   },
   {
     name: "no-rederive",
@@ -106,19 +113,26 @@ export const state = (vars: Vars) => {
   if (held.length > 1) return "At the service twice";
   const service = held[0];
   const why = String(of(vars, "reason", 1));
+  if (
+    st === "scheduling" &&
+    of(vars, "attempted", 1) &&
+    !of(vars, "sid", 1) &&
+    of(vars, "pc", 1) === "idle"
+  )
+    return "Unknown: checking the original post";
   const says =
     st === "failed"
       ? why === "late-unsent"
         ? "Failed: Avalon Flow was off at its time, nothing sent"
         : why === "late-unknown"
-          ? "Failed: Avalon Flow was off at its time, may have gone"
+          ? "Unknown: Avalon Flow was off at its time, may have gone"
           : why === "account"
             ? "Failed: the account isn't in this group now, nothing sent"
             : why === "account-unknown"
-              ? "Failed: the account isn't in this group now, may have gone"
+              ? "Unknown: the account isn't in this group now, may have gone"
               : "Failed, with Retry"
-      : st === "scheduled" && why === "undo-late"
-        ? "Undo too late: it went out"
+      : st === "undoing" && why === "undo-unknown"
+        ? "Unknown: Undo not confirmed"
         : (card[st] ?? st);
   return service === undefined || ["none", "draft", "proposed", "removed"].includes(st)
     ? says
@@ -142,7 +156,9 @@ export const step = (action: string, from: Vars, to: Vars) => {
     case "KinHandsOver":
       return moved("st") && of(to, "st", 1) === "failed"
         ? "Avalon Flow checks before handing over, and refuses"
-        : "Avalon Flow hands the post to the service";
+        : of(from, "attempted", 1) && !of(from, "sid", 1)
+          ? "Avalon Flow looks up the original post"
+          : "Avalon Flow hands the post to the service";
     case "KinSaves":
       return "Avalon Flow saves the service's answer";
     case "AnswerLost":
@@ -152,7 +168,7 @@ export const step = (action: string, from: Vars, to: Vars) => {
     case "OwnerUndoes":
       return "You tap Undo";
     case "KinCancels":
-      return "Avalon Flow cancels it at the service";
+      return "Avalon Flow checks the post and cancels it if still possible";
     case "CancelLost":
       return "The service can't be reached to cancel";
     case "KinReads":

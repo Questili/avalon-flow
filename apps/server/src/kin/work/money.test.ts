@@ -2248,6 +2248,123 @@ describe("who asked", () => {
 });
 
 describe("repeating entries", () => {
+  it.effect("advances timed tasks by local calendar dates without moving their wall time", () =>
+    Effect.gen(function* () {
+      yield* seed;
+      const records = yield* KinRecords.KinRecords;
+      const sql = yield* SqlClient.SqlClient;
+      yield* sql`UPDATE kin_trigger_settings SET time_zone = 'America/New_York' WHERE org_id = ${orgId}`;
+      const cases = [
+        [{ every: "days", days: 1 }, "2026-01-15T14:00:10.125Z", ["2026-01-16T14:00:10.125Z"]],
+        [{ every: "days", days: 7 }, "2026-03-04T14:00Z", ["2026-03-11T13:00Z"]],
+        [{ every: "month" }, "2026-01-15T14:00Z", ["2026-02-15T14:00Z"]],
+        [{ every: "month" }, "2028-01-31T14:00Z", ["2028-02-29T14:00Z", "2028-03-31T13:00Z"]],
+        [{ every: "quarter" }, "2026-01-15T14:00Z", ["2026-04-15T13:00Z"]],
+        [{ every: "year" }, "2024-02-29T14:00Z", ["2025-02-28T14:00Z"]],
+        // 02:30 doesn't exist on March 8. Only that occurrence moves to 03:30.
+        [
+          { every: "days", days: 1 },
+          "2026-03-07T07:30Z",
+          ["2026-03-08T07:30Z", "2026-03-09T06:30Z"],
+        ],
+        // At the autumn overlap, keep the first 01:30 and advance to the next local day.
+        [
+          { every: "days", days: 1 },
+          "2026-10-31T05:30Z",
+          ["2026-11-01T05:30Z", "2026-11-02T06:30Z"],
+        ],
+      ] as const;
+      for (const [index, [repeat, first, expected]] of cases.entries()) {
+        const title = `Invented recurring check ${index}`;
+        let { row } = yield* records.create(orgId, system, {
+          title,
+          owner: { _tag: "person", personId: ownerId },
+          originKey: title,
+          dueAt: Date.parse(first),
+          dueAllDay: false,
+          repeat,
+        });
+        for (const instant of expected) {
+          yield* records.update(orgId, system, row.key, { state: "done" });
+          const successors = (yield* records.query(orgId, { text: title })).rows.filter(
+            (one) => one.state === "open",
+          );
+          assert.lengthOf(successors, 1);
+          row = successors[0]!;
+          assert.strictEqual(row.dueAt, Date.parse(instant), first);
+        }
+      }
+    }).pipe(Effect.provide(layer)),
+  );
+
+  it.effect("keeps only the untouched clock when a date is edited during a spring gap", () =>
+    Effect.gen(function* () {
+      yield* seed;
+      const sql = yield* SqlClient.SqlClient;
+      yield* sql`UPDATE kin_trigger_settings SET time_zone = 'America/New_York' WHERE org_id = ${orgId}`;
+      const records = yield* KinRecords.KinRecords;
+      const repeat = { every: "days", days: 1 } as const;
+      const title = "Invented repeating meeting";
+      const { row } = yield* records.create(orgId, system, {
+        title,
+        owner: { _tag: "person", personId: ownerId },
+        originKey: "repeating-meeting",
+        dueAt: Date.parse("2026-03-07T07:30Z"),
+        dateAt: Date.parse("2026-03-07T07:15Z"),
+        repeat,
+      });
+      const next = (key: string) =>
+        Effect.gen(function* () {
+          yield* records.update(orgId, system, key, { state: "done" });
+          const open = (yield* records.query(orgId, { text: title })).rows.filter(
+            (one) => one.state === "open",
+          );
+          assert.lengthOf(open, 1);
+          return open[0]!;
+        });
+      const sunday = yield* next(row.key);
+      yield* records.update(orgId, system, sunday.key, {
+        dueAt: Date.parse("2026-03-08T12:00Z"),
+        repeat,
+      });
+      const monday = yield* next(sunday.key);
+      assert.strictEqual(monday.dueAt, Date.parse("2026-03-09T12:00Z"));
+      assert.strictEqual(monday.dateAt, Date.parse("2026-03-09T06:15Z"));
+    }).pipe(Effect.provide(layer)),
+  );
+
+  it.effect(
+    "forecasts timed charges across a spring gap once each, returning to the original hour",
+    () =>
+      Effect.gen(function* () {
+        yield* seed;
+        yield* defined(1, { template: "expenses" });
+        const records = yield* KinRecords.KinRecords;
+        const sql = yield* SqlClient.SqlClient;
+        yield* sql`UPDATE kin_trigger_settings SET time_zone = 'America/New_York' WHERE org_id = ${orgId}`;
+        yield* records.create(orgId, system, {
+          list: "expenses",
+          title: "Invented daily hosting",
+          originKey: "timed-charge",
+          owner: { _tag: "person", personId: ownerId },
+          amount: { minor: 1000, currency: "INR" },
+          dateAt: Date.parse("2024-01-01T07:30Z"),
+          dateAllDay: false,
+          repeat: { every: "days", days: 1 },
+        });
+        const view = yield* outlook(orgId, Date.parse("2026-03-07T05:00Z"), 2);
+        assert.deepStrictEqual(
+          view.dueOut.map((one) => one.at),
+          [
+            Date.parse("2026-03-07T07:30Z"),
+            Date.parse("2026-03-08T07:30Z"),
+            Date.parse("2026-03-09T06:30Z"),
+          ],
+        );
+        assert.deepStrictEqual(view.incomplete, []);
+      }).pipe(Effect.provide(layer)),
+  );
+
   it.effect("spawn exactly one successor however often the close is retried", () =>
     Effect.gen(function* () {
       yield* seed;
