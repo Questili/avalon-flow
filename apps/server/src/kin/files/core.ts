@@ -69,7 +69,12 @@ import {
   storedNameKey,
   suffixed,
 } from "./names.ts";
-import { isReadableFileMime, readAllText, readContents } from "./readContents.ts";
+import {
+  isReadableFileMime,
+  readAllText,
+  readContents,
+  type makeDocumentReader,
+} from "./readContents.ts";
 import { blobCopyId, docStored, isBlobCopy, type Stored } from "./stored.ts";
 import * as V from "./visibility.ts";
 import {
@@ -226,6 +231,7 @@ export function build(
   blobs: BlobStore["Service"],
   lock: Semaphore.Semaphore,
   started: { readonly wall: number; readonly monotonic: bigint } | undefined,
+  extract: Effect.Success<typeof makeDocumentReader>,
 ) {
   const signals = settledSignals<KinOrgId>("250 millis");
   // Moves `kin.files.subscribe` once the change commits, never for a rollback.
@@ -1615,7 +1621,11 @@ export function build(
     const stored = sha === null ? undefined : yield* storedOf(orgId, row);
     if (sha === null || stored === undefined)
       return yield* invalid("Avalon Flow doesn't have readable bytes for that file.");
-    const body = yield* readContents({ ...stored, mimeType: row.mimeType }, offset);
+    const body = yield* readContents(
+      { ...stored, name: row.name, mimeType: row.mimeType },
+      offset,
+      extract,
+    );
     const reach = reachOf(chain);
     return {
       id: row.fileId,
