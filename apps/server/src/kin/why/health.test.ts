@@ -33,6 +33,19 @@ it.effect(
       yield* sql`INSERT INTO kin_troubles (trouble_id, org_id, cause, opened_at, detail)
       VALUES ('space-one', ${orgId}, 'space', ${now - 1000}, 'Private invented trouble details'),
       ('elsewhere', 'other', 'space', ${now}, 'Not our trouble')`;
+      yield* sql`INSERT INTO kin_connections (org_id, connection_id, preset, label, kind, url_host, auth,
+        reach, state, created_at, updated_at, person_id)
+      VALUES (${orgId}, 'mail', 'google', 'Mail', 'builtin', 'gmail.googleapis.com', 'oauth', 'closed', 'active', 1, 1, NULL)`;
+      yield* sql`INSERT INTO kin_agents (org_id, agent_id, display_name, role, owner_person_id, created_at)
+      VALUES (${orgId}, 'finance', 'Finance', 'lead', 'cam', '2026-11-07T00:00:00.000Z')`;
+      yield* sql`INSERT INTO kin_chats (org_id, chat_id, kind, direct_key, last_seq, created_at)
+      VALUES (${orgId}, 'cam-finance', 'direct', 'cam:finance', 0, '2026-11-07T00:00:00.000Z')`;
+      yield* sql`INSERT INTO kin_mail_rules (org_id, rule_id, connection_id, match_json, what, agent_id,
+        chat_id, said_by, source_event, content_sha256, state, monthly_cap, month, fired, created_at, updated_at)
+      VALUES (${orgId}, 'rule_active', 'mail', '{"from":[],"subjectHas":[],"withFile":null,"classes":["client"]}',
+        'File it.', 'finance', 'cam-finance', 'cam', 'tap-1', 'hash-1', 'on', 30, '2026-11', 2, 1, 1),
+      (${orgId}, 'rule_retired', 'mail', '{"from":[],"subjectHas":[],"withFile":null,"classes":["known_biller"]}',
+        'File bills.', 'finance', 'cam-finance', 'cam', 'tap-2', 'hash-2', 'on', 30, '2026-11', 0, 1, 1)`;
       const probe = whyHealthState(sql);
       probe.memory = new Set([orgId]);
       probe.guard = "unavailable";
@@ -51,6 +64,10 @@ it.effect(
       assert.include(
         entries.find((one) => one.kind === "host_trouble"),
         { code: "space", id: KinWhyId.make("space-one") },
+      );
+      assert.deepStrictEqual(
+        entries.filter((one) => one.kind === "mail_rule_allowance").map((one) => one.id),
+        [KinWhyId.make("rule_active")],
       );
       assert.include(
         entries.find((one) => one.kind === "migration"),
