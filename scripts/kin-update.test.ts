@@ -47,6 +47,7 @@ LITESTREAM_ENABLED=0
 LITESTREAM_STOP_FAIL=0
 LITESTREAM_STAYS_STATE=""
 systemctl() {
+  case "$*" in "is-enabled --quiet certbot.timer"|"is-active --quiet certbot.timer") return 0 ;; esac
   echo "systemctl $*" >>"$HOME/calls"
   case "$*" in
     *"-P ActiveState kin-litestream"*) echo "$LITESTREAM_STATE" ;;
@@ -104,6 +105,151 @@ function onFakeHost(program: string) {
 
 const deploy = `(set -euo pipefail; deploy "$(printf 'b%.0s' {1..40})" "$NEW" "$OLD" 24.13.1); echo "status $?"`;
 
+const publicHost = String.raw`
+source "$(dirname "$SCRIPT")/public-address.sh" || exit 1
+SITE="$HOME/sites/kin"
+LIVE="$HOME/live"
+WEBROOT="$HOME/webroot"
+NEW=none
+mkdir -p "$HOME/sites"
+id() { echo 0; }
+as_kin() { "$@"; }
+getent() { echo "192.0.2.1 STREAM h01.example.org"; }
+ip() { echo "2: eth0 inet 192.0.2.1/24 scope global"; }
+ss() { echo "LISTEN 0 511 127.0.0.1:3773 0.0.0.0:*"; }
+dpkg-query() { echo 'install ok installed'; }
+apt-get() { exit 90; }
+nginx() { echo nginx >>"$HOME/calls"; }
+certbot() {
+  echo "certbot $*" >>"$HOME/calls"
+  cat "$SITE" >"$HOME/challenge"
+  mkdir -p "$LIVE/h01.example.org-staging"
+  echo certificate >"$LIVE/h01.example.org-staging/fullchain.pem"
+}
+curl() {
+  case "$*" in
+    *oauth-authorization-server*)
+      [[ "$*" = *"X-Forwarded-For: 127.0.0.1"* && "$*" = *"X-Forwarded-Proto: http"* ]] || return 1
+      echo '{"issuer":"https://h01.example.org"}' ;;
+    *t3/environment*) echo '{"environmentId":"fake"}' ;;
+    *) echo "308 https://h01.example.org/" ;;
+  esac
+}
+publish() { (public_main h01.example.org --staging --email ops@example.org); echo "status $?"; }
+`;
+
+describe("kin public-address.sh", () => {
+  it("serves only the challenge before TLS and proxies every path with the same trust boundary", () => {
+    const { out, said } = onFakeHost(`${publicHost}
+publish
+cat "$HOME/calls"
+cat "$HOME/challenge"
+echo ---site
+cat "$SITE"`);
+    expect(out, said).toContain("status 0");
+    expect(out.filter((line) => line.startsWith("OK "))).toHaveLength(4);
+    const [bootstrap, site] = out.join("\n").split("---site");
+    expect(bootstrap).toMatch(/certbot certonly .*--webroot .*--staging/);
+    expect(bootstrap).toContain("--email ops@example.org");
+    expect(bootstrap).toContain("--deploy-hook systemctl reload nginx");
+    expect(bootstrap).not.toMatch(/listen .*443|proxy_pass/);
+    for (const config of [bootstrap, site]) {
+      expect(config).toContain("listen 80 default_server;");
+      expect(config).toContain("location ^~ /.well-known/acme-challenge/");
+      expect(config).toContain("return 308 https://h01.example.org$request_uri;");
+      expect(config).toContain("access_log off;");
+      expect(config).toContain("error_log /dev/null emerg;");
+    }
+    expect(site?.match(/access_log off;/g)).toHaveLength(2);
+    expect(site?.match(/error_log \/dev\/null emerg;/g)).toHaveLength(2);
+    expect(site).not.toMatch(/proxy_add_x_forwarded_for|\$http_x_forwarded|\$host\b/);
+    for (const directive of [
+      "listen 443 ssl default_server;",
+      "ssl_protocols TLSv1.2 TLSv1.3;",
+      'add_header Strict-Transport-Security "max-age=31536000" always;',
+      "h01.example.org-staging/fullchain.pem;",
+      "h01.example.org-staging/privkey.pem;",
+      "location / {",
+      "proxy_pass http://127.0.0.1:3773;",
+      "proxy_http_version 1.1;",
+      "map $http_upgrade $kin_connection",
+      "default upgrade;",
+      "proxy_set_header Upgrade $http_upgrade;",
+      "proxy_set_header Connection $kin_connection;",
+      "proxy_set_header X-Forwarded-For $remote_addr;",
+      "proxy_set_header X-Forwarded-Proto https;",
+      "proxy_set_header X-Forwarded-Host h01.example.org;",
+      "proxy_set_header Host h01.example.org;",
+      "client_max_body_size 55m;",
+      "proxy_read_timeout 300s;",
+      "proxy_send_timeout 300s;",
+      "send_timeout 300s;",
+      "proxy_buffering off;",
+      "proxy_request_buffering off;",
+      "limit_req_status 429;",
+      "limit_conn_status 429;",
+      "limit_conn kin_conn 512;",
+      "limit_conn_zone $binary_remote_addr zone=kin_conn:10m;",
+      "map $uri $kin_sensitive",
+      "limit_req_zone $kin_sensitive zone=kin_strict:10m rate=20r/s;",
+      "limit_req_zone $binary_remote_addr zone=kin_general:10m rate=300r/s;",
+      "limit_req zone=kin_strict burst=360 nodelay;",
+      "limit_req zone=kin_general burst=1800 nodelay;",
+      "oauth/|api/auth/|kin/invites/|api/kin/invites/|kin/github/hook|api/hooks/) $binary_remote_addr;",
+    ])
+      expect(site).toContain(directive);
+  });
+
+  it("edits only the public URL as kin and does not rewrite, reissue or restart on a second run", () => {
+    const { out, said } = onFakeHost(`${publicHost}
+printf '%s\\n' '# retained' 'T3CODE_PORT="4812"' 'KIN_PUBLIC_URL=old' 'OTHER=$(exit 7)' ' KIN_PUBLIC_URL=again' >"$SERVICE_ENV"
+chmod 640 "$SERVICE_ENV"
+ss() { echo "LISTEN 0 511 127.0.0.1:4812 0.0.0.0:*"; }
+snapshot() { python3 -c 'import os,sys;print([(s.st_ino,s.st_mtime_ns,s.st_uid,oct(s.st_mode & 511)) for s in map(os.stat,sys.argv[1:])])' "$SERVICE_ENV" "$SITE"; }
+publish
+snapshot >"$HOME/before"
+cp "$HOME/calls" "$HOME/first"
+publish
+snapshot >"$HOME/after"
+cmp "$HOME/before" "$HOME/after" && cmp "$HOME/first" "$HOME/calls" && echo unchanged
+cat "$HOME/before" "$HOME/calls" "$SERVICE_ENV" "$SITE"`);
+    expect(out, said).toContain("unchanged");
+    expect(out.filter((line) => line === "status 0")).toHaveLength(2);
+    expect(out.join("\n")).toContain("'0o640'");
+    expect(out).toContain("systemctl --user restart kin-server");
+    expect(out.filter((line) => line.includes("KIN_PUBLIC_URL"))).toEqual([
+      "KIN_PUBLIC_URL=https://h01.example.org",
+    ]);
+    expect(out).toEqual(
+      expect.arrayContaining(["# retained", 'T3CODE_PORT="4812"', "OTHER=$(exit 7)"]),
+    );
+    expect(out.join("\n")).toContain("proxy_pass http://127.0.0.1:4812;");
+  });
+
+  it("refuses unsafe hosts before any change", () => {
+    for (const [setup, reason] of [
+      ["id() { echo 1000; }", "root"],
+      ["(public_main 'a.example;bad'); echo \"status $?\"; exit", "DNS"],
+      ["(public_main '192.0.2.1'); echo \"status $?\"; exit", "DNS"],
+      ["getent() { return 2; }", "no address"],
+      ["curl() { echo '{}'; }", "No Avalon Flow server"],
+      ['getent() { echo "192.0.2.2 STREAM"; }', "192.0.2.2"],
+      ['echo T3CODE_LAN=false >"$SERVICE_ENV"', "T3CODE_LAN"],
+      ['echo \' T3CODE_HOST="0.0.0.0"\' >"$SERVICE_ENV"', "T3CODE_HOST"],
+      ['echo T3CODE_PORT=65536 >"$SERVICE_ENV"', "T3CODE_PORT"],
+      ['ss() { echo "LISTEN 0 511 0.0.0.0:3773 0.0.0.0:*"; }', "loopback"],
+      ['ss() { echo "LISTEN 0 511 [::]:3773 [::]:*"; }', "loopback"],
+    ] as const) {
+      const { out, said } = onFakeHost(`${publicHost}
+trap 'if [ -e "$HOME/calls" ] || [ -e "$SITE" ]; then echo changed; fi' EXIT
+${setup}
+publish`);
+      expect(out, said).toEqual(["status 1"]);
+      expect(said).toContain(reason);
+    }
+  });
+});
+
 describe("kin update.sh", () => {
   it("signals a sandbox upgrade only after the switch succeeds", () => {
     for (const [version, answers, status, current] of [
@@ -148,7 +294,16 @@ timeout() {
   echo '{"loggedIn":false,"name":"not-for-output"}'
 }
 (health_main --json); echo "status $?"
-signed=1
+echo 'KIN_PUBLIC_URL="https://h01.example.org"' >>"$SERVICE_ENV"
+curl() { case "$*" in *https://h01.example.org/.well-known/t3/environment*) echo certificate; return "$offline" ;; *) [ "$SERVER_ANSWERS" = 1 ] ;; esac; }
+openssl() { read -r cert; [ "$cert" = certificate ] && [ "$*" = 'x509 -noout -checkend 1209600' ] && return "$expires"; return 1; }
+offline=0; expires=0
+(health_main --json); echo "status $?"
+expires=1
+(health_main --json); echo "status $?"
+offline=1; expires=0
+(health_main --json); echo "status $?"
+signed=1; offline=0
 (health_main --json); echo "status $?"
 SERVER_STATE=failed; SERVER_ANSWERS=0; available=1
 echo '{"ok":false,"lastGoodAt":1799800000000,"error":"not-for-output"}' >"$BACKUP_STATUS"
@@ -160,8 +315,15 @@ printf 'KIN_BUILD_COMMIT=${"b".repeat(40)}\\0' >"$PROC_DIR/123/environ"
     expect(said + out.join(" ")).not.toContain("not-for-output");
     expect(out[1], said).toBe("status 0");
     expect(out[0]).toContain(sha);
-    expect(out[3]).toBe("status 1");
-    expect(out[5]).toBe("status 1");
+    expect(JSON.parse(out[0]!)).not.toHaveProperty("public");
+    expect(JSON.parse(out[2]!).public.ok).toBe(true);
+    expect(out[3]).toBe("status 0");
+    for (const i of [4, 6]) {
+      expect(JSON.parse(out[i]!).public.ok).toBe(false);
+      expect(out[i + 1]).toBe("status 1");
+    }
+    expect(out[9]).toBe("status 1");
+    expect(out[11]).toBe("status 1");
     const checks = [
       "service",
       "port",
@@ -173,8 +335,8 @@ printf 'KIN_BUILD_COMMIT=${"b".repeat(40)}\\0' >"$PROC_DIR/123/environ"
       "account",
     ];
     const healthy = JSON.parse(out[0]!);
-    const signedOut = JSON.parse(out[2]!);
-    const failed = JSON.parse(out[4]!);
+    const signedOut = JSON.parse(out[8]!);
+    const failed = JSON.parse(out[10]!);
     expect(failed.commit.value).toBe("b".repeat(40));
     expect(failed.migrations.value).toBe("80/K0");
     expect(failed.backup.value).toBe("3333 min old");
@@ -1032,8 +1194,10 @@ target="\${!#}"
 [[ "$target" = '~/t3code/ops/kin/host/health.sh --json' ]] || exit 255
 sha=$LAST
 service=true
+extra=''
 backup='"ok":true,"detail":"60 min old"'
 case " $* " in
+  *" https.invalid "*) extra='"public":{"ok":false,"detail":"private-https"},' ;;
   *" nobackup.invalid "*) backup='"ok":false,"detail":"private-backup","value":"off"' ;;
   *" slow.invalid "*) exec cat "$HOME/hang" ;;
   *" down.invalid "*) exit 255 ;;
@@ -1043,7 +1207,7 @@ case " $* " in
   *" failed.invalid "*) echo "$FIRST" >"$HOME/rendezvous"; service=false ;;
 esac
 cat <<JSON
-{"service":{"ok":$service,"detail":"private-service"},"port":{"ok":true,"detail":"private-port"},
+{$extra"service":{"ok":$service,"detail":"private-service"},"port":{"ok":true,"detail":"private-port"},
  "commit":{"ok":true,"detail":"$sha"},"migrations":{"ok":true,"detail":"80/K148"},
  "sandbox":{"ok":true,"detail":"private-name"},"account":{"ok":$service,"detail":"private-account"},
  "backup":{$backup},"disk":{"ok":true,"detail":"2048 MiB free"}}
@@ -1064,6 +1228,7 @@ broken broken.invalid
 incomplete incomplete.invalid
 failed failed.invalid
 nobackup nobackup.invalid
+https https.invalid
 HOSTS
 "$fleet" hosts HEAD --timeout 1 || echo "status $?"
 echo "bad root@private-target" >hosts
@@ -1081,6 +1246,7 @@ echo "bad root@private-target" >hosts
       "incomplete reachable FAIL: invalid health report",
       `failed reachable commit=${last} behind=0 ${fields} AI=sign-in-needed FAIL: service is not stable`,
       `nobackup reachable commit=${last} behind=0 migrations=80/K148 backup=off disk=2048MiB AI=signed-in FAIL: nightly backups are off`,
+      `https reachable commit=${last} behind=0 ${fields} AI=signed-in HTTPS=failed FAIL: check public address and certificate`,
       "status 1",
       "status 2",
     ]);
