@@ -761,7 +761,17 @@ const make = Effect.fn("KinSocial.make")(function* (provider: SocialProvider) {
           : (groups.find((one) => one.groupId === post.groupId)?.label ?? "another group"),
       where: post.whereText ?? post.accountId,
       when: whenLabel(post.atMs, { zone, locale: KIN_TEXT_LOCALE }),
-      state: outcomeUnknown(post) ? "unknown" : post.state,
+      ...(outcomeUnknown(post)
+        ? {
+            state: "unknown",
+            reason: [
+              post.reason,
+              "This post may already be live. Do not draft it again until the person checks the social network and confirms it didn’t go out.",
+            ]
+              .filter(Boolean)
+              .join(" "),
+          }
+        : { state: post.state }),
       caption: capText(post.caption, 80),
     }));
     return {
@@ -1257,8 +1267,12 @@ const make = Effect.fn("KinSocial.make")(function* (provider: SocialProvider) {
             polled_at = ${fields.polledAt === undefined ? post.polledAt : fields.polledAt},
             updated_at = ${now}
           WHERE org_id = ${post.orgId} AND post_id = ${post.postId} AND state = ${post.state}`;
+      // A first check or a manual recheck can put the cutoff on an older card.
       const repeatedWarning =
-        fields.state === post.state && post.reason !== null && fields.reason === post.reason;
+        post.polledAt !== null &&
+        fields.state === post.state &&
+        post.reason !== null &&
+        fields.reason === post.reason;
       if (!repeatedWarning && post.cardId !== null)
         yield* Cards.refreshWeekCard(post.orgId, post.cardId);
     }).pipe(sql.withTransaction, Effect.provide(context));

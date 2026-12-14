@@ -452,7 +452,7 @@ it.effect("connects groups only with a key limited to one profile, owner-level o
 it.effect(
   "drafts, one Confirm, Undo, posting, a failure and its retry, at most once across restarts",
   () => {
-    const { fake, run } = harness();
+    const { fake, run, beforeFetch } = harness();
     return run(
       Effect.gen(function* () {
         yield* setUp;
@@ -642,7 +642,19 @@ it.effect(
         [, client] = yield* weekCard;
         assert.equal(client!.card.posts[0]?.state, "failed");
         assert.isTrue(client!.card.posts[0]?.outcomeUnknown);
+        assert.isUndefined(client!.card.posts[0]?.checksUntil);
         assert.match(client!.card.posts[0]?.reason ?? "", /can't tell.*without sending it again/);
+        // A lookup that finds nothing must leave Retry check-only, even on a second tap.
+        beforeFetch.run = async (request, next) =>
+          request.method === "GET" && new URL(request.url).pathname.endsWith("/posts")
+            ? Response.json({ posts: [] })
+            : next(request);
+        yield* tap(client!, "retry", client!.card.posts[0]!.postId);
+        yield* social.runDue;
+        [, client] = yield* weekCard;
+        assert.isTrue(client!.card.posts[0]?.outcomeUnknown);
+        assert.match(client!.card.posts[0]?.reason ?? "", /without sending it again/);
+        beforeFetch.run = undefined;
         yield* tap(client!, "retry", client!.card.posts[0]!.postId);
         yield* social.runDue;
         yield* social.runDue;
@@ -724,7 +736,9 @@ it.effect("a refused handover can be retried by the owner without reposting an u
           : next(request);
       yield* at(NOW + DAY + 5 * 60_000);
       yield* social.runDue;
-      assert.isTrue((yield* weekCard)[0]!.card.posts[0]?.outcomeUnknown);
+      const unverified = (yield* weekCard)[0]!.card.posts[0]!;
+      assert.isTrue(unverified.outcomeUnknown);
+      assert.strictEqual(unverified.checksUntil, iso(NOW + 2 * DAY));
       beforeFetch.run = undefined;
       yield* at(NOW + DAY + 20 * 60_000);
       yield* social.runDue;
@@ -817,9 +831,15 @@ it.effect.each([
 
       beforeFetch.run = undefined;
       const read = (yield* social.read(scope, { group: "our own" })) as {
-        calendar: ReadonlyArray<{ state: string }>;
+        calendar: ReadonlyArray<{ state: string; reason?: string }>;
       };
       assert.strictEqual(read.calendar[0]?.state, "unknown");
+      assert.include(read.calendar[0]?.reason ?? "", displayed.reason!);
+      assert.match(
+        read.calendar[0]?.reason ?? "",
+        /may already be live.*Do not draft it again until the person checks the social network/,
+      );
+      assert.strictEqual(displayed.checksUntil, iso(NOW + 2 * DAY));
       if (alreadyPublished) yield* at(NOW + DAY + 30 * 60_000);
       fake.expireKey(group.made.key, false);
       const check = yield* social.check(asOwner, {

@@ -47,6 +47,7 @@ import { ownerZone } from "../work/recordRows.ts";
 import {
   accountsOf,
   digestOf,
+  GIVE_UP_READING_MS,
   mediaOf,
   outcomeUnknown,
   ownerLevelGroup,
@@ -145,6 +146,9 @@ const cardPost = (
     when: whenLabel(post.atMs, clock),
     state,
     ...(unknown ? { outcomeUnknown: true } : {}),
+    ...(unknown && (post.state === "scheduled" || post.state === "undoing")
+      ? { checksUntil: iso(Math.max(post.atMs, post.confirmedAt ?? 0) + GIVE_UP_READING_MS) }
+      : {}),
     url: post.url,
     reason:
       post.reason ??

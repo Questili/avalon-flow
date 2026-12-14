@@ -27095,5 +27095,7 @@
   "a3a9d3085808c137": ["W trakcie anulowania: ", ["count"]],
   "c606e263508ab454": ["Nieznany status: ", ["count"]],
   "86a02bf3e403df3a": ["Opublikowano: ", ["count"]],
-  "c66eb3a946604005": ["Anulowano: ", ["count"]]
+  "c66eb3a946604005": ["Anulowano: ", ["count"]],
+  "9fee6a0560c56ed7": "Po zaplanowanej godzinie sprawdź post w serwisie społecznościowym. Napisz go ponownie jako nowy post tylko wtedy, gdy masz pewność, że nie został opublikowany.",
+  "23df1fd0caa2da0a": "Automatyczne sprawdzanie zakończyło się. W sekcji Ustawienia → Połączenia → Social accounts wybierz „Check again” lub połącz się ponownie przez „New key”."
 }

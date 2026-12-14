@@ -16305,5 +16305,7 @@
   "a3a9d3085808c137": ["Stornierung läuft: ", ["count"]],
   "c606e263508ab454": ["Status unbekannt: ", ["count"]],
   "86a02bf3e403df3a": [["count"], " veröffentlicht"],
-  "c66eb3a946604005": [["count"], " storniert"]
+  "c66eb3a946604005": [["count"], " storniert"],
+  "9fee6a0560c56ed7": "Sieh nach dem geplanten Zeitpunkt im sozialen Netzwerk nach. Schreibe den Beitrag nur dann neu, wenn du sicher bist, dass er nicht veröffentlicht wurde.",
+  "23df1fd0caa2da0a": "Die automatischen Prüfungen sind beendet. Wähle unter Einstellungen → Verbindungen → Social accounts die Option „Check again“ oder verbinde das Konto über „New key“ erneut."
 }

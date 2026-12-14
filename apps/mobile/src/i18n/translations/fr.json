@@ -16327,5 +16327,7 @@
   "a3a9d3085808c137": ["Annulation en cours : ", ["count"]],
   "c606e263508ab454": ["Statut inconnu : ", ["count"]],
   "86a02bf3e403df3a": ["Publiés : ", ["count"]],
-  "c66eb3a946604005": ["Annulés : ", ["count"]]
+  "c66eb3a946604005": ["Annulés : ", ["count"]],
+  "9fee6a0560c56ed7": "Vérifiez sur le réseau social après l’heure prévue. Ne créez une nouvelle publication que si vous avez la certitude que celle-ci n’a pas été publiée.",
+  "23df1fd0caa2da0a": "Les vérifications automatiques se sont arrêtées. Dans Paramètres → Connexions → Social accounts, choisissez « Check again » ou reconnectez-vous avec « New key »."
 }

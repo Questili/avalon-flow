@@ -172,6 +172,8 @@ export const KinSocialCardPost = Schema.Struct({
   state: KinSocialPostState,
   /** Delivery is unconfirmed. Keep the action state for older clients and for recovery. */
   outcomeUnknown: Schema.optional(Schema.Literal(true)),
+  /** Automatic status checks stop then, without another card update. */
+  checksUntil: Schema.optional(IsoDateTime),
   /** The live post, once it is out. */
   url: Schema.NullOr(Text(2000)),
   /** Why it failed, or why Undo or Retry isn't offered, in plain words. */

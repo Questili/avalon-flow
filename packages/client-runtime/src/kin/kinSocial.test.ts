@@ -20,6 +20,7 @@ import {
   kinSocialCardTaps,
   kinSocialNoticeShown,
   kinSocialPostActions,
+  kinSocialPostReason,
   kinSocialRows,
   kinSocialWeekView,
   type KinSocialNotice,
@@ -75,6 +76,21 @@ const widget = (card: Partial<KinSocialWeekCard>): KinWidget => ({
 });
 
 describe("kinSocialWeekView", () => {
+  it("shows where to check again when automatic checks stop, even on an open card", () => {
+    const checksUntil = "2026-11-19T13:30:00.000Z";
+    const view = kinSocialWeekView(
+      widget({
+        posts: [{ ...post("e", "undoing"), outcomeUnknown: true, checksUntil }],
+      }),
+    )!;
+    const pending = view.posts[0]!;
+    const end = Date.parse(checksUntil);
+    expect(kinSocialPostReason(pending, end - 1)).not.toContain("checks stopped");
+    expect(kinSocialPostReason(pending, end)).toContain(
+      "Automatic checks stopped. In Settings → Connections → Social accounts, choose Check again or reconnect with New key.",
+    );
+  });
+
   it("confirms only the posts left, including a client's card without a client-OK switch", () => {
     const waiting = kinSocialWeekView(widget({}))!;
     expect(waiting.confirm).toEqual({ label: "Confirm 1 post", digest: "d1" });
@@ -108,6 +124,10 @@ describe("kinSocialWeekView", () => {
     expect(view.posts.slice(-2).map((one) => one.state)).toEqual(["Unknown", "Unknown"]);
     expect(view.posts.at(-2)?.actions).toEqual([]);
     expect(view.posts.at(-1)?.actions).toEqual(["retry"]);
+    for (const unknown of view.posts.slice(-2)) {
+      expect(unknown.reason).toMatch(/Check the social network.*new post.*sure it didn’t go out/);
+    }
+    expect(view.posts[1]?.reason).toBeNull();
     const [scheduled, failed] = view.posts;
     expect(kinSocialPostActions(scheduled!, Date.parse("2026-11-18T13:20:00.000Z"))).toEqual([
       "undo",

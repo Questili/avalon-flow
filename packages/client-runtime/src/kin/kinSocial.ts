@@ -275,10 +275,16 @@ export interface KinSocialPostView {
   readonly tone: KinSocialPostTone;
   readonly url: string | null;
   readonly reason: string | null;
+  readonly checks?: { readonly untilMs: number; readonly stopped: string };
   /** Undo shows while this is ahead of the clock; the server checks it again on the tap. */
   readonly undoUntilMs: number | null;
   readonly actions: ReadonlyArray<"remove" | "retry">;
 }
+
+export const kinSocialPostReason = (post: KinSocialPostView, nowMs: number) =>
+  post.checks && nowMs >= post.checks.untilMs
+    ? [post.reason, post.checks.stopped].filter(Boolean).join(" ")
+    : post.reason;
 
 /** The post's taps at this minute: Undo only while it still cancels the post. */
 export const kinSocialPostActions = (
@@ -309,6 +315,14 @@ export interface KinSocialWeekView {
   readonly closed: boolean;
   readonly accessibilityLabel: string;
 }
+
+const UNKNOWN_RECOVERY = msg(
+  "Check the social network after the scheduled time. Only write it again as a new post if you’re sure it didn’t go out.",
+);
+
+const CHECKS_STOPPED = msg(
+  "Automatic checks stopped. In Settings → Connections → Social accounts, choose Check again or reconnect with New key.",
+);
 
 const STATE_WORDS: Record<
   KinSocialCardPost["state"],
@@ -366,7 +380,17 @@ export function kinSocialWeekView(
       state: words.label,
       tone: words.tone,
       url: post.url,
-      reason: post.reason,
+      reason: post.outcomeUnknown
+        ? [post.reason, resolve(UNKNOWN_RECOVERY)].filter(Boolean).join(" ")
+        : post.reason,
+      ...(post.checksUntil
+        ? {
+            checks: {
+              untilMs: Date.parse(post.checksUntil),
+              stopped: resolve(CHECKS_STOPPED),
+            },
+          }
+        : {}),
       undoUntilMs: undoable && post.undoUntil !== null ? Date.parse(post.undoUntil) : null,
       actions,
     };

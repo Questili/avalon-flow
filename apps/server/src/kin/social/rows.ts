@@ -291,7 +291,7 @@ export const calendarPosts = Effect.fn("KinSocialRows.calendar")(function* (
 /** A post is read 2 minutes after its time, then every 10, for a day. */
 const READ_AFTER_MS = 2 * 60_000;
 const REREAD_MS = 10 * 60_000;
-const GIVE_UP_READING_MS = 24 * 60 * 60_000;
+export const GIVE_UP_READING_MS = 24 * 60 * 60_000;
 /** Undo closes this long before the time, so the service hasn't started sending it. */
 export const UNDO_CLOSES_MS = 5 * 60_000;
 /** A post Kin couldn't hand over by its time, after a restart, is not sent late on its own. */
