@@ -78,6 +78,19 @@ computer. If you joined with an invitation, use **Your devices** on another devi
 owner to remove the phone. The phone stays in your list until it is removed. Any signed-in device of yours
 can remove any other device of yours. The owner can see and remove a teammate's devices on the **Team** page.
 
+### If you lose your devices
+
+The owner and co-owners can keep a recovery code. In **Your devices**, choose **Make a recovery code**.
+Copy it or save it somewhere safe that isn't the device you're on: you see it only once. Making a new
+one stops the old one working, and **Remove** deletes it.
+
+On a new device, choose **Use a recovery code** on the sign-in page (on a phone, in **Join your team**)
+and enter the code; on a phone, enter your team's Avalon Flow address too. It signs that device in as you,
+once. Your other devices stay signed in: remove a lost one from **Your devices**. The owner and
+co-owners hear about every sign-in with a recovery code in the lead's chat, and **Your devices** shows
+that your code was used, so make a new one. After ten wrong codes, signing in with a code pauses for
+15 minutes.
+
 ### Your profile
 
 Open **Settings → Profile** to set your

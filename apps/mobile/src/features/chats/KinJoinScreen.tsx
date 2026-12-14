@@ -33,6 +33,7 @@ import { KinScrollView } from "./components/KinScrollView";
 import { rootNavigationRef } from "../../lib/rootNavigation";
 import { PairingScanCard } from "../connection/ConnectionsNewRouteScreen";
 import { KIN_JOIN_TEAM } from "./kinOnlyCopy";
+import { KIN_RECOVERY_COPY } from "@t3tools/client-runtime/kin/kinRecovery";
 import { kinHaptics } from "./kinHaptics";
 import { appAtomRegistry } from "../../state/atom-registry";
 import { kinHomeTabAtom } from "./state/kinHomeTab";
@@ -273,6 +274,13 @@ function KinJoinForm(props: { readonly openedLink: string; readonly signingOut: 
                 onScan={onScan}
                 onScanPress={() => void startScanning()}
               />
+              <View className="items-center">
+                <Button
+                  tone="text"
+                  label={m(KIN_RECOVERY_COPY.entry)}
+                  onPress={() => navigation.dispatch(StackActions.replace("KinRecover"))}
+                />
+              </View>
             </>
           )}
         </KinScrollView>

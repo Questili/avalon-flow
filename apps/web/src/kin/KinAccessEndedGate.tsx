@@ -6,6 +6,7 @@ import { Button } from "../components/ui/button";
 import { StandalonePage, StandalonePageHeader } from "../components/ui/standalone-page";
 import { peekPairingTokenFromUrl } from "../environments/primary";
 import { kinPrimaryAccessEndedAtom } from "./kinPrimaryAccessEnded";
+import { KinRecoveryEntry } from "./KinRecoveryCode";
 import { leftKinTeam, wasKinTeammate } from "./kinTeammateMark";
 import { kinCachedOrgs } from "./useKinHost";
 
@@ -35,7 +36,9 @@ export function withKinAccessEndedGate(PairPage: () => ReactNode) {
     if (authGateState?.status !== "requires-auth") return <PairPage />;
     return (
       <KinAccessEndedGate>
-        <PairPage />
+        <KinRecoveryEntry>
+          <PairPage />
+        </KinRecoveryEntry>
       </KinAccessEndedGate>
     );
   };

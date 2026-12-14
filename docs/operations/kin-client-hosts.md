@@ -159,7 +159,7 @@ The drill takes the newest database copy, nightly or update. If the second line 
 
 ## 3. The owner lost their only device
 
-**When:** the owner has no signed-in phone or laptop left, and asks you for a way back in.
+**When:** the owner has no signed-in phone or laptop left, and asks you for a way back in. An owner who kept a recovery code signs in with it themselves (see the user guide's "If you lose your devices"); this path is for when they didn't.
 
 **Prove who is asking.** Call back the person you wrote down at signing, on the number you wrote down. Never act on the request where it arrived (email, chat, a call from a new number). If they can't be reached, wait.
 

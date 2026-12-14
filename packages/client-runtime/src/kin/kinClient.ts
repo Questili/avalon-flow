@@ -40,6 +40,7 @@ import {
   type KinMemoryReadRulesInput,
   type KinPeopleListInput,
   type KinPeopleListDevicesInput,
+  type KinRecoveryCodeInput,
   type KinStatementPasswordsInput,
   type KinAgentDefaultsInput,
   type KinAgentPageInput,
@@ -304,6 +305,11 @@ export function makeKinClient<R, ER>(
     tag: KIN_PEOPLE_WS_METHODS.peopleListDevices,
   });
   const readDevices = kinGuardedRead(devicesRead);
+  const recoveryCodeRead = createKinRpcCommand(runtime, {
+    label: "kin:recovery-code:read",
+    tag: KIN_PEOPLE_WS_METHODS.peopleRecoveryCode,
+  });
+  const readRecoveryCode = kinGuardedRead(recoveryCodeRead);
   const statementPasswordsList = createKinRpcCommand(runtime, {
     label: "kin:statement:passwords:list",
     tag: "kin.work.statementPasswords",
@@ -1278,6 +1284,26 @@ export function makeKinClient<R, ER>(
       label: "kin:device:let-back-in",
       tag: KIN_PEOPLE_WS_METHODS.peopleLetDeviceBackIn,
       concurrency: { mode: "singleFlight", key: ({ input }) => input.sessionId },
+    }),
+    /** Whether the caller keeps a recovery code, and when it was made or used; never the code. */
+    recoveryCode: createKinQueryAtomFamily(runtime, {
+      label: "kin:recovery-code",
+      execute: Effect.fn("KinClient.recoveryCode")(function* (input: KinRecoveryCodeInput) {
+        return yield* readRecoveryCode(input);
+      }),
+      staleTimeMs: 15_000,
+      refreshTrigger: kinRefreshOn("people"),
+    }),
+    /** Makes or replaces the caller's recovery code; the answer is the one place it is shown. */
+    recoveryCodeMake: createKinRpcCommand(runtime, {
+      label: "kin:recovery-code:make",
+      tag: KIN_PEOPLE_WS_METHODS.peopleMakeRecoveryCode,
+      concurrency: { mode: "singleFlight", key: ({ input }) => input.orgId },
+    }),
+    recoveryCodeRemove: createKinRpcCommand(runtime, {
+      label: "kin:recovery-code:remove",
+      tag: KIN_PEOPLE_WS_METHODS.peopleRemoveRecoveryCode,
+      concurrency: { mode: "singleFlight", key: ({ input }) => input.orgId },
     }),
     /** A code and link for one more of your own devices; shown once, kept nowhere. */
     deviceLink: createKinRpcCommand(runtime, {
