@@ -3066,6 +3066,42 @@ describe("bank statement safety", () => {
     }).pipe(Effect.provide(layer)),
   );
 
+  it.effect.each(["grid.csv", "grid.pdf", "interest.pdf"])(
+    "proves both unsigned debits and starts ticked for %s",
+    (name) =>
+      Effect.gen(function* () {
+        yield* seed;
+        const rows = [
+          ["Date", "Description", "Amount", "Balance"],
+          ["2026-04-01", "Cafe", "100.00", "900.00"],
+          ["2026-04-02", "Gas", "50.00", "850.00"],
+        ];
+        const lines =
+          name === "interest.pdf"
+            ? [
+                ["Opening Balance: 1000.00"],
+                ...rows,
+                ["Interest amount due: 12.00"],
+                ["Closing Balance: 850.00"],
+              ]
+            : [["Opening Balance (INR)", "Closing Balance (INR)"], ["1000.00", "850.00"], ...rows];
+        const bytes =
+          name === "grid.csv"
+            ? new TextEncoder().encode(lines.map((line) => line.join(",")).join("\n"))
+            : pdf([
+                lines.map((line) => line.map((text, i) => ({ text, x: [40, 165, 380, 485][i]! }))),
+              ]);
+        const result = opened(yield* read(1, name, bytes));
+        const { card } = yield* reviewCardOf(result.statement);
+        assert.deepStrictEqual([card.balance, card.selection?.ticked], ["adds_up", "all"]);
+        assert.deepStrictEqual(
+          card.unmatched.map((row) => row.direction),
+          ["debit", "debit"],
+        );
+        assert.isUndefined(card.readByAgent);
+      }).pipe(Effect.provide(layer)),
+  );
+
   it.effect("opens an unsigned PDF from its brought-forward balance without asking the agent", () =>
     Effect.gen(function* () {
       yield* seed;

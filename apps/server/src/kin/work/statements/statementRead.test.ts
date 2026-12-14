@@ -825,6 +825,82 @@ describe("statement files", () => {
     assert.strictEqual(statement.check.status, "adds_up");
   });
 
+  it.each([
+    "Opening Balance (INR),Closing Balance (INR)\n1000.00,850.00",
+    "Opening Balance as on 01-04-2026,Closing Balance as on 30-04-2026\n1000.00,850.00",
+    "Opening Balance,Closing Balance (₹)\n1000.00,850.00",
+    "2026-03-31,Previous period,123.00\nOpening Balance: 1000.00\nClosing Balance: 850.00",
+  ])("reads the balances above the header: %s", async (summary) => {
+    const { statement } = await read(
+      text(
+        [
+          summary,
+          "Date,Description,Amount,Balance",
+          "2026-04-01,Cafe,100.00,900.00",
+          "2026-04-02,Gas,50.00,850.00",
+        ].join("\n"),
+      ),
+    );
+    assert.deepStrictEqual([statement.openingMinor, statement.closingMinor], [100_000, 85_000]);
+    assert.strictEqual(statement.check.status, "adds_up");
+  });
+
+  it.each([
+    "Previous Balance (Rs.),Total Amount Due (Rs.)\n1000.00,1150.00",
+    "Previous payments,Previous Balance,Total Amount Due*\n10.00,1000.00,1150.00",
+    "Previous Balance: 1000.00\nMin. Amount Due: 250.00\nTotal Amount Due: 1150.00",
+    "Previous Balance: 1000.00\nMinimum Amount Due: 250.00\nTotal Amount Due: 1150.00",
+    "Previous Balance: 1000.00\nMin Amt Due: 250.00,Total Amount Due: 1150.00",
+  ])("uses the card's total due: %s", async (summary) => {
+    const { statement } = await read(
+      text(
+        [
+          "Credit Card Statement",
+          summary,
+          "Date,Description,Amount,Balance",
+          "2026-04-01,Cafe,100.00,1100.00",
+          "2026-04-02,Gas,50.00,1150.00",
+        ].join("\n"),
+      ),
+    );
+    assert.deepStrictEqual([statement.openingMinor, statement.closingMinor], [100_000, 115_000]);
+    assert.strictEqual(statement.check.status, "adds_up");
+  });
+
+  it("ignores interest amount due before the account's closing balance", async () => {
+    const { statement } = await read(
+      text(
+        [
+          "Opening Balance: 1000.00",
+          "Date,Description,Amount,Balance",
+          "2026-04-01,Cafe,100.00,900.00",
+          "2026-04-02,Gas,50.00,850.00",
+          "Interest amount due: 12.00",
+          "Closing Balance: 850.00",
+        ].join("\n"),
+      ),
+    );
+    assert.strictEqual(statement.closingMinor, 85_000);
+    assert.strictEqual(statement.check.status, "adds_up");
+  });
+
+  it("keeps transactions whose descriptions start with balance labels", async () => {
+    const { statement } = await read(
+      text(
+        [
+          "Date,Description,Amount,Balance",
+          "2026-04-01,Opening Bal transfer,-100.00,900.00",
+          "2026-04-02,B/F adjustment,-50.00,850.00",
+        ].join("\n"),
+      ),
+    );
+    assert.isNull(statement.openingMinor);
+    assert.deepStrictEqual(
+      statement.rows.map((row) => row.description),
+      ["Opening Bal transfer", "B/F adjustment"],
+    );
+  });
+
   it("uses only the statement's ends, not the balances carried between pages", async () => {
     const { statement } = await read(
       text(

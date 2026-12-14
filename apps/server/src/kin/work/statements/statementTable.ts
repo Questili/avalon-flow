@@ -570,11 +570,11 @@ export const BALANCE_LABELS = {
   opening:
     /\b(?:(?:opening|previous|last\s+statement)(?:\s*(?:(?:statement\s+)?bal(?:ance)?|dues?))?|(?:bal(?:ance)?\s+)?(?:brought\s+forward|b\/f))\b/i,
   closing:
-    /\b(?:closing(?:\s*(?:bal(?:ance)?|dues?|amount\s+due))?|(?:bal(?:ance)?\s+)?(?:carried\s+forward|c\/f)|total\s*(?:bal(?:ance)?|(?:amount\s+)?dues?)|(?<!minimum\s+)amount\s+due)\b/i,
+    /\b(?:closing(?:\s*(?:bal(?:ance)?|dues?|amount\s+due))?|(?:bal(?:ance)?\s+)?(?:carried\s+forward|c\/f)|total\s*bal(?:ance)?)\b|(?:^\s*|(?<=\t| {2}))total\s*(?:amount\s+)?dues?\b|^\s*amount\s+due\b/i,
 };
 const { opening: OPENING, closing: CLOSING } = BALANCE_LABELS;
 const BALANCE_LABEL = String.raw`(${OPENING.source}|${CLOSING.source})\.?`;
-const SUMMARY_LABEL = new RegExp(String.raw`^${BALANCE_LABEL}\s*:?$`, "i");
+const SUMMARY_LABEL = new RegExp(String.raw`^${BALANCE_LABEL}`, "i");
 
 /**
  * Opening and closing balances, written beside their label ("Opening Balance : 1,000.00") or
@@ -601,8 +601,9 @@ const statedBalances = (lines: ReadonlyArray<Line>, digits: number, kind: Statem
   // Page breaks repeat carried and brought-forward figures. Only a balance outside the
   // transactions can anchor the statement; a dated opening line has no transaction amount.
   const header = findHeader(lines);
-  const transaction = (line: Line) => {
+  const transaction = (line: Line, at: number) => {
     if (header === undefined) return isDated(lineText(line).trimStart());
+    if (at <= header.at) return false;
     const cells = placeCells(line, header, digits);
     const day = cells.get("date")?.[0];
     return (
@@ -617,14 +618,23 @@ const statedBalances = (lines: ReadonlyArray<Line>, digits: number, kind: Statem
   const last = lines.findLastIndex(transaction);
   for (const [at, line] of lines.entries()) {
     if (at >= first && at <= last) continue;
-    const text = lineText(line);
+    // Keep cell starts for totals; a PDF's page text separates columns with spaces.
+    const text = line.map((cell) => cell.text.trim()).join("\t");
     for (const found of text.matchAll(stated)) {
       if (found[2] !== undefined && !isCurrency(found[2].toUpperCase())) continue;
       set(found[1]!, parseAmount(found[3]!, digits, kind));
     }
     const labels = line.flatMap((cell, index) => {
-      const said = cell.text.trim();
-      return SUMMARY_LABEL.test(said) ? [{ said, index, cell }] : [];
+      const normalized = words(cell.text);
+      const said = SUMMARY_LABEL.exec(normalized)?.[1] ?? SUMMARY_LABEL.exec(cell.text.trim())?.[1];
+      if (said === undefined) return [];
+      // "Previous" alone can label a balance, but "Previous payments" cannot.
+      if (
+        /^(?:opening|previous|last\s+statement|closing)$/i.test(said) &&
+        normalized !== words(said)
+      )
+        return [];
+      return [{ said, index, cell }];
     });
     if (labels.length === 0 || /\d[.,]\d{2}/.test(text) || findHeader([line]) !== undefined)
       continue;
