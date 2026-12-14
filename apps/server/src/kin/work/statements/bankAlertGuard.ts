@@ -79,11 +79,13 @@ const BLOCK = /[\r\n;!?]|\.(?=\s|$)(?<!\b(?:rs|no|ref|avl|bal)\.)/i;
 
 function* figuresIn(text: string) {
   for (const block of text.split(BLOCK)) {
+    const wide = block.includes("\u00a0");
     for (const match of block.matchAll(/[-−]?\d+(?:[,.]\d+)*/g)) {
       const before = block.slice(0, match.index);
       const after = block.slice(match.index + match[0].length);
       if (NON_AMOUNT_LABEL.test(before)) continue;
-      const lead = currencyBefore.exec(before) ?? acrossWide(currencyBeforeWide.exec(before));
+      const lead =
+        currencyBefore.exec(before) ?? (wide ? acrossWide(currencyBeforeWide.exec(before)) : null);
       const prefix = lead?.[1];
       // "Avl bal: -INR 500.00": the sign sits before the currency, outside the figure. It counts
       // only when it touches the currency, follows a space or bracket, and the balance's own
@@ -93,7 +95,9 @@ function* figuresIn(text: string) {
         lead !== null &&
         /(?:^|[\s(])[-−]$/.test(head) &&
         BALANCE.test(head.slice(head.search(/\d\D*$/) + 1));
-      const suffix = (currencyAfter.exec(after) ?? acrossWide(currencyAfterWide.exec(after)))?.[1];
+      const suffix = (
+        currencyAfter.exec(after) ?? (wide ? acrossWide(currencyAfterWide.exec(after)) : null)
+      )?.[1];
       if (
         (prefix === undefined && /[\p{L}\d*/#-]$/u.test(before)) ||
         (suffix === undefined && /^[\p{L}\d/]|^[-−]\d/u.test(after))
