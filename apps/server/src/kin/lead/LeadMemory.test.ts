@@ -578,6 +578,7 @@ it.live(
           "kin_defer",
           "mail_rule",
           "kin_schedule",
+          "kin_schedule_control",
           "kin_cancel",
           "kin_journal",
           "kin_github_comment",
