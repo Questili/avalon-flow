@@ -2,9 +2,10 @@ import { selectKinInboxView } from "@t3tools/client-runtime/kin/kinInboxModel";
 import {
   KIN_FILE_SEND,
   kinFileSendChats,
+  kinFileSendMaxBytes,
   kinFileSendToChat,
   kinFileSendTooLarge,
-  type KinFileSendRead,
+  type KinFileSendOpened,
 } from "@t3tools/client-runtime/kin/kinFileSend";
 import { KIN_FILES, kinFilesRefusal } from "@t3tools/client-runtime/kin/kinFiles";
 import type { KinPinnableChat } from "@t3tools/client-runtime/kin/kinPins";
@@ -30,49 +31,75 @@ import {
 } from "../components/ui/dialog";
 import { Spinner } from "../components/ui/spinner";
 import { appAtomRegistry } from "../rpc/atomRegistry";
+import { useServerConfigs } from "../state/entities";
 import { KinAvatar } from "./KinAvatar";
 import { kinClient } from "./kinClient";
 import { kinDraftKey, kinIncomingFilesAtom } from "./kinDraft";
 import { kinFileDownloadUrl } from "./kinFileDownload";
+import { KinLoadFailed } from "./KinWorkParts";
 import { kinFiles } from "./useKinFiles";
 import { useKinHostAt } from "./useKinHost";
 import { useKinOpenChat } from "./useKinOpenChat";
 
-/** The newest bytes of one file, read with this browser's own session as Download reads them. */
-async function readFile(
+type OpenedFile = KinFileSendOpened & { readonly url: string };
+
+/** What the host says of the file now: its name, type and stored size, before any bytes move. */
+async function openFile(
   environmentId: EnvironmentId,
   orgId: KinOrgId,
   item: KinFileItem,
   failed: string,
-): Promise<KinFileSendRead<File>> {
+) {
   const answer = await runKinCommand(appAtomRegistry, kinFiles.get, {
     environmentId,
     input: { orgId, id: item.id },
   });
   if (answer._tag !== "Success")
     return {
-      _tag: "refused",
+      _tag: "refused" as const,
       message: kinFilesRefusal(squashAtomCommandFailure(answer), failed),
     };
   const open = answer.value.open;
-  if (open === undefined) return { _tag: "refused", message: failed };
+  if (open === undefined) return { _tag: "refused" as const, message: failed };
+  return { _tag: "open" as const, ...open };
+}
+
+/** The file's bytes, read with this browser's own session as Download reads them. */
+async function fetchFile(
+  environmentId: EnvironmentId,
+  open: { readonly url: string; readonly name: string; readonly mimeType: string },
+  failed: string,
+) {
   const link = await kinFileDownloadUrl(environmentId, open.url);
   const response =
     link === null ? null : await fetch(link, { credentials: "include" }).catch(() => null);
   const blob = response?.ok === true ? await response.blob().catch(() => null) : null;
-  if (blob === null) return { _tag: "refused", message: failed };
+  if (blob === null) return { _tag: "refused" as const, message: failed };
   return {
-    _tag: "read",
-    name: open.name,
-    mimeType: open.mimeType,
-    bytes: blob.size,
+    _tag: "read" as const,
     body: new File([blob], open.name, { type: open.mimeType }),
   };
 }
 
+/** How many people in the chat can't open the file (`kin.files.reach`); null when unknown. */
+async function cannotOpen(
+  environmentId: EnvironmentId,
+  orgId: KinOrgId,
+  chatId: KinChatId,
+  item: KinFileItem,
+) {
+  const answer = await runKinCommand(appAtomRegistry, kinFiles.reach, {
+    environmentId,
+    input: { orgId, chatId, ids: [item.id] },
+  });
+  if (answer._tag !== "Success") return null;
+  return answer.value.files.find((one) => one.id === item.id)?.cannotOpen.length ?? null;
+}
+
 /**
  * Send to chat: the chats this person can post in; picking one puts a copy of the file in its
- * message box and opens it there. An owners-only file asks once first. Nothing is posted.
+ * message box and opens it there. When people in that chat can't open the original it asks once
+ * first. Nothing is posted.
  */
 export function KinFileSendDialog(props: {
   readonly environmentId: EnvironmentId;
@@ -84,7 +111,12 @@ export function KinFileSendDialog(props: {
   const m = useMessages();
   const { environmentId, orgId, item } = props;
   const host = useKinHostAt(environmentId);
-  const inboxResult = useAtomValue(kinClient.inbox({ environmentId, input: {} }));
+  const inboxAtom = kinClient.inbox({ environmentId, input: {} });
+  const inboxResult = useAtomValue(inboxAtom);
+  // The limit the chat's message box reads, so the two never disagree.
+  const maxBytes = kinFileSendMaxBytes(
+    useServerConfigs().get(environmentId)?.environment.capabilities.fileAttachments?.maxUploadBytes,
+  );
   const openChat = useKinOpenChat();
   const [pending, setPending] = useState<KinChatId | null>(null);
   const [problem, setProblem] = useState<string | null>(null);
@@ -102,7 +134,8 @@ export function KinFileSendDialog(props: {
           inbox: selectKinInboxView(inbox),
           directory: kinDirectory(host),
         });
-  const tooLarge = item === null ? null : kinFileSendTooLarge(item, m);
+  const inboxFailed = inbox === null && AsyncResult.isFailure(inboxResult);
+  const tooLarge = item === null ? null : kinFileSendTooLarge(item, maxBytes, m);
 
   const close = () => {
     setProblem(null);
@@ -114,15 +147,21 @@ export function KinFileSendDialog(props: {
     if (item === null || pending !== null) return;
     setPending(chat.chatId);
     setProblem(null);
-    const outcome = await kinFileSendToChat({
+    const outcome = await kinFileSendToChat<OpenedFile, File>({
       item,
       chat: chat.title,
       confirmed,
-      read: () => readFile(environmentId, orgId, item, m(KIN_FILES.openFailed)),
-      stage: (file) =>
+      maxBytes,
+      reach: () => cannotOpen(environmentId, orgId, chat.chatId, item),
+      open: () => openFile(environmentId, orgId, item, m(KIN_FILES.openFailed)),
+      fetch: (open) => fetchFile(environmentId, open, m(KIN_FILES.openFailed)),
+      stage: (_open, body) => {
+        // The box takes it through its own picker path, which says if it is full.
         appAtomRegistry.set(kinIncomingFilesAtom(kinDraftKey(environmentId, orgId, chat.chatId)), [
-          file.body,
-        ]),
+          body,
+        ]);
+        return null;
+      },
       resolve: m,
     });
     setPending(null);
@@ -154,6 +193,12 @@ export function KinFileSendDialog(props: {
           )}
           {tooLarge !== null ? null : asking !== null ? (
             <p className="text-sm text-foreground">{asking.line}</p>
+          ) : inboxFailed ? (
+            <KinLoadFailed
+              what={m(KIN_FILE_SEND.loadFailed)}
+              cause={inboxResult}
+              onRetry={() => appAtomRegistry.refresh(inboxAtom)}
+            />
           ) : chats === null ? (
             <div
               className="flex items-center gap-2 py-4 text-sm text-muted-foreground"

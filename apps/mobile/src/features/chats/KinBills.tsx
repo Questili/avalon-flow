@@ -28,12 +28,15 @@ import {
 } from "@t3tools/client-runtime/kin/kinBills";
 import { kinCategoryLabel } from "@t3tools/client-runtime/kin/kinLists";
 import { kinWorkRefused } from "@t3tools/client-runtime/kin/kinWork";
+import { KIN_CHAT_PHOTO_MAX_EDGE } from "@t3tools/client-runtime/kin/kinPhotoFit";
 import {
   EnvironmentId,
   KIN_DEFAULT_HOME_CURRENCY,
   KinOrgId,
+  PROVIDER_SEND_TURN_MAX_FILE_BYTES,
   type KinFileRef,
 } from "@t3tools/contracts";
+import { clampFileAttachmentUploadBytes } from "@t3tools/client-runtime/state/attachments";
 import { Image as ExpoImage } from "expo-image";
 import * as Option from "effect/Option";
 import * as Schema from "effect/Schema";
@@ -54,13 +57,16 @@ import { useBarOverlap } from "../../components/ui/useBarInset";
 import { assetImageSource } from "../../lib/assetImageSource";
 import { cn } from "../../lib/cn";
 import { useNowMinuteMs } from "../../lib/clock";
+import {
+  convertPastedImagesToAttachments,
+  createComposerFileAttachment,
+} from "../../lib/composerImages";
 import { useAssetUrl } from "../../state/assets";
 import { KinAddressSentence } from "./components/KinSenderAddress";
 import { kinWholeWords } from "./components/kinTextGrows";
 import { KinWorkFrame, KinWorkLoading } from "./components/KinWorkPieces";
 import { forgetKinSharedFile } from "./kinSharedFileInbox";
 import type { KinSharedFile } from "./state/kinSharedFile";
-import { kinLocalAttachment } from "./state/kinLocalAttachment";
 import { kinBillFixParamsOf, kinExpenseParamsOfBill } from "./state/kinBillsPick";
 import { useKinHomeCurrency, useKinLists, kinListsOf } from "./state/useKinMoney";
 import {
@@ -123,7 +129,23 @@ async function sharedAttachment(shared: KinSharedFile) {
   try {
     const refused = kinBillFileRefusal(shared);
     if (refused !== null) return { attachment: null, error: refused };
-    const attachment = await kinLocalAttachment(shared, KIN_BILLS.uploadFailed);
+    if (shared.mimeType.startsWith("image/")) {
+      const { attachments, error } = await convertPastedImagesToAttachments({
+        uris: [shared.uri],
+        maxEdge: KIN_CHAT_PHOTO_MAX_EDGE,
+      });
+      const [photo] = attachments;
+      return photo === undefined
+        ? { attachment: null, error: error ?? KIN_BILLS.uploadFailed }
+        : { attachment: { ...photo, name: shared.name }, error: null };
+    }
+    const attachment = await createComposerFileAttachment({
+      uri: shared.uri,
+      name: shared.name,
+      mimeType: shared.mimeType,
+      sizeBytes: null,
+      maxBytes: clampFileAttachmentUploadBytes(PROVIDER_SEND_TURN_MAX_FILE_BYTES),
+    });
     return { attachment, error: null };
   } catch (cause) {
     return {

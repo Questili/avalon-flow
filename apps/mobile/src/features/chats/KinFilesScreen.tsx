@@ -63,7 +63,7 @@ import { NativeScrollView } from "../../native/NativeScrollViewMarker";
 import { appAtomRegistry } from "../../state/atom-registry";
 import { useAtomCommand } from "../../state/use-atom-command";
 import { KinLoadFailed } from "./components/KinLoadFailed";
-import { KinFileSendSheet } from "./components/KinSendToChatSheet";
+import { KinFileSendSheet, useKinFileSendMaxBytes } from "./components/KinSendToChatSheet";
 import { KinFilesUndoToast } from "./components/KinFilesUndoToast";
 import { KinFilesPath } from "./components/KinFilesPath";
 import { KinLoading } from "./components/KinScreenState";
@@ -204,6 +204,7 @@ export function KinFilesPage(
   const tab = useKinTab();
   const starter = useKinWhatWeSellStart(props);
   const { environmentId, orgId, trash } = props;
+  const sendMaxBytes = useKinFileSendMaxBytes(environmentId);
   const navigation = useNavigation();
   const m = useMessages();
   const focused = useIsFocused();
@@ -402,7 +403,7 @@ export function KinFilesPage(
         return shareFile(item);
       case "sendToChat": {
         // Said before leaving Files: a chat can't take it.
-        const tooLarge = kinFileSendTooLarge(item, m);
+        const tooLarge = kinFileSendTooLarge(item, sendMaxBytes, m);
         return tooLarge === null ? setSending(item) : setProblem(tooLarge);
       }
       case "rename":

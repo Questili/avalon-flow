@@ -16357,9 +16357,10 @@
     ["projects"],
     " abgelegt ist, erscheint hier. Bisher gibt es keins."
   ],
+  "0ad9235df250bfc5": "Erstellt durch einen Workflow",
+  "01668d2f3d2961e4": ["Erstellt durch den Workflow ", ["name"]],
   "1551d30392707c7d": "An Chat senden",
   "9ef570d6b4f339e5": "An einen Chat senden",
-  "64038e3c2ed16aa9": "Sie wartet im Nachrichtenfeld des Chats. Nichts wird gesendet, bis du auf Senden tippst.",
   "edbcc263f35d904f": "Kopie senden",
   "93b9f19e5e88cc30": "Zurück",
   "7fdf6e8823fd9cb5": "Keine Chats, an die du senden kannst.",
@@ -16375,6 +16376,20 @@
     "Nur Inhaber können diese Datei öffnen. Wenn du sie sendest, erhalten die Personen in ",
     ["chat"],
     " eine Kopie."
+  ],
+  "3c57ec7a9206f2a4": "Die Personen im gewählten Chat erhalten eine Kopie. Sie wartet im Nachrichtenfeld, bis du auf Senden tippst.",
+  "abeabbef3e1e79ec": "Deine Chats konnten nicht geladen werden",
+  "a479ed164275778d": "Die Nachricht in diesem Chat enthält schon so viele Dateien wie möglich. Sende oder entferne zuerst einige.",
+  "385396fca0f2640a": [
+    [
+      "count",
+      "plural",
+      {
+        "one": [["count"], " Person in ", ["chat"], " kann diese Datei nicht öffnen."],
+        "other": [["count"], " Personen in ", ["chat"], " können diese Datei nicht öffnen."]
+      }
+    ],
+    " Wenn du sie sendest, erhalten sie eine Kopie."
   ],
   "5ab754afc36c3d33": "Geteilte Datei",
   "8777323de3d56153": "In Dateien sichern",

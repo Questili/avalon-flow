@@ -15,6 +15,8 @@ const state = vi.hoisted(() => ({
   recent: [] as Array<KinFileItem>,
   calls: [] as Array<{ readonly name: string; readonly input: unknown }>,
   answer: (_name: string, _input: unknown): unknown => null,
+  inboxFails: false,
+  refreshInbox: () => {},
 }));
 
 vi.mock(import("./useKinFiles"), async () => {
@@ -52,7 +54,17 @@ vi.mock(import("./useKinFiles"), async () => {
   );
   const { appAtomRegistry } = await import("../rpc/atomRegistry");
   state.refresh = () => appAtomRegistry.refresh(listed);
-  const commands = ["get", "search", "makeFolder", "upload", "move", "copy", "rename", "trash"];
+  const commands = [
+    "get",
+    "search",
+    "makeFolder",
+    "upload",
+    "move",
+    "copy",
+    "rename",
+    "trash",
+    "reach",
+  ];
   const recent = Atom.make(() => AsyncResult.success({ items: state.recent }));
   const kinFiles = {
     list: ({ input }: { input: { view?: string } }) => (input.view === "recent" ? recent : listed),
@@ -80,15 +92,70 @@ vi.mock(import("./useKinFiles"), async () => {
   };
 });
 
-vi.mock(import("./useKinDocs"), async (importOriginal) => ({
+vi.mock(import("./kinClient"), async (importOriginal) => {
+  const real = await importOriginal();
+  const Cause = await import("effect/Cause");
+  const { AsyncResult, Atom } = await import("effect/reactivity");
+  const me = { _tag: "person", personId: "p-maya" };
+  const chat = (chatId: string, title: string) => ({
+    orgId: "org-1",
+    chatId,
+    kind: "team_group",
+    title,
+    teamId: null,
+    createdAt: "2026-11-20T00:00:00.000Z",
+    archivedAt: null,
+    members: [
+      {
+        orgId: "org-1",
+        chatId,
+        memberId: `m-${chatId}`,
+        principal: me,
+        role: "member",
+        joinedAt: "2026-11-20T00:00:00.000Z",
+        leftAt: null,
+        mutedUntil: null,
+      },
+    ],
+    lastSeq: 1,
+    lastMessageAt: "2026-12-10T09:00:00.000Z",
+    lastMessage: null,
+    unread: 0,
+  });
+  const inbox = Atom.make(() =>
+    state.inboxFails
+      ? AsyncResult.failure(Cause.fail(new Error("socket closed")))
+      : AsyncResult.success({
+          value: { chats: [chat("c-design", "Design team")], waiting: [] },
+          live: true,
+          savedAt: null,
+        }),
+  );
+  const { appAtomRegistry } = await import("../rpc/atomRegistry");
+  state.refreshInbox = () => appAtomRegistry.refresh(inbox);
+  const allowed = Atom.make(true);
+  const refused = Atom.make(false);
+  const people = Atom.make(() =>
+    AsyncResult.success({ people: [{ personId: "p-maya", displayName: "Maya Rossi" }] }),
+  );
+  return {
+    ...real,
+    kinClient: {
+      ...real.kinClient,
+      inbox: () => inbox,
+      people: () => people,
+      send: { ...real.kinClient.send, permissionAtom: () => allowed },
+      docStartWhatWeSell: { ...real.kinClient.docStartWhatWeSell, permissionAtom: () => refused },
+    },
+  } as never;
+});
+vi.mock(import("@t3tools/client-runtime/kin/kinScreenState"), async (importOriginal) => ({
   ...(await importOriginal()),
-  useKinWhatWeSellStart: (() => null) as never,
-}));
-
-vi.mock(import("./useKinWork"), async (importOriginal) => ({
-  ...(await importOriginal()),
-  useKinWorkDirectory: (() => ({
-    names: { people: new Map([["p-maya", "Maya Rossi"]]), agents: new Map(), me: null },
+  kinDirectory: (() => ({
+    known: true,
+    me: new Set(["p-maya"]),
+    agentNames: new Map(),
+    retiredAgents: new Set(),
   })) as never,
 }));
 
@@ -111,6 +178,7 @@ const file = (id: string, name: string): KinFileItem => ({
 });
 
 function setup(answer: (name: string, input: unknown) => unknown) {
+  state.inboxFails = false;
   state.items = [file("F-2", "Brief.txt"), file("F-3", "Plan.md")];
   state.recent = [];
   state.trashRevision = undefined;
@@ -283,5 +351,58 @@ describe("Files, search", () => {
     await userEvent.click(page.getByRole("menuitem", { name: "Move to Trash" }));
     await expect.element(page.getByText("Plan.md")).not.toBeInTheDocument();
     expect(state.calls.map((call) => call.name)).toEqual(["search", "trash", "search"]);
+  });
+});
+
+describe("Files, send to chat", () => {
+  const openSend = async () => {
+    await userEvent.click(page.getByRole("button", { name: "More actions for Brief.txt" }));
+    await userEvent.click(page.getByRole("menuitem", { name: "Send to chat" }));
+  };
+
+  it("says the chat list didn't load and offers Try again instead of loading forever", async () => {
+    setup(() => null);
+    state.inboxFails = true;
+    await using _screen = await render(filesPage());
+    await openSend();
+    await expect.element(page.getByText(/Couldn't load your chats/)).toBeVisible();
+    expect(page.getByText("Loading chats…").elements()).toHaveLength(0);
+    state.inboxFails = false;
+    await userEvent.click(page.getByRole("button", { name: "Try again" }));
+    await expect.element(page.getByRole("button", { name: "Design team" })).toBeVisible();
+  });
+
+  it("asks before people who can't open the file get a copy, and Back stages nothing", async () => {
+    setup((name) =>
+      name === "reach"
+        ? {
+            files: [
+              {
+                id: "F-2",
+                cannotOpen: [
+                  { personId: "p-ravi", name: "Ravi" },
+                  { personId: "p-guest", name: "Guest" },
+                ],
+              },
+            ],
+          }
+        : null,
+    );
+    await using _screen = await render(filesPage());
+    await openSend();
+    await userEvent.click(page.getByRole("button", { name: "Design team" }));
+    await expect
+      .element(
+        page.getByText(
+          "2 people in Design team can't open this file. Sending it gives them a copy.",
+        ),
+      )
+      .toBeVisible();
+    expect(state.calls).toEqual([
+      { name: "reach", input: { orgId: "org-1", chatId: "c-design", ids: ["F-2"] } },
+    ]);
+    await userEvent.click(page.getByRole("button", { name: "Back" }));
+    expect(state.calls.map((call) => call.name)).toEqual(["reach"]);
+    await expect.element(page.getByRole("button", { name: "Design team" })).toBeVisible();
   });
 });

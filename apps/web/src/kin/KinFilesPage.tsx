@@ -602,7 +602,7 @@ export function KinFilesPage(
       canChange={!recent && canChange}
       canLabel={!recent && canLabel}
       onOwnersOnly={(on) => void ownersOnly(item, on)}
-      onSend={canPost && kinFileSendable(item) ? () => setSending(item) : null}
+      onSend={!recent && canPost && kinFileSendable(item) ? () => setSending(item) : null}
       selected={props.selected !== null && fileKey(item) === props.selected}
       onAct={(action) => void act(action, item)}
     />

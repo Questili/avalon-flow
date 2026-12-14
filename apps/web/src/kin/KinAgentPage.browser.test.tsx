@@ -232,3 +232,52 @@ it("keeps the first agent draft through Providers when installed models are sign
     appAtomRegistry.set(kinLeadFormAtom, null);
   }
 });
+
+it("tells the owner to sign in when adding a later agent and every provider is signed out", async () => {
+  setup(null);
+  const environmentId = target.environmentId;
+  appAtomRegistry.ensureNode(environmentSession.sessionStateAtom(environmentId)).setInitialValue(
+    AsyncResult.success<AuthSessionState>({
+      authenticated: true,
+      scopes: [AuthProvidersManageScope],
+      auth: {
+        policy: "loopback-browser",
+        bootstrapMethods: [],
+        sessionMethods: [],
+        sessionCookieName: "test-session",
+      },
+    }),
+  );
+  const providers = appAtomRegistry.ensureNode(serverEnvironment.providersValueAtom(environmentId));
+  providers.setInitialValue([
+    {
+      instanceId: ProviderInstanceId.make("claudeAgent"),
+      driver: ProviderDriverKind.make("claudeAgent"),
+      enabled: true,
+      installed: true,
+      version: null,
+      status: "error",
+      auth: { status: "unauthenticated" },
+      models: [{ slug: "invented-model", name: "Invented", isCustom: false, capabilities: null }],
+      checkedAt: "2026-12-15T00:00:00.000Z",
+      skills: [],
+      slashCommands: [],
+    },
+  ]);
+  appAtomRegistry.set(kinLeadFormAtom, { environmentId, orgId: target.orgId, lead: null });
+  try {
+    await using _screen = await render(
+      <AppAtomRegistryProvider>
+        <LeadRoute />
+      </AppAtomRegistryProvider>,
+      { router: "/kin" },
+    );
+    await expect.element(page.getByText(/No AI account is signed in/)).toBeVisible();
+    await expect
+      .element(page.getByRole("button", { name: "Sign in to an AI account" }))
+      .toBeVisible();
+    await expect.element(page.getByRole("button", { name: "Create agent" })).toBeDisabled();
+  } finally {
+    appAtomRegistry.set(kinLeadFormAtom, null);
+  }
+});
