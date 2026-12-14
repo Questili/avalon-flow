@@ -1636,6 +1636,7 @@ export const shape = Effect.fn("KinSpaces.shape")(function* (
         ]);
       let next: { body: KinSpaceBody | null; json: string | null; undoTo: number };
       let receipt: string;
+      let keptNote: string | undefined;
       let addedField: KinSpaceCustomField | undefined;
       const fieldNameAt = (rev: number) => "xSpace" + viewHash(`${orgId}:${space}:${rev}`);
       let rebasedFrom: number | undefined;
@@ -1701,6 +1702,7 @@ export const shape = Effect.fn("KinSpaces.shape")(function* (
               : applied.errors,
           );
         if (input.rev !== undefined && input.rev < now.rev) rebasedFrom = input.rev;
+        if (applied.kept?.length) keptNote = applied.kept.join("; ");
         const icon = authoring?.icon ?? now.body.icon;
         let nextBody = icon ? { ...applied.body, icon } : applied.body;
         if (authoring && !nextBody.pages.some((page) => !page.param))
@@ -1744,13 +1746,14 @@ export const shape = Effect.fn("KinSpaces.shape")(function* (
           ),
           undoTo: placing ? now.stored!.undoTo : now.rev,
         };
-        receipt =
+        const baseReceipt =
           input.why ??
           (creating !== undefined
             ? `Created ${nextBody.name} in All spaces`
             : authoring?.blank
               ? "Space rebuilt"
               : describeOps(base, input.ops));
+        receipt = keptNote ? `${baseReceipt} (${keptNote})` : baseReceipt;
       } else if (input.hiddenParts !== undefined) {
         const hide = new Set(input.hiddenParts);
         // An editor's toggles never reach the owner's Money parts: each stays as the team has it.
@@ -1923,7 +1926,7 @@ export const shape = Effect.fn("KinSpaces.shape")(function* (
         return {
           ok: true as const,
           rev: now.rev,
-          receipt: "No change",
+          receipt: keptNote ? `No change (${keptNote})` : "No change",
           ...(rebasedFrom === undefined ? {} : { rebasedFrom }),
         };
       }
