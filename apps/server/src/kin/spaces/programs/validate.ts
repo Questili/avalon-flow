@@ -681,7 +681,7 @@ function parseStart(ctx: Context, input: unknown): Start {
         fail(
           obj.when === "date"
             ? "Choose shared tasks, projects or a team list for the date."
-            : "Choose shared tasks, projects or a team list for the button.",
+            : "Record buttons work on shared tasks (work), projects and team lists (list:<id>), not Clients, Deals or Invoices. Workflows can’t send email outside the company.",
         );
       chargeChars(ctx, list.length);
       if (obj.when === "date") {

@@ -26,6 +26,8 @@ import { evaluateBoolean } from "./values.ts";
 import { ownerZone } from "../../work/recordRows.ts";
 import { runDay } from "./dates.ts";
 import { simulate } from "./preview.ts";
+import type { Process } from "./model.ts";
+import { isOwnerLevelSql } from "../../people/KinAccess.ts";
 
 const stale = invalid("The workflow changed. Read it again before continuing.");
 const edit = Schema.Struct({
@@ -54,6 +56,40 @@ export function onlyPreview(data: unknown) {
     )
   );
 }
+// One active Won rule per client. Owner-level people may learn which owner-level person made the
+// other rule, never its contents; a maker who is gone stays unnamed.
+const wonConflict = Effect.fn("SpaceProcesses.wonConflict")(function* (
+  person: Person,
+  def: Process,
+  othersOnly: boolean,
+) {
+  if (eventSource(def.start) !== "deals") return;
+  const sql = yield* SqlClient.SqlClient;
+  const client = workflowClient(def);
+  const active = yield* sql<{
+    person_id: string;
+    body: string;
+    maker: string | null;
+  }>`SELECT p.person_id, v.body, CASE WHEN m.removed_at IS NULL
+      AND ${sql.literal(isOwnerLevelSql("m"))} THEN m.display_name END AS maker
+    FROM kin_space_processes p JOIN kin_process_versions v USING(org_id,process_id,version)
+    LEFT JOIN kin_people m ON m.org_id=p.org_id AND m.person_id=p.person_id
+    WHERE p.org_id=${person.orgId} AND p.status='active' AND p.event='changed' AND p.source='deals'`;
+  for (const current of active) {
+    const other = yield* decode(current.body);
+    if (eventSource(other.start) !== "deals") continue;
+    const scope = workflowClient(other);
+    if (client && scope && client !== scope) continue;
+    if (current.person_id === person.personId) {
+      if (othersOnly) continue;
+      return `A Won rule is already on. Change “${escape(other.name, "”")}” instead.`;
+    }
+    if (current.maker)
+      return `“${escape(current.maker, "”")}” already has a rule for won deals turned on. Ask them to change it.`;
+    if (!othersOnly)
+      return "Someone else already has a rule for won deals turned on. Ask them to change it.";
+  }
+});
 const notify = (person: Person) =>
   Effect.flatMap(KinRefreshObserver, (hub) => hub.touch(person.orgId, "shell"));
 const pause = Effect.fn("SpaceProcesses.pause")(function* (
@@ -87,6 +123,8 @@ export const propose = Effect.fn("SpaceProcesses.propose")(function* (
   if (input.preview !== undefined) {
     const def = yield* checked(input.preview);
     yield* validateInputs(orgId, def);
+    const conflict = yield* wonConflict(actor, def, true);
+    if (conflict) return yield* invalid(conflict);
     const day =
       def.start.when === "date"
         ? runDay(def.start, input.example?.[def.start.field], yield* ownerZone(orgId))
@@ -132,6 +170,10 @@ export const propose = Effect.fn("SpaceProcesses.propose")(function* (
   }
   const def = yield* checked(original);
   yield* validateInputs(orgId, def);
+  if (input.draft !== undefined) {
+    const conflict = yield* wonConflict(actor, def, true);
+    if (conflict) return yield* invalid(conflict);
+  }
   const summary = yield* workflowSummary(actor, def, "check");
   const id =
     existing?.process_id ??
@@ -207,26 +249,8 @@ export const control = Effect.fn("SpaceProcesses.control")(function* (
       return yield* invalid("Restore the archived list before turning on this workflow.");
     yield* validateInputs(orgId, def);
     yield* workflowSummary(person, def, "check");
-    if (eventSource(def.start) === "deals") {
-      const client = workflowClient(def);
-      const active = yield* sql<{
-        person_id: string;
-        body: string;
-      }>`SELECT p.person_id, v.body FROM kin_space_processes p
-        JOIN kin_process_versions v USING(org_id,process_id,version)
-        WHERE p.org_id=${orgId} AND p.status='active' AND p.event='changed' AND p.source='deals'`;
-      for (const current of active) {
-        const other = yield* decode(current.body);
-        if (eventSource(other.start) !== "deals") continue;
-        const scope = workflowClient(other);
-        if (client && scope && client !== scope) continue;
-        return yield* invalid(
-          current.person_id === person.personId
-            ? `A Won rule is already on. Change “${escape(other.name, "”")}” instead.`
-            : "Someone else already has a rule for won deals turned on. Ask them to change it.",
-        );
-      }
-    }
+    const conflict = yield* wonConflict(person, def, false);
+    if (conflict) return yield* invalid(conflict);
     yield* sql`UPDATE kin_space_processes SET status='active',rev=rev+1,next_at=${schedule(def, now)},changed_at=${now}
       WHERE org_id=${orgId} AND process_id=${id}`;
     yield* notify(person);
