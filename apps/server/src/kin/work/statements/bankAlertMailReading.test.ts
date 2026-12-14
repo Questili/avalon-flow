@@ -740,3 +740,118 @@ describe("a bank status in a separate sentence or row", () => {
     }),
   );
 });
+
+describe("bank status context", () => {
+  const debit = "INR 1,250.00 debited from account **4821 on 18-11-2026. Reference REF887766.";
+  const credit = "INR 1,250.00 credited to account **4821 on 18-11-2026. Reference REF887766.";
+  const fee = "Cancellation fee of " + debit;
+  const check = (movement: string, suffix: string) =>
+    read(mail(`${movement}\n${suffix}`, { subject: "Transaction Alert" }), {
+      ...transaction,
+      direction: movement === credit ? "credit" : "debit",
+      currency: "INR",
+      date_printed: "18-11-2026",
+      reference: "REF887766",
+      counterparty: null,
+      balance: null,
+    });
+
+  it.effect.each([
+    ["status legend", debit, "Possible statuses: Successful; Failed; Pending."],
+    ["dispute list", debit, "Disputes cover declined; cancelled; or reversed charges only."],
+    ["credit legend", credit, "Possible statuses: Credited; Declined; On hold."],
+    ["example of a status", debit, "Report status issues, e.g. failed. Visit our help centre."],
+    [
+      "definition of a reversal",
+      debit,
+      "Wait 5 days for undone items, i.e. reversed. Do not retry.",
+    ],
+    ["quick links", debit, "Quick Links:\nSupport\nFailed\nDisputes\nUnsubscribe"],
+    ["help topics", credit, "Help Topics:\nDeclined\nDisputes\nContact Us"],
+    [
+      "status guide",
+      debit,
+      "Status Guide:\nCompleted\nMoney left your account.\nFailed\nNo money left your account.",
+    ],
+    [
+      "refund advice",
+      debit,
+      "Help Topics\nRefunded\nMerchant refunds reflect in 5-7 business days.",
+    ],
+    ["lost card", debit, "Card lost or stolen? Cancelled! Call 1800-555-0199 to order a new one."],
+    ["cancellation fee", fee, "Order Status\nCancelled"],
+    ["cancelled order credit", credit, "Order Status:\nCancelled"],
+    ["waiver", debit, "Waiver Request:\nDeclined"],
+    ["dispute", debit, "Dispute Status:\nDeclined"],
+    ["chargeback", debit, "Chargeback:\nDeclined"],
+    ["previous attempt", debit, "Previous Attempt:\nFailed\nCurrent Status:\nSuccessful"],
+    ["prior refund", debit, "Prior Refund Status:\nRefunded"],
+    [
+      "related attempt",
+      debit,
+      "Related attempt REF111222:\nDeclined\nCurrent transaction REF887766:\nSuccessful",
+    ],
+    ["mandate", debit, "Mandate status:\nCancelled"],
+    ["standing instruction", debit, "Standing Instruction Status:\nCancelled"],
+    ["card", debit, "Card Status:\nCancelled"],
+    ["autopay mandate", debit, "AutoPay Mandate:\nCancelled"],
+    ["overdraft protection", debit, "Overdraft protection:\nDeclined"],
+    ["negated HTML failure", debit, "Your payment has not&nbsp;failed."],
+    [
+      "conditional HTML payment failure",
+      debit,
+      "Do not retry if your&nbsp;payment failed. Call support.",
+    ],
+    ["HTML mandate", debit, "Note: your old mandate was&nbsp;cancelled."],
+    [
+      "example of a failed payment",
+      debit,
+      "Report issues, e.g. payment failed. Visit our help centre.",
+    ],
+    ["no carry across a blank line", debit, "Status:\n\nFailed"],
+    ["second block is not the field value", debit, "Status:\nSuccessful; Failed; Pending"],
+    ["reversal credit", credit, "Payment status:\r\nRefunded"],
+  ] as const)("keeps money that moved: %s", ([, movement, suffix]) =>
+    Effect.gen(function* () {
+      const result = yield* check(movement, suffix);
+      assert.strictEqual(result._tag, "alert");
+      if (result._tag === "alert")
+        assert.include(result.alert, {
+          direction: movement === credit ? "credit" : "debit",
+          account: "4821",
+          amountMinor: 125000,
+        });
+    }),
+  );
+
+  it.effect.each([
+    // Without a question mark these FAQ headings read exactly like a real status line.
+    [
+      "payment failure FAQ",
+      debit,
+      "Frequently Asked Questions\nPayment failed\nIf money was deducted for a failed attempt, it returns in 5 business days.",
+    ],
+    [
+      "reversal help heading",
+      debit,
+      "Help Topics\nTransaction reversed\nReversals settle within 3-5 working days.",
+    ],
+    [
+      "cancellation help heading",
+      credit,
+      "Help Topics\nPayment cancelled\nCancelled mandates stop future auto-debits.",
+    ],
+    ["status on next line", debit, "Status:\nFailed"],
+    ["label without colon", credit, "Status\nDeclined."],
+    ["transaction status on next line", debit, "Transaction Status:\r\nReversed"],
+    ["payment status on next line", debit, "Payment status:\nRefunded. Call us."],
+    ["status label after a sentence", debit, "See details. Status:\nCancelled"],
+  ] as const)("refuses an explicit movement status: %s", ([, movement, suffix]) =>
+    Effect.gen(function* () {
+      assert.deepStrictEqual(yield* check(movement, suffix), {
+        _tag: "rejected",
+        reason: "unparsed",
+      });
+    }),
+  );
+});

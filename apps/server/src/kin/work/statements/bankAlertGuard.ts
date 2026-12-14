@@ -18,8 +18,14 @@ const NON_AMOUNT_LABEL =
   /\b(?:account|a\/c|card)(?:\s+(?:no\.?|number|ending(?:\s+(?:in|with))?))?\s*:?\s*$|\b(?:ref(?:erence)?|utr)(?:\s+(?:no\.?|number))?\s*:?\s*$/i;
 const NOT_MOVED =
   /\b(?:not|never|failed|declined|rejected|reversed|scheduled|pending|will|ignore|reply|due|upcoming|hold|blocked|requested|to be)\b/i;
-const UNDONE_STATUS =
-  /^(?:(?:the|this|your)\s+)?(?:(?:transaction|txn|payment|transfer)\s+)?(?:status\s*:\s*)?(?:(?:has\s+been|was|is)\s+)?(?:failed|declined|cancelled|canceled|unsuccessful|(?<reversal>reversed|refunded))$/i;
+const STATUS_LABEL =
+  /^(?:(?:the|this|your)\s+)?(?:(?:transaction|txn|payment|transfer)\s+)?status\s*:?$/i;
+const STATUS_PREFIX =
+  /^(?:(?:the|this|your)\s+)?(?:(?:transaction|txn|payment|transfer)\s+(?:status\s*:\s*)?|status\s*:\s*)(?:(?:has\s+been|was|is)\s+)?/i;
+const UNDONE_WORD =
+  /^(?:failed|declined|cancelled|canceled|unsuccessful|(?<reversal>reversed|refunded))$/i;
+// Keep “Payment failed?” as a question; entities and abbreviations don't end a sentence.
+const STATUS_BREAK = /(?<!&[a-z0-9#]{1,12});|!|\.(?=\s|$)(?<!\b(?:e\.g|i\.e)\.)|(?<=\?)/i;
 const CURRENCY_LABEL = /\bcurrency(?: code)?\s*:\s*(\S+)/gi;
 const CURRENCY_TOKEN = String.raw`(?:[A-Z]{3}|[A-Za-z]{0,3}\p{Sc}|[Rr][Ss]\.?)`;
 const currencyBefore = new RegExp(String.raw`(?<![\p{L}\p{Sc}])(${CURRENCY_TOKEN})[ \t]*$`, "u");
@@ -154,10 +160,19 @@ export const verifyBankAlert = (
   )
     return null;
 
-  // Keep the question mark in “Payment failed? Contact support.” A reversal can be a real credit.
-  for (const block of text.split(/[\r\n;!]|\.(?=\s|$)|(?<=\?)/)) {
-    const status = UNDONE_STATUS.exec(block.trim());
-    if (status && (direction === "debit" || !status.groups?.reversal)) return null;
+  // A bare word like “Cancelled” can refer to a mandate or a card. Only bind it to the
+  // movement when the bank put the status label immediately above the value.
+  let afterStatusLabel = false;
+  for (const line of text.split(/\r\n?|\n/)) {
+    const blocks = line.split(STATUS_BREAK);
+    for (const [index, part] of blocks.entries()) {
+      const block = part.trim();
+      const prefix = STATUS_PREFIX.exec(block);
+      if (!prefix && !(index === 0 && afterStatusLabel)) continue;
+      const status = UNDONE_WORD.exec(prefix ? block.slice(prefix[0].length) : block);
+      if (status && (direction === "debit" || !status.groups?.reversal)) return null;
+    }
+    afterStatusLabel = STATUS_LABEL.test(blocks.at(-1)!.trim());
   }
 
   const figures = [...figuresIn(text)];
