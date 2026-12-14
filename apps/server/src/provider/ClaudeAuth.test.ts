@@ -37,7 +37,7 @@ case "$1 $2" in
   else
     IFS= read -r code || { echo "Input ended before a code was pasted."; exit 1; }
     printf '%s' "$code" > "$dir/received"
-    [ "$code" = good-code ] || exit 1
+    [ "$code" = 'good-code#state' ] || exit 1
   fi
   touch "$dir/signed-in"
   echo "Login successful."
@@ -96,9 +96,12 @@ describe.skipIf(HostProcess.Platform.defaultValue() === "win32")("Claude Code si
         url: PRINTED_URL,
         acceptsCallback: true,
       });
-      yield* controller.complete(owner, { flowId: prompt.flowId!, callbackUrl: " good-code " });
+      yield* controller.complete(owner, {
+        flowId: prompt.flowId!,
+        callbackUrl: " good-code#state ",
+      });
       assert.strictEqual((yield* finished).phase, "succeeded");
-      assert.strictEqual(yield* fs.readFileString(`${dir}/received`), "good-code");
+      assert.strictEqual(yield* fs.readFileString(`${dir}/received`), "good-code#state");
       assert.strictEqual((yield* fs.readFileString(`${dir}/method`)).trim(), "--console");
       assert.strictEqual(changes(), 1);
     }).pipe(Effect.scoped, Effect.provide(testLayer)),
@@ -121,17 +124,24 @@ describe.skipIf(HostProcess.Platform.defaultValue() === "win32")("Claude Code si
 
   it.live("fails without echoing a rejected code", () =>
     Effect.gen(function* () {
-      const { controller, waiting, finished, changes } = yield* makeHarness();
+      const { fs, dir, controller, waiting, finished, changes } = yield* makeHarness();
       yield* controller.start(owner, Effect.void, "claudeai", undefined, "client");
       const prompt = yield* waiting;
       const malformed = yield* Effect.flip(
-        controller.complete(owner, { flowId: prompt.flowId!, callbackUrl: "secret code-123" }),
+        controller.complete(owner, { flowId: prompt.flowId!, callbackUrl: "secret code#123" }),
       );
       assert.notInclude(malformed.detail, "secret");
-      yield* controller.complete(owner, { flowId: prompt.flowId!, callbackUrl: "secret-code-123" });
+      // Without the part after `#`, the CLI would ask again and never exit; it never sees it.
+      const incomplete = yield* Effect.flip(
+        controller.complete(owner, { flowId: prompt.flowId!, callbackUrl: "secret-code#" }),
+      );
+      assert.match(incomplete.detail, /incomplete/);
+      assert.notInclude(incomplete.detail, "secret");
+      assert.isFalse(yield* fs.exists(`${dir}/received`));
+      yield* controller.complete(owner, { flowId: prompt.flowId!, callbackUrl: "secret-code#123" });
       const done = yield* finished;
       assert.strictEqual(done.phase, "failed");
-      assert.notInclude(JSON.stringify(done), "secret-code-123");
+      assert.notInclude(JSON.stringify(done), "secret-code#123");
       // The CLI ran to the end, so the provider re-probes even though sign-in failed.
       assert.strictEqual(changes(), 1);
     }).pipe(Effect.scoped, Effect.provide(testLayer)),
@@ -142,7 +152,7 @@ describe.skipIf(HostProcess.Platform.defaultValue() === "win32")("Claude Code si
       const { controller, waiting, finished } = yield* makeHarness({ statusSaysSignedOut: true });
       yield* controller.start(owner, Effect.void, "claudeai", undefined, "client");
       const prompt = yield* waiting;
-      yield* controller.complete(owner, { flowId: prompt.flowId!, callbackUrl: "good-code" });
+      yield* controller.complete(owner, { flowId: prompt.flowId!, callbackUrl: "good-code#state" });
       const done = yield* finished;
       assert.strictEqual(done.phase, "failed");
       assert.include(done.message, "did not report a signed-in account");
