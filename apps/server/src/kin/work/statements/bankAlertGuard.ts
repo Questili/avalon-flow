@@ -20,8 +20,14 @@ const NOT_MOVED =
   /\b(?:not|never|failed|declined|rejected|reversed|scheduled|pending|will|ignore|reply|due|upcoming|hold|blocked|requested|to be)\b/i;
 const CURRENCY_LABEL = /\bcurrency(?: code)?\s*:\s*(\S+)/gi;
 const CURRENCY_TOKEN = String.raw`(?:[A-Z]{3}|[A-Za-z]{0,3}\p{Sc}|[Rr][Ss]\.?)`;
-const currencyBefore = new RegExp(String.raw`(?<![\p{L}\p{Sc}])(${CURRENCY_TOKEN})[ \t ]*$`, "u");
-const currencyAfter = new RegExp(String.raw`^[ \t ]*(${CURRENCY_TOKEN})(?![\p{L}\p{Sc}])`, "u");
+const currencyBefore = new RegExp(
+  String.raw`(?<![\p{L}\p{Sc}])(${CURRENCY_TOKEN})[ \t\u00a0]*$`,
+  "u",
+);
+const currencyAfter = new RegExp(
+  String.raw`^[ \t\u00a0]*(${CURRENCY_TOKEN})(?![\p{L}\p{Sc}])`,
+  "u",
+);
 const ENDING =
   /(?:\b(?:account|a\/c|card)(?:\s+(?:no\.?|number|ending(?:\s+(?:in|with))?))?\s*:?\s*[*x•]*|[*x•]{2,})(\d{4,})(?!\d)/gi;
 
@@ -70,7 +76,9 @@ function* figuresIn(text: string) {
       if (NON_AMOUNT_LABEL.test(before)) continue;
       const prefix = currencyBefore.exec(before)?.[1];
       // "-INR 500.00": the sign is printed before the currency, outside the figure.
-      const negative = prefix !== undefined && /[-−]\s*$/.test(before.replace(currencyBefore, ""));
+      // "Avl bal - INR 500.00" and "bal-INR 500.00" use the dash as a separator.
+      const negative =
+        prefix !== undefined && /(?:^|[\s:(])[-−]$/.test(before.replace(currencyBefore, ""));
       const suffix = currencyAfter.exec(after)?.[1];
       if (
         (prefix === undefined && /[\p{L}\d*/#-]$/u.test(before)) ||
