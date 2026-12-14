@@ -21,7 +21,8 @@ devices later from **Your devices**; see [Your devices](./kin.md#your-devices).
 
 Your agents need an AI account before they can work. In Chats, choose **Create Chief of staff**. If no
 account is signed in yet, the form says so. Choose **Sign in to an AI account** to open **Providers**.
-On the web you can also go there yourself: **Settings → This computer → Providers**.
+You can also go there yourself: on the web **Settings → This computer → Providers**, on the phone
+**Settings → Agents & automation → Providers**.
 
 - **Claude:** choose **Sign in** and open the sign-in page. Sign in at Claude. It shows a one-time code.
   Copy the whole code, including the part after `#`, paste it into **Paste the code** and choose
@@ -96,7 +97,7 @@ in it; see [Taking your data out](./kin.md#taking-your-data-out).
 
 - **Avalon Flow's computer** (**Settings → Activity & host** on the web, **Settings → Activity** on
   the phone) lists what needs attention and what to do about each item.
-- **Providers** (on the web, **Settings → This computer → Providers**) shows whether an AI account is
-  still signed in. Sign in again there.
+- **Providers** (on the web **Settings → This computer → Providers**, on the phone **Settings → Agents
+  & automation → Providers**) shows whether an AI account is still signed in. Sign in again there.
 - Ask your Chief of staff what happened. It can explain a recent workflow run or a change it made.
 - If you can't get in at all, ask the person who set up your company's computer for a new link.
