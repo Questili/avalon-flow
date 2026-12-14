@@ -80,7 +80,7 @@ export const rowTotal = (props: Drawn, row: KinSpaceRow) => {
 };
 
 /** Applies an incremental host delta (`sinceSeq`) onto an already-loaded row prefix. */
-export function applySpaceRowsDelta(
+function applySpaceRowsDelta(
   prev: ReadonlyArray<KinSpaceRow>,
   delta: KinSpaceRowsDelta,
   limit: number,

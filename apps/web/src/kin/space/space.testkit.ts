@@ -23,12 +23,12 @@ import type { Kit } from "./kit";
 
 export const SPACE_TEST_ZOYA = KinPersonId.make("person-zoya");
 
-export const SPACE_TEST_SHELL: KinShell = {
+const SPACE_TEST_SHELL: KinShell = {
   rev: 0,
   sections: ["clients", "deals", "money", "invoices", "docs"].map((id) => ({ id, on: true })),
 };
 
-export const SPACE_TEST_TARGET = { environmentId: "env", orgId: "org" } as unknown as Kit["target"];
+const SPACE_TEST_TARGET = { environmentId: "env", orgId: "org" } as unknown as Kit["target"];
 
 type RegistryInitialValues = NonNullable<
   NonNullable<Parameters<typeof AtomRegistry.make>[0]>["initialValues"]
