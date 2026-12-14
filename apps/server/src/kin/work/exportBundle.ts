@@ -32,6 +32,8 @@ import * as ServerConfig from "../../config.ts";
 import { KinFiles } from "../files/KinFiles.ts";
 import { openStored } from "../files/stored.ts";
 import { checkExportSize } from "./exportSize.ts";
+import { logoFile } from "../gendocs/brand.ts";
+import { CHARACTER_ORIGIN } from "./docs.ts";
 import { docFileGone } from "./teamView.ts";
 import { KinMemoryChanges } from "../memory/MemoryChanges.ts";
 import * as SecretScan from "../memory/secretScan.ts";
@@ -56,6 +58,9 @@ import {
   type ListDef,
   type PresetId,
 } from "./registers.ts";
+import { spacesFor, schedulesFor } from "./exportSpaces.ts";
+import { numbersFor, budgetsFor, linksFor, statementsFor } from "./exportFigures.ts";
+import { agentsFor, companyFor } from "./exportCompany.ts";
 import { zipStream, type ZipEntry } from "./zipStream.ts";
 
 /**
@@ -82,6 +87,17 @@ export const EXPORT_READS = [
   "kin_message_attachments",
   "kin_files",
   "kin_file_copies",
+  "kin_leads",
+  "kin_company_profile",
+  "kin_number_values",
+  "kin_money_budgets",
+  "kin_record_links",
+  "kin_widgets",
+  "kin_space_shapes",
+  "kin_space_processes",
+  "kin_process_versions",
+  "kin_schedules",
+  "kin_scheduled_memory",
 ] as const;
 
 /** Rows `kin import` takes as entries; the rest are rows of their own or files here. */
@@ -287,7 +303,8 @@ const make = Effect.fn("KinExport.make")(function* (
 ) {
   const sql = yield* SqlClient.SqlClient;
   const fs = yield* FileSystem.FileSystem;
-  const { attachmentsDir } = yield* ServerConfig.ServerConfig;
+  const config = yield* ServerConfig.ServerConfig;
+  const { attachmentsDir } = config;
   const zone = yield* ownerZone(orgId);
   const [org] = yield* sql<{ name: string }>`SELECT name FROM kin_orgs WHERE org_id = ${orgId}`;
   const lists = yield* allLists(orgId);
@@ -360,7 +377,8 @@ const make = Effect.fn("KinExport.make")(function* (
   const pages = (registers: ReadonlyArray<string>, not: boolean) =>
     Stream.paginate("", (after: string) =>
       sql<RecordRow>`${selectRecords} WHERE org_id = ${orgId}
-          AND (r.register_id <> 'docs' OR NOT ${docFileGone(sql)})
+          AND (r.register_id <> 'docs' OR (NOT ${docFileGone(sql)}
+            AND substr(coalesce(r.origin_key,''),1,${CHARACTER_ORIGIN.length}) <> ${CHARACTER_ORIGIN}))
           AND ${not ? sql`register_id NOT IN ${sql.in(registers)}` : sql`register_id IN ${sql.in(registers)}`}
           AND record_id > ${after} ORDER BY record_id LIMIT ${PAGE}`.pipe(
         Effect.map(
@@ -798,6 +816,51 @@ const make = Effect.fn("KinExport.make")(function* (
   const missing: Array<string> = [];
   const service = yield* KinMemoryChanges;
   const scanner = yield* SecretScan.KinSecretScan.pipe(Effect.provide(SecretScan.layer));
+  const safeToWrite = Effect.fn("KinExport.safeToWrite")(function* (
+    name: string,
+    words: string,
+    report = true,
+  ) {
+    const checked = yield* scanner
+      .scan({
+        orgId,
+        files: [{ path: `${name}.jsonl`, content: new TextEncoder().encode(words) }],
+      })
+      .pipe(Effect.option);
+    if (Option.isSome(checked) && checked.value.length === 0) return true;
+    if (report) missing.push(`${name}  an item did not pass the secret check`);
+    return false;
+  });
+  // Read twice so neither format needs an in-memory copy of the company. Screen the same projection for both.
+  const section = <E, R>(
+    name: string,
+    source: Stream.Stream<{ row: unknown; text: string }, E, R>,
+  ) =>
+    Stream.fromIterable(["jsonl", "txt"]).pipe(
+      Stream.mapEffect((format) =>
+        Effect.gen(function* () {
+          const context = yield* Effect.context<R>();
+          return {
+            name: `${name}.${format}`,
+            data: source.pipe(
+              Stream.provideContext(context),
+              Stream.mapEffect(({ row, text }) =>
+                Effect.gen(function* () {
+                  const json = line(row);
+                  if (!(yield* safeToWrite(name, json + text, format === "jsonl"))) return "";
+                  return format === "jsonl" ? json : text + "\n\n";
+                }),
+              ),
+              Stream.catch(() => {
+                missing.push(`${name}.${format}  could not finish reading this section`);
+                return Stream.empty;
+              }),
+              Stream.encodeText,
+            ),
+          };
+        }),
+      ),
+    );
   const memory = Stream.unwrap(
     Effect.gen(function* () {
       // list reads the company branch only. Raw slots also contain rules and private notes.
@@ -809,25 +872,27 @@ const make = Effect.fn("KinExport.make")(function* (
       return Stream.fromIterable(current.value.items).pipe(
         Stream.mapEffect(({ title, preview }) =>
           Effect.gen(function* () {
-            const checked = yield* scanner
-              .scan({
-                orgId,
-                files: [
-                  {
-                    path: "memory.jsonl",
-                    content: new TextEncoder().encode(`${title}\n${preview}`),
-                  },
-                ],
-              })
-              .pipe(Effect.option);
-            if (Option.isNone(checked) || checked.value.length > 0) {
-              missing.push("memory  an item did not pass the secret check");
-              return "";
-            }
+            if (!(yield* safeToWrite("memory", `${title}\n${preview}`))) return "";
             return line({ title, preview });
           }),
         ),
       );
+    }),
+  );
+  const company = yield* companyFor(viewer, org?.name ?? "");
+  const companyLogo = Stream.unwrap(
+    Effect.gen(function* () {
+      if (!company.logo || !(yield* chat.attachmentReadable(viewer, company.logo.attachmentId)))
+        return Stream.empty;
+      const file = yield* logoFile(company.logo).pipe(
+        Effect.provideService(FileSystem.FileSystem, fs),
+        Effect.provideService(ServerConfig.ServerConfig, config),
+      );
+      if (!file) {
+        missing.push("company/logo  not found or changed");
+        return Stream.empty;
+      }
+      return Stream.make({ name: `company/logo.${file.extension}`, data: Stream.make(file.bytes) });
     }),
   );
   const library = yield* KinFiles;
@@ -915,7 +980,16 @@ const make = Effect.fn("KinExport.make")(function* (
     KIN_EXPORT_LEAVES,
     "chats.txt and chats.jsonl  Chats you can read, each followed by its posted messages, oldest first. Archived chats are not included. Attachments are in chats/ by ID.",
     "memory.jsonl  Current company memory titles and previews as shown in the app. Full memory stays on the host.",
-    "Not included: private chats and memory you cannot open, agents, check-ins, connections and their keys, social posts, the Files Bin, budgets, statements, settings, project membership, assignments, repeats, doc and entry history, chat pins and promises.",
+    "spaces.txt and spaces.jsonl  Layouts for your Spaces and the workflow summaries you can see.",
+    "schedules.txt and schedules.jsonl  Schedules and check-ins in the company list, including recent completed items.",
+    "numbers.txt and numbers.jsonl  Tracked numbers and recorded values, including corrections.",
+    "The counter that picks the next invoice number is not included; numbers already given are on each document.",
+    "budgets.txt and budgets.jsonl  Spending limits and this month’s spending.",
+    "links.txt and links.jsonl  Links between entries you can open.",
+    "statements.txt and statements.jsonl  Statement review cards and rows you can see. Recorded transactions are in the entries.",
+    "agents.txt and agents.jsonl  Agents and their current characters as shown on their pages. Character docs are here instead of in docs/.",
+    "company.txt and company.jsonl  Company details without bank information. The current logo is in company/ if you can open it.",
+    "Not included: private chats and memory you cannot open, connections and their keys, social posts, the Files Bin, settings, project membership, assignments, repeats, doc and entry history, chat pins and promises.",
     "",
     `${EXPORT_RECORDS_FILE}  Clients, contacts, projects, every list and its entries with their payments, in the format \`kin import\` reads.`,
     `                   Restore it as the server owner on the computer running Avalon Flow with: kin import --file ${EXPORT_RECORDS_FILE} --apply`,
@@ -951,6 +1025,15 @@ const make = Effect.fn("KinExport.make")(function* (
         ),
       ),
       Stream.concat(Stream.make({ name: "memory.jsonl", data: memory.pipe(Stream.encodeText) })),
+      Stream.concat(section("spaces", spacesFor(viewer))),
+      Stream.concat(section("schedules", schedulesFor(viewer))),
+      Stream.concat(section("numbers", numbersFor(viewer, missing))),
+      Stream.concat(section("budgets", budgetsFor(viewer))),
+      Stream.concat(section("links", linksFor(viewer))),
+      Stream.concat(section("statements", statementsFor(viewer))),
+      Stream.concat(section("agents", agentsFor(viewer))),
+      Stream.concat(section("company", Stream.make(company))),
+      Stream.concat(companyLogo),
       Stream.concat(docEntries),
       Stream.concat(companyFiles),
       // Last: the docs and entries above named the files.

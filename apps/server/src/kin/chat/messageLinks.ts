@@ -471,12 +471,32 @@ export const nameKeys = Effect.fn("KinMessageLinks.nameKeys")(function* (
     const before = out.slice(0, from);
     const after = out.slice(to);
     const lower = name.toLowerCase();
-    if (row.number === null) names.push({ text: name, key: row.key });
-    // "Logo files (W-3)", "W-3 (Logo files)" or "W-3: Logo files" already names it: the key goes.
-    if (before.toLowerCase().endsWith(`${lower} (`) && after.startsWith(")")) {
-      out = `${before.slice(0, -2)}${after.slice(1)}`;
+    const quoted = /^, (?:"([^"\n]+)"|“([^”\n]+)”)/u.exec(after);
+    if (quoted !== null) {
+      const title = quoted[1] ?? quoted[2]!;
+      if (title.toLowerCase() !== lower) continue;
+      if (row.number === null) names.push({ text: title, key: row.key });
+      out = before + after.slice(2);
       continue;
     }
+    if (after.startsWith(")") && before.endsWith(" (")) {
+      const prefix = before.slice(0, -2);
+      const folded = prefix.toLowerCase();
+      const wrap = [
+        ["", ""],
+        ["**", "**"],
+        ['"', '"'],
+        ["“", "”"],
+      ].find(([open, close]) => folded.endsWith(`${open}${lower}${close}`));
+      if (wrap !== undefined) {
+        const end = prefix.length - wrap[1]!.length;
+        if (row.number === null)
+          names.push({ text: prefix.slice(end - name.length, end), key: row.key });
+        out = prefix + after.slice(1);
+        continue;
+      }
+    }
+    if (row.number === null) names.push({ text: name, key: row.key });
     const lead = /^(?: \(|:? | [–-] )/.exec(after)?.[0];
     if (lead !== undefined && after.slice(lead.length).toLowerCase().startsWith(lower)) {
       const rest = after.slice(lead.length + name.length);

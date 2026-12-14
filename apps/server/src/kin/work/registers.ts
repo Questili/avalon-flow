@@ -55,7 +55,7 @@ import { dayIn, isCurrency } from "./money.ts";
 import { cardAnswer } from "./ownerCards.ts";
 import { BILL_TO_FIELDS, hasBillTo } from "./billTo.ts";
 import { countedEntry } from "./recordRows.ts";
-import { seenBy, type KinViewer } from "./teamView.ts";
+import { seenBy, teamLists, type KinViewer } from "./teamView.ts";
 import { typedSql } from "../chat/keySent.ts";
 import { checkMoves, ListStateMove } from "./listMoves.ts";
 
@@ -514,6 +514,29 @@ export const allLists = Effect.fn("KinRegisters.all")(function* (orgId: KinOrgId
     ),
     ...defined.map((def) => [def.id, def] as const),
   ]);
+});
+
+/** Resolve tool input only, never a stored id. Only offer names available to this audience. */
+export const listByName = Effect.fn("KinRegisters.listByName")(function* (
+  orgId: KinOrgId,
+  name: string,
+  shared: boolean,
+  known?: ReadonlyMap<string, ListDef>,
+) {
+  const lists = known ?? (yield* allLists(orgId));
+  const team = shared ? yield* teamLists(orgId) : undefined;
+  const choices = [...lists.values()].filter(
+    (list) =>
+      list.archivedAt === null &&
+      (team === undefined || list.builtIn !== null || team.has(list.id)),
+  );
+  const matches = choices.filter((one) => typedName(one.name) === typedName(name));
+  if (matches.length === 1) return matches[0]!;
+  const options = matches.length > 0 ? matches : choices;
+  return yield* new KinChatError({
+    reason: "not_found",
+    message: `${matches.length ? "More than one list matches" : "There is no list"} ${name.slice(0, 60)}. Choose a list by id: ${options.map((one) => `${one.name} (${one.id})`).join(", ")}.`,
+  });
 });
 
 export const unknownList = (id: string) =>

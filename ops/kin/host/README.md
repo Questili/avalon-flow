@@ -58,7 +58,7 @@ Run health again. Exit 0 means all checks passed. It compares the process commit
 
 0. Root: `git clone --branch main https://github.com/Questili/avalon-flow /root/kin-ops`. Check out the approved SHA there. Install `curl git gh git-filter-repo gitleaks sqlite3 pkg-config libsecret-1-dev gcc` from apt and a root-owned Node ≥22.12 with npm for the sandbox.
 1. Root: `/root/kin-ops/ops/kin/host/setup.sh --prepare`. This defers the checklist until step 4.
-2. In a kin shell: `curl -fsSL https://mise.run | sh`, then `mise use -g node@<engines.node>` from the release’s package.json. Run `npm install -g vite-plus @openai/codex && mise reshim` and `curl -fsSL https://claude.ai/install.sh | bash`. After a Node bump, select the new global Node and reinstall npm globals.
+2. In a kin shell: `curl -fsSL https://mise.run | sh`, then `mise use -g node@<engines.node>` from the release’s package.json. Install Vite+ with the same lines as step 2 of `install.sh` (its own installer, not the npm package, which cannot build). Run `npm install -g @openai/codex && mise reshim` and `curl -fsSL https://claude.ai/install.sh | bash`. After a Node bump, select the new global Node and reinstall npm globals.
 3. As kin: `git clone --branch main https://github.com/Questili/avalon-flow ~/t3code && cd ~/t3code && cp .env.example .env && ops/kin/host/update.sh <commit>`.
 4. Root: `/root/kin-ops/ops/kin/host/setup.sh` at the same SHA. Check the full checklist, then finish by hand as above.
 

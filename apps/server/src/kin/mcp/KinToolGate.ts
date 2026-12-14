@@ -784,6 +784,11 @@ export const layer = ReadTools.layer.pipe(
     Layer.mergeAll(
       // First, so innermost: a confined turn's own refusal answers before this one.
       leadCallRefusal(Effect.succeed(outsideWorkGate), recordTool("tool.outside_work")),
+      McpToolPolicy.toolCallGate(
+        (name, args) =>
+          Effect.succeed(name !== "docs_search" || !Predicate.hasProperty(args, "query")),
+        "For docs_search, use text instead of query.",
+      ),
       leadChildResultMarks,
       callCounts,
       turnEvents,

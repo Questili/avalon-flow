@@ -20,6 +20,7 @@ import * as SqlClient from "effect/sql/SqlClient";
 import type { SqlError } from "effect/sql/SqlError";
 
 import { KinChatService } from "../chat/KinChatServiceKey.ts";
+import { MINUTE_MS } from "../durations.ts";
 import { shortHash } from "../shortHash.ts";
 import { isOwnService, personConnections, proposalWaits } from "../connections/ConnectionRows.ts";
 import * as KinEventQueue from "../lead/KinEventQueue.ts";
@@ -36,7 +37,7 @@ import { DEFAULT_STAGES, stagesOf } from "../work/dealStages.ts";
 import { dayIn, formatMoneyPlain } from "../work/money.ts";
 import { principalOfText } from "../work/projectSpine.ts";
 import { labelledNow, owedInvoices, ownerZone, startOfDay } from "../work/recordRows.ts";
-import { crmSeenBy, seenBy, viewerOfPeople } from "../work/teamView.ts";
+import { crmSeenBy, seenBy, viewerOfPeople, VISIBLE_FIELDS_ONLY } from "../work/teamView.ts";
 import { plainFactCardTap } from "./plainFactCardTap.ts";
 import { HEAD_STARTS_PER_DAY } from "./prepareSenses.ts";
 import { daysText, iso, type SenseContext } from "./senses/shared.ts";
@@ -67,6 +68,8 @@ const FOLLOW_UPS = new Set<string>([
 /** After an agent's task for it is dropped, a deal or project gets no new proposal this long. */
 const DECLINED_REST_MS = 14 * DAY_MS;
 const JUST_DONE_MS = DAY_MS;
+// Let a conversation finish setting up a task or closing a deal before starting work on it.
+const DRAFT_GRACE_MS = 10 * MINUTE_MS;
 /** A prep note this close to its meeting comes too late to read: none is made. */
 const PREP_BEFORE_MS = 2 * HOUR_MS;
 /** What a prep note lists of the client's open work, at most. */
@@ -138,7 +141,8 @@ const stillDue = Effect.fnUntraced(function* (
     seesClients: number;
     carded: number;
     linkedAt: number | null;
-  }>`SELECT r.due_at AS "dueAt", (r.side = 'theirs') AS theirs, p.time_zone AS zone,
+    changedAt: number;
+  }>`SELECT MAX(r.created_at, r.updated_at) AS "changedAt", r.due_at AS "dueAt", (r.side = 'theirs') AS theirs, p.time_zone AS zone,
       (SELECT MAX(k.done_at) FROM kin_connection_asks k WHERE k.org_id = r.org_id
         AND k.entry_record_id = r.record_id AND k.state = 'sent') AS "sentAt",
       EXISTS (SELECT 1 FROM kin_record_links l JOIN kin_records d ON d.org_id = l.org_id
@@ -179,6 +183,7 @@ const stillDue = Effect.fnUntraced(function* (
   // A doc they can open, linked to it since its day began, is its first piece: a later wake
   // writes nothing.
   if (row.client === 0) {
+    if (row.changedAt > at - DRAFT_GRACE_MS) return undefined;
     if (row.linkedAt !== null && row.linkedAt >= startOfDay(dayIn(row.dueAt, zone), zone))
       return undefined;
     return { zone, path: "doc" as const, of: "task" as const };
@@ -436,7 +441,8 @@ const stillUnplanned = Effect.fnUntraced(function* (
       AND ${
         plan
           ? sql`r.register_id = 'projects' AND r.state = 'open' AND p.access = 'owner'`
-          : sql`((r.register_id = 'deals' AND r.state = 'open')
+          : sql`MAX(r.created_at, r.updated_at) <= ${at - DRAFT_GRACE_MS}
+          AND ((r.register_id = 'deals' AND r.state = 'open')
             OR (r.register_id = 'clients' AND r.category = 'prospect' AND r.state <> 'dropped'))
           AND ((r.owner_kind = 'person' AND r.owner_id = ${personId})
             OR (r.register_id = 'deals' AND r.owner_kind = 'agent'
@@ -872,7 +878,7 @@ export const DRAFT_MEETING_OUTCOME = (
   `Avalon Flow woke you for ${name}: their meeting below with a client has passed and no outcome is noted. Ask them once with kin_ask in this chat: question "How did ${meeting.title} go?", answers "It didn't happen" (run drop) and "Nothing to follow up" (run done), about ${meeting.key}, and detail "Or reply here in a line or two: I'll note it on ${meeting.key}, ${mail === undefined ? "write you call notes for the follow-up" : `draft the follow-up to ${mail.to} for your Confirm`} and add the action items to Tasks." Say nothing else now. When they reply with how it went: close that ask with kin_ask close and their answer, then put what they said in ${meeting.key}'s notes and mark it done with record_update, ${mail === undefined ? "give them call notes for the follow-up here (there is no mailbox of theirs or no contact to write to)" : `draft the follow-up to the contact below with kin_connection_call mail_send from ${ownMailbox(mail.from)}, promising nothing for us that their reply and the records don't hold`}, and record each action item, even one the client asked for, as a Work row, owner the person their reply names for it, else them: never an agent, as no agent starts a task Avalon Flow's wake gave it. Nothing goes until they tap Confirm: never say it was sent. ${mail === undefined ? `After the call notes, say in one short line that ${meeting.key} is noted and done and how many action items are on Tasks; their tasks show them, so don't list them.` : `Then tell them in one short line that ${meeting.key} is noted and done, the follow-up waits on its card for their Confirm, and how many action items are on Tasks. The cards show the mail and the tasks, so say nothing more about them.`}`;
 /** The wake's own line for a deal, or a prospect with no deal, that has no next step. */
 export const PROPOSE_STEP = (name: string, deal: boolean) =>
-  `Avalon Flow woke you for ${name}: ${deal ? "the deal below" : "the prospect below, which has no deal,"} has no next step. Add one: a single Work row with record_create for this client${deal ? " and deal" : ""}, owner them (no agent starts a task Avalon Flow's wake gave it), due a day this week, titled as the step itself (a call, a mail, a demo, a quote), from the last contact and comment below. Never offer a price, date or term the records don't hold. Make nothing else. Then tell them in one short line what you added, with its key, and that it is on Tasks. The task shows why you added it, so say nothing more about it.`;
+  `Avalon Flow woke you for ${name}: ${deal ? "the deal below" : "the prospect below, which has no deal,"} has no next step. Add one: a single Work row with record_create for this client${deal ? " and deal" : ""}, owner them (no agent starts a task Avalon Flow's wake gave it), due a day this week, titled as the step itself (a call, a mail, a demo, a quote), from the last contact and comment below. Never offer terms or dates the records don't hold. ${VISIBLE_FIELDS_ONLY} Make nothing else. Then tell them in one short line what you added, with its key, and that it is on Tasks. The task shows why you added it, so say nothing more about it.`;
 /** The wake's own line for a project with no plan: its breakdown as tasks on Tasks. */
 export const PROPOSE_PLAN = (name: string) =>
   `Avalon Flow woke you for ${name}: the project below has no milestones and no open tasks. Propose its plan in one record_create call: at most 8 tasks, each with the project, a size (S, M or L), an owner from the people among its members, or none where no one's role fits (the task still goes in) and a one-line reason, and milestones only where its own words name stages. A reason rests on the project's own words or on what people_read gives for that owner, such as their role, since that is all Avalon Flow knows of them. No task goes to an agent, as no agent starts a task Avalon Flow's wake gave it. Use only the project's own words, its docs and the records below; never add a figure or date that isn't there. Then tell them in one short line how many tasks you added and that they are on Tasks. The rows show what each is, who holds it and why, so say nothing more about them.`;
@@ -968,7 +974,7 @@ export const cardTapText = Effect.fn("KinPulse.cardTapText")(function* (
 
 /** The wake's own line for a task with no client: its first piece is a doc linked to it. */
 export const DRAFT_DOCUMENT = (name: string) =>
-  `Avalon Flow woke you for ${name}: this task of theirs is due and nothing is prepared for it yet. Make its first piece now, whichever its own words call for: a first draft, an outline, a filled form or working notes, as a new doc with doc_create, linked to the task. Never change a doc someone else wrote. Then tell them in one short line that the doc for this task is ready. Its card sits right under your reply, so say nothing about what is in it; only when it has a gap they must fill, add one more short line naming it. If nothing can be prepared, say in one line what is missing and make nothing.`;
+  `Avalon Flow woke you for ${name}: this task of theirs is due and nothing is prepared for it yet. Make its first piece now, whichever its own words call for: a first draft, an outline, a filled form or working notes, as a new doc with doc_create, linked to the task. Never change a doc someone else wrote. ${VISIBLE_FIELDS_ONLY} Then tell them in one short line that the doc for this task is ready. Its card sits right under your reply, so say nothing about what is in it; only flag a gap they can see and fix. If nothing can be prepared, say why in one line and make nothing.`;
 
 /**
  * What a draft wake's turn reads, checked again as it starts: still theirs and due (`stillDue`),
