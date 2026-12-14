@@ -231,6 +231,19 @@ export function kinSignOutGroup<Id extends string>(
 }
 
 /**
+ * Whether a held computer's row offers Forget, which lets go of that computer alone: any row
+ * without its team's Sign out, and the one with it while the phone holds another computer for
+ * that team, so one connection can go and the rest stay.
+ */
+export function kinForgetsAlone<Id extends string>(
+  computers: ReadonlyArray<KinExitCandidate<Id>>,
+  exits: ReadonlyArray<Id>,
+  environmentId: Id,
+): boolean {
+  return !exits.includes(environmentId) || kinSignOutGroup(computers, environmentId).length > 1;
+}
+
+/**
  * Who this phone is signed in as on the Kin a join link points at, from that host's directory;
  * null when the host never said, so the question asks without a name rather than guess one.
  */

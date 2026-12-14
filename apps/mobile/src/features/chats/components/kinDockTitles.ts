@@ -15,6 +15,8 @@ export const kinDockTabFromNative = <Tab extends string>(tabs: readonly Tab[], k
   tabs.find((tab) => kinDockNativeTab(tab) === key);
 
 export const KIN_DEALS_TAB = msg("Deals");
+/** What Deals goes by while it opens the starter Prospects Space (`kinBarChoiceTitle`). */
+export const KIN_PROSPECTS_NAME = msg("Prospects");
 
 const KIN_DOCK_PLACES = {
   chats: msg({ context: "navigation tab, list of chat threads" })`Chats`,

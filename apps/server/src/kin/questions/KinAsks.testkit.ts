@@ -18,6 +18,7 @@ import * as Layer from "effect/Layer";
 import * as SqlClient from "effect/sql/SqlClient";
 import * as TestClock from "effect/testing/TestClock";
 import * as Chat from "../chat/layer.ts";
+import type { KinChatHub } from "../chat/KinChatHub.ts";
 import { KinChatRepository } from "../chat/KinChatRepository.ts";
 import { KinChatService } from "../chat/KinChatServiceKey.ts";
 import { KinBudget } from "../lead/KinBudget.ts";
@@ -121,6 +122,7 @@ export const seed = Effect.fn("test.seedAsks")(function* () {
   const services = yield* Effect.context<
     | KinBudget
     | KinChatRepository
+    | KinChatHub
     | KinChatService
     | KinEventQueue
     | KinIdentity

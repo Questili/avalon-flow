@@ -1,4 +1,5 @@
 import type {
+  KinSpaceBlock,
   KinSpaceBody,
   KinSpaceField,
   KinSpaceFigure,
@@ -13,6 +14,7 @@ import {
   kinSpaceFigureCanFocus,
   kinSpacePageControls,
   kinSpaceFocusFor,
+  kinSpaceMoneySearches,
   kinSpacePickedViewValid,
   kinSpaceReaderViews,
   kinSpaceSavedLayoutKey,
@@ -244,5 +246,27 @@ describe("kinSpaceBlocks", () => {
         pageStamp: undefined,
       }),
     ).toBe(false);
+  });
+});
+
+describe("kinSpaceMoneySearches", () => {
+  const slot = (id: string, hidden = false): KinSpaceBlock => ({
+    type: "slot",
+    id,
+    slot: id,
+    ...(hidden ? { hidden } : {}),
+  });
+  it("gives a page Money's search once it shows Money's rows", () => {
+    expect(kinSpaceMoneySearches([slot("moneyLedgers")], true)).toBe(true);
+    expect(kinSpaceMoneySearches([slot("bankAlerts"), slot("moneyOwed")], true)).toBe(true);
+  });
+
+  it("gives none to a page of set-up actions alone, or rows this viewer can't see", () => {
+    expect(kinSpaceMoneySearches([slot("bankAlerts")], true)).toBe(false);
+    expect(kinSpaceMoneySearches([slot("bankAlerts"), slot("bankStatement")], true)).toBe(false);
+    expect(kinSpaceMoneySearches([slot("moneyActions")], true)).toBe(false);
+    expect(kinSpaceMoneySearches([slot("moneyLedgers", true)], true)).toBe(false);
+    expect(kinSpaceMoneySearches([slot("moneyRecent")], false)).toBe(false);
+    expect(kinSpaceMoneySearches([], true)).toBe(false);
   });
 });
