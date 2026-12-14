@@ -19,14 +19,16 @@ import { useKinTextGrows } from "./components/kinTextGrows";
 import { KinWorkFrame, KinWorkLoading } from "./components/KinWorkPieces";
 import { useKinListPull } from "./components/useKinListPull";
 import {
+  kinBarPersonalMutation,
+  type KinBarPersonalAction,
+  type KinBarTab,
+} from "@t3tools/client-runtime/kin/kinBar";
+import {
   kinActiveReplaceTarget,
   kinAllSpacesAccessState,
   kinAllSpacesModel,
   kinBarChoiceSymbol,
-  kinBarPersonalMutation,
   kinDockIcons,
-  type KinBarPersonalAction,
-  type KinBarTab,
 } from "./kinBar";
 import { kinHomeTabBody } from "./kinHomeTabs";
 import { NO_LINK, targetOf } from "./KinWorkFormScreens";
