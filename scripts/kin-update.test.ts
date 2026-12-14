@@ -867,6 +867,94 @@ grep -E '^systemctl --user (stop|start) kin-litestream$' "$HOME/calls"`);
   });
 });
 
+const drillHost = String.raw`
+sha=aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa
+ln -sfn "$(build "$sha" 149)" "$CURRENT"
+mkdir -p "$HOME/.config/kin" "$HOME/proc/123" "$HOME/.cache/kin-tmp" "$BACKUP_DIR"
+printf 'KIN_BUILD_COMMIT=%s\0' "$sha" >"$HOME/proc/123/environ"
+update="$BACKUP_DIR/statev2-20261214T120000Z-aaaaaaaaaaaa.sqlite"
+cat >"$HOME/drill" <<'BASH'
+source "$(dirname "$SCRIPT")/restore-drill.sh" || exit 1
+PROC_DIR="$HOME/proc"
+id() { if [ "$1" = -un ]; then echo kin; else command id "$@"; fi; }
+systemctl() { [ "$*" = "--user show -P MainPID kin-server" ] && echo 123; }
+drill_main "$@"
+BASH
+`;
+
+describe("kin restore-drill.sh", () => {
+  it("checks the newest snapshot on a copy, comparing older migrations and committed live WAL rows", () => {
+    const { out, said } = onFakeHost(`
+set -e
+${drillHost}
+echo 'KIN_BACKUP_DEST="'"$HOME"'/volume"' >"$HOME/.config/kin/backup.env"
+nightly="$HOME/volume/kin-2026-12-14/userdata/statev2.sqlite"
+mkdir -p "$(dirname "$nightly")"
+echo broken >"$update"
+touch -t 200001010000 "$update"
+sqlite3 "$DB" ".backup '$nightly'"
+before=$(cksum "$nightly" "$update")
+# The writer holds uncheckpointed and uncommitted rows while the drill runs.
+export DB
+node --input-type=module <<'JS'
+import { DatabaseSync } from "node:sqlite";
+import { execFileSync } from "node:child_process";
+const db = new DatabaseSync(process.env.DB);
+db.exec("PRAGMA journal_mode=WAL; INSERT INTO kin_sql_migrations VALUES (149, 'New'); INSERT INTO notes VALUES ('private'); BEGIN; INSERT INTO notes VALUES ('not committed')");
+execFileSync("bash", [process.env.HOME + "/drill"], {stdio: "inherit"});
+db.exec("ROLLBACK");
+db.close();
+JS
+[ "$before" = "$(cksum "$nightly" "$update")" ] && echo "backups unchanged"
+sqlite3 "$DB" 'SELECT count(*) FROM notes;'
+[ -z "$(ls -A "$HOME/.cache/kin-tmp")" ] && echo clean`);
+    expect(out, said).toContain(
+      "nightly: integrity and foreign keys OK; migrations 80/K148 (running 80/K149)",
+    );
+    expect(out).toContain("table backup live");
+    expect(out).toContain("notes 1 2");
+    expect(out.slice(-3)).toEqual(["backups unchanged", "2", "clean"]);
+    expect(out.join(" ") + said).not.toContain("private");
+  });
+
+  it("fails on missing, old, corrupt, orphaned or incompatible backups and removes the copy", () => {
+    const { out, said } = onFakeHost(`
+set -e
+${drillHost}
+sqlite3 "$DB" "INSERT INTO kin_sql_migrations VALUES (149, 'New');"
+run() { bash "$HOME/drill" "$@" 2>&1 || echo "status $?"; }
+run
+sqlite3 "$DB" ".backup '$update'"
+touch -t 200001010000 "$update"
+run
+run --max-days 30000
+echo corrupt >"$update"
+run
+rm "$update"
+sqlite3 "$DB" ".backup '$update'"
+sqlite3 "$update" "PRAGMA foreign_keys=OFF; CREATE TABLE p (id INTEGER PRIMARY KEY); CREATE TABLE c (id INTEGER REFERENCES p); INSERT INTO c VALUES (1);"
+run
+sqlite3 "$update" "DELETE FROM c; INSERT INTO kin_sql_migrations VALUES (150, 'Future');"
+run
+sqlite3 "$update" "DELETE FROM kin_sql_migrations WHERE migration_id=150; UPDATE kin_sql_migrations SET name='other' WHERE migration_id=148;"
+run
+[ -z "$(ls -A "$HOME/.cache/kin-tmp")" ] && echo clean`);
+    expect(
+      out.filter((line) => line.startsWith("status")),
+      said,
+    ).toEqual(Array(6).fill("status 1"));
+    expect(out).toContain("restore-drill.sh: no backup found");
+    expect(out).toContain("restore-drill.sh: backup older than 2 days");
+    expect(out).toContain(
+      "update: integrity and foreign keys OK; migrations 80/K149 (running 80/K149)",
+    );
+    expect(out).toContain("restore-drill.sh: backup failed the SQLite integrity check");
+    expect(out).toContain("restore-drill.sh: backup failed the foreign key check");
+    expect(out.filter((line) => line.includes("incompatible migrations"))).toHaveLength(2);
+    expect(out.at(-1)).toBe("clean");
+  });
+});
+
 describe("kin retire-workers.sh", () => {
   it("prints a restart that reaches kin's user manager from a bare login shell", () => {
     const retire = NodePath.resolve(import.meta.dirname, "../ops/kin/host/retire-workers.sh");

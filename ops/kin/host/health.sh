@@ -18,9 +18,19 @@ report() {
   fi
 }
 
+# The link may have moved since systemd started the process.
+running_commit() {
+  local pid sha
+  pid="$(systemctl --user show -P MainPID kin-server 2>/dev/null)" || return 1
+  [[ "$pid" =~ ^[1-9][0-9]*$ ]] || return 1
+  sha="$(tr '\0' '\n' 2>/dev/null <"$PROC_DIR/$pid/environ" | sed -n 's/^KIN_BUILD_COMMIT=//p')" || return 1
+  [[ "$sha" =~ ^[0-9a-f]{40}$ ]] || return 1
+  echo "$sha"
+}
+
 health_main() {
   set -uo pipefail
-  local json=no separator='{' failed=0 url pid sha want got version good age newest file modified free
+  local json=no separator='{' failed=0 url sha want got version good age newest file modified free
   if [ "${1:-}" = --json ]; then json=yes; shift; fi
   [ "$#" -eq 0 ] || { echo "Usage: health.sh [--json]" >&2; return 2; }
   [ "$(id -un)" = kin ] || { echo "Run health.sh as kin." >&2; return 2; }
@@ -38,13 +48,7 @@ health_main() {
     report port false "$url did not answer; check T3CODE_PORT and restart kin-server"
   fi
 
-  # The link may have moved since systemd started the process.
-  pid="$(systemctl --user show -P MainPID kin-server 2>/dev/null)"
-  sha=""
-  if [[ "$pid" =~ ^[1-9][0-9]*$ ]]; then
-    sha="$(tr '\0' '\n' 2>/dev/null <"$PROC_DIR/$pid/environ" | sed -n 's/^KIN_BUILD_COMMIT=//p')"
-  fi
-  if ! [[ "$sha" =~ ^[0-9a-f]{40}$ ]]; then
+  if ! sha="$(running_commit)"; then
     report commit false "cannot verify running build; check kin-server and its KIN_BUILD_COMMIT"
   elif [ "$(readlink "$CURRENT")" != "$BUILDS/$sha" ] || [ ! -f "$CURRENT/apps/server/dist/bin.mjs" ]; then
     report commit false "$sha running; check kin-current before restarting" "$sha"
