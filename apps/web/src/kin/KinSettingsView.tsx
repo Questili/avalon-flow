@@ -54,6 +54,7 @@ import { cn } from "../lib/utils";
 import { KinCheckInsPage } from "./KinCheckIns";
 import { KinConnectServer } from "./KinConnectServer";
 import { kinClient } from "./kinClient";
+import { kinDeveloperOnAtom } from "./kinDeveloperState";
 import { KinSettingsNotifications } from "./KinNotifications";
 import { kinSettingsShown } from "./kinNoCode";
 import { KinRecommendationsSettings } from "./KinRecommendations";
@@ -106,18 +107,19 @@ const PAGE_ICON: Partial<Record<KinSettingsPage, LucideIcon>> = {
 
 /**
  * The app's own settings that still matter to whoever runs the server. The rest of T3 Code's
- * settings are about coding threads; they stay a click away under All app settings.
+ * settings are about coding threads; they stay a click away under All app settings. Pages only a
+ * developer reads show while Developer mode is on.
  */
 const THIS_COMPUTER = [
-  { to: "/settings/providers", label: "Providers and models" },
-  { to: "/settings/keybindings", label: "Keybindings" },
+  { to: "/settings/providers", label: "AI accounts" },
+  { to: "/settings/keybindings", label: "Keyboard shortcuts", developer: true },
   { to: "/settings/access", label: "Sharing & access" },
-  { to: "/settings/connections", label: "Environments" },
+  { to: "/settings/connections", label: "Environments", developer: true },
   { to: "/settings/devices", label: "Devices" },
   { to: "/settings/maintenance", label: "Maintenance" },
   { to: "/settings/about", label: "About" },
   { to: "/usage", label: "Usage" },
-  { to: "/settings/general", label: "All app settings" },
+  { to: "/settings/general", label: "All app settings", developer: true },
 ] as const;
 
 function useKinSettingsGroups(environmentId: EnvironmentId): ReadonlyArray<KinSettingsGroup> {
@@ -308,6 +310,7 @@ function KinSettingsMenu(props: {
   const m = useMessages();
   const attention = useKinComputerAttention(kinClient, kinHostKeptTarget(useKinHost()));
   const [computerOpen, setComputerOpen] = useState(false);
+  const developer = useAtomValue(kinDeveloperOnAtom);
   return (
     // The sidebar's muted text at 80% reads 3.2:1 on light; Settings' labels need 4.5:1.
     <div className="flex flex-col gap-4 [--contrast-sidebar-muted-foreground:color-mix(in_oklab,var(--contrast-sidebar-foreground)_75%,var(--sidebar))]">
@@ -326,7 +329,9 @@ function KinSettingsMenu(props: {
                 </SidebarMenuButton>
               </SidebarMenuItem>
               {computerOpen
-                ? kinSettingsShown(THIS_COMPUTER).map((item) => (
+                ? kinSettingsShown(
+                    THIS_COMPUTER.filter((item) => developer || !("developer" in item)),
+                  ).map((item) => (
                     <SidebarMenuItem key={item.to}>
                       <SidebarMenuButton render={<Link to={item.to} />}>
                         <span className="truncate">{item.label}</span>

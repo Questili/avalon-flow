@@ -2215,7 +2215,7 @@ export const KIN_PLACES = [
       "lead": "none",
       "member": "none"
     },
-    "note": "Off until turned on per device. The web opens it from a corner marker, the palette, its shortcut and a hint beside a reply; the phone from Settings and a reply's or message's long-press sheet.",
+    "note": "Off until turned on per device. The web opens it from a corner marker, the palette, its shortcut and a hint beside a reply; the phone from Settings and a reply's or message's long-press sheet. On the web it also lists Keyboard shortcuts, Environments and All app settings under This computer.",
     "form": false
   },
   {

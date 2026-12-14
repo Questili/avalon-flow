@@ -94,7 +94,8 @@ export const KIN_TASKS_KEYS_COPY = {
   setupDetail: "The address and the lines to paste into your coding agent",
   addressMissing: "Address unknown",
   foldedTitle: "Use Avalon Flow from your coding agent",
-  foldedDetail: "For people who write code with Claude Code, Codex or Cursor",
+  foldedDetail:
+    "Only for people who write code with Claude Code, Codex or Cursor. Everyone else can skip this.",
   show: "Show",
   standIn: `Each line has ${KIN_TASKS_KEY_STAND_IN} where your key goes. Avalon Flow shows a key only once, when it is made.`,
   check:
