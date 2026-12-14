@@ -35,6 +35,21 @@ describe("parseProcess", () => {
     );
     for (const assignee of ["", 7, "x".repeat(81)])
       expect(() => parseProcess(task({ assignee }))).toThrow("assignee takes one teammate’s name.");
+    expect(() =>
+      parseProcess(
+        baseProcess({
+          steps: [
+            {
+              action: "createTask",
+              with: { title: "Invented call", assignee: "Invented Zoya" },
+              saveAs: "call",
+            },
+          ],
+        }),
+      ),
+    ).toThrow(
+      "A task for a teammate takes plain words: they may not see the record that started it. Leave out saveAs.",
+    );
   });
   it("names the lists a record button works on and that workflows send no outside email", () => {
     for (const list of ["clients", "deals", "invoices"])

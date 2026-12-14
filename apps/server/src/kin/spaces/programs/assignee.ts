@@ -12,7 +12,11 @@ const mapAssignees = Effect.fn("SpaceProcesses.mapAssignees")(function* <E, R>(
   const names = new Map<string, string>();
   const collect = (list: readonly Step[]): void => {
     for (const step of list) {
-      if ("action" in step && typeof step.with.assignee === "string")
+      if (
+        "action" in step &&
+        step.action === "createTask" &&
+        typeof step.with.assignee === "string"
+      )
         names.set(step.with.assignee, step.with.assignee);
       else if ("if" in step) collect([...step.then, ...(step.otherwise ?? [])]);
       else if ("forEach" in step) collect(step.steps);
@@ -24,7 +28,11 @@ const mapAssignees = Effect.fn("SpaceProcesses.mapAssignees")(function* <E, R>(
   for (const name of names.keys()) names.set(name, yield* rename(name));
   const map = (list: readonly Step[]): Step[] =>
     list.map((step) => {
-      if ("action" in step && typeof step.with.assignee === "string")
+      if (
+        "action" in step &&
+        step.action === "createTask" &&
+        typeof step.with.assignee === "string"
+      )
         return { ...step, with: { ...step.with, assignee: names.get(step.with.assignee)! } };
       if ("if" in step)
         return {

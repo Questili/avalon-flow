@@ -522,6 +522,11 @@ function parseStep(ctx: Context, input: unknown, stepDepth: number, forEachDepth
       if (!isAction(obj.action)) fail("Unsupported action.");
       if (!Object.hasOwn(obj, "with")) fail("Action step requires details in with.");
       const withArgs = parseActionWith(ctx, obj.action, obj.with);
+      // A saved task key lets a later step retitle it from the record.
+      if (Object.hasOwn(obj, "saveAs") && withArgs.assignee !== undefined)
+        fail(
+          "A task for a teammate takes plain words: they may not see the record that started it. Leave out saveAs.",
+        );
       if (Object.hasOwn(obj, "saveAs")) {
         return {
           action: obj.action,

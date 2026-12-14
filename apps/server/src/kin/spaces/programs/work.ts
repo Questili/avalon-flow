@@ -5,6 +5,7 @@ import {
   type KinOrgId,
   type KinPersonId,
 } from "@t3tools/contracts";
+import * as Clock from "effect/Clock";
 import * as Effect from "effect/Effect";
 import * as Schema from "effect/Schema";
 import * as SqlClient from "effect/sql/SqlClient";
@@ -16,8 +17,8 @@ import { isOwnerLevelSql } from "../../people/KinAccess.ts";
 import { sectionOnFor } from "../../shell/KinShell.ts";
 import { KinRecords, type Writer } from "../../work/KinRecords.ts";
 import { dueMillis, tellMoved } from "../../work/ownerWork.ts";
-import { personNamed } from "../../people/personNamed.ts";
-import { type RecordRow } from "../../work/recordRows.ts";
+import { dayIn } from "../../work/money.ts";
+import { ownerZone, startOfDay, type RecordRow } from "../../work/recordRows.ts";
 import { isFieldDate, listDef, typedText, type ListDef } from "../../work/registers.ts";
 import { KIN_OWNER_LEVEL, teamLists } from "../../work/teamView.ts";
 import { isSpaceRegister, resolveCustomRegister } from "../customRegisterSource.ts";
@@ -44,6 +45,8 @@ export interface WorkInput {
   readonly agentId: KinAgentId;
   /** The run step's stable idempotency key: a retried step finds its own write. */
   readonly token: string;
+  /** The workflow, so the tasks it gives teammates can be counted by their origin key. */
+  readonly processId: string;
   readonly effect: PendingAction;
 }
 
@@ -226,24 +229,44 @@ const stepOf = (input: WorkInput) => {
 };
 
 const LEFT = "The person this task was for has left the company, so it went to you.";
+const TEAMMATE_TASKS_PER_DAY = 20;
+const FULL = `This workflow already gave ${TEAMMATE_TASKS_PER_DAY} tasks to teammates today, so this one went to you.`;
 const createTask = Effect.fn("ProcessWork.createTask")(function* (input: WorkInput) {
   const { values } = input.effect;
   yield* only(values, ["title", "notes", "assignee"]);
   const title = yield* required(values, "title", TITLE_MAX);
   const notes = yield* optional(values, "notes", NOTES_MAX);
   const meant = typeof values.assignee === "string" ? values.assignee : undefined;
-  // The draft's rule again: anyone still in the company. Otherwise the maker keeps it.
-  const found = meant === undefined ? undefined : yield* personNamed(input.orgId, meant);
-  const holder = found?._tag === "found" ? found.item.id : input.personId;
   const { writer, caller, originKey } = stepOf(input);
+  // A task meant for a teammate is keyed under its workflow, so today's count is one range.
+  const given = `process:${input.processId}:`;
   const ops = yield* Operations.resolve();
   const outcome = yield* ops.run(OPERATION_REGISTRY["record.add"].name, caller, {
     args: { action: "createTask", list: "work", fields: Object.keys(values).toSorted() },
     execute: Effect.fn("ProcessWork.createTaskWrite")(function* () {
       yield* liveIdentity(input);
+      const sql = yield* SqlClient.SqlClient;
+      // The stored id, never the name again: someone else can take a departed person's name.
+      const [kept] =
+        meant === undefined
+          ? []
+          : yield* sql<{ id: KinPersonId }>`SELECT person_id AS id FROM kin_people
+              WHERE org_id = ${input.orgId} AND person_id = ${meant} AND removed_at IS NULL`;
+      let note = meant !== undefined && kept === undefined ? LEFT : undefined;
+      if (kept !== undefined && kept.id !== input.personId) {
+        const zone = yield* ownerZone(input.orgId);
+        const since = startOfDay(dayIn(yield* Clock.currentTimeMillis, zone), zone);
+        // The (org_id, origin_key) unique index bounds this to the workflow's own tasks.
+        const [today] = yield* sql<{ n: number }>`SELECT count(*) AS n FROM kin_records
+          WHERE org_id = ${input.orgId} AND origin_key >= ${given}
+            AND origin_key < ${given.slice(0, -1) + ";"} AND created_at >= ${since}
+            AND NOT (owner_kind = 'person' AND owner_id = ${input.personId})`;
+        if ((today?.n ?? 0) >= TEAMMATE_TASKS_PER_DAY) note = FULL;
+      }
+      const holder = kept !== undefined && note === undefined ? kept.id : input.personId;
       const records = yield* KinRecords;
       const { row } = yield* records.create(input.orgId, writer, {
-        originKey,
+        originKey: meant === undefined ? originKey : given + input.token,
         list: "work",
         title,
         owner: { _tag: "person", personId: holder },
@@ -251,21 +274,19 @@ const createTask = Effect.fn("ProcessWork.createTask")(function* (input: WorkInp
       });
       if (row.registerId !== "work" || row.sensitive !== 0)
         return yield* refuse("scope", "That step's task isn't ordinary team work.");
-      return row.key;
+      return { key: row.key, holder, ...(note === undefined ? {} : { note }) };
     }),
   });
+  const { key, holder, note } = outcome.value;
   if (holder !== input.personId) {
-    const made = yield* (yield* KinRecords).get(input.orgId, outcome.value);
+    const made = yield* (yield* KinRecords).get(input.orgId, key);
     yield* tellMoved(
       { _tag: "person", orgId: input.orgId, personId: input.personId },
       undefined,
       made,
     );
   }
-  return {
-    value: outcome.value,
-    ...(meant !== undefined && holder === input.personId ? { note: LEFT } : {}),
-  };
+  return { value: key, ...(note === undefined ? {} : { note }) };
 });
 
 const createEntry = Effect.fn("ProcessWork.createEntry")(function* (input: WorkInput) {
@@ -339,6 +360,16 @@ const updateRecord = Effect.fn("ProcessWork.updateRecord")(function* (input: Wor
       yield* liveIdentity(input);
       if (yield* alreadyDone(input.orgId, opId)) return key;
       const row: RecordRow = yield* ordinaryRecord(input.orgId, input.personId, key);
+      if (
+        title !== undefined &&
+        input.effect.computedTitle &&
+        row.registerId === "work" &&
+        !(row.ownerKind === "person" && row.ownerId === input.personId)
+      )
+        return yield* refuse(
+          "scope",
+          `${row.key} is a teammate’s task, so a workflow can retitle it only with plain words: they may not see the record that started it.`,
+        );
       if (state !== undefined && state !== row.state) {
         const def = yield* listDef(input.orgId, row.registerId);
         if (def === undefined || !def.states.includes(state))
