@@ -29,6 +29,7 @@ import {
   type KinCacheDailyInput,
   type KinAppRequirementInput,
   type KinAppBuildsInput,
+  type KinAppHelpInput,
   type KinOrgGetInput,
   type KinGoalsInput,
   type KinBriefsInput,
@@ -364,6 +365,9 @@ export function makeKinClient<R, ER>(
   );
   const readAppBuilds = kinGuardedRead(
     createKinRpcCommand(runtime, { label: "kin:app:builds:read", tag: "kin.app.builds" }),
+  );
+  const readAppHelp = kinGuardedRead(
+    createKinRpcCommand(runtime, { label: "kin:app:help:read", tag: "kin.app.help" }),
   );
   const cacheDaily = createKinRpcCommand(runtime, {
     label: "kin:host:cache-daily",
@@ -2663,6 +2667,14 @@ export function makeKinClient<R, ER>(
         return yield* readAppBuilds(input);
       }),
       staleTimeMs: 15_000,
+    }),
+    /** Settings › Get help: the host's support contact and build, for every signed-in person. */
+    appHelp: createKinQueryAtomFamily(runtime, {
+      label: "kin:app:help",
+      execute: Effect.fn("KinClient.appHelp")(function* (input: KinAppHelpInput) {
+        return yield* readAppHelp(input);
+      }),
+      staleTimeMs: 60_000,
     }),
   };
 

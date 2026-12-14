@@ -16296,5 +16296,10 @@
     "O dinheiro registrado em ",
     ["projects"],
     " aparece aqui. Ainda não há nenhum."
-  ]
+  ],
+  "fd11d2b11236decf": "Obter ajuda",
+  "11069e5870f8cc3e": "Copie os detalhes e adicione-os à sua mensagem.",
+  "189f361bd61303aa": "Copie os detalhes e envie para quem configurou o Avalon Flow na sua empresa.",
+  "2a25d4c2e2692f29": "Abrir página de ajuda",
+  "2964c187d48cd6e9": "Não foi possível copiar os detalhes. Permita que este app use a área de transferência e copie de novo."
 }

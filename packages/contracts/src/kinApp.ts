@@ -50,9 +50,44 @@ export const KinAppBuilds = Schema.Struct({
 });
 export type KinAppBuilds = typeof KinAppBuilds.Type;
 
+export const KinAppHelpInput = Schema.Struct({});
+export type KinAppHelpInput = typeof KinAppHelpInput.Type;
+
+const EMAIL = /^[\w.%+-]+@[a-z\d-]+(?:\.[a-z\d-]+)+$/i;
+
+/** A host's support contact as set; anything but a plain email address or an http(s) link is unset. */
+export const parseKinSupportContact = (raw: {
+  readonly email?: string | undefined;
+  readonly url?: string | undefined;
+}) => {
+  const email = raw.email?.trim() ?? "";
+  const url = raw.url?.trim() ?? "";
+  const parsed = URL.parse(url);
+  return {
+    email: email.length <= 254 && EMAIL.test(email) ? email : null,
+    url:
+      url.length <= 2048 && (parsed?.protocol === "https:" || parsed?.protocol === "http:")
+        ? parsed.href
+        : null,
+  };
+};
+
+/** What Settings › Get help shows and copies, for every signed-in person. */
+export const KinAppHelp = Schema.Struct({
+  support: Schema.Struct({
+    email: Schema.NullOr(Schema.String),
+    url: Schema.NullOr(Schema.String),
+  }),
+  hostVersion: Schema.String,
+  hostCommit: Schema.NullOr(Schema.String),
+  migrationLevel: Schema.NullOr(Schema.Int),
+});
+export type KinAppHelp = typeof KinAppHelp.Type;
+
 const KIN_APP_WS_METHODS = {
   requirement: "kin.app.requirement",
   builds: "kin.app.builds",
+  help: "kin.app.help",
 } as const;
 
 const error = Schema.Union([KinChatError, EnvironmentAuthorizationError]);
@@ -68,9 +103,15 @@ export const KinAppRpcs = [
     success: KinAppBuilds,
     error,
   }),
+  Rpc.make(KIN_APP_WS_METHODS.help, {
+    payload: KinAppHelpInput,
+    success: KinAppHelp,
+    error,
+  }),
 ] as const;
 
 export const KIN_APP_RPC_SCOPES = {
   [KIN_APP_WS_METHODS.requirement]: AuthKinChatScope,
   [KIN_APP_WS_METHODS.builds]: AuthKinChatScope,
+  [KIN_APP_WS_METHODS.help]: AuthKinChatScope,
 } as const;

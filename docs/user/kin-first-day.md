@@ -100,4 +100,7 @@ in it; see [Taking your data out](./kin.md#taking-your-data-out).
 - **Providers** (on the web **Settings → This computer → Providers**, on the phone **Settings → Agents
   & automation → Providers**) shows whether an AI account is still signed in. Sign in again there.
 - Ask your Chief of staff what happened. It can explain a recent workflow run or a change it made.
+- **Get help** (at the bottom of the Settings list on the web, near the end of Settings on the
+  phone) shows who to contact if your company has set that up. **Copy details** copies a short
+  description of your app and setup, with no names or company data, to send with your question.
 - If you can't get in at all, ask the person who set up your company's computer for a new link.

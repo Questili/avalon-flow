@@ -25636,5 +25636,11 @@
     "L'argent classé sous ",
     ["projects"],
     " s'affiche ici. Il n'y en a pas encore."
-  ]
+  ],
+  "fd11d2b11236decf": "Obtenir de l’aide",
+  "11069e5870f8cc3e": "Copiez les détails et ajoutez-les à votre message.",
+  "189f361bd61303aa": "Copiez les détails et envoyez-les à la personne qui a configuré Avalon Flow pour votre entreprise.",
+  "2a25d4c2e2692f29": "Ouvrir la page d’aide",
+  "2a1bb6d6e945a5e9": "Copier les détails",
+  "2964c187d48cd6e9": "Impossible de copier les détails. Autorisez cette app à utiliser le presse-papiers, puis copiez-les de nouveau."
 }

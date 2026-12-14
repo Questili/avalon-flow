@@ -25330,5 +25330,11 @@
     ["projects"],
     " visas här. Det finns inga än."
   ],
-  "fbe236c89d9bafd3": ["Pengar som hör till ", ["projects"], " visas här. Det finns inga än."]
+  "fbe236c89d9bafd3": ["Pengar som hör till ", ["projects"], " visas här. Det finns inga än."],
+  "fd11d2b11236decf": "Få hjälp",
+  "11069e5870f8cc3e": "Kopiera detaljerna och lägg till dem i ditt meddelande.",
+  "189f361bd61303aa": "Kopiera detaljerna och skicka dem till den som satte upp Avalon Flow för ditt företag.",
+  "2a25d4c2e2692f29": "Öppna hjälpsidan",
+  "2a1bb6d6e945a5e9": "Kopiera detaljer",
+  "2964c187d48cd6e9": "Det gick inte att kopiera detaljerna. Låt den här appen använda urklipp och kopiera dem sedan igen."
 }
