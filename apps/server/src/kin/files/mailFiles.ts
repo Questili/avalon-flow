@@ -15,7 +15,6 @@ import type { FilesActor } from "./visibility.ts";
  * turn's people when the card is drawn and for the person confirming when it goes.
  */
 type Files = KinFiles["Service"];
-const SYSTEM: FilesActor = { _tag: "system" };
 const refused = (message: string) => new KinChatError({ reason: "invalid_state", message });
 
 /**
@@ -79,7 +78,7 @@ const person = (personId: string): FilesActor => ({
 
 /**
  * Why a Files item on a card can't go for `confirmer` now, or undefined. Their sight comes first:
- * only someone who may still open it learns whether it went to the Bin.
+ * someone who can't open it isn't told whether it was binned or removed.
  */
 const goneFor = Effect.fnUntraced(function* (
   files: Files | undefined,
@@ -91,9 +90,7 @@ const goneFor = Effect.fnUntraced(function* (
     return { why: `${one.name} can't be read from Files here` };
   const held = yield* files.get(orgId, person(confirmer), { id: one.fileId }).pipe(Effect.option);
   if (Option.isNone(held))
-    return Option.isNone(yield* files.get(orgId, SYSTEM, { id: one.fileId }).pipe(Effect.option))
-      ? { why: `${one.name} was removed from Files since this card was made` }
-      : { why: `${one.name} isn't open to the person confirming any more` };
+    return { why: `${one.name} isn't open to the person confirming any more` };
   if (held.value.item.trashed !== undefined)
     return { why: `${one.name} is in the Bin now`, next: " Restore it and ask again to send it." };
   if (held.value.open === undefined) return { why: `${one.name} can't be read from Files now` };
@@ -101,8 +98,8 @@ const goneFor = Effect.fnUntraced(function* (
 });
 
 /**
- * Why the Files items on the card may not go on this Confirm, or null: any one removed, in the Bin,
- * not open to the person confirming or unreadable; else `changed` when one differs from the card.
+ * Why the Files items on the card may not go on this Confirm, or null: any one not open to the
+ * person confirming, in the Bin or unreadable; else `changed` when one differs from the card.
  */
 export const mailFilesBlocked = Effect.fn("KinFiles.mailFilesBlocked")(function* (
   files: Files | undefined,

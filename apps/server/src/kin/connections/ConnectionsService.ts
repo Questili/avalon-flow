@@ -885,6 +885,9 @@ const askBlocked = Effect.fnUntraced(function* (
   // An owner's ask held only because others read the chat she asked in still runs on an owner's
   // tap once the connection is closed to teammates: the tap is owner level, and what it returns
   // goes only to the confirmer's own chat (`heldCallIn`), never to the chat it was asked in.
+  // From a person's own mailbox, a file they can't read now never goes, nor comes back to them.
+  if (connection.personId != null && !(yield* filesReadable(orgId, connection.personId, prepared)))
+    return UNREADABLE_FILE;
   return (
     (yield* subjectClosed(orgId, prepared)) ??
     (yield* mailFilesBlocked(confirm.files, orgId, confirm.by, prepared, ATTACHMENT_CHANGED)) ??
@@ -7403,6 +7406,20 @@ const make = Effect.gen(function* () {
     if (gone !== undefined) return { gone: gone.gone };
     const attachments = made.flatMap((one) => ("gone" in one ? [] : [one]));
     const connection = yield* connectionById(orgId, stale.row.connectionId).pipe(provideSql);
+    // Nor from a person's own mailbox a file they can't read now, named as the old card had it.
+    const own =
+      (connection ?? (yield* connectionEverById(orgId, stale.row.connectionId).pipe(provideSql)))
+        ?.personId ?? null;
+    for (const [at, one] of attachments.entries())
+      if (
+        own !== null &&
+        !(yield* filesReadable(orgId, own, { ...stale.prepared, attachments: [one] }).pipe(
+          provideSql,
+        ))
+      )
+        return {
+          gone: `${stale.prepared.attachments[at]!.name} isn't open to the person confirming any more`,
+        };
     // Signed in as another account since: the card names it, and the old From doesn't go along.
     const moved = connection !== undefined && !signedInAsShown(stale.row, connection);
     const prepared = { ...stale.prepared, attachments, ...(moved ? { from: null } : {}) };

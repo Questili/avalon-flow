@@ -8999,54 +8999,59 @@ describe("Kin mail end to end, on a fake mailbox", () => {
       ),
     );
 
-    it.effect("in the Bin or removed since the card, each says why and nothing goes", () =>
-      setUp((fake, cards) =>
-        Effect.gen(function* () {
-          const sql = yield* SqlClient.SqlClient;
-          const { files, put } = yield* withFiles;
-          const binned = yield* put("Old deck.pdf", pdf("old"));
-          const removed = yield* put("Draft deck.pdf", pdf("draft"));
-          yield* connect(fake, "google", ACCOUNTS);
-          let at = 0;
-          const draw = (id: string) =>
-            Effect.gen(function* () {
-              at += 20;
-              yield* wake({ person: owner });
-              yield* sql`UPDATE kin_chats SET last_seq = MAX(last_seq, ${at})
+    it.effect(
+      "in the Bin, removed or unreadable since the card, each says why and nothing goes",
+      () =>
+        setUp((fake, cards) =>
+          Effect.gen(function* () {
+            const sql = yield* SqlClient.SqlClient;
+            const { files, put } = yield* withFiles;
+            const binned = yield* put("Old deck.pdf", pdf("old"));
+            const removed = yield* put("Draft deck.pdf", pdf("draft"));
+            yield* connect(fake, "google", ACCOUNTS);
+            let at = 0;
+            const draw = (id: string) =>
+              Effect.gen(function* () {
+                at += 20;
+                yield* wake({ person: owner });
+                yield* sql`UPDATE kin_chats SET last_seq = MAX(last_seq, ${at})
                 WHERE org_id = ${orgId} AND chat_id = ${`${lead}-${owner}`}`;
-              yield* callTool(ACCOUNTS, "mail_send", { ...deck(id), subject: id });
-              return cards.at(-1)!;
-            });
-          const unread = yield* put("Notes.pdf", pdf("notes"));
-          const one = yield* draw(binned);
-          const two = yield* draw(removed);
-          const three = yield* draw(unread);
-          yield* files.trash(orgId, ownerTap, [binned]);
-          yield* sql`DELETE FROM kin_files WHERE org_id = ${orgId} AND file_id = ${removed}`;
-          yield* sql`UPDATE kin_files SET sha256 = ${"0".repeat(64)}
+                yield* callTool(ACCOUNTS, "mail_send", { ...deck(id), subject: id });
+                return cards.at(-1)!;
+              });
+            const unread = yield* put("Notes.pdf", pdf("notes"));
+            const one = yield* draw(binned);
+            const two = yield* draw(removed);
+            const three = yield* draw(unread);
+            yield* files.trash(orgId, ownerTap, [binned]);
+            yield* sql`DELETE FROM kin_files WHERE org_id = ${orgId} AND file_id = ${removed}`;
+            yield* sql`UPDATE kin_files SET sha256 = ${"0".repeat(64)}
             WHERE org_id = ${orgId} AND file_id = ${unread}`;
-          assert.deepStrictEqual(told(yield* tap(one.widgetId, owner)), [
-            "stale",
-            "Old deck.pdf is in the Bin now, so nothing was sent. Restore it and ask again to send it.",
-            undefined,
-          ]);
-          assert.deepStrictEqual(told(yield* tap(two.widgetId, owner)), [
-            "stale",
-            "Draft deck.pdf was removed from Files since this card was made, so nothing was sent.",
-            undefined,
-          ]);
-          // Live, but its stored bytes are missing: not the Bin.
-          assert.deepStrictEqual(told(yield* tap(three.widgetId, owner)), [
-            "stale",
-            "Notes.pdf can't be read from Files now, so nothing was sent.",
-            undefined,
-          ]);
-          // A binned file can't be put on a new card either.
-          const again = yield* callTool(ACCOUNTS, "mail_send", deck(binned)).pipe(Effect.flip);
-          assert.strictEqual(again.message, "Old deck.pdf is in the Bin, so it can't be attached.");
-          assert.lengthOf(fake.sent(), 0);
-        }),
-      ),
+            assert.deepStrictEqual(told(yield* tap(one.widgetId, owner)), [
+              "stale",
+              "Old deck.pdf is in the Bin now, so nothing was sent. Restore it and ask again to send it.",
+              undefined,
+            ]);
+            assert.deepStrictEqual(told(yield* tap(two.widgetId, owner)), [
+              "stale",
+              "Draft deck.pdf isn't open to the person confirming any more, so nothing was sent.",
+              undefined,
+            ]);
+            // Live, but its stored bytes are missing: not the Bin.
+            assert.deepStrictEqual(told(yield* tap(three.widgetId, owner)), [
+              "stale",
+              "Notes.pdf can't be read from Files now, so nothing was sent.",
+              undefined,
+            ]);
+            // A binned file can't be put on a new card either.
+            const again = yield* callTool(ACCOUNTS, "mail_send", deck(binned)).pipe(Effect.flip);
+            assert.strictEqual(
+              again.message,
+              "Old deck.pdf is in the Bin, so it can't be attached.",
+            );
+            assert.lengthOf(fake.sent(), 0);
+          }),
+        ),
     );
 
     it.effect("a file changed since the card comes back on a new card with its new bytes", () =>
@@ -9161,6 +9166,134 @@ describe("Kin mail end to end, on a fake mailbox", () => {
         (sql) => sql`UPDATE kin_files SET record_id = ${recordId}
           WHERE org_id = ${orgId} AND file_id = ${id}`,
       ).pipe(Effect.as(id));
+
+    /**
+     * Meera's doc filed as a Files item her team sees, at the invoice PDF's bytes but no number and
+     * no entry; and its v2, renamed and grown, put for owners only.
+     */
+    const planDoc = (files: Effect.Success<typeof withFiles>["files"], id: string) =>
+      Effect.gen(function* () {
+        const sql = yield* SqlClient.SqlClient;
+        yield* sql`INSERT INTO kin_records (org_id, record_id, register_id, key, title, owner_kind,
+            owner_id, created_by_kind, origin_key, created_at, updated_at, fields_json, team_shared)
+          VALUES (${orgId}, 'rec_plan', 'docs', 'DOC-5', 'Site plan', 'person', ${member}, 'person',
+            'plan', 0, 0, '{}', 1)`;
+        yield* sql`INSERT INTO kin_doc_versions (org_id, record_id, version, body_kind, file_json,
+            title, kind, summary, operations_json, actor_kind, via, origin_key, created_at)
+          SELECT org_id, 'rec_plan', 1, body_kind,
+            json_set(file_json, '$.name', 'Site plan.pdf', '$.number', NULL, '$.workerId', 'none'),
+            'Site plan', kind, summary, operations_json, 'person', 'person', 'plan-v1', created_at
+          FROM kin_doc_versions WHERE record_id = 'rec_doc' AND version = 1`;
+        yield* asDoc(id, "rec_plan");
+        yield* sql`UPDATE kin_files SET doc_version = 1 WHERE org_id = ${orgId} AND file_id = ${id}`;
+        const hide = Effect.gen(function* () {
+          yield* sql`INSERT INTO kin_doc_versions (org_id, record_id, version, body_kind, file_json,
+              title, kind, summary, operations_json, actor_kind, via, origin_key, created_at)
+            SELECT org_id, record_id, 2, body_kind,
+              json_set(file_json, '$.name', 'Buyout terms.pdf', '$.bytes', 987654,
+                '$.sha256', ${"b".repeat(64)}),
+              title, kind, summary, operations_json, actor_kind, via, 'plan-v2', created_at
+            FROM kin_doc_versions WHERE record_id = 'rec_plan' AND version = 1`;
+          yield* files.label(orgId, ownerTap, id, "owners");
+        });
+        return hide;
+      });
+    const hidden = (seen: unknown) => {
+      const text = JSON.stringify(seen);
+      assert.notInclude(text, "Buyout terms");
+      assert.notInclude(text, "987654");
+    };
+    const owing = SqlClient.SqlClient.use(
+      (sql) =>
+        sql`SELECT ask_id FROM kin_connection_asks WHERE org_id = ${orgId} AND owes_card = 1`,
+    );
+
+    it.effect("a doc she can no longer read since her card never comes back to her", () =>
+      setUp((fake, cards) =>
+        Effect.gen(function* () {
+          const { files, put } = yield* withFiles;
+          const id = yield* put("Site plan.pdf", pdf("plan"));
+          const hide = yield* planDoc(files, id);
+          fake.addAccount({ provider: "google", address: MEERA, name: "Meera" });
+          yield* connectOwn(fake, member, MEERA);
+          yield* wake({ person: member });
+          const drafted = yield* callTool(MEERA, "mail_send", deck(id));
+          const card = cards.at(-1)!;
+          assert.strictEqual(card.send?.attachments[0]?.name, "Site plan.pdf");
+          yield* hide;
+          const outcome = yield* tap(card.widgetId, member);
+          assert.deepStrictEqual(told(outcome), ["stale", UNREADABLE_FILE, undefined]);
+          hidden([drafted, outcome, cards]);
+          assert.lengthOf(cards, 1);
+          assert.lengthOf(yield* owing, 0);
+          assert.lengthOf(fake.sent(), 0);
+        }),
+      ),
+    );
+
+    it.effect("a failed send's doc she can no longer read brings no card back", () =>
+      setUp((fake, cards) =>
+        Effect.gen(function* () {
+          const connections = yield* KinConnections;
+          const { files, put } = yield* withFiles;
+          const id = yield* put("Site plan.pdf", pdf("plan"));
+          const hide = yield* planDoc(files, id);
+          fake.addAccount({ provider: "google", address: MEERA, name: "Meera" });
+          yield* connectOwn(fake, member, MEERA);
+          yield* wake({ person: member });
+          yield* callTool(MEERA, "mail_send", deck(id));
+          fake.failWith(MEERA, 400);
+          const failed = yield* tap(cards.at(-1)!.widgetId, member);
+          fake.failWith(MEERA, null);
+          if (failed === undefined || !("state" in failed) || failed.fresh === undefined)
+            return assert.fail("no fresh card owed after a failed send");
+          yield* hide;
+          const said = yield* connections.freshOutcome(orgId, failed.fresh, failed.reason ?? "");
+          assert.include(
+            said,
+            "It can't come back as it is now. Site plan.pdf isn't open to the person confirming any more.",
+          );
+          const fresh = yield* connections.freshAsk(orgId, failed.fresh, NOW);
+          assert.isUndefined(fresh);
+          hidden([said, cards]);
+          assert.lengthOf(cards, 1);
+          assert.lengthOf(yield* owing, 0);
+          assert.lengthOf(fake.sent(), 0);
+        }),
+      ),
+    );
+
+    it.effect("an interrupted send nobody is recorded as confirming brings no card back", () =>
+      setUp((fake, cards) =>
+        Effect.gen(function* () {
+          const sql = yield* SqlClient.SqlClient;
+          const connections = yield* KinConnections;
+          const { put } = yield* withFiles;
+          const id = yield* put("Brief.pdf", pdf("brief"));
+          yield* connect(fake, "google", ACCOUNTS);
+          yield* wake({ person: owner });
+          yield* callTool(ACCOUNTS, "mail_send", deck(id));
+          const card = cards.at(-1)!;
+          fake.failWith(ACCOUNTS, 400);
+          yield* tap(card.widgetId, owner);
+          fake.failWith(ACCOUNTS, null);
+          yield* sql`UPDATE kin_connection_asks SET decided_by = NULL
+            WHERE org_id = ${orgId} AND widget_id = ${card.widgetId}`;
+          const later = (yield* Clock.currentTimeMillis) + 1;
+          const [owed] = yield* connections.interruptedSends(orgId, later);
+          if (owed?.fresh === undefined) return assert.fail("the failed mail is owed no card");
+          const said = yield* connections.freshOutcome(orgId, owed.fresh, owed.reason ?? "");
+          assert.include(
+            said,
+            "It can't come back as it is now. Brief.pdf can't be read from Files here.",
+          );
+          assert.isUndefined(yield* connections.freshAsk(orgId, owed.fresh, NOW));
+          assert.lengthOf(cards, 1);
+          assert.lengthOf(yield* owing, 0);
+          assert.lengthOf(fake.sent(), 0);
+        }),
+      ),
+    );
 
     it.effect("a file Kin made goes by Files only as its document would by its key", () =>
       setUp((fake, cards) =>
