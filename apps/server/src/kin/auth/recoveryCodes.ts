@@ -51,7 +51,7 @@ const newCode = () => {
 };
 const grouped = (code: string) => code.match(/.{4}/g)!.join("-");
 /** One spelling for what a person types: case, spaces, dashes and look-alikes don't matter. */
-export const normaliseRecoveryCode = (typed: string) => {
+const normaliseRecoveryCode = (typed: string) => {
   const code = typed.toUpperCase().replace(/[\s-]/g, "").replace(/O/g, "0").replace(/[IL]/g, "1");
   return code.length === CODE_CHARS && [...code].every((c) => ALPHABET.includes(c)) ? code : null;
 };

@@ -2313,6 +2313,9 @@ features:
       - apps/server/src/kin/numbers/KinNumbers.test.ts
 
 unlisted:
+  "rpc:kin.people.recoveryCode": Served; Your devices shows it on web and phone in the stacked screens PR.
+  "rpc:kin.people.makeRecoveryCode": Served; Your devices shows it on web and phone in the stacked screens PR.
+  "rpc:kin.people.removeRecoveryCode": Served; Your devices shows it on web and phone in the stacked screens PR.
   "rpc:kin.scopes.transfer": Served; moves a chat to another access scope. No screen offers it yet, and the server decides who may.
   "rpc:kin.spaces.catalogue": Served; agents read it through space_catalogue, and the screen derives the same fits from its view.
   "tool:kin_place": Reads paths across this whole map, not one feature in it.
