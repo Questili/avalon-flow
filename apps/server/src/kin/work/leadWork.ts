@@ -194,6 +194,7 @@ import {
   crmVisible,
   KIN_OWNER_LEVEL,
   TEAM_REFUSED,
+  VISIBLE_FIELDS_ONLY,
   teamChanges,
   teamPairs,
   viewerOfPeople,
@@ -429,6 +430,7 @@ const Row = Schema.Struct({
   rev: Schema.Number,
 });
 export const QueryResult = Schema.Struct({
+  visibility: Schema.optional(Schema.String),
   asOf: Schema.String,
   total: Schema.Number,
   records: Schema.Array(Row),
@@ -2576,6 +2578,7 @@ const runQuery = Effect.fnUntraced(function* (lead: Lead, input: typeof QueryInp
       records.push(withDeal(deals, (yield* viewWhole(lead, team, row)) ? shown : teamRow(shown)));
     }
     const shown: typeof QueryResult.Type = {
+      ...(records.length === 0 ? {} : { visibility: VISIBLE_FIELDS_ONLY }),
       asOf: iso(now),
       total: page.total,
       records,
