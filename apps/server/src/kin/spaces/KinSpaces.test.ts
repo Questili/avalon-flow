@@ -6040,3 +6040,184 @@ describe("server-side paging for focused Tasks Space", () => {
       }).pipe(Effect.provide(layer)),
   );
 });
+
+describe("a Space opens a place as the app's own screen does", () => {
+  const reasonOf = <A, E, R>(effect: Effect.Effect<A, E, R>) =>
+    Effect.map(Effect.flip(effect), (error) => (isChatError(error) ? error.reason : String(error)));
+  const listedIds = (name: string) =>
+    Effect.map(KinSpaces.list(who(name), orgId), ({ spaces }) => spaces.map((one) => one.id));
+  const invoiceTitles = (name: string) =>
+    Effect.map(KinSpaces.view(who(name), { orgId, space: "money" }), (view) =>
+      (view.lists.find((one) => one.list === "invoices")?.rows ?? [])
+        .map((row) => row.values.title)
+        .sort(),
+    );
+  const appInvoices = (name: string) =>
+    Effect.map(OwnerMoney.money(who(name), { orgId }), (summary) => summary.owed.invoices);
+
+  /** Dev (no Clients, no Money) gets a project of Harbour's to lead; Cedar's shared invoice is not his. */
+  const seedLead = Effect.gen(function* () {
+    yield* seed;
+    const sql = yield* SqlClient.SqlClient;
+    yield* sql`INSERT INTO kin_registers (org_id, register_id, name, key_prefix, built_in, created_at, definition_json)
+      VALUES (${orgId}, 'invoices', 'Invoices', 'INV', 0, 0, ${JSON.stringify(presetDefinition("invoices", "EUR"))})`;
+    const harbour = yield* Clients.createParty([owner], {
+      orgId,
+      name: "Invented Harbour Works",
+      clientRequestId: "harbour",
+    });
+    const cedar = yield* Clients.createParty([owner], {
+      orgId,
+      name: "Invented Cedar Labs",
+      clientRequestId: "cedar",
+    });
+    const records = yield* KinRecords.KinRecords;
+    const invoice = (title: string, partyId: string, projectId?: string) =>
+      records.create(orgId, Work.ownerWriter(owner), {
+        list: "invoices",
+        originKey: title,
+        title,
+        state: "waiting",
+        team: true,
+        owner: { _tag: "person", personId: id("rhea") },
+        partyId,
+        ...(projectId === undefined ? {} : { projectId }),
+        amount: { minor: 20_000, currency: "EUR" },
+      });
+    yield* invoice("Invented Cedar retainer", cedar.recordId);
+    const lead = Effect.gen(function* () {
+      const project = yield* Clients.createProject([owner], {
+        orgId,
+        name: "Invented Harbour Route",
+        party: harbour.key,
+        owner: { _tag: "person", personId: id("dev") },
+        clientRequestId: "route",
+      });
+      yield* invoice("Invented Route invoice", harbour.recordId, project.recordId);
+      return project;
+    });
+    return { lead };
+  });
+
+  it.effect(
+    "Money and its invoices open to a project lead with only their projects' invoices, never to a teammate with neither",
+    () =>
+      Effect.gen(function* () {
+        const { lead } = yield* seedLead;
+        // Before Dev leads anything: refused by Money, so no Money Space, home or invoice list.
+        assert.strictEqual(yield* reasonOf(appInvoices("dev")), "not_allowed");
+        assert.notInclude(yield* listedIds("dev"), "money");
+        assert.strictEqual(
+          yield* reasonOf(KinSpaces.view(who("dev"), { orgId, space: "money" })),
+          "not_found",
+        );
+        assert.isNull(yield* workFields(orgId, viewerOfPeople([id("dev")]), "invoices"));
+
+        const project = yield* lead;
+        // Money itself admits him to his project's invoice alone; the Space reads the same rows.
+        assert.strictEqual(yield* appInvoices("dev"), 1);
+        assert.include(yield* listedIds("dev"), "money");
+        assert.deepStrictEqual(yield* invoiceTitles("dev"), ["Invented Route invoice"]);
+        assert.isNotNull(yield* workFields(orgId, viewerOfPeople([id("dev")]), "invoices"));
+        assert.include(
+          (yield* KinSpaces.catalogue(who("dev"), orgId)).sources.map((one) => one.list),
+          "invoices",
+        );
+        // He may pin Money to his own bar, as the app's own tab already allowed.
+        assert.deepStrictEqual(
+          (yield* KinSpaces.setBar(who("dev"), {
+            orgId,
+            scope: "personal",
+            rev: 0,
+            tabs: ["money"],
+          })).personal.tabs,
+          ["money"],
+        );
+
+        // Zoya (Clients only, leading nothing) stays refused everywhere; Mira (Money) reads both.
+        assert.strictEqual(yield* reasonOf(appInvoices("zoya")), "not_allowed");
+        assert.notInclude(yield* listedIds("zoya"), "money");
+        assert.strictEqual(
+          yield* reasonOf(KinSpaces.view(who("zoya"), { orgId, space: "money" })),
+          "not_found",
+        );
+        assert.isNull(yield* workFields(orgId, viewerOfPeople([id("zoya")]), "invoices"));
+        assert.deepStrictEqual(yield* invoiceTitles("mira"), [
+          "Invented Cedar retainer",
+          "Invented Route invoice",
+        ]);
+        // A turn Dev shares with Zoya reads what both may: no Money.
+        assert.isNull(
+          yield* workFields(orgId, viewerOfPeople([id("dev"), id("zoya")]), "invoices"),
+        );
+
+        // Handed back, the project takes Money with it.
+        yield* Clients.updateProject([owner], {
+          orgId,
+          key: project.key,
+          rev: project.rev,
+          owner: { _tag: "person", personId: id("rhea") },
+        });
+        assert.strictEqual(yield* reasonOf(appInvoices("dev")), "not_allowed");
+        assert.notInclude(yield* listedIds("dev"), "money");
+        assert.strictEqual(
+          yield* reasonOf(KinSpaces.view(who("dev"), { orgId, space: "money" })),
+          "not_found",
+        );
+      }).pipe(Effect.provide(layer)),
+  );
+
+  it.effect(
+    "Clients is listed for a project lead with their client's name only, as it already opens",
+    () =>
+      Effect.gen(function* () {
+        const { lead } = yield* seedLead;
+        assert.notInclude(yield* listedIds("dev"), "clients");
+        yield* lead;
+        yield* Clients.reader(who("dev"), orgId);
+        assert.include(yield* listedIds("dev"), "clients");
+        const clients = (yield* KinSpaces.view(who("dev"), { orgId, space: "clients" })).lists.find(
+          (one) => one.list === "clients",
+        );
+        assert.deepStrictEqual(
+          clients?.rows.map((row) => row.values),
+          [{ title: "Invented Harbour Works" }],
+        );
+        // Deals stay with the Clients switch: Prospects is still not his.
+        assert.notInclude(yield* listedIds("dev"), "prospects");
+        assert.include(yield* listedIds("zoya"), "clients");
+      }).pipe(Effect.provide(layer)),
+  );
+
+  it.effect(
+    "a changed Prospects leaves the list with Clients and comes back with it, and never lists for a teammate without it",
+    () =>
+      Effect.gen(function* () {
+        yield* seed;
+        for (const name of ["rhea", "zoya", "dev"])
+          assert.isTrue(
+            (yield* shape(name, { ops: [{ op: "name", name: "Invented pipeline" }] })).ok,
+          );
+        assert.include(yield* listedIds("rhea"), "prospects");
+        assert.include(yield* listedIds("zoya"), "prospects");
+        // Dev's own change brings in nothing he could read, for him or his agent.
+        assert.notInclude(yield* listedIds("dev"), "prospects");
+        assert.notInclude(
+          (yield* KinSpaces.catalogue(who("dev"), orgId)).spaces.map((one) => one.id),
+          "prospects",
+        );
+
+        const shell = yield* KinShell.KinShell;
+        const toggle = (on: boolean) =>
+          Effect.flatMap(shell.get(orgId), ({ rev }) =>
+            shell.set(orgId, id("rhea"), rev, [{ id: "clients", on }]),
+          );
+        yield* toggle(false);
+        for (const name of ["rhea", "zoya"])
+          assert.notInclude(yield* listedIds(name), "prospects", name);
+        yield* toggle(true);
+        for (const name of ["rhea", "zoya"])
+          assert.include(yield* listedIds(name), "prospects", name);
+      }).pipe(Effect.provide(layer)),
+  );
+});

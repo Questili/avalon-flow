@@ -1120,8 +1120,8 @@ const homeOpenTo = Effect.fn("KinSpaces.homeOpenTo")(function* (
   if (viewer._tag === "ownerLevel") return true;
   if (!viewer.people.length) return false;
   for (const reader of viewer.people) {
-    const places = yield* placesOf(orgId, reader);
-    if (!(kind === "money" ? places.money : places.reaches.clients)) return false;
+    // As Money's and Clients' own gates: a project they lead opens the home, its rows stay scoped.
+    if (!(yield* placesOf(orgId, reader)).reaches[kind]) return false;
   }
   return true;
 });
@@ -2753,13 +2753,16 @@ const listedSpaces = Effect.fn("KinSpaces.listedSpaces")(function* (
       clientsAllowed = (yield* placesOf(orgId, reader)).clients;
     }
   }
+  // Clients' own gate: a project lead reaches their clients' names without the switch.
+  const clientsReach = yield* homeOpenTo(orgId, viewer, "clients");
   for (const id of yield* spaceIds(orgId, person.personId)) {
     if (id === "projects" && !(yield* workFields(orgId, viewer, "projects"))) continue;
     if (id === "money" && !(yield* homeOpenTo(orgId, viewer, "money"))) continue;
-    if (id === "clients" && !clientsAllowed) continue;
+    if (id === "clients" && !clientsReach) continue;
     const found = yield* current(orgId, id, person.personId).pipe(Effect.option);
     if (Option.isNone(found)) continue;
-    if (id.startsWith("team-") && found.value.teamRev > 0) {
+    const teamCopy = id.startsWith("team-") && found.value.teamRev > 0;
+    if (teamCopy) {
       if (!(yield* homeOpenTo(orgId, viewer, id))) continue;
       const lists = kinSpaceListsRead(found.value.body);
       // A copy of Money stays with Money, as the built-in one does when Invoices is off.
@@ -2768,14 +2771,19 @@ const listedSpaces = Effect.fn("KinSpaces.listedSpaces")(function* (
       } else if (lists.includes("invoices") && !(yield* workFields(orgId, viewer, "invoices")))
         continue;
       if (lists.includes("projects") && !(yield* workFields(orgId, viewer, "projects"))) continue;
-      if ((lists.includes("clients") || lists.includes("deals")) && !clientsAllowed) continue;
+      if (options.all && found.value.archived) continue;
+    }
+    // Prospects, changed or not, follows the copies' rule rather than staying an empty shell.
+    if (teamCopy || id === "prospects") {
+      const lists = kinSpaceListsRead(found.value.body);
+      if (lists.includes("deals") && !clientsAllowed) continue;
+      if (lists.includes("clients") && !clientsReach) continue;
       if (
         lists.includes("deals") &&
         !lists.includes("clients") &&
         !(yield* sectionOnFor(orgId, "deals"))
       )
         continue;
-      if (options.all && found.value.archived) continue;
     }
     const waiting = yield* starterWaits(people, orgId, id, found.value.rev);
     if (waiting && options.all !== true) continue;

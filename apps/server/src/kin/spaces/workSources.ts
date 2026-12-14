@@ -164,8 +164,9 @@ export const workFields = Effect.fn("KinSpaces.workFields")(function* (
     if (!viewer.people.length) return null;
     if (list !== "work")
       for (const person of viewer.people) {
-        const flags = yield* placesOf(orgId, person);
-        if (list === "invoices" ? !flags.money : !flags.reaches.clients) return null;
+        // Rows stay on `seenBy`, as Money's own screens: a lead reads their projects' invoices.
+        const { reaches } = yield* placesOf(orgId, person);
+        if (!(list === "invoices" ? reaches.money : reaches.clients)) return null;
       }
   }
   if (
