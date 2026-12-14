@@ -40,7 +40,7 @@ const noRecentFiles = Atom.make(null);
 
 /** Files' hooks for one app: its files client, and the app's command runner. */
 export function makeKinFilesHooks<R, ER>(
-  app: Pick<KinHookApp<R, ER>, "useAtomCommand">,
+  app: Pick<KinHookApp<R, ER>, "useAtomCommand" | "kinClient">,
   files: KinFilesClient,
   display: { readonly saved: Atom.Atom<string | null>; readonly save: (value: string) => void },
 ) {
@@ -133,6 +133,8 @@ export function makeKinFilesHooks<R, ER>(
       canChange: useAtomValue(files.move.permissionAtom(environmentId)),
       canEmpty: useAtomValue(files.emptyTrash.permissionAtom(environmentId)),
       canLabel: useAtomValue(files.label.permissionAtom(environmentId)),
+      /** Whether this person may post, so Send to chat can put a copy in a chat's box. */
+      canPost: useAtomValue(app.kinClient.send.permissionAtom(environmentId)),
       /**
        * An item's own "owners only", a file's label or a folder's; `plan` answers the "who would
        * see it" question an earlier try asked.

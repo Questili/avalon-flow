@@ -30,7 +30,6 @@ import {
   type KinFileIcon,
   type KinFilesOutcome,
 } from "@t3tools/client-runtime/kin/kinFiles";
-import { kinFileSendTooLarge } from "@t3tools/client-runtime/kin/kinFileSend";
 import { squashAtomCommandFailure } from "@t3tools/client-runtime/state/runtime";
 import {
   EnvironmentId,
@@ -44,7 +43,7 @@ import * as Option from "effect/Option";
 import { AsyncResult } from "effect/reactivity";
 import * as Schema from "effect/Schema";
 import { useMessages } from "gt-react-native";
-import { useEffect, useRef, useState } from "react";
+import { lazy, Suspense, useEffect, useRef, useState } from "react";
 import { Pressable, useWindowDimensions, View } from "react-native";
 import { useSafeAreaInsets } from "react-native-safe-area-context";
 
@@ -63,14 +62,12 @@ import { NativeScrollView } from "../../native/NativeScrollViewMarker";
 import { appAtomRegistry } from "../../state/atom-registry";
 import { useAtomCommand } from "../../state/use-atom-command";
 import { KinLoadFailed } from "./components/KinLoadFailed";
-import { KinFileSendSheet, useKinFileSendMaxBytes } from "./components/KinSendToChatSheet";
 import { KinFilesUndoToast } from "./components/KinFilesUndoToast";
 import { KinFilesPath } from "./components/KinFilesPath";
 import { KinLoading } from "./components/KinScreenState";
 import { KinWorkRowSkeletons } from "./components/KinSkeletons";
 import { KinWorkLoading, KinWorkStaleNotice } from "./components/KinWorkPieces";
 import { kinLines, useKinTextGrows, useKinTimeStacks } from "./components/kinTextGrows";
-import { kinClient } from "./state/kinClient";
 import { kinFileMenuActions } from "./state/kinFilesMenu";
 import {
   kinFiles,
@@ -91,6 +88,10 @@ import { useKinBottomInset } from "./components/KinScrollView";
 import { useKinListPull } from "./components/useKinListPull";
 import { kinTabActions, kinTabBar, kinTabFoot, useKinTab } from "./components/KinTab";
 import { useKinWhatWeSellStart } from "./state/useKinDocs";
+
+const KinFileSendSheet = lazy(() =>
+  import("./components/KinSendToChatSheet").then((mod) => ({ default: mod.KinFileSendSheet })),
+);
 
 export type KinFilesParams = {
   readonly environmentId: string;
@@ -204,7 +205,6 @@ export function KinFilesPage(
   const tab = useKinTab();
   const starter = useKinWhatWeSellStart(props);
   const { environmentId, orgId, trash } = props;
-  const sendMaxBytes = useKinFileSendMaxBytes(environmentId);
   const navigation = useNavigation();
   const m = useMessages();
   const focused = useIsFocused();
@@ -227,13 +227,12 @@ export function KinFilesPage(
   const host = useKinHostAt(environmentId);
   const connected = host._tag === "host" && host.connected;
   const changes = useKinFilesChanges(props, m);
-  const { canChange, canEmpty, canLabel } = changes;
+  const { canChange, canEmpty, canLabel, canPost } = changes;
   const found = useKinFilesSearch(props, m, { focused, viewer: names.me });
   const getFile = useAtomCommand(kinFiles.get, quiet);
   const done = useAtomValue(kinFilesDoneAtom);
   const [problem, setProblem] = useState<string | null>(null);
   const [sending, setSending] = useState<KinFileItem | null>(null);
-  const canPost = useAtomValue(kinClient.send.permissionAtom(environmentId));
   const [busy, setBusy] = useState<string | null>(null);
   const scope = useRef(new AbortController());
   // oxlint-disable-next-line t3code/no-unreasoned-state-sync -- leaving the screen cancels its downloads
@@ -401,11 +400,8 @@ export function KinFilesPage(
         return open(item, path);
       case "share":
         return shareFile(item);
-      case "sendToChat": {
-        // Said before leaving Files: a chat can't take it.
-        const tooLarge = kinFileSendTooLarge(item, sendMaxBytes, m);
-        return tooLarge === null ? setSending(item) : setProblem(tooLarge);
-      }
+      case "sendToChat":
+        return setSending(item);
       case "rename":
         return navigation.navigate("KinFileName", {
           ...base,
@@ -794,12 +790,14 @@ export function KinFilesPage(
         />
       </ScreenContent>
       {sending === null ? null : (
-        <KinFileSendSheet
-          environmentId={environmentId}
-          orgId={orgId}
-          item={sending}
-          onClose={() => setSending(null)}
-        />
+        <Suspense fallback={null}>
+          <KinFileSendSheet
+            environmentId={environmentId}
+            orgId={orgId}
+            item={sending}
+            onClose={() => setSending(null)}
+          />
+        </Suspense>
       )}
       {toast === null ? null : (
         <KinFilesUndoToast

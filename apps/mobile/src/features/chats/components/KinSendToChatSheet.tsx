@@ -4,6 +4,7 @@ import {
   kinFileSendChats,
   kinFileSendMaxBytes,
   kinFileSendToChat,
+  kinFileSendTooLarge,
   type KinFileSendOpened,
   type KinFileSendOutcome,
 } from "@t3tools/client-runtime/kin/kinFileSend";
@@ -45,6 +46,8 @@ export function KinSendToChatSheet(props: {
   readonly send: (chat: KinPinnableChat, confirmed: boolean) => Promise<KinFileSendOutcome>;
   /** Once staged; the chat opens over this screen when unset. */
   readonly onSent?: (chatId: KinChatId) => void;
+  /** Why no chat can take it, said in place of the list (a file over the chat's limit). */
+  readonly refused?: string | null;
   readonly onClose: () => void;
 }) {
   const m = useMessages();
@@ -69,6 +72,8 @@ export function KinSendToChatSheet(props: {
           inbox: selectKinInboxView(inbox),
           directory: kinDirectory(host),
         });
+
+  const said = problem ?? props.refused ?? null;
 
   const pick = async (chat: KinPinnableChat, confirmed: boolean) => {
     if (pending !== null) return;
@@ -97,9 +102,9 @@ export function KinSendToChatSheet(props: {
         <Text textRole="footnote" className="pb-3 text-foreground-muted">
           {props.subject} · {m(KIN_FILE_SEND.detail)}
         </Text>
-        {problem === null ? null : (
+        {said === null ? null : (
           <View className="pb-3">
-            <ErrorBanner message={problem} />
+            <ErrorBanner message={said} />
           </View>
         )}
         {asking !== null ? (
@@ -120,7 +125,7 @@ export function KinSendToChatSheet(props: {
               onPress={() => setAsking(null)}
             />
           </View>
-        ) : chats === null ? (
+        ) : props.refused != null ? null : chats === null ? (
           <View className="flex-row items-center gap-2 py-4">
             <AppActivityIndicator size="small" />
             <Text textRole="footnote" className="text-foreground-muted">
@@ -168,6 +173,7 @@ export function KinFileSendSheet(props: {
       environmentId={environmentId}
       orgId={orgId}
       subject={item.name}
+      refused={kinFileSendTooLarge(item, maxBytes, m)}
       onClose={props.onClose}
       send={(chat, confirmed) =>
         kinFileSendToChat<KinFileSendOpened & { readonly url: string }, DraftComposerAttachment>({

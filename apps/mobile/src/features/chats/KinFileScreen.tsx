@@ -7,11 +7,7 @@ import {
   kinFileVersions,
   type KinFileVersionView,
 } from "@t3tools/client-runtime/kin/kinFiles";
-import {
-  kinFileSendable,
-  kinFileSendTooLarge,
-  KIN_FILE_SEND,
-} from "@t3tools/client-runtime/kin/kinFileSend";
+import { kinFileSendable, KIN_FILE_SEND } from "@t3tools/client-runtime/kin/kinFileSend";
 import { squashAtomCommandFailure } from "@t3tools/client-runtime/state/runtime";
 import { EnvironmentId, KinFileId, KinOrgId, type KinFilesGetResult } from "@t3tools/contracts";
 import { FILE_TEXT_PREVIEW_MAX_BYTES } from "@t3tools/shared/filePreview";
@@ -19,9 +15,8 @@ import { Image as ExpoImage } from "expo-image";
 import * as Option from "effect/Option";
 import { AsyncResult } from "effect/reactivity";
 import * as Schema from "effect/Schema";
-import { useAtomValue } from "@effect/atom-react";
 import { useMessages } from "gt-react-native";
-import { useEffect, useRef, useState } from "react";
+import { lazy, Suspense, useEffect, useRef, useState } from "react";
 import { Pressable, View } from "react-native";
 
 import { AppActivityIndicator } from "../../components/ui/AppActivityIndicator";
@@ -41,10 +36,8 @@ import { appAtomRegistry } from "../../state/atom-registry";
 import { useAtomCommand } from "../../state/use-atom-command";
 import { KinFileText } from "./components/KinFileText";
 import { KinLoadFailed } from "./components/KinLoadFailed";
-import { KinFileSendSheet, useKinFileSendMaxBytes } from "./components/KinSendToChatSheet";
 import { KinScrollView, useKinBottomInset } from "./components/KinScrollView";
 import { KinWorkLoading } from "./components/KinWorkPieces";
-import { kinClient } from "./state/kinClient";
 import { kinFileReadsAs } from "./state/kinFileText";
 import { kinFilePreviewKind } from "./state/kinFilesMenu";
 import {
@@ -58,6 +51,10 @@ import {
 import { useKinHostAt } from "./state/useKinHost";
 import { useKinRetry } from "./state/useKinReconnect";
 import { useKinWorkDirectory, type KinWorkTarget } from "./state/useKinWork";
+
+const KinFileSendSheet = lazy(() =>
+  import("./components/KinSendToChatSheet").then((mod) => ({ default: mod.KinFileSendSheet })),
+);
 
 export type KinFileParams = {
   readonly environmentId: string;
@@ -137,7 +134,6 @@ function KinFileView(
   const navigation = useNavigation();
   const m = useMessages();
   const { environmentId, orgId, fileId } = props;
-  const sendMaxBytes = useKinFileSendMaxBytes(environmentId);
   const result = useKinFileItem(props, fileId);
   const held = Option.getOrNull(AsyncResult.value(result));
   const host = useKinHostAt(environmentId);
@@ -150,7 +146,7 @@ function KinFileView(
   // What is opening, shown on its own row so nothing below moves.
   const [busy, setBusy] = useState<"share" | "view" | null>(null);
   const [sending, setSending] = useState(false);
-  const canPost = useAtomValue(kinClient.send.permissionAtom(environmentId));
+  const { canPost } = useKinFilesChanges(props, m);
   const [viewing, setViewing] = useState<{
     readonly source: FilePreviewSource;
     readonly dispose: () => void;
@@ -353,11 +349,9 @@ function KinFileView(
               label={m(KIN_FILE_SEND.action)}
               disabled={waiting}
               onPress={() => {
-                // Said before leaving Files: a chat can't take it.
-                const tooLarge = kinFileSendTooLarge(item, sendMaxBytes, m);
                 setAgain(null);
-                setProblem(tooLarge);
-                if (tooLarge === null) setSending(true);
+                setProblem(null);
+                setSending(true);
               }}
             />
           )}
@@ -365,12 +359,14 @@ function KinFileView(
       )}
       <KinFileVersions {...props} names={names} now={now} />
       {sending ? (
-        <KinFileSendSheet
-          environmentId={environmentId}
-          orgId={orgId}
-          item={item}
-          onClose={() => setSending(false)}
-        />
+        <Suspense fallback={null}>
+          <KinFileSendSheet
+            environmentId={environmentId}
+            orgId={orgId}
+            item={item}
+            onClose={() => setSending(false)}
+          />
+        </Suspense>
       ) : null}
       <FilePreviewModal
         source={viewing?.source ?? null}
