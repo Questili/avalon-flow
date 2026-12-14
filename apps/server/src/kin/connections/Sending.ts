@@ -1490,7 +1490,7 @@ export const sendMail = Effect.fn("KinSending.sendMail")(function* (
 ) {
   if (prepared._tag === "event") {
     // Older stored approvals may predate offset normalization. Check before hand-off.
-    const times = yield* calendarTimes(prepared);
+    const times = yield* calendarTimes(prepared, "person");
     return yield* handOff(provider.saveEvent(http, token, { ...prepared, ...times }));
   }
   if (prepared._tag === "eventDelete") {

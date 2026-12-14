@@ -148,6 +148,42 @@ describe("solo calendar safety invariants (H1, H2, H3, SF3, SF4)", () => {
       args,
     }).pipe(Effect.provideService(SqlClient.SqlClient, {} as SqlClient.SqlClient));
 
+  const newYork = { timeZone: "America/New_York" };
+  it.effect.each([
+    { start: "2026-11-20 15:00:00Z", ...newYork, reason: "T between the date and time" },
+    { start: "2026-11-20T15:00:00.123456Z", ...newYork, reason: "at most three fractional digits" },
+    { start: "2026-02-30T12:00:00", ...newYork, reason: "not a real date" },
+    { start: "2026-11-20T15:00:00-04:00", ...newYork, reason: "offset does not match" },
+    { start: "2026-11-20T15:00:00", reason: "missing timeZone" },
+  ])("lets the agent correct $start before review", ({ reason, ...args }) =>
+    Effect.gen(function* () {
+      const rejected = yield* prep(baseEvent, [], "calendar_save_event", {
+        title: "Studio check-in",
+        ...args,
+        end: "2026-11-20T16:00:00",
+      }).pipe(Effect.flip);
+      assert.include(rejected.message, reason);
+      assert.include(rejected.message, "local wall time with a named timeZone and no offset");
+      assert.include(rejected.message, "Ask the person only if");
+      assert.notInclude(rejected.message, "Ask the person in one line");
+    }),
+  );
+
+  it.effect.each(["", "   "])("keeps explicit instants with a blank zone %j", (timeZone) =>
+    Effect.gen(function* () {
+      const { prepared } = yield* prep(baseEvent, [], "calendar_save_event", {
+        title: "Studio check-in",
+        start: "2026-11-20T15:00:00-05:00",
+        end: "2026-11-20T16:00:00-05:00",
+        timeZone,
+      });
+      if (prepared._tag !== "event") return assert.fail("Expected an event");
+      assert.isNull(prepared.timeZone);
+      assert.strictEqual(Date.parse(prepared.start), Date.parse("2026-11-20T20:00:00Z"));
+      assert.strictEqual(Date.parse(prepared.end), Date.parse("2026-11-20T21:00:00Z"));
+    }),
+  );
+
   it.effect("fixes a named calendar time before drawing its card or allowing a solo write", () =>
     Effect.gen(function* () {
       const details = {

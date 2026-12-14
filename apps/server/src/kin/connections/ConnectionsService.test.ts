@@ -3587,6 +3587,38 @@ describe("KinConnections sending", () => {
     ),
   );
 
+  it.effect.each([
+    { start: "2026-11-01T01:30:00", why: "This time happens twice on that date." },
+    { start: "2026-03-08T02:30:00", why: "The clocks skip this time on that date." },
+  ])("explains a pending card's clock change to its owner: $start", ({ start, why }) =>
+    withGoogle((vendor, cards) =>
+      Effect.gen(function* () {
+        yield* connectGoogle(vendor);
+        const day = start.slice(0, 10);
+        yield* sendCall("calendar_save_event", {
+          title: "Studio check-in",
+          start: `${day}T00:30:00`,
+          end: `${day}T04:00:00`,
+          timeZone: "America/New_York",
+          invitees: ["ana@client.example"],
+        });
+        // Reproduce a pending card stored before local times were checked.
+        const sql = yield* SqlClient.SqlClient;
+        const widgetId = cards[0]!.widgetId;
+        yield* sql`UPDATE kin_connection_asks SET payload_json = json_set(payload_json, '$.start', ${start})
+          WHERE org_id = ${orgId} AND widget_id = ${widgetId}`;
+        const booked = yield* answer(widgetId, ownerId, true);
+        const result = yield* (yield* KinConnections).sendAsk(orgId, booked!.askId);
+        assert.strictEqual(result.state, "failed");
+        assert.strictEqual(
+          result.reason,
+          `${why} Ask your agent to set it again. Nothing was sent.`,
+        );
+        assert.lengthOf(vendor.vendor.sent, 0);
+      }),
+    ),
+  );
+
   it.effect("asks about clock changes before review and sends the exact time confirmed", () =>
     withGoogle((vendor, cards) =>
       Effect.gen(function* () {
