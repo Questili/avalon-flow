@@ -25,6 +25,7 @@ import {
   kinLeadDraftOf,
   kinLeadNoModel,
   kinLeadSaveProblem,
+  kinLeadCreateModel,
   kinLeadFormModel,
   type KinLeadDraft,
   KIN_AGENTS_COPY,
@@ -226,6 +227,12 @@ function LeadForm(props: {
     pickedModel ?? defaults?.model,
     (starting) => kinPickedModel(modelOptions, starting),
   );
+  const createModel = kinLeadCreateModel({
+    firstAgent,
+    picked: pickedModel !== null,
+    model,
+    hostDefault: defaults?.model,
+  });
   const needsModel =
     creating && (AsyncResult.isInitial(leads) || (model === null && (firstAgent || !checking)));
   const noModel = kinLeadNoModel(useEnvironmentScope(environmentId, AuthProvidersManageScope));
@@ -309,7 +316,7 @@ function LeadForm(props: {
         domain,
         charter,
         ...(intro === "" ? undefined : { intro }),
-        ...((firstAgent || pickedModel !== null) && model !== null ? { model } : undefined),
+        ...(createModel === undefined ? undefined : { model: createModel }),
       },
     });
     setSaving(false);

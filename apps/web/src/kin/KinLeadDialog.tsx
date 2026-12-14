@@ -15,6 +15,7 @@ import {
   kinLeadDraftOf,
   kinLeadNoModel,
   kinLeadSaveProblem,
+  kinLeadCreateModel,
   kinLeadFormModel,
   KIN_AGENTS_COPY,
 } from "@t3tools/client-runtime/kin/kinLeadPresentation";
@@ -128,12 +129,12 @@ function KinLeadDialog(props: { readonly target: KinLeadFormTarget }) {
   );
   const areaInvalid = area.trim() !== "" && kinDomainSlug(area) === null;
   const canSave = checked.ok && !busy && !loadingLeads && !(lead === null && model === null);
-  const differsFromDefault =
-    model !== null &&
-    (companyDefault === undefined ||
-      companyDefault === null ||
-      model.instanceId !== companyDefault.instanceId ||
-      model.model !== companyDefault.model);
+  const createModel = kinLeadCreateModel({
+    firstAgent,
+    picked: pickedModel !== null,
+    model,
+    hostDefault: companyDefault,
+  });
 
   const save = async () => {
     if (!canSave) return;
@@ -153,9 +154,7 @@ function KinLeadDialog(props: { readonly target: KinLeadFormTarget }) {
               domain,
               charter: leadCharter,
               ...(leadIntro === "" ? undefined : { intro: leadIntro }),
-              ...((firstAgent || pickedModel !== null || differsFromDefault) && model !== null
-                ? { model }
-                : undefined),
+              ...(createModel === undefined ? undefined : { model: createModel }),
             },
           }).then(async (result) => {
             if (result._tag !== "Success") return { cause: squashAtomCommandFailure(result) };

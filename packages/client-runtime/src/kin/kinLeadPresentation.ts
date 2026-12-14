@@ -326,6 +326,26 @@ export function kinLeadFormModel(
   return starting === null ? null : withEffort(starting);
 }
 
+/**
+ * The model a new agent is created with, or undefined to leave it to the host's default. A later
+ * agent names one only when it was picked or the host's default can't run it; a default still
+ * loading is not a difference.
+ */
+export function kinLeadCreateModel(input: {
+  readonly firstAgent: boolean;
+  readonly picked: boolean;
+  readonly model: ModelSelection | null;
+  readonly hostDefault: ModelSelection | null | undefined;
+}): ModelSelection | undefined {
+  const { model, hostDefault } = input;
+  if (model === null) return undefined;
+  if (input.firstAgent || input.picked) return model;
+  if (hostDefault === null || hostDefault === undefined) return undefined;
+  return model.instanceId === hostDefault.instanceId && model.model === hostDefault.model
+    ? undefined
+    : model;
+}
+
 /** The model a first agent starts on: the strongest offered, changeable. Null when none is. */
 export function kinLeadStartingModel(models: ReadonlyArray<ModelSelection>): ModelSelection | null {
   const [first] = models;

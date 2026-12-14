@@ -15,6 +15,7 @@ import {
   kinDomainLabel,
   kinDomainSlug,
   kinLeadAccounts,
+  kinLeadCreateModel,
   kinLeadFormModel,
   kinLeadChanges,
   kinLeadDraftCheck,
@@ -240,6 +241,23 @@ describe("a first agent's model", () => {
     expect(kinLeadFormModel([], pick, unchanged)).toBeNull();
     expect(kinLeadFormModel([other], pick, unchanged)).toEqual(other);
     expect(kinLeadFormModel([other, pick], pick, unchanged)).toEqual(pick);
+  });
+
+  it("names a new agent's model only when picked, first, or the host's default can't run", () => {
+    const usual = model("usual");
+    const other = { ...usual, instanceId: ProviderInstanceId.make("other") };
+    const later = { firstAgent: false, picked: false };
+    expect(kinLeadCreateModel({ ...later, model: usual, hostDefault: usual })).toBeUndefined();
+    expect(kinLeadCreateModel({ ...later, model: other, hostDefault: usual })).toEqual(other);
+    expect(kinLeadCreateModel({ ...later, model: other, hostDefault: undefined })).toBeUndefined();
+    expect(kinLeadCreateModel({ ...later, model: other, hostDefault: null })).toBeUndefined();
+    expect(kinLeadCreateModel({ ...later, model: null, hostDefault: usual })).toBeUndefined();
+    expect(
+      kinLeadCreateModel({ ...later, picked: true, model: usual, hostDefault: usual }),
+    ).toEqual(usual);
+    expect(
+      kinLeadCreateModel({ firstAgent: true, picked: false, model: usual, hostDefault: undefined }),
+    ).toEqual(usual);
   });
 
   it("starts on the strongest offered", () => {
