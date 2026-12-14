@@ -10,6 +10,8 @@ import * as Effect from "effect/Effect";
 import * as Layer from "effect/Layer";
 import * as SqlClient from "effect/sql/SqlClient";
 
+import { KinIdentity } from "../chat/KinIdentity.ts";
+import * as Bills from "../work/bills.ts";
 import { KinConnections } from "../connections/ConnectionsService.ts";
 import { DAY_MS } from "../durations.ts";
 import { recordReceipt } from "../gendocs/receipts.ts";
@@ -45,6 +47,7 @@ import {
   planFor,
 } from "./cardPlans.ts";
 
+const tidewater = Effect.updateService(KinIdentity, (identity) => ({ ...identity, owner: rhea }));
 /** A suggestion's tap reaches Connections only to resume one, which no fixture does. */
 const withConnections = Layer.merge(layer, Layer.mock(KinConnections)({}));
 
@@ -265,6 +268,24 @@ const milestoneDue = Effect.fn("test.milestoneDue")(function* (
 
 /** Kin's own cards' actions, each sealed by the host from its card's record. */
 const KIN_CARD_FIXTURES = {
+  "bills.duplicate": Effect.fn("test.duplicate")(function* (env: Env) {
+    const { card, next } = yield* possibleBill(env);
+    const sealed = yield* planFor({
+      orgId,
+      chatId: env.direct.chatId,
+      widgetId: card.widgetId,
+      optionId: "option-1",
+    });
+    const input = { plan: sealed!.plan! };
+    const change = (at: number | null) => env.sql`UPDATE kin_bill_reads SET dismissed_at = ${at}
+      WHERE org_id = ${orgId} AND sha256 = ${next}`;
+    return {
+      ready: { input, ctx: hostCtx },
+      change: change(started),
+      again: change(null).pipe(Effect.as({ input, ctx: hostCtx })),
+      witness: env.sql`SELECT dismissed_at FROM kin_bill_reads WHERE org_id = ${orgId} AND sha256 = ${next}`,
+    };
+  }),
   "bills.sender": Effect.fn("test.billSender")(function* (env: Env) {
     const address = "bills@inkspot.example";
     const sender = (state: string, widgetId: string | null) =>
@@ -738,7 +759,7 @@ it.effect("every catalogue entry prepares a card, refuses a stale record, and ru
       yield* sql.withTransaction(entry.run(offered.plan, ctx)).pipe(Effect.exit);
       assert.strictEqual(JSON.stringify(yield* witness), once, `${name} applied once`);
     }
-  }).pipe(Effect.provide(connectionsStub.pipe(Layer.provideMerge(layer)))),
+  }).pipe(tidewater, Effect.provide(connectionsStub.pipe(Layer.provideMerge(layer)))),
 );
 
 // Kin's own cards' actions are the host's alone: no agent turn seals one, through the catalogue,
@@ -783,7 +804,7 @@ it.effect("no agent turn or kin_ask input reaches an action of Kin's own cards",
       assert.strictEqual(carried.message, "This action can't run from an ask.", name);
       assert.deepStrictEqual(yield* asks, before, name);
     }
-  }).pipe(Effect.provide(withConnections)),
+  }).pipe(tidewater, Effect.provide(withConnections)),
 );
 
 it("an entry without check can't be defined", () => {
@@ -813,6 +834,7 @@ it("who may tap each action is the owner level, but for a task's own people", ()
     ),
     {
       "bills.sender": ["owner_level", false],
+      "bills.duplicate": ["owner_level", true],
       "people.leaver": ["owner_level", true],
       "facts.waited": ["turn_people", false],
       "facts.move_due": ["turn_people", false],
@@ -876,4 +898,150 @@ it.effect("a stale list card says whether the list was made or the proposal chan
       "The proposal changed, so nothing was done.",
     );
   }).pipe(Effect.provide(withConnections)),
+);
+
+const possibleBill = Effect.fn("test.possibleBill")(function* (env: Env, automatic = false) {
+  yield* expensesList(env);
+  const { sql, direct } = env;
+  const entered = {
+    vendor: "Harbor Cafe",
+    date: "2026-11-20",
+    amount: "12.00",
+    currency: "INR",
+    number: "HC-12",
+  };
+  const first = "a".repeat(64);
+  const next = "b".repeat(64);
+  const message = yield* env.chat.send(rhea, {
+    chatId: direct.chatId,
+    clientMessageId: "bill-files",
+    body: "Check these two invoices.",
+  });
+  for (const hash of [first, next])
+    yield* sql`INSERT INTO kin_message_attachments (attachment_id, org_id, chat_id, message_id)
+      VALUES (${hash}, ${orgId}, ${direct.chatId}, ${message.messageId})`;
+  const { row } = yield* env.records.create(orgId, writer, {
+    list: "expenses",
+    title: entered.vendor,
+    owner,
+    amount: INR(12),
+    dateAt: Date.parse("2026-11-20T12:00:00Z"),
+    state: "done",
+    fields: { vendor: entered.vendor },
+    originKey: `bill:${first}`,
+  });
+  for (const [hash, address] of [
+    [first, "invoice@harbor.example"],
+    [next, "sales@harbor.example"],
+  ] as const)
+    yield* sql`INSERT INTO kin_bill_reads (org_id,sha256,attachment_id,chat_id,message_id,name,file_type,
+      mime_type,size_bytes,batch_id,position,agent_id,card_chat_id,widget_id,added_by_person_id,added_at,state,
+      record_id,read_json,mail_from,mail_at)
+      VALUES (${orgId},${hash},${hash},${direct.chatId},${message.messageId},'bill.pdf','file','application/pdf',10,
+        ${hash},1,'finance',${direct.chatId},'batch',${rhea.personId},${started},${hash === first ? "read" : "unreadable"},
+        ${hash === first ? row.recordId : null},${hash === first ? JSON.stringify(entered) : null},${address},${started})`;
+  if (automatic) {
+    yield* sql`INSERT INTO kin_events (event_id,org_id,agent_id,tag,priority,json,received_at,queued_at,state,wakeup_id)
+        VALUES ('reader',${orgId},'finance','bills.read','P2',${JSON.stringify({ bills: [next] })},${started},${started},'claimed',${env.lead.wakeupId})`;
+    yield* sql`UPDATE kin_bill_reads SET state='reading', event_id='reader',
+        said_json=${JSON.stringify({ values: { amount: "12.00" }, by: { amount: rhea.personId } })}
+      WHERE org_id=${orgId} AND sha256=${next}`;
+    const answer = yield* Bills.answer(env.lead, {
+      bill: "B1",
+      readable: true,
+      read: { ...entered, number: "HC-13", amount: "120.00" },
+    });
+    assert.include(answer.result, "looks like an expense already recorded");
+  } else {
+    const matched = yield* Bills.keepEntered([rhea], {
+      orgId,
+      sha256: next,
+      clientRequestId: "entered",
+      entered: { ...entered, number: "HC-13" },
+    });
+    assert.deepStrictEqual(matched, { duplicateOf: row.key });
+  }
+  const [card] = yield* sql<{
+    widgetId: KinWidgetId;
+    state: string;
+    recipient: string;
+    silent: number;
+  }>`SELECT a.widget_id AS "widgetId", w.state_json AS state, a.recipient,m.silent
+    FROM kin_asks a JOIN kin_widgets w ON a.org_id=w.org_id AND a.widget_id=w.widget_id
+    JOIN kin_messages m ON w.org_id=m.org_id AND w.message_id=m.message_id
+    WHERE a.org_id=${orgId} AND a.ending IS NULL AND w.state_json LIKE '%HC-13%'`;
+  assert.isDefined(card);
+  return { card: card!, row, next };
+});
+
+it.effect.each(["existing", "both", "new", "changed"] as const)(
+  "a possible second bill shows both sides and waits for the owner's tap: %s",
+  (choice) =>
+    Effect.gen(function* () {
+      const seeded = yield* seed();
+      const env: Env = { ...seeded, lead: yield* askTurn("Review expenses", seeded.direct.chatId) };
+      const { card, row, next } = yield* possibleBill(env, choice === "both");
+      const { chat, sql } = env;
+      const state = JSON.parse(card.state) as {
+        blocks: { show: Array<{ rows: Array<{ label: string; value: string }> }> };
+        options: Array<{ label: string }>;
+      };
+      assert.deepStrictEqual(state.blocks.show[0]?.rows, [
+        { label: "Recorded", value: "New bill" },
+        { label: "HC-12", value: "HC-13" },
+        { label: "2026-11-20", value: "2026-11-20" },
+        { label: "INR 12.00", value: "INR 12.00" },
+        { label: "invoice@harbor.example", value: "sales@harbor.example" },
+      ]);
+      assert.deepStrictEqual(
+        state.options.map((o) => o.label),
+        ["Keep recorded bill", "Keep both", "Keep new bill"],
+      );
+      assert.strictEqual(card.recipient, "owner_level");
+      assert.strictEqual(card.silent, 1);
+      const decision = sql`SELECT state, dismissed_at IS NOT NULL AS dismissed, record_id IS NOT NULL AS added
+      FROM kin_bill_reads WHERE org_id=${orgId} AND sha256=${next}`;
+      const waiting = [{ state: "duplicate", dismissed: 0, added: 0 }];
+      const expenses = sql`SELECT state,confirmed FROM kin_records WHERE org_id=${orgId} AND register_id='expenses' AND state <> 'dropped'`;
+      const answer = (who: typeof rhea, option: string) =>
+        chat.act(who, {
+          widgetId: card.widgetId,
+          revision: 1,
+          actionId: "choose",
+          value: option,
+          clientActionId: "owner-choice",
+        });
+      assert.isTrue(yield* Effect.isFailure(answer(zoya, "option-2")));
+      assert.deepStrictEqual(yield* decision, waiting);
+      assert.lengthOf(yield* expenses, 1);
+      if (choice === "changed") {
+        yield* notes(env, row.key, "Updated elsewhere");
+        assert.isTrue(yield* Effect.isFailure(answer(rhea, "option-2")));
+        assert.deepStrictEqual(yield* decision, waiting);
+        assert.lengthOf(yield* expenses, 1);
+        return;
+      }
+      const tap = answer(
+        rhea,
+        choice === "existing" ? "option-1" : choice === "both" ? "option-2" : "option-3",
+      );
+      yield* tap;
+      yield* tap;
+      assert.deepStrictEqual(
+        yield* decision,
+        choice === "existing"
+          ? [{ state: "duplicate", dismissed: 1, added: 0 }]
+          : [{ state: "read", dismissed: 0, added: 1 }],
+      );
+      const kept = yield* expenses;
+      assert.lengthOf(kept, choice === "both" ? 2 : 1);
+      assert.isTrue(kept.every((r) => r.confirmed === 1));
+      assert.isEmpty(
+        yield* sql`SELECT 1 FROM kin_records WHERE org_id=${orgId} AND register_id='expenses' AND amount_minor <> 1200`,
+      );
+      assert.strictEqual(
+        (yield* env.records.get(orgId, row.key))?.state,
+        choice === "new" ? "dropped" : "done",
+      );
+    }).pipe(tidewater, Effect.provide(withConnections)),
 );
