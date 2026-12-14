@@ -354,6 +354,7 @@ function ReadySpace(
   const gt = useGT();
   const small = useMediaQuery("(width < 40rem)");
   const [toolHost, setToolHost] = useState<HTMLDivElement | null>(null);
+  const [toolsOpen, setToolsOpen] = useState(false);
   const plan = kinSpacePageControls(home?.blocks ?? [], props.view.lists);
   const { dealFilters } = plan;
   const shows = (block: (typeof homeBlocks)[number]) => block.hidden !== true;
@@ -399,6 +400,7 @@ function ReadySpace(
       ? {
           listTools: {
             host: toolHost,
+            close: () => setToolsOpen(false),
             single: plan.single !== undefined && !workTools,
             work: workTools,
           },
@@ -480,7 +482,7 @@ function ReadySpace(
             <SpaceSearchToggle focus={focus} />
           ) : null}
           {showTools ? (
-            <Popover>
+            <Popover open={toolsOpen} onOpenChange={setToolsOpen}>
               <PopoverTrigger
                 render={
                   <Button

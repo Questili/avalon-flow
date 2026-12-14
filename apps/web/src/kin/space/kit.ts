@@ -51,6 +51,7 @@ export interface Kit {
   /** Narrow pages put the lists' controls in one header popup, not a toolbar before each list. */
   readonly listTools?: {
     readonly host: HTMLElement | null;
+    readonly close: () => void;
     readonly single: boolean;
     readonly work: KinSpaceList | undefined;
   };

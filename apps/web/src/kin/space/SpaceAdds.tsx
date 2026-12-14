@@ -231,7 +231,14 @@ export function SpaceWorkSearch(props: {
   if (props.tools?.work) {
     return props.tools.work === props.list && props.tools.host
       ? createPortal(
-          <Button variant="ghost" size="sm" onClick={props.onSearch}>
+          <Button
+            variant="ghost"
+            size="sm"
+            onClick={() => {
+              props.tools?.close();
+              props.onSearch();
+            }}
+          >
             <SearchIcon />
             {KIN_WORK_HOME.search}
           </Button>,

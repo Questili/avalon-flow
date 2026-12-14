@@ -20,7 +20,10 @@ import {
   kinSpaceMorph,
   kinSpaceBlockTitle,
 } from "@t3tools/client-runtime/kin/kinSpace";
-import { kinSpacePageControls } from "@t3tools/client-runtime/kin/kinSpaceBlocks";
+import {
+  kinSpaceCompactFigures,
+  kinSpacePageControls,
+} from "@t3tools/client-runtime/kin/kinSpaceBlocks";
 import { KIN_SEARCH } from "@t3tools/client-runtime/kin/kinDocs";
 import {
   useKinSpaceFocus,
@@ -553,7 +556,7 @@ function ReadySpace({
       {processes(reviews)}
     </>
   );
-  const blocks = content.map((block) => {
+  const blocks = kinSpaceCompactFigures(content).map((block) => {
     const paged = block.type === "list" || (block.type === "slot" && block.slot === "closedDeals");
     return (
       <Part

@@ -14,6 +14,38 @@ import {
 
 export { kinSpaceFocusFor } from "@t3tools/contracts";
 
+/** On a phone, adjacent totals share a strip even when saved as individual blocks. */
+export function kinSpaceCompactFigures(blocks: readonly KinSpaceBlock[]): readonly KinSpaceBlock[] {
+  const parts: KinSpaceBlock[] = [];
+  for (let i = 0; i < blocks.length; i++) {
+    const first = blocks[i]!;
+    if (first.type !== "figure" || first.groupBy || first.hidden) {
+      parts.push(first);
+      continue;
+    }
+    const strip = [first];
+    while (strip.length < 4) {
+      const next = blocks[i + 1];
+      if (next?.type !== "figure" || next.hidden || next.groupBy || next.column !== first.column)
+        break;
+      strip.push(next);
+      i++;
+    }
+    parts.push(
+      strip.length === 1
+        ? first
+        : {
+            type: "container",
+            id: "strip:" + first.id,
+            column: first.column,
+            direction: "row",
+            blocks: strip,
+          },
+    );
+  }
+  return parts;
+}
+
 /** A page owns its tools. Blocks describe the records, never additional search fields or toolbars. */
 export function kinSpacePageControls(
   blocks: readonly KinSpaceBlock[],

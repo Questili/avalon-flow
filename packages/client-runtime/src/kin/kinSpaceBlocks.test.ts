@@ -8,6 +8,7 @@ import { describe, expect, it } from "vite-plus/test";
 
 import {
   kinSpaceCalendarField,
+  kinSpaceCompactFigures,
   kinSpaceDrawnLayout,
   kinSpaceFigureCanFocus,
   kinSpaceFocusPending,
@@ -68,6 +69,13 @@ describe("kinSpaceBlocks", () => {
     expect([...plan.mine]).toEqual(["work"]);
     expect(plan.search).toBe("work");
     expect(plan.figures).toEqual([figure]);
+    const late = { ...figure, id: "late" };
+    const side = { ...figure, id: "other", column: "side" as const };
+    expect(kinSpaceCompactFigures([figure, late, side, block])).toEqual([
+      expect.objectContaining({ type: "container", direction: "row", blocks: [figure, late] }),
+      side,
+      block,
+    ]);
     expect(
       kinSpacePageControls(
         [block],

@@ -1,4 +1,5 @@
 import { KIN_SPACE_COPY } from "@t3tools/client-runtime/kin/kinSpace";
+import { kinSpaceCompactFigures } from "@t3tools/client-runtime/kin/kinSpaceBlocks";
 import {
   kinSpaceIsCommand,
   kinSpaceIsRecordSlot,
@@ -158,7 +159,9 @@ function NotDrawn(props: { readonly block: KinSpaceBlock; readonly kit: Kit }) {
 
 /** A page's blocks: one column, or a main and a side column on a wide screen. */
 export function SpaceBlocks(props: { readonly page: KinSpacePage; readonly kit: Kit }) {
-  const { blocks } = props.page;
+  const blocks = props.kit.listTools
+    ? kinSpaceCompactFigures(props.page.blocks)
+    : props.page.blocks;
   const lifting = useSpaceAddsOn();
   const main = blocks.filter((block) => block.column !== "side");
   const side = blocks.filter((block) => block.column === "side");
