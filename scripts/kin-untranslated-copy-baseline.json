@@ -216,7 +216,7 @@
   "packages/client-runtime/src/kin/kinHandOver.ts": 2,
   "packages/client-runtime/src/kin/kinHost.ts": 1,
   "packages/client-runtime/src/kin/kinHostCare.ts": 11,
-  "packages/client-runtime/src/kin/kinImport.ts": 9,
+  "packages/client-runtime/src/kin/kinImport.ts": 8,
   "packages/client-runtime/src/kin/kinIntro.ts": 6,
   "packages/client-runtime/src/kin/kinInvoices.ts": 14,
   "packages/client-runtime/src/kin/kinLeadPresentation.ts": 26,

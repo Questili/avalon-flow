@@ -25108,5 +25108,12 @@
   "86a02bf3e403df3a": [["count"], " posted"],
   "c66eb3a946604005": [["count"], " cancelled"],
   "9fee6a0560c56ed7": "Check the social network after the scheduled time. Only write it again as a new post if you’re sure it didn’t go out.",
-  "23df1fd0caa2da0a": "Automatic checks stopped. In Settings → Connections → Social accounts, choose Check again or reconnect with New key."
+  "23df1fd0caa2da0a": "Automatic checks stopped. In Settings → Connections → Social accounts, choose Check again or reconnect with New key.",
+  "afe07f629c10fc97": "Decimal point (.)",
+  "2027e72ef3d2881f": "Decimal comma (,)",
+  "36976fbc1ef4d1eb": ["Row ", ["line"], ": “", ["source"], "” → ", ["amount"]],
+  "4578ce2d4b0125f2": ["Row ", ["line"], ": what does “", ["source"], "” mean?"],
+  "c9e73baf5e2bf1f0": "Which decimal separator does this file use?",
+  "eac2e00be9db834a": "This choice applies to all ambiguous deal values in this file.",
+  "6a468bcefa6d9254": "Choose an existing company to fill in missing details without replacing yours."
 }

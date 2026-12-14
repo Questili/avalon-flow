@@ -4,6 +4,7 @@ import {
   type KinMoney,
   type KinNumberingRule,
   type KinOrgId,
+  type KinPartyKind,
   KinPersonId,
   type KinRecordState,
 } from "@t3tools/contracts";
@@ -39,7 +40,13 @@ import {
   type ImportClient,
   type ImportProject,
 } from "./importFormat.ts";
-import { type CreateInput, KinRecords, type PlainImportInput, type Writer } from "./KinRecords.ts";
+import {
+  clientFamily,
+  type CreateInput,
+  KinRecords,
+  type PlainImportInput,
+  type Writer,
+} from "./KinRecords.ts";
 import {
   type FieldValue,
   fieldList,
@@ -54,6 +61,7 @@ import {
   byKey,
   endOfDay,
   ownerZone,
+  partyKind,
   type RecordRow,
   startOfDay,
   workFailure,
@@ -209,12 +217,25 @@ export type ImportReport = {
 /** The file's lines; `fromFile` reads one from this host's disk. */
 export type Lines = Stream.Stream<string, KinChatError>;
 export type Progress = (done: number, of: number) => Effect.Effect<void>;
+export type CheckedClient =
+  | {
+      readonly recordId: string;
+      readonly key: string;
+      readonly name: string;
+      readonly family: KinPartyKind;
+    }
+  | { readonly distinctFrom?: string };
+
 export type RunOptions = {
+  /** CSV maps engine problems back to source rows before the report is truncated. */
+  readonly onProblem?: (problem: ImportProblem) => void;
   readonly progress?: Progress | undefined;
   /** Checked in the transaction that starts the run: who may import, from stored rows. */
   readonly guard?: Effect.Effect<void, KinChatError, SqlClient.SqlClient> | undefined;
   /** The file's name, kept with the run for the list of earlier imports. */
   readonly file?: string | undefined;
+  /** CSV has already resolved every client. Explicit New decisions carry the name the owner distinguished. */
+  readonly checkedClients?: ReadonlyMap<string, CheckedClient>;
 };
 
 export class KinImport extends Context.Service<
@@ -380,7 +401,9 @@ const make = Effect.gen(function* () {
     ) => {
       if (kind in SECTION) counts[SECTION[kind as Kind]].problems += 1;
       if (kind === "file") fileProblems += 1;
-      if (problems.length < MAX_LISTED) problems.push({ line, kind, source, reason });
+      const issue = { line, kind, source, reason };
+      options.onProblem?.(issue);
+      if (problems.length < MAX_LISTED) problems.push(issue);
       else more += 1;
       return undefined;
     };
@@ -429,7 +452,7 @@ const make = Effect.gen(function* () {
       found: new Map<string, { recordId: string; key: string } | undefined>(),
       edited: new Set<string>(),
       /** By `lower(title)`: the first open client by key, as the one-name read below finds it. */
-      named: new Map<string, Named | undefined>(),
+      named: new Map<string, Partial<Record<KinPartyKind, Named>>>(),
       /** Names as SQLite's `lower` writes them, so the two never disagree. */
       lowered: new Map<string, string>(),
       people: new Map<string, string | undefined>(),
@@ -442,13 +465,17 @@ const make = Effect.gen(function* () {
       memo.people.clear();
     };
     /** An open client named `name` but for case, first by key. */
-    const sameNamed = Effect.fn("KinImport.sameNamed")(function* (name: string) {
+    const sameNamed = Effect.fn("KinImport.sameNamed")(function* (
+      name: string,
+      family: KinPartyKind,
+    ) {
       const lower = memo.lowered.get(name);
-      if (lower !== undefined && memo.named.has(lower)) return memo.named.get(lower);
+      if (lower !== undefined && memo.named.has(lower)) return memo.named.get(lower)?.[family];
       const [same] = yield* sql<Named>`SELECT
           record_id AS "recordId", key, json_extract(fields_json, '$.gstin') AS gstin
         FROM kin_records WHERE org_id = ${orgId} AND register_id = 'clients'
           AND state NOT IN ${sql.in(CLOSED)} AND lower(title) = lower(${name})
+          AND ${clientFamily(sql, sql`category`)} = ${family}
           ORDER BY +key LIMIT 1`;
       return same;
     });
@@ -458,14 +485,16 @@ const make = Effect.gen(function* () {
       const lower = memo.lowered.get(row.title);
       // A title not lowered ahead: every name is read again rather than guessed.
       if (lower === undefined) return memo.named.clear();
-      if (!memo.named.has(lower)) return;
-      const held = memo.named.get(lower);
+      const matches = memo.named.get(lower);
+      if (!matches) return;
+      const family = partyKind(row.category);
+      const held = matches[family];
       if (held === undefined || row.key < held.key)
-        memo.named.set(lower, {
+        matches[family] = {
           recordId: row.recordId,
           key: row.key,
           gstin: parseFields(row.fieldsJson).gstin ?? null,
-        });
+        };
     };
     const found = Effect.fn("KinImport.found")(function* (originKey: string) {
       if (memo.found.has(originKey)) return memo.found.get(originKey);
@@ -641,8 +670,20 @@ const make = Effect.gen(function* () {
       key: string,
       list: "clients" | "contacts",
       given: { readonly notes?: string | undefined; readonly fields: Record<string, FieldValue> },
+      checked?: CheckedClient,
     ) {
       const had = yield* byKey(orgId, key);
+      if (
+        checked &&
+        (!("recordId" in checked) ||
+          had?.state === "dropped" ||
+          (list === "contacts"
+            ? had?.partyId !== checked.recordId
+            : had?.recordId !== checked.recordId ||
+              had.title !== checked.name ||
+              partyKind(had.category) !== checked.family))
+      )
+        return yield* invalid("This client changed. Check the file again before importing.");
       if (had === undefined || had.registerId !== list)
         return yield* invalid(`There is no ${list === "clients" ? "client" : "contact"} ${key}.`);
       const stored = parseFields(had.fieldsJson);
@@ -700,6 +741,7 @@ const make = Effect.gen(function* () {
       tally: boolean,
     ) {
       const spec = clients.get(source);
+      const checked = options.checkedClients?.get(source);
       if (spec === undefined) return (yield* found(originOf("client", source)))?.recordId;
       if (failed.client.has(source)) return undefined;
       const extra = {
@@ -713,10 +755,15 @@ const make = Effect.gen(function* () {
           line,
           "client",
           source,
-          fill(key, "clients", {
-            ...(spec.notes === undefined ? {} : { notes: spec.notes }),
-            fields: extra,
-          }),
+          fill(
+            key,
+            "clients",
+            {
+              ...(spec.notes === undefined ? {} : { notes: spec.notes }),
+              fields: extra,
+            },
+            checked,
+          ),
           () => failed.client.add(source),
         );
         if (matched === undefined) return undefined;
@@ -725,7 +772,10 @@ const make = Effect.gen(function* () {
       }
       const had = yield* existing("client", source, tally);
       if (had !== undefined) return had.recordId;
-      const same = yield* sameNamed(spec.name);
+      const same = options.checkedClients
+        ? undefined
+        : yield* sameNamed(spec.name, partyKind(spec.kind ?? null));
+      const distinctFrom = checked && "distinctFrom" in checked ? checked.distinctFrom : undefined;
       // Two tax ids that differ are two businesses, however alike their names.
       const differs =
         same !== undefined &&
@@ -763,6 +813,7 @@ const make = Effect.gen(function* () {
           title: differs ? `${spec.name} (${spec.gstin})` : spec.name,
           owner: lookedAfter,
           category: spec.kind ?? "client",
+          ...(distinctFrom ? { distinctFrom } : {}),
           ...(spec.state === undefined ? {} : { state: spec.state }),
           ...(spec.notes === undefined ? {} : { notes: spec.notes }),
           ...(spec.sensitive === undefined ? {} : { sensitive: spec.sensitive }),
@@ -1285,6 +1336,8 @@ const make = Effect.gen(function* () {
       if (seen.contact.has(spec.source))
         return problem(line, "contact", spec.source, "Another contact has this source id.");
       seen.contact.add(spec.source);
+      if (options.checkedClients && failed.client.has(spec.client))
+        return problem(line, "contact", spec.source, "Its client couldn't be imported.");
       const given: Record<string, FieldValue> = {
         ...(spec.role === undefined ? {} : { role: spec.role }),
         ...(spec.emails === undefined || spec.emails.length === 0
@@ -1300,10 +1353,15 @@ const make = Effect.gen(function* () {
           line,
           "contact",
           spec.source,
-          fill(key, "contacts", {
-            ...(spec.notes === undefined ? {} : { notes: spec.notes }),
-            fields: given,
-          }),
+          fill(
+            key,
+            "contacts",
+            {
+              ...(spec.notes === undefined ? {} : { notes: spec.notes }),
+              fields: given,
+            },
+            options.checkedClients?.get(spec.client),
+          ),
         );
         if (matched !== undefined) counts.contacts.matched += 1;
         return;
@@ -1443,7 +1501,7 @@ const make = Effect.gen(function* () {
         if (one === undefined) continue;
         if ("client" in one) {
           origins.add(originOf("client", one.client.source));
-          if (one.client.match === undefined) named.push(one.client);
+          if (!options.checkedClients && one.client.match === undefined) named.push(one.client);
           continue;
         }
         if ("entry" in one && one.entry.match !== undefined) continue;
@@ -1495,15 +1553,19 @@ const make = Effect.gen(function* () {
         (lower) => !memo.named.has(lower),
       );
       if (wanted.length === 0) return;
-      const same = yield* sql<Named & { lower: string }>`SELECT record_id AS "recordId", key,
+      const same = yield* sql<
+        Named & { lower: string; family: KinPartyKind }
+      >`SELECT record_id AS "recordId", key,
+          ${clientFamily(sql, sql`category`)} AS family,
           json_extract(fields_json, '$.gstin') AS gstin, lower(title) AS lower
         FROM kin_records WHERE org_id = ${orgId} AND register_id = 'clients'
           AND state NOT IN ${sql.in(CLOSED)} AND lower(title) IN ${sql.in(wanted)}
         ORDER BY +key`;
-      for (const lower of wanted) memo.named.set(lower, undefined);
-      for (const one of same)
-        if (memo.named.get(one.lower) === undefined)
-          memo.named.set(one.lower, { recordId: one.recordId, key: one.key, gstin: one.gstin });
+      for (const lower of wanted) memo.named.set(lower, {});
+      for (const one of same) {
+        const matches = memo.named.get(one.lower)!;
+        matches[one.family] ??= { recordId: one.recordId, key: one.key, gstin: one.gstin };
+      }
     });
 
     // Only independent new entries can share a write. Refusals go through the ordered row path.

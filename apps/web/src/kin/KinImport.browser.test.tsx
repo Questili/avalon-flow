@@ -5,6 +5,7 @@ import {
   KinPersonId,
   type KinImportApplied,
   type KinImportCheck,
+  type KinImportMapping,
   type KinImportRuns,
   type KinImportUndone,
 } from "@t3tools/contracts";
@@ -41,6 +42,7 @@ const names = { people: new Map([[rhea, "Rhea"]]), agents: new Map(), me: rhea, 
 
 const proposal: KinImportCheck = {
   batch: "fabc",
+  clientReview: "a".repeat(64),
   rows: 3,
   columns: [
     { header: "Company", sample: "Invented Kestrel Freight", target: "client.name" },
@@ -119,9 +121,20 @@ function setup() {
       },
     ],
   } satisfies KinImportRuns;
-  state.check = vi.fn((input: unknown) =>
-    (input as { readonly mapping?: unknown }).mapping === undefined ? proposal : checked,
-  );
+  state.check = vi.fn((input: unknown) => {
+    const { mapping, decisions } = input as {
+      mapping?: KinImportMapping;
+      decisions?: { clients?: { r3?: string } };
+    };
+    if (!mapping) return proposal;
+    return decisions?.clients?.r3 === "new"
+      ? {
+          ...checked,
+          clientReview: "b".repeat(64),
+          decide: [{ ...checked.decide[0]!, decision: "new" }],
+        }
+      : checked;
+  });
   state.apply = vi.fn(() => applied);
   state.undo = vi.fn(() => undone);
   return { check: state.check, apply: state.apply, undo: state.undo };
@@ -170,6 +183,7 @@ describe("KinImportView", () => {
     expect(host.apply).toHaveBeenCalledWith(
       expect.objectContaining({
         batch: "fabc",
+        clientReview: "b".repeat(64),
         decisions: { clients: { r3: "new" } },
         mapping: { columns: ["client.name", "client.notes"] },
       }),
@@ -183,6 +197,109 @@ describe("KinImportView", () => {
     await userEvent.click(screen.getByRole("button", { name: "Undo this import" }));
     expect(host.undo).toHaveBeenCalledWith("fabc");
     await expect.element(screen.getByText("Removed 2 clients.")).toBeVisible();
+  });
+
+  it("previews a new client instead of updating the only company with the same name", async () => {
+    const host = setup();
+    state.check = vi.fn((value: unknown) => {
+      const input = value as {
+        mapping?: KinImportMapping;
+        decisions?: { clients?: { r2?: string } };
+      };
+      const create = input.decisions?.clients?.r2 === "new";
+      return input.mapping === undefined
+        ? { ...proposal, rows: 1 }
+        : ({
+            ...checked,
+            rows: 1,
+            mapping: input.mapping,
+            will: { ...proposal.will, clients: create ? 1 : 0 },
+            matched: create ? 0 : 1,
+            matches: [
+              { ...checked.matches[0]!, canCreate: true, decision: create ? "new" : "same" },
+            ],
+            decide: [],
+            ready: true,
+          } satisfies KinImportCheck);
+    });
+    await using screen = await render(
+      <KinImportView {...target} directory={names as never} onOpenDeals={null} />,
+    );
+    const file = new File(["Company,Fax\nInvented Kestrel Freight,x\n"], "clients.csv");
+    await userEvent.upload(screen.getByLabelText("Choose a file"), file);
+    await userEvent.click(screen.getByRole("button", { name: "Check 1 row" }));
+    const trigger = "Invented Kestrel Freight Matched by";
+    await pick(trigger, "A new one");
+    const additions = page.getByRole("listitem").filter({ hasText: "new clients" });
+    await expect.element(additions.getByText("1", { exact: true })).toBeVisible();
+    await pick(trigger, "Same company");
+    expect(state.check).toHaveBeenLastCalledWith(
+      expect.objectContaining({ decisions: { clients: { r2: "C-1" } } }),
+    );
+    await expect.element(additions.getByText("0", { exact: true })).toBeVisible();
+    await pick(trigger, "A new one");
+    await userEvent.click(screen.getByRole("button", { name: "Import", exact: true }));
+    expect(host.apply).toHaveBeenCalledWith(
+      expect.objectContaining({ decisions: { clients: { r2: "new" } } }),
+    );
+  });
+
+  it("requires an explicit amount for an ambiguous deal and applies only the last checked choice", async () => {
+    const host = setup();
+    const mapping: KinImportMapping = { columns: ["client.name", "deal.value"], currency: "KWD" };
+    const asks = {
+      ...proposal.asks,
+      amountExamples: [
+        { line: 2, source: "12,500", dot: "KWD 12,500.000", comma: "KWD 12.500" },
+        { line: 3, source: "15,750", dot: "KWD 15,750.000", comma: "KWD 15.750" },
+      ],
+    };
+    state.check = vi.fn((value: unknown) => {
+      const input = value as { readonly mapping?: KinImportMapping };
+      return {
+        ...proposal,
+        rows: 2,
+        columns: [
+          proposal.columns[0]!,
+          { header: "Amount", sample: "12,500", target: "deal.value" },
+        ],
+        checked: !!input.mapping,
+        mapping: input.mapping ?? mapping,
+        asks: { ...asks, decimalMark: input.mapping?.decimalMark === undefined },
+        ready: input.mapping?.decimalMark !== undefined,
+        will: { ...proposal.will, clients: 2, deals: 2 },
+      } satisfies KinImportCheck;
+    });
+    await using screen = await render(
+      <KinImportView {...target} directory={names as never} onOpenDeals={null} />,
+    );
+    const file = new File(
+      ['Company,Amount\nInvented Kestrel Freight,"12,500"\nInvented Amber,"15,750"\n'],
+      "deals.csv",
+      {
+        type: "text/csv",
+      },
+    );
+    await userEvent.upload(screen.getByLabelText("Choose a file"), file);
+    await userEvent.click(screen.getByRole("button", { name: "Check 2 rows" }));
+    const bringIn = screen.getByRole("button", { name: "Import", exact: true });
+    await expect.element(bringIn).toBeDisabled();
+    await expect.element(screen.getByText(/row 2.*12,500/i)).toBeVisible();
+    const dot = screen.getByRole("radio", { name: /KWD 12,500.000/ });
+    const comma = screen.getByRole("radio", { name: /KWD 12\.500/ });
+    await expect.element(dot).not.toBeChecked();
+    await expect.element(comma).not.toBeChecked();
+    await userEvent.click(dot);
+    await expect.element(dot).toBeChecked();
+    await expect.element(screen.getByText(/Row 3: .*15,750.*KWD 15,750\.000/)).toBeVisible();
+    await userEvent.click(comma);
+    await expect.element(comma).toBeChecked();
+    await expect.element(screen.getByText(/Row 3: .*15,750.*KWD 15\.750/)).toBeVisible();
+    await expect.element(bringIn).toBeEnabled();
+    await userEvent.click(bringIn);
+    expect(host.apply).toHaveBeenCalledWith(
+      expect.objectContaining({ mapping: { ...mapping, decimalMark: "," } }),
+    );
   });
 
   it("opened while an import runs, shows whose and how far, holds Undo, and says where one stopped", async () => {

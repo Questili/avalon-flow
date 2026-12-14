@@ -1,3 +1,4 @@
+import { useMessages } from "gt-react";
 import {
   KIN_IMPORT,
   KIN_IMPORT_DATE_FORMATS,
@@ -9,20 +10,24 @@ import {
   kinImportChooseClient,
   kinImportChooseStage,
   kinImportClientChoice,
+  kinImportClientOptions,
   kinImportCurrencies,
-  kinImportCloseName,
+  kinImportCandidate,
+  kinImportDecimalChoice,
   kinImportDecisions,
   kinImportDoneLine,
   kinImportFileLine,
   kinImportKeptLine,
   kinImportLeftOutLine,
   kinImportMatchedBy,
+  kinImportMatchName,
   kinImportMoreLine,
-  kinImportNeedsLook,
+  kinImportOtherIssues,
   kinImportNoticed,
   kinImportOwnersLine,
   kinImportProgress,
   kinImportReady,
+  kinImportRemap,
   kinImportRunLine,
   kinImportRunningByLine,
   kinImportRunningLine,
@@ -53,6 +58,7 @@ import { FileTextIcon, TriangleAlertIcon, UploadIcon } from "lucide-react";
 import { useRef, useState } from "react";
 
 import { Button } from "../components/ui/button";
+import { Radio, RadioGroup } from "../components/ui/radio-group";
 import {
   Select,
   SelectItem,
@@ -128,6 +134,8 @@ export function KinImportView(
   const named = useKinSectionNamed(props.environmentId);
   const [picked, setPicked] = useState<Picked | null>(null);
   const [checked, setChecked] = useState<KinImportCheck | null>(null);
+  const m = useMessages();
+  const decimal = kinImportDecimalChoice(checked, m);
   const [mapping, setMapping] = useState<KinImportMapping | null>(null);
   const [choices, setChoices] = useState<KinImportChoices>(KIN_IMPORT_NO_CHOICES);
   const [applied, setApplied] = useState<KinImportApplied | null>(null);
@@ -173,14 +181,24 @@ export function KinImportView(
     await send(next, undefined, KIN_IMPORT_NO_CHOICES, 0);
   };
 
-  const recheck = (next: KinImportMapping) => {
+  const recheck = (next: KinImportMapping, nextChoices = choices) => {
+    if (busy !== null) return;
     setMapping(next);
-    if (picked !== null && checked !== null) void send(picked, next, choices, checked.rows);
+    setChoices(nextChoices);
+    if (picked !== null && checked !== null) void send(picked, next, nextChoices, checked.rows);
   };
 
   const importNow = async () => {
     // A second press before the first re-renders would otherwise send the file twice.
-    if (picked === null || checked === null || mapping === null || writing.current) return;
+    if (
+      picked === null ||
+      checked === null ||
+      mapping === null ||
+      writing.current ||
+      busy !== null ||
+      !kinImportReady(checked, choices, mapping)
+    )
+      return;
     writing.current = true;
     setProblem(null);
     setBusy({ doing: "importing", rows: checked.rows });
@@ -189,6 +207,7 @@ export function KinImportView(
       mapping,
       decisions: kinImportDecisions(choices),
       batch: checked.batch,
+      clientReview: checked.clientReview,
     });
     writing.current = false;
     setBusy(null);
@@ -404,12 +423,9 @@ export function KinImportView(
                       label: named(KIN_IMPORT_TARGET_LABELS[id]),
                     }))}
                     onChange={(value) =>
-                      setMapping({
-                        ...mapping,
-                        columns: mapping.columns.map((one, at) =>
-                          at === index ? (value as KinImportTarget) : one,
-                        ),
-                      })
+                      setMapping(
+                        kinImportRemap(mapping, { index, target: value as KinImportTarget }),
+                      )
                     }
                   />
                   <span className="text-xs text-muted-foreground">
@@ -435,11 +451,6 @@ export function KinImportView(
       </div>
     );
 
-  const clientOptions = (candidates: ReadonlyArray<{ key: string; name: string }>) => [
-    ...candidates.map((one) => ({ id: one.key, label: `${KIN_IMPORT.sameCompany}: ${one.name}` })),
-    { id: "new", label: KIN_IMPORT.newOne },
-    { id: "skip", label: KIN_IMPORT.leaveOut },
-  ];
   const checkStep =
     checked === null || mapping === null || picked === null ? null : (
       <div className="flex flex-col gap-4">
@@ -457,7 +468,7 @@ export function KinImportView(
                     id,
                     label: kinCurrencyName(id),
                   }))}
-                  onChange={(value) => recheck({ ...mapping, currency: value })}
+                  onChange={(value) => recheck(kinImportRemap(mapping, { currency: value }))}
                 />
               </label>
             ) : null}
@@ -477,6 +488,38 @@ export function KinImportView(
               </label>
             ) : null}
           </div>
+        ) : null}
+        {decimal ? (
+          <section className="flex flex-col gap-1 text-sm">
+            <h3 className="font-medium wrap-anywhere">{decimal.title}</h3>
+            <RadioGroup
+              aria-label={decimal.title}
+              className="sm:flex-row sm:flex-wrap"
+              disabled={busy !== null}
+              value={checked.mapping.decimalMark ?? ""}
+              onValueChange={(value) => {
+                if (value === "." || value === ",") recheck({ ...mapping, decimalMark: value });
+              }}
+            >
+              {decimal.options.map((option) => (
+                <label
+                  key={option.id}
+                  className="flex min-h-11 cursor-pointer items-center gap-2 sm:min-w-44"
+                >
+                  <Radio value={option.id} />
+                  <span className="flex flex-col">
+                    <span className="wrap-anywhere tabular-nums">{option.label}</span>
+                    {option.note ? (
+                      <span className="text-xs text-muted-foreground">{option.note}</span>
+                    ) : null}
+                  </span>
+                </label>
+              ))}
+            </RadioGroup>
+            <p className="text-xs whitespace-pre-line wrap-anywhere text-muted-foreground">
+              {decimal.detail}
+            </p>
+          </section>
         ) : null}
         <ul className="grid grid-cols-2 gap-2 sm:grid-cols-3 lg:grid-cols-6">
           {kinImportTiles(checked, shell).map((tile) => (
@@ -498,18 +541,17 @@ export function KinImportView(
           <section aria-label={KIN_IMPORT.matchesTitle} className="flex flex-col gap-2 text-sm">
             <div className="flex flex-wrap items-baseline justify-between gap-2">
               <h3 className="font-semibold">
-                {KIN_IMPORT.matchesTitle} · {checked.matched + checked.decide.length}
+                {KIN_IMPORT.matchesTitle} · {checked.matches.length + checked.decide.length}
               </h3>
-              <p className="text-xs text-muted-foreground">{KIN_IMPORT.matchesHint}</p>
+              <p className="text-xs text-muted-foreground">{m(KIN_IMPORT.matchesHint)}</p>
             </div>
             <ul className="flex flex-col divide-y divide-border">
               {checked.matches.map((match) => (
                 <li
                   key={match.source}
-                  className="flex flex-col gap-1 py-2 sm:grid sm:grid-cols-[1fr_1fr_1fr_auto] sm:items-center sm:gap-3"
+                  className="flex flex-col gap-1 py-2 wrap-anywhere sm:grid sm:grid-cols-[1fr_1fr_auto] sm:items-center sm:gap-3"
                 >
-                  <span>{match.name}</span>
-                  <span className="font-medium">{match.existing}</span>
+                  <span className="font-medium">{kinImportMatchName(match)}</span>
                   <span className="text-muted-foreground">
                     {kinImportMatchedBy(match)}
                     {match.kept.length === 0 ? null : (
@@ -518,13 +560,11 @@ export function KinImportView(
                   </span>
                   <Pick
                     label={`${match.name} ${KIN_IMPORT.matchedBy}`}
-                    value={kinImportClientChoice(checked, choices, match.source)}
-                    options={[
-                      { id: "same", label: KIN_IMPORT.sameCompany },
-                      { id: "skip", label: KIN_IMPORT.leaveOut },
-                    ]}
+                    value={kinImportClientChoice(match, choices)}
+                    options={kinImportClientOptions(match)}
                     onChange={(value) =>
-                      setChoices(
+                      recheck(
+                        mapping,
                         kinImportChooseClient(
                           choices,
                           match.source,
@@ -538,20 +578,20 @@ export function KinImportView(
               {checked.decide.map((near) => (
                 <li
                   key={near.source}
-                  className="flex flex-col gap-1 py-2 sm:grid sm:grid-cols-[1fr_1fr_1fr_auto] sm:items-center sm:gap-3"
+                  className="flex flex-col gap-1 py-2 wrap-anywhere sm:grid sm:grid-cols-[1fr_1fr_auto] sm:items-center sm:gap-3"
                 >
-                  <span>{near.name}</span>
-                  <span className="font-medium">
-                    {near.candidates.map((one) => one.name).join(", ")}
+                  <span className="font-medium">{near.name}</span>
+                  <span className="text-muted-foreground">
+                    {near.candidates.map(kinImportCandidate).join(", ")}
                   </span>
-                  <span className="text-muted-foreground">{kinImportCloseName}</span>
                   <Pick
                     label={`${near.name} ${KIN_IMPORT.decide}`}
-                    value={kinImportClientChoice(checked, choices, near.source)}
+                    value={kinImportClientChoice(near, choices)}
                     placeholder={KIN_IMPORT.decide}
-                    options={clientOptions(near.candidates)}
+                    options={kinImportClientOptions(near)}
                     onChange={(value) =>
-                      setChoices(
+                      recheck(
+                        mapping,
                         kinImportChooseClient(
                           choices,
                           near.source,
@@ -565,10 +605,10 @@ export function KinImportView(
             </ul>
           </section>
         )}
-        {kinImportNeedsLook(checked) === 0 ? null : (
+        {kinImportOtherIssues(checked) === 0 ? null : (
           <section aria-label={KIN_IMPORT.needLook} className="flex flex-col gap-2 text-sm">
             <h3 className="font-semibold">
-              {KIN_IMPORT.needLook} · {kinImportNeedsLook(checked)}
+              {KIN_IMPORT.needLook} · {kinImportOtherIssues(checked)}
             </h3>
             {checked.stages.map((stage) => (
               <div key={stage.value} className="flex flex-wrap items-center gap-2">
@@ -617,19 +657,24 @@ export function KinImportView(
         )}
         {status}
         {problemLine}
-        {kinImportReady(checked, choices) ? null : (
-          <p className="text-sm text-muted-foreground">{KIN_IMPORT.decideFirst}</p>
+        {checked.asks.decimalMark || kinImportReady(checked, choices, mapping) ? null : (
+          <p className="text-sm text-muted-foreground">
+            {checked.clientReview ? KIN_IMPORT.decideFirst : KIN_IMPORT.updateHost}
+          </p>
         )}
         <div className="flex justify-end gap-2">
           <Button
             variant="outline"
             disabled={busy !== null}
-            onClick={() => setChecked({ ...checked, checked: false })}
+            onClick={() => {
+              setChoices(KIN_IMPORT_NO_CHOICES);
+              setChecked({ ...checked, checked: false });
+            }}
           >
             {KIN_IMPORT.back}
           </Button>
           <Button
-            disabled={busy !== null || othersWriting || !kinImportReady(checked, choices)}
+            disabled={busy !== null || othersWriting || !kinImportReady(checked, choices, mapping)}
             onClick={() => void importNow()}
           >
             {KIN_IMPORT.import}

@@ -1,3 +1,4 @@
+import { useMessages } from "gt-react-native";
 import { useNavigation, type StaticScreenProps } from "@react-navigation/native";
 import { kinCurrencyName } from "@t3tools/client-runtime/kin/kinCurrency";
 import {
@@ -10,19 +11,23 @@ import {
   kinImportChooseClient,
   kinImportChooseStage,
   kinImportClientChoice,
-  kinImportCloseName,
+  kinImportClientOptions,
+  kinImportCandidate,
+  kinImportDecimalChoice,
   kinImportDecisions,
   kinImportDoneLine,
   kinImportFileLine,
   kinImportKeptLine,
   kinImportLeftOutLine,
   kinImportMatchedBy,
+  kinImportMatchName,
   kinImportMoreLine,
-  kinImportNeedsLook,
+  kinImportOtherIssues,
   kinImportNoticed,
   kinImportOwnersLine,
   kinImportProgress,
   kinImportReady,
+  kinImportRemap,
   kinImportRunLine,
   kinImportRunningByLine,
   kinImportRunningLine,
@@ -55,6 +60,7 @@ import { AppText as Text } from "../../components/ui/AppText";
 import * as Dialog from "../../components/ui/Dialog";
 import { Button } from "../../components/ui/Button";
 import { ListActionRow } from "../../components/ui/ListActionRow";
+import { ListChoiceRow } from "../../components/ui/ListChoiceRow";
 import { ListRowLayout } from "../../components/ui/ListRowLayout";
 import { ListSection } from "../../components/ui/ListSection";
 import { Menu } from "../../components/ui/Menu";
@@ -171,6 +177,8 @@ function Importing(props: KinWorkTarget & { readonly shared: ImportAsset | null 
   const nameOf = (personId: string) => directory.names.people.get(personId) ?? "Someone";
   const [picked, setPicked] = useState<KinImportFile | null>(null);
   const [checked, setChecked] = useState<KinImportCheck | null>(null);
+  const m = useMessages();
+  const decimal = kinImportDecimalChoice(checked, m);
   const [mapping, setMapping] = useState<KinImportMapping | null>(null);
   const [choices, setChoices] = useState<KinImportChoices>(KIN_IMPORT_NO_CHOICES);
   const [applied, setApplied] = useState<KinImportApplied | null>(null);
@@ -216,14 +224,24 @@ function Importing(props: KinWorkTarget & { readonly shared: ImportAsset | null 
     await send(file, undefined, KIN_IMPORT_NO_CHOICES, 0);
   };
 
-  const recheck = (next: KinImportMapping) => {
+  const recheck = (next: KinImportMapping, nextChoices = choices) => {
+    if (busy !== null) return;
     setMapping(next);
-    if (picked !== null && checked !== null) void send(picked, next, choices, checked.rows);
+    setChoices(nextChoices);
+    if (picked !== null && checked !== null) void send(picked, next, nextChoices, checked.rows);
   };
 
   const importNow = async () => {
     // A second press before the first re-renders would otherwise send the file twice.
-    if (picked === null || checked === null || mapping === null || writing.current) return;
+    if (
+      picked === null ||
+      checked === null ||
+      mapping === null ||
+      writing.current ||
+      busy !== null ||
+      !kinImportReady(checked, choices, mapping)
+    )
+      return;
     writing.current = true;
     setProblem(null);
     setBusy({ doing: "importing", rows: checked.rows });
@@ -232,6 +250,7 @@ function Importing(props: KinWorkTarget & { readonly shared: ImportAsset | null 
       mapping,
       decisions: kinImportDecisions(choices),
       batch: checked.batch,
+      clientReview: checked.clientReview,
     });
     writing.current = false;
     setBusy(null);
@@ -304,8 +323,10 @@ function Importing(props: KinWorkTarget & { readonly shared: ImportAsset | null 
   );
   const working = busy !== null || undoing !== null;
   const back = () => {
-    if (step === 2 && checked !== null) setChecked({ ...checked, checked: false });
-    else if (step === 1) startOver();
+    if (step === 2 && checked !== null) {
+      setChoices(KIN_IMPORT_NO_CHOICES);
+      setChecked({ ...checked, checked: false });
+    } else if (step === 1) startOver();
     else navigation.goBack();
   };
 
@@ -415,12 +436,9 @@ function Importing(props: KinWorkTarget & { readonly shared: ImportAsset | null 
                 }))}
                 disabled={working}
                 onPick={(id) =>
-                  setMapping({
-                    ...mapping,
-                    columns: mapping.columns.map((one, at) =>
-                      at === column.at ? (id as KinImportTarget) : one,
-                    ),
-                  })
+                  setMapping(
+                    kinImportRemap(mapping, { index: column.at, target: id as KinImportTarget }),
+                  )
                 }
               />
             ))}
@@ -437,7 +455,7 @@ function Importing(props: KinWorkTarget & { readonly shared: ImportAsset | null 
           label: KIN_IMPORT.import,
           onPress: () => void importNow(),
           loading: busy?.doing === "importing",
-          disabled: working || othersWriting || !kinImportReady(checked, choices),
+          disabled: working || othersWriting || !kinImportReady(checked, choices, mapping),
         }}
       >
         {notices}
@@ -459,7 +477,7 @@ function Importing(props: KinWorkTarget & { readonly shared: ImportAsset | null 
                 disabled={working}
                 onPick={(id) =>
                   id !== OTHER
-                    ? recheck({ ...mapping, currency: id })
+                    ? recheck(kinImportRemap(mapping, { currency: id }))
                     : Dialog.prompt({
                         title: KIN_IMPORT.otherCurrency,
                         message: KIN_IMPORT.currencyCode,
@@ -467,7 +485,8 @@ function Importing(props: KinWorkTarget & { readonly shared: ImportAsset | null 
                         confirmText: KIN_IMPORT.currencyPick,
                         onConfirm: (typed) => {
                           const code = typed.trim().toUpperCase();
-                          if (isKinCurrency(code)) recheck({ ...mapping, currency: code });
+                          if (isKinCurrency(code))
+                            recheck(kinImportRemap(mapping, { currency: code }));
                         },
                       })
                 }
@@ -485,6 +504,20 @@ function Importing(props: KinWorkTarget & { readonly shared: ImportAsset | null 
             ) : null}
           </ListSection>
         ) : null}
+        {decimal ? (
+          <ListSection title={decimal.title} footer={decimal.detail}>
+            {decimal.options.map((option) => (
+              <ListChoiceRow
+                key={option.id}
+                label={option.label}
+                {...(option.note ? { description: option.note } : {})}
+                selected={checked.mapping.decimalMark === option.id}
+                disabled={working}
+                onPress={() => recheck({ ...mapping, decimalMark: option.id })}
+              />
+            ))}
+          </ListSection>
+        ) : null}
         <ListSection title={KIN_IMPORT.whatWillHappen}>
           {kinImportTiles(checked, shell).map((tile) => (
             <ListRowLayout
@@ -496,23 +529,21 @@ function Importing(props: KinWorkTarget & { readonly shared: ImportAsset | null 
           ))}
         </ListSection>
         {checked.matches.length + checked.decide.length === 0 ? null : (
-          <ListSection title={KIN_IMPORT.matchesTitle} footer={KIN_IMPORT.matchesHint}>
+          <ListSection title={KIN_IMPORT.matchesTitle} footer={m(KIN_IMPORT.matchesHint)}>
             {checked.matches.map((match) => (
               <PickRow
                 key={match.source}
-                label={`${match.name} → ${match.existing}`}
+                label={kinImportMatchName(match)}
                 detail={[
                   kinImportMatchedBy(match),
                   ...(match.kept.length === 0 ? [] : [kinImportKeptLine(match.kept)]),
                 ].join(" · ")}
-                value={kinImportClientChoice(checked, choices, match.source)}
-                options={[
-                  { id: "same", label: KIN_IMPORT.sameCompany },
-                  { id: "skip", label: KIN_IMPORT.leaveOut },
-                ]}
+                value={kinImportClientChoice(match, choices)}
+                options={kinImportClientOptions(match)}
                 disabled={working}
                 onPick={(id) =>
-                  setChoices(
+                  recheck(
+                    mapping,
                     kinImportChooseClient(choices, match.source, id as KinImportClientDecision),
                   )
                 }
@@ -521,21 +552,15 @@ function Importing(props: KinWorkTarget & { readonly shared: ImportAsset | null 
             {checked.decide.map((near) => (
               <PickRow
                 key={near.source}
-                label={`${near.name} → ${near.candidates.map((one) => one.name).join(", ")}`}
-                detail={kinImportCloseName}
-                value={kinImportClientChoice(checked, choices, near.source)}
+                label={near.name}
+                detail={near.candidates.map(kinImportCandidate).join(", ")}
+                value={kinImportClientChoice(near, choices)}
                 placeholder={KIN_IMPORT.decide}
-                options={[
-                  ...near.candidates.map((one) => ({
-                    id: one.key,
-                    label: `${KIN_IMPORT.sameCompany}: ${one.name}`,
-                  })),
-                  { id: "new", label: KIN_IMPORT.newOne },
-                  { id: "skip", label: KIN_IMPORT.leaveOut },
-                ]}
+                options={kinImportClientOptions(near)}
                 disabled={working}
                 onPick={(id) =>
-                  setChoices(
+                  recheck(
+                    mapping,
                     kinImportChooseClient(choices, near.source, id as KinImportClientDecision),
                   )
                 }
@@ -543,8 +568,8 @@ function Importing(props: KinWorkTarget & { readonly shared: ImportAsset | null 
             ))}
           </ListSection>
         )}
-        {kinImportNeedsLook(checked) === 0 ? null : (
-          <ListSection title={`${KIN_IMPORT.needLook} · ${kinImportNeedsLook(checked)}`}>
+        {kinImportOtherIssues(checked) === 0 ? null : (
+          <ListSection title={`${KIN_IMPORT.needLook} · ${kinImportOtherIssues(checked)}`}>
             {checked.stages.map((stage) => (
               <PickRow
                 key={stage.value}
@@ -582,9 +607,9 @@ function Importing(props: KinWorkTarget & { readonly shared: ImportAsset | null 
             ))}
           </ListSection>
         )}
-        {kinImportReady(checked, choices) ? null : (
+        {checked.asks.decimalMark || kinImportReady(checked, choices, mapping) ? null : (
           <Text textRole="footnote" className="px-2 text-foreground-muted">
-            {KIN_IMPORT.decideFirst}
+            {checked.clientReview ? KIN_IMPORT.decideFirst : KIN_IMPORT.updateHost}
           </Text>
         )}
       </KinWorkFrame>

@@ -16285,5 +16285,12 @@
   "86a02bf3e403df3a": ["Publicados: ", ["count"]],
   "c66eb3a946604005": ["Cancelados: ", ["count"]],
   "9fee6a0560c56ed7": "Revisa la red social después de la hora programada. Solo vuelve a escribir el contenido como una publicación nueva si tienes la certeza de que no se publicó.",
-  "23df1fd0caa2da0a": "Se han detenido las comprobaciones automáticas. En Ajustes → Conexiones → Social accounts, elige «Check again» o vuelve a conectarte con «New key»."
+  "23df1fd0caa2da0a": "Se han detenido las comprobaciones automáticas. En Ajustes → Conexiones → Social accounts, elige «Check again» o vuelve a conectarte con «New key».",
+  "afe07f629c10fc97": "Punto decimal (.)",
+  "2027e72ef3d2881f": "Coma decimal (,)",
+  "36976fbc1ef4d1eb": ["Fila ", ["line"], ": «", ["source"], "» → ", ["amount"]],
+  "4578ce2d4b0125f2": ["Fila ", ["line"], ": ¿qué significa «", ["source"], "»?"],
+  "c9e73baf5e2bf1f0": "¿Qué separador decimal usa este archivo?",
+  "eac2e00be9db834a": "Esta opción se aplica a todos los importes ambiguos de las oportunidades de este archivo.",
+  "6a468bcefa6d9254": "Elige una empresa existente para completar los datos que faltan sin reemplazar los tuyos."
 }
