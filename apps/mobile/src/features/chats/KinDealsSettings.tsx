@@ -27,6 +27,8 @@ import { KIN_SECTION_SWITCHES, KIN_SECTIONS_PAGE } from "@t3tools/client-runtime
 import { KinPageFold } from "./components/KinPageFold";
 import { KinWorkFrame, KinWorkLoading, useKinAskBeforeDiscard } from "./components/KinWorkPieces";
 import { NO_LINK, targetOf } from "./KinWorkFormScreens";
+import { SettingsRow } from "../settings/components/SettingsRow";
+import { useKinDealsTitle } from "./state/useKinBar";
 import { useKinDealQuietDaysSet, useKinDealStages, useKinDealStagesSet } from "./state/useKinDeals";
 import { useKinSectionNamed, useKinSectionOn, useKinSectionCanSet } from "./state/useKinShell";
 import type { KinWorkTarget } from "./state/useKinWork";
@@ -35,6 +37,19 @@ export type KinDealStagesParams = {
   readonly environmentId: string;
   readonly orgId: string;
 };
+
+/** Settings' row for the stages, named as the bar names Prospects. */
+export function KinDealsSettingsRow(props: KinWorkTarget) {
+  const navigation = useNavigation();
+  return (
+    <SettingsRow
+      labelWholeWords
+      icon="chart.bar.xaxis"
+      label={useKinDealsTitle(props)}
+      onPress={() => navigation.navigate("KinDealStages", props)}
+    />
+  );
+}
 
 /** Settings → Deals: the company's stages, with Won and Lost as fixed ends. */
 export function KinDealStagesScreen({ route }: StaticScreenProps<KinDealStagesParams>) {
@@ -68,21 +83,18 @@ function DealStages(props: KinWorkTarget) {
   const gt = useGT();
   const navigation = useNavigation();
   const { state, refresh } = useKinDealStages(props);
+  const title = useKinDealsTitle(props);
   if (state._tag === "ready")
     // A fresh draft for each version of the stages, so a save from elsewhere shows at once.
     return <StagesEditor key={state.value.rev} {...props} held={state.value} onRefresh={refresh} />;
   return (
-    <KinWorkFrame title={KIN_DEAL_STAGES.title} onBack={() => navigation.goBack()}>
+    <KinWorkFrame title={title} onBack={() => navigation.goBack()}>
       {state._tag === "loading" ? (
         <KinWorkLoading label={gt`Loading stages`} />
       ) : state._tag === "failed" ? (
         <KinLoadFailed title={KIN_DEALS.stagesFailed} cause={state.cause} onRetry={refresh} />
       ) : (
-        <EmptyState
-          variant="plain"
-          title={KIN_DEAL_STAGES.title}
-          detail={KIN_DEAL_STAGES.readOnly}
-        />
+        <EmptyState variant="plain" title={title} detail={KIN_DEAL_STAGES.readOnly} />
       )}
       <DealsOff {...props} />
     </KinWorkFrame>
@@ -105,6 +117,7 @@ function StagesEditor(
   const { held } = props;
   const editable = held.can || held.editStages === true;
   const gt = useGT();
+  const title = useKinDealsTitle(props);
   const save = useKinDealStagesSet(props);
   const [rows, setRows] = useState<ReadonlyArray<Row>>(() =>
     held.stages.map((stage) => ({ id: stage.id, name: stage.name, key: stage.id })),
@@ -200,7 +213,7 @@ function StagesEditor(
 
   return (
     <KinWorkFrame
-      title={KIN_DEAL_STAGES.title}
+      title={title}
       onBack={() => navigation.goBack()}
       form={editable}
       guardBack={editable && dirty && !busy}

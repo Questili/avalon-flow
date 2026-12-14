@@ -15810,6 +15810,9 @@
   "0e9c72718fd411b6": "For information",
   "9837b7e766802c65": ["Now: ", ["state"]],
   "97f1640009c7cb5d": "Open a separate chat with Finance. Invite invoice readers from chat details.",
+  "3f8b7bb6d0fa3917": "Inget AI-konto är inloggat på Avalon Flows dator än. Logga in på ett och kom sedan tillbaka.",
+  "91fe98211115799a": "Inget AI-konto är inloggat på Avalon Flows dator än. Be ägaren att logga in på ett.",
+  "ca482078eb2e9a68": "Logga in på ett AI-konto",
   "7dfd91433f666618": "The agent reads this before every reply. Teammates don't see it.",
   "29c9d886008f6108": "Required",
   "97fbaa7f55824de2": "Draft a mail rule",
@@ -16136,11 +16139,7 @@
   "c9e73baf5e2bf1f0": "Vilket decimaltecken används i filen?",
   "eac2e00be9db834a": "Valet gäller alla affärsbelopp i filen som kan tolkas på två sätt.",
   "6a468bcefa6d9254": "Välj ett befintligt företag för att fylla i det som saknas utan att ersätta dina uppgifter.",
-  "f15e3f36701a377a": "Zip-filen innehåller kunder, kontakter, projekt, listor, poster, betalningar, kommentarer, kontakthistorik, aktuella dokument och deras filer.",
-  "7d065307dfdafea8": "Även teammedlemmar, roller och behörigheter ingår.",
-  "8281ad7cdd8ba5b8": "Importen återställer kunder, kontakter, projekt och poster. Spara övriga filer som referens.",
-  "3411db1623d0eb21": "Det är ingen fullständig säkerhetskopia. Inloggningsuppgifter, sessioner och bankuppgifter ingår inte. Se README.txt för mer information.",
-  "f11a59986a7e0239": "Du får också chattar, bilagor, filer och mappar som du kan öppna, utom det som ligger i papperskorgen.",
-  "767ab4e7c2056589": "Från företagets minne ingår bara rubriker och förhandsvisningar.",
-  "f5162206cf49628e": "Exporten är för stor för en enda fil. Be den som sköter servern om en säkerhetskopia."
+  "f5162206cf49628e": "Exporten är för stor för en enda fil. Be den som sköter servern om en säkerhetskopia.",
+  "8244f511b0fb6130": "En zip med dina kunder, kontakter, projekt, listor, dokument och filer, ditt team och chattarna du kan läsa.",
+  "eec88ac1d53a06af": "Det är ingen fullständig säkerhetskopia: importen återställer kunder, kontakter, projekt och poster. Nycklar, inloggningar och bankuppgifter lämnar aldrig servern."
 }

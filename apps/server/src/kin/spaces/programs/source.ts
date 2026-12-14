@@ -55,7 +55,9 @@ const normalizeNumber = (raw: string | null): number | null => {
 const referencedFields = (process: Process): ReadonlySet<string> => {
   const fields = new Set<string>();
   const add = (name: string) => {
-    fields.add(name.startsWith("before.") ? name.slice(7) : name);
+    fields.add(
+      process.start.when !== "recordButton" && name.startsWith("before.") ? name.slice(7) : name,
+    );
   };
   if (
     (process.start.when === "created" || process.start.when === "changed") &&
@@ -284,10 +286,10 @@ export const eventInputs = Effect.fn("KinPrograms.eventInputs")(function* (
   personId: KinPersonId,
   process: Process,
   seq: number,
-  refresh: boolean,
+  refresh: boolean | "press",
 ) {
   const start = process.start;
-  if (start.when !== "created" && start.when !== "changed") {
+  if (start.when !== "created" && start.when !== "changed" && start.when !== "recordButton") {
     return yield* invalid("This workflow does not start from a record event.");
   }
   if (!Number.isSafeInteger(seq) || seq <= 0) {
@@ -321,15 +323,25 @@ export const eventInputs = Effect.fn("KinPrograms.eventInputs")(function* (
     return yield* missing("That record change is no longer available.");
   }
 
-  if (change.codingAgentKey !== null) return null;
+  if (start.when !== "recordButton" && change.codingAgentKey !== null) return null;
   if (start.when === "created" && change.kind !== "created") return null;
   if (start.when === "changed" && change.kind !== "updated") return null;
 
-  const eventRawChanges = collectChangeMap(source, parseChanges(change.fieldsJson));
+  // A press pins the current revision. Its last edit supplies neither a trigger nor prior values.
+  const eventRawChanges = collectChangeMap(
+    source,
+    start.when === "recordButton" ? [] : parseChanges(change.fieldsJson),
+  );
   if (source.list === "deals") {
     // The trigger also queues ordinary edits. Only a person's committed win merits a receipt.
     const state = eventRawChanges.get("state");
-    if (!change.human || state?.from !== start.from || state?.to !== start.becomes) return null;
+    if (
+      start.when !== "changed" ||
+      !change.human ||
+      state?.from !== start.from ||
+      state?.to !== start.becomes
+    )
+      return null;
   }
   const row = yield* workflowRecord(
     orgId,
@@ -347,7 +359,8 @@ export const eventInputs = Effect.fn("KinPrograms.eventInputs")(function* (
   }
 
   if (source.list === "deals") {
-    if (!row.partyKey || row.rev < change.rev) return yield* unavailableDeal;
+    if (start.when !== "changed" || !row.partyKey || row.rev < change.rev)
+      return yield* unavailableDeal;
     const key = workflowClient(process);
     if (key !== undefined && row.partyKey !== key) return null;
     const client = yield* availableClient(orgId, personId, row.partyKey);
@@ -516,7 +529,7 @@ export const eventInputs = Effect.fn("KinPrograms.eventInputs")(function* (
         return null;
       }
     }
-  } else {
+  } else if (start.when === "changed") {
     if (start.field !== undefined) {
       let fromVal: Value;
       let toVal: Value;
@@ -549,16 +562,15 @@ export const eventInputs = Effect.fn("KinPrograms.eventInputs")(function* (
 
   // The original event and the live record must both belong to the client.
   // A wait, approval or retry must not carry work into another account.
-  const client = workflowClient(process);
-  if (
-    client !== undefined &&
-    (current.client !== client || !(yield* availableClient(orgId, personId, client)))
-  )
-    return null;
+  const required = workflowClient(process);
+  // At press the condition itself checks client equality; a running job must stay in scope.
+  const client = refresh === "press" ? undefined : required;
+  if (client !== undefined && current.client !== client) return null;
+  if (required !== undefined && !(yield* availableClient(orgId, personId, required))) return null;
   const out: Record<string, Value> = {};
   for (const field of source.allowedFields) {
     let value: Value = current[field] ?? null;
-    if (!refresh || (client !== undefined && field === "client")) {
+    if (refresh !== true || (client !== undefined && field === "client")) {
       if (field === "rev") {
         value = change.rev;
       } else if (start.when === "created") {
@@ -572,6 +584,7 @@ export const eventInputs = Effect.fn("KinPrograms.eventInputs")(function* (
     if (field === "client" && client !== undefined && value !== client) return null;
     setProp(out, field, value);
 
+    if (start.when === "recordButton") continue;
     let beforeValue: Value;
     if (start.when === "created") {
       beforeValue = null;

@@ -410,7 +410,7 @@ export function KinCompanyExportSection(props: KinWorkTarget) {
       {open ? (
         <KinSettingsFormDialog
           title={KIN_COMPANY_SETTINGS.exportRow}
-          description={KIN_COMPANY.export.detail.map((part) => m(part)).join(" ")}
+          description={m(KIN_COMPANY.export.detail)}
           submitLabel={KIN_COMPANY_SETTINGS.exportSubmit}
           busy={false}
           notReady={state === "preparing" ? KIN_COMPANY.export.preparing : null}

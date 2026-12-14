@@ -4,6 +4,8 @@ The code keeps the earlier name "Kin" in its identifiers (commands, file and fol
 
 Runs the Avalon Flow server from a source build on the always-on Linux machine, as the dedicated `kin` user. Design and reasons: [triggers spec, "Running on the Avalon Flow host"](../../../docs/kin/specs/triggers.md#running-on-the-avalon-flow-host).
 
+Running a client company's host (day one, updates, a lost device, restores, moves, a client leaving): [Running a client's Avalon Flow host](../../../docs/operations/kin-client-hosts.md).
+
 | File                                               | What it does                                                                                                                                                                                                                                            |
 | -------------------------------------------------- | ------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
 | `setup.sh`                                         | As root, from `/root/kin-ops`: creates `kin` and the powerless `kin-agent` user, installs sandbox tools (`bubblewrap`, `socat`, `ripgrep`), handles AppArmor, turns on linger, masks sleep, installs units and policy, prints a checklist.              |
@@ -36,6 +38,8 @@ export XDG_RUNTIME_DIR=/run/user/$(id -u)
 
 On a fresh Ubuntu 24.04 host (amd64 or arm64), use the SHA that passed the [release check](../../../docs/operations/kin-release.md). Copy that release’s `ops/kin/host/install.sh` to `/root/install.sh` as a root-owned file, mode 0700. Never run a root step from a checkout another user can write, including `~kin/t3code`.
 
+Allow outbound access to nodejs.org, mise.run, vite.plus, claude.ai, npm and GitHub. A clean install took about 12 minutes on 2 vCPUs and used 17 GB. Start with at least 40 GB of disk.
+
 Run these commands from an operator shell, replacing `<commit>` with the checked SHA:
 
 ```bash
@@ -53,6 +57,16 @@ sudo -iu kin ./t3code/ops/kin/host/update.sh <commit>   # later releases
 - Owner: sign in under **Settings → Providers**. No credentials go into the install command.
 
 Run health again. Exit 0 means all checks passed. It compares the process commit with the current build, checks both migration heads and the installed sandbox version and port, and requires at least 1 GiB free on the database disk. Backup age includes the latest update snapshot, but a local snapshot never excuses a failed, missing or over-36-hour-old nightly backup. Sign-in checks the two installed CLIs, not plan limits or API availability. JSON has one `{ok, detail}` entry per check.
+
+### Check several hosts
+
+Keep a file outside Git with one `name ssh-target` per line, for example `h01 flow-01`. Use neutral labels, not company or person names. Set up key access and verify each host key as `kin` first. From your local clone:
+
+```bash
+ops/kin/host/fleet-health.sh ~/.config/kin/hosts origin/main
+```
+
+The checks run in parallel as `kin` with a 40-second limit per host (override with `--timeout 60`). Each line shows the running commit, commits missing from the named local revision (`behind`), migrations, backup age, free disk and AI sign-in. Lag alone isn't a failed check. A `?` means unknown. On `FAIL` the command exits nonzero: check SSH for an unreachable host, fetch missing history locally for a comparison failure, or run `~/t3code/ops/kin/host/health.sh` as `kin` there for the next steps. In JSON, failed checks can also include a `value` when the measurement is available.
 
 ### Manual fallback
 
@@ -132,7 +146,9 @@ To create a direct pairing link, open Avalon Flow on the server and go to **Sett
 
 ## Create the first lead
 
-A fresh host has no lead, so the phone shows "No chats yet". Pair the phone first (above), then in a kin shell find its session id:
+The owner can create the first lead in the app, on the web, the desktop or the phone. On a fresh host the chat list offers a Chief of staff. If no AI account is signed in on the host, the form says so and leads to Providers, where the owner signs one in. With `KIN_AGENT_FENCE=on`, fenced agents ignore that sign-in and use only the token in `~/.t3/service.env` (see the agent fence above), so set the token up before you hand the host over.
+
+To create it from a shell instead, pair the phone first (above), then in a kin shell find its session id:
 
 ```bash
 KIN_ENABLED=true node ~/kin-current/apps/server/dist/bin.mjs auth session list --base-dir ~/.t3
@@ -282,11 +298,19 @@ KIN_BACKUP_DEST=/mnt/backup/kin
 
 The destination must be a mounted volume of its own: `backup.sh` refuses one on the same filesystem as `~/.t3`, or on `/`, which is what an unmounted mountpoint looks like. The encryption override doesn't skip that check.
 
-The unit skips the backup until `backup.env` exists. To run it by hand, use `systemctl --user start kin-backup`. **Back up now** in **Settings → Avalon Flow's computer** checks for the unit and starts the same service. The server waits in the background for up to two hours. If the service is still running then, it can finish later without another check by that request.
+The unit skips the backup until `backup.env` exists. Until then `health.sh` fails with `nightly backups are OFF` and `fleet-health.sh` shows `backup=off`. To run it by hand, use `systemctl --user start kin-backup`. **Back up now** in **Settings → Avalon Flow's computer** checks for the unit and starts the same service. The server waits in the background for up to two hours. If the service is still running then, it can finish later without another check by that request.
 
 The server tries to notify the owner of a recorded failure after a manual request. It also checks for a missing or more than 36-hour-old successful backup. Neither check guarantees a notice for every failure. A missing unit can stop the request before it records anything. A skipped run or a failed status write can leave an old result in place even if `systemctl` reports success.
 
 **Verify the run.** Check `journalctl --user -u kin-backup` and `~/.t3/userdata/kin-backup-status.json`. Look for a new `ranAt` for this run, `ok: true` and a matching `lastGoodAt` (times are Unix milliseconds). If the record is missing or stale, treat the run as unverified. Check the destination and test a [restore](restore.md) before relying on it. The nightly script checks the stored files and memory blobs named by the SQLite snapshot against their hashes before replacing a backup. It doesn't verify every legacy attachment or test a restore.
+
+### Test the newest database backup
+
+As `kin`, run `~/t3code/ops/kin/host/restore-drill.sh` while the server is running. It checks the newest SQLite snapshot by modification time across the nightly volume and update backups. The limit is two days; use `--max-days 7` to test an older file. Allow space for the copy plus 1 GiB in the host's temporary folder.
+
+Integrity and foreign key checks run on a private copy, removed on exit. Its migration history must match the start of the live history, up to the running build's two migration heads. The totals compare ordinary tables, not individual records (`-` means absent). Each live count is a separate read-only SQLite query so it sees committed WAL data without holding a snapshot across the whole scan. Totals can change during the drill.
+
+On failure, check the backup mount and `journalctl --user -u kin-backup`. Preserve a damaged or incompatible backup for diagnosis, make a fresh backup and rerun the drill. A pass on an update snapshot does not verify the nightly volume. For files, secrets and a full recovery, follow [restore.md](restore.md).
 
 ### Continuous WAL replication (Litestream)
 

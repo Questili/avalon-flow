@@ -1350,6 +1350,33 @@ describe("kinProjectPageView", () => {
     ).toBeNull();
   });
 
+  it("says a milestone is due on the company's day, as its tasks are, wherever it is read", () => {
+    const abroad = { ...names, zone: "Asia/Kolkata", readerZone: "Europe/London" };
+    const view = kinProjectPageView(
+      {
+        ...page([]),
+        milestones: [
+          {
+            recordId: KinRecordId.make("rec-M-1"),
+            key: KinRecordKey.make("M-1"),
+            title: "Invented booking flow ready",
+            state: "open",
+            dueAt: "2026-12-28T04:00:00.000Z",
+            dueAllDay: false,
+            total: 0,
+            done: 0,
+            late: false,
+            atRisk: false,
+            rev: 1,
+          },
+        ],
+      },
+      abroad,
+      new Date("2026-12-14T12:00:00.000Z"),
+    );
+    expect(view.milestones[0]?.line).toBe("No tasks yet · due Mon, Dec 28");
+  });
+
   it("shows a few open tasks and people, then one row that says how many more", () => {
     const records = ["W-1", "W-2", "W-3", "W-4"];
     expect(kinProjectTasks({ records, total: 33 }, 30)).toEqual({

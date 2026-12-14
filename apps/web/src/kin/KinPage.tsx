@@ -14,6 +14,7 @@ import { WorkspacePageHeader } from "../components/WorkspacePageHeader";
 import { appAtomRegistry } from "../rpc/atomRegistry";
 import { KinDesktopAlerts } from "./KinDesktopAlerts";
 import { hasDesktopWindowChrome } from "./kinDesktopWindow";
+import { KinPhoneBar } from "./KinPhoneBar";
 import { KinChatList } from "./KinChatList";
 import { KinConnectServer } from "./KinConnectServer";
 import { KinNewLeadButton, kinNewLeadTarget } from "./KinNewLeadButton";
@@ -109,6 +110,7 @@ export function KinPage() {
     <SidebarInset className="h-dvh min-h-0 overflow-hidden overscroll-y-none">
       <KinUpdatedLine otherwise={<KinAlertNotice />} />
       <Outlet />
+      <KinPhoneBar />
       <KinDialogsWhenOpen />
       <KinPicturesHost />
       <KinFilePreviewHost />

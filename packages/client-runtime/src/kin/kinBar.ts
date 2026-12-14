@@ -17,6 +17,29 @@ export const KIN_BAR_COPY = {
   restoreOriginal: msg("Restore original order"),
 } as const;
 
+export const KIN_DEALS_TAB = msg("Deals");
+/** What Deals goes by while it opens the starter Prospects Space (`kinBarChoiceTitle`). */
+export const KIN_PROSPECTS_NAME = msg("Prospects");
+
+export const KIN_DOCK_PLACES = {
+  chats: msg({ context: "navigation tab, list of chat threads" })`Chats`,
+  tasks: msg({ context: "navigation tab, the team's tasks" })`Tasks`,
+  money: msg({ context: "navigation tab, the company's money" })`Money`,
+  clients: msg({ context: "navigation tab, the company's clients" })`Clients`,
+  files: msg({ context: "navigation tab, the company's files" })`Files`,
+  deals: KIN_DEALS_TAB,
+};
+
+/** A choice's name: its own, else its tab's; Deals opening the starter Prospects is Prospects. */
+export const kinBarChoiceTitle = (
+  choice: Pick<KinBarChoice, "id" | "title" | "layout">,
+  labels: Readonly<Record<string, string>>,
+  nativeTab: string,
+) =>
+  choice.title ??
+  labels[choice.id === "deals" && choice.layout ? "prospects" : nativeTab] ??
+  choice.id;
+
 /** A place between Chats and Files on a person's bar, the phone's dock and web's pinned Spaces. */
 export type KinBarTab = Exclude<KinDockTab, "chats" | "files">;
 

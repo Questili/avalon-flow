@@ -1,3 +1,4 @@
+import { useAtomValue } from "@effect/atom-react";
 import {
   StackActions,
   useIsFocused,
@@ -37,6 +38,7 @@ import { appAtomRegistry } from "../../state/atom-registry";
 import { kinHomeTabAtom } from "./state/kinHomeTab";
 import { readKinIsHome } from "./state/kinHome";
 import { joinKin, readKinJoinStanding } from "./state/kinJoin";
+import { kinLeavingAtom } from "./state/kinLeaving";
 import { KinWorkFieldBox } from "./components/KinWorkPieces";
 import { readKinSignedInAs } from "./state/useKinReconnect";
 import { useKinHostChooser } from "./state/useKinHost";
@@ -47,13 +49,16 @@ export type KinJoinParams = { readonly link?: string };
 export function KinJoinScreen({ route }: StaticScreenProps<KinJoinParams | undefined>) {
   const value = route.params?.link;
   const link = typeof value === "string" ? value.trim() : "";
+  // A sign-out still removing a computer keeps it saved meanwhile, so a link opened then would
+  // read as already in: the form waits, and starts over once it is gone.
+  const signingOut = useAtomValue(kinLeavingAtom).length > 0;
   // A second link opened over the form replaces what it held.
-  return <KinJoinForm key={link} openedLink={link} />;
+  return <KinJoinForm key={`${link}:${signingOut}`} openedLink={link} signingOut={signingOut} />;
 }
 
 type Standing = Exclude<KinJoinStanding, { readonly _tag: "new" }>;
 
-function KinJoinForm(props: { readonly openedLink: string }) {
+function KinJoinForm(props: { readonly openedLink: string; readonly signingOut: boolean }) {
   const linkField = useRef<ComponentRef<typeof TextInput>>(null);
   const navigation = useNavigation();
   const m = useMessages();
@@ -61,6 +66,7 @@ function KinJoinForm(props: { readonly openedLink: string }) {
   const linkLabel = gt`Paste invitation link`;
   const [text, setText] = useState(props.openedLink);
   const [joining, setJoining] = useState(false);
+  const { signingOut } = props;
   const [problem, setProblem] = useState<string | null>(() => {
     if (props.openedLink === "") return null;
     const read = inspectKinJoinLink(props.openedLink);
@@ -68,6 +74,7 @@ function KinJoinForm(props: { readonly openedLink: string }) {
   });
   // An opened link is checked at once, so a second tap on it says "already in" without a press.
   const [standing, setStanding] = useState<Standing | null>(() => {
+    if (signingOut) return null;
     const opened = kinJoinTarget(props.openedLink);
     const found = opened === null ? null : readKinJoinStanding(opened);
     return found === null || found._tag === "new" ? null : found;
@@ -113,7 +120,7 @@ function KinJoinForm(props: { readonly openedLink: string }) {
   };
 
   const join = (value: string) => {
-    if (joining) return;
+    if (joining || signingOut) return;
     const read = inspectKinJoinLink(value);
     if (read._tag !== "Link") return setProblem(kinJoinReadProblem(read._tag));
     const joinTarget = { link: read.url, address: new URL(read.url).host };
@@ -126,7 +133,7 @@ function KinJoinForm(props: { readonly openedLink: string }) {
   const autoJoined = useRef(false);
   // oxlint-disable-next-line t3code/no-unreasoned-state-sync -- an opened join link is spent once, on arrival, instead of waiting for a second tap on Join
   useEffect(() => {
-    if (autoJoined.current || standing !== null) return;
+    if (autoJoined.current || standing !== null || signingOut) return;
     const opened = kinJoinTarget(props.openedLink);
     if (opened === null || readKinJoinStanding(opened)._tag !== "new") return;
     autoJoined.current = true;
@@ -165,8 +172,8 @@ function KinJoinForm(props: { readonly openedLink: string }) {
             ? {
                 label: gt`Join`,
                 onPress: () => join(text),
-                loading: joining,
-                disabled: joining || text.trim() === "",
+                loading: joining || signingOut,
+                disabled: joining || signingOut || text.trim() === "",
               }
             : undefined
         }
@@ -212,7 +219,9 @@ function KinJoinForm(props: { readonly openedLink: string }) {
           ) : (
             <>
               <Text textRole="body" className="px-2 text-foreground-muted">
-                {joining ? gt`Joining your team…` : gt`Your invitation works only once.`}
+                {joining || signingOut
+                  ? gt`Joining your team…`
+                  : gt`Your invitation works only once.`}
               </Text>
               {problem === null ? null : <ErrorBanner message={m(problem)} />}
               {/* A used or expired link dead-ended; a new one goes in the same field. */}

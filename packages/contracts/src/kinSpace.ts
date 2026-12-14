@@ -713,6 +713,7 @@ const SpaceProcess = Schema.Struct({
   status: Schema.Literals(["draft", "active", "paused"]),
   summary: Schema.String,
   manual: Schema.Boolean,
+  recordList: Schema.optional(KinSpaceList),
   otherMaker: Schema.optional(Schema.String),
   canRemoveOther: Schema.optional(Schema.Literal(true)),
   latest: Schema.optional(Schema.String),
@@ -1053,6 +1054,7 @@ export const KinSpaceShapeInput = Schema.Struct({
         "remove",
       ]),
       run: Schema.optional(Schema.String),
+      record: Schema.optional(Schema.Struct({ key: KinRecordKey, rev: NonNegativeInt })),
       requestId: KinRequestId,
     }),
   ),
@@ -1105,6 +1107,7 @@ export type KinSpaceProblem = typeof KinSpaceProblem.Type;
 
 export const KinSpaceShapeResult = Schema.Union([
   Schema.Struct({
+    addedField: Schema.optional(KinSpaceCustomField),
     ok: Schema.Literal(true),
     rev: NonNegativeInt,
     /** Set when the change was made over an older revision and still fit the latest. */
@@ -1527,6 +1530,9 @@ const BLOCK_NEEDS: Record<KinSpaceBlockType, string> = {
   slot: 'Use a slot id from slots, e.g. {type:"slot",id:"queue",slot:"taskQueue"}. Place it once per page. For bankAlerts and bankStatement, when:"bankUnread" shows the action only before a balance is read. Placing an action never runs it.',
 };
 
+const KIN_SPACE_LIST_HELP =
+  "Spaces show lists the team works on. In Lists, open the list → List settings and turn on “The team works on this list”.";
+
 /**
  * Every block kind with what it takes, built from the schemas, so what an agent is told and what
  * the host accepts can't drift. Every data block takes the same `source`.
@@ -1538,7 +1544,7 @@ export const kinSpaceBlockKit = () => [
   })),
   {
     type: "source",
-    takes: `{list, where?: [{field, op, value}], sort?: {field, dir}}: op is ${KIN_SPACE_OPS.join(", ")}; value may be "me", "today", "today+7" or "$param.key"`,
+    takes: `{list, where?: [{field, op, value}], sort?: {field, dir}}: op is ${KIN_SPACE_OPS.join(", ")}; value may be "me", "today", "today+7" or "$param.key". ${KIN_SPACE_LIST_HELP}`,
   },
 ];
 
@@ -1618,7 +1624,9 @@ export function kinSpaceMisfits(
       out.push({
         code: "unknown_source",
         part,
-        message: `${block.title ?? part} reads ${list}, which isn't a list you can use.`,
+        message: isSpaceRegister(list)
+          ? KIN_SPACE_LIST_HELP
+          : `${block.title ?? part} reads ${list}, which isn't a list you can use.`,
         allowed: readable,
       });
       continue;
@@ -1726,7 +1734,9 @@ export function kinSpaceMisfits(
             out.push({
               code: "unknown_source",
               part,
-              message: `${item.label} adds to ${item.list}, which isn't a list you can use.`,
+              message: isSpaceRegister(item.list)
+                ? KIN_SPACE_LIST_HELP
+                : `${item.label} adds to ${item.list}, which isn't a list you can use.`,
               allowed: readable,
             });
             continue;

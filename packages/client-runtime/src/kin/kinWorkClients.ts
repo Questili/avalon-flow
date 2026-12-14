@@ -1984,7 +1984,8 @@ function kinMilestoneView(
   names: KinWorkNames,
   now: Date,
 ): KinMilestoneView {
-  const due = kinWorkDueText(milestone, names, now);
+  // A milestone is due on a day in the company's zone, even one an agent or import gave a time.
+  const due = kinWorkDueText({ dueAt: milestone.dueAt, dueAllDay: true }, names, now);
   const tone =
     milestone.state === "done"
       ? "done"

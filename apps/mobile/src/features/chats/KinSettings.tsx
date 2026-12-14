@@ -35,6 +35,7 @@ import { KinBriefsSection } from "./KinBriefs";
 import { KinDeveloperSettings } from "./KinDeveloperScreen";
 import { KinMailRulesSettingsRow } from "./connections/KinMailRules";
 import { KinRulesSettingsRow } from "./KinRulesScreen";
+import { KinDealsSettingsRow } from "./KinDealsSettings";
 import { KinChatsSettleRows } from "./KinChatsSettleRows";
 import { kinClient } from "./state/kinClient";
 import { KinQuietHoursRows } from "./KinQuietHoursRows";
@@ -42,7 +43,7 @@ import { useKinIsHome } from "./state/kinHome";
 import { openKinNotificationSettings } from "./notifications/installKinNotifications";
 import { KIN_WATCH_HISTORY } from "./kinOnlyCopy";
 import { KinStopRows } from "./KinStopRows";
-import { KIN_CONNECTION_LABEL } from "./KinThisPhoneScreen";
+import { useKinConnectionLabel } from "./KinThisPhoneScreen";
 import { useKinOwnerLevel } from "./state/kinChatOnly";
 import { useKinInbox } from "./state/useKinInbox";
 import { useKinProfiles } from "./state/useKinProfiles";
@@ -67,7 +68,6 @@ const COMPANY_ROWS: Partial<
         | "brain"
         | "doc.text"
         | "square.grid.2x2"
-        | "chart.bar.xaxis"
         | "eye"
         | "server.rack";
       readonly route:
@@ -76,7 +76,6 @@ const COMPANY_ROWS: Partial<
         | "KinMemory"
         | "KinCompany"
         | "KinSections"
-        | "KinDealStages"
         | "KinWatchLog"
         | "KinHost";
       readonly title: string;
@@ -92,7 +91,6 @@ const COMPANY_ROWS: Partial<
     route: "KinSections",
     title: KIN_SETTINGS_PAGE_TITLES.sections,
   },
-  deals: { icon: "chart.bar.xaxis", route: "KinDealStages", title: KIN_SETTINGS_PAGE_TITLES.deals },
   watches: { icon: "eye", route: "KinWatchLog", title: KIN_WATCH_HISTORY },
   host: { icon: "server.rack", route: "KinHost", title: KIN_SETTINGS_PAGE_TITLES.host },
 };
@@ -159,6 +157,7 @@ export function KinSettings(props: {
     host._tag === "host"
       ? (environments.find((one) => one.environmentId === host.environmentId) ?? null)
       : null;
+  const hostState = useKinConnectionLabel(hostComputer?.connection ?? null);
   useForgetReplacedComputers(!inCodingApp);
 
   const phone = (
@@ -172,7 +171,7 @@ export function KinSettings(props: {
           ? {}
           : {
               value: probe?.orgs.orgs[0]?.name ?? hostComputer.label,
-              valueEnd: ` · ${KIN_CONNECTION_LABEL[hostComputer.connection.phase]}`,
+              valueEnd: ` · ${hostState}`,
             })}
         onPress={() => navigation.navigate("KinThisPhone")}
       />
@@ -187,6 +186,7 @@ export function KinSettings(props: {
         {shown.map((page) => {
           if (page === "mailRules") return <KinMailRulesSettingsRow key={page} {...here} />;
           if (page === "rules") return <KinRulesSettingsRow key={page} {...here} />;
+          if (page === "deals") return <KinDealsSettingsRow key={page} {...here} />;
           const row = COMPANY_ROWS[page];
           if (row === undefined) return null;
           return (

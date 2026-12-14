@@ -1234,6 +1234,33 @@ describe("kinWorkRow", () => {
     ).toMatch(/set it due tomorrow$/);
   });
 
+  // Phone walk (Dec 2026): a milestone made with a time read "due Mon, Dec 28, 5:00 AM" to Zoya
+  // abroad while its tasks read days. A milestone is due on the company's day, as a task's day is.
+  it("shows a milestone's due as the company's day, even one stored with a time", () => {
+    const now = new Date("2026-12-14T12:00:00.000Z");
+    const reader = kinWorkNames({
+      orgs: null,
+      orgId,
+      people: null,
+      zone: "Asia/Kolkata",
+      readerZone: "Europe/London",
+    });
+    // 28 Dec 09:30 in Kolkata, 04:00 in London.
+    const timed = { dueAt: "2026-12-28T04:00:00.000Z", dueAllDay: false };
+    const milestone = kinWorkItemView(
+      detail({ ...timed, key: "M-1", tasks: [] }),
+      reader,
+      now,
+      50,
+      place,
+    );
+    expect(milestone.milestoneSummary).toBe("Due Mon, Dec 28, 2026 · 0 of 0 completed");
+    expect(milestone.due).toBe("Mon, Dec 28");
+    expect(milestone.dueDay).toBe("2026-12-28");
+    // A task keeps the time it was given, on the reader's clock.
+    expect(kinWorkItemView(detail(timed), reader, now, 50, place).due).toBe("Mon, Dec 28, 4:00 AM");
+  });
+
   // The play-test's M-1: 4 Dec 10:16 UTC is 5 Dec 00:16 for a UTC+14 company, wherever it is read.
   // Read from UTC+14 for a Los Angeles company: the timed due is the reader's, the all-day one the company's.
   it("shows a timed due on the reader's day and clock, in the detail and the agenda alike", () => {

@@ -31,7 +31,7 @@ export const markdown = (report: Findings, diff: Comparison, exit: number) => {
     ...list("STILL PRESENT", diff.still),
     ...(exit === 0
       ? [
-          `Deploy this commit: \`sudo -iu kin ~/t3code/ops/kin/host/update.sh ${report.commit}\``,
+          `Deploy this commit: \`sudo -iu kin ./t3code/ops/kin/host/update.sh ${report.commit}\``,
           "",
         ]
       : []),

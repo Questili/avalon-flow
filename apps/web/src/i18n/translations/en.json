@@ -1,4 +1,9 @@
 {
+  "1cddd78588e82fc5": "Chats",
+  "a1136b1496137f5b": "Tasks",
+  "4d658c465a6f1248": "Money",
+  "a558e491281113bf": "Clients",
+  "e1abaa529a6bc31c": "Files",
   "58340a699c9ec941": "Side chat",
   "ee478f4526b4ca8f": "Thread",
   "e059497cb4d3306a": ["Thread on ", ["machine"]],
@@ -24824,6 +24829,9 @@
   "0e9c72718fd411b6": "For information",
   "9837b7e766802c65": ["Now: ", ["state"]],
   "97f1640009c7cb5d": "Open a separate chat with Finance. Invite invoice readers from chat details.",
+  "3f8b7bb6d0fa3917": "No AI account is signed in on Avalon Flow's computer yet. Sign one in and come back.",
+  "91fe98211115799a": "No AI account is signed in on Avalon Flow's computer yet. Ask the owner to sign one in.",
+  "ca482078eb2e9a68": "Sign in to an AI account",
   "7dfd91433f666618": "The agent reads this before every reply. Teammates don't see it.",
   "29c9d886008f6108": "Required",
   "97fbaa7f55824de2": "Draft a mail rule",
@@ -25139,11 +25147,7 @@
   "853da4249ce6ad43": "Team default",
   "01bf494c1da4e5a9": "Set to my order",
   "30c8423abdbbfe1c": "Restore original order",
-  "f15e3f36701a377a": "The ZIP includes clients, contacts, projects, lists, entries, payments, comments, contact history, current docs and their files.",
-  "7d065307dfdafea8": "It includes teammates, roles and access.",
-  "8281ad7cdd8ba5b8": "Import restores clients, contacts, projects and entries. Keep the other files for reference.",
-  "3411db1623d0eb21": "It is not a full backup. Credentials, sessions and bank details stay out. See README.txt for details.",
-  "f11a59986a7e0239": "You also get the chats, attachments, files and folders you can open, except items in the Bin.",
-  "767ab4e7c2056589": "Company memory includes only titles and previews.",
-  "f5162206cf49628e": "This export is too large for one file; ask whoever runs the host for a backup."
+  "f5162206cf49628e": "This export is too large for one file; ask whoever runs the host for a backup.",
+  "8244f511b0fb6130": "One zip of your clients, contacts, projects, lists, docs and files, your team, and the chats you can read.",
+  "eec88ac1d53a06af": "It's not a full backup: import brings back clients, contacts, projects and entries. Keys, sign-ins and bank details never leave."
 }
