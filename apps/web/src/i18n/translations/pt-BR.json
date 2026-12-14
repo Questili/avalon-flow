@@ -25431,5 +25431,11 @@
   "5fca58d0700744a3": ["Add to ", ["list"]],
   "4cde99c3c6972059": "Filter and view",
   "1050031d78f6d691": "Only mine",
-  "c482c77e0c64f704": "Clear this layout"
+  "c482c77e0c64f704": "Clear this layout",
+  "afe07f629c10fc97": "Decimal point (.)",
+  "2027e72ef3d2881f": "Decimal comma (,)",
+  "36976fbc1ef4d1eb": ["Row ", ["line"], ": “", ["source"], "” → ", ["amount"]],
+  "4578ce2d4b0125f2": ["Row ", ["line"], ": what does “", ["source"], "” mean?"],
+  "c9e73baf5e2bf1f0": "Which decimal separator does this file use?",
+  "eac2e00be9db834a": "This choice applies to all ambiguous deal values in this file."
 }

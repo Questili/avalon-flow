@@ -47,6 +47,7 @@ export const KinImportDateFormat = Schema.Literals(["ymd", "dmy", "mdy"]);
 export type KinImportDateFormat = typeof KinImportDateFormat.Type;
 
 const Text = Schema.String.check(Schema.isMaxLength(200));
+const ClientReview = Schema.String.check(Schema.isPattern(/^[a-f0-9]{64}$/));
 const Batch = Schema.String.check(Schema.isPattern(/^[a-z0-9][a-z0-9_-]{0,39}$/));
 const Source = Schema.String.check(Schema.isPattern(/^[A-Za-z0-9][A-Za-z0-9._:@/-]{0,127}$/));
 
@@ -78,6 +79,8 @@ export const KinImportMapping = Schema.Struct({
   columns: Schema.Array(KinImportTarget).check(Schema.isMaxLength(KIN_IMPORT_MAX_COLUMNS)),
   /** For deal values written without a currency; never assumed. */
   currency: Schema.optional(KinCurrency),
+  /** Only disambiguates amounts with two valid readings in the chosen currency. */
+  decimalMark: Schema.optional(Schema.Literals([".", ","])),
   dateFormat: Schema.optional(KinImportDateFormat),
 });
 export type KinImportMapping = typeof KinImportMapping.Type;
@@ -137,9 +140,20 @@ export const KinImportCheck = Schema.Struct({
     }),
   ),
   mapping: KinImportMapping,
-  /** What Kin asks before it checks: a currency for values without one, and how days are written. */
+  /** Ask for missing units and ambiguous number or date formats before importing. */
   asks: Schema.Struct({
     currency: Schema.Boolean,
+    decimalMark: Schema.optional(Schema.Boolean),
+    amountExamples: Schema.optional(
+      Schema.Array(
+        Schema.Struct({
+          line: NonNegativeInt,
+          source: Text,
+          dot: Text,
+          comma: Text,
+        }),
+      ).check(Schema.isMaxLength(3)),
+    ),
     dateFormat: Schema.Boolean,
     dateExamples: Schema.Array(Schema.String),
   }),
@@ -155,6 +169,8 @@ export const KinImportCheck = Schema.Struct({
       key: KinRecordKey,
       existing: Schema.String,
       by: Schema.Literals(["email", "domain", "name"]),
+      /** Older hosts silently merge an exact match even when asked to create a new client. */
+      canCreate: Schema.optional(Schema.Boolean),
       detail: Schema.String,
       decision: KinImportClientDecision,
       /** What Kin had already, so it keeps its own. */
@@ -185,6 +201,8 @@ export const KinImportCheck = Schema.Struct({
   notImported: Schema.Array(Schema.Struct({ header: Schema.String, reason: Schema.String })),
   /** Every decision is made: Import may run. */
   ready: Schema.Boolean,
+  /** Fingerprint of the file's mapped client identities and decisions. Absent on older hosts. */
+  clientReview: Schema.optional(ClientReview),
   /** The host holds the file for this import: send this in place of its bytes. Absent from older hosts. */
   upload: Schema.optional(KinImportUpload),
 });
@@ -195,6 +213,8 @@ export const KinImportApplyInput = Schema.Struct({
   file: KinImportFileInput,
   mapping: KinImportMapping,
   decisions: Schema.optional(KinImportDecisions),
+  /** Echo the last check. Optional on the wire so older clients get an actionable refusal. */
+  clientReview: Schema.optional(ClientReview),
   /** The batch the check named: a different file is refused. */
   batch: Batch,
 });

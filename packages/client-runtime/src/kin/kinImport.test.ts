@@ -14,14 +14,17 @@ import {
   kinImportBase64,
   kinImportChooseClient,
   kinImportChooseStage,
+  kinImportClientOptions,
   kinImportDecisions,
   kinImportNeedsLook,
   kinImportReady,
+  kinImportRemap,
 } from "./kinImport.ts";
 
 // Invented clients only.
-const check: KinImportCheck = {
+const initial: KinImportCheck = {
   batch: "fabc",
+  clientReview: "a".repeat(64),
   rows: 4,
   columns: [],
   mapping: { columns: [] },
@@ -69,17 +72,49 @@ describe("kinImport", () => {
   });
 
   it("is ready only once every Decide row and unknown stage has a choice, keyed as the host keys them", () => {
-    expect(kinImportNeedsLook(check)).toBe(9);
+    const check = { ...initial, decide: [{ ...initial.decide[0]!, decision: "C-2" as const }] };
+    expect(kinImportNeedsLook(initial)).toBe(9);
+    expect(kinImportNeedsLook(check)).toBe(7);
     expect(kinImportReady(check, KIN_IMPORT_NO_CHOICES)).toBe(false);
     const client = kinImportChooseClient(KIN_IMPORT_NO_CHOICES, "r3", "C-2");
     expect(kinImportReady(check, client)).toBe(false);
     const both = kinImportChooseStage(client, "Negotiation", "deciding");
+    expect(kinImportReady(initial, both)).toBe(false);
     expect(kinImportReady(check, both)).toBe(true);
+    expect(kinImportReady({ ...check, clientReview: undefined }, both)).toBe(false);
+    expect(kinImportReady(check, kinImportChooseClient(both, "r3", "C-3"))).toBe(false);
+    expect(kinImportClientOptions(check.decide[0]!)[0]?.label).toContain("C-2");
+    const mapping = { ...check.mapping, decimalMark: "," as const };
+    expect(kinImportReady(check, both, mapping)).toBe(false);
+    expect(kinImportReady({ ...check, mapping }, both, mapping)).toBe(true);
+    expect(kinImportRemap(mapping, { currency: "KWD" }).decimalMark).toBeUndefined();
+    expect(kinImportRemap(mapping, { index: 0, target: "deal.value" }).decimalMark).toBeUndefined();
     expect(kinImportDecisions(both)).toEqual({
       clients: { r3: "C-2" },
       stages: { negotiation: "deciding" },
     });
     expect(kinImportReady({ ...check, asks: { ...check.asks, currency: true } }, both)).toBe(false);
+    expect(kinImportReady({ ...check, asks: { ...check.asks, decimalMark: true } }, both)).toBe(
+      false,
+    );
+  });
+
+  it("never submits New to an older host that would merge an exact match", () => {
+    const email = initial.matches[0]!;
+    const named = { ...email, by: "name" as const };
+    const choices = kinImportChooseClient(KIN_IMPORT_NO_CHOICES, named.source, "new");
+    const preview = { ...initial, matches: [named], decide: [], stages: [], ready: true };
+    for (const match of [email, named]) {
+      expect(kinImportClientOptions(match).map((option) => option.id)).toEqual([match.key, "skip"]);
+    }
+    expect(kinImportReady(preview, choices)).toBe(false);
+    const capable = { ...named, canCreate: true };
+    expect(kinImportReady({ ...preview, matches: [capable] }, choices)).toBe(false);
+    const confirmed = { ...preview, matches: [{ ...capable, decision: "new" as const }] };
+    expect(kinImportReady(confirmed, choices)).toBe(true);
+    expect(kinImportReady(confirmed, kinImportChooseClient(choices, named.source, "same"))).toBe(
+      false,
+    );
   });
 
   it("sends a file once, names it after, and sends it again by itself when the host lost it", async () => {

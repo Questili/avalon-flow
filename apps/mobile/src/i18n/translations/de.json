@@ -16298,5 +16298,11 @@
   "2c70f2f6a387a3c7": ["Pin ", ["title"], " to bottom bar"],
   "b3b87fb870e58948": "Unpin",
   "107ff5d9c23c6c12": "Pin",
-  "c482c77e0c64f704": "Clear this layout"
+  "c482c77e0c64f704": "Clear this layout",
+  "afe07f629c10fc97": "Decimal point (.)",
+  "2027e72ef3d2881f": "Decimal comma (,)",
+  "36976fbc1ef4d1eb": ["Row ", ["line"], ": “", ["source"], "” → ", ["amount"]],
+  "4578ce2d4b0125f2": ["Row ", ["line"], ": what does “", ["source"], "” mean?"],
+  "c9e73baf5e2bf1f0": "Which decimal separator does this file use?",
+  "eac2e00be9db834a": "This choice applies to all ambiguous deal values in this file."
 }

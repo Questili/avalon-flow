@@ -11,6 +11,7 @@ import {
   type KinImportFile,
   type KinImportFileInput,
   type KinImportLeftOut,
+  type KinImportMapping,
   type KinImportRun,
   type KinImportRunning,
   type KinImportTarget,
@@ -21,6 +22,7 @@ import {
 } from "@t3tools/contracts";
 import { AsyncResult } from "effect/reactivity";
 import * as Schema from "effect/Schema";
+import { msg, type M } from "gt-i18n";
 
 import { squashAtomCommandFailure, type AtomCommandResult } from "../state/runtime.ts";
 import { kinSectionNamed } from "./kinShell.ts";
@@ -60,7 +62,7 @@ export const KIN_IMPORT = {
   monthFirst: "Month first",
   whatWillHappen: "What will happen",
   matchesTitle: "Matches what you have",
-  matchesHint: "Avalon Flow adds what's new to the one you have and changes nothing you typed",
+  matchesHint: "Choose “Same company” to fill in missing details without replacing what you typed.",
   inFile: "In the file",
   inKin: "Already in Avalon Flow",
   matchedBy: "Matched by",
@@ -73,6 +75,7 @@ export const KIN_IMPORT = {
   leftOut: "Left out",
   back: "Back",
   import: "Import",
+  updateHost: "Update the Avalon Flow host and check this file again before importing.",
   decideFirst: "Decide the rows marked Decide first.",
   imported: "Imported",
   noticed: "What Avalon Flow noticed",
@@ -131,6 +134,55 @@ export const KIN_IMPORT_DATE_FORMATS: ReadonlyArray<{
   { id: "dmy", label: KIN_IMPORT.dayFirst },
   { id: "mdy", label: KIN_IMPORT.monthFirst },
 ];
+/** Show the host's two readings of the same source cell, never a second client-side parser. */
+export function kinImportDecimalChoice(check: KinImportCheck | null, resolve: M) {
+  const example = check?.asks.amountExamples?.[0];
+  if (
+    !check?.checked ||
+    !check.mapping.columns.includes("deal.value") ||
+    (!check.asks.decimalMark && !example)
+  )
+    return null;
+  const dot = resolve(msg("Decimal point (.)"));
+  const comma = resolve(msg("Decimal comma (,)"));
+  const mark = check.mapping.decimalMark;
+  const preview = mark
+    ? check.asks.amountExamples
+        ?.slice(1)
+        .map((cell) =>
+          resolve(
+            msg`Row ${{ line: cell.line }}: “${{ source: cell.source }}” → ${{ amount: mark === "." ? cell.dot : cell.comma }}`,
+          ),
+        )
+    : undefined;
+  return {
+    title: example
+      ? resolve(msg`Row ${{ line: example.line }}: what does “${{ source: example.source }}” mean?`)
+      : resolve(msg("Which decimal separator does this file use?")),
+    detail: [
+      resolve(msg("This choice applies to all ambiguous deal values in this file.")),
+      ...(preview ?? []),
+    ].join("\n"),
+    options: [
+      { id: "." as const, label: example?.dot ?? dot, note: example ? dot : undefined },
+      { id: "," as const, label: example?.comma ?? comma, note: example ? comma : undefined },
+    ],
+  };
+}
+
+/** A changed amount column or currency can give the same punctuation a new meaning. */
+export function kinImportRemap(
+  mapping: KinImportMapping,
+  change: { index: number; target: KinImportTarget } | { currency: string },
+): KinImportMapping {
+  const { decimalMark: _previous, ...rest } = mapping;
+  if ("currency" in change) return { ...rest, currency: change.currency };
+  return {
+    ...rest,
+    columns: mapping.columns.map((one, i) => (i === change.index ? change.target : one)),
+  };
+}
+
 /** The company's own currency first, then every other Kin knows. */
 export const kinImportCurrencies = (home: string): ReadonlyArray<string> => [
   home,
@@ -233,14 +285,10 @@ const foldStage = (value: string) =>
 
 /** What a near match, a match, or an unknown stage stands at now. */
 export const kinImportClientChoice = (
-  check: KinImportCheck,
+  row: KinImportCheck["matches"][number] | KinImportCheck["decide"][number],
   choices: KinImportChoices,
-  source: string,
 ): KinImportClientDecision | null =>
-  choices.clients[source] ??
-  check.matches.find((one) => one.source === source)?.decision ??
-  check.decide.find((one) => one.source === source)?.decision ??
-  null;
+  choices.clients[row.source] ?? (row.decision === "same" && "key" in row ? row.key : row.decision);
 export const kinImportStageChoice = (
   check: KinImportCheck,
   choices: KinImportChoices,
@@ -266,19 +314,58 @@ export const kinImportChooseClient = (
   decision: KinImportClientDecision,
 ): KinImportChoices => ({ ...choices, clients: { ...choices.clients, [source]: decision } });
 
+export const kinImportCandidate = (one: KinImportCheck["decide"][number]["candidates"][number]) =>
+  `${one.key} · ${one.name}`;
+
+export function kinImportClientOptions(
+  row: KinImportCheck["matches"][number] | KinImportCheck["decide"][number],
+) {
+  const near = "candidates" in row;
+  const same = near
+    ? row.candidates.map((one) => ({
+        id: one.key,
+        label: kinImportCandidate(one),
+      }))
+    : [{ id: row.key, label: KIN_IMPORT.sameCompany }];
+  return [
+    ...same,
+    ...((near ? row.name !== "" : row.canCreate) ? [{ id: "new", label: KIN_IMPORT.newOne }] : []),
+    { id: "skip", label: KIN_IMPORT.leaveOut },
+  ];
+}
+
 /** Whether Import may run: checked, nothing asked, and every row marked Decide decided. */
-export const kinImportReady = (check: KinImportCheck, choices: KinImportChoices) =>
+export const kinImportReady = (
+  check: KinImportCheck,
+  choices: KinImportChoices,
+  mapping = check.mapping,
+) =>
   check.checked &&
+  !!check.clientReview &&
+  // The server echoes the confirmed mapping. A failed recheck leaves a different draft.
+  mapping === check.mapping &&
+  !check.asks.decimalMark &&
   !check.asks.currency &&
   !check.asks.dateFormat &&
-  check.decide.every((one) => kinImportClientChoice(check, choices, one.source) !== null) &&
+  check.matches.every((one) => {
+    const picked = kinImportClientChoice(one, choices);
+    return (
+      picked === (one.decision === "same" ? one.key : one.decision) &&
+      (picked !== "new" || one.canCreate)
+    );
+  }) &&
+  check.decide.every(
+    (one) => one.decision !== null && choices.clients[one.source] === one.decision,
+  ) &&
   check.stages.every((one) => kinImportStageChoice(check, choices, one.value) !== null);
 
-/** Rows that need a person: close names, stages the company hasn't, owners not on the team. */
+/** The section below client matches only lists unknown stages and owners. */
+export const kinImportOtherIssues = (check: KinImportCheck) =>
+  check.stages.reduce((sum, one) => sum + one.rows, 0) + check.ownersUnknown;
+
 export const kinImportNeedsLook = (check: KinImportCheck) =>
-  check.decide.reduce((sum, one) => sum + one.rows, 0) +
-  check.stages.reduce((sum, one) => sum + one.rows, 0) +
-  check.ownersUnknown;
+  check.decide.reduce((sum, one) => sum + (one.decision === null ? one.rows : 0), 0) +
+  kinImportOtherIssues(check);
 
 export const kinImportTiles = (check: KinImportCheck, shell?: KinShell | null) => [
   { id: "prospects", value: check.will.prospects, label: "new prospects", alert: false },
@@ -299,9 +386,10 @@ export const kinImportTiles = (check: KinImportCheck, shell?: KinShell | null) =
   },
 ];
 
+export const kinImportMatchName = (match: KinImportCheck["matches"][number]) =>
+  match.name === match.existing ? match.existing : `${match.name} → ${match.existing}`;
 export const kinImportMatchedBy = (match: KinImportCheck["matches"][number]) =>
-  match.by === "name" ? "name" : match.detail;
-export const kinImportCloseName = "close name only";
+  `${KIN_IMPORT.matchedBy} ${match.by === "name" ? "name" : match.detail} · ${match.key}`;
 export const kinImportStageLine = (stage: KinImportCheck["stages"][number]) =>
   stage.value === ""
     ? `${plural(stage.rows, "deal has", "deals have")} no stage.`

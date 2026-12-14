@@ -9,13 +9,13 @@ import {
   KIN_TEXT_LOCALE,
   KinChatError,
   kinCurrency,
+  kinGroupDigits,
   kinEmailOk,
   type KinDealStage,
   type KinImportApplied,
   type KinImportApplyInput,
   type KinImportCheck,
   type KinImportCheckInput,
-  type KinImportClientDecision,
   type KinImportDateFormat,
   type KinImportDecisions,
   type KinImportFile,
@@ -29,6 +29,7 @@ import {
   type KinImportUndoInput,
   type KinImportUndone,
   type KinOrgId,
+  type KinPartyKind,
   KinPersonId,
 } from "@t3tools/contracts";
 import * as Clock from "effect/Clock";
@@ -45,14 +46,15 @@ import { DEALS_OFF } from "../shell/sections.ts";
 import { companyMoneyState } from "./companyProfile.ts";
 import { contactAll } from "./contactDetails.ts";
 import { stagesOf } from "./dealStages.ts";
-import { type ImportReport, KinImport } from "./KinImport.ts";
+import { type CheckedClient, type ImportReport, KinImport } from "./KinImport.ts";
 import { beating } from "./importUndo.ts";
 import { heldImportFile, holdImportFile, releaseImportFile } from "./importUploads.ts";
+import { clientFamily } from "./KinRecords.ts";
 import { fieldList, fieldText, parseFields } from "./lists.ts";
-import { dayIn, isCurrency } from "./money.ts";
+import { dayIn, formatMoney, isCurrency, parseAmount } from "./money.ts";
 import { fold, matchName } from "./nameMatch.ts";
 import { viewerOf } from "./ownerWork.ts";
-import { iso, ownerZone, workFailure } from "./recordRows.ts";
+import { iso, ownerZone, partyKind, workFailure } from "./recordRows.ts";
 
 /**
  * A spreadsheet saved as CSV, brought in through the one import engine (`KinImport`): read, its
@@ -61,6 +63,9 @@ import { iso, ownerZone, workFailure } from "./recordRows.ts";
  */
 
 const invalid = (message: string) => new KinChatError({ reason: "invalid_state", message });
+const CLIENTS_CHANGED = invalid(
+  "The file settings or client matches changed. Check the file again before importing.",
+);
 const isKinError = Schema.is(KinChatError);
 const OWNERS_ONLY = new KinChatError({
   reason: "not_allowed",
@@ -364,13 +369,33 @@ const SYMBOLS: ReadonlyArray<readonly [string, string]> = (() => {
     .flatMap(([symbol, codes]) => (codes.length === 1 ? [[symbol, codes[0]!] as const] : []))
     .toSorted(([a], [b]) => b.length - a.length);
 })();
-/**
- * An amount as people write it, with any currency it names: `€18.000,50`, `18 000 EUR`,
- * `USD 1,200`. One separator before exactly three digits groups them; otherwise it is the decimal
- * point. A `$` or `¥` alone names no currency, as several countries use each.
- */
+/** The import engine takes bare exact decimals. Only strip a separator if the
+ * whole part really is grouped, including a nonzero first group. */
+const amountReading = (text: string, mark: "." | ",") => {
+  const [whole, fraction, extra] = text.split(mark, 3);
+  if (!whole || extra !== undefined || (fraction !== undefined && !/^\d{1,6}$/.test(fraction)))
+    return undefined;
+  const digits = whole.replace(/[.,]/g, "");
+  if (!digits || digits.length > 15) return undefined;
+  if (whole !== digits) {
+    const grouped = whole.replaceAll(".", ",");
+    if (
+      digits.startsWith("0") ||
+      (grouped !== kinGroupDigits(digits, "western") &&
+        grouped !== kinGroupDigits(digits, "indian"))
+    )
+      return undefined;
+  }
+  return fraction === undefined ? digits : digits + "." + fraction;
+};
+
+/** A bare $ or ¥ names no currency. The column or the person's choice supplies it.
+ * The same punctuation may mean either grouping or a fraction at the currency's precision. */
 export const parseMoneyCell = (
   raw: string,
+  options: Pick<KinImportMapping, "currency" | "decimalMark"> & {
+    readonly onAmbiguous?: (dot: string, comma: string) => void;
+  } = {},
 ): { readonly amount: string; readonly currency: string | undefined } | undefined => {
   let text = raw.trim();
   if (text === "") return undefined;
@@ -390,30 +415,23 @@ export const parseMoneyCell = (
     }
   text = text.replace(/[$¥\s  ']/g, "");
   if (!/^\d[\d.,]*$/.test(text)) return undefined;
-  const lastDot = text.lastIndexOf(".");
-  const lastComma = text.lastIndexOf(",");
-  let decimal: "." | "," | null = null;
-  if (lastDot >= 0 && lastComma >= 0) decimal = lastDot > lastComma ? "." : ",";
-  else {
-    const mark = lastDot >= 0 ? "." : lastComma >= 0 ? "," : null;
-    if (mark !== null) {
-      const once = text.indexOf(mark) === text.lastIndexOf(mark);
-      const after = text.length - text.lastIndexOf(mark) - 1;
-      decimal = once && after !== 3 ? mark : null;
-    }
+  currency ??= options.currency;
+  const dot = amountReading(text, ".");
+  const comma = amountReading(text, ",");
+  const only = dot ?? comma;
+  if (only === undefined) return undefined;
+  if (dot === undefined || comma === undefined || dot === comma) return { amount: only, currency };
+  // Until a currency is chosen this reading merely signals that the cell needs one.
+  if (!currency) return { amount: text.replace(/[.,]/g, ""), currency };
+  const a = parseAmount(dot, currency);
+  const b = parseAmount(comma, currency);
+  if ("error" in a || "error" in b) {
+    if ("error" in a && "error" in b) return undefined;
+    return { amount: "error" in a ? comma : dot, currency };
   }
-  const [whole, fraction] =
-    decimal === null
-      ? [text, undefined]
-      : [text.slice(0, text.lastIndexOf(decimal)), text.slice(text.lastIndexOf(decimal) + 1)];
-  const digits = whole.replace(/[.,]/g, "");
-  if (
-    digits === "" ||
-    digits.length > 15 ||
-    (fraction !== undefined && !/^\d{1,6}$/.test(fraction))
-  )
-    return undefined;
-  return { amount: fraction === undefined ? digits : `${digits}.${fraction}`, currency };
+  options.onAmbiguous?.(formatMoney(a.money), formatMoney(b.money));
+  if (!options.decimalMark) return undefined;
+  return { amount: options.decimalMark === "." ? dot : comma, currency };
 };
 
 const DATE = /^(\d{1,4})[/.-](\d{1,2})[/.-](\d{1,4})(?:[ T].*)?$/;
@@ -471,6 +489,7 @@ type Stored = {
     recordId: string;
     key: string;
     name: string;
+    family: KinPartyKind;
     notes: string;
     fields: ReturnType<typeof parseFields>;
   }>;
@@ -484,25 +503,34 @@ type Stored = {
   readonly people: ReadonlyArray<{ personId: string; name: string; handle: string }>;
   readonly stages: ReadonlyArray<KinDealStage>;
   readonly dealOrigins: ReadonlySet<string>;
+  readonly priorClients: ReadonlyMap<string, { name: string; family: KinPartyKind; state: string }>;
   readonly homeCurrency: string;
 };
 
 const storedFor = Effect.fn("KinImportFile.stored")(function* (orgId: KinOrgId, batch: string) {
   const sql = yield* SqlClient.SqlClient;
+  // A retry must not mistake clients and contacts it just created for pre-existing matches.
+  // The engine reuses those rows by their batch origin instead.
   const clients = yield* sql<{
     recordId: string;
     key: string;
     name: string;
+    family: KinPartyKind;
     notes: string;
     fields: string;
   }>`
-    SELECT record_id AS "recordId", key, title AS name, notes, fields_json AS fields
+    SELECT record_id AS "recordId", key, title AS name, ${clientFamily(sql, sql`category`)} AS family, notes, fields_json AS fields
     FROM kin_records WHERE org_id = ${orgId} AND register_id = 'clients' AND state <> 'dropped'
-      AND (category IS NULL OR category <> 'vendor')
+      AND origin_key NOT GLOB ${`import:${batch}:client:*`}
     ORDER BY key`;
+  const prior = yield* sql<{ origin: string; name: string; family: KinPartyKind; state: string }>`
+    SELECT origin_key AS origin, title AS name, ${clientFamily(sql, sql`category`)} AS family, state
+    FROM kin_records WHERE org_id = ${orgId} AND origin_key >= ${`import:${batch}:client:`}
+      AND origin_key < ${`import:${batch}:client;`} ORDER BY origin_key`;
   const contacts = yield* sql<{ key: string; partyId: string; name: string; fields: string }>`
     SELECT key, party_id AS "partyId", title AS name, fields_json AS fields FROM kin_records
     WHERE org_id = ${orgId} AND register_id = 'contacts' AND state <> 'dropped'
+      AND origin_key NOT GLOB ${`import:${batch}:contact:*`}
       AND party_id IS NOT NULL
     ORDER BY key`;
   const people = yield* sql<{ personId: string; name: string; handle: string }>`
@@ -526,6 +554,7 @@ const storedFor = Effect.fn("KinImportFile.stored")(function* (orgId: KinOrgId, 
     }),
     people,
     stages,
+    priorClients: new Map(prior.map((one) => [one.origin, one])),
     dealOrigins: new Set(deals.map((one) => one.origin)),
   } satisfies Stored;
 });
@@ -594,6 +623,7 @@ type Resolved = {
   readonly lines: ReadonlyArray<string>;
   /** The file's line for each engine line, from 1; the header is the engine's line 1. */
   readonly lineOf: ReadonlyArray<number>;
+  readonly checkedClients: ReadonlyMap<string, CheckedClient>;
   readonly datesPassed: number;
 };
 
@@ -671,7 +701,7 @@ const resolve = (
   header: { readonly batch: string; readonly file: string },
   today: string,
   dealsOn: boolean,
-): Resolved => {
+): Resolved | KinChatError => {
   const leftOut: Array<KinImportLeftOut> = [];
   let more = 0;
   const leave = (line: number | null, reason: string) => {
@@ -743,19 +773,28 @@ const resolve = (
     });
   }
 
-  // What Kin asks once for the whole file: a currency, and how days are written.
+  // What Kin asks once for the whole file: a currency, and how amounts and days are written.
   const hasDeals = dealsOn && columns("deal.title").length > 0;
   const valued = hasDeals ? rows.filter((row) => row.deal !== "" && row.value !== "") : [];
-  const needsCurrency =
-    mapping.currency === undefined &&
-    valued.some((row) => {
-      const money = parseMoneyCell(row.value);
-      return (
-        money !== undefined &&
-        money.currency === undefined &&
-        !isCurrency(row.currency.toUpperCase())
-      );
+  const prices = new Map<number, ReturnType<typeof parseMoneyCell>>();
+  const amountExamples: Array<NonNullable<KinImportCheck["asks"]["amountExamples"]>[number]> = [];
+  let needsCurrency = false;
+  for (const row of valued) {
+    const code = row.currency.toUpperCase();
+    let ambiguous = false;
+    const money = parseMoneyCell(row.value, {
+      currency: isCurrency(code) ? code : mapping.currency,
+      decimalMark: mapping.decimalMark,
+      onAmbiguous: (dot, comma) => {
+        ambiguous = true;
+        if (amountExamples.length < 3)
+          amountExamples.push({ line: row.line, source: clip(row.value, 80), dot, comma });
+      },
     });
+    if (money !== undefined && money.currency === undefined) needsCurrency = true;
+    if (!ambiguous || money) prices.set(row.line, money);
+  }
+  const needsMark = mapping.decimalMark === undefined && amountExamples.length > 0;
   const days = hasDeals
     ? rows.filter((row) => row.deal !== "" && row.expected !== "").map((row) => row.expected)
     : [];
@@ -769,18 +808,35 @@ const resolve = (
       ).slice(0, 3)
     : [];
 
-  const groups = clientGroups(rows, leave);
+  const groups = [
+    ...clientGroups(
+      rows.filter((one) => kindOf(one.kind) !== "vendor"),
+      leave,
+    ),
+    ...clientGroups(
+      rows.filter((one) => kindOf(one.kind) === "vendor"),
+      leave,
+    ),
+  ].sort((a, b) => a[0]!.line - b[0]!.line);
+  const checkedClients = new Map<string, CheckedClient>();
+  const pending = new Set(Object.keys(decisions.clients ?? {}));
 
+  const clientById = new Map(stored.clients.map((one) => [one.recordId, one]));
   const byEmail = new Map<string, Set<string>>();
   const byDomain = new Map<string, Set<string>>();
-  for (const one of stored.contacts)
+  for (const one of stored.contacts) {
+    const parent = clientById.get(one.partyId);
+    if (!parent) continue;
     for (const email of one.emails) {
-      byEmail.set(email, (byEmail.get(email) ?? new Set()).add(one.partyId));
+      const key = parent.family + ":" + email;
+      byEmail.set(key, (byEmail.get(key) ?? new Set()).add(one.partyId));
       const domain = domainOf(email);
-      if (domain !== undefined)
-        byDomain.set(domain, (byDomain.get(domain) ?? new Set()).add(one.partyId));
+      if (domain !== undefined) {
+        const site = parent.family + ":" + domain;
+        byDomain.set(site, (byDomain.get(site) ?? new Set()).add(one.partyId));
+      }
     }
-  const clientById = new Map(stored.clients.map((one) => [one.recordId, one]));
+  }
   // Indexed once, so a large file never compares every row with every client Kin has.
   const index = <T, K>(items: ReadonlyArray<T>, keyOf: (item: T) => K) => {
     const out = new Map<K, Array<T>>();
@@ -844,17 +900,23 @@ const resolve = (
       (one) => one.toLowerCase(),
     );
     const asked = decisions.clients?.[source];
+    pending.delete(source);
+    const kind = kindOf(firstOf(group, (row) => row.kind));
+    const family = partyKind(kind);
     // A named row is matched by its name alone; an email or web domain only asks. A row naming
     // none: rule 1, a contact's email; rule 2, an email's web domain at one client.
     const emailHits = new Set(
-      emails.flatMap((email) => [...(byEmail.get(email.toLowerCase()) ?? [])]),
+      emails.flatMap((email) => [...(byEmail.get(family + ":" + email.toLowerCase()) ?? [])]),
     );
     const domains = uniqueBy(
       emails.flatMap((email) => domainOf(email) ?? []),
       (one) => one,
     );
-    const domainHits = new Set(domains.flatMap((domain) => [...(byDomain.get(domain) ?? [])]));
-    const sameName = name === "" ? [] : (byFolded.get(fold(name)) ?? []);
+    const domainHits = new Set(
+      domains.flatMap((domain) => [...(byDomain.get(family + ":" + domain) ?? [])]),
+    );
+    const sameName =
+      name === "" ? [] : (byFolded.get(fold(name)) ?? []).filter((one) => one.family === family);
     const clientsOf = (ids: ReadonlySet<string>) =>
       [...ids].flatMap((id) => clientById.get(id) ?? []);
     const closeNames = () => {
@@ -862,7 +924,7 @@ const resolve = (
       const found = matchName(
         name,
         (byFirstWord.get(fold(name).split(" ")[0] ?? "") ?? []).filter(
-          (one) => numbersOf(one.name) === numbers,
+          (one) => one.family === family && numbersOf(one.name) === numbers,
         ),
       );
       return found._tag === "found"
@@ -880,13 +942,13 @@ const resolve = (
           ? {
               id: [...emailHits][0]!,
               by: "email" as const,
-              detail: `contact email ${emails.find((email) => byEmail.has(email.toLowerCase())) ?? ""}`,
+              detail: `contact email ${emails.find((email) => byEmail.has(family + ":" + email.toLowerCase())) ?? ""}`,
             }
           : emailHits.size === 0 && domainHits.size === 1
             ? {
                 id: [...domainHits][0]!,
                 by: "domain" as const,
-                detail: `web domain ${domains.find((domain) => byDomain.has(domain)) ?? ""}`,
+                detail: `web domain ${domains.find((domain) => byDomain.has(family + ":" + domain)) ?? ""}`,
               }
             : undefined;
     const near =
@@ -905,11 +967,18 @@ const resolve = (
             : domainHits.size > 1
               ? clientsOf(domainHits)
               : [];
+    if (asked === "same" && !exact) return CLIENTS_CHANGED;
+    if (asked === "new" && !name) return CLIENTS_CHANGED;
+    if (asked !== undefined && asked !== "same" && asked !== "skip" && asked !== "new") {
+      const selected = clientByKey.get(asked);
+      if (!selected || (exact ? selected.recordId !== exact.id : !near.includes(selected)))
+        return CLIENTS_CHANGED;
+    }
     const lines0 = group.map((row) => row.line);
-    let target: { recordId: string; key: string } | "new" | "skip";
+    let target: Stored["clients"][number] | "new" | "skip";
     if (exact !== undefined) {
       const client = clientById.get(exact.id)!;
-      const decision: KinImportClientDecision = asked === "skip" ? "skip" : "same";
+      const decision = asked === "skip" || asked === "new" ? asked : "same";
       const kept = [
         ...(client.notes.trim() !== "" && firstOf(group, (row) => row.notes) !== ""
           ? ["notes"]
@@ -933,20 +1002,14 @@ const resolve = (
           key: client.key as KinImportCheck["matches"][number]["key"],
           existing: client.name,
           by: exact.by,
+          ...(exact.by === "name" ? { canCreate: true } : {}),
           detail: exact.detail,
           decision,
-          kept,
+          kept: decision === "same" ? kept : [],
         });
-      target = decision === "skip" ? "skip" : client;
+      target = decision === "same" ? client : decision;
     } else if (near.length > 0) {
-      const pick =
-        asked === undefined || asked === "same"
-          ? null
-          : asked === "new" || asked === "skip"
-            ? asked
-            : near.some((one) => one.key === asked)
-              ? asked
-              : null;
+      const pick = asked ?? null;
       decide.push({
         source,
         name,
@@ -967,6 +1030,17 @@ const resolve = (
       for (const line of lines0) leave(line, "Left out, as you chose.");
       continue;
     }
+    const prior = stored.priorClients.get(`import:${header.batch}:client:${source}`);
+    if (
+      prior &&
+      (target !== "new" ||
+        prior.name !== name ||
+        prior.family !== family ||
+        prior.state === "dropped")
+    )
+      return invalid(
+        "A client added by this file has changed. Review the previous import before trying again.",
+      );
     if (target === "new" && name === "") {
       for (const line of lines0)
         leave(line, "This row names no client, and no client Avalon Flow has uses its email.");
@@ -974,7 +1048,6 @@ const resolve = (
     }
     const ownerId = personFor(firstOf(group, (row) => row.owner));
     if (ownerId === null) ownersUnknown += group.filter((row) => row.owner !== "").length;
-    const kind = kindOf(firstOf(group, (row) => row.kind));
     const notes = firstOf(group, (row) => row.notes);
     const address = firstOf(group, (row) => row.address);
     const cameFrom = firstOf(group, (row) => row.cameFrom);
@@ -985,15 +1058,22 @@ const resolve = (
       .map((one) => clip(one, 60))
       .slice(0, 20);
     if (target === "new") {
+      checkedClients.set(
+        source,
+        asked === "new" && sameName[0] ? { distinctFrom: sameName[0].key } : {},
+      );
       if (kind === "prospect") will.prospects += 1;
       else will.clients += 1;
-    } else matched += 1;
+    } else {
+      const { recordId, key, name } = target;
+      checkedClients.set(source, { recordId, key, name, family });
+      matched += 1;
+    }
     emit(
       {
         client: {
           source,
-          name:
-            name || (target === "new" ? source : (clientById.get(target.recordId)?.name ?? source)),
+          name: name || (target === "new" ? source : target.name),
           ...(target === "new" ? { kind } : { match: target.key }),
           ...(ownerId === undefined || ownerId === null ? {} : { owner: ownerId }),
           ...(address === "" ? {} : { address: clip(address, 500) }),
@@ -1102,17 +1182,14 @@ const resolve = (
         leave(first.line, "Left out, as you chose for its stage.");
         continue;
       }
-      const money = first.value === "" ? undefined : parseMoneyCell(first.value);
+      if (first.value !== "" && !prices.has(first.line)) continue;
+      const money = prices.get(first.line);
       if (first.value !== "" && money === undefined)
         leave(
           first.line,
           `${clip(first.value, 40)} isn't an amount Avalon Flow can read, so the deal comes in without a value.`,
         );
-      const currency =
-        money?.currency ??
-        (isCurrency(first.currency.toUpperCase())
-          ? first.currency.toUpperCase()
-          : mapping.currency);
+      const currency = money?.currency;
       const expected = first.expected === "" ? undefined : parseDayCell(first.expected, dateFormat);
       if (first.expected !== "" && expected === undefined && !needsDateFormat)
         leave(
@@ -1147,6 +1224,7 @@ const resolve = (
     }
   }
 
+  if (pending.size > 0) return CLIENTS_CHANGED;
   const stages = [...unknownStages.entries()].map(([slot, one]) => {
     const decided = decisions.stages?.[slot];
     return {
@@ -1161,7 +1239,12 @@ const resolve = (
   });
   return {
     check: {
-      asks: { currency: needsCurrency, dateFormat: needsDateFormat, dateExamples },
+      asks: {
+        currency: needsCurrency,
+        dateFormat: needsDateFormat,
+        dateExamples,
+        ...(amountExamples.length ? { decimalMark: needsMark, amountExamples } : {}),
+      },
       will,
       matched,
       matches,
@@ -1175,9 +1258,10 @@ const resolve = (
       notImported: csv.headers.flatMap((header) =>
         isMailBasis(header) ? [{ header, reason: MAIL_BASIS }] : [],
       ),
-      ready: !needsCurrency && !needsDateFormat && undecided === 0,
+      ready: !needsCurrency && !needsMark && !needsDateFormat && undecided === 0,
     },
     lines,
+    checkedClients,
     lineOf,
     datesPassed,
   };
@@ -1188,7 +1272,7 @@ const decodeBase64 = (file: KinImportFile) => {
     return invalid("The file didn't arrive whole. Choose it again.");
   return new Uint8Array(Buffer.from(file.data, "base64"));
 };
-const hashOf = sha256Hex;
+const encodeJson = Schema.encodeSync(Schema.fromJsonString(Schema.Unknown));
 const FILE_GONE = new KinChatError({
   reason: "not_found",
   message: "Avalon Flow no longer has this file. Choose it again.",
@@ -1221,7 +1305,7 @@ const fileOf = Effect.fn("KinImportFile.file")(function* (
   if (!(bytes instanceof Uint8Array)) return yield* bytes;
   const csv = readCsv(bytes);
   if (isKinError(csv)) return yield* csv;
-  const hash = "data" in file ? hashOf(bytes) : file.upload.hash;
+  const hash = "data" in file ? sha256Hex(bytes) : file.upload.hash;
   const upload = "data" in file ? null : file.upload;
   return { csv, bytes, hash, batch: `f${hash.slice(0, 16)}`, upload };
 });
@@ -1249,7 +1333,30 @@ const resolvedFor = Effect.fn("KinImportFile.resolved")(function* (
   yield* Effect.yieldNow;
   const dealsOn =
     !mapping.columns.includes("deal.title") || (yield* sectionOn(orgId, "deals").pipe(workFailure));
-  return resolve(csv, mapping, decisions ?? {}, stored, { batch, file: file.name }, today, dealsOn);
+  const resolved = resolve(
+    csv,
+    mapping,
+    decisions ?? {},
+    stored,
+    { batch, file: file.name },
+    today,
+    dealsOn,
+  );
+  if (isKinError(resolved)) return yield* resolved;
+  // Bind every group, not just the bounded list shown in the preview. The batch itself must
+  // stay content-addressed so a lost reply or a stopped run can reuse the same origins.
+  const clientReview = sha256Hex(
+    encodeJson([
+      orgId,
+      batch,
+      mapping.columns,
+      mapping.currency,
+      mapping.decimalMark,
+      mapping.dateFormat,
+      [...resolved.checkedClients],
+    ]),
+  );
+  return { ...resolved, clientReview };
 });
 
 export const check = Effect.fn("KinImportFile.check")(function* (
@@ -1268,7 +1375,6 @@ export const check = Effect.fn("KinImportFile.check")(function* (
     target: mapping.columns[index] ?? "skip",
     ...(isMailBasis(header) ? { note: MAIL_BASIS } : {}),
   }));
-  const base = { batch, rows: csv.rows.length, columns, mapping, upload };
   const resolved = yield* resolvedFor(
     input.orgId,
     input.file,
@@ -1277,6 +1383,14 @@ export const check = Effect.fn("KinImportFile.check")(function* (
     mapping,
     input.decisions,
   );
+  const base = {
+    batch,
+    rows: csv.rows.length,
+    columns,
+    mapping,
+    upload,
+    clientReview: input.mapping === undefined ? undefined : resolved.clientReview,
+  };
   if (input.mapping === undefined || !resolved.check.ready)
     return {
       ...base,
@@ -1286,6 +1400,7 @@ export const check = Effect.fn("KinImportFile.check")(function* (
   const imports = yield* KinImport;
   const report = yield* imports.plan(input.orgId, personId, linesOf(resolved.lines), {
     file: input.file.name,
+    checkedClients: resolved.checkedClients,
   });
   const leftOut = [...resolved.check.leftOut, ...leftOutOf(report, resolved.lineOf)];
   return {
@@ -1310,6 +1425,8 @@ export const apply = Effect.fn("KinImportFile.apply")(function* (
   const { personId, guard } = yield* importer(people, input.orgId);
   const { csv, batch, upload } = yield* fileOf(input.orgId, personId, input.file);
   if (batch !== input.batch) return yield* NOT_CHECKED;
+  if (!input.clientReview)
+    return yield* invalid("Update Avalon Flow and check the file again before importing.");
   const resolved = yield* resolvedFor(
     input.orgId,
     input.file,
@@ -1318,12 +1435,14 @@ export const apply = Effect.fn("KinImportFile.apply")(function* (
     input.mapping,
     input.decisions,
   );
+  if (input.clientReview !== resolved.clientReview) return yield* CLIENTS_CHANGED;
   if (!resolved.check.ready)
     return yield* invalid("Some rows still need a decision. Decide them, then import.");
   const imports = yield* KinImport;
   const report = yield* imports.apply(input.orgId, personId, linesOf(resolved.lines), {
     guard,
     file: input.file.name,
+    checkedClients: resolved.checkedClients,
   });
   if (upload !== null) yield* releaseImportFile(upload);
   const leftOut = [...resolved.check.leftOut, ...leftOutOf(report, resolved.lineOf)];
