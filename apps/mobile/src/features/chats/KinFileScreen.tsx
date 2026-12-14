@@ -41,7 +41,7 @@ import { appAtomRegistry } from "../../state/atom-registry";
 import { useAtomCommand } from "../../state/use-atom-command";
 import { KinFileText } from "./components/KinFileText";
 import { KinLoadFailed } from "./components/KinLoadFailed";
-import { KinFileSendSheet } from "./components/KinSendToChatSheet";
+import { KinFileSendSheet, useKinFileSendMaxBytes } from "./components/KinSendToChatSheet";
 import { KinScrollView, useKinBottomInset } from "./components/KinScrollView";
 import { KinWorkLoading } from "./components/KinWorkPieces";
 import { kinClient } from "./state/kinClient";
@@ -137,6 +137,7 @@ function KinFileView(
   const navigation = useNavigation();
   const m = useMessages();
   const { environmentId, orgId, fileId } = props;
+  const sendMaxBytes = useKinFileSendMaxBytes(environmentId);
   const result = useKinFileItem(props, fileId);
   const held = Option.getOrNull(AsyncResult.value(result));
   const host = useKinHostAt(environmentId);
@@ -353,7 +354,7 @@ function KinFileView(
               disabled={waiting}
               onPress={() => {
                 // Said before leaving Files: a chat can't take it.
-                const tooLarge = kinFileSendTooLarge(item, m);
+                const tooLarge = kinFileSendTooLarge(item, sendMaxBytes, m);
                 setAgain(null);
                 setProblem(tooLarge);
                 if (tooLarge === null) setSending(true);

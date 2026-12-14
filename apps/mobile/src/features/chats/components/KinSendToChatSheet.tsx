@@ -2,7 +2,9 @@ import { selectKinInboxView } from "@t3tools/client-runtime/kin/kinInboxModel";
 import {
   KIN_FILE_SEND,
   kinFileSendChats,
+  kinFileSendMaxBytes,
   kinFileSendToChat,
+  type KinFileSendOpened,
   type KinFileSendOutcome,
 } from "@t3tools/client-runtime/kin/kinFileSend";
 import type { KinPinnableChat } from "@t3tools/client-runtime/kin/kinPins";
@@ -21,10 +23,12 @@ import { Button } from "../../../components/ui/Button";
 import { ErrorBanner } from "../../../components/ui/ErrorBanner";
 import { Sheet } from "../../../components/ui/Sheet";
 import { useUnadjustedBottomInset } from "../../../components/ui/useBarInset";
-import { appendComposerDraftAttachments } from "../../../state/use-composer-drafts";
+import type { DraftComposerAttachment } from "../../../lib/composerImages";
+import { useServerConfigs } from "../../../state/entities";
 import { kinClient } from "../state/kinClient";
 import { kinDraftKey } from "../state/kinDraftKey";
-import { kinFilesChatCopy } from "../state/useKinFiles";
+import { kinStageInBox } from "../state/kinStageInBox";
+import { kinFilesCannotOpen, kinFilesChatFetch, kinFilesChatOpen } from "../state/useKinFiles";
 import { useKinHostAt } from "../state/useKinHost";
 import { useKinOpenChat } from "../state/useKinOpenChat";
 import { KinAvatar } from "./KinAvatar";
@@ -155,6 +159,7 @@ export function KinFileSendSheet(props: {
 }) {
   const m = useMessages();
   const { environmentId, orgId, item } = props;
+  const maxBytes = useKinFileSendMaxBytes(environmentId);
   return (
     <KinSendToChatSheet
       environmentId={environmentId}
@@ -162,25 +167,37 @@ export function KinFileSendSheet(props: {
       subject={item.name}
       onClose={props.onClose}
       send={(chat, confirmed) =>
-        kinFileSendToChat({
+        kinFileSendToChat<KinFileSendOpened & { readonly url: string }, DraftComposerAttachment>({
           item,
           chat: chat.title,
           confirmed,
-          read: () =>
-            kinFilesChatCopy({
+          maxBytes,
+          reach: () =>
+            kinFilesCannotOpen({ environmentId, orgId, chatId: chat.chatId, id: item.id }),
+          open: () => kinFilesChatOpen({ environmentId, orgId, id: item.id }),
+          fetch: (opened) =>
+            kinFilesChatFetch({
               environmentId,
-              orgId,
-              id: item.id,
+              opened,
+              maxBytes,
               signal: new AbortController().signal,
             }),
-          stage: (file) => {
-            appendComposerDraftAttachments(kinDraftKey(environmentId, orgId, chat.chatId), [
-              file.body,
-            ]);
-          },
+          stage: (_opened, body) =>
+            kinStageInBox(
+              kinDraftKey(environmentId, orgId, chat.chatId),
+              body,
+              m(KIN_FILE_SEND.full),
+            ),
           resolve: m,
         })
       }
     />
+  );
+}
+
+/** The limit this host's message box reads (`kinFileSendMaxBytes`), so the two never disagree. */
+export function useKinFileSendMaxBytes(environmentId: EnvironmentId) {
+  return kinFileSendMaxBytes(
+    useServerConfigs().get(environmentId)?.environment.capabilities.fileAttachments?.maxUploadBytes,
   );
 }
