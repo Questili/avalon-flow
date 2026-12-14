@@ -16,13 +16,18 @@ kv as owner web wait "Add a link" >/dev/null
 kv as owner web click --name "More With, project, client and more" >/dev/null
 kv as owner web click --name "Who can see this" >/dev/null
 kv as owner web click --name "Owners and people on it" --role menuitemradio >/dev/null
-kv as owner web wait "Only you, the owners and whoever has it" >/dev/null || fail "the owner's sheet never said 'Only you'"
+kv as owner web wait "Only you, the owners and whoever has it" >/dev/null || fail "the owner's sheet never said who sees it now"
 kv as owner web open tasks >/dev/null
 expect_in "$(kv as owner web snapshot)" "$TITLE" "the owner lost his own private task"
 for person in dev zoya arjun; do
+  # Tasks opens on Mine; everything else they may see is under Team, with their own task in it.
   kv as "$person" web open tasks >/dev/null
+  kv as "$person" web wait "Mine" >/dev/null
+  kv as "$person" web click --name "Team" --within "Whose list" >/dev/null
+  kv as "$person" web wait "$(holds "$person")" >/dev/null || fail "$person's Team list never loaded"
   expect_not_in "$(kv as "$person" web snapshot --full)" "$TITLE" "$person's Tasks shows it"
   kv as "$person" web open "clients?project=P-1" >/dev/null
+  kv as "$person" web wait "Tasks · " >/dev/null || fail "$person's project page never listed its tasks"
   page="$(kv as "$person" web snapshot --full)"
   expect_not_in "$page" "$TITLE" "$person's project page shows it"
   expect_not_in "$page" "W-6" "$person's project page shows its key"
