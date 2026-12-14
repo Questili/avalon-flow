@@ -740,6 +740,15 @@ function ReadySpace({
         {removal.undo ?? (
           <KinSpaceHeading.Provider value={heading}>{blocks}</KinSpaceHeading.Provider>
         )}
+        {identity && !removal.undo && (
+          <KinSpaceProcesses
+            processes={view.processes}
+            record={identity}
+            send={send}
+            canAct={canShape}
+            requests={processRequests}
+          />
+        )}
         {processes(running)}
       </Activity>
     </KinSpaceFrame>

@@ -667,12 +667,24 @@ function parseStart(ctx: Context, input: unknown): Start {
       return { when: "every", minutes: parseMinutes(obj.minutes, "Start interval") };
     }
 
+    if (obj.when === "recordButton") {
+      checkAllowedKeys(obj, ["when", "list"], "start");
+      const list = obj.list;
+      if (
+        typeof list !== "string" ||
+        (list !== "work" && list !== "projects" && !isCustomList(list))
+      )
+        fail("Choose shared tasks, projects or a team list for the button.");
+      chargeChars(ctx, list.length);
+      return { when: "recordButton", list };
+    }
+
     if (obj.when === "button") {
       checkAllowedKeys(obj, ["when"], "start");
       return { when: "button" };
     }
 
-    fail("Start must specify when as created, changed, every, or button.");
+    fail("Start must specify when as created, changed, every, button or recordButton.");
   });
 }
 

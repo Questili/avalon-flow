@@ -204,6 +204,7 @@ export const cards = Effect.fn("SpaceProcesses.cards")(function* (
       ...(peer ? { otherMaker: row.maker ?? row.person_id } : {}),
       summary: peer ? "" : yield* workflowSummary(person, def, "display"),
       manual: !peer && def.start.when === "button",
+      ...(!peer && def.start.when === "recordButton" ? { recordList: def.start.list } : {}),
       ...(latest && latest.status !== "review"
         ? { latest: latest.outcome ?? "Waiting to start" }
         : {}),

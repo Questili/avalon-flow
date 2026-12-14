@@ -1,6 +1,7 @@
 import {
   EnvironmentId,
   KinOrgId,
+  KinRecordKey,
   type KinSpaceActions as Actions,
   type KinSpaceBlock,
   type KinSpaceList,
@@ -542,6 +543,60 @@ it("asks before Turn on with who the workflow covers, and Cancel leaves it a dra
       expect(shape).toHaveBeenCalledTimes(1);
       expect(shape.mock.calls[0]![0].processAction).toMatchObject({ action: "activate" });
     }
+  } finally {
+    await act(async () => root.unmount());
+    vi.unstubAllGlobals();
+  }
+});
+
+it("starts the workflow for the opened task and points back to Workflows", async () => {
+  vi.stubGlobal("IS_REACT_ACT_ENVIRONMENT", true);
+  const container = document.createElement("div");
+  const root = createRoot(container);
+  const shape = vi.fn<KinSpaceKit["send"]["shape"]>(async () => ({
+    ok: true,
+    value: { ok: true, rev: 4, receipt: "Run requested." },
+  }));
+  const key = KinRecordKey.make("T-7");
+  try {
+    await act(async () =>
+      root.render(
+        <KinSpaceProcesses
+          processes={[
+            {
+              id: "follow-up",
+              name: "Schedule follow-up",
+              rev: 2,
+              status: "active",
+              summary: "Create a follow-up task.",
+              manual: false,
+              recordList: "work",
+            },
+          ]}
+          record={{
+            list: "work",
+            row: { key, rev: 7, values: {}, can: { edit: false, remove: false } },
+          }}
+          send={{ shape } as unknown as KinSpaceKit["send"]}
+          canAct
+          requests={kinSpaceProcessRequests(() => "tap")}
+        />,
+      ),
+    );
+    const button = container.querySelector<HTMLButtonElement>(
+      'button[aria-label="Schedule follow-up"]',
+    );
+    expect(button).not.toBeNull();
+    await act(async () => button!.click());
+    expect(shape.mock.calls[0]![0].processAction).toEqual({
+      action: "run",
+      id: "follow-up",
+      rev: 2,
+      requestId: "tap",
+      record: { key, rev: 7 },
+    });
+    expect(container.textContent).toContain("Started");
+    expect(container.textContent).toContain("Workflows");
   } finally {
     await act(async () => root.unmount());
     vi.unstubAllGlobals();

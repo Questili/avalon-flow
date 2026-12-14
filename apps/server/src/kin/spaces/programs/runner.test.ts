@@ -1,7 +1,7 @@
 import { assert, it } from "@effect/vitest";
 import * as Effect from "effect/Effect";
 import { run, person, actor, at, chief, drain, reasonOf, type Ctx } from "./workflow.testkit.ts";
-import { KinChatError, type KinPersonId } from "@t3tools/contracts";
+import { KinChatError, KinPersonId, KinRecordKey } from "@t3tools/contracts";
 import * as Schema from "effect/Schema";
 import * as TestClock from "effect/testing/TestClock";
 import { KinRecords, type Writer } from "../../work/KinRecords.ts";
@@ -984,4 +984,117 @@ it.effect(
         );
       }),
     ),
+);
+
+const recordFlow: Process = {
+  name: "Check this task",
+  start: { when: "recordButton", list: "work" },
+  steps: [{ action: "sendMessage", with: { text: { field: "title" } } }],
+};
+const pressRecord = (
+  ctx: Ctx,
+  id: string,
+  row: { key: string; rev: number },
+  space = "tasks",
+  personId = ctx.personId,
+) =>
+  Effect.gen(function* () {
+    const { orgId } = ctx;
+    const caller = KinSpaces.personCaller(
+      [{ _tag: "person", orgId, personId }],
+      orgId,
+      "kin.spaces.shape",
+    );
+    if (!("person" in caller)) return yield* caller;
+    return yield* KinSpaces.shape(caller, {
+      space,
+      orgId,
+      processAction: {
+        id,
+        rev: 2,
+        action: "run",
+        requestId: "tap",
+        record: { key: KinRecordKey.make(row.key), rev: row.rev },
+      },
+    });
+  });
+
+it.effect("presses a record once and uses its safe values as of the press", () =>
+  run((ctx) =>
+    Effect.gen(function* () {
+      const { river, task, records, writer } = yield* clientWork(ctx);
+      const row = yield* task("Studio tour", river.recordId);
+      const { id } = yield* activated(ctx, recordFlow);
+      const card = (yield* cards(person(ctx)))[0]!;
+      assert.strictEqual(card.recordList, "work");
+      assert.isFalse(card.manual);
+      yield* Effect.flip(act(ctx, id, 2, "run", "no-record"));
+      assert.isTrue((yield* pressRecord(ctx, id, row)).ok);
+      assert.isTrue((yield* pressRecord(ctx, id, row)).ok);
+      assert.lengthOf(yield* runs(ctx, id), 1);
+      yield* records.update(ctx.orgId, writer, row.key, { title: "Changed later" }, row.rev);
+      yield* drain(ctx.orgId);
+      assert.deepStrictEqual(yield* messages(ctx), ["Studio tour"]);
+      assert.strictEqual((yield* cards(person(ctx)))[0]?.latest, "Completed");
+    }),
+  ),
+);
+
+it.effect("refuses private, wrong-list and stale records, and rechecks access on execution", () =>
+  run((ctx) =>
+    Effect.gen(function* () {
+      const { river, task, records, writer } = yield* clientWork(ctx);
+      const { id } = yield* activated(ctx, recordFlow);
+      const peer = KinPersonId.make("peer");
+      yield* ctx.sql`INSERT INTO kin_people(person_id,org_id,handle,display_name,access,created_at)
+      VALUES (${peer},${ctx.orgId},'peer','Peer','co_owner',${at})`;
+      const hidden = yield* task("Private", river.recordId, false);
+      const row = yield* task("Visit", river.recordId);
+      assert.isUndefined(
+        (yield* cards({ ...person(ctx), personId: peer }, "owners"))[0]?.recordList,
+      );
+      yield* Effect.flip(pressRecord(ctx, id, row, "tasks", peer));
+      for (const wrong of [hidden, river, { ...row, rev: row.rev + 1 }])
+        yield* Effect.flip(pressRecord(ctx, id, wrong));
+      assert.lengthOf(yield* runs(ctx, id), 0);
+      yield* pressRecord(ctx, id, row);
+      yield* records.update(ctx.orgId, writer, row.key, { sensitive: true }, row.rev);
+      yield* drain(ctx.orgId);
+      assert.deepStrictEqual(yield* messages(ctx), []);
+    }),
+  ),
+);
+
+it.effect("refuses another member, a paused workflow and an archived Space before enqueueing", () =>
+  run((ctx) =>
+    Effect.gen(function* () {
+      const { orgId, personId, sql } = ctx;
+      const { river, task } = yield* clientWork(ctx);
+      const row = yield* task("Prepare tour", river.recordId);
+      const space = "mine-inventedrota00001";
+      const member = KinPersonId.make("member");
+      yield* sql`INSERT INTO kin_people(person_id,org_id,handle,display_name,access,created_at)
+      VALUES (${member},${orgId},'member','Member','member',${at})`;
+      yield* sql`INSERT INTO kin_space_shapes (org_id,space_id,person_id,rev,body_json,set_by,via,set_at)
+      VALUES (${orgId},${space},${personId},1,'{"version":1,"name":"Rota","pages":[{"id":"home","blocks":[]}]}','person:owner','rpc',1)`;
+      const made = yield* propose({ ...actor(ctx), space }, "press", { draft: recordFlow });
+      const id = made.workflow.id!;
+      const here = { ...person(ctx), space };
+      yield* control(here, { id, rev: 1, action: "activate", requestId: "on" });
+      yield* Effect.flip(pressRecord(ctx, id, row, space, member));
+      yield* control(here, { id, rev: 2, action: "pause", requestId: "pause" });
+      const paused = yield* Effect.flip(pressRecord(ctx, id, row, space));
+      assert.strictEqual(paused.message, "This workflow is paused.");
+      const caller = KinSpaces.personCaller(
+        [{ _tag: "person", orgId, personId }],
+        orgId,
+        "kin.spaces.shape",
+      );
+      if (!("person" in caller)) return yield* caller;
+      yield* KinSpaces.shape(caller, { orgId, space, rev: 1, archive: true });
+      const archived = yield* Effect.flip(pressRecord(ctx, id, row, space));
+      assert.strictEqual(archived.message, "This Space is archived.");
+      assert.lengthOf(yield* runs(ctx, id), 0);
+    }),
+  ),
 );
