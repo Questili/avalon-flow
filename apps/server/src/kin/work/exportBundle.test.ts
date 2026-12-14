@@ -400,6 +400,39 @@ describe("Download everything", () => {
       assert.strictEqual((yield* exportZip(from, member).pipe(Effect.flip)).reason, "not_allowed");
     }).pipe(Effect.provide(layer)),
   );
+  it.effect.each(["message", "permission"] as const)(
+    "excludes an attachment that fails only its %s check",
+    (guard) =>
+      Effect.gen(function* () {
+        yield* org(from, "Invented Studio", owner);
+        const sql = yield* SqlClient.SqlClient;
+        yield* sql`INSERT INTO kin_chats (chat_id, org_id, kind, direct_key, last_seq, created_at)
+          VALUES ('one', ${from}, 'direct', 'pair', 2, ${at})`;
+        yield* sql`INSERT INTO kin_chat_members (member_id, org_id, chat_id, principal_kind, person_id, role, joined_at, joined_seq)
+          VALUES ('me', ${from}, 'one', 'person', ${owner}, 'owner', ${at}, 1)`;
+        const id = guard === "message" ? ATTACHMENT : ATTACHMENT.replace("docs", "receipt");
+        const files = [{ type: "image", id, name: CANARY, mimeType: "image/png", sizeBytes: 8 }];
+        yield* sql`INSERT INTO kin_messages (org_id, chat_id, message_id, seq, author_kind, author_person_id,
+          author_member_id, author_role, kind, body, mentions_json, status, created_at, attachments_json)
+          VALUES (${from}, 'one', 'msg1', 1, 'human', ${owner}, 'me', 'owner', 'text', 'first', '[]', 'posted', ${at}, ${JSON.stringify(files)}),
+                 (${from}, 'one', 'msg2', 2, 'human', ${owner}, 'me', 'owner', 'text', 'second', '[]', 'posted', ${at}, '[]')`;
+        yield* sql`INSERT INTO kin_message_attachments VALUES (${id}, ${from}, 'one', ${guard === "message" ? "msg2" : "msg1"})`;
+        const chat = yield* Chat.KinChatService;
+        assert.strictEqual(
+          yield* chat.attachmentReadable({ _tag: "person", orgId: from, personId: owner }, id),
+          guard === "message",
+        );
+        const { attachmentsDir } = yield* ServerConfig.ServerConfig;
+        NodeFS.mkdirSync(attachmentsDir, { recursive: true });
+        NodeFS.writeFileSync(NodePath.join(attachmentsDir, id + ".png"), CANARY);
+        const zip = yield* unzip(
+          Buffer.concat(yield* Stream.runCollect(yield* exportZip(from, owner))),
+        );
+        assert.include(zip.get("chats.txt")!.toString(), "first");
+        assert.isFalse(zip.has(`chats/${id}.png`));
+        for (const [, body] of zip) assert.notInclude(body.toString(), CANARY);
+      }).pipe(Effect.provide(layer)),
+  );
   it.effect("downloads only readable chat history, with the files of those messages", () =>
     Effect.gen(function* () {
       yield* org(from, "Invented Studio", owner);
@@ -426,6 +459,13 @@ describe("Download everything", () => {
       yield* sql`INSERT INTO kin_messages (org_id, chat_id, message_id, seq, author_kind, author_person_id,
         author_member_id, author_role, kind, body, mentions_json, status, created_at)
         VALUES (${from}, 'one', 'deleted', 103, 'human', ${coOwner}, 'one', 'owner', 'text', ${CANARY}, '[]', 'deleted', ${at})`;
+      yield* sql`INSERT INTO kin_chats (chat_id, org_id, kind, direct_key, last_seq, created_at)
+          VALUES ('untitled', ${from}, 'direct', 'pair', 0, ${at}), ('archived', ${from}, 'direct', 'old', 0, ${at})`;
+      yield* sql`UPDATE kin_chats SET title=${CANARY}, archived_at=${at} WHERE chat_id='archived'`;
+      yield* sql`INSERT INTO kin_chat_members (member_id, org_id, chat_id, principal_kind, person_id, role, joined_at, joined_seq)
+          VALUES ('me', ${from}, 'untitled', 'person', ${coOwner}, 'owner', ${at}, 1),
+            ('peer', ${from}, 'untitled', 'person', ${owner}, 'member', ${at}, 1),
+            ('old', ${from}, 'archived', 'person', ${coOwner}, 'owner', ${at}, 1)`;
       const file = {
         type: "image",
         id: ATTACHMENT,
@@ -450,7 +490,7 @@ describe("Download everything", () => {
         Buffer.concat(yield* Stream.runCollect(yield* exportZip(from, coOwner))),
       );
       const lines = zip.get("chats.jsonl")!.toString().trimEnd().split("\n");
-      assert.strictEqual(lines.length, 102);
+      assert.strictEqual(lines.length, 103);
       assert.deepInclude(JSON.parse(lines[0]!).chat, {
         chatId: "one",
         kind: "direct",
@@ -460,10 +500,16 @@ describe("Download everything", () => {
       const transcript = zip.get("chats.txt")!.toString();
       assert.include(transcript, "Our discussion");
       assert.include(transcript, `[${at}] Meera: one line 2`);
-      assert.include(transcript, "plan.png");
+      assert.include(transcript, `plan.png (chats/${ATTACHMENT}.png)`);
+      assert.include(transcript, "# Owner (untitled)");
+      assert.include(zip.get("README.txt")!.toString(), "Archived chats are not included.");
+      assert.deepStrictEqual(
+        [...transcript.matchAll(/one line (\d+)/g)].map((m) => Number(m[1])),
+        Array.from({ length: 101 }, (_, i) => i + 2),
+      );
       assert.include(transcript, "one line 102");
       assert.isFalse(zip.has(`chats/${GONE}.png`));
-      const messages = lines.slice(1).map((row) => JSON.parse(row).message);
+      const messages = lines.slice(1, -1).map((row) => JSON.parse(row).message);
       assert.deepStrictEqual(
         messages.map((row) => row.seq).sort((a, b) => a - b),
         Array.from({ length: 101 }, (_, i) => i + 2),

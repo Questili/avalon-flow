@@ -1104,10 +1104,10 @@ The owner or a co-owner can save a ZIP from **Settings → Company details → D
 On the phone, the same row downloads the ZIP and opens the share sheet.
 
 The ZIP includes clients, contacts, projects, lists, entries, payments, comments, contact
-history, current docs and their files. It includes teammates, roles and access. The ZIP includes
-chats you can read and their attachments. Agent memory includes only titles and previews. The
-ZIP includes files and folders you can open, except those in the Bin. Import restores clients,
-contacts, projects and entries. Keep the other files for reference.
+history, current docs and their files. It includes teammates, roles and access. You also
+get the chats, attachments, files and folders you can open, except items in the Bin.
+Company memory includes only titles and previews. Import restores clients, contacts,
+projects and entries. Keep the other files for reference.
 
 It is not a full backup. Credentials, sessions and bank details stay out. See README.txt for
 details.
