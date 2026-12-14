@@ -136,7 +136,8 @@ export const SpaceShapeInput = Schema.Struct({
     description: "Explicit button-only request.",
   }),
   field: KinSpaceShapeInput.fields.field.annotate({
-    description: "team:true. Add separately; use addedField.name and rev for columns.",
+    description:
+      "team:true. kind:date for YYYY-MM-DD. Add separately; use addedField.name and rev for columns.",
   }),
   rev: Schema.optional(NonNegativeInt),
   ops: Schema.optional(Schema.Array(KinSpaceOpInput)),
