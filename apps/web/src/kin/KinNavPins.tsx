@@ -1,5 +1,6 @@
 import { kinFailureText } from "@t3tools/client-runtime/kin/kinAnswers";
 import {
+  KIN_BAR_COPY,
   kinBarLayout,
   kinBarMiddleTabs,
   kinBarPersonalMutation,
@@ -8,16 +9,27 @@ import {
 } from "@t3tools/client-runtime/kin/kinBar";
 import type { KinDestination, KinNavigationSpace } from "@t3tools/client-runtime/kin/kinNavigation";
 import { kinListSections } from "@t3tools/client-runtime/kin/kinShell";
-import type { KinShell, KinSpaceBar } from "@t3tools/contracts";
+import type { KinShell, KinSpaceBar, KinSpaceSetBarInput } from "@t3tools/contracts";
 import { useGT, useMessages } from "gt-react";
-import { EllipsisIcon, PinIcon, PinOffIcon } from "lucide-react";
+import {
+  ArrowDownIcon,
+  ArrowUpIcon,
+  EllipsisIcon,
+  PinIcon,
+  PinOffIcon,
+  RotateCcwIcon,
+  UsersIcon,
+} from "lucide-react";
 import { useState } from "react";
 
 import { Button } from "../components/ui/button";
 import {
   Menu,
+  MenuGroup,
+  MenuGroupLabel,
   MenuItem,
   MenuPopup,
+  MenuSeparator,
   MenuSub,
   MenuSubPopup,
   MenuSubTrigger,
@@ -26,6 +38,7 @@ import {
 import { toastManager } from "../components/ui/toast";
 import { useKinSetBar } from "./kinNavSpaces";
 import { kinListsOf, useKinLists } from "./useKinMoney";
+import { useKinOwnerLevel } from "./useKinOwnerLevel";
 import type { KinWorkTarget } from "./useKinWork";
 
 /**
@@ -49,36 +62,66 @@ export function useKinNavPins(
   const layout = kinBarLayout({ ...input, lists: kinListsOf(lists) });
   const pinned = kinBarMiddleTabs(layout.tabs);
   const { allowed, save } = useKinSetBar(target);
+  const owner = useKinOwnerLevel(target.environmentId);
   const [busy, setBusy] = useState(false);
+  const { bar } = input;
   // A pinned list counts toward the three, so editing waits until the lists are read.
-  const known = input.bar !== undefined && (!sections || lists.state._tag === "ready");
-  const apply = async (action: KinBarPersonalAction) => {
-    const change = kinBarPersonalMutation({ bar: input.bar ?? null, current: pinned, action });
-    if (busy || change.kind !== "save") return;
+  const known = bar !== undefined && (!sections || lists.state._tag === "ready");
+  const send = async (change: Omit<KinSpaceSetBarInput, "orgId">) => {
+    if (busy) return false;
     setBusy(true);
-    const refused = await save({ scope: change.scope, rev: change.rev, tabs: change.tabs });
+    const refused = await save(change);
     setBusy(false);
-    if (refused === null) return;
+    if (refused === null) return true;
     const what = gt`Couldn’t change your pinned Spaces.`;
     toastManager.add({ type: "error", title: kinFailureText(refused.cause, what, {}, m) });
+    return false;
   };
+  const apply = (action: KinBarPersonalAction) => {
+    const change = kinBarPersonalMutation({ bar: bar ?? null, current: pinned, action });
+    if (change.kind === "save") void send(change);
+  };
+  // The team's order holds only what everyone may be shown; a Space only this owner sees stays theirs.
+  const shared = pinned.filter((tab) => layout.choices.some((one) => one.id === tab && one.team));
+  const team = async (tabs: ReadonlyArray<KinBarTab> | null) => {
+    if (bar === undefined || !(await send({ scope: "team", rev: bar.team.rev, tabs }))) return;
+    const title =
+      tabs !== null && tabs.length < pinned.length
+        ? gt`Team default saved without the Spaces only you can see.`
+        : gt`Team default saved.`;
+    toastManager.add({ type: "success", title });
+  };
+  const customized = bar?.personal.tabs != null;
   return {
     pinned,
     choices: layout.choices,
     editable: allowed && known,
     busy,
-    apply: (action: KinBarPersonalAction) => void apply(action),
+    apply,
+    customized,
+    team:
+      owner && bar !== undefined
+        ? {
+            share: customized ? () => void team(shared) : null,
+            restore: bar.team.tabs === null ? null : () => void team(null),
+          }
+        : null,
   };
 }
 
 export type KinNavPins = ReturnType<typeof useKinNavPins>;
 
-/** A Space row's own menu: Pin or Unpin, and with the bar full, which pin it takes the place of. */
+/**
+ * A Space row's own menu: Pin or Unpin, and with the bar full, which pin it takes the place of.
+ * A pinned row moves past the pinned row above or below it.
+ */
 export function KinNavPinMenu(props: {
   readonly name: string;
   readonly tab: KinBarTab;
   readonly pins: KinNavPins;
   readonly titleOf: (tab: KinBarTab) => string;
+  readonly above?: KinBarTab | undefined;
+  readonly below?: KinBarTab | undefined;
 }) {
   const gt = useGT();
   const { tab, pins } = props;
@@ -102,6 +145,24 @@ export function KinNavPinMenu(props: {
         </MenuTrigger>
       </span>
       <MenuPopup align="end">
+        {pinned ? (
+          <>
+            <MenuItem
+              disabled={disabled || props.above === undefined}
+              onClick={() => props.above && pins.apply({ kind: "swap", tab, with: props.above })}
+            >
+              <ArrowUpIcon />
+              {gt`Move up`}
+            </MenuItem>
+            <MenuItem
+              disabled={disabled || props.below === undefined}
+              onClick={() => props.below && pins.apply({ kind: "swap", tab, with: props.below })}
+            >
+              <ArrowDownIcon />
+              {gt`Move down`}
+            </MenuItem>
+          </>
+        ) : null}
         {pinned ? (
           <MenuItem disabled={disabled} onClick={() => pins.apply({ kind: "toggle", tab })}>
             <PinOffIcon />
@@ -130,6 +191,54 @@ export function KinNavPinMenu(props: {
             <PinIcon />
             {gt({ context: "verb, puts a Space on the sidebar and the phone's bar" })`Pin`}
           </MenuItem>
+        )}
+      </MenuPopup>
+    </Menu>
+  );
+}
+
+/** The bar as a whole, beside the Spaces heading: back to the team's order, and the owner's say in it. */
+export function KinNavBarMenu(props: { readonly pins: KinNavPins }) {
+  const gt = useGT();
+  const m = useMessages();
+  const { pins } = props;
+  const { team } = pins;
+  const share = team?.share ?? null;
+  const restore = team?.restore ?? null;
+  if (!pins.customized && share === null && restore === null) return null;
+  const disabled = pins.busy || !pins.editable;
+  const label = gt`Arrange your Spaces`;
+  return (
+    <Menu>
+      <MenuTrigger render={<Button variant="ghost-muted" size="icon-xs" aria-label={label} />}>
+        <EllipsisIcon />
+      </MenuTrigger>
+      <MenuPopup align="end">
+        {pins.customized ? (
+          <MenuItem disabled={disabled} onClick={() => pins.apply({ kind: "reset" })}>
+            <RotateCcwIcon />
+            {m(KIN_BAR_COPY.followTeam)}
+          </MenuItem>
+        ) : null}
+        {share === null && restore === null ? null : (
+          <>
+            {pins.customized ? <MenuSeparator /> : null}
+            <MenuGroup>
+              <MenuGroupLabel>{gt`Team default`}</MenuGroupLabel>
+              {share === null ? null : (
+                <MenuItem disabled={disabled} onClick={share}>
+                  <UsersIcon />
+                  {gt`Set to my order`}
+                </MenuItem>
+              )}
+              {restore === null ? null : (
+                <MenuItem disabled={disabled} onClick={restore}>
+                  <RotateCcwIcon />
+                  {m(KIN_BAR_COPY.restoreOriginal)}
+                </MenuItem>
+              )}
+            </MenuGroup>
+          </>
         )}
       </MenuPopup>
     </Menu>
