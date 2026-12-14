@@ -37,6 +37,7 @@ import { FORBIDDEN_KEYS, defineOwnValue } from "./values.ts";
 const TEAM_SAFE_VIEWER = viewerOfPeople([]);
 
 const refused = (message: string) => new KinChatError({ reason: "not_allowed", message });
+const unavailableDeal = refused("The deal is no longer available for this task.");
 const invalid = (message: string) => new KinChatError({ reason: "invalid_state", message });
 const missing = (message: string) => new KinChatError({ reason: "not_found", message });
 
@@ -320,11 +321,22 @@ export const eventInputs = Effect.fn("KinPrograms.eventInputs")(function* (
     return yield* missing("That record change is no longer available.");
   }
 
+  if (change.codingAgentKey !== null) return null;
+  if (start.when === "created" && change.kind !== "created") return null;
+  if (start.when === "changed" && change.kind !== "updated") return null;
+
+  const eventRawChanges = collectChangeMap(source, parseChanges(change.fieldsJson));
+  if (source.list === "deals") {
+    // The trigger also queues ordinary edits. Only a person's committed win merits a receipt.
+    const state = eventRawChanges.get("state");
+    if (!change.human || state?.from !== start.from || state?.to !== start.becomes) return null;
+  }
   const row = yield* workflowRecord(
     orgId,
     personId,
     source.list === "deals" ? { wonDealId: change.recordId } : { recordId: change.recordId },
   );
+  if (!row && source.list === "deals") return yield* unavailableDeal;
   if (row === undefined) return yield* missing("That record is no longer available.");
   if (row === null) return yield* refused("That record is not available to this workflow.");
   if (row.registerId !== source.registerId) return null;
@@ -334,26 +346,24 @@ export const eventInputs = Effect.fn("KinPrograms.eventInputs")(function* (
       return yield* refused("Private list entries cannot be read by this workflow.");
   }
 
-  if (change.codingAgentKey !== null) return null;
-  if (start.when === "created" && change.kind !== "created") return null;
-  if (start.when === "changed" && change.kind !== "updated") return null;
-
-  const eventRawChanges = collectChangeMap(source, parseChanges(change.fieldsJson));
   if (source.list === "deals") {
-    const state = eventRawChanges.get("state");
-    if (
-      !change.human ||
-      row.rev !== change.rev ||
-      row.state !== start.becomes ||
-      state?.from !== start.from ||
-      state?.to !== start.becomes ||
-      !row.partyKey
-    )
-      return null;
-    const client = yield* availableClient(orgId, personId, row.partyKey);
-    if (!client || client.recordId !== row.partyId || client.category === "vendor") return null;
+    if (!row.partyKey || row.rev < change.rev) return yield* unavailableDeal;
     const key = workflowClient(process);
-    if (key !== undefined && client.key !== key) return null;
+    if (key !== undefined && row.partyKey !== key) return null;
+    const client = yield* availableClient(orgId, personId, row.partyKey);
+    if (!client || client.recordId !== row.partyId || client.category === "vendor")
+      return yield* unavailableDeal;
+    // A title, note or amount edit does not replace a win. A reopen does, even after a re-win.
+    if (row.rev !== change.rev || row.state !== start.becomes) {
+      const [later] = yield* sql<{ field: string }>`SELECT json_extract(f.value, '$.field') AS field
+        FROM kin_record_changes c, json_each(c.fields_json) f
+        WHERE c.org_id=${orgId} AND c.record_id=${row.recordId} AND c.seq>${seq}
+          AND json_extract(f.value, '$.field') IN ('state','party')
+        ORDER BY c.seq LIMIT 1`;
+      if (later?.field === "state")
+        return yield* refused("The deal was reopened before the task was made.");
+      if (later || row.state !== start.becomes) return yield* unavailableDeal;
+    }
     // Only the optional client condition needs a value. Never project the deal into a step.
     const inputs: Values = key === undefined ? {} : { client: key };
     return inputs;

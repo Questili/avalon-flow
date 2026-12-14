@@ -2,6 +2,7 @@ import {
   KIN_SPACE_PROCESS_COPY as copy,
   kinSpaceProcessButtons,
   kinSpaceProcessKey,
+  kinSpaceProcessMessage,
   kinSpaceProcessRequests,
   kinSpaceProcessStatus,
   runKinSpaceProcessAction,
@@ -138,7 +139,7 @@ function ProcessRow(props: {
           <Text textRole="footnote" className="text-foreground-muted">
             {m(copy.latest)}:{" "}
           </Text>
-          {process.latest}
+          {kinSpaceProcessMessage(process.latest, m)}
         </Text>
       ) : null}
       {process.figures?.length ? (
@@ -167,7 +168,7 @@ function ProcessRow(props: {
       ) : null}
       {problem ? (
         <Text textRole="footnote" accessibilityRole="alert" className="text-danger-foreground">
-          {problem}
+          {kinSpaceProcessMessage(problem, m)}
         </Text>
       ) : notice ? (
         <Text
