@@ -22,8 +22,7 @@ const STATUS_LABEL =
   /^(?:(?:the|this|your)\s+)?(?:(?:transaction|txn|payment|transfer)\s+)?status\s*:?$/i;
 const STATUS_PREFIX =
   /^(?:(?:the|this|your)\s+)?(?:(?:transaction|txn|payment|transfer)\s+(?:status\s*:\s*)?|status\s*:\s*)(?:(?:has\s+been|was|is)\s+)?/i;
-const UNDONE_WORD =
-  /^(?:failed|declined|cancelled|canceled|unsuccessful|(?<reversal>reversed|refunded))$/i;
+const UNDONE_WORD = /^(?:failed|declined|cancelled|canceled|unsuccessful|reversed|refunded)$/i;
 // Keep “Payment failed?” as a question; entities and abbreviations don't end a sentence.
 const STATUS_BREAK = /(?<!&[a-z0-9#]{1,12});|!|\.(?=\s|$)(?<!\b(?:e\.g|i\.e)\.)|(?<=\?)/i;
 const CURRENCY_LABEL = /\bcurrency(?: code)?\s*:\s*(\S+)/gi;
@@ -61,6 +60,23 @@ const minorOf = (printed: string, currency: string) => {
 };
 
 const escaped = (text: string) => text.replace(/[.*+?^${}()|[\]\\]/g, "\\$&");
+
+const hasUndoneStatus = (text: string) => {
+  // A bare word like “Cancelled” can refer to a mandate or a card. Only bind it to the
+  // movement when the bank put the status label immediately above the value.
+  let afterStatusLabel = false;
+  for (const line of text.split(/\r\n?|\n/)) {
+    const blocks = line.split(STATUS_BREAK);
+    for (const [index, part] of blocks.entries()) {
+      const block = part.trim();
+      const prefix = STATUS_PREFIX.exec(block);
+      if (!prefix && !(index === 0 && afterStatusLabel)) continue;
+      if (UNDONE_WORD.test(prefix ? block.slice(prefix[0].length) : block)) return true;
+    }
+    afterStatusLabel = STATUS_LABEL.test(blocks.at(-1)!.trim());
+  }
+  return false;
+};
 
 const wayOf = (block: string) => {
   const words = block.replace(CARD_NAME, " ");
@@ -160,20 +176,8 @@ export const verifyBankAlert = (
   )
     return null;
 
-  // A bare word like “Cancelled” can refer to a mandate or a card. Only bind it to the
-  // movement when the bank put the status label immediately above the value.
-  let afterStatusLabel = false;
-  for (const line of text.split(/\r\n?|\n/)) {
-    const blocks = line.split(STATUS_BREAK);
-    for (const [index, part] of blocks.entries()) {
-      const block = part.trim();
-      const prefix = STATUS_PREFIX.exec(block);
-      if (!prefix && !(index === 0 && afterStatusLabel)) continue;
-      const status = UNDONE_WORD.exec(prefix ? block.slice(prefix[0].length) : block);
-      if (status && (direction === "debit" || !status.groups?.reversal)) return null;
-    }
-    afterStatusLabel = STATUS_LABEL.test(blocks.at(-1)!.trim());
-  }
+  // A failed payment can be followed by a real credit back to the account.
+  if (direction === "debit" && hasUndoneStatus(text)) return null;
 
   const figures = [...figuresIn(text)];
   const currencyLabels = [...text.matchAll(CURRENCY_LABEL)].map((m) => m[1]!);

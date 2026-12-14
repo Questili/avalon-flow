@@ -705,14 +705,12 @@ describe("a bank status in a separate sentence or row", () => {
     "\nTransaction status: REVERSED",
   ];
   it.effect.each([
-    ...[...failures, ...reversals].map(
-      (status) => ["debit", `${movement("debit")} ${status}`] as const,
-    ),
-    ...failures.map((status) => ["credit", `${movement("credit")} ${status}`] as const),
-    ["debit", `${table}\nStatus: Failed`] as const,
-  ])("refuses a movement undone by its status: %s %s", ([direction, text]) =>
+    ...[...failures, ...reversals].map((status) => `${movement("debit")} ${status}`),
+    ...failures.map((status) => `${status}\n${movement("debit")}`),
+    `${table}\nStatus: Failed`,
+  ])("refuses a debit undone by its status: %s", (text) =>
     Effect.gen(function* () {
-      assert.deepStrictEqual(yield* check(direction, text), {
+      assert.deepStrictEqual(yield* check("debit", text), {
         _tag: "rejected",
         reason: "unparsed",
       });
@@ -720,6 +718,29 @@ describe("a bank status in a separate sentence or row", () => {
   );
 
   it.effect.each([
+    "Transaction failed.",
+    "Payment declined.",
+    "Transaction cancelled.",
+    "Transfer unsuccessful.",
+  ])("keeps the amount credited back after %s", (status) =>
+    Effect.gen(function* () {
+      const result = yield* check(
+        "credit",
+        `${status} INR 1,250.00 has been credited back to account **9671 on 24-11-2026. UTR No: INVENTED5.`,
+      );
+      assert.strictEqual(result._tag, "alert");
+      if (result._tag === "alert")
+        assert.include(result.alert, {
+          direction: "credit",
+          account: "9671",
+          amountMinor: 125000,
+          reference: "INVENTED5",
+        });
+    }),
+  );
+
+  it.effect.each([
+    ...failures.map((status) => ["credit", `${movement("credit")} ${status}`] as const),
     ...reversals.map((status) => ["credit", `${status}\n${movement("credit")}`] as const),
     ...[
       "It will be reversed within 5 days.",
@@ -810,6 +831,12 @@ describe("bank status context", () => {
     ],
     ["no carry across a blank line", debit, "Status:\n\nFailed"],
     ["second block is not the field value", debit, "Status:\nSuccessful; Failed; Pending"],
+    [
+      "cancellation help heading",
+      credit,
+      "Help Topics\nPayment cancelled\nCancelled mandates stop future auto-debits.",
+    ],
+    ["label without colon", credit, "Status\nDeclined."],
     ["reversal credit", credit, "Payment status:\r\nRefunded"],
   ] as const)("keeps money that moved: %s", ([, movement, suffix]) =>
     Effect.gen(function* () {
@@ -836,13 +863,8 @@ describe("bank status context", () => {
       debit,
       "Help Topics\nTransaction reversed\nReversals settle within 3-5 working days.",
     ],
-    [
-      "cancellation help heading",
-      credit,
-      "Help Topics\nPayment cancelled\nCancelled mandates stop future auto-debits.",
-    ],
     ["status on next line", debit, "Status:\nFailed"],
-    ["label without colon", credit, "Status\nDeclined."],
+    ["label without colon", debit, "Status\nDeclined."],
     ["transaction status on next line", debit, "Transaction Status:\r\nReversed"],
     ["payment status on next line", debit, "Payment status:\nRefunded. Call us."],
     ["status label after a sentence", debit, "See details. Status:\nCancelled"],
