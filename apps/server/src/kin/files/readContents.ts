@@ -12,6 +12,7 @@ import type { Stored } from "./stored.ts";
 
 const TEXT_CHARS = 16_000;
 const TEXT_BYTES = 1024 * 1024;
+const OFFICE_BYTES = 16 * 1024 * 1024;
 const PDF_BYTES = 25 * 1024 * 1024;
 const mimeTypes = new Set([
   "text/plain",
@@ -21,10 +22,13 @@ const mimeTypes = new Set([
   "application/json",
 ]);
 
+const isOffice = (kind: OfficePreviewKind | null) =>
+  kind === "docx" || kind === "xlsx" || kind === "pptx";
+
 const invalid = (message: string) => new KinChatError({ reason: "invalid_state", message });
 
 /** Stored bytes, read only inside their own store; a legacy copy may share its bytes as a hard link. */
-const load = Effect.fn("KinFiles.loadContents")(function* (file: CopyRef) {
+export const load = Effect.fn("KinFiles.loadContents")(function* (file: CopyRef) {
   const read =
     "data" in file
       ? { _tag: "ok" as const, bytes: file.data }
@@ -93,6 +97,12 @@ export const makeDocumentReader = Effect.gen(function* () {
       yield* fs.writeFile(name, bytes);
       const extracted = yield* documents.ensure(name);
       const text = extracted === undefined ? "" : yield* fs.readFileString(extracted);
+      // documentTextWorker emits just this marker if an archive limit stops it before any text.
+      if (
+        isOffice(kind) &&
+        text === "\n\n[Extracted text truncated at document extraction limits.]"
+      )
+        return yield* invalid("That Office file is too large to unpack here.");
       if (!text.trim()) return yield* invalid("Avalon Flow couldn't read text in that document.");
       return text;
     },
@@ -112,7 +122,10 @@ export const readContents = Effect.fn("KinFiles.readContents")(function* (
     name: file.name,
     ...(file.mimeType === null ? {} : { mimeType: file.mimeType }),
   });
-  if (kind !== null && file.bytes > TEXT_BYTES)
+  if (isOffice(kind)) {
+    if (file.bytes > OFFICE_BYTES)
+      return yield* invalid("Choose an Office file of 16 MiB or less.");
+  } else if (kind !== null && file.bytes > TEXT_BYTES)
     return yield* invalid("That file is too large to read here.");
   // A renamed text file can have an Office extension but still hold plain UTF-8.
   const body =

@@ -323,6 +323,29 @@ describe("KinNav's Spaces", () => {
     personal: { rev: 2, tabs: ["tasks", "money"] },
   };
 
+  it("does not rebuild missing primary Spaces from a stale places answer", async () => {
+    setup(true, {
+      seesClients: false,
+      spaces: [DEFAULT_SPACES[0]!],
+      bar: {
+        team: { rev: 1, tabs: ["money", "tasks", "clients"] },
+        personal: { rev: 0, tabs: null },
+      },
+    });
+    await page.viewport(1280, 800);
+    await using screen = await draw("space/tasks");
+    await expect.element(spaces()).toBeVisible();
+    expect(pinnedNames()).toEqual(["Tasks"]);
+    expect(spaces().element().textContent).not.toMatch(/Money|Clients/);
+    const directory = fixture.directory as Atom.Writable<{
+      spaces: readonly Listed[];
+      bar: KinSpaceBar;
+    }>;
+    appAtomRegistry.set(directory, { ...appAtomRegistry.get(directory), spaces: DEFAULT_SPACES });
+    await expect.element(screen.getByRole("link", { name: "Money" })).toBeVisible();
+    expect(pinnedNames()).toEqual(["Money", "Tasks", "Clients"]);
+  });
+
   it("lists the pinned Spaces, every other one under More spaces, then the utilities", async () => {
     setup(true, {
       spaces: SPACES,

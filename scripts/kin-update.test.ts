@@ -105,6 +105,85 @@ function onFakeHost(program: string) {
 const deploy = `(set -euo pipefail; deploy "$(printf 'b%.0s' {1..40})" "$NEW" "$OLD" 24.13.1); echo "status $?"`;
 
 describe("kin update.sh", () => {
+  it("signals a sandbox upgrade only after the switch succeeds", () => {
+    for (const [version, answers, status, current] of [
+      [5, 1, 0, "new"],
+      [6, 1, 42, "new"],
+      [6, 0, 1, "old"],
+    ] as const) {
+      const { out, said } = onFakeHost(`
+NEW="$(build new 149)"
+echo FENCE_VERSION=5 >"$OLD/ops/kin/host/fence-version"
+echo FENCE_VERSION=${version} >"$NEW/ops/kin/host/fence-version"
+SERVER_ANSWERS=${answers}
+${deploy}
+basename "$(readlink "$CURRENT")"`);
+      expect(out, said).toEqual([`status ${status}`, current]);
+      expect(said.includes("/root/kin-ops/ops/kin/host/setup.sh")).toBe(status === 42);
+    }
+  });
+
+  it("reports every host check without exposing service, provider or backup output", () => {
+    const sha = "a".repeat(40);
+    const { out, said } = onFakeHost(`
+source "$(dirname "$SCRIPT")/health.sh" || exit 1
+id() { if [ "$1" = -un ]; then echo kin; else command id "$@"; fi; }
+PROC_DIR="$HOME/proc"
+FENCE_MARKER="$HOME/version"
+mkdir -p "$PROC_DIR/123"
+printf 'SECRET=not-for-output\\0KIN_BUILD_COMMIT=${sha}\\0' >"$PROC_DIR/123/environ"
+echo 'SECRET=not-for-output' >"$SERVICE_ENV"
+ln -sfn "$(build ${sha} 148)" "$CURRENT"
+echo FENCE_VERSION=5 >"$CURRENT/ops/kin/host/fence-version"
+printf 'FENCE_VERSION=5\\nFENCE_MCP_PORT=3773\\n' >"$FENCE_MARKER"
+available=2147483648
+disk_of() { echo "/ $available"; }
+date() { case "$1" in +%s%3N) echo 1800000000000 ;; +%s) echo 1800000000 ;; esac; }
+echo '{"ok":true,"lastGoodAt":1799996400000,"error":"not-for-output"}' >"$BACKUP_STATUS"
+signed=0
+timeout() {
+  echo not-for-output >&2
+  if [ "$2" = codex ]; then echo not-for-output; return "$signed"; fi
+  echo '{"loggedIn":false,"name":"not-for-output"}'
+}
+(health_main --json); echo "status $?"
+signed=1
+(health_main --json); echo "status $?"
+SERVER_STATE=failed; SERVER_ANSWERS=0; available=1
+echo '{"ok":false,"lastGoodAt":1799800000000,"error":"not-for-output"}' >"$BACKUP_STATUS"
+echo FENCE_VERSION=4 >"$FENCE_MARKER"
+sqlite3 "$DB" 'DELETE FROM kin_sql_migrations;'
+printf 'KIN_BUILD_COMMIT=${"b".repeat(40)}\\0' >"$PROC_DIR/123/environ"
+(health_main --json); echo "status $?"
+(health_main); echo "status $?"`);
+    expect(said + out.join(" ")).not.toContain("not-for-output");
+    expect(out[1], said).toBe("status 0");
+    expect(out[0]).toContain(sha);
+    expect(out[3]).toBe("status 1");
+    expect(out[5]).toBe("status 1");
+    const checks = [
+      "service",
+      "port",
+      "commit",
+      "migrations",
+      "sandbox",
+      "backup",
+      "disk",
+      "account",
+    ];
+    const healthy = JSON.parse(out[0]!);
+    const signedOut = JSON.parse(out[2]!);
+    const failed = JSON.parse(out[4]!);
+    for (const name of checks) {
+      expect(healthy[name].ok).toBe(true);
+      expect(signedOut[name].ok).toBe(name !== "account");
+      const failure = failed[name];
+      expect(failure.ok).toBe(false);
+      expect(out).toContain(`FAIL ${name}: ${failure.detail}`);
+    }
+    expect(out.at(-1)).toBe("status 1");
+  });
+
   it("backs up before migrating, switches to a healthy build, and prunes old builds and backups", () => {
     const { out, said } = onFakeHost(`
 NEW="$(build new 149)"

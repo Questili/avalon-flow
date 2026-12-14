@@ -7,19 +7,17 @@ import {
 import * as Context from "effect/Context";
 import * as Effect from "effect/Effect";
 import * as Option from "effect/Option";
-import * as Stream from "effect/Stream";
 import { HttpRouter, HttpServerRequest, HttpServerResponse } from "effect/http";
 
 import * as EnvironmentAuth from "../../auth/EnvironmentAuth.ts";
 import type { AuthenticatedSession } from "../../auth/EnvironmentAuth.ts";
 import { downloadContentDisposition } from "../../http.ts";
 import { requestUrl } from "../../requestUrl.ts";
-import { type ContainedHandle, openContainedFile } from "../containedFile.ts";
 import type { PersonIdentity } from "../chat/KinIdentity.ts";
 import { KinIdentity } from "../chat/KinIdentity.ts";
 import { KinServer } from "../KinServer.ts";
 import { KinFiles } from "./KinFiles.ts";
-import type { Stored } from "./stored.ts";
+import { openStored, type Stored } from "./stored.ts";
 
 const missing = () =>
   HttpServerResponse.empty({ status: 404, headers: { "cache-control": "no-store" } });
@@ -46,39 +44,13 @@ export const downloadFile = Effect.fn("KinFiles.http.download")(function* (
 ) {
   if ("data" in file)
     return HttpServerResponse.uint8Array(file.data, { headers: fileHeaders(file.name) });
-  // The request's scope owns the descriptor: Node writes a streamed body before that scope
-  // closes, and a HEAD, a client gone or an interrupted open still closes it.
-  const opened = yield* Effect.acquireRelease(
-    Effect.promise(() =>
-      openContainedFile(file.path, {
-        allowedRoots: [{ kind: "server", path: file.root }],
-        maxBytes: file.bytes,
-        singleLink: false,
-      }),
-    ),
-    (one) =>
-      one._tag === "ok" ? Effect.promise(() => one.handle.close().catch(() => {})) : Effect.void,
-  );
-  if (opened._tag !== "ok" || opened.info.size !== BigInt(file.bytes)) return missing();
-  return HttpServerResponse.stream(bytesOf(opened.handle, file.bytes), {
+  const stream = yield* openStored(file);
+  if (stream === undefined) return missing();
+  return HttpServerResponse.stream(stream, {
     headers: fileHeaders(file.name),
     contentLength: file.bytes,
   });
 });
-
-const CHUNK_BYTES = 64 * 1024;
-/** The opened descriptor's bytes in order, read by position, never past what Files recorded. */
-const bytesOf = (handle: ContainedHandle, size: number) =>
-  Stream.unfold(0, (at) =>
-    at >= size
-      ? Effect.undefined
-      : Effect.promise(async () => {
-          const chunk = new Uint8Array(Math.min(CHUNK_BYTES, size - at));
-          const { bytesRead } = await handle.read(chunk, 0, chunk.byteLength, at);
-          if (bytesRead === 0) throw new Error("The file ended before the bytes Files recorded.");
-          return [chunk.subarray(0, bytesRead), at + bytesRead] as const;
-        }),
-  );
 
 /**
  * The file for the person making this request, checked as they stand now. The request carries

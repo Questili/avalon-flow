@@ -103,6 +103,23 @@ const ROW = `f.file_id AS "fileId", f.serial, f.kind, f.parent_id AS "parentId",
     WHERE pv.org_id = f.org_id AND pv.record_id = f.record_id AND pv.version = f.doc_version
       AND json_valid(pv.file_json) AND json_extract(pv.file_json, '$.source.kind') = 'mail') AS "privateTo"`;
 
+/** Only after the export's owner check: private mail still belongs to its reader. */
+export const ownerExportTotals = Effect.fn("KinFiles.ownerExportTotals")(function* (
+  orgId: KinOrgId,
+  personId: KinPersonId,
+) {
+  const sql = yield* SqlClient.SqlClient;
+  const [row] = yield* sql<{ entries: number; bytes: number }>`
+    SELECT count(*) AS entries, total(bytes) AS bytes FROM (
+      SELECT ${sql.literal(ROW)} FROM kin_files f
+      WHERE f.org_id = ${orgId} AND f.parent_id IS NOT NULL AND f.trashed_at IS NULL
+        AND NOT EXISTS (SELECT 1 FROM json_each(f.chain_json) path
+          JOIN kin_files parent ON parent.org_id = f.org_id AND parent.file_id = path.value
+          WHERE parent.trashed_at IS NOT NULL)
+    ) WHERE "privateTo" IS NULL OR "privateTo" = ${personId}`;
+  return row!;
+});
+
 export type Person = {
   readonly personId: KinPersonId;
   readonly owner: boolean;

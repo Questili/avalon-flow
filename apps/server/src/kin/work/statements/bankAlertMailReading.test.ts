@@ -665,3 +665,204 @@ ${UPI_DEBIT}`),
       }),
   );
 });
+
+describe("bank status context", () => {
+  const debit = "INR 1,250.00 debited from account **4821 on 18-11-2026. Reference REF887766.";
+  const credit = "INR 1,250.00 credited to account **4821 on 18-11-2026. Reference REF887766.";
+  const fee = "Cancellation fee of " + debit;
+  const check = (text: string, direction: "credit" | "debit" = "debit") =>
+    read(mail(text, { subject: "Transaction Alert" }), {
+      ...transaction,
+      direction,
+      currency: "INR",
+      date_printed: "18-11-2026",
+      reference: "REF887766",
+      counterparty: null,
+      balance: null,
+    });
+
+  it.effect.each([
+    ["status legend", debit, "Possible statuses: Successful; Failed; Pending."],
+    ["dispute list", debit, "Disputes cover declined; cancelled; or reversed charges only."],
+    ["credit legend", credit, "Possible statuses: Credited; Declined; On hold."],
+    ["example of a status", debit, "Report status issues, e.g. failed. Visit our help centre."],
+    [
+      "definition of a reversal",
+      debit,
+      "Wait 5 days for undone items, i.e. reversed. Do not retry.",
+    ],
+    ["quick links", debit, "Quick Links:\nSupport\nFailed\nDisputes\nUnsubscribe"],
+    ["help topics", credit, "Help Topics:\nDeclined\nDisputes\nContact Us"],
+    [
+      "status guide",
+      debit,
+      "Status Guide:\nCompleted\nMoney left your account.\nFailed\nNo money left your account.",
+    ],
+    [
+      "refund advice",
+      debit,
+      "Help Topics\nRefunded\nMerchant refunds reflect in 5-7 business days.",
+    ],
+    ["lost card", debit, "Card lost or stolen? Cancelled! Call 1800-555-0199 to order a new one."],
+    ["cancellation fee", fee, "Order Status\nCancelled"],
+    ["cancelled order credit", credit, "Order Status:\nCancelled"],
+    ["waiver", debit, "Waiver Request:\nDeclined"],
+    ["dispute", debit, "Dispute Status:\nDeclined"],
+    ["chargeback", debit, "Chargeback:\nDeclined"],
+    ["previous attempt", debit, "Previous Attempt:\nFailed\nCurrent Status:\nSuccessful"],
+    ["prior refund", debit, "Prior Refund Status:\nRefunded"],
+    [
+      "related attempt",
+      debit,
+      "Related attempt REF111222:\nDeclined\nCurrent transaction REF887766:\nSuccessful",
+    ],
+    ["mandate", debit, "Mandate status:\nCancelled"],
+    ["standing instruction", debit, "Standing Instruction Status:\nCancelled"],
+    ["autopay mandate", debit, "AutoPay Mandate:\nCancelled"],
+    ["overdraft protection", debit, "Overdraft protection:\nDeclined"],
+    ["negated HTML failure", debit, "Your payment has not&nbsp;failed."],
+    [
+      "conditional HTML payment failure",
+      debit,
+      "Do not retry if your&nbsp;payment failed. Call support.",
+    ],
+    ["HTML mandate", debit, "Note: your old mandate was&nbsp;cancelled."],
+    [
+      "example of a failed payment",
+      debit,
+      "Report issues, e.g. payment failed. Visit our help centre.",
+    ],
+    ["second block is not the field value", debit, "Status:\nSuccessful; Failed; Pending"],
+    [
+      "cancellation help heading",
+      credit,
+      "Help Topics\nPayment cancelled\nCancelled mandates stop future auto-debits.",
+    ],
+    ["label without colon", credit, "Status\nDeclined."],
+    ["reversal credit", credit, "Payment status:\r\nRefunded"],
+    [
+      "payment failure FAQ",
+      debit,
+      "Frequently Asked Questions\nPayment failed\nIf money was deducted for a failed attempt, it returns in 5 business days.",
+    ],
+    [
+      "reversal help heading",
+      debit,
+      "Help Topics\nTransaction reversed\nReversals settle within 3-5 working days.",
+    ],
+    ["autopay", debit, "AutoPay Status: Cancelled"],
+    ["delivery", debit, "Delivery Status: Delivered"],
+    ["other labels", debit, "AutoPay Status:\nCancelled\nDelivery Status:\nDelivered"],
+    ["numbered list", debit, "Common queries:\n1. Payment failed.\n2. Card blocked."],
+    ["abbreviation", debit, "Report issues, eg. payment failed. Call support."],
+    ["legend", debit, "Transaction Status:\nFailed; Pending; Completed"],
+    ["vertical legend", debit, "Status:\nFailed\nCancelled\nCompleted"],
+    ["remarks", debit, "Remarks:\nPayment refunded"],
+    [
+      "second section",
+      debit,
+      "Transaction Status: Successful\nOld instruction:\nStatus: Cancelled",
+    ],
+    [
+      "previous failure",
+      debit,
+      "Prior attempt:\nStatus: Failed\nCurrent attempt:\nStatus: Completed",
+    ],
+    ["long entity", debit, "Note:&NonBreakingSpace;payment failed."],
+    ["semicolon", debit, "In case of double debit; your transaction is refunded."],
+    ["exclamation", debit, "Report fraud! Transaction reversed."],
+    ["no trailing colon", debit, "See details. Status\nDeclined"],
+    ["inline prose", debit, "See details. Status: Failed"],
+    ["value continues", debit, "Payment status:\nRefunded. Call us."],
+    ["question", debit, "Status: Failed?"],
+    ["third prefix word", debit, "UPI Card Payment Status: Failed"],
+    ["labelled credit", credit, "Status: Failed"],
+    [
+      "debit table",
+      "Debited: INR 1,250.00\nAccount: **4821\nDate: 18-11-2026\nUTR No: REF887766",
+      "Status: Successful",
+    ],
+  ] as const)("keeps money that moved: %s", ([, movement, suffix]) =>
+    Effect.gen(function* () {
+      const direction = movement === credit ? "credit" : "debit";
+      const result = yield* check(`${movement}\n${suffix}`, direction);
+      assert.strictEqual(result._tag, "alert");
+      if (result._tag === "alert")
+        assert.include(result.alert, { direction, account: "4821", amountMinor: 125000 });
+    }),
+  );
+
+  it.effect.each([
+    "Transaction failed.",
+    "Payment declined.",
+    "Transaction cancelled.",
+    "Transfer unsuccessful.",
+  ])("keeps the amount credited back after %s", (status) =>
+    Effect.gen(function* () {
+      const result = yield* check(
+        `${status} ${credit.replace("credited to", "credited back to")}`,
+        "credit",
+      );
+      assert.strictEqual(result._tag, "alert");
+      if (result._tag === "alert")
+        assert.include(result.alert, {
+          direction: "credit",
+          account: "4821",
+          amountMinor: 125000,
+          reference: "REF887766",
+        });
+    }),
+  );
+
+  it.effect.each([
+    "Your txn was declined.",
+    "This transaction has been cancelled.",
+    "The payment is canceled.",
+    "Transfer unsuccessful.",
+    "Transaction reversed.",
+    "Payment refunded.",
+    "Payment failed.",
+    "Transaction failed. Amount has not been debited from your A/c XX4821.",
+    "It will be reversed within 5 days.",
+    "If this was not done by you, call us.",
+    "Help centre: what happens if a payment failed?",
+    "Payment failed? Contact support.",
+    "Status: Successful",
+    "The amount has been refunded to your card.",
+    "The amount has been refunded.",
+  ])("does not infer a status from a sentence: %s", (sentence) =>
+    Effect.gen(function* () {
+      assert.strictEqual((yield* check(`${debit} ${sentence}`))._tag, "alert");
+      assert.strictEqual((yield* check(`${sentence}\n${debit}`))._tag, "alert");
+      assert.strictEqual((yield* check(`${sentence}\n${credit}`, "credit"))._tag, "alert");
+    }),
+  );
+
+  it.effect.each([
+    "Status: Failed",
+    "Status:\nFailed",
+    "Status:\n\nFailed",
+    "Status\nDeclined.",
+    "Transaction Status:\r\nReversed",
+    "Payment status:\nRefunded",
+    "Card Status:\nCancelled",
+    "See details. Status:\nCancelled",
+    "See details! Transfer status:\n\nUnsuccessful",
+    "Transaction Status Failed",
+    "Status Declined",
+    "Status - Failed",
+    "Status – Canceled",
+    "Status: Failed (Insufficient funds)",
+    "Status: Rejected",
+    "UPI Txn Status: Failed - Code U16",
+    "Status: Failed\nOrder Status: Completed",
+    "Status: Failed\nDelivery Status: Delivered",
+  ])("refuses a debit with a failed status field: %s", (status) =>
+    Effect.gen(function* () {
+      const refused = { _tag: "rejected", reason: "unparsed" } as const;
+      assert.deepStrictEqual(yield* check(`${debit}\n${status}`), refused);
+      assert.deepStrictEqual(yield* check(`${status}\n${debit}`), refused);
+      assert.strictEqual((yield* check(`${credit}\n${status}`, "credit"))._tag, "alert");
+    }),
+  );
+});

@@ -38,7 +38,7 @@ import {
   KIN_LEFT_FIELD,
   KIN_RECORD_CHANGES_CAP,
 } from "@t3tools/contracts";
-import { titleKey } from "./nameMatch.ts";
+import { titleKey, typedName } from "./nameMatch.ts";
 import * as Clock from "effect/Clock";
 import * as DateTime from "effect/DateTime";
 import * as Effect from "effect/Effect";
@@ -287,8 +287,13 @@ const concernNames = (row: RecordRow, after: ReadonlyArray<string> | null) => {
   };
 };
 
-const liveStage = (stages: ReadonlyArray<KinDealStage>, id: string) =>
-  stages.some((stage) => stage.id === id) ? Effect.void : Effect.fail(unknownStage(id, stages));
+const liveStage = (stages: ReadonlyArray<KinDealStage>, id: string) => {
+  if (stages.some((stage) => stage.id === id.trim())) return Effect.succeed(id.trim());
+  const matches = stages.filter((stage) => typedName(stage.name) === typedName(id));
+  return matches.length === 1
+    ? Effect.succeed(matches[0]!.id)
+    : Effect.fail(unknownStage(id, stages));
+};
 
 const expectedAt = Effect.fn("KinDeals.expectedAt")(function* (
   orgId: KinOrgId,
@@ -363,8 +368,7 @@ export const createAs = Effect.fn("KinDeals.create")(function* (
     if (!samePrincipal(owner, me(personId))) return yield* NOT_YOURS_TO_GIVE;
   if (draft.sensitive !== undefined && actor.members.length > 0) return yield* OWNERS_LABEL;
   const { stages } = yield* stagesOf(actor.orgId);
-  const stage = draft.stage ?? stages[0]?.id ?? DEFAULT_STAGES[0]!.id;
-  yield* liveStage(stages, stage);
+  const stage = yield* liveStage(stages, draft.stage ?? stages[0]?.id ?? DEFAULT_STAGES[0]!.id);
   const quote =
     draft.quoteKey === undefined
       ? undefined
@@ -589,13 +593,13 @@ export const moveAs = Effect.fn("KinDeals.move")(function* (
   const update = (patch: Patch) => records.update(actor.orgId, actor.writer, row.key, patch, rev);
   switch (to._tag) {
     case "stage": {
-      yield* liveStage(stages, to.stage);
+      const next = yield* liveStage(stages, to.stage);
       if (row.state !== "open")
         return yield* invalid(
           `${row.key} is ${row.state === "done" ? "won" : "lost"}. Reopen it to move it.`,
         );
-      if (stage === to.stage) return { row, becameClient: false };
-      return { row: yield* update(stageMove(stages, stage, to.stage)), becameClient: false };
+      if (stage === next) return { row, becameClient: false };
+      return { row: yield* update(stageMove(stages, stage, next)), becameClient: false };
     }
     case "won": {
       if (row.state === "done") return { row, becameClient: false };
@@ -653,7 +657,7 @@ export const stepAs = Effect.fn("KinDeals.step")(function* (
 
 // Reads.
 
-const dealState = (state: RecordRow["state"]) =>
+export const dealState = (state: RecordRow["state"]) =>
   state === "done" ? ("won" as const) : state === "dropped" ? ("lost" as const) : ("open" as const);
 
 const NOTHING_CAN: KinDealCan = { edit: false, move: false, give: false, mark: false };

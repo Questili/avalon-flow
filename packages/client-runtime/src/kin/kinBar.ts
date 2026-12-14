@@ -1,6 +1,7 @@
 import type { KinDockTab } from "./kinJoin.ts";
 import {
   kinPlaceSpace,
+  kinSpaceDestinations,
   kinPrimaryLayout,
   kinPrimarySpace,
   type KinDestination,
@@ -111,7 +112,7 @@ export function kinBarLayout(input: {
     collapseClients =
       destinations.includes("clients") &&
       kinPlaceSpace(input.spaces, "clients", seesClients)?.space === "projects";
-    for (const id of destinations) {
+    for (const id of kinSpaceDestinations(destinations, input, seesClients)) {
       if (id === "chats" || id === "files") continue;
       if (id === "clients" && collapseClients) {
         if (kinPlaceInDock(shell, id)) defaults.push("space:projects");
