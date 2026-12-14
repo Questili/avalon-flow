@@ -419,7 +419,7 @@ function ProjectPage(
               onOpen={setOpenResult}
             />
           )}
-          <KinRecordFields target={props} record={view.key} list="projects" />
+          <KinRecordFields work={page.project} target={props} record={view.key} list="projects" />
           <KinAsideNote
             environmentId={environmentId}
             orgId={orgId}

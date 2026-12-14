@@ -8,11 +8,13 @@ import {
   kinSpaceProcessRequests,
   kinSpaceProcessStatus,
   runKinSpaceProcessAction,
+  type KinProcessRecord,
+  type KinWorkProcessRow,
   type KinSpaceProcess,
   type KinSpaceProcessButton,
   type KinSpaceProcessRequests,
 } from "@t3tools/client-runtime/kin/kinSpaceProcesses";
-import type { KinSpaceOpenedRecord, KinSpaceView } from "@t3tools/contracts";
+import type { KinSpaceView } from "@t3tools/contracts";
 import { useMessages } from "gt-react-native";
 import { useState } from "react";
 import { Pressable, View } from "react-native";
@@ -23,6 +25,8 @@ import * as Dialog from "../../components/ui/Dialog";
 import { ListSection } from "../../components/ui/ListSection";
 import { cn } from "../../lib/cn";
 import { uuidv4 } from "../../lib/uuid";
+import { useKinWorkProcesses } from "./state/useKinSpaces";
+import type { KinWorkTarget } from "./state/useKinWork";
 import type { KinSpaceKit } from "./state/kinSpaceKit";
 
 /** One set of request ids for a space's workflows, kept while the space is open. */
@@ -37,7 +41,7 @@ const TONE = {
 /** A space's workflows on its home, when the host sends any to this reader. */
 export function KinSpaceProcesses(props: {
   readonly processes: KinSpaceView["processes"];
-  readonly record?: KinSpaceOpenedRecord;
+  readonly record?: KinProcessRecord;
   readonly send: KinSpaceKit["send"];
   /** This device may press their buttons; without it they're shown, not offered. */
   readonly canAct: boolean;
@@ -80,7 +84,7 @@ export function KinSpaceProcesses(props: {
 function ProcessRow(props: {
   readonly first: boolean;
   readonly process: KinSpaceProcess;
-  readonly record?: KinSpaceOpenedRecord;
+  readonly record?: KinProcessRecord;
   readonly send: KinSpaceKit["send"];
   readonly canAct: boolean;
   readonly requests: KinSpaceProcessRequests;
@@ -251,4 +255,16 @@ function ProcessRow(props: {
       ) : null}
     </View>
   );
+}
+
+export function KinWorkProcesses({
+  target,
+  row,
+}: {
+  readonly target: KinWorkTarget;
+  readonly row: KinWorkProcessRow;
+}) {
+  const controls = useKinWorkProcesses(target, row);
+  const requests = useKinSpaceProcessRequests();
+  return <KinSpaceProcesses {...controls} requests={requests} />;
 }
