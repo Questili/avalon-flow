@@ -57,7 +57,9 @@ const act = Effect.fn("SpaceProcesses.step")(function* (orgId: KinOrgId, job: Jo
   const process = yield* decode(job.body);
   const fields: Values | null =
     job.event_seq === null
-      ? {}
+      ? "list" in process.start
+        ? null
+        : {}
       : yield* eventInputs(
           orgId,
           actor.personId,

@@ -1,6 +1,6 @@
-import { kinSpaceRegisterId } from "@t3tools/contracts";
+import { kinSpaceRegisterId, type KinSpaceRegister } from "@t3tools/contracts";
 
-import { ACTIONS, PROCESS_LIMITS } from "./model.ts";
+import { ACTIONS, PROCESS_LIMITS, clientEquality } from "./model.ts";
 import type { Action, Process, Start, Step, Term, Value } from "./model.ts";
 
 const MAX_BYTES = 32_768;
@@ -206,13 +206,57 @@ function withArray<T>(
   }
 }
 
-function isCustomList(value: string): boolean {
+function isCustomList(value: string): value is KinSpaceRegister {
   const id = kinSpaceRegisterId(value);
   return id !== null && !FORBIDDEN_KEYS.has(id);
 }
 
-function isAllowedSource(value: string): boolean {
-  return value === "work" || value === "projects" || isCustomList(value);
+const DEAL_WON = {
+  when: "changed",
+  list: "deals",
+  field: "state",
+  from: "open",
+  becomes: "done",
+} as const satisfies Start;
+
+export function eventSource(start: Start) {
+  if (!("list" in start)) return null;
+  const { list } = start;
+  if (list === "work" || list === "projects" || isCustomList(list)) return list;
+  return list === DEAL_WON.list &&
+    start.when === DEAL_WON.when &&
+    start.field === DEAL_WON.field &&
+    start.from === DEAL_WON.from &&
+    start.becomes === DEAL_WON.becomes
+    ? list
+    : null;
+}
+
+function checkFollowUp(process: Process) {
+  const { steps, condition } = process;
+  const task = steps.at(-1);
+  const delay = steps.length === 2 ? steps[0] : undefined;
+  if (condition !== undefined && !clientEquality(condition))
+    fail("Choose one verified client key or ask which client to use.");
+  if (
+    steps.length > 2 ||
+    (delay && (!("waitMinutes" in delay) || typeof delay.waitMinutes !== "number")) ||
+    process.routines ||
+    process.figures ||
+    process.transitions ||
+    !task ||
+    !("action" in task) ||
+    task.action !== "createTask" ||
+    task.saveAs ||
+    task.with.notes !== undefined ||
+    typeof task.with.title !== "string" ||
+    task.with.title.length > 200 ||
+    task.with.title.trim() !== task.with.title ||
+    /[\p{Cc}\p{Cf}\p{Zl}\p{Zp}]|:\/\/|\b(?:DL|C)-\d+\b/iu.test(task.with.title)
+  )
+    fail(
+      "A won deal can only create one task with a plain title, optionally after a delay. Leave out deal details.",
+    );
 }
 
 function assertLabelText(input: string, label: string, exact = false): string {
@@ -594,8 +638,8 @@ function parseStart(ctx: Context, input: unknown): Start {
           : ["when", "list", "field", "becomes", "from"],
         "start",
       );
-      if (typeof obj.list !== "string" || !isAllowedSource(obj.list)) {
-        fail("Start list must be work, projects, or a custom list (list:<id>).");
+      if (typeof obj.list !== "string") {
+        fail("Choose a list to start the workflow.");
       }
       chargeChars(ctx, obj.list.length);
       const hasField = Object.hasOwn(obj, "field");
@@ -800,6 +844,11 @@ export function parseProcess(input: unknown): Process {
     };
   });
 
+  if ("list" in process.start) {
+    const list = eventSource(process.start);
+    if (!list) fail("That record change cannot start a workflow.");
+    if (list === "deals") checkFollowUp(process);
+  }
   const byteSize = Buffer.byteLength(JSON.stringify(process), "utf8");
   if (byteSize > MAX_BYTES) {
     fail("Process exceeds the 32 KiB size limit.");

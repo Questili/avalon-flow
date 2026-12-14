@@ -1571,6 +1571,36 @@ it.effect(
       (SELECT COUNT(*) FROM kin_audit) AS audit,
       (SELECT COUNT(*) FROM kin_operations WHERE operation = 'space.workflow.draft') AS drafts`;
       const readSummary = Schema.decodeUnknownEffect(Schema.Struct({ summary: Schema.String }));
+      const won = {
+        name: "Kickoff",
+        start: { when: "changed", list: "deals", field: "state", from: "open", becomes: "done" },
+        steps: [{ action: "createTask", with: { title: "Plan the kickoff call" } }],
+      };
+      const unchanged = yield* activity;
+      const checked = decodeResult(
+        yield* SpaceTools.shape(scope, {
+          space: "tasks",
+          workflow: { preview: won },
+        }),
+      );
+      if (!checked.ok) return assert.fail("Expected a deal follow-up preview");
+      assert.deepStrictEqual(yield* activity, unchanged);
+      const previewText = (yield* readSummary(checked.workflow)).summary;
+      assert.include(previewText, "Plan the kickoff call");
+      assert.match(previewText, /whole team/i);
+      assert.match(previewText, /assigned to you/i);
+      assert.match(previewText, /reopen/i);
+      const draft = decodeResult(
+        yield* SpaceTools.shape(scope, {
+          space: "tasks",
+          workflow: { draft: won },
+        }),
+      );
+      if (!draft.ok) return assert.fail("Expected a deal follow-up draft");
+      assert.strictEqual((yield* readSummary(draft.workflow)).summary, previewText);
+      const [card] = (yield* KinSpaces.view([owner], { orgId, space: "tasks" })).processes ?? [];
+      assert.strictEqual(card?.status, "draft");
+      assert.strictEqual(card?.summary, previewText);
       for (const [name, condition] of [
         ["Check all work", undefined],
         ["Check one client", forRiver],

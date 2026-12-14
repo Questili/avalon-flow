@@ -412,3 +412,40 @@ describe("processGuide", () => {
     expect(parsed.name).toBe("Kick off onboarding");
   });
 });
+
+it("only accepts an open-to-won deal and one fixed team task, optionally after a delay", () => {
+  const start = { when: "changed", list: "deals", field: "state", from: "open", becomes: "done" };
+  const task = { action: "createTask", with: { title: "Plan the kickoff call" } };
+  const won = { start, steps: [task] };
+  expect(parseProcess(baseProcess(won)).steps).toEqual([task]);
+  for (const patch of [
+    { when: "created" },
+    { from: "dropped" },
+    { becomes: "open" },
+    { field: "title" },
+  ])
+    rejects({ ...won, start: { ...start, ...patch } });
+  for (const details of [
+    { title: { field: "title" } },
+    { title: { field: "client" } },
+    { title: { field: "key" } },
+    { title: "Follow up", notes: "Details" },
+    { title: "Read kin://deal/DL-2" },
+    { title: "Plan\nthe call" },
+    { title: { calculation: "join", values: ["Call ", { field: "title" }] } },
+  ])
+    rejects({ start, steps: [{ ...task, with: details }] });
+  for (const steps of [
+    [task, task],
+    [task, { stop: true }],
+    [{ ...task, saveAs: "key" }],
+    [{ forEach: ["a", "b"], as: "x", steps: [task] }],
+    [{ action: "sendMessage", with: { text: "Won" } }],
+  ])
+    rejects({ start, steps });
+  rejects({ ...won, figures: { Last: { field: "key" } } });
+  rejects({
+    ...won,
+    condition: { calculation: "contains", values: [{ field: "client" }, "River"] },
+  });
+});
