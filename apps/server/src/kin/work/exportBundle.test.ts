@@ -1287,10 +1287,26 @@ ${body}`;
       yield* sql`UPDATE kin_records SET owner_kind = 'person', owner_id = ${coOwner},
           fields_json = json_set(fields_json, '$.members', json_array(${`person:${member}`}, 'agent:gone'))
         WHERE org_id = ${from} AND title = 'Website'`;
+      // Who gave the task, who else is on it, how it repeats, and two changes made to it.
+      const [held] = yield* sql<{ fields: string }>`SELECT fields_json AS fields FROM kin_records
+        WHERE org_id = ${from} AND record_id = ${task!.id}`;
+      yield* sql`UPDATE kin_records SET assigned_by_person_id = ${coOwner},
+          repeat_json = ${JSON.stringify({ rule: { every: "month" }, dueDay: 8 })},
+          fields_json = json_set(fields_json, '$.alsoOn', json_array(${`person:${member}`}))
+        WHERE org_id = ${from} AND record_id = ${task!.id}`;
+      const change = (rev: number, field: string, to: string) =>
+        sql`INSERT INTO kin_record_changes (org_id, record_id, rev, at, actor_kind, actor_id, via,
+            kind, fields_json)
+          VALUES (${from}, ${task!.id}, ${rev}, ${NOW}, 'person', ${coOwner}, 'owner', 'updated',
+            ${JSON.stringify([{ field, from: "open", to }])})`;
+      yield* change(90, "state", "done");
+      yield* change(91, "notes", "login ghp_INVENTED" + "X".repeat(28));
       const bytes = yield* download(coOwner);
       // Import doesn't make people's places again, so compare without them.
       yield* sql`UPDATE kin_records SET fields_json = ${project!.fields}
         WHERE org_id = ${from} AND title = 'Website'`;
+      yield* sql`UPDATE kin_records SET fields_json = ${held!.fields}
+        WHERE org_id = ${from} AND record_id = ${task!.id}`;
       const zip = yield* unzip(bytes);
       assert.deepStrictEqual(JSON.parse(zip.get("project-members.jsonl")!.toString()), {
         project: project!.key,
@@ -1300,6 +1316,44 @@ ${body}`;
         members: ["Zoya"],
       });
       assert.include(zip.get("project-members.txt")!.toString(), "Lead: Meera\nOn it: Zoya");
+      const assigned = zip
+        .get("assignments.jsonl")!
+        .toString()
+        .trimEnd()
+        .split("\n")
+        .map((row) => JSON.parse(row))
+        .find((row) => row.entry === task!.key);
+      assert.deepInclude(assigned, {
+        holder: ownerName!.name,
+        givenBy: "Meera",
+        alsoOn: ["Zoya"],
+        repeat: { rule: { every: "month" }, dueDay: 8 },
+      });
+      assert.deepInclude(JSON.parse(zip.get("number-series.jsonl")!.toString()), {
+        list: "invoices",
+        lastNumber: "INV/2026-27/004",
+      });
+      assert.include(
+        zip.get("entry-history.jsonl")!.toString(),
+        JSON.stringify({ field: "state", from: "open", to: "done" }),
+      );
+      assert.include(
+        zip.get("entry-history.txt")!.toString(),
+        `${task!.key} updated by Meera (owner)`,
+      );
+      assert.include(zip.get("entry-history.txt")!.toString(), "state: open → done");
+      assert.strictEqual(
+        zip.get("docs/history/D-1 v1 Brand guide.md")!.toString().split("\n").at(-2),
+        "Old words.",
+      );
+      for (const file of [
+        "assignments.jsonl",
+        "number-series.jsonl",
+        "entry-history.jsonl",
+        "docs/history/",
+      ])
+        assert.include(zip.get("README.txt")!.toString(), file);
+      for (const [, body] of zip) assert.notInclude(body.toString(), "ghp_");
       assert.deepStrictEqual(
         [...zip.keys()],
         [
@@ -1331,7 +1385,14 @@ ${body}`;
           "social-posts.txt",
           "project-members.jsonl",
           "project-members.txt",
+          "assignments.jsonl",
+          "assignments.txt",
+          "number-series.jsonl",
+          "number-series.txt",
+          "entry-history.jsonl",
+          "entry-history.txt",
           "docs/D-1 Brand guide.md",
+          "docs/history/D-1 v1 Brand guide.md",
           `docs/D-1/${ATTACHMENT}.png`,
           `docs/D-1/${UNREADABLE}.png`,
           "MISSING.txt",
@@ -1340,6 +1401,7 @@ ${body}`;
       assert.strictEqual(
         zip.get("MISSING.txt")!.toString(),
         "These files belong in this export but aren't fully in it:\n\n" +
+          "entry-history  an item did not pass the secret check\n" +
           `docs/D-1/${GONE}  not found on this computer\n` +
           `docs/D-1/${UNREADABLE}.png  couldn't be read; the copy here is cut short\n`,
       );
@@ -1454,6 +1516,8 @@ ${body}`;
         "kin_scheduled_memory",
         "kin_social_groups",
         "kin_social_posts",
+        "kin_number_series",
+        "kin_record_changes",
       ]);
 
       // Restore is kin import, into a company that has nothing yet.

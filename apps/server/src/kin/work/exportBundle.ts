@@ -14,6 +14,7 @@ import {
   type KinExportLinkInput,
   type KinOrgId,
   type KinPersonId,
+  type KinRecordKey,
 } from "@t3tools/contracts";
 import * as Clock from "effect/Clock";
 import * as Effect from "effect/Effect";
@@ -63,6 +64,8 @@ import { spacesFor, schedulesFor } from "./exportSpaces.ts";
 import { numbersFor, budgetsFor, linksFor, statementsFor } from "./exportFigures.ts";
 import { agentsFor, companyFor, projectMembersFor } from "./exportCompany.ts";
 import { socialPostsFor } from "./exportSocial.ts";
+import { assignmentsFor, entryHistoryFor, numberSeriesFor } from "./exportHistory.ts";
+import * as OwnerDocs from "./ownerDocs.ts";
 import { zipStream, type ZipEntry } from "./zipStream.ts";
 
 /**
@@ -102,6 +105,8 @@ export const EXPORT_READS = [
   "kin_scheduled_memory",
   "kin_social_groups",
   "kin_social_posts",
+  "kin_number_series",
+  "kin_record_changes",
 ] as const;
 
 /** Rows `kin import` takes as entries; the rest are rows of their own or files here. */
@@ -550,6 +555,49 @@ const make = Effect.fn("KinExport.make")(function* (
     Stream.flatMap((entries) => Stream.fromIterable(entries)),
   );
 
+  /**
+   * Each doc's earlier versions, newest first, as its History shows them to this person and
+   * through the same reads; the current one is in docs/ already. A file version's file isn't.
+   */
+  const docHistory = pages(["docs"], false).pipe(
+    Stream.flatMap((row) =>
+      Stream.paginate(undefined as string | undefined, (cursor) =>
+        OwnerDocs.history([viewer], {
+          orgId,
+          key: row.key as KinRecordKey,
+          limit: 50,
+          ...(cursor === undefined ? {} : { cursor }),
+        }).pipe(
+          Effect.map(
+            ({ versions, nextCursor }) =>
+              [versions, nextCursor === null ? Option.none() : Option.some(nextCursor)] as const,
+          ),
+        ),
+      ).pipe(
+        Stream.drop(1),
+        Stream.filter((version) => version.file === undefined),
+        Stream.mapEffect((version) =>
+          Effect.gen(function* () {
+            const { body } = yield* OwnerDocs.get([viewer], {
+              orgId,
+              key: row.key as KinRecordKey,
+              version: version.version,
+            });
+            const name = `docs/history/${row.key} v${version.version} ${safeName(version.title)}.md`;
+            if (!(yield* safeToWrite(name, body))) return [];
+            return [{ name, data: text(`# ${version.title}\n\n${version.at}\n\n${body}\n`) }];
+          }),
+        ),
+        Stream.flatMap((entries) => Stream.fromIterable(entries)),
+        Stream.catch((error) => {
+          if (!isChatError(error) || error.reason !== "not_found")
+            missing.push(`docs/history/${row.key}  its earlier versions could not be read`);
+          return Stream.empty;
+        }),
+      ),
+    ),
+  );
+
   /** Each entry's comments, oldest first, and the files they hold. */
   const commentRows = Stream.paginate({ key: "", seq: 0 }, (after: { key: string; seq: number }) =>
     sql<{
@@ -994,7 +1042,6 @@ const make = Effect.fn("KinExport.make")(function* (
     "spaces.txt and spaces.jsonl  Layouts for your Spaces and the workflow summaries you can see.",
     "schedules.txt and schedules.jsonl  Schedules and check-ins in the company list, including recent completed items.",
     "numbers.txt and numbers.jsonl  Tracked numbers and recorded values, including corrections.",
-    "The counter that picks the next invoice number is not included; numbers already given are on each document.",
     "budgets.txt and budgets.jsonl  Spending limits and this month’s spending.",
     "links.txt and links.jsonl  Links between entries you can open.",
     "statements.txt and statements.jsonl  Statement review cards and rows you can see. Recorded transactions are in the entries.",
@@ -1002,7 +1049,11 @@ const make = Effect.fn("KinExport.make")(function* (
     "company.txt and company.jsonl  Company details without bank information. The current logo is in company/ if you can open it.",
     "social-posts.txt and social-posts.jsonl  Social posts, drafts and scheduled ones too: what each says, its state, the account and when.",
     "project-members.txt and project-members.jsonl  Who leads each project and who is on it.",
-    "Not included: private chats and memory you cannot open, connections and their keys, the Files Bin, settings, assignments, repeats, doc and entry history, chat pins and promises.",
+    "assignments.txt and assignments.jsonl  Who holds each entry, who gave it and who else is on it, and how repeating tasks repeat.",
+    "number-series.txt and number-series.jsonl  The last number given in each numbering series. kin import also starts each series after the highest number it brings in.",
+    "entry-history.txt and entry-history.jsonl  Every change to every entry, oldest first: who, when and each field's before and after.",
+    "docs/history/  Each doc's earlier versions as its History shows them. Earlier versions of file docs are not included.",
+    "Not included: private chats and memory you cannot open, connections and their keys, the Files Bin, settings, other people's Space layouts, chat pins and promises.",
     "",
     `${EXPORT_RECORDS_FILE}  Clients, contacts, projects, every list and its entries with their payments, in the format \`kin import\` reads.`,
     `                   Restore it as the server owner on the computer running Avalon Flow with: kin import --file ${EXPORT_RECORDS_FILE} --apply`,
@@ -1059,9 +1110,15 @@ const make = Effect.fn("KinExport.make")(function* (
       Stream.concat(section("agents", agentsFor(viewer))),
       Stream.concat(section("company", Stream.make(company))),
       Stream.concat(section("social-posts", socialPostsFor(orgId))),
-      Stream.concat(section("project-members", projectMembersFor(orgId))),
+      Stream.concat(
+        section("project-members", projectMembersFor(orgId)).pipe(
+          Stream.concat(section("assignments", assignmentsFor(orgId))),
+          Stream.concat(section("number-series", numberSeriesFor(orgId))),
+          Stream.concat(section("entry-history", entryHistoryFor(orgId))),
+        ),
+      ),
       Stream.concat(companyLogo),
-      Stream.concat(docEntries),
+      Stream.concat(docEntries.pipe(Stream.concat(docHistory))),
       Stream.concat(companyFiles),
       // Last: the docs and entries above named the files.
       Stream.concat(fileEntries),
