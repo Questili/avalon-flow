@@ -337,8 +337,8 @@ export class Memory extends Context.Service<
     readonly recover: (orgId: KinOrgId) => Effect.Effect<void, MemoryFailure>;
     readonly checkoutPaths: (orgId: KinOrgId) => Effect.Effect<MemoryPaths, MemoryFailure>;
     /**
-     * Loads the waking lead's view from `ScopedMemoryStore` and prepares an isolated scratch folder
-     * (`memory-read-<lead>`) when the turn has file tools.
+     * Loads the lead's view from `ScopedMemoryStore` and ensures its project root exists.
+     * Only a turn with file tools resets that folder.
      */
     readonly prepareWakeup: (
       orgId: KinOrgId,
@@ -1306,16 +1306,15 @@ const make = Effect.gen(function* () {
 
   const prepareWakeup = Effect.fn("Memory.prepareWakeup")(function* (
     orgId: KinOrgId,
-    wakeupId?: string,
+    _wakeupId?: string,
     view?: LeadView,
     turn?: { readonly scope: Scope.Scope; readonly files: boolean },
   ) {
     const snapshot = yield* load(orgId, false, view);
     const paths = yield* pathsFor(orgId);
     const readTarget = readDirFor(paths, view);
-    // A check-in needs the project root before the first turn. Never reset a running turn's folder.
-    const projectOnly = view !== undefined && wakeupId === undefined && turn === undefined;
-    if ((turn?.files === true || projectOnly) && !(yield* isSealed)) {
+    // Check-ins and shared turns also need the project root, but must not erase a running turn's files.
+    if ((view !== undefined || turn?.files === true) && !(yield* isSealed)) {
       if (turn?.files === true) yield* discardFolder(orgId, readTarget);
       yield* io(orgId, "prepareWakeup", fs.makeDirectory(readTarget, { recursive: true }));
     }
