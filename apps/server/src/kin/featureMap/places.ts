@@ -2816,6 +2816,37 @@ export const KIN_PLACES = [
     "form": false
   },
   {
+    "id": "recovery-code",
+    "name": "Keep a recovery code and sign in with it",
+    "synonyms": [
+      "Recovery code",
+      "Lost my phone",
+      "Lost all my devices",
+      "Locked out"
+    ],
+    "web": [
+      "settings",
+      "section:Profile",
+      "section:Your devices",
+      "dialog:Your recovery code"
+    ],
+    "phone": [
+      "SettingsKin",
+      "KinThisPhone",
+      "KinDevices",
+      "KinJoin",
+      "KinRecover"
+    ],
+    "roles": {
+      "owner": "both",
+      "co_owner": "both",
+      "lead": "none",
+      "member": "none"
+    },
+    "note": "Owner-level people only. The code is shown once; the host keeps a hash. Redeeming it hands back the person's usual one-time pairing or join link, spent the usual way.",
+    "form": true
+  },
+  {
     "id": "linked-devices",
     "name": "Link and remove your own devices",
     "synonyms": [
