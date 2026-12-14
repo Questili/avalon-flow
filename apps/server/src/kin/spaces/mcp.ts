@@ -580,7 +580,7 @@ const shared = {
 export const spaceCatalogueTool = Tool.make("space_catalogue", {
   ...shared,
   description:
-    'Find columns, sort, board, fields. Check existing Spaces and lists before creating either. Returns Space ids, block inputs, built-in and team lists, field names, labels, types and workflows. Private lists stay out of Spaces. For restore, use space:"archived". Read-only.',
+    'Find columns, sort, board, fields. Check Spaces and lists first. Returns Space ids, blocks, built-in and team lists, field names, labels, types and workflows. No private lists. For restore use space:"archived". Call space_shape with only space and archive (true asks by card, false restores). Read-only.',
   parameters: SpaceCatalogueInput,
   success: KinSpaceCatalogue,
 }).annotate(McpSchema.EnabledWhen, enabled);
@@ -595,7 +595,7 @@ export const spaceReadTool = Tool.make("space_read", {
 
 export const spaceShapeTool = Tool.make("space_shape", {
   ...shared,
-  description: `Edit built-in/team columns, sort, board, fields. Create, hide parts or undo in a Chief DM only. Remove Space: archive:true card, false restores. Only space and archive. Never strip parts. Use space_read's id and rev, never a name. Personal unless asked for team (team:true on both; owners create, editors can edit). Example ops: [{"op":"move","part":"prospects","into":"home","after":"start"},{"op":"set","part":"pipeline","props":{"layout":"rows","groupBy":null}}]. Set hidden:true to hide, null to show. undo:true or restore:N. On ok:false nothing changed; apply the supplied fix. Create: space:"new", create:"Name", optional icon, e.g. ops:[{"op":"add","into":"home","part":{"type":"slot","id":"add-task","slot":"newTask"}}]. Lowercase part ids. blank:true rebuild only on request. Work/figures first; one main add, ≤3 related actions. Clear titles. controlsOnly:true on explicit button-only requests. space_catalogue has fields, slots and workflow guide (draft; owner activates). Reuse lists and Spaces. New tracker: list_define, await approval. Never edits records or grants access (Settings → Team). Tell where in All spaces.`,
+  description: `Edit built-in/team columns, sort, board, fields. Create, hide parts or undo in a Chief DM only. Remove a Space: archive, never strip parts. Use space_read's id and rev, never a name. Personal unless asked for team (team:true on both; owners create, editors can edit). Example ops: [{"op":"move","part":"prospects","into":"home","after":"start"},{"op":"set","part":"pipeline","props":{"layout":"rows","groupBy":null}}]. Set hidden:true to hide, null to show. undo:true or restore:N. On ok:false nothing changed; apply the supplied fix. Create: space:"new", create:"Name", optional icon, e.g. ops:[{"op":"add","into":"home","part":{"type":"slot","id":"add-task","slot":"newTask"}}]. Part ids lowercase, never camelCase. blank:true rebuild only on request (icon optional). Work/figures first; one main add, ≤3 related actions. Give readable titles. controlsOnly:true only for button-only requests. space_catalogue has fields, slots and workflow guide (draft; owner activates). Reuse lists and Spaces. New tracker: list_define, await approval. Never edits records or grants access (Settings → Team). Tell where in All spaces.`,
   parameters: SpaceShapeInput,
   success: SpaceShapeResult,
 }).annotate(McpSchema.EnabledWhen, enabled);
