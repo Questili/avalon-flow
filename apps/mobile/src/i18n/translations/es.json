@@ -16254,7 +16254,16 @@
   "cecfc74c9afcfc51": "Workflow removed. Ask your Chief to bring it back.",
   "c33e2667518bac9c": "Section",
   "e1251b537e0c3a45": "Entries",
+  "08130b53bc897267": "Otra persona ya tiene activa una regla para tratos ganados. Pídele que la modifique.",
+  "53ff82dd65c0239e": "El trato se volvió a abrir antes de crear la tarea.",
+  "ee05f4e05e946590": "El trato ya no está disponible para esta tarea.",
+  "4c1d416b8b1da316": [
+    "Ya hay una regla activa para los tratos ganados. Modifica «",
+    ["name"],
+    "» en su lugar."
+  ],
   "fb5e5ebe2f328082": "Workflow steps",
+  "1b7ab6a49c8f466f": "Este flujo de trabajo está en pausa porque su lista está archivada.",
   "420e32fb4d99d8f8": "Hide steps",
   "0a4d4ddbfd3eff5f": "Loading spaces",
   "f06e9cdf7466b0bd": "Spaces unavailable",

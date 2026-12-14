@@ -1,3 +1,4 @@
+import { eventSource } from "./validate.ts";
 import { validateInputs } from "./source.ts";
 import { KinSpaceId, type KinSpaceShapeInput } from "@t3tools/contracts";
 import * as Clock from "effect/Clock";
@@ -11,6 +12,7 @@ import {
   checked,
   decode,
   encode,
+  hasArchivedList,
   invalid,
   refused,
   saved,
@@ -18,8 +20,8 @@ import {
   type Actor,
   type Person,
 } from "./store.ts";
-import { workflowSummary } from "./scope.ts";
-import { dependencies } from "./describe.ts";
+import { workflowClient, workflowSummary } from "./scope.ts";
+import { dependencies, escape } from "./describe.ts";
 import { simulate } from "./preview.ts";
 
 const stale = invalid("The workflow changed. Read it again before continuing.");
@@ -182,8 +184,30 @@ export const control = Effect.fn("SpaceProcesses.control")(function* (
   const def = yield* decode(row.body);
   if (action === "activate") {
     if (row.status === "active") return yield* stale;
+    if (yield* hasArchivedList(orgId, def))
+      return yield* invalid("Restore the archived list before turning on this workflow.");
     yield* validateInputs(orgId, def);
     yield* workflowSummary(person, def, "check");
+    if (eventSource(def.start) === "deals") {
+      const client = workflowClient(def);
+      const active = yield* sql<{
+        person_id: string;
+        body: string;
+      }>`SELECT p.person_id, v.body FROM kin_space_processes p
+        JOIN kin_process_versions v USING(org_id,process_id,version)
+        WHERE p.org_id=${orgId} AND p.status='active' AND p.event='changed' AND p.source='deals'`;
+      for (const current of active) {
+        const other = yield* decode(current.body);
+        if (eventSource(other.start) !== "deals") continue;
+        const scope = workflowClient(other);
+        if (client && scope && client !== scope) continue;
+        return yield* invalid(
+          current.person_id === person.personId
+            ? `A Won rule is already on. Change “${escape(other.name, "”")}” instead.`
+            : "Someone else already has a rule for won deals turned on. Ask them to change it.",
+        );
+      }
+    }
     yield* sql`UPDATE kin_space_processes SET status='active',rev=rev+1,next_at=${schedule(def, now)},changed_at=${now}
       WHERE org_id=${orgId} AND process_id=${id}`;
     yield* notify(person);

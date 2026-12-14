@@ -50,6 +50,7 @@ import * as Clients from "../work/ownerClients.ts";
 import * as RecordReads from "../work/recordReads.ts";
 import { turnSensitive } from "../work/sensitiveReads.ts";
 import * as SpaceTools from "./mcp.ts";
+import { parseProcess } from "./programs/validate.ts";
 import { KIN_OWNER_LEVEL, keyedViewer } from "../work/teamView.ts";
 import * as KinShell from "../shell/KinShell.ts";
 import * as KinSpaces from "./KinSpaces.ts";
@@ -2105,4 +2106,52 @@ it.effect(
         "not_allowed",
       );
     }).pipe(Effect.provide(layer)),
+);
+
+it.effect("the Chief offers the Won start only when the same workflow can be turned on", () =>
+  Effect.gen(function* () {
+    yield* seed;
+    const guide = SpaceTools.catalogue(scope, {}).pipe(Effect.map((c) => c.workflows));
+    assert.isUndefined(yield* guide);
+    yield* chiefRequest;
+    const on = yield* guide;
+    assert.include(on ?? "", "Won");
+    const definition = parseProcess(JSON.parse(on!.split("\nWon example:\n")[1]!.split("\n")[0]!));
+    assert.deepStrictEqual(definition.start, {
+      when: "changed",
+      list: "deals",
+      field: "state",
+      from: "open",
+      becomes: "done",
+    });
+    const draft = { space: "tasks", workflow: { draft: definition } };
+    assert.isTrue((yield* SpaceTools.shape(scope, draft)).ok);
+    const [card] = (yield* KinSpaces.view([owner], { orgId, space: "tasks" })).processes ?? [];
+    assert.isDefined(card);
+    const caller = KinSpaces.personCaller([owner], orgId, "kin.spaces.shape");
+    if (isChatError(caller)) return assert.fail("Expected owner");
+    const shell = yield* KinShell.KinShell;
+    for (const id of ["deals", "clients"] as const) {
+      yield* shell.set(orgId, rhea, (yield* shell.get(orgId)).rev, [{ id, on: false }]);
+      const off = yield* guide;
+      assert.include(off ?? "", '"work"');
+      assert.notInclude(off ?? "", '"deals"');
+      if (id === "clients") assert.notInclude(off ?? "", '"projects"');
+      assert.strictEqual(yield* refused(SpaceTools.shape(scope, draft)), "not_allowed");
+      assert.strictEqual(
+        yield* refused(
+          KinSpaces.shape(caller, {
+            orgId,
+            space: "tasks",
+            processAction: { id: card!.id, rev: card!.rev, action: "activate", requestId: id },
+          }),
+        ),
+        "not_allowed",
+      );
+    }
+    yield* shell.set(orgId, rhea, (yield* shell.get(orgId)).rev, []);
+    assert.include((yield* guide) ?? "", "Won");
+    yield* ownChatOf(zoya);
+    assert.isUndefined(yield* guide);
+  }).pipe(Effect.provide(layer)),
 );

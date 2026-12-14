@@ -27079,7 +27079,16 @@
   "cecfc74c9afcfc51": "Workflow removed. Ask your Chief to bring it back.",
   "c33e2667518bac9c": "Section",
   "e1251b537e0c3a45": "Entries",
+  "08130b53bc897267": "Ktoś inny ma już włączoną regułę dla wygranych transakcji. Poproś tę osobę o jej zmianę.",
+  "53ff82dd65c0239e": "Transakcję ponownie otwarto przed utworzeniem zadania.",
+  "ee05f4e05e946590": "Ta transakcja nie jest już dostępna dla tego zadania.",
+  "4c1d416b8b1da316": [
+    "Reguła dla wygranych transakcji jest już włączona. Zamiast tego zmień „",
+    ["name"],
+    "”."
+  ],
   "fb5e5ebe2f328082": "Workflow steps",
+  "1b7ab6a49c8f466f": "Przepływ pracy jest wstrzymany, ponieważ jego lista została zarchiwizowana.",
   "420e32fb4d99d8f8": "Hide steps",
   "2eb78950760d2f9e": "Spaces",
   "90f7653ef56157aa": ", shared with the team",

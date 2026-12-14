@@ -13,7 +13,7 @@ import { KIN_SPACE_PRESETS } from "../presets.ts";
 import { isOwnerLevelSql, ownerLevel } from "../../people/KinAccess.ts";
 import { directKey } from "../../lead/LeadAccess.ts";
 import { workflowSummary } from "./scope.ts";
-import { describe, escape } from "./describe.ts";
+import { dependencies, describe, escape } from "./describe.ts";
 import { parseProcess } from "./validate.ts";
 import type { Process } from "./model.ts";
 
@@ -41,7 +41,7 @@ export const authorize = Effect.fn("SpaceProcesses.authorize")(function* ({
   orgId,
   personId,
   agentId,
-}: Actor) {
+}: Omit<Actor, "space">) {
   if (!(yield* ownerLevel(orgId, personId))) return yield* refused;
   const sql = yield* SqlClient.SqlClient;
   const [live] = yield* sql<{ domain: string }>`SELECT l.domain FROM kin_agents a
@@ -119,6 +119,38 @@ const readFigures = Schema.decodeEffect(
 );
 export const decode = (text: string) => readJson(text).pipe(Effect.flatMap(checked));
 
+export const pauseForList = Effect.fn("SpaceProcesses.pauseForList")(function* (
+  orgId: KinOrgId,
+  list: string,
+  now: number,
+) {
+  const sql = yield* SqlClient.SqlClient;
+  const ref = "list:" + list;
+  // A list may also be a write target inside a branch or routine, not just the trigger.
+  const candidates = yield* sql<{ id: string; body: string }>`SELECT p.process_id AS id,v.body
+    FROM kin_space_processes p JOIN kin_process_versions v USING(org_id,process_id,version)
+    WHERE p.org_id=${orgId} AND p.status='active' AND instr(v.body,${ref})>0`;
+  for (const row of candidates) {
+    if (!dependencies(yield* decode(row.body)).includes(ref)) continue;
+    yield* sql`UPDATE kin_space_processes SET status='paused',rev=rev+1,next_at=NULL,changed_at=${now}
+      WHERE org_id=${orgId} AND process_id=${row.id} AND status='active'`;
+  }
+});
+
+export const hasArchivedList = Effect.fn("SpaceProcesses.hasArchivedList")(function* (
+  orgId: KinOrgId,
+  def: Process,
+) {
+  const lists = dependencies(def)
+    .filter((key) => key.startsWith("list:"))
+    .map((key) => key.slice(5));
+  if (!lists.length) return false;
+  const sql = yield* SqlClient.SqlClient;
+  const [archived] = yield* sql`SELECT 1 FROM kin_registers
+    WHERE org_id=${orgId} AND register_id IN ${sql.in(lists)} AND archived_at IS NOT NULL LIMIT 1`;
+  return !!archived;
+});
+
 export function schedule(def: Process, now: number) {
   return def.start.when === "every" ? now + def.start.minutes * 60_000 : null;
 }
@@ -178,6 +210,9 @@ export const cards = Effect.fn("SpaceProcesses.cards")(function* (
         : {}),
       ...(row.status === "active" && latest?.status === "failed"
         ? { retry: latest.run_id + ":" + latest.step }
+        : {}),
+      ...(row.status === "paused" && (yield* hasArchivedList(orgId, def))
+        ? { listArchived: true as const }
         : {}),
       ...(pending ? { pending: true as const } : {}),
     });

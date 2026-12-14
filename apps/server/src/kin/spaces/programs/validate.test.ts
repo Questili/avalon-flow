@@ -1,7 +1,8 @@
 import { describe, expect, it } from "@effect/vitest";
 
+import { sha256Hex } from "../../shortHash.ts";
 import type { Process, Step, Term } from "./model.ts";
-import { parseProcess, processGuide } from "./validate.ts";
+import { parseProcess, processGuide as guideFor } from "./validate.ts";
 
 const baseProcess = (overrides: Record<string, unknown> = {}) => ({
   name: "Follow up on active work",
@@ -397,20 +398,43 @@ describe("parseProcess", () => {
 });
 
 describe("processGuide", () => {
-  it("stays under 2400 characters, avoids programming jargon, and includes a valid example", () => {
-    expect(processGuide.length).toBeLessThan(2400);
-
-    const forbidden =
-      /\b(scratch|program|programming|coding|code|engine|vm|dsl|runtime|script|eval|ast|syntax|compile)\b/i;
-    expect(processGuide).not.toMatch(forbidden);
-
-    const marker = "\nExample:\n";
-    const idx = processGuide.indexOf(marker);
-    expect(idx).toBeGreaterThan(0);
-    const exampleJson = processGuide.slice(idx + marker.length).trim();
-    const parsed: Process = parseProcess(JSON.parse(exampleJson));
-    expect(parsed.name).toBe("Kick off onboarding");
+  it("omits the list hint without readable event sources", () => {
+    expect(guideFor([], false)).not.toContain("Lists:");
   });
+  it.each([false, true])(
+    "stays under 2400 characters, avoids programming jargon, and includes a valid example (Won: %s)",
+    (won) => {
+      const processGuide = guideFor(
+        ["work", "projects", "list:one", "list:two", "deals", "clients", "invoices"],
+        won,
+      );
+      expect(processGuide.length).toBeLessThan(2400);
+
+      const forbidden =
+        /\b(scratch|program|programming|coding|code|engine|vm|dsl|runtime|script|eval|ast|syntax|compile)\b/i;
+      expect(processGuide).not.toMatch(forbidden);
+
+      const marker = "\nExample:\n";
+      const idx = processGuide.indexOf(marker);
+      expect(idx).toBeGreaterThan(0);
+      const exampleJson = processGuide.slice(idx + marker.length).trim();
+      const parsed: Process = parseProcess(JSON.parse(exampleJson));
+      expect(parsed.name).toBe("Kick off onboarding");
+      expect(exampleJson).toContain('"calculation":"join"');
+      expect(exampleJson).toContain('"saveAs":"task"');
+      expect(exampleJson).toContain('"action":"sendMessage"');
+      expect(exampleJson).toContain('"figures":{"FollowUp":{"variable":"task"}}');
+      if (won) {
+        expect(processGuide).toContain("Deal Won");
+        expect(processGuide).toContain('"list":"deals"');
+      } else {
+        // Pin the original guide with the same readable lists as main.
+        expect(sha256Hex(processGuide)).toBe(
+          "448b15c09008bf4c00cfab9a25141a5d3422a30312cfd1fb616ded5e904eb23f",
+        );
+      }
+    },
+  );
 });
 
 it("only accepts an open-to-won deal and one fixed team task, optionally after a delay", () => {

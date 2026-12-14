@@ -109,6 +109,9 @@ function ProcessCard(props: {
           {m(kinSpaceProcessStatus(process))}
         </Badge>
       </div>
+      {process.listArchived && (
+        <p className="text-sm text-muted-foreground">{m(copy.listArchived)}</p>
+      )}
       {process.otherMaker !== undefined ? (
         <p className="text-sm text-muted-foreground break-words">
           {m(copy.maker)}: {process.otherMaker}

@@ -112,6 +112,11 @@ function ProcessRow(props: {
           {m(kinSpaceProcessStatus(process))}
         </Text>
       </View>
+      {process.listArchived && (
+        <Text textRole="footnote" className="text-foreground-muted">
+          {m(copy.listArchived)}
+        </Text>
+      )}
       {process.otherMaker !== undefined ? (
         <Text textRole="footnote" className="text-foreground-muted">
           {m(copy.maker)}: {process.otherMaker}

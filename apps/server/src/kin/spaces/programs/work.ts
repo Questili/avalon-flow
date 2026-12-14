@@ -260,7 +260,7 @@ const createEntry = Effect.fn("ProcessWork.createEntry")(function* (input: WorkI
   const title = yield* required(values, "title", TITLE_MAX);
   const ops = yield* Operations.resolve();
   const { writer, caller, originKey } = stepOf(input);
-  const outcome = yield* ops.run("record.add", caller, {
+  const outcome = yield* ops.run(OPERATION_REGISTRY["record.add"].name, caller, {
     target: list,
     args: { action: "createEntry", list, fields: Object.keys(values).toSorted() },
     execute: Effect.fn("ProcessWork.createEntryWrite")(function* () {

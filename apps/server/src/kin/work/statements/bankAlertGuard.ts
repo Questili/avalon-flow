@@ -22,6 +22,16 @@ const CURRENCY_LABEL = /\bcurrency(?: code)?\s*:\s*(\S+)/gi;
 const CURRENCY_TOKEN = String.raw`(?:[A-Z]{3}|[A-Za-z]{0,3}\p{Sc}|[Rr][Ss]\.?)`;
 const currencyBefore = new RegExp(String.raw`(?<![\p{L}\p{Sc}])(${CURRENCY_TOKEN})[ \t]*$`, "u");
 const currencyAfter = new RegExp(String.raw`^[ \t]*(${CURRENCY_TOKEN})(?![\p{L}\p{Sc}])`, "u");
+// Banks also print a non-breaking space there. Across one, only a real currency counts, so
+// "DEC\u00a010" and "14:05\u00a0IST" read as they did before.
+const currencyBeforeWide = new RegExp(
+  String.raw`(?<![\p{L}\p{Sc}])(${CURRENCY_TOKEN})[ \t\u00a0]*$`,
+  "u",
+);
+const currencyAfterWide = new RegExp(
+  String.raw`^[ \t\u00a0]*(${CURRENCY_TOKEN})(?![\p{L}\p{Sc}])`,
+  "u",
+);
 const ENDING =
   /(?:\b(?:account|a\/c|card)(?:\s+(?:no\.?|number|ending(?:\s+(?:in|with))?))?\s*:?\s*[*x•]*|[*x•]{2,})(\d{4,})(?!\d)/gi;
 
@@ -30,6 +40,11 @@ const currencyCode = (token: string) => {
   const result = parseKinMoney(`${token} 0`, "");
   return "money" in result ? result.money.currency : undefined;
 };
+
+const acrossWide = (found: RegExpExecArray | null) =>
+  found !== null && (currencyCode(found[1]!) !== undefined || /\p{Sc}/u.test(found[1]!))
+    ? found
+    : null;
 
 const minorOf = (printed: string, currency: string) => {
   if (printed.length > 40 || !/^[-−]?\d+(?:[,.]\d+)*$/.test(printed)) return undefined;
@@ -64,12 +79,25 @@ const BLOCK = /[\r\n;!?]|\.(?=\s|$)(?<!\b(?:rs|no|ref|avl|bal)\.)/i;
 
 function* figuresIn(text: string) {
   for (const block of text.split(BLOCK)) {
+    const wide = block.includes("\u00a0");
     for (const match of block.matchAll(/[-−]?\d+(?:[,.]\d+)*/g)) {
       const before = block.slice(0, match.index);
       const after = block.slice(match.index + match[0].length);
       if (NON_AMOUNT_LABEL.test(before)) continue;
-      const prefix = currencyBefore.exec(before)?.[1];
-      const suffix = currencyAfter.exec(after)?.[1];
+      const lead =
+        currencyBefore.exec(before) ?? (wide ? acrossWide(currencyBeforeWide.exec(before)) : null);
+      const prefix = lead?.[1];
+      // "Avl bal: -INR 500.00": the sign sits before the currency, outside the figure. It counts
+      // only when it touches the currency, follows a space or bracket, and the balance's own
+      // label comes right before it. "Bal:-INR 500.00" and "bal - INR 500.00" are separators.
+      const head = lead === null ? "" : before.slice(0, lead.index);
+      const negative =
+        lead !== null &&
+        /(?:^|[\s(])[-−]$/.test(head) &&
+        BALANCE.test(head.slice(head.search(/\d\D*$/) + 1));
+      const suffix = (
+        currencyAfter.exec(after) ?? (wide ? acrossWide(currencyAfterWide.exec(after)) : null)
+      )?.[1];
       if (
         (prefix === undefined && /[\p{L}\d*/#-]$/u.test(before)) ||
         (suffix === undefined && /^[\p{L}\d/]|^[-−]\d/u.test(after))
@@ -78,6 +106,7 @@ function* figuresIn(text: string) {
       const currencies = [prefix, suffix].filter((v) => v !== undefined);
       yield {
         printed: match[0],
+        negative,
         currencies,
         // A bare figure without a separator is as likely a phone number, a code or a count.
         moneyLike: currencies.length > 0 || /[,.]\d/.test(match[0]),
@@ -195,16 +224,24 @@ export const verifyBankAlert = (
   if (!endings.has(lastFour) || (endings.size > 1 && endingsIn(at.block)[0] !== lastFour))
     return null;
 
-  const balanceMinor =
-    read.balance !== null &&
+  const balanceShown = (matches: (figure: { printed: string; negative: boolean }) => boolean) =>
     figures.some(
-      ({ printed, block, currencies }) =>
-        printed === read.balance &&
-        BALANCE.test(block) &&
-        currencies.every((token) => currencyCode(token) === currency),
-    )
-      ? (minorOf(read.balance, currency) ?? null)
-      : null;
+      (figure) =>
+        matches(figure) &&
+        BALANCE.test(figure.block) &&
+        figure.currencies.every((token) => currencyCode(token) === currency),
+    );
+  // A balance the mail signs before its currency is negative only when the reader read the
+  // sign too. Read without it, the balance stays as it always was.
+  const signed = read.balance === null ? null : /^[-−](.+)$/.exec(read.balance)?.[1];
+  const balanceMinor =
+    read.balance === null
+      ? null
+      : balanceShown(({ printed }) => printed === read.balance)
+        ? (minorOf(read.balance, currency) ?? null)
+        : signed != null && balanceShown(({ printed, negative }) => negative && printed === signed)
+          ? (minorOf(`-${signed}`, currency) ?? null)
+          : null;
   const counterparty =
     read.counterparty === null || read.counterparty.length > 120 ? "" : tidy(read.counterparty);
   return {

@@ -250,7 +250,7 @@ export function describe(process: Process): string {
   steps(process.steps, "", 1, routineNames, out);
   if (eventSource(process.start) === "deals")
     out.push(
-      "Reopening or editing the deal cancels pending work. Existing tasks stay. Winning again creates a new task.",
+      "Reopening the deal cancels pending work. Existing tasks stay. Winning again creates a new task.",
     );
   for (const [name, body] of Object.entries(routines)) {
     out.push("", `Routine ${quoted(name)}:`);
