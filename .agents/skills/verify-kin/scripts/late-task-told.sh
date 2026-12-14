@@ -8,7 +8,7 @@ source "$(dirname "$0")/lib.sh"
 q() { kv db "$1" | tail -n +2 | tail -1; }
 CHIEF="$(q "select agent_id from kin_leads where domain = 'chief' limit 1")"
 ARJUN="$(q "select person_id from kin_people where display_name = 'Arjun Rao'")"
-day() { node -e 'process.stdout.write(new Date(Date.now()+(+process.argv[1])*86400000).toISOString().slice(0,10))' "$1"; }
+day() { node -e 'process.stdout.write(new Date(Date.now()+(+process.argv[1])*86400000).toISOString().slice(0,10))' -- "$1"; }
 make() {
   kv tool chief record_create "{\"records\":[{\"title\":\"$1\",\"owner\":\"$2\",\"due\":\"$(day -1)\"}]}" \
     --as-turn-of owner --raw | grep -o 'W-[0-9]*' | head -1
