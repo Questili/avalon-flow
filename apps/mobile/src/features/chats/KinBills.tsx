@@ -65,7 +65,7 @@ import { useAssetUrl } from "../../state/assets";
 import { KinAddressSentence } from "./components/KinSenderAddress";
 import { kinWholeWords } from "./components/kinTextGrows";
 import { KinWorkFrame, KinWorkLoading } from "./components/KinWorkPieces";
-import { forgetKinSharedFile, useKinSharedFileHold } from "./kinSharedFileInbox";
+import { forgetKinSharedFile, useKinSharedFileHold } from "./state/kinSharedFileCopy";
 import type { KinSharedFile } from "./state/kinSharedFile";
 import { kinBillFixParamsOf, kinExpenseParamsOfBill } from "./state/kinBillsPick";
 import { useKinHomeCurrency, useKinLists, kinListsOf } from "./state/useKinMoney";

@@ -1,8 +1,17 @@
 import { kinBillFileRefusal } from "@t3tools/client-runtime/kin/kinBills";
 
 import type { SharePayload } from "expo-sharing";
+import { msg } from "gt-react-native";
 
 import { isShareFileUriUnderOwnedRoots } from "../../sharing/incoming-share-model";
+
+export const KIN_SHARED_FILE = {
+  title: msg("Shared file"),
+  save: msg("Save to Files"),
+  saveTo: (folder: string) => msg`Save to ${{ folder }}`,
+  scanBills: msg("Scan bills"),
+  importClients: msg("Import clients"),
+};
 
 /** A file another app handed to Kin: the system's copy on iOS, a content URI on Android. */
 export type KinSharedFile = {

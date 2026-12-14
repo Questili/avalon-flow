@@ -6,7 +6,7 @@ import { EnvironmentId, KinOrgId } from "@t3tools/contracts";
 import * as Option from "effect/Option";
 import { AsyncResult } from "effect/reactivity";
 import * as Schema from "effect/Schema";
-import { msg, useMessages } from "gt-react-native";
+import { useMessages } from "gt-react-native";
 import { useState } from "react";
 
 import { AppText as Text } from "../../components/ui/AppText";
@@ -15,21 +15,14 @@ import { ListRow } from "../../components/ui/ListRow";
 import { ListSection } from "../../components/ui/ListSection";
 import { KinSendToChatSheet, useKinFileSendMaxBytes } from "./components/KinSendToChatSheet";
 import { KinWorkFrame } from "./components/KinWorkPieces";
-import { useKinSharedFileHold } from "./kinSharedFileInbox";
+import { KIN_SHARED_FILE } from "./state/kinSharedFile";
+import { useKinSharedFileHold } from "./state/kinSharedFileCopy";
 import { kinClient } from "./state/kinClient";
 import { kinDraftKey } from "./state/kinDraftKey";
 import { kinDeviceAttachmentSteps } from "./state/kinDeviceAttachmentSteps";
 import { kinSharedFileLanding } from "./state/kinSharedFile";
 import { kinStageLocalFile } from "./state/kinStageInBox";
 import { kinFiles, useKinFilesChanges } from "./state/useKinFiles";
-
-export const KIN_SHARED_FILE = {
-  title: msg("Shared file"),
-  save: msg("Save to Files"),
-  saveTo: (folder: string) => msg`Save to ${{ folder }}`,
-  scanBills: msg("Scan bills"),
-  importClients: msg("Import clients"),
-};
 
 export type KinSharedFileParams = {
   readonly environmentId: string;
@@ -56,7 +49,7 @@ export function KinSharedFileScreen({ route }: StaticScreenProps<KinSharedFilePa
   const close = () => navigation.goBack();
   if (environmentId === null || orgId === null)
     return (
-      <KinWorkFrame title={m(KIN_SHARED_FILE.title)} onClose={close}>
+      <KinWorkFrame title={m(KIN_SHARED_FILE.title)} form onClose={close}>
         <EmptyState
           variant="plain"
           title={m(KIN_FILES.viewerGone)}
@@ -105,7 +98,7 @@ function KinSharedFileOffers(props: {
   const maxBytes = useKinFileSendMaxBytes(environmentId);
 
   return (
-    <KinWorkFrame title={m(KIN_SHARED_FILE.title)} onClose={props.onClose}>
+    <KinWorkFrame title={m(KIN_SHARED_FILE.title)} form onClose={props.onClose}>
       <Text textRole="body" numberOfLines={2} ellipsizeMode="middle" className="px-1">
         {shared.name}
       </Text>

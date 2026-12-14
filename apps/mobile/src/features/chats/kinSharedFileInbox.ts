@@ -1,7 +1,6 @@
 import { StackActions } from "@react-navigation/native";
 import * as Linking from "expo-linking";
 import { msg } from "gt-react-native";
-import { useEffect, useState } from "react";
 import { Platform } from "react-native";
 
 import * as Dialog from "../../components/ui/Dialog";
@@ -10,50 +9,17 @@ import { rootNavigationRef, whenRootNavigationReady } from "../../lib/rootNaviga
 import { appAtomRegistry } from "../../state/atom-registry";
 import {
   kinSharedFileFromSystem,
-  kinSharedFileHold,
   kinSharedFileLanding,
-  kinSharedFileSystemCopy,
   kinSharedPayloadLanding,
   type KinSharedFileLanding,
 } from "./state/kinSharedFile";
+import { forgetKinSharedFile, systemInboxes } from "./state/kinSharedFileCopy";
 import { kinHostAtom } from "./state/useKinHost";
 
 const KIN_SHARED_FILE_ALERT = {
   noKin: msg("Connect this phone to your company's Avalon Flow, then share the file again."),
   notFile: msg("Avalon Flow takes files, not text or links. Share the file itself."),
 };
-
-/** iOS copies a file opened in Kin into an Inbox (tmp/<bundle>-Inbox, once Documents/Inbox). */
-async function systemInboxes(): Promise<ReadonlyArray<string>> {
-  if (Platform.OS !== "ios") return [];
-  const [{ Paths }, { applicationId }] = await Promise.all([
-    import("expo-file-system"),
-    import("expo-application"),
-  ]);
-  const documents = Paths.document.uri.replace(/\/$/, "");
-  const tmp = documents.replace(/Documents$/, "tmp");
-  return [`${documents}/Inbox`, ...(applicationId ? [`${tmp}/${applicationId}-Inbox`] : [])];
-}
-
-/** Removes the system's copy of a shared file once it is saved, staged, imported or left. */
-export async function forgetKinSharedFile(uri: string): Promise<void> {
-  try {
-    if (!kinSharedFileSystemCopy(uri, await systemInboxes())) return;
-    const { File } = await import("expo-file-system");
-    const file = new File(uri);
-    if (file.exists) file.delete();
-  } catch (cause) {
-    console.warn("Removing a file shared into Kin failed", cause);
-  }
-}
-
-/** Holds a shared file while a screen has it; the answer marks it handed on to another screen. */
-export function useKinSharedFileHold(uri: string | null): () => void {
-  const [hold] = useState(() => kinSharedFileHold(uri, forgetKinSharedFile));
-  // oxlint-disable-next-line t3code/no-unreasoned-state-sync -- the system's copy of a shared file goes when its screen closes without handing it on
-  useEffect(() => hold.leave, [hold]);
-  return hold.handOn;
-}
 
 /** Copies left by an app closed mid-import, all but the one this launch opens. */
 async function clearSystemCopies(keep: string | null) {

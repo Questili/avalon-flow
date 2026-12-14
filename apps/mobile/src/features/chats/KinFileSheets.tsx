@@ -41,9 +41,8 @@ import { KinScrollView } from "./components/KinScrollView";
 import { appAtomRegistry } from "../../state/atom-registry";
 import { KinLoadFailed } from "./components/KinLoadFailed";
 import { KinWorkFieldBox, KinWorkLoading } from "./components/KinWorkPieces";
-import { createComposerFileAttachment } from "../../lib/composerImages";
-import { forgetKinSharedFile } from "./kinSharedFileInbox";
-import { KIN_SHARED_FILE } from "./KinSharedFileScreen";
+import { KIN_SHARED_FILE } from "./state/kinSharedFile";
+import { forgetKinSharedFile } from "./state/kinSharedFileCopy";
 import type { KinSharedFile } from "./state/kinSharedFile";
 import {
   kinFiles,
@@ -53,6 +52,19 @@ import {
   useKinFilesChanges,
 } from "./state/useKinFiles";
 import type { KinWorkTarget } from "./state/useKinWork";
+
+/** A shared file copied as Files' Add file copies one, within Files' limit. */
+async function sharedFileDraft(file: KinSharedFile) {
+  // Loaded when saving: the copy needs the device's file system, which Files' other sheets don't.
+  const { createComposerFileAttachment } = await import("../../lib/composerImages");
+  return createComposerFileAttachment({
+    uri: file.uri,
+    name: file.name,
+    mimeType: file.mimeType,
+    sizeBytes: null,
+    maxBytes: KIN_FILES_MAX_BYTES,
+  });
+}
 
 export type KinFileNameParams = {
   readonly environmentId: string;
@@ -356,13 +368,7 @@ function KinFilePicker(
   const save = async (to: KinFileStep, file: KinSharedFile) => {
     setBusy(true);
     setProblem(null);
-    const draft = await createComposerFileAttachment({
-      uri: file.uri,
-      name: file.name,
-      mimeType: file.mimeType,
-      sizeBytes: null,
-      maxBytes: KIN_FILES_MAX_BYTES,
-    }).catch((cause: unknown) =>
+    const draft = await sharedFileDraft(file).catch((cause: unknown) =>
       cause instanceof Error ? cause.message : m(KIN_FILES.uploadFailed),
     );
     if (typeof draft === "string") {
