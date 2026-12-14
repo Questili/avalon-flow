@@ -11,6 +11,7 @@ import type {
 } from "@t3tools/contracts";
 import {
   DEFAULT_KIN_BACKGROUND_MODEL_SELECTION,
+  isManagedSettingPath,
   KIN_PROVIDER_FACTS,
   kinAgentDriverAllowed,
   kinCantDo,
@@ -203,9 +204,6 @@ export const KIN_CHIEF_OF_STAFF: KinLeadDraft = {
   intro: "",
 };
 
-/** The providers an agent may run on; the one rule lives in contracts, beside the host's. */
-export { kinAgentDriverAllowed } from "@t3tools/contracts";
-
 const switched = KIN_PROVIDER_FACTS.filter((facts) => facts.behindSwitch && !facts.devOnly);
 
 /** The host's switch for the providers behind it, shown beside the model new agents start on. */
@@ -217,6 +215,35 @@ export const KIN_OTHER_PROVIDER_AGENTS = {
   title: "Agents on other providers",
   detail: `An experiment: agents may also run on ${switched.map((facts) => facts.label).join(" and ")} models. As on Claude, in your own chats they have a shell, files and the web, each step checked by Avalon Flow, and in chats others read only their own tools. Set the provider up under Settings, Providers first.`,
 };
+
+/**
+ * The state of the host's non-Claude agents switch for this session: null when the host config
+ * isn't loaded or this session may not write settings (such as a member's chat-only session).
+ */
+export function kinOtherProviderAgentsSwitch(
+  config: {
+    readonly settings: { readonly kinNonClaudeAgents: boolean };
+    readonly managedPolicy?:
+      | { readonly lockedSettings: ReadonlyArray<string>; readonly organization: string }
+      | null
+      | undefined;
+  } | null,
+  canWrite: boolean,
+): {
+  readonly checked: boolean;
+  readonly managed: boolean;
+  readonly organization: string | undefined;
+  readonly patch: (next: boolean) => { readonly kinNonClaudeAgents: boolean };
+} | null {
+  if (config === null || !canWrite) return null;
+  const managed = isManagedSettingPath(config.managedPolicy ?? undefined, "kinNonClaudeAgents");
+  return {
+    checked: config.settings.kinNonClaudeAgents,
+    managed,
+    organization: managed ? config.managedPolicy?.organization : undefined,
+    patch: (next) => ({ kinNonClaudeAgents: Boolean(next) }),
+  };
+}
 
 /** The host's switch on Settings → Agents, web and phone: a reply clears its turn's progress updates. */
 export const KIN_CLEAR_UPDATES = {

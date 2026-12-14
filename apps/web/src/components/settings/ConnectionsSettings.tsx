@@ -157,6 +157,7 @@ import {
   SavedBackendListRow,
 } from "./SavedEnvironmentRows";
 import { AddEnvironmentDialog } from "./AddEnvironmentDialog";
+import { useKinPublicUrl } from "~/kin/useKinOwnerLevel";
 import {
   type ConnectDeviceRevokeRequest,
   RevokeConnectDeviceDialog,
@@ -502,11 +503,13 @@ function ConnectionsSettingsContent({
       ),
     );
   })();
+  const accessPublicUrl = useKinPublicUrl(accessEnvironmentId);
   const isLocalBackendNetworkAccessible = desktopBridge
     ? desktopServerExposureState?.mode === "network-accessible"
     : isServerNetworkAccessible({
         authPolicy: currentAuthPolicy,
         directEndpoints: accessEnvironment?.serverConfig?.directEndpoints,
+        publicUrl: accessPublicUrl,
       });
   const trimmedTailscaleServePortInput = tailscaleServePortInput.trim();
   const parsedTailscaleServePort = Number(trimmedTailscaleServePortInput);

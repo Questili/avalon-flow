@@ -1,7 +1,12 @@
+import type { EnvironmentId } from "@t3tools/contracts";
 import { T } from "gt-react";
 
+import { useKinPublicUrl } from "../useKinOwnerLevel";
+
 /** Create pairing link while only this machine can connect: the link can't reach anywhere else. */
-export function KinPairingLocalOnlyNote() {
+export function KinPairingLocalOnlyNote(props: { readonly environmentId?: EnvironmentId }) {
+  const publicUrl = useKinPublicUrl(props.environmentId ?? null);
+  if (publicUrl !== undefined) return null;
   return (
     <p className="text-sm text-warning-foreground" data-testid="pairing-local-only">
       <T>

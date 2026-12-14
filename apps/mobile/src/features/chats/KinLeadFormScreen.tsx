@@ -226,7 +226,8 @@ function LeadForm(props: {
     pickedModel ?? defaults?.model,
     (starting) => kinPickedModel(modelOptions, starting),
   );
-  const needsModel = creating && (AsyncResult.isInitial(leads) || (firstAgent && model === null));
+  const needsModel =
+    creating && (AsyncResult.isInitial(leads) || (model === null && (firstAgent || !checking)));
   const noModel = kinLeadNoModel(useEnvironmentScope(environmentId, AuthProvidersManageScope));
   const dirty =
     draft.name !== initial.name ||
@@ -438,9 +439,9 @@ function LeadForm(props: {
           }
         />
       </View>
-      {needsModel && (!firstAgent || checking) ? (
+      {creating && (AsyncResult.isInitial(leads) || (firstAgent && checking && model === null)) ? (
         <AppActivityIndicator />
-      ) : firstAgent ? (
+      ) : firstAgent || (creating && !checking && model === null) ? (
         <View className="gap-2">
           <ListSection title={KIN_LEAD_MODELS.title}>
             {model === null ? (

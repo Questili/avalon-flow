@@ -23,6 +23,7 @@ import {
   kinLeadNoModel,
   kinLeadStartingModel,
   kinLeadTrackingDetail,
+  kinOtherProviderAgentsSwitch,
   kinWorkingAgents,
 } from "./kinLeadPresentation.ts";
 
@@ -265,6 +266,28 @@ describe("a first agent's model", () => {
         "No AI account is signed in on Avalon Flow's computer yet. Ask the owner to sign one in.",
       signIn: null,
     });
+  });
+
+  it("gates and patches the non-Claude agents switch from settings, write scope and policy", () => {
+    expect(kinOtherProviderAgentsSwitch(null, true)).toBeNull();
+    expect(
+      kinOtherProviderAgentsSwitch({ settings: { kinNonClaudeAgents: false } }, false),
+    ).toBeNull();
+    const open = kinOtherProviderAgentsSwitch({ settings: { kinNonClaudeAgents: false } }, true);
+    expect(open).toMatchObject({ checked: false, managed: false, organization: undefined });
+    expect(open?.patch(true)).toEqual({ kinNonClaudeAgents: true });
+    expect(
+      kinOtherProviderAgentsSwitch(
+        {
+          settings: { kinNonClaudeAgents: true },
+          managedPolicy: {
+            organization: "Tidewater Freight",
+            lockedSettings: ["kinNonClaudeAgents"],
+          },
+        },
+        true,
+      ),
+    ).toMatchObject({ checked: true, managed: true, organization: "Tidewater Freight" });
   });
 });
 
