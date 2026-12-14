@@ -192,8 +192,8 @@ function ViewerSpace(props: KinWorkTarget & Opening & { readonly space: string }
   return (
     <div className="flex min-h-0 flex-1 flex-col" style={SPACE_VARS}>
       <SpaceHeader target={target} space={props.space} name="" loading={state._tag === "loading"} />
-      {props.owner !== null && state._tag !== "loading" ? (
-        // Narrowed and refused: the way out is the choice, never the starter layout.
+      {props.owner !== null && state._tag === "failed" ? (
+        // A failed filter can be cleared without changing the layout.
         <div className="mx-auto flex w-full max-w-3xl flex-col items-start gap-3 p-4">
           <div className="flex min-h-8 flex-wrap items-center gap-2">
             <span className="text-sm text-muted-foreground">{m(KIN_SPACE_COPY.lookedAfterBy)}</span>
@@ -203,22 +203,18 @@ function ViewerSpace(props: KinWorkTarget & Opening & { readonly space: string }
               {m(KIN_SPACE_COPY.clear)}
             </Button>
           </div>
-          {state._tag === "failed" ? (
-            <KinLoadFailed
-              what={m(KIN_SPACE_COPY.loadFailed)}
-              cause={state.cause}
-              onRetry={reload}
-              className="w-full"
-            />
-          ) : null}
+          <KinLoadFailed
+            what={m(KIN_SPACE_COPY.loadFailed)}
+            cause={state.cause}
+            onRetry={reload}
+            className="w-full"
+          />
         </div>
-      ) : state._tag === "refused" ? (
+      ) : state._tag === "refused" || state._tag === "gone" ? (
         <KinWorkNotice
           title={m(KIN_SPACE_COPY.noAccessTitle)}
-          detail={m(KIN_SPACE_COPY.noAccessDetail)}
+          detail={m(KIN_SPACE_COPY.goneDetail)}
         />
-      ) : state._tag === "gone" ? (
-        <KinWorkNotice title={m(KIN_SPACE_COPY.gone)} detail={m(KIN_SPACE_COPY.goneDetail)} />
       ) : state._tag === "failed" ? (
         <div className="mx-auto flex w-full max-w-3xl flex-col items-start gap-3 p-4">
           <KinLoadFailed
@@ -260,7 +256,7 @@ function SpaceHeader(props: {
           ) : (
             <>
               <h1 className="min-w-0 truncate">{props.name}</h1>
-              {props.space.startsWith("team-") ? (
+              {props.name && props.space.startsWith("team-") ? (
                 <span className="ms-2 flex shrink-0 items-center gap-1 text-xs font-normal text-muted-foreground">
                   <UsersIcon aria-hidden className="size-3.5" />
                   <span className="max-sm:sr-only">{gt`Team`}</span>
@@ -894,10 +890,14 @@ function SpaceLayoutMenu(props: {
             {m(view.space.startsWith("mine-") ? KIN_SPACE_COPY.clearLayout : KIN_SPACE_COPY.reset)}
           </MenuItem>
           {manageLabel && <MenuItem onClick={() => setTeam(true)}>{m(manageLabel)}</MenuItem>}
-          <MenuSeparator />
-          <p className="max-w-64 px-2 py-1.5 text-xs text-muted-foreground">
-            {m(KIN_SPACE_COPY.askAgent)}
-          </p>
+          {view.from === "mine" && (
+            <>
+              <MenuSeparator />
+              <p className="max-w-64 px-2 py-1.5 text-xs text-muted-foreground">
+                {m(KIN_SPACE_COPY.askAgent)}
+              </p>
+            </>
+          )}
         </MenuPopup>
       </Menu>
       {team && manageLabel && (

@@ -23,7 +23,7 @@ import { makeMigratedSqliteLayer } from "../persistence/migratedSqlite.testkit.t
 import * as KinShell from "../shell/KinShell.ts";
 import * as KinRecords from "./KinRecords.ts";
 import * as OwnerMoney from "./ownerMoney.ts";
-import { listDef } from "./registers.ts";
+import { listDef, proposalFor } from "./registers.ts";
 
 const orgId = KinOrgId.make("org");
 const ownerId = KinPersonId.make("owner");
@@ -159,6 +159,13 @@ describe("a list made with New list", () => {
           fields: [],
         });
         assert.strictEqual(builtInClash.prefix, "W2");
+        // `F-…` is a file in Files: no list takes that prefix, asked for or picked.
+        const fleet = yield* OwnerMoney.defineList(as(ownerId), { orgId, name: "F 9", fields: [] });
+        assert.strictEqual(fleet.prefix, "F2");
+        assert.strictEqual(
+          (yield* Effect.flip(proposalFor(orgId, { name: "Fx", prefix: "F", fields: [] }))).message,
+          "The key prefix F is Avalon Flow's own. Propose another.",
+        );
         assert.match(
           yield* refusal(
             OwnerMoney.defineList(as(ownerId), { orgId, name: "  leave REQUESTS ", fields: [] }),

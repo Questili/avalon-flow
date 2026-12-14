@@ -261,7 +261,7 @@ function ViewerSpace(props: SpaceProps) {
           />
         ) : (
           <KinWorkFrame
-            title={homeTitle ?? gt`Spaces`}
+            title={gt`Spaces`}
             {...(prepareSearch ? { search: pageSearch(controls, "work") } : {})}
             {...(dock ? {} : { onBack: () => navigation.goBack() })}
           >
@@ -278,16 +278,10 @@ function ViewerSpace(props: SpaceProps) {
                   />
                 ) : state._tag === "failed" ? (
                   <KinLoadFailed title={m(copy.loadFailed)} cause={state.cause} onRetry={refresh} />
-                ) : state._tag === "refused" ? (
-                  <EmptyState
-                    variant="plain"
-                    title={m(copy.noAccessTitle)}
-                    detail={m(copy.noAccessDetail)}
-                  />
                 ) : (
                   <EmptyState
                     variant="plain"
-                    title={m(copy.gone)}
+                    title={m(copy.noAccessTitle)}
                     detail={gt`Go back to Chats to open another space.`}
                   />
                 )}
@@ -667,7 +661,9 @@ function ReadySpace({
             ? gt`Go back and choose another record.`
             : canShape && layout.choices.length
               ? m(HOME_COPY.empty)
-              : m(copy.askAgent)
+              : view.from === "mine"
+                ? m(copy.askAgent)
+                : gt`Go back to Chats to open another space.`
         }
       />
     ) : null;

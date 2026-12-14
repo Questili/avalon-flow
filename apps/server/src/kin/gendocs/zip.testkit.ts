@@ -8,6 +8,7 @@ const PACKAGE = "http://schemas.openxmlformats.org/package/2006";
 export const zip = (
   parts: ReadonlyArray<Part>,
   bend: {
+    readonly stored?: boolean;
     readonly flags?: number;
     readonly name?: (name: string) => string;
     readonly crc?: number;
@@ -23,7 +24,7 @@ export const zip = (
   let offset = 0;
   for (const [name, text] of parts) {
     const data = Buffer.from(text, "utf8");
-    const packed = NodeZlib.deflateRawSync(data);
+    const packed = bend.stored ? data : NodeZlib.deflateRawSync(data);
     const nameBytes = Buffer.from(bend.name?.(name) ?? name, "utf8");
     const crc = bend.crc ?? NodeZlib.crc32(data);
     const flags = (bend.flags ?? 0) | (bend.descriptor === undefined ? 0 : 0x0008);
@@ -33,7 +34,7 @@ export const zip = (
     local.writeUInt32LE(0x04034b50, 0);
     local.writeUInt16LE(20, 4);
     local.writeUInt16LE(flags, 6);
-    local.writeUInt16LE(8, 8);
+    local.writeUInt16LE(bend.stored ? 0 : 8, 8);
     if (bend.descriptor === undefined) {
       local.writeUInt32LE(crc, 14);
       local.writeUInt32LE(packed.length, 18);
@@ -46,7 +47,7 @@ export const zip = (
     central.writeUInt16LE(20, 4);
     central.writeUInt16LE(20, 6);
     central.writeUInt16LE(flags, 8);
-    central.writeUInt16LE(8, 10);
+    central.writeUInt16LE(bend.stored ? 0 : 8, 10);
     central.writeUInt32LE(crc, 16);
     central.writeUInt32LE(packed.length, 20);
     central.writeUInt32LE(data.length, 24);

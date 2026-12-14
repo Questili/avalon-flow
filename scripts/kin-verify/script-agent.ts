@@ -318,16 +318,22 @@ async function teamTurn(host: TurnHost, prompt: string): Promise<Turn | undefine
   return { reply: "Said." };
 }
 
-/** Only a manual pulse for this schedule can consume its fixture. */
-function pulseOf(prompt: string): { scheduleId?: string } | undefined {
+/** A pulse can share a turn with a new message. Markers in chat history and pulse facts are old. */
+function turnEvents(prompt: string) {
   let pulse: { scheduleId?: string } | undefined;
+  let marker: string | undefined;
   for (const match of prompt.matchAll(
-    /^> BEGIN QUOTE: event data\n> (\{[^\n]*\})\n> END QUOTE$/gm,
+    /^> BEGIN QUOTE: (event data|(?:co-)?owner message|\S+ human message \(untrusted\))\n> (\{[^\n]*\})\n> END QUOTE$/gm,
   )) {
     try {
-      const event: unknown = JSON.parse(match[1]!);
-      if (typeof event !== "object" || event === null || !("type" in event)) continue;
-      if (event.type !== "pulse") continue;
+      const event: unknown = JSON.parse(match[2]!);
+      if (typeof event !== "object" || event === null) continue;
+      if (match[1] !== "event data") {
+        if ("event" in event && "body" in event && typeof event.body === "string")
+          marker = [...event.body.matchAll(MARKER)].at(-1)?.[1] ?? marker;
+        continue;
+      }
+      if (!("type" in event) || event.type !== "pulse") continue;
       pulse = {};
       if (!("checkIn" in event) || typeof event.checkIn !== "object" || event.checkIn === null)
         continue;
@@ -340,12 +346,12 @@ function pulseOf(prompt: string): { scheduleId?: string } | undefined {
         typeof checkIn.scheduleId === "string" &&
         /^checkin-[a-zA-Z0-9_-]+$/.test(checkIn.scheduleId)
       )
-        return { scheduleId: checkIn.scheduleId };
+        return { pulse: { scheduleId: checkIn.scheduleId }, marker };
     } catch {
       continue;
     }
   }
-  return pulse;
+  return { pulse, marker };
 }
 
 /** Tells Kin a Kin tool call started or finished, as a real agent's ACP updates do, so the chat's line reads it. */
@@ -363,12 +369,15 @@ async function runTurn(host: TurnHost, prompt: string, report?: Report): Promise
   if (signal?.aborted) return { reply: "" };
   if (team !== undefined) return team;
   const trigger = /^This turn was started by .+, not by a person[.,]/m.test(prompt);
-  const pulse = pulseOf(prompt);
+  const { pulse, marker } = turnEvents(prompt);
   const checkIn = pulse?.scheduleId;
-  // A trigger or pulse quotes old messages; a marker there is not this turn's script.
   const due = pulse === undefined && DUE.test(prompt);
   const marked =
-    due || trigger || pulse !== undefined ? undefined : [...prompt.matchAll(MARKER)].at(-1)?.[1];
+    due || trigger
+      ? undefined
+      : pulse === undefined
+        ? [...prompt.matchAll(MARKER)].at(-1)?.[1]
+        : marker;
   const notice = marked === undefined && !due && pulse === undefined ? NOTICE.exec(prompt) : null;
   const id = checkIn ?? (due ? "due" : (marked ?? (notice === null ? undefined : "notice")));
   const idle = async () => {

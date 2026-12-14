@@ -482,7 +482,7 @@ const shared = {
 export const spaceCatalogueTool = Tool.make("space_catalogue", {
   ...shared,
   description:
-    "Find Space ids, blocks, fields and workflows: each block kind and what it takes, the lists they may read with each field's name, label and type, and what a block may run for them. A list or field that isn't here doesn't exist for them. Read-only.",
+    "Find Space layout options to show a list's entries, choose its columns and set sort order. Returns Space ids, block kinds and inputs, readable lists with field names, labels and types, and workflows blocks can run. A list or field that isn't here doesn't exist for them. Read-only.",
   parameters: SpaceCatalogueInput,
   success: KinSpaceCatalogue,
 }).annotate(McpSchema.EnabledWhen, enabled);
@@ -497,7 +497,7 @@ export const spaceReadTool = Tool.make("space_read", {
 
 export const spaceShapeTool = Tool.make("space_shape", {
   ...shared,
-  description: `Edit Space layout (pipeline board/list, reorder). Create, hide or undo in a Chief DM only. Use space_read's space id and rev, never its name. Personal unless asked for team (team:true on both; owners create, editors can edit). Example ops: [{"op":"move","part":"prospects","into":"home","after":"start"},{"op":"set","part":"pipeline","props":{"layout":"rows","groupBy":null}}]. Hide via set hidden:true. undo:true or restore:N. On ok:false nothing changed; apply the supplied fix. Create: space:"new", create:"Name", optional icon, e.g. ops:[{"op":"add","into":"home","part":{"type":"slot","id":"add-task","slot":"newTask"}}]. Part ids lowercase, never camelCase. blank:true rebuild only on request. Work/figures first; one main add, ≤3 related actions. Give readable titles. Only explicit button-only requests get controlsOnly:true. space_catalogue has fields, slots and workflow guide (draft; owner activates). Separate team field edits. New list: list_define then await approval. Never edits records or grants access (Settings → Team). Tell where in All spaces.`,
+  description: `Edit Space layout: show a list's entries, choose its columns and sort order, reorder a pipeline board or list. Create, hide or undo in a Chief DM only. Use space_read's space id and rev, never its name. Personal unless asked for team (team:true on both; owners create, editors can edit). Example ops: [{"op":"move","part":"prospects","into":"home","after":"start"},{"op":"set","part":"pipeline","props":{"layout":"rows","groupBy":null}}]. Hide via set hidden:true. undo:true or restore:N. On ok:false nothing changed; apply the supplied fix. Create: space:"new", create:"Name", optional icon, e.g. ops:[{"op":"add","into":"home","part":{"type":"slot","id":"add-task","slot":"newTask"}}]. Part ids lowercase, never camelCase. blank:true rebuild only on request. Work/figures first; one main add, ≤3 related actions. Give readable titles. Only explicit button-only requests get controlsOnly:true. space_catalogue has fields, slots and workflow guide (draft; owner activates). Separate team field edits. New list: list_define then await approval. Never edits records or grants access (Settings → Team). Tell where in All spaces.`,
   parameters: SpaceShapeInput,
   success: SpaceShapeResult,
 }).annotate(McpSchema.EnabledWhen, enabled);
