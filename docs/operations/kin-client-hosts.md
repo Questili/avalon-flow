@@ -57,28 +57,31 @@ The nightly backup is skipped while `~kin/.config/kin/backup.env` is missing. No
 
 ### Remote access
 
-The host's own tools offer two ways to reach a server on the internet. Nothing here sets up a public DNS name or an HTTPS proxy in front of the server.
+Give the hosted web app, phones and desktops one public HTTPS address. We don't use T3 Connect for client hosts.
 
-- **T3 Connect** (what the host README uses). It is T3 Code's service, run by T3 Tools, Inc.; the build's `.env` names its relay. In a kin shell:
+1. Point a DNS A record at the server's public IPv4 address. Add an AAAA record only if this host also serves IPv6. Use a neutral name such as `h01.example.org` and a neutral host label: anyone can read the label at `/.well-known/t3/environment`. Each address must reach this host on port 80, even from the host itself. The script checks this with a temporary challenge file, so the public address can sit behind 1:1 NAT.
+2. At the provider, allow inbound TCP **22, 80 and 443 only**. Require SSH keys, not passwords. Keep port 80 open for certificate renewal. The script changes neither the firewall nor SSH. Leave `T3CODE_LAN` and `T3CODE_HOST` unset: only nginx should face the internet.
+3. From the root-owned clone, replacing the name and optional email:
 
-  ```bash
-  t3 connect link --headless
-  systemctl --user restart kin-server
-  ```
+   ```bash
+   sudo /root/kin-ops/ops/kin/host/public-address.sh h01.example.org --email ops@example.org
+   ```
 
-  It prints a sign-in URL and code. Whoever completes it links the host to their T3 account, and every device signed in to that account can reach the host. So the owner completes it with their own account, not yours, and that account becomes their key to the host. Give them the URL and code the way you give a pairing link (below). A free T3 account links up to 3 hosts. To undo it, `t3 connect logout`.
+**You should see** four `OK` lines: the public address returns this server's environment id, HTTP redirects to HTTPS, the server port stays on loopback, and the OAuth issuer stays HTTPS even with forged headers. The last check can't see the client IP without signing in. The script installs nginx and Certbot, gets a Let's Encrypt certificate, sets `KIN_PUBLIC_URL` in `~kin/.t3/service.env` and checks that the running server picked it up. If a restart failed, rerun the same command. Public uploads stop at 50 MB.
 
-- **Tailscale.** Install Tailscale on the server and let `kin` operate it. Then `t3 pair --tailscale` publishes the server on the tailnet over HTTPS and prints a link there. The owner's devices must join the same tailnet.
+**If not:** check DNS and the provider rules, then `sudo nginx -t` and `sudo systemctl status certbot.timer`. Rerun the command after fixing the problem or changing the server port. The site keeps no request logs, even for proxy failures or rate limits, because URLs can contain credentials. Use `--staging` only on a test server: devices and health checks won't trust its certificate.
+
+**Private alternative:** instead of publishing the host, install Tailscale and allow `kin` to operate it. Join the devices to the same tailnet and use `t3 pair --tailscale` in a kin shell.
 
 ### The first pairing link
 
-In a kin shell:
+In a kin shell, use the public name:
 
 ```bash
-t3 pair --ttl 30m
+t3 auth pairing create --base-url https://h01.example.org --ttl 30m
 ```
 
-It prints a link and a QR code, its expiry, and notes. The link holds the server's direct address, or its tailnet address with `--tailscale`; it never goes through T3 Connect. Read the notes: a link the owner's device can't reach is useless (for example `This URL is only reachable from this machine.`). The link works once and lasts 5 minutes unless you pass `--ttl`.
+Look for `Issued client pairing token <id>.`, then `Token:`, **`Pair URL: https://h01.example.org/pair#token=<token>`** and `Expires at:` (UTC). Copy only the full Pair URL. It works once, for 30 minutes here or 5 minutes without `--ttl`. There is no `--role` flag. Leave out `--scope` for owner access (including `access:write`); specifying scopes replaces the defaults. Use team invitations for teammates.
 
 **Give it safely.** Anyone who opens it first becomes an owner-level device. Call the owner on the number you wrote down at signing. While you are both on the call, send the link and wait until they have opened it. Never put it in email, a ticket or a shared chat.
 
@@ -131,7 +134,7 @@ The last line `update.sh` prints says what runs now. Its exit code:
 
 ### Read fleet health
 
-One line per host: `name reachable commit=<sha> behind=<n> migrations=<t3>/K<kin> backup=<age> disk=<MiB free> AI=<state>`, then `OK` or `FAIL: <problem>`. `behind` counts commits on your named revision that the host lacks; lag alone is not a failure. `?` means unknown.
+One line per host: `name reachable commit=<sha> behind=<n> migrations=<t3>/K<kin> backup=<age> disk=<MiB free> AI=<state>`, then `OK` or `FAIL: <problem>`. Public hosts also show `HTTPS=ok` or `HTTPS=failed`. On failure, check DNS, nginx and certificate renewal: the site must answer within five seconds and its certificate must have more than 14 days left. `behind` counts commits on your named revision that the host lacks; lag alone is not a failure. `?` means unknown.
 
 | Line ends in                        | Meaning                                                               |
 | ----------------------------------- | --------------------------------------------------------------------- |
@@ -161,8 +164,7 @@ The drill takes the newest database copy, nightly or update. If the second line 
 **Prove who is asking.** Call back the person you wrote down at signing, on the number you wrote down. Never act on the request where it arrived (email, chat, a call from a new number). If they can't be reached, wait.
 
 1. **List the sessions.** In a kin shell, `t3 auth session list`. The owner's devices hold `access:write` in their scopes. Teammates' sessions hold only `kin:chat`. Sessions with subject `cli` or `cli-issued-session` come from the host shell. Find the lost device by its `client:` line and `last connected`. The list doesn't name the person.
-2. **Let the owner back in.** Make a link as on [day one](#the-first-pairing-link) and hand it over the same way.
-3. **Cut off the lost device.** Once the owner is in:
+2. **Cut off the lost device first.** Otherwise a stolen device stays signed in:
 
    ```bash
    t3 auth session revoke <session id>
@@ -170,7 +172,7 @@ The drill takes the newest database copy, nightly or update. If the second line 
 
    It prints `Revoked session <id>.` for each one. On this host a revoke from the shell also blocks that device from pairing again until the owner lets it back in from Settings ([Avalon Flow's sign-in rules](../kin/auth.md#revoking-and-blocking-a-device)). Then `t3 auth session list` no longer shows it.
 
-4. **On a T3 Connect host, also:** `t3 auth connect-device list`, then `t3 auth connect-device revoke <code>` for the lost device. A device still signed in to the owner's T3 account can get a new session through the relay on its own while new-device approval is off. So the owner turns on **Require approval for new devices** in **Settings → Sharing & access** from the new device. There is no shell command for that switch.
+3. **Let the owner back in.** Make a link as on [day one](#the-first-pairing-link) and hand it over the same way.
 
 The AI sign-ins live on the host, not on the device, so they keep working.
 
@@ -178,9 +180,9 @@ The AI sign-ins live on the host, not on the device, so they keep working.
 
 **When:** an update broke the data, or the disk or the server is gone.
 
-**What the nightly backup holds** ([`backup.sh`](../../ops/kin/host/backup.sh)): all of `~/.t3/userdata` and `~/.t3/service.env`. That is the database (as a consistent copy), attachments, files and memory blobs (checked against their hashes), the secret store (connection keys, the GitHub App key, the T3 Connect link), settings, document recipes and the environment id. It leaves out logs, worktrees and caches the server rebuilds.
+**What the nightly backup holds** ([`backup.sh`](../../ops/kin/host/backup.sh)): all of `~/.t3/userdata` and `~/.t3/service.env`. That is the database (as a consistent copy), attachments, files and memory blobs (checked against their hashes), the secret store (connection keys, the GitHub App key), settings, document recipes and the environment id. It leaves out logs, worktrees and caches the server rebuilds.
 
-**What it does not hold:** `~/.config/kin/` (`backup.env`, the Android push key file), the Claude and Codex sign-ins, the `gh` login, `~/.t3/worktrees` (agents' unpushed work), `/etc/kin-litestream/`, and the builds and root-owned sandbox parts, which `install.sh` makes again.
+**What it does not hold:** `~/.config/kin/` (`backup.env`, the Android push key file), the Claude and Codex sign-ins, the `gh` login, `~/.t3/worktrees` (agents' unpushed work), `/etc/kin-litestream/`, the nginx site and certificates, and the builds and root-owned sandbox parts, which `install.sh` makes again.
 
 ### After a bad update
 
@@ -188,7 +190,7 @@ The AI sign-ins live on the host, not on the device, so they keep working.
 
 ### Onto a brand-new server
 
-1. Set up the new server as in [section 1](#1-new-host-day-one), installing the commit the old host ran (its `commit=` in `fleet-health.sh`). Attach the backup volume, or copy the chosen `kin-<date>` folder to a private place on it.
+1. Do only the [install step](#install) on the new server, installing the commit the old host ran (its `commit=` in `fleet-health.sh`). Attach the backup volume, or copy the chosen `kin-<date>` folder to a private place on it.
 2. The new install made its own company. Put it aside, as kin:
 
    ```bash
@@ -200,17 +202,18 @@ The AI sign-ins live on the host, not on the device, so they keep working.
 
 3. Run the **Nightly backup** and **Restore and check** blocks of [restore.md](../../ops/kin/host/restore.md).
 4. Put back what the backup doesn't hold: `backup.env` (then run the first backup as on day one), the push key file, Litestream's files if used. If the restored `service.env` sets `T3CODE_PORT`, rerun `sudo /root/kin-ops/ops/kin/host/setup.sh`.
-5. The owner signs in to an AI account again, and reconnects GitHub under **Settings → Connections → GitHub**.
-6. Run `health.sh` and `restore-drill.sh`. Then the checks at the end of restore.md: phones reconnect, recent records are there, an attachment opens.
+5. For a public host, point DNS at the new server and rerun [Remote access](#remote-access) there with the same name. The backup restores `KIN_PUBLIC_URL`, not the proxy or certificate. For a private host, set up Tailscale again.
+6. The owner signs in to an AI account again, and reconnects GitHub under **Settings → Connections → GitHub**.
+7. Run `health.sh` and `restore-drill.sh`. Then the checks at the end of restore.md: phones reconnect, recent records are there, an attachment opens.
 
-**If the old server still runs,** stop it before you start the new one. Both would hold the same environment id and T3 Connect link.
+**If the old server still runs,** stop it before you start the new one. Both would hold the same environment id.
 
 ## 5. Move a company to another server
 
 **When:** a bigger server, another region, or another provider.
 
 1. Agree a time with the owner. The app is unavailable from step 3 until the restore is checked.
-2. Install the new server as in [section 1](#1-new-host-day-one), at the commit the old one runs. Don't pair anyone to it.
+2. Do only the [install step](#install) on the new server, at the commit the old one runs. Don't pair anyone to it.
 3. On the old server, as kin, stop it and take a last backup:
 
    ```bash
@@ -224,7 +227,7 @@ The AI sign-ins live on the host, not on the device, so they keep working.
 
 4. Copy the new `kin-<date>` folder to the new server. It holds secrets in plain text: copy it over SSH, into a folder only `kin` can read.
 5. Restore it on the new server from step 2 of [Onto a brand-new server](#onto-a-brand-new-server).
-6. Devices that used the old server's direct or Tailscale address need the new one: pair them again as on [day one](#the-first-pairing-link).
+6. Keep the DNS record pointing to the new host after running `public-address.sh` there. Devices that used the old server's direct or Tailscale address need the new one: pair them again as on [day one](#the-first-pairing-link).
 7. After a week of the new host passing `health.sh`, remove the old server as in [section 6](#6-a-client-leaves), steps 3 to 5.
 
 ## 6. A client leaves
@@ -243,12 +246,13 @@ Wait until the owner confirms they opened the ZIP.
 
 There is no command that deletes a company. Destroying the server and its backups is the procedure. Some things live outside the server and survive that, so end them first:
 
-1. **On the server, in a kin shell:**
-   - `t3 connect logout` turns T3 Connect off, removes the host's link at the relay and clears its sign-in.
-   - The owner signs out of each AI account under **Settings → Providers**. If `~/.t3/service.env` holds a provider token, the owner revokes it in their provider account.
+1. **AI accounts:** the owner signs out of each AI account under **Settings → Providers**. If `~/.t3/service.env` holds a provider token, the owner revokes it in their provider account.
 2. **In the client's accounts** (the owner does these; the server can't):
    - GitHub: **Disconnect** under Settings → Connections → GitHub, then revoke GitHub CLI in GitHub's Settings → Applications. If Avalon Flow made a GitHub App, delete it on GitHub from its settings page and uninstall it from their organisations.
    - Mail: remove Avalon Flow's access in each Google or Microsoft account. If they made a sign-in client only for Avalon Flow, delete it; one their other mail apps share stays.
+
+   **Operator:** after the owner disconnects everything, remove the DNS record before releasing the IP address, or remove the server from the tailnet.
+
 3. **Backups:** the backup volume (14 days of `kin-<date>` folders), `~/kin-update-backups` and any `~/kin-clear-all-backup` on the server, the Litestream bucket path and its access key if used, any folder you copied for a move or a drill, and every snapshot or image of the server or its volumes at the provider.
 4. **The server:** destroy it with its disks at the provider. The Android push key file and the `KIN_APNS_*` keys on it belong to the Avalon Flow app, not the client. If anyone else ever had a shell on that server, replace those keys.
 5. **Confirm nothing is left:** the provider console shows no server, volume, snapshot or image for the client; the Litestream bucket has nothing under its path; the host is gone from your hosts file and `fleet-health.sh`; no copy of a `kin-<date>` folder is on your own machine.

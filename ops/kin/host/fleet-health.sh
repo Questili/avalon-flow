@@ -42,6 +42,7 @@ if (!hosts.length) refuse("No hosts in the hosts file.");
 const problems = {
   service: "service is not stable",
   port: "server did not answer",
+  public: "check public address and certificate",
   commit: "cannot confirm the running build",
   migrations: "cannot confirm both migration heads",
   sandbox: "sandbox version or port mismatch",
@@ -78,7 +79,7 @@ async function check({ name, target }) {
   } catch {
     report = null;
   }
-  const checks = Object.keys(problems);
+  const checks = Object.keys(problems).filter(key => key !== "public" || report?.public !== undefined);
   if (checks.some(key => typeof report?.[key]?.ok !== "boolean" || typeof report[key].detail !== "string")) {
     process.exitCode = 1;
     return name + " reachable FAIL: invalid health report";
@@ -107,6 +108,7 @@ async function check({ name, target }) {
     name, "reachable", "commit=" + (sha ?? "?"), "behind=" + behind,
     "migrations=" + (migrations ?? "?"), "backup=" + backup,
     "disk=" + (free ? free + "MiB" : "?"), "AI=" + (report.account.ok ? "signed-in" : "sign-in-needed"),
+    ...(report.public ? ["HTTPS=" + (report.public.ok ? "ok" : "failed")] : []),
     problem ? "FAIL: " + problem : "OK",
   ].join(" ");
 }

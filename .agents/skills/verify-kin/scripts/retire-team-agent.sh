@@ -21,14 +21,18 @@ out="$(kv as zoya rpc kin.lead.retire "{\"agentId\":\"$CHIEF\",\"nextTeamAgentId
 [[ "$(team)" == "$CHIEF" ]] || fail "Zoya changed the team agent: $out"
 
 kv as owner web open "/kin?settings=agents" >/dev/null
-kv as owner web click --name "Chief of staff" --role link >/dev/null ||
+kv as owner web click --name "Open Chief of staff" --role button >/dev/null ||
   fail "Settings → Agents has no Chief of staff to open"
 kv as owner web click --name "Retire agent" >/dev/null || fail "Chief of staff's page has no Retire agent"
 kv as owner web wait "Who should the team talk to instead?" >/dev/null ||
   fail "retiring the team agent didn't ask who the team talks to instead"
+# The confirm is the top dialog, so its own Retire agent is the one clicked; it waits for a pick.
+expect_in "$(kv as owner web snapshot)" 'button "Retire agent" [disabled]' "the confirm retires with nobody picked"
 kv as owner web click --name "Choose an agent" >/dev/null || fail "the picker can't be opened"
 kv as owner web click --name "Finance" --role menuitemradio >/dev/null || fail "Finance isn't offered"
-kv as owner web click --name "Retire agent" --within "Retire Chief of staff?" >/dev/null ||
+# The pick leaves its menu open over the confirm; its trigger, now named for the pick, closes it.
+kv as owner web click --name "Finance" --role button >/dev/null
+kv as owner web click --name "Retire agent" --role button >/dev/null ||
   fail "the confirm's Retire agent can't be clicked"
 for _ in $(seq 1 20); do
   [[ "$(team)" == "$FIN" ]] && break

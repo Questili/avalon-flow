@@ -282,6 +282,13 @@ export const makeClaudeAuth = Effect.fn("ClaudeAuth.make")(function* (options: {
                 "Paste the code that claude.ai shows, then try again.",
               );
             }
+            // Without text on both sides of its `#`, the CLI asks again and never exits.
+            if (!/.#./u.test(code)) {
+              return yield* failure(
+                "complete",
+                "That code is incomplete. Copy the whole code, including the part after #.",
+              );
+            }
             submitted = true;
             yield* Queue.offer(stdin, `${code}\n`);
             yield* context.verifying;

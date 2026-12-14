@@ -50,6 +50,19 @@ health_main() {
     report port false "$url did not answer; check T3CODE_PORT and restart kin-server"
   fi
 
+  local public=""
+  if [ -f "$SERVICE_ENV" ]; then
+    public="$(sed -nE "s/^[[:space:]]*(export[[:space:]]+)?KIN_PUBLIC_URL[[:space:]]*=[[:space:]]*['\"]?([^'\"]*)['\"]?[[:space:]]*$/\\2/p" "$SERVICE_ENV" | tail -n1)"
+  fi
+  if [ -n "$public" ]; then
+    if [[ "$public" =~ ^https://[a-zA-Z0-9.-]+(:[0-9]+)?/?$ ]] &&
+      curl -fs --max-time 5 --location --max-redirs 0 -o /dev/null -w '%{certs}' "${public%/}/.well-known/t3/environment" |
+        openssl x509 -noout -checkend 1209600 >/dev/null 2>&1; then
+      report public true "HTTPS answered, certificate valid for more than 14 days"
+    else
+      report public false "check public address and certificate"
+    fi
+  fi
   if ! sha="$(running_commit)"; then
     report commit false "cannot verify running build; check kin-server and its KIN_BUILD_COMMIT"
   elif [ "$(readlink "$CURRENT")" != "$BUILDS/$sha" ] || [ ! -f "$CURRENT/apps/server/dist/bin.mjs" ]; then

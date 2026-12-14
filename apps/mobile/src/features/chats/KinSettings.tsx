@@ -8,6 +8,13 @@ import type { KinHost } from "@t3tools/client-runtime/kin/kinHost";
 import { KIN_PROFILE_COPY } from "@t3tools/client-runtime/kin/kinProfiles";
 import { KIN_MY_MAILBOX_COPY } from "@t3tools/client-runtime/kin/kinConnections";
 import { KIN_OWN_CONNECTIONS_COPY } from "@t3tools/client-runtime/kin/kinOwnConnections";
+import { kinLeadAccounts } from "@t3tools/client-runtime/kin/kinLeadPresentation";
+import {
+  AuthProvidersManageScope,
+  PROVIDER_DISPLAY_NAMES,
+  sessionGrantsScope,
+  type EnvironmentId,
+} from "@t3tools/contracts";
 import { useGT, useMessages } from "gt-react-native";
 import {
   KIN_NOTIFICATIONS_OPENS,
@@ -26,6 +33,7 @@ import { ScreenContent } from "../../components/ui/ScreenContent";
 import { KinScrollView } from "./components/KinScrollView";
 import { KinLanguageRow } from "./components/KinLanguageRow";
 import { useEnvironments } from "../../state/environments";
+import { useEnvironmentServerConfig } from "../../state/entities";
 import { environmentSession } from "../../state/session";
 import { SettingsRow } from "../settings/components/SettingsRow";
 import { SettingsSection } from "../settings/components/SettingsSection";
@@ -148,7 +156,13 @@ export function KinSettings(props: {
     kinScheduled.listRead.permissionAtom(host._tag === "host" ? host.environmentId : null),
   );
   const attention = useKinComputerAttention(kinClient, company);
-  const rows = kinPhoneSettingsRows({ ownerLevel: company !== null, rules });
+  const rows = kinPhoneSettingsRows({
+    ownerLevel: company !== null,
+    rules,
+    // The coding app's own Settings already lists Providers.
+    aiAccounts:
+      !inCodingApp && session !== null && sessionGrantsScope(session, AuthProvidersManageScope),
+  });
   // What Kin checked is everyone's: a teammate's holds the watches on their own things.
   const here =
     host._tag === "host" && orgId !== null ? { environmentId: host.environmentId, orgId } : null;
@@ -187,6 +201,8 @@ export function KinSettings(props: {
           if (page === "mailRules") return <KinMailRulesSettingsRow key={page} {...here} />;
           if (page === "rules") return <KinRulesSettingsRow key={page} {...here} />;
           if (page === "deals") return <KinDealsSettingsRow key={page} {...here} />;
+          if (page === "aiAccounts")
+            return <KinAiAccountsRow key={page} environmentId={here.environmentId} />;
           const row = COMPANY_ROWS[page];
           if (row === undefined) return null;
           return (
@@ -338,13 +354,49 @@ export function KinSettings(props: {
             "sections",
             "deals",
           ])}
-          {companySection(gt`Agents & automation`, ["agents", "rules", "memory", "mailRules"])}
+          {companySection(gt`Agents & automation`, [
+            "agents",
+            "aiAccounts",
+            "rules",
+            "memory",
+            "mailRules",
+          ])}
           {companySection(gt`Activity`, ["watches", "host"])}
           {company !== null && rows.company.includes("stop") ? <KinStopRows {...company} /> : null}
           {company === null ? null : <KinDeveloperSettings {...company} />}
         </KinScrollView>
       </ScreenContent>
     </View>
+  );
+}
+
+/** The AI accounts agents run on, and whether one is signed in, as the first agent's form checks. */
+function KinAiAccountsRow(props: { readonly environmentId: EnvironmentId }) {
+  const gt = useGT();
+  const navigation = useNavigation();
+  const config = useEnvironmentServerConfig(props.environmentId);
+  const providers = config?.providers ?? null;
+  const { signedIn, checking } = kinLeadAccounts(
+    providers,
+    config?.settings.kinNonClaudeAgents === true,
+  );
+  const names = (providers ?? [])
+    .filter((provider) => signedIn.has(provider.instanceId))
+    .map(
+      (provider) =>
+        provider.displayName ?? PROVIDER_DISPLAY_NAMES[provider.driver] ?? provider.driver,
+    )
+    .join(", ");
+  const value =
+    names !== "" ? gt`${{ names }} signed in` : checking ? undefined : gt`Not signed in`;
+  return (
+    <SettingsRow
+      labelWholeWords
+      icon="person.crop.circle"
+      label={gt`Providers`}
+      {...(value === undefined ? {} : { value, valuePosition: "below" as const })}
+      onPress={() => navigation.navigate("SettingsProviderAccounts")}
+    />
   );
 }
 

@@ -353,7 +353,10 @@ const make = Effect.gen(function* () {
         agentId: input.agentId,
         orgName: lead.orgName,
         name: lead.name,
-      }).pipe(Effect.catch(failed("The schedule could not be saved.")));
+      }).pipe(
+        Effect.provideService(SqlClient.SqlClient, sql),
+        Effect.catch(failed("The schedule could not be saved.")),
+      );
     const projectId = leadProjectId(input.orgId, input.agentId);
     const inbox = yield* inboxThread(input.orgId, input.agentId, projectId, model).pipe(
       Effect.catch(failed("The schedule could not be saved.")),

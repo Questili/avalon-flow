@@ -16357,5 +16357,6 @@
   "6a468bcefa6d9254": "Choisissez une entreprise existante pour compléter les informations manquantes sans remplacer les vôtres.",
   "f5162206cf49628e": "Cet export est trop volumineux pour un seul fichier ; demandez une sauvegarde à la personne qui gère le serveur.",
   "8244f511b0fb6130": "Un zip de vos clients, contacts, projets, listes, documents et fichiers, de votre équipe et des discussions que vous pouvez lire.",
-  "eec88ac1d53a06af": "Ce n'est pas une sauvegarde complète : l'import restaure les clients, contacts, projets et entrées. Les clés, les connexions et les coordonnées bancaires ne sortent jamais."
+  "eec88ac1d53a06af": "Ce n'est pas une sauvegarde complète : l'import restaure les clients, contacts, projets et entrées. Les clés, les connexions et les coordonnées bancaires ne sortent jamais.",
+  "631ee75d005b9f39": [["names"], " connecté"]
 }
