@@ -1,10 +1,16 @@
-import { KIN_FILES, type KinFilesOutcome } from "@t3tools/client-runtime/kin/kinFiles";
+import {
+  KIN_FILES,
+  kinFilesRefusal,
+  type KinFilesOutcome,
+} from "@t3tools/client-runtime/kin/kinFiles";
+import type { KinFileSendRead } from "@t3tools/client-runtime/kin/kinFileSend";
+import { runKinCommand } from "@t3tools/client-runtime/kin/kinRunCommand";
 import { KIN_CHECK_CONNECTION } from "@t3tools/client-runtime/kin/kinAnswers";
 import { createKinFileLinkReader } from "@t3tools/client-runtime/kin/kinFileLink";
 import { makeKinFilesClient } from "@t3tools/client-runtime/kin/kinFilesClient";
 import { makeKinFilesHooks } from "@t3tools/client-runtime/kin/react/kinFilesHooks";
-import { settlePromise } from "@t3tools/client-runtime/state/runtime";
-import type { EnvironmentId, KinAttachment, KinOrgId } from "@t3tools/contracts";
+import { settlePromise, squashAtomCommandFailure } from "@t3tools/client-runtime/state/runtime";
+import type { EnvironmentId, KinAttachment, KinFileId, KinOrgId } from "@t3tools/contracts";
 import * as Effect from "effect/Effect";
 import { AsyncResult, Atom } from "effect/reactivity";
 
@@ -25,6 +31,7 @@ import { environmentSession } from "../../../state/session";
 import { uploadComposerAttachmentShared } from "../../../state/composer-attachment-uploads";
 import { kinFilesDownload } from "./kinFilesLocal";
 import { kinHookApp } from "./kinHookApp";
+import { kinLocalAttachment } from "./kinLocalAttachment";
 
 export { kinFilesPick } from "./kinFilesLocal";
 
@@ -189,6 +196,46 @@ export async function kinFilesShare(input: {
     return null;
   } catch (cause) {
     return nativeViewerErrorMessage(cause);
+  } finally {
+    local.dispose();
+  }
+}
+
+/**
+ * Send to chat: a file's newest bytes, read with this phone's own session, as a copy a chat's box
+ * owns; the host's refusal, or what went wrong, otherwise.
+ */
+export async function kinFilesChatCopy(input: {
+  readonly environmentId: EnvironmentId;
+  readonly orgId: KinOrgId;
+  readonly id: KinFileId;
+  readonly signal: AbortSignal;
+}): Promise<KinFileSendRead<DraftComposerAttachment>> {
+  const failed = m(KIN_FILES.openFailed);
+  const answer = await runKinCommand(appAtomRegistry, kinFiles.get, {
+    environmentId: input.environmentId,
+    input: { orgId: input.orgId, id: input.id },
+  });
+  if (answer._tag !== "Success")
+    return { _tag: "refused", message: kinFilesRefusal(squashAtomCommandFailure(answer), failed) };
+  const open = answer.value.open;
+  const local =
+    open === undefined
+      ? null
+      : await kinFilesFetchLocal(input.environmentId, open.url, input.signal);
+  if (open === undefined || local === null) return { _tag: "refused", message: failed };
+  try {
+    const file = { uri: local.uri, name: open.name, mimeType: open.mimeType };
+    const attachment = await kinLocalAttachment(file, failed);
+    return {
+      _tag: "read",
+      name: open.name,
+      mimeType: open.mimeType,
+      bytes: attachment.sizeBytes,
+      body: attachment,
+    };
+  } catch (cause) {
+    return { _tag: "refused", message: cause instanceof Error ? cause.message : failed };
   } finally {
     local.dispose();
   }

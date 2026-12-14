@@ -30,6 +30,7 @@ import {
   type KinFileIcon,
   type KinFilesOutcome,
 } from "@t3tools/client-runtime/kin/kinFiles";
+import { kinFileSendTooLarge } from "@t3tools/client-runtime/kin/kinFileSend";
 import { squashAtomCommandFailure } from "@t3tools/client-runtime/state/runtime";
 import {
   EnvironmentId,
@@ -62,12 +63,14 @@ import { NativeScrollView } from "../../native/NativeScrollViewMarker";
 import { appAtomRegistry } from "../../state/atom-registry";
 import { useAtomCommand } from "../../state/use-atom-command";
 import { KinLoadFailed } from "./components/KinLoadFailed";
+import { KinFileSendSheet } from "./components/KinSendToChatSheet";
 import { KinFilesUndoToast } from "./components/KinFilesUndoToast";
 import { KinFilesPath } from "./components/KinFilesPath";
 import { KinLoading } from "./components/KinScreenState";
 import { KinWorkRowSkeletons } from "./components/KinSkeletons";
 import { KinWorkLoading, KinWorkStaleNotice } from "./components/KinWorkPieces";
 import { kinLines, useKinTextGrows, useKinTimeStacks } from "./components/kinTextGrows";
+import { kinClient } from "./state/kinClient";
 import { kinFileMenuActions } from "./state/kinFilesMenu";
 import {
   kinFiles,
@@ -228,6 +231,8 @@ export function KinFilesPage(
   const getFile = useAtomCommand(kinFiles.get, quiet);
   const done = useAtomValue(kinFilesDoneAtom);
   const [problem, setProblem] = useState<string | null>(null);
+  const [sending, setSending] = useState<KinFileItem | null>(null);
+  const canPost = useAtomValue(kinClient.send.permissionAtom(environmentId));
   const [busy, setBusy] = useState<string | null>(null);
   const scope = useRef(new AbortController());
   // oxlint-disable-next-line t3code/no-unreasoned-state-sync -- leaving the screen cancels its downloads
@@ -395,6 +400,11 @@ export function KinFilesPage(
         return open(item, path);
       case "share":
         return shareFile(item);
+      case "sendToChat": {
+        // Said before leaving Files: a chat can't take it.
+        const tooLarge = kinFileSendTooLarge(item, m);
+        return tooLarge === null ? setSending(item) : setProblem(tooLarge);
+      }
       case "rename":
         return navigation.navigate("KinFileName", {
           ...base,
@@ -533,6 +543,7 @@ export function KinFilesPage(
         now={now}
         canChange={canChange}
         canLabel={canLabel}
+        canPost={canPost}
         busy={busy !== null}
         onAct={(action) =>
           item === "recent" ? push({ view: "recent" }) : void act(action, item, path)
@@ -707,6 +718,7 @@ export function KinFilesPage(
             names,
             canChange,
             canLabel,
+            canPost,
             busy,
             now.getTime(),
             display.sort,
@@ -780,6 +792,14 @@ export function KinFilesPage(
           }
         />
       </ScreenContent>
+      {sending === null ? null : (
+        <KinFileSendSheet
+          environmentId={environmentId}
+          orgId={orgId}
+          item={sending}
+          onClose={() => setSending(null)}
+        />
+      )}
       {toast === null ? null : (
         <KinFilesUndoToast
           key={toast.at}
@@ -866,6 +886,7 @@ function KinFileRow(props: {
   readonly now: Date;
   readonly canChange: boolean;
   readonly canLabel: boolean;
+  readonly canPost: boolean;
   readonly busy: boolean;
   readonly onAct: (action: string) => void;
 }) {
@@ -897,7 +918,12 @@ function KinFileRow(props: {
       ? []
       : kinFileMenuActions(
           item,
-          { change: props.canChange, label: props.canLabel, busy: props.busy },
+          {
+            change: props.canChange,
+            label: props.canLabel,
+            post: props.canPost,
+            busy: props.busy,
+          },
           m,
         );
   const menu =

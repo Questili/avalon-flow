@@ -1,3 +1,4 @@
+import { KIN_FILE_SEND, kinFileSendable } from "@t3tools/client-runtime/kin/kinFileSend";
 import {
   KIN_FILES,
   kinFileActionLabel,
@@ -23,7 +24,13 @@ export function kinFileMenuActions(
     | "role"
     | "untrusted"
   >,
-  may: { readonly change: boolean; readonly label?: boolean; readonly busy: boolean },
+  may: {
+    readonly change: boolean;
+    readonly label?: boolean;
+    /** Send to chat: this person may post in a chat. */
+    readonly post?: boolean;
+    readonly busy: boolean;
+  },
   resolve: MessageResolver = m,
 ) {
   const offered = kinFileActions(item)
@@ -59,7 +66,18 @@ export function kinFileMenuActions(
     title: resolve(KIN_FILES.share),
     attributes: { disabled: may.busy, destructive: false },
   };
-  return [share, ...offered, ...owners];
+  const send =
+    may.post === true && kinFileSendable(item)
+      ? [
+          {
+            id: "sendToChat",
+            title: resolve(KIN_FILE_SEND.action),
+            image: "bubble.left",
+            attributes: { disabled: may.busy, destructive: false },
+          },
+        ]
+      : [];
+  return [share, ...send, ...offered, ...owners];
 }
 
 /** How the app's file viewer shows an opened file: its image or PDF viewer, else as a document. */

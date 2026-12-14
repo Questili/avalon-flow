@@ -7,6 +7,11 @@ import {
   kinFileVersions,
   type KinFileVersionView,
 } from "@t3tools/client-runtime/kin/kinFiles";
+import {
+  kinFileSendable,
+  kinFileSendTooLarge,
+  KIN_FILE_SEND,
+} from "@t3tools/client-runtime/kin/kinFileSend";
 import { squashAtomCommandFailure } from "@t3tools/client-runtime/state/runtime";
 import { EnvironmentId, KinFileId, KinOrgId, type KinFilesGetResult } from "@t3tools/contracts";
 import { FILE_TEXT_PREVIEW_MAX_BYTES } from "@t3tools/shared/filePreview";
@@ -14,6 +19,7 @@ import { Image as ExpoImage } from "expo-image";
 import * as Option from "effect/Option";
 import { AsyncResult } from "effect/reactivity";
 import * as Schema from "effect/Schema";
+import { useAtomValue } from "@effect/atom-react";
 import { useMessages } from "gt-react-native";
 import { useEffect, useRef, useState } from "react";
 import { Pressable, View } from "react-native";
@@ -35,8 +41,10 @@ import { appAtomRegistry } from "../../state/atom-registry";
 import { useAtomCommand } from "../../state/use-atom-command";
 import { KinFileText } from "./components/KinFileText";
 import { KinLoadFailed } from "./components/KinLoadFailed";
+import { KinFileSendSheet } from "./components/KinSendToChatSheet";
 import { KinScrollView, useKinBottomInset } from "./components/KinScrollView";
 import { KinWorkLoading } from "./components/KinWorkPieces";
+import { kinClient } from "./state/kinClient";
 import { kinFileReadsAs } from "./state/kinFileText";
 import { kinFilePreviewKind } from "./state/kinFilesMenu";
 import {
@@ -140,6 +148,8 @@ function KinFileView(
   const [again, setAgain] = useState<"share" | "view" | null>(null);
   // What is opening, shown on its own row so nothing below moves.
   const [busy, setBusy] = useState<"share" | "view" | null>(null);
+  const [sending, setSending] = useState(false);
+  const canPost = useAtomValue(kinClient.send.permissionAtom(environmentId));
   const [viewing, setViewing] = useState<{
     readonly source: FilePreviewSource;
     readonly dispose: () => void;
@@ -336,9 +346,31 @@ function KinFileView(
             disabled={waiting}
             onPress={() => void share()}
           />
+          {!canPost || !kinFileSendable(item) ? null : (
+            <ListRow
+              icon="bubble.left"
+              label={m(KIN_FILE_SEND.action)}
+              disabled={waiting}
+              onPress={() => {
+                // Said before leaving Files: a chat can't take it.
+                const tooLarge = kinFileSendTooLarge(item, m);
+                setAgain(null);
+                setProblem(tooLarge);
+                if (tooLarge === null) setSending(true);
+              }}
+            />
+          )}
         </ListSection>
       )}
       <KinFileVersions {...props} names={names} now={now} />
+      {sending ? (
+        <KinFileSendSheet
+          environmentId={environmentId}
+          orgId={orgId}
+          item={item}
+          onClose={() => setSending(false)}
+        />
+      ) : null}
       <FilePreviewModal
         source={viewing?.source ?? null}
         onRequestClose={() => {
