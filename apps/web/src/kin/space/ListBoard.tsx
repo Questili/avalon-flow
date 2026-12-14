@@ -156,7 +156,8 @@ export function ListBoard(props: Drawn) {
         getBaseRows: () => laneRowsRef.current[key] ?? [],
         isCurrent: current,
       });
-      if (next === null) return;
+      // The helper's own check ran one await ago; a newer run may have started since.
+      if (next === null || !current()) return;
       showLane(key, next.rows, next.cursor, { seq: next.seq, stamp: next.stamp });
       nextCursors.set(key, next.cursor);
     };

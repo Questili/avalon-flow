@@ -255,6 +255,8 @@ export function ListBlock(props: { readonly block: KinSpaceListBlock; readonly k
         isCurrent: current,
       });
       if (next === null) return done(null);
+      // The helper's own check ran one await ago; a newer run may have started since.
+      if (!current()) return;
       show(
         {
           scopeKey,
