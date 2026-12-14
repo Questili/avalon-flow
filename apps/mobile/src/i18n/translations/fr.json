@@ -8985,7 +8985,6 @@
   "c26bc34c8856a764": "Ceci affiche des données que vous ne pouvez pas voir, donc cela reste vide.",
   "558bd7dc2a87b241": "Les deals sont désactivés pour cette entreprise.",
   "13d0e8cd2e9dbb80": "Cet espace ne vous est pas ouvert",
-  "bc85f8ac74fbe2e7": "Demandez au propriétaire ou à un copropriétaire d'activer Clients pour vous.",
   "7492fd301af0b2f8": "Faites glisser une carte vers une autre colonne, ou appuyez sur Maj et une flèche, pour la déplacer.",
   "d453bcb723e74fdf": "Mettez à jour Avalon Flow pour voir cette partie.",
   "c0efcb6ab9159a8f": "Celui-ci n'est pas dans cet espace.",
@@ -16353,6 +16352,6 @@
   "c9e73baf5e2bf1f0": "Quel séparateur décimal ce fichier utilise-t-il ?",
   "eac2e00be9db834a": "Ce choix s’applique à tous les montants ambigus des opportunités de ce fichier.",
   "6a468bcefa6d9254": "Choisissez une entreprise existante pour compléter les informations manquantes sans remplacer les vôtres.",
-  "fdd2d1f026828ed1": "Un zip de vos clients, contacts, projets, listes, documents et fichiers.",
-  "1e1646076db87c7e": "Ce n'est pas une sauvegarde complète : la mémoire et les réglages restent sur votre serveur. Les clés, les connexions et les coordonnées bancaires ne sortent jamais."
+  "8244f511b0fb6130": "Un zip de vos clients, contacts, projets, listes, documents et fichiers, de votre équipe et des discussions que vous pouvez lire.",
+  "eec88ac1d53a06af": "Ce n'est pas une sauvegarde complète : l'import restaure les clients, contacts, projets et entrées. Les clés, les connexions et les coordonnées bancaires ne sortent jamais."
 }

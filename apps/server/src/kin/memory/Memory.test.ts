@@ -497,6 +497,34 @@ it.effect(
     ),
 );
 
+it.effect(
+  "a lead project has a root before a file turn and preparing it never clears live files",
+  () =>
+    withMemoryEnv(({ memory }) =>
+      Effect.gen(function* () {
+        const fs = yield* FileSystem.FileSystem;
+        const path = yield* Path.Path;
+        const view = { lead: leadA };
+        const { read } = yield* memory.prepareWakeup(orgA, undefined, view);
+        expect(yield* fs.readDirectory(read)).toEqual([]);
+        const live = path.join(read, "draft.md");
+        yield* fs.writeFileString(live, "In progress");
+        yield* memory.prepareWakeup(orgA, undefined, view);
+        expect(yield* fs.readFileString(live)).toBe("In progress");
+        yield* fs.remove(read, { recursive: true });
+        yield* Effect.scoped(
+          Effect.gen(function* () {
+            yield* memory.prepareWakeup(orgA, "shared", view, {
+              scope: yield* Effect.scope,
+              files: false,
+            });
+          }),
+        );
+        expect(yield* fs.readDirectory(read)).toEqual([]);
+      }),
+    ),
+);
+
 it.effect("recovers from 0o555 read-only subfolders in chatCheckout and prepareWakeup", () =>
   withMemoryEnv(({ memory }) =>
     Effect.gen(function* () {

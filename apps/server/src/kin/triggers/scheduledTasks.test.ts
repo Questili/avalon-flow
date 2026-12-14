@@ -16,6 +16,7 @@ import {
   KinScheduledTaskCard,
   KinTriggerFireId,
   KinTriggerId,
+  KinWakeupId,
   KinWidgetId,
   type MemoryItemHead,
 } from "@t3tools/contracts";
@@ -38,6 +39,7 @@ import { weeklyPipelineOf } from "../work/dealStages.ts";
 import { checkInIndex } from "../pulse/prompt.ts";
 import * as Repository from "../chat/KinChatRepository.ts";
 import * as Budget from "../lead/KinBudget.ts";
+import * as EventQueue from "../lead/KinEventQueue.ts";
 import * as LeadDelivery from "../lead/LeadDelivery.ts";
 import * as RoutineContent from "../lead/RoutineContent.ts";
 import { leadWakeup } from "../lead/LeadDelivery.testkit.ts";
@@ -1588,6 +1590,60 @@ it.effect("quiet check-ins settle without counting as failed scheduled runs", ()
     );
   }).pipe(Effect.provide(layer)),
 );
+
+it.effect("Settings saves before the first turn or tick and Run now wakes that agent once", () => {
+  const { layer } = harness(new Set());
+  return Effect.gen(function* () {
+    yield* setup();
+    const sql = yield* SqlClient.SqlClient;
+    const agentId = KinAgentId.make("lead-a");
+    yield* sql`UPDATE kin_leads SET models_json = ${MODELS} WHERE org_id = ${orgId}`;
+    const input = {
+      orgId,
+      agentId,
+      title: "First round",
+      what: "Check the day's open tasks.",
+      at: "09:30",
+      days: [1, 2, 3, 4, 5],
+    };
+    const saved = yield* CheckIns.save([owner], input);
+    assert.lengthOf(saved.checkIns, 1);
+    const { scheduleId } = saved.checkIns[0]!;
+    assert.isEmpty(yield* sql`SELECT 1 FROM kin_wakeups WHERE org_id = ${orgId}`);
+    // A custom check-in with nothing to report would quietly skip the turn.
+    yield* sql`INSERT INTO kin_registers (org_id, register_id, name, key_prefix, built_in, created_at)
+      VALUES (${orgId}, 'work', 'Work', 'W', 1, 0) ON CONFLICT DO NOTHING`;
+    yield* sql`INSERT INTO kin_records (org_id, record_id, register_id, key, title, state,
+        owner_kind, owner_id, due_at, created_by_kind, created_by_id, origin_key, created_at, updated_at)
+      VALUES (${orgId}, 'late', 'work', 'W-1', 'Late task', 'doing', 'person',
+        ${owner.personId}, ${start - DAY_MS}, 'person', ${owner.personId}, 'late', 0, 0)`;
+    yield* CheckIns.act([owner], { orgId, scheduleId, action: "run_now" });
+    const drain = (yield* ScheduledTasks.KinScheduledTasks).reconcile(orgId);
+    yield* drain;
+    yield* drain;
+    const events = yield* sql<{ eventId: string }>`SELECT event_id AS "eventId" FROM kin_events
+      WHERE org_id = ${orgId} AND agent_id = ${agentId} AND tag = 'pulse'
+        AND json_extract(json, '$.checkIn.scheduleId') = ${scheduleId}`;
+    assert.lengthOf(events, 1);
+    yield* TestClock.adjust("20 seconds");
+    const queue = yield* EventQueue.KinEventQueue;
+    const wakeupId = KinWakeupId.make("run-now");
+    const claimed = yield* queue.claim({ orgId, agentId, wakeupId, model: "fixture" });
+    assert.deepStrictEqual(
+      claimed.map((event) => event.eventId),
+      [events[0]!.eventId],
+    );
+    yield* queue.finish({ orgId, wakeupId, status: "completed" });
+    yield* drain;
+    assert.lengthOf(
+      yield* sql`SELECT 1 FROM kin_wakeups WHERE org_id = ${orgId} AND agent_id = ${agentId}`,
+      1,
+    );
+    yield* sql`UPDATE kin_agents SET retired_at = 1 WHERE org_id = ${orgId} AND agent_id = ${agentId}`;
+    const refused = yield* Effect.flip(CheckIns.save([owner], input));
+    assert.equal(refused.message, "That agent isn't working here any more.");
+  }).pipe(Effect.provide(Layer.merge(layer, identity)));
+});
 
 it.effect(
   "Settings' check-ins show in the owner's time, and a new time, off and remove reach the task",

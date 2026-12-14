@@ -8931,7 +8931,6 @@
   "c26bc34c8856a764": "Hier stehen Daten, die du nicht sehen kannst, daher bleibt es leer.",
   "558bd7dc2a87b241": "Deals ist für diese Firma ausgeschaltet.",
   "13d0e8cd2e9dbb80": "Dieser Bereich ist für dich nicht offen",
-  "bc85f8ac74fbe2e7": "Bitte die Inhaberin oder einen Mitinhaber, Kunden für dich einzuschalten.",
   "7492fd301af0b2f8": "Ziehe eine Karte in eine andere Spalte oder drücke Umschalt und eine Pfeiltaste, um sie zu verschieben.",
   "d453bcb723e74fdf": "Aktualisiere Avalon Flow, um diesen Teil zu sehen.",
   "c0efcb6ab9159a8f": "Dieser Eintrag ist nicht in diesem Bereich.",
@@ -16331,6 +16330,6 @@
   "c9e73baf5e2bf1f0": "Welches Dezimaltrennzeichen verwendet diese Datei?",
   "eac2e00be9db834a": "Diese Auswahl gilt für alle mehrdeutigen Dealbeträge in dieser Datei.",
   "6a468bcefa6d9254": "Wähle ein vorhandenes Unternehmen aus, um nur fehlende Angaben zu ergänzen.",
-  "fdd2d1f026828ed1": "Eine ZIP-Datei mit deinen Kunden, Kontakten, Projekten, Listen, Dokumenten und Dateien.",
-  "1e1646076db87c7e": "Das ist kein vollständiges Backup: Gedächtnis und Einstellungen bleiben auf deinem Server. Schlüssel, Anmeldungen und Bankdaten verlassen ihn nie."
+  "8244f511b0fb6130": "Eine ZIP-Datei mit deinen Kunden, Kontakten, Projekten, Listen, Dokumenten und Dateien, deinem Team und den Chats, die du lesen kannst.",
+  "eec88ac1d53a06af": "Das ist kein vollständiges Backup: Der Import stellt Kunden, Kontakte, Projekte und Einträge wieder her. Schlüssel, Anmeldungen und Bankdaten werden nie exportiert."
 }

@@ -4,10 +4,11 @@
 # others), survives a restart, and runs once. So does a relay to Zoya in hers: held, not refused,
 # in her chat at 07:00 and not before, with one push.
 source "$(dirname "$0")/lib.sh"
+now_ms() { echo "$(( $(date +%s) * 1000 + offset_ms ))"; }
 # The owner's zone, set so the wall clock reads `$1` o'clock now: Etc/GMT-N is UTC+N.
-zone_at() { node -e 'const h=new Date().getUTCHours();let n=((+process.argv[1]-h)%24+24)%24;if(n>14)n-=24;process.stdout.write(n===0?"Etc/GMT":`Etc/GMT${n>0?"-":"+"}${Math.abs(n)}`)' "$1"; }
+zone_at() { node -e 'const h=new Date(+process.argv[2]).getUTCHours();let n=((+process.argv[1]-h)%24+24)%24;if(n>14)n-=24;process.stdout.write(n===0?"Etc/GMT":`Etc/GMT${n>0?"-":"+"}${Math.abs(n)}`)' "$1" "$(now_ms)"; }
 # HH:MM on that zone's clock, six minutes on: a new check-in's window opens five minutes before.
-soon() { node -e 'const d=new Date(Date.now()+6*60000);process.stdout.write(new Intl.DateTimeFormat("en-GB",{timeZone:process.argv[1],hour:"2-digit",minute:"2-digit",hourCycle:"h23"}).format(d))' "$1"; }
+soon() { node -e 'const d=new Date(+process.argv[2]+6*60000);process.stdout.write(new Intl.DateTimeFormat("en-GB",{timeZone:process.argv[1],hour:"2-digit",minute:"2-digit",hourCycle:"h23"}).format(d))' "$1" "$(now_ms)"; }
 q() { kv db "$1" | tail -n +2 | tail -1; }
 checkin() {
   local title="$1" zone="$2"
@@ -30,7 +31,9 @@ ZOYA="$(q "select person_id from kin_people where display_name = 'Zoya Sheikh'")
 ZOYA_ZONE="$(q "select time_zone from kin_people where person_id = '$ZOYA'")"
 # A line to someone who wrote in that chat in the last ten minutes answers them at any hour, so an
 # earlier script's turn as Zoya would let the relay through: put everything said before this out of reach.
-kv clock advance 11m >/dev/null
+clock="$(kv clock advance 11m)"
+[[ "$clock" =~ moved\ \+([0-9]+)m ]] || fail "couldn't read the instance clock: $clock"
+offset_ms=$((BASH_REMATCH[1] * 60000))
 DAY="$(zone_at 14)"
 kv as owner rpc kin.triggers.setTimeZone "{\"timeZone\":\"$DAY\"}" >/dev/null
 # Pass or fail, the next script finds the owner in his day and Zoya back on her own clock.
@@ -41,7 +44,7 @@ restore() {
 trap restore EXIT
 
 # A task of Zoya's that went late yesterday: a fact nobody has told the owner yet.
-yesterday="$(node -e 'process.stdout.write(new Date(Date.now()-86400000).toISOString().slice(0,10))')"
+yesterday="$(node -e 'process.stdout.write(new Date(+process.argv[1]-86400000).toISOString().slice(0,10))' "$(now_ms)")"
 created="$(kv tool chief record_create "{\"records\":[{\"title\":\"Invented poster $RUN\",\"owner\":\"Zoya Sheikh\",\"due\":\"$yesterday\"}]}" --raw)"
 task="$(grep -o 'W-[0-9]*' <<<"$created" | head -1)"
 [[ -n "$task" ]] || fail "couldn't make a late task ($created)"
@@ -82,7 +85,7 @@ night_event="$(event_of "$night")"
 [[ -n "$night_event" ]] || fail "the night check-in queued nothing"
 held_until="$(q "select not_before from kin_events where event_id = '$night_event'")"
 ends="$(q "select coalesce(json_extract(quiet_hours_json, '\$.to'), '07:00') from kin_trigger_settings limit 1")"
-eight="$(node -e 'const z=process.argv[1];const f=t=>new Intl.DateTimeFormat("en-GB",{timeZone:z,hour:"2-digit",minute:"2-digit",hourCycle:"h23"}).format(t);let t=Math.ceil(Date.now()/60000)*60000;while(f(t)!==process.argv[2])t+=60000;process.stdout.write(String(t))' "$NIGHT" "$ends")"
+eight="$(node -e 'const z=process.argv[1];const f=t=>new Intl.DateTimeFormat("en-GB",{timeZone:z,hour:"2-digit",minute:"2-digit",hourCycle:"h23"}).format(t);let t=Math.ceil(+process.argv[3]/60000)*60000;while(f(t)!==process.argv[2])t+=60000;process.stdout.write(String(t))' "$NIGHT" "$ends" "$(now_ms)")"
 [[ "$held_until" == "$eight" ]] || fail "the night check-in waits until $held_until, not $ends ($eight)"
 sleep 5
 [[ "$(q "select count(*) from kin_wakeups where wakeup_id = (select wakeup_id from kin_events where event_id = '$night_event')")" == 0 ]] ||
@@ -109,7 +112,7 @@ relay_pushes() { kv push sent | awk -v t="/${TOKEN:0:6}" 'index($0, t) && !/chat
 # Quiet hours end (stored times move back; the server restarts): it runs, once. The server's own
 # clock doesn't move, so Zoya's moves to 07:00: delivery checks her hours again.
 kv as owner rpc kin.people.updateProfile "{\"personId\":\"$ZOYA\",\"timeZone\":\"$(zone_at 7)\"}" >/dev/null
-kv clock advance "$(((eight - $(date +%s) * 1000) / 60000 + 2))m" >/dev/null
+kv clock advance "$(((eight - $(now_ms)) / 60000 + 2))m" >/dev/null
 for _ in $(seq 1 120); do
   [[ "$(q "select state from kin_events where event_id = '$night_event'")" == done ]] && break
   sleep 1

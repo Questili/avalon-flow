@@ -4357,7 +4357,6 @@
   "c26bc34c8856a764": "Isto mostra dados que você não pode ver, então fica vazio.",
   "558bd7dc2a87b241": "Negócios estão desativados nesta empresa.",
   "13d0e8cd2e9dbb80": "Este espaço não está aberto para você",
-  "bc85f8ac74fbe2e7": "Peça ao proprietário ou a um coproprietário para ativar Clientes para você.",
   "7492fd301af0b2f8": "Arraste um cartão para outra coluna, ou pressione Shift e uma seta, para movê-lo.",
   "f1a92226021b1db2": "Privado",
   "d453bcb723e74fdf": "Atualize o Avalon Flow para ver esta parte.",
@@ -25476,6 +25475,6 @@
   "853da4249ce6ad43": "Padrão da equipe",
   "01bf494c1da4e5a9": "Usar minha ordem",
   "30c8423abdbbfe1c": "Restaurar a ordem original",
-  "fdd2d1f026828ed1": "Um zip com seus clientes, contatos, projetos, listas, documentos e arquivos.",
-  "1e1646076db87c7e": "Não é um backup completo: a memória e as configurações ficam no seu servidor. Chaves, logins e dados bancários nunca saem."
+  "8244f511b0fb6130": "Um zip com seus clientes, contatos, projetos, listas, documentos e arquivos, sua equipe e as conversas que você pode ler.",
+  "eec88ac1d53a06af": "Não é um backup completo: a importação recupera clientes, contatos, projetos e lançamentos. Chaves, logins e dados bancários nunca saem."
 }

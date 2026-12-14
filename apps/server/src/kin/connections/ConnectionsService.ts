@@ -274,6 +274,13 @@ import {
   subjectClosed,
   subjectOff,
 } from "./Sending.ts";
+import type { KinFiles } from "../files/KinFiles.ts";
+import {
+  mailFileBytes,
+  mailFileForTurn,
+  mailFileFor,
+  mailFilesBlocked,
+} from "../files/mailFiles.ts";
 import { choiceExpired } from "../widgets/choiceCard.ts";
 import * as Docs from "../work/docs.ts";
 import { attachmentFileExtension, createDeterministicAttachmentId } from "../../attachmentStore.ts";
@@ -800,6 +807,7 @@ type AskRow = {
   readonly result: string | null;
 };
 const FRESH_BELOW = "A fresh card is below.";
+const ATTACHMENT_CHANGED = `The attached document changed since this card was made, so nothing was sent. ${FRESH_BELOW}`;
 const REPAIR_BATCH = 50;
 /**
  * Why a teammate's held card may no longer run, or null: everything the hold relied on that may
@@ -849,6 +857,7 @@ const askBlocked = Effect.fnUntraced(function* (
   row: AskRow,
   prepared: Prepared | undefined,
   connection: ConnectionRow | undefined,
+  confirm: { readonly files: KinFiles["Service"] | undefined; readonly by: string | null },
 ) {
   if (prepared === undefined)
     return "Avalon Flow can no longer read what this card was for, so nothing was sent.";
@@ -876,11 +885,13 @@ const askBlocked = Effect.fnUntraced(function* (
   // An owner's ask held only because others read the chat she asked in still runs on an owner's
   // tap once the connection is closed to teammates: the tap is owner level, and what it returns
   // goes only to the confirmer's own chat (`heldCallIn`), never to the chat it was asked in.
+  // From a person's own mailbox, a file they can't read now never goes, nor comes back to them.
+  if (connection.personId != null && !(yield* filesReadable(orgId, connection.personId, prepared)))
+    return UNREADABLE_FILE;
   return (
     (yield* subjectClosed(orgId, prepared)) ??
-    ((yield* attachmentsCurrent(orgId, prepared))
-      ? null
-      : `The attached document changed since this card was made, so nothing was sent. ${FRESH_BELOW}`)
+    (yield* mailFilesBlocked(confirm.files, orgId, confirm.by, prepared, ATTACHMENT_CHANGED)) ??
+    ((yield* attachmentsCurrent(orgId, prepared)) ? null : ATTACHMENT_CHANGED)
   );
 });
 /**
@@ -988,9 +999,12 @@ const filesReadable = Effect.fnUntraced(function* (
   if (prepared?._tag !== "email" || prepared.attachments.length === 0) return true;
   if (yield* ownerLevel(orgId, KinPersonId.make(personId))) return true;
   for (const one of prepared.attachments)
-    for (const recordId of one.entryRecordId === null
-      ? [one.recordId]
-      : [one.recordId, one.entryRecordId])
+    // A Files item is checked through Files, for whoever confirms (`mailFilesBlocked`).
+    for (const recordId of one.fileId !== undefined
+      ? []
+      : one.entryRecordId === null
+        ? [one.recordId]
+        : [one.recordId, one.entryRecordId])
       if (!(yield* viewVisible(orgId, [KinPersonId.make(personId)], recordId))) return false;
   return true;
 });
@@ -1379,6 +1393,8 @@ export class KinConnections extends Context.Service<
     ) => Effect.Effect<ReadonlyArray<AskOutcome & { readonly widgetId: string }>, KinChatError>;
     /** Attaches the host's decision model once available (startup) and runs the initial relist. */
     readonly attachDecisionModel: (model: KinDecisionModel["Service"]) => Effect.Effect<void>;
+    /** Attaches Files at start-up, which mail reads its Files attachments through. */
+    readonly attachFiles: (files: KinFiles["Service"]) => Effect.Effect<void>;
   }
 >()("t3/kin/connections/ConnectionsService/KinConnections") {}
 
@@ -1447,6 +1463,11 @@ const make = Effect.gen(function* () {
   const sql = yield* SqlClient.SqlClient;
   const ops = yield* Operations.resolve();
   let attachedModel = yield* Effect.serviceOption(KinDecisionModel);
+  let mailFiles: KinFiles["Service"] | undefined;
+  const noFiles = new KinChatError({
+    reason: "unavailable",
+    message: "Files isn't available on this host, so a Files item can't be attached.",
+  });
   let startupRelistedWithModel = Option.isSome(attachedModel);
   const serviceScope = yield* Effect.scope;
   const identity = yield* KinIdentity;
@@ -5327,6 +5348,10 @@ const make = Effect.gen(function* () {
           sendAs: sendAsOf(row),
           tool: tool.name,
           args,
+          fileOf: (id) =>
+            mailFiles === undefined
+              ? Effect.fail(noFiles)
+              : mailFileForTurn(mailFiles, turn, id).pipe(provideSql),
         }).pipe(provideSql),
       ).pipe(
         Effect.catch((error) =>
@@ -6088,6 +6113,10 @@ const make = Effect.gen(function* () {
               sendAs: sendAsOf(row),
               tool: tool.name,
               args,
+              fileOf: (id) =>
+                mailFiles === undefined
+                  ? Effect.fail(noFiles)
+                  : mailFileForTurn(mailFiles, turn, id).pipe(provideSql),
             }).pipe(
               provideSql,
               Effect.catch((error) =>
@@ -6811,7 +6840,10 @@ const make = Effect.gen(function* () {
       const off = yield* subjectOff(input.orgId, drafted);
       if (off !== null) return yield* fail("invalid_state", off);
       // A refused Confirm keeps the agent's draft; its card's saved words follow onto a fresh one.
-      const reason = yield* askBlocked(input.orgId, row, drafted, connection);
+      const reason = yield* askBlocked(input.orgId, row, drafted, connection, {
+        files: mailFiles,
+        by: input.personId,
+      });
       if (reason !== null) {
         const { told, owes } = yield* staleTold(input.orgId, row.askId, reason, drafted);
         yield* decide("stale", told, owes);
@@ -6832,7 +6864,8 @@ const make = Effect.gen(function* () {
             owes && drafted?._tag === "email" && connection !== undefined
               ? {
                   prepared: drafted,
-                  row,
+                  // The fresh card is drawn as this tap's person may see each file.
+                  row: { ...row, decidedBy: input.personId },
                   label: connection.label,
                   account: connection?.accountLabel ?? null,
                 }
@@ -7362,10 +7395,31 @@ const make = Effect.gen(function* () {
   /** The fresh card for a stale ask: the same mail with each file as it is now. */
   /** The mail a fresh card would carry: its files made again, a person's saved words kept. */
   const freshMail = Effect.fnUntraced(function* (orgId: KinOrgId, stale: StaleAsk) {
-    const attachments = yield* Effect.forEach(stale.prepared.attachments, (one) =>
-      attachmentOf(orgId, one.key).pipe(provideSql),
+    const made = yield* Effect.forEach(stale.prepared.attachments, (one) =>
+      Effect.gen(function* () {
+        if (one.fileId === undefined) return yield* attachmentOf(orgId, one.key);
+        return yield* mailFileFor(mailFiles, orgId, stale.row.decidedBy, one);
+      }).pipe(provideSql),
     );
+    // A file from Files the person who confirmed can't send now keeps the mail from coming back.
+    const gone = made.find((one) => "gone" in one);
+    if (gone !== undefined) return { gone: gone.gone };
+    const attachments = made.flatMap((one) => ("gone" in one ? [] : [one]));
     const connection = yield* connectionById(orgId, stale.row.connectionId).pipe(provideSql);
+    // Nor from a person's own mailbox a file they can't read now, named as the old card had it.
+    const own =
+      (connection ?? (yield* connectionEverById(orgId, stale.row.connectionId).pipe(provideSql)))
+        ?.personId ?? null;
+    for (const [at, one] of attachments.entries())
+      if (
+        own !== null &&
+        !(yield* filesReadable(orgId, own, { ...stale.prepared, attachments: [one] }).pipe(
+          provideSql,
+        ))
+      )
+        return {
+          gone: `${stale.prepared.attachments[at]!.name} isn't open to the person confirming any more`,
+        };
     // Signed in as another account since: the card names it, and the old From doesn't go along.
     const moved = connection !== undefined && !signedInAsShown(stale.row, connection);
     const prepared = { ...stale.prepared, attachments, ...(moved ? { from: null } : {}) };
@@ -7394,8 +7448,13 @@ const make = Effect.gen(function* () {
     // Only words: a mail that can't be read back keeps the outcome as it was.
     const fresh = yield* Effect.result(freshMail(orgId, stale));
     if (fresh._tag === "Failure") return reason;
-    const { prepared, mail, kept } = fresh.success;
-    const tooBig = mail === undefined ? undefined : oversize(mail, shownMail(prepared, kept));
+    const made = fresh.success;
+    const tooBig =
+      "gone" in made
+        ? `${made.gone}.`
+        : made.mail === undefined
+          ? undefined
+          : oversize(made.mail, shownMail(made.prepared, made.kept));
     if (tooBig === undefined) return reason;
     const gone = `It can't come back as it is now. ${tooBig}`;
     return below.test(reason)
@@ -7423,9 +7482,14 @@ const make = Effect.gen(function* () {
       yield* settled(orgId, stale.row.askId);
       return undefined;
     }
-    const { attachments, connection, named, prepared, mail, kept } = yield* freshMail(orgId, stale);
-    // Files made again since may no longer fit: no card goes up for a mail its provider won't take
+    const made = yield* freshMail(orgId, stale);
+    // Files made again since may no longer fit, or one is gone: no card goes up for that mail
     // (`freshOutcome` says so on the failed card).
+    if ("gone" in made) {
+      yield* settled(orgId, stale.row.askId);
+      return undefined;
+    }
+    const { attachments, connection, named, prepared, mail, kept } = made;
     if (mail !== undefined && oversize(mail, shownMail(prepared, kept)) !== undefined) {
       yield* settled(orgId, stale.row.askId);
       return undefined;
@@ -7804,7 +7868,10 @@ const make = Effect.gen(function* () {
         }
         const off = yield* subjectOff(orgId, prepared).pipe(provideSql);
         if (off !== null) return yield* stop(off, true);
-        const blocked = yield* askBlocked(orgId, row, prepared, connection).pipe(provideSql);
+        const blocked = yield* askBlocked(orgId, row, prepared, connection, {
+          files: mailFiles,
+          by: row.decidedBy,
+        }).pipe(provideSql);
         if (blocked !== null) {
           const { told, owes } = yield* staleTold(orgId, askId, blocked, prepared);
           return yield* stop(told, owes);
@@ -7960,10 +8027,17 @@ const make = Effect.gen(function* () {
         attempt(
           readAsShown(tokenOf(orgId, connection, force)).pipe(
             Effect.flatMap((token) =>
-              sendMail(provider, http, token, prepared, mailboxOf(connection), handOff).pipe(
-                provideSql,
-                Effect.provide(files),
-              ),
+              sendMail(
+                provider,
+                http,
+                token,
+                prepared,
+                mailboxOf(connection),
+                handOff,
+                mailFiles === undefined || row.decidedBy === null
+                  ? undefined
+                  : mailFileBytes(mailFiles, orgId, row.decidedBy),
+              ).pipe(provideSql, Effect.provide(files)),
             ),
           ),
         ),
@@ -8741,6 +8815,10 @@ const make = Effect.gen(function* () {
     yield* Effect.forkIn(relistAll, serviceScope);
   }
 
+  const attachFiles = (files: KinFiles["Service"]) =>
+    Effect.sync(() => {
+      mailFiles = files;
+    });
   const attachDecisionModel = Effect.fn("KinConnections.attachDecisionModel")(function* (
     model: KinDecisionModel["Service"],
   ) {
@@ -8808,6 +8886,7 @@ const make = Effect.gen(function* () {
     lookInSent,
     interruptedSends,
     attachDecisionModel,
+    attachFiles,
   });
 });
 

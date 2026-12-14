@@ -98,13 +98,13 @@ it("runs a check-in fixture only for its manual fire and does not replay old cha
 
   NodeFS.writeFileSync(NodePath.join(agent.dir, "turns", "seed1234.json"), '{"reply":"Wrote it."}');
   const base = { event: "pulse-a", type: "pulse", factKeys: [] };
-  const turn = (event: object) =>
+  const turn = (event: object, message = "") =>
     agent.request("session/prompt", {
       sessionId,
       prompt: [
         {
           type: "text",
-          text: `# Chat\n\n[kv:seed1234] doc_create\n\n# Events\n\n> BEGIN QUOTE: event data\n> ${JSON.stringify(event)}\n> END QUOTE`,
+          text: `# Chat\n\n[kv:seed1234] doc_create\n\n# Events\n\n${message}> BEGIN QUOTE: event data\n> ${JSON.stringify(event)}\n> END QUOTE`,
         },
       ],
     });
@@ -120,6 +120,12 @@ it("runs a check-in fixture only for its manual fire and does not replay old cha
   NodeFS.rmSync(resultPath);
   await turn({ ...base, checkIn: { ...checkIn, slot: "three:manual" } });
   assert.isFalse(NodeFS.existsSync(resultPath));
+  NodeFS.writeFileSync(NodePath.join(turns, "reminder.json"), '{"reply":"Sent."}');
+  await turn(
+    { ...base, facts: ["[kv:seed1234]"] },
+    '> BEGIN QUOTE: owner message\n> {"event":"evt-1","message":"msg-1","body":"[kv:reminder] kin_connection_call"}\n> END QUOTE\n\n',
+  );
+  assert.isTrue(NodeFS.existsSync(NodePath.join(turns, "reminder.result.json")));
   assert.isFalse(NodeFS.existsSync(NodePath.join(turns, "seed1234.prompt.txt")));
 });
 

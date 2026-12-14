@@ -21,6 +21,24 @@ function runSetup(args: ReadonlyArray<string>) {
 }
 
 describe("kin setup.sh agent fence", () => {
+  it("previews the root and kin steps in order without accepting an unchecked release", () => {
+    const preview = (commit: string) =>
+      NodeChildProcess.spawnSync(
+        "/bin/bash",
+        [NodePath.join(HOST_DIR, "install.sh"), "--dry-run", commit],
+        {
+          encoding: "utf8",
+          env: { PATH: "/no-tools" },
+        },
+      );
+    const { status, stdout, stderr } = preview("abcdef123456");
+    expect(status, stderr).toBe(0);
+    expect(stdout).toMatch(
+      /0\. .*\/root\/kin-ops[\s\S]*1\. .*setup.sh[\s\S]*2\. .*mise.*vp.*claude.*codex[\s\S]*3\. .*t3code.*update.sh abcdef123456[\s\S]*4\. .*setup.sh[\s\S]*health.sh[\s\S]*bin.mjs pair/,
+    );
+    expect(preview("--tip").status).toBe(2);
+  });
+
   it("prints every fence action and all six checklist lines in --dry-run", () => {
     const { status, stdout, stderr } = runSetup([
       "--dry-run",

@@ -3,7 +3,7 @@
  * gear on Chats) holds for each person.
  */
 
-import type { KinShell, KinSpaceListResult } from "@t3tools/contracts";
+import type { KinShell, KinSpaceBar, KinSpaceListResult } from "@t3tools/contracts";
 import { msg } from "gt-i18n";
 
 import { kinSectionName, kinSectionOn } from "./kinShell.ts";
@@ -50,6 +50,27 @@ export const kinDestinationName = (
   shell: KinShell | null | undefined,
 ): string =>
   destination === "clients" ? kinSectionName(shell, "clients") : KIN_DESTINATION_NAMES[destination];
+
+/** A newer Spaces answer can drop a place before the old destinations refresh. Hosts
+ * without primary Spaces keep their place links; a lead can still open Projects in Clients' slot. */
+export function kinSpaceDestinations(
+  destinations: readonly KinDestination[],
+  directory: {
+    readonly spaces: readonly KinNavigationSpace[];
+    readonly bar?: KinSpaceBar | undefined;
+  } | null,
+  seesClients: boolean,
+) {
+  if (!directory?.bar) return destinations;
+  const { spaces } = directory;
+  if (!spaces.some(({ id }) => id === "tasks")) return destinations;
+  return destinations.filter(
+    (place) =>
+      (place !== "money" && place !== "clients") ||
+      spaces.some(({ id }) => id === place) ||
+      (place === "clients" && kinPlaceSpace(spaces, place, seesClients) !== null),
+  );
+}
 
 /** A lead without general client access opens Projects in the Clients position. */
 export function kinPlaceSpace(

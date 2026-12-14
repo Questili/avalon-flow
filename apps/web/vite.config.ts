@@ -417,6 +417,7 @@ export default defineConfig(({ command, mode }) => {
       tasks: {},
     },
     assetsInclude: ["**/*.wasm"],
+    ...(process.env.KIN_VERIFY_DIR && { cacheDir: `${process.env.KIN_VERIFY_DIR}/.vite` }),
     plugins: [
       kinBrandDevPlugin(),
       bootstrapTitlePlugin(),

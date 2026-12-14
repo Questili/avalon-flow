@@ -1,8 +1,8 @@
 import { KIN_COMPANY, KIN_COMPANY_SETTINGS } from "@t3tools/client-runtime/kin/kinCompanyProfile";
+import { useMessages } from "gt-react-native";
 import { useEffect, useRef, useState } from "react";
 
 import * as Dialog from "../../components/ui/Dialog";
-import { m } from "../../i18n/messages";
 import { ListActionRow } from "../../components/ui/ListActionRow";
 import { ListSection } from "../../components/ui/ListSection";
 import { Notice } from "../../components/ui/Notice";
@@ -11,6 +11,7 @@ import type { KinWorkTarget } from "./state/useKinWork";
 
 /** Download everything, in the web's words, under Company details on the phone. */
 export function KinCompanyExportSection(props: KinWorkTarget) {
+  const m = useMessages();
   const exported = useKinCompanyExport(props);
   const [preparing, setPreparing] = useState(false);
   const [problem, setProblem] = useState<string | null>(null);
