@@ -60,7 +60,7 @@ import {
   withCompanyWithheldTax,
 } from "./statementReview.ts";
 import type { Review } from "./statementCard.ts";
-import type { StatementRow } from "./statementTable.ts";
+import { dayEndRows, type StatementRow } from "./statementTable.ts";
 
 /**
  * The owner's confirm on a review card, applied by Kin: exactly the set the card showed, once.
@@ -184,7 +184,7 @@ type Action =
 const contentOf = (statement: Review["statement"]) =>
   JSON.stringify([
     statement.currency,
-    statement.rows.map((row) => [
+    dayEndRows(statement.rows).map((row) => [
       row.date,
       row.amountMinor,
       row.direction,
