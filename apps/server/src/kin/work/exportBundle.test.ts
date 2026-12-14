@@ -1,3 +1,4 @@
+import { scopesNamed } from "../access/KinScopes.testkit.ts";
 // Loaded first: the chat and trigger modules import each other.
 import * as Chat from "../chat/KinChatService.ts";
 import * as Hub from "../chat/KinChatHub.ts";
@@ -514,6 +515,112 @@ describe("Download everything", () => {
         );
       }).pipe(Effect.provide(layer)),
   );
+  it.effect(
+    "exports tracked numbers with every correction, budgets and links only between visible company entries",
+    () =>
+      Effect.gen(function* () {
+        yield* org(from, "Invented Studio", owner);
+        yield* org(into, "Other studio", ownerInto);
+        const sql = yield* SqlClient.SqlClient;
+        for (const [company, reader, label] of [
+          [from, owner, "Daily sales"],
+          [into, ownerInto, CANARY],
+        ] as const) {
+          yield* sql`INSERT INTO kin_registers(org_id,register_id,name,key_prefix,built_in,created_at)
+          VALUES (${company},'goals','Goals','G',1,${NOW})`;
+          for (const key of ["G-1", "G-2"]) {
+            yield* sql`INSERT INTO kin_records(org_id,record_id,key,title,register_id,owner_kind,owner_id,created_by_kind,origin_key,fields_json,created_at,updated_at,confirmed)
+            VALUES (${company},${key},${key},${label + key},'goals','person',${reader},'system',${key},'{"measure":"manual","unit":"orders"}',${NOW},${NOW},1)`;
+          }
+          yield* sql`INSERT INTO kin_number_values(org_id,record_id,as_of,seq,value,person_id,recorder_name,created_at,write_key)
+          VALUES (${company},'G-1','2026-11-11',1,'12.34567',${reader},${label},${NOW},${CANARY}),
+            (${company},'G-1','2026-11-11',2,'56.78901',${reader},${label},${NOW},null)`;
+          yield* sql`INSERT INTO kin_money_budgets (org_id,budget_id,category,currency,limit_minor,set_by_kind,set_by_id,set_at)
+          VALUES (${company},'budget',${label + " costs"},'INR',25000,'person',${reader},${NOW})`;
+          yield* sql`INSERT INTO kin_record_links(org_id,record_id,kind,target,relation,created_at)
+          VALUES (${company},'G-1','record','G-2','blocks',${NOW}), (${company},'G-1','record',${CANARY},'relates',${NOW}),
+            (${company},'G-1','url',${CANARY},'source',${NOW})`;
+          yield* scopesNamed(company);
+        }
+        yield* sql`WITH RECURSIVE days(n) AS (SELECT 0 UNION ALL SELECT n+1 FROM days WHERE n<99)
+          INSERT INTO kin_number_values (org_id,record_id,as_of,seq,value,person_id,recorder_name,created_at,source)
+          SELECT ${from},'G-1', date('2026-01-01','+' || n || ' days'),1,cast(n as text),${owner},'Owner',${NOW},
+            CASE WHEN n=50 THEN ${"ghp_" + "Y".repeat(36)} ELSE 'Observed' END FROM days`;
+        const zip = yield* unzip(
+          Buffer.concat(yield* Stream.runCollect(yield* exportZip(from, owner))),
+        );
+        for (const ext of ["jsonl", "txt"]) {
+          const numbers = zip.get("numbers." + ext)!.toString();
+          assert.include(numbers, "Daily salesG-1");
+          assert.strictEqual(numbers.split("Observed").length - 1, 99);
+          assert.notInclude(numbers, "ghp_");
+          assert.include(numbers, "12.34567");
+          assert.include(numbers, "56.78901");
+          assert.include(zip.get("budgets." + ext)!.toString(), "Daily sales costs");
+          const links = zip.get("links." + ext)!.toString();
+          assert.include(links, "G-1");
+          assert.include(links, "blocks");
+          assert.include(links, "G-2");
+          assert.notInclude(links, "relates");
+        }
+        for (const [, body] of zip) assert.notInclude(body.toString(), CANARY);
+      }).pipe(Effect.provide(layer)),
+  );
+  it.effect("exports only statement cards this person can read, without review credentials", () =>
+    Effect.gen(function* () {
+      yield* org(from, "Invented Studio", owner);
+      const sql = yield* SqlClient.SqlClient;
+      yield* sql`INSERT INTO kin_people (person_id, org_id, handle, display_name, created_at, access)
+        VALUES (${coOwner}, ${from}, 'co', 'Meera', ${at}, 'co_owner')`;
+      for (const [id, reader, label] of [
+        ["one", owner, "Desk costs"],
+        ["two", coOwner, CANARY],
+      ] as const) {
+        yield* sql`INSERT INTO kin_chats (chat_id, org_id, kind, direct_key, last_seq, created_at)
+          VALUES (${id}, ${from}, 'direct', ${id}, 1, ${at})`;
+        yield* sql`INSERT INTO kin_chat_members (member_id, org_id, chat_id, principal_kind, person_id, role, joined_at, joined_seq)
+          VALUES (${id}, ${from}, ${id}, 'person', ${reader}, 'owner', ${at}, 1)`;
+        yield* sql`INSERT INTO kin_messages (org_id, chat_id, message_id, seq, author_kind, author_person_id,
+          author_member_id, author_role, kind, body, mentions_json, status, created_at,widget_id)
+          VALUES (${from}, ${id}, ${id}, 1, 'human', ${reader}, ${id}, 'owner', 'text', 'Review', '[]', 'posted', ${at}, ${id})`;
+        const card = {
+          statementId: id,
+          hash: CANARY,
+          title: label,
+          text: "Review",
+          summary: ["December"],
+          balance: "adds_up",
+          matched: [],
+          choose: [],
+          unmatched: [
+            {
+              row: 0,
+              date: "2026-12-01",
+              text: label + " rent",
+              amount: "₹120",
+              direction: "debit",
+              suggestion: "expense",
+            },
+          ],
+          counts: { matched: 0, choose: 0, unmatched: 2 },
+          recorded: 0,
+          categories: [],
+          status: "open",
+        };
+        yield* sql`INSERT INTO kin_widgets (widget_id,org_id,chat_id,message_id,widget_class,type,revision,state_json,awaiting_json,updated_at)
+          VALUES (${id},${from},${id},${id},'native','statement_review',1,${JSON.stringify(card)},'[]',${at})`;
+      }
+      const zip = yield* unzip(
+        Buffer.concat(yield* Stream.runCollect(yield* exportZip(from, owner))),
+      );
+      for (const ext of ["jsonl", "txt"]) {
+        const content = zip.get("statements." + ext)!.toString();
+        assert.include(content, "Desk costs rent");
+        assert.include(content, "₹120");
+        assert.notInclude(content, CANARY);
+      }
+    }).pipe(Effect.provide(layer)),
+  );
   it.effect("downloads only readable chat history, with the files of those messages", () =>
     Effect.gen(function* () {
       yield* org(from, "Invented Studio", owner);
@@ -861,6 +968,15 @@ ${body}`;
           "spaces.txt",
           "schedules.jsonl",
           "schedules.txt",
+          "numbers.jsonl",
+          "numbers.txt",
+          "budgets.jsonl",
+          "budgets.txt",
+          "links.jsonl",
+          "links.txt",
+          "statements.jsonl",
+          "statements.txt",
+
           "docs/D-1 Brand guide.md",
           `docs/D-1/${ATTACHMENT}.png`,
           `docs/D-1/${UNREADABLE}.png`,
@@ -952,6 +1068,11 @@ ${body}`;
         "kin_message_attachments",
         "kin_files",
         "kin_file_copies",
+        "kin_number_values",
+        "kin_money_budgets",
+        "kin_record_links",
+        "kin_widgets",
+
         "kin_space_shapes",
         "kin_space_processes",
         "kin_process_versions",

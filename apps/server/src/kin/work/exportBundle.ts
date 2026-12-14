@@ -57,6 +57,7 @@ import {
   type PresetId,
 } from "./registers.ts";
 import { spacesFor, schedulesFor } from "./exportSpaces.ts";
+import { numbersFor, budgetsFor, linksFor, statementsFor } from "./exportFigures.ts";
 import { zipStream, type ZipEntry } from "./zipStream.ts";
 
 /**
@@ -83,6 +84,11 @@ export const EXPORT_READS = [
   "kin_message_attachments",
   "kin_files",
   "kin_file_copies",
+  "kin_number_values",
+  "kin_money_budgets",
+  "kin_record_links",
+  "kin_widgets",
+
   "kin_space_shapes",
   "kin_space_processes",
   "kin_process_versions",
@@ -954,7 +960,12 @@ const make = Effect.fn("KinExport.make")(function* (
     "memory.jsonl  Current company memory titles and previews as shown in the app. Full memory stays on the host.",
     "spaces.txt and spaces.jsonl  Layouts for your Spaces and the workflow summaries you can see.",
     "schedules.txt and schedules.jsonl  Schedules and check-ins in the company list, including recent completed items.",
-    "Not included: private chats and memory you cannot open, agents, connections and their keys, social posts, the Files Bin, budgets, statements, settings, project membership, assignments, repeats, doc and entry history, chat pins and promises.",
+    "numbers.txt and numbers.jsonl  Tracked numbers and recorded values, including corrections.",
+    "The counter that picks the next invoice number is not included; numbers already given are on each document.",
+    "budgets.txt and budgets.jsonl  Spending limits and this month’s spending.",
+    "links.txt and links.jsonl  Links between entries you can open.",
+    "statements.txt and statements.jsonl  Statement review cards and rows you can see. Recorded transactions are in the entries.",
+    "Not included: private chats and memory you cannot open, agents, connections and their keys, social posts, the Files Bin, settings, project membership, assignments, repeats, doc and entry history, chat pins and promises.",
     "",
     `${EXPORT_RECORDS_FILE}  Clients, contacts, projects, every list and its entries with their payments, in the format \`kin import\` reads.`,
     `                   Restore it as the server owner on the computer running Avalon Flow with: kin import --file ${EXPORT_RECORDS_FILE} --apply`,
@@ -992,6 +1003,10 @@ const make = Effect.fn("KinExport.make")(function* (
       Stream.concat(Stream.make({ name: "memory.jsonl", data: memory.pipe(Stream.encodeText) })),
       Stream.concat(section("spaces", spacesFor(viewer))),
       Stream.concat(section("schedules", schedulesFor(viewer))),
+      Stream.concat(section("numbers", numbersFor(viewer))),
+      Stream.concat(section("budgets", budgetsFor(viewer))),
+      Stream.concat(section("links", linksFor(viewer))),
+      Stream.concat(section("statements", statementsFor(viewer))),
       Stream.concat(docEntries),
       Stream.concat(companyFiles),
       // Last: the docs and entries above named the files.
