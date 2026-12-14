@@ -851,7 +851,13 @@ function SpaceLayoutMenu(props: {
       .finally(() => setSaving(false));
   };
   const manageLabel = spaceManagementLabel(view);
-  const label = m(view.from === "mine" ? KIN_SPACE_COPY.yours : KIN_SPACE_COPY.starter);
+  const label = m(
+    view.from === "mine"
+      ? KIN_SPACE_COPY.yours
+      : view.team?.shown
+        ? KIN_SPACE_COPY.teamLayout
+        : KIN_SPACE_COPY.starter,
+  );
   return (
     <>
       <Menu>
