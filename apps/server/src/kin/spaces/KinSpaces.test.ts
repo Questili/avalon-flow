@@ -522,8 +522,17 @@ describe("the access review's probes", () => {
       const space = "mine-inventedprivate01";
       yield* sql`INSERT INTO kin_space_shapes (org_id, space_id, person_id, rev, body_json, set_by, via, set_at)
         VALUES (${orgId}, ${space}, 'dev', 1, '{"version":1,"name":"Rota","pages":[{"id":"home","blocks":[]}]}', 'person:dev','rpc',1)`;
+      const agent = {
+        ...caller("dev"),
+        operations: {
+          orgId,
+          actor: { kind: "agent" as const, agentId: KinAgentId.make("chief"), personId: id("dev") },
+          via: "turn:w-1",
+        },
+      };
       for (const archive of [true, false]) {
         const change = { orgId, space, archive, rev: archive ? 1 : 2 };
+        assert.strictEqual(yield* reason(KinSpaces.shape(agent, change)), "not_allowed");
         for (const other of ["rhea", "meera", "zoya"]) {
           assert.strictEqual(yield* reason(KinSpaces.shape(caller(other), change)), "not_found");
         }
@@ -2129,9 +2138,31 @@ describe("team starter and personal layouts", () => {
             change: { _tag: "edit", list: "clients", key, rev, values: { [field.name]: "Done" } },
           }),
         );
+        const deal = beforeArchive.lists.find((one) => one.list === "deals")!.rows[0]!;
+        const writes = Effect.forEach(
+          [
+            { _tag: "edit", list: "clients", key, rev, values: { title: "New name" } },
+            {
+              _tag: "edit",
+              list: "deals",
+              key: deal.key,
+              rev: deal.rev,
+              values: { stage: "in-talks" },
+            },
+          ] as const,
+          (change) =>
+            KinSpaces.change(caller("rhea"), { orgId, space, change }).pipe(
+              Effect.match({
+                onSuccess: () => "saved",
+                onFailure: (error) => (isChatError(error) ? error.reason : "unexpected"),
+              }),
+            ),
+        );
+        assert.deepStrictEqual(yield* writes, ["not_allowed", "not_allowed"]);
         yield* Effect.flip(view("zoya"));
         assert.deepStrictEqual((yield* KinSpaces.list(who("zoya"), orgId)).bar.team.tabs, []);
         yield* KinSpaces.shape(caller("rhea"), { ...team, rev: 4, archive: false });
+        assert.deepStrictEqual(yield* writes, ["saved", "saved"]);
         assert.strictEqual((yield* view("zoya")).body.name, "Shops");
       }).pipe(Effect.provide(layer)),
   );

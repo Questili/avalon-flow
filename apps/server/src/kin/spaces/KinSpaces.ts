@@ -1464,7 +1464,7 @@ export const shape = Effect.fn("KinSpaces.shape")(function* (
               : { ...KIN_SPACE_PRESETS[space]!, name: added.name }
             : {
                 ...now.body,
-                custom: now.custom,
+                ...(team ? { custom: now.custom } : {}),
                 ...(input.archive ? { archived: true as const } : {}),
               },
         );
@@ -1661,14 +1661,14 @@ export const shape = Effect.fn("KinSpaces.shape")(function* (
           return refused(now.rev, [
             { code: "bad_value", message: "There is nothing to undo; this is the starter layout." },
           ]);
-        // Walk past any duplicate earlier revisions so Undo never gets stuck on an identical copy;
-        // stored text is compared, and only the revision it lands on is parsed.
+        // Restoration repeats the previous layout. Undo skips both the copy and the
+        // archived revision so it cannot retire a Space without pausing its workflows.
         const visited = new Set<number>([now.rev]);
         let stepRev = now.stored.undoTo;
         let back = yield* rawAt(orgId, space, audience, stepRev);
         while (back !== undefined && stepRev > 0 && !visited.has(stepRev)) {
           visited.add(stepRev);
-          if (back.json !== now.stored.json) break;
+          if (back.json !== now.stored.json && !parsedOf(back.json).archived) break;
           stepRev = back.undoTo;
           back = yield* rawAt(orgId, space, audience, stepRev);
         }
@@ -3184,7 +3184,8 @@ export const change = Effect.fn("KinSpaces.change")(function* (
 ) {
   const { orgId } = input;
   const { personId } = yield* personIn([caller.person], orgId);
-  const { body } = yield* current(orgId, input.space, personId);
+  const { body, archived } = yield* current(orgId, input.space, personId);
+  if (archived) return yield* notHere;
   if (!(yield* homeOpenTo(orgId, yield* viewerFor(caller.people, orgId), input.space)))
     return yield* unknownSpace;
   if (!kinSpaceListsRead(body).includes(input.change.list))
