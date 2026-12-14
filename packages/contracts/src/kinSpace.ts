@@ -893,6 +893,14 @@ export function kinBarOrder(
   ];
 }
 
+export function kinPlaceInDock(
+  shell: KinShell | null | undefined,
+  id: "money" | "clients" | "files",
+) {
+  const section = id === "files" ? "docs" : id;
+  return shell?.sections.find((s) => s.id === section)?.dock !== false;
+}
+
 export function kinBarDefaults(
   destinations: readonly string[],
   shell: KinShell | null | undefined,
@@ -902,10 +910,7 @@ export function kinBarDefaults(
   const tabs: ("tasks" | "money" | "clients" | "space:projects" | `list:${string}`)[] = [];
   for (const id of destinations) {
     if (id === "tasks") tabs.push(id);
-    if (
-      (id === "money" || id === "clients") &&
-      shell?.sections.find((s) => s.id === id)?.dock !== false
-    )
+    if ((id === "money" || id === "clients") && kinPlaceInDock(shell, id))
       tabs.push(id === "clients" && projects ? "space:projects" : id);
   }
   return [...tabs, ...lists].slice(0, 3);

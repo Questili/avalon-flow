@@ -1,4 +1,4 @@
-import type { KinShell } from "@t3tools/contracts";
+import { kinPlaceInDock, type KinShell } from "@t3tools/contracts";
 import { mFallback, msg, type M } from "gt-i18n";
 
 /** The company's built-in sections, in the host's fixed order. */
@@ -347,11 +347,6 @@ const KIN_DOCK_PLACE_IDS: ReadonlySet<string> = new Set<KinDockPlace>([
 ]);
 /** Files keeps the section id Docs was stored under, so a company's dock choice carries over. */
 const kinDockSection = (id: KinDockPlace): KinSectionId => (id === "files" ? "docs" : id);
-
-/** Whether one of Kin's places keeps its place in the phone's dock: unless the company said no. */
-export function kinPlaceInDock(shell: KinShell | null | undefined, id: KinDockPlace): boolean {
-  return held(shell, kinDockSection(id))?.dock !== false;
-}
 
 const outOfDock = (shell: KinShell | null | undefined, tab: string) =>
   KIN_DOCK_PLACE_IDS.has(tab) && !kinPlaceInDock(shell, tab as KinDockPlace);
