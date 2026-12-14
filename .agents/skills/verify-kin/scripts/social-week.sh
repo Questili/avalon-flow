@@ -9,8 +9,9 @@ source "$(dirname "$0")/lib.sh"
 MODEL='{"instanceId":"kinVerifyScript","model":"script"}'
 AGENT="Social $RUN"
 get() { node -e 'let v=JSON.parse(process.argv[1]);for(const k of process.argv[2].split("."))v=v?.[k];process.stdout.write(typeof v==="string"?v:JSON.stringify(v??null))' "$1" "$2"; }
-# A time this many hours ahead, in the owner's zone.
-at() { node -e 'const d=new Date(Date.now()+Number(process.argv[1])*3600e3+19800e3);process.stdout.write(d.toISOString().slice(0,16)+":00+05:30")' "$1"; }
+# A time this many hours after the instance's now (its clock may be ahead of the host's), at +05:30.
+NOW="$(now_iso)"
+at() { node -e 'const d=new Date(Date.parse(process.argv[2])+Number(process.argv[1])*3600e3+19800e3);process.stdout.write(d.toISOString().slice(0,16)+":00+05:30")' "$1" "$NOW"; }
 act() { # card action value
   local rev
   rev="$(card_revision "$1")"
@@ -30,7 +31,8 @@ LUMEN="$(get "$lumen_client" clientId)"
 LUMEN_LABEL="$(get "$lumen_client" label)"
 
 # Nothing connected: Social still plans, as a pack with a reminder at its time.
-read="$(kv tool "$AGENT" social_read '{}')"
+# Raw: the short form is cut after an earlier run's calendar, before the line this looks for.
+read="$(kv tool "$AGENT" social_read '{}' --raw)"
 expect_in "$read" "No social accounts are connected" "social_read didn't say nothing is connected: $read"
 pack="$(kv tool "$AGENT" social_pack "{\"where\":\"Instagram Story, @ambermill\",\"why\":\"Not connected yet\",\"caption\":\"Pack $RUN: studio tour on Friday ☕\",\"at\":\"$(at 30)\",\"chatId\":\"\$chat\",\"sourceEventId\":\"\$event\"}")"
 expect_in "$pack" "packId" "no pack: $pack"

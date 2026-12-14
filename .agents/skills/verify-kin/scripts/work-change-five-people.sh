@@ -30,6 +30,8 @@ reads_ok() {
 total() { jq -s "[.[] | select(.person) | .$2] | add" <<<"$1"; }
 # The task's own row in their list; a chat notice also names the task, so the row is what counts.
 row_shown() { contains "$(kv as "$1" web snapshot)" "button \"$TITLE"; }
+# Everything open they may see, as they ask the host: their pages sit on Mine, where another's task never shows.
+open_work() { kv as "$1" rpc kin.work.list '{"open":true}'; }
 report() { echo "     $1: $(total "$2" bytesIn) B in, $(total "$2" deflatedIn) B deflated, $(total "$2" requests) requests; $(jq -sc '[.[] | select(.person) | "\(.person) \(.bytesIn)/\(.requests)"] | join(", ")' <<<"$2")" >&2; }
 
 made=$(watch meera kin.work.create "{\"clientRequestId\":\"proof-$RUN\",\"title\":\"$TITLE\"}")
@@ -43,7 +45,7 @@ for one in owner meera; do
 done
 for one in dev zoya arjun; do
   [[ $(row "$made" "$one" | jq .found) -eq 0 ]] || fail "$one's page was sent a task they can't see"
-  expect_not_in "$(kv as "$one" web snapshot)" "$TITLE" "$one sees Meera's unshared task"
+  expect_not_in "$(open_work "$one")" "$TITLE" "$one sees Meera's unshared task"
 done
 
 gave=$(watch owner kin.work.assign "{\"key\":\"$KEY\",\"to\":{\"_tag\":\"person\",\"personId\":\"$(id_of zoya)\"}}")
@@ -53,7 +55,7 @@ reads_ok "$gave" "owner meera zoya" "the assignment"
 row_shown zoya || fail "Zoya's Tasks doesn't show $KEY"
 for one in dev arjun; do
   [[ $(row "$gave" "$one" | jq .found) -eq 0 ]] || fail "$one's page was sent Zoya's task"
-  expect_not_in "$(kv as "$one" web snapshot)" "$TITLE" "$one sees Zoya's task"
+  expect_not_in "$(open_work "$one")" "$TITLE" "$one sees Zoya's task"
 done
 
 back=$(watch owner kin.work.assign "{\"key\":\"$KEY\",\"to\":{\"_tag\":\"person\",\"personId\":\"$(id_of owner)\"}}")

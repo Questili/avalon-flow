@@ -28,11 +28,11 @@ if [[ "${1:-}" == "--queue" ]]; then QUEUE=$2; shift 2; fi
 kv() { node "$ROOT/scripts/kin-verify.ts" --instance "$INSTANCE" "$@"; }
 SCRIPTS=("$@")
 [[ ${#SCRIPTS[@]} -eq 0 ]] && SCRIPTS=("${ALL[@]}")
-# Midday on everyone's clock before each script, so the hour it runs at holds nothing back;
-# scripts about hours set their own zones. Etc/GMT-N is UTC+N.
+# Midday on everyone's clock before each script, by the instance's moved clock, so the hour it runs
+# at holds nothing back; scripts about hours set their own zones.
 midday() {
   local zone ids
-  zone="$(node -e 'const h=new Date().getUTCHours();let n=((12-h)%24+24)%24;if(n>14)n-=24;process.stdout.write(n===0?"Etc/GMT":`Etc/GMT${n>0?"-":"+"}${Math.abs(n)}`)')"
+  zone="$(KIN_VERIFY_INSTANCE="$INSTANCE" bash -c 'source "$1/lib.sh"; zone_at 12' run-all "$HERE")" || exit 1
   ids="$(kv db "select person_id from kin_people where removed_at is null" | tail -n +2)"
   for id in $ids; do
     kv as owner rpc kin.people.updateProfile "{\"personId\":\"$id\",\"timeZone\":\"$zone\"}" >/dev/null
