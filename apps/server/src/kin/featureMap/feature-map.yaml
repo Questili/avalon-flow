@@ -2292,6 +2292,7 @@ unlisted:
   "rpc:kin.spaces.catalogue": Served; agents read it through space_catalogue, and the screen derives the same fits from its view.
   "tool:kin_place": Reads paths across this whole map, not one feature in it.
   "phone:KinCompanyChats": Landing for a retired approval notification; opens Chats for that company.
+  "phone:KinRecordLanding": Landing for a notification about a task, client, project or deal; draws the record's own screen with its Space under it.
   "web:numbers": Old address; Numbers left the app, and it opens Avalon Flow's home.
   "rpc:kin.numbers.list": Served; Numbers has no screen, and agents read numbers through their tools.
   "rpc:kin.numbers.values": Served; Numbers has no screen, and agents read values through their tools.
