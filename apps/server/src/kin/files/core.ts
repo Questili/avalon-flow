@@ -688,6 +688,31 @@ export function build(
       chains.flatMap((chain) => (sees(viewer, chain, records) ? [chain.at(-1)!.fileId] : [])),
     );
   });
+  // A folder move takes even hidden children along, and Trash moves them up a level.
+  // Don't let a turn change a path for an item that not everyone behind it can see.
+  const guardAgentFolder = Effect.fn("KinFiles.guardAgentFolder")(function* (
+    orgId: KinOrgId,
+    actor: FilesActor,
+    viewer: Viewer,
+    chain: ReadonlyArray<Row>,
+  ) {
+    if (actor._tag !== "agent" || chain.at(-1)?.kind !== "folder") return;
+    const draft = draftOf(orgId, viewer);
+    const below = yield* subtreeNow(draft, chain);
+    if ((yield* seenNow(draft, viewer, below)).size !== below.length) return yield* notFound;
+  });
+  const guardAgentName = Effect.fn("KinFiles.guardAgentName")(function* (
+    orgId: KinOrgId,
+    actor: FilesActor,
+    chain: ReadonlyArray<Row>,
+  ) {
+    if (
+      actor._tag === "agent" &&
+      !reachOf(chain).owners &&
+      (yield* turnSensitive(orgId, actor.wakeupId))
+    )
+      return yield* refused("This turn saw private information and can't name an item here.");
+  });
   /** Every step of a change in one transaction, after `beforeCommit`: all of it lands, or none. */
   const runGuarded = Effect.fn("KinFiles.run")(function* <E, R>(
     steps: ReadonlyArray<Step>,
@@ -1870,6 +1895,7 @@ export function build(
     return yield* lockedChange(
       Effect.gen(function* () {
         const parent = yield* liveFolder(orgId, viewer, parentId);
+        yield* guardAgentName(orgId, actor, parent);
         const draft = draftOf(orgId, viewer);
         const batchId = newBatch();
         const made = yield* planNew(
@@ -2159,6 +2185,7 @@ export function build(
             if (to.some((node) => node.fileId === row.fileId))
               return yield* invalid("A folder can't go inside itself.");
             if (op === "move" && row.parentId === toId) continue;
+            if (op === "move") yield* guardAgentFolder(orgId, actor, viewer, chain);
             chains.push(chain);
           }
           const draft = draftOf(orgId, viewer);
@@ -2253,6 +2280,8 @@ export function build(
         if (row.parentId === null) return yield* invalid(TOP);
         if (row.recordId !== null) return yield* invalid(DOC_IN_DOCS);
         if (row.name === name) return changed(newBatch(), yield* itemsOf(orgId, viewer, [id]));
+        yield* guardAgentName(orgId, actor, chain);
+        yield* guardAgentFolder(orgId, actor, viewer, chain);
         yield* checkChange({
           orgId,
           actor,
@@ -2401,6 +2430,7 @@ export function build(
           const row = chain.at(-1)!;
           if (row.parentId === null) return yield* invalid(TOP);
           if (row.recordId !== null) return yield* invalid(DOC_IN_DOCS);
+          yield* guardAgentFolder(orgId, actor, viewer, chain);
           // A folder Kin files by (a client's, a project's, Company), or one holding such a folder:
           // its docs would lose their home.
           if (
@@ -2557,6 +2587,7 @@ export function build(
         for (const id of new Set(ids)) {
           const chain = yield* seen(orgId, viewer, id, "trashed");
           if (chain.at(-1)!.recordId !== null) return yield* invalid(DOC_IN_DOCS);
+          yield* guardAgentFolder(orgId, actor, viewer, chain);
           chains.push(chain);
         }
         const batchId = newBatch();

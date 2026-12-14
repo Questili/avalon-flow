@@ -19,6 +19,7 @@ import {
 } from "../lead/OutsideContent.ts";
 import { KinFiles } from "./KinFiles.ts";
 import { list, read } from "./agentReads.ts";
+import * as Organise from "./agentOrganise.ts";
 import { save, SaveInput, SaveResult } from "./agentSave.ts";
 import * as LeadWork from "../work/leadWork.ts";
 import * as OwnerWork from "../work/ownerWork.ts";
@@ -1798,4 +1799,119 @@ test("findWebAddress reads a host however it is spelled before skipping a file i
     // Read once for another host, so its hosts are remembered (as the parser spells them).
     assert.isUndefined(yield* find("other-host.example"));
     assert.strictEqual(yield* find("münchen.example"), "https://münchen.example/x");
+  }));
+
+const recordsForFiles = KinRecords.layer.pipe(Layer.provide(KinEventQueue.layer));
+
+test("a shared turn organises a file for its asker and brings it back with both versions", () =>
+  Effect.gen(function* () {
+    const { files, sql, roleOf, upload, textOf } = yield* setup;
+    const parentId = yield* clientFolder(files, sql);
+    yield* sql`UPDATE kin_people SET sees_clients = 1 WHERE org_id = ${orgId} AND person_id = ${meera}`;
+    const turn = yield* seedFilesTurn(true);
+    const { scope } = turn;
+    const { id } = yield* upload(owner, parentId, "First.txt", "First");
+    yield* files.saveForAgent(
+      orgId,
+      Effect.succeed(meeraAgent),
+      { parentId, name: "First.txt" },
+      "edit",
+      words("Second"),
+    );
+    yield* Effect.gen(function* () {
+      const folder = yield* Organise.makeFolder(scope, { parentId, name: "Published" });
+      yield* Organise.rename(scope, { id, name: "Release.txt" });
+      yield* Organise.move(scope, { id, toId: folder.id });
+      const moved = (yield* files.get(orgId, member, { id })).item;
+      assert.strictEqual(moved.name, "Release.txt");
+      assert.strictEqual(moved.parentId, folder.id);
+      const company = yield* roleOf("company");
+      assert.strictEqual(
+        (yield* failure(Organise.move(scope, { id, toId: company }))).reason,
+        "not_allowed",
+      );
+      yield* Organise.trash(scope, { id });
+      assert.deepStrictEqual(
+        (yield* list(scope, { view: "trash" })).items.map((item) => item.id),
+        [id],
+      );
+      yield* Organise.restore(scope, { id });
+      assert.strictEqual(yield* textOf(id), "Second");
+      const { changes } = yield* files.activity(orgId, member, { fileId: id });
+      for (const op of ["rename", "move", "trash", "restore"]) {
+        assert.deepStrictEqual(changes.find((change) => change.op === op)?.by, {
+          _tag: "agent",
+          agentId: finance,
+          for: rhea,
+        });
+      }
+      yield* files.bringBack(orgId, member, id, changes.find((change) => change.op === "make")!.id);
+      assert.strictEqual(yield* textOf(id), "First");
+    }).pipe(
+      Effect.provide(recordsForFiles),
+      Effect.provideService(KinFiles, files),
+      Effect.provide(turn.identity),
+    );
+  }));
+
+test("a shared turn cannot organise a hidden file, its enclosing folder or another company's file", () =>
+  Effect.gen(function* () {
+    const { files, sql, roleOf, upload } = yield* setup;
+    const turn = yield* seedFilesTurn(true);
+    const { scope } = turn;
+    const company = yield* roleOf("company");
+    const folder = itemOf(yield* files.makeFolder(orgId, owner, company, "Team"));
+    const hidden = yield* upload(owner, folder.id, "Private.txt", "Private");
+    yield* files.label(orgId, owner, hidden.id, "owners");
+    const publicFile = yield* upload(owner, company, "Team.txt", "Team");
+    yield* sql`INSERT INTO kin_orgs (org_id, name, created_at) VALUES ('other', 'Other', 1)`;
+    yield* sql`INSERT INTO kin_files (org_id, file_id, serial, kind, parent_id, name, name_key, disk_name, disk_key, created_at, changed_at, changed_by_kind)
+      VALUES ('other','F-1',1,'folder',NULL,'','','','',1,1,'system'),
+      ('other', 'F-99999', 99999, 'file', 'F-1', 'Other.txt', 'other.txt', 'Other.txt', 'other.txt', 1, 1, 'system')`;
+    yield* Effect.gen(function* () {
+      for (const id of [hidden.id, "F-99999"]) {
+        assert.strictEqual(
+          (yield* failure(Organise.rename(scope, { id, name: "Oops.txt" }))).reason,
+          "not_found",
+        );
+        assert.strictEqual((yield* failure(Organise.trash(scope, { id }))).reason, "not_found");
+      }
+      assert.strictEqual(
+        (yield* failure(Organise.trash(scope, { id: folder.id }))).reason,
+        "not_found",
+      );
+      assert.strictEqual(
+        (yield* failure(Organise.move(scope, { id: folder.id, toId: yield* roleOf("unfiled") })))
+          .reason,
+        "not_found",
+      );
+      assert.strictEqual(
+        (yield* files.get(orgId, owner, { id: hidden.id })).item.parentId,
+        folder.id,
+      );
+      yield* files.trash(orgId, owner, [hidden.id]);
+      assert.isEmpty((yield* list(scope, { view: "trash" })).items);
+      assert.strictEqual(
+        (yield* failure(Organise.restore(scope, { id: hidden.id }))).reason,
+        "not_found",
+      );
+      yield* sql`INSERT INTO kin_wakeup_sensitive_reads (org_id, wakeup_id, read_at)
+        VALUES (${orgId}, 'files-test-wakeup', 1)`;
+      assert.strictEqual(
+        (yield* failure(Organise.rename(scope, { id: publicFile.id, name: "Sensitive.txt" })))
+          .reason,
+        "not_allowed",
+      );
+      yield* markOutside({ orgId, wakeupId: "files-test-wakeup" }, "files-read", [
+        { k: "service", label: "outside" },
+      ]);
+      assert.strictEqual(
+        (yield* failure(Organise.trash(scope, { id: publicFile.id }))).reason,
+        "not_allowed",
+      );
+    }).pipe(
+      Effect.provide(recordsForFiles),
+      Effect.provideService(KinFiles, files),
+      Effect.provide(turn.identity),
+    );
   }));
