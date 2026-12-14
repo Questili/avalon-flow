@@ -56,7 +56,7 @@ play "[
   $(say Finance "Print 400 brochures; I'm raising the fair budget to ₹16,000 for this one." ',"intent":"decision","end":"decide","outcome":"Print 400 brochures; the fair budget goes up to ₹16,000 for this fair."'),
   $(say "$SOCIAL" "400 is right, but the glossy stock isn't needed: matte at ₹33 brings it to ₹13,200." ',"intent":"objection"'),
   {\"agent\":\"Finance\",\"calls\":[
-    {\"name\":\"record_create\",\"arguments\":{\"records\":[{\"title\":\"Order the design-fair brochures, matte stock ($RUN)\",\"owner\":\"me\"}]}},
+    {\"name\":\"record_create\",\"arguments\":{\"records\":[{\"title\":\"Order the design-fair brochures, matte stock ($RUN)\",\"owner\":\"you\"}]}},
     {\"name\":\"team_say\",\"arguments\":{\"text\":\"Agreed: 400 on matte, ₹13,200. I've put the order in Tasks.\",\"intent\":\"decision\",\"end\":\"decide\",\"outcome\":\"Print 400 brochures on matte stock for ₹13,200; the fair budget covers it.\"}}
   ]}
 ]"
@@ -99,7 +99,7 @@ kv as owner web open "$SOCIAL_CHAT" >/dev/null
 kv as owner web click --name "See how they got there" >/dev/null
 kv as owner web wait "Seven of last year's twelve new clients" >/dev/null || fail "the link didn't open the Team room"
 ROOM="$(q "select chat_id from kin_chats where team_id = 'team-room'")"
-rooms() { kv as "$1" rpc kin.chats.subscribe | node -e 'let s="";process.stdin.on("data",d=>s+=d).on("end",()=>{const c=JSON.parse(s).chats.find(c=>c.chatId===process.argv[1]);process.stdout.write(c===undefined?"none":`unread ${c.unread} new ${c.fresh===true}`)})' "$ROOM"; }
+rooms() { kv as "$1" rpc kin.chats.subscribe '{"resumeFrom":null}' | node -e 'let s="";process.stdin.on("data",d=>s+=d).on("end",()=>{const c=JSON.parse(s).chats.find(c=>c.chatId===process.argv[1]);process.stdout.write(c===undefined?"none":`unread ${c.unread} new ${c.fresh===true}`)})' "$ROOM"; }
 # Meera never opened it: ten new messages, no count, a quiet dot. Reading it clears the owner's.
 [[ "$(rooms meera)" == "unread 0 new true" ]] || fail "for Meera the Team room shows $(rooms meera), not a dot and no count"
 for _ in $(seq 1 20); do [[ "$(rooms owner)" == "unread 0 new false" ]] && break; sleep 0.5; done
