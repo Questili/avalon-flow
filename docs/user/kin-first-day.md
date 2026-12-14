@@ -96,6 +96,7 @@ in it; see [Taking your data out](./kin.md#taking-your-data-out).
 
 - **Avalon Flow's computer** (**Settings → Activity & host** on the web, **Settings → Activity** on
   the phone) lists what needs attention and what to do about each item.
-- **Providers** shows whether an AI account is still signed in. Sign in again there.
+- **Providers** (on the web, **Settings → This computer → Providers**) shows whether an AI account is
+  still signed in. Sign in again there.
 - Ask your Chief of staff what happened. It can explain a recent workflow run or a change it made.
 - If you can't get in at all, ask the person who set up your company's computer for a new link.
