@@ -143,6 +143,8 @@ import {
   privateTo,
 } from "./privateTurn.ts";
 import * as Connections from "./ConnectionsService.ts";
+import { make as makeFiles } from "../files/KinFiles.ts";
+import * as BlobStore from "../storage/BlobStore.ts";
 import { guarded } from "./EgressGuard.ts";
 import { type FakeMail, makeFakeMail } from "./FakeMail.ts";
 import * as McpGateway from "./McpGateway.ts";
@@ -8868,6 +8870,222 @@ describe("Kin mail end to end, on a fake mailbox", () => {
       }),
     ),
   );
+
+  describe("a file from Files on a mail", () => {
+    const ownerTap = { _tag: "person" as const, personId: owner, ownTap: true };
+    const system = { _tag: "system" as const };
+    const pdf = (text: string) => new TextEncoder().encode(`%PDF-1.4 ${text}`);
+    const base64 = (bytes: Uint8Array) => Buffer.from(bytes).toString("base64");
+    /** Files over this test's stores, attached to Connections as start-up does. */
+    const withFiles = Effect.gen(function* () {
+      const { stateDir, attachmentsDir } = yield* ServerConfig;
+      const fs = yield* FileSystem.FileSystem;
+      const files = yield* makeFiles({ stateDir, attachmentsDir }).pipe(
+        Effect.provide(BlobStore.layer(BlobStore.hostBlobsDir(stateDir))),
+      );
+      yield* (yield* KinConnections).attachFiles(files);
+      let n = 0;
+      const source = (data: Uint8Array) =>
+        Effect.gen(function* () {
+          n += 1;
+          const path = `${stateDir}/upload-${n}`;
+          yield* fs.writeFile(path, data);
+          return path;
+        });
+      /** A file Kin files in the company's Company folder (`org`'s, by default this one's). */
+      const put = (name: string, data: Uint8Array, org = orgId) =>
+        Effect.gen(function* () {
+          const top = yield* files.list(org, system, {});
+          const company = top.items.find((one) => one.role === "company")!;
+          const parent = yield* files.own.chainOf(org, company.id);
+          const content = yield* files.own.keepStoreFile(org, yield* source(data));
+          return yield* files.own.lockedChange(
+            files.own.addFile(org, system, files.own.newBatch(), parent, name, content, {
+              mimeType: "application/pdf",
+            }),
+          );
+        });
+      const rewrite = (id: string, data: Uint8Array) =>
+        Effect.gen(function* () {
+          const chain = yield* files.own.chainOf(orgId, id);
+          const content = yield* files.own.keepStoreFile(orgId, yield* source(data));
+          yield* files.own.lockedChange(
+            files.own.replaceBytes(orgId, system, files.own.newBatch(), chain, content),
+          );
+        });
+      return { files, put, rewrite };
+    });
+    const deck = (id: string) => ({
+      to: ["ravi@lumen.example"],
+      subject: "Our deck",
+      body: "Hi Ravi,\n\nThe deck is attached.\n\nArjun",
+      attachments: [id],
+    });
+
+    it.effect("goes on one Confirm, carrying exactly the bytes Files holds", () =>
+      setUp((fake, cards) =>
+        Effect.gen(function* () {
+          const { put } = yield* withFiles;
+          const bytes = pdf("Lumen deck");
+          const id = yield* put("Lumen deck.pdf", bytes);
+          yield* connect(fake, "google", ACCOUNTS);
+          yield* wake({ person: owner });
+          yield* callTool(ACCOUNTS, "mail_send", deck(id));
+          const card = cards.at(-1)!;
+          // The card names the file and its size before anyone confirms.
+          assert.deepStrictEqual(card.send?.attachments, [
+            { name: "Lumen deck.pdf", label: null, bytes: bytes.length },
+          ]);
+          assert.deepStrictEqual(yield* tap(card.widgetId, owner), { state: "sent", reason: null });
+          assert.lengthOf(fake.sent(), 1);
+          const [file] = fake.sent()[0]!.files ?? [];
+          assert.deepInclude(file, { name: "Lumen deck.pdf", data: base64(bytes) });
+          // A second tap on the same card sends nothing more.
+          yield* Effect.flip(tap(card.widgetId, owner));
+          assert.lengthOf(fake.sent(), 1);
+        }),
+      ),
+    );
+
+    it.effect(
+      "a turn some member reads can't attach an owners-only file, nor another company's",
+      () =>
+        setUp((fake, cards) =>
+          Effect.gen(function* () {
+            const sql = yield* SqlClient.SqlClient;
+            const { files, put } = yield* withFiles;
+            const id = yield* put("Salaries.pdf", pdf("salaries"));
+            yield* files.label(orgId, ownerTap, id, "owners");
+            fake.addAccount({ provider: "google", address: MEERA, name: "Meera" });
+            yield* connectOwn(fake, member, MEERA);
+            yield* wake({ person: member });
+            const refused = yield* callTool(MEERA, "mail_send", deck(id)).pipe(Effect.flip);
+            assert.strictEqual(refused.message, "Avalon Flow couldn't find that file.");
+            yield* sql`INSERT INTO kin_orgs VALUES ('other-co', 'Other Co', ${stamp})`;
+            const theirs = yield* put("Their deck.pdf", pdf("theirs"), KinOrgId.make("other-co"));
+            yield* connect(fake, "google", ACCOUNTS);
+            yield* wake({ person: owner });
+            const foreign = yield* callTool(ACCOUNTS, "mail_send", deck(theirs)).pipe(Effect.flip);
+            assert.strictEqual(foreign.message, "Avalon Flow couldn't find that file.");
+            assert.lengthOf(cards, 0);
+            assert.lengthOf(fake.sent(), 0);
+          }),
+        ),
+    );
+
+    it.effect("a member who lost sight of the file since the card can't send it", () =>
+      setUp((fake, cards) =>
+        Effect.gen(function* () {
+          const { files, put } = yield* withFiles;
+          const id = yield* put("Brief.pdf", pdf("brief"));
+          fake.addAccount({ provider: "google", address: MEERA, name: "Meera" });
+          yield* connectOwn(fake, member, MEERA);
+          yield* wake({ person: member });
+          yield* callTool(MEERA, "mail_send", deck(id));
+          const card = cards.at(-1)!;
+          yield* files.label(orgId, ownerTap, id, "owners");
+          assert.deepInclude(yield* tap(card.widgetId, member), {
+            _tag: "stale",
+            reason: "Brief.pdf isn't open to the person confirming any more, so nothing was sent.",
+          });
+          assert.lengthOf(fake.sent(), 0);
+        }),
+      ),
+    );
+
+    it.effect("in the Bin or removed since the card, each says why and nothing goes", () =>
+      setUp((fake, cards) =>
+        Effect.gen(function* () {
+          const sql = yield* SqlClient.SqlClient;
+          const { files, put } = yield* withFiles;
+          const binned = yield* put("Old deck.pdf", pdf("old"));
+          const removed = yield* put("Draft deck.pdf", pdf("draft"));
+          yield* connect(fake, "google", ACCOUNTS);
+          let at = 0;
+          const draw = (id: string) =>
+            Effect.gen(function* () {
+              at += 20;
+              yield* wake({ person: owner });
+              yield* sql`UPDATE kin_chats SET last_seq = MAX(last_seq, ${at})
+                WHERE org_id = ${orgId} AND chat_id = ${`${lead}-${owner}`}`;
+              yield* callTool(ACCOUNTS, "mail_send", { ...deck(id), subject: id });
+              return cards.at(-1)!;
+            });
+          const one = yield* draw(binned);
+          const two = yield* draw(removed);
+          yield* files.trash(orgId, ownerTap, [binned]);
+          yield* sql`DELETE FROM kin_files WHERE org_id = ${orgId} AND file_id = ${removed}`;
+          const told = (outcome: unknown) => {
+            const stale = outcome as { _tag: string; reason: string; fresh?: unknown };
+            return [stale._tag, stale.reason, stale.fresh];
+          };
+          assert.deepStrictEqual(told(yield* tap(one.widgetId, owner)), [
+            "stale",
+            "Old deck.pdf is in the Bin now, so nothing was sent. Restore it and ask again to send it.",
+            undefined,
+          ]);
+          assert.deepStrictEqual(told(yield* tap(two.widgetId, owner)), [
+            "stale",
+            "Draft deck.pdf was removed from Files since this card was made, so nothing was sent.",
+            undefined,
+          ]);
+          // A binned file can't be put on a new card either.
+          const again = yield* callTool(ACCOUNTS, "mail_send", deck(binned)).pipe(Effect.flip);
+          assert.strictEqual(again.message, "Old deck.pdf is in the Bin, so it can't be attached.");
+          assert.lengthOf(fake.sent(), 0);
+        }),
+      ),
+    );
+
+    it.effect("a file changed since the card comes back on a new card with its new bytes", () =>
+      setUp((fake, cards) =>
+        Effect.gen(function* () {
+          const { put, rewrite } = yield* withFiles;
+          const id = yield* put("Quote.pdf", pdf("v1"));
+          yield* connect(fake, "google", ACCOUNTS);
+          yield* wake({ person: owner });
+          yield* callTool(ACCOUNTS, "mail_send", deck(id));
+          const card = cards.at(-1)!;
+          const v2 = pdf("v2, with the new price");
+          yield* rewrite(id, v2);
+          const outcome = yield* tap(card.widgetId, owner);
+          if (
+            outcome === undefined ||
+            !("_tag" in outcome) ||
+            outcome._tag !== "stale" ||
+            outcome.fresh === undefined
+          )
+            return assert.fail("no fresh card after the file changed");
+          assert.include(outcome.reason, "The attached document changed since this card was made");
+          assert.lengthOf(fake.sent(), 0);
+          const retry = yield* (yield* KinConnections).freshAsk(orgId, outcome.fresh, NOW);
+          if (retry === undefined) return assert.fail("no fresh card");
+          assert.strictEqual(retry.card.send.attachments[0]?.bytes, v2.length);
+          yield* retry.bind("w-quote");
+          yield* stored({ ...card, widgetId: "w-quote", send: retry.card.send });
+          assert.deepStrictEqual(yield* tap("w-quote", owner), { state: "sent", reason: null });
+          assert.lengthOf(fake.sent(), 1);
+          assert.strictEqual(fake.sent()[0]!.files?.[0]?.data, base64(v2));
+        }),
+      ),
+    );
+
+    it.effect("over the mailbox's 25 MB of files is refused with nothing sent", () =>
+      setUp((fake, cards) =>
+        Effect.gen(function* () {
+          const { put } = yield* withFiles;
+          const id = yield* put("Footage.pdf", new Uint8Array(25 * 1024 * 1024 + 1));
+          yield* connect(fake, "google", ACCOUNTS);
+          yield* wake({ person: owner });
+          const refused = yield* callTool(ACCOUNTS, "mail_send", deck(id)).pipe(Effect.flip);
+          assert.include(refused.message, "takes up to 25 MB of files in one mail");
+          assert.include(refused.message, "Nothing was sent.");
+          assert.lengthOf(cards, 0);
+          assert.lengthOf(fake.sent(), 0);
+        }),
+      ),
+    );
+  });
 
   it.effect("a picture Kin drew goes by its doc's key, as the PNG it is", () =>
     setUp((fake, cards) =>

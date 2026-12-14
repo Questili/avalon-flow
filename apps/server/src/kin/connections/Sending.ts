@@ -5,6 +5,7 @@ import * as NodeCrypto from "node:crypto";
 import {
   type KinChatError,
   KinDocFile,
+  KinFileId,
   type KinMailAddress,
   type KinOrgId,
   KinPersonId,
@@ -67,8 +68,18 @@ const Attachment = Schema.Struct({
   entryRev: Schema.optionalKey(Schema.Number),
   /** An invoice's, while the company has no bank account or UPI id to be paid to. */
   bankMissing: Schema.optionalKey(Schema.Literal(true)),
+  /** A file in Files: its bytes come through Files at the send, never by `attachmentId`. */
+  fileId: Schema.optionalKey(Schema.String),
 });
 export type Attachment = typeof Attachment.Type;
+/** A file in Files as the mail carries it, by id (`MailFiles` in `files/mailFiles.ts`). */
+export type FileOf = (id: string) => Effect.Effect<Attachment, KinChatError | SqlError.SqlError>;
+/** A Files attachment's bytes for the send, read only up to `cap`, else what stopped them. */
+export type FileBytesOf = (
+  fileId: string,
+  cap: number,
+) => Effect.Effect<{ readonly bytes: Uint8Array } | { readonly error: string }>;
+const isFileId = Schema.is(KinFileId);
 const From = Schema.Struct({ address: Schema.String, name: Schema.NullOr(Schema.String) });
 export type From = typeof From.Type;
 const Thread = Schema.Struct({
@@ -422,8 +433,14 @@ export const attachmentOf = Effect.fn("KinSending.attachment")(function* (
 const attachmentsOf = Effect.fn("KinSending.attachments")(function* (
   orgId: KinOrgId,
   keys: ReadonlyArray<string>,
+  fileOf: FileOf | undefined,
 ) {
-  return yield* Effect.forEach([...new Set(keys)], (key) => attachmentOf(orgId, key));
+  return yield* Effect.forEach([...new Set(keys)], (key) =>
+    Effect.gen(function* () {
+      if (isFileId(key) && fileOf !== undefined) return yield* fileOf(key);
+      return yield* attachmentOf(orgId, key);
+    }),
+  );
 });
 
 const MB = 1024 * 1024;
@@ -524,6 +541,8 @@ export const attachmentsCurrent = Effect.fn("KinSending.current")(function* (
 ) {
   if (prepared._tag !== "email") return true;
   for (const shown of prepared.attachments) {
+    // Read through Files, for whoever confirms (`mailFilesBlocked`).
+    if (shown.fileId !== undefined) continue;
     const now = yield* attachmentOf(orgId, shown.key).pipe(Effect.option);
     if (
       Option.isNone(now) ||
@@ -618,7 +637,9 @@ const billedTo = Effect.fn("KinSending.billedTo")(function* (
   orgId: KinOrgId,
   keys: ReadonlyArray<string>,
 ) {
-  const entries = (yield* attachmentsOf(orgId, keys)).flatMap((one) =>
+  // A file from Files bills nobody: only Kin's own invoices and receipts name who it goes to.
+  const billed = keys.filter((key) => !isFileId(key));
+  const entries = (yield* attachmentsOf(orgId, billed, undefined)).flatMap((one) =>
     one.entryRecordId === null ? [] : [one.entryRecordId],
   );
   if (entries.length === 0) return null;
@@ -735,6 +756,8 @@ const prepareOne = Effect.fn("KinSending.prepareOne")(function* (input: {
   readonly sendAs: ReadonlyArray<KinMailAddress>;
   readonly tool: string;
   readonly args: Readonly<Record<string, unknown>>;
+  /** Files' items as the turn's people see them; without it a Files id is no attachment. */
+  readonly fileOf?: FileOf;
 }) {
   const { args } = input;
   const mailbox: Mailbox = {
@@ -914,7 +937,7 @@ const prepareOne = Effect.fn("KinSending.prepareOne")(function* (input: {
   const cc = recipients(args.cc);
   const badCc = checkAddresses(cc, "cc");
   if (badCc !== undefined) return yield* badCc;
-  const attachments = yield* attachmentsOf(input.orgId, strings(args.attachments));
+  const attachments = yield* attachmentsOf(input.orgId, strings(args.attachments), input.fileOf);
   if (input.tool === MAIL_TOOL.reply) {
     const threadId = optional(args, "threadId");
     if (threadId === null) return yield* refused(`${MAIL_TOOL.reply} needs threadId.`);
@@ -1430,12 +1453,18 @@ const mime = (prepared: Extract<Prepared, { _tag: "email" }>, files: ReadonlyArr
 const filesOf = Effect.fn("KinSending.files")(function* (
   attachments: ReadonlyArray<Attachment>,
   maxBytes: number,
+  fileBytes: FileBytesOf | undefined,
 ) {
   return yield* Effect.forEach(attachments, (attachment) =>
     Effect.gen(function* () {
-      const stored = yield* readStoredFile(attachment.attachmentId, maxBytes).pipe(
-        Effect.orElseSucceed(() => ({ error: "the file can't be read" }) as const),
-      );
+      const stored =
+        attachment.fileId === undefined
+          ? yield* readStoredFile(attachment.attachmentId, maxBytes).pipe(
+              Effect.orElseSucceed(() => ({ error: "the file can't be read" }) as const),
+            )
+          : fileBytes === undefined
+            ? { error: "Files can't be read here" }
+            : yield* fileBytes(attachment.fileId, maxBytes);
       if ("error" in stored) return yield* refused(`${attachment.name}: ${stored.error}.`);
       const sha256 = sha256Hex(stored.bytes);
       if (sha256 !== attachment.sha256)
@@ -1487,6 +1516,7 @@ export const sendMail = Effect.fn("KinSending.sendMail")(function* (
   handOff: <A, E>(
     request: Effect.Effect<A, E>,
   ) => Effect.Effect<A, E | KinChatError | SqlError.SqlError>,
+  fileBytes?: FileBytesOf,
 ) {
   if (prepared._tag === "event") {
     // Older stored approvals may predate offset normalization. Check before hand-off.
@@ -1550,7 +1580,7 @@ export const sendMail = Effect.fn("KinSending.sendMail")(function* (
   if (badAddress !== undefined) return yield* badAddress;
   const tooBig = oversize(provider, prepared);
   if (tooBig !== undefined) return yield* tooBigError(tooBig);
-  const files = yield* filesOf(prepared.attachments, provider.attachmentBytes);
+  const files = yield* filesOf(prepared.attachments, provider.attachmentBytes, fileBytes);
   return yield* handOff(provider.sendMessage(http, token, outgoingMail(prepared, files)));
 });
 
