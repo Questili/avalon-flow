@@ -260,6 +260,9 @@ function kinAttentionRow(
     subject.kind === "record"
       ? `${kinAskName(subject.key, subject.number)} ${subject.title}`
       : subject.title;
+  // A renewal already names the project. Money still needs the number on invoices and quotes.
+  const namedProject =
+    input.scope.type === "money" && subject.kind === "record" && subject.key === scope.projectKey;
   const where = [
     input.scope.type === "project" ? null : (scope.projectTitle ?? null),
     input.scope.type === "client" || input.scope.type === "project"
@@ -272,7 +275,12 @@ function kinAttentionRow(
     title: subject.title,
     detail: kinPlainDates(fact.consequence),
     about:
-      [subject.kind === "record" ? kinRecordName(subject.key, subject.number) : null, ...where]
+      [
+        subject.kind === "record" && !namedProject
+          ? kinRecordName(subject.key, subject.number)
+          : null,
+        ...where,
+      ]
         .filter((part) => part !== null)
         .join(" · ") || null,
     urgent: URGENT.has(fact.sense),

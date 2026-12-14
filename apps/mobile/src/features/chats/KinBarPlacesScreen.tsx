@@ -1,15 +1,38 @@
 import { StackActions, useNavigation, type StaticScreenProps } from "@react-navigation/native";
 import { useGT } from "gt-react-native";
+import { Fragment, useRef, useState } from "react";
+import { Platform, Pressable, View } from "react-native";
+import { useResolveClassNames } from "uniwind";
 
+import { AppActivityIndicator } from "../../components/ui/AppActivityIndicator";
+import { SymbolView, type AppSymbolName } from "../../components/ui/AppSymbol";
+import { AppText as Text } from "../../components/ui/AppText";
+import { Chip } from "../../components/ui/Chip";
+import { EmptyState } from "../../components/ui/EmptyState";
+import { ListActionRow } from "../../components/ui/ListActionRow";
+import { ListSection } from "../../components/ui/ListSection";
+import { Notice } from "../../components/ui/Notice";
+import { RowPressable } from "../../components/ui/RowPressable";
 import { SettingsRow } from "../settings/components/SettingsRow";
-import { SettingsSection } from "../settings/components/SettingsSection";
-import { KinWorkFrame } from "./components/KinWorkPieces";
-import { NO_LINK, targetOf } from "./KinWorkFormScreens";
-import { KIN_PLACE_SYMBOL } from "./KinWorkScreen";
-import type { KinWorkTarget } from "./state/useKinWork";
-import { useKinSpaces } from "./state/useKinSpaces";
-import { useKinBar } from "./state/useKinBar";
+import { KinPlainSheet } from "./components/KinPlainSheet";
+import { useKinTextGrows } from "./components/kinTextGrows";
+import { KinWorkFrame, KinWorkLoading } from "./components/KinWorkPieces";
+import { useKinListPull } from "./components/useKinListPull";
+import {
+  kinActiveReplaceTarget,
+  kinAllSpacesAccessState,
+  kinAllSpacesModel,
+  kinBarChoiceSymbol,
+  kinBarPersonalMutation,
+  kinSpaceIdOfTab,
+  type KinBarPersonalAction,
+  type KinBarTab,
+} from "./kinBar";
 import { kinHomeTabBody } from "./kinHomeTabs";
+import { NO_LINK, targetOf } from "./KinWorkFormScreens";
+import { useKinTasksNeedsYou } from "./state/useKinAttention";
+import { useKinBar } from "./state/useKinBar";
+import type { KinWorkTarget } from "./state/useKinWork";
 
 type Params = { environmentId: string; orgId: string };
 
@@ -17,105 +40,473 @@ export function KinBarPlacesScreen({ route }: StaticScreenProps<Params>) {
   const navigation = useNavigation();
   const gt = useGT();
   const target = targetOf(route.params);
+  if (target === null) {
+    return (
+      <KinWorkFrame title={gt`All spaces`} onBack={() => navigation.goBack()}>
+        {NO_LINK}
+      </KinWorkFrame>
+    );
+  }
+  return <PlacesGate key={JSON.stringify([target.environmentId, target.orgId])} {...target} />;
+}
+
+function PlacesGate(target: KinWorkTarget) {
+  const navigation = useNavigation();
+  const gt = useGT();
+  const barState = useKinBar(target);
+  const pull = useKinListPull(barState.refreshing, barState.refresh);
+
+  const access = kinAllSpacesAccessState(barState);
+  if (access.kind === "loading") {
+    return (
+      <KinWorkFrame title={gt`All spaces`} onBack={() => navigation.goBack()}>
+        <KinWorkLoading label={gt`Loading spaces`} />
+      </KinWorkFrame>
+    );
+  }
+  if (access.kind === "unavailable") {
+    return (
+      <KinWorkFrame title={gt`All spaces`} onBack={() => navigation.goBack()} pull={pull}>
+        <EmptyState
+          variant="plain"
+          title={gt`Spaces unavailable`}
+          detail={gt`Open Spaces when you’re connected to your team with Work access.`}
+        />
+      </KinWorkFrame>
+    );
+  }
+  return <PlacesContent target={target} barState={barState} pull={pull} />;
+}
+
+function PlacesContent({
+  target,
+  barState,
+  pull,
+}: {
+  readonly target: KinWorkTarget;
+  readonly barState: ReturnType<typeof useKinBar>;
+  readonly pull: { readonly refreshing: boolean; readonly onRefresh: () => void };
+}) {
+  const navigation = useNavigation();
+  const gt = useGT();
+  const tasksNeedsYou = useKinTasksNeedsYou(target);
+  const model = kinAllSpacesModel({
+    choices: barState.choices,
+    spaces: barState.spaces,
+    tabs: barState.tabs,
+    tasksNeedsYou,
+  });
+  const [saving, setSaving] = useState<string | null>(null);
+  const [problem, setProblem] = useState<string | null>(null);
+  const [replaceFor, setReplaceFor] = useState<{
+    readonly id: KinBarTab;
+    readonly title: string;
+  } | null>(null);
+  const busy = useRef(false);
+
+  const { bar, save, choices, spaces } = barState;
+  const canPin = barState.canEditBar && bar !== null;
+  const personalCustomized = bar !== null && bar.personal.tabs !== null;
+  const activeReplace = kinActiveReplaceTarget({
+    target: replaceFor,
+    canPin,
+    choices,
+    pinned: model.pinned,
+  });
+
+  const spaceById = new Map(spaces.map((space) => [space.id, space]));
+  const choiceById = new Map(choices.map((choice) => [choice.id, choice]));
+  const iconOf = (id: KinBarTab): AppSymbolName => {
+    const spaceId = kinSpaceIdOfTab(id);
+    return kinBarChoiceSymbol(id, spaceId === null ? undefined : spaceById.get(spaceId)?.icon);
+  };
+
+  const applyPersonal = async (key: string, action: KinBarPersonalAction, onFull?: () => void) => {
+    if (busy.current) return;
+    const mutation = kinBarPersonalMutation({ bar, current: model.pinned, action });
+    if (mutation.kind === "noop") return;
+    if (mutation.kind === "full") {
+      onFull?.();
+      return;
+    }
+    busy.current = true;
+    setSaving(key);
+    setProblem(null);
+    const ok = await save(
+      mutation.scope,
+      mutation.rev,
+      mutation.tabs === null ? null : [...mutation.tabs],
+    ).catch(() => false);
+    busy.current = false;
+    setSaving(null);
+    if (!ok) {
+      setProblem(gt`Couldn’t save the bottom bar.`);
+    }
+  };
+
+  const togglePin = (item: { readonly id: KinBarTab; readonly title: string }) => {
+    void applyPersonal(item.id, { kind: "toggle", tab: item.id }, () => setReplaceFor(item));
+  };
+
+  const replacePin = (replaceId: KinBarTab, addId: KinBarTab) => {
+    setReplaceFor(null);
+    void applyPersonal(addId, { kind: "replace", replace: replaceId, add: addId });
+  };
+
+  const openChoice = (id: KinBarTab, layout?: "starter" | "customized") => {
+    const body = kinHomeTabBody({
+      tab: id,
+      space: layout !== undefined,
+      accessEnded: false,
+      work: true,
+    });
+    if (body._tag === "list") {
+      navigation.dispatch(StackActions.push("KinList", { ...target, list: body.list }));
+    } else if (body._tag === "space") {
+      navigation.dispatch(StackActions.push("KinSpace", { ...target, space: body.space }));
+    } else if (body._tag === "place") {
+      navigation.dispatch(
+        StackActions.push("KinWork", {
+          ...target,
+          show: body.place,
+          ...(body.searchDeals ? { view: "deals" } : {}),
+        }),
+      );
+    }
+  };
+
   return (
-    <KinWorkFrame title={gt`All spaces`} onBack={() => navigation.goBack()}>
-      {target === null ? NO_LINK : <Places {...target} />}
-    </KinWorkFrame>
+    <>
+      <KinWorkFrame
+        title={gt`All spaces`}
+        onBack={() => navigation.goBack()}
+        showTop={problem}
+        pull={pull}
+      >
+        {problem === null ? null : <Notice tone="danger" message={problem} />}
+        {model.spaces.length > 0 ? (
+          <ListSection
+            title={gt`Spaces`}
+            footer={
+              canPin
+                ? model.full
+                  ? gt`3 of 3 bottom bar tabs pinned. Tap Unpin or Pin to swap a tab.`
+                  : gt`Pin up to 3 spaces to your bottom bar. Team defaults stay unchanged.`
+                : undefined
+            }
+          >
+            {model.spaces.map((item, index) => (
+              <Fragment key={item.id}>
+                {index === 0 ? null : <View className="ml-13 h-px bg-border-subtle" />}
+                <SpaceDirectoryRow
+                  symbol={item.symbol}
+                  title={item.title}
+                  shared={item.shared}
+                  badge={item.badge}
+                  pinned={item.pinned}
+                  canPin={canPin}
+                  busy={saving !== null}
+                  savingThis={saving === item.id}
+                  onOpen={() => openChoice(item.id, item.layout)}
+                  onTogglePin={() => togglePin({ id: item.id, title: item.title })}
+                />
+              </Fragment>
+            ))}
+          </ListSection>
+        ) : null}
+        {model.other.length > 0 ? (
+          <ListSection title={gt`More`}>
+            {model.other.map((item, index) => (
+              <Fragment key={item.id}>
+                {index === 0 ? null : <View className="ml-13 h-px bg-border-subtle" />}
+                <SpaceDirectoryRow
+                  symbol={item.symbol}
+                  title={item.title}
+                  shared={false}
+                  badge={null}
+                  pinned={item.pinned}
+                  canPin={canPin}
+                  busy={saving !== null}
+                  savingThis={saving === item.id}
+                  onOpen={() => openChoice(item.id)}
+                  onTogglePin={() => togglePin({ id: item.id, title: item.title })}
+                />
+              </Fragment>
+            ))}
+          </ListSection>
+        ) : null}
+        {canPin ? (
+          <ListSection>
+            <SettingsRow
+              label={gt`Bottom bar`}
+              icon="slider.horizontal.3"
+              value={
+                personalCustomized
+                  ? gt`Custom · ${{ count: model.pinned.length }} of 3`
+                  : gt`Team default`
+              }
+              onPress={() => navigation.navigate("KinBar", target)}
+            />
+            {personalCustomized ? (
+              <>
+                <View className="ml-13 h-px bg-border-subtle" />
+                <ListActionRow
+                  icon="arrow.uturn.backward"
+                  label={gt`Use team default`}
+                  disabled={saving !== null}
+                  loading={saving === "reset"}
+                  onPress={() => void applyPersonal("reset", { kind: "reset" })}
+                />
+              </>
+            ) : null}
+          </ListSection>
+        ) : null}
+        {model.archived.length > 0 ? (
+          <ListSection title={gt`Archived`} footer={gt`Open an archived space to restore it.`}>
+            {model.archived.map((space, index) => (
+              <Fragment key={space.id}>
+                {index === 0 ? null : <View className="ml-13 h-px bg-border-subtle" />}
+                <ArchivedSpaceRow
+                  symbol={space.symbol}
+                  name={space.name}
+                  shared={space.shared}
+                  onOpen={() =>
+                    navigation.dispatch(
+                      StackActions.push("KinSpace", { ...target, space: space.id }),
+                    )
+                  }
+                />
+              </Fragment>
+            ))}
+          </ListSection>
+        ) : null}
+      </KinWorkFrame>
+      {activeReplace !== null ? (
+        <KinPlainSheet title={gt`Bottom bar is full`} onClose={() => setReplaceFor(null)}>
+          <View className="gap-4 px-4 pt-7 pb-10">
+            <ListSection
+              title={gt`Replace a tab with ${{ title: activeReplace.title }}`}
+              footer={gt`Only your bottom bar changes. Team defaults stay unchanged.`}
+            >
+              {model.pinned.map((pinnedId, index) => {
+                const pinnedTitle = choiceById.get(pinnedId)?.title ?? pinnedId;
+                return (
+                  <Fragment key={pinnedId}>
+                    {index === 0 ? null : <View className="ml-13 h-px bg-border-subtle" />}
+                    <ListActionRow
+                      icon={iconOf(pinnedId)}
+                      label={gt`Replace ${{ title: pinnedTitle }}`}
+                      disabled={saving !== null}
+                      onPress={() => replacePin(pinnedId, activeReplace.id)}
+                    />
+                  </Fragment>
+                );
+              })}
+            </ListSection>
+            <ListSection>
+              <ListActionRow
+                icon="slider.horizontal.3"
+                label={gt`Manage bottom bar`}
+                onPress={() => {
+                  setReplaceFor(null);
+                  navigation.navigate("KinBar", target);
+                }}
+              />
+              <View className="ml-13 h-px bg-border-subtle" />
+              <ListActionRow icon="xmark" label={gt`Cancel`} onPress={() => setReplaceFor(null)} />
+            </ListSection>
+          </View>
+        </KinPlainSheet>
+      ) : null}
+    </>
   );
 }
 
-function Places(target: KinWorkTarget) {
-  const navigation = useNavigation();
+function SpaceDirectoryRow({
+  symbol,
+  title,
+  shared,
+  badge,
+  pinned,
+  canPin,
+  busy,
+  savingThis,
+  onOpen,
+  onTogglePin,
+}: {
+  readonly symbol: AppSymbolName;
+  readonly title: string;
+  readonly shared: boolean;
+  readonly badge: string | null;
+  readonly pinned: boolean;
+  readonly canPin: boolean;
+  readonly busy: boolean;
+  readonly savingThis: boolean;
+  readonly onOpen: () => void;
+  readonly onTogglePin: () => void;
+}) {
   const gt = useGT();
-  const { choices, tabs } = useKinBar(target);
-  const archived = useKinSpaces(target).filter((space) => space.archived);
-  const more = choices.filter(
-    (choice) => choice.layout || choice.id.startsWith("space:") || !tabs.includes(choice.id),
-  );
+  const grows = useKinTextGrows();
+  const rippleStyle = useResolveClassNames("bg-subtle-strong");
+  const openLabel = [
+    title,
+    shared ? gt`Shared with team` : null,
+    badge === null ? null : gt`${{ count: badge }} need you`,
+    pinned ? gt`Pinned to bottom bar` : null,
+  ]
+    .filter(Boolean)
+    .join(", ");
+  const pinControl = canPin ? (
+    <Pressable
+      accessibilityRole="button"
+      accessibilityState={{ selected: pinned, disabled: busy }}
+      className="min-h-[44px] justify-center active:opacity-60"
+      disabled={busy}
+      accessibilityLabel={
+        pinned ? gt`Unpin ${{ title }} from bottom bar` : gt`Pin ${{ title }} to bottom bar`
+      }
+      onPress={onTogglePin}
+    >
+      <Chip
+        icon={savingThis ? undefined : pinned ? "pin.slash" : "pin"}
+        leading={savingThis ? <AppActivityIndicator /> : undefined}
+        label={pinned ? gt`Unpin` : gt`Pin`}
+        selected={pinned}
+      />
+    </Pressable>
+  ) : null;
+
   return (
-    <>
-      <SettingsSection>
-        <SettingsRow
-          label={gt`Bottom bar`}
-          icon="slider.horizontal.3"
-          onPress={() => navigation.navigate("KinBar", target)}
-        />
-      </SettingsSection>
-      {archived.length > 0 && (
-        <SettingsSection title={gt`Archived`}>
-          {archived.map((space) => (
-            <SettingsRow
-              key={space.id}
-              icon="square.grid.2x2"
-              label={space.name}
-              onPress={() =>
-                navigation.dispatch(
-                  StackActions.push("KinSpace", { ...target, space: space.id, settings: true }),
-                )
-              }
-            />
-          ))}
-        </SettingsSection>
-      )}
-      {more.length > 0 ? (
-        <SettingsSection>
-          {more.map(({ id, title, layout }) => {
-            const body = kinHomeTabBody({
-              tab: id,
-              space: layout !== undefined,
-              accessEnded: false,
-              work: true,
-            });
-            if (body._tag === "list")
-              return (
-                <SettingsRow
-                  key={id}
-                  icon="list.bullet"
-                  label={title}
-                  onPress={() =>
-                    navigation.dispatch(
-                      StackActions.push("KinList", { ...target, list: body.list }),
-                    )
-                  }
-                />
-              );
-            if (body._tag === "space")
-              return (
-                <SettingsRow
-                  key={id}
-                  icon="square.grid.2x2"
-                  label={title}
-                  onPress={() =>
-                    navigation.dispatch(
-                      StackActions.push("KinSpace", {
-                        ...target,
-                        space: body.space,
-                        settings: true,
-                      }),
-                    )
-                  }
-                />
-              );
-            if (body._tag !== "place") return null;
-            return (
-              <SettingsRow
-                key={id}
-                icon={KIN_PLACE_SYMBOL[body.place]}
-                label={title}
-                onPress={() =>
-                  navigation.dispatch(
-                    StackActions.push("KinWork", {
-                      ...target,
-                      show: body.place,
-                      ...(body.searchDeals ? { view: "deals" } : {}),
-                    }),
-                  )
-                }
+    <View className="bg-grouped-card">
+      <View className={grows ? "flex-col" : "flex-row items-center"}>
+        <RowPressable
+          accessibilityRole="button"
+          accessibilityLabel={openLabel}
+          onPress={onOpen}
+          android_ripple={{ color: rippleStyle.backgroundColor }}
+          unstable_pressDelay={Platform.OS === "android" ? 50 : undefined}
+          className={grows ? "w-full" : "min-w-0 flex-1"}
+        >
+          <View className="min-h-14 flex-row items-center gap-3 py-3 pr-2 pl-4">
+            <View className="size-6 items-center justify-center">
+              <SymbolView
+                name={symbol}
+                size={Platform.OS === "android" ? 24 : 22}
+                tintColorClassName="accent-icon"
+                type="monochrome"
+                weight="regular"
               />
-            );
-          })}
-        </SettingsSection>
-      ) : null}
-    </>
+            </View>
+            <View className="min-w-0 flex-1 flex-row items-center gap-2">
+              <Text
+                textRole="body"
+                numberOfLines={grows ? undefined : 1}
+                className="min-w-0 shrink text-foreground"
+              >
+                {title}
+              </Text>
+              {shared ? (
+                <SymbolView
+                  name="person.2"
+                  size={14}
+                  tintColorClassName="accent-icon-muted"
+                  type="monochrome"
+                  accessibilityLabel={gt`Shared with team`}
+                />
+              ) : null}
+            </View>
+            {badge === null ? null : (
+              <View
+                accessible
+                accessibilityLabel={gt`${{ count: badge }} need you`}
+                className="min-w-5 items-center rounded-full bg-danger px-1.5 py-0.5"
+              >
+                <Text
+                  textRole="caption"
+                  className="font-t3-bold tabular-nums text-danger-foreground"
+                >
+                  {badge}
+                </Text>
+              </View>
+            )}
+            {canPin ? null : (
+              <View className="pr-2">
+                <SymbolView
+                  name="chevron.right"
+                  size={16}
+                  tintColorClassName="accent-chevron"
+                  type="monochrome"
+                  weight="semibold"
+                />
+              </View>
+            )}
+          </View>
+        </RowPressable>
+        {pinControl === null ? null : (
+          <View className={grows ? "flex-row pb-3 pl-13 pr-4" : "pr-3 pl-1"}>{pinControl}</View>
+        )}
+      </View>
+    </View>
+  );
+}
+
+function ArchivedSpaceRow({
+  symbol,
+  name,
+  shared,
+  onOpen,
+}: {
+  readonly symbol: AppSymbolName;
+  readonly name: string;
+  readonly shared: boolean;
+  readonly onOpen: () => void;
+}) {
+  const gt = useGT();
+  const rippleStyle = useResolveClassNames("bg-subtle-strong");
+  const openLabel = [name, shared ? gt`Shared with team` : null, gt`Archived`]
+    .filter(Boolean)
+    .join(", ");
+  return (
+    <RowPressable
+      accessibilityRole="button"
+      accessibilityLabel={openLabel}
+      onPress={onOpen}
+      android_ripple={{ color: rippleStyle.backgroundColor }}
+      unstable_pressDelay={Platform.OS === "android" ? 50 : undefined}
+      className="bg-grouped-card"
+    >
+      <View className="min-h-14 flex-row items-center gap-3 px-4 py-3">
+        <View className="size-6 items-center justify-center">
+          <SymbolView
+            name={symbol}
+            size={Platform.OS === "android" ? 24 : 22}
+            tintColorClassName="accent-icon-muted"
+            type="monochrome"
+            weight="regular"
+          />
+        </View>
+        <View className="min-w-0 flex-1 flex-row items-center gap-2">
+          <Text textRole="body" className="min-w-0 shrink text-foreground-muted">
+            {name}
+          </Text>
+          {shared ? (
+            <SymbolView
+              name="person.2"
+              size={14}
+              tintColorClassName="accent-icon-muted"
+              type="monochrome"
+              accessibilityLabel={gt`Shared with team`}
+            />
+          ) : null}
+        </View>
+        <SymbolView
+          name="chevron.right"
+          size={16}
+          tintColorClassName="accent-chevron"
+          type="monochrome"
+          weight="semibold"
+        />
+      </View>
+    </RowPressable>
   );
 }

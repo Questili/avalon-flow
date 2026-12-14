@@ -1,5 +1,10 @@
 import { KIN_SPACE_COPY, kinSpaceBlockTitle } from "@t3tools/client-runtime/kin/kinSpace";
-import { kinSpaceValueKey, type KinSpaceRow, type KinSpaceRowsResult } from "@t3tools/contracts";
+import {
+  kinSpaceCanChoose,
+  kinSpaceValueKey,
+  type KinSpaceRow,
+  type KinSpaceRowsResult,
+} from "@t3tools/contracts";
 import { useEffect, useId, useRef, useState } from "react";
 
 import { Button } from "../../components/ui/button";
@@ -236,12 +241,20 @@ export function ListBoard(props: Drawn) {
   const rest = restColumns(props);
   const person = rest.find((name) => fieldOf(props, name)?.kind === "person");
   const lines = rest.filter((name) => name !== person);
+  const takes = (row: KinSpaceRow, to: string | null) =>
+    kinSpaceCanChoose(list, group, to, row) && kinSpaceValueKey(row.values[group]) !== to;
   const move = (row: KinSpaceRow, to: string | null) => {
-    if (kinSpaceValueKey(row.values[group]) === to) return;
+    if (!takes(row, to)) return;
     setMoving(row.key);
     void kit.edit(list, row, { [group]: to ?? "" }).then(() => setMoving(null));
   };
   const zone = (value: string | null) => {
+    // While a card is held, only the lanes its own moves allow take it.
+    if (dragging === null ? !kinSpaceCanChoose(list, group, value) : !takes(dragging, value))
+      return dragging?.can.states === undefined ||
+        kinSpaceValueKey(dragging.values[group]) === value
+        ? {}
+        : { "data-shut": true };
     const id = value ?? "";
     return {
       onDragOver: (event: React.DragEvent) => {
@@ -258,8 +271,7 @@ export function ListBoard(props: Drawn) {
         if (dragging !== null) move(dragging, value);
         setDragging(null);
       },
-      "data-over":
-        over === id && kinSpaceValueKey(dragging?.values[group]) !== value ? true : undefined,
+      "data-over": over === id ? true : undefined,
     };
   };
   return (
@@ -289,6 +301,7 @@ export function ListBoard(props: Drawn) {
               "flex min-h-32 w-[84%] max-w-80 shrink-0 snap-start flex-col rounded-xl border border-border/60 p-1.5 transition-[background-color,border-color] duration-150 motion-reduce:transition-none sm:w-auto sm:max-w-none dark:border-foreground/[0.06]",
               SPACE_WELL,
               "data-over:border-primary/50 data-over:bg-primary/[0.07] dark:data-over:border-primary/60 dark:data-over:bg-primary/[0.14]",
+              "data-shut:opacity-50",
             )}
             {...zone(column.value)}
           >
@@ -314,7 +327,11 @@ export function ListBoard(props: Drawn) {
                 </li>
               ) : null}
               {laneRows.map((row) => {
-                const canMove = movable && row.can.edit && moving === null;
+                const canMove =
+                  movable &&
+                  row.can.edit &&
+                  moving === null &&
+                  !(group === "state" && row.can.states?.length === 0);
                 const open = openRow(props, row);
                 const total = rowTotal(props, row);
                 const personValue =
@@ -362,8 +379,15 @@ export function ListBoard(props: Drawn) {
                           if (!event.shiftKey || !canMove) return;
                           const step =
                             event.key === "ArrowLeft" ? -1 : event.key === "ArrowRight" ? 1 : 0;
-                          const to = groups[at + step];
-                          if (step === 0 || to === undefined) return;
+                          if (step === 0) return;
+                          // Under a move rule, the nearest lane it may go to that way.
+                          const ahead =
+                            step < 0 ? groups.slice(0, at).reverse() : groups.slice(at + 1);
+                          const to =
+                            row.can.states === undefined
+                              ? ahead[0]
+                              : ahead.find((lane) => takes(row, lane.value));
+                          if (to === undefined) return;
                           event.preventDefault();
                           move(row, to.value);
                         }}

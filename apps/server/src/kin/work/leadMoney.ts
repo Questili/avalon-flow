@@ -125,6 +125,7 @@ import {
   unknownList,
 } from "./registers.ts";
 import { TurnEvent } from "../lead/eventIds.ts";
+import { moveLines, shownMoves } from "./listMoves.ts";
 import { DAY_MS } from "../durations.ts";
 import { setAsideOverdue } from "../pulse/invoiceAsides.ts";
 import { choiceExpired } from "../widgets/choiceCard.ts";
@@ -320,6 +321,13 @@ const StateNames = knownArguments(
     dropped: Schema.optional(Label),
   }),
 );
+const MoveInput = knownArguments(
+  "List move",
+  Schema.Struct({
+    from: KinRecordState,
+    to: KinRecordState,
+  }),
+);
 
 export const DefineInput = Schema.Struct({
   sourceEventId: TurnEvent,
@@ -339,6 +347,10 @@ export const DefineInput = Schema.Struct({
   categories: Schema.optional(Schema.Array(Label).check(Schema.isMaxLength(30))),
   states: Schema.optional(Schema.Array(KinRecordState).check(Schema.isMinLength(1))),
   stateNames: Schema.optional(StateNames),
+  moves: Schema.optional(Schema.Array(MoveInput).check(Schema.isMaxLength(20))).annotate({
+    description:
+      "Optional allowed status changes for a new custom list, as { from, to } pairs of its states; omit to allow any change.",
+  }),
   amount: Schema.optional(Schema.Boolean).annotate({
     description: "Entries carry an amount (sums and totals come with it).",
   }),
@@ -389,6 +401,7 @@ export const DefineResult = Schema.Struct({
   fields: Schema.Array(ShownField),
   categories: Schema.Array(Schema.String),
   states: Schema.Array(Schema.String),
+  moves: Schema.optional(Schema.Array(Schema.String)),
   amount: Schema.Boolean,
   next: Schema.String,
 });
@@ -424,12 +437,14 @@ const describeDefined = Effect.fn("KinWorkTools.describeDefined")(function* (
 ) {
   const def = yield* listDef(lead.orgId, id);
   if (def === undefined) return yield* unknownList(id);
+  const moves = shownMoves(def.moves);
   return {
     list: def.id,
     name: def.name,
     fields: shownFields(def.fields),
     categories: [...def.categories],
     states: def.states.map((state) => `${state} (${stateLabel(def, state)})`),
+    ...(moves === undefined ? {} : { moves }),
     amount: def.amount,
   };
 });
@@ -487,6 +502,7 @@ const runDefine = Effect.fnUntraced(function* (lead: Lead, input: typeof DefineI
   });
   // An open proposal of this list is the one its card shows, so the turn reads that one.
   const proposal = (yield* storedProposal(lead.orgId, proposalId)) ?? asked;
+  const proposedMoves = proposal._tag === "new" ? shownMoves(proposal.definition.moves) : undefined;
   const shown =
     proposal._tag === "new"
       ? {
@@ -497,6 +513,7 @@ const runDefine = Effect.fnUntraced(function* (lead: Lead, input: typeof DefineI
           states: proposal.definition.states.map(
             (state) => `${state} (${proposal.definition.stateLabels[state] ?? state})`,
           ),
+          ...(proposedMoves === undefined ? {} : { moves: proposedMoves }),
           amount: proposal.definition.amount,
         }
       : {
@@ -556,6 +573,7 @@ const runDefine = Effect.fnUntraced(function* (lead: Lead, input: typeof DefineI
               `${shown.name} will show as a section of its own${proposal.dock === true ? ", and in the phone's dock" : ""}.`,
             ]
           : []),
+        ...(proposal._tag === "new" ? moveLines(proposal.definition) : []),
         ...(watched.check === undefined
           ? []
           : [
@@ -600,7 +618,9 @@ const runDefine = Effect.fnUntraced(function* (lead: Lead, input: typeof DefineI
     ...shown,
     next:
       card === undefined
-        ? "Nothing is created yet. Put these fields to the owner in one short message and ask. Once they say yes, call list_define with this proposal in that later turn."
+        ? proposedMoves === undefined
+          ? "Nothing is created yet. Put these fields to the owner in one short message and ask. Once they say yes, call list_define with this proposal in that later turn."
+          : "Nothing is created yet. Put these fields and allowed status moves to the owner in one short message and ask. Once they say yes, call list_define with this proposal in that later turn."
         : "Nothing is created yet. Avalon Flow has posted the card that asks the owner, with Create it and Not now: add no kin_ask or card of your own. Ask in one short line without listing the fields again. Once they tap yes or say yes, call list_define with this proposal in that later turn.",
   };
 });

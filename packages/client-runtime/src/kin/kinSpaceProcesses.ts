@@ -1,0 +1,214 @@
+import type { KinSpaceShapeInput, KinSpaceShapeResult, KinSpaceView } from "@t3tools/contracts";
+import { msg } from "gt-i18n";
+
+import type { KinListOutcome } from "./kinLists.ts";
+
+/**
+ * A space's workflows as its home shows them: what each does, how it last went, and the few
+ * buttons a person may press. People set workflows up by asking their Chief in chat; the screen
+ * only turns them on, pauses them, runs them by hand, answers their reviews, retries a failed
+ * step, stops waiting runs and removes them (the Chief can bring a removed one back).
+ */
+export type KinSpaceProcess = NonNullable<KinSpaceView["processes"]>[number];
+type ProcessAction = NonNullable<KinSpaceShapeInput["processAction"]>;
+export type KinSpaceProcessVerb = ProcessAction["action"];
+
+export const KIN_SPACE_PROCESS_COPY = {
+  section: msg("Workflows"),
+  draft: msg("Not on yet"),
+  active: msg("On"),
+  paused: msg("Paused"),
+  details: msg("Workflow steps"),
+  hideSteps: msg("Hide steps"),
+  latest: msg("Last time"),
+  askChief: msg("Ask your Chief in chat to set up or change a workflow."),
+  turnOn: msg("Turn on"),
+  resume: msg("Resume"),
+  pause: msg("Pause"),
+  run: msg("Run now"),
+  approve: msg("Approve"),
+  decline: msg("Decline"),
+  retry: msg("Retry step"),
+  stop: msg("Stop pending runs"),
+  remove: msg("Remove"),
+  review: msg("Waiting for your review"),
+  confirmTurnOn: msg("Turn on this workflow?"),
+  confirmResume: msg("Resume this workflow?"),
+  confirmApprove: msg("Approve this step?"),
+  confirmDecline: msg("Decline this step?"),
+  confirmApproveDetail: msg("The workflow carries on from here."),
+  confirmDeclineDetail: msg("The workflow stops this time and nothing more is done."),
+  confirmStop: msg("Stop pending runs?"),
+  confirmStopDetail: msg(
+    "Runs waiting in this workflow stop and nothing more is done for them. It stays paused.",
+  ),
+  confirmRemove: msg("Remove this workflow?"),
+  confirmRemoveDetail: msg(
+    "It leaves this Space and any waiting runs stop. Its history is kept, and your Chief can bring it back.",
+  ),
+  cancel: msg("Cancel"),
+  started: msg("Started"),
+  retrying: msg("Trying that step again"),
+  removed: msg("Workflow removed. Ask your Chief to bring it back."),
+} as const;
+
+type Copy = (typeof KIN_SPACE_PROCESS_COPY)[keyof typeof KIN_SPACE_PROCESS_COPY];
+
+export interface KinSpaceProcessButton {
+  readonly action: KinSpaceProcessVerb;
+  readonly label: Copy;
+  /** Asked again in a dialog before sending; the dialog shows `confirm.detail` in full. */
+  readonly confirm: {
+    readonly title: Copy;
+    readonly detail: "summary" | "question";
+    readonly note?: Copy;
+  } | null;
+  readonly primary: boolean;
+}
+
+const c = KIN_SPACE_PROCESS_COPY;
+
+/** The buttons a workflow offers in its current state; a pending review comes first. */
+export function kinSpaceProcessButtons(process: KinSpaceProcess): readonly KinSpaceProcessButton[] {
+  const review: KinSpaceProcessButton[] = process.review
+    ? [
+        {
+          action: "approve",
+          label: c.approve,
+          confirm: { title: c.confirmApprove, detail: "question", note: c.confirmApproveDetail },
+          primary: true,
+        },
+        {
+          action: "decline",
+          label: c.decline,
+          confirm: { title: c.confirmDecline, detail: "question", note: c.confirmDeclineDetail },
+          primary: false,
+        },
+      ]
+    : [];
+  const remove: KinSpaceProcessButton = {
+    action: "remove",
+    label: c.remove,
+    confirm: { title: c.confirmRemove, detail: "summary", note: c.confirmRemoveDetail },
+    primary: false,
+  };
+  switch (process.status) {
+    case "draft":
+      return [
+        ...review,
+        {
+          action: "activate",
+          label: c.turnOn,
+          confirm: { title: c.confirmTurnOn, detail: "summary" },
+          primary: !process.review,
+        },
+        remove,
+      ];
+    case "paused":
+      return [
+        ...review,
+        {
+          action: "activate",
+          label: c.resume,
+          confirm: { title: c.confirmResume, detail: "summary" },
+          primary: !process.review,
+        },
+        ...(process.pending
+          ? [
+              {
+                action: "stop" as const,
+                label: c.stop,
+                confirm: {
+                  title: c.confirmStop,
+                  detail: "summary" as const,
+                  note: c.confirmStopDetail,
+                },
+                primary: false,
+              },
+            ]
+          : []),
+        remove,
+      ];
+    case "active": {
+      const first = !process.review && !process.retry;
+      return [
+        ...review,
+        ...(process.retry
+          ? [{ action: "retry" as const, label: c.retry, confirm: null, primary: !process.review }]
+          : []),
+        ...(process.manual
+          ? [{ action: "run" as const, label: c.run, confirm: null, primary: first }]
+          : []),
+        { action: "pause", label: c.pause, confirm: null, primary: false },
+      ];
+    }
+  }
+}
+
+export const kinSpaceProcessStatus = (process: KinSpaceProcess) => c[process.status];
+
+/** One press as sent: approving or declining names the run under review, a retry its failed step. */
+export function kinSpaceProcessAction(
+  process: KinSpaceProcess,
+  action: KinSpaceProcessVerb,
+  requestId: string,
+): ProcessAction {
+  const run =
+    action === "approve" || action === "decline"
+      ? process.review?.run
+      : action === "retry"
+        ? process.retry
+        : undefined;
+  return {
+    id: process.id,
+    rev: process.rev,
+    action,
+    requestId,
+    ...(run === undefined ? {} : { run }),
+  };
+}
+
+/**
+ * Request ids that survive an uncertain send. The same press on the same version of a workflow
+ * reuses its id until the host gives a definite answer, so a retry can't run anything twice.
+ */
+export function kinSpaceProcessRequests(newId: () => string) {
+  const ids = new Map<string, string>();
+  const intent = (process: KinSpaceProcess, action: KinSpaceProcessVerb) =>
+    JSON.stringify([
+      process.id,
+      process.rev,
+      action,
+      process.review?.run ?? null,
+      process.retry ?? null,
+    ]);
+  return {
+    idFor: (process: KinSpaceProcess, action: KinSpaceProcessVerb) => {
+      const key = intent(process, action);
+      const known = ids.get(key);
+      if (known !== undefined) return known;
+      const id = newId();
+      ids.set(key, id);
+      return id;
+    },
+    settle: (process: KinSpaceProcess, action: KinSpaceProcessVerb) => {
+      ids.delete(intent(process, action));
+    },
+  };
+}
+
+/**
+ * What a press came to: done, or the problem to show (null: no answer came, so the connection).
+ * `uncertain` keeps the request id for a retry; a definite answer starts the next press afresh.
+ */
+export function kinSpaceProcessOutcome(
+  out: KinListOutcome<KinSpaceShapeResult> | null,
+):
+  | { readonly done: true }
+  | { readonly done: false; readonly problem: string | null; readonly uncertain: boolean } {
+  if (out === null) return { done: false, problem: null, uncertain: true };
+  if (!out.ok)
+    return { done: false, problem: out.problem, uncertain: !out.changed && out.retry !== false };
+  if (out.value.ok) return { done: true };
+  return { done: false, problem: out.value.errors[0]?.message ?? null, uncertain: false };
+}

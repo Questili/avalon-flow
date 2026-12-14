@@ -31,3 +31,5 @@ Confirmed against `de2553ba2c6`
 **Re-confirmed 2026-12-10** on `fix/connection-tool-results` (`node scripts/kin-model.ts send` passed across 40,135 states, every rule holds; no spec change). Only who hears an MCP call's result changes (left out of this model): a call held because others read the chat keeps what it returned and tells the confirmer's own chat. Nothing about when or how often anything is sent changes.
 
 **Re-confirmed 2026-12-10** on `fix/connection-result-leftovers` (`node scripts/kin-model.ts send` passed across 40,135 states, every rule holds; no spec change). A sent held MCP call's outcome may now carry a line saying where its answer went or why the confirmer got none; when and how often anything is sent is unchanged.
+
+**Re-confirmed 2026-12-13** for Space workflows (`node scripts/kin-model.ts send`: all rules hold over 40,135 states). The host registers another source of due work in `layer.ts`. Workflow review only continues a saved run. Its private chat messages cannot invoke a mail operation, confirm a send card or change interrupted-send recovery.

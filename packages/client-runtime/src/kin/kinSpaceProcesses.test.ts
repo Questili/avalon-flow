@@ -1,0 +1,155 @@
+import { describe, expect, it } from "vite-plus/test";
+
+import {
+  kinSpaceProcessAction,
+  kinSpaceProcessButtons,
+  kinSpaceProcessOutcome,
+  kinSpaceProcessRequests,
+  type KinSpaceProcess,
+} from "./kinSpaceProcesses.ts";
+
+const base = {
+  id: "follow-up",
+  name: "Follow up quiet leads",
+  rev: 3,
+  summary: "Each Monday, make a task for every lead nobody has spoken to in two weeks.",
+  manual: true,
+} as KinSpaceProcess;
+const actions = (process: KinSpaceProcess) =>
+  kinSpaceProcessButtons(process).map((button) => [button.action, button.confirm?.detail ?? null]);
+
+describe("kinSpaceProcessButtons", () => {
+  it.each<[string, KinSpaceProcess, unknown]>([
+    [
+      "a draft asks before turning on or being removed",
+      { ...base, status: "draft" },
+      [
+        ["activate", "summary"],
+        ["remove", "summary"],
+      ],
+    ],
+    [
+      "a paused one asks before resuming or being removed",
+      { ...base, status: "paused" },
+      [
+        ["activate", "summary"],
+        ["remove", "summary"],
+      ],
+    ],
+    [
+      "a paused one with waiting runs can stop them without resuming",
+      { ...base, status: "paused", pending: true },
+      [
+        ["activate", "summary"],
+        ["stop", "summary"],
+        ["remove", "summary"],
+      ],
+    ],
+    [
+      "an active one whose last run failed offers to retry that step first",
+      { ...base, status: "active", retry: "manual:a:2" },
+      [
+        ["retry", null],
+        ["run", null],
+        ["pause", null],
+      ],
+    ],
+    [
+      "an active one runs by hand and pauses without asking",
+      { ...base, status: "active" },
+      [
+        ["run", null],
+        ["pause", null],
+      ],
+    ],
+    [
+      "an active one that only runs on its own can only pause",
+      { ...base, status: "active", manual: false },
+      [["pause", null]],
+    ],
+    [
+      "a pending review comes first and asks with its question",
+      { ...base, status: "active", review: { run: "r1", question: "Send these 4 tasks?" } },
+      [
+        ["approve", "question"],
+        ["decline", "question"],
+        ["run", null],
+        ["pause", null],
+      ],
+    ],
+  ])("%s", (_, process, expected) => {
+    expect(actions(process)).toEqual(expected);
+  });
+});
+
+describe("kinSpaceProcessAction", () => {
+  const reviewing = {
+    ...base,
+    status: "active",
+    review: { run: "r1", question: "Send these 4 tasks?" },
+  } as KinSpaceProcess;
+  it("names the reviewed run when answering the review, and the failed step when retrying", () => {
+    expect(kinSpaceProcessAction(reviewing, "approve", "q1")).toEqual({
+      id: "follow-up",
+      rev: 3,
+      action: "approve",
+      requestId: "q1",
+      run: "r1",
+    });
+    expect(
+      kinSpaceProcessAction({ ...reviewing, retry: "manual:a:2" }, "retry", "q3"),
+    ).toMatchObject({ action: "retry", run: "manual:a:2" });
+    expect(kinSpaceProcessAction(reviewing, "pause", "q2")).toEqual({
+      id: "follow-up",
+      rev: 3,
+      action: "pause",
+      requestId: "q2",
+    });
+  });
+});
+
+describe("kinSpaceProcessRequests", () => {
+  const active = { ...base, status: "active" } as KinSpaceProcess;
+  it("keeps one id for a press until it is settled, and a new version gets a new one", () => {
+    let n = 0;
+    const requests = kinSpaceProcessRequests(() => `id-${++n}`);
+    expect(requests.idFor(active, "run")).toBe("id-1");
+    expect(requests.idFor(active, "run")).toBe("id-1");
+    expect(requests.idFor(active, "pause")).toBe("id-2");
+    expect(requests.idFor({ ...active, rev: 4 }, "run")).toBe("id-3");
+    requests.settle(active, "run");
+    expect(requests.idFor(active, "run")).toBe("id-4");
+  });
+});
+
+describe("kinSpaceProcessOutcome", () => {
+  it.each<[string, Parameters<typeof kinSpaceProcessOutcome>[0], unknown]>([
+    ["done", { ok: true, value: { ok: true, rev: 4, receipt: "" } }, { done: true }],
+    ["the send threw", null, { done: false, problem: null, uncertain: true }],
+    [
+      "not sent while offline",
+      { ok: false, problem: "Offline", changed: false, retry: true },
+      { done: false, problem: "Offline", uncertain: true },
+    ],
+    [
+      "refused",
+      { ok: false, problem: "Not allowed", changed: false, retry: false },
+      { done: false, problem: "Not allowed", uncertain: false },
+    ],
+    [
+      "moved on since it was read",
+      { ok: false, problem: "Changed", changed: true },
+      { done: false, problem: "Changed", uncertain: false },
+    ],
+    [
+      "the host answered with a problem",
+      {
+        ok: true,
+        value: { ok: false, rev: 3, errors: [{ code: "stale", message: "It changed." }] },
+      },
+      { done: false, problem: "It changed.", uncertain: false },
+    ],
+  ])("%s", (_, out, expected) => {
+    expect(kinSpaceProcessOutcome(out)).toEqual(expected);
+  });
+});

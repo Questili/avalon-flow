@@ -1,5 +1,12 @@
 import type { KinHost } from "@t3tools/client-runtime/kin/kinHost";
 import {
+  kinPlaceSpace,
+  kinSpaceFolded,
+  kinSpaceName,
+  type KinDestination,
+  type KinNavigationSpace,
+} from "@t3tools/client-runtime/kin/kinNavigation";
+import {
   EnvironmentId,
   KinOrgId,
   type KeybindingCommand,
@@ -359,6 +366,52 @@ describe("registerKinListCommands", () => {
     });
   });
 
+  it("opens the Projects Space on Clients' digit for a project lead without every client", () => {
+    using stack = new DisposableStack();
+    const registry = stack.adopt(
+      AtomRegistry.make({
+        initialValues: [
+          [kinHostAtom, KIN_HOST_READY],
+          [primaryServerKeybindingsAtom, keybindings],
+          [kinOwnerLevelHereAtom(KIN_TARGET.environmentId), false],
+          [
+            kinPlacesAtom(KIN_TARGET),
+            { destinations: ["chats", "tasks", "clients", "files"], answered: true },
+          ],
+          [
+            kinClient.spacesList({
+              environmentId: KIN_TARGET.environmentId,
+              input: { orgId: KIN_TARGET.orgId },
+            }),
+            AsyncResult.success({
+              spaces: [
+                { id: "tasks", name: "Tasks", dock: true, rev: 0, mine: false },
+                { id: "projects", name: "Projects", dock: true, rev: 0, mine: false },
+              ],
+            }) as never,
+          ],
+        ],
+      }),
+      (made) => made.dispose(),
+    );
+    const { router, navigate } = fakeRouter("/kin/kin-host/org/files");
+    stack.defer(registerKinListCommands(router, registry));
+    window.dispatchEvent(
+      new KeyboardEvent("keydown", {
+        code: "Digit3",
+        key: "3",
+        metaKey: true,
+        ctrlKey: true,
+        cancelable: true,
+        bubbles: true,
+      }),
+    );
+    expect(navigate).toHaveBeenLastCalledWith({
+      to: "/kin/$environmentId/$orgId/space/$space",
+      params: { ...KIN_TARGET, space: "projects" },
+    });
+  });
+
   it("leads from a coding thread back into Kin, and is no way out of Kin", () => {
     using stack = new DisposableStack();
     const registry = stack.adopt(
@@ -473,22 +526,72 @@ describe("kinDestinationAt", () => {
 });
 
 describe("kinDestinationLink", () => {
+  const space = (
+    id: string,
+    extra?: { customized?: true; archived?: true },
+  ): KinNavigationSpace => ({
+    id,
+    name: id === "money" ? "Ledger" : id.charAt(0).toUpperCase() + id.slice(1),
+    ...extra,
+  });
+  const link = (
+    destination: "tasks" | "money" | "clients",
+    spaces: ReadonlyArray<KinNavigationSpace>,
+    seesClients = true,
+  ) =>
+    kinDestinationLink(
+      destination,
+      KIN_TARGET,
+      false,
+      null,
+      kinPlaceSpace(spaces, destination, seesClients)?.space ?? null,
+    );
+  const spaceAt = (id: string) => ({
+    to: "/kin/$environmentId/$orgId/space/$space",
+    params: { ...KIN_TARGET, space: id },
+  });
+
   it("opens available primary Spaces regardless of customized and falls back to place paths when absent", () => {
-    expect(
-      kinDestinationLink("tasks", KIN_TARGET, false, null, { name: "Tasks", customized: false }),
-    ).toEqual({
-      to: "/kin/$environmentId/$orgId/space/$space",
-      params: { ...KIN_TARGET, space: "tasks" },
-    });
-    expect(
-      kinDestinationLink("money", KIN_TARGET, false, null, { name: "Ledger", customized: true }),
-    ).toEqual({
-      to: "/kin/$environmentId/$orgId/space/$space",
-      params: { ...KIN_TARGET, space: "money" },
-    });
-    expect(kinDestinationLink("clients", KIN_TARGET, false, null, null)).toEqual({
+    const spaces = [space("tasks"), space("money", { customized: true }), space("projects")];
+    expect(link("tasks", spaces)).toEqual(spaceAt("tasks"));
+    expect(kinPlaceSpace(spaces, "money", true)).toEqual({ space: "money", name: "Ledger" });
+    expect(link("money", spaces)).toEqual(spaceAt("money"));
+    expect(link("clients", spaces)).toEqual({
       to: "/kin/$environmentId/$orgId/clients",
       params: KIN_TARGET,
     });
+  });
+
+  it("makes Clients the Projects Space for a project lead without every client, as the phone's bar does", () => {
+    const spaces = [space("clients"), space("projects"), space("prospects")];
+    expect(kinPlaceSpace(spaces, "clients", false)).toEqual({
+      space: "projects",
+      name: "Projects",
+    });
+    expect(link("clients", spaces, false)).toEqual(spaceAt("projects"));
+    expect(link("clients", spaces, true)).toEqual(spaceAt("clients"));
+    // An archived Projects can't stand in: Clients keeps its own page.
+    expect(kinPlaceSpace([space("projects", { archived: true })], "clients", false)).toBeNull();
+
+    const own = (
+      seesClients: boolean,
+      destinations: ReadonlyArray<KinDestination> = ["chats", "clients"],
+    ) =>
+      spaces.filter((one) => !kinSpaceFolded(one, destinations, seesClients)).map((one) => one.id);
+    expect(own(true)).toEqual(["clients", "projects", "prospects"]);
+    // The lead's Projects is Clients' row, and Prospects is never theirs.
+    expect(own(false)).toEqual(["clients"]);
+    expect(own(true, ["chats"])).toEqual(["clients", "projects"]);
+  });
+});
+
+describe("kinSpaceName", () => {
+  it("calls a place's starter, archived or not, by the company's name, and keeps a renamed one's own", () => {
+    const shell = { rev: 1, sections: [{ id: "clients", on: true, name: "Patients" }] };
+    const starter = { id: "clients", name: "Clients", archived: true as const };
+    expect(kinSpaceName(starter, shell)).toBe("Patients");
+    expect(kinSpaceName(starter, null)).toBe("Clients");
+    expect(kinSpaceName({ ...starter, customized: true }, shell)).toBe("Clients");
+    expect(kinSpaceName({ id: "projects", name: "Projects" }, shell)).toBe("Projects");
   });
 });

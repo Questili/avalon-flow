@@ -1,3 +1,4 @@
+import { useSpaceFocus } from "@t3tools/client-runtime/kin/react/kinSpaceFocus";
 import { KIN_READ_COPY } from "@t3tools/client-runtime/kin/kinAnswers";
 import {
   KIN_DEALS,
@@ -23,7 +24,10 @@ import { reads, type Kit } from "./kit";
 import { openDeal } from "./SpaceDeal";
 
 export function ProspectSearch({ kit }: { kit: Kit }) {
-  const [text, setText] = useState("");
+  const [localText, setText] = useState("");
+  const focus = useSpaceFocus();
+  const shared = kit.listTools?.work;
+  const text = shared && focus ? (focus.typed?.query ?? "") : localText;
   const label = reads(kit, "clients") ? kit.m(copy.searchProspects) : KIN_DEALS.search;
   const query = text.trim();
   return (
@@ -34,7 +38,9 @@ export function ProspectSearch({ kit }: { kit: Kit }) {
           value={text}
           placeholder={label}
           aria-label={label}
-          onChange={(e) => setText(e.target.value)}
+          onChange={(e) =>
+            shared && focus ? focus.search(shared, e.target.value) : setText(e.target.value)
+          }
         />
       </div>
       {query && <Matches kit={kit} query={query} />}

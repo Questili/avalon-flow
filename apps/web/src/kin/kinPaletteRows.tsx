@@ -2,7 +2,9 @@ import { useAtomValue } from "@effect/atom-react";
 import { kinChatListRows } from "@t3tools/client-runtime/kin/kinChatListRows";
 import { type KinInboxState, selectKinInboxView } from "@t3tools/client-runtime/kin/kinInboxModel";
 import {
-  kinPrimaryLayout,
+  kinPlaceSpace,
+  kinSpaceFolded,
+  kinSpaceName,
   kinPrimarySpace,
   type KinDestination,
 } from "@t3tools/client-runtime/kin/kinNavigation";
@@ -107,6 +109,7 @@ const noPlacesAtom = Atom.make<KinPlaces | null>(null);
 const noOwnerAtom = Atom.make(false);
 const noSpacesAtom: ReturnType<typeof kinClient.spacesList> = Atom.make(AsyncResult.initial());
 const PROSPECTS_WORDS = ["deals", "pipeline", "prospects", "won", "lost", "sales", "leads"];
+const PROJECTS_WORDS = ["projects", "status", "health", "blocked", "at risk", "late"];
 
 /**
  * One row per place this person's menu shows, with its shortcut, then the other words for where
@@ -172,40 +175,60 @@ export function useKinPlaceRows(): ReadonlyArray<CommandPaletteActionItem> {
   const mod = isMacPlatform(navigator.platform) ? "⌘" : "Ctrl+";
   return [
     ...destinations.map((destination, index) => {
-      const layout = kinPrimaryLayout(spaces, destination, seesClients);
+      const opens = kinPlaceSpace(spaces, destination, seesClients);
+      const run = async () => {
+        await navigate(kinDestinationLink(destination, target, false, null, opens?.space ?? null));
+      };
+      const shortcut = { description: `${mod}${index + 1}` };
+      // Clients standing as the Projects Space is that Space's row, on Clients' shortcut.
+      if (opens !== null && opens.space !== destination)
+        return {
+          ...row(
+            destination,
+            opens.name ?? opens.space,
+            FolderKanbanIcon,
+            ["go", "open", "space", opens.name ?? opens.space, ...PROJECTS_WORDS],
+            run,
+          ),
+          ...shortcut,
+        };
+      const spaceName = spaces.find((space) => space.id === opens?.space)?.name;
       return {
         ...row(
           destination,
-          layout?.customized ? layout.name : named(m(PLACE[destination].title)),
+          opens?.name ?? named(m(PLACE[destination].title)),
           PLACE[destination].icon,
           // The company's own word for Clients finds it too.
           [
             "go",
             "open",
-            ...(layout ? ["space", layout.name] : []),
+            ...(spaceName === undefined ? [] : ["space", spaceName]),
             ...PLACE[destination].words.map(named),
             ...PLACE[destination].words,
           ],
-          async () => {
-            await navigate(kinDestinationLink(destination, target, false, null, layout));
-          },
+          run,
         ),
-        description: `${mod}${index + 1}`,
+        ...shortcut,
       };
     }),
     ...spaces
-      .filter((space) => space.archived || !kinPrimarySpace(space.id))
-      .map((space) =>
-        row(
+      .filter(
+        (space) =>
+          (space.archived || !kinPrimarySpace(space.id)) &&
+          !kinSpaceFolded(space, destinations, seesClients),
+      )
+      .map((space) => {
+        const name = kinSpaceName(space, shell);
+        return row(
           `space-${space.id}`,
-          space.name,
+          name,
           SquareKanbanIcon,
-          ["space", space.name, ...(space.id === KIN_PROSPECTS_SPACE ? PROSPECTS_WORDS : [])],
+          ["space", name, ...(space.id === KIN_PROSPECTS_SPACE ? PROSPECTS_WORDS : [])],
           async () => {
             await navigate({ to: KIN_SPACE_PATH, params: { ...target, space: space.id } });
           },
-        ),
-      ),
+        );
+      }),
     ...(canSchedule
       ? [
           row(
@@ -228,13 +251,17 @@ export function useKinPlaceRows(): ReadonlyArray<CommandPaletteActionItem> {
           ),
         ]
       : []),
-    ...(has("clients") && !spaces.some((space) => space.id === "projects" && !space.archived)
+    // Clients' Projects tab, only where its address keeps it: no Projects Space, and Clients
+    // drawn by its own page rather than its Space.
+    ...(has("clients") &&
+    !spaces.some((space) => space.id === "projects" && !space.archived) &&
+    kinPlaceSpace(spaces, "clients", seesClients) === null
       ? [
           row(
             "projects",
             "Projects: how each one is going",
             FolderKanbanIcon,
-            ["projects", "status", "health", "blocked", "at risk", "late"],
+            PROJECTS_WORDS,
             async () => {
               await navigate({
                 to: KIN_PLACE_PATH.clients,

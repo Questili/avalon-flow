@@ -210,6 +210,7 @@ import SpaceBars from "./migrations/K296_SpaceBars.ts";
 import PulseSnoozes from "./migrations/K297_PulseSnoozes.ts";
 import SpaceEditors from "./migrations/K298_SpaceEditors.ts";
 import ChatPromises from "./migrations/K299_ChatPromises.ts";
+import SpaceProcesses from "./migrations/K300_SpaceProcesses.ts";
 
 import * as Effect from "effect/Effect";
 import * as Migrator from "effect/sql/Migrator";
@@ -521,6 +522,7 @@ const migrations = {
   "297_PulseSnoozes": PulseSnoozes,
   "298_SpaceEditors": SpaceEditors,
   "299_ChatPromises": ChatPromises,
+  "300_SpaceProcesses": SpaceProcesses,
 };
 export const kinMigrationLoader = Migrator.fromRecord(migrations);
 

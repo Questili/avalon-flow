@@ -1,11 +1,14 @@
+import { kinWorkTitleCount, kinWorkTitleTooLong } from "@t3tools/client-runtime/kin/kinWork";
 import { KIN_SPACE_COPY as copy } from "@t3tools/client-runtime/kin/kinSpace";
 import {
   kinSpaceValueKey,
+  kinSpaceCanChoose,
   type KinSpaceField,
   type KinSpaceList,
   type KinSpaceRow,
+  type KinSpaceView,
 } from "@t3tools/contracts";
-import { useMessages } from "gt-react-native";
+import { msg, useMessages } from "gt-react-native";
 import { useState } from "react";
 import { Pressable, View } from "react-native";
 import { AppText as Text } from "../../components/ui/AppText";
@@ -20,11 +23,16 @@ export function KinSpaceFieldValues({
   fields,
   row,
   send,
+  people,
+  headingField,
 }: {
+  headingField?: string | undefined;
   list: KinSpaceList;
   fields: readonly KinSpaceField[];
   row: KinSpaceRow;
   send: Send;
+  /** Who a person field may name; without it, a person field only reads. */
+  people?: KinSpaceView["people"];
 }) {
   const m = useMessages();
   const [draft, setDraft] = useState<{ name: string; value: string; rev: number } | null>(null);
@@ -51,22 +59,34 @@ export function KinSpaceFieldValues({
     <>
       {fields.map((field) => {
         const value = kinSpaceValueKey(row.values[field.name]) ?? "";
-        if (!field.writes || !row.can.edit)
+        const options = field.kind === "person" ? people : field.options;
+        const shown = options?.find((option) => option.id === value)?.name ?? value;
+        const taskTitle = (list === "work" || list.startsWith("list:")) && field.name === "title";
+        // A name can't be emptied, and only a custom or team list choice can be cleared: the host
+        // keeps a status, a stage or who looks after a client.
+        const kept =
+          field.name === "title" ||
+          (options !== undefined &&
+            !field.name.startsWith("xSpace") &&
+            !(list.startsWith("list:") && field.name !== "state"));
+        const stuck = field.name === "state" && row.can.states?.length === 0;
+        const unpicked = field.kind === "person" && people === undefined;
+        if (!field.writes || !row.can.edit || stuck || unpicked)
           return (
             <View key={field.name} className="gap-1 px-4 py-2">
               <Text textRole="footnote" className="text-foreground-muted">
                 {field.label}
               </Text>
-              <Text selectable>{value || m(copy.none)}</Text>
+              <Text selectable>{shown || m(copy.none)}</Text>
             </View>
           );
         if (draft?.name !== field.name)
           return (
             <ListActionRow
               key={field.name}
-              label={field.label}
-              detail={value || m(copy.none)}
-              accessibilityLabel={field.label + ": " + (value || m(copy.none))}
+              label={headingField === field.name ? m(msg("Rename")) : field.label}
+              {...(headingField === field.name ? {} : { detail: shown || m(copy.none) })}
+              accessibilityLabel={field.label + ": " + (shown || m(copy.none))}
               disabled={draft !== null}
               onPress={() => {
                 setProblem(null);
@@ -76,29 +96,38 @@ export function KinSpaceFieldValues({
           );
         return (
           <View key={field.name} className="gap-3 px-4 py-3">
-            {field.options ? (
+            {options ? (
               <>
                 <Text>{field.label}</Text>
                 <View className="gap-1">
-                  {field.options.map((option) => (
-                    <Pressable
-                      key={option.id}
-                      accessibilityRole="button"
-                      accessibilityState={{ selected: option.id === draft.value, disabled: busy }}
-                      accessibilityLabel={option.name}
-                      disabled={busy}
-                      className="min-h-[48px] justify-center items-start active:opacity-70"
-                      onPress={() => {
-                        if (!busy)
-                          setDraft({ ...draft, value: draft.value === option.id ? "" : option.id });
-                      }}
-                    >
-                      <Text>
-                        {option.id === draft.value ? "✓ " : ""}
-                        {option.name}
-                      </Text>
-                    </Pressable>
-                  ))}
+                  {options
+                    .filter(
+                      (option) =>
+                        (row.can.states !== undefined && option.id === value) ||
+                        kinSpaceCanChoose(list, field.name, option.id, row),
+                    )
+                    .map((option) => (
+                      <Pressable
+                        key={option.id}
+                        accessibilityRole="button"
+                        accessibilityState={{ selected: option.id === draft.value, disabled: busy }}
+                        accessibilityLabel={option.name}
+                        disabled={busy}
+                        className="min-h-[48px] justify-center items-start active:opacity-70"
+                        onPress={() => {
+                          if (!busy)
+                            setDraft({
+                              ...draft,
+                              value: !kept && draft.value === option.id ? "" : option.id,
+                            });
+                        }}
+                      >
+                        <Text>
+                          {option.id === draft.value ? "✓ " : ""}
+                          {option.name}
+                        </Text>
+                      </Pressable>
+                    ))}
                 </View>
               </>
             ) : (
@@ -106,7 +135,12 @@ export function KinSpaceFieldValues({
                 label={field.label}
                 disabled={busy}
                 value={draft.value}
-                maxLength={500}
+                {...(taskTitle
+                  ? { hint: kinWorkTitleCount(draft.value) ?? undefined }
+                  : field.multiline
+                    ? { multiline: true }
+                    : { maxLength: 500 })}
+                {...(field.kind === "number" ? { keyboard: "numbers" as const } : {})}
                 onChangeText={(text) => setDraft({ ...draft, value: text })}
               />
             )}
@@ -126,7 +160,11 @@ export function KinSpaceFieldValues({
                 tone="accent"
                 label={m(copy.saveField)}
                 loading={busy}
-                disabled={draft.value.trim() === value}
+                disabled={
+                  draft.value.trim() === value ||
+                  (kept && !draft.value.trim()) ||
+                  (taskTitle && kinWorkTitleTooLong(draft.value))
+                }
                 onPress={() => void save()}
               />
             </View>

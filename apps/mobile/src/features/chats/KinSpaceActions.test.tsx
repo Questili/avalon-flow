@@ -13,15 +13,25 @@ import { expect, it, vi } from "vite-plus/test";
 import type { KinListPickRow } from "./components/KinListPickRow";
 import type { KinWorkTextField } from "./components/KinWorkPieces";
 import {
-  KinSpaceActions,
   KinSpaceDraftProvider,
   KinSpaceAddDraft,
+  useKinSpaceActionAdds,
   useKinSpaceRegisterAdds,
 } from "./KinSpaceActions";
+import { kinSpaceAddBar } from "./state/kinSpaceCommands";
 import type { KinSpaceKit } from "./state/kinSpaceKit";
 
-const phone = vi.hoisted(() => ({ navigate: vi.fn(), change: true, deal: true, entry: true }));
+const phone = vi.hoisted(() => ({
+  navigate: vi.fn(),
+  change: true,
+  deal: true,
+  entry: true,
+  connected: true,
+}));
 vi.mock("@react-navigation/native", () => ({ useNavigation: () => phone }));
+vi.mock("./state/useKinHost", () => ({
+  useKinHostAt: () => ({ _tag: "host", environmentId: "env-1", connected: phone.connected }),
+}));
 vi.mock("@effect/atom-react", () => ({
   useAtomValue: (atom: "change" | "deal" | "entry") =>
     atom === "change" ? (phone.change ? "granted" : "refused") : phone[atom],
@@ -61,9 +71,6 @@ vi.mock("../../components/ui/AppActivityIndicator", () => ({ AppActivityIndicato
 vi.mock("../../components/ui/AppSymbol", () => ({ SymbolView: () => null }));
 vi.mock("../../components/ui/AppText", () => ({
   AppText: ({ children }: Children) => <span>{children}</span>,
-}));
-vi.mock("../../components/ui/ListSection", () => ({
-  ListSection: ({ children }: Children) => <section>{children}</section>,
 }));
 vi.mock("../../components/ui/Notice", () => ({
   Notice: ({ message }: { message: string }) => <p role="alert">{message}</p>,
@@ -115,9 +122,34 @@ const entry: Actions["items"][number] = {
   ask: ["title"],
 };
 
+// The bar's add menu, as a list: a refused add is greyed with its reason, not pressable.
+function ActionAdds({ kit, block }: { readonly kit: KinSpaceKit; readonly block: Actions }) {
+  return useKinSpaceActionAdds(kit, [block]).map((add) =>
+    add.why === undefined ? (
+      <button
+        key={add.id}
+        type="button"
+        aria-label={add.title}
+        data-same={add.same ?? ""}
+        disabled={add.disabled === true}
+        onClick={add.onPress}
+      />
+    ) : (
+      <span key={add.id}>{add.why}</span>
+    ),
+  );
+}
+
 function RegisterAdds({ kit }: { readonly kit: KinSpaceKit }) {
   return useKinSpaceRegisterAdds(kit, kit.view.body.pages[0]).map((add) => (
-    <button key={add.list} type="button" aria-label={add.title ?? add.list} onClick={add.onPress} />
+    <button
+      key={add.list}
+      type="button"
+      aria-label={add.title ?? add.list}
+      data-same={add.same}
+      disabled={add.disabled}
+      onClick={add.onPress}
+    />
   ));
 }
 
@@ -126,6 +158,7 @@ function mount() {
   phone.change = true;
   phone.deal = true;
   phone.entry = true;
+  phone.connected = true;
   phone.navigate.mockReset();
   const container = document.createElement("div");
   const root = createRoot(container);
@@ -224,7 +257,7 @@ function mount() {
           {phase === "loading" ? null : (
             <>
               <KinSpaceAddDraft kit={kit} />
-              {phase === "removed" ? null : <KinSpaceActions kit={kit} block={block} />}
+              {phase === "removed" ? null : <ActionAdds kit={kit} block={block} />}
               <RegisterAdds kit={kit} />
             </>
           )}
@@ -306,7 +339,12 @@ it("uses only authorized actions, keeps fixed values, and never silently runs a 
     phone.deal = false;
     await render({ ...prospect, set: { kind: "prospect", owner: "person:other" } });
     expect(container.querySelector("button")).toBeNull();
-    expect(container.textContent).toContain("computer");
+    expect(container.textContent).toContain(
+      "Looks after can't be filled in when adding from this space.",
+    );
+    await render({ ...prospect, set: { kind: "lead" } });
+    expect(container.querySelector("button")).toBeNull();
+    expect(container.textContent).toContain("doesn't accept");
     const custom = { ...prospect, ask: ["title"], set: { kind: "prospect", source: "Expo" } };
     await render(custom);
     await act(async () => button(prospect.label).click());
@@ -352,7 +390,9 @@ it("opens a team list's own entry form for its add, never a prospect draft", asy
     expect(container.querySelector("input")).toBeNull();
     await render({ ...entry, set: { state: "unknown" } }, ["list:leads"]);
     expect(button(entry.label)).toBeNull();
-    expect(container.textContent).toContain("computer");
+    expect(container.textContent).toContain(
+      "This action sets Status to a value the list doesn't accept.",
+    );
     phone.entry = false;
     await render(entry, ["list:leads"]);
     expect(button(entry.label)).toBeNull();
@@ -401,6 +441,60 @@ it("shows fixed register values and submits them only while both permissions hol
       values: { title: "Inquiry", region: "north" },
     });
     expect(phone.navigate).not.toHaveBeenCalled();
+  } finally {
+    await close();
+  }
+});
+
+it("adds a plain client from a custom action, as the computer does", async () => {
+  const { render, button, change, fill, close } = mount();
+  const client = { ...prospect, id: "new-client", label: "New client", ask: ["title", "notes"] };
+  try {
+    await render({ ...client, set: undefined });
+    await act(async () => button(client.label).click());
+    await fill("Name", " Acme ");
+    change.mockResolvedValueOnce({ ok: true, value: { key: "C-3", rev: 1 } });
+    await act(async () => button(client.label).click());
+    expect(change.mock.calls[0]![0]).toMatchObject({
+      list: "clients",
+      values: { title: "Acme", notes: null },
+    });
+    expect(phone.navigate).not.toHaveBeenCalled();
+  } finally {
+    await close();
+  }
+});
+
+it("disables action and register adds offline and assigns matching dedupe keys", async () => {
+  const { render, button, close } = mount();
+  try {
+    phone.connected = false;
+    await render(prospect, ["clients", "deals", "list:leads"]);
+    expect(button(prospect.label).disabled).toBe(true);
+    expect(button(deal.label).disabled).toBe(true);
+    expect(button(deal.label).dataset.same).toBe("newDeal");
+    expect(button("Leads").disabled).toBe(true);
+    expect(button("Leads").dataset.same).toBe("entry:leads");
+
+    await render(entry, ["list:leads", "deals"]);
+    expect(button(entry.label).disabled).toBe(true);
+    expect(button(entry.label).dataset.same).toBe("entry:leads");
+
+    // Dedupe collapses deal action + newDeal command and entry action + register add.
+    const bar = kinSpaceAddBar(
+      [
+        { id: "action:new-deal", same: "newDeal", title: "New deal", onPress: () => {} },
+        { id: "newDeal", same: "newDeal", title: "New deal", onPress: () => {} },
+        { id: "action:new-lead", same: "entry:leads", title: "New lead", onPress: () => {} },
+        { id: "entry:leads", same: "entry:leads", title: "Leads", onPress: () => {} },
+      ],
+      "Add",
+      true,
+    );
+    expect(bar.menus[0]?.items.map((item) => item.id)).toEqual([
+      "action:new-deal",
+      "action:new-lead",
+    ]);
   } finally {
     await close();
   }

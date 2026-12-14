@@ -4,9 +4,11 @@ import {
   KinPersonId,
   KinRecordId,
   KinRecordKey,
+  type AuthSessionState,
   type KinDealPage as KinDealPageValue,
   type KinDealRow,
   type KinShell,
+  type KinSpaceBlock,
   type KinSpaceBody,
   type KinSpaceField,
   type KinSpaceRow,
@@ -133,7 +135,9 @@ vi.mock(import("../useKinOwnerLevel"), async (importOriginal) => ({
 import "~/index.css";
 import { render } from "../../../test/render";
 import { ToastProvider } from "../../components/ui/toast";
-import { AppAtomRegistryProvider } from "../../rpc/atomRegistry";
+import { RegistryContext } from "@effect/atom-react";
+import { AsyncResult, Atom, AtomRegistry } from "effect/reactivity";
+import { environmentSession } from "../../state/session";
 import { KinSpacePage } from "../KinSpacePage";
 
 const zoya = KinPersonId.make("person-zoya");
@@ -362,11 +366,30 @@ const pageOf = (row: KinDealRow): KinDealPageValue => ({
 });
 
 function Space(props: { readonly openKey?: string; readonly opensIn?: "main" | "side" }) {
+  const [registry] = useState(() =>
+    AtomRegistry.make({
+      initialValues: [
+        Atom.initialValue(
+          environmentSession.sessionStateAtom(target.environmentId),
+          AsyncResult.success<AuthSessionState>({
+            authenticated: true,
+            scopes: ["kin:chat"],
+            auth: {
+              policy: "loopback-browser",
+              bootstrapMethods: [],
+              sessionMethods: [],
+              sessionCookieName: "test-session",
+            },
+          }),
+        ),
+      ],
+    }),
+  );
   const [open, setOpen] = useState<{ page: string; key: KinRecordKey } | null>(
     props.openKey === undefined ? null : { page: "deal", key: KinRecordKey.make(props.openKey) },
   );
   return (
-    <AppAtomRegistryProvider>
+    <RegistryContext.Provider value={registry}>
       <ToastProvider>
         <div className="flex h-screen flex-col">
           <KinSpacePage
@@ -381,7 +404,7 @@ function Space(props: { readonly openKey?: string; readonly opensIn?: "main" | "
           />
         </div>
       </ToastProvider>
-    </AppAtomRegistryProvider>
+    </RegistryContext.Provider>
   );
 }
 
@@ -436,29 +459,32 @@ async function snap(name: string, widths: ReadonlyArray<number> = [1100, 390]) {
 }
 
 describe("deals in the Prospects space", () => {
-  it("shows the pipeline with New prospect and New deal in the header", async () => {
+  it("shows the pipeline with New prospect first and New deal behind its arrow", async () => {
     await page.viewport(1100, 900);
     setup();
     await using _screen = await render(<Space />);
     await expect.element(page.getByRole("heading", { name: "Prospects", level: 1 })).toBeVisible();
     await expect.element(page.getByRole("button", { name: "New prospect" })).toBeVisible();
-    await expect.element(page.getByRole("button", { name: "New deal" })).toBeVisible();
+    expect(page.getByRole("button", { name: "New deal" }).elements()).toHaveLength(0);
     await expect.element(page.getByText("Invented clinic scheduling pilot")).toBeVisible();
     await snap("1-prospects-list");
-    // At phone width the second add is a deal's own mark, named on hover.
+    await userEvent.click(page.getByRole("button", { name: "More ways to add" }));
+    await expect.element(page.getByRole("menuitem", { name: "New deal" })).toBeVisible();
+    await userEvent.keyboard("{Escape}");
+    // At phone width one plus offers both, so the header keeps the page's name.
     await page.viewport(390, 900);
-    await userEvent.hover(page.getByRole("button", { name: "New deal" }));
-    await expect
-      .poll(() => document.querySelector("[data-slot=tooltip-popup]")?.textContent)
-      .toBe("New deal");
-    await snap("11-new-deal-tooltip", [390]);
+    await userEvent.click(page.getByRole("button", { name: "Add", exact: true }));
+    await expect.element(page.getByRole("menuitem", { name: "New prospect" })).toBeVisible();
+    await expect.element(page.getByRole("menuitem", { name: "New deal" })).toBeVisible();
+    await snap("11-adds-menu", [390]);
   });
 
   it("adds a deal through Deals' own form", async () => {
     await page.viewport(1100, 900);
     setup(4);
     await using _screen = await render(<Space />);
-    await userEvent.click(page.getByRole("button", { name: "New deal" }));
+    await userEvent.click(page.getByRole("button", { name: "More ways to add" }));
+    await userEvent.click(page.getByRole("menuitem", { name: "New deal" }));
     await expect.element(page.getByRole("dialog")).toBeVisible();
     await expect.element(page.getByRole("dialog").getByText("New deal").first()).toBeVisible();
     await snap("2-add-deal-form");
@@ -566,5 +592,155 @@ describe("deals in the Prospects space", () => {
     await userEvent.click(page.getByRole("button", { name: /^Invented lost deal 2/ }));
     await expect.element(page.getByRole("button", { name: "Reopen" })).toBeVisible();
     await snap("10-closed-deal-page");
+  });
+});
+
+describe("a Space's adds in its header", () => {
+  const items = (STARTER.pages[0]!.blocks[0] as Extract<KinSpaceBlock, { type: "actions" }>).items;
+  const prospects = STARTER.pages[0]!.blocks.find((block) => block.id === "prospects")!;
+  const LIFTED: KinSpaceBody = {
+    name: "Studio desk",
+    version: 1,
+    pages: [
+      {
+        id: "home",
+        blocks: [
+          {
+            type: "container",
+            id: "quick",
+            title: "Quick adds",
+            direction: "row",
+            blocks: [{ type: "slot", id: "cmd-deal", slot: "newDeal" }],
+          },
+          {
+            type: "container",
+            id: "glance",
+            title: "Pipeline at a glance",
+            blocks: [
+              { type: "actions", id: "inner-add", items },
+              {
+                type: "figure",
+                id: "prospect-count",
+                title: "Prospects",
+                source: { list: "clients" },
+                agg: { op: "count" },
+              },
+            ],
+          },
+          prospects,
+        ],
+      },
+      {
+        id: "deal",
+        param: "key",
+        blocks: [
+          { type: "slot", id: "deal-record", slot: "deal" },
+          {
+            type: "actions",
+            id: "deal-adds",
+            items: [{ ...items[0]!, id: "deal-prospect", label: "Record a prospect" }],
+          },
+        ],
+      },
+    ],
+  };
+  const lifted = () => {
+    setup();
+    held.view = { ...VIEW, body: LIFTED } as KinSpaceView;
+  };
+  const offered = async () => {
+    const adds = page.getByRole("group", { name: "Add" });
+    await expect.element(adds).toBeVisible();
+    // The commands' own screens load on their own, after the page's actions.
+    await expect
+      .poll(() => adds.getByRole("button").first().element().textContent)
+      .toBe("New deal");
+    const first = adds.getByRole("button").first().element().textContent;
+    await userEvent.click(page.getByRole("button", { name: "More ways to add" }));
+    const rest = page
+      .getByRole("menuitem")
+      .elements()
+      .map((one) => one.textContent);
+    await userEvent.keyboard("{Escape}");
+    return [first, ...rest];
+  };
+
+  it("offers every add once, in page order, and drops a frame that held only adds", async () => {
+    await page.viewport(1100, 900);
+    lifted();
+    await using _screen = await render(<Space />);
+    await expect
+      .element(page.getByRole("heading", { name: "Studio desk", level: 1 }))
+      .toBeVisible();
+    // The command and the action open the one deal form; the command comes first in the page.
+    expect(await offered()).toEqual(["New deal", "New prospect"]);
+    expect(page.getByText("Quick adds").elements()).toHaveLength(0);
+    await snap("12-lifted-adds");
+    await expect.element(page.getByText("Pipeline at a glance")).toBeVisible();
+    // The page's own list can be searched; the layout menu is a quiet ellipsis.
+    const search = page.getByRole("button", { name: "Search", exact: true });
+    await expect.element(search).toHaveAttribute("aria-pressed", "false");
+    await userEvent.click(search);
+    await expect.element(search).toHaveAttribute("aria-pressed", "true");
+    expect(page.getByRole("button", { name: "Starter layout" }).element().textContent).toBe("");
+  });
+
+  it("asks an action's fields beside the header's button, and Cancel leaves nothing added", async () => {
+    await page.viewport(1100, 900);
+    lifted();
+    await using _screen = await render(<Space />);
+    await userEvent.click(page.getByRole("button", { name: "More ways to add" }));
+    await userEvent.click(page.getByRole("menuitem", { name: "New prospect" }));
+    const form = page.getByRole("dialog");
+    await expect.element(form.getByText("New prospect").first()).toBeVisible();
+    await userEvent.click(form.getByRole("button", { name: "Cancel" }));
+    await expect.element(form).not.toBeInTheDocument();
+  });
+
+  it("keeps a record page's own adds on that page", async () => {
+    await page.viewport(1100, 900);
+    lifted();
+    await using _screen = await render(<Space openKey="DL-3" />);
+    await expect
+      .element(page.getByRole("button", { name: "Record a prospect", exact: true }))
+      .toBeVisible();
+    expect(await offered()).not.toContain("Record a prospect");
+  });
+
+  it("keeps phone lists free of toolbar rows and searches two sections from one field", async () => {
+    await page.viewport(390, 844);
+    lifted();
+    const pipeline = STARTER.pages[0]!.blocks.find((one) => one.id === "pipeline")!;
+    held.view = {
+      ...VIEW,
+      body: { ...LIFTED, pages: [{ id: "home", blocks: [prospects, pipeline] }, LIFTED.pages[1]!] },
+    } as KinSpaceView;
+    await using _screen = await render(<Space />);
+    const tools = page.getByRole("button", { name: "Filter and view" });
+    await expect.element(tools).toBeVisible();
+    expect(page.getByRole("button", { name: "Filter", exact: true }).elements()).toHaveLength(0);
+    expect(page.getByRole("button", { name: "Mine", exact: true }).elements()).toHaveLength(0);
+    await userEvent.click(page.getByRole("button", { name: "Search", exact: true }));
+    const field = page.getByRole("searchbox");
+    await expect.element(field).toBeVisible();
+    expect(field.elements()).toHaveLength(1);
+    await userEvent.fill(field, "studio");
+    await userEvent.keyboard("{Escape}");
+    await expect.element(field).toHaveValue("");
+    await userEvent.keyboard("{Escape}");
+    await expect.element(field).not.toBeInTheDocument();
+    await userEvent.click(tools);
+    await expect
+      .element(page.getByRole("button", { name: "Filter", exact: true }).first())
+      .toBeVisible();
+  });
+
+  it("collapses to one plus at phone width", async () => {
+    await page.viewport(390, 900);
+    lifted();
+    await using _screen = await render(<Space />);
+    await userEvent.click(page.getByRole("button", { name: "Add", exact: true }));
+    await expect.element(page.getByRole("menuitem", { name: "New deal" })).toBeVisible();
+    await expect.element(page.getByRole("menuitem", { name: "New prospect" })).toBeVisible();
   });
 });

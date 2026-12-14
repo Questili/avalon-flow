@@ -1,3 +1,12 @@
+import {
+  CLIENT_LINK_CHUNK,
+  leadsVisibleProject,
+  resolveMatchingWorkClients,
+  workFocusSql,
+  type WorkClientAccess,
+  type WorkFocusPlan,
+} from "./workFocusPaging.ts";
+import { allowedNextStates } from "../work/listMoves.ts";
 import { customValues } from "./customFields.ts";
 import {
   customPlan,
@@ -11,6 +20,7 @@ import { milestoneLinks } from "../work/projectSpine.ts";
 import { parseFields } from "../work/lists.ts";
 import {
   type KinOrgId,
+  type KinRecordKey,
   type KinRecordState,
   type KinSpaceCustomField,
   type KinSpaceField,
@@ -25,6 +35,7 @@ import {
   countedEntry,
   inheritedSensitive,
   invoiceDue,
+  sensitiveNow,
   storedPrincipal,
   selectRecords,
   stepsOf,
@@ -48,6 +59,97 @@ import {
 export const workLists = ["work", "projects", "invoices"] as const;
 export type WorkList = (typeof workLists)[number] | KinSpaceRegister;
 
+const workClientAccess = Effect.fnUntraced(function* (orgId: KinOrgId, viewer: KinViewer) {
+  if (!(yield* sectionOnFor(orgId, "clients"))) return null;
+  if (viewer._tag === "ownerLevel") return { strict: true, led: true } satisfies WorkClientAccess;
+  const people = [...new Set(viewer.people)];
+  if (!people.length) return null;
+  const multi = people.length > 1;
+  let strict = true;
+  let led = !multi;
+  for (const person of people) {
+    const flags = yield* placesOf(orgId, person);
+    if (multi ? !flags.clients : !flags.reaches.clients) return null;
+    if (!flags.clients) strict = false;
+    if (flags.leads.length === 0) led = false;
+  }
+  return { strict, led } satisfies WorkClientAccess;
+});
+
+const workSeesClients = (orgId: KinOrgId, viewer: KinViewer) =>
+  Effect.map(workClientAccess(orgId, viewer), (access) => access !== null);
+
+type WorkPartyLink = {
+  readonly key: KinRecordKey;
+  readonly title: string;
+  readonly private: boolean;
+  readonly strict: boolean;
+  readonly led: boolean;
+};
+
+const resolveWorkParties = Effect.fnUntraced(function* (
+  orgId: KinOrgId,
+  viewer: KinViewer,
+  rows: ReadonlyArray<{ readonly partyId: string | null; readonly leadsProject: number }>,
+) {
+  const resolved = new Map<string, WorkPartyLink>();
+  const strictIds = new Set<string>();
+  const ledIds = new Set<string>();
+  for (const row of rows) {
+    if (row.partyId === null) continue;
+    if (viewer._tag === "people" && row.leadsProject !== 1) strictIds.add(row.partyId);
+    else ledIds.add(row.partyId);
+  }
+  const allIds = [...new Set([...strictIds, ...ledIds])];
+  if (allIds.length === 0) return resolved as ReadonlyMap<string, WorkPartyLink>;
+  const sql = yield* SqlClient.SqlClient;
+  const ownerPrivate = viewer._tag === "ownerLevel" && !viewer.keyed;
+  const needStrict = strictIds.size > 0;
+  const needLed = ledIds.size > 0;
+  type PartyQueryRow = {
+    readonly id: string;
+    readonly key: KinRecordKey;
+    readonly title: string;
+    readonly private: number;
+    readonly strictOk: number;
+    readonly ledOk: number;
+  };
+  for (let offset = 0; offset < allIds.length; offset += CLIENT_LINK_CHUNK) {
+    const ids = allIds.slice(offset, offset + CLIENT_LINK_CHUNK);
+    const found = !needStrict
+      ? yield* sql<PartyQueryRow>`SELECT r.record_id AS id, r.key, r.title,
+            ${ownerPrivate ? sensitiveNow(sql) : sql`0`} AS private,
+            0 AS strictOk, 1 AS ledOk
+          FROM kin_records r
+          WHERE r.org_id = ${orgId} AND r.register_id = 'clients'
+            AND r.record_id IN ${sql.in(ids)} AND ${seenBy(sql, viewer)}`
+      : !needLed
+        ? yield* sql<PartyQueryRow>`SELECT r.record_id AS id, r.key, r.title,
+              0 AS private, 1 AS strictOk, 0 AS ledOk
+            FROM kin_records r
+            WHERE r.org_id = ${orgId} AND r.register_id = 'clients'
+              AND r.record_id IN ${sql.in(ids)}
+              AND ${clientsPlaceSeenBy(sql, viewer)} AND ${crmSeenBy(sql, viewer)}`
+        : yield* sql<PartyQueryRow>`SELECT r.record_id AS id, r.key, r.title, 0 AS private,
+              CASE WHEN ${clientsPlaceSeenBy(sql, viewer)} AND ${crmSeenBy(sql, viewer)} THEN 1 ELSE 0 END AS strictOk,
+              CASE WHEN ${seenBy(sql, viewer)} THEN 1 ELSE 0 END AS ledOk
+            FROM kin_records r
+            WHERE r.org_id = ${orgId} AND r.register_id = 'clients'
+              AND r.record_id IN ${sql.in(ids)}
+              AND ((${clientsPlaceSeenBy(sql, viewer)} AND ${crmSeenBy(sql, viewer)}) OR ${seenBy(sql, viewer)})`;
+    for (const one of found) {
+      resolved.set(one.id, {
+        key: one.key,
+        title: one.title,
+        private: one.private === 1,
+        strict: one.strictOk === 1,
+        led: one.ledOk === 1,
+      });
+    }
+  }
+  return resolved as ReadonlyMap<string, WorkPartyLink>;
+});
+
 export const workFields = Effect.fn("KinSpaces.workFields")(function* (
   orgId: KinOrgId,
   viewer: KinViewer,
@@ -62,8 +164,9 @@ export const workFields = Effect.fn("KinSpaces.workFields")(function* (
     if (!viewer.people.length) return null;
     if (list !== "work")
       for (const person of viewer.people) {
-        const flags = yield* placesOf(orgId, person);
-        if (list === "invoices" ? !flags.money : !flags.reaches.clients) return null;
+        // Rows stay on `seenBy`, as Money's own screens: a lead reads their projects' invoices.
+        const { reaches } = yield* placesOf(orgId, person);
+        if (!(list === "invoices" ? reaches.money : reaches.clients)) return null;
       }
   }
   if (
@@ -75,12 +178,16 @@ export const workFields = Effect.fn("KinSpaces.workFields")(function* (
   if (def && def.archivedAt !== null) return null;
   const source = def ?? (list === "invoices" ? PRESETS.invoices : undefined);
   if (!source) return null;
+  const editsTask =
+    list === "work" &&
+    !viewer.keyed &&
+    (viewer._tag === "ownerLevel" || viewer.people.length === 1);
   const fields: KinSpaceField[] = [
     {
       name: "title",
       label: list === "work" ? "Task" : list === "projects" ? "Project" : "Invoice",
       kind: "text",
-      writes: false,
+      writes: editsTask,
     },
     {
       name: "state",
@@ -90,12 +197,14 @@ export const workFields = Effect.fn("KinSpaces.workFields")(function* (
         id,
         name: def ? stateLabel(def, id) : (source.stateLabels[id] ?? id),
       })),
-      writes: false,
+      writes: editsTask,
     },
     { name: "owner", label: "Owner", kind: "person", writes: false },
     { name: "due", label: "Due", kind: "date", writes: false },
     { name: "updated", label: "Last changed", kind: "date", writes: false },
   ];
+  if (list === "work" && (yield* workSeesClients(orgId, viewer)))
+    fields.push({ name: "party", label: "Client", kind: "link", to: "clients", writes: false });
   if (list === "invoices")
     fields.push({ name: "amount", label: "Invoice total", kind: "money", writes: false });
   return fields;
@@ -105,6 +214,8 @@ export interface WorkPage {
   readonly offset: number;
   readonly limit: number;
   readonly openKey?: string | undefined;
+  readonly needPrivate?: boolean | undefined;
+  readonly focus?: WorkFocusPlan | undefined;
 }
 export const workRows = Effect.fn("KinSpaces.workRows")(function* (
   orgId: KinOrgId,
@@ -113,12 +224,15 @@ export const workRows = Effect.fn("KinSpaces.workRows")(function* (
   page: WorkPage | undefined,
   extra: readonly KinSpaceCustomField[],
 ) {
+  const focus = page?.focus;
   const customRef = isSpaceRegister(list) ? list : null;
   const customDef = customRef ? yield* resolveCustomRegister(orgId, viewer, customRef) : null;
   if (customRef && customDef === null) {
     return {
       rows: [] as KinSpaceRow[],
-      ...(page ? { page: { total: 0, private: false, opened: undefined } } : {}),
+      ...(page !== undefined && page.limit > 0 && focus?.kind !== "fallback"
+        ? { page: { total: 0, private: false } }
+        : {}),
     };
   }
   const plan = customDef ? yield* customPlan(orgId, viewer, customDef) : null;
@@ -128,21 +242,51 @@ export const workRows = Effect.fn("KinSpaces.workRows")(function* (
   const visible = list === "projects" ? crmSeenBy(sql, viewer) : seenBy(sql, viewer);
   const where = sql`r.org_id = ${orgId} AND r.register_id = ${registerId} AND ${visible}`;
   const excludeDone = page !== undefined && list !== "invoices";
-  const filter = excludeDone ? sql`${where} AND r.state <> 'done'` : where;
-  const writes = (plan !== null || extra.length > 0) && !viewer.keyed;
+  const baseFilter = excludeDone ? sql`${where} AND r.state <> 'done'` : where;
+  const writes = (list === "work" || plan !== null || extra.length > 0) && !viewer.keyed;
   const member =
     writes && viewer._tag === "people" && viewer.people.length === 1 ? viewer.people[0] : undefined;
   const readJson = extra.length > 0 || (plan !== null && plan.storedFields.length > 0);
   const readAmount = list === "invoices" || plan?.hasAmount === true;
+  const clientAccess = list === "work" ? yield* workClientAccess(orgId, viewer) : null;
+  const readParty = clientAccess !== null;
+  const rawPartyMatch =
+    focus?.kind === "exact" &&
+    focus.query !== null &&
+    clientAccess !== null &&
+    focus.query.checkParty
+      ? yield* resolveMatchingWorkClients(orgId, viewer, focus.query.query, clientAccess)
+      : null;
+  const effectiveFocus: WorkFocusPlan | undefined =
+    focus?.kind === "exact" && rawPartyMatch?.kind === "overflow"
+      ? { kind: "fallback", preFilter: focus.clauses }
+      : focus;
+  const paged = page !== undefined && page.limit > 0 && effectiveFocus?.kind !== "fallback";
+  const partyIds = rawPartyMatch?.kind === "ids" ? rawPartyMatch : null;
+  const focusSql = effectiveFocus
+    ? workFocusSql(sql, orgId, viewer, partyIds, effectiveFocus)
+    : null;
+  const filter = focusSql ? sql`${baseFilter} AND ${focusSql}` : baseFilter;
+  const ownerPrivateParty = readParty && viewer._tag === "ownerLevel" && !viewer.keyed;
   const projectEditor =
     list === "projects" && member !== undefined && (yield* hasLiveTeamSession(orgId, member));
   const [stats] =
-    page && page.limit > 0
-      ? yield* sql<{
-          n: number;
-          private: number;
-        }>`SELECT COUNT(*) AS n,MAX(r.sensitive OR ${inheritedSensitive(sql)}) AS private FROM kin_records r WHERE ${filter} AND ${countedEntry(sql)}`
-      : [];
+    paged && effectiveFocus?.kind === "empty"
+      ? [{ n: 0, private: 0 }]
+      : paged
+        ? yield* sql<{
+            n: number;
+            private: number;
+          }>`SELECT COUNT(*) AS n,${
+            page.needPrivate === false
+              ? sql`0`
+              : sql`MAX(r.sensitive OR ${inheritedSensitive(sql)}${
+                  ownerPrivateParty
+                    ? sql` OR r.party_id IN (SELECT r.record_id FROM kin_records r WHERE r.org_id = ${orgId} AND r.register_id = 'clients' AND ${sensitiveNow(sql)} AND ${seenBy(sql, viewer)})`
+                    : sql``
+                })`
+          } AS private FROM kin_records r WHERE ${filter} AND ${countedEntry(sql)}`
+        : [];
   const select = Effect.fnUntraced(function* (key?: string) {
     const rows = yield* sql<{
       recordId: string;
@@ -160,16 +304,24 @@ export const workRows = Effect.fn("KinSpaces.workRows")(function* (
       private: number;
       minor: number | null;
       currency: string | null;
+      partyId: string | null;
+      leadsProject: number;
     }>`
     SELECT r.record_id AS recordId, r.key,r.rev,r.title,${readJson ? sql`r.fields_json` : sql`NULL`} AS json,r.owner_kind || ':' || r.owner_id AS owner,r.state,
       ${plan?.hasCategory ? sql`r.category` : sql`NULL`} AS category,
       ${member && list === "invoices" ? sql`r.state = 'open' AND ${leadsEntryProject(sql, viewer)}` : sql`0`} AS draft,
       ${due} AS due, ${plan?.hasDate ? sql`r.date_at` : sql`NULL`} AS date, r.updated_at AS updated,(r.sensitive OR ${inheritedSensitive(sql)}) AS private,
       CASE WHEN ${readAmount ? 1 : 0} THEN r.amount_minor END AS minor,
-      CASE WHEN ${readAmount ? 1 : 0} THEN r.currency END AS currency
+      CASE WHEN ${readAmount ? 1 : 0} THEN r.currency END AS currency,
+      ${readParty ? sql`r.party_id` : sql`NULL`} AS partyId,
+      ${
+        readParty && viewer._tag === "people" && clientAccess.led
+          ? leadsVisibleProject(sql, orgId, viewer)
+          : sql`0`
+      } AS leadsProject
     FROM kin_records r WHERE ${key === undefined ? filter : sql`${where} AND r.key = ${key}`} AND ${countedEntry(sql)}
     ORDER BY r.updated_at DESC,r.key
-    ${key !== undefined ? sql`LIMIT 1` : page ? sql`LIMIT ${page.limit} OFFSET ${page.offset}` : sql``}`;
+    ${key !== undefined ? sql`LIMIT 1` : paged ? sql`LIMIT ${page.limit} OFFSET ${page.offset}` : sql``}`;
     const parsedByRow = readJson
       ? rows.map((row) => (row.json ? parseFields(row.json) : {}))
       : undefined;
@@ -177,6 +329,7 @@ export const workRows = Effect.fn("KinSpaces.workRows")(function* (
       plan && parsedByRow
         ? yield* resolveRegisterLinks(orgId, viewer, plan.linkFields, parsedByRow)
         : new Map();
+    const parties = readParty ? yield* resolveWorkParties(orgId, viewer, rows) : undefined;
     const can =
       member && list !== "projects" && rows.length
         ? yield* teamCan(
@@ -191,6 +344,14 @@ export const workRows = Effect.fn("KinSpaces.workRows")(function* (
         : undefined;
     return rows.map((row, index): KinSpaceRow => {
       const parsed = parsedByRow?.[index];
+      const strictClient = viewer._tag === "people" && row.leadsProject !== 1;
+      const party =
+        parties && row.partyId !== null
+          ? (() => {
+              const found = parties.get(row.partyId);
+              return found && (strictClient ? found.strict : found.led) ? found : undefined;
+            })()
+          : undefined;
       return {
         key: row.key,
         rev: row.rev,
@@ -202,8 +363,9 @@ export const workRows = Effect.fn("KinSpaces.workRows")(function* (
                 ? projectEditor && row.owner === `person:${member}` && !row.private
                 : can?.get(row.recordId)?.edit === true)),
           remove: false,
+          ...(customDef?.moves ? { states: allowedNextStates(customDef, row.state) } : {}),
         },
-        ...(row.private || list === "invoices" ? { sensitive: true } : {}),
+        ...(row.private || party?.private || list === "invoices" ? { sensitive: true } : {}),
         values: {
           ...(plan && parsed ? registerValues(plan.storedFields, parsed, links) : {}),
           ...(extra.length && parsed ? customValues(extra, parsed) : {}),
@@ -218,6 +380,7 @@ export const workRows = Effect.fn("KinSpaces.workRows")(function* (
             ? { date: row.date === null ? null : DateTime.formatIso(DateTime.makeUnsafe(row.date)) }
             : {}),
           updated: DateTime.formatIso(DateTime.makeUnsafe(row.updated)),
+          ...(readParty ? { party: party ? { key: party.key, title: party.title } : null } : {}),
           ...(readAmount
             ? {
                 amount:
@@ -233,19 +396,19 @@ export const workRows = Effect.fn("KinSpaces.workRows")(function* (
     });
   });
   if (page?.limit === 0) return { rows: page.openKey ? yield* select(page.openKey) : [] };
-  const rows = yield* select();
+  const rows = paged && (!stats || stats.n <= page.offset) ? [] : yield* select();
   const opened =
     page?.openKey && !rows.some((row) => row.key === page.openKey)
       ? (yield* select(page.openKey))[0]
       : undefined;
   return {
     rows,
+    ...(opened !== undefined ? { opened } : {}),
     ...(stats
       ? {
           page: {
             total: stats.n,
             private: stats.private === 1 || (list === "invoices" && stats.n > 0),
-            opened,
           },
         }
       : {}),

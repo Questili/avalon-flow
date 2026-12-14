@@ -13,6 +13,42 @@ FIXTURES = Path(__file__).with_name("fixtures")
 
 
 class ScreenTest(unittest.TestCase):
+    def test_avalon_home_and_pushed_list_title_frames(self):
+        def titles(height, back):
+            bar = {"index": 2, "kind": "navigation-bar", "role": "RNSStackNavigationBar",
+                   "rect": {"x": 0, "y": 62, "width": 402, "height": 54}}
+
+            def child(kind, label, x, h):
+                return {"parentIndex": 2, "kind": kind, "label": label,
+                        "role": "UILabel" if kind == "text" else "_UIButtonBarButton",
+                        "rect": {"x": x, "y": 71, "width": 42, "height": h}}
+
+            nodes = [bar, child("text", "Releases", 70 if back else 16, height),
+                     child("text", "Mine · 3", 16, 14.7), child("button", "Search", 220, 36)]
+            if back:
+                nodes.append(child("button", "Back", 10, 44))
+            ax = {"viewport": {"width": 402, "height": 874}, "nodes": nodes}
+            result = analyze({"nodes": []}, ax, Image.new("RGB", (402, 874), "white"))
+            return [f["text"] for f in result["findings"] if f["kind"] == "small-navigation-title"]
+
+        self.assertEqual(titles(20.7, False), ["Releases"])
+        self.assertEqual(titles(25.3, False), [])
+        self.assertEqual(titles(25.3, True), [])
+
+    def test_active_search_does_not_compete_with_a_list_search(self):
+        rect = {"x": 16, "y": 62, "width": 290, "height": 44}
+        nodes = [
+            {"index": 2, "kind": "navigation-bar", "role": "RNSStackNavigationBar", "rect": rect},
+            {"parentIndex": 2, "kind": "search", "role": "UISearchBarTextField",
+             "label": "Search", "rect": rect},
+            {"kind": "text-field", "label": "Search tasks", "rect": {**rect, "y": 180}},
+            {"kind": "text-field", "label": "Task name", "rect": {**rect, "y": 250}},
+        ]
+        ax = {"viewport": {"width": 402, "height": 874}, "nodes": nodes}
+        result = analyze({"nodes": []}, ax, Image.new("RGB", (402, 874), "white"))
+        self.assertEqual([f["text"] for f in result["findings"]
+                          if f["kind"] == "duplicate-page-search"], ["Search tasks"])
+
     def test_native_hit_slop_and_visual_findings(self):
         tree = json.loads((FIXTURES / "tree.json").read_text())
         shot = Image.new("RGB", (200, 400), "white")

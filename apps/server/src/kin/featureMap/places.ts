@@ -2893,7 +2893,7 @@ export const KIN_PLACES = [
     "name": "Open a Space that is not pinned",
     "web": [
       "home",
-      "button:Spaces & more"
+      "section:Spaces"
     ],
     "phone": [
       "tab:chats",

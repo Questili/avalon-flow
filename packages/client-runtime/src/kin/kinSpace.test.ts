@@ -171,6 +171,29 @@ describe("kinSpaceHome", () => {
     expect(kinSpaceHome(tasksView(), m).choices).toEqual([]);
   });
 
+  it("selects a composed tab by id and never injects a home into an empty layout", () => {
+    const view = tasksView({
+      composed: true,
+      pages: [
+        { id: "home", blocks: [] },
+        { id: "details", param: "key", blocks: [] },
+        {
+          id: "setup",
+          title: "Accounts",
+          blocks: [{ type: "slot", id: "setup-alerts", slot: "bankAlerts" }],
+        },
+      ],
+    });
+    const selected = kinSpaceHome(view, m, "setup");
+    expect(selected.tabs.map((tab) => tab.title)).toEqual(["Tasks", "Accounts"]);
+    expect(selected.page?.blocks.map((block) => block.id)).toEqual(["setup-alerts"]);
+    const empty = kinSpaceHome(view, m, "removed");
+    expect(empty.page?.blocks).toEqual([]);
+    expect(empty.work).toBeNull();
+    expect(empty.kind).toBeNull();
+    expect(empty.money).toEqual([]);
+  });
+
   it("exposes kind, hides starter entries by default, respects hiddenParts: [] and keeps custom titles visible", () => {
     const starter = kinSpaceHome(tasksView(), m);
     expect(starter.kind).toBe("tasks");

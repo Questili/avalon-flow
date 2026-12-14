@@ -73,6 +73,7 @@ import {
   iosHeaderEntries,
   iosHeaderRoom,
   kinHeaderOptions,
+  kinHomeTitleStyle,
 } from "./headerFit";
 
 const noop = () => {};
@@ -352,6 +353,11 @@ it("reserves search beside the iOS title even when the other buttons are optiona
 it("sizes Avalon titles for the same space reserved beside the toolbar buttons", () => {
   expect(kinHeaderOptions(1, "KinWork").headerTitleStyle?.fontSize).toBe(21);
   expect(kinHeaderOptions(1.75, "KinChat").headerTitleStyle?.fontSize).toBe(31.5);
+  for (const scale of [1, 1.25, 1.75]) {
+    const pushed = kinHeaderOptions(scale, "KinSpace").headerTitleStyle;
+    expect(kinHomeTitleStyle(scale, "kin")).toEqual(pushed);
+    expect(kinHomeTitleStyle(scale, "coding")).toBeUndefined();
+  }
 });
 
 describe("badged Settings trailing and topic-named overflow menus", () => {

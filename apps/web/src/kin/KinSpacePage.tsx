@@ -1,3 +1,9 @@
+import { kinSpacePageRecord } from "@t3tools/client-runtime/kin/kinSpaceRecordActions";
+import {
+  kinComposedIntent,
+  kinSpacePageControls,
+} from "@t3tools/client-runtime/kin/kinSpaceBlocks";
+import { RecordPanelFields, recordPanelFields } from "./space/RecordFields";
 import { kinHostLink } from "@t3tools/client-runtime/kin/kinHost";
 import { useKinHostAt } from "./useKinHost";
 import { useAtomValue } from "@effect/atom-react";
@@ -10,24 +16,42 @@ import {
   kinSpaceFullRecord,
 } from "@t3tools/client-runtime/kin/kinSpace";
 import { kinFailure } from "@t3tools/client-runtime/kin/kinAnswers";
+import {
+  SpaceFocusContext,
+  useKinSpaceFocus,
+  useSpaceFocus,
+} from "@t3tools/client-runtime/kin/react/kinSpaceFocus";
 import { kinIsDealKey } from "@t3tools/client-runtime/kin/kinDeals";
-import type {
-  KinRecordKey,
-  KinChatOpensIn,
-  KinSpacePage as KinSpacePageBody,
-  KinSpaceView,
-  KinWorkPrincipal,
+import {
+  kinSpaceBlocks,
+  type KinRecordKey,
+  type KinChatOpensIn,
+  type KinSpacePage as KinSpacePageBody,
+  type KinSpaceView,
+  type KinWorkPrincipal,
 } from "@t3tools/contracts";
-import { useMessages } from "gt-react";
+import { useGT, useMessages } from "gt-react";
 import { Link, useLocation } from "@tanstack/react-router";
 
-import { PanelsTopLeftIcon, LayoutPanelTopIcon, XIcon } from "lucide-react";
+import {
+  SlidersHorizontalIcon,
+  EllipsisIcon,
+  PanelsTopLeftIcon,
+  SearchIcon,
+  UsersIcon,
+  XIcon,
+} from "lucide-react";
 import { useEffect, useRef, useState } from "react";
 
 import { RenderErrorBoundary } from "../components/RenderErrorBoundary";
 import { WorkspaceBreadcrumb, WorkspaceBreadcrumbItem } from "../components/WorkspaceBreadcrumb";
 import { WorkspacePageHeader } from "../components/WorkspacePageHeader";
 import { Button } from "../components/ui/button";
+import { Popover, PopoverTrigger, PopoverPopup } from "../components/ui/popover";
+import { useMediaQuery } from "../hooks/useMediaQuery";
+import { SpacePageSearch } from "./space/ListTools";
+import { useKinShell } from "./useKinShell";
+import { kinDestinationName, kinPrimarySpace } from "@t3tools/client-runtime/kin/kinNavigation";
 import {
   Menu,
   MenuItem,
@@ -37,39 +61,42 @@ import {
   MenuGroup,
   MenuGroupLabel,
 } from "../components/ui/menu";
+import { Toggle, ToggleGroup } from "../components/ui/toggle-group";
 import { Skeleton } from "../components/ui/skeleton";
 import { cn } from "../lib/utils";
 import { hasDesktopWindowChrome } from "./kinDesktopWindow";
 import { kinClient, retryKinAccess } from "./kinClient";
 import { toastKinDone, toastKinUndo } from "./kinUndoToast";
 import { KinLoadFailed, KinWorkNotice } from "./KinWorkParts";
-import { ActionsBlock } from "./space/ActionsBlock";
-import { shapeProblem, UNDO_FOR, useKit, type Send } from "./space/kit";
-import { leadingActions, SpaceBlocks } from "./space/SpaceBlocks";
+import { KinSpaceProcesses, useKinSpaceProcessRequests } from "./KinSpaceProcesses";
+import { shapeProblem, UNDO_FOR, useKit, type Send, type SpaceNativeFilter } from "./space/kit";
+import {
+  SpaceAddButton,
+  SpaceTools,
+  SpaceAddsProvider,
+  spaceBlockShows,
+  useSpaceAddsRoot,
+} from "./space/SpaceAdds";
+import { ClientsHome, WorkHome, SpaceMoneyHome, SpaceBlocks } from "./space/SpaceBlocks";
 
 import { KIN_SPACE_DEAL_PAGE, kinRecordPlace } from "./kinPlaces";
 import { CompactTip } from "./space/SpaceDeal";
-import { SpaceEntryAddButton, useSpaceEntryAdds } from "./space/SpaceEntryNew";
+import { SpaceEntryAdds } from "./space/SpaceEntryAdds";
+import { useSpaceEntryAdds } from "./space/SpaceEntryNew";
 import { SpaceSkeleton } from "./space/SpaceSkeleton";
-import { SPACE_CANVAS, SPACE_FILL, SPACE_VARS } from "./space/surfaces";
+import { SPACE_CANVAS, SPACE_FILL, SPACE_VARS, SpaceNote } from "./space/surfaces";
+import { useDebouncedValue } from "../state/queries";
 import { useKinSpace, useKinSpaceSend } from "./useKinSpace";
 import type { KinWorkTarget } from "./useKinWork";
 
-const WorkHome = kinLazy(() =>
-  import("./space/WorkHome").then(({ WorkHome }) => ({ default: WorkHome })),
-);
-const ClientsHome = kinLazy(() =>
-  import("./space/ClientsHome").then(({ ClientsHome }) => ({ default: ClientsHome })),
-);
 const SpaceMoneyActions = kinLazy(() =>
   import("./space/SpaceMoneyHome").then(({ SpaceMoneyActions }) => ({
     default: SpaceMoneyActions,
   })),
 );
-const SpaceMoneyHome = kinLazy(() =>
-  import("./space/SpaceMoneyHome").then(({ SpaceMoneyHome }) => ({ default: SpaceMoneyHome })),
+const SpaceFormIntent = kinLazy(() =>
+  import("./space/SpaceCommand").then(({ SpaceFormIntent }) => ({ default: SpaceFormIntent })),
 );
-
 type Opening = {
   readonly form?: "new" | "invoice" | "expense" | undefined;
   readonly opensIn: KinChatOpensIn;
@@ -96,7 +123,27 @@ export function KinSpacePage(props: KinWorkTarget & Opening & { readonly space: 
     !inline && props.openPage !== null && props.openKey !== null
       ? { page: props.openPage, key: props.openKey }
       : undefined;
-  const narrow = props.owner === null ? {} : { owner: props.owner };
+  // What this reader narrowed a list to for now: their search, Mine, a figure's filter.
+  const controls = useKinSpaceFocus();
+  const typed = useDebouncedValue(controls.focus, 250);
+  const focus = {
+    ...controls,
+    focus:
+      !controls.focus?.query || controls.focus.query === typed?.query
+        ? controls.focus
+        : typed?.list === controls.focus.list
+          ? typed
+          : undefined,
+  };
+  const [focusedSpace, setFocusedSpace] = useState(props.space);
+  if (focusedSpace !== props.space) {
+    setFocusedSpace(props.space);
+    focus.clear();
+  }
+  const narrow = {
+    ...(props.owner === null ? {} : { owner: props.owner }),
+    ...(focus.focus === undefined ? {} : { focus: focus.focus }),
+  };
   const state = useKinSpace(target, props.space, open, narrow);
   const send = useKinSpaceSend(target, props.space, narrow);
   // Opening a record or narrowing reads the space again; what was drawn stays until it comes.
@@ -118,23 +165,25 @@ export function KinSpacePage(props: KinWorkTarget & Opening & { readonly space: 
   };
   if (view !== null)
     return (
-      <RenderErrorBoundary
-        resetKeys={[view.rev]}
-        fallback={
-          <div className="flex min-h-0 flex-1 flex-col" style={SPACE_VARS}>
-            <SpaceHeader target={target} space={props.space} name={view.body.name} />
-            <div className="mx-auto flex w-full max-w-3xl flex-col items-start gap-3 p-4">
-              <KinWorkNotice
-                title={m(KIN_SPACE_COPY.drawFailed)}
-                detail={m(KIN_SPACE_COPY.drawFailedDetail)}
-              />
-              <BackToStarter send={send} />
+      <SpaceFocusContext.Provider value={{ ...focus, pending: state._tag === "loading" }}>
+        <RenderErrorBoundary
+          resetKeys={[view.rev]}
+          fallback={
+            <div className="flex min-h-0 flex-1 flex-col" style={SPACE_VARS}>
+              <SpaceHeader target={target} space={props.space} name={view.body.name} />
+              <div className="mx-auto flex w-full max-w-3xl flex-col items-start gap-3 p-4">
+                <KinWorkNotice
+                  title={m(KIN_SPACE_COPY.drawFailed)}
+                  detail={m(KIN_SPACE_COPY.drawFailedDetail)}
+                />
+                <BackToStarter send={send} />
+              </div>
             </div>
-          </div>
-        }
-      >
-        <ReadySpace {...props} view={view} send={send} busy={state._tag !== "ready"} />
-      </RenderErrorBoundary>
+          }
+        >
+          <ReadySpace {...props} view={view} send={send} busy={state._tag !== "ready"} />
+        </RenderErrorBoundary>
+      </SpaceFocusContext.Provider>
     );
   return (
     <div className="flex min-h-0 flex-1 flex-col" style={SPACE_VARS}>
@@ -195,7 +244,7 @@ function SpaceHeader(props: {
   readonly children?: React.ReactNode;
 }) {
   const m = useMessages();
-
+  const gt = useGT();
   const record = props.record;
   const { environmentId, orgId } = props.target;
   return (
@@ -205,7 +254,15 @@ function SpaceHeader(props: {
           {props.loading === true ? (
             <Skeleton className="h-4 w-24" />
           ) : (
-            <h1 className="truncate">{props.name}</h1>
+            <>
+              <h1 className="min-w-0 truncate">{props.name}</h1>
+              {props.space.startsWith("team-") ? (
+                <span className="ms-2 flex shrink-0 items-center gap-1 text-xs font-normal text-muted-foreground">
+                  <UsersIcon aria-hidden className="size-3.5" />
+                  <span className="max-sm:sr-only">{gt`Team`}</span>
+                </span>
+              ) : null}
+            </>
           )}
         </WorkspaceBreadcrumbItem>
       </WorkspaceBreadcrumb>
@@ -235,8 +292,8 @@ function SpaceHeader(props: {
                     params={{ environmentId, orgId }}
                     state={
                       record.kind === "task" || record.kind === "entry"
-                        ? { kinTasks: 1 }
-                        : { kinRecordPushed: true }
+                        ? { kinTasks: 1, kinFullRecord: true }
+                        : { kinRecordPushed: true, kinFullRecord: true }
                     }
                   />
                 )
@@ -253,9 +310,13 @@ function SpaceHeader(props: {
   );
 }
 
+/** One column reads best narrow; a side column or a board keeps the room it needs. */
+const spaceWidth = (wide: boolean) => (wide ? "max-w-7xl" : "max-w-5xl");
+
 function SpaceCanvas(props: {
   readonly main?: boolean;
   readonly hidden?: boolean;
+  readonly wide?: boolean;
   readonly children: React.ReactNode;
 }) {
   return (
@@ -266,7 +327,12 @@ function SpaceCanvas(props: {
         props.hidden && (props.main ? "hidden" : "hidden lg:block"),
       )}
     >
-      <div className="mx-auto flex w-full max-w-7xl flex-col gap-6 px-3 py-4 sm:gap-8 sm:px-6 sm:py-6 lg:px-8">
+      <div
+        className={cn(
+          "mx-auto flex w-full flex-col gap-6 px-3 py-4 sm:gap-8 sm:px-6 sm:py-6 lg:px-8",
+          spaceWidth(props.wide === true),
+        )}
+      >
         {props.children}
       </div>
     </div>
@@ -287,151 +353,407 @@ function ReadySpace(
   const main = props.opensIn === "main";
   const connected = kinHostLink(useKinHostAt(props.environmentId)) === "connected";
   const { body } = props.view;
-  const layout = kinSpaceHome(props.view, kit.m);
+  const shell = useKinShell(props.environmentId);
+  const primary = props.view.from === "starter" ? kinPrimarySpace(props.view.space) : null;
+  const spaceName = primary ? kinDestinationName(primary, shell) : body.name;
+  const [selected, select] = useState<string>();
+  const layout = kinSpaceHome(props.view, kit.m, selected);
   const home = layout.page;
-  const lead = leadingActions(home, kit);
   const entryAdds = useSpaceEntryAdds(home, kit);
+  const focus = useSpaceFocus();
+  const [tools, setTools] = useState<HTMLDivElement | null>(null);
+  const adds = useSpaceAddsRoot(body, home, props.openKey !== null, tools);
+  const homeBlocks = home ? kinSpaceBlocks({ ...body, pages: [home] }) : [];
+  const gt = useGT();
+  const small = useMediaQuery("(width < 40rem)");
+  const [toolHost, setToolHost] = useState<HTMLDivElement | null>(null);
+  const [searchHost, setSearchHost] = useState<HTMLDivElement | null>(null);
+  const [native, setNative] = useState<readonly SpaceNativeFilter[]>([]);
+  const plan = kinSpacePageControls(home?.blocks ?? [], props.view.lists);
+  const { dealFilters } = plan;
+  const shows = (block: (typeof homeBlocks)[number]) => block.hidden !== true;
+  const work = layout.kind;
+  const composed = kinComposedIntent(props.view, plan.slots, props.form);
+  const narrowable = work ?? composed?.narrows ?? null;
+  const narrowed = useLocation({
+    select: ({ state }) =>
+      (narrowable === "tasks" && !!state.kinTasksNarrow) ||
+      (narrowable === "projects" && !!state.kinProjectsParty),
+  });
+  // A composed home without the list a narrowing names draws the place's own list for it.
+  const homeWork =
+    work === "tasks" || work === "projects" ? work : narrowed ? composed?.narrows : null;
+  const shownWork = layout.work ?? (narrowed ? (homeWork ?? null) : null);
+  const homeList = shownWork === "tasks" ? "work" : shownWork;
+  const workTools = small ? (homeList ?? plan.nativeSearch) : undefined;
+  const nativeSearch = !workTools && (shownWork !== null || work === "money");
+  const searchList = dealFilters
+    ? undefined
+    : (workTools ?? (plan.lists.length ? plan.search : undefined));
+  const showTools =
+    small &&
+    !props.openKey &&
+    (workTools !== undefined ||
+      plan.lists.some((block) =>
+        props.view.lists.some((one) => one.list === block.source.list && one.fields.length),
+      ));
+  const activeFigure = plan.figures.find((figure) => focus?.active(figure.source));
+  // A search shows in its own box; Mine, a figure's filter and the list's own Filter hide in the popup.
+  const narrowedBy = [
+    focus?.focus?.mine ? gt`Only mine` : null,
+    focus?.focus?.where?.length
+      ? activeFigure
+        ? kinSpaceBlockTitle(activeFigure)
+        : gt`Filter`
+      : null,
+    ...native.map((filter) => filter.label),
+  ].filter((part) => part !== null);
+  const clearAll = () => {
+    for (const filter of native) filter.reset("");
+    focus?.clear();
+  };
+  const wide = homeBlocks.some(
+    (block) =>
+      (block.type === "list" && shows(block) && block.layout === "board") ||
+      (block.column === "side" && spaceBlockShows(block)),
+  );
   const newTask = props.form === "new" && layout.kind === "tasks";
   const newMoney =
     layout.kind === "money" && (props.form === "invoice" || props.form === "expense")
       ? props.form
       : null;
-  const work = layout.kind;
-  const narrowed = useLocation({
-    select: ({ state }) =>
-      (work === "tasks" && !!state.kinTasksNarrow) ||
-      (work === "projects" && !!state.kinProjectsParty),
-  });
   const canShape = useAtomValue(kinClient.spaceShape.permissionAtom(props.environmentId));
-  const homeKit = { ...kit, param: undefined, close: () => props.onOpen(null) };
-  const extras = home?.blocks.some((block) => block !== lead) ? (
-    <SpaceBlocks page={home} kit={{ ...homeKit, openKey: null }} skip={lead?.id ?? null} />
-  ) : !lead && !layout.work && !narrowed && !layout.money.length ? (
-    <p className="text-sm text-muted-foreground">
-      {kit.m(canShape && layout.choices.length ? HOME_COPY.empty : KIN_SPACE_COPY.nothing)}
-    </p>
+  const processRequests = useKinSpaceProcessRequests();
+  const homeKit = {
+    ...kit,
+    // A composed layout's own slots and commands never open it: `SpaceFormIntent` does, once.
+    form: composed === null ? props.form : undefined,
+    dealFilters,
+    ...(small
+      ? {
+          listTools: {
+            host: toolHost,
+            searchHost,
+            query: focus?.typed?.query ?? "",
+            single: plan.single !== undefined && !workTools,
+            work: workTools,
+            native: setNative,
+          },
+        }
+      : {}),
+    param: undefined,
+    close: () => props.onOpen(null),
+    ...(home && layout.tabs.length > 1
+      ? {
+          view: {
+            ...kit.view,
+            body: { ...body, pages: [home, ...body.pages.filter((page) => page.param)] },
+          },
+        }
+      : {}),
+  };
+  // Every home draws `extras`, so the processes stay on each section and on a blank layout.
+  // The records lead; a workflow waiting on someone's review comes first so it isn't missed.
+  const reviewFirst = props.view.processes?.some((process) => process.review) === true;
+  const processes = props.view.processes?.length ? (
+    <KinSpaceProcesses
+      processes={props.view.processes}
+      send={props.send}
+      canAct={canShape}
+      requests={processRequests}
+    />
   ) : null;
+  const plain = !layout.work && !narrowed && !layout.money.length;
+  // A page of adds alone, which the header carries, still says there is nothing to show yet.
+  const onlyAdds = plain && !processes && home !== undefined && !home.blocks.some(spaceBlockShows);
+  const blocks =
+    narrowed && composed?.narrows ? null : home?.blocks.length ? (
+      <>
+        <SpaceBlocks page={home} kit={{ ...homeKit, openKey: null }} />
+        {onlyAdds ? <SpaceNote>{kit.m(KIN_SPACE_COPY.nothing)}</SpaceNote> : null}
+      </>
+    ) : !processes && plain ? (
+      <p className="text-sm text-muted-foreground">
+        {kit.m(canShape && layout.choices.length ? HOME_COPY.empty : KIN_SPACE_COPY.nothing)}
+      </p>
+    ) : null;
+  const extras =
+    processes || blocks ? (
+      <>
+        {reviewFirst ? processes : null}
+        {blocks}
+        {reviewFirst || (small && focus?.focus) ? null : processes}
+      </>
+    ) : null;
   const opened =
     props.openKey === null
       ? undefined
       : (body.pages.find((page) => page.id === props.openPage && page.param === "key") ??
         // A deal opens here whatever the layout, so an older one or an old link never strands it.
         (kinIsDealKey(props.openKey) ? WHOLE_DEAL : undefined));
+  // A composed Space can still receive the original Task, Project and Client addresses.
+  const nativeRecord =
+    homeWork === null &&
+    opened === undefined &&
+    props.openKey !== null &&
+    (props.openPage === "task" || props.openPage === "project" || props.openPage === "client")
+      ? props.openPage
+      : null;
   // A record page's own title row carries the close, as a whole deal does; any other page gets a bar for it.
   const first = opened?.blocks.find((block) => block.hidden !== true);
   const dealFirst = first?.type === "slot" && first.slot === "deal";
-  const closesInRecord = first?.type === "record" || dealFirst;
+  const detailKit = {
+    ...kit,
+    canReadWork: useAtomValue(kinClient.workRead.permissionAtom(props.environmentId)),
+    openPage: opened?.id,
+    param: props.openKey ?? undefined,
+    close: () => props.onOpen(null),
+  };
+  const identity = kinSpacePageRecord(detailKit, opened);
+  const panelFields = recordPanelFields(detailKit, identity);
+  const closesInRecord =
+    dealFirst || (first?.type === "record" && first.list !== panelFields?.list);
   // The whole deal brings its own padding, as in Deals' pane; what follows it keeps the page's.
   const rest = dealFirst ? opened!.blocks.filter((block) => block !== first) : [];
   return (
-    <div className="flex min-h-0 flex-1 flex-col" style={SPACE_VARS} aria-busy={props.busy}>
-      <SpaceHeader
-        target={props}
-        space={props.view.space}
-        name={body.name}
-        record={kinSpaceFullRecord(props.view, props.openKey)}
-      >
-        {lead === null ? null : (
-          <ActionsBlock block={lead} kit={{ ...kit, param: undefined }} inHeader />
-        )}
-        <SpaceEntryAddButton kit={homeKit} adds={entryAdds} primary={lead === null} />
-        {layout.kind === "money" && !props.openKey ? (
-          <KinLazy fallback={null}>
-            <SpaceMoneyActions kit={homeKit} dialog={newMoney} onDialog={homeKit.close} />
-          </KinLazy>
-        ) : null}
-        {canShape ? <SpaceLayoutMenu target={props} view={props.view} send={props.send} /> : null}
-      </SpaceHeader>
-      <div className="flex min-h-0 flex-1">
-        <div
-          className={cn(
-            "min-h-0 min-w-0 flex-1 flex-col",
-            opened ? (main ? "hidden" : "hidden lg:flex") : "flex",
-            SPACE_CANVAS,
-          )}
+    <SpaceAddsProvider value={adds}>
+      <div className="flex min-h-0 flex-1 flex-col" style={SPACE_VARS} aria-busy={props.busy}>
+        <SpaceHeader
+          target={props}
+          space={props.view.space}
+          name={spaceName}
+          record={kinSpaceFullRecord(props.view, props.openKey)}
         >
-          <KinLazy
-            fallback={
-              <SpaceCanvas>
-                <SpaceSkeleton />
-              </SpaceCanvas>
-            }
-          >
-            {work === "tasks" || work === "projects" ? (
-              <WorkHome
-                connected={connected}
-                main={main}
-                hideList={!layout.work && !narrowed}
-                kit={{ ...homeKit, openKey: opened ? null : props.openKey }}
-                kind={work}
-                {...(newTask ? { dialog: "new" as const, onDialog: homeKit.close } : {})}
+          {searchList && focus && !nativeSearch && !props.openKey ? (
+            <SpaceSearchToggle focus={focus} />
+          ) : null}
+          {showTools ? (
+            <Popover>
+              <PopoverTrigger
+                render={
+                  <Button
+                    size="icon-sm"
+                    variant={narrowedBy.length ? "secondary" : "ghost"}
+                    aria-label={gt`Filter and view`}
+                    aria-pressed={narrowedBy.length > 0}
+                  />
+                }
               >
-                {extras}
-              </WorkHome>
-            ) : work === "clients" ? (
-              <ClientsHome
-                connected={connected}
-                main={main}
-                hideList={!layout.work}
-                kit={{ ...homeKit, openKey: opened ? null : props.openKey }}
-              >
-                {extras}
-              </ClientsHome>
-            ) : layout.money.length ? (
-              <SpaceMoneyHome kit={homeKit} parts={layout.money}>
-                {extras}
-              </SpaceMoneyHome>
-            ) : (
-              <SpaceCanvas>{extras}</SpaceCanvas>
-            )}
-          </KinLazy>
-        </div>
-        {opened === undefined || props.openKey === null ? null : (
-          <aside
-            aria-label={kinSpaceBlockTitle({ ...opened, type: "container" })}
+                <SlidersHorizontalIcon />
+              </PopoverTrigger>
+              <PopoverPopup align="end" width="md">
+                <div className="flex max-h-[60dvh] flex-col gap-4 overflow-y-auto">
+                  {nativeSearch && focus && plan.search ? (
+                    <SpaceSearchToggle focus={focus} />
+                  ) : null}
+                  <div className="flex flex-col gap-4" ref={setToolHost} />
+                  {focus?.focus || native.length ? (
+                    <Button size="sm" variant="ghost" onClick={clearAll}>
+                      {kit.m(KIN_SPACE_COPY.clear)}
+                    </Button>
+                  ) : null}
+                </div>
+              </PopoverPopup>
+            </Popover>
+          ) : null}
+          <div ref={setTools} className="contents" />
+          <SpaceTools value={adds} />
+          <SpaceEntryAdds kit={homeKit} body={body} home={home} adds={entryAdds} />
+          {/* Money's own Add leads its layout, so this one is outlined beside it. */}
+          <SpaceAddButton value={adds} primary={layout.kind !== "money"} />
+          {layout.kind === "money" && !props.openKey ? (
+            <KinLazy fallback={null}>
+              <SpaceMoneyActions kit={homeKit} dialog={newMoney} onDialog={homeKit.close} />
+            </KinLazy>
+          ) : null}
+          {composed?.form ? (
+            <KinLazy fallback={null}>
+              <SpaceFormIntent kit={homeKit} form={composed.form} onClose={homeKit.close} />
+            </KinLazy>
+          ) : null}
+          {canShape ? (
+            <SpaceLayoutMenu
+              target={props}
+              view={props.view}
+              send={props.send}
+              choices={layout.choices}
+            />
+          ) : null}
+        </SpaceHeader>
+        {searchList && focus?.searchOpen && !props.openKey ? (
+          <SpacePageSearch focus={focus} list={searchList} searchHost={setSearchHost} />
+        ) : null}
+        {showTools && narrowedBy.length ? (
+          <div className="flex items-center gap-2 px-4 pt-2 text-sm text-muted-foreground">
+            <span className="min-w-0 flex-1 truncate">{narrowedBy.join(" · ")}</span>
+            <Button size="sm" variant="ghost" onClick={clearAll}>
+              {kit.m(KIN_SPACE_COPY.clear)}
+            </Button>
+          </div>
+        ) : null}
+        <div className="flex min-h-0 flex-1">
+          <div
             className={cn(
-              "flex min-h-0 w-full flex-col overflow-y-auto scrollbar-gutter-both",
-              !main &&
-                "lg:w-[30rem] lg:shrink-0 lg:border-s lg:border-border lg:shadow-lg/5 dark:lg:border-foreground/10",
-              SPACE_FILL,
+              "min-h-0 min-w-0 flex-1 flex-col",
+              opened || nativeRecord ? (main ? "hidden" : "hidden lg:flex") : "flex",
+              SPACE_CANVAS,
             )}
           >
-            {closesInRecord ? null : (
-              <div className={cn("sticky top-0 z-10 flex justify-end px-2 pt-2", SPACE_FILL)}>
-                <Button
-                  size="icon-sm"
-                  variant="ghost-muted"
-                  aria-label={kit.m(KIN_SPACE_COPY.close)}
-                  onClick={() => props.onOpen(null)}
+            {home && layout.tabs.length > 1 ? (
+              <nav
+                aria-label={kit.m(HOME_COPY.sections)}
+                className={cn("mx-auto w-full px-3 pt-3 sm:px-6 lg:px-8", spaceWidth(wide))}
+              >
+                <ToggleGroup
+                  size="default"
+                  className="max-w-full flex-wrap"
+                  value={[home.id]}
+                  onValueChange={([next]) => {
+                    if (!next || next === home.id) return;
+                    if (props.openKey !== null || props.form) homeKit.close();
+                    focus?.clear();
+                    select(next);
+                  }}
                 >
-                  <XIcon />
-                </Button>
-              </div>
-            )}
-            {dealFirst ? (
-              <SpaceBlocks
-                page={{ ...opened, blocks: [first] }}
-                kit={{ ...kit, param: props.openKey, close: () => props.onOpen(null) }}
-              />
+                  {layout.tabs.map((tab) => (
+                    <Toggle key={tab.id} value={tab.id} title={tab.title} className="max-w-full">
+                      <span className="truncate">{tab.title}</span>
+                    </Toggle>
+                  ))}
+                </ToggleGroup>
+              </nav>
             ) : null}
-            {dealFirst && rest.length === 0 ? null : (
-              <div
+            <KinLazy
+              fallback={
+                <SpaceCanvas>
+                  <SpaceSkeleton />
+                </SpaceCanvas>
+              }
+            >
+              {homeWork ? (
+                <WorkHome
+                  connected={connected}
+                  main={main}
+                  hideList={!shownWork}
+                  kit={{ ...homeKit, openKey: opened ? null : props.openKey }}
+                  kind={homeWork}
+                  {...(newTask ? { dialog: "new" as const, onDialog: homeKit.close } : {})}
+                >
+                  {extras}
+                </WorkHome>
+              ) : work === "clients" ? (
+                <ClientsHome
+                  connected={connected}
+                  main={main}
+                  hideList={!layout.work}
+                  kit={{ ...homeKit, openKey: opened ? null : props.openKey }}
+                >
+                  {extras}
+                </ClientsHome>
+              ) : layout.money.length ? (
+                <SpaceMoneyHome kit={homeKit} parts={layout.money}>
+                  {extras}
+                </SpaceMoneyHome>
+              ) : (
+                <SpaceCanvas key={home?.id} wide={wide}>
+                  {extras}
+                </SpaceCanvas>
+              )}
+            </KinLazy>
+          </div>
+          {/* A record's own adds stay on its page, beside it. */}
+          <SpaceAddsProvider value={null}>
+            {nativeRecord === null ? null : (
+              <aside
                 className={cn(
-                  "flex flex-col gap-8 px-5 pb-8 sm:px-6",
-                  main && "mx-auto w-full max-w-3xl",
-                  closesInRecord && "pt-5",
+                  "flex min-h-0 min-w-0 flex-1 flex-col",
+                  !main && "lg:max-w-[30rem] lg:border-s lg:border-border",
+                  SPACE_FILL,
                 )}
               >
-                <SpaceBlocks
-                  page={dealFirst ? { ...opened, blocks: rest } : opened}
-                  kit={{ ...kit, param: props.openKey, close: () => props.onOpen(null) }}
-                />
-              </div>
+                <KinLazy fallback={<SpaceSkeleton />}>
+                  {nativeRecord === "client" ? (
+                    <ClientsHome kit={homeKit} connected={connected} main hideList />
+                  ) : (
+                    <WorkHome
+                      kit={homeKit}
+                      kind={nativeRecord === "task" ? "tasks" : "projects"}
+                      connected={connected}
+                      main
+                      hideList
+                    />
+                  )}
+                </KinLazy>
+              </aside>
             )}
-          </aside>
-        )}
+            {opened === undefined || props.openKey === null ? null : (
+              <aside
+                aria-label={identity?.title ?? kinSpaceBlockTitle({ ...opened, type: "container" })}
+                className={cn(
+                  "flex min-h-0 w-full flex-col overflow-y-auto scrollbar-gutter-both",
+                  !main &&
+                    "lg:w-[30rem] lg:shrink-0 lg:border-s lg:border-border lg:shadow-lg/5 dark:lg:border-foreground/10",
+                  SPACE_FILL,
+                )}
+              >
+                {closesInRecord ? null : (
+                  <div className={cn("sticky top-0 z-10 flex justify-end px-2 pt-2", SPACE_FILL)}>
+                    <Button
+                      size="icon-sm"
+                      variant="ghost-muted"
+                      aria-label={kit.m(KIN_SPACE_COPY.close)}
+                      onClick={() => props.onOpen(null)}
+                    >
+                      <XIcon />
+                    </Button>
+                  </div>
+                )}
+                {dealFirst ? (
+                  <SpaceBlocks page={{ ...opened, blocks: [first] }} kit={detailKit} />
+                ) : null}
+                {dealFirst && rest.length === 0 ? null : (
+                  <div
+                    className={cn(
+                      "flex flex-col gap-8 px-5 pb-8 sm:px-6",
+                      main && "mx-auto w-full max-w-3xl",
+                      closesInRecord && "pt-5",
+                    )}
+                  >
+                    <RecordPanelFields value={panelFields}>
+                      <SpaceBlocks
+                        page={dealFirst ? { ...opened, blocks: rest } : opened}
+                        kit={detailKit}
+                      />
+                    </RecordPanelFields>
+                  </div>
+                )}
+              </aside>
+            )}
+          </SpaceAddsProvider>
+        </div>
       </div>
-    </div>
+    </SpaceAddsProvider>
+  );
+}
+
+/** Search all the lists on this page. */
+function SpaceSearchToggle(props: {
+  readonly focus: NonNullable<ReturnType<typeof useSpaceFocus>>;
+}) {
+  const gt = useGT();
+  const label = gt`Search`;
+  return (
+    <CompactTip label={label} compact>
+      <Button
+        size="icon-sm"
+        variant="ghost"
+        aria-label={label}
+        aria-pressed={props.focus.searchOpen}
+        onClick={props.focus.toggleSearch}
+      >
+        <SearchIcon />
+      </Button>
+    </CompactTip>
   );
 }
 
@@ -478,13 +800,14 @@ function BackToStarter(props: { readonly send: Send; readonly then?: () => void 
 function SpaceLayoutMenu(props: {
   readonly target: KinWorkTarget;
   readonly view: KinSpaceView;
+  readonly choices: ReturnType<typeof kinSpaceHome>["choices"];
   readonly send: Send;
 }) {
   const m = useMessages();
   const { view, send } = props;
   useAgentReceipt(view, send);
   const [team, setTeam] = useState(false);
-  const choices = kinSpaceHome(view, m).choices;
+  const { choices } = props;
   const [saving, setSaving] = useState(false);
   const shape = (change: Parameters<Send["shape"]>[0]) => {
     if (saving) return;
@@ -522,9 +845,8 @@ function SpaceLayoutMenu(props: {
         <CompactTip label={label} compact>
           <MenuTrigger
             render={
-              <Button size="sm" variant="outline" aria-label={label}>
-                <LayoutPanelTopIcon />
-                <span className="max-sm:hidden">{label}</span>
+              <Button size="icon-sm" variant="ghost" aria-label={label}>
+                <EllipsisIcon />
               </Button>
             }
           />
@@ -549,7 +871,7 @@ function SpaceLayoutMenu(props: {
             disabled={saving || view.from === "starter"}
             onClick={() => shape({ restore: 0 })}
           >
-            {m(KIN_SPACE_COPY.reset)}
+            {m(view.space.startsWith("mine-") ? KIN_SPACE_COPY.clearLayout : KIN_SPACE_COPY.reset)}
           </MenuItem>
           {view.team?.edit && (
             <MenuItem onClick={() => setTeam(true)}>{m(KIN_SPACE_COPY.teamLayout)}</MenuItem>

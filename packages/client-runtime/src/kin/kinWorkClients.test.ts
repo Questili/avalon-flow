@@ -691,6 +691,24 @@ describe("kinClientPageView", () => {
         total: 6,
       },
     } as unknown as KinPartyPage;
+    const project = {
+      recordId: KinRecordId.make("rec-P-1"),
+      key: KinRecordKey.make("P-1"),
+      title: "Invented rebrand",
+    };
+    const shared = {
+      ...both,
+      projects: [{ key: project.key, name: project.title }],
+      weOwe: { ...both.weOwe, records: both.weOwe.records.map((one) => ({ ...one, project })) },
+      theyOwe: { total: 0, records: [] },
+    };
+    expect(kinClientNextList(shared, names, now).rows[0]?.detail).not.toContain(project.title);
+    expect(
+      kinClientNextList({ ...shared, projectsTotal: 2 }, names, now).rows[0]?.detail,
+    ).toContain(project.title);
+    expect(
+      kinClientNextList({ ...shared, theyOwe: both.theyOwe }, names, now).rows[0]?.detail,
+    ).toContain(project.title);
     const next = kinClientNextList(both, names, now);
     expect(next.rows.map((row) => row.key)).toEqual(["W-3", "W-2", "W-7", "W-6", "W-5"]);
     expect(next.more).toBe("All 20 open tasks");

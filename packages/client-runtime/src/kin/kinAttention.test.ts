@@ -170,6 +170,17 @@ describe("kinAttention", () => {
     });
     expect(project.open.map((row) => row.factKey)).toEqual(["task_late:W-2", "task_due_soon:W-1"]);
     expect(project.open[0]!.about).toBe("W-2");
+    const renewal = kinAttention(
+      read([
+        fact("renewal_due", "P-1", {
+          family: "money",
+          subject: { kind: "record", key: "P-1", title: "Atlas" },
+        }),
+      ]),
+      { scope: { type: "money" }, names, now },
+    ).open[0]!;
+    expect(renewal.about).toBe("Lumen");
+    expect(renewal.open).toEqual({ type: "record", key: "P-1" });
     // An issued invoice is named by its number; one without a number yet by its key.
     const numbered = kinAttention(
       read([

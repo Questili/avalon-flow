@@ -1,5 +1,7 @@
+import * as BigDecimal from "effect/BigDecimal";
 import * as DateTime from "effect/DateTime";
 import * as Effect from "effect/Effect";
+import * as Option from "effect/Option";
 import * as Rpc from "effect/rpc/Rpc";
 import * as Schema from "effect/Schema";
 import * as SchemaAST from "effect/SchemaAST";
@@ -10,6 +12,7 @@ import * as SchemaTransformation from "effect/SchemaTransformation";
 import { AuthKinChatScope, EnvironmentAuthorizationError } from "./auth.ts";
 import { KinTrimmedText, NonNegativeInt } from "./baseSchemas.ts";
 import { KinChatError, KinOrgId, KinPersonId, KinLabelText } from "./kinChat.ts";
+import { kinCurrency } from "./kinCurrency.ts";
 import { KinListId, KinMoney } from "./kinMoney.ts";
 import {
   KinNextPageCursor,
@@ -212,14 +215,97 @@ export const KinSpaceRecordBlock = Schema.Struct({
 });
 export type KinSpaceRecordBlock = typeof KinSpaceRecordBlock.Type;
 
+// These use their own governed readers, not the Space's row projection.
+export const KIN_SPACE_NATIVE_SLOTS = {
+  taskQueue: "Task queue",
+  projectList: "Project list",
+  clientDirectory: "Client directory",
+  moneyActions: "Money actions",
+  moneyLedgers: "Ledgers",
+  moneyOwed: "Amounts due",
+  moneyLook: "Money overview",
+  moneyBank: "Bank balance",
+  moneyRecent: "Recent activity",
+  moneyPartners: "Partners",
+  moneyFolds: "Monthly reports",
+  bankAlerts: "Turn on bank alerts",
+  bankStatement: "Send a statement",
+} as const;
+export type KinSpaceNativeSlot = keyof typeof KIN_SPACE_NATIVE_SLOTS;
+export const kinSpaceIsNativeSlot = (slot: string): slot is KinSpaceNativeSlot =>
+  Object.hasOwn(KIN_SPACE_NATIVE_SLOTS, slot);
+
+// These open the same controls as a person's own screen. Layouts supply neither
+// arguments nor an operation name, and opening a control never submits it.
+export const KIN_SPACE_COMMANDS = {
+  newTask: "New task",
+  newProject: "New project",
+  newClient: "New client",
+  newProspect: "New prospect",
+  newDeal: "New deal",
+  importClients: "Import clients",
+  newInvoice: "New invoice",
+  newExpense: "New expense",
+  newReceipt: "New receipt",
+  addBills: "Add bills",
+  exchangeRates: "Exchange rates",
+  exportClients: "Export clients",
+  moneyDates: "All dates",
+  moneySubscriptions: "Subscriptions",
+  moneyBills: "Scanned bills",
+  moneyMonth: "This month",
+  moneyOutlook: "Next 30 days",
+  moneyReports: "Reports",
+  moneyInvoices: "Invoices",
+  moneyQuotes: "Quotes",
+  moneyGoals: "Goals",
+} as const;
+export type KinSpaceCommand = keyof typeof KIN_SPACE_COMMANDS;
+export const kinSpaceIsCommand = (slot: string): slot is KinSpaceCommand =>
+  Object.hasOwn(KIN_SPACE_COMMANDS, slot);
+export const kinSpaceIsHomeSlot = (slot: string): slot is KinSpaceNativeSlot | KinSpaceCommand =>
+  kinSpaceIsNativeSlot(slot) || kinSpaceIsCommand(slot);
+
+/** These use only the record opened by the reader, never a layout-supplied key. */
+export const KIN_SPACE_RECORD_SLOTS = {
+  taskActions: "Task actions",
+  projectActions: "Project actions",
+  clientActions: "Client actions",
+  invoiceActions: "Invoice actions",
+  entryActions: "List entry actions",
+} as const;
+export type KinSpaceRecordSlot = keyof typeof KIN_SPACE_RECORD_SLOTS;
+export const kinSpaceIsRecordSlot = (slot: string): slot is KinSpaceRecordSlot =>
+  Object.hasOwn(KIN_SPACE_RECORD_SLOTS, slot);
+export function kinSpaceRecordSlotMatches(slot: KinSpaceRecordSlot, list: KinSpaceList) {
+  switch (slot) {
+    case "taskActions":
+      return list === "work";
+    case "projectActions":
+      return list === "projects";
+    case "clientActions":
+      return list === "clients";
+    case "invoiceActions":
+      return list === "invoices";
+    case "entryActions":
+      return isSpaceRegister(list);
+  }
+}
+
 /** Pieces the clients draw themselves, by name; a client without one says to update. */
-export const KIN_SPACE_SLOTS = [
+const DEAL_SLOTS = [
   "dealStages",
   "deal",
   "closedDeals",
   "dealFilters",
   "dealFigures",
   "dealConcerns",
+] as const;
+export const KIN_SPACE_SLOTS = [
+  ...DEAL_SLOTS,
+  ...(Object.keys(KIN_SPACE_RECORD_SLOTS) as Array<KinSpaceRecordSlot>),
+  ...(Object.keys(KIN_SPACE_NATIVE_SLOTS) as Array<KinSpaceNativeSlot>),
+  ...(Object.keys(KIN_SPACE_COMMANDS) as Array<KinSpaceCommand>),
 ] as const;
 export type KinSpaceSlotName = (typeof KIN_SPACE_SLOTS)[number];
 export const kinSpaceSlotKnown = (name: string): name is KinSpaceSlotName =>
@@ -232,6 +318,7 @@ export const KinSpaceSlot = Schema.Struct({
   ...outer,
   type: Schema.Literal("slot"),
   slot: Schema.String,
+  when: Schema.optional(Schema.Literal("bankUnread")),
 });
 export type KinSpaceSlot = typeof KinSpaceSlot.Type;
 
@@ -244,6 +331,12 @@ export interface KinSpaceContainer {
   readonly direction?: "row" | "column" | undefined;
   readonly blocks: ReadonlyArray<KinSpaceBlock>;
 }
+export const kinSpaceCommandRow = (block: KinSpaceContainer) =>
+  block.direction === "row" &&
+  block.blocks.some((child) => !child.hidden) &&
+  block.blocks.every(
+    (child) => child.hidden || (child.type === "slot" && kinSpaceIsCommand(child.slot)),
+  );
 export type KinSpaceBlock =
   | KinSpaceContainer
   | KinSpaceListBlock
@@ -419,6 +512,21 @@ export const KIN_SPACE_HOME_PARTS = [
 ] as const;
 export const KinSpaceHomePart = Schema.Literals(KIN_SPACE_HOME_PARTS);
 export type KinSpaceHomePart = typeof KinSpaceHomePart.Type;
+export const KIN_SPACE_SLOT_PART = {
+  taskQueue: "tasks",
+  projectList: "projects",
+  clientDirectory: "clients",
+  moneyActions: null,
+  moneyLedgers: "ledgers",
+  moneyOwed: "owed",
+  moneyLook: "look",
+  moneyBank: "bank",
+  bankAlerts: null,
+  bankStatement: null,
+  moneyRecent: "recent",
+  moneyPartners: "partners",
+  moneyFolds: "folds",
+} as const satisfies Record<KinSpaceNativeSlot, KinSpaceHomePart | null>;
 /** Money's parts only the owner level shows or hides on the team's layout. */
 export const KIN_SPACE_MONEY_OWNER_PARTS = [
   "bank",
@@ -430,9 +538,43 @@ const HiddenParts = Schema.Array(KinSpaceHomePart).check(
   Schema.isMaxLength(KIN_SPACE_HOME_PARTS.length),
 );
 
+export const KIN_SPACE_ICONS = [
+  "tasks",
+  "money",
+  "clients",
+  "projects",
+  "prospects",
+  "stamp",
+  "wrench",
+  "calendar",
+  "clipboard",
+  "layers",
+  "briefcase",
+  "heart",
+  "package",
+  "flag",
+] as const;
+export const KinSpaceIcon = Schema.Literals(KIN_SPACE_ICONS);
+export type KinSpaceIcon = typeof KinSpaceIcon.Type;
+export function kinSpaceIcon(id: string, icon?: KinSpaceIcon): KinSpaceIcon {
+  switch (id) {
+    case "tasks":
+    case "money":
+    case "projects":
+    case "clients":
+    case "prospects":
+      return id;
+    default:
+      return icon ?? "layers";
+  }
+}
+
 export const KinSpaceBody = Schema.Struct({
+  icon: Schema.optional(KinSpaceIcon),
   name: Label,
   version: Schema.Literal(1),
+  /** All content is explicit. Removing the final slot must not bring a built-in home back. */
+  composed: Schema.optional(Schema.Literal(true)),
   pages: Schema.Array(KinSpacePage).check(Schema.isMinLength(1)),
   /** Left out of the dock; it still opens by its address, and `dock` true brings it back. */
   dock: Schema.optional(Schema.Literal(false)),
@@ -456,6 +598,18 @@ export type KinSpaceValue = typeof KinSpaceValue.Type;
 export const KinSpaceValues = Schema.Record(Schema.String, KinSpaceValue);
 export type KinSpaceValues = typeof KinSpaceValues.Type;
 
+/** Dropping a task has its own confirmation. Keep its label for reading, not as a quick edit. */
+export function kinSpaceCanChoose(
+  list: KinSpaceList,
+  field: string,
+  value: string | null,
+  row?: KinSpaceRow,
+) {
+  if (field !== "state") return true;
+  if (list === "work") return !!value && value !== "dropped";
+  return !row?.can.states || (!!value && row.can.states.includes(value));
+}
+
 export const KinSpaceRow = Schema.Struct({
   key: KinRecordKey,
   rev: NonNegativeInt,
@@ -463,7 +617,11 @@ export const KinSpaceRow = Schema.Struct({
   /** Private: shown only to the owner level and whoever looks after it. */
   sensitive: Schema.optional(Schema.Literal(true)),
   /** What this reader may do to it, as the host's own checks would answer. */
-  can: Schema.Struct({ edit: Schema.Boolean, remove: Schema.Boolean }),
+  can: Schema.Struct({
+    edit: Schema.Boolean,
+    remove: Schema.Boolean,
+    states: Schema.optional(Schema.Array(Schema.String)),
+  }),
 });
 export type KinSpaceRow = typeof KinSpaceRow.Type;
 
@@ -546,7 +704,25 @@ export const KinSpaceOpenedRecord = Schema.Struct({
 });
 export type KinSpaceOpenedRecord = typeof KinSpaceOpenedRecord.Type;
 
+const SpaceProcess = Schema.Struct({
+  id: KinSpaceId,
+  name: Schema.String,
+  rev: NonNegativeInt,
+  status: Schema.Literals(["draft", "active", "paused"]),
+  summary: Schema.String,
+  manual: Schema.Boolean,
+  latest: Schema.optional(Schema.String),
+  figures: Schema.optional(
+    Schema.Array(Schema.Struct({ label: Schema.String, value: Schema.String })),
+  ),
+  review: Schema.optional(Schema.Struct({ run: Schema.String, question: Schema.String })),
+  /** The failed run and step a retry repeats, when the latest run failed. */
+  retry: Schema.optional(Schema.String),
+  /** Paused with runs still waiting, which the owner may stop. */
+  pending: Schema.optional(Schema.Literal(true)),
+});
 export const KinSpaceView = Schema.Struct({
+  processes: Schema.optional(Schema.Array(SpaceProcess)),
   space: KinSpaceId,
   team: Schema.optional(
     Schema.Struct({
@@ -598,6 +774,8 @@ export const KinSpaceView = Schema.Struct({
   seq: Schema.optional(NonNegativeInt),
   /** What this reader's rows depend on besides record changes (access, sections, stages, the day); a paged list's `sinceStamp`. */
   stamp: Schema.optional(Schema.String),
+  /** Stable across reads until company midnight, so a phone's clock cannot disagree with the figures. */
+  dayEndsAt: Schema.optional(NonNegativeInt),
   /** The company's time zone, whose calendar days "today" and date groups count in. */
   zone: Schema.optional(Schema.String),
 });
@@ -607,7 +785,27 @@ export type KinSpaceView = typeof KinSpaceView.Type;
  * What one reader narrowed the space to for now, never stored in the definition: the deals one
  * person or agent looks after, their prospects and those linked to their visible deals.
  */
-export const KinSpaceNarrow = Schema.Struct({ owner: Schema.optional(KinWorkPrincipal) });
+export const KinSpaceFocus = Schema.Struct({
+  list: KinSpaceList,
+  /** Only free text crosses lists. A column condition or Mine always belongs to its own list. */
+  pageSearch: Schema.optional(Schema.Literal(true)),
+  mine: Schema.optional(Schema.Boolean),
+  query: Schema.optional(Schema.String.check(Schema.isMaxLength(256))),
+  where: Schema.optional(Schema.Array(KinSpaceWhere).check(Schema.isMaxLength(16))),
+});
+export type KinSpaceFocus = typeof KinSpaceFocus.Type;
+export function kinSpaceFocusFor(
+  focus: KinSpaceFocus | undefined,
+  list: KinSpaceList,
+): KinSpaceFocus | undefined {
+  if (!focus || focus.list === list) return focus;
+  return focus.pageSearch && focus.query ? { list, query: focus.query } : undefined;
+}
+
+export const KinSpaceNarrow = Schema.Struct({
+  owner: Schema.optional(KinWorkPrincipal),
+  focus: Schema.optional(KinSpaceFocus),
+});
 export type KinSpaceNarrow = typeof KinSpaceNarrow.Type;
 
 export const KinSpaceInput = Schema.Struct({
@@ -699,6 +897,8 @@ export const KinSpaceListResult = Schema.Struct({
   spaces: Schema.Array(
     Schema.Struct({
       id: KinSpaceId,
+      icon: Schema.optional(KinSpaceIcon),
+      needsYou: Schema.optional(NonNegativeInt),
       name: Schema.String,
       rev: NonNegativeInt,
       /** Whether it is their own copy, rather than the starter one. */
@@ -785,6 +985,24 @@ export type KinSpaceOpInput = typeof KinSpaceOpInput.Type;
 
 export const KinSpaceShapeInput = Schema.Struct({
   ...KinSpaceInput.fields,
+  processAction: Schema.optional(
+    Schema.Struct({
+      id: KinSpaceId,
+      rev: NonNegativeInt,
+      action: Schema.Literals([
+        "activate",
+        "pause",
+        "run",
+        "approve",
+        "decline",
+        "retry",
+        "stop",
+        "remove",
+      ]),
+      run: Schema.optional(Schema.String),
+      requestId: KinRequestId,
+    }),
+  ),
   team: Schema.optional(Schema.Literal(true)),
   create: Schema.optional(
     Schema.Struct({ id: KinSpaceId, name: CustomLabel, list: Schema.optional(KinSpaceRegister) }),
@@ -853,6 +1071,7 @@ export type KinSpaceShapeResult = typeof KinSpaceShapeResult.Type;
  * they may read with their fields, what they may run from a block, and the slots.
  */
 export const KinSpaceCatalogue = Schema.Struct({
+  workflows: Schema.optional(Schema.String),
   spaces: KinSpaceListResult.fields.spaces,
   blocks: Schema.Array(Schema.Struct({ type: Schema.String, takes: Schema.String })),
   sources: Schema.Array(Schema.Struct({ list: KinSpaceList, fields: Schema.Array(KinSpaceField) })),
@@ -1050,6 +1269,128 @@ export function kinSpaceBlocks(body: KinSpaceBody): ReadonlyArray<KinSpaceBlock>
   return out;
 }
 
+export function kinSpaceVisibleBlocks(
+  blocks: ReadonlyArray<KinSpaceBlock>,
+): ReadonlyArray<KinSpaceBlock> {
+  const out: Array<KinSpaceBlock> = [];
+  const stack: Array<KinSpaceBlock> = [];
+  for (let i = blocks.length - 1; i >= 0; i -= 1) stack.push(blocks[i]!);
+  while (stack.length > 0) {
+    const block = stack.pop()!;
+    if (block.hidden === true) continue;
+    out.push(block);
+    if (block.type === "container") {
+      for (let i = block.blocks.length - 1; i >= 0; i -= 1) stack.push(block.blocks[i]!);
+    }
+  }
+  return out;
+}
+
+export function kinSpaceBankSetup(blocks: readonly KinSpaceBlock[]) {
+  let alerts = false;
+  let statement = false;
+  for (const block of kinSpaceVisibleBlocks(blocks)) {
+    if (block.type !== "slot" || block.when !== "bankUnread") continue;
+    if (block.slot === "bankAlerts") alerts = true;
+    if (block.slot === "bankStatement") statement = true;
+  }
+  return { alerts, statement };
+}
+
+type KinSpaceHomeSlotSpec = {
+  readonly slot: KinSpaceNativeSlot;
+  readonly part: KinSpaceHomePart | null;
+  readonly when?: "bankUnread";
+};
+
+/** Each built-in home's native slots in screen order, with the home part that hides each. */
+export const KIN_SPACE_HOME_SLOTS = {
+  tasks: [{ slot: "taskQueue", part: "tasks" }],
+  projects: [{ slot: "projectList", part: "projects" }],
+  clients: [{ slot: "clientDirectory", part: "clients" }],
+  money: [
+    { slot: "moneyActions", part: null },
+    { slot: "moneyLedgers", part: "ledgers" },
+    { slot: "moneyOwed", part: "owed" },
+    { slot: "moneyLook", part: "look" },
+    { slot: "moneyBank", part: "bank" },
+    { slot: "bankAlerts", part: "bank", when: "bankUnread" },
+    { slot: "bankStatement", part: "bank", when: "bankUnread" },
+    { slot: "moneyRecent", part: "recent" },
+    { slot: "moneyPartners", part: "partners" },
+    { slot: "moneyFolds", part: "folds" },
+  ],
+} as const satisfies Record<KinSpaceHomeKind, ReadonlyArray<KinSpaceHomeSlotSpec>>;
+
+const OWNER_SLOTS: ReadonlySet<string> = new Set([
+  "newClient",
+  "importClients",
+  "newInvoice",
+  "newExpense",
+  "newReceipt",
+  "addBills",
+  "exchangeRates",
+  "exportClients",
+  "moneyDates",
+  "moneySubscriptions",
+  "moneyBills",
+  "moneyMonth",
+  "moneyOutlook",
+  "moneyReports",
+  "moneyInvoices",
+  "moneyQuotes",
+  "moneyGoals",
+  ...KIN_SPACE_HOME_SLOTS.money.flatMap(({ slot, part }) =>
+    KIN_SPACE_MONEY_OWNER_PARTS.some((owner) => owner === part) ? [slot] : [],
+  ),
+]);
+/** Controls that only the owner level sees or moves. */
+export const kinSpaceOwnerSlot = (slot: string): boolean => OWNER_SLOTS.has(slot);
+
+// Expand legacy homes only at the authoring boundary. Merely reading one never rewrites a revision.
+export function kinSpaceComposeHome(space: string, body: KinSpaceBody): KinSpaceBody {
+  if (body.composed) return body;
+  const { kind, hidden } = kinSpaceHomeDefaults(space, body);
+  const home = body.pages.find((page) => page.param === undefined);
+  if (!kind || !home) return body;
+  const ids = new Set([...body.pages, ...kinSpaceBlocks(body)].map((item) => item.id));
+  const specs: ReadonlyArray<KinSpaceHomeSlotSpec> = KIN_SPACE_HOME_SLOTS[kind];
+  const native = specs.map(({ slot, part, when }): KinSpaceSlot => {
+    const base = slot.replace(/[A-Z]/g, (letter) => "-" + letter.toLowerCase());
+    let id = base;
+    for (let i = 2; ids.has(id); i++) id = base + "-" + i;
+    ids.add(id);
+    return {
+      id,
+      type: "slot",
+      slot,
+      ...(when ? { when } : {}),
+      ...(kind === "money" ? {} : { title: KIN_SPACE_NATIVE_SLOTS[slot] }),
+      ...(part && hidden.has(part) ? { hidden: true } : {}),
+    };
+  });
+  const { hiddenParts: _, ...rest } = body;
+  return {
+    ...rest,
+    composed: true,
+    pages: body.pages.map((page) =>
+      page !== home
+        ? page
+        : {
+            ...page,
+            blocks: [
+              ...page.blocks.map((block) =>
+                block.id === "entries" && hidden.has("entries")
+                  ? { ...block, hidden: true }
+                  : block,
+              ),
+              ...native,
+            ],
+          },
+    ),
+  };
+}
+
 /** The list a block reads, or null for one that reads none. */
 export const kinSpaceListOf = (block: KinSpaceBlock): KinSpaceList | null =>
   "source" in block
@@ -1065,8 +1406,8 @@ export const kinSpaceListsRead = (body: KinSpaceBody): ReadonlyArray<KinSpaceLis
   ...new Set(
     kinSpaceBlocks(body).flatMap((block) => {
       if (block.type === "actions") return block.items.map((item) => item.list);
-      // Every slot is a piece of Deals, so a space of slots alone still reads deals.
-      if (block.type === "slot") return ["deals" as const];
+      if (block.type === "slot")
+        return DEAL_SLOTS.some((slot) => slot === block.slot) ? ["deals" as const] : [];
       const list = kinSpaceListOf(block);
       return list === null ? [] : [list];
     }),
@@ -1133,7 +1474,7 @@ const BLOCK_NEEDS: Record<KinSpaceBlockType, string> = {
   chart: `chart is bar or line; axis is a choice, person or date field; agg as a figure's`,
   actions: `items: [{id, label, op: ${KIN_SPACE_ACTIONS.join(" | ")}, list, ask: fields asked for, set?: values it always sets}]`,
   record: `the page's own record (a page with param "key"): fields to show, changeable where the list lets the person`,
-  slot: `slot is ${KIN_SPACE_SLOTS.join(", ")}: a piece the app draws itself; deal is the page's whole deal (a page with param "key"); closedDeals is the deals won and lost, a page at a time; dealFilters is "Looked after by", which narrows every deals part on the page; dealFigures is Deals' figures (won this month, this week, by person, the month); dealConcerns is What we hear, the concerns raised on deals`,
+  slot: 'Use a slot id from slots, e.g. {type:"slot",id:"queue",slot:"taskQueue"}. Place it once per page. For bankAlerts and bankStatement, when:"bankUnread" shows the action only before a balance is read. Placing an action never runs it.',
 };
 
 /**
@@ -1166,6 +1507,40 @@ export function kinSpaceMisfits(
   const pages = body.pages.map((page) => page.id);
   if (new Set(pages).size !== pages.length)
     out.push({ code: "duplicate_id", message: "Two pages share an id." });
+  for (const page of body.pages) {
+    const slots = new Set<string>();
+    const blocks = kinSpaceBlocks({ ...body, pages: [page] });
+    for (const block of blocks) {
+      if (block.type !== "slot") continue;
+      const slot = block.slot;
+      if (kinSpaceIsRecordSlot(slot)) {
+        if (
+          page.param !== "key" ||
+          !blocks.some(
+            (item) => item.type === "record" && kinSpaceRecordSlotMatches(slot, item.list),
+          )
+        )
+          out.push({
+            code: "bad_value",
+            part: block.id,
+            message: `Place ${KIN_SPACE_RECORD_SLOTS[slot]} beside its record on a page with param "key".`,
+          });
+      } else if (!kinSpaceIsHomeSlot(slot)) continue;
+      if (block.when && block.slot !== "bankAlerts" && block.slot !== "bankStatement")
+        out.push({
+          code: "bad_value",
+          part: block.id,
+          message: "bankUnread applies to bank setup actions only.",
+        });
+      if (slots.has(block.slot))
+        out.push({
+          code: "bad_value",
+          part: block.id,
+          message: `Use ${block.slot} only once per page.`,
+        });
+      slots.add(block.slot);
+    }
+  }
   const readable = [...new Set([...KIN_SPACE_LISTS, ...kinSpaceListsRead(body)])].filter(
     (list) => fieldsOf(list) !== undefined,
   );
@@ -1392,6 +1767,17 @@ export const kinSpaceValueKey = (value: KinSpaceValue | undefined): string | nul
   if (typeof value === "number") return String(value);
   return "key" in value ? value.key : String(value.minor);
 };
+
+const isMoney = Schema.is(KinMoney);
+
+const compareMoney = (raw: KinSpaceValue | undefined, boundText: string): number | null => {
+  if (!isMoney(raw) || !boundText.trim()) return null;
+  const bound = BigDecimal.fromString(boundText.trim());
+  if (Option.isNone(bound)) return null;
+  const at = BigDecimal.make(BigInt(raw.minor), kinCurrency(raw.currency).decimals);
+  return BigDecimal.Order(at, bound.value);
+};
+
 const amountOf = (value: KinSpaceValue | undefined): number | null =>
   typeof value === "number"
     ? value
@@ -1408,15 +1794,31 @@ export interface KinSpaceContext {
   readonly zone?: string | undefined;
 }
 
+/** Missing input is not a blank value. An unresolved reference makes the whole clause false. */
+export function kinSpaceFilterValue(
+  { op, value }: KinSpaceWhere,
+  context: Pick<KinSpaceContext, "me" | "param">,
+): KinSpaceWhere["value"] | null {
+  if (op === "empty" || op === "set" || value === undefined) return undefined;
+  const resolve = (text: string) => {
+    if (text === "me") return context.me;
+    if (text === "$param.key") return context.param?.trim() ? context.param : null;
+    return text;
+  };
+  if (typeof value === "string") return resolve(value);
+  const values = value.map(resolve);
+  return values.every((item) => item !== null) ? values : null;
+}
+
 const matches = (
   where: KinSpaceWhere,
   raw: KinSpaceValue | undefined,
   context: KinSpaceContext,
   field: KinSpaceField | undefined,
 ): boolean => {
-  const wanted = (text: string) =>
-    text === "me" ? context.me : text === "$param.key" ? (context.param ?? "") : text;
-  const one = typeof where.value === "string" ? wanted(where.value) : null;
+  const wanted = kinSpaceFilterValue(where, context);
+  if (wanted === null) return false;
+  const one = typeof wanted === "string" ? wanted : null;
   const value = kinSpaceValueKey(raw);
   const empty = value === null;
   switch (where.op) {
@@ -1429,18 +1831,25 @@ const matches = (
     case "not":
       return one === null || value !== one;
     case "in":
-      return Array.isArray(where.value) && where.value.map(wanted).includes(value ?? "");
+      return Array.isArray(wanted) && wanted.includes(value ?? "");
     case "has":
       return one !== null && !empty && value.toLowerCase().includes(one.toLowerCase());
     case "before":
     case "after": {
       if (empty || one === null) return false;
-      if (field?.kind === "number" || field?.kind === "money") {
-        const at = amountOf(raw);
-        const bound = Number(one) * (field.kind === "money" ? 100 : 1);
-        if (at === null || !Number.isFinite(bound)) return false;
-        return where.op === "before" ? at < bound : at > bound;
+      if (field?.kind === "money") {
+        const order = compareMoney(raw, one);
+        if (order === null) return false;
+        return where.op === "before" ? order < 0 : order > 0;
       }
+      if (field?.kind === "number") {
+        if (typeof raw !== "number" || !Number.isFinite(raw)) return false;
+        const trimmed = one.trim();
+        const bound = trimmed === "" ? Number.NaN : Number(trimmed);
+        if (!Number.isFinite(bound)) return false;
+        return where.op === "before" ? raw < bound : raw > bound;
+      }
+      if (field?.kind !== "date") return false;
       const at = dayOf(value, context);
       const bound = dayOf(one, context);
       if (at === null || bound === null) return false;

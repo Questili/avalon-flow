@@ -1,5 +1,9 @@
 import { kinSpaceAmount, kinSpaceValueText } from "@t3tools/client-runtime/kin/kinSpace";
 import {
+  SpaceFocusContext,
+  useKinSpaceFocus,
+} from "@t3tools/client-runtime/kin/react/kinSpaceFocus";
+import {
   KinSpaceRowsInput,
   type KinSpaceContainer,
   type KinSpaceField,
@@ -1223,5 +1227,629 @@ describe("ListBlock paging over 600+ clients", () => {
     const board = screen.container.querySelector('[data-kin-block="pipeline"]')!;
     expect(board.textContent).not.toMatch(/Invented New Deal 60(?! \(live\))/);
     await expect.element(screen.getByText("Invented New Deal 100", { exact: true })).toBeVisible();
+  });
+});
+
+const TASK_FIELDS: ReadonlyArray<KinSpaceField> = [
+  { name: "title", label: "Task", kind: "text", writes: true },
+  {
+    name: "state",
+    label: "Status",
+    kind: "choice",
+    writes: true,
+    options: [
+      { id: "open", name: "Not started" },
+      { id: "doing", name: "In progress" },
+      { id: "waiting", name: "Waiting" },
+      { id: "done", name: "Done" },
+    ],
+  },
+  { name: "owner", label: "Owner", kind: "person", writes: false },
+  { name: "due", label: "Due", kind: "date", writes: false },
+];
+const task = (key: string, title: string, owner: string, rev = 1): KinSpaceRow => ({
+  key,
+  rev,
+  values: { title, state: "open", owner, due: null },
+  can: { edit: true, remove: false },
+});
+const TASKS: KinSpaceListBlock = {
+  type: "list",
+  id: "tasks",
+  title: "Tasks",
+  layout: "rows",
+  source: { list: "work" },
+  columns: ["title", "state", "owner"],
+};
+
+/** Tasks in a space, under the screen's focus, with every host call kept. */
+function FocusedTasks(props: {
+  readonly rows: ReadonlyArray<KinSpaceRow>;
+  readonly more: number;
+  readonly summaries?: KinSpaceView["summaries"];
+  readonly host: {
+    readonly rows: Array<KinSpaceRowsInput>;
+    readonly changes: Array<unknown>;
+    readonly answer: ReadonlyArray<KinSpaceRow>;
+  };
+}) {
+  const m = useMessages();
+  const focus = useKinSpaceFocus();
+  const view: KinSpaceView = {
+    space: "work",
+    body: { name: "Work", version: 1, pages: [{ id: "home", blocks: [TASKS] }] },
+    from: "starter",
+    rev: 0,
+    history: [],
+    can: { add: [] },
+    me: "person:me",
+    people: [
+      { id: "person:me", name: "Rhea Kapoor" },
+      { id: "person:zoya", name: "Zoya Sheikh" },
+    ],
+    seq: 1,
+    ...(props.summaries === undefined ? {} : { summaries: props.summaries }),
+    lists: [
+      {
+        list: "work",
+        fields: TASK_FIELDS,
+        rows: props.rows,
+        more: props.more,
+        total: props.rows.length + props.more,
+        nextCursor: props.more > 0 ? `o:${props.rows.length}` : null,
+      },
+    ],
+  };
+  const send = {
+    rows: async (input: KinSpaceRowsInput) => {
+      props.host.rows.push(input);
+      return {
+        ok: true as const,
+        value: {
+          rows: props.host.answer,
+          total: props.host.answer.length,
+          nextCursor: null,
+          seq: 1,
+          asOf: "2026-12-14T00:00:00.000Z",
+        },
+      };
+    },
+    change: async (change: unknown) => {
+      props.host.changes.push(change);
+      return { ok: true as const, value: { key: "T-1", rev: 2 } };
+    },
+  } as unknown as Kit["send"];
+  const kit: Kit = {
+    target: TEST_TARGET,
+    view,
+    m,
+    now: Date.parse("2026-12-14T09:00:00.000Z"),
+    param: undefined,
+    settling: false,
+    text: (field, value) =>
+      kinSpaceValueText(view, field, value, { day: (iso) => iso, locale: "en-US" }),
+    amount: (amount, currency) => kinSpaceAmount(amount, currency, "en-US"),
+    reshape: () => undefined,
+    edit: async () => true,
+    send,
+    openKey: null,
+    open: () => undefined,
+    owner: null,
+    narrowTo: () => undefined,
+  };
+  return (
+    <SpaceFocusContext.Provider value={focus}>
+      <ListBlock block={TASKS} kit={kit} />
+    </SpaceFocusContext.Provider>
+  );
+}
+
+describe("ListBlock tasks", () => {
+  it("ticks a task done through the host's edit, at the row's rev, under whose move it is", async () => {
+    const host = { rows: [], changes: [] as Array<unknown>, answer: [] };
+    await using screen = await render(
+      <FocusedTasks
+        rows={[
+          task("T-1", "Write the brief", "person:me", 4),
+          task("T-2", "Book the venue", "person:zoya"),
+        ]}
+        more={0}
+        host={host}
+      />,
+    );
+    await expect.element(screen.getByText("Waiting on you")).toBeVisible();
+    await expect.element(screen.getByText("Rest of the team")).toBeVisible();
+    await screen.getByRole("button", { name: "Mark done: Write the brief" }).click();
+    await expect
+      .poll(() => host.changes)
+      .toEqual([{ _tag: "edit", list: "work", key: "T-1", rev: 4, values: { state: "done" } }]);
+  });
+
+  it("opens a task from a list that names no record page on the task's own page, over the Space", async () => {
+    const host = { rows: [], changes: [] as Array<unknown>, answer: [] };
+    await using screen = await render(
+      <FocusedTasks rows={[task("W-7", "Pilot launch", "person:me")]} more={0} host={host} />,
+    );
+    await screen.getByRole("button", { name: /^Pilot launch/ }).click();
+    await expect
+      .poll(() => {
+        const at = screen.router!.state.location;
+        return { path: at.pathname, search: at.search, pushed: at.state.kinRecordPushed };
+      })
+      .toEqual({ path: "/kin/env/org/tasks", search: { task: "W-7" }, pushed: true });
+  });
+
+  it("reads a list narrowed to Mine again from the host, never filtering the rows it holds", async () => {
+    const page = Array.from({ length: 50 }, (_, i) =>
+      task(`T-${i + 1}`, `Invented task ${i + 1}`, i % 2 === 0 ? "person:me" : "person:zoya"),
+    );
+    const mine = task("T-99", "Only mine, from the host", "person:me");
+    const host = { rows: [] as Array<KinSpaceRowsInput>, changes: [], answer: [mine] };
+    await using screen = await render(<FocusedTasks rows={page} more={60} host={host} />);
+    await expect.element(screen.getByText("Invented task 2", { exact: true })).toBeVisible();
+    await screen.getByRole("button", { name: "Mine", exact: true }).click();
+    // Read from the top under the new focus, not a next page of the rows held before it.
+    await expect.poll(() => host.rows.some((one) => one.cursor === undefined)).toBe(true);
+    await expect.element(screen.getByText("Only mine, from the host")).toBeVisible();
+    await expect
+      .element(screen.getByText("Invented task 1", { exact: true }))
+      .not.toBeInTheDocument();
+  });
+
+  it("shows Nothing here with zero prior view rows when a narrowed paged list returns zero rows", async () => {
+    const page = Array.from({ length: 50 }, (_, i) =>
+      task(`T-${i + 1}`, `Invented task ${i + 1}`, "person:zoya"),
+    );
+    const host = { rows: [] as Array<KinSpaceRowsInput>, changes: [], answer: [] };
+    await using screen = await render(
+      <FocusedTasks rows={page} more={60} summaries={[{ id: "tasks", count: 110 }]} host={host} />,
+    );
+    await expect.element(screen.getByText("Invented task 1", { exact: true })).toBeVisible();
+    await screen.getByRole("button", { name: "Mine", exact: true }).click();
+    await expect.poll(() => host.rows.some((one) => one.cursor === undefined)).toBe(true);
+    await expect.element(screen.getByText("Nothing here")).toBeVisible();
+    await expect
+      .element(screen.getByText("Invented task 1", { exact: true }))
+      .not.toBeInTheDocument();
+    expect(screen.container.querySelector('[data-kin-block="tasks"] h2 + span')?.textContent).toBe(
+      "0",
+    );
+  });
+});
+
+const RELEASE_FIELDS: ReadonlyArray<KinSpaceField> = [
+  { name: "title", label: "Release", kind: "text", writes: true },
+  {
+    name: "state",
+    label: "Stage",
+    kind: "choice",
+    writes: true,
+    options: [
+      { id: "open", name: "Planned" },
+      { id: "doing", name: "Building" },
+      { id: "waiting", name: "Sign-off" },
+      { id: "done", name: "Shipped" },
+      { id: "dropped", name: "Pulled" },
+    ],
+  },
+  { name: "owner", label: "Owner", kind: "person", writes: false },
+  { name: "due", label: "Ship date", kind: "date", writes: false },
+  { name: "bugs", label: "Open bugs", kind: "number", writes: true },
+];
+const release = (key: string, title: string, state: string, due: string | null): KinSpaceRow => ({
+  key,
+  rev: 1,
+  values: { title, state, owner: "person:dev", due, bugs: 1 },
+  can: { edit: true, remove: false },
+});
+const RELEASES: KinSpaceListBlock = {
+  type: "list",
+  id: "releases",
+  title: "Releases",
+  layout: "rows",
+  groupBy: "state",
+  views: ["rows", "board", "calendar"],
+  source: { list: "list:releases", sort: { field: "due", dir: "asc" } },
+  columns: ["title", "state", "owner", "due", "bugs"],
+};
+
+/** A team's Releases list, its company in Kolkata, with every write to the host or layout kept. */
+function ReleasesSpace(props: {
+  readonly writes: Array<unknown>;
+  readonly block?: KinSpaceListBlock;
+}) {
+  const m = useMessages();
+  const focus = useKinSpaceFocus();
+  const block = props.block ?? RELEASES;
+  const rows = [
+    release("R-6", "Booking app 0.9 internal build", "done", "2026-12-05"),
+    release("R-3", "Recall dashboard v2", "doing", "2026-12-12"),
+    release("R-9", "Hotfix for the morning", "open", "2026-12-14"),
+    // 20:00 UTC is already the 15th in Kolkata.
+    release("R-8", "Late-night patch", "open", "2026-12-14T20:00:00.000Z"),
+    release("R-1", "Booking app 1.0 beta", "waiting", "2026-12-15"),
+    release("R-2", "SMS appointment reminders", "doing", "2026-12-18"),
+    release("R-7", "Front-desk appointment export", "open", null),
+  ];
+  const view: KinSpaceView = {
+    space: "releases",
+    body: { name: "Releases", version: 1, pages: [{ id: "home", blocks: [block] }] },
+    from: "starter",
+    rev: 3,
+    history: [],
+    can: { add: [] },
+    me: "rhea",
+    zone: "Asia/Kolkata",
+    people: [{ id: "person:dev", name: "Dev Mehta" }],
+    seq: 1,
+    lists: [{ list: "list:releases", fields: RELEASE_FIELDS, rows, more: 0, total: rows.length }],
+  };
+  const write =
+    (what: string) =>
+    async (...args: Array<unknown>) => {
+      props.writes.push([what, ...args]);
+      return { ok: false as const, problem: "not in this test" };
+    };
+  const send = {
+    rows: write("rows"),
+    change: write("change"),
+    shape: write("shape"),
+  } as unknown as Kit["send"];
+  const kit: Kit = {
+    target: TEST_TARGET,
+    view,
+    m,
+    now: Date.parse("2026-12-14T09:00:00.000Z"),
+    param: undefined,
+    settling: false,
+    text: (field, value) =>
+      kinSpaceValueText(view, field, value, { day: (iso) => iso, locale: "en-US" }),
+    amount: (amount, currency) => kinSpaceAmount(amount, currency, "en-US"),
+    reshape: (op) => props.writes.push(["reshape", op]),
+    edit: async (...args) => {
+      props.writes.push(["edit", ...args]);
+      return true;
+    },
+    send,
+    openKey: null,
+    open: () => undefined,
+    owner: null,
+    narrowTo: () => undefined,
+  };
+  return (
+    <SpaceFocusContext.Provider value={focus}>
+      <ListBlock block={block} kit={kit} />
+    </SpaceFocusContext.Provider>
+  );
+}
+
+const bands = (section: Element) =>
+  [...section.querySelectorAll("h3")].map((band) => band.textContent ?? "");
+const bandHolding = (section: Element, title: string) =>
+  [...section.querySelectorAll("h3")].find((band) =>
+    band.parentElement?.textContent?.includes(title),
+  )?.textContent;
+
+describe("ListBlock views", () => {
+  it("lets a reader look at a team list as rows, a calendar and a board, writing nothing", async () => {
+    const writes: Array<unknown> = [];
+    await using screen = await render(<ReleasesSpace writes={writes} />);
+    const section = screen.container.querySelector('[data-kin-block="releases"]')!;
+    await expect.element(screen.getByText("Recall dashboard v2")).toBeVisible();
+    expect(section.getAttribute("data-kin-layout")).toBe("rows");
+
+    await screen.getByRole("button", { name: "View: Releases, List", exact: true }).click();
+    await screen.getByRole("menuitemradio", { name: "Calendar", exact: true }).click();
+    await expect.poll(() => section.getAttribute("data-kin-layout")).toBe("calendar");
+    // Late first (the open one whose day has passed), then days in order, then no date.
+    const agenda = bands(section);
+    expect(agenda[0]).toMatch(/^Late/);
+    expect(agenda.at(-1)).toMatch(/^No date/);
+    expect(agenda.findIndex((one) => one.startsWith("Today"))).toBeLessThan(
+      agenda.findIndex((one) => one.startsWith("Tomorrow")),
+    );
+    expect(bandHolding(section, "Recall dashboard v2")).toMatch(/^Late/);
+    // Shipped in the past stays on its day, between Late and Today.
+    const shipped = agenda.indexOf(bandHolding(section, "Booking app 0.9 internal build")!);
+    expect(shipped).toBeGreaterThan(0);
+    expect(shipped).toBeLessThan(agenda.findIndex((one) => one.startsWith("Today")));
+    expect(bandHolding(section, "Hotfix for the morning")).toMatch(/^Today/);
+    // Days are the company's: 20:00 UTC on the 14th is the 15th in Kolkata.
+    expect(bandHolding(section, "Late-night patch")).toMatch(/^Tomorrow/);
+    expect(bandHolding(section, "Booking app 1.0 beta")).toMatch(/^Tomorrow/);
+    expect(bandHolding(section, "Front-desk appointment export")).toMatch(/^No date/);
+
+    await screen.getByRole("button", { name: "View: Releases, Calendar", exact: true }).click();
+    await screen.getByRole("menuitemradio", { name: "Board", exact: true }).click();
+    await expect.poll(() => section.getAttribute("data-kin-layout")).toBe("board");
+    for (const lane of ["Planned", "Building", "Sign-off", "Shipped"])
+      await expect.element(screen.getByText(lane, { exact: true }).first()).toBeVisible();
+
+    await screen.getByRole("button", { name: "View: Releases, Board", exact: true }).click();
+    await screen.getByRole("menuitemradio", { name: "List", exact: true }).click();
+    await expect.poll(() => section.getAttribute("data-kin-layout")).toBe("rows");
+    expect(writes).toEqual([]);
+  });
+
+  it("still saves a layout through Show as, and the view follows it", async () => {
+    const writes: Array<unknown> = [];
+    await using screen = await render(<ReleasesSpace writes={writes} />);
+    await screen.getByRole("button", { name: "Show as: Releases, List" }).click();
+    await screen.getByRole("menuitemradio", { name: "Calendar" }).click();
+    await expect
+      .poll(() => writes)
+      .toEqual([
+        [
+          "reshape",
+          {
+            op: "set",
+            part: "releases",
+            props: { type: "list", layout: "calendar", dateField: "due", groupBy: "state" },
+          },
+        ],
+      ]);
+  });
+
+  it("resyncs to a live saved layout change and does not resurrect an older pick on revert", async () => {
+    const writes: Array<unknown> = [];
+    const calendarSaved: KinSpaceListBlock = {
+      ...RELEASES,
+      layout: "calendar",
+      dateField: "due",
+    };
+    await using screen = await render(<ReleasesSpace writes={writes} block={RELEASES} />);
+    const section = screen.container.querySelector('[data-kin-block="releases"]')!;
+    await screen.getByRole("button", { name: "View: Releases, List", exact: true }).click();
+    await screen.getByRole("menuitemradio", { name: "Board", exact: true }).click();
+    await expect.poll(() => section.getAttribute("data-kin-layout")).toBe("board");
+
+    await screen.rerender(<ReleasesSpace writes={writes} block={calendarSaved} />);
+    await expect.poll(() => section.getAttribute("data-kin-layout")).toBe("calendar");
+
+    await screen.rerender(<ReleasesSpace writes={writes} block={RELEASES} />);
+    await expect.poll(() => section.getAttribute("data-kin-layout")).toBe("rows");
+  });
+});
+
+const WORK_SUMMARY_FIGURE: KinSpaceFigure = {
+  type: "figure",
+  id: "priority",
+  title: "Waiting on you",
+  agg: { op: "count" },
+  source: { list: "work", where: [{ field: "owner", op: "is", value: "me" }] },
+};
+
+const datedTask = (
+  key: string,
+  title: string,
+  owner: string,
+  state: "open" | "doing" | "waiting" | "done",
+  due: string | null,
+): KinSpaceRow => ({
+  key,
+  rev: 1,
+  values: { title, state, owner, due },
+  can: { edit: true, remove: false },
+});
+
+function CompactWorkSpace(props: {
+  readonly rows: ReadonlyArray<KinSpaceRow>;
+  readonly block?: KinSpaceListBlock;
+  readonly fields?: ReadonlyArray<KinSpaceField>;
+  readonly figures?: ReadonlyArray<KinSpaceFigure>;
+  readonly compact?: boolean;
+  readonly more?: number;
+  readonly nextPage?: ReadonlyArray<KinSpaceRow>;
+}) {
+  const m = useMessages();
+  const focus = useKinSpaceFocus();
+  const block = props.block ?? { ...TASKS, columns: ["title", "state", "owner", "due"] };
+  const fields = props.fields ?? TASK_FIELDS;
+  const figures = props.figures ?? [];
+  const more = props.more ?? 0;
+  const total = props.rows.length + more;
+  const view: KinSpaceView = {
+    space: "work",
+    body: {
+      name: "Work",
+      version: 1,
+      pages: [{ id: "home", blocks: [...figures, block] }],
+    },
+    from: "starter",
+    rev: 0,
+    seq: 1,
+    history: [],
+    can: { add: [] },
+    me: "person:me",
+    people: [
+      { id: "person:me", name: "Rhea Kapoor" },
+      { id: "person:zoya", name: "Zoya Sheikh" },
+    ],
+    lists: [
+      {
+        list: block.source.list,
+        fields,
+        rows: props.rows,
+        more,
+        total,
+        nextCursor: more > 0 ? `o:${props.rows.length}` : null,
+      },
+    ],
+    summaries: [{ id: block.id, count: total }],
+  };
+  const send = {
+    rows: async (input: KinSpaceRowsInput) => ({
+      ok: true as const,
+      value: {
+        rows: input.cursor === undefined ? props.rows : (props.nextPage ?? []),
+        total,
+        nextCursor: null,
+        seq: 1,
+        asOf: "2026-12-14T00:00:00.000Z",
+      },
+    }),
+    change: async () => ({ ok: true as const, value: { key: "T-1", rev: 2 } }),
+  } as unknown as Kit["send"];
+  const kit: Kit = {
+    target: TEST_TARGET,
+    view,
+    m,
+    now: Date.parse("2026-12-14T09:00:00.000Z"),
+    param: undefined,
+    settling: false,
+    text: (field, value) =>
+      kinSpaceValueText(view, field, value, { day: (iso) => iso, locale: "en-US" }),
+    amount: (amount, currency) => kinSpaceAmount(amount, currency, "en-US"),
+    reshape: () => undefined,
+    edit: async () => true,
+    send,
+    openKey: null,
+    open: () => undefined,
+    owner: null,
+    narrowTo: () => undefined,
+    ...(props.compact === false
+      ? {}
+      : {
+          listTools: {
+            host: null,
+            searchHost: null,
+            query: "",
+            single: true,
+            work: undefined,
+            native: () => undefined,
+          },
+        }),
+  };
+  return (
+    <SpaceFocusContext.Provider value={focus}>
+      <ListBlock block={block} kit={kit} />
+    </SpaceFocusContext.Provider>
+  );
+}
+
+const rowKeys = (section: Element) =>
+  [...section.querySelectorAll("[data-kin-row]")].map((row) => row.getAttribute("data-kin-row"));
+
+describe("ListBlock compact summary-led parity", () => {
+  it("drops competing count bands and puts overdue ahead of undated on summary-led compact web", async () => {
+    const rows = [
+      datedTask("T-undated", "Undated backlog", "person:me", "open", null),
+      datedTask("T-later", "Far future task", "person:me", "open", "2027-01-10"),
+      datedTask("T-zoya-open", "Zoya backlog", "person:zoya", "open", null),
+      datedTask("T-zoya-late", "Zoya overdue", "person:zoya", "open", "2026-12-13"),
+      datedTask("T-soon", "Due soon", "person:me", "open", "2026-12-16"),
+      datedTask("T-late", "Overdue brief", "person:me", "open", "2026-12-12"),
+    ];
+    await using screen = await render(
+      <CompactWorkSpace rows={rows} figures={[WORK_SUMMARY_FIGURE]} />,
+    );
+    const section = screen.container.querySelector('[data-kin-block="tasks"]')!;
+    await expect.element(screen.getByText("Overdue brief")).toBeVisible();
+    expect(bands(section)).toEqual([]);
+    expect(section.querySelectorAll("ul").length).toBe(1);
+    expect(rowKeys(section)).toEqual([
+      "T-late",
+      "T-soon",
+      "T-zoya-late",
+      "T-later",
+      "T-undated",
+      "T-zoya-open",
+    ]);
+    await expect.element(screen.getByText("2 days late")).toBeVisible();
+  });
+
+  it("keeps compact move bands when no summary figure leads and preserves desktop-wide bands when wide", async () => {
+    const rows = [
+      datedTask("T-undated", "Undated backlog", "person:me", "open", null),
+      datedTask("T-zoya-doing", "Zoya active", "person:zoya", "doing", null),
+      datedTask("T-late", "Overdue brief", "person:me", "open", "2026-12-12"),
+    ];
+    await using compact = await render(<CompactWorkSpace rows={rows} figures={[]} />);
+    const compactSection = compact.container.querySelector('[data-kin-block="tasks"]')!;
+    await expect.element(compact.getByText("Overdue brief")).toBeVisible();
+    expect(bands(compactSection)).toEqual(["Waiting on you1", "Waiting on others1", "Coming up1"]);
+    expect(rowKeys(compactSection)).toEqual(["T-late", "T-zoya-doing", "T-undated"]);
+
+    await using wide = await render(
+      <CompactWorkSpace rows={rows} figures={[WORK_SUMMARY_FIGURE]} compact={false} />,
+    );
+    const wideSection = wide.container.querySelector('[data-kin-block="tasks"]')!;
+    await expect.element(wide.getByText("Overdue brief")).toBeVisible();
+    expect(bands(wideSection)).toEqual(["Waiting on you2", "Rest of the team1"]);
+    expect(rowKeys(wideSection)).toEqual(["T-late", "T-undated", "T-zoya-doing"]);
+  });
+
+  it("preserves explicit sort, explicit grouping with custom state labels, and paging on compact web", async () => {
+    const sortedBlock: KinSpaceListBlock = {
+      ...TASKS,
+      columns: ["title", "state", "owner", "due"],
+      source: { list: "work", sort: { field: "title", dir: "asc" } },
+    };
+    await using sorted = await render(
+      <CompactWorkSpace
+        block={sortedBlock}
+        figures={[WORK_SUMMARY_FIGURE]}
+        rows={[
+          datedTask("T-z", "Zebra overdue", "person:me", "open", "2026-12-11"),
+          datedTask("T-a", "Alpha due soon", "person:me", "open", "2026-12-16"),
+        ]}
+      />,
+    );
+    const sortedSection = sorted.container.querySelector('[data-kin-block="tasks"]')!;
+    await expect.element(sorted.getByText("Alpha due soon")).toBeVisible();
+    expect(bands(sortedSection)).toEqual([]);
+    expect(rowKeys(sortedSection)).toEqual(["T-a", "T-z"]);
+
+    const groupedBlock: KinSpaceListBlock = {
+      ...RELEASES,
+      source: { list: "list:releases" },
+    };
+    const releaseFigure: KinSpaceFigure = {
+      type: "figure",
+      id: "release-count",
+      title: "Releases",
+      agg: { op: "count" },
+      source: { list: "list:releases" },
+    };
+    await using grouped = await render(
+      <CompactWorkSpace
+        block={groupedBlock}
+        fields={RELEASE_FIELDS}
+        figures={[releaseFigure]}
+        rows={[
+          release("R-1", "Beta build", "doing", "2026-12-12"),
+          release("R-2", "Alpha plan", "open", null),
+        ]}
+      />,
+    );
+    const groupedSection = grouped.container.querySelector('[data-kin-block="releases"]')!;
+    await expect.element(grouped.getByText("Beta build")).toBeVisible();
+    expect(bands(groupedSection)).toEqual(["Planned1", "Building1"]);
+
+    const page1 = [
+      ...Array.from({ length: 49 }, (_, i) =>
+        datedTask(`T-p1-${i + 1}`, `Page 1 undated ${i + 1}`, "person:me", "open", null),
+      ),
+      datedTask("T-p1-late", "Page 1 overdue", "person:me", "open", "2026-12-12"),
+    ];
+    await using paged = await render(
+      <CompactWorkSpace
+        figures={[WORK_SUMMARY_FIGURE]}
+        rows={page1}
+        more={1}
+        nextPage={[datedTask("T-p2-late", "Page 2 overdue", "person:me", "open", "2026-12-11")]}
+      />,
+    );
+    const pagedSection = paged.container.querySelector('[data-kin-block="tasks"]')!;
+    await expect.element(paged.getByText("Page 1 overdue")).toBeVisible();
+    expect(bands(pagedSection)).toEqual([]);
+    expect(rowKeys(pagedSection).slice(0, 2)).toEqual(["T-p1-late", "T-p1-1"]);
+    const more = [...pagedSection.querySelectorAll("button")].find(
+      (button) => button.textContent?.trim() === "Show more",
+    )!;
+    more.click();
+    await expect.element(paged.getByText("Page 2 overdue")).toBeVisible();
+    expect(bands(pagedSection)).toEqual([]);
+    expect(rowKeys(pagedSection).slice(0, 3)).toEqual(["T-p2-late", "T-p1-late", "T-p1-1"]);
   });
 });

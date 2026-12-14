@@ -5,7 +5,7 @@ import * as NodeOS from "node:os";
 import * as NodePath from "node:path";
 import { database } from "../../kin-verify/actors.ts";
 import {
-  ROOT,
+  isVerifyServerEntry,
   instanceOf,
   readJson,
   readSeed,
@@ -21,9 +21,7 @@ const name = process.env.KIN_SIM_INSTANCE;
 const entry = process.argv[1];
 if (
   name !== undefined &&
-  entry !== undefined &&
-  NodePath.resolve(entry) ===
-    NodePath.join(process.env.KIN_SIM_APP_ROOT ?? ROOT, "apps/server/src/bin.ts") &&
+  isVerifyServerEntry(entry) &&
   process.env.T3CODE_DEV_INSTANCE === `kin-verify-${name}`
 ) {
   const instance = instanceOf(name, process.env.KIN_SIM_CHECKOUT_ROOT);

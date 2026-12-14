@@ -91,3 +91,7 @@ export const KinWorkNewDialog = kinLazy(() =>
 export const KinWorkProjectPage = kinLazy(() =>
   import("./KinWorkProjects").then((module) => ({ default: module.KinWorkProjectPage })),
 );
+
+export const KinSpacePage = kinLazy(() =>
+  import("./KinSpacePage").then((module) => ({ default: module.KinSpacePage })),
+);

@@ -1,19 +1,12 @@
 import { useAtomValue } from "@effect/atom-react";
 import { useNavigation } from "@react-navigation/native";
+import { kinHostLink } from "@t3tools/client-runtime/kin/kinHost";
 import { spaceEntryAdds, spaceEntryForm } from "@t3tools/client-runtime/kin/kinSpaceEntry";
 import { kinFailureText } from "@t3tools/client-runtime/kin/kinAnswers";
-import { KIN_SPACE_COPY, kinSpaceListView } from "@t3tools/client-runtime/kin/kinSpace";
-import {
-  KIN_WORK_FORM_LIMITS,
-  type KinWorkReadState,
-} from "@t3tools/client-runtime/kin/kinWorkForms";
-import {
-  KinPartyCreateInput,
-  kinSpaceRegisterId,
-  type KinSpaceBlock,
-  type KinSpacePage,
-} from "@t3tools/contracts";
-import * as Schema from "effect/Schema";
+import { KIN_SPACE_COPY } from "@t3tools/client-runtime/kin/kinSpace";
+import { spaceAddPlan, spaceAddValues } from "@t3tools/client-runtime/kin/kinSpaceAdd";
+import { type KinWorkReadState } from "@t3tools/client-runtime/kin/kinWorkForms";
+import { kinSpaceRegisterId, type KinSpaceBlock, type KinSpacePage } from "@t3tools/contracts";
 import { msg } from "gt-react-native";
 import {
   createContext,
@@ -25,7 +18,6 @@ import {
 } from "react";
 import { View } from "react-native";
 
-import { AppText as Text } from "../../components/ui/AppText";
 import { Button } from "../../components/ui/Button";
 import { ListRowLayout } from "../../components/ui/ListRowLayout";
 import { ListSection } from "../../components/ui/ListSection";
@@ -35,96 +27,33 @@ import { KinListPickRow } from "./components/KinListPickRow";
 import { useKinTab } from "./components/KinTab";
 import { KinWorkTextField, useKinAskBeforeDiscard } from "./components/KinWorkPieces";
 import { kinClient } from "./state/kinClient";
-import { kinSpaceOwnerOf, type KinSpaceKit } from "./state/kinSpaceKit";
+import { kinSpaceDedupeAdds, type KinSpaceAdd } from "./state/kinSpaceCommands";
+import type { KinSpaceKit } from "./state/kinSpaceKit";
+import { useKinHostAt } from "./state/useKinHost";
 
-type Block = Extract<KinSpaceBlock, { type: "actions" }>;
-type Item = Block["items"][number];
-
-const textFields = {
-  title: { valid: Schema.is(KinPartyCreateInput.fields.name), max: KIN_WORK_FORM_LIMITS.name },
-  source: { valid: Schema.is(KinPartyCreateInput.fields.source), max: 120 },
-  notes: { valid: Schema.is(KinPartyCreateInput.fields.notes), max: KIN_WORK_FORM_LIMITS.notes },
-};
-const isTextField = (name: string): name is keyof typeof textFields =>
-  Object.hasOwn(textFields, name);
+type Item = Extract<KinSpaceBlock, { type: "actions" }>["items"][number];
 
 export function useKinSpaceRegisterAdds(kit: KinSpaceKit, page: KinSpacePage | undefined) {
   const navigation = useNavigation();
   const { target, view } = kit;
   const canCreate = useAtomValue(kinClient.workCreate.permissionAtom(target.environmentId));
-  const drafting = useContext(DraftContext)?.draft != null;
+  const connected = kinHostLink(useKinHostAt(target.environmentId)) === "connected";
+  const drafting = useKinSpaceDrafting();
   if (!canCreate || drafting) return [];
   return spaceEntryAdds(page, view, kit.openKey).map(({ list, title }) => ({
     list,
     title,
-    onPress: () =>
+    same: "entry:" + list,
+    disabled: !connected,
+    onPress: () => {
+      if (!connected) return;
       navigation.navigate("KinListEntryNew", {
         environmentId: target.environmentId,
         orgId: target.orgId,
         list,
-      }),
-  }));
-}
-
-// A custom action must run as defined, never as a partial add with its other fields dropped.
-function addForm(view: KinSpaceKit["view"], item: Item) {
-  if (item.ask.length === 0 || new Set(item.ask).size !== item.ask.length) return null;
-  if (kinSpaceRegisterId(item.list) !== null) {
-    const { fields } = kinSpaceListView(view, item.list);
-    const field = (name: string) => fields.find((one) => one.name === name && one.writes);
-    if (!item.ask.includes("title") && !item.set?.title) return null;
-    const ask = [];
-    for (const name of item.ask) {
-      const held = field(name);
-      if (!held || name === "state" || Object.hasOwn(item.set ?? {}, name)) return null;
-      ask.push({
-        name,
-        label: held.label,
-        options: held.options,
-        multiline: held.multiline === true,
-        max: name === "title" ? KIN_WORK_FORM_LIMITS.name : KIN_WORK_FORM_LIMITS.notes,
-        valid: (value: string) =>
-          held.kind !== "choice" || held.options?.some((option) => option.id === value) === true,
       });
-    }
-    const fixed = [];
-    for (const [name, value] of Object.entries(item.set ?? {})) {
-      const held = field(name);
-      if (!held || (held.kind === "choice" && !held.options?.some((option) => option.id === value)))
-        return null;
-      fixed.push({ field: held, value });
-    }
-    return { ask, fixed };
-  }
-  if (item.list !== "clients" || item.set?.kind !== "prospect") return null;
-  const { fields } = kinSpaceListView(view, item.list);
-  const field = (name: string) => fields.find((one) => one.name === name && one.writes);
-  if (!item.ask.includes("title") && !item.set.title) return null;
-  const ask = [];
-  for (const name of item.ask) {
-    const held = field(name);
-    if (!isTextField(name) || held?.kind !== "text" || Object.hasOwn(item.set, name)) return null;
-    ask.push({
-      name,
-      label: held.label,
-      options: undefined,
-      multiline: held.multiline === true,
-      ...textFields[name],
-    });
-  }
-  const fixed = [];
-  for (const [name, value] of Object.entries(item.set)) {
-    if (name === "kind") continue;
-    const held = field(name);
-    if (!held) return null;
-    if (name === "owner" && held.kind === "person") {
-      if (!kinSpaceOwnerOf(value) || !view.people.some((person) => person.id === value))
-        return null;
-    } else if (!isTextField(name) || held.kind !== "text" || !textFields[name].valid(value))
-      return null;
-    fixed.push({ field: held, value });
-  }
-  return { ask, fixed };
+    },
+  }));
 }
 
 type Draft = {
@@ -148,7 +77,8 @@ function useDraftState(target: ProviderProps["target"], state: ProviderProps["st
   const view = state._tag === "ready" ? state.value : null;
   const scope = view && JSON.stringify([target.environmentId, target.orgId, view.space, view.me]);
   const canCreate = useAtomValue(kinClient.workCreate.permissionAtom(target.environmentId));
-  const form = draft && view && addForm(view, draft.item);
+  const plan = draft && view && spaceAddPlan(view, draft.item);
+  const form = plan?._tag === "ask" ? plan : null;
   const revoked =
     permission === "refused" ||
     state._tag === "refused" ||
@@ -200,74 +130,63 @@ export function KinSpaceSwitcher({ children }: { readonly children: ReactNode })
   return useContext(DraftContext)?.draft ? null : children;
 }
 
-export function KinSpaceActions({
-  kit,
-  block,
-}: {
-  readonly kit: KinSpaceKit;
-  readonly block: Block;
-}) {
+/** Whether an add is being filled in on the page; the bar's add waits until it is saved or cancelled. */
+export const useKinSpaceDrafting = () => useContext(DraftContext)?.draft != null;
+
+/** The page's own add actions, as entries of the bar's add; an ask opens its draft on the page. */
+export function useKinSpaceActionAdds(
+  kit: KinSpaceKit,
+  parts: readonly KinSpaceBlock[],
+): KinSpaceAdd[] {
   const navigation = useNavigation();
   const { target, view } = kit;
   const controller = useContext(DraftContext);
   const canAddDeal = useAtomValue(kinClient.workDealCreate.permissionAtom(target.environmentId));
   const canAddEntry = useAtomValue(kinClient.workCreate.permissionAtom(target.environmentId));
-  if (!controller || controller.draft) return null;
-  const actions = block.items.filter(
-    (item) =>
-      view.can.add.includes(item.list) &&
-      (item.list === "deals"
-        ? canAddDeal
-        : kinSpaceRegisterId(item.list) !== null
-          ? canAddEntry && (spaceEntryForm(item) !== null || controller.granted)
-          : controller.granted),
+  const connected = kinHostLink(useKinHostAt(target.environmentId)) === "connected";
+  if (!controller || controller.draft) return [];
+  const items = parts.flatMap((part) =>
+    part.type === "actions" && !part.hidden ? part.items : [],
   );
-  if (!actions.length) return null;
-  return (
-    <View className="flex-row flex-wrap items-center gap-2">
-      {actions.map((item, index) => {
-        const deal =
-          item.list === "deals" &&
-          item.ask.length === 1 &&
-          item.ask[0] === "title" &&
-          Object.keys(item.set ?? {}).length === 0;
-        const entry = spaceEntryForm(item);
-        if (entry !== null)
-          return (
-            <Button
-              key={item.id}
-              label={item.label}
-              icon="plus"
-              tone={index === 0 ? "primary" : "outline"}
-              onPress={() =>
-                navigation.navigate("KinListEntryNew", {
-                  environmentId: target.environmentId,
-                  orgId: target.orgId,
-                  list: entry,
-                })
-              }
-            />
-          );
-        if (!deal && !addForm(view, item))
-          return (
-            <Text key={item.id} textRole="footnote" className="text-foreground-muted">
-              {item.label}:{" "}
-              {kit.m(msg("This action isn't available on your phone. Review it on your computer."))}
-            </Text>
-          );
-        return (
-          <Button
-            key={item.id}
-            label={item.label}
-            icon="plus"
-            tone={index === 0 ? "primary" : "outline"}
-            onPress={() =>
-              deal ? navigation.navigate("KinDealNew", target) : controller.start(item)
+  return kinSpaceDedupeAdds(
+    items
+      .filter(
+        (item) =>
+          view.can.add.includes(item.list) &&
+          (item.list === "deals"
+            ? canAddDeal
+            : kinSpaceRegisterId(item.list) !== null
+              ? canAddEntry && (spaceEntryForm(item) !== null || controller.granted)
+              : controller.granted),
+      )
+      .map((item): KinSpaceAdd => {
+        const plan = spaceAddPlan(view, item);
+        const add = { id: "action:" + item.id, title: item.label, icon: "plus" as const };
+        if (plan._tag === "refused") return { ...add, why: kit.m(plan.why), onPress: () => {} };
+        return {
+          ...add,
+          ...(plan._tag === "entry"
+            ? { same: "entry:" + plan.list }
+            : plan._tag === "deal"
+              ? { same: "newDeal" }
+              : {}),
+          disabled: !connected,
+          onPress: () => {
+            if (!connected) return;
+            if (plan._tag === "entry") {
+              navigation.navigate("KinListEntryNew", {
+                environmentId: target.environmentId,
+                orgId: target.orgId,
+                list: plan.list,
+              });
+            } else if (plan._tag === "deal") {
+              navigation.navigate("KinDealNew", target);
+            } else {
+              controller.start(item);
             }
-          />
-        );
-      })}
-    </View>
+          },
+        };
+      }),
   );
 }
 
@@ -277,21 +196,16 @@ export function KinSpaceAddDraft({ kit }: { readonly kit: KinSpaceKit }) {
   if (!controller?.draft || !controller.form) return null;
   const { form, update } = controller;
   const { item, requestId, fields: draft, saving, problem } = controller.draft;
-  const values = Object.fromEntries(
-    form.ask.map(({ name }) => [name, draft[name]?.trim() || null]),
-  );
-  const ready = form.ask.every(({ name, valid }, index) =>
-    values[name] == null ? index > 0 && name !== "title" : valid(values[name]),
-  );
+  const values = spaceAddValues(item, form.ask, draft);
   const save = async () => {
-    if (!ready || saving || pending.current === requestId) return;
+    if (!values || saving || pending.current === requestId) return;
     pending.current = requestId;
     update({ saving: true, problem: null });
     try {
       const result = await kit.send.change({
         _tag: "add",
         list: item.list,
-        values: { ...item.set, ...values },
+        values,
         clientRequestId: requestId,
       });
       if (result.ok) return update(null);
@@ -314,7 +228,7 @@ export function KinSpaceAddDraft({ kit }: { readonly kit: KinSpaceKit }) {
             detail={kit.text(field, value) ?? value}
           />
         ))}
-        {form.ask.map(({ name, label, multiline, max, options }, index) =>
+        {form.ask.map(({ name, label, kind, multiline, max, options }, index) =>
           options ? (
             <KinListPickRow
               key={name}
@@ -334,6 +248,7 @@ export function KinSpaceAddDraft({ kit }: { readonly kit: KinSpaceKit }) {
               maxLength={max}
               autoFocus={index === 0}
               multiline={multiline}
+              {...(kind === "number" ? { keyboard: "numbers" as const } : {})}
               onChangeText={(value) => {
                 update({ fields: { [name]: value }, problem: null });
               }}
@@ -352,7 +267,7 @@ export function KinSpaceAddDraft({ kit }: { readonly kit: KinSpaceKit }) {
         <Button
           label={item.label}
           tone="primary"
-          disabled={!ready}
+          disabled={values === null}
           loading={saving}
           onPress={() => void save()}
         />

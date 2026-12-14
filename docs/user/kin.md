@@ -19,10 +19,12 @@ To search without leaving Chats, pull down at the top of the list. Tap the searc
 to anyone who hasn't chosen their own order, without changing anyone's access. Choose **Use team
 default** and save to follow the team again. Chat-only accounts have no bottom bar.
 
-On the web and desktop, **Chats**, **Tasks**, **Money**, **Clients** and **Files** sit at the top of the
-sidebar. In a narrow window, open it from the menu at the top left. `⌘1` to `⌘5` (`Ctrl` on Windows and Linux)
-open them. Open **Spaces & more** for other work areas, or use the command palette. See
-[Spaces](#spaces).
+On the web and desktop, **Chats** and **Files** sit at the top of the sidebar, and every Space you can
+open is listed under **Spaces**: Tasks, Money, Clients and your other work areas, the ones pinned to
+your bar first. **Scheduled** and **Lists** sit below them. In a narrow window, open the sidebar from
+the menu at the top left. `⌘1` to `⌘5` (`Ctrl` on Windows and Linux) open Chats, Tasks, Money,
+Clients and Files. The **+** beside Spaces opens your chat with your Chief of staff, where you can
+ask for a new Space. Archived Spaces stay under **Archived**. See [Spaces](#spaces).
 **Settings** is the gear at the bottom left on the web and the desktop app, and the gear on Chats on
 the phone and in a narrow window. It opens over whatever you're looking at; close it to carry on
 where you were. What you see in each depends on your place in the team; see
@@ -509,15 +511,33 @@ Tasks, Projects, Money, Clients and Prospects are starting Spaces. **Chats** and
 **Files** stay fixed. A Space changes how you work with the same records. It never
 changes permissions, who can delegate, who gets notified or what agents can do.
 
+To build a Space from scratch, message your **Chief of Staff** directly. For example:
+
+> Make me a Space called Cash desk. On the first tab show amounts due and a button
+> to set up bank alerts. On the second, put a chart of tasks by status above my queue.
+
+Open **All spaces** to find it. Ask for changes in the same chat: “Move bank setup
+to its own tab” or “Hide the chart.” Adding a setup button doesn’t turn alerts on,
+and removing it doesn’t turn them off.
+
+Changes are personal unless you ask for a team Space. Owners can create team Spaces.
+Owners and their chosen editors can change a team layout without replacing anyone’s
+personal view. If you need a new kind of record, ask the Chief to propose a list first.
+Once the owner approves it and shares it with the team, use that list in your Space.
+
 In **Settings → Appearance → Open details in**, choose **Side panel** to keep the
 list or chat beside a record, or **Main view** to give the record more room.
 This is your own preference. Narrow screens show one view at a time.
 To reassign a task, discuss an invoice or manage a project, choose **Full view**
 in the header. It keeps the record you selected.
 
-Open **Space layout** to switch a list to a table or board. You can also ask an agent
-to rearrange your view. Personal changes follow you across devices. **Undo** reverses
-the latest change. Reset your layout to follow the team again.
+On your phone, tap **Search** to find records across the lists on a page. Tap **⋯**
+to filter the list or switch between the available views, such as a board or calendar.
+**Only mine** shows records you look after. Choose **Clear** to see the whole list again.
+
+Switching views this way leaves the saved layout alone. Ask your Chief to rearrange
+the Space if you want the change to follow you across devices. **Undo** reverses the
+latest layout change. Reset your layout to follow the team again.
 
 Open **Team layout** to change the shared view. Owners can choose editors or start a
 **New team space**. Under **Start from**, keep this Space’s records or choose a
@@ -526,6 +546,31 @@ separate from Tasks. The Space uses the list’s fields and access rules.
 
 On built-in records, owners and editors can add fields and workflow steps. Completing a step doesn’t close the task. Retiring a
 field hides it without deleting its values. Restore it to see them again.
+
+### Workflows
+
+An owner can ask the Chief of Staff in a direct chat to handle repeat work. For example:
+
+> In Proof desk, when a shared task moves to Doing, ask me whether to send it for
+> review. If I approve, create a team task for the colour check. Show me what
+> would happen before saving anything.
+
+A preview uses example values and takes no action. Ask the Chief to save a draft,
+then open the Space and choose **Turn on**. Only you see your workflow controls.
+Tasks it creates are shared with the team. A review lets the workflow continue;
+it never replaces an approval that Avalon Flow already requires.
+
+Workflows can start when a shared task, project or shared list entry is added or
+changes, at a regular interval, or when you choose **Run now**. They can check
+conditions, calculate figures, wait, link records and send you a private message.
+Private and sensitive records are excluded. A workflow's own changes don't start
+other workflows.
+
+The host keeps working when you close the app. If it was offline for several
+intervals, it runs once when it comes back. **Pause** holds pending work.
+**Stop pending runs** ends that work without undoing completed steps. Ask the
+Chief to change a paused workflow, explain a recent run or bring back an earlier
+version. Review the new draft before turning it on again.
 
 ### Prospects
 

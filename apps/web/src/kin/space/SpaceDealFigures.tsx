@@ -139,7 +139,7 @@ export function SpaceDealFilters(props: { readonly block: KinSpaceSlot; readonly
           {kit.m(KIN_SPACE_COPY.clear)}
         </Button>
       )}
-      {kit.view.space === "prospects" ? <ProspectSearch kit={kit} /> : null}
+      <ProspectSearch kit={kit} />
     </div>
   );
 }

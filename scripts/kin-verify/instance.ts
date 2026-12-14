@@ -7,6 +7,15 @@ import * as NodePath from "node:path";
 import { VerifyError } from "./rpc.ts";
 
 export const ROOT = NodePath.resolve(import.meta.dirname, "..", "..");
+const VERIFY_SERVER_ENTRY = "scripts/kin-verify-server.ts";
+export function isVerifyServerEntry(entry: string | undefined) {
+  if (!entry) return false;
+  const root = process.env.KIN_SIM_APP_ROOT ?? ROOT;
+  return [VERIFY_SERVER_ENTRY, "src/bin.ts"].some(
+    (file) => NodePath.resolve(entry) === NodePath.join(root, "apps/server", file),
+  );
+}
+
 export const ORG = "kin-default";
 export const OWNER_PERSON = "kin-default-owner";
 export const FAKE_MAIL = "google:accounts@ambermill.example,microsoft:hello@ambermill.example";
@@ -271,7 +280,7 @@ export async function startServer(
     KIN_ENABLED: "true",
     T3CODE_DEV_SEED: "0",
     // The rig's own server entry adds the fakes below; the shipped server has no way to.
-    KIN_VERIFY_SERVER_ENTRY: "scripts/kin-verify-server.ts",
+    KIN_VERIFY_SERVER_ENTRY: VERIFY_SERVER_ENTRY,
     // `KIN_VERIFY_FAKE_MAIL` connects other invented accounts instead, in the same form.
     KIN_VERIFY_FAKE_MAIL: process.env.KIN_VERIFY_FAKE_MAIL ?? FAKE_MAIL,
     KIN_DEV_PUSH_CAPTURE: "1",

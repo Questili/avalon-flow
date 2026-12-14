@@ -1,4 +1,5 @@
 import {
+  KinChatError,
   kinAccessAllows,
   kinOwnerLevel,
   kinRpcAccess,
@@ -16,7 +17,12 @@ import { AsyncResult, Atom, AtomRegistry } from "effect/reactivity";
 import * as EnvironmentSupervisor from "../connection/supervisor.ts";
 import type * as EnvironmentRegistry from "../connection/registry.ts";
 import type { EnvironmentRpcInput, EnvironmentUnaryRpcTag } from "../rpc/client.ts";
-import { createEnvironmentQueryAtomFamily, createEnvironmentRpcCommand } from "../state/runtime.ts";
+import {
+  createEnvironmentQueryAtomFamily,
+  createEnvironmentRpcCommand,
+  type AtomCommand,
+} from "../state/runtime.ts";
+import { sameData } from "../state/sameData.ts";
 import { createEnvironmentSessionAtoms } from "../state/session.ts";
 import type { KinLink } from "./kinHost.ts";
 import { createKinRefreshTriggers, kinDirectoryOrgsAtom } from "./kinRefresh.ts";
@@ -241,6 +247,41 @@ export function refreshKinAccessMe<R, ER>(
   kinAccessAtoms(runtime).retryKind(registry, environmentId);
 }
 
+/** The scheduler's key locks a resource, not a particular edit. A different edit must
+ * never receive its predecessor's answer. Keep the payload out of keys and logs. */
+function shareKinIntent<W extends { readonly input: unknown }, A, E>(
+  command: AtomCommand<W, A, E>,
+  key: (target: W) => string,
+) {
+  type Flight = { readonly input: W["input"]; callers: number };
+  const active = new WeakMap<AtomRegistry.AtomRegistry, Map<string, Flight>>();
+  return (registry: AtomRegistry.AtomRegistry, target: W) =>
+    Effect.acquireUseRelease(
+      Effect.gen(function* () {
+        const lane = key(target);
+        let flights = active.get(registry);
+        if (!flights) {
+          flights = new Map();
+          active.set(registry, flights);
+        }
+        const flight = flights.get(lane) ?? { input: target.input, callers: 0 };
+        if (!sameData(flight.input, target.input))
+          return yield* new KinChatError({
+            reason: "conflict",
+            message: "Another change is in progress.",
+          });
+        flight.callers++;
+        flights.set(lane, flight);
+        return { flights, lane, flight };
+      }),
+      () => command.run(registry, target),
+      ({ flights, lane, flight }) =>
+        Effect.sync(() => {
+          if (--flight.callers === 0) flights.delete(lane);
+        }),
+    );
+}
+
 /**
  * `createEnvironmentRpcCommand` for a Kin method: its `permissionAtom` also needs the viewer's
  * kind to allow the method, so a member never sees an owner-level control. The host decides.
@@ -255,7 +296,25 @@ export function createKinRpcCommand<
   runtime: Atom.AtomRuntime<EnvironmentRegistry.EnvironmentRegistry | R, ER>,
   options: Parameters<typeof createEnvironmentRpcCommand<R, ER, TTag, Input, Started>>[1],
 ) {
-  const command = createEnvironmentRpcCommand<R, ER, TTag, Input, Started>(runtime, options);
+  const concurrency = options.concurrency;
+  const scoped =
+    !concurrency || concurrency.mode === "parallel"
+      ? undefined
+      : {
+          mode: concurrency.mode,
+          key: (target: { readonly environmentId: EnvironmentId; readonly input: Input }) => {
+            const { environmentId, input } = target;
+            const org =
+              typeof input === "object" && input !== null && "orgId" in input ? input.orgId : null;
+            return JSON.stringify([environmentId, org, concurrency.key(target)]);
+          },
+        };
+  const raw = createEnvironmentRpcCommand<R, ER, TTag, Input, Started>(
+    runtime,
+    scoped ? { ...options, concurrency: scoped } : options,
+  );
+  const command =
+    scoped?.mode === "singleFlight" ? { ...raw, run: shareKinIntent(raw, scoped.key) } : raw;
   const access = kinRpcAccess(options.tag);
   const sessions = createEnvironmentSessionAtoms(runtime);
   const states = new WeakMap<object, Atom.Atom<KinPermission>>();

@@ -4,6 +4,8 @@ import { assert, it } from "@effect/vitest";
 import * as NodeServices from "@effect/platform-node/NodeServices";
 import {
   EnvironmentId,
+  KIN_SPACE_COMMANDS,
+  kinSpaceBlocks,
   KinAgentId,
   KinChatError,
   KinOrgId,
@@ -48,6 +50,8 @@ import * as Clients from "../work/ownerClients.ts";
 import * as RecordReads from "../work/recordReads.ts";
 import { turnSensitive } from "../work/sensitiveReads.ts";
 import * as SpaceTools from "./mcp.ts";
+import { KIN_OWNER_LEVEL, keyedViewer } from "../work/teamView.ts";
+import * as KinShell from "../shell/KinShell.ts";
 import * as KinSpaces from "./KinSpaces.ts";
 
 // Invented company, people, prospects and deals only.
@@ -90,7 +94,7 @@ const identity = Layer.mock(KinIdentity)({
 const gate = Layer.mock(KinLevelGate)({
   ask: () => Effect.fail(new KinChatError({ reason: "unavailable", message: "No chat here." })),
 });
-const layer = Layer.mergeAll(KinRecords.layer, identity, gate).pipe(
+const layer = Layer.mergeAll(KinRecords.layer, identity, gate, KinShell.layer).pipe(
   Layer.provideMerge(KinEventQueue.layer),
   Layer.provideMerge(KinPersistence.layer),
   Layer.provideMerge(makeMigratedSqliteLayer()),
@@ -188,6 +192,469 @@ const refused = <A, E, R>(effect: Effect.Effect<A, E, R>) =>
     Effect.flip,
     Effect.map((error) => (isChatError(error) ? error.reason : String(error))),
   );
+
+const cashDesk = {
+  space: "new",
+  create: "Cash desk",
+  ops: [
+    {
+      op: "add",
+      into: "home",
+      after: "start",
+      part: { id: "setup", type: "slot", slot: "bankAlerts" },
+    },
+  ],
+} as const;
+
+const chiefRequest = Effect.gen(function* () {
+  const sql = yield* SqlClient.SqlClient;
+  yield* sql`UPDATE kin_leads SET domain = 'chief-of-staff' WHERE agent_id = ${lead}`;
+  yield* sql`UPDATE kin_messages SET body = 'Create a Cash desk space with bank alerts.'
+    WHERE message_id = 'ask'`;
+});
+
+const decodeShape = Schema.decodeSync(SpaceTools.SpaceShapeInput);
+const readShapeFix = Schema.decodeUnknownEffect(SpaceTools.SpaceShapeInput);
+const decodeResult = Schema.decodeSync(SpaceTools.SpaceShapeResult);
+const grantEditor = Effect.fnUntraced(function* (space: string, rev: number) {
+  const sql = yield* SqlClient.SqlClient;
+  yield* sql`INSERT INTO kin_session_bindings (session_id,org_id,person_id,bound_at) VALUES ('zoya-session',${orgId},${zoya},0)`;
+  const caller = KinSpaces.personCaller([owner], orgId, "kin.spaces.shape");
+  if (isChatError(caller)) return yield* caller;
+  const grant = yield* KinSpaces.shape(caller, {
+    orgId,
+    space,
+    rev,
+    team: true,
+    editor: { rev: 0, personId: zoya, grant: true },
+  });
+  assert.isTrue(grant.ok);
+});
+
+const createDesk = (team = false) =>
+  SpaceTools.shape(scope, decodeShape(team ? { ...cashDesk, team } : cashDesk)).pipe(
+    Effect.map(decodeResult),
+  );
+
+it.effect("Chief binds native controls to the opened record, not a layout-selected target", () =>
+  Effect.gen(function* () {
+    yield* seed;
+    yield* chiefRequest;
+    const sql = yield* SqlClient.SqlClient;
+    const before = yield* sql`SELECT key,rev FROM kin_records ORDER BY key`;
+    const create = (slot: string) =>
+      SpaceTools.shape(
+        scope,
+        decodeShape({
+          space: "new",
+          team: true,
+          create: "Review desk",
+          ops: [
+            {
+              op: "add",
+              into: "home",
+              part: {
+                id: "queue",
+                title: "Pending work",
+                type: "list",
+                source: { list: "work" },
+                layout: "rows",
+                columns: ["title"],
+                opens: "entry",
+              },
+            },
+            { op: "page.add", page: { id: "entry", param: "key", title: "Work details" } },
+            {
+              op: "add",
+              into: "entry",
+              part: { id: "details", type: "record", list: "work", fields: ["title", "state"] },
+            },
+            { op: "add", into: "entry", part: { id: "buttons", type: "slot", slot } },
+          ],
+        }),
+      );
+    const mismatch = yield* create("invoiceActions");
+    assert.isFalse(mismatch.ok);
+    if (!mismatch.ok) assert.isTrue(mismatch.errors.some((item) => item.part === "buttons"));
+    const made = yield* create("taskActions");
+    assert.isTrue(made.ok);
+    if (!made.ok || !made.space) return;
+    const read = yield* SpaceTools.read(scope, { space: made.space });
+    assert.isTrue(
+      kinSpaceBlocks(read.definition).some((b) => b.type === "slot" && b.slot === "taskActions"),
+    );
+    assert.deepStrictEqual(yield* sql`SELECT key,rev FROM kin_records ORDER BY key`, before);
+  }).pipe(Effect.provide(layer)),
+);
+
+it.effect(
+  "Chief places forms without running them; each reader only receives permitted controls",
+  () =>
+    Effect.gen(function* () {
+      yield* seed;
+      yield* chiefRequest;
+      const sql = yield* SqlClient.SqlClient;
+      const before = yield* sql`SELECT key,rev FROM kin_records ORDER BY key`;
+      const commands = Object.keys(KIN_SPACE_COMMANDS);
+      const slots = (yield* SpaceTools.catalogue(scope, {})).slots.map(({ id }) => id);
+      assert.includeMembers(slots, commands);
+      const made = yield* SpaceTools.shape(
+        scope,
+        decodeShape({
+          space: "new",
+          team: true,
+          create: "Intake",
+          controlsOnly: true,
+          ops: [
+            {
+              op: "add",
+              into: "home",
+              part: {
+                id: "forms",
+                type: "container",
+                direction: "column",
+                blocks: commands.map((slot, i) => ({ type: "slot", id: "open-" + i, slot })),
+              },
+            },
+          ],
+        }),
+      );
+      assert.isTrue(made.ok);
+      if (!made.ok || !made.space) return;
+      const target = { space: made.space };
+      const projected = () =>
+        SpaceTools.read(scope, target).pipe(
+          Effect.map(({ definition }) =>
+            kinSpaceBlocks(definition).flatMap((block) =>
+              block.type === "slot" ? [block.slot] : [],
+            ),
+          ),
+        );
+      assert.sameMembers(yield* projected(), commands);
+      assert.deepStrictEqual(yield* sql`SELECT key,rev FROM kin_records ORDER BY key`, before);
+      const keyCatalogue = yield* KinSpaces.catalogueFor(
+        [owner],
+        orgId,
+        keyedViewer(KIN_OWNER_LEVEL),
+      );
+      assert.isEmpty(keyCatalogue.slots);
+      const shell = yield* KinShell.KinShell;
+      yield* shell.set(orgId, rhea, (yield* shell.get(orgId)).rev, [{ id: "invoices", on: false }]);
+      assert.sameMembers(
+        yield* projected(),
+        commands.filter(
+          (slot) => slot !== "newInvoice" && slot !== "moneyInvoices" && slot !== "moneyQuotes",
+        ),
+      );
+      yield* ownChatOf(zoya);
+      const member = ["newTask", "newProject", "newProspect", "newDeal"];
+      assert.sameMembers(yield* projected(), member);
+      assert.sameMembers(
+        (yield* SpaceTools.catalogue(scope, {})).slots
+          .map(({ id }) => id)
+          .filter((slot) => commands.includes(slot)),
+        member,
+      );
+      assert.isTrue(
+        isChatError(
+          yield* SpaceTools.shape(scope, {
+            space: "new",
+            create: "Secret",
+            ops: [
+              { op: "add", into: "home", part: { type: "slot", id: "secret", slot: "newExpense" } },
+            ],
+          }).pipe(Effect.flip),
+        ),
+      );
+      yield* ownChatOf(dev);
+      assert.notInclude(yield* projected(), "newDeal");
+      assert.notInclude(yield* projected(), "newProspect");
+    }).pipe(Effect.provide(layer)),
+);
+
+it.effect("the Chief builds a personal space atomically and can undo a slot removal", () =>
+  Effect.gen(function* () {
+    const sql = yield* SqlClient.SqlClient;
+    yield* seed;
+    yield* chiefRequest;
+    const invalid = yield* SpaceTools.shape(scope, {
+      ...cashDesk,
+      ops: [
+        ...cashDesk.ops,
+        { op: "add", into: "home", part: { id: "bad", type: "slot", slot: "unknownSlot" } },
+      ],
+    });
+    assert.isFalse(invalid.ok);
+    assert.isEmpty(yield* sql`SELECT 1 FROM kin_space_shapes WHERE org_id = ${orgId}`);
+
+    const made = yield* createDesk();
+    assert.isTrue(made.ok);
+    if (!made.ok) return;
+    assert.isDefined(made.space);
+    assert.notStrictEqual(made.space, "new");
+    assert.include(made.outline, "Cash desk");
+    assert.include(made.outline, "setup");
+    const target = { space: made.space };
+    const first = yield* SpaceTools.read(scope, target);
+    assert.strictEqual(first.rev, made.rev);
+    assert.deepStrictEqual(first.definition.pages[0]!.blocks, [cashDesk.ops[0].part]);
+    const mixed = yield* SpaceTools.shape(scope, {
+      ...target,
+      rev: first.rev,
+      ops: [
+        {
+          op: "add",
+          into: "home",
+          after: "start",
+          part: { id: "total", type: "figure", source: { list: "deals" }, agg: { op: "count" } },
+        },
+      ],
+    });
+    assert.isTrue(mixed.ok);
+    const order = SpaceTools.read(scope, target).pipe(
+      Effect.map((read) => read.definition.pages[0]!.blocks.map((block) => block.id)),
+    );
+    assert.deepStrictEqual(yield* order, ["total", "setup"]);
+    const removed = yield* SpaceTools.shape(scope, {
+      ...target,
+      rev: mixed.rev,
+      ops: [{ op: "remove", part: "setup" }],
+    });
+    assert.isTrue(removed.ok);
+    assert.deepStrictEqual(yield* order, ["total"]);
+    assert.isTrue((yield* SpaceTools.shape(scope, { ...target, rev: removed.rev, undo: true })).ok);
+    assert.deepStrictEqual(yield* order, ["total", "setup"]);
+    assert.strictEqual((yield* SpaceTools.catalogue(scope, target)).spaces[0]?.id, made.space);
+    yield* ownChatOf(zoya);
+    assert.isEmpty((yield* SpaceTools.catalogue(scope, target)).spaces);
+    assert.isTrue(isChatError(yield* SpaceTools.read(scope, target).pipe(Effect.flip)));
+  }).pipe(Effect.provide(layer)),
+);
+
+it.effect(
+  "the Chief edits the team layout independently of the owner's copy and respects editor grants",
+  () =>
+    Effect.gen(function* () {
+      yield* seed;
+      yield* chiefRequest;
+      const made = yield* createDesk(true);
+      assert.isTrue(made.ok);
+      if (!made.ok) return;
+      assert.isDefined(made.space);
+      const mine = { space: made.space };
+      const team = { ...mine, team: true } as const;
+      const personal = yield* SpaceTools.shape(scope, {
+        ...mine,
+        ops: [{ op: "name", name: "My cash desk" }],
+      });
+      assert.isTrue(personal.ok);
+      const shared = yield* SpaceTools.read(scope, team);
+      assert.strictEqual(shared.rev, made.rev);
+      assert.strictEqual(shared.from, "team");
+      assert.include(shared.outline, "the team layout");
+      assert.strictEqual(shared.definition.name, "Cash desk");
+      const queue = {
+        op: "add",
+        into: "home",
+        part: { id: "tasks", type: "slot", slot: "taskQueue" } as const,
+      };
+      const changed = yield* SpaceTools.shape(scope, {
+        ...team,
+        rev: shared.rev,
+        ops: [{ op: "name", name: "Team cash desk" }, queue],
+      });
+      assert.isTrue(changed.ok);
+      assert.strictEqual((yield* SpaceTools.read(scope, mine)).definition.name, "My cash desk");
+      const updated = yield* SpaceTools.read(scope, team);
+      assert.strictEqual(updated.definition.name, "Team cash desk");
+      assert.deepStrictEqual(updated.definition.pages[0]!.blocks, [
+        cashDesk.ops[0].part,
+        queue.part,
+      ]);
+      yield* ownChatOf(zoya);
+      const member = yield* SpaceTools.read(scope, mine);
+      assert.strictEqual(member.definition.name, "Team cash desk");
+      assert.notInclude(JSON.stringify(member), "bankAlerts");
+      assert.isTrue(isChatError(yield* SpaceTools.read(scope, team).pipe(Effect.flip)));
+      yield* grantEditor(made.space, changed.rev);
+      const editor = yield* SpaceTools.read(scope, team);
+      assert.strictEqual(editor.rev, changed.rev);
+      assert.deepStrictEqual(editor.definition.pages[0]!.blocks, [queue.part]);
+      assert.notInclude(JSON.stringify(editor), "bankAlerts");
+      const create = { space: "new", team: true, create: "Task desk", ops: [queue] } as const;
+      assert.isTrue(isChatError(yield* SpaceTools.shape(scope, create).pipe(Effect.flip)));
+      const remove = yield* SpaceTools.shape(scope, {
+        ...team,
+        rev: editor.rev,
+        ops: [{ op: "remove", part: "setup" }],
+      }).pipe(Effect.catchIf(isChatError, () => Effect.succeed({ ok: false })));
+      assert.isFalse(remove.ok);
+      assert.strictEqual((yield* SpaceTools.read(scope, team)).rev, changed.rev);
+    }).pipe(Effect.provide(layer)),
+);
+
+it.effect(
+  "a Chief can rebuild the five starters from empty pages without copying any records",
+  () =>
+    Effect.gen(function* () {
+      yield* seed;
+      yield* chiefRequest;
+      const sql = yield* SqlClient.SqlClient;
+      const records = sql`SELECT key, rev FROM kin_records WHERE org_id=${orgId} ORDER BY key`;
+      const before = yield* records;
+      for (const source of ["tasks", "clients", "projects", "prospects", "money"]) {
+        const { definition } = yield* SpaceTools.read(scope, { space: source });
+        const ops = definition.pages.flatMap(({ id, blocks, ...rest }) => [
+          ...(id === "home" ? [] : [{ op: "page.add", page: { id, ...rest } }]),
+          ...blocks.map((part) => ({ op: "add", into: id, part })),
+        ]);
+        const made = yield* SpaceTools.shape(
+          scope,
+          decodeShape({ space: "new", create: "My " + source, ops }),
+        );
+        if (!made.ok) return assert.fail(JSON.stringify(made.errors));
+        const rebuilt = yield* SpaceTools.read(scope, { space: made.space });
+        assert.deepStrictEqual(rebuilt.definition.pages, definition.pages);
+        if (source !== "prospects") {
+          const home = yield* KinSpaces.view([owner], { orgId, space: made.space, homeOnly: true });
+          assert.isUndefined(home.seq);
+          assert.isTrue(home.lists.every((list) => list.rows.length === 0));
+        }
+        if (source === "money") {
+          assert.include(rebuilt.outline, "moneyBank");
+          assert.include(rebuilt.outline, "bankAlerts");
+          assert.include(rebuilt.outline, "bankStatement");
+        }
+      }
+      assert.deepStrictEqual(yield* records, before);
+    }).pipe(Effect.provide(layer)),
+);
+
+it.effect(
+  "a blank rebuild replaces the native home, refuses stale edits, and Undo restores the same record view",
+  () =>
+    Effect.gen(function* () {
+      yield* seed;
+      yield* chiefRequest;
+      const money = { space: "money" };
+      const first = yield* SpaceTools.read(scope, money);
+      const rebuild = { ...money, rev: first.rev, blank: true, ops: cashDesk.ops } as const;
+      const changed = yield* SpaceTools.shape(scope, rebuild);
+      assert.isTrue(changed.ok);
+      const current = yield* KinSpaces.view([owner], { orgId, ...money });
+      assert.isTrue(current.body.composed);
+      assert.deepStrictEqual(current.body.pages, [{ id: "home", blocks: [cashDesk.ops[0].part] }]);
+      assert.isEmpty(current.lists);
+      assert.isFalse((yield* SpaceTools.shape(scope, { ...rebuild, ops: [] })).ok);
+      assert.isTrue(
+        (yield* SpaceTools.shape(scope, { ...money, rev: changed.rev, undo: true })).ok,
+      );
+      assert.deepStrictEqual((yield* SpaceTools.read(scope, money)).definition, first.definition);
+    }).pipe(Effect.provide(layer)),
+);
+
+it.effect(
+  "the Chief cannot read an archived team layout for an editor until the owner restores it",
+  () =>
+    Effect.gen(function* () {
+      yield* seed;
+      yield* chiefRequest;
+      const made = yield* createDesk(true);
+      if (!made.ok) return assert.fail("Expected a new team Space.");
+      assert.isDefined(made.space);
+      const target = { orgId, space: made.space, team: true } as const;
+      yield* grantEditor(target.space, made.rev);
+      const caller = KinSpaces.personCaller([owner], orgId, "kin.spaces.shape");
+      if (isChatError(caller)) return yield* caller;
+      const archived = yield* KinSpaces.shape(caller, { ...target, rev: made.rev, archive: true });
+      assert.isTrue(archived.ok);
+      yield* ownChatOf(zoya);
+      assert.strictEqual(
+        yield* refused(SpaceTools.read(scope, { space: target.space })),
+        "not_found",
+      );
+      assert.strictEqual(yield* refused(SpaceTools.read(scope, target)), "not_found");
+      const restored = yield* KinSpaces.shape(caller, {
+        ...target,
+        rev: archived.rev,
+        archive: false,
+      });
+      assert.isTrue(restored.ok);
+      assert.strictEqual((yield* SpaceTools.read(scope, target)).rev, restored.rev);
+    }).pipe(Effect.provide(layer)),
+);
+
+it.effect("starting over doesn't remove a team Money copy's original access gate", () =>
+  Effect.gen(function* () {
+    yield* seed;
+    yield* chiefRequest;
+    const copy = "team-ledger1234567890";
+    const caller = KinSpaces.personCaller([owner], orgId, "kin.spaces.shape");
+    if (isChatError(caller)) return yield* caller;
+    const made = yield* KinSpaces.shape(caller, {
+      orgId,
+      space: "money",
+      team: true,
+      rev: 0,
+      create: { id: copy, name: "Ledger" },
+    });
+    assert.isTrue(made.ok);
+    const rebuilt = yield* SpaceTools.shape(scope, {
+      space: copy,
+      team: true,
+      rev: 1,
+      blank: true,
+      ops: [],
+    });
+    assert.isTrue(rebuilt.ok);
+    yield* ownChatOf(zoya);
+    assert.isEmpty((yield* SpaceTools.catalogue(scope, { space: copy })).spaces);
+    assert.strictEqual(yield* refused(SpaceTools.read(scope, { space: copy })), "not_found");
+  }).pipe(Effect.provide(layer)),
+);
+
+it.effect("a Money layout editor cannot erase owner controls with a blank rebuild", () =>
+  Effect.gen(function* () {
+    yield* seed;
+    yield* chiefRequest;
+    const sql = yield* SqlClient.SqlClient;
+    yield* sql`UPDATE kin_people SET sees_money=1 WHERE person_id=${zoya}`;
+    yield* scopesNamed(orgId);
+    yield* grantEditor("money", 0);
+    yield* ownChatOf(zoya);
+    const team = { space: "money", team: true } as const;
+    const before = yield* SpaceTools.read(scope, team);
+    assert.isFalse(before.outline.includes("bankAlerts"));
+    assert.strictEqual(
+      yield* refused(SpaceTools.shape(scope, { ...team, rev: before.rev, blank: true, ops: [] })),
+      "not_allowed",
+    );
+    assert.strictEqual((yield* SpaceTools.read(scope, team)).rev, before.rev);
+  }).pipe(Effect.provide(layer)),
+);
+
+it.effect("neither another lead in a DM nor the Chief in a group can create a space", () =>
+  Effect.gen(function* () {
+    const sql = yield* SqlClient.SqlClient;
+    yield* seed;
+    yield* chiefRequest;
+    yield* sql`UPDATE kin_leads SET domain = 'general' WHERE agent_id = ${lead}`;
+    assert.isTrue(isChatError(yield* createDesk().pipe(Effect.flip)));
+    assert.isTrue(
+      isChatError(
+        yield* SpaceTools.shape(scope, { space: "money", ops: cashDesk.ops }).pipe(Effect.flip),
+      ),
+    );
+    yield* chiefRequest;
+    yield* sql`INSERT INTO kin_chat_members (member_id, org_id, chat_id, principal_kind, person_id, role, joined_at)
+      VALUES ('own-chat-zoya', ${orgId}, 'own-chat', 'person', ${zoya}, 'member', ${at})`;
+    yield* sql`UPDATE kin_chats SET kind = 'team_group', direct_key = NULL WHERE chat_id = 'own-chat'`;
+    yield* recordAudience(turn, yield* turnAudience(turn));
+    assert.strictEqual(yield* chatAsker(turn), rhea);
+    assert.isTrue(isChatError(yield* createDesk().pipe(Effect.flip)));
+    assert.isEmpty(yield* sql`SELECT 1 FROM kin_space_shapes WHERE org_id = ${orgId}`);
+  }).pipe(Effect.provide(layer)),
+);
 
 it.effect(
   "the space tools work in a group chat for the one person who asked, changing only their own page",
@@ -767,6 +1234,7 @@ it.effect(
     Effect.gen(function* () {
       const sql = yield* SqlClient.SqlClient;
       yield* seed;
+      yield* chiefRequest;
       yield* sql`INSERT INTO kin_wakeups (wakeup_id, org_id, agent_id, thread_id, model, started_at,
           status, event_ids, audience)
         VALUES ('set-wake', ${orgId}, ${lead}, 'lead-thread', 'test', 0, 'completed', '["set-event"]', 'owner_only')`;
@@ -798,6 +1266,7 @@ it.effect(
         yield* recordAudience(turn, yield* turnAudience(turn));
         assert.strictEqual(yield* chatAsker(turn), rhea, subject.type);
         assert.isUndefined(yield* toolRefusal(turn, "space_shape", { space }), subject.type);
+        assert.isTrue(isChatError(yield* createDesk().pipe(Effect.flip)), subject.type);
       }
     }).pipe(Effect.provide(layer)),
 );
@@ -1068,5 +1537,889 @@ it.effect(
       assert.notInclude(shown, "300000");
       // Her own deal keeps its value.
       assert.include(shown, "1,000");
+    }).pipe(Effect.provide(layer)),
+);
+
+it.effect(
+  "the Chief preview and owner card disclose the same workflow scope without a preview write",
+  () =>
+    Effect.gen(function* () {
+      yield* seed;
+      yield* chiefRequest;
+      const sql = yield* SqlClient.SqlClient;
+      const river = yield* Clients.createParty([owner], {
+        orgId,
+        name: "River Studio",
+        clientRequestId: "river",
+      });
+      const cedar = yield* Clients.createParty([owner], {
+        orgId,
+        name: "Cedar",
+        clientRequestId: "cedar",
+      });
+      const forRiver = { calculation: "equal", values: [{ field: "client" }, river.key] };
+      const either = {
+        calculation: "any",
+        values: [forRiver, { calculation: "equal", values: [{ field: "client" }, cedar.key] }],
+      };
+      const activity = sql`SELECT
+      (SELECT COUNT(*) FROM kin_space_processes) AS workflows,
+      (SELECT COUNT(*) FROM kin_process_versions) AS versions,
+      (SELECT COUNT(*) FROM kin_process_runs) AS runs,
+      (SELECT COUNT(*) FROM kin_record_changes) AS changes,
+      (SELECT COUNT(*) FROM kin_messages) AS messages,
+      (SELECT COUNT(*) FROM kin_audit) AS audit,
+      (SELECT COUNT(*) FROM kin_operations WHERE operation = 'space.workflow.draft') AS drafts`;
+      const readSummary = Schema.decodeUnknownEffect(Schema.Struct({ summary: Schema.String }));
+      for (const [name, condition] of [
+        ["Check all work", undefined],
+        ["Check one client", forRiver],
+        ["Check either client", either],
+      ] as const) {
+        const definition = {
+          name,
+          start: { when: "changed", list: "work", field: "state", becomes: "doing" },
+          ...(condition ? { condition } : {}),
+          figures: { Last: { field: "title" } },
+          steps: [{ action: "createTask", with: { title: "Review the brief" } }],
+        };
+        const before = yield* activity;
+        const preview = decodeResult(
+          yield* SpaceTools.shape(scope, {
+            space: "tasks",
+            workflow: { preview: definition, example: { client: cedar.key, title: "Cedar quote" } },
+          }),
+        );
+        if (!preview.ok) return assert.fail("Expected preview");
+        assert.deepStrictEqual(yield* activity, before);
+        const { summary } = yield* readSummary(preview.workflow);
+        if (condition === forRiver) {
+          assert.deepInclude(preview.workflow as object, {
+            example: { steps: [], finished: true, skipped: true },
+          });
+          assert.match(summary, /only shared tasks linked to/i);
+          assert.include(summary, "River Studio");
+          assert.lengthOf(summary.split(river.key), 2, "show the client key just once");
+        } else {
+          assert.match(summary, /shared tasks/i);
+          assert.match(summary, /across clients/i);
+          assert.notMatch(summary, /only shared tasks linked to/i);
+          assert.match(summary, /outside this view/i);
+        }
+        const saved = decodeResult(
+          yield* SpaceTools.shape(scope, { space: "tasks", workflow: { draft: definition } }),
+        );
+        if (!saved.ok) return assert.fail("Expected draft");
+        assert.strictEqual((yield* readSummary(saved.workflow)).summary, summary);
+        const view = yield* KinSpaces.view([owner], { orgId, space: "tasks" });
+        const card = view.processes?.find((one) => one.name === definition.name);
+        assert.strictEqual(card?.status, "draft");
+        assert.strictEqual(card?.summary, summary);
+      }
+    }).pipe(Effect.provide(layer)),
+);
+
+it.effect(
+  "only the Chief can draft owner workflows; neither previews nor layout edits activate them",
+  () =>
+    Effect.gen(function* () {
+      yield* seed;
+      const sql = yield* SqlClient.SqlClient;
+      const def = {
+        name: "Review purchase",
+        start: { when: "button" },
+        steps: [
+          { action: "requestApproval", with: { question: "Ready to order?" } },
+          { action: "createTask", with: { title: "Place the order" } },
+        ],
+      };
+      const draft = { space: "tasks", workflow: { draft: def } };
+      const read = KinSpaces.view([owner], { orgId, space: "tasks" });
+      const state = sql`SELECT 1 FROM kin_space_processes WHERE org_id=${orgId}`;
+      assert.strictEqual(yield* refused(SpaceTools.shape(scope, draft)), "not_allowed");
+      yield* chiefRequest;
+      const guide = yield* SpaceTools.catalogue(scope, {});
+      assert.include(guide.workflows ?? "", "requestApproval");
+      const preview = yield* SpaceTools.shape(scope, {
+        space: "tasks",
+        workflow: { preview: def },
+      });
+      assert.isTrue(preview.ok);
+      assert.isEmpty(yield* state);
+      assert.strictEqual(
+        yield* refused(
+          SpaceTools.shape(scope, { ...draft, workflow: { ...draft.workflow, activate: true } }),
+        ),
+        "invalid_state",
+      );
+      assert.strictEqual(
+        yield* refused(SpaceTools.shape(scope, { ...draft, ops: [] })),
+        "invalid_state",
+      );
+      const saved = decodeResult(yield* SpaceTools.shape(scope, draft));
+      if (!saved.ok) return assert.fail("Expected draft");
+      assert.include(saved.receipt, "Draft");
+      const card = (yield* read).processes?.[0];
+      if (!card) return assert.fail("No workflow in Space");
+      assert.strictEqual(card.status, "draft");
+      const id = card.id;
+      const version = yield* SpaceTools.read(scope, { space: "tasks", workflow: id });
+      assert.deepInclude(version.workflow as object, { version: 1 });
+      const ownerCaller = KinSpaces.personCaller([owner], orgId, "kin.spaces.shape");
+      const memberCaller = KinSpaces.personCaller(
+        [{ ...owner, personId: zoya }],
+        orgId,
+        "kin.spaces.shape",
+      );
+      if (isChatError(ownerCaller) || isChatError(memberCaller))
+        return assert.fail("Expected people");
+      const input = {
+        orgId,
+        space: "tasks",
+        processAction: { id, action: "activate" as const, rev: 1, requestId: "approve-draft" },
+      };
+      assert.strictEqual(yield* refused(KinSpaces.shape(memberCaller, input)), "not_allowed");
+      assert.strictEqual(
+        yield* refused(KinSpaces.shape(ownerCaller, { ...input, ops: [] })),
+        "not_allowed",
+      );
+      assert.isUndefined(
+        (yield* KinSpaces.view([{ ...owner, personId: zoya }], { orgId, space: "tasks" }))
+          .processes,
+      );
+      assert.isTrue((yield* KinSpaces.shape(ownerCaller, input)).ok);
+      assert.strictEqual((yield* read).processes?.[0]?.status, "active");
+      assert.strictEqual(yield* refused(KinSpaces.shape(ownerCaller, input)), "invalid_state");
+      assert.strictEqual(
+        yield* refused(
+          SpaceTools.shape(scope, { space: "tasks", workflow: { id, rev: 2, draft: def } }),
+        ),
+        "invalid_state",
+      );
+      assert.isTrue(
+        (yield* SpaceTools.shape(scope, { space: "tasks", workflow: { id, rev: 2, pause: true } }))
+          .ok,
+      );
+      assert.isTrue(
+        (yield* SpaceTools.shape(scope, {
+          space: "tasks",
+          workflow: { id, rev: 3, draft: { ...def, name: "Changed" } },
+        })).ok,
+      );
+      assert.strictEqual((yield* read).processes?.[0]?.name, "Changed");
+      assert.isTrue(
+        (yield* SpaceTools.shape(scope, { space: "tasks", workflow: { id, rev: 4, restore: 1 } }))
+          .ok,
+      );
+      const restored = (yield* read).processes?.[0];
+      assert.strictEqual(restored?.name, def.name);
+      assert.strictEqual(restored?.status, "draft");
+      assert.strictEqual((yield* read).rev, 0);
+      assert.isEmpty(yield* sql`SELECT 1 FROM kin_process_runs`);
+    }).pipe(Effect.provide(layer)),
+);
+
+it.effect(
+  "Chief space_shape enforces layout quality without mutating on refusal and saves icon on create or rebuild",
+  () =>
+    Effect.gen(function* () {
+      const sql = yield* SqlClient.SqlClient;
+      yield* seed;
+      yield* chiefRequest;
+
+      // Command-only page without controlsOnly:true is refused with no DB write.
+      const buttonOnly = decodeResult(
+        yield* SpaceTools.shape(
+          scope,
+          decodeShape({
+            space: "new",
+            create: "Studio desk",
+            ops: [
+              { op: "add", into: "home", part: { id: "inv", type: "slot", slot: "newInvoice" } },
+            ],
+          }),
+        ),
+      );
+      assert.isFalse(buttonOnly.ok);
+      if (!buttonOnly.ok)
+        assert.isTrue(buttonOnly.errors.some((one) => one.allowed?.includes("controlsOnly:true")));
+      assert.isEmpty(yield* sql`SELECT 1 FROM kin_space_shapes WHERE org_id = ${orgId}`);
+
+      // Same button-only page succeeds with controlsOnly:true and persists optional icon.
+      const allowedButtons = decodeResult(
+        yield* SpaceTools.shape(
+          scope,
+          decodeShape({
+            space: "new",
+            create: "Studio desk",
+            icon: "wrench",
+            controlsOnly: true,
+            ops: [
+              { op: "add", into: "home", part: { id: "inv", type: "slot", slot: "newInvoice" } },
+            ],
+          }),
+        ),
+      );
+      assert.isTrue(allowedButtons.ok);
+      if (!allowedButtons.ok || !allowedButtons.space) return;
+      assert.strictEqual(
+        (yield* SpaceTools.read(scope, { space: allowedButtons.space })).definition.icon,
+        "wrench",
+      );
+
+      // Bad work Space (commands before list, unrelated add, id-like title) is refused atomically.
+      const badWork = decodeResult(
+        yield* SpaceTools.shape(
+          scope,
+          decodeShape({
+            space: "new",
+            create: "Proof studio",
+            icon: "stamp",
+            ops: [
+              {
+                op: "add",
+                into: "home",
+                part: {
+                  id: "bar",
+                  type: "container",
+                  direction: "row",
+                  blocks: [
+                    { id: "add-inv", type: "slot", slot: "newInvoice" },
+                    { id: "add-task", type: "slot", slot: "newTask" },
+                  ],
+                },
+              },
+              {
+                op: "add",
+                into: "home",
+                part: {
+                  id: "proof-list",
+                  type: "list",
+                  title: "proof_tasks",
+                  source: { list: "work" },
+                  columns: ["title", "state"],
+                  layout: "rows",
+                },
+              },
+            ],
+          }),
+        ),
+      );
+      assert.isFalse(badWork.ok);
+      if (!badWork.ok) {
+        assert.isTrue(badWork.errors.some((one) => one.part === "bar"));
+        assert.isTrue(badWork.errors.some((one) => one.part === "add-inv"));
+        assert.isTrue(badWork.errors.some((one) => one.part === "proof-list"));
+      }
+      const savedIds = yield* sql<{
+        id: string;
+      }>`SELECT DISTINCT space_id AS id FROM kin_space_shapes WHERE org_id = ${orgId}`;
+      assert.deepStrictEqual(
+        savedIds.map((one) => one.id),
+        [allowedButtons.space],
+      );
+
+      // Fixed Space (figures and work first, related main add, human-readable titles, icon) saves cleanly.
+      const goodWork = decodeResult(
+        yield* SpaceTools.shape(
+          scope,
+          decodeShape({
+            space: "new",
+            create: "Proof studio",
+            icon: "stamp",
+            ops: [
+              {
+                op: "add",
+                into: "home",
+                part: {
+                  id: "open-count",
+                  type: "figure",
+                  title: "Open proofs",
+                  source: { list: "work" },
+                  agg: { op: "count" },
+                },
+              },
+              {
+                op: "add",
+                into: "home",
+                part: {
+                  id: "proof-list",
+                  type: "list",
+                  title: "Proofs",
+                  source: { list: "work" },
+                  columns: ["title", "state"],
+                  layout: "rows",
+                },
+              },
+              {
+                op: "add",
+                into: "home",
+                part: { id: "add-task", type: "slot", slot: "newTask" },
+              },
+            ],
+          }),
+        ),
+      );
+      assert.isTrue(goodWork.ok);
+      if (!goodWork.ok || !goodWork.space) return;
+      const proofSpace = goodWork.space;
+      const readGood = yield* SpaceTools.read(scope, { space: proofSpace });
+      assert.strictEqual(readGood.definition.icon, "stamp");
+
+      // Adding an unrelated add to an existing Space is refused and does not bump rev.
+      const badAdd = decodeResult(
+        yield* SpaceTools.shape(
+          scope,
+          decodeShape({
+            space: proofSpace,
+            rev: readGood.rev,
+            ops: [
+              { op: "add", into: "home", part: { id: "extra", type: "slot", slot: "newInvoice" } },
+            ],
+          }),
+        ),
+      );
+      assert.isFalse(badAdd.ok);
+      assert.strictEqual((yield* SpaceTools.read(scope, { space: proofSpace })).rev, readGood.rev);
+
+      // Setting icon outside create/rebuild is refused; blank rebuild updates icon or keeps it when omitted.
+      assert.strictEqual(
+        yield* refused(
+          SpaceTools.shape(
+            scope,
+            decodeShape({
+              space: proofSpace,
+              rev: readGood.rev,
+              icon: "flag",
+              ops: [{ op: "name", name: "Proofs" }],
+            }),
+          ),
+        ),
+        "invalid_state",
+      );
+      const rebuiltWithIcon = decodeResult(
+        yield* SpaceTools.shape(
+          scope,
+          decodeShape({
+            space: proofSpace,
+            rev: readGood.rev,
+            blank: true,
+            icon: "flag",
+            ops: [
+              {
+                op: "add",
+                into: "home",
+                part: { id: "queue", type: "slot", slot: "taskQueue", title: "Task queue" },
+              },
+            ],
+          }),
+        ),
+      );
+      assert.isTrue(rebuiltWithIcon.ok);
+      assert.strictEqual(
+        (yield* SpaceTools.read(scope, { space: proofSpace })).definition.icon,
+        "flag",
+      );
+      const rebuiltKeepIcon = decodeResult(
+        yield* SpaceTools.shape(
+          scope,
+          decodeShape({
+            space: proofSpace,
+            rev: rebuiltWithIcon.rev,
+            blank: true,
+            ops: [
+              {
+                op: "add",
+                into: "home",
+                part: { id: "queue", type: "slot", slot: "taskQueue", title: "Task queue" },
+              },
+            ],
+          }),
+        ),
+      );
+      assert.isTrue(rebuiltKeepIcon.ok);
+      assert.strictEqual(
+        (yield* SpaceTools.read(scope, { space: proofSpace })).definition.icon,
+        "flag",
+      );
+
+      // controlsOnly without create/blank/ops or icon from a non-Chief lead is refused.
+      assert.strictEqual(
+        yield* refused(
+          SpaceTools.shape(
+            scope,
+            decodeShape({
+              space: proofSpace,
+              rev: rebuiltKeepIcon.rev,
+              undo: true,
+              controlsOnly: true,
+            }),
+          ),
+        ),
+        "invalid_state",
+      );
+      yield* sql`UPDATE kin_leads SET domain = 'general' WHERE agent_id = ${lead}`;
+      assert.strictEqual(
+        yield* refused(
+          SpaceTools.shape(scope, decodeShape({ space: proofSpace, controlsOnly: true, ops: [] })),
+        ),
+        "not_allowed",
+      );
+    }).pipe(Effect.provide(layer)),
+);
+
+it.effect(
+  "Chief space_shape refuses newly introduced structural duplicates and incremental bypasses without mutating state",
+  () =>
+    Effect.gen(function* () {
+      const sql = yield* SqlClient.SqlClient;
+      yield* seed;
+      yield* chiefRequest;
+
+      // 1. Create a clean Deals Space with one list, one count figure, and one add button.
+      const created = decodeResult(
+        yield* SpaceTools.shape(
+          scope,
+          decodeShape({
+            space: "new",
+            team: true,
+            create: "Deal desk",
+            ops: [
+              {
+                op: "add",
+                into: "home",
+                part: {
+                  id: "open-count",
+                  type: "figure",
+                  title: "Open deals",
+                  source: { list: "deals" },
+                  agg: { op: "count" },
+                },
+              },
+              {
+                op: "add",
+                into: "home",
+                part: {
+                  id: "deal-rows",
+                  type: "list",
+                  title: "Active deals",
+                  source: { list: "deals", sort: { field: "expected", dir: "asc" } },
+                  columns: ["title", "stage", "value"],
+                  layout: "rows",
+                  views: ["rows", "table"],
+                },
+              },
+              {
+                op: "add",
+                into: "home",
+                part: { id: "add-deal", type: "slot", slot: "newDeal" },
+              },
+            ],
+          }),
+        ),
+      );
+      assert.isTrue(created.ok);
+      if (!created.ok || !created.space) return;
+      const dealSpace = created.space;
+      const teamTarget = { space: dealSpace, team: true as const };
+      const initial = yield* SpaceTools.read(scope, teamTarget);
+      const rev0 = initial.rev;
+
+      const assertUnchanged = (expectedRev: number) =>
+        Effect.gen(function* () {
+          assert.strictEqual((yield* SpaceTools.read(scope, teamTarget)).rev, expectedRev);
+        });
+
+      // 2. Duplicate list over same records/conditions (different sort, title, layout) -> refused with views fix, no mutation.
+      const dupList = decodeResult(
+        yield* SpaceTools.shape(
+          scope,
+          decodeShape({
+            ...teamTarget,
+            rev: rev0,
+            ops: [
+              {
+                op: "add",
+                into: "home",
+                part: {
+                  id: "deal-board",
+                  type: "list",
+                  title: "Deals board",
+                  source: { list: "deals", sort: { field: "title", dir: "desc" } },
+                  columns: ["title", "stage"],
+                  layout: "board",
+                  groupBy: "stage",
+                },
+              },
+            ],
+          }),
+        ),
+      );
+      assert.isFalse(dupList.ok);
+      if (dupList.ok) return;
+      assert.strictEqual(dupList.errors[0]?.part, "deal-board");
+      assert.deepStrictEqual(dupList.errors[0]?.fix, {
+        op: "set",
+        part: "deal-rows",
+        props: { views: ["rows", "table", "board"] },
+      });
+      yield* assertUnchanged(rev0);
+
+      // Applying the returned views fix succeeds.
+      const fixedViews = decodeResult(
+        yield* SpaceTools.shape(
+          scope,
+          yield* readShapeFix({
+            ...teamTarget,
+            rev: rev0,
+            ops: [dupList.errors[0]!.fix],
+          }),
+        ),
+      );
+      assert.isTrue(fixedViews.ok);
+      if (!fixedViews.ok) return;
+      let currentRev = fixedViews.rev;
+
+      // 3. Duplicate figure (same source, agg, groupBy) -> refused, no mutation.
+      const dupFig = decodeResult(
+        yield* SpaceTools.shape(
+          scope,
+          decodeShape({
+            ...teamTarget,
+            rev: currentRev,
+            ops: [
+              {
+                op: "add",
+                into: "home",
+                part: {
+                  id: "deal-count-copy",
+                  type: "figure",
+                  title: "Deal count",
+                  source: { list: "deals" },
+                  agg: { op: "count" },
+                },
+              },
+            ],
+          }),
+        ),
+      );
+      assert.isFalse(dupFig.ok);
+      if (!dupFig.ok) assert.strictEqual(dupFig.errors[0]?.part, "deal-count-copy");
+      yield* assertUnchanged(currentRev);
+
+      // 4. list.total + same-scope sum figure -> refused with safe total:null fix, no mutation.
+      const addTotal = decodeResult(
+        yield* SpaceTools.shape(
+          scope,
+          decodeShape({
+            ...teamTarget,
+            rev: currentRev,
+            ops: [{ op: "set", part: "deal-rows", props: { total: "value" } }],
+          }),
+        ),
+      );
+      assert.isTrue(addTotal.ok);
+      if (!addTotal.ok) return;
+      currentRev = addTotal.rev;
+
+      const sumFigOp = {
+        op: "add" as const,
+        into: "home",
+        after: "open-count",
+        part: {
+          id: "pipeline-value",
+          type: "figure",
+          title: "Pipeline value",
+          source: { list: "deals" },
+          agg: { op: "sum", field: "value" },
+        },
+      };
+      const dupTotal = decodeResult(
+        yield* SpaceTools.shape(
+          scope,
+          decodeShape({ ...teamTarget, rev: currentRev, ops: [sumFigOp] }),
+        ),
+      );
+      assert.isFalse(dupTotal.ok);
+      if (!dupTotal.ok) {
+        assert.strictEqual(dupTotal.errors[0]?.part, "deal-rows");
+        assert.deepStrictEqual(dupTotal.errors[0]?.fix, {
+          op: "set",
+          part: "deal-rows",
+          props: { total: null },
+        });
+      }
+      yield* assertUnchanged(currentRev);
+
+      // Atomic batch using the returned fix + sum figure succeeds cleanly.
+      const atomicTotalFix = decodeResult(
+        yield* SpaceTools.shape(
+          scope,
+          decodeShape({
+            ...teamTarget,
+            rev: currentRev,
+            ops: [{ op: "set", part: "deal-rows", props: { total: null } }, sumFigOp],
+          }),
+        ),
+      );
+      assert.isTrue(atomicTotalFix.ok);
+      if (!atomicTotalFix.ok) return;
+      currentRev = atomicTotalFix.rev;
+
+      // 5. Repeated identical native slot (`dealFilters` / `taskQueue`) -> refused with no DB write.
+      const dupNative = decodeResult(
+        yield* SpaceTools.shape(
+          scope,
+          decodeShape({
+            space: "new",
+            create: "Queue dup",
+            ops: [
+              {
+                op: "add",
+                into: "home",
+                part: { id: "q1", type: "slot", slot: "taskQueue", title: "Task queue" },
+              },
+              {
+                op: "add",
+                into: "home",
+                part: { id: "q2", type: "slot", slot: "taskQueue", title: "Second queue" },
+              },
+            ],
+          }),
+        ),
+      );
+      assert.isFalse(dupNative.ok);
+      if (!dupNative.ok) assert.strictEqual(dupNative.errors[0]?.part, "q2");
+
+      const dupFilters = decodeResult(
+        yield* SpaceTools.shape(
+          scope,
+          decodeShape({
+            ...teamTarget,
+            rev: currentRev,
+            ops: [
+              {
+                op: "add",
+                into: "home",
+                after: "pipeline-value",
+                part: { id: "df1", type: "slot", slot: "dealFilters" },
+              },
+              {
+                op: "add",
+                into: "home",
+                after: "df1",
+                part: { id: "df2", type: "slot", slot: "dealFilters" },
+              },
+            ],
+          }),
+        ),
+      );
+      assert.isFalse(dupFilters.ok);
+      if (!dupFilters.ok) assert.strictEqual(dupFilters.errors[0]?.part, "df2");
+      yield* assertUnchanged(currentRev);
+
+      // 6. Incremental bypasses: hiding all work, moving work after command, side-column command before work -> all refused, no mutation.
+      const hideAllWork = decodeResult(
+        yield* SpaceTools.shape(
+          scope,
+          decodeShape({
+            ...teamTarget,
+            rev: currentRev,
+            ops: [
+              { op: "set", part: "open-count", props: { hidden: true } },
+              { op: "set", part: "pipeline-value", props: { hidden: true } },
+              { op: "set", part: "deal-rows", props: { hidden: true } },
+            ],
+          }),
+        ),
+      );
+      assert.isFalse(hideAllWork.ok);
+      if (!hideAllWork.ok)
+        assert.isTrue(hideAllWork.errors.some((one) => one.allowed?.includes("controlsOnly:true")));
+      yield* assertUnchanged(currentRev);
+
+      const moveWorkBelowCmd = decodeResult(
+        yield* SpaceTools.shape(
+          scope,
+          decodeShape({
+            ...teamTarget,
+            rev: currentRev,
+            ops: [
+              { op: "move", part: "open-count", into: "home", after: "add-deal" },
+              { op: "move", part: "pipeline-value", into: "home", after: "open-count" },
+              { op: "move", part: "deal-rows", into: "home", after: "pipeline-value" },
+            ],
+          }),
+        ),
+      );
+      assert.isFalse(moveWorkBelowCmd.ok);
+      if (!moveWorkBelowCmd.ok)
+        assert.isTrue(moveWorkBelowCmd.errors.some((one) => one.part === "add-deal"));
+      yield* assertUnchanged(currentRev);
+
+      const sideBypass = decodeResult(
+        yield* SpaceTools.shape(
+          scope,
+          decodeShape({
+            ...teamTarget,
+            rev: currentRev,
+            ops: [
+              { op: "set", part: "add-deal", props: { column: "side" } },
+              { op: "move", part: "add-deal", into: "home", after: "start" },
+            ],
+          }),
+        ),
+      );
+      assert.isFalse(sideBypass.ok);
+      if (!sideBypass.ok) assert.isTrue(sideBypass.errors.some((one) => one.part === "add-deal"));
+      yield* assertUnchanged(currentRev);
+
+      // Revealing a hidden command placed before work, and changing actions.items to an unrelated domain -> refused, no mutation.
+      const prepHiddenAndActions = decodeResult(
+        yield* SpaceTools.shape(
+          scope,
+          decodeShape({
+            ...teamTarget,
+            rev: currentRev,
+            ops: [
+              { op: "set", part: "add-deal", props: { hidden: true } },
+              { op: "move", part: "add-deal", into: "home", after: "start" },
+              {
+                op: "add",
+                into: "home",
+                part: {
+                  id: "deal-actions",
+                  type: "actions",
+                  items: [
+                    {
+                      id: "quick-deal",
+                      label: "Quick deal",
+                      op: "record.add",
+                      list: "deals",
+                      ask: ["title"],
+                    },
+                  ],
+                },
+              },
+            ],
+          }),
+        ),
+      );
+      assert.isTrue(prepHiddenAndActions.ok, JSON.stringify(prepHiddenAndActions));
+      if (!prepHiddenAndActions.ok) return;
+      currentRev = prepHiddenAndActions.rev;
+
+      const revealHidden = decodeResult(
+        yield* SpaceTools.shape(
+          scope,
+          decodeShape({
+            ...teamTarget,
+            rev: currentRev,
+            ops: [{ op: "set", part: "add-deal", props: { hidden: false } }],
+          }),
+        ),
+      );
+      assert.isFalse(revealHidden.ok);
+      if (!revealHidden.ok)
+        assert.isTrue(revealHidden.errors.some((one) => one.part === "add-deal"));
+      yield* assertUnchanged(currentRev);
+
+      const editActionsUnrelated = decodeResult(
+        yield* SpaceTools.shape(
+          scope,
+          decodeShape({
+            ...teamTarget,
+            rev: currentRev,
+            ops: [
+              {
+                op: "set",
+                part: "deal-actions",
+                props: {
+                  items: [
+                    {
+                      id: "bad-invoice",
+                      label: "New invoice",
+                      op: "record.add",
+                      list: "invoices",
+                      ask: ["title"],
+                    },
+                  ],
+                },
+              },
+            ],
+          }),
+        ),
+      );
+      assert.isFalse(editActionsUnrelated.ok);
+      if (!editActionsUnrelated.ok)
+        assert.isTrue(
+          editActionsUnrelated.errors.some(
+            (one) => one.part === "deal-actions" && one.message.includes("isn't shown"),
+          ),
+        );
+      yield* assertUnchanged(currentRev);
+
+      // 7. Legitimate filtered comparison + per-tab variant + starter restore work cleanly.
+      const legitimate = decodeResult(
+        yield* SpaceTools.shape(
+          scope,
+          decodeShape({
+            ...teamTarget,
+            rev: currentRev,
+            ops: [
+              {
+                op: "add",
+                into: "home",
+                part: {
+                  id: "my-deals",
+                  type: "list",
+                  title: "My deals",
+                  source: { list: "deals", where: [{ field: "owner", op: "is", value: "me" }] },
+                  columns: ["title", "stage"],
+                  layout: "rows",
+                },
+              },
+              { op: "page.add", page: { id: "board-view", title: "Board view" } },
+              {
+                op: "add",
+                into: "board-view",
+                part: {
+                  id: "tab-deals",
+                  type: "list",
+                  title: "Deals board",
+                  source: { list: "deals" },
+                  columns: ["title", "stage"],
+                  layout: "board",
+                  groupBy: "stage",
+                },
+              },
+            ],
+          }),
+        ),
+      );
+      assert.isTrue(legitimate.ok);
+
+      // Legacy Prospects starter edit (pre-existing open-value + pipeline.total) and restore:0 succeed.
+      const editProspects = decodeResult(
+        yield* SpaceTools.shape(
+          scope,
+          decodeShape({
+            space: "prospects",
+            ops: [{ op: "set", part: "pipeline", props: { layout: "rows", groupBy: null } }],
+          }),
+        ),
+      );
+      assert.isTrue(editProspects.ok);
+      if (!editProspects.ok) return;
+      const restored = decodeResult(
+        yield* SpaceTools.shape(
+          scope,
+          decodeShape({ space: "prospects", rev: editProspects.rev, restore: 0 }),
+        ),
+      );
+      assert.isTrue(restored.ok);
+      assert.isEmpty(
+        yield* sql`SELECT 1 FROM kin_space_shapes WHERE org_id = ${orgId} AND space_id = 'mine-queuedup'`,
+      );
     }).pipe(Effect.provide(layer)),
 );

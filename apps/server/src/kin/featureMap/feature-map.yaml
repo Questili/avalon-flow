@@ -2084,7 +2084,7 @@ features:
   - id: spaces-off-bar
     name: Open a Space that is not pinned
     tab: chats
-    web: [home, "button:Spaces & more"]
+    web: [home, "section:Spaces"]
     phone: [tab:chats, "button:All spaces", KinBarPlaces]
     roles: { owner: both, co_owner: both, lead: both, member: both }
     note: >-

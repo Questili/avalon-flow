@@ -1362,7 +1362,9 @@ const rank = (record: KinRecord, names: KinWorkNames, now: Date) => {
  * waiting on them says so, and how long ago it was asked, where its holder would be.
  */
 export function kinClientNextList(
-  page: Pick<KinPartyPage, "party" | "weOwe" | "theyOwe">,
+  page: Pick<KinPartyPage, "party" | "weOwe" | "theyOwe" | "projectsTotal"> & {
+    readonly projects: readonly Pick<KinProjectRow, "key">[];
+  },
   names: KinWorkNames,
   now: Date,
   shown: number = KIN_CLIENT_NEXT_SHOWN,
@@ -1379,9 +1381,20 @@ export function kinClientNextList(
       a.key.localeCompare(b.key),
   );
   const total = page.weOwe.total + page.theyOwe.total;
+  const preview = ordered.slice(0, shown);
+  // The project is named just below Next. Keep row labels whenever they distinguish the work.
+  const first = preview[0]?.project;
+  const project =
+    first &&
+    preview.length > 1 &&
+    (page.projectsTotal ?? page.projects.length) === 1 &&
+    page.projects[0]?.key === first.key &&
+    preview.every((record) => record.project?.key === first.key)
+      ? first
+      : null;
   return {
-    rows: ordered.slice(0, shown).map((record) => {
-      const row = kinWorkRow(record, names, now, { party: ref, project: null, sided: true });
+    rows: preview.map((record) => {
+      const row = kinWorkRow(record, names, now, { party: ref, project, sided: true });
       const theirs = record.side === "theirs";
       if (!theirs) return { ...row, promise: kinPromiseOf(record), theirs };
       const asked = KIN_CLIENT_PAGE.asked(daysBetween(record.createdAt, now));

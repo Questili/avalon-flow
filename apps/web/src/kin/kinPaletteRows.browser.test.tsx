@@ -166,7 +166,13 @@ const KIN_ROWS =
 
 function setup(
   destinations: ReadonlyArray<KinDestination>,
-  spaces: ReadonlyArray<{ id: string; name: string; dock: boolean; customized?: true }> = [],
+  spaces: ReadonlyArray<{
+    id: string;
+    name: string;
+    dock: boolean;
+    customized?: true;
+    archived?: true;
+  }> = [],
 ) {
   useCommandPaletteStore.setState(useCommandPaletteStore.getInitialState(), true);
   groupsSeen.values = [];
@@ -386,6 +392,55 @@ describe("Kin's rows in the command palette", () => {
         `/kin/${target.environmentId}/${target.orgId}/clients`,
       ),
     );
+  });
+
+  it("gives a project lead one Projects row on Clients' shortcut, and no Prospects", async () => {
+    setup(
+      ["chats", "tasks", "clients", "files"],
+      [
+        { id: "tasks", name: "Tasks", dock: true },
+        { id: "projects", name: "Projects", dock: true },
+        { id: "prospects", name: "Prospects", dock: false },
+      ],
+    );
+    appAtomRegistry.set(placesSeen.owner as Atom.Writable<boolean>, false);
+    fixture.me = { places: { clients: false } };
+    using _mac = onMac();
+    await using screen = await renderPalette();
+
+    expect(kinRowNames().filter((name) => /^(Clients|Projects|Files)/.test(name))).toEqual([
+      "Projects⌘3",
+      "Files: every document and file, in its folder⌘4",
+    ]);
+    const values = groupsSeen.values.at(-1) ?? [];
+    expect(values).toContain("action:kin-clients");
+    expect(values).not.toContain("action:kin-space-projects");
+    expect(values).not.toContain("action:kin-space-prospects");
+    expect(values).not.toContain("action:kin-projects");
+
+    await userEvent.type(page.getByRole("combobox"), "blocked");
+    await userEvent.click(page.getByRole("option", { name: /^Projects/ }));
+    await vi.waitFor(() =>
+      expect(screen.router!.state.location.pathname).toBe(
+        `/kin/${target.environmentId}/${target.orgId}/space/projects`,
+      ),
+    );
+  });
+
+  it("offers Clients' Projects tab only where its address keeps it", async () => {
+    // With the Clients Space drawing Clients, the tab's address would land on that Space.
+    setup(
+      ["chats", "clients"],
+      [
+        { id: "clients", name: "Clients", dock: true },
+        { id: "projects", name: "Projects", dock: false, archived: true },
+      ],
+    );
+    await using _screen = await renderPalette();
+    const values = groupsSeen.values.at(-1) ?? [];
+    expect(values).toContain("action:kin-clients");
+    expect(values).not.toContain("action:kin-projects");
+    expect(values).toContain("action:kin-space-projects");
   });
 
   it("finds Prospects by the word deals even when it isn't docked, and opens it", async () => {

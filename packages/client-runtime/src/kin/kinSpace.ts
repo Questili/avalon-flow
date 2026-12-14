@@ -1,5 +1,11 @@
 import {
   formatKinMoney,
+  KIN_SPACE_COMMANDS,
+  KIN_SPACE_RECORD_SLOTS,
+  kinSpaceIsRecordSlot,
+  KIN_SPACE_NATIVE_SLOTS,
+  kinSpaceIsCommand,
+  kinSpaceIsNativeSlot,
   formatKinWhen,
   kinSpaceBlocks,
   kinSpaceIsBuiltin,
@@ -20,7 +26,7 @@ import {
   type KinSpaceView,
 } from "@t3tools/contracts";
 import * as Stream from "effect/Stream";
-import { msg } from "gt-i18n";
+import { mFallback, msg, type M } from "gt-i18n";
 
 import { subscribe } from "../rpc/index.ts";
 import { resubscribeWhenKinReturns, retryWhileKinUnavailable } from "./kinStreams.ts";
@@ -88,6 +94,7 @@ export const KIN_SPACE_COPY = {
   total: msg("Total"),
   undoLayout: msg("Undo last layout change"),
   reset: msg("Back to the starter layout"),
+  clearLayout: msg("Clear this layout"),
   backToStarter: msg("Back to the starter layout"),
   yours: msg("Your layout"),
   starter: msg("Starter layout"),
@@ -215,10 +222,7 @@ export function kinSpaceValueText(
 export type KinSpaceMorph = KinSpaceLayout | "figure";
 export const kinSpaceMorphs = (
   fields: ReadonlyArray<KinSpaceField>,
-): ReadonlyArray<KinSpaceMorph> => [
-  ...kinSpaceLayoutsFor(fields).filter((layout) => layout !== "calendar"),
-  "figure",
-];
+): ReadonlyArray<KinSpaceMorph> => [...kinSpaceLayoutsFor(fields), "figure"];
 
 /**
  * The op that turns a data block into another shape, keeping its source, and its grouping and
@@ -246,7 +250,10 @@ export function kinSpaceMorph(
         groupBy,
       },
     };
-  if (to === "calendar") return null;
+  const date =
+    fields.find((field) => field.name === "due" && kinSpaceFits.date(field)) ??
+    fields.find(kinSpaceFits.date);
+  if (to === "calendar" && !date) return null;
   const group = to === "board" ? (groupBy ?? fields.find(kinSpaceFits.group)?.name) : groupBy;
   if (group === undefined) return null;
   return {
@@ -255,6 +262,11 @@ export function kinSpaceMorph(
     props: {
       type: "list",
       layout: to,
+      ...(to === "calendar" && date
+        ? { dateField: date.name }
+        : block.type === "list" && block.layout === "calendar"
+          ? { dateField: null }
+          : {}),
       groupBy: group,
       ...(block.type === "list"
         ? {}
@@ -266,9 +278,33 @@ export function kinSpaceMorph(
   };
 }
 
-/** A block's title, or its id when it has none. */
-export const kinSpaceBlockTitle = (block: KinSpaceBlock | KinSpaceContainer) =>
-  block.title ?? block.id;
+/** Older saved layouts can omit a title. Never display the internal part key in its place. */
+export function kinSpaceBlockTitle(block: KinSpaceBlock | KinSpaceContainer, m: M = mFallback) {
+  if (block.type === "slot" && kinSpaceIsCommand(block.slot)) return KIN_SPACE_COMMANDS[block.slot];
+  if (block.type === "slot" && kinSpaceIsRecordSlot(block.slot))
+    return KIN_SPACE_RECORD_SLOTS[block.slot];
+  if (block.title?.trim()) return block.title;
+  if (block.type === "actions") return block.items.map((item) => item.label).join(" / ");
+  if (block.type === "container")
+    return block.blocks.every((child) => child.type === "figure")
+      ? m(msg("Summary"))
+      : m(msg("Section"));
+  if (block.type === "slot")
+    return kinSpaceIsNativeSlot(block.slot) ? KIN_SPACE_NATIVE_SLOTS[block.slot] : m(msg("Deals"));
+  if (block.type === "record") return m(msg("Details"));
+  if (block.type === "figure" || block.type === "chart")
+    return block.agg.op === "sum" ? m(msg("Total")) : m(msg("Count"));
+  const { list } = block.source;
+  return kinSpaceIsBuiltin(list)
+    ? {
+        work: m(msg("Tasks")),
+        projects: m(msg("Projects")),
+        clients: m(msg("Clients")),
+        deals: m(msg("Deals")),
+        invoices: m(msg("Invoices")),
+      }[list]
+    : m(msg("Entries"));
+}
 
 /** Full view keeps the selected key. A deal already opens on its complete page. */
 export function kinSpaceFullRecord(view: Pick<KinSpaceView, "opened">, key: KinRecordKey | null) {

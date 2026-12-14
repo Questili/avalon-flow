@@ -1,18 +1,14 @@
 // oxlint-disable effecttsgo/node-builtin-import -- installed only on an owned verify-kin server.
 import * as NodePath from "node:path";
-import { instanceOf, ROOT } from "../../kin-verify/instance.ts";
+import { instanceOf, isVerifyServerEntry, ROOT } from "../../kin-verify/instance.ts";
 import { clockFile, readEpoch, scopedDate } from "./server-clock.ts";
 
 const name = process.env.KIN_SIM_INSTANCE;
 const entry = process.argv[1] && NodePath.resolve(process.argv[1]);
 const checkoutEntry = NodePath.join(ROOT, "apps/server/src/bin.ts");
-const appEntry = NodePath.join(process.env.KIN_SIM_APP_ROOT ?? ROOT, "apps/server/src/bin.ts");
+const appEntry = isVerifyServerEntry(entry);
 
-if (
-  process.env.KIN_SIM_SCENARIO_TIME === "1" &&
-  name &&
-  (entry === checkoutEntry || entry === appEntry)
-) {
+if (process.env.KIN_SIM_SCENARIO_TIME === "1" && name && (entry === checkoutEntry || appEntry)) {
   const instance = instanceOf(name, process.env.KIN_SIM_CHECKOUT_ROOT);
   const base = process.argv.indexOf("--base-dir", 3);
   const cli =
@@ -21,7 +17,7 @@ if (
     base >= 0 &&
     process.argv[base + 1] === instance.home;
   const server =
-    entry === appEntry &&
+    appEntry &&
     process.env.T3CODE_DEV_INSTANCE === `kin-verify-${name}` &&
     process.env.T3CODE_HOME === instance.home &&
     process.env.KIN_VERIFY_DIR === instance.meta;

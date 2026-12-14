@@ -7,26 +7,61 @@ import {
   kinWorkOnlyOwner,
 } from "@t3tools/client-runtime/kin/kinWork";
 
+import {
+  createContext,
+  use,
+  useEffect,
+  useRef,
+  type ComponentProps,
+  type ComponentRef,
+  type ReactNode,
+} from "react";
+import { View } from "react-native";
+import { kinSpaceBankSetup, type KinSpaceBlock, type KinSpaceSlot } from "@t3tools/contracts";
+import { AppText as Text } from "../../components/ui/AppText";
+import { KinSpaceInlineMenus } from "./KinSpaceInline";
 import { EmptyState } from "../../components/ui/EmptyState";
+import { RefreshControl } from "../../components/ui/RefreshControl";
 import { connectionAtomRuntime } from "../../connection/runtime";
 import { appAtomRegistry } from "../../state/atom-registry";
 import { KinLoadFailed } from "./components/KinLoadFailed";
 import { KinLoading } from "./components/KinScreenState";
 import { KinMoneyHeroSkeleton } from "./components/KinSkeletons";
-import { KinWorkStaleNotice } from "./components/KinWorkPieces";
-import { useKinMoneyAccess, useKinMoneyHome, useKinMoneyMenus } from "./KinWorkMoney";
+import { useKinBankRead } from "./KinMoneyHome";
+import { KinScrollView } from "./components/KinScrollView";
+import { kinTabActions, kinTabFoot, useKinTab } from "./components/KinTab";
+import { KinWorkFrame, KinWorkStaleNotice } from "./components/KinWorkPieces";
+import {
+  KinMoneyReadyPart,
+  type KinMoneyBankSetup,
+  useKinMoneyAccess,
+  useKinMoneyHome,
+  useKinMoneyMenus,
+} from "./KinWorkMoney";
+import { KinWorkSearch } from "./KinWorkSearch";
 import { retryKinAccess } from "./state/kinClient";
-import type { KinSpaceKit } from "./state/kinSpaceKit";
-import { refreshKinWorkLive, useKinWork, useKinWorkDirectory } from "./state/useKinWork";
+import { kinSpaceMoneyParts, type KinSpaceKit } from "./state/kinSpaceKit";
+import {
+  refreshKinWorkLive,
+  useKinWork,
+  useKinWorkDirectory,
+  type KinWorkTarget,
+} from "./state/useKinWork";
 
 /**
  * Money's home inside a Space: the same blocks, rows, pages and bar menus as Money's own page.
  * `body` goes in the Space's scroll view (it has none of its own); `menus` and `pull` are that
  * frame's. `searchable` is true once this person may use Money, as Money's page offers its search
- * then.
+ * then. Inline, with no parts of its own, `body` keeps Money's notices: stale, scope and empty.
  */
 export function useKinSpaceMoneyHome(props: {
   readonly kit: KinSpaceKit;
+  readonly inline?: {
+    readonly actions: boolean;
+    readonly showEmpty: boolean;
+    /** The page's visible `bankUnread` setup slots. */
+    readonly bankSetup: KinMoneyBankSetup;
+  };
   /** The Money blocks this layout shows, in order. The Space owns choosing them. */
   readonly parts: ReadonlyArray<KinMoneyBlock>;
 }) {
@@ -37,7 +72,12 @@ export function useKinSpaceMoneyHome(props: {
   const ready = work._tag === "ready";
   const allowed = ready && access._tag === "allowed";
   const directory = useKinWorkDirectory(target, ready);
-  const { frame, body } = useKinMoneyHome({
+  const {
+    frame,
+    body,
+    ready: moneyReady,
+  } = useKinMoneyHome({
+    inline: props.inline,
     target,
     enabled: allowed,
     stale: ready && work.stale,
@@ -45,7 +85,17 @@ export function useKinSpaceMoneyHome(props: {
     names: directory.names,
     parts: props.parts,
   });
-  const menus = useKinMoneyMenus(target, !allowed || frame.menusAllowed !== true);
+  // Only a `bankUnread` slot a read balance hid moves to the menu: never a shown or removed one.
+  const placed = props.inline?.bankSetup ?? NO_BANK_SETUP;
+  const bankRead = useKinBankRead(
+    target,
+    allowed && access.ownerLevel && (placed.alerts || placed.statement),
+  );
+  const menus = useKinMoneyMenus(
+    target,
+    !allowed || frame.menusAllowed !== true || props.inline?.actions === false,
+    props.inline === undefined ? undefined : bankRead ? placed : NO_BANK_SETUP,
+  );
   const refreshAccess = () => {
     retryKinAccess(target.environmentId);
     appAtomRegistry.refresh(
@@ -60,6 +110,20 @@ export function useKinSpaceMoneyHome(props: {
         frame.onRefresh();
       }
     : refreshAccess;
+  if (
+    props.inline &&
+    (work._tag === "refused" ||
+      access._tag === "workRefused" ||
+      access._tag === "sectionOff" ||
+      access._tag === "refused")
+  ) {
+    return {
+      menus: [],
+      searchable: false,
+      pull: { refreshing: false, onRefresh: refreshAccess },
+      body: null,
+    };
+  }
   if (work._tag === "refused" || access._tag === "workRefused") {
     return {
       menus: [],
@@ -121,11 +185,12 @@ export function useKinSpaceMoneyHome(props: {
     };
   }
   return {
+    ready: moneyReady,
     menus,
     searchable: true,
     pull: { refreshing: frame.refreshing, onRefresh },
     body:
-      props.parts.length === 0 ? null : (
+      props.parts.length === 0 && props.inline === undefined ? null : (
         <>
           {frame.stale ? (
             <KinWorkStaleNotice
@@ -138,4 +203,157 @@ export function useKinSpaceMoneyHome(props: {
         </>
       ),
   };
+}
+
+const NO_BANK_SETUP: KinMoneyBankSetup = { alerts: false, statement: false };
+
+type MoneyParts = ReadonlyMap<string, KinMoneyBlock | null>;
+const SpaceMoney = createContext<{
+  readonly first: string;
+  readonly slots: MoneyParts;
+  readonly money: ReturnType<typeof useKinSpaceMoneyHome>;
+} | null>(null);
+
+type FrameProps = Pick<
+  ComponentProps<typeof KinWorkFrame>,
+  "title" | "onBack" | "actions" | "menus" | "search" | "form" | "showTop" | "pull" | "children"
+> & { readonly kit: KinSpaceKit };
+
+/** Subscribe once per Space, even when several Money sections are mixed into its page. */
+export function KinSpaceFrame({
+  kit,
+  parts,
+  ...frame
+}: FrameProps & { readonly parts: readonly KinSpaceBlock[] }) {
+  const slots = kinSpaceMoneyParts(parts, kit.view.ownerLevel);
+  const first = slots.keys().next().value;
+  return first === undefined ? (
+    <KinWorkFrame {...frame} />
+  ) : (
+    <MoneySlotsFrame
+      {...frame}
+      kit={kit}
+      slots={slots}
+      first={first}
+      bankSetup={kinSpaceBankSetup(parts)}
+    />
+  );
+}
+
+function MoneySlotsFrame({
+  kit,
+  slots,
+  first,
+  bankSetup,
+  ...frame
+}: FrameProps & { first: string; slots: MoneyParts; bankSetup: KinMoneyBankSetup }) {
+  const parts = [...slots.values()];
+  const money = useKinSpaceMoneyHome({
+    kit,
+    parts: [],
+    inline: {
+      actions: parts.includes(null),
+      showEmpty: parts.some((part) => part === "owed" || part === "look" || part === "ledgers"),
+      bankSetup,
+    },
+  });
+  const pull = {
+    refreshing: money.pull.refreshing || frame.pull?.refreshing === true,
+    onRefresh: () => {
+      frame.pull?.onRefresh();
+      money.pull.onRefresh();
+    },
+  };
+  // A page whose lists share a search keeps it; otherwise Money's own search is its one search.
+  const moneySearch = money.searchable && frame.search === undefined && kit.openKey === null;
+  return (
+    <SpaceMoney value={{ first, money, slots }}>
+      {moneySearch ? (
+        <KinSpaceMoneySearchFrame target={kit.target} bar={frame} pull={pull}>
+          {frame.children}
+        </KinSpaceMoneySearchFrame>
+      ) : (
+        <KinWorkFrame {...frame} pull={pull} />
+      )}
+    </SpaceMoney>
+  );
+}
+
+/** Money's page searches from its bar; a Space showing Money has the same search, behind the same gate. */
+export function KinSpaceMoneySearchFrame(props: {
+  readonly target: KinWorkTarget;
+  readonly bar: Pick<FrameProps, "title" | "onBack" | "actions" | "menus" | "showTop">;
+  readonly pull: { readonly refreshing: boolean; readonly onRefresh: () => void };
+  readonly children: ReactNode;
+}) {
+  const { bar, pull } = props;
+  const tab = useKinTab();
+  const scroll = useRef<ComponentRef<typeof KinScrollView>>(null);
+  const { showTop } = bar;
+  // oxlint-disable-next-line t3code/no-unreasoned-state-sync -- moves the native scroll view so a layout problem, drawn at the top, isn't left out of sight
+  useEffect(() => {
+    if (showTop) scroll.current?.scrollTo({ y: 0, animated: true });
+  }, [showTop]);
+  return (
+    <View collapsable={false} className="flex-1 bg-screen">
+      <KinWorkSearch
+        {...props.target}
+        inline={{
+          header: {
+            title: bar.title,
+            ...(bar.onBack ? { onBack: bar.onBack } : {}),
+            actions: kinTabActions(tab, bar.actions ?? []),
+            ...(bar.menus ? { menus: bar.menus } : {}),
+          },
+          refreshing: pull.refreshing,
+          onRefresh: pull.onRefresh,
+          bottomClearance: tab?.bottomClearance ?? 0,
+        }}
+      >
+        <KinScrollView
+          ref={scroll}
+          className="flex-1"
+          contentInsetAdjustmentBehavior="automatic"
+          keyboardShouldPersistTaps="handled"
+          refreshControl={
+            <RefreshControl refreshing={pull.refreshing} onRefresh={pull.onRefresh} />
+          }
+          contentContainerStyle={{
+            paddingTop: 8,
+            paddingBottom: kinTabFoot(tab?.bottomClearance ?? 0),
+            gap: 16,
+          }}
+        >
+          <View className="gap-4 px-4">{props.children}</View>
+        </KinScrollView>
+      </KinWorkSearch>
+    </View>
+  );
+}
+
+export function KinSpaceMoneySlot({ block }: { block: KinSpaceSlot }) {
+  const scope = use(SpaceMoney);
+  const part = scope?.slots.get(block.id);
+  if (!scope || part === undefined) return null;
+  const { money, first } = scope;
+  const ready = money.ready;
+  return (
+    <>
+      {first === block.id ? money.body : null}
+      {!ready ? null : part !== null ? (
+        <KinMoneyReadyPart {...ready} block={block} part={part} />
+      ) : money.menus.length === 0 ? null : (
+        <View className="gap-2">
+          {block.title && (
+            <Text accessibilityRole="header" textRole="headline">
+              {block.title}
+            </Text>
+          )}
+          <View className="flex-row flex-wrap gap-x-2">
+            <KinSpaceInlineMenus menus={money.menus} />
+          </View>
+        </View>
+      )}
+    </>
+  );
 }

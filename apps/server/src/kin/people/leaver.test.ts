@@ -1486,6 +1486,8 @@ const HOLDS_SOMEONE: Record<string, string> = {
   kin_social_posts: "agent_id confirmed_by",
   // K298 revokes the grant on removal; rejoining requires a new grant.
   kin_space_editors: "person_id",
+  // Personal execution authority never transfers; a departure stops outstanding runs.
+  kin_space_processes: "agent_id person_id",
   // A person's own layout and its history: nothing acts on it after they leave, and it is theirs on return.
   kin_space_shapes: "agent_id person_id set_by",
   kin_tasks_keys: "person_id",

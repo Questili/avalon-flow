@@ -1,25 +1,39 @@
-import { useProspectMatches } from "@t3tools/client-runtime/kin/react/kinProspectSearch";
+import { kinSpaceHome } from "@t3tools/client-runtime/kin/kinSpaceHome";
+import {
+  useProspectMatches,
+  visibleParts,
+} from "@t3tools/client-runtime/kin/react/kinProspectSearch";
 import { useNavigation } from "@react-navigation/native";
 import { KIN_READ_COPY } from "@t3tools/client-runtime/kin/kinAnswers";
 import {
   KIN_DEALS,
   kinDealRow,
+  kinIsDealKey,
   kinDealPill,
   kinDealsMatching,
   kinDealsCount,
   kinDealsHeader,
   kinDealsNotRead,
 } from "@t3tools/client-runtime/kin/kinDeals";
+import { KinSpaceRecordActions } from "./KinSpaceRecordActions";
 import { KIN_SPACE_COPY } from "@t3tools/client-runtime/kin/kinSpace";
 import {
   KIN_DEALS_CAP,
+  kinSpaceIsCommand,
+  kinSpaceIsRecordSlot,
+  kinSpaceListsRead,
+  kinSpaceIsNativeSlot,
+  KIN_SPACE_SLOT_PART,
+  type KinSpaceNativeSlot,
+  type KinSpaceBody,
+  type KinRecordKey,
   type KinDealState,
   type KinDealsResult,
   type KinSpaceBlock,
 } from "@t3tools/contracts";
 import { msg } from "gt-react-native";
-import { useState } from "react";
-import { View } from "react-native";
+import { useState, type ReactNode } from "react";
+import { Pressable, View } from "react-native";
 
 import { AppText as Text } from "../../components/ui/AppText";
 import type { AppBarSearch } from "../../components/ui/AppBar.types";
@@ -39,13 +53,70 @@ import { useKinDeals } from "./state/useKinDeals";
 import { useKinRates } from "./state/useKinMoney";
 import { useKinWorkDirectory } from "./state/useKinWork";
 
+/** `onSelect` runs on a tab change, so a search or filter for one tab isn't carried to the next. */
+export function useKinSpaceTabs(kit: KinSpaceKit, onSelect?: () => void) {
+  const { view, m } = kit;
+  const [selected, select] = useState<string>();
+  const layout = kinSpaceHome(view, m, selected);
+  const tabs =
+    layout.tabs.length < 2 ? null : (
+      <View className="flex-row flex-wrap gap-x-2 gap-y-1">
+        {layout.tabs.map(({ id, title }) => {
+          const active = layout.page?.id === id;
+          return (
+            <Pressable
+              key={id}
+              accessibilityRole="tab"
+              accessibilityLabel={title}
+              accessibilityState={{ selected: active }}
+              className="min-h-12 min-w-12 max-w-full justify-center active:opacity-70"
+              onPress={() => {
+                if (!active) onSelect?.();
+                select(id);
+              }}
+            >
+              <Chip label={title} selected={active} wrap />
+            </Pressable>
+          );
+        })}
+      </View>
+    );
+  if (!tabs || kit.openKey || !layout.page) return { layout, tabs, activeKit: kit };
+  // Page-level search and Add only see this tab. Layout changes still address the full Space.
+  const blocks = visibleParts(layout.page.blocks).filter((block) => block.type !== "container");
+  const body = { ...view.body, pages: [{ ...layout.page, blocks }] };
+  const lists = kinSpaceListsRead(body);
+  const can = { ...view.can, add: view.can.add.filter((list) => lists.includes(list)) };
+  return { layout, tabs, activeKit: { ...kit, view: { ...view, body, can } } };
+}
+
+/** Old links and the starter deal page open the full deal. An authored page owns its other blocks. */
+export function kinSpaceStandaloneDeal(body: KinSpaceBody, pageId: string | undefined) {
+  const page = body.pages.find((one) => one.id === pageId && one.param === "key");
+  if (!page) return true;
+  const parts = visibleParts(page.blocks);
+  return parts.length === 1 && parts[0]?.type === "slot" && parts[0].slot === "deal";
+}
+
 type SlotProps = {
   readonly kit: KinSpaceKit;
   readonly block: Extract<KinSpaceBlock, { type: "slot" }>;
 };
 
-export function KinSpaceSlot({ block, kit }: SlotProps) {
-  if (block.hidden) return null;
+export function KinSpaceSlot({
+  block,
+  kit,
+  renderNative,
+  renderDeal,
+}: SlotProps & {
+  readonly renderDeal?: (key: KinRecordKey) => ReactNode;
+  readonly renderNative: (part: (typeof KIN_SPACE_SLOT_PART)[KinSpaceNativeSlot]) => ReactNode;
+}) {
+  // A command is an entry of the bar's add, never a button in the page.
+  if (block.hidden || kinSpaceIsCommand(block.slot)) return null;
+  if (kinSpaceIsRecordSlot(block.slot))
+    return !kit.param ? null : <KinSpaceRecordActions kit={kit} slot={block.slot} />;
+  if (kinSpaceIsNativeSlot(block.slot)) return renderNative(KIN_SPACE_SLOT_PART[block.slot]);
   switch (block.slot) {
     case "dealFilters":
       return reads(kit, "deals") ? <DealFilters kit={kit} /> : null;
@@ -61,7 +132,12 @@ export function KinSpaceSlot({ block, kit }: SlotProps) {
     case "dealConcerns":
       return reads(kit, "deals") ? <DealSummary block={block} kit={kit} /> : null;
     case "deal":
-      return null;
+      return kit.openKey &&
+        kinIsDealKey(kit.openKey) &&
+        kit.param === kit.openKey &&
+        reads(kit, "deals")
+        ? (renderDeal?.(kit.openKey) ?? null)
+        : null;
     default:
       return (
         <Text textRole="footnote" className="text-foreground-muted">

@@ -1,3 +1,4 @@
+import { useKinSpaceHeading } from "./state/kinSpaceKit";
 import { KIN_CHAT_AGREEMENT } from "@t3tools/client-runtime/kin/react/kinAgreementHooks";
 import { msg } from "gt-react-native";
 import { kinPromiseOf } from "@t3tools/client-runtime/kin/kinPromises";
@@ -118,6 +119,7 @@ import { ListSection } from "../../components/ui/ListSection";
 import { RowPressable } from "../../components/ui/RowPressable";
 import { Menu } from "../../components/ui/Menu";
 import { Notice } from "../../components/ui/Notice";
+import { kinHostNowMs } from "@t3tools/client-runtime/kin/kinNow";
 import { useNowMinuteMs } from "../../lib/clock";
 import { cn } from "../../lib/cn";
 import { tryOpenExternalUrl } from "../../lib/openExternalUrl";
@@ -186,6 +188,7 @@ import {
   kinEntrySinceLooked,
 } from "@t3tools/client-runtime/kin/kinSinceLooked";
 import { KinScrollView } from "./components/KinScrollView";
+import { KinSpaceInlineMenus } from "./KinSpaceInline";
 import { KinRecordFields } from "./KinRecordFields";
 import { KinWatchLine } from "./KinWatchLine";
 import { KinSinceLookedLine, useKinScreenVisible } from "./components/KinSinceLookedLine";
@@ -285,7 +288,35 @@ export function KinWorkItemScreen({ route }: StaticScreenProps<KinWorkItemParams
   return <KinWorkItemGate key={key} environmentId={environmentId} orgId={orgId} itemKey={key} />;
 }
 
-type ItemTarget = KinWorkTarget & { readonly itemKey: KinRecordKey };
+export type KinWorkItemExpect =
+  | { readonly _tag: "task" }
+  | { readonly _tag: "invoice" }
+  | { readonly _tag: "entry"; readonly list: string };
+
+/** Canonical governed task, invoice or list-entry panel embedded inside a Space record page. */
+export function KinWorkItemInline(
+  props: KinWorkTarget & {
+    readonly itemKey: KinRecordKey;
+    readonly expect: KinWorkItemExpect;
+  },
+) {
+  return (
+    <KinWorkItemGate
+      key={`${props.environmentId}:${props.orgId}:${props.itemKey}:${props.expect._tag}`}
+      environmentId={props.environmentId}
+      orgId={props.orgId}
+      itemKey={props.itemKey}
+      expect={props.expect}
+      inline
+    />
+  );
+}
+
+type ItemTarget = KinWorkTarget & {
+  readonly itemKey: KinRecordKey;
+  readonly inline?: boolean | undefined;
+  readonly expect?: KinWorkItemExpect | undefined;
+};
 
 function KinWorkItemGate(props: ItemTarget) {
   const navigation = useNavigation();
@@ -297,6 +328,11 @@ function KinWorkItemGate(props: ItemTarget) {
   );
   // A teammate who follows a link asks the host nothing.
   if (gate !== null) {
+    if (props.inline) {
+      return gate === "refused" ? null : (
+        <KinGateView gate={gate} refused={kinWorkOnlyOwner("tasks")} label={title} />
+      );
+    }
     return (
       <KinWorkFrame title={title} onBack={() => navigation.goBack()}>
         <KinGateView gate={gate} refused={kinWorkOnlyOwner("tasks")} label={title} />
@@ -307,6 +343,7 @@ function KinWorkItemGate(props: ItemTarget) {
 }
 
 function KinWorkItemBody(props: ItemTarget) {
+  const headingInBar = useKinSpaceHeading(props.itemKey);
   const m = useMessages();
   const titleField = useRef<ComponentRef<typeof TextInput>>(null);
   const briefField = useRef<ComponentRef<typeof TextInput>>(null);
@@ -382,7 +419,9 @@ function KinWorkItemBody(props: ItemTarget) {
   const projectsAllowed = kinTaskProjectsAllowed(
     useAtomValue(kinAccessMeAtom(connectionAtomRuntime, environmentId)),
   );
-  const now = new Date(useNowMinuteMs());
+  const now = new Date(
+    kinHostNowMs(useNowMinuteMs(), work._tag === "ready" ? work.live.summary : null),
+  );
   const visible = useKinScreenVisible();
   const readyItem = state._tag === "ready" ? state.item : null;
   const pinnedLookedAt = useKinPinnedEntryLook(readyItem);
@@ -419,14 +458,34 @@ function KinWorkItemBody(props: ItemTarget) {
     const barTitle = kinSectionNamed(shell, kind.title);
     const gone = kinSectionNamedWords(shell, kinWorkGone(itemKey));
     const failed = kinSectionNamedWords(shell, kinWorkItemFailed(itemKey));
+    const loadingView = (
+      <KinLoading
+        label={`Loading ${kinSectionNamed(shell, kind.noun)}`}
+        onRetry={() => appAtomRegistry.refresh(itemAtom)}
+        skeleton={<KinDetailSkeleton />}
+      />
+    );
+    const failedView = (
+      <EmptyState
+        variant="plain"
+        {...failed}
+        action={
+          <Button
+            tone="secondary"
+            label={m(KIN_RETRY)}
+            onPress={() => appAtomRegistry.refresh(itemAtom)}
+          />
+        }
+      />
+    );
+    if (props.inline) {
+      if (state._tag === "gone") return null;
+      return state._tag === "loading" ? loadingView : failedView;
+    }
     return (
       <KinWorkFrame title={barTitle} onBack={back}>
         {state._tag === "loading" ? (
-          <KinLoading
-            label={`Loading ${kinSectionNamed(shell, kind.noun)}`}
-            onRetry={() => appAtomRegistry.refresh(itemAtom)}
-            skeleton={<KinDetailSkeleton />}
-          />
+          loadingView
         ) : state._tag === "gone" ? (
           <EmptyState
             variant="plain"
@@ -440,22 +499,21 @@ function KinWorkItemBody(props: ItemTarget) {
             }
           />
         ) : (
-          <EmptyState
-            variant="plain"
-            {...failed}
-            action={
-              <Button
-                tone="secondary"
-                label={m(KIN_RETRY)}
-                onPress={() => appAtomRegistry.refresh(itemAtom)}
-              />
-            }
-          />
+          failedView
         )}
       </KinWorkFrame>
     );
   }
   const { item } = state;
+  if (props.expect !== undefined) {
+    const matches =
+      props.expect._tag === "task"
+        ? item.list === undefined
+        : props.expect._tag === "invoice"
+          ? item.list === "invoices"
+          : item.list === props.expect.list;
+    if (!matches) return null;
+  }
   const { orgs, people, joined, invited, names } = directory;
   const openChat = (chatId: KinChatId) =>
     navigation.navigate("KinChat", { environmentId, orgId, chatId });
@@ -537,9 +595,11 @@ function KinWorkItemBody(props: ItemTarget) {
   if (item.list !== undefined && making !== null)
     return (
       <KinMakeDocumentStep
-        {...props}
+        environmentId={environmentId}
+        orgId={orgId}
         {...making}
         itemKey={item.key}
+        inline={props.inline}
         onBack={() => setMaking(null)}
       />
     );
@@ -548,15 +608,17 @@ function KinWorkItemBody(props: ItemTarget) {
     // A record of a section that is off, opened by its link, says so.
     const section = kinListSectionOf(item.list, kinListsOf(lists));
     const offLine = section === null ? null : kinSectionOffLine(shell, section, ownerLevel);
-    return (
-      <KinWorkFrame title={listName} onBack={back} scrollRef={scrollRef}>
+    const entryContent = (
+      <>
         {offLine === null ? null : (
           <Text textRole="footnote" className="px-2 text-foreground-muted">
             {offLine}
           </Text>
         )}
         <KinListEntryBody
-          {...props}
+          environmentId={environmentId}
+          orgId={orgId}
+          inline={props.inline}
           onMake={setMaking}
           item={item}
           view={read}
@@ -575,6 +637,12 @@ function KinWorkItemBody(props: ItemTarget) {
             </View>
           }
         />
+      </>
+    );
+    if (props.inline) return <View className="gap-4">{entryContent}</View>;
+    return (
+      <KinWorkFrame title={listName} onBack={back} scrollRef={scrollRef}>
+        {entryContent}
       </KinWorkFrame>
     );
   }
@@ -756,6 +824,29 @@ function KinWorkItemBody(props: ItemTarget) {
   const setLine = kinTaskSetLine({ view, with: withView.people });
   const dated = view.due !== null;
   const repeats = act !== null && view.can.repeat === true && !view.closed;
+  const milestoneChoices = item.milestoneChoices ?? [];
+  // A bare "Link milestone" is setup, not the task: it waits in More until a link or a suggestion
+  // gives it something to say. A milestone's own Link task stays under its tasks.
+  const milestonePlace =
+    item.milestone === undefined && !(canChange && milestoneChoices.length > 0)
+      ? null
+      : item.tasks !== undefined
+        ? "work"
+        : item.milestone !== undefined ||
+            item.automaticMilestone === true ||
+            milestoneChoices.some((choice) => choice.suggested)
+          ? "page"
+          : "more";
+  const milestoneLinks = (
+    <MilestoneLinks
+      key={item.key}
+      target={props}
+      item={item}
+      editable={canChange}
+      disabled={saving}
+      onOpen={(key) => openRecord("KinWorkItem", { environmentId, orgId, task: key })}
+    />
+  );
   const discussChat = item.discussion?.chatId;
   const discussCard = kinTaskDiscussCard({
     discussion: item.discussion,
@@ -861,6 +952,7 @@ function KinWorkItemBody(props: ItemTarget) {
   const connected = host._tag === "host" && host.connected;
   // Acknowledgements like “Reopened” never push the page down. Step and people undos stay inline.
   const undoToast =
+    !props.inline &&
     notice !== null &&
     notice.kind === "saved" &&
     (notice.undo === null || kinWorkUndoInToast(notice)) ? (
@@ -892,18 +984,13 @@ function KinWorkItemBody(props: ItemTarget) {
           ),
           bottomInset: Math.max(insets.bottom, 12),
         };
-  return (
-    <KinWorkFrame
-      // The page's own title says which task; the bar names the kind, as Client and Project do.
-      title={view.heading}
-      onBack={back}
-      menus={menus}
-      form={edit !== null}
-      // Rename opens at the top, wherever the page was scrolled to; the brief edits in place.
-      showTop={edit !== null && edit.part !== "brief" ? edit.key : null}
-      scrollRef={scrollRef}
-      {...(footer === undefined ? {} : { footer })}
-    >
+  const taskContent = (
+    <>
+      {props.inline && menus.length > 0 ? (
+        <View className="flex-row flex-wrap items-center gap-2">
+          <KinSpaceInlineMenus menus={menus} />
+        </View>
+      ) : null}
       <View className="gap-2.5 px-1">
         <View className="flex-row flex-wrap items-center gap-2">
           {act !== null && controls.page.status !== null ? (
@@ -927,7 +1014,7 @@ function KinWorkItemBody(props: ItemTarget) {
             </Text>
           )}
         </View>
-        {retitling ? null : (
+        {retitling || headingInBar === view.title ? null : (
           <Text
             textRole="title"
             accessibilityRole="header"
@@ -1007,42 +1094,13 @@ function KinWorkItemBody(props: ItemTarget) {
           {editFoot(edit)}
         </View>
       )}
-      {view.tasks === null ? null : (
-        <ListSection title={m(KIN_WORK_MILESTONE.tasks)}>
-          {view.tasks.length === 0 ? (
-            <ListRowLayout label={m(KIN_WORK_MILESTONE.noTasks)} disabled />
-          ) : (
-            view.tasks.map((row) => (
-              <KinWorkTaskRow
-                key={row.key}
-                row={row}
-                saving={false}
-                inset
-                discussion={rowChat(row.key)}
-                onAct={null}
-                onPress={() => openRecord("KinWorkItem", { environmentId, orgId, task: row.key })}
-              />
-            ))
-          )}
-        </ListSection>
-      )}
-      {item.milestone !== undefined || (canChange && (item.milestoneChoices?.length ?? 0) > 0) ? (
-        <MilestoneLinks
-          key={item.key}
-          target={props}
-          item={item}
-          editable={canChange}
-          disabled={saving}
-          onOpen={(key) => openRecord("KinWorkItem", { environmentId, orgId, task: key })}
-        />
-      ) : null}
       <KinNextStep
         step={step}
         busy={saving}
         onAct={onStep}
         head={
           !holderOnCard && due === null ? undefined : (
-            <View className="overflow-hidden rounded-xl">
+            <ListSection>
               {!holderOnCard || step.who === null ? null : peopleRows.held.opens ? (
                 <ListRow
                   leading={<KinAvatar avatar={step.who.avatar} size="mini" />}
@@ -1078,7 +1136,7 @@ function KinWorkItemBody(props: ItemTarget) {
                   {...(due.late ? { tone: "danger" as const } : {})}
                 />
               )}
-            </View>
+            </ListSection>
           )
         }
         footnote={
@@ -1093,14 +1151,27 @@ function KinWorkItemBody(props: ItemTarget) {
           onDismiss={changes.dismiss}
         />
       )}
-      <KinRecordFields target={props} record={itemKey} list="work" />
-      {discussCard === null || edit !== null ? null : (
-        <KinTaskDiscussRow
-          card={discussCard}
-          busy={discuss.busy}
-          onOpen={() => discuss.open(discussCard)}
-        />
+      {props.inline ? null : <KinRecordFields target={props} record={itemKey} list="work" />}
+      {view.tasks === null ? null : (
+        <ListSection title={m(KIN_WORK_MILESTONE.tasks)}>
+          {view.tasks.length === 0 ? (
+            <ListRowLayout label={m(KIN_WORK_MILESTONE.noTasks)} disabled />
+          ) : (
+            view.tasks.map((row) => (
+              <KinWorkTaskRow
+                key={row.key}
+                row={row}
+                saving={false}
+                inset
+                discussion={rowChat(row.key)}
+                onAct={null}
+                onPress={() => openRecord("KinWorkItem", { environmentId, orgId, task: row.key })}
+              />
+            ))
+          )}
+        </ListSection>
       )}
+      {milestonePlace === "work" ? milestoneLinks : null}
       {view.steps === null ? null : (
         <KinTaskSteps
           steps={view.steps}
@@ -1117,6 +1188,14 @@ function KinWorkItemBody(props: ItemTarget) {
               ? null
               : (steps, said) => act({ type: "steps", steps, said })
           }
+        />
+      )}
+      {milestonePlace === "page" ? milestoneLinks : null}
+      {discussCard === null || edit !== null ? null : (
+        <KinTaskDiscussRow
+          card={discussCard}
+          busy={discuss.busy}
+          onOpen={() => discuss.open(discussCard)}
         />
       )}
       <KinPageFold title={KIN_TASK_RECORD.more} summary={KIN_TASK_RECORD.moreHint}>
@@ -1303,6 +1382,7 @@ function KinWorkItemBody(props: ItemTarget) {
             />
           )}
         </ListSection>
+        {milestonePlace === "more" ? milestoneLinks : null}
       </KinPageFold>
       {(edit !== null && edit.part !== "brief") || brief === null ? null : edit !== null ? (
         <View className="gap-3">
@@ -1406,6 +1486,22 @@ function KinWorkItemBody(props: ItemTarget) {
           onClose={() => setPinning(false)}
         />
       ) : null}
+    </>
+  );
+  if (props.inline) return <View className="gap-4">{taskContent}</View>;
+  return (
+    <KinWorkFrame
+      // The page's own title says which task; the bar names the kind, as Client and Project do.
+      title={view.heading}
+      onBack={back}
+      menus={menus}
+      form={edit !== null}
+      // Rename opens at the top, wherever the page was scrolled to; the brief edits in place.
+      showTop={edit !== null && edit.part !== "brief" ? edit.key : null}
+      scrollRef={scrollRef}
+      {...(footer === undefined ? {} : { footer })}
+    >
+      {taskContent}
     </KinWorkFrame>
   );
 }

@@ -45,7 +45,11 @@ import { useKinCompanyProfile, useKinCountryNeeded } from "./state/useKinMoney";
 import { KIN_WORK_MILESTONE } from "@t3tools/client-runtime/kin/kinWork";
 import { useKinMilestoneSetting, type KinWorkTarget } from "./state/useKinWork";
 
-export type KinCompanyParams = { readonly environmentId: string; readonly orgId: string };
+export type KinCompanyParams = {
+  readonly environmentId: string;
+  readonly orgId: string;
+  readonly section?: "bankAlerts";
+};
 
 const decodeEnvironmentId = Schema.decodeUnknownOption(EnvironmentId);
 const decodeOrgId = Schema.decodeUnknownOption(KinOrgId);
@@ -62,10 +66,16 @@ export function KinCompanyScreen({ route }: StaticScreenProps<KinCompanyParams>)
       </KinWorkFrame>
     );
   }
-  return <Permitted environmentId={environmentId} orgId={orgId} />;
+  return (
+    <Permitted
+      environmentId={environmentId}
+      orgId={orgId}
+      bankFirst={route.params.section === "bankAlerts"}
+    />
+  );
 }
 
-function Permitted(props: KinWorkTarget) {
+function Permitted(props: KinWorkTarget & { readonly bankFirst: boolean }) {
   const navigation = useNavigation();
   const gate = useKinGate(
     kinClient.companyRead.permissionStateAtom(props.environmentId),
@@ -104,7 +114,11 @@ function Permitted(props: KinWorkTarget) {
 }
 
 function Profile(
-  props: KinWorkTarget & { readonly profile: KinCompanyProfile; readonly onRefresh: () => void },
+  props: KinWorkTarget & {
+    readonly bankFirst: boolean;
+    readonly profile: KinCompanyProfile;
+    readonly onRefresh: () => void;
+  },
 ) {
   const navigation = useNavigation();
   const gt = useGT();
@@ -139,6 +153,7 @@ function Profile(
     canEdit && waiting
       ? kinCompanyCountrySuggestion(kinCompanyDraftOf(profile, region, true), region, true)
       : null;
+  const senders = <KinBankSendersSection environmentId={environmentId} orgId={orgId} />;
   return (
     <KinWorkFrame
       title={KIN_COMPANY.title}
@@ -162,6 +177,7 @@ function Profile(
           {KIN_COMPANY.private}
         </Text>
       </View>
+      {props.bankFirst ? senders : null}
       {canEdit ? (
         <ListSection
           {...(waiting ? { title: KIN_MONEY.countryFirst.title } : {})}
@@ -221,7 +237,7 @@ function Profile(
       )}
       <CompanyTimeZone environmentId={environmentId} orgId={orgId} />
       <MilestoneSetting environmentId={environmentId} orgId={orgId} />
-      <KinBankSendersSection environmentId={environmentId} orgId={orgId} />
+      {props.bankFirst ? null : senders}
       <KinBillSendersSection environmentId={environmentId} orgId={orgId} />
     </KinWorkFrame>
   );

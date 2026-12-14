@@ -8,7 +8,7 @@ import {
 import type { KinHost } from "@t3tools/client-runtime/kin/kinHost";
 import { selectKinInboxView } from "@t3tools/client-runtime/kin/kinInboxModel";
 import {
-  kinPrimaryLayout,
+  kinPlaceSpace,
   kinPrimarySpace,
   type KinDestination,
 } from "@t3tools/client-runtime/kin/kinNavigation";
@@ -231,6 +231,15 @@ function stepKinChat(step: 1 | -1) {
   row.scrollIntoView({ block: "nearest" });
 }
 
+// The places' order on the phone's dock and in the palette, which the digits follow.
+const KIN_DESTINATION_ORDER: ReadonlyArray<string> = [
+  "chats",
+  "tasks",
+  "money",
+  "clients",
+  "files",
+] satisfies ReadonlyArray<KinDestination>;
+
 /**
  * Whether a form or Settings is open over the page: New and the chat steps would leave it from
  * behind, past the form's own discard prompt.
@@ -267,7 +276,8 @@ export function registerKinListCommands(
   const stopDestinations = registerCommands(
     {},
     {
-      // Over Kin, ⌘1 to ⌘5 (Ctrl elsewhere) open the destinations in the order the nav shows them.
+      // Over Kin, ⌘1 to ⌘5 (Ctrl elsewhere) open the destinations in the phone's and palette's
+      // order, wherever the sidebar draws them (Files sits above the Spaces there).
       // Over threads the digits stay T3's thread jumps; capture runs ahead of the hidden thread list's.
       capture: true,
       when: () => kinListShownAt(router.state.location.pathname) === "kin",
@@ -275,9 +285,13 @@ export function registerKinListCommands(
         const mod = isMacPlatform(navigator.platform) ? event.metaKey : event.ctrlKey;
         if (!mod || event.altKey || event.shiftKey || !/^Digit[1-5]$/.test(event.code))
           return false;
-        const shown = [...document.querySelectorAll<HTMLElement>("[data-kin-destination]")].filter(
-          (element) => element.offsetParent !== null,
-        );
+        const rank = (element: HTMLElement) => {
+          const position = KIN_DESTINATION_ORDER.indexOf(element.dataset.kinDestination ?? "");
+          return position < 0 ? KIN_DESTINATION_ORDER.length : position;
+        };
+        const shown = [...document.querySelectorAll<HTMLElement>("[data-kin-destination]")]
+          .filter((element) => element.offsetParent !== null)
+          .toSorted((a, b) => rank(a) - rank(b));
         const index = Number(event.code.slice(5)) - 1;
         const kept = kinHostKeptTarget(registry.get(kinHostAtom));
         const places = kept === null ? [] : registry.get(kinPlacesAtom(kept)).destinations;
@@ -301,12 +315,14 @@ export function registerKinListCommands(
                     kinSeesClients(
                       registry.get(kinAccessMeAtom(connectionAtomRuntime, target.environmentId)),
                     );
-                  const layout = kinPrimaryLayout(
+                  const opens = kinPlaceSpace(
                     AsyncResult.getOrElse(read, () => null)?.spaces ?? [],
                     destination,
                     seesClients,
                   );
-                  void router.navigate(kinDestinationLink(destination, target, true, null, layout));
+                  void router.navigate(
+                    kinDestinationLink(destination, target, true, null, opens?.space ?? null),
+                  );
                 }
               : null;
         if (go === null) return false;
@@ -380,17 +396,17 @@ export const noAttentionAtom = Atom.make(NO_KIN_LIST_ATTENTION).pipe(
   Atom.withLabel("kin:no-attention"),
 );
 
-/** Where a destination opens; the nav and the command palette both go through it. */
+/** Where a destination opens; the nav, the command palette and the digits all go through it. */
 export function kinDestinationLink(
   destination: KinDestination,
   target: KinWorkTarget,
   narrow = false,
   /** Where the person is: Chats pressed in a chat goes to the Chats home, as a tab pressed twice. */
   from: string | null = null,
-  layout: ReturnType<typeof kinPrimaryLayout> = null,
+  /** The Space it opens as (`kinPlaceSpace`), null for its own page. */
+  space: string | null = null,
 ) {
-  if (layout !== null && kinPrimarySpace(destination) !== null)
-    return { to: KIN_SPACE_PATH, params: { ...target, space: destination } } as const;
+  if (space !== null) return { to: KIN_SPACE_PATH, params: { ...target, space } } as const;
   if (destination !== "chats") return { to: KIN_PLACE_PATH[destination], params: target } as const;
   // A wide window shows the list beside the chat, so from elsewhere Chats comes back to the chat
   // you left.

@@ -76,6 +76,7 @@ const reactTests = [
   "src/features/chats/KinListEntryNew.test.tsx",
   "src/features/chats/KinSpaceActions.test.tsx",
   "src/features/chats/KinSpaceSlots.test.tsx",
+  "src/features/chats/KinSpaceValues.test.tsx",
   "src/features/chats/KinMemoryScreen.test.tsx",
   "src/features/chats/connections/KinMailRules.test.tsx",
   "src/features/chats/connections/KinPicturesConnect.test.tsx",

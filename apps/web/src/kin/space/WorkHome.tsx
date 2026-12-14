@@ -19,12 +19,11 @@ import {
   type KinWorkDraft,
   type KinWorkFilter,
 } from "@t3tools/client-runtime/kin/kinWork";
-import { KIN_WORK_HOME } from "@t3tools/client-runtime/kin/kinWorkHome";
 import { KIN_CLIENTS_OLDER_HOST, KIN_PROJECTS } from "@t3tools/client-runtime/kin/kinWorkClients";
 import type { KinRecordKey } from "@t3tools/contracts";
 import { useLocation, useNavigate, useRouter } from "@tanstack/react-router";
 import { useGT } from "gt-react";
-import { ArrowLeftIcon, PlusIcon, SearchIcon, XIcon } from "lucide-react";
+import { ArrowLeftIcon, PlusIcon, XIcon } from "lucide-react";
 import { useEffect, useRef, useState } from "react";
 
 import { Button } from "../../components/ui/button";
@@ -66,6 +65,7 @@ import {
   useKinWorkDirectory,
 } from "../useKinWork";
 import type { Kit } from "./kit";
+import { SpaceHomeAdds, SpaceWorkSearch, useSpaceAddsOn, type SpaceAdd } from "./SpaceAdds";
 import { SpaceRowSkeletons } from "./surfaces";
 
 declare module "@tanstack/react-router" {
@@ -95,6 +95,7 @@ export function WorkHome(props: {
   readonly children?: React.ReactNode;
   /** The Space draws its own list in `children`: keep the actions, dialogs and records, not the list. */
   readonly hideList?: boolean;
+  readonly inline?: boolean;
   /** New or Search, when the address holds it; otherwise WorkHome keeps it. */
   readonly dialog?: WorkHomeDialog | null;
   readonly onDialog?: (dialog: WorkHomeDialog | null) => void;
@@ -246,6 +247,8 @@ export function WorkHome(props: {
       </div>
     ) : kind === "tasks" ? (
       <KinWorkTaskList
+        spaceTools={kit.listTools?.work ? kit.listTools : undefined}
+        inline={props.inline === true}
         key={JSON.stringify([narrow.party?.key, narrow.project?.key, narrow.owner, narrow.view])}
         {...target}
         live={state.live}
@@ -266,6 +269,8 @@ export function WorkHome(props: {
       />
     ) : (
       <KinWorkProjectsTab
+        spaceTools={kit.listTools?.work ? kit.listTools : undefined}
+        inline={props.inline === true}
         key={party?.key ?? "all"}
         projectOnly={!seesClients}
         party={seesClients ? party : null}
@@ -339,6 +344,23 @@ export function WorkHome(props: {
     );
 
   const add = kind === "tasks" ? addTask && (() => addTask(KIN_WORK_NO_DRAFT)) : addProject;
+  const addLabel = kind === "tasks" ? KIN_WORK_NEW : KIN_PROJECTS.add;
+  // In a Space the header carries Search and New, while the list they belong to is on screen.
+  const lifted = useSpaceAddsOn();
+  const toolbar = !opening || beside;
+  const headerAdd = (run: () => void): SpaceAdd => ({
+    label: addLabel,
+    disabled: !props.connected,
+    run,
+    same: kind === "tasks" ? "newTask" : "newProject",
+  });
+  const search = (
+    <SpaceWorkSearch
+      tools={kit.listTools}
+      list={kind === "tasks" ? "work" : "projects"}
+      onSearch={() => setDialog("search")}
+    />
+  );
   return (
     <div className="flex min-h-0 flex-1 flex-col">
       {state._tag === "refused" ? (
@@ -377,23 +399,23 @@ export function WorkHome(props: {
                   : "hidden",
             )}
           >
-            <div className="mx-auto flex w-full max-w-5xl shrink-0 items-center justify-end gap-1 px-4 pt-3">
-              <Button
-                size="icon-sm"
-                variant="ghost"
-                aria-label={KIN_WORK_HOME.search}
-                onClick={() => setDialog("search")}
-              >
-                <SearchIcon />
-              </Button>
-              {add === null ? null : (
-                // Nothing can be saved without the host, so it waits greyed.
-                <Button size="sm" disabled={!props.connected} onClick={add}>
-                  <PlusIcon />
-                  {kind === "tasks" ? KIN_WORK_NEW : KIN_PROJECTS.add}
-                </Button>
-              )}
-            </div>
+            {lifted ? (
+              <>
+                <SpaceHomeAdds adds={add === null || !toolbar ? [] : [headerAdd(add)]} />
+                {toolbar ? search : null}
+              </>
+            ) : (
+              <div className="mx-auto flex w-full max-w-5xl shrink-0 items-center justify-end gap-1 px-4 pt-3">
+                {search}
+                {add === null ? null : (
+                  // Nothing can be saved without the host, so it waits greyed.
+                  <Button size="sm" disabled={!props.connected} onClick={add}>
+                    <PlusIcon />
+                    {addLabel}
+                  </Button>
+                )}
+              </div>
+            )}
             <KinLazy
               fallback={
                 <div className="mx-auto w-full max-w-5xl p-4">
@@ -427,7 +449,7 @@ export function WorkHome(props: {
         {dialog !== "search" ? null : (
           <KinSearchDialog
             {...target}
-            initialText={searchFrom}
+            initialText={kit.listTools?.query || searchFrom}
             onClose={() => {
               setSearchFrom("");
               setDialog(null);

@@ -1,74 +1,75 @@
-import { KIN_SPACE_COPY, kinSpaceListView } from "@t3tools/client-runtime/kin/kinSpace";
+import {
+  KIN_SPACE_COPY,
+  kinSpaceListView,
+  kinSpaceBlockTitle,
+} from "@t3tools/client-runtime/kin/kinSpace";
+import {
+  kinSpaceFocusFor,
+  kinSpacePageControls,
+  kinSpacePickedViewValid,
+  kinSpaceSavedLayoutKey,
+  kinSpaceShownLayout,
+  kinSpaceSummaryMatchesPage,
+  type KinSpacePickedView,
+} from "@t3tools/client-runtime/kin/kinSpaceBlocks";
+import { kinSpaceSummaryLeads } from "@t3tools/client-runtime/kin/kinSpaceTaskMove";
+import { useSpaceFocus } from "@t3tools/client-runtime/kin/react/kinSpaceFocus";
+import { kinSpaceRowOpen } from "@t3tools/client-runtime/kin/kinSpaceRowOpen";
 import {
   kinSpaceCurrencyOf,
   kinSpaceFits,
   kinSpaceGroups,
   kinSpaceSourceRows,
   type KinSpaceBlock,
-  type KinSpaceFigure,
   type KinSpaceListBlock,
   type KinSpaceRow,
   type KinSpaceRowsResult,
 } from "@t3tools/contracts";
+import { useNavigate } from "@tanstack/react-router";
 import { useEffect, useRef, useState } from "react";
+import { createPortal } from "react-dom";
 
 import { Button } from "../../components/ui/button";
-import { BlockHeader } from "./BlockHeader";
+import { kinRecordPlace } from "../kinPlaces";
+import { useKinOpensClients, useKinOwnerLevel, useKinPlaceReach } from "../useKinOwnerLevel";
+import { useKinSectionOn } from "../useKinShell";
+import { BlockHeader, readerViews } from "./BlockHeader";
 import { reads, summaryOf, summarySumText, sumText, type Kit } from "./kit";
 import { useUnreadWords } from "./UnreadNote";
 import { ListBoard } from "./ListBoard";
+import { ListCalendar } from "./ListCalendar";
 import { applySpaceRowsDelta, type Drawn } from "./listParts";
 import { ListRows } from "./ListRows";
 import { ListTable } from "./ListTable";
+import { ListTaskRows, taskShape } from "./ListTaskRows";
+import { ListTools } from "./ListTools";
 import { SpaceNote } from "./surfaces";
 
 const SPACE_PAGE_SIZE = 50;
 
-const figuresIn = (blocks: ReadonlyArray<KinSpaceBlock>): ReadonlyArray<KinSpaceFigure> => {
-  const out: Array<KinSpaceFigure> = [];
-  const stack: Array<KinSpaceBlock> = [];
-  for (let i = blocks.length - 1; i >= 0; i -= 1) stack.push(blocks[i]!);
-  while (stack.length > 0) {
-    const one = stack.pop()!;
-    if (one.hidden === true) continue;
-    if (one.type === "figure") out.push(one);
-    else if (one.type === "container") {
-      for (let i = one.blocks.length - 1; i >= 0; i -= 1) stack.push(one.blocks[i]!);
-    }
-  }
-  return out;
-};
-
-/** Whether a figure on this block's page already sums what its total would say. */
-function totalShownAbove(kit: Kit, block: KinSpaceListBlock) {
+const pageOf = (kit: Kit, blockId: string) => {
   const holds = (blocks: ReadonlyArray<KinSpaceBlock>): boolean => {
     const stack: Array<KinSpaceBlock> = [];
     for (let i = blocks.length - 1; i >= 0; i -= 1) stack.push(blocks[i]!);
     while (stack.length > 0) {
       const one = stack.pop()!;
-      if (one.id === block.id) return true;
+      if (one.id === blockId) return true;
       if (one.type === "container") {
         for (let i = one.blocks.length - 1; i >= 0; i -= 1) stack.push(one.blocks[i]!);
       }
     }
     return false;
   };
-  const page = kit.view.body.pages.find((one) => holds(one.blocks));
-  const filter = JSON.stringify(block.source.where ?? []);
-  return figuresIn(page?.blocks ?? []).some(
-    (figure) =>
-      figure.agg.op === "sum" &&
-      figure.agg.field === block.total &&
-      figure.source.list === block.source.list &&
-      JSON.stringify(figure.source.where ?? []) === filter,
-  );
-}
+  return kit.view.body.pages.find((one) => holds(one.blocks));
+};
 
 interface PagedState {
   readonly scopeKey: string;
   readonly rows: ReadonlyArray<KinSpaceRow>;
   readonly total: number | null;
   readonly nextCursor: string | null;
+  readonly seq: number | undefined;
+  readonly stamp: string | undefined;
   readonly loading: boolean;
 }
 
@@ -85,20 +86,51 @@ export function ListBlock(props: { readonly block: KinSpaceListBlock; readonly k
       ? ""
       : `${serverSummary.count}:${(serverSummary.groups ?? []).map((g) => `${g.value ?? ""}=${g.count}`).join(",")}`;
   const layout = block.layout;
+  const views = readerViews(block, fields);
+  // The reader's own view, held only here: browsing writes nothing, and a new saved layout wins.
+  const [picked, setPicked] = useState<KinSpacePickedView | null>(null);
+  if (picked !== null && !kinSpacePickedViewValid(picked, block, views)) setPicked(null);
+  const shown = kinSpaceShownLayout(picked, block, views);
+  // A board pages by lane only as saved, where the host groups it; any other view pages flat.
+  const savedBoard = layout === "board" && shown === "board";
   const hasRowsRpc = typeof kit.send.rows === "function";
-  const canPageBoard = canRead && more > 0 && hasRowsRpc && layout === "board";
-  const canPageList = canRead && more > 0 && hasRowsRpc && layout !== "board";
+  const canPageBoard = canRead && more > 0 && hasRowsRpc && savedBoard;
+  const canPageList = canRead && more > 0 && hasRowsRpc && !savedBoard;
+  const focus = useSpaceFocus();
+  // The host narrows this list to the reader's Mine, search or filter; only its own pages say so.
+  const focused = JSON.stringify(kinSpaceFocusFor(focus?.focus, block.source.list)) ?? "";
   const needsInitialFetch =
-    (block.source.where?.length ?? 0) > 0 || block.source.sort !== undefined;
+    (block.source.where?.length ?? 0) > 0 || block.source.sort !== undefined || focused !== "";
   // A list narrowed to someone's deals is read again from the top, never mixed with everyone's.
   const narrowedTo = kit.owner !== null ? JSON.stringify(kit.owner) : "";
-  const scopeKey = `${list}:${block.id}:${JSON.stringify(block.source)}:${kit.param ?? ""}:${narrowedTo}`;
+  const scopeKey = `${list}:${block.id}:${JSON.stringify(block.source)}:${kit.param ?? ""}:${narrowedTo}:${focused}`;
   const refreshKey = `${kit.view.rev}:${kit.view.seq ?? 0}:${kit.view.stamp ?? ""}:${list}:${more}:${rows.length}:${rows[0]?.key ?? ""}:${rows[0]?.rev ?? 0}:${summarySig}`;
   const [paged, setPaged] = useState<PagedState | null>(null);
   // Bumped when a page answer can't be shown, so the held range is read again.
   const [resync, setResync] = useState(0);
   const syncKey = `${refreshKey}#${resync}`;
   const sentinelRef = useRef<HTMLDivElement | null>(null);
+  const navigate = useNavigate();
+  const { environmentId, orgId } = kit.target;
+  const ownerLevel = useKinOwnerLevel(environmentId);
+  const places = useKinPlaceReach(environmentId);
+  const reach = {
+    clients: useKinOpensClients(environmentId),
+    money: ownerLevel || places?.money === true,
+    deals: useKinSectionOn(environmentId, "deals"),
+  };
+  const opener = (row: KinSpaceRow) => {
+    const to = kinSpaceRowOpen(block, row.key, reach);
+    if (to === null) return undefined;
+    if (to._tag === "page") return () => kit.open(to.page, to.key);
+    // Pushed over the Space, so the record's close (or Back) returns to it.
+    return () =>
+      void navigate({
+        ...kinRecordPlace({ kind: to.kind === "deal" ? "task" : to.kind, key: to.key }),
+        params: { environmentId, orgId },
+        state: { kinRecordPushed: true },
+      });
+  };
   const loadedCountRef = useRef(SPACE_PAGE_SIZE);
   // The rows `paged` holds, beside it, so a refresh can check a delta before drawing it.
   const heldRef = useRef<{ scopeKey: string; rows: ReadonlyArray<KinSpaceRow> } | null>(null);
@@ -142,6 +174,8 @@ export function ListBlock(props: { readonly block: KinSpaceListBlock; readonly k
             rows,
             total: serverSummary?.count ?? listView?.total ?? null,
             nextCursor: cursor,
+            seq: kit.view.seq,
+            stamp: kit.view.stamp,
             loading: true,
           },
     );
@@ -185,6 +219,8 @@ export function ListBlock(props: { readonly block: KinSpaceListBlock; readonly k
       rows: merged,
       total: out.value.total,
       nextCursor: out.value.nextCursor,
+      seq: out.value.seq,
+      stamp: out.value.stamp,
       loading: false,
     });
   };
@@ -272,6 +308,8 @@ export function ListBlock(props: { readonly block: KinSpaceListBlock; readonly k
                 rows: nextRows,
                 total: out.value.total,
                 nextCursor: out.value.nextCursor,
+                seq: out.value.seq,
+                stamp: out.value.stamp,
                 loading: false,
               },
               out.value.seq,
@@ -297,7 +335,19 @@ export function ListBlock(props: { readonly block: KinSpaceListBlock; readonly k
         if (!out.ok) return done(null);
         keepReading = read(out.value);
       }
-      show({ scopeKey, rows: collected, total, nextCursor, loading: false }, lastSeq, lastStamp);
+      show(
+        {
+          scopeKey,
+          rows: collected,
+          total,
+          nextCursor,
+          seq: lastSeq,
+          stamp: lastStamp,
+          loading: false,
+        },
+        lastSeq,
+        lastStamp,
+      );
       done(nextCursor);
     };
     void refreshInPlace();
@@ -360,33 +410,50 @@ export function ListBlock(props: { readonly block: KinSpaceListBlock; readonly k
     );
   const context = { me: kit.view.me, now: kit.now, param: kit.param, zone: kit.view.zone };
   const kept =
-    activePaged !== null && activePaged.rows.length > 0
+    activePaged !== null
       ? activePaged.rows
       : kinSpaceSourceRows(block.source, fields, rows, context);
-  const totalCount = serverSummary?.count ?? activePaged?.total ?? kept.length;
+  const summary =
+    activePaged === null ||
+    kinSpaceSummaryMatchesPage({
+      summaryCount: serverSummary?.count,
+      viewSeq: kit.view.seq,
+      viewStamp: kit.view.stamp,
+      pageTotal: activePaged.total,
+      pageSeq: activePaged.seq,
+      pageStamp: activePaged.stamp,
+    })
+      ? serverSummary
+      : undefined;
+  const totalCount = summary?.count ?? activePaged?.total ?? kept.length;
   const groupBy =
-    layout === "board" ? (block.groupBy ?? fields.find(kinSpaceFits.group)?.name) : block.groupBy;
-  const groups = kinSpaceGroups(block.source, fields, kept, groupBy, context);
+    shown === "board" ? (block.groupBy ?? fields.find(kinSpaceFits.group)?.name) : block.groupBy;
+  // A calendar files the rows by day itself.
+  const groups =
+    shown === "calendar"
+      ? [{ value: null, rows: kept }]
+      : kinSpaceGroups(block.source, fields, kept, groupBy, context);
   const currency =
-    serverSummary?.currency !== undefined
-      ? serverSummary.currency
+    summary?.currency !== undefined
+      ? summary.currency
       : block.total === undefined
         ? null
         : kinSpaceCurrencyOf({ op: "sum", field: block.total }, kept);
   const totalText =
     block.total === undefined
       ? null
-      : serverSummary !== undefined
-        ? summarySumText(kit, serverSummary.sums, {
-            count: serverSummary.count,
-            ...(serverSummary.unseen === true ? { unseen: true } : {}),
+      : summary !== undefined
+        ? summarySumText(kit, summary.sums, {
+            count: summary.count,
+            ...(summary.unseen === true ? { unseen: true } : {}),
             zeroIn: currency,
           })
         : sumText(kit, block.total, kept);
+  // The host counts groups as the block is saved; a view grouped otherwise counts its own rows.
   const groupSummaryByValue =
-    serverSummary?.groups === undefined
+    summary?.groups === undefined || groupBy !== block.groupBy || shown === "calendar"
       ? undefined
-      : new Map(serverSummary.groups.map((one) => [one.value, one] as const));
+      : new Map(summary.groups.map((one) => [one.value, one] as const));
   const drawn: Drawn = {
     block: groupBy === block.groupBy ? block : ({ ...block, groupBy } as KinSpaceListBlock),
     kit,
@@ -397,6 +464,8 @@ export function ListBlock(props: { readonly block: KinSpaceListBlock; readonly k
     totalText,
     paging: canPageBoard,
     refreshKey,
+    complete: nextCursor === null && (activePaged !== null || more === 0),
+    opener,
     ...(groupSummaryByValue === undefined
       ? {}
       : {
@@ -412,27 +481,84 @@ export function ListBlock(props: { readonly block: KinSpaceListBlock; readonly k
           },
         }),
   };
+  const tasks = shown === "rows" ? taskShape(drawn) : null;
+  const compact = kit.listTools;
+  const page = pageOf(kit, block.id);
+  const pageFigures = kinSpacePageControls(page?.blocks ?? [], kit.view.lists).figures;
+  const filter = JSON.stringify(block.source.where ?? []);
+  const total =
+    block.total !== undefined &&
+    pageFigures.some(
+      (figure) =>
+        figure.agg.op === "sum" &&
+        figure.agg.field === block.total &&
+        figure.source.list === block.source.list &&
+        JSON.stringify(figure.source.where ?? []) === filter,
+    )
+      ? null
+      : totalText;
+  const summaryLeads =
+    compact !== undefined &&
+    kit.param === undefined &&
+    tasks !== null &&
+    kinSpaceSummaryLeads({
+      byMove: groupBy === undefined,
+      list,
+      figures: pageFigures,
+    });
+  const controls = (
+    <ListTools
+      block={block}
+      kit={kit}
+      focus={focus}
+      view={{
+        views,
+        shown,
+        pick: (view) => setPicked({ blockId: block.id, view, over: kinSpaceSavedLayoutKey(block) }),
+      }}
+    />
+  );
   return (
     <section
-      className="group/block flex min-w-0 flex-col gap-3"
+      className="group/block @container/block flex min-w-0 flex-col gap-3"
       data-kin-block={block.id}
-      data-kin-layout={layout}
+      data-kin-layout={shown}
     >
-      <BlockHeader
-        block={block}
-        kit={kit}
-        count={totalCount}
-        total={totalShownAbove(kit, block) ? null : totalText}
-      />
+      {compact?.host
+        ? createPortal(
+            <div className="flex min-w-0 flex-col gap-2">
+              {!compact.single && (
+                <span className="truncate text-sm font-medium">{kinSpaceBlockTitle(block)}</span>
+              )}
+              {controls}
+            </div>,
+            compact.host,
+          )
+        : null}
+      {compact?.single && !total ? (
+        <h2 className="sr-only">{kinSpaceBlockTitle(block)}</h2>
+      ) : (
+        <BlockHeader
+          block={block}
+          kit={kit}
+          count={totalCount}
+          total={total}
+          tools={compact ? null : controls}
+        />
+      )}
       {totalCount === 0 && kept.length === 0 ? (
-        <SpaceNote>{kit.m(KIN_SPACE_COPY.nothing)}</SpaceNote>
-      ) : layout === "board" ? (
+        compact && !compact.single && compact.query.trim() ? null : (
+          <SpaceNote>{kit.m(KIN_SPACE_COPY.nothing)}</SpaceNote>
+        )
+      ) : shown === "board" ? (
         // A new choice of whose deals is other lanes: the board starts again, never keeps a page.
         <ListBoard key={scopeKey} {...drawn} />
-      ) : layout === "table" ? (
+      ) : shown === "table" ? (
         <ListTable {...drawn} />
-      ) : layout === "calendar" ? (
-        <SpaceNote>{kit.m(KIN_SPACE_COPY.notHere)}</SpaceNote>
+      ) : shown === "calendar" ? (
+        <ListCalendar {...drawn} />
+      ) : tasks !== null ? (
+        <ListTaskRows {...drawn} shape={tasks} summaryLeads={summaryLeads} />
       ) : (
         <ListRows {...drawn} />
       )}

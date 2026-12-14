@@ -49,6 +49,7 @@ import {
   type KinMoneySummary,
   type KinRecordKey,
   type KinShell,
+  type KinSpaceSlot,
 } from "@t3tools/contracts";
 import { useGT, useMessages } from "gt-react-native";
 import { Pressable, View } from "react-native";
@@ -175,13 +176,18 @@ export function useKinMoneyAccess(target: KinWorkTarget): KinMoneyAccess {
   };
 }
 
+export type KinMoneyBankSetup = { readonly alerts: boolean; readonly statement: boolean };
+const ALL_BANK_SETUP: KinMoneyBankSetup = { alerts: true, statement: true };
+
 /**
  * Money's ways in, as bar menus: Add (the day's four) and set-up. While the country waits,
  * when Money is turned off, or when the viewer may not open Money, returns no menus.
+ * `bankSetup` picks which bank set-up actions the menu offers, as a Space may place them itself.
  */
 export function useKinMoneyMenus(
   target: KinWorkTarget,
   waiting: boolean,
+  bankSetup = ALL_BANK_SETUP,
 ): ReadonlyArray<AppBarMenu> {
   const navigation = useNavigation();
   const m = useMessages();
@@ -202,6 +208,7 @@ export function useKinMoneyMenus(
     useAtomValue(kinClient.workNewExpense.permissionAtom(target.environmentId)) && ownerLevel;
   const canBills =
     useAtomValue(kinClient.billsAdd.permissionAtom(target.environmentId)) && ownerLevel;
+  const canAlerts = useAtomValue(kinClient.bankSendersList.permissionAtom(target.environmentId));
   const canRates =
     useAtomValue(kinClient.companyRead.permissionAtom(target.environmentId)) && ownerLevel;
   const reader = useKinBillReader(active ? target : null);
@@ -274,24 +281,24 @@ export function useKinMoneyMenus(
   const addItems = daily;
   // Set once, so behind its own quiet menu: bank alerts and statements (the owner level's), rates.
   const setupItems: ReadonlyArray<AppBarMenuItem> = [
-    ...(ownerLevel
+    ...(ownerLevel && canAlerts && bankSetup.alerts
       ? [
           {
             id: "bank-alerts",
             title: KIN_BANK_SENDERS.title,
             icon: "envelope" as const,
-            onPress: () => navigation.navigate("KinCompany", base),
+            onPress: () => navigation.navigate("KinCompany", { ...base, section: "bankAlerts" }),
           },
-          ...(agent === null
-            ? []
-            : [
-                {
-                  id: "statement",
-                  title: KIN_BANK.upload,
-                  icon: "arrow.up.doc" as const,
-                  onPress: () => agent.ask(KIN_BANK.uploadMessage),
-                },
-              ]),
+        ]
+      : []),
+    ...(ownerLevel && bankSetup.statement && agent !== null
+      ? [
+          {
+            id: "statement",
+            title: KIN_BANK.upload,
+            icon: "arrow.up.doc" as const,
+            onPress: () => agent.ask(KIN_BANK.uploadMessage),
+          },
         ]
       : []),
     ...(canRates
@@ -464,6 +471,7 @@ export function KinMoneyArea(props: Shared) {
 }
 
 function WaitingMoneyBody(props: {
+  readonly inline?: boolean;
   readonly target: KinWorkTarget;
   readonly ownerLevel: boolean;
   readonly summary: KinMoneySummary | null;
@@ -509,10 +517,12 @@ function WaitingMoneyBody(props: {
       ) : (
         <EmptyState variant="plain" {...KIN_MONEY.countryFirstMember} />
       )}
-      <View className="gap-2">
-        {upcoming}
-        <KinGoals {...target} seq={props.seq} />
-      </View>
+      {props.inline ? null : (
+        <View className="gap-2">
+          {upcoming}
+          <KinGoals {...target} seq={props.seq} />
+        </View>
+      )}
     </>
   );
 }
@@ -576,6 +586,7 @@ function MoneyPendingBody(props: {
 }
 
 function MoneyLookBlock(props: {
+  readonly title?: string | undefined;
   readonly target: KinWorkTarget;
   readonly names: KinWorkDirectory["names"];
   readonly summary: KinMoneySummary;
@@ -586,6 +597,7 @@ function MoneyLookBlock(props: {
   return (
     <KinMoneyLook
       {...props.target}
+      title={props.title}
       summary={props.summary}
       facts={facts}
       suggested={props.suggested}
@@ -594,7 +606,8 @@ function MoneyLookBlock(props: {
   );
 }
 
-function MoneyReadyBody(props: {
+type ReadyMoney = {
+  readonly view: ReturnType<typeof kinMoneyView>;
   readonly target: KinWorkTarget;
   readonly ownerLevel: boolean;
   readonly scope: KinViewerScope;
@@ -602,62 +615,99 @@ function MoneyReadyBody(props: {
   readonly lists: ReadonlyArray<KinListDefinition>;
   readonly shell: KinShell | undefined;
   readonly names: KinWorkDirectory["names"];
-  readonly parts: ReadonlyArray<KinMoneyBlock>;
-}) {
+};
+
+export function KinMoneyReadyPart(
+  props: ReadyMoney & {
+    readonly part: KinMoneyBlock;
+    readonly block?: KinSpaceSlot;
+    readonly quiet?: boolean;
+  },
+) {
   const navigation = useNavigation();
-  const { target, ownerLevel, scope, summary, lists, shell, parts } = props;
+  const { target, ownerLevel, summary, lists, shell, view } = props;
+  const title = props.block?.title;
   const invoicesOn = kinSectionOn(shell, "invoices");
+  const openList = useKinOpenList(target);
+  const openPage = useKinOpenMoneyPage(target);
+  const openEntry = (task: KinRecordKey) => navigation.navigate("KinWorkItem", { ...target, task });
+  switch (props.part) {
+    case "bank":
+      return ownerLevel ? (
+        <KinMoneyBank
+          {...target}
+          ownerLevel={ownerLevel}
+          title={title}
+          slot={props.block?.slot}
+          unreadOnly={props.block?.when === "bankUnread"}
+          quiet={props.quiet === true}
+          onOpen={() => openPage("bank")}
+        />
+      ) : null;
+    case "recent":
+      return ownerLevel ? (
+        <KinMoneyRecent title={title} {...target} ownerLevel={ownerLevel} onOpenList={openList} />
+      ) : null;
+    case "owed":
+      return view.empty ? null : (
+        <KinMoneyOwed
+          title={title}
+          summary={summary}
+          lists={lists}
+          invoicesOn={invoicesOn}
+          onOpenList={openList}
+          onOpenEntry={openEntry}
+        />
+      );
+    case "partners":
+      return ownerLevel ? (
+        <KinMoneyPartners title={title} {...target} ownerLevel={ownerLevel} />
+      ) : null;
+    case "folds":
+      return view.empty ? (
+        <KinMoneySetupRow title={title} {...target} />
+      ) : (
+        <KinMoneyFolds title={title} {...target} ownerLevel={ownerLevel} summary={summary} />
+      );
+    case "ledgers":
+      return view.empty ? null : (
+        <KinMoneyLedgers
+          title={title}
+          {...target}
+          lists={lists}
+          invoicesOn={invoicesOn}
+          onOpenList={openList}
+        />
+      );
+    case "look":
+      return view.empty ? null : (
+        <MoneyLookBlock
+          title={title}
+          target={target}
+          names={props.names}
+          summary={summary}
+          suggested={view.suggested}
+          onOpenEntry={openEntry}
+        />
+      );
+  }
+}
+
+function MoneyReadyBody(
+  props: ReadyMoney & {
+    readonly parts: ReadonlyArray<KinMoneyBlock>;
+    readonly inline?: { readonly showEmpty: boolean } | undefined;
+  },
+) {
+  const navigation = useNavigation();
+  const { target, ownerLevel, scope, parts, view } = props;
   const agent = useKinAskAgent(target);
   const canAddLead =
     useAtomValue(kinClient.leadCreate.permissionAtom(target.environmentId)) && ownerLevel;
-  const openList = useKinOpenList(target);
-  const openPage = useKinOpenMoneyPage(target);
   const scopeNote = kinScopeNote("money", scope);
-  const view = kinMoneyView(summary, lists, shell);
-  const openEntry = (task: KinRecordKey) => navigation.navigate("KinWorkItem", { ...target, task });
-  const blocks: Record<KinMoneyBlock, React.ReactNode> = {
-    bank: ownerLevel ? (
-      <KinMoneyBank
-        {...target}
-        ownerLevel={ownerLevel}
-        quiet={view.empty && agent === null && canAddLead}
-        onOpen={() => openPage("bank")}
-      />
-    ) : null,
-    recent: ownerLevel ? (
-      <KinMoneyRecent {...target} ownerLevel={ownerLevel} onOpenList={openList} />
-    ) : null,
-    owed: view.empty ? null : (
-      <KinMoneyOwed
-        summary={summary}
-        lists={lists}
-        invoicesOn={invoicesOn}
-        onOpenList={openList}
-        onOpenEntry={openEntry}
-      />
-    ),
-    partners: ownerLevel ? <KinMoneyPartners {...target} ownerLevel={ownerLevel} /> : null,
-    folds: view.empty ? (
-      <KinMoneySetupRow {...target} />
-    ) : (
-      <KinMoneyFolds {...target} ownerLevel={ownerLevel} summary={summary} />
-    ),
-    ledgers: view.empty ? null : (
-      <KinMoneyLedgers {...target} lists={lists} invoicesOn={invoicesOn} onOpenList={openList} />
-    ),
-    look: view.empty ? null : (
-      <MoneyLookBlock
-        target={target}
-        names={props.names}
-        summary={summary}
-        suggested={view.suggested}
-        onOpenEntry={openEntry}
-      />
-    ),
-  };
   // Before anything is tracked, one sentence says what Money will show; the bank leads the way in.
   const first =
-    !view.empty || !scope.all ? null : agent !== null ? null : canAddLead ? (
+    props.inline || !view.empty || !scope.all ? null : agent !== null ? null : canAddLead ? (
       <Button
         tone="primary"
         label={KIN_MONEY.createChief}
@@ -671,10 +721,15 @@ function MoneyReadyBody(props: {
           {scopeNote}
         </Text>
       )}
-      {parts.map((block) => (
-        <Fragment key={block}>{blocks[block]}</Fragment>
+      {parts.map((part) => (
+        <KinMoneyReadyPart
+          key={part}
+          {...props}
+          part={part}
+          quiet={view.empty && agent === null && canAddLead}
+        />
       ))}
-      {view.empty ? (
+      {view.empty && (props.inline?.showEmpty ?? true) ? (
         <EmptyState
           variant="plain"
           {...(kinNothingShown("money", scope) ?? KIN_MONEY.none)}
@@ -690,6 +745,7 @@ function MoneyReadyBody(props: {
  * `parts` are the blocks shown, in order; loading, refusal and the country step are the page's.
  */
 export function useKinMoneyHome(input: {
+  readonly inline?: { readonly showEmpty: boolean } | undefined;
   readonly target: KinWorkTarget;
   /** False while Work itself isn't ready yet; suppresses all Money reads and controls. */
   readonly enabled?: boolean;
@@ -698,7 +754,11 @@ export function useKinMoneyHome(input: {
   readonly seq: number | null;
   readonly names: KinWorkDirectory["names"];
   readonly parts: ReadonlyArray<KinMoneyBlock>;
-}): { readonly frame: AreaFrameProps; readonly body: React.ReactNode } {
+}): {
+  readonly frame: AreaFrameProps;
+  readonly body: React.ReactNode;
+  readonly ready?: ReadyMoney;
+} {
   const m = useMessages();
   const { target, seq } = input;
   const access = useKinMoneyAccess(target);
@@ -707,7 +767,7 @@ export function useKinMoneyHome(input: {
   // Only a viewer who can't open Dates is drawn the coming-up rows themselves.
   const money = useKinMoneySummary(target, {
     enabled: allowed,
-    use: datesAllowed ? "screen" : "rows",
+    use: input.inline || datesAllowed ? "screen" : "rows",
   });
   const lists = useKinLists(target, { enabled: allowed, money: true });
   const link = kinHostLink(useKinHostAt(target.environmentId));
@@ -802,6 +862,7 @@ export function useKinMoneyHome(input: {
       frame: { ...frame, waiting: true, menusAllowed: false },
       body: (
         <WaitingMoneyBody
+          inline={input.inline !== undefined}
           target={target}
           ownerLevel={access.ownerLevel}
           summary={state._tag === "ready" ? state.value : null}
@@ -827,31 +888,39 @@ export function useKinMoneyHome(input: {
     // The same layout while it loads or after a failure: each part says so in its own place.
     return {
       frame: { ...frame, menusAllowed: false },
-      body: (
-        <MoneyPendingBody
-          target={target}
-          ownerLevel={access.ownerLevel}
-          state={state}
-          parts={input.parts}
-          onRetry={money.refresh}
-        />
-      ),
+      body:
+        input.inline && state._tag === "loading" ? (
+          <KinLoading
+            label={m(KIN_READ_COPY.loading)}
+            onRetry={money.refresh}
+            skeleton={<KinMoneyHeroSkeleton />}
+          />
+        ) : (
+          <MoneyPendingBody
+            target={target}
+            ownerLevel={access.ownerLevel}
+            state={state}
+            parts={input.parts}
+            onRetry={money.refresh}
+          />
+        ),
     };
   }
   const summary = state.value;
+  const definitions = kinListsOf(lists);
+  const ready = {
+    view: kinMoneyView(summary, definitions, access.shell),
+    target,
+    ownerLevel: access.ownerLevel,
+    scope: access.scope,
+    summary,
+    lists: definitions,
+    shell: access.shell,
+    names: input.names,
+  };
   return {
     frame: { ...frame, readAt: Date.parse(summary.asOf), stale, menusAllowed: true },
-    body: (
-      <MoneyReadyBody
-        target={target}
-        ownerLevel={access.ownerLevel}
-        scope={access.scope}
-        summary={summary}
-        lists={kinListsOf(lists)}
-        shell={access.shell}
-        names={input.names}
-        parts={input.parts}
-      />
-    ),
+    ready,
+    body: <MoneyReadyBody {...ready} inline={input.inline} parts={input.parts} />,
   };
 }

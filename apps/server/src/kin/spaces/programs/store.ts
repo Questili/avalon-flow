@@ -1,0 +1,179 @@
+import {
+  KinChatError,
+  kinCharacterSeat,
+  type KinOrgId,
+  type KinPersonId,
+  type KinAgentId,
+  type KinSpaceView,
+} from "@t3tools/contracts";
+import * as Schema from "effect/Schema";
+import * as Effect from "effect/Effect";
+import * as SqlClient from "effect/sql/SqlClient";
+import { ownerLevel } from "../../people/KinAccess.ts";
+import { directKey } from "../../lead/LeadAccess.ts";
+import { workflowSummary } from "./scope.ts";
+import { describe, escape } from "./describe.ts";
+import { parseProcess } from "./validate.ts";
+import type { Process } from "./model.ts";
+
+export type Person = { orgId: KinOrgId; personId: KinPersonId; space: string };
+export type Actor = Person & { agentId: KinAgentId };
+export type Saved = {
+  process_id: string;
+  space_id: string;
+  person_id: KinPersonId;
+  agent_id: KinAgentId;
+  rev: number;
+  version: number;
+  status: "active" | "draft" | "paused" | "removed";
+  body: string;
+  next_at: number | null;
+};
+export const invalid = (message: string) => new KinChatError({ reason: "invalid_state", message });
+export const refused = new KinChatError({
+  reason: "not_allowed",
+  message: "This workflow isn’t available here.",
+});
+
+export const authorize = Effect.fn("SpaceProcesses.authorize")(function* ({
+  orgId,
+  personId,
+  agentId,
+}: Actor) {
+  if (!(yield* ownerLevel(orgId, personId))) return yield* refused;
+  const sql = yield* SqlClient.SqlClient;
+  const [live] = yield* sql<{ domain: string }>`SELECT l.domain FROM kin_agents a
+    JOIN kin_leads l ON l.org_id=a.org_id AND l.agent_id=a.agent_id
+    JOIN kin_chats c ON c.org_id=a.org_id AND c.direct_key=${directKey(personId, agentId)}
+    WHERE a.org_id=${orgId} AND a.agent_id=${agentId} AND a.paused_at IS NULL AND a.retired_at IS NULL
+      AND EXISTS (SELECT 1 FROM kin_people k WHERE k.org_id=a.org_id AND k.person_id=${personId} AND k.removed_at IS NULL)
+      AND c.kind='direct' AND c.archived_at IS NULL
+      AND EXISTS (SELECT 1 FROM kin_chat_members m WHERE m.org_id=c.org_id AND m.chat_id=c.chat_id AND m.person_id=${personId} AND m.left_at IS NULL)
+      AND EXISTS (SELECT 1 FROM kin_chat_members m WHERE m.org_id=c.org_id AND m.chat_id=c.chat_id AND m.agent_id=${agentId} AND m.left_at IS NULL)`;
+  if (!live || kinCharacterSeat(live.domain) !== "chief-of-staff") return yield* refused;
+});
+
+export const saved = Effect.fn("SpaceProcesses.saved")(function* (
+  { orgId, personId, space }: Person,
+  id?: string,
+) {
+  const sql = yield* SqlClient.SqlClient;
+  return yield* sql<Saved>`SELECT p.*,v.body FROM kin_space_processes p JOIN kin_process_versions v
+    USING(org_id,process_id,version) WHERE p.org_id=${orgId} AND p.space_id=${space} AND p.person_id=${personId}
+    ${id ? sql`AND p.process_id=${id}` : sql`AND p.status!='removed'`} ORDER BY p.process_id LIMIT 9`;
+});
+
+/** What the Chief can bring back: removed workflows keep their versions and run history. */
+export const removedProcesses = Effect.fn("SpaceProcesses.removed")(function* ({
+  orgId,
+  personId,
+  space,
+}: Person) {
+  const sql = yield* SqlClient.SqlClient;
+  const rows =
+    yield* sql<Saved>`SELECT p.*,v.body FROM kin_space_processes p JOIN kin_process_versions v
+    USING(org_id,process_id,version) WHERE p.org_id=${orgId} AND p.space_id=${space} AND p.person_id=${personId}
+    AND p.status='removed' ORDER BY p.changed_at DESC,p.process_id LIMIT 20`;
+  return yield* Effect.forEach(rows, (row) =>
+    Effect.map(decode(row.body), (def) => ({
+      id: row.process_id,
+      name: escape(def.name, '"'),
+      rev: row.rev,
+      version: row.version,
+    })),
+  );
+});
+
+export const checked = (data: unknown) =>
+  Effect.try({
+    try: () => {
+      const def = parseProcess(data);
+      if (describe(def).length > 4096)
+        throw new Error("Split this workflow into shorter parts before saving.");
+      return def;
+    },
+    catch: (e) => invalid(e instanceof Error ? e.message : "Check the workflow details."),
+  });
+const json = Schema.fromJsonString(Schema.Unknown);
+export const encode = Schema.encodeEffect(json);
+export const readJson = Schema.decodeEffect(json);
+const readFigures = Schema.decodeEffect(
+  Schema.fromJsonString(
+    Schema.Array(Schema.Struct({ label: Schema.String, value: Schema.String })),
+  ),
+);
+export const decode = (text: string) => readJson(text).pipe(Effect.flatMap(checked));
+
+export function schedule(def: Process, now: number) {
+  return def.start.when === "every" ? now + def.start.minutes * 60_000 : null;
+}
+
+type Card = NonNullable<KinSpaceView["processes"]>[number];
+type Outcome = {
+  run_id: string;
+  outcome: string | null;
+  status: string;
+  question: string | null;
+  version: number;
+  updated_at: number;
+  step: number;
+  figures: string | null;
+};
+export const cards = Effect.fn("SpaceProcesses.cards")(function* (person: Person) {
+  const { orgId } = person;
+  const sql = yield* SqlClient.SqlClient;
+  const results: Card[] = [];
+  for (const row of yield* saved(person)) {
+    if (row.status === "removed") continue;
+    const def = yield* decode(row.body);
+    const id = row.process_id;
+    const [latest] =
+      yield* sql<Outcome>`SELECT * FROM kin_process_runs WHERE org_id=${orgId} AND process_id=${id}
+      AND version=${row.version} AND status NOT IN ('skipped','queued','executing') ORDER BY updated_at DESC,rowid DESC LIMIT 1`;
+    const [review] =
+      row.status !== "active"
+        ? []
+        : yield* sql<Outcome>`SELECT * FROM kin_process_runs
+      WHERE org_id=${orgId} AND process_id=${id} AND version=${row.version} AND status='review' ORDER BY updated_at,rowid LIMIT 1`;
+    const [pending] =
+      row.status !== "paused"
+        ? []
+        : yield* sql`SELECT 1 FROM kin_process_runs WHERE org_id=${orgId} AND process_id=${id}
+      AND status IN ('queued','waiting','review') LIMIT 1`;
+    results.push({
+      id,
+      name: escape(def.name, '"'),
+      rev: row.rev,
+      status: row.status,
+      summary: yield* workflowSummary(person, def, "display"),
+      manual: def.start.when === "button",
+      ...(latest && latest.status !== "review"
+        ? { latest: latest.outcome ?? "Waiting to start" }
+        : {}),
+      ...(latest?.figures ? { figures: yield* readFigures(latest.figures) } : {}),
+      ...(review?.question
+        ? { review: { run: review.run_id + ":" + review.step, question: review.question } }
+        : {}),
+      ...(row.status === "active" && latest?.status === "failed"
+        ? { retry: latest.run_id + ":" + latest.step }
+        : {}),
+      ...(pending ? { pending: true as const } : {}),
+    });
+  }
+  return results;
+});
+export const details = Effect.fn("SpaceProcesses.details")(function* (actor: Actor, id: string) {
+  yield* authorize(actor);
+  const [row] = yield* saved(actor, id);
+  if (!row || row.agent_id !== actor.agentId) return yield* refused;
+  const sql = yield* SqlClient.SqlClient;
+  const recent = yield* sql<{
+    version: number;
+    step: number;
+    outcome: string | null;
+    status: string;
+    at: number;
+  }>`SELECT version,step,outcome,status,updated_at AS at FROM kin_process_runs
+    WHERE org_id=${actor.orgId} AND process_id=${id} AND status NOT IN ('skipped','queued','executing') ORDER BY updated_at DESC,rowid DESC LIMIT 10`;
+  return { version: row.version, definition: yield* decode(row.body), recent };
+});

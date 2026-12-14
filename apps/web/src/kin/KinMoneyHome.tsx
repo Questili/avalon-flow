@@ -206,10 +206,10 @@ export function KinHeroFigure(props: {
   );
 }
 
-function BankHeading(props: { readonly estimate: boolean }) {
+function BankHeading(props: { readonly estimate: boolean; readonly title: string }) {
   return (
     <span className="flex items-center gap-2">
-      <span className="text-sm text-muted-foreground">{KIN_MONEY_HOME.bank}</span>
+      <span className="text-sm text-muted-foreground">{props.title}</span>
       {props.estimate ? (
         <Badge size="sm" variant="warning">
           {KIN_MONEY_HOME.estimate}
@@ -223,7 +223,15 @@ function BankHeading(props: { readonly estimate: boolean }) {
  * In the bank: the bank's own figure first, never with Kin's records added in. A click opens what
  * it is made of. Absent for whoever can't read the bank, as before.
  */
-export function KinMoneyBank(props: KinWorkTarget & { readonly onOpen: () => void }) {
+export function KinMoneyBank(
+  props: KinWorkTarget & {
+    readonly onOpen: () => void;
+    readonly slot?: string | undefined;
+    readonly unreadOnly?: boolean;
+    readonly title?: string | undefined;
+  },
+) {
+  const title = props.title ?? KIN_MONEY_HOME.bank;
   const m = useMessages();
   const router = useRouter();
   const now = new Date(useNowMinuteMs());
@@ -234,10 +242,41 @@ export function KinMoneyBank(props: KinWorkTarget & { readonly onOpen: () => voi
   const link = kinHostLink(useKinHostAt(props.environmentId));
   if (state._tag === "refused" || state._tag === "gone") return null;
   if (kinWorkReadUnreachable(state, link)) return null;
+  const alerts = canAlerts
+    ? () => openKinSettings(router.history, "connections", undefined, "kin-bank-senders")
+    : null;
+  const statement = agent === null ? null : () => agent.ask(KIN_BANK.uploadMessage);
+  if (
+    props.unreadOnly &&
+    state._tag === "ready" &&
+    kinBankHero(state.value, now, rates?.home ?? null).state !== "notRead"
+  )
+    return null;
+  if (props.slot === "bankAlerts" || props.slot === "bankStatement") {
+    const action = props.slot === "bankAlerts" ? alerts : statement;
+    if (action === null) return null;
+    if (state._tag === "loading")
+      return (
+        <div role="status" aria-label={KIN_MONEY_HOME.loading}>
+          <Skeleton className="h-9 w-44 max-w-full sm:h-8" />
+        </div>
+      );
+    // A failed read still offers the action: it needs no balance, and a setup-only Space stays usable.
+    return (
+      <Button className="max-w-full self-start" onClick={action}>
+        <span className="truncate">
+          {props.title ??
+            (props.slot === "bankAlerts"
+              ? KIN_MONEY_HOME.turnOnAlerts
+              : KIN_MONEY_HOME.sendStatement)}
+        </span>
+      </Button>
+    );
+  }
   if (state._tag !== "ready")
     return (
-      <section aria-label={KIN_MONEY_HOME.bank} className="flex flex-col gap-2">
-        <BankHeading estimate={false} />
+      <section aria-label={title} className="flex flex-col gap-2">
+        <BankHeading title={title} estimate={false} />
         {state._tag === "loading" ? (
           <div role="status" aria-label={KIN_MONEY_HOME.loading} className="flex flex-col gap-2">
             <Skeleton className="h-9 w-64" />
@@ -255,14 +294,10 @@ export function KinMoneyBank(props: KinWorkTarget & { readonly onOpen: () => voi
     );
   const hero = kinBankHero(state.value, now, rates?.home ?? null);
   if (hero.state === "notRead") {
-    const alerts = canAlerts
-      ? () => openKinSettings(router.history, "connections", undefined, "kin-bank-senders")
-      : null;
-    const statement = agent === null ? null : () => agent.ask(KIN_BANK.uploadMessage);
     return (
-      <section aria-label={KIN_MONEY_HOME.bank} className="flex flex-col items-start gap-3">
+      <section aria-label={title} className="flex flex-col items-start gap-3">
         <span className="flex flex-col gap-0.5">
-          <BankHeading estimate={false} />
+          <BankHeading title={title} estimate={false} />
           <span className="text-2xl font-semibold tracking-tight text-muted-foreground">
             {KIN_MONEY_HOME.notRead}
           </span>
@@ -270,24 +305,28 @@ export function KinMoneyBank(props: KinWorkTarget & { readonly onOpen: () => voi
             {KIN_MONEY_HOME.notReadDetail}
           </span>
         </span>
-        <span className="flex flex-wrap items-center gap-2">
-          {alerts === null ? null : <Button onClick={alerts}>{KIN_MONEY_HOME.turnOnAlerts}</Button>}
-          {statement === null ? null : (
-            <Button variant={alerts === null ? "default" : "ghost"} onClick={statement}>
-              {alerts === null ? KIN_BANK.upload : KIN_MONEY_HOME.sendStatement}
-            </Button>
-          )}
-        </span>
+        {props.slot === undefined ? (
+          <span className="flex flex-wrap items-center gap-2">
+            {alerts === null ? null : (
+              <Button onClick={alerts}>{KIN_MONEY_HOME.turnOnAlerts}</Button>
+            )}
+            {statement === null ? null : (
+              <Button variant={alerts === null ? "default" : "ghost"} onClick={statement}>
+                {alerts === null ? KIN_BANK.upload : KIN_MONEY_HOME.sendStatement}
+              </Button>
+            )}
+          </span>
+        ) : null}
       </section>
     );
   }
   const estimate = hero.figures.some((one) => one.basis === "estimate");
   return (
-    <section aria-label={KIN_MONEY_HOME.bank}>
+    <section aria-label={title}>
       <button
         type="button"
         aria-label={[
-          KIN_MONEY_HOME.bank,
+          title,
           estimate ? KIN_MONEY_HOME.estimate : null,
           ...hero.figures.flatMap((one) => [one.amount, one.source, one.since]),
         ]
@@ -299,7 +338,7 @@ export function KinMoneyBank(props: KinWorkTarget & { readonly onOpen: () => voi
           SPACE_ROW_STATES,
         )}
       >
-        <BankHeading estimate={estimate} />
+        <BankHeading title={title} estimate={estimate} />
         {hero.figures.map((figure, index) => (
           <KinHeroFigure key={figure.id} figure={figure} first={index === 0} />
         ))}
@@ -311,6 +350,7 @@ export function KinMoneyBank(props: KinWorkTarget & { readonly onOpen: () => voi
 /** The bank's newest lines with what each was, five at most; All opens the whole list. */
 export function KinMoneyRecent(
   props: KinWorkTarget & {
+    readonly title?: string | undefined;
     readonly onOpenList: (open: KinListOpen) => void;
     readonly onOpenKey: (key: KinRecordKey) => void;
   },
@@ -321,15 +361,16 @@ export function KinMoneyRecent(
   const view = kinRecentView(state.value, now);
   if (view === null) return null;
   const { all } = view;
+  const title = props.title ?? view.title;
   return (
     <KinMoneyGroup
-      title={view.title}
+      title={title}
       action={
         all === null ? undefined : (
           <Button
             size="xs"
             variant="ghost"
-            aria-label={`${KIN_MONEY_HOME.all}: ${view.title}`}
+            aria-label={`${KIN_MONEY_HOME.all}: ${title}`}
             onClick={() => props.onOpenList(all)}
           >
             {KIN_MONEY_HOME.all}
@@ -353,6 +394,7 @@ export function KinMoneyRecent(
 
 /** Clients owe you, with overdue inside it in red, then You owe; one quiet line with neither. */
 export function KinMoneyOwed(props: {
+  readonly title?: string | undefined;
   readonly summary: KinMoneySummary | null;
   readonly failed?: (() => void) | null;
   readonly lists: ReadonlyArray<KinListDefinition>;
@@ -365,7 +407,7 @@ export function KinMoneyOwed(props: {
   const rows = summary === null ? [] : kinOwedRows(summary, props.lists, props.invoicesOn);
   const failed = props.failed ?? null;
   return (
-    <KinMoneyGroup title={KIN_MONEY_HOME.owed}>
+    <KinMoneyGroup title={props.title ?? KIN_MONEY_HOME.owed}>
       {summary === null ? (
         failed === null ? (
           <LoadingRow label={KIN_MONEY_HOME.loading} />
@@ -416,6 +458,7 @@ export function KinMoneySummaryStatus(props: { readonly failed: (() => void) | n
 /** Who is owed and who holds company money; absent when everyone is even. */
 export function KinMoneyPartners(
   props: KinWorkTarget & {
+    readonly title?: string | undefined;
     readonly ownerLevel: boolean;
     readonly onOpenPage: KinOpenMoneyPage;
   },
@@ -431,12 +474,13 @@ export function KinMoneyPartners(
     ownerLevel && outlook._tag === "ready" ? kinOutlookView(outlook.value, rates, now) : null;
   const unnamed = toName === null ? 0 : toName.partners.length + toName.unsaid.length;
   if (rows.length + unnamed === 0) return null;
+  const title = props.title ?? KIN_MONEY_HOME.partners;
   return (
     <div className="flex flex-col gap-2">
       {rows.length === 0 ? (
-        <h2 className="px-1 text-sm font-semibold text-foreground">{KIN_MONEY_HOME.partners}</h2>
+        <h2 className="px-1 text-sm font-semibold text-foreground">{title}</h2>
       ) : (
-        <KinMoneyGroup title={KIN_MONEY_HOME.partners}>
+        <KinMoneyGroup title={title}>
           {rows.map((row) => (
             <KinMoneyRow
               key={row.id}
@@ -478,6 +522,7 @@ export function useKinMoneyFacts(
  * the page when there are more. Absent when there is nothing.
  */
 export function KinMoneyLook(props: {
+  readonly title?: string | undefined;
   readonly summary: KinMoneySummary;
   readonly facts: ReadonlyArray<KinAttentionRow>;
   readonly suggested: KinMoneyView["suggested"];
@@ -491,15 +536,16 @@ export function KinMoneyLook(props: {
     suggested: props.suggested,
   });
   if (rows.length === 0) return null;
+  const title = props.title ?? KIN_MONEY_HOME.toLook;
   return (
     <KinMoneyGroup
-      title={KIN_MONEY_HOME.toLook}
+      title={title}
       action={
         more ? (
           <Button
             size="xs"
             variant="ghost"
-            aria-label={`${m(KIN_MONEY_HOME_COPY.seeAll)}: ${KIN_MONEY_HOME.toLook}`}
+            aria-label={`${m(KIN_MONEY_HOME_COPY.seeAll)}: ${title}`}
             onClick={() => props.onOpenPage("look")}
           >
             {m(KIN_MONEY_HOME_COPY.seeAll)}
@@ -561,6 +607,7 @@ export function KinMoneyLedgerTabs(props: {
 /** This month and the next 30 days. Reports opens from the ledger tabs. */
 export function KinMoneyMonthAndNext(
   props: KinWorkTarget & {
+    readonly title?: string | undefined;
     readonly summary: KinMoneySummary;
     /** Whether the viewer may read the next 30 days (owner level); otherwise it is never asked. */
     readonly outlook: boolean;
@@ -570,7 +617,7 @@ export function KinMoneyMonthAndNext(
   const outlook = useKinOutlook(props, props.outlook).state;
   const month = kinMonthFold(props.summary);
   return (
-    <KinMoneyGroup title={KIN_MONEY_HOME.monthAndNext}>
+    <KinMoneyGroup title={props.title ?? KIN_MONEY_HOME.monthAndNext}>
       <KinMoneyRow label={month.title} line={month.line} onOpen={() => props.onOpenPage("month")} />
       {!props.outlook || outlook._tag === "refused" || outlook._tag === "gone" ? null : (
         <KinMoneyRow
@@ -590,9 +637,12 @@ export function KinMoneyMonthAndNext(
 }
 
 /** Reports alone, while the month has nothing to show. */
-export function KinMoneyMoreRow(props: { readonly onOpenPage: KinOpenMoneyPage }) {
+export function KinMoneyMoreRow(props: {
+  readonly title?: string | undefined;
+  readonly onOpenPage: KinOpenMoneyPage;
+}) {
   return (
-    <KinMoneyGroup>
+    <KinMoneyGroup {...(props.title === undefined ? {} : { title: props.title })}>
       <KinMoneyRow
         label={KIN_MONEY_HOME.moreTitle}
         line={KIN_MONEY_HOME.setup}

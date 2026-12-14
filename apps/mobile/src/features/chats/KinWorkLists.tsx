@@ -58,6 +58,8 @@ import { useState } from "react";
 import { Pressable, View } from "react-native";
 
 import { AppBar } from "./components/KinAppBar";
+import { KinSpaceInlineBar, KinSpaceInlineContent, KinSpaceInlineList } from "./KinSpaceInline";
+import { useKinSpacePageQuery } from "@t3tools/client-runtime/kin/react/kinSpaceFocus";
 import type { AppBarAction, AppBarMenu, AppBarMenuItem } from "../../components/ui/AppBar.types";
 import { SymbolView } from "../../components/ui/AppSymbol";
 import { AppText as Text } from "../../components/ui/AppText";
@@ -67,6 +69,7 @@ import { EmptyState } from "../../components/ui/EmptyState";
 import { ScreenContent } from "../../components/ui/ScreenContent";
 import { KinSegmentedControl } from "./components/KinSegmentedControl";
 import { cn } from "../../lib/cn";
+import { kinHostNowMs } from "@t3tools/client-runtime/kin/kinNow";
 import { useNowMinuteMs } from "../../lib/clock";
 import { NativeScrollView } from "../../native/NativeScrollViewMarker";
 import { appAtomRegistry } from "../../state/atom-registry";
@@ -90,6 +93,7 @@ import {
 } from "./state/useKinWork";
 import { KinLoadFailed } from "./components/KinLoadFailed";
 import { useKinHostAt } from "./state/useKinHost";
+import { kinBarOneAdd } from "./kinBarAdds";
 import { KinDealsView, KinListPinned, kinScopeMenu } from "./KinDealsList";
 import { useKinExportList, useKinMarketing } from "./KinMarketing";
 import { kinLines, useKinTextGrows } from "./components/kinTextGrows";
@@ -244,6 +248,7 @@ type ListItem =
 
 /** Clients or projects as a list: only the rows in view mount, and more load at the foot. */
 function NamedList(props: {
+  readonly inline?: boolean | undefined;
   readonly environmentId: EnvironmentId;
   readonly title: string;
   readonly subtitle?: string | undefined;
@@ -275,7 +280,11 @@ function NamedList(props: {
   readonly search: { readonly text: string; readonly placeholder: string };
   readonly onSearch: (text: string) => void;
   readonly nothing: React.ReactNode;
-  readonly add: { readonly label: string; readonly onPress: () => void } | null;
+  readonly add: {
+    readonly label: string;
+    readonly same?: string | undefined;
+    readonly onPress: () => void;
+  } | null;
   readonly addMenu?: AppBarMenu | null | undefined;
   /** Beside Add: Clients' Import a file, for the owner level. */
   readonly bring?: AppBarAction | null;
@@ -299,31 +308,40 @@ function NamedList(props: {
   const { state, list, add, items } = props;
   const pull = useKinListPull(state.loading || state.refreshing, list.refresh);
   const shown = kinListShown(state, kinHostLink(useKinHostAt(props.environmentId)));
+  const inline = props.inline;
+  const Bar = inline ? KinSpaceInlineBar : AppBar;
+  const Content = inline ? KinSpaceInlineContent : ScreenContent;
+  const List = inline ? KinSpaceInlineList<ListItem> : LegendList<ListItem>;
+  const bar = kinBarOneAdd({
+    actions: [
+      ...(props.bring === undefined || props.bring === null ? [] : [props.bring]),
+      ...(props.share === undefined || props.share === null ? [] : [props.share]),
+      ...(add === null
+        ? []
+        : [
+            {
+              accessibilityLabel: add.label,
+              ...(add.same === undefined ? {} : { same: add.same }),
+              icon: "plus" as const,
+              primary: true,
+              onPress: add.onPress,
+            },
+          ]),
+    ],
+    menus: [
+      props.menu,
+      ...(props.addMenu === undefined || props.addMenu === null ? [] : [props.addMenu]),
+      ...(props.extraMenus ?? []).filter((menu) => menu.items.length > 0),
+    ],
+  });
   return (
-    <View collapsable={false} className="flex-1 bg-screen">
-      <AppBar
+    <View collapsable={false} className={inline ? "-mx-4" : "flex-1 bg-screen"}>
+      <Bar
         title={props.title}
         subtitle={props.subtitle}
         refresh={{ accessibilityLabel: "Refresh", onPress: list.refresh }}
-        actions={kinTabActions(tab, [
-          ...(props.bring === undefined || props.bring === null ? [] : [props.bring]),
-          ...(props.share === undefined || props.share === null ? [] : [props.share]),
-          ...(add === null
-            ? []
-            : [
-                {
-                  accessibilityLabel: add.label,
-                  icon: "plus" as const,
-                  primary: true,
-                  onPress: add.onPress,
-                },
-              ]),
-        ])}
-        menus={[
-          props.menu,
-          ...(props.addMenu === undefined || props.addMenu === null ? [] : [props.addMenu]),
-          ...(props.extraMenus ?? []).filter((menu) => menu.items.length > 0),
-        ]}
+        actions={kinTabActions(inline ? null : tab, bar.actions)}
+        menus={bar.menus}
         {...kinTabBar(tab, {
           onBack: props.onBack ?? (() => navigation.goBack()),
           search: {
@@ -337,9 +355,9 @@ function NamedList(props: {
           },
         })}
       />
-      <ScreenContent surface="screen">
+      <Content surface="screen">
         {props.header == null ? null : <KinListPinned>{props.header}</KinListPinned>}
-        <LegendList<ListItem>
+        <List
           renderScrollComponent={NativeScrollView}
           {...pull}
           className="flex-1"
@@ -350,7 +368,7 @@ function NamedList(props: {
             paddingBottom: tab === null ? 96 + bottomInset : kinTabFoot(tab.bottomClearance),
           }}
           data={items}
-          keyExtractor={(item) => item.id}
+          keyExtractor={(item: ListItem) => item.id}
           getItemType={(item) => item.type}
           extraData={props.extra}
           estimatedItemSize={72}
@@ -426,7 +444,7 @@ function NamedList(props: {
               )}
             </>
           }
-          renderItem={({ item }) =>
+          renderItem={({ item }: { item: ListItem }) =>
             item.type === "group" ? (
               <KinProjectsGroupHeading item={item} onOpen={props.onOpenClient} />
             ) : (
@@ -438,7 +456,7 @@ function NamedList(props: {
             )
           }
         />
-      </ScreenContent>
+      </Content>
     </View>
   );
 }
@@ -637,6 +655,7 @@ function ClientsLoading(props: {
 }
 
 type SpaceChromeProps = {
+  readonly inline?: boolean | undefined;
   readonly title?: string | undefined;
   readonly extraMenus?: ReadonlyArray<AppBarMenu> | undefined;
   readonly listHeader?: React.ReactNode | undefined;
@@ -863,7 +882,7 @@ export function KinClientsHome(props: ListProps & SpaceChromeProps) {
       role="tab"
     />
   );
-  return <ClientsSides {...props} header={header} clients={clients} />;
+  return <ClientsSides {...props} header={props.inline ? null : header} clients={clients} />;
 }
 
 /** The clients themselves, both sides, once the host has said whether prospects live elsewhere. */
@@ -877,6 +896,7 @@ function ClientsSides({
   }) {
   const { showing, held, me } = shown;
   if (shown.prospectsHome === null && !props.stale) {
+    if (props.inline) return <KinWorkRowSkeletons />;
     return (
       <ClientsLoading
         environmentId={props.environmentId}
@@ -1001,7 +1021,7 @@ function ClientsEveryone(props: ClientsProps) {
 }
 
 /** Projects' New project, for a viewer who may create one and reaches clients. */
-export function useKinProjectsAdd(target: KinWorkTarget) {
+export function useKinProjectsAdd(target: KinWorkTarget, party: KinWorkRef | null = null) {
   const navigation = useNavigation();
   const { environmentId, orgId } = target;
   const canCreate = useAtomValue(kinClient.workProjectCreate.permissionAtom(environmentId));
@@ -1009,7 +1029,13 @@ export function useKinProjectsAdd(target: KinWorkTarget) {
   return canCreate && reachesClients
     ? {
         label: KIN_PROJECTS.add,
-        onPress: () => navigation.navigate("KinProjectForm", { environmentId, orgId }),
+        same: "newProject",
+        onPress: () =>
+          navigation.navigate("KinProjectForm", {
+            environmentId,
+            orgId,
+            ...(party === null ? {} : { party: party.key, partyName: party.title }),
+          }),
       }
     : null;
 }
@@ -1041,7 +1067,7 @@ export function useKinClientsAdd(target: KinWorkTarget, canAdd: boolean) {
     ...(canAddClient
       ? [
           {
-            id: "client",
+            id: scope.all ? "newClient" : "newProspect",
             title: scope.all ? KIN_CLIENTS.add : KIN_CLIENTS.addProspect,
             onPress: () =>
               navigation.navigate("KinClientForm", {
@@ -1053,7 +1079,7 @@ export function useKinClientsAdd(target: KinWorkTarget, canAdd: boolean) {
           ...(scope.all && prospects
             ? [
                 {
-                  id: "prospect",
+                  id: "newProspect",
                   title: named(KIN_WORK_FORM_COPY.party.prospectTitle),
                   onPress: () =>
                     navigation.navigate("KinClientForm", {
@@ -1068,10 +1094,11 @@ export function useKinClientsAdd(target: KinWorkTarget, canAdd: boolean) {
       : []),
     ...(project === null
       ? []
-      : [{ id: "project", title: project.label, onPress: project.onPress }]),
+      : [{ id: "newProject", title: project.label, onPress: project.onPress }]),
   ];
   const onlyAdd = addItems.length === 1 ? addItems[0]! : null;
-  const add = onlyAdd === null ? null : { label: onlyAdd.title, onPress: onlyAdd.onPress };
+  const add =
+    onlyAdd === null ? null : { label: onlyAdd.title, same: onlyAdd.id, onPress: onlyAdd.onPress };
   const addMenu: AppBarMenu | null =
     addItems.length > 1
       ? { title: KIN_WORK_HOME.add, icon: "plus" as const, primary: true, items: addItems }
@@ -1111,7 +1138,7 @@ function ClientsView(
   const openRecord = useKinWorkLink();
   const { environmentId, orgId } = props;
   const scope = useKinViewerScope(environmentId);
-  const now = new Date(useNowMinuteMs());
+  const now = new Date(kinHostNowMs(useNowMinuteMs(), props.live.summary));
   const counts = { mine: clientsCount(props.mine), everyone: clientsCount(props.everyone) };
   // A Mine that can't be read opens nothing of its own: the list opens on Everyone.
   const opens =
@@ -1125,6 +1152,12 @@ function ClientsView(
   // While Mine's count decides the side, its own read shows as loading.
   const { state, list } = opens === "everyone" || props.mine === null ? props.everyone : props.mine;
   const { filter } = state;
+  // Both sides search alike, so each count says where the matches are.
+  const searchBoth = (text: string) => {
+    for (const side of [props.mine, props.everyone])
+      side?.list.setFilter({ ...side.list.getState().filter, text });
+  };
+  useKinSpacePageQuery(props.inline, filter.text, searchBoth);
   const prospects = useKinProspectsShown(props);
   const m = useMessages();
   const nothing = kinClientsNothing(
@@ -1140,6 +1173,7 @@ function ClientsView(
     openRecord("KinClient", { environmentId, orgId, party: to });
   return (
     <NamedList
+      inline={props.inline}
       environmentId={environmentId}
       title={props.title ?? KIN_CLIENTS.title}
       menu={kinScopeMenu(
@@ -1150,7 +1184,7 @@ function ClientsView(
       )}
       extraMenus={props.extraMenus}
       subtitle={
-        props.mine === null
+        props.mine === null || (props.inline && filter.text.trim() && !state.records.length)
           ? undefined
           : kinMineChoices(counts).find((one) => one.value === opens)?.label
       }
@@ -1181,24 +1215,30 @@ function ClientsView(
         text: filter.text,
         placeholder: kinClientsSearchLabel(KIN_CLIENTS.search, filter.text, state.total),
       }}
-      // Both sides search alike, so each count says where the matches are.
-      onSearch={(text) => {
-        props.mine?.list.setFilter({ ...props.mine.state.filter, text });
-        props.everyone.list.setFilter({ ...props.everyone.state.filter, text });
-      }}
+      onSearch={searchBoth}
       nothing={
-        <EmptyState
-          variant="plain"
-          title={nothing.title}
-          detail={nothing.detail}
-          {...(nothing.offerNew && addProspect !== null
-            ? {
-                action: (
-                  <Button tone="primary" label={addProspect.label} onPress={addProspect.onPress} />
-                ),
-              }
-            : {})}
-        />
+        props.inline && filter.text.trim() ? (
+          <Text textRole="footnote" className="text-foreground-muted">
+            {nothing.title}
+          </Text>
+        ) : (
+          <EmptyState
+            variant="plain"
+            title={nothing.title}
+            detail={nothing.detail}
+            {...(nothing.offerNew && addProspect !== null
+              ? {
+                  action: (
+                    <Button
+                      tone="primary"
+                      label={addProspect.label}
+                      onPress={addProspect.onPress}
+                    />
+                  ),
+                }
+              : {})}
+          />
+        )
       }
       add={add}
       addMenu={addMenu}
@@ -1237,8 +1277,11 @@ function ProjectsView(props: ProjectsViewProps) {
   const { environmentId, orgId } = props;
   const add = useKinProjectsAdd(props);
   const scope = useKinViewerScope(environmentId);
-  const now = new Date(useNowMinuteMs());
+  const now = new Date(kinHostNowMs(useNowMinuteMs(), props.live.summary));
   const { filter } = state;
+  useKinSpacePageQuery(props.inline, filter.text, (text) =>
+    list.setFilter({ ...list.getState().filter, text }),
+  );
   const { party } = filter;
   const m = useMessages();
   const items = kinProjectsByClient(state.records, props.directory.names, now, m).flatMap(
@@ -1272,6 +1315,7 @@ function ProjectsView(props: ProjectsViewProps) {
   const nothing = kinProjectsNothing(filter, scope);
   return (
     <NamedList
+      inline={props.inline}
       end={kinProjectsEnd(filter, state.records.length, state.more)}
       environmentId={environmentId}
       title={props.title ?? KIN_CLIENTS.title}
@@ -1316,7 +1360,7 @@ function ProjectsView(props: ProjectsViewProps) {
       search={{ text: filter.text, placeholder: KIN_PROJECTS.search }}
       onSearch={(text) => list.setFilter({ ...filter, text })}
       nothing={
-        props.header == null ? (
+        props.header == null && !(props.inline && filter.text.trim()) ? (
           <EmptyState
             variant="plain"
             title={nothing.title}

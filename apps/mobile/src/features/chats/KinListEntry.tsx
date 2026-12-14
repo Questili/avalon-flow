@@ -1,3 +1,4 @@
+import { useKinSpaceHeading } from "./state/kinSpaceKit";
 import { KIN_QUOTES_LIST, kinQuoteRow } from "@t3tools/client-runtime/kin/kinMoneyAnswers";
 import { useAtomValue } from "@effect/atom-react";
 import { kinPersonChoices } from "@t3tools/client-runtime/kin/kinMoneyForms";
@@ -239,8 +240,11 @@ export function KinListEntryBody(
     readonly onOpenSinceLooked?: () => void;
     /** Make invoice and Make its PDF turn the sheet into their form. */
     readonly onMake: (step: KinMakeStep) => void;
+    /** Rendered inside a Space record page, which already draws its own custom fields. */
+    readonly inline?: boolean | undefined;
   },
 ) {
+  const headingInBar = useKinSpaceHeading(props.item.key);
   const navigation = useNavigation();
   const openRecord = useKinWorkLink();
   const { item, view, environmentId, orgId } = props;
@@ -734,13 +738,15 @@ export function KinListEntryBody(
         <Text textRole="footnote" selectable className="text-foreground-muted">
           {invoiceHead?.quiet ?? item.key}
         </Text>
-        <Text
-          textRole="headline"
-          accessibilityRole="header"
-          className="font-t3-bold text-foreground"
-        >
-          {invoiceHead?.title ?? creditNote?.heading ?? item.title}
-        </Text>
+        {headingInBar === (invoiceHead?.title ?? creditNote?.heading ?? item.title) ? null : (
+          <Text
+            textRole="headline"
+            accessibilityRole="header"
+            className="font-t3-bold text-foreground"
+          >
+            {invoiceHead?.title ?? creditNote?.heading ?? item.title}
+          </Text>
+        )}
         {due !== null ? (
           <View className="gap-0.5">
             <Text textRole="title" selectable className="font-t3-bold tabular-nums text-foreground">
@@ -965,7 +971,7 @@ export function KinListEntryBody(
         onPress={() => props.onOpenSinceLooked?.()}
         className="px-2"
       />
-      {invoice === null ? null : (
+      {invoice === null || props.inline ? null : (
         <KinRecordFields target={props} record={item.key} list="invoices" />
       )}
       {invoice === null ? details : null}

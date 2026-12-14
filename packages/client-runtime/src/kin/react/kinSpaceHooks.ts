@@ -87,7 +87,7 @@ export function makeKinSpaceHooks<R, ER>(app: KinHookApp<R, ER>) {
               ...(open.fieldsOnly ? { fieldsOnly: true as const } : {}),
             }
           : {}),
-        ...(narrow?.owner === undefined ? {} : { narrow: { owner: narrow.owner } }),
+        ...(narrow?.owner === undefined && !narrow?.focus ? {} : { narrow }),
       },
     });
     const result = useAtomValue(atom);
@@ -132,7 +132,7 @@ export function makeKinSpaceHooks<R, ER>(app: KinHookApp<R, ER>) {
                 orgId,
                 space,
                 ...one,
-                ...(narrow?.owner === undefined ? {} : { narrow: { owner: narrow.owner } }),
+                ...(narrow?.owner === undefined && !narrow?.focus ? {} : { narrow }),
               },
             }),
         }),

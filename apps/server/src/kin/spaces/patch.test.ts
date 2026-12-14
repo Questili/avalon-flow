@@ -101,8 +101,8 @@ describe("applyOps", () => {
     expect(home.blocks.map((one) => one.id)).toEqual([
       "mine",
       "prospect-count",
-      "deal-filters",
       "figures",
+      "deal-filters",
       "pipeline",
       "closed-deals",
       "deal-figures",

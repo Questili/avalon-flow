@@ -38,6 +38,7 @@ import {
   kinTasksWithTicked,
   type KinTaskTicked,
   type KinTasksItem,
+  type KinTasksScope,
 } from "@t3tools/client-runtime/kin/kinTasksList";
 import {
   KIN_WORK_LOAD_FAILED,
@@ -81,12 +82,14 @@ import type { KinRecord, KinRecordKey } from "@t3tools/contracts";
 import * as Option from "effect/Option";
 import { AsyncResult } from "effect/reactivity";
 import { useEffect, useRef, useState } from "react";
-import { Platform, Pressable, View } from "react-native";
+import { Platform, Pressable, ScrollView, View } from "react-native";
 import { LinearTransition, ReduceMotion } from "react-native-reanimated";
 
 import { AppActivityIndicator } from "../../components/ui/AppActivityIndicator";
 import { AppBar } from "./components/KinAppBar";
-import type { AppBarAction, AppBarMenu, AppBarMenuItem } from "../../components/ui/AppBar.types";
+import { KinSpaceInlineBar, KinSpaceInlineContent, KinSpaceInlineList } from "./KinSpaceInline";
+import { useKinSpacePageQuery } from "@t3tools/client-runtime/kin/react/kinSpaceFocus";
+import type { AppBarMenu, AppBarMenuItem } from "../../components/ui/AppBar.types";
 import { SymbolView } from "../../components/ui/AppSymbol";
 import { AppText as Text } from "../../components/ui/AppText";
 import { Button } from "../../components/ui/Button";
@@ -103,10 +106,12 @@ import { Notice } from "../../components/ui/Notice";
 import { ScreenContent } from "../../components/ui/ScreenContent";
 import { connectionAtomRuntime } from "../../connection/runtime";
 import { isAppActive } from "../../lib/appState";
+import { kinHostNowMs } from "@t3tools/client-runtime/kin/kinNow";
 import { useNowMinuteMs } from "../../lib/clock";
 import { cn } from "../../lib/cn";
 import { NativeScrollView } from "../../native/NativeScrollViewMarker";
 import { appAtomRegistry } from "../../state/atom-registry";
+import { kinBarOneAdd, type KinBarAction } from "./kinBarAdds";
 import { kinHaptics } from "./kinHaptics";
 import { kinTaskReminders } from "@t3tools/client-runtime/kin/kinAttention";
 import { KinAttentionHandled, KinAttentionItem } from "./KinAttention";
@@ -157,7 +162,7 @@ const ELSEWHERE = ["clients", "contacts", "projects", "docs"] as const;
 export function useKinTasksAdd(
   target: KinWorkTarget,
   narrowed: Pick<KinWorkFilter, "party" | "project">,
-): AppBarAction | null {
+): KinBarAction | null {
   const navigation = useNavigation();
   const { environmentId, orgId } = target;
   const canAdd = useAtomValue(kinClient.workCreate.permissionAtom(environmentId));
@@ -165,6 +170,7 @@ export function useKinTasksAdd(
   if (!canAdd) return null;
   return {
     accessibilityLabel: KIN_WORK_NEW,
+    same: "newTask",
     icon: "plus",
     primary: true,
     // Nothing can be saved without the host, so it waits greyed.
@@ -206,6 +212,7 @@ export function KinTasksList(
     };
     /** Rendered inside a Space: omits the legacy view switch and carries the Space's chrome. */
     readonly space?: {
+      readonly inline?: boolean | undefined;
       readonly header?: React.ReactNode | undefined;
       readonly footer?: React.ReactNode | undefined;
       readonly menus?: ReadonlyArray<AppBarMenu> | undefined;
@@ -229,7 +236,7 @@ export function KinTasksList(
   const hostEdits = kinWorkHostEdits(live.summary);
   const updatePermission = kinClient.workUpdate.permissionAtom(environmentId);
   const canChange = useAtomValue(updatePermission) && hostEdits;
-  const now = new Date(useNowMinuteMs());
+  const now = new Date(kinHostNowMs(useNowMinuteMs(), live.summary));
   const dueChoices = kinWorkDueChoices(now, names.zone);
   const chatsLive = useKinTaskChatsLive(environmentId);
   const rowChat = useKinTaskRowChat(environmentId, orgId);
@@ -243,7 +250,8 @@ export function KinTasksList(
     );
   const [kept] = useState(() =>
     kinTaskLists.take(
-      `${environmentId}\u0000${orgId}\u0000${JSON.stringify(props.initial)}`,
+      // A Space's list takes its text from the page, so it never hands that text to a Tasks home.
+      `${environmentId}\u0000${orgId}\u0000${JSON.stringify(props.initial)}${props.space?.inline ? "\u0000space" : ""}`,
       (onChange) =>
         createKinWorkList({
           orgId,
@@ -497,6 +505,11 @@ export function KinTasksList(
     items.flatMap((item) => (item.type === "task" ? [item.record] : [])),
   );
   const grouped = kinTaskGroupedChip(within === undefined ? filter.groupBy : undefined);
+  // One resting row under the header: Mine | Team, or once narrowed, the chips saying how (the
+  // switch then lives in the Filter).
+  const chipped = narrowed !== null || grouped !== null || filter.view === "closed";
+  const scoped = kinTasksScope(filter);
+  const pickScope = (one: KinTasksScope) => list.setFilter(kinTasksScoped(filter, one, names.me));
   const nothing =
     filter.view === "waiting" && filter.text.trim() === ""
       ? {
@@ -517,14 +530,14 @@ export function KinTasksList(
   const newTask = useKinTasksAdd(props, filter);
   const add = within?.adds === false ? null : newTask;
   // The whole company's tasks also find clients, projects and docs, and say what needs you.
-  const everywhere = within === undefined;
+  const everywhere = within === undefined && !props.space?.inline;
   const canSearch = useAtomValue(kinClient.search.permissionAtom(environmentId));
   const { state: matches, search } = useKinSearch(props, ELSEWHERE, true);
   const found =
     matches.loading || matches.failed || matches.text !== filter.text
       ? { ...matches, hits: null }
       : matches;
-  const elsewhere = searching && canSearch;
+  const elsewhere = everywhere && searching && canSearch;
   const refresh = () => {
     refreshKinWorkLive({ environmentId, orgId });
     list.refresh();
@@ -534,6 +547,9 @@ export function KinTasksList(
   const pull = useKinListPull(
     listState.loading || listState.refreshing || (elsewhere && found.loading),
     refresh,
+  );
+  useKinSpacePageQuery(props.space?.inline, filter.text, (text) =>
+    list.setFilter({ ...list.getState().filter, text }),
   );
   const named = useKinSectionNamed(props.environmentId);
   const focused = useIsFocused();
@@ -549,7 +565,10 @@ export function KinTasksList(
   }, [list, focused, search, everywhere, canSearch]);
   const steps = useKinTaskSteps({ environmentId, orgId });
   const base = { environmentId: String(environmentId), orgId: String(orgId) };
-  const taskMenus = useKinTaskMenus({ environmentId, orgId }, everywhere ? "tasks" : "project");
+  const taskMenus = useKinTaskMenus(
+    { environmentId, orgId },
+    within === undefined ? "tasks" : "project",
+  );
   const filterMenu = kinWorkFilterMenu({
     overview,
     sheet,
@@ -559,6 +578,8 @@ export function KinTasksList(
     choices: within === undefined ? props.choices : null,
     records,
     named,
+    scope:
+      within === undefined ? { selected: scoped, totals: scopeTotals, onPick: pickScope } : null,
     onChange: (next) => list.setFilter(next),
   });
   const chatResult = within === undefined ? kinChatAgreementResult(filter) : null;
@@ -569,19 +590,26 @@ export function KinTasksList(
     inWithin: within !== undefined,
     spaceMenus: props.space?.menus,
   });
+  const bar = kinBarOneAdd({
+    actions: [...(add === null ? [] : [add]), ...(within?.bar.actions ?? [])],
+    menus: barMenus,
+  });
+  const inline = props.space?.inline;
+  const Bar = inline ? KinSpaceInlineBar : AppBar;
+  const Content = inline ? KinSpaceInlineContent : ScreenContent;
+  const List = inline
+    ? KinSpaceInlineList<KinTasksItem<KinRecord>>
+    : AnimatedLegendList<KinTasksItem<KinRecord>>;
   return (
-    <View collapsable={false} className="flex-1 bg-screen">
-      <AppBar
+    <View collapsable={false} className={inline ? "-mx-4" : "flex-1 bg-screen"}>
+      <Bar
         title={props.title}
         refresh={{
           accessibilityLabel: gt({ context: "button: reload the list" })`Refresh`,
           onPress: refresh,
         }}
-        actions={kinTabActions(tab, [
-          ...(add === null ? [] : [add]),
-          ...(within?.bar.actions ?? []),
-        ])}
-        menus={barMenus}
+        actions={kinTabActions(inline ? null : tab, bar.actions)}
+        menus={bar.menus}
         {...kinTabBar(tab, {
           onBack: props.onBack ?? (() => navigation.goBack()),
           search: {
@@ -598,9 +626,9 @@ export function KinTasksList(
           },
         })}
       />
-      <ScreenContent surface="screen">
+      <Content surface="screen">
         {/* Hundreds of tasks stay cheap: only the rows in view mount. */}
-        <AnimatedLegendList<KinTasksItem<KinRecord>>
+        <List
           ref={within?.listRef}
           itemLayoutAnimation={TASK_LAYOUT}
           renderScrollComponent={NativeScrollView}
@@ -614,7 +642,7 @@ export function KinTasksList(
             paddingBottom: tab === null ? 96 + bottomInset : kinTabFoot(tab.bottomClearance),
           }}
           data={items}
-          keyExtractor={(item) => item.key}
+          keyExtractor={(item: KinTasksItem<KinRecord>) => item.key}
           extraData={[listState, changed, found, steps.status, needsYou, answers.busy, chatsLive]}
           estimatedItemSize={76}
           recycleItems
@@ -649,7 +677,7 @@ export function KinTasksList(
                   />
                 </View>
               ) : null}
-              {within !== undefined ? null : (
+              {within === undefined && !inline && !chipped ? (
                 <View className="px-4">
                   <KinSegmentedControl
                     options={(["mine", "team"] as const).map((one) => {
@@ -666,34 +694,20 @@ export function KinTasksList(
                             : `${KIN_TASK_FILTER[one]}, ${total}`,
                       };
                     })}
-                    selected={kinTasksScope(filter)}
-                    onSelect={(one) => list.setFilter(kinTasksScoped(filter, one, names.me))}
+                    selected={scoped}
+                    onSelect={pickScope}
                     size="compact"
                   />
                 </View>
-              )}
-              {filter.view === "closed" ? (
-                <View className="flex-row flex-wrap gap-2 px-4">
-                  {KIN_CLOSED_RESULTS.map(({ id, label }) => (
-                    <Chip
-                      key={id}
-                      selected={(filter.result ?? "both") === id}
-                      label={resolve(label)}
-                      onPress={() => list.setFilter({ ...filter, result: id })}
-                    />
-                  ))}
-                </View>
               ) : null}
-              {chatResult ? (
-                <KinChatPromises
-                  key={chatResult}
-                  environmentId={environmentId}
-                  orgId={orgId}
-                  result={chatResult}
-                />
-              ) : null}
-              {narrowed === null && grouped === null ? null : (
-                <View className="flex-row flex-wrap gap-2 px-4">
+              {!chipped ? null : (
+                // One line that scrolls sideways, so Closed's results never wrap into a second row.
+                <ScrollView
+                  horizontal
+                  showsHorizontalScrollIndicator={false}
+                  keyboardShouldPersistTaps="handled"
+                  contentContainerClassName="gap-2 px-4"
+                >
                   {grouped === null ? null : (
                     <Chip
                       label={grouped}
@@ -708,7 +722,11 @@ export function KinTasksList(
                       label={narrowed}
                       selected
                       trailingIcon="xmark"
-                      accessibilityLabel={gt`Showing ${{ narrowed }}. ${{ clear: KIN_WORK_HOME.clearFilter }}`}
+                      accessibilityLabel={
+                        // The switch is in the Filter while this row stands in for it.
+                        (within === undefined ? `${KIN_TASK_FILTER[scoped]}. ` : "") +
+                        gt`Showing ${{ narrowed }}. ${{ clear: KIN_WORK_HOME.clearFilter }}`
+                      }
                       onPress={() =>
                         list.setFilter({
                           ...kinWorkFilterCleared(filter),
@@ -720,8 +738,26 @@ export function KinTasksList(
                       }
                     />
                   )}
-                </View>
+                  {filter.view !== "closed"
+                    ? null
+                    : KIN_CLOSED_RESULTS.map(({ id, label }) => (
+                        <Chip
+                          key={id}
+                          selected={(filter.result ?? "both") === id}
+                          label={resolve(label)}
+                          onPress={() => list.setFilter({ ...filter, result: id })}
+                        />
+                      ))}
+                </ScrollView>
               )}
+              {chatResult ? (
+                <KinChatPromises
+                  key={chatResult}
+                  environmentId={environmentId}
+                  orgId={orgId}
+                  result={chatResult}
+                />
+              ) : null}
               {feedback === null || feedback.undo !== null ? null : (
                 <View className="px-4">
                   <Notice
@@ -753,6 +789,10 @@ export function KinTasksList(
                     cause={listState.failed}
                     onRetry={list.refresh}
                   />
+                ) : inline && searching ? (
+                  <Text textRole="footnote" className="text-foreground-muted">
+                    {nothing.title}
+                  </Text>
                 ) : elsewhere && (found.hits?.length ?? 0) > 0 ? null : (
                   <EmptyState
                     variant="plain"
@@ -787,7 +827,7 @@ export function KinTasksList(
                   />
                 </View>
               )}
-              {elsewhere ? (
+              {searching && canSearch ? (
                 <View className="items-start gap-1 px-5 pt-4">
                   <Button
                     tone="secondary"
@@ -799,9 +839,11 @@ export function KinTasksList(
                       )
                     }
                   />
-                  <Text textRole="footnote" className="text-foreground-muted">
-                    {KIN_TASKS.searchAllNote}
-                  </Text>
+                  {!inline && (
+                    <Text textRole="footnote" className="text-foreground-muted">
+                      {KIN_TASKS.searchAllNote}
+                    </Text>
+                  )}
                 </View>
               ) : null}
               {elsewhere ? (
@@ -835,7 +877,7 @@ export function KinTasksList(
               ) : null}
             </>
           }
-          renderItem={({ item }) => {
+          renderItem={({ item }: { item: KinTasksItem<KinRecord> }) => {
             switch (item.type) {
               case "heading":
                 return (
@@ -959,12 +1001,12 @@ export function KinTasksList(
             }
           }}
         />
-      </ScreenContent>
+      </Content>
       {left === null || (notice !== null && notice.undo !== null) ? null : (
         <KinTasksUndoToast
           key={`left:${viewer}:${left.record.key}:${left.record.rev}`}
           text={left.text}
-          bottom={(tab?.bottomClearance ?? bottomInset) + 12}
+          bottom={inline ? null : (tab?.bottomClearance ?? bottomInset) + 12}
           onUndo={left.undo === null ? null : undoLeave}
           onDismiss={forgetLeft}
         />
@@ -973,7 +1015,7 @@ export function KinTasksList(
         <KinTasksUndoToast
           key={feedback.key}
           text={feedback.text}
-          bottom={(tab?.bottomClearance ?? bottomInset) + 12}
+          bottom={inline ? null : (tab?.bottomClearance ?? bottomInset) + 12}
           onUndo={canChange ? feedback.undo : null}
           onDismiss={feedback.dismiss}
         />
@@ -1157,9 +1199,15 @@ function kinWorkFilterMenu(props: {
   /** The rows in view, whose projects the Filter offers too. */
   readonly records: ReadonlyArray<KinRecord>;
   readonly named: (text: string) => string;
+  /** Mine | Team, which a project's own list leaves out. */
+  readonly scope: {
+    readonly selected: KinTasksScope;
+    readonly totals: Record<KinTasksScope, number | null>;
+    readonly onPick: (scope: KinTasksScope) => void;
+  } | null;
   readonly onChange: (filter: KinWorkFilter) => void;
 }) {
-  const { overview, sheet, filter, choices, onChange } = props;
+  const { overview, sheet, filter, choices, scope, onChange } = props;
   const pickMenu = (
     id: string,
     title: string,
@@ -1195,6 +1243,25 @@ function kinWorkFilterMenu(props: {
     title: KIN_WORK_HOME.filter,
     icon: "line.3.horizontal.decrease.circle" as const,
     items: [
+      ...(scope === null
+        ? []
+        : [
+            {
+              id: "scope",
+              title: KIN_TASK_FILTER.scope,
+              inline: true,
+              items: (["mine", "team"] as const).map((one) => {
+                const total = scope.totals[one];
+                return {
+                  id: `scope:${one}`,
+                  title:
+                    total === null ? KIN_TASK_FILTER[one] : `${KIN_TASK_FILTER[one]} (${total})`,
+                  selected: scope.selected === one,
+                  onPress: () => scope.onPick(one),
+                };
+              }),
+            },
+          ]),
       {
         id: "status",
         // Untitled, the iOS toolbar would head the group with its items' labels run together.

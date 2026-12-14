@@ -1,3 +1,4 @@
+import { SpaceWorkTools, useSpaceWorkQuery, type WorkTools } from "./space/SpaceWorkTools";
 import { useGT, useMessages } from "gt-react";
 import { KIN_PROMISES } from "@t3tools/client-runtime/kin/kinPromises";
 import {
@@ -88,7 +89,6 @@ import type {
   KinRecordKey,
 } from "@t3tools/contracts";
 import { useAtomValue } from "@effect/atom-react";
-import { LegendList } from "@legendapp/list/react";
 import {
   CalendarIcon,
   ChevronRightIcon,
@@ -119,7 +119,7 @@ import { useAtomCommand } from "../state/use-atom-command";
 import { KinAvatar } from "./KinAvatar";
 import { KinClientContact } from "./KinClientTouches";
 import { KinAsideNote } from "./KinAttention";
-import { KinRecordFields } from "./space/RecordFields";
+import { KinRecordFields, useRecordPanelFields } from "./space/RecordFields";
 import { KinWatchLine } from "./KinWatchLine";
 import { KinFileList } from "./KinFileList";
 import { KinClientDialog, KinContactDialog, KinProjectDialog } from "./KinWorkForms";
@@ -142,6 +142,7 @@ import { SpaceCount, SpaceRowSkeletons, spaceSegment } from "./space/surfaces";
 import { KinPromiseFrom } from "./KinPromises";
 import { useKinOpenTaskChat } from "./KinTaskDiscuss";
 import { KinWorkRow } from "./KinWorkTasks";
+import { KinPagedList } from "./KinPagedList";
 import { kinClient } from "./kinClient";
 import { KinClientDeals } from "./KinDeals";
 import { kinSectionNamedWords, kinSectionOn } from "@t3tools/client-runtime/kin/kinShell";
@@ -178,6 +179,8 @@ type ClientsListProps = KinWorkTarget & {
   /** Where it starts instead of the viewer's own start, such as a campaign's prospects. */
   readonly start?: KinClientsFilter;
   readonly header?: React.ReactNode;
+  readonly inline?: boolean;
+  readonly spaceTools?: WorkTools;
 };
 
 /**
@@ -234,8 +237,10 @@ function ClientsList(props: ClientsListProps & { readonly prospectsElsewhere: bo
     }
     list.setFilter(next);
   };
+  const reset = (text: string) => setFilter({ ...KIN_CLIENTS_DEFAULT_FILTER, text });
   const marketing = useKinMarketing(props);
   const { filter } = state;
+  useSpaceWorkQuery(props.spaceTools, list, filter.text);
   const gt = useGT();
   const showEveryone = gt`Show everyone's`;
   const listShown = kinListShown(state, kinHostLink(useKinHostAt(props.environmentId)));
@@ -277,15 +282,14 @@ function ClientsList(props: ClientsListProps & { readonly prospectsElsewhere: bo
             : (someone.find((one) => one.key === value)?.who ?? "anyone"),
     });
   return (
-    <LegendList<KinPartyRow>
+    <KinPagedList<KinPartyRow>
+      inline={props.inline === true}
       data={state.records}
       keyExtractor={(row) => row.recordId}
       extraData={state}
-      recycleItems
       onEndReached={() => {
         if (state.more) void list.loadMore();
       }}
-      onEndReachedThreshold={0.5}
       ListHeaderComponent={
         <div className="mx-auto flex w-full max-w-5xl flex-col gap-3 px-4 pt-2 pb-1">
           {props.header}
@@ -296,92 +300,105 @@ function ClientsList(props: ClientsListProps & { readonly prospectsElsewhere: bo
               readAt={state.readAt}
             />
           ) : null}
-          <div className="flex flex-col gap-2 sm:flex-row sm:items-center">
-            <div className="min-w-0 flex-1">
-              <Input
-                type="search"
-                aria-label={KIN_CLIENTS.search}
-                placeholder={kinClientsSearchLabel(KIN_CLIENTS.search, filter.text, state.total)}
-                value={filter.text}
-                onChange={(event) => setFilter({ ...filter, text: event.currentTarget.value })}
+          <SpaceWorkTools
+            tools={props.spaceTools}
+            title={KIN_CLIENTS.title}
+            narrowed={chip === "" ? null : chip}
+            onReset={reset}
+          >
+            <div className="flex flex-col gap-2 sm:flex-row sm:items-center">
+              {props.spaceTools ? null : (
+                <div className="min-w-0 flex-1">
+                  <Input
+                    type="search"
+                    aria-label={KIN_CLIENTS.search}
+                    placeholder={kinClientsSearchLabel(
+                      KIN_CLIENTS.search,
+                      filter.text,
+                      state.total,
+                    )}
+                    value={filter.text}
+                    onChange={(event) => setFilter({ ...filter, text: event.currentTarget.value })}
+                  />
+                </div>
+              )}
+              <KinFilter
+                chip={chip === "" ? null : chip}
+                onClear={() => reset(filter.text)}
+                groups={[
+                  {
+                    label: KIN_CLIENTS.show,
+                    value: filter.show,
+                    options: kinClientsShowChoices(seesClients, prospects).map((one) => ({
+                      value: one.id,
+                      label: named(one.label),
+                    })),
+                    onChange: (value) =>
+                      setFilter({
+                        ...filter,
+                        show:
+                          kinClientsShowChoices(seesClients, prospects).find(
+                            (one) => one.id === value,
+                          )?.id ?? "open",
+                      }),
+                    note: KIN_CLIENTS.order,
+                  },
+                  ...(seesClients
+                    ? [
+                        {
+                          label: KIN_CLIENTS.lookedAfterBy,
+                          value: lookedAfterValue,
+                          options: [
+                            { value: ANYONE, label: KIN_CLIENTS.anyone },
+                            ...(names.me === null ? [] : [{ value: ME, label: KIN_CLIENTS.me }]),
+                          ],
+                          onChange: pickLookedAfter,
+                        },
+                        {
+                          label: KIN_CLIENTS.someone,
+                          value: lookedAfterValue,
+                          options: [
+                            { value: ANYONE, label: KIN_CLIENTS.anyone },
+                            ...someone.map((one) => ({ value: one.key, label: one.name })),
+                          ],
+                          onChange: pickLookedAfter,
+                          long: true,
+                        },
+                        {
+                          label: KIN_MARKETING.cameFrom,
+                          value: filter.cameFrom ?? ANYWHERE,
+                          options: [
+                            { value: ANYWHERE, label: KIN_MARKETING.cameFromAnywhere },
+                            ...marketing.cameFrom.map((one) => ({
+                              value: one.source,
+                              label: one.label,
+                              detail: one.campaign ? KIN_MARKETING.campaign : null,
+                            })),
+                          ],
+                          onChange: (value: string) =>
+                            setFilter({
+                              ...filter,
+                              cameFrom: value === ANYWHERE ? null : value,
+                            }),
+                          long: true,
+                        },
+                        {
+                          label: KIN_MARKETING.tag,
+                          value: filter.tag ?? ANYWHERE,
+                          options: [
+                            { value: ANYWHERE, label: KIN_MARKETING.anyTag },
+                            ...marketing.tags.map((tag) => ({ value: tag, label: tag })),
+                          ],
+                          onChange: (value: string) =>
+                            setFilter({ ...filter, tag: value === ANYWHERE ? null : value }),
+                          long: true,
+                        },
+                      ]
+                    : []),
+                ]}
               />
             </div>
-            <KinFilter
-              chip={chip === "" ? null : chip}
-              onClear={() => setFilter({ ...KIN_CLIENTS_DEFAULT_FILTER, text: filter.text })}
-              groups={[
-                {
-                  label: KIN_CLIENTS.show,
-                  value: filter.show,
-                  options: kinClientsShowChoices(seesClients, prospects).map((one) => ({
-                    value: one.id,
-                    label: named(one.label),
-                  })),
-                  onChange: (value) =>
-                    setFilter({
-                      ...filter,
-                      show:
-                        kinClientsShowChoices(seesClients, prospects).find(
-                          (one) => one.id === value,
-                        )?.id ?? "open",
-                    }),
-                  note: KIN_CLIENTS.order,
-                },
-                ...(seesClients
-                  ? [
-                      {
-                        label: KIN_CLIENTS.lookedAfterBy,
-                        value: lookedAfterValue,
-                        options: [
-                          { value: ANYONE, label: KIN_CLIENTS.anyone },
-                          ...(names.me === null ? [] : [{ value: ME, label: KIN_CLIENTS.me }]),
-                        ],
-                        onChange: pickLookedAfter,
-                      },
-                      {
-                        label: KIN_CLIENTS.someone,
-                        value: lookedAfterValue,
-                        options: [
-                          { value: ANYONE, label: KIN_CLIENTS.anyone },
-                          ...someone.map((one) => ({ value: one.key, label: one.name })),
-                        ],
-                        onChange: pickLookedAfter,
-                        long: true,
-                      },
-                      {
-                        label: KIN_MARKETING.cameFrom,
-                        value: filter.cameFrom ?? ANYWHERE,
-                        options: [
-                          { value: ANYWHERE, label: KIN_MARKETING.cameFromAnywhere },
-                          ...marketing.cameFrom.map((one) => ({
-                            value: one.source,
-                            label: one.label,
-                            detail: one.campaign ? KIN_MARKETING.campaign : null,
-                          })),
-                        ],
-                        onChange: (value: string) =>
-                          setFilter({
-                            ...filter,
-                            cameFrom: value === ANYWHERE ? null : value,
-                          }),
-                        long: true,
-                      },
-                      {
-                        label: KIN_MARKETING.tag,
-                        value: filter.tag ?? ANYWHERE,
-                        options: [
-                          { value: ANYWHERE, label: KIN_MARKETING.anyTag },
-                          ...marketing.tags.map((tag) => ({ value: tag, label: tag })),
-                        ],
-                        onChange: (value: string) =>
-                          setFilter({ ...filter, tag: value === ANYWHERE ? null : value }),
-                        long: true,
-                      },
-                    ]
-                  : []),
-              ]}
-            />
-          </div>
+          </SpaceWorkTools>
         </div>
       }
       ListEmptyComponent={
@@ -399,6 +416,10 @@ function ClientsList(props: ClientsListProps & { readonly prospectsElsewhere: bo
               onRetry={list.refresh}
               className="py-4"
             />
+          ) : props.spaceTools && props.inline && filter.text.trim() ? (
+            <p role="status" className="text-sm text-muted-foreground">
+              {nothing.title}
+            </p>
           ) : (
             <KinWorkNotice
               title={nothing.title}
@@ -501,8 +522,6 @@ function ClientsList(props: ClientsListProps & { readonly prospectsElsewhere: bo
           </div>
         );
       }}
-      estimatedItemSize={60}
-      drawDistance={640}
       className={cn("min-h-0 flex-1 overscroll-contain pb-6", state.refreshing && "opacity-70")}
     />
   );
@@ -556,6 +575,8 @@ export function KinWorkProjectsTab(
     /** Where it starts: one client's projects, when its page opened it. */
     readonly party?: KinWorkRef | null;
     readonly header?: React.ReactNode;
+    readonly inline?: boolean;
+    readonly spaceTools?: WorkTools;
     /**
      * A member without Clients, reading the projects they lead, are on or hold a task in: nothing
      * opens a client or tells of its last contact.
@@ -576,6 +597,7 @@ export function KinWorkProjectsTab(
     !opensClients,
   );
   const { filter } = state;
+  useSpaceWorkQuery(props.spaceTools, list, filter.text);
   const listShown = kinListShown(state, kinHostLink(useKinHostAt(props.environmentId)));
   const m = useMessages();
   const items = kinProjectsByClient(state.records, props.directory.names, now, m).flatMap(
@@ -598,47 +620,67 @@ export function KinWorkProjectsTab(
   const end =
     listShown === "rows" ? kinProjectsEnd(filter, state.records.length, state.more) : null;
   return (
-    <LegendList<ProjectsItem>
+    <KinPagedList<ProjectsItem>
+      inline={props.inline === true}
       data={items}
       keyExtractor={(item) => item.id}
       extraData={state}
-      recycleItems
       onEndReached={() => {
         if (state.more) void list.loadMore();
       }}
-      onEndReachedThreshold={0.5}
       ListHeaderComponent={
         <div className="mx-auto flex w-full max-w-5xl flex-col gap-3 px-4 pt-2 pb-1">
           {props.header}
           {listShown === "rows" && (props.stale || state.stale) ? (
             <KinWorkStaleLine environmentId={props.environmentId} onRetry={list.refresh} />
           ) : null}
-          <div className="flex flex-col gap-2 sm:flex-row sm:items-center">
-            <div className="min-w-0 flex-1">
-              <Input
-                type="search"
-                aria-label={KIN_PROJECTS.search}
-                placeholder={KIN_PROJECTS.search}
-                value={filter.text}
-                onChange={(event) => list.setFilter({ ...filter, text: event.currentTarget.value })}
+          <SpaceWorkTools
+            tools={props.spaceTools}
+            title={KIN_PROJECTS.title}
+            narrowed={
+              filter.view === KIN_PROJECTS_DEFAULT_FILTER.view ? null : kinProjectsChip(filter)
+            }
+            // The client the page opened the projects for stays.
+            onReset={(text) =>
+              list.setFilter({ ...filter, view: KIN_PROJECTS_DEFAULT_FILTER.view, text })
+            }
+          >
+            <div className="flex flex-col gap-2 sm:flex-row sm:items-center">
+              {props.spaceTools ? null : (
+                <div className="min-w-0 flex-1">
+                  <Input
+                    type="search"
+                    aria-label={KIN_PROJECTS.search}
+                    placeholder={KIN_PROJECTS.search}
+                    value={filter.text}
+                    onChange={(event) =>
+                      list.setFilter({ ...filter, text: event.currentTarget.value })
+                    }
+                  />
+                </div>
+              )}
+              <KinFilter
+                chip={kinProjectsChip(filter)}
+                onClear={() =>
+                  list.setFilter({ ...KIN_PROJECTS_DEFAULT_FILTER, text: filter.text })
+                }
+                groups={[
+                  {
+                    label: KIN_PROJECTS.title,
+                    value: filter.view,
+                    options: KIN_PROJECT_VIEWS.map((held) => ({
+                      value: held.id,
+                      label: held.label,
+                    })),
+                    onChange: (value) => {
+                      const next = KIN_PROJECT_VIEWS.find((held) => held.id === value);
+                      if (next !== undefined) list.setFilter({ ...filter, view: next.id });
+                    },
+                  },
+                ]}
               />
             </div>
-            <KinFilter
-              chip={kinProjectsChip(filter)}
-              onClear={() => list.setFilter({ ...KIN_PROJECTS_DEFAULT_FILTER, text: filter.text })}
-              groups={[
-                {
-                  label: KIN_PROJECTS.title,
-                  value: filter.view,
-                  options: KIN_PROJECT_VIEWS.map((held) => ({ value: held.id, label: held.label })),
-                  onChange: (value) => {
-                    const next = KIN_PROJECT_VIEWS.find((held) => held.id === value);
-                    if (next !== undefined) list.setFilter({ ...filter, view: next.id });
-                  },
-                },
-              ]}
-            />
-          </div>
+          </SpaceWorkTools>
         </div>
       }
       ListEmptyComponent={
@@ -656,6 +698,10 @@ export function KinWorkProjectsTab(
               onRetry={list.refresh}
               className="py-4"
             />
+          ) : props.spaceTools && props.inline && filter.text.trim() ? (
+            <p role="status" className="text-sm text-muted-foreground">
+              {nothing.title}
+            </p>
           ) : (
             <KinWorkNotice
               title={nothing.title}
@@ -722,7 +768,6 @@ export function KinWorkProjectsTab(
         )
       }
       estimatedItemSize={56}
-      drawDistance={640}
       className={cn("min-h-0 flex-1 overscroll-contain pb-6", state.refreshing && "opacity-70")}
     />
   );
@@ -833,6 +878,7 @@ type ClientDialog =
 export function KinWorkClientPage(
   props: KinWorkTarget & {
     readonly clientKey: KinRecordKey;
+    readonly removeAction?: React.ReactNode;
     readonly directory: KinWorkDirectory;
     readonly changes: KinWorkChangesHandle;
     readonly choices: KinWorkChoices;
@@ -932,6 +978,7 @@ function ClientPage(
     m,
   );
   const { can } = view;
+  const panel = useRecordPanelFields({ target: props, record: view.key, list: "clients" });
   // Clients on, or the owner level: what's owed, the contact log, notes and history show.
   const full = can.log;
   const keepsContacts = can.contacts ?? can.edit;
@@ -1073,11 +1120,13 @@ function ClientPage(
               <p className="text-sm text-muted-foreground">
                 <span className={cn(view.prospect && "font-medium text-primary")}>{view.line}</span>
               </p>
-              <p className="flex min-w-0 items-center gap-1.5 text-sm text-muted-foreground">
-                {KIN_CLIENTS.lookedAfterBy}
-                <KinAvatar avatar={view.lookedAfter.avatar} size="xs" />
-                <span className="truncate text-foreground">{view.lookedAfter.name}</span>
-              </p>
+              {panel?.fields.some((field) => field.name === "owner") ? null : (
+                <p className="flex min-w-0 items-center gap-1.5 text-sm text-muted-foreground">
+                  {KIN_CLIENTS.lookedAfterBy}
+                  <KinAvatar avatar={view.lookedAfter.avatar} size="xs" />
+                  <span className="truncate text-foreground">{view.lookedAfter.name}</span>
+                </p>
+              )}
               {view.contract === null ? null : (
                 <div>
                   <Badge
@@ -1128,6 +1177,7 @@ function ClientPage(
                         {view.closed ? KIN_CLIENTS.reopen : KIN_CLIENTS.close}
                       </MenuItem>
                     ) : null}
+                    {can.owner ? props.removeAction : null}
                   </MenuPopup>
                 </Menu>
               </div>

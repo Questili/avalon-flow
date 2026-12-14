@@ -9,6 +9,7 @@ import type {
 import { useMessages } from "gt-react";
 import { useState } from "react";
 import { describe, expect, it } from "vite-plus/test";
+import { page, userEvent } from "vite-plus/test/browser";
 
 import { render } from "../../../test/render";
 import type { Kit } from "./kit";
@@ -19,11 +20,14 @@ const TEST_TARGET = { environmentId: "env", orgId: "org" } as unknown as Kit["ta
 
 const NAME: KinSpaceField = { name: "name", label: "Name", kind: "text", writes: true };
 const CAME: KinSpaceField = { name: "came", label: "Came from", kind: "text", writes: true };
+// A table draws from four columns up; fewer draw as rows.
+const TOWN: KinSpaceField = { name: "town", label: "Town", kind: "text", writes: true };
+const SEEN: KinSpaceField = { name: "seen", label: "Seen", kind: "text", writes: true };
 
 const prospect = (key: string, name: string, came: string | null): KinSpaceRow => ({
   key,
   rev: 1,
-  values: { name, came },
+  values: { name, came, town: "Kochi", seen: "Twice" },
   can: { edit: true, remove: true },
 });
 
@@ -33,7 +37,7 @@ const TABLE: KinSpaceListBlock = {
   title: "Prospects",
   layout: "table",
   source: { list: "clients" },
-  columns: ["name", "came"],
+  columns: ["name", "came", "town", "seen"],
   opens: "prospect",
 };
 const RECORD: KinSpaceRecordBlock = {
@@ -57,7 +61,7 @@ function Space(props: { readonly rows: ReadonlyArray<KinSpaceRow>; readonly open
     can: { add: [] },
     me: "me",
     people: [],
-    lists: [{ list: "clients", fields: [NAME, CAME], rows, more: 0 }],
+    lists: [{ list: "clients", fields: [NAME, CAME, TOWN, SEEN], rows, more: 0 }],
   };
   const send = {
     change: async (op: { readonly _tag: string; readonly key: string }) => {
@@ -162,5 +166,130 @@ describe("ListTable", () => {
     await expect.element(empty.getByRole("img", { name: "None" })).toBeInTheDocument();
     const full = screen.getByRole("row").filter({ hasText: "Tidewater Bakeries" });
     await expect.element(full.getByRole("img", { name: "None" })).not.toBeInTheDocument();
+  });
+});
+
+const STATUS: KinSpaceField = {
+  name: "state",
+  label: "Status",
+  kind: "choice",
+  writes: true,
+  options: [
+    { id: "open", name: "Planned" },
+    { id: "doing", name: "Building" },
+    { id: "done", name: "Shipped" },
+    { id: "dropped", name: "Cancelled" },
+  ],
+};
+const RELEASE: KinSpaceField = { name: "title", label: "Release", kind: "text", writes: true };
+const release = (key: string, state: string, states?: ReadonlyArray<string>): KinSpaceRow => ({
+  key,
+  rev: 1,
+  values: { title: `Release ${key}`, state },
+  can: { edit: true, remove: false, ...(states === undefined ? {} : { states }) },
+});
+const RELEASE_BOARD: KinSpaceListBlock = {
+  type: "list",
+  id: "board",
+  title: "Releases",
+  layout: "board",
+  source: { list: "list:releases" },
+  groupBy: "state",
+  columns: ["title", "state"],
+};
+
+/** A team list with a move rule, as its board or one open entry. */
+function Releases(props: {
+  readonly rows: ReadonlyArray<KinSpaceRow>;
+  readonly open?: string;
+  readonly edits: Array<Record<string, unknown>>;
+}) {
+  const m = useMessages();
+  const view: KinSpaceView = {
+    space: "releases",
+    body: { name: "Releases", version: 1, pages: [{ id: "home", blocks: [RELEASE_BOARD] }] },
+    from: "starter",
+    rev: 0,
+    history: [],
+    can: { add: [] },
+    me: "me",
+    people: [],
+    lists: [{ list: "list:releases", fields: [RELEASE, STATUS], rows: props.rows, more: 0 }],
+  };
+  const kit: Kit = {
+    target: TEST_TARGET,
+    view,
+    m,
+    now: 0,
+    param: props.open,
+    settling: false,
+    text: (field, value) =>
+      kinSpaceValueText(view, field, value, { day: (iso) => iso, locale: "en-IN" }),
+    amount: (amount, currency) => kinSpaceAmount(amount, currency, "en-IN"),
+    reshape: () => undefined,
+    edit: async (_list, _row, values) => {
+      props.edits.push(values);
+      return true;
+    },
+    send: { change: async () => ({ ok: true, value: { rev: 2 } }) } as unknown as Kit["send"],
+    openKey: props.open ?? null,
+    open: () => undefined,
+    owner: null,
+    narrowTo: () => undefined,
+  };
+  return props.open === undefined ? (
+    <ListBlock block={RELEASE_BOARD} kit={kit} />
+  ) : (
+    <RecordBlock
+      block={{ type: "record", id: "release", list: "list:releases", fields: ["title", "state"] }}
+      kit={kit}
+    />
+  );
+}
+
+describe("status move rules", () => {
+  it("offers only the moves a custom status allows, and no picker where none is left", async () => {
+    const edits: Array<Record<string, unknown>> = [];
+    await using screen = await render(
+      <Releases rows={[release("R-1", "open", ["doing"])]} open="R-1" edits={edits} />,
+    );
+    await userEvent.click(screen.getByRole("combobox", { name: "Status" }));
+    await expect.element(page.getByRole("option", { name: "Building" })).toBeVisible();
+    await expect.element(page.getByRole("option", { name: "Planned" })).toBeVisible();
+    await expect.element(page.getByRole("option", { name: "Shipped" })).not.toBeInTheDocument();
+    await expect.element(page.getByRole("option", { name: "Cancelled" })).not.toBeInTheDocument();
+    await userEvent.click(page.getByRole("option", { name: "Building" }));
+    await expect.poll(() => edits).toEqual([{ state: "doing" }]);
+  });
+
+  it("reads a status with no move left as its label", async () => {
+    await using screen = await render(
+      <Releases rows={[release("R-2", "done", [])]} open="R-2" edits={[]} />,
+    );
+    await expect.element(screen.getByText("Shipped")).toBeVisible();
+    await expect.element(screen.getByRole("combobox", { name: "Status" })).not.toBeInTheDocument();
+  });
+
+  it("steps a board card to the nearest lane its rule allows, and ordinary cards to the next", async () => {
+    const edits: Array<Record<string, unknown>> = [];
+    await using screen = await render(
+      <Releases
+        rows={[
+          release("R-3", "open", ["done"]),
+          release("R-4", "open"),
+          release("R-5", "done", []),
+        ]}
+        edits={edits}
+      />,
+    );
+    const card = (key: string) => screen.container.querySelector(`[data-kin-row="${key}"]`)!;
+    (card("R-3") as HTMLElement).focus();
+    await userEvent.keyboard("{Shift>}{ArrowRight}{/Shift}");
+    await expect.poll(() => edits).toEqual([{ state: "done" }]);
+    (card("R-4") as HTMLElement).focus();
+    await userEvent.keyboard("{Shift>}{ArrowRight}{/Shift}");
+    await expect.poll(() => edits).toEqual([{ state: "done" }, { state: "doing" }]);
+    expect(card("R-5").closest("[draggable]")?.getAttribute("draggable")).toBe("false");
+    expect(card("R-3").closest("[draggable]")?.getAttribute("draggable")).toBe("true");
   });
 });

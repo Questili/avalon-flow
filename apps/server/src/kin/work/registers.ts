@@ -57,6 +57,7 @@ import { BILL_TO_FIELDS, hasBillTo } from "./billTo.ts";
 import { countedEntry } from "./recordRows.ts";
 import { seenBy, type KinViewer } from "./teamView.ts";
 import { typedSql } from "../chat/keySent.ts";
+import { checkMoves, ListStateMove } from "./listMoves.ts";
 
 /**
  * KinRegisters: what a list is. Work and the light CRM are fixed in code; every other list,
@@ -100,6 +101,9 @@ export const StoredDefinition = Schema.Struct({
   /** Entries are paid over time; Invoices are whether or not this says so. */
   payments: Schema.optional(Schema.Literal(true)),
   numbering: Schema.optional(KinNumberingRule),
+  moves: Schema.optional(
+    Schema.Array(ListStateMove).check(Schema.isMinLength(1), Schema.isMaxLength(20)),
+  ),
 });
 export type StoredDefinition = typeof StoredDefinition.Type;
 const DefinitionJson = Schema.fromJsonString(StoredDefinition);
@@ -1025,7 +1029,7 @@ const extended = (def: StoredDefinition, additions: Additions) => {
     ...(additions.remindOn === undefined ? {} : { remindOn: additions.remindOn }),
     ...(additions.check === undefined ? {} : { check: additions.check }),
   };
-  return checkFieldDefs(next.fields) ?? checkWatch(next) ?? next;
+  return checkFieldDefs(next.fields) ?? checkWatch(next) ?? checkMoves(next) ?? next;
 };
 
 /** A list's check in its own words: "On hand is below Reorder point". */
@@ -1076,7 +1080,7 @@ const checkDraft = (draft: Draft): KinChatError | undefined => {
   if (!isCurrency(def.currency)) return invalid(`${def.currency} is not a currency code.`);
   const taken = draft.id === "expenses" ? fundingKeyRefusal(def.fields) : undefined;
   if (taken !== undefined) return invalid(taken);
-  return checkFieldDefs(def.fields) ?? checkWatch(def);
+  return checkFieldDefs(def.fields) ?? checkWatch(def) ?? checkMoves(def);
 };
 
 /** What a list is asked to be: `list_define`'s input, or an import's list. */
@@ -1100,6 +1104,7 @@ export type ListInput = {
   readonly categories?: ReadonlyArray<string> | undefined;
   readonly states?: ReadonlyArray<KinRecordState> | undefined;
   readonly stateNames?: StoredDefinition["stateLabels"] | undefined;
+  readonly moves?: ReadonlyArray<ListStateMove> | undefined;
   readonly amount?: boolean | undefined;
   readonly currency?: string | undefined;
   readonly sensitive?: boolean | undefined;
@@ -1232,6 +1237,10 @@ export const proposalFor = Effect.fn("KinRegisters.proposalFor")(function* (
   const fields = fieldDefs(input.fields ?? []);
   if (!Array.isArray(fields)) return yield* fields;
   if (input.list !== undefined) {
+    if (input.moves !== undefined)
+      return yield* invalid(
+        "Allowed status moves can only be set when proposing a new custom list, not when extending an existing list.",
+      );
     if (input.team === true) {
       const reserved = teamListRefusal(input.list, false);
       if (reserved !== undefined) return yield* reserved;
@@ -1311,12 +1320,19 @@ export const proposalFor = Effect.fn("KinRegisters.proposalFor")(function* (
   if (preset === undefined && (isBuiltIn(named) || named === "docs"))
     return yield* invalid(`${input.name ?? named} is one of Avalon Flow's own lists already.`);
   const name = preset?.name ?? input.name ?? named;
+  if (preset !== undefined && input.moves !== undefined)
+    return yield* invalid(
+      `${name} is one of Avalon Flow's own templates, so its status moves are fixed.`,
+    );
   const amount = input.amount ?? preset?.amount ?? false;
   if (!amount && preset?.numbering !== undefined)
     return yield* invalid(
       `${name} entries are numbered when issued, and an issued one always carries its amount, so this list keeps amounts.`,
     );
-  const states = input.states ?? preset?.states ?? ["open", "done", "dropped"];
+  const states =
+    input.states !== undefined
+      ? [...new Set(input.states)]
+      : (preset?.states ?? ["open", "done", "dropped"]);
   const listFields = [
     // A template's choice field named again with more choices keeps them, as on a list made already.
     ...(preset?.fields ?? []).map((had) => {
@@ -1355,6 +1371,7 @@ export const proposalFor = Effect.fn("KinRegisters.proposalFor")(function* (
     ...((input.dateLabel ?? preset?.dateLabel)
       ? { dateLabel: (input.dateLabel ?? preset?.dateLabel)! }
       : {}),
+    ...(input.moves === undefined ? {} : { moves: input.moves }),
   };
   if (input.section === true && preset !== undefined)
     return yield* invalid(

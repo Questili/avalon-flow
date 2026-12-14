@@ -4,7 +4,10 @@ import {
   KinOrgId,
   KinSpaceBody,
   KinSpaceChangeNote,
+  KinSpaceCustomField,
+  KinSpaceIcon,
   KinSpaceId,
+  KinSpaceShapeInput,
   KinSpaceOpInput,
   KinSpaceProblem,
   formatKinMoney,
@@ -34,9 +37,13 @@ import { admitted, type Lead, leadTool, viewOf } from "../work/leadWork.ts";
 import { sensitiveShown } from "../work/sensitiveReads.ts";
 import { viewerOfPeople } from "../work/teamView.ts";
 import * as KinSpaces from "./KinSpaces.ts";
+import { details, removedProcesses } from "./programs/store.ts";
+import { processGuide } from "./programs/validate.ts";
+import { chiefRequest } from "./chief.ts";
+import { shortHash } from "../shortHash.ts";
 
 /**
- * A person's own agent shapes their spaces with three tools over the same functions their screen
+ * The Chief shapes personal and shared layouts with the same services each screen
  * calls: what they can build with, what their page shows as text, and small changes by id.
  */
 
@@ -77,10 +84,13 @@ export const SpaceCatalogueInput = Schema.Struct({
     description: "Only this space in spaces; the rest of the catalogue is the same for each.",
   }),
 });
+const team = Schema.optional(Schema.Literal(true));
 export const SpaceReadInput = Schema.Struct({
-  space: KinSpaceId.annotate({ description: "The space's id, such as prospects." }),
+  workflow: Schema.optional(KinSpaceId),
+  team,
+  space: KinSpaceId,
   behind: Schema.optional(Schema.String).annotate({
-    description: "A list, figure or chart part's id: also list the records behind its number.",
+    description: "Part id: show the records behind this list, figure or chart.",
   }),
   historyBefore: Schema.optional(NonNegativeInt).annotate({
     description: "A read's historyBefore: the layout changes before it.",
@@ -89,10 +99,14 @@ export const SpaceReadInput = Schema.Struct({
 /** Hidden home parts are a person's own taps, so a model neither reads nor sends them. */
 const ModelBody = KinSpaceBody.mapFields(Struct.omit(["hiddenParts"]));
 export const SpaceReadResult = Schema.Struct({
+  workflows: Schema.optional(Schema.Unknown),
+  removedWorkflows: Schema.optional(Schema.Unknown),
+  workflow: Schema.optional(Schema.Unknown),
   space: Schema.String,
   /** Their definition's revision; space_shape takes it as rev. */
   rev: Schema.Number,
-  from: Schema.Literals(["mine", "starter"]),
+  from: Schema.Literals(["mine", "starter", "team"]),
+  fields: Schema.optional(Schema.Array(KinSpaceCustomField)),
   definition: ModelBody,
   ...Outline,
   history: Schema.Array(KinSpaceChangeNote),
@@ -112,26 +126,29 @@ export const SpaceReadResult = Schema.Struct({
 });
 
 export const SpaceShapeInput = Schema.Struct({
+  workflow: Schema.optional(Schema.Unknown),
   space: KinSpaceId,
-  rev: Schema.optional(NonNegativeInt).annotate({
-    description: "The rev from space_read or the last space_shape.",
+  team,
+  create: Schema.optional(KinSpaceBody.fields.name.check(Schema.isMaxLength(60))),
+  icon: Schema.optional(KinSpaceIcon).annotate({
+    description: "Icon on create or rebuild.",
   }),
-  ops: Schema.optional(Schema.Array(KinSpaceOpInput)).annotate({
-    description: "Small changes by id, applied in order, all or none.",
+  blank: Schema.optional(Schema.Literal(true)),
+  controlsOnly: Schema.optional(Schema.Literal(true)).annotate({
+    description: "True only on explicit request for a button-only page (no lists or figures).",
   }),
-  undo: Schema.optional(Schema.Literal(true)).annotate({
-    description: "Take back the last change.",
-  }),
-  restore: Schema.optional(NonNegativeInt).annotate({
-    description: "Go back to that rev from the history; 0 is the starter layout.",
-  }),
-  why: Schema.optional(Schema.String).annotate({
-    description: 'A few words the person sees in their receipt, such as "Pipeline as a table".',
-  }),
+  field: KinSpaceShapeInput.fields.field,
+  rev: Schema.optional(NonNegativeInt),
+  ops: Schema.optional(Schema.Array(KinSpaceOpInput)),
+  undo: Schema.optional(Schema.Literal(true)),
+  restore: Schema.optional(NonNegativeInt),
+  why: Schema.optional(Schema.String),
 });
 export const SpaceShapeResult = Schema.Union([
   Schema.Struct({
     ok: Schema.Literal(true),
+    space: Schema.optional(KinSpaceId),
+    workflow: Schema.optional(Schema.Unknown),
     rev: Schema.Number,
     rebasedFrom: Schema.optional(Schema.Number),
     /** What the person's screen says, with an Undo beside it. */
@@ -173,8 +190,8 @@ const readViewerOf = Effect.fn("KinSpaceTools.readViewer")(function* (
 const marked = (lead: Lead, hasSensitive: boolean) =>
   hasSensitive ? sensitiveShown({ orgId: lead.orgId, wakeupId: lead.wakeupId }) : Effect.void;
 
-const outlineOf = (view: KinSpaceView, now: number) => {
-  const { text, parts, warnings } = kinSpaceOutline(view, now);
+const outlineOf = (view: KinSpaceView, now: number, shared = false) => {
+  const { text, parts, warnings } = kinSpaceOutline(view, now, shared);
   return { outline: text, parts, warnings };
 };
 
@@ -192,21 +209,45 @@ const runCatalogue = Effect.fnUntraced(function* (
   yield* admitted(lead, "space_catalogue", input);
   const { orgId, people } = yield* personOf(lead);
   const viewer = yield* readViewerOf(lead, people);
-  const all = yield* KinSpaces.catalogueFor(people, orgId, viewer);
+  const available = yield* KinSpaces.catalogueFor(people, orgId, viewer);
+  const all: KinSpaceCatalogue =
+    viewer._tag === "ownerLevel" && (yield* chiefRequest(lead, people[0]!.personId))
+      ? {
+          ...available,
+          workflows:
+            "Use space_shape with space and workflow only. {preview:details,example?:sampleFields} tests without saving. {draft:details} saves for the owner to review and turn on in the Space. For changes use {id,rev,pause:true}, then {id,rev,draft:details} or {id,rev,restore:version}. Use space_read with workflow:id for details and recent runs. " +
+            processGuide,
+        }
+      : available;
   return input.space === undefined
     ? all
     : { ...all, spaces: all.spaces.filter((one) => one.id === input.space) };
 });
 
+const chiefOnly = new KinChatError({
+  reason: "not_allowed",
+  message: "Ask the Chief of Staff in a direct chat to build a Space or edit the team layout.",
+});
+const invalid = (message: string) => new KinChatError({ reason: "invalid_state", message });
+
 const runRead = Effect.fnUntraced(function* (lead: Lead, input: typeof SpaceReadInput.Type) {
   yield* admitted(lead, "space_read", input);
-  const { orgId, people } = yield* personOf(lead);
+  const { orgId, people, personId } = yield* personOf(lead);
+  const chief = yield* chiefRequest(lead, personId);
+  if ((input.team || input.workflow) && !chief) return yield* chiefOnly;
+  if (input.team && input.behind) return yield* invalid("Read records from your personal view.");
   const viewer = yield* readViewerOf(lead, people);
   const { view, hasSensitive } = yield* KinSpaces.viewWithMeta(
     people,
     { orgId, space: input.space },
     viewer,
     true,
+    chief
+      ? {
+          team: input.team === true,
+          ...(input.historyBefore === undefined ? {} : { before: input.historyBefore }),
+        }
+      : undefined,
   );
   yield* marked(lead, hasSensitive);
   const now = yield* Clock.currentTimeMillis;
@@ -220,13 +261,17 @@ const runRead = Effect.fnUntraced(function* (lead: Lead, input: typeof SpaceRead
         );
   if (input.behind !== undefined && behindPart === null) return yield* notData(input.behind);
   const history =
-    input.historyBefore === undefined
+    chief || input.historyBefore === undefined
       ? { notes: view.history, next: view.historyBefore }
       : yield* KinSpaces.history(people, {
           orgId,
           space: input.space,
           before: input.historyBefore,
         });
+  const removed =
+    chief && viewer._tag === "ownerLevel" && !viewer.keyed && !view.team?.archived
+      ? yield* removedProcesses({ orgId, personId, space: input.space })
+      : [];
   const part = behindPart?.block;
   const summed =
     part !== undefined && "agg" in part && part.agg.op === "sum"
@@ -237,9 +282,30 @@ const runRead = Effect.fnUntraced(function* (lead: Lead, input: typeof SpaceRead
   return {
     space: view.space,
     rev: view.rev,
-    from: view.from,
+    from: input.team ? ("team" as const) : view.from,
+    ...(input.team && view.team?.fields ? { fields: view.team.fields } : {}),
+    ...(removed.length ? { removedWorkflows: removed } : {}),
+    ...(chief && view.processes
+      ? {
+          workflows: view.processes.map(({ id, name, rev, status, latest }) => ({
+            id,
+            name,
+            rev,
+            status,
+            latest,
+          })),
+        }
+      : {}),
+    ...(input.workflow && view.processes?.some((p) => p.id === input.workflow)
+      ? {
+          workflow: yield* details(
+            { orgId, personId, agentId: lead.agentId, space: input.space },
+            input.workflow,
+          ),
+        }
+      : {}),
     definition: Struct.omit(view.body, ["hiddenParts"]),
-    ...outlineOf(view, now),
+    ...outlineOf(view, now, input.team),
     history: history.notes,
     ...(history.next === undefined ? {} : { historyBefore: history.next }),
     ...(behindPart === undefined || behindPart === null
@@ -263,6 +329,64 @@ const runShape = Effect.fnUntraced(function* (lead: Lead, input: typeof SpaceSha
   yield* admitted(lead, "space_shape", input);
   const { orgId, personId, person, people } = yield* personOf(lead);
   const viewer = yield* readViewerOf(lead, people);
+  const chief = yield* chiefRequest(lead, personId);
+  if (input.workflow !== undefined) {
+    if (!chief || viewer._tag !== "ownerLevel" || viewer.keyed) return yield* chiefOnly;
+    if (Object.keys(input).some((key) => key !== "space" && key !== "workflow"))
+      return yield* invalid("Change the workflow separately from the layout.");
+    const out = yield* KinSpaces.workflow(
+      { orgId, personId, agentId: lead.agentId, space: input.space },
+      lead.wakeupId,
+      input.workflow,
+    );
+    return {
+      ok: true as const,
+      space: input.space,
+      ...out,
+      outline: out.receipt,
+      parts: [],
+      warnings: [],
+    };
+  }
+  if (
+    (input.create !== undefined ||
+      input.team ||
+      input.blank ||
+      input.field ||
+      input.icon !== undefined ||
+      input.controlsOnly) &&
+    !chief
+  )
+    return yield* chiefOnly;
+  if (input.field && !input.team)
+    return yield* invalid("Fields and steps belong to the team layout.");
+  if ((input.space === "new") !== (input.create !== undefined))
+    return yield* invalid('For a new Space use space:"new" and create with its name.');
+  if (input.icon !== undefined && input.create === undefined && !input.blank)
+    return yield* invalid("Set icon only when creating or rebuilding a Space.");
+  if (input.controlsOnly && input.create === undefined && !input.blank && input.ops === undefined)
+    return yield* invalid("controlsOnly applies when creating, rebuilding, or changing parts.");
+  if (
+    input.create !== undefined &&
+    (input.rev !== undefined ||
+      input.undo ||
+      input.restore !== undefined ||
+      input.field ||
+      input.blank)
+  )
+    return yield* invalid("Create with a name, optional icon, controlsOnly and ops only.");
+  if (
+    input.blank &&
+    (input.rev === undefined || input.undo || input.restore !== undefined || input.field)
+  )
+    return yield* invalid(
+      "Rebuild with the current rev and optional icon, controlsOnly and ops only.",
+    );
+  const space =
+    input.create === undefined
+      ? input.space
+      : (input.team ? "team-" : "mine-") +
+        shortHash([orgId, personId, lead.wakeupId, input.create].join("\0"), 20);
   const why = input.why?.trim();
   const result = yield* KinSpaces.shape(
     {
@@ -278,23 +402,38 @@ const runShape = Effect.fnUntraced(function* (lead: Lead, input: typeof SpaceSha
     },
     {
       orgId,
-      space: input.space,
-      ...(input.rev === undefined ? {} : { rev: input.rev }),
-      ...(input.ops === undefined ? {} : { ops: input.ops }),
+      space,
+      ...(input.team ? { team: true as const } : {}),
+      ...(input.field ? { field: input.field } : {}),
+      ...(input.create !== undefined
+        ? { rev: 0 }
+        : input.rev === undefined
+          ? {}
+          : { rev: input.rev }),
+      ...(input.ops || input.create || input.blank ? { ops: input.ops ?? [] } : {}),
       ...(input.undo === undefined ? {} : { undo: input.undo }),
       ...(input.restore === undefined ? {} : { restore: input.restore }),
       ...(why === undefined || why === "" ? {} : { why }),
     },
+    chief
+      ? {
+          ...(input.create === undefined ? {} : { create: input.create }),
+          ...(input.blank ? { blank: true } : {}),
+          ...(input.icon === undefined ? {} : { icon: input.icon }),
+          ...(input.controlsOnly ? { controlsOnly: true } : {}),
+        }
+      : undefined,
   );
   if (!result.ok) return result;
   const { view, hasSensitive } = yield* KinSpaces.viewWithMeta(
     people,
-    { orgId, space: input.space },
+    { orgId, space },
     viewer,
     true,
+    chief ? { team: input.team === true } : undefined,
   );
   yield* marked(lead, hasSensitive);
-  return { ...result, ...outlineOf(view, yield* Clock.currentTimeMillis) };
+  return { ...result, space, ...outlineOf(view, yield* Clock.currentTimeMillis, input.team) };
 });
 
 export const catalogue = leadTool("KinSpaceTools.catalogue", runCatalogue);
@@ -330,7 +469,7 @@ const shared = {
 export const spaceCatalogueTool = Tool.make("space_catalogue", {
   ...shared,
   description:
-    "What the person asking can build their own spaces (pages such as prospects) from: each block kind and what it takes, the lists they may read with each field's name, label and type, and what a block may run for them. A list or field that isn't here doesn't exist for them. Read-only.",
+    "Find Space ids, blocks, fields and workflows: each block kind and what it takes, the lists they may read with each field's name, label and type, and what a block may run for them. A list or field that isn't here doesn't exist for them. Read-only.",
   parameters: SpaceCatalogueInput,
   success: KinSpaceCatalogue,
 }).annotate(McpSchema.EnabledWhen, enabled);
@@ -338,14 +477,14 @@ export const spaceCatalogueTool = Tool.make("space_catalogue", {
 export const spaceReadTool = Tool.make("space_read", {
   ...shared,
   description:
-    "Read the asking person's own layout of a space (prospects): an outline of exactly what their page shows (each part by id, counts, up to three titles per list or column, figure values, warnings, how it looks on a phone), the same as parts, the definition with its rev, and their latest layout changes. behind: a part's id also lists the records behind its number. Read-only; records change with the record tools.",
+    "Read a Space layout (prospects, pipeline) and rev. Pass the exact id, never its displayed name. For a named Space first look up its id via space_catalogue with no arguments. The pipeline lives in prospects. Personal unless team:true. Returns the definition, page outline, counts, sample titles, warnings and history. behind: part id for records behind a number. Read-only.",
   parameters: SpaceReadInput,
   success: SpaceReadResult,
 }).annotate(McpSchema.EnabledWhen, enabled);
 
 export const spaceShapeTool = Tool.make("space_shape", {
   ...shared,
-  description: `Change how a space looks for the person asking, when they ask. Only their own layout changes: never a record, and never who sees what (that is Settings → Team). Send small ops by part id with the rev from space_read: {"op":"set","part":"pipeline","props":{"layout":"table","groupBy":null}} (named props are replaced, null clears one, the source stays unless named); {"op":"add","into":"home","after":"start","part":{"id":"mine","type":"list",...}}; {"op":"move","part":"id","into":"home","after":"other-id"}; {"op":"remove","part":"id"}; also page.add, page.set, page.move, page.remove, record.set, name and dock. space_catalogue says what each part takes. All apply or none: on ok false each error gives a code, the allowed values and often a fix to send back as it is. undo true takes back the last change; restore N goes back to rev N (0 is the starter layout). why is a few words the person sees in their receipt. It answers with the new outline.`,
+  description: `Edit Space layout (pipeline board/list, reorder). Create, hide or undo in a Chief DM only. Use space_read's space id and rev, never its name. Personal unless asked for team (team:true on both; owners create, editors can edit). Example ops: [{"op":"move","part":"prospects","into":"home","after":"start"},{"op":"set","part":"pipeline","props":{"layout":"rows","groupBy":null}}]. Hide via set hidden:true. undo:true or restore:N. On ok:false nothing changed; apply the supplied fix. Create: space:"new", create:"Name", optional icon, e.g. ops:[{"op":"add","into":"home","part":{"type":"slot","id":"add-task","slot":"newTask"}}]. Part ids lowercase, never camelCase. blank:true rebuild only on request. Work/figures first; one main add, ≤3 related actions. Give readable titles. Only explicit button-only requests get controlsOnly:true. space_catalogue has fields, slots and workflow guide (draft; owner activates). Separate team field edits. New list: list_define then await approval. Never edits records or grants access (Settings → Team). Tell where in All spaces.`,
   parameters: SpaceShapeInput,
   success: SpaceShapeResult,
 }).annotate(McpSchema.EnabledWhen, enabled);

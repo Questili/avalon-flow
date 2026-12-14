@@ -1,0 +1,188 @@
+import {
+  kinSpaceVisibleBlocks,
+  kinSpaceIsRecordSlot,
+  type KinSpaceRecordBlock,
+  KinRecordKey,
+  kinSpaceRecordSlotMatches,
+  kinSpaceRegisterId,
+  type EnvironmentId,
+  type KinOrgId,
+  type KinSpacePage,
+  type KinSpaceSlot,
+  type KinSpaceField,
+  type KinSpaceListBlock,
+  type KinSpaceList,
+  type KinSpaceRecordSlot,
+  type KinSpaceView,
+} from "@t3tools/contracts";
+import * as Option from "effect/Option";
+import * as Schema from "effect/Schema";
+
+const decodeKey = Schema.decodeUnknownOption(KinRecordKey);
+
+export type KinSpaceRecordActionTarget =
+  | { readonly slot: "taskActions"; readonly key: KinRecordKey; readonly list: "work" }
+  | { readonly slot: "projectActions"; readonly key: KinRecordKey; readonly list: "projects" }
+  | { readonly slot: "clientActions"; readonly key: KinRecordKey; readonly list: "clients" }
+  | { readonly slot: "invoiceActions"; readonly key: KinRecordKey; readonly list: "invoices" }
+  | {
+      readonly slot: "entryActions";
+      readonly key: KinRecordKey;
+      readonly list: KinSpaceList;
+      readonly register: string;
+    };
+
+export interface KinSpaceRecordActionInput {
+  readonly canReadWork?: boolean;
+  readonly openPage?: string | undefined;
+  readonly view: Pick<KinSpaceView, "body" | "me" | "opened">;
+  readonly param: string | undefined;
+  readonly openKey: KinRecordKey | null;
+}
+
+export interface KinSpaceRecordActionScopeInput {
+  readonly target: {
+    readonly environmentId: EnvironmentId;
+    readonly orgId: KinOrgId;
+  };
+  readonly view: Pick<KinSpaceView, "me">;
+}
+
+/** A record block declares the page's live value. Bind only to the host's exact
+ * opened record, never the first row of a list, the previous page or a caller's text. */
+export function kinSpacePageRecord(
+  input: KinSpaceRecordActionInput,
+  placement: KinSpacePage | KinSpaceRecordBlock | KinSpaceSlot | KinSpaceListBlock | undefined,
+) {
+  if (!placement || !input.view.me.trim()) return null;
+  const key = Option.getOrNull(decodeKey(input.param));
+  if (!key || input.openKey !== key) return null;
+  for (const page of input.view.body.pages) {
+    if (page.param !== "key" || (input.openPage !== undefined && input.openPage !== page.id))
+      continue;
+    if ("blocks" in placement && placement.id !== page.id) continue;
+    const blocks = kinSpaceVisibleBlocks(page.blocks);
+    if (
+      "type" in placement &&
+      !blocks.some((b) => b.type === placement.type && b.id === placement.id)
+    )
+      continue;
+    const records = blocks.filter((b) => b.type === "record");
+    const matches = (input.view.opened ?? []).filter(
+      (one) => one.row.key === key && records.some((part) => part.list === one.list),
+    );
+    const opened = matches[0];
+    if (!opened || matches.length !== 1) return null;
+    const { list, row } = opened;
+    const declarations = records.filter((record) => record.list === list);
+    const fields = new Set(declarations.flatMap((block) => block.fields));
+    const name = fields.has("title")
+      ? row.values.title
+      : fields.has("name")
+        ? row.values.name
+        : null;
+    const title = typeof name === "string" && name.trim() ? name : null;
+    let panel: KinSpaceRecordSlot | null = null;
+    if (input.canReadWork !== false) {
+      for (const part of blocks) {
+        if (
+          part.type === "slot" &&
+          kinSpaceIsRecordSlot(part.slot) &&
+          kinSpaceRecordSlotMatches(part.slot, list)
+        ) {
+          panel = part.slot;
+          break;
+        }
+      }
+    }
+    return { list, row, title, blocks, fields, declarations, panel };
+  }
+  return null;
+}
+
+/** Only omit the relationship the page already names and the whole list is pinned to. */
+export function kinSpaceParentField(
+  input: KinSpaceRecordActionInput,
+  block: KinSpaceListBlock,
+  fields: readonly KinSpaceField[],
+) {
+  if (!input.openKey || !block.source.where?.length) return undefined;
+  const record = kinSpacePageRecord(input, block);
+  if (!record?.title) return undefined;
+  return fields.find(
+    (field) =>
+      field.kind === "link" &&
+      field.to === record.list &&
+      block.source.where?.some(
+        (clause) =>
+          clause.field === field.name && clause.op === "is" && clause.value === "$param.key",
+      ),
+  )?.name;
+}
+
+function targetFor(
+  slot: KinSpaceRecordSlot,
+  key: KinRecordKey,
+  list: KinSpaceList,
+): KinSpaceRecordActionTarget | null {
+  switch (slot) {
+    case "taskActions":
+      return list === "work" ? { slot, key, list: "work" } : null;
+    case "projectActions":
+      return list === "projects" ? { slot, key, list: "projects" } : null;
+    case "clientActions":
+      return list === "clients" ? { slot, key, list: "clients" } : null;
+    case "invoiceActions":
+      return list === "invoices" ? { slot, key, list: "invoices" } : null;
+    case "entryActions": {
+      const register = kinSpaceRegisterId(list);
+      return register === null ? null : { slot, key, list, register };
+    }
+  }
+}
+
+/**
+ * Resolve the viewer-bound currently opened record for a record-action slot.
+ * Never falls back to first-page list rows; requires a valid matching key, non-empty viewer,
+ * an entry in `view.opened`, and both the exact list's visible record block and the visible slot
+ * on the same `param: "key"` page.
+ */
+export function kinSpaceRecordActionTarget(
+  input: KinSpaceRecordActionInput,
+  slot: KinSpaceRecordSlot,
+): KinSpaceRecordActionTarget | null {
+  let target: KinSpaceRecordActionTarget | null = null;
+  for (const page of input.view.body.pages) {
+    if (page.param !== "key" || (input.openPage !== undefined && input.openPage !== page.id))
+      continue;
+    const record = kinSpacePageRecord(input, page);
+    if (record?.panel !== slot) continue;
+    if (target && target.list !== record.list) return null;
+    target = targetFor(slot, record.row.key, record.list);
+  }
+  return target;
+}
+
+/** Only the visible panel paired with this exact block can take over its heading. */
+export function kinSpaceRecordPanel(
+  input: KinSpaceRecordActionInput,
+  record: KinSpaceRecordBlock,
+): KinSpaceRecordSlot | null {
+  const page = record.hidden ? null : kinSpacePageRecord(input, record);
+  return page?.list === record.list ? page.panel : null;
+}
+
+/** React mount scope for a record-action panel, isolated per host, org, viewer, slot, list and key. */
+export function kinSpaceRecordActionScope(
+  input: KinSpaceRecordActionScopeInput,
+  resolved: KinSpaceRecordActionTarget,
+): string {
+  return JSON.stringify([
+    input.target.environmentId,
+    input.target.orgId,
+    input.view.me,
+    resolved.slot,
+    resolved.list,
+    resolved.key,
+  ]);
+}

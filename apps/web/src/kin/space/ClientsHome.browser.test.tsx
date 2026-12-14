@@ -1,4 +1,5 @@
 import { RegistryContext } from "@effect/atom-react";
+import { KIN_WORK_PAGE } from "@t3tools/client-runtime/kin/kinWorkList";
 import { kinAccessMeAtom } from "@t3tools/client-runtime/kin/kinAccess";
 import { kinSpaceAmount, kinSpaceValueText } from "@t3tools/client-runtime/kin/kinSpace";
 import {
@@ -11,6 +12,7 @@ import {
   KinPersonId,
   KinRecordId,
   KinRecordKey,
+  type AuthSessionState,
   type KinContactListInput,
   type KinPartiesInput,
   type KinPartyPage,
@@ -29,11 +31,15 @@ import "~/index.css";
 import { render } from "../../../test/render";
 import { ToastProvider } from "../../components/ui/toast";
 import { connectionAtomRuntime } from "../../connection/runtime";
+import { environmentSession } from "../../state/session";
 import { appAtomRegistry } from "../../rpc/atomRegistry";
+import { KinSpacePage } from "../KinSpacePage";
 import { kinClient } from "../kinClient";
 import { kinPlacesAtom } from "../kinPlacesAtom";
+import { kinRouteHostAtom } from "../useKinHost";
 import { kinWorkLiveAtom } from "../useKinWork";
 import { ClientsHome, clientsHomeInlineKey } from "./ClientsHome";
+import { ClientsHome as LazyClientsHome } from "./SpaceBlocks";
 import type { Kit } from "./kit";
 
 const zoya = KinPersonId.make("person-zoya");
@@ -89,6 +95,8 @@ function makeRegistry(input: {
   readonly environmentId: EnvironmentId;
   readonly orgId: KinOrgId;
   readonly detail?: KinPartyPage;
+  readonly space?: KinSpaceView;
+  readonly canImport?: boolean;
 }) {
   const { environmentId, orgId } = input;
   const target = { environmentId, orgId };
@@ -103,6 +111,8 @@ function makeRegistry(input: {
     Atom.initialValue(kinClient.workNewInvoice.permissionAtom(environmentId), true),
     Atom.initialValue(kinClient.inviteCreate.permissionAtom(environmentId), false),
     Atom.initialValue(kinClient.spaceChange.permissionAtom(environmentId), true),
+    Atom.initialValue(kinClient.importApply.permissionAtom(environmentId), input.canImport ?? true),
+    Atom.initialValue(kinClient.workContactsExport.permissionAtom(environmentId), true),
     Atom.initialValue(
       kinWorkLiveAtom(target),
       AsyncResult.success({
@@ -178,6 +188,37 @@ function makeRegistry(input: {
       kinClient.importRuns({ environmentId, input: { orgId } }),
       AsyncResult.success({ runs: [] }),
     ),
+    ...(input.space === undefined
+      ? []
+      : [
+          Atom.initialValue(
+            environmentSession.sessionStateAtom(environmentId),
+            AsyncResult.success<AuthSessionState>({
+              authenticated: true,
+              scopes: ["kin:chat"],
+              auth: {
+                policy: "loopback-browser",
+                bootstrapMethods: [],
+                sessionMethods: [],
+                sessionCookieName: "test-session",
+              },
+            }),
+          ),
+          Atom.initialValue(kinRouteHostAtom(environmentId), {
+            _tag: "host",
+            environmentId,
+            connected: true,
+            probe: { _tag: "ready", orgs: { orgs: [], me: [{ orgId, personId: zoya }] } },
+          }),
+          Atom.initialValue(kinClient.spaceShape.permissionAtom(environmentId), true),
+          Atom.initialValue(
+            kinClient.spaceLive({
+              environmentId,
+              input: { orgId, space: input.space.space, homeOnly: true },
+            }),
+            AsyncResult.success(input.space),
+          ),
+        ]),
     ...(input.detail === undefined
       ? []
       : [
@@ -507,6 +548,278 @@ describe("ClientsHome", () => {
     expect(onClose).toHaveBeenCalledOnce();
     await expect.element(page.getByTestId("own-empty")).toBeVisible();
     expect(clientsSpy).not.toHaveBeenCalled();
+  });
+
+  it("pages an embedded directory on demand and comes back to the loaded rows after closing a client", async () => {
+    const environmentId = EnvironmentId.make("env-portfolio");
+    const orgId = KinOrgId.make("org-portfolio");
+    const first = row("C-1", "Invented Brightwater Clinics");
+    const next = row("C-2", "Invented Harbour Paper Co");
+    const rows = [
+      first,
+      ...Array.from({ length: KIN_WORK_PAGE - 1 }, (_, i) => row(`C-${i + 3}`, `Account ${i + 3}`)),
+    ];
+    const longTitle = "Quarterly sales plans and forecasts for the coming year";
+    const space: KinSpaceView = {
+      space: "portfolio",
+      body: {
+        name: "Portfolio",
+        version: 1,
+        composed: true,
+        pages: [
+          {
+            id: "work",
+            title: "Relationships",
+            blocks: [
+              { type: "slot", id: "contacts", slot: "clientDirectory", title: "Accounts" },
+              { type: "container", id: "after", title: "Milestones", blocks: [] },
+            ],
+          },
+          {
+            id: "plan",
+            title: longTitle,
+            blocks: [{ type: "container", id: "targets", title: "Revenue targets", blocks: [] }],
+          },
+          { id: "detail", param: "key", title: "Record only", blocks: [] },
+        ],
+      },
+      from: "mine",
+      rev: 1,
+      history: [],
+      can: { add: [] },
+      me: zoya,
+      people: [],
+      lists: [],
+    };
+    using _clients = vi.spyOn(kinClient.workClients, "run").mockImplementation((_reg, call) =>
+      Effect.succeed({
+        parties: call.input.cursor ? [next] : rows,
+        total: rows.length + 1,
+        nextCursor: call.input.cursor ? null : "more",
+        seq: 1,
+        asOf: "2026-12-13",
+      }),
+    );
+    using _history = vi
+      .spyOn(kinClient.workHistory, "run")
+      .mockImplementation(() => Effect.succeed({ items: [], nextCursor: null, seq: 1 }));
+    await LazyClientsHome.load();
+    const registry = makeRegistry({ environmentId, orgId, detail: partyPage(next), space });
+    using _dispose = { [Symbol.dispose]: () => registry.dispose() };
+    function Portfolio() {
+      const [open, setOpen] = useState<{ page: string; key: KinRecordKey } | null>(null);
+      return (
+        <KinSpacePage
+          environmentId={environmentId}
+          orgId={orgId}
+          space={space.space}
+          opensIn="main"
+          openPage={open?.page ?? null}
+          openKey={open?.key ?? null}
+          onOpen={setOpen}
+          owner={null}
+          onOwner={() => {}}
+        />
+      );
+    }
+    await using screen = await render(
+      <RegistryContext.Provider value={registry}>
+        <ToastProvider>
+          <div className="flex h-dvh flex-col">
+            <Portfolio />
+          </div>
+        </ToastProvider>
+      </RegistryContext.Provider>,
+    );
+    await expect.element(screen.getByText(first.name)).toBeVisible();
+    expect(screen.getByText(next.name).elements()).toHaveLength(0);
+    await userEvent.click(screen.getByRole("button", { name: "Show more" }));
+    await userEvent.click(screen.getByRole("button", { name: /^Invented Harbour Paper Co/ }));
+    await expect.element(screen.getByRole("heading", { name: next.name })).toBeVisible();
+    await userEvent.click(screen.getByRole("button", { name: "Back to Clients" }));
+    await expect.element(screen.getByText(next.name)).toBeVisible();
+    await expect.element(screen.getByRole("heading", { name: "Milestones" })).toBeVisible();
+    await page.viewport(320, 844);
+    const pages = screen.getByRole("navigation", { name: "Sections" });
+    expect(pages.getByText("Record only").elements()).toHaveLength(0);
+    await userEvent.click(pages.getByRole("button", { name: longTitle }));
+    await expect.element(screen.getByRole("heading", { name: "Revenue targets" })).toBeVisible();
+    expect(screen.getByText("Milestones").elements()).toHaveLength(0);
+    expect(pages.element().scrollWidth).toBeLessThanOrEqual(pages.element().clientWidth);
+  });
+
+  it("in a team Space, the header carries Search, Export and the adds once, beside a Team label, and a phone marks and clears the list's own Filter", async () => {
+    const environmentId = EnvironmentId.make("env-clients-header");
+    const orgId = KinOrgId.make("org-clients-header");
+    const space: KinSpaceView = {
+      space: "team-client-desk",
+      body: {
+        name: "Client desk",
+        version: 1,
+        pages: [
+          // Commands for what the home already offers (a form, Export): the header shows each once.
+          {
+            id: "home",
+            blocks: [
+              { type: "slot", id: "add-client", slot: "newClient" },
+              { type: "slot", id: "export", slot: "exportClients" },
+              { type: "slot", id: "reports", slot: "moneyReports" },
+            ],
+          },
+          {
+            id: "entry",
+            param: "key",
+            blocks: [{ type: "record", id: "details", list: "clients", fields: ["name"] }],
+          },
+        ],
+      },
+      from: "starter",
+      rev: 0,
+      history: [],
+      can: { add: ["clients"] },
+      me: zoya,
+      people: [],
+      lists: [],
+    };
+    using clients = vi
+      .spyOn(kinClient.workClients, "run")
+      .mockImplementation(() =>
+        Effect.succeed({ parties: [], total: 0, nextCursor: null, seq: 1, asOf: "2026-12-13" }),
+      );
+    using _history = vi
+      .spyOn(kinClient.workHistory, "run")
+      .mockImplementation(() => Effect.succeed({ items: [], nextCursor: null, seq: 1 }));
+    using _forget = {
+      [Symbol.dispose]: () =>
+        appAtomRegistry.set(kinClientsChosenAtom(kinClientsChosenKey(environmentId, zoya)), null),
+    };
+    await page.viewport(1280, 800);
+    await LazyClientsHome.load();
+    const registry = makeRegistry({ environmentId, orgId, space });
+    using _dispose = { [Symbol.dispose]: () => registry.dispose() };
+    await using screen = await render(
+      <RegistryContext.Provider value={registry}>
+        <ToastProvider>
+          <div className="flex h-dvh flex-col">
+            <KinSpacePage
+              environmentId={environmentId}
+              orgId={orgId}
+              space={space.space}
+              opensIn="side"
+              openPage={null}
+              openKey={null}
+              onOpen={() => {}}
+              owner={null}
+              onOwner={() => {}}
+            />
+          </div>
+        </ToastProvider>
+      </RegistryContext.Provider>,
+    );
+    const header = screen.getByRole("banner");
+    const inHeader = (name: string) =>
+      expect.element(header.getByRole("button", { name, exact: true })).toBeVisible();
+    await expect.element(screen.getByText("Team", { exact: true })).toBeVisible();
+    await inHeader("Search your work");
+    await inHeader("Export this list");
+    await inHeader("New client");
+    await inHeader("Reports");
+    expect(page.getByRole("button", { name: "Export clients" }).elements()).toHaveLength(0);
+    await vi.waitFor(() =>
+      expect(screen.container.querySelector('[data-kin-command="newClient"]')).not.toBeNull(),
+    );
+    expect(page.getByRole("button", { name: "Add", exact: true }).elements()).toHaveLength(0);
+    expect(page.getByRole("button", { name: "Search", exact: true }).elements()).toHaveLength(0);
+
+    await userEvent.click(page.getByRole("button", { name: "More ways to add" }));
+    await expect.element(page.getByRole("menuitem", { name: "New project" })).toBeVisible();
+    await expect.element(page.getByRole("menuitem", { name: "Import a file" })).toBeVisible();
+    expect(page.getByRole("menuitem", { name: "New client" }).elements()).toHaveLength(0);
+    await userEvent.keyboard("{Escape}");
+    const newClient = page.getByRole("button", { name: "New client", exact: true });
+    expect(newClient.elements()).toHaveLength(1);
+    // No host link in this harness: the header's add waits greyed, as the home's own did.
+    await expect.element(newClient).toBeDisabled();
+
+    await page.viewport(390, 844);
+    await inHeader("Search");
+    await expect.element(page.getByRole("searchbox")).not.toBeInTheDocument();
+    await userEvent.click(header.getByRole("button", { name: "Search", exact: true }));
+    await expect.element(page.getByRole("searchbox")).toHaveFocus();
+    await expect.element(page.getByRole("button", { name: "Search your work" })).toBeVisible();
+    await userEvent.keyboard("{Escape}");
+    await userEvent.click(header.getByRole("button", { name: "Filter and view" }));
+    const tools = page.getByRole("dialog");
+    await expect
+      .element(tools.getByRole("button", { name: "Search your work" }))
+      .not.toBeInTheDocument();
+    await expect.element(tools.getByRole("button", { name: "Filter", exact: true })).toBeVisible();
+    // The list's own Filter sits in the closed popup: the header marks it and one Clear takes it off.
+    const filterAndView = header.getByRole("button", { name: "Filter and view" });
+    const reads = () =>
+      clients.mock.calls.map(([, call]) => (call as { input: KinPartiesInput }).input);
+    await userEvent.click(tools.getByRole("button", { name: "Filter", exact: true }));
+    await userEvent.click(page.getByRole("menuitemradio", { name: "Vendors" }));
+    await vi.waitFor(() => expect(reads().at(-1)).toMatchObject({ kind: "vendor" }));
+    await userEvent.keyboard("{Escape}");
+    await expect.element(page.getByRole("dialog")).not.toBeInTheDocument();
+    await expect.element(filterAndView).toHaveAttribute("aria-pressed", "true");
+    await expect.element(screen.getByText("Vendors", { exact: true })).toBeVisible();
+    const before = reads().length;
+    await userEvent.click(page.getByRole("button", { name: "Clear", exact: true }));
+    await expect.element(filterAndView).toHaveAttribute("aria-pressed", "false");
+    await expect.element(screen.getByText("Vendors", { exact: true })).not.toBeInTheDocument();
+    await vi.waitFor(() => expect(reads()).toHaveLength(before + 1));
+    expect(reads().at(-1)).not.toHaveProperty("kind");
+    // Picked again, the popup's own Clear takes it off too.
+    await userEvent.click(filterAndView);
+    await userEvent.click(
+      page.getByRole("dialog").getByRole("button", { name: "Filter", exact: true }),
+    );
+    await userEvent.click(page.getByRole("menuitemradio", { name: "Vendors" }));
+    await vi.waitFor(() => expect(reads().at(-1)).toMatchObject({ kind: "vendor" }));
+    await userEvent.keyboard("{Escape}");
+    await expect.element(page.getByRole("dialog")).not.toBeInTheDocument();
+    await expect.element(filterAndView).toHaveAttribute("aria-pressed", "true");
+    await userEvent.click(filterAndView);
+    await userEvent.click(
+      page.getByRole("dialog").getByRole("button", { name: "Clear", exact: true }),
+    );
+    await vi.waitFor(() => expect(reads().at(-1)).not.toHaveProperty("kind"));
+    await expect.element(filterAndView).toHaveAttribute("aria-pressed", "false");
+    expect(page.getByRole("button", { name: "Clear", exact: true }).elements()).toHaveLength(0);
+    await userEvent.keyboard("{Escape}");
+    await page.viewport(1280, 800);
+    await inHeader("Search your work");
+    await expect.element(page.getByRole("searchbox", { name: "Search clients" })).toBeVisible();
+
+    // Reports opens Money's own page one step over the Space, so Back comes here.
+    await userEvent.click(page.getByRole("button", { name: "Reports", exact: true }));
+    await vi.waitFor(() => {
+      const { location } = screen.router!.state;
+      expect(location.pathname).toBe(`/kin/${environmentId}/${orgId}/money`);
+      expect(location.search).toEqual({ money: "more" });
+      expect(location.state.kinDepth).toBe(1);
+    });
+  });
+
+  it("offers Import only to whoever may apply one, and Export without it", async () => {
+    const environmentId = EnvironmentId.make("env-clients-no-import");
+    const orgId = KinOrgId.make("org-clients-no-import");
+    using _clients = vi
+      .spyOn(kinClient.workClients, "run")
+      .mockImplementation(() =>
+        Effect.succeed({ parties: [], total: 0, nextCursor: null, seq: 1, asOf: "2026-12-13" }),
+      );
+    const registry = makeRegistry({ environmentId, orgId, canImport: false });
+    using _dispose = { [Symbol.dispose]: () => registry.dispose() };
+    await using _screen = await render(
+      <Harness environmentId={environmentId} orgId={orgId} registry={registry} connected />,
+    );
+    await expect.element(page.getByRole("button", { name: "Export this list" })).toBeVisible();
+    await userEvent.click(page.getByRole("button", { name: "Add", exact: true }));
+    await expect.element(page.getByRole("menuitem", { name: "New project" })).toBeVisible();
+    expect(page.getByRole("menuitem", { name: "Import a file" }).elements()).toHaveLength(0);
   });
 
   it("identifies only client openKeys for inline detail", () => {

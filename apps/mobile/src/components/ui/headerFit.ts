@@ -13,15 +13,19 @@ export const HEADER_TITLE_MAX_SCALE = 1.5;
 export const headerTitleScale = (fontScale: number) =>
   Math.min(Math.max(fontScale, 1), HEADER_TITLE_MAX_SCALE);
 
-/** Match the 21-point title the bar makes room for and Android already renders. */
+/** Home is shared with the coding workspace. Its owner, not the tab name, picks the title. */
+export function kinHomeTitleStyle(fontScale: number, home: "kin" | "coding") {
+  return home === "kin"
+    ? {
+        fontSize: MOBILE_TYPOGRAPHY.title.fontSize * headerTitleScale(fontScale),
+        fontWeight: "700" as const,
+      }
+    : undefined;
+}
+
 export function kinHeaderOptions(fontScale: number, route: string | undefined) {
   return KIN_ONLY || route?.startsWith("Kin") || route === "SettingsKin"
-    ? {
-        headerTitleStyle: {
-          fontSize: MOBILE_TYPOGRAPHY.title.fontSize * headerTitleScale(fontScale),
-          fontWeight: "700" as const,
-        },
-      }
+    ? { headerTitleStyle: kinHomeTitleStyle(fontScale, "kin") }
     : {};
 }
 

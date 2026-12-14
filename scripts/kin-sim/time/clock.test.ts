@@ -77,6 +77,13 @@ describe("scenario time", () => {
           },
         },
       );
+    const verifyEntry = NodePath.join(app.path, "apps/server/scripts/kin-verify-server.ts");
+    const verify = run([verifyEntry]);
+    expect(verify.status, verify.stderr).toBe(0);
+    expect(verify.stdout).toBe("2040");
+    expect(run([verifyEntry], app.path).stderr).toContain(
+      "requires the named isolated simulator home",
+    );
     const server = run([branded]);
     expect(server.status, server.stderr).toBe(0);
     expect(server.stdout).toBe("2040");

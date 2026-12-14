@@ -1,10 +1,14 @@
 import { KIN_SPACE_COPY } from "@t3tools/client-runtime/kin/kinSpace";
+import type { KinSpaceRow } from "@t3tools/contracts";
 import { ChevronRightIcon } from "lucide-react";
 
 import { cn } from "../../lib/utils";
+import { KinInitials } from "../KinAvatar";
 import {
   amountColumn,
+  bandsShown,
   fieldOf,
+  GroupBand,
   GroupLabel,
   openRow,
   restColumns,
@@ -12,76 +16,93 @@ import {
   RowName,
   type Drawn,
 } from "./listParts";
-import { SPACE_HAIRLINE, SPACE_ROW_STATES, SPACE_WELL, SpaceSurface } from "./surfaces";
-import { Amount, FieldValue, NoValue } from "./values";
+import { SPACE_HAIRLINE, SPACE_ROW_STATES, SpaceSurface } from "./surfaces";
+import { Amount, ChoiceValue, NoValue } from "./values";
 
 /**
- * Records as lines in one surface. Where the block is wide, every line keeps the same column tracks, so the
- * values stand in columns; where it is narrow (a phone, an open record) a line is the name and its
- * amount, with the rest beneath.
+ * Records as Tasks draws its rows: the name, taking the width it needs, with a quiet line under it
+ * (who, then the other values); its own choice and its amount stand on the right. A lone group's
+ * heading is left out.
  */
 export function ListRows(props: Drawn) {
   const { block, kit, groups } = props;
   const rest = restColumns(props);
-  const opens = block.opens !== undefined;
+  const chip = rest.find((name) => fieldOf(props, name)?.kind === "choice");
+  const people = rest.filter((name) => fieldOf(props, name)?.kind === "person");
+  const said = rest.filter((name) => name !== chip && !people.includes(name));
   const hasTotal = amountColumn(props) !== undefined;
-  const tracks = [
-    "minmax(0,1.6fr)",
-    ...rest.map(() => "minmax(0,1fr)"),
-    ...(hasTotal ? ["minmax(6.5rem,auto)"] : []),
-    ...(opens ? ["1rem"] : []),
-  ].join(" ");
+  const banded = block.groupBy !== undefined && (props.everyBand === true || bandsShown(groups));
+  const metaOf = (row: KinSpaceRow) => {
+    const who = people.flatMap((name) => {
+      const value = row.values[name];
+      const text = kit.text(fieldOf(props, name), value);
+      return typeof value === "string" && text !== null ? [{ id: value, name: text }] : [];
+    });
+    const words = said
+      .map((name) => kit.text(fieldOf(props, name), row.values[name]))
+      .filter((text) => text !== null && text !== "");
+    return { who, words };
+  };
   return (
-    <SpaceSurface className="@container/rows overflow-hidden">
+    <SpaceSurface className="overflow-hidden">
       {groups.map((group) =>
         group.rows.length === 0 ? null : (
           <div key={group.value ?? ""} className={cn("border-t first:border-t-0", SPACE_HAIRLINE)}>
-            {block.groupBy === undefined ? null : (
-              <h3
-                className={cn(
-                  "flex min-h-9 items-center gap-2 border-b px-4 text-xs",
-                  SPACE_WELL,
-                  SPACE_HAIRLINE,
-                )}
-              >
-                <GroupLabel drawn={props} value={group.value} />
-                <span className="tabular-nums text-foreground/70">
-                  {props.groupCount?.(group.value) ?? group.rows.length}
-                </span>
-                <Amount
-                  text={props.groupSum?.(group.value) ?? props.sum(group.rows) ?? ""}
-                  className="ms-auto font-semibold text-foreground"
-                />
-              </h3>
-            )}
+            {banded ? (
+              <GroupBand
+                label={<GroupLabel drawn={props} value={group.value} />}
+                count={props.groupCount?.(group.value) ?? group.rows.length}
+                sum={props.groupSum?.(group.value) ?? props.sum(group.rows) ?? null}
+              />
+            ) : null}
             <ul className={cn("flex flex-col divide-y", SPACE_HAIRLINE)}>
               {group.rows.map((row) => {
                 const open = openRow(props, row);
                 const total = rowTotal(props, row);
+                const { who, words } = metaOf(row);
+                const chipValue = chip === undefined ? undefined : row.values[chip];
+                const chipField = fieldOf(props, chip);
+                const chipText = chipField === undefined ? null : kit.text(chipField, chipValue);
                 const inner = (
-                  <span
-                    className="flex w-full min-w-0 flex-wrap items-center gap-x-3 gap-y-1 @xl/rows:grid @xl/rows:grid-cols-(--tracks) @xl/rows:gap-x-4"
-                    style={{ "--tracks": tracks } as React.CSSProperties}
-                  >
-                    <span className="order-1 min-w-0 flex-1 @xl/rows:order-none">
-                      <RowName drawn={props} row={row} />
+                  <span className="flex w-full min-w-0 items-center gap-3">
+                    <span className="flex min-w-0 flex-1 flex-col gap-0.5">
+                      <RowName
+                        drawn={props}
+                        row={row}
+                        className="line-clamp-2 min-w-0 text-sm font-medium text-foreground"
+                      />
+                      {who.length === 0 && words.length === 0 ? null : (
+                        // Who never gives way: the rest of the line cuts off before it does.
+                        <span className="flex min-w-0 items-center gap-1 text-xs text-muted-foreground">
+                          {who.map((one, at) => (
+                            <span key={one.id} className="flex min-w-0 shrink-0 items-center gap-1">
+                              {at === 0 ? null : <span aria-hidden>· </span>}
+                              <span aria-hidden className="shrink-0">
+                                <KinInitials seed={one.id} name={one.name} size={16} />
+                              </span>
+                              <span className="max-w-40 truncate text-foreground/80">
+                                {one.name}
+                              </span>
+                            </span>
+                          ))}
+                          {words.length === 0 ? null : (
+                            <span className="min-w-0 truncate">
+                              {who.length === 0 ? null : <span aria-hidden>· </span>}
+                              {words.join(" · ")}
+                            </span>
+                          )}
+                        </span>
+                      )}
                     </span>
-                    {rest.length === 0 ? null : (
-                      <span className="order-3 flex min-w-0 basis-full items-center gap-x-3 text-xs text-muted-foreground @xl/rows:contents @xl/rows:text-sm">
-                        {rest.map((name) => (
-                          <span key={name} className="flex min-w-0 items-center">
-                            <FieldValue
-                              kit={kit}
-                              field={fieldOf(props, name)}
-                              row={row}
-                              name={name}
-                            />
-                          </span>
-                        ))}
+                    {chipField === undefined ||
+                    typeof chipValue !== "string" ||
+                    chipText === null ? null : (
+                      <span className="shrink-0">
+                        <ChoiceValue field={chipField} id={chipValue} name={chipText} />
                       </span>
                     )}
                     {hasTotal ? (
-                      <span className="order-2 shrink-0 text-end @xl/rows:order-none">
+                      <span className="shrink-0 text-end">
                         {total === null ? (
                           <NoValue label={kit.m(KIN_SPACE_COPY.none)} />
                         ) : (
@@ -89,15 +110,15 @@ export function ListRows(props: Drawn) {
                         )}
                       </span>
                     ) : null}
-                    {opens ? (
+                    {open !== undefined ? (
                       <ChevronRightIcon
                         aria-hidden
-                        className="order-2 size-4 shrink-0 text-muted-foreground/60 transition-colors group-hover/row:text-foreground @xl/rows:order-none rtl:rotate-180"
+                        className="size-4 shrink-0 text-muted-foreground/60 transition-colors group-hover/row:text-foreground rtl:rotate-180"
                       />
                     ) : null}
                   </span>
                 );
-                const look = "flex min-h-12 w-full items-center px-4 py-2.5 text-start";
+                const look = "flex min-h-12 w-full items-center px-4 py-2 text-start";
                 return (
                   <li key={row.key}>
                     {open === undefined ? (

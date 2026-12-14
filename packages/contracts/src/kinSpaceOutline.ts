@@ -45,7 +45,7 @@ export interface KinSpaceOutline {
 const TITLES = 3;
 const PHONE =
   "On a phone: the side column follows the main one; a board scrolls sideways a column at a time; a table scrolls sideways; an opened record takes the whole screen.";
-const DRAWN_LATER = new Set(["chart", "slot", "calendar"]);
+const DRAWN_LATER = new Set(["slot", "calendar"]);
 
 const MONTHS = [
   "January",
@@ -62,7 +62,7 @@ const MONTHS = [
   "December",
 ];
 /** A date group as words: its day, the week from its Monday, or its month. */
-const bucketText = (value: string, bucket: KinSpaceBucket) =>
+export const kinSpaceBucketText = (value: string, bucket: KinSpaceBucket) =>
   bucket === "week"
     ? `week of ${value}`
     : bucket === "month"
@@ -93,11 +93,11 @@ export function kinSpaceRowsOf(
   });
 }
 
-export function kinSpaceOutline(view: KinSpaceView, now: number): KinSpaceOutline {
+export function kinSpaceOutline(view: KinSpaceView, now: number, shared = false): KinSpaceOutline {
   const names = new Map(view.people.map((one) => [one.id, one.name]));
   const context = { me: view.me, now, zone: view.zone };
   const lines = [
-    `${view.body.name} · rev ${view.rev} · ${view.from === "mine" ? "their own layout" : "the starter layout"}${view.body.dock === false ? " · left out of the dock" : ""}`,
+    `${view.body.name} · rev ${view.rev} · ${shared ? "the team layout" : view.from === "mine" ? "their own layout" : "the starter layout"}${view.body.dock === false ? " · left out of the dock" : ""}`,
   ];
   const parts: Array<KinSpaceOutlinePart> = [];
   const warnings: Array<string> = [];
@@ -207,7 +207,7 @@ export function kinSpaceOutline(view: KinSpaceView, now: number): KinSpaceOutlin
                   ? "None"
                   : bucket === undefined
                     ? (valueText(fieldOf(by), one.value) ?? one.value)
-                    : bucketText(one.value, bucket),
+                    : kinSpaceBucketText(one.value, bucket),
               rows: one.rows,
             }));
 
@@ -335,7 +335,7 @@ export function kinSpaceOutline(view: KinSpaceView, now: number): KinSpaceOutlin
                         ? "None"
                         : bucket === undefined
                           ? (valueText(fieldOf(along), one.value) ?? one.value)
-                          : bucketText(one.value, bucket),
+                          : kinSpaceBucketText(one.value, bucket),
                     count: one.count,
                     amount: sumText(one.sums ?? [{ amount: one.count, currency: null }]),
                   }))

@@ -1,3 +1,4 @@
+import { SpaceWorkTools, useSpaceWorkQuery, type WorkTools } from "./space/SpaceWorkTools";
 import { kinChatAgreementResult } from "@t3tools/client-runtime/kin/react/kinAgreementHooks";
 import { KinChatPromises } from "./KinChatPromises";
 import { msg } from "gt-react";
@@ -54,6 +55,7 @@ import {
   KIN_WORK_DEFAULT_FILTER,
   kinWorkOverview,
   kinWorkRow,
+  kinWorkSameFilter,
   kinWorkShown,
   type KinTaskGroupBy,
   type KinWorkFilter,
@@ -82,6 +84,7 @@ import {
 import {
   KIN_WORK_HOME,
   kinWorkFilterCleared,
+  kinWorkFilterLabel,
   kinWorkOwnerSelected,
 } from "@t3tools/client-runtime/kin/kinWorkHome";
 import {
@@ -90,7 +93,6 @@ import {
   type KinWorkLive,
 } from "@t3tools/client-runtime/kin/kinWorkStream";
 import { KinRecordKey, type KinRecord } from "@t3tools/contracts";
-import { LegendList } from "@legendapp/list/react";
 import { useNavigate } from "@tanstack/react-router";
 import * as Option from "effect/Option";
 import { AsyncResult } from "effect/reactivity";
@@ -138,8 +140,9 @@ import {
 import { kinTaskReminders } from "@t3tools/client-runtime/kin/kinAttention";
 import { KinAttentionHandled, KinAttentionItem } from "./KinAttention";
 import { KinAvatar } from "./KinAvatar";
-import { KinWorkStateIcon } from "./KinWorkStateIcon";
+import { KIN_TASK_LEAD_TONE, KIN_TASK_ROW_OPEN, KinTaskTick } from "./KinTaskRowParts";
 import { KinTaskRowChat, useKinOpenTaskChat } from "./KinTaskDiscuss";
+import { KinPagedList } from "./KinPagedList";
 import { kinClient } from "./kinClient";
 import { pressKinTask, useKinOpenTaskRow } from "./kinNextCode";
 import { useNowMinuteMs } from "./useKinClock";
@@ -198,6 +201,8 @@ export function KinWorkTaskList(
     /** On a project's page the list is only that project's, under the project's own summary. */
     readonly within?: "project";
     readonly header?: React.ReactNode;
+    readonly inline?: boolean;
+    readonly spaceTools?: WorkTools;
     /** Opens the one search box over every Space with these words; this list stays as it is. */
     readonly onSearchAll?: (text: string) => void;
   },
@@ -278,11 +283,21 @@ export function KinWorkTaskList(
   }, [list, taskSeq, props.stale]);
 
   const { filter } = listState;
+  useSpaceWorkQuery(props.spaceTools, list, filter.text);
   const shown = kinListShown(listState, kinHostLink(useKinHostAt(environmentId)));
   const setFilter = (next: KinWorkFilter) => {
     if (next.groupBy !== undefined && next.groupBy !== filter.groupBy) saveGroupBy(next.groupBy);
     list.setFilter(next);
   };
+  // Back where the page opened the list, its client or project kept, in the same grouping.
+  const restarted = (text: string): KinWorkFilter => ({
+    ...initial,
+    text,
+    ...(filter.groupBy === undefined ? {} : { groupBy: filter.groupBy }),
+  });
+  const narrowed = kinWorkSameFilter(restarted(filter.text), filter)
+    ? null
+    : kinWorkFilterLabel(filter, names);
   // The host counts each task under its holder; the reader's own row counts what they are on too.
   const overview = kinWorkOverview(
     live.summary,
@@ -404,14 +419,13 @@ export function KinWorkTaskList(
   const chatResult = within === undefined ? kinChatAgreementResult(filter) : null;
   return (
     <>
-      <LegendList<KinTasksItem<KinRecord>>
+      <KinPagedList<KinTasksItem<KinRecord>>
+        inline={props.inline === true}
         data={items}
         keyExtractor={(item) => item.key}
         getItemType={(item) => item.type}
         extraData={[listState, changed, steps.status, steps.nudged, needsYou, answers.busy]}
-        recycleItems
         onEndReached={() => void list.loadMore()}
-        onEndReachedThreshold={0.5}
         ListHeaderComponent={
           <div className="mx-auto flex w-full max-w-5xl flex-col gap-3 px-4 pt-2 pb-1">
             {props.header}
@@ -422,24 +436,32 @@ export function KinWorkTaskList(
                 readAt={listState.readAt}
               />
             ) : null}
-            <KinWorkFilters
-              overview={overview}
-              filter={filter}
-              names={names}
-              choices={within === undefined ? props.choices : null}
-              records={records}
-              everyone={within === undefined}
-              scope={within === undefined ? kinTasksScopeTotals(unnarrowed, counts) : null}
-              shown={listState.total}
-              of={
-                unnarrowed.chips.find(
-                  (chip) => chip.id === (filter.view === "closed" ? "closed" : "open"),
-                )?.count ?? null
-              }
-              grouped={grouped}
-              named={named}
-              onChange={setFilter}
-            />
+            <SpaceWorkTools
+              tools={props.spaceTools}
+              title={named(KIN_WORK_HOME.places.tasks)}
+              narrowed={narrowed}
+              onReset={(text) => setFilter(restarted(text))}
+            >
+              <KinWorkFilters
+                pageSearch={!!props.spaceTools}
+                overview={overview}
+                filter={filter}
+                names={names}
+                choices={within === undefined ? props.choices : null}
+                records={records}
+                everyone={within === undefined}
+                scope={within === undefined ? kinTasksScopeTotals(unnarrowed, counts) : null}
+                shown={listState.total}
+                of={
+                  unnarrowed.chips.find(
+                    (chip) => chip.id === (filter.view === "closed" ? "closed" : "open"),
+                  )?.count ?? null
+                }
+                grouped={grouped}
+                named={named}
+                onChange={setFilter}
+              />
+            </SpaceWorkTools>
             {filter.view === "closed" ? (
               <div
                 role="group"
@@ -498,6 +520,10 @@ export function KinWorkTaskList(
                   onRetry={list.refresh}
                   className="py-4"
                 />
+              ) : props.spaceTools && props.inline && filter.text.trim() ? (
+                <p role="status" className="text-sm text-muted-foreground">
+                  {nothing.title}
+                </p>
               ) : (
                 <KinWorkNotice
                   title={nothing.title}
@@ -535,7 +561,10 @@ export function KinWorkTaskList(
                 </Button>
               </div>
             )}
-            {!searching || props.onSearchAll === undefined ? null : (
+            {!searching ||
+            props.onSearchAll === undefined ||
+            props.inline === true ||
+            props.spaceTools ? null : (
               <div className="mx-auto flex w-full max-w-5xl flex-col items-start gap-1 px-6 py-3">
                 <Button
                   size="sm"
@@ -730,8 +759,6 @@ export function KinWorkTaskList(
             }
           }
         }}
-        estimatedItemSize={60}
-        drawDistance={640}
         className={cn(
           "min-h-0 flex-1 overscroll-contain pb-6",
           // Rows stay up while they are read again; dimming says they may be about to change.
@@ -794,14 +821,6 @@ export function KinTasksUndoToast(props: {
   return null;
 }
 
-const TICK_LABEL = { done: KIN_WORK_COPY.done, reopen: KIN_WORK_COPY.reopen } as const;
-
-const LEAD_TONE = {
-  late: "text-destructive-foreground",
-  soon: "text-warning-foreground",
-  working: "text-update-foreground",
-} as const;
-
 /**
  * One task in Tasks: the circle that marks it done, the title on at most two lines, who has it
  * and one coloured word, and its one step with that step's buttons, each reachable by Tab.
@@ -833,29 +852,13 @@ function KinTaskRow(props: {
   const tail = line.lead !== null || line.rest !== "";
   return (
     <div className="flex items-start gap-1 py-0.5" aria-busy={props.saving}>
-      {tick === null || onAct === null ? (
-        <span className="mt-1.5 flex size-7 shrink-0 items-center justify-center sm:size-6">
-          <KinWorkStateIcon state={row.state} />
-        </span>
-      ) : (
-        <span className="pt-1.5">
-          <Button
-            size="icon-xs"
-            variant="ghost"
-            disabled={props.saving}
-            aria-label={`${TICK_LABEL[tick]}: ${row.title}`}
-            title={TICK_LABEL[tick]}
-            // The second click of a double click would land on the flipped circle and undo it.
-            onClick={(event) =>
-              event.detail > 1
-                ? undefined
-                : onAct({ type: "state", state: tick === "done" ? "done" : "open" })
-            }
-          >
-            <KinWorkStateIcon state={row.state} />
-          </Button>
-        </span>
-      )}
+      <KinTaskTick
+        state={row.state}
+        tick={tick}
+        title={row.title}
+        saving={props.saving}
+        onTick={(state) => onAct?.({ type: "state", state })}
+      />
       <div className="flex min-w-0 flex-1 flex-col gap-1.5 pb-1">
         <button
           type="button"
@@ -867,7 +870,7 @@ function KinTaskRow(props: {
           data-kin-row={row.key}
           onPointerDown={pressKinTask}
           onClick={() => openRow(row.key, row.title, props.onOpen)}
-          className="flex min-w-0 flex-col gap-0.5 rounded-md px-2 py-1.5 text-start outline-none ring-ring hover:bg-accent focus-visible:ring-2 focus-visible:ring-inset aria-[current=true]:bg-accent"
+          className={KIN_TASK_ROW_OPEN}
         >
           <span
             className={cn(
@@ -911,7 +914,7 @@ function KinTaskRow(props: {
                   <span aria-hidden>· </span>
                 )}
                 {line.lead === null ? null : (
-                  <span className={cn("font-medium", LEAD_TONE[line.lead.tone])}>
+                  <span className={cn("font-medium", KIN_TASK_LEAD_TONE[line.lead.tone])}>
                     {line.lead.text}
                   </span>
                 )}
@@ -1098,6 +1101,7 @@ const EVERYONE = "all";
  * project, Team's grouping, and how many of how many it shows with Reset.
  */
 function KinWorkFilters(props: {
+  readonly pageSearch: boolean;
   readonly overview: KinWorkOverview;
   readonly filter: KinWorkFilter;
   readonly names: KinWorkNames;
@@ -1159,7 +1163,10 @@ function KinWorkFilters(props: {
       <div
         className={cn(
           "grid grid-cols-1 items-center gap-2 @xl:flex",
-          sheet.chip === null && props.grouped === null && "grid-cols-[minmax(0,1fr)_auto]",
+          !props.pageSearch &&
+            sheet.chip === null &&
+            props.grouped === null &&
+            "grid-cols-[minmax(0,1fr)_auto]",
         )}
       >
         {props.scope === null ? null : (
@@ -1187,15 +1194,17 @@ function KinWorkFilters(props: {
             ))}
           </ToggleGroup>
         )}
-        <div className="min-w-0 flex-1">
-          <Input
-            type="search"
-            aria-label={KIN_WORK_SEARCH_PLACEHOLDER}
-            placeholder={KIN_WORK_SEARCH_PLACEHOLDER}
-            value={filter.text}
-            onChange={(event) => props.onChange({ ...filter, text: event.currentTarget.value })}
-          />
-        </div>
+        {props.pageSearch ? null : (
+          <div className="min-w-0 flex-1">
+            <Input
+              type="search"
+              aria-label={KIN_WORK_SEARCH_PLACEHOLDER}
+              placeholder={KIN_WORK_SEARCH_PLACEHOLDER}
+              value={filter.text}
+              onChange={(event) => props.onChange({ ...filter, text: event.currentTarget.value })}
+            />
+          </div>
+        )}
         <KinFilter
           chip={sheet.chip}
           onClear={() => props.onChange(kinWorkFilterCleared(filter))}
@@ -1357,29 +1366,13 @@ export function KinWorkRow(props: {
   const discussion = row.discussion?.chatId == null ? undefined : row.discussion;
   return (
     <div className="flex items-start gap-1 py-0.5" aria-busy={props.saving}>
-      {tick === null || onAct === null ? (
-        <span className="mt-1.5 flex size-7 shrink-0 items-center justify-center sm:size-6">
-          <KinWorkStateIcon state={row.state} />
-        </span>
-      ) : (
-        <span className="pt-1.5">
-          <Button
-            size="icon-xs"
-            variant="ghost"
-            disabled={props.saving}
-            aria-label={`${TICK_LABEL[tick]}: ${row.title}`}
-            title={TICK_LABEL[tick]}
-            // The second click of a double click would land on the flipped circle and undo it.
-            onClick={(event) =>
-              event.detail > 1
-                ? undefined
-                : onAct({ type: "state", state: tick === "done" ? "done" : "open" })
-            }
-          >
-            <KinWorkStateIcon state={row.state} />
-          </Button>
-        </span>
-      )}
+      <KinTaskTick
+        state={row.state}
+        tick={tick}
+        title={row.title}
+        saving={props.saving}
+        onTick={(state) => onAct?.({ type: "state", state })}
+      />
       <div className="flex min-w-0 flex-1 flex-col gap-0.5">
         <button
           type="button"

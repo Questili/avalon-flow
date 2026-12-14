@@ -1,5 +1,7 @@
-import { View } from "react-native";
+import { useWindowDimensions, View } from "react-native";
 
+import { kinHomeTitleStyle } from "../../../components/ui/headerFit";
+import { NativeStackScreenOptions } from "../../../native/StackHeader";
 import { KinHomeScreen } from "../../chats/KinHomeScreen";
 import { KinUpdateScreen, useKinAppScreen } from "../../chats/KinUpdateScreen";
 import { useKinHome } from "../../chats/state/kinHome";
@@ -11,8 +13,16 @@ import { WorkspaceRootScreen } from "./WorkspaceRootScreen";
  */
 export function AppHomeScreen() {
   const home = useKinHome();
+  const { fontScale } = useWindowDimensions();
   if (home === "loading") return <HomeLoading />;
-  return home === "kin" ? <KinAppHome /> : <WorkspaceRootScreen />;
+  return (
+    <>
+      <NativeStackScreenOptions
+        options={{ headerTitleStyle: kinHomeTitleStyle(fontScale, home) }}
+      />
+      {home === "kin" ? <KinAppHome /> : <WorkspaceRootScreen />}
+    </>
+  );
 }
 
 /** Kin's home, unless the host needs a newer app than this one; the coding workspace never is. */

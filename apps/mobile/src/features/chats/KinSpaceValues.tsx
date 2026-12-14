@@ -1,4 +1,6 @@
+import { kinSpaceRecordPanel } from "@t3tools/client-runtime/kin/kinSpaceRecordActions";
 import { kinSpaceRecordText } from "@t3tools/client-runtime/kin/kinSpaceDisplay";
+import { KIN_WORK_COPY } from "@t3tools/client-runtime/kin/kinWorkChanges";
 import { KinSpaceFieldValues } from "./KinSpaceFieldValues";
 import { KIN_SPACE_COPY, kinSpaceBlockTitle } from "@t3tools/client-runtime/kin/kinSpace";
 import {
@@ -6,17 +8,22 @@ import {
   kinSpaceGroups,
   kinSpaceSourceRows,
   type KinSpaceBlockSummary,
+  type KinSpaceChange,
   type KinSpaceFigure,
   type KinSpaceRecordBlock as RecordBlock,
   type KinSpaceRow,
   type KinSpaceView,
 } from "@t3tools/contracts";
+import { useState } from "react";
 import { View } from "react-native";
 
 import { AppText as Text } from "../../components/ui/AppText";
+import * as Dialog from "../../components/ui/Dialog";
+import { ListActionRow } from "../../components/ui/ListActionRow";
 import { ListSection } from "../../components/ui/ListSection";
 import { KinWorkPrivateMark } from "./components/KinWorkPieces";
 import {
+  useKinSpaceHeading,
   groupName,
   summaryOf,
   summarySumText,
@@ -27,7 +34,7 @@ import { useKinSectionOn } from "./state/useKinShell";
 
 type List = KinSpaceView["lists"][number];
 
-function figureValues(kit: KinSpaceKit, block: KinSpaceFigure, list: List) {
+export function figureValues(kit: KinSpaceKit, block: KinSpaceFigure, list: List) {
   const { source, agg, groupBy } = block;
   const name = agg.op === "sum" ? agg.field : undefined;
   const field = list.fields.find((one) => one.name === name);
@@ -130,6 +137,84 @@ export function KinSpaceFigureBlock({
   );
 }
 
+export function useKinSpaceRemoval(
+  kit: KinSpaceKit,
+  list: RecordBlock["list"] | undefined,
+  row: KinSpaceRow | undefined,
+) {
+  const [removed, setRemoved] = useState<{
+    readonly key: KinSpaceRow["key"];
+    readonly list: RecordBlock["list"];
+    readonly rev: number;
+    readonly title: string;
+  } | null>(null);
+  const [busy, setBusy] = useState(false);
+  const [problem, setProblem] = useState<string | null>(null);
+  const { param, m, send } = kit;
+  const run = async (one: KinSpaceChange, done: (rev: number) => void) => {
+    setBusy(true);
+    setProblem(null);
+    const out = await send.change(one).finally(() => setBusy(false));
+    if (!out.ok) return setProblem(out.problem);
+    done(out.value.rev);
+  };
+  // Removed here: it says so, with a way to bring it back, until the page is left.
+  const undo =
+    removed !== null && removed.key === param ? (
+      <ListSection>
+        <Text textRole="body" className="px-4 py-3">
+          {m(KIN_SPACE_COPY.removed) + ": " + removed.title}
+        </Text>
+        {problem ? (
+          <Text accessibilityRole="alert" className="px-4 pb-2 text-danger-foreground">
+            {problem}
+          </Text>
+        ) : null}
+        <ListActionRow
+          tone="accent"
+          label={KIN_WORK_COPY.undo}
+          accessibilityLabel={KIN_WORK_COPY.undo + ": " + removed.title}
+          loading={busy}
+          onPress={() =>
+            void run(
+              { _tag: "restore", list: removed.list, key: removed.key, rev: removed.rev },
+              () => setRemoved(null),
+            )
+          }
+        />
+      </ListSection>
+    ) : null;
+  const name = row?.values.title;
+  const title = typeof name === "string" && name ? name : row?.key;
+  const action =
+    kit.mayChange && list && row?.can.remove && !undo
+      ? {
+          id: "remove-record",
+          title: m(KIN_SPACE_COPY.remove),
+          disabled: busy,
+          destructive: true,
+          onPress: () =>
+            Dialog.confirm({
+              title: m(KIN_SPACE_COPY.remove) + ": " + title + "?",
+              cancelText: m(KIN_SPACE_COPY.cancel),
+              confirmText: m(KIN_SPACE_COPY.remove),
+              destructive: true,
+              onConfirm: () =>
+                void run({ _tag: "remove", list, key: row.key, rev: row.rev }, (rev) =>
+                  setRemoved({ list, key: row.key, rev, title: title ?? row.key }),
+                ),
+            }),
+        }
+      : null;
+  const error =
+    !undo && problem ? (
+      <Text accessibilityRole="alert" className="px-4 py-2 text-danger-foreground">
+        {problem}
+      </Text>
+    ) : null;
+  return { action, error, undo };
+}
+
 export function KinSpaceRecordBlock({
   kit,
   block,
@@ -137,11 +222,19 @@ export function KinSpaceRecordBlock({
   readonly kit: KinSpaceKit;
   readonly block: RecordBlock;
 }) {
-  if (block.hidden) return null;
-  const { view, param, m } = kit;
+  const { view, param, m, send } = kit;
   const list = view.lists.find((one) => one.list === block.list);
   const selected = view.opened?.find((one) => one.list === block.list && one.row.key === param);
   const row = selected?.row ?? list?.rows.find((one) => one.key === param);
+  const paired = kinSpaceRecordPanel(kit, block) !== null;
+  const headingInBar = useKinSpaceHeading(param ?? "");
+  const { action, undo, error } = useKinSpaceRemoval(
+    kit,
+    block.list,
+    paired || kit.removalInBar === block.list ? undefined : row,
+  );
+  if (block.hidden) return null;
+  if (undo) return undo;
   if (list === undefined || row === undefined)
     return (
       <Text textRole="footnote" className="text-foreground-muted">
@@ -150,29 +243,56 @@ export function KinSpaceRecordBlock({
     );
   const fields = new Map(list.fields.map((field) => [field.name, field]));
   const custom = list.fields.filter((field) => field.name.startsWith("xSpace"));
-  const [first, ...rest] = block.fields.filter((name) => !name.startsWith("xSpace"));
+  const standard = block.fields.filter(
+    (name) => !name.startsWith("xSpace") && !(paired && name === "title"),
+  );
+  const first = paired
+    ? undefined
+    : standard.includes("title")
+      ? "title"
+      : standard.find((name) => name === "name");
+  const editable = kit.mayChange === true && row.can.edit;
+  const writable = editable
+    ? standard.flatMap((name) => {
+        const field = fields.get(name);
+        return field?.writes ? [field] : [];
+      })
+    : [];
+  const controls = [...writable, ...custom];
   const heading = fields.get(first ?? "");
   const title = (heading && kit.text(heading, row.values[heading.name])) ?? row.key;
-  const recordText = selected ? kinSpaceRecordText(selected, kit.amount) : "";
+  const showHeading =
+    !paired &&
+    headingInBar !== title &&
+    (selected !== undefined || !(heading && writable.includes(heading)));
+  const recordText = !paired && selected ? kinSpaceRecordText(selected, kit.amount) : "";
+  const details = standard.flatMap((name) => {
+    const field = fields.get(name);
+    if (name === first || !field || writable.includes(field)) return [];
+    const value = kit.text(field, row.values[name]);
+    return value ? [{ field, value }] : [];
+  });
+  const summary = showHeading || recordText || details.length || (!paired && row.sensitive);
+  if (!summary && !controls.length && !action && !error) return null;
   return (
     <ListSection>
-      <View className="gap-3 px-4 py-3">
-        {row.sensitive ? <KinWorkPrivateMark label={m(KIN_SPACE_COPY.privateMark)} /> : null}
-        <Text textRole="headline" accessibilityRole="header" className="font-t3-medium">
-          {title}
-        </Text>
-        {recordText ? (
-          <Text textRole="body" selectable>
-            {recordText}
-          </Text>
-        ) : null}
-        {rest.map((name) => {
-          const field = fields.get(name);
-          if (field === undefined) return null;
-          const value = kit.text(field, row.values[name]);
-          if (value === null || value === "") return null;
-          return (
-            <View key={name} className="gap-1">
+      {summary ? (
+        <View className="gap-3 px-4 py-3">
+          {!paired && row.sensitive ? (
+            <KinWorkPrivateMark label={m(KIN_SPACE_COPY.privateMark)} />
+          ) : null}
+          {showHeading ? (
+            <Text textRole="headline" accessibilityRole="header" className="font-t3-medium">
+              {title}
+            </Text>
+          ) : null}
+          {recordText ? (
+            <Text textRole="body" selectable>
+              {recordText}
+            </Text>
+          ) : null}
+          {details.map(({ field, value }) => (
+            <View key={field.name} className="gap-1">
               <Text textRole="footnote" className="text-foreground-muted">
                 {field.label}
               </Text>
@@ -180,16 +300,28 @@ export function KinSpaceRecordBlock({
                 {value}
               </Text>
             </View>
-          );
-        })}
-      </View>
-      {custom.length ? (
+          ))}
+        </View>
+      ) : null}
+      {controls.length ? (
         <KinSpaceFieldValues
           key={row.key}
-          row={row}
+          row={editable ? row : { ...row, can: { ...row.can, edit: false } }}
           list={block.list}
-          fields={custom}
-          send={kit.send}
+          fields={controls}
+          send={send}
+          people={view.people}
+          headingField={headingInBar === title || showHeading ? first : undefined}
+        />
+      ) : null}
+      {error}
+      {action ? (
+        <ListActionRow
+          tone="danger"
+          label={action.title}
+          accessibilityLabel={action.title + ": " + title}
+          loading={action.disabled}
+          onPress={action.onPress}
         />
       ) : null}
     </ListSection>

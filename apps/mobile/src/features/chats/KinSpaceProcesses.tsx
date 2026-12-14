@@ -1,0 +1,202 @@
+import { KIN_CHECK_CONNECTION } from "@t3tools/client-runtime/kin/kinAnswers";
+import {
+  KIN_SPACE_PROCESS_COPY as copy,
+  kinSpaceProcessAction,
+  kinSpaceProcessButtons,
+  kinSpaceProcessOutcome,
+  kinSpaceProcessRequests,
+  kinSpaceProcessStatus,
+  type KinSpaceProcess,
+  type KinSpaceProcessButton,
+} from "@t3tools/client-runtime/kin/kinSpaceProcesses";
+import type { KinSpaceView } from "@t3tools/contracts";
+import { useMessages } from "gt-react-native";
+import { useState } from "react";
+import { Pressable, View } from "react-native";
+
+import { AppText as Text } from "../../components/ui/AppText";
+import { Button } from "../../components/ui/Button";
+import * as Dialog from "../../components/ui/Dialog";
+import { ListSection } from "../../components/ui/ListSection";
+import { cn } from "../../lib/cn";
+import { uuidv4 } from "../../lib/uuid";
+import type { KinSpaceKit } from "./state/kinSpaceKit";
+
+type Requests = ReturnType<typeof kinSpaceProcessRequests>;
+
+/** One set of request ids for a space's workflows, kept while the space is open. */
+export const useKinSpaceProcessRequests = () => useState(() => kinSpaceProcessRequests(uuidv4))[0];
+
+const TONE = {
+  draft: "text-foreground-muted",
+  active: "text-success-foreground",
+  paused: "text-warning-foreground",
+} as const;
+
+/** A space's workflows on its home, when the host sends any to this reader. */
+export function KinSpaceProcesses(props: {
+  readonly processes: KinSpaceView["processes"];
+  readonly send: KinSpaceKit["send"];
+  /** This device may press their buttons; without it they're shown, not offered. */
+  readonly canAct: boolean;
+  readonly requests: Requests;
+}) {
+  const m = useMessages();
+  if (!props.processes?.length) return null;
+  return (
+    <ListSection title={m(copy.section)} footer={m(copy.askChief)}>
+      {props.processes.map((process, index) => (
+        <ProcessRow
+          key={`${process.id}:${process.rev}:${process.review?.run ?? ""}:${process.retry ?? ""}`}
+          first={index === 0}
+          process={process}
+          send={props.send}
+          canAct={props.canAct}
+          requests={props.requests}
+        />
+      ))}
+    </ListSection>
+  );
+}
+
+function ProcessRow(props: {
+  readonly first: boolean;
+  readonly process: KinSpaceProcess;
+  readonly send: KinSpaceKit["send"];
+  readonly canAct: boolean;
+  readonly requests: Requests;
+}) {
+  const { process, requests } = props;
+  const m = useMessages();
+  const [expanded, setExpanded] = useState(process.status === "draft");
+  const [busy, setBusy] = useState(false);
+  const [problem, setProblem] = useState<string | null>(null);
+  const [notice, setNotice] = useState<typeof copy.started | typeof copy.retrying | null>(null);
+  const buttons = props.canAct ? kinSpaceProcessButtons(process) : [];
+
+  const press = async (button: KinSpaceProcessButton) => {
+    if (busy) return;
+    setBusy(true);
+    setProblem(null);
+    setNotice(null);
+    const action = kinSpaceProcessAction(
+      process,
+      button.action,
+      requests.idFor(process, button.action),
+    );
+    const out = await props.send.shape({ processAction: action }).catch(() => null);
+    const result = kinSpaceProcessOutcome(out);
+    // An answer the host gave settles the id; a send that may not have arrived keeps it for the retry.
+    if (result.done || !result.uncertain) requests.settle(process, button.action);
+    setBusy(false);
+    if (!result.done) return setProblem(result.problem ?? m(KIN_CHECK_CONNECTION));
+    if (button.action === "run") setNotice(copy.started);
+    if (button.action === "retry") setNotice(copy.retrying);
+  };
+  const ask = (button: KinSpaceProcessButton) => {
+    if (busy) return;
+    if (!button.confirm) return void press(button);
+    const detail =
+      button.confirm.detail === "question" ? (process.review?.question ?? "") : process.summary;
+    Dialog.confirm({
+      title: m(button.confirm.title),
+      message: [process.name, detail, button.confirm.note ? m(button.confirm.note) : null]
+        .filter(Boolean)
+        .join("\n\n"),
+      cancelText: m(copy.cancel),
+      confirmText: m(button.label),
+      onConfirm: () => void press(button),
+    });
+  };
+
+  return (
+    <View
+      className={cn("gap-2 px-4 py-3", !props.first && "border-t border-border-subtle")}
+      accessibilityState={{ busy }}
+    >
+      <View className="flex-row items-start gap-3">
+        <Text textRole="body" className="min-w-0 flex-1 font-t3-medium text-foreground">
+          {process.name}
+        </Text>
+        <Text textRole="footnote" className={cn("font-t3-medium", TONE[process.status])}>
+          {m(kinSpaceProcessStatus(process))}
+        </Text>
+      </View>
+      <Pressable
+        accessibilityRole="button"
+        accessibilityLabel={`${m(expanded ? copy.hideSteps : copy.details)}: ${process.name}`}
+        accessibilityState={{ expanded }}
+        className="min-h-[44px] justify-center active:opacity-60"
+        onPress={() => setExpanded(!expanded)}
+      >
+        <Text textRole="footnote" className="font-t3-medium text-foreground-muted">
+          {m(expanded ? copy.hideSteps : copy.details)}
+        </Text>
+      </Pressable>
+      {expanded ? (
+        <Text textRole="footnote" className="text-foreground-muted">
+          {process.summary}
+        </Text>
+      ) : null}
+      {process.latest ? (
+        <Text textRole="footnote" className="text-foreground">
+          <Text textRole="footnote" className="text-foreground-muted">
+            {m(copy.latest)}:{" "}
+          </Text>
+          {process.latest}
+        </Text>
+      ) : null}
+      {process.figures?.length ? (
+        <View className="flex-row flex-wrap gap-x-5 gap-y-1">
+          {process.figures.map((figure) => (
+            <View key={figure.label} className="min-w-0 max-w-full">
+              <Text textRole="caption" numberOfLines={1} className="text-foreground-muted">
+                {figure.label}
+              </Text>
+              <Text textRole="footnote" numberOfLines={1} className="font-t3-medium tabular-nums">
+                {figure.value}
+              </Text>
+            </View>
+          ))}
+        </View>
+      ) : null}
+      {process.review ? (
+        <View className="gap-1 rounded-xl bg-subtle px-3 py-2">
+          <Text textRole="caption" className="font-t3-medium text-foreground-muted">
+            {m(copy.review)}
+          </Text>
+          <Text textRole="footnote" className="text-foreground">
+            {process.review.question}
+          </Text>
+        </View>
+      ) : null}
+      {problem ? (
+        <Text textRole="footnote" accessibilityRole="alert" className="text-danger-foreground">
+          {problem}
+        </Text>
+      ) : notice ? (
+        <Text
+          textRole="footnote"
+          accessibilityLiveRegion="polite"
+          className="text-foreground-muted"
+        >
+          {m(notice)}
+        </Text>
+      ) : null}
+      {buttons.length ? (
+        <View className="flex-row flex-wrap gap-2 pt-1">
+          {buttons.map((button) => (
+            <Button
+              key={button.action}
+              tone={button.primary ? "primary" : "secondary"}
+              accessibilityLabel={`${m(button.label)}: ${process.name}`}
+              label={m(button.label)}
+              disabled={busy}
+              onPress={() => ask(button)}
+            />
+          ))}
+        </View>
+      ) : null}
+    </View>
+  );
+}

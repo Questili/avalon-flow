@@ -29,6 +29,7 @@ import {
   type KinOrgId,
   type KinRecordKey,
   type KinShell,
+  type KinSpaceSlot,
 } from "@t3tools/contracts";
 import { useAtomValue } from "@effect/atom-react";
 import { AsyncResult, Atom } from "effect/reactivity";
@@ -36,7 +37,7 @@ import { KIN_ASK_RECORD } from "@t3tools/client-runtime/kin/kinAskRecord";
 import { KIN_BANK_SENDERS } from "@t3tools/client-runtime/kin/kinBankSenders";
 import { KIN_CURRENCY } from "@t3tools/client-runtime/kin/kinCurrency";
 import { KIN_BANK } from "@t3tools/client-runtime/kin/kinLists";
-import { KIN_MONEY_HOME_COPY } from "@t3tools/client-runtime/kin/kinMoneyHome";
+import { KIN_MONEY_HOME_COPY, kinBankHero } from "@t3tools/client-runtime/kin/kinMoneyHome";
 import { KIN_RECEIPTS } from "@t3tools/client-runtime/kin/kinInvoices";
 import { KIN_MONEY_FORMS } from "@t3tools/client-runtime/kin/kinMoneyForms";
 import { KIN_BILLS } from "@t3tools/client-runtime/kin/kinBills";
@@ -75,6 +76,7 @@ import { KinGoals } from "./KinGoals";
 import { openKinSettings } from "./kinSettingsAddress";
 import { openKinLeadForm } from "./KinNewLeadButton";
 import { useKinGoals } from "./useKinAttention";
+import { useNowMinuteMs } from "./useKinClock";
 import {
   useKinAccessMeAt,
   useKinOwnerLevel,
@@ -107,6 +109,12 @@ type HomeProps = KinWorkTarget & {
   readonly names: KinWorkDirectory["names"];
   /** The blocks shown; each column keeps their order. */
   readonly parts: ReadonlyArray<KinMoneyBlock>;
+  readonly block?: KinSpaceSlot | undefined;
+  /**
+   * The Money slots beside this one on a Space's page: only the lead says what they would all
+   * repeat (behind, scope, nothing yet, Retry).
+   */
+  readonly shared?: KinMoneyShared | undefined;
   /** Drawn above the ledger tabs, inside the same scroll, such as a Space's other blocks. */
   readonly children?: ReactNode;
   readonly lists: KinListsHandle;
@@ -122,6 +130,11 @@ type HomeProps = KinWorkTarget & {
     readonly take: () => number | null;
   };
 };
+
+export interface KinMoneyShared {
+  readonly lead: boolean;
+  readonly parts: ReadonlyArray<KinMoneyBlock>;
+}
 
 const noTeamAccessAtom: Atom.Atom<AsyncResult.AsyncResult<KinAccessMeResult, unknown>> = Atom.make(
   AsyncResult.initial(),
@@ -226,7 +239,7 @@ export function KinWorkMoney(props: MoneyProps) {
 
 /** Money's home in a flex column: it scrolls by itself, below whatever header is above it. */
 export function KinMoneyHome(props: HomeProps) {
-  const access = useKinMoneyAccess(props);
+  const access = useKinMoneyAccess(props, { waitForMe: props.block !== undefined });
   if (access._tag === "workRefused")
     return <KinMoneyNotice notice={kinWorkOnlyOwner("money")}>{props.children}</KinMoneyNotice>;
   if (access._tag === "sectionOff")
@@ -275,11 +288,29 @@ export function KinMoneyHome(props: HomeProps) {
     />
   );
   if (access.countryNeeded === false) return home;
+  if (props.block)
+    return props.shared?.lead === false ? (
+      <CountryQuiet environmentId={props.environmentId}>{home}</CountryQuiet>
+    ) : (
+      <KinCountryFirst environmentId={props.environmentId}>{home}</KinCountryFirst>
+    );
   return (
     <KinCountryFirst environmentId={props.environmentId} waiting={<WaitingMoney {...props} />}>
       {home}
     </KinCountryFirst>
   );
+}
+
+/** A Space's other Money slots while the country waits: the lead's step stands for them all. */
+function CountryQuiet(props: {
+  readonly environmentId: EnvironmentId;
+  readonly children: ReactNode;
+}) {
+  const needed = useKinCountryNeeded(props);
+  const ownerLevel = useKinOwnerLevel(props.environmentId);
+  const reach = useKinPlaceReach(props.environmentId);
+  // KinCountryFirst's own test for showing its step instead of what it wraps.
+  return needed && (ownerLevel || reach?.money === true) ? null : props.children;
 }
 
 /** Money while the country waits: no figures and nothing that records money; Dates and Goals stay. */
@@ -319,7 +350,12 @@ const LEFT: ReadonlySet<KinMoneyBlock> = new Set(["owed", "look"]);
 function Columns(props: {
   readonly parts: ReadonlyArray<KinMoneyBlock>;
   readonly blocks: Record<Exclude<KinMoneyBlock, "ledgers">, ReactNode>;
+  readonly inline: boolean;
 }) {
+  if (props.inline) {
+    const part = props.parts[0];
+    return part && part !== "ledgers" ? props.blocks[part] : null;
+  }
   // A part with nothing to show leaves an empty slot; `empty:hidden` keeps it out of the gaps.
   const slot = (block: KinMoneyBlock) =>
     block === "ledgers" ? null : (
@@ -357,21 +393,26 @@ function MoneyHome(
   const invoicesOn = kinSectionOn(shell, "invoices");
   const canAddLead =
     useAtomValue(kinClient.leadCreate.permissionAtom(props.environmentId)) && ownerLevel;
-  const facts = useKinMoneyFacts(props, props.names);
-  const scopeNote = kinScopeNote("money", scope);
+  const inline = props.block !== undefined;
+  const lead = props.shared?.lead ?? true;
+  const pageParts = props.shared?.parts ?? props.parts;
+  const title = props.block?.title;
+  const scopeNote = lead ? kinScopeNote("money", scope) : null;
   const scroller = useRef<HTMLDivElement | null>(null);
   // A Space's other blocks stay whatever Money shows below them.
   const others = !hasExtraBlocks(props.children) ? null : (
     <div className="flex flex-col gap-6">{props.children}</div>
   );
   if (state._tag === "refused")
-    return <KinMoneyNotice notice={KIN_MONEY.onlyOwner}>{props.children}</KinMoneyNotice>;
+    return lead ? (
+      <KinMoneyNotice notice={KIN_MONEY.onlyOwner}>{props.children}</KinMoneyNotice>
+    ) : null;
   const onRetry = () => {
     refresh();
     props.onRefresh?.();
   };
   const leaving = () => {
-    props.scroll.remember(scroller.current?.scrollTop ?? null);
+    if (!inline) props.scroll.remember(scroller.current?.scrollTop ?? null);
   };
   const onOpenPage: KinOpenMoneyPage = (page, figure) => {
     leaving();
@@ -386,12 +427,19 @@ function MoneyHome(
   const summaryFailed = state._tag === "failed" || state._tag === "gone";
   const hasOwed = props.parts.includes("owed");
   const hasLook = props.parts.includes("look");
+  // On a Space's page, the lead says the summary failed once, and only for a part that reads it.
+  const summaryStatus =
+    props.shared === undefined
+      ? !hasOwed
+      : lead &&
+        !pageParts.includes("owed") &&
+        pageParts.some((part) => part === "look" || part === "folds" || part === "ledgers");
   const lists = kinListsOf(props.lists);
   const view = ready === null ? null : kinMoneyView(ready, lists, shell);
   const empty = view?.empty === true;
   // Before anything is tracked, one sentence says what Money will show, and the way to start.
   const first =
-    !empty || !scope.all ? null : agent !== null ? (
+    inline || !empty || !scope.all ? null : agent !== null ? (
       <Button onClick={() => agent.ask(KIN_MONEY.askMessage)}>
         <MessageSquareIcon />
         {KIN_MONEY.ask}
@@ -414,16 +462,17 @@ function MoneyHome(
   return (
     <div
       ref={(node) => {
+        if (inline) return;
         scroller.current = node;
         // Back from a page this home opened lands where it was left.
         const top = node === null ? null : props.scroll.take();
         if (node !== null && top !== null) node.scrollTop = top;
       }}
-      data-kin-money-home=""
-      className={SCROLLS}
+      data-kin-money-home={inline ? undefined : ""}
+      className={inline ? "contents" : SCROLLS}
     >
-      <div className={PAGE}>
-        {props.stale || (state._tag === "ready" && state.stale) ? (
+      <div className={inline ? "contents" : PAGE}>
+        {lead && (props.stale || (state._tag === "ready" && state.stale)) ? (
           <KinWorkStaleLine
             environmentId={props.environmentId}
             onRetry={onRetry}
@@ -440,28 +489,44 @@ function MoneyHome(
             onOpenPage={onOpenPage}
           />
         )}
-        {!hasOwed && summaryFailed ? <KinMoneySummaryStatus failed={onRetry} /> : null}
+        {summaryStatus && summaryFailed ? <KinMoneySummaryStatus failed={onRetry} /> : null}
         <Columns
+          inline={inline}
           parts={props.parts}
           blocks={{
-            bank: ownerLevel ? <KinMoneyBank {...props} onOpen={() => onOpenPage("bank")} /> : null,
+            bank: ownerLevel ? (
+              <KinMoneyBank
+                {...props}
+                slot={props.block?.slot}
+                unreadOnly={props.block?.when === "bankUnread"}
+                title={props.block?.title}
+                onOpen={() => onOpenPage("bank")}
+              />
+            ) : null,
             look:
               !hasOwed && summaryLoading ? (
                 <KinMoneySummaryStatus failed={null} />
               ) : ready === null || view === null || empty ? null : (
-                <KinMoneyLook
+                <MoneyLook
+                  target={props}
+                  title={title}
                   summary={ready}
-                  facts={facts}
                   suggested={view.suggested}
                   onOpenPage={onOpenPage}
                   onOpenKey={props.onOpenKey}
                 />
               ),
             recent: ownerLevel ? (
-              <KinMoneyRecent {...props} onOpenList={onOpenList} onOpenKey={props.onOpenKey} />
+              <KinMoneyRecent
+                {...props}
+                title={title}
+                onOpenList={onOpenList}
+                onOpenKey={props.onOpenKey}
+              />
             ) : null,
             owed: empty ? null : (
               <KinMoneyOwed
+                title={title}
                 summary={ready}
                 failed={summaryLoading ? null : onRetry}
                 lists={lists}
@@ -471,17 +536,23 @@ function MoneyHome(
               />
             ),
             partners: ownerLevel ? (
-              <KinMoneyPartners {...props} ownerLevel={ownerLevel} onOpenPage={onOpenPage} />
+              <KinMoneyPartners
+                {...props}
+                title={title}
+                ownerLevel={ownerLevel}
+                onOpenPage={onOpenPage}
+              />
             ) : null,
             // This month and the next 30 days, or Reports alone while nothing is tracked.
             folds:
               !hasOwed && !hasLook && summaryLoading ? (
                 <KinMoneySummaryStatus failed={null} />
               ) : ready === null ? null : empty ? (
-                <KinMoneyMoreRow onOpenPage={onOpenPage} />
+                <KinMoneyMoreRow title={title} onOpenPage={onOpenPage} />
               ) : (
                 <KinMoneyMonthAndNext
                   {...props}
+                  title={title}
                   summary={ready}
                   outlook={ownerLevel}
                   onOpenPage={onOpenPage}
@@ -489,7 +560,10 @@ function MoneyHome(
               ),
           }}
         />
-        {empty ? (
+        {empty &&
+        lead &&
+        (!inline ||
+          pageParts.some((part) => part === "owed" || part === "look" || part === "ledgers")) ? (
           <KinWorkNotice
             {...(kinNothingShown("money", scope) ?? KIN_MONEY.none)}
             {...(first === null ? {} : { action: first })}
@@ -500,8 +574,17 @@ function MoneyHome(
   );
 }
 
+function MoneyLook({
+  target,
+  ...props
+}: Omit<React.ComponentProps<typeof KinMoneyLook>, "facts"> & { readonly target: HomeProps }) {
+  const facts = useKinMoneyFacts(target, target.names);
+  return <KinMoneyLook {...props} facts={facts} />;
+}
+
 export type KinMoneyActionsProps = KinWorkTarget & {
   readonly live?: KinWorkLive;
+  readonly inline?: boolean;
   readonly stale?: boolean;
   readonly lists: KinListsHandle;
   /** Where a new invoice or expense opens once saved. */
@@ -509,6 +592,11 @@ export type KinMoneyActionsProps = KinWorkTarget & {
   /** The form Money's address asks for (`invoice`, `expense`), and how it leaves the address. */
   readonly dialog: KinPlaceDialog | null;
   readonly onDialog: (next: KinPlaceDialog | null) => void;
+  /**
+   * In a Space, the setup actions placed beside these only until a balance is read: once one is,
+   * set-up offers them here instead. Money's own page offers all of set-up without them.
+   */
+  readonly spaceBank?: { readonly alerts: boolean; readonly statement: boolean } | undefined;
 };
 
 /**
@@ -518,7 +606,7 @@ export type KinMoneyActionsProps = KinWorkTarget & {
  * Money refuses or when Money is turned off gets none and issues no Money reads.
  */
 export function KinMoneyActions(props: KinMoneyActionsProps) {
-  const access = useKinMoneyAccess(props);
+  const access = useKinMoneyAccess(props, { waitForMe: props.inline === true });
   if (access._tag !== "allowed") return null;
   return (
     <MoneyActions
@@ -528,6 +616,52 @@ export function KinMoneyActions(props: KinMoneyActionsProps) {
       {...(access.countryNeeded === undefined ? {} : { countryNeeded: access.countryNeeded })}
     />
   );
+}
+
+/**
+ * What Money's Add and set-up offer this reader, one answer for Money's header and a Space's
+ * commands: nothing that records money while the country waits. A null `billsFor` asks no one who
+ * reads bills, so a caller that offers no Scan bills sends no read for it.
+ */
+export function useKinMoneyAdds(
+  target: KinWorkTarget,
+  access: {
+    readonly ownerLevel: boolean;
+    readonly shell: KinShell | null | undefined;
+    readonly countryNeeded?: boolean;
+  },
+  billsFor: KinWorkTarget | null = target,
+) {
+  const { environmentId, orgId } = target;
+  const { ownerLevel } = access;
+  const envNeeded = useKinCountryNeeded(target);
+  const records = !(access.countryNeeded ?? envNeeded);
+  const receipt = useAtomValue(kinClient.makeReceipt.permissionAtom(environmentId)) && ownerLevel;
+  const invoice =
+    useAtomValue(kinClient.workNewInvoice.permissionAtom(environmentId)) &&
+    kinSectionOn(access.shell, "invoices") &&
+    ownerLevel;
+  const expense =
+    useAtomValue(kinClient.workNewExpense.permissionAtom(environmentId)) && ownerLevel;
+  const rates = useAtomValue(kinClient.companyRead.permissionAtom(environmentId)) && ownerLevel;
+  const reader = useKinBillReader(billsFor);
+  const openBills = useKinOpenBillsChat();
+  // Bills are added in the chat with the agent that reads them.
+  const bills =
+    useAtomValue(kinClient.billsAdd.permissionAtom(environmentId)) && ownerLevel && reader != null;
+  return {
+    records,
+    receipt: records && receipt,
+    invoice: records && invoice,
+    expense: records && expense,
+    bills: records && bills,
+    rates: records && rates,
+    addBills: async () => {
+      if (reader == null) return;
+      const problem = await openBills(environmentId, orgId, reader.agentId);
+      if (problem !== null) toastManager.add({ type: "error", title: problem });
+    },
+  };
 }
 
 function MoneyActions(
@@ -542,47 +676,35 @@ function MoneyActions(
   const { state } = useKinMoneySummary(props, { enabled: true, use: "screen" });
   const agent = useKinAskAgent(props);
   const statementAgent = useKinAskAgent(props, "money");
-  const { ownerLevel, shell } = props;
+  const { ownerLevel } = props;
   // Bank figures and statements are the owner level's; a teammate never asks for them.
-  const cash = useKinCash(props, ownerLevel).state;
-  const envNeeded = useKinCountryNeeded(props);
-  const waiting = props.countryNeeded ?? envNeeded;
-  const canReceipt =
-    useAtomValue(kinClient.makeReceipt.permissionAtom(props.environmentId)) && ownerLevel;
-  const invoicesOn = kinSectionOn(shell, "invoices");
-  const canInvoice =
-    useAtomValue(kinClient.workNewInvoice.permissionAtom(props.environmentId)) &&
-    invoicesOn &&
-    ownerLevel;
-  const canExpense =
-    useAtomValue(kinClient.workNewExpense.permissionAtom(props.environmentId)) && ownerLevel;
-  const canRates =
-    useAtomValue(kinClient.companyRead.permissionAtom(props.environmentId)) && ownerLevel;
-  const canAlerts =
-    useAtomValue(kinClient.bankSendersList.permissionAtom(props.environmentId)) && ownerLevel;
-  const reader = useKinBillReader(props);
-  const openBills = useKinOpenBillsChat();
-  // Bills are added in the chat with the agent that reads them.
-  const canBills =
-    useAtomValue(kinClient.billsAdd.permissionAtom(props.environmentId)) &&
-    ownerLevel &&
-    reader != null;
+  const bankSetup = ownerLevel && !props.inline;
+  const placed = ownerLevel && props.inline === true ? (props.spaceBank ?? null) : null;
+  const cash = useKinCash(
+    props,
+    bankSetup || placed?.alerts === true || placed?.statement === true,
+  ).state;
+  const now = useNowMinuteMs();
+  // The placed actions left their slots once a balance was read; before that they are there.
+  const bankRead =
+    cash._tag === "ready" && kinBankHero(cash.value, new Date(now)).state !== "notRead";
+  const adds = useKinMoneyAdds(props, props);
+  const waiting = !adds.records;
+  const canList = useAtomValue(kinClient.bankSendersList.permissionAtom(props.environmentId));
+  // The same gate as the placed slot's own button, so moving it here grants nothing new.
+  const canAdd = useAtomValue(kinClient.bankSendersAdd.permissionAtom(props.environmentId));
+  const canAlerts = bankSetup ? canList : placed?.alerts === true && bankRead && canAdd;
   const [adding, setAdding] = useState<"receipt" | "invoice" | "expense" | null>(null);
   const [ratesOpen, setRatesOpen] = useState(false);
   // A saved form opens its record, which takes the form out of the address by itself.
   const saved = useRef(false);
   if (!waiting && state._tag !== "ready") return null;
-  const addBills = async () => {
-    if (reader == null) return;
-    const problem = await openBills(props.environmentId, props.orgId, reader.agentId);
-    if (problem !== null) toastManager.add({ type: "error", title: problem });
-  };
   const records = !waiting;
   // The palette's New invoice and New expense open the form by Money's address, so Back closes it.
   const asked =
-    records && props.dialog === "invoice" && canInvoice
+    props.dialog === "invoice" && adds.invoice
       ? "invoice"
-      : records && props.dialog === "expense" && canExpense
+      : props.dialog === "expense" && adds.expense
         ? "expense"
         : null;
   const form = adding ?? asked;
@@ -595,16 +717,16 @@ function MoneyActions(
     if (asked !== null && !saved.current) props.onDialog(null);
     saved.current = false;
   };
-  const anything = records && (canReceipt || canInvoice || canExpense || canBills);
+  const anything = adds.receipt || adds.invoice || adds.expense || adds.bills;
   const statement =
     records &&
-    ownerLevel &&
+    (bankSetup || (placed?.statement === true && bankRead)) &&
     statementAgent !== null &&
     cash._tag !== "refused" &&
     cash._tag !== "gone"
       ? statementAgent
       : null;
-  const setup = records && (canAlerts || statement !== null || canRates);
+  const setup = records && (canAlerts || statement !== null || adds.rates);
   return (
     <>
       {!setup ? null : (
@@ -631,7 +753,7 @@ function MoneyActions(
                 {KIN_BANK.upload}
               </MenuItem>
             )}
-            {canRates ? (
+            {adds.rates ? (
               <MenuItem onClick={() => setRatesOpen(true)}>{KIN_CURRENCY.rates}</MenuItem>
             ) : null}
           </MenuPopup>
@@ -650,18 +772,20 @@ function MoneyActions(
             {KIN_MONEY.add}
           </MenuTrigger>
           <MenuPopup align="end">
-            {canInvoice ? (
+            {adds.invoice ? (
               <MenuItem onClick={() => setAdding("invoice")}>
                 {KIN_MONEY_FORMS.invoice.add}
               </MenuItem>
             ) : null}
-            {canExpense ? (
+            {adds.expense ? (
               <MenuItem onClick={() => setAdding("expense")}>
                 {KIN_MONEY_FORMS.expense.add}
               </MenuItem>
             ) : null}
-            {canBills ? <MenuItem onClick={() => void addBills()}>{KIN_BILLS.add}</MenuItem> : null}
-            {canReceipt ? (
+            {adds.bills ? (
+              <MenuItem onClick={() => void adds.addBills()}>{KIN_BILLS.add}</MenuItem>
+            ) : null}
+            {adds.receipt ? (
               <MenuItem onClick={() => setAdding("receipt")}>{KIN_RECEIPTS.newReceipt}</MenuItem>
             ) : null}
           </MenuPopup>

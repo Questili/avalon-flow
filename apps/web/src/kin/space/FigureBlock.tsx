@@ -3,6 +3,7 @@ import {
   kinSpaceBlockTitle,
   kinSpaceListView,
 } from "@t3tools/client-runtime/kin/kinSpace";
+import { kinSpaceFigureCanFocus } from "@t3tools/client-runtime/kin/kinSpaceBlocks";
 import {
   kinSpaceAggregate,
   kinSpaceCurrencyOf,
@@ -13,6 +14,7 @@ import {
   type KinSpaceRow,
 } from "@t3tools/contracts";
 
+import { useSpaceFocus } from "@t3tools/client-runtime/kin/react/kinSpaceFocus";
 import { cn } from "../../lib/utils";
 import { ShapeMenu } from "./BlockHeader";
 import { groupName, reads, summaryOf, type Kit } from "./kit";
@@ -29,19 +31,43 @@ export function FigureBlock(props: {
   readonly block: KinSpaceFigure;
   readonly kit: Kit;
   readonly framed?: boolean;
+  readonly compact?: boolean;
 }) {
   const { block, kit } = props;
   const unread = useUnreadWords(kit, block.source.list);
   const framed = props.framed !== false;
   const title = kinSpaceBlockTitle(block);
+  const controls = useSpaceFocus();
+  if (kit.listTools && controls?.focus) return null;
+  const canFocus = controls !== null && kinSpaceFigureCanFocus(kit.view.body, block, kit.param);
+  const selected = canFocus && controls.active(block.source);
+  const late = block.source.where?.some((w) => w.op === "before" && w.value === "today");
   const Frame = framed ? SpaceSurface : "div";
   const head = (
     <div className="flex min-h-7 items-center gap-2">
-      <h2 className="min-w-0 flex-1 truncate text-sm font-medium text-muted-foreground">{title}</h2>
-      <ShapeMenu block={block} kit={kit} reveal="figure" className="-me-1.5 shrink-0" />
+      <h2
+        className={cn(
+          "min-w-0 flex-1 text-xs font-medium wrap-anywhere",
+          selected ? "text-primary" : "text-muted-foreground",
+        )}
+      >
+        {title}
+      </h2>
+      <ShapeMenu
+        block={block}
+        kit={kit}
+        reveal="figure"
+        className={cn("relative z-10 -me-1.5 shrink-0", props.compact && "max-sm:hidden")}
+      />
     </div>
   );
-  const frame = cn("group/figure flex min-w-0 flex-col px-4 py-3.5 sm:px-5", framed && "h-full");
+  const frame = cn(
+    "group/figure relative flex min-w-0 flex-col px-4 py-2",
+    framed && "h-full",
+    props.compact &&
+      "max-sm:min-h-11 max-sm:flex-col-reverse max-sm:justify-end max-sm:p-0 max-sm:[&>div]:min-h-0",
+    selected && "bg-primary/5",
+  );
   if (!reads(kit, block.source.list))
     return (
       <Frame className={frame} data-kin-block={block.id} data-kin-unread>
@@ -91,7 +117,16 @@ export function FigureBlock(props: {
   return (
     <Frame className={frame} data-kin-block={block.id} data-kin-layout="figure">
       {head}
-      <div className="flex min-h-8 flex-col justify-center sm:min-h-9">
+      {canFocus ? (
+        <button
+          type="button"
+          aria-label={title}
+          aria-pressed={!!selected}
+          className="absolute inset-0 cursor-pointer rounded-sm hover:bg-foreground/5 focus-visible:ring-2 focus-visible:ring-ring focus-visible:ring-inset"
+          onClick={() => controls.select(block.source)}
+        />
+      ) : null}
+      <div className="flex min-h-7 flex-col justify-center">
         {/* A money sum with nothing to add and no currency to name: a rule, never a bare 0. */}
         {summed?.kind === "money" && big.every((one) => one.currency === null) ? (
           <NoValue label={kit.m(KIN_SPACE_COPY.none)} large />
@@ -102,7 +137,15 @@ export function FigureBlock(props: {
               key={`${one.currency}`}
               text={kit.amount(one.amount, one.currency)}
               large
-              className="text-xl leading-tight font-semibold tracking-tight text-foreground sm:text-2xl lg:text-3xl"
+              className={cn(
+                "text-xl leading-tight font-semibold tracking-tight tabular-nums sm:text-2xl",
+                props.compact && "max-sm:text-base",
+                late && one.amount > 0
+                  ? "text-destructive"
+                  : selected
+                    ? "text-primary"
+                    : "text-foreground",
+              )}
             />
           ),
         )}

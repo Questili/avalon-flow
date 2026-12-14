@@ -1,0 +1,232 @@
+import { validateInputs } from "./source.ts";
+import { encode } from "./store.ts";
+import { KinSpaceId, type KinSpaceShapeInput } from "@t3tools/contracts";
+import * as Clock from "effect/Clock";
+import * as Effect from "effect/Effect";
+import * as Schema from "effect/Schema";
+import * as SqlClient from "effect/sql/SqlClient";
+import { KinRefreshObserver } from "../../chat/KinRefreshHub.ts";
+import { shortHash } from "../../shortHash.ts";
+import {
+  authorize,
+  checked,
+  decode,
+  invalid,
+  refused,
+  saved,
+  schedule,
+  type Actor,
+  type Person,
+} from "./store.ts";
+import { workflowSummary } from "./scope.ts";
+import { dependencies } from "./describe.ts";
+import { simulate } from "./preview.ts";
+
+const stale = invalid("The workflow changed. Read it again before continuing.");
+const edit = Schema.Struct({
+  id: Schema.optional(KinSpaceId),
+  rev: Schema.optional(Schema.Number.check(Schema.isInt(), Schema.isGreaterThan(0))),
+  draft: Schema.optional(Schema.Unknown),
+  preview: Schema.optional(Schema.Unknown),
+  example: Schema.optional(
+    Schema.Record(
+      Schema.String,
+      Schema.Union([Schema.String, Schema.Boolean, Schema.Number, Schema.Null]),
+    ),
+  ),
+  restore: Schema.optional(Schema.Number.check(Schema.isInt(), Schema.isGreaterThan(0))),
+  pause: Schema.optional(Schema.Literal(true)),
+});
+const edited = Schema.decodeUnknownSync(edit, { onExcessProperty: "error" });
+// A preview still passes Operations authorization, but is not an executed draft.
+export function onlyPreview(data: unknown) {
+  return (
+    !!data &&
+    typeof data === "object" &&
+    Object.hasOwn(data, "preview") &&
+    Object.keys(data).every(
+      (key) => key === "preview" || key === "example" || key === "id" || key === "rev",
+    )
+  );
+}
+const notify = (person: Person) =>
+  Effect.flatMap(KinRefreshObserver, (hub) => hub.touch(person.orgId, "shell"));
+const pause = Effect.fn("SpaceProcesses.pause")(function* (
+  person: Person,
+  id: string,
+  now: number,
+) {
+  const sql = yield* SqlClient.SqlClient;
+  yield* sql`UPDATE kin_space_processes SET status='paused',rev=rev+1,next_at=NULL,changed_at=${now} WHERE org_id=${person.orgId} AND process_id=${id}`;
+  yield* notify(person);
+});
+export const propose = Effect.fn("SpaceProcesses.propose")(function* (
+  actor: Actor,
+  wake: string,
+  data: unknown,
+) {
+  yield* authorize(actor);
+  const input = yield* Effect.try({
+    try: () => edited(data),
+    catch: () => invalid("Choose one workflow change and include its current revision."),
+  });
+  const { orgId, personId, agentId, space } = actor;
+  const now = yield* Clock.currentTimeMillis;
+  const sql = yield* SqlClient.SqlClient;
+  if (
+    [input.draft, input.preview, input.restore, input.pause].filter((v) => v !== undefined)
+      .length !== 1 ||
+    (input.example !== undefined && input.preview === undefined)
+  )
+    return yield* invalid("Choose one workflow change.");
+  if (input.preview !== undefined) {
+    const def = yield* checked(input.preview);
+    yield* validateInputs(orgId, def);
+    return {
+      rev: 0,
+      receipt: "Preview only. Nothing saved or sent.",
+      workflow: {
+        summary: yield* workflowSummary(actor, def, "check"),
+        dependencies: dependencies(def),
+        example: yield* simulate(def, input.example ?? {}, now),
+      },
+    };
+  }
+  const existing = input.id ? (yield* saved(actor, input.id))[0] : undefined;
+  if (input.id && (!existing || existing.agent_id !== agentId)) return yield* refused;
+  if (existing?.rev !== input.rev) return yield* stale;
+  if (input.pause) {
+    if (!existing || existing.status !== "active") return yield* stale;
+    yield* pause(actor, existing.process_id, now);
+    return {
+      rev: existing.rev + 1,
+      receipt: "Paused. Pending work will wait until you resume.",
+      workflow: { id: existing.process_id },
+    };
+  }
+  if (existing?.status === "active")
+    return yield* invalid("Pause this workflow before changing it.");
+  const removed = existing?.status === "removed";
+  if (removed && input.restore === undefined)
+    return yield* invalid("This workflow was removed. Restore a version of it before changing it.");
+  let original = input.draft;
+  if (input.restore !== undefined) {
+    if (!existing) return yield* refused;
+    const [old] = yield* sql<{
+      body: string;
+    }>`SELECT body FROM kin_process_versions WHERE org_id=${orgId} AND process_id=${existing.process_id} AND version=${input.restore}`;
+    if (!old) return yield* invalid("That version isn’t available.");
+    original = yield* decode(old.body);
+  }
+  const def = yield* checked(original);
+  yield* validateInputs(orgId, def);
+  const summary = yield* workflowSummary(actor, def, "check");
+  const id =
+    existing?.process_id ??
+    "flow-" + shortHash([orgId, personId, space, wake, def.name].join("\0"), 24);
+  const rev = (existing?.rev ?? 0) + 1;
+  const version = (existing?.version ?? 0) + 1;
+  const source = "list" in def.start ? def.start.list.replace(/^list:/, "") : null;
+  if ((!existing || removed) && (yield* saved(actor)).length >= 8)
+    return yield* invalid("This Space already has eight workflows.");
+  if (!existing) {
+    const inserted = yield* sql`INSERT INTO kin_space_processes
+      (org_id,process_id,space_id,person_id,agent_id,rev,version,status,source,event,changed_at)
+      VALUES(${orgId},${id},${space},${personId},${agentId},1,1,'draft',${source},${def.start.when},${now})
+      ON CONFLICT DO NOTHING RETURNING process_id`;
+    if (!inserted.length) return yield* stale;
+  } else {
+    const [running] =
+      yield* sql`SELECT 1 FROM kin_process_runs WHERE org_id=${orgId} AND process_id=${id}
+      AND status IN ('queued','waiting','review') LIMIT 1`;
+    if (running)
+      return yield* invalid(
+        "Finish or decline the pending runs first. Pausing does not discard them.",
+      );
+    yield* sql`UPDATE kin_space_processes SET rev=${rev},version=${version},status='draft',source=${source},
+      event=${def.start.when},changed_at=${now} WHERE org_id=${orgId} AND process_id=${id}`;
+  }
+  yield* sql`INSERT INTO kin_process_versions(org_id,process_id,version,body,created_at) VALUES(${orgId},${id},${version},${yield* encode(def)},${now})`;
+  yield* notify(actor);
+  return {
+    rev,
+    receipt: "Draft saved. Review and turn it on in the Space.",
+    workflow: { id, version, summary, dependencies: dependencies(def) },
+  };
+});
+
+const RECEIPT = {
+  activate: "Workflow is on.",
+  pause: "Workflow paused.",
+  run: "Run requested.",
+  approve: "Review approved.",
+  decline: "Review declined.",
+  retry: "Trying that step again.",
+  stop: "Pending runs stopped.",
+  remove: "Workflow removed. Your Chief can bring it back.",
+} as const;
+
+export const control = Effect.fn("SpaceProcesses.control")(function* (
+  person: Person,
+  input: NonNullable<KinSpaceShapeInput["processAction"]>,
+) {
+  const { orgId } = person;
+  const { id, action, rev } = input;
+  const sql = yield* SqlClient.SqlClient;
+  const [row] = yield* saved(person, id);
+  if (!row) return yield* refused;
+  yield* authorize({ ...person, agentId: row.agent_id });
+  if (row.rev !== rev || row.status === "removed") return yield* stale;
+  const now = yield* Clock.currentTimeMillis;
+  const def = yield* decode(row.body);
+  if (action === "activate") {
+    if (row.status === "active") return yield* stale;
+    yield* validateInputs(orgId, def);
+    yield* workflowSummary(person, def, "check");
+    yield* sql`UPDATE kin_space_processes SET status='active',rev=rev+1,next_at=${schedule(def, now)},changed_at=${now}
+      WHERE org_id=${orgId} AND process_id=${id}`;
+    yield* notify(person);
+    return RECEIPT.activate;
+  }
+  if (action === "stop" || action === "remove") {
+    if (row.status === "active" || (action === "stop" && row.status !== "paused"))
+      return yield* stale;
+    // Stopped runs stay as history; nothing pending survives to run after a restore.
+    const stopped =
+      yield* sql`UPDATE kin_process_runs SET status='stopped',question=NULL,checkpoint=NULL,due_at=NULL,
+      updated_at=${now},outcome=${action === "stop" ? "Stopped by you" : "Workflow removed"}
+      WHERE org_id=${orgId} AND process_id=${id} AND status IN ('queued','waiting','review') RETURNING run_id`;
+    if (action === "stop" && !stopped.length) return yield* stale;
+    yield* sql`UPDATE kin_space_processes SET status=${action === "remove" ? "removed" : row.status},
+      rev=rev+1,next_at=NULL,changed_at=${now} WHERE org_id=${orgId} AND process_id=${id}`;
+    yield* notify(person);
+    return RECEIPT[action];
+  }
+  if (row.status !== "active") return yield* stale;
+  if (action === "pause") {
+    yield* pause(person, id, now);
+    return RECEIPT.pause;
+  }
+  if (action === "run") {
+    if (def.start.when !== "button") return yield* refused;
+    const run = "manual:" + shortHash(input.requestId, 32);
+    yield* sql`INSERT INTO kin_process_runs(org_id,process_id,version,run_id,status,due_at,created_at,updated_at)
+      VALUES(${orgId},${id},${row.version},${run},'queued',${now},${now},${now}) ON CONFLICT DO NOTHING`;
+  } else {
+    if (!input.run) return yield* refused;
+    // The token names one run at one step: a retry repeats exactly the step that failed.
+    const where = sql`org_id=${orgId} AND process_id=${id} AND version=${row.version}
+      AND run_id||':'||step=${input.run}`;
+    const changed =
+      action === "retry"
+        ? yield* sql`UPDATE kin_process_runs SET status='queued',due_at=${now},updated_at=${now},
+          outcome='Trying again' WHERE ${where} AND status='failed' RETURNING run_id`
+        : yield* sql`UPDATE kin_process_runs SET status=${action === "approve" ? "queued" : "stopped"},
+          checkpoint=CASE WHEN ${action}='approve' THEN checkpoint ELSE NULL END, question=NULL,due_at=${action === "approve" ? now : null},updated_at=${now},
+          outcome=${action === "approve" ? "Review approved" : "Review declined"}
+          WHERE ${where} AND status='review' RETURNING run_id`;
+    if (!changed.length) return yield* stale;
+  }
+  yield* notify(person);
+  return RECEIPT[action];
+});
