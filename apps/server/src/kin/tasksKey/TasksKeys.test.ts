@@ -1810,6 +1810,10 @@ const RAW_ROUTES: Record<string, string> = Object.fromEntries(
         ["POST /kin/invites/accept", "POST /api/kin/invites/accept"],
         "an invite's one-time secret; the browser one also checks the origin",
       ],
+      [
+        ["POST /api/kin/recovery/redeem"],
+        "a recovery code, by hash only, under a host-wide failure lock; answers a one-time credential",
+      ],
       [["GET /api/kin/export/*"], "a signed link, its session still live and still the owner's"],
       [
         ["GET /api/kin/files/*"],

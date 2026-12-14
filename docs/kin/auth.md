@@ -21,6 +21,14 @@ With Avalon Flow on, `SessionHooks` ([sessionHooks.ts](../../apps/server/src/kin
 - **A teammate's session slides.** A session holding only `kin:chat` keeps its deadline on its session row and lasts 30 days from its last use: activity on a live socket extends it, at most once a day (`makeMemberSessionTouch`).
 - **Signing out ends only what that session made.** Its open device-link invites, its bindings and the coding-agent keys it made end with it (`revokeLinkedDevices`, [linkedDevices.ts](../../apps/server/src/kin/auth/linkedDevices.ts)); devices linked from it stay signed in.
 
+## Recovery codes
+
+An owner-level person can keep one recovery code ([recoveryCodes.ts](../../apps/server/src/kin/auth/recoveryCodes.ts)), stored as a SHA-256 hash. `POST /api/kin/recovery/redeem` takes it with no session and mints no session itself: in one transaction it marks the code used and returns the one-time credential the person's usual sign-in spends, a pairing link with the standard grant for the owner (`createPairingLink`, as `t3 auth pairing create`) or a join link for a co-owner (`KinPeople.accept`). So the session that follows is an ordinary pairing, listed and revoked as any other.
+
+- **Who.** Only an owner-level person makes one for themself, and the owner only from a session holding `access:write`, since the code is a credential for the standard grant. Lowering or removing a person deletes theirs (triggers on `kin_people`), and a redeem checks the level again.
+- **Refusals.** Wrong, used and unknown codes, and those of a lowered or removed person, get the same empty 400 from a read-only lookup by hash: a failure writes nothing and tells no one. There is no lock, since one would let anyone lock the owner out and 140 bits need none; behind the public address nginx slows too many tries from one address (`$kin_sensitive`, 429). The route takes only a small JSON body, and from a browser only this server's own origin.
+- **Told.** A success tells every owner-level person still in the company in their own chat with the Team agent, as a newly linked device is; with no Team agent, the lead's owner chat, which only the owner reads.
+
 ## A device paired before key-bound pairing
 
 A device paired before the host offered key-bound pairing holds a bearer session with a fixed 30 days, which doesn't renew. When it ends, the device pairs once more; that pairing is key-bound and renews while the device is in use. Nothing moves an old pairing over automatically.

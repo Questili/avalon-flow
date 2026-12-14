@@ -1473,6 +1473,8 @@ const HOLDS_SOMEONE: Record<string, string> = {
   kin_record_payments: "created_by_id",
   kin_records:
     "asked_by_person_id assigned_by_agent_id assigned_by_person_id created_by_id handed_back_id marked_by_person_id notes_by owner_id title_by waiting_on_id",
+  // Deleted by a trigger when the person is removed or lowered.
+  kin_recovery_codes: "person_id",
   kin_retirement_holds: "agent_id",
   // Scheduled keeps its history and pauser attribution; a removed setter can never run the item.
   kin_scheduled_admissions: "person_id",

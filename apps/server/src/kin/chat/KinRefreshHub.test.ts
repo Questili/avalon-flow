@@ -744,7 +744,7 @@ describe("KinRefreshHub", () => {
       ],
       // A sign-out's cascade (auth/linkedDevices.ts) runs in the session store, below Kin's hub,
       // and returns the companies it changed: the session store tells the hub after commit.
-      kin_people_invites: ["people/KinPeople.ts", "auth/linkedDevices.ts"],
+      kin_people_invites: ["people/KinPeople.ts", "auth/linkedDevices.ts", "auth/recoveryCodes.ts"],
       kin_session_bindings: ["people/KinPeople.ts", "auth/linkedDevices.ts"],
       // The runner's thread and the hidden level are never part of a lead's list; the host's
       // clear of every chat forgets that thread with the server stopped.
