@@ -1,10 +1,12 @@
 import { KIN_OFFLINE_PAGE, kinFailure } from "@t3tools/client-runtime/kin/kinAnswers";
+import { KIN_FILE_SEND, kinFileSendable } from "@t3tools/client-runtime/kin/kinFileSend";
 import { KIN_FILES, kinFileVersions } from "@t3tools/client-runtime/kin/kinFiles";
 import { type KinFileId, type KinFilesGetResult } from "@t3tools/contracts";
+import { useAtomValue } from "@effect/atom-react";
 import * as Option from "effect/Option";
 import { AsyncResult } from "effect/reactivity";
 import { T, useGT, useMessages } from "gt-react";
-import { ArrowLeftIcon, DownloadIcon, HistoryIcon } from "lucide-react";
+import { ArrowLeftIcon, DownloadIcon, HistoryIcon, SendIcon } from "lucide-react";
 import { useEffect, useState, type ReactNode } from "react";
 
 import { Alert, AlertDescription } from "../components/ui/alert";
@@ -12,7 +14,9 @@ import { Button } from "../components/ui/button";
 import { Spinner } from "../components/ui/spinner";
 import { toastManager } from "../components/ui/toast";
 import { appAtomRegistry } from "../rpc/atomRegistry";
+import { kinClient } from "./kinClient";
 import { kinFileDownloadUrl } from "./kinFileDownload";
+import { KinFileSendDialog } from "./KinFileSendDialog";
 import { LazyAttachmentFilePreview } from "./KinLazyFilePreview";
 import { kinSafePreview } from "./kinSafePreview";
 import { KinLoadFailed, KinWorkNotice } from "./KinWorkParts";
@@ -103,6 +107,8 @@ export function KinFileViewer(
   const held = Option.getOrNull(AsyncResult.value(result));
   const [versions, setVersions] = useState(false);
   const [attempt, setAttempt] = useState(0);
+  const [sending, setSending] = useState(false);
+  const canPost = useAtomValue(kinClient.send.permissionAtom(props.environmentId));
   // The previewer's own actions sit in this header, not under a second "Attachment" row.
   const [actions, setActions] = useState<HTMLElement | null>(null);
   const open = held?.open ?? null;
@@ -224,6 +230,17 @@ export function KinFileViewer(
           ref={setActions}
           className="flex items-center gap-1 empty:hidden [&_button:has(>svg.lucide-download)]:hidden"
         />
+        {open === null || !canPost || !kinFileSendable(item) ? null : (
+          <Button
+            size="sm"
+            variant="outline"
+            aria-label={m(KIN_FILE_SEND.action)}
+            onClick={() => setSending(true)}
+          >
+            <SendIcon />
+            <span className="hidden sm:inline">{m(KIN_FILE_SEND.action)}</span>
+          </Button>
+        )}
         {/* One Download: the middle one for a file this page can't show, else this one. */}
         {open === null ||
         (!versions && (bytes._tag === "large" || bytes._tag === "unshown")) ? null : (
@@ -238,6 +255,12 @@ export function KinFileViewer(
           </Button>
         )}
       </div>
+      <KinFileSendDialog
+        environmentId={props.environmentId}
+        orgId={props.orgId}
+        item={sending ? item : null}
+        onClose={() => setSending(false)}
+      />
       {item.untrusted === true ? (
         <p className="border-b border-border/60 px-4 py-1.5 text-xs text-muted-foreground">
           {m(KIN_FILES.fromOutsideNote)}

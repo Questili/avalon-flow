@@ -25517,5 +25517,24 @@
     "O dinheiro registrado em ",
     ["projects"],
     " aparece aqui. Ainda não há nenhum."
+  ],
+  "1551d30392707c7d": "Enviar para um chat",
+  "9ef570d6b4f339e5": "Enviar para um chat",
+  "64038e3c2ed16aa9": "Ele fica na caixa de mensagem do chat. Nada é enviado até você tocar em Enviar.",
+  "edbcc263f35d904f": "Enviar uma cópia",
+  "93b9f19e5e88cc30": "Voltar",
+  "7fdf6e8823fd9cb5": "Nenhum chat para onde você possa enviar.",
+  "ec282657072eb710": "Carregando chats…",
+  "f4c20184f4cb2163": "Este arquivo não pode ser enviado para um chat.",
+  "4618fa75cdf93ed2": [
+    ["name"],
+    " é maior que ",
+    ["max"],
+    ", o máximo que um chat aceita, então não foi adicionado."
+  ],
+  "25a250c20671c614": [
+    "Só os proprietários podem abrir este arquivo. Enviá-lo dá uma cópia às pessoas em ",
+    ["chat"],
+    "."
   ]
 }

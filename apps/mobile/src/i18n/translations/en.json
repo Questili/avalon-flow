@@ -16058,5 +16058,24 @@
     ["projects"],
     " shows here. There is none yet."
   ],
-  "fbe236c89d9bafd3": ["Money filed under ", ["projects"], " shows here. There is none yet."]
+  "fbe236c89d9bafd3": ["Money filed under ", ["projects"], " shows here. There is none yet."],
+  "1551d30392707c7d": "Send to chat",
+  "9ef570d6b4f339e5": "Send to a chat",
+  "64038e3c2ed16aa9": "It waits in the chat's message box. Nothing is sent until you press Send.",
+  "edbcc263f35d904f": "Send a copy",
+  "93b9f19e5e88cc30": "Back",
+  "7fdf6e8823fd9cb5": "No chats you can send to.",
+  "ec282657072eb710": "Loading chats…",
+  "f4c20184f4cb2163": "This file can't be sent to a chat.",
+  "4618fa75cdf93ed2": [
+    ["name"],
+    " is larger than ",
+    ["max"],
+    ", the most a chat takes, so it wasn't added."
+  ],
+  "25a250c20671c614": [
+    "Only owners can open this file. Sending it gives the people in ",
+    ["chat"],
+    " a copy."
+  ]
 }

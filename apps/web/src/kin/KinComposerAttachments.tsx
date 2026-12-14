@@ -59,10 +59,11 @@ import {
 } from "../lib/imageCompression";
 import { kinPhotoReencode } from "./kinPhotoReencode";
 import { KIN_PHOTO_FIT, kinPhotosFit } from "@t3tools/client-runtime/kin/kinPhotoFit";
+import { appAtomRegistry } from "../rpc/atomRegistry";
 import { randomUUID } from "../lib/utils";
 import { useServerConfigs } from "../state/entities";
 import { kinClient } from "./kinClient";
-import { kinAttachmentTarget } from "./kinDraft";
+import { kinAttachmentTarget, kinIncomingFilesAtom } from "./kinDraft";
 
 /** Where a Kin chat's image previews open; mount `ExpandedImageDialogHost` with the same key. */
 export const kinPreviewKey = (draftKey: string) => `kin:${draftKey}`;
@@ -302,6 +303,15 @@ export function useKinComposerAttachments(input: {
     return (await intake.stageComposerAttachments(files)).staged > 0;
   };
 
+  const incoming = useAtomValue(kinIncomingFilesAtom(draftKey));
+  const canAttach = canPost && config !== null;
+  // oxlint-disable-next-line t3code/no-unreasoned-state-sync -- takes a file handed over from Files (Send to chat) through the picker's own path once this box can attach, then lets go of it
+  useEffect(() => {
+    if (incoming.length === 0 || !canAttach) return;
+    appAtomRegistry.set(kinIncomingFilesAtom(draftKey), []);
+    void add(incoming);
+  }, [incoming, canAttach, draftKey, add]);
+
   /** T3's drawing tool saved: the flattened picture takes the draft picture's place and id. */
   const saveImageEdit = async (imageId: string, file: File): Promise<EditedImage | null> => {
     const previous = store()
@@ -409,7 +419,7 @@ export function useKinComposerAttachments(input: {
     refusal: error,
     /** Why the draft cannot go as it stands. */
     blockReason: blockReason ?? (preparing.length > 0 ? KIN_PREPARING_IMAGES : null),
-    canAttach: canPost && config !== null,
+    canAttach,
     maxFileBytes,
     stagingLimit,
     add,

@@ -16378,5 +16378,24 @@
     "L'argent classé sous ",
     ["projects"],
     " s'affiche ici. Il n'y en a pas encore."
+  ],
+  "1551d30392707c7d": "Envoyer dans un chat",
+  "9ef570d6b4f339e5": "Envoyer dans un chat",
+  "64038e3c2ed16aa9": "Il attend dans la zone de message du chat. Rien n'est envoyé avant que vous appuyiez sur Envoyer.",
+  "edbcc263f35d904f": "Envoyer une copie",
+  "93b9f19e5e88cc30": "Retour",
+  "7fdf6e8823fd9cb5": "Aucun chat où vous pouvez envoyer.",
+  "ec282657072eb710": "Chargement des chats…",
+  "f4c20184f4cb2163": "Ce fichier ne peut pas être envoyé dans un chat.",
+  "4618fa75cdf93ed2": [
+    ["name"],
+    " dépasse ",
+    ["max"],
+    ", le maximum qu'accepte un chat ; il n'a donc pas été ajouté."
+  ],
+  "25a250c20671c614": [
+    "Seuls les propriétaires peuvent ouvrir ce fichier. L'envoyer donne une copie aux personnes de ",
+    ["chat"],
+    "."
   ]
 }

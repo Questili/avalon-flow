@@ -25581,5 +25581,24 @@
     "Geld, das unter ",
     ["projects"],
     " abgelegt ist, erscheint hier. Bisher gibt es keins."
+  ],
+  "1551d30392707c7d": "An Chat senden",
+  "9ef570d6b4f339e5": "An einen Chat senden",
+  "64038e3c2ed16aa9": "Sie wartet im Nachrichtenfeld des Chats. Nichts wird gesendet, bis du auf Senden tippst.",
+  "edbcc263f35d904f": "Kopie senden",
+  "93b9f19e5e88cc30": "Zurück",
+  "7fdf6e8823fd9cb5": "Keine Chats, an die du senden kannst.",
+  "ec282657072eb710": "Chats werden geladen…",
+  "f4c20184f4cb2163": "Diese Datei kann nicht an einen Chat gesendet werden.",
+  "4618fa75cdf93ed2": [
+    ["name"],
+    " ist größer als ",
+    ["max"],
+    ", das Maximum für einen Chat, und wurde daher nicht hinzugefügt."
+  ],
+  "25a250c20671c614": [
+    "Nur Inhaber können diese Datei öffnen. Wenn du sie sendest, erhalten die Personen in ",
+    ["chat"],
+    " eine Kopie."
   ]
 }

@@ -19,7 +19,7 @@ import {
   useKinComposerAttachments,
 } from "./KinComposerAttachments";
 import { appAtomRegistry } from "../rpc/atomRegistry";
-import { kinAttachmentTarget, kinDraftAtom } from "./kinDraft";
+import { kinAttachmentTarget, kinDraftAtom, kinIncomingFilesAtom } from "./kinDraft";
 import { KinMessageAttachments } from "./KinMessageAttachments";
 import { kinLocalPreviews } from "./kinOutbox";
 
@@ -504,4 +504,34 @@ describe("a draft with files, read back after a reload", () => {
       }
     },
   );
+});
+
+describe("a file sent here from Files", () => {
+  it("waits in the box as one attachment with its name and bytes, and nothing is sent", async () => {
+    const draftKey = "files-send-to-chat";
+    setup(draftKey);
+    const target = kinAttachmentTarget(draftKey);
+    const brief = new File(["PK\u0003\u0004brief"], "Harbourline brief.docx", {
+      type: "application/vnd.openxmlformats-officedocument.wordprocessingml.document",
+    });
+    appAtomRegistry.set(kinIncomingFilesAtom(draftKey), [brief]);
+    await using _screen = await render(
+      <AppAtomRegistryProvider>
+        <Composer draftKey={draftKey} attach={() => {}} />
+      </AppAtomRegistryProvider>,
+      { router: false }, // the strip renders no links
+    );
+    await vi.waitFor(() =>
+      expect(useComposerDraftStore.getState().getComposerDraft(target)?.files).toHaveLength(1),
+    );
+    const [staged] = useComposerDraftStore.getState().getComposerDraft(target)?.files ?? [];
+    expect(staged?.name).toBe("Harbourline brief.docx");
+    expect(staged?.sizeBytes).toBe(brief.size);
+    expect(staged?.file).toBe(brief);
+    expect(uploads.started).toEqual([{ id: staged?.id, file: brief }]);
+    // Handed over once: the box doesn't take it again, and its words are untouched.
+    expect(appAtomRegistry.get(kinIncomingFilesAtom(draftKey))).toEqual([]);
+    expect(appAtomRegistry.get(kinDraftAtom(draftKey))).toBe("");
+    setup(draftKey);
+  });
 });

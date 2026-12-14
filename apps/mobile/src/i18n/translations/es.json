@@ -16330,5 +16330,24 @@
     ["projects"],
     " aparece aquí. Todavía no hay."
   ],
-  "fbe236c89d9bafd3": ["El dinero archivado en ", ["projects"], " aparece aquí. Todavía no hay."]
+  "fbe236c89d9bafd3": ["El dinero archivado en ", ["projects"], " aparece aquí. Todavía no hay."],
+  "1551d30392707c7d": "Enviar a un chat",
+  "9ef570d6b4f339e5": "Enviar a un chat",
+  "64038e3c2ed16aa9": "Espera en el cuadro de mensaje del chat. No se envía nada hasta que pulses Enviar.",
+  "edbcc263f35d904f": "Enviar una copia",
+  "93b9f19e5e88cc30": "Atrás",
+  "7fdf6e8823fd9cb5": "No hay chats a los que puedas enviar.",
+  "ec282657072eb710": "Cargando chats…",
+  "f4c20184f4cb2163": "Este archivo no se puede enviar a un chat.",
+  "4618fa75cdf93ed2": [
+    ["name"],
+    " supera ",
+    ["max"],
+    ", el máximo que admite un chat, así que no se añadió."
+  ],
+  "25a250c20671c614": [
+    "Solo los propietarios pueden abrir este archivo. Al enviarlo, las personas de ",
+    ["chat"],
+    " recibirán una copia."
+  ]
 }

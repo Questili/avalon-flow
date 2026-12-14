@@ -33,6 +33,7 @@ import {
 } from "@t3tools/client-runtime/kin/kinDocs";
 import { kinFailure } from "@t3tools/client-runtime/kin/kinAnswers";
 import { KIN_UNDO_MS } from "@t3tools/client-runtime/kin/kinWorkChanges";
+import { KIN_FILE_SEND, kinFileSendable } from "@t3tools/client-runtime/kin/kinFileSend";
 import {
   PROVIDER_SEND_TURN_MAX_ATTACHMENTS,
   type KinFileId,
@@ -115,6 +116,8 @@ import { SharedTooltipTrigger } from "../components/ui/shared-tooltip";
 import { cn } from "../lib/utils";
 import { KinFilesDisplayControls } from "./KinFilesDisplayControls";
 import { KinConfirm } from "./KinConfirm";
+import { kinClient } from "./kinClient";
+import { KinFileSendDialog } from "./KinFileSendDialog";
 import { KinLoadFailed, KinWorkNotice, KinWorkRowSkeletons } from "./KinWorkParts";
 import { KinSettingsFormDialog } from "./settings/KinSettingsControls";
 import { useNowMinuteMs } from "./useKinClock";
@@ -224,6 +227,8 @@ export function KinFilesPage(
   const [renaming, setRenaming] = useState<KinFileItem | null>(null);
   const [picking, setPicking] = useState<Picking | null>(null);
   const [wider, setWider] = useState<Wider | null>(null);
+  const [sending, setSending] = useState<KinFileItem | null>(null);
+  const canPost = useAtomValue(kinClient.send.permissionAtom(environmentId));
   const [emptying, setEmptying] = useState<{
     readonly names: ReadonlyArray<string>;
     readonly revision: string;
@@ -597,6 +602,7 @@ export function KinFilesPage(
       canChange={!recent && canChange}
       canLabel={!recent && canLabel}
       onOwnersOnly={(on) => void ownersOnly(item, on)}
+      onSend={canPost && kinFileSendable(item) ? () => setSending(item) : null}
       selected={props.selected !== null && fileKey(item) === props.selected}
       onAct={(action) => void act(action, item)}
     />
@@ -887,6 +893,12 @@ export function KinFilesPage(
           onClose={() => setPicking(null)}
         />
       )}
+      <KinFileSendDialog
+        environmentId={environmentId}
+        orgId={orgId}
+        item={sending}
+        onClose={() => setSending(null)}
+      />
       <WiderDialog
         wider={wider}
         onChoose={(whenWider) => {
@@ -1097,6 +1109,8 @@ function FileRow(props: {
   /** The owner level: the item's "Owners only" switch. */
   readonly canLabel: boolean;
   readonly onOwnersOnly: (on: boolean) => void;
+  /** Send to chat, for a file this person may post; null where it isn't offered. */
+  readonly onSend: (() => void) | null;
   readonly selected?: boolean;
   readonly onAct: (action: KinFileAction) => void;
 }) {
@@ -1176,7 +1190,7 @@ function FileRow(props: {
         >
           {m(KIN_FILES.restore)}
         </Button>
-      ) : inTrash ? null : actions.length === 0 && sight === null ? (
+      ) : inTrash ? null : actions.length === 0 && sight === null && props.onSend === null ? (
         grid ? null : (
           <span aria-hidden className="w-7 shrink-0 sm:w-6" />
         )
@@ -1195,6 +1209,9 @@ function FileRow(props: {
               <MoreHorizontalIcon />
             </MenuTrigger>
             <MenuPopup align="end">
+              {props.onSend === null ? null : (
+                <MenuItem onClick={props.onSend}>{m(KIN_FILE_SEND.action)}</MenuItem>
+              )}
               {actions.map((one) => (
                 <MenuItem
                   key={one.action}

@@ -17439,5 +17439,24 @@
     "Pieniądze przypisane do ",
     ["projects"],
     " pojawiają się tutaj. Na razie ich nie ma."
+  ],
+  "1551d30392707c7d": "Wyślij na czat",
+  "9ef570d6b4f339e5": "Wyślij na czat",
+  "64038e3c2ed16aa9": "Czeka w polu wiadomości czatu. Nic nie zostanie wysłane, dopóki nie naciśniesz Wyślij.",
+  "edbcc263f35d904f": "Wyślij kopię",
+  "93b9f19e5e88cc30": "Wstecz",
+  "7fdf6e8823fd9cb5": "Brak czatów, na które możesz wysłać.",
+  "ec282657072eb710": "Wczytywanie czatów…",
+  "f4c20184f4cb2163": "Tego pliku nie można wysłać na czat.",
+  "4618fa75cdf93ed2": [
+    ["name"],
+    " jest większy niż ",
+    ["max"],
+    ", maksimum dla czatu, więc nie został dodany."
+  ],
+  "25a250c20671c614": [
+    "Tylko właściciele mogą otworzyć ten plik. Wysłanie go da osobom w ",
+    ["chat"],
+    " kopię."
   ]
 }

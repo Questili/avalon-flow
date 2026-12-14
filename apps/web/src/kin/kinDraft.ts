@@ -104,6 +104,17 @@ export function hasUnsentKinDraft(): boolean {
 }
 export { kinDraftKey } from "@t3tools/client-runtime/kin/kinDraft";
 
+/**
+ * Per chat box: files handed over from elsewhere in Avalon Flow (Files' Send to chat), which the box
+ * takes through its own picker path, with its limits, once it is on screen.
+ */
+export const kinIncomingFilesAtom = Atom.family((draftKey: string) =>
+  Atom.make<ReadonlyArray<File>>([]).pipe(
+    Atom.keepAlive,
+    Atom.withLabel(`kin:incoming:${draftKey}`),
+  ),
+);
+
 /** Empties one chat's box: what it held was copied, or let go with the chat. */
 export function clearKinDraft(draftKey: string) {
   useComposerDraftStore.getState().clearComposerContent(kinAttachmentTarget(draftKey));
