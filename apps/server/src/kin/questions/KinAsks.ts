@@ -164,6 +164,10 @@ type Answer = KinAskSubmit & {
           plan: CardPlan,
           checkedSent: KinSendTry | undefined,
         ) => Effect.Effect<KinChoiceOutcome, ServiceError>;
+        /** In the tap's transaction, for a plain answer that is a decision to remember. */
+        readonly decided?: (option: {
+          readonly label: string;
+        }) => Effect.Effect<void, ServiceError>;
       }
     | {
         readonly via: "words";
@@ -1719,6 +1723,17 @@ const make = Effect.gen(function* () {
         clientActionId: input.via === "tap" ? input.clientActionId : null,
       },
     });
+    // As before asks were stored: an agent's card of buttons alone, not asked from a private turn.
+    if (
+      input.via === "tap" &&
+      input.decided !== undefined &&
+      plan === undefined &&
+      !dismissed &&
+      row.source === "agent" &&
+      blocks.ask.length === 0 &&
+      (yield* storedStamp(row.orgId, privateStampKey(row.askId))) === undefined
+    )
+      yield* input.decided({ label: option.label });
     // The tap's own line in the chat, which its row and previews show: as the settled card says it.
     const said =
       answerTyped({ words: input.words, values }) === ""
