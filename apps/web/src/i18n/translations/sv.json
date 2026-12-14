@@ -25268,5 +25268,10 @@
   "4578ce2d4b0125f2": ["Rad ", ["line"], ": Vad betyder ”", ["source"], "”?"],
   "c9e73baf5e2bf1f0": "Vilket decimaltecken används i filen?",
   "eac2e00be9db834a": "Valet gäller alla affärsbelopp i filen som kan tolkas på två sätt.",
-  "6a468bcefa6d9254": "Välj ett befintligt företag för att fylla i det som saknas utan att ersätta dina uppgifter."
+  "6a468bcefa6d9254": "Välj ett befintligt företag för att fylla i det som saknas utan att ersätta dina uppgifter.",
+  "6825a81f68af802a": "Fler Spaces",
+  "11fa0a3f4adcfd09": "Det gick inte att ändra dina fästa Spaces.",
+  "fed36d992955ccd6": "Lossa",
+  "d00c9b4bc82bf062": "Fäst i stället för",
+  "fffa4e9d7d892806": "Fäst"
 }

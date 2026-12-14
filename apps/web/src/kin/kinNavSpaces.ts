@@ -1,11 +1,14 @@
 import { useAtomValue } from "@effect/atom-react";
 import { kinPrimarySpace } from "@t3tools/client-runtime/kin/kinNavigation";
 import { kinSetUpChief } from "@t3tools/client-runtime/kin/kinSetUp";
-import type { KinSpaceBar, KinSpaceListResult } from "@t3tools/contracts";
+import { squashAtomCommandFailure } from "@t3tools/client-runtime/state/runtime";
+import type { KinSpaceBar, KinSpaceListResult, KinSpaceSetBarInput } from "@t3tools/contracts";
 import { AsyncResult } from "effect/reactivity";
 import { Option } from "effect";
 import { useGT } from "gt-react";
 
+import { appAtomRegistry } from "../rpc/atomRegistry";
+import { useAtomCommand } from "../state/use-atom-command";
 import { kinClient } from "./kinClient";
 import { useKinOpenAgentChat } from "./useKinOpenChat";
 import type { KinWorkTarget } from "./useKinWork";
@@ -22,6 +25,20 @@ export function useKinNavDirectory(target: KinWorkTarget): {
   );
   const held = Option.getOrNull(AsyncResult.value(read));
   return { spaces: held?.spaces ?? [], bar: held?.bar };
+}
+
+/** Saves the person's bar on the host, then reads the directory again: null, or why it didn't. */
+export function useKinSetBar(target: KinWorkTarget) {
+  const { environmentId, orgId } = target;
+  const allowed = useAtomValue(kinClient.spacesSetBar.permissionAtom(environmentId));
+  const run = useAtomCommand(kinClient.spacesSetBar, { reportFailure: false });
+  const save = async (input: Omit<KinSpaceSetBarInput, "orgId">) => {
+    const result = await run({ environmentId, input: { ...input, orgId } });
+    appAtomRegistry.refresh(kinClient.spacesList({ environmentId, input: { orgId } }));
+    if (AsyncResult.isSuccess(result)) return null;
+    return { cause: AsyncResult.isFailure(result) ? squashAtomCommandFailure(result) : null };
+  };
+  return { allowed, save };
 }
 
 /**
@@ -46,27 +63,12 @@ export function useKinNewSpaceAsk(target: KinWorkTarget) {
 }
 
 /**
- * The sidebar's Spaces in the order the person pinned them on their bar (the team's when they
- * haven't chosen), then the rest in their default order. Pins of lists stay with the utilities.
- * `clients` is the row Clients stands as, when another Space does (`kinPlaceSpace`).
+ * The sidebar row a bar tab pins. Pins of lists stay with the utilities. `clients` is the row
+ * Clients stands as, when another Space does (`kinPlaceSpace`).
  */
-export function kinNavSpaceOrder<Row extends { readonly id: string }>(
-  rows: ReadonlyArray<Row>,
-  bar: KinSpaceBar | undefined,
-  clients = "clients",
-): ReadonlyArray<Row> {
-  const pins = (bar?.personal.tabs ?? bar?.team.tabs ?? []).map((tab) => {
-    const id = tab.startsWith("space:") ? tab.slice(6) : tab;
-    // An older bar's Deals is Prospects' page now; a pinned Tasks Space is Tasks.
-    const primary = id === "deals" ? "prospects" : (kinPrimarySpace(id) ?? id);
-    return primary === "clients" ? clients : primary;
-  });
-  const rank = (row: Row) => {
-    const at = pins.indexOf(row.id);
-    return at === -1 ? pins.length : at;
-  };
-  return rows
-    .map((row, index) => ({ row, index }))
-    .toSorted((a, b) => rank(a.row) - rank(b.row) || a.index - b.index)
-    .map(({ row }) => row);
+export function kinNavRowOf(tab: string, clients = "clients"): string {
+  const id = tab.startsWith("space:") ? tab.slice(6) : tab;
+  // An older bar's Deals is Prospects' page now; a pinned Tasks Space is Tasks.
+  const primary = id === "deals" ? "prospects" : (kinPrimarySpace(id) ?? id);
+  return primary === "clients" ? clients : primary;
 }

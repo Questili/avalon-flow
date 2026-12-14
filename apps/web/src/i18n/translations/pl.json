@@ -27104,5 +27104,10 @@
   "4578ce2d4b0125f2": ["Wiersz ", ["line"], ": co oznacza „", ["source"], "”?"],
   "c9e73baf5e2bf1f0": "Jaki separator dziesiętny jest używany w tym pliku?",
   "eac2e00be9db834a": "Ten wybór dotyczy wszystkich niejednoznacznych kwot transakcji w tym pliku.",
-  "6a468bcefa6d9254": "Wybierz istniejącą firmę, aby uzupełnić brakujące dane bez nadpisywania swoich."
+  "6a468bcefa6d9254": "Wybierz istniejącą firmę, aby uzupełnić brakujące dane bez nadpisywania swoich.",
+  "6825a81f68af802a": "Więcej Spaces",
+  "11fa0a3f4adcfd09": "Nie udało się zmienić przypiętych Spaces.",
+  "fed36d992955ccd6": "Odepnij",
+  "d00c9b4bc82bf062": "Przypnij zamiast",
+  "fffa4e9d7d892806": "Przypnij"
 }

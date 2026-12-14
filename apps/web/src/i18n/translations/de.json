@@ -25511,5 +25511,10 @@
   "4578ce2d4b0125f2": ["Zeile ", ["line"], ": Was bedeutet „", ["source"], "“?"],
   "c9e73baf5e2bf1f0": "Welches Dezimaltrennzeichen verwendet diese Datei?",
   "eac2e00be9db834a": "Diese Auswahl gilt für alle mehrdeutigen Dealbeträge in dieser Datei.",
-  "6a468bcefa6d9254": "Wähle ein vorhandenes Unternehmen aus, um nur fehlende Angaben zu ergänzen."
+  "6a468bcefa6d9254": "Wähle ein vorhandenes Unternehmen aus, um nur fehlende Angaben zu ergänzen.",
+  "6825a81f68af802a": "Weitere Spaces",
+  "11fa0a3f4adcfd09": "Deine angehefteten Spaces konnten nicht geändert werden.",
+  "fed36d992955ccd6": "Loslösen",
+  "d00c9b4bc82bf062": "Anheften statt",
+  "fffa4e9d7d892806": "Anheften"
 }

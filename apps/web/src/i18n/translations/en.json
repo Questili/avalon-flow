@@ -25115,5 +25115,10 @@
   "4578ce2d4b0125f2": ["Row ", ["line"], ": what does “", ["source"], "” mean?"],
   "c9e73baf5e2bf1f0": "Which decimal separator does this file use?",
   "eac2e00be9db834a": "This choice applies to all ambiguous deal values in this file.",
-  "6a468bcefa6d9254": "Choose an existing company to fill in missing details without replacing yours."
+  "6a468bcefa6d9254": "Choose an existing company to fill in missing details without replacing yours.",
+  "6825a81f68af802a": "More spaces",
+  "11fa0a3f4adcfd09": "Couldn’t change your pinned Spaces.",
+  "fed36d992955ccd6": "Unpin",
+  "d00c9b4bc82bf062": "Pin in place of",
+  "fffa4e9d7d892806": "Pin"
 }

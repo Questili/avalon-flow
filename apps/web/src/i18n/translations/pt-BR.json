@@ -25447,5 +25447,10 @@
   "4578ce2d4b0125f2": ["Linha ", ["line"], ": o que significa “", ["source"], "”?"],
   "c9e73baf5e2bf1f0": "Qual separador decimal este arquivo usa?",
   "eac2e00be9db834a": "Essa escolha vale para todos os valores de negócios que podem ser lidos de duas formas neste arquivo.",
-  "6a468bcefa6d9254": "Escolha uma empresa existente para preencher os dados que faltam sem substituir os seus."
+  "6a468bcefa6d9254": "Escolha uma empresa existente para preencher os dados que faltam sem substituir os seus.",
+  "6825a81f68af802a": "Mais Spaces",
+  "11fa0a3f4adcfd09": "Não foi possível alterar seus Spaces fixados.",
+  "fed36d992955ccd6": "Desafixar",
+  "d00c9b4bc82bf062": "Fixar no lugar de",
+  "fffa4e9d7d892806": "Fixar"
 }
