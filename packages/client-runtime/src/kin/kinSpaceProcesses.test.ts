@@ -21,6 +21,16 @@ const actions = (process: KinSpaceProcess) =>
 describe("kinSpaceProcessButtons", () => {
   it.each<[string, KinSpaceProcess, unknown]>([
     [
+      "a former owner's paused workflow offers removal only",
+      { ...base, status: "paused", otherMaker: "Meera", canRemoveOther: true },
+      [["remove", "summary"]],
+    ],
+    [
+      "a former owner's draft offers removal only",
+      { ...base, status: "draft", otherMaker: "Meera", canRemoveOther: true },
+      [["remove", "summary"]],
+    ],
+    [
       "a paused workflow with an archived list cannot resume",
       { ...base, status: "paused", listArchived: true },
       [["remove", "summary"]],

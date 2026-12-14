@@ -24,6 +24,7 @@ export type Saved = {
   space_id: string;
   person_id: KinPersonId;
   maker?: string;
+  orphaned?: number;
   agent_id: KinAgentId;
   rev: number;
   version: number;
@@ -62,9 +63,10 @@ export const saved = Effect.fn("SpaceProcesses.saved")(function* (
 ) {
   const sql = yield* SqlClient.SqlClient;
   const shared =
-    audience === "owners" &&
-    (space === "team" || space.startsWith("team-") || Object.hasOwn(KIN_SPACE_PRESETS, space));
-  return yield* sql<Saved>`SELECT p.*,v.body, maker.display_name AS maker
+    audience === "owners" && (space.startsWith("team-") || Object.hasOwn(KIN_SPACE_PRESETS, space));
+  return yield* sql<Saved>`SELECT p.*,v.body, maker.display_name AS maker,
+      CASE WHEN maker.person_id IS NOT NULL AND maker.removed_at IS NULL
+        AND ${sql.literal(isOwnerLevelSql("maker"))} THEN 0 ELSE 1 END AS orphaned
     FROM kin_space_processes p JOIN kin_process_versions v USING(org_id,process_id,version)
     LEFT JOIN kin_people maker ON maker.org_id=p.org_id AND maker.person_id=p.person_id
     WHERE p.org_id=${orgId} AND p.space_id=${space}
@@ -198,6 +200,7 @@ export const cards = Effect.fn("SpaceProcesses.cards")(function* (
       name: escape(def.name, '"'),
       rev: row.rev,
       status: row.status,
+      ...(peer && row.orphaned && row.status !== "active" ? { canRemoveOther: true as const } : {}),
       ...(peer ? { otherMaker: row.maker ?? row.person_id } : {}),
       summary: peer ? "" : yield* workflowSummary(person, def, "display"),
       manual: !peer && def.start.when === "button",

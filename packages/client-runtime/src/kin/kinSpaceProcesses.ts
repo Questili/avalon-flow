@@ -53,6 +53,8 @@ export const KIN_SPACE_PROCESS_COPY = {
   started: msg("Started"),
   retrying: msg("Trying that step again"),
   removed: msg("Workflow removed. Ask your Chief to bring it back."),
+  removeOtherDetail: msg("Pending runs will stop. The workflow history will be kept."),
+  removedOther: msg("Workflow removed."),
 } as const;
 
 const otherPerson = msg(
@@ -91,7 +93,6 @@ export function kinSpaceProcessButtons(process: KinSpaceProcess): readonly KinSp
     confirm: null,
     primary: false,
   };
-  if (process.otherMaker !== undefined) return process.status === "active" ? [pause] : [];
   const review: KinSpaceProcessButton[] = process.review
     ? [
         {
@@ -111,9 +112,17 @@ export function kinSpaceProcessButtons(process: KinSpaceProcess): readonly KinSp
   const remove: KinSpaceProcessButton = {
     action: "remove",
     label: c.remove,
-    confirm: { title: c.confirmRemove, detail: "summary", note: c.confirmRemoveDetail },
+    confirm: {
+      title: c.confirmRemove,
+      detail: "summary",
+      note: process.canRemoveOther ? c.removeOtherDetail : c.confirmRemoveDetail,
+    },
     primary: false,
   };
+  if (process.otherMaker !== undefined) {
+    if (process.status === "active") return [pause];
+    return process.canRemoveOther ? [remove] : [];
+  }
   switch (process.status) {
     case "draft":
       return [

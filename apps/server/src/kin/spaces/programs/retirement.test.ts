@@ -89,6 +89,10 @@ it.effect(
           requestId: "private",
         });
         assert.strictEqual((yield* view(personId, personal)).processes?.[0]?.id, privateId);
+        assert.deepStrictEqual(
+          yield* cards({ orgId, personId: meera, space: personal }, "owners"),
+          [],
+        );
         for (const outsider of [meera, lead, member]) {
           yield* Effect.flip(view(outsider, personal));
           yield* Effect.flip(
@@ -171,6 +175,61 @@ it.effect(
         }
       }),
     ),
+);
+
+it.effect("owners can retire only inactive shared workflows left by a former owner", () =>
+  run((ctx) =>
+    Effect.gen(function* () {
+      const { sql, orgId, personId } = ctx;
+      const maker = KinPersonId.make("meera");
+      const member = KinPersonId.make("dev");
+      yield* sql`INSERT INTO kin_people(person_id,org_id,handle,display_name,access,created_at) VALUES
+      (${maker},${orgId},'meera','Meera','co_owner',${at}),
+      (${member},${orgId},'dev','Dev','member',${at})`;
+      yield* (yield* KinChatService).createDirect(
+        { _tag: "person", orgId, personId: maker },
+        { orgId, agentId: chief },
+      );
+      const make = (space: string, name: string) =>
+        propose({ ...actor(ctx), space, personId: maker }, name, { draft: { ...reviewed, name } });
+      const shared = (yield* make("tasks", "Rota")).workflow.id!;
+      const paused = (yield* make("tasks", "Checks")).workflow.id!;
+      yield* make("team", "Not a shared Space");
+      const asMaker = { ...person(ctx), personId: maker };
+      yield* control(asMaker, { id: paused, rev: 1, action: "activate", requestId: "start" });
+      const remove = (id: string, rev: number, as = personId) =>
+        control(
+          { ...person(ctx), personId: as },
+          { id, rev, action: "remove", requestId: "remove-" + id },
+        );
+      const visible = (id: string) =>
+        cards(person(ctx), "owners").pipe(Effect.map((all) => all.find((c) => c.id === id)));
+      assert.isUndefined((yield* visible(paused))?.canRemoveOther);
+      yield* Effect.flip(remove(paused, 2));
+      yield* Effect.flip(remove(shared, 1));
+      yield* sql`UPDATE kin_people SET access='member' WHERE org_id=${orgId} AND person_id=${maker}`;
+      assert.isTrue((yield* visible(shared))?.canRemoveOther);
+      assert.strictEqual((yield* visible(paused))?.status, "paused");
+      yield* Effect.flip(remove(paused, 2));
+      yield* Effect.flip(remove(shared, 1, member));
+      yield* sql`UPDATE kin_people SET access='co_owner' WHERE org_id=${orgId} AND person_id=${maker}`;
+      yield* Effect.flip(remove(shared, 1));
+      yield* sql`UPDATE kin_people SET access='member' WHERE org_id=${orgId} AND person_id=${maker}`;
+      yield* remove(shared, 1);
+      assert.isUndefined(yield* visible(shared));
+      yield* sql`UPDATE kin_people SET access='co_owner', removed_at=${at} WHERE org_id=${orgId} AND person_id=${maker}`;
+      const left = yield* visible(paused);
+      assert.strictEqual(left?.otherMaker, "Meera");
+      assert.strictEqual(left?.summary, "");
+      assert.isTrue(left?.canRemoveOther);
+      yield* Effect.flip(
+        control(person(ctx), { id: paused, rev: 3, action: "activate", requestId: "resume" }),
+      );
+      yield* remove(paused, 3);
+      assert.strictEqual((yield* stored(ctx, paused))?.status, "removed");
+      assert.deepStrictEqual(yield* cards({ ...person(ctx), space: "team" }, "owners"), []);
+    }),
+  ),
 );
 
 it.effect("refuses to edit a workflow that is on or still has pending runs", () =>

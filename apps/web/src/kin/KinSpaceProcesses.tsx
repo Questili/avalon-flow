@@ -94,7 +94,8 @@ function ProcessCard(props: {
     if (!result.done) return setProblem(result.problem);
     if (button.action === "run") toastKinDone(m(copy.started), null);
     if (button.action === "retry") toastKinDone(m(copy.retrying), null);
-    if (button.action === "remove") toastKinDone(m(copy.removed), null);
+    if (button.action === "remove")
+      toastKinDone(m(process.canRemoveOther ? copy.removedOther : copy.removed), null);
   };
 
   return (

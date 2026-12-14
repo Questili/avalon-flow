@@ -24352,6 +24352,8 @@
   "d9e1765307098ba6": "Started",
   "2aca26cba1dbc9e8": "Trying that step again",
   "cecfc74c9afcfc51": "Workflow removed. Ask your Chief to bring it back.",
+  "a3545fbe932b618a": "保留中の実行は停止します。ワークフローの履歴は保持されます。",
+  "289465520e0eb582": "ワークフローを削除しました。",
   "c33e2667518bac9c": "Section",
   "e1251b537e0c3a45": "Entries",
   "08130b53bc897267": "別の人がすでに受注時のルールを有効にしています。その人に変更を依頼してください。",
