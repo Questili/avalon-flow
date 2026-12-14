@@ -54,7 +54,11 @@ const fixture = vi.hoisted(() => ({
 
 // The directory as the host keeps it: a save here, or on another device, is read again.
 vi.mock(import("./kinNavSpaces"), async (importOriginal) => {
-  const directory = Atom.make({ spaces: [] as ReadonlyArray<Listed>, bar: undefined as unknown });
+  const directory = Atom.make({
+    spaces: [] as ReadonlyArray<Listed>,
+    bar: undefined as unknown,
+    answered: true,
+  });
   fixture.directory = directory.pipe(Atom.keepAlive);
   return {
     ...(await importOriginal()),
@@ -143,6 +147,7 @@ const setup = (
   appAtomRegistry.set(fixture.directory as Atom.Writable<unknown>, {
     spaces: options?.spaces ?? DEFAULT_SPACES,
     bar: options?.bar,
+    answered: true,
   });
   fixture.saved = [];
   fixture.refuse = null;
@@ -332,9 +337,11 @@ describe("KinNav's Spaces", () => {
     await expect.element(spaces()).toBeVisible();
     const links = () => [...spaces().element().querySelectorAll("a")];
     const names = () => links().map((link) => link.querySelector("span")?.textContent);
-    // The person's own bar wins over the team's; the rest keep their default order.
+    // The person's own bar wins over the team's; having arranged it, the rest wait behind the fold.
     expect(names()).toEqual(["Proof studio", "Money"]);
-    await userEvent.click(nav.getByRole("button", { name: "More spaces" }));
+    const more = nav.getByRole("button", { name: "More spaces" });
+    await expect.element(more).toHaveAttribute("aria-expanded", "false");
+    await userEvent.click(more);
     expect(names()).toEqual([
       "Proof studio",
       "Money",
@@ -431,10 +438,13 @@ describe("KinNav's Spaces", () => {
       [...spaces().element().querySelectorAll("a")].map(
         (link) => link.querySelector("span")?.textContent,
       );
-    // Clients' pin is the Projects Space that stands for it; Prospects is never theirs.
-    expect(names()).toEqual(["Projects"]);
-    await userEvent.click(nav.getByRole("button", { name: "More spaces" }));
+    // Clients' pin is the Projects Space that stands for it; Prospects is never theirs. On the
+    // team's bar, with none of their own, every Space shows without a click.
+    expect(pinnedNames()).toEqual(["Projects"]);
     expect(names()).toEqual(["Projects", "Tasks", "Money"]);
+    await expect
+      .element(nav.getByRole("button", { name: "More spaces" }))
+      .toHaveAttribute("aria-expanded", "true");
     const projects = nav.getByRole("link", { name: /Projects/ });
     await expect.element(projects).toHaveAttribute("data-kin-destination", "clients");
     await expect.element(projects).toHaveAttribute("href", placesPath("space/projects"));
@@ -533,10 +543,12 @@ describe("KinNav's Spaces", () => {
     await page.viewport(1280, 800);
     await using screen = await draw("tasks");
     const nav = screen.getByRole("navigation", { name: "Avalon Flow" });
-    // Nothing chosen: the phone's own default bar.
+    // Nothing chosen: the phone's own default bar, and every other Space shown at rest.
     expect(pinnedNames()).toEqual(["Tasks", "Money", "Clients"]);
+    const more = nav.getByRole("button", { name: "More spaces" });
+    await expect.element(more).toHaveAttribute("aria-expanded", "true");
+    await expect.element(nav.getByRole("link", { name: "Studio desk" })).toBeVisible();
 
-    await userEvent.click(nav.getByRole("button", { name: "More spaces" }));
     await userEvent.click(nav.getByRole("button", { name: "Actions for Proof studio" }));
     await userEvent.click(page.getByRole("menuitem", { name: "Pin in place of" }));
     await userEvent.click(page.getByRole("menuitem", { name: "Money" }));
@@ -544,6 +556,8 @@ describe("KinNav's Spaces", () => {
     expect(fixture.saved).toEqual([
       { scope: "personal", rev: 0, tabs: ["tasks", "space:proof-studio", "clients"] },
     ]);
+    // Now a bar of their own, yet the fold they were using doesn't snap shut under them.
+    await expect.element(more).toHaveAttribute("aria-expanded", "true");
 
     fixture.refuse = "Choose up to three different places you can open.";
     await userEvent.click(nav.getByRole("button", { name: "Actions for Clients" }));

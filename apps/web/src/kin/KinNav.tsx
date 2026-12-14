@@ -106,7 +106,7 @@ function KinNavList(props: KinWorkTarget) {
   const shell = useKinShell(environmentId);
   const pathname = useLocation({ select: (location) => location.pathname });
   const { isMobile, setOpenMobile } = useSidebar();
-  const { spaces, bar } = useKinNavDirectory(props);
+  const { spaces, bar, answered } = useKinNavDirectory(props);
   const seesClients = useKinSeesClients(environmentId);
   const utilities = useKinNavUtilities(props, {
     money: destinations.includes("money"),
@@ -280,12 +280,14 @@ function KinNavList(props: KinWorkTarget) {
                 name={gt({ context: "sidebar, the Spaces the person hasn't pinned" })`More spaces`}
                 kind="more"
                 rows={moreRows}
+                start={answered ? !pins.customized : null}
                 onClick={close}
               />
               <KinNavFold
                 name={m(SPACE_MANAGE.archived)}
                 kind="archived"
                 rows={archived}
+                start={false}
                 onClick={close}
               />
             </SidebarMenu>
@@ -306,21 +308,27 @@ function KinNavList(props: KinWorkTarget) {
   );
 }
 
-/** A quiet row that opens to more rows, and stays open while one of them is on screen. */
+/**
+ * A quiet row that opens to more rows, and stays open while one of them is on screen. `start` is
+ * how it rests otherwise, null until known.
+ */
 function KinNavFold(props: {
   readonly name: string;
   readonly kind: "more" | "archived";
   readonly rows: ReadonlyArray<KinNavRow>;
+  readonly start: boolean | null;
   readonly onClick: () => void;
 }) {
   const active = props.rows.some((row) => row.active);
-  // A click holds only while the page stays on the same side of the fold; moving across follows it.
-  const [override, setOverride] = useState<{
-    readonly active: boolean;
-    readonly open: boolean;
-  } | null>(null);
-  if (override !== null && override.active !== active) setOverride(null);
-  const open = override?.open ?? active;
+  // Held while the page stays on the same side of the fold; moving across follows it. Holding the
+  // resting state too keeps a pin made from the open fold from snapping it shut.
+  const [held, setHeld] = useState<{ readonly active: boolean; readonly open: boolean } | null>(
+    null,
+  );
+  const fresh = held === null || held.active !== active;
+  const open = fresh ? active || props.start === true : held.open;
+  if (fresh && (props.start !== null || held !== null))
+    setHeld(props.start === null ? null : { active, open });
   if (props.rows.length === 0) return null;
   return (
     <>
@@ -328,7 +336,7 @@ function KinNavFold(props: {
         <SidebarMenuButton
           aria-expanded={open}
           data-kin-nav-fold={props.kind}
-          onClick={() => setOverride({ active, open: !open })}
+          onClick={() => setHeld({ active, open: !open })}
         >
           {open ? <ChevronDownIcon /> : <ChevronRightIcon />}
           <span className="min-w-0 flex-1 truncate font-normal">{props.name}</span>

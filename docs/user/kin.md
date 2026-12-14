@@ -20,7 +20,7 @@ to anyone who hasn't chosen their own order, without changing anyone's access. C
 default** and save to follow the team again. Chat-only accounts have no bottom bar.
 
 On the web and desktop, **Chats** and **Files** sit at the top of the sidebar. Under **Spaces** come
-the ones on your bar, in its order, and every other Space you can open is under **More spaces**. Pin
+the ones on your bar, in its order, and every other Space you can open is under **More spaces**, open until you arrange a bar of your own. Pin
 or unpin a Space from its **…** menu, or move a pinned one up or down; it's the same bar as on your
 phone. The **…** beside **Spaces** takes you back to the team default, and lets owners and co-owners
 make their order the team default. **Scheduled** and **Lists** sit below them. In a narrow window, open the sidebar from

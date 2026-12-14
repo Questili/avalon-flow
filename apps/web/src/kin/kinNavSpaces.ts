@@ -15,16 +15,17 @@ import type { KinWorkTarget } from "./useKinWork";
 
 export type KinNavSpace = (typeof KinSpaceListResult.Type)["spaces"][number];
 
-/** Every Space this viewer may open, archived ones included, and the bar they chose. */
+/** Every Space this viewer may open, archived ones included, the bar they chose, and whether the host has answered. */
 export function useKinNavDirectory(target: KinWorkTarget): {
   readonly spaces: ReadonlyArray<KinNavSpace>;
   readonly bar: KinSpaceBar | undefined;
+  readonly answered: boolean;
 } {
   const read = useAtomValue(
     kinClient.spacesList({ environmentId: target.environmentId, input: { orgId: target.orgId } }),
   );
   const held = Option.getOrNull(AsyncResult.value(read));
-  return { spaces: held?.spaces ?? [], bar: held?.bar };
+  return { spaces: held?.spaces ?? [], bar: held?.bar, answered: held !== null };
 }
 
 /** Saves the person's bar on the host, then reads the directory again: null, or why it didn't. */
