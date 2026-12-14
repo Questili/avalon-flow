@@ -169,14 +169,13 @@ restore_print_summary() {
 }
 
 restore_stop_services() {
-  local was_active=0
   user_bus
   if [ "$(systemctl --user show -P ActiveState kin-server 2>/dev/null || true)" = active ]; then
-    was_active=1
+    RESTORE_SERVER_WAS_ACTIVE=1
   fi
   stop_server || restore_die "could not verify kin-server stopped. No files were changed."
   if ! stop_litestream_if_active; then
-    if [ "$was_active" -eq 1 ]; then
+    if [ "$RESTORE_SERVER_WAS_ACTIVE" -eq 1 ]; then
       if systemctl --user start kin-server 2>/dev/null; then
         restore_die "could not stop kin-litestream. No files were changed; kin-server was restarted."
       else
@@ -185,6 +184,28 @@ restore_stop_services() {
     else
       restore_die "could not stop kin-litestream. No files were changed; kin-server remains stopped."
     fi
+  fi
+  RESTORE_SERVICES_STOPPED=1
+  if [ -n "${LITESTREAM_WAS_ACTIVE:-}" ]; then
+    RESTORE_LITESTREAM_STOPPED=1
+  fi
+}
+
+restore_recover_services_on_abort() {
+  [ "${RESTORE_SERVICES_STOPPED:-0}" -eq 1 ] || return 0
+  local restarted=0
+  if [ "${RESTORE_SERVER_WAS_ACTIVE:-0}" -eq 1 ] && [ -e "${RESTORE_USERDATA:-}" ]; then
+    if systemctl --user start kin-server 2>/dev/null; then
+      restarted=1
+    fi
+  fi
+  if [ "${RESTORE_LITESTREAM_STOPPED:-0}" -eq 1 ] && [ -e "${RESTORE_USERDATA:-}" ]; then
+    restart_litestream_if_needed
+  fi
+  if [ "$restarted" -eq 1 ]; then
+    echo "Nothing was restored. kin-server is running again on the previous data." >&2
+  else
+    echo "Nothing was restored. kin-server is stopped; start it with: systemctl --user start kin-server" >&2
   fi
 }
 
@@ -208,6 +229,7 @@ restore_cleanup() {
       [ ! -e "${RESTORE_USERDATA:-}" ]; then
       if mv -T "$RESTORE_RECOVERY/previous/userdata" "$RESTORE_USERDATA" 2>/dev/null; then
         echo "restore.sh: swap failed; put previous userdata back at $RESTORE_USERDATA (staged copy kept at ${RESTORE_WORK:-none})." >&2
+        restore_recover_services_on_abort
         return 0
       fi
     fi
@@ -216,6 +238,9 @@ restore_cleanup() {
   fi
   if [ -n "${RESTORE_WORK:-}" ]; then
     rm -rf "$RESTORE_WORK"
+  fi
+  if [ "${RESTORE_SERVICES_STOPPED:-0}" -eq 1 ] && [ "${RESTORE_NEW_IN_PLACE:-0}" -eq 0 ]; then
+    restore_recover_services_on_abort
   fi
 }
 
@@ -229,6 +254,9 @@ restore_main() (
   RESTORE_STAGED_UD=""
   RESTORE_OLD_MOVED=0
   RESTORE_NEW_IN_PLACE=0
+  RESTORE_SERVICES_STOPPED=0
+  RESTORE_SERVER_WAS_ACTIVE=0
+  RESTORE_LITESTREAM_STOPPED=0
   RESTORE_SWAP_SIGNAL=0
   RESTORE_MIGRATION_NOTE=""
   trap restore_cleanup EXIT
@@ -445,7 +473,7 @@ restore_main() (
   RESTORE_WORK=""
 
   if [ "$RESTORE_SWAP_SIGNAL" -eq 1 ]; then
-    echo "restore.sh: interrupted during swap; restored data is in place (previous state: ${RESTORE_RECOVERY:-none}). Services remain stopped." >&2
+    echo "restore.sh: interrupted during swap; restored data is in place (previous state: ${RESTORE_RECOVERY:-none}). Services remain stopped; start with: systemctl --user start kin-server, then run health.sh." >&2
     return 143
   fi
 

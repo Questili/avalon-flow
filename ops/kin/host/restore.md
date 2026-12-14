@@ -4,6 +4,7 @@ Use [`restore.sh`](restore.sh) when a disk or server is replaced, an update corr
 
 ## Before you run it
 
+- Run the restore inside `tmux` (or `screen`) so a dropped SSH connection cannot interrupt it.
 - **Unlock and mount the encrypted backup volume** (if restoring from a LUKS volume):
 
   ```bash
@@ -51,8 +52,10 @@ Exit codes:
 
 - `0`: restore succeeded and `health.sh` passed (`Restore succeeded. Health: OK.`).
 - `3`: restore succeeded, but `health.sh` reported remaining checks (`Restore succeeded. Health says: ...`) — expected on a brand-new host until the items below are re-supplied.
-- `1`: restore failed (no live data was lost; read stderr for the reason).
+- `1`: restore failed; the server is running again on the previous data unless the message says otherwise.
 - `2`: invalid arguments.
+
+If `restore.sh` is interrupted after the swap (for example exit `143`), or fails after moving the new data into place without `--no-start`, the restored data is in place and services remain stopped; verify the state and run `systemctl --user start kin-server`, then `health.sh` (and start `kin-litestream` if enabled).
 
 ### Undoing `kin chats clear-all`
 

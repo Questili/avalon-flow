@@ -559,4 +559,76 @@ echo "stage_leftovers=$(ls -1d "$HOME/.t3"/.restore-stage.* 2>/dev/null | wc -l)
       expect(out, said).toContain("stage_leftovers=0");
     },
   );
+
+  it.skipIf(HostProcess.Platform.defaultValue() !== "linux")(
+    "restarts kin-server (and litestream) on previous data when the second move fails after stopping active services",
+    () => {
+      const { out, said, status } = onFakeHost(String.raw`
+sqlite3 "$HOME/.t3/userdata/statev2.sqlite" "UPDATE kin_records SET title = 'STAY_UP_PREVIOUS' WHERE record_id = 'rec-1';"
+SERVER_STOPPED=0
+LITESTREAM_STATE=active
+FAIL_SECOND_MV=0
+set +e
+(
+  restore_after_old_moved() { FAIL_SECOND_MV=1; }
+  mv() {
+    if [ "$FAIL_SECOND_MV" = 1 ] && [ "$#" -ge 3 ] && [ "$1" = -T ] && [ "$3" = "$HOME/.t3/userdata" ]; then
+      FAIL_SECOND_MV=0
+      return 1
+    fi
+    command mv "$@"
+  }
+  restore_main "$BACKUP_DIR_PATH" --replace-existing
+)
+echo "abort_status=$?"
+set -e
+echo "live_row=$(sqlite3 -readonly "$HOME/.t3/userdata/statev2.sqlite" "SELECT title FROM kin_records WHERE record_id='rec-1';")"
+echo "server_starts=$(grep -c 'start kin-server' "$HOME/calls")"
+echo "litestream_starts=$(grep -c 'start kin-litestream' "$HOME/calls")"
+`);
+      expect(status, said).toBe(0);
+      expect(out, said).toContain("abort_status=1");
+      expect(out, said).toContain("live_row=STAY_UP_PREVIOUS");
+      expect(out, said).toContain("server_starts=1");
+      expect(out, said).toContain("litestream_starts=1");
+      expect(said).toContain(
+        "Nothing was restored. kin-server is running again on the previous data.",
+      );
+    },
+  );
+
+  it.skipIf(HostProcess.Platform.defaultValue() !== "linux")(
+    "does not start kin-server when the second move fails and it was already stopped, and says it is stopped",
+    () => {
+      const { out, said, status } = onFakeHost(String.raw`
+sqlite3 "$HOME/.t3/userdata/statev2.sqlite" "UPDATE kin_records SET title = 'STAY_STOPPED_PREVIOUS' WHERE record_id = 'rec-1';"
+SERVER_STOPPED=1
+LITESTREAM_STATE=inactive
+FAIL_SECOND_MV=0
+set +e
+(
+  restore_after_old_moved() { FAIL_SECOND_MV=1; }
+  mv() {
+    if [ "$FAIL_SECOND_MV" = 1 ] && [ "$#" -ge 3 ] && [ "$1" = -T ] && [ "$3" = "$HOME/.t3/userdata" ]; then
+      FAIL_SECOND_MV=0
+      return 1
+    fi
+    command mv "$@"
+  }
+  restore_main "$BACKUP_DIR_PATH" --replace-existing
+)
+echo "abort_status=$?"
+set -e
+echo "live_row=$(sqlite3 -readonly "$HOME/.t3/userdata/statev2.sqlite" "SELECT title FROM kin_records WHERE record_id='rec-1';")"
+echo "server_starts=$(grep -c 'start kin-server' "$HOME/calls" || true)"
+`);
+      expect(status, said).toBe(0);
+      expect(out, said).toContain("abort_status=1");
+      expect(out, said).toContain("live_row=STAY_STOPPED_PREVIOUS");
+      expect(out, said).toContain("server_starts=0");
+      expect(said).toContain(
+        "Nothing was restored. kin-server is stopped; start it with: systemctl --user start kin-server",
+      );
+    },
+  );
 });
