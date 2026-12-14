@@ -22,7 +22,7 @@ type Draft =
 
 const kinds = {
   text: msg("Text"),
-  date: msg("Date"),
+  date: msg({ context: "a list field's type" })`Date`,
   choice: msg("Choice"),
   step: msg("Step"),
 };
