@@ -405,7 +405,7 @@ const isRefused = Schema.is(ProcessWorkRefused);
  * Chief of staff for the process's owner, with no turn of its own, on ordinary team work only.
  * Returns the entry's key, and a note when a task's assignee has left. `requestApproval` and `sendMessage` are not work and are refused here.
  */
-export const runWork = Effect.fn("ProcessWork.run")(function* (input: WorkInput) {
+export const runStep = Effect.fn("ProcessWork.run")(function* (input: WorkInput) {
   if (!TOKEN.test(input.token)) return yield* refuse("input", "The step's token isn't usable.");
   const run = (() => {
     switch (input.effect.action) {
@@ -436,3 +436,4 @@ export const runWork = Effect.fn("ProcessWork.run")(function* (input: WorkInput)
   );
   return done;
 });
+export const runWork = (input: WorkInput) => Effect.map(runStep(input), (done) => done.value);

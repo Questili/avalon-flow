@@ -15,7 +15,7 @@ import { eventSource } from "./validate.ts";
 import { enqueueDates } from "./dates.ts";
 import { eventInputs } from "./source.ts";
 import { authorize, decode, encode, invalid, readJson, schedule, type Saved } from "./store.ts";
-import { runWork } from "./work.ts";
+import { runStep } from "./work.ts";
 import type { Values } from "./model.ts";
 
 interface Job extends Saved {
@@ -152,7 +152,7 @@ const act = Effect.fn("SpaceProcesses.step")(function* (orgId: KinOrgId, job: Jo
       outcome: "Sent a private message",
     } as const;
   }
-  const { value: key, note } = yield* runWork({ ...actor, token, effect });
+  const { value: key, note } = yield* runStep({ ...actor, token, effect });
   // A Won rule ends with its sole write. A later reopen cannot cancel a completed task.
   if (won) return { status: "done", outcome: note ?? "Completed" } as const;
   const saved = next(key);
