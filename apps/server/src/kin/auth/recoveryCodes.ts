@@ -7,8 +7,9 @@ import {
   KinInviteId,
   KinMessageId,
   kinRecoveryUsedOwnerNotice,
+  KinPersonId,
+  type KinChatId,
   type KinOrgId,
-  type KinPersonId,
   type KinRecoveryCodeMade,
   type KinRecoveryCodeState,
   type KinRecoveryRedeemResult,
@@ -24,11 +25,18 @@ import { EnvironmentAuth, type AuthenticatedSession } from "../../auth/Environme
 import { toPersistenceSqlError, type PersistenceSqlError } from "../../persistence/Errors.ts";
 import { KinChatHub } from "../chat/KinChatHub.ts";
 import { KinChatRepository } from "../chat/KinChatRepository.ts";
+import { KinChatService } from "../chat/KinChatServiceKey.ts";
 import { KinIdentity } from "../chat/KinIdentity.ts";
 import { KinRefreshObserver } from "../chat/KinRefreshHub.ts";
 import { iso } from "../dayText.ts";
 import { CHIEF_OF_STAFF_DOMAIN, liveLead } from "../lead/orgLeads.ts";
-import { isOwnerHimself, mayActAsOwner, ownerLevelSql } from "../people/KinAccess.ts";
+import * as LeadAccess from "../lead/LeadAccess.ts";
+import {
+  isOwnerHimself,
+  mayActAsOwner,
+  ownerLevelPeople,
+  ownerLevelSql,
+} from "../people/KinAccess.ts";
 
 // Crockford base32: no I, L, O or U, so a code read aloud or retyped has one spelling.
 const ALPHABET = "0123456789ABCDEFGHJKMNPQRSTVWXYZ";
@@ -107,6 +115,7 @@ export const make = Effect.gen(function* () {
   const hub = yield* KinChatHub;
   const refresh = yield* KinRefreshObserver;
   const auth = yield* Effect.serviceOption(EnvironmentAuth);
+  const chats = yield* Effect.serviceOption(KinChatService);
   const fail = (operation: string) => (e: unknown) =>
     isKinError(e) ? e : toPersistenceSqlError(operation)(e);
 
@@ -225,34 +234,56 @@ export const make = Effect.gen(function* () {
     return { signIn: "invite", credential: `${orgId}.${inviteId}.${secret}` } as const;
   });
 
-  /** Said where every owner-level person reads the host's alerts: the lead's owner chat. */
+  /**
+   * Told to every owner-level person where a new device of theirs is told: their own chat with the
+   * Team agent. With no Team agent, the lead's owner chat, where the host's own alerts go.
+   */
   const alert = Effect.fn("KinRecoveryCodes.alert")(function* (
     orgId: KinOrgId,
     displayName: string,
     now: number,
   ) {
-    const lead = yield* liveLead(sql, orgId, { prefer: CHIEF_OF_STAFF_DOMAIN });
-    if (lead === undefined) return;
-    const message = yield* repo.insertMessage({
-      orgId,
-      chatId: lead.ownerChatId,
-      audience: "owner",
-      messageId: KinMessageId.make(`recovery-used:${NodeCrypto.randomUUID()}`),
-      author: { _tag: "system" },
-      kind: "text",
-      body: kinRecoveryUsedOwnerNotice(displayName),
-      intent: null,
-      mentions: [],
-      replyTo: null,
-      widgetId: null,
-      floorRunId: null,
-      status: "posted",
-      sentBy: null,
-      clientMessageId: null,
-      createdAt: iso(now),
-      editedAt: null,
+    const said = NodeCrypto.randomUUID();
+    const say = Effect.fn("KinRecoveryCodes.say")(function* (chatId: KinChatId, to: string) {
+      const message = yield* repo.insertMessage({
+        orgId,
+        chatId,
+        audience: "chat",
+        messageId: KinMessageId.make(`recovery-used:${said}:${to}`),
+        author: { _tag: "system" },
+        kind: "text",
+        body: kinRecoveryUsedOwnerNotice(displayName),
+        intent: null,
+        mentions: [],
+        replyTo: null,
+        widgetId: null,
+        floorRunId: null,
+        status: "posted",
+        sentBy: null,
+        clientMessageId: null,
+        createdAt: iso(now),
+        editedAt: null,
+      });
+      yield* sql.afterCommit(hub.publish({ type: "message.posted", orgId, message }));
     });
-    yield* sql.afterCommit(hub.publish({ type: "message.posted", orgId, message }));
+    const withSql = Effect.provideService(SqlClient.SqlClient, sql);
+    const team = Option.isSome(chats) ? yield* LeadAccess.teamAgent(orgId).pipe(withSql) : null;
+    if (Option.isSome(chats) && team !== null) {
+      const people = new Set<string>([
+        identity.owner.personId,
+        ...(yield* ownerLevelPeople(orgId).pipe(withSql)),
+      ]);
+      for (const personId of [...people].toSorted()) {
+        const { chatId } = yield* chats.value.createDirect(
+          { _tag: "person", orgId, personId: KinPersonId.make(personId) },
+          { orgId, agentId: team },
+        );
+        yield* say(chatId, personId);
+      }
+      return;
+    }
+    const lead = yield* liveLead(sql, orgId, { prefer: CHIEF_OF_STAFF_DOMAIN });
+    if (lead !== undefined) yield* say(lead.ownerChatId, "owner");
   });
 
   const redeem = Effect.fn("KinRecoveryCodes.redeem")(
