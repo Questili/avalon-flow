@@ -225,6 +225,7 @@ cat "$SITE"`);
       "/api/auth/session",
       "/kin/invites/accept",
       "/api/kin/invites/app",
+      "/api/kin/recovery/redeem",
       "/kin/github/hook",
       "/api/kin/github-app/new",
       "/api/hooks/",

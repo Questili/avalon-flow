@@ -31,19 +31,12 @@ import { KinRefreshObserver } from "../chat/KinRefreshHub.ts";
 import { iso } from "../dayText.ts";
 import { CHIEF_OF_STAFF_DOMAIN, liveLead } from "../lead/orgLeads.ts";
 import * as LeadAccess from "../lead/LeadAccess.ts";
-import {
-  isOwnerHimself,
-  mayActAsOwner,
-  ownerLevelPeople,
-  ownerLevelSql,
-} from "../people/KinAccess.ts";
+import * as Reach from "../lead/Reach.ts";
+import { isOwnerHimself, mayActAsOwner, ownerLevelSql } from "../people/KinAccess.ts";
 
 // Crockford base32: no I, L, O or U, so a code read aloud or retyped has one spelling.
 const ALPHABET = "0123456789ABCDEFGHJKMNPQRSTVWXYZ";
 const CODE_CHARS = 28; // 140 bits, shown as seven groups of four.
-export const RECOVERY_FAILURE_LIMIT = 10;
-export const RECOVERY_WINDOW_MS = 15 * 60_000;
-export const RECOVERY_LOCK_MS = 15 * 60_000;
 /** How long the one-time credential a redeem hands out lasts; the client spends it at once. */
 const SIGN_IN_TTL_MINUTES = 10;
 
@@ -81,11 +74,11 @@ const unavailable = new KinChatError({
   message: "Avalon Flow is unavailable.",
 });
 
-/** What a redeem says. Every refusal is the same before a code matched, so none names a person. */
+/** What a redeem says. Every refusal is the same and writes nothing, so none names a person. */
 export type RecoveryRedeemOutcome =
   | { readonly _tag: "signIn"; readonly result: KinRecoveryRedeemResult }
-  | { readonly _tag: "refused" }
-  | { readonly _tag: "locked" };
+  | { readonly _tag: "refused" };
+const refused = { _tag: "refused" } as const;
 
 export class KinRecoveryCodes extends Context.Service<
   KinRecoveryCodes,
@@ -185,22 +178,6 @@ export const make = Effect.gen(function* () {
     Effect.mapError(fail("KinRecoveryCodes.remove")),
   );
 
-  /** Counts one failed redeem host-wide; the limit-th in a window locks redeeming for a while. */
-  const countFailure = Effect.fn("KinRecoveryCodes.countFailure")(function* (
-    orgId: KinOrgId,
-    now: number,
-    limit: { readonly windowStart: number; readonly failures: number } | undefined,
-  ) {
-    const fresh = limit === undefined || now - limit.windowStart >= RECOVERY_WINDOW_MS;
-    const failures = fresh ? 1 : limit.failures + 1;
-    const locked = failures >= RECOVERY_FAILURE_LIMIT;
-    const windowStart = fresh || locked ? now : limit.windowStart;
-    yield* sql`INSERT INTO kin_recovery_limit (org_id, window_start, failures, locked_until)
-      VALUES (${orgId}, ${windowStart}, ${locked ? 0 : failures}, ${locked ? now + RECOVERY_LOCK_MS : 0})
-      ON CONFLICT (org_id) DO UPDATE SET window_start = excluded.window_start,
-        failures = excluded.failures, locked_until = excluded.locked_until`;
-  });
-
   /** The person's usual one-time credential: the owner's pairing link, a teammate's join link. */
   const signInFor = Effect.fn("KinRecoveryCodes.signInFor")(function* (
     orgId: KinOrgId,
@@ -235,8 +212,9 @@ export const make = Effect.gen(function* () {
   });
 
   /**
-   * Told to every owner-level person where a new device of theirs is told: their own chat with the
-   * Team agent. With no Team agent, the lead's owner chat, where the host's own alerts go.
+   * Told to every owner-level person still in the company where a new device of theirs is told:
+   * their own chat with the Team agent. With no Team agent, or none they reach, the lead's owner
+   * chat, which only the owner reads.
    */
   const alert = Effect.fn("KinRecoveryCodes.alert")(function* (
     orgId: KinOrgId,
@@ -244,11 +222,15 @@ export const make = Effect.gen(function* () {
     now: number,
   ) {
     const said = NodeCrypto.randomUUID();
-    const say = Effect.fn("KinRecoveryCodes.say")(function* (chatId: KinChatId, to: string) {
+    const say = Effect.fn("KinRecoveryCodes.say")(function* (
+      chatId: KinChatId,
+      to: string,
+      audience: "chat" | "owner",
+    ) {
       const message = yield* repo.insertMessage({
         orgId,
         chatId,
-        audience: "chat",
+        audience,
         messageId: KinMessageId.make(`recovery-used:${said}:${to}`),
         author: { _tag: "system" },
         kind: "text",
@@ -264,62 +246,64 @@ export const make = Effect.gen(function* () {
         createdAt: iso(now),
         editedAt: null,
       });
-      yield* sql.afterCommit(hub.publish({ type: "message.posted", orgId, message }));
+      yield* hub.publish({ type: "message.posted", orgId, message });
     });
     const withSql = Effect.provideService(SqlClient.SqlClient, sql);
     const team = Option.isSome(chats) ? yield* LeadAccess.teamAgent(orgId).pipe(withSql) : null;
+    let told = 0;
     if (Option.isSome(chats) && team !== null) {
-      const people = new Set<string>([
-        identity.owner.personId,
-        ...(yield* ownerLevelPeople(orgId).pipe(withSql)),
-      ]);
-      for (const personId of [...people].toSorted()) {
+      const people = yield* sql<{ personId: KinPersonId }>`SELECT p.person_id AS "personId"
+        FROM kin_people p WHERE p.org_id = ${orgId} AND p.removed_at IS NULL
+          AND (p.person_id = ${identity.owner.personId}
+            OR ${sql.literal(ownerLevelSql("p.org_id", "p.person_id"))})
+        ORDER BY p.person_id`;
+      for (const { personId } of people) {
+        // As `KinPeople.accept`: someone kept from the Team agent is not told there.
+        if (!(yield* Reach.reaches(orgId, Reach.person(personId), Reach.agent(team)).pipe(withSql)))
+          continue;
         const { chatId } = yield* chats.value.createDirect(
-          { _tag: "person", orgId, personId: KinPersonId.make(personId) },
+          { _tag: "person", orgId, personId },
           { orgId, agentId: team },
         );
-        yield* say(chatId, personId);
+        yield* say(chatId, personId, "chat");
+        told++;
       }
-      return;
     }
+    if (told > 0) return;
     const lead = yield* liveLead(sql, orgId, { prefer: CHIEF_OF_STAFF_DOMAIN });
-    if (lead !== undefined) yield* say(lead.ownerChatId, "owner");
+    if (lead !== undefined) yield* say(lead.ownerChatId, "owner", "owner");
   });
 
   const redeem = Effect.fn("KinRecoveryCodes.redeem")(
     function* (typed: string) {
       const orgId = identity.owner.orgId;
+      const code = normaliseRecoveryCode(typed);
+      if (code === null) return refused;
+      const hash = hashOf(code);
+      // Found by hash alone; a used code, a lowered or removed person read as no code.
+      const live = sql`r.code_hash = ${hash} AND r.org_id = ${orgId} AND r.used_at IS NULL
+        AND EXISTS (SELECT 1 FROM kin_people p WHERE p.org_id = r.org_id
+          AND p.person_id = r.person_id AND p.removed_at IS NULL)
+        AND (r.person_id = ${identity.owner.personId}
+          OR ${sql.literal(ownerLevelSql("r.org_id", "r.person_id"))})`;
+      // Read only: a wrong guess never takes the write lock or leaves a trace.
+      const [hit] = yield* sql`SELECT 1 FROM kin_recovery_codes r WHERE ${live}`;
+      if (hit === undefined) return refused;
       return yield* sql.withTransaction(
         Effect.gen(function* () {
           const now = (yield* DateTime.now).epochMilliseconds;
-          const [limit] = yield* sql<{
-            windowStart: number;
-            failures: number;
-            lockedUntil: number;
-          }>`SELECT window_start AS "windowStart", failures, locked_until AS "lockedUntil"
-            FROM kin_recovery_limit WHERE org_id = ${orgId}`;
-          if (limit !== undefined && limit.lockedUntil > now) return { _tag: "locked" } as const;
-          const code = normaliseRecoveryCode(typed);
-          // Found by hash alone; a used code, a lowered or removed person read as no code.
-          const [row] =
-            code === null
-              ? []
-              : yield* sql<{ personId: KinPersonId; displayName: string; handle: string }>`SELECT
-                  r.person_id AS "personId", p.display_name AS "displayName", p.handle
-                FROM kin_recovery_codes r
-                JOIN kin_people p ON p.org_id = r.org_id AND p.person_id = r.person_id
-                WHERE r.code_hash = ${hashOf(code)} AND r.org_id = ${orgId}
-                  AND r.used_at IS NULL AND p.removed_at IS NULL
-                  AND (r.person_id = ${identity.owner.personId}
-                    OR ${sql.literal(ownerLevelSql("r.org_id", "r.person_id"))})`;
-          if (row === undefined) {
-            yield* countFailure(orgId, now, limit);
-            return { _tag: "refused" } as const;
-          }
-          yield* sql`UPDATE kin_recovery_codes SET used_at = ${now}
-            WHERE org_id = ${orgId} AND person_id = ${row.personId} AND used_at IS NULL`;
-          const result = yield* signInFor(orgId, row, now);
-          yield* alert(orgId, row.displayName, now);
+          // Spent here, so of two redeems of one code exactly one gets a row back.
+          const spent = yield* sql<{ personId: KinPersonId }>`UPDATE kin_recovery_codes AS r
+            SET used_at = ${now} WHERE ${live} RETURNING person_id AS "personId"`;
+          if (spent.length === 0) return refused;
+          // The hash is unique; more than one row would be a broken table, so nothing is spent.
+          if (spent.length > 1) return yield* unavailable;
+          const [person] = yield* sql<{ displayName: string; handle: string }>`SELECT
+              display_name AS "displayName", handle FROM kin_people
+            WHERE org_id = ${orgId} AND person_id = ${spent[0]!.personId}`;
+          if (person === undefined) return yield* missing;
+          const result = yield* signInFor(orgId, { personId: spent[0]!.personId, ...person }, now);
+          yield* alert(orgId, person.displayName, now);
           yield* refresh.touch(orgId, "people");
           return { _tag: "signIn", result } as const;
         }),

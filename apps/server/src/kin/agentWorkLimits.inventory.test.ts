@@ -13,8 +13,8 @@ const exceptions: Readonly<Record<string, string>> = {
   "arrivals/ArrivalFeed.ts": "BACK_OFF_MAX_MS",
   "arrivals/ArrivalStore.ts": "PARKED_PER_READ",
   "arrivals/mailGapCatchUp.ts": "SENDER_FAILURE_LIMIT",
-  // Failed sign-ins with recovery codes on the host: abuse control, not agent work.
-  "auth/recoveryCodes.ts": "RECOVERY_FAILURE_LIMIT",
+  // The unauthenticated recovery redeem: a wire cap on a 34-character code, not agent work.
+  "auth/recoveryHttp.ts": "MAX_BODY_BYTES",
   "blocks/KinBlocks.ts": "ATTEMPTS",
   "chat/attachmentTile.ts": "MAX_BYTES",
   // Ephemeral typing fan-out per chat: a wire throttle, not agent work.

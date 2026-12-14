@@ -109,7 +109,7 @@ map \$binary_remote_addr \$kin_client {
     default \$binary_remote_addr;
 }
 map \$uri \$kin_sensitive {
-    ~^/(oauth/|api/auth/|kin/invites/|api/kin/invites/|kin/github/|api/kin/github-app/|api/hooks/|api/guest/|api/t3-connect/|api/peer-link/|api/voice/cloud/openrouter/callback) \$kin_client;
+    ~^/(oauth/|api/auth/|kin/invites/|api/kin/invites/|api/kin/recovery/|kin/github/|api/kin/github-app/|api/hooks/|api/guest/|api/t3-connect/|api/peer-link/|api/voice/cloud/openrouter/callback) \$kin_client;
     default "";
 }
 limit_req_zone \$kin_sensitive zone=kin_strict:10m rate=10r/s;

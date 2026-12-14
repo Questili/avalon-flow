@@ -26,7 +26,8 @@ With Avalon Flow on, `SessionHooks` ([sessionHooks.ts](../../apps/server/src/kin
 An owner-level person can keep one recovery code ([recoveryCodes.ts](../../apps/server/src/kin/auth/recoveryCodes.ts)), stored as a SHA-256 hash. `POST /api/kin/recovery/redeem` takes it with no session and mints no session itself: in one transaction it marks the code used and returns the one-time credential the person's usual sign-in spends, a pairing link with the standard grant for the owner (`createPairingLink`, as `t3 auth pairing create`) or a join link for a co-owner (`KinPeople.accept`). So the session that follows is an ordinary pairing, listed and revoked as any other.
 
 - **Who.** Only an owner-level person makes one for themself, and the owner only from a session holding `access:write`, since the code is a credential for the standard grant. Lowering or removing a person deletes theirs (triggers on `kin_people`), and a redeem checks the level again.
-- **Refusals.** Wrong, used and unknown codes get the same empty 400. Ten failures in fifteen minutes lock redeeming for fifteen minutes (429), counted on the host, not per address. A success says so in the lead's owner chat.
+- **Refusals.** Wrong, used and unknown codes, and those of a lowered or removed person, get the same empty 400 from a read-only lookup by hash: a failure writes nothing and tells no one. There is no lock, since one would let anyone lock the owner out and 140 bits need none; behind the public address nginx slows too many tries from one address (`$kin_sensitive`, 429). The route takes only a small JSON body, and from a browser only this server's own origin.
+- **Told.** A success tells every owner-level person still in the company in their own chat with the Team agent, as a newly linked device is; with no Team agent, the lead's owner chat, which only the owner reads.
 
 ## A device paired before key-bound pairing
 
