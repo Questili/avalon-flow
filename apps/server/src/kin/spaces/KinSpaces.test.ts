@@ -5416,6 +5416,11 @@ describe("server-side paging for focused Tasks Space", () => {
 
         const base = { orgId, space: "tasks" } as const;
         const rheaFields = (yield* workFields(orgId, KIN_OWNER_LEVEL, "work"))!;
+        // The Status column, its filter and group headings say what the Tasks list says.
+        assert.deepStrictEqual(
+          rheaFields.find((field) => field.name === "state")?.options?.map((option) => option.name),
+          ["Not started", "In progress", "Waiting", "Done", "Dropped"],
+        );
         const names = yield* toolNamesOf(orgId, null);
 
         // 1. Prove server-side paging materializes <= 50 rows on 5,000-row dataset for Mine, state and search.

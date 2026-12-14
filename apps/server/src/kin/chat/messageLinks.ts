@@ -1,4 +1,6 @@
 import {
+  KIN_TASK_STATE_WORDS,
+  type KinRecordState,
   EnvironmentId,
   KIN_MESSAGE_LINKS_CAP,
   type KinChatMember,
@@ -138,13 +140,6 @@ export function linkMatcher(
   };
 }
 
-export const STATE_WORDS: Record<string, string> = {
-  open: "Open",
-  doing: "In progress",
-  waiting: "Waiting",
-  done: "Done",
-  dropped: "Dropped",
-};
 export const kindOf = (
   register: string,
 ): Extract<KinMessageLinkTarget, { _tag: "record" }>["kind"] =>
@@ -163,7 +158,7 @@ const noteOf = (row: {
   readonly state: string;
 }) =>
   kindOf(row.register) === "task"
-    ? `${row.title} · ${STATE_WORDS[row.state] ?? row.state}`
+    ? `${row.title} · ${KIN_TASK_STATE_WORDS[row.state as KinRecordState] ?? row.state}`
     : row.title;
 
 const directAgentChats = (sql: SqlClient.SqlClient, orgId: KinOrgId, personId: KinPersonId) =>
