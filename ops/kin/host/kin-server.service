@@ -19,6 +19,7 @@ EnvironmentFile=%h/.config/kin/kin-server.env
 ExecStart=/usr/bin/env mise exec node@${KIN_NODE_VERSION} -- node ${KIN_CHECKOUT}/apps/server/dist/bin.mjs serve --base-dir %h/.t3
 Restart=always
 RestartSec=5
+SuccessExitStatus=130 143
 KillMode=mixed
 # Provider CLIs share this cgroup; the default OOMPolicy=stop would stop the server if one is OOM-killed.
 OOMPolicy=continue

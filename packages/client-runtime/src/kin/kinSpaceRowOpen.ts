@@ -47,3 +47,43 @@ export function kinSpaceRowOpen(
       return null;
   }
 }
+
+/**
+ * The Space that owns a record now, as a link or notice opens it: a task in Tasks, a client in
+ * Clients, a project in Projects, a deal in Prospects. Null for what no Space draws (a money entry,
+ * a doc), and for clients and projects while Clients is off, whose record says so.
+ */
+export function kinRecordSpace(
+  kind: KinSpaceRowRecordKind | "doc",
+  key: KinRecordKey,
+  clientsOff: boolean,
+): string | null {
+  if (kind === "deal" || ((kind === "task" || kind === "entry") && kinIsDealKey(key)))
+    return "prospects";
+  switch (kind) {
+    case "task":
+    case "entry":
+      return kinWorkEntryKind(key).noun === "task" ? "tasks" : null;
+    case "client":
+      return clientsOff ? null : "clients";
+    case "project":
+      return clientsOff ? null : "projects";
+    case "doc":
+      return null;
+  }
+}
+
+/**
+ * The wanted Space when this viewer has it: undefined until the host says which they have (and,
+ * for Clients, whether they see every client); null for a Space missing, archived, or Clients
+ * for someone who doesn't, so the record keeps its own way in.
+ */
+export function kinRecordSpaceReached<Want extends { readonly space: string }>(
+  want: Want,
+  spaces: ReadonlyArray<{ readonly id: string; readonly archived?: boolean | undefined }> | null,
+  seesClients: boolean | null,
+): Want | null | undefined {
+  if (!spaces || (want.space === "clients" && seesClients === null)) return undefined;
+  if (want.space === "clients" && !seesClients) return null;
+  return spaces.some((space) => space.id === want.space && !space.archived) ? want : null;
+}

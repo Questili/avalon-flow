@@ -234,10 +234,18 @@ describe("Download everything", () => {
         VALUES (${coOwner}, ${from}, 'co', 'Meera', ${at}, 'co_owner'),
           (${member}, ${from}, 'member', 'Zoya', ${at}, 'member')`;
       yield* sql`UPDATE kin_people SET role_tags_json = '["design"]', skills = 'Print',
-        github_login_pending = ${CANARY}, sees_clients = 1, time_zone = 'Europe/Paris'
+        github_login = ${CANARY}, github_login_pending = ${CANARY}, sees_clients = 1, time_zone = 'Europe/Paris'
         WHERE org_id = ${from} AND person_id = ${member}`;
       yield* sql`INSERT INTO kin_session_bindings (session_id, org_id, person_id, bound_at)
         VALUES (${CANARY}, ${from}, ${member}, ${at})`;
+      yield* sql`INSERT INTO kin_tasks_keys (session_id, org_id, person_id, label, created_at, expires_at)
+        VALUES (${CANARY}, ${from}, ${member}, ${CANARY}, ${NOW}, ${NOW + 1000})`;
+      yield* sql`INSERT INTO auth_pairing_links (id, credential, method, scopes, subject, created_at, expires_at)
+        VALUES ('test-link', ${CANARY}, 'pairing', '[]', ${member}, ${at}, ${at})`;
+      yield* sql`INSERT INTO kin_space_shapes (org_id, space_id, person_id, rev, body_json, set_by, via, set_at)
+        VALUES (${from}, 'private', ${member}, 1, ${JSON.stringify({ title: CANARY })}, ${member}, 'person', ${NOW})`;
+      yield* sql`INSERT INTO kin_chats (chat_id, org_id, kind, title, direct_key, last_seq, created_at)
+        VALUES ('private', ${from}, 'direct', ${CANARY}, ${CANARY}, 0, ${at})`;
       const imports = yield* KinImport.KinImport;
       const seeded = yield* imports.apply(from, owner, books);
       assert.deepStrictEqual(seeded.problems, []);
@@ -325,11 +333,21 @@ describe("Download everything", () => {
         reader,
       });
       for (const refused of [
+        yield* exportLink(as(ownerInto), "other-session", signer, { orgId: from }).pipe(
+          Effect.flip,
+        ),
         yield* exportLink(as(member), "member-session", signer, { orgId: from }).pipe(Effect.flip),
         yield* exportZip(from, member).pipe(Effect.flip),
         yield* exportZip(from, ownerInto).pipe(Effect.flip),
       ])
         assert.strictEqual(refused.reason, "not_allowed");
+      yield* sql`UPDATE kin_people SET removed_at = ${NOW} WHERE person_id = ${coOwner}`;
+      assert.strictEqual(
+        (yield* exportLink(as(coOwner), reader, signer, { orgId: from }).pipe(Effect.flip)).reason,
+        "not_allowed",
+      );
+      assert.strictEqual((yield* exportZip(from, coOwner).pipe(Effect.flip)).reason, "not_allowed");
+      yield* sql`UPDATE kin_people SET removed_at = NULL WHERE person_id = ${coOwner}`;
       // An already-issued link cannot download after a demotion.
       yield* sql`UPDATE kin_people SET access = 'member' WHERE org_id = ${from} AND person_id = ${coOwner}`;
       assert.strictEqual((yield* exportZip(from, coOwner).pipe(Effect.flip)).reason, "not_allowed");

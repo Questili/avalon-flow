@@ -14,11 +14,12 @@ import { kinListSend } from "../kinLists.ts";
 import { kinProspectsHome } from "../kinSpace.ts";
 import type { KinScreenTarget } from "../kinScreenReads.ts";
 import { kinWorkReadState } from "../kinWorkForms.ts";
-import type { KinHookApp } from "./kinHookApp.ts";
+import { makeKinLiveHooks, type KinHookApp } from "./kinHookApp.ts";
 
 /** Spaces on one app's client: which there are, one kept current, and its two kinds of change. */
 export function makeKinSpaceHooks<R, ER>(app: KinHookApp<R, ER>) {
   const { kinClient, useAtomCommand, kinHostConnected } = app;
+  const { useKinLiveScope } = makeKinLiveHooks(app);
 
   function useKinSpaceDirectory(target: KinScreenTarget) {
     const result = useAtomValue(
@@ -74,22 +75,29 @@ export function makeKinSpaceHooks<R, ER>(app: KinHookApp<R, ER>) {
     },
     narrow?: KinSpaceNarrow,
   ) {
-    const atom = kinClient.spaceLive({
-      environmentId: target.environmentId,
-      input: {
-        orgId: target.orgId,
-        space,
-        ...(!open?.fieldsOnly ? { homeOnly: true as const } : {}),
-        ...(open?.page != null && open?.key != null
-          ? {
-              openPage: open.page,
-              openKey: open.key,
-              ...(open.fieldsOnly ? { fieldsOnly: true as const } : {}),
-            }
-          : {}),
-        ...(narrow?.owner === undefined && !narrow?.focus ? {} : { narrow }),
-      },
-    });
+    const scope = useKinLiveScope(target);
+    const atom =
+      scope.viewer === null
+        ? scope.atom
+        : kinClient.spaceLive(
+            {
+              environmentId: target.environmentId,
+              input: {
+                orgId: target.orgId,
+                space,
+                ...(!open?.fieldsOnly ? { homeOnly: true as const } : {}),
+                ...(open?.page != null && open?.key != null
+                  ? {
+                      openPage: open.page,
+                      openKey: open.key,
+                      ...(open.fieldsOnly ? { fieldsOnly: true as const } : {}),
+                    }
+                  : {}),
+                ...(narrow?.owner === undefined && !narrow?.focus ? {} : { narrow }),
+              },
+            },
+            scope,
+          );
     const result = useAtomValue(atom);
     return {
       ...kinWorkReadState<KinSpaceView>(result),

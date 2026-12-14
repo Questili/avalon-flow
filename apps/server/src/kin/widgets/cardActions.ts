@@ -126,6 +126,7 @@ const labelOf = (plan: PresentedPlan): string => {
     case "mark_bill_paid":
     case "correct_payment":
     case "invoice_amount":
+    case "bill_duplicate":
     case "mail_send":
     case "mail_cancel":
       return catalogueShown(plan).button;
@@ -176,6 +177,7 @@ const lineOf = (plan: PresentedPlan): string => {
     case "mark_bill_paid":
     case "correct_payment":
     case "invoice_amount":
+    case "bill_duplicate":
     case "mail_send":
     case "mail_cancel":
       return catalogueShown(plan).line;
@@ -305,6 +307,7 @@ const drawDefault = Effect.fn("KinCardActions.drawDefault")(function* (
     sealed?.kind === "recommend" ||
     sealed?.kind === "mail_rule" ||
     sealed?.kind === "bill_sender" ||
+    sealed?.kind === "bill_duplicate" ||
     sealed?.kind === "leaver" ||
     sealed?.kind === "undo_repaid" ||
     sealed?.kind === "correct_payment" ||
@@ -444,6 +447,7 @@ export const redraw = Effect.fn("KinCardActions.redraw")(function* (
     sealed.kind === "recommend" ||
     sealed.kind === "mail_rule" ||
     sealed.kind === "bill_sender" ||
+    sealed.kind === "bill_duplicate" ||
     sealed.kind === "leaver" ||
     sealed.kind === "undo_repaid" ||
     sealed.kind === "correct_payment" ||

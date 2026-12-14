@@ -289,6 +289,14 @@ export const standingOf = Effect.fn("KinStatements.standing")(function* (
   const reading = readingOf(stored);
   const groups = review === undefined ? [] : [...review.matches.values()];
   const count = (name: string) => groups.filter((one) => one.group === name).length;
+  const balance =
+    review?.statement.check.status === "adds_up"
+      ? review.statement.openingMinor === null
+        ? "adds up after the first balance"
+        : "adds up"
+      : review?.statement.check.status === "off"
+        ? "doesn't check out"
+        : "unchecked";
   return reading !== undefined && isReading(stored)
     ? `Waiting on its agent to read ${reading.total} pages (${reading.read} given so far).`
     : stored.status === "needs_password"
@@ -296,7 +304,7 @@ export const standingOf = Effect.fn("KinStatements.standing")(function* (
       : review === undefined
         ? `Not read (${stored.status}).`
         : [
-            `${review.statement.rows.length} rows, ${review.statement.check.status === "adds_up" ? "adds up" : review.statement.check.status === "off" ? "doesn't check out" : "unchecked"}.`,
+            `${review.statement.rows.length} rows, ${balance}.`,
             `On its card: ${count("matched")} matched, ${count("choose")} to choose, ${count("unmatched")} unmatched, ${review.statement.rows.length - groups.length} already recorded.`,
             `${stored.appliedAt === null ? "Not confirmed" : "Confirmed"}; ${held?.n ?? 0} rows recorded from it.`,
           ].join(" ");

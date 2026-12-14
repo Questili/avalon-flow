@@ -2,7 +2,7 @@ import { KinChatError, type KinOrgId, type KinPersonId } from "@t3tools/contract
 import * as Effect from "effect/Effect";
 import { sectionOnFor } from "../../shell/KinShell.ts";
 import { describe, escape } from "./describe.ts";
-import type { Process, Term } from "./model.ts";
+import { clientEquality, type Process, type Term } from "./model.ts";
 import { workflowRecord } from "./recordAccess.ts";
 
 // Only a required equality narrows the audience. A reference inside an alternative,
@@ -16,22 +16,6 @@ function requiredClient(term: Term | undefined): string | undefined {
     }
   }
   return clientEquality(term);
-}
-
-function clientEquality(term: Term | undefined): string | undefined {
-  if (!term || typeof term !== "object" || !("calculation" in term) || term.calculation !== "equal")
-    return;
-  const [a, b] = term.values;
-  const field = typeof a === "string" ? b : a;
-  const value = typeof a === "string" ? a : b;
-  if (
-    field &&
-    typeof field === "object" &&
-    "field" in field &&
-    field.field === "client" &&
-    typeof value === "string"
-  )
-    return value;
 }
 
 export function workflowClient(process: Process) {
@@ -58,11 +42,13 @@ export const workflowSummary = Effect.fn("SpaceProcesses.workflowSummary")(funct
   const { start } = process;
   if (!("list" in start)) return describe(process);
   const subject =
-    start.list === "work"
-      ? "shared tasks"
-      : start.list === "projects"
-        ? "shared projects"
-        : "shared entries";
+    start.list === "deals"
+      ? "non-private deals"
+      : start.list === "work"
+        ? "shared tasks"
+        : start.list === "projects"
+          ? "shared projects"
+          : "shared entries";
   const key = workflowClient(process);
   if (key === undefined)
     return `Checks eligible ${subject} across clients, including those outside this view. Page filters do not apply.\n${describe(process)}`;

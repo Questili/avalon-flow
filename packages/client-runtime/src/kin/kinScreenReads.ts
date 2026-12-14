@@ -9,6 +9,7 @@ import { AsyncResult, Atom, type AtomRegistry } from "effect/reactivity";
 
 import type { AtomCommandResult } from "../state/runtime.ts";
 import { kinPulseScopeOf, KIN_NEEDS_YOU_PAGE, type KinAttentionScope } from "./kinAttention.ts";
+import type { KinLiveScope } from "./kinScreenLive.ts";
 import type { KinClient } from "./kinClient.ts";
 import { kinListSend } from "./kinLists.ts";
 import { KIN_MONEY_PAGE, KIN_MONEY_SUMMARY } from "./kinMoneyStream.ts";
@@ -89,13 +90,18 @@ export function makeKinScreenReads(kinClient: KinClient, registry: AtomRegistry.
     input: { orgId, parts: part === "summary" ? KIN_MONEY_SUMMARY : KIN_MONEY_PAGE },
   });
   const moneyPartAtom = Atom.family((key: string) => {
-    const [environmentId, orgId, part] = JSON.parse(key) as [EnvironmentId, KinOrgId, KinMoneyPart];
+    const [environmentId, orgId, part, scope] = JSON.parse(key) as [
+      EnvironmentId,
+      KinOrgId,
+      KinMoneyPart,
+      KinLiveScope,
+    ];
     return Atom.make((get) =>
       AsyncResult.map(
-        get(kinClient.moneyLive(moneyStreamInput({ environmentId, orgId }, part))),
+        get(kinClient.moneyLive(moneyStreamInput({ environmentId, orgId }, part), scope)),
         (live) => live[part],
       ),
-    ).pipe(Atom.withLabel(`kin:money:part:${part}:${environmentId}`));
+    ).pipe(Atom.setIdleTTL(0), Atom.withLabel(`kin:money:part:${part}:${environmentId}`));
   });
   /**
    * `part` from Money's stream for the owner level on a host that streams Money. Null where screens
@@ -106,15 +112,16 @@ export function makeKinScreenReads(kinClient: KinClient, registry: AtomRegistry.
     part: P,
     ownerLevel: boolean,
     streamed: boolean | null,
+    scope: KinLiveScope,
   ): KinMoneyLiveRead<P> | null | undefined => {
     const where = kinLiveOrPlain(ownerLevel, streamed);
     if (where === "plain") return null;
     if (where === "waiting") return undefined;
     return {
-      atom: moneyPartAtom(JSON.stringify([target.environmentId, target.orgId, part])) as Atom.Atom<
-        AsyncResult.AsyncResult<Part<P>, unknown>
-      >,
-      refresh: () => registry.refresh(kinClient.moneyLive(moneyStreamInput(target, part))),
+      atom: moneyPartAtom(
+        JSON.stringify([target.environmentId, target.orgId, part, scope]),
+      ) as Atom.Atom<AsyncResult.AsyncResult<Part<P>, unknown>>,
+      refresh: () => registry.refresh(kinClient.moneyLive(moneyStreamInput(target, part), scope)),
     };
   };
   /**

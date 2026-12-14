@@ -74,9 +74,8 @@ export const KIN_COMPANY = {
       ),
     ],
     leaves: msg(
-      "This is a partial copy. Credentials, sessions and bank details stay out. See README.txt for details.",
+      "It is not a full backup. Credentials, sessions and bank details stay out. See README.txt for details.",
     ),
-    onComputer: msg("On your computer, open Settings › Company details › Download everything."),
     action: "Download everything",
     preparing: "Preparing…",
     started: "Your download has started.",

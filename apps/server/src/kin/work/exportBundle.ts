@@ -28,7 +28,7 @@ import type { PayloadSigner } from "../../auth/PayloadSigner.ts";
 import type { SecretStoreError } from "../../auth/ServerSecretStore.ts";
 import * as ServerConfig from "../../config.ts";
 import type { PersonIdentity } from "../chat/KinIdentity.ts";
-import { accessSql, ownerLevel } from "../people/KinAccess.ts";
+import { accessSql, isOwnerLevelSql } from "../people/KinAccess.ts";
 import type {
   ImportClient,
   ImportEntry,
@@ -91,13 +91,25 @@ const ownerOnly = new KinChatError({
   message: "Only the owner or a co-owner can download everything.",
 });
 
+const activeOwner = Effect.fn("KinExport.activeOwner")(function* (
+  orgId: KinOrgId,
+  personId: KinPersonId,
+) {
+  const sql = yield* SqlClient.SqlClient;
+  const rows =
+    yield* sql`SELECT 1 FROM kin_people p WHERE p.org_id = ${orgId} AND p.person_id = ${personId}
+    AND p.removed_at IS NULL AND ${sql.literal(isOwnerLevelSql("p"))}`;
+  return rows.length > 0;
+}, workFailure);
+
 /** The owner-level person of `orgId` among the caller's people, or the refusal. */
 export const theOrgOwner = Effect.fn("KinExport.owner")(function* (
   people: ReadonlyArray<PersonIdentity>,
   orgId: KinOrgId,
 ) {
   const person = people.find((one) => one.orgId === orgId);
-  if (person === undefined || !(yield* ownerLevel(orgId, person.personId))) return yield* ownerOnly;
+  if (person === undefined || !(yield* activeOwner(orgId, person.personId)))
+    return yield* ownerOnly;
   return person;
 });
 
@@ -675,7 +687,7 @@ const make = Effect.fn("KinExport.make")(function* (
     "docs/      Each doc as it reads now, and the files docs show.",
     "files/     Files kept on entries, such as invoice PDFs and receipts, and on their comments.",
     "comments.jsonl  Each entry's comments, oldest first.",
-    "people.jsonl  Teammates, roles and access switches. Profile pictures are in people/.",
+    "people.jsonl  Teammates, their @handles, roles and access switches. Profile pictures are in people/.",
     "contacts.jsonl  The contact logged with each client: calls, meetings, emails and messages.",
     `${MISSING_FILE}     Only when a file couldn't be included: which ones, and why.`,
     "",
@@ -721,7 +733,7 @@ export const exportZip = Effect.fn("KinExport.zip")(function* (
   orgId: KinOrgId,
   personId: KinPersonId,
 ) {
-  if (!(yield* ownerLevel(orgId, personId))) return yield* ownerOnly;
+  if (!(yield* activeOwner(orgId, personId))) return yield* ownerOnly;
   const sql = yield* SqlClient.SqlClient;
   const [owner] = yield* sql<{ personId: KinPersonId }>`SELECT p.person_id AS "personId"
     FROM kin_people p
