@@ -15397,10 +15397,11 @@
   "b3b87fb870e58948": "Unpin",
   "107ff5d9c23c6c12": "Pin",
   "c482c77e0c64f704": "Clear this layout",
-  "afe07f629c10fc97": "Decimal point (.)",
-  "2027e72ef3d2881f": "Decimal comma (,)",
-  "36976fbc1ef4d1eb": ["Row ", ["line"], ": “", ["source"], "” → ", ["amount"]],
-  "4578ce2d4b0125f2": ["Row ", ["line"], ": what does “", ["source"], "” mean?"],
-  "c9e73baf5e2bf1f0": "Which decimal separator does this file use?",
-  "eac2e00be9db834a": "This choice applies to all ambiguous deal values in this file."
+  "afe07f629c10fc97": "소수점으로 마침표 사용 (.)",
+  "2027e72ef3d2881f": "소수점으로 쉼표 사용 (,)",
+  "36976fbc1ef4d1eb": ["행 ", ["line"], ": “", ["source"], "” → ", ["amount"]],
+  "4578ce2d4b0125f2": ["행 ", ["line"], ": “", ["source"], "”은 얼마인가요?"],
+  "c9e73baf5e2bf1f0": "이 파일의 소수점 기호는 무엇인가요?",
+  "eac2e00be9db834a": "이 선택은 파일에서 두 가지로 읽을 수 있는 모든 거래 금액에 적용됩니다.",
+  "6a468bcefa6d9254": "기존 회사를 선택하면 이미 입력한 내용은 유지하고 누락된 정보만 채웁니다."
 }

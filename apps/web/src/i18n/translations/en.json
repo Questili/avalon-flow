@@ -25105,5 +25105,6 @@
   "36976fbc1ef4d1eb": ["Row ", ["line"], ": “", ["source"], "” → ", ["amount"]],
   "4578ce2d4b0125f2": ["Row ", ["line"], ": what does “", ["source"], "” mean?"],
   "c9e73baf5e2bf1f0": "Which decimal separator does this file use?",
-  "eac2e00be9db834a": "This choice applies to all ambiguous deal values in this file."
+  "eac2e00be9db834a": "This choice applies to all ambiguous deal values in this file.",
+  "6a468bcefa6d9254": "Choose an existing company to fill in missing details without replacing yours."
 }

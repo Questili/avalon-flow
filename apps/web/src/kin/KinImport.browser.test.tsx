@@ -251,7 +251,7 @@ describe("KinImportView", () => {
       ...proposal.asks,
       amountExamples: [
         { line: 2, source: "12,500", dot: "KWD 12,500.000", comma: "KWD 12.500" },
-        { line: 3, source: "15.750", dot: "KWD 15.750", comma: "KWD 15,750.000" },
+        { line: 3, source: "15,750", dot: "KWD 15,750.000", comma: "KWD 15.750" },
       ],
     };
     state.check = vi.fn((value: unknown) => {
@@ -274,7 +274,7 @@ describe("KinImportView", () => {
       <KinImportView {...target} directory={names as never} onOpenDeals={null} />,
     );
     const file = new File(
-      ['Company,Amount\nInvented Kestrel Freight,"12,500"\nInvented Amber,15.750\n'],
+      ['Company,Amount\nInvented Kestrel Freight,"12,500"\nInvented Amber,"15,750"\n'],
       "deals.csv",
       {
         type: "text/csv",
@@ -291,10 +291,10 @@ describe("KinImportView", () => {
     await expect.element(comma).not.toBeChecked();
     await userEvent.click(dot);
     await expect.element(dot).toBeChecked();
-    await expect.element(screen.getByText(/Row 3: .*15\.750.*KWD 15\.750/)).toBeVisible();
+    await expect.element(screen.getByText(/Row 3: .*15,750.*KWD 15,750\.000/)).toBeVisible();
     await userEvent.click(comma);
     await expect.element(comma).toBeChecked();
-    await expect.element(screen.getByText(/Row 3: .*15\.750.*KWD 15,750\.000/)).toBeVisible();
+    await expect.element(screen.getByText(/Row 3: .*15,750.*KWD 15\.750/)).toBeVisible();
     await expect.element(bringIn).toBeEnabled();
     await userEvent.click(bringIn);
     expect(host.apply).toHaveBeenCalledWith(
