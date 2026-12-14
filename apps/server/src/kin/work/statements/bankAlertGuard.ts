@@ -18,6 +18,8 @@ const NON_AMOUNT_LABEL =
   /\b(?:account|a\/c|card)(?:\s+(?:no\.?|number|ending(?:\s+(?:in|with))?))?\s*:?\s*$|\b(?:ref(?:erence)?|utr)(?:\s+(?:no\.?|number))?\s*:?\s*$/i;
 const NOT_MOVED =
   /\b(?:not|never|failed|declined|rejected|reversed|scheduled|pending|will|ignore|reply|due|upcoming|hold|blocked|requested|to be)\b/i;
+const UNDONE_STATUS =
+  /^(?:(?:the|this|your)\s+)?(?:(?:transaction|txn|payment|transfer)\s+)?(?:status\s*:\s*)?(?:(?:has\s+been|was|is)\s+)?(?:failed|declined|cancelled|canceled|unsuccessful|(?<reversal>reversed|refunded))$/i;
 const CURRENCY_LABEL = /\bcurrency(?: code)?\s*:\s*(\S+)/gi;
 const CURRENCY_TOKEN = String.raw`(?:[A-Z]{3}|[A-Za-z]{0,3}\p{Sc}|[Rr][Ss]\.?)`;
 const currencyBefore = new RegExp(String.raw`(?<![\p{L}\p{Sc}])(${CURRENCY_TOKEN})[ \t]*$`, "u");
@@ -151,6 +153,12 @@ export const verifyBankAlert = (
     !/^\d{4,34}$/.test(read.account)
   )
     return null;
+
+  // Keep the question mark in “Payment failed? Contact support.” A reversal can be a real credit.
+  for (const block of text.split(/[\r\n;!]|\.(?=\s|$)|(?<=\?)/)) {
+    const status = UNDONE_STATUS.exec(block.trim());
+    if (status && (direction === "debit" || !status.groups?.reversal)) return null;
+  }
 
   const figures = [...figuresIn(text)];
   const currencyLabels = [...text.matchAll(CURRENCY_LABEL)].map((m) => m[1]!);

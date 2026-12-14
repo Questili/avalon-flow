@@ -665,3 +665,78 @@ ${UPI_DEBIT}`),
       }),
   );
 });
+
+describe("a bank status in a separate sentence or row", () => {
+  const movement = (direction: "debit" | "credit") =>
+    `INR 1,250.00 has been ${direction === "debit" ? "debited from" : "credited to"} account **9671 on 24-11-2026. UTR No: INVENTED5.`;
+  const table = "Debited: INR 1,250.00\nAccount: **9671\nDate: 24-11-2026\nUTR No: INVENTED5";
+  const check = (direction: "debit" | "credit", text: string) =>
+    readApprovedAlert(
+      mail(text, { date: "Tue, 24 Nov 2026 14:05:09 +0530" }),
+      "alerts@harborbank.example",
+      ["9671"],
+      "INR",
+      {
+        read: () =>
+          Effect.succeed({
+            ...transaction,
+            direction,
+            currency: "INR",
+            account: "9671",
+            date_printed: "24-11-2026",
+            date: "2026-11-24",
+            reference: "INVENTED5",
+            counterparty: null,
+            balance: null,
+          }),
+      },
+    );
+
+  const failures = [
+    "Status: Failed",
+    "Your txn was declined.",
+    "This transaction has been cancelled.",
+    "The payment is canceled.",
+    "Transfer unsuccessful.",
+  ];
+  const reversals = [
+    "Transaction reversed.",
+    "Payment refunded.",
+    "\nTransaction status: REVERSED",
+  ];
+  it.effect.each([
+    ...[...failures, ...reversals].map(
+      (status) => ["debit", `${movement("debit")} ${status}`] as const,
+    ),
+    ...failures.map((status) => ["credit", `${movement("credit")} ${status}`] as const),
+    ["debit", `${table}\nStatus: Failed`] as const,
+  ])("refuses a movement undone by its status: %s %s", ([direction, text]) =>
+    Effect.gen(function* () {
+      assert.deepStrictEqual(yield* check(direction, text), {
+        _tag: "rejected",
+        reason: "unparsed",
+      });
+    }),
+  );
+
+  it.effect.each([
+    ...reversals.map((status) => ["credit", `${status}\n${movement("credit")}`] as const),
+    ...[
+      "It will be reversed within 5 days.",
+      "If this was not done by you, call us.",
+      "Help centre: what happens if a payment failed?",
+      "Payment failed? Contact support.",
+      "Status: Successful",
+      "The amount has been refunded to your card.",
+      "The amount has been refunded.",
+    ].map((status) => ["debit", `${movement("debit")} ${status}`] as const),
+    ["debit", `${table}\nStatus: Successful`] as const,
+  ])("keeps a real movement: %s %s", ([direction, text]) =>
+    Effect.gen(function* () {
+      const result = yield* check(direction, text);
+      assert.strictEqual(result._tag, "alert");
+      if (result._tag === "alert")
+        assert.include(result.alert, { direction, amountMinor: 125000, account: "9671" });
+    }),
+  );
+});
