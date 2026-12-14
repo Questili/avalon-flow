@@ -281,7 +281,7 @@ const defaultModel = Effect.fn("KinLeadProvision.defaultModel")(function* (orgId
   if (first === undefined)
     return yield* refuse(
       "no_models",
-      "Sign in to an AI account in Settings → Providers, or ask the owner to sign in.",
+      "Choose a model for this agent. If none is offered, sign in to an AI account in Settings → Providers.",
     );
   return first.model;
 });

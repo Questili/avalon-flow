@@ -442,7 +442,7 @@ const noModels = () => {
   const hit = fromCall(
     "kin/lead/KinLeadProvision.ts",
     "refuse",
-    "Sign in to an AI account in Settings → Providers, or ask the owner to sign in.",
+    "Choose a model for this agent. If none is offered, sign in to an AI account in Settings → Providers.",
   );
   if (hit.reason !== "no_models") throw new Error("Refresh the missing model refusal.");
   return hit;
