@@ -30,6 +30,8 @@ export const phoneHome = {
 
 const resetToHome = () =>
   whenRootNavigationReady(() => {
+    // Home changes while kinLetGo is still removing the computer, before it clears kinLeavingAtom;
+    // a join sheet waiting on that sign-out survives only while this order holds.
     const leaving = appAtomRegistry.get(kinLeavingAtom).length > 0;
     const routes = rootNavigationRef.getRootState()?.routes ?? [];
     rootNavigationRef.dispatch(CommonActions.reset(kinShellReset(routes, leaving)));
