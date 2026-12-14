@@ -70,6 +70,7 @@ export const KIN_PROFILE_COPY = {
 
 export const KIN_GITHUB_LOGIN = {
   label: "GitHub username",
+  who: "Only for people whose code is on GitHub.",
   none: "Not set",
   unconfirmed: (person: string) => `Set by ${person}, not confirmed`,
   waiting: "Waiting for the owner or a co-owner to confirm it",

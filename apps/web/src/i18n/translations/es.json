@@ -4137,7 +4137,7 @@
   "c78f941fb7ddf58d": "La persona que administra el Avalon Flow de tu equipo te quitó el acceso o cerró la sesión de este teléfono. Pídele un enlace de invitación nuevo. Al abrirlo, recuperarás tus chats y tareas.",
   "a99a18b3c434a921": "La persona que administra el Avalon Flow de tu equipo te quitó el acceso o cerró la sesión de este navegador. Pídele un enlace de invitación nuevo. Al abrirlo, recuperarás tus chats y tareas.",
   "7b7b7987fa461b91": "Los límites están desactivados en el ordenador de Avalon Flow.",
-  "71ee2239a2ea8eb0": "Actívalos en el archivo de configuración de ese ordenador.",
+  "b679486bad73767b": "Para activarlos, pídeselo a quien configuró el ordenador de Avalon Flow.",
   "67d60b5a28d6623a": "Nueva lista",
   "bd00c756e373fda6": "Lleva el control de cualquier cosa con un nombre y algunos datos. Aparece aquí en Listas y los agentes pueden añadir elementos.",
   "bb3fb21e1082762a": "Crear lista",
@@ -10652,7 +10652,7 @@
   "6695b76e97426e7a": "Esto sacará el hilo de tu sección de fijados.",
   "d87195520fdeccd9": "¿Eliminar el hilo \"este hilo\"?",
   "5291116150ebdb1c": ["Tu acceso a ", ["company"], " ha terminado"],
-  "de0b308528c96ecf": "Vincular con un token",
+  "17a88c37a88ca65e": "Iniciar sesión con un código",
   "e56184b482c4f5d6": "Pega el enlace de invitación de tu equipo en Host y deja en blanco el código de emparejamiento.",
   "64f451eb72c76433": "Detalles y actividad",
   "7ce86e97992f0ffe": "El logotipo no se subió. Vuelve a elegirlo.",
@@ -25502,5 +25502,20 @@
     "Aún no está listo en ",
     ["environment"],
     ". Pide a quien lo gestiona que lo configure."
-  ]
+  ],
+  "9ae4000ba3327b70": "Solo las cifras compartidas con el equipo.",
+  "4e915f07f7dc803c": [
+    "Solo las cifras compartidas con el equipo y el dinero archivado en ",
+    ["projects"],
+    "."
+  ],
+  "1123b8fd42e6a61f": ["Solo el dinero archivado en ", ["projects"], "."],
+  "0eea9719fe9b2c5f": "No hay nada compartido contigo",
+  "2a148ee9e40bf4c6": "El propietario o un copropietario comparte facturas, pagos y gastos con el equipo. Todavía no hay nada compartido.",
+  "8df3ec986228741b": [
+    "El propietario o un copropietario comparte cifras con el equipo, y el dinero archivado en ",
+    ["projects"],
+    " aparece aquí. Todavía no hay."
+  ],
+  "fbe236c89d9bafd3": ["El dinero archivado en ", ["projects"], " aparece aquí. Todavía no hay."]
 }

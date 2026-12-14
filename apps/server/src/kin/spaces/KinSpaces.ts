@@ -2584,6 +2584,9 @@ export const viewWithMeta = Effect.fn("KinSpaces.viewWithMeta")(function* (
         ? {
             team: {
               rev: now$.teamRev,
+              ...(from === "starter" && now$.effective?.body != null
+                ? { shown: true as const }
+                : {}),
               ...(now$.archived ? { archived: true as const } : {}),
               ...(now$.custom.length
                 ? {

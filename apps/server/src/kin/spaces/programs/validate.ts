@@ -414,6 +414,8 @@ function parseActionWith(
     (obj) => {
       switch (action) {
         case "createTask": {
+          if (Object.hasOwn(obj, "owner"))
+            fail("Leave out owner: a workflow’s tasks go to the workflow’s maker.");
           checkAllowedKeys(obj, ["title", "notes"], "createTask details");
           if (!Object.hasOwn(obj, "title")) fail("createTask requires a title.");
           const title = parseNonEmptyTextTerm(ctx, obj.title, "Task title");
@@ -681,7 +683,7 @@ function parseStart(ctx: Context, input: unknown): Start {
         fail(
           obj.when === "date"
             ? "Choose shared tasks, projects or a team list for the date."
-            : "Choose shared tasks, projects or a team list for the button.",
+            : "Record buttons work on shared tasks (work), projects and team lists (list:<id>), not Clients, Deals or Invoices. Workflows can’t send email outside the company.",
         );
       chargeChars(ctx, list.length);
       if (obj.when === "date") {

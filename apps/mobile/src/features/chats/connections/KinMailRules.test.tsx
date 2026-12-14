@@ -199,7 +199,7 @@ vi.mock("../components/KinWorkPieces", () => ({
 import { KinMailRuleScreen } from "./KinMailRules";
 
 const OFF = "Limits are switched off on Avalon Flow's computer.";
-const WHERE = "Turn them on in that computer's settings file.";
+const WHERE = "To turn them on, ask whoever set up Avalon Flow's computer.";
 const RUN_NOW_ON = "Runs it once on the newest mail it matches, even past its monthly limit.";
 const RUN_NOW_OFF = "Runs it once on the newest mail it matches.";
 

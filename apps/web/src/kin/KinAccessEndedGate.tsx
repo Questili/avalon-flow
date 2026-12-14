@@ -22,7 +22,7 @@ function KinAccessEndedGate(props: { readonly children: ReactNode }) {
   return (
     <KinAccessEndedPage left={left}>
       <Button variant="ghost" size="sm" className="mt-6" onClick={() => setPairAnyway(true)}>
-        <T>Pair with a token instead</T>
+        <T>Sign in with a code instead</T>
       </Button>
     </KinAccessEndedPage>
   );

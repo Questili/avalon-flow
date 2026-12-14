@@ -61,7 +61,8 @@ import { environment } from "../chat/TaskCard.testkit.ts";
 import { authorityLayerWithDatabase, startAgentWakeup } from "../chat/WakeupAuthority.testkit.ts";
 import * as Kin from "../layer.ts";
 import * as KinToolGate from "../mcp/KinToolGate.ts";
-import { effectiveAudience, SHARED_REFUSAL } from "../lead/Audience.ts";
+import { effectiveAudience } from "../lead/Audience.ts";
+import { REFUSAL_WORDS } from "../refusalWords.ts";
 import * as Handoff from "../lead/Handoff.ts";
 import { LeadMemory } from "../lead/LeadMemory.ts";
 import { KinLeadPrompt } from "../lead/LeadPrompt.ts";
@@ -2377,7 +2378,7 @@ it.effect("a tap on a question asked for someone goes back to the chat that aske
           text: "Dev asks what the shoot may cost.",
         }),
       );
-      assert.strictEqual(ownerOnly.message, SHARED_REFUSAL);
+      assert.strictEqual(ownerOnly.message, REFUSAL_WORDS.ownerOnly);
     }).pipe(Effect.provide(layer)),
   ),
 );
