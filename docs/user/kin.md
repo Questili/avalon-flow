@@ -36,8 +36,9 @@ On a phone, **Settings** puts **This phone** first when disconnected. Under **Ac
 **Follow-ups and watch history**. Owners and co-owners also have **Company** and **Agents & automation**.
 
 On the web and desktop, Settings has **You** (your profile, notifications and appearance) for everyone, and for the owner and co-owners
-**Company** (Team, Agents, Check-ins, What Avalon Flow checked, Connections, Sections, Deals, Memory,
-Standing rules, Company details, Avalon Flow's computer, and Recommendations). Every member has a
+**Company**: Team; **Agents & automation** (Agents, Check-ins, Standing rules, Memory and
+Recommendations); **Workspace** (Company details, Sections and Deals); Connections; and **Activity &
+host** (What Avalon Flow checked and Avalon Flow's computer). Every member has a
 **Company** group with What Avalon Flow checked (watches on their own things) and Connections (their
 own mailbox), plus Deals (read-only) when they have **Can see Clients**. On the
 computer Avalon Flow runs on, **This computer** holds the app's own settings, such as providers and models,
@@ -980,7 +981,8 @@ own check-ins, covering what they can see, in their own chat on their own time z
 enables discretionary work limits (`KIN_AGENT_WORK_LIMITS=true`; they are off by default). Once
 agents reach that limit, only your urgent messages run, on the agent's usual model, until midnight.
 
-**Settings → Company details → Stop all agents** (owners and co-owners) stops every agent at once,
+**Settings → Agents → Stop all agents** (owners and co-owners; on the phone, at the foot of
+Settings) stops every agent at once,
 for everyone: work in progress stops, scheduled work due while they are stopped is skipped, and
 nothing anyone confirms goes out. Messages wait up to a day, and every chat with an agent says the
 agents are stopped. If some work can't be stopped, Settings and those chats name what is still

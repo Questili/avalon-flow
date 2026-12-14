@@ -1,61 +1,66 @@
 #!/usr/bin/env bash
 # Each person's hours, on their own clock. Zoya works 10:00 to 18:00 and it is 20:00 where she
-# is; Arjun works the same hours and it is 12:00 where he is. The owner's relay reaches Arjun now;
-# Zoya's waits, the agent is told until when in her time, and her phone stays quiet. Switching
-# "Hold non-urgent messages outside my working hours" off lets the next one through; at 10:00 her
-# time the held one lands, once.
+# is; Arjun works the same hours and it is 12:00 where he is. The owner's relay reaches both
+# chats now: Arjun's phone rings, Zoya's gets a quiet alert (no sound). Her quiet hours are hers
+# alone to set. At 10:00 her time nothing arrives again.
 source "$(dirname "$0")/lib.sh"
-zone_at() { node -e 'const h=new Date().getUTCHours();let n=((+process.argv[1]-h)%24+24)%24;if(n>14)n-=24;process.stdout.write(n===0?"Etc/GMT":`Etc/GMT${n>0?"-":"+"}${Math.abs(n)}`)' "$1"; }
+# The instance's now (its clock may have moved ahead of the host's), as ISO.
+now_iso() { kv clock show | sed -E 's/.* · ([0-9T:-]+Z) UTC .*/\1/'; }
+zone_at() { node -e 'const h=new Date(process.argv[2]).getUTCHours();let n=((+process.argv[1]-h)%24+24)%24;if(n>14)n-=24;process.stdout.write(n===0?"Etc/GMT":`Etc/GMT${n>0?"-":"+"}${Math.abs(n)}`)' "$1" "$(now_iso)"; }
 q() { kv db "$1" | tail -n +2 | tail -1; }
+CAPTURE="$ROOT/.t3/kin-verify/${KIN_VERIFY_INSTANCE:-default}/userdata/kin-push-capture.jsonl"
 ZOYA="$(q "select person_id from kin_people where display_name = 'Zoya Sheikh'")"
 ARJUN="$(q "select person_id from kin_people where display_name = 'Arjun Rao'")"
 HOURS='{"days":[0,1,2,3,4,5,6],"start":"10:00","end":"18:00"}'
-# A line to someone who wrote in that chat in the last 10 minutes answers them and never waits.
+# A line to someone who wrote in that chat in the last 10 minutes answers them and rings as asked.
 kv clock advance 11m >/dev/null
 EVENING="$(zone_at 20)"
 NOON="$(zone_at 12)"
 kv as owner rpc kin.people.updateProfile "{\"personId\":\"$ZOYA\",\"timeZone\":\"$EVENING\",\"workHours\":$HOURS}" >/dev/null
 kv as owner rpc kin.people.updateProfile "{\"personId\":\"$ARJUN\",\"timeZone\":\"$NOON\",\"workHours\":$HOURS}" >/dev/null
-# Only she sets her switch: the owner can't.
-refused="$(kv as owner rpc kin.people.updateProfile "{\"personId\":\"$ZOYA\",\"holdOutsideHours\":false}" 2>&1 || true)"
-expect_in "$refused" "Only they can set" "the owner switched Zoya's holding off for her"
-kv as zoya rpc kin.push.registerDevice "{\"token\":\"$(printf 'b%.0s' {1..64})\",\"platform\":\"ios\",\"apsEnvironment\":\"development\"}" >/dev/null
-pushes() { kv push sent | rg -c "/bbbbbb" || echo 0; }
-before="$(pushes)"
+trap 'for id in "$ZOYA" "$ARJUN"; do kv as owner rpc kin.people.updateProfile "{\"personId\":\"$id\",\"timeZone\":\"Asia/Kolkata\",\"workHours\":null}" >/dev/null; done' EXIT
+# Only she sets her quiet hours: the owner can't.
+refused="$(kv as owner rpc kin.people.updateProfile "{\"personId\":\"$ZOYA\",\"quietHours\":{\"from\":\"21:00\",\"to\":\"07:00\"}}" 2>&1 || true)"
+expect_in "$refused" "Only they can set their quiet hours" "the owner set Zoya's quiet hours for her"
+ZTOKEN="$(node -e 'process.stdout.write(require("node:crypto").createHash("sha256").update("zoya-"+process.argv[1]).digest("hex"))' "$RUN")"
+ATOKEN="$(node -e 'process.stdout.write(require("node:crypto").createHash("sha256").update("arjun-"+process.argv[1]).digest("hex"))' "$RUN")"
+kv as zoya rpc kin.push.registerDevice "{\"token\":\"$ZTOKEN\",\"platform\":\"ios\",\"apsEnvironment\":\"development\"}" >/dev/null
+kv as arjun rpc kin.push.registerDevice "{\"token\":\"$ATOKEN\",\"platform\":\"ios\",\"apsEnvironment\":\"development\"}" >/dev/null
+# `<count> <sounds> <passive>` of the pushes to one device whose banner holds the text.
+alerts() {
+  [[ -f "$CAPTURE" ]] || { echo "0 0 0"; return; }
+  node -e '
+const [file, token, text] = process.argv.slice(1);
+const hits = require("node:fs").readFileSync(file, "utf8").split("\n").filter(Boolean).map(JSON.parse)
+  .filter((p) => p.token === token && (p.payload?.aps?.alert?.body ?? "").includes(text));
+const aps = hits.map((p) => p.payload.aps);
+process.stdout.write(`${hits.length} ${aps.filter((a) => a.sound !== undefined).length} ${aps.filter((a) => a["interruption-level"] === "passive").length}`);' "$CAPTURE" "$1" "$2"
+}
+wait_alert() { for _ in $(seq 1 30); do [[ "$(alerts "$1" "$2")" != "0 0 0" ]] && return 0; sleep 1; done; }
 
 TO_ARJUN="Proof h$RUN: the deck review is at 15:00."
 out="$(kv tool chief kin_relay "{\"to\":\"Arjun Rao\",\"text\":\"$TO_ARJUN\"}" --as-turn-of owner)"
 expect_in "$out" "kin_relay: ok" "the relay to Arjun was refused: $out"
 [[ "$(q "select count(*) from kin_messages where body = '$TO_ARJUN'")" == 1 ]] ||
   fail "the relay to Arjun, in his working hours, didn't land now"
+wait_alert "$ATOKEN" "$TO_ARJUN"
+[[ "$(alerts "$ATOKEN" "$TO_ARJUN")" == "1 1 0" ]] || fail "Arjun's phone didn't ring once in his hours ($(alerts "$ATOKEN" "$TO_ARJUN"))"
 
 TO_ZOYA="Proof z$RUN: the clinic sent new photos for the shortlist."
 out="$(kv tool chief kin_relay "{\"to\":\"Zoya Sheikh\",\"text\":\"$TO_ZOYA\"}" --as-turn-of owner)"
 expect_in "$out" "kin_relay: ok" "the relay to Zoya was refused: $out"
-expect_in "$out" "off until 10:00 their time" "the agent wasn't told when Zoya gets it"
-[[ "$(q "select count(*) from kin_messages where body = '$TO_ZOYA'")" == 0 ]] ||
-  fail "the relay reached Zoya outside her working hours"
-[[ "$(pushes)" == "$before" ]] || fail "the held relay pushed Zoya's phone"
-
-# Her switch off: the next one goes through at once.
-kv as zoya rpc kin.people.updateProfile "{\"personId\":\"$ZOYA\",\"holdOutsideHours\":false}" >/dev/null
-NOW_ZOYA="Proof n$RUN: the shortlist call moved to Friday."
-kv tool chief kin_relay "{\"to\":\"Zoya Sheikh\",\"text\":\"$NOW_ZOYA\"}" --as-turn-of owner >/dev/null
-[[ "$(q "select count(*) from kin_messages where body = '$NOW_ZOYA'")" == 1 ]] ||
-  fail "with her switch off, the relay still waited"
-kv as zoya rpc kin.people.updateProfile "{\"personId\":\"$ZOYA\",\"holdOutsideHours\":true}" >/dev/null
-
-# 10:00 her time: what waited lands, once.
-due="$(q "select deliver_at from kin_held_posts where body like '%$TO_ZOYA%' and delivered_at is null")"
-[[ -n "$due" ]] || fail "nothing of Zoya's waits"
-kv as owner rpc kin.people.updateProfile "{\"personId\":\"$ZOYA\",\"timeZone\":\"$(zone_at 11)\"}" >/dev/null
-kv clock advance "$(((due - $(date +%s) * 1000) / 60000 + 2))m" >/dev/null
-for _ in $(seq 1 90); do
-  [[ "$(q "select count(*) from kin_messages where body = '$TO_ZOYA'")" == 1 ]] && break
-  sleep 1
-done
+expect_in "$out" "Sent in Zoya Sheikh's chat with you" "the agent wasn't told it reached Zoya now"
 [[ "$(q "select count(*) from kin_messages where body = '$TO_ZOYA'")" == 1 ]] ||
-  fail "the held relay isn't in Zoya's chat once at the start of her day"
-kv as owner rpc kin.people.updateProfile "{\"personId\":\"$ZOYA\",\"timeZone\":\"Asia/Kolkata\",\"workHours\":{\"days\":[0,1,2,3,4,5,6],\"start\":\"00:00\",\"end\":\"23:59\"}}" >/dev/null
-kv as owner rpc kin.people.updateProfile "{\"personId\":\"$ARJUN\",\"timeZone\":\"Asia/Kolkata\",\"workHours\":{\"days\":[0,1,2,3,4,5,6],\"start\":\"00:00\",\"end\":\"23:59\"}}" >/dev/null
-pass "Arjun at 12:00 his time got it now; Zoya at 20:00 hers waited until 10:00 her time, silent, and her switch off let one through"
+  fail "the relay to Zoya, outside her working hours, didn't land in her chat now"
+[[ "$(q "select count(*) from kin_held_posts where body like '%$TO_ZOYA%'")" == 0 ]] || fail "the relay to Zoya was held"
+wait_alert "$ZTOKEN" "$TO_ZOYA"
+[[ "$(alerts "$ZTOKEN" "$TO_ZOYA")" == "1 0 1" ]] ||
+  fail "Zoya's phone didn't get one quiet alert outside her hours ($(alerts "$ZTOKEN" "$TO_ZOYA"))"
+
+# 10:00 her time: nothing arrives again.
+kv as owner rpc kin.people.updateProfile "{\"personId\":\"$ZOYA\",\"timeZone\":\"$(zone_at 11)\"}" >/dev/null
+kv clock advance 15h >/dev/null
+sleep 10 # the held-post sweep runs on its next tick; nothing must post
+[[ "$(q "select count(*) from kin_messages where body = '$TO_ZOYA'")" == 1 ]] || fail "the relay reached Zoya's chat more than once"
+[[ "$(alerts "$ZTOKEN" "$TO_ZOYA" | cut -d' ' -f1)" == 1 ]] || fail "Zoya's phone was told again at the start of her day"
+pass "Arjun at 12:00 his time got it now with a ring; Zoya at 20:00 hers got it now with one quiet alert and nothing again at 10:00; only she sets her quiet hours"

@@ -11,6 +11,10 @@ import {
   KinOrgId,
   KinPersonId,
   KinSpaceId,
+  type KinSpaceSource,
+  KinSpaceView,
+  kinSpaceStarterEntries,
+  kinSpaceSourceRows,
   ProviderInstanceId,
   ThreadId,
 } from "@t3tools/contracts";
@@ -236,6 +240,110 @@ const createDesk = (team = false) =>
   SpaceTools.shape(scope, decodeShape(team ? { ...cashDesk, team } : cashDesk)).pipe(
     Effect.map(decodeResult),
   );
+
+it.effect.each(["date", "text"] as const)(
+  "Clients: Renewal date added as %s keeps its meaning",
+  (kind) =>
+    Effect.gen(function* () {
+      yield* seed;
+      yield* chiefRequest;
+      const space = "clients";
+      for (const name of ["Invented Elm", "Invented Spruce", "Invented Pine"])
+        yield* Clients.createParty([owner], { orgId, name, clientRequestId: name });
+      const added = yield* SpaceTools.shape(
+        scope,
+        decodeShape({
+          space,
+          team: true,
+          rev: 0,
+          field: { _tag: "add", list: "clients", label: "Renewal date", kind },
+        }),
+      ).pipe(Effect.map(decodeResult));
+      if (!added.ok || !added.addedField) return assert.fail(JSON.stringify(added));
+      const { name } = added.addedField;
+      assert.deepStrictEqual(added.addedField, {
+        name,
+        list: "clients",
+        label: "Renewal date",
+        kind: "text",
+        ...(kind === "date" ? { format: "date" } : {}),
+      });
+      const view = () =>
+        KinSpaces.view([owner], { orgId, space }).pipe(Effect.map(Schema.decodeSync(KinSpaceView)));
+      const initial = yield* view();
+      assert.deepStrictEqual(initial.team?.fields, [added.addedField]);
+      const clients = initial.lists.find((one) => one.list === "clients")!;
+      assert.strictEqual(clients.fields.find((field) => field.name === name)?.kind, kind);
+      const caller = KinSpaces.personCaller([owner], orgId, "kin.spaces.change");
+      if (isChatError(caller)) return yield* caller;
+      const rows = clients.rows.filter((row) => row.values.kind === "client");
+      const edit = (index: number, value: string | number | null, rev = rows[index]!.rev) => {
+        const { key } = rows[index]!;
+        return KinSpaces.change(caller, {
+          orgId,
+          space,
+          change: { _tag: "edit", list: "clients", key, rev, values: { [name]: value } },
+        });
+      };
+      if (kind === "date") {
+        for (const bad of ["next week", "2027-02-29", "2028-02-29T12:00", 20280229]) {
+          const error = yield* Effect.flip(edit(0, bad));
+          if (!isChatError(error)) return assert.fail(String(error));
+          assert.strictEqual(error.reason, "invalid_state");
+          assert.strictEqual(error.message, "Enter a date as YYYY-MM-DD, like 2028-02-29.");
+        }
+      }
+      const early = kind === "date" ? "2028-02-29" : "April 2029";
+      const late = kind === "date" ? "2029-01-02" : "May 2028";
+      const saved = yield* edit(0, late);
+      yield* edit(1, early);
+      const source = kinSpaceStarterEntries("clients").source;
+      const sorted = (dir: "asc" | "desc") => ({ ...source, sort: { field: name, dir } });
+      const put = yield* SpaceTools.shape(scope, {
+        space,
+        rev: 0,
+        ops: [
+          {
+            op: "set",
+            part: "entries",
+            props: { source: sorted("asc"), columns: ["title", name] },
+          },
+        ],
+      });
+      if (!put.ok) return assert.fail(JSON.stringify(put.errors));
+      const after = yield* view();
+      const list = after.lists.find((one) => one.list === "clients")!;
+      const entries = after.body.pages[0]!.blocks[0]!;
+      if (entries.type !== "list") return assert.fail("Expected Clients list");
+      const values = (filter: KinSpaceSource) =>
+        kinSpaceSourceRows(filter, list.fields, list.rows, {
+          me: after.me,
+          now: Date.parse("2028-02-28"),
+        }).map((row) => row.values[name]);
+      assert.deepStrictEqual(values(entries.source), [early, late, null]);
+      assert.deepStrictEqual(values(sorted("desc")), [late, early, null]);
+      const where = [
+        { field: name, op: "after", value: "today" },
+        { field: name, op: "before", value: "today+7" },
+      ] as const;
+      const calendar = yield* SpaceTools.shape(scope, {
+        space,
+        rev: put.rev,
+        ops: [
+          {
+            op: "set",
+            part: "entries",
+            props: { layout: "calendar", dateField: name, source: { list: "clients", where } },
+          },
+        ],
+      });
+      assert.strictEqual(calendar.ok, kind === "date", JSON.stringify(calendar));
+      assert.deepStrictEqual(values({ list: "clients", where }), kind === "date" ? [early] : []);
+      yield* edit(0, null, saved.rev);
+      const cleared = (yield* view()).lists.find((one) => one.list === "clients")!;
+      assert.isNull(cleared.rows.find((row) => row.key === saved.key)?.values[name]);
+    }).pipe(Effect.provide(layer)),
+);
 
 it.effect.each(["Chief", "screen"] as const)(
   "placing a new team column reuses its id and rev; undo retires only a same-turn field (added by %s)",

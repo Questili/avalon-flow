@@ -7,7 +7,7 @@ WORD="courier$RUN"
 QUESTION="Which $WORD do we use for the Lumen samples?"
 search_as() { kv as "$1" rpc kin.search "{\"text\":\"$WORD\",\"everything\":true}"; }
 
-out="$(kv tool chief kin_ask "{\"question\":\"$QUESTION\",\"detail\":\"Bluedart is a day faster; DTDC is ₹40 cheaper a parcel.\",\"options\":[{\"label\":\"Bluedart\"},{\"label\":\"DTDC\"}],\"default\":\"none\",\"intent\":\"book the samples courier\"}" \
+out="$(kv tool chief kin_ask "{\"question\":\"$QUESTION\",\"detail\":\"Bluedart is a day faster; DTDC is ₹40 cheaper a parcel.\",\"answers\":[{\"label\":\"Bluedart\"},{\"label\":\"DTDC\"}]}" \
   --say "how do we send the Lumen samples?" --reply "One question for you.")"
 expect_in "$out" "kin_ask: ok" "Chief of staff's ask was refused: $out"
 expect_not_in "$(search_as owner)" '"memory"' "a decision was found before anyone answered"
@@ -15,7 +15,8 @@ expect_not_in "$(search_as owner)" '"memory"' "a decision was found before anyon
 # The owner answers on the card in his chat.
 kv as owner web open chat:chief >/dev/null
 kv as owner web wait "$QUESTION" >/dev/null || fail "the card never reached the owner's chat"
-kv as owner web click --name "Bluedart" >/dev/null
+# The Waiting list beside the chat carries the same buttons; tap the card in the chat.
+kv as owner web click --name "Bluedart" --within "Question. $QUESTION" >/dev/null
 
 # Memory saves it once the tap commits; it is a git commit, so give it a moment.
 found=""

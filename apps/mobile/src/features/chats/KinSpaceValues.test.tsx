@@ -61,7 +61,7 @@ vi.mock("../../components/ui/ListActionRow", () => ({
 vi.mock("./components/KinWorkPieces", () => ({
   KinWorkPrivateMark: ({ label }: { label: string }) => <span>{label}</span>,
 }));
-vi.mock("./state/kinWorkLink", () => ({ useKinWorkLink: () => vi.fn() }));
+vi.mock("./components/KinDayField", () => ({ KinDayField: () => null }));
 vi.mock("./state/useKinShell", () => ({ useKinSectionOn: () => true }));
 
 const block: KinSpaceFigure = {
