@@ -1,6 +1,11 @@
 import { describe, expect, it } from "vite-plus/test";
 
-import { kinSpaceMoveGroups, kinSpaceMoveRank, kinSpaceSummaryLeads } from "./kinSpaceTaskMove.ts";
+import {
+  KIN_SPACE_MOVE_TITLE,
+  kinSpaceMoveGroups,
+  kinSpaceMoveRank,
+  kinSpaceSummaryLeads,
+} from "./kinSpaceTaskMove.ts";
 
 const DAY = 86_400_000;
 const NOW = Date.parse("2026-12-14T12:00:00.000Z");
@@ -30,6 +35,12 @@ describe("kinSpaceTaskMove", () => {
       ["comingUp", ["later-mine", "undated-mine", "other-open"]],
       ["closed", ["done"]],
     ]);
+    expect(KIN_SPACE_MOVE_TITLE).toEqual({
+      needsYou: "Waiting on you",
+      waiting: "Waiting on others",
+      comingUp: "Coming up",
+      closed: "Closed",
+    });
   });
 
   it("keeps the host order inside each move group when explicit sorting is set", () => {

@@ -269,6 +269,7 @@ describe("kinSpaceRecordActions", () => {
       readonly input: KinSpaceRecordActionInput;
     }> = [
       { name: "missing param", slot: "taskActions", input: makeInput({ param: undefined }) },
+      { name: "empty param", slot: "taskActions", input: makeInput({ param: "" }) },
       {
         name: "invalid key format even when openKey matches raw string",
         slot: "taskActions",
@@ -305,6 +306,16 @@ describe("kinSpaceRecordActions", () => {
         input: makeInput({ list: "clients", slot: "taskActions", rowKey: "C-1" }),
       },
       {
+        name: "invoice opened in entryActions slot",
+        slot: "entryActions",
+        input: makeInput({ list: "invoices", slot: "entryActions", rowKey: "INV-1" }),
+      },
+      {
+        name: "custom register opened in invoiceActions slot",
+        slot: "invoiceActions",
+        input: makeInput({ list: "list:expenses", slot: "invoiceActions", rowKey: "E-1" }),
+      },
+      {
         name: "entryActions opened register differs from key page record register",
         slot: "entryActions",
         input: makeInput({
@@ -330,6 +341,11 @@ describe("kinSpaceRecordActions", () => {
         input: makeInput({ pages: [keyPage([act()])] }),
       },
       {
+        name: "record block is hidden",
+        slot: "taskActions",
+        input: makeInput({ pages: [keyPage([{ ...rec(), hidden: true }, act()])] }),
+      },
+      {
         name: "record block is inside hidden container",
         slot: "taskActions",
         input: makeInput({
@@ -342,6 +358,15 @@ describe("kinSpaceRecordActions", () => {
         name: "slot block is hidden",
         slot: "taskActions",
         input: makeInput({ pages: [keyPage([rec(), act("taskActions", "act", true)])] }),
+      },
+      {
+        name: "slot block is inside hidden container",
+        slot: "taskActions",
+        input: makeInput({
+          pages: [
+            keyPage([rec(), { type: "container", id: "wrap-act", hidden: true, blocks: [act()] }]),
+          ],
+        }),
       },
       {
         name: "record and slot are split across two different key pages",

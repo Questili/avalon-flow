@@ -147,5 +147,17 @@ describe("FigureBlock", () => {
     await filterButton.click();
     await expect.element(filterButton).toHaveAttribute("aria-pressed", "true");
     expect(screen.container.querySelector('button[aria-label="All deals"]')).toBeNull();
+
+    // With the list on another page, neither figure renders a focus button.
+    await screen.rerender(
+      <FocusedFigures
+        pages={[
+          { id: "home", blocks: [filtered, unfiltered] },
+          { id: "other", blocks: [dealList] },
+        ]}
+      />,
+    );
+    expect(screen.container.querySelector('button[aria-label="New deals"]')).toBeNull();
+    expect(screen.container.querySelector('button[aria-label="All deals"]')).toBeNull();
   });
 });

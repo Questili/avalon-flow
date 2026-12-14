@@ -536,6 +536,16 @@ describe("deals in the Prospects space", () => {
     },
   );
 
+  it("closes the deal with its own close button", async () => {
+    await page.viewport(1100, 900);
+    setup(3);
+    await using _screen = await render(<Space openKey="DL-3" />);
+    await userEvent.click(page.getByRole("button", { name: "Close deal" }));
+    await expect
+      .element(page.getByRole("heading", { name: "Invented clinic scheduling pilot", level: 2 }))
+      .not.toBeInTheDocument();
+  });
+
   it("offers Undo right after Won, and Undo reopens the deal through Deals", async () => {
     await page.viewport(1100, 900);
     const { move } = setup(3);
@@ -726,5 +736,14 @@ describe("a Space's adds in its header", () => {
     await expect
       .element(page.getByRole("button", { name: "Filter", exact: true }).first())
       .toBeVisible();
+  });
+
+  it("collapses to one plus at phone width", async () => {
+    await page.viewport(390, 900);
+    lifted();
+    await using _screen = await render(<Space />);
+    await userEvent.click(page.getByRole("button", { name: "Add", exact: true }));
+    await expect.element(page.getByRole("menuitem", { name: "New deal" })).toBeVisible();
+    await expect.element(page.getByRole("menuitem", { name: "New prospect" })).toBeVisible();
   });
 });

@@ -216,22 +216,45 @@ describe("SpaceRecordActions", () => {
     },
   );
 
-  it("never falls back to a first-page list row when view.opened omits the record", async () => {
+  it.each<{
+    readonly name: string;
+    readonly view: KinSpaceView;
+    readonly slot: KinSpaceRecordSlot;
+  }>([
+    {
+      // Never falls back to a first-page list row.
+      name: "view.opened omits the record, though the list's first page holds it",
+      view: viewOf({ param: "key", opened: false, firstPageRow: true }),
+      slot: "clientActions",
+    },
+    {
+      name: "its slot is hidden",
+      view: viewOf({
+        param: "key",
+        blocks: [RECORD, { ...SLOT("clientActions"), hidden: true }],
+      }),
+      slot: "clientActions",
+    },
+    {
+      name: "the slot belongs to another list",
+      view: viewOf({ param: "key" }),
+      slot: "taskActions",
+    },
+    {
+      name: "the record and its slot sit on different pages",
+      view: viewOf({
+        pages: [
+          { id: "rec", param: "key", blocks: [RECORD] },
+          { id: "acts", param: "key", blocks: [SLOT("clientActions")] },
+        ],
+      }),
+      slot: "clientActions",
+    },
+  ])("draws nothing when $name", async ({ view, slot }) => {
     const registry = makeSpaceTestRegistry({ environmentId, orgId, openParties: 1, detail });
     using _dispose = { [Symbol.dispose]: () => registry.dispose() };
     await using screen = await render(
-      <Harness
-        registry={registry}
-        view={viewOf({
-          param: "key",
-          blocks: [RECORD, SLOT("clientActions")],
-          opened: false,
-          firstPageRow: true,
-        })}
-        param="C-1"
-        openKey={CLIENT}
-        slot="clientActions"
-      />,
+      <Harness registry={registry} view={view} param="C-1" openKey={CLIENT} slot={slot} />,
     );
     await expect.element(screen.getByTestId("page")).toBeEmptyDOMElement();
   });

@@ -124,7 +124,29 @@ describe("kinSpaceCommands", () => {
 
   it("keeps all 21 command IDs separate from native slots and Money home subscriptions", () => {
     const commands = Object.keys(KIN_SPACE_COMMANDS) as Array<KinSpaceCommand>;
-    expect(commands).toHaveLength(21);
+    expect(commands).toEqual([
+      "newTask",
+      "newProject",
+      "newClient",
+      "newProspect",
+      "newDeal",
+      "importClients",
+      "newInvoice",
+      "newExpense",
+      "newReceipt",
+      "addBills",
+      "exchangeRates",
+      "exportClients",
+      "moneyDates",
+      "moneySubscriptions",
+      "moneyBills",
+      "moneyMonth",
+      "moneyOutlook",
+      "moneyReports",
+      "moneyInvoices",
+      "moneyQuotes",
+      "moneyGoals",
+    ]);
     for (const command of commands) {
       expect(kinSpaceIsCommand(command)).toBe(true);
       expect(kinSpaceIsNativeSlot(command)).toBe(false);

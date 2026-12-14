@@ -22,6 +22,7 @@ import {
   useKinSpaceTabs,
 } from "./KinSpaceSlots";
 
+import { kinSpaceCommandsOf } from "./state/kinSpaceCommands";
 import { kinSpaceMoneyParts, type KinSpaceKit } from "./state/kinSpaceKit";
 
 type Children = { readonly children?: ReactNode };
@@ -336,11 +337,14 @@ function TabbedSpace({ onNative }: { readonly onNative?: (slot: string) => void 
             title: "Delivery",
             blocks: [
               { type: "slot", id: "queue", slot: "taskQueue", title: "This week" },
-              { type: "slot", id: "cmd", slot: "newTask", title: "Misleading task" },
               {
                 type: "container",
                 id: "crm",
                 blocks: [
+                  { type: "slot", id: "c-task", slot: "newTask", title: "Misleading task" },
+                  { type: "slot", id: "c-prospect", slot: "newProspect", title: "Misleading lead" },
+                  { type: "slot", id: "c-deal", slot: "newDeal", title: "Misleading deal" },
+                  { type: "slot", id: "c-hidden", slot: "newExpense", hidden: true },
                   { type: "slot", id: "projects", slot: "projectList", title: "Active work" },
                   { type: "slot", id: "clients", slot: "clientDirectory", title: "Customers" },
                   {
@@ -367,6 +371,16 @@ function TabbedSpace({ onNative }: { readonly onNative?: (slot: string) => void 
             title: "Bank statements and reconciliation",
             blocks: [
               { type: "slot", id: "upload", slot: "bankStatement", title: "Send for review" },
+              {
+                type: "container",
+                id: "money-cmds",
+                blocks: [
+                  { type: "slot", id: "c-invoice", slot: "newInvoice", title: "Misleading bill" },
+                  { type: "slot", id: "c-expense", slot: "newExpense" },
+                  { type: "slot", id: "c-bills", slot: "addBills" },
+                  { type: "slot", id: "c-rates", slot: "exchangeRates" },
+                ],
+              },
             ],
           },
           { id: "record", param: "key", title: "Client record", blocks: [] },
@@ -380,6 +394,7 @@ function TabbedSpace({ onNative }: { readonly onNative?: (slot: string) => void 
     <>
       {tabs}
       <output>{activeKit.view.can.add.join(",")}</output>
+      <data value={kinSpaceCommandsOf(parts).join(",")} />
       {parts.map(
         (block) =>
           block.type === "slot" && (
@@ -398,7 +413,7 @@ function TabbedSpace({ onNative }: { readonly onNative?: (slot: string) => void 
   );
 }
 
-it("switches the native sections in nested home layouts without offering record pages as tabs", async () => {
+it("switches the native sections and the bar's commands in nested home layouts without offering record pages as tabs", async () => {
   vi.stubGlobal("IS_REACT_ACT_ENVIRONMENT", true);
   const container = document.createElement("div");
   const root = createRoot(container);
@@ -406,8 +421,9 @@ it("switches the native sections in nested home layouts without offering record 
   try {
     await act(async () => root.render(<TabbedSpace onNative={renderedSlots} />));
     expect(container.textContent).toContain("tasksprojectsclients");
-    expect(renderedSlots).not.toHaveBeenCalledWith("newTask");
-    expect(container.textContent).not.toContain("Misleading task");
+    const commands = () => container.querySelector("data")?.getAttribute("value");
+    expect(commands()).toBe("newTask,newProspect,newDeal");
+    expect(container.textContent).not.toContain("Misleading");
     expect(container.querySelector("output")?.textContent).toBe("clients");
     const tabs = () => [...container.querySelectorAll<HTMLButtonElement>('[role="tab"]')];
     expect(tabs().map((tab) => tab.textContent)).toEqual([
@@ -416,11 +432,16 @@ it("switches the native sections in nested home layouts without offering record 
     ]);
     await act(async () => tabs()[1]!.click());
     expect(container.textContent).toContain("bankStatement");
+    expect(commands()).toBe("newInvoice,newExpense,addBills,exchangeRates");
+    expect(container.textContent).not.toContain("Misleading");
     expect(container.querySelector("output")?.textContent).toBe("");
     expect(container.textContent).not.toContain("tasks");
     await act(async () => tabs()[0]!.click());
     expect(container.textContent).toContain("tasksprojectsclients");
     expect(container.textContent).not.toContain("bankStatement");
+    expect(new Set(renderedSlots.mock.calls.flat())).toEqual(
+      new Set(["taskQueue", "projectList", "clientDirectory", "bankStatement"]),
+    );
   } finally {
     await act(async () => root.unmount());
     vi.unstubAllGlobals();

@@ -198,6 +198,8 @@ describe("kinSpaceBlocks", () => {
 
     const noWhere = figure({ source: { list: "work" } });
     expect(canFocus([{ id: "home", blocks: [noWhere, listBlock()] }], noWhere)).toBe(false);
+    const emptyWhere = figure({ source: { list: "work", where: [] } });
+    expect(canFocus([{ id: "home", blocks: [emptyWhere, listBlock()] }], emptyWhere)).toBe(false);
 
     const grouped = figure({ groupBy: "state" });
     expect(canFocus([{ id: "home", blocks: [grouped, listBlock()] }], grouped)).toBe(false);
@@ -210,6 +212,14 @@ describe("kinSpaceBlocks", () => {
       ]),
     ).toBe(false);
     expect(canFocus([{ id: "home", blocks: [okFig, listBlock({ hidden: true })] }])).toBe(false);
+    expect(
+      canFocus([
+        {
+          id: "home",
+          blocks: [okFig, { id: "wrap", type: "container", hidden: true, blocks: [listBlock()] }],
+        },
+      ]),
+    ).toBe(false);
     expect(
       canFocus([{ id: "home", blocks: [okFig, listBlock({ source: { list: "deals" } })] }]),
     ).toBe(false);

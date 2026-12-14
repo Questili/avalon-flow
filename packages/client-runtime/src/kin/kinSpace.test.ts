@@ -10,7 +10,7 @@ import {
   type KinSpaceSlot,
   type KinSpaceView,
 } from "@t3tools/contracts";
-import { mFallback } from "gt-i18n";
+import { mFallback, type M, type Msg } from "gt-i18n";
 import { describe, expect, it } from "vite-plus/test";
 
 import { KIN_MONEY_BLOCKS } from "./kinMoney.ts";
@@ -153,6 +153,20 @@ describe("kinSpaceHome", () => {
     lists: [],
   });
 
+  const prospectsBody: KinSpaceBody = {
+    ...body,
+    pages: [
+      {
+        id: "home",
+        blocks: [
+          { type: "slot", id: "deal-filters", slot: "dealFilters" },
+          ...body.pages[0]!.blocks,
+        ],
+      },
+    ],
+  };
+  const prospectsView = { ...tasksView(), space: "prospects", body: prospectsBody };
+
   it("offers only readable Money sections and preserves hidden owner parts on edits", () => {
     const view: KinSpaceView = {
       ...tasksView({
@@ -214,6 +228,7 @@ describe("kinSpaceHome", () => {
     const customView = tasksView({}, "Urgent tasks");
     const customTitle = kinSpaceHome(customView, m);
     expect(customTitle.kind).toBe("tasks");
+    expect(customTitle.work).toBe("tasks");
     expect(customTitle.page?.blocks.map((block) => block.id)).toEqual(["entries"]);
     const composedCustom = kinSpaceHome(
       { ...customView, body: kinSpaceComposeHome("tasks", customView.body) },
@@ -277,6 +292,8 @@ describe("kinSpaceHome", () => {
       readonly ownerLevel?: boolean;
     }> = [
       { space: "tasks", name: "Tasks" },
+      { space: "projects", name: "Projects" },
+      { space: "clients", name: "Clients" },
       { space: "tasks", name: "Tasks", overrides: { hiddenParts: [] } },
       { space: "tasks", name: "Tasks", overrides: { hiddenParts: ["tasks", "entries"] } },
       { space: "money", name: "Money", lists: invoices },
@@ -335,15 +352,28 @@ describe("kinSpaceHome", () => {
       "block:money-folds",
     ]);
     const archivedTeam = { rev: 1, edit: true, archived: true as const };
+    const ownerMoney = { ...tasksView(), space: "money", body: moneyBody, ownerLevel: true };
+    expect(kinSpaceHome(ownerMoney, m).choices).not.toEqual([]);
+    expect(kinSpaceHome({ ...ownerMoney, team: archivedTeam }, m).choices).toEqual([]);
     expect(
       kinSpaceHome({ ...tasksView(), space: "money", body: composedMoney, team: archivedTeam }, m)
         .choices,
     ).toEqual([]);
 
-    expect(kinSpaceComposeHome("prospects", body)).toBe(body);
-    const prospects = kinSpaceHome({ ...tasksView(), space: "prospects", body }, m);
+    expect(kinSpaceComposeHome("prospects", prospectsBody)).toBe(prospectsBody);
+    const prospects = kinSpaceHome(prospectsView, m);
     expect(prospects.kind).toBeNull();
-    expect(prospects.page?.blocks.map((b) => b.id)).toEqual(["pipeline"]);
+    expect(prospects.work).toBeNull();
+    expect(prospects.money).toEqual([]);
+    expect(prospects.page?.blocks.map((b) => b.id)).toEqual(["deal-filters", "pipeline"]);
+  });
+
+  it("names an untitled block in English even when the app translates", () => {
+    const marked = ((message: string | Msg) => `«${mFallback(message)}»`) as M;
+    expect(kinSpaceHome(prospectsView, marked).choices.map((choice) => choice.label)).toEqual([
+      "«Deal filters»",
+      "Deals",
+    ]);
   });
 });
 

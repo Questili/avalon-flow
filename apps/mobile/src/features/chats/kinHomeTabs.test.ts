@@ -639,6 +639,19 @@ describe("mobile All spaces model, icons, badges, and personal pinning", () => {
       kind: "full",
       current: ["tasks", "money", "clients"],
     });
+    // A full bar still unpins: the pinned check comes before the full one.
+    expect(
+      kinBarPersonalMutation({
+        bar: fullBar,
+        current: ["tasks", "money", "clients"],
+        action: { kind: "toggle", tab: "money" },
+      }),
+    ).toEqual({
+      kind: "save",
+      scope: "personal",
+      rev: 1,
+      tabs: ["tasks", "clients"],
+    });
     expect(
       kinBarPersonalMutation({
         bar: fullBar,
