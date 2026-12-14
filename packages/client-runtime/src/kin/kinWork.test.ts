@@ -788,6 +788,21 @@ describe("kinWorkItemView", () => {
     expect(remarks()).toEqual([]);
   });
 
+  it("formats workflow origin with its Space link when openable, bare without access, and null otherwise", () => {
+    const viewOf = (workflow?: KinRecordDetail["workflow"]) =>
+      kinWorkItemView(detail(workflow ? { workflow } : {}), names, now, 50, place).workflow;
+    expect(
+      viewOf({
+        name: "Deal won kickoff",
+        space: "prospects",
+        spaceName: "Prospects",
+        status: "active",
+      }),
+    ).toEqual({ label: "Made by the workflow Deal won kickoff", space: "prospects" });
+    expect(viewOf({})).toEqual({ label: "Made by a workflow", space: null });
+    expect(viewOf()).toBeNull();
+  });
+
   it("puts who sees a task as one answer, and a pick changes only what it must", () => {
     const project = { key: "P-1", title: "Invented app" };
     const at = (sensitive: boolean, shared: boolean) =>
