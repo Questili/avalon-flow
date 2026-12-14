@@ -13,13 +13,18 @@ import {
   kinLeadChanges,
   kinLeadDraftCheck,
   kinLeadDraftOf,
+  kinLeadNoModel,
   kinLeadSaveProblem,
   kinLeadStartingModel,
   KIN_AGENTS_COPY,
 } from "@t3tools/client-runtime/kin/kinLeadPresentation";
 import { kinFormTyped } from "@t3tools/client-runtime/kin/kinWorkForms";
 import { KIN_SET_UP } from "@t3tools/client-runtime/kin/kinSetUp";
-import type { ModelSelection } from "@t3tools/contracts";
+import {
+  AuthProvidersManageScope,
+  type ModelSelection,
+  ProviderInstanceId,
+} from "@t3tools/contracts";
 import { squashAtomCommandFailure } from "@t3tools/client-runtime/state/runtime";
 import { useNavigate } from "@tanstack/react-router";
 import * as Option from "effect/Option";
@@ -43,6 +48,7 @@ import { Input } from "../components/ui/input";
 import { Label } from "../components/ui/label";
 import { Textarea } from "../components/ui/textarea";
 import { appAtomRegistry } from "../rpc/atomRegistry";
+import { useEnvironmentScope } from "../state/session";
 import { useAtomCommand } from "../state/use-atom-command";
 import { kinClient, refreshKinAgents } from "./kinClient";
 import { useKinFormDiscard } from "./KinFormDiscard";
@@ -58,6 +64,9 @@ export function KinLeadDialogHost() {
   if (target === null) return null;
   return <KinLeadDialog key={target.lead?.agentId ?? "new"} target={target} />;
 }
+
+/** Agents run on Claude unless the host allows others, so sign-in starts there. */
+const CLAUDE_INSTANCE = ProviderInstanceId.make("claudeAgent");
 
 function KinLeadDialog(props: { readonly target: KinLeadFormTarget }) {
   const { environmentId, orgId, lead, suggested } = props.target;
@@ -86,6 +95,7 @@ function KinLeadDialog(props: { readonly target: KinLeadFormTarget }) {
   const starting = kinLeadStartingModel(offered);
   const model =
     pickedModel ?? companyDefault ?? (starting === null ? null : withMediumEffort(starting));
+  const noModel = kinLeadNoModel(useEnvironmentScope(environmentId, AuthProvidersManageScope));
   const [character, setCharacter] = useState("");
   // A new company's first agent asks what it sells; the answer opens What we sell.
   const [sells, setSells] = useState("");
@@ -293,7 +303,25 @@ function KinLeadDialog(props: { readonly target: KinLeadFormTarget }) {
                 <fieldset className="flex flex-col gap-2">
                   <legend className="mb-1.5 text-sm font-medium">{KIN_LEAD_MODELS.title}</legend>
                   {model === null ? (
-                    <p className="text-xs text-destructive-foreground">{KIN_LEAD_MODELS.none}</p>
+                    <>
+                      <p className="text-xs text-destructive-foreground">{m(noModel.detail)}</p>
+                      {noModel.signIn === null ? null : (
+                        <Button
+                          size="sm"
+                          variant="outline"
+                          className="self-start"
+                          onClick={() => {
+                            closeLeadForm();
+                            void navigate({
+                              to: "/settings/providers",
+                              search: { environmentId, instanceId: CLAUDE_INSTANCE },
+                            });
+                          }}
+                        >
+                          {m(noModel.signIn)}
+                        </Button>
+                      )}
+                    </>
                   ) : (
                     <>
                       <KinAgentModelPicker

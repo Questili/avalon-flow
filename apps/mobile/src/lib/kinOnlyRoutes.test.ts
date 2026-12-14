@@ -26,6 +26,10 @@ describe("kinOnlyScreens", () => {
   it("registers no coding screen, and no second chat list, in a Kin-only build", () => {
     expect(Object.keys(kinOnlyScreens(screens, allowed))).toEqual(["Home", "KinChat"]);
   });
+
+  it("keeps the AI account sign-in a first agent needs, in a Kin-only build", () => {
+    expect(allowed.has("SettingsProviderAccounts")).toBe(true);
+  });
 });
 
 describe("kinOnlyPairingScreen", () => {
