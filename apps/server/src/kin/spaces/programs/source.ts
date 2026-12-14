@@ -30,7 +30,7 @@ import {
 } from "../customRegisterSource.ts";
 import { workflowClient, availableClient } from "./scope.ts";
 import { workflowRecord } from "./recordAccess.ts";
-import { eventSource } from "./validate.ts";
+import { DEAL_WON, eventSource, processGuide } from "./validate.ts";
 import { visitProcess, type Start, type Process, type Value, type Values } from "./model.ts";
 import { FORBIDDEN_KEYS, defineOwnValue } from "./values.ts";
 
@@ -158,6 +158,17 @@ const resolveSource = Effect.fn("KinPrograms.resolveSource")(function* (
     allowedFields: allowed,
     fieldKinds,
   } satisfies ResolvedSource;
+});
+
+export const workflowGuide = Effect.fn("SpaceProcesses.workflowGuide")(function* (
+  orgId: KinOrgId,
+  readable: readonly string[],
+) {
+  const won = yield* resolveSource(orgId, DEAL_WON).pipe(
+    Effect.as(true),
+    Effect.catchTags({ KinChatError: () => Effect.succeed(false) }),
+  );
+  return processGuide(readable, won);
 });
 
 const checkedSource = Effect.fn("SpaceProcesses.checkedSource")(function* (

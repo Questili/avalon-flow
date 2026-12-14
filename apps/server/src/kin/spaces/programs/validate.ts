@@ -211,7 +211,7 @@ function isCustomList(value: string): value is KinSpaceRegister {
   return id !== null && !FORBIDDEN_KEYS.has(id);
 }
 
-const DEAL_WON = {
+export const DEAL_WON = {
   when: "changed",
   list: "deals",
   field: "state",
@@ -856,12 +856,7 @@ export function parseProcess(input: unknown): Process {
   return process;
 }
 
-export const processGuide = [
-  "Use these workflow details.",
-  "",
-  "Process fields:",
-  "- name: title, 1-60 characters.",
-  '- start: {when:"created", list, field?, becomes?} | {when:"changed", list, field?, from?, becomes?} | {when:"every", minutes} (1-525600) | {when:"button"}. Lists: "work", "projects", or "list:<id>".',
+const stepGuide = [
   "- condition (optional): check required before steps run.",
   "- steps: up to 64 steps including routines; 32 KiB.",
   "- routines (optional): named reusable step lists ({name:[...]}); cannot circle back to themselves.",
@@ -887,6 +882,32 @@ export const processGuide = [
   "",
   "Private and sensitive records are excluded. Workflow writes don’t trigger other workflows. Permissions and notifications stay fixed.",
   "",
-  "Example:",
-  '{"name":"Kick off onboarding","start":{"when":"changed","list":"work","field":"state","becomes":"doing"},"steps":[{"action":"createTask","with":{"title":{"calculation":"join","values":["Onboard ",{"field":"title"}]}},"saveAs":"task"},{"action":"sendMessage","with":{"text":"Onboarding task created."}}],"figures":{"FollowUp":{"variable":"task"}}}',
 ].join("\n");
+
+export function processGuide(readable: readonly string[], won: boolean) {
+  const lists = new Set<string>();
+  for (const list of readable) {
+    if (eventSource({ when: "created", list })) lists.add(isCustomList(list) ? "list:<id>" : list);
+  }
+  return [
+    "Use these workflow details.",
+    "",
+    "Process fields:",
+    "- name: title, 1-60 characters.",
+    `- start: {when:"created", list, field?, becomes?} | {when:"changed", list, field?, from?, becomes?} | {when:"every", minutes} (1-525600) | {when:"button"}. Lists: ${[...lists].map((list) => JSON.stringify(list)).join(", ")}.`,
+    ...(won
+      ? [
+          "Deal Won only as below: one plain title for the whole team, no deal details. For one client, require client equal to its verified key or ask.",
+        ]
+      : []),
+    stepGuide,
+    "Example:",
+    won
+      ? JSON.stringify({
+          name: "Kick off onboarding",
+          start: DEAL_WON,
+          steps: [{ action: "createTask", with: { title: "Plan the kickoff call" } }],
+        })
+      : '{"name":"Kick off onboarding","start":{"when":"changed","list":"work","field":"state","becomes":"doing"},"steps":[{"action":"createTask","with":{"title":{"calculation":"join","values":["Onboard ",{"field":"title"}]}},"saveAs":"task"},{"action":"sendMessage","with":{"text":"Onboarding task created."}}],"figures":{"FollowUp":{"variable":"task"}}}',
+  ].join("\n");
+}

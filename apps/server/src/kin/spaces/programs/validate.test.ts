@@ -1,7 +1,7 @@
 import { describe, expect, it } from "@effect/vitest";
 
 import type { Process, Step, Term } from "./model.ts";
-import { parseProcess, processGuide } from "./validate.ts";
+import { parseProcess, processGuide as guideFor } from "./validate.ts";
 
 const baseProcess = (overrides: Record<string, unknown> = {}) => ({
   name: "Follow up on active work",
@@ -397,20 +397,27 @@ describe("parseProcess", () => {
 });
 
 describe("processGuide", () => {
-  it("stays under 2400 characters, avoids programming jargon, and includes a valid example", () => {
-    expect(processGuide.length).toBeLessThan(2400);
+  it.each([false, true])(
+    "stays under 2400 characters, avoids programming jargon, and includes a valid example (Won: %s)",
+    (won) => {
+      const processGuide = guideFor(
+        ["work", "projects", "list:one", "list:two", "deals", "clients", "invoices"],
+        won,
+      );
+      expect(processGuide.length).toBeLessThan(2400);
 
-    const forbidden =
-      /\b(scratch|program|programming|coding|code|engine|vm|dsl|runtime|script|eval|ast|syntax|compile)\b/i;
-    expect(processGuide).not.toMatch(forbidden);
+      const forbidden =
+        /\b(scratch|program|programming|coding|code|engine|vm|dsl|runtime|script|eval|ast|syntax|compile)\b/i;
+      expect(processGuide).not.toMatch(forbidden);
 
-    const marker = "\nExample:\n";
-    const idx = processGuide.indexOf(marker);
-    expect(idx).toBeGreaterThan(0);
-    const exampleJson = processGuide.slice(idx + marker.length).trim();
-    const parsed: Process = parseProcess(JSON.parse(exampleJson));
-    expect(parsed.name).toBe("Kick off onboarding");
-  });
+      const marker = "\nExample:\n";
+      const idx = processGuide.indexOf(marker);
+      expect(idx).toBeGreaterThan(0);
+      const exampleJson = processGuide.slice(idx + marker.length).trim();
+      const parsed: Process = parseProcess(JSON.parse(exampleJson));
+      expect(parsed.name).toBe("Kick off onboarding");
+    },
+  );
 });
 
 it("only accepts an open-to-won deal and one fixed team task, optionally after a delay", () => {

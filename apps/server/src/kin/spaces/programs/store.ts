@@ -39,7 +39,7 @@ export const authorize = Effect.fn("SpaceProcesses.authorize")(function* ({
   orgId,
   personId,
   agentId,
-}: Actor) {
+}: Omit<Actor, "space">) {
   if (!(yield* ownerLevel(orgId, personId))) return yield* refused;
   const sql = yield* SqlClient.SqlClient;
   const [live] = yield* sql<{ domain: string }>`SELECT l.domain FROM kin_agents a
