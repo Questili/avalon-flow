@@ -108,7 +108,7 @@ function KinRecoveryCodeSection(props: Target) {
       {held === null ? null : (
         <KinSettingsRow
           wrap
-          title={m(KIN_RECOVERY_COPY.title)}
+          title={m(KIN_RECOVERY_COPY.shownTitle)}
           detail={code === null ? m(KIN_RECOVERY_COPY.none) : kinRecoveryCodeLine(code, now, m)}
           control={
             <div className="flex gap-2">
@@ -194,7 +194,7 @@ function KinRecoveryCodeDialog(props: {
           <DialogDescription>{m(KIN_RECOVERY_COPY.shownDetail)}</DialogDescription>
         </DialogHeader>
         <DialogPanel>
-          <p className="rounded-lg border bg-muted/40 px-3 py-3 text-center font-mono text-base tracking-wider break-all select-all">
+          <p className="rounded-lg border bg-muted/40 px-3 py-3 text-center font-mono text-base tracking-wider select-all">
             {props.made.code}
           </p>
           <div className="mt-3 flex flex-wrap gap-2">

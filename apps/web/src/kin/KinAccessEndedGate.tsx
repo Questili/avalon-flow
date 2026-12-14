@@ -35,11 +35,11 @@ export function withKinAccessEndedGate(PairPage: () => ReactNode) {
     const { authGateState } = useRouteContext({ from: "/pair" });
     if (authGateState?.status !== "requires-auth") return <PairPage />;
     return (
-      <KinAccessEndedGate>
-        <KinRecoveryEntry>
+      <KinRecoveryEntry>
+        <KinAccessEndedGate>
           <PairPage />
-        </KinRecoveryEntry>
-      </KinAccessEndedGate>
+        </KinAccessEndedGate>
+      </KinRecoveryEntry>
     );
   };
 }
