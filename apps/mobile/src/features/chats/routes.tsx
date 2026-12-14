@@ -78,7 +78,7 @@ import { KinReceiptApplyScreen, KinReceiptNewScreen } from "./KinInvoice";
 import { KinBillFixScreen, KinExpenseNewScreen, KinInvoiceNewScreen } from "./KinMoneyForms";
 import { KinBillsAddScreen, KinBillsScreen } from "./KinBills";
 import { KinJoinScreen } from "./KinJoinScreen";
-import { KinRecoverScreen } from "./KinRecoveryCode";
+import { KinRecoverScreen } from "./KinRecoverScreen";
 import { KinBudgetScreen } from "./KinMoneyAnswers";
 import { KinMoneyPageScreen } from "./KinMoneyPages";
 import { KinTeamScreen } from "./KinTeamScreen";

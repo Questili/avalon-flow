@@ -303,8 +303,6 @@ function KinRecoveryRedeem(props: { readonly onBack: () => void }) {
                 setCode(event.currentTarget.value);
                 setProblem(null);
               }}
-              // oxlint-disable-next-line t3code/kin-untranslated-copy -- the code's shape, not words
-              placeholder="XXXX-XXXX-XXXX-XXXX-XXXX-XXXX-XXXX"
               spellCheck={false}
               value={code}
             />

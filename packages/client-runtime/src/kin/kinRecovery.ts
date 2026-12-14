@@ -55,7 +55,7 @@ export const kinRecoveryCodeLine = (
       );
 
 /** The host's answer as words; 400 is every refusal alike, 429 the failure lock. */
-export const kinRecoveryProblem = (status: number | null) =>
+const kinRecoveryProblem = (status: number | null) =>
   status === 400
     ? KIN_RECOVERY_COPY.wrong
     : status === 429
