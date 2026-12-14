@@ -21,6 +21,7 @@ import * as Digest from "effect/crypto/Digest";
 import * as Effect from "effect/Effect";
 import * as Hex from "effect/encoding/Hex";
 import * as Layer from "effect/Layer";
+import * as Option from "effect/Option";
 import * as Schema from "effect/Schema";
 import * as SqlClient from "effect/sql/SqlClient";
 import * as Stream from "effect/Stream";
@@ -30,7 +31,9 @@ import * as ThreadManagementService from "../../orchestration-v2/ThreadManagemen
 import { toPersistenceSqlError } from "../../persistence/Errors.ts";
 import * as ScheduledTaskService from "../../scheduledTasks/ScheduledTaskService.ts";
 import { directChatWith } from "./deferralOrigin.ts";
-import { leadProjectId } from "../lead/leadProject.ts";
+import { ProjectService } from "../../project/ProjectService.ts";
+import { Memory } from "../memory/Memory.ts";
+import { ensureLeadProject, leadProjectId } from "../lead/leadProject.ts";
 import { type NativeTask, readNativeTask, scheduleState } from "./scheduleLive.ts";
 import { isStrayKinTask, KIN_COMMAND_PREFIX, KIN_TASK_PREFIX } from "./taskIds.ts";
 import { scheduledMoved } from "../scheduled/wait.ts";
@@ -292,6 +295,10 @@ const make = Effect.gen(function* () {
   const tasks = yield* ScheduledTaskService.ScheduledTaskService;
   const launcher = yield* ThreadLaunchService.ThreadLaunchService;
   const threads = yield* ThreadManagementService.ThreadManagementService;
+  const runtime = Option.all({
+    memory: yield* Effect.serviceOption(Memory),
+    projects: yield* Effect.serviceOption(ProjectService),
+  });
   const sqlError = toPersistenceSqlError("KinSchedules");
   const failed = (message: string) => (cause: unknown) =>
     Effect.logWarning(`Kin schedule: ${message}`, { cause }).pipe(
@@ -329,15 +336,24 @@ const make = Effect.gen(function* () {
 
   const save = Effect.fn("KinSchedules.save")(function* (input: SaveInput) {
     const taskId = scheduleTaskId(input.orgId, input.scheduleId);
-    const [lead] = yield* sql<{ model: string }>`SELECT models_json AS model FROM kin_leads
-      WHERE org_id = ${input.orgId} AND agent_id = ${input.agentId}`.pipe(
+    const [lead] = yield* sql<{ model: string; name: string; orgName: string }>`SELECT
+        l.models_json AS model, l.name, o.name AS "orgName" FROM kin_leads l
+      JOIN kin_orgs o ON o.org_id = l.org_id
+      WHERE l.org_id = ${input.orgId} AND l.agent_id = ${input.agentId}`.pipe(
       Effect.mapError(sqlError),
     );
     if (lead === undefined) return yield* invalid("There is no agent to run it.");
     const model = yield* decodeModel(lead.model).pipe(
       Effect.catch(failed("The schedule could not be saved.")),
     );
-    // The lead's own project, as its wake-ups use; the scheduled-tasks tick makes it before any.
+    // Settings can save a check-in before the minutely scan sees a new lead.
+    if (input.checkIn && !input.existing && Option.isSome(runtime))
+      yield* ensureLeadProject(runtime.value.projects, runtime.value.memory, {
+        orgId: input.orgId,
+        agentId: input.agentId,
+        orgName: lead.orgName,
+        name: lead.name,
+      }).pipe(Effect.catch(failed("The schedule could not be saved.")));
     const projectId = leadProjectId(input.orgId, input.agentId);
     const inbox = yield* inboxThread(input.orgId, input.agentId, projectId, model).pipe(
       Effect.catch(failed("The schedule could not be saved.")),

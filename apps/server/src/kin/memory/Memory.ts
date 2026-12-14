@@ -1306,15 +1306,17 @@ const make = Effect.gen(function* () {
 
   const prepareWakeup = Effect.fn("Memory.prepareWakeup")(function* (
     orgId: KinOrgId,
-    _wakeupId?: string,
+    wakeupId?: string,
     view?: LeadView,
     turn?: { readonly scope: Scope.Scope; readonly files: boolean },
   ) {
     const snapshot = yield* load(orgId, false, view);
     const paths = yield* pathsFor(orgId);
     const readTarget = readDirFor(paths, view);
-    if (turn?.files === true && !(yield* isSealed)) {
-      yield* discardFolder(orgId, readTarget);
+    // A check-in needs the project root before the first turn. Never reset a running turn's folder.
+    const projectOnly = view !== undefined && wakeupId === undefined && turn === undefined;
+    if ((turn?.files === true || projectOnly) && !(yield* isSealed)) {
+      if (turn?.files === true) yield* discardFolder(orgId, readTarget);
       yield* io(orgId, "prepareWakeup", fs.makeDirectory(readTarget, { recursive: true }));
     }
     const now = yield* Clock.currentTimeMillis;
