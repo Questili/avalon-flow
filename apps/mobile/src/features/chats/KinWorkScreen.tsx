@@ -297,7 +297,8 @@ export function KinPlace(
   if (props.place.lists) return <KinListsPage {...target} />;
   if (props.place.place === "files")
     return <KinFilesPage {...target} folderId={null} trash={false} />;
-  return <KinWorkPlace {...props} />;
+  // A ready-to-ready host switch never unmounts the tab. Its list and edit handles bind on mount.
+  return <KinWorkPlace key={JSON.stringify([target.environmentId, target.orgId])} {...props} />;
 }
 
 function KinWorkPlace(props: Parameters<typeof KinPlace>[0]) {

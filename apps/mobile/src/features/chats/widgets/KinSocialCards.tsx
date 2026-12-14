@@ -3,6 +3,7 @@ import type { KinCardNotice } from "@t3tools/client-runtime/kin/kinDeferralPrese
 import {
   KIN_SOCIAL_ACTION_LABELS,
   kinSocialPostActions,
+  kinSocialPostReason,
   kinSocialWeekEyebrow,
   type KinSocialPackView,
   type KinSocialTap,
@@ -122,6 +123,7 @@ function PostRow(props: {
 }) {
   const { post } = props;
   const actions = props.canAct ? kinSocialPostActions(post, props.nowMs) : [];
+  const reason = kinSocialPostReason(post, props.nowMs);
   const removed = post.tone === "muted";
   return (
     <View className="flex-row gap-3 border-t border-border py-3">
@@ -149,12 +151,12 @@ function PostRow(props: {
         >
           {post.caption}
         </Text>
-        {post.reason === null ? null : (
+        {reason === null ? null : (
           <Text
             textRole="caption"
             className={post.tone === "error" ? "text-danger-foreground" : "text-foreground-muted"}
           >
-            {post.reason}
+            {reason}
           </Text>
         )}
         {post.url === null && actions.length === 0 ? null : (

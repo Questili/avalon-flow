@@ -197,6 +197,10 @@ KinHandsOver(p) ==
      ELSE IF Broken # "no-send-check" /\ ~(reach[Grp(p)] = {Grp(p)} /\ prof[acct[p]] = Grp(p)) THEN
        /\ st' = [st EXCEPT ![p] = "failed"] /\ reason' = [reason EXCEPT ![p] = AccountReason(p)]
        /\ UNCHANGED <<attempted, pc, svc, svcVer, svcProf, calls>>
+     ELSE IF attempted[p] /\ Broken # "new-key-per-attempt" THEN
+       \* recoverId: read the existing entry, never create a second one.
+       /\ pc' = [pc EXCEPT ![p] = "called"]
+       /\ UNCHANGED <<st, reason, attempted, svc, svcVer, svcProf, calls>>
      ELSE
        LET k == IF Broken = "new-key-per-attempt" THEN calls[p] + 1 ELSE ver[p] IN
        /\ k \in Keys
@@ -226,8 +230,7 @@ KinSaves(p) ==
   /\ UNCHANGED <<ver, acct, shown, removedEver, conShown, attempted, lateOk, retried,
                  reason, tried, card, service, clock, trouble>>
 
-(* onError with an unknown outcome (unavailable, rate limit): the answer is lost, the next pass
-   calls again with the same key. *)
+(* The service accepted a handover but its answer was lost. The next pass looks it up. *)
 AnswerLost(p) ==
   /\ pc[p] = "called" /\ Calm
   /\ pc' = [pc EXCEPT ![p] = "idle"] /\ errors' = errors + 1
@@ -248,25 +251,25 @@ OwnerUndoes(p) ==
   /\ UNCHANGED <<ver, acct, shown, removedEver, conShown, attempted, sid, pc, lateOk,
                  retried, reason, card, service, clock, trouble>>
 
-(* SocialService.ts cancelOne, run by the pass the tap starts. With no saved id but an attempt that
-   may have reached the service, the same key finds what it made. A post the service already sent
-   can't be deleted: the card goes back to scheduled, saying Undo didn't go through, and the post
-   is never undoing again, so whether a cancel was lost is cleared. *)
+(* cancelOne: reconcile a lost reply first. Only cancel a still-scheduled post before its time. *)
 KinCancels(p) ==
   /\ st[p] = "undoing" /\ Idle
   /\ LET known == sid[p] \/ (attempted[p] /\ Broken # "no-rederive")
          k == Key(p)
      IN IF Broken = "local-undo" \/ ~known \/ svc[p][k] = "none"
           THEN /\ st' = [st EXCEPT ![p] = "cancelled"] /\ EndPass(p)
-               /\ UNCHANGED <<svc, reason>>
+               /\ UNCHANGED svc
           ELSE IF svc[p][k] = "posted"
-            THEN /\ st' = [st EXCEPT ![p] = "scheduled"]
-                 /\ reason' = [reason EXCEPT ![p] = "undo-late"]
-                 /\ sid' = [sid EXCEPT ![p] = TRUE] /\ tried' = [tried EXCEPT ![p] = FALSE]
-                 /\ UNCHANGED <<svc, attempted, calls, lateOk, retried>>
-            ELSE /\ svc' = [svc EXCEPT ![p][k] = "cancelled"]
-                 /\ st' = [st EXCEPT ![p] = "cancelled"] /\ EndPass(p)
-                 /\ UNCHANGED reason
+            THEN /\ st' = [st EXCEPT ![p] = "posted"] /\ EndPass(p)
+                 /\ UNCHANGED svc
+            ELSE IF svc[p][k] = "failed"
+              THEN /\ st' = [st EXCEPT ![p] = "failed"]
+                   /\ sid' = [sid EXCEPT ![p] = TRUE] /\ tried' = [tried EXCEPT ![p] = FALSE]
+                   /\ UNCHANGED <<svc, attempted, calls, lateOk, retried>>
+              ELSE /\ clock \notin After
+                   /\ svc' = [svc EXCEPT ![p][k] = "cancelled"]
+                   /\ st' = [st EXCEPT ![p] = "cancelled"] /\ EndPass(p)
+  /\ reason' = [reason EXCEPT ![p] = IF st'[p] = "failed" THEN "platform" ELSE ""]
   /\ UNCHANGED <<ver, acct, shown, removedEver, conShown, pc, card, svcVer, svcProf,
                  prof, reach, clock, trouble>>
 
@@ -274,8 +277,10 @@ KinCancels(p) ==
 CancelLost(p) ==
   /\ st[p] = "undoing" /\ ~tried[p] /\ Idle /\ Calm
   /\ tried' = [tried EXCEPT ![p] = TRUE] /\ errors' = errors + 1
-  /\ UNCHANGED <<st, ver, acct, shown, removedEver, conShown, attempted, sid, pc,
-                 lateOk, retried, reason, card, service, clock, edits, restarts, moves, widens>>
+  /\ st' = [st EXCEPT ![p] = IF Broken = "assume-scheduled" THEN "scheduled" ELSE "undoing"]
+  /\ reason' = [reason EXCEPT ![p] = "undo-unknown"]
+  /\ UNCHANGED <<ver, acct, shown, removedEver, conShown, attempted, sid, pc,
+                 lateOk, retried, card, service, clock, edits, restarts, moves, widens>>
 
 (* The pass reads a scheduled post after its time (provider.status) and settles the card. *)
 KinReads(p) ==
@@ -357,6 +362,7 @@ NeverOtherGroup == \A p \in Posts, k \in Keys : Made(p, k) => svcProf[p][k] = Gr
 RemovedNeverScheduled == \A p \in Posts : removedEver[p] => st[p] = "removed" /\ \A k \in Keys : ~Live(p, k)
 \* Restarts and lost answers never make a second live entry for one post.
 AtMostOneEntry == \A p \in Posts : Cardinality({k \in Keys : Live(p, k)}) <= 1
+UndoStillUnknown == \A p \in Posts : tried[p] => (st[p] = "undoing" /\ reason[p] = "undo-unknown")
 \* Cancelled on the card means nothing at the service can still go out.
 CancelledIsTrue == \A p \in Posts : st[p] = "cancelled" => \A k \in Keys : svc[p][k] \in {"none", "cancelled"}
 LateIsTrue == \A p \in Posts : (st[p] = "failed" /\ reason[p] = "late-unsent") => \A k \in Keys : ~Live(p, k)

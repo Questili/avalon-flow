@@ -1,5 +1,10 @@
 // oxlint-disable effecttsgo/global-date -- Fixtures read times as a device in each zone does.
-import { KinChatId, KinMessageId, type KinPromiseFrom } from "@t3tools/contracts";
+import {
+  kinAgreementParts,
+  KinChatId,
+  KinMessageId,
+  type KinPromiseFrom,
+} from "@t3tools/contracts";
 import { describe, expect, it } from "vite-plus/test";
 
 import { formatKinTime } from "./kinScreenState.ts";
@@ -114,4 +119,51 @@ it("extracts only definite agreements and previews the company's civil due days"
       "I will try to send it. Willow will send it? I’ll send it if they pay. Example: We will ship Monday. Birch will deliver lunch.",
     ),
   ).toEqual([]);
+});
+
+it("keeps next weekday in a single undated promise rather than guessing which Friday", () => {
+  const now = new Date("2026-11-20T01:00:00Z");
+  for (const phrase of ["next Friday", "by the end of NEXT Monday", "on next Sunday"]) {
+    const words = "I’ll send the proof " + phrase;
+    expect(kinDealAgreements(words, "Willow", now, "America/Los_Angeles")).toEqual([
+      { title: "Send the proof " + phrase, side: "ours", from: words },
+    ]);
+  }
+});
+
+it("keeps definite date phrases out of the title and previews a concrete company day", () => {
+  // Thursday in Los Angeles, already Friday in UTC.
+  const now = new Date("2026-11-20T01:00:00Z");
+  for (const [phrase, day] of [
+    ["this Friday", "2026-11-20"],
+    ["Friday", "2026-11-20"],
+    ["by end of Monday", "2026-11-23"],
+    ["by the end of this Monday", "2026-11-23"],
+    ["tomorrow", "2026-11-20"],
+    ["on 2026-11-27", "2026-11-27"],
+  ]) {
+    const words = "I’ll send the proof " + phrase;
+    expect(kinDealAgreements(words, "Willow", now, "America/Los_Angeles")).toEqual([
+      { title: "Send the proof", side: "ours", from: words, dueAt: day, dueAllDay: true },
+    ]);
+  }
+
+  expect(
+    kinDealAgreements("I’ll send this tomorrow", "Willow", now, "America/Los_Angeles"),
+  ).toEqual([
+    {
+      title: "Send this",
+      side: "ours",
+      from: "I’ll send this tomorrow",
+      dueAt: "2026-11-20",
+      dueAllDay: true,
+    },
+  ]);
+
+  // Automatic chat capture takes only the original words and their positions.
+  const chat = "I'll do this Friday. They’ll pay by end of Monday. I'll try to pay next Friday.";
+  expect(kinAgreementParts(chat).map((part) => part.words)).toEqual([
+    "I'll do this Friday",
+    "They’ll pay by end of Monday",
+  ]);
 });

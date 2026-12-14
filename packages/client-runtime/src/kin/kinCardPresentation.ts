@@ -697,7 +697,7 @@ function kinLiveCardView(
       return changes === null ? unknown(widget, resolve) : { kind: "memory_changes", changes };
     }
     case KIN_SOCIAL_WEEK_CARD: {
-      const week = kinSocialWeekView(widget);
+      const week = kinSocialWeekView(widget, resolve);
       return week === null ? unknown(widget, resolve) : { kind: "social_week", week };
     }
     case KIN_SOCIAL_PACK_CARD: {

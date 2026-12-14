@@ -36,28 +36,43 @@ const shiftParts = (
 };
 
 const shift = (
-  ms: number,
+  ms: number | null,
   allDay: boolean,
   rule: KinRepeatRule,
   anchorDay: number | undefined,
+  clock: StoredRepeat["dueClock"],
   zone: string,
   times: number,
 ) => {
+  if (ms === null) return { at: null };
   if (allDay) {
     const [year, month, day] = dayIn(ms, zone)
       .split("-")
       .map((part) => Number.parseInt(part, 10));
     const next = shiftParts({ year: year!, month: month!, day: day! }, rule, anchorDay, times);
-    return endOfDay(
+    const at = endOfDay(
       `${next.year}-${String(next.month).padStart(2, "0")}-${String(next.day).padStart(2, "0")}`,
       zone,
     );
+    return { at };
   }
   const parts = DateTime.toParts(DateTime.makeZonedUnsafe(ms, { timeZone: zone }));
   const next = shiftParts(parts, rule, anchorDay, times);
-  return DateTime.toEpochMillis(
-    DateTime.makeZonedUnsafe({ ...parts, ...next }, { timeZone: zone, adjustForTimeZone: true }),
+  // Set only the target date and clock. Reapplying parts.weekDay would move it back
+  // to the original weekday. A missing spring hour shifts just this occurrence.
+  const { hour, minute, second } = clock ?? parts;
+  const shifted = DateTime.makeZonedUnsafe(
+    { ...next, hour, minute, second, millisecond: parts.millisecond },
+    { timeZone: zone, adjustForTimeZone: true },
   );
+  const actual = DateTime.toParts(shifted);
+  return {
+    at: DateTime.toEpochMillis(shifted),
+    clock:
+      actual.hour === hour && actual.minute === minute && actual.second === second
+        ? undefined
+        : { hour, minute, second },
+  };
 };
 
 /** The day of the month a date is on in `zone`, which later months keep where they can. */
@@ -78,16 +93,31 @@ export const nextDates = (
   },
   zone: string,
   times = 1,
-) => ({
-  dueAt:
-    dates.dueAt === null
-      ? null
-      : shift(dates.dueAt, dates.dueAllDay, repeat.rule, repeat.dueDay, zone, times),
-  dateAt:
-    dates.dateAt === null
-      ? null
-      : shift(dates.dateAt, dates.dateAllDay, repeat.rule, repeat.dateDay, zone, times),
-});
+) => {
+  const due = shift(
+    dates.dueAt,
+    dates.dueAllDay,
+    repeat.rule,
+    repeat.dueDay,
+    repeat.dueClock,
+    zone,
+    times,
+  );
+  const date = shift(
+    dates.dateAt,
+    dates.dateAllDay,
+    repeat.rule,
+    repeat.dateDay,
+    repeat.dateClock,
+    zone,
+    times,
+  );
+  return {
+    dueAt: due.at,
+    dateAt: date.at,
+    repeat: { ...repeat, dueClock: due.clock, dateClock: date.clock },
+  };
+};
 
 /** How many whole repeats fit between two instants at the least, so a jump never overshoots. */
 export const repeatsBetween = (rule: KinRepeatRule, from: number, to: number) => {
