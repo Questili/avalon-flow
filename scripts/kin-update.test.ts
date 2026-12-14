@@ -140,6 +140,7 @@ available=2147483648
 disk_of() { echo "/ $available"; }
 date() { case "$1" in +%s%3N) echo 1800000000000 ;; +%s) echo 1800000000 ;; esac; }
 echo '{"ok":true,"lastGoodAt":1799996400000,"error":"not-for-output"}' >"$BACKUP_STATUS"
+mkdir -p "$(dirname "$BACKUP_ENV")" && echo 'KIN_BACKUP_DEST=/not-for-output' >"$BACKUP_ENV"
 signed=0
 timeout() {
   echo not-for-output >&2
@@ -186,6 +187,39 @@ printf 'KIN_BUILD_COMMIT=${"b".repeat(40)}\\0' >"$PROC_DIR/123/environ"
       expect(out).toContain(`FAIL ${name}: ${failure.detail}`);
     }
     expect(out.at(-1)).toBe("status 1");
+  });
+
+  it("says nightly backups are off without backup.env, even after a recent good backup", () => {
+    const sha = "a".repeat(40);
+    const { out, said } = onFakeHost(`
+source "$(dirname "$SCRIPT")/health.sh" || exit 1
+id() { if [ "$1" = -un ]; then echo kin; else command id "$@"; fi; }
+PROC_DIR="$HOME/proc"
+FENCE_MARKER="$HOME/version"
+mkdir -p "$PROC_DIR/123" "$BACKUP_DIR"
+printf 'KIN_BUILD_COMMIT=${sha}\\0' >"$PROC_DIR/123/environ"
+ln -sfn "$(build ${sha} 148)" "$CURRENT"
+disk_of() { echo "/ 2147483648"; }
+date() { case "$1" in +%s%3N) echo 1800000000000 ;; +%s) echo 1800000000 ;; esac; }
+timeout() { echo '{"loggedIn":true}'; }
+echo '{"ok":true,"lastGoodAt":1799996400000}' >"$BACKUP_STATUS"
+(health_main --json); echo "status $?"
+(health_main | grep backup)
+mkdir -p "$(dirname "$BACKUP_ENV")" && touch "$BACKUP_ENV"
+(health_main --json); echo "status $?"`);
+    const off = JSON.parse(out[0]!);
+    expect(off.backup, said).toEqual({
+      ok: false,
+      detail: "nightly backups are OFF: ~/.config/kin/backup.env is missing",
+      value: "off",
+    });
+    expect(out[1]).toBe("status 1");
+    expect(out[2]).toBe(
+      "FAIL backup: nightly backups are OFF: ~/.config/kin/backup.env is missing",
+    );
+    const on = JSON.parse(out[3]!);
+    expect(on.backup).toEqual({ ok: true, detail: "60 min old" });
+    expect(out[4]).toBe("status 0");
   });
 
   it("backs up before migrating, switches to a healthy build, and prunes old builds and backups", () => {
@@ -998,7 +1032,9 @@ target="\${!#}"
 [[ "$target" = '~/t3code/ops/kin/host/health.sh --json' ]] || exit 255
 sha=$LAST
 service=true
+backup='"ok":true,"detail":"60 min old"'
 case " $* " in
+  *" nobackup.invalid "*) backup='"ok":false,"detail":"private-backup","value":"off"' ;;
   *" slow.invalid "*) exec cat "$HOME/hang" ;;
   *" down.invalid "*) exit 255 ;;
   *" broken.invalid "*) echo private-banner; exit 0 ;;
@@ -1010,7 +1046,7 @@ cat <<JSON
 {"service":{"ok":$service,"detail":"private-service"},"port":{"ok":true,"detail":"private-port"},
  "commit":{"ok":true,"detail":"$sha"},"migrations":{"ok":true,"detail":"80/K148"},
  "sandbox":{"ok":true,"detail":"private-name"},"account":{"ok":$service,"detail":"private-account"},
- "backup":{"ok":true,"detail":"60 min old"},"disk":{"ok":true,"detail":"2048 MiB free"}}
+ "backup":{$backup},"disk":{"ok":true,"detail":"2048 MiB free"}}
 JSON
 [ "$service" = true ]
 SSH
@@ -1027,6 +1063,7 @@ down down.invalid
 broken broken.invalid
 incomplete incomplete.invalid
 failed failed.invalid
+nobackup nobackup.invalid
 HOSTS
 "$fleet" hosts HEAD --timeout 1 || echo "status $?"
 echo "bad root@private-target" >hosts
@@ -1043,6 +1080,7 @@ echo "bad root@private-target" >hosts
       "broken reachable FAIL: invalid health report",
       "incomplete reachable FAIL: invalid health report",
       `failed reachable commit=${last} behind=0 ${fields} AI=sign-in-needed FAIL: service is not stable`,
+      `nobackup reachable commit=${last} behind=0 migrations=80/K148 backup=off disk=2048MiB AI=signed-in FAIL: nightly backups are off`,
       "status 1",
       "status 2",
     ]);

@@ -296,7 +296,7 @@ KIN_BACKUP_DEST=/mnt/backup/kin
 
 The destination must be a mounted volume of its own: `backup.sh` refuses one on the same filesystem as `~/.t3`, or on `/`, which is what an unmounted mountpoint looks like. The encryption override doesn't skip that check.
 
-The unit skips the backup until `backup.env` exists. To run it by hand, use `systemctl --user start kin-backup`. **Back up now** in **Settings → Avalon Flow's computer** checks for the unit and starts the same service. The server waits in the background for up to two hours. If the service is still running then, it can finish later without another check by that request.
+The unit skips the backup until `backup.env` exists. Until then `health.sh` fails with `nightly backups are OFF` and `fleet-health.sh` shows `backup=off`. To run it by hand, use `systemctl --user start kin-backup`. **Back up now** in **Settings → Avalon Flow's computer** checks for the unit and starts the same service. The server waits in the background for up to two hours. If the service is still running then, it can finish later without another check by that request.
 
 The server tries to notify the owner of a recorded failure after a manual request. It also checks for a missing or more than 36-hour-old successful backup. Neither check guarantees a notice for every failure. A missing unit can stop the request before it records anything. A skipped run or a failed status write can leave an old result in place even if `systemctl` reports success.
 

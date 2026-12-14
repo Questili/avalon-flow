@@ -84,11 +84,13 @@ async function check({ name, target }) {
     return name + " reachable FAIL: invalid health report";
   }
   const failed = checks.find(key => !report[key].ok);
+  const backupOff = report.backup.value === "off";
   let problem = failed ? problems[failed] : status ? "health command failed" : "";
+  if (failed === "backup" && backupOff) problem = "nightly backups are off";
   const sha = value(report.commit, /^([a-f0-9]{40})$/);
   const migrations = value(report.migrations, /^(\d{1,8}\/K\d{1,8})$/);
   const minutes = value(report.backup, /^(-?\d{1,12}) min old$/);
-  const backup = minutes ? minutes + "min" : report.backup.value === "no backup" ? "none" : "?";
+  const backup = backupOff ? "off" : minutes ? minutes + "min" : report.backup.value === "no backup" ? "none" : "?";
   const free = value(report.disk, /^(\d{1,14}) MiB free$/);
   if (!sha || !migrations || !minutes || !free) problem ||= "invalid health report";
   let behind = "?";
