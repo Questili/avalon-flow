@@ -1526,10 +1526,8 @@ const teamFactsOf = Effect.fn("KinTeamView.facts")(function* (
           AND r.record_id IN ${sql.in([...new Set(recordIds)])} AND ${personSees(sql, personId)}
         ORDER BY r.record_id`;
   const byId = new Map(seen.map((row) => [row.recordId, row]));
-  const [switched] = yield* sql<{ on: number }>`SELECT sees_clients AS "on" FROM kin_people
-    WHERE org_id = ${orgId} AND person_id = ${personId}`;
   const clients = {
-    on: switched?.on === 1,
+    on: yield* allSeeClients(orgId, [personId]),
     seen: yield* teamClients(orgId, personId, [
       ...partyIds,
       ...seen.flatMap((row) => (row.partyId === null ? [] : [row.partyId])),

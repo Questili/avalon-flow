@@ -2400,7 +2400,7 @@ const teamRow = ({
 
 /**
  * A client or contact row as a teammate without the Clients switch reads it on their Clients
- * page: no address, and a contact's name without how to reach them.
+ * page: a name, no address or tags, and a contact's name without how to reach them.
  */
 const namedRow = <A extends Partial<typeof Row.Type>>({
   address: _address,
@@ -2408,6 +2408,8 @@ const namedRow = <A extends Partial<typeof Row.Type>>({
   phone: _phone,
   emails: _emails,
   phones: _phones,
+  tags: _tags,
+  billingContact: _billingContact,
   ...row
 }: A) => row;
 const NAMED_LISTS: ReadonlySet<string> = new Set(["clients", "contacts"]);
@@ -3247,24 +3249,23 @@ const runGet = Effect.fnUntraced(function* (lead: Lead, input: typeof GetInput.T
           }
         : { madeByWorkflow: true as const };
   if (team !== undefined && !whole) {
-    // Without Clients, a client or contact reads as its Clients page: a name, and a client's
-    // notes, links and history not at all (a contact's history never carries its details).
+    // Without Clients, a client or contact reads as its Clients page: a name, and its notes,
+    // links and history not at all.
     const named =
       NAMED_LISTS.has(row.registerId) && !(yield* allSeeClients(lead.orgId, team.people));
-    const client = named && row.registerId === "clients";
     const teamShown = teamRow(rowFor(view, row, now));
     const shown: typeof GetResult.Type = {
       ...withDeal(deals, named ? namedRow(teamShown) : teamShown),
       ...(recordAfterReading === undefined ? {} : { afterReading: recordAfterReading }),
-      notes: client ? "" : detail.notes,
+      notes: named ? "" : detail.notes,
       ...(assignedBy === undefined ? {} : { assignedBy }),
       ...(workflow === undefined ? {} : { workflow }),
-      links: client
+      links: named
         ? []
         : detail.links.flatMap((link) =>
             link.kind === "pull_request" || link.kind === "url" ? [linkShown(link)] : [],
           ),
-      history: (client ? [] : teamChanges(detail.changes)).map((change) => ({
+      history: (named ? [] : teamChanges(detail.changes)).map((change) => ({
         at: change.at,
         by: actor(change.by),
         ...viaKey(change),
