@@ -42,7 +42,7 @@ import {
   receivedAfter,
   receivedAmong,
 } from "./MailProvider.ts";
-import { guardMailText, redactMailSecrets, senderVerdictForAddress, WITHHELD } from "./MailText.ts";
+import { guardMailText, senderVerdictForAddress, WITHHELD } from "./MailText.ts";
 import type { ListedTool } from "./Pinning.ts";
 import { type MailFile } from "./MailProvider.ts";
 import { DAY_MS } from "../durations.ts";
@@ -832,26 +832,34 @@ const replyTarget = Effect.fn("KinMail.replyTarget")(function* (
   if (to.length === 0)
     return yield* failure("protocol", "Avalon Flow couldn't tell who to reply to in that thread.");
   const subject = messages[0]!.subject.replace(LINE_BREAK, " ").trim();
-  const safeSubject = redactMailSecrets(subject).text;
   const references = [last.references, last.messageId].filter((one) => one !== null);
   const who = (last.from ?? "").replace(/[\r\n]+/g, " ").trim();
   const body = last.body?.text ?? "";
   const guarded = guardMailText(last.subject, body, { alternateSubject: subject });
+  const quoteHeld = !guarded.withheld && (guarded.bodyCodes > 0 || guarded.bodyLinks > 0);
+  const quoteHeldLine =
+    guarded.bodyCodes > 0 && guarded.bodyLinks > 0
+      ? "Quoted text left out: it held a code and a reset link."
+      : guarded.bodyCodes > 0
+        ? "Quoted text left out: it held a code."
+        : "Quoted text left out: it held a sign-in or reset link.";
+  // Outgoing subject stays verbatim; quotes holding codes/reset links are omitted so neither the
+  // sent bytes nor any card history ever carries placeholders or leaked secrets.
   return {
     to,
-    subject: /^re:/i.test(safeSubject) ? safeSubject : `Re: ${safeSubject}`,
+    subject: /^re:/i.test(subject) ? subject : `Re: ${subject}`,
     inReplyTo: last.messageId,
     references: references.length === 0 ? null : references.join(" "),
     // A follow-up to the account's own message goes from the address that sent it.
     receivedAt: mine(last) ? last.fromAddress : receivedBy(mailbox, last),
     thread: {
-      subject: capText(safeSubject, 400),
+      subject: capText(subject, 400),
       replyingTo: capText(who, 400),
       date: last.date === null ? null : last.date.slice(0, 100),
-      lines: guarded.withheld ? "" : firstLines(guarded.text),
+      lines: guarded.withheld ? "" : quoteHeld ? quoteHeldLine : firstLines(body),
     },
     quoted:
-      guarded.withheld || guarded.text.trim() === "" ? null : quoteOf(last.date, who, guarded.text),
+      guarded.withheld || quoteHeld || body.trim() === "" ? null : quoteOf(last.date, who, body),
   };
 });
 

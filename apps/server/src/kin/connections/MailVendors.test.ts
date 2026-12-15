@@ -416,9 +416,10 @@ const CASES: ReadonlyArray<readonly [string, (run: Run) => Effect.Effect<void, K
           assert.notInclude(JSON.stringify(searchedReset), "inlineToken888");
 
           const codeReply = yield* provider.replyTarget(http, token, mailbox, code.threadId);
+          assert.strictEqual(codeReply.subject, "Re: Your sign-in code is 123456");
           assert.strictEqual(codeReply.thread.lines, "");
           assert.isNull(codeReply.quoted);
-          assert.notInclude(JSON.stringify(codeReply), "123456");
+          assert.notInclude(JSON.stringify(codeReply), "[code hidden]");
 
           const resetReply = yield* provider.replyTarget(http, token, mailbox, reset.threadId);
           assert.strictEqual(resetReply.thread.lines, "");
@@ -430,11 +431,13 @@ const CASES: ReadonlyArray<readonly [string, (run: Run) => Effect.Effect<void, K
           assert.include(alertReply.quoted ?? "", "4,200.00 debited");
 
           const mixedReply = yield* provider.replyTarget(http, token, mailbox, mixed.threadId);
-          assert.include(mixedReply.thread.lines, "Plan: Pro.");
-          assert.include(mixedReply.thread.lines, "[code hidden]");
-          assert.include(mixedReply.quoted ?? "", "[link hidden]");
+          assert.strictEqual(mixedReply.subject, "Re: Welcome to Harbor");
+          assert.include(mixedReply.thread.lines, "Quoted text left out");
+          assert.isNull(mixedReply.quoted);
           assert.notInclude(JSON.stringify(mixedReply), "918273");
           assert.notInclude(JSON.stringify(mixedReply), "inlineToken888");
+          assert.notInclude(JSON.stringify(mixedReply), "[code hidden]");
+          assert.notInclude(JSON.stringify(mixedReply), "[link hidden]");
 
           const watch = yield* provider.activity(http, token, mailbox, NOW - 6 * HOUR, null, NOW);
           assert.notInclude(JSON.stringify(watch.mail), "123456");

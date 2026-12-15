@@ -92,6 +92,7 @@ import { fingerprint } from "../memory/sensitivity.ts";
 import * as KinPulse from "../pulse/KinPulse.ts";
 import { morningMoneyLines } from "../pulse/morningMoney.ts";
 import { buildPulseSection } from "../pulse/prompt.ts";
+import { cardText } from "../tasksKey/cardText.ts";
 import { fromConnections } from "../pulse/outside.ts";
 import { weeklyFigures } from "../pulse/weekly.ts";
 import * as KinPersistence from "../persistence/KinPersistence.ts";
@@ -1726,6 +1727,14 @@ it.effect(
           at: NOW + 4 * 60_000,
         });
 
+        const postalPin = fake.deliver({
+          to: ACCOUNTS,
+          from: "courier@harbor.example",
+          subject: "PIN 560001 delivery update",
+          body: "Out for delivery to Bengaluru, PIN 560001.",
+          at: NOW + 5 * 60_000,
+        });
+
         const alertRead = yield* callTool(ACCOUNTS, "mail_read_thread", {
           threadId: bankAlert.threadId,
         });
@@ -1739,7 +1748,7 @@ it.effect(
         assert.include(mixedRead.quoted ?? "", "Plan: Pro.");
         assert.include(mixedRead.quoted ?? "", "[code hidden]");
         assert.include(mixedRead.quoted ?? "", "[link hidden]");
-        assert.include(mixedRead.quoted ?? "", "Hid 1 sign-in code");
+        assert.include(mixedRead.quoted ?? "", "a code that may be a sign-in code");
         assert.notInclude(mixedRead.quoted ?? "", "918273");
         assert.notInclude(mixedRead.quoted ?? "", "inlineReset888");
 
@@ -1748,6 +1757,7 @@ it.effect(
         });
         assert.include(codeRead.quoted ?? "", "[code hidden]");
         assert.include(codeRead.quoted ?? "", "withheld");
+        assert.include(codeRead.quoted ?? "", "open the mail in their own mail app");
         assert.notInclude(codeRead.quoted ?? "", "482913");
 
         const resetRead = yield* callTool(ACCOUNTS, "mail_read_thread", {
@@ -1768,6 +1778,7 @@ it.effect(
           [bankAlert.threadId, "Checking this debit."],
           [mixed.threadId, "Thanks for the welcome."],
           [codeMail.threadId, "Not replying with code."],
+          [postalPin.threadId, "Confirmed for delivery."],
         ] as const) {
           wakes += 20;
           yield* wake({ person: owner });
@@ -1775,18 +1786,64 @@ it.effect(
             WHERE org_id = ${orgId} AND chat_id = ${`${lead}-${owner}`}`;
           yield* callTool(ACCOUNTS, "mail_reply", { threadId, body });
         }
-        const cards = yield* sql<{ state: string }>`SELECT state_json AS state FROM kin_widgets
+        const cards = yield* sql<{
+          widgetId: string;
+          state: string;
+        }>`SELECT widget_id AS "widgetId",
+            state_json AS state FROM kin_widgets
           WHERE org_id = ${orgId} AND type = 'choice' ORDER BY rowid`;
         const sends = cards.map((row) => JSON.parse(row.state).send);
         assert.include(sends[0].quoted ?? "", "4,200.00 debited");
-        assert.include(sends[1].quoted ?? "", "Plan: Pro.");
-        assert.include(sends[1].quoted ?? "", "[code hidden]");
-        assert.include(sends[1].quoted ?? "", "[link hidden]");
+        assert.strictEqual(sends[1].subject, "Re: Welcome to Harbor");
+        assert.include(sends[1].thread.lines, "Quoted text left out");
+        assert.isNull(sends[1].quoted);
         assert.notInclude(JSON.stringify(sends[1]), "918273");
         assert.notInclude(JSON.stringify(sends[1]), "inlineReset888");
+        assert.strictEqual(sends[2].subject, "Re: Your verification code is 482913");
         assert.strictEqual(sends[2].thread.lines, "");
         assert.isNull(sends[2].quoted);
-        assert.notInclude(JSON.stringify(sends[2]), "482913");
+        assert.strictEqual(sends[3].subject, "Re: PIN 560001 delivery update");
+        assert.include(sends[3].quoted ?? "", "Out for delivery to Bengaluru, PIN 560001.");
+
+        // Agent-facing card projection redacts live codes in a card's original subject/detail.
+        const codeCardText = cardText({
+          widgetId: KinWidgetId.make(cards[2]!.widgetId),
+          orgId,
+          chatId: KinChatId.make(`${lead}-${owner}`),
+          messageId: KinMessageId.make("m-code-card"),
+          widgetClass: "native",
+          type: "choice",
+          state: JSON.parse(cards[2]!.state),
+          source: null,
+          feed: null,
+          awaiting: [],
+          revision: 1,
+          pinnedAt: null,
+          updatedAt: stamp,
+          closedAt: null,
+        });
+        assert.include(codeCardText.text, "[code hidden]");
+        assert.notInclude(codeCardText.text, "482913");
+
+        // Confirming replies never sends "[code hidden]" or "[link hidden]" in outgoing mail.
+        yield* tap(cards[1]!.widgetId, owner, true);
+        yield* tap(cards[2]!.widgetId, owner, true);
+        yield* tap(cards[3]!.widgetId, owner, true);
+        const sent = fake.sent();
+        assert.lengthOf(sent, 3);
+        assert.strictEqual(sent[0]!.subject, "Re: Welcome to Harbor");
+        assert.strictEqual(sent[0]!.body, "Thanks for the welcome.");
+        assert.notInclude(sent[0]!.body, "918273");
+        assert.notInclude(sent[0]!.body, "inlineReset888");
+        assert.strictEqual(sent[1]!.subject, "Re: Your verification code is 482913");
+        assert.strictEqual(sent[1]!.body, "Not replying with code.");
+        assert.strictEqual(sent[2]!.subject, "Re: PIN 560001 delivery update");
+        assert.include(sent[2]!.body, "PIN 560001");
+        for (const out of sent) {
+          const serialized = JSON.stringify(out);
+          assert.notInclude(serialized, "[code hidden]");
+          assert.notInclude(serialized, "[link hidden]");
+        }
 
         const outside = yield* fromConnections(connections, sql).read(orgId);
         const event: KinEvent = {

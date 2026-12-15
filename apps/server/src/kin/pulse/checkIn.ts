@@ -315,7 +315,7 @@ export const queueCheckIn = Effect.fn("KinPulse.checkIn")(function* (input: {
     .slice(0, OUTSIDE_CAP)
     .map((line) =>
       line.source === "mail" && line.subject !== null
-        ? { ...line, subject: redactMailSecrets(line.subject).text }
+        ? { ...line, subject: redactMailSecrets(line.subject, { subjectMode: true }).text }
         : line,
     );
   const notListed =

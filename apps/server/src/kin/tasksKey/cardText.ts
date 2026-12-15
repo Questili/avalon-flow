@@ -10,6 +10,8 @@ import {
 import * as Option from "effect/Option";
 import * as Schema from "effect/Schema";
 
+import { redactMailSecrets } from "../connections/MailText.ts";
+
 const choice = Schema.decodeUnknownOption(KinChoiceCardState);
 const deferral = Schema.decodeUnknownOption(KinDeferralCard);
 const task = Schema.decodeUnknownOption(KinTaskCardState);
@@ -46,18 +48,20 @@ export function cardText(widget: KinWidget) {
       "text" in block && typeof block.text === "string" ? block.text : block.fallback,
     );
     const send = card.send;
+    const safeSendText = (value: string | null | undefined) =>
+      value == null ? value : redactMailSecrets(value, { subjectMode: true }).text;
     return {
       ...base,
       text: lines(
         card.question,
-        card.detail,
+        send === undefined ? card.detail : safeSendText(card.detail),
         card.draft !== card.detail ? card.draft : null,
         ...extra,
         blocks?.status?.text,
         card.outcome?.title,
         card.outcome?.text,
         card.answerWords,
-        send?.subject,
+        safeSendText(send?.subject),
         send?.body,
         send?.quoted,
         send === undefined

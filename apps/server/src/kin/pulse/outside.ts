@@ -79,7 +79,10 @@ export const mailLine = (
   thread: cut(mail.threadId, 200)!,
   at: cut(mail.date, 60),
   who: cut(mail.from, 300),
-  subject: cut(mail.subject === null ? null : redactMailSecrets(mail.subject).text, 300),
+  subject: cut(
+    mail.subject === null ? null : redactMailSecrets(mail.subject, { subjectMode: true }).text,
+    300,
+  ),
   where: null,
 });
 
