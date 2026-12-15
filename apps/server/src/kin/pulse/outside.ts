@@ -18,6 +18,7 @@ import * as SqlClient from "effect/sql/SqlClient";
 import type { KinConnectionActivity, KinConnections } from "../connections/ConnectionsService.ts";
 import * as KinShell from "../shell/KinShell.ts";
 import { addressesIn } from "../connections/MailProvider.ts";
+import { redactMailSecrets } from "../connections/mailSecretGuard.ts";
 import { quietBankSenderAddresses } from "../work/statements/bankSenderRows.ts";
 import { MAIL_PRESETS } from "../connections/mailProviders.ts";
 import { agentQuietUntil, personQuietUntil } from "../triggers/quietHold.ts";
@@ -79,7 +80,10 @@ export const mailLine = (
   thread: cut(mail.threadId, 200)!,
   at: cut(mail.date, 60),
   who: cut(mail.from, 300),
-  subject: cut(mail.subject, 300),
+  subject: cut(
+    mail.subject === null ? null : redactMailSecrets(mail.subject, { subjectMode: true }).text,
+    300,
+  ),
   where: null,
   ...(mail.senderCheck === undefined ? {} : { senderCheck: cut(mail.senderCheck, 200)! }),
 });
