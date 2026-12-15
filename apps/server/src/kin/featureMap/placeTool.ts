@@ -358,33 +358,114 @@ const NEAR_IGNORED = new Set([
   "stuff",
   "thing",
 ]);
+// Everyday verbs and filler (incl. password, subscription: rarely Avalon Flow's own) rank but
+// never make a near place; a common noun needs another word or a verb that destroys nothing. A
+// place named for stopping, removing, retiring or signing out needs that verb and its object.
+const NEAR_VERBS = new Set([
+  ...ACTIONS,
+  "call",
+  "cancel",
+  "connect",
+  "enable",
+  "export",
+  "forget",
+  "log",
+  "manage",
+  "move",
+  "open",
+  "print",
+  "read",
+  "reset",
+  "resume",
+  "retire",
+  "run",
+  "save",
+  "see",
+  "send",
+  "sign",
+  "start",
+  "stop",
+  "turn",
+  "use",
+  "view",
+]);
+const NEAR_FILLER = new Set([
+  "mode",
+  "company",
+  "account",
+  "list",
+  "setting",
+  "page",
+  "app",
+  "own",
+  "back",
+  "password",
+  "subscription",
+]);
+const NEAR_COMMON = new Set([
+  "agent",
+  "teammate",
+  "team",
+  "client",
+  "task",
+  "chat",
+  "message",
+  "file",
+  "key",
+  "card",
+  "space",
+  "deal",
+  "project",
+  "money",
+  "owner",
+  "time",
+  "phone",
+]);
+const DESTRUCTIVE = new Set(["stop", "remove", "retire", "sign"]);
+
 const nearWordsOf = (text: string) =>
   new Set(wordsOf(text).filter((word) => !NEAR_IGNORED.has(word)));
 const phrasesOf = (place: { readonly name: string; readonly synonyms?: ReadonlyArray<string> }) =>
   [place.name, ...(place.synonyms ?? [])].map(nearWordsOf).filter((words) => words.size > 0);
-const nearPhrases = KIN_PLACES.map((place) => ({ place, phrases: phrasesOf(place) }));
+const nearPhrases = KIN_PLACES.map((place) => {
+  const destructive = wordsOf(place.name).some((word) => DESTRUCTIVE.has(word));
+  return { place, phrases: phrasesOf(place), destructive };
+});
+
+function nearScore(phrase: ReadonlySet<string>, asked: ReadonlySet<string>, destructive: boolean) {
+  const shared = [...phrase].filter((word) => asked.has(word));
+  const verbs = shared.filter((word) => NEAR_VERBS.has(word));
+  const objects = shared.filter((word) => !NEAR_VERBS.has(word) && !NEAR_FILLER.has(word));
+  const common = objects.filter((word) => NEAR_COMMON.has(word)).length;
+  const telling = objects.length > common || common >= 2;
+  const near = destructive
+    ? telling && verbs.some((word) => DESTRUCTIVE.has(word))
+    : telling || (common > 0 && verbs.some((word) => !DESTRUCTIVE.has(word)));
+  return near
+    ? { words: objects.length, actions: verbs.length, fit: shared.length / phrase.size }
+    : undefined;
+}
 
 /**
- * With no exact match: the places this role opens that share a word with the ask, beyond its
- * action, most shared first (then shared actions, then the closest-fitting phrase).
+ * With no exact match: the places this role opens that share a telling word with the ask, most
+ * shared first (then shared verbs, then the closest-fitting phrase).
  */
 function nearPlaces(about: string, role: Role) {
   const asked = nearWordsOf(about);
   const action = wordsOf(about).find((word) => ACTIONS.has(word));
   return nearPhrases
-    .flatMap(({ place, phrases }, order) => {
+    .flatMap(({ place, phrases, destructive }, order) => {
       const reach = place.roles[role];
       if (reach !== "both" && reach !== "web") return [];
       let best = { words: 0, actions: 0, fit: 0 };
       for (const phrase of phrases) {
-        const shared = [...phrase].filter((word) => asked.has(word));
-        const actions = shared.filter((word) => ACTIONS.has(word)).length;
-        const score = { words: shared.length - actions, actions, fit: shared.length / phrase.size };
+        const score = nearScore(phrase, asked, destructive);
         if (
-          score.words > best.words ||
-          (score.words === best.words &&
-            (score.actions > best.actions ||
-              (score.actions === best.actions && score.fit > best.fit)))
+          score !== undefined &&
+          (score.words > best.words ||
+            (score.words === best.words &&
+              (score.actions > best.actions ||
+                (score.actions === best.actions && score.fit > best.fit))))
         )
           best = score;
       }

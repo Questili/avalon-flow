@@ -451,7 +451,6 @@ features:
 
   - id: agent-details
     name: An agent's page, who may message it, retire and restore
-    synonyms: [Pause one agent, Turn one agent off, Retire an agent]
     tab: chats
     web: [chat, sheet:Agent]
     phone: [tab:chats, KinChat, KinLead]
@@ -473,6 +472,21 @@ features:
       - apps/server/src/kin/lead/KinLeadProvision.test.ts
       - apps/server/src/kin/lead/leadModels.test.ts
       - .agents/skills/verify-kin/scripts/agent-page.sh
+
+  - id: agent-manage
+    name: Pause, resume, retire or restore one agent
+    synonyms: [Pause one agent, Turn one agent off, Retire an agent]
+    tab: chats
+    web: [chat, sheet:Agent]
+    phone: [tab:chats, KinChat, KinLead]
+    roles: { owner: both, co_owner: both, lead: none, member: none }
+    note: >-
+      The agent's page, opened from its chat. The owner and co-owners pause and resume it, retire it
+      and restore it from Settings, Agents. Leads and members see a read-only card.
+    tools: [agent_update]
+    proof:
+      - packages/client-runtime/src/kin/kinAgentRetire.test.ts
+      - apps/server/src/kin/lead/KinStop.test.ts
 
   - id: agent-create
     name: Create or edit an agent

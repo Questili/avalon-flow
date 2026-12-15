@@ -585,6 +585,27 @@ export const KIN_PLACES = [
   {
     "id": "agent-details",
     "name": "An agent's page, who may message it, retire and restore",
+    "web": [
+      "chat",
+      "sheet:Agent"
+    ],
+    "phone": [
+      "tab:chats",
+      "KinChat",
+      "KinLead"
+    ],
+    "roles": {
+      "owner": "both",
+      "co_owner": "both",
+      "lead": "both",
+      "member": "both"
+    },
+    "note": "The owner and co-owners see and change everything on it: its one model and effort (Medium or High recommended, the rest still selectable), character with its history, check-ins, access, pause and resume, retire and restore. Leads and members get a short read-only card. On the phone, the chat shows the agent’s role, active work and chat controls. Settings, Agents holds who can message it, check-ins, reach and changes. Leave character, model and effort to the computer. New agents start on the company default model (Settings, Agents); a model this server no longer has falls back to it and the page says so. Also opens from an agent's name in a message, Settings, Agents, and the command palette.",
+    "form": false
+  },
+  {
+    "id": "agent-manage",
+    "name": "Pause, resume, retire or restore one agent",
     "synonyms": [
       "Pause one agent",
       "Turn one agent off",
@@ -602,10 +623,10 @@ export const KIN_PLACES = [
     "roles": {
       "owner": "both",
       "co_owner": "both",
-      "lead": "both",
-      "member": "both"
+      "lead": "none",
+      "member": "none"
     },
-    "note": "The owner and co-owners see and change everything on it: its one model and effort (Medium or High recommended, the rest still selectable), character with its history, check-ins, access, pause and resume, retire and restore. Leads and members get a short read-only card. On the phone, the chat shows the agent’s role, active work and chat controls. Settings, Agents holds who can message it, check-ins, reach and changes. Leave character, model and effort to the computer. New agents start on the company default model (Settings, Agents); a model this server no longer has falls back to it and the page says so. Also opens from an agent's name in a message, Settings, Agents, and the command palette.",
+    "note": "The agent's page, opened from its chat. The owner and co-owners pause and resume it, retire it and restore it from Settings, Agents. Leads and members see a read-only card.",
     "form": false
   },
   {
