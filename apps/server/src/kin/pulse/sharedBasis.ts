@@ -23,18 +23,6 @@ import type { SensedFact } from "./senses/shared.ts";
 /** Same-tick sharing window across concurrent subscribers for identical `(seq, tickId, topics)`. */
 const SHARED_TTL_MS = 2_000;
 
-const tickIds = new WeakMap<object, number>();
-let nextTickId = 0;
-
-/** Stable id for one published `KinRecords` tick object so all subscribers on that tick share a key even when `seq` stays 0. */
-export const tickIdOf = (tick: object): number => {
-  const existing = tickIds.get(tick);
-  if (existing !== undefined) return existing;
-  const assigned = ++nextTickId;
-  tickIds.set(tick, assigned);
-  return assigned;
-};
-
 /** Deterministic cache key for `(workSeq, tickId, topics)` without JSON serialization. */
 export const basisKeyOf = (workSeq: number, topics: KinRefreshes | null, tickId = 0): string => {
   if (topics === null) return `${workSeq}:${tickId}|null`;

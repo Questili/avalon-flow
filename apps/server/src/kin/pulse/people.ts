@@ -33,7 +33,6 @@ import {
   computeAttentionTasks,
   getSharedPulseBasis,
   type SharedPulseBasis,
-  tickIdOf,
 } from "./sharedBasis.ts";
 
 /** "Needs attention" on people's screens: the same read and handling agents use, as that person. */
@@ -226,7 +225,7 @@ export const subscribe = (people: ReadonlyArray<PersonIdentity>, input: KinPulse
         Stream.drop(1),
         Stream.tap((tick) =>
           Effect.sync(() => {
-            workTickId = tickIdOf(tick);
+            if (tick.id !== undefined) workTickId = tick.id;
           }),
         ),
         Stream.mapEffect((tick) => {

@@ -1,6 +1,7 @@
 // Loaded first: the chat and trigger modules import each other.
 import "../chat/KinChatService.ts";
 import { assert, it } from "@effect/vitest";
+import { vi } from "vite-plus/test";
 import {
   KIN_CHOICE_CARD_TTL_MS,
   KIN_PULSE_LATER_SENSES,
@@ -1217,4 +1218,170 @@ it.effect(
         assert.isTrue(mentions(held, "Invented W-1 v4"));
       }),
     ).pipe(Effect.provide(layer)),
+);
+
+it.effect(
+  "shares one basis and one sense across mixed subscribers on one edit, and separates same-seq ticks",
+  () => {
+    const shareOrg = KinOrgId.make("ambermill-share");
+    const asShare = (personId: KinPersonId): ReadonlyArray<PersonIdentity> => [
+      { _tag: "person", orgId: shareOrg, personId },
+    ];
+    const shareLayer = Layer.mergeAll(KinChatHub.layer, KinRecords.layer).pipe(
+      Layer.provideMerge(
+        Layer.mergeAll(
+          KinChatRepository.layer,
+          RefreshHub.layer,
+          Layer.succeed(KinIdentity, {
+            owner: { _tag: "person" as const, orgId: shareOrg, personId: rhea },
+            isAgentThread: () => false,
+            isLeadThread: () => false,
+            resolve: () => Effect.succeed([]),
+            resolveSession: () => Effect.succeed([]),
+            isOwner: () => false,
+          } as unknown as KinIdentity["Service"]),
+          gate,
+        ),
+      ),
+      Layer.provideMerge(KinEventQueue.layer),
+      Layer.provideMerge(KinPersistence.layer),
+      Layer.provideMerge(makeMigratedSqliteLayer()),
+    );
+    return Effect.scoped(
+      Effect.gen(function* () {
+        const sql = yield* SqlClient.SqlClient;
+        yield* TestClock.setTime(NOW);
+        const zoya = KinPersonId.make("zoya");
+        yield* sql`INSERT INTO kin_orgs VALUES (${shareOrg}, 'Ambermill Share', ${stamp})`;
+        yield* sql`INSERT INTO kin_trigger_settings (org_id, time_zone, morning_brief, evening_summary,
+            dream, full_rebuild_weekday, owner_check_weekday, owner_check, quiet_hours_json)
+          VALUES (${shareOrg}, 'UTC', '08:30', '18:00', '02:00', 0, 1, '09:00', '[]')`;
+        yield* sql`INSERT INTO kin_people (person_id, org_id, handle, display_name, created_at,
+            access, sees_clients, sees_money)
+          VALUES (${rhea}, ${shareOrg}, 'rhea', 'Rhea', ${stamp}, 'owner', 1, 1),
+                 (${meera}, ${shareOrg}, 'meera', 'Meera', ${stamp}, 'co_owner', 1, 1),
+                 (${zoya}, ${shareOrg}, 'zoya', 'Zoya', ${stamp}, 'member', 1, 0)`;
+        for (const p of [rhea, meera, zoya])
+          yield* sql`INSERT INTO kin_session_bindings (session_id, org_id, person_id, bound_at)
+            VALUES (${`session-s-${p}`}, ${shareOrg}, ${p}, 0)`;
+        yield* sql`INSERT INTO kin_registers (org_id, register_id, name, key_prefix, built_in, created_at)
+          VALUES (${shareOrg}, 'work', 'work', 'W', 1, 0)`;
+        yield* sql`INSERT INTO kin_records (org_id, record_id, register_id, key, title, state, owner_kind,
+            owner_id, due_at, sensitive, created_by_kind, created_by_id, origin_key, created_at,
+            updated_at)
+          VALUES (${shareOrg}, 'r-W-1', 'work', 'W-1', 'Shared late task', 'doing', 'person',
+            ${zoya}, ${NOW - 2 * DAY}, 0, 'person', ${rhea}, 'origin-W-1', ${NOW - HOUR},
+            ${NOW - HOUR})`;
+        yield* Work.share(asShare(rhea), {
+          orgId: shareOrg,
+          keys: [KinRecordKey.make("W-1")],
+          shared: true,
+        });
+
+        const basisSpy = vi.spyOn(KinPulse, "promisesOnDeals");
+        const senseSpy = vi.spyOn(KinPulse, "sense");
+        yield* Effect.addFinalizer(() =>
+          Effect.sync(() => {
+            basisSpy.mockRestore();
+            senseSpy.mockRestore();
+          }),
+        );
+
+        const subs = yield* Effect.forEach([rhea, meera, zoya], (id) =>
+          Effect.gen(function* () {
+            const openQ = yield* Queue.unbounded<KinOpenEvent>();
+            const pulseQ = yield* Queue.unbounded<KinPulseEvent>();
+            yield* Open.subscribe(asShare(id), { orgId: shareOrg }).pipe(
+              Stream.runForEach((ev) => Queue.offer(openQ, ev)),
+              Effect.forkScoped,
+            );
+            yield* Pulse.subscribe(asShare(id), {
+              orgId: shareOrg,
+              includeHandled: true,
+              tasksNeedsYou: true,
+            }).pipe(
+              Stream.runForEach((ev) => Queue.offer(pulseQ, ev)),
+              Effect.forkScoped,
+            );
+            const openFirst = yield* Queue.take(openQ);
+            const pulseFirst = yield* Queue.take(pulseQ);
+            if (openFirst._tag !== "snapshot" || pulseFirst._tag !== "snapshot")
+              return yield* Effect.die(new Error("Missing snapshot."));
+            return {
+              id,
+              openQ,
+              pulseQ,
+              openHeld: openFirst.read as KinOpenRead,
+              pulseHeld: pulseFirst.read as KinPulseScreenRead,
+            };
+          }),
+        );
+
+        const flush = Effect.callback<void>((resume) => {
+          setImmediate(() => resume(Effect.void));
+        });
+        const drain = Effect.gen(function* () {
+          for (let i = 0; i < 16; i++) yield* flush;
+          for (const sub of subs) {
+            for (const ev of (yield* Queue.size(sub.openQ)) === 0
+              ? []
+              : yield* Queue.takeAll(sub.openQ))
+              if (ev._tag === "snapshot") sub.openHeld = ev.read;
+              else if (ev._tag === "changed") sub.openHeld = kinOpenApply(sub.openHeld, ev);
+            for (const ev of (yield* Queue.size(sub.pulseQ)) === 0
+              ? []
+              : yield* Queue.takeAll(sub.pulseQ))
+              if (ev._tag === "snapshot") sub.pulseHeld = ev.read;
+              else if (ev._tag === "changed") sub.pulseHeld = kinPulseApply(sub.pulseHeld, ev);
+          }
+        });
+        const settle = Effect.gen(function* () {
+          for (let i = 0; i < 16; i++) yield* flush;
+          yield* TestClock.adjust(Open.KIN_OPEN_SETTLE);
+          yield* drain;
+        });
+
+        // 1. One Work edit through KinRecords -> 3 subscribers (6 streams) share ONE basis and ONE sense.
+        basisSpy.mockClear();
+        senseSpy.mockClear();
+        const cur = yield* Work.get(asShare(rhea), {
+          orgId: shareOrg,
+          key: KinRecordKey.make("W-1"),
+        });
+        yield* Work.update(asShare(rhea), {
+          orgId: shareOrg,
+          key: KinRecordKey.make("W-1"),
+          rev: cur.rev,
+          title: "Shared late task v2",
+        });
+        yield* settle;
+        for (const sub of subs) {
+          assert.include(JSON.stringify(sub.openHeld), "Shared late task v2");
+        }
+        assert.deepStrictEqual(
+          { basisBuilds: basisSpy.mock.calls.length, senseRuns: senseSpy.mock.calls.length },
+          { basisBuilds: 1, senseRuns: 1 },
+          "one Work edit across 3 mixed subscribers (6 streams) builds basis once and senses once",
+        );
+
+        // 2. Two different published ticks with the same workSeq (teammate-only announce) must NOT share a basis.
+        basisSpy.mockClear();
+        senseSpy.mockClear();
+        yield* sql`UPDATE kin_records SET title = 'Teammate tick 1' WHERE org_id = ${shareOrg} AND record_id = 'r-W-1'`;
+        yield* (yield* KinRecords.KinRecords).announce(shareOrg, ["r-W-1"], [zoya]);
+        yield* settle;
+        assert.include(JSON.stringify(subs[2]!.openHeld), "Teammate tick 1");
+
+        yield* sql`UPDATE kin_records SET title = 'Teammate tick 2' WHERE org_id = ${shareOrg} AND record_id = 'r-W-1'`;
+        yield* (yield* KinRecords.KinRecords).announce(shareOrg, ["r-W-1"], [zoya]);
+        yield* settle;
+        assert.include(JSON.stringify(subs[2]!.openHeld), "Teammate tick 2");
+        assert.deepStrictEqual(
+          { basisBuilds: basisSpy.mock.calls.length, senseRuns: senseSpy.mock.calls.length },
+          { basisBuilds: 2, senseRuns: 2 },
+          "two distinct published ticks with the same workSeq must build two separate bases",
+        );
+      }),
+    ).pipe(Effect.provide(shareLayer));
+  },
 );

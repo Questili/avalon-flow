@@ -22,12 +22,7 @@ import { coalesced, hashedLive, viewHash } from "../hashedLive.ts";
 import * as KinPulse from "../pulse/KinPulse.ts";
 import { viewerIn } from "../pulse/people.ts";
 import type { SensedFact } from "../pulse/senses/shared.ts";
-import {
-  basisKeyOf,
-  getSharedPulseBasis,
-  type SharedPulseBasis,
-  tickIdOf,
-} from "../pulse/sharedBasis.ts";
+import { basisKeyOf, getSharedPulseBasis, type SharedPulseBasis } from "../pulse/sharedBasis.ts";
 import { accessSql } from "../people/KinAccess.ts";
 import { KinRecords } from "../work/KinRecords.ts";
 import * as KinOpen from "./KinOpen.ts";
@@ -61,16 +56,18 @@ export const read = Effect.fn("KinOpenPeople.read")(function* (
 ) {
   const { person, viewer } = yield* viewerIn(people, input.orgId);
   const ownerLevel = viewer._tag === "owner";
+  const ownerReusedTick = ownerLevel ? reusedTick : undefined;
   return yield* KinOpen.compute({
     orgId: input.orgId,
     viewer: { personId: person.personId, ownerLevel },
-    at: reusedTick?.at ?? basis?.at ?? (yield* Clock.currentTimeMillis),
+    at: ownerReusedTick?.at ?? basis?.at ?? (yield* Clock.currentTimeMillis),
     rowCap,
     acceptSenses: input.acceptSenses,
-    sensed,
+    // Only owner level reuses a tick's facts; a teammate's are sensed afresh, as before.
+    sensed: ownerLevel ? sensed : undefined,
     basis,
     teamSeq,
-    reusedTick,
+    reusedTick: ownerReusedTick,
   }).pipe(
     Effect.catchTags({
       SqlError: unavailable,
@@ -161,7 +158,7 @@ export const subscribe = (people: ReadonlyArray<PersonIdentity>, input: KinOpenS
         Stream.drop(1),
         Stream.tap((tick) =>
           Effect.sync(() => {
-            workTickId = tickIdOf(tick);
+            if (tick.id !== undefined) workTickId = tick.id;
           }),
         ),
         Stream.mapEffect((tick) => {
