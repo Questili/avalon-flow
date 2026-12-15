@@ -8672,6 +8672,103 @@ it.effect("on a team list whoever holds an entry may still archive it or give it
   }).pipe(Effect.provide(bookingLayer)),
 );
 
+it.effect(
+  "an entry the agent adds to a list is held by whoever asked, unless it names someone",
+  () =>
+    Effect.gen(function* () {
+      yield* bookingList();
+      yield* storedTeamList();
+      yield* turn();
+      const sql = yield* SqlClient.SqlClient;
+      const add = (
+        records: ReadonlyArray<{ list?: string; title: string; owner?: string }>,
+        sourceEventId = "ask-event",
+      ) =>
+        LeadWork.create(scopeOf(lead), { sourceEventId, records }).pipe(
+          Effect.map((made) => made.records[0]!),
+        );
+      const holder = (key: string) =>
+        sql<{ held: string }>`SELECT owner_kind || ':' || owner_id AS held FROM kin_records
+        WHERE org_id = ${orgId} AND key = ${key}`.pipe(Effect.map(([one]) => one?.held));
+      // Unnamed: the person who asked holds it, and the result says so in one line.
+      const camera = yield* add([{ list: "bookings", title: "Invented camera, back Friday" }]);
+      assert.strictEqual(yield* holder(camera.key), `person:${ownerId}`);
+      assert.deepInclude(camera, {
+        owner: "Rhea (owner)",
+        routed: "Held by Rhea (owner), who asked: pass owner to give it to someone else.",
+      });
+      // Named: as given, with no note.
+      const tripod = yield* add([{ list: "bookings", title: "Invented tripod", owner: "Zoya" }]);
+      assert.strictEqual(yield* holder(tripod.key), `person:${zoya.personId}`);
+      assert.isUndefined(tripod.routed);
+      // A task keeps its own rule: unnamed, it is the agent's.
+      const task = yield* add([{ title: "Invented: charge the camera" }]);
+      assert.strictEqual(yield* holder(task.key), `agent:${lead}`);
+      assert.isUndefined(task.routed);
+      // A check-in has no one asking: the agent holds what it adds, as before.
+      yield* sql`UPDATE kin_wakeups SET status = 'completed' WHERE org_id = ${orgId} AND wakeup_id = 'wake'`;
+      yield* sql`INSERT INTO kin_wakeups (wakeup_id, org_id, agent_id, thread_id, model, event_ids,
+        started_at, status, audience)
+      VALUES ('check-wake', ${orgId}, ${lead}, 'lead-thread', 'test', '["check-in"]', 1, 'running',
+        'owner_only')`;
+      yield* sql`INSERT INTO kin_events (event_id, org_id, agent_id, tag, priority, json,
+        received_at, queued_at, state, wakeup_id)
+      VALUES ('check-in', ${orgId}, ${lead}, 'pulse', 'P1', ${JSON.stringify({
+        _tag: "pulse",
+        orgId,
+        agentId: lead,
+        eventId: "check-in",
+        receivedAt: at,
+        dedupeKey: null,
+        provenance: { _tag: "system" },
+        factKeys: [],
+      })}, 1, 1, 'claimed', 'check-wake')`;
+      const lens = yield* add([{ list: "bookings", title: "Invented lens" }], "check-in");
+      assert.strictEqual(yield* holder(lens.key), `agent:${lead}`);
+      assert.isUndefined(lens.routed);
+    }).pipe(Effect.provide(bookingLayer)),
+);
+
+it.effect(
+  "a member's agent adds to a list only what they could add on screen, held as theirs",
+  () =>
+    Effect.gen(function* () {
+      yield* bookingList();
+      yield* turn("mate", "shared");
+      const viaAgent = (title: string) =>
+        LeadWork.create(scopeOf(lead), {
+          sourceEventId: "ask-event",
+          records: [{ list: "bookings", title }],
+        }).pipe(Effect.map((made) => made.records[0]!));
+      // A list that isn't the team's: refused both ways, and nothing is made.
+      const sql = yield* SqlClient.SqlClient;
+      const count = sql<{ n: number }>`SELECT COUNT(*) AS n FROM kin_records
+      WHERE org_id = ${orgId} AND register_id = 'bookings'`.pipe(Effect.map(([one]) => one?.n));
+      assert.deepStrictEqual(yield* flipped(addBooking("Invented camera")), [
+        "invalid_state",
+        'Expected "milestones" | undefined\n  at ["list"]',
+      ]);
+      assert.include(yield* Effect.flip(viaAgent("Invented camera")), {
+        reason: "not_allowed",
+        message: "Only the owner or a co-owner changes that.",
+      });
+      assert.strictEqual(yield* count, 0);
+      yield* storedTeamList();
+      const onScreen = yield* addBooking("Invented tripod");
+      const asked = yield* viaAgent("Invented lens");
+      assert.strictEqual(asked.owner, "Arjun");
+      const read = (key: string) => OwnerWork.get([arjun], { orgId, key });
+      const [mine, theirs] = [yield* read(onScreen.key), yield* read(asked.key)];
+      assert.deepStrictEqual(theirs.owner, mine.owner);
+      assert.deepStrictEqual(theirs.can, mine.can);
+      // Zoya sees it as the list lets her, and holding it gives Arjun nothing more than his own entry.
+      assert.deepStrictEqual(
+        (yield* OwnerWork.get([zoya], { orgId, key: asked.key })).can,
+        (yield* OwnerWork.get([zoya], { orgId, key: onScreen.key })).can,
+      );
+    }).pipe(Effect.provide(bookingLayer)),
+);
+
 it.effect("a team list assigned to Money follows the company's Money section", () =>
   Effect.gen(function* () {
     yield* bookingList();

@@ -1352,6 +1352,8 @@ export const resolveWho = Effect.fn("KinWorkTools.resolveWho")(function* (
   return { _tag: "agent", agentId: KinAgentId.make(who) } satisfies KinWorkPrincipal;
 });
 
+const askerHolds = (name: string) =>
+  `Held by ${name}, who asked: pass owner to give it to someone else.`;
 const ROUTED_TO_ASKER =
   "Avalon Flow gave it to the person who asked, not the owner: in someone else's chat a task is the owner's only with a reason only the owner can do it.";
 const NEEDS_OWNER =
@@ -3629,12 +3631,21 @@ const createRow = Effect.fnUntraced(function* (
     !(yield* allSeeClients(lead.orgId, team.people))
   )
     return yield* ownerOnly;
+  // An entry of the company's own list is whoever asked for it, as one they add on screen is.
+  const asker = row.owner === undefined && !isBuiltIn(list) ? yield* turnAsker(lead) : null;
   // A client or contact is the owner's to look after unless told otherwise; theirs, they look after.
-  const named = yield* resolveWho(
-    lead,
-    row.owner ??
-      (crmFor !== undefined ? "me" : list === "clients" || list === "contacts" ? "owner" : "you"),
-  ).pipe(asField("owner"));
+  const named =
+    asker !== null
+      ? ({ _tag: "person", personId: asker } satisfies KinWorkPrincipal)
+      : yield* resolveWho(
+          lead,
+          row.owner ??
+            (crmFor !== undefined
+              ? "me"
+              : list === "clients" || list === "contacts"
+                ? "owner"
+                : "you"),
+        ).pipe(asField("owner"));
   const holder =
     list === "work"
       ? yield* routedTo(lead, named, row.reason)
@@ -3923,14 +3934,15 @@ const createRow = Effect.fnUntraced(function* (
     (twin === undefined
       ? undefined
       : `${twin.title} (${twin.key}) is a ${kind === "vendor" ? "client" : "vendor"} of the same name; this is the ${kind} ${stored.title} (${stored.key}).`);
+  const heldBy = name(toRecord(stored, 0).owner) ?? "someone";
+  const routed =
+    holder.note ?? waitRoute.note ?? (asker !== null && created ? askerHolds(heldBy) : undefined);
   return createdRow({
     key: stored.key,
     title: stored.title,
     created,
-    owner: name(toRecord(stored, 0).owner) ?? "someone",
-    ...((holder.note ?? waitRoute.note) === undefined
-      ? {}
-      : { routed: holder.note ?? waitRoute.note }),
+    owner: heldBy,
+    ...(routed === undefined ? {} : { routed }),
     ...(past ? { past: true as const } : {}),
     ...(isSuggestion(stored) && stored.state !== "dropped"
       ? {
