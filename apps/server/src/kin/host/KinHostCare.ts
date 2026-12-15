@@ -27,6 +27,7 @@ import {
   type KinTroubleCause,
 } from "@t3tools/contracts";
 import * as NodeSqliteClient from "@t3tools/shared/nodeSqliteClient";
+import * as Cause from "effect/Cause";
 import * as Clock from "effect/Clock";
 import * as Config from "effect/Config";
 import * as Context from "effect/Context";
@@ -339,6 +340,7 @@ const make = Effect.gen(function* () {
   const fs = yield* FileSystem.FileSystem;
   const path = yield* Path.Path;
   const config = yield* ServerConfig;
+  const serviceScope = yield* Effect.scope;
   const checkout = Option.getOrUndefined(yield* Config.option(Config.String("KIN_CHECKOUT")));
   // Dev only: a checkout whose clean script runs on this server's own temp folder, nothing else.
   const devCheckout =
@@ -426,7 +428,7 @@ const make = Effect.gen(function* () {
     yield* walk.pipe(
       Effect.catchCause((cause) => Effect.logWarning("Kin disk measure failed", { cause })),
       Effect.ensuring(Effect.sync(() => (measuring = false))),
-      Effect.forkDetach,
+      Effect.forkIn(serviceScope),
     );
   });
 
@@ -1551,19 +1553,23 @@ const make = Effect.gen(function* () {
       if (unit.value.code !== 0)
         return { started: false, reason: "unit_missing" } satisfies KinHostBackUpResult;
       // The same unit the nightly timer starts; systemd runs one at a time. Waited for in the
-      // background, so the backup notice follows its result as soon as it ends.
+      // background, so the backup notice follows its result as soon as it ends. The unit outlives
+      // a server stop, which cuts only the wait: a result being recorded or told finishes.
       const askedAt = yield* Clock.currentTimeMillis;
+      const notStopped = <E>(cause: Cause.Cause<E>) => !Cause.hasInterruptsOnly(cause);
       yield* HostBackup.settleTappedBackup({
         orgId: _orgId,
         statusFile: path.join(config.stateDir, HostBackup.BACKUP_STATUS_FILE),
         askedAt,
-        run: runner.run({
-          command: "systemctl",
-          args: ["--user", "start", "--wait", "kin-backup.service"],
-          timeout: "2 hours",
-          maxOutputBytes: 4096,
-          outputMode: "truncate",
-        }),
+        run: runner
+          .run({
+            command: "systemctl",
+            args: ["--user", "start", "--wait", "kin-backup.service"],
+            timeout: "2 hours",
+            maxOutputBytes: 4096,
+            outputMode: "truncate",
+          })
+          .pipe(Effect.interruptible),
         stillRunning: runner
           .run({
             command: "systemctl",
@@ -1575,24 +1581,26 @@ const make = Effect.gen(function* () {
           .pipe(
             Effect.map((out) => !["inactive", "failed"].includes(out.stdout.trim())),
             Effect.orElseSucceed(() => true),
+            Effect.interruptible,
           ),
       }).pipe(
         Effect.provideService(FileSystem.FileSystem, fs),
         Effect.andThen(recheckBackup),
         Effect.as(true),
-        Effect.catchCause((cause) =>
+        Effect.catchCauseIf(notStopped, (cause) =>
           Effect.logWarning("Kin couldn't settle a tapped backup", { orgId: _orgId, cause }).pipe(
             Effect.as(false),
           ),
         ),
         Effect.flatMap((settled) => tellTappedBackupFailed(_orgId, askedAt, settled)),
-        Effect.catchCause((cause) =>
+        Effect.catchCauseIf(notStopped, (cause) =>
           Effect.logWarning("Kin couldn't tell the owner Back up now failed", {
             orgId: _orgId,
             cause,
           }),
         ),
-        Effect.forkDetach,
+        Effect.uninterruptible,
+        Effect.forkIn(serviceScope),
       );
       return { started: true } satisfies KinHostBackUpResult;
     },

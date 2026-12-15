@@ -254,6 +254,7 @@ const make = Effect.gen(function* () {
   const hub = yield* KinChatHub;
   const queue = yield* KinEventQueue;
   const stop = yield* Effect.serviceOption(KinStop);
+  const serviceScope = yield* Effect.scope;
   const access = Effect.provideService(SqlClient.SqlClient, sql);
   const lead = (scope: McpInvocationScope) =>
     resolveLead(scope).pipe(
@@ -563,9 +564,17 @@ const make = Effect.gen(function* () {
           messageId: last.messageId,
           ...(outsideSource === undefined ? {} : { outsideSource }),
         });
-        // Saving it is a git commit; the turn that ended the discussion doesn't wait for it.
+        // Saving it is a git commit; the turn that ended the discussion doesn't wait for it, but a
+        // server stop lets one that started finish.
         yield* sql.afterCommit(
-          memory.value.recordDecision(orgId, decision).pipe(Effect.forkDetach, Effect.asVoid),
+          memory.value.recordDecision(orgId, decision).pipe(
+            Effect.catchCause((cause) =>
+              Effect.logWarning("Kin couldn't save a decision to memory", { orgId, cause }),
+            ),
+            Effect.uninterruptible,
+            Effect.forkIn(serviceScope),
+            Effect.asVoid,
+          ),
         );
       }
     }
