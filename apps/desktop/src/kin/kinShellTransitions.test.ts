@@ -93,6 +93,37 @@ describe("makeKinShellTransitions", () => {
     assert.strictEqual(makeKinShellTransitions(null).forget(), null);
   });
 
+  it("remembers the team after a recovery code signs in an owner or a teammate", () => {
+    const PAIR_ROUTE = "/api/auth/browser-session";
+    const routes = [PAIR_ROUTE, INVITE_ROUTE];
+    const owner = makeKinShellTransitions(null);
+    const recovery = owner.startRecovery(ARJUN, "/pair", routes);
+    assert.strictEqual(owner.hostOrigin(), ARJUN);
+    // Nothing answers for it before its sign-in page shows, nor from another host.
+    assert.isNull(owner.redeems(new URL(PAIR_ROUTE, ARJUN)));
+    owner.committed(recovery.generation, new URL("/pair", ARJUN));
+    assert.isNull(owner.redeems(new URL(PAIR_ROUTE, OTHER)));
+    assert.isNull(owner.redeems(new URL("/api/kin/recovery/redeem", ARJUN)));
+    // A teammate's code goes on to their join page, whose answer still counts.
+    owner.committed(recovery.generation, new URL("/kin/invite", ARJUN));
+    assert.strictEqual(owner.redeems(new URL(INVITE_ROUTE, ARJUN))?.kind, "recovery");
+    assert.deepStrictEqual(owner.joined(recovery.generation), { origin: ARJUN, clear: null });
+    assert.strictEqual(owner.remembered(), ARJUN);
+
+    const again = makeKinShellTransitions(null);
+    const own = again.startRecovery(ARJUN, "/pair", routes);
+    again.committed(own.generation, new URL("/pair", ARJUN));
+    assert.strictEqual(again.redeems(new URL(PAIR_ROUTE, ARJUN))?.generation, own.generation);
+  });
+
+  it("counts only a pasted device link's own sign-in route", () => {
+    const owner = makeKinShellTransitions(null);
+    const pasted = owner.startJoin(ARJUN, "/pair", "/api/auth/browser-session");
+    owner.committed(pasted.generation, new URL("/pair", ARJUN));
+    assert.strictEqual(owner.redeems(new URL("/api/auth/browser-session", ARJUN))?.kind, "link");
+    assert.isNull(owner.redeems(new URL(INVITE_ROUTE, ARJUN)));
+  });
+
   it("signs out only the team the launch check asked about", () => {
     const owner = makeKinShellTransitions(ARJUN);
     const launch = owner.begin();
