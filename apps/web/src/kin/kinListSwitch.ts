@@ -44,7 +44,16 @@ export function kinListAt(pathname: string): KinList {
 }
 
 let lastKinHref: string | null = null;
-let listBehindModal: KinList = "threads";
+// Kept for the tab, so Settings or Usage reloaded over Kin doesn't swap the thread list in behind.
+const BEHIND_MODAL_KEY = "t3code:kin:list-behind-modal";
+const readListBehindModal = (): KinList => {
+  try {
+    return window.sessionStorage.getItem(BEHIND_MODAL_KEY) === "kin" ? "kin" : "threads";
+  } catch {
+    return "threads";
+  }
+};
+let listBehindModal: KinList = readListBehindModal();
 // The chat last open, for Chats on a wide window; null before one has been.
 // With its host: every host uses the same org id, so a chat id means nothing on another one.
 let lastKinChat: { readonly environmentId: string; readonly chatId: string } | null = null;
@@ -146,6 +155,10 @@ export function startKinListTracking(
     const { pathname, href } = router.state.location;
     if (isAppModalPage(pathname)) return;
     const list = kinListAt(pathname);
+    if (list !== listBehindModal)
+      try {
+        window.sessionStorage.setItem(BEHIND_MODAL_KEY, list);
+      } catch {}
     listBehindModal = list;
     if (pathname === "/") return;
     if (list === "kin") lastKinHref = href;

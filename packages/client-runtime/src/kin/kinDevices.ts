@@ -1,12 +1,15 @@
 import {
   KIN_DEVICE_LINK_TTL_MINUTES,
   formatKinWhen,
+  kinIsLocalOnlyHost,
   type KinPersonDevice,
 } from "@t3tools/contracts";
 import { mFallback, msg, type M } from "gt-i18n";
 
 import { kinFailureText } from "./kinAnswers.ts";
+import type { KinDevice } from "./kinDevice.ts";
 import { formatKinTime } from "./kinScreenState.ts";
+import { KIN_INVITE_LOCAL_ONLY_NOTE } from "./kinTeam.ts";
 
 export const KIN_DEVICES_COPY = {
   loadFailed: msg("Couldn't load devices"),
@@ -175,4 +178,77 @@ export function kinRemoveDeviceProblem(error: unknown): string {
     refused: "You aren't allowed to remove that device.",
     gone: "That device was already signed out.",
   });
+}
+
+/** The owner's own sign-in link and sign-out, which pair with the host rather than join a team. */
+export const KIN_OWNER_DEVICE_COPY = {
+  signOut: {
+    browser: msg("Sign out of this browser"),
+    phone: msg("Sign out of this phone"),
+  },
+  signOutTitle: {
+    browser: msg("Sign out of this browser?"),
+    phone: msg("Sign out of this phone?"),
+  },
+  signOutRow: msg("Your team and its chats stay as they are."),
+  signOutAction: msg("Sign out"),
+  signOutFailed: msg("Couldn't sign out. Nothing changed."),
+  /** Another device of the owner's is still signed in, so getting back in is easy. */
+  othersStay: msg("You stay signed in on your other devices."),
+  lastWithCode: msg(
+    "This is the last device signed in as you. To come back, use your recovery code, or a new sign-in link from the computer your Avalon Flow runs on.",
+  ),
+  lastNoCode: msg(
+    "This is the last device signed in as you. To come back, you'll need a new sign-in link from the computer your Avalon Flow runs on, or a recovery code made first.",
+  ),
+  linkExpired: msg("This link has run out. Make a new one for the device."),
+} as const;
+
+/**
+ * What signing out tells the owner first: their other devices stay signed in, or, on the last
+ * one, how they get back in. A co-owner can't make the owner a link, so a co-owner changes nothing.
+ */
+export function kinOwnerSignOutDetail(
+  input: {
+    readonly devices: ReadonlyArray<KinPersonDevice> | null;
+    readonly recoveryCode: { readonly usedAt: string | null } | null;
+    readonly nowMs: number;
+  },
+  resolve: M = mFallback,
+): string {
+  // Until the list has loaded, say the careful thing.
+  const others =
+    input.devices === null
+      ? 0
+      : kinActiveDevices(input.devices, input.nowMs).filter((device) => device.current !== true)
+          .length;
+  if (others > 0) return resolve(KIN_OWNER_DEVICE_COPY.othersStay);
+  return resolve(
+    input.recoveryCode !== null && input.recoveryCode.usedAt === null
+      ? KIN_OWNER_DEVICE_COPY.lastWithCode
+      : KIN_OWNER_DEVICE_COPY.lastNoCode,
+  );
+}
+
+/** The sign-out's words for the device it runs on. */
+export const kinOwnerSignOutCopy = (device: KinDevice, resolve: M = mFallback) => ({
+  button: resolve(KIN_OWNER_DEVICE_COPY.signOut[device]),
+  title: resolve(KIN_OWNER_DEVICE_COPY.signOutTitle[device]),
+});
+
+/**
+ * The owner's pairing link for a new device, at the host's public address when it has one. A
+ * pairing link may be plain http on a home network, so only a this-device-only address is noted.
+ */
+export function kinOwnerPairLink(
+  address: { readonly publicUrl: string | undefined; readonly httpBaseUrl: string },
+  credential: string,
+): { readonly link: string; readonly note: string | null } {
+  const url = new URL("/pair", address.publicUrl ?? address.httpBaseUrl);
+  url.hash = new URLSearchParams([["token", credential]]).toString();
+  const link = url.toString();
+  return {
+    link,
+    note: kinIsLocalOnlyHost(url.hostname) ? KIN_INVITE_LOCAL_ONLY_NOTE : null,
+  };
 }

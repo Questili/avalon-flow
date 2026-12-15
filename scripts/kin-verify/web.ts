@@ -210,7 +210,8 @@ async function recorderListening(instance: Instance, person: string) {
 
 /**
  * Connects to the person's Chrome, signing it in the way that person would on first use: the
- * owner opens a pairing link, anyone else an invite link made for their existing person.
+ * owner (or another device of theirs) opens a pairing link, anyone else an invite link made for
+ * their existing person.
  */
 export async function openWeb(
   instance: Instance,
@@ -230,7 +231,8 @@ export async function openWeb(
   const base = `${state.web}/kin/${seed.environmentId}/${ORG}`;
   const signedIn = NodePath.join(profileOf(instance, person), "kin-verify-signed-in");
   if (!NodeFS.existsSync(signedIn) || NodeFS.readFileSync(signedIn, "utf8") !== state.web) {
-    if (person === "owner") {
+    // A name `device add` made is another of the owner's devices, so it pairs as the owner does.
+    if (person === "owner" || seed.people[person] === undefined) {
       await page.goto(signIn.pairingUrl());
       await untilUrl(page, (url) => !url.pathname.startsWith("/pair"), 30_000);
     } else {

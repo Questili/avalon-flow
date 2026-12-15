@@ -7,6 +7,8 @@ import {
   kinDeviceJustLinked,
   kinDeviceLine,
   kinDeviceLinkLeft,
+  kinOwnerPairLink,
+  kinOwnerSignOutDetail,
   kinRemoveDeviceCopy,
   kinRemoveDeviceProblem,
 } from "./kinDevices.ts";
@@ -124,5 +126,49 @@ describe("kinRemoveDeviceCopy", () => {
 describe("kinRemoveDeviceProblem", () => {
   it("does not refer to a parent device rule when refused", () => {
     expect(kinRemoveDeviceProblem(new Error("forbidden"))).not.toContain("device you joined with");
+  });
+});
+
+describe("kinOwnerSignOutDetail", () => {
+  const here = device("this", { current: true });
+  const unused = { usedAt: null };
+  it("says the other devices stay signed in while one is", () => {
+    expect(
+      kinOwnerSignOutDetail({ devices: [here, device("phone")], recoveryCode: null, nowMs: now }),
+    ).toBe("You stay signed in on your other devices.");
+  });
+
+  it("on the last device names the way back in, the recovery code only while it is unused", () => {
+    const gone = device("old", { revokedAt: "2026-11-10T09:00:00.000Z" });
+    expect(
+      kinOwnerSignOutDetail({ devices: [here, gone], recoveryCode: unused, nowMs: now }),
+    ).toMatch(/^This is the last device signed in as you\. To come back, use your recovery code/);
+    for (const recoveryCode of [null, { usedAt: "2026-11-12T09:00:00.000Z" }])
+      expect(kinOwnerSignOutDetail({ devices: [here], recoveryCode, nowMs: now })).toMatch(
+        /you'll need a new sign-in link .* or a recovery code made first\.$/,
+      );
+  });
+
+  it("says the careful thing before the list has loaded", () => {
+    expect(kinOwnerSignOutDetail({ devices: null, recoveryCode: null, nowMs: now })).toMatch(
+      /^This is the last device/,
+    );
+  });
+});
+
+describe("kinOwnerPairLink", () => {
+  it("is a pairing link at the public address, noted only when it can't leave this device", () => {
+    expect(
+      kinOwnerPairLink(
+        { publicUrl: "https://ambermill.example", httpBaseUrl: "http://10.0.0.2:3773" },
+        "a b",
+      ),
+    ).toEqual({ link: "https://ambermill.example/pair#token=a+b", note: null });
+    expect(
+      kinOwnerPairLink({ publicUrl: undefined, httpBaseUrl: "http://10.0.0.2:3773/" }, "t").note,
+    ).toBeNull();
+    expect(
+      kinOwnerPairLink({ publicUrl: undefined, httpBaseUrl: "http://localhost:3773" }, "t").note,
+    ).toMatch(/only works on this device/);
   });
 });

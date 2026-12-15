@@ -1,6 +1,7 @@
 import { useAtomValue } from "@effect/atom-react";
 import type { settingsNavGroups, SettingsSearchItem } from "../components/settings/settingsSearch";
 import { kinClient } from "./kinClient";
+import { kinDeveloperOnAtom } from "./kinDeveloperState";
 import { kinListShownAt } from "./kinListSwitch";
 import { KIN_CODING_SETTINGS, kinSettingsSearchHidden } from "./kinNoCode";
 import { KIN_WEB_ONLY } from "./kinWebOnly";
@@ -11,11 +12,12 @@ type SettingsNavGroups = ReturnType<typeof settingsNavGroups>;
 
 /**
  * The app's Settings groups; over Kin, its check-ins are the schedule, so scheduled tasks go, and
- * the Kin web app has no coding pages at all.
+ * the coding pages wait for Developer mode. The Kin web app has no coding pages at all.
  */
 export function useKinSettingsNavGroups(groups: SettingsNavGroups, pathname: string) {
   const overKin = useKinHost()._tag === "host" && kinListShownAt(pathname) === "kin";
-  return kinSettingsNavGroups(groups, { overKin, kinOnly: KIN_WEB_ONLY });
+  const developer = useAtomValue(kinDeveloperOnAtom);
+  return kinSettingsNavGroups(groups, { overKin, kinOnly: KIN_WEB_ONLY, developer });
 }
 
 export function useKinSettingsSearchHidden() {
@@ -36,11 +38,16 @@ export function useKinSettingsSearchHidden() {
 
 export function kinSettingsNavGroups(
   groups: SettingsNavGroups,
-  { overKin, kinOnly }: { readonly overKin: boolean; readonly kinOnly: boolean },
+  {
+    overKin,
+    kinOnly,
+    developer = false,
+  }: { readonly overKin: boolean; readonly kinOnly: boolean; readonly developer?: boolean },
 ): SettingsNavGroups {
   if (!overKin && !kinOnly) return groups;
+  const coding = kinOnly || !developer;
   const hidden = (path: string) =>
-    (kinOnly && KIN_CODING_SETTINGS.has(path)) || path === "/settings/scheduled-tasks";
+    (coding && KIN_CODING_SETTINGS.has(path)) || path === "/settings/scheduled-tasks";
   return groups
     .map((group) => ({ ...group, paths: group.paths.filter((path) => !hidden(path)) }))
     .filter((group) => group.paths.length > 0);
