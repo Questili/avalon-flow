@@ -1,4 +1,4 @@
-import { msg, useMessages } from "gt-react";
+import { msg, useGT, useMessages } from "gt-react";
 import { KIN_MORE_FAILED, KIN_RETRY, kinFailure } from "@t3tools/client-runtime/kin/kinAnswers";
 import { kinEntryFacts } from "@t3tools/client-runtime/kin/kinAttention";
 import { useAtomValue } from "@effect/atom-react";
@@ -21,6 +21,7 @@ import {
   kinListHeader,
   kinListNarrowings,
   kinListNothing,
+  kinListOpenToTeam,
   kinListRow,
   kinListStateLabel,
   kinListCheckDraftOf,
@@ -88,6 +89,7 @@ import { KinNewExpenseDialog, KinNewInvoiceDialog } from "./KinMoneyForms";
 import { KinBillsAddedLink } from "./KinBills";
 import { KinWorkStateIcon } from "./KinWorkStateIcon";
 import { kinClient } from "./kinClient";
+import { SpaceEntryNewDialog } from "./space/SpaceEntryNew";
 import { KinPinnedTable } from "./KinPinnedTable";
 import { KinPlaceCombobox } from "./KinPlaceCombobox";
 import {
@@ -181,6 +183,7 @@ function KinListEntries(
   },
 ) {
   const m = useMessages();
+  const gt = useGT();
   const { def } = props;
   const context = useKinListContext(props, props.directory);
   const canEdit = useAtomValue(kinClient.workListUpdate.permissionAtom(props.environmentId));
@@ -194,6 +197,8 @@ function KinListEntries(
   const [layout, setLayout] = useState<Layout>("rows");
   const [editing, setEditing] = useState(false);
   const [adding, setAdding] = useState(false);
+  const [addingEntry, setAddingEntry] = useState(false);
+  const canCreate = useAtomValue(kinClient.workCreate.permissionAtom(props.environmentId));
   const canInvoice = useAtomValue(kinClient.workNewInvoice.permissionAtom(props.environmentId));
   const canExpense = useAtomValue(kinClient.workNewExpense.permissionAtom(props.environmentId));
   // Invoices and Expenses take a new one typed by hand; no other list has a form of its own.
@@ -226,6 +231,9 @@ function KinListEntries(
   const watches = kinListWatches(def);
   const ownerLevel = useKinOwnerLevel(props.environmentId);
   const shell = useKinShell(props.environmentId);
+  // The Space's own Add entry, under its own rule: a team list, added to through Work.
+  const entryAdd =
+    adds === null && def.archivedAt === null && canCreate && kinListOpenToTeam(def, shell);
   // Late, due today or off its check, in the host's own words: the pulse read Tasks shares.
   const facts = kinEntryFacts(useKinAttention(props));
   // Money's own lists open on its few tabs; every other list keeps a chip per status.
@@ -268,6 +276,12 @@ function KinListEntries(
               {adds}
             </Button>
           )}
+          {entryAdd ? (
+            <Button size="sm" variant="default" onClick={() => setAddingEntry(true)}>
+              <PlusIcon />
+              {gt`Add entry`}
+            </Button>
+          ) : null}
           {canEdit ? (
             <Button
               size="icon-sm"
@@ -615,6 +629,17 @@ function KinListEntries(
             // What the list adds up depends on its settings, so its figures are read again.
             entries.refresh();
           }}
+        />
+      ) : null}
+      {addingEntry ? (
+        <SpaceEntryNewDialog
+          kit={{ target: { environmentId: props.environmentId, orgId: props.orgId } }}
+          list={def.list}
+          onAdded={(key) => {
+            setAddingEntry(false);
+            props.onOpenKey(key);
+          }}
+          onClose={() => setAddingEntry(false)}
         />
       ) : null}
       {!adding ? null : def.list === "invoices" ? (

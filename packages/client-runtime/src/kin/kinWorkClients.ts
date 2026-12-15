@@ -882,7 +882,8 @@ export function kinClientRow(
     private: row.sensitive,
     closed: !row.active,
     accessibilityLabel: [name, mark, line, next, row.sensitive ? "Private" : null]
-      .filter((part) => part !== null && part !== "")
+      .filter((part): part is string => part !== null && part !== "")
+      .map((part) => part.replace(/\.$/, ""))
       .join(". "),
   };
 }
