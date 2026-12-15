@@ -283,6 +283,15 @@ const section = (table: Readonly<Record<string, SectionId | null>>, id: string) 
 
 export const sectionOfTool = (toolName: string) => section(SECTIONS.tools, toolName);
 export const sectionOfList = (listId: string) => section(SECTIONS.lists, listId);
+/**
+ * The person's own place a list's rows need besides the company's section: Money's lists, and
+ * Clients' directory of clients and contacts (`allSeeClients`). A search kind is a list's name.
+ */
+export const placeOfList = (listId: string) => {
+  if (listId === "clients" || listId === "contacts") return "clients" as const;
+  const of = sectionOfList(listId);
+  return of === "money" || of === "invoices" ? ("money" as const) : undefined;
+};
 export const sectionOfKey = (recordKey: string) =>
   section(
     SECTIONS.keys,
