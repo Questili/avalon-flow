@@ -2307,6 +2307,23 @@ features:
       - apps/web/src/kin/KinProfileSheet.browser.test.tsx
     walk: [phone]
 
+  - id: handovers
+    name: Hand a teammate one of the owner's things, and take it back
+    synonyms: [Let someone keep the books, Who can send from a mailbox, Give a teammate access]
+    tab: settings
+    web: [settings, section:Team, sheet:Teammate]
+    phone: []
+    roles: { owner: both, co_owner: both, lead: none, member: none }
+    tools: [handover]
+    note: >-
+      Owners and co-owners hold every one. Asked in chat, the agent posts one card, to the asker if
+      an owner, else to the owners; the tap applies it once. The phone app shows no handovers yet.
+    proof:
+      - apps/server/src/kin/people/KinHandovers.test.ts
+      - apps/server/src/kin/widgets/actionCatalogue.test.ts
+      - apps/server/src/kin/rpcAccess.test.ts
+    walk: [web]
+
   - id: who-can-message
     name: Who can message whom, restricted pairs and lifting them
     tab: settings

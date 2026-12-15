@@ -138,6 +138,7 @@ export const PERSONAL_RUN_TOOLS = new Map<
     "kin_hand_off",
     "kin_take_private",
     "kin_relay",
+    "handover",
     "kin_defer",
     "kin_schedule",
     "kin_schedule_control",
