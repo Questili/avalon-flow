@@ -17,7 +17,8 @@ import * as Schema from "effect/Schema";
 import * as SqlClient from "effect/sql/SqlClient";
 
 import { KinRefreshObserver } from "../chat/KinRefreshHub.ts";
-import { accessSql, ownerLevel } from "../people/KinAccess.ts";
+import { accessSql } from "../people/KinAccess.ts";
+import { holds } from "../people/KinHandovers.ts";
 import { countryCurrency } from "./countryCurrency.ts";
 import { referenceView } from "./referenceRates.ts";
 import { iso } from "./recordRows.ts";
@@ -245,8 +246,8 @@ export const countryFirstMessage = (owner: string, ask: CountryAsk = {}) =>
 export const isCountryFirst = (error: { readonly message: string }) =>
   error.message.startsWith("Nothing was ") && error.message.includes(NOT_CHOSEN);
 /** What a person's own request says instead: no name in it (an older phone hides names). */
-export const countryFirstForPerson = (ownerLevel: boolean) =>
-  ownerLevel
+export const countryFirstForPerson = (canChoose: boolean) =>
+  canChoose
     ? "Nothing was saved: choose your company's country first, in Settings, Company details."
     : "Nothing was saved: an owner needs to choose the company's country first.";
 
@@ -741,10 +742,10 @@ export const answerChange = Effect.fn("KinCompanyProfile.answerChange")(function
     WHERE c.org_id = ${input.orgId} AND c.widget_id = ${input.widgetId}
       AND substr(c.change_id, 1, 3) NOT IN ('sc_', 'nw_', 'uf_')`;
   if (row === undefined) return;
-  if (!(yield* ownerLevel(input.orgId, KinPersonId.make(input.personId)).pipe(Effect.orDie)))
+  if (!(yield* holds(input.orgId, KinPersonId.make(input.personId), "company").pipe(Effect.orDie)))
     return yield* new KinChatError({
       reason: "not_allowed",
-      message: "Only the owner or a co-owner changes the company profile.",
+      message: "You need the Company handover to change the company profile.",
     });
   if (input.via === "reaction")
     return yield* new KinChatError({

@@ -43,7 +43,7 @@ import * as CompanySettings from "../companySettings/KinCompanySettings.ts";
 import * as MemoryCache from "../memory/MemoryCache.ts";
 import * as Queue from "./KinEventQueue.ts";
 import { CHIEF_OF_STAFF_DOMAIN, liveLead } from "./orgLeads.ts";
-import { isOrgOwner } from "./orgState.ts";
+import { holds } from "../people/KinHandovers.ts";
 import { trackedCardTapIds } from "./cardTapDeliveries.ts";
 import { ownerInChatSql, ownerLevelSql } from "../people/KinAccess.ts";
 import * as Status from "../host/statusRows.ts";
@@ -720,11 +720,10 @@ const make = Effect.gen(function* () {
           const exists =
             yield* sql`SELECT 1 FROM kin_people WHERE org_id = ${orgId} AND person_id = ${person.personId}`;
           if (exists.length === 0) return yield* notFound;
-          // Amounts and who spent them are the owner's settings, never a teammate's to read.
-          const owner = yield* isOrgOwner(orgId, person.personId).pipe(
+          const allowed = yield* holds(orgId, person.personId, "company").pipe(
             Effect.provideService(SqlClient.SqlClient, sql),
           );
-          if (!owner) return yield* notAllowed;
+          if (!allowed) return yield* notAllowed;
           return yield* get(orgId);
         }),
       );
@@ -737,10 +736,10 @@ const make = Effect.gen(function* () {
           yield* ensure(input.orgId, day);
           const person = people.find((p) => p.orgId === input.orgId);
           if (person === undefined) return yield* notFound;
-          const owner = yield* isOrgOwner(input.orgId, person.personId).pipe(
+          const allowed = yield* holds(input.orgId, person.personId, "company").pipe(
             Effect.provideService(SqlClient.SqlClient, sql),
           );
-          if (!owner) return yield* notAllowed;
+          if (!allowed) return yield* notAllowed;
           // A client that predates the teammates' limit leaves it as it was.
           const [stored] = yield* sql<{ limits: string }>`SELECT limits_json AS limits
             FROM kin_budget_limits WHERE org_id = ${input.orgId}`;

@@ -75,15 +75,16 @@ const shared = (one: { tap: Tap; go: () => Promise<void> }, busyLabel: string): 
   go: () => void one.go(),
 });
 
-/** Settings › Kin's computer, for the owner and co-owners. A teammate's read is refused: nothing. */
+/** Company holders can read the computer's status. Host actions stay with owners. */
 export function KinHostPage(props: KinSettingsTarget) {
-  const canRead = useAtomValue(kinClient.hostFreeSpace.permissionAtom(props.environmentId));
+  const canRead = useAtomValue(kinClient.hostStatusRead.permissionAtom(props.environmentId));
   return canRead ? <HostPage {...props} /> : null;
 }
 
 function HostPage(props: { readonly environmentId: EnvironmentId; readonly orgId: KinOrgId }) {
   const query = { environmentId: props.environmentId, input: { orgId: props.orgId } };
   const result = useAtomValue(kinClient.hostStatus(query));
+  const canAct = useAtomValue(kinClient.hostFreeSpace.permissionAtom(props.environmentId));
   const refresh = () => refreshKinHost(props.environmentId, props.orgId);
   const freeSpace = useAtomCommand(kinClient.hostFreeSpace, { reportFailure: false });
   const backUp = useAtomCommand(kinClient.hostBackUpNow, { reportFailure: false });
@@ -119,11 +120,15 @@ function HostPage(props: { readonly environmentId: EnvironmentId; readonly orgId
       <KinHostStatusPart
         {...props}
         notices={status.notices ?? []}
-        can={{
-          canFreeSpace: view.canFreeSpace,
-          canBackUp: view.backup?.canBackUp === true,
-          canRetry: view.canRetry,
-        }}
+        can={
+          !canAct
+            ? null
+            : {
+                canFreeSpace: view.canFreeSpace,
+                canBackUp: view.backup?.canBackUp === true,
+                canRetry: view.canRetry,
+              }
+        }
         taps={{
           free_space: shared(free, KIN_HOST_COPY.freeing),
           back_up: shared(backup, KIN_HOST_COPY.backingUp),
@@ -158,7 +163,7 @@ function HostPage(props: { readonly environmentId: EnvironmentId; readonly orgId
       <KinSettingsSection
         title={KIN_HOST_COPY.space}
         action={
-          view.canFreeSpace ? (
+          canAct && view.canFreeSpace ? (
             <TapButton tap={free.tap} busyLabel={KIN_HOST_COPY.freeing} onTap={free.go}>
               {KIN_HOST_COPY.freeSpace}
             </TapButton>
@@ -177,7 +182,7 @@ function HostPage(props: { readonly environmentId: EnvironmentId; readonly orgId
         <KinSettingsSection
           title={KIN_HOST_COPY.backups}
           action={
-            view.backup.canBackUp ? (
+            canAct && view.backup.canBackUp ? (
               <TapButton tap={backup.tap} busyLabel={KIN_HOST_COPY.backingUp} onTap={backup.go}>
                 {KIN_HOST_COPY.backUp}
               </TapButton>
@@ -201,7 +206,7 @@ function HostPage(props: { readonly environmentId: EnvironmentId; readonly orgId
       <KinSettingsSection
         title={KIN_HOST_COPY.agents}
         action={
-          view.canRetry ? (
+          canAct && view.canRetry ? (
             <TapButton tap={again.tap} busyLabel={KIN_HOST_COPY.retrying} onTap={again.go}>
               {KIN_HOST_COPY.retry}
             </TapButton>

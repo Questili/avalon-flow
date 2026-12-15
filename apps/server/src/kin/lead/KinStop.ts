@@ -47,6 +47,7 @@ import * as Chat from "../chat/KinChatRepository.ts";
 import { actorCanSeeChat } from "../chat/memberAccess.ts";
 import { KinPresence, syncQueued } from "../reply/KinPresence.ts";
 import type * as Routines from "../triggers/routines.ts";
+import { holds } from "../people/KinHandovers.ts";
 import { ownerLevelSql } from "../people/KinAccess.ts";
 import { KinHostCare } from "../host/KinHostCare.ts";
 import { checkLeadNoticeNow } from "../hostBackup.ts";
@@ -118,7 +119,7 @@ const notFound = new KinChatError({
 });
 const notAllowed = new KinChatError({
   reason: "not_allowed",
-  message: "Only the owner or a co-owner can stop or resume Avalon Flow.",
+  message: "You need the Company handover to stop or resume Avalon Flow.",
 });
 const notTheirTurn = new KinChatError({
   reason: "not_allowed",
@@ -150,12 +151,12 @@ export class KinStop extends Context.Service<
       people: ReadonlyArray<PersonIdentity>,
       orgId: KinOrgId,
     ) => Effect.Effect<KinOrgState, StopError>;
-    /** Owner only. Repeating a pause keeps the first pause and retries the fan-out. */
+    /** Repeating a pause keeps the first pause and retries the fan-out. */
     readonly pause: (
       people: ReadonlyArray<PersonIdentity>,
       input: KinOrgPauseInput,
     ) => Effect.Effect<KinOrgState, StopError>;
-    /** Owner only. Resuming an org that is not paused changes nothing. */
+    /** Resuming an org that is not paused changes nothing. */
     readonly resume: (
       people: ReadonlyArray<PersonIdentity>,
       input: KinOrgResumeInput,
@@ -255,12 +256,12 @@ const make = Effect.gen(function* () {
     if (rows.length === 0) return yield* notFound;
     return person;
   });
-  const owner = Effect.fn("KinStop.owner")(function* (
+  const requireCompany = Effect.fn("KinStop.requireCompany")(function* (
     people: ReadonlyArray<PersonIdentity>,
     orgId: KinOrgId,
   ) {
     const person = yield* member(people, orgId);
-    const allowed = yield* isOrgOwner(orgId, person.personId).pipe(
+    const allowed = yield* holds(orgId, person.personId, "company").pipe(
       Effect.provideService(SqlClient.SqlClient, sql),
     );
     if (!allowed) return yield* notAllowed;
@@ -547,7 +548,7 @@ const make = Effect.gen(function* () {
   ) {
     const result = yield* sql.withTransaction(
       Effect.gen(function* () {
-        const person = yield* owner(people, input.orgId);
+        const person = yield* requireCompany(people, input.orgId);
         const now = yield* Clock.currentTimeMillis;
         const reason = input.reason ?? null;
         const inserted =
@@ -590,7 +591,7 @@ const make = Effect.gen(function* () {
   ) {
     const resumed = yield* sql.withTransaction(
       Effect.gen(function* () {
-        yield* owner(people, input.orgId);
+        yield* requireCompany(people, input.orgId);
         const [cleared] = yield* sql<{ pausedAt: number }>`SELECT paused_at AS "pausedAt"
           FROM kin_org_state WHERE org_id = ${input.orgId} AND paused = 1 ORDER BY org_id`;
         if (cleared === undefined) return undefined;

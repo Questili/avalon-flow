@@ -80,7 +80,7 @@ import {
 } from "./registers.ts";
 import { KIN_OWNER_LEVEL, keyedViewer, placesOf, teamLists, viewerOfPeople } from "./teamView.ts";
 
-/** What the owner's clients read and do with lists, money and the company profile. Owner only. */
+/** What clients read and do with lists, money and the company profile. */
 
 const invalid = (message: string) => new KinChatError({ reason: "invalid_state", message });
 const millis = (value: string, field: string) => {
@@ -673,7 +673,7 @@ export const companyProfile = Effect.fn("KinMoney.companyProfile")(function* (
   people: ReadonlyArray<PersonIdentity>,
   input: KinCompanyProfileInput,
 ) {
-  yield* theOwner(people, input.orgId);
+  yield* theOwner(people, input.orgId, "company");
   return yield* readProfile(input.orgId);
 }, workFailure);
 
@@ -686,7 +686,7 @@ export const setCompanyProfile = Effect.fn("KinMoney.setCompanyProfile")(functio
   input: KinCompanyProfileSetInput,
   uploader?: PendingUploadOwner,
 ) {
-  const person = yield* theOwner(people, input.orgId);
+  const person = yield* theOwner(people, input.orgId, "company");
   const { orgId, rev, logo: upload, ...fields } = input;
   const store = yield* Effect.serviceOption(KinAttachmentStore);
   const claimed =
@@ -719,6 +719,7 @@ export const setCompanyProfile = Effect.fn("KinMoney.setCompanyProfile")(functio
         yield* wakeRefused(orgId, before.waiting, saved.country, saved.homeCurrency);
       return saved;
     }),
+    "company",
   ).pipe(
     Effect.tapError(() =>
       claimed === undefined || Option.isNone(store) ? Effect.void : store.value.release(claimed),

@@ -338,12 +338,21 @@ it.layer(accessLayer)("KIN_RPC_ACCESS", (it) => {
           );
         }
         yield* authorizeRpc([AuthDiagnosticsReadScope], daily, {});
+        const companyRows = [
+          "kin.recommendations.list",
+          "kin.recommendations.askAgain",
+          "kin.app.builds",
+          "kin.work.setCompanyProfile",
+          "kin.goals.save",
+          "kin.numbers.definitions",
+          "kin.host.status",
+          "kin.why.turns",
+          "kin.blocks.top",
+        ] as const;
         const ownerLevelRows = [
           "kin.memory.readRules",
           "kin.memory.saveRules",
           "kin.work.exportLink",
-          "kin.recommendations.list",
-          "kin.recommendations.askAgain",
           "kin.host.cacheDaily",
           "kin.refreshes.announce",
           "kin.work.statementApply",
@@ -356,7 +365,7 @@ it.layer(accessLayer)("KIN_RPC_ACCESS", (it) => {
           method: "bearer-access-token" as const,
           scopes: AuthAdministrativeClientScopes,
         };
-        for (const method of ownerLevelRows) {
+        for (const method of [...ownerLevelRows, ...companyRows]) {
           yield* authorizeRpc(unpairedApiSession.scopes, method, {});
           assert.isTrue(
             yield* Effect.isFailure(admits(unpairedApiSession, services, kinRpcAccess(method))),
@@ -503,9 +512,23 @@ it.layer(accessLayer)("KIN_RPC_ACCESS", (it) => {
           bills.filter((method) => !table.coOwner.includes(method) || MEMBER.includes(method)),
           [],
         );
-        // The phones in use are the owner level's, to decide when to raise the minimum.
         assert.strictEqual(kinRpcAccess("kin.app.requirement"), "person");
-        assert.strictEqual(kinRpcAccess("kin.app.builds"), "owner_level");
+        yield* sql`INSERT INTO kin_handovers (org_id, person_id, thing, given_by, given_at)
+          VALUES (${orgId}, 'meera', 'company', 'kin-default-owner', 0)`;
+        for (const method of companyRows) {
+          assert.isTrue(yield* allowed("meera", method), method);
+          assert.notInclude(table.member, method);
+        }
+        for (const method of [
+          "kin.work.cash",
+          "kin.work.exportLink",
+          "kin.shell.set",
+          "kin.host.backUpNow",
+          "kin.handovers.give",
+        ]) {
+          assert.isFalse(yield* allowed("meera", method), method);
+        }
+        yield* sql`DELETE FROM kin_handovers WHERE person_id = 'meera'`;
         assert.include(table.coOwner, "kin.app.builds");
         assert.notInclude(table.member, "kin.app.builds");
         assert.isFalse(yield* allowed("meera", "kin.app.builds"));
@@ -559,7 +582,7 @@ it.layer(accessLayer)("KIN_RPC_ACCESS", (it) => {
           assert.isFalse(yield* allowed("stranger", method));
         }
 
-        // Kin's computer: its facts and its four fixed actions are for owners and co-owners alone.
+        // Kin's computer: owners can read and act, plain teammates can do neither.
         for (const method of [
           "kin.host.status",
           "kin.host.freeSpace",
