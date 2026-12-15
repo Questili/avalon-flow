@@ -59,6 +59,7 @@ export const withUpkeep = (core: FilesCore) => {
     chainNow,
     planMove,
     run,
+    announce,
     trashedIn,
     starting,
     blobs,
@@ -285,13 +286,19 @@ export const withUpkeep = (core: FilesCore) => {
         chain = yield* chainOf(orgId, held.fileId);
         const name = docName(doc, file);
         const placed = chain.at(-1)!;
-        if (trashedIn(chain) || placed.parentId === null) return true;
+        if (trashedIn(chain) || placed.parentId === null) {
+          if (follow) yield* announce(orgId);
+          return true;
+        }
         // Filed elsewhere since (by a person, an agent, or before this build): to its home, kept
         // to the owners where the home would let in anyone its place kept out.
         const stays = placedAt(chain, home);
         let homeId = stays ? placed.parentId : yield* folderFor(orgId, home);
         const keep = odd && placed.audience !== "owners";
-        if (placed.name === name && homeId === placed.parentId && !keep) return true;
+        if (placed.name === name && homeId === placed.parentId && !keep) {
+          if (follow) yield* announce(orgId);
+          return true;
+        }
         const draft = draftOf(orgId);
         chain = yield* chainNow(draft, held.fileId);
         const row = chain.at(-1)!;
