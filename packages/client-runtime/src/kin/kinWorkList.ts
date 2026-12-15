@@ -584,7 +584,10 @@ export function createKinListKeeper<
  * Keeps one list read's pages in step with the rows Work's stream sends: what each read answered,
  * at which number and epoch, and what the stream said since.
  */
-function kinWorkPageFollower(rows: () => KinWorkRows | null) {
+function kinWorkPageFollower(
+  rows: () => KinWorkRows | null,
+  options?: { readonly ignoreTotal?: boolean | undefined },
+) {
   let held: { readonly input: KinWorkListInput; readonly page: KinWorkHeldPage } | null = null;
   /** Counts reads from the top: an answer to one since overtaken is not the page shown. */
   let reads = 0;
@@ -643,7 +646,7 @@ function kinWorkPageFollower(rows: () => KinWorkRows | null) {
       const { records } = held.page;
       if (records.length !== shown.length || records.some((r, i) => r.key !== shown[i]?.key))
         return null;
-      const patched = kinPatchWorkPage(held.page, held.input, now);
+      const patched = kinPatchWorkPage(held.page, held.input, now, options);
       if (patched === null) return null;
       held = { input: held.input, page: patched.page };
       return {
@@ -680,7 +683,7 @@ export function createKinWorkFollowedRead(options: {
     failed: Cause.Cause<unknown> | null,
   ) => void;
 }) {
-  const follow = kinWorkPageFollower(options.rows);
+  const follow = kinWorkPageFollower(options.rows, { ignoreTotal: true });
   let asked: KinWorkListInput | null = null;
   let shown: ReadonlyArray<KinRecord> | null = null;
   let failed: Cause.Cause<unknown> | null = null;
