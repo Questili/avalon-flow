@@ -352,6 +352,8 @@ export function kinSettingsGroups(input: {
   readonly deals?: boolean;
   readonly agents?: boolean;
   readonly rules?: boolean;
+  /** The owner level, or a teammate handed `people`: `inviteCreate.permissionAtom`. */
+  readonly team?: boolean;
 }): ReadonlyArray<KinSettingsGroup> {
   const you = kinSettingsGroup("you", [
     "profile",
@@ -364,6 +366,7 @@ export function kinSettingsGroups(input: {
     return [
       you,
       kinSettingsGroup("company", [
+        ...(input.team === true ? (["team"] as const) : []),
         ...(input.company === true ? (["company", "host"] as const) : []),
         ...(input.recommendations ? (["recommendations"] as const) : []),
         ...(input.agents === true ? (["agents", "check-ins"] as const) : []),

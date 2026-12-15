@@ -40,7 +40,6 @@ const invalid = (message: string) => new KinChatError({ reason: "invalid_state",
 
 const isSqlError = Schema.is(PersistenceSqlError);
 const isAuthError = Schema.is(EnvironmentAuthorizationError);
-
 /**
  * What teammates hold, one row per handover, for the Team page: each active member's switches and
  * rows; the owner level is left out (it holds all). One person's when `personId` is given.

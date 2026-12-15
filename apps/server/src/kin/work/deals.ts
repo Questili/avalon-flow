@@ -52,6 +52,7 @@ import * as KinWatches from "../watches/KinWatches.ts";
 import type { PersonIdentity } from "../chat/KinIdentity.ts";
 import { type AssignNotice, movedNotices } from "./assignNotices.ts";
 import { ownerLevel } from "../people/KinAccess.ts";
+import { holds } from "../people/handoverRows.ts";
 import { sectionOnFor as sectionOn } from "../shell/KinShell.ts";
 import { DEALS_OFF } from "../shell/sections.ts";
 import { campaignsNamed, dealsFromCampaign, sourceShown } from "./crm.ts";
@@ -2071,7 +2072,8 @@ export const handOverLeaver = Effect.fn("KinDeals.handOverLeaver")(function* (in
   readonly to: KinPersonId;
 }) {
   const { orgId } = input;
-  if (!(yield* ownerLevel(orgId, input.by).pipe(workFailure))) return yield* LEAVER_OWNERS_ONLY;
+  if (!(yield* holds(orgId, input.by, "people").pipe(workFailure)))
+    return yield* LEAVER_OWNERS_ONLY;
   const sql = yield* SqlClient.SqlClient;
   const [gone] = yield* sql<{ removed: number }>`SELECT removed_at IS NOT NULL AS removed
     FROM kin_people WHERE org_id = ${orgId} AND person_id = ${input.from}`.pipe(workFailure);

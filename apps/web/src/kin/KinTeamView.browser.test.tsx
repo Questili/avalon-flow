@@ -20,6 +20,9 @@ const host = vi.hoisted(() => ({
   invites: null as unknown,
   tasks: null as unknown,
   sent: [] as Array<{ readonly label: string; readonly input: unknown }>,
+  viewer: "owner" as "owner" | "co_owner" | "member",
+  maySetPlaces: true,
+  invitesSent: [] as Array<Record<string, unknown>>,
 }));
 
 const environmentId = EnvironmentId.make("env-team");
@@ -71,8 +74,9 @@ vi.mock("./useKinShell", () => ({
 }));
 vi.mock("@t3tools/client-runtime/kin/kinAccess", async () => {
   const { Atom } = await import("effect/reactivity");
-  const owner = Atom.make("owner" as const);
-  return { kinAccessAtom: () => owner };
+  const access = Atom.make(() => host.viewer);
+  const me = Atom.make(null);
+  return { kinAccessAtom: () => access, kinAccessMeAtom: () => me };
 });
 // Docs read through Files' client, which this page never opens.
 vi.mock("./useKinFiles", () => ({ kinFiles: {} }));
@@ -93,9 +97,19 @@ vi.mock("../state/use-atom-command", async () => {
   const { AsyncResult } = await import("effect/reactivity");
   return {
     useAtomCommand:
-      (command: { readonly label: string }) =>
-      async ({ input }: { readonly input: unknown }) => {
-        host.sent.push({ label: command.label, input });
+      (command: { readonly label?: string }) =>
+      async (value: { readonly input?: Record<string, unknown> }) => {
+        host.sent.push({ label: command?.label ?? "", input: value.input });
+        if (command?.label === "kin:invite:create") {
+          host.invitesSent.push(value.input ?? {});
+          return AsyncResult.success({
+            inviteId: "inv-new",
+            secret: "org-1.inv-new.secret",
+            displayName: String(value.input?.displayName ?? "New"),
+            handle: "new",
+            expiresAt: "2027-01-01T00:00:00.000Z",
+          });
+        }
         return AsyncResult.success({});
       },
   };
@@ -119,14 +133,16 @@ vi.mock("./kinClient", async () => {
   const connections = Atom.make(
     R.success({ connections: [{ connectionId: "box-sales", label: "Sales inbox" }] }),
   );
-  const allowed = Atom.make(true);
+  const allowed = Atom.make(() => true);
+  const placesAllowed = Atom.make(() => host.maySetPlaces);
   const granted = Atom.make("granted" as const);
-  const cmd = (label: string) => ({
+  const cmd = (label: string, perm = allowed) => ({
     label,
-    permissionAtom: () => allowed,
+    permissionAtom: () => perm,
     permissionStateAtom: () => granted,
   });
   return {
+    refreshKinAccessMe: () => {},
     kinClient: {
       people: () => people,
       invites: () => invites,
@@ -139,7 +155,7 @@ vi.mock("./kinClient", async () => {
       personSetAccess: cmd("kin:person:set-access"),
       workProjectPeople: cmd("kin:work:project-people"),
       reachSet: cmd("kin:reach:set"),
-      personSetPlaces: cmd("kin:person:set-places"),
+      personSetPlaces: cmd("kin:person:set-places", placesAllowed),
       handoverGive: cmd("kin:handover:give"),
       handoverTakeBack: cmd("kin:handover:take-back"),
       connections: () => connections,
@@ -147,7 +163,11 @@ vi.mock("./kinClient", async () => {
   };
 });
 
-const person = (personId: string, displayName: string, access: "owner" | "member") => ({
+const person = (
+  personId: string,
+  displayName: string,
+  access: "owner" | "co_owner" | "member",
+) => ({
   personId,
   orgId: "org-1",
   handle: personId,
@@ -160,10 +180,15 @@ function setup(input: {
   readonly people: Read<KinPeopleListResult> | Record<string, unknown>;
   readonly invites?: Read<KinPeopleListInvitesResult> | Record<string, unknown>;
   readonly tasks?: unknown;
+  readonly viewer?: "owner" | "co_owner" | "member";
+  readonly maySetPlaces?: boolean;
 }) {
   host.people = input.people;
   host.invites = input.invites ?? { invites: [] };
   host.tasks = input.tasks ?? { _tag: "loading" };
+  host.viewer = input.viewer ?? "owner";
+  host.maySetPlaces = input.maySetPlaces ?? true;
+  host.invitesSent = [];
 }
 
 const renderTeam = () =>
@@ -268,5 +293,48 @@ describe("Settings → Team says what it offers", () => {
       { orgId: "org-1", personId: "zoya", thing: "books" },
       { orgId: "org-1", personId: "zoya", thing: "people" },
     ]);
+  });
+
+  it("hides owner-only switches, level changes and co-owner actions from a people holder", async () => {
+    setup({
+      viewer: "member",
+      maySetPlaces: false,
+      people: {
+        people: [
+          person("rhea", "Rhea Kapoor", "owner"),
+          person("meera", "Meera Nair", "co_owner"),
+          person("zoya", "Zoya Sheikh", "member"),
+        ],
+        joined: ["rhea", "meera", "zoya"],
+        places: [{ personId: "zoya", clients: true, docs: true, money: false, leads: [] }],
+      },
+      tasks: { records: [], total: 0, count: "Nothing open" },
+    });
+    await using _screen = await renderTeam();
+
+    // Add teammate hides the Money/Clients chooser and sends no `sees` payload.
+    await page.getByRole("button", { name: "Add teammate" }).click();
+    await expect.element(page.getByRole("dialog", { name: "Add a teammate" })).toBeVisible();
+    expect(page.getByRole("button", { name: /More/ }).query()).toBeNull();
+    await page.getByLabelText("Their name").fill("Arjun Rao");
+    await page.getByRole("button", { name: "Make link" }).click();
+    await vi.waitFor(() => expect(host.invitesSent).toHaveLength(1));
+    expect(host.invitesSent[0]).not.toHaveProperty("sees");
+    await userEvent.keyboard("{Escape}");
+
+    // Teammate page shows places read-only (no switches) and hides Access picker.
+    await page.getByRole("button", { name: "Open Zoya Sheikh" }).click();
+    await expect.element(page.getByText("Can see Clients")).toBeVisible();
+    expect(page.getByRole("switch", { name: "Can see Clients" }).query()).toBeNull();
+    expect(page.getByRole("switch", { name: "Can see Money" }).query()).toBeNull();
+    expect(page.getByRole("switch", { name: "Keeps the books" }).query()).toBeNull();
+    expect(page.getByText("What they can do").query()).toBeNull();
+    await expect.element(page.getByRole("button", { name: "Remove" })).toBeVisible();
+
+    // Co-owner page hides Remove and Invite link.
+    await page.getByRole("button", { name: "Back to Team" }).click();
+    await page.getByRole("button", { name: "Open Meera Nair" }).click();
+    expect(page.getByRole("button", { name: "Remove" }).query()).toBeNull();
+    expect(page.getByRole("button", { name: "Link for another device" }).query()).toBeNull();
   });
 });
