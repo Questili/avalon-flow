@@ -1,4 +1,4 @@
-import { pairSession } from "./auth/ProofKeySessions.testkit.ts";
+import { layerKinAuthTest, pairSession } from "./auth/ProofKeySessions.testkit.ts";
 import { assert, it } from "@effect/vitest";
 import {
   AuthKinChatScope,
@@ -25,7 +25,6 @@ import * as Statement from "effect/sql/Statement";
 import * as Stream from "effect/Stream";
 import type * as Tracer from "effect/Tracer";
 
-import { makeMigratedSqliteLayer } from "./persistence/migratedSqlite.testkit.ts";
 import * as Chat from "./chat/layer.ts";
 import { KinChatService } from "./chat/KinChatService.ts";
 import { KinIdentity } from "./chat/KinIdentity.ts";
@@ -36,8 +35,8 @@ import { makeKinHandlers } from "./rpcHandlers.ts";
 import { KinWhy } from "./why/KinWhy.ts";
 import * as KinPulse from "./pulse/KinPulse.ts";
 
-// A file database, so the reader pool runs as it does on a host: in memory there is one connection.
-const database = makeMigratedSqliteLayer({ storage: "file" });
+// A file database with real auth + SessionStore, so the WAL reader pool runs as on a host.
+const database = layerKinAuthTest("kin-read-rpcs-");
 const root = Kin.layer.pipe(
   Layer.provideMerge(kinHostDependencies),
   Layer.provideMerge(Chat.layer),
@@ -159,6 +158,9 @@ const cases = (
   "kin.work.subscribe": { payload: { orgId, acceptRows: true }, member: true },
   "kin.pulse.read": { payload: { orgId, includeHandled: true, limit: 8 }, member: true },
   "kin.pulse.subscribe": { payload: { orgId, includeHandled: true, limit: 8 }, member: true },
+  "kin.open.read": { payload: { orgId }, member: true },
+  "kin.people.list": { payload: { orgId }, member: true },
+  "kin.access.me": { payload: { orgId }, member: true },
   "kin.money.subscribe": {
     payload: {
       orgId,
@@ -267,17 +269,15 @@ it.live("the owner why RPC calls the configured diagnostics service", () =>
     const kin = yield* Kin.KinServer;
     const services = Option.getOrThrow(kin.services);
     const calls: unknown[] = [];
-    const substitute = yield* KinWhy.pipe(
-      Effect.provide(
-        Layer.mock(KinWhy)({
-          turns: (input) =>
-            Effect.sync(() => {
-              calls.push(input);
-              return { entries: [], next: null };
-            }),
+    const existingWhy = Context.get(services, KinWhy);
+    const substitute: KinWhy["Service"] = {
+      ...existingWhy,
+      turns: (input) =>
+        Effect.sync(() => {
+          calls.push(input);
+          return { entries: [], next: null };
         }),
-      ),
-    );
+    };
     yield* Effect.gen(function* () {
       const handlers = yield* makeKinHandlers(ownerSession);
       yield* call(handlers, "kin.why.turns", { orgId }) as Effect.Effect<unknown, Refusal>;
@@ -345,4 +345,65 @@ it.live("a screen reads its own write at once, and the row stream sends each cha
       [],
     );
   }).pipe(Effect.scoped, Effect.provide(root)),
+);
+
+it.live(
+  "a removed person or revoked session is refused on the very next read-only resolve and RPC",
+  () =>
+    Effect.gen(function* () {
+      const { orgId, member } = yield* seed;
+      const kin = yield* Kin.KinServer;
+      const services = Option.getOrThrow(kin.services);
+      const identity = Context.get(services, KinIdentity);
+      const sql = yield* SqlClient.SqlClient;
+
+      // Confirm member resolves on a WAL reader and passes kin.people.list + kin.access.me.
+      const before = yield* onWriter(identity.resolve(memberSession));
+      assert.deepStrictEqual(before.writer, []);
+      assert.lengthOf(before.value, 1);
+
+      // Access change on the writer is seen on the very next read-only kin.access.me.
+      yield* sql`UPDATE kin_people SET access = 'co_owner' WHERE org_id = ${orgId} AND person_id = ${memberId}`;
+      const promoted = yield* onWriter(
+        call(member, "kin.access.me", { orgId }) as Effect.Effect<
+          { readonly access: string },
+          Refusal
+        >,
+      );
+      assert.deepStrictEqual(promoted.writer, []);
+      assert.strictEqual(promoted.value.access, "co_owner");
+
+      // Demote back to member and verify immediate visibility on the reader.
+      yield* sql`UPDATE kin_people SET access = 'member' WHERE org_id = ${orgId} AND person_id = ${memberId}`;
+      const demoted = yield* onWriter(
+        call(member, "kin.access.me", { orgId }) as Effect.Effect<
+          { readonly access: string },
+          Refusal
+        >,
+      );
+      assert.deepStrictEqual(demoted.writer, []);
+      assert.strictEqual(demoted.value.access, "member");
+
+      // Removing the person on the writer refuses the very next resolve and read RPC on the reader.
+      yield* sql`UPDATE kin_people SET removed_at = '2026-01-02T00:00:00.000Z'
+      WHERE org_id = ${orgId} AND person_id = ${memberId}`;
+      const afterRemove = yield* onWriter(identity.resolve(memberSession));
+      assert.deepStrictEqual(afterRemove.writer, []);
+      assert.deepStrictEqual(afterRemove.value, []);
+      const refusedList = yield* Effect.match(
+        call(member, "kin.people.list", { orgId }) as Effect.Effect<unknown, Refusal>,
+        {
+          onFailure: (e) => e,
+          onSuccess: () => assert.fail("Expected refusal for removed person"),
+        },
+      );
+      assert.include(refusedList, { reason: "not_allowed" });
+
+      // Re-add and revoke the session itself: refused on the very next reader resolve.
+      yield* sql`UPDATE kin_people SET removed_at = NULL WHERE org_id = ${orgId} AND person_id = ${memberId}`;
+      yield* sql`UPDATE kin_session_bindings SET revoked_at = 123 WHERE org_id = ${orgId} AND session_id = ${memberSession.sessionId}`;
+      const afterRevoke = yield* onWriter(identity.resolve(memberSession));
+      assert.deepStrictEqual(afterRevoke.writer, []);
+      assert.deepStrictEqual(afterRevoke.value, []);
+    }).pipe(Effect.provide(root)),
 );

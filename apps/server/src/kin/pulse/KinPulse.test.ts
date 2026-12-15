@@ -20,6 +20,7 @@ import * as Layer from "effect/Layer";
 import * as Schema from "effect/Schema";
 import * as Stream from "effect/Stream";
 import * as SqlClient from "effect/sql/SqlClient";
+import * as Statement from "effect/sql/Statement";
 import * as TestClock from "effect/testing/TestClock";
 
 import * as ArrivalStore from "../arrivals/ArrivalStore.ts";
@@ -4966,5 +4967,173 @@ describe("list sections", () => {
         ])
           assert.notInclude(notices, secret);
       }).pipe(Effect.provide(KinRecords.layer.pipe(Layer.provideMerge(chatLayer)))),
+  );
+
+  it.effect(
+    "a second tick over unchanged facts writes zero rows to kin_pulse_facts, while a changed fact still updates and handling is never resurrected",
+    () =>
+      Effect.gen(function* () {
+        yield* seed;
+        const sql = yield* SqlClient.SqlClient;
+        const at = B + DAY + 12 * HOUR;
+        yield* insert({
+          id: "W-101",
+          title: "Unchanged overdue task",
+          ownerKind: "person",
+          ownerId: owner,
+          dueAt: at - 2 * DAY,
+        });
+        yield* insert({
+          id: "W-102",
+          title: "Closing soon task",
+          ownerKind: "person",
+          ownerId: owner,
+          dueAt: at - 2 * DAY,
+        });
+
+        const first = yield* KinPulse.tick(orgId, at);
+        assert.isAbove(first.facts, 0);
+
+        // Second tick at a later timestamp over identical facts writes zero rows to kin_pulse_facts.
+        const writes: Array<string> = [];
+        const transformer: Statement.Transformer = (statement) =>
+          Effect.sync(() => {
+            const text = statement.compile()[0].replace(/\s+/g, " ");
+            if (/\b(?:INSERT|UPDATE|DELETE)\b/i.test(text) && /\bkin_pulse_facts\b/i.test(text))
+              writes.push(text);
+            return statement;
+          });
+        const second = yield* KinPulse.tick(orgId, at + 5_000).pipe(
+          Effect.provideService(Statement.CurrentTransformer, transformer),
+        );
+        assert.strictEqual(second.facts, first.facts);
+        assert.strictEqual(second.cleared, 0);
+        assert.deepStrictEqual(writes, []);
+
+        // Handle W-101 and close W-102; tick 3 clears W-102, inserts W-103, and preserves W-101's handling.
+        const key101 = (yield* sql<{ key: string }>`SELECT fact_key AS key FROM kin_pulse_facts
+          WHERE org_id = ${orgId} AND subject_record_id = 'r-W-101' AND cleared_at IS NULL`)[0]!
+          .key;
+        const key102 = (yield* sql<{ key: string }>`SELECT fact_key AS key FROM kin_pulse_facts
+          WHERE org_id = ${orgId} AND subject_record_id = 'r-W-102' AND cleared_at IS NULL`)[0]!
+          .key;
+        yield* KinPulse.handle({
+          orgId,
+          factKey: key101,
+          action: "got_it",
+          by: { _tag: "person", personId: owner },
+          viewer: { _tag: "owner" },
+          at: at + 6_000,
+        });
+        yield* sql`UPDATE kin_records SET state = 'done', closed_at = ${at + 6_000}
+          WHERE org_id = ${orgId} AND record_id = 'r-W-102'`;
+        yield* insert({
+          id: "W-103",
+          title: "Newly overdue task",
+          ownerKind: "person",
+          ownerId: owner,
+          dueAt: at - DAY,
+        });
+
+        const third = yield* KinPulse.tick(orgId, at + 10_000);
+        assert.isAtLeast(third.cleared, 1);
+        const rows = yield* sql<{
+          recordId: string | null;
+          clearedAt: number | null;
+          handledAt: number | null;
+        }>`SELECT subject_record_id AS "recordId", cleared_at AS "clearedAt", handled_at AS "handledAt"
+          FROM kin_pulse_facts
+          WHERE org_id = ${orgId} AND subject_record_id IN ('r-W-101', 'r-W-102', 'r-W-103')
+          ORDER BY subject_record_id`;
+        assert.deepStrictEqual(rows, [
+          { recordId: "r-W-101", clearedAt: null, handledAt: at + 6_000 },
+          { recordId: "r-W-102", clearedAt: at + 10_000, handledAt: null },
+          { recordId: "r-W-103", clearedAt: null, handledAt: null },
+        ]);
+        assert.isTrue(key102.length > 0);
+      }).pipe(Effect.provide(layer)),
+  );
+
+  it.effect(
+    "a handle committed between the tick's pre-read and write transaction prevents wake and tell and stays handled",
+    () =>
+      Effect.gen(function* () {
+        yield* seed;
+        const sql = yield* SqlClient.SqlClient;
+        const at = B + DAY + 12 * HOUR;
+        // Overdue invoice wakes finance (`wake: "now"`); agent-owned late task tells chief.
+        yield* sql`UPDATE kin_records SET due_at = ${at - 10 * DAY} WHERE record_id = 'r-INV-1'`;
+        yield* insert({
+          id: "W-201",
+          title: "Race-checked late task",
+          ownerKind: "agent",
+          ownerId: chief,
+          dueAt: at - 2 * DAY,
+        });
+        const sensed = yield* KinPulse.sense(orgId, at);
+        const invoiceKey = sensed.find((fact) =>
+          fact.key.startsWith("invoice_overdue:INV-1:"),
+        )!.key;
+        const lateKey = sensed.find((fact) => fact.key.startsWith("task_late:W-201:"))!.key;
+
+        // First tick sees both rows while temporarily handled until `at + MINUTE`, so neither
+        // wakes nor tells yet, leaving both open in `kin_pulse_facts` with `woke_at IS NULL`.
+        for (const factKey of [invoiceKey, lateKey]) {
+          yield* KinPulse.handle({
+            orgId,
+            factKey,
+            action: "got_it",
+            until: at + MINUTE,
+            by: { _tag: "person", personId: owner },
+            viewer: { _tag: "owner" },
+            at,
+          });
+        }
+        const first = yield* KinPulse.tick(orgId, at);
+        assert.notInclude(first.woken, invoiceKey);
+        assert.isFalse(first.told.some((one) => one.key === lateKey));
+
+        // After `handled_until` expires, pre-read sees both unhandled; commit `got_it` for both
+        // right before the write transaction starts.
+        const t2 = at + 2 * MINUTE;
+        const ctx = yield* Effect.context<SqlClient.SqlClient>();
+        const raceWrite = Effect.forEach([invoiceKey, lateKey], (factKey) =>
+          KinPulse.handle({
+            orgId,
+            factKey,
+            action: "got_it",
+            by: { _tag: "person", personId: owner },
+            viewer: { _tag: "owner" },
+            at: t2,
+          }),
+        ).pipe(Effect.asVoid, Effect.provideContext(ctx), Effect.orDie);
+
+        const second = yield* KinPulse.tick(orgId, t2, raceWrite);
+        assert.notInclude(second.woken, invoiceKey);
+        assert.isFalse(second.told.some((one) => one.key === lateKey));
+
+        const stored = yield* sql<{
+          factKey: string;
+          handledAt: number | null;
+          handledUntil: number | null;
+          wokeAt: number | null;
+        }>`SELECT fact_key AS "factKey", handled_at AS "handledAt",
+            handled_until AS "handledUntil", woke_at AS "wokeAt"
+          FROM kin_pulse_facts
+          WHERE org_id = ${orgId} AND fact_key IN (${invoiceKey}, ${lateKey})
+          ORDER BY fact_key`;
+        assert.deepStrictEqual(
+          stored.map((row) => ({
+            factKey: row.factKey,
+            handledAt: row.handledAt,
+            handledStillLive: row.handledUntil !== null && row.handledUntil > t2,
+            wokeAt: row.wokeAt,
+          })),
+          [
+            { factKey: invoiceKey, handledAt: t2, handledStillLive: true, wokeAt: null },
+            { factKey: lateKey, handledAt: t2, handledStillLive: true, wokeAt: null },
+          ],
+        );
+      }).pipe(Effect.provide(layer)),
   );
 });
