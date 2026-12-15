@@ -147,6 +147,7 @@ jobs:
       - name: Build desktop app
         working-directory: ${{ runner.temp }}/avalon-flow
         env:
+          VERSION: ${{ needs.check.outputs.version }}
           PLATFORM: ${{ matrix.platform }}
           TARGET: ${{ matrix.target }}
           ARCH: ${{ matrix.arch }}
@@ -161,6 +162,7 @@ jobs:
             rm -rf "$RUNNER_TEMP/desktop-out"
             if env -u GITHUB_REPOSITORY -u T3CODE_DESKTOP_UPDATE_REPOSITORY \
               vp run dist:desktop:artifact --platform "$PLATFORM" --target "$TARGET" --arch "$ARCH" \
+              --build-version "$VERSION" \
               --output-dir "$RUNNER_TEMP/desktop-out" --verbose; then
               exit 0
             fi
@@ -168,7 +170,7 @@ jobs:
           done
           exit 1
 
-      - name: Name the installer
+      - name: Check version and name the installer
         env:
           VERSION: ${{ needs.check.outputs.version }}
           NAME: ${{ matrix.name }}
@@ -187,8 +189,64 @@ jobs:
             ls -la "$RUNNER_TEMP/desktop-out"
             exit 1
           fi
+          installer="${found[0]}"
+
+          read_asar_version() {
+            (cd scripts && node --input-type=module -e '
+              import { extractFile } from "@electron/asar";
+              const pkg = JSON.parse(extractFile(process.argv[1], "package.json").toString("utf8"));
+              process.stdout.write(String(pkg.version ?? ""));
+            ' "$1")
+          }
+
+          case "$TARGET" in
+            dmg)
+              mount="$(mktemp -d "$RUNNER_TEMP/desktop-version-dmg.XXXXXX")"
+              trap 'hdiutil detach "$mount" -force >/dev/null 2>&1 || true; rm -rf "$mount"' EXIT
+              hdiutil attach -nobrowse -readonly -mountpoint "$mount" "$installer" >/dev/null
+              apps=("$mount"/*.app)
+              if [[ ${#apps[@]} -ne 1 ]]; then
+                echo "::error::Expected one .app inside $installer, found ${#apps[@]}."
+                exit 1
+              fi
+              plist="${apps[0]}/Contents/Info.plist"
+              short_version="$(/usr/libexec/PlistBuddy -c "Print :CFBundleShortVersionString" "$plist")"
+              bundle_version="$(/usr/libexec/PlistBuddy -c "Print :CFBundleVersion" "$plist")"
+              asar_version="$(read_asar_version "${apps[0]}/Contents/Resources/app.asar")"
+              hdiutil detach "$mount" -quiet
+              rm -rf "$mount"
+              trap - EXIT
+              if [[ "$short_version" != "$VERSION" || "$bundle_version" != "$VERSION" || "$asar_version" != "$VERSION" ]]; then
+                echo "::error::Built macOS app version mismatch: CFBundleShortVersionString=$short_version CFBundleVersion=$bundle_version app.asar=$asar_version, expected $VERSION."
+                exit 1
+              fi
+              ;;
+            AppImage)
+              work="$(mktemp -d "$RUNNER_TEMP/desktop-version-appimage.XXXXXX")"
+              trap 'rm -rf "$work"' EXIT
+              chmod +x "$installer"
+              (cd "$work" && "$installer" --appimage-extract >/dev/null)
+              asar_version="$(read_asar_version "$work/squashfs-root/resources/app.asar")"
+              rm -rf "$work"
+              trap - EXIT
+              if [[ "$asar_version" != "$VERSION" ]]; then
+                echo "::error::Built Linux AppImage version mismatch: app.asar=$asar_version, expected $VERSION."
+                exit 1
+              fi
+              ;;
+            nsis)
+              win_installer="$(cygpath -w "$installer")"
+              product_version="$(INSTALLER="$win_installer" pwsh -NoProfile -Command '(Get-Item -LiteralPath $env:INSTALLER).VersionInfo.ProductVersion' | tr -d '\r\n')"
+              file_version="$(INSTALLER="$win_installer" pwsh -NoProfile -Command '(Get-Item -LiteralPath $env:INSTALLER).VersionInfo.FileVersion' | tr -d '\r\n')"
+              if [[ "$product_version" != "$VERSION" || "$file_version" != "$VERSION" ]]; then
+                echo "::error::Built Windows installer version mismatch: ProductVersion=$product_version FileVersion=$file_version, expected $VERSION."
+                exit 1
+              fi
+              ;;
+          esac
+
           mkdir -p "$RUNNER_TEMP/upload"
-          mv "${found[0]}" "$RUNNER_TEMP/upload/Avalon-Flow-$VERSION-$NAME.$ext"
+          mv "$installer" "$RUNNER_TEMP/upload/Avalon-Flow-$VERSION-$NAME.$ext"
 
       - name: Upload installer
         uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
