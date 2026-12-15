@@ -306,8 +306,8 @@ export const taskAdmitted: Check = Effect.fn("KinToolGate.taskAdmitted")(
 
 /** Every task a turn with research helpers hands out is a helper, so delegate_task makes none. */
 const noTaskBesideHelpers: Check = Effect.fn("KinToolGate.noTaskBesideHelpers")(
-  function* (turn, tool) {
-    return tool !== "delegate_task" || !(yield* isHelperTurn(turn));
+  function* (turn) {
+    return !(yield* isHelperTurn(turn));
   },
   Effect.catchCause((cause) =>
     Effect.logWarning("Kin couldn't read this turn's helpers; refusing", { cause }).pipe(
@@ -378,10 +378,14 @@ const gate = (
   rule: KinBlockRuleId,
   check: Check,
   refusal: Parameters<typeof McpToolPolicy.toolCallGate>[1],
+  onlyTool?: string,
 ) => {
   const admit = inRunningTurn(`KinToolGate.${rule}`, check, false);
   return McpToolPolicy.toolCallGate(
-    (name, args) => (isDiscoveryTool(name) ? Effect.succeed(true) : admit(name, args)),
+    (name, args) =>
+      isDiscoveryTool(name) || (onlyTool !== undefined && name !== onlyTool)
+        ? Effect.succeed(true)
+        : admit(name, args),
     refusal,
     recordTool(rule),
   );
@@ -856,7 +860,7 @@ export const layer = ReadTools.layer.pipe(
       gate("tool.outside", outside, (_args, tool) => outsideToolRefusal(tool)),
       leadCallRefusal(Effect.succeed(privateGate), recordTool("tool.private")),
       gate("cap.daily_task", taskAdmitted, TASK_LIMIT_REFUSAL),
-      gate("tool.worker", noTaskBesideHelpers, HELPERS_STARTED_REFUSAL),
+      gate("tool.worker", noTaskBesideHelpers, HELPERS_STARTED_REFUSAL, "delegate_task"),
       helperModels,
       leadCallRefusal(
         Effect.succeed(inRunningTurn("KinToolGate.triage", triageRefusal, TRIAGE_REFUSAL)),
