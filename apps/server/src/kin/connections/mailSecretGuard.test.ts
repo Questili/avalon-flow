@@ -230,6 +230,24 @@ describe("mailSecretGuard", () => {
         ["7d2c9e41ab0f"],
         true,
       ],
+      [
+        "Change your Acme account password",
+        "Open https://acme.example/account/pw?t=9f31c0de77a2 to continue.",
+        ["9f31c0de77a2"],
+        true,
+      ],
+      [
+        "Acme",
+        "Someone requested a password reset. If it was you:\n\nhttps://acme.example/r/4b7e19c2d0aa\n\nThis link works for one hour.",
+        ["4b7e19c2d0aa"],
+        true,
+      ],
+      [
+        "Ledgerline",
+        "Create a new Ledgerline password here: https://ledgerline.example/welcome/0c9d8e7f6a5b",
+        ["0c9d8e7f6a5b"],
+        true,
+      ],
     ];
     for (const [subject, body, secrets, expectWithheld] of blindLeaks) {
       const guarded = guardMailText(subject, body);
@@ -427,6 +445,27 @@ describe("mailSecretGuard", () => {
         "Vendor code 918273, IFSC HDFC0001234, GSTIN 29ABCDE1234F1Z5.",
         ["918273", "HDFC0001234"],
       ],
+      // Set 6 keep rows (s4, s6, and already-fine password-mention rows)
+      [
+        "IT notice",
+        "Please change your Wi-Fi password this week. The helpdesk form is at https://it.ambermill.example/forms/20261216 and the ticket is 204817.",
+        ["https://it.ambermill.example/forms/20261216", "204817"],
+      ],
+      [
+        "Onboarding checklist",
+        "Day 1: laptop, badge 4417, desk B12. Day 2: set a new password for the payroll portal when HR sends the link. Day 3: meet Dev at 10:30.",
+        ["4417", "10:30"],
+      ],
+      [
+        "Security tips",
+        "Tip 3: reset your router password yearly. Read more at https://blog.example/posts/2026/router-basics.",
+        ["https://blog.example/posts/2026/router-basics"],
+      ],
+      [
+        "Invoice INV-204817",
+        "Invoice INV-204817 attached. If you forgot your portal password, reset it from the login page.",
+        ["INV-204817"],
+      ],
     ];
     for (const [subject, body, figures] of keepRows) {
       const guarded = guardMailText(subject, body);
@@ -450,7 +489,7 @@ describe("mailSecretGuard", () => {
       "one-time passcode",
       "OTP",
       "login passcode",
-      "password reset",
+      "reset code",
       "magic link",
       "authenticator setup key",
       "code de vérification",

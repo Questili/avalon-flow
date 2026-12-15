@@ -5,7 +5,10 @@
 
 /** Strong context: an auth word bound to a secret noun (plus supported translations). */
 const STRONG_CONTEXT =
-  /(?<![\p{L}\p{M}\p{N}_])(?:(?:verification|security|confirmation|one[- ]?time|sign[- ]?in|log[- ]?in|login|auth(?:entication|enticator)?|2fa|two[- ]factor|mfa|multi[- ]factor|recovery|backup|reset|setup|secret|temporary(?:\s+[\p{L}\p{N}-]+){0,2}|temp(?:\s+[\p{L}\p{N}-]+){0,2})\s+(?:codes?|links?|pins?|passcodes?|passwords?|tokens?|keys?)|otp|magic[- ]?links?|password\s+reset|(?:reset|change)\s+(?:your\s+)?(?:[\p{L}\p{N}-]+\s+){0,3}password|(?:set|choose|create)\s+(?:a\s+)?new\s+(?:[\p{L}\p{N}-]+\s+){0,2}password|c[oó]digo\s+de\s+(?:verificaci[oó]n|seguridad|acceso|confirmaci[oó]n|inicio\s+de\s+sesi[oó]n|un\s+solo\s+uso)|contrase[nñ]a\s+temporal|restablecer\s+(?:tu|su|la)\s+contrase[nñ]a|enlace\s+(?:m[aá]gico|de\s+inicio)|clave\s+(?:de\s+configuraci[oó]n|secreta)|code\s+de\s+(?:v[eé]rification|s[eé]curit[eé]|connexion|confirmation|validation)|code\s+[aà]\s+usage\s+unique|mot\s+de\s+passe\s+temporaire|r[eé]initialiser\s+(?:votre|le)\s+mot\s+de\s+passe|lien\s+(?:magique|de\s+connexion)|cl[eé]\s+(?:de\s+configuration|secr[eè]te)|(?:best[aä]tigungs|sicherheits|verifizierungs|anmelde|zugangs|einmal)codes?|einmalpasswort|tempor[aä]res\s+passwort|passwort\s+zur[uü]cksetzen|anmeldelink|einrichtungsschl[uü]ssel|geheimer\s+schl[uü]ssel|ओटीपी|सत्यापन\s+कोड|पासवर्ड\s+रीसेट|अस्थायी\s+पासवर्ड)(?![\p{L}\p{M}\p{N}_])/iu;
+  /(?<![\p{L}\p{M}\p{N}_])(?:(?:verification|security|confirmation|one[- ]?time|sign[- ]?in|log[- ]?in|login|auth(?:entication|enticator)?|2fa|two[- ]factor|mfa|multi[- ]factor|recovery|backup|reset|setup|secret|temporary(?:\s+[\p{L}\p{N}-]+){0,2}|temp(?:\s+[\p{L}\p{N}-]+){0,2})\s+(?:codes?|links?|pins?|passcodes?|passwords?|tokens?|keys?)|otp|magic[- ]?links?|c[oó]digo\s+de\s+(?:verificaci[oó]n|seguridad|acceso|confirmaci[oó]n|inicio\s+de\s+sesi[oó]n|un\s+solo\s+uso)|contrase[nñ]a\s+temporal|enlace\s+(?:m[aá]gico|de\s+inicio)|clave\s+(?:de\s+configuraci[oó]n|secreta)|code\s+de\s+(?:v[eé]rification|s[eé]curit[eé]|connexion|confirmation|validation)|code\s+[aà]\s+usage\s+unique|mot\s+de\s+passe\s+temporaire|lien\s+(?:magique|de\s+connexion)|cl[eé]\s+(?:de\s+configuration|secr[eè]te)|(?:best[aä]tigungs|sicherheits|verifizierungs|anmelde|zugangs|einmal)codes?|einmalpasswort|tempor[aä]res\s+passwort|anmeldelink|einrichtungsschl[uü]ssel|geheimer\s+schl[uü]ssel|ओटीपी|सत्यापन\s+कोड|अस्थायी\s+पासवर्ड)(?![\p{L}\p{M}\p{N}_])/iu;
+
+const PASSWORD_RESET_CONTEXT =
+  /(?<![\p{L}\p{M}\p{N}_])(?:password\s+reset|(?:reset|change)\s+(?:your\s+)?(?:[\p{L}\p{N}-]+\s+){0,3}password|(?:set|choose|create)\s+(?:a\s+)?new\s+(?:[\p{L}\p{N}-]+\s+){0,2}password|restablecer\s+(?:tu|su|la)\s+contrase[nñ]a|r[eé]initialiser\s+(?:votre|le)\s+mot\s+de\s+passe|passwort\s+zur[uü]cksetzen|पासवर्ड\s+रीसेट)(?![\p{L}\p{M}\p{N}_])/iu;
 
 const STRONG_CONTEXT_ALL = new RegExp(STRONG_CONTEXT.source, "giu");
 
@@ -156,6 +159,7 @@ type UrlMatch = {
   readonly url: string;
   readonly isSignIn: boolean;
   readonly hasToken: boolean;
+  readonly hasResetToken: boolean;
 };
 
 type CodeToken = {
@@ -173,6 +177,7 @@ type SentenceChunk = {
   readonly isWarning: boolean;
   readonly hasWarningCode: boolean;
   readonly hasStrong: boolean;
+  readonly hasResetContext: boolean;
   readonly hasBareVerb: boolean;
 };
 
@@ -382,6 +387,42 @@ const isTokenShapedUrl = (parsed: URL, isMeeting: boolean) => {
   return hasTokenPathSegment(path, true);
 };
 
+const isResetTokenValue = (value: string, allowed: RegExp) =>
+  value.length >= 10 && allowed.test(value) && /[A-Za-z]/.test(value) && /\d/.test(value);
+
+const hasResetTokenInParams = (params: URLSearchParams, isMeeting: boolean) => {
+  for (const [name, value] of params.entries()) {
+    if (isMeeting && /^pwd$/i.test(name)) continue;
+    if (isResetTokenValue(value, /^[A-Za-z0-9._~%+-]+$/)) return true;
+  }
+  return false;
+};
+
+const hasResetTokenUrl = (parsed: URL, isMeeting: boolean) => {
+  const path = effectivePath(parsed);
+  if (MEETING_URL_PATH.test(path)) return false;
+  if (isSignInUrl(parsed, isMeeting)) return true;
+  if (hasResetTokenInParams(parsed.searchParams, isMeeting)) return true;
+  if (parsed.hash.length > 1) {
+    const fragment = parsed.hash.slice(1);
+    const queryAt = fragment.indexOf("?");
+    if (
+      hasResetTokenInParams(
+        new URLSearchParams(queryAt >= 0 ? fragment.slice(queryAt + 1) : fragment),
+        isMeeting,
+      )
+    )
+      return true;
+  }
+  const segments = path.split("/").filter((segment) => segment !== "");
+  for (let i = 0; i < segments.length; i += 1) {
+    if (!isResetTokenValue(segments[i]!, /^[A-Za-z0-9._~-]+$/)) continue;
+    if (i > 0 && NON_AUTH_RESOURCE_SEGMENT.test(segments[i - 1]!)) continue;
+    return true;
+  }
+  return false;
+};
+
 const findUrls = (text: string, isMeeting: boolean): Array<UrlMatch> => {
   const urls: Array<UrlMatch> = [];
   for (const match of text.matchAll(URL_PATTERN)) {
@@ -396,6 +437,7 @@ const findUrls = (text: string, isMeeting: boolean): Array<UrlMatch> => {
       url: raw,
       isSignIn: isSignInUrl(parsed, isMeeting),
       hasToken: isTokenShapedUrl(parsed, isMeeting),
+      hasResetToken: hasResetTokenUrl(parsed, isMeeting),
     });
   }
   return urls;
@@ -618,7 +660,9 @@ const splitSentences = (
       isWarnMatch && hasAdjacentCodeInWarning(text, start, end, codeTokens, urls);
     const isWarning = isWarnMatch && !hasWarningCode;
     const hasStrong = !isWarning && hasStrongContextText(trimmed, text, start, urls, isMeeting);
-    const hasBareVerb = !isWarning && !hasStrong && BARE_AUTH_VERB.test(trimmed);
+    const hasResetContext = !isWarning && !hasStrong && PASSWORD_RESET_CONTEXT.test(trimmed);
+    const hasBareVerb =
+      !isWarning && !hasStrong && !hasResetContext && BARE_AUTH_VERB.test(trimmed);
     chunks.push({
       start,
       end,
@@ -628,6 +672,7 @@ const splitSentences = (
       isWarning,
       hasWarningCode,
       hasStrong,
+      hasResetContext,
       hasBareVerb,
     });
   };
@@ -771,12 +816,13 @@ const hasTokenUrlInRange = (
   urls: ReadonlyArray<UrlMatch>,
   rangeStart: number,
   rangeEnd: number,
+  resetOnly = false,
 ) => {
   const idx = lowerBoundEnd(urls, rangeStart);
   for (let i = idx; i < urls.length; i += 1) {
     const url = urls[i]!;
     if (url.start >= rangeEnd) break;
-    if (url.hasToken) return true;
+    if (resetOnly ? url.hasResetToken : url.hasToken) return true;
   }
   return false;
 };
@@ -876,18 +922,18 @@ const collectInlineRedactions = (
       if (expand) nextCodeIdx = i;
     }
 
-    if (sentence.hasStrong || sentence.hasBareVerb) {
-      const urlWindowEnd = sentence.hasStrong
-        ? Math.max(sentence.end, sentence.nextLineEnd)
-        : sentence.end;
+    if (sentence.hasStrong || sentence.hasResetContext || sentence.hasBareVerb) {
+      const expandUrl = sentence.hasStrong || sentence.hasResetContext;
+      const urlWindowEnd = expandUrl ? Math.max(sentence.end, sentence.nextLineEnd) : sentence.end;
       let i = Math.max(nextUrlIdx, lowerBoundEnd(urls, sentence.start));
       while (i < urls.length && urls[i]!.start < urlWindowEnd) {
         const url = urls[i]!;
-        if (url.end > sentence.start && url.hasToken)
+        const matchesUrl = sentence.hasResetContext ? url.hasResetToken : url.hasToken;
+        if (url.end > sentence.start && matchesUrl)
           linkSpans.push({ start: url.start, end: url.end, kind: "link" });
         i += 1;
       }
-      if (sentence.hasStrong) nextUrlIdx = i;
+      if (expandUrl) nextUrlIdx = i;
     }
   }
 
@@ -956,10 +1002,23 @@ const hasStandaloneCodeOnLine = (line: LineSpan, codeTokens: ReadonlyArray<CodeT
   return tok.start === line.start && tok.end === line.end;
 };
 
+const lineHasResetSentence = (line: LineSpan, sentences: ReadonlyArray<SentenceChunk>) => {
+  for (let i = lowerBoundEnd(sentences, line.start); i < sentences.length; i += 1) {
+    const s = sentences[i]!;
+    if (s.start >= line.end) break;
+    if (s.hasResetContext) return true;
+  }
+  return false;
+};
+
 const hasStrongNearSecret = (text: string, analysis: ReturnType<typeof analyzeNormalized>) => {
   if (analysis.sentences.some((s) => s.hasWarningCode)) return true;
 
   for (const sentence of analysis.sentences) {
+    if (sentence.hasResetContext) {
+      if (hasTokenUrlInRange(analysis.urls, sentence.start, sentence.end, true)) return true;
+      continue;
+    }
     if (!sentence.hasStrong) continue;
     if (
       hasRangeOverlap(analysis.codeTokens, sentence.start, sentence.end) ||
@@ -976,7 +1035,17 @@ const hasStrongNearSecret = (text: string, analysis: ReturnType<typeof analyzeNo
   const { lines, sentences, codeTokens, urls } = analysis;
   for (let i = 0; i < lines.length; i += 1) {
     const line = lines[i]!;
-    if (!lineHasStrongSentence(line, sentences)) continue;
+    const isStrong = lineHasStrongSentence(line, sentences);
+    const isReset = !isStrong && lineHasResetSentence(line, sentences);
+    if (!isStrong && !isReset) continue;
+    if (isReset) {
+      if (hasTokenUrlInRange(urls, line.start, line.end, true)) return true;
+      for (let j = i + 1; j <= Math.min(lines.length - 1, i + 2); j += 1) {
+        const next = lines[j]!;
+        if (hasTokenUrlInRange(urls, next.start, next.end, true)) return true;
+      }
+      continue;
+    }
     if (
       hasRangeOverlap(codeTokens, line.start, line.end) ||
       hasTokenUrlInRange(urls, line.start, line.end)
@@ -1015,10 +1084,11 @@ const subjectHasContext = (
   isMeeting: boolean,
 ) => {
   if (analysis.sentences.length > 0 && analysis.sentences.every((s) => s.isWarning))
-    return { strong: false, bare: false };
+    return { strong: false, reset: false, bare: false };
   const strong = hasStrongContextText(normSubject, normSubject, 0, analysis.urls, isMeeting);
-  const bare = !strong && BARE_AUTH_VERB.test(normSubject);
-  return { strong, bare };
+  const reset = !strong && PASSWORD_RESET_CONTEXT.test(normSubject);
+  const bare = !strong && !reset && BARE_AUTH_VERB.test(normSubject);
+  return { strong, reset, bare };
 };
 
 const evaluateSubject = (
@@ -1030,7 +1100,7 @@ const evaluateSubject = (
   const ctx = subjectHasContext(normSubject, analysis, isMeeting);
   const triggers =
     ctx.strong || inlineSpans.length > 0 || analysis.sentences.some((s) => s.hasWarningCode);
-  return { triggers, bare: ctx.bare };
+  return { triggers, reset: ctx.reset, bare: ctx.bare };
 };
 
 const shouldWithholdBody = (
@@ -1046,6 +1116,7 @@ const shouldWithholdBody = (
   const subj = evaluateSubject(normSubject, subjectAnalysis, subjectInlineSpans, isMeeting);
   if (subj.triggers) return true;
 
+  let altReset = false;
   let altBare = false;
   if (alternateSubject !== undefined) {
     const normAlt = normalizeForMatch(alternateSubject);
@@ -1058,9 +1129,13 @@ const shouldWithholdBody = (
       altMeeting,
     );
     if (alt.triggers) return true;
+    altReset = alt.reset;
     altBare = alt.bare;
   }
 
+  if (subj.reset || altReset) {
+    return headAnalysis === null || headAnalysis.urls.some((u) => u.hasResetToken);
+  }
   if (headAnalysis === null) return false;
   if (
     (subj.bare || altBare) &&
