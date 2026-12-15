@@ -3,6 +3,7 @@ import * as Cause from "effect/Cause";
 import { AsyncResult, Atom } from "effect/reactivity";
 import { describe, expect, it, vi } from "vite-plus/test";
 import { page, userEvent } from "vite-plus/test/browser";
+import { expectKinScreenAccessible } from "./kinA11y.testkit";
 
 // Ambermill, invented: Rhea's Chief of staff waits on her for a post, then a proposal, in one chat.
 const fixture = vi.hoisted(() => {
@@ -351,6 +352,7 @@ describe("Needs you on the web", () => {
     await expect.element(dialog).toBeVisible();
     expect(fixture.askReads).toContain("ask-bill");
     expect(screen.router!.state.location.href).not.toContain("chat-finance-owner");
+    expectKinScreenAccessible();
   });
 
   it("opens the chat on the waiting row's own card, not the chat's newest", async () => {
