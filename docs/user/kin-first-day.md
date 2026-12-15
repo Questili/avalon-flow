@@ -62,8 +62,9 @@ the phone. Ask for something to happen every week, and it shows under **Schedule
 ## 5. Invite your team
 
 Choose **New → Add teammate**, type their name and choose **Make link**. Avalon Flow doesn't send the
-link for you. Send it yourself; it works once, for a week. They open it in a browser, tap **Join a
-team** in the phone app, or paste it into the desktop app.
+link for you. Send it yourself; it works once, for a week, and stops working if you sign out of the
+device you made it on. They open it in a browser, tap **Join a team** in the phone app, or paste it
+into the desktop app.
 
 | Who      | Sees                                                                                                                                                                                                                                                                               |
 | -------- | ---------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |

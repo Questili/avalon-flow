@@ -14,7 +14,7 @@ import * as KinEnabled from "../KinEnabled.ts";
 import * as RefreshHub from "../chat/KinRefreshHub.ts";
 import * as KinPersistence from "../persistence/KinPersistence.ts";
 import { madeBySignedOutSession, moveLinksToReplacement, revokeLinksMadeBy } from "./linkMakers.ts";
-import { revokeLinkedDevices } from "./linkedDevices.ts";
+import { moveInvitesToReplacement, revokeLinkedDevices } from "./linkedDevices.ts";
 import { KIN_MEMBER_SUBJECT, KinLinkMakerSignedOutError, SessionHooks } from "./sessionHooks.ts";
 
 type Column = Statement.Fragment | string | number;
@@ -453,18 +453,21 @@ const enabled = (options: { readonly recordsPairings: boolean }) =>
               return yield* sql
                 .withTransaction(
                   Effect.gen(function* () {
-                    // The sessions a replacement ends: their unspent links follow the device.
+                    // The sessions a replacement ends: their unspent links and invites follow the device.
                     const replaced = input?.replaceActiveForSubjectAndMethod
                       ? (yield* sql<{ session_id: string }>`SELECT session_id FROM auth_sessions
-                          WHERE revoked_at IS NULL AND subject = ${input.subject ?? null}
-                            AND method = ${input.method ?? null}`).map((row) => row.session_id)
+                          WHERE revoked_at IS NULL AND subject = ${input.subject ?? "browser"}
+                            AND method = ${input.method ?? "browser-session-cookie"}`).map(
+                          (row) => row.session_id,
+                        )
                       : [];
                     const issued = yield* store.issue(input);
-                    yield* moveLinksToReplacement(
-                      sql,
-                      [...replaced, ...(input?.replaceSessionId ? [input.replaceSessionId] : [])],
-                      issued.sessionId,
-                    );
+                    const carried = [
+                      ...replaced,
+                      ...(input?.replaceSessionId ? [input.replaceSessionId] : []),
+                    ];
+                    yield* moveLinksToReplacement(sql, carried, issued.sessionId);
+                    yield* moveInvitesToReplacement(sql, carried, issued.sessionId);
                     // Replacing a session signs out only that session's own binding, open links,
                     // and coding-agent keys, never other devices linked from it.
                     if (input?.replaceSessionId !== undefined) {

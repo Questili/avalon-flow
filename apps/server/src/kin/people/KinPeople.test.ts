@@ -1,4 +1,16 @@
 import * as KinShell from "../shell/KinShell.ts";
+import * as NodeCrypto from "@effect/platform-node/NodeCrypto";
+import * as NodeHttpServer from "@effect/platform-node/NodeHttpServer";
+import * as NodeServices from "@effect/platform-node/NodeServices";
+import { HttpRouter, HttpServer } from "effect/http";
+import * as FetchHttpClient from "effect/http/FetchHttpClient";
+import * as HttpApi from "effect/http-api/HttpApi";
+import * as HttpApiBuilder from "effect/http-api/HttpApiBuilder";
+import { Rpc, RpcGroup, RpcSerialization, RpcServer } from "effect/rpc";
+import * as AuthHttp from "../../auth/http.ts";
+import * as ServerSecretStore from "../../auth/ServerSecretStore.ts";
+import * as ServerConfig from "../../config.ts";
+import { openRemote } from "../cli/openRemote.ts";
 import * as Deferred from "effect/Deferred";
 import { assert, describe, it } from "@effect/vitest";
 import {
@@ -11,6 +23,10 @@ import {
   AuthStandardClientScopes,
   AuthTerminalOperateScope,
   AuthSessionId,
+  EnvironmentHttpApi,
+  KinChatError,
+  KinPeopleCreateInviteInput,
+  KinPeopleCreateInviteResult,
   KIN_DEVICE_LINKED_NOTICE,
   kinDeviceRemovedNotice,
   KIN_INVITE_DEFAULT_TTL_HOURS,
@@ -1141,7 +1157,7 @@ const witness = Effect.fn("test.witness")(function* (personId: string) {
   const sql = yield* SqlClient.SqlClient;
   yield* sql`CREATE TABLE test_witness (what TEXT NOT NULL, seen TEXT)`;
   yield* sql`CREATE TRIGGER test_witness_link AFTER INSERT ON kin_people_invites
-    WHEN NEW.made_by_session_id IS NOT NULL BEGIN
+    WHEN NEW.made_by_person_id IS NOT NULL BEGIN
       INSERT INTO test_witness VALUES ('link', (SELECT CASE WHEN revoked_at IS NULL
         THEN 'live' ELSE 'signed out' END FROM auth_sessions
         WHERE session_id = NEW.made_by_session_id));
@@ -1153,7 +1169,7 @@ const witness = Effect.fn("test.witness")(function* (personId: string) {
         WHERE session_id = NEW.parent_session_id));
     END`;
   yield* sql`CREATE TRIGGER test_witness_invite AFTER INSERT ON kin_people_invites
-    WHEN NEW.made_by_session_id IS NULL BEGIN
+    WHEN NEW.made_by_person_id IS NULL BEGIN
       INSERT INTO test_witness VALUES ('invite',
         (SELECT access FROM kin_people WHERE person_id = ${sql.literal(`'${personId}'`)}));
     END`;
@@ -1804,6 +1820,252 @@ it.effect("GitHub routing logins are unique per org ignoring case", () =>
     });
     assert.deepInclude(yield* logins(ownerSession), [member.person.personId, null]);
   }).pipe(Effect.provide(layer)),
+);
+
+it.effect(
+  "an unspent invite dies with the session that made it and with its maker's removal, not the host CLI's",
+  () =>
+    Effect.gen(function* () {
+      const service = yield* People.KinPeople;
+      const identity = yield* KinIdentity;
+      const sessions = yield* SessionStore;
+      const orgId = identity.owner.orgId;
+      yield* pairSession(ownerSession.sessionId);
+      const gone = (invite: { readonly secret: string }) =>
+        service.accept({ secret: invite.secret }).pipe(
+          Effect.result,
+          Effect.map(
+            (result) =>
+              result._tag === "Failure" &&
+              "reason" in result.failure &&
+              result.failure.reason === "not_found",
+          ),
+        );
+      const device = Effect.fn("test.device")(function* (subject: string) {
+        const issued = yield* sessions.issue({ subject, scopes: AuthStandardClientScopes });
+        yield* pairSession(issued.sessionId);
+        return { issued, session: yield* sessions.verify(issued.token) };
+      });
+
+      // The owner's laptop signs out: what it sent goes; the owner's other device's stays.
+      const laptop = yield* device("browser");
+      const fromLaptop = yield* service.createInvite(laptop.session, {
+        orgId,
+        displayName: "Ravi",
+      });
+      const kept = yield* service.createInvite(ownerSession, { orgId, displayName: "Kept" });
+      yield* sessions.revoke(laptop.issued.sessionId);
+      assert.isTrue(yield* gone(fromLaptop));
+      assert.deepEqual(
+        (yield* service.listInvites(ownerSession, orgId)).invites.map((row) => row.inviteId),
+        [kept.inviteId],
+      );
+
+      // A co-owner removed from the team takes her unspent invite with her.
+      const asha = yield* service.accept({
+        secret: (yield* service.createInvite(ownerSession, { orgId, displayName: "Asha" })).secret,
+      });
+      yield* service.setAccess(ownerSession, {
+        orgId,
+        personId: asha.person.personId,
+        access: "co_owner",
+      });
+      const ashaSession = yield* sessions.verify(asha.accessToken);
+      const fromAsha = yield* service.createInvite(ashaSession, { orgId, displayName: "Guest" });
+      // Her next device link replaces only her last device link, never the invite she sent.
+      yield* service.linkDevice(ashaSession, { orgId });
+      assert.include(
+        (yield* service.listInvites(ownerSession, orgId)).invites.map((row) => row.inviteId),
+        fromAsha.inviteId,
+      );
+      yield* service.removeAccess(ownerSession, { orgId, personId: asha.person.personId });
+      assert.isTrue(yield* gone(fromAsha));
+
+      assert.equal((yield* service.accept({ secret: kept.secret })).person.displayName, "Kept");
+    }).pipe(Effect.provide(layer)),
+);
+
+it.effect(
+  "a teammate invite ends with every way a person or the host ends its device, never by running out",
+  () =>
+    Effect.gen(function* () {
+      const service = yield* People.KinPeople;
+      const identity = yield* KinIdentity;
+      const sessions = yield* SessionStore;
+      const auth = yield* EnvironmentAuth;
+      const sql = yield* SqlClient.SqlClient;
+      const orgId = identity.owner.orgId;
+      yield* pairSession(ownerSession.sessionId);
+      const device = Effect.fn("test.device")(function* (
+        input: Parameters<typeof sessions.issue>[0] = {},
+      ) {
+        const issued = yield* sessions.issue({ scopes: AuthStandardClientScopes, ...input });
+        yield* pairSession(issued.sessionId);
+        return issued;
+      });
+      const invite = Effect.fn("test.invite")(function* (
+        from: { readonly token: string },
+        displayName: string,
+        newPerson?: true,
+      ) {
+        return yield* service.createInvite(yield* sessions.verify(from.token), {
+          orgId,
+          displayName,
+          ...(newPerson ? { newPerson } : {}),
+        });
+      });
+      const works = (sent: { readonly secret: string }) =>
+        service.accept({ secret: sent.secret }).pipe(
+          Effect.result,
+          Effect.map((result) => result._tag === "Success"),
+        );
+
+      // Running out ends nothing: the invite has its own week.
+      const lapsed = yield* device({ ttl: Duration.minutes(5) });
+      const fromLapsed = yield* invite(lapsed, "Lapsed");
+      yield* TestClock.adjust(Duration.minutes(10));
+      assert.isTrue(yield* works(fromLapsed));
+
+      // A maker signed out without the usual cleanup is still refused at the join.
+      const cut = yield* device();
+      const fromCut = yield* invite(cut, "Cut");
+      yield* sql`UPDATE auth_sessions SET revoked_at = ${"1970-01-01T00:00:00.000Z"}
+        WHERE session_id = ${cut.sessionId}`;
+      assert.isFalse(yield* works(fromCut));
+
+      // Signing itself out, and a key-bound device removed, end what they sent.
+      const own = yield* device();
+      const fromOwn = yield* invite(own, "Own");
+      yield* signOutOwnSession(auth, own.sessionId);
+      assert.isFalse(yield* works(fromOwn));
+      const keyed = yield* device({ method: "dpop-access-token", proofKeyThumbprint: "kin-k" });
+      const fromKeyed = yield* invite(keyed, "Keyed");
+      yield* sessions.revokeByProofKey("kin-k");
+      assert.isFalse(yield* works(fromKeyed));
+
+      // A browser re-pairing itself, and a desktop re-bootstrapping, carry them along.
+      const browser = yield* device();
+      const fromBrowser = yield* invite(browser, "Browser");
+      const repaired = yield* device({ replaceSessionId: browser.sessionId });
+      const desktop = { subject: "desktop-bootstrap", method: "bearer-access-token" } as const;
+      const before = yield* device({ ...desktop, replaceActiveForSubjectAndMethod: true });
+      const fromDesktop = yield* invite(before, "Desktop");
+      const after = yield* device({ ...desktop, replaceActiveForSubjectAndMethod: true });
+      const madeBy = (sent: { readonly inviteId: string }) =>
+        sql<{ by: string }>`SELECT made_by_session_id AS by FROM kin_people_invites
+          WHERE invite_id = ${sent.inviteId}`.pipe(Effect.map((rows) => rows[0]?.by));
+      assert.strictEqual(yield* madeBy(fromBrowser), repaired.sessionId);
+      assert.strictEqual(yield* madeBy(fromDesktop), after.sessionId);
+      assert.isTrue(yield* works(fromDesktop));
+
+      // A new person's link made again by someone else is theirs now.
+      const first = yield* device();
+      const retried = yield* invite(first, "Hana", true);
+      const again = yield* service.createInvite(ownerSession, {
+        orgId,
+        displayName: "Hana",
+        newPerson: true,
+      });
+      assert.strictEqual(again.inviteId, retried.inviteId);
+      yield* sessions.revoke(first.sessionId);
+      assert.isTrue(yield* works(again));
+
+      // "Sign out other devices" ends what every other device sent.
+      const keep = yield* device();
+      yield* auth.revokeOtherClientSessions(keep.sessionId);
+      assert.isFalse(yield* works(fromBrowser));
+    }).pipe(Effect.provide(layer)),
+);
+
+/** Auth's own routes, and a `/ws` that serves one Kin call to whoever its ticket signs in. */
+class AuthRoutes extends HttpApi.make("environment").add(EnvironmentHttpApi.groups.auth) {}
+const InviteRpcs = RpcGroup.make(
+  Rpc.make("kin.people.createInvite", {
+    payload: KinPeopleCreateInviteInput,
+    success: KinPeopleCreateInviteResult,
+    error: KinChatError,
+  }),
+);
+
+it.effect("an invite the host's own command makes outlives the command", () =>
+  Effect.gen(function* () {
+    const service = yield* People.KinPeople;
+    const identity = yield* KinIdentity;
+    const auth = yield* EnvironmentAuth;
+    const sql = yield* SqlClient.SqlClient;
+    const orgId = identity.owner.orgId;
+    const services = yield* Effect.context<
+      EnvironmentAuth | SessionStore | SqlClient.SqlClient | People.KinPeople
+    >();
+    const ws = HttpRouter.add(
+      "GET",
+      "/ws",
+      Effect.gen(function* () {
+        const request = yield* HttpServerRequest.HttpServerRequest;
+        const session = yield* auth.authenticateWebSocketUpgrade(request, "rpc").pipe(Effect.orDie);
+        const { protocol, httpEffect } = yield* RpcServer.makeProtocolWithHttpEffectWebsocket;
+        yield* RpcServer.make(InviteRpcs).pipe(
+          Effect.provideService(RpcServer.Protocol, protocol),
+          Effect.provide(
+            InviteRpcs.toLayer({
+              "kin.people.createInvite": (input) =>
+                service.createInvite(session, input).pipe(Effect.orDie),
+            }),
+          ),
+          Effect.forkScoped,
+        );
+        return yield* httpEffect;
+      }).pipe(Effect.provide(RpcSerialization.layerJson)),
+    );
+    const server = yield* Layer.build(
+      HttpRouter.serve(
+        Layer.mergeAll(
+          HttpApiBuilder.layer(AuthRoutes).pipe(
+            Layer.provide(AuthHttp.layer),
+            Layer.provide(AuthHttp.layerAuthenticatedAuth),
+          ),
+          ws,
+        ),
+        { disableListenLog: true, disableLogger: true },
+      ).pipe(
+        Layer.provideMerge(Layer.succeedContext(services)),
+        Layer.provideMerge(
+          ServerSecretStore.layer.pipe(
+            Layer.provide(ServerConfig.layerTest(process.cwd(), { prefix: "kin-host-invite-" })),
+          ),
+        ),
+        Layer.provideMerge(
+          Layer.succeed(
+            ConfigProvider.ConfigProvider,
+            ConfigProvider.fromEnv({ env: { KIN_ENABLED: "true" } }),
+          ),
+        ),
+        Layer.provideMerge(NodeHttpServer.layerTest),
+        Layer.provideMerge(Layer.mergeAll(NodeServices.layer, NodeCrypto.layer)),
+      ),
+    );
+    const address = Context.get(server, HttpServer.HttpServer).address;
+    assert.notStrictEqual(address._tag, "UnixPathAddress");
+    const origin = address._tag === "UnixPathAddress" ? "" : `http://127.0.0.1:${address.port}`;
+
+    // `t3 kin people invite`: a short session paired just for the command, ended as it exits.
+    const invite = yield* openRemote(
+      origin,
+      InviteRpcs,
+      "Avalon Flow people CLI",
+      "unreachable",
+    ).pipe(
+      Effect.flatMap((client) => client["kin.people.createInvite"]({ orgId, displayName: "Zoya" })),
+      Effect.scoped,
+      Effect.provide(Layer.mergeAll(FetchHttpClient.layer, NodeServices.layer, NodeCrypto.layer)),
+    );
+    // What the command printed outlives it; its own session ended with it.
+    assert.equal((yield* service.accept({ secret: invite.secret })).person.displayName, "Zoya");
+    assert.deepEqual(
+      yield* sql`SELECT revoked_at IS NOT NULL AS ended FROM auth_sessions WHERE subject = 'kin-host'`,
+      [{ ended: 1 }],
+    );
+  }).pipe(Effect.scoped, Effect.provide(layer)),
 );
 
 it.effect("only the owner can list and revoke pending invites; revoked secrets are unknown", () =>
@@ -4283,9 +4545,12 @@ it.effect(
         sees: chosen,
       });
       assert.strictEqual(yield* chooser(asha.inviteId), meera.personId);
-      assert.deepStrictEqual((yield* joined(asha.secret)).places, chosen);
+      const ashaJoined = yield* joined(asha.secret);
+      assert.deepStrictEqual(ashaJoined.places, chosen);
 
-      // Made a member before the join: the link works, with the usual places.
+      // Made a member before the join: every link she sent and nobody used goes, even one from
+      // a device of hers whose session has since run out. Asha, who joined, stays; the owner's
+      // own link is untouched.
       const bo = yield* service.createInvite(meera.session, {
         orgId,
         displayName: "Bo",
@@ -4297,30 +4562,55 @@ it.effect(
         newPerson: true,
         sees: chosen,
       });
+      const tablet = yield* service.accept({
+        secret: (yield* service.linkDevice(meera.session, { orgId })).secret,
+        label: "Tablet",
+      });
+      const cy = yield* service.createInvite(yield* sessions.verify(tablet.accessToken), {
+        orgId,
+        displayName: "Cy",
+      });
+      yield* sql`UPDATE auth_sessions SET expires_at = ${"1970-01-01T00:00:00.000Z"}
+        WHERE session_id = ${tablet.sessionId}`;
+      const ownersOwn = yield* service.createInvite(ownerSession, { orgId, displayName: "Gil" });
       yield* service.setAccess(ownerSession, { orgId, personId: meera.personId, access: "member" });
-      assert.deepStrictEqual((yield* joined(bo.secret)).places, usual);
+      assert.strictEqual(
+        (yield* sessions.verify(ashaJoined.accessToken)).sessionId,
+        ashaJoined.sessionId,
+      );
+      for (const sent of [bo, dev, cy])
+        assert.isTrue(
+          (yield* service.accept({ secret: sent.secret }).pipe(Effect.result))._tag === "Failure",
+        );
+      assert.strictEqual(
+        (yield* service.accept({ secret: ownersOwn.secret })).person.displayName,
+        "Gil",
+      );
 
-      // The owner makes the demoted co-owner's link again: the owner's say-so, so the places land.
+      // The owner makes the demoted co-owner's link again: a fresh one, the owner's say-so, so
+      // the places land.
       const remade = yield* service.createInvite(ownerSession, {
         orgId,
         displayName: "Dev",
         newPerson: true,
         sees: chosen,
       });
-      assert.strictEqual(remade.inviteId, dev.inviteId);
-      assert.strictEqual(yield* chooser(dev.inviteId), identity.owner.personId);
+      assert.notStrictEqual(remade.inviteId, dev.inviteId);
+      assert.strictEqual(yield* chooser(remade.inviteId), identity.owner.personId);
       assert.deepStrictEqual((yield* joined(remade.secret)).places, chosen);
 
-      // Removed before the join: the usual places.
       const eli = yield* service.createInvite(kiran.session, {
         orgId,
         displayName: "Eli",
         sees: chosen,
       });
+      // Removed before the join: the link goes with them.
       yield* service.removeAccess(ownerSession, { orgId, personId: kiran.personId });
-      assert.deepStrictEqual((yield* joined(eli.secret)).places, usual);
+      assert.isTrue(
+        (yield* service.accept({ secret: eli.secret }).pipe(Effect.result))._tag === "Failure",
+      );
 
-      // Signed out of the device that made it, still a co-owner: the link is not tied to it.
+      // Signed out of the device that made it, still a co-owner: the link goes with the device.
       const fay = yield* service.createInvite(nia.session, {
         orgId,
         displayName: "Fay",
@@ -4334,8 +4624,9 @@ it.effect(
       assert.isTrue(
         (yield* sessions.verify(nia.accessToken).pipe(Effect.result))._tag === "Failure",
       );
-      assert.strictEqual(yield* chooser(fay.inviteId), nia.personId);
-      assert.deepStrictEqual((yield* joined(fay.secret)).places, chosen);
+      assert.isTrue(
+        (yield* service.accept({ secret: fay.secret }).pipe(Effect.result))._tag === "Failure",
+      );
 
       // A stored choice with anything but the three switches, or with nobody behind it: the usual.
       const gus = yield* service.createInvite(ownerSession, {

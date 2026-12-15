@@ -537,6 +537,55 @@ it.live("issues no session for a sign-in approved before all other sessions were
   ),
 );
 
+it.live("issues no session for a one-click sign-in whose approving session ended", () =>
+  withRoutes((handler, auth) =>
+    Effect.gen(function* () {
+      const clientId = yield* registeredClientId(handler);
+      const params = authorizeParams(clientId);
+      const exchange = (code: string) =>
+        handler(
+          at(
+            "/oauth/mcp/token",
+            form({
+              grant_type: "authorization_code",
+              code,
+              redirect_uri: params.redirect_uri,
+              client_id: clientId,
+              code_verifier: verifier,
+            }),
+          ),
+        );
+      const approveAs = (approver: { readonly token: string }) =>
+        Effect.gen(function* () {
+          const bearer = `Bearer ${approver.token}`;
+          const { csrfToken } = yield* handler(
+            postJson("/oauth/mcp/approval", params, bearer),
+          ).pipe(Effect.flatMap(json<{ csrfToken: string }>));
+          const approved = yield* decide(
+            handler,
+            params,
+            { _tag: "browser-session", access: "read-only", csrfToken },
+            bearer,
+          );
+          return new URL(approved.redirectTo!).searchParams.get("code")!;
+        });
+
+      const kept = yield* auth.issueSession({ scopes: [...AuthStandardClientScopes] });
+      expect((yield* exchange(yield* approveAs(kept))).status).toBe(200);
+
+      const ended = yield* auth.issueSession({ scopes: [...AuthStandardClientScopes] });
+      const code = yield* approveAs(ended);
+      yield* auth.revokeClient(ended.sessionId);
+      const response = yield* exchange(code);
+      expect(response.status).toBe(400);
+      expect(yield* json<unknown>(response)).toEqual({
+        error: "invalid_grant",
+        error_description: "The authorization code is invalid or expired.",
+      });
+    }),
+  ),
+);
+
 it.live("rejects a wrong PKCE verifier and spends the code", () =>
   withRoutes((handler, auth) =>
     Effect.gen(function* () {

@@ -17,6 +17,8 @@ import {
 import { allowsGeneralSession, allowsSessionToken } from "../tasksKey/audience.ts";
 
 export const KIN_MEMBER_SUBJECT = "kin-member";
+/** The host operator's own CLI session (`openRemote`): the host speaking, not a device. */
+export const KIN_HOST_SUBJECT = "kin-host";
 export const KIN_MEMBER_SESSION_TTL = Duration.days(30);
 export const KIN_MEMBER_RENEWAL_STEP = Duration.days(1);
 

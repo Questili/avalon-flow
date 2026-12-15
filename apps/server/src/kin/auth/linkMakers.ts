@@ -87,9 +87,10 @@ export const revokeLinksMadeBy = Effect.fn("KinLinkMakers.revokeMadeBy")(functio
 });
 
 /**
- * Whether the session that made `pairingLinkId` is signed out, or ran out (fail closed: a maker
- * past its expiry is treated as gone). A link spent around its maker's sign-out must not leave a
- * session behind, whichever of the two commits first.
+ * Whether the session that made `pairingLinkId` is signed out or ran out (fail closed), so no
+ * spend around its sign-out leaves a session. Deliberately stricter than a teammate invite
+ * (`KinPeople.accept`), which outlives a maker that only ran out: links live minutes, invites a
+ * week.
  */
 export const madeBySignedOutSession = Effect.fn("KinLinkMakers.madeBySignedOut")(function* (
   sql: SqlClient.SqlClient,
