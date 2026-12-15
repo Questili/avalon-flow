@@ -352,7 +352,7 @@ const CASES: ReadonlyArray<readonly [string, (run: Run) => Effect.Effect<void, K
             to: OWNER,
             from: "support@harbor.example",
             subject: "Welcome to Harbor",
-            body: "Plan: Pro. Temporary passcode: 918273. Reset link: https://harbor.example/reset-password?token=inlineToken888",
+            body: "Plan: Pro. Access code: 918273. Reset link: https://harbor.example/reset?token=inlineToken888",
             at: NOW - HOUR,
           });
           const read = yield* call(MAIL_TOOL.read, { threadId: long.threadId });

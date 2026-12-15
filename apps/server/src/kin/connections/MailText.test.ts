@@ -111,7 +111,8 @@ describe("MailText", () => {
     ["Harbor Bank", "Tu código de verificación es 482913", true],
     ["Harbor Bank", "Ihr Bestätigungscode ist 482913", true],
     ["Votre code : 482913", "", true],
-    ["Order receipt #8821", "Paid $49.00. Verification code: none needed.", true],
+    ["Alert", "Do not share this OTP 482913 with anyone.", true],
+    ["Order receipt #8821", "Paid $49.00. Verification code: none needed.", false],
     ["Invoice for November", "Please pay by Friday.", false],
     [
       "Debit alert: account XX1234",
@@ -140,12 +141,12 @@ describe("MailText", () => {
   it("keeps ordinary non-sign-in codes and postal PINs readable without over-hiding", () => {
     const cases: ReadonlyArray<readonly [string, string]> = [
       ["Delivery update", "Delivering to Indiranagar, Bengaluru, PIN 560001."],
-      ["Delivery update", "Address: Bengaluru, PIN code: 560001. Sign in to track your order."],
-      ["Shipment update", "Tracking code: 482913. Sign in at https://ship.example/login."],
+      ["Delivery update", "Address: Bengaluru, PIN code: 560001."],
+      ["Shipment update", "Tracking code: 482913."],
       ["Hotel confirmation", "Your booking code is K7QX2P."],
       ["Check-in info", "Your door code is 4829."],
       ["Package arriving", "Share delivery code 4829 with the courier."],
-      ["Weekend sale", "Use code 4829 for 10% off your order. Sign in to redeem."],
+      ["Weekend sale", "Use code 4829 for 10% off your order."],
       ["Policy", "Updated Code of conduct 2026 attached."],
       ["Calendar invite", "Join with Meeting ID: 842 9137 4821."],
       ["code 4829.pdf", "Attached is the PDF file."],
@@ -160,6 +161,167 @@ describe("MailText", () => {
         bodyLinks: 0,
       });
     }
+  });
+
+  it("blocks all blind sign-in leak shapes and keeps all ordinary business keep rows readable", () => {
+    const blindLeaks: ReadonlyArray<readonly [string, string, ReadonlyArray<string>, boolean]> = [
+      ["Hello", "Use 482913 to finish signing in to Acme.", ["482913"], true],
+      ["Acme", "Code: 482-913\nThis code expires in 10 minutes.", ["482-913"], false],
+      ["Hi", "482913 is your Acme code. Don't share it.", ["482913"], false],
+      ["Apple", "Your Apple ID Code is: 482913. Don't share it with anyone.", ["482913"], false],
+      [
+        "WhatsApp",
+        "Your WhatsApp code: 482-913\nYou can also tap on this link to verify your phone: v.whatsapp.com/482913",
+        ["482-913", "v.whatsapp.com/482913"],
+        true,
+      ],
+      ["Acme", "Enter this code to sign in\u00A0: ４８２９１３", ["４８２９１３"], true],
+      [
+        "Acme",
+        "Finish signing in by opening https://acme.example/session/Zx81kQpLm29a",
+        ["Zx81kQpLm29a"],
+        true,
+      ],
+      ["Your Acme login", "Hi, here it is: 482913", ["482913"], true],
+      ["Alert", "Do not share this OTP 482913 with anyone.", ["482913"], true],
+    ];
+    for (const [subject, body, secrets, expectWithheld] of blindLeaks) {
+      const guarded = guardMailText(subject, body);
+      expect(guarded.withheld).toBe(expectWithheld);
+      for (const secret of secrets) {
+        expect(guarded.subject).not.toContain(secret);
+        expect(guarded.text).not.toContain(secret);
+      }
+      expect(guarded.hidden).toBeDefined();
+    }
+
+    const keepRows: ReadonlyArray<readonly [string, string, ReadonlyArray<string>]> = [
+      [
+        "Debit alert",
+        "Dear Customer, INR 4,200.00 has been debited from A/c XX4821 on 15-12-26 to SWIGGY. Avl bal INR 1,20,000. Never share your OTP, PIN or CVV with anyone. Bank never asks for it.",
+        ["4,200.00", "XX4821", "15-12-26", "1,20,000"],
+      ],
+      [
+        "Credit alert",
+        "Rs.47,200.00 credited to A/c XX4821 by NEFT from ORBIT DENTAL on 15-Dec-26. Ref no 482913771. Please do not share your OTP/PIN/CVV with anyone.",
+        ["47,200.00", "XX4821", "482913771"],
+      ],
+      [
+        "Debit",
+        "INR 500 debited from A/c XX4821. कृपया अपना OTP किसी से साझा न करें।",
+        ["500", "XX4821"],
+      ],
+      [
+        "Your order",
+        "Your order ships to PIN 560001. Tracking code: 482913XY.",
+        ["560001", "482913XY"],
+      ],
+      [
+        "Invoice INV-482913",
+        "Invoice INV-482913 for INR 47,200 is due on 20 Dec. Reference code 99812.",
+        ["INV-482913", "47,200", "20 Dec", "99812"],
+      ],
+      [
+        "Statement",
+        "For security, we will never ask for your password or verification code over email. Your statement for November is attached. Total due: INR 12,500.",
+        ["November", "12,500"],
+      ],
+      [
+        "Payment",
+        "Thanks for the payment of 482913 rupees against order 7781.",
+        ["482913", "7781"],
+      ],
+      [
+        "Policy",
+        "Password policy update: from January all staff passwords must be 12 characters.",
+        ["12 characters"],
+      ],
+      ["Call", "Meeting moved to 4:30. Dial-in code 482913#.", ["4:30", "482913#"]],
+      [
+        "GST",
+        "GSTIN 29ABCDE1234F1Z5, HSN code 998314, amount 12,500, TDS 1,250.",
+        ["29ABCDE1234F1Z5", "998314", "12,500", "1,250"],
+      ],
+    ];
+    for (const [subject, body, figures] of keepRows) {
+      const guarded = guardMailText(subject, body);
+      expect(guarded.withheld).toBe(false);
+      expect(guarded.bodyCodes).toBe(0);
+      expect(guarded.bodyLinks).toBe(0);
+      for (const figure of figures) expect(guarded.text).toContain(figure);
+    }
+  });
+
+  it("withholds across the generated Signal A x Signal B x position matrix (2,016 cases)", () => {
+    const stems = [
+      "sign in",
+      "signing in",
+      "signed in",
+      "log in",
+      "logging in",
+      "login",
+      "verify",
+      "verifying",
+      "verification",
+      "authenticate",
+      "authentication",
+      "one-time",
+      "OTP",
+      "passcode",
+      "password",
+      "2FA",
+      "connexion",
+      "vérification",
+      "mot de passe",
+      "iniciar sesión",
+      "verificación",
+      "contraseña",
+      "anmelden",
+      "Bestätigungscode",
+      "Passwort",
+      "ओटीपी",
+      "सत्यापन",
+      "पासवर्ड",
+    ];
+    const shapes: ReadonlyArray<readonly [string, string]> = [
+      ["4829", "4829"],
+      ["482913", "482913"],
+      ["4829130491", "4829130491"],
+      ["482-913", "482-913"],
+      ["482 913", "482 913"],
+      ["48 29 13", "48 29 13"],
+      ["4 8 2 9 1 3", "4 8 2 9 1 3"],
+      ["G-482913", "482913"],
+      ["４８２９１３", "４８２９１３"],
+      ["٤٨٢٩١٣", "٤٨٢٩١٣"],
+      ["४८२९१३", "४८२९१३"],
+      ["48\u200B2913", "2913"],
+      ["k7qx2p", "k7qx2p"],
+      ["Zx81kQpLm29a", "Zx81kQpLm29a"],
+      ["ABCD-1234", "ABCD-1234"],
+      ["XYZ-QRS", "XYZ-QRS"],
+      ["https://acme.example/session/Zx81kQpLm29a", "Zx81kQpLm29a"],
+      ["v.whatsapp.com/482913", "482913"],
+    ];
+    let checked = 0;
+    for (const stem of stems) {
+      for (const [token, secret] of shapes) {
+        const positions: ReadonlyArray<readonly [string, string]> = [
+          ["Acme", `${token}\nUse this for ${stem}.`],
+          ["Acme", `Use this for ${stem}: ${token}`],
+          ["Acme", `Use this for ${stem}\n${token}`],
+          [`Your ${stem}`, `Hi, here it is:\n${token}`],
+        ];
+        for (const [subject, body] of positions) {
+          checked += 1;
+          const guarded = guardMailText(subject, body);
+          expect(guarded.withheld).toBe(true);
+          expect(guarded.subject).not.toContain(secret);
+          expect(guarded.text).not.toContain(secret);
+        }
+      }
+    }
+    expect(checked).toBe(stems.length * shapes.length * 4);
   });
 
   it("lets warning footers through untouched and redacts only inline codes and reset links with a notice", () => {
@@ -179,17 +341,17 @@ describe("MailText", () => {
       "Welcome to Harbor",
       [
         "Your Pro plan is active ($29/mo).",
-        "Temporary passcode: 482913.",
-        "Reset link: https://app.example/reset-password?token=secret999.",
-        "Also www.acme.example/reset-password?token=wwwSecret2.",
-        "Bracket link: https://acme.example/reset-password?filter[token]=bracketSecret1.",
-        "Deep link: myapp://reset-password?token=deepSecret1.",
+        "Access code: 482913.",
+        "Reset link: https://app.example/reset?token=secret999.",
+        "Also www.acme.example/reset?token=wwwSecret2.",
+        "Bracket link: https://acme.example/reset?filter[token]=bracketSecret1.",
+        "Deep link: myapp://reset?token=deepSecret1.",
         "Pay invoice at https://client.example/pay.",
       ].join("\n"),
     );
     expect(inline.withheld).toBe(false);
     expect(inline.text).toContain("Your Pro plan is active ($29/mo).");
-    expect(inline.text).toContain(`Temporary passcode: ${CODE_HIDDEN}.`);
+    expect(inline.text).toContain(`Access code: ${CODE_HIDDEN}.`);
     expect(inline.text).toContain(`Reset link: ${LINK_HIDDEN}.`);
     expect(inline.text).toContain(`Also ${LINK_HIDDEN}.`);
     expect(inline.text).toContain(`Bracket link: ${LINK_HIDDEN}.`);
@@ -215,11 +377,16 @@ describe("MailText", () => {
       [`${pad}\nYour OTP is 48\u200B2913.`, "48\u200B2913"],
       [`${pad}\nYour verification code:\u00A0482913.`, "482913"],
       [`${pad}\nEnter 482913 to sign in.`, "482913"],
+      [`${pad}\nUse 482913 to finish signing in to Acme.`, "482913"],
+      [`${pad}\n482913 is your Acme code. Don't share it.`, "482913"],
+      [`${pad}\nYour Apple ID Code is: 482913. Don't share it with anyone.`, "482913"],
+      [`${pad}\nEnter this code to sign in\u00A0: ４８２９１３`, "４８２９１３"],
+      [`${pad}\nDo not share this OTP 482913 with anyone.`, "482913"],
       [`${pad}\nRecovery codes:\n1234-5678\n9012-3456\n`, "9012-3456"],
       [`${pad}\nVotre code de vérification est 482913.`, "482913"],
       [`${pad}\nTu código de verificación es 482913.`, "482913"],
       [`${pad}\nIhr Bestätigungscode ist 482913.`, "482913"],
-      [`${pad}\nYour temporary password is TempPass9821.`, "TempPass9821"],
+      [`${pad}\nYour temporary password is TempPass!9821.`, "TempPass!9821"],
     ];
     for (const [body, secret] of lateCases) {
       const guarded = guardMailText("Re: Monthly account summary", body);
@@ -227,6 +394,23 @@ describe("MailText", () => {
       expect(guarded.text).not.toContain(secret);
       expect(guarded.text).toContain(CODE_HIDDEN);
       expect(guarded.hidden).toMatch(/that may be (?:a )?sign-in codes?/);
+    }
+
+    const lateLinkCases: ReadonlyArray<readonly [string, string]> = [
+      [
+        `${pad}\nFinish signing in by opening https://acme.example/session/Zx81kQpLm29a`,
+        "Zx81kQpLm29a",
+      ],
+      [
+        `${pad}\nTap this link to verify your phone: v.whatsapp.com/482913`,
+        "v.whatsapp.com/482913",
+      ],
+    ];
+    for (const [body, secret] of lateLinkCases) {
+      const guarded = guardMailText("Re: Monthly account summary", body);
+      expect(guarded.withheld).toBe(false);
+      expect(guarded.text).not.toContain(secret);
+      expect(guarded.text).toContain(LINK_HIDDEN);
     }
 
     const codeSubject = guardMailText(
@@ -255,8 +439,9 @@ describe("MailText", () => {
   });
 
   it("handles a 1 MB hostile body with thousands of reset links and codes in linear time", () => {
-    const chunk = "See https://example.com/reset-password?t=abcdef12 and code 123456. ";
-    const body = chunk.repeat(Math.ceil(1_000_000 / chunk.length));
+    const pad = "Monthly summary line without auth words.\n".repeat(60);
+    const chunk = "See https://example.com/reset?t=abcdef12 and code 123456. ";
+    const body = pad + chunk.repeat(Math.ceil(1_000_000 / chunk.length));
     // oxlint-disable-next-line t3code/no-wall-clock-in-tests -- guards against quadratic span scans on large mail bodies.
     const started = performance.now();
     const guarded = guardMailText("Weekly report", body);

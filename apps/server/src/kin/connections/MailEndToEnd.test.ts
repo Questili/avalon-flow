@@ -1709,7 +1709,7 @@ it.effect(
           to: ACCOUNTS,
           from: "support@harbor.example",
           subject: "Welcome to Harbor",
-          body: "Plan: Pro. Temporary passcode: 918273. Reset: https://harbor.example/reset-password?token=inlineReset888",
+          body: "Plan: Pro. Access code: 918273. Reset: https://harbor.example/reset?token=inlineReset888",
           at: NOW + 2 * 60_000,
         });
         const codeMail = fake.deliver({

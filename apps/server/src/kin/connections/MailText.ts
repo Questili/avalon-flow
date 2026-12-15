@@ -64,25 +64,25 @@ const tidy = (text: string) =>
 const SIGN_IN_SUBJECT =
   /(?<![\p{L}\p{M}\p{N}_])(?:(?:verification|security|confirmation|one[- ]time|sign[- ]?in|log[- ]?in|login|access|auth(?:entication)?|2fa|two[- ]factor|recovery|backup)\s+(?:codes?|links?|pins?|passcodes?|passwords?|tokens?)|temporary\s+passwords?|password\s+reset|reset\s+(?:your\s+)?password|magic\s+links?|passcodes?|2fa|otp|verify\s+your\s+(?:email|account|identity)|c[oó]digo\s+de\s+(?:verificaci[oó]n|seguridad|acceso|confirmaci[oó]n|inicio\s+de\s+sesi[oó]n)|contrase[nñ]a\s+temporal|restablecer\s+(?:tu|su|la)\s+contrase[nñ]a|enlace\s+(?:m[aá]gico|de\s+inicio)|code\s+de\s+(?:v[eé]rification|s[eé]curit[eé]|connexion|confirmation|validation)|mot\s+de\s+passe\s+temporaire|r[eé]initialiser\s+(?:votre|le)\s+mot\s+de\s+passe|lien\s+(?:magique|de\s+connexion)|(?:best[aä]tigungs|sicherheits|verifizierungs|anmelde|zugangs)codes?|einmalpasswort|tempor[aä]res\s+passwort|passwort\s+zur[uü]cksetzen|anmeldelink)(?![\p{L}\p{M}\p{N}_])/iu;
 
-const FAIL_CLOSED_AUTH =
-  /(?<![\p{L}\p{M}\p{N}_])(?:(?:verification|security|confirmation|one[- ]time|sign[- ]?in|log[- ]?in|login|access|auth(?:entication)?|2fa|two[- ]factor|recovery|backup)\s+(?:codes?|links?|pins?|passcodes?|passwords?|tokens?)|temporary\s+passwords?|password\s+reset|reset\s+(?:your\s+)?password|magic\s+links?|2fa|otp|verify\s+your\s+(?:email|account|identity)|c[oó]digo\s+de\s+(?:verificaci[oó]n|seguridad|acceso|confirmaci[oó]n|inicio\s+de\s+sesi[oó]n)|contrase[nñ]a\s+temporal|restablecer\s+(?:tu|su|la)\s+contrase[nñ]a|enlace\s+(?:m[aá]gico|de\s+inicio)|code\s+de\s+(?:v[eé]rification|s[eé]curit[eé]|connexion|confirmation|validation)|mot\s+de\s+passe\s+temporaire|r[eé]initialiser\s+(?:votre|le)\s+mot\s+de\s+passe|lien\s+(?:magique|de\s+connexion)|(?:best[aä]tigungs|sicherheits|verifizierungs|anmelde|zugangs)codes?|einmalpasswort|tempor[aä]res\s+passwort|passwort\s+zur[uü]cksetzen|anmeldelink)(?![\p{L}\p{M}\p{N}_])/iu;
+/** Signal A: sign-in / authentication context by stem, outside warning or info sentences. */
+const SIGN_IN_CONTEXT_STEM =
+  /(?<![\p{L}\p{M}\p{N}_])(?:sign(?:ing|ed)?[- ]?in|signin|log(?:ging|ged)?[- ]?in|login|verif(?:y(?:ing)?|ied|ication)|authenticat(?:e[ds]?|ing|ion|or)|one[- ]?time|otp|passcodes?|passwords?|passwordless|2fa|mfa|two[- ]factor|multi[- ]factor|magic[- ]?links?|recovery\s+codes?|backup\s+codes?|security\s+codes?|reset\s+(?:your\s+)?password|password\s+reset|connexion|connecter|v[eé]rif(?:ier|ication)|authentifi(?:er|cation)|mot\s+de\s+passe|r[eé]initialis(?:er|ation)|lien\s+magique|usage\s+unique|iniciar\s+sesi[oó]n|inicio\s+de\s+sesi[oó]n|verificaci[oó]n|verificar|autenticaci[oó]n|contrase[nñ]a|restablecer|enlace\s+m[aá]gico|un\s+solo\s+uso|anmeld(?:en|ung|ecode|elink)|einloggen|verifizier(?:en|ung)|best[aä]tigungscode|sicherheitscode|verifizierungscode|zugangscode|authentifizier(?:en|ung)|passwort|einmal(?:code|passwort)|zur[uü]cksetzen|ओटीपी|सत्यापन|पासवर्ड|लॉगिन|साइन\s*इन)(?![\p{L}\p{M}\p{N}_])/iu;
 
-const AUTH_CODE_LABEL =
-  /(?<![\p{L}\p{M}\p{N}_])(?:(?:verification|security|confirmation|one[- ]time|sign[- ]?in|log[- ]?in|login|access|auth(?:entication)?|2fa|two[- ]factor|recovery|backup)\s+(?:codes?|pins?|passcodes?|passwords?|tokens?)|temporary\s+passwords?|otp|2fa|c[oó]digo\s+de\s+(?:verificaci[oó]n|seguridad|acceso|confirmaci[oó]n|inicio\s+de\s+sesi[oó]n)|contrase[nñ]a\s+temporal|code\s+de\s+(?:v[eé]rification|s[eé]curit[eé]|connexion|confirmation|validation)|mot\s+de\s+passe\s+temporaire|(?:best[aä]tigungs|sicherheits|verifizierungs|anmelde|zugangs)codes?|einmalpasswort|tempor[aä]res\s+passwort)(?![\p{L}\p{M}\p{N}_])/giu;
+const SIGN_IN_CONTEXT_STEM_ALL = new RegExp(SIGN_IN_CONTEXT_STEM.source, "giu");
 
-const INLINE_AUTH_CODE_LABEL =
-  /(?<![\p{L}\p{M}\p{N}_])(?:(?:verification|security|confirmation|one[- ]time|sign[- ]?in|log[- ]?in|login|access|auth(?:entication)?|2fa|two[- ]factor|recovery|backup)\s+(?:codes?|pins?|passcodes?|passwords?|tokens?)|temporary\s+passwords?|passcodes?|otp|2fa|c[oó]digo\s+de\s+(?:verificaci[oó]n|seguridad|acceso|confirmaci[oó]n|inicio\s+de\s+sesi[oó]n)|contrase[nñ]a\s+temporal|code\s+de\s+(?:v[eé]rification|s[eé]curit[eé]|connexion|confirmation|validation)|mot\s+de\s+passe\s+temporaire|(?:best[aä]tigungs|sicherheits|verifizierungs|anmelde|zugangs)codes?|einmalpasswort|tempor[aä]res\s+passwort)(?![\p{L}\p{M}\p{N}_])/giu;
-
-const BARE_CODE_LABEL = /(?<![\p{L}\p{M}\p{N}_])(?:pins?|codes?)(?![\p{L}\p{M}\p{N}_])/giu;
-
-const SIGN_IN_CONTEXT =
-  /(?<![\p{L}\p{M}\p{N}_])(?:sign[- ]?in|log[- ]?in|login|password|passcode|verif(?:y|ication)|authenticat(?:e|ion)|2fa|two[- ]factor|otp|one[- ]time|magic\s+link|reset\s+(?:your\s+)?password|account\s+security|v[eé]rification|verificaci[oó]n|best[aä]tigung|sicherheit|connexion|anmeld)(?![\p{L}\p{M}\p{N}_])/iu;
+/** Rule 2 bare code labels (plus direct non-English equivalents). */
+const BARE_CODE_LABEL =
+  /(?<![\p{L}\p{M}\p{N}_])(?:codes?|pins?|passcodes?|c[oó]digos?|best[aä]tigungscodes?|sicherheitscodes?|verifizierungscodes?|anmeldecodes?|zugangscodes?|einmalcodes?|otp|ओटीपी)(?![\p{L}\p{M}\p{N}_])/giu;
 
 const RECOVERY_LIST_LABEL =
   /(?<![\p{L}\p{M}\p{N}_])(?:recovery|backup)\s+codes?(?![\p{L}\p{M}\p{N}_])/giu;
 
+const TEMP_PASSWORD_LABEL =
+  /(?<![\p{L}\p{M}\p{N}_])(?:temporary|temp|one[- ]time)\s+password(?![\p{L}\p{M}\p{N}_])/giu;
+
+/** Non-auth qualifiers directly before "code" that switch Rule 2 off for that label. */
 const NON_AUTH_CODE_BEFORE =
-  /(?<![\p{L}\p{M}\p{N}_])(?:pin|tracking|booking|door|delivery|gate|entry|building|locker|wifi|wi-fi|meeting|conference|room|gift|redeem|offer|deal|campaign|partner|affiliate|invite|school|course|class|flight|seat|zip|postal|post|area|country|sort|branch|routing|tax|promo|coupon|discount|referral|voucher|error|status|exit|http|response|reason|project|client|customer|vendor|product|item|sku|part|order|merchant|currency|color|colour|account|cost|bank|state|city|region|airport|station|dress|source|bar|qr|morse|cheat|binary|machine|byte|clean|dead|legacy|open|review|base|club|dialing|dialling|calling|swift|bic|iban|micr|bsb|aba|isin|cusip|sedol|lei|ean|upc|isbn|issn|asin|hsn|sac|mcc|gl)[\s-]+$/iu;
+  /(?<![\p{L}\p{M}\p{N}_])(?:pin|tracking|booking|door|delivery|gate|entry|building|locker|wifi|wi-fi|meeting|conference|room|gift|redeem|offer|deal|campaign|partner|affiliate|invite|school|course|class|flight|seat|zip|postal|post|area|country|sort|branch|routing|tax|promo|coupon|discount|referral|voucher|error|status|exit|http|response|reason|project|client|customer|vendor|product|item|sku|part|order|merchant|currency|color|colour|account|cost|bank|state|city|region|airport|station|dress|source|bar|qr|morse|cheat|binary|machine|byte|clean|dead|legacy|open|review|base|club|dial[- ]?in|dialing|dialling|calling|reference|ref|hsn|sac|ifsc|swift|gstin|pan|tan|utr|tds|bic|iban|micr|bsb|aba|isin|cusip|sedol|lei|ean|upc|isbn|issn|asin|mcc|gl)[\s-]+$/iu;
 
 const NON_AUTH_PIN_BEFORE =
   /(?<![\p{L}\p{M}\p{N}_])(?:safety|bowling|hair|lapel|map|push|rolling|hat|tie|brooch|cotter|dowel|bobby|clothes|linch|lynch|king|split|clevis|roll|spring|firing|wrist|piston|postal|post|address|area|delivery|shipping|billing|city|state)[\s-]+$/iu;
@@ -91,11 +91,8 @@ const POSSESSIVE_PIN_BEFORE = /(?<![\p{L}\p{M}\p{N}_])(?:your|my|the|votre|ihr|t
 
 const PROMO_AFTER_CODE = /^[ \t]+(?:for\s+\d+%\s+off|off\b|to\s+save\b|at\s+checkout\b)/iu;
 
-const SIGN_IN_LINK_PHRASE =
-  /(?<![\p{L}\p{M}\p{N}_])(?:(?:verification|security|confirmation|one[- ]time|sign[- ]?in|log[- ]?in|login|access|auth(?:entication)?|magic|recovery|password\s+reset)\s+links?|(?:tap|click|open|follow)(?:\s+[a-z]+){0,3}\s+to\s+(?:sign[- ]?in|log[- ]?in|login)|password\s+reset|reset\s+(?:your\s+)?password|verify\s+your\s+(?:email|account|identity)|confirm\s+your\s+(?:email|account)|passwort\s+zur[uü]cksetzen|r[eé]initialiser\s+(?:votre|le)\s+mot\s+de\s+passe|restablecer\s+(?:tu|su|la)\s+contrase[nñ]a|lien\s+(?:magique|de\s+connexion)|enlace\s+(?:m[aá]gico|de\s+inicio)|anmeldelink)(?![\p{L}\p{M}\p{N}_])/iu;
-
 const URL_PATTERN =
-  /(?:https?:\/\/|(?<![\p{L}\p{M}\p{N}_./-])www\.[a-z0-9-]+(?:\.[a-z0-9-]+)+(?=\/|\?|#|\s|$|[.,;:!?)>])|[a-z][a-z0-9+.-]{1,19}:\/\/)[^\s<>()"']+/giu;
+  /(?:https?:\/\/|[a-z][a-z0-9+.-]{1,19}:\/\/|(?<![\p{L}\p{M}\p{N}_./@:-])(?:[a-z0-9-]+\.)+[a-z]{2,10}(?=\/[^\s<>()"']|\?[^\s<>()"']|#[^\s<>()"']))[^\s<>()"']+/giu;
 const TRAILING_URL_PUNCT = /[.,;:!?]+$/;
 
 const EXPLICIT_SIGN_IN_PATH =
@@ -110,49 +107,49 @@ const TOKEN_PARAM_NAME =
 const STATIC_INFO_PATH =
   /^\/(?:help|faq|faqs|support|settings|security|docs|privacy|terms|about|contact|status|blog)(?:\/[a-z0-9-]+)?\/?$/i;
 
-const NUMERIC_CODE_SOURCE = String.raw`(?<![\p{L}\p{M}\p{N}_./,#\p{Sc}-])(?:[A-Z]-\d{4,10}|(?:\d ){3,7}\d|\d{2} \d{2} \d{2}(?: \d{2})?|(?:\d{3}[- ]\d{3}|\d{4}[- ]\d{4})(?! \d{3,4}(?![\p{N}]))|\d{4,10})(?![\p{L}\p{M}\p{N}_/-]|[.,][\p{L}\p{N}]|%)`;
+const CODE_TOKEN_SOURCE = String.raw`(?<![\p{L}\p{M}\p{N}_./,#\p{Sc}-])(?:[A-Z]-\d{4,10}|(?:\d[- ]){3,7}\d|\d{2}(?:[- ]\d{2}){1,3}|\d{3}[- ]\d{3}|\d{4}[- ]\d{4}|\d{4,10}|(?=[A-Za-z0-9-]*\d)(?=[A-Za-z0-9-]*[A-Za-z])(?:[A-Za-z0-9]{6,12}|[A-Za-z0-9]{3,5}-[A-Za-z0-9]{3,5}))(?![\p{L}\p{M}\p{N}_/-]|[.,][\p{L}\p{N}]|%)`;
 
-const ALNUM_CODE_SOURCE = String.raw`(?<![\p{L}\p{M}\p{N}_./,#\p{Sc}-])(?:(?=[A-Za-z0-9-]*\d)(?=[A-Za-z0-9-]*[A-Za-z])(?:[A-Za-z0-9]{5,12}|[A-Za-z0-9]{3,5}-[A-Za-z0-9]{3,5})|[A-Z]{5,10})(?![\p{L}\p{M}\p{N}_/-]|[.,][\p{L}\p{N}])`;
+const CODE_TOKEN_PATTERN = new RegExp(CODE_TOKEN_SOURCE, "gu");
 
-const LINKING_VERB = String.raw`(?:is|are|est|ist|es|son|lautet)`;
+const GROUPED_LETTERS_PATTERN =
+  /(?<![\p{L}\p{M}\p{N}_./,#\p{Sc}-])([A-Z]{3,5}-[A-Z]{3,5})(?![\p{L}\p{M}\p{N}_/-]|[.,][\p{L}\p{N}])/gu;
 
-const CODE_AFTER_NEAR = new RegExp(
-  `^(?:[ \\t]*(?:[:=]|[\\u2013\\u2014-][ \\t]+)[ \\t]*\\n{0,2}[ \\t]*|[ \\t]*\\n{1,2}[ \\t]*|(?:[ \\t]+[\\p{L}\\p{M}'\\u2019-]+){0,2}(?:[ \\t]*[:=][ \\t]*\\n{0,2}[ \\t]*|[ \\t]*\\n{1,2}[ \\t]*|[ \\t]+))[*\\x60"'(\\[]{0,2}(${NUMERIC_CODE_SOURCE}|${ALNUM_CODE_SOURCE})`,
-  "u",
-);
-
-const CODE_AFTER_SENTENCE = new RegExp(
-  `(?:\\b${LINKING_VERB}\\b(?:[ \\t]*\\n{1,2}[ \\t]*|[ \\t]+)|[:=][ \\t]*\\n{0,2}[ \\t]*)[*\\x60"'(\\[]{0,2}(${NUMERIC_CODE_SOURCE}|${ALNUM_CODE_SOURCE})`,
-  "giu",
-);
-
-const CODE_BEFORE_MATCH = new RegExp(
-  `(${NUMERIC_CODE_SOURCE})[*\\x60"')\\]]{0,2}(?:[ \\t]+(?:${LINKING_VERB}|[\\u2013\\u2014-])[ \\t]+(?:(?:the|your|a|an|le|la|votre|der|die|das|ihr|el|tu|su)[ \\t]+)?(?:[\\p{L}\\p{M}'\\u2019-]+[ \\t]+){0,2}|(?:[ \\t]+[\\p{L}\\p{M}'\\u2019-]+){0,2}[ \\t]+|[ \\t]*\\([ \\t]*)$`,
-  "iu",
-);
-
-const ENTER_TO_SIGN_IN = new RegExp(
-  `(?<![\\p{L}\\p{M}\\p{N}_])(?:enter|use|type|input|submit)[ \\t]+[*\\x60"'(\\[]{0,2}(${NUMERIC_CODE_SOURCE}|${ALNUM_CODE_SOURCE})[*\\x60"')\\]]{0,2}[ \\t]+to[ \\t]+(?:sign[- ]?in|log[- ]?in|login|verify|confirm|authenticate|complete[ \\t]+(?:your[ \\t]+)?(?:sign[- ]?in|log[- ]?in|login|verification))(?![\\p{L}\\p{M}\\p{N}_])`,
-  "giu",
-);
+const UPPER_CODE_AFTER_LABEL =
+  /^[ \t]*(?:[:=][ \t]*\n?[ \t]*|(?:is|are|est|ist|es|son|lautet)[ \t]+)[*\x60"'([]{0,2}([A-Z]{5,10})(?![\p{L}\p{M}\p{N}_/-]|[.,][\p{L}\p{N}])/u;
 
 const UNIT_AFTER_CODE =
-  /^[ \t]+(?:seconds?|secs?|minutes?|mins?|hours?|hrs?|days?|weeks?|months?|years?|ms|kb|mb|gb|px|em|rem)(?![\p{L}\p{M}\p{N}_])/iu;
+  /^[ \t]+(?:seconds?|secs?|minutes?|mins?|hours?|hrs?|days?|weeks?|months?|years?|ms|kb|mb|gb|px|em|rem|characters?|chars?|digits?|am|pm|a\.m\.|p\.m\.)(?![\p{L}\p{M}\p{N}_])/iu;
+
+const CURRENCY_BEFORE =
+  /(?:\p{Sc}[ \t]*|(?<![\p{L}\p{M}\p{N}_])(?:rs\.?|inr|usd|eur|gbp|aud|cad|chf|cny|hkd|jpy|mxn|myr|nzd|sar|sgd|thb|aed|zar|brl|sek|nok|dkk|pln|czk|huf|ils|krw|twd|idr|php|vnd|pkr|bdt|lkr|npr|rupees?|dollars?|euros?|pounds?|yen|francs?|dirhams?)[ \t]*)$/iu;
+
+const CURRENCY_AFTER =
+  /^[ \t]*(?:rupees?|dollars?|euros?|pounds?|yen|cents?|paise|paisa|bucks|only\b|\/-)/iu;
 
 const DURATION_TOKEN = /^\d+(?:s|sec|secs|min|mins|hr|hrs|days?)$/i;
 
 const UPPER_NON_CODE_WORD =
   /^(?:NONE|NEEDED|REQUIRED|BELOW|ABOVE|EXPIRED|VALID|INVALID|PLEASE|CLICK|ENTER|NEVER|SHARE|ANYONE|EMAIL|LOGIN|SIGNIN|RESET|HTTPS|CHECK|READY|ACTIVE|PENDING|UPDATE|SUPPORT|CONTACT|DETAILS|MESSAGE|BUTTON|SECURE|SAFETY|FRAUD|ALERT|NOTICE|THANK|THANKS|HELLO|ERROR|STATUS|EMPTY|FALSE|DEBIT|CREDIT|TOTAL|AMOUNT)$/;
 
-const NON_CODE_PREFIX =
-  /(?<![\p{L}\p{M}\p{N}_])(?:ending|ends|ending\s+in|account|a\/c|acct|card|ref|reference|order|invoice|inv|ticket|case|call|dial|phone|tel|toll[- ]?free|sms|ext|extension|balance|amount|total|paid|debited|credited|port|line|page|year|since|conduct)\s*(?:no\.?|num\.?|number|#|:|-)?\s*$/iu;
+const DOC_PREFIX_ID = /^[A-Za-z]{2,}-\d+$/;
 
-const ISO_CODE_PREFIX = /(?<![\p{L}\p{M}\p{N}_])[A-Z]{3}[ \t]+$/u;
+const KNOWN_DOC_PREFIX = /^(?:inv|po|ord|ref|txn|pin|id|doc|case|tkt|gst|utr|pan|tan|hsn|sac)-/i;
+
+const MASKED_ACCOUNT_TOKEN = /^x{2,}\d{3,6}$/i;
+
+const DATE_PREFIX_BEFORE =
+  /(?<![\p{L}\p{M}\p{N}_])(?:on|dated|date|due|from|until|till|before|after|by|since|expires?|valid\s+(?:until|till|through))\s*[:-]?\s*$/iu;
+
+const YEAR_CONTEXT_BEFORE =
+  /(?<![\p{L}\p{M}\p{N}_])(?:jan(?:uary)?|feb(?:ruary)?|mar(?:ch)?|apr(?:il)?|may|jun(?:e)?|jul(?:y)?|aug(?:ust)?|sep(?:t(?:ember)?)?|oct(?:ober)?|nov(?:ember)?|dec(?:ember)?|in|of|since|from|fy|cy|copyright|©|conduct)\s+$/iu;
+
+const NON_CODE_PREFIX =
+  /(?<![\p{L}\p{M}\p{N}_])(?:ending|ends|ending\s+in|account|a\/c|acct|card|ref(?:\.?\s*no\.?)?|reference|utr|order|invoice|inv|po|ticket|case|call|dial|phone|tel|mob(?:ile)?|toll[- ]?free|helpline|sms|ext|extension|balance|bal|amount|amt|total|paid|debited|credited|port|line|page|year|since|conduct|meeting\s+id|webinar\s+id|gstin|pan|tan|ifsc|hsn|sac|swift|tds)\s*(?:no\.?|num\.?|number|#|:|-)?\s*$/iu;
 
 const WARNING_OR_INFO_SENTENCE =
-  /(?:(?:never|don['’]?t|do\s+not|not\s+to|should\s+not|must\s+not|please\s+avoid|avoid)\b[^.!?\n]{0,80}\b(?:shar(?:e[ds]?|ing)|disclos(?:e[ds]?|ing)|tell(?:ing)?|giv(?:e|ing)|forward(?:ing)?|reveal(?:ing)?|send(?:ing)?|provid(?:e|ing)|divulg(?:e|ing)|pass(?:ing)?\s+on|ask(?:s|ed|ing)?(?:\s+you)?\s+for|request(?:s|ed|ing)?)\b|(?:bank|we|our\s+(?:staff|team|employees|representatives)|support|customer\s+care)\b[^.!?\n]{0,50}\b(?:will\s+)?(?:never|not|do\s+not|don['’]?t)\b[^.!?\n]{0,40}\b(?:ask|call|email|request|seek)\b|\bshar(?:e[ds]?|ing)\b[^.!?\n]{0,40}\bwith\s+anyone\b|\bkeep\s+(?:your\s+)?(?:otp|pin|password|code|details|credentials)\s+(?:confidential|secret|safe|private)\b|\bfor\s+your\s+(?:own\s+)?(?:security|safety|protection)\b[^.!?\n]{0,80}\b(?:never|do\s+not|don['’]?t|avoid|keep)\b|\b(?:beware|watch\s+out|protect\s+yourself|stay\s+safe)\b[^.!?\n]{0,60}\b(?:fraud|scam|phishing|sharing)\b|\b(?:help|faq|faqs|documentation|docs|guide|learn\s+more|read\s+more|support\s+article)\b|\b(?:in\s+(?:your\s+)?(?:account\s+)?settings|security\s+settings|account\s+settings|preferences)\b|\b(?:enable|turn\s+on|set\s+up|configure|manage|recommend(?:s|ed)?\s+(?:enabling|using|turning\s+on))\b[^.!?\n]{0,50}\b(?:2fa|two[- ]factor|otp|authentication|security)\b|साझा\s*न|शेयर\s*न|किसी\s+को\s+(?:भी\s+)?न\s*(?:बताएं|बतायें|दें|भेजें)|niemals\s+(?:weitergeben|teilen)|ne\s+partagez\s+jamais|nunca\s+compartas?)/iu;
+  /(?:(?:never|don['’]?t|do\s+not|not\s+to|should\s+not|must\s+not|please\s+avoid|avoid)\b[^.!?\n]{0,80}\b(?:shar(?:e[ds]?|ing)|disclos(?:e[ds]?|ing)|tell(?:ing)?|giv(?:e|ing)|forward(?:ing)?|reveal(?:ing)?|send(?:ing)?|provid(?:e|ing)|divulg(?:e|ing)|pass(?:ing)?\s+on|ask(?:s|ed|ing)?(?:\s+you)?\s+for|request(?:s|ed|ing)?)\b|(?:bank|we|our\s+(?:staff|team|employees|representatives)|support|customer\s+care)\b[^.!?\n]{0,50}\b(?:will\s+)?(?:never|not|do\s+not|don['’]?t)\b[^.!?\n]{0,40}\b(?:ask|call|email|request|seek)\b|\bshar(?:e[ds]?|ing)\b[^.!?\n]{0,40}\bwith\s+anyone\b|\bkeep\s+(?:your\s+)?(?:otp|pin|password|code|details|credentials)\s+(?:confidential|secret|safe|private)\b|\bfor\s+your\s+(?:own\s+)?(?:security|safety|protection)\b[^.!?\n]{0,80}\b(?:never|do\s+not|don['’]?t|avoid|keep)\b|\b(?:beware|watch\s+out|protect\s+yourself|stay\s+safe)\b[^.!?\n]{0,60}\b(?:fraud|scam|phishing|sharing)\b|\b(?:help|faq|faqs|documentation|docs|guide|learn\s+more|read\s+more|support\s+article)\b|\b(?:in\s+(?:your\s+)?(?:account\s+)?settings|security\s+settings|account\s+settings|preferences)\b|\b(?:enable|turn\s+on|set\s+up|configure|manage|recommend(?:s|ed)?\s+(?:enabling|using|turning\s+on))\b[^.!?\n]{0,50}\b(?:2fa|two[- ]factor|otp|authentication|security)\b|साझा\s*न|शेयर\s*न|किसी\s+(?:को|से)\s+(?:भी\s+)?(?:साझा|शेयर|बताएं|बतायें|दें|भेजें)\s*न|किसी\s+(?:को|से)\s+(?:भी\s+)?न\s*(?:बताएं|बतायें|दें|भेजें)|niemals\s+(?:weitergeben|teilen)|ne\s+partagez\s+jamais|nunca\s+compartas?)/iu;
 
-const SENTENCE_SPLIT = /(?:\r?\n)+|[.!?।](?:\s|$)/u;
+const SENTENCE_BREAK = /(?:\r?\n)+|[.!?।](?=\s|$)/gu;
 
 const STRIPPED_INVISIBLE = /^[\u00AD\u200B-\u200D\u2060\uFEFF]$/u;
 const UNICODE_SPACE = /^\p{Zs}$/u;
@@ -170,6 +167,31 @@ type RedactSpan = {
   readonly start: number;
   readonly end: number;
   readonly kind: "code" | "link";
+};
+
+type UrlMatch = {
+  readonly start: number;
+  readonly end: number;
+  readonly url: string;
+  readonly isSignIn: boolean;
+  readonly hasToken: boolean;
+};
+
+type CodeToken = {
+  readonly start: number;
+  readonly end: number;
+  readonly token: string;
+};
+
+type SentenceChunk = {
+  readonly start: number;
+  readonly end: number;
+  readonly lineEnd: number;
+  readonly nextLineEnd: number;
+  readonly text: string;
+  readonly isWarning: boolean;
+  readonly hasWarningCode: boolean;
+  readonly hasContextA: boolean;
 };
 
 type NormalizedText = {
@@ -259,17 +281,6 @@ const trimRawUrl = (matched: string) => {
   return raw;
 };
 
-const findUrls = (text: string) => {
-  const urls: Array<{ readonly start: number; readonly end: number; readonly url: string }> = [];
-  for (const match of text.matchAll(URL_PATTERN)) {
-    const start = match.index;
-    const raw = trimRawUrl(match[0]);
-    if (raw.length === 0) continue;
-    urls.push({ start, end: start + raw.length, url: raw });
-  }
-  return urls;
-};
-
 /** Binary search over sorted non-overlapping spans: O(log n). */
 const overlapsSorted = (
   start: number,
@@ -288,20 +299,40 @@ const overlapsSorted = (
   return false;
 };
 
+/** Lower bound in sorted spans: first index with `item.end > pos`. */
+const lowerBoundEnd = (sorted: ReadonlyArray<{ readonly end: number }>, pos: number) => {
+  let lo = 0;
+  let hi = sorted.length;
+  while (lo < hi) {
+    const mid = (lo + hi) >>> 1;
+    if (sorted[mid]!.end <= pos) lo = mid + 1;
+    else hi = mid;
+  }
+  return lo;
+};
+
 const parseUrl = (raw: string) => {
-  const normalized = /^www\./i.test(raw) ? `https://${raw}` : raw;
+  const normalized = /^[a-z][a-z0-9+.-]{1,19}:\/\//i.test(raw) ? raw : `https://${raw}`;
   return URL.parse(normalized);
 };
 
 const effectivePath = (parsed: URL) =>
   parsed.protocol === "http:" || parsed.protocol === "https:"
-    ? parsed.pathname.toLowerCase()
-    : `/${parsed.hostname.toLowerCase()}${parsed.pathname.toLowerCase()}`;
+    ? parsed.pathname
+    : `/${parsed.hostname}${parsed.pathname}`;
+
+const isTokenValue = (value: string) =>
+  /^\d{4,}$/.test(value) ||
+  (value.length >= 6 &&
+    /[A-Za-z]/.test(value) &&
+    /\d/.test(value) &&
+    /^[A-Za-z0-9._~%+-]+$/.test(value)) ||
+  (value.length >= 20 && /^[A-Za-z0-9._~%+-]+$/.test(value));
 
 const hasTokenInParams = (params: URLSearchParams) => {
   for (const [name, value] of params.entries()) {
     if (TOKEN_PARAM_NAME.test(name) && value.length >= 4) return true;
-    if (value.length >= 24 && /^[A-Za-z0-9._~%+-]+$/.test(value)) return true;
+    if (isTokenValue(value)) return true;
   }
   return false;
 };
@@ -317,65 +348,128 @@ const hasTokenQuery = (parsed: URL) => {
   return false;
 };
 
-const hasTokenPathAfterAuth = (pathname: string) => {
-  const match = AUTH_PATH_SEGMENT.exec(pathname);
-  if (match === null) return false;
-  const tail = pathname.slice(match.index + match[0].length);
-  return tail
+const hasTokenPathSegment = (pathname: string) =>
+  pathname
     .split("/")
     .filter((segment) => segment !== "")
     .some(
       (segment) =>
-        /^\d{6,}$/.test(segment) ||
-        (segment.length >= 16 && /^[A-Za-z0-9._~-]+$/.test(segment)) ||
-        (segment.length >= 8 &&
+        /^\d{4,}$/.test(segment) ||
+        (segment.length >= 6 &&
           /[A-Za-z]/.test(segment) &&
           /\d/.test(segment) &&
-          /^[A-Za-z0-9._~-]+$/.test(segment)),
+          /^[A-Za-z0-9._~-]+$/.test(segment)) ||
+        (segment.length >= 20 && /^[A-Za-z0-9._~-]+$/.test(segment)),
     );
-};
 
 const isSignInUrl = (parsed: URL) => {
-  const path = effectivePath(parsed);
-  if (EXPLICIT_SIGN_IN_PATH.test(path)) return true;
-  return AUTH_PATH_SEGMENT.test(path) && (hasTokenQuery(parsed) || hasTokenPathAfterAuth(path));
+  const lowerPath = effectivePath(parsed).toLowerCase();
+  if (EXPLICIT_SIGN_IN_PATH.test(lowerPath)) return true;
+  return (
+    AUTH_PATH_SEGMENT.test(lowerPath) &&
+    (hasTokenQuery(parsed) || hasTokenPathSegment(effectivePath(parsed)))
+  );
 };
 
-const isActionOrSignInUrl = (parsed: URL) => {
+const isTokenShapedUrl = (parsed: URL) => {
   if (isSignInUrl(parsed)) return true;
-  if (parsed.search.length > 1 || parsed.hash.length > 1) return true;
-  if (STATIC_INFO_PATH.test(parsed.pathname)) return false;
-  return effectivePath(parsed)
-    .split("/")
-    .filter((segment) => segment !== "")
-    .some((segment) => /\d/.test(segment) || segment.length >= 12);
+  if (hasTokenQuery(parsed)) return true;
+  if (
+    STATIC_INFO_PATH.test(parsed.pathname) &&
+    parsed.search.length <= 1 &&
+    parsed.hash.length <= 1
+  )
+    return false;
+  return hasTokenPathSegment(effectivePath(parsed));
 };
 
-const hasLinkPhraseBefore = (text: string, urlStart: number) => {
-  const raw = text.slice(Math.max(0, urlStart - 220), urlStart);
-  const gap = raw.lastIndexOf("\n\n\n");
-  const window = (gap >= 0 ? raw.slice(gap + 3) : raw).trimEnd().replace(/[.!?]+$/, "");
-  let lastBreak = -1;
-  for (const match of window.matchAll(/[.!?](?:\s|$)/g)) lastBreak = match.index;
-  const context = lastBreak >= 0 ? window.slice(lastBreak + 1) : window;
-  return SIGN_IN_LINK_PHRASE.test(context);
-};
-
-const findLinkSpans = (
-  text: string,
-  urls: ReadonlyArray<{ readonly start: number; readonly end: number; readonly url: string }>,
-  mode: "auth" | "any",
-): Array<RedactSpan> => {
-  const spans: Array<RedactSpan> = [];
-  for (const item of urls) {
-    const parsed = parseUrl(item.url);
+const findUrls = (text: string): Array<UrlMatch> => {
+  const urls: Array<UrlMatch> = [];
+  for (const match of text.matchAll(URL_PATTERN)) {
+    const start = match.index;
+    const raw = trimRawUrl(match[0]);
+    if (raw.length === 0) continue;
+    const parsed = parseUrl(raw);
     if (parsed === null) continue;
-    const byUrl = isSignInUrl(parsed);
-    const byPhrase = hasLinkPhraseBefore(text, item.start) && isActionOrSignInUrl(parsed);
-    if (mode === "auth" ? byPhrase : byUrl || byPhrase)
-      spans.push({ start: item.start, end: item.end, kind: "link" });
+    urls.push({
+      start,
+      end: start + raw.length,
+      url: raw,
+      isSignIn: isSignInUrl(parsed),
+      hasToken: isTokenShapedUrl(parsed),
+    });
   }
-  return spans;
+  return urls;
+};
+
+const isOwnLine = (text: string, start: number, end: number) => {
+  let left = start;
+  while (left > 0 && (text[left - 1] === " " || text[left - 1] === "\t")) left -= 1;
+  if (left > 0 && text[left - 1] !== "\n") return false;
+  let right = end;
+  while (right < text.length && (text[right] === " " || text[right] === "\t")) right += 1;
+  return right === text.length || text[right] === "\n";
+};
+
+const isDateLikeToken = (token: string, before: string) => {
+  if (/^(?:19|20)\d{2}-\d{2}-\d{2}$/.test(token)) return true;
+  if (/^\d{2}-\d{2}-(?:19|20)\d{2}$/.test(token)) return true;
+  if (/^\d{2}-\d{2}-\d{2}$/.test(token)) {
+    const [a, b] = token.split("-").map(Number);
+    const validCalendar =
+      a !== undefined &&
+      b !== undefined &&
+      ((a >= 1 && a <= 31 && b >= 1 && b <= 12) || (a >= 1 && a <= 12 && b >= 1 && b <= 31));
+    if (validCalendar && DATE_PREFIX_BEFORE.test(before)) return true;
+  }
+  if (/^(?:19|20)\d{2}$/.test(token) && YEAR_CONTEXT_BEFORE.test(before)) return true;
+  return false;
+};
+
+const isSecretCodeCandidate = (text: string, start: number, end: number, token: string) => {
+  if (DURATION_TOKEN.test(token) || MASKED_ACCOUNT_TOKEN.test(token)) return false;
+  const ownLine = isOwnLine(text, start, end);
+  const before = text.slice(Math.max(0, start - 40), start);
+  const after = text.slice(end, end + 28);
+  if (DOC_PREFIX_ID.test(token)) {
+    // Allow standalone grouped codes like `ABCD-1234` on their own line or after `:` (not `INV-482913`).
+    const afterColon = /[:=][ \t]*$/.test(before) && !KNOWN_DOC_PREFIX.test(token);
+    if (!ownLine && !afterColon) return false;
+    if (KNOWN_DOC_PREFIX.test(token)) return false;
+  }
+  if (isDateLikeToken(token, before)) return false;
+  if (CURRENCY_BEFORE.test(before) || CURRENCY_AFTER.test(after)) return false;
+  if (NON_CODE_PREFIX.test(before)) return false;
+  if (UNIT_AFTER_CODE.test(after) || PROMO_AFTER_CODE.test(after)) return false;
+  // Reject phone numbers and multi-group numeric IDs such as `+91 98765 43210` or `842 9137 4821`.
+  if (/(?:\+\d{1,3}[ \t-]*|\b\d{1,4}[ \t-])$/.test(before)) return false;
+  if (/^[ \t-]\d{3,4}(?![\p{N}])/u.test(after)) return false;
+  return true;
+};
+
+/** Signal B code scanner: O(n log U) over normalized text. */
+const findSecretCodeTokens = (text: string, urls: ReadonlyArray<UrlMatch>): Array<CodeToken> => {
+  const tokens: Array<CodeToken> = [];
+  for (const match of text.matchAll(CODE_TOKEN_PATTERN)) {
+    const start = match.index;
+    const token = match[0];
+    const end = start + token.length;
+    if (overlapsSorted(start, end, urls)) continue;
+    if (!isSecretCodeCandidate(text, start, end, token)) continue;
+    tokens.push({ start, end, token });
+  }
+  for (const match of text.matchAll(GROUPED_LETTERS_PATTERN)) {
+    const start = match.index;
+    const token = match[1]!;
+    const end = start + token.length;
+    if (overlapsSorted(start, end, urls)) continue;
+    const before = text.slice(Math.max(0, start - 16), start);
+    if (!isOwnLine(text, start, end) && !/[:=][ \t]*$/.test(before)) continue;
+    if (overlapsSorted(start, end, tokens)) continue;
+    tokens.push({ start, end, token });
+  }
+  if (tokens.length > 1) tokens.sort((a, b) => a.start - b.start);
+  return tokens;
 };
 
 const isSkippedBareLabel = (
@@ -389,11 +483,12 @@ const isSkippedBareLabel = (
   const before = text.slice(Math.max(0, start - 32), start);
   const after = text.slice(end, end + 24);
   if ((lower === "code" || lower === "codes") && NON_AUTH_CODE_BEFORE.test(before)) return true;
-  if ((lower === "code" || lower === "codes") && /^\s+of\s+conduct\b/i.test(after)) return true;
+  if ((lower === "code" || lower === "codes") && /^\s+(?:of\s+conduct|review|base)\b/i.test(after))
+    return true;
   if ((lower === "pin" || lower === "pins") && NON_AUTH_PIN_BEFORE.test(before)) return true;
   // Don't treat hyphenated identifiers such as PIN-2041 or CODE-1234 as a code label.
   if ((lower === "pin" || lower === "code") && /^-\d/.test(after)) return true;
-  // Bare "PIN 560001" is commonly a postal code; require possessive or explicit delimiter/is-your.
+  // Bare "PIN" without possessive or colon/verb context is usually a postal code ("PIN 560001").
   if (lower === "pin" || lower === "pins") {
     const hasPossessive = POSSESSIVE_PIN_BEFORE.test(before);
     const hasColon = /^[ \t]*[:=]/.test(after);
@@ -403,138 +498,111 @@ const isSkippedBareLabel = (
   return false;
 };
 
-const isValidCodeMatch = (
-  text: string,
-  codeStart: number,
-  codeEnd: number,
-  token: string,
-  allowAlnum: boolean,
-  rejectIsoBefore: boolean,
+const hasAdjacentCodeInWarning = (
+  fullText: string,
+  sentenceStart: number,
+  sentenceEnd: number,
+  codeTokens: ReadonlyArray<CodeToken>,
+  urls: ReadonlyArray<UrlMatch>,
 ) => {
-  const hasLetter = /[A-Za-z]/.test(token);
-  const isSingleLetterPrefix = /^[A-Z]-\d{4,10}$/.test(token);
-  if (hasLetter && !isSingleLetterPrefix) {
-    if (!allowAlnum || DURATION_TOKEN.test(token) || UPPER_NON_CODE_WORD.test(token)) return false;
+  const firstIdx = lowerBoundEnd(codeTokens, sentenceStart);
+  if (firstIdx >= codeTokens.length || codeTokens[firstIdx]!.start >= sentenceEnd) return false;
+  const slice = fullText.slice(sentenceStart, sentenceEnd);
+  const anchors: Array<{ readonly start: number; readonly end: number }> = [];
+  for (const m of slice.matchAll(SIGN_IN_CONTEXT_STEM_ALL)) {
+    const s = sentenceStart + m.index;
+    const e = s + m[0].length;
+    if (!overlapsSorted(s, e, urls)) anchors.push({ start: s, end: e });
   }
-  const before = text.slice(Math.max(0, codeStart - 40), codeStart);
-  if (NON_CODE_PREFIX.test(before)) return false;
-  if (rejectIsoBefore && ISO_CODE_PREFIX.test(before)) return false;
-  const after = text.slice(codeEnd, codeEnd + 28);
-  if (UNIT_AFTER_CODE.test(after)) return false;
-  if (PROMO_AFTER_CODE.test(after)) return false;
-  return true;
+  for (const m of slice.matchAll(BARE_CODE_LABEL)) {
+    const s = sentenceStart + m.index;
+    const e = s + m[0].length;
+    if (!overlapsSorted(s, e, urls) && !isSkippedBareLabel(fullText, s, e, m[0], false))
+      anchors.push({ start: s, end: e });
+  }
+  if (anchors.length === 0) return false;
+  for (let i = firstIdx; i < codeTokens.length; i += 1) {
+    const tok = codeTokens[i]!;
+    if (tok.start >= sentenceEnd) break;
+    for (const anchor of anchors) {
+      const gap = Math.max(tok.start - anchor.end, anchor.start - tok.end);
+      if (gap <= 28) return true;
+    }
+  }
+  return false;
 };
 
-const scanLabelMatches = (
-  text: string,
-  urls: ReadonlyArray<{ readonly start: number; readonly end: number }>,
-  pattern: RegExp,
-  options: {
-    readonly bare: boolean;
-    readonly allowLongSentence: boolean;
-    readonly allowAlnum: boolean;
-    readonly subjectMode: boolean;
-  },
-  spans: Array<RedactSpan>,
-) => {
-  for (const label of text.matchAll(pattern)) {
-    const labelStart = label.index;
-    const labelEnd = labelStart + label[0].length;
-    if (overlapsSorted(labelStart, labelEnd, urls)) continue;
-    if (
-      options.bare &&
-      isSkippedBareLabel(text, labelStart, labelEnd, label[0], options.subjectMode)
-    )
-      continue;
+const LINE_LOOKAHEAD_CHARS = 200;
 
-    // 1. Immediately after the code label (0-2 words, delimiter, or up to two newlines).
-    const afterFull = text.slice(labelEnd, labelEnd + 120);
-    const stopIdx = afterFull.search(/[.!?।](?:\s|$)|;|\n\n\n/u);
-    const afterSentence = stopIdx >= 0 ? afterFull.slice(0, stopIdx) : afterFull;
-    const near = CODE_AFTER_NEAR.exec(afterSentence);
-    let matchedAfter = false;
-    if (near !== null) {
-      const token = near[1]!;
-      const tokenOffset = near[0].lastIndexOf(token);
-      const codeStart = labelEnd + tokenOffset;
-      const codeEnd = codeStart + token.length;
-      const explicitDelim = new RegExp(`[:=\\n]|\\b${LINKING_VERB}\\b`, "i").test(
-        near[0].slice(0, tokenOffset),
-      );
-      if (
-        !overlapsSorted(codeStart, codeEnd, urls) &&
-        isValidCodeMatch(
-          text,
-          codeStart,
-          codeEnd,
-          token,
-          options.allowAlnum && explicitDelim,
-          false,
-        )
-      ) {
-        spans.push({ start: codeStart, end: codeEnd, kind: "code" });
-        matchedAfter = true;
-      }
-    }
-
-    // 2. Later in the same sentence after a linking verb / colon / equals for auth labels.
-    if (!matchedAfter && options.allowLongSentence) {
-      for (const found of afterSentence.matchAll(CODE_AFTER_SENTENCE)) {
-        const token = found[1]!;
-        const tokenOffset = found[0].lastIndexOf(token);
-        const codeStart = labelEnd + found.index + tokenOffset;
-        const codeEnd = codeStart + token.length;
-        if (
-          !overlapsSorted(codeStart, codeEnd, urls) &&
-          isValidCodeMatch(text, codeStart, codeEnd, token, options.allowAlnum, true)
-        ) {
-          spans.push({ start: codeStart, end: codeEnd, kind: "code" });
-          break;
-        }
-      }
-    }
-
-    // 3. Before the code label in the same clause (e.g. "482913 is your OTP").
-    const beforeRaw = text.slice(Math.max(0, labelStart - 60), labelStart);
-    const clauseBreak = Math.max(
-      beforeRaw.lastIndexOf("."),
-      beforeRaw.lastIndexOf("!"),
-      beforeRaw.lastIndexOf("?"),
-      beforeRaw.lastIndexOf(","),
-      beforeRaw.lastIndexOf(";"),
-      beforeRaw.lastIndexOf("\n"),
-      beforeRaw.lastIndexOf("।"),
-    );
-    const beforeClause = clauseBreak >= 0 ? beforeRaw.slice(clauseBreak + 1) : beforeRaw;
-    const beforeStart = labelStart - beforeClause.length;
-    const before = CODE_BEFORE_MATCH.exec(beforeClause);
-    if (before !== null) {
-      const token = before[1]!;
-      const codeStart = beforeStart + before.index;
-      const codeEnd = codeStart + token.length;
-      if (
-        !overlapsSorted(codeStart, codeEnd, urls) &&
-        isValidCodeMatch(text, codeStart, codeEnd, token, false, true)
-      )
-        spans.push({ start: codeStart, end: codeEnd, kind: "code" });
-    }
+const lineBoundsAfter = (text: string, pos: number) => {
+  const nl1 = text.indexOf("\n", pos);
+  if (nl1 === -1) {
+    const capped = Math.min(text.length, pos + LINE_LOOKAHEAD_CHARS);
+    return { lineEnd: capped, nextLineEnd: capped };
   }
+  const lineEnd = Math.min(nl1, pos + LINE_LOOKAHEAD_CHARS);
+  if (nl1 - pos > LINE_LOOKAHEAD_CHARS) return { lineEnd, nextLineEnd: lineEnd };
+  let cursor = nl1 + 1;
+  // Allow one blank line between a label line and a standalone code line (e.g. `Code\n\n482913`).
+  if (cursor < text.length && text[cursor] === "\n") cursor += 1;
+  const nl2 = text.indexOf("\n", cursor);
+  const rawNext = nl2 === -1 ? text.length : nl2;
+  return { lineEnd: nl1, nextLineEnd: Math.min(rawNext, cursor + LINE_LOOKAHEAD_CHARS) };
+};
+
+const splitSentences = (
+  text: string,
+  codeTokens: ReadonlyArray<CodeToken>,
+  urls: ReadonlyArray<UrlMatch>,
+): Array<SentenceChunk> => {
+  const chunks: Array<SentenceChunk> = [];
+  let cursor = 0;
+  const push = (rawStart: number, rawEnd: number) => {
+    const segment = text.slice(rawStart, rawEnd);
+    const trimmed = segment.trim();
+    if (trimmed === "") return;
+    const leading = segment.length - segment.trimStart().length;
+    const start = rawStart + leading;
+    const end = start + trimmed.length;
+    const { lineEnd, nextLineEnd } = lineBoundsAfter(text, end);
+    const isWarnMatch = WARNING_OR_INFO_SENTENCE.test(trimmed);
+    const hasWarningCode =
+      isWarnMatch && hasAdjacentCodeInWarning(text, start, end, codeTokens, urls);
+    const isWarning = isWarnMatch && !hasWarningCode;
+    const hasContextA = !isWarning && SIGN_IN_CONTEXT_STEM.test(trimmed);
+    chunks.push({
+      start,
+      end,
+      lineEnd,
+      nextLineEnd,
+      text: trimmed,
+      isWarning,
+      hasWarningCode,
+      hasContextA,
+    });
+  };
+  for (const match of text.matchAll(SENTENCE_BREAK)) {
+    const end = match.index + match[0].length;
+    push(cursor, end);
+    cursor = end;
+  }
+  if (cursor < text.length) push(cursor, text.length);
+  return chunks;
 };
 
 const RECOVERY_LIST_ITEM = new RegExp(
-  `^[ \\t]*(?:[-*•][ \\t]+)?(${NUMERIC_CODE_SOURCE}|${ALNUM_CODE_SOURCE})`,
+  `^[ \\t]*(?:[-*•][ \\t]+)?(${CODE_TOKEN_SOURCE}|[A-Z]{3,5}-[A-Z]{3,5})`,
   "u",
 );
 
 const scanRecoveryLists = (
   text: string,
-  urls: ReadonlyArray<{ readonly start: number; readonly end: number }>,
+  urls: ReadonlyArray<UrlMatch>,
   spans: Array<RedactSpan>,
 ) => {
   for (const label of text.matchAll(RECOVERY_LIST_LABEL)) {
-    const start = label.index + label[0].length;
-    let cursor = start;
-    const limit = Math.min(text.length, start + 500);
+    let cursor = label.index + label[0].length;
+    const limit = Math.min(text.length, cursor + 500);
     const intro = text.slice(cursor, Math.min(limit, cursor + 80));
     const introMatch = /^(?:[^.\n]{0,60}?[:=][ \t]*\n?|\s*\n)/.exec(intro);
     if (introMatch === null) continue;
@@ -545,12 +613,11 @@ const scanRecoveryLists = (
       const item = RECOVERY_LIST_ITEM.exec(slice);
       if (item === null) break;
       const token = item[1]!;
-      const tokenOffset = item[0].lastIndexOf(token);
-      const codeStart = cursor + tokenOffset;
+      const codeStart = cursor + item[0].lastIndexOf(token);
       const codeEnd = codeStart + token.length;
       if (
         !overlapsSorted(codeStart, codeEnd, urls) &&
-        isValidCodeMatch(text, codeStart, codeEnd, token, true, false)
+        isSecretCodeCandidate(text, codeStart, codeEnd, token)
       ) {
         spans.push({ start: codeStart, end: codeEnd, kind: "code" });
         count += 1;
@@ -563,60 +630,106 @@ const scanRecoveryLists = (
   }
 };
 
-const scanEnterToSignIn = (
+const scanTempPasswords = (
   text: string,
-  urls: ReadonlyArray<{ readonly start: number; readonly end: number }>,
+  urls: ReadonlyArray<UrlMatch>,
   spans: Array<RedactSpan>,
 ) => {
-  for (const match of text.matchAll(ENTER_TO_SIGN_IN)) {
-    const token = match[1]!;
-    const offset = match[0].indexOf(token);
-    const codeStart = match.index + offset;
-    const codeEnd = codeStart + token.length;
-    if (
-      !overlapsSorted(codeStart, codeEnd, urls) &&
-      isValidCodeMatch(text, codeStart, codeEnd, token, true, false)
-    )
+  for (const label of text.matchAll(TEMP_PASSWORD_LABEL)) {
+    const start = label.index + label[0].length;
+    const after = text.slice(start, start + 60);
+    const match = /^[ \t]*(?:[:=][ \t]*|(?:is|are)[ \t]+)[*\x60"'([]{0,2}([^\s"'<>()]{6,24})/i.exec(
+      after,
+    );
+    if (match === null) continue;
+    const raw = match[1]!.replace(/[.,;:!?]+$/, "");
+    if (!/[A-Za-z]/.test(raw) || !/\d/.test(raw)) continue;
+    const codeStart = start + match[0].indexOf(raw);
+    const codeEnd = codeStart + raw.length;
+    if (!overlapsSorted(codeStart, codeEnd, urls))
       spans.push({ start: codeStart, end: codeEnd, kind: "code" });
   }
 };
 
-const findCodeSpans = (
+const scanUpperCodeAfterLabel = (
   text: string,
-  urls: ReadonlyArray<{ readonly start: number; readonly end: number }>,
-  mode: "auth" | "inline" | "subject",
-): Array<RedactSpan> => {
-  const spans: Array<RedactSpan> = [];
-  scanEnterToSignIn(text, urls, spans);
-  if (mode === "auth") {
-    scanLabelMatches(
-      text,
-      urls,
-      AUTH_CODE_LABEL,
-      { bare: false, allowLongSentence: true, allowAlnum: true, subjectMode: false },
-      spans,
-    );
-    return spans;
+  labelEnd: number,
+  urls: ReadonlyArray<UrlMatch>,
+  spans: Array<RedactSpan>,
+) => {
+  const after = text.slice(labelEnd, labelEnd + 32);
+  const match = UPPER_CODE_AFTER_LABEL.exec(after);
+  if (match === null) return false;
+  const word = match[1]!;
+  if (UPPER_NON_CODE_WORD.test(word)) return false;
+  const codeStart = labelEnd + match[0].lastIndexOf(word);
+  const codeEnd = codeStart + word.length;
+  if (overlapsSorted(codeStart, codeEnd, urls)) return false;
+  spans.push({ start: codeStart, end: codeEnd, kind: "code" });
+  return true;
+};
+
+const collectInlineRedactions = (
+  text: string,
+  urls: ReadonlyArray<UrlMatch>,
+  codeTokens: ReadonlyArray<CodeToken>,
+  sentences: ReadonlyArray<SentenceChunk>,
+  subjectMode: boolean,
+) => {
+  const linkSpans: Array<RedactSpan> = [];
+  const codeSpans: Array<RedactSpan> = [];
+
+  for (const url of urls) {
+    if (url.isSignIn) linkSpans.push({ start: url.start, end: url.end, kind: "link" });
   }
-  scanLabelMatches(
-    text,
-    urls,
-    INLINE_AUTH_CODE_LABEL,
-    { bare: false, allowLongSentence: true, allowAlnum: true, subjectMode: mode === "subject" },
-    spans,
-  );
-  scanRecoveryLists(text, urls, spans);
-  // Bare "code" / "PIN" only redacts in subjects or when the mail carries sign-in context.
-  if (mode === "subject" || SIGN_IN_CONTEXT.test(text)) {
-    scanLabelMatches(
-      text,
-      urls,
-      BARE_CODE_LABEL,
-      { bare: true, allowLongSentence: false, allowAlnum: false, subjectMode: mode === "subject" },
-      spans,
-    );
+
+  let nextCodeIdx = 0;
+  let nextUrlIdx = 0;
+  for (const sentence of sentences) {
+    if (sentence.isWarning) continue;
+    // Rule 2: non-skipped bare code/PIN/passcode label hides every code-shaped token in the same
+    // sentence/line and the next line, before or after the label.
+    let hasActiveLabel = false;
+    for (const label of sentence.text.matchAll(BARE_CODE_LABEL)) {
+      const labelStart = sentence.start + label.index;
+      const labelEnd = labelStart + label[0].length;
+      if (overlapsSorted(labelStart, labelEnd, urls)) continue;
+      if (isSkippedBareLabel(text, labelStart, labelEnd, label[0], subjectMode)) continue;
+      hasActiveLabel = true;
+      scanUpperCodeAfterLabel(text, labelEnd, urls, codeSpans);
+    }
+
+    const windowEnd = Math.max(sentence.end, sentence.nextLineEnd);
+    if (hasActiveLabel || sentence.hasContextA || sentence.hasWarningCode) {
+      let i = Math.max(nextCodeIdx, lowerBoundEnd(codeTokens, sentence.start));
+      while (i < codeTokens.length) {
+        const tok = codeTokens[i]!;
+        if (tok.start >= windowEnd) break;
+        if (tok.end > sentence.start) {
+          codeSpans.push({ start: tok.start, end: tok.end, kind: "code" });
+        }
+        i += 1;
+      }
+      nextCodeIdx = i;
+    }
+
+    if (sentence.hasContextA) {
+      let i = Math.max(nextUrlIdx, lowerBoundEnd(urls, sentence.start));
+      while (i < urls.length) {
+        const url = urls[i]!;
+        if (url.start >= windowEnd) break;
+        if (url.end > sentence.start && url.hasToken) {
+          linkSpans.push({ start: url.start, end: url.end, kind: "link" });
+        }
+        i += 1;
+      }
+      nextUrlIdx = i;
+    }
   }
-  return spans;
+
+  scanRecoveryLists(text, urls, codeSpans);
+  scanTempPasswords(text, urls, codeSpans);
+  return mergeSpans(linkSpans, codeSpans);
 };
 
 const mergeSpans = (links: ReadonlyArray<RedactSpan>, codes: ReadonlyArray<RedactSpan>) => {
@@ -673,60 +786,126 @@ const applyRedactions = (
   return { text: out, codes, links };
 };
 
-/**
- * Redacts code-like tokens adjacent to auth labels (or bare code/PIN in sign-in context) and
- * sign-in or password-reset links across the full text, returning the sanitized text and counts.
- */
-export const redactMailSecrets = (text: string, options?: { readonly subjectMode?: boolean }) => {
-  if (text === "") return { text, codes: 0, links: 0 };
-  const norm = normalizeWithMap(text);
-  const urls = findUrls(norm.text);
-  const linkSpans = findLinkSpans(norm.text, urls, "any");
-  const codeSpans = findCodeSpans(norm.text, urls, options?.subjectMode ? "subject" : "inline");
-  const spans = mergeSpans(linkSpans, codeSpans);
-  return applyRedactions(text, norm, spans);
+const analyzeNormalized = (text: string) => {
+  const urls = findUrls(text);
+  const codeTokens = findSecretCodeTokens(text, urls);
+  const sentences = splitSentences(text, codeTokens, urls);
+  return { urls, codeTokens, sentences };
 };
 
-const isSignInNormalizedSubject = (normSubject: string) => {
-  if (SIGN_IN_SUBJECT.test(normSubject)) return true;
-  const urls = findUrls(normSubject);
-  return (
-    findCodeSpans(normSubject, urls, "subject").length > 0 ||
-    findLinkSpans(normSubject, urls, "any").length > 0
-  );
-};
-
-const hasFailClosedAuthSentence = (normHead: string) => {
-  for (const sentence of normHead.split(SENTENCE_SPLIT)) {
-    const trimmed = sentence.trim();
-    if (trimmed === "") continue;
-    if (FAIL_CLOSED_AUTH.test(trimmed) && !WARNING_OR_INFO_SENTENCE.test(trimmed)) return true;
+const hasUpperCodeInText = (text: string, urls: ReadonlyArray<UrlMatch>) => {
+  const probe: Array<RedactSpan> = [];
+  for (const label of text.matchAll(BARE_CODE_LABEL)) {
+    const labelStart = label.index;
+    const labelEnd = labelStart + label[0].length;
+    if (overlapsSorted(labelStart, labelEnd, urls)) continue;
+    if (isSkippedBareLabel(text, labelStart, labelEnd, label[0], false)) continue;
+    if (scanUpperCodeAfterLabel(text, labelEnd, urls, probe)) return true;
   }
   return false;
 };
 
-const isSignInNormalizedBody = (normHead: string) => {
-  if (normHead === "") return false;
-  const urls = findUrls(normHead);
-  if (
-    findCodeSpans(normHead, urls, "auth").length > 0 ||
-    findLinkSpans(normHead, urls, "auth").length > 0
-  )
-    return true;
-  // Fail closed: any auth word in a non-warning sentence withholds the body even if its code or
-  // link uses an unfamiliar layout.
-  return hasFailClosedAuthSentence(normHead);
+const hasRule1SecretB = (
+  text: string,
+  urls: ReadonlyArray<UrlMatch>,
+  codeTokens: ReadonlyArray<CodeToken>,
+) => {
+  if (codeTokens.length > 0) return true;
+  if (urls.some((url) => url.hasToken)) return true;
+  if (hasUpperCodeInText(text, urls)) return true;
+  const tempProbe: Array<RedactSpan> = [];
+  scanTempPasswords(text, urls, tempProbe);
+  return tempProbe.length > 0;
+};
+
+/**
+ * Redacts code-like tokens and sign-in/reset links across the full text, returning the sanitized
+ * text and counts.
+ */
+export const redactMailSecrets = (text: string, options?: { readonly subjectMode?: boolean }) => {
+  if (text === "") return { text, codes: 0, links: 0 };
+  const norm = normalizeWithMap(text);
+  const { urls, codeTokens, sentences } = analyzeNormalized(norm.text);
+  const spans = collectInlineRedactions(
+    norm.text,
+    urls,
+    codeTokens,
+    sentences,
+    options?.subjectMode === true,
+  );
+  return applyRedactions(text, norm, spans);
+};
+
+const evaluateRule1 = (
+  normSubject: string,
+  subjectAnalysis: ReturnType<typeof analyzeNormalized>,
+  subjectInlineSpans: ReadonlyArray<RedactSpan>,
+  normHead: string,
+  headAnalysis: ReturnType<typeof analyzeNormalized> | null,
+  alternateSubject?: string,
+) => {
+  const subjectWarning = subjectAnalysis.sentences.every((s) => s.isWarning);
+  const explicitSubject =
+    (!subjectWarning && SIGN_IN_SUBJECT.test(normSubject)) ||
+    subjectInlineSpans.length > 0 ||
+    subjectAnalysis.sentences.some((s) => s.hasWarningCode);
+  if (explicitSubject) return true;
+
+  let altHasA = false;
+  if (alternateSubject !== undefined) {
+    const normAlt = normalizeForMatch(alternateSubject);
+    const alt = analyzeNormalized(normAlt);
+    const altInline = collectInlineRedactions(
+      normAlt,
+      alt.urls,
+      alt.codeTokens,
+      alt.sentences,
+      true,
+    );
+    if (
+      (!alt.sentences.every((s) => s.isWarning) && SIGN_IN_SUBJECT.test(normAlt)) ||
+      altInline.length > 0 ||
+      alt.sentences.some((s) => s.hasWarningCode)
+    )
+      return true;
+    altHasA = alt.sentences.some((s) => s.hasContextA);
+  }
+
+  if (headAnalysis !== null && headAnalysis.sentences.some((s) => s.hasWarningCode)) return true;
+
+  // Rule 1: Signal A (sign-in context stem outside warning/info sentences) AND Signal B
+  // (any secret-shaped code token or token-shaped link/bare host-path) anywhere in subject or head.
+  const hasA =
+    altHasA ||
+    subjectAnalysis.sentences.some((s) => s.hasContextA) ||
+    (headAnalysis !== null && headAnalysis.sentences.some((s) => s.hasContextA));
+  if (!hasA) return false;
+
+  const hasB =
+    hasRule1SecretB(normSubject, subjectAnalysis.urls, subjectAnalysis.codeTokens) ||
+    (headAnalysis !== null &&
+      hasRule1SecretB(normHead, headAnalysis.urls, headAnalysis.codeTokens));
+  return hasB;
 };
 
 /**
  * Sign-in codes and reset links: an agent that reads them could be talked into using them.
- * Hides the whole body when the subject names sign-in/reset mail, or when the first 2,000
- * characters of the body contain a code/reset link or an auth phrase in a non-warning sentence.
+ * Withholds the whole body when subject or the first 2,000 characters carry both sign-in context
+ * (outside warning/info sentences) and a secret-shaped code or link, or an explicit sign-in subject.
  */
 export const looksLikeSignInMail = (subject: string, body: string) => {
-  if (isSignInNormalizedSubject(normalizeForMatch(subject))) return true;
-  if (body === "") return false;
-  return isSignInNormalizedBody(normalizeForMatch(body.slice(0, BODY_INSPECT_CHARS)));
+  const normSubject = normalizeForMatch(subject);
+  const subjectAnalysis = analyzeNormalized(normSubject);
+  const subjectInline = collectInlineRedactions(
+    normSubject,
+    subjectAnalysis.urls,
+    subjectAnalysis.codeTokens,
+    subjectAnalysis.sentences,
+    true,
+  );
+  const normHead = body === "" ? "" : normalizeForMatch(body.slice(0, BODY_INSPECT_CHARS));
+  const headAnalysis = normHead === "" ? null : analyzeNormalized(normHead);
+  return evaluateRule1(normSubject, subjectAnalysis, subjectInline, normHead, headAnalysis);
 };
 
 const hiddenNotice = (input: {
@@ -768,37 +947,50 @@ export const guardMailText = (
   options?: { readonly alternateSubject?: string },
 ) => {
   const normSubject = normalizeWithMap(subject);
-  const subjectUrls = findUrls(normSubject.text);
-  const subjectLinkSpans = findLinkSpans(normSubject.text, subjectUrls, "any");
-  const subjectCodeSpans = findCodeSpans(normSubject.text, subjectUrls, "subject");
-  const subjectSpans = mergeSpans(subjectLinkSpans, subjectCodeSpans);
-  const safeSubject = applyRedactions(subject, normSubject, subjectSpans);
-  const subjectHidden = safeSubject.codes > 0 || safeSubject.links > 0;
-  const subjectSignIn =
-    SIGN_IN_SUBJECT.test(normSubject.text) ||
-    subjectSpans.length > 0 ||
-    (options?.alternateSubject !== undefined &&
-      isSignInNormalizedSubject(normalizeForMatch(options.alternateSubject)));
-
-  if (subjectSignIn) {
-    return {
-      subject: safeSubject.text,
-      text: WITHHELD,
-      withheld: true as const,
-      bodyCodes: 0,
-      bodyLinks: 0,
-      hidden: hiddenNotice({
-        withheld: true,
-        codes: safeSubject.codes,
-        links: safeSubject.links,
-        subjectHidden,
-      }),
-    };
-  }
+  const subjectAnalysis = analyzeNormalized(normSubject.text);
+  const subjectInlineSpans = collectInlineRedactions(
+    normSubject.text,
+    subjectAnalysis.urls,
+    subjectAnalysis.codeTokens,
+    subjectAnalysis.sentences,
+    true,
+  );
 
   const normBody = body === "" ? null : normalizeWithMap(body);
-  const bodyHead = normBody === null ? "" : normBody.text.slice(0, BODY_INSPECT_CHARS);
-  if (isSignInNormalizedBody(bodyHead)) {
+  const normHead = normBody === null ? "" : normBody.text.slice(0, BODY_INSPECT_CHARS);
+  const bodyAnalysis = normBody === null ? null : analyzeNormalized(normBody.text);
+  const headAnalysis =
+    normBody === null
+      ? null
+      : normBody.text.length <= BODY_INSPECT_CHARS
+        ? bodyAnalysis
+        : analyzeNormalized(normHead);
+
+  const withheld = evaluateRule1(
+    normSubject.text,
+    subjectAnalysis,
+    subjectInlineSpans,
+    normHead,
+    headAnalysis,
+    options?.alternateSubject,
+  );
+
+  if (withheld) {
+    // On withheld sign-in mail, also hide any Signal B code or token-shaped link in the subject.
+    const extraSubjectLinks: Array<RedactSpan> = subjectAnalysis.urls
+      .filter((u) => u.hasToken)
+      .map((u) => ({ start: u.start, end: u.end, kind: "link" }));
+    const extraSubjectCodes: Array<RedactSpan> = subjectAnalysis.codeTokens.map((c) => ({
+      start: c.start,
+      end: c.end,
+      kind: "code",
+    }));
+    const subjectSpans = mergeSpans(
+      [...subjectInlineSpans.filter((s) => s.kind === "link"), ...extraSubjectLinks],
+      [...subjectInlineSpans.filter((s) => s.kind === "code"), ...extraSubjectCodes],
+    );
+    const safeSubject = applyRedactions(subject, normSubject, subjectSpans);
+    const subjectHidden = safeSubject.codes > 0 || safeSubject.links > 0;
     return {
       subject: safeSubject.text,
       text: WITHHELD,
@@ -814,15 +1006,22 @@ export const guardMailText = (
     };
   }
 
+  const safeSubject = applyRedactions(subject, normSubject, subjectInlineSpans);
+  const subjectHidden = safeSubject.codes > 0 || safeSubject.links > 0;
   const safeBody =
-    normBody === null
+    normBody === null || bodyAnalysis === null
       ? { text: body, codes: 0, links: 0 }
-      : (() => {
-          const urls = findUrls(normBody.text);
-          const linkSpans = findLinkSpans(normBody.text, urls, "any");
-          const codeSpans = findCodeSpans(normBody.text, urls, "inline");
-          return applyRedactions(body, normBody, mergeSpans(linkSpans, codeSpans));
-        })();
+      : applyRedactions(
+          body,
+          normBody,
+          collectInlineRedactions(
+            normBody.text,
+            bodyAnalysis.urls,
+            bodyAnalysis.codeTokens,
+            bodyAnalysis.sentences,
+            false,
+          ),
+        );
   const codes = safeSubject.codes + safeBody.codes;
   const links = safeSubject.links + safeBody.links;
   const hidden = hiddenNotice({ withheld: false, codes, links, subjectHidden });
