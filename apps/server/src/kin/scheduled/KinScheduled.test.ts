@@ -344,6 +344,16 @@ it.effect("shows a running Settings check-in to company owners", () =>
     });
     assert.isFalse(detail.item.can.pause);
     assert.isFalse(detail.item.can.runNow);
+    // Its setter, the owner, is told where a check-in is turned off rather than who may pause it.
+    for (const refused of [
+      service.pause(owner, key(id)),
+      service.delete(owner, key(id)),
+      service.runNow(owner, key(id)),
+    ])
+      assert.include(yield* Effect.flip(refused), {
+        reason: "not_allowed",
+        message: "Turn check-ins off or on, or run one now, in Settings → Check-ins.",
+      });
     assert.strictEqual((yield* service.get(member, key(id)).pipe(Effect.flip)).reason, "not_found");
     yield* sql`UPDATE kin_events SET state = 'queued' WHERE event_id = 'studio-pulse'`;
     assert.include((yield* Effect.flip(request)).message, "already queued");

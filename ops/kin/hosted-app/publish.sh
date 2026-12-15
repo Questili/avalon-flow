@@ -29,6 +29,7 @@ case "${1:-}" in
     mkdir -p "$scratch/deploy/.vercel/output"
     mv "$scratch/source/apps/web/dist" "$scratch/deploy/.vercel/output/static"
     mv "$scratch/app-links/"*.json "$scratch/deploy/.vercel/output/static/.well-known/"
+    cp -R "$repo/ops/kin/hosted-app/legal" "$scratch/deploy/.vercel/output/static/legal"
     cp "$repo/ops/kin/hosted-app/vercel-output.json" "$scratch/deploy/.vercel/output/config.json"
     trap 'rm -rf -- "$scratch/source" "$scratch/app-links"' EXIT
     printf 'Prebuilt output: %s\n' "$scratch/deploy"

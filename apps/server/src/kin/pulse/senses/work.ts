@@ -8,7 +8,13 @@ import { validZone } from "../../runtime/NotificationPolicy.ts";
 import { stillAway } from "../../triggers/quietHours.ts";
 import { waitingSince } from "../../work/crm.ts";
 import { fieldDateAt, ownerZone } from "../../work/recordRows.ts";
-import { isFieldDate, isFieldNumber, listDef, OWN_DATE } from "../../work/registers.ts";
+import {
+  isFieldDate,
+  isFieldNumber,
+  listDef,
+  OWN_DATE,
+  sensitiveKeys,
+} from "../../work/registers.ts";
 import { DAY_MS, type Threshold, thresholds, toMs } from "../thresholds.ts";
 import {
   dayOf,
@@ -34,14 +40,16 @@ const workFact = (
   ctx: SenseContext,
   row: EntryRow,
   fact: Pick<SensedFact, "sense" | "key" | "since" | "consequence" | "wake"> &
-    Partial<Pick<SensedFact, "measure" | "actor" | "yours" | "section">>,
+    Partial<
+      Pick<SensedFact, "measure" | "actor" | "yours" | "section" | "sensitive" | "hideNumber">
+    >,
 ): SensedFact => ({
   family: "work",
   subject: entrySubject(row),
   scope: entryScope(row),
   actor: fact.actor ?? holderOf(ctx, row),
-  sensitive: row.sensitive === 1,
   ...fact,
+  sensitive: row.sensitive === 1 || fact.sensitive === true,
 });
 
 const awayLine = (
@@ -312,9 +320,12 @@ const entrySenses = Effect.fn("KinPulse.entrySenses")(function* (
   const facts: Array<SensedFact> = [];
   for (const def of yield* sectionLists(orgId)) {
     const section = KinShell.listSectionId(def.id);
+    const hidden = new Set(sensitiveKeys(def));
+    const hideNumber = hidden.has("number") ? ({ hideNumber: true as const } as const) : {};
     // A field the list really has wins; else `date` is each entry's own date (`OWN_DATE`).
     const field = def.fields.some((one) => one.key === def.remindOn) ? def.remindOn : undefined;
     const remind = field;
+    const remindSensitive = remind !== undefined && hidden.has(remind);
     // The field that passed, by its label, so the line never reads against the entry's own date.
     const named =
       field === undefined
@@ -357,7 +368,13 @@ const entrySenses = Effect.fn("KinPulse.entrySenses")(function* (
             ? fieldDateAt(row.remind, ctx.zone).at
             : null;
       if (due === null) continue;
-      const fact = { section, wake: "sweep" as const, sense: "entry_late" as const };
+      const fact = {
+        section,
+        wake: "sweep" as const,
+        sense: "entry_late" as const,
+        sensitive: remindSensitive,
+        ...hideNumber,
+      };
       if (due <= at - toMs(grace))
         facts.push(
           workFact(ctx, row, {
@@ -394,6 +411,8 @@ const entrySenses = Effect.fn("KinPulse.entrySenses")(function* (
       typeof other === "number"
         ? sql`${other}`
         : sql`CAST(json_extract(r.fields_json, ${`$.${other}`}) AS REAL)`;
+    const checkSensitive =
+      hidden.has(check.field) || (typeof other === "string" && hidden.has(other));
     const rows = yield* cappedRows<EntryRow & { value: unknown; other: unknown }>(
       ctx,
       facts,
@@ -421,6 +440,8 @@ const entrySenses = Effect.fn("KinPulse.entrySenses")(function* (
           since: iso(row.updatedAt),
           consequence: `${label(check.field)} is ${value}, ${side} ${typeof other === "number" ? other : `${label(other)} (${limit})`}.`,
           wake: "sweep",
+          sensitive: checkSensitive,
+          ...hideNumber,
         }),
       );
     }
