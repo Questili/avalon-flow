@@ -5524,7 +5524,7 @@ it.effect(
       for (const [key, change, message] of [
         [ingridRow!.key, { client: "Invented Acme" }, "Only an owner sets"],
         [ingridRow!.key, { sensitive: true as const }, "Only an owner sets"],
-        [odd.key, { phones: ["+00 2", "+00 3"] }, "Only whoever looks after"],
+        [odd.key, { phones: ["+00 2", "+00 3"] }, "Only the person who looks after"],
       ] as const)
         assert.include(
           (yield* LeadWork.update(scope, { key, sourceEventId: "mate-event", ...change }).pipe(
@@ -5543,7 +5543,7 @@ it.effect(
         (yield* refused([
           { list: "contacts", title: "Invented Odd", client: "Invented Acme", phone: "+00 1" },
         ])).message,
-        "Only whoever looks after",
+        "Only the person who looks after",
       );
       assert.include(
         (yield* refused([
