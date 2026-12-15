@@ -19,6 +19,7 @@ import { KinChatService } from "../chat/KinChatServiceKey.ts";
 import { KinConnections, MAIL_FEED_WINDOW } from "../connections/ConnectionsService.ts";
 import { type MailArrival, receivedAmong } from "../connections/MailProvider.ts";
 import { normalizeAddress } from "../connections/MailSignals.ts";
+import { senderCheckSummary } from "../connections/MailText.ts";
 import { MAIL_PRESETS } from "../connections/mailProviders.ts";
 import { cappedBackoffMs, DAY_MS, MINUTE_MS } from "../durations.ts";
 import { KinHostCare } from "../host/KinHostCare.ts";
@@ -154,6 +155,7 @@ const make = Effect.gen(function* () {
         needsLook: !elsewhere && classified.look !== undefined,
         hasFile: facts.hasFile,
         senderCheck: facts.senderCheck,
+        senderCheckReason: facts.senderCheckReason,
       },
       now,
       parked !== undefined,
@@ -287,6 +289,10 @@ const make = Effect.gen(function* () {
                         receivedBy: receivedAmong(
                           { account: connection.account, addresses: found.addresses },
                           result.arrival.deliveredTo,
+                        ),
+                        senderCheck: senderCheckSummary(
+                          arrived.facts.senderCheck,
+                          arrived.facts.senderCheckReason,
                         ),
                       }),
                       matched: look.matched,

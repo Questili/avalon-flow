@@ -42,7 +42,12 @@ import {
   receivedAfter,
   receivedAmong,
 } from "./MailProvider.ts";
-import { guardMailText, senderVerdictForAddress, WITHHELD } from "./MailText.ts";
+import {
+  guardMailText,
+  senderCheckForAddress,
+  senderCheckReasonText,
+  WITHHELD,
+} from "./MailText.ts";
 import type { ListedTool } from "./Pinning.ts";
 import { type MailFile } from "./MailProvider.ts";
 import { DAY_MS } from "../durations.ts";
@@ -769,6 +774,8 @@ const call = Effect.fn("KinMail.call")(function* (
             readOn === undefined ? 0 : from,
             all[0]?.subject,
           );
+          const check = senderCheckForAddress(message.authResults, message.fromAddress);
+          const checkReason = senderCheckReasonText(check.reason);
           return {
             ...(!message.providerMessageId ? {} : { messageId: message.providerMessageId }),
             from: message.from,
@@ -777,7 +784,8 @@ const call = Effect.fn("KinMail.call")(function* (
             cc: message.ccLine,
             date: message.date,
             subject: rendered.subject,
-            senderCheck: senderVerdictForAddress(message.authResults, message.fromAddress),
+            senderCheck: check.verdict,
+            ...(checkReason === null ? {} : { senderCheckReason: checkReason }),
             text: rendered.text,
             ...(rendered.hidden === undefined ? {} : { hidden: rendered.hidden }),
             attachments: message.body?.attachments ?? [],

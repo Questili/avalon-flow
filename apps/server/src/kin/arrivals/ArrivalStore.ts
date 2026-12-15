@@ -7,6 +7,7 @@ import * as SqlClient from "effect/sql/SqlClient";
 import { liveConnections, sendAsOf } from "../connections/ConnectionRows.ts";
 import { shortHash } from "../shortHash.ts";
 import { mailProviderOf } from "../connections/mailProviders.ts";
+import type { SenderCheckReason, SenderCheckVerdict } from "../connections/MailText.ts";
 import { DAY_MS, HOUR_MS, MINUTE_MS } from "../durations.ts";
 import type { ArrivalClass, ArrivalContact, ArrivalRows } from "./classify.ts";
 
@@ -125,9 +126,16 @@ export const latestByThread = Effect.fn("KinArrivalStore.latestByThread")(functi
 ) {
   const sql = yield* SqlClient.SqlClient;
   const encoded = yield* encodeThreads(threadIds);
-  const rows = yield* sql<{ threadId: string; class: ArrivalClass; reason: string | null }>`
-    SELECT thread_id AS "threadId", class, reason FROM (
-      SELECT thread_id, class, reason, ROW_NUMBER() OVER (
+  const rows = yield* sql<{
+    threadId: string;
+    class: ArrivalClass;
+    reason: string | null;
+    senderCheck: SenderCheckVerdict | null;
+    senderCheckReason: SenderCheckReason | null;
+  }>`
+    SELECT thread_id AS "threadId", class, reason, sender_check AS "senderCheck",
+      sender_check_reason AS "senderCheckReason" FROM (
+      SELECT thread_id, class, reason, sender_check, sender_check_reason, ROW_NUMBER() OVER (
         PARTITION BY thread_id ORDER BY received_at DESC, noticed_at DESC, message_id DESC
       ) AS rank
       FROM kin_arrivals WHERE org_id = ${orgId} AND connection_id = ${connectionId}
@@ -192,7 +200,8 @@ type Arrived = {
   readonly reason: string;
   readonly needsLook: boolean;
   readonly hasFile: boolean | null;
-  readonly senderCheck: "passed" | "failed" | "not checked" | null;
+  readonly senderCheck: SenderCheckVerdict | null;
+  readonly senderCheckReason?: SenderCheckReason | null;
 };
 
 /** Only the first insert or transition out of parked claims a message. */
@@ -208,22 +217,24 @@ export const claim = Effect.fn("KinArrivalStore.claim")(function* (
   const settledAt = arrived.needsLook ? null : now;
   const reason = capText(arrived.reason, 200);
   const hasFile = arrived.hasFile === null ? null : Number(arrived.hasFile);
+  const senderCheckReason = arrived.senderCheckReason ?? null;
   const made = parked
     ? yield* sql`UPDATE kin_arrivals SET thread_id = ${arrived.threadId},
           mail_key = ${arrived.mailKey}, from_address = ${arrived.fromAddress},
           received_at = ${arrived.receivedAt}, class = ${arrived.class},
           has_file = ${hasFile}, sender_check = ${arrived.senderCheck},
+          sender_check_reason = ${senderCheckReason},
           state = ${state},
           outcome = ${outcome}, reason = ${reason}, settled_at = ${settledAt}, retry_at = NULL
         WHERE org_id = ${orgId} AND arrival_id = ${arrived.arrivalId} AND state = 'parked'
         RETURNING arrival_id`
     : yield* sql`INSERT INTO kin_arrivals (org_id, arrival_id, connection_id, message_id,
           thread_id, mail_key, from_address, received_at, noticed_at, class, state, outcome,
-          reason, settled_at, has_file, sender_check)
+          reason, settled_at, has_file, sender_check, sender_check_reason)
         VALUES (${orgId}, ${arrived.arrivalId}, ${arrived.connectionId}, ${arrived.messageId},
           ${arrived.threadId}, ${arrived.mailKey}, ${arrived.fromAddress}, ${arrived.receivedAt},
           ${now}, ${arrived.class}, ${state}, ${outcome}, ${reason}, ${settledAt}, ${hasFile},
-          ${arrived.senderCheck})
+          ${arrived.senderCheck}, ${senderCheckReason})
         ON CONFLICT DO NOTHING RETURNING arrival_id`;
   return made.length > 0;
 });
