@@ -1,0 +1,81 @@
+import { KIN_CHAT_PHOTO_MAX_EDGE } from "@t3tools/client-runtime/kin/kinPhotoFit";
+import {
+  clampFileAttachmentUploadBytes,
+  fileAttachmentTooLargeMessage,
+} from "@t3tools/client-runtime/state/attachments";
+import { PROVIDER_SEND_TURN_MAX_IMAGE_BYTES } from "@t3tools/contracts";
+import { imageMimeType } from "@t3tools/shared/image";
+
+import type { fitComposerImageFile } from "../../../lib/composerImageFit";
+import type {
+  createComposerFileAttachment,
+  DraftComposerAttachment,
+  ownedComposerImageAttachment,
+  persistComposerAttachmentFile,
+  removePersistedComposerAttachmentFile,
+} from "../../../lib/composerImages";
+
+/** The phone's own copy and photo steps (`kinDeviceAttachmentSteps`). */
+export interface KinLocalAttachmentSteps {
+  readonly copy: typeof createComposerFileAttachment;
+  readonly fit: typeof fitComposerImageFile;
+  readonly persist: typeof persistComposerAttachmentFile;
+  readonly remove: typeof removePersistedComposerAttachmentFile;
+  readonly own: typeof ownedComposerImageAttachment;
+}
+
+/**
+ * A file already on this phone, made into a copy a chat's box owns the way the chat's own file
+ * picker makes one (`pickComposerFiles`): copied within the limit first, so nothing unbounded is
+ * read, then a photo at the chat's edge only when it is a supported image within the image limit.
+ * Throws what to say.
+ */
+export async function kinLocalAttachment(
+  input: {
+    readonly file: {
+      readonly uri: string;
+      readonly name: string;
+      readonly mimeType: string;
+      /** What the host or the system says it weighs; null when unknown. */
+      readonly sizeBytes: number | null;
+    };
+    /** The message box's limit, as the host advertises it. */
+    readonly maxBytes: number;
+    readonly failed: string;
+    readonly resolve?: Parameters<typeof fileAttachmentTooLargeMessage>[2];
+  },
+  steps: KinLocalAttachmentSteps,
+): Promise<DraftComposerAttachment> {
+  const { file, failed } = input;
+  const limit = clampFileAttachmentUploadBytes(input.maxBytes);
+  const name = file.name.trim().length > 0 ? file.name : "file";
+  const mimeType = imageMimeType({ name, mimeType: file.mimeType });
+  const maxBytes = mimeType === null ? limit : Math.max(limit, PROVIDER_SEND_TURN_MAX_IMAGE_BYTES);
+  if (file.sizeBytes !== null && file.sizeBytes > maxBytes)
+    throw new Error(fileAttachmentTooLargeMessage(name, maxBytes, input.resolve));
+  const attachment = await steps.copy({
+    uri: file.uri,
+    name,
+    mimeType: file.mimeType || "application/octet-stream",
+    sizeBytes: file.sizeBytes,
+    maxBytes,
+  });
+  if (mimeType === null || attachment.sizeBytes > PROVIDER_SEND_TURN_MAX_IMAGE_BYTES)
+    return attachment;
+  let fileUri = attachment.fileUri;
+  try {
+    const candidate = await steps
+      .fit({ uri: fileUri, mimeType, maxEdge: KIN_CHAT_PHOTO_MAX_EDGE })
+      .catch(() => {
+        throw new Error(failed);
+      });
+    if (candidate !== null && candidate.sizeBytes <= PROVIDER_SEND_TURN_MAX_IMAGE_BYTES) {
+      fileUri = await steps.persist(candidate.uri, name, PROVIDER_SEND_TURN_MAX_IMAGE_BYTES);
+      await steps.remove(attachment.fileUri);
+    }
+  } catch (cause) {
+    await steps.remove(attachment.fileUri);
+    throw cause;
+  }
+  return steps.own({ fileUri, name, mimeType });
+}

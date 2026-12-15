@@ -42,6 +42,29 @@ describe("a Files row's menu on the phone", () => {
     expect(shown(doc)).toEqual(["Rename", "Move to…", "Move to Trash"]);
   });
 
+  it("offers Send to chat on a file only to someone who may post, never on a doc or folder", () => {
+    expect(shown(kinFileMenuActions(file, { change: false, post: true, busy: false }))).toEqual([
+      "Share or save",
+      "Send to chat",
+    ]);
+    expect(shown(kinFileMenuActions(file, { change: false, post: false, busy: false }))).toEqual([
+      "Share or save",
+    ]);
+    expect(
+      shown(
+        kinFileMenuActions(
+          { ...file, doc: { key: "D-1" as never } },
+          { change: false, post: true, busy: false },
+        ),
+      ),
+    ).toEqual([]);
+    expect(
+      shown(
+        kinFileMenuActions({ ...file, kind: "folder" }, { change: false, post: true, busy: false }),
+      ),
+    ).toEqual([]);
+  });
+
   it("waits to share another file while one is opening", () => {
     expect(shown(kinFileMenuActions(file, { change: false, busy: true }))).toEqual([
       "Share or save (off)",

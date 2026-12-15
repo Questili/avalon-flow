@@ -1225,6 +1225,58 @@ const rawAt = Effect.fn("KinSpaces.rawAt")(function* (
 const refused = (rev: number, errors: ReadonlyArray<KinSpaceProblem>) =>
   ({ ok: false, rev, errors }) as const;
 
+const archiveAllowed = Effect.fn("KinSpaces.archiveAllowed")(function* (
+  person: PersonIdentity,
+  team: boolean,
+) {
+  if (team && !(yield* ownerLevel(person.orgId, person.personId))) return yield* notHere;
+});
+
+export const retirement = Effect.fn("KinSpaces.retirement")(function* (
+  person: PersonIdentity,
+  space: string,
+) {
+  const { orgId, personId } = yield* personIn([person], person.orgId);
+  const team = space.startsWith("team-");
+  if (!team && !space.startsWith("mine-")) return yield* unknownSpace;
+  yield* archiveAllowed(person, team);
+  const now = yield* current(orgId, space, team ? TEAM : personId);
+  if (!(yield* spaceOpenTo(person, yield* viewerFor([person], orgId), now)))
+    return yield* unknownSpace;
+  const rows = yield* Processes.saved({ orgId, personId, space }, undefined, "owners");
+  const workflows = yield* Effect.forEach(
+    rows.filter((row) => row.status === "active"),
+    (row) =>
+      Effect.map(Processes.decode(row.body), (def) => ({
+        id: row.process_id,
+        rev: row.rev,
+        name: def.name,
+      })),
+  );
+  const mine = rows.filter((row) => row.status === "paused" && row.person_id === personId);
+  const canResume =
+    now.archived &&
+    Option.isSome(
+      yield* Effect.findFirst(mine, (row) =>
+        Effect.gen(function* () {
+          yield* Processes.authorize({ orgId, personId, agentId: row.agent_id });
+          return !(yield* Processes.hasArchivedList(orgId, yield* Processes.decode(row.body)));
+        }).pipe(Effect.catchTags({ KinChatError: () => Effect.succeed(false) })),
+      ),
+    );
+  return {
+    canResume,
+    snapshot: {
+      space,
+      personId,
+      rev: now.rev,
+      name: now.body.name,
+      archived: now.archived,
+      workflows,
+    },
+  };
+}, settled);
+
 /**
  * A change to this person's own definition: ops applied whole or not at all, an Undo of their
  * last change, or a restore of any earlier revision (0: the starter). Ops made over an older
@@ -1248,10 +1300,7 @@ export const shape = Effect.fn("KinSpaces.shape")(function* (
   const team = input.team === true;
   const audience = team ? TEAM : personId;
   const creating = authoring?.create;
-  if (
-    authoring &&
-    (input.editor || input.create || input.archive !== undefined || input.hiddenParts)
-  )
+  if (authoring && (input.editor || input.create || input.archive === true || input.hiddenParts))
     return yield* notHere;
   if (
     creating !== undefined &&
@@ -1270,11 +1319,18 @@ export const shape = Effect.fn("KinSpaces.shape")(function* (
     !team
   )
     return yield* notHere;
+  const cardTap =
+    input.archive === true &&
+    caller.operations.via.startsWith("card:") &&
+    caller.operations.tappedBy === personId &&
+    caller.operations.actor.kind === "person" &&
+    caller.operations.actor.personId === personId &&
+    (yield* CodingAgentCall) === undefined;
   if (
     team &&
     !authoring &&
     (caller.operations.actor.kind !== "person" ||
-      caller.operations.via !== "rpc" ||
+      (caller.operations.via !== "rpc" && !cardTap) ||
       caller.operations.actor.personId !== personId ||
       (!Object.hasOwn(KIN_SPACE_PRESETS, space) && !space.startsWith("team-")))
   )
@@ -1285,7 +1341,13 @@ export const shape = Effect.fn("KinSpaces.shape")(function* (
     caller.operations.via === "rpc" &&
     caller.operations.actor.personId === personId &&
     (yield* CodingAgentCall) === undefined;
-  if (input.archive !== undefined && !screenPerson) return yield* notHere;
+  if (
+    input.archive !== undefined &&
+    !screenPerson &&
+    !cardTap &&
+    !(authoring && input.archive === false)
+  )
+    return yield* notHere;
   if (input.processAction) {
     if (
       !screenPerson ||
@@ -1346,7 +1408,8 @@ export const shape = Effect.fn("KinSpaces.shape")(function* (
         if (team && !space.startsWith("team-") && !Object.hasOwn(KIN_SPACE_PRESETS, space))
           return yield* notHere;
       }
-      if (team && input.ops?.some((op) => op.op === "dock")) return yield* notHere;
+      if (team && input.ops?.some((op) => op.op === "dock"))
+        return yield* invalid("Bar visibility is personal. Leave out team to change your own bar.");
       yield* personIn([caller.person], orgId);
       if (team) {
         const rights = yield* teamRights(orgId, space, personId);
@@ -1421,7 +1484,7 @@ export const shape = Effect.fn("KinSpaces.shape")(function* (
           { code: "stale", message: "The layout changed. Check it before trying again." },
         ]);
       if (input.create || input.archive !== undefined) {
-        if (team && !(yield* ownerLevel(orgId, personId))) return yield* notHere;
+        yield* archiveAllowed(caller.person, team);
         if (
           input.editor ||
           input.field ||

@@ -1905,12 +1905,15 @@ export const KIN_PLACES = [
       "menu:Send to chat",
       "dialog:Send to a chat"
     ],
-    "phone": [],
+    "phone": [
+      "tab:files",
+      "menu:Send to chat"
+    ],
     "roles": {
-      "owner": "web",
-      "co_owner": "web",
-      "lead": "web",
-      "member": "web"
+      "owner": "both",
+      "co_owner": "both",
+      "lead": "both",
+      "member": "both"
     },
     "note": "Lists the chats the person can post in. Before anything is read, kin.files.reach says how many people in the picked chat can't open the original; when any can't, one line asks first (an older host falls back to asking for an owners-only file). Who may open the original does not change, and nothing is posted until the person presses Send.",
     "form": false
@@ -2017,6 +2020,23 @@ export const KIN_PLACES = [
       "member": "none"
     },
     "note": "A project lead can file their own unfiled doc, or move a doc between projects they lead. Company docs and policies stay with the owner or a co-owner.",
+    "form": true
+  },
+  {
+    "id": "file-share-in",
+    "name": "A file shared into Avalon Flow from another app goes to Files, a chat, Bills or client import",
+    "web": [],
+    "phone": [
+      "KinSharedFile",
+      "KinFileMove"
+    ],
+    "roles": {
+      "owner": "phone",
+      "co_owner": "phone",
+      "lead": "phone",
+      "member": "phone"
+    },
+    "note": "Any file can be saved to a folder the person may change (Unfiled first) or sent to a chat they can post in, where it waits in the message box. Bills is offered for photos and PDFs, client import for spreadsheets.",
     "form": true
   },
   {
@@ -2834,6 +2854,37 @@ export const KIN_PLACES = [
     "form": false
   },
   {
+    "id": "recovery-code",
+    "name": "Keep a recovery code and sign in with it",
+    "synonyms": [
+      "Recovery code",
+      "Lost my phone",
+      "Lost all my devices",
+      "Locked out"
+    ],
+    "web": [
+      "settings",
+      "section:Profile",
+      "section:Your devices",
+      "dialog:Your recovery code"
+    ],
+    "phone": [
+      "SettingsKin",
+      "KinThisPhone",
+      "KinDevices",
+      "KinJoin",
+      "KinRecover"
+    ],
+    "roles": {
+      "owner": "both",
+      "co_owner": "both",
+      "lead": "none",
+      "member": "none"
+    },
+    "note": "Owner-level people only. The code is shown once; the host keeps a hash. Redeeming it hands back the person's usual one-time pairing or join link, spent the usual way.",
+    "form": true
+  },
+  {
     "id": "linked-devices",
     "name": "Link and remove your own devices",
     "synonyms": [
@@ -2907,17 +2958,30 @@ export const KIN_PLACES = [
   {
     "id": "bottom-bar",
     "name": "Choose and reorder the tabs between Chats and Files",
-    "web": [],
+    "synonyms": [
+      "Pin",
+      "Pin Space",
+      "Unpin",
+      "Unpin Space",
+      "Reorder bar",
+      "Reorder bottom bar",
+      "Bottom bar",
+      "Move Space"
+    ],
+    "web": [
+      "home",
+      "section:Spaces"
+    ],
     "phone": [
       "SettingsKin",
       "KinBarPlaces",
       "KinBar"
     ],
     "roles": {
-      "owner": "phone",
-      "co_owner": "phone",
-      "lead": "phone",
-      "member": "phone"
+      "owner": "both",
+      "co_owner": "both",
+      "lead": "both",
+      "member": "both"
     },
     "note": "Each person can follow the team default or save their own order. Owners and co-owners can change the team default.",
     "form": false
@@ -2941,6 +3005,65 @@ export const KIN_PLACES = [
       "member": "both"
     },
     "note": "Tasks, Projects, Clients, Money and Prospects are Spaces. Owners can start another team Space. Owners and editors change shared fields, steps and layouts; personal views stay separate. A layout never grants access or changes notification or delegation rules.",
+    "form": false
+  },
+  {
+    "id": "space-archive",
+    "name": "Archive or restore a Space",
+    "synonyms": [
+      "Archive space",
+      "Remove space",
+      "Restore space",
+      "Bring back space",
+      "Unarchive space"
+    ],
+    "web": [
+      "home",
+      "section:Spaces"
+    ],
+    "phone": [
+      "tab:chats",
+      "button:All spaces",
+      "KinBarPlaces",
+      "KinSpace"
+    ],
+    "roles": {
+      "owner": "both",
+      "co_owner": "both",
+      "lead": "both",
+      "member": "both"
+    },
+    "note": "For restore, start in Archived. Owners and co-owners manage team Spaces in Team layout.",
+    "form": false
+  },
+  {
+    "id": "space-workflows",
+    "name": "Space workflows",
+    "synonyms": [
+      "Workflows",
+      "Pause workflow",
+      "Resume workflow",
+      "Run workflow"
+    ],
+    "web": [
+      "home",
+      "section:Spaces",
+      "section:Workflows"
+    ],
+    "phone": [
+      "tab:chats",
+      "button:All spaces",
+      "KinBarPlaces",
+      "KinSpace",
+      "section:Workflows"
+    ],
+    "roles": {
+      "owner": "both",
+      "co_owner": "both",
+      "lead": "none",
+      "member": "none"
+    },
+    "note": "",
     "form": false
   },
   {

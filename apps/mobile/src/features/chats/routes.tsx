@@ -77,7 +77,9 @@ import { KinInviteScreen } from "./KinInviteScreen";
 import { KinReceiptApplyScreen, KinReceiptNewScreen } from "./KinInvoice";
 import { KinBillFixScreen, KinExpenseNewScreen, KinInvoiceNewScreen } from "./KinMoneyForms";
 import { KinBillsAddScreen, KinBillsScreen } from "./KinBills";
+import { KinSharedFileScreen } from "./KinSharedFileScreen";
 import { KinJoinScreen } from "./KinJoinScreen";
+import { KinRecoverScreen } from "./KinRecoverScreen";
 import { KinBudgetScreen } from "./KinMoneyAnswers";
 import { KinMoneyPageScreen } from "./KinMoneyPages";
 import { KinTeamScreen } from "./KinTeamScreen";
@@ -231,6 +233,10 @@ export const KIN_SCREENS = {
   }),
   KinBillsAdd: createNativeStackScreen({
     screen: KinBillsAddScreen,
+    options: sheetRoute({ detent: "full", android: "fullScreen" }),
+  }),
+  KinSharedFile: createNativeStackScreen({
+    screen: KinSharedFileScreen,
     options: sheetRoute({ detent: "full", android: "fullScreen" }),
   }),
   KinBills: createNativeStackScreen({
@@ -532,6 +538,11 @@ export const KIN_SCREENS = {
   KinJoin: createNativeStackScreen({
     screen: KinJoinScreen,
     linking: "kin/join",
+    options: sheetRoute({ detent: "full", android: "fullScreen" }),
+  }),
+  // Signing in with a recovery code; the credential it gets goes on to KinJoin or pairing.
+  KinRecover: createNativeStackScreen({
+    screen: KinRecoverScreen,
     options: sheetRoute({ detent: "full", android: "fullScreen" }),
   }),
   KinChat: createNativeStackScreen({

@@ -178,6 +178,15 @@ it("advertises every memory write key except the filled-in source event, with a 
   });
 });
 
+it("offers reversible schedule controls separately from cancellation", () => {
+  assert.isFalse(kinExposure.directTools.has("kin_schedule_control"));
+  assert.include(leadToolNames, "kin_schedule_control");
+  assert.include(leadToolSummaries.kin_schedule_control, "resume");
+  const schema = advertisedJsonSchema(KinLeadToolkit.tools.kin_schedule_control, { kin: true });
+  expect(schema.properties).toHaveProperty("action.enum", ["pause", "resume", "runNow"]);
+  expect(Object.keys(schema.properties ?? {})).toEqual(["action", "target"]);
+});
+
 it("omits the retired known_biller class from the advertised mail_rule schema", () => {
   const advertised = advertisedJsonSchema(KinLeadToolkit.tools.mail_rule, { kin: true });
   assert.notInclude(JSON.stringify(advertised), "known_biller");

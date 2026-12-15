@@ -46,6 +46,7 @@ export const SECTIONS = {
     memory_label: null,
     kin_defer: null,
     kin_schedule: null,
+    kin_schedule_control: null,
     kin_cancel: null,
     kin_github_review: null,
     kin_github_comment: null,

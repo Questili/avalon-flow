@@ -213,6 +213,7 @@ import ChatPromises from "./migrations/K299_ChatPromises.ts";
 import SpaceProcesses from "./migrations/K300_SpaceProcesses.ts";
 import DealWorkflowVisibility from "./migrations/K301_DealWorkflowVisibility.ts";
 import WorkflowDates from "./migrations/K302_WorkflowDates.ts";
+import RecoveryCodes from "./migrations/K303_RecoveryCodes.ts";
 
 import * as Effect from "effect/Effect";
 import * as Migrator from "effect/sql/Migrator";
@@ -527,6 +528,7 @@ const migrations = {
   "300_SpaceProcesses": SpaceProcesses,
   "301_DealWorkflowVisibility": DealWorkflowVisibility,
   "302_WorkflowDates": WorkflowDates,
+  "303_RecoveryCodes": RecoveryCodes,
 };
 export const kinMigrationLoader = Migrator.fromRecord(migrations);
 

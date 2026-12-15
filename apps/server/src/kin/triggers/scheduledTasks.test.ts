@@ -1359,6 +1359,11 @@ it.effect.each(
       } else {
         yield* timer;
         beforeNative = (yield* tasks.list()).tasks.find((row) => row.id === id)!;
+        // The second press is a separate run only once the timer's pulse has finished.
+        if (isCheckIn) {
+          yield* sql`UPDATE kin_events SET state='done' WHERE org_id=${orgId} AND tag='pulse'
+            AND json_extract(json,'$.checkIn.scheduleId')=${morning}`;
+        }
         yield* press;
       }
       yield* kinTicks.get("kin-scheduled-tasks")!;
@@ -1686,10 +1691,16 @@ it.effect(
       });
       assert.include(moved.checkIns[0], { at: "11:00" });
       assert.lengthOf((yield* tasks.list()).tasks, 2);
-      const act = (action: "run_now" | "turn_off" | "remove") =>
+      const act = (action: "run_now" | "turn_off" | "turn_on" | "remove") =>
         CheckIns.act(people, { orgId, scheduleId: made!.scheduleId, action });
       assert.include((yield* act("turn_off")).checkIns[0], { on: false });
+      assert.include((yield* Effect.flip(act("run_now"))).message, "paused");
+      yield* drain;
+      assert.include((yield* Effect.flip(act("run_now"))).message, "turn it on");
+      assert.include((yield* act("turn_on")).checkIns[0], { on: true });
       assert.include((yield* act("run_now")).checkIns[0], { runNowPending: true });
+      assert.include((yield* Effect.flip(act("run_now"))).message, "already queued");
+      assert.include((yield* act("turn_off")).checkIns[0], { on: false });
       yield* drain;
       const native = (yield* tasks.list()).tasks.find((row) => row.title === "Morning check-in");
       assert.include(native, { enabled: false, lastRunAt: null, runCount: 0 });
@@ -1788,6 +1799,7 @@ it.effect("a check-in the host slept through fires once when Kin is back that da
     assert.lengthOf(recovered, 1);
     assert.match(recovered[0]!.fireId, /:tap:[^:]+:manual$/);
     assert.equal(recovered[0]!.done, 0);
+    assert.include((yield* Effect.flip(press)).message, "already queued");
     yield* sql`DROP TRIGGER hold_manual_receipt`;
     yield* reconcileNative;
     // A press at three hours also covers the slot for offline-skip reporting.
@@ -1946,6 +1958,10 @@ it.effect(
       assert.deepStrictEqual(yield* weeklyPulse, [{ key: "checkin:checkin-weekly:2026-11-16" }]);
 
       yield* TestClock.adjust(1);
+      const repeat = CheckIns.act(people, { orgId, scheduleId: weekly, action: "run_now" });
+      assert.include((yield* Effect.flip(repeat)).message, "already queued");
+      yield* sql`UPDATE kin_events SET state='done' WHERE org_id=${orgId} AND tag='pulse'
+        AND json_extract(json,'$.checkIn.scheduleId')=${weekly}`;
       const requested = yield* CheckIns.act(people, {
         orgId,
         scheduleId: weekly,

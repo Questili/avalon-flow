@@ -47,6 +47,7 @@ import * as EffectWorker from "../../orchestration-v2/EffectWorker.ts";
 import * as ThreadManagement from "../../orchestration-v2/ThreadManagementService.ts";
 import * as ScheduledTaskService from "../../scheduledTasks/ScheduledTaskService.ts";
 import { provideDeterministicTestRuntime } from "../../orchestration-v2/testkit/DeterministicRuntime.ts";
+import * as Scheduled from "../scheduled/KinScheduled.ts";
 import * as ChatService from "../chat/KinChatService.ts";
 import * as ChatHub from "../chat/KinChatHub.ts";
 import * as ChatRepository from "../chat/KinChatRepository.ts";
@@ -63,6 +64,7 @@ import * as KinLead from "./layer.ts";
 import { kinInstructions } from "./turn/session.ts";
 import { event, harness, ownerSays, seed, orgId } from "./WakeupRunner.testkit.ts";
 
+const runtime = KinLead.layerRuntime.pipe(Layer.provide(Scheduled.layer));
 const external = Layer.mergeAll(
   Layer.mock(UsageService.UsageService)({}),
   // The lead runtime attaches its memory reader for deferral card taps.
@@ -184,9 +186,7 @@ it.effect("starts configured Kin with the real prompt and the runner's pinned me
         itemIds: [],
       });
       const built = yield* Layer.build(
-        Layer.fresh(
-          KinLead.layerRuntime.pipe(Layer.provideMerge(McpHttpServer.layerInProcessMcpServer)),
-        ).pipe(
+        Layer.fresh(runtime.pipe(Layer.provideMerge(McpHttpServer.layerInProcessMcpServer))).pipe(
           Layer.provide(external),
           Layer.provide(
             ConfigProvider.layer(
@@ -237,7 +237,7 @@ it.effect("starts configured Kin with the real prompt and the runner's pinned me
 it.effect("Kin starts with built-in ScopedMemoryStore without KIN_MEMORY_REPOSITORIES", () =>
   Effect.gen(function* () {
     const entries: Array<{ readonly message: unknown }> = [];
-    yield* Layer.build(KinLead.layerRuntime).pipe(
+    yield* Layer.build(runtime).pipe(
       Effect.provide(
         Layer.mergeAll(
           ConfigProvider.layer(ConfigProvider.fromUnknown({})),
@@ -303,10 +303,7 @@ it.effect(
           assert.isUndefined(Context.get(context, OfflineCatchUp.InitialPass));
         }
         yield* Layer.build(
-          KinLead.layerRuntime.pipe(
-            Layer.provide(chatStream(chatStarted)),
-            Layer.provide(external),
-          ),
+          runtime.pipe(Layer.provide(chatStream(chatStarted)), Layer.provide(external)),
         );
         yield* Layer.build(
           ChatWake.unconfiguredLayer.pipe(
@@ -351,7 +348,7 @@ it.effect("starts the wake runner after a minute without chat readiness", () =>
       },
     });
     yield* Layer.build(
-      KinLead.layerRuntime.pipe(
+      runtime.pipe(
         Layer.provide(external),
         Layer.provide(
           ConfigProvider.layer(
@@ -401,7 +398,7 @@ it.effect("a cleared chat and each memory sync sweep deleted messages' quotes", 
       ),
     });
     yield* Layer.build(
-      Layer.fresh(KinLead.layerRuntime).pipe(
+      Layer.fresh(runtime).pipe(
         Layer.provide(Layer.mergeAll(writer, hub)),
         Layer.provide(external),
         Layer.provide(

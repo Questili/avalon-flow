@@ -606,6 +606,9 @@ it.effect(
         memory_label: "write-only",
         kin_defer: "write-only",
         kin_schedule: "write-only",
+        kin_schedule_control: {
+          uncovered: "Each change looks up live schedules in the asker’s own chat.",
+        },
         mail_rule: "write-only",
         kin_cancel: "write-only",
         kin_journal: "write-only",

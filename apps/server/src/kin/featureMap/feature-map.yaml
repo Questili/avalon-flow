@@ -325,7 +325,7 @@ features:
     web: [chat]
     phone: [tab:chats, KinChat]
     roles: { owner: both, co_owner: both, lead: both, member: both }
-    tools: [kin_defer, kin_schedule, kin_cancel]
+    tools: [kin_defer, kin_schedule, kin_schedule_control, kin_cancel]
     note: >-
       Teammates set personal reminders and recurring work in their own direct chat with an agent,
       and the results go there.
@@ -1347,7 +1347,8 @@ features:
     name: Send a copy of a file to a chat, waiting in its message box until it is sent
     tab: files
     web: [files, menu:Send to chat, dialog:Send to a chat]
-    roles: { owner: web, co_owner: web, lead: web, member: web }
+    phone: [tab:files, menu:Send to chat]
+    roles: { owner: both, co_owner: both, lead: both, member: both }
     note: >-
       Lists the chats the person can post in. Before anything is read, kin.files.reach says how
       many people in the picked chat can't open the original; when any can't, one line asks first
@@ -1356,6 +1357,7 @@ features:
     proof:
       - packages/client-runtime/src/kin/kinFileSend.test.ts
       - apps/web/src/kin/KinComposerAttachments.browser.test.tsx
+      - apps/mobile/src/features/chats/state/kinFilesMenu.test.ts
 
   - id: doc
     name: Read and write a doc
@@ -1421,6 +1423,18 @@ features:
       Company docs and policies stay with the owner or a co-owner.
     tools: [doc_move]
     proof: [apps/server/src/kin/work/docs.test.ts]
+
+  - id: file-share-in
+    name: A file shared into Avalon Flow from another app goes to Files, a chat, Bills or client import
+    tab: files
+    phone: [KinSharedFile, KinFileMove]
+    form: true
+    roles: { owner: phone, co_owner: phone, lead: phone, member: phone }
+    note: >-
+      Any file can be saved to a folder the person may change (Unfiled first) or sent to a chat they
+      can post in, where it waits in the message box. Bills is offered for photos and PDFs, client
+      import for spreadsheets.
+    proof: [apps/mobile/src/features/chats/state/kinSharedFile.test.ts]
 
   - id: list-new
     name: Make a new list without asking an agent
@@ -2067,6 +2081,25 @@ features:
       - apps/server/src/kin/lead/Reach.test.ts
       - apps/server/src/kin/lead/KinLeadProvision.test.ts
 
+  - id: recovery-code
+    name: Keep a recovery code and sign in with it
+    synonyms:
+      - Recovery code
+      - Lost my phone
+      - Lost all my devices
+      - Locked out
+    tab: settings
+    web: [settings, section:Profile, section:Your devices, dialog:Your recovery code]
+    phone: [SettingsKin, KinThisPhone, KinDevices, KinJoin, KinRecover]
+    form: true
+    depth_reason: Signing in with a code starts from the sign-in page, before any tab exists.
+    roles: { owner: both, co_owner: both, lead: none, member: none }
+    note: >-
+      Owner-level people only. The code is shown once; the host keeps a hash. Redeeming it hands back
+      the person's usual one-time pairing or join link, spent the usual way.
+    proof:
+      - apps/server/src/kin/auth/recoveryCodes.test.ts
+
   - id: linked-devices
     name: Link and remove your own devices
     synonyms:
@@ -2111,10 +2144,14 @@ features:
     proof: [packages/client-runtime/src/kin/kinDevice.test.ts]
 
   - id: bottom-bar
+    tools: [space_shape]
     name: Choose and reorder the tabs between Chats and Files
+    synonyms:
+      [Pin, Pin Space, Unpin, Unpin Space, Reorder bar, Reorder bottom bar, Bottom bar, Move Space]
     tab: settings
+    web: [home, "section:Spaces"]
     phone: [SettingsKin, KinBarPlaces, KinBar]
-    roles: { owner: phone, co_owner: phone, lead: phone, member: phone }
+    roles: { owner: both, co_owner: both, lead: both, member: both }
     note: Each person can follow the team default or save their own order. Owners and co-owners can change the team default.
     proof:
       - apps/mobile/src/features/chats/components/kinDockTitles.test.ts
@@ -2131,6 +2168,25 @@ features:
       Space. Owners and editors change shared fields, steps and layouts; personal views stay
       separate. A layout never grants access or changes notification or delegation rules.
     proof: [apps/mobile/src/features/chats/kinHomeTabs.test.ts]
+
+  - id: space-archive
+    name: Archive or restore a Space
+    synonyms: [Archive space, Remove space, Restore space, Bring back space, Unarchive space]
+    tab: chats
+    web: [home, "section:Spaces"]
+    phone: [tab:chats, "button:All spaces", KinBarPlaces, KinSpace]
+    roles: { owner: both, co_owner: both, lead: both, member: both }
+    note: For restore, start in Archived. Owners and co-owners manage team Spaces in Team layout.
+    proof: [apps/server/src/kin/widgets/cardActions.test.ts]
+
+  - id: space-workflows
+    name: Space workflows
+    synonyms: [Workflows, Pause workflow, Resume workflow, Run workflow]
+    tab: chats
+    web: [home, "section:Spaces", "section:Workflows"]
+    phone: [tab:chats, "button:All spaces", KinBarPlaces, KinSpace, "section:Workflows"]
+    roles: { owner: both, co_owner: both, lead: none, member: none }
+    proof: [apps/mobile/src/features/chats/KinSpaceActions.test.tsx]
 
   - id: appearance
     name: Theme and text size on the phone
@@ -2338,7 +2394,7 @@ unlisted:
   "rpc:kin.numbers.definitions": Served; Numbers has no screen, and agents set numbers up through their tools.
   "rpc:kin.numbers.record": Served; Numbers has no screen, and agents record values through their tools.
   "rpc:kin.numbers.save": Served; Numbers has no screen, and agents watch numbers through their tools.
-  "phone:KinBillsAdd": Where a photo or PDF shared into Avalon Flow lands; it opens the chat bills are added in at once.
+  "phone:KinBillsAdd": Scan bills on a shared photo or PDF's landing (KinSharedFile); it opens the chat bills are added in at once.
   "web:team": Old address; opens the Settings modal on Team.
   "web:memory": Old address; opens the Settings modal on Memory.
   # /settings/approvals is only a compatibility redirect to Kin Settings.

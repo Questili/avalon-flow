@@ -18,7 +18,7 @@ The desktop app is built by GitHub and attached to a draft release on this repos
 
 1. Set `branding/version.json` on `main` to the version you are releasing, if it isn't already.
 2. Actions → **Avalon Flow desktop release** → **Run workflow** on `main`, with that version (for example `1.0.0`). It checks the branding, then builds macOS (Apple silicon and Intel), Windows x64 and Linux x64 (AppImage) from the same branded copy a local build uses.
-3. Open the draft release `v<version>`. Check it holds four installers and `SHA256SUMS`, and install at least the build for your own computer. Then **Publish release**. Publishing creates the tag. To start over, delete the draft and run the workflow again.
+3. Open the draft release `v<version>`. Check it holds four installers and `SHA256SUMS`. The Intel Mac build is retried once; if it still fails, the draft is made without it and its notes say "No Intel Mac build in this release", while a failed Linux, Windows or Apple silicon build makes no draft. Install at least the build for your own computer, then **Publish release**. Publishing creates the tag. To start over, delete the draft and run the workflow again.
 
 The builds are unsigned, and the app doesn't update itself, since macOS only applies updates to signed apps. People download each new version from the releases page and install it over the old one; their data stays. Signing and updates need signing certificates, update manifests on the release, and removing the updater guard in `scripts/lib/kinBrandGuards.ts`.
 

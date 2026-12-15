@@ -1,3 +1,4 @@
+import { chooseWork, WorkControl, workReceipt } from "../../lead/workControl.ts";
 import { eventSource } from "./validate.ts";
 import { eventInputs, validateInputs } from "./source.ts";
 import { KinSpaceId, type KinSpaceShapeInput } from "@t3tools/contracts";
@@ -46,6 +47,7 @@ const edit = Schema.Struct({
   pause: Schema.optional(Schema.Literal(true)),
   discard: Schema.optional(Schema.Literal(true)),
 });
+const command = Schema.decodeUnknownOption(WorkControl, { onExcessProperty: "error" });
 const edited = Schema.decodeUnknownSync(edit, { onExcessProperty: "error" });
 const stepCount = (def: Process) => {
   let count = 0;
@@ -132,6 +134,33 @@ export const propose = Effect.fn("SpaceProcesses.propose")(function* (
   data: unknown,
 ) {
   yield* authorize(actor);
+  const request = command(data);
+  if (request._tag === "Some") {
+    const { target, action } = request.value;
+    const rows = yield* saved(actor, undefined, "owners");
+    const choices = yield* Effect.forEach(rows, (row) =>
+      Effect.map(decode(row.body), ({ name }) => ({
+        id: row.process_id,
+        name,
+        by: row.maker,
+        row,
+      })),
+    );
+    const { id, name, row } = yield* chooseWork(target, choices);
+    if (action === "resume" && row.status !== "paused")
+      return yield* invalid("Only a paused workflow can be resumed.");
+    yield* control(actor, {
+      id,
+      rev: row.rev,
+      action: action === "resume" ? "activate" : action === "runNow" ? "run" : "pause",
+      requestId: shortHash([actor.orgId, actor.personId, wake, id].join("\0"), 32),
+    });
+    return {
+      rev: row.rev + (action === "runNow" ? 0 : 1),
+      receipt: workReceipt(action, name, row.person_id === actor.personId ? undefined : row.maker),
+      workflow: { id },
+    };
+  }
   const input = yield* Effect.try({
     try: () => edited(data),
     catch: () => invalid("Choose one workflow change and include its current revision."),
@@ -173,10 +202,15 @@ export const propose = Effect.fn("SpaceProcesses.propose")(function* (
   if (existing?.rev !== input.rev) return yield* stale;
   if (input.pause) {
     if (!existing || existing.status !== "active") return yield* stale;
-    yield* pause(actor, existing.process_id, now);
+    yield* control(actor, {
+      id: existing.process_id,
+      action: "pause",
+      rev: existing.rev,
+      requestId: wake,
+    });
     return {
       rev: existing.rev + 1,
-      receipt: "Paused. Pending work will wait until you resume.",
+      receipt: workReceipt("pause", (yield* decode(existing.body)).name),
       workflow: { id: existing.process_id },
     };
   }

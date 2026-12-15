@@ -1,4 +1,27 @@
 {
+  "bc82a4cb6c395b4b": "Zbyt wiele prób. Odczekaj chwilę i spróbuj ponownie.",
+  "e1b5caaaf3d1c308": "Użyj adresu https:// swojego Avalon Flow.",
+  "d7a7db2f0bf9715f": "To logowanie pozostaje otwarte przez 10 minut. Naciśnij Dalej, aby z niego skorzystać.",
+  "7b7f23c2e2b78d65": "Kod odzyskiwania",
+  "8b3b1c8d5eb89070": "Pozwala się zalogować, jeśli stracisz swoje urządzenia. Trzymaj go w bezpiecznym miejscu, poza tym urządzeniem.",
+  "3a4f834900990cbc": "Utwórz kod odzyskiwania",
+  "8d41f6d1b003cc9c": "Utwórz nowy kod",
+  "81122893458b11f6": "Nowy kod unieważnia poprzedni.",
+  "8a05ac4b4e358595": "Usunąć kod odzyskiwania?",
+  "c950b32f8c3d9114": "Od razu przestanie działać. Nowy możesz utworzyć w każdej chwili.",
+  "c692d75270dc4846": "Twój kod odzyskiwania",
+  "344e207c8679331d": "Trzymaj go w bezpiecznym miejscu, poza tym urządzeniem. Pozwala się zalogować, jeśli stracisz swoje urządzenia. Widzisz go tylko teraz.",
+  "03d35e0bb1c5545e": "Zapisz jako plik",
+  "5cbff3835c65a8f2": "Nie udało się utworzyć kodu odzyskiwania.",
+  "b3aee34176cf4260": "Nie udało się usunąć kodu odzyskiwania.",
+  "f8784a9d48fa1b75": "Użyj kodu odzyskiwania",
+  "541f87189ef62a0b": "Straciłeś urządzenia? Kod odzyskiwania zaloguje to urządzenie jako Ty. Działa raz.",
+  "4d02ecdf17d79789": "Adres Avalon Flow",
+  "fe3c4184ba7b83b7": "Ten kod nie zadziałał. Sprawdź, czy nie ma literówek.",
+  "2b833989e6734e15": "Nie udało się połączyć z Avalon Flow pod tym adresem.",
+  "05ed65ee4d8ecdf6": "Kod przyjęty. Jest już zużyty, więc po zalogowaniu utwórz nowy w Twoich urządzeniach.",
+  "b6b475c5172c6aea": ["Utworzono ", ["when"], "."],
+  "88293e62938fe578": ["Użyto ", ["when"], " do logowania. Utwórz nowy, aby nadal go mieć."],
   "1cddd78588e82fc5": "Czaty",
   "b6bcd5a674924f68": "Pull requesty",
   "fa6d4078ba835d1f": "Zgłoszenia",
@@ -17481,5 +17504,12 @@
       }
     ],
     " Wysłanie go da im kopię."
-  ]
+  ],
+  "5ab754afc36c3d33": "Udostępniony plik",
+  "8777323de3d56153": "Zapisz w Plikach",
+  "ae844753cbcb3a09": ["Zapisz w: ", ["folder"]],
+  "530cecb78287ab76": "Skanuj rachunki",
+  "8757cfa2b03ed38a": "Importuj klientów",
+  "234c4d638ceda54f": "Połącz ten telefon z Avalon Flow swojej firmy, a potem udostępnij plik ponownie.",
+  "5c348dcee542e7e5": "Avalon Flow przyjmuje pliki, a nie tekst ani linki. Udostępnij sam plik."
 }

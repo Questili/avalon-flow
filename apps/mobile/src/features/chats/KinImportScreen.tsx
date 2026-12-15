@@ -68,7 +68,7 @@ import { Notice } from "../../components/ui/Notice";
 import { beginForegroundHandoff } from "../../lib/foreground-handoff";
 import { KinLoadFailed } from "./components/KinLoadFailed";
 import { KinWorkFrame, KinWorkLoading } from "./components/KinWorkPieces";
-import { forgetKinSharedFile } from "./kinSharedFileInbox";
+import { forgetKinSharedFile } from "./state/kinSharedFileCopy";
 import { NO_LINK, targetOf } from "./KinWorkFormScreens";
 import { useKinImportRuns, useKinImportSend } from "./state/useKinImport";
 import { useKinSectionNamed, useKinShell } from "./state/useKinShell";

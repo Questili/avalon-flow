@@ -1426,6 +1426,13 @@ it.effect.each(["enabled", "disabled", "run-now"] as const)(
               }>;
             }),
           );
+        for (const query of ["pause", "resume", "stop", "run now"]) {
+          assert.include(
+            (yield* search(query)).map((tool) => tool.name),
+            "kin_schedule_control",
+            query,
+          );
+        }
         const discoverable = (name: string) =>
           search(name).pipe(Effect.map((tools) => tools.some((tool) => tool.name === name)));
         const readIndex = leadCatalog(threadId).pipe(Effect.provideService(Kin.KinServer, kin));
@@ -1438,6 +1445,11 @@ it.effect.each(["enabled", "disabled", "run-now"] as const)(
             assert.include(line ?? "", word);
         }
         assert.match(indexBeforeLookup, /space_shape: .*built-in.*team/);
+        for (const query of ["pin bottom bar", "unpin", "reorder bar"]) {
+          const found = (yield* search(query)).find((tool) => tool.name === "space_shape");
+          assert.include(found?.description ?? "", "bottom bar");
+          assert.include(JSON.stringify(found?.inputSchema), "unpin");
+        }
         const shapeSchema = (yield* search("space_shape")).find(
           (tool) => tool.name === "space_shape",
         );
@@ -3342,6 +3354,9 @@ it.effect.each(["enabled", "disabled", "run-now"] as const)(
           at: "09:00",
           days: [0, 1, 2, 3, 4, 5, 6],
         };
+        expect
+          .soft(yield* call("kin_schedule_control", { target: "daily", action: "pause" }))
+          .toContain(OUTSIDE_REFUSAL);
         expect
           .soft(yield* call("kin_schedule", { ...laterRun, checkIn: true }))
           .toContain('"itemId":"sch-');

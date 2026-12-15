@@ -218,6 +218,43 @@ export function kinDeviceRemovedNotice(removedDevice: string, fromDevice: string
   return `You signed out ${removedDevice} from ${fromDevice}. If that wasn't you, check Your devices.`;
 }
 
+/**
+ * An owner-level person's own recovery code: shown once when made, kept only as a hash. It signs a
+ * device in as them through their usual sign-in, once, then reads as used.
+ */
+export const KinRecoveryCodeInput = Schema.Struct({ orgId: KinOrgId });
+export type KinRecoveryCodeInput = typeof KinRecoveryCodeInput.Type;
+export const KinRecoveryCodeState = Schema.Struct({
+  code: Schema.NullOr(Schema.Struct({ madeAt: IsoDateTime, usedAt: Schema.NullOr(IsoDateTime) })),
+});
+export type KinRecoveryCodeState = typeof KinRecoveryCodeState.Type;
+export const KinRecoveryCodeMade = Schema.Struct({
+  /** The code in readable groups; no other answer ever carries it. */
+  code: TrimmedNonEmptyString,
+  madeAt: IsoDateTime,
+});
+export type KinRecoveryCodeMade = typeof KinRecoveryCodeMade.Type;
+export const KinRecoveryCodeRemoved = Schema.Struct({ removed: Schema.Boolean });
+export type KinRecoveryCodeRemoved = typeof KinRecoveryCodeRemoved.Type;
+/**
+ * POSTed with no session. 200 answers with a one-time credential for the person's usual sign-in:
+ * `pair` for the owner's pairing (`/pair#token=`), `invite` for a teammate's join link
+ * (`/kin/invite#`). 400 is every refusal alike; 429 means too many failed tries, try later.
+ */
+export const KIN_RECOVERY_REDEEM_ROUTE = "/api/kin/recovery/redeem";
+export const KinRecoveryRedeemRequest = Schema.Struct({
+  code: Schema.String.check(Schema.isMaxLength(128)),
+});
+export type KinRecoveryRedeemRequest = typeof KinRecoveryRedeemRequest.Type;
+export const KinRecoveryRedeemResult = Schema.Struct({
+  signIn: Schema.Literals(["pair", "invite"]),
+  credential: TrimmedNonEmptyString,
+});
+export type KinRecoveryRedeemResult = typeof KinRecoveryRedeemResult.Type;
+export function kinRecoveryUsedOwnerNotice(displayName: string): string {
+  return `${displayName} signed in on a new device with a recovery code. If that's unexpected, remove the device in Settings → Team.`;
+}
+
 /** Signs a person out everywhere and cancels their unused invite links. They stay a person. */
 export const KinPeopleRemoveAccessInput = Schema.Struct({
   orgId: KinOrgId,
@@ -444,6 +481,9 @@ export const KIN_PEOPLE_WS_METHODS = {
   peopleRevokeDevice: "kin.people.revokeDevice",
   peopleLetDeviceBackIn: "kin.people.letDeviceBackIn",
   peopleLinkDevice: "kin.people.linkDevice",
+  peopleRecoveryCode: "kin.people.recoveryCode",
+  peopleMakeRecoveryCode: "kin.people.makeRecoveryCode",
+  peopleRemoveRecoveryCode: "kin.people.removeRecoveryCode",
   peopleRemoveAccess: "kin.people.removeAccess",
   peopleSetGithubLogin: "kin.people.setGithubLogin",
   peopleSetAccess: "kin.people.setAccess",
@@ -497,6 +537,21 @@ export const KinPeopleRpcs = [
   Rpc.make(KIN_PEOPLE_WS_METHODS.peopleLinkDevice, {
     payload: KinPeopleLinkDeviceInput,
     success: KinPeopleLinkDeviceResult,
+    error: KinPeopleError,
+  }),
+  Rpc.make(KIN_PEOPLE_WS_METHODS.peopleRecoveryCode, {
+    payload: KinRecoveryCodeInput,
+    success: KinRecoveryCodeState,
+    error: KinPeopleError,
+  }),
+  Rpc.make(KIN_PEOPLE_WS_METHODS.peopleMakeRecoveryCode, {
+    payload: KinRecoveryCodeInput,
+    success: KinRecoveryCodeMade,
+    error: KinPeopleError,
+  }),
+  Rpc.make(KIN_PEOPLE_WS_METHODS.peopleRemoveRecoveryCode, {
+    payload: KinRecoveryCodeInput,
+    success: KinRecoveryCodeRemoved,
     error: KinPeopleError,
   }),
   Rpc.make(KIN_PEOPLE_WS_METHODS.peopleRemoveAccess, {
@@ -562,6 +617,10 @@ export const KIN_PEOPLE_RPC_SCOPES = {
   // Lifting a block lets a device sign in again: only a session that manages access.
   [KIN_PEOPLE_WS_METHODS.peopleLetDeviceBackIn]: AuthAccessWriteScope,
   [KIN_PEOPLE_WS_METHODS.peopleLinkDevice]: AuthKinChatScope,
+  // The owner's own code also needs access:write, which the service checks as for his devices.
+  [KIN_PEOPLE_WS_METHODS.peopleRecoveryCode]: AuthKinChatScope,
+  [KIN_PEOPLE_WS_METHODS.peopleMakeRecoveryCode]: AuthKinChatScope,
+  [KIN_PEOPLE_WS_METHODS.peopleRemoveRecoveryCode]: AuthKinChatScope,
   [KIN_PEOPLE_WS_METHODS.peopleRemoveAccess]: AuthKinChatScope,
   [KIN_PEOPLE_WS_METHODS.peopleSetGithubLogin]: AuthKinChatScope,
   [KIN_PEOPLE_WS_METHODS.peopleSetAccess]: AuthKinChatScope,

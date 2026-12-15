@@ -245,6 +245,7 @@
       "desc": 753,
       "schema": 907
     },
+    "kin_schedule_control": { "desc": 137, "schema": 152 },
     "kin_send": {
       "desc": 93,
       "schema": 882
@@ -418,8 +419,8 @@
       "schema": 354
     },
     "space_shape": {
-      "desc": 1138,
-      "schema": 3816
+      "desc": 1168,
+      "schema": 3944
     },
     "statement_read": {
       "desc": 1389,

@@ -51,6 +51,7 @@ import { KinLoadFailedRow } from "./components/KinLoadFailed";
 import { KinQrCode } from "./components/KinQrCode";
 import { useKinPublicUrl } from "./state/kinChatOnly";
 import { kinClient } from "./state/kinClient";
+import { KinRecoveryCodeSection } from "./KinRecoveryCode";
 
 export type KinDevicesParams = {
   readonly environmentId: string;
@@ -139,6 +140,7 @@ export function KinDevicesScreen({ route }: StaticScreenProps<KinDevicesParams>)
                 />
               </ListSection>
               <KinDeviceList target={target} self />
+              <KinRecoveryCodeSection environmentId={target.environmentId} orgId={target.orgId} />
             </>
           )}
         </KinScrollView>

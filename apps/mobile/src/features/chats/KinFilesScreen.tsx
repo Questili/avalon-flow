@@ -43,7 +43,7 @@ import * as Option from "effect/Option";
 import { AsyncResult } from "effect/reactivity";
 import * as Schema from "effect/Schema";
 import { useMessages } from "gt-react-native";
-import { useEffect, useRef, useState } from "react";
+import { lazy, Suspense, useEffect, useRef, useState } from "react";
 import { Pressable, useWindowDimensions, View } from "react-native";
 import { useSafeAreaInsets } from "react-native-safe-area-context";
 
@@ -88,6 +88,10 @@ import { useKinBottomInset } from "./components/KinScrollView";
 import { useKinListPull } from "./components/useKinListPull";
 import { kinTabActions, kinTabBar, kinTabFoot, useKinTab } from "./components/KinTab";
 import { useKinWhatWeSellStart } from "./state/useKinDocs";
+
+const KinFileSendSheet = lazy(() =>
+  import("./components/KinSendToChatSheet").then((mod) => ({ default: mod.KinFileSendSheet })),
+);
 
 export type KinFilesParams = {
   readonly environmentId: string;
@@ -223,11 +227,12 @@ export function KinFilesPage(
   const host = useKinHostAt(environmentId);
   const connected = host._tag === "host" && host.connected;
   const changes = useKinFilesChanges(props, m);
-  const { canChange, canEmpty, canLabel } = changes;
+  const { canChange, canEmpty, canLabel, canPost } = changes;
   const found = useKinFilesSearch(props, m, { focused, viewer: names.me });
   const getFile = useAtomCommand(kinFiles.get, quiet);
   const done = useAtomValue(kinFilesDoneAtom);
   const [problem, setProblem] = useState<string | null>(null);
+  const [sending, setSending] = useState<KinFileItem | null>(null);
   const [busy, setBusy] = useState<string | null>(null);
   const scope = useRef(new AbortController());
   // oxlint-disable-next-line t3code/no-unreasoned-state-sync -- leaving the screen cancels its downloads
@@ -395,6 +400,8 @@ export function KinFilesPage(
         return open(item, path);
       case "share":
         return shareFile(item);
+      case "sendToChat":
+        return setSending(item);
       case "rename":
         return navigation.navigate("KinFileName", {
           ...base,
@@ -533,6 +540,7 @@ export function KinFilesPage(
         now={now}
         canChange={canChange}
         canLabel={canLabel}
+        canPost={canPost}
         busy={busy !== null}
         onAct={(action) =>
           item === "recent" ? push({ view: "recent" }) : void act(action, item, path)
@@ -707,6 +715,7 @@ export function KinFilesPage(
             names,
             canChange,
             canLabel,
+            canPost,
             busy,
             now.getTime(),
             display.sort,
@@ -780,6 +789,16 @@ export function KinFilesPage(
           }
         />
       </ScreenContent>
+      {sending === null ? null : (
+        <Suspense fallback={null}>
+          <KinFileSendSheet
+            environmentId={environmentId}
+            orgId={orgId}
+            item={sending}
+            onClose={() => setSending(null)}
+          />
+        </Suspense>
+      )}
       {toast === null ? null : (
         <KinFilesUndoToast
           key={toast.at}
@@ -866,6 +885,7 @@ function KinFileRow(props: {
   readonly now: Date;
   readonly canChange: boolean;
   readonly canLabel: boolean;
+  readonly canPost: boolean;
   readonly busy: boolean;
   readonly onAct: (action: string) => void;
 }) {
@@ -897,7 +917,12 @@ function KinFileRow(props: {
       ? []
       : kinFileMenuActions(
           item,
-          { change: props.canChange, label: props.canLabel, busy: props.busy },
+          {
+            change: props.canChange,
+            label: props.canLabel,
+            post: props.canPost,
+            busy: props.busy,
+          },
           m,
         );
   const menu =

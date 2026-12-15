@@ -1,5 +1,10 @@
 import { describe, expect, it } from "@effect/vitest";
-import { ComposerContextId, EnvironmentId, type FileContextRecord } from "@t3tools/contracts";
+import {
+  ComposerContextId,
+  EnvironmentId,
+  PROVIDER_SEND_TURN_MAX_ATTACHMENTS,
+  type FileContextRecord,
+} from "@t3tools/contracts";
 import { formatComposerContextReference } from "@t3tools/shared/composerContextReferences";
 import { onTestFinished, vi } from "vite-plus/test";
 
@@ -57,6 +62,7 @@ import { KinChatId } from "@t3tools/contracts";
 import { AtomRegistry } from "effect/reactivity";
 import { kinDraftKey } from "../features/chats/state/kinDraftKey";
 import { sendKinDraft } from "../features/chats/state/kinSendDraft";
+import { kinStageInBox, kinStageLocalFile } from "../features/chats/state/kinStageInBox";
 import { appAtomRegistry } from "./atom-registry";
 import { queuedEditDraftKey } from "./queued-edit-draft-key";
 import { threadOutboxManager } from "./thread-outbox";
@@ -537,5 +543,89 @@ describe("a chat's Send of words alone, whose box emptied at the tap", () => {
       true,
     );
     expect(outcome).toBe("refused");
+  });
+});
+
+describe("Send to chat puts its copy in the box only when there is room", () => {
+  const full = "That chat's message already holds as many files as it can.";
+
+  it("stages the copy in a box with room", async () => {
+    setup();
+    await waitForComposerDraftsLoaded();
+    expect(kinStageInBox(key, quote, full)).toBeNull();
+    expect(getComposerDraftSnapshot(key).attachments).toEqual([quote]);
+  });
+
+  it("says the box is full and leaves it as it was", async () => {
+    setup();
+    await waitForComposerDraftsLoaded();
+    const held = Array.from({ length: PROVIDER_SEND_TURN_MAX_ATTACHMENTS }, (_, index) =>
+      pdf(`held-${index}`, `held-${index}.pdf`),
+    );
+    appendComposerDraftAttachments(key, held);
+    expect(kinStageInBox(key, quote, full)).toBe(full);
+    expect(getComposerDraftSnapshot(key).attachments).toEqual(held);
+  });
+});
+
+describe("a file shared into the phone and sent to a full chat", () => {
+  const full = "That chat's message already holds as many files as it can.";
+  const copied = pdf("shared", "lantern-quote.pdf");
+  const steps = {
+    copy: async () => copied,
+    fit: async () => null,
+    persist: async () => copied.fileUri,
+    remove: async () => undefined,
+    own: async () => {
+      throw new Error("a PDF is never made a photo");
+    },
+  } as never;
+
+  it("is refused, so the landing stays and keeps the shared file", async () => {
+    setup();
+    await waitForComposerDraftsLoaded();
+    const held = Array.from({ length: PROVIDER_SEND_TURN_MAX_ATTACHMENTS }, (_, index) =>
+      pdf(`held-${index}`, `held-${index}.pdf`),
+    );
+    appendComposerDraftAttachments(key, held);
+    const outcome = await kinStageLocalFile(
+      {
+        file: {
+          uri: "content://shared/1",
+          name: copied.name,
+          mimeType: copied.mimeType,
+          sizeBytes: null,
+        },
+        maxBytes: 50 * 1024 * 1024,
+        failed: "Couldn't read it",
+        draftKey: key,
+        full,
+      },
+      steps,
+    );
+    expect(outcome).toEqual({ _tag: "refused", message: full });
+    expect(getComposerDraftSnapshot(key).attachments).toEqual(held);
+  });
+
+  it("is staged in a chat with room", async () => {
+    setup();
+    await waitForComposerDraftsLoaded();
+    const outcome = await kinStageLocalFile(
+      {
+        file: {
+          uri: "content://shared/1",
+          name: copied.name,
+          mimeType: copied.mimeType,
+          sizeBytes: null,
+        },
+        maxBytes: 50 * 1024 * 1024,
+        failed: "Couldn't read it",
+        draftKey: key,
+        full,
+      },
+      steps,
+    );
+    expect(outcome).toEqual({ _tag: "staged" });
+    expect(getComposerDraftSnapshot(key).attachments).toEqual([copied]);
   });
 });

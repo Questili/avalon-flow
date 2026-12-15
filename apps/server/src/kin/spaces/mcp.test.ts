@@ -1,5 +1,6 @@
 // Loaded first: the chat and trigger modules import each other.
 import "../chat/KinChatService.ts";
+import { CodingAgentCall } from "../work/keyCall.ts";
 import { assert, it } from "@effect/vitest";
 import * as NodeServices from "@effect/platform-node/NodeServices";
 import {
@@ -498,6 +499,68 @@ it.effect("the Chief cannot hide or remove the last part instead of archiving a 
       assert.include(result.errors[0]!.message, "Archive space");
     }
     assert.strictEqual((yield* SpaceTools.read(scope, { space: made.space })).rev, made.rev);
+  }).pipe(Effect.provide(layer)),
+);
+
+it.effect("space_shape changes only the asker's bar and checks live Space access", () =>
+  Effect.gen(function* () {
+    yield* seed;
+    yield* chiefRequest;
+    const sql = yield* SqlClient.SqlClient;
+    const made = yield* createDesk();
+    if (!made.ok || !made.space) return assert.fail("Expected a private Space");
+    const team = "team-sampleboard00001";
+    yield* sql`INSERT INTO kin_space_shapes(org_id,space_id,person_id,rev,body_json,set_by,via,set_at)
+      VALUES (${orgId},${team},'',1,'{"version":1,"name":"Team board","pages":[{"id":"home","blocks":[{"type":"slot","id":"add-task","slot":"newTask"}]}]}','person:rhea','rpc',1)`;
+    yield* sql`INSERT INTO kin_orgs VALUES ('elsewhere','Another company',${at})`;
+    yield* sql`INSERT INTO kin_space_shapes(org_id,space_id,person_id,rev,body_json,set_by,via,set_at)
+      SELECT 'elsewhere','team-foreignboard0001','',1,body_json,set_by,via,set_at FROM kin_space_shapes WHERE space_id=${team}`;
+    const bar = (personId: KinPersonId) =>
+      KinSpaces.list([{ ...owner, personId }], orgId).pipe(Effect.map((value) => value.bar));
+    yield* KinSpaces.setBar([owner], { orgId, scope: "team", rev: 0, tabs: ["tasks", "clients"] });
+    const before = yield* bar(dev);
+    const denied = yield* SpaceTools.shape(
+      scope,
+      decodeShape({ space: team, team: true, rev: 1, ops: [{ op: "dock", show: true }] }),
+    ).pipe(Effect.flip);
+    assert.include(denied.message, "personal");
+    yield* ownChatOf(zoya);
+    const act = (space: string, bar: NonNullable<typeof SpaceTools.SpaceShapeInput.Type.bar>) =>
+      SpaceTools.shape(scope, decodeShape({ space, bar }));
+    const pin = act(team, "pin");
+    yield* sql`UPDATE kin_chats SET kind='team_group',direct_key=NULL WHERE chat_id='own-chat'`;
+    yield* Effect.flip(pin);
+    yield* sql`UPDATE kin_chats SET kind='direct',direct_key=${directKey(zoya, lead)} WHERE chat_id='own-chat'`;
+    yield* sql`UPDATE kin_events SET tag='deferral.due' WHERE event_id='ask-event'`;
+    yield* Effect.flip(pin);
+    yield* sql`UPDATE kin_events SET tag='chat.message' WHERE event_id='ask-event'`;
+    yield* sql`INSERT INTO kin_wakeup_outside_reads(org_id,wakeup_id,read_at,source) VALUES (${orgId},'wake',0,'mail')`;
+    yield* Effect.flip(pin);
+    yield* sql`DELETE FROM kin_wakeup_outside_reads WHERE wakeup_id='wake'`;
+    yield* Effect.flip(pin.pipe(Effect.provideService(CodingAgentCall, "dev-key")));
+    assert.isNull((yield* bar(zoya)).personal.tabs);
+    yield* act(team, "pin");
+    assert.deepStrictEqual((yield* bar(zoya)).personal.tabs, ["tasks", "clients", "space:" + team]);
+    yield* act(team, "pin");
+    yield* Effect.flip(act("prospects", "pin"));
+    const moved = yield* act(team, "first");
+    if (!moved.ok) return assert.fail("Move refused");
+    assert.include(moved.receipt, "Team board");
+    assert.include(moved.receipt, "Bottom bar");
+    assert.deepStrictEqual((yield* bar(zoya)).personal.tabs, ["space:" + team, "tasks", "clients"]);
+    yield* act("clients", "unpin");
+    assert.deepStrictEqual((yield* bar(zoya)).personal.tabs, ["space:" + team, "tasks"]);
+    for (const id of [made.space, "money", "unknown", "team-foreignboard0001"])
+      yield* Effect.flip(act(id, "pin"));
+    yield* Effect.flip(
+      SpaceTools.shape(scope, decodeShape({ space: "clients", bar: "pin", team: true })),
+    );
+    const caller = KinSpaces.personCaller([owner], orgId, "kin.spaces.shape");
+    if (isChatError(caller)) return yield* caller;
+    yield* KinSpaces.shape(caller, { orgId, space: team, team: true, rev: 1, archive: true });
+    yield* Effect.flip(act(team, "pin"));
+    assert.strictEqual((yield* bar(zoya)).personal.rev, 3);
+    assert.deepStrictEqual(yield* bar(dev), before);
   }).pipe(Effect.provide(layer)),
 );
 
@@ -2449,6 +2512,84 @@ it.effect(
         ),
         "not_allowed",
       );
+    }).pipe(Effect.provide(layer)),
+);
+
+it.effect(
+  "chat workflow controls use the maker and shared owner buttons, never draft activation",
+  () =>
+    Effect.gen(function* () {
+      yield* seed;
+      yield* chiefRequest;
+      const sql = yield* SqlClient.SqlClient;
+      const caller = KinSpaces.personCaller([owner], orgId, "kin.spaces.shape");
+      if (isChatError(caller)) return yield* caller;
+      const target = { orgId, space: "tasks" };
+      const change = (action: string, name: string, space = "tasks") =>
+        SpaceTools.shape(scope, { space, workflow: { action, target: name } }).pipe(
+          Effect.map(decodeResult),
+        );
+      for (const [name, start] of [
+        ["Morning reminders", { when: "button" }],
+        ["Evening reminders", { when: "button" }],
+        ["Paycheck", { when: "button" }],
+        ["On date", { when: "date", list: "work", field: "due", days: 0 }],
+        ["On record", { when: "recordButton", list: "work" }],
+      ] as const) {
+        yield* SpaceTools.shape(scope, {
+          space: "tasks",
+          workflow: {
+            draft: {
+              name,
+              start,
+              steps: [{ action: "createTask", with: { title: "Check receipts" } }],
+            },
+          },
+        });
+        const flow = (yield* KinSpaces.view([owner], target)).processes!.find(
+          (row) => row.name === name,
+        )!;
+        yield* Effect.flip(change("resume", flow.id));
+        yield* KinSpaces.shape(caller, {
+          ...target,
+          processAction: { id: flow.id, rev: 1, action: "activate", requestId: flow.id },
+        });
+      }
+      for (const name of ["On date", "On record"]) yield* Effect.flip(change("runNow", name));
+      yield* Effect.flip(change("pause", "check"));
+      const choices = yield* Effect.flip(change("pause", "remind"));
+      assert.include(choices.message, "Morning reminders");
+      assert.include(choices.message, "Evening reminders");
+      assert.isEmpty(yield* sql`SELECT 1 FROM kin_space_processes WHERE status!='active'`);
+      const name = "Morning reminders";
+      yield* sql`INSERT INTO kin_orgs VALUES ('elsewhere','Another company',${at})`;
+      yield* sql`INSERT INTO kin_space_processes(org_id,process_id,space_id,person_id,agent_id,rev,version,status,event,changed_at)
+      VALUES ('elsewhere','foreign','tasks',${rhea},${lead},2,1,'active','button',1)`;
+      yield* sql`INSERT INTO kin_process_versions SELECT 'elsewhere','foreign',1,body,1 FROM kin_process_versions LIMIT 1`;
+      for (const unknown of ["foreign", "missing"]) yield* Effect.flip(change("pause", unknown));
+      yield* ownChatOf(dev);
+      for (const action of ["pause", "resume", "runNow"]) yield* Effect.flip(change(action, name));
+      yield* sql`UPDATE kin_wakeups SET audience='owner_only', shared_since=NULL WHERE wakeup_id='wake'`;
+      yield* sql`UPDATE kin_people SET access='co_owner' WHERE person_id=${zoya}`;
+      yield* ownChatOf(zoya);
+      yield* Effect.flip(change("runNow", name));
+      const paused = yield* change("pause", name);
+      if (!paused.ok) return assert.fail("Expected pause");
+      assert.include(paused.receipt, name);
+      assert.include(paused.receipt.toLowerCase(), "resume");
+      yield* Effect.flip(change("resume", name));
+      yield* ownChatOf(rhea);
+      yield* change("resume", name);
+      yield* change("runNow", name);
+      yield* change("runNow", name);
+      assert.lengthOf(yield* sql`SELECT 1 FROM kin_process_runs`, 1);
+      yield* change("pause", name);
+      assert.lengthOf(yield* sql`SELECT 1 FROM kin_space_processes WHERE status='paused'`, 1);
+      const made = yield* createDesk();
+      if (!made.ok || !made.space) return assert.fail("Expected a private Space");
+      yield* sql`UPDATE kin_space_processes SET space_id=${made.space} WHERE org_id=${orgId}`;
+      yield* KinSpaces.shape(caller, { orgId, space: made.space, rev: made.rev, archive: true });
+      yield* Effect.flip(change("resume", name, made.space));
     }).pipe(Effect.provide(layer)),
 );
 

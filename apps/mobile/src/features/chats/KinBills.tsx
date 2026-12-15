@@ -65,7 +65,7 @@ import { useAssetUrl } from "../../state/assets";
 import { KinAddressSentence } from "./components/KinSenderAddress";
 import { kinWholeWords } from "./components/kinTextGrows";
 import { KinWorkFrame, KinWorkLoading } from "./components/KinWorkPieces";
-import { forgetKinSharedFile } from "./kinSharedFileInbox";
+import { forgetKinSharedFile, useKinSharedFileHold } from "./state/kinSharedFileCopy";
 import type { KinSharedFile } from "./state/kinSharedFile";
 import { kinBillFixParamsOf, kinExpenseParamsOfBill } from "./state/kinBillsPick";
 import { useKinHomeCurrency, useKinLists, kinListsOf } from "./state/useKinMoney";
@@ -109,6 +109,8 @@ const targetOf = (params: KinBillsAddParams): KinWorkTarget | null => {
  */
 export function KinBillsAddScreen({ route }: StaticScreenProps<KinBillsAddParams>) {
   const navigation = useNavigation();
+  // Left before the chat could take it (no reader, a lost host): the system's copy goes now.
+  const handOn = useKinSharedFileHold(route.params.file ?? null);
   const target = targetOf(route.params);
   if (target === null)
     return (
@@ -121,7 +123,7 @@ export function KinBillsAddScreen({ route }: StaticScreenProps<KinBillsAddParams
     file === undefined
       ? null
       : { uri: file, name: fileName ?? "file", mimeType: fileType ?? "application/octet-stream" };
-  return <OpenBillsChat {...target} shared={shared} />;
+  return <OpenBillsChat {...target} shared={shared} onTake={handOn} />;
 }
 
 /** A shared file as the chat's own picker hands one over; the system's copy goes once Kin holds its own. */
@@ -157,19 +159,22 @@ async function sharedAttachment(shared: KinSharedFile) {
   }
 }
 
-function OpenBillsChat(props: KinWorkTarget & { readonly shared: KinSharedFile | null }) {
+function OpenBillsChat(
+  props: KinWorkTarget & { readonly shared: KinSharedFile | null; readonly onTake: () => void },
+) {
   const navigation = useNavigation();
   const reader = useKinBillReader(props);
   const openBills = useKinOpenBillsChat();
   const [failed, setFailed] = useState<string | null>(null);
   const opened = useRef(false);
-  const { environmentId, orgId, shared } = props;
+  const { environmentId, orgId, shared, onTake } = props;
   const problem = reader === null ? KIN_BILLS.noReader : failed;
   // oxlint-disable-next-line t3code/no-unreasoned-state-sync -- reads the file another app shared into Kin from disk once the agents are known, then leaves for that agent's chat
   useEffect(() => {
     if (reader == null || opened.current) return;
     opened.current = true;
     void (async () => {
+      onTake();
       const taken = shared === null ? null : await sharedAttachment(shared);
       if (taken !== null && taken.attachment === null) return setFailed(taken.error);
       const refused = await openBills(environmentId, orgId, reader.agentId, {
@@ -178,7 +183,7 @@ function OpenBillsChat(props: KinWorkTarget & { readonly shared: KinSharedFile |
       });
       if (refused !== null) setFailed(refused);
     })();
-  }, [reader, shared, environmentId, orgId, openBills]);
+  }, [reader, shared, environmentId, orgId, openBills, onTake]);
   return (
     <KinWorkFrame title={KIN_BILLS.title} onClose={() => navigation.goBack()}>
       {problem === null ? (

@@ -441,11 +441,12 @@ export const GUARDS: ReadonlyArray<Guard> = [
   {
     file: "scripts/build-desktop-artifact.ts",
     reason:
-      "Kin's Windows payload is 109 files, over upstream's cap of 80: Kin keeps the bundled " +
-      "server (with its 41-entry compile cache) so a later version can make this computer the " +
-      "team's host. The cap still catches a payload that balloons.",
+      "Kin packages Windows on Windows, so the payload carries the server compile cache (one " +
+      "file per server module, about 115 in December 2026), which T3's Linux cross-build skips. The " +
+      "branded app itself is 69 files, under upstream's cap of 80; the cap still catches a " +
+      "payload that balloons.",
     pattern: "export const WINDOWS_PACKAGED_PAYLOAD_FILE_LIMIT = 80;",
-    replace: "export const WINDOWS_PACKAGED_PAYLOAD_FILE_LIMIT = 128;",
+    replace: "export const WINDOWS_PACKAGED_PAYLOAD_FILE_LIMIT = 256;",
   },
 ];
 
