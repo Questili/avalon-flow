@@ -240,9 +240,9 @@ export const ownMailboxLine = (addresses: ReadonlyArray<string>, ownLevel: boole
 };
 
 /** Their own mailboxes this turn can't read, so the agent says which, why and what they can do. */
-export const ownMailboxUnreadLine = (lapsed: ReadonlyArray<string>, elsewhere: number) =>
-  elsewhere > 0
-    ? `They have ${elsewhere === 1 ? "an own mailbox" : `${elsewhere} own mailboxes`} connected, not read in this turn: someone else asked or reads here. Asked about their mail, say so; you read ${elsewhere === 1 ? "it" : "them"} when they ask in their own chat with you and nobody else is in the turn.`
+export const ownMailboxUnreadLine = (lapsed: ReadonlyArray<string>, elsewhere: boolean) =>
+  elsewhere
+    ? "Their own mail is connected but not read in this turn: it is read only when they ask in their own chat with an agent and nobody else is in the turn. Asked about their mail, say so."
     : `Their own ${lapsed.length === 1 ? `mailbox ${lapsed[0]} is` : `mailboxes ${lapsed.join(", ")} are`} signed out or paused: nothing in ${lapsed.length === 1 ? "it" : "them"} can be read until they sign in again in Settings › Connections › Your mailboxes. Say so when asked about their mail.`;
 
 export const REPLY_SHAPE =

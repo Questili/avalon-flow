@@ -80,7 +80,7 @@ import {
 } from "../work/sensitiveReads.ts";
 import { KIN_OWNER_LEVEL, listNumberSeenBy, personSees, viewerOfPeople } from "../work/teamView.ts";
 import { isOwnService, personConnections } from "../connections/ConnectionRows.ts";
-import { mailboxPerson } from "../connections/turnMailbox.ts";
+import { readingPerson } from "../connections/turnMailbox.ts";
 import { companyRepo } from "../github/githubWatchStore.ts";
 import {
   inheritOutside,
@@ -1890,7 +1890,7 @@ export class KinLeadPrompt extends Context.Service<
               ownLevel: false,
               ownRows: [],
               ownLapsed: [],
-              ownElsewhere: 0,
+              ownElsewhere: false,
               sql,
               memory,
               chat,
@@ -2255,7 +2255,7 @@ export class KinLeadPrompt extends Context.Service<
           const ownLevel = directWith?.access === "owner" || directWith?.access === "co_owner";
           const ownMail =
             directWith == null || laneChat?.archivedAt !== null
-              ? { rows: [], lapsed: [], elsewhere: 0 }
+              ? { rows: [], lapsed: [], elsewhere: false }
               : yield* Effect.gen(function* () {
                   const all = (yield* personConnections(orgId, directWith.personId)).filter(
                     (row) => !isOwnService(row),
@@ -2263,8 +2263,8 @@ export class KinLeadPrompt extends Context.Service<
                   const alone =
                     all.length > 0 &&
                     (ownerOnly ? ownLevel : directWith.access === "member") &&
-                    (yield* mailboxPerson(input)) === directWith.personId;
-                  if (!alone) return { rows: [], lapsed: [], elsewhere: all.length };
+                    (yield* readingPerson(input)) === directWith.personId;
+                  if (!alone) return { rows: [], lapsed: [], elsewhere: all.length > 0 };
                   const live = (row: LeadConnectionRow) =>
                     row.state === "active" && row.pausedAt === null;
                   return {
@@ -2272,7 +2272,7 @@ export class KinLeadPrompt extends Context.Service<
                     lapsed: all
                       .filter((row) => !live(row))
                       .map((row) => row.accountLabel ?? row.label),
-                    elsewhere: 0,
+                    elsewhere: false,
                   };
                 }).pipe(
                   Effect.provideService(SqlClient.SqlClient, sql),
@@ -2444,7 +2444,7 @@ export class KinLeadPrompt extends Context.Service<
             ownLevel,
             ownRows,
             ownLapsed: ownMail?.lapsed ?? [],
-            ownElsewhere: ownMail?.elsewhere ?? 0,
+            ownElsewhere: ownMail?.elsewhere ?? false,
             sql,
             memory,
             chat,

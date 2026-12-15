@@ -22,7 +22,13 @@ import { reviewToolAllowed } from "./outsideReview.ts";
 import { boundIssue } from "../github/boundIssue.ts";
 import { boundReview } from "../github/boundReview.ts";
 import { PERSONAL_RUN_REFUSAL, personalRunMayUse } from "../scheduled/personalTools.ts";
-import { closedToTeammates, mailboxPerson, turnMailboxes } from "../connections/turnMailbox.ts";
+import {
+  closedToTeammates,
+  mailboxPerson,
+  ownMailboxesOutOfTurn,
+  ownMailboxOutOfTurn,
+  turnMailboxes,
+} from "../connections/turnMailbox.ts";
 import { secretAddressee, teammateAlone } from "./secretAddressee.ts";
 
 type Turn = {
@@ -430,6 +436,15 @@ export const toolRefusal = Effect.fn("KinSharedTools.refusal")(
     if (name === "kin_connection_tools" && field(args, "connection") === undefined) {
       const closed = yield* closedToTeammates(turn);
       if (closed !== undefined) return closed;
+    }
+    // Refused here before the connection tools run: say why for a person's own mailbox too.
+    if (name === "kin_connection_tools" || name === "kin_connection_call") {
+      const named = field(args, "connection");
+      const own =
+        typeof named === "string" ? yield* ownMailboxOutOfTurn(turn, named, []) : undefined;
+      if (own !== undefined) return own;
+      const note = yield* ownMailboxesOutOfTurn(turn, []);
+      if (note !== undefined) return `${refusal} ${note}`;
     }
     if (Object.hasOwn(ownerLevelTools, name) && (yield* ownDirectTurn(turn, args)))
       return REFUSAL_WORDS.ownerOnly;

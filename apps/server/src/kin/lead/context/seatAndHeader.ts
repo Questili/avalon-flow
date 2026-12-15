@@ -122,7 +122,7 @@ export const seatAndHeaderProviders: ReadonlyArray<LeadContextProvider> = [
               ...(addresses.length === 0
                 ? []
                 : [sharedPart("header", ownMailboxLine(addresses, ctx.ownLevel))]),
-              ...(ctx.ownElsewhere === 0 && ctx.ownLapsed.length === 0
+              ...(!ctx.ownElsewhere && ctx.ownLapsed.length === 0
                 ? []
                 : [
                     sharedPart(

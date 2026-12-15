@@ -189,6 +189,7 @@ import { urlRefusal } from "./EgressGuard.ts";
 import { DAY_MS, MINUTE_MS, WEEK_MS } from "../durations.ts";
 import {
   closedToTeammates,
+  NOT_FOUND_HERE,
   ownDirectChat,
   ownMailboxesOutOfTurn,
   ownMailboxOutOfTurn,
@@ -5004,7 +5005,9 @@ const make = Effect.gen(function* () {
         "not_found",
         found._tag === "ambiguous"
           ? "Several connections answer to that name. Use the connection id from kin_connection_tools."
-          : "No connection answers to that name. kin_connection_tools with no arguments lists them.",
+          : ownerOnly
+            ? "No connection answers to that name. kin_connection_tools with no arguments lists them."
+            : NOT_FOUND_HERE,
       );
     let row = found.row;
     if (row.pausedAt !== null) return { note: paused(row.label) };
@@ -5770,7 +5773,9 @@ const make = Effect.gen(function* () {
                     `${row.connectionId} (${row.accountLabel ?? row.label}${row.note === null ? "" : `, owner's note: ${row.note}`})`,
                 )
                 .join("; ")}. Name one by its id or address.`
-            : "No connection answers to that name. kin_connection_tools lists them.",
+            : ownerOnly
+              ? "No connection answers to that name. kin_connection_tools lists them."
+              : NOT_FOUND_HERE,
         ),
       );
     }),
