@@ -1,4 +1,4 @@
-import { useMessages } from "gt-react";
+import { msg, useMessages } from "gt-react";
 import { KIN_MORE_FAILED, KIN_RETRY, kinFailure } from "@t3tools/client-runtime/kin/kinAnswers";
 import { kinEntryFacts } from "@t3tools/client-runtime/kin/kinAttention";
 import { useAtomValue } from "@effect/atom-react";
@@ -151,11 +151,11 @@ export function KinWorkListPage(
     const retry = state._tag !== "ready" && failure.retry;
     return (
       <KinWorkNotice
-        title={state._tag === "ready" ? KIN_LISTS.listGone : KIN_LISTS.loadFailed}
-        detail={state._tag === "ready" ? KIN_LISTS.goneDetail : failure.text.trim()}
+        title={state._tag === "ready" ? m(KIN_LISTS.listGone) : KIN_LISTS.loadFailed}
+        detail={state._tag === "ready" ? m(KIN_LISTS.goneDetail) : failure.text.trim()}
         action={
           <Button size="sm" variant="outline" onClick={retry ? lists.refresh : props.onGone}>
-            {retry ? m(KIN_RETRY) : "Open Lists"}
+            {retry ? m(KIN_RETRY) : m(msg("Open Lists"))}
           </Button>
         }
       />
@@ -210,7 +210,7 @@ function KinListEntries(
   const rows = state.records.map((record) =>
     kinListRow(record, def, context, { party: filter.party?.key ?? null }),
   );
-  const columns = kinListColumns(def, state.records);
+  const columns = kinListColumns(def, state.records, m);
   const narrowings = kinListNarrowings(filter, def);
   const groupings = kinListGroupings(def);
   const grouped = kinListGroupedChip(filter.groupBy);

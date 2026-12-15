@@ -32,6 +32,11 @@ import {
   kinBillToName,
   kinIsBillToField,
 } from "./kinBillTo.ts";
+import {
+  kinListDueColumnText,
+  kinListFieldColumnText,
+  kinListTitleColumnText,
+} from "./kinListColumnCopy.ts";
 import { kinRecordOwes } from "./kinOwes.ts";
 import { kinIsBankRegister, kinListSections, kinSectionSwitchOn } from "./kinShell.ts";
 import {
@@ -46,7 +51,8 @@ import {
   kinWhenFormat,
 } from "@t3tools/contracts";
 import { AsyncResult } from "effect/reactivity";
-import { msg } from "gt-i18n";
+import { mFallback, msg } from "gt-i18n";
+import type { M } from "gt-i18n";
 
 import { squashAtomCommandFailure, type AtomCommandResult } from "../state/runtime.ts";
 import { KIN_OFFLINE_NOT_SENT, kinFailure } from "./kinAnswers.ts";
@@ -178,8 +184,8 @@ export const KIN_LISTS_PAGE = {
 } as const;
 
 export const KIN_LISTS = {
-  listGone: "This list isn't here",
-  goneDetail: "It may have been renamed. Open Lists to see the lists there are.",
+  listGone: msg("You can't open this list"),
+  goneDetail: msg("It's no longer shared with you, or it's in another company."),
   title: "Lists",
   search: "Search this list",
   /** A list opened from a Money figure: only what the figure counted. */
@@ -223,9 +229,9 @@ export const KIN_LISTS = {
   rows: "Rows",
   table: "Table",
   entry: {
-    amount: "Amount",
-    category: "Category",
-    client: "Client",
+    amount: msg("Amount"),
+    category: msg("Category"),
+    client: msg("Client"),
     project: "Project",
     owner: "With",
     repeats: "Repeats",
@@ -249,11 +255,11 @@ export const KIN_LISTS = {
     takenBack: "Taken back",
     takeBackTitle: "Take this payment back?",
     takeBackDetail: "It stays in the history and stops counting. The entry is owed again.",
-    left: "Still owed",
+    left: msg("Still owed"),
     leftOnInvoice: "left on this invoice",
     received: "Received",
     paidInFull: "Paid in full",
-    status: "Status",
+    status: msg("Status"),
     stopRepeat: "Stop repeating",
     askChange: "Ask an agent to change this",
     title: "Title",
@@ -1291,29 +1297,34 @@ const kinFieldLabel = (list: string | undefined, field: Pick<KinListField, "key"
 export function kinListColumns(
   def: KinListDefinition,
   records: ReadonlyArray<KinRecord>,
+  resolve: M = mFallback,
 ): ReadonlyArray<KinListColumn> {
   const text = (id: string, label: string): KinListColumn => ({ id, label, numeric: false });
   return [
-    text("title", kinListTitleLabel(def)),
-    text("state", KIN_LISTS.entry.status),
-    ...(def.categories.length > 0 ? [text("category", KIN_LISTS.entry.category)] : []),
+    text("title", kinListTitleColumnText(kinListTitleLabel(def), def.list, resolve)),
+    text("state", resolve(KIN_LISTS.entry.status)),
+    ...(def.categories.length > 0 ? [text("category", resolve(KIN_LISTS.entry.category))] : []),
     ...(def.dateLabel === undefined
       ? []
       : [text("date", kinDayLabel(def, records.some(kinNotIssued)) ?? def.dateLabel)]),
-    ...(def.dueLabel === undefined ? [] : [text("due", def.dueLabel)]),
+    ...(def.dueLabel === undefined
+      ? []
+      : [text("due", kinListDueColumnText(def, def.dueLabel, resolve))]),
     ...(records.some((record) => record.party !== undefined)
-      ? [text("party", KIN_LISTS.entry.client)]
+      ? [text("party", resolve(KIN_LISTS.entry.client))]
       : []),
     ...def.fields
       .filter((field) => field.retired !== true && !kinInternalField(def.list, field.key))
       .map((field) => ({
         id: `field:${field.key}`,
-        label: kinFieldLabel(def.list, field),
+        label: kinListFieldColumnText(kinFieldLabel(def.list, field), def.list, field.key, resolve),
         numeric: field.type === "money" || field.type === "number",
       })),
-    ...(def.amount ? [{ id: "amount", label: KIN_LISTS.entry.amount, numeric: true }] : []),
+    ...(def.amount
+      ? [{ id: "amount", label: resolve(KIN_LISTS.entry.amount), numeric: true }]
+      : []),
     ...(records.some((record) => kinOwedBalance(record) !== null)
-      ? [{ id: "owed", label: KIN_LISTS.entry.left, numeric: true }]
+      ? [{ id: "owed", label: resolve(KIN_LISTS.entry.left), numeric: true }]
       : []),
   ];
 }
