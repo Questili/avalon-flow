@@ -37,6 +37,8 @@ import * as KinPersistence from "../persistence/KinPersistence.ts";
 import { wordOf } from "./holds.ts";
 import * as KinShell from "../shell/KinShell.ts";
 import * as Reach from "../lead/Reach.ts";
+import * as KinOpen from "../open/KinOpen.ts";
+import * as KinRecords from "../work/KinRecords.ts";
 import * as KinPulse from "./KinPulse.ts";
 import { headStarts } from "./headStart.ts";
 import {
@@ -4697,5 +4699,155 @@ describe("list sections", () => {
           [{ agentId: chief, to: `agent:${chief}`, key: keyOf("STK-1") }],
         );
       }).pipe(Effect.provide(chatLayer)),
+  );
+
+  it.effect(
+    "hides team-list entry facts carrying a sensitive field value from members, Home and notices while keeping plain dates visible",
+    () =>
+      Effect.gen(function* () {
+        yield* seed;
+        yield* letMate;
+        const sql = yield* SqlClient.SqlClient;
+        const coOwner = KinPersonId.make("zoya-co");
+        const moneyMate = KinPersonId.make("dev-money");
+        yield* sql`INSERT INTO kin_people (person_id, org_id, handle, display_name, access, sees_money, created_at)
+          VALUES
+            (${coOwner}, ${orgId}, 'zoya', 'Zoya Co-owner', 'co_owner', 0, ${stamp}),
+            (${moneyMate}, ${orgId}, 'dev', 'Dev Money', 'member', 1, ${stamp})`;
+        yield* defineList("margins", "MRG", {
+          team: true,
+          teamSince: 0,
+          amount: true,
+          fields: [{ key: "margin", label: "Margin", type: "number", sensitive: true }],
+          check: { field: "margin", below: 20 },
+        });
+        yield* defineList("floors", "FLR", {
+          team: true,
+          teamSince: 0,
+          fields: [
+            { key: "onHand", label: "On hand", type: "number", sensitive: false },
+            { key: "secretFloor", label: "Secret floor", type: "number", sensitive: true },
+          ],
+          check: { field: "onHand", below: "secretFloor" },
+        });
+        yield* defineList("reviews", "REV", {
+          team: true,
+          teamSince: 0,
+          fields: [{ key: "secretDate", label: "Secret review", type: "date", sensitive: true }],
+          remindOn: "secretDate",
+        });
+        yield* defineList("bookings", "BK", {
+          team: true,
+          teamSince: 0,
+          fields: [{ key: "bookedFor", label: "Booked for", type: "date", sensitive: false }],
+          remindOn: "bookedFor",
+        });
+        yield* showLists(1, [
+          { id: "list:margins", on: true },
+          { id: "list:floors", on: true },
+          { id: "list:reviews", on: true },
+          { id: "list:bookings", on: true },
+        ]);
+        yield* insert({
+          id: "MRG-1",
+          list: "margins",
+          ownerKind: "person",
+          ownerId: mate,
+          fields: JSON.stringify({ margin: "12" }),
+        });
+        yield* insert({
+          id: "FLR-1",
+          list: "floors",
+          ownerKind: "person",
+          ownerId: mate,
+          fields: JSON.stringify({ onHand: "4", secretFloor: "10" }),
+        });
+        yield* insert({
+          id: "REV-1",
+          list: "reviews",
+          ownerKind: "person",
+          ownerId: mate,
+          fields: JSON.stringify({ secretDate: "2026-11-02" }),
+        });
+        yield* insert({
+          id: "BK-1",
+          list: "bookings",
+          ownerKind: "person",
+          ownerId: mate,
+          fields: JSON.stringify({ bookedFor: "2026-11-02" }),
+        });
+        const at = B + 3 * DAY + 12 * HOUR;
+        yield* TestClock.setTime(at);
+        const marginKey = "entry_check:MRG-1:margin:below=20";
+        const floorKey = "entry_check:FLR-1:onHand:below=secretFloor";
+        const reviewKey = `entry_late:REV-1:due=${B + 2 * DAY - 1}`;
+        const bookingKey = `entry_late:BK-1:due=${B + 2 * DAY - 1}`;
+
+        // Owner and co-owner see every fact, with hidden-field facts marked sensitive.
+        const ownerRead = (yield* read(at, { _tag: "owner" })).facts.filter((fact) =>
+          fact.sense.startsWith("entry_"),
+        );
+        assert.sameDeepMembers(
+          ownerRead.map((fact) => [fact.key, fact.sensitive]),
+          [
+            [bookingKey, false],
+            [reviewKey, true],
+            [floorKey, true],
+            [marginKey, true],
+          ],
+        );
+        const openEntryKeys = (personId: KinPersonId, ownerLevel: boolean) =>
+          KinOpen.compute({
+            orgId,
+            viewer: { personId, ownerLevel },
+            at,
+            acceptSenses: ["entry_late", "entry_check"],
+          }).pipe(
+            Effect.map((page) =>
+              page.rows
+                .filter(
+                  (row) => row.item._tag === "fact" && row.item.fact.sense.startsWith("entry_"),
+                )
+                .map((row) => (row.item._tag === "fact" ? row.item.fact.key : "")),
+            ),
+          );
+        for (const ownerPerson of [owner, coOwner]) {
+          assert.sameMembers(yield* openEntryKeys(ownerPerson, true), [
+            bookingKey,
+            reviewKey,
+            floorKey,
+            marginKey,
+          ]);
+        }
+
+        // Plain member and Money teammate see only the plain-date booking fact in Pulse and Home.
+        for (const nonOwner of [mate, moneyMate]) {
+          assert.deepStrictEqual(
+            (yield* entryFacts(at, { _tag: "people", people: [nonOwner] })).map((fact) => fact.key),
+            [bookingKey],
+          );
+          assert.deepStrictEqual(yield* openEntryKeys(nonOwner, false), [bookingKey]);
+        }
+
+        // Holder notices / pushes tell the member only the plain booking, never hidden values or "private task".
+        const ticked = yield* KinPulse.tick(orgId, at);
+        assert.deepStrictEqual(
+          ticked.told.filter((one) => one.to === mate && one.key.startsWith("entry_")),
+          [{ agentId: chief, to: mate, key: bookingKey }],
+        );
+        const notices = (yield* mateNotices).join("\n");
+        assert.include(notices, "BK-1");
+        for (const secret of [
+          "MRG-1",
+          "FLR-1",
+          "REV-1",
+          "Margin",
+          "Secret",
+          "12",
+          "10",
+          "private task",
+        ])
+          assert.notInclude(notices, secret);
+      }).pipe(Effect.provide(KinRecords.layer.pipe(Layer.provideMerge(chatLayer)))),
   );
 });

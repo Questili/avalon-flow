@@ -81,10 +81,35 @@ export const sourcesShown = Effect.fn("KinSensitiveReads.sourcesShown")(function
   if (found.length > 0) yield* sensitiveShown(input);
 });
 
-/** Whether a tool result carries an entry marked sensitive anywhere in it. */
+const hasOwnValue = (object: object, key: string): boolean => {
+  if (!Object.hasOwn(object, key)) return false;
+  const value = Reflect.get(object, key);
+  return value !== undefined && value !== null && !(Array.isArray(value) && value.length === 0);
+};
+
+const hasSensitiveField = (object: object): boolean => {
+  const names = Reflect.get(object, "sensitiveFields");
+  if (!Array.isArray(names) || names.length === 0) return false;
+  const nested = Reflect.get(object, "fields");
+  const fields =
+    typeof nested === "object" && nested !== null && !Array.isArray(nested) ? nested : undefined;
+  const payments = Reflect.get(object, "payments");
+  return names.some(
+    (name): boolean =>
+      typeof name === "string" &&
+      (hasOwnValue(object, name) ||
+        (fields !== undefined && hasOwnValue(fields, name)) ||
+        (name === "amount" &&
+          (hasOwnValue(object, "balance") || (Array.isArray(payments) && payments.length > 0)))),
+  );
+};
+
+/** Whether a tool result carries a sensitive entry or a populated sensitive field anywhere in it. */
 export const showsSensitive = (value: unknown): boolean =>
   Array.isArray(value)
     ? value.some(showsSensitive)
     : typeof value === "object" && value !== null
-      ? Reflect.get(value, "sensitive") === true || Object.values(value).some(showsSensitive)
+      ? Reflect.get(value, "sensitive") === true ||
+        hasSensitiveField(value) ||
+        Object.values(value).some(showsSensitive)
       : false;

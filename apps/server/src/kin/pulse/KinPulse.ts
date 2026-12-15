@@ -670,8 +670,8 @@ const tellHolders = Effect.fn("KinPulse.tellHolders")(function* (
       ),
     );
     // Counted unnamed only where their Tasks opens it; one kept from them (a promise on a deal
-    // kept private) isn't theirs to hear of at all, and waits until they may see it.
-    const hidden = tell.filter((fact) => !sees.has(fact.key));
+    // kept private, or a custom-list fact carrying a hidden field) isn't theirs to hear of at all.
+    const hidden = tell.filter((fact) => !sees.has(fact.key) && !ENTRY_SENSES.has(fact.sense));
     const opens = new Set(
       hidden.length === 0
         ? []
@@ -681,7 +681,9 @@ const tellHolders = Effect.fn("KinPulse.tellHolders")(function* (
               AND ${viewSees(sql, [personId])} ORDER BY r.record_id`).map((row) => row.recordId),
     );
     const heard = tell.filter(
-      (fact) => sees.has(fact.key) || opens.has(fact.subject.recordId ?? ""),
+      (fact) =>
+        sees.has(fact.key) ||
+        (!ENTRY_SENSES.has(fact.sense) && opens.has(fact.subject.recordId ?? "")),
     );
     const noticeId = yield* tellHolder({
       ctx,

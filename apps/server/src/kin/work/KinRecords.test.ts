@@ -8149,6 +8149,125 @@ it.effect(
     }).pipe(Effect.provide(bookingLayer)),
 );
 
+it.effect(
+  "reading hidden values on a team list marks an owner turn sensitive, while team-visible fields and stripped member reads do not",
+  () =>
+    Effect.gen(function* () {
+      yield* bookingList();
+      yield* storedTeamList();
+      const sql = yield* SqlClient.SqlClient;
+      const marked = () =>
+        sql<{ wakeupId: string }>`SELECT wakeup_id AS "wakeupId" FROM kin_wakeup_sensitive_reads
+          WHERE org_id = ${orgId}`.pipe(Effect.map((rows) => rows.map((row) => row.wakeupId)));
+      const clearMarked = sql`DELETE FROM kin_wakeup_sensitive_reads WHERE org_id = ${orgId}`;
+      const scope = scopeOf(lead);
+
+      // Non-amount team list with a sensitive field, and a sensitive-by-default list.
+      yield* defineList(
+        orgId,
+        yield* proposalFor(orgId, {
+          name: "Checklists",
+          team: true,
+          fields: [
+            { label: "Note", type: "text" },
+            { label: "Secret", type: "text", sensitive: true },
+          ],
+        }),
+        bookingTime,
+      );
+      yield* defineList(
+        orgId,
+        yield* proposalFor(orgId, { name: "Vault", sensitive: true }),
+        bookingTime,
+      );
+
+      const withAmount = yield* book("Amount booking", {
+        amount: { minor: 70000, currency: "INR" },
+        fields: { note: "Front desk" },
+      });
+      const withPrivateField = yield* book("Private note booking", {
+        fields: { note: "Front desk", privateNote: "VIP code" },
+      });
+      const plainBooking = yield* book("Plain booking", {
+        fields: { note: "Front desk" },
+      });
+      const records = yield* KinRecords.KinRecords;
+      const secretChecklist = yield* records.create(
+        orgId,
+        { actor: { _tag: "person", personId: ownerId }, via: "owner" },
+        {
+          list: "checklists",
+          originKey: "chk-secret",
+          title: "Secret checklist",
+          owner: { _tag: "person", personId: ownerId },
+          fields: { note: "Public", secret: "Hidden" },
+        },
+      );
+      const plainChecklist = yield* records.create(
+        orgId,
+        { actor: { _tag: "person", personId: ownerId }, via: "owner" },
+        {
+          list: "checklists",
+          originKey: "chk-plain",
+          title: "Plain checklist",
+          owner: { _tag: "person", personId: ownerId },
+          fields: { note: "Public" },
+        },
+      );
+      const vaultEntry = yield* records.create(
+        orgId,
+        { actor: { _tag: "person", personId: ownerId }, via: "owner" },
+        {
+          list: "vault",
+          originKey: "vault-1",
+          title: "Vault item",
+          owner: { _tag: "person", personId: ownerId },
+        },
+      );
+
+      // Owner turn reading hidden values (amount, sensitive field via get & query, sensitive list) marks the turn.
+      yield* turn("owner", "owner_only");
+      for (const read of [
+        LeadWork.get(scope, { key: withAmount.key }),
+        LeadWork.get(scope, { key: withPrivateField.key }),
+        LeadWork.query(scope, { list: "checklists", keys: [secretChecklist.row.key] }),
+        LeadWork.get(scope, { key: vaultEntry.row.key }),
+      ]) {
+        yield* clearMarked;
+        yield* read;
+        assert.deepStrictEqual(yield* marked(), ["wake"]);
+      }
+
+      // Owner turn reading only team-visible fields of the same team lists does NOT mark the turn.
+      for (const read of [
+        LeadWork.get(scope, { key: plainBooking.key }),
+        LeadWork.query(scope, { list: "bookings", keys: [plainBooking.key] }),
+        LeadWork.get(scope, { key: plainChecklist.row.key }),
+        LeadWork.query(scope, { list: "checklists", keys: [plainChecklist.row.key] }),
+      ]) {
+        yield* clearMarked;
+        yield* read;
+        assert.deepStrictEqual(yield* marked(), []);
+      }
+
+      // Member turn (no Money) reading the entries with amount & sensitive field stripped does NOT mark the turn.
+      yield* clearMarked;
+      yield* sql`DELETE FROM kin_events WHERE org_id = ${orgId}`;
+      yield* sql`DELETE FROM kin_wakeups WHERE org_id = ${orgId}`;
+      yield* sql`DELETE FROM kin_messages WHERE org_id = ${orgId}`;
+      yield* turn("mate", "shared");
+      for (const read of [
+        LeadWork.get(scope, { key: withAmount.key }),
+        LeadWork.get(scope, { key: withPrivateField.key }),
+        LeadWork.query(scope, { list: "bookings", keys: [withAmount.key, withPrivateField.key] }),
+      ]) {
+        yield* clearMarked;
+        yield* read;
+        assert.deepStrictEqual(yield* marked(), []);
+      }
+    }).pipe(Effect.provide(bookingLayer)),
+);
+
 it.effect("on a team list whoever holds an entry may still archive it or give it away", () =>
   Effect.gen(function* () {
     yield* bookingList();
