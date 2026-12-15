@@ -2735,7 +2735,11 @@ describe("WakeupRunner", () => {
           yield* sql`INSERT INTO kin_agent_defaults (org_id, models_json)
           VALUES (${orgId}, ${JSON.stringify(selection)})`;
           if (reason === "still listed after a refusal")
-            yield* (yield* RefusedModels.KinRefusedModels).refused({ orgId, selection: removed });
+            yield* (yield* RefusedModels.KinRefusedModels).refused({
+              orgId,
+              selection: removed,
+              kind: "provider",
+            });
           for (const id of ["first-model", "second-model"]) {
             const ask = yield* ownerSays(id);
             yield* sql`UPDATE kin_chats SET last_seq = (SELECT seq FROM kin_messages
@@ -2773,6 +2777,7 @@ describe("WakeupRunner", () => {
           [];
         const refusals = Layer.succeed(RefusedModels.KinRefusedModels, {
           refused: (input) => Effect.sync(() => refused.push(input)).pipe(Effect.as(true)),
+          relisted: () => Effect.succeed(false),
         });
         yield* Effect.gen(function* () {
           yield* seed;
