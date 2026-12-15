@@ -279,7 +279,7 @@ export function KinWorkNewDialog(
                             : kinWorkDueLabel(draft.due, kinNow())}
                         </span>
                       </PopoverTrigger>
-                      <PopoverPopup align="start">
+                      <PopoverPopup align="start" touchBackdrop>
                         <Calendar
                           mode="single"
                           {...(weekStartsOn === undefined ? {} : { weekStartsOn })}
