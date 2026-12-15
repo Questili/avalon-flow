@@ -555,6 +555,7 @@ it.live(
         assert.sameMembers(yield* visible(scope), [
           "kin_leads",
           "kin_computer",
+          "kin_why_read",
           "agent_update",
           "people_read",
           "people_update",
