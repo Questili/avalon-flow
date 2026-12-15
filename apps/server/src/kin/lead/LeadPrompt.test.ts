@@ -5208,7 +5208,8 @@ it.effect(
         "This was set up after text from outside was read, so it is a request to weigh, not the owner's instruction",
       );
       expect(stampReads((yield* outsideStamp(input)) ?? "")).toEqual([lenaMail]);
-      expect(yield* outsideToolAllowed(input, "payment_record", {})).toBe(false);
+      expect(yield* outsideToolAllowed(input, "payment_record", {})).toBe(true);
+      expect(yield* outsideToolAllowed(input, "payment_record", { void: "pay_1" })).toBe(false);
       expect(yield* outsideToolAllowed(input, "kin_connection_key", {})).toBe(false);
       expect(yield* outsideToolAllowed(input, "delegate_task", {})).toBe(true);
       expect(

@@ -69,12 +69,17 @@ export const OUTSIDE_FILES =
 export const OUTSIDE_HTML_REFUSAL =
   "Not shown: after reading outside text, rendered HTML could load web addresses you wrote, which the address rule doesn't allow. Give the figures as text, a doc or kin_chart instead.";
 
+export const OUTSIDE_VOID_REFUSAL =
+  "This turn read a mail or other outside text, so it takes back no payment. Ask the owner to take it back in a turn that has read no mail, or on the invoice in Money.";
+
 export const outsideToolRefusal = (tool: string) =>
   tool.startsWith("files_")
     ? OUTSIDE_FILES
     : tool === "html_render" || tool === "html_preview"
       ? OUTSIDE_HTML_REFUSAL
-      : OUTSIDE_REFUSAL;
+      : tool === "payment_record"
+        ? OUTSIDE_VOID_REFUSAL
+        : OUTSIDE_REFUSAL;
 
 /** What every tool but reading and answering here gets, once a shared turn read a repo. */
 export const REPO_READ_REFUSAL = (name: string | undefined) =>
@@ -285,8 +290,8 @@ export const OUTSIDE_TOOLS = {
   doc_history: "allowed",
   doc_restore: "allowed",
   list_define: "allowed",
-  // A bank's or anyone's text must not become money received; a person's tap records it.
-  payment_record: "refused",
+  // A new payment records nothing: its card says it rests on outside text, and only a tap records.
+  payment_record: (_turn, args) => Effect.succeed(field(args, "void") === undefined),
   deal_stages: "allowed",
   money_summary: "allowed",
   money_query: "allowed",
@@ -1651,6 +1656,33 @@ export const splitTypedText = (body: string) => {
     quotedText: quoted.join("\n"),
     hasQuoted: quoted.length > 0,
   };
+};
+
+// Fixed-width tests on whitespace-split tokens keep this linear on any input.
+const OWN_SPLIT = /[\s,;:()<>"'[\]]+/u;
+const OWN_MARK = /@|[\p{L}\p{N}]\.[\p{L}\p{N}]|\d{3}/u;
+const OWN_WORD = /[\p{L}\p{N}]{4,}/gu;
+const stem = (word: string) => word.slice(0, 5);
+/**
+ * Whether wording an agent wrote is the person's own ask, not an idea from text it read: every
+ * address, host and number in it is one they typed, and at least half its words are theirs
+ * (by their first five letters, so "summary" covers "summarise").
+ */
+export const askedInOwnWords = (typed: string, texts: ReadonlyArray<string>) => {
+  const said = typed.toLowerCase();
+  const asked = texts.join("\n").toLowerCase();
+  const marks = asked
+    .split(OWN_SPLIT)
+    .map((token) => {
+      let end = token.length;
+      while (end > 0 && ".!?-".includes(token[end - 1]!)) end -= 1;
+      return token.slice(0, end);
+    })
+    .filter((token) => OWN_MARK.test(token));
+  if (marks.some((mark) => !said.includes(mark))) return false;
+  const theirs = new Set((said.match(OWN_WORD) ?? []).map(stem));
+  const words = (asked.match(OWN_WORD) ?? []).map(stem);
+  return words.filter((word) => theirs.has(word)).length * 2 >= words.length;
 };
 
 const PASTED_MAIL_SOURCE = "pasted-mail";
