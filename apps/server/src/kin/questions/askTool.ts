@@ -25,6 +25,7 @@ import { outsideStamp } from "../lead/OutsideContent.ts";
 import { refuseOutsideWords } from "./answerFromWords.ts";
 import * as Reach from "../lead/Reach.ts";
 import { toolAdmitted } from "../lead/SharedTools.ts";
+import { holds } from "../people/KinHandovers.ts";
 import { ownerLevel } from "../people/KinAccess.ts";
 import { personMiss, personNamed } from "../people/personNamed.ts";
 import { laneFor } from "../reply/replyLane.ts";
@@ -40,7 +41,7 @@ import { unreadableBy } from "../work/teamView.ts";
 import { DRAFT_OPTIONS } from "./approval.ts";
 import { askDraft } from "./askPerson.ts";
 import { reopenAsked, turnTaskKeys } from "./cardTask.ts";
-import { KinAsks } from "./KinAsks.ts";
+import { KinAsks, type Recipient } from "./KinAsks.ts";
 import { closeQuestion, personClock, personOfChat, readQuestion } from "./openQuestions.ts";
 import { namedDue } from "./rules.ts";
 
@@ -48,7 +49,6 @@ type Lead = Omit<Effect.Success<ReturnType<typeof resolveLead>>, "wakeupId"> & {
   readonly wakeupId: KinWakeupId;
 };
 type Tool = "kin_ask" | "money_propose";
-type Target = KinPersonId | { readonly level: "owner" };
 
 export const refuseAsk = (message: string) =>
   new KinChatError({ reason: "invalid_state", message });
@@ -91,7 +91,7 @@ export const inAskTurn = Effect.fn("KinAskTool.inTurn")(function* <A, E, R>(
 export const askRequest = (
   lead: Lead,
   askerChatId: KinChatId,
-  to: Target,
+  to: Recipient,
   tool: Tool,
   toolInput: unknown,
 ) => ({
@@ -127,11 +127,15 @@ export const askRecipient = Effect.fn("KinAskTool.recipient")(function* (
   const privatePerson = yield* privateTo(lead);
   const confined = source !== undefined || privatePerson !== null;
 
-  let target: Target;
+  let target: Recipient;
   if (to === undefined) {
     if (company) {
       target =
-        asker !== null && (yield* ownerLevel(lead.orgId, asker)) ? asker : { level: "owner" };
+        asker === null
+          ? { level: "owner" }
+          : (yield* holds(lead.orgId, asker, "books"))
+            ? asker
+            : { holders: "books" };
     } else if (asker !== null || direct !== undefined) {
       target = (asker ?? direct)!;
     } else {
@@ -158,7 +162,7 @@ export const askRecipient = Effect.fn("KinAskTool.recipient")(function* (
     );
   }
   if (typeof target === "string") {
-    if (company && !(yield* ownerLevel(lead.orgId, target)))
+    if (company && !(yield* holds(lead.orgId, target, "books")))
       return yield* denied("Name an owner or co-owner, or leave to out for the owners.");
     if (
       !(yield* Reach.reaches(lead.orgId, Reach.person(target), Reach.agent(lead.agentId))) ||

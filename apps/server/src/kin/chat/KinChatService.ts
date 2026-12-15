@@ -145,7 +145,8 @@ import { answerShellChange } from "../shell/changes.ts";
 import { KinRefreshHub, KinRefreshObserver, KinWorkRefresh } from "./KinRefreshHub.ts";
 import { failedReplyRequest, replaceSystemNotice } from "./systemNotice.ts";
 import { docsForViewer } from "./privateDocs.ts";
-import { cardsForViewer, sendTapRefused } from "./privateCards.ts";
+import { holds } from "../people/KinHandovers.ts";
+import { cardsForViewer, OPEN_CARD_HANDOVERS, sendTapRefused } from "./privateCards.ts";
 import { previewRow } from "./chatRowPreview.ts";
 import { compactInboxSnapshot } from "./inboxGroupRows.ts";
 import { chips as fileChips } from "../files/visibility.ts";
@@ -2639,6 +2640,14 @@ const make = Effect.gen(function* () {
     const { widget, member } = yield* tapTarget(identity, request.widgetId);
     if (widget.type === KIN_MAIL_RULE_CARD_TYPE)
       return yield* actOnMailRule(identity, member, widget, request);
+    const handover = OPEN_CARD_HANDOVERS.get(widget.type);
+    if (
+      handover !== undefined &&
+      !(yield* holds(identity.orgId, identity.personId, handover).pipe(
+        Effect.provideService(SqlClient.SqlClient, sql),
+      ))
+    )
+      return yield* notAllowed;
     if (
       widget.type === "choice" &&
       widget.closedAt === null &&
