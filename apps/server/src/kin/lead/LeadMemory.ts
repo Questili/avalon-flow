@@ -92,6 +92,7 @@ import { turnSensitive } from "../work/sensitiveReads.ts";
 import { TurnEvent } from "./eventIds.ts";
 import {
   OUTSIDE_REFUSAL,
+  askedInOwnWords,
   itemSource,
   labelledReadByAgent,
   markLabelledRead,
@@ -103,6 +104,7 @@ import {
   replacementStamp,
   setUpHere,
   snapshotSource,
+  splitTypedText,
   stampedTextSurvives,
   turnAllTypedByPerson,
 } from "./OutsideContent.ts";
@@ -266,9 +268,9 @@ export const ItemResult = Schema.Struct({
   itemId: KinMemoryItemId,
   note: Schema.optional(Schema.String),
 });
-/** What `kin_schedule` adds after outside text: it is saved paused until its person's Resume. */
+/** What `kin_schedule` adds when its idea came from outside text: paused until its person's Resume. */
 const SCHEDULE_WAITS =
-  "Saved paused: this turn read outside text, so it starts only when the person it is for taps Resume on its card. Say it waits for their tap, not that it is set.";
+  "Saved paused: its wording came from outside text, not the person's own words, so it starts only when the person it is for taps Resume on its card. Say it waits for their tap, not that it is set.";
 /** Told to the agent when a note it offered as a person's words was kept as its own. */
 export const SAVED_AS_OWN =
   "Saved as your own note, not as their words: the quote isn't word for word in their message. A standing permission or their mail voice counts only in their exact words. To save it as theirs, save it again as a new item with their exact words as the quote; otherwise say it is your note.";
@@ -1100,6 +1102,35 @@ const make = Effect.gen(function* () {
       [input.what, input.title ?? ""],
       prior,
     ).pipe(provideSql);
+  });
+  /** After outside or private reads, wording that is new and not the person's own waits for a tap. */
+  const scheduleNeedsTap = Effect.fn("LeadMemory.scheduleNeedsTap")(function* (
+    ctx: Effect.Success<ReturnType<typeof resolve>>,
+    input: typeof ScheduleInput.Type,
+  ) {
+    if (
+      (yield* outsideStamp(ctx).pipe(provideSql)) === undefined &&
+      (yield* privateTo(ctx).pipe(provideSql)) === null
+    )
+      return false;
+    const replaced =
+      input.replaces === undefined
+        ? undefined
+        : yield* KinSchedules.readSchedule(sql, ctx.orgId, input.replaces);
+    const task =
+      replaced === undefined ? undefined : yield* KinSchedules.readNativeTask(sql, replaced.taskId);
+    const kept = task === undefined ? [] : [task.prompt, task.title];
+    const fresh = [input.what, input.title ?? ""].filter(
+      (text) => text !== "" && !kept.includes(text),
+    );
+    if (fresh.length === 0) return false;
+    const [said] = yield* sql<{ body: string }>`SELECT m.body FROM kin_events e
+      JOIN kin_messages m ON m.org_id = e.org_id
+        AND m.message_id = json_extract(e.json, '$.messageId')
+        AND m.chat_id = json_extract(e.json, '$.chatId')
+      WHERE e.org_id = ${ctx.orgId} AND e.wakeup_id = ${ctx.wakeupId}
+        AND e.event_id = ${input.sourceEventId}`;
+    return said === undefined || !askedInOwnWords(splitTypedText(said.body).typedText, fresh);
   });
   const checkCancel = Effect.fn("LeadMemory.checkCancel")(function* (
     ctx: Effect.Success<ReturnType<typeof resolve>>,
@@ -2132,9 +2163,7 @@ const make = Effect.gen(function* () {
           // Again under the lock: a join may have aborted the turn since.
           const { ctx, chatId, forChat, setter, member } = yield* scheduledSetup(scope, input);
           if (setter === undefined) return yield* invalid(ownerOnly);
-          const waits =
-            (yield* outsideStamp(ctx).pipe(provideSql)) !== undefined ||
-            (yield* privateTo(ctx).pipe(provideSql)) !== null;
+          const waits = yield* scheduleNeedsTap(ctx, input);
           const told = (itemId: KinMemoryItemId) =>
             waits ? { itemId, note: SCHEDULE_WAITS } : { itemId };
           // A feed of watched numbers is the numbers card's to change, and its ids are its own.
