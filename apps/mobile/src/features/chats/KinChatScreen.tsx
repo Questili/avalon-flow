@@ -138,7 +138,6 @@ import { KinFilesUndoToast as KinUndoToast } from "./components/KinFilesUndoToas
 import { KinFoldLine } from "./components/KinFoldLine";
 import { KinFeedReveal } from "./components/kinFeedReveal";
 import { KinOutsideMediaPlaceContext } from "./components/kinOutsidePlace";
-import { KinScrollToEnd } from "./components/KinScrollToEnd";
 import { askForKinNotifications } from "./notifications/installKinNotifications";
 import { kinStackWithoutChat } from "./state/kinChatStack";
 import { resetRootStack } from "../../lib/root-stack-reset";
@@ -2520,20 +2519,19 @@ function KinChatFeed(props: {
           </View>
         ) : null}
         <View ref={overlayRef} onLayout={onComposerLayout} pointerEvents="box-none">
+          {/* As under the thread composer: the feed fades out behind the foot; Android's is opaque. */}
+          <View pointerEvents="none" className={KIN_FOOT_BACKDROP} />
           <FloatingWorkingControl
             colorScheme={themeAppearance}
             status={workingStatus}
             devicePreview={null}
             browserPreview={null}
-            showScrollToEnd={false}
+            showScrollToEnd={showScrollToEnd}
             onScrollToEnd={jumpToEnd}
             queuedCount={waiting.rows.length}
             queueLabel={waiting.count}
             onOpenQueue={() => setWaitingOpen(true)}
           />
-          {showScrollToEnd ? (
-            <KinScrollToEnd colorScheme={themeAppearance} onPress={jumpToEnd} />
-          ) : null}
           {noticeBar}
           {props.groupNotice === null ? null : (
             <View className="px-6 pb-2">
@@ -2687,17 +2685,14 @@ function useMarkdownStyleIn(
   return { ...base, color: text, strongColor: text };
 }
 
-// A hard edge backs the bar, so the words scrolling under it never sit behind its title.
-const KIN_FEED_EDGE_EFFECTS = {
-  top: "hard",
-  bottom: "hidden",
-  left: "hidden",
-  right: "hidden",
-} as const;
+const KIN_FOOT_BACKDROP =
+  Platform.OS === "android"
+    ? "absolute inset-0 bg-screen"
+    : "absolute inset-0 bg-linear-to-b from-screen/0 via-screen/60 to-screen/90";
 
 function KinFeedScrollView(props: ComponentPropsWithRef<typeof Animated.ScrollView>) {
   return (
-    <NativeScrollViewMarker style={{ flex: 1 }} scrollEdgeEffects={KIN_FEED_EDGE_EFFECTS}>
+    <NativeScrollViewMarker style={{ flex: 1 }}>
       <Animated.ScrollView {...props} />
     </NativeScrollViewMarker>
   );

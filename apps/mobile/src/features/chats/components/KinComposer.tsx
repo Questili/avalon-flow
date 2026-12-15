@@ -530,8 +530,6 @@ export function KinComposer({
 
   return (
     <View className="gap-1 px-3 pt-1.5" style={{ paddingBottom: props.bottomInset }}>
-      {/* Solid, as on Android: through a fade, text scrolled behind the glass pill stays legible. */}
-      <View className="absolute inset-0 bg-screen" pointerEvents="none" />
       {hint === null ? null : (
         <Text
           textRole="caption"
