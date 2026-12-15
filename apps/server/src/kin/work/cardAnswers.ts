@@ -31,6 +31,7 @@ import { isNotChecked, KinConnections, type StaleAsk } from "../connections/Conn
 import { messageOutsideStamp, questionOutsideStamp, storedStamp } from "../lead/OutsideContent.ts";
 import { cardDecision } from "../memory/decisions.ts";
 import { KinMemoryChanges } from "../memory/MemoryChanges.ts";
+import { runAgentCreation } from "../lead/agentUpdate.ts";
 import { ownerLevel } from "../people/KinAccess.ts";
 import { answerCard } from "../questions/openQuestions.ts";
 import { dismissQuestion, undismissQuestion } from "../questions/dismissed.ts";
@@ -83,6 +84,7 @@ export const answerChoice = Effect.fn("KinCardAnswers.answer")(function* (
     );
     return { title: "Applied", text: "You can undo these changes in Files → Activity." };
   }
+  if (input.plan?.kind === "agent_create") return yield* runAgentCreation(input, input.plan);
   if (input.plan?.kind === "space_archive") {
     const shown = input.plan;
     if (input.via !== "tap" || input.personId !== shown.personId)

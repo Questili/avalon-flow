@@ -32,6 +32,12 @@ import { KinCountryCode, KinMonthNumber } from "./kinFinance.ts";
 import { KinCurrency, KinDay } from "./kinMoney.ts";
 import { TimeOfDay, TimeZone } from "./kinTime.ts";
 import { KinScopeTransferInput, KinScopeTransferResult } from "./kinScopes.ts";
+import {
+  KinHandover,
+  KinHandoverChangeInput,
+  KinHandoverChangeResult,
+  KinPersonHandover,
+} from "./kinHandovers.ts";
 import { KinRecordRef } from "./kinWork.ts";
 
 export const KinInviteId = kinEntityId("KinInviteId");
@@ -77,8 +83,7 @@ export const KinPeopleListResult = Schema.Struct({
   apart: Schema.optional(Schema.Array(KinPersonId)),
   // Absent from a host older than places.
   places: Schema.optional(Schema.Array(KinPersonPlaces)),
-  // Whose access was removed, for the owner and co-owners; `access`, the owner's alone, is the
-  // level a new link brings them back at. Absent from an older host.
+  // Owners see who was removed and the level a new link restores. Absent from older hosts.
   removed: Schema.optional(
     Schema.Array(
       Schema.Struct({
@@ -87,6 +92,8 @@ export const KinPeopleListResult = Schema.Struct({
       }),
     ),
   ),
+  // What each teammate holds, for the owner level only. Absent for a teammate and from an older host.
+  handovers: Schema.optional(Schema.Array(KinPersonHandover)),
 });
 export type KinPeopleListResult = typeof KinPeopleListResult.Type;
 
@@ -272,7 +279,7 @@ export const KinPeopleSetGithubLoginInput = Schema.Struct({
 });
 export type KinPeopleSetGithubLoginInput = typeof KinPeopleSetGithubLoginInput.Type;
 
-/** The owner makes someone a co-owner or puts them back to member. Nobody else changes a kind. */
+/** Owners choose the level now or on return. The host sign-in keeps its reserved kind. */
 export const KinPeopleSetAccessInput = Schema.Struct({
   orgId: KinOrgId,
   personId: KinPersonId,
@@ -280,7 +287,7 @@ export const KinPeopleSetAccessInput = Schema.Struct({
 });
 export type KinPeopleSetAccessInput = typeof KinPeopleSetAccessInput.Type;
 
-/** The owner or a co-owner switches what a member may see; a switch left out stays as it is. */
+/** An owner switches what a teammate may see; a switch left out stays as it is. */
 export const KinPeopleSetPlacesInput = Schema.Struct({
   orgId: KinOrgId,
   personId: KinPersonId,
@@ -315,6 +322,8 @@ export const KinAccessMeResult = Schema.Struct({
   countryNeeded: Schema.optional(Schema.Boolean),
   /** The origin another device reaches this host at, for links and QR codes; absent when it has none or from an older host. */
   publicUrl: Schema.optional(Schema.String),
+  /** What owners handed the caller; empty for the owner level, who holds all. Absent from an older host. */
+  handovers: Schema.optional(Schema.Array(KinHandover)),
 });
 export type KinAccessMeResult = typeof KinAccessMeResult.Type;
 
@@ -381,7 +390,7 @@ export const KinPersonProfile = Schema.Struct({
   awayUntil: Schema.optional(KinDay),
   /** Their access was removed: kept so history still names them, never offered to message. */
   removed: Schema.optional(Schema.Literal(true)),
-  /** The tasks they hold now; only the owner reads it. */
+  /** The tasks they hold now, visible to owners. */
   load: Schema.optional(Schema.Struct({ open: NonNegativeInt, late: NonNegativeInt })),
   /** The reader may change this profile (the check `kin.people.updateProfile` runs); absent from older hosts. */
   canEdit: Schema.optional(Schema.Boolean),
@@ -435,7 +444,7 @@ export const KinOrgSetTeamAgentInput = Schema.Struct({
 export type KinOrgSetTeamAgentInput = typeof KinOrgSetTeamAgentInput.Type;
 export const KinOrgSetTeamAgentResult = Schema.Struct({ teamAgentId: Schema.NullOr(KinAgentId) });
 export type KinOrgSetTeamAgentResult = typeof KinOrgSetTeamAgentResult.Type;
-/** The owner's own name, as agents address them and teammates see them. Owner only. */
+/** An owner's own name, as agents address them and teammates see them. */
 export const KinPeopleSetOwnerNameInput = Schema.Struct({
   orgId: KinOrgId,
   displayName: KinTrimmedText.check(Schema.isMaxLength(80)),
@@ -498,6 +507,8 @@ export const KIN_PEOPLE_WS_METHODS = {
   peopleUpdateProfile: "kin.people.updateProfile",
   orgSetTeamAgent: "kin.org.setTeamAgent",
   peopleSetOwnerName: "kin.people.setOwnerName",
+  handoversGive: "kin.handovers.give",
+  handoversTakeBack: "kin.handovers.takeBack",
 } as const;
 
 const KinPeopleError = Schema.Union([KinChatError, EnvironmentAuthorizationError]);
@@ -608,6 +619,16 @@ export const KinPeopleRpcs = [
     success: KinPerson,
     error: KinPeopleError,
   }),
+  Rpc.make(KIN_PEOPLE_WS_METHODS.handoversGive, {
+    payload: KinHandoverChangeInput,
+    success: KinHandoverChangeResult,
+    error: KinPeopleError,
+  }),
+  Rpc.make(KIN_PEOPLE_WS_METHODS.handoversTakeBack, {
+    payload: KinHandoverChangeInput,
+    success: KinHandoverChangeResult,
+    error: KinPeopleError,
+  }),
 ] as const;
 
 // Every Kin method takes a Kin session; who may call it is `KIN_RPC_ACCESS`, from stored kinds.
@@ -639,6 +660,9 @@ export const KIN_PEOPLE_RPC_SCOPES = {
   [KIN_PEOPLE_WS_METHODS.orgSetTeamAgent]: AuthKinChatScope,
   // The owner names themself from their phone's chat session; the service checks ownership.
   [KIN_PEOPLE_WS_METHODS.peopleSetOwnerName]: AuthKinChatScope,
+  // As for the place switches: who may is the owner level, by `KIN_RPC_ACCESS`.
+  [KIN_PEOPLE_WS_METHODS.handoversGive]: AuthKinChatScope,
+  [KIN_PEOPLE_WS_METHODS.handoversTakeBack]: AuthKinChatScope,
 } as const satisfies Record<
   (typeof KIN_PEOPLE_WS_METHODS)[keyof typeof KIN_PEOPLE_WS_METHODS],
   AuthEnvironmentScope

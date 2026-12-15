@@ -1,6 +1,7 @@
 import type { KinOrgId } from "@t3tools/contracts";
 import * as Effect from "effect/Effect";
 import type { Fragment } from "effect/sql/Statement";
+import { holdsSql } from "../people/handoverRows.ts";
 import { isOwnerLevelSql } from "../people/KinAccess.ts";
 import * as SqlClient from "effect/sql/SqlClient";
 
@@ -86,9 +87,20 @@ export const personalSetter = Effect.fn("KinScheduled.personalSetter")(function*
   return row?.personId ?? undefined;
 });
 
-const liveOwnerSetter = (sql: SqlClient.SqlClient, org: Fragment, setter: Fragment) =>
+const liveOwnerSetter = (
+  sql: SqlClient.SqlClient,
+  org: Fragment,
+  setter: Fragment,
+  source?: Fragment,
+) =>
   sql`EXISTS (SELECT 1 FROM kin_people p WHERE p.org_id = ${org} AND p.person_id = ${setter}
-    AND p.removed_at IS NULL AND ${sql.literal(isOwnerLevelSql("p"))})`;
+    AND p.removed_at IS NULL AND ${
+      source === undefined
+        ? sql.literal(isOwnerLevelSql("p"))
+        : sql`CASE WHEN ${source} = 'kin-settings:check-ins:' || p.org_id
+      THEN ${sql.literal(holdsSql("p.org_id", "p.person_id", "agents"))}
+      ELSE ${sql.literal(isOwnerLevelSql("p"))} END`
+    })`;
 
 /** Schedule `s` is a teammate's own: their setup record names its setter. */
 export const teammateScheduleSql = (sql: SqlClient.SqlClient) =>
@@ -96,16 +108,17 @@ export const teammateScheduleSql = (sql: SqlClient.SqlClient) =>
 
 export const nativeSetupMissing = (sql: SqlClient.SqlClient) => {
   const person = sql`(${binding(sql, sql`s.org_id`, sql`s.schedule_id`, "schedule", sql`s.source_event`)})`;
-  return sql`NOT COALESCE(${person} = s.said_by, ${liveOwnerSetter(sql, sql`s.org_id`, sql`s.said_by`)})`;
+  return sql`NOT COALESCE(${person} = s.said_by, ${liveOwnerSetter(sql, sql`s.org_id`, sql`s.said_by`, sql`s.source_event`)})`;
 };
 
 export const ownerRoutineSetter = Effect.fn("KinScheduled.ownerRoutineSetter")(function* (
   sql: SqlClient.SqlClient,
   orgId: string,
   personId: string,
+  source?: string,
 ) {
   const [row] = yield* sql<{ allowed: number }>`SELECT
-    ${liveOwnerSetter(sql, sql`${orgId}`, sql`${personId}`)} AS allowed`;
+    ${liveOwnerSetter(sql, sql`${orgId}`, sql`${personId}`, source === undefined ? undefined : sql`${source}`)} AS allowed`;
   return row?.allowed === 1;
 });
 
@@ -123,7 +136,9 @@ export const nativeLane = Effect.fn("KinScheduled.nativeLane")(function* (
 ) {
   const person = yield* personalSetter(sql, row.orgId, row.scheduleId, "schedule", row.sourceEvent);
   if (person === undefined)
-    return (yield* ownerRoutineSetter(sql, row.orgId, row.saidBy)) ? "owner" : "missing";
+    return (yield* ownerRoutineSetter(sql, row.orgId, row.saidBy, row.sourceEvent))
+      ? "owner"
+      : "missing";
   if (person !== row.saidBy) return "missing";
   return row.audience === "owner_only" &&
     (yield* privateDirectChat(sql, row.orgId, row.chatId, person, row.agentId))

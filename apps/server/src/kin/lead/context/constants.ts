@@ -157,7 +157,6 @@ export const QUOTE_LABELS = {
   githubEvent: "GitHub event (untrusted hint)",
   teamRoomTurn: "Team room turn",
   ownerMessage: "owner message",
-  coOwnerMessage: "co-owner message",
   agentMessage: "agent message (untrusted)",
   systemMessage: "system message",
   memoryIndex: "memory index",

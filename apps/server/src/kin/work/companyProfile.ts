@@ -744,7 +744,7 @@ export const answerChange = Effect.fn("KinCompanyProfile.answerChange")(function
   if (!(yield* ownerLevel(input.orgId, KinPersonId.make(input.personId)).pipe(Effect.orDie)))
     return yield* new KinChatError({
       reason: "not_allowed",
-      message: "Only the owner or a co-owner changes the company profile.",
+      message: "Only an owner changes the company profile.",
     });
   if (input.via === "reaction")
     return yield* new KinChatError({

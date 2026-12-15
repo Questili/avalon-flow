@@ -342,7 +342,7 @@ const lessonChecks = [
         )) ||
         (/\.tsx$/.test(file) &&
           /\b(?:onPress|onClick|onSelect)\s*=/.test(code) &&
-          /\b(?:permissionAtom|canManage|canWrite|canEdit|canRemove|mayActAsOwner|dismissAll|revokeDevice|clearHistory|deleteChat)\b/.test(
+          /\b(?:permissionAtom|canManage|canWrite|canEdit|canRemove|mayActAsOwner|ownerLevel|dismissAll|revokeDevice|clearHistory|deleteChat)\b/.test(
             whole,
           ))),
   },

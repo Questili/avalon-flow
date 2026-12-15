@@ -27,6 +27,7 @@ import { KinEventQueue } from "./KinEventQueue.ts";
 import { wakeupOfRun } from "../chat/wakeupRuns.ts";
 import { markOutside, stampEvent } from "./OutsideContent.ts";
 import { finishedTasksStamp } from "./outsideWork.ts";
+import { isHelperRun } from "./helperTurn.ts";
 import { OWNER_CHAT_THREAD_PREFIX } from "./sessionAudience.ts";
 import { ownerLevelSql } from "../people/KinAccess.ts";
 
@@ -123,6 +124,8 @@ export const make = Effect.gen(function* () {
     if (completion === undefined || message.threadId.startsWith(SHARED_THREAD_PREFIX)) return;
     const lead = yield* taskChat(message.threadId);
     if (lead === undefined) return;
+    // The turn that started helpers took their findings in its own call.
+    if (yield* isHelperRun(message.threadId, completion.parentRunId)) return;
     const eventId = hashedEventId("task", message.id);
     // The woken turn is shown each task's summary, so it starts as marked as the tasks' own runs.
     const stamp = yield* finishedTasksStamp(lead.orgId, message.threadId, completion.taskIds);

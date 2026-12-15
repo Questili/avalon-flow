@@ -70,7 +70,7 @@ const payment = {
       protected: true,
     },
   ],
-  status: { text: "Owner or co-owner" },
+  status: { text: "Owners" },
 };
 
 const blocksOf = (view: KinAskView) => {
@@ -91,7 +91,7 @@ describe("kinAskView", () => {
       line: "Takes back 20,000 and records 25,000 in one step.",
       mayTap: true,
     });
-    expect(view.status).toBe("Owner or co-owner");
+    expect(view.status).toBe("Owners");
     // An owner-level card already says so in its "For owner or co-owner" line.
     expect(blocksOf(kinAskView(card(payment), rhea, toOwners)).status).toBeNull();
     expect(view.show[1]).toEqual({

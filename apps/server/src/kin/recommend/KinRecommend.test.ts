@@ -652,7 +652,7 @@ it.effect(
           );
           assert.deepInclude(tapped, {
             reason: "not_allowed",
-            message: "Only the owner or a co-owner can answer this.",
+            message: "Only an owner can answer this.",
           });
           for (const call of [
             KinRecommend.list(orgId, personId),
@@ -2365,7 +2365,7 @@ it.effect("a teammate's own call cannot add a declined billing sender or queue i
                 method === "approve" ? "approved" : "removed",
               );
         assert.include(yield* Effect.flip(tried), {
-          message: "Only an owner or co-owner can manage billing senders.",
+          message: "Only an owner can manage billing senders.",
         });
       }
       assert.deepStrictEqual(

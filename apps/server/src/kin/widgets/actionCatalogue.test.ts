@@ -1,6 +1,8 @@
 import { assert, it } from "@effect/vitest";
 import {
   KIN_CHOICE_UNDO_ACTION,
+  decodeKinAskBlocks,
+  KinChoiceCardState,
   KinChatError,
   KinMessageId,
   type KinWidget,
@@ -8,17 +10,21 @@ import {
 } from "@t3tools/contracts";
 import * as Effect from "effect/Effect";
 import * as Layer from "effect/Layer";
+import * as Schema from "effect/Schema";
 import * as SqlClient from "effect/sql/SqlClient";
 
 import { KinIdentity } from "../chat/KinIdentity.ts";
 import * as Bills from "../work/bills.ts";
 import { KinConnections } from "../connections/ConnectionsService.ts";
+import { toolAdmitted } from "../lead/SharedTools.ts";
 import { DAY_MS } from "../durations.ts";
 import { recordReceipt } from "../gendocs/receipts.ts";
 import {
   arjun,
   at,
   askTurn,
+  agentId,
+  groupId,
   layer,
   meera,
   orgId,
@@ -28,7 +34,9 @@ import {
   zoya,
 } from "../questions/KinAsks.testkit.ts";
 import { defineList, listDef, presetDefinition, proposalFor, propose } from "../work/registers.ts";
+import { drawPayment } from "../work/statements/creditPayment.ts";
 import { ensureBankList } from "../work/statements/bankList.ts";
+import { recordOwedExpense } from "../work/owedExpense.ts";
 import {
   CATALOGUE,
   type PrepareCtx,
@@ -38,12 +46,13 @@ import {
   prepare,
   runTap,
 } from "./actionCatalogue.ts";
-import { askQuestion, inAskTurn } from "../questions/askTool.ts";
+import { askQuestion, askRecipient, inAskTurn } from "../questions/askTool.ts";
 import {
   ASK_ACTIONS,
   type ActionName,
   type CardPlan,
   KIN_CARD_ACTIONS,
+  type OwedExpensePlan,
   planFor,
 } from "./cardPlans.ts";
 
@@ -689,6 +698,44 @@ const FIXTURES = {
       witness: env.records.get(orgId, invoice.key).pipe(Effect.map((row) => row?.amountMinor)),
     };
   }),
+  "money.owed_expense": Effect.fn("test.owedExpense")(function* (env: Env) {
+    yield* expensesList(env);
+    const drawn = yield* drawOf(env.lead);
+    // Meera, who taps every fixture, is the one who paid: only the payer confirms.
+    const ctx: PrepareCtx = {
+      by: "agent",
+      lead: env.lead,
+      turn: {
+        drawn: { ...drawn, askers: [meera.personId], people: [meera.personId] },
+        teammates: [],
+      },
+      live: env.lead,
+    };
+    const input = { target: "Linear", amount: "800", day: "2026-11-03", person: "me" };
+    return {
+      ready: { input, ctx },
+      change: prepare("money.owed_expense", input, ctx).pipe(
+        Effect.flatMap(({ plan }) =>
+          recordOwedExpense(orgId, plan as OwedExpensePlan, writer, env.records),
+        ),
+      ),
+      again: Effect.succeed({ input: { ...input, day: "2026-11-04" }, ctx }),
+      witness: env.sql`SELECT key, amount_minor AS minor,
+          json_extract(fields_json, '$.fundedBy') AS funder,
+          json_extract(fields_json, '$.reimbursement') AS owed
+        FROM kin_records WHERE org_id = ${orgId} AND register_id = 'expenses' ORDER BY key`,
+    };
+  }),
+  "money.repay_partner": Effect.fn("test.repayPartner")(function* (env: Env) {
+    const { expense } = yield* repayment(env, 1_500, "repay");
+    const ctx = yield* agentCtx(env);
+    return {
+      ready: { input: target("Zoya"), ctx },
+      change: notes(env, expense.key, "Receipt filed."),
+      again: notes(env, expense.key, "").pipe(Effect.as({ input: target("Zoya"), ctx })),
+      witness: env.records.get(orgId, expense.key).pipe(Effect.map((row) => row?.fieldsJson)),
+    };
+  }),
   "money.issue": Effect.fn("test.issue")(function* (env: Env) {
     yield* invoicesList;
     const { row: client } = yield* env.records.create(orgId, writer, {
@@ -729,6 +776,130 @@ const tapCtx = (env: Env, widget: KinWidget, plan: CardPlan): TapCtx => ({
   answering: [widget.widgetId],
 });
 
+const decodeCard = Schema.decodeUnknownSync(KinChoiceCardState);
+const giveBooks = Effect.fn("test.giveBooks")(function* (person: typeof zoya) {
+  const sql = yield* SqlClient.SqlClient;
+  yield* sql`INSERT INTO kin_handovers (org_id, person_id, thing, given_by, given_at)
+    VALUES (${orgId}, ${person.personId}, 'books', ${rhea.personId}, ${started})`;
+});
+
+it.effect.each(["direct", "group"])(
+  "payment_record requires books for every reader in a %s chat",
+  (kind) =>
+    Effect.gen(function* () {
+      const group = kind === "group";
+      const { chat } = yield* seed();
+      const chatId = group ? groupId : (yield* chat.createDirect(zoya, { orgId, agentId })).chatId;
+      const turn = yield* askTurn("Record the payment", chatId, zoya);
+      const admitted = toolAdmitted(turn, "payment_record", {});
+      assert.isFalse(yield* admitted);
+      yield* giveBooks(zoya);
+      assert.strictEqual(yield* admitted, !group);
+      if (group) yield* giveBooks(arjun);
+      assert.isTrue(yield* admitted);
+      assert.isFalse(yield* toolAdmitted(turn, "money_query", {}));
+    }).pipe(Effect.provide(layer)),
+);
+
+it.effect(
+  "one payment raised by a teammate waits for the books holders and only a live holder can tap",
+  () =>
+    Effect.gen(function* () {
+      const env = yield* seed();
+      const { asks, chat, sql } = env;
+      const home = yield* chat.createDirect(arjun, { orgId, agentId });
+      const lead = yield* askTurn("Ask about this payment", home.chatId, arjun);
+      yield* giveBooks(zoya);
+      const { ready } = yield* FIXTURES["money.record_payment"]({ ...env, lead });
+      const plan = yield* drawPayment(orgId, ready.input.target, yield* drawOf(lead));
+      const { target } = yield* askRecipient(lead, home.chatId, undefined, true);
+      const result = yield* asks.open({
+        source: "agent",
+        orgId,
+        agentId,
+        clientId: "books-card",
+        question: "Record the payment?",
+        options: [{ label: "Record" }, { label: "Cancel" }],
+        about: [],
+        wakeupId: lead.wakeupId,
+        askerChatId: home.chatId,
+        to: target,
+        plans: [{ plan, label: "Record payment", line: "Record this receipt" }],
+      });
+      for (const person of [rhea, meera, zoya])
+        assert.include(
+          (yield* asks.waiting(person)).map((row) => row.askId),
+          result.askId,
+        );
+      assert.isEmpty(yield* asks.waiting(arjun));
+      const { widget } = yield* chat.readAsk([zoya], result.askId);
+      const card = decodeCard(widget.state);
+      assert.deepStrictEqual(card.addressedTo, { kind: "person", personId: zoya.personId });
+      assert.isUndefined(decodeKinAskBlocks(card.blocks)!.buttons[0]!.protected);
+      assert.propertyVal(
+        yield* Effect.flip(
+          chat.history([zoya], { chatId: widget.chatId, beforeSeq: 99, limit: 10 }),
+        ),
+        "reason",
+        "not_found",
+      );
+      assert.propertyVal(
+        yield* Effect.flip(
+          asks.answer({
+            orgId,
+            agentId,
+            askId: result.askId,
+            personId: zoya.personId,
+            button: "option-1",
+            via: "words",
+            wakeupId: lead.wakeupId,
+            words: "Record payment",
+          }),
+        ),
+        "reason",
+        "not_allowed",
+      );
+      const tap = {
+        widgetId: widget.widgetId,
+        revision: widget.revision,
+        actionId: "choose",
+        value: "option-1",
+        clientActionId: "confirm",
+      };
+      assert.propertyVal(yield* Effect.flip(chat.act([arjun], tap)), "reason", "not_found");
+      yield* sql`DELETE FROM kin_handovers WHERE person_id = ${zoya.personId}`;
+      assert.isEmpty(yield* asks.waiting(zoya));
+      assert.propertyVal(yield* Effect.flip(chat.act([zoya], tap)), "reason", "not_found");
+      yield* giveBooks(zoya);
+      // A protected card also needs a live holder to decline. Confirm is exercised at the catalogue below.
+      yield* chat.act([zoya], { ...tap, value: "option-2" });
+      assert.isEmpty(yield* asks.waiting(rhea));
+    }).pipe(tidewater, Effect.provide(withConnections)),
+);
+
+it.effect("a books holder can confirm a sealed payment at the catalogue", () =>
+  Effect.gen(function* () {
+    const seeded = yield* seed();
+    const lead = yield* askTurn("Record the payment", seeded.direct.chatId, rhea);
+    const env = { ...seeded, lead };
+    const { ready, witness } = yield* FIXTURES["money.record_payment"](env);
+    const entry = CATALOGUE.get("money.record_payment")!;
+    const { plan } = yield* prepare(entry.name, ready.input, ready.ctx);
+    const ctx = tapCtx(env, widgetIn(env, "payment"), plan);
+    const tap = runTap(entry, plan, {
+      ...ctx,
+      owner: false,
+      draws: ctx.draws.map((draw) => ({ ...draw, people: [zoya.personId] })),
+      tap: { ...ctx.tap, personId: zoya.personId },
+    });
+    assert.propertyVal(yield* Effect.flip(tap), "reason", "not_allowed");
+    yield* giveBooks(zoya);
+    const before = yield* witness;
+    yield* env.sql.withTransaction(tap);
+    assert.notDeepEqual(yield* witness, before);
+  }).pipe(tidewater, Effect.provide(withConnections)),
+);
+
 it.effect("every catalogue entry prepares a card, refuses a stale record, and runs once", () =>
   Effect.gen(function* () {
     const seeded = yield* seed();
@@ -747,7 +918,7 @@ it.effect("every catalogue entry prepares a card, refuses a stale record, and ru
       assert.deepStrictEqual(entry.shown(drawn.plan), { button: drawn.button, line: drawn.line });
 
       const widget = widgetIn(env, `guard-${name}`);
-      if (entry.tapper === "owner_level") {
+      if (entry.tapper !== "turn_people") {
         const member = tapCtx(env, widget, drawn.plan);
         const notTheirs = yield* entry
           .check(drawn.plan, {
@@ -853,30 +1024,32 @@ it("an entry without check can't be defined", () => {
   );
 });
 
-it("who may tap each action is the owner level, but for a task's own people", () => {
+it("each action names its handover, owner level or the turn’s people", () => {
   assert.deepStrictEqual(
     Object.fromEntries(
       [...CATALOGUE].map(([name, entry]) => [name, [entry.tapper, entry.protected]]),
     ),
     {
-      "bills.sender": ["owner_level", false],
-      "bills.duplicate": ["owner_level", true],
-      "people.leaver": ["owner_level", true],
+      "bills.sender": ["books", false],
+      "bills.duplicate": ["books", true],
+      "people.leaver": ["people", true],
       "facts.waited": ["turn_people", false],
       "facts.move_due": ["turn_people", false],
       "facts.keep_due": ["turn_people", false],
-      "recommend.suggestion": ["owner_level", true],
+      "recommend.suggestion": ["company", true],
       "task.done": ["turn_people", false],
       "task.drop": ["turn_people", false],
-      "list.create": ["owner_level", false],
-      "money.record_payment": ["owner_level", true],
-      "money.apply_credit": ["owner_level", true],
-      "money.mark_repaid": ["owner_level", true],
-      "money.undo_repaid": ["owner_level", true],
-      "money.record_bill": ["owner_level", true],
-      "money.mark_bill_paid": ["owner_level", true],
-      "money.correct_payment": ["owner_level", true],
-      "money.invoice_amount": ["owner_level", true],
+      "list.create": ["company", false],
+      "money.record_payment": ["books", true],
+      "money.apply_credit": ["books", true],
+      "money.mark_repaid": ["books", true],
+      "money.undo_repaid": ["books", true],
+      "money.record_bill": ["books", true],
+      "money.mark_bill_paid": ["books", true],
+      "money.correct_payment": ["books", true],
+      "money.invoice_amount": ["books", true],
+      "money.owed_expense": ["owner_level", true],
+      "money.repay_partner": ["owner_level", true],
       "money.issue": ["owner_level", true],
       "mail.send": ["owner_level", true],
       "mail.cancel": ["owner_level", true],

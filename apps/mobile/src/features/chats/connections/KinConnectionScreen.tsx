@@ -504,11 +504,7 @@ function ConnectionRecord(props: {
             />
           </ListSection>
 
-          <ListSection
-            {...(canMove && !takes && kinIsMailConnection(connection)
-              ? { footer: m(MINE.takeAsCoOwner) }
-              : {})}
-          >
+          <ListSection>
             <ListActionRow
               tone="accent"
               label={kinIsMailConnection(connection) ? m(ACCOUNT.nameTitle) : m(COPY.rename)}

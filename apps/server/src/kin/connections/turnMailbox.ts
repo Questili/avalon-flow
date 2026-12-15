@@ -39,6 +39,8 @@ export const mailboxPerson = Effect.fn("KinConnections.mailboxPerson")(function*
   if (people.length !== 1) return null;
   const person = KinPersonId.make(people[0]!);
   if (behind.level.has(person) && (yield* effectiveAudience(turn)) !== "owner_only") return null;
+  // No chat behind the turn proves nothing: `IN ()` would match no chat and look like all of them.
+  if (behind.chats.length === 0) return null;
   const sql = yield* SqlClient.SqlClient;
   const chats = yield* sql<{ chatId: string }>`SELECT DISTINCT chat_id AS "chatId" FROM (
       SELECT CASE WHEN tag IN ${sql.in(CHAT_ANSWER_TAGS)} THEN json_extract(json, '$.chatId') END
@@ -74,6 +76,8 @@ export const readingPerson = Effect.fn("KinConnections.readingPerson")(function*
   const person = KinPersonId.make(people[0]!);
   if (!behind.askers.has(person)) return null;
   if (behind.level.has(person) && (yield* effectiveAudience(turn)) !== "owner_only") return null;
+  // No chat behind the turn proves nothing: `IN ()` would match no chat and look like all of them.
+  if (behind.chats.length === 0) return null;
   const sql = yield* SqlClient.SqlClient;
   const agents = yield* sql<{ agentId: string }>`SELECT agent_id AS "agentId" FROM kin_agents
     WHERE org_id = ${turn.orgId} AND retired_at IS NULL ORDER BY agent_id`;

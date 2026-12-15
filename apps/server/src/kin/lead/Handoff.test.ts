@@ -40,6 +40,11 @@ import { KinChatRepository } from "../chat/KinChatRepository.ts";
 import { KinChatService } from "../chat/KinChatService.ts";
 import { KinIdentity } from "../chat/KinIdentity.ts";
 import { isAgentHandoff } from "../chat/sharing.ts";
+import * as ServerSettings from "../../serverSettings.ts";
+import { updateAgent } from "./agentUpdate.ts";
+import { resolveLead } from "./LeadMemory.ts";
+import { holdCharacterCard } from "./characterCard.ts";
+import { characters } from "./characters.ts";
 import { ownerLevelAsked } from "../people/KinAccess.ts";
 import { followsOutside, KinLeadPrompt, QUOTE_LABELS } from "./LeadPrompt.ts";
 import { encoded, quote } from "./quote.ts";
@@ -189,6 +194,7 @@ const run = <A, E>(
     Effect.provide(
       Kin.layer.pipe(
         Layer.provide(kinSecretsTest),
+        Layer.provide(ServerSettings.layerTest({ kinNonClaudeAgents: true })),
         Layer.provide(ConfigProvider.layer(ConfigProvider.fromUnknown({ KIN_ENABLED: true }))),
         Layer.provideMerge(environment),
         Layer.provideMerge(authorityLayer),
@@ -2324,6 +2330,68 @@ const tap = (ctx: Effect.Success<typeof setup>, widgetId: KinWidgetId, value: st
     value,
     clientActionId: `${widgetId}:${value}`,
   });
+
+it.effect(
+  "a teammate asks for one agent card and a live holder settles it and a held character",
+  () =>
+    runTeammate(({ ctx, mate }) =>
+      Effect.gen(function* () {
+        const { sql, orgId, owner, chats } = ctx;
+        const sam = { ...owner, personId: KinPersonId.make("sam") };
+        yield* sql`INSERT INTO kin_people (person_id, org_id, handle, display_name, created_at, access)
+        VALUES ('sam', ${orgId}, 'sam', 'Sam', ${at}, 'member')`;
+        const give = sql`INSERT INTO kin_handovers VALUES (${orgId}, 'sam', 'agents', '', ${owner.personId}, 0)`;
+        yield* give;
+        const direct = yield* chats.createDirect(sam, { orgId, agentId: chief });
+        const forSam = { ...ctx, owner: sam, chiefChat: direct.chatId };
+        yield* mate.ask("new-agent", "Create Dispatch to track deliveries.");
+        const lead = yield* resolveLead(scopeFor(chief));
+        const request = {
+          agent: "Dispatch",
+          create: { domain: "dispatch", purpose: "Track deliveries." },
+        };
+        assert.isTrue(yield* toolAdmitted(lead, "agent_update", request));
+        yield* updateAgent(lead, request);
+        yield* updateAgent(lead, request);
+        assert.lengthOf(yield* ownerCard(ctx), 1);
+        const cards = yield* ownerCard(forSam);
+        assert.lengthOf(cards, 1);
+        const [card] = cards;
+        assert.include(card!.state.question, "Dispatch");
+        assert.include(card!.state.detail, "Track deliveries.");
+        const dispatch = sql`SELECT charter FROM kin_leads WHERE name = 'Dispatch'`;
+        assert.lengthOf(yield* dispatch, 0);
+        const approve = tap(forSam, card!.widgetId, "option-1");
+        yield* sql`DELETE FROM kin_handovers WHERE person_id = 'sam'`;
+        assert.include(yield* Effect.flip(approve), { reason: "not_allowed" });
+        yield* give;
+        yield* approve;
+        assert.deepStrictEqual(yield* dispatch, [{ charter: "Track deliveries." }]);
+        assert.isDefined((yield* ownerCard(ctx))[0]?.state.outcome);
+        const [doc] = yield* characters(orgId, chief);
+        const [row] = yield* sql<{
+          recordId: string;
+          originKey: string;
+          key: string;
+        }>`SELECT record_id AS "recordId", origin_key AS "originKey", key
+        FROM kin_records WHERE org_id = ${orgId} AND key = ${doc!.key}`;
+        yield* sql`UPDATE kin_agents SET owner_person_id = 'meera' WHERE agent_id = ${chief}`;
+        yield* sql`UPDATE kin_chat_members SET role = 'member' WHERE chat_id = ${ctx.chiefChat} AND principal_kind = 'person'`;
+        yield* sql`UPDATE kin_people SET access = 'member' WHERE person_id = 'meera'`;
+        yield* holdCharacterCard(
+          { ...lead, ownerPersonId: mate.meera.personId },
+          {
+            row: row!,
+            version: { version: 1, body: doc!.body },
+            held: { after: "conn-mail", body: "Keep it short." },
+          },
+        );
+        const held = (yield* ownerCard(forSam))[1]!;
+        yield* tap(forSam, held.widgetId, "option-1");
+        assert.strictEqual((yield* characters(orgId, chief))[0]!.body.trim(), "Keep it short.");
+      }).pipe(Effect.provide(ctx.services)),
+    ),
+);
 
 /** The routed event's turn at the Tech lead, so its tools answer for Meera. */
 const techTurn = Effect.fn("HandoffTest.techTurn")(function* (

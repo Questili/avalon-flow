@@ -58,7 +58,7 @@ expect_in "$(kv as owner rpc kin.github.connect.status '{}')" '"open":' "the wat
 
 # A member can't reach it; the owner's Protect all protects two and names the third.
 REFUSED="$(kv as zoya rpc kin.github.guard.set "{\"repos\":[\"$OPEN_ORG\"],\"on\":true}" 2>&1 || true)"
-expect_in "$REFUSED" "Only the owner or a co-owner" "a member wasn't refused: $REFUSED"
+expect_in "$REFUSED" "Only an owner" "a member wasn't refused: $REFUSED"
 [[ -z "$(rulesets "$OPEN_ORG")" ]] || fail "a member's ask wrote a ruleset"
 ALL="$(kv as owner rpc kin.github.guard.set "{\"repos\":[\"$OPEN_ORG\",\"$OPEN_OWN\",\"$FREE\"],\"on\":true}")"
 expect_in "$ALL" '"changed":2' "Protect all didn't protect the two it could: $ALL"
