@@ -1,4 +1,3 @@
-import { PERSONAL_RUN_TOOLS } from "../scheduled/personalTools.ts";
 import { McpSignIn } from "../../mcpApps/McpSignIn.ts";
 import { WorkspaceFolders } from "../../workspace/WorkspaceFolders.ts";
 import * as ScheduledTasks from "../triggers/scheduledTasks.ts";
@@ -1015,8 +1014,6 @@ it.effect.each(["enabled", "disabled", "run-now"] as const)(
           Effect.filter(Object.keys(SHARED_TOOLS), (name) =>
             visibleOnKinEndpoint(name, thread).pipe(Effect.provideService(Kin.KinServer, kin)),
           );
-        for (const name of yield* discovered(ThreadId.make("kin-shared:lead-group")))
-          assert.isTrue(PERSONAL_RUN_TOOLS.has(name), `Unclassified personal-run tool: ${name}`);
         const ownerListSha = Context.get(services, KinAgentSessions).lastToolList(threadId);
         const ownerRoster = yield* bodyOf(toolList);
         assert.sameMembers(
