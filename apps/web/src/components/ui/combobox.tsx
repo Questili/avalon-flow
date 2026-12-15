@@ -1,4 +1,5 @@
 import { Combobox as ComboboxPrimitive } from "@base-ui/react/combobox";
+import { useGT } from "gt-react";
 import { ChevronsUpDownIcon, SearchIcon, XIcon } from "lucide-react";
 import * as React from "react";
 
@@ -84,29 +85,39 @@ function ComboboxInput({
         {...props}
       />
       {showTrigger && (
-        <ComboboxTrigger
+        <InputTrigger
           className={cn(
-            "-translate-y-1/2 absolute top-1/2 inline-flex size-8 shrink-0 cursor-pointer items-center justify-center rounded-md border border-transparent opacity-80 outline-none transition-opacity pointer-coarse:after:absolute pointer-coarse:after:min-h-11 pointer-coarse:after:min-w-11 hover:opacity-100 has-[+[data-slot=combobox-clear]]:hidden sm:size-7 [&_svg:not([class*='size-'])]:size-4.5 sm:[&_svg:not([class*='size-'])]:size-4 [&_svg]:pointer-events-none [&_svg]:shrink-0",
+            "-translate-y-1/2 absolute top-1/2 inline-flex size-8 shrink-0 cursor-pointer items-center justify-center rounded-md border border-transparent opacity-80 outline-none focus-visible:ring-2 focus-visible:ring-ring focus-visible:ring-inset transition-opacity pointer-coarse:after:absolute pointer-coarse:after:min-h-11 pointer-coarse:after:min-w-11 hover:opacity-100 has-[+[data-slot=combobox-clear]]:hidden sm:size-7 [&_svg:not([class*='size-'])]:size-4.5 sm:[&_svg:not([class*='size-'])]:size-4 [&_svg]:pointer-events-none [&_svg]:shrink-0",
             sizeValue === "sm" ? "end-0" : "end-0.5",
           )}
         >
           <ComboboxPrimitive.Icon data-slot="combobox-icon">
             <ChevronsUpDownIcon />
           </ComboboxPrimitive.Icon>
-        </ComboboxTrigger>
+        </InputTrigger>
       )}
       {showClear && (
-        <ComboboxClear
+        <InputClear
           className={cn(
-            "-translate-y-1/2 absolute top-1/2 inline-flex size-8 shrink-0 cursor-pointer items-center justify-center rounded-md border border-transparent opacity-80 outline-none transition-opacity pointer-coarse:after:absolute pointer-coarse:after:min-h-11 pointer-coarse:after:min-w-11 hover:opacity-100 has-[+[data-slot=combobox-clear]]:hidden sm:size-7 [&_svg:not([class*='size-'])]:size-4.5 sm:[&_svg:not([class*='size-'])]:size-4 [&_svg]:pointer-events-none [&_svg]:shrink-0",
+            "-translate-y-1/2 absolute top-1/2 inline-flex size-8 shrink-0 cursor-pointer items-center justify-center rounded-md border border-transparent opacity-80 outline-none focus-visible:ring-2 focus-visible:ring-ring focus-visible:ring-inset transition-opacity pointer-coarse:after:absolute pointer-coarse:after:min-h-11 pointer-coarse:after:min-w-11 hover:opacity-100 has-[+[data-slot=combobox-clear]]:hidden sm:size-7 [&_svg:not([class*='size-'])]:size-4.5 sm:[&_svg:not([class*='size-'])]:size-4 [&_svg]:pointer-events-none [&_svg]:shrink-0",
             sizeValue === "sm" ? "end-0" : "end-0.5",
           )}
         >
           <XIcon />
-        </ComboboxClear>
+        </InputClear>
       )}
     </div>
   );
+}
+
+// The input's icon buttons get names here; a trigger elsewhere is named by its own text.
+function InputTrigger(props: ComboboxPrimitive.Trigger.Props) {
+  const gt = useGT();
+  return <ComboboxTrigger aria-label={gt`Show options`} {...props} />;
+}
+function InputClear(props: ComboboxPrimitive.Clear.Props) {
+  const gt = useGT();
+  return <ComboboxClear aria-label={gt`Clear`} {...props} />;
 }
 
 function ComboboxSearchInput(props: React.ComponentProps<typeof ComboboxInput>) {

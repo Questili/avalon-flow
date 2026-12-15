@@ -192,6 +192,7 @@ import {
 import { useNowMinuteMs } from "./useKinClock";
 import { kinListsOf, useKinLists } from "./useKinMoney";
 import { useKinPinActions } from "./useKinPins";
+import { kinKeepFocus } from "./kinFocus";
 import { KIN_WEB_ONLY } from "./kinWebOnly";
 import {
   useKinPickerSearch,
@@ -239,7 +240,14 @@ const Frame = {
 };
 export type KinItemFrame = typeof Frame;
 
-const focusOnMount = (node: HTMLElement | null) => node?.focus({ preventScroll: true });
+// Mark done and other buttons give way once they land; focus goes to the task's title.
+const keepSheetFocus = kinKeepFocus((sheet) =>
+  sheet.querySelector<HTMLElement>("[data-kin-title]"),
+);
+const focusOnMount = (node: HTMLElement | null) => {
+  node?.focus({ preventScroll: true });
+  return keepSheetFocus(node);
+};
 
 /**
  * One task: where it stands, its next step, who has it, and what happened to it. It opens in the
@@ -1067,7 +1075,11 @@ function KinWorkItem(
               )}
             </div>
           </div>
-          {retitling ? null : <Frame.Title>{view.title}</Frame.Title>}
+          {retitling ? null : (
+            <Frame.Title tabIndex={-1} data-kin-title>
+              {view.title}
+            </Frame.Title>
+          )}
           <KinPromiseFrom
             environmentId={environmentId}
             orgId={orgId}
