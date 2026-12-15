@@ -157,6 +157,7 @@ function KinEntryEditGate(
     context,
     me,
     allowed,
+    m,
   );
   const fields =
     entry.billTo === null
@@ -168,7 +169,7 @@ function KinEntryEditGate(
   const shared = { ...props, item, entry, directory, onClose: close };
   const editorKey = `${environmentId}:${orgId}:${me?.personId}:${itemKey}:${what}`;
   if (what === "amount" && canDraft && entry.amountEdit !== null)
-    return <TypedEdit key={editorKey} {...shared} label={KIN_LISTS.entry.amount} field={null} />;
+    return <TypedEdit key={editorKey} {...shared} label={m(KIN_LISTS.entry.amount)} field={null} />;
   if (what === "date" && canChange && entry.dateLabel !== null)
     return <DayEdit {...shared} label={entry.dateLabel} day={entry.dateDay} which="date" />;
   if (what === "due" && canChange && !entry.closed && entry.dueLabel !== null)
@@ -232,6 +233,7 @@ function TypedEdit(
   },
 ) {
   const { item, entry, field } = props;
+  const m = useMessages();
   const changes = useKinEntryChanges(props, props.itemKey);
   const shell = useKinShell(props.environmentId);
   const amount = entry.amountEdit;
@@ -279,7 +281,7 @@ function TypedEdit(
       form
       onClose={props.onClose}
       confirm={{
-        label: asking === null ? KIN_LISTS.entry.save : KIN_AMOUNT_SLIP.save,
+        label: asking === null ? m(KIN_LISTS.entry.save) : KIN_AMOUNT_SLIP.save,
         onPress: () => void save(),
         loading: changes.busy,
         disabled: changes.busy || waiting,
@@ -326,6 +328,7 @@ function DayEdit(
   },
 ) {
   const { item, which } = props;
+  const m = useMessages();
   const { names } = props.directory;
   const changes = useKinEntryChanges(props, props.itemKey);
   const now = new Date(useNowMinuteMs());
@@ -367,7 +370,7 @@ function DayEdit(
       {props.day === null ? null : (
         <Button
           tone="secondary"
-          label={KIN_LISTS.entry.noDate}
+          label={m(KIN_LISTS.entry.noDate)}
           disabled={changes.busy}
           onPress={() => void keep(null)}
         />

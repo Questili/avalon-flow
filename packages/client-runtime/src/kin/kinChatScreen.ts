@@ -190,11 +190,11 @@ export function kinChatScreen(input: {
         ? null
         : kinAvatarView(
             summary,
+            // A teammate whose access was removed keeps their face in the chat with them.
             summary.members.find(
               (member) =>
-                member.leftAt === null &&
-                (member.principal._tag === "agent" ||
-                  (member.principal._tag === "person" && member.principal.personId === pairWith)),
+                (member.leftAt === null && member.principal._tag === "agent") ||
+                (member.principal._tag === "person" && member.principal.personId === pairWith),
             ) ?? null,
           ),
     mentionable: kinMentionCandidates(group?.members ?? null, viewer.retiredAgents),

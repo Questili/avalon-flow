@@ -409,6 +409,7 @@ function kinListFilterMenu(props: {
   readonly month: string;
   /** When the horizontal tab strip is already visible, omit the duplicate Show submenu. */
   readonly hasTabs: boolean;
+  readonly resolve: ReturnType<typeof useMessages>;
 }): AppBarMenu {
   const { def, filter, onChange } = props;
   return {
@@ -422,14 +423,15 @@ function kinListFilterMenu(props: {
               id: "show",
               title: KIN_WORK_HOME.show,
               inline: true,
-              items: (kinMoneyListChips(def, filter, props.month) ?? kinListChips(def, filter)).map(
-                (chip) => ({
-                  id: `show:${chip.id}`,
-                  title: chip.label,
-                  selected: chip.selected,
-                  onPress: () => onChange(chip.filter),
-                }),
-              ),
+              items: (
+                kinMoneyListChips(def, filter, props.month, props.resolve) ??
+                kinListChips(def, filter, props.resolve)
+              ).map((chip) => ({
+                id: `show:${chip.id}`,
+                title: chip.label,
+                selected: chip.selected,
+                onPress: () => onChange(chip.filter),
+              })),
             },
           ]),
       ...(def.categories.length === 0
@@ -673,7 +675,7 @@ function KinListEntries(
             placement: "top",
             value: filter.text,
             onChangeText: (text) => entries.setFilter({ ...filter, text }),
-            placeholder: KIN_LISTS.search,
+            placeholder: m(KIN_LISTS.search),
             closeAccessibilityLabel: "Close search",
             clearAccessibilityLabel: "Clear search",
           },
@@ -689,6 +691,7 @@ function KinListEntries(
             onChange: entries.setFilter,
             month,
             hasTabs: tabs.length > 0,
+            resolve: m,
           }),
         ]}
         {...(actions.length === 0 && tab === null ? {} : { actions: kinTabActions(tab, actions) })}
@@ -1209,6 +1212,7 @@ export function KinListRowLine(props: {
   readonly inset?: boolean;
 }) {
   const { row, onMarkPaid } = props;
+  const m = useMessages();
   const rowClass = props.inset
     ? "min-h-16 flex-row items-start bg-grouped-card pr-4"
     : "min-h-16 flex-row items-start pr-5";
@@ -1244,7 +1248,7 @@ export function KinListRowLine(props: {
         )}
         {row.late ? (
           <Text textRole="footnote" className="font-t3-medium text-danger-foreground">
-            {KIN_LISTS.late}
+            {m(KIN_LISTS.late)}
           </Text>
         ) : null}
       </View>

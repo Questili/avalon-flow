@@ -231,7 +231,7 @@ function KinListEntries(
   // Money's own lists open on its few tabs; every other list keeps a chip per status.
   const now = useNowMinuteMs();
   const month = kinWorkDayOf(new Date(now)).slice(0, 7);
-  const chips = kinMoneyListChips(def, filter, month, m) ?? kinListChips(def, filter);
+  const chips = kinMoneyListChips(def, filter, month, m) ?? kinListChips(def, filter, m);
   return (
     <div className="min-h-0 flex-1 overflow-y-auto overscroll-contain pb-8 scrollbar-gutter-both">
       <div
@@ -289,7 +289,7 @@ function KinListEntries(
           <ToggleGroup
             variant="pill"
             size="sm"
-            aria-label={KIN_LISTS.entry.status}
+            aria-label={m(KIN_LISTS.entry.status)}
             value={[chips.find((chip) => chip.selected)?.id ?? "all"]}
             onValueChange={(value) => {
               const chip = chips.find((held) => held.id === value[0]);
@@ -308,8 +308,8 @@ function KinListEntries(
             <Input
               id={searchId}
               type="search"
-              aria-label={KIN_LISTS.search}
-              placeholder={KIN_LISTS.search}
+              aria-label={m(KIN_LISTS.search)}
+              placeholder={m(KIN_LISTS.search)}
               value={filter.text}
               onChange={(event) =>
                 entries.setFilter({ ...filter, text: event.currentTarget.value })
@@ -653,6 +653,7 @@ export function KinListRow(props: {
   readonly onOpen: () => void;
 }) {
   const { row, onMarkPaid } = props;
+  const m = useMessages();
   const content = (
     <>
       <span className="flex min-w-0 flex-1 flex-col gap-0.5">
@@ -671,7 +672,7 @@ export function KinListRow(props: {
       </span>
       {row.late ? (
         <Badge size="sm" variant="error">
-          {KIN_LISTS.late}
+          {m(KIN_LISTS.late)}
         </Badge>
       ) : null}
       {row.amount === null ? null : (

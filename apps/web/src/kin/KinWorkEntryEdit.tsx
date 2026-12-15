@@ -1,4 +1,4 @@
-import { useMessages } from "gt-react";
+import { msg, useMessages } from "gt-react";
 import { kinWhenFormat } from "@t3tools/contracts";
 import { KIN_RETRY } from "@t3tools/client-runtime/kin/kinAnswers";
 import {
@@ -7,7 +7,6 @@ import {
   kinAmountAsking,
   type KinAmountAsk,
 } from "@t3tools/client-runtime/kin/kinLists";
-import { KIN_WORK_COPY } from "@t3tools/client-runtime/kin/kinWorkChanges";
 import type { KinWorkFile } from "@t3tools/contracts";
 import { ChevronDownIcon, FileIcon, ImageIcon, PencilIcon, XIcon } from "lucide-react";
 import { useId, useState } from "react";
@@ -30,7 +29,8 @@ export function KinEntryPick(props: {
   readonly disabled: boolean;
   readonly onPick: (value: string | null) => void;
 }) {
-  const shown = props.shown ?? KIN_LISTS.entry.none;
+  const m = useMessages();
+  const shown = props.shown ?? m(KIN_LISTS.entry.none);
   return (
     <Menu>
       <MenuTrigger
@@ -62,7 +62,7 @@ export function KinEntryPick(props: {
         {props.current === null ? null : (
           <>
             {props.choices.length === 0 ? null : <MenuSeparator />}
-            <MenuItem onClick={() => props.onPick(null)}>{KIN_LISTS.entry.none}</MenuItem>
+            <MenuItem onClick={() => props.onPick(null)}>{m(KIN_LISTS.entry.none)}</MenuItem>
           </>
         )}
       </MenuPopup>
@@ -90,6 +90,7 @@ export function KinEntryText(props: {
   readonly open?: boolean;
   readonly onCancel?: () => void;
 }) {
+  const m = useMessages();
   const [text, setText] = useState<string | null>(props.open === true ? props.draft : null);
   const [problem, setProblem] = useState<string | null>(null);
   const [saving, setSaving] = useState(false);
@@ -102,7 +103,7 @@ export function KinEntryText(props: {
       <button
         type="button"
         disabled={props.disabled}
-        aria-label={`${props.label}: ${props.shown ?? KIN_LISTS.entry.none}. ${KIN_LISTS.entry.edit}`}
+        aria-label={`${props.label}: ${props.shown ?? m(KIN_LISTS.entry.none)}. ${m(KIN_LISTS.entry.edit)}`}
         onClick={() => {
           setProblem(null);
           setText(props.draft);
@@ -157,7 +158,7 @@ export function KinEntryText(props: {
           }}
         />
         <Button type="submit" size="sm" disabled={saving} aria-busy={saving}>
-          {asking === null ? KIN_LISTS.entry.save : KIN_AMOUNT_SLIP.save}
+          {asking === null ? m(KIN_LISTS.entry.save) : KIN_AMOUNT_SLIP.save}
         </Button>
         <Button
           type="button"
@@ -169,7 +170,7 @@ export function KinEntryText(props: {
             props.onCancel?.();
           }}
         >
-          {KIN_WORK_COPY.cancel}
+          {m(msg("Cancel"))}
         </Button>
       </div>
       {asking === null ? null : (
@@ -213,7 +214,7 @@ export function KinEntryFilePicker(
     >
       <div className="flex items-center justify-between gap-2">
         <h3 className="text-sm font-medium text-foreground">{KIN_LISTS.entry.filesTitle}</h3>
-        <Button size="icon-xs" variant="ghost" aria-label="Close" onClick={props.onClose}>
+        <Button size="icon-xs" variant="ghost" aria-label={m(msg("Close"))} onClick={props.onClose}>
           <XIcon />
         </Button>
       </div>
