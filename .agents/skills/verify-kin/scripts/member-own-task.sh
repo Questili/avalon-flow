@@ -6,7 +6,8 @@ q() { kv db "$1" | tail -n +2 | tail -1; }
 ZOYA="$(q "select person_id from kin_people where display_name = 'Zoya Sheikh'")"
 ONE="Proof t$RUN: send the Calder proposal"
 TWO="Proof t$RUN: update the price sheet"
-DUE="$(node -e 'process.stdout.write(new Date(Date.now()+3*864e5).toISOString().slice(0,10))')"
+NOW_MS="$(now_ms)"
+DUE="$(node -e 'process.stdout.write(new Date(+process.argv[1]+3*864e5).toISOString().slice(0,10))' "$NOW_MS")"
 input="{\"records\":[{\"title\":\"$ONE\",\"owner\":\"me\",\"due\":\"$DUE\"},{\"title\":\"$TWO\",\"owner\":\"me\"}]}"
 made="$(kv tool chief record_create "$input" --as-turn-of zoya --raw \
   --say "Make me two tasks: send the Calder proposal by Friday, and update the price sheet" 2>&1)"

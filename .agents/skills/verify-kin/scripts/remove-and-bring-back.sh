@@ -12,6 +12,21 @@
 source "$(dirname "$0")/lib.sh"
 q() { kv db "$1" | tail -n +2 | tail -1; }
 ARJUN="$(q "select person_id from kin_people where display_name = 'Arjun Rao'")"
+SESSION="$ROOT/.t3/kin-verify/${KIN_VERIFY_INSTANCE:-default}/verify/sessions/arjun.json"
+is_in() { [[ "$(q "select coalesce(removed_at, 'in') from kin_people where person_id = '$ARJUN'")" == in ]]; }
+# A run that stops while he is removed brings him back the same way, so later scripts still have him.
+bring_back_on_exit() {
+  is_in && return 0
+  local secret
+  secret="$(kv as owner rpc kin.people.createInvite "{\"displayName\":\"Arjun Rao\",\"personId\":\"$ARJUN\"}" |
+    node -e 'let s="";process.stdin.on("data",d=>s+=d).on("end",()=>process.stdout.write(JSON.parse(s).secret??""))')" || true
+  [[ -n "$secret" ]] || { echo "FAIL $SCRIPT: no link to bring Arjun back; later scripts will miss him" >&2; return 0; }
+  kv as arjun web open "/kin/invite#$secret" >/dev/null 2>&1 || true
+  for _ in $(seq 1 60); do is_in && break; sleep 1; done
+  rm -f "$SESSION"
+  is_in || echo "FAIL $SCRIPT: Arjun's browser didn't take the link back; later scripts will miss him" >&2
+}
+trap bring_back_on_exit EXIT
 TITLE="Proof b$RUN: label the clinic photo folders"
 SAID="Proof s$RUN: I'll start on the photo folders tomorrow."
 # His browser signs in now, while he is in; after removal it may not sign him back in.
@@ -101,7 +116,7 @@ done
 [[ "$(q "select count(*) from kin_chat_members where person_id = '$ARJUN' and left_at is not null")" == 0 ]] ||
   fail "Arjun came back outside some of his chats"
 # The driver's stored session for him was revoked; it signs in again on next use.
-rm -f "$ROOT/.t3/kin-verify/${KIN_VERIFY_INSTANCE:-default}/verify/sessions/arjun.json"
+rm -f "$SESSION"
 kv as arjun web open chat:chief >/dev/null
 kv as arjun web wait "$SAID" >/dev/null || fail "Arjun's chat came back without its history"
 kv as arjun web open tasks >/dev/null

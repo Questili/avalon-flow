@@ -4,9 +4,6 @@
 # chats now: Arjun's phone rings, Zoya's gets a quiet alert (no sound). Her quiet hours are hers
 # alone to set. At 10:00 her time nothing arrives again.
 source "$(dirname "$0")/lib.sh"
-# The instance's now (its clock may have moved ahead of the host's), as ISO.
-now_iso() { kv clock show | sed -E 's/.* · ([0-9T:-]+Z) UTC .*/\1/'; }
-zone_at() { node -e 'const h=new Date(process.argv[2]).getUTCHours();let n=((+process.argv[1]-h)%24+24)%24;if(n>14)n-=24;process.stdout.write(n===0?"Etc/GMT":`Etc/GMT${n>0?"-":"+"}${Math.abs(n)}`)' "$1" "$(now_iso)"; }
 q() { kv db "$1" | tail -n +2 | tail -1; }
 CAPTURE="$ROOT/.t3/kin-verify/${KIN_VERIFY_INSTANCE:-default}/userdata/kin-push-capture.jsonl"
 ZOYA="$(q "select person_id from kin_people where display_name = 'Zoya Sheikh'")"
@@ -57,9 +54,17 @@ wait_alert "$ZTOKEN" "$TO_ZOYA"
 [[ "$(alerts "$ZTOKEN" "$TO_ZOYA")" == "1 0 1" ]] ||
   fail "Zoya's phone didn't get one quiet alert outside her hours ($(alerts "$ZTOKEN" "$TO_ZOYA"))"
 
-# 10:00 her time: nothing arrives again.
-kv as owner rpc kin.people.updateProfile "{\"personId\":\"$ZOYA\",\"timeZone\":\"$(zone_at 11)\"}" >/dev/null
-kv clock advance 15h >/dev/null
+# Her day starts: the clock crosses 10:00 in the zone she has been in all along; nothing arrives again.
+hour_in() {
+  local now
+  now="$(now_iso)" || exit 1
+  node -e 'process.stdout.write(new Intl.DateTimeFormat("en-GB",{timeZone:process.argv[1],hour:"2-digit",hourCycle:"h23"}).format(new Date(process.argv[2])))' "$1" "$now"
+}
+before="$(hour_in "$EVENING")"
+kv clock advance 855m >/dev/null
+after="$(hour_in "$EVENING")"
+((10#$before >= 18 && 10#$after >= 10 && 10#$after < 18)) ||
+  fail "the clock didn't cross 10:00 on Zoya's clock (from $before:xx to $after:xx)"
 sleep 10 # the held-post sweep runs on its next tick; nothing must post
 [[ "$(q "select count(*) from kin_messages where body = '$TO_ZOYA'")" == 1 ]] || fail "the relay reached Zoya's chat more than once"
 [[ "$(alerts "$ZTOKEN" "$TO_ZOYA" | cut -d' ' -f1)" == 1 ]] || fail "Zoya's phone was told again at the start of her day"

@@ -128,8 +128,12 @@ async function capture({ directory, connect }: TurnHost, prompt: string) {
 const NOTICE =
   /Delegated tasks? ([^\s,]+)|task\.finished[\s\S]*?taskIds\\*"\s*:\s*\[\s*\\*"([^"\\]+)/;
 
-/** Kin waking the asker because its question's day came (questions/openQuestions.ts dueTurnText). */
-const DUE = /Your question to .+?, asked .+?, got no answer by its day/;
+/**
+ * Kin waking the asker because its question's day came: an ask's (questions/KinAsks.ts, quoted as
+ * event data) or an older question's default (questions/openQuestions.ts dueTurnText).
+ */
+export const DUE =
+  /hasn't answered .+? \(asked \d{4}-\d{2}-\d{2}\)\. Decide: wait \(it ends \d{4}-\d{2}-\d{2}\)|Your question to .+?, asked .+?, got no answer by its day/;
 
 /** What a tool answered, as the agent reads it: the structured result, else its JSON text. */
 const answerOf = (response: unknown): unknown => {

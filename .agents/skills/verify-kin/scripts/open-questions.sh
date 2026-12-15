@@ -9,7 +9,7 @@ ask() { q "select $2 from kin_asks where question like '%$1%' order by serial de
 # Hours from the instance's now until a stored time, plus one: how far the clock moves to pass it.
 hours_to() {
   local moved
-  moved="$(kv clock show | sed -E 's/.*moved \+([0-9]+)m.*/\1/')"
+  moved="$(clock_moved_minutes)" || exit 1
   q "select cast((($1) - unixepoch('subsec') * 1000 - $moved * 60000) / 3600000 as int) + 1"
 }
 until_db() {
@@ -100,6 +100,6 @@ expect_in "$out" "kin_ask: ok" "Finance couldn't withdraw its own ask: $out"
 out="$(kv tool finance kin_ask "{\"close\":\"$SID\"}" --say "withdraw it again" --reply "Already withdrawn.")"
 expect_not_in "$out" "kin_ask: ok" "the same ask was withdrawn twice"
 # Leave the clock a whole number of days ahead, so later scripts' hours of the day still hold.
-moved="$(kv clock show | sed -E 's/.*moved \+([0-9]+)m.*/\1/')"
+moved="$(clock_moved_minutes)"
 (((1440 - moved % 1440) % 1440 == 0)) || kv clock advance "$(((1440 - moved % 1440) % 1440))m" >/dev/null
 pass "Finance asked about W-4 ($QID), a default was refused and a second ask replaced the first; the owner saw it waiting and Zoya didn't; its day woke Finance once and it expired a week on; the INV-1 ask ($SID) was withdrawn once"

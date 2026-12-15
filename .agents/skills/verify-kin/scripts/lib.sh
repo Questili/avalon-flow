@@ -48,5 +48,32 @@ keep() {
   [[ -n "${KV_SCENARIO_EVIDENCE:-}" ]] && printf '%s\n' "$out" >"$KV_SCENARIO_EVIDENCE/$name"
   printf '%s\n' "$out"
 }
+# The instance's clock, which `kv clock` moves ahead of the host's. Each stops the script with the
+# line it couldn't read, so a changed `clock show` can't pass on as an empty time.
+now_iso() {
+  local line re=' ([0-9]{4}-[0-9]{2}-[0-9]{2}T[0-9]{2}:[0-9]{2})Z UTC '
+  line="$(kv clock show)" || exit 1
+  [[ "$line" =~ $re ]] || fail "couldn't read the UTC time in \`kv clock show\`: \"$line\""
+  printf '%sZ' "${BASH_REMATCH[1]}"
+}
+clock_moved_minutes() {
+  local line re='moved \+([0-9]+)m'
+  line="$(kv clock show)" || exit 1
+  [[ "$line" =~ $re ]] || fail "couldn't read how far the clock moved in \`kv clock show\`: \"$line\""
+  printf '%s' "${BASH_REMATCH[1]}"
+}
+# The instance's now in milliseconds: the host's plus the whole minutes `kv clock` moved it.
+now_ms() {
+  local moved
+  moved="$(clock_moved_minutes)" || exit 1
+  # Node, not `date +%s%3N`: BSD date (macOS) prints a literal "3N".
+  echo $(($(node -e 'process.stdout.write(String(Date.now()))') + moved * 60000))
+}
+# A zone whose wall clock reads hour $1 at the instance's now (Etc/GMT-N is UTC+N).
+zone_at() {
+  local now
+  now="$(now_iso)" || exit 1
+  node -e 'const h=new Date(process.argv[2]).getUTCHours();let n=((+process.argv[1]-h)%24+24)%24;if(n>14)n-=24;process.stdout.write(n===0?"Etc/GMT":`Etc/GMT${n>0?"-":"+"}${Math.abs(n)}`)' "$1" "$now"
+}
 # Waits for the server to settle a batch (news waits a minute): moves the instance's clock on.
 flush_news() { kv clock advance "${1:-2m}" >/dev/null; }

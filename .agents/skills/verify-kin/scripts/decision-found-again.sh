@@ -45,7 +45,8 @@ expect_not_in "$(search_as zoya)" '"memory"' "Zoya's search reads memory"
 expect_not_in "$(search_as zoya)" "$WORD" "Zoya's search finds the owner's decision"
 kv as zoya web open tasks >/dev/null
 kv as zoya web click --name "Search" >/dev/null
-kv as zoya web type --name "Search tasks, clients, docs and money" "$WORD" >/dev/null
+# Without Money her box doesn't name it.
+kv as zoya web type --name "Search tasks, clients and docs" "$WORD" >/dev/null
 kv as zoya web wait "Nothing you can see matches" >/dev/null || fail "Zoya's search box didn't settle on nothing"
 expect_not_in "$(kv as zoya web snapshot)" "$QUESTION" "Zoya's search box shows the decision"
 

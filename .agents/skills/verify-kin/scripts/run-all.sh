@@ -10,14 +10,16 @@ ROOT="$(git -C "$HERE" rev-parse --show-toplevel)"
 INSTANCE=default
 QUEUE=
 # told-once-quiet-hours goes first: a relay to someone who just wrote answers them and never waits.
-ALL=(told-once-quiet-hours assign-member-sees relay-owner-to-member
+# remove-and-bring-back runs before the clock moves days: a browser can't take an invite link
+# once the moved clock is past the invite's week (see the skill's notes).
+ALL=(told-once-quiet-hours remove-and-bring-back assign-member-sees relay-owner-to-member
   member-request-to-owner private-task-hidden member-no-money send-card-once overdue-invoice-reminder
   checkin-new-agent lead-adds-milestone owner-money-forms private-client-unnamed team-room-discussion
   character-and-undo github-delegated-task work-change-five-people member-attaches-file agent-page
   project-people-loop member-sees-agent-name lead-undoes-only-me open-questions github-protect-branch
   member-messages-teammate member-own-task member-refused-client member-suggests-playbook quote-invoice-loop
   social-week
-  hours-two-zones relay-marked asker-is-giver remove-and-bring-back teammate-reminder
+  hours-two-zones relay-marked asker-is-giver teammate-reminder
   money-place-follows away-held hand-over-all teammate-request-routed retire-team-agent
   batch-all-or-nothing decision-found-again late-task-told promise-kept
   task-chat-push-lands dismiss-all-mine edited-mail-reaches-agent owner-devices
@@ -28,11 +30,11 @@ if [[ "${1:-}" == "--queue" ]]; then QUEUE=$2; shift 2; fi
 kv() { node "$ROOT/scripts/kin-verify.ts" --instance "$INSTANCE" "$@"; }
 SCRIPTS=("$@")
 [[ ${#SCRIPTS[@]} -eq 0 ]] && SCRIPTS=("${ALL[@]}")
-# Midday on everyone's clock before each script, so the hour it runs at holds nothing back;
-# scripts about hours set their own zones. Etc/GMT-N is UTC+N.
+# Midday on everyone's clock before each script, by the instance's moved clock, so the hour it runs
+# at holds nothing back; scripts about hours set their own zones.
 midday() {
   local zone ids
-  zone="$(node -e 'const h=new Date().getUTCHours();let n=((12-h)%24+24)%24;if(n>14)n-=24;process.stdout.write(n===0?"Etc/GMT":`Etc/GMT${n>0?"-":"+"}${Math.abs(n)}`)')"
+  zone="$(KIN_VERIFY_INSTANCE="$INSTANCE" bash -c 'source "$1/lib.sh"; zone_at 12' run-all "$HERE")" || exit 1
   ids="$(kv db "select person_id from kin_people where removed_at is null" | tail -n +2)"
   for id in $ids; do
     kv as owner rpc kin.people.updateProfile "{\"personId\":\"$id\",\"timeZone\":\"$zone\"}" >/dev/null

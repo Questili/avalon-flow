@@ -7,6 +7,8 @@ import * as NodeReadline from "node:readline";
 
 import { assert, it } from "@effect/vitest";
 
+import { DUE } from "./script-agent.ts";
+
 const AGENT = NodePath.join(import.meta.dirname, "script-agent.ts");
 
 /** One JSON-RPC session with a fresh agent process; each request resolves with its response. */
@@ -211,4 +213,18 @@ it("stops output and ends the turn as cancelled when session/cancel arrives", as
   });
   assert.deepStrictEqual(followUp.result, { stopReason: "end_turn" });
   assert.strictEqual(agent.updates.length, 1);
+});
+
+// The words are read from Kin's source, so a rewording there fails here rather than in a lifecycle run.
+it("knows the wake Kin sends when an ask's day passes", () => {
+  const source = NodeFS.readFileSync(
+    NodePath.join(import.meta.dirname, "../../apps/server/src/kin/questions/KinAsks.ts"),
+    "utf8",
+  );
+  const template = /`(\$\{row\.personName\} hasn't answered [^`]*)`/.exec(source)?.[1];
+  assert.isDefined(template);
+  const text = template!
+    .replace(/\$\{day\([^}]*\)\}/g, "2026-12-14")
+    .replace(/\$\{[^}]*\}/g, "Rhea Kapoor");
+  assert.match(JSON.stringify({ type: "ask", text }), DUE);
 });
