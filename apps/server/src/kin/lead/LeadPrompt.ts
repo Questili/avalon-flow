@@ -741,7 +741,7 @@ export class KinLeadPrompt extends Context.Service<
                       ? `${eventQuote}\n\n${
                           native.personal === undefined
                             ? "A scheduled run of a routine set up in this chat. Do the work now with your normal tools, then send the results with kin_send."
-                            : "The person in this chat scheduled this for themselves. Use only their usual permissions and report here with kin_send. Don't contact anyone else."
+                            : "The person in this chat scheduled this for themselves. Do the work now with their usual tools and permissions, then report here with kin_send."
                         }\n\n${quote(
                           QUOTE_LABELS.chatScheduled,
                           { instruction: native.task.prompt, every: native.every },

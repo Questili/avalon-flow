@@ -1,7 +1,6 @@
 import { handlers as workHandlers } from "../work/mcp/handlers.ts";
 import { withWorkLimitsForTest } from "../agentWorkLimits.testkit.ts";
 import { KinWorkToolkit } from "../work/mcp/tools.ts";
-import { PERSONAL_RUN_REFUSAL } from "../scheduled/personalTools.ts";
 import { pairSession } from "../auth/ProofKeySessions.testkit.ts";
 import { kinSecretsTest } from "./layer.testkit.ts";
 import { assert, it } from "@effect/vitest";
@@ -356,7 +355,7 @@ it.effect(
 
         const [scheduled] = yield* sql<{ id: string }>`SELECT schedule_id AS id FROM kin_schedules
           WHERE org_id = ${orgId} AND source_event = ${sourceEventId} ORDER BY schedule_id`;
-        yield* startAgentWakeup({
+        const scheduledEventId = `event:${yield* startAgentWakeup({
           orgId,
           agentId: chief,
           threadId,
@@ -374,34 +373,12 @@ it.effect(
               runId: "fixture-personal-run",
             },
           }),
-        });
+        })}`;
         const roomPosts = () => sql`SELECT message_id FROM kin_messages WHERE org_id = ${orgId}
-          AND chat_id <> ${direct} ORDER BY message_id`;
+          AND chat_id = ${group} ORDER BY message_id`;
         const before = yield* roomPosts();
-        for (const [name, args] of [
-          ["record_create", { records: [{ title: "Other person's task", owner: "dev" }] }],
-          [
-            "record_create",
-            { records: [{ title: "Put another person on it", owner: "me", alsoOn: ["dev"] }] },
-          ],
-          [
-            "record_create",
-            { records: [{ title: "Promise someone else", owner: "me", promisedTo: "dev" }] },
-          ],
-          ["record_hand_back", { key: "W-1", note: "Please take this back" }],
-        ] as const) {
-          const denied = yield* call(name, args);
-          assert.isFalse(denied.ok, name);
-          assert.include(denied.text, PERSONAL_RUN_REFUSAL, name);
-        }
-        // A comment is a write they could make in their chat: the edit rules decide, not the run.
-        const comment = yield* call("record_comment", { key: "W-1", body: "@dev Check this" });
-        assert.notInclude(comment.text, PERSONAL_RUN_REFUSAL);
-        assert.deepEqual(
-          yield* sql`SELECT key FROM kin_records WHERE org_id = ${orgId}
-            AND register_id = 'work' ORDER BY key`,
-          [],
-        );
+        // A personal scheduled run uses the same tools and access as the teammate's typed turn:
+        // own and shared tasks work, relays reach named teammates, and owner-only tools stay refused.
         const ownTask = yield* call("record_create", {
           records: [{ title: "My own reminder task", owner: "me" }],
         });
@@ -411,12 +388,28 @@ it.effect(
             AND register_id = 'work' ORDER BY key`;
         const [work] = yield* workRows();
         assert.deepInclude(work, { owner_id: teammate.personId, title: "My own reminder task" });
-        const unsafeEdit = yield* call("record_update", { key: work!.key, alsoOn: ["dev"] });
-        assert.isFalse(unsafeEdit.ok, unsafeEdit.text);
-        assert.include(unsafeEdit.text, PERSONAL_RUN_REFUSAL);
         const ownEdit = yield* call("record_update", { key: work!.key, notes: "My note" });
         assert.isTrue(ownEdit.ok, ownEdit.text);
+        const sharedEdit = yield* call("record_update", { key: work!.key, alsoOn: ["dev"] });
+        assert.isTrue(sharedEdit.ok, sharedEdit.text);
         assert.deepEqual(yield* workRows(), [{ ...work!, notes: "My note" }]);
+        const relayed = yield* call("kin_relay", {
+          to: "Dev Kulkarni",
+          text: "Reminder to send Friday status.",
+          sourceEventId: scheduledEventId,
+        });
+        assert.isTrue(relayed.ok, relayed.text);
+        assert.deepStrictEqual(yield* askList(scheduledEventId), {
+          ok: false,
+          text: REFUSAL_WORDS.ownerOnly,
+        });
+        // Runaway bound: a scheduled run cannot create, modify or cancel schedules or reminders.
+        assert.isFalse((yield* personal(scheduledEventId)).ok);
+        assert.isFalse((yield* remind(scheduledEventId, "Runaway reminder")).ok);
+        assert.isFalse(
+          (yield* call("kin_cancel", { itemId: scheduled!.id, sourceEventId: scheduledEventId }))
+            .ok,
+        );
         assert.deepEqual(yield* roomPosts(), before);
 
         const refusesBoth = Effect.fn("test.refusesBoth")(function* (
