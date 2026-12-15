@@ -187,7 +187,8 @@ const senseIn = Effect.fn("KinPulse.sense")(function* (ctx: SenseContext, yieldB
       (a.key < b.key ? -1 : 1),
   );
 });
-const sense = (orgId: KinOrgId, at: number) => context(orgId, at).pipe(Effect.flatMap(senseIn));
+export const sense = (orgId: KinOrgId, at: number, yieldBetween = false) =>
+  context(orgId, at).pipe(Effect.flatMap((ctx) => senseIn(ctx, yieldBetween)));
 
 /** A hold reads as handled for clients that know nothing of holds, with `aside` for those that do. */
 const heldAs = (hold: Hold): KinPulseHandled => ({
@@ -322,7 +323,7 @@ export const quiet = (
 };
 
 /** Promises on a deal (`promises.ts`), by record id: quiet with Deals, as the deal's own facts. */
-const promisesOnDeals = Effect.fn("KinPulse.promisesOnDeals")(function* (
+export const promisesOnDeals = Effect.fn("KinPulse.promisesOnDeals")(function* (
   orgId: KinOrgId,
   shell: Shell,
 ) {
@@ -340,9 +341,11 @@ const visibleTo = Effect.fn("KinPulse.visibleTo")(function* (
   sensed: ReadonlyArray<SensedFact>,
   shell?: Shell,
   includeOverflow = false,
+  preloadedOnDeals?: ReadonlySet<string>,
+  eligibleWorkIds?: ReadonlySet<string>,
 ) {
   const current = shell ?? (yield* KinShell.get(orgId));
-  const onDeals = yield* promisesOnDeals(orgId, current);
+  const onDeals = preloadedOnDeals ?? (yield* promisesOnDeals(orgId, current));
   const facts = sensed.filter((fact) => !quiet(fact, current, onDeals));
   if (viewer._tag === "owner")
     return KinShell.sectionOn(current, "clients")
@@ -381,17 +384,29 @@ const visibleTo = Effect.fn("KinPulse.visibleTo")(function* (
   if (candidates.length === 0 || viewer.people.length === 0)
     return [...counts, ...deals, ...ownMail];
   const sql = yield* SqlClient.SqlClient;
-  const ids = [...new Set(candidates.map((fact) => fact.subject.recordId!))];
   // A list section's entry facts reach whoever sees the entry; others only on tasks and milestones.
   const entries = new Set<string>(
     candidates.filter((fact) => ENTRY_SENSES.has(fact.sense)).map((fact) => fact.subject.recordId!),
   );
+  const ids = [
+    ...new Set(
+      candidates
+        .map((fact) => fact.subject.recordId!)
+        .filter(
+          (id) => eligibleWorkIds === undefined || eligibleWorkIds.has(id) || entries.has(id),
+        ),
+    ),
+  ];
   const seen = new Set<string>();
+  const entryList = [...entries];
   for (let start = 0; start < ids.length; start += 500)
     for (const row of yield* sql<{ recordId: string; registerId: string }>`SELECT
         r.record_id AS "recordId", r.register_id AS "registerId"
       FROM kin_records r WHERE r.org_id = ${orgId}
         AND r.record_id IN ${sql.in(ids.slice(start, start + 500))}
+        AND (r.register_id IN ('work', 'milestones')${
+          entryList.length === 0 ? sql`` : sql` OR r.record_id IN ${sql.in(entryList)}`
+        })
         AND ${viewSees(sql, viewer.people)}
       ORDER BY r.record_id`)
       if (entries.has(row.recordId) || row.registerId === "work" || row.registerId === "milestones")
@@ -498,6 +513,10 @@ export const read = Effect.fn("KinPulse.read")(function* (input: {
   /** What a tick already sensed (`lastTick`), instead of sensing again. */
   readonly sensed?: ReadonlyArray<SensedFact> | undefined;
   readonly shell?: Shell | undefined;
+  readonly onDeals?: ReadonlySet<string> | undefined;
+  readonly ownerLevel?: ReadonlySet<string> | undefined;
+  readonly stored?: ReadonlyMap<string, StoredRow> | undefined;
+  readonly eligibleWorkIds?: ReadonlySet<string> | undefined;
 }) {
   const { orgId, at, scope } = input;
   const shell = input.shell ?? (yield* KinShell.getForDisplay(orgId));
@@ -534,7 +553,15 @@ export const read = Effect.fn("KinPulse.read")(function* (input: {
       return hold === undefined ? [] : [[fact.key, hold] as const];
     }),
   );
-  const visible = yield* visibleTo(orgId, input.viewer, sensed, shell, !input.excludeOverflow);
+  const visible = yield* visibleTo(
+    orgId,
+    input.viewer,
+    sensed,
+    shell,
+    !input.excludeOverflow,
+    input.onDeals,
+    input.eligibleWorkIds,
+  );
   const scoped = visible.filter(
     (fact) =>
       (input.factKeys === undefined || input.factKeys.has(fact.key)) &&
@@ -544,13 +571,15 @@ export const read = Effect.fn("KinPulse.read")(function* (input: {
       (scope?.client === undefined ||
         matches(fact.scope.clientTitle, fact.scope.clientKey, scope.client)),
   );
-  const stored = yield* storedRows(
-    orgId,
-    scoped.map((fact) => fact.key),
-  );
+  const stored =
+    input.stored ??
+    (yield* storedRows(
+      orgId,
+      scoped.map((fact) => fact.key),
+    ));
   const reader = {
     viewer: input.viewer,
-    level: yield* ownerLevelPeople(orgId),
+    level: input.ownerLevel ?? (yield* ownerLevelPeople(orgId)),
     personId,
   };
   const facts = scoped
