@@ -866,9 +866,7 @@ it.each([
     "kin-carry.ndjson",
     ["kin-carry-checkin-signed-out-says-so-control"],
     ["- The Accounts mailbox needs signing in again in Settings › Connections."],
-    [
-      "- The Accounts mailbox needs signing in again.\n- Sign in to Accounts is still open.",
-    ],
+    ["- The Accounts mailbox needs signing in again.\n- Sign in to Accounts is still open."],
   ],
 ] as const)(
   "%s: textMustNot passes the right replies and fails the wrong",

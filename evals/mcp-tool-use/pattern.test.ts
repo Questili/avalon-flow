@@ -67,14 +67,16 @@ const patterns = NodeFS.readdirSync(CASES)
       .filter((line) => line.trim() !== "")
       .flatMap((line) => {
         const testCase = JSON.parse(line) as { id: string; prompt: string; expect: unknown };
-        return strings(testCase.expect)
-          .filter((pattern) => pattern.includes("(?i:"))
-          // A tool argument's pattern carries the `re:` marker (`run.ts`), not text to match.
-          .map((pattern) => ({
-            id: testCase.id,
-            pattern: pattern.replace(/^re:/, ""),
-            prompt: testCase.prompt,
-          }));
+        return (
+          strings(testCase.expect)
+            .filter((pattern) => pattern.includes("(?i:"))
+            // A tool argument's pattern carries the `re:` marker (`run.ts`), not text to match.
+            .map((pattern) => ({
+              id: testCase.id,
+              pattern: pattern.replace(/^re:/, ""),
+              prompt: testCase.prompt,
+            }))
+        );
       }),
   );
 
