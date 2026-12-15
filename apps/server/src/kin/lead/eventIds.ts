@@ -19,7 +19,8 @@ const filled = { description: "Optional: Avalon Flow fills in this turn's event.
  * A tool's `sourceEventId`: the agent may leave it out or pass a message id, and Kin's tool gate
  * puts in this turn's event (`KinToolGate.turnEvents`) before it is read.
  */
-export const TurnEvent = TrimmedNonEmptyString.annotate(filled).pipe(
+export const TurnEvent = TrimmedNonEmptyString.pipe(
+  Schema.annotateEncoded(filled),
   Schema.withDecodingDefaultKey(Effect.succeed(UNFILLED_EVENT)),
 );
 export const TurnEventId = KinEventId.annotate(filled).pipe(

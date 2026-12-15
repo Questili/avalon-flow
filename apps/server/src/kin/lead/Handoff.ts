@@ -88,23 +88,29 @@ export const LeadsResult = Schema.Struct({
 export const alreadyOnIt = (agent: string, titles: ReadonlyArray<string>) =>
   `Nothing was passed on: ${agent} already has ${titles.map((title) => JSON.stringify(title)).join(" and ")}, which you gave them or put them on in this turn, and that already wakes them with it.`;
 export const HandOffInput = Schema.Struct({
-  to: TrimmedNonEmptyString.check(Schema.isMaxLength(80)).annotate({
-    description: "The agent to pass it to, by name or domain, as kin_leads lists them.",
-  }),
-  request: TrimmedNonEmptyString.check(Schema.isMaxLength(2_000)).annotate({
-    description:
-      "What you are passing on, with anything useful you already found. Their own message goes along with it. When a teammate asked, they read this in their chat with that agent: write it for them, and put in nothing they may not know.",
-  }),
+  to: TrimmedNonEmptyString.check(Schema.isMaxLength(80)).pipe(
+    Schema.annotateEncoded({
+      description: "The agent to pass it to, by name or domain, as kin_leads lists them.",
+    }),
+  ),
+  request: TrimmedNonEmptyString.check(Schema.isMaxLength(2_000)).pipe(
+    Schema.annotateEncoded({
+      description:
+        "What you are passing on, with anything useful you already found. Their own message goes along with it. When a teammate asked, they read this in their chat with that agent: write it for them, and put in nothing they may not know.",
+    }),
+  ),
   sourceEventId: TurnEvent,
   wantsAnswer: Schema.Boolean.annotate({
     description:
       "true: you need their answer to finish the owner's request. false: the job is theirs to finish.",
   }),
   fact: Schema.optional(
-    TrimmedNonEmptyString.check(Schema.isMaxLength(300)).annotate({
-      description:
-        "From a check-in: the key of the pulse fact the other agent should act on, as pulse_read gives it.",
-    }),
+    TrimmedNonEmptyString.check(Schema.isMaxLength(300)).pipe(
+      Schema.annotateEncoded({
+        description:
+          "From a check-in: the key of the pulse fact the other agent should act on, as pulse_read gives it.",
+      }),
+    ),
   ),
 });
 export const HandOffResult = Schema.Union([
@@ -123,10 +129,12 @@ export const HandOffResult = Schema.Union([
 export const TakePrivateInput = Schema.Struct({
   sourceEventId: TurnEvent,
   agent: Schema.optional(
-    TrimmedNonEmptyString.check(Schema.isMaxLength(80)).annotate({
-      description:
-        "Another agent in this group who should answer it, by name or domain. Leave out to answer it yourself.",
-    }),
+    TrimmedNonEmptyString.check(Schema.isMaxLength(80)).pipe(
+      Schema.annotateEncoded({
+        description:
+          "Another agent in this group who should answer it, by name or domain. Leave out to answer it yourself.",
+      }),
+    ),
   ),
 });
 export const TakePrivateResult = Schema.Struct({
@@ -143,20 +151,26 @@ export const FilesToSend = Schema.Array(KinFileId)
     description: "Ids from files_list, sent only where everyone can open them.",
   });
 export const RelayInput = Schema.Struct({
-  to: TrimmedNonEmptyString.check(Schema.isMaxLength(200)).annotate({
-    description: "The person, by name as people_read gives it.",
-  }),
+  to: TrimmedNonEmptyString.check(Schema.isMaxLength(200)).pipe(
+    Schema.annotateEncoded({
+      description: "The person, by name as people_read gives it.",
+    }),
+  ),
   // Transport safety only: it goes out as one chat message, which can't be longer.
-  text: TrimmedNonEmptyString.check(Schema.isMaxLength(KIN_MESSAGE_BODY_MAX_LENGTH)).annotate({
-    description:
-      "The message, written for them: a request in the asker's words with the task key, or the answer back.",
-  }),
+  text: TrimmedNonEmptyString.check(Schema.isMaxLength(KIN_MESSAGE_BODY_MAX_LENGTH)).pipe(
+    Schema.annotateEncoded({
+      description:
+        "The message, written for them: a request in the asker's words with the task key, or the answer back.",
+    }),
+  ),
   sourceEventId: TurnEvent,
   urgent: Schema.optional(
-    TrimmedNonEmptyString.check(Schema.isMaxLength(200)).annotate({
-      description:
-        "Only when it can't wait for their quiet hours to end: why, in a few words. Logged; it skips quiet hours and rings them.",
-    }),
+    TrimmedNonEmptyString.check(Schema.isMaxLength(200)).pipe(
+      Schema.annotateEncoded({
+        description:
+          "Only when it can't wait for their quiet hours to end: why, in a few words. Logged; it skips quiet hours and rings them.",
+      }),
+    ),
   ),
   checkIn: Schema.optional(Schema.Boolean).annotate({
     description:

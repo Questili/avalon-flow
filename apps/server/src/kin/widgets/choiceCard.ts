@@ -56,9 +56,11 @@ export const LeadAskInput = Schema.Struct({
         label: KinChoiceOption.fields.label,
         kind: Schema.optionalKey(Schema.Literals(["yes", "no"])),
         run: Schema.optionalKey(
-          KinTrimmedText.check(Schema.isMaxLength(40)).annotate({
-            description: "done, drop or create_list.",
-          }),
+          KinTrimmedText.check(Schema.isMaxLength(40)).pipe(
+            Schema.annotateEncoded({
+              description: "done, drop or create_list.",
+            }),
+          ),
         ),
         action: Schema.optionalKey(Schema.Unknown),
       }),

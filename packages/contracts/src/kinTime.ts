@@ -2,7 +2,10 @@ import * as Schema from "effect/Schema";
 import { TrimmedNonEmptyString } from "./baseSchemas.ts";
 import { ScheduledTaskUpsertSchedule } from "./scheduledTask.ts";
 
-export const TimeOfDay = ScheduledTaskUpsertSchedule.members[1].fields.timeOfDay;
+// The upstream description sits on the decoded side, which tool lists never show.
+export const TimeOfDay = ScheduledTaskUpsertSchedule.members[1].fields.timeOfDay.pipe(
+  Schema.annotateEncoded({ description: "Local time as HH:MM, such as 09:30." }),
+);
 
 // The result follows the runtime's ICU data (Node 25 resolves Asia/Kolkata to Asia/Calcutta).
 export const canonicalTimeZone = (timeZone: string) =>
