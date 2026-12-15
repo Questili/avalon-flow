@@ -144,6 +144,24 @@ describe("MailText", () => {
     ["Microsoft's named stamp that failed", [`mx.microsoft.com 1; ${fail}`], "failed"],
     ["Microsoft's name without its version", [`mx.microsoft.com; ${pass}`], "not checked"],
     ["another server's name", [`mx.harborbank.example 1; ${pass}`], "not checked"],
+    ["an unknown first result", [`relay=1; ${pass}`], "not checked"],
+    [
+      "compauth that did not pass",
+      [
+        `mx.microsoft.com 1; ${pass.replace("compauth=pass reason=100", "compauth=fail reason=601")}`,
+      ],
+      "not checked",
+    ],
+    [
+      "compauth split by a comment",
+      [`mx.microsoft.com 1; ${pass.replace("compauth=pass", "comp(x)auth=pass")}`],
+      "not checked",
+    ],
+    [
+      "a DMARC failure with a comment against its result",
+      [`mx.microsoft.com 1; dmarc=fail(p=reject)header.from=${domain}; ${pass}`],
+      "failed",
+    ],
     ["Microsoft's name twice", [`mx.microsoft.com 1; mx.microsoft.com 1; ${pass}`], "not checked"],
     [
       "a named stamp beside a second result",
