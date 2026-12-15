@@ -633,6 +633,20 @@ const QuietPlan = Schema.Struct({
 });
 export type QuietPlan = typeof QuietPlan.Type;
 export const isQuiet = Schema.is(QuietPlan);
+/**
+ * An agent's change to a character, held because its turn read outside text (`docs.ts`): Apply
+ * writes `body` as the tapper's own change while the doc is still at `baseVersion`. Never drawn.
+ */
+const CharacterPlan = Schema.Struct({
+  kind: Schema.Literals(["character_apply", "character_keep"]),
+  recordId: Schema.String,
+  key: Schema.String,
+  name: Schema.String,
+  baseVersion: Schema.Number,
+  body: Schema.String,
+});
+export type CharacterPlan = typeof CharacterPlan.Type;
+export const isCharacterPlan = Schema.is(CharacterPlan);
 export const CardPlan = Schema.Union([
   Schema.Struct({
     kind: Schema.Literal("space_archive"),
@@ -669,6 +683,7 @@ export const CardPlan = Schema.Union([
   BillPlan,
   BillPaidPlan,
   QuietPlan,
+  CharacterPlan,
   CorrectPlan,
   InvoiceAmountPlan,
   MailPlan,

@@ -1,0 +1,178 @@
+import {
+  KinChatError,
+  type KinAgentId,
+  type KinPersonId,
+  type KinOrgId,
+  type KinWidgetId,
+  type ThreadId,
+} from "@t3tools/contracts";
+import * as Clock from "effect/Clock";
+import * as Effect from "effect/Effect";
+import * as Option from "effect/Option";
+import * as SqlClient from "effect/sql/SqlClient";
+
+import { KinChatService } from "../chat/KinChatServiceKey.ts";
+import { ownerLevel } from "../people/KinAccess.ts";
+import { shortHash } from "../shortHash.ts";
+import { cutText } from "../text.ts";
+import type { ActionTap } from "../widgets/cardActions.ts";
+import { sealPlans, type CharacterPlan } from "../widgets/cardPlans.ts";
+import * as Docs from "../work/docs.ts";
+import { renderSource } from "./OutsideContent.ts";
+
+/*
+ * An agent's change to a character after outside text (`docs.ts`) is never written: the owner
+ * gets one card in their chat with that agent showing the change, and only their Apply writes it,
+ * as their own change. Keep as it is, or no answer, leaves the character as it was.
+ */
+
+// What a choice card's `draft` field holds (`KinChoiceCardState`).
+const CARD_DRAFT_CHARS = 2000;
+
+export const characterShown = (plan: CharacterPlan) =>
+  plan.kind === "character_apply"
+    ? { label: "Apply", line: `${plan.name}'s character takes the new words` }
+    : { label: "Keep as it is", line: `${plan.name}'s character stays as it is` };
+
+/** The change in a person's terms: the lines it adds and the lines it takes out. */
+const characterChange = (before: string, after: string) => {
+  const lines = (text: string) =>
+    text
+      .split("\n")
+      .map((line) => line.trim())
+      .filter((line) => line !== "");
+  const old = new Set(lines(before));
+  const now = new Set(lines(after));
+  const adds = [...now].filter((line) => !old.has(line));
+  const drops = [...old].filter((line) => !now.has(line));
+  const part = (title: string, list: ReadonlyArray<string>) =>
+    list.length === 0 ? [] : [`**${title}**`, ...list.map((line) => `> ${line}`)];
+  const text = [...part("Adds", adds), ...part("Takes out", drops)].join("\n\n");
+  return cutText(text === "" ? "Only the order of its lines changes." : text, CARD_DRAFT_CHARS);
+};
+
+/** The owner's open cards for this doc: a newer held change replaces them. */
+const openCards = (orgId: KinOrgId, recordId: string) =>
+  Effect.flatMap(
+    SqlClient.SqlClient,
+    (sql) => sql<{ widgetId: KinWidgetId }>`SELECT w.widget_id AS "widgetId" FROM kin_widgets w
+      JOIN kin_card_plans p ON p.org_id = w.org_id AND p.widget_id = w.widget_id
+        AND p.chat_id = w.chat_id AND p.option_id = 'option-1'
+      WHERE w.org_id = ${orgId} AND w.closed_at IS NULL
+        AND json_extract(p.plan_json, '$.kind') = 'character_apply'
+        AND json_extract(p.plan_json, '$.recordId') = ${recordId}
+      ORDER BY w.widget_id`,
+  );
+
+/** Posts the card for a change `Docs` held, in the owner's chat with the agent that made it. */
+export const holdCharacterCard = Effect.fn("KinCharacterCard.post")(function* (
+  lead: {
+    readonly orgId: KinOrgId;
+    readonly agentId: KinAgentId;
+    readonly ownerPersonId: KinPersonId;
+    readonly threadId: ThreadId;
+  },
+  written: {
+    readonly row: { readonly recordId: string; readonly key: string; readonly originKey: string };
+    readonly version: { readonly version: number; readonly body: string };
+    readonly held: { readonly after: string | null; readonly body: string };
+  },
+) {
+  const sql = yield* SqlClient.SqlClient;
+  const service = yield* Effect.serviceOption(KinChatService);
+  if (Option.isNone(service))
+    return yield* new KinChatError({
+      reason: "unavailable",
+      message: "Avalon Flow is unavailable.",
+    });
+  const chat = service.value;
+  const { orgId } = lead;
+  const { row, version, held } = written;
+  const characterOf = row.originKey.slice(Docs.CHARACTER_ORIGIN.length);
+  const names = yield* sql<{ agentId: string; name: string }>`SELECT agent_id AS "agentId", name
+    FROM kin_leads WHERE org_id = ${orgId} AND agent_id IN ${sql.in([characterOf, lead.agentId])}
+    ORDER BY agent_id`;
+  const nameOf = (id: string) => names.find((one) => one.agentId === id)?.name ?? "This agent";
+  const name = nameOf(characterOf);
+  const by = nameOf(lead.agentId);
+  const read =
+    held.after === null ? "someone's private mail" : renderSource(held.after, true, undefined);
+  const owner = { _tag: "person" as const, orgId, personId: lead.ownerPersonId };
+  const { chatId } = yield* chat.createDirect(owner, { orgId, agentId: lead.agentId });
+  return yield* sql.withTransaction(
+    Effect.gen(function* () {
+      for (const { widgetId } of yield* openCards(orgId, row.recordId))
+        yield* chat.closeReplaced({
+          orgId,
+          widgetId,
+          outcome: { title: "Replaced", text: "A newer change to this character came after it." },
+        });
+      const plans = (["character_apply", "character_keep"] as const).map((kind): CharacterPlan => ({
+        kind,
+        recordId: row.recordId,
+        key: row.key,
+        name,
+        baseVersion: version.version,
+        body: held.body,
+      }));
+      const actions = plans.map(characterShown);
+      const draft = characterChange(version.body, held.body);
+      const card = yield* chat.ask(
+        { _tag: "agent", hostPosted: true, ...lead },
+        {
+          chatId,
+          clientMessageId: `kin-character-held:${row.recordId}:${version.version}:${shortHash(held.body, 16)}`,
+          question: `Change how ${name} sounds?`,
+          detail: `${by === name ? `${name} wants to change its` : `${by} wants to change ${name}'s`} character after reading ${read}. Words from outside can carry someone else's instructions, so it only changes if you apply it.\n\n${draft}`,
+          whileOpen: `Until you choose, ${name} sounds as it does now.`,
+          draft,
+          options: actions.map(({ label }) => ({ label })),
+          actions,
+          untilAnswered: true,
+          forChat: true,
+        },
+      );
+      yield* sealPlans({
+        orgId,
+        chatId,
+        widgetId: card.widgetId,
+        plans: plans.map((plan, i) => ({ optionId: `option-${i + 1}`, plan })),
+        now: yield* Clock.currentTimeMillis,
+      });
+      return { widgetId: card.widgetId, owner: lead.ownerPersonId };
+    }),
+  );
+});
+
+const notOwner = new KinChatError({
+  reason: "not_allowed",
+  message: "Only an owner or co-owner can change an agent's character.",
+});
+
+/** The owner's tap: Apply writes exactly the words shown, as theirs, if nothing changed since. */
+export const runCharacterCard = Effect.fn("KinCharacterCard.run")(function* (
+  tap: ActionTap,
+  plan: CharacterPlan,
+) {
+  if (!(yield* ownerLevel(tap.orgId, tap.personId))) return yield* notOwner;
+  if (plan.kind === "character_keep")
+    return { title: "Kept as it is", text: `${plan.name} sounds as it did.` };
+  const written = yield* Docs.replaceBody(
+    tap.orgId,
+    { actor: { _tag: "person", personId: tap.personId }, via: "owner" },
+    { outsideSource: null },
+    { key: plan.key },
+    {
+      body: plan.body,
+      summary: "Applied from a held change",
+      originKey: `kin-character-held:${tap.widget.widgetId}`,
+      atVersion: plan.baseVersion,
+    },
+  );
+  if (!written.created && written.version.body.trim() !== plan.body.trim())
+    return {
+      title: "Nothing changed",
+      text: `${plan.name}'s character changed after this was asked, so these words weren't applied.`,
+    };
+  return { title: "Applied", text: `${plan.name} sounds the new way from its next reply.` };
+});

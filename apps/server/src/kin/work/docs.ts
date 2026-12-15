@@ -70,9 +70,11 @@ import {
   isDirectPersonHandEdit,
   markedHostSurvives,
   labelledReadByAgent,
+  outsideStamp,
   renderSource,
   stampedTextSurvives,
 } from "../lead/OutsideContent.ts";
+import { privateTo } from "../connections/privateTurn.ts";
 
 /**
  * Docs over the records engine: a doc is a `docs` entry, so owner, client, project, label, links
@@ -160,6 +162,14 @@ const transaction = <A, E extends { readonly _tag: string }, R>(effect: Effect.E
 
 /** An agent's character is a doc found by this origin (`characters.ts`), changed on its page. */
 export const CHARACTER_ORIGIN = "kin-character:";
+/**
+ * SQL for "version `v` is an agent's, written after outside text": a character in this state is
+ * never carried as instructions (`characters.ts`), and an agent's change on top of it waits for a
+ * tap. Only a person's own write (their page, or their tap on the card) clears it.
+ */
+export const agentAfterOutsideSql = (v: string) =>
+  `(${v}.actor_kind = 'agent' AND (${v}.outside_source IS NOT NULL OR EXISTS (
+    SELECT 1 FROM kin_wakeup_outside_reads o WHERE o.org_id = ${v}.org_id AND o.wakeup_id = ${v}.wakeup_id)))`;
 /** The company's What we sell is the doc with this origin; `offerings.ts` keeps the same, as a test pins. */
 export const OFFERINGS_ORIGIN = "kin-offerings";
 
@@ -725,6 +735,48 @@ const hasUnreplacedOutsideSection = Effect.fn("KinDocs.hasUnreplacedOutsideSecti
   );
 });
 
+/** An agent's change to a character that `revise` held for the owner's tap instead of writing. */
+export type HeldWrite = {
+  readonly row: RecordRow;
+  readonly version: VersionRow;
+  readonly created: false;
+  readonly held: {
+    readonly after: string | null;
+    readonly title: string;
+    readonly body: string;
+    readonly summary: string;
+  };
+};
+export const isHeld = (written: object): written is HeldWrite => "held" in written;
+
+/**
+ * Why an agent's change to a character waits for the owner's tap, as the stamp to name on the
+ * card: its turn read outside text or a person's private mail, or it builds on a version that did.
+ */
+const characterHeld = Effect.fn("KinDocs.characterHeld")(function* (
+  orgId: KinOrgId,
+  writer: Writer,
+  provenance: Provenance,
+  row: RecordRow,
+  current: VersionRow,
+) {
+  if (writer.actor._tag !== "agent" || !row.originKey.startsWith(CHARACTER_ORIGIN))
+    return undefined;
+  if (typeof provenance.outsideSource === "string") return { after: provenance.outsideSource };
+  const sql = yield* SqlClient.SqlClient;
+  if (writer.wakeupId !== undefined) {
+    const turn = { orgId, wakeupId: writer.wakeupId };
+    const stamp = yield* outsideStamp(turn);
+    if (stamp !== undefined) return { after: stamp };
+    if ((yield* privateTo(turn)) !== null) return { after: null };
+  }
+  const [built] = yield* sql<{ outsideSource: string | null }>`SELECT v.outside_source AS
+      "outsideSource" FROM kin_doc_versions v
+    WHERE v.org_id = ${orgId} AND v.record_id = ${row.recordId} AND v.version = ${current.version}
+      AND ${sql.literal(agentAfterOutsideSql("v"))}`;
+  return built === undefined ? undefined : { after: built.outsideSource };
+});
+
 /** A new version from the current one, logged on the entry; `title` renames it with it. */
 const revise = Effect.fn("KinDocs.revise")(function* (
   orgId: KinOrgId,
@@ -744,6 +796,17 @@ const revise = Effect.fn("KinDocs.revise")(function* (
     readonly outsideSource?: string | null;
   },
 ) {
+  const held = yield* characterHeld(orgId, writer, provenance, row, current);
+  // Nothing is written: the caller shows the owner the change on a card, which applies it.
+  if (held !== undefined) {
+    const kept: HeldWrite = {
+      row,
+      version: current,
+      created: false,
+      held: { ...held, title: next.title, body: next.body, summary: next.summary },
+    };
+    return kept;
+  }
   const records = yield* KinRecords;
   const now = yield* Clock.currentTimeMillis;
   const version = current.version + 1;

@@ -26,6 +26,7 @@ import { companyMoney } from "../work/companyProfile.ts";
 import { agentChanges, ownerLevelUndoAgentChange } from "./agentChanges.ts";
 import { KIN_OWNER_LEVEL } from "../work/teamView.ts";
 import { KinIdentity } from "../chat/KinIdentity.ts";
+import { agentAfterOutsideSql } from "../work/docs.ts";
 
 const CHARACTER_ORIGIN = "kin-character:";
 const decodeQuiet = Schema.decodeUnknownOption(
@@ -48,7 +49,8 @@ export const agentCharacterFor = Effect.fn("KinAgentPage.character")(function* (
     WHERE r.org_id = ${orgId} AND r.register_id = 'docs'
       AND r.origin_key = ${`${CHARACTER_ORIGIN}${agentId}`} AND r.state <> 'dropped'
       AND v.version = (SELECT MAX(w.version) FROM kin_doc_versions w
-        WHERE w.org_id = v.org_id AND w.record_id = v.record_id)
+        WHERE w.org_id = v.org_id AND w.record_id = v.record_id
+          AND NOT ${sql.literal(agentAfterOutsideSql("w"))})
     ORDER BY r.key`.pipe(Effect.mapError(persistence));
   const kin = kinPartFor(lead.domain, lead.name, yield* companyMoney(orgId));
   return {

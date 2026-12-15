@@ -37,7 +37,7 @@ import { answerReceiptCard } from "../gendocs/receiptProposals.ts";
 import { receiptDocument } from "../gendocs/receipts.ts";
 import { answerCurrencyCard } from "./statements/statementReview.ts";
 import * as CardActions from "../widgets/cardActions.ts";
-import { archiveCards, isFactCard, isQuiet } from "../widgets/cardPlans.ts";
+import { archiveCards, isCharacterPlan, isFactCard, isQuiet } from "../widgets/cardPlans.ts";
 import { KinRecords } from "./KinRecords.ts";
 import { answerUnconfirmed } from "./unconfirmedFacts.ts";
 import { iso } from "../dayText.ts";
@@ -132,14 +132,16 @@ export const answerChoice = Effect.fn("KinCardAnswers.answer")(function* (
     if (input.plan.kind === "mail_cancel") yield* sql.afterCommit(tasksReread(input.orgId));
     return done;
   }
-  // Kin's own route, suggestion, sender, leaver, quiet-run and fact cards: no decision to remember.
+  // Kin's own route, suggestion, sender, leaver, quiet-run, character and fact cards: no decision
+  // to remember.
   if (
     input.plan?.kind === "let_talk" ||
     input.plan?.kind === "recommend" ||
     input.plan?.kind === "bill_sender" ||
     input.plan?.kind === "leaver" ||
     input.plan?.kind === "undo_repaid" ||
-    (input.plan !== undefined && (isQuiet(input.plan) || isFactCard(input.plan)))
+    (input.plan !== undefined &&
+      (isQuiet(input.plan) || isCharacterPlan(input.plan) || isFactCard(input.plan)))
   )
     return yield* CardActions.run(input, input.plan, {
       records: yield* KinRecords,
