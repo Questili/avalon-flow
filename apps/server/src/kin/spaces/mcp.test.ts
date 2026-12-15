@@ -549,7 +549,11 @@ it.effect("space_shape changes only the asker's bar and checks live Space access
     assert.include(moved.receipt, "Team board");
     assert.include(moved.receipt, "Bottom bar");
     assert.deepStrictEqual((yield* bar(zoya)).personal.tabs, ["space:" + team, "tasks", "clients"]);
-    yield* act("clients", "unpin");
+    // The model's reason rides along; it isn't a layout change.
+    yield* SpaceTools.shape(
+      scope,
+      decodeShape({ space: "clients", bar: "unpin", why: "Zoya asked to take Clients off" }),
+    );
     assert.deepStrictEqual((yield* bar(zoya)).personal.tabs, ["space:" + team, "tasks"]);
     for (const id of [made.space, "money", "unknown", "team-foreignboard0001"])
       yield* Effect.flip(act(id, "pin"));
