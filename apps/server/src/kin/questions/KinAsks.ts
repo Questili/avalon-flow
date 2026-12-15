@@ -67,7 +67,7 @@ import { retell } from "../pulse/retell.ts";
 import { REFUSAL_WORDS } from "../refusalWords.ts";
 import { answerFromWords } from "./answerFromWords.ts";
 import { isOwnerLevelSql, ownerLevel, ownsAgent } from "../people/KinAccess.ts";
-import { holders, holds } from "../people/KinHandovers.ts";
+import { holders, holds } from "../people/handoverRows.ts";
 import { personHoldNow } from "../triggers/quietHold.ts";
 import { hoursStartAfter } from "../triggers/quietHours.ts";
 import {

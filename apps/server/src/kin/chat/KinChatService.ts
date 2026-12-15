@@ -145,7 +145,7 @@ import { answerShellChange } from "../shell/changes.ts";
 import { KinRefreshHub, KinRefreshObserver, KinWorkRefresh } from "./KinRefreshHub.ts";
 import { failedReplyRequest, replaceSystemNotice } from "./systemNotice.ts";
 import { docsForViewer } from "./privateDocs.ts";
-import { holds } from "../people/KinHandovers.ts";
+import { holds } from "../people/handoverRows.ts";
 import { cardsForViewer, OPEN_CARD_HANDOVERS, sendTapRefused } from "./privateCards.ts";
 import { previewRow } from "./chatRowPreview.ts";
 import { compactInboxSnapshot } from "./inboxGroupRows.ts";

@@ -22,7 +22,7 @@ import * as KinSchedules from "../triggers/kinSchedules.ts";
 import { nativeTapPending } from "../triggers/nativeTap.ts";
 import { validZone } from "../runtime/NotificationPolicy.ts";
 import { setWeeklyPipeline, weeklyPipelineOf } from "../work/dealStages.ts";
-import { holds } from "../people/KinHandovers.ts";
+import { holds } from "../people/handoverRows.ts";
 import { ownerOnly, viewerOf } from "../work/ownerWork.ts";
 import { ownerZone } from "../work/recordRows.ts";
 import { coveredToday } from "./checkIn.ts";

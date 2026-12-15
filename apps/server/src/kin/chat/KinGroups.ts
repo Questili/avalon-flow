@@ -58,7 +58,7 @@ import { invoiceReaders } from "../work/teamView.ts";
 import { KinRecords } from "../work/KinRecords.ts";
 import { putOnTask, syncTaskChatHistoryFloor } from "../work/taskDiscuss.ts";
 import * as Reach from "../lead/Reach.ts";
-import { holds } from "../people/KinHandovers.ts";
+import { holds } from "../people/handoverRows.ts";
 import { ownerLevel } from "../people/KinAccess.ts";
 import { KinPresence, syncQueued } from "../reply/KinPresence.ts";
 import * as Hub from "./KinChatHub.ts";

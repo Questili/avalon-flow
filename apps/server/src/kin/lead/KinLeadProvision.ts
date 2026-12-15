@@ -45,7 +45,7 @@ import { modelChangeNotice } from "../dreaming/dreamModel.ts";
 import * as Memory from "../memory/Memory.ts";
 import { KinPresence, syncQueued } from "../reply/KinPresence.ts";
 import { isOwnerHimself, ownerLevel, ownerLevelSql, ownsAgent } from "../people/KinAccess.ts";
-import { holders, holds } from "../people/KinHandovers.ts";
+import { holders, holds } from "../people/handoverRows.ts";
 import { directChatWith } from "../triggers/deferralOrigin.ts";
 import { closeDirect, setPeoplePair } from "./directClose.ts";
 import { KinEventQueue } from "./KinEventQueue.ts";

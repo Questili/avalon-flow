@@ -12,7 +12,7 @@ import * as Option from "effect/Option";
 import * as SqlClient from "effect/sql/SqlClient";
 
 import { KinChatService } from "../chat/KinChatServiceKey.ts";
-import { holders, holds } from "../people/KinHandovers.ts";
+import { holders, holds } from "../people/handoverRows.ts";
 import { shortHash } from "../shortHash.ts";
 import { cutText } from "../text.ts";
 import type { ActionTap } from "../widgets/cardActions.ts";

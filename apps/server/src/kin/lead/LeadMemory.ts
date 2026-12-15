@@ -75,7 +75,7 @@ import {
   suggest,
   teamMemoryOn,
 } from "../memory/sensitivity.ts";
-import { holds } from "../people/KinHandovers.ts";
+import { holds } from "../people/handoverRows.ts";
 import { ownerLevel, ownerLevelSql } from "../people/KinAccess.ts";
 import { personMiss, personNamed } from "../people/personNamed.ts";
 import {

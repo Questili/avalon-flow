@@ -91,3 +91,30 @@ export const heldHandovers = Effect.fn("KinHandovers.held")(function* (
     scope === undefined ? { thing } : { thing, scope },
   );
 });
+
+/** Whether this person holds `thing` (and `scope`, when given) now. */
+export const holds = Effect.fn("KinHandovers.holds")(
+  function* (orgId: KinOrgId, personId: KinPersonId, thing: KinHandoverThing, scope?: string) {
+    const sql = yield* SqlClient.SqlClient;
+    const [row] = yield* sql<{ held: number }>`SELECT ${sql.literal(
+      holdsSql("o.org_id", "o.person_id", thing, scope === undefined ? undefined : "o.scope"),
+    )} AS held FROM (SELECT ${orgId} AS org_id, ${personId} AS person_id, ${scope ?? ""} AS scope) o`;
+    return row?.held === 1;
+  },
+  Effect.mapError(toPersistenceSqlError("KinHandovers.holds")),
+);
+
+/** Who holds `thing` now, owners included: whom a card about it goes to. */
+export const holders = Effect.fn("KinHandovers.holders")(
+  function* (orgId: KinOrgId, thing: KinHandoverThing, scope?: string) {
+    const sql = yield* SqlClient.SqlClient;
+    const rows = yield* sql<{ personId: string }>`SELECT p.person_id AS "personId"
+      FROM kin_people p, (SELECT ${scope ?? ""} AS scope) o
+      WHERE p.org_id = ${orgId} AND p.removed_at IS NULL AND ${sql.literal(
+        holdsSql("p.org_id", "p.person_id", thing, scope === undefined ? undefined : "o.scope"),
+      )}
+      ORDER BY p.person_id`;
+    return new Set(rows.map((row) => KinPersonId.make(row.personId)));
+  },
+  Effect.mapError(toPersistenceSqlError("KinHandovers.holders")),
+);

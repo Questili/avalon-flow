@@ -17,7 +17,7 @@ import { ServerSettingsService } from "../../serverSettings.ts";
 import { KinChatService, type ChoiceAnswerHandler } from "../chat/KinChatServiceKey.ts";
 import type { CardPlan } from "../widgets/cardPlans.ts";
 import { seedCharacters } from "./characters.ts";
-import { holds } from "../people/KinHandovers.ts";
+import { holds } from "../people/handoverRows.ts";
 import { turnAsker } from "./Audience.ts";
 import { create, leadsIn, update } from "./KinLeadProvision.ts";
 import { askAgentCard } from "./characterCard.ts";
