@@ -3996,7 +3996,7 @@ const make = Effect.gen(function* () {
     people: People,
     input: KinConnectionCallsInput,
   ) {
-    yield* manage(people, input.orgId);
+    yield* manage(people, input.orgId, true);
     const caller = people.find((person) => person.orgId === input.orgId)?.personId;
     const limit = input.limit ?? 50;
     const [beforeAt, beforeId] = (input.before ?? "").split(":");

@@ -12,7 +12,6 @@ import {
   KinOrgId,
   KinRpcs,
   RpcScopeAuthorization,
-  kinHandoverAccess,
   kinRpcAccess,
   WsRpcGroup,
 } from "@t3tools/contracts";
@@ -442,7 +441,7 @@ it.layer(accessLayer)("KIN_RPC_ACCESS", (it) => {
         ] as const) {
           assert.include(table.coOwner, method);
           assert.notInclude(table.member, method);
-          assert.strictEqual(kinRpcAccess(method), kinHandoverAccess("connections"));
+          assert.strictEqual(kinRpcAccess(method), "owner_level");
           assert.strictEqual(CLIENT_GUARDED_RPC_SCOPES[method], AuthKinChatScope);
         }
         for (const method of [
@@ -548,13 +547,15 @@ it.layer(accessLayer)("KIN_RPC_ACCESS", (it) => {
           "kin.connections.list",
           "kin.connections.update",
           "kin.connections.moveMailbox",
-          "kin.mailRules.create",
           "kin.github.repos.set",
           "kin.pictures.set",
           "kin.social.list",
         ])
           assert.isTrue(yield* allowed("ravi", method), method);
         for (const method of [
+          "kin.connections.calls",
+          "kin.mailRules.create",
+          "kin.mailRules.preview",
           "kin.connections.setKey",
           "kin.connections.setSignInClient",
           "kin.connections.sendEdited",

@@ -1343,6 +1343,10 @@ describe("KinConnections", () => {
         assert.strictEqual((yield* connections.list(mate, { orgId })).connections.length, 1);
         yield* connections.refreshTools(mate, ref);
         assert.strictEqual(
+          (yield* connections.calls(mate, { orgId }).pipe(Effect.flip)).reason,
+          "not_allowed",
+        );
+        assert.strictEqual(
           (yield* connections
             .setKey(mate, { ...ref, key: Redacted.make("other") })
             .pipe(Effect.flip)).reason,

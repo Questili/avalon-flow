@@ -1743,9 +1743,11 @@ const make = Effect.gen(function* () {
     const message = yield* repo.insertMessage({
       orgId: identity.orgId,
       audience:
-        input.serverMailRule === true || input.forChat === true
-          ? "chat"
-          : yield* authorAudience(identity),
+        input.serverMailRule === true
+          ? "owner"
+          : input.forChat === true
+            ? "chat"
+            : yield* authorAudience(identity),
       caller: identity._tag === "agent" ? identity.caller : undefined,
       wakeupId: identity._tag === "agent" ? identity.wakeupId : undefined,
       placeReplyFigures: input.placeReplyFigures,
@@ -2499,7 +2501,7 @@ const make = Effect.gen(function* () {
     const at = yield* now;
     const updated = yield* repo.updateWidget({
       ...widget,
-      audience: "chat",
+      audience: "owner",
       expectedRevision: widget.revision,
       state,
       closedAt: at,
@@ -3516,7 +3518,11 @@ const make = Effect.gen(function* () {
     };
     yield* repo.insertWidget({
       ...widget,
-      audience: mailRule || input.forChat === true ? "chat" : yield* authorAudience(identity),
+      audience: mailRule
+        ? "owner"
+        : input.forChat === true
+          ? "chat"
+          : yield* authorAudience(identity),
     });
     if (input.file !== undefined)
       yield* repo.attachCardFile({
@@ -6191,7 +6197,7 @@ const make = Effect.gen(function* () {
         const at = yield* now;
         const closed = yield* repo.updateWidget({
           ...older,
-          audience: "chat",
+          audience: "owner",
           state: { ...state, decision: { status: "replaced" } } satisfies KinMailRuleCardState,
           expectedRevision: older.revision,
           closedAt: at,
