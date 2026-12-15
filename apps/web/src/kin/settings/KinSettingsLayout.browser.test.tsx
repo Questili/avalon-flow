@@ -39,4 +39,18 @@ describe("a settings row with several controls", () => {
     const controls = screen.getByTestId("controls").element().getBoundingClientRect();
     expect(controls.top).toBeLessThan(detail.bottom);
   });
+
+  it("drops a plain row's control below its title rather than crushing it (large text)", async () => {
+    await using screen = await render(
+      <div style={{ width: 240 }}>
+        <KinSettingsRow
+          title={<span data-testid="title">Morning check-in</span>}
+          control={<span data-testid="controls" className="block w-40" />}
+        />
+      </div>,
+    );
+    const title = screen.getByTestId("title").element().getBoundingClientRect();
+    const controls = screen.getByTestId("controls").element().getBoundingClientRect();
+    expect(controls.top).toBeGreaterThanOrEqual(title.bottom);
+  });
 });

@@ -121,6 +121,7 @@ import { Toggle, ToggleGroup } from "../components/ui/toggle-group";
 import { useLocalStorage } from "../hooks/useLocalStorage";
 import { useStableCallback } from "../hooks/useStableCallback";
 import { cn } from "../lib/utils";
+import { KIN_TOUCH_HIT } from "./kinTouchHit";
 import {
   SPACE_RAISED,
   SPACE_ROW_STATES,
@@ -589,7 +590,7 @@ export function KinWorkTaskList(
           switch (item.type) {
             case "heading":
               return (
-                <div className="mx-auto flex w-full max-w-5xl items-center gap-2 px-5 pt-3.5 pb-1.5">
+                <div className="mx-auto flex w-full max-w-5xl items-center gap-2 px-5 pt-3.5 pb-1.5 pointer-coarse:pb-2">
                   {item.fold !== undefined ? (
                     <>
                       <h3 className="-ms-2 min-w-0">
@@ -597,7 +598,7 @@ export function KinWorkTaskList(
                           type="button"
                           aria-expanded={item.fold.open}
                           onClick={() => setDelegatedOpen((open) => !open)}
-                          className="flex min-h-7 min-w-0 items-center gap-1 rounded-md px-2 text-start text-sm font-semibold text-foreground outline-none ring-ring hover:bg-accent focus-visible:ring-2 focus-visible:ring-inset"
+                          className={`${KIN_TOUCH_HIT} flex min-h-7 min-w-0 items-center gap-1 rounded-md px-2 text-start text-sm font-semibold text-foreground outline-none ring-ring hover:bg-accent focus-visible:ring-2 focus-visible:ring-inset`}
                         >
                           <span className="min-w-0 truncate">{item.title}</span>
                           <ChevronRightIcon

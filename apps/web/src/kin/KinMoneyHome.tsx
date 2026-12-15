@@ -84,7 +84,8 @@ export function KinMoneyGroup(props: {
 
 /**
  * A row with its name and line on the left and its exact amounts on the right. The amounts never
- * shrink; the name takes the squeeze, and the line wraps so a status word is never cut.
+ * shrink; the name takes the squeeze down to a readable width (at large text the amounts drop
+ * below it), and the line wraps so a status word is never cut.
  */
 export function KinMoneyRow(props: {
   readonly label: string;
@@ -103,8 +104,8 @@ export function KinMoneyRow(props: {
   const late = props.late ?? null;
   const body = (
     <>
-      <span className="flex min-w-0 flex-1 flex-col gap-0.5">
-        <span className="line-clamp-2 text-sm break-words text-foreground">{props.label}</span>
+      <span className="flex min-w-[min(100%,--spacing(24))] flex-1 flex-col gap-0.5">
+        <span className="text-sm break-words text-foreground">{props.label}</span>
         {line === null && late === null ? null : (
           <span
             className={cn(
@@ -120,7 +121,7 @@ export function KinMoneyRow(props: {
         )}
       </span>
       {amounts.length === 0 && props.about == null ? null : (
-        <span className="flex shrink-0 flex-col items-end text-sm text-foreground tabular-nums">
+        <span className="ms-auto flex shrink-0 flex-col items-end text-sm text-foreground tabular-nums">
           {amounts.map((amount) => (
             <Amount key={amount} text={amount} className="font-semibold" />
           ))}
@@ -134,7 +135,7 @@ export function KinMoneyRow(props: {
       )}
     </>
   );
-  const shape = "flex min-h-12 w-full items-center gap-3 px-3 py-2 text-start";
+  const shape = "flex min-h-12 w-full flex-wrap items-center gap-x-3 gap-y-1 px-3 py-2 text-start";
   return (
     <li>
       {onOpen === null ? (
