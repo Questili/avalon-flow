@@ -33,7 +33,11 @@ import { KinChatRepository } from "../chat/KinChatRepository.ts";
 import type { PersonIdentity } from "../chat/KinIdentity.ts";
 import { KinRefreshObserver } from "../chat/KinRefreshHub.ts";
 import { KinConnections } from "../connections/ConnectionsService.ts";
-import { looksLikeSignInMail } from "../connections/MailText.ts";
+import {
+  looksLikeSignInMail,
+  type SenderCheckReason,
+  type SenderCheckVerdict,
+} from "../connections/MailText.ts";
 import { DAY_MS } from "../durations.ts";
 import { KinEventQueue } from "../lead/KinEventQueue.ts";
 import { ownerLevelSql } from "../people/KinAccess.ts";
@@ -136,12 +140,13 @@ type Candidate = WakeMail & {
   readonly noticedAt: number;
   readonly class: string | null;
   readonly hasFile: 0 | 1 | null;
-  readonly senderCheck: "passed" | "failed" | "not checked" | null;
+  readonly senderCheck: SenderCheckVerdict | null;
+  readonly senderCheckReason: SenderCheckReason | null;
 };
 
 type HeaderFacts = Pick<
   Parameters<typeof matchMailRule>[1],
-  "subject" | "fromAddress" | "senderCheck"
+  "subject" | "fromAddress" | "senderCheck" | "senderCheckReason"
 >;
 
 const toPreviewMail = ({ arrivalId, fromAddress, receivedAt }: Candidate) => ({
@@ -494,7 +499,8 @@ const make = Effect.gen(function* () {
     return yield* sql<Candidate>`SELECT arrival_id AS "arrivalId", connection_id AS "connectionId",
       message_id AS "messageId", from_address AS "fromAddress", received_at AS "receivedAt",
       thread_id AS "threadId", COALESCE(rule_mail_key, mail_key) AS "mailKey",
-      noticed_at AS "noticedAt", class, has_file AS "hasFile", sender_check AS "senderCheck"
+      noticed_at AS "noticedAt", class, has_file AS "hasFile", sender_check AS "senderCheck",
+      sender_check_reason AS "senderCheckReason"
       FROM kin_arrivals WHERE org_id = ${orgId} AND connection_id = ${connectionId}
         AND class NOT IN ('gap', 'own', 'sign_in', 'failed_checks') AND noticed_at >= ${since}
         AND COALESCE(received_at, noticed_at) >= ${since}
@@ -661,7 +667,12 @@ const make = Effect.gen(function* () {
         const facts =
           sender === undefined
             ? { subject }
-            : { subject, fromAddress: sender.fromAddress, senderCheck: sender.senderCheck };
+            : {
+                subject,
+                fromAddress: sender.fromAddress,
+                senderCheck: sender.senderCheck,
+                senderCheckReason: sender.senderCheckReason,
+              };
         if (select(filter, candidate, {}, facts) === "match") {
           chosen = { candidate, facts };
           break;
@@ -692,7 +703,8 @@ const make = Effect.gen(function* () {
         const [stored] = yield* sql<Candidate>`SELECT arrival_id AS "arrivalId",
         connection_id AS "connectionId", message_id AS "messageId", thread_id AS "threadId",
         COALESCE(rule_mail_key, mail_key) AS "mailKey", from_address AS "fromAddress", received_at AS "receivedAt",
-        noticed_at AS "noticedAt", class, has_file AS "hasFile", sender_check AS "senderCheck"
+        noticed_at AS "noticedAt", class, has_file AS "hasFile", sender_check AS "senderCheck",
+        sender_check_reason AS "senderCheckReason"
         FROM kin_arrivals WHERE org_id = ${orgId} AND arrival_id = ${arrivalId}
           AND connection_id = ${current.connectionId}`;
         if (
