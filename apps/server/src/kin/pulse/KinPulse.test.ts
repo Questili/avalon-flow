@@ -1200,6 +1200,8 @@ describe("KinPulse", () => {
     yield* scopesNamed(orgId);
     // Her other late task is done: the follow-up is all she has open.
     yield* sql`UPDATE kin_records SET state = 'done' WHERE record_id = 'r-W-8'`;
+    // The seed's unplanned P-2 would draft the owner a plan: no part of her day.
+    yield* sql`UPDATE kin_records SET state = 'done' WHERE record_id = 'r-P-2'`;
     yield* insert({
       id: "W-30",
       dueAt: B + 2 * DAY,
@@ -1891,6 +1893,62 @@ describe("KinPulse", () => {
       }).pipe(Effect.provide(chatLayer)),
   );
 
+  it.effect.each(["member", "co_owner"])(
+    "an owner whose access was never stored gets the project plan and the unlooked-after deal, never a %s",
+    (mateAccess) =>
+      Effect.gen(function* () {
+        yield* seed;
+        const sql = yield* SqlClient.SqlClient;
+        // The owner's row has no stored kind: owning the leads is what makes it the owner's.
+        yield* sql`UPDATE kin_people SET access = ${mateAccess} WHERE person_id = ${mate}`;
+        yield* sql`INSERT INTO kin_registers (org_id, register_id, name, key_prefix, built_in,
+              created_at)
+            VALUES (${orgId}, 'deals', 'deals', 'DL', 1, 0)`;
+        yield* scopesNamed(orgId);
+        const fresh = NOON_LA - 2 * DAY;
+        yield* insert({ id: "DL-3", list: "deals", partyId: "r-C-2", createdAt: fresh });
+        // His own late task for a client: a mail wake.
+        yield* insert({
+          id: "W-70",
+          dueAt: B + 2 * DAY,
+          ownerKind: "person",
+          ownerId: owner,
+          partyId: "r-C-1",
+        });
+        yield* TestClock.setTime(NOON_LA);
+        const drafted = (yield* KinPulse.tick(orgId, NOON_LA)).drafted
+          .filter(
+            (one) =>
+              one.key.startsWith("deal_no_next_step:") || one.key.startsWith("project_no_plan:"),
+          )
+          .toSorted((a, b) => (a.key < b.key ? -1 : 1));
+        assert.deepStrictEqual(drafted, [
+          { personId: owner, key: `deal_no_next_step:DL-3:${fresh}` },
+          { personId: owner, key: "project_no_plan:P-2" },
+        ]);
+        // A section that can't be read fails the follow-up's start, never reads as off.
+        const made = (yield* draftEvents).find((one) => one.factKeys[0]?.startsWith("deal_"))!;
+        yield* sql`INSERT INTO kin_company_shell VALUES (${orgId}, 'not json', 1, ${owner}, 0)`;
+        yield* KinShell.invalidate(orgId);
+        const read = yield* Effect.exit(draftWakeText(orgId, made));
+        assert.isTrue(read._tag === "Failure");
+        // A doc head start never asks a section: a doc made in a mail wake still files.
+        const mailWakes = (yield* draftEvents).filter((one) =>
+          /^(deal_no_next_step:|task_late:W-70:)/.test(one.factKeys[0] ?? ""),
+        );
+        assert.lengthOf(mailWakes, 2);
+        for (const wake of mailWakes) {
+          const wakeupId = `w-${wake.eventId}`;
+          yield* sql`INSERT INTO kin_wakeups (wakeup_id, org_id, agent_id, thread_id, model,
+              started_at, status, event_ids)
+            VALUES (${wakeupId}, ${orgId}, ${wake.agentId}, ${`t-${wakeupId}`}, 'test', 0,
+              'completed', '[]')`;
+          yield* sql`UPDATE kin_events SET wakeup_id = ${wakeupId} WHERE event_id = ${wake.eventId}`;
+          assert.isUndefined(yield* docHeadStart(orgId, wake.agentId, wakeupId));
+        }
+      }).pipe(Effect.provide(chatLayer)),
+  );
+
   it.effect(
     "a client meeting that passed asks its holder once how it went, while no question or card stands for it",
     () =>
@@ -2066,7 +2124,7 @@ describe("KinPulse", () => {
       });
       yield* TestClock.setTime(NOON_LA);
       const ticked = yield* KinPulse.tick(orgId, NOON_LA);
-      // The seed's unplanned P-2 is his too; this is about tasks.
+      // Only tasks: a deal or project of his could draft him a proposal too.
       assert.deepStrictEqual(
         ticked.drafted.filter((one) => one.key.startsWith("task_")).map((one) => one.personId),
         [owner],
@@ -2450,6 +2508,29 @@ describe("KinPulse", () => {
         ownersOpen.map((one) => one.key),
         ["W-42", "W-41", "W-43"],
       );
+      // A past meeting with Lumen is its logged contact: hers with Clients, none without it.
+      yield* meeting("W-47", mate, B - 31 * DAY, "r-C-1");
+      const contacts = draftWakeText(orgId, hers).pipe(
+        Effect.map(
+          (one) =>
+            (one?.data as { lastContacts?: ReadonlyArray<unknown> } | undefined)?.lastContacts
+              ?.length,
+        ),
+      );
+      assert.strictEqual(yield* contacts, 1);
+      // Leading a Lumen project with Clients off, she still gets the note, without that log.
+      yield* insert({
+        id: "P-9",
+        list: "projects",
+        ownerKind: "person",
+        ownerId: mate,
+        partyId: "r-C-1",
+      });
+      yield* sql`UPDATE kin_people SET sees_clients = 0 WHERE person_id = ${mate}`;
+      yield* scopesNamed(orgId);
+      assert.strictEqual(yield* contacts, 0);
+      yield* sql`UPDATE kin_people SET sees_clients = 1 WHERE person_id = ${mate}`;
+      yield* scopesNamed(orgId);
       // Its turn's one doc is filed for her and linked to the meeting.
       yield* sql`INSERT INTO kin_wakeups (wakeup_id, org_id, agent_id, thread_id, model,
           started_at, status, event_ids)

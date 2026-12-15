@@ -3049,6 +3049,42 @@ it.effect(
         (profile) => profile.personId === ravi.person.personId,
       );
       assert.isNull(storedWhole?.workHours);
+      // Quiet hours stored unreadable list Ravi on the company's, not fail the list; his own show.
+      const quietOf = service
+        .profiles(ravi.session, orgId)
+        .pipe(
+          Effect.map(
+            ({ profiles }) =>
+              profiles.find((one) => one.personId === ravi.person.personId)?.quietHours,
+          ),
+        );
+      yield* sql`UPDATE kin_people SET quiet_hours_json = '{"from":"23:00"'
+        WHERE person_id = ${ravi.person.personId}`;
+      assert.isUndefined(yield* quietOf);
+      yield* sql`UPDATE kin_people SET quiet_hours_json = '{"from":"23:00","to":"06:00"}'
+        WHERE person_id = ${ravi.person.personId}`;
+      assert.deepStrictEqual(yield* quietOf, { from: "23:00", to: "06:00" });
+      yield* sql`UPDATE kin_people SET quiet_hours_json = NULL
+        WHERE person_id = ${ravi.person.personId}`;
+      // Role tags stored unreadable list Ravi with none, not fail the list; his own show.
+      const tagsOf = service
+        .profiles(ravi.session, orgId)
+        .pipe(
+          Effect.map(
+            ({ profiles }) =>
+              profiles.find((one) => one.personId === ravi.person.personId)?.roleTags,
+          ),
+        );
+      const [storedTags] = yield* sql<{ tags: string }>`SELECT role_tags_json AS tags
+        FROM kin_people WHERE person_id = ${ravi.person.personId}`;
+      yield* sql`UPDATE kin_people SET role_tags_json = '["sales"'
+        WHERE person_id = ${ravi.person.personId}`;
+      assert.deepStrictEqual(yield* tagsOf, []);
+      yield* sql`UPDATE kin_people SET role_tags_json = '["sales","ops"]'
+        WHERE person_id = ${ravi.person.personId}`;
+      assert.deepStrictEqual(yield* tagsOf, ["sales", "ops"]);
+      yield* sql`UPDATE kin_people SET role_tags_json = ${storedTags!.tags}
+        WHERE person_id = ${ravi.person.personId}`;
       // What an agent reads of them shows no hours either; someone's real hours still show.
       const agentRead = { orgId, agentId: KinAgentId.make("none"), wakeupId: "none" };
       assert.notInclude(JSON.stringify(yield* readPeople(agentRead)), "00:00–23:59");

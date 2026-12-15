@@ -11,6 +11,7 @@ import {
   type KinMessage,
   type KinOrgId,
   type KinPulseFact,
+  type KinShell as Shell,
 } from "@t3tools/contracts";
 import * as DateTime from "effect/DateTime";
 import * as Effect from "effect/Effect";
@@ -27,7 +28,7 @@ import * as KinEventQueue from "../lead/KinEventQueue.ts";
 import { CHIEF_OF_STAFF_DOMAIN, liveLead } from "../lead/orgLeads.ts";
 import * as Reach from "../lead/Reach.ts";
 import { directKey } from "../lead/LeadAccess.ts";
-import { isOwnerLevelSql, ownerLevel } from "../people/KinAccess.ts";
+import { companyOwnerSql, isOwnerLevelSql, ownerLevel } from "../people/KinAccess.ts";
 import { touchesOf } from "../work/touches.ts";
 import * as KinShell from "../shell/KinShell.ts";
 import { validZone } from "../runtime/NotificationPolicy.ts";
@@ -37,7 +38,13 @@ import { DEFAULT_STAGES, stagesOf } from "../work/dealStages.ts";
 import { dayIn, formatMoneyPlain } from "../work/money.ts";
 import { principalOfText } from "../work/projectSpine.ts";
 import { labelledNow, owedInvoices, ownerZone, startOfDay } from "../work/recordRows.ts";
-import { crmSeenBy, seenBy, viewerOfPeople, VISIBLE_FIELDS_ONLY } from "../work/teamView.ts";
+import {
+  allSeeClients,
+  crmSeenBy,
+  seenBy,
+  viewerOfPeople,
+  VISIBLE_FIELDS_ONLY,
+} from "../work/teamView.ts";
 import { plainFactCardTap } from "./plainFactCardTap.ts";
 import { HEAD_STARTS_PER_DAY } from "./prepareSenses.ts";
 import { daysText, iso, type SenseContext } from "./senses/shared.ts";
@@ -116,6 +123,17 @@ export const draftersFor = Effect.fnUntraced(function* (
   return [...new Set(chosen)].map((agentId) => KinAgentId.make(agentId));
 });
 
+/** Whether Clients or Deals is on: from the shell the tick holds, or read as a wake starts. */
+type SectionOn = (id: "clients" | "deals") => Effect.Effect<boolean, SqlError, SqlClient.SqlClient>;
+const shellSections =
+  (shell: Shell): SectionOn =>
+  (id) =>
+    Effect.succeed(KinShell.sectionOn(shell, id));
+const readSections =
+  (orgId: KinOrgId): SectionOn =>
+  (id) =>
+    KinShell.sectionOnFor(orgId, id);
+
 /**
  * How to draft `recordId`, a due or late task `personId` holds and sees: with a client, Clients on,
  * no mail card open and none sent within `SENT_WITHIN_MS`; else no doc linked since its due day.
@@ -126,6 +144,7 @@ const stillDue = Effect.fnUntraced(function* (
   personId: KinPersonId,
   recordId: string,
   at: number,
+  on: SectionOn,
 ) {
   const sql = yield* SqlClient.SqlClient;
   const viewer = (yield* ownerLevel(orgId, personId))
@@ -190,8 +209,6 @@ const stillDue = Effect.fnUntraced(function* (
   }
   if (row.seesClients !== 1 || row.carded === 1) return undefined;
   if (row.sentAt !== null && row.sentAt > at - SENT_WITHIN_MS) return undefined;
-  const on = (section: "clients" | "deals") =>
-    KinShell.sectionOnFor(orgId, section).pipe(Effect.orElseSucceed(() => false));
   if (!(yield* on("clients")) || (row.deal === 1 && !(yield* on("deals")))) return undefined;
   return {
     zone,
@@ -212,6 +229,7 @@ const stillQuiet = Effect.fnUntraced(function* (
   factKey: string,
   dealId: string,
   at: number,
+  on: SectionOn,
 ) {
   const sql = yield* SqlClient.SqlClient;
   const viewer = (yield* ownerLevel(orgId, personId))
@@ -247,8 +265,6 @@ const stillQuiet = Effect.fnUntraced(function* (
       AND ${crmSeenBy(sql, viewer)}`;
   if (row === undefined || row.standing !== 1 || row.seesClients !== 1 || row.carded === 1)
     return undefined;
-  const on = (section: "clients" | "deals") =>
-    KinShell.sectionOnFor(orgId, section).pipe(Effect.orElseSucceed(() => false));
   if (!(yield* on("clients")) || !(yield* on("deals"))) return undefined;
   const zone = validZone(row.zone) ?? (yield* ownerZone(orgId));
   // `deal_quiet:<key>:<last moved>`: a new key is a new quiet stretch.
@@ -325,6 +341,7 @@ const stillPassed = Effect.fnUntraced(function* (
   factKey: string,
   meetingId: string,
   at: number,
+  on: SectionOn,
 ) {
   const sql = yield* SqlClient.SqlClient;
   const viewer = (yield* ownerLevel(orgId, personId))
@@ -370,8 +387,7 @@ const stillPassed = Effect.fnUntraced(function* (
     row.carded === 1
   )
     return undefined;
-  if (!(yield* KinShell.sectionOnFor(orgId, "clients").pipe(Effect.orElseSucceed(() => false))))
-    return undefined;
+  if (!(yield* on("clients"))) return undefined;
   const zone = validZone(row.zone) ?? (yield* ownerZone(orgId));
   if (yield* chasedSince(orgId, personId, meetingId, row.dateAt, dayIn(at, zone))) return undefined;
   return { zone, path: "mail" as const, of: "outcome" as const };
@@ -389,12 +405,14 @@ const stillUnplanned = Effect.fnUntraced(function* (
   factKey: string,
   recordId: string,
   at: number,
+  on: SectionOn,
 ) {
   const sql = yield* SqlClient.SqlClient;
   const viewer = (yield* ownerLevel(orgId, personId))
     ? ({ _tag: "ownerLevel" } as const)
     : viewerOfPeople([personId]);
   const plan = senseOf(factKey) === "project_no_plan";
+  const owns = sql.literal(companyOwnerSql("p.org_id", "p.person_id"));
   const present = sql`SELECT person_id FROM kin_people WHERE org_id = r.org_id
     AND removed_at IS NULL`;
   const [row] = yield* sql<{
@@ -440,14 +458,14 @@ const stillUnplanned = Effect.fnUntraced(function* (
     WHERE r.org_id = ${orgId} AND r.record_id = ${recordId}
       AND ${
         plan
-          ? sql`r.register_id = 'projects' AND r.state = 'open' AND p.access = 'owner'`
+          ? sql`r.register_id = 'projects' AND r.state = 'open' AND ${owns}`
           : sql`MAX(r.created_at, r.updated_at) <= ${at - DRAFT_GRACE_MS}
           AND ((r.register_id = 'deals' AND r.state = 'open')
             OR (r.register_id = 'clients' AND r.category = 'prospect' AND r.state <> 'dropped'))
           AND ((r.owner_kind = 'person' AND r.owner_id = ${personId})
             OR (r.register_id = 'deals' AND r.owner_kind = 'agent'
               AND cl.owner_kind = 'person' AND cl.owner_id = ${personId})
-            OR (p.access = 'owner'
+            OR (${owns}
               AND NOT (r.owner_kind = 'person' AND r.owner_id IN (${present}))
               AND NOT (r.register_id = 'deals' AND r.owner_kind = 'agent'
                 AND cl.owner_kind = 'person' AND cl.owner_id IN (${present}))))
@@ -456,8 +474,6 @@ const stillUnplanned = Effect.fnUntraced(function* (
   if (row === undefined || row.standing !== 1 || row.declined === 1 || row.justDone === 1)
     return undefined;
   if (!plan && (row.seesClients !== 1 || row.mailed === 1)) return undefined;
-  const on = (section: "clients" | "deals") =>
-    KinShell.sectionOnFor(orgId, section).pipe(Effect.orElseSucceed(() => false));
   if (!(yield* on("clients")) || (!plan && !(yield* on("deals")))) return undefined;
   const zone = validZone(row.zone) ?? (yield* ownerZone(orgId));
   // `deal_no_next_step:<key>:<since>`; a project's stretch starts when its last task closed.
@@ -479,16 +495,17 @@ const stillWanted = (
   factKey: string,
   recordId: string,
   at: number,
+  on: SectionOn,
 ) =>
   DEAL_FOLLOW_UPS.has(senseOf(factKey))
-    ? stillQuiet(orgId, personId, factKey, recordId, at)
+    ? stillQuiet(orgId, personId, factKey, recordId, at, on)
     : PROPOSALS.has(senseOf(factKey))
-      ? stillUnplanned(orgId, personId, factKey, recordId, at)
+      ? stillUnplanned(orgId, personId, factKey, recordId, at, on)
       : senseOf(factKey) === "meeting_soon"
         ? stillAhead(orgId, personId, factKey, recordId, at)
         : senseOf(factKey) === "meeting_passed"
-          ? stillPassed(orgId, personId, factKey, recordId, at)
-          : stillDue(orgId, personId, recordId, at);
+          ? stillPassed(orgId, personId, factKey, recordId, at, on)
+          : stillDue(orgId, personId, recordId, at, on);
 
 /**
  * A person's own task that is due (`stillDue`): one wake, in their own chat, of the first agent
@@ -500,6 +517,8 @@ export const draftWakes = Effect.fn("KinPulse.draftWakes")(function* (input: {
   readonly ctx: SenseContext;
   /** Open facts, unhandled and not set aside. */
   readonly open: ReadonlyArray<KinPulseFact>;
+  /** The company's sections as this tick read them: no follow-up reads them again. */
+  readonly shell: Shell;
   /** The facts this person may see (`visibleTo`). */
   readonly sees: (
     personId: KinPersonId,
@@ -508,6 +527,7 @@ export const draftWakes = Effect.fn("KinPulse.draftWakes")(function* (input: {
 }) {
   const { ctx } = input;
   const { orgId, at } = ctx;
+  const sections = shellSections(input.shell);
   const queue = yield* KinEventQueue.KinEventQueue;
   const chats = yield* Effect.serviceOption(KinChatService);
   const woken: Array<{ readonly personId: string; readonly key: string }> = [];
@@ -528,11 +548,13 @@ export const draftWakes = Effect.fn("KinPulse.draftWakes")(function* (input: {
           WHERE org_id = ${orgId} AND owner_kind = 'person' AND record_id IN ${sql.in(meetings)}
           ORDER BY record_id`).map((row) => [row.recordId, row.personId]),
   );
-  // A project's missing plan, and a deal nobody looks after, are the owner's.
+  // A project's missing plan, and a deal nobody looks after, are the owner's: the one the
+  // company's suggestions go to (`recommend/ledger.ts`), a stored owner before an inferred one.
   const [orgOwner] = due.some((fact) => PROPOSALS.has(fact.sense) && fact.actor._tag !== "person")
-    ? yield* sql<{ personId: string }>`SELECT person_id AS "personId" FROM kin_people
-        WHERE org_id = ${orgId} AND access = 'owner' AND removed_at IS NULL
-        ORDER BY person_id LIMIT 1`
+    ? yield* sql<{ personId: string }>`SELECT p.person_id AS "personId" FROM kin_people p
+        WHERE p.org_id = ${orgId} AND p.removed_at IS NULL
+          AND ${sql.literal(companyOwnerSql("p.org_id", "p.person_id"))}
+        ORDER BY p.access = 'owner' DESC, p.person_id LIMIT 1`
     : [];
   const byPerson = new Map<string, Array<KinPulseFact>>();
   for (const fact of due) {
@@ -576,7 +598,7 @@ export const draftWakes = Effect.fn("KinPulse.draftWakes")(function* (input: {
       const recordId = fact.subject.recordId!;
       if (!seen.has(fact.key) || tasks.has(recordId)) continue;
       if (takenSlots.has(taskSlot(recordId))) continue;
-      const still = yield* stillWanted(orgId, personId, fact.key, recordId, at);
+      const still = yield* stillWanted(orgId, personId, fact.key, recordId, at, sections);
       if (still === undefined) continue;
       tasks.add(recordId);
       const { path } = still;
@@ -793,7 +815,10 @@ export const docHeadStart = Effect.fn("KinPulse.docHeadStart")(function* (
     ? rest.slice(0, -`:YYYY-MM-DD:${agentId}`.length)
     : rest.slice(0, -":YYYY-MM-DD".length);
   const at = yield* DateTime.now.pipe(Effect.map(DateTime.toEpochMillis));
-  const still = yield* stillWanted(orgId, personId, event.factKey ?? "", recordId, at);
+  // Only a doc counts here, and no doc path asks Clients or Deals: none is read.
+  const still = yield* stillWanted(orgId, personId, event.factKey ?? "", recordId, at, () =>
+    Effect.succeed(false),
+  );
   // A proposed plan is tasks, not a doc.
   if (still?.path !== "doc" || still.of === "plan") return undefined;
   const [task] = yield* sql<{ key: string }>`SELECT key FROM kin_records
@@ -832,7 +857,14 @@ export const draftWakeGone = Effect.fn("KinPulse.draftWakeGone")(function* (
     FROM kin_pulse_facts WHERE org_id = ${orgId} AND fact_key = ${event.factKeys[0] ?? ""}`;
   if (fact?.recordId == null) return true;
   const at = yield* DateTime.now.pipe(Effect.map(DateTime.toEpochMillis));
-  const still = yield* stillWanted(orgId, personId, event.factKeys[0] ?? "", fact.recordId, at);
+  const still = yield* stillWanted(
+    orgId,
+    personId,
+    event.factKeys[0] ?? "",
+    fact.recordId,
+    at,
+    readSections(orgId),
+  );
   if (
     still !== undefined &&
     (yield* mayDraft(orgId, personId, fact.recordId, still.path, event.agentId))
@@ -997,7 +1029,14 @@ export const draftWakeText = Effect.fn("KinPulse.draftWakeText")(function* (
   if (fact?.recordId == null) return undefined;
   const at = yield* DateTime.now.pipe(Effect.map(DateTime.toEpochMillis));
   const factKey = event.factKeys[0] ?? "";
-  const still = yield* stillWanted(orgId, personId, factKey, fact.recordId, at);
+  const still = yield* stillWanted(
+    orgId,
+    personId,
+    factKey,
+    fact.recordId,
+    at,
+    readSections(orgId),
+  );
   if (still === undefined) return undefined;
   const { zone } = still;
   if (!(yield* mayDraft(orgId, personId, fact.recordId, still.path, event.agentId)))
@@ -1209,7 +1248,11 @@ const meetingPrep = Effect.fnUntraced(function* (
       AND r.state NOT IN ('done', 'dropped')
       AND COALESCE(r.party_id, pr.party_id) = ${meeting.partyId} AND ${seenBy(sql, viewer)}
     ORDER BY r.due_at IS NULL, r.due_at, r.key LIMIT ${PREP_OPEN}`;
-  const touches = yield* touchesOf(orgId, meeting.partyId, input.at, 3, viewer);
+  // Logged contact is the Clients page's, which a lead alone doesn't open.
+  const touches =
+    viewer._tag === "ownerLevel" || (yield* allSeeClients(orgId, viewer.people))
+      ? yield* touchesOf(orgId, meeting.partyId, input.at, 3, viewer)
+      : [];
   const overdue =
     viewer._tag === "ownerLevel" &&
     (yield* KinShell.sectionOnFor(orgId, "invoices").pipe(Effect.orElseSucceed(() => false)))

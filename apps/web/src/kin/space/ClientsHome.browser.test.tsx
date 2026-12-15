@@ -450,6 +450,10 @@ describe("ClientsHome", () => {
   });
 
   it("pages an embedded directory on demand and comes back to the loaded rows after closing a client", async () => {
+    const viewport = { width: window.innerWidth, height: window.innerHeight };
+    await using _restore = {
+      [Symbol.asyncDispose]: () => page.viewport(viewport.width, viewport.height),
+    };
     const environmentId = EnvironmentId.make("env-portfolio");
     const orgId = KinOrgId.make("org-portfolio");
     const first = row("C-1", "Invented Brightwater Clinics");
@@ -548,6 +552,10 @@ describe("ClientsHome", () => {
   });
 
   it("in a team Space, the header carries Search, Export and the adds once, beside a Team label, and a phone marks and clears the list's own Filter", async () => {
+    const viewport = { width: window.innerWidth, height: window.innerHeight };
+    await using _restore = {
+      [Symbol.asyncDispose]: () => page.viewport(viewport.width, viewport.height),
+    };
     const environmentId = EnvironmentId.make("env-clients-header");
     const orgId = KinOrgId.make("org-clients-header");
     const space: KinSpaceView = {
@@ -705,10 +713,10 @@ describe("ClientsHome", () => {
       await cdp().send("Input.dispatchTouchEvent", { type: "touchEnd", touchPoints: [] });
     };
     await expect.element(page.getByRole("dialog")).not.toBeInTheDocument();
-    await touch(true);
-    await vi.waitFor(() => expect(matchMedia("(pointer: coarse)").matches).toBe(true));
     {
       await using _touch = { [Symbol.asyncDispose]: () => touch(false) };
+      await touch(true);
+      await vi.waitFor(() => expect(matchMedia("(pointer: coarse)").matches).toBe(true));
       await tap(filterAndView.element());
       await expect.element(page.getByRole("dialog")).toBeVisible();
       await tap(header.getByRole("button", { name: "Search", exact: true }).element());

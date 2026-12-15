@@ -61,6 +61,10 @@ const dialog = (editing: KinContact | null) => (
 
 describe("a contact's email on the web form", () => {
   it("refuses with the app's sentence, keeps the text, and clears once corrected", async () => {
+    const viewport = { width: window.innerWidth, height: window.innerHeight };
+    await using _restore = {
+      [Symbol.asyncDispose]: () => page.viewport(viewport.width, viewport.height),
+    };
     await page.viewport(390, 600);
     await using _screen = await render(dialog(null), { router: "/kin/work" });
     await userEvent.fill(page.getByRole("textbox", { name: COPY.name }), "Rhea");

@@ -115,7 +115,11 @@ export const make = Effect.gen(function* () {
             shell.modelSelection.model,
           )
         )
-          yield* refusals.value.refused({ orgId: lead.orgId, selection: shell.modelSelection });
+          yield* refusals.value.refused({
+            orgId: lead.orgId,
+            selection: shell.modelSelection,
+            kind: "provider",
+          });
       }
     }
   });

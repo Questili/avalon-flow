@@ -72,6 +72,7 @@ import {
   openProject,
   readDoc,
   readsClients,
+  writesClients,
   readsMemory,
   readsMoney,
   searchMemory,
@@ -1363,14 +1364,14 @@ const GATED: Partial<
   list_invoices: readsMoney,
   open_invoice: readsMoney,
   draft_invoice: ownerWithMoney,
-  create_client: readsClients,
-  update_client: readsClients,
-  log_contact: readsClients,
+  create_client: writesClients,
+  update_client: writesClients,
+  log_contact: writesClients,
   add_promise: readsClients,
   close_promise: readsClients,
-  list_deals: readsClients,
-  create_deal: readsClients,
-  update_deal: readsClients,
+  list_deals: writesClients,
+  create_deal: writesClients,
+  update_deal: writesClients,
 };
 
 const OWNER_LISTED = new Set([

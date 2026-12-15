@@ -450,6 +450,59 @@ it.effect(
         write_doc: write,
       };
       assert.deepStrictEqual(yield* toolsOf(issued.secret), { ...everyone, ...places });
+      // Leading a project with Clients off reaches its client by name: no client writes or deals,
+      // which those tools would refuse.
+      yield* records.create(
+        orgId,
+        {
+          actor: { _tag: "person", personId: rhea.personId },
+          via: "owner",
+          askedBy: rhea.personId,
+        },
+        {
+          originKey: "led",
+          list: "projects",
+          title: "Invented: a project Zoya leads",
+          owner: { _tag: "person", personId: zoya.personId },
+        },
+      );
+      const sqlNow = yield* SqlClient.SqlClient;
+      yield* sqlNow`UPDATE kin_people SET sees_clients = 0 WHERE person_id = ${zoya.personId}`;
+      // Leading a project also reaches its money, as the lead's screens do.
+      assert.deepStrictEqual(yield* toolsOf(issued.secret), {
+        ...everyone,
+        add_promise: write,
+        close_promise: write,
+        write_doc: write,
+        money_summary: read,
+        list_invoices: read,
+        open_invoice: read,
+      });
+      // Called anyway, one of them answers as a tool that isn't there, and makes nothing.
+      const leadSession = (yield* call({
+        token: issued.secret,
+        method: "initialize",
+        params: initialize,
+      })).headers["mcp-session-id"];
+      const leadCall = (name: string, args: object) =>
+        call({
+          token: issued.secret,
+          method: "tools/call",
+          params: { name, arguments: args },
+          ...(leadSession === undefined ? {} : { session: leadSession }),
+        }).pipe(Effect.flatMap(text));
+      const notListed = yield* leadCall("create_client", { name: "Invented: not hers" });
+      assert.include(notListed, `"error"`);
+      assert.strictEqual(
+        notListed.replaceAll("create_client", "no_such_tool"),
+        yield* leadCall("no_such_tool", {}),
+      );
+      assert.lengthOf(
+        yield* sqlNow`SELECT 1 FROM kin_records WHERE title = 'Invented: not hers'`,
+        0,
+      );
+      yield* sqlNow`UPDATE kin_people SET sees_clients = 1 WHERE person_id = ${zoya.personId}`;
+      yield* sqlNow`UPDATE kin_records SET owner_id = ${rhea.personId} WHERE origin_key = 'led'`;
       const owners = yield* TasksKeys.issue(rhea.app, { orgId, reach: "everything" });
       assert.deepStrictEqual(yield* toolsOf(owners.secret), {
         ...everyone,

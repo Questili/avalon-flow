@@ -53,6 +53,7 @@ import {
   KinPersonQuietHours,
   type KinPeopleSetOwnerNameInput,
   type AuthSessionId,
+  KinRoleTags,
 } from "@t3tools/contracts";
 import { kinShownClientLabel } from "@t3tools/shared/kinProduct";
 import * as Context from "effect/Context";
@@ -168,6 +169,7 @@ const decodeProfileRow = Schema.decodeUnknownSync(KinPersonProfile);
 const decodeSettleAfter = Schema.decodeUnknownSync(KinChatsSettleAfterHours);
 const decodeOpensIn = Schema.decodeUnknownSync(KinChatOpensIn);
 const decodeQuiet = Schema.decodeUnknownOption(Schema.fromJsonString(KinPersonQuietHours));
+const decodeRoleTags = Schema.decodeUnknownOption(Schema.fromJsonString(KinRoleTags));
 const decodeProfile = (
   row: {
     readonly personId: string;
@@ -192,8 +194,12 @@ const decodeProfile = (
     ...(removed === 1 ? { removed: true } : {}),
     ...(away !== null && awayNow(away, row.timeZone) ? { awayUntil: away } : {}),
     ...(talkStyle === "" ? {} : { talkStyle }),
-    ...(quietHours === null ? {} : { quietHours: JSON.parse(quietHours) }),
-    roleTags: JSON.parse(row.roleTags),
+    // A stored value that won't read is no value: the company's hours apply, as they do when held.
+    ...Option.match(decodeQuiet(quietHours), {
+      onNone: () => ({}),
+      onSome: (hours) => ({ quietHours: hours }),
+    }),
+    roleTags: Option.getOrElse(decodeRoleTags(row.roleTags), () => []),
     workHours: storedWorkHours(row.workHours) ?? null,
   });
 };

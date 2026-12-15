@@ -580,7 +580,7 @@ it.effect("space_shape changes only the asker's bar and checks live Space access
     const full = yield* Effect.flip(act("prospects", "pin"));
     assert.strictEqual(
       full.message,
-      "Your bottom bar is full. After Chats: Tasks, Clients, Team board. Which Space should I unpin?",
+      "Your bottom bar is full. Chats stays. Which of Tasks, Clients, Team board should I unpin?",
     );
     const moved = yield* act(team, "first");
     if (!moved.ok) return assert.fail("Move refused");
@@ -2720,6 +2720,92 @@ it.effect(
 );
 
 it.effect(
+  "a Chief reads and pauses the workflows its asker's Space shows them, and refuses the rest",
+  () =>
+    Effect.gen(function* () {
+      yield* seed;
+      yield* chiefRequest;
+      const sql = yield* SqlClient.SqlClient;
+      const meera = KinPersonId.make("meera");
+      yield* sql`INSERT INTO kin_people (person_id, org_id, handle, display_name, created_at, access)
+        VALUES (${meera}, ${orgId}, 'meera', 'Meera', ${at}, 'co_owner')`;
+      yield* scopesNamed(orgId);
+      const name = "Invented follow up when a task is dropped";
+      const made = decodeResult(
+        yield* SpaceTools.shape(scope, {
+          space: "tasks",
+          workflow: {
+            draft: {
+              name,
+              start: { when: "button" },
+              steps: [{ action: "createTask", with: { title: "Invented follow-up" } }],
+            },
+          },
+        }),
+      );
+      if (!made.ok) return assert.fail("Expected a draft");
+      const id = String((made.workflow as { id: string }).id);
+      const ownerCaller = KinSpaces.personCaller([owner], orgId, "kin.spaces.shape");
+      if (isChatError(ownerCaller)) return yield* ownerCaller;
+      yield* KinSpaces.shape(ownerCaller, {
+        orgId,
+        space: "tasks",
+        processAction: { id, action: "activate", rev: 1, requestId: "on" },
+      });
+      const screen = (personId: KinPersonId) =>
+        KinSpaces.view([{ ...owner, personId }], { orgId, space: "tasks" }).pipe(
+          Effect.map((view) => view.processes?.map((one) => one.id)),
+        );
+      const listed = (
+        spaces: ReadonlyArray<{ id: string; workflows?: ReadonlyArray<string> | undefined }>,
+      ) => spaces.find((one) => one.id === "tasks")?.workflows;
+      // The owner's own read is as before: her workflow, no maker named.
+      assert.deepStrictEqual((yield* SpaceTools.read(scope, { space: "tasks" })).workflows, [
+        { id, name, rev: 2, status: "active" },
+      ]);
+      assert.deepStrictEqual(listed((yield* SpaceTools.read(scope, {})).spaces), [name]);
+
+      yield* ownChatOf(meera);
+      assert.deepStrictEqual(yield* screen(meera), [id]);
+      assert.deepStrictEqual((yield* SpaceTools.read(scope, { space: "tasks" })).workflows, [
+        { id, name, rev: 2, status: "active", madeBy: "Rhea" },
+      ]);
+      assert.deepStrictEqual(listed((yield* SpaceTools.read(scope, {})).spaces), [name]);
+      // Only the maker sees its steps and runs, on screen and in a read.
+      const one = yield* SpaceTools.read(scope, { space: "tasks", workflow: name });
+      assert.isUndefined(one.workflow);
+      const paused = decodeResult(
+        yield* SpaceTools.shape(scope, {
+          space: "tasks",
+          workflow: { action: "pause", target: "follow up when a task is dropped" },
+        }),
+      );
+      if (!paused.ok) return assert.fail("Expected a pause");
+      assert.include(paused.receipt, "Rhea can resume it.");
+      const resume = yield* SpaceTools.shape(scope, {
+        space: "tasks",
+        workflow: { action: "resume", target: name },
+      }).pipe(Effect.flip);
+      if (!isChatError(resume)) return assert.fail(String(resume));
+      assert.strictEqual(resume.reason, "not_allowed");
+      assert.include(resume.message, "Only Rhea can turn on or run");
+      const [stored] = yield* sql<{ status: string }>`SELECT status FROM kin_space_processes
+        WHERE org_id = ${orgId} AND process_id = ${id}`;
+      assert.strictEqual(stored?.status, "paused");
+
+      yield* ownChatOf(zoya);
+      assert.isUndefined(yield* screen(zoya));
+      assert.isUndefined((yield* SpaceTools.read(scope, { space: "tasks" })).workflows);
+      assert.isUndefined(listed((yield* SpaceTools.read(scope, {})).spaces));
+      const member = yield* SpaceTools.shape(scope, {
+        space: "tasks",
+        workflow: { action: "pause", target: name },
+      }).pipe(Effect.flip);
+      assert.match(member.message, /Only the owner or a co-owner/);
+    }).pipe(Effect.provide(layer)),
+);
+
+it.effect(
   "Chief space_shape enforces layout quality without mutating on refusal and saves icon on create or rebuild",
   () =>
     Effect.gen(function* () {
@@ -3655,13 +3741,18 @@ it.effect(
         "not_found",
       );
 
-      // Co-owner cannot read owner's workflow by name, and their own draft says they turn it on.
+      // A co-owner finds the owner's workflow by name, as on her screen, but never its steps or
+      // runs; her own draft says she turns it on.
       yield* sql`UPDATE kin_people SET access='co_owner' WHERE person_id=${zoya}`;
       yield* ownChatOf(zoya);
+      const peer = yield* SpaceTools.read(scope, {
+        space: "tasks",
+        workflow: "Check in a week after done",
+      });
+      assert.isUndefined(peer.workflow);
+      assert.notInclude(JSON.stringify(peer), "Follow up");
       assert.strictEqual(
-        yield* refused(
-          SpaceTools.read(scope, { space: "tasks", workflow: "Check in a week after done" }),
-        ),
+        yield* refused(SpaceTools.read(scope, { space: "tasks", workflow: "missing" })),
         "not_found",
       );
       const guide = (yield* SpaceTools.catalogue(scope, {})).workflows ?? "";

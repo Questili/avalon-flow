@@ -718,9 +718,14 @@ const tellHolders = Effect.fn("KinPulse.tellHolders")(function* (
     // Anyone else's own late work has one right message: Kin writes it, no agent turn.
     const personId = KinPersonId.make(to);
     const sees = new Set(
-      (yield* visibleTo(orgId, { _tag: "people", people: [personId] }, tell, shell)).map(
-        (fact) => fact.key,
-      ),
+      (yield* visibleTo(
+        orgId,
+        { _tag: "people", people: [personId] },
+        tell,
+        shell,
+        false,
+        onDeals,
+      )).map((fact) => fact.key),
     );
     // Counted unnamed only where their Tasks opens it; one kept from them (a promise on a deal
     // kept private, or a custom-list fact carrying a hidden field) isn't theirs to hear of at all.
@@ -1183,7 +1188,8 @@ export const tick = Effect.fn("KinPulse.tick")(function* (orgId: KinOrgId, at: n
         ctx,
         open: facts.filter((fact) => handledOf(stored.get(fact.key), at, fact) === null),
         holds,
-        sees: (personId) => visibleTo(orgId, { _tag: "people", people: [personId] }, facts, shell),
+        sees: (personId) =>
+          visibleTo(orgId, { _tag: "people", people: [personId] }, facts, shell, false, onDeals),
         shell,
       });
       const told = yield* tellHolders(ctx, facts, stored, holds, shell, onDeals);
@@ -1210,7 +1216,7 @@ export const tick = Effect.fn("KinPulse.tick")(function* (orgId: KinOrgId, at: n
         sensed: facts,
         open: open.filter((fact) => !quiet(fact, shell, onDeals)),
         sees: (personId, some) =>
-          visibleTo(orgId, { _tag: "people", people: [personId] }, some, shell),
+          visibleTo(orgId, { _tag: "people", people: [personId] }, some, shell, false, onDeals),
       });
       yield* postCountryAsk(ctx);
       // A leaver's card that ran out while they still hold clients comes back to the owners.
@@ -1221,7 +1227,9 @@ export const tick = Effect.fn("KinPulse.tick")(function* (orgId: KinOrgId, at: n
       const drafted = yield* draftWakes({
         ctx,
         open,
-        sees: (personId, some) => visibleTo(orgId, { _tag: "people", people: [personId] }, some),
+        shell,
+        sees: (personId, some) =>
+          visibleTo(orgId, { _tag: "people", people: [personId] }, some, shell, false, onDeals),
       });
       if (moved > 0 || expired.length > 0 || sensedNow !== lastSensed.get(orgId))
         yield* refreshes.touch(orgId, "pulse");

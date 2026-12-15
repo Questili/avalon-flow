@@ -1395,6 +1395,15 @@ it.effect("a deal is found by its key and its title by whoever sees it, and by n
     ).pipe(Effect.provide(KinShell.layer));
     assert.deepStrictEqual(yield* found(owner, "corran", kinds), []);
     assert.strictEqual((yield* OwnerWork.get([owner], { orgId, key: corran })).key, corran);
+    // A deal's own page, by its link: still the owner level's; a member's switch alone opens none.
+    assert.strictEqual(
+      (yield* Deals.page([owner], { orgId, key: open.deal.key })).deal.key,
+      open.deal.key,
+    );
+    assert.strictEqual(
+      yield* refusal(Deals.page([zoya], { orgId, key: open.deal.key })),
+      "not_allowed",
+    );
     yield* KinShell.KinShell.use((shell) => shell.set(orgId, ownerId, 3, [])).pipe(
       Effect.provide(KinShell.layer),
     );

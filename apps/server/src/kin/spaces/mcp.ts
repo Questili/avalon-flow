@@ -52,8 +52,9 @@ import { admitted, type Lead, leadTool, viewOf } from "../work/leadWork.ts";
 import { sensitiveShown } from "../work/sensitiveReads.ts";
 import { placesOf, viewerOfPeople } from "../work/teamView.ts";
 import * as KinSpaces from "./KinSpaces.ts";
-import { authorize, details, removedProcesses } from "./programs/store.ts";
+import { authorize, decode, details, removedProcesses, saved } from "./programs/store.ts";
 import { workflowGuide } from "./programs/source.ts";
+import { escape } from "./programs/describe.ts";
 import { chiefRequest } from "./chief.ts";
 import { shortHash } from "../shortHash.ts";
 
@@ -142,7 +143,13 @@ const SpaceReadOne = Schema.Struct({
   ),
 });
 const SpaceReadList = Schema.Struct({
-  spaces: Schema.Array(Schema.Struct({ id: Schema.String, name: Schema.String })),
+  spaces: Schema.Array(
+    Schema.Struct({
+      id: Schema.String,
+      name: Schema.String,
+      workflows: Schema.optional(Schema.Array(Schema.String)),
+    }),
+  ),
 });
 export const SpaceReadResult = Schema.Union([SpaceReadOne, SpaceReadList]);
 
@@ -282,7 +289,7 @@ const invalid = (message: string) => new KinChatError({ reason: "invalid_state",
 
 const runRead = Effect.fnUntraced(function* (lead: Lead, input: typeof SpaceReadInput.Type) {
   yield* admitted(lead, "space_read", input);
-  const { orgId, people, personId } = yield* personOf(lead);
+  const { orgId, people, person, personId } = yield* personOf(lead);
   const chief = yield* chiefRequest(lead, personId);
   if ((input.team || input.workflow) && !chief) return yield* chiefReadsOnly;
   if (input.space === undefined) {
@@ -293,7 +300,20 @@ const runRead = Effect.fnUntraced(function* (lead: Lead, input: typeof SpaceRead
     )
       return yield* invalid("Pass a Space id (or omit all arguments to list Spaces you can open).");
     const viewer = yield* readViewerOf(lead, people);
-    return { spaces: yield* KinSpaces.openSpacesFor(people, orgId, viewer) };
+    const spaces = yield* KinSpaces.openSpacesFor(people, orgId, viewer);
+    if (!chief || !(yield* KinSpaces.seesWorkflows(viewer, person))) return { spaces };
+    // Which Space holds a workflow, by name, so a pause or resume needs no read of each one.
+    return {
+      spaces: yield* Effect.forEach(spaces, (one) =>
+        Effect.gen(function* () {
+          const rows = yield* saved({ orgId, personId, space: one.id }, undefined, "owners");
+          const workflows = yield* Effect.forEach(rows, (row) =>
+            Effect.map(decode(row.body), (def) => escape(def.name, '"')),
+          );
+          return workflows.length ? { ...one, workflows } : one;
+        }),
+      ),
+    };
   }
   const spaceId = input.space;
   if (input.team && input.behind) return yield* invalid("Read records from your personal view.");
@@ -338,7 +358,7 @@ const runRead = Effect.fnUntraced(function* (lead: Lead, input: typeof SpaceRead
       ? undefined
       : yield* chooseWork(
           input.workflow,
-          (view.processes ?? []).map(({ id, name }) => ({ id, name, by: undefined })),
+          (view.processes ?? []).map(({ id, name, otherMaker }) => ({ id, name, by: otherMaker })),
         );
   const part = behindPart?.block;
   const summed =
@@ -355,17 +375,19 @@ const runRead = Effect.fnUntraced(function* (lead: Lead, input: typeof SpaceRead
     ...(removed.length ? { removedWorkflows: removed } : {}),
     ...(chief && view.processes
       ? {
-          workflows: view.processes.map(({ id, name, rev, status, latest }) => ({
+          workflows: view.processes.map(({ id, name, rev, status, latest, otherMaker }) => ({
             id,
             name,
             rev,
             status,
             // Never an undefined value: the tool result's JSON encoding refuses one.
             ...(latest === undefined ? {} : { latest }),
+            ...(otherMaker === undefined ? {} : { madeBy: otherMaker }),
           })),
         }
       : {}),
-    ...(chosenWorkflow !== undefined
+    // Another owner's workflow shows only its name, maker and status, as on their screen.
+    ...(chosenWorkflow !== undefined && chosenWorkflow.by === undefined
       ? {
           workflow: yield* details(
             { orgId, personId, agentId: lead.agentId, space: spaceId },
@@ -446,7 +468,7 @@ const changeBar = Effect.fn("KinSpaceTools.changeBar")(function* (
       const tabs = current.filter((id) => id !== tab);
       if (action === "pin" && !pinned && tabs.length >= 3)
         return yield* invalid(
-          `Your bottom bar is full. After Chats: ${tabs.map(nameOf).join(", ")}. Which Space should I unpin?`,
+          `Your bottom bar is full. Chats stays. Which of ${tabs.map(nameOf).join(", ")} should I unpin?`,
         );
       if (action !== "pin" && action !== "unpin") {
         if (!pinned) return yield* invalid("Pin that Space before moving it.");
@@ -753,7 +775,7 @@ export const spaceReadTool = Tool.make("space_read", {
 
 export const spaceShapeTool = Tool.make("space_shape", {
   ...shared,
-  description: `Edit built-in/team columns, sort, board, fields; a list's columns and sort live on a Space part, not List settings. Pin, unpin or reorder your own bottom bar. Create, hide parts or undo in a Chief DM only. Remove a Space: archive with space only, never strip parts. Use space_read's id and rev, never a name. Personal unless asked for team (team:true on both; owners create, editors edit). Example ops: [{"op":"move","part":"prospects","into":"home","after":"start"},{"op":"set","part":"pipeline","props":{"layout":"rows","groupBy":null}}]. Set hidden:true to hide, null to show. undo:true or restore:N. On ok:false nothing changed; apply its fix. Create: space:"new", create:"Name", optional icon, e.g. ops:[{"op":"add","into":"home","part":{"type":"slot","id":"add-task","slot":"newTask"}}]. Part ids lowercase. blank:true rebuild only on request (icon optional). Work/figures first; one main add, ≤3 related actions. Give readable titles. controlsOnly:true only for button-only requests. space_catalogue has fields, slots and workflow guide (draft; the person who asked turns it on in the Space's Workflows). Reuse lists and Spaces. New tracker: list_define, await approval; it shows in Lists. Never edits records or grants access (Settings → Team). Tell where a new Space is in All spaces.`,
+  description: `Edit built-in/team columns, sort, board, fields (list columns/sort live on a Space part, not List settings). Pause a workflow (workflow:{action,target}). Pin, unpin or reorder your bottom bar. Create, hide or undo in Chief DM only. Remove Space: archive with space only, never strip parts. Use space_read id and rev, not name. Personal unless team asked (team:true on both; owners create, editors edit). Ops: [{"op":"move","part":"p","into":"home","after":"start"},{"op":"set","part":"p","props":{"source":{"list":"deals","sort":{"field":"due","dir":"asc"}},"layout":"rows","groupBy":null}}]. hidden:true hides, null shows. undo:true or restore:N. On ok:false nothing changed; apply fix. Create: space:"new", create:"Name", ops:[{"op":"add","into":"home","part":{"type":"slot","id":"add-task","slot":"newTask"}}]. Lowercase ids. blank:true rebuild only on request (icon optional). Work/figures first; one main add, ≤3 actions, readable titles. controlsOnly:true for button-only asks. space_catalogue has fields, slots, workflow guide (draft; the person who asked turns it on in Space Workflows). Reuse lists/Spaces. New tracker: list_define, await approval (shows in Lists). Never edits records or access (Settings → Team). Say new Space is in All spaces.`,
   parameters: SpaceShapeInput,
   success: SpaceShapeResult,
 }).annotate(McpSchema.EnabledWhen, enabled);

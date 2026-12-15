@@ -18,6 +18,7 @@ import {
 import { kinSpaceSummaryLeads } from "@t3tools/client-runtime/kin/kinSpaceTaskMove";
 import { useSpaceFocus } from "@t3tools/client-runtime/kin/react/kinSpaceFocus";
 import { kinSpaceRowOpen } from "@t3tools/client-runtime/kin/kinSpaceRowOpen";
+import { kinWorkEntryKind } from "@t3tools/client-runtime/kin/kinWork";
 import {
   kinSpaceCurrencyOf,
   kinSpaceFits,
@@ -109,6 +110,9 @@ export function ListBlock(props: { readonly block: KinSpaceListBlock; readonly k
     const to = kinSpaceRowOpen(block, row.key, reach);
     if (to === null) return undefined;
     if (to._tag === "page") return () => kit.open(to.page, to.key);
+    // A list's own entry has no Space of its own: it opens on this one, whose close returns here.
+    if (to.kind === "task" && kinWorkEntryKind(to.key).place === "Lists")
+      return () => kit.open("task", to.key);
     // Pushed over the Space, so the record's close (or Back) returns to it.
     return () =>
       void navigate({

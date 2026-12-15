@@ -212,8 +212,10 @@ const seed = Effect.gen(function* () {
 });
 
 /** Any view's result, as the tool's one result schema reads it. */
-const pipelineRead = (on: typeof scope, input: { readonly view: "totals" | "mine" | "concerns" }) =>
-  readPipeline(on, input).pipe(Effect.map((result): typeof PipelineResult.Type => result));
+const pipelineRead = (
+  on: typeof scope,
+  input: { readonly view?: "totals" | "mine" | "concerns" },
+) => readPipeline(on, input).pipe(Effect.map((result): typeof PipelineResult.Type => result));
 
 /** The concerns an agent heard, each written as the owner's agent would: on the deal, by key. */
 const concernsOn = (key: string, concerns: ReadonlyArray<string>) =>
@@ -266,6 +268,7 @@ it.effect(
 
       // Rhea's own turn: every deal, private ones too, each figure per currency.
       const totals = yield* pipelineRead(scope, { view: "totals" });
+      assert.deepStrictEqual(yield* pipelineRead(scope, {}), totals);
       assert.strictEqual(totals.answer, totalsLine([], { open: 4, stages: 2, won: 1, lost: 1 }));
       assert.deepStrictEqual(totals.open, { count: 4, values: ["€55,000.00", "£5,000.00"] });
       assert.deepStrictEqual(totals.won, { count: 1, values: ["€19,000.00"] });
@@ -428,6 +431,7 @@ it.effect(
       yield* scopesNamed(orgId);
       for (const view of ["totals", "mine", "concerns"] as const)
         assert.strictEqual(yield* refusal(pipelineRead(scope, { view })), "not_allowed", view);
+      assert.strictEqual(yield* refusal(pipelineRead(scope, {})), "not_allowed", "default");
       assert.strictEqual(yield* refusal(Deals.deals([zoya], { orgId })), "not_allowed");
       assert.strictEqual(
         yield* refusal(Deals.deals([zoya], { orgId, concern: "Timing" })),

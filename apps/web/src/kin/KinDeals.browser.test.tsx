@@ -647,6 +647,10 @@ describe("The Deals switch", () => {
   );
 
   it("leaves deals out of Clients' tabs, on or off, and the switch still turns them off and on", async () => {
+    const viewport = { width: window.innerWidth, height: window.innerHeight };
+    await using _restore = {
+      [Symbol.asyncDispose]: () => page.viewport(viewport.width, viewport.height),
+    };
     setup({ stages: held, deals: [deal(1, "Clinic rollout")] });
     await page.viewport(1440, 900);
     await using _screen = await render(
