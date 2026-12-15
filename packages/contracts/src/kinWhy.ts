@@ -235,10 +235,19 @@ const KinWhyHealthKind = Schema.Literals([
   "background_errors",
   "mail_sender_checks",
 ]);
+/**
+ * Health kinds newer than older phones: `kin.why.health` omits them unless listed in `acceptKinds`,
+ * so an older client never receives a kind or code literal it cannot decode.
+ */
+export const KIN_WHY_HEALTH_LATER_KINDS = ["mail_sender_checks"] as const;
 const KinWhyHealthCursor = Schema.Struct({ kind: KinWhyHealthKind, id: KinWhyId });
 export const KinWhyHealthInput = Schema.Struct({
   orgId: KinOrgId,
   after: Schema.optionalKey(KinWhyHealthCursor),
+  /** The later kinds (`KIN_WHY_HEALTH_LATER_KINDS`) this client reads; absent, none of them. */
+  acceptKinds: Schema.optionalKey(
+    Schema.Array(Schema.String.check(Schema.isMaxLength(40))).check(Schema.isMaxLength(20)),
+  ),
 });
 export type KinWhyHealthInput = typeof KinWhyHealthInput.Type;
 const Quantity = Schema.Finite.check(Schema.isGreaterThanOrEqualTo(0));
@@ -252,6 +261,8 @@ export const KinWhyHealthEntry = Schema.Struct({
   personId: Schema.NullOr(KinPersonId),
   personName: Schema.NullOr(KinTrimmedText),
   providerId: Schema.NullOr(KinWhyId),
+  mailbox: Schema.optionalKey(KinTrimmedText),
+  total: Schema.optionalKey(Quantity),
 });
 export type KinWhyHealthEntry = typeof KinWhyHealthEntry.Type;
 const KinWhyHealthPage = Schema.Struct({

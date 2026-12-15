@@ -1,10 +1,11 @@
 import { assert, it } from "@effect/vitest";
-import { KinOrgId, KinWhyId } from "@t3tools/contracts";
+import { KIN_WHY_HEALTH_LATER_KINDS, KinOrgId, KinWhyId } from "@t3tools/contracts";
 import * as DateTime from "effect/DateTime";
 import * as Effect from "effect/Effect";
 import * as SqlClient from "effect/sql/SqlClient";
 import * as TestClock from "effect/testing/TestClock";
 
+import { senderCheck } from "../connections/MailText.ts";
 import { kinMigrations } from "../persistence/KinMigrations.ts";
 import { makeMigratedSqliteLayer } from "../persistence/migratedSqlite.testkit.ts";
 import { withWorkLimitsForTest } from "../agentWorkLimits.testkit.ts";
@@ -138,7 +139,7 @@ it.effect(
 );
 
 it.effect(
-  "reports a mailbox whose sender checks read not checked on over 80% of recent mail and clears once mail passes again",
+  "reports a mailbox whose sender-check stamps are unreadable, omits it for older clients, and clears once readable stamps return",
   () =>
     Effect.gen(function* () {
       yield* TestClock.setTime(now);
@@ -161,51 +162,117 @@ it.effect(
         sql`INSERT INTO kin_arrivals (org_id, arrival_id, connection_id, message_id, noticed_at, class, state, sender_check, sender_check_reason)
           VALUES (${orgId}, ${id}, ${connectionId}, ${`m-${id}`}, ${noticedAt}, 'other', 'settled', ${verdict}, ${reason})`;
 
-      // 9 not-checked mails stay below the 10-mail threshold; personal mailbox never alerts.
+      // An unrecognised Microsoft stamp prefix (the 17-day fault shape) parses as unknown_stamp.
+      const drifted = senderCheck(
+        {
+          receiver: "microsoft",
+          results: [
+            "mx.microsoft.com 2; spf=pass smtp.mailfrom=bank.example; dmarc=pass header.from=bank.example; compauth=pass reason=100",
+          ],
+        },
+        "bank.example",
+      );
+      assert.deepStrictEqual(drifted, { verdict: "not checked", reason: "unknown_stamp" });
+
+      // 9 unreadable mails stay below the 10-mail threshold; personal mailbox never appears in developer health.
       for (let i = 0; i < 9; i++)
         yield* addArrival(
           "outlook-1",
           `u-${i}`,
-          now - (15 - i) * 60_000,
-          "not checked",
-          "unknown_stamp",
+          now - (25 - i) * 60_000,
+          drifted.verdict,
+          drifted.reason,
         );
       for (let i = 0; i < 12; i++)
         yield* addArrival(
           "personal-1",
           `p-${i}`,
-          now - (15 - i) * 60_000,
-          "not checked",
-          "unknown_stamp",
+          now - (25 - i) * 60_000,
+          drifted.verdict,
+          drifted.reason,
         );
 
       const diagnostics = yield* KinWhy.KinWhy.pipe(Effect.provide(KinWhy.layer));
+      const acceptKinds = KIN_WHY_HEALTH_LATER_KINDS;
+      assert.isUndefined(
+        (yield* diagnostics.health({ orgId, acceptKinds })).entries.find(
+          (one) => one.kind === "mail_sender_checks",
+        ),
+      );
+
+      // The 10th unreadable mail raises one health entry for new clients, and stays hidden from older phones.
+      yield* addArrival("outlook-1", "u-9", now - 15 * 60_000, drifted.verdict, drifted.reason);
       assert.isUndefined(
         (yield* diagnostics.health({ orgId })).entries.find(
           (one) => one.kind === "mail_sender_checks",
         ),
       );
-
-      // The 10th not-checked mail raises one health entry for the company mailbox.
-      yield* addArrival("outlook-1", "u-9", now - 6 * 60_000, "not checked", "unknown_stamp");
-      const active = (yield* diagnostics.health({ orgId })).entries.find(
+      const active = (yield* diagnostics.health({ orgId, acceptKinds })).entries.find(
         (one) => one.kind === "mail_sender_checks" && one.id === "outlook-1",
       );
       assert.include(active, {
         kind: "mail_sender_checks",
         id: KinWhyId.make("outlook-1"),
         code: "mail_sender_checks_unreadable",
+        mailbox: "accounts@ambermill.example (Outlook)",
         used: 10,
-        limit: 10,
+        limit: null,
+        total: 10,
       });
 
-      // Three passing mails in a row clear the entry immediately without waiting a week.
+      // Three readable mails clear the entry, and a following failed spam mail keeps it clear.
       for (let i = 0; i < 3; i++)
-        yield* addArrival("outlook-1", `ok-${i}`, now - (3 - i) * 60_000, "passed", null);
+        yield* addArrival("outlook-1", `ok-${i}`, now - (10 - i) * 60_000, "passed", null);
       assert.isUndefined(
-        (yield* diagnostics.health({ orgId })).entries.find(
+        (yield* diagnostics.health({ orgId, acceptKinds })).entries.find(
           (one) => one.kind === "mail_sender_checks",
         ),
       );
+      yield* addArrival("outlook-1", "spam-1", now - 5 * 60_000, "failed", null);
+      yield* addArrival(
+        "outlook-1",
+        "nodmarc-1",
+        now - 4 * 60_000,
+        "not checked",
+        "no_dmarc_for_domain",
+      );
+      assert.isUndefined(
+        (yield* diagnostics.health({ orgId, acceptKinds })).entries.find(
+          (one) => one.kind === "mail_sender_checks",
+        ),
+      );
+    }).pipe(Effect.provide(database)),
+);
+
+it.effect(
+  "ignores pre-migration NULL reasons and readable no_dmarc_for_domain or no_compauth mails in sender-check health",
+  () =>
+    Effect.gen(function* () {
+      yield* TestClock.setTime(now);
+      const sql = yield* SqlClient.SqlClient;
+      yield* sql`INSERT INTO kin_orgs VALUES (${orgId}, 'Test company', '2026-11-07T00:00:00.000Z')`;
+      yield* sql`INSERT INTO kin_people (person_id, org_id, handle, display_name, created_at, access, time_zone)
+        VALUES ('cam', ${orgId}, 'cam', 'Cam', '2026-11-07T00:00:00.000Z', 'owner', 'UTC')`;
+      yield* sql`INSERT INTO kin_connections (org_id, connection_id, preset, label, account_label, kind, url_host, auth,
+        reach, state, created_at, updated_at, person_id)
+        VALUES (${orgId}, 'mb-legacy', 'microsoft', 'Outlook', 'legacy@ambermill.example', 'builtin', 'graph.microsoft.com', 'oauth', 'closed', 'active', 1, 1, NULL),
+        (${orgId}, 'mb-nodmarc', 'google', 'Gmail', 'small@ambermill.example', 'builtin', 'gmail.googleapis.com', 'oauth', 'closed', 'active', 1, 1, NULL),
+        (${orgId}, 'mb-internal', 'microsoft', 'Outlook', 'internal@ambermill.example', 'builtin', 'graph.microsoft.com', 'oauth', 'closed', 'active', 1, 1, NULL)`;
+
+      for (let i = 0; i < 15; i++) {
+        yield* sql`INSERT INTO kin_arrivals (org_id, arrival_id, connection_id, message_id, noticed_at, class, state, sender_check, sender_check_reason)
+          VALUES (${orgId}, ${`legacy-${i}`}, 'mb-legacy', ${`ml-${i}`}, ${now - (20 - i) * 60_000}, 'other', 'settled', 'not checked', NULL)`;
+        yield* sql`INSERT INTO kin_arrivals (org_id, arrival_id, connection_id, message_id, noticed_at, class, state, sender_check, sender_check_reason)
+          VALUES (${orgId}, ${`nodmarc-${i}`}, 'mb-nodmarc', ${`mn-${i}`}, ${now - (20 - i) * 60_000}, 'other', 'settled', 'not checked', 'no_dmarc_for_domain')`;
+        yield* sql`INSERT INTO kin_arrivals (org_id, arrival_id, connection_id, message_id, noticed_at, class, state, sender_check, sender_check_reason)
+          VALUES (${orgId}, ${`comp-${i}`}, 'mb-internal', ${`mc-${i}`}, ${now - (20 - i) * 60_000}, 'other', 'settled', 'not checked', 'no_compauth')`;
+      }
+
+      const diagnostics = yield* KinWhy.KinWhy.pipe(Effect.provide(KinWhy.layer));
+      const found = (yield* diagnostics.health({
+        orgId,
+        acceptKinds: KIN_WHY_HEALTH_LATER_KINDS,
+      })).entries.filter((one) => one.kind === "mail_sender_checks");
+      assert.isEmpty(found);
     }).pipe(Effect.provide(database)),
 );

@@ -1,4 +1,5 @@
 import {
+  KIN_WHY_HEALTH_LATER_KINDS,
   KIN_WHY_PAGE_SIZE,
   KinWhyHealthEntry,
   KinTroubleCause,
@@ -25,6 +26,7 @@ import { requireOwnerZone } from "../work/recordRows.ts";
 import { whyHealthState } from "./healthState.ts";
 
 type Kind = KinWhyHealthEntry["kind"];
+const LATER_KINDS: ReadonlySet<string> = new Set(KIN_WHY_HEALTH_LATER_KINDS);
 const decode = Schema.decodeUnknownEffect(Schema.toType(KinWhyHealthEntry));
 const isCause = Schema.is(KinTroubleCause);
 const time = (value: number | null) => (value === null ? null : DateTime.makeUnsafe(value));
@@ -33,7 +35,7 @@ const time = (value: number | null) => (value === null ? null : DateTime.makeUns
 const modelId = /^[a-zA-Z0-9][a-zA-Z0-9._:/@+-]{0,159}$/u;
 
 export const readHealth = Effect.fn("KinWhy.readHealth")(function* (
-  { orgId, after }: KinWhyHealthInput,
+  { orgId, after, acceptKinds }: KinWhyHealthInput,
   settings: ServerSettings | undefined,
   {
     budget,
@@ -45,6 +47,7 @@ export const readHealth = Effect.fn("KinWhy.readHealth")(function* (
     readonly sender: Option.Option<KinPushSender["Service"]>;
   },
 ) {
+  const accepted = new Set<string>(acceptKinds ?? []);
   const sql = yield* SqlClient.SqlClient;
   const now = yield* Clock.currentTimeMillis;
   const local = DateTime.makeZonedUnsafe(now, { timeZone: yield* requireOwnerZone(orgId) });
@@ -67,8 +70,11 @@ export const readHealth = Effect.fn("KinWhy.readHealth")(function* (
       readonly personId?: string;
       readonly personName?: string;
       readonly providerId?: string;
+      readonly mailbox?: string;
+      readonly total?: number;
     } = {},
   ) {
+    if (LATER_KINDS.has(kind) && !accepted.has(kind)) return;
     if (after !== undefined && (kind < after.kind || (kind === after.kind && id <= after.id)))
       return;
     entries.push(
@@ -77,13 +83,14 @@ export const readHealth = Effect.fn("KinWhy.readHealth")(function* (
         id,
         code: !limitsOn && code === "no_allowance_limit" ? "allowance" : code,
         used: options.used ?? null,
-        limit:
-          limitsOn || code === "mail_sender_checks_unreadable" ? (options.limit ?? null) : null,
+        limit: limitsOn ? (options.limit ?? null) : null,
         at: time(options.at ?? null),
         resetsAt: time(options.resetsAt ?? null),
         personId: options.personId ?? null,
         personName: options.personName ?? null,
         providerId: options.providerId ?? null,
+        ...(options.mailbox === undefined ? {} : { mailbox: options.mailbox }),
+        ...(options.total === undefined ? {} : { total: options.total }),
       }),
     );
   });
@@ -247,12 +254,14 @@ export const readHealth = Effect.fn("KinWhy.readHealth")(function* (
       at: pulseError.since,
     });
 
-  for (const row of yield* unreadableSenderCheckMailboxes(orgId, now))
-    yield* add("mail_sender_checks", row.connectionId, "mail_sender_checks_unreadable", {
-      used: row.notChecked,
-      limit: row.total,
-      at: row.since,
-    });
+  if (accepted.has("mail_sender_checks"))
+    for (const row of yield* unreadableSenderCheckMailboxes(orgId, now))
+      yield* add("mail_sender_checks", row.connectionId, "mail_sender_checks_unreadable", {
+        used: row.unreadable,
+        total: row.total,
+        mailbox: row.mailbox,
+        at: row.since,
+      });
 
   entries.sort((a, b) =>
     a.kind < b.kind ? -1 : a.kind > b.kind ? 1 : a.id < b.id ? -1 : a.id > b.id ? 1 : 0,

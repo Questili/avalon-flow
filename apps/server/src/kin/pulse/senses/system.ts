@@ -135,7 +135,10 @@ export const systemSenses = Effect.fn("KinPulse.systemSenses")(function* (ctx: S
       wake: "brief",
     });
   }
-  for (const row of yield* unreadableSenderCheckMailboxes(orgId, at, { until: at }))
+  for (const row of yield* unreadableSenderCheckMailboxes(orgId, at, {
+    until: at,
+    includePersonal: true,
+  }))
     facts.push({
       sense: "mail_sender_checks",
       family: "system",
@@ -144,9 +147,12 @@ export const systemSenses = Effect.fn("KinPulse.systemSenses")(function* (ctx: S
       scope: {},
       since: iso(row.since),
       consequence: senderCheckHealthLine(row),
-      actor: agentOrOwner(ctx.chief),
+      actor:
+        row.personId === null
+          ? agentOrOwner(ctx.chief)
+          : { _tag: "person", personId: KinPersonId.make(row.personId) },
       sensitive: true,
-      wake: "now",
+      wake: row.personId === null ? "now" : "brief",
     });
   return facts;
 });
