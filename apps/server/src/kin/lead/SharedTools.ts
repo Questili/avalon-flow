@@ -11,6 +11,7 @@ import type { SqlError } from "effect/sql/SqlError";
 
 import { REFUSAL_WORDS } from "../refusalWords.ts";
 import { LEAD_T3_TOOLS } from "./t3Tools.ts";
+import { listDef, proposalNeedsOwner, storedProposal } from "../work/registers.ts";
 import { SALES_SHARED_TOOLS } from "../sales/policies.ts";
 import {
   aborted,
@@ -163,6 +164,16 @@ const spaceAsker: Condition = Effect.fnUntraced(function* (turn) {
   return (yield* chatAsker(turn)) !== null;
 });
 
+/** Shared turns may define or extend team lists, never carry out an owner-only list proposal. */
+const sharedListDefine: Condition = Effect.fnUntraced(function* (turn, args) {
+  const proposalId = field(args, "proposal");
+  if (typeof proposalId !== "string") return true;
+  const proposal = yield* storedProposal(turn.orgId, proposalId);
+  if (proposal === undefined) return true;
+  const existing = proposal._tag === "extend" ? yield* listDef(turn.orgId, proposal.id) : undefined;
+  return !proposalNeedsOwner(proposal, existing);
+});
+
 /** The turn answers in the company chat: what it makes is shared with the whole team. */
 export const inCompanyChat = Effect.fn("KinSharedTools.inCompanyChat")(function* (turn: Turn) {
   const chat = yield* turnChat(turn);
@@ -190,7 +201,6 @@ const ownerLevelTools = {
   team_open: "agents",
   memory_label: "agents",
   kin_github_watch: "connections",
-  list_define: "company",
   payment_record: "books",
   money_propose: "books",
   money_query: "money",
@@ -216,7 +226,7 @@ const ownerLevelTools = {
   social_lookup: "connections",
   social_week: "connections",
   social_pack: "connections",
-  // Helpers start only for an owner or co-owner's own ask (`helperBatch`), never in a shared turn.
+  // Helpers start only for an owner's own ask (`helperBatch`), never in a shared turn.
   kin_helpers: "refused",
 } as const;
 
@@ -290,6 +300,8 @@ export const SHARED_TOOLS = {
   // Tasks, meetings and milestones for the people there, shared with the team (`viewGuard`).
   record_create: "view",
   record_update: "view",
+  // Anyone may define or extend a team list; money, private and section changes stay owner-level.
+  list_define: sharedListDefine,
   // Work facts on tasks every person behind the turn may see; money and system facts are the owner's.
   pulse_read: "view",
   pulse_handle: (_turn, args) => {

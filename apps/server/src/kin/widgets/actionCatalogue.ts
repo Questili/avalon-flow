@@ -45,6 +45,7 @@ import { billPaidFactKey } from "../work/statements/debitBill.ts";
 import * as Bills from "../work/bills.ts";
 import * as BillSenders from "../work/billMail/billSenders.ts";
 import { leaverShown, runLeaver } from "../people/leaver.ts";
+import { claimRelay, relayBlocked, relayShown, relayWaits } from "../lead/relayCard.ts";
 import { factCardShown } from "../pulse/factCards.ts";
 import { runFactCard } from "../pulse/factCardTaps.ts";
 import { recommendShown, runRecommend } from "../recommend/card.ts";
@@ -69,8 +70,10 @@ import {
   isBankRegister,
   listDef,
   listPlace,
+  proposalNeedsOwner,
   proposalToCreate,
   proposedList,
+  proposedNeedsOwner,
   isInvoiceDraft,
   settledState,
 } from "../work/registers.ts";
@@ -147,6 +150,7 @@ import {
   type DuePlan,
   type FactCardPlan,
   type LeaverPlan,
+  type RelayPlan,
   type RecommendPlan,
   type InvoiceAmountPlan,
   type IssuePlan,
@@ -615,12 +619,15 @@ const listCreate = define({
   name: "list.create",
   kind: "create_list",
   protected: false,
-  tapper: CARD_HANDOVERS.create_list,
+  tapper: "turn_people",
   sealedBy: "agent",
   input: Target,
   shown: listShown,
   prepare: Effect.fn("KinActionCatalogue.prepareList")(function* (input: Target, ctx: AgentCtx) {
-    yield* mayDraw(ctx, "list_define", { kind: "create_list", target: input.target });
+    if (
+      !(yield* toolAdmitted(ctx.lead, "list_define", { kind: "create_list", target: input.target }))
+    )
+      return yield* notAllowed(SHARED_REFUSAL);
     const sql = yield* SqlClient.SqlClient;
     const [row] = yield* sql<{ json: string; definedAt: number | null }>`SELECT
         definition_json AS json, defined_at AS "definedAt" FROM kin_list_proposals
@@ -631,6 +638,8 @@ const listCreate = define({
     const proposal = yield* proposalToCreate(ctx.lead.orgId, row.json);
     if (typeof proposal === "string")
       return yield* refuse(`Not offered: ${proposal}. A card only creates a new list.`);
+    if (ctx.turn.drawn.ceiling !== "owner" && proposalNeedsOwner(proposal))
+      return yield* notAllowed(SHARED_REFUSAL);
     const plan = {
       kind: "create_list" as const,
       proposalId: input.target,
@@ -644,10 +653,14 @@ const listCreate = define({
     plan: PlanOf<"create_list">,
     ctx: TapCtx,
   ) {
-    if (!(yield* canTap(ctx, plan))) return yield* notAllowed("Only an owner can create a list.");
+    if (proposedNeedsOwner(plan.definition)) {
+      if (!ctx.owner) return yield* notAllowed("Only an owner can create a list.");
+    } else if (!ctx.owner && !ctx.draws.some((draw) => draw.askers.includes(ctx.tap.personId))) {
+      return yield* notAllowed("Only the person who asked or an owner can create this list.");
+    }
     const made = proposedList(plan.definition);
     if (made !== undefined) yield* refuseOff(ctx.tap.orgId, made);
-    const why = yield* drawsHold(ctx.tap.orgId, ctx.draws, CARD_HANDOVERS.create_list);
+    const why = yield* drawsHold(ctx.tap.orgId, ctx.draws);
     if (why !== undefined) return yield* stale(why);
     const sql = yield* SqlClient.SqlClient;
     const [row] = yield* sql<{ json: string; definedAt: number | null }>`SELECT
@@ -1085,6 +1098,42 @@ const leaverEntry = define({
   }),
 });
 
+const relayEntry = define({
+  name: "relay.send",
+  kind: "relay_send",
+  protected: false,
+  tapper: "turn_people",
+  sealedBy: "host",
+  input: HostPlan,
+  shown: (plan: RelayPlan) => relayShown(plan),
+  prepare: Effect.fn("KinActionCatalogue.prepareRelay")(function* (
+    input: typeof HostPlan.Type,
+    ctx: HostCtx,
+  ) {
+    const plan = input.plan;
+    if (plan.kind !== "relay_send") return yield* notTheKind();
+    if (!(yield* relayWaits(ctx.orgId, plan)))
+      return yield* refuse("This message was already answered.");
+    return { plan, ...relayShown(plan) };
+  }),
+  check: Effect.fn("KinActionCatalogue.checkRelay")(function* (plan: RelayPlan, ctx: TapCtx) {
+    if (plan.asker === null ? !ctx.owner : ctx.tap.personId !== plan.asker)
+      return yield* notAllowed("Only the person this message was written for can send it.");
+    if (!(yield* relayWaits(ctx.tap.orgId, plan)))
+      return yield* stale("this message was already answered");
+    if (!plan.send) return;
+    const why = yield* relayBlocked(ctx.tap.orgId, plan);
+    if (why !== undefined) return yield* stale(why);
+  }),
+  run: Effect.fn("KinActionCatalogue.runRelay")(function* (plan: RelayPlan, ctx: TapCtx) {
+    if (!(yield* claimRelay(ctx.tap.orgId, plan)))
+      return nothingDone("this message was already answered");
+    return plan.send
+      ? { title: "Sending it", text: `Avalon Flow is sending it to ${plan.to.name}.` }
+      : { title: "Not sent", text: `Nothing was sent to ${plan.to.name}.` };
+  }),
+});
+
 const factShown = (plan: FactCardPlan) => {
   const shown = factCardShown(plan);
   return { button: shown.label, line: shown.line };
@@ -1238,6 +1287,7 @@ const KIN_CARD_ENTRIES = [
   billSenderEntry,
   duplicateBillEntry,
   leaverEntry,
+  relayEntry,
   waitedEntry,
   dueEntry("facts.move_due", "move_due"),
   dueEntry("facts.keep_due", "keep_due"),

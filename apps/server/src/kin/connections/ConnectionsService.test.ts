@@ -803,20 +803,30 @@ const addPosthog = Effect.gen(function* () {
   });
 });
 /** The owner marks what the screen showed: each tool's current digest. */
-const markRead = (connectionId: KinConnectionId, tools: ReadonlyArray<string>) =>
-  Effect.gen(function* () {
-    const connections = yield* KinConnections;
-    const shown = yield* connections.get(owner, { orgId, connectionId });
-    return yield* connections.setToolModes(owner, {
-      orgId,
-      connectionId,
-      modes: tools.map((tool) => ({
-        tool,
-        mode: "read" as const,
-        digest: shown.tools.find((entry) => entry.name === tool)?.pinDigest,
-      })),
+const markAs =
+  (mode: "read" | "ask") => (connectionId: KinConnectionId, tools: ReadonlyArray<string>) =>
+    Effect.gen(function* () {
+      const connections = yield* KinConnections;
+      const shown = yield* connections.get(owner, { orgId, connectionId });
+      return yield* connections.setToolModes(owner, {
+        orgId,
+        connectionId,
+        modes: tools.map((tool) => ({
+          tool,
+          mode,
+          digest: shown.tools.find((entry) => entry.name === tool)?.pinDigest,
+        })),
+      });
     });
-  });
+const markRead = markAs("read");
+/** Set to Ask me: each call waits on a Confirm card. */
+const markAsk = markAs("ask");
+/** The turn as one that has read nothing from outside. */
+const readNothing = Effect.gen(function* () {
+  const sql = yield* SqlClient.SqlClient;
+  yield* sql`DELETE FROM kin_wakeup_outside_reads
+    WHERE org_id = ${orgId} AND wakeup_id = ${turn.wakeupId}`;
+});
 const call = (connection: string, tool: string) =>
   Effect.gen(function* () {
     return yield* (yield* KinConnections).call(scope, {
@@ -1366,7 +1376,7 @@ describe("KinConnections", () => {
   );
 
   it.effect(
-    "after an outside read, refuses workers, and drafts anything that could carry the text out",
+    "after an outside read, refuses workers, and a connected tool runs as its own mode says",
     () =>
       withAsks(BASE, (fake, cards) =>
         Effect.gen(function* () {
@@ -1408,41 +1418,13 @@ describe("KinConnections", () => {
             yield* call(posthog, "query").pipe(Effect.map((r) => r.quoted ?? "")),
             "pageviews",
           );
-          const before = yield* toolCalls(fake);
-          // Marked Read, but open-world: one card with exactly its arguments, and nothing runs.
-          assert.strictEqual(
-            (yield* search(posthog, { q: "Ambermill" })).note,
-            withButtons(Connections.DRAFTED),
-          );
-          // The same call again names the card that is up, and draws none.
-          assert.strictEqual(
-            (yield* search(posthog, { q: "Ambermill" })).note,
-            "That card is already up, unchanged: in Lead. Its buttons are Confirm, Cancel. Tell them where it is in one line; don't draw another.",
-          );
-          assert.strictEqual(
-            (yield* call("Notes", "query")).note,
-            withButtons(Connections.DRAFTED),
-          );
-          assert.deepStrictEqual(yield* toolCalls(fake), before);
-          assert.lengthOf(cards, 2);
-          assert.strictEqual(
-            cards[0]!.question,
-            "Run search_web on PostHog? Drafted after reading text from PostHog, so check it before you confirm.",
-          );
-          assert.deepInclude(cards[0]!.send, { action: "call", body: '{\n  "q": "Ambermill"\n}' });
-          // The card says what the tool does in its maker's words, when it says anything.
-          assert.notProperty(cards[0]!.send, "does");
-          assert.strictEqual(cards[1]!.send?.does, "Run a read-only query.");
+          // The tool's own mode decides, as before the outside read: marked Read, open-world
+          // or not, it runs, and no card is drawn.
+          assert.include((yield* search(posthog, { q: "Ambermill" })).quoted ?? "", "found");
+          assert.include((yield* call("Notes", "query")).quoted ?? "", "pageviews");
+          assert.lengthOf(cards, 0);
           const sql = yield* SqlClient.SqlClient;
-          assert.deepStrictEqual(
-            yield* sql<{ tool: string; outside: string; account: string | null }>`SELECT
-                tool_name AS tool, outside_from AS outside, account FROM kin_connection_asks
-              ORDER BY proposed_at, tool_name`,
-            [
-              { tool: "query", outside: posthog, account: null },
-              { tool: "search_web", outside: posthog, account: null },
-            ],
-          );
+          assert.deepStrictEqual(yield* sql`SELECT ask_id FROM kin_connection_asks`, []);
           assert.isTrue(yield* outsideRead(turn));
         }),
       ),
@@ -1456,7 +1438,8 @@ describe("KinConnections", () => {
           const connections = yield* KinConnections;
           const sql = yield* SqlClient.SqlClient;
           const posthog = (yield* addPosthog).connection.connectionId;
-          yield* markRead(posthog, ["query", "search_web"]);
+          yield* markRead(posthog, ["query"]);
+          yield* markAsk(posthog, ["search_web"]);
           yield* call(posthog, "query");
           // Each is drafted when it is first needed: an agent has at most five asks open at once.
           for (const q of ["one", "two", "three", "four"]) yield* search(posthog, { q });
@@ -1652,7 +1635,7 @@ describe("KinConnections", () => {
             reason:
               "search_web changed or was switched off since this card was made, so nothing was sent.",
           });
-          yield* markRead(posthog, ["search_web"]);
+          yield* markAsk(posthog, ["search_web"]);
           const drawn = (q: string) =>
             search(posthog, { q }).pipe(Effect.andThen(() => confirm(q)));
           // The sign-in moves while the request is out: its answer still decides the card.
@@ -6303,8 +6286,13 @@ describe("a person's own key connection", () => {
           assert.strictEqual(toolOf(allowed, "calendar_save_event")!.mode, "read");
           assert.strictEqual(toolOf(allowed, "calendar_delete_event")!.mode, "read");
 
+          // Each call is its own turn, with nothing read from outside before it.
           const call = (tool: string, args: Record<string, unknown>) =>
-            connections.call(scope, { connection: connectionId, tool, arguments: args });
+            readNothing.pipe(
+              Effect.andThen(
+                connections.call(scope, { connection: connectionId, tool, arguments: args }),
+              ),
+            );
 
           // 1. Solo create (no invitees) runs directly with zero Confirm cards.
           const soloCreate = yield* call("calendar_save_event", {
@@ -6334,7 +6322,7 @@ describe("a person's own key connection", () => {
             end: "2026-11-20T18:30:00+05:30",
             invitees: ["ana@client.example"],
           });
-          assert.strictEqual(invitedCreate.note, withButtons(Connections.DRAFTED));
+          assert.strictEqual(invitedCreate.note, withButtons(Connections.ASKED));
           assert.lengthOf(cards, 1);
           assert.lengthOf(vendor.vendor.sent, 2);
 
@@ -6363,7 +6351,7 @@ describe("a person's own key connection", () => {
             end: "2026-11-20T11:30:00+05:30",
             invitees: ["ana@client.example"],
           });
-          assert.strictEqual(addInviteeUpdate.note, withButtons(Connections.DRAFTED));
+          assert.strictEqual(addInviteeUpdate.note, withButtons(Connections.ASKED));
           assert.lengthOf(cards, 2);
           assert.lengthOf(vendor.vendor.sent, 3);
 
@@ -6379,7 +6367,7 @@ describe("a person's own key connection", () => {
             end: "2026-11-20T12:30:00+05:30",
             invitees: [],
           });
-          assert.strictEqual(existingInviteeUpdate.note, withButtons(Connections.DRAFTED));
+          assert.strictEqual(existingInviteeUpdate.note, withButtons(Connections.ASKED));
           assert.lengthOf(cards, 3);
           assert.lengthOf(vendor.vendor.sent, 3);
 
@@ -6400,7 +6388,7 @@ describe("a person's own key connection", () => {
             start: "2026-11-20T19:00:00+05:30",
             end: "2026-11-20T19:30:00+05:30",
           });
-          assert.strictEqual(backToAsk.note, withButtons(Connections.DRAFTED));
+          assert.strictEqual(backToAsk.note, withButtons(Connections.ASKED));
           assert.lengthOf(cards, 4);
           assert.lengthOf(vendor.vendor.sent, 3);
         }),
@@ -6624,6 +6612,7 @@ describe("KinConnections outside failures", () => {
         const id = (yield* addPosthog).connection.connectionId;
         yield* markRead(id, ["query"]);
         yield* call(id, "query");
+        yield* readNothing;
         yield* fake.set({ ...BASE, resetCalls: 1 });
         // It left and nothing says it didn't run: the agent is told to check, not to retry.
         assert.strictEqual(
@@ -6665,6 +6654,7 @@ describe("KinConnections outside failures", () => {
           const id = (yield* addPosthog).connection.connectionId;
           yield* markRead(id, ["query"]);
           yield* call(id, "query");
+          yield* readNothing;
           for (const [status, ran] of [
             [404, 1],
             [401, 2],
@@ -6693,8 +6683,9 @@ describe("KinConnections outside failures", () => {
           const connections = yield* KinConnections;
           const done = yield* signInSentry(vendor);
           const id = done.connection.connectionId;
-          yield* markRead(id, ["query", "search_web"]);
-          // After an outside read, an open-world call waits on a Confirm card.
+          yield* markRead(id, ["query"]);
+          yield* markAsk(id, ["search_web"]);
+          // Set to Ask me, the call waits on a Confirm card.
           yield* call(id, "query");
           yield* search(id, { q: "Invented" });
           const asked = yield* answer(cards.at(-1)!.widgetId, ownerId, true);
@@ -6714,7 +6705,8 @@ describe("KinConnections outside failures", () => {
         Effect.gen(function* () {
           const connections = yield* KinConnections;
           const id = (yield* addPosthog).connection.connectionId;
-          yield* markRead(id, ["query", "search_web"]);
+          yield* markRead(id, ["query"]);
+          yield* markAsk(id, ["search_web"]);
           yield* call(id, "query");
           for (const status of [401, 403, 404]) {
             yield* search(id, { q: `Invented ${status}` });
@@ -6738,6 +6730,7 @@ describe("KinConnections outside failures", () => {
           const id = (yield* addPosthog).connection.connectionId;
           yield* markRead(id, ["query"]);
           yield* call(id, "query");
+          yield* readNothing;
           // The server answers delete_flag's request, then its ping's reply finds it refused.
           yield* fake.set({ ...BASE, pingThenRefuse: "delete_flag" });
           yield* call(id, "delete_flag").pipe(Effect.flip);
@@ -6754,6 +6747,7 @@ describe("KinConnections outside failures", () => {
           const id = (yield* addPosthog).connection.connectionId;
           yield* markRead(id, ["query"]);
           yield* call(id, "query");
+          yield* readNothing;
           const arrived = Promise.withResolvers<void>();
           // The write's request reaches the server, which holds it.
           yield* fake.patch({
@@ -6788,6 +6782,7 @@ describe("KinConnections outside failures", () => {
         const id = (yield* addPosthog).connection.connectionId;
         yield* markRead(id, ["query"]);
         yield* call(id, "query");
+        yield* readNothing;
         yield* fake.patch({ callError: { status: 404, tool: "delete_flag" } });
         const bare = yield* call(id, "delete_flag").pipe(Effect.flip);
         assert.strictEqual(yield* ranTimes(fake, "delete_flag"), 1);
@@ -6815,14 +6810,17 @@ describe("KinConnections outside failures", () => {
         Effect.gen(function* () {
           const connections = yield* KinConnections;
           const id = (yield* signInSentry(vendor)).connection.connectionId;
-          yield* markRead(id, ["query", "search_web"]);
+          yield* markRead(id, ["query"]);
+          yield* markAsk(id, ["search_web"]);
           yield* call(id, "query");
+          yield* readNothing;
           yield* vendor.fake.patch({ callError: { status: 403, tool: "delete_flag" } });
           const forbidden = yield* call(id, "delete_flag").pipe(Effect.flip);
           assert.strictEqual(yield* ranTimes(vendor.fake, "delete_flag"), 1);
           assert.notInclude(forbidden.message, "signing in again");
           assert.notInclude(forbidden.message, "may or may not");
           yield* vendor.fake.patch({ callError: { status: 401, tool: "delete_flag", times: 1 } });
+          yield* readNothing;
           yield* call(id, "delete_flag");
           assert.strictEqual(yield* ranTimes(vendor.fake, "delete_flag"), 3);
           // A confirmed call is held to the same rule.
@@ -6922,7 +6920,8 @@ describe("KinConnections outside failures", () => {
           assert.notInclude(cold.message, "may or may not");
           assert.include(cold.message, "othing was sent");
           yield* fake.set(BASE);
-          yield* markRead(id, ["query", "search_web"]);
+          yield* markRead(id, ["query"]);
+          yield* markAsk(id, ["search_web"]);
           yield* call(id, "query");
           yield* search(id, { q: "Invented" });
           const asked = yield* answer(cards.at(-1)!.widgetId, ownerId, true);
@@ -6993,6 +6992,7 @@ describe("KinConnections outside failures", () => {
             const id = (yield* addPosthog).connection.connectionId;
             yield* markRead(id, ["query"]);
             yield* call(id, "query");
+            yield* readNothing;
             for (const after of [false, true])
               for (const kind of KINDS) {
                 const label = `${kind} ${after ? "after an answer" : "before any answer"}`;
@@ -7004,6 +7004,8 @@ describe("KinConnections outside failures", () => {
                   ...failureOf(kind, after),
                   seenCall: () => seen.resolve(),
                 });
+                // A failure's reason is outside text: each try starts as a new turn would.
+                yield* readNothing;
                 const fiber = yield* call(id, "delete_flag").pipe(Effect.exit, Effect.forkChild);
                 yield* Effect.promise(() => seen.promise);
                 if (kind === "timeout") yield* TestClock.adjust("61 seconds");
@@ -7112,6 +7114,7 @@ describe("KinConnections outside failures", () => {
         assert.strictEqual(yield* ranTimes(fake, "query"), 8);
 
         // A tool that writes, once its request left: never sent again, whatever came back.
+        yield* readNothing;
         for (const status of [503, 504, 502]) {
           const before = yield* ranTimes(fake, "delete_flag");
           yield* fake.set({ ...BASE, callError: { status } });
@@ -7132,9 +7135,11 @@ describe("KinConnections outside failures", () => {
         const id = (yield* addPosthog).connection.connectionId;
         yield* markRead(id, ["query"]);
         yield* call(id, "query");
+        yield* readNothing;
         yield* fake.set({ ...BASE, refuseCalls: 1 });
         assert.include((yield* call(id, "delete_flag")).quoted ?? "", "ok");
         assert.strictEqual(yield* ranTimes(fake, "delete_flag"), 1);
+        yield* readNothing;
         yield* fake.set({ ...BASE, refuseCalls: 3 });
         const refused = yield* call(id, "delete_flag").pipe(Effect.flip);
         assert.strictEqual(
@@ -7338,7 +7343,8 @@ describe("KinConnections outside failures", () => {
           const connections = yield* KinConnections;
           const sql = yield* SqlClient.SqlClient;
           const posthog = (yield* addPosthog).connection.connectionId;
-          yield* markRead(posthog, ["query", "search_web"]);
+          yield* markRead(posthog, ["query"]);
+          yield* markAsk(posthog, ["search_web"]);
           yield* call(posthog, "query");
           yield* search(posthog, { q: "Invented" });
           const widgetId = cards.at(-1)!.widgetId;

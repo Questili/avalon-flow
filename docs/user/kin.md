@@ -219,6 +219,10 @@ Open an agent in Chats and write to it as you would to a colleague: "what's late
 - **Charts and pages an agent builds.** A chart made after the agent read something from outside
   waits until you tap **Load outside content**. That tap opens it for you alone, not for anyone
   else in the chat. See [Charts](#charts) for keeping charts off the internet.
+- **Messages it passes on after reading outside text.** When an agent has read a mail, a web page
+  or a service's answer and then wants to message someone for you, the message waits on a card in
+  your chat with it, showing the exact words and who they go to. It goes only when you tap
+  **Send**, marked as following that text.
 - **It asks with cards.** A question with choices, a chart, or something to confirm comes as a card
   in the chat. Tapping an answer answers the agent; it is never an approval. An answer with a line
   under it, such as Mark W-4 “Set up the API” done, does exactly that when you tap it, with no
@@ -314,7 +318,9 @@ clip, and passes it on.
 When an agent writes an outside address after reading something from outside, or when Avalon Flow
 can't tell whose words it came from, nothing is fetched on its own. You see **Load picture**,
 **Load video** or **Load audio** instead, and the server fetches it only when you tap. Your tap
-loads it for you alone, not for anyone else in the chat.
+loads it for you alone, not for anyone else in the chat. This holds for an address copied from
+the mail or page it read too; only one you or a teammate typed loads by itself. A link in such a
+message shows the website it really goes to next to its words.
 
 Everywhere else, such as Files and coding threads, outside pictures, video and audio show as plain
 links and never load in place.
@@ -809,8 +815,10 @@ on the playbook: it opens their chat with the team agent with the playbook attac
 suggestion goes to the owner as a question. Mark a playbook private to keep it to owners; it then leaves teammates' folders and search, and agents working for them can't open it.
 
 **Lists** (the sidebar or the command palette; on the phone, **Tasks → More actions → Lists** or **Settings → More actions → Lists** if you don't have Tasks) holds the lists the company keeps beside Money:
-equipment, renewals, anything with a name and a few details. An owner makes one
-with **New list**, or asks the Chief. A list whose entries carry an amount stays with owners. A list shared with the team can be used in a Space, and its dates can start a workflow.
+equipment, renewals, anything with a name and a few details. Anyone can start or edit a team list
+with **New list**, or ask an agent. Lists with amounts or money fields, private lists, sharing
+changes and archiving a list that has entries stay with owners. A list shared with
+the team can be used in a Space, and its dates can start a workflow.
 A private list's dates can start one too, kept to owners (see Workflows above).
 
 ## Email and connections
@@ -885,9 +893,10 @@ For each tool on a company connection, owners set **When asked**:
 
 While teammates can use the connection, each tool also has **Who can use it**: **Teammates can use
 this** or **Owner level only**. Tools that change who has access or delete something for good start
-as **Owner level only**. A tool that sends money or mail, or whose risk Avalon Flow couldn't tell,
-still waits for an owner to **Confirm** when a teammate asks, and when anyone asks in a
-chat teammates can read.
+as **Owner level only**, and when an owner asks for one, it waits for their tap, even when set to
+**Allowed**. A tool that sends money or mail, or whose risk Avalon Flow couldn't tell, still waits
+for an owner to **Confirm** when a teammate asks, and when anyone asks in a chat teammates can read.
+Reading a mail, a web page or a service's answer first changes none of this.
 
 ### Charts
 
