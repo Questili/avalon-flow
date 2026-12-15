@@ -274,8 +274,10 @@ html[data-mobile-composer-route-transition="true"]::view-transition-old(t3-mobil
   --color-destructive-foreground: var(--destructive-foreground);
   --color-ring: var(--contrast-ring);
   --color-input: var(--contrast-input);
+  --color-input-outline: var(--input-outline);
   --color-border: var(--contrast-border);
   --color-destructive: var(--destructive);
+  --color-destructive-fill: var(--destructive-fill);
   --color-accent-foreground: var(--contrast-accent-foreground);
   --color-accent: var(--contrast-accent);
   --color-muted-foreground: var(--contrast-muted-foreground);
@@ -1258,6 +1260,9 @@ html[data-mobile-composer-route-transition="true"]::view-transition-old(t3-mobil
   --destructive: var(--color-red-600);
   --border: var(--color-zinc-200);
   --input: var(--color-zinc-300);
+  /* A field's resting edge: 3:1 against the surfaces fields sit on (WCAG 1.4.11). */
+  --input-outline: #8b8b94;
+  --destructive-fill: var(--destructive);
   --ring: var(--primary);
   --destructive-foreground: var(--error-foreground);
   --info: var(--color-blue-500);
@@ -1322,6 +1327,9 @@ html[data-mobile-composer-route-transition="true"]::view-transition-old(t3-mobil
     --error-surface: color-mix(in srgb, var(--error) 16%, transparent);
     --border: --alpha(var(--color-white) / 8%);
     --input: --alpha(var(--color-white) / 11%);
+    --input-outline: --alpha(var(--color-white) / 38%);
+    /* White text on it stays over 4.5:1; red text keeps --destructive. */
+    --destructive-fill: var(--color-red-600);
     --info-foreground: var(--color-blue-400);
     --read-aloud-block: color-mix(in srgb, var(--info) 22%, transparent);
     --read-aloud-word: color-mix(in srgb, var(--info) 55%, transparent);
