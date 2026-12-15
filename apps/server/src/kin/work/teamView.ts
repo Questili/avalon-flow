@@ -931,6 +931,15 @@ export const allSeeClients = Effect.fn("KinTeamView.allSeeClients")(function* (
   return true;
 });
 
+/** `allSeeClients` for a reader: the owner level needs only the company's Clients section. */
+export const viewerSeesClients = Effect.fn("KinTeamView.viewerSeesClients")(function* (
+  orgId: KinOrgId,
+  viewer: KinViewer,
+) {
+  if (viewer._tag === "people") return yield* allSeeClients(orgId, viewer.people);
+  return yield* sectionOnFor(orgId, "clients");
+});
+
 /**
  * Why an agent's read shows these people less: the places (Money, Clients) their own switch keeps
  * off, in one sentence the agent can repeat, as their screens refuse it ("Only the owner or a

@@ -3,6 +3,7 @@ export const emptyKinTables = new Set([
   "kin_approver_keys",
   "kin_auth_key_repairs",
   "kin_auth_paired_sessions",
+  "kin_auth_pairing_link_makers",
   "kin_auth_session_keys",
   "kin_bank_alerts",
   "kin_connection_asks",

@@ -50,7 +50,7 @@ import { chooseWork } from "../lead/workControl.ts";
 import { KinRecords } from "../work/KinRecords.ts";
 import { admitted, type Lead, leadTool, viewOf } from "../work/leadWork.ts";
 import { sensitiveShown } from "../work/sensitiveReads.ts";
-import { placesOf, viewerOfPeople } from "../work/teamView.ts";
+import { viewerOfPeople, viewerSeesClients } from "../work/teamView.ts";
 import * as KinSpaces from "./KinSpaces.ts";
 import { authorize, decode, details, removedProcesses, saved } from "./programs/store.ts";
 import { workflowGuide } from "./programs/source.ts";
@@ -435,8 +435,7 @@ const changeBar = Effect.fn("KinSpaceTools.changeBar")(function* (
       if (!target) return yield* invalid("Choose a Space you can open.");
       const viewer = yield* KinSpaces.viewerFor(people, orgId);
       const shell = yield* shellFor(orgId, viewer);
-      const seesClients =
-        viewer._tag === "ownerLevel" || (yield* placesOf(orgId, personId)).clients;
+      const seesClients = yield* viewerSeesClients(orgId, viewer);
       const ids = new Set(live.map((s) => s.id));
       const clients = ids.has("clients") && !seesClients && ids.has("projects");
       const deals = seesClients && ids.has("prospects") && sectionOn(shell, "deals");

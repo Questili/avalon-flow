@@ -1080,7 +1080,11 @@ export const make = Effect.gen(function* () {
     );
     yield* kinHooks
       .recordPairedSession(session.sessionId, grant)
-      .pipe(Effect.mapError((cause) => new ServerAuthAuthenticatedSessionIssueError({ cause })));
+      .pipe(
+        Effect.mapError(
+          kinHooks.issueRefusal((cause) => new ServerAuthAuthenticatedSessionIssueError({ cause })),
+        ),
+      );
     return {
       response: {
         authenticated: true,
@@ -1131,6 +1135,7 @@ export const make = Effect.gen(function* () {
               ? cause
               : toBootstrapExchangeError(cause),
         ),
+        Effect.tap((grant) => kinHooks.refuseOrphanedLink(grant)),
       );
     }
     return sessions.verify(credential).pipe(
@@ -1248,7 +1253,9 @@ export const make = Effect.gen(function* () {
                 .pipe(
                   Effect.tap((session) => kinHooks.recordPairedSession(session.sessionId, grant)),
                   Effect.mapError(
-                    (cause) => new ServerAuthAuthenticatedAccessTokenIssueError({ cause }),
+                    kinHooks.issueRefusal(
+                      (cause) => new ServerAuthAuthenticatedAccessTokenIssueError({ cause }),
+                    ),
                   ),
                 );
               // A proof-key exchange holds the lock from before it spends its credential.

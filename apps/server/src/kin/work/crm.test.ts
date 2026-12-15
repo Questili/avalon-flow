@@ -1380,6 +1380,113 @@ it.effect("a task added from a project with no client named takes the project's 
   }).pipe(Effect.provide(layer)),
 );
 
+it.effect("a client refused while Clients is off names the section as the company calls it", () =>
+  Effect.gen(function* () {
+    yield* seed;
+    yield* KinShell.KinShell.use((shell) =>
+      Effect.flatMap(shell.get(orgId), ({ rev }) =>
+        shell.set(orgId, ownerId, rev, [{ id: "clients", on: false, name: "Invented Patrons" }]),
+      ),
+    ).pipe(Effect.provide(KinShell.layer));
+    assert.deepInclude(
+      yield* Effect.flip(
+        Clients.createParty([owner], { orgId, name: "Invented Fernway", clientRequestId: "fern" }),
+      ),
+      { reason: "not_allowed", message: "Invented Patrons is turned off for this company." },
+    );
+  }).pipe(Effect.provide(layer)),
+);
+
+it.effect("no one writes a client while the company's Clients is off, and all comes back on", () =>
+  Effect.gen(function* () {
+    const sql = yield* SqlClient.SqlClient;
+    yield* seed;
+    yield* sql`UPDATE kin_people SET sees_clients = 1 WHERE person_id = ${mateId}`;
+    yield* scopesNamed(orgId);
+    const clientsTo = (on: boolean) =>
+      KinShell.KinShell.use((shell) =>
+        Effect.flatMap(shell.get(orgId), ({ rev }) =>
+          shell.set(orgId, ownerId, rev, [{ id: "clients", on }]),
+        ),
+      ).pipe(Effect.provide(KinShell.layer));
+    const rows = sql`SELECT key, rev, title, state FROM kin_records
+      WHERE org_id = ${orgId} AND register_id IN ('clients', 'contacts') ORDER BY key`;
+    // With Clients on, as before: the owner adds a client, a teammate with Clients a prospect.
+    const ours = yield* Clients.createParty([owner], {
+      orgId,
+      name: "Invented Fernway",
+      clientRequestId: "fernway",
+    });
+    const theirs = yield* Clients.createParty([mate], {
+      orgId,
+      name: "Invented Harbour",
+      prospect: true,
+      clientRequestId: "harbour",
+    });
+    const before = yield* rows;
+    yield* clientsTo(false);
+    for (const [writer, party] of [
+      [owner, ours],
+      [mate, theirs],
+    ] as const) {
+      const said = <A, E, R>(write: Effect.Effect<A, E, R>) =>
+        write.pipe(
+          Effect.flip,
+          Effect.map((error) => (isChatError(error) ? error.message : String(error))),
+        );
+      const { key, rev } = party;
+      for (const write of [
+        Clients.createParty([writer], {
+          orgId,
+          name: "Invented Larkspur",
+          contact: { name: "Invented Ana" },
+          clientRequestId: `larkspur-${writer.personId}`,
+        }),
+        Clients.updateParty([writer], { orgId, key, rev, name: "Invented Renamed" }),
+        Clients.updateParty([writer], { orgId, key, rev, active: false }),
+      ])
+        assert.strictEqual(
+          yield* said(write),
+          "Clients is turned off for this company.",
+          writer.personId,
+        );
+    }
+    assert.deepStrictEqual(yield* rows, before);
+    yield* clientsTo(true);
+    const renamed = yield* Clients.updateParty([mate], {
+      orgId,
+      key: theirs.key,
+      rev: theirs.rev,
+      name: "Invented Harbour Cafe",
+    });
+    assert.strictEqual(renamed.rev, theirs.rev + 1);
+    const archived = yield* Clients.updateParty([owner], {
+      orgId,
+      key: ours.key,
+      rev: ours.rev,
+      active: false,
+    });
+    yield* Clients.updateParty([owner], {
+      orgId,
+      key: ours.key,
+      rev: archived.rev,
+      active: true,
+    });
+    yield* Clients.createParty([owner], {
+      orgId,
+      name: "Invented Larkspur",
+      clientRequestId: "larkspur-again",
+    });
+    assert.sameMembers(
+      (yield* rows).map((row) => row.title),
+      [
+        ...before.map((row) => (row.key === theirs.key ? "Invented Harbour Cafe" : row.title)),
+        "Invented Larkspur",
+      ],
+    );
+  }).pipe(Effect.provide(layer)),
+);
+
 it.effect("project health moves on read as entries go late or wait, with no turn", () =>
   Effect.gen(function* () {
     yield* seed;

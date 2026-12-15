@@ -95,6 +95,26 @@ export const authHooks = Effect.gen(function* () {
       if (!allowed) return yield* new EnvironmentAuth.ServerAuthInvalidCredentialError({});
     }),
     recordPairedSession: hooks.recordPairedSession,
+    /** A link whose maker signed out is refused as a used or unknown one is, on every route. */
+    refuseOrphanedLink: Effect.fn("KinAuth.refuseOrphanedLink")(function* (grant: {
+      readonly pairingLinkId?: string;
+    }) {
+      const present = yield* hooks
+        .linkMakerPresent(grant.pairingLinkId)
+        .pipe(
+          Effect.mapError(
+            (cause) => new EnvironmentAuth.ServerAuthBootstrapCredentialValidationError({ cause }),
+          ),
+        );
+      if (!present) return yield* new EnvironmentAuth.ServerAuthInvalidCredentialError({});
+    }),
+    /** A session refused as it was issued reads as a refused credential, not an internal error. */
+    issueRefusal:
+      <E>(fallback: (cause: unknown) => E) =>
+      (cause: { readonly _tag: string }) =>
+        cause._tag === "KinLinkMakerSignedOutError"
+          ? new EnvironmentAuth.ServerAuthInvalidCredentialError({})
+          : fallback(cause),
     /**
      * Checked once the MCP sign-in's session is written: if the session that approved it has
      * ended by then, the new one is signed out and the exchange refused. An approver ended later

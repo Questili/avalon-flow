@@ -735,7 +735,8 @@ export const make = Effect.gen(function* () {
               return yield* missing;
           }
           // A teammate invite whose maker was signed out or removed is dead; one whose maker only
-          // ran out lives its own week.
+          // ran out lives its own week. Deliberately looser than a device's sign-in link
+          // (`madeBySignedOutSession`), refused once its maker runs out: links live minutes.
           if (row.made_by_person_id === null && row.made_by_session_id !== null) {
             const ended = yield* sql`SELECT 1 FROM auth_sessions
               WHERE session_id = ${row.made_by_session_id} AND revoked_at IS NOT NULL`.pipe(

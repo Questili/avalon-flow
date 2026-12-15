@@ -2423,7 +2423,7 @@ function KinComposer(props: {
             data-chat-composer-main-surface="true"
             // The ring an input shows while typed in, so the box says it has the keyboard.
             className={composerMainSurfaceClassName(
-              "ring-ring/24 has-[textarea:focus-visible]:ring-[3px] has-[textarea:focus-visible]:ring-inset has-[textarea:focus-visible]:after:border-ring",
+              "ring-ring/24 dark:ring-ring/80 has-[textarea:focus-visible]:ring-[3px] has-[textarea:focus-visible]:ring-inset has-[textarea:focus-visible]:after:border-ring",
             )}
           >
             <form
