@@ -8,6 +8,7 @@ import { type ReactNode, useState } from "react";
 import { APP_DISPLAY_NAME, DESKTOP_DOWNLOAD_URL } from "~/branding";
 import { hasCloudPublicConfig } from "~/cloud/publicConfig";
 import { isElectron } from "../env";
+import { KinRecoveryAddressEntry } from "../kin/KinRecoveryCode";
 import { isLocalEnvironmentDisabled } from "../localEnvironment";
 import { InstallT3Commands } from "./InstallT3Commands";
 import { retryClerkLoad, useClerkLoadFailed } from "./clerk/clerkLoadFailure";
@@ -60,6 +61,7 @@ export function HostedEmptyState() {
               </ol>
             )}
           </EmptyContent>
+          <KinRecoveryAddressEntry />
         </Empty>
       </div>
     </SidebarInset>
