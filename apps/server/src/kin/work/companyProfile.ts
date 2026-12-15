@@ -745,7 +745,8 @@ export const answerChange = Effect.fn("KinCompanyProfile.answerChange")(function
   if (!(yield* holds(input.orgId, KinPersonId.make(input.personId), "company").pipe(Effect.orDie)))
     return yield* new KinChatError({
       reason: "not_allowed",
-      message: "Only owners and teammates who manage company settings can change the company profile.",
+      message:
+        "Only owners and teammates who manage company settings can change the company profile.",
     });
   if (input.via === "reaction")
     return yield* new KinChatError({
