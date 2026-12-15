@@ -26,15 +26,12 @@ import type { FilesActor } from "./visibility.ts";
 type Turn = Parameters<typeof filesForTurn>[0];
 const WAY_OUT =
   "An owner or co-owner can open it to them in Files, or send it by hand with Send to chat, which shows who can't open it.";
-const refusals = new WeakSet<object>();
 /** A refusal over files: nothing was tried, so no "couldn't reach" line follows it. */
-export const refuseFiles = (why: string) => {
-  const error = new KinChatError({ reason: "not_allowed", message: `${why} Nothing was sent.` });
-  refusals.add(error);
-  return error;
-};
-export const refusedOverFiles = (error: unknown) =>
-  typeof error === "object" && error !== null && refusals.has(error);
+class FilesRefusal extends KinChatError {}
+// oxlint-disable-next-line effecttsgo/instance-of-schema -- the subclass, not the schema, marks it.
+export const refusedOverFiles = (error: unknown) => error instanceof FilesRefusal;
+export const refuseFiles = (why: string) =>
+  new FilesRefusal({ reason: "not_allowed", message: `${why} Nothing was sent.` });
 const refuse = refuseFiles;
 const KIND: Record<string, string> = { owner: "owner", co_owner: "co-owner", member: "member" };
 const person = (personId: KinPersonId): FilesActor => ({ _tag: "person", personId, ownTap: false });
