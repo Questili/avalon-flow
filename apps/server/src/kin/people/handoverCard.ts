@@ -31,9 +31,9 @@ export const handoverShown = (plan: Pick<HandoverPlan, "give" | "personName" | "
   plan.give
     ? {
         label: "Give it",
-        line: `${plan.personName} holds ${plan.thingName} until an owner takes it back`,
+        line: `Gives ${plan.personName} ${plan.thingName} until an owner takes it back`,
       }
-    : { label: "Take it back", line: `${plan.personName} no longer holds ${plan.thingName}` };
+    : { label: "Take it back", line: `Takes ${plan.thingName} back from ${plan.personName}` };
 
 /** Why the card no longer stands: its teammate left or became an owner, or the mailbox went. */
 export const handoverGone = Effect.fn("KinHandovers.cardGone")(function* (
