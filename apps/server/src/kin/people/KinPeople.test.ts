@@ -23,6 +23,7 @@ import {
   ThreadId,
   type KinChatId,
 } from "@t3tools/contracts";
+import * as Clock from "effect/Clock";
 import * as ConfigProvider from "effect/ConfigProvider";
 import * as Context from "effect/Context";
 import * as DateTime from "effect/DateTime";
@@ -2576,10 +2577,20 @@ it.effect(
       assert.deepStrictEqual(yield* states(mira.person.personId), ["claimed", "queued", "queued"]);
       const tomasBefore = yield* states(tomas.person.personId);
 
+      // A caller on another clock (a request's, under a moved dev clock) still leaves her chats
+      // after what was said in them.
+      const elsewhere = { ...(yield* Clock.Clock), currentTimeMillis: Effect.succeed(0) };
       assert.isTrue(
-        (yield* service.removeAccess(ownerSession, { orgId, personId: mira.person.personId }))
-          .revoked,
+        (yield* service
+          .removeAccess(ownerSession, { orgId, personId: mira.person.personId })
+          .pipe(Effect.provideService(Clock.Clock, elsewhere))).revoked,
       );
+      const [lastSaid] = yield* sql<{ createdAt: string; leftAt: string }>`SELECT
+          (SELECT MAX(created_at) FROM kin_messages WHERE chat_id = m.chat_id) AS "createdAt",
+          m.left_at AS "leftAt"
+        FROM kin_chat_members m WHERE m.chat_id = ${direct.chatId}
+          AND m.person_id = ${mira.person.personId}`;
+      assert.isAtLeast(Date.parse(lastSaid!.leftAt), Date.parse(lastSaid!.createdAt));
 
       // The turn answering her is aborted and stopped, and may post nowhere.
       assert.deepStrictEqual(stopped, [running.wakeupId]);
@@ -3803,6 +3814,11 @@ it.effect(
           .secret,
       })).person.personId;
       yield* service.removeAccess(ownerSession, { orgId, personId: arjun });
+      // Still named on what he wrote, and marked so no picker offers him.
+      const profile = Effect.map(service.profiles(ownerSession, orgId), (read) =>
+        read.profiles.find((one) => one.personId === arjun),
+      );
+      assert.propertyVal(yield* profile, "removed", true);
       const people = sql<{ n: number }>`SELECT COUNT(*) AS n FROM kin_people`;
       const before = (yield* people)[0]!.n;
 
@@ -3853,6 +3869,7 @@ it.effect(
         })).secret,
       });
       assert.strictEqual(back.person.personId, arjun);
+      assert.notProperty(yield* profile, "removed");
       assert.strictEqual((yield* people)[0]!.n, before + 1);
       // Back on the team, the name is theirs again and a namesake is someone new.
       yield* service.createInvite(ownerSession, { orgId, displayName: "Arjun Rao" });

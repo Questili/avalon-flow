@@ -53,12 +53,16 @@ export const kinAgentChatProblem = (error: unknown) =>
     gone: "That agent is no longer here.",
   });
 
-/** Who the viewer can start a chat with: everyone else on the team, by name. */
+/** Who the viewer can start a chat with: everyone else still on the team, by name. */
 export function kinMessageablePeople<
-  P extends { readonly personId: KinPersonId; readonly displayName: string },
+  P extends {
+    readonly personId: KinPersonId;
+    readonly displayName: string;
+    readonly removed?: true | undefined;
+  },
 >(people: ReadonlyArray<P>, me: KinPersonId | null): ReadonlyArray<P> {
   return people
-    .filter((person) => person.personId !== me)
+    .filter((person) => person.personId !== me && person.removed !== true)
     .sort((one, other) => one.displayName.localeCompare(other.displayName));
 }
 
@@ -124,7 +128,11 @@ const kinNewChatAgent = (agent: {
  * that isn't the viewer's own.
  */
 export function kinNewChatList<
-  P extends { readonly personId: KinPersonId; readonly displayName: string },
+  P extends {
+    readonly personId: KinPersonId;
+    readonly displayName: string;
+    readonly removed?: true | undefined;
+  },
 >(people: ReadonlyArray<P>, me: KinPersonId | null, leads: KinNewChatLeads | null) {
   const persons = kinMessageablePeople(people, me);
   const own = new Set((leads?.leads ?? []).map((lead) => lead.agentId));
