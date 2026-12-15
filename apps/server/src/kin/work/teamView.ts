@@ -592,6 +592,27 @@ const docOpen = (
 ) => sql`(${docOwnOpen(sql, personId, keptImages)} AND ${placeOpen(sql, personId)})`;
 
 /**
+ * Whether doc `recordId` is open below owner level under the one doc rule (`docOpen`): either to a
+ * plain member by its place and flags (even before teammates join) or to any current non-owner
+ * person in the company (such as a Money teammate or a draft's own writer).
+ */
+export const docOpenBelowOwner = Effect.fn("KinTeamView.docOpenBelowOwner")(function* (
+  orgId: KinOrgId,
+  recordId: string,
+) {
+  const sql = yield* SqlClient.SqlClient;
+  const rows = yield* sql<{ ok: number }>`SELECT 1 AS ok FROM kin_records r
+    WHERE r.org_id = ${orgId} AND r.record_id = ${recordId} AND r.register_id = 'docs'
+      AND (${docOpen(sql, sql`''`)}
+        OR EXISTS (SELECT 1 FROM kin_people p
+          WHERE p.org_id = r.org_id AND p.removed_at IS NULL
+            AND NOT ${sql.literal(isOwnerLevelSql("p"))}
+            AND ${docOpen(sql, sql`p.person_id`)}))
+    LIMIT 1`;
+  return rows.length > 0;
+});
+
+/**
  * A team list adds its unlabelled entries from its opening on; it takes nothing the older rule
  * gives. A doc is seen by the one rule for docs (`docOpen`).
  */
