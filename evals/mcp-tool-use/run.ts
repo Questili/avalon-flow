@@ -3373,7 +3373,10 @@ export const ranCalls = (
       (use) =>
         kinSeatOf(testCase) !== undefined || base.codex !== undefined || hasTool(tools, use.name),
     )
-    .map((use) => recordedCall(step, Kin.filledEvent(testCase, use, normalizeToolName)));
+    .map((use) => {
+      const actual = { ...use, ...Kin.proxiedTool(use.name, use.input) };
+      return recordedCall(step, Kin.filledEvent(testCase, actual, normalizeToolName));
+    });
 
 /**
  * Runs one sample until the model ends its turn, uses up its steps, or fails a check that no

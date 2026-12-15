@@ -57,6 +57,7 @@ import {
   nextMock,
   normalizeToolInput,
   normalizeToolName,
+  ranCalls,
   requestBody,
   runSample,
   type SampleRun,
@@ -560,6 +561,55 @@ it("fills a Kin tool's left-out or message-id event as Kin's tool gate does", ()
     {
       sourceEventId: "evt-9",
     },
+  );
+  const plainPromptCase = {
+    prompt: 'Owner message (event-1): "Sleep for 60 and get back to me"',
+    setup: { world: { kinLead: true } },
+  } as never;
+  assert.deepStrictEqual(filledEvent(plainPromptCase, use({}), normalizeToolName).input, {
+    sourceEventId: "event-1",
+  });
+});
+
+it("unwraps tool_call before filling sourceEventId so graded inner calls carry the turn event", () => {
+  const testCase = {
+    prompt: '> {"event": "event-1", "message": "msg-event-1", "body": "Orbit paid 40k"}',
+    setup: { world: { kinAgent: true, kinLead: true } },
+  } as never;
+  const base = buildBase(template, {
+    model: "claude-sonnet-5-5",
+    keepUserInstructions: false,
+    kinAgent: true,
+    kinLead: true,
+  });
+  const sample = makeSample(testCase, base);
+  const calls = ranCalls(sample, 1, [
+    {
+      type: "tool_use",
+      id: "call_proxied",
+      name: "mcp__t3-code__tool_call",
+      input: {
+        name: "payment_record",
+        arguments: { key: "INV-1", amount: "40k", paidOn: "2026-11-12" },
+      },
+    },
+  ]);
+  assert.strictEqual(calls.length, 1);
+  assert.strictEqual(calls[0]?.id, "call_proxied");
+  assert.strictEqual(calls[0]?.tool, "payment_record");
+  assert.deepStrictEqual(
+    failed(
+      {
+        calls: [
+          {
+            tool: "payment_record",
+            args: { key: "INV-1", amount: "40k", paidOn: "2026-11-12", sourceEventId: "event-1" },
+          },
+        ],
+      },
+      { text: "", stopReason: "end_turn", calls },
+    ),
+    [],
   );
 });
 
