@@ -333,7 +333,8 @@ export const suggestedStateLabel = (list: string, state: string) =>
     ? `Suggested ${list === "quotes" ? "quote" : "invoice"}, not kept: nobody has kept it yet, so it can't be issued, sent${list === "quotes" ? "" : ", paid or receipted"}. The owner or a co-owner keeps it with Keep on its page; call it a suggestion until then.`
     : "Suggested, not kept: nobody has kept it yet; any money on it counts nowhere. The owner or a co-owner keeps it with Keep on its page; call it a suggestion until then.";
 /** A kept invoice nobody has issued, as an agent's tool result names it. */
-export const UNISSUED_INVOICE = "Draft: waits for the owner or a co-owner to issue it";
+export const UNISSUED_INVOICE =
+  "Draft: waits for the owner or a co-owner to issue it in Money → Invoices → Drafts";
 /** The one refusal for anything done to a suggestion before it is kept, whoever asks. */
 export const stillSuggestion = (key: string) =>
   `${key} is still a suggestion: the owner or a co-owner hasn't kept it. They keep it with Keep on its page, or by asking you to keep it themselves. Nothing changed.`;

@@ -195,6 +195,48 @@ describe("kin_place", () => {
         "Settings › Company details › Download everything",
         owner ? "yes" : "owner",
       ],
+      [
+        "export a copy of all company data",
+        "company-export",
+        "Settings › Company details › Download everything",
+        owner ? "yes" : "owner",
+      ],
+      [
+        "copy of all our data",
+        "company-export",
+        "Settings › Company details › Download everything",
+        owner ? "yes" : "owner",
+      ],
+      [
+        "copy of our data",
+        "company-export",
+        "Settings › Company details › Download everything",
+        owner ? "yes" : "owner",
+      ],
+      [
+        "backup",
+        "company-export",
+        "Settings › Company details › Download everything",
+        owner ? "yes" : "owner",
+      ],
+      [
+        "take our data with us",
+        "company-export",
+        "Settings › Company details › Download everything",
+        owner ? "yes" : "owner",
+      ],
+      [
+        "leave avalon flow",
+        "company-export",
+        "Settings › Company details › Download everything",
+        owner ? "yes" : "owner",
+      ],
+      [
+        "offboard",
+        "company-export",
+        "Settings › Company details › Download everything",
+        owner ? "yes" : "owner",
+      ],
       ["remove a coding agent key", "coding-agent-keys", "Profile › Coding agent keys", "yes"],
       [
         "remove a teammate's coding agent key",
