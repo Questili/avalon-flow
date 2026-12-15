@@ -1,5 +1,6 @@
 import {
   KIN_SIGN_IN_CLIENTS,
+  KIN_SIGN_IN_RETURN_BY_SCHEME,
   KinChatError,
   KinConnectionKey,
   kinIsOwnerClientService,
@@ -731,6 +732,21 @@ export function kinSignInClientCheck(
       client: { clientId: id, ...(secret === "" ? {} : { clientSecret: makeSecret(secret) }) },
     },
   };
+}
+
+/**
+ * The scheme a phone build's sign-in returns by, when the return page can hand back to it. An iOS
+ * Personal Team build keeps the store scheme but has no associated domains, so it can't claim the
+ * store app's https return: like a build the page doesn't know, it gets the copy fallback.
+ */
+export function kinSignInScheme(
+  scheme: string | undefined,
+  build: { readonly ios: boolean; readonly personalTeam: boolean },
+): keyof typeof KIN_SIGN_IN_RETURN_BY_SCHEME | undefined {
+  if (scheme === undefined || !Object.hasOwn(KIN_SIGN_IN_RETURN_BY_SCHEME, scheme))
+    return undefined;
+  if (scheme === "kin" && build.ios && build.personalTeam) return undefined;
+  return scheme as keyof typeof KIN_SIGN_IN_RETURN_BY_SCHEME;
 }
 
 /**

@@ -34,6 +34,7 @@ import {
   kinSignInAnswer,
   kinSignInCheck,
   kinSignInClientCheck,
+  kinSignInScheme,
   kinSuggestedModes,
   kinMailModes,
   kinUseRow,
@@ -329,6 +330,19 @@ describe("kinSignInAnswer", () => {
       null,
     ])
       expect(kinSignInAnswer("a.mine", other)).toBeNull();
+  });
+});
+
+describe("kinSignInScheme", () => {
+  it("is the build's own scheme, except where the build can't take the store app's return", () => {
+    const store = { ios: true, personalTeam: false };
+    const personal = { ios: true, personalTeam: true };
+    expect(kinSignInScheme("kin", store)).toBe("kin");
+    expect(kinSignInScheme("kin", { ios: false, personalTeam: false })).toBe("kin");
+    expect(kinSignInScheme("kin", personal)).toBeUndefined();
+    expect(kinSignInScheme("kin-dev", personal)).toBe("kin-dev");
+    for (const unknown of [undefined, "", "other", "toString", "__proto__"])
+      expect(kinSignInScheme(unknown, store)).toBeUndefined();
   });
 });
 

@@ -1,6 +1,7 @@
 import {
   createKinConnectionActions,
   kinSignInAnswer,
+  kinSignInScheme,
 } from "@t3tools/client-runtime/kin/kinConnections";
 import {
   type EnvironmentId,
@@ -19,10 +20,10 @@ import { kinClient } from "../state/kinClient";
 
 const appScheme = () => {
   const value = Constants.expoConfig?.scheme;
-  const scheme = Array.isArray(value) ? value[0] : value;
-  return scheme !== undefined && Object.hasOwn(KIN_SIGN_IN_RETURN_BY_SCHEME, scheme)
-    ? (scheme as keyof typeof KIN_SIGN_IN_RETURN_BY_SCHEME)
-    : undefined;
+  return kinSignInScheme(Array.isArray(value) ? value[0] : value, {
+    ios: Platform.OS === "ios",
+    personalTeam: Constants.expoConfig?.extra?.iosPersonalTeamBuild === true,
+  });
 };
 
 /**
