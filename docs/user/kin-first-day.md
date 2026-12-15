@@ -16,8 +16,8 @@ with the owner's access. Open it on the device you use most:
 
 The link works once and only for a short time. If it has expired or was already used, the page shows
 an error instead of opening Avalon Flow. Ask the person who sent it for a new one. To add your other
-devices later, make a link for each under **Settings → This computer → Sharing & access → Create
-link**.
+devices later, choose **Link a device** under **Your devices** in **Settings → Profile** on the web,
+once for each.
 
 ## 2. Sign in an AI account
 
