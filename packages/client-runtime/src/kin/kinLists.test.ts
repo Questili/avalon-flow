@@ -702,6 +702,62 @@ describe("a list by its definition", () => {
         id,
       ).toEqual([id]);
     }
+
+    // Avalon Flow's own words are read from the catalog; a company's own stay as it wrote them.
+    const marked = ((message: string | Msg) => `«${mFallback(message)}»`) as M;
+    const plain = (labels: ReadonlyArray<string>) => labels.filter((label) => !label.includes("«"));
+    const tasks = list({
+      list: KinListId.make("work"),
+      builtIn: true,
+      states: ["open", "doing", "waiting", "done", "dropped"],
+      stateLabels: {},
+      dueLabel: "Due" as never,
+    });
+    // A template's word renamed, or the same words on a company's own list, stay as written.
+    const renamed = {
+      ...issued,
+      stateLabels: { ...issued.stateLabels, waiting: "With the client" },
+    };
+    const ownWords = list({ stateLabels: issued.stateLabels, states: issued.states });
+    expect(
+      plain(
+        [issued, tasks, list({}), renamed, ownWords].flatMap((def) =>
+          kinListChips(def as KinListDefinition, { ...cleared, late: true }, marked).map(
+            (chip) => chip.label,
+          ),
+        ),
+      ),
+    ).toEqual(["In use", "Returned", "With the client", "Draft", "Issued", "Paid", "Void"]);
+    const billing = list({
+      ...issued,
+      dueLabel: "Due" as never,
+      categories: ["retainer" as never],
+      fields: [
+        { key: "number", label: "Invoice number" as never, type: "text", sensitive: false },
+        { key: "tax", label: "Tax" as never, type: "money", sensitive: true },
+        { key: "po", label: "Purchase order" as never, type: "text", sensitive: false },
+      ],
+      stateLabels: { ...issued.stateLabels, done: "Settled" as never },
+    });
+    const sheet = kinListEntryView(
+      { ...kept, dueAt: "2026-12-09T00:00:00.000Z" },
+      billing,
+      context,
+      marked,
+    );
+    expect(
+      plain([
+        sheet.stateLabel,
+        sheet.dateLabel!,
+        sheet.dueLabel!,
+        ...sheet.facts.map((fact) => fact.label),
+        ...sheet.fields.map((field) => field.label),
+        ...sheet.states.map((choice) => choice.label),
+      ]),
+    ).toEqual(["Purchase order", "Settled"]);
+    expect(kinListEntryView(draft, issued, context, marked).stateLabel).toBe(
+      "«Suggested» · «Draft»",
+    );
   });
 
   it("sends only the names that changed when a list is renamed", () => {

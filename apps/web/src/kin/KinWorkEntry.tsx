@@ -1,5 +1,5 @@
 import { kinEntryFacts } from "@t3tools/client-runtime/kin/kinAttention";
-import { useGT } from "gt-react";
+import { useGT, useMessages } from "gt-react";
 import { weekStartsOn } from "../timestampFormat";
 import { KinAsideNote } from "./KinAttention";
 import { useKinAttention } from "./useKinAttention";
@@ -28,6 +28,7 @@ import {
   type KinListFieldView,
   type KinPaymentDraft,
 } from "@t3tools/client-runtime/kin/kinLists";
+import { kinListVoidText } from "@t3tools/client-runtime/kin/kinListColumnCopy";
 import {
   KIN_ENTRY_SHARE,
   kinWorkDayOf,
@@ -238,8 +239,9 @@ function DayMenu(props: {
   readonly disabled: boolean;
   readonly onPick: (day: string | null) => void;
 }) {
+  const m = useMessages();
   const picked = props.day === null ? undefined : new Date(`${props.day}T00:00:00`);
-  const shown = props.text ?? KIN_LISTS.entry.noDate;
+  const shown = props.text ?? m(KIN_LISTS.entry.noDate);
   return (
     <Menu>
       <MenuTrigger
@@ -282,7 +284,7 @@ function DayMenu(props: {
         {props.text === null ? null : (
           <>
             <MenuSeparator />
-            <MenuItem onClick={() => props.onPick(null)}>{KIN_LISTS.entry.noDate}</MenuItem>
+            <MenuItem onClick={() => props.onPick(null)}>{m(KIN_LISTS.entry.noDate)}</MenuItem>
           </>
         )}
       </MenuPopup>
@@ -580,6 +582,7 @@ export function KinListEntry(
 ) {
   const { item, view, environmentId, frame: Frame } = props;
   const gt = useGT();
+  const m = useMessages();
   const clientsOn = useKinSectionOn(environmentId, "clients");
   const named = useKinSectionNamed(environmentId);
   const shell = useKinShell(environmentId);
@@ -591,7 +594,7 @@ export function KinListEntry(
   const lists = useKinLists(props, { enabled: true, archived: true });
   const context = useKinListContext(props, props.directory);
   const def = kinListsOf(lists).find((one) => one.list === item.list) ?? null;
-  const entry = kinListEntryView(item, def, context);
+  const entry = kinListEntryView(item, def, context, m);
   const said = kinEntryFacts(useKinAttention(props)).get(item.key);
   const invoice = kinIsInvoice(item)
     ? kinInvoiceView(item, def, props.now, props.directory.names)
@@ -846,7 +849,7 @@ export function KinListEntry(
                   }
                 />
               ) : (
-                (entry.date ?? KIN_LISTS.entry.noDate)
+                (entry.date ?? m(KIN_LISTS.entry.noDate))
               )}
             </dd>
           </>
@@ -871,7 +874,7 @@ export function KinListEntry(
                   }
                 />
               ) : (
-                (entry.due ?? KIN_LISTS.entry.noDate)
+                (entry.due ?? m(KIN_LISTS.entry.noDate))
               )}
             </dd>
           </>
@@ -971,7 +974,7 @@ export function KinListEntry(
           })}
         {entry.repeat === null ? null : (
           <>
-            <dt className="text-muted-foreground">{KIN_LISTS.entry.repeats}</dt>
+            <dt className="text-muted-foreground">{m(KIN_LISTS.entry.repeats)}</dt>
             <dd className="flex min-w-0 flex-wrap items-center gap-2 text-foreground">
               <span className="inline-flex items-center gap-1.5">
                 <RepeatIcon aria-hidden className="size-3.5 text-muted-foreground" />
@@ -1089,14 +1092,14 @@ export function KinListEntry(
               </>
             )}
             {invoice?.void === true ? (
-              entry.stateLabel === KIN_INVOICES.void ? null : (
+              entry.stateLabel === kinListVoidText(m) ? null : (
                 <Badge size="sm" variant="secondary">
                   {KIN_INVOICES.void}
                 </Badge>
               )
             ) : entry.late && quote === null && creditNote === null && due === null ? (
               <Badge size="sm" variant="error">
-                {KIN_LISTS.late}
+                {m(KIN_LISTS.late)}
               </Badge>
             ) : null}
             {busy ? (
@@ -1272,7 +1275,7 @@ export function KinListEntry(
           </Section>
         )}
         {invoice !== null || entry.otherFiles.length === 0 ? null : (
-          <Section title={KIN_LISTS.entry.files}>
+          <Section title={m(KIN_LISTS.entry.files)}>
             <EntryFiles {...props} files={entry.otherFiles} previewKey={previewKey} />
           </Section>
         )}
@@ -1290,9 +1293,9 @@ export function KinListEntry(
             />
           </>
         ) : entry.balance === null ? null : (
-          <Section title={KIN_LISTS.entry.payments}>
+          <Section title={m(KIN_LISTS.entry.payments)}>
             {entry.payments.length === 0 ? (
-              <p className="text-sm text-muted-foreground">{KIN_LISTS.entry.noPayments}</p>
+              <p className="text-sm text-muted-foreground">{m(KIN_LISTS.entry.noPayments)}</p>
             ) : (
               <ul className="flex flex-col gap-1.5">
                 {entry.payments.map((payment) => (
@@ -1335,7 +1338,7 @@ export function KinListEntry(
           </Section>
         )}
         {view.notes === null && !kinHasNotesHistory(item) ? null : (
-          <Section title={KIN_LISTS.entry.notes}>
+          <Section title={m(KIN_LISTS.entry.notes)}>
             {view.notes === null ? null : (
               <p className="whitespace-pre-wrap text-sm text-foreground">{view.notes}</p>
             )}
@@ -1350,7 +1353,7 @@ export function KinListEntry(
         )}
         {props.links}
         <div ref={historyRef}>
-          <Section title={KIN_LISTS.entry.history}>
+          <Section title={m(KIN_LISTS.entry.history)}>
             <ol className="flex flex-col gap-1.5">
               {history.shown.map((line) => (
                 <li key={line.key} className="flex gap-3 text-sm">

@@ -7584,3 +7584,39 @@ it.effect(
       assert.strictEqual((yield* LeadWork.get(scope, { key: quoteKey })).stateLabel, "Accepted");
     }).pipe(Effect.provide(layer)),
 );
+
+it.effect(
+  "records_query refuses side on lists other than work while keeping side on work and unfiltered queries",
+  () =>
+    Effect.gen(function* () {
+      const sql = yield* SqlClient.SqlClient;
+      yield* seed;
+      yield* setup("ask-event");
+      yield* sql`INSERT INTO kin_registers (org_id, register_id, name, key_prefix, built_in,
+      created_at, definition_json)
+    VALUES (${orgId}, 'invoices', 'Invoices', 'INV', 0, 0, ${JSON.stringify(presetDefinition("invoices", "INR"))})`;
+      yield* scopesNamed(orgId);
+
+      yield* LeadWork.create(scope, {
+        sourceEventId: "ask-event",
+        records: [
+          { list: "clients", title: "Invented Orbit" },
+          { title: "Invented client signoff", client: "Invented Orbit", side: "theirs" },
+        ],
+      });
+
+      const refused = yield* Effect.flip(
+        LeadWork.query(scope, { list: "invoices", side: "theirs", open: true }),
+      );
+      assert.strictEqual(isChatError(refused) ? refused.reason : refused._tag, "invalid_state");
+      assert.include(refused.message, "tasks and promises");
+
+      const onWork = yield* LeadWork.query(scope, { list: "work", side: "theirs", open: true });
+      assert.include(
+        onWork.records.map((row) => row.title),
+        "Invented client signoff",
+      );
+      const unfiltered = yield* LeadWork.query(scope, { side: "theirs", open: true });
+      assert.strictEqual(unfiltered.total, onWork.total);
+    }).pipe(Effect.provide(layer)),
+);

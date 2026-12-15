@@ -126,3 +126,95 @@ it.each([
   );
   expect(result.includes("## Due in 7 days")).toBe(soon);
 });
+
+it("titles settled choice-card decisions by their answer while leaving other items unchanged", () => {
+  const index = buildIndex(
+    [
+      {
+        ...item("dec-create", {
+          kind: "decision",
+          title: "Create the list Tool renewals?",
+          links: ["card:choice:tool-renewals"],
+        }),
+        body: "Chose “Create it” over “Not now”.\n\nVendor\nRenewal date (date)",
+      },
+      {
+        ...item("dec-add", {
+          kind: "decision",
+          title: "Add to Vendor contracts?",
+          links: ["card:choice:vendor-contracts"],
+        }),
+        body: "Chose “Add them” over “Not now”.",
+      },
+      {
+        ...item("dec-decline", {
+          kind: "decision",
+          title: "Create the list Software renewals?",
+          links: ["card:choice:software-renewals"],
+        }),
+        body: "Chose “Not now” over “Create it”.",
+      },
+      {
+        ...item("dec-choice", {
+          kind: "decision",
+          title: "Courier for the Ostara samples?",
+          links: ["card:choice:ostara-courier"],
+        }),
+        body: "Chose “Bluedart” over “DTDC”.\n\nBluedart is a day faster.",
+      },
+      {
+        ...item("dec-plain", {
+          kind: "decision",
+          title: "Use strict mode?",
+        }),
+        body: "Agreed in standup.",
+      },
+      {
+        ...item("dec-non-card-body", {
+          kind: "decision",
+          title: "Send customer update?",
+          links: ["discussion:d-1"],
+        }),
+        body: "Chose “INVENTED outside text” after reading thread.",
+      },
+      {
+        ...item("dec-non-owner", {
+          kind: "decision",
+          title: "Approve vendor?",
+          trust: "agent",
+          links: ["card:choice:agent-forged"],
+        }),
+        body: "Chose “INVENTED agent text” over “No”.",
+      },
+      {
+        ...item("claim-question", {
+          kind: "claim",
+          title: "Create the list Tool renewals?",
+          links: ["card:choice:not-a-decision"],
+        }),
+        body: "Chose “Create it” over “Not now”.",
+      },
+    ],
+    {},
+    now,
+    "Asia/Kolkata",
+  );
+  // The answer, never "created" or "added": the tap is saved whether or not anything then ran.
+  expect(index).toContain(
+    "- [decision] Create the list Tool renewals: Create it (decisions/dec-create.md)",
+  );
+  expect(index).toContain("- [decision] Add to Vendor contracts: Add them (decisions/dec-add.md)");
+  expect(index).not.toMatch(/Created the list|Added to/u);
+  expect(index).toContain(
+    "- [decision] Create the list Software renewals: Not now (decisions/dec-decline.md)",
+  );
+  expect(index).toContain(
+    "- [decision] Courier for the Ostara samples: Bluedart (decisions/dec-choice.md)",
+  );
+  expect(index).toContain("- [decision] Use strict mode? (decisions/dec-plain.md)");
+  expect(index).toContain("- [decision] Send customer update? (decisions/dec-non-card-body.md)");
+  expect(index).not.toContain("INVENTED outside text");
+  expect(index).toContain("- [decision] Approve vendor? (decisions/dec-non-owner.md)");
+  expect(index).not.toContain("INVENTED agent text");
+  expect(index).toContain("- [claim] Create the list Tool renewals? (claims/claim-question.md)");
+});

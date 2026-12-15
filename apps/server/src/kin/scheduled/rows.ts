@@ -12,6 +12,7 @@ import * as Effect from "effect/Effect";
 import * as Schema from "effect/Schema";
 import * as SqlClient from "effect/sql/SqlClient";
 import { accessSql } from "../people/KinAccess.ts";
+import { SEEDED_CHECK_IN_IDS } from "../pulse/checkInSeeds.ts";
 import { hostTimeZone } from "../triggers/kinSchedules.ts";
 import { scheduledMoved } from "./wait.ts";
 
@@ -82,6 +83,7 @@ export interface SourceRow {
   readonly kind: "native" | "memory" | "once";
   readonly itemId: string;
   readonly checkIn: number;
+  readonly seeded: number;
   readonly ownerId: string;
   readonly ownerName: string;
   readonly ownerAccess: KinPersonAccess;
@@ -158,7 +160,9 @@ export const scheduleRows = Effect.fn("KinScheduled.rows")(function* (
       NULL AS due_at, NULL AS due_state, unixepoch(n.next_run_at, 'subsec') * 1000 AS next_at, s.created_at,
       unixepoch(n.last_run_at, 'subsec') * 1000 AS settled_at, s.run_now_at, s.task_id,
       -- A teammate's own check-in is their routine here, theirs to pause, edit and delete.
-      s.check_in = 1 AND NOT ${teammateScheduleSql(sql)} AS check_in
+      s.check_in = 1 AND NOT ${teammateScheduleSql(sql)} AS check_in,
+      s.source_event LIKE 'kin-seed:%'
+        OR (s.check_in = 1 AND s.schedule_id IN ${sql.in(SEEDED_CHECK_IN_IDS)}) AS seeded
     FROM kin_schedules s JOIN ${sql.literal(nativeTable)} n ON n.task_id = s.task_id
     WHERE s.org_id = ${orgId} AND s.deleted_at IS NULL
       AND (((s.check_in = 0 OR ${teammateScheduleSql(sql)}) AND (s.source_event NOT LIKE 'kin-settings:%'
@@ -179,7 +183,7 @@ export const scheduleRows = Effect.fn("KinScheduled.rows")(function* (
       CASE WHEN d.state = 'snoozed' AND json_valid(d.snapshot_json)
         THEN json_extract(d.snapshot_json, '$.snoozedUntil') END,
       t.time_zone, d.due_at,
-      d.state, t.next_run_at, t.created_at, d.updated_at, k.run_now_at, NULL, 0
+      d.state, t.next_run_at, t.created_at, d.updated_at, k.run_now_at, NULL, 0, 0
     FROM kin_scheduled_memory m JOIN kin_triggers t ON t.org_id = m.org_id AND t.trigger_id = m.id
     LEFT JOIN kin_scheduled_tasks k ON k.org_id = m.org_id AND k.item_id = m.item_id AND m.id LIKE 'schedule:%'
     LEFT JOIN kin_deferral_runs d ON d.org_id = m.org_id AND d.item_id = m.item_id AND m.id LIKE 'deferral:%'
@@ -193,7 +197,7 @@ export const scheduleRows = Effect.fn("KinScheduled.rows")(function* (
       WHERE r.org_id = s.org_id AND r.id = s.id), s.settled_at, s.created_at) END AS finished_at
     FROM source s
   )
-  SELECT s.id, s.kind, s.item_id AS "itemId", s.check_in AS "checkIn", s.owner_id AS "ownerId", p.display_name AS "ownerName",
+  SELECT s.id, s.kind, s.item_id AS "itemId", s.check_in AS "checkIn", s.seeded, s.owner_id AS "ownerId", p.display_name AS "ownerName",
     ${sql.literal(accessSql("p"))} AS "ownerAccess", p.removed_at IS NOT NULL AS "ownerLeft",
     s.title, s.words, s.agent_id AS "agentId", a.name AS "agentName", s.chat_id AS "chatId",
     COALESCE(c.title, a.name) AS "chatName", s.on_switch AS "on", s.completed, s.repeats, s.setup_missing AS "setupMissing",

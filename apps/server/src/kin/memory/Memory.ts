@@ -1175,13 +1175,17 @@ const make = Effect.gen(function* () {
       }),
     );
     const ownerTimeZone = yield* cache.ownerTimeZone(orgId);
-    const heads = yield* withRuns(
+    const bodies = new Map(snapshot.items.map(({ head, body }) => [head.path, body]));
+    const heads = (yield* withRuns(
       orgId,
       snapshot.items.map(({ head }) => head),
     ).pipe(
       Effect.provideService(SqlClient.SqlClient, sql),
       Effect.orElseSucceed(() => snapshot.items.map(({ head }) => head)),
-    );
+    )).map((head) => {
+      const body = bodies.get(head.path);
+      return body === undefined ? head : { ...head, body };
+    });
     const nextIndex = buildIndex(heads, reads, now, ownerTimeZone);
     snapshot.index = nextIndex;
     if (snapshot.branch === mainBranch) {
@@ -1322,13 +1326,17 @@ const make = Effect.gen(function* () {
     const ownerTimeZone = yield* cache.ownerTimeZone(orgId);
     if (snapshot.index === undefined || indexIsStale(snapshot.index, now)) {
       const reads = yield* cache.lastReads(orgId).pipe(Effect.orElseSucceed(() => ({})));
-      const heads = yield* withRuns(
+      const bodies = new Map(snapshot.items.map(({ head, body }) => [head.path, body]));
+      const heads = (yield* withRuns(
         orgId,
         snapshot.items.map(({ head }) => head),
       ).pipe(
         Effect.provideService(SqlClient.SqlClient, sql),
         Effect.orElseSucceed(() => snapshot.items.map(({ head }) => head)),
-      );
+      )).map((head) => {
+        const body = bodies.get(head.path);
+        return body === undefined ? head : { ...head, body };
+      });
       snapshot.index = buildIndex(heads, reads, now, ownerTimeZone);
     }
     const mainSnapshot =
@@ -1583,10 +1591,14 @@ const make = Effect.gen(function* () {
                 (cause) => new MemoryError({ orgId, operation: "promptSnapshot", cause }),
               ),
             );
+            const bodies = new Map(snapshot.items.map(({ head, body }) => [head.path, body]));
             const runsChanged = items.some((head, at) => head !== heads[at]);
             const index = runsChanged
               ? buildIndex(
-                  items,
+                  items.map((head) => {
+                    const body = bodies.get(head.path);
+                    return body === undefined ? head : { ...head, body };
+                  }),
                   yield* cache
                     .lastReads(orgId)
                     .pipe(Effect.orElseSucceed(() => Object.fromEntries<number>([]))),
@@ -1600,7 +1612,7 @@ const make = Effect.gen(function* () {
               rules,
               index,
               items,
-              bodies: new Map(snapshot.items.map(({ head, body }) => [head.path, body])),
+              bodies,
             };
           }),
         ),

@@ -1170,8 +1170,10 @@ it.effect.each([
         yield* Effect.flip(control("resume", schedule.itemId));
         yield* service.resume(owner, key(scheduleId));
         const paused = yield* control("pause", schedule.itemId);
-        assert.include(paused.receipt, "Scheduled");
-        assert.include(paused.receipt, "start it again");
+        assert.strictEqual(
+          paused.receipt,
+          "Paused “List my open tasks” in Scheduled (set by Member, Sat 5 Dec, 23:20). Say “start it again” in chat.",
+        );
         assert.isNull((yield* read).item.nextAt);
         yield* sql`UPDATE kin_wakeups SET status='completed' WHERE org_id=${orgId} AND wakeup_id=${wakeup}`;
         const again = "ask-again";
@@ -2137,7 +2139,20 @@ it.effect(
       assert.include((yield* act("resume", nativeId)).receipt, "already on");
       const before = (yield* service.get(owner, key(nativeId))).item.nextAt;
       assert.isNotNull(before);
-      assert.include((yield* act("pause", "Daily note")).receipt, "start it again");
+      assert.strictEqual(
+        (yield* act("pause", "Daily note")).receipt,
+        "Paused “Daily note” in Scheduled (set by Owner, Sat 5 Dec, 23:20). Say “start it again” in chat.",
+      );
+      assert.strictEqual(
+        (yield* act("pause", repeatId)).receipt,
+        "Paused “Count open tasks” in Scheduled (set by Owner, Sat 5 Dec, 23:20). Say “start it again” in chat.",
+      );
+      yield* act("resume", repeatId);
+      assert.strictEqual(
+        (yield* act("pause", reminderId)).receipt,
+        "Paused “Call the shop” in Scheduled (set by Member, Sat 5 Dec, 23:20). Say “start it again” in chat.",
+      );
+      yield* act("resume", reminderId);
       assert.isNull((yield* service.get(owner, key(nativeId))).item.nextAt);
       assert.isNotNull((yield* service.get(owner, key(nativeId))).item.pause);
       assert.include((yield* act("pause", nativeId)).receipt, "already paused");
@@ -2153,7 +2168,49 @@ it.effect(
       yield* (yield* makeNativeTap())(orgId);
       yield* (yield* Handler.KinHandler).drainNative(orgId);
       assert.include((yield* act("runNow", nativeId)).receipt, "already running");
-      yield* act("pause", "Daily brief");
+      assert.strictEqual(
+        (yield* act("pause", "Daily brief")).receipt,
+        "Paused “Daily brief” in Check-ins (set by Owner, Sat 5 Dec, 23:20). Say “start it again” in chat.",
+      );
+      for (const seeded of [
+        {
+          id: "checkin-morning",
+          sourceEvent: "kin-seed:check-ins:a",
+          title: "Morning check-in",
+        },
+        {
+          id: "checkin-afternoon",
+          sourceEvent: "kin-settings:check-ins:a",
+          title: "Afternoon check-in",
+        },
+      ]) {
+        yield* (yield* Native.KinSchedules).save({
+          orgId,
+          agentId,
+          scheduleId: KinMemoryItemId.make(seeded.id),
+          existing: false,
+          chatId,
+          sourceEvent: seeded.sourceEvent,
+          saidBy: owner.personId,
+          title: seeded.title,
+          prompt: "Check in.",
+          every: hostTime(ownerTime),
+          ownerTime,
+          checkIn: true,
+          now: at,
+        });
+        assert.strictEqual(
+          (yield* act("pause", seeded.title)).receipt,
+          `Paused “${seeded.title}” in Check-ins (it was on). Say “start it again” in chat.`,
+        );
+      }
+      yield* sql`UPDATE kin_trigger_settings SET time_zone = 'America/New_York' WHERE org_id = ${orgId}`;
+      assert.strictEqual(
+        (yield* act("pause", repeatId)).receipt,
+        "Paused “Count open tasks” in Scheduled (set by Owner, Sat 5 Dec, 12:50). Say “start it again” in chat.",
+      );
+      yield* act("resume", repeatId);
+      yield* sql`UPDATE kin_trigger_settings SET time_zone = 'Asia/Kolkata' WHERE org_id = ${orgId}`;
       assert.include((yield* act("pause", scheduleId)).receipt, "already paused");
       assert.include((yield* Effect.flip(act("runNow", scheduleId))).message, "paused");
       assert.isNotNull(

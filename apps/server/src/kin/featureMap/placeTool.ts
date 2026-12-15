@@ -51,6 +51,8 @@ const SYNONYMS: Readonly<Record<string, string>> = {
   person: "teammate",
   someone: "teammate",
   change: "set",
+  edit: "set",
+  update: "set",
   make: "add",
   create: "add",
   new: "add",
@@ -58,25 +60,118 @@ const SYNONYMS: Readonly<Record<string, string>> = {
   pair: "link",
   stripe: "service",
 };
-const ARTICLES = new Set(["a", "an", "the", "my", "our", "your"]);
-const intentOf = (text: string) => {
+const FILLERS = new Set([
+  "a",
+  "an",
+  "the",
+  "my",
+  "our",
+  "your",
+  "their",
+  "its",
+  "all",
+  "of",
+  "to",
+  "for",
+  "in",
+  "at",
+  "with",
+  "and",
+  "or",
+  "please",
+  "where",
+  "how",
+  "do",
+  "does",
+  "can",
+  "could",
+  "would",
+  "should",
+  "i",
+  "we",
+  "me",
+  "us",
+  "is",
+  "are",
+  "this",
+  "that",
+  "these",
+  "those",
+  "want",
+  "need",
+  "find",
+  "go",
+  "get",
+  "it",
+  "them",
+]);
+const ACTIONS = new Set([
+  "add",
+  "invite",
+  "link",
+  "restore",
+  "unarchive",
+  "bring",
+  "pause",
+  "set",
+  "archive",
+  "remove",
+]);
+
+const singularize = (word: string) => {
+  if (word.length >= 5 && word.endsWith("ies")) return `${word.slice(0, -3)}y`;
+  if (/(?:ch|sh|x|z|ss)es$/.test(word)) return word.slice(0, -2);
+  if (word.length >= 4 && !/[su]s$/.test(word) && word.endsWith("s")) return word.slice(0, -1);
+  return word;
+};
+
+const wordsOf = (text: string) => {
   const words = (
     text
       .trim()
       .toLowerCase()
-      .replace(/^(?:please\s+|(?:how|where)(?: (?:do|can|should) i| to)?\s+)+/, "")
       .replace(/\bget rid of\b/g, "remove")
       .replace(/\b(?:switch|turn) off\b/g, "pause")
-      .replace(/^turn (.+) off[?!.]*$/, "pause $1")
+      .replace(/\b(?:switch|turn)\s+(.+?)\s+off\b/g, "pause $1")
+      .replace(/\b(?:switch|turn) on\b/g, "enable")
+      .replace(/\b(?:switch|turn)\s+(.+?)\s+on\b/g, "enable $1")
       .replace(/\bcheck-ins?\b/g, "checkin")
+      .replace(/\bback\s+up\b/g, "backup")
       .replace(/['’]s\b/g, "")
       .match(/[\p{L}\p{N}]+/gu) ?? []
   )
-    .filter((word) => !ARTICLES.has(word))
-    .map((word) => word.replace(/(.{3}[^su])s$/, "$1"))
+    .filter((word) => !FILLERS.has(word))
+    .map(singularize)
     .map((word) => (Object.hasOwn(SYNONYMS, word) ? SYNONYMS[word]! : word));
-  return words.filter((word, index) => word !== words[index - 1]).join(" ");
+  return words.filter((word, index) => word !== words[index - 1]);
 };
+
+const placeIntentKey = (text: string) => [...new Set(wordsOf(text))].toSorted().join(" ");
+
+const phraseKeysOf = (place: {
+  readonly name: string;
+  readonly synonyms?: ReadonlyArray<string>;
+}) => {
+  const keys = new Set<string>();
+  for (const phrase of [place.name, ...(place.synonyms ?? [])]) {
+    const key = placeIntentKey(phrase);
+    if (key !== "") keys.add(key);
+  }
+  const comma = place.name.indexOf(",");
+  if (comma > 0) {
+    const lead = [...new Set(wordsOf(place.name.slice(0, comma)))];
+    if (lead.length >= 2) keys.add(lead.toSorted().join(" "));
+  }
+  return keys;
+};
+
+export function matchPlaceEntries<
+  T extends { readonly name: string; readonly synonyms?: ReadonlyArray<string> },
+>(about: string, places: ReadonlyArray<T>): T[] {
+  const key = placeIntentKey(about);
+  if (key === "") return [];
+  return places.filter((place) => phraseKeysOf(place).has(key));
+}
 
 const Match = Schema.Struct({
   id: Schema.String,
@@ -108,8 +203,7 @@ type Place = (typeof KIN_PLACES)[number];
 
 const placesByIntent = new Map<string, Place[]>();
 for (const place of KIN_PLACES) {
-  const synonyms = "synonyms" in place ? place.synonyms : [];
-  for (const intent of new Set([place.name, ...synonyms].map(intentOf))) {
+  for (const intent of phraseKeysOf(place)) {
     const existing = placesByIntent.get(intent);
     if (existing === undefined) placesByIntent.set(intent, [place]);
     else existing.push(place);
@@ -169,9 +263,10 @@ export function findPlaces(about: string, role: Role): typeof PlaceResult.Type {
       /\b(?:cancel(?:l?ed|l?ing)?|confirm(?:ed|ing)?|approv(?:e|ed|ing))\b/i.test(about))
   )
     return CARD_BUTTON;
-  const intent = intentOf(about);
-  const [action] = intent.split(" ", 1);
-  const candidates = (placesByIntent.get(intent) ?? []).flatMap((place) => {
+  const words = wordsOf(about);
+  const intent = [...new Set(words)].toSorted().join(" ");
+  const action = words.find((word) => ACTIONS.has(word));
+  const candidates = (intent === "" ? [] : (placesByIntent.get(intent) ?? [])).flatMap((place) => {
     const ownerOnly = place.roles[role] === "none";
     const reach = ownerOnly ? place.roles.owner : place.roles[role];
     if (reach !== "both" && reach !== "web") return [];

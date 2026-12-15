@@ -180,8 +180,11 @@ describe("kinChatScreen", () => {
       });
     const gone = screen({ chats: [pair(AT)] });
     expect([gone.pairWith, gone.pairGone, gone.readOnly]).toEqual([arjun, true, true]);
+    // Their face stays in the header, as it was before they left.
+    expect(gone.avatar).toEqual({ kind: "person", seed: `person:${arjun}` });
     const back = screen({ chats: [pair(null)] });
     expect([back.pairGone, back.readOnly]).toEqual([false, false]);
+    expect(back.avatar).toEqual(gone.avatar);
   });
 
   it("holds an untitled direct chat's name until the host says who the viewer is", () => {

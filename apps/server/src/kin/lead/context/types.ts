@@ -163,6 +163,7 @@ export interface LeadRoomMember {
 export interface LeadRecentMessage {
   readonly message: KinMessage;
   readonly reactions: ReadonlyArray<string>;
+  readonly outcome?: string | undefined;
 }
 
 export interface LeadBoundedRecentOptions {

@@ -533,7 +533,12 @@ const make = Effect.gen(function* () {
       if (!folders.some((folder) => file.startsWith(`${folder}/`))) continue;
       const parsed = yield* parseFrontMatter(orgId, file, text).pipe(Effect.result);
       if (parsed._tag === "Success")
-        heads.push({ ...parsed.success.frontMatter, orgId, path: file });
+        heads.push({
+          ...parsed.success.frontMatter,
+          orgId,
+          path: file,
+          body: parsed.success.body,
+        });
     }
     const reads = yield* cache
       .lastReads(orgId)

@@ -3,7 +3,8 @@ import { CodingAgentCall } from "../../work/keyCall.ts";
 import * as SqlClient from "effect/sql/SqlClient";
 import type { McpInvocationScope } from "../../../mcp/McpInvocationContext.ts";
 import { ownTypedTurn } from "../awaySet.ts";
-import { chooseWork, workReceipt, type WorkControl } from "../workControl.ts";
+import { chooseWork, workReceipt, workStarted, type WorkControl } from "../workControl.ts";
+import { ownerZone } from "../../work/recordRows.ts";
 import * as CheckIns from "../../pulse/checkIns.ts";
 import { KinScheduled } from "../../scheduled/KinScheduled.ts";
 import { sha256Hex } from "../../shortHash.ts";
@@ -125,12 +126,17 @@ export const controlSchedule = Effect.fn("KinLeadToolkit.controlSchedule")(funct
         const state = item.runState === "running" ? "running" : item.waiting ? "waiting" : "queued";
         return { receipt: `“${item.name}” is already ${state}.` };
       }
+      const turnedOn =
+        action === "pause" && !item.seeded && item.by.trim() !== ""
+          ? workStarted("set", item.by, item.createdAt, yield* ownerZone(orgId))
+          : undefined;
       return {
         receipt: workReceipt(
           action,
           item.name,
           undefined,
           item.checkIn ? "Check-ins" : "Scheduled",
+          turnedOn,
         ),
       };
     }),

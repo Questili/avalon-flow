@@ -8,7 +8,7 @@ import type {
   KinShell,
 } from "@t3tools/contracts";
 
-import { mFallback, msg, type M } from "gt-i18n";
+import { mFallback, msg, type M, type Msg } from "gt-i18n";
 import { kinBilledName } from "./kinBillTo.ts";
 import {
   KIN_LIST_DEFAULT_FILTER,
@@ -538,17 +538,17 @@ export function kinMoneyAgent<
 
 /** The tabs Money's own lists open on, named for what a person looks for in each. */
 const KIN_MONEY_TABS = {
-  owing: "Owing",
-  drafts: "Drafts",
-  paid: "Paid",
+  owing: msg({ context: "money list tab: invoices still owed" })`Owing`,
+  drafts: msg({ context: "money list tab: draft invoices" })`Drafts`,
+  paid: msg({ context: "money list tab: paid entries" })`Paid`,
   waiting: msg("Awaiting acceptance"),
-  accepted: "Accepted",
-  closed: "Closed",
-  toPay: "To pay",
-  all: "All",
+  accepted: msg({ context: "money list tab: accepted quotes" })`Accepted`,
+  closed: msg({ context: "money list tab: quotes declined or void" })`Closed`,
+  toPay: msg({ context: "money list tab: bills still to pay" })`To pay`,
+  all: msg("All"),
 } as const;
 
-type MoneyTab = { readonly id: string; readonly label: string } & (
+type MoneyTab = { readonly id: string; readonly label: string | Msg } & (
   | { readonly show: KinListFilter["show"] }
   | { readonly month: true }
 );
@@ -616,6 +616,6 @@ export function kinMoneyListChips(
           },
     );
   if (chips.some((chip) => chip.selected)) return chips;
-  const other = kinListChips(def, filter).find((chip) => chip.selected);
+  const other = kinListChips(def, filter, resolve).find((chip) => chip.selected);
   return other === undefined ? chips : [...chips, other];
 }
