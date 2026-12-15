@@ -827,8 +827,9 @@ account or several (**Connect another mailbox**). Their calendars' events show b
 coming-up dates, to you alone. Agents read them only when working for that person
 alone: in their own direct chats, and for the owner also when Avalon Flow prepares something for him. Never
 in a shared or group chat, and Avalon Flow never watches them for the company. Only they confirm what goes
-from them, and anything an agent would pass on from them to someone else (a teammate, a group, a shared
-chat) waits on one **Send** card in their own chat, showing the exact words and where they go. The owner can make an account connected as the company's his own without a new sign-in:
+from them, and anything an agent would pass on from them to someone else (a teammate, a group, a
+shared chat) waits on one **Send** card in their own chat, showing the exact words and where they
+go. The owner can make an account connected as the company's his own without a new sign-in:
 open it on the computer and choose **Make this my own mailbox**; a co-owner whose own account sits
 there disconnects it and connects it under Your mailboxes. **Make this the company's mailbox** on one
 of Your mailboxes gives it to the company (owner or co-owner). From then on Avalon Flow watches it, or stops
