@@ -49,8 +49,8 @@ function hostedHere() {
   return { [Symbol.dispose]: () => void vi.unstubAllEnvs() };
 }
 
-const OWNER_ONLY =
-  "Only the owner has a recovery code. Teammates: ask the owner for a new invite link.";
+const OWNERS_ONLY =
+  "Recovery codes are for the owner and co-owners. Teammates: ask the owner for a new invite link.";
 
 describe("the hosted app's way to a recovery code", () => {
   it("is under Connect a server when nothing is connected, and only on the hosted app", async () => {
@@ -68,7 +68,7 @@ describe("the hosted app's way to a recovery code", () => {
     await using screen = await render(connect);
     await screen.getByRole("button", { name: "Use a recovery code" }).click();
     await expect.element(screen.getByLabelText("Avalon Flow address")).toHaveValue("");
-    await expect.element(screen.getByText(OWNER_ONLY)).toBeVisible();
+    await expect.element(screen.getByText(OWNERS_ONLY)).toBeVisible();
   });
 
   it("says which team signed this browser out, with both ways back and its address filled in", async () => {
@@ -86,7 +86,7 @@ describe("the hosted app's way to a recovery code", () => {
     await expect
       .element(screen.getByLabelText("Avalon Flow address"))
       .toHaveValue("https://team.example");
-    await expect.element(screen.getByText(OWNER_ONLY)).toBeVisible();
+    await expect.element(screen.getByText(OWNERS_ONLY)).toBeVisible();
   });
 
   it("offers it signed out, and a bad address shows the problem and goes nowhere", async () => {

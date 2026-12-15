@@ -25567,6 +25567,6 @@
   "2824efb5d344ebb9": "Vy",
   "338b2d08f8cf87d1": ["Nytt svar från ", ["name"]],
   "2536ef25a1531f9a": [["name"], " vald"],
-  "c4f919f6a0e6ec33": "Only the owner has a recovery code. Teammates: ask the owner for a new invite link.",
-  "fe30900a1ff861e2": ["This browser was signed out of ", ["name"]]
+  "7dc2b1e0aa9ec694": "Återställningskoder är för ägaren och delägare. Teammedlemmar: be ägaren om en ny inbjudningslänk.",
+  "fe30900a1ff861e2": ["Den här webbläsaren loggades ut från ", ["name"]]
 }

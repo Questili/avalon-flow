@@ -24002,6 +24002,6 @@
   "2824efb5d344ebb9": "视图",
   "338b2d08f8cf87d1": ["来自 ", ["name"], " 的新回复"],
   "2536ef25a1531f9a": ["已选择 ", ["name"]],
-  "c4f919f6a0e6ec33": "Only the owner has a recovery code. Teammates: ask the owner for a new invite link.",
-  "fe30900a1ff861e2": ["This browser was signed out of ", ["name"]]
+  "7dc2b1e0aa9ec694": "恢复码供所有者和共同所有者使用。团队成员：请向所有者索取新的邀请链接。",
+  "fe30900a1ff861e2": ["此浏览器已退出 ", ["name"]]
 }

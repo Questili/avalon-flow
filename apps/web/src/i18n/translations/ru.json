@@ -27262,6 +27262,6 @@
   "2824efb5d344ebb9": "Вид",
   "338b2d08f8cf87d1": ["Новый ответ от ", ["name"]],
   "2536ef25a1531f9a": ["Выбрано: ", ["name"]],
-  "c4f919f6a0e6ec33": "Only the owner has a recovery code. Teammates: ask the owner for a new invite link.",
-  "fe30900a1ff861e2": ["This browser was signed out of ", ["name"]]
+  "7dc2b1e0aa9ec694": "Коды восстановления — для владельца и совладельцев. Участники команды могут попросить у владельца новую ссылку-приглашение.",
+  "fe30900a1ff861e2": ["В этом браузере выполнен выход из ", ["name"]]
 }

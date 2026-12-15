@@ -24487,6 +24487,6 @@
   "2824efb5d344ebb9": "보기 방식",
   "338b2d08f8cf87d1": [["name"], "님의 새 답장"],
   "2536ef25a1531f9a": [["name"], " 선택됨"],
-  "c4f919f6a0e6ec33": "Only the owner has a recovery code. Teammates: ask the owner for a new invite link.",
-  "fe30900a1ff861e2": ["This browser was signed out of ", ["name"]]
+  "7dc2b1e0aa9ec694": "복구 코드는 소유자와 공동 소유자용입니다. 팀원은 소유자에게 새 초대 링크를 요청하세요.",
+  "fe30900a1ff861e2": ["이 브라우저가 ", ["name"], "에서 로그아웃되었습니다"]
 }

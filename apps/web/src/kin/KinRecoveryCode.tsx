@@ -330,8 +330,8 @@ function KinRecoveryRedeem(props: { readonly onBack: () => void }) {
 const ADDRESS_COPY = {
   detail: msg("Enter your team's address. You'll type the code on the next page."),
   notAnAddress: msg("That isn't an address. Check it for typos."),
-  ownerOnly: msg(
-    "Only the owner has a recovery code. Teammates: ask the owner for a new invite link.",
+  ownersOnly: msg(
+    "Recovery codes are for the owner and co-owners. Teammates: ask the owner for a new invite link.",
   ),
 } as const;
 
@@ -370,7 +370,7 @@ export function KinRecoveryAddressEntry(props: {
         <p id="kin-recovery-address-detail" className="text-sm text-muted-foreground">
           {m(ADDRESS_COPY.detail)}
         </p>
-        <p className="text-sm text-muted-foreground">{m(ADDRESS_COPY.ownerOnly)}</p>
+        <p className="text-sm text-muted-foreground">{m(ADDRESS_COPY.ownersOnly)}</p>
       </div>
       <div className="space-y-2">
         <label className="text-sm font-medium" htmlFor="kin-recovery-address">
