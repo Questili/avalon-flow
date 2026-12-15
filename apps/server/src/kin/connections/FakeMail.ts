@@ -521,16 +521,60 @@ export const makeFakeMail = (store: FakeMailStore = memoryStore(), now = Date.no
   };
   const inbox = (state: FakeMailState, account: FakeMailAccount) =>
     state.messages.filter((one) => one.account === account.address);
-  const matches = (message: FakeMailMessage, words: string) =>
-    words
-      .split(/\s+/)
-      .filter((word) => word !== "" && !/^(?:(?:in|after|before):|received[<>]=)/.test(word))
-      .every((word) => {
-        const from = /^from:(.+)$/.exec(word)?.[1];
-        return from !== undefined
-          ? lower(message.from).includes(lower(from))
-          : lower(`${message.subject} ${message.body} ${message.from}`).includes(lower(word));
-      });
+  /** Gmail's search as far as a model's queries need it: phrases, OR, -term, (groups), fields. */
+  const term = (message: FakeMailMessage, word: string): boolean => {
+    if (word.startsWith("-") && word.length > 1) return !term(message, word.slice(1));
+    if (word.startsWith("(") && word.endsWith(")")) return matches(message, word.slice(1, -1));
+    const field = /^([a-z]+):(.+)$/i.exec(word);
+    const value = lower((field?.[2] ?? word).replace(/^"|"$/g, ""));
+    const names = lower((message.files ?? []).map((file) => file.name).join(" "));
+    switch (field === null ? "" : lower(field[1]!)) {
+      case "from":
+        return lower(message.from).includes(value);
+      case "to":
+        return lower([...message.to, ...message.cc].join(" ")).includes(value);
+      case "cc":
+        return lower(message.cc.join(" ")).includes(value);
+      case "subject":
+        return lower(message.subject).includes(value);
+      case "filename":
+        return names.includes(value);
+      case "has":
+        return value === "attachment" ? (message.files ?? []).length > 0 : true;
+      default:
+        return lower(
+          `${message.subject} ${message.body} ${message.from} ${message.to.join(" ")} ${names}`,
+        ).includes(lower(word.replace(/^"|"$/g, "")));
+    }
+  };
+  const matches = (message: FakeMailMessage, words: string): boolean => {
+    const tokens = (words.match(/-?(?:[a-z]+:)?(?:"[^"]*"|\([^)]*\)|\S+)/gi) ?? []).filter(
+      (word) =>
+        !/^(?:(?:in|after|before|newer_than|older_than|label|is|category):|received[<>]=)/i.test(
+          word,
+        ) && !/^\{|\}$/.test(word),
+    );
+    const clauses: Array<Array<string>> = [];
+    tokens.forEach((word, index) => {
+      if (word === "OR") return;
+      if (index > 0 && tokens[index - 1] === "OR" && clauses.length > 0) clauses.at(-1)!.push(word);
+      else clauses.push([word]);
+    });
+    return clauses.every((any) => any.some((word) => term(message, word)));
+  };
+  /** `after:`/`before:` as epoch seconds or a date (2025/04/01), and `newer_than:`/`older_than:`. */
+  const bound = (query: string, which: "after" | "before") => {
+    const date = new RegExp(`${which}:(\\d{4})[/-](\\d{1,2})[/-](\\d{1,2})`).exec(query);
+    if (date !== null) return Date.UTC(+date[1]!, +date[2]! - 1, +date[3]!) / 1000;
+    const seconds = new RegExp(`${which}:(\\d+)(?![/\\d-])`).exec(query)?.[1];
+    if (seconds !== undefined) return Number(seconds);
+    const age = new RegExp(`${which === "after" ? "newer" : "older"}_than:(\\d+)([dmy])`).exec(
+      query,
+    );
+    if (age === null) return undefined;
+    const days = Number(age[1]) * ({ d: 1, m: 30, y: 365 } as const)[age[2] as "d" | "m" | "y"];
+    return Math.floor(now() / 1000) - days * 86_400;
+  };
 
   const authHeaders = (message: FakeMailMessage) =>
     (message.authResults ?? []).map((value) => ({ name: "Authentication-Results", value }));
@@ -857,10 +901,8 @@ export const makeFakeMail = (store: FakeMailStore = memoryStore(), now = Date.no
           ],
         });
       if (path === `${GMAIL}/threads`) {
-        const after = Number(/after:(\d+)/.exec(url.searchParams.get("q") ?? "")?.[1] ?? 0);
-        const before = Number(
-          /before:(\d+)/.exec(url.searchParams.get("q") ?? "")?.[1] ?? Infinity,
-        );
+        const after = bound(url.searchParams.get("q") ?? "", "after") ?? 0;
+        const before = bound(url.searchParams.get("q") ?? "", "before") ?? Infinity;
         const inboxOnly =
           url.searchParams.get("labelIds") === "INBOX" ||
           (url.searchParams.get("q") ?? "").includes("in:inbox");
