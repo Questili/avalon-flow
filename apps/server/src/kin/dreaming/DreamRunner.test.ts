@@ -747,6 +747,98 @@ it.live("a dream never sees a quote the owner can't open, and a stated item keep
   ),
 );
 
+it.live(
+  "a dream replaces outside-stamped items with a content-free stub, hides them from INDEX.md and material.json, and lands other changes even when the dream tries to recreate a held-back person file",
+  () => {
+    const stampedPerson = fixtureItem({
+      id: "person-nadia",
+      kind: "person",
+      title: "Nadia Vance INVENTED-DREAM-RUN-904",
+      due: null,
+      on_due: undefined,
+      review_by: null,
+      source: ownerRef,
+      said_by: "owner",
+      trust: "owner",
+    });
+    const recreatedPerson = fixtureItem({
+      id: "person-nadia-recreated",
+      kind: "person",
+      title: "Nadia Vance clean rewrite",
+      due: null,
+      on_due: undefined,
+      review_by: null,
+      source: ownerRef,
+      said_by: "owner",
+      trust: "owner",
+    });
+    const stamp =
+      'conn-mail\t{"r":[{"k":"mail","id":"conn-mail","subject":"INVENTED-DREAM-RUN-904"}]}';
+    return fixture(
+      ({ hooks }) =>
+        Effect.gen(function* () {
+          const fs = yield* FileSystem.FileSystem;
+          const sql = yield* SqlClient.SqlClient;
+          yield* sql`INSERT INTO kin_memory_labels (org_id, item_id, outside_source)
+            VALUES (${orgId}, 'person-nadia', ${stamp})`;
+          const before = yield* (yield* Writer.MemoryWriter).dreamBase(orgId);
+          const originalBytes = before.files.get("people/nadia.md")?.toString("utf8");
+          let stubText = "";
+          let indexText = "";
+          let materialText = "";
+          hooks.extracted = (workspace) =>
+            Effect.gen(function* () {
+              stubText = yield* fs.readFileString(`${workspace}/people/nadia.md`);
+              indexText = yield* fs.readFileString(`${workspace}/INDEX.md`);
+              materialText = yield* fs.readFileString(`${workspace}/.kin-dream/material.json`);
+              // Dream tries to recreate people/nadia.md over the stub AND write a clean claim.
+              yield* fs.writeFileString(`${workspace}/people/nadia.md`, recreatedPerson);
+              yield* fs.writeFileString(`${workspace}/claims/new.md`, newClaim());
+              const dream = JSON.parse(dreamJson());
+              dream.changes.push(
+                { path: "people/nadia.md", sources: [ownerRef] },
+                { path: "claims/new.md", sources: [ownerRef] },
+              );
+              yield* fs.writeFileString(
+                `${workspace}/.kin-dream/dream.json`,
+                JSON.stringify(dream),
+              );
+            }).pipe(Effect.orDie);
+          const runner = yield* DreamRunner.DreamRunner;
+          const outcome = yield* runner.run(orgId, { full: true, ownerDate: "2026-11-08" });
+          expect(outcome._tag).toBe("succeeded");
+          if (outcome._tag !== "succeeded") return;
+          expect(stubText).toBe("held back, do not edit\n");
+          expect(indexText).not.toContain("INVENTED-DREAM-RUN-904");
+          expect(indexText).not.toContain("people/nadia.md");
+          expect(indexText).toContain("claims/existing.md");
+          expect(materialText).not.toContain("INVENTED-DREAM-RUN-904");
+          expect(materialText).not.toContain("person-nadia");
+          expect(outcome.leftOut).toContain("Left out people/nadia.md: held back from this dream");
+          const writer = yield* Writer.MemoryWriter;
+          const after = yield* writer.dreamBase(orgId);
+          expect(after.files.get("people/nadia.md")?.toString("utf8")).toBe(originalBytes);
+          expect(after.files.has("claims/new.md")).toBe(true);
+          const [label] = yield* sql<{ outsideSource: string | null }>`
+            SELECT outside_source AS "outsideSource" FROM kin_memory_labels
+            WHERE org_id = ${orgId} AND item_id = 'person-nadia'`;
+          expect(label?.outsideSource).toBe(stamp);
+        }),
+      {
+        "people/nadia.md": stampedPerson,
+        "INDEX.md": [
+          `As of ${timestamp}`,
+          "",
+          "## Other memory",
+          "- [person] Nadia Vance INVENTED-DREAM-RUN-904 (people/nadia.md)",
+          "- [claim] Existing (claims/existing.md)",
+          "",
+        ].join("\n"),
+      },
+    );
+  },
+);
+
 it.live("dream recovery removes recorded scratch and refuses a symlinked dreams folder", () =>
   fixture(({ root, turns }) =>
     Effect.gen(function* () {

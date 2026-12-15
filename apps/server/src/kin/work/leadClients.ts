@@ -19,8 +19,8 @@ import {
   sourceOf,
   viewOf,
 } from "./leadWork.ts";
-import { KIN_OWNER_LEVEL, viewerOfPeople } from "./teamView.ts";
-import { daysOverdue, endOfDay, iso, ownerZone, recordName } from "./recordRows.ts";
+import { allSeeClients, KIN_OWNER_LEVEL, viewerOfPeople } from "./teamView.ts";
+import { daysOverdue, endOfDay, iso, ownerOnly, ownerZone, recordName } from "./recordRows.ts";
 import * as Touches from "./touches.ts";
 import { TurnEvent } from "../lead/eventIds.ts";
 
@@ -105,6 +105,10 @@ const atOf = Effect.fn("KinClientTools.at")(function* (
 
 const runLog = Effect.fnUntraced(function* (lead: Lead, input: typeof TouchInput.Type) {
   yield* sourceOf(lead, input.sourceEventId);
+  // As on their Clients page: without Clients, the contact log isn't theirs to write.
+  const team = yield* viewOf(lead);
+  if (team !== undefined && !(yield* allSeeClients(lead.orgId, team.people)))
+    return yield* ownerOnly;
   const client = yield* refRecord(lead, input.client, "clients");
   const partyId = client.recordId;
   const now = yield* Clock.currentTimeMillis;
@@ -134,6 +138,9 @@ const runContact = Effect.fnUntraced(function* (lead: Lead, input: typeof Contac
   // In a turn others read, the client and its log as every person behind it sees them.
   const team = yield* viewOf(lead);
   const client = yield* refRecord(lead, input.key, "clients");
+  // Without the Clients switch, the contact log isn't theirs: their Clients page has none.
+  if (team !== undefined && !(yield* allSeeClients(lead.orgId, team.people)))
+    return { lastContact: null, touches: [] } satisfies typeof ContactResult.Type;
   const now = yield* Clock.currentTimeMillis;
   const touches = yield* Touches.touchesOf(
     lead.orgId,

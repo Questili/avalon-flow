@@ -31,6 +31,7 @@ import {
   mintPairing,
   readJson,
   readSeed,
+  isOwnerBrowser,
   readSession,
   readState,
   ROOT,
@@ -103,8 +104,9 @@ const HELP = `kin-verify [--instance <name>] <command>
   push sent [--json]                      what Kin would have pushed, per person's device (no APNs)
   push tap [<n>|last] [--to <person>]     a tap on that push, through the phone app's own handler:
                                           the screens it opens (JSON), with the landing it carried
-  device add <name> [--scope <scope>]…   the owner's next device, paired by the host's \`t3 pair\`;
-                                          then \`as <name> rpc …\` (kin:chat alone is bound to no one)
+  device add <name> [--scope <scope>]… [--web]  the owner's next device, paired by the host's \`t3 pair\`;
+                                          then \`as <name> rpc …\` (kin:chat alone is bound to no one);
+                                          --web also gives it a browser of the owner's: \`as <name> web …\`
   prompt wait "<text>" [--timeout <s>]    the lines of the agent prompt that holds text (scripted agent)
   social profile <name> <platform:handle>... [all-profiles] | social past <profileId> '<json>' | social fail-next <accountId> <reason> | social posts
   vendor set '<json>' | vendor calls | vendor url   the fake vendor's tools, its calls, its address
@@ -142,6 +144,7 @@ function parse(argv: ReadonlyArray<string>): Args {
     "back",
     "fail",
     "down",
+    "web",
   ]);
   for (let index = 0; index < argv.length; index++) {
     const arg = argv[index]!;
@@ -267,9 +270,15 @@ function listening(port: number | undefined): Array<number> {
 }
 
 function browserFor(instance: Instance, person: string) {
+  const ownerBrowser = isOwnerBrowser(instance, person);
+  if (person !== "owner" && !ownerBrowser && readSeed(instance)?.people[person] === undefined)
+    throw new VerifyError(
+      `${person} is a device without a browser; \`device add <name> --web\` makes another browser of the owner's`,
+    );
   return Web.openWeb(instance, person, {
     pairingUrl: () => pairingUrlFor(instance, readState(instance)!.web!),
     inviteSecret: () => deviceInvite(instance, person),
+    ownerBrowser,
   });
 }
 
@@ -919,10 +928,16 @@ async function main() {
           "device add <name> [--scope <scope>]…: the owner's next device, paired by the host's own `t3 pair`",
         );
       const scopes = rest.flatMap((arg, index) => (rest[index - 1] === "--scope" ? [arg] : []));
+      // Only a standard pairing is the owner's: a narrower one never gets a browser signed in as them.
+      const web = rest.includes("--web");
+      if (web && scopes.length > 0)
+        throw new VerifyError(
+          "device add <name> --web is the owner's browser; it takes no --scope",
+        );
       const { token } = mintPairing(instance, name, undefined, scopes);
       const state = readState(instance);
       if (state?.origin === undefined) throw new VerifyError("no instance; run `kin-verify up`");
-      writeSession(instance, name, await exchangePairing(state.origin, token));
+      writeSession(instance, name, await exchangePairing(state.origin, token), web);
       return console.log(
         `device ${name}: the owner's, paired with ${scopes.length > 0 ? scopes.join(" ") : "the standard scopes"}; act with \`as ${name} rpc …\``,
       );

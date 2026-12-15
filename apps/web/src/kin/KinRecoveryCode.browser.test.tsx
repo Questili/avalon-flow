@@ -1,0 +1,118 @@
+import { KIN_RECOVERY_REDEEM_ROUTE } from "@t3tools/contracts";
+import { describe, expect, it, vi } from "vite-plus/test";
+import { userEvent } from "vite-plus/test/browser";
+import "~/index.css";
+
+import { render } from "../../test/render";
+import { HostedEmptyState } from "../components/HostedEmptyState";
+import { SidebarProvider } from "../components/ui/sidebar";
+import { KinRecoveryAddressEntry, KinRecoveryEntry } from "./KinRecoveryCode";
+
+const CODE = "INVENTED-RECOVERY-CODE-1234";
+
+/**
+ * The host as the sign-in page reaches it: the redeem route answers, and the pairing exchange is
+ * held open (the real handler reloads the page once it succeeds) and reports what it was sent.
+ */
+function teamHost() {
+  const redeemed: string[] = [];
+  const others: string[] = [];
+  const exchanged = Promise.withResolvers<{ url: string; body: string }>();
+  const spy = vi.spyOn(globalThis, "fetch").mockImplementation(async (input, init) => {
+    const request = new Request(input, init);
+    const body = await request.text();
+    if (new URL(request.url).pathname === KIN_RECOVERY_REDEEM_ROUTE) {
+      redeemed.push(request.url);
+      return (JSON.parse(body) as { code: string }).code === CODE
+        ? Response.json({ signIn: "pair", credential: "pairing-INVENTED" })
+        : new Response(null, { status: 400 });
+    }
+    // The page may ask the host other things first (its description); only the exchange counts.
+    others.push(request.url);
+    if (new URL(request.url).pathname === "/api/auth/browser-session")
+      exchanged.resolve({ url: request.url, body });
+    return new Promise<Response>(() => {});
+  });
+  return {
+    redeemed,
+    others,
+    exchanged: exchanged.promise,
+    [Symbol.dispose]: () => spy.mockRestore(),
+  };
+}
+
+describe("the hosted app's way to a recovery code", () => {
+  it("offers it signed out, and a bad address shows the problem and goes nowhere", async () => {
+    const before = window.location.href;
+    await using screen = await render(
+      <SidebarProvider>
+        <HostedEmptyState />
+      </SidebarProvider>,
+    );
+    await screen.getByRole("button", { name: "Use a recovery code" }).click();
+    await expect.element(screen.getByLabelText("Recovery code")).not.toBeInTheDocument();
+    await userEvent.fill(screen.getByLabelText("Avalon Flow address"), "team example");
+    await screen.getByRole("button", { name: "Continue" }).click();
+    await expect
+      .element(screen.getByText("That isn't an address. Check it for typos."))
+      .toBeVisible();
+    expect(window.location.href).toBe(before);
+  });
+
+  it("opens the host's own sign-in page over https only", async () => {
+    const went: string[] = [];
+    await using screen = await render(<KinRecoveryAddressEntry go={(url) => went.push(url)} />);
+    await screen.getByRole("button", { name: "Use a recovery code" }).click();
+    await expect
+      .element(
+        screen.getByText("Enter your team's address. You'll type the code on the next page."),
+      )
+      .toBeVisible();
+    const address = screen.getByLabelText("Avalon Flow address");
+    const go = screen.getByRole("button", { name: "Continue" });
+    for (const insecure of ["http://team.example", "ftp://team.example"]) {
+      await userEvent.fill(address, insecure);
+      await go.click();
+      await expect
+        .element(screen.getByText("Use the https:// address of your Avalon Flow."))
+        .toBeVisible();
+    }
+    expect(went).toEqual([]);
+    await userEvent.fill(address, "team.example/kin");
+    await go.click();
+    expect(went).toEqual(["https://team.example/pair"]);
+  });
+});
+
+describe("the recovery entry on a host's own sign-in page", () => {
+  it("spends a code here and hands the sign-in to the usual pairing, never in a URL", async () => {
+    using host = teamHost();
+    const before = window.location.href;
+    await using screen = await render(
+      <KinRecoveryEntry>
+        <p>Invented pairing form</p>
+      </KinRecoveryEntry>,
+    );
+    await expect.element(screen.getByText("Invented pairing form")).toBeVisible();
+    await screen.getByRole("button", { name: "Use a recovery code" }).click();
+    const field = screen.getByLabelText("Recovery code");
+
+    await userEvent.fill(field, "WRONG-CODE");
+    await screen.getByRole("button", { name: "Sign in" }).click();
+    await expect
+      .element(screen.getByText("That code didn't work. Check it for typos."))
+      .toBeVisible();
+
+    await userEvent.fill(field, CODE);
+    await screen.getByRole("button", { name: "Sign in" }).click();
+    await expect.element(screen.getByText(/Code accepted/)).toBeVisible();
+    await screen.getByRole("button", { name: "Continue" }).click();
+    const exchange = await host.exchanged;
+    expect(JSON.parse(exchange.body)).toMatchObject({ credential: "pairing-INVENTED" });
+
+    const redeem = `${window.location.origin}${KIN_RECOVERY_REDEEM_ROUTE}`;
+    expect(host.redeemed).toEqual([redeem, redeem]);
+    expect([...host.redeemed, ...host.others, window.location.href].join(" ")).not.toContain(CODE);
+    expect(window.location.href).toBe(before);
+  });
+});

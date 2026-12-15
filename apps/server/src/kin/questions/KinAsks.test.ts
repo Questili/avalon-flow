@@ -2,10 +2,21 @@ import { readQuestion, recordTextQuestion } from "./openQuestions.ts";
 import { dismissAllQuestions } from "./dismissed.ts";
 import { dismissChoice } from "../work/cardAnswers.ts";
 import { markPrivate, privateTo } from "../connections/privateTurn.ts";
-import { flagTextQuestion, openQuestionsSection } from "./openQuestions.ts";
+import {
+  flagTextQuestion,
+  openQuestionsSection,
+  planAsk,
+  recentDismissals,
+} from "./openQuestions.ts";
 import { askQuestion, askRequest, inAskTurn } from "./askTool.ts";
 import { hashedEventId } from "../lead/eventIds.ts";
-import { markOutside, outsideStamp, stampEvent, storedStamp } from "../lead/OutsideContent.ts";
+import {
+  markOutside,
+  outsideSource,
+  outsideStamp,
+  stampEvent,
+  storedStamp,
+} from "../lead/OutsideContent.ts";
 import { assert, it } from "@effect/vitest";
 import {
   EnvironmentId,
@@ -4651,5 +4662,179 @@ it.effect(
       });
       assert.deepStrictEqual(seen[1], { label: "Keep Friday" });
       assert.isUndefined(seen[1]?.outsideSource);
+    }).pipe(Effect.provide(layer)),
+);
+
+it.effect(
+  "hides a closing text question raised in an outside-read turn in openQuestionsSection while leaving clean turns and stored text unchanged",
+  () =>
+    Effect.gen(function* () {
+      const { sql, chat, direct } = yield* seed();
+      const mailStamp = outsideSource("conn-mail", [
+        {
+          k: "mail",
+          id: "conn-mail",
+          from: "Nadia Vance <nadia@northport.example>",
+          subject: "INVENTED-SUBJ-801",
+        },
+      ]);
+      const markedTurn = yield* askTurn("text-q-marked", direct.chatId, rhea);
+      yield* markOutside(markedTurn, mailStamp);
+      yield* chat.notice({
+        messageId: KinMessageId.make("msg-marked-q"),
+        orgId,
+        chatId: direct.chatId,
+        from: agentId,
+        audience: "chat",
+        body: "Should we adopt INVENTED-CLOSING-Q-801 right away?",
+        sourceWakeupId: markedTurn.wakeupId,
+      });
+      const markedId = yield* flagTextQuestion({ ...markedTurn, chatId: direct.chatId });
+      assert.isDefined(markedId);
+      // The person's stored question text stays unchanged.
+      const stored = yield* readQuestion(orgId, markedId!);
+      assert.strictEqual(stored?.question, "Should we adopt INVENTED-CLOSING-Q-801 right away?");
+      // The prompt section hides both the closing question words and the mail sender/subject.
+      const section = yield* openQuestionsSection({
+        orgId,
+        chatId: direct.chatId,
+        ownerOnly: true,
+        now: started,
+      });
+      assert.isDefined(section);
+      assert.notInclude(section!.body, "INVENTED-CLOSING-Q-801");
+      assert.notInclude(section!.body, "INVENTED-SUBJ-801");
+      assert.notInclude(section!.body, "Nadia Vance");
+      assert.include(section!.body, "[asked after reading a mail; wording hidden");
+
+      // A clean turn's closing question still appears verbatim.
+      yield* sql`UPDATE kin_wakeups SET status = 'completed'
+        WHERE org_id = ${orgId} AND wakeup_id = ${markedTurn.wakeupId}`;
+      yield* sql`UPDATE kin_events SET state = 'done'
+        WHERE org_id = ${orgId} AND wakeup_id = ${markedTurn.wakeupId}`;
+      const cleanTurn = yield* askTurn("text-q-clean", direct.chatId, rhea);
+      yield* chat.notice({
+        messageId: KinMessageId.make("msg-clean-q"),
+        orgId,
+        chatId: direct.chatId,
+        from: agentId,
+        audience: "chat",
+        body: "When should the quarterly review begin?",
+        sourceWakeupId: cleanTurn.wakeupId,
+      });
+      const cleanId = yield* flagTextQuestion({ ...cleanTurn, chatId: direct.chatId });
+      assert.isDefined(cleanId);
+      const cleanSection = yield* openQuestionsSection({
+        orgId,
+        chatId: direct.chatId,
+        ownerOnly: true,
+        now: started,
+      });
+      assert.include(cleanSection!.body, "When should the quarterly review begin?");
+    }).pipe(Effect.provide(layer)),
+);
+
+it.effect(
+  "hides stamped open questions in alreadyAsked refusals and recentDismissals while keeping clean ones verbatim",
+  () =>
+    Effect.gen(function* () {
+      const { sql, chat, asks, direct } = yield* seed();
+      const mailStamp = outsideSource("conn-mail", [
+        {
+          k: "mail",
+          id: "conn-mail",
+          from: "Nadia Vance <nadia@northport.example>",
+          subject: "INVENTED-SUBJ-805",
+        },
+      ]);
+      const markedTurn = yield* askTurn("repeat-marked", direct.chatId, rhea);
+      yield* markOutside(markedTurn, mailStamp);
+
+      // Seed a stamped open card question with a safe default.
+      yield* chat.notice({
+        messageId: KinMessageId.make("msg-repeat-marked"),
+        orgId,
+        chatId: direct.chatId,
+        from: agentId,
+        audience: "chat",
+        body: "Card placeholder",
+        sourceWakeupId: markedTurn.wakeupId,
+      });
+      yield* sql`INSERT INTO kin_questions (question_id, org_id, agent_id, person_id, chat_id, kind,
+          message_id, question, options_json, default_label, safe, about, intent, asked_at, due_at,
+          act_at, state)
+        VALUES ('q-repeat-marked', ${orgId}, ${agentId}, ${rhea.personId}, ${direct.chatId}, 'card',
+          'msg-repeat-marked', 'Approve INVENTED-REPEAT-802 wire?', '["INVENTED-DEF-802","No"]',
+          'INVENTED-DEF-802', 1, 'C-9', 'approval wire', ${started}, ${started + 86_400_000},
+          ${started + 86_400_000}, 'open')`;
+      yield* sql`INSERT INTO kin_event_outside (org_id, event_id, outside_from)
+        VALUES (${orgId}, 'q-repeat-marked', ${mailStamp})`;
+
+      // planAsk repeat refusal (`alreadyAsked`) hides both wording and defaultLabel.
+      const refusal = yield* Effect.flip(
+        planAsk({
+          orgId,
+          agentId,
+          chatId: direct.chatId,
+          key: "different-key",
+          question: "Check wire for C-9?",
+          labels: ["Yes", "No"],
+          default: "none",
+          about: ["C-9"],
+          intent: "wire approval",
+          now: started + 1_000,
+        }),
+      );
+      assert.notInclude(refusal.message, "INVENTED-REPEAT-802");
+      assert.notInclude(refusal.message, "INVENTED-DEF-802");
+      assert.notInclude(refusal.message, "INVENTED-SUBJ-805");
+      assert.include(refusal.message, "[asked after reading a mail; wording hidden");
+      assert.include(refusal.message, "Default set ");
+
+      // Dismiss that stamped kin_questions row AND raise + dismiss a stamped kin_asks card.
+      yield* sql`UPDATE kin_questions SET state = 'dismissed', closed_at = ${started + 2_000}
+        WHERE org_id = ${orgId} AND question_id = 'q-repeat-marked'`;
+      const openedMarkedAsk = yield* askQuestion(markedTurn, direct.chatId, {
+        question: "Confirm INVENTED-DISMISSED-ASK-803?",
+        answers: [{ label: "Yes" }, { label: "No" }],
+      });
+      const askCard = yield* asks.read(openedMarkedAsk.askId, [rhea]);
+      yield* chat.act([rhea], {
+        ...tap(askCard.widget),
+        actionId: KIN_CHOICE_DISMISS_ACTION,
+      });
+
+      // Also raise + dismiss a clean kin_asks card.
+      yield* sql`UPDATE kin_wakeups SET status = 'completed'
+        WHERE org_id = ${orgId} AND wakeup_id = ${markedTurn.wakeupId}`;
+      yield* sql`UPDATE kin_events SET state = 'done'
+        WHERE org_id = ${orgId} AND wakeup_id = ${markedTurn.wakeupId}`;
+      const cleanTurn = yield* askTurn("dismiss-clean", direct.chatId, rhea);
+      const openedCleanAsk = yield* askQuestion(cleanTurn, direct.chatId, {
+        question: "Keep Friday lunch schedule?",
+        answers: [{ label: "Yes" }, { label: "No" }],
+      });
+      const cleanCard = yield* asks.read(openedCleanAsk.askId, [rhea]);
+      yield* chat.act([rhea], {
+        ...tap(cleanCard.widget),
+        actionId: KIN_CHOICE_DISMISS_ACTION,
+      });
+
+      const dismissed = yield* recentDismissals({
+        orgId,
+        agentId,
+        chatId: direct.chatId,
+        now: started + 5_000,
+        ownerOnly: true,
+      });
+      const lines = dismissed.map((d) => d.question);
+      assert.include(lines, "Keep Friday lunch schedule?");
+      assert.isFalse(lines.some((line) => line.includes("INVENTED-REPEAT-802")));
+      assert.isFalse(lines.some((line) => line.includes("INVENTED-DISMISSED-ASK-803")));
+      assert.isFalse(lines.some((line) => line.includes("INVENTED-SUBJ-805")));
+      assert.strictEqual(
+        lines.filter((line) => line.includes("[asked after reading a mail; wording hidden")).length,
+        2,
+      );
     }).pipe(Effect.provide(layer)),
 );

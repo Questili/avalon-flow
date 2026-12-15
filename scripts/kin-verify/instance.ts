@@ -108,8 +108,21 @@ export const writeSeed = (instance: Instance, seed: SeedState) =>
 export const readSession = (instance: Instance, person: string) =>
   readJson<{ accessToken: string }>(NodePath.join(instance.meta, "sessions", `${person}.json`))
     ?.accessToken;
-export const writeSession = (instance: Instance, person: string, accessToken: string) =>
-  writeJson(NodePath.join(instance.meta, "sessions", `${person}.json`), { accessToken });
+export const writeSession = (
+  instance: Instance,
+  person: string,
+  accessToken: string,
+  ownerBrowser = false,
+) =>
+  writeJson(
+    NodePath.join(instance.meta, "sessions", `${person}.json`),
+    ownerBrowser ? { accessToken, ownerBrowser } : { accessToken },
+  );
+
+/** Whether `device add --web` made this name: another browser of the owner's, paired as the owner. */
+export const isOwnerBrowser = (instance: Instance, person: string) =>
+  readJson<{ ownerBrowser?: boolean }>(NodePath.join(instance.meta, "sessions", `${person}.json`))
+    ?.ownerBrowser === true;
 
 export const isAlive = (pid: number | undefined) => {
   if (pid === undefined) return false;

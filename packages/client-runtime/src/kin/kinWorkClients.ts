@@ -1487,6 +1487,13 @@ export function kinClientOwes(
 }
 
 /**
+ * A client's Invoices and quotes row: how many invoices it opens, or "Nothing owed". What is owed
+ * and how late is the page's Owes line, so the row never says it again.
+ */
+export const kinClientInvoicesLine = (client: { readonly invoices: string } | undefined): string =>
+  client === undefined ? KIN_CLIENT_PAGE.nothingOwed : client.invoices;
+
+/**
  * What closing a client leaves behind, said before it happens: what it still owes stays in Money,
  * its open tasks stay in Tasks.
  */

@@ -18,6 +18,8 @@
   "f8784a9d48fa1b75": "Utiliser un code de récupération",
   "541f87189ef62a0b": "Appareils perdus ? Votre code de récupération connecte cet appareil en votre nom. Il ne sert qu'une fois.",
   "4d02ecdf17d79789": "Adresse Avalon Flow",
+  "074f0dda912f5dac": "Saisissez l’adresse de votre équipe. Vous saisirez le code sur la page suivante.",
+  "8654469c03047b7a": "Ce n’est pas une adresse. Vérifiez qu’elle ne contient pas de faute.",
   "fe3c4184ba7b83b7": "Ce code n'a pas fonctionné. Vérifiez qu'il ne contient pas de faute.",
   "2b833989e6734e15": "Impossible de joindre Avalon Flow à cette adresse.",
   "05ed65ee4d8ecdf6": "Code accepté. Il est maintenant utilisé : créez-en un nouveau dans Vos appareils une fois connecté.",
@@ -3905,6 +3907,26 @@
   "744985ab3a0d1e4e": "Annuler",
   "76d455336ce548ad": "Impossible de charger les appareils",
   "7bf658f8048ebff7": "Vos appareils",
+  "63d18a156d3f56c8": "Se déconnecter de ce navigateur",
+  "e78bdb5d05357f3a": "Se déconnecter de ce téléphone",
+  "733d526d1cd6ac2c": "Se déconnecter de ce navigateur ?",
+  "462c401f9a008d79": "Se déconnecter de ce téléphone ?",
+  "fef9ac44fe7506f6": "Votre équipe et ses discussions restent telles quelles.",
+  "505a2a9deaa8fa0e": "Se déconnecter",
+  "7be83f8f805ae534": "Impossible de se déconnecter. Rien n'a changé.",
+  "b4dd0d8067ac875f": [
+    [
+      "count",
+      "plural",
+      {
+        "one": ["Vous restez connecté sur ", ["count"], " autre appareil."],
+        "other": ["Vous restez connecté sur ", ["count"], " autres appareils."]
+      }
+    ]
+  ],
+  "5d96b44bc819fed8": "C'est le dernier appareil connecté en votre nom. Pour revenir, utilisez votre code de récupération ou un nouveau lien de connexion depuis l'ordinateur sur lequel tourne votre Avalon Flow.",
+  "92959ef4b18eb5c0": "C'est le dernier appareil connecté en votre nom. Pour revenir, il vous faudra un nouveau lien de connexion depuis l'ordinateur sur lequel tourne votre Avalon Flow, ou un code de récupération créé au préalable.",
+  "3faca3e42e26a2dc": "Ce lien a expiré. Créez-en un nouveau pour l'appareil.",
   "6762a8f0a8394ec0": "Déconnecté volontairement. Il ne peut plus se connecter tant que vous ne l’avez pas réautorisé.",
   "036093e877d1ec68": "S’il est toujours connecté à votre compte T3 Connect, le réautoriser lui permet de se reconnecter sans nouveau lien.",
   "98bec5786ed903a4": "Déconnecté volontairement. Seul le propriétaire peut le réautoriser.",

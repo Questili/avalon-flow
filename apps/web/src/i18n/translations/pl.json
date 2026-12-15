@@ -18,6 +18,8 @@
   "f8784a9d48fa1b75": "Użyj kodu odzyskiwania",
   "541f87189ef62a0b": "Straciłeś urządzenia? Kod odzyskiwania zaloguje to urządzenie jako Ty. Działa raz.",
   "4d02ecdf17d79789": "Adres Avalon Flow",
+  "074f0dda912f5dac": "Wpisz adres swojego zespołu. Kod wpiszesz na następnej stronie.",
+  "8654469c03047b7a": "To nie jest adres. Sprawdź, czy nie ma literówek.",
   "fe3c4184ba7b83b7": "Ten kod nie zadziałał. Sprawdź, czy nie ma literówek.",
   "2b833989e6734e15": "Nie udało się połączyć z Avalon Flow pod tym adresem.",
   "05ed65ee4d8ecdf6": "Kod przyjęty. Jest już zużyty, więc po zalogowaniu utwórz nowy w Twoich urządzeniach.",
@@ -4513,6 +4515,28 @@
   "744985ab3a0d1e4e": "Anuluj",
   "76d455336ce548ad": "Nie udało się wczytać urządzeń",
   "7bf658f8048ebff7": "Twoje urządzenia",
+  "63d18a156d3f56c8": "Wyloguj się z tej przeglądarki",
+  "e78bdb5d05357f3a": "Wyloguj się z tego telefonu",
+  "733d526d1cd6ac2c": "Wylogować się z tej przeglądarki?",
+  "462c401f9a008d79": "Wylogować się z tego telefonu?",
+  "fef9ac44fe7506f6": "Twój zespół i jego czaty pozostają bez zmian.",
+  "505a2a9deaa8fa0e": "Wyloguj się",
+  "7be83f8f805ae534": "Nie udało się wylogować. Nic się nie zmieniło.",
+  "b4dd0d8067ac875f": [
+    [
+      "count",
+      "plural",
+      {
+        "one": ["Na ", ["count"], " innym urządzeniu nadal jesteś zalogowany."],
+        "few": ["Na ", ["count"], " innych urządzeniach nadal jesteś zalogowany."],
+        "many": ["Na ", ["count"], " innych urządzeniach nadal jesteś zalogowany."],
+        "other": ["Na ", ["count"], " innego urządzenia nadal jesteś zalogowany."]
+      }
+    ]
+  ],
+  "5d96b44bc819fed8": "To ostatnie urządzenie, na którym jesteś zalogowany. Aby wrócić, użyj kodu odzyskiwania albo nowego linku logowania z komputera, na którym działa Twój Avalon Flow.",
+  "92959ef4b18eb5c0": "To ostatnie urządzenie, na którym jesteś zalogowany. Aby wrócić, potrzebny będzie nowy link logowania z komputera, na którym działa Twój Avalon Flow, albo wcześniej utworzony kod odzyskiwania.",
+  "3faca3e42e26a2dc": "Ten link wygasł. Utwórz nowy dla urządzenia.",
   "6762a8f0a8394ec0": "Wylogowane celowo. Nie zaloguje się ponownie, dopóki znów go nie dopuścisz.",
   "036093e877d1ec68": "Jeśli nadal jest zalogowane na Twoim koncie T3 Connect, po ponownym dopuszczeniu zaloguje się bez nowego linku.",
   "98bec5786ed903a4": "Wylogowane celowo. Tylko właściciel może je ponownie dopuścić.",

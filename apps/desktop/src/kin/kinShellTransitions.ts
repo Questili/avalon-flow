@@ -4,8 +4,10 @@ export interface KinJoinAttempt {
   readonly origin: string;
   /** The link's own page on the host (`/kin/invite`, `/pair`). */
   readonly page: string;
-  /** The host route whose answer says whether this link signed the computer in. */
-  readonly redeemRoute: string;
+  /** The host routes whose answer says whether this link signed the computer in. */
+  readonly redeemRoutes: ReadonlyArray<string>;
+  /** A pasted or handed-over link, or a recovery code typed on the host's own sign-in page. */
+  readonly kind: "link" | "recovery";
   /** The team this computer stays on until the link works. */
   readonly previous: string | null;
   /** The window has shown the link's own page, so a redeeming request is this attempt's. */
@@ -21,6 +23,16 @@ export function makeKinShellTransitions(remembered: string | null) {
   let generation = 0;
   let team = remembered;
   let attempt: KinJoinAttempt | null = null;
+  const start = (
+    origin: string,
+    page: string,
+    redeemRoutes: ReadonlyArray<string>,
+    kind: KinJoinAttempt["kind"],
+  ): KinJoinAttempt => {
+    const next = { generation: ++generation, origin, page, redeemRoutes, kind, previous: team };
+    attempt = { ...next, committed: false };
+    return attempt;
+  };
 
   return {
     remembered: () => team,
@@ -35,11 +47,19 @@ export function makeKinShellTransitions(remembered: string | null) {
       attempt = null;
       return ++generation;
     },
-    startJoin: (origin: string, page: string, redeemRoute: string): KinJoinAttempt => {
-      const next = { generation: ++generation, origin, page, redeemRoute, previous: team };
-      attempt = { ...next, committed: false };
-      return attempt;
-    },
+    startJoin: (origin: string, page: string, redeemRoute: string): KinJoinAttempt =>
+      start(origin, page, [redeemRoute], "link"),
+    /** The code may sign in an owner or a teammate, so either one's sign-in route answers. */
+    startRecovery: (origin: string, page: string, redeemRoutes: ReadonlyArray<string>) =>
+      start(origin, page, redeemRoutes, "recovery"),
+    /** The attempt a request to `url` answers for, once the window has shown its page. */
+    redeems: (url: URL) =>
+      attempt !== null &&
+      attempt.committed &&
+      url.origin === attempt.origin &&
+      attempt.redeemRoutes.includes(url.pathname)
+        ? attempt
+        : null,
     committed: (seen: number, url: URL) => {
       if (attempt?.generation !== seen || url.origin !== attempt.origin) return;
       if (url.pathname === attempt.page) {

@@ -529,3 +529,62 @@ it.effect("counts stay whole past the 200 rows sent, in the same number of queri
     assert.strictEqual(many.queries, some.queries);
   }).pipe(Effect.provide(layer)),
 );
+
+it.effect(
+  "settledWaiting settles widget_id and raise_widget_id questions using covering indexes",
+  () =>
+    Effect.gen(function* () {
+      yield* seed;
+      const sql = yield* SqlClient.SqlClient;
+      yield* sql`PRAGMA foreign_keys = OFF`;
+      for (const id of ["w-none", "w-direct-closed", "w-raise-closed", "w-raise-mixed"])
+        yield* waiting({ id, person: dev, chat: "chat-dev", reason: "question" });
+      const insertQ = (
+        qid: string,
+        widgetId: string | null,
+        raiseWidgetId: string | null,
+        state: string,
+      ) =>
+        sql`INSERT INTO kin_questions (question_id, org_id, agent_id, person_id, chat_id, kind,
+          widget_id, raise_widget_id, question, safe, asked_at, due_at, act_at, state)
+        VALUES (${qid}, ${orgId}, ${chief}, ${dev}, 'chat-dev', 'choice',
+          ${widgetId}, ${raiseWidgetId}, 'Invented?', 1, ${NOW - HOUR}, ${NOW + DAY}, ${NOW + DAY}, ${state})`;
+      yield* insertQ("q-idx-1", "g-w-direct-closed", null, "answered");
+      yield* insertQ("q-idx-2", null, "g-w-raise-closed", "withdrawn");
+      yield* insertQ("q-idx-3", null, "g-w-raise-mixed", "answered");
+      yield* insertQ("q-idx-4", null, "g-w-raise-mixed", "open");
+      yield* sql`PRAGMA foreign_keys = ON`;
+
+      const result = yield* KinOpen.openWaiting(orgId, dev, NOW);
+      assert.deepStrictEqual(
+        result
+          .map((row) => row.waitingId)
+          .filter((id) => id.startsWith("w-"))
+          .toSorted(),
+        ["w-none", "w-raise-mixed"],
+      );
+
+      const plan = yield* sql<{ detail: string }>`EXPLAIN QUERY PLAN WITH
+        q_by_widget(widget_id, state) AS (
+          SELECT q.widget_id, q.state FROM kin_questions q
+            WHERE q.org_id = ${orgId} AND q.widget_id IS NOT NULL
+              AND q.widget_id IN ('g-w-none', 'g-w-direct-closed', 'g-w-raise-closed', 'g-w-raise-mixed')
+          UNION ALL
+          SELECT q.raise_widget_id, q.state FROM kin_questions q
+            WHERE q.org_id = ${orgId} AND q.raise_widget_id IS NOT NULL
+              AND q.raise_widget_id IN ('g-w-none', 'g-w-direct-closed', 'g-w-raise-closed', 'g-w-raise-mixed')
+        ),
+        q_settled(widget_id) AS (
+          SELECT widget_id FROM q_by_widget
+            GROUP BY widget_id
+            HAVING MAX(CASE WHEN state = 'open' THEN 1 ELSE 0 END) = 0
+        )
+      SELECT w.waiting_id FROM kin_waiting w
+      LEFT JOIN q_settled qs ON qs.widget_id = w.widget_id
+      WHERE w.org_id = ${orgId} AND w.waiting_id IN ('w-none', 'w-direct-closed')`;
+      const details = plan.map((row) => row.detail).join("\n");
+      assert.include(details, "kin_questions_org_widget_state");
+      assert.include(details, "kin_questions_org_raise_widget_state");
+      assert.notMatch(details, /SCAN\s+q\b/);
+    }).pipe(Effect.provide(layer)),
+);
