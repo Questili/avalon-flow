@@ -249,8 +249,8 @@ it("says what is true when nothing was kept out, and shows a refusal in the host
 });
 
 it("shows the owner's own kept-out phone under Your devices, and nothing on a teammate's own list", async () => {
-  let container = await render(<KinBlockedDevices target={target} title="Your devices" />);
-  expect(container.querySelector("section")?.textContent).toContain("Your devices");
+  let container = await render(<KinDeviceList target={target} self owner />);
+  expect(container.textContent).toContain("Studio tablet");
   expect(button(container, "Let back in Rhea's invented phone")).not.toBeNull();
   await unmount?.();
   unmount = null;

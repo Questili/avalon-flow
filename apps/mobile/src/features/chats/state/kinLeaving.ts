@@ -31,3 +31,17 @@ export async function kinLetGo(
   }
   if (failures.length > 0) throw failures[0];
 }
+
+/**
+ * Leaves one computer's session: ends it on the host first, so it can't keep the phone listed or
+ * notified, then drops what the phone holds of it whether or not the host answered. True when the
+ * host signed it out.
+ */
+export async function kinSignOutThenEnd(
+  signOut: () => Promise<boolean>,
+  end: () => Promise<void>,
+): Promise<boolean> {
+  const signedOut = await signOut().catch(() => false);
+  await end();
+  return signedOut;
+}

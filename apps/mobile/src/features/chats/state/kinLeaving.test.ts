@@ -2,7 +2,7 @@ import { EnvironmentId } from "@t3tools/contracts";
 import { describe, expect, it } from "@effect/vitest";
 
 import { appAtomRegistry } from "../../../state/atom-registry";
-import { kinLeavingAtom, kinLetGo } from "./kinLeaving";
+import { kinLeavingAtom, kinLetGo, kinSignOutThenEnd } from "./kinLeaving";
 
 const studio = EnvironmentId.make("studio-desktop");
 
@@ -30,5 +30,25 @@ describe("kinLetGo", () => {
     await expect(letting).rejects.toThrow("removal failed");
     expect(removed).toEqual([studio, spare]);
     expect(appAtomRegistry.get(kinLeavingAtom)).toEqual([]);
+  });
+});
+
+describe("kinSignOutThenEnd", () => {
+  it("signs out on the host first, then drops the phone's copy, reached or not", async () => {
+    const steps: Array<string> = [];
+    const end = async () => void steps.push("end");
+    // Reached: the host signed this phone out, then its copy went.
+    expect(
+      await kinSignOutThenEnd(async () => {
+        steps.push("sign out");
+        return true;
+      }, end),
+    ).toBe(true);
+    expect(steps).toEqual(["sign out", "end"]);
+    // Unreachable, by refusal or by a failed request: the copy still goes, and the caller is told.
+    steps.length = 0;
+    expect(await kinSignOutThenEnd(async () => false, end)).toBe(false);
+    expect(await kinSignOutThenEnd(() => Promise.reject(new Error("offline")), end)).toBe(false);
+    expect(steps).toEqual(["end", "end"]);
   });
 });

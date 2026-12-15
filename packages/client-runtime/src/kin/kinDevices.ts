@@ -212,6 +212,8 @@ export const KIN_OWNER_DEVICE_COPY = {
     "This is the last device signed in as you. To come back, you'll need a new sign-in link from the computer your Avalon Flow runs on, or a recovery code made first.",
   ),
   linkExpired: msg("This link has run out. Make a new one for the device."),
+  /** The phone signs out on the host; a new link from another of the owner's devices brings it back. */
+  phoneLinkAgain: msg("You can link this phone again from one of them."),
 } as const;
 
 /**
@@ -224,24 +226,31 @@ export function kinOwnerSignOutDetail(
     readonly devices: ReadonlyArray<KinPersonDevice> | null;
     readonly recoveryCode: { readonly usedAt: string | null } | null;
     readonly nowMs: number;
+    /** A phone adds where it can be linked again from. */
+    readonly device?: KinDevice;
   },
   resolve: M = mFallback,
 ): string {
+  const phone = input.device === "phone";
   // Until the list has loaded, say the careful thing.
   const others =
     input.devices === null
       ? 0
       : kinActiveDevices(input.devices, input.nowMs).filter((device) => device.current !== true)
           .length;
+  const stay = (line: string) =>
+    phone ? `${line} ${resolve(KIN_OWNER_DEVICE_COPY.phoneLinkAgain)}` : line;
   if (others > 0)
-    return resolve(
-      msg`${plural(
-        { count: others },
-        {
-          one: part`You stay signed in on ${{ count: others }} other device.`,
-          other: part`You stay signed in on ${{ count: others }} other devices.`,
-        },
-      )}`,
+    return stay(
+      resolve(
+        msg`${plural(
+          { count: others },
+          {
+            one: part`You stay signed in on ${{ count: others }} other device.`,
+            other: part`You stay signed in on ${{ count: others }} other devices.`,
+          },
+        )}`,
+      ),
     );
   return resolve(
     input.recoveryCode !== null && input.recoveryCode.usedAt === null

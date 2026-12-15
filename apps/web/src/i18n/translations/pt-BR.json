@@ -3807,7 +3807,6 @@
   "3c8b8a0ab4e7e7b0": "Iniciado novamente.",
   "cef27156e9cebf5a": "Peça ao proprietário da equipe que remova este celular da sua lista de dispositivos.",
   "424e888c1b5a1b6a": "Em outro dispositivo, abra Seus dispositivos e remova este celular.",
-  "b28628419a90e34c": "No computador, acesse Configurações → Compartilhamento e acesso → Clientes autorizados e remova este celular.",
   "4c7d7d771fb9696c": "Este celular ainda pode receber alertas.",
   "cf03d4b858160098": [["team"], " ainda pode enviar alertas para este celular"],
   "a624722960d1fb36": [
@@ -3855,6 +3854,10 @@
   "744985ab3a0d1e4e": "Cancelar",
   "76d455336ce548ad": "Não foi possível carregar os dispositivos",
   "7bf658f8048ebff7": "Seus dispositivos",
+  "7d2fe5108855ec62": "Este celular ainda está na lista",
+  "84d8bb49371e486f": "Este celular não conseguiu acessar o Avalon Flow da sua equipe para sair de lá. Ele continua em Seus dispositivos, e pode continuar recebendo alertas, até você removê-lo de outro dispositivo.",
+  "6221a2f7ff08c5a6": "Este celular não conseguiu acessar o Avalon Flow da sua equipe para sair de lá. Ele continua nos seus dispositivos, e pode continuar recebendo alertas, até o dono da equipe removê-lo.",
+  "8f99b68f7599ba93": "Você pode vincular este celular de novo a partir de um deles.",
   "63d18a156d3f56c8": "Sair deste navegador",
   "e78bdb5d05357f3a": "Sair deste celular",
   "733d526d1cd6ac2c": "Sair deste navegador?",
