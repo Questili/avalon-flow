@@ -5187,6 +5187,55 @@ describe("list sections", () => {
         assert.isUndefined(after);
       }).pipe(Effect.provide(KinWhy.layer.pipe(Layer.provideMerge(layer)))),
   );
+
+  it.effect(
+    "unreadable mailbox sender checks wake Chief of staff once and clear automatically when mail passes again",
+    () =>
+      Effect.gen(function* () {
+        yield* seed;
+        const sql = yield* SqlClient.SqlClient;
+        const t1 = B + DAY + 12 * HOUR;
+        const t2 = t1 + HOUR;
+        const t3 = t2 + HOUR;
+        yield* sql`INSERT INTO kin_connections (org_id, connection_id, preset, label, account_label, kind, url_host, auth,
+          reach, state, created_at, updated_at, person_id)
+          VALUES (${orgId}, 'mb-outlook', 'microsoft', 'Outlook', 'accounts@ambermill.example', 'builtin', 'graph.microsoft.com', 'oauth', 'closed', 'active', 1, 1, NULL)`;
+        for (let i = 0; i < 10; i++)
+          yield* sql`INSERT INTO kin_arrivals (org_id, arrival_id, connection_id, message_id, noticed_at, class, state, sender_check, sender_check_reason)
+            VALUES (${orgId}, ${`sc-${i}`}, 'mb-outlook', ${`m-sc-${i}`}, ${t1 - (15 - i) * MINUTE}, 'other', 'settled', 'not checked', 'unknown_stamp')`;
+
+        yield* TestClock.setTime(t1);
+        const first = yield* KinPulse.tick(orgId, t1);
+        assert.include(first.woken, "mail_sender_checks:mb-outlook");
+        const fact = (yield* KinPulse.sense(orgId, t1)).find(
+          (one) => one.key === "mail_sender_checks:mb-outlook",
+        );
+        assert.strictEqual(
+          fact?.consequence,
+          "accounts@ambermill.example (Outlook): Avalon Flow couldn't read the mail server's sender check on 10 of 10 mails this week. Bank mail and bills from it wait for you to confirm them.",
+        );
+
+        // An 11th unreadable mail updates the count but does not wake Chief of staff a second time.
+        yield* sql`INSERT INTO kin_arrivals (org_id, arrival_id, connection_id, message_id, noticed_at, class, state, sender_check, sender_check_reason)
+          VALUES (${orgId}, 'sc-10', 'mb-outlook', 'm-sc-10', ${t2 - MINUTE}, 'other', 'settled', 'not checked', 'unknown_stamp')`;
+        yield* TestClock.setTime(t2);
+        const second = yield* KinPulse.tick(orgId, t2);
+        assert.notInclude(second.woken, "mail_sender_checks:mb-outlook");
+
+        // Once 3 new mails pass, the pulse fact clears on the next tick.
+        for (let i = 0; i < 3; i++)
+          yield* sql`INSERT INTO kin_arrivals (org_id, arrival_id, connection_id, message_id, noticed_at, class, state, sender_check, sender_check_reason)
+            VALUES (${orgId}, ${`sc-ok-${i}`}, 'mb-outlook', ${`m-sc-ok-${i}`}, ${t3 - (3 - i) * MINUTE}, 'other', 'settled', 'passed', NULL)`;
+        yield* TestClock.setTime(t3);
+        const third = yield* KinPulse.tick(orgId, t3);
+        assert.isUndefined(
+          (yield* KinPulse.sense(orgId, t3)).find(
+            (one) => one.key === "mail_sender_checks:mb-outlook",
+          ),
+        );
+        assert.isAtLeast(third.cleared, 1);
+      }).pipe(Effect.provide(layer)),
+  );
 });
 
 describe("scheduler pass retries", () => {

@@ -201,6 +201,7 @@ const HEALTH: Readonly<Record<KinWhyHealthEntry["kind"], string>> = {
   memory_repository: "Memory repository",
   github_guard: "GitHub command guard",
   background_errors: "Background errors",
+  mail_sender_checks: "Mail sender checks",
 };
 const kinWhyHealthLabel = (kind: KinWhyHealthEntry["kind"]) => HEALTH[kind];
 
@@ -503,6 +504,7 @@ const NAMED_BY_ID: ReadonlySet<string> = new Set([
   "background_errors",
   "hidden_model",
   "provider_plan",
+  "mail_sender_checks",
 ]);
 
 /** One allowance or host-health row in words, with whether its figure has reached its limit. */

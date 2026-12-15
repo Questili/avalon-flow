@@ -118,6 +118,7 @@ export const KinWhyCode = Schema.Union([
     "guard_ready",
     "guard_unavailable",
     "background_error_count",
+    "mail_sender_checks_unreadable",
   ]),
 ]);
 export type KinWhyCode = typeof KinWhyCode.Type;
@@ -232,6 +233,7 @@ const KinWhyHealthKind = Schema.Literals([
   "memory_repository",
   "github_guard",
   "background_errors",
+  "mail_sender_checks",
 ]);
 const KinWhyHealthCursor = Schema.Struct({ kind: KinWhyHealthKind, id: KinWhyId });
 export const KinWhyHealthInput = Schema.Struct({

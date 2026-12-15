@@ -14,6 +14,7 @@ import * as Schema from "effect/Schema";
 import * as SqlClient from "effect/sql/SqlClient";
 
 import { agentWorkLimits } from "../agentWorkLimits.ts";
+import { unreadableSenderCheckMailboxes } from "../arrivals/senderCheckHealth.ts";
 import { MINUTE_MS, WEEK_MS } from "../durations.ts";
 import type { KinBudget } from "../lead/KinBudget.ts";
 import type { KinPictures } from "../pictures/KinPictures.ts";
@@ -76,7 +77,8 @@ export const readHealth = Effect.fn("KinWhy.readHealth")(function* (
         id,
         code: !limitsOn && code === "no_allowance_limit" ? "allowance" : code,
         used: options.used ?? null,
-        limit: limitsOn ? (options.limit ?? null) : null,
+        limit:
+          limitsOn || code === "mail_sender_checks_unreadable" ? (options.limit ?? null) : null,
         at: time(options.at ?? null),
         resetsAt: time(options.resetsAt ?? null),
         personId: options.personId ?? null,
@@ -243,6 +245,13 @@ export const readHealth = Effect.fn("KinWhy.readHealth")(function* (
     yield* add("background_errors", "pulse", "background_error_count", {
       used: pulseError.count,
       at: pulseError.since,
+    });
+
+  for (const row of yield* unreadableSenderCheckMailboxes(orgId, now))
+    yield* add("mail_sender_checks", row.connectionId, "mail_sender_checks_unreadable", {
+      used: row.notChecked,
+      limit: row.total,
+      at: row.since,
     });
 
   entries.sort((a, b) =>

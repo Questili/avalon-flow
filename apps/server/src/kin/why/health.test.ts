@@ -136,3 +136,76 @@ it.effect(
       assert.isUndefined(cleared);
     }).pipe(Effect.provide(database)),
 );
+
+it.effect(
+  "reports a mailbox whose sender checks read not checked on over 80% of recent mail and clears once mail passes again",
+  () =>
+    Effect.gen(function* () {
+      yield* TestClock.setTime(now);
+      const sql = yield* SqlClient.SqlClient;
+      yield* sql`INSERT INTO kin_orgs VALUES (${orgId}, 'Test company', '2026-11-07T00:00:00.000Z')`;
+      yield* sql`INSERT INTO kin_people (person_id, org_id, handle, display_name, created_at, access, time_zone)
+        VALUES ('cam', ${orgId}, 'cam', 'Cam', '2026-11-07T00:00:00.000Z', 'owner', 'UTC')`;
+      yield* sql`INSERT INTO kin_connections (org_id, connection_id, preset, label, account_label, kind, url_host, auth,
+        reach, state, created_at, updated_at, person_id)
+        VALUES (${orgId}, 'outlook-1', 'microsoft', 'Outlook', 'accounts@ambermill.example', 'builtin', 'graph.microsoft.com', 'oauth', 'closed', 'active', 1, 1, NULL),
+        (${orgId}, 'personal-1', 'microsoft', 'Personal', 'cam@ambermill.example', 'builtin', 'graph.microsoft.com', 'oauth', 'closed', 'active', 1, 1, 'cam')`;
+
+      const addArrival = (
+        connectionId: string,
+        id: string,
+        noticedAt: number,
+        verdict: "passed" | "failed" | "not checked",
+        reason: string | null,
+      ) =>
+        sql`INSERT INTO kin_arrivals (org_id, arrival_id, connection_id, message_id, noticed_at, class, state, sender_check, sender_check_reason)
+          VALUES (${orgId}, ${id}, ${connectionId}, ${`m-${id}`}, ${noticedAt}, 'other', 'settled', ${verdict}, ${reason})`;
+
+      // 9 not-checked mails stay below the 10-mail threshold; personal mailbox never alerts.
+      for (let i = 0; i < 9; i++)
+        yield* addArrival(
+          "outlook-1",
+          `u-${i}`,
+          now - (15 - i) * 60_000,
+          "not checked",
+          "unknown_stamp",
+        );
+      for (let i = 0; i < 12; i++)
+        yield* addArrival(
+          "personal-1",
+          `p-${i}`,
+          now - (15 - i) * 60_000,
+          "not checked",
+          "unknown_stamp",
+        );
+
+      const diagnostics = yield* KinWhy.KinWhy.pipe(Effect.provide(KinWhy.layer));
+      assert.isUndefined(
+        (yield* diagnostics.health({ orgId })).entries.find(
+          (one) => one.kind === "mail_sender_checks",
+        ),
+      );
+
+      // The 10th not-checked mail raises one health entry for the company mailbox.
+      yield* addArrival("outlook-1", "u-9", now - 6 * 60_000, "not checked", "unknown_stamp");
+      const active = (yield* diagnostics.health({ orgId })).entries.find(
+        (one) => one.kind === "mail_sender_checks" && one.id === "outlook-1",
+      );
+      assert.include(active, {
+        kind: "mail_sender_checks",
+        id: KinWhyId.make("outlook-1"),
+        code: "mail_sender_checks_unreadable",
+        used: 10,
+        limit: 10,
+      });
+
+      // Three passing mails in a row clear the entry immediately without waiting a week.
+      for (let i = 0; i < 3; i++)
+        yield* addArrival("outlook-1", `ok-${i}`, now - (3 - i) * 60_000, "passed", null);
+      assert.isUndefined(
+        (yield* diagnostics.health({ orgId })).entries.find(
+          (one) => one.kind === "mail_sender_checks",
+        ),
+      );
+    }).pipe(Effect.provide(database)),
+);
