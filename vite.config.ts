@@ -3,8 +3,7 @@ import { defineConfig } from "vite-plus";
 import * as NodeURL from "node:url";
 import { remoteCacheUrl } from "./infra/task-cache/src/remoteCache.ts";
 import { cachedTestInclude, cachedTestTasks } from "./scripts/lib/cached-tests.ts";
-import kinFootprint from "./scripts/kin-t3-footprint.json" with { type: "json" };
-import { kinLintOverrides } from "./scripts/kin-lint-overrides.ts";
+import { kinLintOverrides, kinOwnedCopyExcludes } from "./scripts/kin-lint-overrides.ts";
 import { cliTestFiles } from "./scripts/lib/cli-test-files.ts";
 import legacyMockSoupAllowlist from "./oxlint-plugin-t3code/legacy-mock-soup-allowlist.json" with { type: "json" };
 
@@ -860,7 +859,7 @@ export default defineConfig({
           "apps/mobile/src/features/development/**",
           "packages/client-runtime/src/rpc/**",
           // Kin's copy stays English until Kin is translated.
-          ...kinFootprint.kinOwned,
+          ...kinOwnedCopyExcludes,
         ],
         rules: { "t3code/no-untranslated-copy": "error" },
       },
