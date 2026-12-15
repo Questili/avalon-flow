@@ -55,6 +55,7 @@ import { indexRecord } from "./searchIndex.ts";
 import {
   KIN_OWNER_LEVEL,
   keyedAs,
+  ledProjects,
   MONEY_DOC_KINDS,
   PICTURE_DOC_ORIGIN,
   pictureVersionSeen,
@@ -1317,22 +1318,14 @@ type Deletable = Pick<RecordRow, "originKey" | "projectId" | "category">;
 const special = (row: Pick<RecordRow, "originKey">) =>
   row.originKey.startsWith(CHARACTER_ORIGIN) || row.originKey === OFFERINGS_ORIGIN;
 /** As `handRefusal`: the owner level, or the lead of the doc's project for any but a playbook. */
-const deletableBy = (row: Deletable, ownerLevel: boolean, leads: ReadonlySet<string>) =>
+const deletableBy = (
+  row: Deletable,
+  ownerLevel: boolean,
+  leads: ReadonlyArray<{ readonly recordId: string }>,
+) =>
   !special(row) &&
   (ownerLevel ||
-    (row.projectId !== null && kindOf(row) !== "playbook" && leads.has(row.projectId)));
-
-/** The projects this person leads now. */
-const ledProjects = Effect.fn("KinDocs.ledProjects")(function* (
-  orgId: KinOrgId,
-  personId: KinPersonId,
-) {
-  const sql = yield* SqlClient.SqlClient;
-  const rows = yield* sql<{ recordId: string }>`SELECT record_id AS "recordId" FROM kin_records
-    WHERE org_id = ${orgId} AND register_id = 'projects' AND owner_kind = 'person'
-      AND owner_id = ${personId} ORDER BY record_id`;
-  return new Set(rows.map((row) => row.recordId));
-});
+    (kindOf(row) !== "playbook" && leads.some((project) => project.recordId === row.projectId)));
 
 /** Which of these docs this viewer may delete or bring back (`deleteRefusal`'s rule). */
 export const deletableDocs = Effect.fn("KinDocs.deletableDocs")(function* (
@@ -1343,7 +1336,7 @@ export const deletableDocs = Effect.fn("KinDocs.deletableDocs")(function* (
   const ownerLevel = viewer._tag === "ownerLevel";
   const [one, ...more] = ownerLevel ? [] : viewer.people;
   if (!ownerLevel && (one === undefined || more.length > 0)) return new Set<string>();
-  const leads = one === undefined ? new Set<string>() : yield* ledProjects(orgId, one);
+  const leads = one === undefined ? [] : yield* ledProjects(orgId, one);
   return new Set(
     rows.filter((row) => deletableBy(row, ownerLevel, leads)).map((row) => row.recordId),
   );
@@ -1361,7 +1354,7 @@ const deleteRefusal = Effect.fn("KinDocs.deleteRefusal")(function* (
   row: Deletable,
 ) {
   if (special(row)) return notDeletable(row);
-  const leads = ownerLevel ? new Set<string>() : yield* ledProjects(orgId, personId);
+  const leads = ownerLevel ? [] : yield* ledProjects(orgId, personId);
   return deletableBy(row, ownerLevel, leads) ? undefined : notDeleter;
 });
 

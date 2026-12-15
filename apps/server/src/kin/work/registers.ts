@@ -996,6 +996,17 @@ const RESERVED_KEYS = new Set([
   "waitingOn",
 ]);
 const isFieldKey = Schema.is(KinListFieldKey);
+/** Own columns a field of the same type can only mean: an "Owner" person is who holds the entry. */
+const OWN_COLUMN_TYPES: Readonly<Record<string, FieldType>> = {
+  owner: "person",
+  due: "date",
+  notes: "text",
+};
+/** The own column a field only repeats, or undefined when it is a field of its own. */
+export const ownColumnOf = (field: { readonly label: string; readonly type: FieldType }) => {
+  const key = keyFor(plain(field.label));
+  return key !== undefined && OWN_COLUMN_TYPES[key] === field.type ? key : undefined;
+};
 /** `Paid by` is `paidBy`. */
 export const keyFor = (label: string) => {
   const words = label
@@ -1300,6 +1311,22 @@ export const sectionOptionsRefusal = Effect.fn("KinRegisters.sectionOptionsRefus
       );
 });
 
+/** A reminder or check on a list that can be a section asks for the section too, in the same call. */
+const withWatchSection = Effect.fn("KinRegisters.withWatchSection")(function* (
+  orgId: KinOrgId,
+  id: string,
+  input: ListInput,
+  canBeSection: boolean,
+) {
+  const watching =
+    (input.remindOn ?? undefined) !== undefined || (input.check ?? undefined) !== undefined;
+  if (!canBeSection || !watching || input.section !== undefined) return input;
+  const shell = yield* KinShell.get(orgId);
+  return shell.sections.some((one) => one.id === KinShell.listSectionId(id))
+    ? input
+    : { ...input, section: true };
+});
+
 const fieldDefs = (fields: NonNullable<ListInput["fields"]>) => {
   const defs: Array<FieldDef> = [];
   for (const one of fields) {
@@ -1352,7 +1379,13 @@ export const proposalFor = Effect.fn("KinRegisters.proposalFor")(function* (
       }
       return true;
     });
-    const refused = yield* sectionOptionsRefusal(orgId, def.id, input);
+    const sectionRefused = listSectionRefused({
+      id: def.id,
+      payments: def.payments === true ? 1 : null,
+      bankRegister: (yield* isBankRegister(orgId, def.id)) ? 1 : 0,
+    });
+    const asked = yield* withWatchSection(orgId, def.id, input, !sectionRefused);
+    const refused = yield* sectionOptionsRefusal(orgId, def.id, asked);
     if (refused !== undefined) return yield* refused;
     // A reminder on the due day stores none: the due day is sensed already.
     const onDue =
@@ -1364,14 +1397,7 @@ export const proposalFor = Effect.fn("KinRegisters.proposalFor")(function* (
         : []),
       ...(input.check === null && def.check !== undefined ? ["check" as const] : []),
     ];
-    if (
-      input.section === true &&
-      listSectionRefused({
-        id: def.id,
-        payments: def.payments === true ? 1 : null,
-        bankRegister: (yield* isBankRegister(orgId, def.id)) ? 1 : 0,
-      })
-    )
+    if (asked.section === true && sectionRefused)
       return yield* invalid(
         `${def.name} has its place in Avalon Flow already, so it can't be a section of its own.`,
       );
@@ -1387,7 +1413,7 @@ export const proposalFor = Effect.fn("KinRegisters.proposalFor")(function* (
         : {}),
       ...watchOf([...def.fields, ...added], input, def),
       ...(unwatch.length === 0 ? {} : { unwatch }),
-      ...shownAs(input),
+      ...shownAs(asked),
     } satisfies Proposal;
     const next = extended(def, extension);
     if (isChatError(next)) return yield* next;
@@ -1466,7 +1492,8 @@ export const proposalFor = Effect.fn("KinRegisters.proposalFor")(function* (
     return yield* invalid(
       `${name} has its place in Avalon Flow already, so it can't be a section of its own.`,
     );
-  const sectionRefused = yield* sectionOptionsRefusal(orgId, named, input);
+  const asked = yield* withWatchSection(orgId, named, input, preset === undefined);
+  const sectionRefused = yield* sectionOptionsRefusal(orgId, named, asked);
   if (sectionRefused !== undefined) return yield* sectionRefused;
   if (!isCurrency(definition.currency))
     return yield* invalid(`${definition.currency} is not a currency code.`);
@@ -1488,7 +1515,7 @@ export const proposalFor = Effect.fn("KinRegisters.proposalFor")(function* (
     return yield* invalid(
       `There is already a list ${draft.name}; propose fields to add to it with list instead.`,
     );
-  return { _tag: "new", ...draft, ...shownAs(input) } satisfies Proposal;
+  return { _tag: "new", ...draft, ...shownAs(asked) } satisfies Proposal;
 });
 
 const proposalIdFor = (orgId: string, agentId: string, wakeupId: string, json: string) =>

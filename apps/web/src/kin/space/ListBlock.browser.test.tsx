@@ -1324,6 +1324,7 @@ function ReleasesSpace(props: {
   readonly archived?: "team" | "private";
   readonly writes: Array<unknown>;
   readonly block?: KinSpaceListBlock;
+  readonly onOpen?: Kit["open"];
 }) {
   const m = useMessages();
   const focus = useKinSpaceFocus();
@@ -1372,6 +1373,7 @@ function ReleasesSpace(props: {
       return true;
     },
     send,
+    ...(props.onOpen ? { open: props.onOpen } : {}),
   });
   return (
     <SpaceFocusContext.Provider value={focus}>
@@ -1390,7 +1392,10 @@ const bandHolding = (section: Element, title: string) =>
 describe("ListBlock views", () => {
   it("lets a reader look at a team list as rows, a calendar and a board, writing nothing", async () => {
     const writes: Array<unknown> = [];
-    await using screen = await render(<ReleasesSpace writes={writes} />);
+    const opened: Array<unknown> = [];
+    await using screen = await render(
+      <ReleasesSpace writes={writes} onOpen={(...args) => void opened.push(args)} />,
+    );
     const section = screen.container.querySelector('[data-kin-block="releases"]')!;
     await expect.element(screen.getByText("Recall dashboard v2")).toBeVisible();
     expect(section.getAttribute("data-kin-layout")).toBe("rows");
@@ -1426,6 +1431,12 @@ describe("ListBlock views", () => {
     await screen.getByRole("menuitemradio", { name: "List", exact: true }).click();
     await expect.poll(() => section.getAttribute("data-kin-layout")).toBe("rows");
     expect(writes).toEqual([]);
+
+    // A list's own entry has no Space of its own: it opens on this one, never under Tasks.
+    const before = screen.router!.state.location.pathname;
+    await screen.getByRole("button", { name: /^Recall dashboard v2/ }).click();
+    await expect.poll(() => opened).toEqual([["task", "R-3"]]);
+    expect(screen.router!.state.location.pathname).toBe(before);
   });
 
   it.each(["team", "private"] as const)(
