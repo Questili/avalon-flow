@@ -12,7 +12,7 @@ import {
   KinInviteAppResult,
 } from "@t3tools/contracts";
 import {
-  buildKinJoinAppLink,
+  kinJoinOpenInAppLink,
   inspectKinJoinLink,
   resolveKinInviteTarget,
 } from "@t3tools/shared/kinJoinLink";
@@ -353,7 +353,8 @@ function KinInviteView() {
               <Button
                 render={
                   <a
-                    href={buildKinJoinAppLink(start.app.appScheme, window.location.href)}
+                    href={kinJoinOpenInAppLink(start.app.appScheme, window.location.href)}
+                    rel="noreferrer"
                     onClick={() => setTriedApp(true)}
                   />
                 }

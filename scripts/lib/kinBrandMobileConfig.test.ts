@@ -17,6 +17,8 @@ it.each([
 const config = {
   slug: "upstream", owner: "upstream",
   ios: { appleTeamId: "UPSTREAM", associatedDomains: [] },
+  android: { intentFilters: [{ data: [{ scheme: "https", host: HOSTED_APP_HOST }] }] },
+  plugins: ["upstream-plugin"],
   variants: [{ relyingParty: "one" }, { relyingParty: "two" }, { relyingParty: "three" }],
   updates: { enabled: ${updatesEnabled}, url: "https://upstream.invalid/manifest" },
   extra: { observability: { tracesToken: null }, eas: { projectId: "upstream", observe: {} } },
@@ -45,6 +47,23 @@ config
       updates: { enabled: updatesEnabled, url: "https://updates.example.test/manifest" },
       extra: { eas: { projectId: "fixture-project" } },
     });
+    expect(read("production", "fixture-project")).toMatchObject({
+      ios: {
+        associatedDomains: ["applinks:app.example.test", "webcredentials:app.example.test"],
+      },
+      android: {
+        intentFilters: [
+          {
+            data: [
+              { scheme: "https", host: "app.example.test" },
+              { scheme: "https", host: "app.example.test", path: "/kin/join" },
+            ],
+          },
+        ],
+      },
+      plugins: ["./plugins/withKinUrlSchemes.cjs", "upstream-plugin"],
+    });
+    expect(read("development")).toMatchObject({ ios: { associatedDomains: [] } });
   },
 );
 
@@ -53,6 +72,8 @@ describe("the phone's crash reports and traces", () => {
 const config = {
   slug: "upstream", owner: "upstream",
   ios: { appleTeamId: "UPSTREAM", associatedDomains: [] },
+  android: { intentFilters: [{ data: [{ scheme: "https", host: HOSTED_APP_HOST }] }] },
+  plugins: ["upstream-plugin"],
   variants: [{ relyingParty: "one" }, { relyingParty: "two" }, { relyingParty: "three" }],
   updates: { enabled: true, url: "https://upstream.invalid/manifest" },
   extra: {

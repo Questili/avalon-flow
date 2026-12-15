@@ -1,4 +1,4 @@
-import type { KinOrgId } from "@t3tools/contracts";
+import type { KinOrgId, KinSpaceRegister } from "@t3tools/contracts";
 import * as Effect from "effect/Effect";
 import { listDef } from "../../work/registers.ts";
 import { KIN_OWNER_LEVEL, viewerOfPeople } from "../../work/teamView.ts";
@@ -10,6 +10,17 @@ import type { Process } from "./model.ts";
 // The fields a workflow may read on a team list are the ones a team member would see.
 const TEAM_SAFE_VIEWER = viewerOfPeople([]);
 
+// A private list is named the same way; its fields still pass the non-money viewer.
+const privateOrTeamList = Effect.fn("SpaceProcesses.privateOrTeamList")(function* (
+  orgId: KinOrgId,
+  ref: KinSpaceRegister,
+) {
+  return (
+    (yield* resolveCustomRegister(orgId, KIN_OWNER_LEVEL, ref)) ??
+    (yield* resolveCustomRegister(orgId, KIN_OWNER_LEVEL, ref, "owners"))
+  );
+});
+
 const listWords = Effect.fn("SpaceProcesses.listWords")(function* (orgId: KinOrgId, ref: string) {
   const def = yield* listDef(orgId, ref.replace(/^list:/, ""));
   if (def === undefined) return undefined;
@@ -17,7 +28,7 @@ const listWords = Effect.fn("SpaceProcesses.listWords")(function* (orgId: KinOrg
   if (!builtIn && !isSpaceRegister(ref)) return undefined;
   const shown = builtIn
     ? yield* workFields(orgId, KIN_OWNER_LEVEL, ref)
-    : yield* Effect.flatMap(resolveCustomRegister(orgId, KIN_OWNER_LEVEL, ref), (custom) =>
+    : yield* Effect.flatMap(privateOrTeamList(orgId, ref), (custom) =>
         custom === null
           ? Effect.succeed(null)
           : Effect.map(customPlan(orgId, TEAM_SAFE_VIEWER, custom), (plan) => plan.fields),

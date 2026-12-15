@@ -110,7 +110,7 @@ export function KinSeenByLine(props: {
       >
         {text}
       </PopoverTrigger>
-      <PopoverPopup side="top" align="end" padding="compact">
+      <PopoverPopup side="top" align="end" padding="compact" touchBackdrop>
         <p className="max-h-60 max-w-72 overflow-y-auto text-sm">{names.join(", ")}</p>
       </PopoverPopup>
     </Popover>

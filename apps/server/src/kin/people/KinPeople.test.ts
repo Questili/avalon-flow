@@ -2489,6 +2489,9 @@ it.effect(
         VALUES (${orgId}, 'mira-phone', ${mira.person.personId}, 'ios', 'production',
           ${mira.accepted.sessionId}, 0, 0)`;
 
+      // The wake-up may still be reading the last message when the body returns. `Effect.scoped`
+      // stops it before teamLayer closes the database, whose late reads would open a new SQLite
+      // reader (and its -shm file) while the temp folder is being removed.
       const seen = yield* Queue.unbounded<string>();
       yield* Layer.build(
         ChatWake.layer.pipe(
@@ -2747,7 +2750,7 @@ it.effect(
         "expired",
         "expired",
       ]);
-    }).pipe(Effect.provide(teamLayer)),
+    }).pipe(Effect.scoped, Effect.provide(teamLayer)),
 );
 
 const memberSession = (sessionId: AuthSessionId) => ({
@@ -3237,7 +3240,7 @@ it.effect(
       assert.deepStrictEqual(yield* role(asha.person.personId, chief), [
         { role: "member", leftAt: null },
       ]);
-    }).pipe(Effect.provide(teamLayer)),
+    }).pipe(Effect.scoped, Effect.provide(teamLayer)),
 );
 
 it.effect(
@@ -3481,7 +3484,7 @@ it.effect(
       yield* writable(mira, finance);
       yield* away(mira, "Mira", ["co_owner", "member"]);
       yield* writable(mira, finance);
-    }).pipe(Effect.provide(teamLayer)),
+    }).pipe(Effect.scoped, Effect.provide(teamLayer)),
 );
 
 it.effect.each([

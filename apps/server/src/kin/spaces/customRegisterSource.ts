@@ -64,6 +64,8 @@ export const resolveCustomRegister = Effect.fn("KinSpaces.resolveCustomRegister"
   orgId: KinOrgId,
   viewer: KinViewer,
   list: KinSpaceRegister,
+  /** "owners": a live custom list only owner-level people see, for their own date workflows. */
+  audience: "team" | "owners" = "team",
 ) {
   if (viewer._tag === "people" && !viewer.people.length) return null;
   const registerId = kinSpaceRegisterId(list);
@@ -79,9 +81,8 @@ export const resolveCustomRegister = Effect.fn("KinSpaces.resolveCustomRegister"
     def === undefined ||
     def.builtIn !== null ||
     def.archivedAt !== null ||
-    def.team !== true ||
-    def.sensitive !== false ||
-    !hasValidTeamSince(def)
+    (def.team === true && def.sensitive === false && hasValidTeamSince(def)) !==
+      (audience === "team")
   )
     return null;
   const section = sectionOfRegister({
