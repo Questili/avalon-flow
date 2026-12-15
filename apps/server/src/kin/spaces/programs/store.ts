@@ -31,6 +31,7 @@ export type Saved = {
   status: "active" | "draft" | "paused" | "removed";
   body: string;
   next_at: number | null;
+  changed_at: number;
 };
 export const invalid = (message: string) => new KinChatError({ reason: "invalid_state", message });
 export const refused = new KinChatError({

@@ -633,7 +633,7 @@ export function describeOps(body: KinSpaceBody, ops: ReadonlyArray<KinSpaceOpInp
       case "name":
         return `named ${op.name}`;
       case "dock":
-        return op.show ? "back in the dock" : "out of the dock";
+        return `prospects ${op.show ? "have their own Space" : "show in Clients"}; the bottom bar is unchanged`;
       case "record.set":
         return `${op.page} shows ${op.fields.join(", ")}`;
       default:

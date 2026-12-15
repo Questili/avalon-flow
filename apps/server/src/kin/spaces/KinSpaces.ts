@@ -1411,8 +1411,13 @@ export const shape = Effect.fn("KinSpaces.shape")(function* (
         if (team && !space.startsWith("team-") && !Object.hasOwn(KIN_SPACE_PRESETS, space))
           return yield* notHere;
       }
-      if (team && input.ops?.some((op) => op.op === "dock"))
-        return yield* invalid("Bar visibility is personal. Leave out team to change your own bar.");
+      // A Space's own dock flag is read only for Prospects (where prospects live); the bottom bar
+      // is the separate `bar` call, so a dock change anywhere else would be saved and never seen.
+      if (input.ops?.some((op) => op.op === "dock"))
+        if (team || space !== "prospects")
+          return yield* invalid(
+            `That never changes the bottom bar${team ? ", which is personal" : ""}. For the bar, send only space and bar ("unpin", "pin" or "first").`,
+          );
       yield* personIn([caller.person], orgId);
       if (team) {
         const rights = yield* teamRights(orgId, space, personId);

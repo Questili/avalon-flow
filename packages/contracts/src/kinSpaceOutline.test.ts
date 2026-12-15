@@ -147,6 +147,9 @@ describe("kinSpaceOutline", () => {
     expect(outline.parts[0]?.shows).toEqual(["Deal", "Expected", "Looks after"]);
     expect(outline.text).toContain("shows Deal, Expected, Looks after");
     expect(outline.text).toMatch(/Studio site · .*2026.* · Zoya Sheikh/);
+    expect(outline.warnings).toEqual([
+      "[soon] rows always start with their name (Deal); Expected shows second",
+    ]);
   });
 
   it("marks private rows without naming them", () => {

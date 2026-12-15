@@ -227,6 +227,11 @@ export function kinSpaceOutline(view: KinSpaceView, now: number, shared = false)
           const row = list === undefined ? undefined : kinSpaceRowColumns(block, list.fields);
           const columns = row === undefined ? block.columns : [row.name, ...row.rest];
           const shows = columns.map(label);
+          const second = row?.rest[0];
+          if (row !== undefined && second !== undefined && block.columns[0] !== row.name)
+            warn(
+              `rows always start with their name (${label(row.name)}); ${label(second)} shows second`,
+            );
           if (list === undefined || page.param !== undefined) {
             lines.push(
               `${named} · ${block.layout} of ${block.source.list}${page.param === undefined ? "" : " · for the open record"} · shows ${shows.join(", ")}`,
