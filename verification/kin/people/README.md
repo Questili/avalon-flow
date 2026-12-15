@@ -26,3 +26,5 @@
 Confirmed against `6cfa093cfc`
 
 **Reminders and follow-ups** (2026-12-10, `fix/reminders-and-follow-ups` on kin `df7880ef022`, re-confirmed: every rule holds, 6,243 states; 10/10 broken variants caught). A due follow-up now names its setter by the same rule as a due reminder (`KinAudience.memorySetter`), only while the run's origin is theirs; Start again clears a Scheduled delete; Remove on a stopped follow-up hides it for the remover only. No person's level, places, bindings or removal step changes. No model change.
+
+**Removed teammate's chat and picker** (2026-12-15, `fix/kin-removed-teammate-chat-list` on kin `24a2c0b19e`, re-confirmed: every rule holds, 6,243 states; 10/10 broken variants caught). `removeAccess` stamps the removal on the clock Kin was built with, as chat writes do, so under a moved dev clock she still leaves her chats after what was said in them; a profile says `removed` while she is gone, and Message someone no longer offers her. No person's level, places, bindings or removal step changes. No model change.

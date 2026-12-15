@@ -377,6 +377,8 @@ export const KinPersonProfile = Schema.Struct({
    * can plan around it. Absent once the day has come, and from older hosts.
    */
   awayUntil: Schema.optional(KinDay),
+  /** Their access was removed: kept so history still names them, never offered to message. */
+  removed: Schema.optional(Schema.Literal(true)),
   /** The tasks they hold now; only the owner reads it. */
   load: Schema.optional(Schema.Struct({ open: NonNegativeInt, late: NonNegativeInt })),
   /** The reader may change this profile (the check `kin.people.updateProfile` runs); absent from older hosts. */

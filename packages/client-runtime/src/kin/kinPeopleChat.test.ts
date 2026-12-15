@@ -22,7 +22,7 @@ describe("kinPeopleChat", () => {
     expect(kinPeopleChatWith({ ...chat, teamId: "launch" }, new Set([zoya]))).toBeNull();
   });
 
-  it("offers everyone else on the team, by name", () => {
+  it("offers everyone else on the team, by name, and no one whose access was removed", () => {
     const people = [
       { personId: zoya, displayName: "Zoya" },
       { personId: arjun, displayName: "Arjun" },
@@ -30,6 +30,12 @@ describe("kinPeopleChat", () => {
     ];
     expect(kinMessageablePeople(people, zoya).map((one) => one.displayName)).toEqual([
       "Arjun",
+      "Meera",
+    ]);
+    const removed = people.map((one) =>
+      one.personId === arjun ? { ...one, removed: true as const } : one,
+    );
+    expect(kinNewChatList(removed, zoya, null).people.map((one) => one.displayName)).toEqual([
       "Meera",
     ]);
   });

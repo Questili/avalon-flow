@@ -180,13 +180,15 @@ const decodeProfile = (
     readonly talkStyle: string;
     readonly quietHours: string | null;
     readonly away: string | null;
+    readonly removed: number;
   },
   awayNow: (day: string, timeZone: string | null) => boolean,
 ) => {
   // An unset field stays off the wire, so the Team list's answer doesn't grow for nothing.
-  const { talkStyle, quietHours, away, ...rest } = row;
+  const { talkStyle, quietHours, away, removed, ...rest } = row;
   return decodeProfileRow({
     ...rest,
+    ...(removed === 1 ? { removed: true } : {}),
     ...(away !== null && awayNow(away, row.timeZone) ? { awayUntil: away } : {}),
     ...(talkStyle === "" ? {} : { talkStyle }),
     ...(quietHours === null ? {} : { quietHours: JSON.parse(quietHours) }),
@@ -310,6 +312,8 @@ export const make = Effect.gen(function* () {
   const groups = yield* Effect.serviceOption(KinGroups);
   const records = yield* Effect.serviceOption(KinRecords);
   const push = yield* Effect.serviceOption(KinPushSender);
+  // Kin's clock, as chat writes use it: when they leave sits on the same clock as what was said.
+  const instanceClock = yield* Clock.Clock;
   const connections = yield* Effect.serviceOption(KinConnections);
   const scopes = liveScopes(sql);
   /**
@@ -1563,7 +1567,7 @@ export const make = Effect.gen(function* () {
           const caller = yield* owner(session, input.orgId);
           yield* mayActOn(caller, input.orgId, input.personId);
           if (caller.personId === input.personId) return yield* ownerOnly;
-          const now = (yield* DateTime.now).epochMilliseconds;
+          const now = yield* instanceClock.currentTimeMillis;
           const gone = yield* person(input.orgId, input.personId);
           const [earlier] = yield* sql<{ removedAt: number | null }>`SELECT
               removed_at AS "removedAt" FROM kin_people
@@ -2195,7 +2199,8 @@ export const make = Effect.gen(function* () {
       const rows = yield* sql<Parameters<typeof decodeProfile>[0]>`SELECT person_id AS "personId",
         display_name AS "displayName", handle, avatar_attachment_id AS "pictureId",
         role_tags_json AS "roleTags", skills, time_zone AS "timeZone", work_hours_json AS "workHours",
-        talk_style AS "talkStyle", quiet_hours_json AS "quietHours", away_until AS away
+        talk_style AS "talkStyle", quiet_hours_json AS "quietHours", away_until AS away,
+        removed_at IS NOT NULL AS removed
       FROM kin_people WHERE org_id = ${orgId}
         ${personId === undefined ? sql`` : sql`AND person_id = ${personId}`}
       ORDER BY display_name, person_id`;
