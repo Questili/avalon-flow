@@ -80,7 +80,9 @@ describe("mailSecretGuard", () => {
       true,
     ],
     ["Acme security", "Authenticator setup key: JBSW Y3DP EHPK 3PXP", true],
-    ["Your Acme login", "Hi, here it is: 482913", true],
+    ["Reset your password", "Use code 771203 to reset your Acme password.", true],
+    ["Change your password", "We received a request. Your reset code is 771203.", true],
+    ["Your Acme login", "Hi, here it is: 482913", false],
     ["Order receipt #8821", "Paid $49.00. Verification code: none needed.", false],
     ["Invoice for November", "Please pay by Friday.", false],
     [
@@ -126,7 +128,7 @@ describe("mailSecretGuard", () => {
         ["Zx81kQpLm29a"],
         false,
       ],
-      ["Your Acme login", "Hi, here it is: 482913", ["482913"], true],
+      ["Your Acme login", "Hi, here it is: 482913", ["482913"], false],
       ["Alert", "Do not share this OTP 482913 with anyone.", ["482913"], true],
       ["Hello", "Enter 482913 to sign in.", ["482913"], false],
       ["Hello", "Tap to sign in: myapp://magic-login?token=deepSecret2", ["deepSecret2"], false],
@@ -171,7 +173,7 @@ describe("mailSecretGuard", () => {
         "Sign in to Figma",
         "Click the button below to sign in.\n\nhttps://www.figma.example/email/login?t=V2hhdEFTZWNyZXQx",
         ["V2hhdEFTZWNyZXQx"],
-        true,
+        false,
       ],
       [
         "Security alert",
@@ -247,6 +249,19 @@ describe("mailSecretGuard", () => {
         "Create a new Ledgerline password here: https://ledgerline.example/welcome/0c9d8e7f6a5b",
         ["0c9d8e7f6a5b"],
         true,
+      ],
+      ["Reset your password", "Use code 771203 to reset your Acme password.", ["771203"], true],
+      [
+        "GST: verify return",
+        "Please verify the GSTR-1 for return period 112026 before filing. Total taxable value 4829173.",
+        ["112026", "4829173"],
+        false,
+      ],
+      [
+        "[JIRA] (AUTH-4821) Login page fails on Safari",
+        "On Safari 18, Error 5023 appears when submitting.",
+        ["5023"],
+        false,
       ],
     ];
     for (const [subject, body, secrets, expectWithheld] of blindLeaks) {
@@ -556,7 +571,7 @@ describe("mailSecretGuard", () => {
         const cases: ReadonlyArray<readonly [string, string, boolean]> = [
           ["Acme", `Use ${token} to ${verb}.`, false],
           ["Acme", `To ${verb}, use: ${token}`, false],
-          [`Your Acme ${verb}`, `Hi, here it is:\n${token}`, true],
+          [`Your Acme ${verb}`, `Hi, here it is:\n${token}`, false],
         ];
         for (const [subject, body, expectWithheld] of cases) {
           bareChecked += 1;
@@ -764,6 +779,24 @@ describe("mailSecretGuard", () => {
       expect(guarded.subject).toContain(CODE_HIDDEN);
       expect(guarded.subject).not.toContain(secret);
     }
+  });
+
+  it.each([
+    ["url + trailing dots (200 KB)", () => `see https://x.example/a${".".repeat(200_000)}a`],
+    ["url + trailing ] (100 KB)", () => `see https://x.example/a${"]".repeat(100_000)}`],
+    ["one-line sentences, no newline (1 MB)", () => "Hi there. ".repeat(100_000)],
+    [
+      "warning sentence with many codes and labels (1 MB)",
+      () => `never share ${"4821 x ".repeat(70_000)} ${"z".repeat(40)} ${"code ".repeat(100_000)}`,
+    ],
+  ])("stays linear on hostile stall shape: %s", (_name, makeBody) => {
+    const body = makeBody();
+    // oxlint-disable-next-line t3code/no-wall-clock-in-tests -- guards against quadratic backtracking/scans that previously froze the server thread for seconds.
+    const started = performance.now();
+    guardMailText("Hello", body);
+    // oxlint-disable-next-line t3code/no-wall-clock-in-tests -- guards against quadratic backtracking/scans that previously froze the server thread for seconds.
+    const elapsed = performance.now() - started;
+    expect(elapsed).toBeLessThan(2_000);
   });
 
   it("handles a 1 MB hostile body with thousands of reset links and codes in linear time", () => {

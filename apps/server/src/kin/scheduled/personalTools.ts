@@ -118,6 +118,8 @@ export const PERSONAL_RUN_TOOLS = new Map<
 >([
   ...readOrKeep.map((name) => [name, "safe"] as const),
   ["kin_send", "send"],
+  // Posts only in the person's own chat, as the run's page (`SCHEDULED_PAGE_RULE`).
+  ["kin_visual", "safe"],
   ["record_create", "create"],
   ["record_update", "update"],
   ...[
@@ -130,7 +132,6 @@ export const PERSONAL_RUN_TOOLS = new Map<
     "message_withdraw",
     "message_replace",
     "kin_chart",
-    "kin_visual",
     "kin_picture",
     "people_update",
     "away_set",
