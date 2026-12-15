@@ -54,8 +54,8 @@ const seed = (zone: string, at = now) =>
     const sql = yield* SqlClient.SqlClient;
     yield* TestClock.setTime(at);
     yield* sql`INSERT INTO kin_orgs VALUES (${orgId}, 'Invented', '2026-11-01T00:00:00Z')`;
-    yield* sql`INSERT INTO kin_people (person_id, org_id, handle, display_name, created_at, sees_money)
-      VALUES (${ownerId}, ${orgId}, 'owner', 'Owner', '', 1)`;
+    yield* sql`INSERT INTO kin_people (person_id, org_id, handle, display_name, created_at, access)
+      VALUES (${ownerId}, ${orgId}, 'owner', 'Owner', '', 'owner')`;
     yield* scopesNamed(orgId);
     yield* sql`INSERT INTO kin_trigger_settings VALUES (${orgId}, ${zone}, '08:00', '18:00', '02:00',
       0, 1, '09:00', '{}') ON CONFLICT (org_id) DO UPDATE SET time_zone = ${zone}`;
