@@ -765,9 +765,8 @@ function KinRoomLine(props: {
 }
 
 /**
- * What waits on the viewer, oldest first. Approvals are signed with the phone's device key, so
- * they point there; everything else opens its chat. Then, folded, what waits on someone else
- * that the viewer may see, to look at only.
+ * What waits on the viewer, oldest first, each opening its chat. Then, folded, what waits on
+ * someone else that the viewer may see, to look at only.
  */
 export function KinWaiting(props: {
   /** The viewer's person in a company: who answers, which for an owner-level ask isn't the row's. */
