@@ -6,11 +6,15 @@ import {
   KinChatId,
   KinOrgId,
   KinPersonId,
+  type KinPulseEvent,
+  type KinPulseScreenRead,
+  KinRecordKey,
   KinWaitingId,
   KinWidgetId,
   type KinOpenEvent,
   type KinOpenRead,
   kinOpenApply,
+  kinPulseApply,
 } from "@t3tools/contracts";
 import * as Clock from "effect/Clock";
 import * as DateTime from "effect/DateTime";
@@ -31,7 +35,11 @@ import * as KinEventQueue from "../lead/KinEventQueue.ts";
 import { KinLevelGate } from "../lead/LevelGate.ts";
 import * as KinPersistence from "../persistence/KinPersistence.ts";
 import * as KinPulse from "../pulse/KinPulse.ts";
+import { liveHolds } from "../pulse/holds.ts";
+import * as Pulse from "../pulse/people.ts";
 import * as KinRecords from "../work/KinRecords.ts";
+import * as Work from "../work/ownerWork.ts";
+import * as KinOpen from "./KinOpen.ts";
 import * as Open from "./people.ts";
 
 // Invented company, people and tasks only: Ambermill.
@@ -377,4 +385,323 @@ it.effect("an owner's list the pulse moves shows its tick's facts, never an olde
       assert.isTrue(held.rows.some((row) => row.id.startsWith("fact:task_late:W-4:")));
     }),
   ).pipe(Effect.provide(layer)),
+);
+
+it.effect(
+  "shared per-tick Pulse and Open streams stay byte-identical to uncached reads across roles, privacy and bursts",
+  () => {
+    const fanOrg = KinOrgId.make("ambermill-fanout");
+    const asFan = (personId: KinPersonId): ReadonlyArray<PersonIdentity> => [
+      { _tag: "person", orgId: fanOrg, personId },
+    ];
+    const fanLayer = Layer.mergeAll(KinChatHub.layer, KinRecords.layer).pipe(
+      Layer.provideMerge(
+        Layer.mergeAll(
+          KinChatRepository.layer,
+          RefreshHub.layer,
+          Layer.succeed(KinIdentity, {
+            owner: { _tag: "person" as const, orgId: fanOrg, personId: rhea },
+            isAgentThread: () => false,
+            isLeadThread: () => false,
+            resolve: () => Effect.succeed([]),
+            resolveSession: () => Effect.succeed([]),
+            isOwner: () => false,
+          } as unknown as KinIdentity["Service"]),
+          gate,
+        ),
+      ),
+      Layer.provideMerge(KinEventQueue.layer),
+      Layer.provideMerge(KinPersistence.layer),
+      Layer.provideMerge(makeMigratedSqliteLayer()),
+    );
+    return Effect.scoped(
+      Effect.gen(function* () {
+        const sql = yield* SqlClient.SqlClient;
+        yield* TestClock.setTime(NOW);
+        yield* sql`INSERT INTO kin_orgs VALUES (${fanOrg}, 'Ambermill Fanout', ${stamp})`;
+        yield* sql`INSERT INTO kin_trigger_settings (org_id, time_zone, morning_brief, evening_summary,
+            dream, full_rebuild_weekday, owner_check_weekday, owner_check, quiet_hours_json)
+          VALUES (${fanOrg}, 'UTC', '08:30', '18:00', '02:00', 0, 1, '09:00', '[]')`;
+        const zoya = KinPersonId.make("zoya");
+        const arjun = KinPersonId.make("arjun");
+        // Rhea = owner, Meera = co_owner, Zoya = member (Clients on, Money off), Arjun = member (no Clients, no Money).
+        yield* sql`INSERT INTO kin_people (person_id, org_id, handle, display_name, created_at,
+            access, sees_clients, sees_money)
+          VALUES (${rhea}, ${fanOrg}, 'rhea', 'Rhea', ${stamp}, 'owner', 1, 1),
+                 (${meera}, ${fanOrg}, 'meera', 'Meera', ${stamp}, 'co_owner', 1, 1),
+                 (${zoya}, ${fanOrg}, 'zoya', 'Zoya', ${stamp}, 'member', 1, 0),
+                 (${arjun}, ${fanOrg}, 'arjun', 'Arjun', ${stamp}, 'member', 0, 0)`;
+        for (const p of [rhea, meera, zoya, arjun])
+          yield* sql`INSERT INTO kin_session_bindings (session_id, org_id, person_id, bound_at)
+            VALUES (${`session-${p}`}, ${fanOrg}, ${p}, 0)`;
+        for (const [reg, prefix] of [
+          ["work", "W"],
+          ["clients", "C"],
+          ["invoices", "INV"],
+        ] as const)
+          yield* sql`INSERT INTO kin_registers (org_id, register_id, name, key_prefix, built_in, created_at)
+            VALUES (${fanOrg}, ${reg}, ${reg}, ${prefix}, 1, 0) ON CONFLICT DO NOTHING`;
+        const fanTask = (key: string, owner: KinPersonId, dueAt: number, sensitive = 0) =>
+          sql`INSERT INTO kin_records (org_id, record_id, register_id, key, title, state, owner_kind,
+              owner_id, due_at, sensitive, created_by_kind, created_by_id, origin_key, created_at,
+              updated_at)
+            VALUES (${fanOrg}, ${`r-${key}`}, 'work', ${key}, ${`Invented ${key}`}, 'doing', 'person',
+              ${owner}, ${dueAt}, ${sensitive}, 'person', ${owner}, ${`origin-${key}`}, ${NOW - HOUR},
+              ${NOW - HOUR})`;
+        // Rhea's private late task, Meera's task, private client + overdue invoice, shared task, Zoya's task.
+        yield* fanTask("W-1", rhea, NOW - 2 * DAY, 1);
+        yield* fanTask("W-2", meera, NOW + HOUR);
+        yield* sql`INSERT INTO kin_records (org_id, record_id, register_id, key, title, state,
+            owner_kind, owner_id, sensitive, created_by_kind, created_by_id, origin_key, created_at,
+            updated_at)
+          VALUES (${fanOrg}, 'c-priv', 'clients', 'C-1', 'Secret Client', 'open', 'person', ${rhea},
+            1, 'person', ${rhea}, 'origin-c-priv', ${NOW - 30 * DAY}, ${NOW - 30 * DAY})`;
+        yield* sql`INSERT INTO kin_records (org_id, record_id, register_id, key, title, state,
+            owner_kind, owner_id, party_id, due_at, amount_minor, currency, created_by_kind,
+            created_by_id, origin_key, fields_json, created_at, updated_at)
+          VALUES (${fanOrg}, 'inv-1', 'invoices', 'INV-1', 'Secret Retainer', 'waiting', 'person',
+            ${rhea}, 'c-priv', ${NOW - 5 * DAY}, 5000000, 'INR', 'person', ${rhea}, 'origin-inv-1',
+            ${JSON.stringify({ number: "INV/1" })}, ${NOW - 20 * DAY}, ${NOW - 20 * DAY})`;
+        // Shared task visible to everyone on the team (`Work.share`), initially due next month.
+        yield* fanTask("W-3", rhea, NOW + 30 * DAY);
+        yield* Work.share(asFan(rhea), {
+          orgId: fanOrg,
+          keys: [KinRecordKey.make("W-3")],
+          shared: true,
+        });
+        yield* fanTask("W-4", zoya, NOW + 2 * DAY);
+
+        const viewers = [
+          { name: "rhea", id: rhea },
+          { name: "meera", id: meera },
+          { name: "zoya", id: zoya },
+          { name: "arjun", id: arjun },
+        ] as const;
+        const pulseInput = { orgId: fanOrg, includeHandled: true, tasksNeedsYou: true } as const;
+
+        // Fresh uncached reference reads (identical to main's single-viewer path: no basis, no sensed).
+        const freshOpen = (personId: KinPersonId, ownerLevel: boolean) =>
+          Effect.gen(function* () {
+            const at = yield* Clock.currentTimeMillis;
+            return yield* KinOpen.compute({
+              orgId: fanOrg,
+              viewer: { personId, ownerLevel },
+              at,
+            });
+          });
+        const freshPulse = (personId: KinPersonId, ownerLevel: boolean) =>
+          Effect.gen(function* () {
+            const at = yield* Clock.currentTimeMillis;
+            const page = yield* Pulse.read(asFan(personId), {
+              orgId: fanOrg,
+              includeHandled: true,
+            });
+            const holds = yield* liveHolds(fanOrg, at);
+            const { counted } = yield* Pulse.attentionTasks(
+              fanOrg,
+              personId,
+              ownerLevel,
+              at,
+              holds,
+            );
+            return { ...page, tasksNeedsYou: counted.length };
+          });
+
+        const subs = yield* Effect.forEach(viewers, ({ name, id }) =>
+          Effect.gen(function* () {
+            const openQ = yield* Queue.unbounded<KinOpenEvent>();
+            const pulseQ = yield* Queue.unbounded<KinPulseEvent>();
+            yield* Open.subscribe(asFan(id), { orgId: fanOrg }).pipe(
+              Stream.runForEach((ev) => Queue.offer(openQ, ev)),
+              Effect.forkScoped,
+            );
+            yield* Pulse.subscribe(asFan(id), pulseInput).pipe(
+              Stream.runForEach((ev) => Queue.offer(pulseQ, ev)),
+              Effect.forkScoped,
+            );
+            const openFirst = yield* Queue.take(openQ);
+            const pulseFirst = yield* Queue.take(pulseQ);
+            if (openFirst._tag !== "snapshot" || pulseFirst._tag !== "snapshot")
+              return yield* Effect.die(new Error(`Missing initial snapshot for ${name}`));
+            return {
+              name,
+              id,
+              openQ,
+              pulseQ,
+              openHeld: openFirst.read as KinOpenRead,
+              pulseHeld: pulseFirst.read as KinPulseScreenRead,
+            };
+          }),
+        );
+
+        const drainQueue = <A>(q: Queue.Queue<A>) =>
+          Effect.gen(function* () {
+            if ((yield* Queue.size(q)) === 0) return [] as ReadonlyArray<A>;
+            return yield* Queue.takeAll(q);
+          });
+        const flushLoop = Effect.callback<void>((resume) => {
+          setImmediate(() => resume(Effect.void));
+        });
+        const settle = (d: Parameters<typeof TestClock.adjust>[0]) =>
+          Effect.gen(function* () {
+            for (let i = 0; i < 4; i++) yield* flushLoop;
+            yield* TestClock.adjust(d);
+          });
+
+        const drainAndVerify = Effect.fn("test.drainAndVerify")(function* (
+          step: string,
+          ownerLevels: Readonly<Record<string, boolean>>,
+          opts?: {
+            readonly expectOpen?: ReadonlyArray<string>;
+            readonly expectPulse?: ReadonlyArray<string>;
+            readonly maxEventsPerSub?: number;
+          },
+        ) {
+          // Let every subscriber fiber finish its coalescing sleep and setImmediate yields.
+          for (let i = 0; i < 12; i++) yield* flushLoop;
+          for (const sub of subs) {
+            const openEvents = yield* drainQueue(sub.openQ);
+            const pulseEvents = yield* drainQueue(sub.pulseQ);
+            for (const ev of openEvents) {
+              if (ev._tag === "snapshot") sub.openHeld = ev.read;
+              else if (ev._tag === "changed") sub.openHeld = kinOpenApply(sub.openHeld, ev);
+            }
+            for (const ev of pulseEvents) {
+              if (ev._tag === "snapshot") sub.pulseHeld = ev.read;
+              else if (ev._tag === "changed") sub.pulseHeld = kinPulseApply(sub.pulseHeld, ev);
+            }
+            const isOwner = ownerLevels[sub.name]!;
+            const expectedOpen = yield* freshOpen(sub.id, isOwner);
+            const expectedPulse = yield* freshPulse(sub.id, isOwner);
+            assert.strictEqual(
+              JSON.stringify({ ...sub.openHeld, asOf: expectedOpen.asOf }),
+              JSON.stringify(expectedOpen),
+              `${step}: ${sub.name} Open payload must be byte-identical to uncached read`,
+            );
+            assert.strictEqual(
+              JSON.stringify({ ...sub.pulseHeld, asOf: expectedPulse.asOf }),
+              JSON.stringify(expectedPulse),
+              `${step}: ${sub.name} Pulse payload must be byte-identical to uncached read`,
+            );
+            if (opts?.expectOpen?.includes(sub.name)) {
+              assert.isAbove(openEvents.length, 0, `${step}: expected open event for ${sub.name}`);
+            }
+            if (opts?.expectPulse?.includes(sub.name)) {
+              assert.isAbove(
+                pulseEvents.length,
+                0,
+                `${step}: expected pulse event for ${sub.name}`,
+              );
+            }
+            if (opts?.maxEventsPerSub !== undefined) {
+              assert.isAtMost(
+                openEvents.length,
+                opts.maxEventsPerSub,
+                `${step}: ${sub.name} open burst`,
+              );
+              assert.isAtMost(
+                pulseEvents.length,
+                opts.maxEventsPerSub,
+                `${step}: ${sub.name} pulse burst`,
+              );
+            }
+            // Privacy checks: members never see private W-1, Secret Client, or Money overdue.
+            if (!isOwner) {
+              const serialized = JSON.stringify([sub.openHeld, sub.pulseHeld]);
+              assert.notInclude(
+                serialized,
+                "W-1",
+                `${step}: ${sub.name} must not see private task`,
+              );
+              assert.notInclude(
+                serialized,
+                "Secret Client",
+                `${step}: ${sub.name} must not see private client`,
+              );
+              assert.notInclude(
+                serialized,
+                "INV-1",
+                `${step}: ${sub.name} must not see Money invoice`,
+              );
+              assert.notInclude(
+                serialized,
+                "money:overdue",
+                `${step}: ${sub.name} must not see Money overdue`,
+              );
+            }
+          }
+        });
+
+        const levels: Record<string, boolean> = {
+          rhea: true,
+          meera: true,
+          zoya: false,
+          arjun: false,
+        };
+        yield* drainAndVerify("initial", levels);
+
+        // 1. Burst of 4 rapid edits to shared task W-3 in one tick -> coalesces to <= 1 event per subscriber.
+        let w3Rev = (yield* Work.get(asFan(rhea), { orgId: fanOrg, key: KinRecordKey.make("W-3") }))
+          .rev;
+        for (let i = 1; i <= 4; i++) {
+          const updated = yield* Work.update(asFan(rhea), {
+            orgId: fanOrg,
+            key: KinRecordKey.make("W-3"),
+            rev: w3Rev,
+            title: `Shared launch checklist v${i}`,
+            ...(i === 4 ? { dueAt: DateTime.formatIso(DateTime.makeUnsafe(NOW - 2 * DAY)) } : {}),
+          });
+          w3Rev = updated.rev;
+        }
+        yield* settle(Open.KIN_OPEN_SETTLE);
+        yield* drainAndVerify("burst-4-shared-edits", levels, {
+          expectOpen: ["rhea", "meera"],
+          expectPulse: ["rhea", "meera"],
+          maxEventsPerSub: 1,
+        });
+
+        // 2. Edit private task W-1 -> members receive 0 events and never see W-1.
+        yield* Work.update(asFan(rhea), {
+          orgId: fanOrg,
+          key: KinRecordKey.make("W-1"),
+          rev: 1,
+          title: "Private board deck updated",
+        });
+        yield* settle(Open.KIN_OPEN_SETTLE);
+        yield* drainAndVerify("private-task-edit", levels, {
+          expectOpen: ["rhea", "meera"],
+        });
+        assert.strictEqual(yield* Queue.size(subs[2]!.openQ), 0, "zoya ignores private task edit");
+        assert.strictEqual(yield* Queue.size(subs[3]!.openQ), 0, "arjun ignores private task edit");
+
+        // 3. Move Zoya's task W-4 to late -> Zoya and owners see it, Arjun does not.
+        yield* Work.update(asFan(rhea), {
+          orgId: fanOrg,
+          key: KinRecordKey.make("W-4"),
+          rev: 1,
+          dueAt: DateTime.formatIso(DateTime.makeUnsafe(NOW - 2 * DAY)),
+        });
+        yield* settle(Open.KIN_OPEN_SETTLE);
+        yield* drainAndVerify("zoya-task-late", levels, {
+          expectOpen: ["rhea", "meera", "zoya"],
+          expectPulse: ["zoya"],
+        });
+
+        // 4. Demote Meera mid-stream -> immediately drops private W-1, Secret Client, and Money overdue.
+        yield* sql`UPDATE kin_people SET access = 'member', sees_money = 0, sees_clients = 0
+          WHERE org_id = ${fanOrg} AND person_id = ${meera}`;
+        yield* (yield* KinRecords.KinRecords).peopleMoved(fanOrg, [meera]);
+        levels.meera = false;
+        yield* drainAndVerify("meera-demoted", levels, {
+          expectOpen: ["meera"],
+          expectPulse: ["meera"],
+        });
+
+        // 5. Pulse tick reuses tick.facts across all viewers and stays byte-identical.
+        yield* KinPulse.tick(fanOrg, yield* Clock.currentTimeMillis);
+        yield* settle(RefreshHub.KIN_REFRESH_SETTLE);
+        yield* drainAndVerify("after-pulse-tick", levels);
+      }),
+    ).pipe(Effect.provide(fanLayer));
+  },
 );

@@ -4,6 +4,7 @@ import {
   type KinOpenRead,
   type KinOpenReadInput,
   type KinOpenSubscribeInput,
+  type KinRefreshes,
   kinOpenApply,
   kinOpenDiff,
 } from "@t3tools/contracts";
@@ -21,12 +22,22 @@ import { coalesced, hashedLive, viewHash } from "../hashedLive.ts";
 import * as KinPulse from "../pulse/KinPulse.ts";
 import { viewerIn } from "../pulse/people.ts";
 import type { SensedFact } from "../pulse/senses/shared.ts";
+import {
+  basisKeyOf,
+  getSharedPulseBasis,
+  KIN_FANOUT_BATCH_WINDOW,
+  type SharedPulseBasis,
+  yieldToLoop,
+} from "../pulse/sharedBasis.ts";
 import { accessSql } from "../people/KinAccess.ts";
 import { KinRecords } from "../work/KinRecords.ts";
 import * as KinOpen from "./KinOpen.ts";
 import { HOUR_MS } from "../durations.ts";
 
 /** The open list on people's screens: `KinOpen.compute` as the session's person, each time. */
+
+/** Coalescing window for Work bursts on `kin.open.subscribe`. */
+export const KIN_OPEN_SETTLE = KIN_FANOUT_BATCH_WINDOW;
 
 /** Chat events that can move what waits on someone; their data is never forwarded. */
 const WAITING_EVENTS = new Set(["waiting.updated", "widget.updated", "member.removed"]);
@@ -45,17 +56,20 @@ export const read = Effect.fn("KinOpenPeople.read")(function* (
   input: KinOpenReadInput,
   sensed?: ReadonlyArray<SensedFact>,
   rowCap?: number,
+  basis?: SharedPulseBasis,
+  reusedTick?: { readonly at: number; readonly facts: ReadonlyArray<SensedFact> },
 ) {
   const { person, viewer } = yield* viewerIn(people, input.orgId);
   const ownerLevel = viewer._tag === "owner";
   return yield* KinOpen.compute({
     orgId: input.orgId,
     viewer: { personId: person.personId, ownerLevel },
-    at: yield* Clock.currentTimeMillis,
+    at: reusedTick?.at ?? basis?.at ?? (yield* Clock.currentTimeMillis),
     rowCap,
     acceptSenses: input.acceptSenses,
-    // Only owner level reuses a tick's facts; a teammate's are sensed afresh, as before.
-    sensed: ownerLevel ? sensed : undefined,
+    sensed,
+    basis,
+    reusedTick,
   }).pipe(
     Effect.catchTags({
       SqlError: unavailable,
@@ -115,12 +129,29 @@ export const subscribe = (people: ReadonlyArray<PersonIdentity>, input: KinOpenS
     Effect.gen(function* () {
       const { person, viewer } = yield* viewerIn(people, input.orgId);
       const { held, ...readInput } = input;
+      let topics: KinRefreshes | null = null;
       const pulse = (yield* KinRefreshHub).changes(input.orgId).pipe(
+        Stream.tap((now) =>
+          Effect.sync(() => {
+            topics = now;
+          }),
+        ),
         Stream.map((now) => now.pulse ?? 0),
         Stream.changes,
       );
       let member = viewer._tag !== "owner";
+      let workSeq = 0;
+      const WORK_MOVED = -1;
+      const WAITING_MOVED = -2;
+      const DAY_TURNED = -3;
+      const LAPSED = -4;
+      const PEOPLE_MOVED = -5;
       const work = (yield* KinRecords).changes(input.orgId).pipe(
+        Stream.tap((tick) =>
+          Effect.sync(() => {
+            workSeq = Math.max(workSeq, tick.seq);
+          }),
+        ),
         // The first is where Work stands, not a change.
         Stream.drop(1),
         Stream.mapEffect((tick) => {
@@ -128,26 +159,29 @@ export const subscribe = (people: ReadonlyArray<PersonIdentity>, input: KinOpenS
             return viewerIn(people, input.orgId).pipe(
               Effect.map((now) => {
                 member = now.viewer._tag !== "owner";
-                return true;
+                return PEOPLE_MOVED;
               }),
               // Gone from the org: the read says so and ends the stream.
-              Effect.orElseSucceed(() => true),
+              Effect.orElseSucceed(() => PEOPLE_MOVED),
             );
           // Their own tasks are Work too: owner level hears every change, a member theirs.
           return Effect.succeed(
-            !member || tick.key === undefined || tick.team?.has(person.personId) === true,
+            !member || tick.key === undefined || tick.team?.has(person.personId) === true
+              ? WORK_MOVED
+              : null,
           );
         }),
-        Stream.filter((moved) => moved),
-        Stream.map(() => -1),
+        Stream.filter((moved) => moved !== null),
       );
       const chats = yield* KinChatHub;
       const sql = yield* SqlClient.SqlClient;
       // Behind or failed, it builds once and listens again: the build reads what it missed.
       const waiting: Stream.Stream<number> = Stream.unwrap(chats.subscribeForViewer(person)).pipe(
         Stream.filter((event) => WAITING_EVENTS.has(event.type)),
-        Stream.map(() => -2),
-        Stream.catch(() => Stream.make(-2).pipe(Stream.concat(Stream.suspend(() => waiting)))),
+        Stream.map(() => WAITING_MOVED),
+        Stream.catch(() =>
+          Stream.make(WAITING_MOVED).pipe(Stream.concat(Stream.suspend(() => waiting))),
+        ),
       );
       // A teammate never hears of them, and the owner's arrive as the owner's own events above.
       const owners: Stream.Stream<number> = Stream.unwrap(chats.subscribeWaiting(input.orgId)).pipe(
@@ -159,8 +193,10 @@ export const subscribe = (people: ReadonlyArray<PersonIdentity>, input: KinOpenS
                 Effect.orElseSucceed(() => false),
               ),
         ),
-        Stream.map(() => -2),
-        Stream.catch(() => Stream.make(-2).pipe(Stream.concat(Stream.suspend(() => owners)))),
+        Stream.map(() => WAITING_MOVED),
+        Stream.catch(() =>
+          Stream.make(WAITING_MOVED).pipe(Stream.concat(Stream.suspend(() => owners))),
+        ),
       );
       const dayTurns = Stream.fromEffectRepeat(
         Effect.gen(function* () {
@@ -169,7 +205,7 @@ export const subscribe = (people: ReadonlyArray<PersonIdentity>, input: KinOpenS
             Effect.orElseSucceed(() => now + HOUR_MS),
           );
           yield* Effect.sleep(Duration.millis(Math.max(1, end - now)));
-          return -3;
+          return DAY_TURNED;
         }),
       );
       // Each build sets the next lapse; a newer one replaces the timer waiting before it.
@@ -182,7 +218,7 @@ export const subscribe = (people: ReadonlyArray<PersonIdentity>, input: KinOpenS
                 Effect.gen(function* () {
                   const now = yield* Clock.currentTimeMillis;
                   yield* Effect.sleep(Duration.millis(Math.max(0, at - now)));
-                  return -4;
+                  return LAPSED;
                 }),
               ),
         ),
@@ -194,32 +230,55 @@ export const subscribe = (people: ReadonlyArray<PersonIdentity>, input: KinOpenS
         diff: kinOpenDiff,
         apply: kinOpenApply,
       });
-      // Owner level, it shows what the last tick sensed if no older than what it shows; a Work
-      // change or a day's turn is sensed afresh, so it shows at once.
+      // Moved by the pulse alone, shows what the last tick sensed if no older than what it shows;
+      // Work changes share one org-wide sensed basis across every subscriber waking on that tick.
+      let started = false;
       let shownAt: number | undefined;
       return coalesced(
         Stream.mergeAll([pulse, work, waiting, owners, dayTurns, lapsed], { concurrency: 6 }),
         (asked) =>
           Effect.gen(function* () {
+            if (started) yield* yieldToLoop;
             const at = yield* Clock.currentTimeMillis;
             const tick = KinPulse.lastTick(input.orgId);
+            const personalWake =
+              asked.includes(WAITING_MOVED) || asked.includes(DAY_TURNED) || asked.includes(LAPSED);
             const reuse =
-              !member &&
-              !asked.includes(-1) &&
-              !asked.includes(-3) &&
+              !asked.includes(WORK_MOVED) &&
+              !asked.includes(PEOPLE_MOVED) &&
+              !personalWake &&
               shownAt !== undefined &&
               tick !== undefined &&
               tick.at >= shownAt;
-            shownAt = reuse ? tick.at : at;
-            const list = yield* read(people, readInput, reuse ? tick.facts : undefined);
+            const basis = personalWake
+              ? undefined
+              : yield* getSharedPulseBasis({
+                  orgId: input.orgId,
+                  key: basisKeyOf(workSeq, topics),
+                  at,
+                }).pipe(Effect.catch(unavailable));
+            const reusedTick = reuse ? tick : undefined;
+            const effectiveAt = reusedTick?.at ?? basis?.at ?? at;
+            const list = yield* read(
+              people,
+              readInput,
+              basis === undefined && reuse ? tick.facts : undefined,
+              undefined,
+              basis,
+              reusedTick,
+            );
+            started = true;
+            shownAt = effectiveAt;
             yield* Queue.offer(
               lapses,
-              yield* nextLapse(input.orgId, person.personId, at).pipe(
+              yield* nextLapse(input.orgId, person.personId, effectiveAt).pipe(
                 Effect.orElseSucceed(() => undefined),
               ),
             );
             return live.next(list);
           }),
+        (asked) =>
+          started && asked.every((one) => one === WORK_MOVED) ? KIN_FANOUT_BATCH_WINDOW : undefined,
       );
     }),
   );
