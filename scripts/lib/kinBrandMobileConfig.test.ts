@@ -1,7 +1,11 @@
 import * as NodeVM from "node:vm";
-import { expect, it } from "vite-plus/test";
+import { describe, expect, it } from "vite-plus/test";
 
-import { brandMobileConfig } from "./kinBrandMobileConfig.ts";
+import {
+  brandMobileConfig,
+  MOBILE_TELEMETRY_ENV,
+  NO_CRASH_REPORTS_ENDPOINT,
+} from "./kinBrandMobileConfig.ts";
 
 it.each([
   ["on", true],
@@ -15,7 +19,7 @@ const config = {
   ios: { appleTeamId: "UPSTREAM", associatedDomains: [] },
   variants: [{ relyingParty: "one" }, { relyingParty: "two" }, { relyingParty: "three" }],
   updates: { enabled: ${updatesEnabled}, url: "https://upstream.invalid/manifest" },
-  extra: { eas: { projectId: "upstream" } },
+  extra: { observability: { tracesToken: null }, eas: { projectId: "upstream", observe: {} } },
 };
 config
 `);
@@ -43,3 +47,86 @@ config
     });
   },
 );
+
+describe("the phone's crash reports and traces", () => {
+  const upstream = `
+const config = {
+  slug: "upstream", owner: "upstream",
+  ios: { appleTeamId: "UPSTREAM", associatedDomains: [] },
+  variants: [{ relyingParty: "one" }, { relyingParty: "two" }, { relyingParty: "three" }],
+  updates: { enabled: true, url: "https://upstream.invalid/manifest" },
+  extra: {
+    relay: { url: process.env.T3CODE_RELAY_URL ?? null },
+    observability: {
+      tracesUrl: process.env.EXPO_PUBLIC_OTLP_TRACES_URL ?? "https://traces.example.test/v1/traces",
+      tracesDataset: process.env.EXPO_PUBLIC_OTLP_TRACES_DATASET ?? null,
+      tracesToken: process.env.EXPO_PUBLIC_OTLP_TRACES_TOKEN ?? null,
+    },
+    eas: { projectId: "upstream", observe: { endpointUrl: "https://relay.example.test/v1/mobile/observe" } },
+  },
+};
+config
+`;
+  const { output, problems } = brandMobileConfig(upstream);
+  const read = (APP_VARIANT: string, env: Record<string, string> = {}) =>
+    NodeVM.runInNewContext(output, {
+      APP_VARIANT,
+      isIosPersonalTeamBuild: false,
+      HOSTED_APP_HOST: "app.example.test",
+      process: { env: { KIN_EAS_PROJECT_ID: "fixture-project", ...env } },
+    }).extra;
+  const relay = { T3CODE_RELAY_URL: "https://relay.example.test" };
+
+  it.each(MOBILE_TELEMETRY_ENV)("a production build refuses %s, naming it", (name) => {
+    expect(problems).toEqual([]);
+    expect(() => read("production", { [name]: "set" })).toThrow(
+      `unset ${name} for a production build`,
+    );
+    expect(read("production", { [name]: "  " }).observability).toEqual({
+      tracesUrl: null,
+      tracesDataset: null,
+      tracesToken: null,
+    });
+  });
+
+  it("names every trace setting that is set at once", () => {
+    expect(() =>
+      read("production", {
+        EXPO_PUBLIC_OTLP_TRACES_TOKEN: "t",
+        T3CODE_MOBILE_OTLP_TRACES_DATASET: "d",
+      }),
+    ).toThrow("unset T3CODE_MOBILE_OTLP_TRACES_DATASET, EXPO_PUBLIC_OTLP_TRACES_TOKEN for");
+  });
+
+  it("keeps the relay in production but sends crash reports nowhere", () => {
+    expect(read("production", relay)).toEqual({
+      relay: { url: "https://relay.example.test" },
+      observability: { tracesUrl: null, tracesDataset: null, tracesToken: null },
+      eas: { projectId: "fixture-project", observe: { endpointUrl: NO_CRASH_REPORTS_ENDPOINT } },
+    });
+    expect(new URL(NO_CRASH_REPORTS_ENDPOINT).hostname.endsWith(".invalid")).toBe(true);
+  });
+
+  it.each(["development", "preview"])(
+    "leaves a %s build's settings as upstream has them",
+    (variant) => {
+      const env = {
+        ...relay,
+        EXPO_PUBLIC_OTLP_TRACES_DATASET: "d",
+        EXPO_PUBLIC_OTLP_TRACES_TOKEN: "t",
+      };
+      expect(read(variant, env)).toEqual({
+        relay: { url: "https://relay.example.test" },
+        observability: {
+          tracesUrl: "https://traces.example.test/v1/traces",
+          tracesDataset: "d",
+          tracesToken: "t",
+        },
+        eas: {
+          projectId: "fixture-project",
+          observe: { endpointUrl: "https://relay.example.test/v1/mobile/observe" },
+        },
+      });
+    },
+  );
+});

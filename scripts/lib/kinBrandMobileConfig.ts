@@ -19,6 +19,26 @@ export const MOBILE_OPS_ENV = {
 
 const env = (name: keyof typeof MOBILE_OPS_ENV) => `process.env.${name}`;
 
+/**
+ * The settings that export the phone's connection traces (`extra.observability`), under both of
+ * their names. The privacy policy says the phone app sends no crash reports, so a production
+ * build refuses them; `T3CODE_RELAY_URL` stays, because it is also the T3 Connect relay.
+ */
+export const MOBILE_TELEMETRY_ENV = [
+  "EXPO_PUBLIC_OTLP_TRACES_URL",
+  "T3CODE_MOBILE_OTLP_TRACES_URL",
+  "EXPO_PUBLIC_OTLP_TRACES_DATASET",
+  "T3CODE_MOBILE_OTLP_TRACES_DATASET",
+  "EXPO_PUBLIC_OTLP_TRACES_TOKEN",
+  "T3CODE_MOBILE_OTLP_TRACES_TOKEN",
+] as const;
+/** Where crash reports go with the relay set: a name that never resolves (RFC 6761). */
+export const NO_CRASH_REPORTS_ENDPOINT = "https://observe.invalid";
+const refuseTelemetry =
+  `(() => { const set = ${JSON.stringify(MOBILE_TELEMETRY_ENV)}.filter((name) => process.env[name]?.trim()); ` +
+  `if (set.length > 0) throw new Error(\`Avalon Flow's phone app sends no crash reports or traces: unset \${set.join(", ")} for a production build.\`); ` +
+  `return { tracesUrl: null, tracesDataset: null, tracesToken: null }; })()`;
+
 const pairsNamed = (scope: SgNode, key: string) =>
   scope.findAll({
     rule: {
@@ -105,8 +125,22 @@ export function brandMobileConfig(source: string): {
       );
     });
   }
+  set(
+    root,
+    "observability",
+    1,
+    (current) => `APP_VARIANT === "production" ? ${refuseTelemetry} : ${current.text()}`,
+  );
   const eas = within(root, problems, "eas");
   if (eas) {
+    // expo-observe reads its endpoint from the manifest; with the relay set it would send there.
+    set(
+      eas,
+      "observe",
+      1,
+      (current) =>
+        `APP_VARIANT === "production" ? { endpointUrl: ${JSON.stringify(NO_CRASH_REPORTS_ENDPOINT)} } : ${current.text()}`,
+    );
     set(
       eas,
       "projectId",

@@ -359,7 +359,7 @@ describe("brandMobileConfig", () => {
     '  updates: { enabled: process.env.T3CODE_MOBILE_UPDATES_ENABLED !== "0", url: "https://u.expo.dev/d763fcb8" },',
     '  ios: { appleTeamId: "ARK85ZXQ4Z", associatedDomains: [`applinks:${HOSTED_APP_HOST}`] },',
     "  android: { intentFilters: [{ autoVerify: true }] },",
-    '  extra: { eas: { projectId: "d763fcb8", observe: {} } },',
+    '  extra: { observability: { tracesToken: null }, eas: { projectId: "d763fcb8", observe: {} } },',
     '  owner: "pingdotgg",',
     "};",
   ].join("\n");
