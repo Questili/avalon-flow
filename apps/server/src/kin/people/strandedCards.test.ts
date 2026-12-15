@@ -227,3 +227,107 @@ it.effect(
       });
     }).pipe(Effect.provide(layer)),
 );
+
+it.effect(
+  "taking a co-owner's level tells every other owner once, about the workflows it paused and they can see",
+  () =>
+    Effect.gen(function* () {
+      const service = yield* People.KinPeople;
+      const identity = yield* KinIdentity;
+      const sql = yield* SqlClient.SqlClient;
+      const repo = yield* Repository.KinChatRepository;
+      const chats = yield* Service.KinChatService;
+      const { owner } = identity;
+      const { orgId } = owner;
+      yield* pairSession(ownerSession.sessionId);
+      const join = Effect.fn("test.join")(function* (displayName: string) {
+        return (yield* service.accept({
+          secret: (yield* service.createInvite(ownerSession, { orgId, displayName })).secret,
+        })).person.personId;
+      });
+      // Dev is a co-owner before the Chief exists, so he has no chat with it yet.
+      const dev = yield* join("Dev");
+      yield* service.setAccess(ownerSession, { orgId, personId: dev, access: "co_owner" });
+      const chief = KinAgentId.make("chief");
+      const threadId = ThreadId.make("chief-thread");
+      yield* repo.insertAgent({
+        orgId,
+        agentId: chief,
+        ownerPersonId: owner.personId,
+        displayName: "Chief of staff",
+        role: "lead",
+        createdAt: at,
+      });
+      yield* identity.registerAgentThread({ orgId, agentId: chief, threadId });
+      const ownerChat = yield* chats.createDirect(owner, { orgId, agentId: chief });
+      yield* sql`INSERT INTO kin_leads (agent_id, org_id, name, level, level_since, thread_id, models_json, worker_projects_json, owner_chat_id, domain, charter)
+        VALUES (${chief}, ${orgId}, 'Chief of staff', 'L0', 0, ${threadId}, '{}', '[]', ${ownerChat.chatId}, 'chief-of-staff', 'Runs the day.')`;
+      const [meera, priya, zoya] = [
+        yield* join("Meera"),
+        yield* join("Priya"),
+        yield* join("Zoya"),
+      ];
+      for (const personId of [meera, priya])
+        yield* service.setAccess(ownerSession, { orgId, personId, access: "co_owner" });
+      const made = Effect.fn("test.made")(function* (
+        id: string,
+        personId: KinPersonId,
+        space = "tasks",
+        status = "active",
+      ) {
+        yield* sql`INSERT INTO kin_space_processes (org_id, process_id, space_id, person_id, agent_id,
+            rev, version, status, event, changed_at)
+          VALUES (${orgId}, ${id}, ${space}, ${personId}, ${chief}, 2, 1, ${status}, 'date', 0)`;
+        yield* sql`INSERT INTO kin_process_versions (org_id, process_id, version, body, created_at)
+          VALUES (${orgId}, ${id}, 1, ${JSON.stringify({ name: `Invented ${id}` })}, 0)`;
+      });
+      yield* made("renewals", meera);
+      yield* made("notes", meera, "mine-meeranotes01");
+      yield* made("old", meera, "tasks", "paused");
+      yield* made("rota", priya);
+      const names = new Map([
+        [owner.personId, "Owner"],
+        [dev, "Dev"],
+        [meera, "Meera"],
+        [priya, "Priya"],
+        [zoya, "Zoya"],
+      ]);
+      const told = sql<{
+        directKey: string;
+        body: string;
+      }>`SELECT c.direct_key AS "directKey", m.body
+        FROM kin_messages m JOIN kin_chats c ON c.org_id = m.org_id AND c.chat_id = m.chat_id
+        WHERE m.org_id = ${orgId} AND m.body LIKE '%is paused:%' ORDER BY m.seq`.pipe(
+        Effect.map((rows) =>
+          rows.map(
+            (row) => `${names.get(row.directKey.split(":")[0] as KinPersonId)}: ${row.body}`,
+          ),
+        ),
+      );
+      const line = (flow: string, who: string) =>
+        `“Invented ${flow}” is paused: ${who} is no longer an owner or co-owner, so it can’t run for them. You can remove it from its Space.`;
+
+      const devChat = sql`SELECT 1 FROM kin_chats WHERE org_id = ${orgId}
+        AND direct_key = ${`${dev}:${chief}`}`;
+      assert.lengthOf(yield* devChat, 0);
+      yield* service.setAccess(ownerSession, { orgId, personId: meera, access: "member" });
+      // Dev's chat is opened as the app opens it, so his line is not lost.
+      assert.lengthOf(yield* devChat, 1);
+      const meeraLines = ["Owner", "Dev", "Priya"].map(
+        (who) => `${who}: ${line("renewals", "Meera")}`,
+      );
+      assert.deepStrictEqual((yield* told).toSorted(), meeraLines.toSorted());
+      // Back and taken again: nothing of hers is on now, so nobody is told again.
+      yield* sql`UPDATE kin_space_processes SET rev = rev + 1 WHERE process_id IN ('old', 'renewals')`;
+      yield* service.setAccess(ownerSession, { orgId, personId: meera, access: "co_owner" });
+      yield* service.setAccess(ownerSession, { orgId, personId: meera, access: "member" });
+      assert.lengthOf(yield* told, 3);
+
+      yield* service.removeAccess(ownerSession, { orgId, personId: priya });
+      const priyaLines = (yield* told).slice(3).toSorted();
+      assert.deepStrictEqual(
+        priyaLines,
+        ["Dev", "Owner"].map((who) => `${who}: ${line("rota", "Priya")}`),
+      );
+    }).pipe(Effect.provide(layer)),
+);

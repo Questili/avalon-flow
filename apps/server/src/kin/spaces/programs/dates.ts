@@ -49,7 +49,7 @@ const collect = Effect.fn("SpaceProcesses.collectDates")(function* (
   const def = yield* decode(row.body);
   const { start, condition } = def;
   if (start.when !== "date") return;
-  yield* validateInputs(orgId, def);
+  const { owners } = yield* validateInputs(orgId, def);
   const id = row.process_id;
   const earliest = addDays(today, -3);
   const where = sql`org_id=${orgId} AND process_id=${id}`;
@@ -68,7 +68,8 @@ const collect = Effect.fn("SpaceProcesses.collectDates")(function* (
       WHERE org_id=${orgId} AND register_id=${start.list.replace(/^list:/, "")}
         AND ${column}>=${builtIn ? startOfDay(from, zone) : from}
         AND ${column}<${builtIn ? startOfDay(until, zone) : until}
-        AND confirmed=1 AND sensitive=0 ON CONFLICT DO NOTHING`;
+        AND confirmed=1 AND (sensitive=0 OR (${owners ? 1 : 0}=1 AND marked_by_person_id IS NULL))
+        ON CONFLICT DO NOTHING`;
     yield* sql`UPDATE kin_space_processes SET next_at=${startOfDay(addDays(today, 1), zone)} WHERE ${where}`;
   }
 
