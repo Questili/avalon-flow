@@ -1,17 +1,17 @@
 import { requireNativeView } from "expo";
 import { View, type NativeSyntheticEvent, type ViewProps } from "react-native";
-import Svg, { Defs, LinearGradient, Rect, Stop } from "react-native-svg";
-import { useSafeAreaInsets } from "react-native-safe-area-context";
 
-import { GlassSurface } from "../../../components/ui/GlassSurface";
 import { useControlTheme } from "../../../components/ui/useControlTheme";
-import { themeColorWithAlpha } from "../../../lib/mobileTheme";
 import { useFloatingWorkspaceTabs } from "../../layout/workspace/useSystemWorkspaceTabBar";
 import { workspaceDockBottomClearance } from "../../layout/workspace/workspace-tabs-state";
-import { kinDockNativeDraws, kinDockShownBadges } from "../kinBar";
+import { kinDockShownBadges } from "../kinBar";
 import type { KinDockProps } from "./KinDock";
-import { KinDockBar } from "./KinDockBar";
-import { kinDockNativeTab, kinDockNativeTitles, kinDockTabFromNative } from "./kinDockTitles";
+import {
+  kinDockNativeSymbols,
+  kinDockNativeTab,
+  kinDockNativeTitles,
+  kinDockTabFromNative,
+} from "./kinDockTitles";
 import { useMessages } from "gt-react-native";
 
 const NativeSidebarTabBar = requireNativeView<
@@ -25,13 +25,14 @@ const NativeSidebarTabBar = requireNativeView<
     showsLabels?: boolean;
     badges?: Readonly<Record<string, string>>;
     titles?: Readonly<Record<string, string>>;
+    symbols?: Readonly<Record<string, string>>;
     onSelectionChange: (event: NativeSyntheticEvent<{ tab: string }>) => void;
   }
 >("T3NativeControls", "SidebarTabBar");
 
 /**
- * The workspace's floating dock, over the foot of the tab. T3's native bar draws any place it
- * doesn't know with a list icon, so a dock holding a Space or Deals is drawn by Kin instead.
+ * The workspace's floating dock, over the foot of the tab: always T3's native bar, so its glass
+ * stays whatever a person pins. Kin names the symbol of each place the bar has no icon for.
  */
 export function KinDock(props: KinDockProps) {
   const m = useMessages();
@@ -42,85 +43,16 @@ export function KinDock(props: KinDockProps) {
       pointerEvents="box-none"
       style={{ position: "absolute", left: 0, right: 0, bottom: 0, height: 128 }}
     >
-      {kinDockNativeDraws(props.tabs) ? (
-        <SidebarTabBar
-          compact={compact}
-          {...(props.badges === undefined ? {} : { badges: props.badges })}
-          titles={titles}
-          tabs={props.tabs}
-          selectedTab={props.selectedTab}
-          onSelect={props.onSelect}
-        />
-      ) : (
-        <KinGlassDock {...props} titles={titles} compact={compact} />
-      )}
+      <SidebarTabBar
+        compact={compact}
+        {...(props.badges === undefined ? {} : { badges: props.badges })}
+        titles={titles}
+        symbols={kinDockNativeSymbols(props.tabs, props.icons)}
+        tabs={props.tabs}
+        selectedTab={props.selectedTab}
+        onSelect={props.onSelect}
+      />
     </View>
-  );
-}
-
-/** A floating glass capsule in the native bar's place, with each Space's own icon. */
-function KinGlassDock(
-  props: KinDockProps & {
-    readonly compact: boolean;
-    readonly titles: Readonly<Record<string, string>>;
-  },
-) {
-  const insets = useSafeAreaInsets();
-  const { colors } = useControlTheme();
-  const edge = props.compact ? 16 : 24;
-  const bottom = Math.max(insets.bottom - 12, 12);
-  const surface = colors["--color-screen"];
-  return (
-    <>
-      <View
-        pointerEvents="none"
-        className="absolute inset-x-0 bottom-0"
-        style={{ height: bottom + 92 }}
-      >
-        <Svg width="100%" height="100%">
-          <Defs>
-            <LinearGradient id="dockFade" x1="0%" x2="0%" y1="0%" y2="100%">
-              <Stop offset="0%" stopColor={surface} stopOpacity={0} />
-              <Stop offset="55%" stopColor={surface} />
-            </LinearGradient>
-          </Defs>
-          <Rect width="100%" height="100%" fill="url(#dockFade)" />
-        </Svg>
-      </View>
-      <View
-        pointerEvents="box-none"
-        style={{
-          position: "absolute",
-          left: edge,
-          right: edge,
-          // Stays inside kinDockClearance, so a tab's last row still clears it.
-          bottom,
-          alignItems: "center",
-        }}
-      >
-        <GlassSurface style={{ width: "100%", maxWidth: props.tabs.length * 96, borderRadius: 31 }}>
-          <KinDockBar
-            tabs={props.tabs}
-            selectedTab={props.selectedTab}
-            onSelect={props.onSelect}
-            titles={props.titles}
-            badges={props.badges}
-            icons={props.icons}
-            indicator="item"
-            height={62}
-            labelSize={10}
-            colors={{
-              selected: colors["--color-primary"],
-              unselected: colors["--color-foreground"],
-              indicator: themeColorWithAlpha(colors["--color-foreground"], 0.08),
-              badge: colors["--color-danger"],
-              badgeText: colors["--color-danger-foreground"],
-            }}
-            style={{ paddingHorizontal: 4 }}
-          />
-        </GlassSurface>
-      </View>
-    </>
   );
 }
 
@@ -136,6 +68,7 @@ function SidebarTabBar<Tab extends string>(props: {
   readonly compact: boolean;
   readonly badges?: Partial<Readonly<Record<Tab, string>>>;
   readonly titles: Readonly<Record<string, string>>;
+  readonly symbols: Readonly<Record<string, string>>;
 }) {
   const tabs = props.tabs.map(kinDockNativeTab);
   const { colors, colorScheme } = useControlTheme();
@@ -152,6 +85,7 @@ function SidebarTabBar<Tab extends string>(props: {
       compact={props.compact}
       showsLabels
       titles={props.titles}
+      symbols={props.symbols}
       badges={Object.fromEntries(
         [...kinDockShownBadges(props.tabs, props.badges)].map(([tab, badge]) => [
           kinDockNativeTab(tab),

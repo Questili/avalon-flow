@@ -91,13 +91,6 @@ export function kinDockIcons(
   return icons;
 }
 
-/**
- * iOS's native bar draws Chats, Files, lists and the primary places with their own symbols, and
- * any other place with a list icon. Only a dock of those keeps the native bar.
- */
-export const kinDockNativeDraws = (tabs: readonly string[]) =>
-  tabs.every((tab) => tab !== "deals" && !tab.startsWith("space:"));
-
 /** Only shown tabs carry a badge, so a count never reaches a place this dock doesn't hold. */
 export function kinDockShownBadges<Tab extends string>(
   tabs: readonly Tab[],
