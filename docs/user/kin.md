@@ -318,7 +318,9 @@ clip, and passes it on.
 When an agent writes an outside address after reading something from outside, or when Avalon Flow
 can't tell whose words it came from, nothing is fetched on its own. You see **Load picture**,
 **Load video** or **Load audio** instead, and the server fetches it only when you tap. Your tap
-loads it for you alone, not for anyone else in the chat.
+loads it for you alone, not for anyone else in the chat. This holds for an address copied from
+the mail or page it read too; only one you or a teammate typed loads by itself. A link in such a
+message shows the website it really goes to next to its words.
 
 Everywhere else, such as Files and coding threads, outside pictures, video and audio show as plain
 links and never load in place.
@@ -888,9 +890,10 @@ For each tool on a company connection, owners set **When asked**:
 
 While teammates can use the connection, each tool also has **Who can use it**: **Teammates can use
 this** or **Owner level only**. Tools that change who has access or delete something for good start
-as **Owner level only**. A tool that sends money or mail, or whose risk Avalon Flow couldn't tell,
-still waits for an owner to **Confirm** when a teammate asks, and when anyone asks in a
-chat teammates can read.
+as **Owner level only**, and when an owner asks for one, it waits for their tap, even when set to
+**Allowed**. A tool that sends money or mail, or whose risk Avalon Flow couldn't tell, still waits
+for an owner to **Confirm** when a teammate asks, and when anyone asks in a chat teammates can read.
+Reading a mail, a web page or a service's answer first changes none of this.
 
 ### Charts
 
