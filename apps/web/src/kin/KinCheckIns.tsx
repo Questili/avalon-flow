@@ -8,6 +8,7 @@ import {
   kinCheckInDraft,
   kinCheckInPipeline,
   kinCheckInLine,
+  kinCheckInName,
   kinCheckInsNameAgents,
   kinCoveredLine,
   kinCheckInTime,
@@ -144,7 +145,7 @@ export function KinCheckInsPage(props: KinWorkTarget) {
           value.checkIns.map((checkIn) => (
             <KinSettingsRow
               key={checkIn.scheduleId}
-              title={checkIn.title}
+              title={kinCheckInName(checkIn)}
               detail={
                 refused?.scheduleId === checkIn.scheduleId ? (
                   <span role="alert" className="text-destructive-foreground">
@@ -154,7 +155,7 @@ export function KinCheckInsPage(props: KinWorkTarget) {
                   kinCheckInLine(checkIn, kinCheckInsNameAgents(value.checkIns), undefined, m)
                 )
               }
-              openLabel={`${KIN_CHECK_INS.edit}: ${checkIn.title}`}
+              openLabel={`${KIN_CHECK_INS.edit}: ${kinCheckInName(checkIn)}`}
               onOpen={() => setEditing(checkIn)}
               status={
                 checkIn.runNowPending || starting === checkIn.scheduleId ? (
@@ -178,7 +179,7 @@ export function KinCheckInsPage(props: KinWorkTarget) {
                         <Button
                           size="icon-sm"
                           variant="ghost"
-                          aria-label={KIN_CHECK_INS.menu(checkIn.title)}
+                          aria-label={KIN_CHECK_INS.menu(kinCheckInName(checkIn))}
                         />
                       }
                     >
@@ -208,7 +209,7 @@ export function KinCheckInsPage(props: KinWorkTarget) {
                     </MenuPopup>
                   </Menu>
                   <Switch
-                    aria-label={`${checkIn.on ? KIN_CHECK_INS.turnOff : KIN_CHECK_INS.turnOn}: ${checkIn.title}`}
+                    aria-label={`${checkIn.on ? KIN_CHECK_INS.turnOff : KIN_CHECK_INS.turnOn}: ${kinCheckInName(checkIn)}`}
                     checked={checkIn.on}
                     disabled={saving.busy !== null}
                     onCheckedChange={(on) =>
@@ -252,7 +253,7 @@ export function KinCheckInsPage(props: KinWorkTarget) {
           removing === null
             ? null
             : {
-                title: KIN_CHECK_INS.removeTitle(removing.title),
+                title: KIN_CHECK_INS.removeTitle(kinCheckInName(removing)),
                 detail: KIN_CHECK_INS.removeDetail,
                 action: KIN_CHECK_INS.remove,
                 destructive: true,
@@ -441,7 +442,7 @@ export function CheckInDialog(props: {
         ask={
           confirmRemove && checkIn !== null
             ? {
-                title: KIN_CHECK_INS.removeTitle(checkIn.title),
+                title: KIN_CHECK_INS.removeTitle(kinCheckInName(checkIn)),
                 detail: KIN_CHECK_INS.removeDetail,
                 action: KIN_CHECK_INS.remove,
                 destructive: true,

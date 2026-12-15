@@ -21,6 +21,7 @@ import {
   kinSpaceOutline,
   NonNegativeInt,
   OrchestratorMcpFailure,
+  TrimmedNonEmptyString,
   type KinSpaceView,
 } from "@t3tools/contracts";
 import { McpSchema, Tool } from "effect/ai";
@@ -45,6 +46,7 @@ import { outsideStamp } from "../lead/OutsideContent.ts";
 import { shellFor } from "../shell/listSections.ts";
 import { sectionOn } from "../shell/KinShell.ts";
 import { SPACE_ASKER_REFUSAL } from "../lead/SharedTools.ts";
+import { chooseWork } from "../lead/workControl.ts";
 import { KinRecords } from "../work/KinRecords.ts";
 import { admitted, type Lead, leadTool, viewOf } from "../work/leadWork.ts";
 import { sensitiveShown } from "../work/sensitiveReads.ts";
@@ -97,11 +99,13 @@ export const SpaceCatalogueInput = Schema.Struct({
     description: "Only this space in spaces; the rest of the catalogue is the same for each.",
   }),
 });
-const team = Schema.optional(Schema.Literal(true));
+const team = Schema.optional(Schema.Literal(true)).annotate({
+  description: "Only when asked to change for everyone; else leave out (theirs alone).",
+});
 export const SpaceReadInput = Schema.Struct({
-  workflow: Schema.optional(KinSpaceId),
+  workflow: Schema.optional(TrimmedNonEmptyString),
   team,
-  space: KinSpaceId,
+  space: Schema.optional(KinSpaceId),
   behind: Schema.optional(Schema.String).annotate({
     description: "Part id: show the records behind this list, figure or chart.",
   }),
@@ -111,7 +115,7 @@ export const SpaceReadInput = Schema.Struct({
 });
 /** Hidden home parts are a person's own taps, so a model neither reads nor sends them. */
 const ModelBody = KinSpaceBody.mapFields(Struct.omit(["hiddenParts"]));
-export const SpaceReadResult = Schema.Struct({
+const SpaceReadOne = Schema.Struct({
   workflows: Schema.optional(Schema.Unknown),
   removedWorkflows: Schema.optional(Schema.Unknown),
   workflow: Schema.optional(Schema.Unknown),
@@ -137,6 +141,10 @@ export const SpaceReadResult = Schema.Struct({
     ),
   ),
 });
+const SpaceReadList = Schema.Struct({
+  spaces: Schema.Array(Schema.Struct({ id: Schema.String, name: Schema.String })),
+});
+export const SpaceReadResult = Schema.Union([SpaceReadOne, SpaceReadList]);
 
 export const SpaceShapeInput = Schema.Struct({
   bar: Schema.optional(Schema.Literals(["pin", "unpin", "first", "second", "third"])).annotate({
@@ -243,8 +251,8 @@ const runCatalogue = Effect.fnUntraced(function* (
       ? {
           ...available,
           workflows:
-            "Use space_shape with space and workflow only. {preview:details,example?:sampleFields} tests without saving. {draft:details} saves for the owner to review and turn on in the Space. Use {action:pause|resume|runNow,target:name or id} for one workflow. Ask which if several match. For changes pause first, then {id,rev,draft:details} or {id,rev,restore:version}. {id,rev,discard:true} deletes a draft that was never turned on. Use space_read with workflow:id for details and recent runs. recordButton accepts work, projects and shared custom lists, not yet clients, deals or invoices. Only the workflow maker sees its name as a button on that list’s record pages, never on sensitive records. createTask also takes assignee: one teammate’s name from people_read, with plain-text title and notes and no saveAs; at most 20 a day go to teammates, the rest to the maker. Without it, the task goes to the maker. " +
-            '\nDate start {when:"date", list, field, days}: due on shared tasks (work) or projects; due or a shared date field on team lists (list:<id>). Not Clients, Deals or Invoices. Whole days -365 to 365 (- before, 0 on, + after). No before.*. Records last edited by a coding agent are skipped. Include the date in an example to see runDay.\n' +
+            "Use space_shape with space and workflow only. {preview:details,example?:sampleFields} tests without saving. {draft:details} saves a draft for the person who asked to review and turn on in the Space's Workflows (only they can turn it on). Use {action:pause|resume|runNow,target:name or id} for one workflow. Ask which if several match. For changes pause first, then {id,rev,draft:details} or {id,rev,restore:version}. {id,rev,discard:true} deletes a draft that was never turned on. Use space_read with workflow:name or id for details and recent runs. recordButton accepts work, projects and shared custom lists, not yet clients, deals or invoices. Only the workflow maker sees its name as a button on that list’s record pages, never on sensitive records. createTask also takes assignee: one teammate’s name from people_read, with plain-text title and notes and no saveAs; at most 20 a day go to teammates, the rest to the maker. Without it, the task goes to the maker. " +
+            '\nDate start {when:"date", list, field, days}: due on shared tasks (work) or projects; due or a shared date field on team lists (list:<id>), or on a private list only owners and co-owners see, whose workflow only makes tasks (marked Only me; a named teammate sees just their plain title and notes), asks for review or messages the maker. Not Clients, Deals or Invoices. Whole days -365 to 365 (- before, 0 on, + after). No before.*. Records last edited by a coding agent are skipped. Include the date in an example to see runDay.\n' +
             (yield* workflowGuide(
               orgId,
               available.sources.map(({ list }) => list),
@@ -267,11 +275,22 @@ const runRead = Effect.fnUntraced(function* (lead: Lead, input: typeof SpaceRead
   const { orgId, people, personId } = yield* personOf(lead);
   const chief = yield* chiefRequest(lead, personId);
   if ((input.team || input.workflow) && !chief) return yield* chiefOnly;
+  if (input.space === undefined) {
+    if (
+      input.workflow !== undefined ||
+      input.behind !== undefined ||
+      input.historyBefore !== undefined
+    )
+      return yield* invalid("Pass a Space id (or omit all arguments to list Spaces you can open).");
+    const viewer = yield* readViewerOf(lead, people);
+    return { spaces: yield* KinSpaces.openSpacesFor(people, orgId, viewer) };
+  }
+  const spaceId = input.space;
   if (input.team && input.behind) return yield* invalid("Read records from your personal view.");
   const viewer = yield* readViewerOf(lead, people);
   const { view, hasSensitive } = yield* KinSpaces.viewWithMeta(
     people,
-    { orgId, space: input.space },
+    { orgId, space: spaceId },
     viewer,
     true,
     chief
@@ -286,18 +305,14 @@ const runRead = Effect.fnUntraced(function* (lead: Lead, input: typeof SpaceRead
   const behindPart =
     input.behind === undefined
       ? undefined
-      : yield* KinSpaces.partRows(
-          people,
-          { orgId, space: input.space, part: input.behind },
-          viewer,
-        );
+      : yield* KinSpaces.partRows(people, { orgId, space: spaceId, part: input.behind }, viewer);
   if (input.behind !== undefined && behindPart === null) return yield* notData(input.behind);
   const history =
     chief || input.historyBefore === undefined
       ? { notes: view.history, next: view.historyBefore }
       : yield* KinSpaces.history(people, {
           orgId,
-          space: input.space,
+          space: spaceId,
           before: input.historyBefore,
         });
   const removed =
@@ -306,8 +321,15 @@ const runRead = Effect.fnUntraced(function* (lead: Lead, input: typeof SpaceRead
     !viewer.keyed &&
     !view.team?.archived &&
     !view.privateArchived
-      ? yield* removedProcesses({ orgId, personId, space: input.space })
+      ? yield* removedProcesses({ orgId, personId, space: spaceId })
       : [];
+  const chosenWorkflow =
+    input.workflow === undefined
+      ? undefined
+      : yield* chooseWork(
+          input.workflow,
+          (view.processes ?? []).map(({ id, name }) => ({ id, name, by: undefined })),
+        );
   const part = behindPart?.block;
   const summed =
     part !== undefined && "agg" in part && part.agg.op === "sum"
@@ -333,11 +355,11 @@ const runRead = Effect.fnUntraced(function* (lead: Lead, input: typeof SpaceRead
           })),
         }
       : {}),
-    ...(input.workflow && view.processes?.some((p) => p.id === input.workflow)
+    ...(chosenWorkflow !== undefined
       ? {
           workflow: yield* details(
-            { orgId, personId, agentId: lead.agentId, space: input.space },
-            input.workflow,
+            { orgId, personId, agentId: lead.agentId, space: spaceId },
+            chosenWorkflow.id,
           ),
         }
       : {}),
@@ -635,22 +657,46 @@ const runShape = Effect.fnUntraced(function* (lead: Lead, input: typeof SpaceSha
     chief ? { team: input.team === true } : undefined,
   );
   yield* marked(lead, hasSensitive);
-  const whose =
+  const receipt =
     input.create !== undefined ||
     space.startsWith("mine-") ||
     result.receipt.startsWith("No change")
-      ? ""
-      : `${/[.!?]$/.test(result.receipt) ? "" : "."} Changed ${input.team ? "everyone's view." : "your view only, not everyone's."}`;
+      ? result.receipt
+      : input.team
+        ? `Changed everyone's view${input.field ? "" : " (to make this personal instead: undo with team:true, then apply without team)"}. ${result.receipt}${/[.!?]$/.test(result.receipt) ? "" : "."}`
+        : `${result.receipt}${/[.!?]$/.test(result.receipt) ? "" : "."} Changed your view only, not everyone's.`;
   return {
     ...result,
-    receipt: result.receipt + whose,
+    receipt,
     space,
     ...outlineOf(view, yield* Clock.currentTimeMillis, input.team),
   };
 });
 
 export const catalogue = leadTool("KinSpaceTools.catalogue", runCatalogue);
-export const read = leadTool("KinSpaceTools.read", runRead);
+const readImpl = leadTool("KinSpaceTools.read", runRead);
+export const read: {
+  (
+    context: Parameters<typeof readImpl>[0],
+    input: typeof SpaceReadInput.Type & { readonly space: KinSpaceId },
+  ): Effect.Effect<
+    typeof SpaceReadOne.Type,
+    Effect.Error<ReturnType<typeof readImpl>>,
+    Effect.Services<ReturnType<typeof readImpl>>
+  >;
+  (
+    context: Parameters<typeof readImpl>[0],
+    input: Omit<typeof SpaceReadInput.Type, "space"> & { readonly space?: undefined },
+  ): Effect.Effect<
+    typeof SpaceReadList.Type,
+    Effect.Error<ReturnType<typeof readImpl>>,
+    Effect.Services<ReturnType<typeof readImpl>>
+  >;
+  (
+    context: Parameters<typeof readImpl>[0],
+    input: typeof SpaceReadInput.Type,
+  ): ReturnType<typeof readImpl>;
+} = readImpl as never;
 export const shape = leadTool("KinSpaceTools.shape", runShape);
 
 // tools/list runs this before handler services are provided; the Kin MCP endpoint provides `KinIdentity`.
@@ -690,14 +736,14 @@ export const spaceCatalogueTool = Tool.make("space_catalogue", {
 export const spaceReadTool = Tool.make("space_read", {
   ...shared,
   description:
-    "Read a Space layout (prospects, pipeline) and rev. Pass the exact id, never its displayed name. For a named Space first look up its id via space_catalogue with no arguments. The pipeline lives in prospects. Personal unless team:true. Returns the definition, page outline, counts, sample titles, warnings and history. behind: part id for records behind a number. Read-only.",
+    "Read a Space layout (prospects, pipeline) and rev. Omit space to list Spaces you can open (id and name). Pass the exact id, never its displayed name. The pipeline lives in prospects. Personal unless asked for team (team:true). Returns the definition, page outline, counts, sample titles, warnings and history. behind: part id for records behind a number. workflow: name or id for details and runs. Read-only.",
   parameters: SpaceReadInput,
   success: SpaceReadResult,
 }).annotate(McpSchema.EnabledWhen, enabled);
 
 export const spaceShapeTool = Tool.make("space_shape", {
   ...shared,
-  description: `Edit built-in/team columns, sort, board, fields; a list's columns and sort live on a Space part, not List settings. Pin, unpin or reorder your own bottom bar. Create, hide parts or undo in a Chief DM only. Remove a Space: archive with space only, never strip parts. Use space_read's id and rev, never a name. Personal unless asked for team (team:true on both; owners create, editors edit). Example ops: [{"op":"move","part":"prospects","into":"home","after":"start"},{"op":"set","part":"pipeline","props":{"layout":"rows","groupBy":null}}]. Set hidden:true to hide, null to show. undo:true or restore:N. On ok:false nothing changed; apply its fix. Create: space:"new", create:"Name", optional icon, e.g. ops:[{"op":"add","into":"home","part":{"type":"slot","id":"add-task","slot":"newTask"}}]. Part ids lowercase. blank:true rebuild only on request (icon optional). Work/figures first; one main add, ≤3 related actions. Give readable titles. controlsOnly:true only for button-only requests. space_catalogue has fields, slots and workflow guide (draft; owner activates). Reuse lists and Spaces. New tracker: list_define, await approval; it shows in Lists. Never edits records or grants access (Settings → Team). Tell where a new Space is in All spaces.`,
+  description: `Edit built-in/team columns, sort, board, fields; a list's columns and sort live on a Space part, not List settings. Pin, unpin or reorder your own bottom bar. Create, hide parts or undo in a Chief DM only. Remove a Space: archive with space only, never strip parts. Use space_read's id and rev, never a name. Personal unless asked for team (team:true on both; owners create, editors edit). Example ops: [{"op":"move","part":"prospects","into":"home","after":"start"},{"op":"set","part":"pipeline","props":{"layout":"rows","groupBy":null}}]. Set hidden:true to hide, null to show. undo:true or restore:N. On ok:false nothing changed; apply its fix. Create: space:"new", create:"Name", optional icon, e.g. ops:[{"op":"add","into":"home","part":{"type":"slot","id":"add-task","slot":"newTask"}}]. Part ids lowercase. blank:true rebuild only on request (icon optional). Work/figures first; one main add, ≤3 related actions. Give readable titles. controlsOnly:true only for button-only requests. space_catalogue has fields, slots and workflow guide (draft; the person who asked turns it on in the Space's Workflows). Reuse lists and Spaces. New tracker: list_define, await approval; it shows in Lists. Never edits records or grants access (Settings → Team). Tell where a new Space is in All spaces.`,
   parameters: SpaceShapeInput,
   success: SpaceShapeResult,
 }).annotate(McpSchema.EnabledWhen, enabled);

@@ -7,11 +7,17 @@ describe("shouldHandleAppLink", () => {
 
     "t3code://kin/join?link=https%3A%2F%2Fteam.example%2Fkin%2Finvite%23s1",
     "t3code-dev://kin/join?link=http%3A%2F%2Flocalhost%3A3773%2Fkin%2Finvite%23s1",
+    // The invite page's "Open in the app", by the address only Avalon Flow's app can claim.
+    "https://app.avalonflow.app/kin/join#link=https%3A%2F%2Fteam.example%2Fkin%2Finvite%23s1",
   ])("handles path-bearing URL %s", (url) => {
     expect(shouldHandleAppLink(url, true)).toBe(true);
   });
 
-  it.each(["t3code-dev://kin-oauth?code=c&state=d.s"])("ignores lifecycle URL %s", (url) => {
+  it.each([
+    "t3code-dev://kin-oauth?code=c&state=d.s",
+    "https://app.avalonflow.app/kin-oauth?code=c&state=a.s",
+    "https://app.avalonflow.app/kin-oauth/?code=c&state=a.s",
+  ])("ignores lifecycle URL %s", (url) => {
     expect(shouldHandleAppLink(url, true)).toBe(false);
   });
 
@@ -20,6 +26,8 @@ describe("shouldHandleAppLink", () => {
     "t3code://kin/join?link=https%3A%2F%2Fteam.example%2Fkin%2Finvite%23s1&link=x",
     "https://app.t3.codes/kin/join?link=https%3A%2F%2Fteam.example%2Fkin%2Finvite%23s1",
     "t3code:///kin/join?link=https%3A%2F%2Fteam.example%2Fkin%2Finvite%23s1",
+    "https://app.avalonflow.app/kin/join?link=https%3A%2F%2Fteam.example%2Fkin%2Finvite%23s1",
+    "https://team.example/kin/join#link=https%3A%2F%2Fteam.example%2Fkin%2Finvite%23s1",
   ])("does not hand an unexpected join wrapper to navigation: %s", (url) => {
     const onJoinRefused = vi.fn();
     expect(shouldHandleAppLink(url, true, onJoinRefused)).toBe(false);

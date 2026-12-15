@@ -53,6 +53,7 @@ import {
 } from "./features/settings/appearance/AppearancePreferencesProvider";
 import { RootStack, rootPathnameFromState, workspaceLocationFromState } from "./Stack";
 import { kinOnlyActionFromState, kinOnlyStateFromPath } from "./lib/kinOnlyStackNavigator";
+import { kinJoinFragmentAsQuery } from "@t3tools/shared/kinJoinLink";
 import { I18nProvider } from "./i18n/I18nProvider";
 import { DEFAULT_LOCALE } from "./i18n/locales";
 import { appAtomRegistry } from "./state/atom-registry";
@@ -136,7 +137,7 @@ function getAppStateFromPath(path: string, options: Parameters<typeof getStateFr
   const variantState = kinOnlyStateFromPath(path, options);
   if (variantState) return variantState;
   return pipe(
-    getStateFromPath(path, options),
+    getStateFromPath(kinJoinFragmentAsQuery(path), options),
     (state) => restoreDraftLinkState(state, path),
     (state) => restoreSettingsLinkState(state, settingsLinkPage()),
     takeThreadPromptLink,

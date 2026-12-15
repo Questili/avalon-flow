@@ -309,7 +309,8 @@ export const propose = Effect.fn("SpaceProcesses.propose")(function* (
   }
   yield* sql`INSERT INTO kin_process_versions(org_id,process_id,version,body,created_at) VALUES(${orgId},${id},${version},${yield* encode(def)},${now})`;
   yield* notify(actor);
-  const receipt = "Draft saved. Review and turn it on in the Space.";
+  const receipt =
+    "Draft saved. Only the person who asked can review and turn it on, in the Space's Workflows.";
   const deps = dependencies(def);
   return dropped === undefined
     ? { rev, receipt, workflow: { id, version, summary, dependencies: deps } }

@@ -207,6 +207,13 @@ describe("the invite page", () => {
     host.app.resolve(Response.json({ appScheme: "kin", companyName: "North Mill" }));
     await expect.element(screen.getByText("Join your team")).toBeVisible();
     await expect.element(screen.getByText("North Mill")).toBeVisible();
+    // Before anyone signs in: Avalon Flow's own privacy policy and terms, never T3 Code's.
+    await expect
+      .element(screen.getByRole("link", { name: "Privacy policy" }))
+      .toHaveAttribute("href", "https://app.avalonflow.app/privacy-policy");
+    await expect
+      .element(screen.getByRole("link", { name: "Terms" }))
+      .toHaveAttribute("href", "https://app.avalonflow.app/terms-of-service");
     expect(host.requests.mock.calls.map(([url]) => url)).not.toContain(
       KIN_INVITE_BROWSER_ACCEPT_ROUTE,
     );

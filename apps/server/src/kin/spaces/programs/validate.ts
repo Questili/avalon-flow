@@ -938,7 +938,7 @@ const stepGuide = [
   '- {remember:"name", value} | {if, then:[...], otherwise?:[...]} | {forEach:[...], as:"name", steps:[...]}',
   '- {follow:"routineName"} | {waitMinutes} | {waitUntil, timeoutMinutes} (up to 30 days for a delay or 7 days for a condition) | {stop:true}',
   "",
-  "Private and sensitive records are excluded. Workflow writes don’t trigger other workflows. Permissions and notifications stay fixed.",
+  "Private records and sensitive fields stay out, except a private list’s own entries (date start). Writes start no workflow; access is fixed.",
   "",
 ].join("\n");
 

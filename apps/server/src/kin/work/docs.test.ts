@@ -1030,6 +1030,233 @@ it.effect(
     }).pipe(Effect.provide(layer)),
 );
 
+it.effect(
+  "after a sensitive read, doc_create, doc_edit and doc_rewrite say who can read a non-owner-only doc and how to keep it to owners",
+  () =>
+    Effect.gen(function* () {
+      yield* seed;
+      yield* turn();
+      const sql = yield* SqlClient.SqlClient;
+      const records = yield* KinRecords.KinRecords;
+      const files = yield* KinFiles.KinFiles;
+
+      const client = yield* records.create(orgId, agentWriter(lead), {
+        list: "clients",
+        title: "Invented Harbor Co",
+        owner: { _tag: "agent", agentId: lead },
+        originKey: "test:harbor-client",
+      });
+      const projectlessClient = yield* records.create(orgId, agentWriter(lead), {
+        list: "clients",
+        title: "Invented Solo Co",
+        owner: { _tag: "agent", agentId: lead },
+        originKey: "test:solo-client",
+      });
+      const project = yield* records.create(orgId, agentWriter(lead), {
+        list: "projects",
+        title: "Invented Harbor Rollout",
+        partyId: client.row.recordId,
+        owner: { _tag: "agent", agentId: lead },
+        originKey: "test:harbor-project",
+      });
+      const privateProject = yield* records.create(orgId, agentWriter(lead), {
+        list: "projects",
+        title: "Invented Stealth Rollout",
+        sensitive: true,
+        owner: { _tag: "agent", agentId: lead },
+        originKey: "test:stealth-project",
+      });
+      const ownersFolderProject = yield* records.create(orgId, agentWriter(lead), {
+        list: "projects",
+        title: "Invented Board Project",
+        owner: { _tag: "agent", agentId: lead },
+        originKey: "test:board-project",
+      });
+      yield* scopesNamed(orgId);
+      const ownersFolder = yield* files.folderFor(
+        orgId,
+        `project:${ownersFolderProject.row.recordId}`,
+      );
+      yield* sql`UPDATE kin_files SET audience = 'owners' WHERE org_id = ${orgId} AND file_id = ${ownersFolder}`;
+
+      // 1. Clean turn: no sensitive-read warning on project or company docs.
+      const cleanProject = yield* LeadDocs.create(scopeOf(lead), {
+        sourceEventId: "ask-event",
+        title: "Invented clean project note",
+        project: project.row.key,
+        body: plan,
+      });
+      assert.isUndefined(cleanProject.note);
+      const cleanEdit = yield* LeadDocs.edit(scopeOf(lead), {
+        key: cleanProject.key,
+        sourceEventId: "ask-event",
+        summary: "Updated launch date",
+        operations: [{ op: "replace_phrase", find: "the 10th", replace: "the 11th" }],
+      });
+      assert.isUndefined(cleanEdit.note);
+      const cleanRewrite = yield* LeadDocs.rewrite(scopeOf(lead), {
+        key: cleanProject.key,
+        sourceEventId: "ask-event",
+        baseVersion: 2,
+        body: "# Clean plan\n\n## Summary\n\nFresh clean summary.\n\n## Dates\n\nLaunch on the 14th.",
+        summary: "Rewrote clean note",
+      });
+      assert.isUndefined(cleanRewrite.note);
+      const cleanCompany = yield* LeadDocs.create(scopeOf(lead), {
+        sourceEventId: "ask-event",
+        title: "Invented clean handbook",
+        company: true,
+        body: plan,
+      });
+      assert.isUndefined(cleanCompany.note);
+
+      // 2. Mark the turn sensitive (as reading a hidden amount or private record does).
+      yield* sql`INSERT INTO kin_wakeup_sensitive_reads (org_id, wakeup_id, read_at)
+        VALUES (${orgId}, 'wake', 1)`;
+
+      const firstLine = (note: string | undefined) => note?.split("\n")[0] ?? "";
+
+      // Project doc: create, edit, rewrite all warn on line 1 naming "this project's people" and "sensitive: true".
+      const projDoc = yield* LeadDocs.create(scopeOf(lead), {
+        sourceEventId: "ask-event",
+        title: "Invented rollout notes",
+        project: project.row.key,
+        body: plan,
+      });
+      assert.isUndefined(projDoc.sensitive);
+      assert.include(firstLine(projDoc.note), "this project's people");
+      assert.include(firstLine(projDoc.note), "sensitive: true");
+
+      const projEdit = yield* LeadDocs.edit(scopeOf(lead), {
+        key: projDoc.key,
+        sourceEventId: "ask-event",
+        summary: "Adjusted rollout date",
+        operations: [{ op: "replace_phrase", find: "the 10th", replace: "the 12th" }],
+      });
+      assert.include(firstLine(projEdit.note), "this project's people");
+      assert.include(firstLine(projEdit.note), "sensitive: true");
+
+      const projRewrite = yield* LeadDocs.rewrite(scopeOf(lead), {
+        key: projDoc.key,
+        sourceEventId: "ask-event",
+        baseVersion: 2,
+        body: "# Rollout plan\n\n## Summary\n\nRewritten rollout summary.\n\n## Dates\n\nLaunch on the 15th.",
+        summary: "Rewrote rollout notes",
+      });
+      assert.include(firstLine(projRewrite.note), "this project's people");
+      assert.include(firstLine(projRewrite.note), "sensitive: true");
+
+      // Company doc: create, edit, rewrite all warn on line 1 naming "everyone in the company" and "sensitive: true".
+      const companyDoc = yield* LeadDocs.create(scopeOf(lead), {
+        sourceEventId: "ask-event",
+        title: "Invented company playbook",
+        company: true,
+        body: plan,
+      });
+      assert.isUndefined(companyDoc.sensitive);
+      assert.include(firstLine(companyDoc.note), "everyone in the company");
+      assert.include(firstLine(companyDoc.note), "sensitive: true");
+
+      const companyEdit = yield* LeadDocs.edit(scopeOf(lead), {
+        key: companyDoc.key,
+        sourceEventId: "ask-event",
+        summary: "Adjusted company date",
+        operations: [{ op: "replace_phrase", find: "the 10th", replace: "the 13th" }],
+      });
+      assert.include(firstLine(companyEdit.note), "everyone in the company");
+      assert.include(firstLine(companyEdit.note), "sensitive: true");
+
+      const companyRewrite = yield* LeadDocs.rewrite(scopeOf(lead), {
+        key: companyDoc.key,
+        sourceEventId: "ask-event",
+        baseVersion: 2,
+        body: "# Company playbook\n\n## Summary\n\nRewritten playbook.\n\n## Dates\n\nReview on the 20th.",
+        summary: "Rewrote playbook",
+      });
+      assert.include(firstLine(companyRewrite.note), "everyone in the company");
+      assert.include(firstLine(companyRewrite.note), "sensitive: true");
+
+      // Draft doc on a project: warning is prepended as line 1 before the existing draft note.
+      const draftDoc = yield* LeadDocs.create(scopeOf(lead), {
+        sourceEventId: "ask-event",
+        title: "Invented client email draft",
+        project: project.row.key,
+        body: "Hello from Invented Co.",
+        draft: { kind: "mail" },
+      });
+      assert.isDefined(draftDoc.note);
+      const draftLines = draftDoc.note!.split("\n");
+      assert.isAtLeast(draftLines.length, 2);
+      assert.include(draftLines[0]!, "this project's people");
+      assert.include(draftLines[0]!, "sensitive: true");
+      assert.include(draftLines.slice(1).join("\n"), "Copy text");
+
+      // 3. Already owners-only docs in the same sensitive turn: no warning.
+      const markedDoc = yield* LeadDocs.create(scopeOf(lead), {
+        sourceEventId: "ask-event",
+        title: "Invented private project note",
+        project: project.row.key,
+        sensitive: true,
+        body: plan,
+      });
+      assert.isUndefined(markedDoc.note);
+
+      const quoteDoc = yield* LeadDocs.create(scopeOf(lead), {
+        sourceEventId: "ask-event",
+        title: "Invented project quote",
+        project: project.row.key,
+        kind: "quote",
+        body: "Invented 10 credits.",
+      });
+      assert.isUndefined(quoteDoc.note);
+
+      const inheritedDoc = yield* LeadDocs.create(scopeOf(lead), {
+        sourceEventId: "ask-event",
+        title: "Invented stealth note",
+        project: privateProject.row.key,
+        body: plan,
+      });
+      assert.isUndefined(inheritedDoc.note);
+
+      const unfiledDoc = yield* LeadDocs.create(scopeOf(lead), {
+        sourceEventId: "ask-event",
+        title: "Invented scratch pad",
+        body: plan,
+      });
+      assert.isUndefined(unfiledDoc.note);
+
+      const clientOnlyDoc = yield* LeadDocs.create(scopeOf(lead), {
+        sourceEventId: "ask-event",
+        title: "Invented client-only brief",
+        client: projectlessClient.row.key,
+        body: plan,
+      });
+      assert.isUndefined(clientOnlyDoc.note);
+
+      const ownersFolderDoc = yield* LeadDocs.create(scopeOf(lead), {
+        sourceEventId: "ask-event",
+        title: "Invented board brief",
+        project: ownersFolderProject.row.key,
+        body: plan,
+      });
+      assert.isUndefined(ownersFolderDoc.note);
+
+      // Once marked sensitive with doc_move, a later edit emits no warning.
+      yield* LeadDocs.move(scopeOf(lead), {
+        key: projDoc.key,
+        sourceEventId: "ask-event",
+        sensitive: true,
+      });
+      const afterMoveEdit = yield* LeadDocs.edit(scopeOf(lead), {
+        key: projDoc.key,
+        sourceEventId: "ask-event",
+        summary: "Post-label edit",
+        operations: [{ op: "append", text: "Kept to owners." }],
+      });
+      assert.isUndefined(afterMoveEdit.note);
+    }).pipe(Effect.provide(layer)),
+);
+
 /**
  * D3's people: Rhea owns the org, Meera is a co-owner, Dev leads Invented app (and holds a task in
  * Invented site, which Zoya leads), Arjun only holds a task in Invented app. One doc per project and

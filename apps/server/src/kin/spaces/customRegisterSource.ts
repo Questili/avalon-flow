@@ -15,6 +15,7 @@ import * as SqlClient from "effect/sql/SqlClient";
 import { sectionOnFor } from "../shell/KinShell.ts";
 import { sectionOfRegister } from "../shell/sections.ts";
 import { MONEY_LISTS } from "../work/keyGuard.ts";
+import { sensitiveNow } from "../work/recordRows.ts";
 import {
   isBankRegister,
   isBuiltIn,
@@ -63,6 +64,8 @@ export const resolveCustomRegister = Effect.fn("KinSpaces.resolveCustomRegister"
   orgId: KinOrgId,
   viewer: KinViewer,
   list: KinSpaceRegister,
+  /** "owners": a live custom list only owner-level people see, for their own date workflows. */
+  audience: "team" | "owners" = "team",
 ) {
   if (viewer._tag === "people" && !viewer.people.length) return null;
   const registerId = kinSpaceRegisterId(list);
@@ -78,9 +81,8 @@ export const resolveCustomRegister = Effect.fn("KinSpaces.resolveCustomRegister"
     def === undefined ||
     def.builtIn !== null ||
     def.archivedAt !== null ||
-    def.team !== true ||
-    def.sensitive !== false ||
-    !hasValidTeamSince(def)
+    (def.team === true && def.sensitive === false && hasValidTeamSince(def)) !==
+      (audience === "team")
   )
     return null;
   const section = sectionOfRegister({
@@ -249,7 +251,10 @@ export const customPlan = Effect.fn("KinSpaces.customPlan")(function* (
   } satisfies CustomPlan;
 });
 
-type ResolvedLinks = ReadonlyMap<string, { readonly key: KinRecordKey; readonly title: string }>;
+type ResolvedLinks = ReadonlyMap<
+  string,
+  { readonly key: KinRecordKey; readonly title: string; readonly private: boolean }
+>;
 
 export const resolveRegisterLinks = Effect.fn("KinSpaces.resolveRegisterLinks")(function* (
   orgId: KinOrgId,
@@ -257,7 +262,10 @@ export const resolveRegisterLinks = Effect.fn("KinSpaces.resolveRegisterLinks")(
   linkFields: ReadonlyArray<FieldDef>,
   parsedByRow: ReadonlyArray<FieldValues>,
 ) {
-  const links = new Map<string, { readonly key: KinRecordKey; readonly title: string }>();
+  const links = new Map<
+    string,
+    { readonly key: KinRecordKey; readonly title: string; readonly private: boolean }
+  >();
   if (linkFields.length === 0 || parsedByRow.length === 0) return links as ResolvedLinks;
   const targetIds = new Set<string>();
   for (const parsed of parsedByRow) {
@@ -268,25 +276,36 @@ export const resolveRegisterLinks = Effect.fn("KinSpaces.resolveRegisterLinks")(
   }
   if (targetIds.size === 0) return links as ResolvedLinks;
   const sql = yield* SqlClient.SqlClient;
+  const ownerPrivate = viewer._tag === "ownerLevel" && !viewer.keyed;
   const targets = yield* sql<{
     id: string;
     list: string;
     key: KinRecordKey;
     title: string;
-  }>`SELECT r.record_id AS id, r.register_id AS list, r.key, r.title
+    private: number;
+  }>`SELECT r.record_id AS id, r.register_id AS list, r.key, r.title,
+      ${ownerPrivate ? sensitiveNow(sql) : sql`0`} AS private
     FROM kin_records r
     WHERE r.org_id = ${orgId} AND r.record_id IN ${sql.in([...targetIds])}
       AND ((r.register_id = 'projects' AND ${crmSeenBy(sql, viewer)})
         OR (r.register_id = 'clients' AND ${clientsPlaceSeenBy(sql, viewer)} AND ${crmSeenBy(sql, viewer)}))`;
   for (const target of targets)
-    links.set(`${target.list}:${target.id}`, { key: target.key, title: target.title });
+    links.set(`${target.list}:${target.id}`, {
+      key: target.key,
+      title: target.title,
+      private: target.private === 1,
+    });
   return links as ResolvedLinks;
 });
 
 export const registerValues = (
   fields: ReadonlyArray<FieldDef>,
   stored: FieldValues,
-  links: ResolvedLinks,
+  links: {
+    readonly get: (
+      key: string,
+    ) => { readonly key: KinRecordKey; readonly title: string } | undefined;
+  },
 ): KinSpaceValues => {
   const out: Record<string, KinSpaceValue> = {};
   for (const field of fields) {
@@ -316,7 +335,7 @@ export const registerValues = (
       case "link": {
         const target =
           typeof raw === "string" && field.link ? links.get(`${field.link}:${raw}`) : undefined;
-        out[field.key] = target ?? null;
+        out[field.key] = target ? { key: target.key, title: target.title } : null;
         break;
       }
       case "file":

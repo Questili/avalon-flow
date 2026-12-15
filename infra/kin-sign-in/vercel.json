@@ -12,7 +12,7 @@
         { "key": "X-Robots-Tag", "value": "noindex" },
         {
           "key": "Content-Security-Policy",
-          "value": "default-src 'none'; script-src 'sha256-sVCZDmF85y5pdjE4M9IQk8LEZiE0j0U9hET9u3s/Izw='; style-src 'sha256-UEylNehQhzCu/8sULQWoMNHLtcfH6ePeAbDE7KGv4fA='; base-uri 'none'; form-action 'none'; frame-ancestors 'none'"
+          "value": "default-src 'none'; script-src 'sha256-I4cyr/uShcHNYMHsK+u5iAKtt24IoLo7PKOQXV21DFU='; style-src 'sha256-UEylNehQhzCu/8sULQWoMNHLtcfH6ePeAbDE7KGv4fA='; base-uri 'none'; form-action 'none'; frame-ancestors 'none'"
         }
       ]
     }

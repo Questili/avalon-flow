@@ -217,7 +217,7 @@ it("offers Download everything under Company details only to whoever may export,
     ["Download everything", "Download and share"],
   ]);
   expect(host.asked[0]!.message).toContain("It's not a full backup");
-  expect(host.asked[0]!.message).toContain("bank details never leave.");
+  expect(host.asked[0]!.message).toContain("private memory and the Trash.");
   expect(host.calls).toEqual([]);
   await act(async () => host.asked[0]!.onConfirm());
   expect(host.calls).toEqual(["export"]);

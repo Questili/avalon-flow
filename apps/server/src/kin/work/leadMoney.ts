@@ -365,7 +365,7 @@ export const DefineInput = Schema.Struct({
   }),
   team: Schema.optional(Schema.Boolean).annotate({
     description:
-      "The whole team sees and adds its entries. With list: true shares it (entries from then on; amounts hidden from anyone without Money), false makes it private again.",
+      "Only when asked to share with the team; else leave out (stays private). With list: true shares (amounts hidden without Money), false makes private.",
   }),
   dueLabel: Schema.optional(Label),
   dateLabel: Schema.optional(Label),
@@ -474,7 +474,9 @@ const runDefine = Effect.fnUntraced(function* (lead: Lead, input: typeof DefineI
           now,
         });
         const paused =
-          "closed" in made && made.closed ? yield* pauseForList(lead.orgId, made.id, now) : [];
+          "closed" in made && made.closed
+            ? yield* pauseForList(lead.orgId, made.id, now, true)
+            : [];
         if ("shared" in made && made.shared) yield* announceTeamChange(lead.orgId);
         else if (paused.length > 0) yield* (yield* KinRefreshObserver).touch(lead.orgId, "shell");
         return { ...made, paused };
@@ -558,7 +560,7 @@ const runDefine = Effect.fnUntraced(function* (lead: Lead, input: typeof DefineI
   const sharing = proposal._tag === "extend" && teamChange !== undefined;
   const pausing =
     proposal._tag === "extend" && teamChange === false
-      ? (yield* watchingList(lead.orgId, proposal.id)).map((one) => one.name)
+      ? (yield* watchingList(lead.orgId, proposal.id, true)).map((one) => one.name)
       : [];
   const had = proposal._tag === "new" ? undefined : yield* listDef(lead.orgId, proposal.id);
   const watched =

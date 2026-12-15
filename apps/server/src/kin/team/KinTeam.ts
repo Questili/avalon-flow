@@ -43,7 +43,12 @@ import { KinEventQueue } from "../lead/KinEventQueue.ts";
 import { finishPersonJoin, onPersonJoined } from "../lead/ChatSharing.ts";
 import { kinStopRule } from "../lead/groupStop.ts";
 import { KinStop, type KinStopChatEnd } from "../lead/KinStop.ts";
-import { outsideStamp, stampEvent, storedStamp } from "../lead/OutsideContent.ts";
+import {
+  discussionOutsideStamp,
+  outsideStamp,
+  stampEvent,
+  storedStamp,
+} from "../lead/OutsideContent.ts";
 import { privateTo } from "../connections/privateTurn.ts";
 import { teamAgent } from "../lead/LeadAccess.ts";
 import { resolveLead } from "../lead/LeadMemory.ts";
@@ -543,6 +548,10 @@ const make = Effect.gen(function* () {
     if (d.final && d.state === "decided" && outcome !== null && Option.isSome(memory)) {
       const last = yield* latest(orgId, next);
       if (last !== undefined) {
+        const outsideSource =
+          (yield* discussionOutsideStamp(orgId, row.discussionId).pipe(access)) ??
+          changes.outside ??
+          (row.turn === null ? undefined : yield* turnStamp(orgId, row.turn));
         const decision = discussionDecision({
           orgId,
           discussionId: row.discussionId,
@@ -552,6 +561,7 @@ const make = Effect.gen(function* () {
           decider: KinAgentId.make(d.decider),
           chatId: row.chatId,
           messageId: last.messageId,
+          ...(outsideSource === undefined ? {} : { outsideSource }),
         });
         // Saving it is a git commit; the turn that ended the discussion doesn't wait for it.
         yield* sql.afterCommit(
@@ -1096,7 +1106,10 @@ const make = Effect.gen(function* () {
         });
         const now = yield* Clock.currentTimeMillis;
         const next = Turns.afterSay(row.d, said, yield* agentWorkLimits);
-        const outside = yield* outsideStamp(ctx).pipe(access);
+        const outside =
+          (yield* outsideStamp(ctx).pipe(access)) ??
+          (row.turn === null ? undefined : yield* turnStamp(ctx.orgId, row.turn)) ??
+          (yield* discussionOutsideStamp(ctx.orgId, row.discussionId).pipe(access));
         yield* settle(ctx.orgId, row, next, {
           said: true,
           lastAt: now,

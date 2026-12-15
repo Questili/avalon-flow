@@ -69,7 +69,7 @@ const seed = Effect.gen(function* () {
 const step = (
   token: string,
   effect: PendingAction,
-  who: { readonly personId?: KinPersonId } = {},
+  who: { readonly personId?: KinPersonId; readonly owners?: boolean } = {},
 ) =>
   runWork({
     orgId,
@@ -78,6 +78,7 @@ const step = (
     token,
     effect,
     processId: "invented-flow",
+    ...(who.owners ? { owners: true } : {}),
   });
 
 const refusal = <A, E extends { readonly _tag: string }, R>(effect: Effect.Effect<A, E, R>) =>
@@ -285,6 +286,9 @@ describe("process work steps", () => {
       assert.strictEqual(yield* refusal(step("bad token!", make)), "input");
 
       const key = String(yield* step("run-3:3", make));
+      // A run on a private list writes nothing the team reads, even past its draft's check.
+      const rename = { action: "updateRecord", values: { key, rev: 1, title: "X" } } as const;
+      assert.strictEqual(yield* refusal(step("run-3:6", rename, { owners: true })), "scope");
       yield* sql`UPDATE kin_records SET sensitive = 1 WHERE org_id = ${orgId} AND key = ${key}`;
       assert.strictEqual(
         yield* refusal(
