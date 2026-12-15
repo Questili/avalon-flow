@@ -7,7 +7,7 @@ const state = createOxlintRuleHarness("t3code/kin-owner-level", { filename: "fix
 state.invalid(
   "catches the owner-by-id check that left co-owners out",
   'const level = role === "owner" && author.personId !== agent.ownerPersonId ? "member" : role;',
-  (output) => assert.include(output, "mayActAsOwner"),
+  (output) => assert.include(output, "ownerLevel"),
 );
 state.invalid(
   "catches a comparison with the org owner",

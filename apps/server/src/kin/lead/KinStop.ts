@@ -118,7 +118,7 @@ const notFound = new KinChatError({
 });
 const notAllowed = new KinChatError({
   reason: "not_allowed",
-  message: "Only the owner or a co-owner can stop or resume Avalon Flow.",
+  message: "Only an owner can stop or resume Avalon Flow.",
 });
 const notTheirTurn = new KinChatError({
   reason: "not_allowed",

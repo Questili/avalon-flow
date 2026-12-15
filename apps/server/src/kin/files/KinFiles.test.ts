@@ -154,7 +154,7 @@ describe("KinFiles", () => {
       for (const actor of [agent, key, system, ownerByApiKey, member, teamAgent])
         assert.strictEqual(
           (yield* failure(files.emptyTrash(orgId, actor, 1, trash.trashRevision))).message,
-          "Only the owner or a co-owner can do that, from their own Avalon Flow app.",
+          "Only an owner can do that, from their own Avalon Flow app.",
         );
       // The confirm names the count; a different count changes nothing.
       assert.strictEqual(

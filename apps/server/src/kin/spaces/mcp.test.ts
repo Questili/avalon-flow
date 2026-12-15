@@ -470,7 +470,7 @@ it.effect("a member in a Chief DM hears who can change workflows and team layout
       yield* SpaceTools.read(scope, target).pipe(Effect.flip),
       yield* edit.pipe(Effect.flip),
     ])
-      assert.match(error.message, /owner.*co-owner.*Space editor/);
+      assert.match(error.message, /Only an owner or a Space editor/);
     yield* grantEditor("tasks", 0);
     assert.isTrue((yield* edit).ok);
   }).pipe(Effect.provide(layer)),

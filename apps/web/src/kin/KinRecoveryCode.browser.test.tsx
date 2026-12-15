@@ -49,8 +49,7 @@ function hostedHere() {
   return { [Symbol.dispose]: () => void vi.unstubAllEnvs() };
 }
 
-const OWNERS_ONLY =
-  "Recovery codes are for the owner and co-owners. Teammates: ask the owner for a new invite link.";
+const OWNERS_ONLY = "Recovery codes are for owners. Teammates: ask an owner for a new invite link.";
 
 describe("the hosted app's way to a recovery code", () => {
   it("is under Connect a server when nothing is connected, and only on the hosted app", async () => {

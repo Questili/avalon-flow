@@ -25,7 +25,7 @@ const encodeMatch = Schema.encodeEffect(mailRuleMatchJson);
 
 export const mailRuleOwnerOnly = new KinChatError({
   reason: "not_allowed",
-  message: "Only the owner or a co-owner can manage mail rules.",
+  message: "Only an owner can manage mail rules.",
 });
 export const badMailRule = new KinChatError({
   reason: "invalid_state",

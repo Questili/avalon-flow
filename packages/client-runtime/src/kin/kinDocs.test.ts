@@ -707,7 +707,7 @@ describe("kinDocEditOutcome", () => {
       moved: true,
       text: KIN_DOCS.editMoved,
     });
-    const refusal = "Only the owner, a co-owner or the project's lead can change this doc by hand.";
+    const refusal = "Only an owner or the project's lead can change this doc by hand.";
     expect(failed("not_allowed", refusal)).toEqual({
       _tag: "refused",
       moved: false,

@@ -365,7 +365,7 @@ const paymentBlocks = {
       line: PAYMENT_LINE,
     },
   ],
-  status: { text: "Owner or co-owner · due today" },
+  status: { text: "Owners · due today" },
 };
 
 const oneAsk = (blocks: unknown, change: Record<string, unknown> = {}): KinWidget =>
@@ -537,8 +537,8 @@ it("a protected ask draws its facts line above one primary button", async () => 
   using screen = setup();
   screen.render(card(oneAsk(paymentBlocks)));
 
-  expect(screen.text("For owner or co-owner")).not.toBeNull();
-  expect(screen.text("Owner or co-owner · due today")).not.toBeNull();
+  expect(screen.text("For owners")).not.toBeNull();
+  expect(screen.text("Owners · due today")).not.toBeNull();
   const record = screen.button("Record correction");
   const leave = screen.button("Leave it as recorded");
   expect(screen.buttons().filter((one) => one.dataset.tone === "primary")).toEqual([record]);
@@ -1031,7 +1031,7 @@ it("says whom a card is for, except to that one person in their direct chat", ()
   screen.render(card(forZoya, "rhea", true));
   expect(screen.text("For Zoya Iyer")).not.toBeNull();
   screen.render(card(oneAsk(paymentBlocks), "rhea", true));
-  expect(screen.text("For owner or co-owner")).not.toBeNull();
+  expect(screen.text("For owners")).not.toBeNull();
 });
 
 const groupLine = (viewer: string, ended?: { readonly ending: string; readonly at: string }) => (
@@ -1314,10 +1314,10 @@ it("Zoya's tap on the line in the group opens the ask in a sheet; Arjun's line h
 it("malformed blocks draw the legacy question and options", () => {
   using screen = setup();
   screen.render(card(oneAsk(paymentBlocks)));
-  expect(screen.text("For owner or co-owner")).not.toBeNull();
+  expect(screen.text("For owners")).not.toBeNull();
 
   screen.render(card(oneAsk({ v: 1, show: "not a list", buttons: [] })));
-  expect(screen.text("For owner or co-owner")).toBeNull();
+  expect(screen.text("For owners")).toBeNull();
   expect(screen.text("Correct the Juniper Cold Chain payment?")).not.toBeNull();
   expect(screen.text("The bank shows ₹1,16,820 arrived, not ₹1,18,000.")).not.toBeNull();
   expect(screen.buttons().map((one) => [one.getAttribute("aria-label"), one.dataset.tone])).toEqual(

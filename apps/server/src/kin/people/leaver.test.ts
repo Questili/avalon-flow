@@ -922,7 +922,7 @@ it.effect(
         });
         assert.strictEqual(
           yield* refusal(tap(ctx, ctx.owner.personId, owners!, "Give them to Arjun")),
-          "Arjun can't take them: Clients is off for Arjun. Give them to the owner, a co-owner or someone with Clients on.",
+          "Arjun can't take them: Clients is off for Arjun. Give them to an owner or someone with Clients on.",
         );
         // Meera is a member now, still let message the Chief of staff: the owner level's card is no
         // longer hers to find.
@@ -1363,6 +1363,8 @@ it.effect("leaving revokes space editing without handing over private promises o
 // someone decides what removing the person (`KinPeople.removeAccess`) and retiring the agent
 // (`lead/Retirement.ts`) do to it, tests that, and lists it.
 const HOLDS_SOMEONE: Record<string, string> = {
+  // A person's own instructions for an agent: read only in their own turns, kept for a rejoin.
+  kin_agent_instructions: "agent_id person_id",
   kin_agent_threads: "agent_id",
   kin_agents: "agent_id owner_person_id retired_by_person_id",
   kin_arrivals: "agent_id",
@@ -1414,6 +1416,10 @@ const HOLDS_SOMEONE: Record<string, string> = {
   kin_gate_hits: "agent_id person_id",
   kin_github_handled: "agent_id",
   kin_handoffs: "from_agent_id to_agent_id",
+  // Removing a person or making them an owner drops what they held (`KinHandovers.forget`).
+  kin_handovers: "given_by person_id",
+  // A batch of research helpers lasts its turn: the agent that ran it, never a person.
+  kin_helper_batches: "agent_id",
   kin_held_posts: "agent_id person_id",
   kin_holds: "for_person_id lifted_by_id set_by_id",
   kin_import_runs: "person_id",

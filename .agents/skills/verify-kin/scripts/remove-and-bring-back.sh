@@ -4,12 +4,12 @@
 # His browser then says his access ended instead of asking to pair, and Zoya's chat with him leaves
 # her list; opened, it keeps its history with "That person is no longer on the team." where she'd
 # type, the host refuses her a new message there, and her Message someone doesn't offer him.
-# A new link from the owner brings him back as the same person: his level, his chat with its
+# A new link from Meera brings him back as the same person: his level, his chat with its
 # history, and his task, and Zoya's chat with him is listed again and takes her words again.
 # What an agent asked him closes with him, its card saying so, and that agent is told once that
 # its ask ended, while his task stays his and starts no one. Adding
 # "Arjun Rao" again offers to bring him back instead of making a second person, and yes is the link.
-# The owner removes him and makes the new link on the web, from Settings → Team → Arjun, so a
+# Meera removes him and makes the new link on the web, from Settings → Team → Arjun, so a
 # teammate page that opens out of reach (behind the Settings modal) fails here.
 source "$(dirname "$0")/lib.sh"
 q() { kv db "$1" | tail -n +2 | tail -1; }
@@ -52,14 +52,17 @@ zoya_list() { kv as zoya web open home >/dev/null && kv as zoya web snapshot --f
 ROW='link "Arjun Rao,'
 expect_in "$(zoya_list)" "$ROW" "Zoya's chat with Arjun isn't on her list"
 
+# A group he already left must stay closed; only memberships closed by removal come back.
+left_chats() { kv db "select chat_id, left_at from kin_chat_members where person_id = '$ARJUN' and left_at is not null order by chat_id"; }
+already_left="$(left_chats)"
 events="$(q "select coalesce(max(rowid), 0) from kin_events")"
-kv as owner web open "/kin?settings=team" >/dev/null
-kv as owner web click --name "Arjun Rao" >/dev/null || fail "Settings → Team has no Arjun Rao to open"
+kv as meera web open "/kin?settings=team" >/dev/null
+kv as meera web click --name "Arjun Rao" >/dev/null || fail "Settings → Team has no Arjun Rao to open"
 # The page's Remove access row ends in a Remove button; its confirm is Remove access.
-kv as owner web click --name "Remove" >/dev/null ||
+kv as meera web click --name "Remove" >/dev/null ||
   fail "Remove access on Arjun's page can't be clicked on the web"
-kv as owner web wait "Remove Arjun" >/dev/null || fail "Remove access asked nothing"
-kv as owner web click --name "Remove access" >/dev/null || fail "the confirm's Remove access can't be clicked"
+kv as meera web wait "Remove Arjun" >/dev/null || fail "Remove access asked nothing"
+kv as meera web click --name "Remove access" >/dev/null || fail "the confirm's Remove access can't be clicked"
 for _ in $(seq 1 20); do
   [[ "$(q "select coalesce(removed_at, 'in') from kin_people where person_id = '$ARJUN'")" != in ]] && break
   sleep 1
@@ -94,7 +97,8 @@ kv as zoya web wait "Proof g$RUN: see you Monday" >/dev/null || fail "Zoya's cha
 opened="$(kv as zoya web snapshot)"
 expect_in "$opened" "$GONE" "Zoya's chat with Arjun doesn't say he's no longer on the team"
 expect_not_in "$opened" 'textbox "Message Arjun Rao"' "Zoya can still type to Arjun after his access ended"
-expect_in "$(kv as zoya rpc kin.messages.send "{\"chatId\":\"$pair\",\"clientMessageId\":\"dead-$RUN\",\"body\":\"Proof d$RUN\"}" 2>&1 || true)" \
+dead="$(kv as zoya rpc kin.messages.send "{\"chatId\":\"$pair\",\"clientMessageId\":\"dead-$RUN\",\"body\":\"Proof d$RUN\"}" 2>&1 || true)"
+expect_in "$dead" \
   "not_found" "the host took Zoya's message to Arjun after his access ended"
 kv as zoya web click --name "New chat" >/dev/null
 kv as zoya web click --name "Message someone" >/dev/null
@@ -106,20 +110,20 @@ kv as arjun web open /kin >/dev/null || true
 kv as arjun web wait "Your access to" >/dev/null || fail "Arjun's browser doesn't say his access ended"
 expect_in "$(kv as arjun web snapshot)" "has ended" "Arjun's browser doesn't say his access ended"
 
-kv as owner web wait "Make a new link" >/dev/null || fail "Arjun's page offers no new link once removed"
+kv as meera web wait "Make a new link" >/dev/null || fail "Arjun's page offers no new link once removed"
 # Adding him by name again is the same way back, never a second Arjun.
 people="$(q "select count(*) from kin_people")"
-kv as owner web open "/kin?settings=team" >/dev/null
-kv as owner web click --name "Add teammate" >/dev/null || fail "Team has no Add teammate"
-kv as owner web type --name "Their name" "Arjun Rao" >/dev/null
-kv as owner web click --name "Make link" >/dev/null || fail "Make link can't be clicked"
-kv as owner web wait "Bring back Arjun Rao (removed" >/dev/null ||
+kv as meera web open "/kin?settings=team" >/dev/null
+kv as meera web click --name "Add teammate" >/dev/null || fail "Team has no Add teammate"
+kv as meera web type --name "Their name" "Arjun Rao" >/dev/null
+kv as meera web click --name "Make link" >/dev/null || fail "Make link can't be clicked"
+kv as meera web wait "Bring back Arjun Rao (removed" >/dev/null ||
   fail "adding Arjun Rao again didn't offer to bring him back"
 [[ "$(q "select count(*) from kin_people")" == "$people" ]] || fail "adding Arjun Rao again made a second person"
-kv as owner web click --name "Bring back Arjun Rao" >/dev/null || fail "Bring back can't be clicked"
-kv as owner web wait "Copy link" >/dev/null || fail "Bring back showed no link"
-secret="$(kv as owner web snapshot | grep -o 'invite#[A-Za-z0-9._~-]*' | head -1 | cut -d'#' -f2)"
-[[ -n "$secret" ]] || fail "the new link isn't on the owner's screen"
+kv as meera web click --name "Bring back Arjun Rao" >/dev/null || fail "Bring back can't be clicked"
+kv as meera web wait "Copy link" >/dev/null || fail "Bring back showed no link"
+secret="$(kv as meera web snapshot | grep -o 'invite#[A-Za-z0-9._~-]*' | head -1 | cut -d'#' -f2)"
+[[ -n "$secret" ]] || fail "the new link isn't on Meera’s screen"
 kv as arjun web open "/kin/invite#$secret" >/dev/null
 for _ in $(seq 1 30); do
   [[ "$(q "select coalesce(removed_at, 'back') from kin_people where person_id = '$ARJUN'")" == back ]] && break
@@ -127,8 +131,7 @@ for _ in $(seq 1 30); do
 done
 [[ "$(q "select access from kin_people where person_id = '$ARJUN'")" == "$access" ]] ||
   fail "Arjun didn't come back as $access"
-[[ "$(q "select count(*) from kin_chat_members where person_id = '$ARJUN' and left_at is not null")" == 0 ]] ||
-  fail "Arjun came back outside some of his chats"
+[[ "$(left_chats)" == "$already_left" ]] || fail "Arjun's return didn't restore exactly his previous chats"
 # The driver's stored session for him was revoked; it signs in again on next use.
 rm -f "$SESSION"
 kv as arjun web open chat:chief >/dev/null
