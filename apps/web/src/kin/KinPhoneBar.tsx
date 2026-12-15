@@ -84,7 +84,7 @@ function KinPhoneTabs(target: KinWorkTarget) {
         data-kin-tab={tab}
         aria-current={active ? "page" : undefined}
         className={cn(
-          "flex min-w-11 flex-1 flex-col items-center justify-center gap-1 text-2xs font-medium focus-visible:outline-2 focus-visible:-outline-offset-2 focus-visible:outline-ring",
+          "flex min-w-0 flex-1 flex-col items-center justify-center gap-1 text-2xs font-medium focus-visible:outline-2 focus-visible:-outline-offset-2 focus-visible:outline-ring",
           active
             ? "font-semibold text-primary dark:text-info-foreground"
             : "text-muted-foreground hover:text-foreground",
