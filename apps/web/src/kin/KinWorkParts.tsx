@@ -45,6 +45,7 @@ import {
 } from "../components/ui/menu";
 import { Skeleton } from "../components/ui/skeleton";
 import { cn } from "../lib/utils";
+import { KIN_TOUCH_HIT } from "./kinTouchHit";
 import { KIN_GATE_FAILED, type KinGate } from "@t3tools/client-runtime/kin/kinAccess";
 import { KIN_OFFLINE_PAGE } from "@t3tools/client-runtime/kin/kinAnswers";
 import { retryKinAccess } from "./kinClient";
@@ -88,7 +89,7 @@ export function KinWorkSection(props: {
           type="button"
           aria-expanded={props.fold.onOpen === undefined ? open : undefined}
           onClick={props.fold.onOpen ?? (() => setOpen(!open))}
-          className="flex min-w-0 flex-1 items-center gap-2 rounded-md px-2 py-1.5 text-start outline-none ring-ring hover:bg-accent focus-visible:ring-2 focus-visible:ring-inset"
+          className={`${KIN_TOUCH_HIT} flex min-w-0 flex-1 items-center gap-2 rounded-md px-2 py-1.5 text-start outline-none ring-ring hover:bg-accent focus-visible:ring-2 focus-visible:ring-inset`}
         >
           <span className="shrink-0 text-sm text-foreground">{props.title}</span>
           {props.fold.summary === null ? null : (

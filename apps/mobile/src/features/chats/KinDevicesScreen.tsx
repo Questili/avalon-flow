@@ -3,6 +3,7 @@ import { useNavigation, type StaticScreenProps } from "@react-navigation/native"
 import {
   KIN_DEVICE_BACK_IN,
   KIN_DEVICES_COPY,
+  KIN_OWNER_DEVICE_COPY,
   kinActiveDevices,
   kinBlockedDevices,
   kinDeviceJustLinked,
@@ -12,6 +13,7 @@ import {
   kinDeviceLinkProblem,
   kinDeviceRemovable,
   kinLetBackInTitle,
+  kinOwnerPairLink,
   kinRemoveDeviceCopy,
   kinRemoveDeviceProblem,
 } from "@t3tools/client-runtime/kin/kinDevices";
@@ -19,12 +21,13 @@ import { kinFailureText } from "@t3tools/client-runtime/kin/kinAnswers";
 import { kinShareLink } from "@t3tools/client-runtime/kin/kinTeam";
 import { runAtomCommand, squashAtomCommandFailure } from "@t3tools/client-runtime/state/runtime";
 import {
+  AuthStandardClientScopes,
   EnvironmentId,
   KinOrgId,
   KinPersonId,
-  type KinPeopleLinkDeviceResult,
   type KinPersonDevice,
 } from "@t3tools/contracts";
+import * as DateTime from "effect/DateTime";
 import * as Option from "effect/Option";
 import * as Schema from "effect/Schema";
 import { AsyncResult } from "effect/reactivity";
@@ -49,7 +52,7 @@ import { appAtomRegistry } from "../../state/atom-registry";
 import { environmentSession } from "../../state/session";
 import { KinLoadFailedRow } from "./components/KinLoadFailed";
 import { KinQrCode } from "./components/KinQrCode";
-import { useKinPublicUrl } from "./state/kinChatOnly";
+import { useChatOnlyEnvironments, useKinOwnerMayLink, useKinPublicUrl } from "./state/kinChatOnly";
 import { kinClient } from "./state/kinClient";
 import { KinRecoveryCodeSection } from "./KinRecoveryCode";
 
@@ -59,6 +62,13 @@ export type KinDevicesParams = {
   readonly personId: string;
 };
 
+/** A link on screen: a teammate's join link, or the owner's pairing link. */
+interface KinDeviceLinkMade {
+  readonly linkId: string;
+  readonly secret: string;
+  readonly expiresAt: string;
+}
+
 interface KinDevicesTarget {
   readonly environmentId: EnvironmentId;
   readonly orgId: KinOrgId;
@@ -66,6 +76,20 @@ interface KinDevicesTarget {
 }
 
 const decodeEnvironmentId = Schema.decodeUnknownOption(EnvironmentId);
+
+/**
+ * The owner's link for a new device, made as Sharing & access makes one. The auth atoms load on
+ * the press: they bring the connection runtime, which this page needs no other time.
+ */
+async function makeOwnerPairingLink(environmentId: EnvironmentId) {
+  const { authEnvironment } = await import("../../state/auth");
+  return runAtomCommand(
+    appAtomRegistry,
+    authEnvironment.createPairingCredential,
+    { environmentId, input: { scopes: AuthStandardClientScopes } },
+    { reportFailure: false, reportDefect: true },
+  );
+}
 const decodeOrgId = Schema.decodeUnknownOption(KinOrgId);
 const decodePersonId = Schema.decodeUnknownOption(KinPersonId);
 
@@ -76,8 +100,12 @@ export function KinDevicesScreen({ route }: StaticScreenProps<KinDevicesParams>)
   const environmentId = Option.getOrNull(decodeEnvironmentId(route.params.environmentId));
   const orgId = Option.getOrNull(decodeOrgId(route.params.orgId));
   const personId = Option.getOrNull(decodePersonId(route.params.personId));
+  // The owner's devices pair with the host: their link is the one Sharing & access makes.
+  const teammateIds = useChatOnlyEnvironments();
+  const owner = environmentId !== null && !teammateIds.includes(environmentId);
+  const mayLink = useKinOwnerMayLink(environmentId);
   // Held here and nowhere else; leaving the page drops it.
-  const [made, setMade] = useState<KinPeopleLinkDeviceResult | null>(null);
+  const [made, setMade] = useState<KinDeviceLinkMade | null>(null);
   const [linking, setLinking] = useState(false);
   const [problem, setProblem] = useState<string | null>(null);
   const target =
@@ -89,6 +117,18 @@ export function KinDevicesScreen({ route }: StaticScreenProps<KinDevicesParams>)
     if (target === null || linking) return;
     setLinking(true);
     setProblem(null);
+    if (owner) {
+      const paired = await makeOwnerPairingLink(target.environmentId);
+      setLinking(false);
+      if (AsyncResult.isSuccess(paired))
+        setMade({
+          linkId: paired.value.id,
+          secret: paired.value.credential,
+          expiresAt: DateTime.formatIso(paired.value.expiresAt),
+        });
+      else setProblem(kinDeviceLinkProblem(squashAtomCommandFailure(paired)));
+      return;
+    }
     const outcome = await runAtomCommand(
       appAtomRegistry,
       kinClient.deviceLink,
@@ -123,6 +163,7 @@ export function KinDevicesScreen({ route }: StaticScreenProps<KinDevicesParams>)
             <KinDeviceLinkView
               key={made.linkId}
               made={made}
+              owner={owner}
               target={target}
               linking={linking}
               problem={problem}
@@ -131,15 +172,17 @@ export function KinDevicesScreen({ route }: StaticScreenProps<KinDevicesParams>)
           ) : (
             <>
               {problem === null ? null : <ErrorBanner message={problem} />}
-              <ListSection footer={KIN_DEVICES_COPY.linkDetail}>
-                <ListActionRow
-                  icon="plus"
-                  label={KIN_DEVICES_COPY.link}
-                  loading={linking}
-                  onPress={() => void link()}
-                />
-              </ListSection>
-              <KinDeviceList target={target} self />
+              {owner && !mayLink ? null : (
+                <ListSection {...(owner ? {} : { footer: KIN_DEVICES_COPY.linkDetail })}>
+                  <ListActionRow
+                    icon="plus"
+                    label={KIN_DEVICES_COPY.link}
+                    loading={linking}
+                    onPress={() => void link()}
+                  />
+                </ListSection>
+              )}
+              <KinDeviceList target={target} self owner={owner} />
               <KinRecoveryCodeSection environmentId={target.environmentId} orgId={target.orgId} />
             </>
           )}
@@ -156,6 +199,8 @@ export function KinDevicesScreen({ route }: StaticScreenProps<KinDevicesParams>)
 export function KinDeviceList(props: {
   readonly target: KinDevicesTarget;
   readonly self: boolean;
+  /** The owner's own list, which also holds their devices kept out. */
+  readonly owner?: boolean;
 }) {
   const m = useMessages();
   const { environmentId, orgId, personId } = props.target;
@@ -249,7 +294,7 @@ export function KinDeviceList(props: {
         )}
       </ListSection>
       {/* A teammate can't let their own device back in; the owner sees it on their page. */}
-      {props.self ? null : <KinBlockedDevices target={props.target} />}
+      {props.self && props.owner !== true ? null : <KinBlockedDevices target={props.target} />}
     </>
   );
 }
@@ -364,7 +409,9 @@ export function KinBlockedDevices(props: {
 
 /** The link and QR for one more device; shown once, then gone. */
 function KinDeviceLinkView(props: {
-  readonly made: KinPeopleLinkDeviceResult;
+  readonly made: KinDeviceLinkMade;
+  /** The owner's pairing link runs out on the host's clock and replaces nothing. */
+  readonly owner: boolean;
   readonly target: KinDevicesTarget;
   readonly linking: boolean;
   /** Why the last "Make a new link" failed. */
@@ -388,10 +435,10 @@ function KinDeviceLinkView(props: {
   if (connection === null) {
     return <ErrorBanner message={KIN_DEVICES_COPY.dropped} />;
   }
-  const { link, note } = kinShareLink(
-    { publicUrl, httpBaseUrl: connection.httpBaseUrl },
-    made.secret,
-  );
+  const address = { publicUrl, httpBaseUrl: connection.httpBaseUrl };
+  const { link, note } = props.owner
+    ? kinOwnerPairLink(address, made.secret)
+    : kinShareLink(address, made.secret);
   const left = kinDeviceLinkLeft(made.expiresAt, nowMs);
   const joined =
     listed === null
@@ -412,7 +459,9 @@ function KinDeviceLinkView(props: {
         <EmptyState
           variant="plain"
           title={KIN_DEVICES_COPY.expired}
-          detail={KIN_DEVICES_COPY.expiredDetail}
+          detail={
+            props.owner ? m(KIN_OWNER_DEVICE_COPY.linkExpired) : KIN_DEVICES_COPY.expiredDetail
+          }
           action={
             <Button
               tone="primary"
@@ -426,7 +475,7 @@ function KinDeviceLinkView(props: {
     );
   return (
     <>
-      <ListSection footer={`${left.text} ${KIN_DEVICES_COPY.replaces}`}>
+      <ListSection footer={props.owner ? left.text : `${left.text} ${KIN_DEVICES_COPY.replaces}`}>
         <View className="items-center gap-3 px-4 py-5">
           <KinQrCode value={link} size={200} />
           <Text textRole="footnote" className="text-center text-foreground-muted">

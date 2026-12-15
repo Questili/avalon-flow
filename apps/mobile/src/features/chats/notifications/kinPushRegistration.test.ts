@@ -145,7 +145,7 @@ describe("leaving a host", () => {
     });
     const one = [...left, { computer: "Spare", outcome: "unconfirmed" }] as const;
     expect(kinPushLeaveNotice({ team: "Ambermill", leaver: "owner", left: one })?.detail).toBe(
-      "You're signed out on this phone. Spare didn't confirm that alerts stopped. On your computer, go to Settings → Sharing & access → Authorized clients and remove this phone.",
+      "You're signed out on this phone. Spare didn't confirm that alerts stopped. On another device, open Your devices and remove this phone.",
     );
     expect(kinPushLeaveNotice({ team: "Ambermill", leaver: "coOwner", left: one })?.detail).toBe(
       "You're signed out on this phone. Spare didn't confirm that alerts stopped. On another device, open Your devices and remove this phone.",

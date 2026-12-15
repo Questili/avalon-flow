@@ -3736,7 +3736,6 @@
   "3c8b8a0ab4e7e7b0": "Started again.",
   "cef27156e9cebf5a": "Ask your team owner to remove this phone from your devices.",
   "424e888c1b5a1b6a": "On another device, open Your devices and remove this phone.",
-  "b28628419a90e34c": "On your computer, go to Settings → Sharing & access → Authorized clients and remove this phone.",
   "4c7d7d771fb9696c": "This phone may still get alerts.",
   "cf03d4b858160098": [["team"], " may still notify this phone"],
   "a624722960d1fb36": [
@@ -3784,6 +3783,10 @@
   "744985ab3a0d1e4e": "Cancel",
   "76d455336ce548ad": "Couldn't load devices",
   "7bf658f8048ebff7": "Your devices",
+  "7d2fe5108855ec62": "This phone is still listed",
+  "84d8bb49371e486f": "This phone couldn't reach your team's Avalon Flow to sign out there. It stays under Your devices, and may still get alerts, until you remove it there from another device.",
+  "6221a2f7ff08c5a6": "This phone couldn't reach your team's Avalon Flow to sign out there. It stays under your devices, and may still get alerts, until your team owner removes it.",
+  "8f99b68f7599ba93": "You can link this phone again from one of them.",
   "63d18a156d3f56c8": "Sign out of this browser",
   "e78bdb5d05357f3a": "Sign out of this phone",
   "733d526d1cd6ac2c": "Sign out of this browser?",

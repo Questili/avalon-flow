@@ -175,6 +175,19 @@ describe("kinOwnerSignOutDetail", () => {
       );
   });
 
+  it("on a phone, says it can be linked again from another device, or how back in from the last", () => {
+    const phone = { recoveryCode: unused, nowMs: now, device: "phone" } as const;
+    expect(kinOwnerSignOutDetail({ ...phone, devices: [here, device("laptop")] })).toBe(
+      "You stay signed in on 1 other device. You can link this phone again from one of them.",
+    );
+    expect(kinOwnerSignOutDetail({ ...phone, devices: [here] })).toBe(
+      "This is the last device signed in as you. To come back, use your recovery code, or a new sign-in link from the computer your Avalon Flow runs on.",
+    );
+    expect(kinOwnerSignOutDetail({ ...phone, devices: [here], recoveryCode: null })).toMatch(
+      /you'll need a new sign-in link from the computer your Avalon Flow runs on/,
+    );
+  });
+
   it("says the careful thing before the list has loaded", () => {
     expect(kinOwnerSignOutDetail({ devices: null, recoveryCode: null, nowMs: now })).toMatch(
       /^This is the last device/,
