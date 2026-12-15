@@ -1,4 +1,4 @@
-import { describe, expect, it } from "@effect/vitest";
+import { describe, expect, it, vi } from "@effect/vitest";
 
 import {
   EnvironmentId,
@@ -371,64 +371,84 @@ describe("Space and Money subscriptions", () => {
     ),
   );
 
-  it.effect("releases the shared Money page at the last reader, not the first", () =>
-    Effect.scoped(
-      Effect.gen(function* () {
-        const active = new Set<KinMoneySubscribeInput>();
-        const rpcSession = {
-          client: {
-            "kin.money.subscribe": (input: KinMoneySubscribeInput) =>
-              Stream.unwrap(
-                Effect.acquireRelease(
-                  Effect.sync(() => active.add(input)),
-                  () =>
+  it.effect(
+    "shares one Money stream across summary and page parts and releases after its idle grace",
+    () =>
+      Effect.scoped(
+        Effect.gen(function* () {
+          vi.useFakeTimers({ toFake: ["setTimeout", "clearTimeout", "Date"] });
+          yield* Effect.addFinalizer(() => Effect.sync(() => vi.useRealTimers()));
+          const active = new Set<KinMoneySubscribeInput>();
+          let opened = 0;
+          const rpcSession = {
+            client: {
+              "kin.money.subscribe": (input: KinMoneySubscribeInput) =>
+                Stream.unwrap(
+                  Effect.acquireRelease(
                     Effect.sync(() => {
-                      active.delete(input);
+                      opened += 1;
+                      active.add(input);
                     }),
-                ).pipe(
-                  Effect.as(
-                    Stream.succeed({
-                      _tag: "snapshot",
-                      hash: "a",
-                      live: { cash: { asOf: "today" }, budgets: {} },
-                    }).pipe(Stream.concat(Stream.never)),
+                    () =>
+                      Effect.sync(() => {
+                        active.delete(input);
+                      }),
+                  ).pipe(
+                    Effect.as(
+                      Stream.succeed({
+                        _tag: "snapshot",
+                        hash: "a",
+                        live: { summary: { open: 1 }, cash: { asOf: "today" }, budgets: {} },
+                      }).pipe(Stream.concat(Stream.never)),
+                    ),
                   ),
                 ),
-              ),
-          },
-        } as unknown as RpcSession.RpcSession;
-        const { runtime } = yield* makeEnvironmentQueryHarness(Effect.void, { rpcSession });
-        const registry = AtomRegistry.make();
-        yield* Effect.addFinalizer(() => Effect.sync(() => registry.dispose()));
-        const { kinClient } = makeKinClient(runtime, registry);
-        const reads = makeKinScreenReads(kinClient, registry);
-        const target = {
-          environmentId: QUERY_ENVIRONMENT.environmentId,
-          orgId: KinOrgId.make("org"),
-        };
-        const scope = { viewer: "a", active: true };
-        const cash = reads.moneyLive(target, "cash", true, true, scope)!.atom;
-        const close = registry.mount(cash);
-        const second = registry.mount(reads.moneyLive(target, "budgets", true, true, scope)!.atom);
-        yield* Effect.yieldNow;
-        expect(AsyncResult.getOrThrow(registry.get(cash))).toEqual({ asOf: "today" });
-        expect(active.size).toBe(1);
-        second();
-        yield* Effect.yieldNow;
-        expect(active.size).toBe(1);
-        const paused = registry.mount(
-          reads.moneyLive(target, "cash", true, true, { ...scope, active: false })!.atom,
-        );
-        close();
-        yield* Effect.yieldNow;
-        expect(active.size).toBe(0);
-        expect(
-          registry.get(
-            reads.moneyLive(target, "cash", true, true, { viewer: "b", active: true })!.atom,
-          )._tag,
-        ).toBe("Initial");
-        paused();
-      }),
-    ),
+            },
+          } as unknown as RpcSession.RpcSession;
+          const { runtime } = yield* makeEnvironmentQueryHarness(Effect.void, { rpcSession });
+          const registry = AtomRegistry.make({ timeoutResolution: 50 });
+          yield* Effect.addFinalizer(() => Effect.sync(() => registry.dispose()));
+          const { kinClient } = makeKinClient(runtime, registry);
+          const reads = makeKinScreenReads(kinClient, registry);
+          const target = {
+            environmentId: QUERY_ENVIRONMENT.environmentId,
+            orgId: KinOrgId.make("org"),
+          };
+          const scope = { viewer: "a", active: true };
+          const summary = reads.moneyLive(target, "summary", true, true, scope)!.atom;
+          const cash = reads.moneyLive(target, "cash", true, true, scope)!.atom;
+          const budgets = reads.moneyLive(target, "budgets", true, true, scope)!.atom;
+          // React's useSyncExternalStore reads snapshot before mounting; grace TTL avoids interrupting it.
+          registry.get(summary);
+          registry.get(cash);
+          yield* Effect.yieldNow;
+          const closeSummary = registry.mount(summary);
+          const closeCash = registry.mount(cash);
+          const closeBudgets = registry.mount(budgets);
+          yield* Effect.yieldNow;
+          expect(AsyncResult.getOrThrow(registry.get(cash))).toEqual({ asOf: "today" });
+          expect(AsyncResult.getOrThrow(registry.get(summary))).toEqual({ open: 1 });
+          expect(opened).toBe(1);
+          expect(active.size).toBe(1);
+          closeBudgets();
+          closeSummary();
+          yield* Effect.yieldNow;
+          expect(active.size).toBe(1);
+          const paused = registry.mount(
+            reads.moneyLive(target, "cash", true, true, { ...scope, active: false })!.atom,
+          );
+          closeCash();
+          yield* Effect.yieldNow;
+          yield* Effect.sync(() => vi.advanceTimersByTime(1_200));
+          yield* Effect.yieldNow;
+          expect(active.size).toBe(0);
+          expect(
+            registry.get(
+              reads.moneyLive(target, "cash", true, true, { viewer: "b", active: true })!.atom,
+            )._tag,
+          ).toBe("Initial");
+          paused();
+        }),
+      ),
   );
 });

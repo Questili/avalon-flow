@@ -1,9 +1,10 @@
-import type {
-  EnvironmentId,
-  KinMoneyLive,
-  KinMoneyPart,
-  KinOrgId,
-  KinRecordKey,
+import {
+  KIN_MONEY_PARTS,
+  type EnvironmentId,
+  type KinMoneyLive,
+  type KinMoneyPart,
+  type KinOrgId,
+  type KinRecordKey,
 } from "@t3tools/contracts";
 import { AsyncResult, Atom, type AtomRegistry } from "effect/reactivity";
 
@@ -12,7 +13,6 @@ import { kinPulseScopeOf, KIN_NEEDS_YOU_PAGE, type KinAttentionScope } from "./k
 import type { KinLiveScope } from "./kinScreenLive.ts";
 import type { KinClient } from "./kinClient.ts";
 import { kinListSend } from "./kinLists.ts";
-import { KIN_MONEY_PAGE, KIN_MONEY_SUMMARY } from "./kinMoneyStream.ts";
 import { kinWorkAgent } from "./kinWorkHome.ts";
 
 export interface KinScreenTarget {
@@ -84,10 +84,10 @@ export function makeKinScreenReads(kinClient: KinClient, registry: AtomRegistry.
     registry.refresh(lists(target, true));
   };
 
-  /** One part of Money's stream: the summary rides with every Money line, the rest with the page. */
-  const moneyStreamInput = ({ environmentId, orgId }: KinScreenTarget, part: KinMoneyPart) => ({
+  /** One shared Money stream per (environment, company) so Home and every Money panel reuse it. */
+  const moneyStreamInput = ({ environmentId, orgId }: KinScreenTarget) => ({
     environmentId,
-    input: { orgId, parts: part === "summary" ? KIN_MONEY_SUMMARY : KIN_MONEY_PAGE },
+    input: { orgId, parts: KIN_MONEY_PARTS },
   });
   const moneyPartAtom = Atom.family((key: string) => {
     const [environmentId, orgId, part, scope] = JSON.parse(key) as [
@@ -98,7 +98,7 @@ export function makeKinScreenReads(kinClient: KinClient, registry: AtomRegistry.
     ];
     return Atom.make((get) =>
       AsyncResult.map(
-        get(kinClient.moneyLive(moneyStreamInput({ environmentId, orgId }, part), scope)),
+        get(kinClient.moneyLive(moneyStreamInput({ environmentId, orgId }), scope)),
         (live) => live[part],
       ),
     ).pipe(Atom.setIdleTTL(0), Atom.withLabel(`kin:money:part:${part}:${environmentId}`));
@@ -121,7 +121,7 @@ export function makeKinScreenReads(kinClient: KinClient, registry: AtomRegistry.
       atom: moneyPartAtom(
         JSON.stringify([target.environmentId, target.orgId, part, scope]),
       ) as Atom.Atom<AsyncResult.AsyncResult<Part<P>, unknown>>,
-      refresh: () => registry.refresh(kinClient.moneyLive(moneyStreamInput(target, part), scope)),
+      refresh: () => registry.refresh(kinClient.moneyLive(moneyStreamInput(target), scope)),
     };
   };
   /**

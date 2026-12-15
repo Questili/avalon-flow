@@ -12,7 +12,7 @@ import type { Atom, AtomRegistry } from "effect/reactivity";
 import { runKinCommand } from "./kinRunCommand.ts";
 import type * as EnvironmentRegistry from "../connection/registry.ts";
 import type { AtomCommandResult } from "../state/runtime.ts";
-import { createKinRpcCommand } from "./kinAccess.ts";
+import { createKinRpcCommand, readKinTeamAccess } from "./kinAccess.ts";
 import { kinNowMs } from "./kinNow.ts";
 
 export const KIN_TIME_ZONE_PLACEHOLDER = "City or region";
@@ -116,10 +116,6 @@ const answered = (result: AtomCommandResult<unknown, unknown>) => {
 export function createKinOwnerTimeZoneSync<R, ER>(
   runtime: Atom.AtomRuntime<EnvironmentRegistry.EnvironmentRegistry | R, ER>,
 ) {
-  const accessRead = createKinRpcCommand(runtime, {
-    label: "kin:time-zone:access",
-    tag: "kin.access.me",
-  });
   const read = createKinRpcCommand(runtime, {
     label: "kin:time-zone:read",
     tag: "kin.triggers.getTimeZone",
@@ -145,7 +141,7 @@ export function createKinOwnerTimeZoneSync<R, ER>(
         if (!answered(result)) started.delete(key);
       };
       const target = { environmentId, input: { orgId } };
-      const me = await runKinCommand(registry, accessRead, target);
+      const me = await readKinTeamAccess(runtime, registry, environmentId, orgId);
       if (me._tag !== "Success") return settled(me);
       if (me.value.access !== "owner") return;
       const stored = await runKinCommand(registry, read, target);

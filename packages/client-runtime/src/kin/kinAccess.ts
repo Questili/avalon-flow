@@ -21,7 +21,10 @@ import {
   createEnvironmentQueryAtomFamily,
   createEnvironmentRpcCommand,
   type AtomCommand,
+  type AtomCommandResult,
 } from "../state/runtime.ts";
+import { runKinCommand } from "./kinRunCommand.ts";
+import { kinNowMs } from "./kinNow.ts";
 import { sameData } from "../state/sameData.ts";
 import { createEnvironmentSessionAtoms } from "../state/session.ts";
 import type { KinLink } from "./kinHost.ts";
@@ -99,6 +102,56 @@ function makeKinAccess<R, ER>(
     label: "kin:access:read",
     tag: "kin.access.me",
   });
+  type AccessReadError = Effect.Error<ReturnType<typeof read.run>>;
+  // Share one in-flight or freshly-settled `kin.access.me` read per (registry, env, org)
+  // across `kinTeamAccessAtom` and non-atom callers such as owner time-zone sync.
+  const inFlight = new WeakMap<
+    AtomRegistry.AtomRegistry,
+    Map<string, Promise<AtomCommandResult<KinAccessMeResult, AccessReadError>>>
+  >();
+  const recentSuccess = new WeakMap<
+    AtomRegistry.AtomRegistry,
+    Map<string, { readonly value: KinAccessMeResult; readonly at: number }>
+  >();
+  const ACCESS_FRESH_MS = 30_000;
+  const readOnce = (
+    registry: AtomRegistry.AtomRegistry,
+    environmentId: EnvironmentId,
+    orgId: KinAccessMeInput["orgId"],
+    reuseRecent: boolean,
+  ): Promise<AtomCommandResult<KinAccessMeResult, AccessReadError>> => {
+    const key = `${environmentId}\u0000${orgId}`;
+    if (reuseRecent) {
+      const cached = recentSuccess.get(registry)?.get(key);
+      if (cached !== undefined && kinNowMs() - cached.at < ACCESS_FRESH_MS) {
+        return Promise.resolve(AsyncResult.success(cached.value));
+      }
+    }
+    let flights = inFlight.get(registry);
+    if (flights === undefined) {
+      flights = new Map();
+      inFlight.set(registry, flights);
+    }
+    const existing = flights.get(key);
+    if (existing !== undefined) return existing;
+    const promise = runKinCommand(registry, read, { environmentId, input: { orgId } })
+      .then((result) => {
+        if (result._tag === "Success") {
+          let cache = recentSuccess.get(registry);
+          if (cache === undefined) {
+            cache = new Map();
+            recentSuccess.set(registry, cache);
+          }
+          cache.set(key, { value: result.value, at: kinNowMs() });
+        }
+        return result;
+      })
+      .finally(() => {
+        if (flights.get(key) === promise) flights.delete(key);
+      });
+    flights.set(key, promise);
+    return promise;
+  };
   const query = createKinQueryAtomFamily(runtime, {
     label: "kin:access",
     execute: Effect.fn("KinAccess.me")(function* (input: KinAccessMeInput) {
@@ -106,9 +159,15 @@ function makeKinAccess<R, ER>(
       const supervisor = yield* EnvironmentSupervisor.EnvironmentSupervisor;
       const environmentId = supervisor.target.environmentId;
       // A failed read would leave a co-owner on a member's dock until the next refresh.
-      return yield* Effect.suspend(() => read.run(registry, { environmentId, input })).pipe(
-        Effect.retry({ times: 4, schedule: Schedule.exponential("1 second") }),
-      );
+      return yield* Effect.suspend(() =>
+        Effect.promise(() => readOnce(registry, environmentId, input.orgId, false)).pipe(
+          Effect.flatMap((result) =>
+            result._tag === "Success"
+              ? Effect.succeed(result.value)
+              : Effect.failCause(result.cause),
+          ),
+        ),
+      ).pipe(Effect.retry({ times: 4, schedule: Schedule.exponential("1 second") }));
     }),
     staleTimeMs: 30_000,
     // A kind change moves `leads` and `people` for everyone, members included; a country chosen
@@ -171,7 +230,16 @@ function makeKinAccess<R, ER>(
       return AsyncResult.getOrElse(get(query({ environmentId, input: { orgId } })), () => null);
     }).pipe(Atom.withLabel(`kin:access:me:${environmentId}`)),
   );
-  return { accessAtom, knownAtom, kindFailedAtom, retryKind, ownerLevelAtom, meAtom, query };
+  return {
+    accessAtom,
+    knownAtom,
+    kindFailedAtom,
+    retryKind,
+    ownerLevelAtom,
+    meAtom,
+    query,
+    readOnce,
+  };
 }
 
 const accessByRuntime = new WeakMap<object, ReturnType<typeof makeKinAccess>>();
@@ -201,6 +269,16 @@ export function kinAccessKnownAtom<R, ER>(
   environmentId: EnvironmentId,
 ) {
   return kinAccessAtoms(runtime).knownAtom(environmentId);
+}
+
+/** Shares an in-flight or freshly-settled `kin.access.me` read with `kinTeamAccessAtom`. */
+export function readKinTeamAccess<R, ER>(
+  runtime: Atom.AtomRuntime<EnvironmentRegistry.EnvironmentRegistry | R, ER>,
+  registry: AtomRegistry.AtomRegistry,
+  environmentId: EnvironmentId,
+  orgId: KinAccessMeInput["orgId"],
+) {
+  return kinAccessAtoms(runtime).readOnce(registry, environmentId, orgId, true);
 }
 
 /** A route can name another company than the directory's first. Use its own live access answer. */
