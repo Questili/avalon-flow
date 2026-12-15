@@ -153,6 +153,8 @@ const exceptions: Readonly<Record<string, string>> = {
   "work/crm.ts": "SUMMARY_CAP",
   "work/deals.ts": "CONCERN_LABEL_MAX KIN_DEAL_CONCERNS_CAP PIPELINE_MINE_CAP",
   "work/docBody.ts": "DOC_BODY_MAX",
+  // Payment cards outside text may ask for in one turn: a guard against flooding the owner.
+  "work/leadMoney.ts": "OUTSIDE_CARDS_PER_TURN",
   "work/draftOpening.ts": "DRAFT_TEXT_MAX OPENING_MAX",
   "work/importUndo.ts": "MAX_LISTED",
   "work/leadStatements.ts": "CHAT_LIMIT",

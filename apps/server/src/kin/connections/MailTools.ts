@@ -42,7 +42,12 @@ import {
   receivedAfter,
   receivedAmong,
 } from "./MailProvider.ts";
-import { looksLikeSignInMail, senderVerdictForAddress, WITHHELD } from "./MailText.ts";
+import {
+  looksLikeSignInMail,
+  senderCheckForAddress,
+  senderCheckReasonText,
+  WITHHELD,
+} from "./MailText.ts";
 import type { ListedTool } from "./Pinning.ts";
 import { type MailFile } from "./MailProvider.ts";
 import { DAY_MS } from "../durations.ts";
@@ -746,23 +751,28 @@ const call = Effect.fn("KinMail.call")(function* (
         threadId,
         account: mailbox.account,
         receivedBy: receivedBy(mailbox, incoming),
-        messages: shown.map((message) => ({
-          ...(!message.providerMessageId ? {} : { messageId: message.providerMessageId }),
-          from: message.from,
-          webLink: message.webLink,
-          to: message.toLine,
-          cc: message.ccLine,
-          date: message.date,
-          subject: message.subject,
-          senderCheck: senderVerdictForAddress(message.authResults, message.fromAddress),
-          text: shownText(
-            message.subject,
-            message.body?.text ?? "",
-            message.providerMessageId || null,
-            readOn === undefined ? 0 : from,
-          ),
-          attachments: message.body?.attachments ?? [],
-        })),
+        messages: shown.map((message) => {
+          const check = senderCheckForAddress(message.authResults, message.fromAddress);
+          const checkReason = senderCheckReasonText(check.reason);
+          return {
+            ...(!message.providerMessageId ? {} : { messageId: message.providerMessageId }),
+            from: message.from,
+            webLink: message.webLink,
+            to: message.toLine,
+            cc: message.ccLine,
+            date: message.date,
+            subject: message.subject,
+            senderCheck: check.verdict,
+            ...(checkReason === null ? {} : { senderCheckReason: checkReason }),
+            text: shownText(
+              message.subject,
+              message.body?.text ?? "",
+              message.providerMessageId || null,
+              readOn === undefined ? 0 : from,
+            ),
+            attachments: message.body?.attachments ?? [],
+          };
+        }),
       });
     }
     case MAIL_TOOL.events: {

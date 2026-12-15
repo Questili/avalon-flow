@@ -105,6 +105,18 @@ describe("kinBankHero", () => {
     });
   });
 
+  it("says after the figure's source when alert mails since it were set aside", () => {
+    const [figure] = (
+      kinBankHero(
+        withFigures([balance({ line: "2 bank alerts since then set aside" })]),
+        now,
+      ) as Extract<ReturnType<typeof kinBankHero>, { state: "read" }>
+    ).figures;
+    expect(figure?.source).toBe(
+      "HDFC Account ••4821 · bank alert, today 2:20 PM · 2 bank alerts since then set aside",
+    );
+  });
+
   it("words a positive expense movement as refunded, not out", () => {
     const cashWithExpense = (minor: number) =>
       withFigures([

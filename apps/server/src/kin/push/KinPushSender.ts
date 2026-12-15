@@ -633,8 +633,8 @@ const make = Effect.gen(function* () {
   });
 
   /**
-   * What `messageId` is about for `personId`, from the names in it they may open: what the chat
-   * shows them. None when it can't be read; the push still opens the chat.
+   * What Kin's own notice `messageId` is about for `personId`, from the names in it they may open.
+   * None for anyone else's line, or when it can't be read: the push opens the chat at the message.
    */
   const subjectFor = Effect.fn("KinPushSender.subjectFor")(
     function* (orgId: KinOrgId, messageId: KinMessageId, personId: KinPersonId) {
@@ -680,24 +680,18 @@ const make = Effect.gen(function* () {
           ),
         };
       }
+      // A person's or agent's line may want an answer, so it opens at itself, never at a record
+      // it names (an invoice would open Money). Only Kin's notice of work opens that work.
+      if (message.value.author._tag !== "system") return undefined;
       const [linked] = yield* withLinks(orgId, reader, [message.value]).pipe(
         Effect.provideService(SqlClient.SqlClient, sql),
       );
       const subject = linked === undefined ? undefined : (kinMessageSubject(linked) ?? undefined);
       if (subject?._tag !== "record") return { subject, landing: undefined };
-      const deals =
-        subject.kind === "entry"
-          ? yield* sql`SELECT 1 FROM kin_records WHERE org_id = ${orgId}
-              AND key = ${subject.key} AND register_id = 'deals' LIMIT 1`
-          : [];
+      if (subject.kind !== "task" && subject.kind !== "project") return undefined;
       return {
         subject,
-        landing: {
-          _tag: "record",
-          recordKind: deals.length > 0 ? "deal" : subject.kind,
-          key: subject.key,
-          fallback,
-        } as const,
+        landing: { _tag: "record", recordKind: subject.kind, key: subject.key, fallback } as const,
       };
     },
     Effect.catch((error) =>

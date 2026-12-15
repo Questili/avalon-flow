@@ -5,6 +5,8 @@ import {
   htmlToText,
   looksLikeSignInMail,
   messageBody,
+  senderCheck,
+  senderCheckSummary,
   senderVerdict,
 } from "./MailText.ts";
 
@@ -133,7 +135,41 @@ describe("MailText", () => {
     ["a second pass first", [otherPass, pass], "not checked"],
     ["a second pass last", [pass, otherPass], "not checked"],
     ["a Gmail-named receiver", [`mx.google.com; ${pass}`], "not checked"],
-    ["a Microsoft-named receiver", [`mx.microsoft.com; ${pass}`], "not checked"],
+    ["Microsoft's named stamp", [`mx.microsoft.com 1; ${pass}`], "passed"],
+    [
+      "Microsoft's named stamp with two signatures",
+      [
+        `mx.microsoft.com 1; spf=pass (sender IP is 203.0.113.9) smtp.mailfrom=mail.${domain}; dkim=pass (signature was verified) header.d=${domain};dkim=pass (signature was verified) header.d=relay.example;dmarc=pass action=none header.from=${domain};compauth=pass reason=100`,
+      ],
+      "passed",
+    ],
+    ["Microsoft's named stamp that failed", [`mx.microsoft.com 1; ${fail}`], "failed"],
+    ["Microsoft's name without its version", [`mx.microsoft.com; ${pass}`], "not checked"],
+    ["another server's name", [`mx.harborbank.example 1; ${pass}`], "not checked"],
+    ["an unknown first result", [`relay=1; ${pass}`], "not checked"],
+    [
+      "compauth that did not pass",
+      [
+        `mx.microsoft.com 1; ${pass.replace("compauth=pass reason=100", "compauth=fail reason=601")}`,
+      ],
+      "not checked",
+    ],
+    [
+      "compauth split by a comment",
+      [`mx.microsoft.com 1; ${pass.replace("compauth=pass", "comp(x)auth=pass")}`],
+      "not checked",
+    ],
+    [
+      "a DMARC failure with a comment against its result",
+      [`mx.microsoft.com 1; dmarc=fail(p=reject)header.from=${domain}; ${pass}`],
+      "failed",
+    ],
+    ["Microsoft's name twice", [`mx.microsoft.com 1; mx.microsoft.com 1; ${pass}`], "not checked"],
+    [
+      "a named stamp beside a second result",
+      [`mx.microsoft.com 1; ${pass}`, otherPass],
+      "not checked",
+    ],
     ["missing compauth", [pass.split("; compauth=")[0]!], "not checked"],
     [
       "compauth in a comment",
@@ -159,5 +195,68 @@ describe("MailText", () => {
     expect(senderVerdict(auth, domain)).toBe(verdict);
     expect(dmarcPassedFor(auth, domain)).toBe(verdict === "passed");
     expect(dmarcPassedFor(auth, `other.${domain}`)).toBe(false);
+  });
+
+  it.each([
+    ["Gmail with no stamp", [], "not checked", "no_stamp"],
+    [
+      "Gmail with unrecognised stamp",
+      ["mx.relay.example; dmarc=pass"],
+      "not checked",
+      "unknown_stamp",
+    ],
+    [
+      "Gmail with no DMARC for domain",
+      ["mx.google.com; dkim=pass"],
+      "not checked",
+      "no_dmarc_for_domain",
+    ],
+    [
+      "Microsoft with no stamp",
+      { receiver: "microsoft" as const, results: [] },
+      "not checked",
+      "no_stamp",
+    ],
+    [
+      "Microsoft with two stamps",
+      { receiver: "microsoft" as const, results: [pass, otherPass] },
+      "not checked",
+      "multiple_stamps",
+    ],
+    [
+      "Microsoft with unrecognised stamp shape",
+      { receiver: "microsoft" as const, results: [`mx.microsoft.com; ${pass}`] },
+      "not checked",
+      "unknown_stamp",
+    ],
+    [
+      "Microsoft without compauth",
+      { receiver: "microsoft" as const, results: [pass.split("; compauth=")[0]!] },
+      "not checked",
+      "no_compauth",
+    ],
+    [
+      "Microsoft without DMARC for this domain",
+      {
+        receiver: "microsoft" as const,
+        results: [pass.replace(`header.from=${domain}`, `header.from=mail.${domain}`)],
+      },
+      "not checked",
+      "no_dmarc_for_domain",
+    ],
+    [
+      "Microsoft draft",
+      { receiver: "microsoft" as const, results: [pass], isDraft: true },
+      "not checked",
+      "draft",
+    ],
+    ["Microsoft pass", { receiver: "microsoft" as const, results: [pass] }, "passed", null],
+    ["Microsoft fail", { receiver: "microsoft" as const, results: [fail] }, "failed", null],
+  ] as const)("reports the sender-check reason for %s", (_name, results, verdict, reason) => {
+    expect(senderCheck(results, domain)).toEqual({ verdict, reason });
+    const summary = senderCheckSummary(verdict, reason);
+    if (verdict === "not checked") expect(summary).toMatch(/^not checked \(.+\)$/);
+    else if (verdict === "failed") expect(summary).toBe("failed");
+    else expect(summary).toBeUndefined();
   });
 });

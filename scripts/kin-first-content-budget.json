@@ -1,0 +1,40 @@
+{
+  "measuredCommit": "d2a0dc7e6d",
+  "runsPerExecution": 5,
+  "seed": "lifecycle",
+  "throttle": false,
+  "marginNote": "Budgets are set to ~3.5-4x local unthrottled medians (with a 1,000 ms floor for FCP) to absorb shared GitHub ubuntu-24.04 runner CPU jitter while still catching genuine startup regressions. Re-calibrate against the first nightly CI run's medians once observed on GitHub runners.",
+  "ciScheduleNote": "Enforced nightly in .github/workflows/kin.yml (first-content-budget, beside wire-scaled) rather than per-PR because wall-clock browser timings on shared runners are noisy and would cause flaky PR blocks.",
+  "web": {
+    "enforcedInCi": true,
+    "ciJob": ".github/workflows/kin.yml#first-content-budget",
+    "metrics": {
+      "chats-cold.fcpMs": {
+        "description": "Cold load First Contentful Paint on Chats (/kin).",
+        "measuredMedianMs": 40,
+        "budgetMs": 1000
+      },
+      "chats-cold.visibleMs": {
+        "description": "Cold load time to first meaningful content on Chats (/kin: Chief of staff + Finance visible).",
+        "measuredMedianMs": 905,
+        "budgetMs": 3500
+      },
+      "tasks-cold.fcpMs": {
+        "description": "Cold load First Contentful Paint on Tasks (/kin/:env/:org/tasks).",
+        "measuredMedianMs": 44,
+        "budgetMs": 1000
+      },
+      "tasks-cold.visibleMs": {
+        "description": "Cold load time to first meaningful content on Tasks (first two seeded task rows visible).",
+        "measuredMedianMs": 1389,
+        "budgetMs": 5000
+      }
+    }
+  },
+  "phone": {
+    "enforcedInCi": false,
+    "ciNote": "Phone cold start requires an iOS Simulator or Android Emulator and cannot run on Linux CI runners.",
+    "measureCommand": "vp run mobile:metrics run --build release --device \"iPhone 16 Pro\" --cases switch-short --rounds 5 --out /tmp/mobile-metrics-release.json (and for cold launch to first content: launch the release build 5 times cold on the simulator, recording median launch-to-first-content; on apps/mobile-nitro capture the signpost delta from process launch to the first com.apple.coreanimation Commit after CollectionView CellForItem and the home-rows-loaded mark from apps/mobile-nitro/src/platform/startupTrace.ts)",
+    "recordMetric": "Median of 5 cold launches (ms) from app launch to Chats rows visible (home-rows-loaded / first Commit after CellForItem on Nitro; plus switch-short first-visit contentMs from mobile:metrics --build release)."
+  }
+}

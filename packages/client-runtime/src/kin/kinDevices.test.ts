@@ -140,6 +140,20 @@ describe("kinRemoveDeviceCopy", () => {
     const detail = kinRemoveDeviceCopy(phone, true).detail;
     expect(detail.match(/This also ends .*?\./)?.[0] ?? null).toBe(sentence);
   });
+
+  it.each([
+    ["no count", undefined, null],
+    ["none open", 0, null],
+    ["one open", 1, "1 join link it made that nobody has used will stop working."],
+    ["two open", 2, "2 join links it made that nobody has used will stop working."],
+  ] as const)(
+    "says the join links it sent that nobody used: %s",
+    (_name, invitesMade, sentence) => {
+      const phone = device("phone", invitesMade === undefined ? {} : { invitesMade });
+      const detail = kinRemoveDeviceCopy(phone, true).detail;
+      expect(detail.match(/\d+ join links? .*?\./)?.[0] ?? null).toBe(sentence);
+    },
+  );
 });
 
 describe("kinRemoveDeviceProblem", () => {
@@ -186,6 +200,23 @@ describe("kinOwnerSignOutDetail", () => {
     expect(kinOwnerSignOutDetail({ ...phone, devices: [here], recoveryCode: null })).toMatch(
       /you'll need a new sign-in link from the computer your Avalon Flow runs on/,
     );
+  });
+
+  it("first says the join links this device sent that nobody used stop working", () => {
+    const sent = device("this", { current: true, invitesMade: 2 });
+    expect(
+      kinOwnerSignOutDetail({ devices: [sent, device("phone")], recoveryCode: null, nowMs: now }),
+    ).toBe(
+      "2 join links it made that nobody has used will stop working. You stay signed in on 1 other device.",
+    );
+    expect(
+      kinOwnerSignOutDetail({
+        devices: [sent],
+        recoveryCode: null,
+        nowMs: now,
+        device: "phone",
+      }),
+    ).toMatch(/^2 join links it made .* working\. This is the last device signed in as you\./);
   });
 
   it("says the careful thing before the list has loaded", () => {

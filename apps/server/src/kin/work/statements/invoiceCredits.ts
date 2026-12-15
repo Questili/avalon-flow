@@ -309,6 +309,8 @@ export const bankShowsPayment = Effect.fn("KinStatements.bankShowsPayment")(func
     minMinor: cash.minor,
     fromDay: invoice.issued,
     matches: (row) => {
+      // Only the exact cash shows this payment; a bigger credit is other money.
+      if (row.amountMinor !== cash.minor) return false;
       const offer =
         invoiceOffer(row, invoice, cash.currency, withholds) ??
         overOffer(row, invoice, cash.currency);

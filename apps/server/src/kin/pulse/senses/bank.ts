@@ -108,10 +108,17 @@ export const unreadableBankAlerts = Effect.fn("KinPulse.unreadableBankAlerts")(f
   finance?: SenseContext["finance"],
 ) {
   const sql = yield* SqlClient.SqlClient;
-  const [alerts] = yield* sql<{ count: number; unread: number; first: number; last: number }>`SELECT
+  const [alerts] = yield* sql<{
+    count: number;
+    unread: number;
+    unverified: number;
+    first: number;
+    last: number;
+  }>`SELECT
     COUNT(*) AS count, MIN(sent_at) AS first, MAX(sent_at) AS last,
-    SUM(CASE WHEN reference = ${UNREAD_ALERT_MARKER} THEN 1 ELSE 0 END) AS unread
-    FROM kin_bank_alerts WHERE org_id = ${ctx.orgId} AND outcome = 'unparsed'
+    SUM(CASE WHEN reference = ${UNREAD_ALERT_MARKER} THEN 1 ELSE 0 END) AS unread,
+    SUM(CASE WHEN outcome = 'unverified' THEN 1 ELSE 0 END) AS unverified
+    FROM kin_bank_alerts WHERE org_id = ${ctx.orgId} AND outcome IN ('unparsed', 'unverified')
       AND sent_at BETWEEN ${ctx.at - 14 * DAY_MS} AND ${ctx.at}
     HAVING COUNT(*) > 0`;
   if (alerts === undefined) return undefined;
@@ -119,12 +126,16 @@ export const unreadableBankAlerts = Effect.fn("KinPulse.unreadableBankAlerts")(f
     formatKinWhen(ms, "day", { zone: ctx.zone, locale: KIN_TEXT_LOCALE });
   const first = when(alerts.first);
   const last = when(alerts.last);
-  const { count, unread } = alerts;
+  const { count, unread, unverified } = alerts;
   const sent = first === last ? first : `between ${first} and ${last}`;
-  const noModel =
-    unread === 0
+  const them = (part: number) =>
+    part === count ? (count === 1 ? "it" : "them") : `${part} of them`;
+  const noModel = unread === 0 ? "" : ` No model was available to read ${them(unread)}.`;
+  // A mail the receiving server didn't vouch for is set aside, not lost: the agent is told.
+  const notConfirmed =
+    unverified === 0
       ? ""
-      : ` No model was available to read ${unread === count ? (count === 1 ? "it" : "them") : `${unread} of them`}.`;
+      : ` The receiving mail server couldn't confirm ${them(unverified)} came from the bank.`;
   return {
     sense: UNREADABLE_BANK_ALERTS_KEY,
     family: "money",
@@ -132,12 +143,12 @@ export const unreadableBankAlerts = Effect.fn("KinPulse.unreadableBankAlerts")(f
     subject: {
       kind: "bank",
       key: "bank-alerts",
-      title: `${count} bank alert${count === 1 ? "" : "s"} could not be read`,
+      title: `${count} bank alert${count === 1 ? "" : "s"} could not be ${unverified === 0 ? "read" : "counted"}`,
     },
     scope: {},
     since: iso(alerts.first),
     measure: { value: count, unit: "count", threshold: 1, from: { _tag: "default" } },
-    consequence: `Sent ${sent}.${noModel} Money may have moved that is not in Bank transactions. Open the mail to see the amount; it can be recorded by hand.`,
+    consequence: `Sent ${sent}.${noModel}${notConfirmed} Money may have moved that is not in Bank transactions. Open the mail to see the amount; it can be recorded by hand.`,
     actor: agentOrOwner(finance),
     sensitive: true,
     wake: "brief",
