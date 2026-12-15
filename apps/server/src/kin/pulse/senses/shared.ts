@@ -46,6 +46,7 @@ export type SensedFact = Omit<KinPulseFact, "handled"> & {
   readonly endsAt?: number;
   /** The section whose switch silences it, when its sense alone doesn't say: a list's own too. */
   readonly section?: SectionId | `list:${string}`;
+  readonly hideNumber?: boolean;
   readonly overflow?: Overflow;
   readonly extraSection?: SectionId;
   readonly paymentChoice?: Pick<CreditMatch, "credit"> & {

@@ -74,7 +74,7 @@ const teammatesNamed = Effect.fn("SpaceProcesses.teammatesNamed")(function* (
   const rows = yield* sql<{ name: string }>`SELECT display_name AS name FROM kin_people p
     WHERE org_id = ${orgId} AND person_id IN ${sql.in([...ids])} AND removed_at IS NULL
       AND NOT ${sql.literal(isOwnerLevelSql("p"))} ORDER BY display_name`;
-  return rows.map((row) => row.name);
+  return rows.map((row) => `"${escape(row.name, '"')}"`);
 });
 
 const listed = (items: readonly string[]) =>
