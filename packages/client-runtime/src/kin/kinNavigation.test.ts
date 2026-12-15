@@ -361,6 +361,15 @@ describe("kinSettingsGroups", () => {
     ]);
     expect(kinSettingsPageOf("workspace", member)).toBe("deals");
     expect(kinSettingsPageOf("agents", member)).toBe("profile");
+    const peopleHolder = kinSettingsGroups({
+      ...ROLES.member,
+      notifications: false,
+      recommendations: false,
+      team: true,
+    });
+    expect(peopleHolder[1]?.pages).toContain("team");
+    expect(kinSettingsPageOf("team", peopleHolder)).toBe("team");
+    expect(kinSettingsPageOf("team", member)).toBe("profile");
     const delegated = kinSettingsGroups({
       ...ROLES.member,
       notifications: false,

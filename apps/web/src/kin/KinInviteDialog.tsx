@@ -1,3 +1,4 @@
+import { useAtomValue } from "@effect/atom-react";
 import {
   KIN_NEW_TEAMMATE_SEES,
   KIN_PLACE_SWITCHES,
@@ -47,6 +48,7 @@ import { Textarea } from "../components/ui/textarea";
 import { namedClipboardTarget, useCopyToClipboard } from "../hooks/useCopyToClipboard";
 import { usePreparedConnection } from "../state/session";
 import { useKinFormDiscard } from "./KinFormDiscard";
+import { kinClient } from "./kinClient";
 import { useNowMinuteMs } from "./useKinClock";
 import { useKinPublicUrl } from "./useKinOwnerLevel";
 import { useKinSectionNamed } from "./useKinShell";
@@ -86,6 +88,7 @@ export function KinInviteDialog(props: {
       <DialogPopup className="max-w-lg">
         {props.state.stage === "name" ? (
           <NameForm
+            environmentId={props.environmentId}
             busy={busy}
             setBusy={setBusy}
             actions={props.actions}
@@ -114,6 +117,7 @@ export function KinInviteDialog(props: {
 }
 
 function NameForm(props: {
+  readonly environmentId: EnvironmentId;
   readonly busy: boolean;
   readonly setBusy: (busy: boolean) => void;
   readonly actions: KinTeamActions;
@@ -135,6 +139,7 @@ function NameForm(props: {
   const [sees, setSees] = useState<KinPersonPlaceSwitches>(KIN_NEW_TEAMMATE_SEES);
   // What they see starts at the usual and waits behind More, so adding someone is one field.
   const [more, setMore] = useState(false);
+  const mayChooseSees = useAtomValue(kinClient.personSetPlaces.permissionAtom(props.environmentId));
   const nameId = useId();
   const checked = kinTeammateNameCheck(name);
   const match = kinTeammateNameMatch(props.list, name);
@@ -151,8 +156,8 @@ function NameForm(props: {
       displayName: person?.displayName ?? checked.name,
       personId: person?.personId ?? null,
       ...(newPerson === true ? { newPerson } : {}),
-      // Someone coming back gets back what they had; only someone new starts with these.
-      ...(person === null ? { sees } : {}),
+      // Someone coming back gets back what they had; only owners choose what someone new sees.
+      ...(person === null && mayChooseSees ? { sees } : {}),
       replaces:
         person === null
           ? null
@@ -201,7 +206,7 @@ function NameForm(props: {
               <AlertDescription>{match}</AlertDescription>
             </Alert>
           )}
-          {more ? null : (
+          {!mayChooseSees || more ? null : (
             <button
               type="button"
               aria-expanded={false}
@@ -218,7 +223,7 @@ function NameForm(props: {
               />
             </button>
           )}
-          {!more ? null : (
+          {!mayChooseSees || !more ? null : (
             <fieldset className="flex flex-col gap-3">
               <legend className="mb-2 text-sm font-medium text-foreground">
                 {KIN_TEAM_COPY.canSee}

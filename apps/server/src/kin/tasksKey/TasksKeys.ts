@@ -24,6 +24,7 @@ import { KinIdentity } from "../chat/KinIdentity.ts";
 import { publicAddress } from "../publicAddress.ts";
 import { KinRefreshObserver } from "../chat/KinRefreshHub.ts";
 import { ownerLevel } from "../people/KinAccess.ts";
+import { holds } from "../people/handoverRows.ts";
 import { workFailure } from "../work/recordRows.ts";
 import { isTasksKey, TasksKeyAudience } from "./audience.ts";
 import { iso } from "../dayText.ts";
@@ -112,13 +113,17 @@ const liveKeys = Effect.fn("KinTasksKeys.liveKeys")(function* (
   return rows.map(({ subject, ...row }) => ({ ...row, reach: reachOf(subject) }));
 });
 
-/** Who may end a key: its holder or any owner. */
+/** Who may end a key: its holder, any owner, or a `people` holder for a teammate's. */
 const mayRevoke = Effect.fn("KinTasksKeys.mayRevoke")(function* (
   orgId: KinOrgId,
   by: KinPersonId,
   holder: KinPersonId,
 ) {
-  return holder === by || (yield* ownerLevel(orgId, by));
+  return (
+    holder === by ||
+    (yield* ownerLevel(orgId, by)) ||
+    ((yield* holds(orgId, by, "people")) && !(yield* ownerLevel(orgId, holder)))
+  );
 });
 
 /** The person signed in on this app session, never a key: who a key is made for and by. */
@@ -192,14 +197,18 @@ export const issue = Effect.fn("KinTasksKeys.issue")(function* (
   }).pipe(sql.withTransaction, workFailure);
 });
 
-/** The caller's own live keys; the owner level may read anyone's. */
+/** The caller's own live keys; the owner level reads anyone's, and `people` reads teammates'. */
 export const list = Effect.fn("KinTasksKeys.list")(function* (
   session: AuthenticatedSession,
   input: KinTasksKeysListInput,
 ) {
   const person = yield* caller(session, input.orgId);
   const whose = input.personId ?? person.personId;
-  if (whose !== person.personId && !(yield* ownerLevel(input.orgId, person.personId)))
+  if (
+    whose !== person.personId &&
+    !(yield* ownerLevel(input.orgId, person.personId)) &&
+    !(yield* mayRevoke(input.orgId, person.personId, whose))
+  )
     return yield* missing;
   const now = yield* Clock.currentTimeMillis;
   const canRevoke = yield* mayRevoke(input.orgId, person.personId, whose);

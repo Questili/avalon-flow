@@ -345,6 +345,7 @@ export function KinProfileBody(props: KinProfileTarget & { readonly afterProfile
     personId,
   );
   const ownerLevel = useKinOwnerLevelKnown(environmentId);
+  const mayManagePeople = useAtomValue(kinClient.inviteCreate.permissionAtom(environmentId));
   const [editing, setEditing] = useState<KinProfileFocus | null>(null);
   if (profile === null)
     return (
@@ -408,7 +409,7 @@ export function KinProfileBody(props: KinProfileTarget & { readonly afterProfile
           />
         </KinSettingsSection>
       )}
-      {mine || ownerLevel === true ? (
+      {mine || ownerLevel === true || (mayManagePeople && mayEdit) ? (
         <KinTasksKeysSection
           environmentId={environmentId}
           orgId={orgId}

@@ -262,6 +262,19 @@ describe("kinTeamView", () => {
       link: "devices",
       remove: true,
     });
+    // A teammate handed `people` gets link/cancel/remove for teammates, never for owners.
+    expect(kinTeammateActions(joined!, "member", true).remove).toBe(true);
+    expect(kinTeammateActions(joined!, "member", true).link?.label).toBe("Link for another device");
+    expect(kinTeammateActions(coOwner, "member", true)).toEqual({
+      link: null,
+      cancel: null,
+      remove: false,
+    });
+    expect(kinTeammateActions(joined!, "member", false)).toEqual({
+      link: null,
+      cancel: null,
+      remove: false,
+    });
   });
 
   it("warns, never refuses, when a new name shares a first name with the team or an open invite", () => {

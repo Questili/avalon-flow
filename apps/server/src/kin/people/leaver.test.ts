@@ -71,6 +71,7 @@ import { personSeesRecord } from "../work/recordSight.ts";
 import { viewerOfPeople } from "../work/teamView.ts";
 import { KinAsks } from "../questions/KinAsks.ts";
 import * as People from "./KinPeople.ts";
+import { runLeaver } from "./leaver.ts";
 
 // Invented: Rhea's Ambermill. Zoya sells and leaves; Arjun sells too; Meera is a co-owner; Dev
 // delivers with Clients off and holds no client.
@@ -1539,4 +1540,64 @@ it.effect("lists every column that holds a person or an agent, so leaving covers
       ),
     ),
   ),
+);
+
+it.effect(
+  "leaver: a teammate handed people can hand over a leaver's work and loses it on takeBack",
+  () =>
+    run((ctx) =>
+      Effect.gen(function* () {
+        const { orgId, owner, sql } = ctx;
+        yield* ctx.people.removeAccess(ownerSession, { orgId, personId: zoyaId });
+        const [gone] = yield* sql<{ removedAt: number }>`SELECT removed_at AS "removedAt"
+        FROM kin_people WHERE org_id = ${orgId} AND person_id = ${zoyaId}`;
+        const [card] = yield* cards(ctx);
+        const plan = {
+          kind: "leaver" as const,
+          personId: zoyaId,
+          personName: "Zoya",
+          removedAt: gone!.removedAt,
+          to: { personId: arjunId, name: "Arjun" },
+        };
+        // Without `people`, Arjun is refused on both `handOverLeaver` and `runLeaver`.
+        assert.strictEqual(
+          (yield* Deals.handOverLeaver({ orgId, by: arjunId, from: zoyaId, to: arjunId }).pipe(
+            Effect.flip,
+          )).reason,
+          "not_allowed",
+        );
+        const leaverRefusal = yield* runLeaver(
+          { orgId, widget: { widgetId: card!.widgetId }, personId: arjunId },
+          plan,
+          ctx.chats,
+        ).pipe(Effect.flip);
+        assert.strictEqual(
+          leaverRefusal._tag === "KinChatError" ? leaverRefusal.reason : leaverRefusal._tag,
+          "not_allowed",
+        );
+
+        // Hand `people` to Arjun: `runLeaver` hands Zoya's open work over.
+        yield* sql`INSERT INTO kin_handovers (org_id, person_id, thing, scope, given_by, given_at)
+        VALUES (${orgId}, ${arjunId}, 'people', '', ${owner.personId}, 1)`;
+        const outcome = yield* runLeaver(
+          { orgId, widget: { widgetId: card!.widgetId }, personId: arjunId },
+          plan,
+          ctx.chats,
+        );
+        assert.strictEqual(outcome.title, "Given to Arjun");
+        assert.deepStrictEqual(
+          yield* holders(ctx),
+          ctx.keys.map(() => arjunId),
+        );
+
+        // Taking `people` back refuses Arjun again at once.
+        yield* sql`DELETE FROM kin_handovers WHERE org_id = ${orgId} AND person_id = ${arjunId} AND thing = 'people'`;
+        assert.strictEqual(
+          (yield* Deals.handOverLeaver({ orgId, by: arjunId, from: zoyaId, to: arjunId }).pipe(
+            Effect.flip,
+          )).reason,
+          "not_allowed",
+        );
+      }),
+    ),
 );

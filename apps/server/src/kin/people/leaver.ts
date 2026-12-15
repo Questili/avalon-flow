@@ -29,7 +29,8 @@ import { CHIEF_OF_STAFF_DOMAIN, liveLead } from "../lead/orgLeads.ts";
 import { noticeHolder } from "../pulse/holderNotice.ts";
 import type { LeaverPlan } from "../widgets/cardPlans.ts";
 import { handOverLeaver, LEAVER_OWNERS_ONLY, type LeaverHeld, leaverHeld } from "../work/deals.ts";
-import { isOwnerLevelSql, ownerLevel } from "./KinAccess.ts";
+import { isOwnerLevelSql } from "./KinAccess.ts";
+import * as Handovers from "./KinHandovers.ts";
 import { scheduleState } from "../triggers/scheduleLive.ts";
 import { ScopedMemoryStore } from "../storage/ScopedMemoryStore.ts";
 
@@ -241,7 +242,7 @@ export const runLeaver = Effect.fn("KinLeaver.run")(function* (
 ) {
   const { orgId } = tap;
   const sql = yield* SqlClient.SqlClient;
-  if (!(yield* ownerLevel(orgId, tap.personId))) return yield* LEAVER_OWNERS_ONLY;
+  if (!(yield* Handovers.holds(orgId, tap.personId, "people"))) return yield* LEAVER_OWNERS_ONLY;
   const gone = plan.personName;
   const [me] = yield* sql<{ name: string }>`SELECT display_name AS name FROM kin_people
     WHERE org_id = ${orgId} AND person_id = ${tap.personId}`;
