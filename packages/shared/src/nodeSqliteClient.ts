@@ -399,6 +399,8 @@ const makeWorkerConnection = Effect.fnUntraced(function* (options: {
   const pendingSavepoints: string[] = [];
   // A replacement writer would lose the pragmas callers set on it, such as foreign_keys.
   let writerStopped: string | undefined;
+  // After close, a late read (a detached fiber during a stop) fails instead of reopening the file.
+  let closed = false;
 
   const start = () => {
     const worker = new NodeWorkerThreads.Worker(workerSource, {
@@ -575,6 +577,7 @@ const makeWorkerConnection = Effect.fnUntraced(function* (options: {
 
   yield* Effect.addFinalizer(() =>
     Effect.promise(async () => {
+      closed = true;
       const open = current;
       if (open === undefined) return;
       if (options.role === "writer") {
@@ -595,6 +598,7 @@ const makeWorkerConnection = Effect.fnUntraced(function* (options: {
   };
 
   return Effect.suspend((): Effect.Effect<Connection, SqlError> => {
+    if (closed) return Effect.fail(failedWith({ message: `${label} closed` }, "execute"));
     if (current === undefined && writerStopped !== undefined) {
       return Effect.fail(failedWith({ message: writerStopped }, "execute"));
     }
