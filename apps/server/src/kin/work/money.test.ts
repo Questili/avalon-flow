@@ -6619,6 +6619,50 @@ it.effect.each([
   }).pipe(Effect.provide(layer)),
 );
 
+it.effect("a teammate records and voids a payment only while keeping the books", () =>
+  Effect.gen(function* () {
+    yield* seed;
+    yield* defined(1, { template: "invoices" });
+    const sql = yield* SqlClient.SqlClient;
+    const mate = [{ _tag: "person" as const, orgId, personId: KinPersonId.make("mate") }];
+    yield* sql`INSERT INTO kin_people (person_id, org_id, handle, display_name, created_at, access,
+        sees_money) VALUES ('mate', ${orgId}, 'mate', 'Mate', ${at}, 'member', 1)`;
+    yield* scopesNamed(orgId);
+    const records = yield* KinRecords.KinRecords;
+    const { row } = yield* records.create(orgId, system, {
+      originKey: "books-invoice",
+      list: "invoices",
+      title: "Invented Invoice",
+      owner: { _tag: "person", personId: ownerId },
+      amount: { minor: 10_000, currency: "INR" },
+    });
+    yield* OwnerMoney.issue(people, { orgId, key: row.key });
+    const pay = {
+      orgId,
+      key: row.key,
+      amount: { minor: 1_000, currency: "INR" },
+      paidOn: "2026-11-05",
+      clientRequestId: "books-payment",
+    };
+    const refused = <A, E, R>(write: Effect.Effect<A, E, R>) =>
+      Effect.flip(write).pipe(Effect.map((error) => error === OwnerWork.ownerOnly));
+    // Seeing Money alone records nothing.
+    assert.isTrue(yield* refused(OwnerMoney.recordPayment(mate, pay)));
+    yield* sql`INSERT INTO kin_handovers (org_id, person_id, thing, given_by, given_at)
+      VALUES (${orgId}, 'mate', 'books', ${ownerId}, 0)`;
+    yield* OwnerMoney.recordPayment(mate, pay);
+    const [payment] = yield* sql<{ id: string }>`SELECT payment_id AS id FROM kin_record_payments
+      WHERE org_id = ${orgId} AND record_id = ${row.recordId}`;
+    // Voiding the invoice itself stays with owners.
+    assert.isTrue(yield* refused(OwnerMoney.voidEntry(mate, { orgId, key: row.key })));
+    yield* OwnerMoney.voidPayment(mate, { orgId, key: row.key, paymentId: payment!.id });
+    yield* sql`DELETE FROM kin_handovers WHERE person_id = 'mate'`;
+    assert.isTrue(
+      yield* refused(OwnerMoney.recordPayment(mate, { ...pay, clientRequestId: "books-after" })),
+    );
+  }).pipe(Effect.provide(layer)),
+);
+
 describe("an expense typed by hand", () => {
   it.effect(
     "is the owner level's, makes the Expenses list the first time, and keeps its receipt",

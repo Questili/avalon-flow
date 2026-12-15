@@ -87,6 +87,19 @@ it("requires the Usage grant and the owner level for daily cache figures, with a
     expect(accepts({ localDate })).toBe(false);
 });
 
+it.each(["kin.work.recordPayment", "kin.work.voidPayment"] as const)(
+  "%s takes the books: seeing Money alone records nothing",
+  (tag) => {
+    const access = kinRpcAccess(tag);
+    expect(access).toBe("handover:books");
+    if (access === undefined) throw new Error("Missing access entry");
+    expect(kinAccessAllows("co_owner", access)).toBe(true);
+    expect(kinAccessAllows("member", access)).toBe(false);
+    expect(kinAccessAllows("member", access, [{ thing: "money" }])).toBe(false);
+    expect(kinAccessAllows("member", access, [{ thing: "books" }])).toBe(true);
+  },
+);
+
 it.each([
   ["kin.memory.readRules", "handover:agents"],
   ["kin.memory.saveRules", "handover:agents"],

@@ -52,7 +52,16 @@ import { readProfile, setProfile, waitingOnCountry } from "./companyProfile.ts";
 import { wakeRefused } from "./countryWake.ts";
 import { KinRecords } from "./KinRecords.ts";
 import { dates as datesView, moneySummary } from "./moneyViews.ts";
-import { asViewer, found, ownerAtSave, ownerWriter, placeRefusals, theOwner } from "./ownerWork.ts";
+import {
+  asBooks,
+  asViewer,
+  booksHolder,
+  found,
+  ownerAtSave,
+  ownerWriter,
+  placeRefusals,
+  theOwner,
+} from "./ownerWork.ts";
 import { lookaheadPage } from "./page.ts";
 import { chatLinksFor, iso, workFailure } from "./recordRows.ts";
 import { findBankList } from "./statements/bankList.ts";
@@ -608,7 +617,7 @@ export const recordPayment = Effect.fn("KinMoney.recordPayment")(function* (
   people: ReadonlyArray<PersonIdentity>,
   input: KinPaymentInput,
 ) {
-  const person = yield* theOwner(people, input.orgId);
+  const person = yield* booksHolder(people, input.orgId);
   const records = yield* KinRecords;
   // A draft invoice isn't owed until it is issued, so nothing can be paid on it yet.
   const entry = yield* records.get(input.orgId, input.key);
@@ -629,7 +638,7 @@ export const recordPayment = Effect.fn("KinMoney.recordPayment")(function* (
       .pipe(Effect.map(({ row }) => row));
   const { tds } = input;
   // The cash and the TDS are recorded together or not at all.
-  const row = yield* asViewer(
+  const row = yield* asBooks(
     person,
     tds === undefined
       ? pay(input.amount, false)
@@ -648,10 +657,10 @@ export const voidPayment = Effect.fn("KinMoney.voidPayment")(function* (
   people: ReadonlyArray<PersonIdentity>,
   input: KinPaymentVoidInput,
 ) {
-  const person = yield* theOwner(people, input.orgId);
+  const person = yield* booksHolder(people, input.orgId);
   const records = yield* KinRecords;
   yield* found(input.orgId, input);
-  const row = yield* asViewer(
+  const row = yield* asBooks(
     person,
     records.voidPayment(input.orgId, ownerWriter(person), input.key, input.paymentId),
   );
