@@ -117,7 +117,7 @@ Then, in a `kin` shell (`sudo -iu kin`), restore the SQLite replica to a staged 
 
 - **Nightly backup config:** `~/.config/kin/backup.env` (`KIN_BACKUP_DEST`, and `KIN_BACKUP_FLAGS` if needed). On a brand-new host, run the first backup (`systemctl --user start kin-backup`) before `health.sh` reports `OK backup`.
 - **Android push key (if used):** `~/.config/kin/fcm-service-account.json` (`chmod 600`, owned by `kin`), matching `KIN_FCM_SERVICE_ACCOUNT_FILE` in `service.env`.
-- **AI provider sign-ins:** `~/.claude/` and `~/.codex/` are not backed up; the owner signs in again under **Settings → Providers**. (Fenced tokens stored in `service.env`, such as `CLAUDE_CODE_OAUTH_TOKEN`, are restored with `service.env`.)
+- **AI provider sign-ins:** `~/.claude/` and `~/.codex/` are not backed up; the owner signs in again under **Settings → This computer → AI accounts** (phone: **Settings → Agents & automation → Providers**). (Fenced tokens stored in `service.env`, such as `CLAUDE_CODE_OAUTH_TOKEN`, are restored with `service.env`.)
 - **GitHub CLI login (if used):** `~/.config/gh/` is not backed up; the owner reconnects under **Settings → Connections → GitHub**. (Avalon Flow's GitHub App key lives in `userdata/secrets/` and is restored.)
 - **Public HTTPS proxy and certificate (if `KIN_PUBLIC_URL` is set):** point DNS at the restored host and rerun `sudo /root/kin-ops/ops/kin/host/public-address.sh <host>`.
 - **Private host access (Tailscale):** if the host uses Tailscale instead of a public HTTPS address, reinstall/join Tailscale (`sudo tailscale up`), allow `kin` to operate it, and pair devices against the new tailnet address if it changed.

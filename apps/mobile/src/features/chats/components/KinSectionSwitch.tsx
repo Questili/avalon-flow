@@ -19,6 +19,7 @@ import {
   type KinSwitchableSection,
 } from "@t3tools/client-runtime/kin/kinShell";
 import { kinFailureText, kinRetryText } from "@t3tools/client-runtime/kin/kinAnswers";
+import { kinListName } from "@t3tools/client-runtime/kin/kinLists";
 import { kinHeldFollowUps, kinHeldFollowUpsLine } from "@t3tools/client-runtime/kin/kinWatches";
 import { KIN_SET_UP, kinSetUpChief } from "@t3tools/client-runtime/kin/kinSetUp";
 import { squashAtomCommandFailure } from "@t3tools/client-runtime/state/runtime";
@@ -323,7 +324,7 @@ function KinListSectionsSettings(
   const sections = kinListSections(props.shell);
   const shown = new Set(sections.map((section) => section.list));
   const offered = defs.filter((def) => kinListCanBeSection(def) && !shown.has(def.list));
-  const name = (list: string) => defs.find((def) => def.list === list)?.name ?? list;
+  const name = (list: string) => kinListName(list, defs);
   const [busy, setBusy] = useState(false);
   const [problem, setProblem] = useState<string | null>(null);
   const send = async (change: KinSectionChange) => {

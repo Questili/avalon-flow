@@ -124,6 +124,7 @@ import { live as liveKey } from "../tasksKey/TasksKeys.ts";
 import { staleAsksStranded } from "../connections/strandedAsks.ts";
 import { liveScopes } from "../access/liveScopes.ts";
 import { leaverBack, leaverCards, leaverChatOwn } from "./leaver.ts";
+import { activeSharedWorkflows, tellOwnersOrphaned } from "../spaces/programs/message.ts";
 import { pruneTaskChatsForLostAccess } from "../work/taskDiscuss.ts";
 import { personConnections, revokeMailboxes } from "../connections/ConnectionRows.ts";
 import { KinConnections, MAILBOX_GONE } from "../connections/ConnectionsService.ts";
@@ -1580,6 +1581,8 @@ export const make = Effect.gen(function* () {
           const removedAt = before ?? now;
           const leftAt = DateTime.formatIso(DateTime.makeUnsafe(removedAt));
           if (before === null) {
+            const paused =
+              gone.access === "co_owner" ? yield* workflowsOn(input.orgId, input.personId) : [];
             // Removed, they hold no level anywhere; what they had is kept for a new link to restore.
             yield* sql`UPDATE kin_people SET removed_access_json = json_object('access', access,
                 'clients', sees_clients, 'money', sees_money),
@@ -1597,7 +1600,7 @@ export const make = Effect.gen(function* () {
                 })
                 .pipe(Effect.mapError(sqlError("KinPeople.removeAccessAsks")));
             yield* viewMoved(input.orgId, input.personId);
-            if (gone.access === "co_owner") yield* closeStranded(input.orgId, gone);
+            if (gone.access === "co_owner") yield* closeStranded(input.orgId, gone, paused);
             if (Option.isSome(records))
               yield* noteTasks(records.value, caller.personId, input, "accessRemoved");
             if (Option.isSome(chats))
@@ -1806,6 +1809,7 @@ export const make = Effect.gen(function* () {
   const closeStranded = Effect.fn("KinPeople.closeStranded")(function* (
     orgId: KinOrgId,
     gone: Pick<KinPerson, "personId" | "displayName">,
+    paused: ReadonlyArray<{ readonly id: string; readonly rev: number; readonly name: string }>,
   ) {
     const why = `${gone.displayName} is no longer a co-owner here, so this needs asking again.`;
     const now = yield* Clock.currentTimeMillis;
@@ -1820,7 +1824,18 @@ export const make = Effect.gen(function* () {
         widgetId: KinWidgetId.make(widgetId),
         outcome: { title: "Closed", text: `Closed: ${why}` },
       });
+    yield* tellOwnersOrphaned(orgId, gone, paused).pipe(
+      Effect.provideService(SqlClient.SqlClient, sql),
+      Effect.provideService(KinChatService, chats.value),
+      Effect.mapError(toPersistenceSqlError("KinPeople.orphanedWorkflows")),
+    );
   });
+  /** Read before the change that takes their owner level, which pauses these (K300). */
+  const workflowsOn = (orgId: KinOrgId, personId: KinPersonId) =>
+    activeSharedWorkflows(orgId, personId).pipe(
+      Effect.provideService(SqlClient.SqlClient, sql),
+      Effect.mapError(toPersistenceSqlError("KinPeople.workflowsOn")),
+    );
   const setGithubLogin = Effect.fn("KinPeople.setGithubLogin")(function* (
     session: AuthenticatedSession,
     input: KinPeopleSetGithubLoginInput,
@@ -1905,6 +1920,10 @@ export const make = Effect.gen(function* () {
           const was = yield* person(input.orgId, input.personId);
           const before = was.access;
           if (before === input.access) return yield* person(input.orgId, input.personId);
+          const paused =
+            before === "co_owner" && input.access === "member"
+              ? yield* workflowsOn(input.orgId, input.personId)
+              : [];
           yield* sql`UPDATE kin_people SET access = ${input.access}
             WHERE org_id = ${input.orgId} AND person_id = ${input.personId} AND access IS NOT 'owner'`.pipe(
             Effect.mapError(toPersistenceSqlError("KinPeople.setAccess")),
@@ -1912,7 +1931,7 @@ export const make = Effect.gen(function* () {
           yield* scopesMoved(input.orgId, "KinPeople.setAccessScopes");
           yield* viewMoved(input.orgId, input.personId);
           if (before === "co_owner" && input.access === "member")
-            yield* closeStranded(input.orgId, was);
+            yield* closeStranded(input.orgId, was, paused);
           if (input.access === "co_owner") {
             const joinedAt = DateTime.formatIso(
               DateTime.makeUnsafe(yield* Clock.currentTimeMillis),

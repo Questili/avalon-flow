@@ -259,7 +259,7 @@ export const KIN_CLIENTS = {
   show: "Show",
   lookedAfterBy: "Looked after by",
   lookedAfterMe: "Looked after by me",
-  anyone: "Anyone",
+  anyone: "Everyone",
   me: "Me",
   someone: "Someone…",
   order: "Within each: late first, then no next step, then by name.",
@@ -643,7 +643,7 @@ export function kinMineChoices(counts: {
   ];
 }
 
-/** The clients filter's side: Anyone is Everyone, the viewer is Mine; anyone else is neither. */
+/** The clients filter's side: "anyone" is Everyone, the viewer is Mine; anyone else is neither. */
 export function kinClientsSide(
   lookedAfter: KinClientsFilter["lookedAfter"],
   me: KinPersonId | null,
@@ -748,7 +748,7 @@ export function kinCampaignResultOpens(
   };
 }
 
-/** "Me", "Anyone", or whoever else was picked, as the filter's chip names it. */
+/** "Me", "Everyone", or whoever else was picked, as the filter's chip names it. */
 export function kinClientsLookedAfterLabel(
   who: KinClientsFilter["lookedAfter"],
   names: KinWorkNames,
@@ -940,8 +940,8 @@ export function kinClientsNothing(
       : {
           title: "They don't look after any yet",
           detail: prospects
-            ? "Show Anyone to see every client and prospect."
-            : resolve(msg("Show Anyone to see every client.")),
+            ? "Show Everyone to see every client and prospect."
+            : resolve(msg("Show Everyone to see every client.")),
           offerNew: false,
         };
   const shown = kinNothingShown("clients", scope);

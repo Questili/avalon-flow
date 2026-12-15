@@ -38,6 +38,8 @@ export const cardDecision = (input: {
   readonly label: string;
   /** The answerer's handle, as memory names who said a thing. */
   readonly by: string;
+  /** Outside-read stamp of the turn that wrote the card, if any. */
+  readonly outsideSource?: string;
 }): KinDecision | undefined => {
   const card = Option.getOrUndefined(decodeChoice(input.widget.state));
   if (card === undefined || card.send !== undefined) return undefined;
@@ -58,6 +60,7 @@ export const cardDecision = (input: {
     source: chatSource(input.widget.chatId, input.widget.messageId),
     chat: input.widget.chatId,
     link: `card:${input.widget.widgetId}`,
+    ...(input.outsideSource === undefined ? {} : { outsideSource: input.outsideSource }),
   };
 };
 
@@ -72,6 +75,8 @@ export const discussionDecision = (input: {
   readonly chatId: KinChatId;
   /** The discussion's last message: the decider's own words. */
   readonly messageId: KinMessageId;
+  /** Outside-read stamp carried into the decision, if any. */
+  readonly outsideSource?: string;
 }): KinDecision => ({
   itemId: idOf(input.orgId, `discussion:${input.discussionId}`),
   title: oneLine(input.topic).slice(0, TITLE_MAX),
@@ -86,4 +91,5 @@ export const discussionDecision = (input: {
   source: chatSource(input.chatId, input.messageId),
   chat: input.chatId,
   link: `discussion:${input.discussionId}`,
+  ...(input.outsideSource === undefined ? {} : { outsideSource: input.outsideSource }),
 });

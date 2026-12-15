@@ -621,8 +621,10 @@ Workflows can start when a shared task, project or shared list entry is added or
 changes, a set number of days before, on or after a date on a team list's entries, at a regular
 interval, or when you choose **Run now**. They can check conditions, calculate figures, wait, link
 records, give a task to a teammate and send you a private message.
-Private and sensitive records are excluded. A workflow's own changes don't start
-other workflows.
+Private and sensitive records are excluded, with one exception: an owner or co-owner can have a
+workflow act on a date in a list kept to the owner and co-owners. Only they see that workflow, and
+each task it makes is marked Only me. A teammate it names for a task sees that task's plain title
+and notes, nothing from the list. A workflow's own changes don't start other workflows.
 
 The host keeps working when you close the app. If it was offline for several
 intervals, it runs once when it comes back. **Pause** holds pending work.
@@ -786,6 +788,7 @@ co-owners; it then leaves teammates' folders and search, and agents working for 
 equipment, renewals, anything with a name and a few details. The owner or a co-owner makes one
 with **New list**, or asks the Chief. A list whose entries carry an amount stays with the owner and
 co-owners. A list shared with the team can be used in a Space, and its dates can start a workflow.
+A private list's dates can start one too, kept to the owner and co-owners (see Workflows above).
 
 ## Email and connections
 
@@ -1172,14 +1175,16 @@ On the phone, the same row downloads the ZIP and opens the share sheet.
 
 The ZIP includes clients, contacts, projects, lists, entries, payments, comments, contact history,
 current docs and their files. It includes teammates, roles, access and who is on each project. You
-also get the chats, attachments, files and folders you can open, except items in the Bin. Company
-memory comes in full, with the standing rules and social posts. It also holds who each task is with
-and how it repeats, every change to entries, earlier doc versions and the last number in each
-numbering series. Import restores clients, contacts, projects and entries. Keep the other files for
-reference.
+also get the chats, attachments, files and folders you can open. Company memory comes in full, with
+the standing rules and social posts. It also holds who each task is with and how it repeats, every
+change to entries, earlier doc versions and the last number in each numbering series, the Spaces you
+can open with their workflows, schedules and check-ins, agents and their characters, company
+settings, and which services are connected. Import restores clients, contacts, projects and entries.
+Keep the other files for reference.
 
-It is not a full backup. Credentials, sessions and bank details stay out. See README.txt for
-details.
+It is not a full backup. Passwords, keys, sign-ins, devices, recovery codes and full bank details
+stay out, and so do archived chats, other people's private chats, private memory, personal
+mailboxes, other people's own layouts and bars, and the Trash. See README.txt for details.
 
 `avalon-flow.jsonl` inside it is the file [Avalon Flow's import](./kin-import.md) reads (an export made
 before December 2026 calls it `kin.jsonl`; it imports the same way). On the computer running a new

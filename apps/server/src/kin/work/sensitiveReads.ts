@@ -6,6 +6,21 @@ import * as SqlClient from "effect/sql/SqlClient";
 
 import { sensitiveNow } from "./recordRows.ts";
 
+const BUILT_IN_LISTS: ReadonlySet<string> = new Set([
+  "work",
+  "clients",
+  "contacts",
+  "projects",
+  "milestones",
+  "invoices",
+  "quotes",
+  "expenses",
+  "receipts",
+  "goals",
+  "deals",
+  "docs",
+]);
+
 export type SensitiveMark = { readonly orgId: KinOrgId; readonly wakeupId: string };
 /** Set while a read tool runs on a reader (`mcp/readTools.ts`), which writes these after it. */
 export const heldSensitiveMarks = Context.Reference<Array<SensitiveMark> | undefined>(
@@ -81,10 +96,39 @@ export const sourcesShown = Effect.fn("KinSensitiveReads.sourcesShown")(function
   if (found.length > 0) yield* sensitiveShown(input);
 });
 
-/** Whether a tool result carries an entry marked sensitive anywhere in it. */
+const hasOwnValue = (object: object, key: string): boolean => {
+  if (!Object.hasOwn(object, key)) return false;
+  const value = Reflect.get(object, key);
+  return value !== undefined && value !== null && !(Array.isArray(value) && value.length === 0);
+};
+
+const hasSensitiveField = (object: object): boolean => {
+  // Only custom lists (`builtIn === null`, which emit `listName` and a non-built-in `list` id).
+  if (typeof Reflect.get(object, "listName") !== "string") return false;
+  const list = Reflect.get(object, "list");
+  if (typeof list !== "string" || BUILT_IN_LISTS.has(list)) return false;
+  const names = Reflect.get(object, "sensitiveFields");
+  if (!Array.isArray(names) || names.length === 0) return false;
+  const nested = Reflect.get(object, "fields");
+  const fields =
+    typeof nested === "object" && nested !== null && !Array.isArray(nested) ? nested : undefined;
+  const payments = Reflect.get(object, "payments");
+  return names.some(
+    (name): boolean =>
+      typeof name === "string" &&
+      (hasOwnValue(object, name) ||
+        (fields !== undefined && hasOwnValue(fields, name)) ||
+        (name === "amount" &&
+          (hasOwnValue(object, "balance") || (Array.isArray(payments) && payments.length > 0)))),
+  );
+};
+
+/** Whether a tool result carries a sensitive entry or a populated sensitive field anywhere in it. */
 export const showsSensitive = (value: unknown): boolean =>
   Array.isArray(value)
     ? value.some(showsSensitive)
     : typeof value === "object" && value !== null
-      ? Reflect.get(value, "sensitive") === true || Object.values(value).some(showsSensitive)
+      ? Reflect.get(value, "sensitive") === true ||
+        hasSensitiveField(value) ||
+        Object.values(value).some(showsSensitive)
       : false;

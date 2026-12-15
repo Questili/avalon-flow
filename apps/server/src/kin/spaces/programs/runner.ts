@@ -13,7 +13,7 @@ import { decide, type Checkpoint } from "./decide.ts";
 import { sendPrivate } from "./message.ts";
 import { eventSource } from "./validate.ts";
 import { enqueueDates } from "./dates.ts";
-import { eventInputs } from "./source.ts";
+import { eventInputs, validateInputs } from "./source.ts";
 import { authorize, decode, encode, invalid, readJson, schedule, type Saved } from "./store.ts";
 import { runStep } from "./work.ts";
 import type { Values } from "./model.ts";
@@ -65,6 +65,12 @@ const act = Effect.fn("SpaceProcesses.step")(function* (orgId: KinOrgId, job: Jo
   yield* authorize(actor);
   yield* checkProcessSpace(actor);
   const process = yield* decode(job.body);
+  // Read in this step's transaction, as the entry is, so a list shared or closed meanwhile agrees.
+  // A source that no longer resolves is refused by eventInputs below, as before.
+  const owners = yield* validateInputs(orgId, process).pipe(
+    Effect.map((source) => source.owners),
+    Effect.catchTags({ KinChatError: () => Effect.succeed(false) }),
+  );
   const won = eventSource(process.start) === "deals";
   const fields: Values | string | null =
     job.event_seq === null
@@ -167,6 +173,7 @@ const act = Effect.fn("SpaceProcesses.step")(function* (orgId: KinOrgId, job: Jo
     processId: job.process_id,
     token,
     effect,
+    ...(owners ? { owners } : {}),
   });
   const saved = "Saved " + key + (note ? ". " + note : "");
   // A Won rule ends with its sole write. A later reopen cannot cancel a completed task.

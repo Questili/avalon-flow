@@ -167,6 +167,7 @@ type Answer = KinAskSubmit & {
         /** In the tap's transaction, for a plain answer that is a decision to remember. */
         readonly decided?: (option: {
           readonly label: string;
+          readonly outsideSource?: string;
         }) => Effect.Effect<void, ServiceError>;
       }
     | {
@@ -1732,8 +1733,13 @@ const make = Effect.gen(function* () {
       row.source === "agent" &&
       blocks.ask.length === 0 &&
       (yield* storedStamp(row.orgId, privateStampKey(row.askId))) === undefined
-    )
-      yield* input.decided({ label: option.label });
+    ) {
+      const outsideSource = yield* storedStamp(row.orgId, askStampKey(row.askId));
+      yield* input.decided({
+        label: option.label,
+        ...(outsideSource === undefined ? {} : { outsideSource }),
+      });
+    }
     // The tap's own line in the chat, which its row and previews show: as the settled card says it.
     const said =
       answerTyped({ words: input.words, values }) === ""

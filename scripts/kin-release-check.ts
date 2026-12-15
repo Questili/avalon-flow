@@ -10,12 +10,14 @@
 //   KIN_RELEASE_REMOTE_COMMAND (scripts/kin-release-remote.sh) and falls back to this machine when
 //   that one is unreachable, busy or can't fetch the commit. --here always runs it here.
 //   node scripts/kin-release-check.ts --mark-released <commit> [--from <findings.json>]
+//   node scripts/kin-release-check.ts --add-release <commit> [--date YYYY-MM-DD]
 //
 // Outputs (findings.json, summary.md, report.html, logs) go to --out, by default
 // $KIN_RELEASE_CHECK_DIR/<commit>/<mode> (KIN_RELEASE_CHECK_DIR defaults to ~/.cache/kin-release-check).
-// A full run also keeps <dir>/<commit>/fixture: the lifecycle company's state, so the next release's
-// migration check starts the new build on this release's database. The release record is
-// ops/kin/releases.json. See docs/operations/kin-release.md.
+// `migrate` starts this build on each of the last three releases' fixtures: the committed
+// ops/kin/release-fixtures/<commit>.tar.gz that --add-release seeds at that commit, else the
+// <dir>/<commit>/fixture a --full run on it kept. The release record is ops/kin/releases.json.
+// See docs/operations/kin-release.md.
 import * as NodeChildProcess from "node:child_process";
 import * as NodeCrypto from "node:crypto";
 import * as NodeFS from "node:fs";
@@ -28,6 +30,13 @@ import { html, markdown } from "./kin-release-check/report.ts";
 
 const ROOT = NodePath.resolve(import.meta.dirname, "..");
 const RECORD = NodePath.join(ROOT, "ops", "kin", "releases.json");
+const FIXTURES = NodePath.join(ROOT, "ops", "kin", "release-fixtures");
+const MIGRATE_FROM = 3;
+// A committed fixture names its home and checkout by these, never by the machine's paths.
+const HOME_MARK = "/kin-release-fixture/home";
+const CHECKOUT_MARK = "/kin-release-fixture/checkout";
+/** Tables a migration deliberately empties or drops, with the migration that does it. */
+const TRIMMED_BY_MIGRATION: Readonly<Record<string, string>> = {};
 const LIFECYCLE = NodePath.join(ROOT, ".agents", "skills", "verify-kin", "scripts");
 const MODELS = ["send", "reply", "checkin"] as const;
 const PROPERTY_TESTS = [
@@ -80,12 +89,34 @@ export interface Findings {
   blockedProviderCalls: number;
   modelTurns: number;
 }
-interface Release {
+/** A release --add-release recorded without a check run has no mode or findings. */
+export interface Release {
   readonly commit: string;
   readonly date: string;
-  readonly mode: "quick" | "full";
-  readonly findings: ReadonlyArray<Omit<Finding, "message">>;
+  readonly mode?: "quick" | "full";
+  readonly findings?: ReadonlyArray<Omit<Finding, "message">>;
 }
+
+/** The releases `migrate` upgrades from: the last three on record, never the commit under check. */
+export const releasesToMigrate = (record: ReadonlyArray<Release>, sha: string) =>
+  record.filter((one) => one.commit !== sha).slice(-MIGRATE_FROM);
+
+/** The release a run is compared with by default: the last one a check run recorded findings for. */
+export const baselineOf = (record: ReadonlyArray<Release>, sha: string) =>
+  record.filter((one) => one.commit !== sha && one.findings !== undefined).at(-1)?.commit;
+
+/** Each table with fewer rows after the upgrade than before (a dropped one has none), less declared trims. */
+export const rowsLost = (
+  before: Readonly<Record<string, number>>,
+  after: Readonly<Record<string, number>>,
+  trimmed: ReadonlyArray<string>,
+) =>
+  Object.entries(before)
+    .filter(([table, rows]) => !trimmed.includes(table) && (after[table] ?? 0) < rows)
+    .map(
+      ([table, rows]) =>
+        `${table}: ${rows} rows before, ${after[table] === undefined ? "table gone" : after[table]} after`,
+    );
 
 /** Strips what changes between runs of the same failure: run tokens, ids, numbers, quoted values. */
 export const normalise = (message: string) =>
@@ -268,7 +299,7 @@ interface Context {
   readonly log: (stage: Stage) => string;
   readonly sha: string;
   readonly base: string;
-  readonly previousRelease: string | undefined;
+  readonly releases: ReadonlyArray<Release>;
   readonly fuzzTime: string;
   readonly keepTraces: boolean;
   readonly lifecycleWorkers: number;
@@ -484,10 +515,10 @@ const keepFixture = (ctx: Context, instance: string) => {
 
 /**
  * The server stores absolute paths into its home (thread workspaces, memory repos). A fixture
- * restored elsewhere gets them rewritten to its new home, in the database and in small text files.
+ * restored elsewhere gets them rewritten, in the database and in small text files under `home`.
  */
-const relocate = (home: string, from: string) => {
-  if (from === "" || from === home) return;
+const relocate = (home: string, from: string, to = home) => {
+  if (from === "" || from === to) return;
   const db = new NodeSqlite.DatabaseSync(NodePath.join(home, "userdata", "statev2.sqlite"));
   try {
     const tables = db
@@ -502,7 +533,7 @@ const relocate = (home: string, from: string) => {
         try {
           db.prepare(
             `UPDATE "${name}" SET "${column}" = replace("${column}", ?, ?) WHERE typeof("${column}") = 'text' AND instr("${column}", ?) > 0`,
-          ).run(from, home, from);
+          ).run(from, to, from);
         } catch {
           // FTS shadow tables and generated columns refuse updates; they hold no paths a turn reads.
         }
@@ -521,7 +552,7 @@ const relocate = (home: string, from: string) => {
       ) {
         const text = NodeFS.readFileSync(path, "utf8");
         if (!text.includes("\u0000") && text.includes(from))
-          NodeFS.writeFileSync(path, text.replaceAll(from, home));
+          NodeFS.writeFileSync(path, text.replaceAll(from, to));
       }
     }
   };
@@ -539,66 +570,132 @@ export const firstError = (output: string) =>
   output.trim().split("\n").at(-1) ??
   "failed";
 
-const buildKinMigrationHead = () =>
+/** The highest migration in this build's source: T3's (NNN_Name.ts) or Kin's (KNNN_Name.ts). */
+const buildMigrationHead = (folder: string, pattern: RegExp) =>
   Math.max(
-    ...NodeFS.readdirSync(NodePath.join(ROOT, "apps/server/src/kin/persistence/migrations"))
-      .map((file) => /^K(\d+)_/.exec(file)?.[1])
+    ...NodeFS.readdirSync(NodePath.join(ROOT, folder))
+      .map((file) => pattern.exec(file)?.[1])
       .filter((id) => id !== undefined)
       .map(Number),
   );
+const HEADS = [
+  ["effect_sql_migrations", "apps/server/src/persistence/Migrations", /^0*(\d+)_.*\.ts$/, ""],
+  ["kin_sql_migrations", "apps/server/src/kin/persistence/migrations", /^K0*(\d+)_.*\.ts$/, "K"],
+] as const;
 
-const migrate = async (ctx: Context): Promise<Finding[] | string> => {
-  if (ctx.previousRelease === undefined)
-    return "skipped: no previous release in ops/kin/releases.json";
-  const fixture = fixtureOf(ctx.previousRelease);
-  if (!NodeFS.existsSync(NodePath.join(fixture, "userdata", "statev2.sqlite")))
-    return `skipped: no fixture for ${short(ctx.previousRelease)} at ${fixture} (a --full run on that commit keeps one)`;
+const databaseOf = (home: string) => NodePath.join(home, "userdata", "statev2.sqlite");
+const readOnly = <A>(path: string, read: (db: NodeSqlite.DatabaseSync) => A) => {
+  const db = new NodeSqlite.DatabaseSync(path, { readOnly: true });
+  try {
+    return read(db);
+  } finally {
+    db.close();
+  }
+};
+
+/** Rows in each ordinary table; FTS indexes and their shadow tables are rebuilt, not kept. */
+const rowCounts = (db: NodeSqlite.DatabaseSync) => {
+  const tables = db
+    .prepare(
+      "SELECT name, sql FROM sqlite_master WHERE type = 'table' AND name NOT LIKE 'sqlite_%'",
+    )
+    .all() as Array<{ name: string; sql: string }>;
+  const virtual = tables.filter((one) => /^CREATE VIRTUAL/i.test(one.sql)).map((one) => one.name);
+  const counts: Record<string, number> = {};
+  for (const { name } of tables)
+    if (!virtual.some((one) => name === one || name.startsWith(`${one}_`)))
+      counts[name] = (db.prepare(`SELECT count(*) AS n FROM "${name}"`).get() as { n: number }).n;
+  return counts;
+};
+
+/** Migration heads, integrity, foreign keys and kept rows on the upgraded database. */
+const upgradedDatabase = (
+  path: string,
+  before: Readonly<Record<string, number>>,
+  fail: (check: string, step: string, message: string) => Finding,
+) =>
+  readOnly(path, (db) => {
+    const found: Finding[] = [];
+    for (const [table, folder, pattern, prefix] of HEADS) {
+      const want = buildMigrationHead(folder, pattern);
+      const got = (
+        db.prepare(`SELECT coalesce(max(migration_id), 0) AS n FROM ${table}`).get() as {
+          n: number;
+        }
+      ).n;
+      if (got !== want)
+        found.push(
+          fail(
+            "migrations",
+            `${table} head`,
+            `database at ${prefix}${got}, build expects ${prefix}${want}`,
+          ),
+        );
+    }
+    for (const { integrity_check: problem } of db.prepare("PRAGMA integrity_check").all() as Array<{
+      integrity_check: string;
+    }>)
+      if (problem !== "ok") found.push(fail("integrity", "integrity_check", problem));
+    const broken = new Map<string, number>();
+    for (const { table, parent } of db.prepare("PRAGMA foreign_key_check").all() as Array<{
+      table: string;
+      parent: string;
+    }>)
+      broken.set(`${table} → ${parent}`, (broken.get(`${table} → ${parent}`) ?? 0) + 1);
+    for (const [link, rows] of broken)
+      found.push(fail("integrity", "foreign_key_check", `${link}: ${rows} rows`));
+    for (const lost of rowsLost(before, rowCounts(db), Object.keys(TRIMMED_BY_MIGRATION)))
+      found.push(fail("rows", lost.split(":")[0]!, lost));
+    return found;
+  });
+
+/** A release's fixture into `home`: the committed one, else one a --full run kept on this machine. */
+const restoreFixture = (sha: string, home: string) => {
+  const committed = NodePath.join(FIXTURES, `${short(sha)}.tar.gz`);
+  if (NodeFS.existsSync(committed)) {
+    NodeFS.mkdirSync(home, { recursive: true });
+    if (NodeChildProcess.spawnSync("tar", ["-xzf", committed, "-C", home]).status !== 0)
+      return false;
+  } else if (NodeFS.existsSync(databaseOf(fixtureOf(sha))))
+    NodeFS.cpSync(fixtureOf(sha), home, { recursive: true });
+  else return false;
+  relocate(home, NodeFS.readFileSync(NodePath.join(home, "home"), "utf8").trim());
+  relocate(home, CHECKOUT_MARK, ROOT);
+  return true;
+};
+
+/** This build started on one release's fixture, then checked as it was before the upgrade. */
+const migrateFrom = async (ctx: Context, release: Release): Promise<Finding[]> => {
+  const from = `from ${short(release.commit)}`;
+  const fail = (check: string, step: string, message: string) =>
+    finding("migrate", check, step, from, message);
   const instance = "release-migrate";
   const home = instanceHome(instance);
   try {
     await kv(ctx, "migrate", instance, "down", "--wipe");
-    NodeFS.cpSync(fixture, home, { recursive: true });
-    relocate(home, NodeFS.readFileSync(NodePath.join(fixture, "home"), "utf8").trim());
+    if (!restoreFixture(release.commit, home))
+      return [
+        fail(
+          "fixture",
+          "restore",
+          `no fixture: node scripts/kin-release-check.ts --add-release ${release.commit}`,
+        ),
+      ];
     NodeFS.rmSync(NodePath.join(home, "verify", "instance.json"), { force: true });
     // People sign in again through the new build rather than trusting cookies an older one set.
     const chrome = NodePath.join(home, "verify", "chrome");
     for (const person of NodeFS.existsSync(chrome) ? NodeFS.readdirSync(chrome) : [])
       NodeFS.rmSync(NodePath.join(chrome, person, "kin-verify-signed-in"), { force: true });
+    const before = readOnly(databaseOf(home), rowCounts);
     const started = await kv(ctx, "migrate", instance, "up");
     if (started.code !== 0)
-      return [
-        finding(
-          "migrate",
-          "up",
-          "start on previous release's database",
-          "-",
-          firstError(started.output),
-        ),
-      ];
+      return [fail("up", "start on the release's database", firstError(started.output))];
     const found: Finding[] = [];
     const doctor = await kv(ctx, "migrate", instance, "doctor");
     // The fixture was started on another commit; doctor says so, and that is the point.
     for (const [, problem] of doctor.output.matchAll(/^- (.*)$/gm))
-      if (!/^started on /.test(problem!))
-        found.push(finding("migrate", "doctor", "doctor", "-", problem!));
-    const head = await kv(
-      ctx,
-      "migrate",
-      instance,
-      "db",
-      "select max(migration_id) from kin_sql_migrations",
-    );
-    const recorded = Number(head.output.trim().split("\n").at(-1));
-    if (recorded !== buildKinMigrationHead())
-      found.push(
-        finding(
-          "migrate",
-          "migrations",
-          "kin head",
-          "-",
-          `database at K${recorded}, build expects K${buildKinMigrationHead()}`,
-        ),
-      );
+      if (!/^started on /.test(problem!)) found.push(fail("doctor", "doctor", problem!));
+    found.push(...upgradedDatabase(databaseOf(home), before, fail));
     for (const script of MIGRATE_SCRIPTS) {
       const { code, output } = await run(
         ctx.log("migrate"),
@@ -608,15 +705,29 @@ const migrate = async (ctx: Context): Promise<Finding[] | string> => {
           env: { ...env, KIN_VERIFY_INSTANCE: instance },
         },
       );
-      const scriptFindings = lifecycleFindings("migrate", output, "lifecycle");
+      const scriptFindings = lifecycleFindings("migrate", output, "lifecycle").map((one) =>
+        finding("migrate", one.check, one.step, from, one.message),
+      );
       if (code !== 0 && scriptFindings.length === 0)
-        scriptFindings.push(finding("migrate", "lifecycle", script, "-", "exited non-zero"));
+        scriptFindings.push(fail("lifecycle", script, "exited non-zero"));
       found.push(...scriptFindings);
     }
     return found;
   } finally {
     await kv(ctx, "migrate", instance, "down", "--wipe");
   }
+};
+
+/** One release after another, so a failure names the release it came from. */
+const migrate = async (ctx: Context): Promise<Finding[] | string> => {
+  const releases = releasesToMigrate(ctx.releases, ctx.sha);
+  if (releases.length === 0) return "skipped: no previous release in ops/kin/releases.json";
+  const found: Finding[] = [];
+  for (const release of releases) {
+    console.log(`[release-check] migrate from ${short(release.commit)} (${release.date})…`);
+    found.push(...(await migrateFrom(ctx, release)));
+  }
+  return found;
 };
 
 const uiFuzz = async (ctx: Context): Promise<Finding[] | string> => {
@@ -754,7 +865,8 @@ const resolveAgainst = (
   if (file)
     return { label: `${short(target)} (${file})`, findings: readJson<Findings>(file)!.findings };
   const release = readRecord().find((one) => one.commit === target);
-  if (release) return { label: `${short(target)} (release record)`, findings: release.findings };
+  if (release?.findings)
+    return { label: `${short(target)} (release record)`, findings: release.findings };
   throw new Error(
     `--against ${against}: no findings for ${short(target)} in ${checkDir()} or ops/kin/releases.json`,
   );
@@ -767,8 +879,8 @@ const check = async (args: Record<string, string | boolean | undefined>) => {
     console.warn(
       "kin-release-check: the checkout has uncommitted changes; findings are recorded against HEAD.",
     );
-  const releases = readRecord().filter((one) => one.commit !== sha);
-  const previousRelease = releases.at(-1)?.commit;
+  const releases = readRecord();
+  const previousRelease = releases.filter((one) => one.commit !== sha).at(-1)?.commit;
   const base = (args.base as string | undefined) ?? previousRelease ?? "HEAD~1";
   const out = NodePath.resolve(
     (args.out as string | undefined) ?? NodePath.join(checkDir(), short(sha), mode),
@@ -779,7 +891,11 @@ const check = async (args: Record<string, string | boolean | undefined>) => {
   for (const file of NodeFS.readdirSync(out))
     if (file.endsWith(".log")) NodeFS.rmSync(NodePath.join(out, file));
   const blocked = blockModels(out);
-  const against = resolveAgainst(args.against as string | undefined, sha, previousRelease);
+  const against = resolveAgainst(
+    args.against as string | undefined,
+    sha,
+    baselineOf(releases, sha),
+  );
   const only = typeof args.only === "string" ? (args.only.split(",") as Stage[]) : undefined;
   const report: Findings = {
     commit: sha,
@@ -797,7 +913,7 @@ const check = async (args: Record<string, string | boolean | undefined>) => {
     log: (stage) => NodePath.join(out, `${stage}.log`),
     sha,
     base,
-    previousRelease,
+    releases,
     fuzzTime: (args["fuzz-time"] as string | undefined) ?? "2m",
     keepTraces: Boolean(args["keep-traces"]),
     lifecycleWorkers: lifecycleWorkersOf(args["lifecycle-workers"] as string | undefined),
@@ -876,13 +992,17 @@ const markReleased = (commit: string, from: string | undefined) => {
     );
   if (findings.commit !== sha)
     throw new Error(`${file} is for ${short(findings.commit)}, not ${short(sha)}`);
-  const record = readRecord().filter((one) => one.commit !== sha);
-  record.push({
+  const record = readRecord();
+  const entry: Release = {
     commit: sha,
-    date: new Date().toISOString().slice(0, 10),
+    date: record.find((one) => one.commit === sha)?.date ?? new Date().toISOString().slice(0, 10),
     mode: findings.mode,
     findings: findings.findings.map(({ message: _message, ...rest }) => rest),
-  });
+  };
+  // A release --add-release already recorded keeps its place: the record is in the order the host ran them.
+  const at = record.findIndex((one) => one.commit === sha);
+  if (at === -1) record.push(entry);
+  else record[at] = entry;
   NodeFS.writeFileSync(RECORD, `${JSON.stringify(record, null, 2)}\n`);
   const fixture = NodeFS.existsSync(NodePath.join(checkDir(), short(sha), "fixture"));
   console.log(
@@ -890,6 +1010,117 @@ const markReleased = (commit: string, from: string | undefined) => {
       (fixture
         ? ""
         : `\nNo fixture at ${checkDir()}/${short(sha)}/fixture: the next --full run can't check migrations from this release.`),
+  );
+};
+
+/**
+ * A release's committed fixture: that commit's own kin-verify seeds its invented company in a
+ * checkout beside this one, and the database (with the fake connections' sign-ins) is packed.
+ */
+const buildFixture = async (sha: string, tarball: string) => {
+  const out = NodePath.join(checkDir(), short(sha), "add-release");
+  refuseLive(out);
+  NodeFS.rmSync(out, { recursive: true, force: true });
+  NodeFS.mkdirSync(out, { recursive: true });
+  blockModels(out);
+  const log = NodePath.join(out, "add-release.log");
+  const checkout = NodePath.join(NodePath.dirname(ROOT), `release-fixture-${short(sha)}`);
+  const step = async (cwd: string, command: string, ...args: string[]) => {
+    const { code } = await run(log, command, args, { cwd });
+    if (code !== 0) throw new Error(`${command} ${args.join(" ")} failed; see ${log}`);
+  };
+  const oldKv = (...args: string[]) =>
+    step(
+      checkout,
+      process.execPath,
+      NodePath.join(checkout, "scripts", "kin-verify.ts"),
+      "--instance",
+      "release-fixture",
+      ...args,
+    );
+  // A run stopped half way leaves its checkout and server; the next one clears them first.
+  const removeCheckout = async () => {
+    if (!NodeFS.existsSync(checkout)) return;
+    await run(
+      log,
+      process.execPath,
+      [
+        NodePath.join(checkout, "scripts", "kin-verify.ts"),
+        "--instance",
+        "release-fixture",
+        "down",
+        "--wipe",
+      ],
+      { cwd: checkout },
+    );
+    await run(log, "git", ["worktree", "remove", "--force", checkout]);
+  };
+  console.log(`[add-release] seeding ${short(sha)}'s company in ${checkout} (log: ${log})`);
+  await removeCheckout();
+  try {
+    await step(ROOT, "git", "worktree", "add", "--detach", checkout, sha);
+    await step(checkout, "vp", "i");
+    await oldKv("up", "--seed", "lifecycle", "--fresh");
+    await oldKv("down");
+    const home = NodePath.join(checkout, ".t3", "kin-verify", "release-fixture");
+    const fixture = NodePath.join(out, "fixture");
+    NodeFS.mkdirSync(NodePath.join(fixture, "userdata", "secrets"), { recursive: true });
+    NodeFS.mkdirSync(NodePath.join(fixture, "verify"), { recursive: true });
+    readOnly(databaseOf(home), (db) =>
+      db.exec(`VACUUM INTO '${databaseOf(fixture).replaceAll("'", "''")}'`),
+    );
+    const keep = [
+      "userdata/environment-id",
+      "userdata/kin-fake-mail.json",
+      "verify/seed.json",
+      // The invented mail accounts' sign-ins; the server makes its own keys on start.
+      ...(NodeFS.existsSync(NodePath.join(home, "userdata", "secrets"))
+        ? NodeFS.readdirSync(NodePath.join(home, "userdata", "secrets"))
+        : []
+      )
+        .filter((name) => /^kin-(connection|oauth-client)-/.test(name))
+        .map((name) => `userdata/secrets/${name}`),
+    ];
+    for (const path of keep)
+      if (NodeFS.existsSync(NodePath.join(home, path)))
+        NodeFS.cpSync(NodePath.join(home, path), NodePath.join(fixture, path));
+    // Memory folders and stored files; the GitHub wrappers are written again on every start.
+    if (NodeFS.existsSync(NodePath.join(home, "userdata", "kin")))
+      NodeFS.cpSync(
+        NodePath.join(home, "userdata", "kin"),
+        NodePath.join(fixture, "userdata", "kin"),
+        {
+          recursive: true,
+          filter: (source) => !source.includes(`${NodePath.sep}gh-sign`),
+        },
+      );
+    NodeFS.writeFileSync(NodePath.join(fixture, "home"), `${HOME_MARK}\n`);
+    NodeFS.writeFileSync(NodePath.join(fixture, "commit"), `${sha}\n`);
+    relocate(fixture, home, HOME_MARK);
+    relocate(fixture, checkout, CHECKOUT_MARK);
+    // The rewrite leaves the old paths in free pages until the file is rebuilt.
+    const packed = new NodeSqlite.DatabaseSync(databaseOf(fixture));
+    packed.exec("VACUUM");
+    packed.close();
+    NodeFS.mkdirSync(NodePath.dirname(tarball), { recursive: true });
+    await step(fixture, "tar", "-czf", tarball, ".");
+  } finally {
+    await removeCheckout();
+  }
+};
+
+/** A deployed commit's fixture, built and committed, and its entry at the end of the record. */
+const addRelease = async (commit: string, date: string | undefined) => {
+  const sha = git("rev-parse", "--verify", `${commit}^{commit}`);
+  const tarball = NodePath.join(FIXTURES, `${short(sha)}.tar.gz`);
+  if (!NodeFS.existsSync(tarball)) await buildFixture(sha, tarball);
+  const record = readRecord();
+  if (!record.some((one) => one.commit === sha)) {
+    record.push({ commit: sha, date: date ?? new Date().toISOString().slice(0, 10) });
+    NodeFS.writeFileSync(RECORD, `${JSON.stringify(record, null, 2)}\n`);
+  }
+  console.log(
+    `${short(sha)}: fixture ${NodePath.relative(ROOT, tarball)} (${Math.round(NodeFS.statSync(tarball).size / 1024)} KB) and its entry in ops/kin/releases.json; commit both.`,
   );
 };
 
@@ -1036,6 +1267,8 @@ if (import.meta.main) {
       here: { type: "boolean" },
       "mark-released": { type: "string" },
       from: { type: "string" },
+      "add-release": { type: "string" },
+      date: { type: "string" },
     },
   });
   for (const signal of ["SIGINT", "SIGTERM"] as const)
@@ -1055,6 +1288,7 @@ if (import.meta.main) {
     });
   try {
     if (values["mark-released"]) markReleased(values["mark-released"], values.from);
+    else if (values["add-release"]) await addRelease(values["add-release"], values.date);
     else
       process.exitCode = (await onRemote(values, process.argv.slice(2))) ?? (await check(values));
   } catch (error) {

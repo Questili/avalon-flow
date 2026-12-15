@@ -4577,3 +4577,79 @@ it.effect(
       assert.isNotNull(after.widget.closedAt);
     }).pipe(Effect.provide(layer)),
 );
+
+it.effect(
+  "passes the ask's outside stamp to decided on owner tap, and leaves clean asks unmarked",
+  () =>
+    Effect.gen(function* () {
+      const { sql, asks, direct } = yield* seed();
+      const mailStamp = 'conn-mail\t{"r":[{"k":"mail","id":"conn-mail","subject":"Note"}]}';
+
+      const markedLead = yield* askTurn("outside-decided-turn", direct.chatId, rhea);
+      yield* markOutside(markedLead, mailStamp);
+      const markedOpened = yield* asks.open({
+        source: "agent",
+        wakeupId: markedLead.wakeupId,
+        orgId,
+        agentId,
+        askerChatId: direct.chatId,
+        to: rhea.personId,
+        clientId: "outside-decided-card",
+        question: "Approve INVENTED-ASK-311?",
+        options: [{ label: "Yes INVENTED-ASK-311" }, { label: "No" }],
+        about: [],
+      });
+      const markedCard = yield* asks.read(markedOpened.askId, [rhea]);
+      const seen: Array<{ readonly label: string; readonly outsideSource?: string }> = [];
+      yield* asks.answer({
+        orgId,
+        askId: markedOpened.askId,
+        personId: rhea.personId,
+        via: "tap",
+        button: "option-1",
+        revision: markedCard.widget.revision,
+        clientActionId: "tap-outside-decided",
+        run: () => Effect.die("plain ask has no plan"),
+        decided: (option) =>
+          Effect.sync(() => {
+            seen.push(option);
+          }),
+      });
+      assert.deepStrictEqual(seen, [{ label: "Yes INVENTED-ASK-311", outsideSource: mailStamp }]);
+
+      yield* sql`UPDATE kin_wakeups SET status = 'completed'
+        WHERE org_id = ${orgId} AND wakeup_id = ${markedLead.wakeupId}`;
+      yield* sql`UPDATE kin_events SET state = 'done'
+        WHERE org_id = ${orgId} AND wakeup_id = ${markedLead.wakeupId}`;
+      const cleanLead = yield* askTurn("clean-decided-turn", direct.chatId, rhea);
+      const cleanOpened = yield* asks.open({
+        source: "agent",
+        wakeupId: cleanLead.wakeupId,
+        orgId,
+        agentId,
+        askerChatId: direct.chatId,
+        to: rhea.personId,
+        clientId: "clean-decided-card",
+        question: "Keep Friday review?",
+        options: [{ label: "Keep Friday" }, { label: "Move to Monday" }],
+        about: [],
+      });
+      const cleanCard = yield* asks.read(cleanOpened.askId, [rhea]);
+      yield* asks.answer({
+        orgId,
+        askId: cleanOpened.askId,
+        personId: rhea.personId,
+        via: "tap",
+        button: "option-1",
+        revision: cleanCard.widget.revision,
+        clientActionId: "tap-clean-decided",
+        run: () => Effect.die("plain ask has no plan"),
+        decided: (option) =>
+          Effect.sync(() => {
+            seen.push(option);
+          }),
+      });
+      assert.deepStrictEqual(seen[1], { label: "Keep Friday" });
+      assert.isUndefined(seen[1]?.outsideSource);
+    }).pipe(Effect.provide(layer)),
+);

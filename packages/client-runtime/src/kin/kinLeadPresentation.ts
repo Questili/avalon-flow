@@ -211,7 +211,12 @@ export const KIN_OTHER_PROVIDER_AGENTS = {
   /** Settings → Agents' row, last on the page. */
   section: "Experiments",
   row: `Let agents use ${switched.map((facts) => facts.label).join(" and ")}`,
-  rowDetail: `Sign in to ${switched.map((facts) => facts.label).join(" and ")} first, under This computer, AI accounts.`,
+  /** In the order a person goes: those accounts show where they sign in only once this is on. */
+  rowDetail: (where: string) =>
+    `Turn this on, then sign in to ${switched.map((facts) => facts.label).join(" and ")} under ${where}.`,
+  /** Where each app signs AI accounts in. */
+  signInWeb: "This computer, AI accounts",
+  signInPhone: "Providers",
   title: "Agents on other providers",
   detail: `An experiment: agents may also run on ${switched.map((facts) => facts.label).join(" and ")} models. As on Claude, in your own chats they have a shell, files and the web, each step checked by Avalon Flow, and in chats others read only their own tools. Set the provider up under Settings, Providers first.`,
 };

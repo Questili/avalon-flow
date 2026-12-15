@@ -40,7 +40,9 @@ import {
 } from "./settings/KinSettingsLayout";
 import { kinHostConnected } from "./useKinHost";
 import {
+  kinListsOf,
   useKinAskAgent,
+  useKinLists,
   useKinMoneyActions,
   useKinRecipes,
   type KinPreviewFile,
@@ -59,6 +61,7 @@ export function KinTemplatesSection(props: KinWorkTarget) {
   const canDefault = useAtomValue(kinClient.setDefaultRecipe.permissionAtom(environmentId));
   const canPreview = useAtomValue(kinClient.docRender.permissionAtom(environmentId));
   const recipes = useKinRecipes(props, allowed);
+  const lists = kinListsOf(useKinLists(props, { enabled: allowed }));
   const { names } = useKinWorkDirectory(props, allowed);
   const asker = useKinAskAgent(props);
   const actions = useKinMoneyActions(props);
@@ -139,7 +142,8 @@ export function KinTemplatesSection(props: KinWorkTarget) {
   };
   if (!allowed) return null;
   const { state } = recipes;
-  const groups = state._tag === "ready" ? kinTemplateGroups(state.value.recipes, names, now) : [];
+  const groups =
+    state._tag === "ready" ? kinTemplateGroups(state.value.recipes, names, now, lists) : [];
   const open = groups
     .flatMap((group) => group.templates.map((template) => ({ group, template })))
     .find(({ template }) => template.name === opened);
