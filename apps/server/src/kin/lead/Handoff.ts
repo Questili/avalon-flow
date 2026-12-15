@@ -140,8 +140,7 @@ export const TakePrivateResult = Schema.Struct({
 export const FilesToSend = Schema.Array(KinFileId)
   .check(Schema.isMaxLength(KIN_MESSAGE_FILE_REFS_CAP))
   .annotate({
-    description:
-      "Files by id, from files_list; each goes only if everyone it reaches can open it already.",
+    description: "Ids from files_list, sent only where everyone can open them.",
   });
 export const RelayInput = Schema.Struct({
   to: TrimmedNonEmptyString.check(Schema.isMaxLength(200)).annotate({

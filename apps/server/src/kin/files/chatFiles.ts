@@ -46,7 +46,7 @@ const person = (personId: KinPersonId): FilesActor => ({ _tag: "person", personI
  * owner level in a chat's scope (`KinScopes.turnReach`, as a turn there reads for them), and in a
  * task's chat the owner level, who read it from its start (`syncTaskChatHistoryFloor`).
  */
-export const chatReaders = Effect.fn("KinFiles.chatReaders")(function* (
+const chatReaders = Effect.fn("KinFiles.chatReaders")(function* (
   orgId: KinOrgId,
   chatIds: ReadonlyArray<string>,
 ) {
