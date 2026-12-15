@@ -128,20 +128,27 @@ const make = Effect.gen(function* () {
       if (provider === undefined || shouldRetainMissingProviderModels(provider)) return false;
       const listed = findProviderModel(provider.models, asked);
       if (listed === undefined || listed.isCustom === true) return false;
-      const refusedAt = (yield* host.value.getSettings).providerModelPreferences?.[instanceId]
-        ?.refusedAt?.[listed.slug];
-      if (refusedAt === undefined) return false;
-      // The model list's refusal is followed at once by its wake-up failing unlaunched; a refusal
-      // from the provider's answer to a launched turn is followed by that launched wake-up.
-      const recordedBy = yield* sql<{ readonly unlaunched: number }>`
-        SELECT run_id IS NULL AND why_code = 'model' AS unlaunched FROM kin_wakeups
-        WHERE org_id = ${input.orgId} AND model IN (${asked}, ${listed.slug})
-          AND ended_at BETWEEN ${refusedAt} AND ${refusedAt + RECORDED_WITHIN_MS}
-        ORDER BY ended_at LIMIT 1`;
-      if (recordedBy[0]?.unlaunched !== 1) return false;
-      yield* host.value.updateSettings({
-        setModelsHidden: [{ provider: instanceId, model: listed.slug, hidden: false }],
-      });
+      // Under refused's lock, so a refusal recorded meanwhile is read before it could be cleared.
+      const cleared = yield* lock.withPermits(1)(
+        Effect.gen(function* () {
+          const refusedAt = (yield* host.value.getSettings).providerModelPreferences?.[instanceId]
+            ?.refusedAt?.[listed.slug];
+          if (refusedAt === undefined) return false;
+          // The model list's refusal is followed at once by its wake-up failing unlaunched; a
+          // refusal from the provider's answer to a launched turn is followed by that launched one.
+          const recordedBy = yield* sql<{ readonly unlaunched: number }>`
+            SELECT run_id IS NULL AND why_code = 'model' AS unlaunched FROM kin_wakeups
+            WHERE org_id = ${input.orgId} AND model IN (${asked}, ${listed.slug})
+              AND ended_at BETWEEN ${refusedAt} AND ${refusedAt + RECORDED_WITHIN_MS}
+            ORDER BY ended_at LIMIT 1`;
+          if (recordedBy[0]?.unlaunched !== 1) return false;
+          yield* host.value.updateSettings({
+            setModelsHidden: [{ provider: instanceId, model: listed.slug, hidden: false }],
+          });
+          return true;
+        }),
+      );
+      if (!cleared) return false;
       yield* Effect.logInfo("Kin cleared a model refusal its provider's list contradicts", {
         instanceId,
         model: listed.slug,
