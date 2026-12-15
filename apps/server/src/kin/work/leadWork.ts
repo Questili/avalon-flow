@@ -193,9 +193,9 @@ import {
   recordFieldAccess,
   listLinksFor,
   crmSeenBy,
+  allSeeClients,
   crmVisible,
   KIN_OWNER_LEVEL,
-  placesOf,
   TEAM_REFUSED,
   VISIBLE_FIELDS_ONLY,
   teamChanges,
@@ -1789,17 +1789,6 @@ const nextShown = (
 });
 
 /**
- * Whether the turn's teammates have a Clients list: the company's Clients section on, and each
- * one's Clients switch.
- */
-const clientsOn = Effect.fnUntraced(function* (lead: Lead, team: View) {
-  if (!(yield* KinShell.sectionOnFor(lead.orgId, "clients"))) return false;
-  for (const person of team.people)
-    if (!(yield* placesOf(lead.orgId, person)).clients) return false;
-  return true;
-});
-
-/**
  * Each client among `rows` with its follow-up as the Clients list shows the turn's readers, by
  * record: the owner level's own, or teammates' only when each has the Clients switch on.
  */
@@ -1809,7 +1798,7 @@ const followUpsShown = Effect.fnUntraced(function* (
   view: Shown,
   rows: ReadonlyArray<RecordRow>,
 ) {
-  if (team !== undefined && !(yield* clientsOn(lead, team)))
+  if (team !== undefined && !(yield* allSeeClients(lead.orgId, team.people)))
     return new Map<string, typeof ClientFollowUp.Type>();
   const read = yield* followUps(
     lead.orgId,
@@ -1844,7 +1833,7 @@ export const teamQueryRefusal = Effect.fn("KinWorkTools.teamQueryRefusal")(funct
 ) {
   return yield* new KinChatError({
     reason: "not_allowed",
-    message: (yield* clientsOn(lead, team))
+    message: (yield* allSeeClients(lead.orgId, team.people))
       ? `${QUERY_FILTERS_REFUSED} ${CLIENTS_INSTEAD}`
       : QUERY_FILTERS_REFUSED,
   });
@@ -2075,12 +2064,17 @@ export const refRecord = Effect.fn("KinWorkTools.refRecord")(function* (
               ORDER BY r.record_id`).map((row) => [row.recordId, row.name]),
           )
         : new Map<string, string>();
+    // An address helps tell them apart only for readers their Clients page shows it to.
+    const addressed =
+      list === "clients" && (team === undefined || (yield* allSeeClients(lead.orgId, team.people)));
     const fact = (row: (typeof shown)[number]) =>
       list === "clients"
         ? [
             row.kind,
             ...(row.nickname === null ? [] : [capText(row.nickname, 60)]),
-            ...(row.address === null ? [] : [capText(row.address.split("\n")[0]!, 60)]),
+            ...(row.address === null || !addressed
+              ? []
+              : [capText(row.address.split("\n")[0]!, 60)]),
           ]
         : ((client) => (client === undefined ? ["no client"] : [`for ${client}`]))(
             row.partyId === null ? undefined : clients.get(row.partyId),
@@ -2402,6 +2396,20 @@ const teamRow = ({
   sensitiveFields: _sensitiveFields,
   ...row
 }: typeof Row.Type) => row;
+
+/**
+ * A client or contact row as a teammate without the Clients switch reads it on their Clients
+ * page: no address, and a contact's name without how to reach them.
+ */
+const namedRow = <A extends Partial<typeof Row.Type>>({
+  address: _address,
+  email: _email,
+  phone: _phone,
+  emails: _emails,
+  phones: _phones,
+  ...row
+}: A) => row;
+const NAMED_LISTS: ReadonlySet<string> = new Set(["clients", "contacts"]);
 
 /** A writer acting for the people behind a shared turn; the one who asked is its assigner. */
 export const viewWriter = (writer: Writer, view: View): Writer => ({
@@ -2725,13 +2733,15 @@ const runQuery = Effect.fnUntraced(function* (lead: Lead, input: typeof QueryInp
     return followUp === undefined ? shown : { ...shown, followUp };
   };
   if (team !== undefined && deals !== undefined) {
+    const details = yield* allSeeClients(lead.orgId, team.people);
     const records = [];
     for (const row of page.rows) {
       const shown = withAfterReading(row, rowFor(view, row, now));
+      const asTeam = (yield* viewWhole(lead, team, row)) ? shown : teamRow(shown);
       records.push(
         withFollowUp(
           row,
-          withDeal(deals, (yield* viewWhole(lead, team, row)) ? shown : teamRow(shown)),
+          withDeal(deals, details || !NAMED_LISTS.has(row.registerId) ? asTeam : namedRow(asTeam)),
         ),
       );
     }
@@ -3236,16 +3246,24 @@ const runGet = Effect.fnUntraced(function* (lead: Lead, input: typeof GetInput.T
           }
         : { madeByWorkflow: true as const };
   if (team !== undefined && !whole) {
+    // Without Clients, a client or contact reads as its Clients page: a name, and a client's
+    // notes, links and history not at all (a contact's history never carries its details).
+    const named =
+      NAMED_LISTS.has(row.registerId) && !(yield* allSeeClients(lead.orgId, team.people));
+    const client = named && row.registerId === "clients";
+    const teamShown = teamRow(rowFor(view, row, now));
     const shown: typeof GetResult.Type = {
-      ...withDeal(deals, teamRow(rowFor(view, row, now))),
+      ...withDeal(deals, named ? namedRow(teamShown) : teamShown),
       ...(recordAfterReading === undefined ? {} : { afterReading: recordAfterReading }),
-      notes: detail.notes,
+      notes: client ? "" : detail.notes,
       ...(assignedBy === undefined ? {} : { assignedBy }),
       ...(workflow === undefined ? {} : { workflow }),
-      links: detail.links.flatMap((link) =>
-        link.kind === "pull_request" || link.kind === "url" ? [linkShown(link)] : [],
-      ),
-      history: teamChanges(detail.changes).map((change) => ({
+      links: client
+        ? []
+        : detail.links.flatMap((link) =>
+            link.kind === "pull_request" || link.kind === "url" ? [linkShown(link)] : [],
+          ),
+      history: (client ? [] : teamChanges(detail.changes)).map((change) => ({
         at: change.at,
         by: actor(change.by),
         ...viaKey(change),
