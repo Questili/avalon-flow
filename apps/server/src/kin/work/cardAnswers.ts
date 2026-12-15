@@ -10,6 +10,7 @@ import {
   KinWidgetId,
   mentionsKinMoney,
 } from "@t3tools/contracts";
+import { KinFiles } from "../files/KinFiles.ts";
 import { answerNumbersChange } from "../numbers/answer.ts";
 import { shellDecision } from "../shell/changes.ts";
 import * as Clock from "effect/Clock";
@@ -36,9 +37,16 @@ import { answerCard } from "../questions/openQuestions.ts";
 import { dismissQuestion, undismissQuestion } from "../questions/dismissed.ts";
 import { answerReceiptCard } from "../gendocs/receiptProposals.ts";
 import { receiptDocument } from "../gendocs/receipts.ts";
+import { remakeForEntry } from "../gendocs/make.ts";
 import { answerCurrencyCard } from "./statements/statementReview.ts";
 import * as CardActions from "../widgets/cardActions.ts";
-import { archiveCards, isCharacterPlan, isFactCard, isQuiet } from "../widgets/cardPlans.ts";
+import {
+  archiveCards,
+  isCharacterPlan,
+  isFactCard,
+  isQuiet,
+  isStalePlan,
+} from "../widgets/cardPlans.ts";
 import { KinRecords } from "./KinRecords.ts";
 import { answerUnconfirmed } from "./unconfirmedFacts.ts";
 import { iso } from "../dayText.ts";
@@ -52,6 +60,30 @@ export const answerChoice = Effect.fn("KinCardAnswers.answer")(function* (
   scope: Scope.Scope,
 ) {
   const sql = yield* SqlClient.SqlClient;
+  if (input.plan?.kind === "filing") {
+    const { orgId, personId, plan } = input;
+    if (input.via !== "tap" || !(yield* ownerLevel(orgId, personId)))
+      return yield* new KinChatError({
+        reason: "not_allowed",
+        message: "Ask an owner to review the Files card.",
+      });
+    if (!plan.apply) return { title: "Left as is", text: "No files changed." };
+    const { agentId, wakeupId, people } = plan;
+    const files = yield* Effect.serviceOption(KinFiles);
+    if (Option.isNone(files))
+      return yield* new KinChatError({
+        reason: "unavailable",
+        message: "Open Files to make this change.",
+      });
+    yield* files.value.filing(
+      orgId,
+      { _tag: "agent", agentId, wakeupId, people },
+      personId,
+      plan.changes,
+      plan.seal,
+    );
+    return { title: "Applied", text: "You can undo these changes in Files → Activity." };
+  }
   if (input.plan?.kind === "space_archive") {
     const shown = input.plan;
     if (input.via !== "tap" || input.personId !== shown.personId)
@@ -236,6 +268,23 @@ export const answerChoice = Effect.fn("KinCardAnswers.answer")(function* (
           key: made.key,
           number: made.number,
           requester: { _tag: "owner", personId: made.personId as KinPersonId, writer: made.writer },
+          admit: Effect.void,
+        }),
+        scope,
+      ),
+    );
+  // An Issue tap's documents are made again with the number once it commits, as Issue on screen does.
+  if (input.plan?.kind === "issue_invoice" && ran !== undefined && !isStalePlan(ran))
+    yield* sql.afterCommit(
+      afterTap(
+        remakeForEntry({
+          orgId: input.orgId,
+          entryKey: input.plan.key,
+          requester: {
+            _tag: "owner",
+            personId: input.personId,
+            writer: { actor: { _tag: "person", personId: input.personId }, via: "owner" },
+          },
           admit: Effect.void,
         }),
         scope,

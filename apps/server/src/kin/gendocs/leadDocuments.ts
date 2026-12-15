@@ -9,12 +9,17 @@ import {
 } from "@t3tools/contracts";
 import { stableStringify } from "@t3tools/shared/relaySigning";
 import * as Effect from "effect/Effect";
+import * as Option from "effect/Option";
 import * as Schema from "effect/Schema";
 
 import { isOrgPaused } from "../lead/orgState.ts";
 import { toolAdmitted } from "../lead/SharedTools.ts";
 import { shown } from "../work/leadDocs.ts";
 import { proposeMoney } from "../work/leadMoney.ts";
+import { proposeIssue } from "../work/moneyPropose.ts";
+import { followsCodingAgent, outsideRead } from "../lead/OutsideContent.ts";
+import { KinChatService } from "../chat/KinChatServiceKey.ts";
+import { KinAsks } from "../questions/KinAsks.ts";
 import { KIN_OWN_REFUSAL, refuseKinOwn } from "../people/KinAccess.ts";
 import { notRegisteredFact, readProfile, recordingCurrency } from "../work/companyProfile.ts";
 import { KinRecords } from "../work/KinRecords.ts";
@@ -485,6 +490,38 @@ export const issue = leadTool("KinDocuments.issue", (lead, input: typeof IssueIn
         reason: "invalid_state",
         message: "Pass void or unvoid, not both. Nothing changed.",
       });
+    // After outside text, an entry's number is the owner's tap on a card that shows what it issues.
+    if (
+      input.void !== true &&
+      input.unvoid !== true &&
+      (yield* outsideRead(lead)) &&
+      !(yield* followsCodingAgent(lead)) &&
+      (yield* Numbers.numberPreview(lead.orgId, input.entry)).number !== null
+    ) {
+      // Read here, so a caller with no chat (no card to post) needn't carry them.
+      const asks = yield* Effect.serviceOption(KinAsks);
+      const chat = yield* Effect.serviceOption(KinChatService);
+      if (Option.isNone(asks) || Option.isNone(chat))
+        return yield* new KinChatError({
+          reason: "unavailable",
+          message: "Avalon Flow is unavailable.",
+        });
+      const asked = yield* proposeIssue(lead, input.entry).pipe(
+        Effect.provideService(KinAsks, asks.value),
+        Effect.provideService(KinChatService, chat.value),
+      );
+      const row = yield* (yield* KinRecords).get(lead.orgId, input.entry);
+      const def = row === undefined ? undefined : yield* listDef(lead.orgId, row.registerId);
+      return {
+        entry: row?.key ?? input.entry,
+        number: null,
+        state: row === undefined || def === undefined ? "draft" : stateLabel(def, row.state),
+        issued: false,
+        documents: [],
+        problems: [],
+        next: `Not issued: this turn read outside text, so ${asked.to} issues it with one tap on the card in ${asked.where}, which shows what it issues and the number it takes. Say so in one line; never say it is issued.`,
+      };
+    }
     const result =
       input.void === true
         ? yield* Numbers.voidEntry(lead.orgId, writer, input.entry)
