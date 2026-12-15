@@ -706,16 +706,19 @@ hosting", "the GST filing is due on the 20th". It records the entry and answers 
   **Going out**, and refunds they hold under **Coming in**; one partner never offsets another.
   Under **Partners to name**, pick **Who is this?** beside expenses marked owed with an address or
   no partner, to set that teammate as Funded by on all of them.
-- **Company costs on your own card.** In your own chat with an agent, say a charge is a company
-  cost you paid ("the Linear charge in my personal inbox, the company owes me for it"). It can read
-  your own mailbox there, or take the figures you type or a receipt you send. It shows you one card
-  with the vendor, amount and day; **Record as owed to me** records the expense once, funded by you
-  and owed. Only you see the card, and nothing from the mail is kept beyond what the card shows. For
-  a charge that comes every month, ask it to keep checking that sender; it checks weekly in your own
-  chat and brings each new receipt as the same card; a charge already recorded isn't asked again.
-  When the company pays you back with no bank statement row to show it, ask it to mark you repaid:
-  the card lists every expense it marks, which then count as company money out that day, and
-  **Undo** marks them owed again.
+- **Company costs on your own card.** Anyone on the team, owner or teammate, can do this. In your
+  own chat with an agent, say a charge is a company cost you paid ("the Linear charge in my
+  personal inbox, the company owes me for it"). It can read your own mailbox there, or take the
+  figures you type or a receipt you send. It shows you one card with the vendor, amount and day;
+  **Record as owed to me** records the expense once, funded by you and owed. Only you see the card,
+  and nothing from the mail is kept beyond what the card shows; a charge already recorded isn't
+  asked again. A teammate sees the expenses they paid and nothing else in Money; owners see them
+  with every other partner's under what the company owes. An owner or co-owner with a charge that
+  comes every month can ask the agent to keep checking that sender; it checks weekly in their own
+  chat and brings each new receipt as the same card. When the company pays someone back with no
+  bank statement row to show it, an owner or co-owner asks the agent to mark them repaid: the card
+  lists every expense it marks, which then count as company money out that day, and **Undo** marks
+  them owed again.
 - **Imported expenses a partner paid.** An import can say a partner paid with an email address,
   without saying who that is in Avalon Flow or whether they were paid back. Until you say, those expenses
   count as the company's own spending, as they did before. **Paid personally, not counted as owed

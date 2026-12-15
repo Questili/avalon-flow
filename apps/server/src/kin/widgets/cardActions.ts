@@ -72,6 +72,7 @@ import {
   type CardDraw,
   type CardPlan,
   type RunPlan,
+  cardHandover,
   isAnswered,
   isCharacterPlan,
   isQuiet,
@@ -584,7 +585,11 @@ const recordMoney = Effect.fnUntraced(function* (
   // Its access check refuses an agent or a demoted tapper, which fails the tap and rolls back both.
   yield* ops
     .run(
-      "money.confirm",
+      plan.kind === "owed_expense"
+        ? "money.own_expense"
+        : cardHandover([plan]) === "books"
+          ? "money.books"
+          : "money.confirm",
       {
         orgId: tap.orgId,
         actor: { kind: "person", personId: tap.personId },

@@ -44,6 +44,7 @@ import {
   canChatAudienceReadWidget,
   canPersonReadCard,
   canPersonReadChoiceWidget,
+  ownExpenseWidget,
   sendAskLine,
 } from "../chat/privateCards.ts";
 import { KinChatRepository } from "../chat/KinChatRepository.ts";
@@ -79,6 +80,7 @@ import {
   isMailAskPlan,
   isMoneyAskPlan,
   isStalePlan,
+  ownExpenseCard,
   staleRetell,
   planFor,
   sealPlans,
@@ -391,6 +393,8 @@ const mayAnswerRole = Effect.fn("KinAsks.mayAnswerRole")(function* (
   if (ask.handover != null) return (yield* holders(ask.orgId, ask.handover)).has(personId);
   if (yield* ownerLevel(ask.orgId, personId)) return true;
   if (ask.recipient !== "person") return false;
+  // Below the owner level, a card for a cost its own person paid (`owedExpense.ts`).
+  if (yield* ownExpenseWidget(ask.orgId, personId, ask.widgetId)) return true;
   const thing = cardHandover([...(yield* plansOf(ask.orgId, ask.widgetId)).values()]);
   return thing !== undefined && (yield* holds(ask.orgId, personId, thing));
 });
@@ -1076,6 +1080,13 @@ const make = Effect.gen(function* () {
     if (
       protectedAsk &&
       !isOwner &&
+      !(
+        !owner &&
+        ownExpenseCard(
+          plans.map((one) => one?.plan),
+          personId,
+        )
+      ) &&
       (thing === undefined || !(yield* holds(orgId, personId, thing)))
     )
       return yield* notAllowed;

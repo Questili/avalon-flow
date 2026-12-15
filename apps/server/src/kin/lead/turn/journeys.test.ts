@@ -342,7 +342,8 @@ journey(
       ]);
       assert.include(JSON.stringify(list), "kin_ask");
       assert.notInclude(JSON.stringify(list), '"name":"bills_add"');
-      assert.strictEqual(add?.response?.error?.message, "Tool 'bills_add' not found");
+      // A direct call still checks this turn’s books handover, even for a tool not listed above.
+      assert.strictEqual(add?.response?.error?.message, REFUSAL_WORDS.ownerOnly);
       yield* sql`INSERT INTO kin_session_bindings (session_id, org_id, person_id, bound_at)
       VALUES (${sessionId}, ${orgId}, ${zoya.personId}, 0)`;
       const rpc = yield* admits(
@@ -628,5 +629,69 @@ journey(
       assert.isUndefined(proposed?.response?.error, JSON.stringify(proposed));
       assert.deepStrictEqual(yield* asks, [{ personId: rhea.personId, chatId: lead.chatId }]);
       assert.strictEqual(taps(), 0);
+    }),
+);
+
+journey(
+  "12. Zoya, a teammate, puts her own charge on her card, reads it back, and nothing else in Money",
+  (ctx) =>
+    Effect.gen(function* () {
+      const { agent, ask, play, tap, chat, zoya, rhea, orgId, sql, taps } = ctx;
+      const lead = yield* agent("Finance", "finance");
+      const own = yield* chat.createDirect(zoya, { orgId, agentId: lead.agentId });
+      yield* ask(
+        lead,
+        "I paid our Figma seat on my own card, 1,650. Can I be paid back?",
+        zoya,
+        own.chatId,
+      );
+      const [proposed, repay] = yield* play(lead.threadId, [
+        {
+          name: "money_propose",
+          arguments: {
+            kind: "owed_expense",
+            target: "Figma",
+            amount: "1650",
+            day: "2026-11-20",
+            person: "me",
+          },
+        },
+        { name: "money_propose", arguments: { kind: "repay_partner", target: "Zoya" } },
+      ]);
+      const card = proposed?.response?.result?.structuredContent;
+      if (!Predicate.hasProperty(card, "askId") || typeof card.askId !== "string")
+        return yield* Effect.die(`No card: ${JSON.stringify(proposed)}`);
+      assert.include(JSON.stringify(repay), "Only an owner can do that.");
+      const { widget } = yield* chat.readAsk([zoya], card.askId);
+      yield* tap(
+        chat.act(zoya, {
+          widgetId: widget.widgetId,
+          revision: widget.revision,
+          actionId: "choose",
+          value: "option-1",
+          clientActionId: "zoya-records-figma",
+        }),
+      );
+      const [kept] = yield* sql<{ key: string; funder: string; owed: string }>`SELECT key,
+          json_extract(fields_json, '$.fundedBy') AS funder,
+          json_extract(fields_json, '$.reimbursement') AS owed
+        FROM kin_records WHERE org_id = ${orgId} AND register_id = 'expenses'
+          AND json_extract(fields_json, '$.fundedBy') IS NOT NULL`;
+      assert.deepInclude(kept, { funder: `person:${zoya.personId}`, owed: "owed" });
+      // The owner's own expense beside it, as a copy of that row with no one's funding on it.
+      yield* sql`CREATE TEMP TABLE rent AS SELECT * FROM kin_records WHERE key = ${kept!.key}`;
+      yield* sql`UPDATE rent SET record_id = 'rec-office-rent', key = 'EXP-90', title = 'Office rent',
+        origin_key = 'office-rent', owner_id = ${rhea.personId}, fields_json = '{}'`;
+      yield* sql`INSERT INTO kin_records SELECT * FROM rent`;
+
+      yield* ask(lead, "What does the company owe me?", zoya, own.chatId);
+      const [listed] = yield* play(lead.threadId, [
+        { name: "records_query", arguments: { list: "expenses" } },
+      ]);
+      const seen = JSON.stringify(listed?.response?.result?.structuredContent);
+      assert.include(seen, kept!.key);
+      assert.include(seen, "Figma");
+      assert.notInclude(seen, "Office rent");
+      assert.strictEqual(taps(), 1);
     }),
 );
