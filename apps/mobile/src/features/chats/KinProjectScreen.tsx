@@ -1,7 +1,6 @@
 import { useKinSpaceHeading } from "./state/kinSpaceKit";
 import { useMessages } from "gt-react-native";
 import { KIN_RETRY } from "@t3tools/client-runtime/kin/kinAnswers";
-import { kinFeedViewer } from "@t3tools/client-runtime/kin/kinChatFeed";
 import { KIN_DOCS } from "@t3tools/client-runtime/kin/kinDocs";
 import {
   kinProjectLookedUpTo,
@@ -298,10 +297,6 @@ function KinProjectBody(
   const view = kinProjectPageView(props.page, props.directory.names, now, shell, useMessages());
   // A project goes with Clients: opened by its link while that is off, it says so.
   const offLine = kinSectionOffLine(shell, "clients", ownerLevel);
-  // A project's lead adds its milestones too; the host checks they still lead it.
-  const leads =
-    view.lead.personId !== null &&
-    view.lead.personId === kinFeedViewer(props.directory.orgs, orgId).personId;
 
   const change = async (input: {
     readonly state?: KinProjectState;
@@ -452,7 +447,8 @@ function KinProjectBody(
         onOpenClient={(to) => openRecord("KinClient", { environmentId, orgId, party: to })}
         onSeeWaiting={() => openPlace("tasks", { party: null, project: view.ref, view: "waiting" })}
         onAddMilestone={
-          (canChange || leads) && view.adds && view.state === "open"
+          // Anyone on the project adds its milestones too; the host checks they still are.
+          (canChange || props.page.can?.edit === true) && view.adds && view.state === "open"
             ? () =>
                 navigation.navigate("KinMilestoneForm", {
                   environmentId,
