@@ -54,6 +54,8 @@ import { markOutside, outsideStamp, stampKey } from "../lead/OutsideContent.ts";
 import { labelledReadByAgent, markLabelledRead } from "../lead/outsideLabels.ts";
 import * as KinToolGate from "./KinToolGate.ts";
 import * as KinBlocks from "../blocks/KinBlocks.ts";
+import { setProfile } from "../work/companyProfile.ts";
+import { registerLeadToolkit } from "./registerToolkit.ts";
 import { KIN_READ_TOOLS, onToolReader } from "./readTools.ts";
 
 // Invented company: Ambermill, its owner Rhea and its Chief of staff.
@@ -100,7 +102,7 @@ const kinServices = Layer.unwrap(
 const layer = Layer.mergeAll(
   McpHttpServer.toolkitRegistration(KinLeadToolkit, leadHandlers, { kin: true }),
   McpHttpServer.toolkitRegistration(KinPulseToolkit, pulseHandlers, { kin: true }),
-  McpHttpServer.toolkitRegistration(KinWorkToolkit, workHandlers, { kin: true }),
+  registerLeadToolkit(KinWorkToolkit, workHandlers),
   McpHttpServer.toolkitRegistration(KinDocsToolkit, docHandlers, { kin: true }),
   SalesMcp.registration,
   KinToolGate.layer,
@@ -650,5 +652,67 @@ it.effect(
       FROM kin_gate_hits WHERE org_id = ${orgId} ORDER BY rowid`,
         [{ rule: "tool.shared", attempted: "unknown_tool", wakeupId }],
       );
+    }).pipe(Effect.scoped, Effect.provide(layer)),
+);
+
+it.effect(
+  "money_summary encodes cleanly over MCP when multi-currency about leaves sibling buckets undefined",
+  () =>
+    Effect.gen(function* () {
+      const { orgId, owner, wake } = yield* startOwner();
+      const records = Context.get(Option.getOrThrow((yield* Kin.KinServer).services), KinRecords);
+      yield* setProfile(
+        orgId,
+        { _tag: "person", personId: owner.personId },
+        {
+          homeCurrency: "CAD",
+          rates: [{ currency: "AUD", rate: "0.9", asOf: "2026-11-01" }],
+        },
+        undefined,
+      );
+      yield* defineList(
+        orgId,
+        {
+          _tag: "new",
+          id: "invoices",
+          ...PRESETS.invoices,
+          definition: presetDefinition("invoices", "CAD"),
+        },
+        Date.parse(at),
+      );
+      yield* records.create(
+        orgId,
+        { actor: owner, via: "owner" },
+        {
+          list: "invoices",
+          owner,
+          originKey: "manual:harbour-survey-cad",
+          title: "Invented: harbour survey home",
+          state: "waiting",
+          amount: { minor: 200_00, currency: "CAD" },
+        },
+      );
+      yield* records.create(
+        orgId,
+        { actor: owner, via: "owner" },
+        {
+          list: "invoices",
+          owner,
+          originKey: "manual:harbour-survey",
+          title: "Invented: harbour survey",
+          state: "waiting",
+          amount: { minor: 100_00, currency: "AUD" },
+        },
+      );
+      yield* wake("How is money looking?");
+      const result = yield* call("money_summary", {});
+      assert.isTrue(result.ok, result.text);
+      const body = JSON.parse(result.text) as {
+        summary?: { about?: Record<string, unknown> };
+      };
+      assert.isDefined(body.summary?.about?.owedToUs, result.text);
+      assert.isFalse(Object.hasOwn(body.summary?.about ?? {}, "overdue"));
+      assert.isFalse(Object.hasOwn(body.summary?.about ?? {}, "received"));
+      assert.isFalse(Object.hasOwn(body.summary?.about ?? {}, "spent"));
     }).pipe(Effect.scoped, Effect.provide(layer)),
 );

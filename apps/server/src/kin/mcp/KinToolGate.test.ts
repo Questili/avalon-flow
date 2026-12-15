@@ -1,6 +1,7 @@
 import * as NodeUtil from "node:util";
 import { assert, it } from "@effect/vitest";
 import * as Context from "effect/Context";
+import * as DateTime from "effect/DateTime";
 import * as Effect from "effect/Effect";
 import * as Layer from "effect/Layer";
 import * as Logger from "effect/Logger";
@@ -43,6 +44,7 @@ import { KinBillToolkit } from "../work/mcp/billTools.ts";
 import { KinStatementToolkit } from "../work/mcp/statementTools.ts";
 import { KinWorkToolkit } from "../work/mcp/tools.ts";
 import * as KinToolGate from "./KinToolGate.ts";
+import { registerToolkit } from "./registerToolkit.ts";
 import { McpProvidersOffered } from "./toolPolicy.ts";
 
 it("fills and hides the event of every Kin tool that takes one, and of no other", () => {
@@ -387,6 +389,106 @@ it.effect.each([
           Layer.provideMerge(
             Layer.mock(ProviderRegistry)({ getProviders: Effect.succeed(providers) }),
           ),
+        ),
+      ),
+    );
+  },
+);
+
+it.effect(
+  "registerToolkit drops undefined keys inside untyped results while leaving typed fields and class instances alone",
+  () => {
+    const UntypedTools = Toolkit.make(
+      Tool.make("untyped_result", {
+        description: "Invented: returns nested undefined keys inside untyped fields.",
+        success: Schema.Struct({
+          typed: Schema.optional(Schema.String),
+          when: Schema.DateTimeUtc,
+          payload: Schema.optional(Schema.Unknown),
+          record: Schema.Record(Schema.String, Schema.Unknown),
+        }),
+        failure: OrchestratorMcpFailure,
+        failureMode: "return",
+      }),
+      Tool.make("untyped_instance", {
+        description: "Invented: returns a class instance inside an untyped field.",
+        success: Schema.Struct({ payload: Schema.Unknown }),
+        failure: OrchestratorMcpFailure,
+        failureMode: "return",
+      }),
+    );
+    class OpaqueBox {
+      readonly kept = 1;
+      readonly dropped = undefined;
+    }
+    const untypedHandlers = McpToolAccess.toLayer(UntypedTools, {
+      untyped_result: McpToolAccess.reads(() =>
+        Effect.succeed({
+          typed: undefined,
+          when: DateTime.makeUnsafe("2026-12-15T00:00:00Z"),
+          payload: {
+            kept: "ok",
+            dropped: undefined,
+            zero: 0,
+            empty: "",
+            no: false,
+            nothing: null,
+            items: [
+              { id: "a", latest: undefined },
+              { id: "b", latest: "ran" },
+            ],
+          },
+          record: {
+            name: "Invented Co",
+            missing: undefined,
+            nested: { a: 1, b: undefined },
+          },
+        }),
+      ),
+      untyped_instance: McpToolAccess.reads(() =>
+        Effect.succeed({ payload: { box: new OpaqueBox() } }),
+      ),
+    });
+    return Effect.gen(function* () {
+      const server = yield* McpServer.McpServer;
+      const call = (name: string) =>
+        server
+          .callTool({ name, arguments: {} })
+          .pipe(
+            Effect.provideService(McpSchema.McpServerClient, client),
+            Effect.provideService(McpInvocationContext, caller),
+          );
+
+      const ok = yield* call("untyped_result");
+      assert.isFalse(ok.isError, JSON.stringify(ok.content));
+      const body = ok.structuredContent as {
+        typed: unknown;
+        when: unknown;
+        payload: Record<string, unknown> & { items: Array<Record<string, unknown>> };
+        record: Record<string, unknown> & { nested: Record<string, unknown> };
+      };
+      assert.strictEqual(body.typed, null);
+      assert.strictEqual(body.when, "2026-12-15T00:00:00.000Z");
+      assert.deepStrictEqual(body.payload, {
+        kept: "ok",
+        zero: 0,
+        empty: "",
+        no: false,
+        nothing: null,
+        items: [{ id: "a" }, { id: "b", latest: "ran" }],
+      });
+      assert.isFalse(Object.hasOwn(body.payload, "dropped"));
+      assert.isFalse(Object.hasOwn(body.payload.items[0]!, "latest"));
+      assert.deepStrictEqual(body.record, { name: "Invented Co", nested: { a: 1 } });
+      assert.isFalse(Object.hasOwn(body.record, "missing"));
+      assert.isFalse(Object.hasOwn(body.record.nested, "b"));
+
+      const instance = yield* call("untyped_instance");
+      assert.isTrue(instance.isError);
+    }).pipe(
+      Effect.provide(
+        registerToolkit(UntypedTools, untypedHandlers).pipe(
+          Layer.provideMerge(McpHttpServer.layerInProcessMcpServer),
         ),
       ),
     );
