@@ -414,7 +414,7 @@ const teamSearchText = (sql: SqlClient.SqlClient, viewer: KinViewer, shared = fa
     WHEN 'contacts' THEN ${fieldsIn(
       sql,
       ["role", "tags", "email", "phone", "emails", "phones"],
-      sql`(j.key IN ('role', 'tags') OR ${clients})`,
+      sql`(j.key = 'role' OR ${clients})`,
     )}
     WHEN 'deals' THEN ${deal}
     WHEN 'work' THEN ${work} || ' ' || ${stepText(sql)}

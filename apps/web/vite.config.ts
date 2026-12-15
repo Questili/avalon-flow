@@ -27,6 +27,7 @@ import { tailwindPlugins } from "./vite/tailwind";
 import { warmBundledDevPlugin } from "./vite/warmBundledDev";
 import { formatAppDisplayName, resolveWebAppStageLabel } from "./src/branding.logic";
 import { kinBrowserCommands } from "./src/kin/kinBrowserCommands";
+import { kinBrowserInstances } from "./src/kin/kinBrowserInstances";
 import { kinWebStartupChunks } from "./src/kin/kinWebStartupChunks";
 
 const repoEnv = loadRepoEnv();
@@ -169,7 +170,7 @@ const browserTestProject = {
       enabled: true,
       headless: true,
       provider: traceBrowser ? tracedPlaywright() : playwright(),
-      instances: [{ browser: "chromium" }],
+      instances: kinBrowserInstances,
       screenshotFailures: false,
       commands: {
         // Playwright's mouse outlives each test, so whatever mounts under its last

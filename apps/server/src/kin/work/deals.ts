@@ -90,6 +90,7 @@ import {
   hasLiveTeamSession,
   KIN_OWNER_LEVEL,
   keyedViewer,
+  allSeeClients,
   placesOf,
   teamClients,
   teamSeesField,
@@ -177,13 +178,12 @@ export const agentActor = Effect.fn("KinDeals.agentActor")(function* (
   } satisfies DealActor;
 });
 
-/** The Clients switch, for each member: off is no deals at all. */
+/** Clients for every member (`allSeeClients`): without it, no deals at all. */
 export const switchedOn = Effect.fn("KinDeals.switchedOn")(function* (
   orgId: KinOrgId,
   members: ReadonlyArray<KinPersonId>,
 ) {
-  for (const personId of members)
-    if (!(yield* placesOf(orgId, personId)).clients) return yield* NO_CLIENTS;
+  if (members.length > 0 && !(yield* allSeeClients(orgId, members))) return yield* NO_CLIENTS;
 });
 
 /** A deal by key, as every member here sees it; one they don't is no deal at all. */
