@@ -52,6 +52,3 @@ export function classifyComposerAttachmentFile(file: {
   // These can be previewed as files, but providers must not receive them as images.
   return mediaPreview.isWorkspaceImagePreviewPath(file.name) ? "file" : "unsupported-image";
 }
-
-export const unsupportedImageAttachmentMessage = (name: string) =>
-  `'${name}' is not a supported image type. Attach GIF, HEIC, HEIF, JPEG, PNG, or WebP images.`;
