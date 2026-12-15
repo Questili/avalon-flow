@@ -352,7 +352,7 @@ const CASES: ReadonlyArray<readonly [string, (run: Run) => Effect.Effect<void, K
             to: OWNER,
             from: "support@harbor.example",
             subject: "Welcome to Harbor",
-            body: "Plan: Pro. Code: 918273. Sign in at https://harbor.example/reset?token=inlineToken888",
+            body: "Plan: Pro. Code: 918273 (valid for 10 minutes). Sign in at https://harbor.example/reset?token=inlineToken888",
             at: NOW - HOUR,
           });
           const read = yield* call(MAIL_TOOL.read, { threadId: long.threadId });

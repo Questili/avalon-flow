@@ -119,7 +119,7 @@ describe("mailSecretGuard", () => {
         ["482-913", "v.whatsapp.com/482913"],
         false,
       ],
-      ["Acme", "Enter this code to sign in\u00A0: ４８２９１３", ["４８２９１３"], false],
+      ["Acme", "Enter this code to sign in\u00A0: ４８２９１３", ["４８２９１３"], true],
       [
         "Acme",
         "Finish signing in by opening https://acme.example/session/Zx81kQpLm29a",
@@ -152,6 +152,57 @@ describe("mailSecretGuard", () => {
         "Acme security",
         "Authenticator setup key: JBSW Y3DP EHPK 3PXP",
         ["JBSW", "Y3DP", "EHPK", "3PXP"],
+        true,
+      ],
+      // Set 3 hide rows + p9
+      [
+        "Steam Guard",
+        "Here is the Steam Guard code you need to login to account rhea:\n\nK7QXP",
+        ["K7QXP"],
+        true,
+      ],
+      [
+        "Your Ledgerline verification code",
+        "Hello Rhea,\n\n915 062\n\nThis code is valid for 15 minutes.",
+        ["915 062"],
+        true,
+      ],
+      [
+        "Sign in to Figma",
+        "Click the button below to sign in.\n\nhttps://www.figma.example/email/login?t=V2hhdEFTZWNyZXQx",
+        ["V2hhdEFTZWNyZXQx"],
+        true,
+      ],
+      [
+        "Security alert",
+        "Your one-time password (OTP) for login is 915062. It is valid for 10 minutes. Do not share.",
+        ["915062"],
+        true,
+      ],
+      [
+        "Dropbox",
+        "Hi Rhea, your security code is 915062. Enter it where prompted.",
+        ["915062"],
+        true,
+      ],
+      ["Razorpay", "915062 is your OTP to log in to the Razorpay dashboard.", ["915062"], true],
+      ["Kode", "Aapka login OTP 915062 hai. Kisi ko na batayein.", ["915062"], true],
+      [
+        "Two-step verification",
+        "Use 915-062 as your two-step verification code.",
+        ["915-062"],
+        true,
+      ],
+      [
+        "Confirm your new device",
+        "To approve this sign-in, type 4417 on your other device.",
+        ["4417"],
+        false,
+      ],
+      [
+        "Recovery codes for your account",
+        "1. 8f2k-qm41\n2. z7hd-03pa\n3. m1xw-99te",
+        ["8f2k-qm41", "z7hd-03pa", "m1xw-99te"],
         true,
       ],
     ];
@@ -284,6 +335,73 @@ describe("mailSecretGuard", () => {
       ["Calendar invite", "Join with Meeting ID: 842 9137 4821.", ["842 9137 4821"]],
       ["code 4829.pdf", "Attached is the PDF file.", ["Attached"]],
       ["PIN 560001 delivery update", "Out for delivery to PIN 560001.", ["560001"]],
+      // Meeting invites, everyday codes, and Set 3 keep rows
+      [
+        "Invitation: Orbit Dental review",
+        "Join Zoom Meeting\nhttps://zoom.example/j/91506284123?pwd=QWxwaGFCZXRh\n\nMeeting ID: 915 0628 4123\nPasscode: 482913",
+        ["91506284123", "QWxwaGFCZXRh", "482913"],
+      ],
+      [
+        "Teams meeting",
+        "Microsoft Teams meeting\nJoin: https://teams.example/l/meetup-join/19%3ameeting_abc\nMeeting ID: 291 554 718 02\nPasscode: Ab3dEf",
+        ["19%3ameeting_abc", "Ab3dEf"],
+      ],
+      [
+        "Dial-in",
+        "Conference bridge 080 4567 8900, access code 4417 then #. Starts 4 pm.",
+        ["080 4567 8900", "4417"],
+      ],
+      [
+        "Webinar",
+        "Your webinar registration is confirmed. Webinar ID 915-062-284. Passcode: 771203. Join 5 minutes early.",
+        ["915-062-284", "771203"],
+      ],
+      [
+        "Zoom meeting",
+        "Join https://zoom.example/j/91506284123 at 3 pm. Meeting ID 915 0628 4123. Passcode is in the calendar invite.",
+        ["https://zoom.example/j/91506284123", "915 0628 4123"],
+      ],
+      ["Locker", "Your parcel is in locker 14. Pickup code 915062, valid till Friday.", ["915062"]],
+      [
+        "Your Uber receipt",
+        "Total INR 342.50. Trip on 15 Dec, 18:42. Trip ID 915062. Sign in to see the full receipt.",
+        ["342.50", "915062"],
+      ],
+      [
+        "Insurance renewal",
+        "Policy 91506284 renews on 01-01-2027. Premium INR 14,300. Log in to renew or call 1800 123 4567.",
+        ["91506284", "14,300"],
+      ],
+      [
+        "Your statement is ready",
+        "Statement for account ending 4821 is ready. Password to open the PDF is your date of birth in DDMMYYYY. Closing balance INR 2,41,900.",
+        ["4821", "2,41,900"],
+      ],
+      [
+        "Security training",
+        "Reminder: the security awareness course is due Friday. It covers passwords, one-time codes and phishing. 14 of 20 staff have finished.",
+        ["14 of 20"],
+      ],
+      [
+        "Google Meet invite",
+        "Join with Google Meet: https://meet.example/abc-defg-hij\nOr dial: +91 80 1234 5678 PIN: 915062#",
+        ["915062"],
+      ],
+      [
+        "Office Wi-Fi",
+        "Guest Wi-Fi network: AvalonGuest. Wi-Fi password: Coffee2026.",
+        ["Coffee2026"],
+      ],
+      [
+        "Your gift card",
+        "Gift card code: 9150624829, PIN: 4829. Redeem anytime.",
+        ["9150624829", "4829"],
+      ],
+      [
+        "Vendor onboarding",
+        "Vendor code 918273, IFSC HDFC0001234, GSTIN 29ABCDE1234F1Z5.",
+        ["918273", "HDFC0001234"],
+      ],
     ];
     for (const [subject, body, figures] of keepRows) {
       const guarded = guardMailText(subject, body);
@@ -306,7 +424,7 @@ describe("mailSecretGuard", () => {
       "sign-in code",
       "one-time passcode",
       "OTP",
-      "passcode",
+      "login passcode",
       "password reset",
       "magic link",
       "authenticator setup key",
@@ -390,7 +508,7 @@ describe("mailSecretGuard", () => {
     expect(bareChecked).toBe(bareVerbs.length * shapes.length * 3);
   });
 
-  it("never withholds ordinary mails when a bare auth verb sentence is appended (48 cases)", () => {
+  it("never withholds ordinary and meeting mails when a bare auth verb sentence is appended (68 cases)", () => {
     const ordinaryBodies: ReadonlyArray<readonly [string, string, ReadonlyArray<string>]> = [
       ["Delivery update", "Address: Bengaluru, PIN code: 560001.", ["560001"]],
       ["Shipment update", "Tracking code: 482913.", ["482913"]],
@@ -436,13 +554,38 @@ describe("mailSecretGuard", () => {
         ["85,000", "9182736455"],
       ],
       ["Warehouse", "Gate code for the warehouse is 4410.", ["4410"]],
+      [
+        "Invitation: Orbit Dental review",
+        "Join Zoom Meeting\nhttps://zoom.example/j/91506284123?pwd=QWxwaGFCZXRh\n\nMeeting ID: 915 0628 4123\nPasscode: 482913",
+        ["91506284123", "QWxwaGFCZXRh", "482913"],
+      ],
+      [
+        "Teams meeting",
+        "Microsoft Teams meeting\nJoin: https://teams.example/l/meetup-join/19%3ameeting_abc\nMeeting ID: 291 554 718 02\nPasscode: Ab3dEf",
+        ["19%3ameeting_abc", "Ab3dEf"],
+      ],
+      [
+        "Dial-in",
+        "Conference bridge 080 4567 8900, access code 4417 then #. Starts 4 pm.",
+        ["080 4567 8900", "4417"],
+      ],
+      [
+        "Webinar",
+        "Your webinar registration is confirmed. Webinar ID 915-062-284. Passcode: 771203. Join 5 minutes early.",
+        ["915-062-284", "771203"],
+      ],
+      [
+        "Zoom meeting",
+        "Join https://zoom.example/j/91506284123 at 3 pm. Meeting ID 915 0628 4123. Passcode is in the calendar invite.",
+        ["https://zoom.example/j/91506284123", "915 0628 4123"],
+      ],
     ];
     const bareSentences = ["Sign in.", "Log in.", "Login to the portal.", "Verify your address."];
     let checked = 0;
     for (const [subject, body, figures] of ordinaryBodies) {
       for (const tail of bareSentences) {
         checked += 1;
-        const full = `${body} ${tail}`;
+        const full = /[.!?]$/.test(body) ? `${body} ${tail}` : `${body}\n${tail}`;
         const guarded = guardMailText(subject, full);
         expect(guarded.withheld).toBe(false);
         expect(guarded.bodyCodes).toBe(0);
@@ -450,7 +593,7 @@ describe("mailSecretGuard", () => {
         for (const figure of figures) expect(guarded.text).toContain(figure);
       }
     }
-    expect(checked).toBe(48);
+    expect(checked).toBe(68);
   });
 
   it("redacts inline codes, setup keys, and reset links past 2,000 chars and in subjects with notices", () => {
@@ -458,7 +601,7 @@ describe("mailSecretGuard", () => {
       "Welcome to Harbor",
       [
         "Your Pro plan is active ($29/mo).",
-        "Code: 482913.",
+        "Code: 482913. This code expires in 10 minutes.",
         "Sign in: https://app.example/reset?token=secret999.",
         "Also www.acme.example/reset?token=wwwSecret2.",
         "Bracket link: https://acme.example/reset?filter[token]=bracketSecret1.",
@@ -561,7 +704,7 @@ describe("mailSecretGuard", () => {
 
   it("handles a 1 MB hostile body with thousands of reset links and codes in linear time", () => {
     const pad = "Monthly summary line without auth words.\n".repeat(60);
-    const chunk = "See https://example.com/reset?t=abcdef12 and code 123456. ";
+    const chunk = "See https://example.com/reset?t=abcdef12 and OTP 123456. ";
     const body = pad + chunk.repeat(Math.ceil(1_000_000 / chunk.length));
     // oxlint-disable-next-line t3code/no-wall-clock-in-tests -- guards against quadratic span scans on large mail bodies.
     const started = performance.now();

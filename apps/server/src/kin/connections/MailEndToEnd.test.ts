@@ -1709,7 +1709,7 @@ it.effect(
           to: ACCOUNTS,
           from: "support@harbor.example",
           subject: "Welcome to Harbor",
-          body: "Plan: Pro. Code: 918273. Sign in at https://harbor.example/reset?token=inlineReset888",
+          body: "Plan: Pro. Code: 918273 (valid for 10 minutes). Sign in at https://harbor.example/reset?token=inlineReset888",
           at: NOW + 2 * 60_000,
         });
         const codeMail = fake.deliver({
