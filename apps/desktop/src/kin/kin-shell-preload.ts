@@ -8,6 +8,7 @@ if (isAppPageUrl(location.href)) {
   contextBridge.exposeInMainWorld("kinShell", {
     state: () => ipcRenderer.invoke(Channels.KIN_SHELL_STATE_CHANNEL),
     join: (text: string) => ipcRenderer.invoke(Channels.KIN_SHELL_JOIN_CHANNEL, text),
+    recover: (address: string) => ipcRenderer.invoke(Channels.KIN_SHELL_RECOVER_CHANNEL, address),
     retry: () => ipcRenderer.invoke(Channels.KIN_SHELL_RETRY_CHANNEL),
     useDifferentLink: () => ipcRenderer.invoke(Channels.KIN_SHELL_USE_DIFFERENT_LINK_CHANNEL),
     back: () => ipcRenderer.invoke(Channels.KIN_SHELL_BACK_CHANNEL),

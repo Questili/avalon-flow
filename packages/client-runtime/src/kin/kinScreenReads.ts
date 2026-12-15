@@ -1,9 +1,10 @@
-import type {
-  EnvironmentId,
-  KinMoneyLive,
-  KinMoneyPart,
-  KinOrgId,
-  KinRecordKey,
+import {
+  KIN_MONEY_PARTS,
+  type EnvironmentId,
+  type KinMoneyLive,
+  type KinMoneyPart,
+  type KinOrgId,
+  type KinRecordKey,
 } from "@t3tools/contracts";
 import { AsyncResult, Atom, type AtomRegistry } from "effect/reactivity";
 
@@ -12,7 +13,7 @@ import { kinPulseScopeOf, KIN_NEEDS_YOU_PAGE, type KinAttentionScope } from "./k
 import type { KinLiveScope } from "./kinScreenLive.ts";
 import type { KinClient } from "./kinClient.ts";
 import { kinListSend } from "./kinLists.ts";
-import { KIN_MONEY_PAGE, KIN_MONEY_SUMMARY } from "./kinMoneyStream.ts";
+import { KIN_MONEY_SUMMARY } from "./kinMoneyStream.ts";
 import { kinWorkAgent } from "./kinWorkHome.ts";
 
 export interface KinScreenTarget {
@@ -84,21 +85,22 @@ export function makeKinScreenReads(kinClient: KinClient, registry: AtomRegistry.
     registry.refresh(lists(target, true));
   };
 
-  /** One part of Money's stream: the summary rides with every Money line, the rest with the page. */
-  const moneyStreamInput = ({ environmentId, orgId }: KinScreenTarget, part: KinMoneyPart) => ({
+  /** Home reads only Money's summary; the Money screen shares one full 7-part stream across panels. */
+  const moneyStreamInput = ({ environmentId, orgId }: KinScreenTarget, summaryOnly: boolean) => ({
     environmentId,
-    input: { orgId, parts: part === "summary" ? KIN_MONEY_SUMMARY : KIN_MONEY_PAGE },
+    input: { orgId, parts: summaryOnly ? KIN_MONEY_SUMMARY : KIN_MONEY_PARTS },
   });
   const moneyPartAtom = Atom.family((key: string) => {
-    const [environmentId, orgId, part, scope] = JSON.parse(key) as [
+    const [environmentId, orgId, part, scope, summaryOnly] = JSON.parse(key) as [
       EnvironmentId,
       KinOrgId,
       KinMoneyPart,
       KinLiveScope,
+      boolean,
     ];
     return Atom.make((get) =>
       AsyncResult.map(
-        get(kinClient.moneyLive(moneyStreamInput({ environmentId, orgId }, part), scope)),
+        get(kinClient.moneyLive(moneyStreamInput({ environmentId, orgId }, summaryOnly), scope)),
         (live) => live[part],
       ),
     ).pipe(Atom.setIdleTTL(0), Atom.withLabel(`kin:money:part:${part}:${environmentId}`));
@@ -113,15 +115,17 @@ export function makeKinScreenReads(kinClient: KinClient, registry: AtomRegistry.
     ownerLevel: boolean,
     streamed: boolean | null,
     scope: KinLiveScope,
+    summaryOnly = false,
   ): KinMoneyLiveRead<P> | null | undefined => {
     const where = kinLiveOrPlain(ownerLevel, streamed);
     if (where === "plain") return null;
     if (where === "waiting") return undefined;
+    const narrow = part === "summary" && summaryOnly;
     return {
       atom: moneyPartAtom(
-        JSON.stringify([target.environmentId, target.orgId, part, scope]),
+        JSON.stringify([target.environmentId, target.orgId, part, scope, narrow]),
       ) as Atom.Atom<AsyncResult.AsyncResult<Part<P>, unknown>>,
-      refresh: () => registry.refresh(kinClient.moneyLive(moneyStreamInput(target, part), scope)),
+      refresh: () => registry.refresh(kinClient.moneyLive(moneyStreamInput(target, narrow), scope)),
     };
   };
   /**

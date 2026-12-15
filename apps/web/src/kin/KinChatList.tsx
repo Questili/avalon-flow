@@ -93,7 +93,7 @@ import { KinLoadingLine } from "./KinPageLine";
 import { KinWaitsForFolds } from "./KinWaitsFor";
 import { kinWaitingAskView } from "@t3tools/client-runtime/kin/kinWaitingAsk";
 import { KinStandInLine } from "./KinStandInLine";
-import { KinConnectServer } from "./KinConnectServer";
+import { KinConnectServer, KinSignedOutHost, useKinSignedOutHost } from "./KinConnectServer";
 import { kinDeadEndCopy } from "./kinTeammateMark";
 import { useKinInboxShown } from "./useKinAttention";
 import { useKinPausedAgents } from "./useKinStop";
@@ -131,6 +131,8 @@ export function KinChatList() {
   const paused = useKinPausedAgents(keptTarget);
   const nowMs = useNowMinuteMs();
   const { isMobile, setOpenMobile } = useSidebar();
+  const signedOut = useKinSignedOutHost(host);
+  if (signedOut !== null) return <KinSignedOutHost host={signedOut} inList />;
   if (state._tag === "loading") {
     return (
       <div className="flex flex-col gap-1" role="status" aria-label="Loading chats">
@@ -765,9 +767,8 @@ function KinRoomLine(props: {
 }
 
 /**
- * What waits on the viewer, oldest first. Approvals are signed with the phone's device key, so
- * they point there; everything else opens its chat. Then, folded, what waits on someone else
- * that the viewer may see, to look at only.
+ * What waits on the viewer, oldest first, each opening its chat. Then, folded, what waits on
+ * someone else that the viewer may see, to look at only.
  */
 export function KinWaiting(props: {
   /** The viewer's person in a company: who answers, which for an owner-level ask isn't the row's. */

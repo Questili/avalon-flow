@@ -55,6 +55,13 @@ export interface KinProviderFacts {
   readonly limits: ReadonlyArray<KinProviderLimit>;
   /** Words in a model id that mark its heaviest, costliest models; the owner is told what they cost. */
   readonly heavyModels: ReadonlyArray<string>;
+  /** When its ready model list says all it offers (`hasFinalModelList`); absent: whenever ready. */
+  readonly modelList?: {
+    /** Only after its full check: before that a ready snapshot lists a placeholder. */
+    readonly afterFullCheck?: true;
+    /** A list it marks incomplete misses models on these sign-in types (an endpoint's own). */
+    readonly incompleteOn?: ReadonlyArray<string>;
+  };
 }
 
 export const KIN_PROVIDER_FACTS: ReadonlyArray<KinProviderFacts> = [
@@ -67,6 +74,8 @@ export const KIN_PROVIDER_FACTS: ReadonlyArray<KinProviderFacts> = [
     lacks: [],
     limits: [],
     heavyModels: ["opus", "mythos", "fable"],
+    // Every first-party list says it may be incomplete; only an endpoint's own models are missing.
+    modelList: { incompleteOn: ["customEndpoint", "bedrock"] },
   },
   {
     driver: "codex",
@@ -89,6 +98,7 @@ export const KIN_PROVIDER_FACTS: ReadonlyArray<KinProviderFacts> = [
     lacks: [...KIN_CAPABILITIES],
     limits: ["ownConfigLoads", "ownToolsStay", "hostEnvironment"],
     heavyModels: [],
+    modelList: { afterFullCheck: true },
   },
   {
     driver: "antigravity",

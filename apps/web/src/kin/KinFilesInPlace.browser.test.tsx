@@ -242,6 +242,8 @@ describe("Files replaces Docs", () => {
       .element(screen.getByRole("document", { name: "Preview of Receipt 9.pdf" }))
       .toBeVisible();
     await expect.element(screen.getByText("Harbourline")).not.toBeVisible();
+    // The row went with the list; the file's name takes focus, not the page.
+    await expect.element(screen.getByRole("heading", { name: "Receipt 9.pdf" })).toHaveFocus();
 
     await userEvent.click(screen.getByRole("button", { name: "Back to Files" }));
     await expect.element(screen.getByText("Harbourline")).toBeVisible();

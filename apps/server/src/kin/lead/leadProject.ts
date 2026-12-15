@@ -6,10 +6,11 @@ import * as SqlClient from "effect/sql/SqlClient";
 import type { Memory } from "../memory/Memory.ts";
 import { savedCompanyName } from "../work/companyProfile.ts";
 import * as ProjectService from "../../project/ProjectService.ts";
+import { KIN_LEAD_PROJECT_PREFIX } from "./kinProjects.ts";
 
 /** A project per lead, rooted at its own memory checkout: its wake-ups and scheduled runs use it. */
 export const leadProjectId = (orgId: string, agentId: string) =>
-  ProjectId.make(`kin:${orgId}:${agentId}`);
+  ProjectId.make(`${KIN_LEAD_PROJECT_PREFIX}${orgId}:${agentId}`);
 
 /**
  * Kin's own projects stay archived, out of people's pickers. The command id is fixed per project,

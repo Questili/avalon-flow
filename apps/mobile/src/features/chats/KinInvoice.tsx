@@ -597,7 +597,7 @@ async function shareFile(
   }
 }
 
-export async function kinWritePreview(file: {
+async function kinWritePreview(file: {
   readonly name: string;
   readonly mimeType: string;
   readonly base64: string;

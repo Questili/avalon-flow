@@ -4,6 +4,8 @@ import * as NodeV8 from "node:v8";
 
 import { KIN_ATTACHMENT_TILE_EDGE, PROVIDER_SEND_TURN_MAX_IMAGE_BYTES } from "@t3tools/contracts";
 import type { Canvas, Image } from "@napi-rs/canvas";
+import * as Option from "effect/Option";
+import * as Schema from "effect/Schema";
 import {
   IMAGE_ATTACHMENT_MAX_EDGE,
   IMAGE_DIMENSIONS_HEADER_BYTES,
@@ -31,6 +33,22 @@ import { inflatedTooFar } from "./statements/pdfStreamLimits.ts";
 const { createCanvas, loadImage } = NodeModule.createRequire(import.meta.url)(
   "@napi-rs/canvas",
 ) as typeof import("@napi-rs/canvas");
+
+const Boxes = Schema.Array(
+  Schema.Tuple([Schema.Number, Schema.Number, Schema.Number, Schema.Number]),
+);
+const decodeBillPage = Schema.decodeUnknownOption(
+  Schema.fromJsonString(
+    Schema.Union([
+      Schema.Struct({
+        kind: Schema.Literal("photo"),
+        preview: Schema.optionalKey(Schema.Literals(["chat", "tile"])),
+        boxes: Boxes,
+      }),
+      Schema.Struct({ kind: Schema.Literal("pdf"), page: Schema.Number, boxes: Boxes }),
+    ]),
+  ),
+);
 
 const PDF_PIXELS = 12_000_000;
 const PDF_SCALE = 300 / 72;
@@ -232,8 +250,10 @@ export const runBillCutterWorker = async (request: string) => {
   console.debug = () => undefined;
   let outcome: BillPageOutcome;
   try {
-    const page = JSON.parse(request) as BillPage;
-    if (page.boxes.length > MAX_BILL_BOXES || !page.boxes.every(validBillBox)) {
+    const page = Option.getOrUndefined(decodeBillPage(request));
+    if (page === undefined) {
+      outcome = refuseBillPage("damaged");
+    } else if (page.boxes.length > MAX_BILL_BOXES || !page.boxes.every(validBillBox)) {
       outcome = refuseBillPage("box");
     } else {
       const chunks: Array<NodeBuffer.Buffer> = [];

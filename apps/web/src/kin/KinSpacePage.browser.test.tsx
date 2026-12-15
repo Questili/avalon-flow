@@ -203,6 +203,8 @@ describe("KinSpacePage on a composed layout", () => {
       await expect.element(dialog.getByRole("combobox", { name: /Client/ })).toHaveValue(client);
       await userEvent.keyboard("{Escape}");
       await expect.element(dialog).not.toBeInTheDocument();
+      // The form's own autoFocus field must not stop focus coming back to what opened it.
+      await expect.element(command).toHaveFocus();
     }
   });
 

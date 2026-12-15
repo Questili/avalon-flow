@@ -36,6 +36,7 @@ import {
   keySensitive,
   keyWithheld,
   notFound,
+  ownerOnly,
   type RecordRow,
   samePrincipal,
   sensitiveNow,
@@ -78,7 +79,7 @@ const placeOn = (
   place: "sees_clients" | "sees_docs" | "sees_money",
 ) =>
   sql`EXISTS (SELECT 1 FROM kin_people sp WHERE sp.org_id = r.org_id AND sp.person_id = ${typeof personId === "string" ? stableBinding(sql, personId) : personId}
-    AND sp.${sql.literal(place)} = 1)`;
+    AND sp.${sql.literal(place)} = 1 AND sp.removed_at IS NULL)`;
 
 const listMoneyFor = (
   sql: SqlClient.SqlClient,
@@ -1525,10 +1526,8 @@ const teamFactsOf = Effect.fn("KinTeamView.facts")(function* (
           AND r.record_id IN ${sql.in([...new Set(recordIds)])} AND ${personSees(sql, personId)}
         ORDER BY r.record_id`;
   const byId = new Map(seen.map((row) => [row.recordId, row]));
-  const [switched] = yield* sql<{ on: number }>`SELECT sees_clients AS "on" FROM kin_people
-    WHERE org_id = ${orgId} AND person_id = ${personId}`;
   const clients = {
-    on: switched?.on === 1,
+    on: yield* allSeeClients(orgId, [personId]),
     seen: yield* teamClients(orgId, personId, [
       ...partyIds,
       ...seen.flatMap((row) => (row.partyId === null ? [] : [row.partyId])),
@@ -1576,6 +1575,15 @@ const teamListEdit = (facts: TeamFacts, write: TeamWrite) => {
  */
 const teamRule = (facts: TeamFacts, write: TeamWrite): KinChatError | undefined => {
   if (!facts.member) return noLongerTeam;
+  // Without Clients, a client and its contacts are names they change nothing of, as their Clients
+  // page refuses (`memberParty`); holding the record doesn't change that.
+  const list =
+    write.row === undefined
+      ? typeof write.input.list === "string"
+        ? write.input.list
+        : "work"
+      : facts.seen?.registerId;
+  if (!facts.clients.on && (list === "clients" || list === "contacts")) return ownerOnly;
   if (facts.seen?.teamList === 1) return teamListEdit(facts, write);
   if (write.changes && withOnly(facts)) return WITH_REFUSED;
   // Who is on a task besides its holder is set by whoever may change the task.
@@ -2098,18 +2106,26 @@ export const leadsEntryProject = (sql: SqlClient.SqlClient, viewer: KinViewer) =
   sql`EXISTS (SELECT 1 FROM kin_records p WHERE p.org_id = r.org_id
     AND p.record_id = r.project_id AND p.register_id = 'projects' AND ${leadsProject(sql, viewer, "p")})`;
 
+/** `allSeeClients` in SQL for `r`'s company: its Clients section on and each person's switch. */
 export const clientsPlaceSeenBy = (sql: SqlClient.SqlClient, viewer: KinViewer) =>
   viewer._tag === "ownerLevel"
     ? sql`1 = 1`
-    : sql.and(viewer.people.map((person) => placeOn(sql, person, "sees_clients")));
+    : viewer.people.length === 0
+      ? sql`0 = 1`
+      : sql.and([
+          sql`NOT EXISTS (SELECT 1 FROM kin_company_shell sh, json_each(sh.shell_json) j
+          WHERE sh.org_id = r.org_id AND json_extract(j.value, '$.id') = 'clients'
+            AND json_extract(j.value, '$.on') = 0)`,
+          ...viewer.people.map((person) => placeOn(sql, person, "sees_clients")),
+        ]);
 
-/** `r`'s notes as its page shows them: a project's to its lead, a client's with Clients on. */
+/** `r`'s notes as its page shows them: a project's to its lead, a client's or contact's with Clients. */
 export const notesSeenBy = (sql: SqlClient.SqlClient, viewer: KinViewer) =>
   viewer._tag === "ownerLevel"
     ? sql`r.notes`
     : sql`CASE
         WHEN r.register_id = 'projects' AND NOT ${leadsProject(sql, viewer)} THEN ''
-        WHEN r.register_id = 'clients' AND NOT ${clientsPlaceSeenBy(sql, viewer)} THEN ''
+        WHEN r.register_id IN ('clients', 'contacts') AND NOT ${clientsPlaceSeenBy(sql, viewer)} THEN ''
         ELSE r.notes
       END`;
 

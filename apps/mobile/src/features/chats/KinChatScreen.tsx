@@ -164,6 +164,7 @@ import {
   KinMessageBubble,
   KinReplyFooter,
   KinPendingBubble,
+  useKinOutboxAnnouncements,
   KinSystemLine,
   KinRelayBubble,
 } from "./components/KinMessageBubble";
@@ -1486,6 +1487,7 @@ function KinChatFeed(props: {
     props.viewer.personId,
   );
   const echoedKey = feed.echoed.join("\n");
+  useKinOutboxAnnouncements(outbox, echoedKey);
   // oxlint-disable-next-line t3code/no-unreasoned-state-sync -- frees outbox entries once the stream carries their message
   useEffect(() => {
     if (echoedKey !== "") kinOutbox.forgetEchoed(new Set(echoedKey.split("\n")));

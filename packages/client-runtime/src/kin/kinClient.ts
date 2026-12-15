@@ -83,10 +83,11 @@ import * as RequestResolver from "effect/RequestResolver";
 import * as SubscriptionRef from "effect/SubscriptionRef";
 import * as Duration from "effect/Duration";
 import * as Effect from "effect/Effect";
+import * as Option from "effect/Option";
 import * as PubSub from "effect/PubSub";
 import * as Schema from "effect/Schema";
 import * as Stream from "effect/Stream";
-import { type AsyncResult, Atom, AtomRegistry } from "effect/reactivity";
+import { AsyncResult, Atom, AtomRegistry } from "effect/reactivity";
 
 import * as EnvironmentSupervisor from "../connection/supervisor.ts";
 import type * as EnvironmentRegistry from "../connection/registry.ts";
@@ -718,24 +719,92 @@ export function makeKinClient<R, ER>(
     kinAccessMoves(runtime, registry),
   );
 
-  /** The viewer's own leads, and the leads of others they may message. */
-  const leads = createKinQueryAtomFamily(runtime, {
+  /**
+   * One shared `kin.leads.list` read per `(environment, company)`. Asking `includeRetired: true`
+   * lets owners and co-owners share one read across pickers and retired-agent views, while the host
+   * ignores `includeRetired` for teammates. Only agent-owned task changes (or non-row hosts) move a
+   * lead's In hand line, so unrelated human task edits do not refetch `kin.leads.list`.
+   */
+  const leadsAll = createKinQueryAtomFamily(runtime, {
     label: "kin:leads",
-    execute: Effect.fn("KinClient.leads")(function* (input: KinLeadsListInput) {
-      return yield* readLeads(input);
+    execute: Effect.fn("KinClient.leads")(function* (input: { readonly orgId: KinOrgId }) {
+      return yield* readLeads({ orgId: input.orgId, includeRetired: true });
     }),
     staleTimeMs: 30_000,
-    // A lead's In hand line reads its tracked tasks, which move with Work, not with `leads`.
-    refreshTrigger: kinWorkRefreshOn(["work"], kinRefreshOn("leads")),
+    refreshTrigger: (
+      target: {
+        readonly environmentId: EnvironmentId;
+        readonly input: { readonly orgId: KinOrgId };
+      },
+      cache: Atom.Atom<
+        AsyncResult.AsyncResult<Effect.Success<ReturnType<typeof readLeads>>, unknown>
+      >,
+    ) => {
+      let lastArrival = 0;
+      let agentWorkMoved = 0;
+      const seenAgentKeys = new Set<string>();
+      const trigger = kinWorkRefreshOn(["work"], kinRefreshOn("leads"), (held, get) => {
+        if (held.rows === null) {
+          return Math.max(held.unnamed, held.unlisted, held.lists["work"] ?? 0);
+        }
+        const currentLeads = Option.getOrUndefined(AsyncResult.value(get.once(cache)));
+        const trackedKeys = new Set(
+          currentLeads?.leads.flatMap((lead) =>
+            (lead.tracking ?? []).flatMap((item) => (item.key === undefined ? [] : [item.key])),
+          ) ?? [],
+        );
+        let nextArrival = lastArrival;
+        for (const entry of held.rows.entries.values()) {
+          if (entry.arrival <= lastArrival) continue;
+          if (entry.arrival > nextArrival) nextArrival = entry.arrival;
+          if (entry.list !== null && entry.list !== "work") continue;
+          const isAgent = entry.record?.owner._tag === "agent";
+          if (
+            entry.record === null ||
+            isAgent ||
+            trackedKeys.has(entry.key) ||
+            seenAgentKeys.has(entry.key)
+          ) {
+            agentWorkMoved = Math.max(agentWorkMoved, entry.seq);
+            if (isAgent) seenAgentKeys.add(entry.key);
+            else seenAgentKeys.delete(entry.key);
+          }
+        }
+        lastArrival = nextArrival;
+        return Math.max(agentWorkMoved, held.unnamed, held.unlisted);
+      });
+      return trigger(target);
+    },
   });
+  const liveLeadsFamily = Atom.family((key: string) => {
+    const [environmentId, orgId] = JSON.parse(key) as [EnvironmentId, KinOrgId];
+    const source = leadsAll({ environmentId, input: { orgId } });
+    return Atom.readable(
+      (get) =>
+        AsyncResult.map(get(source), (result) => ({
+          ...result,
+          leads: result.leads.filter((lead) => lead.retired === undefined),
+        })),
+      (refresh) => refresh(source),
+    ).pipe(Atom.withLabel(`kin:leads:live:${environmentId}:${orgId}`));
+  });
+  const leads = ({
+    environmentId,
+    input,
+  }: {
+    readonly environmentId: EnvironmentId;
+    readonly input: KinLeadsListInput;
+  }) =>
+    input.includeRetired === true
+      ? leadsAll({ environmentId, input: { orgId: input.orgId } })
+      : liveLeadsFamily(JSON.stringify([environmentId, input.orgId]));
 
   /** The same list with the owner's retired agents after the live ones. Only the owner asks. */
   const withRetired = (orgId: KinOrgId): KinLeadsListInput => ({ orgId, includeRetired: true });
 
-  /** Both lead lists are read again: the one pickers use, and the owner's with retired agents. */
+  /** Both lead views share one read per `(environment, company)`. */
   const refreshLeads = (environmentId: EnvironmentId, orgId: KinOrgId) => {
-    registry.refresh(leads({ environmentId, input: { orgId } }));
-    registry.refresh(leads({ environmentId, input: withRetired(orgId) }));
+    registry.refresh(leadsAll({ environmentId, input: { orgId } }));
   };
 
   /** Being let message a lead, or losing that, changes what `kin.leads.list` answers. */
@@ -1682,7 +1751,9 @@ export function makeKinClient<R, ER>(
     /** Whether the host streams Needs attention; null until its refreshes say. */
     attentionStreamed: kinRefreshOn.serves("pulse"),
     /** Money's parts as the host streams them to the owner level (`useKinMoneyLive`). */
-    moneyLive: makeKinScreenLive(runtime, KIN_MONEY_LIVE_LABEL, kinMoneyLiveStream),
+    moneyLive: makeKinScreenLive(runtime, KIN_MONEY_LIVE_LABEL, kinMoneyLiveStream, {
+      idleTtlMs: 1_000,
+    }),
     spacesSetBar: createKinRpcCommand(runtime, {
       label: "kin:spaces:set-bar",
       tag: "kin.spaces.setBar",

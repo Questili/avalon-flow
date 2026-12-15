@@ -395,7 +395,7 @@ export const ProviderModelPreferences = Schema.Record(
   Schema.Struct({
     hiddenModels: Schema.Array(Schema.String).pipe(Schema.withDecodingDefault(Effect.succeed([]))),
     modelOrder: Schema.Array(Schema.String).pipe(Schema.withDecodingDefault(Effect.succeed([]))),
-    refusedAt: KinSettings.refusedModelTimes,
+    ...KinSettings.refusalFields,
   }),
 );
 export type ModelPreferences = {

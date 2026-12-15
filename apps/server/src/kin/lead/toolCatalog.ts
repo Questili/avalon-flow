@@ -34,6 +34,8 @@ export const kinExposure = {
   mode: "deferred-proxy",
   searchDescription:
     "Find an available tool’s schema by name or purpose. Run the found tool with tool_call.",
+  callHint: (name: string) =>
+    `Call via tool_call {"name":${JSON.stringify(name)},"arguments":{}} (arguments as a JSON object, not a string).`,
   directTools: new Set<string>([...KIN_CORE, TOOL_SEARCH, TOOL_CALL]),
 } as const;
 

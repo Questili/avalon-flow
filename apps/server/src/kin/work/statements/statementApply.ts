@@ -524,6 +524,7 @@ export const applyStatement = Effect.fn("KinStatements.apply")(function* (
           if (candidate.repays !== undefined) {
             const alreadyRepaid = candidate.alreadyRepaid === true;
             const repayments: Array<RecordRow> = [];
+            let repaid = 0n;
             for (const one of candidate.repays) {
               const expense = yield* records.getById(input.orgId, one.recordId);
               if (expense === undefined) return yield* changed;
@@ -550,10 +551,10 @@ export const applyStatement = Effect.fn("KinStatements.apply")(function* (
               if (one.rev === undefined || expense.rev !== one.rev)
                 return yield* changedOn(`${expense.key} was edited`);
               repayments.push(expense);
+              repaid += BigInt(expense.amountMinor);
             }
             const signed = BigInt(row.direction === "debit" ? row.amountMinor : -row.amountMinor);
-            if (repayments.reduce((sum, one) => sum + BigInt(one.amountMinor!), 0n) !== signed)
-              return yield* changed;
+            if (repaid !== signed) return yield* changed;
             if (alreadyRepaid) {
               const current = currentRepayments?.matches.get(index)?.candidates[0];
               const filed =

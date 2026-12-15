@@ -101,7 +101,7 @@ export const controlSchedule = Effect.fn("KinLeadToolkit.controlSchedule")(funct
             ? new KinChatError({
                 reason: "not_found",
                 message:
-                  "No schedule or check-in matches that. If it's a workflow in a Space, pause, resume or run it with space_shape: space and workflow {action, target}.",
+                  "No schedule or check-in matches that. If it's a workflow in a Space (space_read without space lists them by Space), pause, resume or run it with space_shape: space and workflow {action, target}.",
               })
             : error,
         ),

@@ -45,7 +45,7 @@ import { useUiStateStore } from "../uiStateStore";
 import { configureClientTracing } from "../observability/clientTracing";
 import { resolveInitialServerAuthGateState } from "../environments/primary";
 import { GUEST_PAGE_PATH } from "../guestPage";
-import { KinLiveAccessEndedGate } from "../kin/KinAccessEndedGate";
+import { KinLiveAccessEndedGate, KinOwnerSessionGate } from "../kin/KinAccessEndedGate";
 import { KinChatOnlyRoot, isKinTeammateGate, routeKinSession } from "../kin/KinChatOnlyRoot";
 import { KinCodingHosts } from "../kin/KinCodingHosts";
 import { kinRootLanding } from "../kin/kinNoCode";
@@ -212,7 +212,7 @@ function RootRouteBranch() {
       <KinCodingHosts primaryEnvironmentAuthenticated={primaryEnvironmentAuthenticated} />
     </>
   );
-  const appShell = (
+  const shell = (
     <CommandPalette>
       {/* Setup starts with an empty workspace, so the Welcome page has no thread list. */}
       <AppSidebarLayout showSidebar={!isWelcome}>
@@ -222,6 +222,7 @@ function RootRouteBranch() {
       <ThreadPopoutHost />
     </CommandPalette>
   );
+  const appShell = <KinOwnerSessionGate>{shell}</KinOwnerSessionGate>;
 
   return (
     <>

@@ -1,7 +1,12 @@
 import { chooseWork, WorkControl, workReceipt, workStarted } from "../../lead/workControl.ts";
 import { eventSource } from "./validate.ts";
 import { eventInputs, validateInputs } from "./source.ts";
-import { KinSpaceId, type KinOrgId, type KinSpaceShapeInput } from "@t3tools/contracts";
+import {
+  KinChatError,
+  KinSpaceId,
+  type KinOrgId,
+  type KinSpaceShapeInput,
+} from "@t3tools/contracts";
 import * as Clock from "effect/Clock";
 import * as Effect from "effect/Effect";
 import * as Schema from "effect/Schema";
@@ -156,6 +161,16 @@ export const propose = Effect.fn("SpaceProcesses.propose")(function* (
       })),
     );
     const { id, name, row } = yield* chooseWork(target, choices);
+    if (row.person_id !== actor.personId && action !== "pause") {
+      const maker = row.maker ?? "Its maker";
+      const pause = row.status === "active" ? "You can pause it" : "";
+      return yield* new KinChatError({
+        reason: "not_allowed",
+        message: row.orphaned
+          ? `${maker} is no longer an owner or co-owner, so nobody can turn on or run “${name}”. ${pause ? pause + ", then remove it" : "You can remove it"} in its Space.`
+          : `Only ${maker} can turn on or run “${name}”.${pause ? " " + pause + "." : ""}`,
+      });
+    }
     if (action === "resume" && row.status !== "paused")
       return yield* invalid("Only a paused workflow can be resumed.");
     yield* control(actor, {

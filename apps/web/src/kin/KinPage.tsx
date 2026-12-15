@@ -16,7 +16,7 @@ import { KinDesktopAlerts } from "./KinDesktopAlerts";
 import { hasDesktopWindowChrome } from "./kinDesktopWindow";
 import { KinPhoneBar } from "./KinPhoneBar";
 import { KinChatList } from "./KinChatList";
-import { KinConnectServer } from "./KinConnectServer";
+import { KinConnectServer, KinSignedOutHost, useKinSignedOutHost } from "./KinConnectServer";
 import { KinNewLeadButton, kinNewLeadTarget } from "./KinNewLeadButton";
 import { kinLazy, KinLazy } from "./KinLazy";
 import { KinLoadingLine } from "./KinPageLine";
@@ -141,6 +141,7 @@ const wideOnlyNoChat = <div className="contents max-md:hidden">{noChat}</div>;
 export function KinNoChat() {
   const host = useKinHost();
   const target = kinNewLeadTarget(host);
+  const signedOut = useKinSignedOutHost(host);
   return (
     <>
       <WorkspacePageHeader
@@ -159,7 +160,11 @@ export function KinNoChat() {
         </div>
       </WorkspacePageHeader>
       <div className="min-h-0 flex-1 overflow-y-auto md:flex">
-        {host._tag === "none" ? (
+        {signedOut !== null ? (
+          <div className="contents max-md:hidden">
+            <KinSignedOutHost host={signedOut} />
+          </div>
+        ) : host._tag === "none" ? (
           <div className="contents max-md:hidden">
             <KinConnectServer />
           </div>

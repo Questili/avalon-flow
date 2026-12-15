@@ -399,6 +399,8 @@ const makeWorkerConnection = Effect.fnUntraced(function* (options: {
   const pendingSavepoints: string[] = [];
   // A replacement writer would lose the pragmas callers set on it, such as foreign_keys.
   let writerStopped: string | undefined;
+  // After close, a late read (a detached fiber during a stop) fails instead of reopening the file.
+  let closed = false;
 
   const start = () => {
     const worker = new NodeWorkerThreads.Worker(workerSource, {
@@ -575,6 +577,7 @@ const makeWorkerConnection = Effect.fnUntraced(function* (options: {
 
   yield* Effect.addFinalizer(() =>
     Effect.promise(async () => {
+      closed = true;
       const open = current;
       if (open === undefined) return;
       if (options.role === "writer") {
@@ -595,6 +598,7 @@ const makeWorkerConnection = Effect.fnUntraced(function* (options: {
   };
 
   return Effect.suspend((): Effect.Effect<Connection, SqlError> => {
+    if (closed) return Effect.fail(failedWith({ message: `${label} closed` }, "execute"));
     if (current === undefined && writerStopped !== undefined) {
       return Effect.fail(failedWith({ message: writerStopped }, "execute"));
     }
@@ -682,6 +686,7 @@ const makeReader = Effect.fnUntraced(function* (filename: string, pool: { unavai
           Effect.map((connection) => (pool.unavailable ? undefined : connection)),
           Effect.catch((error) => {
             if (pool.unavailable) return Effect.undefined;
+            if (scope.state._tag === "Closed") return Effect.undefined;
             pool.unavailable = true;
             const { reason, permanent } = startFailure(error);
             // Pool state belongs to the client: never log or retry with the failed read's services.

@@ -43,8 +43,8 @@ Recommendations); **Workspace** (Company details, Sections and Deals); Connectio
 host** (What Avalon Flow checked and Avalon Flow's computer). Every member has a
 **Company** group with What Avalon Flow checked (watches on their own things) and Connections (their
 own mailbox), plus Deals (read-only) when they have **Can see Clients**. The owner also has **This
-computer**: **AI accounts** your agents run on, **Sharing & access** (links for the owner's own
-devices), and how much of each provider's usage your agents have spent. **Get help** is at the
+computer**: **AI accounts** your agents run on, **Sharing & access** (what is connected to the
+computer, and its pairing links), and how much of each provider's usage your agents have spent. **Get help** is at the
 bottom of the list for everyone.
 
 ## Getting started
@@ -84,8 +84,8 @@ the old one; your data stays.
 
 Once you're in, you add your other devices yourself. Open **Your devices** (on the web, **Settings →
 Profile**; on the phone, **Settings → This phone → Your devices**) and choose **Link a device**.
-Avalon Flow shows a link and a QR code that work once, for 10 minutes. The owner makes a link for a
-new device under **Settings → This computer → Sharing & access → Create link** instead. Scan the QR code with the new phone, or open the link in the new
+Avalon Flow shows a link and a QR code that work once, for 10 minutes; the owner's link works once, for
+a few minutes. On a phone, the owner makes the link on the web instead. Scan the QR code with the new phone, or open the link in the new
 browser. Each time a device is linked, Avalon Flow tells you in your chat with the Team agent; without a
 Team agent, in your direct chats. Your phones with notifications on also get an alert, when phone
 alerts are set up for your team's Avalon Flow. If no notice reaches you, check **Your devices** for any
@@ -94,11 +94,11 @@ you didn't add.
 A linked device stays signed in while you use it; one left unused for 30 days signs out, and you
 link it again the same way. You can link as many devices as you like. Remove a device from the same list to
 sign out only that device, cancel any open one-time device links it made, and end any coding agent
-keys made on it, without signing out your other devices. Signing a device out from **Sharing & access** does the same. If you're the owner, one of your own devices signed out this way can't link again until you let it back in: **Let back in** on it under **Your devices** in **Settings → Profile** (on a phone, **Settings → This phone**). Then a new device link works as usual; a device still signed in to your T3 Connect account can also sign in again through it without one. Signing out on the device itself is different: it ends that device's sign-in and its alerts, and you can link it again with a new link at once, with nobody letting it back in. A device removed from another device stays out until it is let back in. On a phone, **Sign out of** your team under **Settings → This phone** forgets the team on that
+keys made on it, without signing out your other devices. An owner's device is the exception: a link it
+made stays usable until it runs out a few minutes later. Signing a device out from **Sharing & access** does the same. If you're the owner, one of your own devices signed out this way can't link again until you let it back in: **Let back in** on it under **Your devices** in **Settings → Profile** (on a phone, **Settings → This phone**). Then a new device link works as usual; a device still signed in to your T3 Connect account can also sign in again through it without one. Signing out on the device itself is different: it ends that device's sign-in and its alerts, and you can link it again with a new link at once, with nobody letting it back in. A device removed from another device stays out until it is let back in. On the web, the owner's **Sign out of this browser**, last in **Settings → Profile**, signs that browser out and keeps your other devices signed in. It asks first, saying how many of your other devices stay signed in, or, on your last one, how you get back in: your recovery code, or a new sign-in link from the computer your Avalon Flow runs on. On a phone, **Sign out of** your team under **Settings → This phone** forgets the team on that
 phone, on every computer the phone holds for it, and asks your team's Avalon Flow to stop that team's
-notifications there. If a computer doesn't confirm, alerts may keep coming. If you paired the phone
-from your computer, remove it under **Settings → Sharing & access → Authorized clients** on that
-computer. If you joined with an invitation, use **Your devices** on another device or ask your team
+notifications there. If a computer doesn't confirm, alerts may keep coming. If you're the owner,
+remove it from **Your devices** in **Settings → Profile** on the web. If you joined with an invitation, use **Your devices** on another device or ask your team
 owner to remove the phone. The phone stays in your list until it is removed. Any signed-in device of yours
 can remove any other device of yours. The owner can see and remove a teammate's devices on the **Team** page.
 
@@ -112,7 +112,10 @@ sends it to another app): you see it only once. Making a new one stops the old o
 
 On a new device, choose **Use a recovery code**: in a browser, on the sign-in page at your team's
 Avalon Flow address; in the phone app, on the welcome screen or under **Join a team**, where you enter
-your team's address too. Enter the code. It signs that device in as you, once. A phone sends the code only to an `https://` address, or to a plain `http://` one on your own network.
+your team's address too. In the desktop app it's under the join link box, and on app.avalonflow.app
+it's on the screen you see before anything is connected and on the one that says the browser was
+signed out (with your team's address filled in): both ask for your team's address and open its
+sign-in page. Enter the code. It signs that device in as you, once. A phone sends the code only to an `https://` address, or to a plain `http://` one on your own network.
 Your other devices stay signed in: remove a lost one from **Your devices**. The owner and each co-owner
 are told about every sign-in with a recovery code in their own chat with the Team agent (with no Team
 agent, only the owner is told, in the lead's chat), and

@@ -26,6 +26,7 @@ import * as Queue from "effect/Queue";
 import * as Schema from "effect/Schema";
 import * as Stream from "effect/Stream";
 import * as SubscriptionRef from "effect/SubscriptionRef";
+import * as TestClock from "effect/testing/TestClock";
 import { AsyncResult, Atom, AtomRegistry } from "effect/reactivity";
 import { describe, expect, it } from "@effect/vitest";
 import { vi } from "vite-plus/test";
@@ -571,6 +572,17 @@ describe("makeKinClient", () => {
         const { kinClient, registry } = yield* setup({
           "kin.leads.list": () => Queue.offer(asked, undefined).pipe(Effect.as({ leads: [] })),
           "kin.work.subscribe": () => Stream.fromQueue(work),
+          "kin.work.summary": () =>
+            Effect.succeed({
+              seq: 2,
+              asOf: "2026-11-19T05:00:01.000Z",
+              open: 1,
+              doing: 1,
+              waiting: 0,
+              late: 0,
+              dueThisWeek: 0,
+              owners: [],
+            }),
         } as unknown as Answers);
         yield* settled(registry, kinClient.leads({ environmentId: env, input: { orgId: org } }));
         yield* Queue.take(asked);
@@ -586,8 +598,10 @@ describe("makeKinClient", () => {
           whole: true,
           owners: [],
         });
-        // W-2 moves from waiting on Rhea to doing on another screen: no `leads` move is sent.
+        // W-2 moves from waiting on Rhea to doing on another screen (non-row event): no `leads` move is sent.
         yield* Queue.offer(work, { _tag: "changed", seq: 2, key: KinRecordKey.make("W-2") });
+        yield* Effect.yieldNow;
+        yield* TestClock.adjust("250 millis");
         yield* Queue.take(asked);
       }),
     ),
@@ -789,5 +803,117 @@ describe("createKinOwnerTimeZoneSync", () => {
         expect(host.count("kin.triggers.setTimeZone")).toBe(1);
       }),
     ),
+  );
+});
+
+describe("Kin client wire deduplication", () => {
+  it.effect(
+    "does not double-fetch spaces or leads on initial work snapshot, shares leads with agents, and skips human task edits",
+    () =>
+      Effect.scoped(
+        Effect.gen(function* () {
+          const work = yield* Queue.unbounded<KinWorkEvent>();
+          const { kinClient, registry, count } = yield* setup({
+            "kin.access.me": () => Effect.succeed({ access: "owner", personId: "owner" }),
+            "kin.spaces.list": () => Effect.succeed({ spaces: [] }),
+            "kin.leads.list": () =>
+              Effect.succeed({
+                leads: [
+                  {
+                    agentId: "chief",
+                    name: "Chief",
+                    tracking: [{ kind: "work", title: "Agent task", key: "W-10" }],
+                  },
+                  { agentId: "old", name: "Old", retired: { at: "2026-01-01T00:00:00.000Z" } },
+                ],
+              }),
+            "kin.work.subscribe": () => Stream.fromQueue(work),
+          } as unknown as Answers);
+
+          const liveLeadsAtom = kinClient.leads({ environmentId: env, input: { orgId: org } });
+          const allAgentsAtom = kinClient.agents({ environmentId: env, orgId: org });
+          const spacesAtom = kinClient.spacesList({ environmentId: env, input: { orgId: org } });
+          const closeLive = registry.mount(liveLeadsAtom);
+          const closeAgents = registry.mount(allAgentsAtom);
+          const closeSpaces = registry.mount(spacesAtom);
+          yield* Effect.addFinalizer(() =>
+            Effect.sync(() => {
+              closeLive();
+              closeAgents();
+              closeSpaces();
+            }),
+          );
+
+          const [liveRes, agentsRes] = yield* Effect.all([
+            settled(registry, liveLeadsAtom),
+            settled(registry, allAgentsAtom),
+            settled(registry, spacesAtom),
+          ]);
+          expect(Exit.isSuccess(liveRes) && liveRes.value.leads.map((l) => l.agentId)).toEqual([
+            "chief",
+          ]);
+          expect(Exit.isSuccess(agentsRes) && agentsRes.value.leads.map((l) => l.agentId)).toEqual([
+            "chief",
+            "old",
+          ]);
+          // Initial work snapshot (epoch 0 -> 1) must NOT re-fire spaces.list or leads.list!
+          yield* Queue.offer(work, {
+            _tag: "counts",
+            seq: 1,
+            asOf: "2026-11-19T05:00:00.000Z",
+            open: 1,
+            doing: 0,
+            waiting: 0,
+            late: 0,
+            dueThisWeek: 0,
+            whole: true,
+            owners: [],
+          });
+          yield* Effect.yieldNow;
+          yield* Effect.yieldNow;
+          expect(count("kin.spaces.list")).toBe(1);
+          expect(count("kin.leads.list")).toBe(1);
+
+          // Human-owned task edit (not tracked by any agent) must NOT refetch kin.leads.list!
+          yield* Queue.offer(work, {
+            _tag: "upsert",
+            seq: 2,
+            list: "work",
+            record: {
+              recordId: "r-human",
+              key: KinRecordKey.make("W-101"),
+              title: "Human task",
+              state: "open",
+              owner: { _tag: "person", personId: "zoya" },
+              createdAt: "2026-11-19T05:00:00.000Z",
+              updatedAt: "2026-11-19T05:00:01.000Z",
+            } as never,
+          });
+          yield* Queue.offer(work, { _tag: "synchronized", seq: 2 });
+          yield* Effect.yieldNow;
+          yield* Effect.yieldNow;
+          expect(count("kin.leads.list")).toBe(1);
+
+          // Agent-owned task edit MUST refetch kin.leads.list!
+          yield* Queue.offer(work, {
+            _tag: "upsert",
+            seq: 3,
+            list: "work",
+            record: {
+              recordId: "r-agent",
+              key: KinRecordKey.make("W-102"),
+              title: "New agent task",
+              state: "doing",
+              owner: { _tag: "agent", agentId: "chief" },
+              createdAt: "2026-11-19T05:00:00.000Z",
+              updatedAt: "2026-11-19T05:00:02.000Z",
+            } as never,
+          });
+          yield* Queue.offer(work, { _tag: "synchronized", seq: 3 });
+          yield* Effect.yieldNow;
+          yield* Effect.yieldNow;
+          expect(count("kin.leads.list")).toBe(2);
+        }),
+      ),
   );
 });
