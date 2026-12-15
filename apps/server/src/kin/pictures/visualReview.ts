@@ -50,6 +50,8 @@ export const reviewVisual = Effect.fn("KinPictures.reviewVisual")(function* (
   wakeupId: string,
   input: typeof ReviewInput.Type,
   inputs: PictureRequest["inputs"] = Effect.succeed({ files: [] }),
+  /** A scheduled turn's page drawn only by the house sheet (`plainBriefPage`): posted unpreviewed. */
+  plainPage = false,
 ) {
   const { review, ...draft } = input;
   const tap = input.tap;
@@ -58,6 +60,8 @@ export const reviewVisual = Effect.fn("KinPictures.reviewVisual")(function* (
   if (review === token) return null;
   if (review !== undefined && review !== "preview")
     return yield* refuse("The page or turn changed. Preview it again.");
+  // Asked for or not: the tool's own words ask every page for a preview.
+  if (plainPage && tap === undefined) return null;
   // Legacy one-line text figures have no layout, styling or interaction to preview.
   const plain = page.html.replace(/<\/?(?:p|div|b|strong|em|i)>/gi, " ");
   if (

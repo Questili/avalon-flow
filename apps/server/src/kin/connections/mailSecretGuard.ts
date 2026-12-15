@@ -57,7 +57,6 @@ const PROMO_AFTER_CODE = /^[ \t]+(?:for\s+\d+%\s+off|off\b|to\s+save\b|at\s+chec
 
 const URL_PATTERN =
   /(?:https?:\/\/|[a-z][a-z0-9+.-]{1,19}:\/\/|(?<![\p{L}\p{M}\p{N}_./@:-])(?:[a-z0-9-]+\.)+[a-z]{2,10}(?=\/[^\s<>()"']|\?[^\s<>()"']|#[^\s<>()"']))[^\s<>()"']+/giu;
-const TRAILING_URL_PUNCT = /[.,;:!?]+$/;
 
 const EXPLICIT_SIGN_IN_PATH =
   /(?:^|\/)(?:reset[-_]?password|password[-_]?reset|forgot[-_]?password|recover[-_]?password|magic[-_]?(?:link|login|sign[-_]?in)|one[-_]?time[-_]?(?:login|sign[-_]?in|link)|passwordless|email[-_]?login|login[-_]?link|signin[-_]?link)(?:\/|$)/i;
@@ -263,15 +262,23 @@ const normalizeForMatch = (original: string) =>
   NEEDS_NORMALIZATION.test(original) ? normalizeWithMap(original).text : original;
 
 const trimRawUrl = (matched: string) => {
-  let raw = matched.replace(TRAILING_URL_PUNCT, "");
-  // Keep balanced `[key]` query brackets inside URLs, but drop an enclosing `]`.
-  while (raw.endsWith("]")) {
-    const opens = raw.split("[").length - 1;
-    const closes = raw.split("]").length - 1;
-    if (closes > opens) raw = raw.slice(0, -1).replace(TRAILING_URL_PUNCT, "");
-    else break;
+  let opens = 0;
+  let closes = 0;
+  for (const ch of matched) {
+    if (ch === "[") opens += 1;
+    else if (ch === "]") closes += 1;
   }
-  return raw;
+  let end = matched.length;
+  while (end > 0) {
+    while (end > 0 && ".,;:!?".includes(matched[end - 1]!)) end -= 1;
+    if (end > 0 && matched[end - 1] === "]" && closes > opens) {
+      closes -= 1;
+      end -= 1;
+      continue;
+    }
+    break;
+  }
+  return matched.slice(0, end);
 };
 
 /** Binary search over sorted non-overlapping spans: O(log n). */
@@ -561,7 +568,8 @@ const hasStrongContextText = (
   isMeeting: boolean,
 ) => {
   if (STRONG_CONTEXT.test(segment)) return true;
-  if (isMeeting || !STRONG_BIND_WORD.test(segment)) return false;
+  if (isMeeting || (!STRONG_BIND_WORD.test(segment) && !PASSWORD_RESET_CONTEXT.test(segment)))
+    return false;
   if (BOUND_WEAK_NOUN.test(segment)) return true;
   for (const m of segment.matchAll(BARE_CODE_LABEL)) {
     const s = segmentStart + m.index;
@@ -594,31 +602,33 @@ const hasAdjacentCodeInWarning = (
       anchors.push({ start: s, end: e });
   }
   if (anchors.length === 0) return false;
+  const sortedAnchors = dedupeSortedSpans(anchors);
+  let anchorIdx = 0;
   for (let i = firstIdx; i < codeTokens.length; i += 1) {
     const tok = codeTokens[i]!;
     if (tok.start >= sentenceEnd) break;
-    for (const anchor of anchors) {
-      const gap = Math.max(tok.start - anchor.end, anchor.start - tok.end);
-      if (gap <= 28) return true;
-    }
+    while (anchorIdx < sortedAnchors.length && sortedAnchors[anchorIdx]!.end + 28 < tok.start)
+      anchorIdx += 1;
+    if (anchorIdx < sortedAnchors.length && sortedAnchors[anchorIdx]!.start <= tok.end + 28)
+      return true;
   }
   return false;
 };
 
 const lineBoundsAfter = (text: string, pos: number) => {
-  const nl1 = text.indexOf("\n", pos);
-  if (nl1 === -1) {
+  const nl1Rel = text.slice(pos, pos + LINE_LOOKAHEAD_CHARS + 1).indexOf("\n");
+  if (nl1Rel === -1) {
     const capped = Math.min(text.length, pos + LINE_LOOKAHEAD_CHARS);
     return { lineEnd: capped, nextLineEnd: capped };
   }
-  const lineEnd = Math.min(nl1, pos + LINE_LOOKAHEAD_CHARS);
-  if (nl1 - pos > LINE_LOOKAHEAD_CHARS) return { lineEnd, nextLineEnd: lineEnd };
+  const nl1 = pos + nl1Rel;
   let cursor = nl1 + 1;
   // Allow one blank line between a label line and a standalone code line (e.g. `Code\n\n482913`).
   if (cursor < text.length && text[cursor] === "\n") cursor += 1;
-  const nl2 = text.indexOf("\n", cursor);
-  const rawNext = nl2 === -1 ? text.length : nl2;
-  return { lineEnd: nl1, nextLineEnd: Math.min(rawNext, cursor + LINE_LOOKAHEAD_CHARS) };
+  const nl2Rel = text.slice(cursor, cursor + LINE_LOOKAHEAD_CHARS + 1).indexOf("\n");
+  const nextLineEnd =
+    nl2Rel === -1 ? Math.min(text.length, cursor + LINE_LOOKAHEAD_CHARS) : cursor + nl2Rel;
+  return { lineEnd: nl1, nextLineEnd };
 };
 
 const splitNonEmptyLines = (text: string): Array<LineSpan> => {
@@ -1065,19 +1075,6 @@ const hasStrongNearSecret = (text: string, analysis: ReturnType<typeof analyzeNo
   return false;
 };
 
-const hasAnySecretInShortBody = (
-  normBody: string,
-  analysis: ReturnType<typeof analyzeNormalized>,
-) => {
-  if (analysis.codeTokens.length > 0) return true;
-  if (analysis.urls.some((u) => u.hasToken)) return true;
-  if (hasUpperCodeInRange(normBody, 0, normBody.length, analysis.urls)) return true;
-  if (analysis.lines.some((line) => isStandaloneSecretLine(line.text))) return true;
-  const tempProbe: Array<RedactSpan> = [];
-  scanTempPasswords(normBody, analysis.urls, tempProbe);
-  return tempProbe.length > 0;
-};
-
 const subjectHasContext = (
   normSubject: string,
   analysis: ReturnType<typeof analyzeNormalized>,
@@ -1103,18 +1100,17 @@ const evaluateSubject = (
   return { triggers, reset: ctx.reset, bare: ctx.bare };
 };
 
-const shouldWithholdBody = (
+const assessWithhold = (
   normSubject: string,
   subjectAnalysis: ReturnType<typeof analyzeNormalized>,
   subjectInlineSpans: ReadonlyArray<RedactSpan>,
   normHead: string,
   headAnalysis: ReturnType<typeof analyzeNormalized> | null,
-  bodyLength: number,
   isMeeting: boolean,
   alternateSubject?: string,
 ) => {
   const subj = evaluateSubject(normSubject, subjectAnalysis, subjectInlineSpans, isMeeting);
-  if (subj.triggers) return true;
+  if (subj.triggers) return { withheld: true, bareSubject: false };
 
   let altReset = false;
   let altBare = false;
@@ -1128,22 +1124,21 @@ const shouldWithholdBody = (
       collectInlineRedactions(normAlt, altAnalysis, true, altMeeting),
       altMeeting,
     );
-    if (alt.triggers) return true;
+    if (alt.triggers) return { withheld: true, bareSubject: false };
     altReset = alt.reset;
     altBare = alt.bare;
   }
 
-  if (subj.reset || altReset) {
-    return headAnalysis === null || headAnalysis.urls.some((u) => u.hasResetToken);
-  }
-  if (headAnalysis === null) return false;
   if (
-    (subj.bare || altBare) &&
-    bodyLength < SHORT_BODY_CHARS &&
-    hasAnySecretInShortBody(normHead, headAnalysis)
+    (subj.reset || altReset) &&
+    (headAnalysis === null || headAnalysis.urls.some((u) => u.hasResetToken))
   )
-    return true;
-  return hasStrongNearSecret(normHead, headAnalysis);
+    return { withheld: true, bareSubject: false };
+  if (headAnalysis === null) return { withheld: false, bareSubject: subj.bare || altBare };
+  return {
+    withheld: hasStrongNearSecret(normHead, headAnalysis),
+    bareSubject: subj.bare || altBare,
+  };
 };
 
 export const redactMailSecrets = (text: string, options?: { readonly subjectMode?: boolean }) => {
@@ -1166,15 +1161,14 @@ export const looksLikeSignInMail = (subject: string, body: string) => {
   const subjectAnalysis = analyzeNormalized(normSubject, isMeeting);
   const subjectInline = collectInlineRedactions(normSubject, subjectAnalysis, true, isMeeting);
   const headAnalysis = normHead === "" ? null : analyzeNormalized(normHead, isMeeting);
-  return shouldWithholdBody(
+  return assessWithhold(
     normSubject,
     subjectAnalysis,
     subjectInline,
     normHead,
     headAnalysis,
-    trimmedBody.length,
     isMeeting,
-  );
+  ).withheld;
 };
 
 const hiddenNotice = (input: {
@@ -1230,13 +1224,12 @@ export const guardMailText = (
         ? bodyAnalysis
         : analyzeNormalized(normHead, isMeeting);
 
-  const withheld = shouldWithholdBody(
+  const { withheld, bareSubject } = assessWithhold(
     normSubject.text,
     subjectAnalysis,
     subjectInlineSpans,
     normHead,
     headAnalysis,
-    body.trim().length,
     isMeeting,
     options?.alternateSubject,
   );
@@ -1271,14 +1264,39 @@ export const guardMailText = (
   }
 
   const safeSubject = applyRedactions(subject, normSubject, subjectInlineSpans);
+  const bodySpans =
+    normBody === null || bodyAnalysis === null
+      ? []
+      : (() => {
+          const base = collectInlineRedactions(normBody.text, bodyAnalysis, false, isMeeting);
+          if (!bareSubject || body.trim().length >= SHORT_BODY_CHARS) return base;
+          // Bare-verb subject + short body: hide secret-shaped tokens/links inline, never the mail.
+          const extraLinks: Array<RedactSpan> = bodyAnalysis.urls
+            .filter((u) => u.hasToken)
+            .map((u) => ({ start: u.start, end: u.end, kind: "link" }));
+          const extraCodes: Array<RedactSpan> = [
+            ...bodyAnalysis.codeTokens.map((c) => ({
+              start: c.start,
+              end: c.end,
+              kind: "code" as const,
+            })),
+            ...bodyAnalysis.lines
+              .filter(
+                (line) =>
+                  isStandaloneSecretLine(line.text) &&
+                  !overlapsSorted(line.start, line.end, bodyAnalysis.urls),
+              )
+              .map((line) => ({ start: line.start, end: line.end, kind: "code" as const })),
+          ];
+          return mergeSpans(
+            [...base.filter((s) => s.kind === "link"), ...extraLinks],
+            [...base.filter((s) => s.kind === "code"), ...extraCodes],
+          );
+        })();
   const safeBody =
     normBody === null || bodyAnalysis === null
       ? { text: body, codes: 0, links: 0 }
-      : applyRedactions(
-          body,
-          normBody,
-          collectInlineRedactions(normBody.text, bodyAnalysis, false, isMeeting),
-        );
+      : applyRedactions(body, normBody, bodySpans);
   const hidden = hiddenNotice({
     withheld: false,
     codes: safeSubject.codes + safeBody.codes,

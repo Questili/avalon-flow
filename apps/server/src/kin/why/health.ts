@@ -254,6 +254,13 @@ export const readHealth = Effect.fn("KinWhy.readHealth")(function* (
       at: pulseError.since,
     });
 
+  const pageMiss = runtime.pageMisses.get(orgId);
+  if (pageMiss !== undefined)
+    yield* add("background_errors", "scheduled_page", "background_error_count", {
+      used: pageMiss.count,
+      at: pageMiss.since,
+    });
+
   if (accepted.has("mail_sender_checks"))
     for (const row of yield* unreadableSenderCheckMailboxes(orgId, now))
       yield* add("mail_sender_checks", row.connectionId, "mail_sender_checks_unreadable", {
