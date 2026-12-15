@@ -157,6 +157,7 @@ import {
 import * as KinPersistence from "../persistence/KinPersistence.ts";
 import { makeMigratedSqliteLayer } from "../persistence/migratedSqlite.testkit.ts";
 import * as ProviderRuntimeRecovery from "../../orchestration-v2/ProviderRuntimeRecoveryService.ts";
+import * as RestartContinuation from "../../orchestration-v2/RestartContinuation.ts";
 import * as ThreadManagement from "../../orchestration-v2/ThreadManagementService.ts";
 import * as ThreadLaunch from "../../orchestration-v2/ThreadLaunchService.ts";
 import * as ScheduledTaskService from "../../scheduledTasks/ScheduledTaskService.ts";
@@ -11092,7 +11093,14 @@ describe("WakeupRunner", () => {
 
   // A server stop cuts the wake-up off before it cancels its queued steer; T3's restart then holds
   // that steer for a person, and the thread reads as busy for good unless recovery cancels it.
-  it.effect.each(["once", "twice", "agent paused", "stop switch on"] as const)(
+  it.effect.each([
+    "once",
+    "twice",
+    "agent paused",
+    "stop switch on",
+    "fork ended",
+    "killed",
+  ] as const)(
     "a restart cancels a cut-off wake-up's held steer, and its messages wake once (stopped %s)",
     (stop) =>
       Effect.gen(function* () {
@@ -11148,10 +11156,40 @@ describe("WakeupRunner", () => {
               .getThreadProjection(wake!.threadId)
               .pipe(Effect.map(({ runs }) => runs.find((one) => one.userMessageId === steerId)));
           assert.deepInclude(yield* steerOf(), { status: "queued", queueHeld: true });
+          // A hard kill: the wake-up never cleaned up, and the run left held is its own.
+          if (stop === "killed") {
+            yield* sql`UPDATE kin_wakeups SET status = 'running', ended_at = NULL, why_code = NULL,
+              run_id = ${(yield* steerOf())!.id} WHERE wakeup_id = ${wake!.wakeupId}`;
+            yield* sql`UPDATE kin_events SET state = 'claimed', wakeup_id = ${wake!.wakeupId}`;
+          }
+          // A disposable fork ends with its turn, so its thread is no longer a lead's live one.
+          if (stop === "fork ended") {
+            yield* sql`UPDATE kin_agent_threads SET ended_at = 1 WHERE thread_id = ${wake!.threadId}`;
+            yield* sql`UPDATE kin_leads SET thread_id = NULL WHERE agent_id = ${agentId}`;
+          }
+          // Up again, T3's worker runs the continuation the stop left pending, before Kin's
+          // recovery has looked: on a lead's thread it starts nothing.
+          const root = (yield* threads.getThreadProjection(wake!.threadId)).runs.find(
+            (one) => one.userMessageId === KinIdentity.wakeupMessageId(wake!.wakeupId),
+          )!;
+          yield* RestartContinuation.continueRestartedRun({
+            threadId: wake!.threadId,
+            sourceRunId: root.id,
+          });
           yield* runner.recover;
           assert.strictEqual((yield* steerOf())?.status, "cancelled");
           // A second start finds nothing left to cancel.
           yield* runner.recover;
+          if (stop === "fork ended") {
+            yield* sql`UPDATE kin_agent_threads SET ended_at = NULL WHERE thread_id = ${wake!.threadId}`;
+            yield* sql`UPDATE kin_leads SET thread_id = ${wake!.threadId} WHERE agent_id = ${agentId}`;
+          }
+          // Nothing runs on the thread until Kin wakes the agent, and not while it's held back.
+          assert.isTrue(
+            (yield* threads.getThreadProjection(wake!.threadId)).runs.every(
+              (one) => one.status === "cancelled",
+            ),
+          );
           // Held back, the messages wait in the queue; nothing is dropped.
           assert.deepStrictEqual(yield* sql`SELECT state FROM kin_events ORDER BY event_id`, [
             { state: "queued" },

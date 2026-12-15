@@ -428,6 +428,7 @@
     "apps/server/src/orchestration-v2/Orchestrator.ts",
     "apps/server/src/orchestration-v2/ProjectionStore.ts",
     "apps/server/src/orchestration-v2/ProviderEventIngestor.ts",
+    "apps/server/src/orchestration-v2/RestartContinuation.ts",
     "apps/server/src/orchestration-v2/ThreadLaunchService.test.ts",
     "apps/server/src/orchestration-v2/ThreadManagementService.ts",
     "apps/server/src/orchestration-v2/ThreadMessageIntake.test.ts",
