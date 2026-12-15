@@ -1380,6 +1380,23 @@ it.effect("a task added from a project with no client named takes the project's 
   }).pipe(Effect.provide(layer)),
 );
 
+it.effect("a client refused while Clients is off names the section as the company calls it", () =>
+  Effect.gen(function* () {
+    yield* seed;
+    yield* KinShell.KinShell.use((shell) =>
+      Effect.flatMap(shell.get(orgId), ({ rev }) =>
+        shell.set(orgId, ownerId, rev, [{ id: "clients", on: false, name: "Invented Patrons" }]),
+      ),
+    ).pipe(Effect.provide(KinShell.layer));
+    assert.deepInclude(
+      yield* Effect.flip(
+        Clients.createParty([owner], { orgId, name: "Invented Fernway", clientRequestId: "fern" }),
+      ),
+      { reason: "not_allowed", message: "Invented Patrons is turned off for this company." },
+    );
+  }).pipe(Effect.provide(layer)),
+);
+
 it.effect("no one writes a client while the company's Clients is off, and all comes back on", () =>
   Effect.gen(function* () {
     const sql = yield* SqlClient.SqlClient;

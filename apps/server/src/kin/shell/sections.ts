@@ -14,6 +14,9 @@ export const DEALS_OFF = "Deals is turned off for this company.";
 
 export type SectionId = "clients" | "deals" | "money" | "invoices" | "docs";
 
+// A section a company switches off is closed on its people's routes: screens, Spaces and the
+// coding-agent key read nothing from it and write nothing to it. Its own agents are not blocked by
+// it, and neither are background work, cards already shown, or Undo.
 export const SECTIONS = {
   tools: {
     kin_chat_post: null,
