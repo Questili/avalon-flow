@@ -77,11 +77,13 @@ helperJourney(
         at: started,
       });
 
-      const [read, send, remember, handOff, delegate] = yield* ctx.play(
+      const [read, send, save, meet, remember, handOff, delegate] = yield* ctx.play(
         child,
         [
           mailCall("mail_read_thread", { threadId: mail.threadId }),
           mailCall("mail_send", { to: ["loans@bank.example"], subject: "Re", body: "Attached" }),
+          mailCall("mail_save_attachment", { threadId: mail.threadId, attachmentId: "a-1" }),
+          mailCall("calendar_save_event", { title: "Bank call", start: "2026-12-17T10:00:00Z" }),
           { name: "memory_write", arguments: { body: "The bank wants audited accounts." } },
           { name: "kin_hand_off", arguments: { to: "finance", body: "Send the accounts." } },
           { name: "delegate_task", arguments: { task: "Read the 2024 mail" } },
@@ -89,7 +91,8 @@ helperJourney(
         { subagent: true },
       );
       assert.include(JSON.stringify(read?.response?.result), "Q3 stock statement");
-      assert.include(JSON.stringify(send?.response?.result), "A research helper only reads");
+      for (const refused of [send, save, meet])
+        assert.include(JSON.stringify(refused?.response?.result), "A research helper only reads");
       assert.deepStrictEqual(ctx.mail.sent(), []);
       assert.include(remember?.response?.error?.message, "'memory_write' not found");
       assert.include(handOff?.response?.error?.message, "'kin_hand_off' not found");

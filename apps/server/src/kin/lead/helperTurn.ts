@@ -16,8 +16,8 @@ export class KinResearchHelper extends Context.Service<
 
 /**
  * What a helper may call: reads of mail, records, docs and files. `kin_connection_call` runs
- * only a tool whose recorded mode is read (`ConnectionsService`); `mail_save_attachment` is
- * main's only way to read an attachment, and it lands in Files as the turn's own read would.
+ * only a tool whose recorded mode is read, and never a send, calendar change or attachment save
+ * (`ConnectionsService`).
  */
 export const HELPER_TOOLS: ReadonlySet<string> = new Set([
   "kin_connection_tools",

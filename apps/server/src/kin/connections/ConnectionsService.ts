@@ -5321,11 +5321,13 @@ const make = Effect.gen(function* () {
         entry,
         fail("not_allowed", `${tool.name} is off. Only the owner can turn it on.`),
       );
-    // A helper runs only what is recorded as a read: never a send's card, nor a tool the owner
-    // hasn't accepted as it is now.
+    // A helper runs only what is recorded as a read: never a send's card, a calendar change, a
+    // saved attachment, nor a tool the owner hasn't accepted as it is now.
     if (
       Option.isSome(yield* Effect.serviceOption(KinResearchHelper)) &&
       (tool.mode !== "read" ||
+        MAIL_SEND_TOOL_NAMES.has(tool.name) ||
+        tool.name === MAIL_TOOL.saveAttachment ||
         alwaysAsk(row, tool.name) ||
         changed(tool) ||
         (row.kind !== "builtin" && tool.acceptedDigest === null))
