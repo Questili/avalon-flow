@@ -44,13 +44,7 @@ import * as KinPersistence from "../persistence/KinPersistence.ts";
 import { modelChangeNotice } from "../dreaming/dreamModel.ts";
 import * as Memory from "../memory/Memory.ts";
 import { KinPresence, syncQueued } from "../reply/KinPresence.ts";
-import {
-  isOwnerHimself,
-  mayActAsOwner,
-  ownerLevel,
-  ownerLevelSql,
-  ownsAgent,
-} from "../people/KinAccess.ts";
+import { ownerLevel, ownerLevelSql, ownsAgent } from "../people/KinAccess.ts";
 import { closeDirect, setPeoplePair } from "./directClose.ts";
 import { KinEventQueue } from "./KinEventQueue.ts";
 import * as KinLevels from "./KinLevels.ts";
@@ -561,7 +555,7 @@ const profileOf = (
 
 /**
  * The person's own live leads, oldest first, then with `includeRetired` their retired ones; only
- * the org's owner sees retired leads, and anyone else's ask is ignored. Someone with none, such as
+ * owners see retired leads, and anyone else's ask is ignored. Someone with none, such as
  * a teammate, gets none. Plain reads, outside a transaction, so a client's list never holds the
  * writer's lock.
  */
@@ -571,16 +565,12 @@ export const profiles = Effect.fn("KinLeadProvision.profiles")(function* (
 ) {
   const sql = yield* SqlClient.SqlClient;
   const { owner } = yield* KinIdentity;
-  // A co-owner sees the company's leads as the owner does, each opening their own chat with it.
-  const coOwner =
+  const canManage =
     person.orgId === owner.orgId &&
-    !isOwnerHimself(owner, person.personId) &&
     (yield* ownerLevel(person.orgId, person.personId).pipe(Effect.orElseSucceed(() => false)));
-  const includeRetired =
-    options.includeRetired === true &&
-    person.orgId === owner.orgId &&
-    (isOwnerHimself(owner, person.personId) || coOwner);
-  const chatsOf = coOwner
+  const includeRetired = options.includeRetired === true && canManage;
+  // Company agents have a separate direct chat for each owner.
+  const chatsOf = canManage
     ? new Map(
         (yield* sql<{ agentId: string; chatId: KinChatId }>`SELECT l.agent_id AS "agentId",
             c.chat_id AS "chatId" FROM kin_leads l
@@ -592,9 +582,10 @@ export const profiles = Effect.fn("KinLeadProvision.profiles")(function* (
       )
     : undefined;
   const own = (yield* leadsIn(person.orgId, { liveOnly: !includeRetired })).flatMap((lead) => {
-    if (chatsOf === undefined) return ownsAgent(lead, person.personId) ? [lead] : [];
+    if (ownsAgent(lead, person.personId)) return [lead];
+    if (chatsOf === undefined) return [];
     const chatId = chatsOf.get(lead.agentId);
-    return lead.ownerPersonId === owner.personId && chatId !== undefined
+    return ownsAgent(lead, owner.personId) && chatId !== undefined
       ? [{ ...lead, ownerChatId: chatId }]
       : [];
   });
@@ -716,9 +707,7 @@ export const retirable = Effect.fn("KinLeadProvision.retirable")(function* (inpu
   if (lead === undefined) return yield* missing;
   const ownerTier =
     person === undefined ||
-    (yield* mayActAsOwner(person.orgId, person.personId, owner).pipe(
-      Effect.orElseSucceed(() => false),
-    ));
+    (yield* ownerLevel(person.orgId, person.personId).pipe(Effect.orElseSucceed(() => false)));
   if (person !== undefined && !ownerTier) {
     if (!ownsAgent(lead, person.personId)) return yield* missing;
     yield* mayCreate(person);

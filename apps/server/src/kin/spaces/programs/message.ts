@@ -180,7 +180,7 @@ export const tellOwnersOrphaned = Effect.fn("KinPrograms.tellOwnersOrphaned")(fu
         personId,
         agentId: chief.agentId,
         token: `orphaned:${flow.id}:${flow.rev}`,
-        text: `“${escape(flow.name, "”")}” is paused: ${maker.displayName} is no longer an owner or co-owner, so it can’t run for them. You can remove it from its Space.`,
+        text: `“${escape(flow.name, "”")}” is paused: ${maker.displayName} is no longer an owner, so it can’t run for them. You can remove it from its Space.`,
       }).pipe(
         Effect.catchCause((cause) =>
           Effect.logWarning("Kin couldn't tell an owner a workflow paused", { cause }),

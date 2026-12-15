@@ -163,7 +163,7 @@ describe("Settings → Billing senders", () => {
     await expect.element(waiting).not.toBeInTheDocument();
     await expect.element(page.getByText(/^Approved by Rhea on /)).toBeVisible();
 
-    host.refuse = "Only an owner or co-owner can manage billing senders.";
+    host.refuse = "Only an owner can manage billing senders.";
     await userEvent.click(page.getByRole("button", { name: "Remove: bills@harborpower.example" }));
     await expect
       .element(page.getByText("Stop reading bills from bills@harborpower.example?"))

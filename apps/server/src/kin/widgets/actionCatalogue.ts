@@ -713,8 +713,7 @@ const applyCreditEntry = define({
     return { plan, ...applyShown(plan) };
   }),
   check: Effect.fn("KinActionCatalogue.checkApply")(function* (plan: ApplyPlan, ctx: TapCtx) {
-    if (!ctx.owner)
-      return yield* notAllowed("Only the owner or a co-owner can apply a client's credit.");
+    if (!ctx.owner) return yield* notAllowed("Only an owner can apply a client's credit.");
     yield* refuseOff(ctx.tap.orgId, "invoices");
     yield* holds(
       ctx,
@@ -750,9 +749,7 @@ const markRepaidEntry = define({
   }),
   check: Effect.fn("KinActionCatalogue.checkRepaid")(function* (plan: RepaidPlan, ctx: TapCtx) {
     if (!ctx.owner)
-      return yield* notAllowed(
-        "Only the owner or a co-owner marks what a partner is owed as repaid.",
-      );
+      return yield* notAllowed("Only an owner marks what a partner is owed as repaid.");
     yield* refuseOff(ctx.tap.orgId, "expenses");
     yield* refuseOff(ctx.tap.orgId, "bank_transactions");
     yield* holds(
@@ -818,7 +815,7 @@ const undoRepaidEntry = define({
     const { orgId, personId } = ctx.tap;
     // The tapper's live access, as for the repayment itself: whoever marked it may since be demoted.
     if (!(yield* ownerLevel(orgId, personId)))
-      return yield* notAllowed("Only the owner or a co-owner can undo a repayment.");
+      return yield* notAllowed("Only an owner can undo a repayment.");
     yield* refuseOff(orgId, "expenses");
     if (plan.bank !== undefined) yield* refuseOff(orgId, "bank_transactions");
     // An Undo that can't apply is refused, and its card stays as it is.
@@ -838,7 +835,7 @@ const undoRepaidEntry = define({
   }),
 });
 
-const BILL_REFUSAL = "Only the owner or a co-owner can record a bill or mark it paid.";
+const BILL_REFUSAL = "Only an owner can record a bill or mark it paid.";
 
 const billShown = (plan: BillPlan) => ({ button: recordBillLabel, line: recordBillLine(plan) });
 
@@ -952,8 +949,7 @@ const duplicateBillEntry = define({
     plan: DuplicateBillPlan,
     ctx: TapCtx,
   ) {
-    if (!ctx.owner)
-      return yield* notAllowed("Only an owner or co-owner can choose which bills to keep.");
+    if (!ctx.owner) return yield* notAllowed("Only an owner can choose which bills to keep.");
     if (!(yield* Bills.duplicateStillWaits(ctx.tap.orgId, plan)))
       return yield* stale("the bills changed since this card was drawn");
   }),
@@ -1547,8 +1543,7 @@ const invoiceAmountEntry = define({
     plan: InvoiceAmountPlan,
     ctx: TapCtx,
   ) {
-    if (!ctx.owner)
-      return yield* notAllowed("Only the owner or a co-owner changes an issued invoice's amount.");
+    if (!ctx.owner) return yield* notAllowed("Only an owner changes an issued invoice's amount.");
     yield* refuseOff(ctx.tap.orgId, "invoices");
     const held = yield* drawsHold(ctx.tap.orgId, ctx.draws);
     if (held !== undefined) return yield* stale(held);

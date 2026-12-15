@@ -121,7 +121,7 @@ const PLACE_NOUN: Record<KinWorkPageName, { readonly name: string; readonly plur
 /** Clients refused a teammate: their switch is off, the same words as on a client's page. */
 const KIN_CLIENTS_OFF = {
   title: "Clients isn't on for you",
-  detail: "The owner or a co-owner decides who sees Clients.",
+  detail: "An owner decides who sees Clients.",
 };
 
 /** The refusal on a work page, naming that page. Money's is `KIN_MONEY.onlyOwner`. */
@@ -129,7 +129,7 @@ export const kinWorkOnlyOwner = (place: Exclude<KinWorkPageName, "money">) => {
   if (place === "clients") return KIN_CLIENTS_OFF;
   const { name, plural } = PLACE_NOUN[place];
   return {
-    title: "Only the owner can open this",
+    title: "Only owners can open this",
     detail: `${name} ${plural ? "are" : "is"} shown to the person who runs this workspace for now.`,
   };
 };
@@ -1401,7 +1401,6 @@ export function kinWorkAudience(
 ) {
   const people = view.project === null ? "People on it" : "People on it and the project";
   const current: KinWorkAudience = view.privacy.private ? "me" : view.shared ? "team" : "people";
-  const owner = names === undefined ? null : ownerWord(names);
   // Kept to whoever marked it: "you" to them, their name to anyone else who sees it.
   const marker =
     names === undefined || current !== "me" ? null : markerWord(view.markedBy ?? null, names);
@@ -1411,8 +1410,8 @@ export function kinWorkAudience(
       : current === "team"
         ? "Everyone on the team"
         : view.project === null
-          ? `${owner ?? "You"}, co-owners and whoever has it, gave it or is with it`
-          : `${owner ?? "You"}, co-owners, whoever has it, gave it or is with it, and the people on ${view.project.title}`;
+          ? `Owners and whoever has it, gave it or is with it`
+          : `Owners, whoever has it, gave it or is with it, and the people on ${view.project.title}`;
   const label = {
     people,
     team: "The whole team",
@@ -1446,7 +1445,7 @@ export const kinWorkAudienceMove = (
 export const KIN_ENTRY_SHARE: typeof KIN_WORK_SHARE = {
   label: "Share with team",
   on: "Teammates who can see Money read its figures.",
-  off: "Only the owner and co-owners see this, and the lead of its project.",
+  off: "Only owners see this, and the lead of its project.",
   failed: "Couldn't change who sees this.",
 };
 
@@ -2044,7 +2043,7 @@ export function kinWorkItemView(
       sensitive: item.sensitive,
       inherited: false,
       because: "its client or project",
-      privateNote: `Only ${markerWord(item.markedBy ?? null, names) ?? "you"}, co-owners and whoever holds it see this.`,
+      privateNote: `Only ${markerWord(item.markedBy ?? null, names) ?? "you"}, owners and whoever holds it see this.`,
     }),
     shared: item.shared === true,
     markedBy: item.markedBy ?? null,

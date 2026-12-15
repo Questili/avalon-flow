@@ -879,7 +879,7 @@ const make = Effect.gen(function* () {
           ...(where.protectedAsk ? { protected: true } : {}),
         };
       }),
-      ...(where.owner ? { status: { text: "Owner or co-owner" } } : {}),
+      ...(where.owner ? { status: { text: "Owners" } } : {}),
     });
     if (
       (card.blocks !== undefined &&

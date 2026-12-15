@@ -3,7 +3,7 @@
 Avalon Flow can take in what you kept in another system. Clients, prospects, their contacts and deals come
 in from a spreadsheet, in Avalon Flow itself. Projects, Work entries, entries of your lists (expenses,
 invoices, dates or any list you define) and payments received come in through one command on the
-machine that hosts Avalon Flow. Only the owner and co-owners import.
+machine that hosts Avalon Flow. Only owners import.
 
 Avalon Flow was called Kin before, and the command and file format below keep that name (`kin
 import`, `"format":"kin-import"`). Type them as shown.

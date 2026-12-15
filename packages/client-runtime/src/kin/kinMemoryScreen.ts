@@ -602,6 +602,6 @@ export const KIN_MEMORY_SETTINGS = {
 /** What the agents remember, for the owner, and the dead end for everyone else. */
 export const KIN_MEMORY_COPY = {
   loading: "Loading what your agents remember",
-  ownerOnly: "Only the owner can open this",
+  ownerOnly: "Only owners can open this",
   ownerOnlyDetail: "What the agents remember is shown to the company's owner.",
 } as const;

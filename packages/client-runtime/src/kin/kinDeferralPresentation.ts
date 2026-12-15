@@ -528,7 +528,7 @@ export function kinActionFailureNotice(
           kind: "error",
           text: mFallback(
             msg(
-              "Only the person who set it or stopped it, or the owner or a co-owner in its chat, can start it again.",
+              "Only the person who set it or stopped it, or an owner in its chat, can start it again.",
             ),
           ),
         };

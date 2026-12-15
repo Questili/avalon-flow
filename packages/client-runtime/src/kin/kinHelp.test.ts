@@ -45,7 +45,7 @@ describe("kinHelpDetails", () => {
         "App: web 0.9.3, commit 0780f96886f1",
         "Host: 0.9.3, commit 0780f96886f1",
         "Migration level: 142",
-        "Access: co-owner",
+        "Access: owner",
         "Host care: backup:failing disk_space:ok",
       ].join("\n"),
     );
@@ -83,7 +83,7 @@ describe("kinHelpDetails", () => {
       access: "member",
       status: null,
     });
-    expect(text).toContain("Access: member");
+    expect(text).toContain("Access: teammate");
     expect(text).toContain("Host care: not shown");
   });
 });
