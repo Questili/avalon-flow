@@ -908,7 +908,7 @@ it("who may tap each action is the owner level, but for a task's own people", ()
       "recommend.suggestion": ["owner_level", true],
       "task.done": ["turn_people", false],
       "task.drop": ["turn_people", false],
-      "list.create": ["owner_level", false],
+      "list.create": ["turn_people", false],
       "money.record_payment": ["owner_level", true],
       "money.apply_credit": ["owner_level", true],
       "money.mark_repaid": ["owner_level", true],

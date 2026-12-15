@@ -806,9 +806,10 @@ suggestion goes to the owner as a question. Mark a playbook private to keep it t
 co-owners; it then leaves teammates' folders and search, and agents working for them can't open it.
 
 **Lists** (the sidebar or the command palette; on the phone, **Tasks → More actions → Lists** or **Settings → More actions → Lists** if you don't have Tasks) holds the lists the company keeps beside Money:
-equipment, renewals, anything with a name and a few details. The owner or a co-owner makes one
-with **New list**, or asks the Chief. A list whose entries carry an amount stays with the owner and
-co-owners. A list shared with the team can be used in a Space, and its dates can start a workflow.
+equipment, renewals, anything with a name and a few details. Anyone can start or edit a team list
+with **New list**, or ask an agent. Lists with amounts or money fields, private lists, sharing
+changes and archiving a list that has entries stay with the owner and co-owners. A list shared with
+the team can be used in a Space, and its dates can start a workflow.
 A private list's dates can start one too, kept to the owner and co-owners (see Workflows above).
 
 ## Email and connections

@@ -9,7 +9,7 @@ import {
   EnvironmentId,
   KinAgentId,
   KinChatError,
-  type KinChatId,
+  KinChatId,
   KIN_CHOICE_CARD_ACTION,
   type KinMessage,
   type KinChoiceOutcome,
@@ -1996,6 +1996,95 @@ it.effect("a tap on a team list proposal opens it at Confirm, for an owner or co
       }
     }).pipe(Effect.provide(layer)),
   ),
+);
+
+it.effect(
+  "a teammate's list_define card is tappable by the asker in direct and group chats, not another teammate",
+  () =>
+    Effect.andThen(
+      TestClock.setTime(MON),
+      Effect.gen(function* () {
+        const kin = yield* ambermill;
+        const { orgId, sql } = kin;
+        yield* sql`INSERT INTO kin_people (person_id, org_id, handle, display_name, created_at, access)
+          VALUES ('zoya', ${orgId}, 'zoya', 'Zoya Nair', ${at}, 'member')`;
+        yield* sql`INSERT INTO kin_session_bindings (session_id, org_id, person_id, bound_at)
+          VALUES ('zoya-session', ${orgId}, 'zoya', 0)`;
+        yield* sql`UPDATE kin_leads SET level = 'L1' WHERE org_id = ${orgId} AND agent_id = 'chief'`;
+        const zoya = kin.person("zoya");
+        const dev = kin.person("dev");
+        const directChat = (yield* kin.chats.createDirect(zoya, {
+          orgId,
+          agentId: KinAgentId.make("chief"),
+        })).chatId;
+        const groupChat = KinChatId.make("ops-group");
+        yield* sql`INSERT INTO kin_chats (chat_id, org_id, kind, title, last_seq, created_at)
+          VALUES (${groupChat}, ${orgId}, 'team_group', 'Ops', 0, ${at})`;
+        for (const [id, principal] of [
+          ["zoya-ops", { _tag: "person" as const, personId: zoya.personId }],
+          ["dev-ops", { _tag: "person" as const, personId: dev.personId }],
+          ["chief-ops", { _tag: "agent" as const, agentId: KinAgentId.make("chief") }],
+        ] as const)
+          yield* kin.repo.addMember({
+            orgId,
+            chatId: groupChat,
+            memberId: KinMemberId.make(id),
+            principal,
+            role: "member",
+            joinedAt: at,
+            leftAt: null,
+            mutedUntil: null,
+          });
+        const lists = (id: string) =>
+          sql<{ name: string; team: number | null }>`SELECT name,
+            json_extract(definition_json, '$.team') AS team FROM kin_registers
+            WHERE org_id = ${orgId} AND register_id = ${id}`;
+        const widgetFor = (proposalId: string) =>
+          sql<{ widgetId: string | null }>`SELECT widget_id AS "widgetId" FROM kin_list_proposals
+            WHERE org_id = ${orgId} AND proposal_id = ${proposalId}`;
+
+        // 1. Direct chat: teammate asks and taps "Create it".
+        const directTurn = yield* kin.turn("chief", directChat, "Track tools for me", zoya);
+        const directProp = yield* callAs("chief", "list_define", {
+          sourceEventId: `event:${directTurn}`,
+          name: "Tools",
+          noun: "tool",
+          prefix: "TLS",
+          fields: [{ label: "Serial", type: "text" }],
+        });
+        assert.strictEqual(directProp.value.status, "proposed", JSON.stringify(directProp.value));
+        const directWidget = (yield* widgetFor(String(directProp.value.proposal)))[0]!.widgetId;
+        assert.strictEqual(card(yield* kin.widget(directWidget)).options[0]?.label, "Create it");
+        yield* kin.tap(zoya, directWidget, "option-1", "zoya-direct-tap");
+        assert.deepStrictEqual(yield* lists(String(directProp.value.list)), [
+          { name: "Tools", team: 1 },
+        ]);
+        assert.strictEqual(card(yield* kin.widget(directWidget)).outcome?.title, "List created");
+
+        // 2. Group chat: teammate asks; another teammate is refused; the asker creates it.
+        const groupTurn = yield* kin.turn("chief", groupChat, "Track spare parts", zoya);
+        const groupProp = yield* callAs("chief", "list_define", {
+          sourceEventId: `event:${groupTurn}`,
+          name: "Spare parts",
+          noun: "part",
+          prefix: "SPR",
+          fields: [{ label: "Bin", type: "text" }],
+        });
+        assert.strictEqual(groupProp.value.status, "proposed", JSON.stringify(groupProp.value));
+        const groupWidget = (yield* widgetFor(String(groupProp.value.proposal)))[0]!.widgetId;
+        const bystander = yield* kin
+          .tap(dev, groupWidget, "option-1", "dev-group-tap")
+          .pipe(Effect.flip);
+        assert.include(bystander, { reason: "not_allowed" });
+        assert.lengthOf(yield* lists(String(groupProp.value.list)), 0);
+
+        yield* kin.tap(zoya, groupWidget, "option-1", "zoya-group-tap");
+        assert.deepStrictEqual(yield* lists(String(groupProp.value.list)), [
+          { name: "Spare parts", team: 1 },
+        ]);
+        assert.strictEqual(card(yield* kin.widget(groupWidget)).outcome?.title, "List created");
+      }).pipe(Effect.provide(layer)),
+    ),
 );
 
 /** The turn a tap on a card wakes, as Kin queues it for `agent` (`ChatWake` isn't running here). */

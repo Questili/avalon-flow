@@ -943,10 +943,7 @@ const make = Effect.gen(function* () {
       if (one === undefined) return false;
       const entry = entryFor(one.plan);
       return (
-        isCompanyAskPlan(one.plan) ||
-        one.plan.kind === "create_list" ||
-        entry?.protected === true ||
-        entry?.tapper === "owner_level"
+        isCompanyAskPlan(one.plan) || entry?.protected === true || entry?.tapper === "owner_level"
       );
     });
   /** A connection's Confirm card: only its host-sealed send plan carries what it sends. */

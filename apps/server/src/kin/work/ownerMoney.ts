@@ -95,7 +95,6 @@ export const lists = Effect.fn("KinMoney.lists")(function* (
   const { viewer, refused } = yield* placeRefusals(people, input.orgId);
   const team = viewer.teammate ? viewer.person.personId : undefined;
   const shared = team === undefined ? new Set<string>() : yield* teamLists(input.orgId);
-  if (refused.money && shared.size === 0) return yield* noMoney;
   const all = yield* allLists(input.orgId);
   // Only owner-level readers learn which list statements go to; a teammate never gets that list.
   const bank = team === undefined ? (yield* findBankList(input.orgId))?.id : undefined;
@@ -136,6 +135,17 @@ export const announceTeamChange = Effect.fn("KinMoney.announceTeamChange")(funct
   for (const topic of ["workLists", "shell", "pulse"] as const) yield* refresh.touch(orgId, topic);
 });
 
+const ownerLevelListHasEntries = (sql: SqlClient.SqlClient, orgId: KinOrgId, list: string) =>
+  sql`SELECT 1 FROM kin_records WHERE org_id = ${orgId} AND register_id = ${list} LIMIT 1`.pipe(
+    Effect.map((rows) => rows.length > 0),
+  );
+
+const ownerLevelListHasPayments = (sql: SqlClient.SqlClient, orgId: KinOrgId, list: string) =>
+  sql`SELECT 1 FROM kin_record_payments p
+      JOIN kin_records r ON r.org_id = p.org_id AND r.record_id = p.record_id
+      WHERE p.org_id = ${orgId} AND r.register_id = ${list}
+        AND p.voided_at IS NULL LIMIT 1`.pipe(Effect.map((rows) => rows.length > 0));
+
 export const updateList = Effect.fn("KinMoney.updateList")(function* (
   people: ReadonlyArray<PersonIdentity>,
   input: KinListUpdateInput,
@@ -143,20 +153,56 @@ export const updateList = Effect.fn("KinMoney.updateList")(function* (
   const sql = yield* SqlClient.SqlClient;
   return yield* sql.withTransaction(
     Effect.gen(function* () {
-      yield* theOwner(people, input.orgId);
+      const { viewer } = yield* placeRefusals(people, input.orgId);
+      const isOwner = !viewer.teammate;
+      const ownerOnly = (message: string) => new KinChatError({ reason: "not_allowed", message });
       if (input.team === true) {
         const reserved = teamListRefusal(input.list, false);
         if (reserved !== undefined) return yield* reserved;
       }
       const def = yield* listDef(input.orgId, input.list);
-      if (def === undefined) return yield* unknownList(input.list);
+      if (def === undefined)
+        return yield* isOwner
+          ? unknownList(input.list)
+          : ownerOnly("Only the owner or a co-owner can do that in Work.");
       if (def.builtIn !== null) return yield* invalid(`${def.name} is built in and can't change.`);
+      if (!isOwner) {
+        if (def.team !== true)
+          return yield* ownerOnly("Only the owner or a co-owner can do that in Work.");
+        if (input.team !== undefined && input.team !== def.team)
+          return yield* ownerOnly("Only the owner or a co-owner can change who sees a list.");
+        if (input.payments !== undefined && input.payments !== (def.payments === true))
+          return yield* ownerOnly(
+            "Only the owner or a co-owner can change a list's payment settings.",
+          );
+        if (input.numbering !== undefined)
+          return yield* ownerOnly("Only the owner or a co-owner can change a list's numbering.");
+      }
       const retire = new Set(input.retireFields ?? []);
       const restore = new Set(input.restoreFields ?? []);
       const unknown = [...retire, ...restore].filter(
         (key) => !def.fields.some((one) => one.key === key),
       );
       if (unknown.length > 0) return yield* invalid(`${def.name} has no ${unknown.join(", ")}.`);
+      if (!isOwner) {
+        const restricted = [...retire, ...restore].some((key) => {
+          const field = def.fields.find((one) => one.key === key);
+          return (
+            field !== undefined &&
+            (field.type === "money" || (field.sensitive && field.type !== "file"))
+          );
+        });
+        if (restricted)
+          return yield* ownerOnly(
+            "Only the owner or a co-owner can change a list's money or private fields.",
+          );
+        if (input.archived === true && def.archivedAt === null) {
+          if (yield* ownerLevelListHasEntries(sql, input.orgId, def.id))
+            return yield* ownerOnly(
+              "Only the owner or a co-owner can archive a list that has entries.",
+            );
+        }
+      }
       const problem =
         input.numbering === undefined ? undefined : Numbers.ruleProblem(input.numbering);
       if (problem !== undefined) return yield* invalid(problem);
@@ -206,13 +252,7 @@ export const updateList = Effect.fn("KinMoney.updateList")(function* (
           return yield* invalid(`${def.name} are always paid over time.`);
         if (payments && !def.amount)
           return yield* invalid(`${def.name} has no amounts, so nothing to pay over time.`);
-        const paid = payments
-          ? []
-          : yield* sql`SELECT 1 FROM kin_record_payments p
-              JOIN kin_records r ON r.org_id = p.org_id AND r.record_id = p.record_id
-              WHERE p.org_id = ${input.orgId} AND r.register_id = ${def.id}
-                AND p.voided_at IS NULL LIMIT 1`;
-        if (paid.length > 0)
+        if (!payments && (yield* ownerLevelListHasPayments(sql, input.orgId, def.id)))
           return yield* invalid(
             `Some ${def.name} entries have payments. Take those back first, then turn this off.`,
           );
@@ -305,17 +345,21 @@ export const updateList = Effect.fn("KinMoney.updateList")(function* (
       if (stored === undefined) return yield* unknownList(def.id);
       return toDefinition(
         stored,
-        (yield* openCounts(input.orgId, KIN_OWNER_LEVEL)).get(def.id) ?? 0,
+        (yield* openCounts(
+          input.orgId,
+          isOwner ? KIN_OWNER_LEVEL : viewerOfPeople([viewer.person.personId]),
+        )).get(def.id) ?? 0,
         input.accept,
-        (yield* findBankList(input.orgId))?.id === def.id,
+        isOwner && (yield* findBankList(input.orgId))?.id === def.id,
       );
     }),
   );
 }, workFailure);
 
 /**
- * A new list from the owner level's New list button, checked as `list_define` checks one. The tap
- * is the agreement, so no proposal card is posted; the refusals are the host's own sentences.
+ * A new list from New list, checked as `list_define` checks one. The tap is the agreement, so no
+ * proposal card is posted; the refusals are the host's own sentences. Money and private lists stay
+ * owner-level.
  */
 export const defineList = Effect.fn("KinMoney.defineList")(function* (
   people: ReadonlyArray<PersonIdentity>,
@@ -324,7 +368,24 @@ export const defineList = Effect.fn("KinMoney.defineList")(function* (
   const sql = yield* SqlClient.SqlClient;
   return yield* sql.withTransaction(
     Effect.gen(function* () {
-      const person = yield* theOwner(people, input.orgId);
+      const { viewer } = yield* placeRefusals(people, input.orgId);
+      const isOwner = !viewer.teammate;
+      if (!isOwner) {
+        if (
+          input.amount === true ||
+          input.currency !== undefined ||
+          (input.fields ?? []).some((one) => one.type === "money")
+        )
+          return yield* new KinChatError({
+            reason: "not_allowed",
+            message: "Only the owner or a co-owner can make a list with amounts or money fields.",
+          });
+        if (input.team === false)
+          return yield* new KinChatError({
+            reason: "not_allowed",
+            message: "Only the owner or a co-owner can make a private list.",
+          });
+      }
       // A person names the list on a form with no prefix field; `list_define`'s refusals tell an
       // agent which call to make instead, so these say what to change in the form.
       const id = idFor(input.name) ?? null;
@@ -340,10 +401,15 @@ export const defineList = Effect.fn("KinMoney.defineList")(function* (
         categories: input.categories,
         amount: input.amount,
         currency: input.currency,
-        team: input.team,
+        team: isOwner ? input.team : true,
       });
       yield* sectionOffRefusal(input.orgId, proposal);
-      yield* makeList(input.orgId, proposal, yield* Clock.currentTimeMillis, person.personId);
+      yield* makeList(
+        input.orgId,
+        proposal,
+        yield* Clock.currentTimeMillis,
+        viewer.person.personId,
+      );
       const stored = yield* listDef(input.orgId, proposal.id);
       if (stored === undefined) return yield* unknownList(proposal.id);
       return toDefinition(stored, 0, input.accept, false);

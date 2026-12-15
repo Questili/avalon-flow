@@ -6,6 +6,7 @@ import type { SqlError } from "effect/sql/SqlError";
 
 import { REFUSAL_WORDS } from "../refusalWords.ts";
 import { LEAD_T3_TOOLS } from "./t3Tools.ts";
+import { listDef, proposalNeedsOwner, storedProposal } from "../work/registers.ts";
 import { SALES_SHARED_TOOLS } from "../sales/policies.ts";
 import {
   aborted,
@@ -140,6 +141,16 @@ const spaceAsker: Condition = Effect.fnUntraced(function* (turn) {
   return (yield* chatAsker(turn)) !== null;
 });
 
+/** Shared turns may define or extend team lists, never carry out an owner-only list proposal. */
+const sharedListDefine: Condition = Effect.fnUntraced(function* (turn, args) {
+  const proposalId = field(args, "proposal");
+  if (typeof proposalId !== "string") return true;
+  const proposal = yield* storedProposal(turn.orgId, proposalId);
+  if (proposal === undefined) return true;
+  const existing = proposal._tag === "extend" ? yield* listDef(turn.orgId, proposal.id) : undefined;
+  return !proposalNeedsOwner(proposal, existing);
+});
+
 /** The turn answers in the company chat: what it makes is shared with the whole team. */
 export const inCompanyChat = Effect.fn("KinSharedTools.inCompanyChat")(function* (turn: Turn) {
   const chat = yield* turnChat(turn);
@@ -170,8 +181,7 @@ const ownerLevelTools = {
   // Who may know an item is the owner's to decide.
   memory_label: "refused",
   kin_github_watch: "refused",
-  // Defining a list, payments and the company profile are the owner's (design 9.3, 4.9).
-  list_define: "refused",
+  // Payments and the company profile are the owner's (design 9.3, 4.9).
   payment_record: "refused",
   money_propose: "refused",
   money_query: "refused",
@@ -273,6 +283,8 @@ export const SHARED_TOOLS = {
   // Tasks, meetings and milestones for the people there, shared with the team (`viewGuard`).
   record_create: "view",
   record_update: "view",
+  // Anyone may define or extend a team list; money, private and section changes stay owner-level.
+  list_define: sharedListDefine,
   // Work facts on tasks every person behind the turn may see; money and system facts are the owner's.
   pulse_read: "view",
   pulse_handle: (_turn, args) => {

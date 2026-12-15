@@ -14,6 +14,7 @@ import * as Layer from "effect/Layer";
 import * as SqlClient from "effect/sql/SqlClient";
 
 import { ServerConfig } from "../../config.ts";
+import { scopesNamed } from "../access/KinScopes.testkit.ts";
 import { KinRefreshObserver } from "../chat/KinRefreshHub.ts";
 import { KinIdentity } from "../chat/KinIdentity.ts";
 import { withFixtureClock } from "../fixtureClock.testkit.ts";
@@ -63,7 +64,10 @@ const seed = Effect.gen(function* () {
   yield* sql`INSERT INTO kin_people (person_id, org_id, handle, display_name, created_at, access)
     VALUES (${ownerId}, ${orgId}, 'owner', 'Owner', ${at}, 'owner'),
       (${coraId}, ${orgId}, 'cora', 'Cora', ${at}, 'co_owner'),
-      (${zoyaId}, ${orgId}, 'zoya', 'Zoya', ${at}, NULL)`;
+      (${zoyaId}, ${orgId}, 'zoya', 'Zoya', ${at}, 'member')`;
+  yield* sql`INSERT INTO kin_session_bindings (session_id, org_id, person_id, bound_at)
+    VALUES ('s-zoya', ${orgId}, ${zoyaId}, ${at})`;
+  yield* scopesNamed(orgId);
 });
 
 const leave: KinListDefineInput = {
@@ -118,15 +122,154 @@ describe("a list made with New list", () => {
     }).pipe(Effect.provide(layer)),
   );
 
-  it.effect("refuses a member, and makes nothing", () =>
-    Effect.gen(function* () {
-      yield* seed;
-      assert.strictEqual(
-        yield* refusal(OwnerMoney.defineList(as(zoyaId), leave)),
-        "Only the owner or a co-owner can do that in Work.",
-      );
-      assert.isUndefined(yield* listDef(orgId, "leave_requests"));
-    }).pipe(Effect.provide(layer)),
+  it.effect(
+    "lets a teammate define and change a team list, while keeping money, privacy and non-empty archive owner-level",
+    () =>
+      Effect.gen(function* () {
+        yield* seed;
+        const records = yield* KinRecords.KinRecords;
+        // Even with no Money place and no lists yet, Lists opens for a teammate.
+        assert.deepStrictEqual((yield* OwnerMoney.lists(as(zoyaId), { orgId })).lists, []);
+
+        const made = yield* OwnerMoney.defineList(as(zoyaId), leave);
+        assert.strictEqual(made.list, "leave_requests");
+        assert.isTrue(made.team);
+        assert.isFalse(made.amount);
+        assert.deepStrictEqual(
+          (yield* OwnerMoney.lists(as(zoyaId), { orgId })).lists.map((one) => one.list),
+          ["leave_requests"],
+        );
+
+        // Teammate can rename, relabel, retire/restore non-money fields, and archive when empty.
+        const renamed = yield* OwnerMoney.updateList(as(zoyaId), {
+          orgId,
+          list: made.list,
+          rev: made.rev,
+          name: "Time off",
+          retireFields: ["starts"],
+        });
+        assert.strictEqual(renamed.name, "Time off");
+        assert.isTrue(renamed.fields.find((one) => one.key === "starts")?.retired);
+
+        const archivedEmpty = yield* OwnerMoney.updateList(as(zoyaId), {
+          orgId,
+          list: made.list,
+          rev: renamed.rev,
+          archived: true,
+        });
+        assert.isNotNull(archivedEmpty.archivedAt);
+        const restored = yield* OwnerMoney.updateList(as(zoyaId), {
+          orgId,
+          list: made.list,
+          rev: archivedEmpty.rev,
+          archived: false,
+        });
+        assert.isNull(restored.archivedAt);
+
+        // Once the list has an entry, archiving it stays owner-level.
+        yield* records.create(
+          orgId,
+          { actor: { _tag: "person", personId: zoyaId }, via: "owner", teammate: true },
+          {
+            list: made.list,
+            title: "Zoya out Friday",
+            owner: { _tag: "person", personId: zoyaId },
+            originKey: "leave-1",
+          },
+        );
+        assert.strictEqual(
+          yield* refusal(
+            OwnerMoney.updateList(as(zoyaId), {
+              orgId,
+              list: made.list,
+              rev: restored.rev,
+              archived: true,
+            }),
+          ),
+          "Only the owner or a co-owner can archive a list that has entries.",
+        );
+        // Changing who sees the list stays owner-level.
+        assert.strictEqual(
+          yield* refusal(
+            OwnerMoney.updateList(as(zoyaId), {
+              orgId,
+              list: made.list,
+              rev: restored.rev,
+              team: false,
+            }),
+          ),
+          "Only the owner or a co-owner can change who sees a list.",
+        );
+
+        // Money columns, amounts, currency and private lists stay owner-level.
+        assert.strictEqual(
+          yield* refusal(
+            OwnerMoney.defineList(as(zoyaId), {
+              orgId,
+              name: "Travel spend",
+              fields: [],
+              amount: true,
+            }),
+          ),
+          "Only the owner or a co-owner can make a list with amounts or money fields.",
+        );
+        assert.strictEqual(
+          yield* refusal(
+            OwnerMoney.defineList(as(zoyaId), {
+              orgId,
+              name: "Vendor quotes",
+              fields: [{ label: "Price", type: "money" }],
+            }),
+          ),
+          "Only the owner or a co-owner can make a list with amounts or money fields.",
+        );
+        assert.strictEqual(
+          yield* refusal(
+            OwnerMoney.defineList(as(zoyaId), {
+              orgId,
+              name: "Private notes",
+              fields: [],
+              team: false,
+            }),
+          ),
+          "Only the owner or a co-owner can make a private list.",
+        );
+        // Retiring a money field on an owner-shared list stays owner-level.
+        const priced = yield* OwnerMoney.defineList(as(ownerId), {
+          orgId,
+          name: "Gear",
+          fields: [{ label: "Cost", type: "money" }],
+          amount: true,
+        });
+        const sharedPriced = yield* OwnerMoney.updateList(as(ownerId), {
+          orgId,
+          list: priced.list,
+          rev: priced.rev,
+          team: true,
+        });
+        assert.strictEqual(
+          yield* refusal(
+            OwnerMoney.updateList(as(zoyaId), {
+              orgId,
+              list: sharedPriced.list,
+              rev: sharedPriced.rev,
+              retireFields: ["cost"],
+            }),
+          ),
+          "Only the owner or a co-owner can change a list's money or private fields.",
+        );
+        assert.strictEqual(
+          yield* refusal(
+            OwnerMoney.updateList(as(zoyaId), {
+              orgId,
+              list: sharedPriced.list,
+              rev: sharedPriced.rev,
+              payments: true,
+            }),
+          ),
+          "Only the owner or a co-owner can change a list's payment settings.",
+        );
+      }).pipe(Effect.provide(layer)),
   );
 
   it.effect(

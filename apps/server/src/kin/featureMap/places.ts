@@ -2079,10 +2079,10 @@ export const KIN_PLACES = [
     "roles": {
       "owner": "both",
       "co_owner": "both",
-      "lead": "none",
-      "member": "none"
+      "lead": "both",
+      "member": "both"
     },
-    "note": "Lists' New list names the list and picks its fields (kin.work.defineList) the way an agent's list_define does. The tap is the agreement, so no proposal card is posted; the host's refusals (a taken name or key prefix, Avalon Flow's own lists, a section turned off) show as it says them.",
+    "note": "Lists' New list names the list and picks its fields (kin.work.defineList) the way an agent's list_define does. Anyone can start or edit a team list; money columns, private lists, sharing toggles and archiving a list with entries stay owner-level. The tap is the agreement, so no proposal card is posted; the host's refusals (a taken name or key prefix, Avalon Flow's own lists, a section turned off) show as it says them.",
     "form": true
   },
   {
