@@ -1,3 +1,4 @@
+import { kinSpaceRowColumns } from "@t3tools/client-runtime/kin/kinSpaceBlocks";
 import { kinSpaceMoveRank, type KinSpaceMove } from "@t3tools/client-runtime/kin/kinSpaceTaskMove";
 import type { KinAvatarView } from "@t3tools/client-runtime/kin/kinScreenState";
 import {
@@ -82,7 +83,7 @@ export function kinSpaceAmountField(
 ): string | undefined {
   return (
     block.total ??
-    block.columns.slice(1).findLast((name) => {
+    kinSpaceRowColumns(block, [...fields.values()]).rest.findLast((name) => {
       const kind = fields.get(name)?.kind;
       return kind === "money";
     })
@@ -99,6 +100,7 @@ const ticks = (list: KinSpaceList, state: KinSpaceField | undefined) =>
 export function kinSpaceRowLook(row: KinSpaceRow, context: KinSpaceRowContext): KinSpaceRowLook {
   const { fields, text, block } = context;
   const cell = (name: string) => text(fields.get(name), row.values[name]);
+  const columns = kinSpaceRowColumns(block, [...fields.values()]);
   const stateField = fields.get("state");
   const raw = stateField?.kind === "choice" ? kinSpaceValueKey(row.values.state) : null;
   const state = raw === null ? "open" : isRecordState(raw) ? raw : "open";
@@ -148,13 +150,13 @@ export function kinSpaceRowLook(row: KinSpaceRow, context: KinSpaceRowContext): 
   const client = [...fields.values()].find(
     (field) => field.kind === "link" && field.to === "clients",
   );
-  const details = [...(client ? [client.name] : []), ...block.columns.slice(1)]
+  const details = [...(client ? [client.name] : []), ...columns.rest]
     .filter((name) => !said.has(name) && fields.get(name)?.kind !== "number")
     .map(cell)
     .find((one) => !!one);
   const timing = [dueText, waiting].filter(Boolean).join(" · ");
   const rest = timing && details ? timing + "\n" + details : timing || details || "";
-  const title = cell(block.columns[0] ?? "title") ?? cell("title") ?? row.key;
+  const title = cell(columns.name) ?? cell("title") ?? row.key;
   const tick =
     row.can.states !== undefined ||
     !row.can.edit ||

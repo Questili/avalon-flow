@@ -1,3 +1,4 @@
+import { kinSpaceRowColumns } from "@t3tools/client-runtime/kin/kinSpaceBlocks";
 import type {
   KinSpaceField,
   KinSpaceList,
@@ -47,11 +48,11 @@ export interface Drawn {
 export const fieldOf = (props: Drawn, name: string | undefined) =>
   name === undefined ? undefined : props.fields.find((field) => field.name === name);
 
+/** The column a row is named by: its title wherever the block puts it (`kinSpaceRowColumns`). */
+export const nameColumn = (props: Drawn) => kinSpaceRowColumns(props.block, props.fields).name;
+
 export const nameOf = (props: Drawn, row: KinSpaceRow) =>
-  props.kit.text(
-    fieldOf(props, props.block.columns[0] ?? "title"),
-    row.values[props.block.columns[0] ?? "title"],
-  ) ?? row.key;
+  props.kit.text(fieldOf(props, nameColumn(props)), row.values[nameColumn(props)]) ?? row.key;
 
 /**
  * The column every shape sets at the record's right edge: the block's total, or else its last money
@@ -59,7 +60,7 @@ export const nameOf = (props: Drawn, row: KinSpaceRow) =>
  */
 export const amountColumn = (props: Drawn) =>
   props.block.total ??
-  props.block.columns.slice(1).findLast((name) => {
+  kinSpaceRowColumns(props.block, props.fields).rest.findLast((name) => {
     const kind = fieldOf(props, name)?.kind;
     return kind === "money" || kind === "number";
   });
@@ -69,9 +70,9 @@ export const amountColumn = (props: Drawn) =>
  * and less the amount, which every shape sets apart.
  */
 export const restColumns = (props: Drawn) =>
-  props.block.columns
-    .slice(1)
-    .filter((name) => name !== props.block.groupBy && name !== amountColumn(props));
+  kinSpaceRowColumns(props.block, props.fields).rest.filter(
+    (name) => name !== props.block.groupBy && name !== amountColumn(props),
+  );
 
 /** The row's amount, as text, when the block shows one. */
 export const rowTotal = (props: Drawn, row: KinSpaceRow) => {

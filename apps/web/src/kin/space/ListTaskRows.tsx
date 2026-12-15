@@ -26,7 +26,7 @@ import { KIN_TASK_LEAD_TONE, KIN_TASK_ROW_OPEN, KinTaskTick } from "../KinTaskRo
 import { KinWorkPrivateMark } from "../KinWorkParts";
 import { toastKinDone, toastKinUndo } from "../kinUndoToast";
 import { UNDO_FOR } from "./kit";
-import { fieldOf, GroupBand, GroupLabel, nameOf, type Drawn } from "./listParts";
+import { fieldOf, GroupBand, GroupLabel, nameColumn, nameOf, type Drawn } from "./listParts";
 import { SPACE_HAIRLINE, SpaceSurface } from "./surfaces";
 import { ChoiceValue } from "./values";
 
@@ -57,7 +57,7 @@ export function taskShape(drawn: Drawn): TaskShape | null {
   const owner = fieldOf(drawn, "owner");
   const due = fieldOf(drawn, "due");
   const chip = drawn.block.columns
-    .slice(1)
+    .filter((name) => name !== nameColumn(drawn))
     .map((name) => fieldOf(drawn, name))
     .find((field) => field?.kind === "choice" && field.name !== "state");
   const parent = kinSpaceParentField(drawn.kit, drawn.block, drawn.fields);
@@ -269,6 +269,17 @@ function TaskRow(props: {
   const title = nameOf(drawn, row);
   const text = (field: KinSpaceField | undefined) =>
     field === undefined ? null : kit.text(field, row.values[field.name]);
+  // A column chosen ahead of the title leads the line under it, unless the row says it already.
+  const firstChosen = drawn.block.columns[0];
+  const first =
+    firstChosen === undefined ||
+    firstChosen === nameColumn(drawn) ||
+    firstChosen === drawn.block.groupBy ||
+    [shape.state, shape.owner, shape.due, shape.party, shape.chip].some(
+      (field) => field?.name === firstChosen,
+    )
+      ? null
+      : text(fieldOf(drawn, firstChosen));
   const ownerValue = row.values[shape.owner?.name ?? ""];
   const holder = text(shape.owner);
   const dueText = text(shape.due);
@@ -286,6 +297,7 @@ function TaskRow(props: {
           ? { text: KIN_TASKS.working, tone: "working" as const }
           : null;
   const rest = [
+    first,
     closed(facts.state) || (row.can.states && drawn.block.groupBy !== "state")
       ? text(shape.state)
       : null,

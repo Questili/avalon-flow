@@ -70,6 +70,39 @@ describe("kinSpaceRowLook", () => {
     expect(shown.move).toBe("needsYou");
   });
 
+  it("names a row by its title when the layout puts a date first or leaves the title out", () => {
+    const renewal: ReadonlyArray<KinSpaceField> = [
+      ...fields.slice(0, 3),
+      { name: "renewalDate", label: "Renewal date", kind: "date", writes: true },
+      { name: "vendor", label: "Vendor", kind: "text", writes: true },
+    ];
+    const hosting = row("VEN-1", {
+      title: "Hosting plan",
+      state: "open",
+      owner: "agent:chief",
+      renewalDate: "2026-12-28",
+      vendor: "Northwind Cloud",
+    });
+    for (const columns of [
+      ["renewalDate", "title", "vendor", "state"],
+      ["renewalDate", "vendor"],
+    ]) {
+      const shown = kinSpaceRowLook(hosting, {
+        list: "list:vendor_renewals",
+        block: { columns },
+        fields: new Map(renewal.map((field) => [field.name, field])),
+        text: (field, value) =>
+          kinSpaceValueText({ people }, field, value, { day: (iso) => iso, locale: "en" }),
+        me: "person:me",
+        now: NOW,
+        zone: undefined,
+        groupedBy: undefined,
+      });
+      expect(shown.row.title).toBe("Hosting plan");
+      expect(shown.line.rest).toBe("2026-12-28");
+    }
+  });
+
   it("ticks only what the reader may change, and reopens what is closed", () => {
     expect(
       look(row("Theirs", { owner: "person:me", state: "open" }, { edit: false, remove: false })).row

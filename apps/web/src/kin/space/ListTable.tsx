@@ -6,6 +6,7 @@ import {
   bandsShown,
   fieldOf,
   GroupLabel,
+  nameColumn,
   nameOf,
   restColumns,
   type Drawn,
@@ -21,7 +22,7 @@ export function ListTable(props: Drawn) {
   const { block, kit, groups } = props;
   const amount = amountColumn(props);
   const columns = [
-    block.columns[0] ?? "title",
+    nameColumn(props),
     ...restColumns(props),
     ...(amount === undefined ? [] : [amount]),
   ];

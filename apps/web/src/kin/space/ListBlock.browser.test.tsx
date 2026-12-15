@@ -1,3 +1,4 @@
+import { kinSpaceDay, kinSpaceValueText } from "@t3tools/client-runtime/kin/kinSpace";
 import {
   SpaceFocusContext,
   useKinSpaceFocus,
@@ -1625,4 +1626,101 @@ describe("ListBlock compact summary-led parity", () => {
     expect(bands(pagedSection)).toEqual([]);
     expect(rowKeys(pagedSection).slice(0, 3)).toEqual(["T-p2-late", "T-p1-late", "T-p1-1"]);
   });
+});
+
+const RENEWAL_FIELDS: ReadonlyArray<KinSpaceField> = [
+  { name: "title", label: "Renewal", kind: "text", writes: true },
+  {
+    name: "state",
+    label: "Status",
+    kind: "choice",
+    writes: true,
+    options: [
+      { id: "open", name: "Open" },
+      { id: "done", name: "Done" },
+    ],
+  },
+  { name: "owner", label: "Holder", kind: "person", writes: false },
+  { name: "renewalDate", label: "Renewal date", kind: "date", writes: true },
+  { name: "vendor", label: "Vendor", kind: "text", writes: true },
+  { name: "yearlyCost", label: "Yearly cost", kind: "money", writes: true },
+];
+const renewal = (key: string, title: string, renewalDate: string, vendor: string) => ({
+  key,
+  rev: 1,
+  values: {
+    title,
+    state: "open",
+    owner: "agent:chief",
+    renewalDate,
+    vendor,
+    yearlyCost: { minor: 2_400_000, currency: "INR" },
+  },
+  can: { edit: true, remove: false },
+});
+/** The part the Chief added to Money when asked for the renewal date first, soonest at the top. */
+const RENEWALS: KinSpaceListBlock = {
+  type: "list",
+  id: "vendor-renewals",
+  title: "Vendor renewals",
+  source: { list: "list:vendor_renewals", sort: { field: "renewalDate", dir: "asc" } },
+  columns: ["renewalDate", "title", "vendor", "yearlyCost", "state"],
+  views: ["rows", "table"],
+  layout: "rows",
+};
+
+function RenewalsSpace(props: { readonly block: KinSpaceListBlock }) {
+  const m = useMessages();
+  const focus = useKinSpaceFocus();
+  const rows = [
+    renewal("VEN-1", "Hosting plan", "2026-12-28", "Northwind Cloud"),
+    renewal("VEN-2", "Figma seats", "2027-01-12", "Figma"),
+    renewal("VEN-3", "Font licence", "2027-03-02", "Type Foundry"),
+  ];
+  const view: KinSpaceView = {
+    space: "money",
+    body: { name: "Money", version: 1, pages: [{ id: "home", blocks: [props.block] }] },
+    from: "mine",
+    rev: 1,
+    history: [],
+    can: { add: [] },
+    me: "rhea",
+    zone: "Asia/Kolkata",
+    people: [{ id: "agent:chief", name: "Chief of staff" }],
+    lists: [
+      { list: "list:vendor_renewals", fields: RENEWAL_FIELDS, rows, more: 0, total: rows.length },
+    ],
+  };
+  const now = Date.parse("2026-12-15T09:00:00.000Z");
+  const day = (iso: string) => kinSpaceDay(iso, { zone: "Asia/Kolkata", locale: "en-US", now });
+  const kit = makeTestKit(view, m, {
+    now,
+    text: (field, value) => kinSpaceValueText(view, field, value, { day, locale: "en-US" }),
+  });
+  return (
+    <SpaceFocusContext.Provider value={focus}>
+      <ListBlock block={props.block} kit={kit} />
+    </SpaceFocusContext.Provider>
+  );
+}
+
+describe("ListBlock row names", () => {
+  it.each([
+    ["rows", RENEWALS],
+    ["a table", { ...RENEWALS, layout: "table" } as const],
+    ["rows that leave the title out", { ...RENEWALS, columns: ["renewalDate", "vendor"] }],
+  ])(
+    "names each row by its title in %s, with the date chosen first beside it",
+    async (_, block) => {
+      await using screen = await render(<RenewalsSpace block={block} />);
+      const section = screen.container.querySelector('[data-kin-block="vendor-renewals"]')!;
+      await expect.element(screen.getByText("Hosting plan")).toBeVisible();
+      const first = section.querySelector('[data-kin-row="VEN-1"]')!;
+      expect(first.textContent).toContain("Hosting plan");
+      expect(first.textContent).toContain("Dec 28");
+      expect(first.textContent!.indexOf("Hosting plan")).toBeLessThan(
+        first.textContent!.indexOf("Dec 28"),
+      );
+    },
+  );
 });
