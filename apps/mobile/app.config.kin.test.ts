@@ -14,6 +14,7 @@ import { brandSource, parseBrandRules } from "../../scripts/lib/kinBrandEngine.t
 import {
   brandMobileConfig,
   KIN_URL_SCHEMES_PLUGIN,
+  MOBILE_TELEMETRY_ENV,
 } from "../../scripts/lib/kinBrandMobileConfig.ts";
 
 const mobile = NodePath.dirname(NodeURL.fileURLToPath(import.meta.url));
@@ -53,6 +54,8 @@ const brandedConfig = (variant: "development" | "preview" | "production") =>
     );
     vi.stubEnv("KIN_EAS_PROJECT_ID", "fixture-project");
     vi.stubEnv("KIN_APPLE_TEAM_ID", "ABCDE12345");
+    // A production build refuses any trace setting, so one left in a developer's shell can't fail this.
+    for (const name of MOBILE_TELEMETRY_ENV) vi.stubEnv(name, "");
     const loaded = yield* Effect.promise(() => import(/* @vite-ignore */ target));
     return loaded.default as ExpoConfig;
   });
