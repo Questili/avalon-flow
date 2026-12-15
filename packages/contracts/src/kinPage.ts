@@ -205,6 +205,59 @@ export function kinPageWithLines(
 export const kinIsPage = (body: string) =>
   kinHasSections(body) && kinPageSections(body).some(({ title }) => title !== null);
 
+const LABEL_WORDS = /^\p{L}[\p{L}\p{N} '’&/+()-]*$/u;
+const INLINE_LABEL = /^(\p{L}[\p{L} ]{0,23}):\s+(\S.*)$/u;
+
+/**
+ * The server's repair for a check-in written without headings: `body` unchanged when it is a page,
+ * else its label lines ("Slipped" over its text, or a "Money: …" opening each block) as `## `
+ * headings when there are enough (one for a seeded brief, two otherwise), else under `## Today`,
+ * or unchanged when `underToday` is false. Clients never call this: it decides what is stored.
+ */
+export function kinAsPage(body: string, underToday = true): string {
+  if (kinIsPage(body)) return body;
+  const rows = body.split("\n");
+  let fenced = false;
+  const found = rows.map((line, index) => {
+    if (FENCE.test(line)) fenced = !fenced;
+    if (
+      fenced ||
+      (index > 0 && rows[index - 1]!.trim() !== "") ||
+      /^(?:\t| {4})/.test(line) ||
+      kinIsGreeting(line)
+    )
+      return undefined;
+    const next = rows[index + 1]?.trim() ?? "";
+    const label = line.trim().replace(/:$/, "").trim();
+    if (
+      next !== "" &&
+      !QUOTE_LINE.test(next) &&
+      label.length <= 40 &&
+      label.split(/\s+/).length <= 5 &&
+      LABEL_WORDS.test(label) &&
+      !/\bwrote$/i.test(label)
+    )
+      return { label, rest: undefined };
+    const inline = INLINE_LABEL.exec(line.trim());
+    return inline !== null && inline[1]!.trim().split(/\s+/).length <= 3
+      ? { label: inline[1]!.trim(), rest: inline[2]! }
+      : undefined;
+  });
+  // One "Note: …" opening a reply is how a sentence starts, not a section.
+  const inlines = found.filter((one) => one?.rest !== undefined).length;
+  const used = found.map((one) => (one?.rest !== undefined && inlines < 2 ? undefined : one));
+  const page = rows
+    .flatMap((line, index) => {
+      const one = used[index];
+      if (one === undefined) return [line];
+      return one.rest === undefined ? [`## ${one.label}`] : [`## ${one.label}`, one.rest];
+    })
+    .join("\n");
+  const labels = used.filter((one) => one !== undefined).length;
+  if (labels >= (underToday ? 1 : 2) && kinIsPage(page)) return page;
+  return underToday && body !== "" ? `## Today\n\n${body}` : body;
+}
+
 /** How a message is drawn: a person's words and anything deleted are bubbles. */
 export function kinMessageShape(message: {
   readonly author: { readonly _tag: string };
