@@ -14,15 +14,9 @@ import {
   type KinRecordKey,
   type KinSpaceSlot,
 } from "@t3tools/contracts";
-import { useNavigate, useRouter } from "@tanstack/react-router";
+import { useNavigate } from "@tanstack/react-router";
 import { useGT } from "gt-react";
-import { useState, type ReactNode } from "react";
-import { SearchIcon } from "lucide-react";
-import { KIN_WORK_HOME } from "@t3tools/client-runtime/kin/kinWorkHome";
-import { Button } from "../../components/ui/button";
-import { KinLazy } from "../KinLazy";
-import { KinSearchDialog } from "../kinPlacePanels";
-import { openKinSettings } from "../kinSettingsAddress";
+import type { ReactNode } from "react";
 
 import { connectionAtomRuntime } from "../../connection/runtime";
 import { appAtomRegistry } from "../../rpc/atomRegistry";
@@ -39,7 +33,6 @@ import {
   KIN_PLACE_PATH,
   kinRecordPlace,
   kinSearchOf,
-  kinSearchHitPlace,
   type KinPlaceDialog,
   type KinRecordWhere,
 } from "../kinPlaces";
@@ -52,6 +45,7 @@ import {
 } from "../useKinWork";
 import { BlockHeader } from "./BlockHeader";
 import type { Kit } from "./kit";
+import { SpaceSearchAll } from "./SpaceSearchAll";
 import { SpaceRowSkeletons } from "./surfaces";
 
 /**
@@ -336,39 +330,9 @@ function SpaceMoneyActionsReady(props: {
   const { target } = props.kit;
   const opens = useMoneyOpens(target, props.dialog !== null);
   const lists = useKinLists(target, { enabled: true, money: true });
-  const navigate = useNavigate();
-  const router = useRouter();
-  const [searching, setSearching] = useState(false);
   return (
     <>
-      <Button
-        size="icon-sm"
-        variant="ghost"
-        aria-label={KIN_WORK_HOME.search}
-        onClick={() => setSearching(true)}
-      >
-        <SearchIcon />
-      </Button>
-      {searching ? (
-        <KinLazy fallback={null} onDismiss={() => setSearching(false)}>
-          <KinSearchDialog
-            {...target}
-            initialText=""
-            onClose={() => setSearching(false)}
-            onOpen={(hit) => {
-              setSearching(false);
-              const place = kinSearchHitPlace(hit);
-              if (place === null) openKinSettings(router.history, "memory", hit.title);
-              else
-                void navigate({
-                  ...place,
-                  params: { environmentId: target.environmentId, orgId: target.orgId },
-                  state: { kinRecordPushed: true },
-                });
-            }}
-          />
-        </KinLazy>
-      ) : null}
+      <SpaceSearchAll target={target} />
       <KinMoneyActions
         {...target}
         live={props.live}

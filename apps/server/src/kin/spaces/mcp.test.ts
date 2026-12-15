@@ -1095,6 +1095,41 @@ it.effect("a Money layout editor cannot erase owner controls with a blank rebuil
   }).pipe(Effect.provide(layer)),
 );
 
+it.effect(
+  "a team layout or archive read that isn't theirs is refused as a read, naming their own view",
+  () =>
+    Effect.gen(function* () {
+      yield* seed;
+      const said = <A, E, R>(effect: Effect.Effect<A, E, R>) =>
+        effect.pipe(
+          Effect.flip,
+          Effect.map((error) => (isChatError(error) ? error : assert.fail(String(error)))),
+        );
+      // Another lead in Rhea's chat: the team layout and workflows are the Chief's to read.
+      for (const input of [
+        { space: "money", team: true },
+        { space: "money", workflow: "w" },
+      ] as const) {
+        const error = yield* said(SpaceTools.read(scope, input));
+        assert.strictEqual(error.reason, "not_allowed");
+        assert.notMatch(error.message, /\b(build|edit|change)\b/u);
+        assert.include(error.message, "own view");
+      }
+      const archived = yield* said(SpaceTools.catalogue(scope, { space: "archived" }));
+      assert.strictEqual(archived.reason, "not_allowed");
+      assert.notMatch(archived.message, /\b(build|edit|change)\b/u);
+      assert.include(archived.message, "Spaces the asker opens");
+      // The Chief in Zoya's direct chat, with Zoya no editor of the team Money layout.
+      yield* chiefRequest;
+      yield* ownChatOf(zoya);
+      const error = yield* said(SpaceTools.read(scope, { space: "money", team: true }));
+      assert.strictEqual(error.reason, "not_allowed");
+      assert.notMatch(error.message, /\b(build|edit|change)\b/u);
+      assert.include(error.message, "own view");
+      assert.isString((yield* SpaceTools.read(scope, { space })).outline);
+    }).pipe(Effect.provide(layer)),
+);
+
 it.effect("neither another lead in a DM nor the Chief in a group can create a space", () =>
   Effect.gen(function* () {
     const sql = yield* SqlClient.SqlClient;

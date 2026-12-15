@@ -1,3 +1,4 @@
+import { KIN_SEARCH } from "@t3tools/client-runtime/kin/kinDocs";
 import { kinSectionOn } from "@t3tools/client-runtime/kin/kinShell";
 import {
   kinSpaceMoneyPageTarget,
@@ -402,6 +403,19 @@ export function kinSpaceCommandsOf(parts: readonly KinSpaceBlock[]): KinSpaceCom
 export const kinSpaceIsCommandPart = (part: KinSpaceBlock) =>
   (part.type === "slot" && kinSpaceIsCommand(part.slot)) ||
   (part.type === "container" && kinSpaceCommandRow(part));
+
+/**
+ * Search your work in the bar of a page whose own search finds only its records, as Prospects'
+ * does; Tasks and Clients bring theirs. It opens the same search they do.
+ */
+export function kinSpaceSearchAll(input: {
+  readonly ownSearch: boolean;
+  readonly canSearch: boolean;
+  readonly onPress: () => void;
+}): AppBarAction | null {
+  if (!input.ownSearch || !input.canSearch) return null;
+  return { accessibilityLabel: KIN_SEARCH.title, icon: "magnifyingglass", onPress: input.onPress };
+}
 
 /**
  * The bar's one add: a plain button for a single runnable add, otherwise one menu labelled

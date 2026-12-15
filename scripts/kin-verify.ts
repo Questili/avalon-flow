@@ -86,6 +86,9 @@ const HELP = `kin-verify [--instance <name>] <command>
   as <person> web attach <file> [<file>…] [--button <name>]  files into the open chat's composer (or the named upload button); then type --enter
   as <person> web wait "<text>" [--gone] [--timeout <s>]
   as <person> web screenshot <path> [--full] [--width <px>] [--height <px>] [--light|--dark]
+  as <person> web view [--width <px>] [--height <px>] [--touch|--mouse] [--light|--dark] [--zone <tz>]
+                                          kept for that person's later commands until changed;
+                                          at --touch, click is a touch tap
   as <person> rpc <method> ['<json>']     a client RPC as that person (orgId is filled in)
   as <person> wire <method> ['<json>'] --watch a,b,c [--settle <s>] [--find "<text>"]
                                           the RPC as that person; prints what each watcher's open
@@ -136,6 +139,8 @@ function parse(argv: ReadonlyArray<string>): Args {
     "json",
     "dark",
     "light",
+    "touch",
+    "mouse",
     "back",
     "fail",
     "down",
@@ -352,7 +357,7 @@ async function chatRoute(instance: Instance, person: string, route: string) {
 
 async function web(instance: Instance, person: string, args: Args) {
   const [action, ...rest] = args.positional;
-  const session = await browserFor(instance, person);
+  let session = await browserFor(instance, person);
   switch (action) {
     case "open": {
       const route = rest[0];
@@ -418,11 +423,11 @@ async function web(instance: Instance, person: string, args: Args) {
           ? "light"
           : null;
       if (width !== undefined || height !== undefined || colorScheme !== null)
-        await Web.view(session, {
+        ({ session } = await Web.view(session, {
           width: width === undefined ? undefined : Number(width),
           height: height === undefined ? undefined : Number(height),
           colorScheme,
-        });
+        }));
       console.log(`saved ${await Web.screenshot(session, path, args.flags.has("full"))}`);
       return;
     }
@@ -431,14 +436,16 @@ async function web(instance: Instance, person: string, args: Args) {
       const height = flag(args, "height");
       const scheme = args.flags.has("dark") ? "dark" : args.flags.has("light") ? "light" : null;
       const zone = flag(args, "zone");
-      const size = await Web.view(session, {
+      const touch = args.flags.has("touch") ? true : args.flags.has("mouse") ? false : undefined;
+      const { size } = await Web.view(session, {
         width: width === undefined ? undefined : Number(width),
         height: height === undefined ? undefined : Number(height),
+        touch,
         colorScheme: scheme,
         ...(zone === undefined ? {} : { zone }),
       });
       console.log(
-        `view ${size.width}×${size.height}${scheme === null ? "" : ` ${scheme}`}${zone === undefined ? "" : ` ${zone}`}`,
+        `view ${size.width}×${size.height}${size.touch === true ? " touch" : ""}${scheme === null ? "" : ` ${scheme}`}${zone === undefined ? "" : ` ${zone}`}`,
       );
       return;
     }

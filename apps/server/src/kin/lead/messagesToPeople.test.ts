@@ -65,6 +65,7 @@ import { KinLeadToolkit } from "./mcp/tools.ts";
 import { deliverHeld } from "../triggers/heldDelivery.ts";
 import { movedNotices, tellHolding } from "../work/assignNotices.ts";
 import { KinRecords } from "../work/KinRecords.ts";
+import { KinFiles } from "../files/KinFiles.ts";
 import * as OwnerWork from "../work/ownerWork.ts";
 import { reholdAfter } from "../triggers/quietHold.ts";
 import * as People from "../people/KinPeople.ts";
@@ -144,6 +145,8 @@ const kinServices = (journal: string[]) =>
       ).pipe(Layer.provideMerge(Layer.succeedContext(services)));
     }),
   );
+/** What an agent's sends copied out of Files, in order. */
+const storedCopies: Array<{ readonly name: string; readonly text: string }> = [];
 const makeLayer = (journal: string[] = []) =>
   Layer.mergeAll(
     McpHttpServer.toolkitRegistration(KinLeadToolkit, leadHandlers),
@@ -165,6 +168,21 @@ const makeLayer = (journal: string[] = []) =>
         Layer.provide(
           Layer.mock(KinAttachmentStore)({
             storePage: () => Effect.succeed("kin-chat-team-week-html"),
+            storeUpload: (input) =>
+              Effect.sync(() => {
+                storedCopies.push({
+                  name: input.name,
+                  text: new TextDecoder().decode(input.bytes),
+                });
+                return {
+                  type: "file" as const,
+                  id: `kin-chat-00000000-0000-4000-8000-${String(storedCopies.length).padStart(12, "0")}-md`,
+                  name: input.name,
+                  mimeType: input.mimeType,
+                  sizeBytes: input.bytes.byteLength,
+                };
+              }),
+            remove: () => Effect.void,
           }),
         ),
         Layer.provide(ConfigProvider.layer(ConfigProvider.fromUnknown({ KIN_ENABLED: true }))),
@@ -2151,4 +2169,134 @@ it.effect("a task given to someone away reaches them once when they end it early
 );
 it.effect("a task given to someone away reaches them once after a restart past their date", () =>
   awayThenBack("restart"),
+);
+
+it.effect("an agent sends a Files item only to people who can already open it", () =>
+  Effect.gen(function* () {
+    storedCopies.length = 0;
+    const services = Option.getOrThrow((yield* Kin.KinServer).services);
+    const identity = Context.get(services, KinIdentity);
+    const chats = Context.get(services, KinChatService);
+    const files = Context.get(services, KinFiles);
+    const sql = yield* SqlClient.SqlClient;
+    yield* pairSession(AuthSessionId.make("owner"));
+    const [owner] = yield* identity.resolve({
+      sessionId: AuthSessionId.make("owner"),
+      subject: "browser",
+      method: "browser-session-cookie",
+      scopes: AuthStandardClientScopes,
+    });
+    const { orgId, personId } = owner!;
+    for (const [id, name, access] of [
+      ["zoya", "Zoya Sheikh", "member"],
+      ["meera", "Meera Iyer", "co_owner"],
+    ] as const) {
+      yield* sql`INSERT INTO kin_people (person_id, org_id, handle, display_name, created_at, access)
+        VALUES (${id}, ${orgId}, ${id}, ${name}, ${at}, ${access})`;
+      yield* signIn(orgId, id);
+    }
+    const person = (id: string) => ({
+      _tag: "person" as const,
+      orgId,
+      personId: KinPersonId.make(id),
+    });
+    yield* sql`INSERT INTO kin_agents (agent_id, org_id, display_name, role, owner_person_id, created_at)
+      VALUES (${chief}, ${orgId}, 'Chief of staff', 'lead', ${personId}, ${at})`;
+    yield* identity.registerAgentThread({ orgId, agentId: chief, threadId });
+    const ownerChat = (yield* chats.createDirect(owner!, { orgId, agentId: chief })).chatId;
+    yield* sql`INSERT INTO kin_leads (agent_id, org_id, name, level_since, thread_id, models_json,
+        worker_projects_json, owner_chat_id)
+      VALUES (${chief}, ${orgId}, 'Chief of staff', 0, ${threadId}, '{}', '[]', ${ownerChat})`;
+    const zoyasChat = (yield* chats.createDirect(person("zoya"), { orgId, agentId: chief })).chatId;
+    const asked = yield* chats.send(owner!, {
+      chatId: ownerChat,
+      body: "Send the call notes to Zoya so she can make the changes.",
+      clientMessageId: "send-call-notes",
+    });
+    const wakeupId = yield* startAgentWakeup({ orgId, agentId: chief, threadId, message: asked });
+    // Saved by the owner's turn in a client's folder, which the whole team opens.
+    yield* sql`INSERT OR IGNORE INTO kin_registers (org_id, register_id, name, key_prefix, created_at)
+      VALUES (${orgId}, 'clients', 'Clients', 'C', 1)`;
+    yield* sql`INSERT INTO kin_records (org_id, record_id, register_id, key, title, owner_kind,
+        owner_id, created_by_kind, origin_key, created_at, updated_at, state)
+      VALUES (${orgId}, 'c-lumen', 'clients', 'C-1', 'Lumen Grove Clinics', 'person', ${personId},
+        'person', 'seed:c-lumen', 1, 1, 'open')`;
+    const folder = yield* files.folderFor(orgId, "client:c-lumen");
+    const save = (name: string, text: string) =>
+      files.saveForAgent(
+        orgId,
+        Effect.succeed({
+          _tag: "agent" as const,
+          agentId: chief,
+          people: [personId],
+          forPerson: personId,
+          wakeupId,
+        }),
+        { parentId: folder, name },
+        name,
+        () => Effect.succeed(new TextEncoder().encode(text)),
+      );
+    const notes = yield* save("Call notes.md", "A darker teal and a bigger Book now button.");
+    const rates = yield* save("Rates.md", "Invented day rates.");
+    yield* files.label(orgId, { _tag: "person", personId, ownTap: true }, rates.id, "owners");
+    const inZoyas = sql<{ body: string; attachments: string | null }>`SELECT body,
+        attachments_json AS attachments FROM kin_messages
+      WHERE org_id = ${orgId} AND chat_id = ${zoyasChat} AND author_kind = 'agent' ORDER BY seq`;
+    const relay = (fileIds: ReadonlyArray<string>) =>
+      call("kin_relay", {
+        to: "Zoya Sheikh",
+        text: "Here are the call notes from the Lumen Grove call.",
+        sourceEventId: `event:${wakeupId}`,
+        files: fileIds,
+      });
+
+    // Only the owners open the rates: nothing goes, and the refusal names her and the way out.
+    const refused = yield* relay([notes.id, rates.id]);
+    assert.isFalse(refused.ok);
+    assert.strictEqual(
+      refused.value.message,
+      `1 person can't open ${rates.id}: Zoya Sheikh (member). An owner or co-owner can open it to them in Files, or send it by hand with Send to chat, which shows who can't open it. Nothing was sent.`,
+    );
+    assert.deepStrictEqual(yield* inZoyas, []);
+    assert.deepStrictEqual(storedCopies, []);
+
+    // The notes the whole team opens land in her chat as a file on the message, hers to open.
+    const sent = yield* relay([notes.id]);
+    assert.isTrue(sent.ok, JSON.stringify(sent.value));
+    assert.deepStrictEqual(sent.value.files, ["Call notes.md"]);
+    const [message] = yield* inZoyas;
+    assert.strictEqual(message?.body, "Here are the call notes from the Lumen Grove call.");
+    const [attachment] = JSON.parse(message!.attachments!) as Array<{ id: string; name: string }>;
+    assert.strictEqual(attachment?.name, "Call notes.md");
+    assert.deepStrictEqual(storedCopies, [
+      { name: "Call notes.md", text: "A darker teal and a bigger Book now button." },
+    ]);
+    assert.isTrue(yield* chats.attachmentReadable(person("zoya"), attachment!.id));
+    assert.isFalse(yield* chats.attachmentReadable(person("meera"), attachment!.id));
+
+    // The owner's own reply carries the rates to the owner's chat, which only the owner reads.
+    yield* (yield* ReplyBridge.KinReplyBridge).begin({
+      orgId,
+      agentId: chief,
+      wakeupId: KinWakeupId.make(wakeupId),
+      threadId,
+      startedAt: 0,
+    });
+    const replied = yield* call("kin_send", {
+      text: "Sent Zoya the call notes; the rates are here.",
+      level: "now",
+      files: [rates.id],
+    });
+    assert.isTrue(replied.ok, JSON.stringify(replied.value));
+    assert.deepStrictEqual(replied.value.files, ["Rates.md"]);
+    const [reply] = yield* sql<{
+      attachments: string | null;
+    }>`SELECT attachments_json AS attachments
+      FROM kin_messages WHERE org_id = ${orgId} AND chat_id = ${ownerChat}
+        AND author_kind = 'agent' ORDER BY seq DESC LIMIT 1`;
+    assert.strictEqual(
+      (JSON.parse(reply!.attachments!) as Array<{ name: string }>)[0]?.name,
+      "Rates.md",
+    );
+  }).pipe(Effect.provide(layer)),
 );

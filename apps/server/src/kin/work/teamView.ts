@@ -16,6 +16,7 @@ import {
   type KinWorkPrincipal,
 } from "@t3tools/contracts";
 import { spacedName } from "./nameMatch.ts";
+import { sectionOnFor } from "../shell/KinShell.ts";
 import * as Effect from "effect/Effect";
 import * as SqlClient from "effect/sql/SqlClient";
 import type * as Statement from "effect/sql/Statement";
@@ -846,9 +847,10 @@ export const placesOf = Effect.fn("KinTeamView.placesOf")(function* (
   const sql = yield* SqlClient.SqlClient;
   const [row] = yield* sql<{ clients: number; money: number }>`SELECT
       sees_clients AS clients, sees_money AS money
-    FROM kin_people WHERE org_id = ${orgId} AND person_id = ${personId}`;
+    FROM kin_people WHERE org_id = ${orgId} AND person_id = ${personId} AND removed_at IS NULL`;
   const leads = yield* ledProjects(orgId, personId);
-  const lead = leads.length > 0;
+  // Removed, they have no place, whatever project still names them.
+  const lead = row !== undefined && leads.length > 0;
   return {
     clients: row?.clients === 1,
     money: row?.money === 1,
@@ -910,6 +912,21 @@ export const viewReadsWhole = Effect.fn("KinTeamView.readsWhole")(function* (
     const led = yield* ledProjects(orgId, person);
     if (!led.some((project) => project.recordId === projectId)) return false;
   }
+  return true;
+});
+
+/**
+ * Whether these people read clients' details: the company's Clients section on and each one's
+ * Clients switch. None reads nothing. Without it, a project they lead shows its client and
+ * contacts by name only (`ownerClients.ts` `party`).
+ */
+export const allSeeClients = Effect.fn("KinTeamView.allSeeClients")(function* (
+  orgId: KinOrgId,
+  people: ReadonlyArray<KinPersonId>,
+) {
+  const ids = [...new Set(people)];
+  if (ids.length === 0 || !(yield* sectionOnFor(orgId, "clients"))) return false;
+  for (const person of ids) if (!(yield* placesOf(orgId, person)).clients) return false;
   return true;
 });
 

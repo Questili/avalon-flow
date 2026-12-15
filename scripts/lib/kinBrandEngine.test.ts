@@ -360,7 +360,7 @@ describe("brandMobileConfig", () => {
     '  ios: { appleTeamId: "ARK85ZXQ4Z", associatedDomains: [`applinks:${HOSTED_APP_HOST}`] },',
     '  android: { intentFilters: [{ autoVerify: true, data: [{ scheme: "https", pathPrefix: "/threads/" }] }] },',
     '  plugins: ["expo-router"],',
-    '  extra: { eas: { projectId: "d763fcb8", observe: {} } },',
+    '  extra: { observability: { tracesToken: null }, eas: { projectId: "d763fcb8", observe: {} } },',
     '  owner: "pingdotgg",',
     "};",
   ].join("\n");

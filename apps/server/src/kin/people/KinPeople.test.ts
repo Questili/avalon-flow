@@ -61,6 +61,7 @@ import { personClock } from "../questions/openQuestions.ts";
 import { personHoldNow } from "../triggers/quietHold.ts";
 import { newCompanyProfileJson, readProfile, setProfile } from "../work/companyProfile.ts";
 import * as Records from "../work/KinRecords.ts";
+import * as TeamView from "../work/teamView.ts";
 import { money as moneySummary } from "../work/ownerMoney.ts";
 import { list as docsList } from "../work/ownerDocs.ts";
 import { KinPushSender, type KinPushNotification } from "../push/KinPushSender.ts";
@@ -69,6 +70,7 @@ import * as People from "./KinPeople.ts";
 import { MAILBOX_GONE } from "../connections/ConnectionsService.ts";
 import { authorizeRpc } from "../../auth/RpcAuthorization.ts";
 import { EnvironmentAuth, type AuthenticatedSession } from "../../auth/EnvironmentAuth.ts";
+import { signOutOwnSession } from "../auth/signOut.ts";
 import { makeMemberSessionTouch } from "../auth/sessionHooks.ts";
 import type { Services } from "../KinServer.ts";
 import { admits } from "../rpcHandlers.ts";
@@ -1807,6 +1809,16 @@ it.effect(
       assert.include(
         list.people.map((held) => held.personId),
         personId,
+      );
+      // Gone, she has no place; her switches show the places a new link brings back.
+      const held = yield* TeamView.placesOf(orgId, personId);
+      assert.deepEqual(
+        [held.clients, held.money, held.reaches],
+        [false, false, { clients: false, money: false }],
+      );
+      assert.deepEqual(
+        list.places?.find((one) => one?.personId === personId),
+        { personId, clients: true, docs: true, money: true, leads: [] },
       );
       // The way back: a new link from the owner returns the same person, as she was.
       const returned = yield* service.accept({ secret: (yield* link()).secret });
@@ -4704,6 +4716,58 @@ it.effect(
       );
       // The other device's link still works.
       yield* exchange("other-phone", other.credential);
+    }).pipe(Effect.provide(layer)),
+);
+
+it.effect(
+  "the owner's phone signing itself out loses its alerts and Connect trust, and is not kept out",
+  () =>
+    Effect.gen(function* () {
+      const people = yield* People.KinPeople;
+      const identity = yield* KinIdentity;
+      const auth = yield* EnvironmentAuth;
+      const sessions = yield* SessionStore;
+      const sql = yield* SqlClient.SqlClient;
+      const { orgId, personId: ownerId } = identity.owner;
+      yield* pairSession(ownerSession.sessionId);
+      const pairPhone = () =>
+        auth.createPairingLink({}).pipe(
+          Effect.flatMap((link) =>
+            auth.exchangeBootstrapCredentialForAccessToken(
+              link.credential,
+              undefined,
+              { deviceType: "mobile", label: "Rhea's phone" },
+              { proofKeyThumbprint: "owner-phone" },
+            ),
+          ),
+          Effect.flatMap((issued) => sessions.verify(issued.access_token)),
+        );
+      const phone = yield* pairPhone();
+      yield* sql`INSERT INTO kin_push_devices (org_id, token, person_id, platform, aps_environment,
+          session_id, proof_key_thumbprint, created_at, updated_at)
+        VALUES (${orgId}, 'owner-phone-token', ${ownerId}, 'ios', 'production',
+          ${phone.sessionId}, 'owner-phone', 0, 0)`;
+      yield* sql`INSERT INTO auth_connect_devices (proof_key_thumbprint, approved_at)
+        VALUES ('owner-phone', ${"1970-01-01T00:00:00.000Z"})`;
+
+      assert.isTrue(yield* signOutOwnSession(auth, phone.sessionId));
+      assert.deepStrictEqual(
+        yield* sql`SELECT token FROM kin_push_devices WHERE token = 'owner-phone-token'`,
+        [],
+      );
+      assert.deepStrictEqual(
+        yield* sql`SELECT 1 FROM auth_connect_devices WHERE proof_key_thumbprint = 'owner-phone'`,
+        [],
+      );
+      const listed = (yield* people.listDevices(ownerSession, { orgId, personId: ownerId }))
+        .devices;
+      assert.isUndefined(listed.find((device) => device.sessionId === phone.sessionId));
+      assert.deepStrictEqual(
+        listed.filter((device) => device.blocked === true),
+        [],
+      );
+      // It comes back with an ordinary new link, with nobody letting it in.
+      assert.strictEqual((yield* pairPhone()).proofKeyThumbprint, "owner-phone");
     }).pipe(Effect.provide(layer)),
 );
 
