@@ -151,6 +151,7 @@ import {
   overdueFor,
   owedInvoices,
   isClosed,
+  ownerOnly,
   ownerZone,
   recordName,
   creditForInvoice,
@@ -3620,6 +3621,13 @@ const createRow = Effect.fnUntraced(function* (
   const partyFor = list === "clients" ? alone : undefined;
   const contactFor = list === "contacts" && row.client !== undefined ? alone : undefined;
   const crmFor = partyFor ?? contactFor;
+  // Everyone behind the turn needs Clients to add one, checked before anything stored is compared.
+  if (
+    team !== undefined &&
+    (list === "clients" || list === "contacts") &&
+    !(yield* allSeeClients(lead.orgId, team.people))
+  )
+    return yield* ownerOnly;
   // A client or contact is the owner's to look after unless told otherwise; theirs, they look after.
   const named = yield* resolveWho(
     lead,
@@ -4846,6 +4854,13 @@ const updateCore = Effect.fnUntraced(function* (lead: Lead, key: string, asked: 
   const [only, ...others] = team?.people ?? [];
   const contactFor =
     listOf(before.registerId) === "contacts" && others.length === 0 ? only : undefined;
+  // Everyone behind the turn needs Clients to change one, checked before anything stored is read.
+  if (
+    team !== undefined &&
+    (before.registerId === "clients" || before.registerId === "contacts") &&
+    !(yield* allSeeClients(lead.orgId, team.people))
+  )
+    return yield* ownerOnly;
   if (contactFor !== undefined)
     yield* memberChangesContact(lead.orgId, contactFor, key, {
       ownersFields:

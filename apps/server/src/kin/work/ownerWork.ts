@@ -1307,18 +1307,23 @@ const shownTo = Effect.fn("KinWork.shownTo")(function* (
       })),
     };
   };
+  const party = whole && (row.registerId === "clients" || row.registerId === "contacts");
+  const clientsOn = party && (yield* placesOf(detail.orgId, personId).pipe(workFailure)).clients;
+  // Without Clients, a client is its name, as their Clients page shows it (`Clients.party`).
   const shown =
     whole && row.registerId === "clients"
-      ? {
-          ...unfielded,
-          changes: detail.changes.flatMap((change) => {
-            const fields = change.fields.filter((one) => !OWNERS_CLIENT_FIELDS.has(one.field));
-            return change.kind === "updated" && fields.length === 0 ? [] : [{ ...change, fields }];
-          }),
-        }
-      : whole &&
-          row.registerId === "contacts" &&
-          !(yield* placesOf(detail.orgId, personId).pipe(workFailure)).clients
+      ? clientsOn
+        ? {
+            ...unfielded,
+            changes: detail.changes.flatMap((change) => {
+              const fields = change.fields.filter((one) => !OWNERS_CLIENT_FIELDS.has(one.field));
+              return change.kind === "updated" && fields.length === 0
+                ? []
+                : [{ ...change, fields }];
+            }),
+          }
+        : { ...unfielded, notes: "", links: [], changes: [] }
+      : party && !clientsOn
         ? named()
         : detail;
   const sheet = yield* teamDetail(

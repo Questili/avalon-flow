@@ -13,7 +13,7 @@ import { KinIdentity } from "../chat/KinIdentity.ts";
 import { peopleBehind } from "../lead/Audience.ts";
 import { resolveLead } from "../lead/LeadMemory.ts";
 import { accessOf } from "../people/KinAccess.ts";
-import { ledProjects } from "../work/teamView.ts";
+import { allSeeClients, ledProjects } from "../work/teamView.ts";
 import { KIN_PLACES } from "./places.ts";
 
 type Role = keyof (typeof KIN_PLACES)[number]["roles"];
@@ -273,9 +273,24 @@ function phonePlace(place: Place, action: string | undefined) {
     return "On the phone, Settings is the gear on Chats.";
 }
 
+// Places whose screens need the Clients switch (`Deals.switchedOn`, the Prospects Space): a project
+// lead alone doesn't open them.
+const NEEDS_CLIENTS: ReadonlySet<string> = new Set([
+  "space-prospects",
+  "deals",
+  "deal",
+  "deal-form",
+  "deal-edit",
+  "deal-concerns",
+  "deal-concern-deals",
+]);
+const reachOf = (place: Place, role: Role, withoutClients: boolean) =>
+  withoutClients && NEEDS_CLIENTS.has(place.id) ? "none" : place.roles[role];
+
 export function findPlaces(
   about: string,
   role: Role,
+  withoutClients = false,
 ): Extract<typeof PlaceResult.Type, { readonly matches: unknown }> {
   if (
     /\bdismiss(?:ed|ing)?\b/i.test(about) ||
@@ -287,7 +302,7 @@ export function findPlaces(
   const intent = [...new Set(words)].toSorted().join(" ");
   const action = words.find((word) => ACTIONS.has(word));
   const candidates = (intent === "" ? [] : (placesByIntent.get(intent) ?? [])).flatMap((place) => {
-    const ownerOnly = place.roles[role] === "none";
+    const ownerOnly = reachOf(place, role, withoutClients) === "none";
     const reach = ownerOnly ? place.roles.owner : place.roles[role];
     if (reach !== "both" && reach !== "web") return [];
     const say = sayPlace(place, action);
@@ -450,12 +465,12 @@ function nearScore(phrase: ReadonlySet<string>, asked: ReadonlySet<string>, dest
  * With no exact match: the places this role opens that share a telling word with the ask, most
  * shared first (then shared verbs, then the closest-fitting phrase).
  */
-function nearPlaces(about: string, role: Role) {
+function nearPlaces(about: string, role: Role, withoutClients: boolean) {
   const asked = nearWordsOf(about);
   const action = wordsOf(about).find((word) => ACTIONS.has(word));
   return nearPhrases
     .flatMap(({ place, phrases, destructive }, order) => {
-      const reach = place.roles[role];
+      const reach = reachOf(place, role, withoutClients);
       if (reach !== "both" && reach !== "web") return [];
       let best = { words: 0, actions: 0, fit: 0 };
       for (const phrase of phrases) {
@@ -484,10 +499,14 @@ function nearPlaces(about: string, role: Role) {
 }
 
 /** The tool's answer: exact matches as `findPlaces` gives them, else the near places, else none. */
-export function placeAnswer(about: string, role: Role): typeof PlaceResult.Type {
-  const exact = findPlaces(about, role);
+export function placeAnswer(
+  about: string,
+  role: Role,
+  withoutClients = false,
+): typeof PlaceResult.Type {
+  const exact = findPlaces(about, role, withoutClients);
   if (exact !== NO_PLACE) return exact;
-  const near = nearPlaces(about, role);
+  const near = nearPlaces(about, role, withoutClients);
   return near.length === 0 ? exact : { note: NEAR_NOTE, near };
 }
 
@@ -551,7 +570,8 @@ export const handlers = McpToolAccess.toLayer(KinPlaceToolkit, {
           access === "member" && (yield* ledProjects(lead.orgId, person)).length > 0
             ? "lead"
             : (access ?? "member");
-        return placeAnswer(about, role);
+        const teammate = role === "lead" || role === "member";
+        return placeAnswer(about, role, teammate && !(yield* allSeeClients(lead.orgId, [person])));
       },
       Effect.mapError((error) =>
         isKinChatError(error)
