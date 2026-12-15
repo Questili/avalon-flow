@@ -7,7 +7,10 @@ import * as Option from "effect/Option";
 import * as Semaphore from "effect/Semaphore";
 import * as SqlClient from "effect/sql/SqlClient";
 
-import { ProviderRegistry } from "../../provider/ProviderRegistry.ts";
+import {
+  ProviderRegistry,
+  shouldRetainMissingProviderModels,
+} from "../../provider/ProviderRegistry.ts";
 import { ServerSettingsService } from "../../serverSettings.ts";
 import * as Chat from "../chat/KinChatServiceKey.ts";
 import { holdIfQuiet } from "../triggers/quietHold.ts";
@@ -29,8 +32,16 @@ export class KinRefusedModels extends Context.Service<
       readonly orgId: KinOrgId;
       readonly selection: ModelSelection;
     }) => Effect.Effect<boolean>;
+    /** True when it cleared a refusal the model list made that the provider's full list now contradicts. */
+    readonly relisted: (input: {
+      readonly orgId: KinOrgId;
+      readonly selection: ModelSelection;
+    }) => Effect.Effect<boolean>;
   }
 >()("t3/kin/lead/refusedModels/KinRefusedModels") {}
+
+/** How soon after a refusal the wake-up that recorded it ends: the record, a notice, then the end. */
+const RECORDED_WITHIN_MS = 10_000;
 
 // Settings and providers are read where it runs: Kin's services are built before the server's.
 const make = Effect.gen(function* () {
@@ -105,7 +116,46 @@ const make = Effect.gen(function* () {
     ),
   );
 
-  return KinRefusedModels.of({ refused });
+  const relisted = Effect.fn("KinRefusedModels.relisted")(
+    function* (input: { readonly orgId: KinOrgId; readonly selection: ModelSelection }) {
+      const { instanceId, model: asked } = input.selection;
+      const host = yield* Effect.serviceOption(ServerSettingsService);
+      const registry = yield* Effect.serviceOption(ProviderRegistry);
+      if (Option.isNone(host) || Option.isNone(registry)) return false;
+      const provider = (yield* registry.value.getProviders).find(
+        (entry) => entry.instanceId === instanceId,
+      );
+      if (provider === undefined || shouldRetainMissingProviderModels(provider)) return false;
+      const listed = findProviderModel(provider.models, asked);
+      if (listed === undefined || listed.isCustom === true) return false;
+      const refusedAt = (yield* host.value.getSettings).providerModelPreferences?.[instanceId]
+        ?.refusedAt?.[listed.slug];
+      if (refusedAt === undefined) return false;
+      // The model list's refusal is followed at once by its wake-up failing unlaunched; a refusal
+      // from the provider's answer to a launched turn is followed by that launched wake-up.
+      const recordedBy = yield* sql<{ readonly unlaunched: number }>`
+        SELECT run_id IS NULL AND why_code = 'model' AS unlaunched FROM kin_wakeups
+        WHERE org_id = ${input.orgId} AND model IN (${asked}, ${listed.slug})
+          AND ended_at BETWEEN ${refusedAt} AND ${refusedAt + RECORDED_WITHIN_MS}
+        ORDER BY ended_at LIMIT 1`;
+      if (recordedBy[0]?.unlaunched !== 1) return false;
+      yield* host.value.updateSettings({
+        setModelsHidden: [{ provider: instanceId, model: listed.slug, hidden: false }],
+      });
+      yield* Effect.logInfo("Kin cleared a model refusal its provider's list contradicts", {
+        instanceId,
+        model: listed.slug,
+      });
+      return true;
+    },
+    Effect.catchCause((cause) =>
+      Effect.logWarning("Kin could not check a model refusal against its provider", {
+        cause,
+      }).pipe(Effect.as(false)),
+    ),
+  );
+
+  return KinRefusedModels.of({ refused, relisted });
 });
 
 export const layer = Layer.effect(KinRefusedModels, make);

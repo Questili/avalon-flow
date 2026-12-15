@@ -15,7 +15,10 @@ import * as Schema from "effect/Schema";
 import * as SqlClient from "effect/sql/SqlClient";
 
 import { ServerConfig } from "../../config.ts";
-import { ProviderRegistry } from "../../provider/ProviderRegistry.ts";
+import {
+  ProviderRegistry,
+  shouldRetainMissingProviderModels,
+} from "../../provider/ProviderRegistry.ts";
 import { deriveProviderInstanceConfigMap } from "../../provider/ProviderInstanceRegistryHydration.ts";
 import { ServerSettingsService } from "../../serverSettings.ts";
 
@@ -95,7 +98,12 @@ export const providerModelProblem = (
 ): string | undefined => {
   if (provider === undefined || !provider.enabled || !provider.installed) return undefined;
   const model = findProviderModel(provider.models, slug);
-  if (provider.models.length > 0 && model === undefined)
+  // A list from before the provider's first full check (a cold start's placeholder) proves nothing.
+  if (
+    provider.models.length > 0 &&
+    !shouldRetainMissingProviderModels(provider) &&
+    model === undefined
+  )
     return `${slug} isn't offered by ${provider.displayName ?? provider.instanceId} on this server any more.`;
   if (
     model?.isCustom !== true &&

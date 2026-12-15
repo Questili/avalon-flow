@@ -17,6 +17,7 @@ import {
   kinHelperProviders,
   leadModelProblem,
   leadProviderProblem,
+  providerModelProblem,
 } from "./leadModels.ts";
 
 const settings = Schema.decodeSync(ServerSettings)({
@@ -59,6 +60,7 @@ const claude = (models: ReadonlyArray<string>, enabled = true) =>
     driver: "claudeAgent",
     enabled,
     installed: true,
+    status: "ready",
     models: models.map((slug) => ({
       slug,
       name: slug.replace("claude-", "Claude ").replace(/-/g, " "),
@@ -144,6 +146,36 @@ describe("chooseLeadModel", () => {
         pick("claude-sonnet-4-6"),
       ) ?? "",
       /isn't available/,
+    );
+  });
+});
+
+describe("providerModelProblem", () => {
+  // Before its first full check an ACP agent lists one placeholder, "default", as ready.
+  const script = (models: ReadonlyArray<string>, checked: boolean) =>
+    ({
+      instanceId: ProviderInstanceId.make("kinVerifyScript"),
+      driver: ProviderDriverKind.make("acpRegistry"),
+      enabled: true,
+      installed: true,
+      status: "ready",
+      models: models.map((slug) => ({ slug, name: slug, isCustom: false, capabilities: null })),
+      ...(checked
+        ? { nativeSessions: { canList: false, canLoad: true, canResume: false, canDelete: false } }
+        : {}),
+    }) as unknown as ServerProvider;
+  it("takes a model's absence only from a full list, not a cold start's placeholder", () => {
+    assert.isUndefined(providerModelProblem(settings, script(["default"], false), "script"));
+    assert.isUndefined(providerModelProblem(settings, script(["script"], true), "script"));
+    assert.match(
+      providerModelProblem(settings, script(["script-b"], true), "script") ?? "",
+      /isn't offered/,
+    );
+    const claudeChecking = { ...claude(["claude-haiku-4-5"]), status: "warning" } as ServerProvider;
+    assert.isUndefined(providerModelProblem(settings, claudeChecking, "claude-sonnet-4-6"));
+    assert.match(
+      providerModelProblem(settings, claude(["claude-haiku-4-5"]), "claude-sonnet-4-6") ?? "",
+      /isn't offered/,
     );
   });
 });

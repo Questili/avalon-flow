@@ -2312,6 +2312,8 @@ const make = Effect.gen(function* () {
               yield* queue.finish({ orgId, wakeupId, status: "failed" });
               return yield* retire(current);
             }
+            if (Option.isSome(refusals))
+              yield* refusals.value.relisted({ orgId, selection: current.model });
             // A model the host can't run falls back to the company default; the page says so.
             const hostSettings = yield* settings.getSettings;
             const devServer = yield* isDevServer;

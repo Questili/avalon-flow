@@ -164,3 +164,56 @@ it.effect(
       assert.lengthOf(yield* notices, 2);
     }).pipe(Effect.provide(layer)),
 );
+
+it.effect(
+  "a refusal the model list made clears once the provider's full list offers the model; one from a launched turn stays",
+  () =>
+    Effect.gen(function* () {
+      const refusedAt = Date.UTC(2026, 11, 15, 9);
+      yield* TestClock.setTime(refusedAt);
+      const sql = yield* SqlClient.SqlClient;
+      const identity = yield* Identity.KinIdentity;
+      const settings = yield* ServerSettingsService;
+      const refusals = yield* KinRefusedModels;
+      const { orgId } = identity.owner;
+      yield* (yield* Repository.KinChatRepository).insertAgent({
+        orgId,
+        agentId: KinAgentId.make("chief"),
+        ownerPersonId: identity.owner.personId,
+        displayName: "Chief of staff",
+        role: "lead",
+        createdAt: at,
+      });
+      const direct = yield* (yield* Service.KinChatService).createDirect(identity.owner, {
+        orgId,
+        agentId: KinAgentId.make("chief"),
+      });
+      yield* sql`INSERT INTO kin_leads (agent_id, org_id, name, level_since, models_json, worker_projects_json, owner_chat_id)
+        VALUES ('chief', ${orgId}, 'Chief of staff', 0, '{}', '[]', ${direct.chatId})`;
+      const wakeup = (id: string, runId: string | null) =>
+        sql`INSERT INTO kin_wakeups (wakeup_id, org_id, agent_id, run_id, model, started_at, ended_at, status, why_code, event_ids)
+          VALUES (${id}, ${orgId}, 'chief', ${runId}, 'invented-wren-4', ${refusedAt}, ${refusedAt + 50}, 'failed', 'model', '[]')`;
+      const hidden = Effect.map(
+        settings.getSettings,
+        (current) => current.providerModelPreferences?.[claude]?.hiddenModels ?? [],
+      );
+
+      // Recorded at a cold start, by a wake-up that then ended without launching: the list's doing.
+      yield* settings.updateSettings({
+        setModelsHidden: [{ provider: claude, model: "invented-wren-4", hidden: true, refusedAt }],
+      });
+      yield* wakeup("from-list", null);
+      assert.isTrue(yield* refusals.relisted({ orgId, selection: wren }));
+      assert.deepStrictEqual(yield* hidden, []);
+      assert.isFalse(yield* refusals.relisted({ orgId, selection: wren }));
+
+      // The provider turned a launched turn away: its own answer outlasts its list.
+      yield* sql`DELETE FROM kin_wakeups`;
+      yield* settings.updateSettings({
+        setModelsHidden: [{ provider: claude, model: "invented-wren-4", hidden: true, refusedAt }],
+      });
+      yield* wakeup("launched", "run-1");
+      assert.isFalse(yield* refusals.relisted({ orgId, selection: wren }));
+      assert.deepStrictEqual(yield* hidden, ["invented-wren-4"]);
+    }).pipe(Effect.provide(layer)),
+);
