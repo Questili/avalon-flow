@@ -18,6 +18,8 @@
   "f8784a9d48fa1b75": "Use a recovery code",
   "541f87189ef62a0b": "Lost your devices? Your recovery code signs this device in as you. It works once.",
   "4d02ecdf17d79789": "Avalon Flow address",
+  "074f0dda912f5dac": "Enter your team's address. You'll type the code on the next page.",
+  "8654469c03047b7a": "That isn't an address. Check it for typos.",
   "fe3c4184ba7b83b7": "That code didn't work. Check it for typos.",
   "2b833989e6734e15": "Couldn't reach Avalon Flow at that address.",
   "05ed65ee4d8ecdf6": "Code accepted. It's used up now, so make a new one in Your devices once you're in.",
@@ -3782,6 +3784,26 @@
   "744985ab3a0d1e4e": "Cancel",
   "76d455336ce548ad": "Couldn't load devices",
   "7bf658f8048ebff7": "Your devices",
+  "63d18a156d3f56c8": "Sign out of this browser",
+  "e78bdb5d05357f3a": "Sign out of this phone",
+  "733d526d1cd6ac2c": "Sign out of this browser?",
+  "462c401f9a008d79": "Sign out of this phone?",
+  "fef9ac44fe7506f6": "Your team and its chats stay as they are.",
+  "505a2a9deaa8fa0e": "Sign out",
+  "7be83f8f805ae534": "Couldn't sign out. Nothing changed.",
+  "b4dd0d8067ac875f": [
+    [
+      "count",
+      "plural",
+      {
+        "one": ["You stay signed in on ", ["count"], " other device."],
+        "other": ["You stay signed in on ", ["count"], " other devices."]
+      }
+    ]
+  ],
+  "5d96b44bc819fed8": "This is the last device signed in as you. To come back, use your recovery code, or a new sign-in link from the computer your Avalon Flow runs on.",
+  "92959ef4b18eb5c0": "This is the last device signed in as you. To come back, you'll need a new sign-in link from the computer your Avalon Flow runs on, or a recovery code made first.",
+  "3faca3e42e26a2dc": "This link has run out. Make a new one for the device.",
   "6762a8f0a8394ec0": "Signed out on purpose. It can't sign in again until you let it back in.",
   "036093e877d1ec68": "If it's still signed in to your T3 Connect account, letting it back in lets it sign in again without a new link.",
   "98bec5786ed903a4": "Signed out on purpose. Only the owner can let it back in.",
@@ -4154,6 +4176,7 @@
   "0061f88bc6dfe614": "Money set-up",
   "d87f14c8d9a1e099": "Overview",
   "5aa125c38df86dc4": "Invoices",
+  "ba8b3dd515587ffc": "Quotes",
   "cb04e75649e0f062": "Expenses",
   "3a0b5786297d181f": "Reports",
   "063404cd5a667474": "Profile",

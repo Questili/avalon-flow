@@ -15,6 +15,7 @@ import * as FileSystem from "effect/FileSystem";
 import * as Layer from "effect/Layer";
 import * as Path from "effect/Path";
 import * as SqlClient from "effect/sql/SqlClient";
+import * as TestClock from "effect/testing/TestClock";
 
 import * as KinChatHub from "../chat/KinChatHub.ts";
 import * as KinChatRepository from "../chat/KinChatRepository.ts";
@@ -29,6 +30,13 @@ import * as Memory from "./Memory.ts";
 import * as MemoryCache from "./MemoryCache.ts";
 import { MemoryConfig } from "./MemoryConfig.ts";
 import * as MemoryWriter from "./MemoryWriter.ts";
+import {
+  REPAIR_DECISION_OUTSIDE_KEY,
+  REPAIR_DECISION_OUTSIDE_RETRY_MS,
+  makeDecisionOutsideStampRepairRunner,
+  repairDecisionOutsideStamps,
+  runDecisionOutsideStampRepairOnce,
+} from "./repairDecisionOutsideStamps.ts";
 import * as SecretScan from "./secretScan.ts";
 
 const orgA = KinOrgId.make("org-writer");
@@ -1067,6 +1075,251 @@ it.effect(
         expect(snapshot.items.some((item) => item.id === cleanId)).toBe(true);
         expect(yield* readStamp(stampedId)).toBe(mailStamp);
         expect(yield* readStamp(cleanId)).toBeNull();
+      }),
+    ),
+);
+
+it.effect(
+  "repairs pre-change card and Team-room decisions with outside stamps, keeps clean and pre-read decisions unstamped, preserves existing stamps, and runs idempotently",
+  () =>
+    withWriterEnv(({ writer, sql, store }) =>
+      Effect.gen(function* () {
+        const touched: Array<string> = [];
+        const provideDeps = <A, E>(
+          effect: Effect.Effect<A, E, SqlClient.SqlClient | ScopedMemoryStore.ScopedMemoryStore>,
+        ) =>
+          effect.pipe(
+            Effect.provideService(SqlClient.SqlClient, sql),
+            Effect.provideService(ScopedMemoryStore.ScopedMemoryStore, store),
+            Effect.provideService(KinRefreshObserver, {
+              touch: (_org, topic) =>
+                Effect.sync(() => {
+                  touched.push(topic);
+                }),
+            }),
+          );
+        const mailStamp =
+          'conn-mail\t{"r":[{"k":"mail","id":"conn-mail","from":"Nadia <nadia@northport.example>","subject":"INVENTED-REPAIR-911"}]}';
+        const existingStamp =
+          'conn-existing\t{"r":[{"k":"mail","id":"conn-existing","subject":"Keep existing"}]}';
+        const chatId = KinChatId.make("chat-1");
+        const createdAt = "2026-11-10T10:00:00.000Z";
+        const t0 = Date.parse(createdAt);
+
+        const seedMessage = (
+          messageId: string,
+          seq: number,
+          wakeupId: string | null,
+          atIso: string,
+          discussionId: string | null = null,
+        ) =>
+          sql`INSERT INTO kin_messages (message_id, org_id, chat_id, seq, author_kind, author_role,
+              kind, body, intent, mentions_json, status, created_at, posting_wakeup_id, discussion_id)
+            VALUES (${messageId}, ${orgA}, ${chatId}, ${seq}, 'system', 'member',
+              'text', 'msg', 'question', '[]', 'posted', ${atIso}, ${wakeupId}, ${discussionId})`;
+
+        const seedWidget = (widgetId: string, messageId: string, state: unknown) =>
+          sql`INSERT INTO kin_widgets (widget_id, org_id, chat_id, message_id, widget_class, type,
+              revision, state_json, awaiting_json, updated_at)
+            VALUES (${widgetId}, ${orgA}, ${chatId}, ${messageId}, 'native', 'choice',
+              1, ${JSON.stringify(state)}, '[]', ${createdAt})`;
+
+        // 1. Pre-change KinAsks card raised in a marked turn (`ask-source:<askId>`).
+        yield* seedMessage("m-ask-marked", 1, "w-ask-marked", createdAt);
+        yield* seedWidget("w-card-ask-marked", "m-ask-marked", { askId: "ASK-MARKED-1" });
+        yield* sql`INSERT INTO kin_event_outside (org_id, event_id, outside_from)
+          VALUES (${orgA}, 'ask-source:ASK-MARKED-1', ${mailStamp})`;
+
+        // 2. Pre-change non-ask list card posted AFTER outside read in same turn (`read_at <= created_at`).
+        yield* sql`INSERT INTO kin_wakeup_outside_reads (org_id, wakeup_id, read_at, source)
+          VALUES (${orgA}, 'w-post-after-read', ${t0 - 1_000}, ${mailStamp})`;
+        yield* seedMessage("m-list-after", 2, "w-post-after-read", createdAt);
+        yield* seedWidget("w-card-list-after", "m-list-after", {
+          question: "Create INVENTED list?",
+        });
+
+        // 3. Pre-change clean card posted BEFORE outside read in same turn (`read_at > created_at`).
+        yield* sql`INSERT INTO kin_wakeup_outside_reads (org_id, wakeup_id, read_at, source)
+          VALUES (${orgA}, 'w-post-before-read', ${t0 + 1_000}, ${mailStamp})`;
+        yield* seedMessage("m-list-before", 3, "w-post-before-read", createdAt);
+        yield* seedWidget("w-card-list-before", "m-list-before", {
+          question: "Clean pre-read card?",
+        });
+
+        // 4. Pre-change re-raised legacy card (`kin_questions.raise_widget_id` posted with no wakeupId).
+        yield* seedMessage("m-legacy-orig", 4, "w-post-after-read", createdAt);
+        yield* seedWidget("w-legacy-orig", "m-legacy-orig", { question: "Keep INVENTED legacy?" });
+        yield* seedMessage("m-legacy-raise", 5, null, createdAt);
+        yield* seedWidget("w-legacy-raise", "m-legacy-raise", {
+          question: "Still open: Keep INVENTED legacy?",
+        });
+        yield* sql`INSERT INTO kin_questions (question_id, org_id, agent_id, person_id, chat_id, kind,
+            widget_id, raise_widget_id, question, options_json, default_label, safe, about, intent,
+            asked_at, due_at, act_at, state)
+          VALUES ('q-legacy-1', ${orgA}, ${leadA}, ${ownerA}, ${chatId}, 'card',
+            'w-legacy-orig', 'w-legacy-raise', 'Keep INVENTED legacy?', '[]', NULL, 0, '', 'x',
+            ${t0}, ${t0 + 60_000}, ${t0 + 120_000}, 'answered')`;
+
+        // 5. Pre-change Team-room discussion: marked opener, clean decider.
+        yield* seedMessage("m-team-open-marked", 6, "w-post-after-read", createdAt, "td-marked-1");
+        yield* seedMessage("m-team-decide-clean", 7, "w-clean-decider", createdAt, "td-marked-1");
+
+        // 6. Pre-change clean Team-room discussion: no marked participant.
+        yield* seedMessage("m-team-open-clean", 8, "w-clean-opener", createdAt, "td-clean-1");
+        yield* seedMessage("m-team-decide-clean-2", 9, "w-clean-decider", createdAt, "td-clean-1");
+
+        // 7. Already-stamped decision whose stamp must never be removed or overwritten.
+        yield* seedMessage("m-existing", 10, null, createdAt);
+        yield* seedWidget("w-card-existing", "m-existing", { question: "Already stamped?" });
+
+        // 8. Old Team-room decision marked ONLY by `kin_discussions.turn_json` (`turnStamp`).
+        yield* seedMessage("m-team-turn-only", 11, "w-clean-decider", createdAt, "td-turn-only");
+        yield* sql`INSERT INTO kin_discussions (org_id, discussion_id, chat_id, topic, question,
+            decider_agent_id, opened_by_agent_id, origin, state, final, turn_json, created_at, last_at)
+          VALUES (${orgA}, 'td-turn-only', ${chatId}, 'INVENTED-TURN-ONLY', 'INVENTED-TURN-ONLY',
+            ${leadA}, ${leadA}, 'agent', 'decided', 1,
+            ${JSON.stringify({ eventId: "ev-turn-marked" })}, ${t0}, ${t0})`;
+        yield* sql`INSERT INTO kin_event_outside (org_id, event_id, outside_from)
+          VALUES (${orgA}, 'ev-turn-marked', ${mailStamp})`;
+
+        // 9. Card with an UNCHOSEN option carrying a marked question plan -> must NOT over-stamp.
+        yield* seedMessage("m-plan-unchosen", 12, "w-clean-decider", createdAt);
+        yield* seedWidget("w-card-plan-unchosen", "m-plan-unchosen", {
+          question: "Clean option chosen?",
+          answer: { optionId: "opt-clean" },
+        });
+        yield* sql`INSERT INTO kin_event_outside (org_id, event_id, outside_from)
+          VALUES (${orgA}, 'q-marked-other-opt', ${mailStamp})`;
+        yield* sql`INSERT INTO kin_card_plans (org_id, widget_id, option_id, chat_id, plan_json, created_at)
+          VALUES (${orgA}, 'w-card-plan-unchosen', 'opt-marked-unchosen', ${chatId},
+            ${JSON.stringify({ questionId: "q-marked-other-opt" })}, ${t0})`;
+
+        // 10. Card whose CHOSEN option carries a marked question plan -> MUST stamp.
+        yield* seedMessage("m-plan-chosen", 13, "w-clean-decider", createdAt);
+        yield* seedWidget("w-card-plan-chosen", "m-plan-chosen", {
+          question: "Marked option chosen?",
+          answer: { optionId: "opt-marked-chosen" },
+        });
+        yield* sql`INSERT INTO kin_card_plans (org_id, widget_id, option_id, chat_id, plan_json, created_at)
+          VALUES (${orgA}, 'w-card-plan-chosen', 'opt-marked-chosen', ${chatId},
+            ${JSON.stringify({ questionId: "q-marked-other-opt" })}, ${t0})`;
+
+        const ids = {
+          askMarked: KinMemoryItemId.make("dec-ask-marked"),
+          listAfter: KinMemoryItemId.make("dec-list-after"),
+          listBefore: KinMemoryItemId.make("dec-list-before"),
+          legacyRaise: KinMemoryItemId.make("dec-legacy-raise"),
+          teamMarked: KinMemoryItemId.make("dec-team-marked"),
+          teamClean: KinMemoryItemId.make("dec-team-clean"),
+          existing: KinMemoryItemId.make("dec-existing-stamped"),
+          teamTurnOnly: KinMemoryItemId.make("dec-team-turn-only"),
+          planUnchosen: KinMemoryItemId.make("dec-plan-unchosen"),
+          planChosen: KinMemoryItemId.make("dec-plan-chosen"),
+        };
+
+        for (const [itemId, title, link] of [
+          [ids.askMarked, "Approve INVENTED-REPAIR-911 ask?", "card:w-card-ask-marked"],
+          [ids.listAfter, "Create INVENTED-REPAIR-911 list?", "card:w-card-list-after"],
+          [ids.listBefore, "Create clean quarterly list?", "card:w-card-list-before"],
+          [ids.legacyRaise, "Keep INVENTED-REPAIR-911 legacy?", "card:w-legacy-raise"],
+          [ids.teamMarked, "INVENTED-REPAIR-911 vendor terms", "discussion:td-marked-1"],
+          [ids.teamClean, "Brochure paper weight", "discussion:td-clean-1"],
+          [ids.existing, "Already stamped decision", "card:w-card-existing"],
+          [ids.teamTurnOnly, "INVENTED-TURN-ONLY team topic", "discussion:td-turn-only"],
+          [ids.planUnchosen, "Clean option chosen?", "card:w-card-plan-unchosen"],
+          [ids.planChosen, "Marked option chosen?", "card:w-card-plan-chosen"],
+        ] as const) {
+          yield* writer.recordDecision(orgA, {
+            itemId,
+            title,
+            body: "Chose “Yes” over “No”.",
+            saidBy: ownerA,
+            trust: "owner",
+            source: "kin:chat:chat-repair:message:m1",
+            chat: chatId,
+            link,
+          });
+        }
+        yield* sql`INSERT INTO kin_memory_labels (org_id, item_id, outside_source)
+          VALUES (${orgA}, ${ids.existing}, ${existingStamp})`;
+
+        const stampOf = (id: KinMemoryItemId) =>
+          sql<{ outsideSource: string | null }>`SELECT outside_source AS "outsideSource"
+            FROM kin_memory_labels WHERE org_id = ${orgA} AND item_id = ${id}`.pipe(
+            Effect.map((rows) => rows[0]?.outsideSource ?? null),
+          );
+
+        // Pre-condition: before repair, all 6 marked pre-change decisions are unstamped.
+        expect(yield* stampOf(ids.askMarked)).toBeNull();
+        expect(yield* stampOf(ids.listAfter)).toBeNull();
+        expect(yield* stampOf(ids.legacyRaise)).toBeNull();
+        expect(yield* stampOf(ids.teamMarked)).toBeNull();
+        expect(yield* stampOf(ids.teamTurnOnly)).toBeNull();
+        expect(yield* stampOf(ids.planChosen)).toBeNull();
+
+        // First repair pass stamps all 6 marked decisions, leaves clean/pre-read/unchosen null, preserves existing.
+        const first = yield* provideDeps(repairDecisionOutsideStamps(orgA));
+        expect(first).toEqual({ scanned: 10, repaired: 6 });
+        expect(touched).toEqual(["memory"]);
+        expect(yield* stampOf(ids.askMarked)).toBe(mailStamp);
+        expect(yield* stampOf(ids.listAfter)).toBe(mailStamp);
+        expect(yield* stampOf(ids.listBefore)).toBeNull();
+        expect(yield* stampOf(ids.legacyRaise)).toBe(mailStamp);
+        expect(yield* stampOf(ids.teamMarked)).toBe(mailStamp);
+        expect(yield* stampOf(ids.teamClean)).toBeNull();
+        expect(yield* stampOf(ids.existing)).toBe(existingStamp);
+        expect(yield* stampOf(ids.teamTurnOnly)).toBe(mailStamp);
+        expect(yield* stampOf(ids.planUnchosen)).toBeNull();
+        expect(yield* stampOf(ids.planChosen)).toBe(mailStamp);
+
+        // Second repair pass is idempotent and never removes or overwrites any stamp.
+        const second = yield* provideDeps(repairDecisionOutsideStamps(orgA));
+        expect(second).toEqual({ scanned: 10, repaired: 0 });
+        expect(yield* stampOf(ids.existing)).toBe(existingStamp);
+        expect(yield* stampOf(ids.askMarked)).toBe(mailStamp);
+
+        // Failure backoff: a failed repair backs off for 24h instead of rescanning every 5 minutes.
+        let readCalls = 0;
+        let shouldFail = true;
+        const flakyStore: ScopedMemoryStore.ScopedMemoryStore["Service"] = {
+          ...store,
+          read: (slot, admitted) => {
+            readCalls++;
+            if (shouldFail)
+              return Effect.fail(
+                new ScopedMemoryStore.MemorySlotConflict({
+                  scopeId: slot.scopeId,
+                  path: slot.path,
+                  expectedSha256: null,
+                  actualSha256: null,
+                }),
+              );
+            return store.read(slot, admitted);
+          },
+        };
+        const runner = makeDecisionOutsideStampRepairRunner();
+        const runFlaky = () =>
+          runner(orgA).pipe(
+            Effect.provideService(SqlClient.SqlClient, sql),
+            Effect.provideService(ScopedMemoryStore.ScopedMemoryStore, flakyStore),
+            Effect.provideService(KinRefreshObserver, { touch: () => Effect.void }),
+          );
+        expect(yield* runFlaky()).toBe("failed");
+        const callsAfterFail = readCalls;
+        yield* TestClock.adjust("5 minutes");
+        expect(yield* runFlaky()).toBe("backed_off");
+        expect(readCalls).toBe(callsAfterFail);
+        shouldFail = false;
+        yield* TestClock.adjust(`${REPAIR_DECISION_OUTSIDE_RETRY_MS} millis`);
+        expect(yield* runFlaky()).toBe("repaired");
+        expect(yield* runFlaky()).toBe("done");
+
+        // One-off startup wrapper recorded its sentinel and skips on subsequent restarts.
+        const [sentinel] = yield* sql<{ source: string }>`SELECT outside_from AS source
+          FROM kin_event_outside WHERE org_id = ${orgA} AND event_id = ${REPAIR_DECISION_OUTSIDE_KEY}`;
+        expect(sentinel?.source).toBe("done");
+        const once2 = yield* provideDeps(runDecisionOutsideStampRepairOnce(orgA));
+        expect(once2).toEqual({ skipped: true, scanned: 0, repaired: 0 });
       }),
     ),
 );

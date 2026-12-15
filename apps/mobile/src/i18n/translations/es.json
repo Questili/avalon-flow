@@ -8461,6 +8461,25 @@
   "1eff1b3f7992256f": "Iniciar sesión con este enlace",
   "76d455336ce548ad": "No se pudieron cargar los dispositivos",
   "7bf658f8048ebff7": "Tus dispositivos",
+  "63d18a156d3f56c8": "Cerrar sesión en este navegador",
+  "e78bdb5d05357f3a": "Cerrar sesión en este teléfono",
+  "733d526d1cd6ac2c": "¿Cerrar sesión en este navegador?",
+  "462c401f9a008d79": "¿Cerrar sesión en este teléfono?",
+  "fef9ac44fe7506f6": "Tu equipo y sus chats se quedan como están.",
+  "7be83f8f805ae534": "No se pudo cerrar la sesión. No ha cambiado nada.",
+  "b4dd0d8067ac875f": [
+    [
+      "count",
+      "plural",
+      {
+        "one": ["Sigues con la sesión iniciada en ", ["count"], " dispositivo más."],
+        "other": ["Sigues con la sesión iniciada en ", ["count"], " dispositivos más."]
+      }
+    ]
+  ],
+  "5d96b44bc819fed8": "Este es el último dispositivo con tu sesión iniciada. Para volver, usa tu código de recuperación o un nuevo enlace de inicio de sesión desde el ordenador donde se ejecuta tu Avalon Flow.",
+  "92959ef4b18eb5c0": "Este es el último dispositivo con tu sesión iniciada. Para volver, necesitarás un nuevo enlace de inicio de sesión desde el ordenador donde se ejecuta tu Avalon Flow, o un código de recuperación creado antes.",
+  "3faca3e42e26a2dc": "Este enlace ha caducado. Crea uno nuevo para el dispositivo.",
   "6762a8f0a8394ec0": "Desconectado a propósito. No puede volver a iniciar sesión hasta que lo vuelvas a admitir.",
   "036093e877d1ec68": "Si sigue con la sesión iniciada en tu cuenta de T3 Connect, al volver a admitirlo podrá iniciar sesión de nuevo sin un enlace nuevo.",
   "98bec5786ed903a4": "Desconectado a propósito. Solo el propietario puede volver a admitirlo.",
@@ -8823,6 +8842,7 @@
   "52fa0ad99edc7294": "Ver todo",
   "0061f88bc6dfe614": "Configuración de dinero",
   "5aa125c38df86dc4": "Facturas",
+  "ba8b3dd515587ffc": "Presupuestos",
   "cb04e75649e0f062": "Gastos",
   "3a0b5786297d181f": "Informes",
   "063404cd5a667474": "Perfil",

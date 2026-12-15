@@ -974,6 +974,7 @@ function KinRelayBubbleBody(props: {
   readonly environmentId: EnvironmentId;
   readonly markdownStyle: NativeMarkdownTextStyle;
   readonly onLinkPress: (href: string) => void;
+  readonly onPressPreview: (source: FilePreviewSource) => void;
   /** Opens the Team room; null when there is none to open. */
   readonly onOpenDiscussion: (() => void) | null;
 }) {
@@ -983,11 +984,21 @@ function KinRelayBubbleBody(props: {
     StyleSheet.flatten(useResolveClassNames("text-icon-subtle"))?.color ?? "gray";
   const time = formatTime(row.message.createdAt);
   const text = kinPlainText(row.message.body);
+  // Files an agent sent with it, drawn as on any message; a fold leaves them in view.
+  const attachments = row.message.attachments ?? [];
+  const files =
+    attachments.length === 0 ? null : (
+      <KinAttachments
+        attachments={attachments}
+        environmentId={props.environmentId}
+        onPressPreview={props.onPressPreview}
+      />
+    );
   // A person's words an agent passed on: whose they are and who brought them, the words open.
   if (row.personLabel !== undefined) {
     const words = kinPlainText(row.text ?? row.message.body);
     return (
-      <View className="items-start px-4 pt-3">
+      <View className="items-start gap-1 px-4 pt-3">
         <View
           accessible
           accessibilityLabel={`Sent by ${row.personLabel}, via ${row.agentLabel}, ${time}: ${words}${row.afterReading === undefined ? "" : `. ${row.afterReading}`}`}
@@ -1016,6 +1027,7 @@ function KinRelayBubbleBody(props: {
             </Text>
           )}
         </View>
+        {files}
       </View>
     );
   }
@@ -1067,7 +1079,7 @@ function KinRelayBubbleBody(props: {
   // Folded as the thread feed folds a message from another thread: all of it is in its own chat.
   if (row.summary !== null)
     return (
-      <View className={cn("px-4 pt-3", sent ? "items-end" : "items-start")}>
+      <View className={cn("gap-1 px-4 pt-3", sent ? "items-end" : "items-start")}>
         <View
           className={cn(
             sent ? OWN_WIDTH_CLASS_NAME : OTHER_WIDTH_CLASS_NAME,
@@ -1099,11 +1111,12 @@ function KinRelayBubbleBody(props: {
           {expanded ? <View className="gap-1 px-3.5 pb-2.5">{words}</View> : null}
           {seeHow === null ? null : <View className="px-3.5 pb-1.5">{seeHow}</View>}
         </View>
+        {files}
       </View>
     );
   // Held open: a reply holding a card, a figure, or a question to answer.
   return (
-    <View className="items-start px-4 pt-3">
+    <View className="items-start gap-1 px-4 pt-3">
       <View
         className={cn(
           OTHER_WIDTH_CLASS_NAME,
@@ -1141,6 +1154,7 @@ function KinRelayBubbleBody(props: {
         </View>
         {seeHow}
       </View>
+      {files}
     </View>
   );
 }

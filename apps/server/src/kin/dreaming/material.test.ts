@@ -777,3 +777,141 @@ it.each([
 ])("changedParts: $name", ({ before, after, changed }) => {
   assert.deepStrictEqual(changedParts(before, after), changed);
 });
+
+it.effect("leaves outside-stamped items out of dream material while keeping clean items", () =>
+  Effect.gen(function* () {
+    const sql = yield* SqlClient.SqlClient;
+    yield* sql`INSERT INTO kin_orgs (org_id, name, created_at) VALUES (${orgId}, 'Org', ${at})`;
+    const stampedItem = fixtureItem({
+      id: "decision-outside-dream",
+      kind: "decision",
+      title: "Approve INVENTED-DREAM-ITEM-902 wire?",
+      trust: "owner",
+      said_by: "rhea",
+      source: "kin:chat:c1:message:m1",
+      body: "Chose “Accept INVENTED-DREAM-ITEM-902” over “Skip”.",
+    });
+    const cleanItem = fixtureItem({
+      id: "decision-clean-dream",
+      kind: "decision",
+      title: "Use quarterly billing for Northport?",
+      trust: "owner",
+      said_by: "rhea",
+      source: "kin:chat:c1:message:m2",
+      body: "Chose “Quarterly” over “Monthly”.",
+    });
+    yield* sql`INSERT INTO kin_memory_labels (org_id, item_id, outside_source)
+      VALUES (${orgId}, 'decision-outside-dream',
+        'conn-mail\t{"r":[{"k":"mail","id":"conn-mail","subject":"INVENTED-DREAM-ITEM-902"}]}')`;
+
+    const material = yield* collectMaterial({
+      orgId,
+      from: 0,
+      until: Date.parse("2026-11-10T12:00:00.000Z"),
+      full: true,
+      timeZone: "UTC",
+      files: new Map([
+        ["decisions/decision-outside-dream.md", stampedItem],
+        ["decisions/decision-clean-dream.md", cleanItem],
+      ]),
+    });
+
+    const refs = material.entries.map((entry) => entry.ref);
+    assert.notInclude(refs, "memory:decisions/decision-outside-dream.md");
+    assert.include(refs, "memory:decisions/decision-clean-dream.md");
+    assert.isFalse(
+      material.entries.some((entry) => entry.text.includes("INVENTED-DREAM-ITEM-902")),
+    );
+  }).pipe(Effect.provide(layer)),
+);
+
+it.effect(
+  "leaves marked turns' journal entries and post-read agent messages out of dream material while keeping pre-read and clean ones",
+  () =>
+    Effect.gen(function* () {
+      const sql = yield* SqlClient.SqlClient;
+      const tRead = Date.parse("2026-11-10T10:05:00.000Z");
+      const beforeReadIso = "2026-11-10T10:04:00.000Z";
+      const afterReadIso = "2026-11-10T10:06:00.000Z";
+      const cleanIso = "2026-11-10T10:07:00.000Z";
+      const mailStamp =
+        'conn-mail\t{"r":[{"k":"mail","id":"conn-mail","subject":"INVENTED-MAIL-920"}]}';
+
+      yield* sql`INSERT INTO kin_orgs (org_id, name, created_at) VALUES (${orgId}, 'Org', ${at})`;
+      yield* sql`INSERT INTO kin_people (person_id, org_id, handle, display_name, access, created_at)
+        VALUES ('owner-1', ${orgId}, 'rhea', 'Rhea', 'owner', ${at})`;
+      yield* sql`INSERT INTO kin_agents (agent_id, org_id, display_name, role, owner_person_id, created_at)
+        VALUES ('lead-owner', ${orgId}, 'Chief', 'lead', 'owner-1', ${at})`;
+      yield* sql`INSERT INTO kin_chats (chat_id, org_id, kind, direct_key, last_seq, created_at)
+        VALUES ('c-owner', ${orgId}, 'direct', 'owner-1:lead-owner', 0, ${at})`;
+      yield* sql`INSERT INTO kin_leads (agent_id, org_id, name, level_since, models_json, worker_projects_json, owner_chat_id)
+        VALUES ('lead-owner', ${orgId}, 'Chief', 0, '{}', '[]', 'c-owner')`;
+      yield* sql`INSERT INTO kin_chat_members (member_id, org_id, chat_id, principal_kind, person_id, agent_id, role, joined_at)
+        VALUES ('m-owner', ${orgId}, 'c-owner', 'person', 'owner-1', NULL, 'owner', ${at}),
+               ('m-lead', ${orgId}, 'c-owner', 'agent', NULL, 'lead-owner', 'member', ${at})`;
+      yield* sql`INSERT INTO kin_wakeup_outside_reads (org_id, wakeup_id, read_at, source)
+        VALUES (${orgId}, 'w-marked', ${tRead}, ${mailStamp})`;
+
+      const seedAgentMsg = (
+        id: string,
+        seq: number,
+        body: string,
+        wake: string,
+        createdAt: string,
+      ) =>
+        sql`INSERT INTO kin_messages (message_id, org_id, chat_id, seq, author_kind,
+            author_agent_id, author_member_id, author_owner_person_id, author_thread_id,
+            author_role, kind, body, intent, mentions_json, status, created_at, posting_wakeup_id)
+          VALUES (${id}, ${orgId}, 'c-owner', ${seq}, 'agent',
+            'lead-owner', 'm-lead', 'owner-1', 'thread-owner',
+            'member', 'text', ${body}, 'answer', '[]', 'posted', ${createdAt}, ${wake})`;
+
+      yield* seedAgentMsg(
+        "m-before",
+        1,
+        "Pre-read clean update INVENTED-CHAT-BEFORE-923.",
+        "w-marked",
+        beforeReadIso,
+      );
+      yield* seedAgentMsg(
+        "m-after",
+        2,
+        "Post-read mail summary INVENTED-CHAT-AFTER-922.",
+        "w-marked",
+        afterReadIso,
+      );
+      yield* seedAgentMsg("m-clean", 3, "Clean turn update for Northport.", "w-clean", cleanIso);
+      yield* sql`INSERT INTO kin_messages (message_id, org_id, chat_id, seq, author_kind,
+          author_person_id, author_member_id, author_role, kind, body, intent, mentions_json,
+          status, created_at)
+        VALUES ('m-human', ${orgId}, 'c-owner', 4, 'human',
+          'owner-1', 'm-owner', 'owner', 'text', 'Owner typed decision for Q4.', 'answer', '[]',
+          'posted', ${cleanIso})`;
+
+      const entry = (wakeup: string, line: string) =>
+        `\n## 10:05 · wake-up ${wakeup} · lead-owner · L1\n\nOutcome: completed\nEvents: e1\n\n- ${line}\n`;
+
+      const material = yield* collectMaterial({
+        orgId,
+        from: 0,
+        until: Date.parse("2026-11-10T12:00:00.000Z"),
+        full: false,
+        timeZone: "UTC",
+        files: new Map([
+          [
+            "journal/2026/11-10.md",
+            entry("w-marked", "Marked journal note INVENTED-JOURNAL-921") +
+              entry("w-clean", "Clean journal note for Northport"),
+          ],
+        ]),
+      });
+
+      const joined = material.entries.map((e) => e.text).join("\n");
+      assert.notInclude(joined, "INVENTED-JOURNAL-921");
+      assert.notInclude(joined, "INVENTED-CHAT-AFTER-922");
+      assert.include(joined, "INVENTED-CHAT-BEFORE-923");
+      assert.include(joined, "Clean journal note for Northport");
+      assert.include(joined, "Clean turn update for Northport.");
+      assert.include(joined, "Owner typed decision for Q4.");
+    }).pipe(Effect.provide(layer)),
+);

@@ -23,6 +23,7 @@ import {
 } from "./kinLists.ts";
 import type { KinAttentionRow } from "./kinAttention.ts";
 import { KIN_MONEY, kinMoneyView, type KinListOpen, type KinMoneyView } from "./kinMoney.ts";
+import { KIN_QUOTES_LIST } from "./kinMoneyAnswers.ts";
 import { kinWorkDueLabel } from "./kinWork.ts";
 
 /**
@@ -820,11 +821,12 @@ export const KIN_MONEY_HOME_COPY = {
   setup: msg("Money set-up"),
 } as const;
 
-export type KinMoneyTab = "overview" | "invoices" | "expenses" | "bills" | "reports";
+export type KinMoneyTab = "overview" | "invoices" | "quotes" | "expenses" | "bills" | "reports";
 
 export const KIN_MONEY_TAB_LABELS: Readonly<Record<KinMoneyTab, string>> = {
   overview: msg("Overview"),
   invoices: msg("Invoices"),
+  quotes: msg("Quotes"),
   expenses: msg("Expenses"),
   bills: msg("Bills"),
   reports: msg("Reports"),
@@ -832,8 +834,8 @@ export const KIN_MONEY_TAB_LABELS: Readonly<Record<KinMoneyTab, string>> = {
 
 /**
  * Money's daily ledgers, one click from its home: each list only where this viewer has it (the
- * host sends only the lists they may read), Invoices only while the company keeps invoices, and
- * Bills as the expenses still to pay. Overview is the home itself; Reports opens its page.
+ * host sends only the lists they may read), Invoices and Quotes only while the company keeps
+ * invoices, and Bills as the expenses still to pay. Overview is the home itself; Reports opens its page.
  */
 export function kinMoneyTabs(
   lists: ReadonlyArray<KinListDefinition>,
@@ -846,11 +848,13 @@ export function kinMoneyTabs(
       : { list: def.list, filter: { ...KIN_LIST_DEFAULT_FILTER, ...filter } };
   };
   const invoices = invoicesOn ? opens("invoices") : null;
+  const quotes = invoicesOn ? opens(KIN_QUOTES_LIST) : null;
   const expenses = opens("expenses");
   const bills = opens("expenses", { kept: true, show: "open" });
   return [
     { id: "overview", open: null },
     ...(invoices === null ? [] : [{ id: "invoices" as const, open: invoices }]),
+    ...(quotes === null ? [] : [{ id: "quotes" as const, open: quotes }]),
     ...(expenses === null ? [] : [{ id: "expenses" as const, open: expenses }]),
     ...(bills === null ? [] : [{ id: "bills" as const, open: bills }]),
     { id: "reports", open: null },

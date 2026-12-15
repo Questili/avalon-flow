@@ -8446,6 +8446,25 @@
   "1eff1b3f7992256f": "Stattdessen mit diesem Link anmelden",
   "76d455336ce548ad": "Geräte konnten nicht geladen werden",
   "7bf658f8048ebff7": "Deine Geräte",
+  "63d18a156d3f56c8": "Von diesem Browser abmelden",
+  "e78bdb5d05357f3a": "Von diesem Telefon abmelden",
+  "733d526d1cd6ac2c": "Von diesem Browser abmelden?",
+  "462c401f9a008d79": "Von diesem Telefon abmelden?",
+  "fef9ac44fe7506f6": "Dein Team und seine Chats bleiben, wie sie sind.",
+  "7be83f8f805ae534": "Abmelden fehlgeschlagen. Es wurde nichts geändert.",
+  "b4dd0d8067ac875f": [
+    [
+      "count",
+      "plural",
+      {
+        "one": ["Auf ", ["count"], " anderen Gerät bleibst du angemeldet."],
+        "other": ["Auf ", ["count"], " anderen Geräten bleibst du angemeldet."]
+      }
+    ]
+  ],
+  "5d96b44bc819fed8": "Das ist das letzte Gerät, auf dem du angemeldet bist. Um zurückzukommen, nutze deinen Wiederherstellungscode oder einen neuen Anmeldelink von dem Computer, auf dem dein Avalon Flow läuft.",
+  "92959ef4b18eb5c0": "Das ist das letzte Gerät, auf dem du angemeldet bist. Um zurückzukommen, brauchst du einen neuen Anmeldelink von dem Computer, auf dem dein Avalon Flow läuft, oder einen vorher erstellten Wiederherstellungscode.",
+  "3faca3e42e26a2dc": "Dieser Link ist abgelaufen. Erstelle einen neuen für das Gerät.",
   "6762a8f0a8394ec0": "Absichtlich abgemeldet. Es kann sich erst wieder anmelden, wenn du es wieder zulässt.",
   "036093e877d1ec68": "Ist es noch in deinem T3 Connect-Konto angemeldet, kann es sich nach dem Wiederzulassen ohne neuen Link wieder anmelden.",
   "98bec5786ed903a4": "Absichtlich abgemeldet. Nur der Besitzer kann es wieder zulassen.",
@@ -8807,6 +8826,7 @@
   "52fa0ad99edc7294": "Alle anzeigen",
   "0061f88bc6dfe614": "Geld einrichten",
   "5aa125c38df86dc4": "Rechnungen",
+  "ba8b3dd515587ffc": "Angebote",
   "cb04e75649e0f062": "Ausgaben",
   "3a0b5786297d181f": "Berichte",
   "063404cd5a667474": "Profil",

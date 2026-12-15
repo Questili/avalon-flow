@@ -6,6 +6,7 @@ import {
   formatKinMoney,
   type KinChartUnit,
   type KinAgentIntent,
+  type KinAttachment,
   KinChatId,
   type KinMessage,
   type KinMessageRelay,
@@ -60,6 +61,8 @@ type PostInput = KinMessagesSendInput & {
   readonly placeReplyFigures?: true | "named";
   readonly reply?: true;
   readonly silent?: true;
+  /** Copies of Files items the caller checked everyone it reaches may open (`chatFiles.ts`). */
+  readonly preStoredAttachments?: ReadonlyArray<KinAttachment>;
 };
 /** One answer for any words a colleague may not read: never which, nor whether it exists. */
 const UNREADABLE_FOR_THEM = {
@@ -678,7 +681,8 @@ const make = Effect.gen(function* () {
         ),
       ),
     ),
-    // Words only: a file or a doc reference could carry what the text check can't read.
+    // Words, and files only as `chatFiles.ts` let them through: no doc reference, which could
+    // carry what the text check can't read.
     postTo: Effect.fn("KinLevelGate.postTo")((agent, personId, input) =>
       gated(
         "gated message",
@@ -708,6 +712,9 @@ const make = Effect.gen(function* () {
             intent: input.intent,
             forChat: true,
             ...(input.relay === undefined ? {} : { relay: input.relay }),
+            ...(input.preStoredAttachments === undefined
+              ? {}
+              : { preStoredAttachments: input.preStoredAttachments }),
           });
           if (senderId !== null && senderId !== personId) {
             const source = turn === undefined ? undefined : yield* turnChat(turn);

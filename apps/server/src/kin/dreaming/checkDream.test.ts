@@ -974,3 +974,67 @@ it.effect(
       assert.strictEqual(kept.frontMatter.quote, longSentence);
     }),
 );
+
+it.effect(
+  "leaves out overwriting or reusing the id of a held-back stamped file instead of failing the night",
+  () =>
+    Effect.gen(function* () {
+      const stamped = fixtureItem({
+        id: "dec-stamped-held",
+        kind: "decision",
+        title: "Approve INVENTED-HELD-903?",
+        trust: "owner",
+        said_by: "fixture-owner",
+        source: ownerRef,
+        body: "Chose “Yes” over “No”.",
+      });
+      const heldPath = "decisions/dec-stamped-held.md";
+      const storedWithStamped = new Map([...base, [heldPath, stamped]]);
+      const baseWithStub = new Map([...base, [heldPath, "held back, do not edit\n"]]);
+      const heldBack = new Set([heldPath]);
+
+      const overwrite = yield* checkDream({
+        orgId,
+        base: baseWithStub,
+        stored: storedWithStamped,
+        tree: new Map([...goodTree, [heldPath, newClaim({ id: "dec-other" })]]),
+        special: [],
+        dreamJson: json({
+          ...goodDream,
+          changes: [...goodDream.changes, { path: heldPath, sources: [ownerRef] }],
+        }),
+        material,
+        requireResolutions: true,
+        heldBack,
+      });
+      assert.deepStrictEqual(overwrite.failures, []);
+      assert.include(overwrite.leftOut, `Left out ${heldPath}: held back from this dream`);
+      assert.isFalse(overwrite.changes.has(heldPath));
+      assert.strictEqual(overwrite.committed.get(heldPath), stamped);
+      assert.isTrue(overwrite.changes.has("claims/new.md"));
+
+      const stealId = yield* checkDream({
+        orgId,
+        base: baseWithStub,
+        stored: storedWithStamped,
+        tree: new Map([
+          ...goodTree,
+          [heldPath, "held back, do not edit\n"],
+          ["claims/steal.md", newClaim({ id: "dec-stamped-held" })],
+        ]),
+        special: [],
+        dreamJson: json({
+          ...goodDream,
+          changes: [...goodDream.changes, { path: "claims/steal.md", sources: [ownerRef] }],
+        }),
+        material,
+        requireResolutions: true,
+        heldBack,
+      });
+      assert.deepStrictEqual(stealId.failures, []);
+      assert.include(stealId.leftOut, "Left out claims/steal.md: takes the id of a held-back item");
+      assert.isFalse(stealId.changes.has("claims/steal.md"));
+      assert.strictEqual(stealId.committed.get(heldPath), stamped);
+      assert.isTrue(stealId.changes.has("claims/new.md"));
+    }),
+);

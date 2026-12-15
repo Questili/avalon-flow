@@ -17,6 +17,7 @@ import {
   releasesToMigrate,
   rowsLost,
   run,
+  staleMailbox,
   stopChildren,
   streamRemote,
   unpackFixture,
@@ -99,6 +100,16 @@ describe("kin release check", () => {
       "kin_old: 1 rows before, table gone after",
     ]);
     assert.deepStrictEqual(rowsLost(before, after, ["kin_wakeups", "kin_old"]), []);
+  });
+
+  it("finds the mailbox an upgraded build asks the owner to sign in again", () => {
+    assert.strictEqual(
+      staleMailbox(
+        'FAIL send-card-once: kin_connection_call: error: {"message":"hello@ambermill.example was signed in before Avalon Flow could send. The owner can sign in again in Settings to allow sending."}',
+      ),
+      "hello@ambermill.example",
+    );
+    assert.isUndefined(staleMailbox("ok   send-card-once: one Confirm sent one mail"));
   });
 
   it("fails on any deterministic finding, and on a fuzz finding only when it is NEW", () => {

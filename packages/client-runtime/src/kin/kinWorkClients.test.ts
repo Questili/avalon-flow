@@ -24,6 +24,7 @@ import {
   kinClientPageKeys,
   kinClientPageView,
   kinClientNextList,
+  kinClientInvoicesLine,
   kinClientOwes,
   kinClientCloseDetail,
   kinClientsSearchLabel,
@@ -748,6 +749,10 @@ describe("kinClientPageView", () => {
     });
     expect(kinClientOwes(owing, false)).toBeNull();
     expect(kinClientOwes({ ...owing, kind: "vendor" }, true)).toBeNull();
+    // The Invoices and quotes row counts what it opens; how late is the Owes line's alone.
+    const inMoney = { invoices: "2 invoices", overdue: "₹96,000 overdue by 18 days" };
+    expect(kinClientInvoicesLine(inMoney)).toBe("2 invoices");
+    expect(kinClientInvoicesLine(undefined)).toBe("Nothing owed");
     // Closing says what stays where; money only to whoever sees it.
     expect(kinClientCloseDetail(owes, owing, 20)).toMatch(
       /^It still owes .*2,48,000, of which .*96,000 is overdue; that stays in Money\. Its 20 open tasks stay in Tasks\. You can reopen it from More\.$/,

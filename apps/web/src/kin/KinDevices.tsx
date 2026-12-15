@@ -2,6 +2,7 @@ import { useAtomValue } from "@effect/atom-react";
 import {
   KIN_DEVICE_BACK_IN,
   KIN_DEVICES_COPY,
+  KIN_OWNER_DEVICE_COPY,
   kinActiveDevices,
   kinBlockedDevices,
   kinDeviceJustLinked,
@@ -11,25 +12,34 @@ import {
   kinDeviceLinkProblem,
   kinDeviceRemovable,
   kinLetBackInTitle,
+  kinLinkLifetimeMinutes,
+  kinOwnerDeviceJustPaired,
+  kinOwnerMayLink,
+  kinOwnerPairLink,
+  kinOwnerSignOutCopy,
+  kinOwnerSignOutDetail,
   kinRemoveDeviceCopy,
   kinRemoveDeviceProblem,
 } from "@t3tools/client-runtime/kin/kinDevices";
+import { deadlineStore } from "@t3tools/client-runtime/clock";
 import { kinFailure, kinFailureText } from "@t3tools/client-runtime/kin/kinAnswers";
+import { kinNowMs } from "@t3tools/client-runtime/kin/kinNow";
 import { kinShareLink } from "@t3tools/client-runtime/kin/kinTeam";
 import { executeAtomQuery, squashAtomCommandFailure } from "@t3tools/client-runtime/state/runtime";
 import {
   AuthAccessWriteScope,
+  AuthStandardClientScopes,
   type EnvironmentId,
   type KinOrgId,
-  type KinPeopleLinkDeviceResult,
   type KinPersonDevice,
   type KinPersonId,
 } from "@t3tools/contracts";
+import * as DateTime from "effect/DateTime";
 import * as Option from "effect/Option";
 import { AsyncResult } from "effect/reactivity";
 import { CheckIcon, CopyIcon, PlusIcon } from "lucide-react";
 import { useGT, useMessages } from "gt-react";
-import { useState } from "react";
+import { useState, useSyncExternalStore } from "react";
 
 import { Alert, AlertDescription } from "../components/ui/alert";
 import { Button } from "../components/ui/button";
@@ -45,7 +55,13 @@ import {
 import { QRCodeSvg } from "../components/ui/qr-code";
 import { namedClipboardTarget, useCopyToClipboard } from "../hooks/useCopyToClipboard";
 import { appAtomRegistry } from "../rpc/atomRegistry";
-import { useEnvironmentScope, usePreparedConnection } from "../state/session";
+import { authEnvironment } from "../state/auth";
+import { useManagedPolicy } from "../state/managedPolicy";
+import {
+  useEnvironmentScope,
+  useEnvironmentSessionState,
+  usePreparedConnection,
+} from "../state/session";
 import { useKinPublicUrl } from "./useKinOwnerLevel";
 import { useAtomCommand } from "../state/use-atom-command";
 import { KinConfirm } from "./KinConfirm";
@@ -63,6 +79,15 @@ interface KinDevicesTarget {
   readonly environmentId: EnvironmentId;
   readonly orgId: KinOrgId;
   readonly personId: KinPersonId;
+}
+
+/** A link on screen: a teammate's join link, or the owner's pairing link. */
+interface KinDeviceLinkMade {
+  readonly linkId: string;
+  readonly secret: string;
+  readonly expiresAt: string;
+  /** The owner's link: how long it lives, and the devices already signed in when it was made. */
+  readonly owner?: { readonly lifetimeMinutes: number; readonly known: ReadonlySet<string> };
 }
 
 const devicesAtom = ({ environmentId, orgId, personId }: KinDevicesTarget) =>
@@ -102,22 +127,53 @@ function useActiveDevices(target: KinDevicesTarget) {
 export function KinMyDevices(props: KinDevicesTarget & { readonly owner?: boolean }) {
   const gt = useGT();
   const m = useMessages();
+  const owner = props.owner === true;
   const { devices } = useActiveDevices(props);
   const link = useAtomCommand(kinClient.deviceLink, { reportFailure: false });
+  // The owner's devices pair with the host, so their link is the one Sharing & access makes.
+  const pair = useAtomCommand(authEnvironment.createPairingCredential, { reportFailure: false });
   const managesAccess = useEnvironmentScope(props.environmentId, AuthAccessWriteScope);
-  const readOnly = props.owner === true && !managesAccess;
-  const removal = useDeviceRemoval(props, true, props.owner === true);
+  const readOnly = owner && !managesAccess;
+  const session = useEnvironmentSessionState(props.environmentId).data;
+  const policy = useManagedPolicy(props.environmentId);
+  const mayLink = !owner || kinOwnerMayLink(session, policy);
+  const removal = useDeviceRemoval(props, true, owner);
+  const letting = useLetBackIn(props);
   const [busy, setBusy] = useState(false);
   const [problem, setProblem] = useState<string | null>(null);
   // The link on screen; dropped when the dialog closes.
-  const [made, setMade] = useState<KinPeopleLinkDeviceResult | null>(null);
+  const [made, setMade] = useState<KinDeviceLinkMade | null>(null);
   // A device that joined with it: its join refreshes "people", which reads this list again.
   const joined =
-    made === null || devices === null ? null : kinDeviceJustLinked(devices, made.linkId);
+    made === null || devices === null
+      ? null
+      : made.owner === undefined
+        ? kinDeviceJustLinked(devices, made.linkId)
+        : kinOwnerDeviceJustPaired(devices, made.owner.known);
   const makeLink = async () => {
     if (busy) return;
     setBusy(true);
     setProblem(null);
+    if (owner) {
+      const result = await pair({
+        environmentId: props.environmentId,
+        input: { scopes: AuthStandardClientScopes },
+      });
+      setBusy(false);
+      if (AsyncResult.isSuccess(result)) {
+        const expiresAt = DateTime.formatIso(result.value.expiresAt);
+        setMade({
+          linkId: result.value.id,
+          secret: result.value.credential,
+          expiresAt,
+          owner: {
+            lifetimeMinutes: kinLinkLifetimeMinutes(expiresAt, kinNowMs()),
+            known: new Set((devices ?? []).map((device) => device.sessionId)),
+          },
+        });
+      } else setProblem(kinDeviceLinkProblem(squashAtomCommandFailure(result)));
+      return;
+    }
     const result = await link({
       environmentId: props.environmentId,
       input: { orgId: props.orgId },
@@ -134,7 +190,7 @@ export function KinMyDevices(props: KinDevicesTarget & { readonly owner?: boolea
             description: gt`To remove one, use Sharing & access in Settings on a device that can manage access.`,
           }
         : {})}
-      {...(props.owner === true
+      {...(readOnly || !mayLink
         ? {}
         : {
             action: (
@@ -158,10 +214,13 @@ export function KinMyDevices(props: KinDevicesTarget & { readonly owner?: boolea
         readOnly={readOnly}
         empty={KIN_DEVICES_COPY.empty}
       />
+      {/* A teammate can't let their own device back in; the owner's kept-out ones are here. */}
+      {owner ? <KinBlockedDeviceRows letting={letting} /> : null}
       {removal.confirm}
       {made === null ? null : (
         <KinLinkDeviceDialog
           made={made}
+          owner={owner}
           joined={joined === null ? null : kinDeviceLabel(joined)}
           environmentId={props.environmentId}
           busy={busy}
@@ -249,31 +308,71 @@ function KinDeviceRows(
 }
 
 /**
- * The owner's own devices signed out on purpose. The rest of them are paired and removed in
- * Sharing & access; nothing shows here while none is kept out and nothing was just said.
+ * The owner's Sign out of this browser, last in Profile where a teammate has Leave. It asks
+ * first, saying whether their other devices stay signed in or, on the last one, how they get back in.
+ * The host lets the owner sign a session out only from one that manages access.
  */
-export function KinMyBlockedDevices(props: KinDevicesTarget) {
+export function KinOwnerSignOut(
+  props: KinDevicesTarget & { readonly onSignOut: () => Promise<boolean> },
+) {
   const m = useMessages();
-  const letting = useLetBackIn(props);
-  // A refusal is the host's answer, not a failed read: said in its words, with no Try again.
-  if (letting.failure !== null)
-    return (
-      <KinSettingsSection title={m(KIN_DEVICES_COPY.title)}>
-        {letting.failure.kind === "refused" ? (
-          <KinSettingsEmpty>
-            <span role="alert">{letting.failure.text}</span>
-          </KinSettingsEmpty>
-        ) : (
-          <KinSettingsLoadFailed onRetry={() => void refreshDevices(props)}>
-            {m(KIN_DEVICES_COPY.loadFailed)}
-          </KinSettingsLoadFailed>
-        )}
-      </KinSettingsSection>
-    );
-  if (letting.blocked.length === 0 && letting.said === null) return null;
+  const managesAccess = useEnvironmentScope(props.environmentId, AuthAccessWriteScope);
+  const listed = useAtomValue(devicesAtom(props));
+  const code = useAtomValue(
+    kinClient.recoveryCode({ environmentId: props.environmentId, input: { orgId: props.orgId } }),
+  );
+  const nowMs = useNowMinuteMs();
+  const [asking, setAsking] = useState(false);
+  const [busy, setBusy] = useState(false);
+  const [failed, setFailed] = useState(false);
+  if (!managesAccess) return null;
+  const copy = kinOwnerSignOutCopy("browser", m);
+  const signOut = async () => {
+    setBusy(true);
+    setFailed(false);
+    if (await props.onSignOut()) return;
+    setBusy(false);
+    setFailed(true);
+  };
   return (
-    <KinSettingsSection title={m(KIN_DEVICES_COPY.title)}>
-      <KinBlockedDeviceRows letting={letting} />
+    <KinSettingsSection problem={failed ? m(KIN_OWNER_DEVICE_COPY.signOutFailed) : null}>
+      <KinSettingsRow
+        title={copy.button}
+        wrap
+        detail={m(KIN_OWNER_DEVICE_COPY.signOutRow)}
+        control={
+          <Button
+            size="sm"
+            variant="destructive-outline"
+            disabled={busy}
+            aria-busy={busy}
+            onClick={() => setAsking(true)}
+          >
+            {m(KIN_OWNER_DEVICE_COPY.signOutAction)}
+          </Button>
+        }
+      />
+      <KinConfirm
+        ask={
+          asking
+            ? {
+                title: copy.title,
+                detail: kinOwnerSignOutDetail(
+                  {
+                    devices: Option.getOrNull(AsyncResult.value(listed))?.devices ?? null,
+                    recoveryCode: Option.getOrNull(AsyncResult.value(code))?.code ?? null,
+                    nowMs,
+                  },
+                  m,
+                ),
+                action: m(KIN_OWNER_DEVICE_COPY.signOutAction),
+                destructive: true,
+              }
+            : null
+        }
+        onConfirm={() => void signOut()}
+        onClose={() => setAsking(false)}
+      />
     </KinSettingsSection>
   );
 }
@@ -486,7 +585,9 @@ function CopyButton(props: {
 
 /** The link the host just made, shown once; dropped when the dialog closes. */
 function KinLinkDeviceDialog(props: {
-  readonly made: KinPeopleLinkDeviceResult;
+  readonly made: KinDeviceLinkMade;
+  /** The owner's link is a pairing link: it runs out on the host's clock and replaces nothing. */
+  readonly owner: boolean;
   /** The label of a device that joined with it, once one has. */
   readonly joined: string | null;
   readonly environmentId: EnvironmentId;
@@ -500,11 +601,22 @@ function KinLinkDeviceDialog(props: {
   const m = useMessages();
   const connection = Option.getOrNull(usePreparedConnection(props.environmentId));
   const publicUrl = useKinPublicUrl(props.environmentId);
-  const left = kinDeviceLinkLeft(made.expiresAt, useNowMinuteMs());
+  // The minute tick can trail the link's end by a minute; its own deadline ends it on time.
+  const deadline = deadlineStore(Date.parse(made.expiresAt));
+  const ended = useSyncExternalStore(
+    deadline.subscribe,
+    deadline.getSnapshot,
+    deadline.getSnapshot,
+  );
+  const counted = kinDeviceLinkLeft(made.expiresAt, useNowMinuteMs(), made.owner?.lifetimeMinutes);
+  const left = ended ? ({ expired: true } as const) : counted;
+  const address = connection === null ? null : { publicUrl, httpBaseUrl: connection.httpBaseUrl };
   const shared =
-    connection === null
+    address === null
       ? null
-      : kinShareLink({ publicUrl, httpBaseUrl: connection.httpBaseUrl }, made.secret);
+      : props.owner
+        ? kinOwnerPairLink(address, made.secret)
+        : kinShareLink(address, made.secret);
   const link = shared?.link ?? null;
   return (
     <Dialog
@@ -529,7 +641,11 @@ function KinLinkDeviceDialog(props: {
           ) : left.expired ? (
             <div className="flex flex-col gap-3">
               <Alert variant="warning">
-                <AlertDescription>{KIN_DEVICES_COPY.expiredDetail}</AlertDescription>
+                <AlertDescription>
+                  {props.owner
+                    ? m(KIN_OWNER_DEVICE_COPY.linkExpired)
+                    : KIN_DEVICES_COPY.expiredDetail}
+                </AlertDescription>
               </Alert>
               {props.problem === null ? null : (
                 <Alert variant="error">
@@ -556,7 +672,7 @@ function KinLinkDeviceDialog(props: {
                 <div className="flex min-w-0 flex-1 flex-col gap-2">
                   <p className="text-sm text-foreground">{KIN_DEVICES_COPY.scan}</p>
                   <p className="text-xs text-muted-foreground">
-                    {left.text} {KIN_DEVICES_COPY.replaces}
+                    {props.owner ? left.text : `${left.text} ${KIN_DEVICES_COPY.replaces}`}
                   </p>
                   <div>
                     <CopyButton text={link} label="Copy link" what="device link" />

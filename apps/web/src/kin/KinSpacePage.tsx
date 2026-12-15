@@ -53,6 +53,7 @@ import { Button } from "../components/ui/button";
 import { Popover, PopoverTrigger, PopoverPopup } from "../components/ui/popover";
 import { useMediaQuery } from "../hooks/useMediaQuery";
 import { SpacePageSearch } from "./space/ListTools";
+import { SpaceSearchAll } from "./space/SpaceSearchAll";
 import { useKinShell } from "./useKinShell";
 import { kinDestinationName, kinPrimarySpace } from "@t3tools/client-runtime/kin/kinNavigation";
 import {
@@ -541,6 +542,8 @@ function ReadySpace(
           {searchList && focus && !nativeSearch && !props.openKey ? (
             <SpaceSearchToggle focus={focus} />
           ) : null}
+          {/* Prospects keeps its own search on the page; the header still searches all work. */}
+          {dealFilters && !props.openKey ? <SpaceSearchAll target={kit.target} /> : null}
           {showTools ? (
             <Popover>
               <PopoverTrigger

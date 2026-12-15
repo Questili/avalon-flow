@@ -18,6 +18,8 @@
   "f8784a9d48fa1b75": "Usar um código de recuperação",
   "541f87189ef62a0b": "Perdeu seus dispositivos? Seu código de recuperação faz login neste dispositivo como você. Funciona uma vez.",
   "4d02ecdf17d79789": "Endereço do Avalon Flow",
+  "074f0dda912f5dac": "Digite o endereço da sua equipe. Você digitará o código na próxima página.",
+  "8654469c03047b7a": "Isso não é um endereço. Verifique se há erros de digitação.",
   "fe3c4184ba7b83b7": "Esse código não funcionou. Confira se não há erros de digitação.",
   "2b833989e6734e15": "Não foi possível acessar o Avalon Flow nesse endereço.",
   "05ed65ee4d8ecdf6": "Código aceito. Ele já foi usado, então crie um novo em Seus dispositivos depois de entrar.",
@@ -3853,6 +3855,26 @@
   "744985ab3a0d1e4e": "Cancelar",
   "76d455336ce548ad": "Não foi possível carregar os dispositivos",
   "7bf658f8048ebff7": "Seus dispositivos",
+  "63d18a156d3f56c8": "Sair deste navegador",
+  "e78bdb5d05357f3a": "Sair deste celular",
+  "733d526d1cd6ac2c": "Sair deste navegador?",
+  "462c401f9a008d79": "Sair deste celular?",
+  "fef9ac44fe7506f6": "Sua equipe e as conversas dela continuam como estão.",
+  "505a2a9deaa8fa0e": "Sair",
+  "7be83f8f805ae534": "Não foi possível sair. Nada mudou.",
+  "b4dd0d8067ac875f": [
+    [
+      "count",
+      "plural",
+      {
+        "one": ["Você continua conectado em ", ["count"], " outro dispositivo."],
+        "other": ["Você continua conectado em ", ["count"], " outros dispositivos."]
+      }
+    ]
+  ],
+  "5d96b44bc819fed8": "Este é o último dispositivo conectado com a sua conta. Para voltar, use seu código de recuperação ou um novo link de acesso do computador onde seu Avalon Flow roda.",
+  "92959ef4b18eb5c0": "Este é o último dispositivo conectado com a sua conta. Para voltar, você vai precisar de um novo link de acesso do computador onde seu Avalon Flow roda, ou de um código de recuperação criado antes.",
+  "3faca3e42e26a2dc": "Este link expirou. Crie um novo para o dispositivo.",
   "6762a8f0a8394ec0": "Desconectado de propósito. Ele só pode entrar de novo depois que você permitir a volta dele.",
   "036093e877d1ec68": "Se ele ainda estiver conectado à sua conta do T3 Connect, permitir a volta deixa que ele entre de novo sem um novo link.",
   "98bec5786ed903a4": "Desconectado de propósito. Só o dono pode permitir a volta dele.",
@@ -4225,6 +4247,7 @@
   "0061f88bc6dfe614": "Configuração de dinheiro",
   "d87f14c8d9a1e099": "Visão geral",
   "5aa125c38df86dc4": "Faturas",
+  "ba8b3dd515587ffc": "Orçamentos",
   "cb04e75649e0f062": "Despesas",
   "3a0b5786297d181f": "Relatórios",
   "063404cd5a667474": "Profile",

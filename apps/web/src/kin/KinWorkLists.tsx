@@ -233,7 +233,8 @@ function KinListEntries(
   const month = kinWorkDayOf(new Date(now)).slice(0, 7);
   const chips = kinMoneyListChips(def, filter, month, m) ?? kinListChips(def, filter, m);
   return (
-    <div className="min-h-0 flex-1 overflow-y-auto overscroll-contain pb-8 scrollbar-gutter-both">
+    // Sized by its own width, not the window's: beside an open entry the list is a narrow pane.
+    <div className="@container min-h-0 flex-1 overflow-y-auto overscroll-contain pb-8 scrollbar-gutter-both">
       <div
         className={cn(
           "mx-auto flex w-full flex-col gap-3 px-4 pt-3",
@@ -303,7 +304,7 @@ function KinListEntries(
             ))}
           </ToggleGroup>
         </div>
-        <div className="flex flex-col gap-2 sm:flex-row sm:items-center">
+        <div className="flex flex-col gap-2 @2xl:flex-row @2xl:items-center">
           <div className="min-w-0 flex-1">
             <Input
               id={searchId}
@@ -370,7 +371,7 @@ function KinListEntries(
             }
           />
           {!clientsOn || !kinListOffersClients(state.records, filter) ? null : (
-            <div className="w-full min-w-0 sm:w-44">
+            <div className="w-full min-w-0 @2xl:w-44">
               <KinPlaceCombobox
                 target={props}
                 noun="client"
