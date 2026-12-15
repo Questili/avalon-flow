@@ -1080,7 +1080,13 @@ const make = Effect.gen(function* () {
     if (
       protectedAsk &&
       !isOwner &&
-      !(!owner && ownExpenseCard(plans.map((one) => one?.plan), personId)) &&
+      !(
+        !owner &&
+        ownExpenseCard(
+          plans.map((one) => one?.plan),
+          personId,
+        )
+      ) &&
       (thing === undefined || !(yield* holds(orgId, personId, thing)))
     )
       return yield* notAllowed;
