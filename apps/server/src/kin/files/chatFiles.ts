@@ -1,18 +1,23 @@
 import {
+  isProviderSendTurnSupportedImageMimeType,
   KinChatError,
   type KinAttachment,
   type KinChatId,
   type KinOrgId,
   KinPersonId,
   PROVIDER_SEND_TURN_MAX_FILE_BYTES,
+  PROVIDER_SEND_TURN_MAX_IMAGE_BYTES,
 } from "@t3tools/contracts";
+import { isSvgAttachment } from "@t3tools/shared/image";
 import * as Effect from "effect/Effect";
 import * as Option from "effect/Option";
 import * as SqlClient from "effect/sql/SqlClient";
 
+import { liveScopes } from "../access/liveScopes.ts";
 import { KinAttachmentStore } from "../chat/KinAttachmentStore.ts";
 import { peopleBehind } from "../lead/Audience.ts";
-import { accessSql } from "../people/KinAccess.ts";
+import { accessSql, ownerLevelPeople } from "../people/KinAccess.ts";
+import { sha256Hex } from "../shortHash.ts";
 import { turnSensitive } from "../work/sensitiveReads.ts";
 import { load } from "./readContents.ts";
 import { filesForTurn } from "./turnFiles.ts";
@@ -36,22 +41,37 @@ const refuse = refuseFiles;
 const KIND: Record<string, string> = { owner: "owner", co_owner: "co-owner", member: "member" };
 const person = (personId: KinPersonId): FilesActor => ({ _tag: "person", personId, ownTap: false });
 
-/** The people a message in this chat reaches. */
-export const chatPeople = Effect.fn("KinFiles.chatPeople")(function* (
+/**
+ * Everyone who reads these chats' messages now or can come to: their members, everyone below the
+ * owner level in a chat's scope (`KinScopes.turnReach`, as a turn there reads for them), and in a
+ * task's chat the owner level, who read it from its start (`syncTaskChatHistoryFloor`).
+ */
+export const chatReaders = Effect.fn("KinFiles.chatReaders")(function* (
   orgId: KinOrgId,
-  chatId: KinChatId,
+  chatIds: ReadonlyArray<string>,
 ) {
+  if (chatIds.length === 0) return [];
   const sql = yield* SqlClient.SqlClient;
-  const rows = yield* sql<{ personId: string }>`SELECT DISTINCT person_id AS "personId"
-    FROM kin_chat_members WHERE org_id = ${orgId} AND chat_id = ${chatId}
+  const members = yield* sql<{ personId: string }>`SELECT DISTINCT person_id AS "personId"
+    FROM kin_chat_members WHERE org_id = ${orgId} AND chat_id IN ${sql.in([...chatIds])}
       AND principal_kind = 'person' AND left_at IS NULL AND person_id IS NOT NULL`;
-  return rows.map((row) => KinPersonId.make(row.personId));
+  const { readers } = yield* liveScopes(sql).turnReach(orgId, { people: [], chatIds });
+  const tasks = yield* sql`SELECT 1 FROM kin_chats WHERE org_id = ${orgId}
+    AND chat_id IN ${sql.in([...chatIds])} AND task_record_id IS NOT NULL LIMIT 1`;
+  const level = tasks.length === 0 ? [] : [...(yield* ownerLevelPeople(orgId))];
+  return [...new Set([...members.map((row) => row.personId), ...readers, ...level])]
+    .toSorted()
+    .map((id) => KinPersonId.make(id));
 });
 
+/** The people a message in this chat reaches, now or later. */
+export const chatPeople = (orgId: KinOrgId, chatId: KinChatId) => chatReaders(orgId, [chatId]);
+
 /**
- * Copies `ids` for `post`, or refuses with what to do. Found as the person who asked, as Send to
- * chat finds a file for its sender, so a missing id and a hidden one read alike; with nobody
- * asking, as everyone the turn reads for. Copies the message didn't keep are removed.
+ * Copies `ids` for `post`, or refuses with what to do. Each is found as everyone reading the
+ * turn, so an item one of them can't open answers as a missing one would; then everyone it
+ * reaches must open it too. The copy is that version, read as all of them. Copies the message
+ * didn't keep are removed.
  */
 export const sendFiles = Effect.fn("KinFiles.sendFiles")(function* <A, E, R, E2, R2>(
   turn: Turn,
@@ -61,24 +81,27 @@ export const sendFiles = Effect.fn("KinFiles.sendFiles")(function* <A, E, R, E2,
   kept: (posted: A) => Effect.Effect<ReadonlyArray<{ readonly id: string }>, E2, R2>,
 ) {
   const { files, actor } = yield* filesForTurn(turn);
-  const askers = [...((yield* peopleBehind(turn))?.askers ?? [])];
-  const finder = { ...actor, people: askers.length > 0 ? askers : actor.people };
-  const items = [];
-  for (const id of new Set(ids))
-    items.push({
-      id,
-      ...(yield* files.get(turn.orgId, finder, { id }).pipe(
-        Effect.catchIf(
-          (error) => error._tag === "KinChatError" && error.reason === "not_found",
-          () => refuse(`Avalon Flow couldn't find ${id} in Files.`),
-        ),
-      )),
-    });
+  const later = yield* chatReaders(turn.orgId, (yield* peopleBehind(turn))?.chats ?? []);
+  const readers = { ...actor, people: [...new Set([...actor.people, ...later])] };
   const sql = yield* SqlClient.SqlClient;
+  const items = [];
+  for (const id of new Set(ids)) {
+    const found = yield* files.get(turn.orgId, readers, { id }).pipe(
+      Effect.catchIf(
+        (error) => error._tag === "KinChatError" && error.reason === "not_found",
+        () => refuse(`Avalon Flow couldn't find ${id} in Files.`),
+      ),
+    );
+    // The version this send checks, so it copies no other.
+    const [row] = yield* sql<{ sha256: string | null }>`SELECT sha256 FROM kin_files
+      WHERE org_id = ${turn.orgId} AND file_id = ${id}`;
+    items.push({ id, ...found, sha256: row?.sha256 ?? null });
+  }
+  const everyone = [...new Set([...readers.people, ...recipients])];
   const people = yield* sql<{ personId: KinPersonId; name: string; access: string }>`
     SELECT p.person_id AS "personId", p.display_name AS name, ${sql.literal(accessSql("p"))} AS access
     FROM kin_people p WHERE p.org_id = ${turn.orgId} AND p.removed_at IS NULL
-      AND p.person_id IN ${sql.in([...new Set([...actor.people, ...recipients])])}
+      AND p.person_id IN ${sql.in(everyone)}
     ORDER BY p.display_name, p.person_id`;
   // Before anything else about an item, so no one reading learns more of one they can't open.
   for (const { id } of items) {
@@ -93,28 +116,34 @@ export const sendFiles = Effect.fn("KinFiles.sendFiles")(function* <A, E, R, E2,
         `${shut.length === 1 ? "1 person" : `${shut.length} people`} can't open ${id}: ${shut.join(", ")}. ${WAY_OUT}`,
       );
   }
-  const found: Array<{ readonly id: string; readonly name: string; readonly mimeType: string }> =
-    [];
-  for (const { id, item, open } of items) {
+  const found: Array<{
+    readonly id: string;
+    readonly name: string;
+    readonly mimeType: string;
+    readonly sha256: string | null;
+  }> = [];
+  for (const { id, item, open, sha256 } of items) {
     if (item.kind !== "file") return yield* refuse(`${id} is a folder: send the files in it.`);
     if (item.trashed !== undefined) return yield* refuse(`${id} is in the Bin.`);
     if (item.doc !== undefined) return yield* refuse(`${id} is a doc: name it in your words.`);
     if (open === undefined) return yield* refuse(`${id} can't be read from Files.`);
-    if (open.bytes > PROVIDER_SEND_TURN_MAX_FILE_BYTES)
-      return yield* refuse(`${id} is larger than a chat takes.`);
-    found.push({ id, name: open.name, mimeType: open.mimeType });
+    if (open.bytes === 0) return yield* refuse(`${id} is empty: there is nothing in it to send.`);
+    const picture =
+      isProviderSendTurnSupportedImageMimeType(open.mimeType) &&
+      !isSvgAttachment({ name: open.name, mimeType: open.mimeType });
+    if (
+      open.bytes >
+      (picture ? PROVIDER_SEND_TURN_MAX_IMAGE_BYTES : PROVIDER_SEND_TURN_MAX_FILE_BYTES)
+    )
+      return yield* refuse(
+        `${id} is ${picture ? "a picture " : ""}larger than a chat takes: share it from Files instead.`,
+      );
+    found.push({ id, name: open.name, mimeType: open.mimeType, sha256 });
   }
-  const reached = people.filter((one) => recipients.includes(one.personId));
-  if (
-    reached.some((one) => one.access !== "owner" && one.access !== "co_owner") &&
-    (yield* turnSensitive(turn.orgId, turn.wakeupId))
-  )
-    return yield* refuse(
-      `This turn saw private information, so it sends files only to owners and co-owners. ${WAY_OUT}`,
-    );
   const store = yield* Effect.serviceOption(KinAttachmentStore);
   if (Option.isNone(store))
     return yield* new KinChatError({ reason: "unavailable", message: "Files can't be sent now." });
+  const checked = { ...actor, people: everyone };
   const copies: Array<KinAttachment> = [];
   const drop = (keep: ReadonlyArray<{ readonly id: string }>) =>
     store.value.remove(
@@ -122,16 +151,36 @@ export const sendFiles = Effect.fn("KinFiles.sendFiles")(function* <A, E, R, E2,
     );
   const posted = yield* Effect.gen(function* () {
     for (const one of found) {
-      const stored = yield* files.bytesFor(turn.orgId, finder, one.id);
-      if (stored === undefined) return yield* refuse(`${one.id} can't be read from Files.`);
-      const bytes = yield* load({ ...stored, mimeType: null });
-      copies.push(yield* store.value.storeUpload({ ...one, bytes }));
+      // As everyone checked, and only the version checked: a change since is a refusal.
+      const stored = yield* files.bytesFor(turn.orgId, checked, one.id);
+      const bytes = stored === undefined ? undefined : yield* load({ ...stored, mimeType: null });
+      if (bytes === undefined || one.sha256 === null || sha256Hex(bytes) !== one.sha256)
+        return yield* refuse(`${one.id} changed while it was being sent: try again.`);
+      copies.push(
+        yield* store.value.storeUpload({ name: one.name, mimeType: one.mimeType, bytes }),
+      );
     }
+    // Last before the post, so a private read beside this send in the same turn counts.
+    if (
+      people.some(
+        (one) =>
+          recipients.includes(one.personId) && one.access !== "owner" && one.access !== "co_owner",
+      ) &&
+      (yield* turnSensitive(turn.orgId, turn.wakeupId))
+    )
+      return yield* refuse(
+        `This turn saw private information, so it sends files only to owners and co-owners. ${WAY_OUT}`,
+      );
     return yield* post(copies);
   }).pipe(Effect.onError(() => drop([])));
   // Unsure which copies the message holds, it keeps them all rather than lose one it shows.
   const held = yield* kept(posted).pipe(Effect.orElseSucceed(() => copies));
   yield* drop(held);
-  const names = found.filter((_, n) => held.some((one) => one.id === copies[n]?.id));
-  return { posted, names: names.map((one) => one.name), kept: held.map((one) => one.id) };
+  // Only copies this call made: a retry's message may hold an earlier call's, which isn't ours.
+  const ours = copies.filter((copy) => held.some((one) => one.id === copy.id));
+  return {
+    posted,
+    names: found.filter((_, n) => ours.includes(copies[n]!)).map((one) => one.name),
+    kept: ours.map((copy) => copy.id),
+  };
 });

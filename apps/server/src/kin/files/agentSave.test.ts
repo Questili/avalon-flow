@@ -18,7 +18,7 @@ import {
   type KinPersonId,
 } from "@t3tools/contracts";
 import { KinAttachmentStore } from "../chat/KinAttachmentStore.ts";
-import { chatPeople, sendFiles } from "./chatFiles.ts";
+import { chatPeople, refusedOverFiles, sendFiles } from "./chatFiles.ts";
 import { KinDocRenderer } from "../gendocs/render.ts";
 import {
   labelledReadByAgent,
@@ -44,6 +44,7 @@ import { seedFilesTurn } from "./agentTurn.testkit.ts";
 
 import {
   agent,
+  confirm,
   coOwner,
   failure,
   filesTest,
@@ -2090,6 +2091,8 @@ const WAY_OUT =
 const filesTurn = { orgId, agentId: finance, wakeupId: "files-test-wakeup" };
 const copier = () => {
   const stored: Array<{ readonly name: string; readonly text: string }> = [];
+  const ids: Array<string> = [];
+  let made = 0;
   const unused = () => Effect.die("unused");
   const layer = Layer.succeed(KinAttachmentStore, {
     claim: unused,
@@ -2101,16 +2104,26 @@ const copier = () => {
     stored: unused,
     storeUpload: (input) =>
       Effect.sync(() => {
+        made += 1;
         stored.push({ name: input.name, text: new TextDecoder().decode(input.bytes) });
+        ids.push(`copy-${made}`);
         return {
           type: "file" as const,
-          id: `copy-${stored.length}`,
+          id: `copy-${made}`,
           name: input.name,
           mimeType: input.mimeType,
           sizeBytes: input.bytes.byteLength,
         };
       }),
-    remove: () => Effect.void,
+    remove: (gone) =>
+      Effect.sync(() => {
+        for (const id of gone) {
+          const at = ids.indexOf(id);
+          if (at < 0) continue;
+          ids.splice(at, 1);
+          stored.splice(at, 1);
+        }
+      }),
   });
   return { stored, layer };
 };
@@ -2220,7 +2233,7 @@ test("a member's turn can't send what she can't open, nor tell it from an id tha
     assert.lengthOf(copies.stored, 1);
   }));
 
-test("in a group, the owner's turn sends only what everyone there opens, and says how many can't", () =>
+test("in a group, the owner's turn sends only what everyone there opens, and hides what one can't", () =>
   Effect.gen(function* () {
     const { files, sql, upload } = yield* setup;
     const parentId = yield* clientFolder(files, sql);
@@ -2230,12 +2243,131 @@ test("in a group, the owner's turn sends only what everyone there opens, and say
     yield* files.label(orgId, owner, rates.id, "owners");
     const copies = copier();
     const everyone = yield* chatPeople(orgId, KinChatId.make("files-team-chat"));
-    // Only the owner asked, but Meera reads the turn: the lowest reader decides, recipients or not.
+    // Only the owner asked, but Meera reads the turn: what she can't open is, to this turn, not
+    // there, so the answer in a chat she reads says nothing more than for a missing id.
+    const unseen = (id: string) => `Avalon Flow couldn't find ${id} in Files. Nothing was sent.`;
     for (const to of [everyone, []])
-      assert.strictEqual(
-        yield* refusalOf(sendTo(files, copies, [rates.id], to)),
-        `1 person can't open ${rates.id}: Meera (member). ${WAY_OUT}`,
-      );
+      assert.strictEqual(yield* refusalOf(sendTo(files, copies, [rates.id], to)), unseen(rates.id));
+    assert.strictEqual(
+      yield* refusalOf(sendTo(files, copies, ["F-999999999"], everyone)),
+      unseen("F-999999999"),
+    );
     assert.deepStrictEqual(yield* sendTo(files, copies, [brief.id], everyone), ["Brief.txt"]);
     assert.lengthOf(copies.stored, 1);
+  }));
+
+test("what a turn checked is what it copies: narrowed, replaced or read private before the copy, nothing goes", () =>
+  Effect.gen(function* () {
+    const { files, sql } = yield* setup;
+    const parentId = yield* clientFolder(files, sql);
+    yield* seedFilesTurn(false);
+    const actor = { ...agent, forPerson: rhea } as Extract<FilesActor, { _tag: "agent" }>;
+    const text = (body: string) => () => Effect.succeed(new TextEncoder().encode(body));
+    const brief = yield* files.saveForAgent(
+      orgId,
+      Effect.succeed(actor),
+      { parentId, name: "Brief.txt" },
+      "brief",
+      text("Starts Monday"),
+    );
+    // Each change lands after the check and before the bytes are read, as one racing the send.
+    const racing = <E>(change: Effect.Effect<unknown, E, SqlClient.SqlClient>) =>
+      ({
+        ...files,
+        bytesFor: (...args: Parameters<KinFiles["Service"]["bytesFor"]>) =>
+          change.pipe(
+            Effect.provideService(SqlClient.SqlClient, sql),
+            Effect.orDie,
+            Effect.andThen(files.bytesFor(...args)),
+          ),
+      }) satisfies KinFiles["Service"];
+    const changed = `${brief.id} changed while it was being sent: try again. Nothing was sent.`;
+    const copies = copier();
+    const replaced = files.saveForAgent(
+      orgId,
+      Effect.succeed(actor),
+      { id: brief.id, revision: brief.revision },
+      "brief v2",
+      text("Starts Tuesday"),
+    );
+    assert.strictEqual(
+      yield* refusalOf(sendTo(racing(replaced), copies, [brief.id], [meera])),
+      changed,
+    );
+    const narrowed = files.label(orgId, owner, brief.id, "owners");
+    assert.strictEqual(
+      yield* refusalOf(sendTo(racing(narrowed), copies, [brief.id], [meera])),
+      changed,
+    );
+    yield* confirm((plan) => files.label(orgId, owner, brief.id, null, plan));
+    const readPrivate = sql`INSERT INTO kin_wakeup_sensitive_reads (org_id, wakeup_id, read_at)
+      VALUES (${orgId}, ${filesTurn.wakeupId}, 1)`;
+    assert.strictEqual(
+      yield* refusalOf(sendTo(racing(readPrivate), copies, [brief.id], [meera])),
+      `This turn saw private information, so it sends files only to owners and co-owners. ${WAY_OUT}`,
+    );
+    assert.deepStrictEqual(copies.stored, [], "no copy is left behind");
+  }));
+
+test("a retried send keeps only the copies it made, never an earlier send's", () =>
+  Effect.gen(function* () {
+    const { files, sql, upload } = yield* setup;
+    const parentId = yield* clientFolder(files, sql);
+    yield* seedFilesTurn(false);
+    const brief = yield* upload(owner, parentId, "Brief.txt", "Starts Monday");
+    const copies = copier();
+    // The message was posted by the first try, with that try's copy on it.
+    const earlier = { attachments: [{ id: "kin-chat-earlier-copy" }] };
+    const retried = yield* sendFiles(
+      filesTurn,
+      [brief.id],
+      [meera],
+      () => Effect.succeed(earlier),
+      (posted) => Effect.succeed(posted.attachments),
+    ).pipe(Effect.provideService(KinFiles, files), Effect.provide(copies.layer));
+    assert.deepStrictEqual({ kept: retried.kept, names: retried.names }, { kept: [], names: [] });
+    assert.deepStrictEqual(copies.stored, [], "this try's unused copy is gone");
+  }));
+
+test("an empty file or a picture over a chat's limit is refused before anything is read", () =>
+  Effect.gen(function* () {
+    const { files, sql, stateDir } = yield* setup;
+    const parentId = yield* clientFolder(files, sql);
+    yield* seedFilesTurn(false);
+    const put = (id: string, name: string, mimeType: string, bytes: Uint8Array) => {
+      NodeFS.writeFileSync(NodePath.join(stateDir, "pending", id), bytes);
+      return files
+        .upload(
+          orgId,
+          owner,
+          parentId,
+          [{ type: "file", id, name, mimeType, sizeBytes: Math.max(1, bytes.byteLength) }],
+          "session:test",
+        )
+        .pipe(Effect.map(itemOf));
+    };
+    const empty = yield* put(
+      "pending-00000000-0000-4000-8000-0000000000e1",
+      "Empty.txt",
+      "text/plain",
+      new Uint8Array(0),
+    );
+    const photo = yield* put(
+      "pending-00000000-0000-4000-8000-0000000000e2",
+      "Site photo.png",
+      "image/png",
+      new Uint8Array(10 * 1024 * 1024 + 1),
+    );
+    const copies = copier();
+    assert.strictEqual(
+      yield* refusalOf(sendTo(files, copies, [empty.id], [meera])),
+      `${empty.id} is empty: there is nothing in it to send. Nothing was sent.`,
+    );
+    const big = yield* failure(sendTo(files, copies, [photo.id], [meera]));
+    assert.strictEqual(
+      big.message,
+      `${photo.id} is a picture larger than a chat takes: share it from Files instead. Nothing was sent.`,
+    );
+    assert.isTrue(refusedOverFiles(big), "no couldn't-reach line follows it");
+    assert.deepStrictEqual(copies.stored, []);
   }));
