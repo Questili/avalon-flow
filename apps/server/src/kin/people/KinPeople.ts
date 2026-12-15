@@ -194,7 +194,11 @@ const decodeProfile = (
     ...(removed === 1 ? { removed: true } : {}),
     ...(away !== null && awayNow(away, row.timeZone) ? { awayUntil: away } : {}),
     ...(talkStyle === "" ? {} : { talkStyle }),
-    ...(quietHours === null ? {} : { quietHours: JSON.parse(quietHours) }),
+    // A stored value that won't read is no value: the company's hours apply, as they do when held.
+    ...Option.match(decodeQuiet(quietHours), {
+      onNone: () => ({}),
+      onSome: (hours) => ({ quietHours: hours }),
+    }),
     roleTags: Option.getOrElse(decodeRoleTags(row.roleTags), () => []),
     workHours: storedWorkHours(row.workHours) ?? null,
   });

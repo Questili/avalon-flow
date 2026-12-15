@@ -3049,6 +3049,23 @@ it.effect(
         (profile) => profile.personId === ravi.person.personId,
       );
       assert.isNull(storedWhole?.workHours);
+      // Quiet hours stored unreadable list Ravi on the company's, not fail the list; his own show.
+      const quietOf = service
+        .profiles(ravi.session, orgId)
+        .pipe(
+          Effect.map(
+            ({ profiles }) =>
+              profiles.find((one) => one.personId === ravi.person.personId)?.quietHours,
+          ),
+        );
+      yield* sql`UPDATE kin_people SET quiet_hours_json = '{"from":"23:00"'
+        WHERE person_id = ${ravi.person.personId}`;
+      assert.isUndefined(yield* quietOf);
+      yield* sql`UPDATE kin_people SET quiet_hours_json = '{"from":"23:00","to":"06:00"}'
+        WHERE person_id = ${ravi.person.personId}`;
+      assert.deepStrictEqual(yield* quietOf, { from: "23:00", to: "06:00" });
+      yield* sql`UPDATE kin_people SET quiet_hours_json = NULL
+        WHERE person_id = ${ravi.person.personId}`;
       // Role tags stored unreadable list Ravi with none, not fail the list; his own show.
       const tagsOf = service
         .profiles(ravi.session, orgId)
