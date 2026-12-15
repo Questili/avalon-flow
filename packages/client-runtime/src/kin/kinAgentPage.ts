@@ -89,6 +89,12 @@ export const KIN_AGENT_PAGE = {
     "What this agent should know about your company, and anything you want done differently. Your part wins where the two differ.",
   ownPartEmpty: "Nothing of your own yet.",
   editCharacter: "Edit",
+  instructions: "Your instructions",
+  instructionsFailed: "Couldn't save your instructions.",
+  saveInstructions: "Save instructions",
+  clearInstructions: "Clear",
+  instructionsLoading: "Loading your instructions",
+  cancel: "Cancel",
   characterHistory: "History",
   rewrite: "Rewrite its character",
   checkIns: "Check-ins",
@@ -439,3 +445,13 @@ export const kinAgentChangeOffer = (change: Change, undoneHere = false) =>
                   ? KIN_AGENT_CHANGES.manualAddDetail
                   : KIN_AGENT_CHANGES.manualDetail,
             } as const);
+
+/** Under "Your instructions": who sees them and where they apply, from the person's side. */
+export const kinInstructionsDetail = (name: string) =>
+  `Only you see these. ${name} follows them in your own chat and your own schedules, not in groups or the Team room. Its character wins where the two differ.`;
+export const kinInstructionsEmpty = (name: string) =>
+  `Nothing yet. Add how you want ${name} to work with you, or tell it in your chat.`;
+/** The count under the editor; past the limit it says by how much. */
+export const kinInstructionsCount = (length: number, max: number) =>
+  length > max ? `${length - max} characters over the ${max} limit` : `${length} / ${max}`;
+export const kinInstructionsLabel = (name: string) => `Your instructions for ${name}`;
