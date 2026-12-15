@@ -19,6 +19,7 @@ import type {
 } from "./ProjectionStore.ts";
 
 import * as ServerSettings from "../serverSettings.ts";
+import { kinRestartsItself } from "../kin/lead/kinProjects.ts";
 import { isNativeMaintenanceCommand } from "./CommandPolicy.ts";
 import * as ThreadManagementService from "./ThreadManagementService.ts";
 import {
@@ -52,6 +53,7 @@ export function restartContinuationBlocked(
   settled: boolean,
 ): boolean {
   const { thread } = projection;
+  if (kinRestartsItself(thread.projectId)) return true;
   if (
     thread.archivedAt !== null ||
     thread.deletedAt !== null ||
