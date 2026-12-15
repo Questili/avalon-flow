@@ -10,7 +10,6 @@ import {
   type AuthMcpTokenRequest,
   type AuthMcpTokenResult,
   type AuthMcpClientAccess,
-  type AuthEnvironmentScope,
   type AuthSessionId,
   AuthOrchestrationOperateScope,
   AuthOrchestrationReadScope,
@@ -223,12 +222,7 @@ export class McpOAuth extends Context.Service<
       request: HttpServerRequest.HttpServerRequest,
       authorization: AuthorizationRequest,
     ) => Effect.Effect<
-      | {
-          readonly csrfToken: string;
-          readonly scopes: ReadonlyArray<AuthEnvironmentScope>;
-          readonly sessionId: AuthSessionId;
-        }
-      | undefined
+      (EnvironmentAuth.AuthenticatedSession & { readonly csrfToken: string }) | undefined
     >;
     readonly approve: (input: {
       readonly request: HttpServerRequest.HttpServerRequest;
@@ -444,13 +438,7 @@ const make = Effect.gen(function* () {
                 ? session.sessionId
                 : `dpop:${session.proofKeyThumbprint}`,
               authorization,
-            ).pipe(
-              Effect.map((token) => ({
-                csrfToken: token,
-                scopes: session.scopes,
-                sessionId: session.sessionId,
-              })),
-            )
+            ).pipe(Effect.map((csrfToken) => ({ ...session, csrfToken })))
           : Effect.undefined,
       ),
       Effect.orElseSucceed(() => undefined),
