@@ -20,8 +20,9 @@ import { page, userEvent } from "vite-plus/test/browser";
 import "~/index.css";
 import { render } from "../../test/render";
 import { AppAtomRegistryProvider } from "../rpc/atomRegistry";
+import { KinFilePreviewHost } from "./KinFilePreview";
 import { KinMarkdown } from "./KinMarkdown";
-import { KinMessageRow, KinSystemRow } from "./KinMessageRows";
+import { KinMessageRow, KinRelayRow, KinSystemRow } from "./KinMessageRows";
 import { outsideRequests } from "./outsideRequests.testkit";
 
 const state = vi.hoisted(() => ({
@@ -590,5 +591,62 @@ describe("a line Kin wrote that quotes someone's words beside its own address", 
     const links = screen.getByRole("link").elements();
     expect(links.map((link) => link.getAttribute("href"))).toEqual(["https://t3.codes/"]);
     expect(screen.container.querySelector("img, svg, math, .katex")).toBeNull();
+  });
+});
+
+describe("a file an agent passed on with someone's words", () => {
+  it("shows in Zoya's chat under the Sent by line and opens", async () => {
+    const relayed: KinMessage = {
+      ...makeKinFixtureMessages(1)[0]!,
+      messageId: KinMessageId.make("kin-relay-notes"),
+      author: {
+        _tag: "agent",
+        agentId: KinAgentId.make("chief"),
+        memberId: KinMemberId.make("member-chief"),
+        ownerPersonId: KinPersonId.make("ambermill-rhea"),
+        threadId: ThreadId.make("thread-chief"),
+      },
+      kind: "text",
+      status: "posted",
+      body: "Here are the Lumen call notes for tomorrow.",
+      relay: {
+        kind: "sent_by",
+        agentId: KinAgentId.make("chief"),
+        personId: KinPersonId.make("ambermill-rhea"),
+        personName: "Rhea Kapoor",
+      },
+      attachments: [
+        {
+          type: "file",
+          id: "kin-chat-notes-md",
+          name: "Call notes.md",
+          mimeType: "text/markdown",
+          sizeBytes: 1024,
+        },
+      ],
+    };
+    const row = buildKinFeedRows(
+      [relayed],
+      { personId: zoya, agentNames: new Map([[KinAgentId.make("chief"), "Chief of staff"]]) },
+      new Set(),
+    ).find((one) => one.type === "relay");
+    if (row?.type !== "relay") throw new Error("no relay row");
+    await using screen = await render(
+      <>
+        <KinRelayRow
+          row={row}
+          environmentId={EnvironmentId.make("env-1")}
+          orgId="ambermill"
+          teamRoomId={null}
+          previewKey="relay"
+        />
+        <KinFilePreviewHost />
+      </>,
+    );
+    await expect
+      .element(screen.getByRole("article", { name: /^Sent by Rhea Kapoor, via Chief of staff/ }))
+      .toBeVisible();
+    await screen.getByRole("button", { name: "Preview Call notes.md" }).click();
+    await expect.element(page.getByRole("dialog", { name: "Call notes.md" })).toBeVisible();
   });
 });

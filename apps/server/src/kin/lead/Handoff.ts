@@ -68,7 +68,7 @@ import { queuePersonPush } from "../push/personPost.ts";
 import { heldUntil, holdFor, holdLine, theirTime, urgentNow } from "../triggers/quietHold.ts";
 import { unreadableBy } from "../work/teamView.ts";
 import { relayBurst } from "./relayBurst.ts";
-import { sendFiles } from "../files/chatFiles.ts";
+import { refuseFiles, refusedOverFiles, sendFiles } from "../files/chatFiles.ts";
 import { KinFiles } from "../files/KinFiles.ts";
 import { TurnEvent } from "./eventIds.ts";
 
@@ -946,7 +946,14 @@ const make = Effect.gen(function* () {
       );
     const fileIds = input.files ?? [];
     if (fileIds.length > 0 && input.checkIn === true)
-      return yield* refuse("Files can't wait for a check-in: leave out checkIn to send them now.");
+      return yield* refuseFiles(
+        "Files can't wait for a check-in: leave out checkIn to send them now.",
+      );
+    // Copies on a message that a failure later in its transaction takes back.
+    const placed: Array<string> = [];
+    const unplace = Effect.suspend(() =>
+      Option.isSome(store) && placed.length > 0 ? store.value.remove(placed) : Effect.void,
+    );
     const attach = <A, E, R>(
       post: (attachments: ReadonlyArray<KinAttachment>) => Effect.Effect<A, E, R>,
       kept: (posted: A) => ReadonlyArray<KinAttachment>,
@@ -958,6 +965,7 @@ const make = Effect.gen(function* () {
           : sendFiles(ctx, fileIds, [to.personId], post, (posted) =>
               Effect.succeed(kept(posted)),
             ).pipe(
+              Effect.tap((sent) => Effect.sync(() => placed.push(...sent.kept))),
               Effect.provideService(KinFiles, kinFiles.value),
               Option.isSome(store)
                 ? Effect.provideService(KinAttachmentStore, store.value)
@@ -1175,126 +1183,128 @@ const make = Effect.gen(function* () {
       ...afterReading,
     };
     // One step: the one ask about a routed request, and the message that carries it.
-    return yield* sql.withTransaction(
-      Effect.gen(function* () {
-        if (original !== undefined) {
-          const claimed = yield* sql`UPDATE kin_handoffs SET asked_message_id = ${messageId}
+    return yield* sql
+      .withTransaction(
+        Effect.gen(function* () {
+          if (original !== undefined) {
+            const claimed = yield* sql`UPDATE kin_handoffs SET asked_message_id = ${messageId}
             WHERE org_id = ${ctx.orgId} AND message_id = ${original.messageId}
               AND route_state = 'passed'
               AND (asked_message_id IS NULL OR asked_message_id = ${messageId})
             RETURNING message_id`;
-          if (claimed.length === 0) return yield* refuse(askedAlready);
-        }
-        if (next !== undefined) {
-          yield* holdLine({
-            ...where,
-            key: messageId,
-            body,
-            audience: "chat",
-            at: next.fallbackAt,
-            deferred: "check_in",
-            wakeupId: ctx.wakeupId,
-            waits: true,
-            agentId: ctx.agentId,
-            relay,
-          }).pipe(access);
-          return {
-            to: to.name,
-            sent: true as const,
-            note: `${leftNote(to.name, next, who?.name ?? "the asker")}${sentAs}`,
-            ...named,
-          };
-        }
-        const replaced =
-          input.urgent === undefined
-            ? 0
-            : yield* urgentNow(
-                {
-                  ...where,
-                  agentId: ctx.agentId,
-                  wakeupId: ctx.wakeupId,
-                  reason: input.urgent,
-                },
-                chat,
-              ).pipe(access);
-        const held = input.urgent === undefined ? yield* holdFor(where).pipe(access) : undefined;
-        if (held?.why === "away" && fileIds.length > 0)
-          return yield* refuse(`${to.name} is away, and files can't wait for them.`);
-        if (held?.why === "away") {
-          const at = yield* holdLine({
-            ...where,
-            key: messageId,
-            body,
-            audience: "chat",
-            at: held.at,
-            quiet: held.why,
-            told: unseen === undefined ? "relay_waiting" : "recipient_not_signed_in",
-            wakeupId: ctx.wakeupId,
-            waits: true,
-            agentId: ctx.agentId,
-            relay,
-          }).pipe(access);
-          yield* arrivesNote(chat, ctx, to.name, { ...held, at }, messageId, "chat").pipe(access);
+            if (claimed.length === 0) return yield* refuse(askedAlready);
+          }
+          if (next !== undefined) {
+            yield* holdLine({
+              ...where,
+              key: messageId,
+              body,
+              audience: "chat",
+              at: next.fallbackAt,
+              deferred: "check_in",
+              wakeupId: ctx.wakeupId,
+              waits: true,
+              agentId: ctx.agentId,
+              relay,
+            }).pipe(access);
+            return {
+              to: to.name,
+              sent: true as const,
+              note: `${leftNote(to.name, next, who?.name ?? "the asker")}${sentAs}`,
+              ...named,
+            };
+          }
+          const replaced =
+            input.urgent === undefined
+              ? 0
+              : yield* urgentNow(
+                  {
+                    ...where,
+                    agentId: ctx.agentId,
+                    wakeupId: ctx.wakeupId,
+                    reason: input.urgent,
+                  },
+                  chat,
+                ).pipe(access);
+          const held = input.urgent === undefined ? yield* holdFor(where).pipe(access) : undefined;
+          if (held?.why === "away" && fileIds.length > 0)
+            return yield* refuseFiles(`${to.name} is away, and files can't wait for them.`);
+          if (held?.why === "away") {
+            const at = yield* holdLine({
+              ...where,
+              key: messageId,
+              body,
+              audience: "chat",
+              at: held.at,
+              quiet: held.why,
+              told: unseen === undefined ? "relay_waiting" : "recipient_not_signed_in",
+              wakeupId: ctx.wakeupId,
+              waits: true,
+              agentId: ctx.agentId,
+              relay,
+            }).pipe(access);
+            yield* arrivesNote(chat, ctx, to.name, { ...held, at }, messageId, "chat").pipe(access);
+            return {
+              to: to.name,
+              sent: true as const,
+              note: `${
+                unseen ??
+                `${heldUntil(to.name, { ...held, at })}; Avalon Flow delivers it then, waiting on them in their chat with you. Tell ${who?.name ?? "the asker"} it reaches ${to.name} then; the answer comes back through you.`
+              }${sentAs}`,
+              ...named,
+            };
+          }
+          // A burst alerts once: the push leaves a later one on the badge only (`KinPushSender`).
+          const quietBurst =
+            input.urgent === undefined &&
+            (yield* relayBurst({
+              orgId: ctx.orgId,
+              chatId,
+              personId: to.personId,
+              agentId: ctx.agentId,
+              asker,
+              messageId,
+            }).pipe(access));
+          const { names } = yield* attach(
+            (attachments) =>
+              chat.notice({
+                orgId: ctx.orgId,
+                chatId,
+                audience: "chat",
+                messageId,
+                waitingFor: to.personId,
+                body,
+                from: ctx.agentId,
+                relay,
+                composedIn: { agentId: ctx.agentId, wakeupId: ctx.wakeupId },
+                ...(attachments.length === 0 ? {} : { attachments }),
+              }),
+            (posted) => posted.message.attachments ?? [],
+          );
+          if (!quietBurst)
+            yield* queuePersonPush(
+              {
+                ...where,
+                messageId,
+                senderId: asker,
+                ...(source.chatId === null ? {} : { sourceChatId: KinChatId.make(source.chatId) }),
+                urgent: input.urgent !== undefined,
+              },
+              chat,
+            ).pipe(access);
           return {
             to: to.name,
             sent: true as const,
             note: `${
               unseen ??
-              `${heldUntil(to.name, { ...held, at })}; Avalon Flow delivers it then, waiting on them in their chat with you. Tell ${who?.name ?? "the asker"} it reaches ${to.name} then; the answer comes back through you.`
-            }${sentAs}`,
+              `It waits on ${to.name} in their chat with you, quoted as ${who?.name ?? "the asker"}'s words. Tell them it is with ${to.name}; the answer comes back through you.`
+            }${replacedLine(to.name, replaced)}${sentAs}`,
             ...named,
+            ...sentFiles(names),
           };
-        }
-        // A burst alerts once: the push leaves a later one on the badge only (`KinPushSender`).
-        const quietBurst =
-          input.urgent === undefined &&
-          (yield* relayBurst({
-            orgId: ctx.orgId,
-            chatId,
-            personId: to.personId,
-            agentId: ctx.agentId,
-            asker,
-            messageId,
-          }).pipe(access));
-        const { names } = yield* attach(
-          (attachments) =>
-            chat.notice({
-              orgId: ctx.orgId,
-              chatId,
-              audience: "chat",
-              messageId,
-              waitingFor: to.personId,
-              body,
-              from: ctx.agentId,
-              relay,
-              composedIn: { agentId: ctx.agentId, wakeupId: ctx.wakeupId },
-              ...(attachments.length === 0 ? {} : { attachments }),
-            }),
-          (posted) => posted.message.attachments ?? [],
-        );
-        if (!quietBurst)
-          yield* queuePersonPush(
-            {
-              ...where,
-              messageId,
-              senderId: asker,
-              ...(source.chatId === null ? {} : { sourceChatId: KinChatId.make(source.chatId) }),
-              urgent: input.urgent !== undefined,
-            },
-            chat,
-          ).pipe(access);
-        return {
-          to: to.name,
-          sent: true as const,
-          note: `${
-            unseen ??
-            `It waits on ${to.name} in their chat with you, quoted as ${who?.name ?? "the asker"}'s words. Tell them it is with ${to.name}; the answer comes back through you.`
-          }${replacedLine(to.name, replaced)}${sentAs}`,
-          ...named,
-          ...sentFiles(names),
-        };
-      }),
-    );
+        }),
+      )
+      .pipe(Effect.onError(() => unplace));
   });
 
   const relay = Effect.fn("KinHandoff.relay")(function* (
@@ -1313,7 +1323,7 @@ const make = Effect.gen(function* () {
     if (source === undefined) return yield* missing();
     const to = yield* personNamedIn(ctx, input.to);
     return yield* relayTo(ctx, input, postTo, to, source).pipe(
-      Effect.tapError(() => report(false)),
+      Effect.tapError((error) => (refusedOverFiles(error) ? Effect.void : report(false))),
       Effect.tap(() => report(true)),
     );
 

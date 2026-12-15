@@ -26,8 +26,16 @@ import type { FilesActor } from "./visibility.ts";
 type Turn = Parameters<typeof filesForTurn>[0];
 const WAY_OUT =
   "An owner or co-owner can open it to them in Files, or send it by hand with Send to chat, which shows who can't open it.";
-const refuse = (why: string) =>
-  new KinChatError({ reason: "not_allowed", message: `${why} Nothing was sent.` });
+const refusals = new WeakSet<object>();
+/** A refusal over files: nothing was tried, so no "couldn't reach" line follows it. */
+export const refuseFiles = (why: string) => {
+  const error = new KinChatError({ reason: "not_allowed", message: `${why} Nothing was sent.` });
+  refusals.add(error);
+  return error;
+};
+export const refusedOverFiles = (error: unknown) =>
+  typeof error === "object" && error !== null && refusals.has(error);
+const refuse = refuseFiles;
 const KIND: Record<string, string> = { owner: "owner", co_owner: "co-owner", member: "member" };
 const person = (personId: KinPersonId): FilesActor => ({ _tag: "person", personId, ownTap: false });
 
@@ -128,5 +136,5 @@ export const sendFiles = Effect.fn("KinFiles.sendFiles")(function* <A, E, R, E2,
   const held = yield* kept(posted).pipe(Effect.orElseSucceed(() => copies));
   yield* drop(held);
   const names = found.filter((_, n) => held.some((one) => one.id === copies[n]?.id));
-  return { posted, names: names.map((one) => one.name) };
+  return { posted, names: names.map((one) => one.name), kept: held.map((one) => one.id) };
 });
