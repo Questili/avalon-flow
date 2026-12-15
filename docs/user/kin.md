@@ -847,6 +847,8 @@ watching it, for the company; notes, tasks and drafts it already made from that 
 Anything an agent would pass on from someone's own mailbox to anyone else (a teammate, a group, a
 shared chat) waits on one **Send** card in that person's own chat, showing the exact words and where
 they go.
+What an agent remembers from someone's own mailbox is kept private to that person, even from the
+owners.
 
 Google and Microsoft each need a sign-in client set up once; Settings shows the steps. If your
 company already has one for a mail app (a Google client, or a Microsoft app with a Web redirect and

@@ -175,6 +175,48 @@ it.effect("reads, queries, and snapshots memory items directly from ScopedMemory
   ),
 );
 
+it.effect("an item private to a person reaches only a turn of theirs alone", () =>
+  withMemoryEnv(({ memory, store, sql }) =>
+    Effect.gen(function* () {
+      const admitted = new Set<KinScopeId>([KIN_SCOPE_COMPANY]);
+      yield* store.write(
+        { orgId: orgA, scopeId: KIN_SCOPE_COMPANY, path: "claims/clm-1.md" },
+        { content: sampleClaim(), by: "agent", admitted },
+      );
+      yield* store.write(
+        { orgId: orgA, scopeId: KIN_SCOPE_COMPANY, path: "claims/clm-own.md" },
+        {
+          content: sampleClaim({ id: "clm-own", title: "Dentist on Friday" }).replace(
+            "links:",
+            "private_to: owner-1\nlinks:",
+          ),
+          by: "agent",
+          admitted,
+        },
+      );
+      yield* sql`INSERT INTO kin_wakeups (wakeup_id, org_id, agent_id, thread_id, model,
+          started_at, status, event_ids, audience)
+        VALUES ('wake-own', ${orgA}, ${leadA}, 'thread', 'test', 0, 'completed', '[]', 'owner_only'),
+          ('wake-other', ${orgA}, ${leadA}, 'thread', 'test', 0, 'completed', '[]', 'owner_only')`;
+      yield* sql`INSERT INTO kin_private_turns (org_id, wakeup_id, person_id, marked_at)
+        VALUES (${orgA}, 'wake-own', 'owner-1', 1), (${orgA}, 'wake-other', 'someone-else', 1)`;
+      const ids = (items: ReadonlyArray<{ head: { id: string } }>) => items.map((i) => i.head.id);
+      // No reader: the owner's screens, dreams, index and exports never see it.
+      expect(ids(yield* memory.items(orgA))).toEqual(["clm-1"]);
+      expect(ids(yield* memory.items(orgA, { lead: leadA }))).toEqual(["clm-1"]);
+      expect(ids(yield* memory.items(orgA, { lead: leadA, wakeup: "wake-other" }))).toEqual([
+        "clm-1",
+      ]);
+      expect(ids(yield* memory.items(orgA, { lead: leadA, wakeup: "wake-own" }))).toEqual([
+        "clm-1",
+        "clm-own",
+      ]);
+      // A new id never reuses one, though the turn can't see it.
+      expect([...(yield* memory.takenIds!(orgA))].toSorted()).toEqual(["clm-1", "clm-own"]);
+    }),
+  ),
+);
+
 it.effect("isolates L0 shadow scope from company scope and overlays it in triggers view", () =>
   withMemoryEnv(({ memory, store, sql }) =>
     Effect.gen(function* () {

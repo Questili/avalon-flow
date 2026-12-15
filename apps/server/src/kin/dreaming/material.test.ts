@@ -813,10 +813,28 @@ it.effect("leaves outside-stamped items out of dream material while keeping clea
       files: new Map([
         ["decisions/decision-outside-dream.md", stampedItem],
         ["decisions/decision-clean-dream.md", cleanItem],
+        // Review: one private to a person reached the dream, whose output is company memory.
+        [
+          "decisions/decision-private-dream.md",
+          fixtureItem({
+            id: "decision-private-dream",
+            kind: "decision",
+            title: "INVENTED-PRIVATE-DREAM-903",
+            trust: "owner",
+            said_by: "rhea",
+            source: "kin:chat:c1:message:m3",
+            private_to: "person-arjun",
+            body: "INVENTED-PRIVATE-DREAM-903.",
+          }),
+        ],
       ]),
     });
 
     const refs = material.entries.map((entry) => entry.ref);
+    assert.notInclude(refs, "memory:decisions/decision-private-dream.md");
+    assert.isFalse(
+      material.entries.some((entry) => entry.text.includes("INVENTED-PRIVATE-DREAM-903")),
+    );
     assert.notInclude(refs, "memory:decisions/decision-outside-dream.md");
     assert.include(refs, "memory:decisions/decision-clean-dream.md");
     assert.isFalse(
