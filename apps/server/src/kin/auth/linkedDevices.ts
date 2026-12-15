@@ -1,4 +1,4 @@
-import type { KinOrgId } from "@t3tools/contracts";
+import { AuthStandardClientScopes, type KinOrgId } from "@t3tools/contracts";
 import * as DateTime from "effect/DateTime";
 import * as Effect from "effect/Effect";
 import * as SqlClient from "effect/sql/SqlClient";
@@ -72,3 +72,35 @@ export const revokeLinkedDevices = Effect.fn("KinLinkedDevices.revoke")(function
     orgs: [...new Set([...devices, ...keys].map((row) => row.org_id))],
   };
 });
+
+/** The label a recovery code's pairing link carries; its code is spent, so it is never revoked here. */
+export const KIN_RECOVERY_PAIRING_LABEL = "Recovery code";
+
+const STANDARD_GRANT = JSON.stringify(AuthStandardClientScopes);
+
+/**
+ * When an owner-grade session (the full standard grant) is signed out, revokes every unspent
+ * pairing link that hands out that grant: a link the removed device made in its last minutes would
+ * otherwise bring it back as a new owner session. The links last minutes, so a link another device
+ * just made costs one more tap. A teammate's invite links are `kin_people_invites`, untouched here.
+ */
+export const revokeOwnerPairingLinks = Effect.fn("KinLinkedDevices.revokeOwnerPairingLinks")(
+  function* (sql: SqlClient.SqlClient, signedOut: ReadonlyArray<string>) {
+    if (signedOut.length === 0) return 0;
+    const owners = yield* sql`SELECT 1 FROM auth_sessions s
+      WHERE s.session_id IN ${sql.in(signedOut)}
+      AND NOT EXISTS (SELECT 1 FROM json_each(${STANDARD_GRANT}) wanted
+        WHERE wanted.value NOT IN (SELECT value FROM json_each(s.scopes)))
+      LIMIT 1`;
+    if (owners.length === 0) return 0;
+    const now = DateTime.formatIso(yield* DateTime.now);
+    const revoked = yield* sql<{ id: string }>`UPDATE auth_pairing_links SET revoked_at = ${now}
+      WHERE revoked_at IS NULL AND consumed_at IS NULL AND expires_at > ${now}
+      AND subject = 'one-time-token'
+      AND (label IS NULL OR label != ${KIN_RECOVERY_PAIRING_LABEL})
+      AND NOT EXISTS (SELECT 1 FROM json_each(${STANDARD_GRANT}) wanted
+        WHERE wanted.value NOT IN (SELECT value FROM json_each(auth_pairing_links.scopes)))
+      RETURNING id`;
+    return revoked.length;
+  },
+);

@@ -692,6 +692,69 @@ it.effect("the owner lists and removes their own paired devices", () =>
   }).pipe(Effect.provide(layer)),
 );
 
+it.effect.each(["remove", "sign out others"] as const)(
+  "an owner device signed out (%s) takes the owner's open pairing links with it, and nothing else",
+  (how) =>
+    Effect.gen(function* () {
+      const service = yield* People.KinPeople;
+      const identity = yield* KinIdentity;
+      const sessions = yield* SessionStore;
+      const auth = yield* EnvironmentAuth;
+      const sql = yield* SqlClient.SqlClient;
+      const { orgId, personId } = identity.owner;
+      const browser = yield* sessions.issue({
+        subject: "browser",
+        scopes: [AuthKinChatScope, AuthAccessWriteScope, ...AuthStandardClientScopes],
+        client: { label: "Invented browser", deviceType: "desktop" },
+      });
+      const device = yield* sessions.issue({
+        subject: "browser",
+        scopes: AuthStandardClientScopes,
+        client: { label: "Invented phone", deviceType: "mobile" },
+      });
+      yield* sql`INSERT INTO kin_session_bindings (session_id, org_id, person_id, bound_at)
+        VALUES (${browser.sessionId}, ${orgId}, ${personId}, 0)`;
+      yield* pairSession(device.sessionId);
+      const asking = yield* sessions.verify(browser.token);
+      // Minted in the device's last minutes: a full owner link, a narrow one, and a recovery code's.
+      const ownerLink = yield* auth.createPairingLink({ ttl: Duration.minutes(5) });
+      const narrowLink = yield* auth.createPairingLink({
+        ttl: Duration.minutes(5),
+        scopes: [AuthOrchestrationReadScope],
+      });
+      const recoveryLink = yield* auth.createPairingLink({
+        ttl: Duration.minutes(5),
+        label: "Recovery code",
+      });
+      const invite = yield* service.createInvite(asking, { orgId, displayName: "Robin" });
+
+      if (how === "remove")
+        assert.deepStrictEqual(
+          yield* service.revokeDevice(asking, { orgId, personId, sessionId: device.sessionId }),
+          { revoked: true },
+        );
+      else assert.isAbove(yield* auth.revokeOtherClientSessions(browser.sessionId), 0);
+
+      const redeem = (credential: string) =>
+        auth
+          .exchangeBootstrapCredentialForAccessToken(credential, undefined, {
+            deviceType: "mobile",
+          })
+          .pipe(Effect.result);
+      assert.strictEqual((yield* redeem(ownerLink.credential))._tag, "Failure");
+      // Removing one device leaves a narrower link and a spent recovery code's link alone; T3 Code's
+      // "sign out other devices" already ends every unspent link.
+      const leftAlone = how === "remove" ? "Success" : "Failure";
+      assert.strictEqual((yield* redeem(narrowLink.credential))._tag, leftAlone);
+      assert.strictEqual((yield* redeem(recoveryLink.credential))._tag, leftAlone);
+      // A teammate's invite is not an owner pairing link: it still joins.
+      assert.strictEqual(
+        (yield* service.accept({ secret: invite.secret })).person.displayName,
+        "Robin",
+      );
+    }).pipe(Effect.provide(layer)),
+);
+
 it.effect("a device that paired as T3 Code's app lists under Avalon Flow's name", () =>
   Effect.gen(function* () {
     const service = yield* People.KinPeople;

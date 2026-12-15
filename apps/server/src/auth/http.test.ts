@@ -160,6 +160,7 @@ it.effect("sets the selected browser session cookies through the HTTP route", ()
             requestContext,
           );
           expect(pairingResponse.status).toBe(200);
+          expect(pairingResponse.headers.get("cache-control")).toBe("no-store");
           // Only a session with a proof key can bind a code to it.
           const unboundKeyResponse = await environmentA.handler(
             postJson(
