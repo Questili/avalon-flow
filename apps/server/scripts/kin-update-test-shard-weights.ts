@@ -1,7 +1,7 @@
-// Refresh from our Test Server jobs (ubuntu-24.04, concurrency 2), not local timings.
-// node apps/server/scripts/kin-update-test-shard-weights.ts /path/to/Test_Server_*.txt
-// Run from the repo root. Uncached Vitest JSON reports (.json) also work; keep them
-// separate because JSON measures test intervals, not the full Vitest Duration.
+// Refresh from Test Server CI logs (ubuntu-24.04), not local timings. From the repo root:
+// node apps/server/scripts/kin-update-test-shard-weights.ts [--keep-missing] Test_Server_*.txt
+// --keep-missing keeps the weight of a file the logs never ran: only when CI's cache timed just
+// the files a change re-priced. Uncached Vitest JSON reports (.json) work too, never mixed with logs.
 import * as NodeRuntime from "@effect/platform-node/NodeRuntime";
 import * as NodeServices from "@effect/platform-node/NodeServices";
 import * as Console from "effect/Console";
@@ -9,9 +9,9 @@ import * as Effect from "effect/Effect";
 import * as FileSystem from "effect/FileSystem";
 import * as Path from "effect/Path";
 import * as Schema from "effect/Schema";
-import { Argument, Command } from "effect/cli";
+import { Argument, Command, Flag } from "effect/cli";
 
-import { executedFileSeconds } from "../../../scripts/lib/kin-shard-timings.ts";
+import { executedFileSeconds, shardWeights } from "../../../scripts/lib/kin-shard-timings.ts";
 import { shardedTestFiles } from "../../../scripts/lib/sharded-tests.ts";
 
 const decodeReport = Schema.decodeUnknownEffect(
@@ -24,9 +24,9 @@ const decodeReport = Schema.decodeUnknownEffect(
   ),
 );
 
-const encodeWeights = Schema.encodeEffect(
-  Schema.fromJsonString(Schema.Record(Schema.String, Schema.Finite), { space: 2 }),
-);
+const Weights = Schema.Record(Schema.String, Schema.Finite);
+const encodeWeights = Schema.encodeEffect(Schema.fromJsonString(Weights, { space: 2 }));
+const decodeWeights = Schema.decodeUnknownEffect(Schema.fromJsonString(Weights));
 
 class InvalidShardTimings extends Schema.TaggedError<
   InvalidShardTimings,
@@ -35,8 +35,14 @@ class InvalidShardTimings extends Schema.TaggedError<
 
 const command = Command.make(
   "kin-update-test-shard-weights",
-  { inputs: Argument.String("inputs").pipe(Argument.atLeast(1)) },
-  Effect.fn("kinUpdateTestShardWeights")(function* ({ inputs }) {
+  {
+    inputs: Argument.String("inputs").pipe(Argument.atLeast(1)),
+    keepMissing: Flag.Boolean("keep-missing").pipe(
+      Flag.withDescription("Keep the current weight of a file the logs never ran."),
+      Flag.withDefault(false),
+    ),
+  },
+  Effect.fn("kinUpdateTestShardWeights")(function* ({ inputs, keepMissing }) {
     const fs = yield* FileSystem.FileSystem;
     const path = yield* Path.Path;
     const serverDir = yield* path
@@ -79,7 +85,11 @@ const command = Command.make(
         for (const [key, seconds] of executedFileSeconds(contents)) record(key, seconds);
       }
     }
-    const missing = [...keys].filter((key) => !samples.has(key)).sort();
+    const weightsPath = path.join(serverDir, "src/testUtils/kinShardWeights.json");
+    const kept = keepMissing
+      ? yield* decodeWeights(yield* fs.readFileString(weightsPath))
+      : undefined;
+    const { weights, fromLogs, fromKept, missing } = shardWeights(keys, samples, kept);
     if (keys.size === 0 || missing.length > 0) {
       return yield* new InvalidShardTimings({
         message:
@@ -87,22 +97,10 @@ const command = Command.make(
           (missing.length === 0 ? "" : ` Missing:\n${missing.join("\n")}`),
       });
     }
-    const weights = Object.fromEntries(
-      [...samples.keys()].sort().map((key) => {
-        const values = samples.get(key)!.sort((a, b) => a - b);
-        const median =
-          (values[Math.floor((values.length - 1) / 2)]! + values[Math.floor(values.length / 2)]!) /
-          2;
-        return [key, Number(median.toFixed(3))] as const;
-      }),
-    );
     const json = yield* encodeWeights(weights);
-    yield* fs.writeFileString(
-      path.join(serverDir, "src/testUtils/kinShardWeights.json"),
-      `${json}\n`,
-    );
+    yield* fs.writeFileString(weightsPath, `${json}\n`);
     yield* Console.log(
-      `Recorded ${samples.size} server test shard weights from ${[...samples.values()].reduce((sum, values) => sum + values.length, 0)} executed-file samples.`,
+      `Recorded ${fromLogs} server test shard weights from ${[...samples.values()].reduce((sum, values) => sum + values.length, 0)} executed-file samples; kept ${fromKept} current weights.`,
     );
   }),
 ).pipe(Command.withDescription("Refresh server shard weights from GitHub CI timings."));
