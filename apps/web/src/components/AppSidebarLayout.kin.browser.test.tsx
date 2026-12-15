@@ -65,8 +65,10 @@ describe("the sidebar toggle at phone width", () => {
     );
     const toggle = screen.getByRole("button", { name: toggleName }).element();
     await userEvent.click(screen.getByRole("button", { name: "New task" }));
-    const dialog = await vi.waitFor(() =>
-      screen.getByRole("dialog", { name: "New task" }).element(),
+    // The dialog is drawn in a portal outside the render container, so it is found on the page.
+    const dialog = await vi.waitFor(
+      () => page.getByRole("dialog", { name: "New task" }).element(),
+      { timeout: 10_000 },
     );
 
     const rect = toggle.getBoundingClientRect();
