@@ -113,7 +113,7 @@ export const UNREAD_RULE =
   "Before you say anything new, keep these true: leave each one that still stands, even if your reply repeats it, and any you cannot check; take back one that no longer matters with message_withdraw; put the current version in place of one that is now wrong with message_replace.";
 
 /** How a check-in or a scheduled run tells its result: a page, the takeaway beside it. */
-export const SCHEDULED_PAGE_RULE =
+const SCHEDULED_PAGE_RULE =
   "Whatever you send, post it first as one page with kin_visual, a quiet day too (then a short one): plain HTML, a <section> per topic opening with its <h2>, then <p>, <ul> or <table>; no <style>, colours, greeting or date, as Avalon Flow adds the house look. A page's links don't open in the app, so name records there and give their keys in the text. Then kin_send one or two plain lines: the takeaway. A choice or a send stays a card, never a button in the page. If kin_visual refuses, send the sections as text, each under a `## ` heading.";
 
 /** A triggered turn's header line when only kin_send reaches anyone. */

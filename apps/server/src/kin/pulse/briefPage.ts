@@ -7,7 +7,7 @@ import * as SqlClient from "effect/sql/SqlClient";
  * over the page's theme (`t3-theme`: the app's fonts and colours, light and dark), draws them the
  * same way every day. Nothing moves and nothing loads.
  */
-export const BRIEF_PAGE_STYLE =
+const BRIEF_PAGE_STYLE =
   '<style id="kin-brief">' +
   "body{font-size:15px;line-height:1.5}" +
   "section{padding:12px 0;border-top:1px solid var(--border)}" +
