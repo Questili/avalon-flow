@@ -424,7 +424,7 @@ it.effect(
           amount: true,
         });
         assert.isFalse(moneyListScheduled.ok);
-        assert.include(moneyListScheduled.text, "Only the owner or a co-owner");
+        assert.include(moneyListScheduled.text, "Only an owner");
         // Runaway bound: a scheduled run cannot create, modify or cancel schedules or reminders.
         assert.isFalse((yield* personal(scheduledEventId)).ok);
         assert.isFalse((yield* remind(scheduledEventId, "Runaway reminder")).ok);
