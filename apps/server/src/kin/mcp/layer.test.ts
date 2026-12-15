@@ -97,7 +97,7 @@ import { isT3Tool } from "../lead/t3Calls.ts";
 import { BILLS_REFUSAL, BILLS_THREAD_PREFIX, BILLS_TOOLS } from "../lead/billsOnly.ts";
 import { REVIEW_REFUSAL, REVIEW_THREAD_PREFIX, REVIEW_TOOLS } from "../lead/outsideReview.ts";
 import { TRIAGE_REFUSAL } from "../lead/outsideTriage.ts";
-import { PRIVATE_MEMORY } from "../connections/privateTurn.ts";
+import { PRIVATE_NOTES } from "../connections/privateTurn.ts";
 import {
   APPROVED_REFUSAL,
   approvedRefusal,
@@ -3308,9 +3308,10 @@ it.effect.each(["enabled", "disabled", "run-now"] as const)(
         const memoryArgs = { kind: "claim", title: "Invented", body: "Invented" };
         const [ownerRow] = yield* sql<{ name: string }>`SELECT display_name AS name FROM kin_people
           WHERE org_id = ${person.orgId} AND person_id = ${person.personId}`;
-        const privateRefusal = PRIVATE_MEMORY(ownerRow!.name);
-        assert.include(yield* call("memory_write", memoryArgs), privateRefusal);
-        assert.include(yield* proxyCall("memory_write", memoryArgs), privateRefusal);
+        const privateRefusal = PRIVATE_NOTES(ownerRow!.name);
+        const journalArgs = { text: "Invented" };
+        assert.include(yield* call("kin_journal", journalArgs), privateRefusal);
+        assert.include(yield* proxyCall("kin_journal", journalArgs), privateRefusal);
         yield* sql`DELETE FROM kin_private_turns
           WHERE org_id = ${person.orgId} AND wakeup_id = ${gateWakeId}`;
         // Bills gate:

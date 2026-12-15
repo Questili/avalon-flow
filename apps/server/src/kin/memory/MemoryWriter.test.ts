@@ -362,6 +362,15 @@ it.effect("leaverChatOwn atomically purges departing person's private memory sco
         { orgId: orgA, scopeId: KIN_SCOPE_COMPANY, path: "MEMORY.md" },
         { content: "Company shared memory", by: "agent", admitted: new Set([KIN_SCOPE_COMPANY]) },
       );
+      // An item saved private to them (`private_to`), in its first and a later version.
+      const theirs = { orgId: orgA, scopeId: KIN_SCOPE_COMPANY, path: "claims/own-mail.md" };
+      const company = new Set([KIN_SCOPE_COMPANY]);
+      for (const words of ["Leaver's dentist", "Leaver's dentist, moved"])
+        yield* store.write(theirs, {
+          content: `---\nid: own-mail\nprivate_to: ${leaverA}\n---\n${words}\n`,
+          by: "agent",
+          admitted: company,
+        });
 
       yield* leaverChatOwn({
         orgId: orgA,
@@ -389,6 +398,10 @@ it.effect("leaverChatOwn atomically purges departing person's private memory sco
           new Set([KIN_SCOPE_COMPANY]),
         ),
       ).toBe("Company shared memory");
+      expect(yield* store.read(theirs, company)).toBe("");
+      // Only the emptied text is left: both versions that held their words are gone.
+      const kept = yield* store.history(theirs, company);
+      expect(kept.map((version) => version.byKind)).toEqual(["system"]);
     }),
   ),
 );

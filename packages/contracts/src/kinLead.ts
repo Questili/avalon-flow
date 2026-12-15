@@ -526,6 +526,9 @@ export const MemoryItemFrontMatter = Schema.Struct({
   shared_from: Schema.optional(MemoryItemSharedFrom),
   // A reminder set for the chat it was asked in (not someone's own): it fires there. Server-written.
   for_chat: Schema.optional(Schema.Literal(true)),
+  // Saved in a turn that read this person's own mailbox: only a turn that is theirs alone sees
+  // it, never the owner's memory, index or the team. Server-written.
+  private_to: Schema.optional(KinPersonId),
 });
 export type MemoryItemFrontMatter = typeof MemoryItemFrontMatter.Type;
 

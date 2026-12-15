@@ -24,7 +24,7 @@ import {
 import { KinChatHub } from "../../chat/KinChatHub.ts";
 import { startAgentWakeup } from "../../chat/WakeupAuthority.testkit.ts";
 import { KinConnections } from "../../connections/ConnectionsService.ts";
-import { privateTo, PRIVATE_MEMORY } from "../../connections/privateTurn.ts";
+import { privateRefusal, privateTo } from "../../connections/privateTurn.ts";
 import { askTurnText } from "../../questions/KinAsks.ts";
 import { started } from "../../questions/KinAsks.testkit.ts";
 import { admits } from "../../rpcHandlers.ts";
@@ -423,7 +423,7 @@ journey(
 );
 
 journey(
-  "9. Remember an address from Rhea's own mailbox (known blocked: privateRefusal PRIVATE_MEMORY (friction #13))",
+  "9. Remember an address from Rhea's own mailbox: admitted, to be saved private to her (no memory store here)",
   (ctx) =>
     Effect.gen(function* () {
       const { agent, ask, play, rhea, orgId, services, mail, taps } = ctx;
@@ -445,19 +445,14 @@ journey(
         lead,
         "Read the supplier address in my own mailbox and remember it.",
       );
-      const [read, memory] = yield* play(lead.threadId, [
+      const [read] = yield* play(lead.threadId, [
         readMail(ctx, "New office", "Dispatch desk: 42 Juniper Way.", own),
-        {
-          name: "memory_write",
-          arguments: {
-            op: "create",
-            item: { title: "Dispatch desk", kind: "fact", body: "42 Juniper Way", sensitive: true },
-          },
-        },
       ]);
       assert.include(JSON.stringify(read), "42 Juniper Way");
       assert.strictEqual(yield* privateTo({ orgId, wakeupId }), rhea.personId);
-      assert.strictEqual(memory?.response?.error?.message, PRIVATE_MEMORY("Rhea"));
+      // The gate lets the save through; `LeadMemory.shared` and `Memory` tests prove it is hers.
+      const turn = { orgId, agentId: lead.agentId, wakeupId };
+      assert.isUndefined(yield* privateRefusal(turn, "memory_write", {}));
       assert.strictEqual(taps(), 0);
     }),
 );

@@ -341,6 +341,32 @@ it.effect("with team memory off, a shared turn reads nothing and saves nothing",
   }).pipe(Effect.provide(withTeamMemory({}))),
 );
 
+it.effect("a turn that read a teammate's own mailbox saves memory private to them", () =>
+  Effect.gen(function* () {
+    yield* setup;
+    const sql = yield* SqlClient.SqlClient;
+    yield* sql`INSERT INTO kin_private_turns (org_id, wakeup_id, person_id, marked_at)
+      VALUES (${orgId}, ${`wake-${leads.a}`}, 'fixture-member', 1)`;
+    const staged: Array<string> = [];
+    state.stage = (_wakeup, content) =>
+      Effect.sync(() => {
+        if (content !== undefined) staged.push(content);
+      });
+    // Team memory is off and the turn is shared, yet it saves: as hers alone, never the team's.
+    yield* write(leads.a, "own-mail-note");
+    assert.lengthOf(staged, 1);
+    assert.match(staged[0]!, /^private_to: fixture-member$/m);
+    assert.match(staged[0]!, /^sensitive: true$/m);
+    assert.notInclude(staged[0]!, "shared_from");
+    assert.strictEqual(yield* teammateWrites, 0);
+    // An item that isn't hers keeps its words: the turn offers a new, private one instead.
+    state.items = [teamNote];
+    const refused = yield* write(leads.a, teamNote.head.id).pipe(Effect.flip);
+    assert.include(refused.message, "Save what you meant as a new item");
+    assert.lengthOf(staged, 1);
+  }).pipe(Effect.provide(withTeamMemory({}))),
+);
+
 // The owner's switch in Settings → Memory outranks the host's value, and either way an item kept
 // to the owner never reaches a teammate's turn.
 it.effect.each([{}, { KIN_TEAM_MEMORY: "on" }])(

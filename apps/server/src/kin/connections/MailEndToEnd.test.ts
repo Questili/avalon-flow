@@ -145,7 +145,7 @@ import { approvedWords } from "../lead/approvedDraft.ts";
 import { approvalDedupeKey, approvalEventId } from "../questions/approval.ts";
 import {
   inheritPrivacy,
-  PRIVATE_MEMORY,
+  PRIVATE_NOTES,
   PRIVATE_WRITE,
   privateRefusal,
   privateTo,
@@ -9589,10 +9589,9 @@ describe("Kin mail end to end, on a fake mailbox", () => {
         );
         yield* callTool(ACCOUNTS, "mail_search", { query: "November" });
         assert.strictEqual(yield* privateTo(turn), owner);
-        assert.strictEqual(
-          yield* privateRefusal(turn, "memory_write", {}),
-          PRIVATE_MEMORY("Arjun"),
-        );
+        // What it saves is his alone (`private_to`); his journal and the team get nothing.
+        assert.isUndefined(yield* privateRefusal(turn, "memory_write", {}));
+        assert.strictEqual(yield* privateRefusal(turn, "kin_journal", {}), PRIVATE_NOTES("Arjun"));
       }),
     ),
   );
@@ -9908,10 +9907,7 @@ describe("Kin mail end to end, on a fake mailbox", () => {
         assert.strictEqual(renderSource(stamp, true), "a mail");
         assert.notStrictEqual(renderSource(stamp, false, member), "a mail");
         assert.isUndefined(yield* privateRefusal(turn, "record_comment", {}));
-        assert.strictEqual(
-          yield* privateRefusal(turn, "memory_write", {}),
-          PRIVATE_MEMORY("Meera"),
-        );
+        assert.isUndefined(yield* privateRefusal(turn, "memory_write", {}));
         // A wake nobody asked in person: only reads, her own chat and her card.
         const chatId = `cos-${member}`;
         const event = {
@@ -9940,10 +9936,8 @@ describe("Kin mail end to end, on a fake mailbox", () => {
         yield* callTool(MEERA, "mail_search", { query: "kickoff" });
         for (const tool of ["record_comment", "kin_relay", "kin_hand_off", "touch_log"])
           assert.strictEqual(yield* privateRefusal(woken, tool, {}), PRIVATE_WRITE("Meera"), tool);
-        assert.strictEqual(
-          yield* privateRefusal(woken, "memory_write", {}),
-          PRIVATE_MEMORY("Meera"),
-        );
+        assert.isUndefined(yield* privateRefusal(woken, "memory_write", {}));
+        assert.strictEqual(yield* privateRefusal(woken, "kin_journal", {}), PRIVATE_NOTES("Meera"));
         assert.isUndefined(yield* privateRefusal(woken, "kin_chat_post", { chatId }));
         assert.strictEqual(
           yield* privateRefusal(woken, "kin_chat_post", { chatId: "cos-owner" }),
