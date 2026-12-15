@@ -118,10 +118,33 @@ const settledWaiting = Effect.fn("KinOpen.settledWaiting")(function* (
   items: ReadonlyArray<KinWaitingItem>,
 ) {
   const sql = yield* SqlClient.SqlClient;
-  const ids = items.filter((item) => item.widgetId !== null).map((item) => item.waitingId);
+  const withWidget = items.filter(
+    (
+      item,
+    ): item is KinWaitingItem & { readonly widgetId: NonNullable<KinWaitingItem["widgetId"]> } =>
+      item.widgetId !== null,
+  );
   const settled = new Map<string, WaitingSettled>();
-  for (let start = 0; start < ids.length; start += CHUNK)
-    for (const row of yield* sql<{ waitingId: string; reason: WaitingSettled | null }>`SELECT
+  for (let start = 0; start < withWidget.length; start += CHUNK) {
+    const chunk = withWidget.slice(start, start + CHUNK);
+    const ids = chunk.map((item) => item.waitingId);
+    const widgetIds = [...new Set(chunk.map((item) => item.widgetId))];
+    for (const row of yield* sql<{ waitingId: string; reason: WaitingSettled | null }>`WITH
+        q_by_widget(widget_id, state) AS (
+          SELECT q.widget_id, q.state FROM kin_questions q
+            WHERE q.org_id = ${orgId} AND q.widget_id IS NOT NULL
+              AND q.widget_id IN ${sql.in(widgetIds)}
+          UNION ALL
+          SELECT q.raise_widget_id, q.state FROM kin_questions q
+            WHERE q.org_id = ${orgId} AND q.raise_widget_id IS NOT NULL
+              AND q.raise_widget_id IN ${sql.in(widgetIds)}
+        ),
+        q_settled(widget_id) AS (
+          SELECT widget_id FROM q_by_widget
+            GROUP BY widget_id
+            HAVING MAX(CASE WHEN state = 'open' THEN 1 ELSE 0 END) = 0
+        )
+      SELECT
         w.waiting_id AS "waitingId",
         CASE
           WHEN w.reason = 'approval' AND NOT EXISTS (SELECT 1 FROM kin_pending_actions pa
@@ -132,10 +155,7 @@ const settledWaiting = Effect.fn("KinOpen.settledWaiting")(function* (
               FROM kin_records e WHERE e.org_id = ca.org_id AND e.record_id = ca.entry_record_id
                 AND e.state = 'dropped' AND ${carriesEntry(sql, "ca")})))
             THEN 'send_not_open'
-          WHEN EXISTS (SELECT 1 FROM kin_questions q WHERE q.org_id = w.org_id
-              AND (q.widget_id = w.widget_id OR q.raise_widget_id = w.widget_id))
-            AND NOT EXISTS (SELECT 1 FROM kin_questions q WHERE q.org_id = w.org_id
-              AND q.state = 'open' AND (q.widget_id = w.widget_id OR q.raise_widget_id = w.widget_id))
+          WHEN qs.widget_id IS NOT NULL
             THEN 'question_settled'
           -- Avalon Flow's suggestion ran out at its time limit, before the sweep closes its card.
           WHEN EXISTS (SELECT 1 FROM kin_recommendations r WHERE r.org_id = w.org_id
@@ -145,10 +165,12 @@ const settledWaiting = Effect.fn("KinOpen.settledWaiting")(function* (
         END AS reason
       FROM kin_waiting w
       LEFT JOIN kin_widgets g ON g.org_id = w.org_id AND g.widget_id = w.widget_id
-      WHERE w.org_id = ${orgId} AND w.waiting_id IN ${sql.in(ids.slice(start, start + CHUNK))}
+      LEFT JOIN q_settled qs ON qs.widget_id = w.widget_id
+      WHERE w.org_id = ${orgId} AND w.waiting_id IN ${sql.in(ids)}
         AND w.widget_id IS NOT NULL
       ORDER BY w.waiting_id`)
       if (row.reason !== null) settled.set(row.waitingId, row.reason);
+  }
   return settled;
 });
 
