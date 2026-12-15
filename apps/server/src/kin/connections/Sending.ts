@@ -22,7 +22,7 @@ import type * as SqlError from "effect/sql/SqlError";
 
 import { kinClaimText } from "@t3tools/shared/kinShownText";
 import { capText, oneLine } from "../text.ts";
-import { chatReaders, keysIn } from "../chat/messageLinks.ts";
+import { chatReaders, keysIn, numbersIn } from "../chat/messageLinks.ts";
 import { readStoredFile } from "../gendocs/brand.ts";
 import { ownerLevel } from "../people/KinAccess.ts";
 import * as KinShell from "../shell/KinShell.ts";
@@ -498,42 +498,98 @@ const isGatewayError = Schema.is(KinGatewayError);
 export const isTooBig = (error: unknown) => isGatewayError(error) && error.status === 413;
 
 /**
- * The task a mail with no document of its own is about: the one open task that the person's
- * messages waking this turn, with the mail's own words, name by key, among tasks everyone in
- * the chat may see. `null` when they name none or more than one.
+ * The entry a mail with no document of its own is about: the entry an earlier sent mail in the
+ * same thread already carried, else the one open task, invoice or quote named by key or issued
+ * number in the waking messages and mail words (or waking this turn from the pulse), among entries
+ * everyone in the chat may see. `null` when none or more than one matches.
  */
-export const namedTask = Effect.fn("KinSending.namedTask")(function* (
+export const namedEntry = Effect.fn("KinSending.namedEntry")(function* (
   turn: { readonly orgId: KinOrgId; readonly wakeupId: string; readonly chatId: string },
-  words: ReadonlyArray<string>,
+  input: {
+    readonly connectionId?: string | undefined;
+    readonly threadId?: string | null | undefined;
+    readonly words: ReadonlyArray<string>;
+  },
 ) {
   const sql = yield* SqlClient.SqlClient;
+  let cachedViewer: Effect.Success<ReturnType<typeof chatReaders>> | undefined;
+  const viewerOf = Effect.fnUntraced(function* () {
+    return (cachedViewer ??= yield* chatReaders(turn.orgId, turn.chatId));
+  });
+  if (input.threadId != null && input.connectionId !== undefined) {
+    const viewer = yield* viewerOf();
+    const linked = yield* sql<{ recordId: string }>`
+      WITH thread_entries AS (
+        SELECT COALESCE(
+          k.entry_record_id,
+          (SELECT json_extract(f.value, '$.entryRecordId')
+            FROM json_each(k.payload_json, '$.attachments') f
+            WHERE json_extract(f.value, '$.entryRecordId') IS NOT NULL
+            LIMIT 1)
+        ) AS "recordId"
+        FROM kin_connection_asks k
+        WHERE k.org_id = ${turn.orgId} AND k.connection_id = ${input.connectionId}
+          AND k.state = 'sent' AND k.done_at IS NOT NULL
+          AND k.tool_name IN ${sql.in([MAIL_TOOL.send, MAIL_TOOL.reply])}
+          AND ((json_valid(k.result_json) AND json_extract(k.result_json, '$.threadId') = ${input.threadId})
+            OR json_extract(k.payload_json, '$.threadId') = ${input.threadId})
+      )
+      SELECT DISTINCT r.record_id AS "recordId"
+      FROM thread_entries t
+      JOIN kin_records r ON r.org_id = ${turn.orgId} AND r.record_id = t."recordId"
+      WHERE t."recordId" IS NOT NULL AND ${seenBy(sql, viewer)}
+      ORDER BY r.record_id LIMIT 2`;
+    if (linked.length === 1) return linked[0]!.recordId;
+  }
   const asked = yield* sql<{ body: string }>`SELECT m.body FROM kin_events e
     JOIN kin_messages m ON m.org_id = e.org_id
       AND m.message_id = json_extract(e.json, '$.messageId')
     WHERE e.org_id = ${turn.orgId} AND e.wakeup_id = ${turn.wakeupId} AND e.tag = 'chat.message'
       AND m.chat_id = ${turn.chatId} AND m.author_kind = 'human' AND m.status = 'posted'
     ORDER BY m.seq`;
-  const keys = [...new Set([...asked.map((one) => one.body), ...words].flatMap(keysIn))];
-  // A follow-up woken for one person in this chat (`draftWake.ts`) is its own task's.
-  const woken =
-    keys.length > 0
-      ? []
-      : (yield* sql<{ recordId: string }>`SELECT DISTINCT f.subject_record_id AS "recordId"
-          FROM kin_events e, json_each(e.json, '$.factKeys') k
-          JOIN kin_pulse_facts f ON f.org_id = e.org_id AND f.fact_key = k.value
-          WHERE e.org_id = ${turn.orgId} AND e.wakeup_id = ${turn.wakeupId} AND e.tag = 'pulse'
-            AND json_extract(e.json, '$.chatId') = ${turn.chatId}
-            AND f.subject_record_id IS NOT NULL
-          ORDER BY f.subject_record_id`).map((row) => row.recordId);
-  if (keys.length === 0 && woken.length === 0) return null;
-  const viewer = yield* chatReaders(turn.orgId, turn.chatId);
-  const tasks = yield* sql<{ recordId: string }>`SELECT r.record_id AS "recordId"
+  const texts = [...asked.map((one) => one.body), ...input.words];
+  const keys = [...new Set(texts.flatMap(keysIn))];
+  const numbers = [...new Set(texts.flatMap(numbersIn).map((one) => one.toLowerCase()))];
+  if (keys.length > 0 || numbers.length > 0) {
+    const viewer = yield* viewerOf();
+    const matched = yield* sql<{ recordId: string }>`SELECT r.record_id AS "recordId"
+      FROM kin_records r
+      WHERE r.org_id = ${turn.orgId}
+        AND r.register_id IN ('work', 'invoices', 'quotes')
+        AND r.state NOT IN ('done', 'dropped')
+        AND (
+          ${keys.length > 0 ? sql`r.key IN ${sql.in(keys)}` : sql`0`}
+          OR ${
+            numbers.length > 0
+              ? sql`(r.register_id IN ('invoices', 'quotes')
+                  AND json_type(r.fields_json, '$.number') = 'text'
+                  AND lower(trim(json_extract(r.fields_json, '$.number'))) IN ${sql.in(numbers)})`
+              : sql`0`
+          }
+        )
+        AND ${seenBy(sql, viewer)}
+      ORDER BY r.record_id LIMIT 2`;
+    if (matched.length === 1) return matched[0]!.recordId;
+    if (matched.length > 1) return null;
+  }
+  if (keys.length > 0) return null;
+  // A follow-up woken from the pulse (`draftWake.ts` or overdue chase) is its own entry's.
+  const woken = (yield* sql<{ recordId: string }>`SELECT DISTINCT f.subject_record_id AS "recordId"
+    FROM kin_events e, json_each(e.json, '$.factKeys') k
+    JOIN kin_pulse_facts f ON f.org_id = e.org_id AND f.fact_key = k.value
+    WHERE e.org_id = ${turn.orgId} AND e.wakeup_id = ${turn.wakeupId} AND e.tag = 'pulse'
+      AND (json_extract(e.json, '$.chatId') IS NULL OR json_extract(e.json, '$.chatId') = ${turn.chatId})
+      AND f.subject_record_id IS NOT NULL
+    ORDER BY f.subject_record_id`).map((row) => row.recordId);
+  if (woken.length === 0) return null;
+  const viewer = yield* viewerOf();
+  const entries = yield* sql<{ recordId: string }>`SELECT r.record_id AS "recordId"
     FROM kin_records r
-    WHERE r.org_id = ${turn.orgId} AND r.register_id = 'work'
-      AND ${keys.length > 0 ? sql`r.key IN ${sql.in(keys)}` : sql`r.record_id IN ${sql.in(woken)}`}
+    WHERE r.org_id = ${turn.orgId} AND r.register_id IN ('work', 'invoices', 'quotes')
+      AND r.record_id IN ${sql.in(woken)}
       AND r.state NOT IN ('done', 'dropped') AND ${seenBy(sql, viewer)}
     ORDER BY r.record_id LIMIT 2`;
-  return tasks.length === 1 ? tasks[0]!.recordId : null;
+  return entries.length === 1 ? entries[0]!.recordId : null;
 });
 
 /** Whether every attached file is still the version the card showed. */
@@ -1740,12 +1796,14 @@ export const sentMail = Effect.fn("KinSending.sentMail")(function* (input: {
     payload: string;
     result: string | null;
     doneAt: number;
+    entryRecordId: string | null;
     connectionId: string;
     label: string;
     accountLabel: string | null;
     confirmedBy: string | null;
     draftedBy: string | null;
   }>`SELECT k.payload_json AS payload, k.result_json AS result, k.done_at AS "doneAt",
+      k.entry_record_id AS "entryRecordId",
       k.connection_id AS "connectionId", c.label, c.account_label AS "accountLabel",
       p.display_name AS "confirmedBy", a.display_name AS "draftedBy"
     FROM kin_connection_asks k
@@ -1777,6 +1835,7 @@ export const sentMail = Effect.fn("KinSending.sentMail")(function* (input: {
     if (prepared?._tag !== "email") continue;
     const matches =
       !filtered ||
+      (row.entryRecordId !== null && ids.has(row.entryRecordId)) ||
       prepared.attachments.some(
         (one) =>
           ids.has(one.recordId) || (one.entryRecordId !== null && ids.has(one.entryRecordId)),

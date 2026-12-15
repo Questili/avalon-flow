@@ -89,8 +89,10 @@ import * as Memory from "../memory/Memory.ts";
 import type { MemoryItem } from "../memory/MemoryCache.ts";
 import { fingerprint } from "../memory/sensitivity.ts";
 import * as KinPulse from "../pulse/KinPulse.ts";
+import { morningMoneyLines } from "../pulse/morningMoney.ts";
 import { buildPulseSection } from "../pulse/prompt.ts";
 import { fromConnections } from "../pulse/outside.ts";
+import { weeklyFigures } from "../pulse/weekly.ts";
 import * as KinPersistence from "../persistence/KinPersistence.ts";
 import { answerChoice, resumeInterruptedSends } from "../work/cardAnswers.ts";
 import { askTurnText, KinAsks } from "../questions/KinAsks.ts";
@@ -6699,6 +6701,270 @@ describe("Kin mail end to end, on a fake mailbox", () => {
         assert.lengthOf(fake.sent(), 1);
       }),
     ),
+  );
+
+  it.effect(
+    "an invoice reminder without an attachment links once confirmed, and unconfirmed, failed, or unrelated mail does not",
+    () =>
+      setUp((fake, cards) =>
+        Effect.gen(function* () {
+          const sql = yield* SqlClient.SqlClient;
+          const records = yield* KinRecords.KinRecords;
+          const due = NOW - 12 * DAY_MS;
+          yield* sql`UPDATE kin_records
+            SET state = 'waiting', confirmed = 1, due_at = ${due},
+              fields_json = '{"number":"INV/26-27/004"}'
+            WHERE org_id = ${orgId} AND record_id = 'rec_inv'`;
+          yield* sql`DELETE FROM kin_doc_jobs WHERE org_id = ${orgId} AND entry_record_id = 'rec_inv'`;
+          yield* connect(fake, "google", ACCOUNTS);
+
+          const nextTurn = (says: string) =>
+            Effect.gen(function* () {
+              wakes += 20;
+              yield* wake({ person: owner, says });
+              yield* sql`UPDATE kin_chats SET last_seq = MAX(last_seq, ${wakes})
+                WHERE org_id = ${orgId} AND chat_id = ${`${lead}-${owner}`}`;
+            });
+          const money = Effect.fnUntraced(function* (personId: KinPersonId = owner) {
+            return yield* morningMoneyLines({
+              orgId,
+              now: NOW,
+              viewer: KIN_OWNER_LEVEL,
+              personId,
+            });
+          });
+          const invoiceSent = Effect.gen(function* () {
+            const row = yield* records.get(orgId, "INV-1");
+            return (yield* records.detail(row!)).sent ?? [];
+          });
+          const pulseSentIn = Effect.gen(function* () {
+            const key = `invoice_overdue:INV-1:base=${due}`;
+            const section = yield* buildPulseSection({
+              orgId,
+              agentId: lead,
+              now: NOW,
+              wokeFor: [key],
+            });
+            const found = section?.byProject
+              .flatMap((group) => group.facts)
+              .find((fact) => fact.key === key);
+            return found !== undefined && "sentIn" in found ? found.sentIn : undefined;
+          });
+          const noReminder =
+            "Lumen Studio owes ₹59,000 on INV/26-27/004, 12 days overdue; no reminder sent through Avalon Flow yet.";
+          const lastEntry = sql<{ entry: string | null }>`SELECT entry_record_id AS entry
+            FROM kin_connection_asks ORDER BY rowid DESC LIMIT 1`.pipe(
+            Effect.map(([row]) => row?.entry ?? null),
+          );
+
+          assert.deepStrictEqual(yield* money(), [noReminder]);
+          assert.lengthOf(yield* invoiceSent, 0);
+          assert.deepStrictEqual(yield* sentMail({ orgId, recordIds: ["rec_inv"] }), []);
+          assert.strictEqual(yield* pulseSentIn, "no mail with it on record");
+
+          // A confirmed mail to the same client about something else is not linked to the invoice.
+          yield* nextTurn("Email Ravi about Tuesday's kickoff call.");
+          yield* callTool(ACCOUNTS, "mail_send", {
+            to: ["ravi@lumen.example"],
+            subject: "Tuesday's kickoff call",
+            body: "Hi Ravi, are we still on for Tuesday at 3pm?",
+          });
+          assert.isNull(yield* lastEntry);
+          assert.deepStrictEqual(yield* tap(cards.at(-1)!.widgetId, owner), {
+            state: "sent",
+            reason: null,
+          });
+          assert.deepStrictEqual(yield* money(), [noReminder]);
+          assert.lengthOf(yield* invoiceSent, 0);
+          assert.deepStrictEqual(yield* sentMail({ orgId, recordIds: ["rec_inv"] }), []);
+
+          // An unconfirmed (cancelled) reminder naming the invoice does not count.
+          yield* nextTurn("Remind them.");
+          yield* callTool(ACCOUNTS, "mail_send", {
+            to: ["ravi@lumen.example"],
+            subject: "Reminder: invoice INV/26-27/004 is overdue",
+            body: "Hi Ravi, invoice INV/26-27/004 is 12 days overdue.",
+          });
+          assert.strictEqual(yield* lastEntry, "rec_inv");
+          const [cancelledRow] = yield* sql<{ askId: string }>`SELECT ask_id AS "askId"
+            FROM kin_connection_asks ORDER BY rowid DESC LIMIT 1`;
+          assert.deepStrictEqual(yield* tap(cards.at(-1)!.widgetId, owner, false), {
+            _tag: "declined",
+            askId: cancelledRow!.askId,
+          });
+          assert.deepStrictEqual(yield* money(), [noReminder]);
+          assert.lengthOf(yield* invoiceSent, 0);
+          assert.deepStrictEqual(yield* sentMail({ orgId, recordIds: ["rec_inv"] }), []);
+
+          // A failed reminder send does not count either.
+          yield* nextTurn("Try sending the reminder again.");
+          yield* callTool(ACCOUNTS, "mail_send", {
+            to: ["ravi@lumen.example"],
+            subject: "Reminder: invoice INV/26-27/004 is overdue",
+            body: "Hi Ravi, invoice INV/26-27/004 is still open.",
+          });
+          fake.failWith(ACCOUNTS, 400);
+          const failed = yield* tap(cards.at(-1)!.widgetId, owner);
+          fake.failWith(ACCOUNTS, null);
+          assert.include(failed, { state: "failed" });
+          assert.deepStrictEqual(yield* money(), [noReminder]);
+          assert.lengthOf(yield* invoiceSent, 0);
+          assert.deepStrictEqual(yield* sentMail({ orgId, recordIds: ["rec_inv"] }), []);
+
+          // Confirmed with no attachment: morning Money, invoice detail, sentMail, pulse and weekly all agree.
+          yield* TestClock.setTime(NOW);
+          yield* nextTurn("Send it now.");
+          yield* callTool(ACCOUNTS, "mail_send", {
+            to: ["ravi@lumen.example"],
+            subject: "Reminder: invoice INV/26-27/004 is overdue",
+            body: "Hi Ravi, invoice INV/26-27/004 for ₹59,000 is still open.",
+          });
+          assert.strictEqual(yield* lastEntry, "rec_inv");
+          assert.deepStrictEqual(yield* tap(cards.at(-1)!.widgetId, owner), {
+            state: "sent",
+            reason: null,
+          });
+          const sentThread = fake.sent().at(-1)!.threadId;
+          const expectedLine =
+            "Lumen Studio owes ₹59,000 on INV/26-27/004, 12 days overdue; reminder sent Mon 16 Nov.";
+          assert.deepStrictEqual(yield* money(owner), [expectedLine]);
+          assert.deepStrictEqual(yield* money(coOwner), [expectedLine]);
+          assert.deepStrictEqual(
+            (yield* invoiceSent).map(({ to, subject, threadId }) => ({ to, subject, threadId })),
+            [
+              {
+                to: ["ravi@lumen.example"],
+                subject: "Reminder: invoice INV/26-27/004 is overdue",
+                threadId: sentThread,
+              },
+            ],
+          );
+          const mailed = yield* sentMail({ orgId, recordIds: ["rec_inv"] });
+          assert.lengthOf(mailed, 1);
+          assert.deepInclude(mailed[0], {
+            to: ["ravi@lumen.example"],
+            subject: "Reminder: invoice INV/26-27/004 is overdue",
+            threadId: sentThread,
+            documents: [],
+          });
+          const sentIn = yield* pulseSentIn;
+          assert.isObject(sentIn);
+          if (typeof sentIn === "object" && sentIn !== null)
+            assert.deepInclude(sentIn, {
+              to: ["ravi@lumen.example"],
+              subject: "Reminder: invoice INV/26-27/004 is overdue",
+              threadId: sentThread,
+            });
+          const week = yield* weeklyFigures({ orgId, now: NOW });
+          assert.match(
+            week,
+            new RegExp(
+              `^- INV/26-27/004 \\(INV-1\\) Lumen Studio:.*reminder sent 2026-11-16 from ${ACCOUNTS}$`,
+              "m",
+            ),
+          );
+        }),
+      ),
+  );
+
+  it.effect(
+    "a reply in an invoice's thread and a reminder with its attachment each count once",
+    () =>
+      setUp((fake, cards) =>
+        Effect.gen(function* () {
+          const sql = yield* SqlClient.SqlClient;
+          const records = yield* KinRecords.KinRecords;
+          const issuedAt = NOW - 20 * DAY_MS;
+          const due = NOW - 5 * DAY_MS;
+          yield* sql`UPDATE kin_records
+          SET state = 'waiting', confirmed = 1, due_at = ${due},
+            fields_json = '{"number":"INV/26-27/001"}'
+          WHERE org_id = ${orgId} AND record_id = 'rec_inv'`;
+          yield* connect(fake, "google", ACCOUNTS);
+
+          const nextTurn = (says?: string) =>
+            Effect.gen(function* () {
+              wakes += 20;
+              yield* wake({ person: owner, ...(says === undefined ? {} : { says }) });
+              yield* sql`UPDATE kin_chats SET last_seq = MAX(last_seq, ${wakes})
+              WHERE org_id = ${orgId} AND chat_id = ${`${lead}-${owner}`}`;
+            });
+
+          // Initial invoice sent before its due date with the PDF attached.
+          yield* TestClock.setTime(issuedAt);
+          yield* nextTurn("Send the invoice.");
+          yield* callTool(ACCOUNTS, "mail_send", {
+            to: ["ravi@lumen.example"],
+            subject: "Invoice INV/26-27/001",
+            body: "Hi Ravi, November's invoice is attached.",
+            attachments: ["INV-1"],
+          });
+          assert.deepStrictEqual(yield* tap(cards.at(-1)!.widgetId, owner), {
+            state: "sent",
+            reason: null,
+          });
+          const threadId = fake.sent()[0]!.threadId;
+
+          const invoiceSent = Effect.gen(function* () {
+            const row = yield* records.get(orgId, "INV-1");
+            return (yield* records.detail(row!)).sent ?? [];
+          });
+          const money = morningMoneyLines({ orgId, now: NOW, viewer: KIN_OWNER_LEVEL });
+
+          assert.deepStrictEqual(yield* money, [
+            "Lumen Studio owes ₹59,000 on INV/26-27/001, 5 days overdue; no reminder sent through Avalon Flow yet.",
+          ]);
+          assert.lengthOf(yield* invoiceSent, 1);
+
+          // Reply in the invoice's own thread without re-attaching or repeating the number.
+          yield* TestClock.setTime(NOW - DAY_MS);
+          yield* nextTurn("Follow up in that thread.");
+          yield* callTool(ACCOUNTS, "mail_reply", {
+            threadId,
+            body: "Hi Ravi, just checking in on this.",
+          });
+          const [replyAsk] = yield* sql<{ entry: string | null }>`SELECT entry_record_id AS entry
+          FROM kin_connection_asks ORDER BY rowid DESC LIMIT 1`;
+          assert.strictEqual(replyAsk?.entry, "rec_inv");
+          assert.deepStrictEqual(yield* tap(cards.at(-1)!.widgetId, owner), {
+            state: "sent",
+            reason: null,
+          });
+
+          assert.deepStrictEqual(yield* money, [
+            "Lumen Studio owes ₹59,000 on INV/26-27/001, 5 days overdue; reminder sent Sun 15 Nov.",
+          ]);
+          assert.lengthOf(yield* invoiceSent, 2);
+          assert.lengthOf(yield* sentMail({ orgId, recordIds: ["rec_inv"] }), 2);
+          const weekAfterReply = yield* weeklyFigures({ orgId, now: NOW });
+          assert.match(
+            weekAfterReply,
+            new RegExp(
+              `^- INV/26-27/001 \\(INV-1\\) Lumen Studio:.*sent 2026-10-27 from ${ACCOUNTS}, reminder sent 2026-11-15$`,
+              "m",
+            ),
+          );
+
+          // A later reminder with the attachment still counts once, not twice.
+          yield* TestClock.setTime(NOW);
+          yield* nextTurn("Send a copy with the PDF.");
+          yield* callTool(ACCOUNTS, "mail_send", {
+            to: ["ravi@lumen.example"],
+            subject: "Reminder: INV/26-27/001",
+            body: "Hi Ravi, attaching INV/26-27/001 again.",
+            attachments: ["INV-1"],
+          });
+          assert.deepStrictEqual(yield* tap(cards.at(-1)!.widgetId, owner), {
+            state: "sent",
+            reason: null,
+          });
+          assert.deepStrictEqual(yield* money, [
+            "Lumen Studio owes ₹59,000 on INV/26-27/001, 5 days overdue; reminder sent Mon 16 Nov.",
+          ]);
+          assert.lengthOf(yield* invoiceSent, 3);
+          assert.lengthOf(yield* sentMail({ orgId, recordIds: ["rec_inv"] }), 3);
+        }),
+      ),
   );
 
   it.effect("a co-owner confirms a card her own chat asked for; a member can't", () =>

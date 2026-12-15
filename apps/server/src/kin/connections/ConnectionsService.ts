@@ -248,7 +248,7 @@ import { accessOf, accessSql, ownerLevel, ownerLevelSql } from "../people/KinAcc
 import { viewVisible } from "../work/teamView.ts";
 import {
   attachmentOf,
-  namedTask,
+  namedEntry,
   attachmentsCurrent,
   choiceId,
   editedMail,
@@ -6298,10 +6298,18 @@ const make = Effect.gen(function* () {
     const entryRecordId =
       prepared._tag === "email"
         ? (prepared.attachments.find((one) => one.entryRecordId !== null)?.entryRecordId ??
-          (yield* namedTask({ ...turn, chatId: chat.chatId }, [
-            prepared.subject,
-            prepared.body,
-          ]).pipe(provideSql)))
+          (yield* namedEntry(
+            { ...turn, chatId: chat.chatId },
+            {
+              connectionId: row.connectionId,
+              threadId: prepared.threadId,
+              words: [
+                prepared.subject,
+                prepared.body,
+                ...(entry.reason === undefined ? [] : [entry.reason]),
+              ],
+            },
+          ).pipe(provideSql)))
         : null;
     const now = yield* Clock.currentTimeMillis;
     const replaced: Array<string> = [];
