@@ -406,10 +406,16 @@ const changeBar = Effect.fn("KinSpaceTools.changeBar")(function* (
         clients,
         deals,
       }).filter((id) => offered.has(id));
+      const nameOf = (id: string) =>
+        live.find((one) => tabOf(one.id) === id)?.name ??
+        shell.sections.find((section) => section.id === id)?.name ??
+        (id === "deals" ? "Deals" : "List");
       const pinned = current.includes(tab);
       const tabs = current.filter((id) => id !== tab);
       if (action === "pin" && !pinned && tabs.length >= 3)
-        return yield* invalid("Your bottom bar is full. Which Space should I unpin?");
+        return yield* invalid(
+          `Your bottom bar is full. After Chats: ${tabs.map(nameOf).join(", ")}. Which Space should I unpin?`,
+        );
       if (action !== "pin" && action !== "unpin") {
         if (!pinned) return yield* invalid("Pin that Space before moving it.");
         tabs.splice(["first", "second", "third"].indexOf(action), 0, tab);
@@ -418,12 +424,7 @@ const changeBar = Effect.fn("KinSpaceTools.changeBar")(function* (
       }
       if (!Equal.equals(tabs, current))
         yield* KinSpaces.setBar(people, { orgId, scope: "personal", rev: bar.personal.rev, tabs });
-      const names = tabs.map(
-        (id) =>
-          live.find((one) => tabOf(one.id) === id)?.name ??
-          shell.sections.find((section) => section.id === id)?.name ??
-          (id === "deals" ? "Deals" : "List"),
-      );
+      const names = tabs.map(nameOf);
       const receipt = `${target.name} is ${action === "unpin" ? "off" : "on"} your bar. After Chats: ${names.join(", ") || "no pins"}. Change it back in Spaces or on your phone in Settings → Bottom bar.`;
       return {
         ok: true as const,
@@ -634,7 +635,18 @@ const runShape = Effect.fnUntraced(function* (lead: Lead, input: typeof SpaceSha
     chief ? { team: input.team === true } : undefined,
   );
   yield* marked(lead, hasSensitive);
-  return { ...result, space, ...outlineOf(view, yield* Clock.currentTimeMillis, input.team) };
+  const whose =
+    input.create !== undefined ||
+    space.startsWith("mine-") ||
+    result.receipt.startsWith("No change")
+      ? ""
+      : `${/[.!?]$/.test(result.receipt) ? "" : "."} Changed ${input.team ? "everyone's view." : "your view only, not everyone's."}`;
+  return {
+    ...result,
+    receipt: result.receipt + whose,
+    space,
+    ...outlineOf(view, yield* Clock.currentTimeMillis, input.team),
+  };
 });
 
 export const catalogue = leadTool("KinSpaceTools.catalogue", runCatalogue);
@@ -685,7 +697,7 @@ export const spaceReadTool = Tool.make("space_read", {
 
 export const spaceShapeTool = Tool.make("space_shape", {
   ...shared,
-  description: `Edit built-in/team columns, sort, board, fields; a list's columns and sort live on a Space part, not List settings. Pin, unpin or reorder your own bottom bar (dock). Create, hide parts or undo in a Chief DM only. Remove a Space: archive with space only, never strip parts. Use space_read's id and rev, never a name. Personal unless asked for team (team:true on both; owners create, editors edit). Example ops: [{"op":"move","part":"prospects","into":"home","after":"start"},{"op":"set","part":"pipeline","props":{"layout":"rows","groupBy":null}}]. Set hidden:true to hide, null to show. undo:true or restore:N. On ok:false nothing changed; apply its fix. Create: space:"new", create:"Name", optional icon, e.g. ops:[{"op":"add","into":"home","part":{"type":"slot","id":"add-task","slot":"newTask"}}]. Part ids lowercase. blank:true rebuild only on request (icon optional). Work/figures first; one main add, ≤3 related actions. Give readable titles. controlsOnly:true only for button-only requests. space_catalogue has fields, slots and workflow guide (draft; owner activates). Reuse lists and Spaces. New tracker: list_define, await approval; it shows in Lists. Never edits records or grants access (Settings → Team). Tell where a new Space is in All spaces.`,
+  description: `Edit built-in/team columns, sort, board, fields; a list's columns and sort live on a Space part, not List settings. Pin, unpin or reorder your own bottom bar. Create, hide parts or undo in a Chief DM only. Remove a Space: archive with space only, never strip parts. Use space_read's id and rev, never a name. Personal unless asked for team (team:true on both; owners create, editors edit). Example ops: [{"op":"move","part":"prospects","into":"home","after":"start"},{"op":"set","part":"pipeline","props":{"layout":"rows","groupBy":null}}]. Set hidden:true to hide, null to show. undo:true or restore:N. On ok:false nothing changed; apply its fix. Create: space:"new", create:"Name", optional icon, e.g. ops:[{"op":"add","into":"home","part":{"type":"slot","id":"add-task","slot":"newTask"}}]. Part ids lowercase. blank:true rebuild only on request (icon optional). Work/figures first; one main add, ≤3 related actions. Give readable titles. controlsOnly:true only for button-only requests. space_catalogue has fields, slots and workflow guide (draft; owner activates). Reuse lists and Spaces. New tracker: list_define, await approval; it shows in Lists. Never edits records or grants access (Settings → Team). Tell where a new Space is in All spaces.`,
   parameters: SpaceShapeInput,
   success: SpaceShapeResult,
 }).annotate(McpSchema.EnabledWhen, enabled);

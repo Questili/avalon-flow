@@ -1,7 +1,13 @@
 import { chooseWork, WorkControl, workReceipt } from "../../lead/workControl.ts";
 import { eventSource } from "./validate.ts";
 import { eventInputs, validateInputs } from "./source.ts";
-import { KinSpaceId, type KinSpaceShapeInput } from "@t3tools/contracts";
+import {
+  formatKinWhen,
+  KIN_TEXT_LOCALE,
+  KinSpaceId,
+  type KinOrgId,
+  type KinSpaceShapeInput,
+} from "@t3tools/contracts";
 import * as Clock from "effect/Clock";
 import * as Effect from "effect/Effect";
 import * as Schema from "effect/Schema";
@@ -20,6 +26,7 @@ import {
   schedule,
   type Actor,
   type Person,
+  type Saved,
 } from "./store.ts";
 import { workflowClient, workflowSummary } from "./scope.ts";
 import { dependencies, escape } from "./describe.ts";
@@ -30,6 +37,16 @@ import { runDay } from "./dates.ts";
 import { simulate } from "./preview.ts";
 import { resolveAssignees } from "./assignee.ts";
 import { isOwnerLevelSql } from "../../people/KinAccess.ts";
+
+// Only its maker can turn a workflow on, and changed_at is when it last changed status.
+const turnedOn = (orgId: KinOrgId, row: Saved) =>
+  row.status !== "active" || !row.maker
+    ? Effect.undefined
+    : Effect.map(
+        ownerZone(orgId),
+        (zone) =>
+          `turned on by ${row.maker}, ${formatKinWhen(row.changed_at, "dayTime", { zone, locale: KIN_TEXT_LOCALE })}`,
+      );
 
 const stale = invalid("The workflow changed. Read it again before continuing.");
 const edit = Schema.Struct({
@@ -157,7 +174,13 @@ export const propose = Effect.fn("SpaceProcesses.propose")(function* (
     });
     return {
       rev: row.rev + (action === "runNow" ? 0 : 1),
-      receipt: workReceipt(action, name, row.person_id === actor.personId ? undefined : row.maker),
+      receipt: workReceipt(
+        action,
+        name,
+        row.person_id === actor.personId ? undefined : row.maker,
+        undefined,
+        action === "pause" ? yield* turnedOn(actor.orgId, row) : undefined,
+      ),
       workflow: { id },
     };
   }
@@ -210,7 +233,13 @@ export const propose = Effect.fn("SpaceProcesses.propose")(function* (
     });
     return {
       rev: existing.rev + 1,
-      receipt: workReceipt("pause", (yield* decode(existing.body)).name),
+      receipt: workReceipt(
+        "pause",
+        (yield* decode(existing.body)).name,
+        undefined,
+        undefined,
+        yield* turnedOn(orgId, existing),
+      ),
       workflow: { id: existing.process_id },
     };
   }

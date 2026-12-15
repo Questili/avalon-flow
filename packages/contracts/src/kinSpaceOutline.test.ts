@@ -113,6 +113,10 @@ describe("kinSpaceOutline", () => {
     expect(first({ ...untouched, team: { rev: 2, edit: false, shown: true } })).toBe(
       "Prospects · rev 0 · the team layout",
     );
+    // Only Prospects reads the flag, and the header says what it does there, never "dock".
+    const listed: KinSpaceView = { ...view, body: { ...view.body, dock: false } };
+    expect(first(listed)).toBe("Prospects · rev 4 · their own layout · prospects show in Clients");
+    expect(first({ ...listed, space: "clients" })).toBe("Prospects · rev 4 · their own layout");
     expect(text).toContain('[mine] figure "My pipeline" · sum of Value of deals · €1,000 over 3');
     expect(text).toContain("Studio site · Zoya Sheikh");
     expect(text).not.toContain("person:zoya");
@@ -147,6 +151,9 @@ describe("kinSpaceOutline", () => {
     expect(outline.parts[0]?.shows).toEqual(["Deal", "Expected", "Looks after"]);
     expect(outline.text).toContain("shows Deal, Expected, Looks after");
     expect(outline.text).toMatch(/Studio site · .*2026.* · Zoya Sheikh/);
+    expect(outline.warnings).toEqual([
+      "[soon] rows always start with their name (Deal); Expected shows second",
+    ]);
   });
 
   it("marks private rows without naming them", () => {

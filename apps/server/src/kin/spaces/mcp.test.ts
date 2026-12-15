@@ -416,6 +416,30 @@ it.effect("the board fix actually shows the hidden Tasks list grouped by status"
   }).pipe(Effect.provide(layer)),
 );
 
+it.effect("a field put before the name says the name still leads, and whose view changed", () =>
+  Effect.gen(function* () {
+    yield* seed;
+    yield* chiefRequest;
+    const set = (columns: ReadonlyArray<string>, rev: number, team?: true) =>
+      SpaceTools.shape(scope, {
+        space: "tasks",
+        rev,
+        ...(team ? { team } : {}),
+        ops: [{ op: "set", part: "entries", props: { columns, hidden: false } }],
+      });
+    const mine = yield* set(["due", "title", "state"], 0);
+    if (!mine.ok) return assert.fail(JSON.stringify(mine.errors));
+    assert.strictEqual(mine.receipt, "Tasks changed. Changed your view only, not everyone's.");
+    assert.deepStrictEqual(mine.warnings, [
+      "[entries] rows always start with their name (Task); Due shows second",
+    ]);
+    const team = yield* set(["title", "due"], 0, true);
+    if (!team.ok) return assert.fail(JSON.stringify(team.errors));
+    assert.strictEqual(team.receipt, "Tasks changed. Changed everyone's view.");
+    assert.deepStrictEqual(team.warnings, []);
+  }).pipe(Effect.provide(layer)),
+);
+
 it.effect("a member in a Chief DM hears who can change workflows and team layouts", () =>
   Effect.gen(function* () {
     yield* seed;
@@ -543,12 +567,34 @@ it.effect("space_shape changes only the asker's bar and checks live Space access
     yield* act(team, "pin");
     assert.deepStrictEqual((yield* bar(zoya)).personal.tabs, ["tasks", "clients", "space:" + team]);
     yield* act(team, "pin");
-    yield* Effect.flip(act("prospects", "pin"));
+    const full = yield* Effect.flip(act("prospects", "pin"));
+    assert.strictEqual(
+      full.message,
+      "Your bottom bar is full. After Chats: Tasks, Clients, Team board. Which Space should I unpin?",
+    );
     const moved = yield* act(team, "first");
     if (!moved.ok) return assert.fail("Move refused");
-    assert.include(moved.receipt, "Team board");
-    assert.include(moved.receipt, "Bottom bar");
+    assert.strictEqual(
+      moved.receipt,
+      "Team board is on your bar. After Chats: Team board, Tasks, Clients. Change it back in Spaces or on your phone in Settings → Bottom bar.",
+    );
     assert.deepStrictEqual((yield* bar(zoya)).personal.tabs, ["space:" + team, "tasks", "clients"]);
+    // A Space's own dock flag never touches the bar, so it is refused with the call that does.
+    const docked = yield* Effect.flip(
+      SpaceTools.shape(
+        scope,
+        decodeShape({ space: "clients", rev: 0, ops: [{ op: "dock", show: false }] }),
+      ),
+    );
+    assert.strictEqual(
+      docked.message,
+      'That never changes the bottom bar. For the bar, send only space and bar ("unpin", "pin" or "first").',
+    );
+    assert.deepStrictEqual((yield* bar(zoya)).personal.tabs, ["space:" + team, "tasks", "clients"]);
+    assert.strictEqual(
+      (yield* KinSpaces.view([{ ...owner, personId: zoya }], { orgId, space: "clients" })).rev,
+      0,
+    );
     // The model's reason rides along; it isn't a layout change.
     yield* SpaceTools.shape(
       scope,
@@ -2581,9 +2627,12 @@ it.effect(
       yield* Effect.flip(change("runNow", name));
       const paused = yield* change("pause", name);
       if (!paused.ok) return assert.fail("Expected pause");
-      assert.include(paused.receipt, name);
-      assert.include(paused.receipt, "(it was on)");
-      assert.include(paused.receipt.toLowerCase(), "resume");
+      // Only the maker turns a workflow on. This company has no zone set, so the time shows in the
+      // host's: the day and hour differ by machine, the shape doesn't.
+      assert.match(
+        paused.receipt,
+        /^Paused “Morning reminders” \(turned on by Rhea, (Wed 31 Dec|Thu 1 Jan), \d\d:\d\d\)\. Rhea can resume it\.$/u,
+      );
       yield* Effect.flip(change("resume", name));
       yield* ownChatOf(rhea);
       yield* change("resume", name);
