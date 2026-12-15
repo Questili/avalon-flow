@@ -33,7 +33,7 @@ describe("kinViewerScope", () => {
     expect(lead.money).toBe(false);
     expect(kinScopeNote("money", lead)).toBe("Only figures shared with the team.");
     expect(kinNothingShown("money", lead)?.detail).toBe(
-      "The owner or a co-owner shares invoices, payments and expenses with the team. None are shared yet.",
+      "An owner shares invoices, payments and expenses with the team. None are shared yet.",
     );
   });
 });

@@ -866,7 +866,7 @@ it.effect("moving to another scope takes sight, authority, and a person's tap to
     for (const actor of [tap("tove"), agent("tove")])
       assert.deepStrictEqual(yield* refusal(move(actor, "task", KIN_SCOPE_COMPANY)), {
         reason: "not_allowed",
-        message: "Only the owner, a co-owner or whoever runs this space can change who sees this.",
+        message: "Only an owner or whoever runs this space can change who sees this.",
       });
     assert.deepStrictEqual(yield* move(tap("odile"), "task", KIN_SCOPE_COMPANY), {
       previousScopeId: w.harbor,
