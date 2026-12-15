@@ -72,7 +72,11 @@ import {
   letBackIn,
   proofKeyRevoked,
 } from "../auth/ProofKeySessions.ts";
-import { KIN_MEMBER_SESSION_TTL, KIN_MEMBER_SUBJECT } from "../auth/sessionHooks.ts";
+import {
+  KIN_HOST_SUBJECT,
+  KIN_MEMBER_SESSION_TTL,
+  KIN_MEMBER_SUBJECT,
+} from "../auth/sessionHooks.ts";
 import { sessionUploadOwner } from "../../assets/AttachmentUpload.ts";
 import { iso } from "../dayText.ts";
 import { KinAttachmentStore } from "../chat/KinAttachmentStore.ts";
@@ -476,9 +480,9 @@ export const make = Effect.gen(function* () {
         "member");
     let expiresAt = now;
     const sees = input.sees === undefined ? null : seesJson(input.sees);
-    // An unspent invite ends with the session that sent it. The host CLI's session ends with its
-    // command, so the link it prints has no maker.
-    const madeBy = session.subject === "cli" ? null : session.sessionId;
+    // An unspent invite ends with the session that sent it. The host's own command signs in for
+    // just that command; the link it prints is the host's, with no maker.
+    const madeBy = session.subject === KIN_HOST_SUBJECT ? null : session.sessionId;
     yield* sql
       .withTransaction(
         Effect.gen(function* () {
@@ -729,6 +733,15 @@ export const make = Effect.gen(function* () {
               !(yield* deviceLive(orgId, row.person_id, parent, now))
             )
               return yield* missing;
+          }
+          // A teammate invite whose maker was signed out or removed is dead; one whose maker only
+          // ran out lives its own week.
+          if (row.made_by_person_id === null && row.made_by_session_id !== null) {
+            const ended = yield* sql`SELECT 1 FROM auth_sessions
+              WHERE session_id = ${row.made_by_session_id} AND revoked_at IS NOT NULL`.pipe(
+              Effect.mapError(toPersistenceSqlError("KinPeople.inviteMaker")),
+            );
+            if (ended.length > 0) return yield* missing;
           }
           const consumed = yield* sql`UPDATE kin_people_invites SET consumed_at = ${now}
         WHERE org_id = ${orgId} AND invite_id = ${row.invite_id} AND consumed_at IS NULL AND revoked_at IS NULL AND expires_at > ${now} RETURNING invite_id`.pipe(
@@ -1945,8 +1958,18 @@ export const make = Effect.gen(function* () {
           );
           yield* scopesMoved(input.orgId, "KinPeople.setAccessScopes");
           yield* viewMoved(input.orgId, input.personId);
-          if (before === "co_owner" && input.access === "member")
+          if (before === "co_owner" && input.access === "member") {
             yield* closeStranded(input.orgId, was, paused);
+            // A member can't invite: what they sent as a co-owner and nobody used goes, from any
+            // of their sessions, ended ones too.
+            yield* sql`UPDATE kin_people_invites SET revoked_at = ${yield* Clock.currentTimeMillis}
+              WHERE org_id = ${input.orgId} AND made_by_person_id IS NULL
+                AND consumed_at IS NULL AND revoked_at IS NULL
+                AND made_by_session_id IN (SELECT session_id FROM kin_session_bindings
+                  WHERE org_id = ${input.orgId} AND person_id = ${input.personId})`.pipe(
+              Effect.mapError(toPersistenceSqlError("KinPeople.demoteInvites")),
+            );
+          }
           if (input.access === "co_owner") {
             const joinedAt = DateTime.formatIso(
               DateTime.makeUnsafe(yield* Clock.currentTimeMillis),

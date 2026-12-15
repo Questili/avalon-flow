@@ -95,9 +95,14 @@ export const authHooks = Effect.gen(function* () {
       if (!allowed) return yield* new EnvironmentAuth.ServerAuthInvalidCredentialError({});
     }),
     recordPairedSession: hooks.recordPairedSession,
-    /** Refuses an MCP sign-in once the session that approved it has ended. */
+    /**
+     * Checked once the MCP sign-in's session is written: if the session that approved it has
+     * ended by then, the new one is signed out and the exchange refused. An approver ended later
+     * leaves it, as a device linked before its maker's removal stays.
+     */
     refuseEndedApprover: Effect.fn("KinAuth.refuseEndedApprover")(function* (
       approvedBy: AuthSessionId | undefined,
+      issued: AuthSessionId,
     ) {
       if (approvedBy === undefined) return;
       const live = yield* sessions
@@ -108,6 +113,13 @@ export const authHooks = Effect.gen(function* () {
           ),
         );
       if (Option.isNone(live)) {
+        yield* sessions
+          .revoke(issued)
+          .pipe(
+            Effect.mapError(
+              (cause) => new EnvironmentAuth.ServerAuthSessionRevocationError({ cause }),
+            ),
+          );
         return yield* new EnvironmentAuth.ServerAuthInvalidCredentialError({
           diagnostic: "The session that approved this sign-in has ended.",
           credentialFailureReason: "session_revoked",

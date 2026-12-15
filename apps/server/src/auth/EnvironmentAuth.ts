@@ -1794,7 +1794,9 @@ export const make = Effect.gen(function* () {
         })),
         Effect.mapError((cause) => new ServerAuthSessionTokenIssueError({ cause })),
       );
-    const approved = Effect.andThen(kinHooks.refuseEndedApprover(input.approvedBy), issue);
+    const approved = Effect.tap(issue, (issued) =>
+      kinHooks.refuseEndedApprover(input.approvedBy, issued.sessionId),
+    );
     return (
       input.approvedAtRevocationCount === undefined
         ? approved
