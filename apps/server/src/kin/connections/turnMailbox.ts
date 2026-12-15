@@ -28,7 +28,7 @@ type Turn = {
 /**
  * The one person a turn is for, when it may use their own mailbox: everyone who reads or asked
  * is that one person, and every chat it answers or was asked from is their own direct chat with
- * this agent. A turn that gains a reader loses it at the next call; an aborted turn has none.
+ * an agent. A turn that gains a reader loses it at the next call; an aborted turn has none.
  * An owner-level person's turn must also be owner-only, as their company mailbox needs.
  */
 export const mailboxPerson = Effect.fn("KinConnections.mailboxPerson")(function* (turn: Turn) {
@@ -52,11 +52,14 @@ export const mailboxPerson = Effect.fn("KinConnections.mailboxPerson")(function*
           AND wakeup_id = ${turn.wakeupId} AND tag IN ${sql.in(CHAT_ANSWER_TAGS)}
           AND json_extract(json, '$.chatId') IS NOT NULL))
     WHERE chat_id IS NOT NULL ORDER BY chat_id`;
-  if (chats.length !== 1) return null;
-  const own = yield* sql`SELECT 1 FROM kin_chats WHERE org_id = ${turn.orgId}
-    AND chat_id = ${chats[0]!.chatId} AND kind = 'direct' AND archived_at IS NULL
-    AND direct_key = ${directKey(person, turn.agentId)} LIMIT 1`;
-  return own.length === 1 ? person : null;
+  if (chats.length === 0) return null;
+  // Each chat their own direct one with an agent: a batch, or one agent passing on for them.
+  const own = yield* sql<{ chatId: string }>`SELECT c.chat_id AS "chatId" FROM kin_chats c
+    JOIN kin_agents a ON a.org_id = c.org_id AND c.direct_key = ${person} || ':' || a.agent_id
+    WHERE c.org_id = ${turn.orgId} AND c.chat_id IN ${sql.in(chats.map((chat) => chat.chatId))}
+      AND c.kind = 'direct' AND c.archived_at IS NULL
+    ORDER BY c.chat_id`;
+  return own.length === chats.length ? person : null;
 });
 
 /**
@@ -83,6 +86,57 @@ export const turnMailboxes = Effect.fn("KinConnections.turnMailboxes")(function*
   // `alone`: the turn is one person's, mailbox or not; `person`: theirs is connected.
   return { company, person: own.length === 0 ? null : person, alone: person, rows };
 });
+
+/**
+ * Why a person's own mailbox named by id or address can't be read in this turn, so the agent says
+ * whose it is and the way forward; undefined for any other name.
+ */
+export const ownMailboxOutOfTurn = Effect.fn("KinConnections.ownMailboxOutOfTurn")(function* (
+  turn: Turn,
+  name: string,
+  reached: ReadonlyArray<ConnectionRow>,
+) {
+  const sql = yield* SqlClient.SqlClient;
+  const wanted = name.trim().toLowerCase();
+  const [row] = yield* sql<{ connectionId: string; personId: string; owner: string }>`
+    SELECT k.connection_id AS "connectionId", k.person_id AS "personId", p.display_name AS owner
+    FROM kin_connections k JOIN kin_people p ON p.org_id = k.org_id AND p.person_id = k.person_id
+      AND p.removed_at IS NULL
+    WHERE k.org_id = ${turn.orgId} AND k.removed_at IS NULL AND k.person_id IS NOT NULL
+      AND k.kind = 'builtin' AND (k.connection_id = ${name.trim()} OR lower(k.account_label) = ${wanted}
+        OR lower(k.label) = ${wanted})
+    ORDER BY k.connection_id LIMIT 1`;
+  if (row === undefined || reached.some((one) => one.connectionId === row.connectionId))
+    return undefined;
+  const askers = (yield* peopleBehind(turn))?.askers ?? new Set<string>();
+  return askers.size === 1 && askers.has(KinPersonId.make(row.personId))
+    ? OWN_MAILBOX_NOT_HERE(row.owner)
+    : SOMEONE_ELSES_MAILBOX(row.owner);
+});
+
+/** A note when someone who asked in this turn has an own mailbox it can't read. */
+export const ownMailboxesOutOfTurn = Effect.fn("KinConnections.ownMailboxesOutOfTurn")(function* (
+  turn: Turn,
+  reached: ReadonlyArray<ConnectionRow>,
+) {
+  const askers = [...((yield* peopleBehind(turn))?.askers ?? [])];
+  if (askers.length === 0) return undefined;
+  const sql = yield* SqlClient.SqlClient;
+  const rows = yield* sql<{ connectionId: string }>`SELECT connection_id AS "connectionId"
+    FROM kin_connections WHERE org_id = ${turn.orgId} AND removed_at IS NULL
+      AND person_id IN ${sql.in(askers)} AND kind = 'builtin'
+    ORDER BY connection_id`;
+  return rows.some((row) => !reached.some((one) => one.connectionId === row.connectionId))
+    ? OWN_MAILBOXES_ELSEWHERE
+    : undefined;
+});
+
+export const OWN_MAILBOX_NOT_HERE = (owner: string) =>
+  `That mailbox is ${owner}'s own. It is read only when ${owner} asks in their own chat with an agent and nobody else is in the turn; this turn isn't that. Nothing was read. Tell them in one line to ask in their own chat with you.`;
+export const SOMEONE_ELSES_MAILBOX = (owner: string) =>
+  `That mailbox is ${owner}'s own. Only ${owner} can ask an agent to read it, in their own chat. Nothing was read.`;
+export const OWN_MAILBOXES_ELSEWHERE =
+  "Own mailboxes of whoever asked here aren't read in this turn: someone else asked or reads here. Each is read when its person asks in their own chat with an agent and nobody else is in the turn; say so if asked about one.";
 
 /** Names no connection, so a teammate reading the chat learns none's name. */
 export const CLOSED_TO_TEAMMATES_UNNAMED =

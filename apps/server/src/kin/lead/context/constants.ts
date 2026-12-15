@@ -234,18 +234,16 @@ export const RECENT_CHAT_UNREADABLE =
 export const WORK_UNREADABLE =
   "Avalon Flow couldn't read your Work this turn, so don't say there is none.";
 
-export const ownMailboxLine = (addresses: ReadonlyArray<string>, ownLevel: boolean) =>
-  ownLevel
-    ? `Their own ${
-        addresses.length === 1
-          ? `mailbox ${addresses[0]} is connected too: in this chat you can read it and draft from it`
-          : `mailboxes ${addresses.join(", ")} are connected too: in this chat you can read them and draft from one of them`
-      } with kin_connection_tools and kin_connection_call; a mail from it waits on a Confirm card for them alone.`
-    : `Their own ${
-        addresses.length === 1
-          ? `mailbox ${addresses[0]} is connected: a mail they ask you to write is drafted from it`
-          : `mailboxes ${addresses.join(", ")} are connected: a mail they ask you to write is drafted from one of them`
-      } with kin_connection_call mail_send and waits on a Confirm card for them, not for the owner. Nothing goes until they tap Confirm: never say it was sent.`;
+export const ownMailboxLine = (addresses: ReadonlyArray<string>, ownLevel: boolean) => {
+  const one = addresses.length === 1;
+  return `Their own ${one ? `mailbox ${addresses[0]} is` : `mailboxes ${addresses.join(", ")} are`} connected: in this chat you can read ${one ? "it" : "them"}, attachments too, and draft from ${one ? "it" : "one of them"} with kin_connection_tools and kin_connection_call; a mail from it waits on a Confirm card for them${ownLevel ? " alone" : ", not for the owner"}. Nothing goes until they tap Confirm: never say it was sent.`;
+};
+
+/** Their own mailboxes this turn can't read, so the agent says which, why and what they can do. */
+export const ownMailboxUnreadLine = (lapsed: ReadonlyArray<string>, elsewhere: number) =>
+  elsewhere > 0
+    ? `They have ${elsewhere === 1 ? "an own mailbox" : `${elsewhere} own mailboxes`} connected, not read in this turn: someone else asked or reads here. Asked about their mail, say so; you read ${elsewhere === 1 ? "it" : "them"} when they ask in their own chat with you and nobody else is in the turn.`
+    : `Their own ${lapsed.length === 1 ? `mailbox ${lapsed[0]} is` : `mailboxes ${lapsed.join(", ")} are`} signed out or paused: nothing in ${lapsed.length === 1 ? "it" : "them"} can be read until they sign in again in Settings › Connections › Your mailboxes. Say so when asked about their mail.`;
 
 export const REPLY_SHAPE =
   "Your reply: write in your character's voice; keep a quick question short, and give a real question the paragraphs or structure it needs.";

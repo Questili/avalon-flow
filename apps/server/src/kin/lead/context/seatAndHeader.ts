@@ -17,6 +17,7 @@ import {
   SHARED_TURN_LINE,
   indexLines,
   ownMailboxLine,
+  ownMailboxUnreadLine,
   promptSectionPlaces,
   sendHeader,
 } from "./constants.ts";
@@ -117,9 +118,22 @@ export const seatAndHeaderProviders: ReadonlyArray<LeadContextProvider> = [
                 "Avalon Flow couldn't read the mailboxes for this chat this turn, so don't guess which mailbox belongs to the person.",
               ),
             ]
-          : addresses.length === 0
-            ? []
-            : [sharedPart("header", ownMailboxLine(addresses, ctx.ownLevel))];
+          : [
+              ...(addresses.length === 0
+                ? []
+                : [sharedPart("header", ownMailboxLine(addresses, ctx.ownLevel))]),
+              ...(ctx.ownElsewhere === 0 && ctx.ownLapsed.length === 0
+                ? []
+                : [
+                    sharedPart(
+                      "header",
+                      ownMailboxUnreadLine(
+                        ctx.ownLapsed.map((address) => encoded(address)),
+                        ctx.ownElsewhere,
+                      ),
+                    ),
+                  ]),
+            ];
       const hasSpeaker = speaking !== undefined && speaking !== PASSED_ON_SPEAKER;
 
       const [intro] = yield* ctx.sql<{ text: string }>`SELECT public_intro AS text FROM kin_leads

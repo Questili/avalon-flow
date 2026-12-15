@@ -123,7 +123,6 @@ import {
   NOT_CHECKED,
   REPLACED,
   type SaveCards,
-  SHARED_CONNECTIONS,
   ASKED_OWN,
   type CloseCards,
   MAILBOX_GONE,
@@ -147,6 +146,7 @@ import {
   privateTo,
 } from "./privateTurn.ts";
 import * as Connections from "./ConnectionsService.ts";
+import { OWN_MAILBOX_NOT_HERE, SOMEONE_ELSES_MAILBOX } from "./turnMailbox.ts";
 import { make as makeFiles } from "../files/KinFiles.ts";
 import * as BlobStore from "../storage/BlobStore.ts";
 import { guarded } from "./EgressGuard.ts";
@@ -7390,7 +7390,7 @@ describe("Kin mail end to end, on a fake mailbox", () => {
             const refused = yield* callTool(MEERA, "mail_search", { query: "kickoff" }).pipe(
               Effect.flip,
             );
-            assert.strictEqual(refused.reason, "not_found");
+            assert.strictEqual(refused.message, SOMEONE_ELSES_MAILBOX("Meera"));
           }
           // And she can't confirm a company send.
           yield* wake({ person: owner });
@@ -8052,7 +8052,7 @@ describe("Kin mail end to end, on a fake mailbox", () => {
           VALUES ('cos-mate-asha', ${orgId}, ${`cos-${member}`}, 'person', ${coOwner}, 'member',
             ${stamp})`;
         const joined = yield* callTool(MEERA, "mail_search", { query: "x" }).pipe(Effect.flip);
-        assert.strictEqual(joined.message, SHARED_CONNECTIONS);
+        assert.strictEqual(joined.message, OWN_MAILBOX_NOT_HERE("Meera"));
         // Removed from the team, her waiting send can't be confirmed, even by her.
         yield* sql`UPDATE kin_people SET removed_at = ${NOW} WHERE person_id = ${member}`;
         const gone = yield* tap(card.widgetId, member).pipe(Effect.flip);
@@ -8243,8 +8243,8 @@ describe("Kin mail end to end, on a fake mailbox", () => {
           assert.deepStrictEqual((yield* connections.tools(scope, {})).connections, []);
           assert.strictEqual(
             (yield* callTool(ACCOUNTS, "mail_search", { query: "November" }).pipe(Effect.flip))
-              .reason,
-            "not_found",
+              .message,
+            SOMEONE_ELSES_MAILBOX("Arjun"),
           );
           yield* wake({ person: owner });
           assert.deepStrictEqual(
@@ -8421,8 +8421,8 @@ describe("Kin mail end to end, on a fake mailbox", () => {
             );
             for (const address of homes)
               assert.strictEqual(
-                (yield* callTool(address, "mail_search", { query: "x" }).pipe(Effect.flip)).reason,
-                "not_found",
+                (yield* callTool(address, "mail_search", { query: "x" }).pipe(Effect.flip)).message,
+                SOMEONE_ELSES_MAILBOX("Meera"),
               );
           }
           // The company's watch reads none of them.
@@ -8477,7 +8477,7 @@ describe("Kin mail end to end, on a fake mailbox", () => {
             ${stamp})`;
           assert.strictEqual(
             (yield* callTool(homes[1]!, "mail_search", { query: "x" }).pipe(Effect.flip)).message,
-            SHARED_CONNECTIONS,
+            OWN_MAILBOX_NOT_HERE("Meera"),
           );
         }),
       ),
@@ -8690,6 +8690,76 @@ describe("Kin mail end to end, on a fake mailbox", () => {
         );
       }),
     ),
+  );
+
+  it.effect(
+    "an own mailbox is read in any turn that is its person's alone, refused with why elsewhere",
+    () =>
+      setUp((fake) =>
+        Effect.gen(function* () {
+          const sql = yield* SqlClient.SqlClient;
+          const connections = yield* KinConnections;
+          fake.addAccount({ provider: "google", address: ARJUN_OWN, name: "Arjun" });
+          fake.addAccount({ provider: "google", address: MEERA, name: "Meera" });
+          yield* connectOwn(fake, owner, ARJUN_OWN);
+          yield* connectOwn(fake, member, MEERA);
+          const running = Effect.gen(function* () {
+            const [row] = yield* sql<{ wakeupId: string }>`SELECT wakeup_id AS "wakeupId"
+            FROM kin_wakeups WHERE org_id = ${orgId} AND status = 'running'`;
+            return { orgId, agentId: lead, wakeupId: row!.wakeupId };
+          });
+          const refusal = (address: string) =>
+            callTool(address, "mail_search", { query: "November" }).pipe(
+              Effect.flip,
+              Effect.map((error) => error.message),
+            );
+
+          // Meera's own turn reads hers; the owner's is named as his, with the way forward.
+          yield* wake({ person: member });
+          yield* callTool(MEERA, "mail_search", { query: "November" });
+          assert.strictEqual(yield* privateTo(yield* running), member);
+          assert.strictEqual(yield* refusal(ARJUN_OWN), SOMEONE_ELSES_MAILBOX("Arjun"));
+          assert.notInclude(JSON.stringify(yield* connections.tools(scope, {})), ARJUN_OWN);
+
+          // His own turn, batched across his own chats with two agents, is still his alone.
+          yield* wake({ person: owner });
+          const batched = yield* running;
+          const fromFinance = {
+            _tag: "chat.message",
+            orgId,
+            agentId: lead,
+            eventId: "own-from-finance",
+            receivedAt: stamp,
+            dedupeKey: null,
+            provenance: { _tag: "system" },
+            chatId: "cos-owner",
+            origin: { chatId: "fin-owner", personId: owner },
+          };
+          yield* sql`INSERT INTO kin_events (event_id, org_id, agent_id, tag, priority, json,
+            received_at, queued_at, state, wakeup_id)
+          VALUES ('own-from-finance', ${orgId}, ${lead}, 'record.changed', 'P2',
+            ${JSON.stringify(fromFinance)}, 0, 0, 'claimed', ${batched.wakeupId})`;
+          yield* callTool(ARJUN_OWN, "mail_search", { query: "November" });
+          assert.strictEqual(yield* privateTo(batched), owner);
+          assert.strictEqual(
+            yield* privateRefusal(batched, "memory_write", {}),
+            PRIVATE_MEMORY("Arjun"),
+          );
+          assert.strictEqual(yield* refusal(MEERA), SOMEONE_ELSES_MAILBOX("Meera"));
+
+          // Meera reading his chat this turn: his own mailbox isn't read, and the agent hears why.
+          yield* sql`INSERT INTO kin_chat_members (member_id, org_id, chat_id, principal_kind,
+            person_id, role, joined_at)
+          VALUES ('mate-in-owner', ${orgId}, 'cos-owner', 'person', ${member}, 'member', ${stamp})`;
+          yield* wake({ person: owner });
+          assert.strictEqual(yield* refusal(ARJUN_OWN), OWN_MAILBOX_NOT_HERE("Arjun"));
+          const listed = JSON.stringify(
+            yield* connections.tools(scope, {}).pipe(Effect.orElseSucceed(() => ({}))),
+          );
+          assert.notInclude(listed, ARJUN_OWN);
+          assert.isNull(yield* privateTo(yield* running));
+        }),
+      ),
   );
 
   it.effect(

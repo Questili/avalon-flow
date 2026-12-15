@@ -187,7 +187,13 @@ import {
 } from "./ConnectionSecrets.ts";
 import { urlRefusal } from "./EgressGuard.ts";
 import { DAY_MS, MINUTE_MS, WEEK_MS } from "../durations.ts";
-import { closedToTeammates, ownDirectChat, turnMailboxes } from "./turnMailbox.ts";
+import {
+  closedToTeammates,
+  ownDirectChat,
+  ownMailboxesOutOfTurn,
+  ownMailboxOutOfTurn,
+  turnMailboxes,
+} from "./turnMailbox.ts";
 import { callPrivacy, markPrivate } from "./privateTurn.ts";
 import { CONNECTION_LIMITS } from "./limits.ts";
 import { KinGatewayError, KinMcpGateway, type GatewayTarget } from "./McpGateway.ts";
@@ -4788,6 +4794,26 @@ const make = Effect.gen(function* () {
   /** A turn with no connection it may use: shared, or one person's without their own mailbox. */
   const unreached = (reach: Effect.Success<ReturnType<typeof turnMailboxes>>) =>
     fail("not_allowed", reach.alone !== null ? NO_OWN_MAILBOX : SHARED_CONNECTIONS);
+  /** A named own mailbox this turn can't read, refused with whose it is and the way forward. */
+  const ownOutOfTurn = (
+    turn: Turn,
+    reach: Effect.Success<ReturnType<typeof turnMailboxes>>,
+    name: string,
+  ) =>
+    ownMailboxOutOfTurn(turn, name, reach.rows).pipe(
+      provideSql,
+      Effect.map((why) => (why === undefined ? undefined : fail("not_allowed", why))),
+    );
+  /** `unreached`, saying too when an asker's own mailboxes are connected but not read here. */
+  const unreachedHere = (turn: Turn, reach: Effect.Success<ReturnType<typeof turnMailboxes>>) =>
+    ownMailboxesOutOfTurn(turn, reach.rows).pipe(
+      provideSql,
+      Effect.map((elsewhere) =>
+        elsewhere === undefined || reach.alone !== null
+          ? unreached(reach)
+          : fail("not_allowed", `${SHARED_CONNECTIONS} ${elsewhere}`),
+      ),
+    );
 
   /**
    * The own mailboxes of the owner-level person a turn is alone for (`turnMailboxes` `alone`):
@@ -4906,8 +4932,15 @@ const make = Effect.gen(function* () {
     };
     const closed = input.connection === undefined ? yield* closedHere(turn) : undefined;
     if (closed !== undefined) return yield* refuse(turn, entry, fail("not_allowed", closed));
-    if (!ownerOnly && reach.rows.length === 0) return yield* refuse(turn, entry, unreached(reach));
+    const notHere =
+      input.connection === undefined
+        ? undefined
+        : yield* ownOutOfTurn(turn, reach, input.connection);
+    if (notHere !== undefined) return yield* refuse(turn, entry, notHere);
+    if (!ownerOnly && reach.rows.length === 0)
+      return yield* refuse(turn, entry, yield* unreachedHere(turn, reach));
     if (input.connection === undefined) {
+      const elsewhere = yield* ownMailboxesOutOfTurn(turn, reach.rows).pipe(provideSql);
       const rows = reach.rows;
       const voice = yield* voices(rows);
       const connections = yield* Effect.forEach(rows, (row) =>
@@ -4933,7 +4966,13 @@ const make = Effect.gen(function* () {
         ),
       );
       // A teammate's own turn hears of their mailbox alone: no company sends, offers or notes.
-      if (!ownerOnly) return { connections, note: "Call with connection to see its tools." };
+      if (!ownerOnly)
+        return {
+          connections,
+          note: ["Call with connection to see its tools.", ...(elsewhere ? [elsewhere] : [])].join(
+            " ",
+          ),
+        };
       const connected = new Set([
         ...rows.filter((row) => row.personId == null).map((row) => row.preset),
         ...(yield* ownersMailboxes(turn.orgId, reach.alone)).map((row) => row.preset),
@@ -4955,6 +4994,7 @@ const make = Effect.gen(function* () {
         note: [
           "Call with connection to see its tools; kin_connection_offer asks the owner to connect a service.",
           ...several,
+          ...(elsewhere === undefined ? [] : [elsewhere]),
         ].join(" "),
       };
     }
@@ -5655,7 +5695,10 @@ const make = Effect.gen(function* () {
         args: input.tool === MAIL_TOOL.saveAttachment ? undefined : args,
         reason: input.tool === MAIL_TOOL.saveAttachment ? undefined : input.reason,
       };
-      if (!ownerOnly && reach.rows.length === 0) return yield* refuse(turn, base, unreached(reach));
+      const notHere = yield* ownOutOfTurn(turn, reach, input.connection);
+      if (notHere !== undefined) return yield* refuse(turn, base, notHere);
+      if (!ownerOnly && reach.rows.length === 0)
+        return yield* refuse(turn, base, yield* unreachedHere(turn, reach));
       const found = resolveAmong(reach.rows, input.connection);
       const wanted = input.connection.trim().toLowerCase();
       if (input.tool === MAIL_TOOL.reply) {

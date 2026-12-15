@@ -355,7 +355,7 @@ it.effect("a long line Avalon Flow wrote is cut inside its quotes, never across 
   }).pipe(Effect.provide(layer)),
 );
 
-it.effect("shows active own mailboxes only in their person's own direct turn", () =>
+it.effect("tells a person's own direct turn which own mailboxes it reads, and why not", () =>
   Effect.gen(function* () {
     yield* leadWithOwner;
     const sql = yield* SqlClient.SqlClient;
@@ -417,12 +417,12 @@ it.effect("shows active own mailboxes only in their person's own direct turn", (
     const after = (line: string) => before.replace(speaker, `${speaker}\n${line}`);
     expect(yield* prompt.build(mate)).toBe(
       after(
-        'Their own mailbox "mate@ambermill.example" is connected: a mail they ask you to write is drafted from it with kin_connection_call mail_send and waits on a Confirm card for them, not for the owner. Nothing goes until they tap Confirm: never say it was sent.',
+        'Their own mailbox "mate@ambermill.example" is connected: in this chat you can read it, attachments too, and draft from it with kin_connection_tools and kin_connection_call; a mail from it waits on a Confirm card for them, not for the owner. Nothing goes until they tap Confirm: never say it was sent.',
       ),
     );
     // The owner's own turn names his too, so his agent knows them without calling a tool.
     const ownerLine =
-      'Their own mailbox "owner@ambermill.example" is connected too: in this chat you can read it and draft from it with kin_connection_tools and kin_connection_call; a mail from it waits on a Confirm card for them alone.';
+      'Their own mailbox "owner@ambermill.example" is connected: in this chat you can read it, attachments too, and draft from it with kin_connection_tools and kin_connection_call; a mail from it waits on a Confirm card for them alone. Nothing goes until they tap Confirm: never say it was sent.';
     const ownerNow = yield* prompt.build(owner);
     expect(ownerNow).toContain(ownerLine);
     expect(
@@ -432,14 +432,28 @@ it.effect("shows active own mailboxes only in their person's own direct turn", (
         .join("\n"),
     ).toBe(ownerBefore);
     expect(yield* prompt.build(room)).toBe(groupBefore);
+    // Someone else reading his own chat this turn: his mailbox is not read, and the agent hears why.
+    yield* sql`INSERT INTO kin_chat_members (member_id, org_id, chat_id, principal_kind, person_id, role, joined_at)
+      VALUES ('mate-in-owner', ${orgId}, ${chatId}, 'person', ${teammateId}, 'member', ${timestamp})`;
+    const ownerShared = yield* prompt.build(owner);
+    expect(ownerShared).not.toContain("owner@ambermill.example");
+    expect(ownerShared).toContain(
+      "They have an own mailbox connected, not read in this turn: someone else asked or reads here. Asked about their mail, say so; you read it when they ask in their own chat with you and nobody else is in the turn.",
+    );
+    yield* sql`DELETE FROM kin_chat_members WHERE member_id = 'mate-in-owner'`;
 
     yield* sql`UPDATE kin_connections SET paused_at = 1 WHERE org_id = ${orgId} AND person_id = ${teammateId}`;
-    expect(yield* prompt.build(mate)).toBe(before);
+    // A paused or signed-out one is named with the way back, never left out in silence.
+    expect(yield* prompt.build(mate)).toBe(
+      after(
+        'Their own mailbox "mate@ambermill.example" is signed out or paused: nothing in it can be read until they sign in again in Settings › Connections › Your mailboxes. Say so when asked about their mail.',
+      ),
+    );
     yield* sql`UPDATE kin_connections SET paused_at = NULL WHERE org_id = ${orgId} AND person_id = ${teammateId}`;
     yield* addMailbox(teammateId, "second@ambermill.example");
     expect(yield* prompt.build(mate)).toBe(
       after(
-        'Their own mailboxes "mate@ambermill.example", "second@ambermill.example" are connected: a mail they ask you to write is drafted from one of them with kin_connection_call mail_send and waits on a Confirm card for them, not for the owner. Nothing goes until they tap Confirm: never say it was sent.',
+        'Their own mailboxes "mate@ambermill.example", "second@ambermill.example" are connected: in this chat you can read them, attachments too, and draft from one of them with kin_connection_tools and kin_connection_call; a mail from it waits on a Confirm card for them, not for the owner. Nothing goes until they tap Confirm: never say it was sent.',
       ),
     );
   }).pipe(Effect.provide(layer)),

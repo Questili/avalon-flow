@@ -80,6 +80,7 @@ import * as ConnectionSecrets from "./ConnectionSecrets.ts";
 import { ALWAYS_ASK, ASKED, KinConnections, SHARED_CONNECTIONS } from "./ConnectionsService.ts";
 import { closeSubject } from "../open/closeSubject.ts";
 import * as Connections from "./ConnectionsService.ts";
+import { SOMEONE_ELSES_MAILBOX } from "./turnMailbox.ts";
 import { KinDecisionModel } from "./marking.ts";
 import { guarded } from "./EgressGuard.ts";
 import { type FakeMailProvider, makeFakeMail } from "./FakeMail.ts";
@@ -5020,7 +5021,7 @@ describe("Mail attachment to Docs", () => {
           yield* sql`UPDATE kin_wakeups SET audience = 'owner_only' WHERE wakeup_id = 'wake'`;
           yield* sql`UPDATE kin_connections SET person_id = ${mateId} WHERE connection_id = ${connection}`;
           const refused = yield* askSave("not-yours").pipe(Effect.flip);
-          assert.strictEqual(refused.reason, "not_found");
+          assert.strictEqual(refused.message, SOMEONE_ELSES_MAILBOX("Mate"));
           assert.lengthOf(yield* sql`SELECT 1 FROM kin_doc_versions WHERE org_id = ${orgId}`, 2);
           const log = JSON.stringify(
             yield* sql`SELECT * FROM kin_operations WHERE operation LIKE ${`%/${saveTool}`}`,

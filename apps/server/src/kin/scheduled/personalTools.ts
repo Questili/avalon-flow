@@ -4,6 +4,7 @@ import * as Effect from "effect/Effect";
 import * as Predicate from "effect/Predicate";
 import * as SqlClient from "effect/sql/SqlClient";
 
+import { MAIL_TOOL } from "../connections/MailProvider.ts";
 import { turnAsker, turnChat } from "../lead/Audience.ts";
 import { nativeLane } from "./personal.ts";
 
@@ -111,12 +112,22 @@ const ownUpdate = Effect.fn("KinScheduled.ownRecordUpdate")(function* (
   return rows.length === new Set(keys).size;
 });
 
+/** What a person's own run may read in their own mailbox (`turnMailboxes` keeps it to theirs). */
+const OWN_MAIL_READS: ReadonlySet<string> = new Set([
+  MAIL_TOOL.list,
+  MAIL_TOOL.search,
+  MAIL_TOOL.read,
+  MAIL_TOOL.events,
+  MAIL_TOOL.event,
+]);
+
 // Comments notify existing participants even without mentions; hand-back uses the stored giver.
 export const PERSONAL_RUN_TOOLS = new Map<
   string,
-  "safe" | "send" | "create" | "update" | "refused"
+  "safe" | "send" | "create" | "update" | "mailRead" | "refused"
 >([
   ...readOrKeep.map((name) => [name, "safe"] as const),
+  ["kin_connection_call", "mailRead"],
   ["kin_send", "send"],
   ["record_create", "create"],
   ["record_update", "update"],
@@ -159,7 +170,6 @@ export const PERSONAL_RUN_TOOLS = new Map<
     "doc_move",
     "doc_link",
     "pulse_nudge",
-    "kin_connection_call",
     "social_draft",
     "request_secret",
     "kin_connection_key",
@@ -221,6 +231,8 @@ export const personalRunMayUse = Effect.fn("KinScheduled.personalRunMayUse")(fun
         return ownCreate(args);
       case "update":
         return yield* ownUpdate(sql, turn.orgId, run.saidBy, args);
+      case "mailRead":
+        return Predicate.hasProperty(args, "tool") && OWN_MAIL_READS.has(String(args.tool));
       default:
         return false;
     }

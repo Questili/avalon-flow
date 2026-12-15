@@ -1514,6 +1514,7 @@ it.effect.each([
         ["record_update", { key: "W-1", owner: "co-owner" }],
         ["record_hand_back", { key: "W-1", note: "Take it back" }],
         ["kin_send", { text: "For the owner", level: "check_in" }],
+        ["kin_connection_call", { connection: "mail", tool: "mail_send", arguments: {} }],
         ["new_unclassified_tool", {}],
       ] as const)
         assert.strictEqual(yield* toolRefusal(turn, name, args), PERSONAL_RUN_REFUSAL, name);
@@ -1527,6 +1528,14 @@ it.effect.each([
       assert.isFalse(yield* toolAdmitted(turn, "kin_relay", {}));
       assert.isFalse(yield* toolAdmitted(turn, "kin_chat_post", { chatId: "chat-a" }));
       assert.isTrue(yield* toolAdmitted(turn, "records_query", {}));
+      // Their own run reads their own mail as their own chat would (`turnMailboxes` keeps it theirs).
+      assert.notStrictEqual(
+        yield* toolRefusal(turn, "kin_connection_call", {
+          connection: "mail",
+          tool: "mail_search",
+        }),
+        PERSONAL_RUN_REFUSAL,
+      );
       // Writes they could make in their own chat reach the same edit rules from their own run.
       for (const name of ["record_comment", "doc_edit", "project_note", "number_record"])
         assert.notStrictEqual(yield* toolRefusal(turn, name, {}), PERSONAL_RUN_REFUSAL, name);

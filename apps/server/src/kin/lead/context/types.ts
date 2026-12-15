@@ -202,6 +202,10 @@ export interface LeadContext {
   readonly memoryReader: string | undefined;
   readonly ownLevel: boolean;
   readonly ownRows: ReadonlyArray<LeadConnectionRow> | null;
+  /** The person's own mailboxes this turn reads none of: signed out or paused, by address. */
+  readonly ownLapsed: ReadonlyArray<string>;
+  /** How many own mailboxes the person has when this turn isn't theirs alone to read them. */
+  readonly ownElsewhere: number;
   readonly sql: SqlClient.SqlClient;
   readonly memory: Memory.Memory["Service"];
   readonly chat: Chat.KinChatRepository["Service"];

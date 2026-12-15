@@ -65,6 +65,7 @@ import * as KinLevels from "./KinLevels.ts";
 import * as LeadProvision from "./KinLeadProvision.ts";
 import { KinEventQueue } from "./KinEventQueue.ts";
 import { KinLevelGate } from "./LevelGate.ts";
+import { turnMailboxes } from "../connections/turnMailbox.ts";
 import { toolAdmitted } from "./SharedTools.ts";
 import { LEAD_T3_TOOLS } from "./t3Tools.ts";
 import { workFor } from "./workFor.ts";
@@ -1978,15 +1979,12 @@ it.effect(
           askers: ["meera"],
           owner: owner.personId,
         });
-        for (const tool of [
-          "money_query",
-          "payment_record",
-          "statement_read",
-          "kin_connection_call",
-          "budget_set",
-        ])
+        for (const tool of ["money_query", "payment_record", "statement_read", "budget_set"])
           assert.isFalse(yield* toolAdmitted(techWake, tool, {}), tool);
         assert.isTrue(yield* toolAdmitted(techWake, "records_query", {}));
+        // Working for her alone, it may reach her own mailbox, never a company connection.
+        assert.isTrue(yield* toolAdmitted(techWake, "kin_connection_call", {}));
+        assert.deepStrictEqual((yield* turnMailboxes(techWake)).rows, []);
 
         // The copy stops there: it can't be passed on again, and no answer travels back.
         const again = yield* Effect.flip(mate.pass("Ops", event.eventId, tech));
@@ -2487,14 +2485,9 @@ it.effect(
         assert.lengthOf(more, 0);
         // Reaching any agent is talk: her turn there has no shell, worker, GitHub or money.
         const turn = yield* techTurn(ctx, routed!.eventId);
-        for (const tool of [
-          ...LEAD_T3_TOOLS,
-          "kin_github_review",
-          "money_query",
-          "payment_record",
-          "kin_connection_call",
-        ])
+        for (const tool of [...LEAD_T3_TOOLS, "kin_github_review", "money_query", "payment_record"])
           assert.isFalse(yield* toolAdmitted(turn, tool, {}), tool);
+        assert.deepStrictEqual((yield* turnMailboxes(turn)).rows, []);
         // Lifted: her next request reaches Ops.
         yield* limit(false);
         yield* mate.ask("meera-second", "And the read replica's?");
