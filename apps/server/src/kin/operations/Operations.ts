@@ -25,7 +25,7 @@ import * as KinBlocks from "../blocks/KinBlocks.ts";
 import { CONNECTION_LIMITS } from "../connections/limits.ts";
 import { effectiveAudience } from "../lead/Audience.ts";
 import { accessOf } from "../people/KinAccess.ts";
-import { heldBy } from "../people/KinHandovers.ts";
+import { heldHandovers } from "../people/handoverRows.ts";
 import { REFUSAL_WORDS } from "../refusalWords.ts";
 import {
   OPERATION_REGISTRY,
@@ -409,7 +409,7 @@ const make = Effect.gen(function* () {
           );
     const held =
       kind === "member" && personId !== undefined && entry.access.startsWith("handover:")
-        ? yield* heldBy(caller.orgId, personId).pipe(
+        ? yield* heldHandovers(caller.orgId, personId).pipe(
             Effect.provideService(SqlClient.SqlClient, sql),
             Effect.orElseSucceed(() => undefined),
           )

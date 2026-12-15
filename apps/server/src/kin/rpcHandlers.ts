@@ -43,7 +43,7 @@ import { makeKinOutsideMediaHandlers } from "./media/rpcHandlers.ts";
 import { makeKinMemoryHandlers } from "./memory/rpcHandlers.ts";
 import { KinServer, type Services } from "./KinServer.ts";
 import { accessOf } from "./people/KinAccess.ts";
-import { heldBy } from "./people/KinHandovers.ts";
+import { heldHandovers } from "./people/handoverRows.ts";
 import { makeKinPushHandlers } from "./push/rpcHandlers.ts";
 import { KIN_READ_RPCS, readOnlyStream } from "./readRpcs.ts";
 import { makeKinRetiredApprovalHandlers } from "./retiredApprovals.ts";
@@ -129,7 +129,7 @@ const kindOf = Effect.fn("KinRpc.kindOf")(function* (
       kind,
       held:
         handovers && person !== undefined && kind === "member"
-          ? yield* heldBy(person.orgId, person.personId)
+          ? yield* heldHandovers(person.orgId, person.personId)
           : undefined,
     };
   }).pipe(Effect.provideContext(services));
