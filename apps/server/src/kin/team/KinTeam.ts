@@ -72,19 +72,27 @@ const Name = TrimmedNonEmptyString.check(Schema.isMaxLength(80));
 const Intent = Schema.Literals(["answer", "evidence", "objection", "decision", "question"]);
 
 export const TeamOpenInput = Schema.Struct({
-  topic: TrimmedNonEmptyString.check(Schema.isMaxLength(120)).annotate({
-    description: 'What it is about, in a few words, such as "Brochure for new clients".',
-  }),
-  question: TrimmedNonEmptyString.check(Schema.isMaxLength(300)).annotate({
-    description: "The one question to settle.",
-  }),
-  decider: Name.annotate({
-    description:
-      "Whose call it is, by name as kin_leads lists them: the agent whose lane the matter is in, else the Chief of staff.",
-  }),
-  text: TrimmedNonEmptyString.annotate({
-    description: "Your opening message, with what you already know.",
-  }),
+  topic: TrimmedNonEmptyString.check(Schema.isMaxLength(120)).pipe(
+    Schema.annotateEncoded({
+      description: 'What it is about, in a few words, such as "Brochure for new clients".',
+    }),
+  ),
+  question: TrimmedNonEmptyString.check(Schema.isMaxLength(300)).pipe(
+    Schema.annotateEncoded({
+      description: "The one question to settle.",
+    }),
+  ),
+  decider: Name.pipe(
+    Schema.annotateEncoded({
+      description:
+        "Whose call it is, by name as kin_leads lists them: the agent whose lane the matter is in, else the Chief of staff.",
+    }),
+  ),
+  text: TrimmedNonEmptyString.pipe(
+    Schema.annotateEncoded({
+      description: "Your opening message, with what you already know.",
+    }),
+  ),
   to: Schema.optional(
     Schema.Array(Name).annotate({
       description: "The agents your message asks. Leave out to ask the decider.",
@@ -103,10 +111,12 @@ export const TeamSayInput = Schema.Struct({
     }),
   ),
   widen: Schema.optional(
-    TrimmedNonEmptyString.check(Schema.isMaxLength(300)).annotate({
-      description:
-        "The decider or the Chief of staff only, once: the wider question that replaces the current one.",
-    }),
+    TrimmedNonEmptyString.check(Schema.isMaxLength(300)).pipe(
+      Schema.annotateEncoded({
+        description:
+          "The decider or the Chief of staff only, once: the wider question that replaces the current one.",
+      }),
+    ),
   ),
   end: Schema.optional(
     Schema.Literals(["decide", "park", "bring"]).annotate({
@@ -115,9 +125,11 @@ export const TeamSayInput = Schema.Struct({
     }),
   ),
   outcome: Schema.optional(
-    TrimmedNonEmptyString.check(Schema.isMaxLength(280)).annotate({
-      description: "With end: the one line the owner reads, saying what was decided.",
-    }),
+    TrimmedNonEmptyString.check(Schema.isMaxLength(280)).pipe(
+      Schema.annotateEncoded({
+        description: "With end: the one line the owner reads, saying what was decided.",
+      }),
+    ),
   ),
   positions: Schema.optional(
     Schema.Array(
@@ -130,9 +142,11 @@ export const TeamSayInput = Schema.Struct({
       .annotate({ description: "With bring: each side in one line." }),
   ),
   lean: Schema.optional(
-    TrimmedNonEmptyString.check(Schema.isMaxLength(240)).annotate({
-      description: "With bring: which way you lean and why, in one line.",
-    }),
+    TrimmedNonEmptyString.check(Schema.isMaxLength(240)).pipe(
+      Schema.annotateEncoded({
+        description: "With bring: which way you lean and why, in one line.",
+      }),
+    ),
   ),
   options: Schema.optional(
     Schema.Array(TrimmedNonEmptyString.check(Schema.isMaxLength(60)))

@@ -30,7 +30,7 @@ import type { LeadToolName } from "./SharedTools.ts";
 import { LEAD_T3_TOOLS } from "./t3Tools.ts";
 import { isCore, type KIN_CORE, summarizeToolDescription } from "./toolCatalog.ts";
 
-const KIN_TOOLKITS = [
+export const KIN_TOOLKITS = [
   KinChatToolkit,
   KinLeadToolkit,
   KinWorkToolkit,

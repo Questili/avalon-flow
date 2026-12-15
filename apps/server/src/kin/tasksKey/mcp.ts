@@ -131,8 +131,12 @@ const TaskCursor = Schema.optional(
     description: "The next value of the page before, for the page after it.",
   }),
 );
-const ChatId = KinChatId.annotate({ description: "The chat id from list_chats." });
-const AskTurn = KinMessageId.annotate({ description: "The turnId that ask_agent returned." });
+const ChatId = KinChatId.pipe(
+  Schema.annotateEncoded({ description: "The chat id from list_chats." }),
+);
+const AskTurn = KinMessageId.pipe(
+  Schema.annotateEncoded({ description: "The turnId that ask_agent returned." }),
+);
 const chatLimit = (max: number) =>
   Schema.optional(
     Schema.Int.check(Schema.isBetween({ minimum: 1, maximum: max })).annotate({
@@ -436,7 +440,7 @@ export const TasksKeyToolkit = Toolkit.make(
     description:
       "Make a task in Avalon Flow as the person this key belongs to, marked as from their coding agent, as they would in the app: whoever holds it is told, and an agent given it starts on it. holder is a name from list_people; left out, the task is the person's own. The same request again from this key makes nothing new and answers with the same task, by its key.",
     parameters: Schema.Struct({
-      title: TaskTitle.annotate({ description: "What to do, in a few words." }),
+      title: TaskTitle.pipe(Schema.annotateEncoded({ description: "What to do, in a few words." })),
       brief: Schema.optional(Brief),
       holder: Schema.optional(PersonName.annotate({ description: "Who it is for, by name." })),
       project: Schema.optional(ProjectKey),
@@ -955,9 +959,11 @@ export const TasksKeyToolkit = Toolkit.make(
       chat: Schema.optional(ChatId),
       task: Schema.optional(TaskKey),
       text: Schema.optional(
-        KinTrimmedText.check(Schema.isMaxLength(Chat.KEY_TEAM_MESSAGE_MAX_LENGTH)).annotate({
-          description: "Words to send, as long as they need to be.",
-        }),
+        KinTrimmedText.check(Schema.isMaxLength(Chat.KEY_TEAM_MESSAGE_MAX_LENGTH)).pipe(
+          Schema.annotateEncoded({
+            description: "Words to send, as long as they need to be.",
+          }),
+        ),
       ),
       files: Schema.optional(
         Schema.Array(
@@ -992,9 +998,11 @@ export const TasksKeyToolkit = Toolkit.make(
       "Send a message to one of Avalon Flow's agents (a name from list_people), as the person, in their own chat with it; it starts that agent's turn as their message would, and the chat shows it came from their coding agent. Use it for what an agent does for them: remember something, set a reminder, draft a quote or a new doc, look into something. Use the returned turnId with get_agent_reply to read its answer. To learn facts, read them with this key's own tools (list_tasks, list_waiting, money_summary, find). Anything the agent then wants that needs the person's Confirm becomes a card for them in Avalon Flow.",
     parameters: Schema.Struct({
       agent: PersonName.annotate({ description: "The agent's name, as list_people gives it." }),
-      text: KinTrimmedText.check(Schema.isMinLength(1), Schema.isMaxLength(8_000)).annotate({
-        description: "The message, in plain words.",
-      }),
+      text: KinTrimmedText.check(Schema.isMinLength(1), Schema.isMaxLength(8_000)).pipe(
+        Schema.annotateEncoded({
+          description: "The message, in plain words.",
+        }),
+      ),
     }),
     success: Schema.Struct({
       sent: Schema.Literal(true),
@@ -1167,9 +1175,11 @@ export const TasksKeyToolkit = Toolkit.make(
     ...shared,
     description: `Search Avalon Flow for visible tasks, clients, projects, docs and chat names. Use a few words or a record key. ${TaskPaging}`,
     parameters: Schema.Struct({
-      text: KinTrimmedText.check(Schema.isMinLength(1), Schema.isMaxLength(200)).annotate({
-        description: "Words or a record key to look for.",
-      }),
+      text: KinTrimmedText.check(Schema.isMinLength(1), Schema.isMaxLength(200)).pipe(
+        Schema.annotateEncoded({
+          description: "Words or a record key to look for.",
+        }),
+      ),
       kind: Schema.optional(
         Schema.Literals(["work", "clients", "docs", "projects", "chats"]).annotate({
           description: "Search only this kind; work includes tasks.",

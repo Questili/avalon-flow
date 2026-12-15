@@ -73,9 +73,11 @@ const Row = Schema.Struct({
 });
 export const ReadInput = Schema.Struct({
   sourceEventId: TurnEvent,
-  attachment: TrimmedNonEmptyString.check(Schema.isMaxLength(255)).annotate({
-    description: "The file's name as its message shows it, with or without its extension.",
-  }),
+  attachment: TrimmedNonEmptyString.check(Schema.isMaxLength(255)).pipe(
+    Schema.annotateEncoded({
+      description: "The file's name as its message shows it, with or without its extension.",
+    }),
+  ),
   account: Schema.optional(Schema.String.check(Schema.isPattern(/^\d{4}$/))).annotate({
     description:
       "Its last four digits, only when the owner wrote them here and the statement doesn't show them.",
@@ -605,9 +607,11 @@ const storedReview = Effect.fn("KinStatements.storedReview")(function* (
 });
 
 export const RowsInput = Schema.Struct({
-  statement: TrimmedNonEmptyString.check(Schema.isMaxLength(40)).annotate({
-    description: "The statement id statement_read returned.",
-  }),
+  statement: TrimmedNonEmptyString.check(Schema.isMaxLength(40)).pipe(
+    Schema.annotateEncoded({
+      description: "The statement id statement_read returned.",
+    }),
+  ),
   group: Schema.optional(Schema.Literals(["matched", "choose", "unmatched", "recorded", "all"])),
   text: Schema.optional(TrimmedNonEmptyString.check(Schema.isMaxLength(80))).annotate({
     description: "Only rows whose narration or reference has this.",

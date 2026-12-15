@@ -116,19 +116,25 @@ export const PulseAsideResult = Schema.Struct({
 });
 
 export const PulseNudgeInput = Schema.Struct({
-  person: TrimmedNonEmptyString.check(Schema.isMaxLength(200)).annotate({
-    description: "The teammate, by name as people_read gives it.",
-  }),
-  factKey: TrimmedNonEmptyString.check(Schema.isMaxLength(300)).annotate({
-    description: "The fact it is about, exactly as the Pulse section or pulse_read gave it.",
-  }),
+  person: TrimmedNonEmptyString.check(Schema.isMaxLength(200)).pipe(
+    Schema.annotateEncoded({
+      description: "The teammate, by name as people_read gives it.",
+    }),
+  ),
+  factKey: TrimmedNonEmptyString.check(Schema.isMaxLength(300)).pipe(
+    Schema.annotateEncoded({
+      description: "The fact it is about, exactly as the Pulse section or pulse_read gave it.",
+    }),
+  ),
   text: TrimmedNonEmptyString.check(
     Schema.isMaxLength(280),
     Schema.makeFilter((value) => !value.includes("\n"), { expected: "one line" }),
-  ).annotate({
-    description:
-      'One line, with the concrete consequence: "W-12 was due Friday; the Lumen demo on Tuesday waits on it. Still on for Monday?"',
-  }),
+  ).pipe(
+    Schema.annotateEncoded({
+      description:
+        'One line, with the concrete consequence: "W-12 was due Friday; the Lumen demo on Tuesday waits on it. Still on for Monday?"',
+    }),
+  ),
 });
 export const PulseNudgeResult = Schema.Struct({
   person: Schema.String,

@@ -71,11 +71,15 @@ export const NumbersWatchInput = Schema.Struct({
   ).check(Schema.isMinLength(1), Schema.isMaxLength(20)),
   feed: Schema.optional(
     Schema.Struct({
-      source: KinNumberSource.annotate({
-        description: "Where it comes from, in words the owner reads on the card, never an id.",
-      }),
+      source: KinNumberSource.pipe(
+        Schema.annotateEncoded({
+          description: "Where it comes from, in words the owner reads on the card, never an id.",
+        }),
+      ),
       every: KinNumberCadence,
-      at: MemoryItemEvery.fields.at.annotate({ description: "HH:MM, the owner's time." }),
+      at: MemoryItemEvery.fields.at.pipe(
+        Schema.annotateEncoded({ description: "HH:MM, the owner's time." }),
+      ),
       how: Schema.optional(KinToolText(240)),
     }),
   ),

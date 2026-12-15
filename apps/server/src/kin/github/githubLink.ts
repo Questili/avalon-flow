@@ -35,7 +35,9 @@ export const ReviewResult = Schema.Struct({
 });
 export const LinkInput = Schema.Struct({
   entry: KinRecordKey,
-  url: TrimmedNonEmptyString.annotate({ description: "A GitHub issue or pull request URL." }),
+  url: TrimmedNonEmptyString.pipe(
+    Schema.annotateEncoded({ description: "A GitHub issue or pull request URL." }),
+  ),
   sourceEventId: TurnEvent,
 });
 export const LinkResult = Schema.Struct({ entry: Schema.String, linked: Schema.String });
