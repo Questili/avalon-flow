@@ -280,7 +280,7 @@ const accessLayer = KinIdentity.layer.pipe(
 );
 it.layer(accessLayer)("KIN_RPC_ACCESS", (it) => {
   it.effect(
-    "lets the owner do everything, a co-owner all but change kinds, a member only their own, read per call",
+    "checks the current level per call: both owners can use every method and teammates only their own",
     () =>
       Effect.gen(function* () {
         const sql = yield* SqlClient.SqlClient;
@@ -381,7 +381,7 @@ it.layer(accessLayer)("KIN_RPC_ACCESS", (it) => {
         );
         assert.deepStrictEqual(
           methods.filter((method) => !table.coOwner.includes(method)),
-          ["kin.people.setAccess", "kin.people.setOwnerName"],
+          [],
         );
         assert.deepStrictEqual(table.member, MEMBER);
         assert.isFalse(

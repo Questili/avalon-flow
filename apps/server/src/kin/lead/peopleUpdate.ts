@@ -77,8 +77,7 @@ const saveInstructions = Effect.fn("KinPeopleUpdate.instructions")(function* (
 });
 
 /**
- * Saves a profile for the one person who asked, with their own rights: anyone their own, the
- * owner anyone's, a co-owner a member's. A change no single person asked for is never saved.
+ * Use the rights of the single person who asked. A group or an agent cannot supply consent.
  */
 export const updatePeople = Effect.fn("KinPeopleUpdate.update")(function* (
   lead: Lead,
@@ -116,14 +115,8 @@ export const updatePeople = Effect.fn("KinPeopleUpdate.update")(function* (
     return yield* refused("Only they can say how they like to be spoken to.");
   if (target.personId !== asker && input.instructions !== undefined)
     return yield* refused("Only they can give their own instructions for you.");
-  if (target.personId !== asker) {
-    const level = (person: KinPersonId) => ownerLevel(lead.orgId, person);
-    if (!(yield* level(asker))) return yield* refused("A teammate changes only their own profile.");
-    if (target.personId === ownerId && asker !== ownerId)
-      return yield* refused("Only the owner changes the owner's profile.");
-    if (asker !== ownerId && (yield* level(target.personId)))
-      return yield* refused("Only the owner changes a co-owner's profile.");
-  }
+  if (target.personId !== asker && !(yield* ownerLevel(lead.orgId, asker)))
+    return yield* refused("A teammate changes only their own profile.");
   const { instructions, ...profile } = input;
   const own =
     instructions === undefined ? undefined : yield* saveInstructions(lead, asker, instructions);

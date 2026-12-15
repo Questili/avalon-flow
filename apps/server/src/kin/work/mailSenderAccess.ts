@@ -2,8 +2,7 @@ import { KinChatError, type KinOrgId, type KinPersonId } from "@t3tools/contract
 import * as Effect from "effect/Effect";
 import * as SqlClient from "effect/sql/SqlClient";
 
-import { mayActAsOwner } from "../people/KinAccess.ts";
-import { orgOwner } from "./toolNames.ts";
+import { ownerLevel } from "../people/KinAccess.ts";
 
 export const onlyOwnerLevel = Effect.fn("KinMailSenderAccess.onlyOwnerLevel")(function* (
   orgId: KinOrgId,
@@ -13,13 +12,7 @@ export const onlyOwnerLevel = Effect.fn("KinMailSenderAccess.onlyOwnerLevel")(fu
   const sql = yield* SqlClient.SqlClient;
   const [active] = yield* sql`SELECT 1 FROM kin_people WHERE org_id = ${orgId}
     AND person_id = ${personId} AND removed_at IS NULL`;
-  const owner = yield* orgOwner(orgId);
-  if (
-    active !== undefined &&
-    owner !== null &&
-    (yield* mayActAsOwner(orgId, personId, { personId: owner }))
-  )
-    return;
+  if (active !== undefined && (yield* ownerLevel(orgId, personId))) return;
   return yield* new KinChatError({
     reason: "not_allowed",
     message,

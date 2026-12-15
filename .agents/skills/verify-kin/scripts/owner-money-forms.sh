@@ -10,7 +10,7 @@ expect_in "$(kv as owner rpc kin.goals.list)" "$GOAL" "the owner's goals don't l
 for person in zoya dev; do
   body="{\"title\":\"Not mine $RUN\",\"measure\":\"manual\",\"target\":\"1\",\"startsOn\":\"$(day 0)\",\"dueOn\":\"$(day 9)\",\"clientRequestId\":\"goal-$person-$RUN\"}"
   refused="$(kv as "$person" rpc kin.goals.save "$body" 2>&1 || true)"
-  expect_in "$refused" "Only the owner or a co-owner" "$person could set a goal"
+  expect_in "$refused" "Only an owner" "$person could set a goal"
 done
 # The project's renewal is a reminder on Overview; Money's agenda lists invoice dates.
 kv as owner web open money >/dev/null
@@ -46,5 +46,5 @@ body="{\"key\":\"$receipt\",\"against\":\"INV-1\",\"clientRequestId\":\"rct-agai
 again="$(kv as owner rpc kin.work.makeReceipt "$body" 2>&1 || true)"
 expect_in "$again" "\"invoice\":\"INV-1\"" "setting it again didn't answer with the same receipt"
 body="{\"key\":\"$receipt\",\"against\":\"INV-1\",\"clientRequestId\":\"rct-z-$RUN\"}"
-expect_in "$(kv as zoya rpc kin.work.makeReceipt "$body" 2>&1 || true)" "Only the owner or a co-owner" "Zoya could set a receipt"
+expect_in "$(kv as zoya rpc kin.work.makeReceipt "$body" 2>&1 || true)" "Only an owner" "Zoya could set a receipt"
 pass "goal $GOAL saved, dates show INV-1 and Overview shows P-2, $receipt set against INV-1 once; Zoya and Dev refused"

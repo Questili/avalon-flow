@@ -106,9 +106,9 @@ export const KIN_BLOCK_RULES: Readonly<Record<KinBlockRuleId, KinBlockRule>> &
   },
   "tool.shared": {
     name: "Shared chat",
-    stops: "Tools that need a chat only the owner and co-owners read.",
+    stops: "Tools that need a chat only owners read.",
     shown:
-      "“Nothing was done or saved: other people read this chat, and this needs a chat only the owner and co-owners read.” For a money-in check: “Only the owner or a co-owner can check money received against the bank, in their own chat with you.”",
+      "“Nothing was done or saved: other people read this chat, and this needs a chat only owners read.” For a money-in check: “Only an owner can check money received against the bank, in their own chat with you.”",
   },
   "tool.private_repo": {
     name: "Read a private repo",
@@ -172,8 +172,7 @@ export const KIN_BLOCK_RULES: Readonly<Record<KinBlockRuleId, KinBlockRule>> &
   role: {
     name: "Owner permission needed",
     stops: "A request a person's role doesn't allow.",
-    shown:
-      "“Only the owner or a co-owner can do that.” For an owner-only action, a co-owner sees “Only the owner can do that.”",
+    shown: "Only an owner can do that.",
   },
   "hold.quiet": {
     name: "Quiet hours",
@@ -354,7 +353,7 @@ const says = (shown: string | null): DetailCopy => ({ shown });
 const title = (name: string, shown: string | null): DetailCopy => ({ name, shown });
 
 const sharedWords =
-  "Nothing was done or saved: other people read this chat, and this needs a chat only the owner and co-owners read.";
+  "Nothing was done or saved: other people read this chat, and this needs a chat only owners read.";
 const outsideWords =
   "This turn read text from a connected service, so it can't do this now. Finish what you can here and say what you'd do; a later turn can, if the person's own message asks for it. Next time, start the work before you read it.";
 const approvedOnly = "This turn only makes the draft the owner approved. Nothing else ran.";
@@ -362,12 +361,12 @@ const sectionFailed = "Avalon Flow couldn't check this company's sections. Nothi
 const blockBuildDraft = (target: string) =>
   `Nothing was made: put the approved draft's whole text in ${target} word for word, and nothing else, as the owner approved it.`;
 const moneyCheck =
-  "Only the owner or a co-owner can check money received against the bank, in their own chat with you.";
+  "Only an owner can check money received against the bank, in their own chat with you.";
 const noSchedule =
   "This turn read text from a connected service, so it can't set up a schedule now. Say what you would set up and ask the owner to type a go-ahead. Don't offer a kin_ask card: a tap can't set up a schedule. The owner's next message can.";
 const keepMessage =
   "You read text from outside in this turn, so your earlier message stays as it is. Say what changed in a new message, with where you read it.";
-const ownerLevel = "Only the owner or a co-owner can do that.";
+const ownerLevel = "Only an owner can do that.";
 const noWords = says(null);
 const notSignedIn = says(
   "[Person] hasn't signed in to Avalon Flow yet: it waits in their chat with you and reaches them when they do. Nobody was alerted.",
@@ -441,9 +440,9 @@ export const KIN_BLOCK_DETAILS = {
     ),
   },
   role: {
-    owner_level: title("Owner or co-owner needed", ownerLevel),
+    owner_level: title("Owner needed", ownerLevel),
     org_owner: title("Owner only", ownerLevel),
-    org_owner_co_owner: title("Owner only", "Only the owner can do that."),
+    org_owner_co_owner: title("Owner only", ownerLevel),
   },
   "tool.approved": {
     approved_only: says(approvedOnly),

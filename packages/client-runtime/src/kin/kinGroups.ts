@@ -27,7 +27,7 @@ export const KIN_GROUP_NAME_MAX = KIN_GROUP_TITLE_MAX_LENGTH;
 
 /** Under the people picker: what they may ask of the group's agents, and of an agent by a task. */
 export const KIN_GROUP_PEOPLE_NOTE =
-  "Anyone in a group can talk things through with its agents. Only the owner or a co-owner can have an agent start work in the group. A task given to an agent elsewhere runs with the giver's access, never more.";
+  "Anyone in a group can talk things through with its agents. Only an owner can have an agent start work in the group. A task given to an agent elsewhere runs with the giver's access, never more.";
 
 type GroupMember = KinChatMembersResult["members"][number];
 

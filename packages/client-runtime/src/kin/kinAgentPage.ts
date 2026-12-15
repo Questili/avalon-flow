@@ -66,7 +66,7 @@ export const KIN_AGENT_PAGE = {
   changeFailed: "Couldn't change that.",
   charterNone: "Nothing written yet. Add a few lines so it knows what to focus on.",
   loadFailed: "Couldn't load this agent",
-  ownerLevelOnly: "Only the owner and co-owners see this agent's details.",
+  ownerLevelOnly: "Only owners see this agent's details.",
   notTeamAgent:
     "Not the team agent. Everyone in the company can message it, except anyone you restrict.",
   modelFailed: "Couldn't change the model.",
@@ -105,7 +105,7 @@ export const KIN_AGENT_PAGE = {
   playbooks: "Playbooks it follows",
   playbooksNone: "No playbooks yet.",
   playbooksDetail:
-    "Playbooks are how this agent does a kind of work. Open one to read it; the owner or a co-owner changes them in Files.",
+    "Playbooks are how this agent does a kind of work. Open one to read it; an owner changes them in Files.",
   activity: "In hand",
   activityNone: "Nothing right now. Reminders, follow-ups and work it starts show up here.",
   pause: "Pause",
