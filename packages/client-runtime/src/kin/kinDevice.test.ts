@@ -12,6 +12,7 @@ import {
   type KinExitCandidate,
   type KinHeldComputer,
   kinLeftEverything,
+  KIN_THIS_PHONE_COPY,
 } from "./kinDevice.ts";
 
 const rhea = { orgId: "org-ambermill", personId: "person-rhea" };
@@ -235,5 +236,26 @@ describe("kinJoinSwitchCopy and kinJoinStandingCopy", () => {
 
     expect(mFallback(kinJoinStandingCopy("phone").fullAccessTitle)).toContain("This phone");
     expect(mFallback(kinJoinStandingCopy("browser").fullAccessTitle)).toContain("This browser");
+  });
+});
+
+describe("KIN_THIS_PHONE_COPY.signOutDetail", () => {
+  it("says the owner's own way back in, in place of reconnecting from the computer", () => {
+    const owner = { team: "Ambermill", computers: ["Studio"], teammate: false } as const;
+    expect(KIN_THIS_PHONE_COPY.signOutDetail(owner)).toBe(
+      "This phone signs out of Ambermill on Studio and removes the chats it holds. To come back, connect this phone again from Studio.",
+    );
+    // A teammate comes back with a new join link, with nobody letting the phone back in first.
+    expect(KIN_THIS_PHONE_COPY.signOutDetail({ ...owner, teammate: true })).toBe(
+      "This phone signs out of Ambermill on Studio and removes the chats it holds. To come back, ask your team owner for a new join link: it brings back your chats and tasks.",
+    );
+    expect(
+      KIN_THIS_PHONE_COPY.signOutDetail({
+        ...owner,
+        comeBack: "You stay signed in on your other devices.",
+      }),
+    ).toBe(
+      "This phone signs out of Ambermill on Studio and removes the chats it holds. You stay signed in on your other devices.",
+    );
   });
 });

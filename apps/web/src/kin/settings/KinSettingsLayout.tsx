@@ -119,6 +119,8 @@ export function KinSettingsRow(props: {
   readonly onContextMenu?: (event: React.MouseEvent<HTMLDivElement>) => void;
 }) {
   const stack = props.stack === true || props.stack === "wide";
+  // Beside a status or control the text keeps a readable width; at large text they drop below it.
+  const beside = !stack && (props.status != null || props.control != null);
   const text =
     props.wrap === true ? "text-pretty" : stack ? "[overflow-wrap:anywhere]" : "truncate";
   return (
@@ -128,7 +130,7 @@ export function KinSettingsRow(props: {
       onContextMenu={props.onContextMenu}
       tabIndex={props.searchId === undefined ? undefined : -1}
       // A found row rings inside the card, so the ring never covers the rows beside it.
-      className={`relative flex min-h-11 items-center gap-3 px-4 py-2 outline-none first:rounded-t-xl last:rounded-b-xl has-[[data-kin-row-open]:hover]:bg-accent/50 data-[kin-setting-found]:ring-inset! data-[kin-setting-found]:ring-offset-0!${stack ? " flex-wrap" : ""}`}
+      className={`relative flex min-h-11 items-center gap-3 px-4 py-2 outline-none first:rounded-t-xl last:rounded-b-xl has-[[data-kin-row-open]:hover]:bg-accent/50 data-[kin-setting-found]:ring-inset! data-[kin-setting-found]:ring-offset-0!${stack || beside ? " flex-wrap" : ""}`}
     >
       {props.leading === undefined ? null : (
         <span className="flex size-6 shrink-0 items-center justify-center text-muted-foreground">
@@ -136,7 +138,7 @@ export function KinSettingsRow(props: {
         </span>
       )}
       <div
-        className={`flex min-w-0 flex-1 flex-col gap-0.5${props.stack === "wide" ? " basis-80" : stack ? " basis-48" : ""}`}
+        className={`flex ${beside ? "min-w-[min(100%,--spacing(24))]" : "min-w-0"} flex-1 flex-col gap-0.5${props.stack === "wide" ? " basis-80" : stack ? " basis-48" : ""}`}
       >
         {props.onOpen === undefined ? (
           <span className={`${text} text-sm font-medium text-foreground`}>{props.title}</span>
@@ -156,11 +158,11 @@ export function KinSettingsRow(props: {
         )}
       </div>
       {props.status === undefined || props.status === null ? null : (
-        <span className="shrink-0">{props.status}</span>
+        <span className="ms-auto shrink-0">{props.status}</span>
       )}
       {props.control === undefined || props.control === null ? null : (
         <div
-          className={`relative z-10 flex shrink-0 items-center gap-2${stack ? " ml-auto max-w-full flex-wrap justify-end" : ""}`}
+          className={`relative z-10 flex shrink-0 items-center gap-2${props.status == null ? " ms-auto" : ""}${stack ? " max-w-full flex-wrap justify-end" : ""}`}
         >
           {props.control}
         </div>
