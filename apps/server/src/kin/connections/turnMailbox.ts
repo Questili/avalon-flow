@@ -135,7 +135,7 @@ export const OWN_MAILBOX_NOT_HERE = (owner: string) =>
   `That mailbox is ${owner}'s own. It is read only when ${owner} asks in their own chat with an agent and nobody else is in the turn; this turn isn't that. Nothing was read. Tell them in one line to ask in their own chat with you.`;
 export const SOMEONE_ELSES_MAILBOX = (owner: string) =>
   `That mailbox is ${owner}'s own. Only ${owner} can ask an agent to read it, in their own chat. Nothing was read.`;
-export const OWN_MAILBOXES_ELSEWHERE =
+const OWN_MAILBOXES_ELSEWHERE =
   "Own mailboxes of whoever asked here aren't read in this turn: someone else asked or reads here. Each is read when its person asks in their own chat with an agent and nobody else is in the turn; say so if asked about one.";
 
 /** Names no connection, so a teammate reading the chat learns none's name. */
