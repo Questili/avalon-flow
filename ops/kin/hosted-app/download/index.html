@@ -1,0 +1,346 @@
+<!doctype html>
+<html lang="en">
+  <head>
+    <meta charset="utf-8" />
+    <meta name="viewport" content="width=device-width, initial-scale=1" />
+    <meta name="color-scheme" content="light dark" />
+    <title>Download · Avalon Flow</title>
+    <link rel="icon" href="/favicon.ico" sizes="48x48" />
+    <style>
+      :root {
+        color-scheme: light dark;
+        --bg: #ffffff;
+        --text: #262626;
+        --muted: #62626b;
+        --rule: #e4e4e7;
+        --accent: #4f46e5;
+        font:
+          16px/1.6 -apple-system,
+          BlinkMacSystemFont,
+          "Segoe UI",
+          system-ui,
+          sans-serif;
+        -webkit-text-size-adjust: 100%;
+        text-size-adjust: 100%;
+      }
+      @media (prefers-color-scheme: dark) {
+        :root {
+          --bg: #000000;
+          --text: #f5f5f5;
+          --muted: #a3a3a3;
+          --rule: #27272a;
+          --accent: #818cf8;
+        }
+      }
+      * {
+        box-sizing: border-box;
+      }
+      body {
+        margin: 0;
+        background: var(--bg);
+        color: var(--text);
+      }
+      header,
+      main,
+      footer {
+        max-width: 44rem;
+        margin: 0 auto;
+        padding: 0 1.25rem;
+      }
+      header {
+        padding-top: 0.75rem;
+      }
+      header a {
+        color: var(--text);
+        font-weight: 600;
+        text-decoration: none;
+      }
+      main {
+        padding-bottom: 2rem;
+      }
+      h1 {
+        font-size: 1.75rem;
+        line-height: 1.25;
+        margin: 1.25rem 0 0.25rem;
+      }
+      h2 {
+        font-size: 1.2rem;
+        line-height: 1.3;
+        margin: 2.25rem 0 0.5rem;
+      }
+      h3 {
+        font-size: 1rem;
+        margin: 1.5rem 0 0.25rem;
+      }
+      p,
+      ol {
+        margin: 0 0 0.85rem;
+      }
+      ol {
+        padding-left: 1.25rem;
+      }
+      li {
+        margin-bottom: 0.35rem;
+      }
+      a {
+        color: var(--accent);
+        overflow-wrap: anywhere;
+      }
+      a:focus-visible,
+      summary:focus-visible {
+        outline: 2px solid var(--accent);
+        outline-offset: 2px;
+        border-radius: 4px;
+      }
+      code {
+        font:
+          0.9em ui-monospace,
+          SFMono-Regular,
+          Menlo,
+          Consolas,
+          monospace;
+        overflow-wrap: anywhere;
+      }
+      .lead,
+      .hint {
+        color: var(--muted);
+      }
+      .hint {
+        font-size: 0.9rem;
+        margin: 0.35rem 0 1rem;
+      }
+      .tall {
+        display: inline-flex;
+        align-items: center;
+        min-height: 44px;
+      }
+      .get {
+        display: flex;
+        align-items: center;
+        justify-content: center;
+        min-height: 44px;
+        padding: 0.5rem 1.25rem;
+        border-radius: 8px;
+        background: var(--accent);
+        color: var(--bg);
+        font-weight: 600;
+        text-align: center;
+        text-decoration: none;
+      }
+      @media (min-width: 40rem) {
+        .get {
+          display: inline-flex;
+          min-width: 20rem;
+        }
+      }
+      details {
+        margin-top: 1.5rem;
+        border-top: 1px solid var(--rule);
+      }
+      summary {
+        padding: 0.6rem 0;
+        min-height: 44px;
+        font-weight: 600;
+        cursor: pointer;
+      }
+      [data-os] > h3:first-child {
+        margin-top: 1.5rem;
+      }
+      footer {
+        border-top: 1px solid var(--rule);
+        color: var(--muted);
+        font-size: 0.9rem;
+        padding-top: 0.25rem;
+        padding-bottom: 2rem;
+      }
+      footer a {
+        color: inherit;
+        margin-right: 1rem;
+      }
+    </style>
+  </head>
+  <body>
+    <header><a class="tall" href="/">Avalon Flow</a></header>
+    <main>
+      <h1>Download Avalon Flow</h1>
+      <p class="lead">
+        The Avalon Flow app for your computer is free. Once it's open, paste the join link your team
+        sent you.
+      </p>
+      <div id="on-phone" hidden>
+        <p>You're on a phone or tablet. These downloads are for computers.</p>
+        <p><a class="tall" href="#phone">What to do on a phone</a></p>
+      </div>
+
+      <section id="computer" aria-labelledby="computer-heading">
+        <h2 id="computer-heading">Choose your computer</h2>
+
+        <div data-os="mac">
+          <h3>Mac</h3>
+          <a class="get" href="https://github.com/Questili/avalon-flow/releases/latest"
+            >Download for Mac with Apple chip</a
+          >
+          <p class="hint">
+            Opens the newest version on GitHub. Choose the file whose name ends in
+            <code>mac-arm64.dmg</code>.
+          </p>
+          <a class="get" href="https://github.com/Questili/avalon-flow/releases/latest"
+            >Download for Mac with Intel chip</a
+          >
+          <p class="hint">
+            Choose the file whose name ends in <code>mac-x64.dmg</code>. If there isn't one, this
+            version has none for Intel Macs yet.
+          </p>
+          <p class="hint">
+            Not sure which? Open the Apple menu and choose About This Mac. If it lists a Chip,
+            choose Apple chip. If it lists a Processor, choose Intel.
+          </p>
+        </div>
+
+        <div data-os="windows">
+          <h3>Windows</h3>
+          <a class="get" href="https://github.com/Questili/avalon-flow/releases/latest"
+            >Download for Windows</a
+          >
+          <p class="hint">
+            Opens the newest version on GitHub. Choose the file whose name ends in
+            <code>windows-x64.exe</code>.
+          </p>
+        </div>
+
+        <div data-os="linux">
+          <h3>Linux</h3>
+          <a class="get" href="https://github.com/Questili/avalon-flow/releases/latest"
+            >Download for Linux</a
+          >
+          <p class="hint">
+            Opens the newest version on GitHub. Choose the file whose name ends in
+            <code>linux-x64.AppImage</code>.
+          </p>
+        </div>
+      </section>
+
+      <section id="first-open" aria-labelledby="first-open-heading">
+        <h2 id="first-open-heading">Opening it the first time</h2>
+        <p>
+          Avalon Flow isn't signed by Apple or Microsoft yet, so your computer can't confirm who
+          made it and warns you the first time you open it. Here is how to open it anyway. After the
+          first time, it opens normally.
+        </p>
+
+        <div data-os="mac">
+          <h3>Mac</h3>
+          <ol>
+            <li>Open the file you downloaded and drag Avalon Flow to Applications.</li>
+            <li>
+              Open Avalon Flow. Your Mac says Apple could not verify it and offers Done and Move to
+              Trash. Choose <strong>Done</strong>.
+            </li>
+            <li>
+              Open <strong>System Settings</strong>, then <strong>Privacy &amp; Security</strong>.
+              Scroll down to Security and choose <strong>Open Anyway</strong>. This button shows for
+              about an hour after you tried to open the app.
+            </li>
+            <li>
+              Enter your Mac's login password, then choose <strong>Open Anyway</strong> again.
+            </li>
+          </ol>
+        </div>
+
+        <div data-os="windows">
+          <h3>Windows</h3>
+          <ol>
+            <li>
+              If your browser says the file isn't commonly downloaded, choose
+              <strong>Keep</strong>. In Edge, choose <strong>…</strong>, then <strong>Keep</strong>,
+              <strong>Show more</strong> and <strong>Keep anyway</strong>.
+            </li>
+            <li>
+              Open the file. When it says "Windows protected your PC", choose
+              <strong>More info</strong>, then <strong>Run anyway</strong>.
+            </li>
+          </ol>
+        </div>
+
+        <div data-os="linux">
+          <h3>Linux</h3>
+          <ol>
+            <li>On Ubuntu 24.04, first run <code>sudo apt install libfuse2t64</code>.</li>
+            <li>
+              Allow the file to run with <code>chmod +x Avalon-Flow-*.AppImage</code>, then open it.
+            </li>
+          </ol>
+        </div>
+
+        <p class="hint">
+          To check that your file is the one we published, compare its SHA-256 checksum with this
+          list:
+        </p>
+        <p>
+          <a
+            class="tall"
+            href="https://github.com/Questili/avalon-flow/releases/latest/download/SHA256SUMS"
+            >Checksums for the newest version</a
+          >
+        </p>
+      </section>
+
+      <section aria-labelledby="newer-heading">
+        <h2 id="newer-heading">Getting a newer version</h2>
+        <p>
+          Avalon Flow doesn't update itself yet. To get a newer version, come back to this page,
+          download it again and install it over the old one. Your data stays.
+        </p>
+      </section>
+
+      <section id="phone" aria-labelledby="phone-heading">
+        <h2 id="phone-heading">On a phone</h2>
+        <p>
+          Avalon Flow isn't in the App Store or Google Play yet. On a phone, open your join link in
+          the browser and use Avalon Flow at app.avalonflow.app. Or ask whoever runs your team's
+          Avalon Flow for the phone app.
+        </p>
+      </section>
+
+      <section aria-labelledby="help-heading">
+        <h2 id="help-heading">Get help</h2>
+        <p>If something doesn't work, write to us.</p>
+        <p><a class="tall" href="mailto:support@avalonflow.com">support@avalonflow.com</a></p>
+      </section>
+    </main>
+    <footer>
+      <a class="tall" href="/privacy-policy">Privacy Policy</a>
+      <a class="tall" href="/terms-of-service">Terms of Service</a>
+      <a class="tall" href="/legal">Legal</a>
+    </footer>
+    <script>
+      (() => {
+        const agent = navigator.userAgent;
+        const platform = navigator.userAgentData?.platform || navigator.platform || "";
+        const touchMac = /Mac/i.test(platform) && navigator.maxTouchPoints > 1;
+        if (/Android|iPhone|iPad|iPod/i.test(agent) || touchMac) {
+          document.getElementById("on-phone").hidden = false;
+          return;
+        }
+        const os = /Mac/i.test(platform)
+          ? "mac"
+          : /Win/i.test(platform)
+            ? "windows"
+            : /Linux|X11/i.test(platform)
+              ? "linux"
+              : null;
+        if (!os) return;
+        const computer = document.getElementById("computer");
+        const others = document.createElement("details");
+        others.innerHTML = "<summary>Other computers</summary>";
+        for (const block of computer.querySelectorAll("[data-os]")) {
+          if (block.dataset.os !== os) others.append(block);
+        }
+        computer.append(others);
+        document.getElementById("computer-heading").textContent = "For this computer";
+        const steps = document.getElementById("first-open");
+        steps.querySelector("p").after(steps.querySelector(`[data-os="${os}"]`));
+      })();
+    </script>
+  </body>
+</html>

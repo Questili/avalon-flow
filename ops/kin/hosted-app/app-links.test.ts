@@ -155,7 +155,7 @@ describe("the hosted phone link page", () => {
   });
 });
 
-describe("Avalon Flow hosted legal pages", () => {
+describe("Avalon Flow hosted legal and download pages", () => {
   const here = new URL(".", import.meta.url);
   const legalDir = new URL("legal/", here);
   const config = JSON.parse(NodeFS.readFileSync(new URL("vercel-output.json", here), "utf8")) as {
@@ -169,6 +169,7 @@ describe("Avalon Flow hosted legal pages", () => {
     "/index.html",
     "/.well-known/apple-app-site-association.json",
     ...legalFiles,
+    "/download/index.html",
   ]);
 
   // Vercel's routing for a prebuilt output: routes in order, then the filesystem, then the rest.
@@ -196,6 +197,8 @@ describe("Avalon Flow hosted legal pages", () => {
       ["/legal", "/legal/index.html"],
       ["/legal/", "/legal/index.html"],
       ["/legal/legal.css", "/legal/legal.css"],
+      ["/download", "/download/index.html"],
+      ["/download/", "/download/index.html"],
       ["/threads/abc", "/index.html"],
       ["/.well-known/apple-app-site-association", "/.well-known/apple-app-site-association.json"],
     ]) {
@@ -208,9 +211,26 @@ describe("Avalon Flow hosted legal pages", () => {
   });
 
   it("publishes the pages into the static output", () => {
-    expect(NodeFS.readFileSync(new URL("publish.sh", here), "utf8")).toContain(
-      'cp -R "$repo/ops/kin/hosted-app/legal" "$scratch/deploy/.vercel/output/static/legal"',
-    );
+    const publish = NodeFS.readFileSync(new URL("publish.sh", here), "utf8");
+    for (const dir of ["legal", "download"]) {
+      expect(publish).toContain(
+        `cp -R "$repo/ops/kin/hosted-app/${dir}" "$scratch/deploy/.vercel/output/static/${dir}"`,
+      );
+    }
+  });
+
+  it("the download page links only to pages that exist, and to this repository's latest release", () => {
+    const html = NodeFS.readFileSync(new URL("download/index.html", here), "utf8");
+    expect(html).not.toMatch(/t3\.codes|pingdotgg/);
+    const links = [...html.matchAll(/href="([^"#]+)/g)].map((match) => match[1]!);
+    for (const link of links.filter((link) => link.startsWith("/") && link !== "/favicon.ico")) {
+      expect(serve(link), link).toHaveProperty("file");
+    }
+    for (const link of links.filter((link) => link.startsWith("https:"))) {
+      expect(link).toMatch(
+        /^https:\/\/github\.com\/Questili\/avalon-flow\/releases\/latest(\/download\/SHA256SUMS)?$/,
+      );
+    }
   });
 
   it.each(legalFiles.filter((file) => file.endsWith(".html")))(

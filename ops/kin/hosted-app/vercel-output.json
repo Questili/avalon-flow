@@ -19,6 +19,7 @@
     },
     { "src": "^/(privacy-policy|terms-of-service)/?$", "dest": "/legal/$1.html" },
     { "src": "^/legal/?$", "dest": "/legal/index.html" },
+    { "src": "^/download/?$", "dest": "/download/index.html" },
     {
       "src": "^/security-policy/?$",
       "status": 308,

@@ -65,9 +65,8 @@ ask for a new one.
 
 ### The desktop app
 
-Download it for macOS, Windows or Linux from
-[Avalon Flow's releases](https://github.com/Questili/avalon-flow/releases/latest), and open it with
-your join link.
+Download it for macOS, Windows or Linux from the
+[download page](https://app.avalonflow.app/download), and open it with your join link.
 
 The app isn't signed yet, so the first time you open it:
 
