@@ -15,10 +15,7 @@ import * as Schema from "effect/Schema";
 import * as SqlClient from "effect/sql/SqlClient";
 
 import { ServerConfig } from "../../config.ts";
-import {
-  ProviderRegistry,
-  shouldRetainMissingProviderModels,
-} from "../../provider/ProviderRegistry.ts";
+import { ProviderRegistry } from "../../provider/ProviderRegistry.ts";
 import { deriveProviderInstanceConfigMap } from "../../provider/ProviderInstanceRegistryHydration.ts";
 import { ServerSettingsService } from "../../serverSettings.ts";
 
@@ -91,6 +88,33 @@ export const modelLabel = (
     selection.model,
   )?.name ?? selection.model;
 
+/**
+ * Whether a snapshot's list says what the provider offers, so a model missing from it is gone.
+ * Drivers Kin runs no agent on keep the old reading: any list at all.
+ */
+export const hasFinalModelList = (provider: ServerProvider) => {
+  if (provider.models.length === 0) return false;
+  if (kinProviderFacts(provider.driver) === undefined) return true;
+  if (
+    !provider.enabled ||
+    !provider.installed ||
+    provider.status !== "ready" ||
+    // An ACP agent with no sign-in stays "unknown" after its full check.
+    provider.auth.status === "unauthenticated" ||
+    provider.availability === "unavailable"
+  )
+    return false;
+  // Before its first full check an ACP agent lists one placeholder, "default", as ready.
+  if (provider.driver === "acpRegistry") return provider.nativeSessions !== undefined;
+  // Claude marks every first-party list incomplete; only an endpoint's own models can be missing.
+  if (provider.driver === "claudeAgent")
+    return !(
+      provider.modelsIncomplete === true &&
+      (provider.auth.type === "customEndpoint" || provider.auth.type === "bedrock")
+    );
+  return true;
+};
+
 export const providerModelProblem = (
   settings: ServerSettings,
   provider: ServerProvider | undefined,
@@ -98,12 +122,7 @@ export const providerModelProblem = (
 ): string | undefined => {
   if (provider === undefined || !provider.enabled || !provider.installed) return undefined;
   const model = findProviderModel(provider.models, slug);
-  // A list from before the provider's first full check (a cold start's placeholder) proves nothing.
-  if (
-    provider.models.length > 0 &&
-    !shouldRetainMissingProviderModels(provider) &&
-    model === undefined
-  )
+  if (model === undefined && hasFinalModelList(provider))
     return `${slug} isn't offered by ${provider.displayName ?? provider.instanceId} on this server any more.`;
   if (
     model?.isCustom !== true &&

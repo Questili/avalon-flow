@@ -1,4 +1,10 @@
-import { type KinOrgId, KinMessageId, type ModelSelection } from "@t3tools/contracts";
+import {
+  type KinOrgId,
+  KinMessageId,
+  type ModelSelection,
+  ProviderInstanceId,
+  type ServerSettingsPatch,
+} from "@t3tools/contracts";
 import * as Clock from "effect/Clock";
 import * as Context from "effect/Context";
 import * as Effect from "effect/Effect";
@@ -7,22 +13,22 @@ import * as Option from "effect/Option";
 import * as Semaphore from "effect/Semaphore";
 import * as SqlClient from "effect/sql/SqlClient";
 
-import {
-  ProviderRegistry,
-  shouldRetainMissingProviderModels,
-} from "../../provider/ProviderRegistry.ts";
+import { ProviderRegistry } from "../../provider/ProviderRegistry.ts";
 import { ServerSettingsService } from "../../serverSettings.ts";
 import * as Chat from "../chat/KinChatServiceKey.ts";
 import { holdIfQuiet } from "../triggers/quietHold.ts";
-import { findProviderModel } from "./leadModels.ts";
+import { findProviderModel, hasFinalModelList } from "./leadModels.ts";
 import { CHIEF_OF_STAFF_DOMAIN, liveLead } from "./orgLeads.ts";
 
 const refusedModelNotice = (provider: string, model: string) =>
   `${provider} on this server doesn't offer ${model}, so Avalon Flow stopped offering it. If that changes, turn it back on in Settings › Providers.`;
+const offeredAgainNotice = (provider: string, model: string) =>
+  `${provider} offers ${model} again, so it's back on.`;
 
 /**
- * A model this server's provider refused: hidden in the owner's model list with when, so every
- * picker, the helper rule and `orchestrator_capabilities` leave it out, and the owner told once.
+ * A model this server's provider refused: hidden in the owner's model list with when and why, so
+ * every picker, the helper rule and `orchestrator_capabilities` leave it out, and the owner told
+ * once. One its full model list lacked comes back, told once, when that list offers it again.
  */
 export class KinRefusedModels extends Context.Service<
   KinRefusedModels,
@@ -31,35 +37,41 @@ export class KinRefusedModels extends Context.Service<
     readonly refused: (input: {
       readonly orgId: KinOrgId;
       readonly selection: ModelSelection;
+      readonly kind: ModelRefusalKind;
     }) => Effect.Effect<boolean>;
-    /** True when it cleared a refusal the model list made that the provider's full list now contradicts. */
-    readonly relisted: (input: {
-      readonly orgId: KinOrgId;
-      readonly selection: ModelSelection;
-    }) => Effect.Effect<boolean>;
+    /** Brings back every model its provider's full list refused and now offers; true if any. */
+    readonly relisted: (input: { readonly orgId: KinOrgId }) => Effect.Effect<boolean>;
   }
 >()("t3/kin/lead/refusedModels/KinRefusedModels") {}
 
-/** How soon after a refusal the wake-up that recorded it ends: the record, a notice, then the end. */
-const RECORDED_WITHIN_MS = 10_000;
+type ModelRefusalKind = NonNullable<
+  NonNullable<ServerSettingsPatch["setModelsHidden"]>[number]["refusalKind"]
+>;
+type Preferences = {
+  readonly refusedAt?: Readonly<Record<string, number>>;
+  readonly refusedKind?: Readonly<Record<string, ModelRefusalKind>>;
+};
+/** The models the full list refused on one provider instance, with when. */
+const listRefusals = (preferences: Preferences | undefined) =>
+  Object.entries(preferences?.refusedKind ?? {}).flatMap(([slug, kind]) => {
+    const at = preferences?.refusedAt?.[slug];
+    return kind === "list" && at !== undefined ? [{ slug, at }] : [];
+  });
 
 // Settings and providers are read where it runs: Kin's services are built before the server's.
 const make = Effect.gen(function* () {
   const chat = yield* Chat.KinChatService;
   const sql = yield* SqlClient.SqlClient;
-  // One read-then-hide at a time, so failures at once record and tell once.
+  // One read-then-write at a time, so failures at once record and tell once, and so does a return.
   const lock = yield* Semaphore.make(1);
 
   const tell = Effect.fn("KinRefusedModels.tell")(function* (
     orgId: KinOrgId,
-    selection: ModelSelection,
-    model: { readonly slug: string; readonly name: string },
-    providerName: string,
-    at: number,
+    messageId: string,
+    body: string,
   ) {
     const lead = yield* liveLead(sql, orgId, { prefer: CHIEF_OF_STAFF_DOMAIN });
     if (lead === undefined) return;
-    const body = refusedModelNotice(providerName, model.name);
     const held = yield* holdIfQuiet({
       orgId,
       chatId: lead.ownerChatId,
@@ -72,14 +84,18 @@ const make = Effect.gen(function* () {
     yield* chat.notice({
       orgId,
       chatId: lead.ownerChatId,
-      messageId: KinMessageId.make(`kin-refused-model:${selection.instanceId}:${model.slug}:${at}`),
+      messageId: KinMessageId.make(messageId),
       audience: "owner",
       body,
     });
   });
 
   const refused = Effect.fn("KinRefusedModels.refused")(
-    function* (input: { readonly orgId: KinOrgId; readonly selection: ModelSelection }) {
+    function* (input: {
+      readonly orgId: KinOrgId;
+      readonly selection: ModelSelection;
+      readonly kind: ModelRefusalKind;
+    }) {
       const { instanceId, model: asked } = input.selection;
       const host = yield* Effect.serviceOption(ServerSettingsService);
       if (Option.isNone(host)) return false;
@@ -99,14 +115,24 @@ const make = Effect.gen(function* () {
           const now = yield* Clock.currentTimeMillis;
           yield* settings.updateSettings({
             setModelsHidden: [
-              { provider: instanceId, model: model.slug, hidden: true, refusedAt: now },
+              {
+                provider: instanceId,
+                model: model.slug,
+                hidden: true,
+                refusedAt: now,
+                refusalKind: input.kind,
+              },
             ],
           });
           return now;
         }),
       );
       if (at === undefined) return false;
-      yield* tell(input.orgId, input.selection, model, provider?.displayName ?? instanceId, at);
+      yield* tell(
+        input.orgId,
+        `kin-refused-model:${instanceId}:${model.slug}:${at}`,
+        refusedModelNotice(provider?.displayName ?? instanceId, model.name),
+      );
       return true;
     },
     Effect.catchCause((cause) =>
@@ -117,46 +143,67 @@ const make = Effect.gen(function* () {
   );
 
   const relisted = Effect.fn("KinRefusedModels.relisted")(
-    function* (input: { readonly orgId: KinOrgId; readonly selection: ModelSelection }) {
-      const { instanceId, model: asked } = input.selection;
+    function* (input: { readonly orgId: KinOrgId }) {
       const host = yield* Effect.serviceOption(ServerSettingsService);
       const registry = yield* Effect.serviceOption(ProviderRegistry);
       if (Option.isNone(host) || Option.isNone(registry)) return false;
-      const provider = (yield* registry.value.getProviders).find(
-        (entry) => entry.instanceId === instanceId,
-      );
-      if (provider === undefined || shouldRetainMissingProviderModels(provider)) return false;
-      const listed = findProviderModel(provider.models, asked);
-      if (listed === undefined || listed.isCustom === true) return false;
-      // Under refused's lock, so a refusal recorded meanwhile is read before it could be cleared.
-      const cleared = yield* lock.withPermits(1)(
+      const settings = host.value;
+      const refusedOn = (preferences: Readonly<Record<string, Preferences>> | null | undefined) =>
+        Object.entries(preferences ?? {}).filter(([, one]) => listRefusals(one).length > 0);
+      if (refusedOn((yield* settings.getSettings).providerModelPreferences).length === 0)
+        return false;
+      const providers = yield* registry.value.getProviders;
+      const back = yield* lock.withPermits(1)(
         Effect.gen(function* () {
-          const refusedAt = (yield* host.value.getSettings).providerModelPreferences?.[instanceId]
-            ?.refusedAt?.[listed.slug];
-          if (refusedAt === undefined) return false;
-          // The model list's refusal is followed at once by its wake-up failing unlaunched; a
-          // refusal from the provider's answer to a launched turn is followed by that launched one.
-          const recordedBy = yield* sql<{ readonly unlaunched: number }>`
-            SELECT run_id IS NULL AND why_code = 'model' AS unlaunched FROM kin_wakeups
-            WHERE org_id = ${input.orgId} AND model IN (${asked}, ${listed.slug})
-              AND ended_at BETWEEN ${refusedAt} AND ${refusedAt + RECORDED_WITHIN_MS}
-            ORDER BY ended_at LIMIT 1`;
-          if (recordedBy[0]?.unlaunched !== 1) return false;
-          yield* host.value.updateSettings({
-            setModelsHidden: [{ provider: instanceId, model: listed.slug, hidden: false }],
+          const found = refusedOn((yield* settings.getSettings).providerModelPreferences).flatMap(
+            ([instanceId, preferences]) => {
+              const provider = providers.find((entry) => entry.instanceId === instanceId);
+              if (provider === undefined || !hasFinalModelList(provider)) return [];
+              return listRefusals(preferences).flatMap(({ slug, at }) => {
+                // The refusal keeps the slug that was asked; the list may know it by an alias.
+                const listed = findProviderModel(provider.models, slug);
+                return listed === undefined || listed.isCustom === true
+                  ? []
+                  : [
+                      {
+                        instanceId,
+                        slug,
+                        at,
+                        provider: provider.displayName ?? instanceId,
+                        listed,
+                      },
+                    ];
+              });
+            },
+          );
+          if (found.length === 0) return found;
+          // `ifRefusedBy` leaves anything but a list refusal hidden, the owner's own hide included.
+          yield* settings.updateSettings({
+            setModelsHidden: found.map(({ instanceId, slug }) => ({
+              provider: ProviderInstanceId.make(instanceId),
+              model: slug,
+              hidden: false,
+              ifRefusedBy: "list" as const,
+            })),
           });
-          return true;
+          return found;
         }),
       );
-      if (!cleared) return false;
-      yield* Effect.logInfo("Kin cleared a model refusal its provider's list contradicts", {
-        instanceId,
-        model: listed.slug,
-      });
-      return true;
+      for (const one of back) {
+        yield* Effect.logInfo("Kin brought back a model its provider's list offers again", {
+          instanceId: one.instanceId,
+          model: one.slug,
+        });
+        yield* tell(
+          input.orgId,
+          `kin-relisted-model:${one.instanceId}:${one.slug}:${one.at}`,
+          offeredAgainNotice(one.provider, one.listed.name),
+        );
+      }
+      return back.length > 0;
     },
     Effect.catchCause((cause) =>
-      Effect.logWarning("Kin could not check a model refusal against its provider", {
+      Effect.logWarning("Kin could not check model refusals against their providers", {
         cause,
       }).pipe(Effect.as(false)),
     ),

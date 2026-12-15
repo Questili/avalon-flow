@@ -61,6 +61,7 @@ const claude = (models: ReadonlyArray<string>, enabled = true) =>
     enabled,
     installed: true,
     status: "ready",
+    auth: { status: "authenticated" },
     models: models.map((slug) => ({
       slug,
       name: slug.replace("claude-", "Claude ").replace(/-/g, " "),
@@ -151,32 +152,60 @@ describe("chooseLeadModel", () => {
 });
 
 describe("providerModelProblem", () => {
-  // Before its first full check an ACP agent lists one placeholder, "default", as ready.
-  const script = (models: ReadonlyArray<string>, checked: boolean) =>
+  const listing = (driver: string, models: ReadonlyArray<string>, extra: object = {}) =>
     ({
-      instanceId: ProviderInstanceId.make("kinVerifyScript"),
-      driver: ProviderDriverKind.make("acpRegistry"),
+      instanceId: ProviderInstanceId.make(driver),
+      driver: ProviderDriverKind.make(driver),
       enabled: true,
       installed: true,
       status: "ready",
+      auth: { status: "authenticated" },
       models: models.map((slug) => ({ slug, name: slug, isCustom: false, capabilities: null })),
-      ...(checked
-        ? { nativeSessions: { canList: false, canLoad: true, canResume: false, canDelete: false } }
-        : {}),
+      ...extra,
     }) as unknown as ServerProvider;
-  it("takes a model's absence only from a full list, not a cold start's placeholder", () => {
-    assert.isUndefined(providerModelProblem(settings, script(["default"], false), "script"));
-    assert.isUndefined(providerModelProblem(settings, script(["script"], true), "script"));
-    assert.match(
-      providerModelProblem(settings, script(["script-b"], true), "script") ?? "",
-      /isn't offered/,
-    );
-    const claudeChecking = { ...claude(["claude-haiku-4-5"]), status: "warning" } as ServerProvider;
-    assert.isUndefined(providerModelProblem(settings, claudeChecking, "claude-sonnet-4-6"));
-    assert.match(
-      providerModelProblem(settings, claude(["claude-haiku-4-5"]), "claude-sonnet-4-6") ?? "",
-      /isn't offered/,
-    );
+  const gone = (provider: ServerProvider, model: string) =>
+    providerModelProblem(settings, provider, model) !== undefined;
+
+  it("finds a model gone from first-party Claude's list, which always says it may be incomplete", () => {
+    expect(
+      gone(
+        listing("claudeAgent", ["claude-haiku-4-5"], { modelsIncomplete: true }),
+        "claude-opus-3",
+      ),
+    ).toBe(true);
+  });
+  it("trusts no incomplete list from a custom Claude endpoint or Bedrock", () => {
+    for (const type of ["customEndpoint", "bedrock"])
+      expect(
+        gone(
+          listing("claudeAgent", ["claude-haiku-4-5"], {
+            modelsIncomplete: true,
+            auth: { status: "authenticated", type },
+          }),
+          "gateway-model",
+        ),
+      ).toBe(false);
+  });
+  it("blames a signed-out Codex's sign-in, not its model", () => {
+    const signedOut = { auth: { status: "unauthenticated" } };
+    expect(
+      gone(listing("codex", ["my-custom"], { ...signedOut, status: "error" }), "gpt-5.5"),
+    ).toBe(false);
+    expect(gone(listing("codex", ["my-custom"], signedOut), "gpt-5.5")).toBe(false);
+    expect(gone(listing("codex", ["gpt-5.4"]), "gpt-5.5")).toBe(true);
+  });
+  it("reads nothing from an ACP agent's cold-start placeholder, only from its full check", () => {
+    const unknown = { auth: { status: "unknown" } };
+    expect(gone(listing("acpRegistry", ["default"], unknown), "script")).toBe(false);
+    const checked = {
+      ...unknown,
+      nativeSessions: { canList: false, canLoad: true, canResume: false, canDelete: false },
+    };
+    expect(gone(listing("acpRegistry", ["script"], checked), "script")).toBe(false);
+    expect(gone(listing("acpRegistry", ["script-b"], checked), "script")).toBe(true);
+  });
+  it("keeps the old reading for a driver Kin runs no agent on", () => {
+    expect(gone(listing("kiro", ["auto"], { status: "warning" }), "claude-sonnet-4")).toBe(true);
   });
 });
 
