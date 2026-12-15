@@ -446,7 +446,7 @@ const changeBar = Effect.fn("KinSpaceTools.changeBar")(function* (
       const tabs = current.filter((id) => id !== tab);
       if (action === "pin" && !pinned && tabs.length >= 3)
         return yield* invalid(
-          `Your bottom bar is full. After Chats: ${tabs.map(nameOf).join(", ")}. Which Space should I unpin?`,
+          `Your bottom bar is full. Chats stays. Which of ${tabs.map(nameOf).join(", ")} should I unpin?`,
         );
       if (action !== "pin" && action !== "unpin") {
         if (!pinned) return yield* invalid("Pin that Space before moving it.");
@@ -753,7 +753,7 @@ export const spaceReadTool = Tool.make("space_read", {
 
 export const spaceShapeTool = Tool.make("space_shape", {
   ...shared,
-  description: `Edit built-in/team columns, sort, board, fields; a list's columns and sort live on a Space part, not List settings. Pin, unpin or reorder your own bottom bar. Create, hide parts or undo in a Chief DM only. Remove a Space: archive with space only, never strip parts. Use space_read's id and rev, never a name. Personal unless asked for team (team:true on both; owners create, editors edit). Example ops: [{"op":"move","part":"prospects","into":"home","after":"start"},{"op":"set","part":"pipeline","props":{"layout":"rows","groupBy":null}}]. Set hidden:true to hide, null to show. undo:true or restore:N. On ok:false nothing changed; apply its fix. Create: space:"new", create:"Name", optional icon, e.g. ops:[{"op":"add","into":"home","part":{"type":"slot","id":"add-task","slot":"newTask"}}]. Part ids lowercase. blank:true rebuild only on request (icon optional). Work/figures first; one main add, ≤3 related actions. Give readable titles. controlsOnly:true only for button-only requests. space_catalogue has fields, slots and workflow guide (draft; the person who asked turns it on in the Space's Workflows). Reuse lists and Spaces. New tracker: list_define, await approval; it shows in Lists. Never edits records or grants access (Settings → Team). Tell where a new Space is in All spaces.`,
+  description: `Edit built-in/team columns, sort, board, fields (list columns/sort live on a Space part, not List settings). Pause a workflow (workflow:{action,target}). Pin, unpin or reorder your bottom bar. Create, hide or undo in Chief DM only. Remove Space: archive with space only, never strip parts. Use space_read id and rev, not name. Personal unless team asked (team:true on both; owners create, editors edit). Ops: [{"op":"move","part":"p","into":"home","after":"start"},{"op":"set","part":"p","props":{"source":{"list":"deals","sort":{"field":"due","dir":"asc"}},"layout":"rows","groupBy":null}}]. hidden:true hides, null shows. undo:true or restore:N. On ok:false nothing changed; apply fix. Create: space:"new", create:"Name", ops:[{"op":"add","into":"home","part":{"type":"slot","id":"add-task","slot":"newTask"}}]. Lowercase ids. blank:true rebuild only on request (icon optional). Work/figures first; one main add, ≤3 actions, readable titles. controlsOnly:true for button-only asks. space_catalogue has fields, slots, workflow guide (draft; the person who asked turns it on in Space Workflows). Reuse lists/Spaces. New tracker: list_define, await approval (shows in Lists). Never edits records or access (Settings → Team). Say new Space is in All spaces.`,
   parameters: SpaceShapeInput,
   success: SpaceShapeResult,
 }).annotate(McpSchema.EnabledWhen, enabled);

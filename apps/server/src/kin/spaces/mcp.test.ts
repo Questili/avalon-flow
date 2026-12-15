@@ -580,7 +580,7 @@ it.effect("space_shape changes only the asker's bar and checks live Space access
     const full = yield* Effect.flip(act("prospects", "pin"));
     assert.strictEqual(
       full.message,
-      "Your bottom bar is full. After Chats: Tasks, Clients, Team board. Which Space should I unpin?",
+      "Your bottom bar is full. Chats stays. Which of Tasks, Clients, Team board should I unpin?",
     );
     const moved = yield* act(team, "first");
     if (!moved.ok) return assert.fail("Move refused");
