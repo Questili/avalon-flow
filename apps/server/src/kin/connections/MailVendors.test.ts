@@ -903,10 +903,10 @@ describe.each(Object.values(MAIL_PROVIDERS))("$name mail, on the fake mailbox", 
           authResults,
         });
         const thread = yield* call(MAIL_TOOL.read, { threadId: message.threadId });
-        assert.strictEqual(
-          thread.messages[0].senderCheck,
-          provider === MAIL_PROVIDERS.microsoft ? outlook : gmail,
-        );
+        const expected = provider === MAIL_PROVIDERS.microsoft ? outlook : gmail;
+        assert.strictEqual(thread.messages[0].senderCheck, expected);
+        if (expected === "not checked") assert.isString(thread.messages[0].senderCheckReason);
+        else assert.isUndefined(thread.messages[0].senderCheckReason);
       }),
     ),
   );

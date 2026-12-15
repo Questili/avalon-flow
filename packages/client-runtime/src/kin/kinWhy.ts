@@ -209,4 +209,8 @@ export const KIN_WHY_ENGLISH = {
     "Background errors",
     "This process counted these background failures without stopping the main operation.",
   ],
+  mail_sender_checks_unreadable: [
+    "Sender checks unreadable",
+    "Avalon Flow couldn't read the mail server's sender check on most recent mail in this mailbox.",
+  ],
 } as const satisfies Record<KinWhyCode, readonly [label: string, explanation: string]>;

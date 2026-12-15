@@ -1,5 +1,6 @@
 import { capText } from "../text.ts";
 import { normalizeAddress } from "../connections/MailSignals.ts";
+import { senderCheckSummary } from "../connections/MailText.ts";
 import { shortHash } from "../shortHash.ts";
 import {
   KinEvent,
@@ -68,7 +69,7 @@ export const mailLine = (
   mail: Pick<
     Extract<KinConnectionActivity, { readonly _tag: "mail" }>["mail"][number],
     "receivedBy" | "threadId" | "date" | "from"
-  > & { readonly subject: string | null },
+  > & { readonly subject: string | null; readonly senderCheck?: string | undefined },
 ): KinPulseOutsideLine => ({
   source: "mail",
   connection: cut(label, 120)!,
@@ -80,6 +81,7 @@ export const mailLine = (
   who: cut(mail.from, 300),
   subject: cut(mail.subject, 300),
   where: null,
+  ...(mail.senderCheck === undefined ? {} : { senderCheck: cut(mail.senderCheck, 200)! }),
 });
 
 const calendarLines = (
@@ -279,8 +281,15 @@ export const markMailLines = Effect.fn("KinPulseOutside.markMailLines")(function
     );
     for (const { threadId, line } of group) {
       const arrival = arrivals.get(threadId);
-      const matched = arrival === undefined ? undefined : checkInMailMark(arrival);
-      if (matched !== undefined) marked.push({ ...line, matched });
+      if (arrival === undefined) continue;
+      const matched = checkInMailMark(arrival);
+      const senderCheck = senderCheckSummary(arrival.senderCheck, arrival.senderCheckReason);
+      if (matched !== undefined || senderCheck !== undefined)
+        marked.push({
+          ...line,
+          ...(matched === undefined ? {} : { matched }),
+          ...(senderCheck === undefined ? {} : { senderCheck }),
+        });
     }
   }
   return marked;

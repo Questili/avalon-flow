@@ -696,7 +696,8 @@ export function kinTasksDealFactsOf(
     (fact) =>
       (KIN_DEAL_SENSES.has(fact.sense) ||
         KIN_ENTRY_SENSES.has(fact.sense) ||
-        fact.sense === "mail_gap") &&
+        fact.sense === "mail_gap" ||
+        fact.sense === "mail_sender_checks") &&
       ((fact.actor._tag === "person" && fact.actor.personId === input.me) ||
         (fact.actor._tag === "owner" && input.ownerLevel)),
   );
