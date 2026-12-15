@@ -1,5 +1,14 @@
 import { describe, expect, it } from "@effect/vitest";
-import { findPlaces, matchPlaceEntries, placeAnswer, placeWords } from "./placeTool.ts";
+import * as Schema from "effect/Schema";
+import { advertisedJsonSchema } from "../../mcp/advertisedJsonSchema.ts";
+import {
+  findPlaces,
+  KinPlaceToolkit,
+  matchPlaceEntries,
+  placeAnswer,
+  placeQueryText,
+  placeWords,
+} from "./placeTool.ts";
 import { KIN_PLACES } from "./places.ts";
 
 describe("kin_place", () => {
@@ -649,5 +658,27 @@ describe("kin_place", () => {
           const exact = findPlaces(phrase, role);
           if (exact.matches.length > 0) expect(placeAnswer(phrase, role)).toEqual(exact);
         }
+  });
+
+  it("describes about and accepts query as an unadvertised alias on the kin_place schema", () => {
+    const tool = KinPlaceToolkit.tools.kin_place;
+    const advertised = advertisedJsonSchema(tool, { kin: true });
+    expect(advertised.properties).toHaveProperty("about.description");
+    expect(advertised.properties).not.toHaveProperty("query");
+    const decode = Schema.decodeUnknownSync(tool.parametersSchema);
+    expect(decode({ about: "export a copy of all company data" })).toEqual({
+      about: "export a copy of all company data",
+    });
+    expect(decode({ query: "export a copy of all company data" })).toEqual({
+      query: "export a copy of all company data",
+    });
+    expect(placeQueryText({ query: "export a copy of all company data" })).toBe(
+      "export a copy of all company data",
+    );
+    expect(placeQueryText({ about: "export a copy of all company data", query: "ignored" })).toBe(
+      "export a copy of all company data",
+    );
+    expect(placeQueryText({})).toBeUndefined();
+    expect(placeQueryText({ query: "   " })).toBeUndefined();
   });
 });

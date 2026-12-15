@@ -6,6 +6,7 @@ import * as Schema from "effect/Schema";
 import * as SqlClient from "effect/sql/SqlClient";
 import { McpSchema, Tool, Toolkit } from "effect/ai";
 
+import { AcceptedUnadvertisedArguments } from "../../mcp/advertisedJsonSchema.ts";
 import { McpInvocationContext } from "../../mcp/McpInvocationContext.ts";
 import * as McpToolAccess from "../../mcp/McpToolAccess.ts";
 import { KinIdentity } from "../chat/KinIdentity.ts";
@@ -420,16 +421,31 @@ const enabled = McpToolAccess.threadBoundGate(() => {
   );
 });
 
+const PlaceText = Schema.String.check(Schema.isMaxLength(80));
+export const PlaceInput = Schema.Struct({
+  about: Schema.optional(PlaceText).annotate({
+    description: "What the person wants to find or do, in their own words.",
+  }),
+  query: Schema.optional(PlaceText),
+});
+
+export function placeQueryText(input: typeof PlaceInput.Type): string | undefined {
+  const text = input.about?.trim() ? input.about : input.query;
+  return text?.trim() ? text : undefined;
+}
+
 export const KinPlaceToolkit = Toolkit.make(
   Tool.make("kin_place", {
     description:
       "Where something lives in Avalon Flow, for a person to do it themselves: the place on web and phone for what they asked, as Avalon Flow's own map gives it. Only for what no tool of yours does. about: their words. A near list is not an answer: if none fits, say you couldn't find it.",
-    parameters: Schema.Struct({ about: Schema.String.check(Schema.isMaxLength(80)) }),
+    parameters: PlaceInput,
     success: PlaceResult,
     failure: KinChatError,
     failureMode: "return",
     dependencies: [McpInvocationContext, KinIdentity, SqlClient.SqlClient],
-  }).annotate(McpSchema.EnabledWhen, enabled),
+  })
+    .annotate(McpSchema.EnabledWhen, enabled)
+    .annotate(AcceptedUnadvertisedArguments, ["query"]),
 );
 
 const isKinChatError = Schema.is(KinChatError);
@@ -437,7 +453,13 @@ const isKinChatError = Schema.is(KinChatError);
 export const handlers = McpToolAccess.toLayer(KinPlaceToolkit, {
   kin_place: McpToolAccess.reads(
     Effect.fn("KinPlace.find")(
-      function* ({ about }) {
+      function* (input) {
+        const about = placeQueryText(input);
+        if (about === undefined)
+          return yield* new KinChatError({
+            reason: "invalid_state",
+            message: "Pass what the person asked about in about.",
+          });
         const lead = yield* resolveLead(yield* McpInvocationContext);
         const people = yield* peopleBehind(lead);
         const audience = people && (people.askers.size > 0 ? people.askers : people.readers);

@@ -98,7 +98,7 @@
     "files_trash": { "desc": 69, "schema": 73 },
     "files_restore": { "desc": 79, "schema": 73 },
     "files_save": {
-      "desc": 438,
+      "desc": 442,
       "schema": 449
     },
     "doc_read": {
@@ -219,7 +219,7 @@
     },
     "kin_place": {
       "desc": 281,
-      "schema": 79
+      "schema": 131
     },
     "kin_react": {
       "desc": 317,
@@ -268,7 +268,7 @@
     },
     "list_define": {
       "desc": 651,
-      "schema": 2852
+      "schema": 2836
     },
     "mail_rule": {
       "desc": 446,
@@ -415,12 +415,12 @@
       "schema": 149
     },
     "space_read": {
-      "desc": 414,
-      "schema": 354
+      "desc": 408,
+      "schema": 409
     },
     "space_shape": {
-      "desc": 1262,
-      "schema": 3944
+      "desc": 1297,
+      "schema": 4013
     },
     "statement_read": {
       "desc": 1389,

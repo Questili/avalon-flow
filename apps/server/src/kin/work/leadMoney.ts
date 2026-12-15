@@ -365,7 +365,7 @@ export const DefineInput = Schema.Struct({
   }),
   team: Schema.optional(Schema.Boolean).annotate({
     description:
-      "The whole team sees and adds its entries. With list: true shares it (entries from then on; amounts hidden from anyone without Money), false makes it private again.",
+      "Only when asked to share with the team; else leave out (stays private). With list: true shares (amounts hidden without Money), false makes private.",
   }),
   dueLabel: Schema.optional(Label),
   dateLabel: Schema.optional(Label),

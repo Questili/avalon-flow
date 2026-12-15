@@ -435,7 +435,10 @@ it.effect("a field put before the name says the name still leads, and whose view
     ]);
     const team = yield* set(["title", "due"], 0, true);
     if (!team.ok) return assert.fail(JSON.stringify(team.errors));
-    assert.strictEqual(team.receipt, "Tasks changed. Changed everyone's view.");
+    assert.strictEqual(
+      team.receipt,
+      "Changed everyone's view (to make this personal instead: undo with team:true, then apply without team). Tasks changed.",
+    );
     assert.deepStrictEqual(team.warnings, []);
   }).pipe(Effect.provide(layer)),
 );
@@ -3065,5 +3068,139 @@ it.effect(
         ),
         "not_allowed",
       );
+    }).pipe(Effect.provide(layer)),
+);
+
+it.effect("space_read lists open Spaces when space is omitted, respecting visibility", () =>
+  Effect.gen(function* () {
+    yield* seed;
+    yield* chiefRequest;
+    const mine = yield* createDesk();
+    if (!mine.ok || !mine.space) return assert.fail("Expected personal Space");
+    const archived = yield* SpaceTools.shape(
+      scope,
+      decodeShape({ ...cashDesk, create: "Archived desk" }),
+    );
+    if (!archived.ok || !archived.space) return assert.fail("Expected archived Space");
+    const caller = KinSpaces.personCaller([owner], orgId, "kin.spaces.shape");
+    if (isChatError(caller)) return yield* caller;
+    yield* KinSpaces.shape(caller, {
+      orgId,
+      space: archived.space,
+      rev: archived.rev,
+      archive: true,
+    });
+
+    const ownerListed = yield* SpaceTools.read(scope, {});
+    const ownerIds = ownerListed.spaces.map((s) => s.id);
+    assert.include(ownerIds, "tasks");
+    assert.include(ownerIds, "money");
+    assert.include(ownerIds, mine.space);
+    assert.notInclude(ownerIds, archived.space);
+    assert.strictEqual(ownerListed.spaces.find((s) => s.id === mine.space)?.name, "Cash desk");
+
+    // Passing space-specific flags without space is refused.
+    assert.strictEqual(
+      yield* refused(SpaceTools.read(scope, { behind: "entries" })),
+      "invalid_state",
+    );
+
+    // Zoya has Clients on (sees tasks/clients/prospects, not money or owner's personal Space).
+    yield* ownChatOf(zoya);
+    const zoyaIds = (yield* SpaceTools.read(scope, {})).spaces.map((s) => s.id);
+    assert.include(zoyaIds, "tasks");
+    assert.include(zoyaIds, "clients");
+    assert.notInclude(zoyaIds, "money");
+    assert.notInclude(zoyaIds, mine.space);
+
+    // Dev has no Clients or Money places: sees neither those Spaces nor the owner's personal Space.
+    yield* ownChatOf(dev);
+    const devIds = (yield* SpaceTools.read(scope, {})).spaces.map((s) => s.id);
+    assert.include(devIds, "tasks");
+    assert.notInclude(devIds, "money");
+    assert.notInclude(devIds, "clients");
+    assert.notInclude(devIds, "prospects");
+    assert.notInclude(devIds, mine.space);
+  }).pipe(Effect.provide(layer)),
+);
+
+it.effect(
+  "space_read resolves workflow by name like pause, returns both on ties, and hides others",
+  () =>
+    Effect.gen(function* () {
+      yield* seed;
+      yield* chiefRequest;
+      const sql = yield* SqlClient.SqlClient;
+      for (const name of ["Check in a week after done", "Morning reminders", "Evening reminders"]) {
+        const saved = yield* SpaceTools.shape(scope, {
+          space: "tasks",
+          workflow: {
+            draft: {
+              name,
+              start: { when: "button" },
+              steps: [{ action: "createTask", with: { title: "Follow up" } }],
+            },
+          },
+        });
+        assert.isTrue(saved.ok);
+      }
+
+      const byFullName = yield* SpaceTools.read(scope, {
+        space: "tasks",
+        workflow: "Check in a week after done",
+      });
+      assert.isDefined(byFullName.workflow);
+      assert.strictEqual(
+        (byFullName.workflow as { definition: { name: string } }).definition.name,
+        "Check in a week after done",
+      );
+
+      const byPrefix = yield* SpaceTools.read(scope, {
+        space: "tasks",
+        workflow: "check in",
+      });
+      assert.strictEqual(
+        (byPrefix.workflow as { definition: { name: string } }).definition.name,
+        "Check in a week after done",
+      );
+
+      const tie = yield* Effect.flip(
+        SpaceTools.read(scope, { space: "tasks", workflow: "remind" }),
+      );
+      if (!isChatError(tie)) return assert.fail("Expected KinChatError");
+      assert.strictEqual(tie.reason, "invalid_state");
+      assert.include(tie.message, "Morning reminders");
+      assert.include(tie.message, "Evening reminders");
+
+      assert.strictEqual(
+        yield* refused(SpaceTools.read(scope, { space: "tasks", workflow: "missing" })),
+        "not_found",
+      );
+
+      // Co-owner cannot read owner's workflow by name, and their own draft says they turn it on.
+      yield* sql`UPDATE kin_people SET access='co_owner' WHERE person_id=${zoya}`;
+      yield* ownChatOf(zoya);
+      assert.strictEqual(
+        yield* refused(
+          SpaceTools.read(scope, { space: "tasks", workflow: "Check in a week after done" }),
+        ),
+        "not_found",
+      );
+      const guide = (yield* SpaceTools.catalogue(scope, {})).workflows ?? "";
+      assert.notInclude(guide, "for the owner to review");
+      assert.include(guide, "person who asked");
+      const coDraft = yield* SpaceTools.shape(scope, {
+        space: "tasks",
+        workflow: {
+          draft: {
+            name: "Vendor renewal check",
+            start: { when: "button" },
+            steps: [{ action: "createTask", with: { title: "Check renewal" } }],
+          },
+        },
+      });
+      if (!coDraft.ok) return assert.fail("Expected co-owner draft");
+      assert.include(coDraft.receipt, "Only the person who asked");
+      assert.include(coDraft.receipt, "Workflows");
     }).pipe(Effect.provide(layer)),
 );

@@ -650,7 +650,7 @@ export function kinRemoveAccessCopy(name: string): {
 } {
   return {
     title: `Remove ${name}'s access?`,
-    detail: `${name} is signed out on every device and any unused link stops working. Their open tasks stay in their name and show under Needs you, for you to give to someone else; nothing moves on its own. A new link brings them back with the same role, projects, tasks and chats.`,
+    detail: `${name} is signed out on every device and any unused link stops working. Their open tasks stay in their name and show under Needs attention, for you to give to someone else; nothing moves on its own. A new link brings them back with the same role, projects, tasks and chats.`,
     confirm: "Remove access",
   };
 }

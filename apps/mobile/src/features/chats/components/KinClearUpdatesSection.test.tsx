@@ -91,7 +91,7 @@ describe("KinOtherProvidersSection", () => {
     expect(off).toMatchObject({
       icon: "robot",
       label: KIN_OTHER_PROVIDER_AGENTS.row,
-      subtitle: KIN_OTHER_PROVIDER_AGENTS.rowDetail,
+      subtitle: KIN_OTHER_PROVIDER_AGENTS.rowDetail("Providers"),
       value: false,
     });
     const flipOn = off?.onValueChange as (next: boolean) => void;
@@ -129,7 +129,7 @@ describe("KinOtherProvidersSection", () => {
     );
     expect(renderOtherProviders()).toMatchObject({
       label: KIN_OTHER_PROVIDER_AGENTS.row,
-      subtitle: `${KIN_OTHER_PROVIDER_AGENTS.rowDetail}\nManaged by Tidewater Freight.`,
+      subtitle: `${KIN_OTHER_PROVIDER_AGENTS.rowDetail("Providers")}\nManaged by Tidewater Freight.`,
       disabled: true,
       value: true,
     });

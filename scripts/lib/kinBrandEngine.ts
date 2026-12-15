@@ -91,6 +91,11 @@ export const LEAK_PATTERNS = [
   { id: "clerk-domain", pattern: /clerk\.t3\.codes/ },
   // Any T3 domain: its hosted app, site, relay, telemetry ingest and mail.
   { id: "t3-domain", pattern: /\bt3\.codes\b/ },
+  // T3 Tools' own legal pages; a t3-domain allowance never covers these.
+  {
+    id: "t3-legal",
+    pattern: /\bt3\.codes\/(?:legal|privacy-policy|terms-of-service|security-policy)\b/,
+  },
   { id: "posthog-key", pattern: /\bphc_[A-Za-z0-9]{20,}/ },
 ] as const;
 

@@ -25,6 +25,7 @@ export function KinOtherProvidersSection(props: { readonly environmentId: Enviro
   });
   const state = kinOtherProviderAgentsSwitch(config, canWrite);
   if (state === null) return null;
+  const detail = KIN_OTHER_PROVIDER_AGENTS.rowDetail(KIN_OTHER_PROVIDER_AGENTS.signInPhone);
   return (
     <SettingsSection title={KIN_OTHER_PROVIDER_AGENTS.section}>
       <SettingsSwitchRow
@@ -32,8 +33,8 @@ export function KinOtherProvidersSection(props: { readonly environmentId: Enviro
         label={KIN_OTHER_PROVIDER_AGENTS.row}
         subtitle={
           state.managed
-            ? `${KIN_OTHER_PROVIDER_AGENTS.rowDetail}\n${gt`Managed by ${{ organization: state.organization }}.`}`
-            : KIN_OTHER_PROVIDER_AGENTS.rowDetail
+            ? `${detail}\n${gt`Managed by ${{ organization: state.organization }}.`}`
+            : detail
         }
         {...(state.managed ? { disabled: true } : {})}
         value={state.checked}

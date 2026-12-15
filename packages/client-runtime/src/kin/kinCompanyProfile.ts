@@ -66,10 +66,10 @@ export const KIN_COMPANY = {
     title: "Your data",
     /** The confirm's short form; the zip's README and the user guide say it in full (`KIN_EXPORT_HOLDS`). */
     detail: msg(
-      "One zip of your clients, contacts, projects, lists, docs and files, your team, the chats you can read, company memory, standing rules and social posts.",
+      "One zip of your clients, contacts, projects, lists, docs and files, your team, the chats you can read, your Spaces, agents and settings, company memory, standing rules and social posts.",
     ),
     leaves: msg(
-      "It's not a full backup: import brings back clients, contacts, projects and entries. Keys, sign-ins and bank details never leave.",
+      "It's not a full backup: import brings back clients, contacts, projects and entries. Keys, sign-ins and bank details stay out, and so do archived chats, private memory and the Trash.",
     ),
     action: "Download everything",
     preparing: "Preparing…",
