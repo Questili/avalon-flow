@@ -18,7 +18,7 @@ import * as SqlClient from "effect/sql/SqlClient";
 import type { KinConnectionActivity, KinConnections } from "../connections/ConnectionsService.ts";
 import * as KinShell from "../shell/KinShell.ts";
 import { addressesIn } from "../connections/MailProvider.ts";
-import { redactMailSecrets } from "../connections/MailText.ts";
+import { redactMailSecrets } from "../connections/mailSecretGuard.ts";
 import { quietBankSenderAddresses } from "../work/statements/bankSenderRows.ts";
 import { MAIL_PRESETS } from "../connections/mailProviders.ts";
 import { agentQuietUntil, personQuietUntil } from "../triggers/quietHold.ts";

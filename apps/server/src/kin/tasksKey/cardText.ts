@@ -10,7 +10,7 @@ import {
 import * as Option from "effect/Option";
 import * as Schema from "effect/Schema";
 
-import { redactMailSecrets } from "../connections/MailText.ts";
+import { redactMailSecrets } from "../connections/mailSecretGuard.ts";
 
 const choice = Schema.decodeUnknownOption(KinChoiceCardState);
 const deferral = Schema.decodeUnknownOption(KinDeferralCard);

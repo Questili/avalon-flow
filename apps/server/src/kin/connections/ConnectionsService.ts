@@ -154,7 +154,7 @@ import {
 } from "../lead/OutsideContent.ts";
 import { sensitiveShown } from "../work/sensitiveReads.ts";
 import { quote } from "../lead/quote.ts";
-import { redactMailSecrets } from "./MailText.ts";
+import { redactMailSecrets } from "./mailSecretGuard.ts";
 import {
   callable,
   changed,

@@ -16,7 +16,7 @@ import * as Option from "effect/Option";
 import * as Schema from "effect/Schema";
 import * as SqlClient from "effect/sql/SqlClient";
 
-import { redactMailSecrets } from "../connections/MailText.ts";
+import { redactMailSecrets } from "../connections/mailSecretGuard.ts";
 import * as KinEventQueue from "../lead/KinEventQueue.ts";
 import { itemSource, stampEvent } from "../lead/OutsideContent.ts";
 import {

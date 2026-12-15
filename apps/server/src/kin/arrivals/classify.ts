@@ -3,7 +3,8 @@ import type { KinMailRuleClass } from "@t3tools/contracts";
 
 import type { MailArrival, MailAutomation } from "../connections/MailProvider.ts";
 import { automationOf } from "../connections/MailSignals.ts";
-import { looksLikeSignInMail, senderVerdictForAddress } from "../connections/MailText.ts";
+import { looksLikeSignInMail } from "../connections/mailSecretGuard.ts";
+import { senderVerdictForAddress } from "../connections/MailText.ts";
 import { recordName } from "../work/recordRows.ts";
 
 /**

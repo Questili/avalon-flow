@@ -42,12 +42,8 @@ import {
   receivedAfter,
   receivedAmong,
 } from "./MailProvider.ts";
-import {
-  guardMailText,
-  senderCheckForAddress,
-  senderCheckReasonText,
-  WITHHELD,
-} from "./MailText.ts";
+import { guardMailText, WITHHELD } from "./mailSecretGuard.ts";
+import { senderCheckForAddress, senderCheckReasonText } from "./MailText.ts";
 import type { ListedTool } from "./Pinning.ts";
 import { type MailFile } from "./MailProvider.ts";
 import { DAY_MS } from "../durations.ts";

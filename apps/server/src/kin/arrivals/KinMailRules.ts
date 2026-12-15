@@ -33,11 +33,8 @@ import { KinChatRepository } from "../chat/KinChatRepository.ts";
 import type { PersonIdentity } from "../chat/KinIdentity.ts";
 import { KinRefreshObserver } from "../chat/KinRefreshHub.ts";
 import { KinConnections } from "../connections/ConnectionsService.ts";
-import {
-  looksLikeSignInMail,
-  type SenderCheckReason,
-  type SenderCheckVerdict,
-} from "../connections/MailText.ts";
+import { looksLikeSignInMail } from "../connections/mailSecretGuard.ts";
+import { type SenderCheckReason, type SenderCheckVerdict } from "../connections/MailText.ts";
 import { DAY_MS } from "../durations.ts";
 import { KinEventQueue } from "../lead/KinEventQueue.ts";
 import { ownerLevelSql } from "../people/KinAccess.ts";
