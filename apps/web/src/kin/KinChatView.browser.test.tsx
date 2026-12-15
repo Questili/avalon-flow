@@ -2,6 +2,7 @@ import { KIN_SEND_HOLD_MS, KIN_STOP_PENDING_MAX_MS } from "@t3tools/client-runti
 import { EnvironmentId, KinChatId } from "@t3tools/contracts";
 import { describe, expect, it, vi } from "vite-plus/test";
 import { page, userEvent } from "vite-plus/test/browser";
+import { expectKinScreenAccessible } from "./kinA11y.testkit";
 
 // The host: what Send was sent, and a refusal it answers with when set; which runs were asked to
 // stop, and whether it refuses a Stop; how many Stops were pressed again past the window, and a
@@ -468,6 +469,7 @@ describe("a chat's first view", () => {
     await expect
       .element(page.getByRole("button", { name: "Load earlier activity" }))
       .not.toBeInTheDocument();
+    expectKinScreenAccessible();
   });
 });
 

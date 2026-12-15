@@ -1,6 +1,7 @@
 import { mFallback } from "gt-react";
 import { describe, expect, it, vi } from "vite-plus/test";
 import { page, userEvent } from "vite-plus/test/browser";
+import { expectKinScreenAccessible } from "./kinA11y.testkit";
 
 vi.mock("../components/chat/GlobalVoiceInputIndicator", () => ({
   GlobalVoiceInputIndicator: () => null,
@@ -71,6 +72,7 @@ describe("Kin's Settings while its host is offline", () => {
     await userEvent.fill(rules.element(), "Invented rule: mine.");
     await expect.element(page.getByRole("dialog", { name: "Settings" })).toBeVisible();
     await expect.element(rules).toHaveValue("Invented rule: mine.");
+    expectKinScreenAccessible();
   });
 
   it("shows a page that once looked its host up itself, not a blank one", async () => {
