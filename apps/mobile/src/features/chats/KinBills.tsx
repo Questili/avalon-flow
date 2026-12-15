@@ -459,7 +459,7 @@ function Review(props: KinWorkTarget & { readonly batchId: string }) {
       </Frame>
     );
   const counts = kinBillReviewCounts(batch?.states ?? null, rows);
-  const canKeepAll = actions.allowed && kinBillsCanKeepAll(counts);
+  const canKeepAll = actions.allowed && kinBillsCanKeepAll(counts, rows);
   const unread = kinBillsUnreadAgain(views);
   return (
     <Frame title={title} onBack={back} onRefresh={refresh}>

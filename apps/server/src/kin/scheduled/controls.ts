@@ -11,6 +11,7 @@ import type * as SqlClient from "effect/sql/SqlClient";
 import { nextScheduledRunAt } from "../../scheduledTasks/Schedule.ts";
 import { iso } from "../dayText.ts";
 import { decodeSchedule, type SourceRow } from "./rows.ts";
+import { scheduledId } from "./wait.ts";
 
 export const paused = (row: SourceRow) =>
   Boolean(row.setupMissing) ||
@@ -70,6 +71,25 @@ export const resumeSchedule = Effect.fn("KinScheduled.resumeSchedule")(function*
   }
   return nextAt;
 });
+
+/** Shown on the card of a schedule set after outside text, until its person taps Resume. */
+const AFTER_OUTSIDE = "Set after reading outside text, so it starts only when you tap Resume.";
+
+/** Held for outside text: only Resume starts it, not even one Run now. */
+export const heldAfterOutside = (row: Pick<SourceRow, "pausedAt" | "note">) =>
+  row.pausedAt !== null && row.note === AFTER_OUTSIDE;
+
+/** Paused before it is saved, so no run slips through; `resumeSchedule` lifts it. */
+export const holdUntilResumed = (
+  sql: SqlClient.SqlClient,
+  orgId: KinOrgId,
+  itemId: string,
+  now: number,
+) =>
+  sql`INSERT INTO kin_scheduled_control (org_id, id, paused_at, paused_by, paused_by_owner, note)
+    VALUES (${orgId}, ${scheduledId("native", itemId)}, ${now}, NULL, 0, ${AFTER_OUTSIDE})
+    ON CONFLICT (org_id, id) DO UPDATE SET paused_at = excluded.paused_at, paused_by = NULL,
+      paused_by_owner = 0, note = excluded.note`;
 
 export const resumedCard = (
   { pauseNote: _note, ...card }: KinScheduledTaskCard,

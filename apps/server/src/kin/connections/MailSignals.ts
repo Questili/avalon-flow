@@ -1,5 +1,6 @@
 import type { MailArrival, MailAutomation } from "./MailProvider.ts";
-import { senderVerdictForAddress, looksLikeSignInMail } from "./MailText.ts";
+import { looksLikeSignInMail } from "./mailSecretGuard.ts";
+import { senderVerdictForAddress } from "./MailText.ts";
 
 const AUTOMATED_SENDER =
   /^(?:no-?reply|do-?not-?reply|donotreply|notifications?|notify|mailer-daemon|postmaster|bounces?|news(?:letter)?|marketing|digest|alerts?|updates?|receipts|billing|bills|invoices?|payments|orders|statements)(?:[+._-]|@)/i;
@@ -30,18 +31,23 @@ export const normalizeAddress = (value: string | null | undefined) => {
 /** A reply or forward cannot be authorized as a fresh message from a sender. */
 export const isReplyOrForward = (subject: string) => /^\s*(?:re|fwd?)\s*:/i.test(subject);
 
-export const verifiedBillingAddress = (
+export type BillingSenderCheck = "passed" | "not_checked" | "failed";
+
+export const billingSenderOf = (
   mail: Pick<MailArrival, "from" | "fromAddress" | "subject" | "authResults">,
-) => {
+): { readonly address: string; readonly check: BillingSenderCheck } | undefined => {
   const address = normalizeAddress(mail.fromAddress);
   if (
     address === undefined ||
     isReplyOrForward(mail.subject) ||
-    (mail.from?.match(ADDRESS) ?? []).some((written) => written.toLowerCase() !== address) ||
-    senderVerdictForAddress(mail.authResults, address) !== "passed"
+    (mail.from?.match(ADDRESS) ?? []).some((written) => written.toLowerCase() !== address)
   )
     return undefined;
-  return address;
+  const verdict = senderVerdictForAddress(mail.authResults, address);
+  return {
+    address,
+    check: verdict === "passed" ? "passed" : verdict === "failed" ? "failed" : "not_checked",
+  };
 };
 
 const BILL_WORD =
@@ -49,18 +55,35 @@ const BILL_WORD =
 
 /** The address and subject hint after checking only what arrived in the message headers. */
 export const billingHint = (mail: Omit<MailArrival, "hasBillFile">) => {
-  const address = verifiedBillingAddress(mail);
-  if (
-    address === undefined ||
-    looksLikeSignInMail(mail.subject, "") ||
-    automationOf(mail, address) === undefined
-  )
+  const sender = billingSenderOf(mail);
+  if (sender === undefined || sender.check === "failed" || looksLikeSignInMail(mail.subject, ""))
     return undefined;
-  return { address, billSubject: BILL_WORD.test(mail.subject) };
+  const automated = automationOf(mail, sender.address) !== undefined;
+  return {
+    address: sender.address,
+    check: sender.check,
+    automated,
+    billSubject: automated && BILL_WORD.test(mail.subject),
+  };
 };
 
-export const isBillFile = (name: string | undefined, mimeType: string | undefined) => {
+const isBillFile = (name: string | undefined, mimeType: string | undefined) => {
   if (!name?.trim() || mimeType === undefined) return false;
   const mime = mimeType.split(";", 1)[0]?.trim().toLowerCase();
   return mime === "application/pdf" || mime?.startsWith("image/") === true;
+};
+
+/**
+ * For automated senders, any non-inline PDF or image counts. For people, require a PDF or a bill
+ * word in the subject or file name so signature logos or ordinary photos do not propose a card.
+ */
+export const isCandidateBillFile = (
+  name: string | undefined,
+  mimeType: string | undefined,
+  options: { readonly automated: boolean; readonly subject: string },
+) => {
+  if (!isBillFile(name, mimeType)) return false;
+  const mime = mimeType!.split(";", 1)[0]?.trim().toLowerCase();
+  if (options.automated || mime === "application/pdf") return true;
+  return BILL_WORD.test(options.subject) || BILL_WORD.test(name ?? "");
 };

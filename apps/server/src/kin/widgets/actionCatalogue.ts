@@ -19,6 +19,7 @@ import {
 } from "@t3tools/contracts";
 import * as Clock from "effect/Clock";
 import * as Effect from "effect/Effect";
+import * as FileSystem from "effect/FileSystem";
 import * as Option from "effect/Option";
 import * as Schema from "effect/Schema";
 import * as SqlClient from "effect/sql/SqlClient";
@@ -107,6 +108,12 @@ import {
   undoRepaidLine,
 } from "../work/statements/repaidCard.ts";
 import { REFUSAL_WORDS } from "../refusalWords.ts";
+import { issueEntry as issueDraft } from "../gendocs/amounts.ts";
+import { KinWorkspace } from "../gendocs/workspace.ts";
+import { ServerConfig } from "../../config.ts";
+import * as Numbers from "../gendocs/numbering.ts";
+import { outsideStamp, renderSource } from "../lead/OutsideContent.ts";
+import { billToNameOf } from "../work/billTo.ts";
 import * as Operations from "../operations/Operations.ts";
 
 const isAuthError = Schema.is(EnvironmentAuthorizationError);
@@ -126,6 +133,7 @@ import {
   type LeaverPlan,
   type RecommendPlan,
   type InvoiceAmountPlan,
+  type IssuePlan,
   type MailPlan,
   type PaymentPlan,
   type RepaidPlan,
@@ -1575,6 +1583,181 @@ const invoiceAmountEntry = define({
   }),
 });
 
+const IssueInput = Schema.Struct({ target: KinTrimmedText.check(Schema.isMaxLength(200)) });
+const issueShown = (plan: IssuePlan) => ({
+  button: `Issue as ${plan.number}`,
+  line: `Issue ${plan.key} as ${plan.number}`,
+});
+const asText = (value: unknown) =>
+  value === undefined || value === null
+    ? ""
+    : typeof value === "object" && isMoney(value as KinMoney)
+      ? formatMoney(value as KinMoney)
+      : typeof value === "string" || typeof value === "number"
+        ? String(value).trim()
+        : "";
+/** What the entry's last document was made with and prints: its lines, billing address and notes. */
+const printedInputs = Effect.fn("KinActionCatalogue.printedInputs")(function* (
+  orgId: KinOrgId,
+  recordId: string,
+) {
+  const sql = yield* SqlClient.SqlClient;
+  const [job] = yield* sql<{ givenJson: string }>`SELECT given_json AS "givenJson"
+    FROM kin_doc_jobs WHERE org_id = ${orgId} AND entry_record_id = ${recordId}
+      AND given_json IS NOT NULL AND recipe IS NOT NULL AND outcome_json IS NOT NULL
+    ORDER BY created_at DESC, worker_id DESC LIMIT 1`;
+  const given = Option.getOrUndefined(
+    Option.liftThrowable(() => JSON.parse(job?.givenJson ?? "{}") as unknown)(),
+  );
+  const field = (name: string) =>
+    typeof given === "object" && given !== null ? Reflect.get(given, name) : undefined;
+  const raw = field("lines");
+  const lines = (Array.isArray(raw) ? raw : []).flatMap((line: unknown) => {
+    if (typeof line !== "object" || line === null) return [];
+    const part = (name: string) => asText(Reflect.get(line, name));
+    const quantity = [part("quantity"), part("unit")].filter(Boolean).join(" ");
+    const rate = part("rate");
+    const what = part("description") || "Line";
+    return [quantity !== "" && rate !== "" ? `${what}: ${quantity} × ${rate}` : what];
+  });
+  return { lines, billTo: asText(field("billTo")), notes: asText(field("notes")) };
+});
+const ISSUE_LINES_SHOWN = 5;
+
+/** A draft issued only by this tap, drawn when `kin_issue` follows outside text. */
+const issueEntry = define({
+  name: "money.issue",
+  kind: "issue_invoice",
+  protected: true,
+  tapper: "owner_level",
+  sealedBy: "agent",
+  input: IssueInput,
+  shown: issueShown,
+  prepare: Effect.fn("KinActionCatalogue.prepareIssue")(function* (
+    input: typeof IssueInput.Type,
+    ctx: AgentCtx,
+  ) {
+    const lead = yield* liveCall(ctx);
+    yield* ownerTier(ctx, "kin_issue", { entry: input.target });
+    const orgId = ctx.lead.orgId;
+    const row = yield* byKey(orgId, input.target.toUpperCase());
+    if (row === undefined) return yield* notFound(`entry ${input.target.slice(0, 40)}`);
+    if (isSuggestion(row)) return yield* refuse(stillSuggestion(row.key));
+    // Read here, as the tap reads its services, so no other card's prepare needs KinRecords.
+    const records = yield* Effect.serviceOption(KinRecords);
+    if (Option.isNone(records))
+      return yield* new KinChatError({
+        reason: "unavailable",
+        message: "Avalon Flow is unavailable.",
+      });
+    const { number } = yield* Numbers.numberPreview(orgId, row.key).pipe(
+      Effect.provideService(KinRecords, records.value),
+    );
+    if (number === null)
+      return yield* refuse(
+        `${row.key} takes no new number: it is issued or void already, or its list isn't numbered. Nothing was put to anyone.`,
+      );
+    // A draft carries its document's total (`priceDraft`); issuing refuses one that differs.
+    const total =
+      row.amountMinor === null || row.currency === null
+        ? "No amount yet"
+        : formatMoney({ minor: row.amountMinor, currency: row.currency });
+    const zone = yield* ownerZone(orgId);
+    const day = dayText(dayIn(row.dateAt ?? (yield* Clock.currentTimeMillis), zone));
+    const printed = yield* printedInputs(orgId, row.recordId);
+    const client = row.partyTitle ?? billToNameOf(parseFields(row.fieldsJson)) ?? "No client";
+    const stamp = yield* outsideStamp(lead);
+    const plan = {
+      kind: "issue_invoice" as const,
+      recordId: row.recordId,
+      key: row.key,
+      rev: row.rev,
+      number,
+      draw: ctx.turn.drawn,
+    };
+    const cell = (text: string) => capText(text, 200);
+    const shown = issueShown(plan);
+    const lines = printed.lines.slice(0, ISSUE_LINES_SHOWN);
+    const more = printed.lines.length - lines.length;
+    return {
+      plan,
+      ...shown,
+      show: [
+        {
+          type: "table" as const,
+          rows: [
+            { label: "Client", value: cell(client) },
+            ...lines.map((line, at) => ({
+              label: lines.length === 1 ? "Line" : `Line ${at + 1}`,
+              value: cell(line),
+            })),
+            ...(more > 0 ? [{ label: "More lines", value: `${more} more` }] : []),
+            ...(printed.billTo === "" ? [] : [{ label: "Bill to", value: cell(printed.billTo) }]),
+            ...(printed.notes === "" ? [] : [{ label: "Notes", value: cell(printed.notes) }]),
+            { label: "Total", value: total },
+            { label: "Date", value: day },
+            { label: "Number", value: number },
+            ...(stamp === undefined
+              ? []
+              : [
+                  {
+                    label: "Asked after reading",
+                    value: cell(renderSource(stamp, true, ctx.turn.drawn.askers[0])),
+                  },
+                ]),
+          ],
+          fallback: capText(`${shown.line}: ${client}, ${total}, dated ${day}.`, 600),
+        },
+      ],
+    };
+  }),
+  check: Effect.fn("KinActionCatalogue.checkIssue")(function* (plan: IssuePlan, ctx: TapCtx) {
+    if (!ctx.owner) return yield* notAllowed("Only an owner issues an invoice.");
+    const row = yield* ctx.records.get(ctx.tap.orgId, plan.key);
+    if (row === undefined || row.recordId !== plan.recordId)
+      return yield* stale(`${plan.key} is gone`);
+    yield* refuseOff(ctx.tap.orgId, row.registerId);
+    const held = yield* drawsHold(ctx.tap.orgId, ctx.draws);
+    if (held !== undefined) return yield* stale(held);
+    if (row.rev !== plan.rev) return yield* stale(`${plan.key} changed since this card was made`);
+    const { number } = yield* Numbers.numberPreview(ctx.tap.orgId, plan.key).pipe(
+      Effect.provideService(KinRecords, ctx.records),
+    );
+    if (number === null) return yield* stale(`${plan.key} is issued or void already`);
+    if (number !== plan.number)
+      return yield* stale(`the next number is ${number} now, not ${plan.number}`);
+  }),
+  run: Effect.fn("KinActionCatalogue.runIssue")(function* (plan: IssuePlan, ctx: TapCtx) {
+    const sql = yield* SqlClient.SqlClient;
+    const [made] = yield* sql`SELECT 1 FROM kin_doc_jobs WHERE org_id = ${ctx.tap.orgId}
+      AND entry_record_id = ${plan.recordId} AND given_json IS NOT NULL AND recipe IS NOT NULL
+      AND outcome_json IS NOT NULL LIMIT 1`;
+    // An entry with documents is issued with their total, read through the services the host's
+    // tap carries (`layer.ts`); read here, so no other card's tap needs them.
+    const workspace = yield* Effect.serviceOption(KinWorkspace);
+    const files = yield* Effect.serviceOption(FileSystem.FileSystem);
+    const config = yield* Effect.serviceOption(ServerConfig);
+    const writer = tapWriter(ctx);
+    const issued = yield* (
+      made === undefined
+        ? Numbers.issue(ctx.tap.orgId, writer, plan.key, undefined, plan.number)
+        : Option.isNone(workspace) || Option.isNone(files) || Option.isNone(config)
+          ? Effect.fail(
+              new KinChatError({ reason: "unavailable", message: "Avalon Flow is unavailable." }),
+            )
+          : issueDraft(ctx.tap.orgId, writer, plan.key, plan.number).pipe(
+              Effect.provideService(KinWorkspace, workspace.value),
+              Effect.provideService(FileSystem.FileSystem, files.value),
+              Effect.provideService(ServerConfig, config.value),
+            )
+    ).pipe(Effect.provideService(KinRecords, ctx.records));
+    return {
+      title: "Issued",
+      text: `${plan.key} is issued as ${issued.number ?? plan.number}. Its documents are made again with the number.`,
+    };
+  }),
+});
+
 /** A connection's Confirm card: the tap sends or drops the one proposal its plan names. */
 const MailInput = Schema.Struct({ connectionAskId: Schema.String });
 /** The sent-mail tick a Confirm on a mail that may have gone needs (`send.mayHaveGone`). */
@@ -1700,6 +1883,7 @@ const ENTRIES = [
   markBillPaidEntry,
   correctPaymentEntry,
   invoiceAmountEntry,
+  issueEntry,
   mailSendEntry,
   mailCancelEntry,
 ] as const;

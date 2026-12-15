@@ -3,7 +3,8 @@ import type { KinMailRuleClass } from "@t3tools/contracts";
 
 import type { MailArrival, MailAutomation } from "../connections/MailProvider.ts";
 import { automationOf } from "../connections/MailSignals.ts";
-import { looksLikeSignInMail, senderVerdictForAddress } from "../connections/MailText.ts";
+import { looksLikeSignInMail } from "../connections/mailSecretGuard.ts";
+import { senderVerdictForAddress } from "../connections/MailText.ts";
 import { recordName } from "../work/recordRows.ts";
 
 /**
@@ -89,9 +90,6 @@ const addressOf = (who: string | null) => {
 };
 const escaped = (text: string) => text.replace(/[.*+?^${}()|[\]\\]/g, "\\$&");
 
-// Allow up to two words between the code label and digits, but don't split IDs like PIN-2041.
-const CODE_SUBJECT =
-  /(?<![\p{L}\p{M}\p{N}_./-])\d{4,8}(?:\s+[\p{L}\p{M}'’-]+){0,2}(?:\s*[:=]\s*|\s+)(?:code|passcode|pin)(?![\p{L}\p{M}\p{N}_])|(?<![\p{L}\p{M}\p{N}_])(?:code|passcode|pin)(?:\s+[\p{L}\p{M}'’-]+){0,2}(?:\s*[:=]\s*|\s+)\d{4,8}(?![\p{L}\p{M}\p{N}_/-]|\.[\p{L}\p{N}])/iu;
 const domainOf = (address: string) => address.slice(address.lastIndexOf("@") + 1);
 
 // A hint from the subject alone that reads no words from the body.
@@ -154,13 +152,22 @@ export const checkInMailMark = (arrival: {
 export const senderOf = (mail: Pick<ArrivalHeaders, "fromAddress" | "from">) =>
   (mail.fromAddress ?? addressOf(mail.from) ?? "").toLowerCase();
 
+const CODE_SUBJECT =
+  /(?<![\p{L}\p{M}\p{N}_./-])\d{4,8}(?:\s+[\p{L}\p{M}'’-]+){0,2}(?:\s*[:=]\s*|\s+)(?:code|passcode|pin)(?![\p{L}\p{M}\p{N}_])|(?<![\p{L}\p{M}\p{N}_])(?:code|passcode|pin)(?:\s+[\p{L}\p{M}'’-]+){0,2}(?:\s*[:=]\s*|\s+)\d{4,8}(?![\p{L}\p{M}\p{N}_/-]|\.[\p{L}\p{N}])/iu;
+
+const NON_AUTH_CODE_SUBJECT =
+  /(?<![\p{L}\p{M}\p{N}_])(?:zip|postal|pin|tracking|booking|door|delivery|gate|promo|coupon|discount|referral|voucher|budget|hsn|sac|dial[- ]?in|reference|ref|vendor)\s+code(?![\p{L}\p{M}\p{N}_])|(?<![\p{L}\p{M}\p{N}_])pin\s+[1-9]\d{5}(?!\d)/iu;
+
 export const classify = (mail: ArrivalHeaders, rows: ArrivalRows): Classified => {
   const from = senderOf(mail);
   const to = mail.to.map((address) => address.toLowerCase());
   const cc = mail.cc.map((address) => address.toLowerCase());
   if (from !== "" && rows.own.has(from))
     return { class: "own", reason: "from one of our addresses" };
-  if (looksLikeSignInMail(mail.subject, "") || CODE_SUBJECT.test(mail.subject))
+  if (
+    looksLikeSignInMail(mail.subject, "") ||
+    (CODE_SUBJECT.test(mail.subject) && !NON_AUTH_CODE_SUBJECT.test(mail.subject))
+  )
     return { class: "sign_in", reason: "sign-in or security mail; Avalon Flow doesn't read these" };
   const sender = rows.sentThreads.get(mail.threadId);
   if (sender !== undefined)

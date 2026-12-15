@@ -32,6 +32,7 @@ import {
   type LeadContextProvider,
   type Part,
 } from "./types.ts";
+import { toldToPostPage } from "../../pulse/briefPage.ts";
 
 export const seatAndHeaderProviders: ReadonlyArray<LeadContextProvider> = [
   {
@@ -278,6 +279,7 @@ export const seatAndHeaderProviders: ReadonlyArray<LeadContextProvider> = [
                                   ctx.ownerOnly
                                 ? "The owner"
                                 : "The person who asked",
+                          scheduled: toldToPostPage(ctx.input.lane, ctx.input.events),
                           mustSend:
                             ctx.briefDue ||
                             ctx.input.events.some(
