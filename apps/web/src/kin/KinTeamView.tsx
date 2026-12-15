@@ -809,8 +809,8 @@ function KinTeammatePlaces(props: {
   );
   return (
     <KinSettingsSection
-      title={m(KIN_HANDOVER_COPY.title)}
-      description={m(KIN_HANDOVER_COPY.description)}
+      title={maySetPlaces ? m(KIN_HANDOVER_COPY.title) : KIN_TEAM_COPY.canSee}
+      description={maySetPlaces ? m(KIN_HANDOVER_COPY.description) : KIN_TEAM_COPY.sharedAlwaysLine}
       problem={problem}
     >
       {maySetPlaces ? (
