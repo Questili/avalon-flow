@@ -703,7 +703,7 @@ describe("KinPushSender", () => {
     }).pipe(Effect.provide(build(apns)));
   });
 
-  it.effect("a push opens the one entry it names, as the person it reaches may open it", () => {
+  it.effect("a line from a person opens at itself; Kin's notice of work opens the work", () => {
     const apns = makeApns();
     return Effect.gen(function* () {
       const { notify, sql } = yield* seed;
@@ -717,8 +717,9 @@ describe("KinPushSender", () => {
         VALUES ('org_01', 'c1', 'clients', 'C-1', 'Orbit Dental', 'person', ${owner}, 0,
             'person', 'c1', 0, 0),
           ('org_01', 'w1', 'work', 'W-1', 'Logo files', 'person', ${member}, 0, 'person', 'w1', 0, 0)`;
-      // A line from one of them to the other: what each tap opens for whoever it reached.
-      const subjects = (from: "owner" | "priya", body: string) =>
+      // A line from one of them to the other names a record each may open: the tap still opens
+      // the line in its chat, where they can answer it.
+      const landings = (from: "owner" | "priya", body: string) =>
         Effect.gen(function* () {
           apns.sent.length = 0;
           const author =
@@ -730,24 +731,22 @@ describe("KinPushSender", () => {
             body,
           });
           yield* notify({ _tag: "message", orgId, messageId });
-          return apns.sent.map(
-            (push) => (push.payload as { body: { subject?: unknown } }).body.subject,
+          const data = apns.sent.map((push) =>
+            decodePushData((push.payload as { body: unknown }).body),
           );
+          assert.isNotEmpty(data);
+          for (const one of data) {
+            assert.isUndefined(one.subject);
+            assert.deepStrictEqual(one.landing, {
+              _tag: "chat",
+              chatId: KinChatId.make("chat_team"),
+              messageId,
+            });
+          }
         });
+      yield* landings("owner", "W-1 is ready to send.");
+      yield* landings("priya", "Orbit Dental signed.");
       const task = { _tag: "record", key: "W-1", kind: "task" };
-      const client = { _tag: "record", key: "C-1", kind: "client" };
-      // Priya may open her task, not the owner's client: only the task is hers to land on.
-      assert.deepStrictEqual(yield* subjects("owner", "W-1 is ready to send."), [task]);
-      assert.deepStrictEqual(yield* subjects("owner", "C-1 and W-1 wait on the files."), [task]);
-      assert.deepStrictEqual(yield* subjects("owner", "Orbit Dental renews next week."), [
-        undefined,
-      ]);
-      // The owner may open both, so a line naming both is about neither; one naming one opens it.
-      assert.deepStrictEqual(yield* subjects("priya", "C-1 and W-1 wait on the files."), [
-        undefined,
-        undefined,
-      ]);
-      assert.deepStrictEqual(yield* subjects("priya", "Orbit Dental signed."), [client, client]);
 
       // Kin's notice of Priya's late work lands on her Tasks; of one task, on that task.
       yield* sql`INSERT INTO kin_records (org_id, record_id, register_id, key, title, owner_kind,
@@ -2616,35 +2615,36 @@ describe("KinPushSender", () => {
     },
   );
 
-  it.effect(
-    "opens a deal with its own record kind and keeps the source message as fallback",
-    () => {
-      const apns = makeApns();
-      return Effect.gen(function* () {
-        const { notify, sql } = yield* seed;
-        yield* sql`UPDATE kin_people SET access = 'owner' WHERE person_id = ${owner}`;
-        const chatId = KinChatId.make("chat_dm");
-        yield* sql`INSERT INTO kin_registers (org_id, register_id, name, key_prefix, built_in, created_at)
-        VALUES ('org_01', 'deals', 'Deals', 'DL', 1, 0)`;
-        yield* sql`INSERT INTO kin_records (org_id, record_id, register_id, key, title, owner_kind,
+  it.effect("an agent's line about money opens at itself in its chat, not in Money", () => {
+    const apns = makeApns();
+    return Effect.gen(function* () {
+      const { notify, sql } = yield* seed;
+      yield* sql`UPDATE kin_people SET access = 'owner' WHERE person_id = ${owner}`;
+      const chatId = KinChatId.make("chat_dm");
+      yield* sql`INSERT INTO kin_registers (org_id, register_id, name, key_prefix, built_in, created_at)
+        VALUES ('org_01', 'deals', 'Deals', 'DL', 1, 0), ('org_01', 'invoices', 'Invoices', 'INV', 1, 0)`;
+      yield* sql`INSERT INTO kin_records (org_id, record_id, register_id, key, title, owner_kind,
           owner_id, sensitive, created_by_kind, origin_key, created_at, updated_at)
         VALUES ('org_01', 'deal-1', 'deals', 'DL-1', 'Invented agreement', 'person',
-          ${owner}, 0, 'person', 'deal-1', 0, 0)`;
+          ${owner}, 0, 'person', 'deal-1', 0, 0),
+          ('org_01', 'inv-1', 'invoices', 'INV-1', 'Orbit Dental', 'person',
+          ${owner}, 0, 'person', 'inv-1', 0, 0)`;
+      for (const body of [
+        'Client paid today against INV-1. Reply "record it" and I\'ll post a card.',
+        "Please look at DL-1 before Friday.",
+      ]) {
+        apns.sent.length = 0;
         const messageId = yield* postMessage(sql, { agentMemberId: "m_fin_dm" }, "posted", {
           chatId,
-          body: "Please look at DL-1 before Friday.",
+          body,
         });
         yield* notify({ _tag: "message", orgId, messageId });
-        const payload = apns.sent[0]!.payload as { body: unknown };
-        assert.deepStrictEqual(decodePushData(payload.body).landing, {
-          _tag: "record",
-          recordKind: "deal",
-          key: "DL-1",
-          fallback: { chatId, messageId },
-        });
-      }).pipe(Effect.provide(build(apns)));
-    },
-  );
+        const data = decodePushData((apns.sent[0]!.payload as { body: unknown }).body);
+        assert.isUndefined(data.subject);
+        assert.deepStrictEqual(data.landing, { _tag: "chat", chatId, messageId });
+      }
+    }).pipe(Effect.provide(build(apns)));
+  });
 
   it.effect("opens the takeover notice for a former holder who lost the task", () => {
     const apns = makeApns();

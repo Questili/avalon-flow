@@ -97,8 +97,10 @@ const segments = (header: string) => {
       current += char;
       if (char === '"') quoted = false;
     } else if (char === "(") depth++;
-    else if (char === ")" && depth > 0) depth--;
-    else if (depth > 0) continue;
+    else if (char === ")" && depth > 0) {
+      // A comment separates the words around it; it never joins them.
+      if (--depth === 0) current += " ";
+    } else if (depth > 0) continue;
     else if (char === '"') {
       quoted = true;
       current += char;
@@ -113,6 +115,10 @@ const segments = (header: string) => {
 const PROPERTY = /^\s*([a-z0-9_.-]+)\s*=\s*("(?:[^"\\]|\\.)*"|[^\s"]+)/;
 
 const GMAIL = /^\s*mx\.google\.com\s*;/i;
+// Exchange Online names itself and a version before its results; its older stamps start with them.
+const MICROSOFT = /^\s*mx\.microsoft\.com\s+1\s*;/;
+// What Microsoft's stamp opens with; any other first word is not its stamp.
+const STAMP_METHODS = new Set(["spf", "dkim", "dmarc", "compauth"]);
 const METHOD_RESULT = /^\s*([a-z0-9_-]+)(?:\/\d+)?\s*=\s*([a-z0-9_-]+)/;
 
 // Keep sender-controlled comments and quoted properties out of the method results.
@@ -136,13 +142,14 @@ const parseVerdicts = (header: string) =>
 const receiverVerdicts = (auth: MailAuthResults) => {
   if ("receiver" in auth) {
     if (auth.results.length !== 1) return { vouches: false, verdicts: [] };
-    const header = auth.results[0]!.toLowerCase();
+    const stamp = auth.results[0]!.toLowerCase();
+    const header = stamp.replace(MICROSOFT, "");
     const verdicts = parseVerdicts(header);
     // Microsoft stamps inbound mail. A second result makes the receiver's stamp ambiguous.
     const vouches =
       auth.isDraft !== true &&
-      METHOD_RESULT.test(header) &&
-      verdicts.some(({ method }) => method === "compauth");
+      STAMP_METHODS.has(METHOD_RESULT.exec(header)?.[1] ?? "") &&
+      verdicts.some(({ method, result }) => method === "compauth" && result === "pass");
     return { vouches, verdicts };
   }
   // Gmail puts its own named header above any results carried with the message.

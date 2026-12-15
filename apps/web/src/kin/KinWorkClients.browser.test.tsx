@@ -9,6 +9,7 @@ import {
 } from "@t3tools/contracts";
 import { describe, expect, it, vi } from "vite-plus/test";
 import { page, userEvent } from "vite-plus/test/browser";
+import { expectKinScreenAccessible } from "./kinA11y.testkit";
 
 const state = vi.hoisted(() => ({
   clients: [] as Array<unknown>,
@@ -189,6 +190,7 @@ describe("the Clients list", () => {
     expect(late.element().textContent).toContain("Late: Reminder texts copy");
     await expect.element(late.getByText("Late", { exact: true })).toBeVisible();
     expect(late.getByText(/No next step/).elements()).toHaveLength(0);
+    expectKinScreenAccessible();
   });
 
   it("filters by where they came from, a campaign among them, and by tag", async () => {
