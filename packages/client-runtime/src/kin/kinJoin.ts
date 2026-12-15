@@ -277,22 +277,20 @@ export function kinDockTabs(
 }
 
 /**
- * Which places someone besides the owner reaches: switched on for them, or a project they lead,
- * while the company has that place's section on. Their own switches stay as set while it is off.
+ * Which places someone besides the owner reaches: switched on for them, while the company has that
+ * place's section on. Leading a project opens none. Their own switches stay as set while it is off.
  */
 export type KinPlaceReach = KinDockRefused;
 export function kinPlaceReach(
   me: {
     readonly places?: KinDockRefused | undefined;
-    readonly leads?: ReadonlyArray<unknown> | undefined;
     readonly shell?: KinShell | undefined;
   } | null,
 ): KinPlaceReach | null {
   if (me === null || me.places === undefined) return null;
-  const lead = (me.leads?.length ?? 0) > 0;
   return {
-    money: kinSectionOn(me.shell, "money") && (me.places.money || lead),
-    clients: kinSectionOn(me.shell, "clients") && (me.places.clients || lead),
+    money: kinSectionOn(me.shell, "money") && me.places.money,
+    clients: kinSectionOn(me.shell, "clients") && me.places.clients,
   };
 }
 

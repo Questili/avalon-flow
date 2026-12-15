@@ -319,7 +319,7 @@ export class KinHandoff extends Context.Service<
     ) => Effect.Effect<typeof TakePrivateResult.Type, KinChatError>;
     /**
      * A message between a person and the owner side, through this lead. In a teammate's turn,
-     * their request goes to the owner, a co-owner or a project's lead as Kin's row quoting them,
+     * their request goes to the owner or a co-owner as Kin's row quoting them,
      * in that person's chat with the lead, waiting on them. In an owner-level turn, the lead's
      * own words go to a teammate in their chat with it (`postTo`). Once per person per turn.
      */

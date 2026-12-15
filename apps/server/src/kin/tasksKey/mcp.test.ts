@@ -450,8 +450,8 @@ it.effect(
         write_doc: write,
       };
       assert.deepStrictEqual(yield* toolsOf(issued.secret), { ...everyone, ...places });
-      // Leading a project with Clients off reaches its client by name: no client writes or deals,
-      // which those tools would refuse.
+      // Leading a project with Clients and Money off opens neither: no client, promise or money
+      // tool, which those would refuse.
       yield* records.create(
         orgId,
         {
@@ -468,16 +468,7 @@ it.effect(
       );
       const sqlNow = yield* SqlClient.SqlClient;
       yield* sqlNow`UPDATE kin_people SET sees_clients = 0 WHERE person_id = ${zoya.personId}`;
-      // Leading a project also reaches its money, as the lead's screens do.
-      assert.deepStrictEqual(yield* toolsOf(issued.secret), {
-        ...everyone,
-        add_promise: write,
-        close_promise: write,
-        write_doc: write,
-        money_summary: read,
-        list_invoices: read,
-        open_invoice: read,
-      });
+      assert.deepStrictEqual(yield* toolsOf(issued.secret), { ...everyone, write_doc: write });
       // Called anyway, one of them answers as a tool that isn't there, and makes nothing.
       const leadSession = (yield* call({
         token: issued.secret,
@@ -2561,32 +2552,26 @@ it.effect(
       const projectDoc = yield* document("Invented project draft", project.recordId);
       const appProjectDoc = yield* document("Invented app project draft", project.recordId);
       const projectRestore = { ...restore, key: projectDoc.key };
-      // On the project with Files on, Arjun reads its draft, and may not restore it.
+      // On the project with Files on, Arjun reads its draft and restores it, as its lead does.
       yield* sql`UPDATE kin_records SET fields_json = json_set(fields_json, '$.members',
           json_array('person:' || ${arjun.app[0]!.personId})) WHERE record_id = ${project.recordId}`;
       yield* sql`UPDATE kin_people SET sees_docs = 1
         WHERE person_id IN (${arjun.app[0]!.personId}, ${dev.app[0]!.personId})`;
       hasResult(yield* arjun.use("read_doc", { key: projectDoc.key }), { version: 2 });
-      const memberDenied = yield* OwnerDocs.restore(arjun.app, {
-        orgId,
-        ...projectRestore,
-      }).pipe(Effect.flip);
-      assert.strictEqual(memberDenied.reason, "not_allowed");
-      refusedLike(yield* arjun.use("restore_doc_version", projectRestore), memberDenied.message);
-      const leadRestored = yield* OwnerDocs.restore(dev.app, {
+      const memberRestored = yield* OwnerDocs.restore(arjun.app, {
         orgId,
         ...projectRestore,
         key: appProjectDoc.key,
       });
       for (let i = 0; i < 2; i++)
-        hasResult(yield* dev.use("restore_doc_version", projectRestore), {
-          version: leadRestored.version.version,
+        hasResult(yield* arjun.use("restore_doc_version", projectRestore), {
+          version: memberRestored.version.version,
         });
       assert.strictEqual(
-        (yield* OwnerDocs.get(dev.app, { orgId, key: projectDoc.key })).body,
-        leadRestored.body,
+        (yield* OwnerDocs.get(arjun.app, { orgId, key: projectDoc.key })).body,
+        memberRestored.body,
       );
-      yield* authored(projectDoc, dev.sessionId);
+      yield* authored(projectDoc, arjun.sessionId);
 
       const goal = {
         title: "Ship prototypes",

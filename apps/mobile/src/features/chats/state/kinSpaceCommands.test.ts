@@ -48,7 +48,7 @@ const allowedMoney = (
   ownerLevel: true,
   shell: undefined,
   countryNeeded: false,
-  scope: { all: true, leads: [], money: true },
+  scope: { all: true, money: true },
   ...patch,
 });
 

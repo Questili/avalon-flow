@@ -414,7 +414,7 @@ export const readsClients = Effect.fn("KinTasksKeyReads.readsClients")(function*
   holder: TasksKeyHolder,
 ) {
   if (yield* ownerLevel(holder.orgId, holder.personId).pipe(workFailure)) return true;
-  return (yield* placesOf(holder.orgId, holder.personId).pipe(workFailure)).reaches.clients;
+  return (yield* placesOf(holder.orgId, holder.personId).pipe(workFailure)).clients;
 });
 /** Whether the person writes clients and reads deals, as those handlers decide (`switchedOn`). */
 export const writesClients = Effect.fn("KinTasksKeyReads.writesClients")(function* (

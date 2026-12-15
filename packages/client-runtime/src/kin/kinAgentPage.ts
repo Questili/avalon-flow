@@ -46,8 +46,6 @@ const SHORT: KinAgentPageCan = {
 export function kinAgentPageCan(viewer: {
   /** `undefined` until the host has said; null when it named no kind. */
   readonly access: KinPersonAccess | null | undefined;
-  /** Leads a project. Leading one gives no say over agents. */
-  readonly leadsAProject?: boolean;
 }): KinAgentPageCan {
   if (viewer.access === undefined) return { ...SHORT, card: "unknown" };
   if (viewer.access !== "owner" && viewer.access !== "co_owner") return SHORT;

@@ -1422,7 +1422,7 @@ const make = Effect.gen(function* () {
         .map((pair) => pair.recordId)
         .join(" ");
     // Its own number moves for anyone who saw it before or sees it after, and for anyone whose
-    // view of the rest it moved, as a client's label or a project's lead does.
+    // view of the rest it moved, as a client's label or who is on a project does.
     const moved = [
       ...new Set([
         ...[...before, ...after]
@@ -3651,7 +3651,7 @@ const make = Effect.gen(function* () {
               message: `${row.key} is ${state}. Reopen it before giving it to someone.`,
             });
           yield* ownerExists(orgId, patch.owner);
-          // A project's lead sees more or less from now on; their places follow `leads`.
+          // The lead is one of its people, and Team shows them as its lead: both follow `leads`.
           if (list === "projects") {
             const refresh = yield* Effect.serviceOption(KinRefreshObserver);
             if (Option.isSome(refresh)) yield* sql.afterCommit(refresh.value.touch(orgId, "leads"));

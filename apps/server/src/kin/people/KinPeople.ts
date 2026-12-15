@@ -109,7 +109,7 @@ import { KinPresence, syncQueued } from "../reply/KinPresence.ts";
 import { KinPushSender } from "../push/KinPushSender.ts";
 import { KinRecords, type Writer } from "../work/KinRecords.ts";
 import { placeRefusals } from "../work/ownerWork.ts";
-import { KIN_OWNER_LEVEL, placesOf, viewerOfPeople } from "../work/teamView.ts";
+import { KIN_OWNER_LEVEL, ledProjects, placesOf, viewerOfPeople } from "../work/teamView.ts";
 import { shellFor } from "../shell/listSections.ts";
 import {
   accessOf,
@@ -976,7 +976,10 @@ export const make = Effect.gen(function* () {
         // Files is everyone's; kept on the wire for apps that still show the switch.
         docs: true,
         money: kept === undefined ? places.money : kept.money === 1,
-        leads: places.leads,
+        leads: [],
+        leading: yield* ledProjects(orgId, personId).pipe(
+          Effect.provideService(SqlClient.SqlClient, sql),
+        ),
       } satisfies KinPersonPlaces;
     },
     Effect.mapError(toPersistenceSqlError("KinPeople.places")),
@@ -2161,7 +2164,7 @@ export const make = Effect.gen(function* () {
       places: all
         ? { clients: true, docs: true, money: true }
         : { clients: places.clients, docs: true, money: places.money },
-      leads: places.leads,
+      leads: [],
       refused,
       shell: yield* shellFor(
         input.orgId,

@@ -54,11 +54,13 @@ import {
 import { indexRecord } from "./searchIndex.ts";
 import {
   KIN_OWNER_LEVEL,
+  inProject,
   keyedAs,
-  ledProjects,
   MONEY_DOC_KINDS,
   PICTURE_DOC_ORIGIN,
   pictureVersionSeen,
+  projectOpensFor,
+  projectsOn,
   viewerOfPeople,
   viewVisible,
   type KinViewer,
@@ -425,10 +427,9 @@ export const projectFilingOf = Effect.fn("KinDocs.projectFilingOf")(function* (
     partyId: string | null;
     state: RecordRow["state"];
   }>`SELECT r.record_id AS "recordId", r.key, r.party_id AS "partyId", r.state
-      FROM kin_records r JOIN kin_people p ON p.org_id = r.org_id AND p.person_id = r.owner_id
-      WHERE r.org_id = ${orgId} AND r.register_id = 'projects' AND r.owner_kind = 'person'
-        AND r.owner_id = ${personId} AND p.removed_at IS NULL
-        AND r.sensitive = 0 AND NOT ${inheritedSensitive(sql)}
+      FROM kin_records r JOIN kin_people p ON p.org_id = r.org_id AND p.person_id = ${personId}
+      WHERE r.org_id = ${orgId} AND ${projectOpensFor(sql, personId)} AND p.removed_at IS NULL
+        AND NOT ${inheritedSensitive(sql)}
       ORDER BY r.record_id`;
   // An agent's unfiled doc is theirs when the server recorded them as its turn's asker.
   const asked = yield* sql<{ recordId: string }>`SELECT record_id AS "recordId" FROM kin_records
@@ -942,7 +943,7 @@ export const replaceBody = Effect.fn("KinDocs.replaceBody")(function* (
 const notHandEditor = new KinChatError({
   reason: "not_allowed",
   message:
-    "Only the owner, a co-owner or the project's lead can change this doc by hand. Suggest a change instead; nothing was changed.",
+    "Only the owner, a co-owner or someone on the doc's project can change this doc by hand. Suggest a change instead; nothing was changed.",
 });
 const characterByHand = new KinChatError({
   reason: "invalid_state",
@@ -957,7 +958,7 @@ const sectionMoved = new KinChatError({
 /**
  * Why this person may not change this doc's text by hand, from stored rows (D3); undefined when
  * they may. The owner level may change any text doc they read but an agent's character, which its
- * page changes; anyone else only one filed under a project they lead now, never a playbook or What
+ * page changes; anyone else only one filed under a project they are on now, never a playbook or What
  * we sell: those steer agents past the project, for its client or the whole company.
  */
 export const handRefusal = Effect.fn("KinDocs.handRefusal")(function* (
@@ -972,17 +973,13 @@ export const handRefusal = Effect.fn("KinDocs.handRefusal")(function* (
   if (ownerLevel) return undefined;
   if (row.projectId === null || kindOf(row) === "playbook" || row.originKey === OFFERINGS_ORIGIN)
     return notHandEditor;
-  const sql = yield* SqlClient.SqlClient;
-  const leads = yield* sql`SELECT 1 FROM kin_records p WHERE p.org_id = ${orgId}
-    AND p.register_id = 'projects' AND p.record_id = ${row.projectId}
-    AND p.owner_kind = 'person' AND p.owner_id = ${personId} LIMIT 1`;
-  return leads.length === 0 ? notHandEditor : undefined;
+  return (yield* inProject(orgId, personId, row.projectId)) ? undefined : notHandEditor;
 });
 
 /**
  * A person changes one section by hand (D3), as a new version through `revise`. Who may is read
- * here, in the write's transaction, from stored rows only: the caller's kind, the doc and its
- * project's lead. A doc they can't read is no doc at all; a teammate's write also passes `teamGuard`.
+ * here, in the write's transaction, from stored rows only: the caller's kind, the doc and who is
+ * on its project. A doc they can't read is no doc at all; a teammate's write also passes `teamGuard`.
  */
 export const editSectionByHand = Effect.fn("KinDocs.editSectionByHand")(function* (
   orgId: KinOrgId,
@@ -1304,7 +1301,7 @@ export const move = Effect.fn("KinDocs.move")(function* (
 const notDeleter = new KinChatError({
   reason: "not_allowed",
   message:
-    "Only the owner, a co-owner or the project's lead can delete this doc or bring it back. Nothing was changed.",
+    "Only the owner, a co-owner or someone on the doc's project can delete this doc or bring it back. Nothing was changed.",
 });
 const notDeletable = (row: Pick<RecordRow, "originKey">) =>
   new KinChatError({
@@ -1317,15 +1314,15 @@ const notDeletable = (row: Pick<RecordRow, "originKey">) =>
 type Deletable = Pick<RecordRow, "originKey" | "projectId" | "category">;
 const special = (row: Pick<RecordRow, "originKey">) =>
   row.originKey.startsWith(CHARACTER_ORIGIN) || row.originKey === OFFERINGS_ORIGIN;
-/** As `handRefusal`: the owner level, or the lead of the doc's project for any but a playbook. */
+/** As `handRefusal`: the owner level, or someone on the doc's project for any but a playbook. */
 const deletableBy = (
   row: Deletable,
   ownerLevel: boolean,
-  leads: ReadonlyArray<{ readonly recordId: string }>,
+  on: ReadonlyArray<{ readonly recordId: string }>,
 ) =>
   !special(row) &&
   (ownerLevel ||
-    (kindOf(row) !== "playbook" && leads.some((project) => project.recordId === row.projectId)));
+    (kindOf(row) !== "playbook" && on.some((project) => project.recordId === row.projectId)));
 
 /** Which of these docs this viewer may delete or bring back (`deleteRefusal`'s rule). */
 export const deletableDocs = Effect.fn("KinDocs.deletableDocs")(function* (
@@ -1336,10 +1333,8 @@ export const deletableDocs = Effect.fn("KinDocs.deletableDocs")(function* (
   const ownerLevel = viewer._tag === "ownerLevel";
   const [one, ...more] = ownerLevel ? [] : viewer.people;
   if (!ownerLevel && (one === undefined || more.length > 0)) return new Set<string>();
-  const leads = one === undefined ? [] : yield* ledProjects(orgId, one);
-  return new Set(
-    rows.filter((row) => deletableBy(row, ownerLevel, leads)).map((row) => row.recordId),
-  );
+  const on = one === undefined ? [] : yield* projectsOn(orgId, one);
+  return new Set(rows.filter((row) => deletableBy(row, ownerLevel, on)).map((row) => row.recordId));
 });
 
 /**
@@ -1354,8 +1349,8 @@ const deleteRefusal = Effect.fn("KinDocs.deleteRefusal")(function* (
   row: Deletable,
 ) {
   if (special(row)) return notDeletable(row);
-  const leads = ownerLevel ? [] : yield* ledProjects(orgId, personId);
-  return deletableBy(row, ownerLevel, leads) ? undefined : notDeleter;
+  const on = ownerLevel ? [] : yield* projectsOn(orgId, personId);
+  return deletableBy(row, ownerLevel, on) ? undefined : notDeleter;
 });
 
 /**
@@ -1402,7 +1397,7 @@ export type Filing =
 /**
  * Why this person may not file this doc there, from stored rows; undefined when they may. The
  * owner level files any doc they read; anyone else only one of theirs into an open project they
- * lead (`projectFilingAllowed`).
+ * are on (`projectFilingAllowed`).
  */
 export const fileRefusal = Effect.fn("KinDocs.fileRefusal")(function* (
   orgId: KinOrgId,

@@ -395,15 +395,25 @@ it.effect("a key reaches the tasks its person's screen shows, and changes them a
       (yield* setStateMine(zoyaKey, { key: hers.key, state: "open" })).state,
       "open",
     );
-    // Once it is Arjun's, her key still reads it, as her app does on a project she is on, and
-    // its state is Arjun's to change.
+    // Once it is Arjun's, her key still reads and changes it, as her app does on a project she
+    // is on.
     yield* records.update(orgId, writer(rhea.personId), hers.key, {
       owner: { _tag: "person", personId: arjun.personId },
     });
     assert.strictEqual((yield* getMine(zoyaKey, hers.key)).holder, "Arjun");
     assert.strictEqual(
+      (yield* setStateMine(zoyaKey, { key: hers.key, state: "done" })).state,
+      "done",
+    );
+    assert.strictEqual(
+      (yield* setStateMine(zoyaKey, { key: hers.key, state: "open" })).state,
+      "open",
+    );
+    // Off the project, its state is Arjun's to change.
+    yield* records.update(orgId, writer(rhea.personId), project.key, { fields: { members: [] } });
+    assert.strictEqual(
       yield* reason(setStateMine(zoyaKey, { key: hers.key, state: "done" })),
-      "not_allowed",
+      "not_found",
     );
     // Put on it beside Arjun, her key lists it, naming who holds it, reads it and posts to its
     // discussion chat; its state stays Arjun's to change, refused in the words her own screen gets.

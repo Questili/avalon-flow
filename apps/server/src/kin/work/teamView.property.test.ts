@@ -62,6 +62,7 @@ import {
   ownMoneyDraft,
   personSees,
   seenBy,
+  projectsOn,
   teamCan,
   unreadableBy,
   viewerOfPeople,
@@ -435,6 +436,7 @@ layer(testLayer)("negated document visibility", (it) => {
         scope: viewer,
       });
       assert.deepStrictEqual(docs.hits.map(({ key }) => key).sort(), ["D-4", "D-5", "D-6"]);
+      // A project's notes carry its terms: on it without Money, search finds none of them.
       const notes = yield* search(orgId, {
         text: "Harbor Bank",
         kinds: ["projects"],
@@ -817,10 +819,10 @@ layer(testLayer)("what a teammate sees and is told", (it) => {
         "The dinar invoice is 2750.500.",
       ])
         assert.isDefined(yield* to("ana", text), text);
-      // A count that is no hidden sum goes; a sum she may see, on the project she leads, goes too.
+      // A count that is no hidden sum goes; leading the project shows her none of its money.
       assert.isUndefined(yield* to("ana", "We have 4321 users and 98 tasks."));
       assert.isUndefined(yield* to("ana", "We printed 1500 posters."));
-      assert.isUndefined(yield* to("ana", "The milestone invoice is 43200."));
+      assert.isDefined(yield* to("ana", "The milestone invoice is 43200."));
       assert.isDefined(yield* to("ben", "The milestone invoice is 43200."));
       // Ben's own words, relayed for him, are held only against what he sees: a refusal would
       // tell him his guess is some sum hidden from him.
@@ -993,12 +995,15 @@ layer(testLayer)("what a teammate sees and is told", (it) => {
             const can = (yield* teamCan(orgId, personId, [{ ...detail, states: def.states }])).get(
               detail.recordId,
             )!;
-            const led = rowsOf(w).find((r) => r.list === "projects" && r.owner === viewer);
+            // Another project they are on, as the sheet's picker offers it.
+            const into = (yield* projectsOn(orgId, personId)).find(
+              (project) => project.recordId !== row.projectId,
+            );
             const other = viewer === "ana" ? "ben" : "ana";
             const writes: ReadonlyArray<readonly [boolean, KinRecords.Patch]> = [
               ...can.states.map((state) => [true, { state }] as const),
               [can.edit, { title: "Renamed" }],
-              [can.project, { projectId: led?.id ?? null }],
+              [can.project, { projectId: into?.recordId ?? null }],
               [can.clearProject, { projectId: null }],
               [can.give, { owner: { _tag: "person", personId: KinPersonId.make(other) } }],
               [can.takeBack, { owner: { _tag: "person", personId } }],

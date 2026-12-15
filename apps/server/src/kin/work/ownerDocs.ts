@@ -100,8 +100,8 @@ import {
 
 /**
  * What people's clients read and do in Docs: read, compare, restore and search. The owner and
- * co-owners read every doc; anyone else with the Docs place, or leading a project, reads only the
- * docs `personSees` gives them. A project's lead restores the versions they may read.
+ * co-owners read every doc; anyone else reads only the docs `personSees` gives them. Someone on a
+ * project restores the versions they may read of its docs.
  */
 
 const noDocs = new KinChatError({

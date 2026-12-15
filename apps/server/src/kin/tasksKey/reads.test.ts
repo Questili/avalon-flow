@@ -183,34 +183,39 @@ it.effect("each read gives a key what its person's own screen read gives them, n
     for (const one of [seeded.rhea, seeded.meera, seeded.dev, seeded.zoya]) {
       const screen = as(orgId, one.personId);
       const connection = connectionOf(one.key);
-      // Clients: the person's Clients list and client page, read the same way.
-      const parties = yield* Clients.parties(screen, { orgId, limit: 50 });
-      assert.deepStrictEqual(
-        yield* listClients(one.key, {}),
-        clientRows(unlabelled(parties.parties), parties.nextCursor),
-      );
-      const page = yield* Clients.party(screen, { orgId, key: lanterns.key });
-      const deals = yield* Deals.deals(screen, { orgId, party: lanterns.key }).pipe(
-        Effect.map((found) => ({ rows: unlabelled(found.deals), next: null })),
-        Effect.orElseSucceed(() => null),
-      );
-      const unlabelledPage = {
-        ...page,
-        contacts: unlabelled(page.contacts),
-        projects: unlabelled(page.projects),
-      };
-      assert.deepStrictEqual(
-        yield* openClient(one.key, lanterns.key),
-        yield* clientSheet(connection, unlabelledPage, deals, { contacts: 0, projects: 0 }).pipe(
-          sql.withTransaction,
-        ),
-      );
-      // Projects: the Projects list.
-      const projects = yield* Clients.projects(screen, { orgId, limit: 50 });
-      assert.deepStrictEqual(
-        yield* listProjects(one.key, {}),
-        yield* projectRows(connection, unlabelled(projects.projects), projects.nextCursor),
-      );
+      // Clients: the person's Clients list, client page and Projects list, read the same way;
+      // refused as the screen is to Dev, whose lead of the launch opens no Clients.
+      const listed = yield* Clients.parties(screen, { orgId, limit: 50 }).pipe(Effect.result);
+      if (listed._tag === "Failure") {
+        assert.deepStrictEqual(yield* errorOf(listClients(one.key, {})), listed.failure);
+      } else {
+        const parties = listed.success;
+        assert.deepStrictEqual(
+          yield* listClients(one.key, {}),
+          clientRows(unlabelled(parties.parties), parties.nextCursor),
+        );
+        const page = yield* Clients.party(screen, { orgId, key: lanterns.key });
+        const deals = yield* Deals.deals(screen, { orgId, party: lanterns.key }).pipe(
+          Effect.map((found) => ({ rows: unlabelled(found.deals), next: null })),
+          Effect.orElseSucceed(() => null),
+        );
+        const unlabelledPage = {
+          ...page,
+          contacts: unlabelled(page.contacts),
+          projects: unlabelled(page.projects),
+        };
+        assert.deepStrictEqual(
+          yield* openClient(one.key, lanterns.key),
+          yield* clientSheet(connection, unlabelledPage, deals, { contacts: 0, projects: 0 }).pipe(
+            sql.withTransaction,
+          ),
+        );
+        const projects = yield* Clients.projects(screen, { orgId, limit: 50 });
+        assert.deepStrictEqual(
+          yield* listProjects(one.key, {}),
+          yield* projectRows(connection, unlabelled(projects.projects), projects.nextCursor),
+        );
+      }
       // Docs: the Docs list, and the reader's text, page by page; refused as the screen is.
       const docs = yield* OwnerDocs.list(screen, { orgId, acceptSlimLatest: true, limit: 50 }).pipe(
         Effect.result,
@@ -447,7 +452,7 @@ it.effect("money and memory reach only those whose own screens open them", () =>
       );
     yield* expense("Invented glaze bill", seeded.lanterns.recordId, 1_000_000);
     const page = (one: typeof seeded.rhea) => money(as(orgId, one.personId), { orgId });
-    for (const one of [seeded.rhea, seeded.meera, seeded.dev]) {
+    for (const one of [seeded.rhea, seeded.meera]) {
       assert.isTrue(yield* readsMoney(one.key));
       assert.deepStrictEqual(yield* moneySummary(one.key), {
         ...moneySheet(yield* page(one)),
@@ -462,7 +467,8 @@ it.effect("money and memory reach only those whose own screens open them", () =>
     assert.deepStrictEqual(keyed.spent.thisMonth.total, [{ minor: 1_000_000, currency: "INR" }]);
     assert.isTrue(keyed.privateLeftOut);
     assert.notInclude(JSON.stringify(keyed), "Invented kiln rent");
-    for (const one of [seeded.zoya, seeded.arjun]) {
+    // Leading the launch opens no Money for Dev: only the switch does.
+    for (const one of [seeded.zoya, seeded.arjun, seeded.dev]) {
       assert.isFalse(yield* readsMoney(one.key));
       assert.strictEqual((yield* errorOf(moneySummary(one.key))).reason, "not_allowed");
     }

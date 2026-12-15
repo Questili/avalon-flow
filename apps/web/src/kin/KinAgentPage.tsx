@@ -95,7 +95,6 @@ function useKinAgentPageCan(environmentId: EnvironmentId) {
       : me === null
         ? undefined
         : (me.access ?? null),
-    leadsAProject: (me?.leads?.length ?? 0) > 0,
   });
 }
 

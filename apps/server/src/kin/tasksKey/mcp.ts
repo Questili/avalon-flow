@@ -1052,7 +1052,7 @@ export const TasksKeyToolkit = Toolkit.make(
   Tool.make("set_task_state", {
     ...shared,
     description:
-      "Set a task to doing (started), done, or open (not started), as the person this key belongs to, marked as from their coding agent. Who may is as in the app: its holder, an owner or co-owner, or its project's lead; anyone else is told who can, and may post an update with send_message instead.",
+      "Set a task to doing (started), done, or open (not started), as the person this key belongs to, marked as from their coding agent. Who may is as in the app: its holder, an owner or co-owner, or someone on its project; anyone else is told who can, and may post an update with send_message instead.",
     parameters: Schema.Struct({
       key: TaskKey,
       state: Schema.Literals(["open", "doing", "done"]),
@@ -1136,7 +1136,7 @@ export const TasksKeyToolkit = Toolkit.make(
   Tool.make("restore_doc_version", {
     ...shared,
     description:
-      "Bring back an earlier text document version as a new version. Owners and co-owners can restore; project leads can restore versions they can read of ordinary text docs on their project. Pass the current version as latest; the person says which earlier version.",
+      "Bring back an earlier text document version as a new version. Owners and co-owners can restore; people on a project can restore versions they can read of ordinary text docs on it. Pass the current version as latest; the person says which earlier version.",
     parameters: KinDocRestoreInput.mapFields(Struct.omit(["orgId"])),
     success: Schema.Struct({ key: KinRecordKey, version: Schema.Int }),
   })

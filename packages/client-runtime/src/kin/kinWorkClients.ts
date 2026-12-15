@@ -2293,17 +2293,6 @@ export function kinNewTaskChoices<C, P>(
   };
 }
 
-/**
- * The projects this viewer may put a task in, by key: a teammate's are the ones they lead. Null
- * where there is no such limit, or the host hasn't said (`kinNewTaskChoices`).
- */
-export function kinTaskProjectsAllowed(
-  me: Pick<KinAccessMeResult, "access" | "leads"> | null,
-): ReadonlySet<string> | null {
-  if (me === null || kinOwnerLevel(me.access) || me.leads === undefined) return null;
-  return new Set(me.leads.map((project) => project.key));
-}
-
 /** A client or project as a filter, a form or a picker holds it. */
 export const kinWorkRefOf = (
   row: Pick<KinPartyRow, "key" | "name" | "nickname" | "namesake">,

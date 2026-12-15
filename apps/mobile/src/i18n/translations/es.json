@@ -16405,20 +16405,8 @@
   "fa4ed4ba3e58b479": "No es una copia de seguridad completa: la importación recupera clientes, contactos, proyectos y entradas. Las claves, los inicios de sesión y los datos bancarios quedan fuera, igual que los chats archivados, la memoria privada y Trash.",
   "631ee75d005b9f39": [["names"], ": sesión iniciada"],
   "9ae4000ba3327b70": "Solo las cifras compartidas con el equipo.",
-  "4e915f07f7dc803c": [
-    "Solo las cifras compartidas con el equipo y el dinero archivado en ",
-    ["projects"],
-    "."
-  ],
-  "1123b8fd42e6a61f": ["Solo el dinero archivado en ", ["projects"], "."],
   "0eea9719fe9b2c5f": "No hay nada compartido contigo",
   "2a148ee9e40bf4c6": "El propietario o un copropietario comparte facturas, pagos y gastos con el equipo. Todavía no hay nada compartido.",
-  "8df3ec986228741b": [
-    "El propietario o un copropietario comparte cifras con el equipo, y el dinero archivado en ",
-    ["projects"],
-    " aparece aquí. Todavía no hay."
-  ],
-  "fbe236c89d9bafd3": ["El dinero archivado en ", ["projects"], " aparece aquí. Todavía no hay."],
   "0ad9235df250bfc5": "Creado por un flujo de trabajo",
   "01668d2f3d2961e4": ["Creado por el flujo de trabajo ", ["name"]],
   "fd11d2b11236decf": "Obtener ayuda",

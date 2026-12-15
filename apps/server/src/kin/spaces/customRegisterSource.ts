@@ -170,22 +170,15 @@ export const customPlan = Effect.fn("KinSpaces.customPlan")(function* (
       (f.link === "clients" || f.link === "projects") &&
       (!f.sensitive || seesMoney),
   );
+  // Projects live in Clients: both follow each reader's Clients switch.
   let seesClients = false;
-  let seesProjects = false;
   if (hasLinks && (yield* sectionOnFor(orgId, "clients"))) {
-    if (viewer._tag === "ownerLevel") {
-      seesClients = true;
-      seesProjects = true;
-    } else {
-      seesClients = true;
-      seesProjects = true;
-      for (const person of viewer.people) {
-        const flags = yield* placesOf(orgId, person);
-        if (!flags.clients) seesClients = false;
-        if (!flags.reaches.clients) seesProjects = false;
-      }
-    }
+    seesClients = true;
+    if (viewer._tag === "people")
+      for (const person of viewer.people)
+        if (!(yield* placesOf(orgId, person)).clients) seesClients = false;
   }
+  const seesProjects = seesClients;
   const hasCategory = def.categories.length > 0;
   const hasDate = def.dateLabel !== undefined || def.remindOn === "date";
   const hasAmount = def.amount && seesMoney;

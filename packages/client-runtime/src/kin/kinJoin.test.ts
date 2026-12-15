@@ -218,26 +218,16 @@ describe("the app's shell", () => {
     // Files is everyone's who reads Work, whatever the host says of their places.
     expect(kinDockTabs(teammate, false, none)).toEqual(["chats", "tasks", "files"]);
     // Anyone else gets the places the host says they reach, and still loses a refused one.
-    const reach = kinPlaceReach({
-      places: { money: false, clients: true },
-      leads: [],
-    });
+    const reach = kinPlaceReach({ places: { money: false, clients: true } });
     expect(kinDockTabs(teammate, false, none, reach)).toEqual([
       "chats",
       "tasks",
       "clients",
       "files",
     ]);
-    const lead = kinPlaceReach({
-      places: { money: false, clients: false },
-      leads: [1],
-    });
-    expect(kinDockTabs(teammate, false, { ...none, money: true }, lead)).toEqual([
-      "chats",
-      "tasks",
-      "clients",
-      "files",
-    ]);
+    // Leading a project opens no place: a lead's dock is their switches'.
+    const lead = kinPlaceReach({ places: { money: false, clients: false } });
+    expect(kinDockTabs(teammate, false, none, lead)).toEqual(["chats", "tasks", "files"]);
     expect(kinDockTabs(null, true, none)).toEqual(["chats"]);
   });
 

@@ -329,7 +329,7 @@ export const scopesOver = (sql: SqlClient.SqlClient): KinScopes["Service"] => {
 
   /**
    * `derived`: who each scope has by level, place and project. Owner-level people run every
-   * scope but another person's own; a project's lead runs its scope.
+   * scope but another person's own; a project's lead is one of its members, as its people are.
    */
   const derivedSql = (orgId: KinOrgId) => sql`WITH active AS (
       SELECT p.person_id, ${sql.literal(isOwnerLevelSql("p"))} AS top,
@@ -344,7 +344,7 @@ export const scopesOver = (sql: SqlClient.SqlClient): KinScopes["Service"] => {
       UNION ALL SELECT 'dept:docs', person_id, 'member' FROM active WHERE sees_docs = 1
       UNION ALL SELECT s.scope_id, a.person_id, 'admin' FROM kin_scopes s JOIN active a ON a.top
         WHERE s.org_id = ${orgId} AND s.kind IN ('dept', 'project')
-      UNION ALL SELECT 'project:' || r.record_id, a.person_id, 'admin' FROM kin_records r
+      UNION ALL SELECT 'project:' || r.record_id, a.person_id, 'member' FROM kin_records r
         JOIN active a ON r.owner_kind = 'person' AND r.owner_id = a.person_id
         WHERE r.org_id = ${orgId} AND r.register_id = 'projects'
       UNION ALL SELECT 'project:' || r.record_id, a.person_id, 'member'

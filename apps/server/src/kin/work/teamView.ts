@@ -49,9 +49,11 @@ import { REFUSAL_WORDS } from "../refusalWords.ts";
 // and unchanged, without letting the planner specialize on it.
 export const stableBinding = (sql: SqlClient.SqlClient, value: string | number) => sql`(+${value})`;
 
-/** Lists a project's lead writes in, inside that project; quotes and invoices only as drafts. */
-const LEAD_LISTS = ["work", "milestones", "docs", "quotes", "invoices"] as const;
+/** Lists a project's people write in, inside that project; quotes and invoices only as drafts, with Money. */
+const PROJECT_LISTS = ["work", "milestones", "docs", "quotes", "invoices"] as const;
 const DRAFT_LISTS = ["quotes", "invoices"] as const;
+/** What a project's people see of it beside their scopes, whatever their switches (a goal's money progress follows Money). */
+const PROJECT_SIGHT = ["work", "milestones", "goals", "projects", "clients", "contacts"] as const;
 /** Registers that are not one of the company's lists of money and records. */
 const NOT_LISTS = [
   "work",
@@ -121,14 +123,6 @@ const ownLabelOff = (sql: SqlClient.SqlClient) =>
     AND g.register_id = r.register_id AND g.built_in = 0
     AND json_extract(g.definition_json, '$.sensitive') = 1))`;
 
-/** `r` is a project this person leads, filed under one, or its client or a contact of it. */
-const inLedProject = (sql: SqlClient.SqlClient, personId: KinPersonId | Statement.Fragment) =>
-  sql`EXISTS (SELECT 1 FROM kin_records lp WHERE lp.org_id = r.org_id
-    AND lp.register_id = 'projects' AND lp.owner_kind = 'person' AND lp.owner_id = ${personId}
-    AND (lp.record_id = r.record_id OR lp.record_id = r.project_id
-      OR (r.register_id = 'clients' AND lp.party_id = r.record_id)
-      OR (r.register_id = 'contacts' AND lp.party_id = r.party_id)))`;
-
 /** `r`'s project (or `r`, given `r.record_id`) names this person among its `fields.members`. */
 const onProject = (
   sql: SqlClient.SqlClient,
@@ -149,6 +143,26 @@ const projectPerson = (
     WHERE pw.org_id = r.org_id AND pw.owner_kind = 'person' AND pw.owner_id = ${personId}
       AND ((pw.register_id = 'work' AND pw.project_id = ${project})
         OR (pw.register_id = 'projects' AND pw.record_id = ${project}))))`;
+
+/**
+ * `r` is unlabelled and a project of theirs (`projectPerson`), filed under one, or its client or a
+ * contact; company-list entries (money, `moneyKind`) only with their own Money switch. Each way in
+ * finds its project by key or client (`idx_kin_records_party`; `+` keeps the planner off the
+ * list's own index), never by scanning projects.
+ */
+const inOwnProject = (sql: SqlClient.SqlClient, personId: KinPersonId | Statement.Fragment) => {
+  const clientProject = (party: Statement.Fragment) =>
+    sql`EXISTS (SELECT 1 FROM kin_records lp WHERE lp.org_id = r.org_id AND lp.party_id = ${party}
+      AND +lp.register_id = 'projects' AND ${projectPerson(sql, personId, sql`lp.record_id`)})`;
+  return sql`(NOT ${scopeLabelled(sql)} AND NOT ${bankRow(sql)}
+    AND (r.register_id IN ${sql.in(PROJECT_SIGHT)}
+      OR (r.register_id NOT IN ${sql.in(NOT_LISTS)} AND ${placeOn(sql, personId, "sees_money")}))
+    AND ((r.register_id = 'projects' AND ${projectPerson(sql, personId, sql`r.record_id`)})
+      OR (r.project_id IS NOT NULL AND ${projectPerson(sql, personId)})
+      OR (r.register_id = 'clients' AND ${clientProject(sql`r.record_id`)})
+      OR (r.register_id = 'contacts' AND r.party_id IS NOT NULL
+        AND ${clientProject(sql`r.party_id`)})))`;
+};
 
 /** Every picture's doc (`kin_picture`) has an origin key that starts with this. */
 export const PICTURE_DOC_ORIGIN = "picture:";
@@ -375,7 +389,7 @@ const legacyPersonSees = (sql: SqlClient.SqlClient, personId: KinPersonId | Stat
         OR r.assigned_by_person_id = ${personId}))))
   OR (r.register_id IN ('work', 'milestones') AND NOT ${sensitiveNow(sql)}
     AND (r.team_shared = 1 OR ${onProject(sql, personId)}))
-  OR (${ownLabelOff(sql)} AND NOT ${bankRow(sql)} AND ${inLedProject(sql, personId)})
+  OR ${inOwnProject(sql, personId)}
   OR (NOT ${sensitiveNow(sql)} AND (
     (r.register_id = 'projects' AND ${onProject(sql, personId, sql`r.record_id`)})
     OR (r.register_id IN ('clients', 'contacts') AND ${placeOn(sql, personId, "sees_clients")})
@@ -655,8 +669,8 @@ const inScope = (sql: SqlClient.SqlClient, personId: KinPersonId | Statement.Fra
 /**
  * What someone still in the company reads beside their scopes, whatever the scope: a task they
  * hold, are on, attend, marked private, or made or gave unlabelled; what is unlabelled in a
- * project they lead, with its client and contacts; their own unlabelled entry on a team list
- * from before it opened.
+ * project they are on, with its client and contacts, but no money (`inOwnProject`); their own
+ * unlabelled entry on a team list from before it opened.
  */
 const ownPart = (sql: SqlClient.SqlClient, personId: KinPersonId | Statement.Fragment) =>
   sql`(EXISTS (SELECT 1 FROM kin_people ap WHERE ap.org_id = r.org_id
@@ -666,7 +680,7 @@ const ownPart = (sql: SqlClient.SqlClient, personId: KinPersonId | Statement.Fra
       OR ${attends(sql, personId)} OR ${alsoOnIt(sql, personId)} OR r.marked_by_person_id = ${personId}
       OR (r.sensitive = 0 AND ((r.created_by_kind = 'person' AND r.created_by_id = ${personId})
         OR r.assigned_by_person_id = ${personId}))))
-    OR (NOT ${scopeLabelled(sql)} AND NOT ${bankRow(sql)} AND ${inLedProject(sql, personId)})
+    OR ${inOwnProject(sql, personId)}
     OR (${onTeamList(sql)} AND r.sensitive = 0 AND NOT ${inheritedSensitive(sql)}
       AND r.created_by_kind = 'person' AND r.created_by_id = ${personId})))`;
 
@@ -840,7 +854,10 @@ export const taskClients = Effect.fn("KinTeamView.taskClients")(function* (
   return new Set(rows.flatMap((row) => [row.recordId, row.key]));
 });
 
-/** The places this person has beyond Tasks, and the projects they lead, read per request. */
+/**
+ * The places this person has beyond Tasks: their own switches, nothing else. Leading a project
+ * opens no place. Removed, they have none.
+ */
 export const placesOf = Effect.fn("KinTeamView.placesOf")(function* (
   orgId: KinOrgId,
   personId: KinPersonId,
@@ -849,41 +866,27 @@ export const placesOf = Effect.fn("KinTeamView.placesOf")(function* (
   const [row] = yield* sql<{ clients: number; money: number }>`SELECT
       sees_clients AS clients, sees_money AS money
     FROM kin_people WHERE org_id = ${orgId} AND person_id = ${personId} AND removed_at IS NULL`;
-  const leads = yield* ledProjects(orgId, personId);
-  // Removed, they have no place, whatever project still names them.
-  const lead = row !== undefined && leads.length > 0;
-  return {
-    clients: row?.clients === 1,
-    money: row?.money === 1,
-    leads,
-    /** Whether they have the place at all: switched on, or leading a project that has one. */
-    reaches: {
-      clients: row?.clients === 1 || lead,
-      money: row?.money === 1 || lead,
-    },
-  };
+  return { clients: row?.clients === 1, money: row?.money === 1 };
 });
 
-export const mayLeadWriteProject = Effect.fn("KinTeamView.mayLeadWriteProject")(function* (
+/**
+ * Whether this person, still in the company, changes this unlabelled project's record: one of its
+ * people (`inProject`), the lead among them.
+ */
+export const mayWriteProject = Effect.fn("KinTeamView.mayWriteProject")(function* (
   orgId: KinOrgId,
   personId: KinPersonId,
-  row: Pick<RecordRow, "registerId" | "ownerKind" | "ownerId" | "sensitive" | "inheritedSensitive">,
+  row: Pick<RecordRow, "recordId" | "registerId" | "sensitive" | "inheritedSensitive">,
 ) {
-  if (
-    row.registerId !== "projects" ||
-    row.ownerKind !== "person" ||
-    row.ownerId !== personId ||
-    row.sensitive !== 0 ||
-    row.inheritedSensitive !== 0
-  )
+  if (row.registerId !== "projects" || row.sensitive !== 0 || row.inheritedSensitive !== 0)
     return false;
   const sql = yield* SqlClient.SqlClient;
   const [active] = yield* sql`SELECT 1 FROM kin_people
     WHERE org_id = ${orgId} AND person_id = ${personId} AND removed_at IS NULL`;
-  return active !== undefined;
+  return active !== undefined && (yield* inProject(orgId, personId, row.recordId));
 });
 
-/** The projects this person leads, by name. */
+/** The projects this person leads, by name: a label for who is asked first, granting nothing. */
 export const ledProjects = Effect.fn("KinTeamView.ledProjects")(function* (
   orgId: KinOrgId,
   personId: KinPersonId,
@@ -896,9 +899,21 @@ export const ledProjects = Effect.fn("KinTeamView.ledProjects")(function* (
     ORDER BY lower(title), key`;
 });
 
+/** The unlabelled projects this person is one of the people of (`projectOpensFor`), by name. */
+export const projectsOn = Effect.fn("KinTeamView.projectsOn")(function* (
+  orgId: KinOrgId,
+  personId: KinPersonId,
+) {
+  const sql = yield* SqlClient.SqlClient;
+  return yield* sql<{ recordId: KinRecordId; key: KinRecordKey; title: string }>`SELECT
+      r.record_id AS "recordId", r.key, r.title FROM kin_records r
+    WHERE r.org_id = ${orgId} AND ${projectOpensFor(sql, personId)}
+    ORDER BY lower(r.title), r.key`;
+});
+
 /**
  * A row a shared turn reads whole: a doc or list entry they all see, or a task of a project every
- * one of them leads. Anything else they read as a teammate (`teamRecord`, `teamChanges`).
+ * one of them is on. Anything else they read as a teammate (`teamRecord`, `teamChanges`).
  */
 export const viewReadsWhole = Effect.fn("KinTeamView.readsWhole")(function* (
   orgId: KinOrgId,
@@ -909,10 +924,7 @@ export const viewReadsWhole = Effect.fn("KinTeamView.readsWhole")(function* (
   if (row.registerId !== "work") return true;
   const projectId = row.projectId;
   if (projectId === null || projectId === undefined || people.length === 0) return false;
-  for (const person of people) {
-    const led = yield* ledProjects(orgId, person);
-    if (!led.some((project) => project.recordId === projectId)) return false;
-  }
+  for (const person of people) if (!(yield* inProject(orgId, person, projectId))) return false;
   return true;
 });
 
@@ -993,13 +1005,13 @@ export type KinViewer =
 /** The unscoped read: the owner, a co-owner, or Kin's own work for them. */
 export const KIN_OWNER_LEVEL: KinViewer = { _tag: "ownerLevel" };
 
-/** A project's price and terms are for its lead and the owner level. */
-export const seesProjectTerms = (
+/** A project's price and terms are money: for the owner level and whoever has the Money switch. */
+export const seesProjectTerms = Effect.fn("KinTeamView.seesProjectTerms")(function* (
+  orgId: KinOrgId,
   viewer: KinViewer,
-  project: Pick<RecordRow, "ownerKind" | "ownerId">,
-) =>
-  viewer._tag === "ownerLevel" ||
-  viewer.people.every((person) => project.ownerKind === "person" && project.ownerId === person);
+) {
+  return viewer._tag === "ownerLevel" || (yield* allSeeMoney(orgId, viewer.people));
+});
 
 export const viewerOfPeople = (people: ReadonlyArray<KinPersonId>): KinViewer => ({
   _tag: "people",
@@ -1350,19 +1362,20 @@ const roomWork = Effect.fn("KinTeamView.roomWork")(function* (
 
 /**
  * A teammate changes only a task they hold, gave to whoever holds it or marked private,
- * never one they only see; a project's lead also anything of the project in `LEAD_LISTS`, quotes
- * and invoices as drafts.
+ * never one they only see; one of a project's people also anything of the project in
+ * `PROJECT_LISTS`, quotes and invoices as drafts and only with the Money switch.
  */
 const teamWrites = (sql: SqlClient.SqlClient, personId: KinPersonId) =>
   sql`(${personSees(sql, personId)} AND ((r.owner_kind = 'person' AND r.owner_id = ${personId})
     OR (r.assigned_by_person_id = ${personId} AND r.register_id <> 'docs')
     OR (r.marked_by_person_id = ${personId} AND r.register_id <> 'docs')
-    OR ${leadWrites(sql, personId)}))`;
+    OR ${projectWrites(sql, personId)}))`;
 
-const leadWrites = (sql: SqlClient.SqlClient, personId: KinPersonId) =>
-  sql`(${ownLabelOff(sql)} AND r.register_id IN ${sql.in(LEAD_LISTS)}
-    AND (r.register_id NOT IN ${sql.in(DRAFT_LISTS)} OR r.state = 'open')
-    AND ${inLedProject(sql, personId)})`;
+const projectWrites = (sql: SqlClient.SqlClient, personId: KinPersonId) =>
+  sql`(${ownLabelOff(sql)} AND r.register_id IN ${sql.in(PROJECT_LISTS)}
+    AND (r.register_id NOT IN ${sql.in(DRAFT_LISTS)}
+      OR (r.state = 'open' AND ${placeOn(sql, personId, "sees_money")}))
+    AND r.project_id IS NOT NULL AND ${projectPerson(sql, personId)})`;
 
 export const projectOpensFor = (sql: SqlClient.SqlClient, personId: KinPersonId) =>
   sql`(r.register_id = 'projects' AND r.sensitive = 0
@@ -1372,7 +1385,7 @@ export const projectOpensAs = (sql: SqlClient.SqlClient, personId: KinPersonId, 
   sql`EXISTS (SELECT 1 FROM kin_records r WHERE r.org_id = ${sql(alias)}.org_id
     AND r.record_id = ${sql(alias)}.record_id AND ${projectOpensFor(sql, personId)})`;
 
-/** Whether this person leads, is a member of, or holds a task in this unlabelled project. */
+/** Whether this person leads, is a member of, or holds a task in this unlabelled project: one of its people. */
 export const inProject = Effect.fn("KinTeamView.inProject")(function* (
   orgId: KinOrgId,
   personId: KinPersonId,
@@ -1481,7 +1494,7 @@ const OWNERS_FIELDS = [
   "links",
 ] as const;
 
-/** A write that changes only who is on a project (`fields.members`): its lead may make it. */
+/** A write that changes only who is on a project (`fields.members`): its people may make it. */
 const peopleOnly = (input: TeamWrite["input"]) => {
   const { fields, ...rest } = input;
   return (
@@ -1493,12 +1506,17 @@ const peopleOnly = (input: TeamWrite["input"]) => {
   );
 };
 
-/** What a lead's write in their project still leaves to the owner: links, sources and clients. */
-const LEADS_REFUSED = ["confirmed", "repeat", "partyId", "source", "links"] as const;
+/** What a project person's write in it still leaves to the owner: links, sources and clients. */
+const PROJECT_REFUSED = ["confirmed", "repeat", "partyId", "source", "links"] as const;
 const DRAFTS_ONLY = new KinChatError({
   reason: "not_allowed",
   message:
-    "Only the owner or a co-owner issues, sends or marks a quote or invoice paid; a project's lead keeps it a draft (state open).",
+    "Only the owner or a co-owner issues, sends or marks a quote or invoice paid; someone on the project with Money keeps it a draft (state open).",
+});
+const NO_MONEY = new KinChatError({
+  reason: "not_allowed",
+  message:
+    "Quotes and invoices need Money. Only the owner or a co-owner can turn it on, in Settings → Team.",
 });
 
 type TeamWrite = {
@@ -1533,7 +1551,8 @@ const teamFactsOf = Effect.fn("KinTeamView.facts")(function* (
 ) {
   const sql = yield* SqlClient.SqlClient;
   const member = yield* hasLiveTeamSession(orgId, personId);
-  const led = new Set((yield* ledProjects(orgId, personId)).map((project) => project.recordId));
+  const on = new Set((yield* projectsOn(orgId, personId)).map((project) => project.recordId));
+  const { money } = yield* placesOf(orgId, personId);
   const seen =
     recordIds.length === 0
       ? []
@@ -1543,7 +1562,7 @@ const teamFactsOf = Effect.fn("KinTeamView.facts")(function* (
           onTask: number;
           ownerKind: string;
           ownerId: string;
-          leads: number;
+          inProject: number;
           marked: number;
           gave: number;
           draft: number;
@@ -1566,7 +1585,7 @@ const teamFactsOf = Effect.fn("KinTeamView.facts")(function* (
           COALESCE(r.assigned_by_person_id = ${personId}, 0) AS gave,
           COALESCE(r.register_id = 'docs'
             AND json_extract(r.fields_json, '$.draftFor') = ${personId}, 0) AS draft,
-          ${leadWrites(sql, personId)} AS leads,
+          ${projectWrites(sql, personId)} AS inProject,
           COALESCE(r.marked_by_person_id = ${personId}, 0) AS marked, r.register_id AS "registerId"
         FROM kin_records r WHERE r.org_id = ${stableBinding(sql, orgId)}
           AND r.record_id IN ${sql.in([...new Set(recordIds)])} AND ${personSees(sql, personId)}
@@ -1582,7 +1601,8 @@ const teamFactsOf = Effect.fn("KinTeamView.facts")(function* (
   /** One entry's facts; `undefined` for a write that makes one. */
   return (recordId: string | undefined) => ({
     member,
-    led,
+    on,
+    money,
     clients,
     seen: recordId === undefined ? undefined : (byId.get(recordId) ?? null),
   });
@@ -1616,7 +1636,7 @@ const teamListEdit = (facts: TeamFacts, write: TeamWrite) => {
 /**
  * Whether a teammate's write goes through, and the refusal when it doesn't: they are still let in,
  * the task is one they see (else it is no task at all) and, for a change, one they hold or gave
- * away, or one of a project they lead. Both the write (`teamGuard`) and what a sheet offers
+ * away, or one of a project they are on. Both the write (`teamGuard`) and what a sheet offers
  * (`teamCan`) ask this, so a control the host offers is one it takes.
  */
 const teamRule = (facts: TeamFacts, write: TeamWrite): KinChatError | undefined => {
@@ -1664,10 +1684,10 @@ const teamRule = (facts: TeamFacts, write: TeamWrite): KinChatError | undefined 
     facts.seen?.registerId === "work"
   )
     return REPEAT_REFUSED;
-  if (row !== undefined && facts.led.has(row.recordId as KinRecordId) && peopleOnly(input))
+  if (row !== undefined && facts.on.has(row.recordId as KinRecordId) && peopleOnly(input))
     return facts.seen === null || facts.seen === undefined ? notFound(row.key) : undefined;
-  const intoLed = input.projectId === undefined || facts.led.has(input.projectId as KinRecordId);
-  let lead: { readonly draft: boolean } | undefined;
+  const intoOwn = input.projectId === undefined || facts.on.has(input.projectId as KinRecordId);
+  let project: { readonly draft: boolean } | undefined;
   if (row !== undefined) {
     const seen = facts.seen;
     if (seen === undefined || seen === null) return notFound(row.key);
@@ -1681,25 +1701,27 @@ const teamRule = (facts: TeamFacts, write: TeamWrite): KinChatError | undefined 
         reason: "not_allowed",
         message: `Only whoever holds ${row.key}, or gave it to them, can change it.`,
       });
-    if (seen.leads === 1 && intoLed)
-      lead = { draft: (DRAFT_LISTS as ReadonlyArray<string>).includes(seen.registerId) };
-    if (lead !== undefined && input.list !== undefined) return TEAM_REFUSED;
+    if (seen.inProject === 1 && intoOwn)
+      project = { draft: (DRAFT_LISTS as ReadonlyArray<string>).includes(seen.registerId) };
+    if (project !== undefined && input.list !== undefined) return TEAM_REFUSED;
   } else {
     const list = typeof input.list === "string" ? input.list : "work";
+    const draft = (DRAFT_LISTS as ReadonlyArray<string>).includes(list);
+    if (input.projectId !== undefined && intoOwn && draft && !facts.money) return NO_MONEY;
     if (
       input.projectId !== undefined &&
-      intoLed &&
-      (LEAD_LISTS as ReadonlyArray<string>).includes(list)
+      intoOwn &&
+      (PROJECT_LISTS as ReadonlyArray<string>).includes(list)
     )
-      lead = { draft: (DRAFT_LISTS as ReadonlyArray<string>).includes(list) };
+      project = { draft };
   }
-  if (lead === undefined)
+  if (project === undefined)
     return OWNERS_FIELDS.some((field) => input[field] !== undefined) ? TEAM_REFUSED : undefined;
   // Making something more private is always theirs; un-marking it is the owner's.
-  if (LEADS_REFUSED.some((field) => input[field] !== undefined) || input.sensitive === false)
+  if (PROJECT_REFUSED.some((field) => input[field] !== undefined) || input.sensitive === false)
     return TEAM_REFUSED;
-  // An invoice is made issued unless it says otherwise, so a lead's new one must say draft.
-  if (lead.draft && (row === undefined ? input.state !== "open" : input.state !== undefined))
+  // An invoice is made issued unless it says otherwise, so a new draft must say so.
+  if (project.draft && (row === undefined ? input.state !== "open" : input.state !== undefined))
     return DRAFTS_ONLY;
   return undefined;
 };
@@ -1825,17 +1847,7 @@ export const teamGuard = Effect.fn("KinTeamView.guard")(function* (
     return;
   }
   const input: TeamWrite["input"] = yield* promiseParts(orgId, personId, write);
-  const project = input.projectId;
-  const onProject =
-    !write.changes &&
-    input.list === undefined &&
-    typeof project === "string" &&
-    !facts.led.has(project as KinRecordId) &&
-    (yield* inProject(orgId, personId, project));
-  const refused = teamRule(facts, {
-    ...write,
-    input: onProject ? { ...input, projectId: undefined } : input,
-  });
+  const refused = teamRule(facts, { ...write, input });
   if (refused === WITH_REFUSED && facts.seen != null) {
     const sql = yield* SqlClient.SqlClient;
     const { ownerKind, ownerId } = facts.seen;
@@ -1919,7 +1931,8 @@ export const teamCan = Effect.fn("KinTeamView.can")(function* (
       const takes = (input: TeamWrite["input"]) =>
         teamRule(facts, { row, changes: true, input }) === undefined;
       const open = row.state !== "done" && row.state !== "dropped";
-      const led = [...facts.led][0];
+      // Into another project they are on: every one takes it alike (`intoOwn`).
+      const on = [...facts.on].find((id) => id !== facts.seen?.projectId);
       const moves = takes({});
       // Under a project's client, a task's client moves only with the task out of the project.
       const held =
@@ -1933,7 +1946,7 @@ export const teamCan = Effect.fn("KinTeamView.can")(function* (
           !held &&
           (takes({ partyId: "" }) ||
             (facts.clients.on && facts.seen?.registerId === "work" && moves)),
-        project: led !== undefined && takes({ projectId: led }),
+        project: on !== undefined && takes({ projectId: on }),
         clearProject: takes({ projectId: null }),
         give: open && moves && (facts.seen?.teamList !== 1 || facts.seen.heldByViewer === 1),
         takeBack:
@@ -2137,20 +2150,23 @@ const TEAM_FIELDS = new Set([
 ]);
 export const teamSeesField = (field: string, includesNotes = true) =>
   TEAM_FIELDS.has(field) && (includesNotes || field !== "notes");
-/** `r` is a project every one of `viewer`'s people leads (`seesProjectTerms`). */
-export const leadsProject = (sql: SqlClient.SqlClient, viewer: KinViewer, alias = "r") =>
+/** Every one of `viewer`'s people has the Money switch (`seesProjectTerms`). */
+export const moneyPlaceSeenBy = (sql: SqlClient.SqlClient, viewer: KinViewer) =>
   viewer._tag === "ownerLevel"
     ? sql`1 = 1`
-    : sql.and(
-        viewer.people.map(
-          (person) =>
-            sql`(${sql(alias)}.owner_kind = 'person' AND ${sql(alias)}.owner_id = ${person})`,
-        ),
-      );
-/** The project of this entry is led by each reader. */
-export const leadsEntryProject = (sql: SqlClient.SqlClient, viewer: KinViewer) =>
+    : viewer.people.length === 0
+      ? sql`0 = 1`
+      : sql.and(viewer.people.map((person) => placeOn(sql, person, "sees_money")));
+/** This entry's project has each reader among its people (`projectPerson`). */
+export const onEntryProject = (sql: SqlClient.SqlClient, viewer: KinViewer) =>
   sql`EXISTS (SELECT 1 FROM kin_records p WHERE p.org_id = r.org_id
-    AND p.record_id = r.project_id AND p.register_id = 'projects' AND ${leadsProject(sql, viewer, "p")})`;
+    AND p.record_id = r.project_id AND p.register_id = 'projects' AND ${
+      viewer._tag === "ownerLevel"
+        ? sql`1 = 1`
+        : viewer.people.length === 0
+          ? sql`0 = 1`
+          : sql.and(viewer.people.map((person) => projectPerson(sql, person, sql`p.record_id`)))
+    })`;
 
 /** `allSeeClients` in SQL for `r`'s company: its Clients section on and each person's switch. */
 export const clientsPlaceSeenBy = (sql: SqlClient.SqlClient, viewer: KinViewer) =>
@@ -2165,25 +2181,25 @@ export const clientsPlaceSeenBy = (sql: SqlClient.SqlClient, viewer: KinViewer) 
           ...viewer.people.map((person) => placeOn(sql, person, "sees_clients")),
         ]);
 
-/** `r`'s notes as its page shows them: a project's to its lead, a client's or contact's with Clients. */
+/** `r`'s notes as its page shows them: a client's or contact's with Clients; a project's, its terms, with Money. */
 export const notesSeenBy = (sql: SqlClient.SqlClient, viewer: KinViewer) =>
   viewer._tag === "ownerLevel"
     ? sql`r.notes`
     : sql`CASE
-        WHEN r.register_id = 'projects' AND NOT ${leadsProject(sql, viewer)} THEN ''
+        WHEN r.register_id = 'projects' AND NOT ${moneyPlaceSeenBy(sql, viewer)} THEN ''
         WHEN r.register_id IN ('clients', 'contacts') AND NOT ${clientsPlaceSeenBy(sql, viewer)} THEN ''
         ELSE r.notes
       END`;
 
 /**
  * A field of `c` (`f`) a teammate reads: a list's private one stays out without Money
- * (`listEntryFor`), and a project's notes unless they lead it (`projectDetail`).
+ * (`listEntryFor`), and a project's notes, which carry its terms (`projectDetail`).
  */
 const teamField = (sql: SqlClient.SqlClient, viewer: KinViewer) =>
   sql`(f.value ->> '$.field' IN ${sql.in([...TEAM_FIELDS])} AND (${listMoneySeenBy(sql, viewer)} = 1
     OR NOT ${privateListField(sql, sql`f.value ->> '$.field'`)})
     AND (r.register_id <> 'projects' OR f.value ->> '$.field' <> 'notes'
-      OR ${leadsProject(sql, viewer)}))`;
+      OR ${moneyPlaceSeenBy(sql, viewer)}))`;
 export const teamSeesChange = (sql: SqlClient.SqlClient, viewer: KinViewer) =>
   sql`(c.kind = 'created' OR (c.kind = 'updated' AND EXISTS (
     SELECT 1 FROM json_each(c.fields_json) f WHERE ${teamField(sql, viewer)})))`;
@@ -2191,7 +2207,7 @@ export const teamSeesChange = (sql: SqlClient.SqlClient, viewer: KinViewer) =>
 export const teamChangeFields = (sql: SqlClient.SqlClient, viewer: KinViewer) =>
   sql`(SELECT group_concat(f.value ->> '$.field', ',') FROM json_each(c.fields_json) f
     WHERE ${teamField(sql, viewer)})`;
-/** A project's change a teammate sees, its notes left out; no list's private field applies. */
+/** A project's change a teammate without Money sees: no price or terms; no list's private field applies. */
 export const teamSeesProjectChange = (sql: SqlClient.SqlClient) =>
   sql`(c.kind = 'created' OR (c.kind = 'updated' AND EXISTS (
     SELECT 1 FROM json_each(c.fields_json) f WHERE f.value ->> '$.field' IN ${sql.in([...TEAM_FIELDS].filter((field) => teamSeesField(field, false)))}

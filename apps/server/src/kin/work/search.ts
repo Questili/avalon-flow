@@ -31,8 +31,8 @@ import { findBankList } from "./statements/bankList.ts";
 import {
   bankRow,
   clientsPlaceSeenBy,
-  leadsEntryProject,
-  leadsProject,
+  moneyPlaceSeenBy,
+  onEntryProject,
   listMoneySeenBy,
   notesSeenBy,
   ownMoneyDraft,
@@ -370,7 +370,7 @@ const fieldsIn = (
 
 const teamSearchText = (sql: SqlClient.SqlClient, viewer: KinViewer, shared = false) => {
   const clients = clientsPlaceSeenBy(sql, viewer);
-  const projectLead = leadsProject(sql, viewer);
+  const projectMoney = moneyPlaceSeenBy(sql, viewer);
   const notes = shared
     ? sql`r.notes`
     : sql`CASE WHEN r.register_id = 'docs' THEN '' ELSE ${notesSeenBy(sql, viewer)} END`;
@@ -385,12 +385,12 @@ const teamSearchText = (sql: SqlClient.SqlClient, viewer: KinViewer, shared = fa
   const projects = fieldsIn(
     sql,
     ["repos", "billing", "startsOn", "renewsOn", "noticeDays", "audience"],
-    sql`(j.key <> 'billing' OR ${projectLead})`,
+    sql`(j.key <> 'billing' OR ${projectMoney})`,
   );
   const work = fieldsIn(
     sql,
     ["reason", "where", "size"],
-    sql`(j.key = 'reason' OR ${leadsEntryProject(sql, viewer)})`,
+    sql`(j.key = 'reason' OR ${onEntryProject(sql, viewer)})`,
   );
   // The deal page resolves stage and campaign references to names.
   const deal = fieldsIn(

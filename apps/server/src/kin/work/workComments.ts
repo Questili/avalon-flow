@@ -21,7 +21,7 @@ import { admitted, leadTool, type Lead, viewOf, viewWriter, writerFor } from "./
 import { type ActingBy, actingAs, addLinkBy, removeLinkBy, viewerOf } from "./ownerWork.ts";
 import { projectNoteOf, requestHashOf, writeProjectNote } from "./recordComments.ts";
 import { notFound, workFailure } from "./recordRows.ts";
-import { mayLeadWriteProject } from "./teamView.ts";
+import { mayWriteProject } from "./teamView.ts";
 
 /**
  * The owner level sets a project's one note for every task, or clears it with empty words. Each
@@ -38,8 +38,8 @@ export const projectNoteBy = Effect.fn("KinWorkComments.projectNote")(function* 
     for (const viewer of by.viewers)
       owners = owners && (yield* ownerLevel(input.orgId, viewer.person.personId));
     const project = yield* (yield* KinRecords).get(input.orgId, input.key);
-    // A project's lead writes its note, and a lead's turn for them: everyone it is for either
-    // leads the project or is owner level.
+    // A project's people write its note, and an agent's turn for them: everyone it is for is
+    // either on the project or owner level.
     let leads =
       !owners &&
       by.viewers.length > 0 &&
@@ -50,12 +50,12 @@ export const projectNoteBy = Effect.fn("KinWorkComments.projectNote")(function* 
         leads &&
         project !== undefined &&
         ((yield* ownerLevel(input.orgId, viewer.person.personId)) ||
-          (yield* mayLeadWriteProject(input.orgId, viewer.person.personId, project)));
+          (yield* mayWriteProject(input.orgId, viewer.person.personId, project)));
     if ((!owners && !leads) || author._tag === "system")
       return yield* new KinChatError({
         reason: "not_allowed",
         message:
-          "Only the owner, a co-owner or the project's lead can change its note for every task.",
+          "Only the owner, a co-owner or someone on the project can change its note for every task.",
       });
     if (project === undefined || project.registerId !== "projects")
       return yield* notFound(input.key);

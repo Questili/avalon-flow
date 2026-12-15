@@ -902,9 +902,9 @@ export const KIN_PLACES = [
       "owner": "both",
       "co_owner": "both",
       "lead": "both",
-      "member": "none"
+      "member": "both"
     },
-    "note": "A lead may mark a task Private and undo their own mark; one line under it says who still sees it. Sharing with the team is owner-level.",
+    "note": "Anyone on a task's project, its lead or not, may mark it Private and undo their own mark; one line under it says who still sees it. Sharing with the team is owner-level.",
     "form": true
   },
   {
@@ -941,7 +941,7 @@ export const KIN_PLACES = [
       "lead": "both",
       "member": "both"
     },
-    "note": "A lead reaches Money for the projects they lead. A member reaches it read-only once the owner turns on Can see Money on their teammate sheet, and then sees only what is shared with the team; without it, no amount.",
+    "note": "A member, a project's lead too, reaches it read-only once the owner turns on Can see Money on their teammate sheet, and then sees only what is shared with the team and the quotes and invoices of projects they are on; without it, no amount. Leading a project opens no Money.",
     "form": false
   },
   {
@@ -978,7 +978,7 @@ export const KIN_PLACES = [
     "roles": {
       "owner": "both",
       "co_owner": "both",
-      "lead": "both",
+      "lead": "none",
       "member": "none"
     },
     "note": "",
@@ -1044,7 +1044,7 @@ export const KIN_PLACES = [
     "roles": {
       "owner": "both",
       "co_owner": "both",
-      "lead": "both",
+      "lead": "none",
       "member": "none"
     },
     "note": "",
@@ -1362,7 +1362,7 @@ export const KIN_PLACES = [
     "roles": {
       "owner": "both",
       "co_owner": "both",
-      "lead": "both",
+      "lead": "none",
       "member": "none"
     },
     "note": "",
@@ -1532,7 +1532,7 @@ export const KIN_PLACES = [
       "lead": "both",
       "member": "both"
     },
-    "note": "Its people list its tasks as they see them; a task marked Private stays out. The lead can edit their project's details and pin a note. Money and access controls stay with the owner level.",
+    "note": "Its people list its tasks as they see them; a task marked Private stays out. Anyone on it, its lead or not, can edit its details and pin a note; its notes, price and terms need Can see Money. The lead is a label for who is asked first. Money and access controls stay with the owner level.",
     "form": false
   },
   {
@@ -1772,7 +1772,7 @@ export const KIN_PLACES = [
       "lead": "both",
       "member": "both"
     },
-    "note": "A campaign is a project. Its results, lists and exports hold only what the reader sees in Clients; without Clients there are no results or tag lists, and a project's lead exports names. On the web the owner level exports the clients list from the bar's Add menu (\"Export this list\", beside Import); a teammate keeps Export list under the list.",
+    "note": "A campaign is a project. Its results, lists and exports hold only what the reader sees in Clients; without Clients there are no results, tag lists or exports, lead or not. On the web the owner level exports the clients list from the bar's Add menu (\"Export this list\", beside Import); a teammate keeps Export list under the list.",
     "form": false
   },
   {
@@ -1792,9 +1792,9 @@ export const KIN_PLACES = [
       "owner": "both",
       "co_owner": "both",
       "lead": "both",
-      "member": "none"
+      "member": "both"
     },
-    "note": "The owner, a co-owner or the project's lead puts people and agents on it and takes them off; also from a teammate's sheet and when making a project. The person is told once, with a link; taken off, its tasks leave their list at once.",
+    "note": "The owner, a co-owner or anyone on it puts people and agents on it and takes them off; also from a teammate's sheet and when making a project. The person is told once, with a link; taken off, its tasks leave their list at once.",
     "form": true
   },
   {
@@ -1837,7 +1837,7 @@ export const KIN_PLACES = [
       "owner": "both",
       "co_owner": "both",
       "lead": "both",
-      "member": "none"
+      "member": "both"
     },
     "note": "Members see the milestones; only those who can add one are told to.",
     "form": true
@@ -1961,7 +1961,7 @@ export const KIN_PLACES = [
       "lead": "both",
       "member": "both"
     },
-    "note": "The owner level, and a project's lead for that project's docs, change a section by hand (kin.docs.editSection); history keeps both versions. Anyone else's Suggest a change opens their chat with the team agent, the doc attached. A teammate writing a doc chooses who reads it (kin.docs.readers) and owners may widen it.",
+    "note": "The owner level, and anyone on a project for that project's docs, change a section by hand (kin.docs.editSection); history keeps both versions. Anyone else's Suggest a change opens their chat with the team agent, the doc attached. A teammate writing a doc chooses who reads it (kin.docs.readers) and owners may widen it.",
     "form": false
   },
   {
@@ -1979,7 +1979,7 @@ export const KIN_PLACES = [
       "owner": "both",
       "co_owner": "both",
       "lead": "both",
-      "member": "none"
+      "member": "both"
     },
     "note": "Whoever may change a doc by hand moves it to Files' Trash and gets an Undo; Trash lists who deleted each and when, with Restore. Not for an agent's character or What we sell. An open send card for the doc closes as \"Deleted with its draft\". Agents delete with doc_move archived, into the same place.",
     "form": false
@@ -2003,7 +2003,7 @@ export const KIN_PLACES = [
       "lead": "both",
       "member": "both"
     },
-    "note": "The owner level can restore a version; a project lead can restore versions they see on their own project.",
+    "note": "The owner level can restore a version; anyone on a project can restore versions they see on its docs.",
     "form": false
   },
   {
@@ -2043,9 +2043,9 @@ export const KIN_PLACES = [
       "owner": "both",
       "co_owner": "both",
       "lead": "both",
-      "member": "none"
+      "member": "both"
     },
-    "note": "A project lead can file their own unfiled doc, or move a doc between projects they lead. Company docs and policies stay with the owner or a co-owner.",
+    "note": "Anyone on a project can file their own unfiled doc there, or move a doc between projects they are on. Company docs and policies stay with the owner or a co-owner.",
     "form": true
   },
   {

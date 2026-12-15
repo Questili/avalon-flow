@@ -28,20 +28,20 @@ const sectionsOff = (...off: ReadonlyArray<string>) => ({
 });
 const decodeMe = Schema.decodeSync(KinAccessMeResult);
 
-// The seeded roles: the owner and a co-owner run the company; a lead leads a project; a member
-// has Clients switched on.
+// The seeded roles: the owner and a co-owner run the company; a lead leads a project, a label
+// that opens no place; a member has Clients switched on.
 const ROLES = {
   owner: { ownerLevel: true, computer: true, reaches: null },
   coOwner: { ownerLevel: true, computer: false, reaches: null },
   lead: {
     ownerLevel: false,
     computer: false,
-    reaches: kinPlaceReach({ places: none, leads: ["P-1"] }),
+    reaches: kinPlaceReach({ places: none }),
   },
   member: {
     ownerLevel: false,
     computer: false,
-    reaches: kinPlaceReach({ places: { ...none, clients: true }, leads: [] }),
+    reaches: kinPlaceReach({ places: { ...none, clients: true } }),
   },
 } as const;
 
@@ -51,13 +51,13 @@ describe("kinDestinations", () => {
       kinDestinations({ work: true, refused: none, ...ROLES[role] });
     expect(of("owner")).toEqual(["chats", "tasks", "money", "clients", "files"]);
     expect(of("coOwner")).toEqual(["chats", "tasks", "money", "clients", "files"]);
-    expect(of("lead")).toEqual(["chats", "tasks", "money", "clients", "files"]);
+    expect(of("lead")).toEqual(["chats", "tasks", "files"]);
     expect(of("member")).toEqual(["chats", "tasks", "clients", "files"]);
   });
 
   it("drops a place the host refused, and everything but Chats without Work", () => {
     expect(
-      kinDestinations({ work: true, refused: { ...none, money: true }, ...ROLES.lead }),
+      kinDestinations({ work: true, refused: { ...none, money: true }, ...ROLES.member }),
     ).toEqual(["chats", "tasks", "clients", "files"]);
     expect(kinDestinations({ work: false, refused: none, ...ROLES.owner })).toEqual(["chats"]);
     // A member whose reach isn't known yet gets no place that may turn out refused.
@@ -89,7 +89,13 @@ describe("kinPlacesFromMe", () => {
     // role, me, owner level, tabs
     ["owner", me("owner", {}, { money: false, docs: false }), true, all],
     ["co-owner", me("co_owner", {}, { money: false, docs: false }), true, all],
-    ["lead", me("member", {}, { money: false, docs: false }, ["P-1"]), false, all],
+    // An older host still names the projects they lead: it opens nothing here.
+    [
+      "lead",
+      me("member", {}, { money: false, docs: false }, ["P-1"]),
+      false,
+      ["chats", "tasks", "files"],
+    ],
     [
       "member with Clients",
       me("member", { clients: true }, { money: true, docs: true }),
@@ -133,7 +139,7 @@ describe("kinPlacesFromMe", () => {
       "lead, Clients off",
       me("member", {}, { money: false, docs: false }, ["P-1"], ["clients"]),
       false,
-      ["chats", "tasks", "money", "files"],
+      ["chats", "tasks", "files"],
     ],
     [
       "member with Clients only, Clients off",
@@ -174,38 +180,29 @@ describe("kinPlacesFromMe", () => {
 });
 
 describe("kinPlaceReach", () => {
-  const reach = (
-    places: Partial<typeof none>,
-    leads: ReadonlyArray<string>,
-    off: ReadonlyArray<string>,
-  ) =>
+  const reach = (places: Partial<typeof none>, off: ReadonlyArray<string>) =>
     kinPlaceReach({
       places: { ...none, ...places },
-      leads,
       ...(off.length === 0 ? {} : { shell: sectionsOff(...off) }),
     });
   it.each([
-    ["Zoya, Clients only, all on", { clients: true }, [], [], { money: false, clients: true }],
-    ["Zoya, Clients off", { clients: true }, [], ["clients"], { money: false, clients: false }],
+    ["Zoya, Clients only, all on", { clients: true }, [], { money: false, clients: true }],
+    ["Zoya, Clients off", { clients: true }, ["clients"], { money: false, clients: false }],
     [
       "Arjun, Money and Clients, Money off",
       { money: true, clients: true },
-      [],
       ["money"],
       { money: false, clients: true },
     ],
-    ["a lead, Clients off", {}, ["P-1"], ["clients"], { money: true, clients: false }],
-    ["a lead, Money off", {}, ["P-1"], ["money"], { money: false, clients: true }],
     // Invoices and Deals hold no place of their own; Files can't be off.
     [
       "Zoya, Invoices and Deals off",
       { clients: true },
-      [],
       ["invoices", "deals"],
       { money: false, clients: true },
     ],
-  ] as const)("%s", (_, places, leads, off, reaches) => {
-    expect(reach(places, leads, off)).toEqual(reaches);
+  ] as const)("%s", (_, places, off, reaches) => {
+    expect(reach(places, off)).toEqual(reaches);
   });
 });
 

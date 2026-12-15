@@ -3018,24 +3018,20 @@ it.effect(
         "Invented Secret Phase",
       );
 
-      // Non-lead project member with Clients switch sees project and client, never milestone.
-      const memberWithClients = yield* openIn("zoya", "tasks", ledTask.key);
-      assert.strictEqual(memberWithClients?.project, "Invented Harbor Build");
-      assert.strictEqual(memberWithClients?.party, "Invented Harbor Co");
-      assert.isUndefined(memberWithClients?.milestone);
-
-      // Non-lead project member without Clients switch sees project only — never client (even when
-      // leading another project for that same client) and never milestone.
-      const memberWithoutClients = yield* openIn("dev", "tasks", memberPlainTask.key);
-      assert.strictEqual(memberWithoutClients?.project, "Invented Side Project");
-      assert.isUndefined(memberWithoutClients?.party);
-      assert.isUndefined(memberWithoutClients?.milestone);
-
-      // Task holder outside the project with Clients switch sees client only, never project or milestone.
-      const outsideHolder = yield* openIn("mira", "tasks", outsideTask.key);
-      assert.isUndefined(outsideHolder?.project);
-      assert.strictEqual(outsideHolder?.party, "Invented Harbor Co");
-      assert.isUndefined(outsideHolder?.milestone);
+      // Leading is a label: anyone on a project, a task holder included, reads it as its lead does,
+      // with its client by name and its unlabelled milestone, Clients switch or not.
+      for (const [name, key, project, milestone] of [
+        ["zoya", ledTask.key, "Invented Harbor Build", "Invented Phase One"],
+        ["dev", memberPlainTask.key, "Invented Side Project", "Invented Side Milestone"],
+        ["mira", outsideTask.key, "Invented Side Project", "Invented Side Milestone"],
+      ] as const) {
+        const opened = yield* openIn(name, "tasks", key);
+        assert.deepStrictEqual(
+          [opened?.project, opened?.party, opened?.milestone],
+          [project, "Invented Harbor Co", milestone],
+          name,
+        );
+      }
 
       // Sensitive client never surfaces to a teammate with Clients switch.
       assert.isUndefined((yield* openIn("zoya", "tasks", sensitivePartyTask.key))?.party);
@@ -3052,18 +3048,17 @@ it.effect(
       assert.strictEqual(ownerStealth?.project, "Invented Stealth Build");
       assert.strictEqual(ownerStealth?.milestone, "Invented Stealth Milestone");
 
-      // Opening a project shows its client to its lead and owners, never to a non-lead member without Clients.
-      assert.strictEqual(
-        (yield* openIn("dev", "projects", ledProject.key))?.party,
-        "Invented Harbor Co",
-      );
-      assert.isUndefined((yield* openIn("dev", "projects", cedarProject.key))?.party);
+      // The Projects space is Clients': without the switch it is no space of Dev's, lead or not.
+      for (const project of [ledProject.key, cedarProject.key])
+        assert.include(yield* Effect.flip(openIn("dev", "projects", project)), {
+          reason: "not_found",
+        });
       assert.strictEqual(
         (yield* openIn("rhea", "projects", cedarProject.key))?.party,
         "Invented Cedar Labs",
       );
 
-      // Invoice parent titles follow viewer access (money-only teammate without Clients or project membership sees neither).
+      // Invoice parent titles follow viewer access.
       const ownerInvoice = yield* openIn("rhea", "money", invoice.key);
       assert.strictEqual(ownerInvoice?.project, "Invented Harbor Build");
       assert.strictEqual(ownerInvoice?.party, "Invented Harbor Co");
@@ -3071,9 +3066,11 @@ it.effect(
 
       yield* sql`UPDATE kin_people SET sees_clients = 0 WHERE org_id = ${orgId} AND person_id = 'mira'`;
       yield* scopesNamed(orgId);
+      // Mira holds a task in the side project, so she reads its client by name, never this
+      // invoice's project, which she isn't on.
       const moneyOnlyInvoice = yield* openIn("mira", "money", invoice.key);
       assert.isUndefined(moneyOnlyInvoice?.project);
-      assert.isUndefined(moneyOnlyInvoice?.party);
+      assert.strictEqual(moneyOnlyInvoice?.party, "Invented Harbor Co");
       assert.deepStrictEqual(moneyOnlyInvoice?.balance, { minor: 45_000, currency: "EUR" });
 
       // With Clients section switched off, no task or invoice surfaces project, party or milestone (even to owners).
@@ -3735,20 +3732,19 @@ describe("homeOnly primary space reads", () => {
           assert.deepStrictEqual(detail.lists[0]?.rows, [], space);
         }
 
-        // Teammate without Clients switch (project lead reaching client names only) matches full fields/rights.
-        const devSlim = yield* KinSpaces.view(who("dev"), {
-          orgId,
-          space: "clients",
-          homeOnly: true,
-        });
-        const devFull = yield* KinSpaces.view(who("dev"), { orgId, space: "clients" });
-        assert.deepStrictEqual(
-          devSlim.lists,
-          devFull.lists.map((one) => ({ list: one.list, fields: one.fields, rows: [], more: 0 })),
+        // A project's lead without the Clients switch has no Clients space, slim or full.
+        assert.include(
+          yield* Effect.flip(
+            KinSpaces.view(who("dev"), { orgId, space: "clients", homeOnly: true }),
+          ),
+          { reason: "not_found" },
         );
-        assert.deepStrictEqual(devSlim.can, devFull.can);
-        assert.deepStrictEqual(devSlim.team, devFull.team);
-        assert.strictEqual(devSlim.lists[0]?.fields.length, 1);
+        assert.include(
+          yield* Effect.flip(KinSpaces.view(who("dev"), { orgId, space: "clients" })),
+          {
+            reason: "not_found",
+          },
+        );
 
         // Money with Invoices section off returns no invoice fields or data.
         const shell = yield* KinShell.KinShell;
@@ -5294,8 +5290,8 @@ describe("work task client link display in spaces", () => {
         assert.notInclude(JSON.stringify(zoyaPage2), "Invented Private Client");
         assert.notInclude(JSON.stringify(zoyaPage2), privateClient.key);
 
-        // 4. Project lead without sees_clients (dev): sees client ONLY on non-sensitive led project tasks,
-        // never on sideProject tasks for the SAME client on the same page, never via stealthProject, never privateClient.
+        // 4. Without sees_clients (dev): sees the client on tasks of the unlabelled projects he is on,
+        // led or not, never via stealthProject, never privateClient.
         const devView = yield* KinSpaces.view(who("dev"), { orgId, space: "tasks" });
         const devRows = devView.lists[0]!.rows;
         assert.isTrue(devView.lists[0]!.fields.some((f) => f.name === "party"));
@@ -5303,13 +5299,16 @@ describe("work task client link display in spaces", () => {
           devRows.find((r) => r.key === ledTask.key)?.values.party,
           harborLink,
         );
-        assert.isNull(devRows.find((r) => r.key === memberPlainTask.key)?.values.party);
+        assert.deepStrictEqual(
+          devRows.find((r) => r.key === memberPlainTask.key)?.values.party,
+          harborLink,
+        );
         assert.isNull(devRows.find((r) => r.key === stealthTask.key)?.values.party);
         assert.isNull(devRows.find((r) => r.key === privateLedTask.key)?.values.party);
         assert.notInclude(JSON.stringify(devView), "Invented Private Client");
         assert.notInclude(JSON.stringify(devView), privateClient.key);
 
-        // 5. Teammate without sees_clients and leading no projects (nina): party field and values omitted entirely.
+        // 5. Teammate without sees_clients and on no project (nina): party field and values omitted entirely.
         const ninaView = yield* KinSpaces.view(who("nina"), { orgId, space: "tasks" });
         assert.isFalse(ninaView.lists[0]!.fields.some((f) => f.name === "party"));
         const ninaRow = ninaView.lists[0]!.rows.find((r) => r.key === ninaTask.key)!;
@@ -6079,8 +6078,9 @@ describe("server-side paging for focused Tasks Space", () => {
           ["zoya owners scope", "zoya", "Owners Scope", [], zoyaViewer, false],
           ["zoya owners key", "zoya", ownersScopedClient.key, [], zoyaViewer, false],
           ["zoya task title", "zoya", "Epsilon", [ownersScopeTask.key], zoyaViewer],
-          ["dev harbor", "dev", "Harbor Co", [ledTask.key]],
-          ["dev harbor key", "dev", harbor.key, [ledTask.key]],
+          // Dev leads one Harbor project and is on another: both are his, by the client's name.
+          ["dev harbor", "dev", "Harbor Co", [ledTask.key, sideTask.key]],
+          ["dev harbor key", "dev", harbor.key, [ledTask.key, sideTask.key]],
           ["dev private", "dev", "Private Vault", []],
           ["nina harbor", "nina", "Harbor Co", []],
           ["shared [zoya,mira] harbor", "zoya", "Harbor Co", teamHarbor, sharedClients],
@@ -6128,7 +6128,10 @@ describe("server-side paging for focused Tasks Space", () => {
           assert.deepStrictEqual((yield* searchKeys(name, "Harbor Co")).keys, [], `${name} off`);
         }
         yield* shell.set(orgId, id("rhea"), rev + 1, [{ id: "clients", on: true }]);
-        assert.deepStrictEqual((yield* searchKeys("dev", "Harbor Co")).keys, [ledTask.key]);
+        assert.deepStrictEqual(
+          (yield* searchKeys("dev", "Harbor Co")).keys,
+          [ledTask.key, sideTask.key].sort(),
+        );
         assert.deepStrictEqual((yield* searchKeys("zoya", "kelvin")).keys, [page2KelvinTask.key]);
       }).pipe(Effect.provide(layer)),
   );
@@ -6248,8 +6251,9 @@ describe("a Space opens a place as the app's own screen does", () => {
             name,
           );
         }
+        // Leading a project opens no Money space: only the switch does.
         yield* lead;
-        assert.include(yield* listedIds("dev"), bank);
+        assert.notInclude(yield* listedIds("dev"), bank);
         assert.notInclude(yield* listedIds("dev"), reports);
         assert.notInclude(yield* listedIds("dev"), "prospects");
         for (const grant of [0, 1]) {
@@ -6357,41 +6361,40 @@ describe("a Space opens a place as the app's own screen does", () => {
   );
 
   it.effect(
-    "Money and its invoices open to a project lead with only their projects' invoices, never to a teammate with neither",
+    "Money and its invoices open with the Money switch alone, never by leading a project",
     () =>
       Effect.gen(function* () {
+        const sql = yield* SqlClient.SqlClient;
         const { lead } = yield* seedLead;
-        // Before Dev leads anything: refused by Money, so no Money Space, home or invoice list.
-        assert.strictEqual(yield* reasonOf(appInvoices("dev")), "not_allowed");
-        assert.notInclude(yield* listedIds("dev"), "money");
-        assert.strictEqual(
-          yield* reasonOf(KinSpaces.view(who("dev"), { orgId, space: "money" })),
-          "not_found",
-        );
-        assert.isNull(yield* workFields(orgId, viewerOfPeople([id("dev")]), "invoices"));
+        const shut = Effect.gen(function* () {
+          assert.strictEqual(yield* reasonOf(appInvoices("dev")), "not_allowed");
+          assert.notInclude(yield* listedIds("dev"), "money");
+          assert.strictEqual(
+            yield* reasonOf(KinSpaces.view(who("dev"), { orgId, space: "money" })),
+            "not_found",
+          );
+          assert.isNull(yield* workFields(orgId, viewerOfPeople([id("dev")]), "invoices"));
+        });
+        // Before Dev leads anything, and after: refused by Money, so no Money Space, home or list.
+        yield* shut;
+        yield* lead;
+        yield* shut;
 
-        const project = yield* lead;
-        // Money itself admits him to his project's invoice alone; the Space reads the same rows.
-        assert.strictEqual(yield* appInvoices("dev"), 1);
+        // With the switch, Money admits him; the Space reads the same rows, his project's among them.
+        yield* sql`UPDATE kin_people SET sees_money = 1 WHERE person_id = ${id("dev")}`;
+        yield* scopesNamed(orgId);
+        assert.strictEqual(yield* appInvoices("dev"), 2);
         assert.include(yield* listedIds("dev"), "money");
-        assert.deepStrictEqual(yield* invoiceTitles("dev"), ["Invented Route invoice"]);
-        assert.isNotNull(yield* workFields(orgId, viewerOfPeople([id("dev")]), "invoices"));
+        assert.deepStrictEqual(yield* invoiceTitles("dev"), [
+          "Invented Cedar retainer",
+          "Invented Route invoice",
+        ]);
         assert.include(
           (yield* KinSpaces.catalogue(who("dev"), orgId)).sources.map((one) => one.list),
           "invoices",
         );
-        // He may pin Money to his own bar, as the app's own tab already allowed.
-        assert.deepStrictEqual(
-          (yield* KinSpaces.setBar(who("dev"), {
-            orgId,
-            scope: "personal",
-            rev: 0,
-            tabs: ["money"],
-          })).personal.tabs,
-          ["money"],
-        );
 
-        // Zoya (Clients only, leading nothing) stays refused everywhere; Mira (Money) reads both.
+        // Zoya (Clients only) stays refused everywhere; Mira (Money) reads both.
         assert.strictEqual(yield* reasonOf(appInvoices("zoya")), "not_allowed");
         assert.notInclude(yield* listedIds("zoya"), "money");
         assert.strictEqual(
@@ -6408,42 +6411,23 @@ describe("a Space opens a place as the app's own screen does", () => {
           yield* workFields(orgId, viewerOfPeople([id("dev"), id("zoya")]), "invoices"),
         );
 
-        // Handed back, the project takes Money with it.
-        yield* Clients.updateProject([owner], {
-          orgId,
-          key: project.key,
-          rev: project.rev,
-          owner: { _tag: "person", personId: id("rhea") },
-        });
-        assert.strictEqual(yield* reasonOf(appInvoices("dev")), "not_allowed");
-        assert.notInclude(yield* listedIds("dev"), "money");
-        assert.strictEqual(
-          yield* reasonOf(KinSpaces.view(who("dev"), { orgId, space: "money" })),
-          "not_found",
-        );
+        // Switched off again, Money closes, project or not.
+        yield* sql`UPDATE kin_people SET sees_money = 0 WHERE person_id = ${id("dev")}`;
+        yield* scopesNamed(orgId);
+        yield* shut;
       }).pipe(Effect.provide(layer)),
   );
 
-  it.effect(
-    "Clients is listed for a project lead with their client's name only, as it already opens",
-    () =>
-      Effect.gen(function* () {
-        const { lead } = yield* seedLead;
-        assert.notInclude(yield* listedIds("dev"), "clients");
-        yield* lead;
-        yield* Clients.reader(who("dev"), orgId);
-        assert.include(yield* listedIds("dev"), "clients");
-        const clients = (yield* KinSpaces.view(who("dev"), { orgId, space: "clients" })).lists.find(
-          (one) => one.list === "clients",
-        );
-        assert.deepStrictEqual(
-          clients?.rows.map((row) => row.values),
-          [{ title: "Invented Harbour Works" }],
-        );
-        // Deals stay with the Clients switch: Prospects is still not his.
-        assert.notInclude(yield* listedIds("dev"), "prospects");
-        assert.include(yield* listedIds("zoya"), "clients");
-      }).pipe(Effect.provide(layer)),
+  it.effect("Clients is never listed for a project lead without the Clients switch", () =>
+    Effect.gen(function* () {
+      const { lead } = yield* seedLead;
+      assert.notInclude(yield* listedIds("dev"), "clients");
+      yield* lead;
+      assert.strictEqual(yield* reasonOf(Clients.reader(who("dev"), orgId)), "not_allowed");
+      for (const space of ["clients", "prospects"])
+        assert.notInclude(yield* listedIds("dev"), space);
+      assert.include(yield* listedIds("zoya"), "clients");
+    }).pipe(Effect.provide(layer)),
   );
 
   it.effect(

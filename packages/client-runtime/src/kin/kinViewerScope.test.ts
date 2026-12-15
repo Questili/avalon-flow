@@ -28,28 +28,12 @@ describe("kinViewerScope", () => {
     expect(kinNothingShown("clients", kinViewerScope(null))?.title).toBe("No clients you can see");
   });
 
-  it("names team figures on Money only to someone with Can see Money", () => {
-    const projects = ["Invented launch", "Invented app"];
-    expect(kinScopeNote("money", kinViewerScope(me("member")))).toBe(
-      "Only figures shared with the team.",
-    );
-    expect(kinScopeNote("money", kinViewerScope(me("member", projects)))).toBe(
-      "Only figures shared with the team, and money filed under Invented launch and Invented app.",
-    );
-    const leadOnly = kinViewerScope(me("member", projects, false));
-    expect(kinScopeNote("money", leadOnly)).toBe(
-      "Only money filed under Invented launch and Invented app.",
-    );
-    expect(kinNothingShown("money", leadOnly)?.detail).toBe(
-      "Money filed under Invented launch and Invented app shows here. There is none yet.",
-    );
-
-    // The names join in the reader's language, not English "and".
-    expect(kinScopeNote("money", leadOnly, undefined, "fr")).toBe(
-      "Only money filed under Invented launch et Invented app.",
-    );
-    expect(kinNothingShown("money", leadOnly, undefined, "de")?.detail).toBe(
-      "Money filed under Invented launch und Invented app shows here. There is none yet.",
+  it("promises no project's money to its lead: leading is a label", () => {
+    const lead = kinViewerScope(me("member", ["Invented launch"], false));
+    expect(lead.money).toBe(false);
+    expect(kinScopeNote("money", lead)).toBe("Only figures shared with the team.");
+    expect(kinNothingShown("money", lead)?.detail).toBe(
+      "The owner or a co-owner shares invoices, payments and expenses with the team. None are shared yet.",
     );
   });
 });

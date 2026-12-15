@@ -14,7 +14,7 @@ import { peopleBehind } from "../lead/Audience.ts";
 import { resolveLead } from "../lead/LeadMemory.ts";
 import { accessOf } from "../people/KinAccess.ts";
 import { sectionOnFor } from "../shell/KinShell.ts";
-import { allSeeClients, ledProjects } from "../work/teamView.ts";
+import { allSeeClients } from "../work/teamView.ts";
 import { KIN_PLACES } from "./places.ts";
 
 type Role = keyof (typeof KIN_PLACES)[number]["roles"];
@@ -286,7 +286,7 @@ const DEAL_PLACES: ReadonlySet<string> = new Set([
   "deal-concern-deals",
 ]);
 // Places whose screens need the Clients switch (`Deals.switchedOn`, the Prospects Space, stage
-// editing): a project lead alone doesn't open them.
+// editing): being on a project alone doesn't open them.
 const NEEDS_CLIENTS: ReadonlySet<string> = new Set([
   ...DEAL_PLACES,
   "space-prospects",
@@ -595,12 +595,9 @@ export const handlers = McpToolAccess.toLayer(KinPlaceToolkit, {
           const withoutClients = !(yield* allSeeClients(lead.orgId, team));
           return placeAnswer(about, "member", { withoutClients, dealsOff });
         }
-        const access = yield* accessOf(lead.orgId, person);
-        const role =
-          access === "member" && (yield* ledProjects(lead.orgId, person)).length > 0
-            ? "lead"
-            : (access ?? "member");
-        const teammate = role === "lead" || role === "member";
+        // Leading a project is a label: a lead reaches what a member does.
+        const role = (yield* accessOf(lead.orgId, person)) ?? "member";
+        const teammate = role === "member";
         const withoutClients = teammate && !(yield* allSeeClients(lead.orgId, [person]));
         return placeAnswer(about, role, { withoutClients, dealsOff });
       },
