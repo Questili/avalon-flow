@@ -90,6 +90,7 @@ export const CARD_HANDOVERS = {
   mark_bill_paid: "books",
   correct_payment: "books",
   invoice_amount: "books",
+  repay_partner: "books",
   bill_duplicate: "books",
   bill_sender: "books",
   create_list: "company",
@@ -114,6 +115,14 @@ export const isMoneyAskPlan = (plan: CardPlan) =>
   plan.kind === "undo_repaid" ||
   plan.kind === "bill_duplicate" ||
   plan.kind === "issue_invoice";
+
+/**
+ * A card whose every plan is a cost `personId` paid themselves: the one money card put to anyone
+ * below the owner level, to that payer alone (`owedExpense.ts`).
+ */
+export const ownExpenseCard = (plans: ReadonlyArray<CardPlan | undefined>, personId: string) =>
+  plans.length > 0 &&
+  plans.every((plan) => plan?.kind === "owed_expense" && plan.personId === personId);
 
 /** Plans that send or cancel outbound mail: always asked privately of the decider. */
 export const isMailAskPlan = (plan: CardPlan) =>
