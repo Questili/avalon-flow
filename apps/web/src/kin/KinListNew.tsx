@@ -25,9 +25,10 @@ import {
 } from "../components/ui/select";
 import { KinSettingsField, KinSettingsFormDialog } from "./settings/KinSettingsControls";
 import { useKinListNew } from "./useKinMoney";
+import { useKinOwnerLevel } from "./useKinOwnerLevel";
 import type { KinWorkTarget } from "./useKinWork";
 
-/** Lists' New list: the button and its form, for the owner level only. Opens the list it made. */
+/** Lists' New list: the button and its form. Opens the list it made. */
 export function KinListNewButton(
   props: KinWorkTarget & { readonly onMade: (list: KinListId) => void },
 ) {
@@ -54,6 +55,10 @@ function NewListDialog(
 ) {
   const m = useMessages();
   const { create } = useKinListNew(props);
+  const ownerLevel = useKinOwnerLevel(props.environmentId);
+  const fieldTypes = ownerLevel
+    ? KIN_LIST_NEW_FIELD_TYPES
+    : KIN_LIST_NEW_FIELD_TYPES.filter((type) => type !== "money");
   const [initial] = useState(kinListNewEmptyDraft);
   const [draft, setDraft] = useState<KinListNewDraft>(initial);
   const [rows, setRows] = useState(0);
@@ -142,7 +147,7 @@ function NewListDialog(
                       onChange={(event) => editField(field.id, { label: event.target.value })}
                     />
                     <Select
-                      items={KIN_LIST_NEW_FIELD_TYPES.map((type) => ({
+                      items={fieldTypes.map((type) => ({
                         value: type,
                         label: m(COPY.types[type]),
                       }))}
@@ -159,7 +164,7 @@ function NewListDialog(
                         <SelectValue />
                       </SelectTrigger>
                       <SelectPopup>
-                        {KIN_LIST_NEW_FIELD_TYPES.map((type) => (
+                        {fieldTypes.map((type) => (
                           <SelectItem key={type} value={type}>
                             {m(COPY.types[type])}
                           </SelectItem>
@@ -219,17 +224,19 @@ function NewListDialog(
           />
         )}
       </KinSettingsField>
-      <div className="flex flex-col gap-0.5">
-        <label className="flex min-h-9 items-center gap-2 text-sm text-foreground">
-          <Checkbox
-            checked={draft.amount}
-            disabled={saving}
-            onCheckedChange={(checked) => edit({ amount: checked === true })}
-          />
-          {m(COPY.amount)}
-        </label>
-        <p className="ps-6 text-xs text-muted-foreground">{m(COPY.amountHelp)}</p>
-      </div>
+      {ownerLevel ? (
+        <div className="flex flex-col gap-0.5">
+          <label className="flex min-h-9 items-center gap-2 text-sm text-foreground">
+            <Checkbox
+              checked={draft.amount}
+              disabled={saving}
+              onCheckedChange={(checked) => edit({ amount: checked === true })}
+            />
+            {m(COPY.amount)}
+          </label>
+          <p className="ps-6 text-xs text-muted-foreground">{m(COPY.amountHelp)}</p>
+        </div>
+      ) : null}
     </KinSettingsFormDialog>
   );
 }
