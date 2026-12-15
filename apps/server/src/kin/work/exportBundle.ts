@@ -65,6 +65,13 @@ import { numbersFor, budgetsFor, linksFor, statementsFor } from "./exportFigures
 import { agentsFor, companyFor, projectMembersFor } from "./exportCompany.ts";
 import { socialPostsFor } from "./exportSocial.ts";
 import { assignmentsFor, entryHistoryFor, numberSeriesFor } from "./exportHistory.ts";
+import {
+  connectionsFor,
+  fileHistoryFor,
+  mailRulesFor,
+  promisesFor,
+  settingsFor,
+} from "./exportSettings.ts";
 import * as OwnerDocs from "./ownerDocs.ts";
 import { zipStream, type ZipEntry } from "./zipStream.ts";
 
@@ -107,6 +114,29 @@ export const EXPORT_READS = [
   "kin_social_posts",
   "kin_number_series",
   "kin_record_changes",
+  "kin_trigger_settings",
+  "kin_company_settings",
+  "kin_company_shell",
+  "kin_space_bars",
+  "kin_space_editors",
+  "kin_budget_limits",
+  "kin_picture_settings",
+  "kin_agent_defaults",
+  "kin_team_agents",
+  "kin_visual_hosts",
+  "kin_visual_seal",
+  "kin_recipe_defaults",
+  "kin_reach_limits",
+  "kin_connections",
+  "kin_connection_tools",
+  "kin_github_watch",
+  "kin_github_repo_prefs",
+  "kin_github_branch_guards",
+  "kin_mail_rules",
+  "kin_bill_senders",
+  "kin_bank_senders",
+  "kin_chat_promises",
+  "kin_file_changes",
 ] as const;
 
 /** Rows `kin import` takes as entries; the rest are rows of their own or files here. */
@@ -1086,7 +1116,7 @@ const make = Effect.fn("KinExport.make")(function* (
       : [
           `Redacted: ${heldBack} of these looked like they held a password or key, so they are marked redacted instead.`,
         ]),
-    "spaces.txt and spaces.jsonl  Layouts for your Spaces and the workflow summaries you can see.",
+    "spaces.txt and spaces.jsonl  Layouts, undo history, editors and workflows (with on/off state) for Spaces you can open.",
     "schedules.txt and schedules.jsonl  Schedules and check-ins in the company list, including recent completed items.",
     "numbers.txt and numbers.jsonl  Tracked numbers and recorded values, including corrections.",
     "budgets.txt and budgets.jsonl  Spending limits and this month’s spending.",
@@ -1101,7 +1131,12 @@ const make = Effect.fn("KinExport.make")(function* (
     "entry-history.txt and entry-history.jsonl  Every change to every entry, oldest first: who, when and each field's before and after.",
     "Entry history holds earlier values of notes and fields; values that look like passwords or keys are left out.",
     "docs/history/  Each doc's earlier versions as its History shows them. Earlier versions of file docs are not included.",
-    "Not included: private chats and memory you cannot open, connections and their keys, the Files Bin, settings, other people's Space layouts, chat pins and promises.",
+    "settings.txt and settings.jsonl  Company settings: time zone, quiet hours, warning/run settings, bar and dock sections, team bar pins and your own bar pins, daily work limits, picture settings, agent defaults, allowed visual hosts, doc recipe defaults and reach limits.",
+    "connections.txt and connections.jsonl  Connected services (company connections and tool modes, teammates' connected mailbox accounts, social profiles and GitHub watch/repo settings), with no tokens, keys, auth headers or mailbox contents.",
+    "mail-rules.txt and mail-rules.jsonl  Active and paused mail rules plus approved, waiting and declined billing and bank alert senders.",
+    "promises.txt and promises.jsonl  Your own chat promises from chats you can read. Company obligation entries are in avalon-flow.jsonl.",
+    "file-history.txt and file-history.jsonl  Files Activity and undo history for files you can open.",
+    "Not included: tokens, API keys, refresh tokens, passwords, recovery/pairing codes, sessions and bank details (security); archived chats (retired); private chats, private memory, private mail docs and other people's chat promises (only their reader sees them); other people's Space layouts, personal bar pins and personal workflow summaries (private preferences); personal mailbox contents (private); the Files Bin (trashed items); chat pins and background watches (view shortcuts and runtime loops); operational logs, queues, caches and usage counters (ephemeral host state).",
     "",
     `${EXPORT_RECORDS_FILE}  Clients, contacts, projects, every list and its entries with their payments, in the format \`kin import\` reads.`,
     `                   Restore it as the server owner on the computer running Avalon Flow with: kin import --file ${EXPORT_RECORDS_FILE} --apply`,
@@ -1163,6 +1198,11 @@ const make = Effect.fn("KinExport.make")(function* (
           Stream.concat(section("assignments", assignmentsFor(orgId))),
           Stream.concat(section("number-series", numberSeriesFor(orgId))),
           Stream.concat(section("entry-history", entryHistoryFor(orgId))),
+          Stream.concat(section("settings", settingsFor(viewer))),
+          Stream.concat(section("connections", connectionsFor(viewer))),
+          Stream.concat(section("mail-rules", mailRulesFor(viewer))),
+          Stream.concat(section("promises", promisesFor(viewer))),
+          Stream.concat(section("file-history", fileHistoryFor(viewer, actor))),
         ),
       ),
       Stream.concat(companyLogo),

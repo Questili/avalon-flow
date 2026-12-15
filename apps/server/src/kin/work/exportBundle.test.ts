@@ -351,6 +351,26 @@ describe("Download everything", () => {
         VALUES (${from}, 'doc1', 1, ${"z".repeat(6000)}, 'Invented doc', 'created', '', '[]',
           'person', 'owner', 'test:v0', ${NOW})`;
       yield* refused;
+      yield* sql`DELETE FROM kin_doc_versions WHERE org_id = ${from} AND record_id = 'doc1' AND version = 1`;
+      yield* allowed;
+      // Mail rules and file history count in the size pre-check too (written twice as .jsonl and .txt).
+      yield* sql`INSERT INTO kin_connections (org_id, connection_id, preset, label, kind, url_host,
+          auth, reach, state, created_at, updated_at)
+        VALUES (${from}, 'mail1', 'google', 'Studio mail', 'builtin', 'gmail.googleapis.com',
+          'oauth', 'open', 'active', ${NOW}, ${NOW})`;
+      const bigRule = "Check every message: " + "w".repeat(1600);
+      yield* sql`INSERT INTO kin_mail_rules (org_id, rule_id, connection_id, match_json, what,
+          agent_id, chat_id, said_by, source_event, content_sha256, state, monthly_cap,
+          created_at, updated_at)
+        VALUES (${from}, 'mr1', 'mail1', '{}', ${bigRule}, 'chief', 'desk', ${owner}, 'ev1',
+          ${sha256Hex("{}" + bigRule)}, 'on', 50, ${NOW}, ${NOW})`;
+      yield* refused;
+      yield* sql`DELETE FROM kin_mail_rules WHERE org_id = ${from}`;
+      yield* allowed;
+      yield* sql`INSERT INTO kin_file_changes (org_id, batch_id, file_id, op, actor_kind, actor_id,
+          to_name, at)
+        VALUES (${from}, 'b1', 'big', 'rename', 'person', ${owner}, ${"f".repeat(1600)}, ${NOW})`;
+      yield* refused;
     }).pipe(Effect.provide(layer)),
   );
   it.effect(
@@ -1489,6 +1509,16 @@ ${body}`;
           "number-series.txt",
           "entry-history.jsonl",
           "entry-history.txt",
+          "settings.jsonl",
+          "settings.txt",
+          "connections.jsonl",
+          "connections.txt",
+          "mail-rules.jsonl",
+          "mail-rules.txt",
+          "promises.jsonl",
+          "promises.txt",
+          "file-history.jsonl",
+          "file-history.txt",
           "docs/D-1 Brand guide.md",
           "docs/history/D-1 v1 Brand guide.md",
           `docs/D-1/${ATTACHMENT}.png`,
@@ -1616,6 +1646,29 @@ ${body}`;
         "kin_social_posts",
         "kin_number_series",
         "kin_record_changes",
+        "kin_trigger_settings",
+        "kin_company_settings",
+        "kin_company_shell",
+        "kin_space_bars",
+        "kin_space_editors",
+        "kin_budget_limits",
+        "kin_picture_settings",
+        "kin_agent_defaults",
+        "kin_team_agents",
+        "kin_visual_hosts",
+        "kin_visual_seal",
+        "kin_recipe_defaults",
+        "kin_reach_limits",
+        "kin_connections",
+        "kin_connection_tools",
+        "kin_github_watch",
+        "kin_github_repo_prefs",
+        "kin_github_branch_guards",
+        "kin_mail_rules",
+        "kin_bill_senders",
+        "kin_bank_senders",
+        "kin_chat_promises",
+        "kin_file_changes",
       ]);
 
       // Restore is kin import, into a company that has nothing yet.
@@ -1704,5 +1757,331 @@ ${body}`;
       ]);
       assert.deepStrictEqual(earlier(yield* unzip(yield* download(coOwner))), []);
     }).pipe(Effect.provide(layer)),
+  );
+  it.effect(
+    "exports company settings, mail rules, connections without secrets, promises, workflow states and file undo history",
+    () =>
+      Effect.gen(function* () {
+        yield* TestClock.setTime(NOW);
+        yield* org(from, "Invented Studio", owner);
+        yield* org(into, "Other Company", ownerInto);
+        const sql = yield* SqlClient.SqlClient;
+        yield* sql`INSERT INTO kin_people (person_id, org_id, handle, display_name, created_at, access)
+          VALUES (${coOwner}, ${from}, 'co', 'Meera', ${at}, 'co_owner'),
+            (${member}, ${from}, 'mate', 'Zoya', ${at}, 'member')`;
+        yield* sql`INSERT INTO kin_agents (agent_id, org_id, display_name, role, owner_person_id, created_at)
+          VALUES ('chief', ${from}, 'Chief', 'lead', ${owner}, ${at})`;
+        yield* sql`INSERT INTO kin_team_agents (org_id, agent_id, set_by, set_at)
+          VALUES (${from}, 'chief', ${owner}, ${NOW})`;
+
+        // 1. Company settings: clock/quiet hours, company settings, shell sections, bar pins,
+        //    budget limits, picture settings, agent defaults, visual hosts, doc defaults, reach limits.
+        yield* sql`UPDATE kin_trigger_settings
+          SET time_zone = 'Europe/Berlin', quiet_hours_json = '{"from":"21:30","to":"07:30"}'
+          WHERE org_id = ${from}`;
+        yield* sql`INSERT INTO kin_company_settings (org_id, settings_json, rev)
+          VALUES (${from}, '{"planWarnAtPercent":85,"dailyLimitWarnAtPercent":"off","milestoneLinking":"automatic","scheduledRunOwnerDailyCap":40}', 2)`;
+        yield* sql`INSERT INTO kin_company_shell (org_id, shell_json, rev, set_by, set_at)
+          VALUES (${from}, '[{"id":"clients","on":true,"name":"Customers","noun":"Customer"},{"id":"deals","on":false}]', 1, ${owner}, ${NOW})`;
+        // Team bar pins and owner's own personal bar pins appear; Meera's personal bar pins stay out.
+        yield* sql`INSERT INTO kin_space_bars (org_id, audience, rev, tabs_json)
+          VALUES (${from}, 'team', 1, '["tasks","clients"]'),
+            (${from}, ${`person:${owner}`}, 1, '["money"]'),
+            (${from}, ${`person:${coOwner}`}, 1, '["space:mine-meeraprivate01"]')`;
+        yield* sql`INSERT INTO kin_budget_limits (org_id, limits_json)
+          VALUES (${from}, '{"leadUnits":500000,"workerUnits":null,"teammateUnits":100000}')`;
+        yield* sql`INSERT INTO kin_picture_settings (org_id, monthly_limit, model, key_saved_at, updated_at, updated_by)
+          VALUES (${from}, 30, 'gpt-image-1', ${NOW}, ${NOW}, ${owner})`;
+        yield* sql`INSERT INTO kin_agent_defaults (org_id, models_json, scout_model_json)
+          VALUES (${from}, '{"instanceId":"claudeAgent","model":"invented-default"}', '{"instanceId":"claudeAgent","model":"invented-scout"}')`;
+        yield* sql`INSERT INTO kin_visual_hosts (org_id, host, added_by, created_at)
+          VALUES (${from}, 'charts.invented.example', ${owner}, ${NOW})`;
+        yield* sql`INSERT INTO kin_visual_seal (org_id, sealed_at, sealed_by)
+          VALUES (${from}, ${NOW}, ${owner})`;
+        yield* sql`INSERT INTO kin_recipe_defaults (org_id, list, recipe, set_by_person_id, set_at)
+          VALUES (${from}, 'invoices', 'clean-invoice', ${owner}, ${NOW}),
+            (${from}, 'quotes', ${"ghp_INVENTED" + "Q".repeat(28)}, ${owner}, ${NOW})`;
+        yield* sql`INSERT INTO kin_reach_limits (limit_id, org_id, one_kind, one_id, other_kind, other_id, set_by_person_id, set_at)
+          VALUES ('rl1', ${from}, 'agent', 'chief', 'person', ${member}, ${owner}, ${NOW})`;
+
+        // 2. Connections (without secrets): company MCP/mail, teammate mailbox metadata, social, GitHub.
+        yield* sql`INSERT INTO kin_connections (org_id, connection_id, preset, label, kind, url, url_host,
+            auth, auth_header, reach, state, account_label, note, send_as_json, instructions_text,
+            created_at, updated_at, last_ok_at)
+          VALUES (${from}, 'conn-mail', 'google', 'Billing Gmail', 'builtin', NULL, 'gmail.googleapis.com',
+            'oauth', NULL, 'open', 'active', 'billing@invented.example', 'Company billing mailbox',
+            '[{"address":"billing@invented.example","name":"Studio Billing","isDefault":true}]', NULL,
+            ${NOW}, ${NOW}, ${NOW}),
+          (${from}, 'conn-mcp', NULL, 'Inventory MCP', 'remote', ${`https://api.invented.example/mcp?token=${CANARY}`},
+            'api.invented.example', 'key', ${`X-Secret-${CANARY}`}, 'closed', 'active', NULL, 'Stock lookup',
+            NULL, ${`Outside instructions ${CANARY}`}, ${NOW}, ${NOW}, ${NOW}),
+          (${from}, 'conn-secret-note', NULL, 'Leaky Note MCP', 'remote', 'https://safe.invented.example/mcp',
+            'safe.invented.example', 'none', NULL, 'closed', 'active', NULL,
+            ${"note with ghp_INVENTED" + "C".repeat(28)}, NULL, NULL, ${NOW}, ${NOW}, NULL),
+          (${from}, 'conn-removed', NULL, ${`Removed ${CANARY}`}, 'remote', NULL, 'gone.invented.example',
+            'none', NULL, 'closed', 'active', NULL, NULL, NULL, NULL, ${NOW}, ${NOW}, NULL)`;
+        yield* sql`UPDATE kin_connections SET removed_at = ${NOW} WHERE org_id = ${from} AND connection_id = 'conn-removed'`;
+        yield* sql`INSERT INTO kin_connections (org_id, connection_id, preset, label, kind, url, url_host,
+            auth, reach, state, account_label, note, person_id, created_at, updated_at)
+          VALUES (${from}, 'conn-meera', 'google', 'Meera Mail', 'builtin', NULL, 'gmail.googleapis.com',
+            'oauth', 'closed', 'active', 'meera@invented.example', ${`Private note ${CANARY}`}, ${coOwner}, ${NOW}, ${NOW})`;
+        yield* sql`INSERT INTO kin_connection_tools (org_id, connection_id, tool_name, definition_json,
+            pin_digest, mode, suggested_mode, open_world, first_seen_at)
+          VALUES (${from}, 'conn-mcp', 'list_items', '{"name":"list_items"}', 'dig1', 'read', 'read', 0, ${NOW})`;
+        yield* sql`INSERT INTO kin_social_groups (org_id, group_id, party_id, service, profile_id,
+            profile_name, accounts_json, created_at)
+          VALUES (${from}, 'sg1', NULL, 'social', ${`prof-${CANARY}`}, 'Studio Social',
+            ${JSON.stringify([{ accountId: `acct-${CANARY}`, platform: "linkedin", name: "Invented Studio", handle: "@invented", problem: null }])}, ${NOW})`;
+        yield* sql`INSERT INTO kin_github_watch (org_id, login, started_at, next_at, since_at, repos_json)
+          VALUES (${from}, 'invented-owner', ${NOW}, ${NOW}, ${NOW},
+            '[{"repo":"invented-org/app","fork":false,"branch":"main"}]')`;
+        yield* sql`INSERT INTO kin_github_repo_prefs (org_id, repo, watched, mentions, updated_at)
+          VALUES (${from}, 'invented-org/app', 1, 1, ${NOW})`;
+        yield* sql`INSERT INTO kin_github_branch_guards (org_id, repo, branch, state, by_kin, checked_at)
+          VALUES (${from}, 'invented-org/app', 'main', 'protected', 1, ${NOW})`;
+
+        // 3. Mail rules & trusted billing/bank senders.
+        const matchOk = JSON.stringify({ from: "vendor@invented.example" });
+        const whatOk = "Log new utility bills as expenses.";
+        const whatSecret = "Forward with ghp_INVENTED" + "M".repeat(28);
+        yield* sql`INSERT INTO kin_mail_rules (org_id, rule_id, connection_id, match_json, what,
+            agent_id, chat_id, said_by, source_event, content_sha256, state, paused_why,
+            monthly_cap, fired, created_at, updated_at)
+          VALUES (${from}, 'rule-ok', 'conn-mail', ${matchOk}, ${whatOk}, 'chief', 'desk', ${owner},
+            ${`ev-${CANARY}`}, ${sha256Hex(matchOk + whatOk)}, 'paused', 'person', 25, 2, ${NOW}, ${NOW}),
+          (${from}, 'rule-secret', 'conn-mail', ${matchOk}, ${whatSecret}, 'chief', 'desk', ${owner},
+            'ev2', ${sha256Hex(matchOk + whatSecret)}, 'on', NULL, 10, 0, ${NOW}, ${NOW}),
+          (${from}, 'rule-gone', 'conn-mail', ${matchOk}, ${`Gone ${CANARY}`}, 'chief', 'desk', ${owner},
+            'ev3', ${sha256Hex(matchOk + `Gone ${CANARY}`)}, 'removed', NULL, 10, 0, ${NOW}, ${NOW})`;
+        yield* sql`INSERT INTO kin_bill_senders (org_id, address, name, state, seen_count, decided_by_person_id, decided_at, created_at)
+          VALUES (${from}, 'invoices@cloud.invented.example', 'Invented Cloud', 'approved', 4, ${owner}, ${NOW}, ${NOW}),
+            (${from}, 'removed@cloud.invented.example', ${CANARY}, 'removed', 1, ${owner}, ${NOW}, ${NOW})`;
+        yield* sql`INSERT INTO kin_bank_senders (org_id, address, bank_key, bank_name, accounts_json, state, decided_by_person_id, decided_at, created_at)
+          VALUES (${from}, 'alerts@bank.invented.example', 'invented-bank', 'Invented Bank', '["4821"]', 'approved', ${owner}, ${NOW}, ${NOW})`;
+
+        // 4. Promises: obligation entry (in avalon-flow.jsonl) + chat promises (owner's own only).
+        yield* sql`INSERT INTO kin_registers (org_id, register_id, name, key_prefix, built_in, created_at)
+          VALUES (${from}, 'work', 'Tasks', 'T', 1, ${NOW}), (${from}, 'docs', 'Docs', 'D', 1, ${NOW})
+          ON CONFLICT DO NOTHING`;
+        yield* sql`INSERT INTO kin_records (org_id, record_id, register_id, key, title, state, category,
+            owner_kind, owner_id, created_by_kind, origin_key, created_at, updated_at)
+          VALUES (${from}, 'ob1', 'work', 'T-99', 'File quarterly return', 'open', 'obligation',
+            'person', ${owner}, 'person', 'test:ob1', ${NOW}, ${NOW})`;
+        yield* sql`INSERT INTO kin_chats (chat_id, org_id, kind, direct_key, last_seq, created_at)
+          VALUES ('chat-shared', ${from}, 'team_group', NULL, 3, ${at})`;
+        yield* sql`INSERT INTO kin_chat_members (member_id, org_id, chat_id, principal_kind, person_id, role, joined_at, joined_seq)
+          VALUES ('m-owner', ${from}, 'chat-shared', 'person', ${owner}, 'owner', ${at}, 1),
+            ('m-co', ${from}, 'chat-shared', 'person', ${coOwner}, 'member', ${at}, 1)`;
+        yield* sql`INSERT INTO kin_messages (org_id, chat_id, message_id, seq, author_kind, author_person_id,
+            author_member_id, author_role, kind, body, mentions_json, status, created_at)
+          VALUES (${from}, 'chat-shared', 'pmsg-1', 1, 'human', ${owner}, 'm-owner', 'owner', 'text',
+              'I will send the updated timeline.', '[]', 'posted', ${at}),
+            (${from}, 'chat-shared', 'pmsg-2', 2, 'human', ${owner}, 'm-owner', 'owner', 'text',
+              'I will share the secret token.', '[]', 'posted', ${at}),
+            (${from}, 'chat-shared', 'pmsg-3', 3, 'human', ${coOwner}, 'm-co', 'member', 'text',
+              'Meera private promise text', '[]', 'posted', ${at})`;
+        yield* sql`INSERT INTO kin_chat_promises (org_id, person_id, message_id, position, title, state)
+          VALUES (${from}, ${owner}, 'pmsg-1', 0, 'Send the updated timeline', 'open'),
+            (${from}, ${owner}, 'pmsg-1', 1, 'Book studio shoot', 'done'),
+            (${from}, ${owner}, 'pmsg-2', 0, ${"Rotate ghp_INVENTED" + "P".repeat(28)}, 'open'),
+            (${from}, ${coOwner}, 'pmsg-3', 0, ${`Meera private promise ${CANARY}`}, 'open')`;
+
+        // 5. Space workflow on/off state (paused + peer owner on team space) & Space layout undo history.
+        const teamSpace = "team-ops01";
+        const teamBody = {
+          version: 1,
+          name: "Operations",
+          pages: [{ id: "home", title: "Home", blocks: [] }],
+        };
+        yield* sql`INSERT INTO kin_space_shapes (org_id, space_id, person_id, rev, body_json, set_by, via, why, set_at)
+          VALUES (${from}, ${teamSpace}, '', 1, ${JSON.stringify(teamBody)}, ${`person:${owner}`}, 'rpc', 'Initial layout', ${NOW - 1000}),
+            (${from}, ${teamSpace}, '', 2, ${JSON.stringify(teamBody)}, 'agent:chief', 'turn:w1', 'Added ops list', ${NOW})`;
+        yield* sql`INSERT INTO kin_space_editors (org_id, space_id, person_id)
+          VALUES (${from}, ${teamSpace}, ${member})`;
+        const ownerFlow = {
+          name: "Paused ops workflow",
+          start: { when: "button" },
+          steps: [{ action: "createTask", with: { title: "Check inventory" } }],
+        };
+        const peerFlow = {
+          name: "Meera team workflow",
+          start: { when: "button" },
+          steps: [{ action: "requestApproval", with: { question: `Peer secret ${CANARY}?` } }],
+        };
+        yield* sql`INSERT INTO kin_space_processes (org_id, process_id, space_id, person_id, agent_id, rev, version, status, event, changed_at)
+          VALUES (${from}, 'flow-paused', ${teamSpace}, ${owner}, 'chief', 1, 1, 'paused', 'button', ${NOW}),
+            (${from}, 'flow-peer', ${teamSpace}, ${coOwner}, 'chief', 1, 1, 'active', 'button', ${NOW})`;
+        yield* sql`INSERT INTO kin_process_versions (org_id, process_id, version, body, created_at)
+          VALUES (${from}, 'flow-paused', 1, ${JSON.stringify(ownerFlow)}, ${NOW}),
+            (${from}, 'flow-peer', 1, ${JSON.stringify(peerFlow)}, ${NOW})`;
+
+        // 6. Files undo / activity history: visible file change appears, another person's private mail file change stays out.
+        yield* sql`INSERT INTO kin_records (org_id, record_id, register_id, key, title, owner_kind,
+            owner_id, created_by_kind, origin_key, created_at, updated_at, category)
+          VALUES (${from}, 'priv-mail-doc', 'docs', 'D-50', 'Meera private mail', 'person', ${coOwner},
+            'person', 'test:priv-mail', ${NOW}, ${NOW}, 'reference')`;
+        const meeraPrivateMail = {
+          source: { kind: "mail", from: null, date: null, untrusted: true, privateTo: coOwner },
+          attachmentId: ATTACHMENT,
+          name: "MeeraMail.pdf",
+          mimeType: "application/pdf",
+          bytes: 12,
+          sha256: "fixture",
+          pages: null,
+          recipe: null,
+          inputsHash: "fixture",
+          workerId: "fixture",
+          number: null,
+          draft: false,
+        };
+        yield* sql`INSERT INTO kin_doc_versions (org_id, record_id, version, body, title, kind,
+            summary, operations_json, actor_kind, via, origin_key, file_json, created_at)
+          VALUES (${from}, 'priv-mail-doc', 1, '', 'Meera private mail', 'created', '', '[]',
+            'person', 'owner', 'test:priv-mail:1', ${JSON.stringify(meeraPrivateMail)}, ${NOW})`;
+        yield* sql`INSERT INTO kin_files (org_id, file_id, serial, kind, parent_id, name, name_key,
+            disk_name, disk_key, record_id, doc_version, created_at, changed_at, changed_by_kind)
+          VALUES (${from}, 'f-root', 1, 'folder', NULL, '', '', '', '', NULL, NULL, ${NOW}, ${NOW}, 'system'),
+            (${from}, 'f-pub', 2, 'file', 'f-root', 'Roadmap.pdf', 'roadmap.pdf', 'Roadmap.pdf', 'roadmap.pdf',
+              NULL, NULL, ${NOW}, ${NOW}, 'person'),
+            (${from}, 'f-secret', 3, 'file', 'f-root', ${"Key ghp_INVENTED" + "F".repeat(28)}, 'key-secret',
+              'key-secret', 'key-secret', NULL, NULL, ${NOW}, ${NOW}, 'person'),
+            (${from}, 'f-priv', 4, 'file', 'f-root', ${`MeeraPrivate ${CANARY}`}, 'meera-private',
+              'meera-private', 'meera-private', 'priv-mail-doc', 1, ${NOW}, ${NOW}, 'person')`;
+        yield* sql`INSERT INTO kin_file_changes (org_id, batch_id, file_id, op, actor_kind, actor_id,
+            to_parent, to_name, undone_in, at)
+          VALUES (${from}, 'batch-1', 'f-pub', 'make', 'person', ${owner}, 'f-root', 'Roadmap.pdf', 'batch-undo', ${NOW - 500}),
+            (${from}, 'batch-2', 'f-secret', 'make', 'person', ${owner}, 'f-root', ${"Key ghp_INVENTED" + "F".repeat(28)}, NULL, ${NOW - 200}),
+            (${from}, 'batch-3', 'f-priv', 'make', 'person', ${coOwner}, 'f-root', ${`MeeraPrivate ${CANARY}`}, NULL, ${NOW - 100})`;
+
+        // Member is still refused.
+        assert.strictEqual(
+          (yield* exportZip(from, member).pipe(Effect.flip)).reason,
+          "not_allowed",
+        );
+
+        const zip = yield* unzip(
+          Buffer.concat(yield* Stream.runCollect(yield* exportZip(from, owner))),
+        );
+
+        // Settings
+        for (const ext of ["jsonl", "txt"]) {
+          const settings = zip.get("settings." + ext)!.toString();
+          assert.include(settings, "Europe/Berlin");
+          assert.include(settings, "21:30");
+          assert.include(settings, "automatic");
+          assert.include(settings, "Customers");
+          assert.include(settings, "tasks");
+          assert.include(settings, "money");
+          assert.notInclude(settings, "meeraprivate01");
+          assert.include(settings, "500000");
+          assert.include(settings, "gpt-image-1");
+          assert.include(settings, "invented-default");
+          assert.include(settings, "charts.invented.example");
+          assert.include(settings, "clean-invoice");
+          assert.include(settings, "Zoya");
+        }
+        assert.include(
+          zip.get("MISSING.txt")!.toString(),
+          "settings  1 item did not pass the secret check",
+        );
+
+        // Connections
+        for (const ext of ["jsonl", "txt"]) {
+          const conns = zip.get("connections." + ext)!.toString();
+          assert.include(conns, "Billing Gmail");
+          assert.include(conns, "billing@invented.example");
+          assert.include(conns, "Inventory MCP");
+          assert.include(conns, "api.invented.example");
+          assert.include(conns, "list_items");
+          assert.include(conns, "meera@invented.example");
+          assert.include(conns, "Studio Social");
+          assert.include(conns, "@invented");
+          assert.include(conns, "invented-owner");
+          assert.include(conns, "invented-org/app");
+          assert.notInclude(conns, "Leaky Note MCP");
+        }
+        assert.include(
+          zip.get("MISSING.txt")!.toString(),
+          "connections  1 item did not pass the secret check",
+        );
+
+        // Mail rules & trusted senders
+        for (const ext of ["jsonl", "txt"]) {
+          const mailRules = zip.get("mail-rules." + ext)!.toString();
+          assert.include(mailRules, "Log new utility bills as expenses.");
+          assert.include(mailRules, "paused");
+          assert.include(mailRules, "invoices@cloud.invented.example");
+          assert.include(mailRules, "alerts@bank.invented.example");
+          assert.include(mailRules, "4821");
+          assert.notInclude(mailRules, "rule-secret");
+          assert.notInclude(mailRules, "rule-gone");
+        }
+        assert.include(
+          zip.get("MISSING.txt")!.toString(),
+          "mail-rules  1 item did not pass the secret check",
+        );
+
+        // Promises: obligation in avalon-flow.jsonl, owner's chat promises in promises.*, not Meera's.
+        assert.include(zip.get("avalon-flow.jsonl")!.toString(), "File quarterly return");
+        for (const ext of ["jsonl", "txt"]) {
+          const promises = zip.get("promises." + ext)!.toString();
+          assert.include(promises, "Send the updated timeline");
+          assert.include(promises, "Book studio shoot");
+        }
+        assert.include(
+          zip.get("MISSING.txt")!.toString(),
+          "promises  1 item did not pass the secret check",
+        );
+
+        // Space workflows on/off state, peer owner metadata without private summary, editors & layout history.
+        for (const ext of ["jsonl", "txt"]) {
+          const spaces = zip.get("spaces." + ext)!.toString();
+          assert.include(spaces, "Paused ops workflow");
+          assert.include(spaces, "paused");
+          assert.include(spaces, "Meera team workflow");
+          assert.include(spaces, "Meera");
+          assert.include(spaces, "Zoya");
+        }
+        const opsRow = zip
+          .get("spaces.jsonl")!
+          .toString()
+          .trimEnd()
+          .split("\n")
+          .map((row) => JSON.parse(row))
+          .find((row) => row.id === teamSpace);
+        assert.isAbove(opsRow.teamHistory.length, 0);
+        assert.strictEqual(
+          opsRow.workflows.find((w: { id: string }) => w.id === "flow-peer").summary,
+          "",
+        );
+
+        // File undo / activity history: visible file change appears, Meera's private mail file change stays out.
+        for (const ext of ["jsonl", "txt"]) {
+          const fh = zip.get("file-history." + ext)!.toString();
+          assert.include(fh, "Roadmap.pdf");
+          assert.include(fh, "batch-undo");
+        }
+        assert.include(
+          zip.get("MISSING.txt")!.toString(),
+          "file-history  1 item did not pass the secret check",
+        );
+
+        // README names every new file and every deliberate omission with its reason.
+        const readme = zip.get("README.txt")!.toString();
+        for (const file of [
+          "settings.txt and settings.jsonl",
+          "connections.txt and connections.jsonl",
+          "mail-rules.txt and mail-rules.jsonl",
+          "promises.txt and promises.jsonl",
+          "file-history.txt and file-history.jsonl",
+        ])
+          assert.include(readme, file);
+
+        // Zero secrets or private items of another person anywhere in the ZIP.
+        for (const [, body] of zip) {
+          assert.notInclude(body.toString(), CANARY);
+          assert.notInclude(body.toString(), "ghp_");
+        }
+      }).pipe(Effect.provide(layer)),
   );
 });

@@ -1,9 +1,11 @@
 import type { KinSpaceBlock, KinTriggerSchedule } from "@t3tools/contracts";
 import * as Effect from "effect/Effect";
+import * as Option from "effect/Option";
 import * as Stream from "effect/Stream";
 import type { PersonIdentity } from "../chat/KinIdentity.ts";
 import { KinScheduled } from "../scheduled/KinScheduled.ts";
 import * as Spaces from "../spaces/KinSpaces.ts";
+import { KIN_OWNER_LEVEL } from "./teamView.ts";
 
 const blockLines = (blocks: ReadonlyArray<KinSpaceBlock>, pad = "  "): string[] =>
   blocks.flatMap((block) => [
@@ -19,7 +21,7 @@ export const spacesFor = (viewer: PersonIdentity) =>
     Effect.gen(function* () {
       const { spaces } = yield* Spaces.list([viewer], viewer.orgId);
       return Stream.fromIterable(spaces).pipe(
-        Stream.mapEffect(({ id }) =>
+        Stream.mapEffect(({ id, archived }) =>
           Effect.gen(function* () {
             const {
               body,
@@ -27,24 +29,92 @@ export const spacesFor = (viewer: PersonIdentity) =>
               from,
               team,
               processes = [],
+              history: firstHistory,
+              historyBefore,
+              people,
             } = yield* Spaces.view([viewer], { orgId: viewer.orgId, space: id, homeOnly: true });
-            const workflows = processes.map(({ id, name, rev, status, summary }) => ({
-              id,
-              name,
-              rev,
-              status,
-              summary,
-            }));
+            const history = [...firstHistory];
+            let cursor = historyBefore;
+            for (let page = 0; page < 1000 && cursor !== undefined; page += 1) {
+              const next = yield* Spaces.history([viewer], {
+                orgId: viewer.orgId,
+                space: id,
+                before: cursor,
+              });
+              history.push(...next.notes);
+              cursor = next.next;
+            }
+            const teamHistory: typeof history = [];
+            if (team !== undefined && team.rev > 0) {
+              let before: number | undefined;
+              for (let step = 0; step < 1000 && (step === 0 || before !== undefined); step += 1) {
+                const page = yield* Spaces.viewWithMeta(
+                  [viewer],
+                  { orgId: viewer.orgId, space: id, homeOnly: true },
+                  KIN_OWNER_LEVEL,
+                  false,
+                  { team: true, ...(before === undefined ? {} : { before }) },
+                ).pipe(Effect.option);
+                if (Option.isNone(page)) break;
+                teamHistory.push(...page.value.view.history);
+                before = page.value.view.historyBefore;
+              }
+            }
+            const names = new Map(people.map((p) => [p.id, p.name] as const));
+            const editors = (team?.editors ?? []).map((pid) => names.get(`person:${pid}`) ?? pid);
+            const workflows = processes.map(
+              ({
+                id,
+                name,
+                rev,
+                status,
+                summary,
+                otherMaker,
+                manual,
+                recordList,
+                listArchived,
+              }) => ({
+                id,
+                name,
+                rev,
+                status,
+                summary,
+                ...(otherMaker === undefined ? {} : { otherMaker }),
+                ...(manual ? { manual: true } : {}),
+                ...(recordList === undefined ? {} : { recordList }),
+                ...(listArchived ? { listArchived: true } : {}),
+              }),
+            );
             return {
-              row: { id, rev, from, body, fields: team?.fields, workflows },
+              row: {
+                id,
+                rev,
+                from,
+                ...(archived ? { archived: true } : {}),
+                body,
+                fields: team?.fields,
+                ...(editors.length > 0 ? { editors } : {}),
+                workflows,
+                ...(history.length > 0 ? { history } : {}),
+                ...(teamHistory.length > 0 ? { teamHistory } : {}),
+              },
               text: [
-                `# ${body.name} (${id})`,
+                `# ${body.name} (${id})${archived ? " [archived]" : ""}`,
+                ...(editors.length > 0 ? [`Editors: ${editors.join(", ")}`] : []),
                 ...body.pages.flatMap((page) => [
                   page.title ?? page.id,
                   ...blockLines(page.blocks),
                 ]),
                 ...workflows.map(
-                  (flow) => `Workflow: ${flow.name} (${flow.status})\n${flow.summary}`,
+                  (flow) =>
+                    `Workflow: ${flow.name} (${flow.status}${flow.otherMaker ? `, by ${flow.otherMaker}` : ""})${flow.summary ? `\n${flow.summary}` : ""}`,
+                ),
+                ...history.map(
+                  (note) =>
+                    `Layout rev ${note.rev} (${note.at}) by ${note.by} (${note.via})${note.why ? `: ${note.why}` : ""}`,
+                ),
+                ...teamHistory.map(
+                  (note) => `Team layout rev ${note.rev} (${note.at}) by ${note.by} (${note.via})`,
                 ),
               ].join("\n"),
             };

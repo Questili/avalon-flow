@@ -236,9 +236,9 @@ The AI sign-ins live on the host, not on the device, so they keep working.
 
 ### Give them their data
 
-The owner or a co-owner downloads **Settings → Company details → Download everything**. Its `README.txt` says what it holds. In short: clients, contacts, projects and who is on them, lists, entries, payments, comments, docs and their files, the team, company memory in full, the standing rules, social posts, who each task is with and how it repeats, entry history, earlier doc versions, the last number in each numbering series, and the chats, files and folders the person downloading can open. `avalon-flow.jsonl` can be imported into another Avalon Flow with `kin import`.
+The owner or a co-owner downloads **Settings → Company details → Download everything**. Its `README.txt` says what it holds. In short: clients, contacts, projects and who is on them, lists, entries, payments, comments, docs and their files, the team, company memory in full, the standing rules, social posts, who each task is with and how it repeats, entry history, earlier doc versions, the last number in each numbering series, company settings, connected services (without tokens or keys), mail rules and trusted senders, the downloader's own chat promises, Spaces with workflows and layout history, Files undo history, and the chats, files and folders the person downloading can open. `avalon-flow.jsonl` can be imported into another Avalon Flow with `kin import`.
 
-It is not a full backup. It leaves out credentials, sessions and bank details; archived chats; private chats and memory the downloader can't open; connections and their keys; the Files Bin; settings; other people's Space layouts; and chat pins and promises.
+It is not a full backup. It leaves out credentials, sessions and bank details; archived chats; private chats, private memory, private mail docs and other people's chat promises; personal mailbox contents; other people's Space layouts, personal bar pins and personal workflow summaries; the Files Bin; chat pins and background watches; and operational logs, queues, caches and usage counters.
 
 Wait until the owner confirms they opened the ZIP.
 
