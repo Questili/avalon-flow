@@ -242,7 +242,7 @@
       "schema": 299
     },
     "kin_schedule": {
-      "desc": 753,
+      "desc": 859,
       "schema": 907
     },
     "kin_schedule_control": { "desc": 137, "schema": 152 },
@@ -268,7 +268,7 @@
     },
     "list_define": {
       "desc": 651,
-      "schema": 2565
+      "schema": 2739
     },
     "mail_rule": {
       "desc": 446,

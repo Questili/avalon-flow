@@ -1868,7 +1868,7 @@ it.effect(
         })})`;
       yield* KinShell.set(orgId, personId, 4, [{ id: "list:stock", on: true }]);
       expect((yield* prompt.build(input)).split(TURN_DIVIDER)[1]).toContain(
-        '# This company\n\nList sections: use records_query, record_create and record_update.\nUse list_define for number warnings (check) or to remind whoever holds an entry on its date only (remindOn).\nIf a rule can\'t watch it (days before a date, a private list), say so in one sentence and offer a schedule for approval. Don\'t start it unasked or create tasks now.\n- "Stock" (list stock, private): onHand number, reorderPoint number, counted yesno; states open "In stock", done, dropped; Avalon Flow warns when onHand is below reorderPoint.\n\n',
+        '# This company\n\nList sections: use records_query, record_create and record_update.\nUse list_define for number warnings (check) or to remind whoever holds an entry on its date only (remindOn).\nTo act days before or after a date on a team list, an owner or co-owner can have a Space workflow do it (space_catalogue). If nothing can watch it (a private list), say so in one sentence and offer a schedule for approval. Don\'t start it unasked or create tasks now.\n- "Stock" (list stock, private): onHand number, reorderPoint number, counted yesno; states open "In stock", done, dropped; Avalon Flow warns when onHand is below reorderPoint.\n\n',
       );
       yield* sql`UPDATE kin_registers SET definition_json=json_set(definition_json,
         '$.team',json('true'),'$.teamSince',0) WHERE register_id='stock'`;
