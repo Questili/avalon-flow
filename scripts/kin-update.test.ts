@@ -46,6 +46,8 @@ LITESTREAM_STATE=inactive
 LITESTREAM_ENABLED=0
 LITESTREAM_STOP_FAIL=0
 LITESTREAM_STAYS_STATE=""
+SERVER_ENABLED=1
+BACKUP_TIMER_ENABLED=1
 systemctl() {
   echo "systemctl $*" >>"$HOME/calls"
   case "$*" in
@@ -62,6 +64,8 @@ systemctl() {
     *"--user cat kin-litestream"*) [ "$LITESTREAM_STATE" != "inactive" ] || [ "$LITESTREAM_ENABLED" = 1 ] ;;
     *"is-active --quiet kin-litestream"*) [ "$LITESTREAM_STATE" = "active" ] ;;
     *"is-enabled --quiet kin-litestream"*) [ "$LITESTREAM_ENABLED" = 1 ] ;;
+    *"is-enabled --quiet kin-server"*) [ "$SERVER_ENABLED" = 1 ] ;;
+    *"is-enabled --quiet kin-backup.timer"*) [ "$BACKUP_TIMER_ENABLED" = 1 ] ;;
     *"stop kin-litestream"*)
       if [ "$LITESTREAM_STOP_FAIL" = 1 ]; then return 1; fi
       if [ -n "$LITESTREAM_STAYS_STATE" ]; then
@@ -489,7 +493,7 @@ printf 'KIN_BUILD_COMMIT=${"b".repeat(40)}\\0' >"$PROC_DIR/123/environ"
     expect(out.at(-1)).toBe("status 1");
   });
 
-  it("says nightly backups are off without backup.env, even after a recent good backup", () => {
+  it("says nightly backups are off without backup.env, and fails when the backup timer or kin-server won't start after a reboot", () => {
     const sha = "a".repeat(40);
     const { out, said } = onFakeHost(`
 source "$(dirname "$SCRIPT")/health.sh" || exit 1
@@ -506,7 +510,12 @@ echo '{"ok":true,"lastGoodAt":1799996400000}' >"$BACKUP_STATUS"
 (health_main --json); echo "status $?"
 (health_main | grep backup)
 mkdir -p "$(dirname "$BACKUP_ENV")" && touch "$BACKUP_ENV"
-(health_main --json); echo "status $?"`);
+(health_main --json); echo "status $?"
+BACKUP_TIMER_ENABLED=0
+(health_main --json); echo "status $?"
+BACKUP_TIMER_ENABLED=1 SERVER_ENABLED=0
+(health_main --json); echo "status $?"
+(health_main | grep service)`);
     const off = JSON.parse(out[0]!);
     expect(off.backup, said).toEqual({
       ok: false,
@@ -520,6 +529,25 @@ mkdir -p "$(dirname "$BACKUP_ENV")" && touch "$BACKUP_ENV"
     const on = JSON.parse(out[3]!);
     expect(on.backup).toEqual({ ok: true, detail: "60 min old" });
     expect(out[4]).toBe("status 0");
+    const timerOff = JSON.parse(out[5]!);
+    expect(timerOff.backup).toEqual({
+      ok: false,
+      detail:
+        "60 min old; nightly backups won't run: systemctl --user enable --now kin-backup.timer",
+      value: "60 min old",
+    });
+    expect(timerOff.service.ok).toBe(true);
+    expect(out[6]).toBe("status 1");
+    const serverOff = JSON.parse(out[7]!);
+    expect(serverOff.service).toEqual({
+      ok: false,
+      detail: "running, but won't start after a reboot: systemctl --user enable kin-server",
+    });
+    expect(serverOff.backup.ok).toBe(true);
+    expect(out[8]).toBe("status 1");
+    expect(out[9]).toBe(
+      "FAIL service: running, but won't start after a reboot: systemctl --user enable kin-server",
+    );
   });
 
   it("backs up before migrating, switches to a healthy build, and prunes old builds and backups", () => {

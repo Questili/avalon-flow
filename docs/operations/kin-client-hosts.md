@@ -269,6 +269,8 @@ Do not wipe the host until the owner has exported their data (**Download everyth
 
    The script stops and disables the server and timers, removes the data directory contents (`userdata`, `worktrees`, `workflows`, `caches`, `service.env`), `~/kin-update-backups`, `~/kin-clear-all-backup`, local temp staging (`~/.cache/kin-tmp` and any `kin`-owned `TMPDIR` under home), and `~/.config/kin/backup.env`, then prints a receipt (also saved in `~kin/`, path printed) with no company content or secrets. It uses plain deletion, not secure erase: disk-level erasure is destroying the server and its volumes at the provider.
 
+   The services stay off, including after a reboot. To reuse the host for another company, rerun root's `setup.sh` to turn them back on; a successful `restore.sh` also turns them back on.
+
 4. **Copy the receipt off the host** before destroying it: the receipt file lives in `~kin/` and dies with the server. Keep it for the client and your records.
 
 5. **Finish the operator checklist** printed in the receipt, in order:

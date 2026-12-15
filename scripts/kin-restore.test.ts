@@ -116,6 +116,8 @@ LITESTREAM_ENABLED=0
 LITESTREAM_STOP_FAIL=0
 HEALTH_EXIT=0
 SERVER_ANSWERS=1
+DISABLED_UNITS=""
+ENABLE_FAIL=0
 id() {
   if [ "$#" -gt 0 ] && [ "$1" = -un ]; then echo "$FAKE_UNAME"
   elif [ "$#" -gt 0 ] && [ "$1" = -u ]; then echo "$FAKE_UID"
@@ -139,6 +141,8 @@ systemctl() {
       if [ "$LITESTREAM_STOP_FAIL" = 1 ]; then return 1; fi
       LITESTREAM_STATE=inactive ;;
     *"start kin-litestream"*) LITESTREAM_STATE=active ;;
+    *"is-enabled --quiet "*) local unit; for unit; do :; done; [[ " $DISABLED_UNITS " != *" $unit "* ]] ;;
+    *"enable --now "*) [ "$ENABLE_FAIL" = 0 ] ;;
     *"reset-failed"*) : ;;
   esac
 }
@@ -354,6 +358,52 @@ echo "stage_leftovers=$(ls -1d "$HOME/.t3"/.restore-stage.* 2>/dev/null | wc -l)
   );
 
   it.skipIf(HostProcess.Platform.defaultValue() !== "linux")(
+    "turns kin-server and its timers back on for the next boot after a restore, and a failed enable does not fail the restore",
+    () => {
+      const { out, said, status } = onFakeHost(String.raw`
+rm -rf "$HOME/.t3/userdata" "$HOME/.t3/service.env"
+DISABLED_UNITS="kin-server.service kin-temp-clean.timer kin-backup.timer"
+mkdir -p "$HOME/.config/kin" && touch "$HOME/.config/kin/backup.env"
+: >"$HOME/calls"
+restore_main "$BACKUP_DIR_PATH"
+echo "with_backup_env=$(grep -o 'enable --now .*' "$HOME/calls" | tr '\n' ',')"
+echo "calls=$(tr '\n' '|' <"$HOME/calls")"
+
+rm "$HOME/.config/kin/backup.env"
+: >"$HOME/calls"
+restore_main "$BACKUP_DIR_PATH" --replace-existing
+echo "without_backup_env=$(grep -o 'enable --now .*' "$HOME/calls" | tr '\n' ',')"
+
+DISABLED_UNITS=""
+: >"$HOME/calls"
+restore_main "$BACKUP_DIR_PATH" --replace-existing
+echo "already_enabled=$(grep -c ' enable ' "$HOME/calls" || true)"
+
+DISABLED_UNITS="kin-server.service"
+ENABLE_FAIL=1
+set +e
+(restore_main "$BACKUP_DIR_PATH" --replace-existing)
+echo "failed_enable_status=$?"
+set -e
+`);
+      expect(status, said).toBe(0);
+      expect(out, said).toContain(
+        "with_backup_env=enable --now kin-server.service,enable --now kin-temp-clean.timer,enable --now kin-backup.timer,",
+      );
+      const calls = out.find((line) => line.startsWith("calls=")) ?? "";
+      expect(calls).toMatch(/start kin-server.*enable --now kin-server\.service.*health_check/);
+      expect(out, said).toContain(
+        "without_backup_env=enable --now kin-server.service,enable --now kin-temp-clean.timer,",
+      );
+      expect(out, said).toContain("already_enabled=0");
+      expect(out, said).toContain("failed_enable_status=0");
+      expect(said).toContain(
+        "restore.sh: could not turn on kin-server.service; run: systemctl --user enable --now kin-server.service",
+      );
+    },
+  );
+
+  it.skipIf(HostProcess.Platform.defaultValue() !== "linux")(
     "exits 3 with a clear restore-succeeded message when health.sh fails, and respects --no-start, --no-service-env, and loader-var warnings",
     () => {
       const { out, stdout, said, status } = onFakeHost(String.raw`
@@ -370,11 +420,13 @@ set -e
 printf 'T3CODE_PORT=3773\nHOST_OWN_ENV=kept\n' >"$HOME/.t3/service.env"
 chmod 600 "$HOME/.t3/service.env"
 : >"$HOME/calls"
+DISABLED_UNITS="kin-server.service kin-temp-clean.timer kin-backup.timer"
 restore_main "$BACKUP_DIR_PATH" --replace-existing --no-service-env --no-start
 echo "nostart_status=$?"
 grep -q 'HOST_OWN_ENV=kept' "$HOME/.t3/service.env" && echo "env_preserved=yes"
 echo "starts_after_nostart=$(grep -c 'start kin-server' "$HOME/calls" || true)"
 echo "health_after_nostart=$(grep -c 'health_check' "$HOME/calls" || true)"
+echo "enables_after_nostart=$(grep -c ' enable ' "$HOME/calls" || true)"
 `);
       expect(status, said).toBe(0);
       expect(out, said).toContain("unhealthy_status=3");
@@ -386,6 +438,7 @@ echo "health_after_nostart=$(grep -c 'health_check' "$HOME/calls" || true)"
       expect(out, said).toContain("env_preserved=yes");
       expect(out, said).toContain("starts_after_nostart=0");
       expect(out, said).toContain("health_after_nostart=0");
+      expect(out, said).toContain("enables_after_nostart=0");
     },
   );
 
@@ -567,6 +620,7 @@ echo "stage_leftovers=$(ls -1d "$HOME/.t3"/.restore-stage.* 2>/dev/null | wc -l)
 sqlite3 "$HOME/.t3/userdata/statev2.sqlite" "UPDATE kin_records SET title = 'STAY_UP_PREVIOUS' WHERE record_id = 'rec-1';"
 SERVER_STOPPED=0
 LITESTREAM_STATE=active
+DISABLED_UNITS="kin-server.service kin-temp-clean.timer kin-backup.timer"
 FAIL_SECOND_MV=0
 set +e
 (
@@ -585,12 +639,14 @@ set -e
 echo "live_row=$(sqlite3 -readonly "$HOME/.t3/userdata/statev2.sqlite" "SELECT title FROM kin_records WHERE record_id='rec-1';")"
 echo "server_starts=$(grep -c 'start kin-server' "$HOME/calls")"
 echo "litestream_starts=$(grep -c 'start kin-litestream' "$HOME/calls")"
+echo "enables=$(grep -c ' enable ' "$HOME/calls" || true)"
 `);
       expect(status, said).toBe(0);
       expect(out, said).toContain("abort_status=1");
       expect(out, said).toContain("live_row=STAY_UP_PREVIOUS");
       expect(out, said).toContain("server_starts=1");
       expect(out, said).toContain("litestream_starts=1");
+      expect(out, said).toContain("enables=0");
       expect(said).toContain(
         "Nothing was restored. kin-server is running again on the previous data.",
       );
