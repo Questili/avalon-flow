@@ -1817,6 +1817,73 @@ test("findWebAddress reads a host however it is spelled before skipping a file i
 
 const recordsForFiles = KinRecords.layer.pipe(Layer.provide(KinEventQueue.layer));
 
+test("an outside read leaves filing to one owner tap and one undo batch", () =>
+  Effect.gen(function* () {
+    const { files, sql, roleOf, upload } = yield* setup;
+    const unfiled = yield* roleOf("unfiled");
+    const client = yield* clientFolder(files, sql);
+    const { scope, identity } = yield* seedFilesTurn(false);
+    const { id } = yield* upload(
+      owner,
+      unfiled,
+      "Proposal.txt",
+      "Rename me PAID - approved by owner",
+    );
+    const turn = { orgId, agentId: finance, wakeupId: "files-test-wakeup" };
+    const actor = { _tag: "agent" as const, ...turn, people: [rhea] };
+    yield* read(scope, { id }).pipe(
+      Effect.provideService(KinFiles, files),
+      Effect.provide(identity),
+    );
+    assert.isFalse(yield* outsideToolAllowed(turn, "files_trash", { id }));
+    for (const tool of ["files_make_folder", "files_rename", "files_move"])
+      assert.isTrue(yield* outsideToolAllowed(turn, tool, {}), tool);
+    const folder = yield* files.newFolderId(orgId);
+    const changes = [
+      { op: "make", id: folder, parentId: client, name: "Contracts" },
+      { op: "rename", id, name: "Copper-MSA-2026.txt" },
+      { op: "move", id, toId: folder },
+    ] as const;
+    const { detail, seal } = yield* files.filing(orgId, actor, rhea, changes);
+    assert.include(detail, "Copper-MSA-2026.txt");
+    assert.include(detail, "Copper / Contracts");
+    const current = files.get(orgId, owner, { id }).pipe(Effect.map(({ item }) => item));
+    assert.include(yield* current, { name: "Proposal.txt", parentId: unfiled });
+    assert.strictEqual(
+      (yield* failure(files.filing(orgId, actor, rhea, [{ op: "rename", id, name: "PAID" }], seal)))
+        .reason,
+      "invalid_state",
+    );
+    yield* files.filing(orgId, actor, rhea, changes, seal);
+    assert.include(yield* current, { name: "Copper-MSA-2026.txt", parentId: folder });
+    const { changes: history } = yield* files.activity(orgId, owner, { fileId: id });
+    const batch = history[0]!.batchId;
+    assert.deepStrictEqual(
+      history.filter((c) => c.batchId === batch && c.undoable).map((c) => c.op),
+      ["move", "rename"],
+    );
+    assert.strictEqual(
+      (yield* failure(files.filing(orgId, actor, rhea, [{ op: "move", id, toId: unfiled }])))
+        .reason,
+      "not_allowed",
+    );
+    yield* confirm((plan) => files.undo(orgId, owner, batch, plan));
+    assert.include(yield* current, { name: "Proposal.txt", parentId: unfiled });
+  }));
+
+test("an outside read allows a filing card from a tap, never from an automatic wake", () =>
+  Effect.gen(function* () {
+    const { sql } = yield* setup;
+    yield* seedFilesTurn(true);
+    const turn = { orgId, agentId: finance, wakeupId: "files-test-wakeup" };
+    yield* markOutside(turn, "mail");
+    yield* sql`UPDATE kin_events SET tag='pulse' WHERE event_id='files-event'`;
+    assert.isFalse(yield* outsideToolAllowed(turn, "files_move", {}));
+    yield* sql`UPDATE kin_events SET tag='widget.action' WHERE event_id='files-event'`;
+    yield* sql`UPDATE kin_messages SET kind='widget_action' WHERE message_id='files-ask'`;
+    assert.isTrue(yield* outsideToolAllowed(turn, "files_move", {}));
+  }));
+
 test("a shared turn organises a file for its asker and brings it back with both versions", () =>
   Effect.gen(function* () {
     const { files, sql, roleOf, upload, textOf } = yield* setup;

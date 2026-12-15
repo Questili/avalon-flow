@@ -1507,7 +1507,12 @@ const make = Effect.gen(function* () {
         AND m.kind = 'text' AND m.body <> '' AND m.status = 'posted'
         AND m.message_id <> ${input.messageId}
       LIMIT 1`;
-    return earlier.length === 0 ? ("page" as const) : null;
+    if (earlier.length > 0) return null;
+    // Beside the turn's own page (`kin_visual`) the text is its takeaway and keeps no heading.
+    const page = yield* sql`SELECT 1 FROM kin_turn_figures WHERE org_id = ${input.orgId}
+      AND wakeup_id = ${input.wakeupId} AND chat_id = ${input.chatId} AND kind = 'visual'
+      AND message_id IS NULL LIMIT 1`;
+    return page.length > 0 ? ("brief" as const) : ("page" as const);
   });
   /** The stored form and body: the brief's page, or a card's empty message it joins, opens headed. */
   const briefed = (form: "page" | "brief" | null, body: string, prior = "") => ({

@@ -1,6 +1,7 @@
 /**
  * Mail as text an agent can read: the plain part when there is one, else the HTML with hidden
- * text dropped, and bodies of sign-in and security mail withheld. All of it stays outside text.
+ * text dropped, plus sender-check verdict parsing. Sign-in code/link guarding lives in
+ * `mailSecretGuard.ts`.
  */
 
 import { isPlainAddress, type MailAuthResults } from "./MailProvider.ts";
@@ -60,15 +61,6 @@ const tidy = (text: string) =>
     .replace(/ *\n */g, "\n")
     .replace(/\n{3,}/g, "\n\n")
     .trim();
-
-const SIGN_IN_MAIL =
-  /\b(verification|security|confirmation|one[- ]time|sign[- ]?in|log[- ]?in|login|access|auth(?:entication)?) (code|link|pin)\b|\bpassword reset\b|\breset your password\b|\bmagic link\b|\b2fa\b|\botp\b|\bverify your (email|account|identity)\b/i;
-
-/** Sign-in codes and reset links: an agent that reads them could be talked into using them. */
-export const looksLikeSignInMail = (subject: string, body: string) =>
-  SIGN_IN_MAIL.test(subject) || SIGN_IN_MAIL.test(body.slice(0, 2000));
-
-export const WITHHELD = "[body withheld: this looks like a sign-in or security message]";
 
 export type SenderCheckVerdict = "passed" | "failed" | "not checked";
 export type SenderCheckReason =
@@ -299,6 +291,7 @@ type Part = {
     readonly attachmentId?: unknown;
   };
   readonly parts?: unknown;
+  readonly headers?: unknown;
 };
 
 const fromBase64Url = (data: string) => Buffer.from(data, "base64url").toString("utf8");
@@ -311,10 +304,13 @@ const walk = (part: unknown, out: Array<Part>, depth = 0) => {
 };
 
 // Gmail gives an attachment a new attachmentId on every read of its message; its partId stays.
+const isForwarded = (part: Part) =>
+  part.mimeType === "message/rfc822" && Array.isArray(part.parts) && part.parts.length > 0;
 const attachmentIdOf = (part: Part) =>
   typeof part.partId === "string" &&
   ((typeof part.body?.attachmentId === "string" && part.body.attachmentId !== "") ||
-    typeof part.body?.data === "string")
+    typeof part.body?.data === "string" ||
+    isForwarded(part))
     ? `part:${part.partId}`
     : undefined;
 const isAttachment = (part: Part) => typeof part.filename === "string" && part.filename !== "";
@@ -339,6 +335,52 @@ export const attachmentPart = (payload: unknown, id: string) => {
         /** This read's own download id, good for this payload only. */
         fetchId: typeof part.body?.attachmentId === "string" ? part.body.attachmentId : undefined,
       };
+};
+
+/** A mail attached to the payload's message, as Gmail unfolds it: its headers, text and files. */
+export const forwardedPart = (payload: unknown, id: string) => {
+  const parts: Array<Part> = [];
+  walk(payload, parts);
+  const part = parts.find(
+    (item) => isAttachment(item) && attachmentIdOf(item) === id && isForwarded(item),
+  );
+  if (part === undefined) return undefined;
+  const inner = (part.parts as ReadonlyArray<Part>)[0]!;
+  const header = (name: string) => {
+    const found = (Array.isArray(inner.headers) ? inner.headers : []).find(
+      (one: { readonly name?: unknown }) =>
+        typeof one?.name === "string" && one.name.toLowerCase() === name.toLowerCase(),
+    ) as { readonly value?: unknown } | undefined;
+    return typeof found?.value === "string" ? found.value : null;
+  };
+  return {
+    name: String(part.filename),
+    from: header("From"),
+    subject: header("Subject") ?? "",
+    date: header("Date"),
+    ...messageBody({ parts: part.parts }),
+  };
+};
+
+/** The forwarded mails a part sits in, outermost first: their subject and text. */
+export const forwardedAround = (payload: unknown, id: string) => {
+  const around: Array<{ readonly subject: string; readonly text: string }> = [];
+  const find = (part: unknown, depth: number): boolean => {
+    if (depth > 12 || typeof part !== "object" || part === null) return false;
+    const one = part as Part;
+    if (isAttachment(one) && attachmentIdOf(one) === id) return true;
+    const children = Array.isArray(one.parts) ? one.parts : [];
+    const enclosing =
+      isForwarded(one) && typeof one.partId === "string"
+        ? forwardedPart(payload, `part:${one.partId}`)
+        : undefined;
+    if (enclosing !== undefined) around.push({ subject: enclosing.subject, text: enclosing.text });
+    if (children.some((child) => find(child, depth + 1))) return true;
+    if (enclosing !== undefined) around.pop();
+    return false;
+  };
+  find(payload, 0);
+  return around;
 };
 
 /** A message payload's text, and the attachments it names (never fetched). */

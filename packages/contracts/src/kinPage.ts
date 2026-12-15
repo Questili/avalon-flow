@@ -19,8 +19,9 @@ export type KinPageShape = "bubble" | "page";
 const SECTION_NAMES =
   /^(needs you|needs your attention|for you|money|cash|work|tasks|clients|people|team|coming up|this week|next week|today|later|decisions?|risks?|done|wins|notes?)$/i;
 const FENCE = /^\s{0,3}(```|~~~)/;
-const ATX = /^\s{0,3}#{1,6}\s+(.+?)\s*#*\s*$/;
-const BOLD_LINE = /^\s{0,3}(?:\*\*|__)(.+?)(?:\*\*|__)\s*:?\s*$/;
+const ATX_OPEN = /^\s{0,3}#{1,6}\s+/;
+const BOLD_OPEN = /^\s{0,3}(?:\*\*|__)/;
+const ONE_LINE = /^.+$/;
 const LABEL_LINE = /^\s{0,3}([A-Za-z][A-Za-z ]{1,30}):\s*$/;
 const LIST_ITEM = /^\s{0,3}(?:[-*+]|\d+[.)])\s+\S/;
 const TABLE_RULE = /^\s*\|?\s*:?-{3,}:?\s*(\|\s*:?-{3,}:?\s*)+\|?\s*$/;
@@ -28,11 +29,36 @@ const QUOTE_LINE = /^\s{0,3}>/;
 const GREETING =
   /^(?:good (?:morning|afternoon|evening)|morning|afternoon|evening|hi|hello|hey)\b[^\n]{0,60}$/i;
 
+// Both titles are read from the line's end by hand. As one pattern each (`\s+(.+?)\s*#*\s*$`),
+// a heading followed by a few thousand spaces took seconds, on the server and in every client.
+
+/** The words of `## Money ##`. */
+function atxTitle(line: string): string | undefined {
+  const open = ATX_OPEN.exec(line);
+  if (open === null) return undefined;
+  const rest = line.slice(open[0].length);
+  let end = rest.trimEnd().length;
+  while (end > 0 && rest[end - 1] === "#") end -= 1;
+  const title = rest.slice(0, end).trimEnd() || rest.slice(0, 1);
+  return ONE_LINE.test(title) ? title : undefined;
+}
+
+/** The words of a line that is all bold: `**Money**` or `__Money__:`. */
+function boldTitle(line: string): string | undefined {
+  const open = BOLD_OPEN.exec(line);
+  if (open === null) return undefined;
+  let rest = line.slice(open[0].length).trimEnd();
+  if (rest.endsWith(":")) rest = rest.slice(0, -1).trimEnd();
+  if (!rest.endsWith("**") && !rest.endsWith("__")) return undefined;
+  const title = rest.slice(0, -2);
+  return ONE_LINE.test(title) ? title : undefined;
+}
+
 /** The heading a line is, or null: `## Money`, a line that is all bold, or `Money:` for a known name. */
 function headingOf(line: string): string | null {
-  const atx = ATX.exec(line)?.[1];
+  const atx = atxTitle(line);
   if (atx !== undefined) return atx.replace(/\*\*|__/g, "").trim() || null;
-  const bold = BOLD_LINE.exec(line)?.[1]?.trim();
+  const bold = boldTitle(line)?.trim();
   if (bold !== undefined && bold.length <= 60 && !bold.includes("**")) return bold;
   const label = LABEL_LINE.exec(line)?.[1]?.trim();
   return label !== undefined && SECTION_NAMES.test(label) ? label : null;
@@ -75,7 +101,7 @@ export function kinPageShape(body: string): KinPageShape {
     if (TABLE_RULE.test(line)) return "page";
     if (headingOf(line) !== null) {
       // One "Today:" in a short reply is a label; a written heading, or two labels, make sections.
-      if (LABEL_LINE.test(line) && !ATX.test(line)) labels += 1;
+      if (LABEL_LINE.test(line) && !ATX_OPEN.test(line)) labels += 1;
       else return "page";
       if (labels >= 2) return "page";
     }
@@ -123,7 +149,7 @@ function kinHasSections(body: string): boolean {
   for (const line of body.split("\n")) {
     if (FENCE.test(line)) fenced = !fenced;
     if (fenced || headingOf(line) === null) continue;
-    if (!LABEL_LINE.test(line) || ATX.test(line)) return true;
+    if (!LABEL_LINE.test(line) || ATX_OPEN.test(line)) return true;
     labels += 1;
     if (labels >= 2) return true;
   }
