@@ -396,6 +396,7 @@ describe("Kin migrations", () => {
               "kin_auth_session_keys",
               "kin_auth_key_repairs",
               "kin_auth_paired_sessions",
+              "kin_auth_pairing_link_makers",
               "kin_client_builds",
               "kin_reference_rates",
               "kin_reference_rate_status",

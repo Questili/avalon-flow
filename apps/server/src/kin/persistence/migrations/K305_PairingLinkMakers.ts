@@ -6,11 +6,11 @@ import * as SqlClient from "effect/sql/SqlClient";
 // with no session (the host CLI, a recovery code, bootstrap) have no row.
 export default Effect.gen(function* () {
   const sql = yield* SqlClient.SqlClient;
-  yield* sql`CREATE TABLE IF NOT EXISTS kin_pairing_link_makers (
+  yield* sql`CREATE TABLE IF NOT EXISTS kin_auth_pairing_link_makers (
     pairing_link_id TEXT PRIMARY KEY,
     maker_session_id TEXT NOT NULL,
     made_at INTEGER NOT NULL
   )`;
-  yield* sql`CREATE INDEX IF NOT EXISTS kin_pairing_link_makers_session
-    ON kin_pairing_link_makers (maker_session_id)`;
+  yield* sql`CREATE INDEX IF NOT EXISTS kin_auth_pairing_link_makers_session
+    ON kin_auth_pairing_link_makers (maker_session_id)`;
 });
