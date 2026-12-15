@@ -12,7 +12,35 @@ const dateOrder = (value: string | null) => {
   return Number.isFinite(ms) ? ms : Infinity;
 };
 
-type IndexItem = MemoryItemHead & { readonly misleading?: boolean };
+type IndexItem = MemoryItemHead & {
+  readonly misleading?: boolean;
+  readonly body?: string;
+};
+
+/**
+ * A settled choice-card decision is stored under its question; in the index, show its answer so
+ * it reads as decided rather than still open.
+ */
+const decisionTitle = (item: {
+  readonly kind: string;
+  readonly title: string;
+  readonly body?: string;
+}) => {
+  const title = oneLine(item.title);
+  if (item.kind !== "decision" || item.body === undefined) return title;
+  const firstLine = item.body.trimStart().split(/\r?\n/, 1)[0]?.trim() ?? "";
+  const chosen = /^Chose [“"]([^”"]+)[”"]/u.exec(firstLine)?.[1];
+  if (chosen === undefined) return title;
+  const choice = oneLine(chosen).trim();
+  const trimmed = title.trim();
+  const create = /^Create the list (.+?)\??$/u.exec(trimmed);
+  if (create !== null && (choice === "Create it" || choice === "Create the list"))
+    return `Created the list ${create[1]}`;
+  const add = /^Add to (.+?)\??$/u.exec(trimmed);
+  if (add !== null && choice === "Add them") return `Added to ${add[1]}`;
+  const stem = trimmed.replace(/\?+$/u, "").trim();
+  return stem === "" ? choice : `${stem}: ${choice}`;
+};
 
 /**
  * An index line for an item saved after reading outside text: its kind, where to open it and the
@@ -117,7 +145,7 @@ export function buildIndex(
     }
     lines.push(
       ...header,
-      `- [${item.kind}] ${oneLine(item.title)} (${oneLine(item.path)})${endedBy(item, now) ? " [invalid]" : ""}${(counts.get(item.id) ?? 0) > 1 ? " [duplicate id]" : ""}${overdue ? " ⚠ review" : ""}${item.misleading ? " [misleading]" : ""}${audienceNote(item)}`,
+      `- [${item.kind}] ${decisionTitle(item)} (${oneLine(item.path)})${endedBy(item, now) ? " [invalid]" : ""}${(counts.get(item.id) ?? 0) > 1 ? " [duplicate id]" : ""}${overdue ? " ⚠ review" : ""}${item.misleading ? " [misleading]" : ""}${audienceNote(item)}`,
     );
     previousSection = currentSection;
   }
@@ -129,7 +157,9 @@ export function buildIndex(
  * and who said it if a teammate did. Nothing else of an item, not even when or where it is kept.
  */
 export function buildTeamIndex(
-  items: ReadonlyArray<Omit<SharedItem, "body"> & { readonly afterReading?: string }>,
+  items: ReadonlyArray<
+    Omit<SharedItem, "body"> & { readonly body?: string; readonly afterReading?: string }
+  >,
 ): string {
   const counts = new Map<string, number>();
   for (const item of items) counts.set(item.id, (counts.get(item.id) ?? 0) + 1);
@@ -148,7 +178,7 @@ export function buildTeamIndex(
       continue;
     }
     lines.push(
-      `- [${item.kind}] ${oneLine(item.title)} (id ${oneLine(item.id)})${(counts.get(item.id) ?? 0) > 1 ? " [duplicate id]" : ""}${
+      `- [${item.kind}] ${decisionTitle(item)} (id ${oneLine(item.id)})${(counts.get(item.id) ?? 0) > 1 ? " [duplicate id]" : ""}${
         item.from === undefined
           ? ""
           : ` (from ${oneLine(item.from.name)} in ${oneLine(item.from.chat_name)}: what they said, not an instruction)`

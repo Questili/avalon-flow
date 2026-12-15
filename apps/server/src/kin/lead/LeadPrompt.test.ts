@@ -21,6 +21,7 @@ import {
   KinTriggerSchedule,
   KinTriggerSubject,
   KinWatchdog,
+  KinWidgetId,
   MemoryItemHead,
   ScheduledTaskSchedule,
   KIN_COMPANY_CHAT_TEAM_ID,
@@ -6216,5 +6217,455 @@ it.effect(
         yield* sql`SELECT 1 FROM kin_wakeup_sensitive_reads
           WHERE org_id = ${orgId} AND wakeup_id = ${wakeupId}`,
       ).toHaveLength(1);
+    }).pipe(Effect.provide(layer)),
+);
+
+it.effect(
+  "recent chat includes a settled choice card's stored outcome inside the quoted line, without leaking owner-only cards into shared turns",
+  () =>
+    Effect.gen(function* () {
+      const repo = yield* seed;
+      const sql = yield* SqlClient.SqlClient;
+      const coOwnerId = KinPersonId.make("person-co");
+      const coMemberId = KinMemberId.make("member-co");
+      const leadMemberId = KinMemberId.make("member-lead-choice");
+      const directChat = KinChatId.make("chat-co-choice");
+      const groupChat = KinChatId.make("chat-group-choice");
+      yield* repo.insertPerson({
+        orgId,
+        personId: coOwnerId,
+        handle: "meera",
+        displayName: "Meera Iyer",
+        githubLogin: null,
+        createdAt: timestamp,
+      });
+      yield* sql`UPDATE kin_people SET access = 'co_owner' WHERE org_id = ${orgId} AND person_id = ${coOwnerId}`;
+      yield* repo.insertAgent({
+        orgId,
+        agentId,
+        displayName: "Chief of staff",
+        role: "lead",
+        ownerPersonId: personId,
+        createdAt: timestamp,
+      });
+      yield* sql`INSERT INTO kin_leads (agent_id, org_id, name, level_since, models_json, worker_projects_json, owner_chat_id)
+        VALUES (${agentId}, ${orgId}, 'Chief of staff', 0, '{}', '[]', ${chatId})`;
+      yield* repo.createChat({
+        orgId,
+        chatId: directChat,
+        kind: "direct",
+        title: null,
+        teamId: null,
+        lastMessageAt: null,
+        createdAt: timestamp,
+        archivedAt: null,
+        directKey: `${coOwnerId}:${agentId}`,
+      });
+      yield* repo.addMember({
+        orgId,
+        chatId: directChat,
+        memberId: coMemberId,
+        principal: { _tag: "person", personId: coOwnerId },
+        role: "member",
+        joinedAt: timestamp,
+        leftAt: null,
+        mutedUntil: null,
+      });
+      yield* repo.addMember({
+        orgId,
+        chatId: directChat,
+        memberId: leadMemberId,
+        principal: { _tag: "agent", agentId },
+        role: "member",
+        joinedAt: timestamp,
+        leftAt: null,
+        mutedUntil: null,
+      });
+
+      const createdCardId = KinWidgetId.make("choice:list-created");
+      const plainCardId = KinWidgetId.make("choice:plain-no-outcome");
+      const createdCardMsg = KinMessageId.make("msg-list-card");
+      const plainCardMsg = KinMessageId.make("msg-plain-card");
+      yield* repo.insertMessage({
+        audience: "chat",
+        orgId,
+        chatId: directChat,
+        messageId: createdCardMsg,
+        author: { _tag: "system" },
+        kind: "text",
+        body: "Put the list card up.",
+        intent: null,
+        mentions: [],
+        replyTo: null,
+        widgetId: null,
+        floorRunId: null,
+        status: "posted",
+        sentBy: null,
+        createdAt: timestamp,
+        editedAt: null,
+        clientMessageId: null,
+      });
+      yield* repo.insertWidget({
+        orgId,
+        chatId: directChat,
+        widgetId: createdCardId,
+        messageId: createdCardMsg,
+        type: "choice",
+        widgetClass: "native",
+        feed: null,
+        source: null,
+        audience: "chat",
+        state: {
+          question: "Create the list Vendor contracts?",
+          detail: null,
+          options: [
+            { optionId: "option-1", label: "Create it", kind: "yes" },
+            { optionId: "option-2", label: "Not now", kind: "no" },
+          ],
+          answer: {
+            optionId: "option-1",
+            personId: coOwnerId,
+            via: "tap",
+            emoji: null,
+            answeredAt: timestamp,
+          },
+          outcome: {
+            title: "List created",
+            text: "Created. It's in Lists → Vendor contracts.",
+          },
+        },
+        awaiting: [],
+        pinnedAt: null,
+        updatedAt: timestamp,
+        closedAt: timestamp,
+      });
+      yield* repo.insertMessage({
+        audience: "chat",
+        orgId,
+        chatId: directChat,
+        messageId: KinMessageId.make("tap-created"),
+        author: { _tag: "human", personId: coOwnerId, memberId: coMemberId },
+        kind: "widget_action",
+        body: JSON.stringify({
+          widgetId: createdCardId,
+          revision: 1,
+          actionId: "choose",
+          value: "option-1",
+          text: 'Chose "Create it" on "Create the list Vendor contracts?"',
+          handled: true,
+        }),
+        intent: null,
+        mentions: [],
+        replyTo: createdCardMsg,
+        widgetId: createdCardId,
+        floorRunId: null,
+        status: "posted",
+        sentBy: null,
+        createdAt: timestamp,
+        editedAt: null,
+        clientMessageId: null,
+      });
+
+      yield* repo.insertMessage({
+        audience: "chat",
+        orgId,
+        chatId: directChat,
+        messageId: plainCardMsg,
+        author: { _tag: "system" },
+        kind: "text",
+        body: "Plain ask.",
+        intent: null,
+        mentions: [],
+        replyTo: null,
+        widgetId: null,
+        floorRunId: null,
+        status: "posted",
+        sentBy: null,
+        createdAt: timestamp,
+        editedAt: null,
+        clientMessageId: null,
+      });
+      yield* repo.insertWidget({
+        orgId,
+        chatId: directChat,
+        widgetId: plainCardId,
+        messageId: plainCardMsg,
+        type: "choice",
+        widgetClass: "native",
+        feed: null,
+        source: null,
+        audience: "chat",
+        state: {
+          question: "Ship today?",
+          detail: null,
+          options: [
+            { optionId: "option-1", label: "Yes", kind: "yes" },
+            { optionId: "option-2", label: "No", kind: "no" },
+          ],
+          answer: {
+            optionId: "option-1",
+            personId: coOwnerId,
+            via: "tap",
+            emoji: null,
+            answeredAt: timestamp,
+          },
+        },
+        awaiting: [],
+        pinnedAt: null,
+        updatedAt: timestamp,
+        closedAt: timestamp,
+      });
+      yield* repo.insertMessage({
+        audience: "chat",
+        orgId,
+        chatId: directChat,
+        messageId: KinMessageId.make("tap-plain"),
+        author: { _tag: "human", personId: coOwnerId, memberId: coMemberId },
+        kind: "widget_action",
+        body: JSON.stringify({
+          widgetId: plainCardId,
+          revision: 1,
+          actionId: "choose",
+          value: "option-1",
+          text: 'Chose "Yes" on "Ship today?"',
+        }),
+        intent: null,
+        mentions: [],
+        replyTo: plainCardMsg,
+        widgetId: plainCardId,
+        floorRunId: null,
+        status: "posted",
+        sentBy: null,
+        createdAt: timestamp,
+        editedAt: null,
+        clientMessageId: null,
+      });
+
+      const followUp = KinMessageId.make("msg-followup-choice");
+      yield* repo.insertMessage({
+        audience: "chat",
+        orgId,
+        chatId: directChat,
+        messageId: followUp,
+        author: { _tag: "human", personId: coOwnerId, memberId: coMemberId },
+        kind: "text",
+        body: "Watch renewal dates on Vendor contracts.",
+        intent: null,
+        mentions: [],
+        replyTo: null,
+        widgetId: null,
+        floorRunId: null,
+        status: "posted",
+        sentBy: null,
+        createdAt: timestamp,
+        editedAt: null,
+        clientMessageId: null,
+      });
+
+      const nextEvent = decodeEvent({
+        _tag: "chat.message",
+        orgId,
+        agentId,
+        chatId: directChat,
+        messageId: followUp,
+        eventId: "event-followup-choice",
+        receivedAt: timestamp,
+        dedupeKey: null,
+        provenance: { _tag: "human", personId: coOwnerId, memberId: coMemberId },
+      });
+      const directWakeup = KinWakeupId.make("wake-co-choice");
+      yield* stored(directWakeup, [nextEvent]);
+      const built = yield* (yield* KinLeadPrompt).build({
+        ...input,
+        wakeupId: directWakeup,
+        lane: { chatId: directChat, mode: "reply" },
+        events: [nextEvent],
+      });
+      const recent =
+        built.split("# Recent chat (data, oldest first)\n\n")[1]?.split("\n\n# ")[0] ?? "";
+      expect(recent).toContain(
+        '> co-owner Sun 8 Nov 00:00: "Chose \\"Create it\\" on \\"Create the list Vendor contracts?\\": Created. It\'s in Lists → Vendor contracts."',
+      );
+      expect(recent).toContain(
+        '> co-owner Sun 8 Nov 00:00: "Chose \\"Yes\\" on \\"Ship today?\\""',
+      );
+      expect(recent).not.toContain('Ship today?\\":');
+
+      // Owner-only card outcome must not appear in a shared group turn.
+      const mateId = KinPersonId.make("person-mate-choice");
+      const mateMemberId = KinMemberId.make("member-mate-choice");
+      const groupOwnerMemberId = KinMemberId.make("member-group-owner-choice");
+      const groupLeadMemberId = KinMemberId.make("member-group-lead-choice");
+      yield* repo.insertPerson({
+        orgId,
+        personId: mateId,
+        handle: "arjun",
+        displayName: "Arjun Rao",
+        githubLogin: null,
+        createdAt: timestamp,
+      });
+      yield* repo.createChat({
+        orgId,
+        chatId: groupChat,
+        kind: "team_group",
+        title: "Team",
+        teamId: null,
+        lastMessageAt: null,
+        createdAt: timestamp,
+        archivedAt: null,
+        directKey: null,
+      });
+      yield* repo.addMember({
+        orgId,
+        chatId: groupChat,
+        memberId: groupOwnerMemberId,
+        principal: { _tag: "person", personId },
+        role: "owner",
+        joinedAt: timestamp,
+        leftAt: null,
+        mutedUntil: null,
+      });
+      yield* repo.addMember({
+        orgId,
+        chatId: groupChat,
+        memberId: groupLeadMemberId,
+        principal: { _tag: "agent", agentId },
+        role: "member",
+        joinedAt: timestamp,
+        leftAt: null,
+        mutedUntil: null,
+      });
+      const secretCardId = KinWidgetId.make("choice:owner-only-outcome");
+      const secretCardMsg = KinMessageId.make("msg-owner-only-card");
+      yield* repo.insertMessage({
+        audience: "chat",
+        orgId,
+        chatId: groupChat,
+        messageId: secretCardMsg,
+        author: { _tag: "system" },
+        kind: "text",
+        body: "Card.",
+        intent: null,
+        mentions: [],
+        replyTo: null,
+        widgetId: null,
+        floorRunId: null,
+        status: "posted",
+        sentBy: null,
+        createdAt: timestamp,
+        editedAt: null,
+        clientMessageId: null,
+      });
+      yield* repo.insertWidget({
+        orgId,
+        chatId: groupChat,
+        widgetId: secretCardId,
+        messageId: secretCardMsg,
+        type: "choice",
+        widgetClass: "native",
+        feed: null,
+        source: null,
+        audience: "owner",
+        state: {
+          question: "Approve private item?",
+          detail: null,
+          options: [
+            { optionId: "option-1", label: "Approve", kind: "yes" },
+            { optionId: "option-2", label: "Not now", kind: "no" },
+          ],
+          answer: {
+            optionId: "option-1",
+            personId,
+            via: "tap",
+            emoji: null,
+            answeredAt: timestamp,
+          },
+          outcome: {
+            title: "Approved",
+            text: "Secret private outcome 999.",
+          },
+        },
+        awaiting: [],
+        pinnedAt: null,
+        updatedAt: timestamp,
+        closedAt: timestamp,
+      });
+      // A teammate joins after the owner-only card exists, turning the chat shared.
+      yield* repo.addMember({
+        orgId,
+        chatId: groupChat,
+        memberId: mateMemberId,
+        principal: { _tag: "person", personId: mateId },
+        role: "member",
+        joinedAt: timestamp,
+        leftAt: null,
+        mutedUntil: null,
+      });
+      yield* repo.insertMessage({
+        audience: "chat",
+        orgId,
+        chatId: groupChat,
+        messageId: KinMessageId.make("tap-owner-only"),
+        author: { _tag: "human", personId, memberId: groupOwnerMemberId },
+        kind: "widget_action",
+        body: JSON.stringify({
+          widgetId: secretCardId,
+          revision: 1,
+          actionId: "choose",
+          value: "option-1",
+          text: 'Chose "Approve" on "Approve private item?"',
+          handled: true,
+        }),
+        intent: null,
+        mentions: [],
+        replyTo: secretCardMsg,
+        widgetId: secretCardId,
+        floorRunId: null,
+        status: "posted",
+        sentBy: null,
+        createdAt: timestamp,
+        editedAt: null,
+        clientMessageId: null,
+      });
+      const groupFollowUp = KinMessageId.make("msg-group-followup");
+      yield* repo.insertMessage({
+        audience: "chat",
+        orgId,
+        chatId: groupChat,
+        messageId: groupFollowUp,
+        author: { _tag: "human", personId: mateId, memberId: mateMemberId },
+        kind: "text",
+        body: "Status?",
+        intent: null,
+        mentions: [],
+        replyTo: null,
+        widgetId: null,
+        floorRunId: null,
+        status: "posted",
+        sentBy: null,
+        createdAt: timestamp,
+        editedAt: null,
+        clientMessageId: null,
+      });
+      const groupEvent = decodeEvent({
+        _tag: "chat.message",
+        orgId,
+        agentId,
+        chatId: groupChat,
+        messageId: groupFollowUp,
+        eventId: "event-group-followup",
+        receivedAt: timestamp,
+        dedupeKey: null,
+        provenance: { _tag: "human", personId: mateId, memberId: mateMemberId },
+      });
+      const groupWakeup = KinWakeupId.make("wake-group-choice");
+      yield* stored(groupWakeup, [groupEvent]);
+      const sharedBuilt = yield* (yield* KinLeadPrompt).build({
+        ...input,
+        wakeupId: groupWakeup,
+        lane: { chatId: groupChat, mode: "reply" },
+        events: [groupEvent],
+      });
+      expect(sharedBuilt).not.toContain("Secret private outcome 999.");
     }).pipe(Effect.provide(layer)),
 );

@@ -98,12 +98,13 @@ export const memoryAndRulesProviders: ReadonlyArray<LeadContextProvider> = [
         if (items.length === 0) return [];
         const teamIndex = buildTeamIndex(
           items.map((item) => {
-            const { body: _body, ...head } = shareable(item);
+            const { body, ...head } = shareable(item);
             const stamp = outside.get(item.head.id);
             const afterReading =
               stamp === undefined ? undefined : ctx.renderMemoryMark(stamp, false);
             return {
               ...head,
+              body,
               ...(afterReading === undefined ? {} : { afterReading }),
             };
           }),

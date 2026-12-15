@@ -14,8 +14,11 @@ import {
 } from "@t3tools/contracts";
 import * as DateTime from "effect/DateTime";
 import * as Effect from "effect/Effect";
+import * as Option from "effect/Option";
 import * as Predicate from "effect/Predicate";
 import * as Schema from "effect/Schema";
+
+import { oneLine } from "../text.ts";
 
 import { DOC_BODY_MAX } from "../work/docBody.ts";
 import { DRAFT_KINDS } from "../questions/approval.ts";
@@ -118,6 +121,7 @@ export const AskResult = Schema.Struct({
 });
 
 const decode = Schema.decodeUnknownEffect(KinChoiceCardState);
+const decodeOption = Schema.decodeUnknownOption(KinChoiceCardState);
 const invalid = (message: string) => new KinChatError({ reason: "invalid_state", message });
 
 /** A label as a person reads it: two that read the same here look the same on any button. */
@@ -181,9 +185,28 @@ export const choiceExpired = (widget: Pick<KinWidget, "updatedAt" | "state">, no
   !(Predicate.hasProperty(widget.state, "untilAnswered") && widget.state.untilAnswered === true) &&
   now - Date.parse(widget.updatedAt) >= KIN_CHOICE_CARD_TTL_MS;
 
-/** The owner's tap as the lead reads it: their reply, in words. */
-export const choiceResumeText = (label: string, question: string) =>
-  `Chose "${label}" on "${question}"`;
+/** The card's stored outcome line, when settled with one. */
+export const choiceOutcomeText = (
+  widget: Pick<KinWidget, "type" | "state">,
+): string | undefined => {
+  if (widget.type !== "choice") return undefined;
+  const card = Option.getOrUndefined(decodeOption(widget.state));
+  if (card?.outcome === undefined) return undefined;
+  const text = oneLine(card.outcome.text).trim();
+  if (text !== "") return text;
+  const title = oneLine(card.outcome.title).trim();
+  return title === "" ? undefined : title;
+};
+
+/** Appends a card's stored outcome to a tap line, leaving the line unchanged when there is none. */
+export const withChoiceOutcome = (line: string, outcome?: string) => {
+  const trimmed = outcome === undefined ? "" : oneLine(outcome).trim();
+  return trimmed === "" ? line : `${line}: ${trimmed}`;
+};
+
+/** The owner's tap as the lead reads it: their reply, in words, plus its outcome when settled. */
+export const choiceResumeText = (label: string, question: string, outcome?: string) =>
+  withChoiceOutcome(`Chose "${label}" on "${question}"`, outcome);
 
 /** The option a tap names, and its text. Fixed by the card, so a replayed tap reads the same. */
 export const readChoice = Effect.fn("KinChoiceCard.read")(function* (

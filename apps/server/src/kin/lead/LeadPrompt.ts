@@ -62,6 +62,7 @@ import {
   type TurnAudience,
 } from "./Audience.ts";
 import { sectionsOf } from "../work/docBody.ts";
+import { choiceOutcomeText, withChoiceOutcome } from "../widgets/choiceCard.ts";
 import { countryChosenLine } from "../work/companyProfile.ts";
 import * as KinShell from "../shell/KinShell.ts";
 import { buildWorkSection, taskFacts, WITHDRAWN_WORK } from "../work/workPrompt.ts";
@@ -2039,10 +2040,28 @@ export class KinLeadPrompt extends Context.Service<
                 ...(reactions.get(reaction.messageId) ?? []),
                 `${roles.get(reaction.memberId) ?? "member"} ${reaction.emoji}`,
               ]);
-            return messages.map((message) => ({
-              message,
-              reactions: reactions.get(message.messageId)?.toSorted() ?? [],
-            }));
+            const visibleMessageIds = new Set(
+              page.messages.filter((message) => message.seq >= from).map((m) => m.messageId),
+            );
+            const outcomes = new Map<string, string>();
+            for (const widget of page.widgets) {
+              if (widget.type !== "choice") continue;
+              // In a shared turn, never attach an outcome from a card posted below the history floor.
+              if (!ownerOnly && !visibleMessageIds.has(widget.messageId)) continue;
+              const text = choiceOutcomeText(widget);
+              if (text !== undefined) outcomes.set(widget.widgetId, text);
+            }
+            return messages.map((message) => {
+              const outcome =
+                message.kind === "widget_action" && message.widgetId !== null
+                  ? outcomes.get(message.widgetId)
+                  : undefined;
+              return {
+                message,
+                reactions: reactions.get(message.messageId)?.toSorted() ?? [],
+                ...(outcome === undefined ? {} : { outcome }),
+              };
+            });
           });
           const laneChat =
             input.lane === undefined
@@ -3332,12 +3351,15 @@ const decodeTapText = Schema.decodeUnknownOption(
   Schema.fromJsonString(Schema.Struct({ text: Schema.String })),
 );
 /** A choice tap reads as the words it stands for (`Chose "Yes" on "…"`), not its JSON. */
-const spoken = (message: KinMessage) =>
+const spoken = (message: KinMessage, outcome?: string) =>
   message.kind === "widget_action"
-    ? Option.match(decodeTapText(message.body), {
-        onNone: () => message.body,
-        onSome: (tap) => tap.text,
-      })
+    ? withChoiceOutcome(
+        Option.match(decodeTapText(message.body), {
+          onNone: () => message.body,
+          onSome: (tap) => tap.text,
+        }),
+        outcome,
+      )
     : message.body;
 
 const ATTACHED_NAME_LIMIT = 80;
@@ -3515,6 +3537,7 @@ function boundedRecent(
   messages: ReadonlyArray<{
     readonly message: KinMessage;
     readonly reactions: ReadonlyArray<string>;
+    readonly outcome?: string | undefined;
   }>,
   self: KinAgentId,
   options: {
@@ -3536,7 +3559,7 @@ function boundedRecent(
   let chars = 0;
   let newer: number | undefined;
   let ownSeen = false;
-  for (const { message, reactions } of messages.toReversed()) {
+  for (const { message, reactions, outcome } of messages.toReversed()) {
     const at = Date.parse(message.createdAt);
     if (lines.length >= window.messages) break;
     if (newer !== undefined && lines.length >= 2 && newer - at > RECENT_GAP_MS) break;
@@ -3564,7 +3587,7 @@ function boundedRecent(
     const line = `${from} ${chatClock(at, options.now, options.timeZone)}: ${encoded(
       message.author._tag === "system"
         ? clipQuoted(message.body, limit)
-        : clip(spoken(message), limit),
+        : clip(spoken(message, outcome), limit),
     )}${
       attached === undefined ? "" : ` [attached, not shown: ${encoded(attached.join(", "))}]`
     }${reactions.length === 0 ? "" : ` [${reactions.join(", ")}]`}`;

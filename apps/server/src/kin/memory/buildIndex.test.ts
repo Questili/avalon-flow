@@ -126,3 +126,65 @@ it.each([
   );
   expect(result.includes("## Due in 7 days")).toBe(soon);
 });
+
+it("titles settled choice-card decisions by their answer while leaving other items unchanged", () => {
+  const index = buildIndex(
+    [
+      {
+        ...item("dec-create", {
+          kind: "decision",
+          title: "Create the list Tool renewals?",
+        }),
+        body: "Chose “Create it” over “Not now”.\n\nVendor\nRenewal date (date)",
+      },
+      {
+        ...item("dec-add", {
+          kind: "decision",
+          title: "Add to Vendor contracts?",
+        }),
+        body: "Chose “Add them” over “Not now”.",
+      },
+      {
+        ...item("dec-decline", {
+          kind: "decision",
+          title: "Create the list Software renewals?",
+        }),
+        body: "Chose “Not now” over “Create it”.",
+      },
+      {
+        ...item("dec-choice", {
+          kind: "decision",
+          title: "Courier for the Ostara samples?",
+        }),
+        body: "Chose “Bluedart” over “DTDC”.\n\nBluedart is a day faster.",
+      },
+      {
+        ...item("dec-plain", {
+          kind: "decision",
+          title: "Use strict mode?",
+        }),
+        body: "Agreed in standup.",
+      },
+      {
+        ...item("claim-question", {
+          kind: "claim",
+          title: "Create the list Tool renewals?",
+        }),
+        body: "Chose “Create it” over “Not now”.",
+      },
+    ],
+    {},
+    now,
+    "Asia/Kolkata",
+  );
+  expect(index).toContain("- [decision] Created the list Tool renewals (decisions/dec-create.md)");
+  expect(index).toContain("- [decision] Added to Vendor contracts (decisions/dec-add.md)");
+  expect(index).toContain(
+    "- [decision] Create the list Software renewals: Not now (decisions/dec-decline.md)",
+  );
+  expect(index).toContain(
+    "- [decision] Courier for the Ostara samples: Bluedart (decisions/dec-choice.md)",
+  );
+  expect(index).toContain("- [decision] Use strict mode? (decisions/dec-plain.md)");
+  expect(index).toContain("- [claim] Create the list Tool renewals? (claims/claim-question.md)");
+});
