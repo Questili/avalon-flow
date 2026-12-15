@@ -180,6 +180,7 @@ import {
 import { KinConnectionsToolkit } from "../../apps/server/src/kin/connections/mcp.ts";
 import { diffGoesOn, postedResult } from "../../apps/server/src/kin/github/GitHubWatch.ts";
 import { DIFF_REFUSAL } from "../../apps/server/src/kin/github/reviewAsk.ts";
+import { REVIEW_WAITING } from "../../apps/server/src/kin/github/reviewHold.ts";
 import { filePage, READ_NEXT, READ_REFUSAL } from "../../apps/server/src/kin/github/repoRead.ts";
 import {
   OUTSIDE_REFUSAL,
@@ -1846,6 +1847,8 @@ const MOCK_RENDERERS: Record<string, (input: never) => unknown> = {
     asOwner?: boolean;
   }) =>
     postedResult({ _tag: "posted", url: input.url, asOwner: input.asOwner ?? false }, input.review),
+  // kin_github_review's answer for a review held on the owner's card (`reviewHold.ts`).
+  reviewWaiting: () => REVIEW_WAITING,
   // bills_add's and bill_read's answers, as Kin words them (`leadBills.ts`, `bills.ts`).
   billsAdd: (input: { added: number; alreadyAdded: number; notBills: number }) => addAnswer(input),
   billRead: (input: { bill: string; outcome: "read" | "duplicate" | "unreadable" }) =>

@@ -53,6 +53,7 @@ import {
   claimChecksOffer,
 } from "./headChecks.ts";
 import { companyRepo, isMemoryRepo, repoList } from "./githubWatchStore.ts";
+import { holdReview, reviewNeedsTap } from "./reviewHold.ts";
 
 /**
  * A person's request, in a direct or group chat with an agent, for a review of pull requests on the
@@ -691,10 +692,13 @@ export const postReview = Effect.fn("KinGitHubReviewAsk.post")(function* (
   input: Parameters<typeof sendReview>[1],
 ) {
   const bound = yield* boundReview(lead);
+  const held = yield* reviewNeedsTap(lead);
+  const asOwner = (commitId?: string) =>
+    held ? holdReview(lead, input, commitId) : ownerGitHubReview(lead, input, commitId);
   if (bound === undefined) {
     if (yield* kinOwnTurn(lead.orgId, lead.agentId, lead.wakeupId))
       return yield* refuse(KIN_OWN_REFUSAL.review);
-    return yield* ownerGitHubReview(lead, input);
+    return yield* asOwner();
   }
   const sql = yield* SqlClient.SqlClient;
   const ref = `${bound.repo}#${bound.number}`;
@@ -703,7 +707,7 @@ export const postReview = Effect.fn("KinGitHubReviewAsk.post")(function* (
       ? yield* refuse(POST_REFUSAL.other(ref))
       : bound.outside
         ? yield* refuse(POST_REFUSAL.only(ref))
-        : yield* ownerGitHubReview(lead, input);
+        : yield* asOwner();
   const ours = yield* companyRepo(lead.orgId, bound.repo);
   if (ours === undefined)
     return yield* refuse(
@@ -718,6 +722,12 @@ export const postReview = Effect.fn("KinGitHubReviewAsk.post")(function* (
     );
   if (bound.head === undefined || bound.head === "")
     return yield* refuse("Avalon Flow couldn't read the pull request's head. Nothing was posted.");
+  if (held)
+    return yield* holdReview(
+      lead,
+      bound.outside ? { ...input, event: "COMMENT" } : input,
+      bound.head,
+    );
   const claimed = bound.reask
     ? yield* sql`UPDATE kin_events SET json = json_set(json, '$._reviewReceipt', ${POSTING})
         WHERE org_id = ${lead.orgId} AND event_id = ${bound.eventId}

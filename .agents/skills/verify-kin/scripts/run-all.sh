@@ -21,7 +21,7 @@ ALL=(told-once-quiet-hours remove-and-bring-back assign-member-sees relay-owner-
   social-week
   hours-two-zones relay-marked asker-is-giver teammate-reminder
   money-place-follows away-held hand-over-all teammate-request-routed retire-team-agent
-  batch-all-or-nothing decision-found-again late-task-told promise-kept
+  batch-all-or-nothing decision-found-again late-task-told promise-kept outside-mail-review-held
   task-chat-push-lands dismiss-all-mine edited-mail-reaches-agent owner-devices
   question-in-own-words retry-agent-reply task-discuss secret-value-nowhere own-key-connection
   phone-view-holds)

@@ -45,6 +45,7 @@ export const KIN_CARD_ACTIONS = {
   "bills.sender": "bill_sender",
   "bills.duplicate": "bill_duplicate",
   "people.leaver": "leaver",
+  "github.review": "github_review",
   "facts.waited": "waited_answer",
   "facts.move_due": "move_due",
   "facts.keep_due": "keep_due",
@@ -552,6 +553,26 @@ const LeaverPlan = Schema.Struct({
 });
 export type LeaverPlan = typeof LeaverPlan.Type;
 /**
+ * Kin's own card for a review a turn wrote after reading outside text (`github/reviewCard.ts`):
+ * posted as written, on the owner's tap, or not at all. Never drawn by an agent.
+ */
+const GitHubReviewPlan = Schema.Struct({
+  kind: Schema.Literal("github_review"),
+  post: Schema.Boolean,
+  agentId: Schema.String,
+  wakeupId: Schema.String,
+  repo: Schema.String,
+  number: Schema.Number,
+  /** The head a bound review turn was for; posts there only. */
+  head: Schema.optionalKey(Schema.String),
+  event: Schema.Literals(["COMMENT", "REQUEST_CHANGES"]),
+  body: Schema.String,
+  comments: Schema.Array(
+    Schema.Struct({ path: Schema.String, line: Schema.Number, body: Schema.String }),
+  ),
+});
+export type GitHubReviewPlan = typeof GitHubReviewPlan.Type;
+/**
  * What every card Kin posts about one pulse fact names (`pulse/factCards.ts`): the fact it stands
  * on, the card's round on it, the one person who may answer, and the agent whose chat it is in.
  */
@@ -661,6 +682,7 @@ export const CardPlan = Schema.Union([
   DuplicateBillPlan,
   AnsweredPlan,
   LeaverPlan,
+  GitHubReviewPlan,
   WaitedPlan,
   StallPlan,
   DuePlan,

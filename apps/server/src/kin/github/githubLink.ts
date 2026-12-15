@@ -29,7 +29,7 @@ export const ReviewInput = Schema.Struct({
   sourceEventId: TurnEvent,
 });
 export const ReviewResult = Schema.Struct({
-  status: Schema.Literal("posted"),
+  status: Schema.Literals(["posted", "waiting"]),
   url: Schema.optional(Schema.String),
   next: Schema.String,
 });

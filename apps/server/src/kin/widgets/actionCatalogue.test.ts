@@ -335,6 +335,33 @@ const KIN_CARD_FIXTURES = {
       witness: env.records.get(orgId, client.key).pipe(Effect.map((row) => row?.ownerId)),
     };
   }),
+  "github.review": (env: Env) => {
+    const plan = {
+      kind: "github_review" as const,
+      post: true,
+      agentId: env.lead.agentId,
+      wakeupId: env.lead.wakeupId,
+      repo: "tidewater/app",
+      number: 12,
+      event: "COMMENT" as const,
+      body: "Looks fine.",
+      comments: [],
+    };
+    const key = "github-review:card:tidewater/app#12";
+    const answered = env.sql`INSERT INTO kin_lead_tool_calls (org_id, wakeup_id, call_key,
+        request_hash) VALUES (${orgId}, ${plan.wakeupId}, ${key}, 'declined')`;
+    const input = { plan };
+    return Effect.succeed({
+      ready: { input, ctx: hostCtx },
+      change: answered,
+      again:
+        env.sql`DELETE FROM kin_lead_tool_calls WHERE org_id = ${orgId} AND call_key = ${key}`.pipe(
+          Effect.as({ input, ctx: hostCtx }),
+        ),
+      witness: env.sql`SELECT request_hash FROM kin_lead_tool_calls
+        WHERE org_id = ${orgId} AND call_key = ${key}`,
+    });
+  },
   "facts.waited": Effect.fn("test.waited")(function* (env: Env) {
     const { row } = yield* env.records.create(orgId, writer, {
       list: "work",
@@ -836,6 +863,7 @@ it("who may tap each action is the owner level, but for a task's own people", ()
       "bills.sender": ["owner_level", false],
       "bills.duplicate": ["owner_level", true],
       "people.leaver": ["owner_level", true],
+      "github.review": ["owner_level", true],
       "facts.waited": ["turn_people", false],
       "facts.move_due": ["turn_people", false],
       "facts.keep_due": ["turn_people", false],

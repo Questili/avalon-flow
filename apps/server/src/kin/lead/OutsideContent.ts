@@ -192,7 +192,7 @@ export const OUTSIDE_TOOLS = {
   kin_send: "allowed",
   kin_skip: "allowed",
   memory_label: "allowed",
-  // Posts on its own only to the company's repos; anywhere else on the owner's Confirm.
+  // Only the company's repos; after reads beyond GitHub, on the owner's tap (`reviewHold.ts`).
   kin_github_review: "allowed",
   kin_github_comment: "allowed",
   // Reads only the diff of the pull request its review turn is for.
@@ -454,6 +454,14 @@ export const stampReads = (stamp: string): ReadonlyArray<OutsideReadItem> => {
     }
   }
   return [keyRead(stampKey(stamp))];
+};
+
+/** Whether the turn's outside reads were GitHub's alone: a pull request or its repo's code. */
+export const readsOnlyGitHub = (stamp: string) => {
+  const reads = stampReads(stamp);
+  return (
+    reads.length < READS_MAX && reads.every((read) => read.k === "github" || read.k === "repo")
+  );
 };
 
 const readKey = (read: OutsideReadItem) => JSON.stringify(read);

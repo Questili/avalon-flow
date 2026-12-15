@@ -459,7 +459,7 @@ describe("KinGitHubWatch", () => {
       const [receipt] = yield* sql<{ reviewUrl: string }>`SELECT review_url AS "reviewUrl"
         FROM kin_github_handled
         WHERE org_id = ${orgId} AND trigger_key = ${headKey(REPO, number, review!.pull!.headSha!)}`;
-      assert.strictEqual(receipt?.reviewUrl, posted?.url);
+      assert.strictEqual(receipt?.reviewUrl, posted?.status === "posted" ? posted.url : undefined);
       assert.isTrue(
         github.world.reviews.some(
           (one) => one.number === number && one.event === "REQUEST_CHANGES",

@@ -28,6 +28,7 @@ import {
 } from "../chat/KinChatServiceKey.ts";
 import { isNotChecked, KinConnections, type StaleAsk } from "../connections/ConnectionsService.ts";
 import { messageOutsideStamp, questionOutsideStamp, storedStamp } from "../lead/OutsideContent.ts";
+import { postHeldReview } from "../github/reviewHold.ts";
 import { cardDecision } from "../memory/decisions.ts";
 import { KinMemoryChanges } from "../memory/MemoryChanges.ts";
 import { ownerLevel } from "../people/KinAccess.ts";
@@ -130,6 +131,10 @@ export const answerChoice = Effect.fn("KinCardAnswers.answer")(function* (
     if (input.plan.kind === "mail_send")
       yield* sql.afterCommit(afterTap(sendConfirmed(input, input.plan.connectionAskId), scope));
     if (input.plan.kind === "mail_cancel") yield* sql.afterCommit(tasksReread(input.orgId));
+    if (input.plan.kind === "github_review")
+      yield* sql.afterCommit(
+        afterTap(postHeldReview(input.orgId, input.widget.chatId, input.plan), scope),
+      );
     return done;
   }
   // Kin's own route, suggestion, sender, leaver, quiet-run and fact cards: no decision to remember.

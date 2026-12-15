@@ -42,6 +42,7 @@ import { billPaidFactKey } from "../work/statements/debitBill.ts";
 import * as Bills from "../work/bills.ts";
 import * as BillSenders from "../work/billMail/billSenders.ts";
 import { leaverShown, runLeaver } from "../people/leaver.ts";
+import { claimReview, reviewShown, reviewWaits } from "../github/reviewCard.ts";
 import { factCardShown } from "../pulse/factCards.ts";
 import { runFactCard } from "../pulse/factCardTaps.ts";
 import { recommendShown, runRecommend } from "../recommend/card.ts";
@@ -123,6 +124,7 @@ import {
   type CorrectPlan,
   type DuePlan,
   type FactCardPlan,
+  type GitHubReviewPlan,
   type LeaverPlan,
   type RecommendPlan,
   type InvoiceAmountPlan,
@@ -1026,6 +1028,44 @@ const leaverEntry = define({
   }),
 });
 
+const reviewEntry = define({
+  name: "github.review",
+  kind: "github_review",
+  protected: true,
+  tapper: "owner_level",
+  sealedBy: "host",
+  input: HostPlan,
+  shown: (plan: GitHubReviewPlan) => reviewShown(plan),
+  prepare: Effect.fn("KinActionCatalogue.prepareReview")(function* (
+    input: typeof HostPlan.Type,
+    ctx: HostCtx,
+  ) {
+    const plan = input.plan;
+    if (plan.kind !== "github_review") return yield* notTheKind();
+    if (!(yield* reviewWaits(ctx.orgId, plan)))
+      return yield* refuse("This review was already answered.");
+    return { plan, ...reviewShown(plan) };
+  }),
+  check: Effect.fn("KinActionCatalogue.checkReview")(function* (
+    plan: GitHubReviewPlan,
+    ctx: TapCtx,
+  ) {
+    if (!ctx.owner) return yield* notAllowed("Only an owner or co-owner can post this review.");
+    if (!(yield* reviewWaits(ctx.tap.orgId, plan)))
+      return yield* stale("this review was already answered");
+  }),
+  run: Effect.fn("KinActionCatalogue.runReview")(function* (plan: GitHubReviewPlan, ctx: TapCtx) {
+    if (!(yield* claimReview(ctx.tap.orgId, plan)))
+      return nothingDone("this review was already answered");
+    return plan.post
+      ? {
+          title: "Posting it",
+          text: `Avalon Flow is posting the review on ${plan.repo}#${plan.number} and says here when it's up.`,
+        }
+      : { title: "Not posted", text: `Nothing was posted on ${plan.repo}#${plan.number}.` };
+  }),
+});
+
 const factShown = (plan: FactCardPlan) => {
   const shown = factCardShown(plan);
   return { button: shown.label, line: shown.line };
@@ -1178,6 +1218,7 @@ const KIN_CARD_ENTRIES = [
   billSenderEntry,
   duplicateBillEntry,
   leaverEntry,
+  reviewEntry,
   waitedEntry,
   dueEntry("facts.move_due", "move_due"),
   dueEntry("facts.keep_due", "keep_due"),
