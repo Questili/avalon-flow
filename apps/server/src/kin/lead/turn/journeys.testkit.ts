@@ -39,6 +39,7 @@ import { layerTest as settings } from "../../../serverSettings.ts";
 import { layer as attachmentStore } from "../../chat/KinAttachmentStore.ts";
 import * as DocumentText from "../../../provider/DocumentText.ts";
 import { KinChatService } from "../../chat/KinChatServiceKey.ts";
+import * as HelpersMcp from "../helpersMcp.ts";
 import { KinChatRepository } from "../../chat/KinChatRepository.ts";
 import { KinIdentity } from "../../chat/KinIdentity.ts";
 import { environment } from "../../chat/TaskCard.testkit.ts";
@@ -137,23 +138,41 @@ const registrations = Layer.mergeAll(
     OrchestratorHandlers.layer,
   ),
   Connections.registration,
+  HelpersMcp.registration,
 );
 
 const taskId = NodeId.make("node:build-dispatch-labels");
+
+/** A research batch's tasks: `started` runs once each child exists, `ends` is how each stands. */
+export type HelperScript = {
+  readonly started?: (child: ThreadId) => Effect.Effect<void>;
+  readonly ends: (ordinal: number) => {
+    readonly status: OrchestratorMcpDelegateTaskResult["status"];
+    readonly summary: string;
+  };
+};
+
+const helperOrdinal = (id: string) =>
+  id.startsWith("node:helper-") ? Number(id.slice("node:helper-".length)) : undefined;
+
 const tasks = (sql: SqlClient.SqlClient) => {
   let state: OrchestratorMcpDelegateTaskResult["status"] | "absent" = "absent";
+  const helpers = { script: undefined as HelperScript | undefined, cancelled: [] as number[] };
   const childThreadId = ThreadId.make("fixture-build");
-  const snapshot = (status: OrchestratorMcpDelegateTaskResult["status"]) => ({
-    taskId,
+  const snapshot = (
+    status: OrchestratorMcpDelegateTaskResult["status"],
+    task = { taskId, childThreadId, summary: null as string | null },
+  ) => ({
+    taskId: task.taskId,
     status,
-    childThreadId,
+    childThreadId: task.childThreadId,
     childRunId: null,
     childNodeId: NodeId.make("node:build"),
     workState: "working" as const,
     hasPendingChildRuns: false,
     latestTerminalRunId: null,
     latestTerminalStatus: null,
-    latestTerminalSummary: null,
+    latestTerminalSummary: task.summary,
     latestTerminalResultContextTransferId: null,
     providerInstanceId: instanceId,
     model: null,
@@ -163,11 +182,33 @@ const tasks = (sql: SqlClient.SqlClient) => {
     pendingApproval: null,
     waitTimedOut: false,
   });
+  const helper = (ordinal: number) => ({
+    taskId: NodeId.make(`node:helper-${ordinal}`),
+    childThreadId: ThreadId.make(`task:helper-${ordinal}`),
+  });
   return {
     status: () => state,
+    helpers,
     layer: Layer.mock(OrchestratorMcpService)({
-      delegateTask: (caller) =>
+      delegateTask: (caller, input) =>
         Effect.gen(function* () {
+          const ordinal = input.clientRequestId?.startsWith("kin-helper:")
+            ? Number(input.clientRequestId.split(":").at(-1))
+            : undefined;
+          const parent = caller.thread?.threadId;
+          if (ordinal !== undefined && parent !== undefined) {
+            const task = helper(ordinal);
+            yield* sql`INSERT INTO orchestration_v2_projection_subagents (subagent_id, thread_id,
+                run_id, parent_node_id, provider, child_thread_id, origin, status, updated_at,
+                payload_json)
+              SELECT ${task.taskId}, ${parent}, run_id, 'node', 'claudeAgent',
+                ${task.childThreadId}, 'app_owned', 'running', '', '{}'
+              FROM kin_wakeups WHERE thread_id = ${parent} AND status = 'running' LIMIT 1`.pipe(
+              Effect.orDie,
+            );
+            yield* helpers.script?.started?.(task.childThreadId) ?? Effect.void;
+            return snapshot("running", { ...task, summary: null });
+          }
           state = "running";
           const parentThreadId = caller.thread?.threadId;
           if (parentThreadId !== undefined) {
@@ -181,12 +222,24 @@ const tasks = (sql: SqlClient.SqlClient) => {
         }),
       taskStatus: (_caller, id) =>
         Effect.sync(() => {
+          const ordinal = helperOrdinal(id);
+          if (ordinal !== undefined) {
+            const end = helpers.cancelled.includes(ordinal)
+              ? { status: "cancelled" as const, summary: "" }
+              : helpers.script!.ends(ordinal);
+            return snapshot(end.status, { ...helper(ordinal), summary: end.summary });
+          }
           assert.strictEqual(id, taskId);
           if (state === "absent") throw new Error("The fixture build did not start");
           return snapshot(state);
         }),
       cancelTask: (_caller, { taskId: id }) =>
         Effect.sync(() => {
+          const ordinal = helperOrdinal(id);
+          if (ordinal !== undefined) {
+            helpers.cancelled.push(ordinal);
+            return { taskId: id, status: "cancelled" as const };
+          }
           assert.strictEqual(id, taskId);
           state = "cancelled";
           return { taskId, status: "cancelled" };
@@ -421,6 +474,7 @@ export const company = Effect.fn("test.journeyCompany")(function* () {
     tap,
     taps: () => taps,
     buildStatus: build.status,
+    helperTasks: build.helpers,
     savedSchedules,
     attachmentsDir: config.attachmentsDir,
   };

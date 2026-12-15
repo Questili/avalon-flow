@@ -373,6 +373,25 @@ export const KIN_PLACES = [
     "form": false
   },
   {
+    "id": "research-helpers",
+    "name": "An agent starts research helpers and writes one report from what they found",
+    "web": [
+      "chat"
+    ],
+    "phone": [
+      "tab:chats",
+      "KinChat"
+    ],
+    "roles": {
+      "owner": "both",
+      "co_owner": "both",
+      "lead": "none",
+      "member": "none"
+    },
+    "note": "Up to four read-only helpers act as the owner-level turn that started them, with its marks; the chat shows one busy line with Stop while they read, and messages wait for the report.",
+    "form": false
+  },
+  {
     "id": "github",
     "name": "GitHub reviews, linked issues and events",
     "web": [

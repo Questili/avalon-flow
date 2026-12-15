@@ -46,6 +46,30 @@ export const isHelperTurn = Effect.fn("KinResearchHelpers.isHelperTurn")(functio
   return rows.length > 0;
 });
 
+/** Whether a lead run handed its tasks out as research helpers: they get no card or notice. */
+export const isHelperRun = Effect.fn("KinResearchHelpers.isHelperRun")(function* (
+  threadId: ThreadId,
+  runId: string | null,
+) {
+  if (runId === null) return false;
+  const sql = yield* SqlClient.SqlClient;
+  const rows = yield* sql`SELECT 1 FROM kin_helper_batches b
+    JOIN kin_wakeups w ON w.org_id = b.org_id AND w.wakeup_id = b.wakeup_id
+    WHERE w.thread_id = ${threadId} AND w.run_id = ${runId} LIMIT 1`;
+  return rows.length > 0;
+});
+
+/** Whether this turn's helpers are still reading: messages to it wait for its report. */
+export const helpersReading = Effect.fn("KinResearchHelpers.helpersReading")(function* (
+  orgId: KinOrgId,
+  wakeupId: string,
+) {
+  const sql = yield* SqlClient.SqlClient;
+  const rows = yield* sql`SELECT 1 FROM kin_helper_batches
+    WHERE org_id = ${orgId} AND wakeup_id = ${wakeupId} AND ended_at IS NULL LIMIT 1`;
+  return rows.length > 0;
+});
+
 /** The lead thread a helper reads for, while its batch is open and the turn that started it runs. */
 export const helperLeadThread = Effect.fn("KinResearchHelpers.helperLeadThread")(function* (
   turn: Turn,
