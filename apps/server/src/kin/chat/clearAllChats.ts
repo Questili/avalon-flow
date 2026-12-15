@@ -184,6 +184,7 @@ const HISTORY = new Set([
   "kin_doc_jobs.chat_id",
   "kin_doc_versions.chat_id",
   "kin_gate_hits.chat_id",
+  "kin_helper_batches.chat_id",
   "kin_list_proposals.chat_id",
   "kin_mail_rules.chat_id",
   "kin_push_outcomes.chat_id",
