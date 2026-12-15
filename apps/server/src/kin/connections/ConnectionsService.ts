@@ -6304,10 +6304,11 @@ const make = Effect.gen(function* () {
               connectionId: row.connectionId,
               threadId: prepared.threadId,
               words: [
-                prepared.subject,
+                ...(prepared.threadId === null ? [prepared.subject] : []),
                 prepared.body,
                 ...(entry.reason === undefined ? [] : [entry.reason]),
               ],
+              recipients: [...prepared.to, ...prepared.cc],
             },
           ).pipe(provideSql)))
         : null;
