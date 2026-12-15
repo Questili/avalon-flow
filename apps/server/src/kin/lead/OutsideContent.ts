@@ -171,8 +171,8 @@ export const OUTSIDE_TOOLS = {
   kin_visual: "allowed",
   kin_picture: "allowed",
   kin_chat_read: "allowed",
-  // It searches only for a turn its person typed in their own chat, before any outside read.
-  kin_chat_search: "refused",
+  // Only on its person's own typed message in their own chat; hits read after outside text are marked.
+  kin_chat_search: "allowed",
   kin_leads: "allowed",
   // Outside text could move an agent onto a costlier model.
   agent_update: "refused",
@@ -297,8 +297,7 @@ export const OUTSIDE_TOOLS = {
   kin_recipe_undo: "allowed",
   kin_receipt: "allowed",
   kin_connection_tools: "allowed",
-  // `callOn` decides: a closed read runs, and anything that may reach the open world, whose
-  // arguments could carry what the outside text asked for, becomes one Confirm card instead.
+  // `callOn` decides from the tool's marks and mode, as it does before any outside read.
   kin_connection_call: "allowed",
   kin_connection_offer: "allowed",
   // Outside text could relabel which account is for what.
