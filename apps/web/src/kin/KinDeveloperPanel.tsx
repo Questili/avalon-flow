@@ -21,14 +21,15 @@ import {
   type KinDeveloperSection,
   type KinDeveloperTarget,
 } from "@t3tools/client-runtime/kin/kinDeveloper";
-import type {
-  EnvironmentId,
-  KinBlock,
-  KinBlockGroup,
-  KinBlocksCursor,
-  KinBlocksRecentInput,
-  KinWhyEntry,
-  KinWhyHealthEntry,
+import {
+  KIN_WHY_HEALTH_LATER_KINDS,
+  type EnvironmentId,
+  type KinBlock,
+  type KinBlockGroup,
+  type KinBlocksCursor,
+  type KinBlocksRecentInput,
+  type KinWhyEntry,
+  type KinWhyHealthEntry,
 } from "@t3tools/contracts";
 import { AsyncResult, Atom } from "effect/reactivity";
 import { ChevronRightIcon, RefreshCwIcon } from "lucide-react";
@@ -402,7 +403,13 @@ function HealthFeed(props: { readonly target: KinDeveloperTarget }) {
       result={pageResult(result, asPage)}
       onRetry={() => appAtomRegistry.refresh(atom)}
       readMore={async (after) =>
-        pageResult(await read({ environmentId, input: { orgId, after } }), asPage)
+        pageResult(
+          await read({
+            environmentId,
+            input: { orgId, after, acceptKinds: KIN_WHY_HEALTH_LATER_KINDS },
+          }),
+          asPage,
+        )
       }
       rowKey={whyKey}
       renderRow={(entry) => <KinWhyHealthRow entry={entry} />}

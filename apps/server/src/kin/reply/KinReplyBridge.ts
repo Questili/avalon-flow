@@ -15,6 +15,7 @@ import {
   KinChatError,
   RunId,
   KinEvent,
+  kinAsPage,
   kinIsPage,
   KIN_MONEY_SECTION,
   kinPageWithLines,
@@ -176,6 +177,8 @@ const MORNING_HEADROOM = 200;
 /** The morning page Kin posts when the turn wrote none: its one quiet line, under Needs you. */
 export const QUIET_PAGE = "## Needs you\n\nNothing new needs you.";
 const NEEDS_YOU_HEADING = "## Needs you\n";
+/** The seeded briefs, which always read as a page; any other check-in may stay a line. */
+const SEEDED_BRIEFS = new Set(["checkin-evening", "checkin-morning", "checkin-weekly"]);
 const LINE_MAX = 200;
 /** The quiet line, unless cards from earlier turns still wait: then it counts them. */
 const quietPage = (before: number) =>
@@ -768,9 +771,9 @@ const make = Effect.gen(function* () {
     },
     Effect.orElseSucceed(() => new Set<string>()),
   );
-  // The morning page may have gained its heading when stored.
+  // A brief may have gained its headings when stored (`kinAsPage`).
   const alreadySaid = (said: ReadonlySet<string>, body: string) =>
-    said.has(normalized(body)) || said.has(normalized(`## Today\n\n${body}`));
+    said.has(normalized(body)) || said.has(normalized(kinAsPage(body)));
 
   // The questions on cards this turn posted in the lane: the card asks it, so the reply needn't.
   const asked = Effect.fn("KinReplyBridge.asked")(function* (wake: Wake) {
@@ -906,32 +909,37 @@ const make = Effect.gen(function* () {
     return rows.length > 0;
   });
   // The seeded brief this wake-up runs alone (`pulse/checkInSeeds.ts`), not a turn someone asked.
-  const briefIn = (wake: Wake, scheduleIds: ReadonlyArray<string>) =>
-    sql<{ eventId: string; figures: number | null }>`SELECT e.event_id AS "eventId", CASE
+  // With no ids, any of the company's check-ins.
+  const briefIn = (wake: Wake, scheduleIds?: ReadonlyArray<string>) =>
+    sql<{
+      eventId: string;
+      scheduleId: string;
+      figures: number | null;
+    }>`SELECT e.event_id AS "eventId",
+        json_extract(e.json, '$.checkIn.scheduleId') AS "scheduleId", CASE
         WHEN json_extract(e.json, '$.checkIn.scheduleId') = 'checkin-weekly' THEN 1
         ELSE json_extract(e.json, '$.checkIn.figures') END AS figures
       FROM kin_events e WHERE e.org_id = ${wake.orgId}
       AND e.wakeup_id = ${wake.wakeupId} AND e.tag = 'pulse'
-      AND json_extract(e.json, '$.checkIn.scheduleId') IN ${sql.in(scheduleIds)}
+      AND json_extract(e.json, '$.checkIn') IS NOT NULL
+      ${scheduleIds === undefined ? sql`` : sql`AND json_extract(e.json, '$.checkIn.scheduleId') IN ${sql.in(scheduleIds)}`}
       -- The company's briefs only: never a check-in a teammate set up, whatever its id.
       AND (json_extract(e.json, '$.origin.personId') IS NULL
         OR ${sql.literal(ownerLevelSql("e.org_id", "json_extract(e.json, '$.origin.personId')"))})
       AND NOT EXISTS (SELECT 1 FROM kin_events m WHERE m.org_id = e.org_id
         AND m.wakeup_id = e.wakeup_id AND m.tag = 'chat.message')
       ORDER BY e.event_id LIMIT 1`.pipe(Effect.map((rows) => rows[0]));
-  // The evening summary reads as a page with sections however it was written: the reply gets a
-  // heading when it opens with none, or with only a label such as "Today:". The morning page's is
-  // `KinChatRepository.briefForm`'s.
+  // The company's check-ins read as pages however they were written: label lines become headings,
+  // and the seeded briefs fall back to one heading (`kinAsPage`). A teammate's own check-in is left
+  // as written. The morning page's is `KinChatRepository.briefForm`'s.
   const underMorningHeading = Effect.fn("KinReplyBridge.underMorningHeading")(function* (
     wake: Wake,
     text: string,
   ) {
     if (wake.replied || kinIsPage(text)) return text;
-    if (
-      (yield* briefIn(wake, ["checkin-evening", "checkin-morning", "checkin-weekly"])) === undefined
-    )
-      return text;
-    return `## Today\n\n${text}`;
+    const brief = yield* briefIn(wake);
+    if (brief === undefined) return text;
+    return kinAsPage(text, SEEDED_BRIEFS.has(brief.scheduleId));
   });
   // The turn's page: the first text it stored in its chat, by tool or reply (`briefForm`).
   const pageOf = Effect.fn("KinReplyBridge.pageOf")(function* (wake: Wake) {

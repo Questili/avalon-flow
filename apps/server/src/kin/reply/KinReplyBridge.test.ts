@@ -1638,7 +1638,7 @@ it.effect.each<{
     name: "a bare label",
     scheduleId: "checkin-morning",
     written: ["Today:\nNothing needs you."],
-    stored: [`## Today\n\nToday:\nNothing needs you.`],
+    stored: ["## Today\nNothing needs you."],
   },
   {
     name: "a skipped morning",
@@ -1767,6 +1767,12 @@ it.effect.each<{
     stored: ["One client has gone quiet. A reminder is drafted."],
   },
   {
+    name: "an afternoon check-in with a label on each topic",
+    scheduleId: "checkin-afternoon",
+    written: ["Money: Orbit owes €1,200.\n\nWork: Two reviews wait."],
+    stored: ["## Money\nOrbit owes €1,200.\n\n## Work\nTwo reviews wait."],
+  },
+  {
     name: "a skipped afternoon",
     scheduleId: "checkin-afternoon",
     written: [],
@@ -1779,6 +1785,17 @@ it.effect.each<{
     written: ["Nothing moved today."],
     day: "1970-01-01",
     stored: ["## Today\n\nNothing moved today."],
+  },
+  {
+    name: "the evening summary written with bare labels",
+    scheduleId: "checkin-evening",
+    written: [
+      "Today\nNothing was finished today.\n\nSlipped\nThe reminder about Orbit no longer applies.\n\nTomorrow\nNothing is due.",
+    ],
+    day: "1970-01-01",
+    stored: [
+      "## Today\nNothing was finished today.\n\n## Slipped\nThe reminder about Orbit no longer applies.\n\n## Tomorrow\nNothing is due.",
+    ],
   },
   {
     name: "the evening summary, its day over by the time it would post",
@@ -1927,12 +1944,16 @@ it.effect("a teammate's check-in under a company brief's id never carries the we
           });
         }),
     });
-    fake.items = [text("t0", 1, "Invented: two of your tasks are late.", runId)];
+    fake.items = [
+      text("t0", 1, "Invented: two of your tasks are late.\n\nWork: one review waits.", runId),
+    ];
     yield* complete;
     const bodies = yield* sql<{ body: string }>`SELECT body FROM kin_messages
       WHERE author_kind = 'agent' ORDER BY seq`;
     assert.isAbove(bodies.length, 0);
     for (const { body } of bodies) assert.notInclude(body, WEEK_FIGURES_TITLE);
+    // Nor is it reshaped into the company's page: it stays as its owner's agent wrote it.
+    for (const { body } of bodies) assert.notInclude(body, "## ");
   }).pipe(Effect.provide(layer)),
 );
 
@@ -2156,6 +2177,40 @@ it.effect.each(["reply", "standalone", "second bubble", "second part"] as const)
       }
       assert.lengthOf(yield* sql`SELECT 1 FROM kin_turn_figures WHERE message_id IS NOT NULL`, 1);
     }).pipe(Effect.provide(layer)),
+);
+
+it.effect("a card tapped while its turn still writes keeps the turn's line above the answer", () =>
+  Effect.gen(function* () {
+    const { chats, identity, owner, chatId, wakeupId, fake, runId, complete, posted } =
+      yield* setup({ ask: "Record the Orbit payment." });
+    const lead = Option.getOrThrow(
+      yield* identity.agentForWakeup({ orgId: owner.orgId, wakeupId }),
+    );
+    const card = yield* chats.ask(lead, {
+      chatId,
+      clientMessageId: "payment-card",
+      question: "Record this payment on INV-1?",
+      options: [{ label: "Confirm" }, { label: "Cancel" }],
+    });
+    yield* chats.act(owner, {
+      widgetId: card.widgetId,
+      revision: card.revision,
+      actionId: KIN_CHOICE_CARD_ACTION,
+      value: "option-1",
+      clientActionId: "confirmed",
+    });
+    fake.items = [
+      text("a", 1, "The card is up; nothing is recorded until you tap Confirm.", runId),
+    ];
+    yield* complete;
+    const rows = yield* posted;
+    const onCard = rows.find((row) => row.widgetId === card.widgetId && row.authorKind === "agent");
+    assert.strictEqual(onCard?.body, "The card is up; nothing is recorded until you tap Confirm.");
+    assert.isFalse(
+      rows.some((row) => row.authorKind === "agent" && row.widgetId === null),
+      "the turn's line came after the answer as its own message",
+    );
+  }).pipe(Effect.provide(layer)),
 );
 
 it.effect("charts past what the reply holds follow it as messages, never dropped", () =>
