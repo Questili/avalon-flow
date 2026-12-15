@@ -66,7 +66,14 @@ import {
   outsideStamp,
   stampNotice,
 } from "../lead/OutsideContent.ts";
-import { KinChatToolkit, handlers, agentServices } from "./KinChatToolkit.ts";
+import { searchMessages } from "../chat/messageSearch.ts";
+import {
+  CHAT_SEARCH_ALONE,
+  CHAT_SEARCH_NOTE,
+  KinChatToolkit,
+  handlers,
+  agentServices,
+} from "./KinChatToolkit.ts";
 import * as KinChatToolkitModule from "./KinChatToolkit.ts";
 import { advertisedJsonSchema } from "../../mcp/advertisedJsonSchema.ts";
 
@@ -422,6 +429,115 @@ it.effect(
       assert.include(errorOf(yield* call("kin_chat_read", { chatId: direct.chatId })), {
         reason: "not_allowed",
         message: SHARED_OTHER_CHAT,
+      });
+    }).pipe(Effect.provide(layer)),
+);
+
+it.effect(
+  "kin_chat_search finds what the one person behind the turn would find in their own Search, and nothing for a turn anyone else reads",
+  () =>
+    Effect.gen(function* () {
+      const { chat: direct, person, chatService, sql } = yield* seed();
+      const kin = yield* Kin.KinServer;
+      const services = Option.getOrThrow(kin.services);
+      const at = "1970-01-01T00:00:00.000Z";
+      const own = (personId: KinPersonId, text: string) =>
+        searchMessages([{ _tag: "person", orgId: person.orgId, personId }], {
+          orgId: person.orgId,
+          text,
+          messages: true,
+        }).pipe(Effect.provideContext(services));
+      const found = (result: McpSchema.CallToolResult) => {
+        assert.isFalse(result.isError, JSON.stringify(result.content));
+        return result.structuredContent as {
+          readonly note: string;
+          readonly hits: ReadonlyArray<{ readonly messageId: string; readonly chat: string }>;
+        };
+      };
+      yield* chatService.send(person, {
+        chatId: direct.chatId,
+        body: "Dev mentioned the logo files are on the shared drive",
+        clientMessageId: "owner-logo",
+      });
+      // The owner's turn in her own chat: her Search's hits, the same ones, quoted as data.
+      const ownerHits = found(yield* call("kin_chat_search", { text: "logo files" }));
+      assert.strictEqual(ownerHits.note, CHAT_SEARCH_NOTE);
+      assert.lengthOf(ownerHits.hits, 1);
+      assert.deepStrictEqual(ownerHits.hits, yield* own(person.personId, "logo files"));
+      for (let line = 0; line < 12; line++)
+        yield* chatService.send(person, {
+          chatId: direct.chatId,
+          body: `Logo files note ${line}`,
+          clientMessageId: `owner-logo-${line}`,
+        });
+      assert.lengthOf(found(yield* call("kin_chat_search", { text: "logo files" })).hits, 5);
+      const ten = found(yield* call("kin_chat_search", { text: "logo files", limit: 10 })).hits;
+      assert.deepStrictEqual(ten, (yield* own(person.personId, "logo files")).slice(0, 10));
+      // More than 10 is refused before the search runs.
+      assert.isTrue(
+        Result.isFailure(
+          yield* Effect.result(call("kin_chat_search", { text: "logo", limit: 11 })),
+        ),
+      );
+
+      // A teammate's own chat with the lead: her turn searches as her, never as the owner.
+      yield* sql`INSERT INTO kin_people (person_id, org_id, handle, display_name, created_at)
+        VALUES ('teammate', ${person.orgId}, 'teammate', 'Teammate', ${at})`;
+      const teammate = {
+        _tag: "person" as const,
+        orgId: person.orgId,
+        personId: KinPersonId.make("teammate"),
+      };
+      const mate = yield* chatService.createDirect(teammate, { orgId: person.orgId, agentId });
+      const asked = yield* chatService.send(teammate, {
+        chatId: mate.chatId,
+        body: "Where are the logo files? I said brochure before",
+        clientMessageId: "mate-ask",
+      });
+      yield* startAgentWakeup({ orgId: person.orgId, agentId, threadId, message: asked });
+      const mine = found(yield* call("kin_chat_search", { text: "logo files" })).hits;
+      assert.deepStrictEqual(
+        mine.map((hit) => hit.messageId),
+        [asked.messageId],
+      );
+      assert.deepStrictEqual(mine, yield* own(teammate.personId, "logo files"));
+      assert.isAbove((yield* own(person.personId, "logo files")).length, 0);
+
+      // Removed, her turn has no one to search for.
+      yield* sql`UPDATE kin_people SET removed_at = ${at} WHERE person_id = 'teammate'`;
+      assert.include(errorOf(yield* call("kin_chat_search", { text: "logo files" })), {
+        reason: "not_allowed",
+        message: CHAT_SEARCH_ALONE,
+      });
+      yield* sql`UPDATE kin_people SET removed_at = NULL WHERE person_id = 'teammate'`;
+
+      // A group both read: the owner asks, but the teammate would read the answer too.
+      yield* sql`INSERT INTO kin_chats (chat_id, org_id, kind, last_seq, created_at)
+        VALUES ('room', ${person.orgId}, 'team_group', 0, ${at})`;
+      for (const [member, kind, principal, role] of [
+        ["room-owner", "person", person.personId, "owner"],
+        ["room-teammate", "person", "teammate", "member"],
+        ["room-lead", "agent", agentId, "member"],
+      ] as const)
+        yield* sql`INSERT INTO kin_chat_members (member_id, org_id, chat_id, principal_kind, person_id, agent_id, role, joined_at)
+          VALUES (${member}, ${person.orgId}, 'room', ${kind}, ${kind === "person" ? principal : null},
+            ${kind === "agent" ? principal : null}, ${role}, ${at})`;
+      const roomAsk = yield* chatService.send(person, {
+        chatId: KinChatId.make("room"),
+        body: "Find Dev's note about the logo files",
+        clientMessageId: "room-logo",
+      });
+      yield* startAgentWakeup({ orgId: person.orgId, agentId, threadId, message: roomAsk });
+      assert.include(errorOf(yield* call("kin_chat_search", { text: "logo files" })), {
+        reason: "not_allowed",
+        message: CHAT_SEARCH_ALONE,
+      });
+
+      // Background work answers no one: not searched as the owner by default.
+      yield* startAgentWakeup({ orgId: person.orgId, agentId, threadId });
+      assert.include(errorOf(yield* call("kin_chat_search", { text: "logo files" })), {
+        reason: "not_allowed",
+        message: CHAT_SEARCH_ALONE,
       });
     }).pipe(Effect.provide(layer)),
 );

@@ -223,6 +223,8 @@ export const SHARED_TOOLS = {
   // revises is one they all see; its doc carries the turn's audience (`teamView.personSees`).
   kin_picture: "view",
   kin_chat_read: inAskedChat,
+  // Searches only as the one person who alone reads the turn, and refuses any turn a second reads.
+  kin_chat_search: "allowed",
   // Lists only the names of the leads in the asked chat (`KinHandoff.leads`).
   kin_leads: "allowed",
   // Why agents can't work and the computer's state: no company data, and the asker's answer.

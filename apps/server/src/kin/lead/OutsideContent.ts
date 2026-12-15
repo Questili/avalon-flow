@@ -157,6 +157,7 @@ export const OUTSIDE_TOOLS = {
   kin_visual: "allowed",
   kin_picture: "allowed",
   kin_chat_read: "allowed",
+  kin_chat_search: "allowed",
   kin_leads: "allowed",
   // Outside text could move an agent onto a costlier model.
   agent_update: "refused",
