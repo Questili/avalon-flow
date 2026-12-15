@@ -13,6 +13,7 @@ import {
   kinPersonSeed,
   kinProfileChanges,
   kinProfileDraft,
+  kinProfileOffersMessage,
   kinProfileShowsTasks,
   kinQuietLine,
   kinQuietSource,
@@ -240,9 +241,7 @@ function KinProfileSheet(props: {
           {profile.runsWorkspace ? (
             <Parts.Description>{KIN_PROFILE_COPY.runsWorkspace}</Parts.Description>
           ) : null}
-          {profile.mine || profile.profile === null ? null : (
-            <KinMessageButton target={props.target} />
-          )}
+          {!kinProfileOffersMessage(profile) ? null : <KinMessageButton target={props.target} />}
         </Parts.Header>
         <div className="flex min-h-0 flex-1 flex-col gap-4 overflow-y-auto px-5 pb-5">
           <KinProfileBody {...props.target} />

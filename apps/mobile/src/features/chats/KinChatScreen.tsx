@@ -664,7 +664,11 @@ function KinLiveChat(props: {
               : kinChatReadOnlyLine(
                   pairWith === null
                     ? { kind: "agent", name: screen.agentName }
-                    : { kind: "person", name: pairProfile?.displayName ?? null },
+                    : {
+                        kind: "person",
+                        name: pairProfile?.displayName ?? null,
+                        gone: screen.pairGone,
+                      },
                 )
         }
         onRetry={retry}

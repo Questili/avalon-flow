@@ -9,6 +9,7 @@ import {
   kinParseRoleTags,
   kinProfileChanges,
   kinProfileDraft,
+  kinProfileOffersMessage,
   kinProfileShowsTasks,
   kinQuietLine,
   kinQuietSource,
@@ -118,6 +119,15 @@ describe("kinProfiles", () => {
     expect(kinProfileShowsTasks({ mine: false, overTheirTasks: false })).toBe(true);
     expect(kinProfileShowsTasks({ mine: true, overTheirTasks: false })).toBe(false);
     expect(kinProfileShowsTasks({ mine: false, overTheirTasks: true })).toBe(false);
+  });
+
+  it("offers Message on a teammate's profile, never on your own or on someone removed", () => {
+    expect(kinProfileOffersMessage({ mine: false, profile })).toBe(true);
+    expect(kinProfileOffersMessage({ mine: true, profile })).toBe(false);
+    expect(kinProfileOffersMessage({ mine: false, profile: null })).toBe(false);
+    expect(kinProfileOffersMessage({ mine: false, profile: { ...profile, removed: true } })).toBe(
+      false,
+    );
   });
 });
 

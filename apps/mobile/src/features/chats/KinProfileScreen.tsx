@@ -17,6 +17,7 @@ import {
   KIN_PROFILE_TALK_MAX,
   kinHoursLine,
   kinMayEditProfile,
+  kinProfileOffersMessage,
   kinProfileShowsTasks,
   kinPersonSeed,
   kinProfileChanges,
@@ -227,7 +228,7 @@ export function KinProfileScreen({ route }: StaticScreenProps<KinProfileParams>)
             ))}
           </View>
         )}
-        {target.mine ? null : (
+        {!kinProfileOffersMessage({ mine: target.mine, profile }) ? null : (
           <KinMessageButton
             environmentId={target.environmentId}
             orgId={target.orgId}

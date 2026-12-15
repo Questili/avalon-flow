@@ -137,6 +137,16 @@ export function kinChatScreen(input: {
     summary === undefined || viewer.personId === null
       ? null
       : kinPeopleChatWith(summary, new Set([viewer.personId]));
+  // Their access was removed: the chat keeps its history and takes nothing new until they're back.
+  const pairGone =
+    pairWith !== null &&
+    summary !== undefined &&
+    summary.members.some(
+      (member) =>
+        member.principal._tag === "person" &&
+        member.principal.personId === pairWith &&
+        member.leftAt !== null,
+    );
   return {
     summary,
     isGroup,
@@ -160,9 +170,10 @@ export function kinChatScreen(input: {
             restorable:
               lead !== null && lead.retired !== undefined && input.canRestore ? lead : null,
           },
-    readOnly: kinChatReadOnly(summary, viewer.personId) || kinNoticesOnlyChat(summary),
+    readOnly: kinChatReadOnly(summary, viewer.personId) || kinNoticesOnlyChat(summary) || pairGone,
     noticesOnly: kinNoticesOnlyChat(summary),
     pairWith,
+    pairGone,
     agentName: summary === undefined ? null : kinDirectAgentName(summary, viewer.agentNames),
     title:
       summary === undefined

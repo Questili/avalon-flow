@@ -1,6 +1,7 @@
 // oxlint-disable effecttsgo/global-date -- Fixtures build day starts relative to a fixed clock.
 import {
   KIN_TEAM_ROOM_TEAM_ID,
+  kinPeopleChatTeamId,
   type EnvironmentId,
   type KinChatId,
   type KinChatMember,
@@ -9,6 +10,7 @@ import {
   type KinMemberId,
   type KinMessage,
   type KinOrgId,
+  type KinPersonId,
   type KinPresence,
   type KinWakeupId,
   type KinWidgetId,
@@ -162,6 +164,24 @@ describe("kinChatScreen", () => {
       name: "Chief of staff",
       restorable: null,
     });
+  });
+
+  it("reads a chat with a teammate whose access was removed, until they are back", () => {
+    const arjun = "arjun" as KinPersonId;
+    const them = member({ _tag: "person", personId: arjun }, "member", "member-arjun");
+    const pair = (leftAt: string | null) =>
+      chat({
+        kind: "team_group",
+        teamId: kinPeopleChatTeamId(KIN_FIXTURE_OWNER, arjun),
+        members: [
+          member({ _tag: "person", personId: KIN_FIXTURE_OWNER }, "member", "member-owner"),
+          { ...them, leftAt },
+        ],
+      });
+    const gone = screen({ chats: [pair(AT)] });
+    expect([gone.pairWith, gone.pairGone, gone.readOnly]).toEqual([arjun, true, true]);
+    const back = screen({ chats: [pair(null)] });
+    expect([back.pairGone, back.readOnly]).toEqual([false, false]);
   });
 
   it("holds an untitled direct chat's name until the host says who the viewer is", () => {

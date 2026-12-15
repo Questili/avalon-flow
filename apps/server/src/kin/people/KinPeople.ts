@@ -1716,6 +1716,18 @@ export const make = Effect.gen(function* () {
               yield* sql.afterCommit(
                 hub.publish({ type: "member.removed", orgId: input.orgId, member: gone.value }),
               );
+            // Those who stay hear it as a change by one of them, as `KinGroups.removeMember` tells
+            // them: their list rereads the chat, and no client takes it for its own exit.
+            const stays = (yield* repo.listMembers(member)).find((row) => row.leftAt === null);
+            if (stays !== undefined)
+              yield* sql.afterCommit(
+                hub.publish({
+                  type: "member.updated",
+                  orgId: input.orgId,
+                  chatId: member.chatId,
+                  member: stays,
+                }),
+              );
             yield* afterPersonLeft(input.orgId, member.chatId, leftAt, { stop, presence }).pipe(
               Effect.provideService(SqlClient.SqlClient, sql),
               Effect.provideService(KinChatRepository, repo),
