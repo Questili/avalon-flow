@@ -380,7 +380,8 @@ it.layer(accessLayer)("KIN_RPC_ACCESS", (it) => {
         assert.deepStrictEqual(
           ownerLevelRows.filter(
             (method) =>
-              kinRpcAccess(method) !== "owner_level" ||
+              kinRpcAccess(method) !==
+                (method.startsWith("kin.memory.") ? "handover:agents" : "owner_level") ||
               !table.coOwner.includes(method) ||
               table.member.includes(method),
           ),

@@ -12,12 +12,34 @@ import * as Schema from "effect/Schema";
 import * as SqlClient from "effect/sql/SqlClient";
 
 import { toPersistenceSqlError } from "../../persistence/Errors.ts";
-import { isOwnerLevelSql } from "./KinAccess.ts";
+import { isOwnerLevelSql, ownerLevelSql } from "./KinAccess.ts";
 
 // The handover store's read, apart from `KinHandovers.ts` so the gates that ask it (the RPC gate,
 // Operations, `KinAccess.mayDo`) import no chat or work service and form no import cycle.
 
+/** The handovers kept as a `kin_people` switch, by column. */
+const SWITCHES = { money: "sees_money", clients: "sees_clients" } as const;
+type Switch = keyof typeof SWITCHES;
+export const isSwitch = (thing: KinHandoverThing): thing is Switch => thing in SWITCHES;
 const isThing = Schema.is(KinHandoverThing);
+const quoted = (thing: KinHandoverThing) => `'${thing}'`;
+
+/**
+ * SQL over trusted column names, for `sql.literal`: `person` of `org` holds `thing` now. `scope` is
+ * a trusted SQL expression for the item (a shared mailbox's connection id); left out, any counts.
+ */
+export const holdsSql = (org: string, person: string, thing: KinHandoverThing, scope?: string) => {
+  // `thing` is checked against the list so no caller's text reaches the SQL.
+  if (!isThing(thing)) throw new Error(`not a handover: ${String(thing)}`);
+  const held = isSwitch(thing)
+    ? `EXISTS (SELECT 1 FROM kin_people hp WHERE hp.org_id = ${org} AND hp.person_id = ${person}
+        AND hp.removed_at IS NULL AND hp.${SWITCHES[thing]} = 1)`
+    : `EXISTS (SELECT 1 FROM kin_handovers h JOIN kin_people hp ON hp.org_id = h.org_id
+        AND hp.person_id = h.person_id AND hp.removed_at IS NULL
+        WHERE h.org_id = ${org} AND h.person_id = ${person} AND h.thing = ${quoted(thing)}
+        ${scope === undefined ? "" : `AND h.scope = ${scope}`})`;
+  return `(${ownerLevelSql(org, person)} OR ${held})`;
+};
 const order = (thing: string) => KIN_HANDOVERS.indexOf(thing as KinHandoverThing);
 
 /** Teammates' handovers, one row each, from the Money and Clients switches and `kin_handovers`. */

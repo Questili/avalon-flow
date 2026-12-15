@@ -1,6 +1,7 @@
 import type { KinChoiceOutcome } from "@t3tools/contracts";
 import {
   type KinChatId,
+  KinLeadCreateInput,
   KinMessageId,
   KinMailRuleCardState,
   KinMoney,
@@ -670,6 +671,14 @@ const FilingPlan = Schema.Struct({
 export type FilingPlan = typeof FilingPlan.Type;
 export const CardPlan = Schema.Union([
   FilingPlan,
+  Schema.Struct({
+    kind: Schema.Literal("agent_create"),
+    request: Schema.String,
+    name: KinLeadCreateInput.fields.name,
+    domain: KinLeadCreateInput.fields.domain,
+    charter: KinLeadCreateInput.fields.charter,
+    create: Schema.Boolean,
+  }),
   Schema.Struct({
     kind: Schema.Literal("space_archive"),
     personId: KinPersonId,

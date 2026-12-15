@@ -53,7 +53,8 @@ import * as Hub from "../chat/KinChatHub.ts";
 import * as Repository from "../chat/KinChatRepository.ts";
 import { KinIdentity, type PersonIdentity } from "../chat/KinIdentity.ts";
 import { DREAM_LEFT_OUT_PREFIX } from "../dreaming/checkDream.ts";
-import { mayDo, ownerLevel } from "../people/KinAccess.ts";
+import { isOwnerLevelSql, ownerLevel } from "../people/KinAccess.ts";
+import { holds } from "../people/KinHandovers.ts";
 import { endedBy } from "./frontMatter.ts";
 import { CHAT_SOURCE, readableSources } from "./quoteAccess.ts";
 import type { MemoryItem } from "./MemoryCache.ts";
@@ -336,7 +337,7 @@ const make = Effect.gen(function* () {
       const caller = (yield* identity.resolve(session)).find((person) => person.orgId === orgId);
       if (
         caller === undefined ||
-        !(yield* mayDo(orgId, caller.personId, "owner_level").pipe(
+        !(yield* holds(orgId, caller.personId, "agents").pipe(
           Effect.mapError(() => rulesNotAllowed),
         ))
       )
@@ -386,7 +387,7 @@ const make = Effect.gen(function* () {
     if (person === undefined) return yield* notFound;
     if (
       person.orgId !== owner.orgId ||
-      !(yield* ownerLevel(orgId, person.personId).pipe(
+      !(yield* holds(orgId, person.personId, "agents").pipe(
         Effect.provideService(SqlClient.SqlClient, sql),
         Effect.orElseSucceed(() => false),
       ))
@@ -401,8 +402,8 @@ const make = Effect.gen(function* () {
     orgId: KinOrgId,
   ) {
     const found = yield* ownerOf(people, orgId);
-    const [here] = yield* sql`SELECT 1 AS one FROM kin_people WHERE org_id = ${orgId}
-      AND person_id = ${found.person.personId} AND removed_at IS NULL`.pipe(
+    const [here] = yield* sql`SELECT 1 AS one FROM kin_people p WHERE org_id = ${orgId}
+      AND person_id = ${found.person.personId} AND removed_at IS NULL AND ${sql.literal(isOwnerLevelSql("p"))}`.pipe(
       Effect.orElseSucceed(() => []),
     );
     if (here === undefined) return yield* ownerOnly;

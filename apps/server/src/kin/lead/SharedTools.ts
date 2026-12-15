@@ -164,8 +164,8 @@ export const SPACE_ASKER_REFUSAL =
 // These actions require owner level. A conditional tool like kin_defer can instead
 // refuse a destination, even in a teammate's own direct chat.
 const ownerLevelTools = {
-  // An agent's model is the owner's call, made in the owner's own chat.
-  agent_update: "refused",
+  // A teammate may ask for a new agent. Only a holder's tap creates it.
+  agent_update: (_turn: Turn, args: unknown) => Effect.succeed(field(args, "create") !== undefined),
   team_open: "refused",
   // Who may know an item is the owner's to decide.
   memory_label: "refused",
