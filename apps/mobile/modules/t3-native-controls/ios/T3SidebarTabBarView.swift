@@ -53,6 +53,14 @@ final class T3SidebarTabBarView: ExpoView, UITabBarDelegate {
   var badges: [String: String] = [:] { didSet { if badges != oldValue { updateBadges() } } }
   /// Titles that name a tab, such as a company list shown as a section or a renamed Clients.
   var titles: [String: String] = [:] { didSet { if titles != oldValue { updateItems() } } }
+  /// SF Symbols for titled tabs the bar has no icon of its own for, such as a company's Space.
+  var symbols: [String: String] = [:] {
+    didSet {
+      guard symbols != oldValue else { return }
+      itemsByTab = itemsByTab.filter { labels[$0.key] != nil }
+      updateItems()
+    }
+  }
   /// Titles under the icons, as a stock UITabBar draws them; the workspace dock stays icon-only.
   var showsLabels = false { didSet { if showsLabels != oldValue { updateItems() } } }
   var selectedColor: UIColor = .systemBlue { didSet { tabBar.tintColor = selectedColor } }
@@ -153,7 +161,8 @@ final class T3SidebarTabBarView: ExpoView, UITabBarDelegate {
 
   private func titledItem(_ tab: String) -> UITabBarItem? {
     guard titles[tab] != nil else { return nil }
-    let item = UITabBarItem(title: nil, image: tabIcon(UIImage(systemName: "list.bullet")), tag: 0)
+    let symbol = symbols[tab].flatMap { UIImage(systemName: $0) } ?? UIImage(systemName: "list.bullet")
+    let item = UITabBarItem(title: nil, image: tabIcon(symbol), tag: 0)
     item.accessibilityIdentifier = "workspace-tab-\(tab)"
     itemsByTab[tab] = item
     return item

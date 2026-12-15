@@ -1,5 +1,8 @@
 import { KIN_DOCK_PLACES } from "@t3tools/client-runtime/kin/kinBar";
+import type { KinSpaceIcon } from "@t3tools/contracts";
 import { mFallback, type M } from "gt-react-native";
+
+import { kinDockSymbol } from "../kinBar";
 
 /**
  * Installed bars know Chats and Files by their workspace IDs. Android draws the list icon only
@@ -28,3 +31,15 @@ export const kinDockNativeTitles = (
     ]),
     ...Object.entries(titles ?? {}).map(([tab, title]) => [kinDockNativeTab(tab), title]),
   ]);
+
+/** Each tab's SF Symbol for iOS's bar, which draws its own icon only for the places it knows. */
+export const kinDockNativeSymbols = (
+  tabs: readonly string[],
+  icons?: Readonly<Record<string, KinSpaceIcon>>,
+): Readonly<Record<string, string>> =>
+  Object.fromEntries(
+    tabs.map((tab) => {
+      const symbol = kinDockSymbol(tab, icons);
+      return [kinDockNativeTab(tab), typeof symbol === "string" ? symbol : symbol.ios];
+    }),
+  );
