@@ -102,6 +102,7 @@ export interface SharedPulseBasis {
     readonly includeHandled: boolean;
     readonly excludeOverflow: boolean;
     readonly limit: number;
+    readonly teamSeq?: number | undefined;
     readonly reusedTick?:
       | { readonly at: number; readonly facts: ReadonlyArray<SensedFact> }
       | undefined;
@@ -114,6 +115,7 @@ export interface SharedPulseBasis {
   readonly attention: (
     personId: KinPersonId,
     ownerLevel: boolean,
+    teamSeq?: number,
   ) => Effect.Effect<AttentionTasksResult, Effect.Error<ReturnType<typeof computeAttentionTasks>>>;
 }
 
@@ -219,7 +221,7 @@ const buildBasis = Effect.fn("KinPulse.sharedBasis")(function* (input: {
   >();
   const pulseRead: SharedPulseBasis["pulseRead"] = Effect.fn("KinPulse.sharedBasis.pulseRead")(
     function* (req) {
-      const readKey = `${req.ownerLevel ? "o" : "m"}:${req.personId}:${req.includeHandled ? 1 : 0}:${req.excludeOverflow ? 1 : 0}:${req.limit}:${req.reusedTick?.at ?? "fresh"}`;
+      const readKey = `${req.ownerLevel ? "o" : "m"}:${req.personId}:${req.teamSeq ?? 0}:${req.includeHandled ? 1 : 0}:${req.excludeOverflow ? 1 : 0}:${req.limit}:${req.reusedTick?.at ?? "fresh"}`;
       let cached = pulseReadByViewer.get(readKey);
       if (cached === undefined) {
         cached = yield* Effect.cached(
@@ -266,8 +268,9 @@ const buildBasis = Effect.fn("KinPulse.sharedBasis")(function* (input: {
   const attention = Effect.fn("KinPulse.sharedBasis.attention")(function* (
     personId: KinPersonId,
     isOwnerLevel: boolean,
+    teamSeq = 0,
   ) {
-    const viewerKey = `${isOwnerLevel ? "o" : "m"}:${personId}`;
+    const viewerKey = `${isOwnerLevel ? "o" : "m"}:${personId}:${teamSeq}`;
     let cached = attentionByViewer.get(viewerKey);
     if (cached === undefined) {
       cached = yield* Effect.cached(

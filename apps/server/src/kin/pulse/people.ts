@@ -113,6 +113,7 @@ const readFor = Effect.fn("KinPulsePeople.read")(function* (
   sensed?: ReadonlyArray<SensedFact>,
   basis?: SharedPulseBasis,
   reusedTick?: { readonly at: number; readonly facts: ReadonlyArray<SensedFact> },
+  teamSeq?: number,
 ) {
   const { person, viewer } = yield* viewerIn(people, input.orgId);
   const at = reusedTick?.at ?? basis?.at ?? (yield* Clock.currentTimeMillis);
@@ -128,6 +129,7 @@ const readFor = Effect.fn("KinPulsePeople.read")(function* (
         includeHandled: input.includeHandled ?? false,
         excludeOverflow,
         limit: SCREEN_CAP,
+        teamSeq,
         reusedTick,
       })
       .pipe(Effect.catchTags({ SqlError: unavailableOn }));
@@ -210,10 +212,13 @@ export const subscribe = (people: ReadonlyArray<PersonIdentity>, input: KinPulse
       );
       let member = viewer._tag !== "owner";
       let workSeq = 0;
+      let teamSeq = 0;
       const work = (yield* KinRecords).changes(input.orgId).pipe(
         Stream.tap((tick) =>
           Effect.sync(() => {
             workSeq = Math.max(workSeq, tick.seq);
+            const mine = tick.team?.get(person.personId);
+            if (mine !== undefined) teamSeq = Math.max(teamSeq, mine);
           }),
         ),
         // The first is where Work stands, not a change.
@@ -297,7 +302,7 @@ export const subscribe = (people: ReadonlyArray<PersonIdentity>, input: KinPulse
                 .join(",");
               if (ownerLevel && !member && asides === nextAsides) {
                 count = (yield* basis
-                  .attention(person.personId, true)
+                  .attention(person.personId, true, teamSeq)
                   .pipe(Effect.catchTags({ SqlError: unavailableOn, SchemaError: unavailableOn })))
                   .counted.length;
                 return live.next({ ...heldPage, tasksNeedsYou: count });
@@ -310,6 +315,7 @@ export const subscribe = (people: ReadonlyArray<PersonIdentity>, input: KinPulse
               undefined,
               basis,
               reusedTick,
+              teamSeq,
             );
             started = true;
             shownAt = reusedTick?.at ?? basis.at;
@@ -329,7 +335,7 @@ export const subscribe = (people: ReadonlyArray<PersonIdentity>, input: KinPulse
             ) {
               member = !ownerLevel;
               count = (yield* basis
-                .attention(person.personId, ownerLevel)
+                .attention(person.personId, ownerLevel, teamSeq)
                 .pipe(Effect.catchTags({ SqlError: unavailableOn, SchemaError: unavailableOn })))
                 .counted.length;
               asides = nextAsides;

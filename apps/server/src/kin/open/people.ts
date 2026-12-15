@@ -58,6 +58,7 @@ export const read = Effect.fn("KinOpenPeople.read")(function* (
   rowCap?: number,
   basis?: SharedPulseBasis,
   reusedTick?: { readonly at: number; readonly facts: ReadonlyArray<SensedFact> },
+  teamSeq?: number,
 ) {
   const { person, viewer } = yield* viewerIn(people, input.orgId);
   const ownerLevel = viewer._tag === "owner";
@@ -69,6 +70,7 @@ export const read = Effect.fn("KinOpenPeople.read")(function* (
     acceptSenses: input.acceptSenses,
     sensed,
     basis,
+    teamSeq,
     reusedTick,
   }).pipe(
     Effect.catchTags({
@@ -141,6 +143,7 @@ export const subscribe = (people: ReadonlyArray<PersonIdentity>, input: KinOpenS
       );
       let member = viewer._tag !== "owner";
       let workSeq = 0;
+      let teamSeq = 0;
       const WORK_MOVED = -1;
       const WAITING_MOVED = -2;
       const DAY_TURNED = -3;
@@ -150,6 +153,8 @@ export const subscribe = (people: ReadonlyArray<PersonIdentity>, input: KinOpenS
         Stream.tap((tick) =>
           Effect.sync(() => {
             workSeq = Math.max(workSeq, tick.seq);
+            const mine = tick.team?.get(person.personId);
+            if (mine !== undefined) teamSeq = Math.max(teamSeq, mine);
           }),
         ),
         // The first is where Work stands, not a change.
@@ -244,6 +249,7 @@ export const subscribe = (people: ReadonlyArray<PersonIdentity>, input: KinOpenS
             const personalWake =
               asked.includes(WAITING_MOVED) || asked.includes(DAY_TURNED) || asked.includes(LAPSED);
             const reuse =
+              !member &&
               !asked.includes(WORK_MOVED) &&
               !asked.includes(PEOPLE_MOVED) &&
               !personalWake &&
@@ -266,6 +272,7 @@ export const subscribe = (people: ReadonlyArray<PersonIdentity>, input: KinOpenS
               undefined,
               basis,
               reusedTick,
+              teamSeq,
             );
             started = true;
             shownAt = effectiveAt;

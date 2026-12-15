@@ -2,6 +2,8 @@
 import "../chat/KinChatService.ts";
 import { assert, it } from "@effect/vitest";
 import {
+  KIN_CHOICE_CARD_TTL_MS,
+  KIN_PULSE_LATER_SENSES,
   KinChatError,
   KinChatId,
   KinOrgId,
@@ -13,6 +15,7 @@ import {
   KinWidgetId,
   type KinOpenEvent,
   type KinOpenRead,
+  kinChatWaiting,
   kinOpenApply,
   kinPulseApply,
 } from "@t3tools/contracts";
@@ -29,16 +32,20 @@ import * as TestClock from "effect/testing/TestClock";
 import { makeMigratedSqliteLayer } from "../persistence/migratedSqlite.testkit.ts";
 import * as KinChatHub from "../chat/KinChatHub.ts";
 import * as KinChatRepository from "../chat/KinChatRepository.ts";
+import { waitingFor } from "../chat/KinChatService.ts";
 import { KinIdentity, type PersonIdentity } from "../chat/KinIdentity.ts";
 import * as RefreshHub from "../chat/KinRefreshHub.ts";
+import { carriesEntry } from "../connections/ConnectionRows.ts";
 import * as KinEventQueue from "../lead/KinEventQueue.ts";
 import { KinLevelGate } from "../lead/LevelGate.ts";
 import * as KinPersistence from "../persistence/KinPersistence.ts";
 import * as KinPulse from "../pulse/KinPulse.ts";
 import { liveHolds } from "../pulse/holds.ts";
 import * as Pulse from "../pulse/people.ts";
+import { LOOKED_AFTER_SENSES } from "../pulse/senses/deals.ts";
 import * as KinRecords from "../work/KinRecords.ts";
 import * as Work from "../work/ownerWork.ts";
+import { viewSees } from "../work/teamView.ts";
 import * as KinOpen from "./KinOpen.ts";
 import * as Open from "./people.ts";
 
@@ -470,6 +477,49 @@ it.effect(
           shared: true,
         });
         yield* fanTask("W-4", zoya, NOW + 2 * DAY);
+        // Scope-gated task W-5 (dept-design) and prospect client C-2 (Clients scope + sees_clients).
+        yield* sql`INSERT INTO kin_scopes (org_id, scope_id, kind, label, ref_id, created_at)
+          VALUES (${fanOrg}, 'dept-design', 'dept', 'Design', 'design', 0),
+                 (${fanOrg}, 'place-clients', 'dept', 'Clients', 'clients', 0)`;
+        yield* sql`INSERT INTO kin_scope_members (org_id, scope_id, person_id, role, granted_at, granted_by)
+          VALUES (${fanOrg}, 'dept-design', ${zoya}, 'member', 0, ${rhea}),
+                 (${fanOrg}, 'place-clients', ${zoya}, 'member', 0, ${rhea})`;
+        yield* sql`INSERT INTO kin_records (org_id, record_id, register_id, key, title, state, owner_kind,
+            owner_id, due_at, sensitive, created_by_kind, created_by_id, origin_key, created_at,
+            updated_at, scope_id)
+          VALUES (${fanOrg}, 'r-W-5', 'work', 'W-5', 'Invented Design review', 'doing', 'person',
+            ${rhea}, ${NOW - 2 * DAY}, 0, 'person', ${rhea}, 'origin-W-5', ${NOW - HOUR},
+            ${NOW - HOUR}, 'dept-design')`;
+        yield* sql`INSERT INTO kin_records (org_id, record_id, register_id, key, title, state,
+            category, owner_kind, owner_id, sensitive, created_by_kind, created_by_id, origin_key,
+            created_at, updated_at, scope_id)
+          VALUES (${fanOrg}, 'c-zoya', 'clients', 'C-2', 'Zoya Client', 'open', 'prospect',
+            'person', ${zoya}, 0, 'person', ${rhea}, 'origin-c-zoya', ${NOW - 30 * DAY},
+            ${NOW - 30 * DAY}, 'place-clients')`;
+        // Two waiting cards for Zoya: one open question (must stay), one settled raise_widget_id (must drop).
+        yield* sql`PRAGMA foreign_keys = OFF`;
+        yield* sql`INSERT INTO kin_chats (chat_id, org_id, kind, last_seq, created_at)
+          VALUES ('chat-zoya', ${fanOrg}, 'team_group', 0, ${stamp})`;
+        yield* sql`INSERT INTO kin_chat_members (member_id, org_id, chat_id, principal_kind, person_id,
+            role, joined_at)
+          VALUES ('m-zoya', ${fanOrg}, 'chat-zoya', 'person', ${zoya}, 'member', ${stamp})`;
+        for (const wid of ["wdg-open", "wdg-settled"] as const) {
+          yield* sql`INSERT INTO kin_widgets (widget_id, org_id, chat_id, message_id, widget_class,
+              type, revision, state_json, awaiting_json, updated_at)
+            VALUES (${wid}, ${fanOrg}, 'chat-zoya', ${`msg-${wid}`}, 'native', 'choice', 1,
+              '{}', '[]', ${stamp})`;
+        }
+        yield* sql`INSERT INTO kin_waiting (waiting_id, org_id, person_id, chat_id, message_id,
+            widget_id, reason, created_at)
+          VALUES ('wt-open', ${fanOrg}, ${zoya}, 'chat-zoya', NULL, 'wdg-open', 'decision', ${stamp}),
+                 ('wt-settled', ${fanOrg}, ${zoya}, 'chat-zoya', NULL, 'wdg-settled', 'decision', ${stamp})`;
+        yield* sql`INSERT INTO kin_questions (question_id, org_id, agent_id, person_id, chat_id, kind,
+            widget_id, raise_widget_id, question, safe, asked_at, due_at, act_at, state)
+          VALUES ('q-open', ${fanOrg}, 'agent-chief', ${zoya}, 'chat-zoya', 'choice',
+            'wdg-open', NULL, 'Still open?', 1, ${NOW - HOUR}, ${NOW + DAY}, ${NOW + DAY}, 'open'),
+                 ('q-settled', ${fanOrg}, 'agent-chief', ${zoya}, 'chat-zoya', 'choice',
+            NULL, 'wdg-settled', 'Already answered', 1, ${NOW - HOUR}, ${NOW + DAY}, ${NOW + DAY}, 'answered')`;
+        yield* sql`PRAGMA foreign_keys = ON`;
 
         const viewers = [
           { name: "rhea", id: rhea },
@@ -477,7 +527,91 @@ it.effect(
           { name: "zoya", id: zoya },
           { name: "arjun", id: arjun },
         ] as const;
-        const pulseInput = { orgId: fanOrg, includeHandled: true, tasksNeedsYou: true } as const;
+        const acceptSenses = KIN_PULSE_LATER_SENSES;
+        const pulseInput = {
+          orgId: fanOrg,
+          includeHandled: true,
+          tasksNeedsYou: true,
+          acceptSenses,
+        } as const;
+
+        // Pre-change origin/main SQL oracles for visibleTo (unfiltered kin_records + JS register check)
+        // and settledWaiting (original correlated subqueries) so differential proof does not only
+        // compare our cache against our own rewritten queries.
+        const mainVisibleWorkRecordIds = Effect.fn("test.mainVisibleWorkRecordIds")(function* (
+          personId: KinPersonId,
+          at: number,
+        ) {
+          const sensed = yield* KinPulse.sense(fanOrg, at);
+          const candidateIds = [
+            ...new Set(
+              sensed
+                .filter(
+                  (fact) =>
+                    fact.family === "work" &&
+                    fact.sense !== "holder_removed" &&
+                    !LOOKED_AFTER_SENSES.has(fact.sense) &&
+                    !fact.sensitive &&
+                    fact.subject.recordId !== undefined,
+                )
+                .map((fact) => fact.subject.recordId!),
+            ),
+          ];
+          const seen = new Set<string>();
+          if (candidateIds.length > 0) {
+            const rows = yield* sql<{ recordId: string; registerId: string }>`SELECT
+                r.record_id AS "recordId", r.register_id AS "registerId"
+              FROM kin_records r WHERE r.org_id = ${fanOrg}
+                AND r.record_id IN ${sql.in(candidateIds)}
+                AND ${viewSees(sql, [personId])}
+              ORDER BY r.record_id`;
+            for (const row of rows)
+              if (row.registerId === "work" || row.registerId === "milestones")
+                seen.add(row.recordId);
+          }
+          return [...seen].toSorted();
+        });
+        const mainSettledWaitingIds = Effect.fn("test.mainSettledWaitingIds")(function* (
+          personId: KinPersonId,
+          at: number,
+        ) {
+          const items = (yield* waitingFor(
+            { _tag: "person", orgId: fanOrg, personId },
+            { others: true },
+          )).filter(kinChatWaiting);
+          const ids = items.filter((item) => item.widgetId !== null).map((item) => item.waitingId);
+          if (ids.length === 0) return [] as ReadonlyArray<string>;
+          const rows = yield* sql<{ waitingId: string; reason: string | null }>`SELECT
+              w.waiting_id AS "waitingId",
+              CASE
+                WHEN w.reason = 'approval' AND NOT EXISTS (SELECT 1 FROM kin_pending_actions pa
+                  WHERE pa.org_id = w.org_id AND pa.action_id = json_extract(g.state_json, '$.actionId')
+                    AND pa.state = 'awaiting_approval' AND pa.expires_at > ${at}) THEN 'approval_not_live'
+                WHEN EXISTS (SELECT 1 FROM kin_connection_asks ca WHERE ca.org_id = w.org_id
+                  AND ca.widget_id = w.widget_id AND (ca.state <> 'open' OR EXISTS (SELECT 1
+                    FROM kin_records e WHERE e.org_id = ca.org_id AND e.record_id = ca.entry_record_id
+                      AND e.state = 'dropped' AND ${carriesEntry(sql, "ca")})))
+                  THEN 'send_not_open'
+                WHEN EXISTS (SELECT 1 FROM kin_questions q WHERE q.org_id = w.org_id
+                    AND (q.widget_id = w.widget_id OR q.raise_widget_id = w.widget_id))
+                  AND NOT EXISTS (SELECT 1 FROM kin_questions q WHERE q.org_id = w.org_id
+                    AND q.state = 'open' AND (q.widget_id = w.widget_id OR q.raise_widget_id = w.widget_id))
+                  THEN 'question_settled'
+                WHEN EXISTS (SELECT 1 FROM kin_recommendations r WHERE r.org_id = w.org_id
+                    AND r.widget_id = w.widget_id AND r.state = 'open'
+                    AND r.posted_at <= ${at - KIN_CHOICE_CARD_TTL_MS})
+                  THEN 'question_settled'
+              END AS reason
+            FROM kin_waiting w
+            LEFT JOIN kin_widgets g ON g.org_id = w.org_id AND g.widget_id = w.widget_id
+            WHERE w.org_id = ${fanOrg} AND w.waiting_id IN ${sql.in(ids)}
+              AND w.widget_id IS NOT NULL
+            ORDER BY w.waiting_id`;
+          return rows
+            .filter((row) => row.reason !== null)
+            .map((row) => row.waitingId)
+            .toSorted();
+        });
 
         // Fresh uncached reference reads (identical to main's single-viewer path: no basis, no sensed).
         const freshOpen = (personId: KinPersonId, ownerLevel: boolean) =>
@@ -487,6 +621,7 @@ it.effect(
               orgId: fanOrg,
               viewer: { personId, ownerLevel },
               at,
+              acceptSenses,
             });
           });
         const freshPulse = (personId: KinPersonId, ownerLevel: boolean) =>
@@ -495,6 +630,7 @@ it.effect(
             const page = yield* Pulse.read(asFan(personId), {
               orgId: fanOrg,
               includeHandled: true,
+              acceptSenses,
             });
             const holds = yield* liveHolds(fanOrg, at);
             const { counted } = yield* Pulse.attentionTasks(
@@ -511,7 +647,7 @@ it.effect(
           Effect.gen(function* () {
             const openQ = yield* Queue.unbounded<KinOpenEvent>();
             const pulseQ = yield* Queue.unbounded<KinPulseEvent>();
-            yield* Open.subscribe(asFan(id), { orgId: fanOrg }).pipe(
+            yield* Open.subscribe(asFan(id), { orgId: fanOrg, acceptSenses }).pipe(
               Stream.runForEach((ev) => Queue.offer(openQ, ev)),
               Effect.forkScoped,
             );
@@ -571,6 +707,7 @@ it.effect(
               else if (ev._tag === "changed") sub.pulseHeld = kinPulseApply(sub.pulseHeld, ev);
             }
             const isOwner = ownerLevels[sub.name]!;
+            const at = yield* Clock.currentTimeMillis;
             const expectedOpen = yield* freshOpen(sub.id, isOwner);
             const expectedPulse = yield* freshPulse(sub.id, isOwner);
             assert.strictEqual(
@@ -582,6 +719,45 @@ it.effect(
               JSON.stringify({ ...sub.pulseHeld, asOf: expectedPulse.asOf }),
               JSON.stringify(expectedPulse),
               `${step}: ${sub.name} Pulse payload must be byte-identical to uncached read`,
+            );
+            // Cross-check against origin/main's pre-change visibleTo and settledWaiting SQL oracles.
+            if (!isOwner) {
+              const mainWorkIds = yield* mainVisibleWorkRecordIds(sub.id, at);
+              const streamWorkIds = [
+                ...new Set(
+                  sub.pulseHeld.facts
+                    .filter(
+                      (fact) =>
+                        fact.family === "work" &&
+                        !LOOKED_AFTER_SENSES.has(fact.sense) &&
+                        fact.subject.recordId !== undefined,
+                    )
+                    .map((fact) => fact.subject.recordId!),
+                ),
+              ].toSorted();
+              assert.deepStrictEqual(
+                streamWorkIds,
+                mainWorkIds,
+                `${step}: ${sub.name} visible work facts must match origin/main visibleTo`,
+              );
+            }
+            const mainSettled = new Set(yield* mainSettledWaitingIds(sub.id, at));
+            const rawWaiting = (yield* waitingFor(
+              { _tag: "person", orgId: fanOrg, personId: sub.id },
+              { others: true },
+            )).filter(kinChatWaiting);
+            const expectedOpenWaiting = rawWaiting
+              .filter((item) => !mainSettled.has(item.waitingId))
+              .map((item) => `waiting:${item.waitingId}`)
+              .toSorted();
+            const streamWaiting = sub.openHeld.rows
+              .filter((row) => row.item._tag === "waiting")
+              .map((row) => row.id)
+              .toSorted();
+            assert.deepStrictEqual(
+              streamWaiting,
+              expectedOpenWaiting,
+              `${step}: ${sub.name} waiting rows must match origin/main settledWaiting`,
             );
             if (opts?.expectOpen?.includes(sub.name)) {
               assert.isAbove(openEvents.length, 0, `${step}: expected open event for ${sub.name}`);
@@ -687,7 +863,46 @@ it.effect(
           expectPulse: ["zoya"],
         });
 
-        // 4. Demote Meera mid-stream -> immediately drops private W-1, Secret Client, and Money overdue.
+        // 4. Same-role scope narrowing inside the 2 s shared window: Zoya leaves dept-design -> drops W-5.
+        assert.include(
+          JSON.stringify(subs[2]!.pulseHeld),
+          "W-5",
+          "Zoya sees W-5 before leaving scope",
+        );
+        assert.include(
+          JSON.stringify(subs[2]!.pulseHeld),
+          "C-2",
+          "Zoya sees C-2 while Clients is on",
+        );
+        yield* TestClock.adjust("500 millis");
+        yield* sql`DELETE FROM kin_scope_members WHERE org_id = ${fanOrg} AND scope_id = 'dept-design' AND person_id = ${zoya}`;
+        yield* (yield* KinRecords.KinRecords).peopleMoved(fanOrg, [zoya]);
+        yield* drainAndVerify("zoya-scope-narrowed", levels, {
+          expectOpen: ["zoya"],
+          expectPulse: ["zoya"],
+        });
+        assert.notInclude(JSON.stringify(subs[2]!.pulseHeld), "W-5", "Zoya Pulse drops W-5");
+        assert.notInclude(JSON.stringify(subs[2]!.openHeld), "W-5", "Zoya Open drops W-5");
+        assert.include(
+          JSON.stringify(subs[2]!.pulseHeld),
+          "C-2",
+          "Zoya still sees C-2 before Clients off",
+        );
+
+        // 5. Clients-off switch inside the 2 s shared window: Zoya loses Clients -> drops C-2.
+        yield* TestClock.adjust("500 millis");
+        yield* sql`UPDATE kin_people SET sees_clients = 0 WHERE org_id = ${fanOrg} AND person_id = ${zoya}`;
+        yield* sql`DELETE FROM kin_scope_members WHERE org_id = ${fanOrg} AND scope_id = 'place-clients' AND person_id = ${zoya}`;
+        yield* (yield* KinRecords.KinRecords).peopleMoved(fanOrg, [zoya]);
+        yield* drainAndVerify("zoya-clients-off", levels, {
+          expectOpen: ["zoya"],
+          expectPulse: ["zoya"],
+        });
+        assert.notInclude(JSON.stringify(subs[2]!.pulseHeld), "C-2", "Zoya Pulse drops C-2");
+        assert.notInclude(JSON.stringify(subs[2]!.openHeld), "C-2", "Zoya Open drops C-2");
+
+        // 6. Demote Meera mid-stream (still inside the 2 s window) -> immediately drops private W-1, Secret Client, and Money overdue.
+        yield* settle(Open.KIN_OPEN_SETTLE);
         yield* sql`UPDATE kin_people SET access = 'member', sees_money = 0, sees_clients = 0
           WHERE org_id = ${fanOrg} AND person_id = ${meera}`;
         yield* (yield* KinRecords.KinRecords).peopleMoved(fanOrg, [meera]);
@@ -697,11 +912,279 @@ it.effect(
           expectPulse: ["meera"],
         });
 
-        // 5. Pulse tick reuses tick.facts across all viewers and stays byte-identical.
+        // 7. Pulse tick reuses tick.facts for owner-level viewers and stays byte-identical.
         yield* KinPulse.tick(fanOrg, yield* Clock.currentTimeMillis);
         yield* settle(RefreshHub.KIN_REFRESH_SETTLE);
         yield* drainAndVerify("after-pulse-tick", levels);
       }),
     ).pipe(Effect.provide(fanLayer));
+  },
+);
+
+it.effect(
+  "a member losing a scope inside the shared window stops seeing its task on Pulse and Open",
+  () => {
+    const scopeOrg = KinOrgId.make("ambermill-scope");
+    const asScope = (personId: KinPersonId): ReadonlyArray<PersonIdentity> => [
+      { _tag: "person", orgId: scopeOrg, personId },
+    ];
+    const scopeLayer = Layer.mergeAll(KinChatHub.layer, KinRecords.layer).pipe(
+      Layer.provideMerge(
+        Layer.mergeAll(
+          KinChatRepository.layer,
+          RefreshHub.layer,
+          Layer.succeed(KinIdentity, {
+            owner: { _tag: "person" as const, orgId: scopeOrg, personId: rhea },
+            isAgentThread: () => false,
+            isLeadThread: () => false,
+            resolve: () => Effect.succeed([]),
+            resolveSession: () => Effect.succeed([]),
+            isOwner: () => false,
+          } as unknown as KinIdentity["Service"]),
+          gate,
+        ),
+      ),
+      Layer.provideMerge(KinEventQueue.layer),
+      Layer.provideMerge(KinPersistence.layer),
+      Layer.provideMerge(makeMigratedSqliteLayer()),
+    );
+    return Effect.scoped(
+      Effect.gen(function* () {
+        const sql = yield* SqlClient.SqlClient;
+        yield* TestClock.setTime(NOW);
+        const zoya = KinPersonId.make("zoya");
+        yield* sql`INSERT INTO kin_orgs VALUES (${scopeOrg}, 'Ambermill Scope', ${stamp})`;
+        yield* sql`INSERT INTO kin_trigger_settings (org_id, time_zone, morning_brief, evening_summary,
+          dream, full_rebuild_weekday, owner_check_weekday, owner_check, quiet_hours_json)
+        VALUES (${scopeOrg}, 'UTC', '08:30', '18:00', '02:00', 0, 1, '09:00', '[]')`;
+        yield* sql`INSERT INTO kin_people (person_id, org_id, handle, display_name, created_at,
+          access, sees_clients, sees_money)
+        VALUES (${rhea}, ${scopeOrg}, 'rhea', 'Rhea', ${stamp}, 'owner', 1, 1),
+               (${zoya}, ${scopeOrg}, 'zoya', 'Zoya', ${stamp}, 'member', 1, 0)`;
+        yield* sql`INSERT INTO kin_registers (org_id, register_id, name, key_prefix, built_in, created_at)
+        VALUES (${scopeOrg}, 'work', 'work', 'W', 1, 0)`;
+        yield* sql`INSERT INTO kin_scopes (org_id, scope_id, kind, label, ref_id, created_at)
+        VALUES (${scopeOrg}, 'dept-design', 'dept', 'Design', 'design', 0)`;
+        yield* sql`INSERT INTO kin_scope_members (org_id, scope_id, person_id, role, granted_at, granted_by)
+        VALUES (${scopeOrg}, 'dept-design', ${zoya}, 'member', 0, ${rhea})`;
+        // Rhea's late Design task: Zoya sees it only through the Design scope.
+        yield* sql`INSERT INTO kin_records (org_id, record_id, register_id, key, title, state, owner_kind,
+          owner_id, due_at, sensitive, created_by_kind, created_by_id, origin_key, created_at,
+          updated_at, scope_id)
+        VALUES (${scopeOrg}, 'r-W-9', 'work', 'W-9', 'Invented Design review', 'doing', 'person',
+          ${rhea}, ${NOW - 2 * DAY}, 0, 'person', ${rhea}, 'origin-W-9', ${NOW - HOUR},
+          ${NOW - HOUR}, 'dept-design')`;
+
+        const pulseQ = yield* Queue.unbounded<KinPulseEvent>();
+        const openQ = yield* Queue.unbounded<KinOpenEvent>();
+        yield* Pulse.subscribe(asScope(zoya), { orgId: scopeOrg, includeHandled: true }).pipe(
+          Stream.runForEach((ev) => Queue.offer(pulseQ, ev)),
+          Effect.forkScoped,
+        );
+        yield* Open.subscribe(asScope(zoya), { orgId: scopeOrg }).pipe(
+          Stream.runForEach((ev) => Queue.offer(openQ, ev)),
+          Effect.forkScoped,
+        );
+        const firstPulse = yield* Queue.take(pulseQ);
+        const firstOpen = yield* Queue.take(openQ);
+        if (firstPulse._tag !== "snapshot" || firstOpen._tag !== "snapshot")
+          return yield* Effect.die(new Error("No snapshot."));
+        let pulseHeld = firstPulse.read as KinPulseScreenRead;
+        let openHeld = firstOpen.read as KinOpenRead;
+        const flush = Effect.callback<void>((resume) => {
+          setImmediate(() => resume(Effect.void));
+        });
+        const drain = Effect.gen(function* () {
+          for (let i = 0; i < 12; i++) yield* flush;
+          for (const ev of (yield* Queue.size(pulseQ)) === 0 ? [] : yield* Queue.takeAll(pulseQ))
+            if (ev._tag === "snapshot") pulseHeld = ev.read;
+            else if (ev._tag === "changed") pulseHeld = kinPulseApply(pulseHeld, ev);
+          for (const ev of (yield* Queue.size(openQ)) === 0 ? [] : yield* Queue.takeAll(openQ))
+            if (ev._tag === "snapshot") openHeld = ev.read;
+            else if (ev._tag === "changed") openHeld = kinOpenApply(openHeld, ev);
+        });
+        assert.include(JSON.stringify(pulseHeld), "W-9", "Zoya sees the Design task at first");
+
+        // Work moves for everyone (an undo, another process): Zoya's page is read into the shared basis.
+        yield* (yield* KinRecords.KinRecords).announce(scopeOrg);
+        for (let i = 0; i < 60; i++) yield* flush;
+        yield* TestClock.adjust(Pulse.KIN_PULSE_SETTLE);
+        for (let i = 0; i < 60; i++) yield* flush;
+        yield* drain;
+        assert.include(JSON.stringify(pulseHeld), "W-9");
+
+        // One second later, still in the window: Zoya leaves Design (as KinPeople does it).
+        yield* TestClock.adjust("1 second");
+        yield* sql`DELETE FROM kin_scope_members WHERE org_id = ${scopeOrg} AND person_id = ${zoya}`;
+        yield* (yield* KinRecords.KinRecords).peopleMoved(scopeOrg, [zoya]);
+        yield* drain;
+
+        const fresh = yield* Pulse.read(asScope(zoya), { orgId: scopeOrg, includeHandled: true });
+        assert.notInclude(JSON.stringify(fresh), "W-9", "a fresh read drops the task");
+        assert.deepStrictEqual(
+          {
+            pulse: JSON.stringify(pulseHeld).includes("W-9"),
+            open: JSON.stringify(openHeld).includes("W-9"),
+          },
+          { pulse: false, open: false },
+          "Zoya's Pulse and Open streams drop the task",
+        );
+      }),
+    ).pipe(Effect.provide(scopeLayer));
+  },
+);
+
+it.effect(
+  "targeted task-discussion announce updates and clears a member's Needs you within the shared window",
+  () => {
+    const discussOrg = KinOrgId.make("ambermill-discuss");
+    const asDiscuss = (personId: KinPersonId): ReadonlyArray<PersonIdentity> => [
+      { _tag: "person", orgId: discussOrg, personId },
+    ];
+    const discussLayer = Layer.mergeAll(KinChatHub.layer, KinRecords.layer).pipe(
+      Layer.provideMerge(
+        Layer.mergeAll(
+          KinChatRepository.layer,
+          RefreshHub.layer,
+          Layer.succeed(KinIdentity, {
+            owner: { _tag: "person" as const, orgId: discussOrg, personId: rhea },
+            isAgentThread: () => false,
+            isLeadThread: () => false,
+            resolve: () => Effect.succeed([]),
+            resolveSession: () => Effect.succeed([]),
+            isOwner: () => false,
+          } as unknown as KinIdentity["Service"]),
+          gate,
+        ),
+      ),
+      Layer.provideMerge(KinEventQueue.layer),
+      Layer.provideMerge(KinPersistence.layer),
+      Layer.provideMerge(makeMigratedSqliteLayer()),
+    );
+    return Effect.scoped(
+      Effect.gen(function* () {
+        const sql = yield* SqlClient.SqlClient;
+        yield* TestClock.setTime(NOW);
+        const zoya = KinPersonId.make("zoya");
+        yield* sql`INSERT INTO kin_orgs VALUES (${discussOrg}, 'Ambermill Discuss', ${stamp})`;
+        yield* sql`INSERT INTO kin_trigger_settings (org_id, time_zone, morning_brief, evening_summary,
+            dream, full_rebuild_weekday, owner_check_weekday, owner_check, quiet_hours_json)
+          VALUES (${discussOrg}, 'UTC', '08:30', '18:00', '02:00', 0, 1, '09:00', '[]')`;
+        yield* sql`INSERT INTO kin_people (person_id, org_id, handle, display_name, created_at,
+            access, sees_clients, sees_money)
+          VALUES (${rhea}, ${discussOrg}, 'rhea', 'Rhea', ${stamp}, 'owner', 1, 1),
+                 (${zoya}, ${discussOrg}, 'zoya', 'Zoya', ${stamp}, 'member', 1, 0)`;
+        for (const p of [rhea, zoya])
+          yield* sql`INSERT INTO kin_session_bindings (session_id, org_id, person_id, bound_at)
+            VALUES (${`session-d-${p}`}, ${discussOrg}, ${p}, 0)`;
+        yield* sql`INSERT INTO kin_registers (org_id, register_id, name, key_prefix, built_in, created_at)
+          VALUES (${discussOrg}, 'work', 'work', 'W', 1, 0)`;
+        // Future task owned by Zoya (due in 30 days -> under "comingUp", so enters Zoya's Needs you only when unread).
+        yield* sql`INSERT INTO kin_records (org_id, record_id, register_id, key, title, state, owner_kind,
+            owner_id, due_at, sensitive, created_by_kind, created_by_id, origin_key, created_at,
+            updated_at)
+          VALUES (${discussOrg}, 'r-W-10', 'work', 'W-10', 'Shared spec review', 'doing', 'person',
+            ${zoya}, ${NOW + 30 * DAY}, 0, 'person', ${rhea}, 'origin-W-10', ${NOW - HOUR},
+            ${NOW - HOUR})`;
+        yield* Work.share(asDiscuss(rhea), {
+          orgId: discussOrg,
+          keys: [KinRecordKey.make("W-10")],
+          shared: true,
+        });
+        yield* sql`INSERT INTO kin_chats (chat_id, org_id, kind, last_seq, task_record_id, created_at)
+          VALUES ('chat-w10', ${discussOrg}, 'team_group', 0, 'r-W-10', ${stamp})`;
+        yield* sql`INSERT INTO kin_chat_members (member_id, org_id, chat_id, principal_kind, person_id,
+            role, joined_at, joined_seq)
+          VALUES ('m-rhea', ${discussOrg}, 'chat-w10', 'person', ${rhea}, 'owner', ${stamp}, 0),
+                 ('m-zoya', ${discussOrg}, 'chat-w10', 'person', ${zoya}, 'member', ${stamp}, 0)`;
+
+        const pulseQ = yield* Queue.unbounded<KinPulseEvent>();
+        const openQ = yield* Queue.unbounded<KinOpenEvent>();
+        yield* Pulse.subscribe(asDiscuss(zoya), {
+          orgId: discussOrg,
+          includeHandled: true,
+          tasksNeedsYou: true,
+        }).pipe(
+          Stream.runForEach((ev) => Queue.offer(pulseQ, ev)),
+          Effect.forkScoped,
+        );
+        yield* Open.subscribe(asDiscuss(zoya), { orgId: discussOrg }).pipe(
+          Stream.runForEach((ev) => Queue.offer(openQ, ev)),
+          Effect.forkScoped,
+        );
+        const firstPulse = yield* Queue.take(pulseQ);
+        const firstOpen = yield* Queue.take(openQ);
+        if (firstPulse._tag !== "snapshot" || firstOpen._tag !== "snapshot")
+          return yield* Effect.die(new Error("No snapshot."));
+        let pulseHeld = firstPulse.read as KinPulseScreenRead;
+        let openHeld = firstOpen.read as KinOpenRead;
+        const flush = Effect.callback<void>((resume) => {
+          setImmediate(() => resume(Effect.void));
+        });
+        const drain = Effect.gen(function* () {
+          for (let i = 0; i < 16; i++) yield* flush;
+          for (const ev of (yield* Queue.size(pulseQ)) === 0 ? [] : yield* Queue.takeAll(pulseQ))
+            if (ev._tag === "snapshot") pulseHeld = ev.read;
+            else if (ev._tag === "changed") pulseHeld = kinPulseApply(pulseHeld, ev);
+          for (const ev of (yield* Queue.size(openQ)) === 0 ? [] : yield* Queue.takeAll(openQ))
+            if (ev._tag === "snapshot") openHeld = ev.read;
+            else if (ev._tag === "changed") openHeld = kinOpenApply(openHeld, ev);
+        });
+        const settle = Effect.gen(function* () {
+          for (let i = 0; i < 16; i++) yield* flush;
+          yield* TestClock.adjust(Open.KIN_OPEN_SETTLE);
+          yield* drain;
+        });
+
+        assert.strictEqual(pulseHeld.tasksNeedsYou, 0, "no unread discussion initially");
+        assert.isFalse(openHeld.rows.some((row) => row.id === "task:W-10"));
+
+        // 1. Edit the shared task: warms the 2 s shared basis for Zoya.
+        const current = yield* Work.get(asDiscuss(rhea), {
+          orgId: discussOrg,
+          key: KinRecordKey.make("W-10"),
+        });
+        yield* Work.update(asDiscuss(rhea), {
+          orgId: discussOrg,
+          key: KinRecordKey.make("W-10"),
+          rev: current.rev,
+          title: "Shared spec review v2",
+        });
+        yield* settle;
+        assert.strictEqual(pulseHeld.tasksNeedsYou, 0);
+
+        // 2. Within the 2 s window, Rhea posts a comment and targeted announce notifies only Zoya
+        // (workSeq does NOT advance; only tick.team.get(zoya) bumps).
+        yield* TestClock.adjust("500 millis");
+        yield* sql`INSERT INTO kin_messages (message_id, org_id, chat_id, seq, author_member_id,
+            author_kind, author_person_id, author_role, kind, body, mentions_json, status, silent,
+            created_at)
+          VALUES ('msg-1', ${discussOrg}, 'chat-w10', 1, 'm-rhea', 'human', ${rhea}, 'owner',
+            'text', 'Please check section 2', '[]', 'posted', 0, ${stamp})`;
+        yield* (yield* KinRecords.KinRecords).announce(discussOrg, ["r-W-10"], [zoya]);
+        yield* settle;
+        assert.strictEqual(
+          pulseHeld.tasksNeedsYou,
+          1,
+          "unread discussion increments Pulse tasksNeedsYou",
+        );
+        assert.isTrue(
+          openHeld.rows.some((row) => row.id === "task:W-10"),
+          "unread discussion appears in Zoya's Open stream",
+        );
+
+        // 3. Still within the 2 s window, Zoya marks it read (another targeted announce with workSeq unchanged).
+        yield* TestClock.adjust("500 millis");
+        yield* sql`INSERT INTO kin_read_state (org_id, chat_id, member_id, last_read_seq, updated_at)
+          VALUES (${discussOrg}, 'chat-w10', 'm-zoya', 1, ${stamp})`;
+        yield* (yield* KinRecords.KinRecords).announce(discussOrg, ["r-W-10"], [zoya]);
+        yield* settle;
+        assert.strictEqual(pulseHeld.tasksNeedsYou, 0, "marking read clears Pulse tasksNeedsYou");
+        assert.isFalse(
+          openHeld.rows.some((row) => row.id === "task:W-10"),
+          "marking read clears W-10 from Zoya's Open stream",
+        );
+      }),
+    ).pipe(Effect.provide(discussLayer));
   },
 );

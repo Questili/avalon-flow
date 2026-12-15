@@ -363,6 +363,7 @@ export const compute = Effect.fn("KinOpen.compute")(function* (input: {
   readonly acceptSenses?: ReadonlyArray<string> | undefined;
   readonly sensed?: ReadonlyArray<SensedFact> | undefined;
   readonly basis?: SharedPulseBasis | undefined;
+  readonly teamSeq?: number | undefined;
   readonly reusedTick?:
     | { readonly at: number; readonly facts: ReadonlyArray<SensedFact> }
     | undefined;
@@ -381,9 +382,14 @@ export const compute = Effect.fn("KinOpen.compute")(function* (input: {
             includeHandled: true,
             excludeOverflow: !input.acceptSenses?.includes("sense_overflow"),
             limit: FACT_CAP,
+            teamSeq: input.teamSeq,
             reusedTick,
           }),
-          attention: yield* basis.attention(input.viewer.personId, input.viewer.ownerLevel),
+          attention: yield* basis.attention(
+            input.viewer.personId,
+            input.viewer.ownerLevel,
+            input.teamSeq,
+          ),
           ownerOwed: input.viewer.ownerLevel ? yield* basis.ownerOwed() : undefined,
         };
   const at = reusedTick?.at ?? basis?.at ?? input.at;
