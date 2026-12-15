@@ -10726,3 +10726,86 @@ it.effect(
       assert.strictEqual(ideaMoved.state, "open");
     }).pipe(Effect.provide(layer)),
 );
+
+it.effect(
+  "record_create returns the holder's name and record_update returns it only when the holder changes",
+  () =>
+    Effect.gen(function* () {
+      yield* seed;
+      yield* turn();
+      const created = yield* LeadWork.create(scopeOf(lead), {
+        sourceEventId: "ask-event",
+        records: [
+          { title: "Invented: send Lumen Grove the proposal", owner: "you", due: "2026-12-18" },
+          { title: "Invented: call Northgate Clinic", owner: "me", due: "2026-12-22" },
+          { title: "Invented: prepare handout", owner: "Mate" },
+          { list: "clients", title: "Invented Lumen Grove" },
+        ],
+      });
+      assert.deepStrictEqual(
+        created.records.map((row) => [row.key, row.owner]),
+        [
+          ["W-1", "Lead lead (you)"],
+          ["W-2", "Owner (owner)"],
+          ["W-3", "Mate"],
+          ["C-1", "Owner (owner)"],
+        ],
+      );
+
+      // A deal also reports its holder on create and when reassigned.
+      const sql = yield* SqlClient.SqlClient;
+      const coId = KinPersonId.make("co");
+      yield* sql`INSERT INTO kin_people (person_id, org_id, handle, display_name, access, created_at)
+        VALUES (${coId}, ${orgId}, 'co', 'Co', 'co_owner', ${at})`;
+      const madeDeal = yield* LeadWork.create(scopeOf(lead), {
+        sourceEventId: "ask-event",
+        records: [{ list: "deals", title: "Invented recall dashboard", client: "C-1" }],
+      });
+      const dealKey = KinRecordKey.make(madeDeal.records[0]!.key);
+      assert.strictEqual(madeDeal.records[0]!.owner, "Owner (owner)");
+
+      // Updating a non-owner field does not add owner to the result.
+      const stateOnly = yield* LeadWork.update(scopeOf(lead), {
+        key: KinRecordKey.make("W-1"),
+        sourceEventId: "ask-event",
+        state: "doing",
+      });
+      assert.notProperty(stateOnly, "owner");
+
+      // Passing the current holder again does not change the holder, so owner is omitted.
+      const sameHolder = yield* LeadWork.update(scopeOf(lead), {
+        key: KinRecordKey.make("W-1"),
+        sourceEventId: "ask-event",
+        owner: "you",
+      });
+      assert.notProperty(sameHolder, "owner");
+
+      // Changing the holder returns the new holder's name (on tasks, deals, and updateMany).
+      const movedTask = yield* LeadWork.update(scopeOf(lead), {
+        key: KinRecordKey.make("W-1"),
+        sourceEventId: "ask-event",
+        owner: "me",
+      });
+      assert.strictEqual(movedTask.owner, "Owner (owner)");
+
+      const movedDeal = yield* LeadWork.update(scopeOf(lead), {
+        key: dealKey,
+        sourceEventId: "ask-event",
+        owner: "Co",
+      });
+      assert.strictEqual(movedDeal.owner, "Co");
+
+      const movedMany = yield* LeadWork.updateMany(scopeOf(lead), {
+        keys: [KinRecordKey.make("W-1"), KinRecordKey.make("W-3")],
+        sourceEventId: "ask-event",
+        owner: "Mate",
+      });
+      assert.deepStrictEqual(
+        movedMany.entries?.map((entry) => [entry.key, entry.owner]),
+        [
+          ["W-1", "Mate"],
+          ["W-3", undefined],
+        ],
+      );
+    }).pipe(Effect.provide(layer)),
+);
