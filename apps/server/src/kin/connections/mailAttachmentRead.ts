@@ -48,7 +48,7 @@ const kindOf = (file: Pick<MailFile, "name" | "type">) => {
     return { _tag: "document", office, cap: readByteCap(office, false) } as const;
   if (type.startsWith("text/") || type === "application/json" || PLAIN.test(file.name))
     return { _tag: "text", cap: readByteCap(null, false) } as const;
-  return { _tag: "other", type } as const;
+  return { _tag: "other" } as const;
 };
 
 // Refusals name a file only by kind: its name is the sender's words, outside any quote.
@@ -68,7 +68,7 @@ export const admitMailAttachment = (file: MailFile) => {
   if (kind._tag === "other")
     return failure(
       "protocol",
-      `Avalon Flow can't read that kind of attachment (${kind.type}): it reads PDFs, pictures, Office, OpenDocument and text files. Save it to Files with mail_save_attachment, or open it from the mail.`,
+      "Avalon Flow can't read that kind of attachment: it reads PDFs, pictures, Office, OpenDocument and text files. Save it to Files with mail_save_attachment, or open it from the mail.",
     );
   if (kind._tag === "picture" && !isProviderSendTurnSupportedImageMimeType(file.type.toLowerCase()))
     return failure(
