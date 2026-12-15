@@ -5,12 +5,15 @@ import {
   KIN_MESSAGE_BODY_MAX_LENGTH,
   KinEvent,
   KinEventId,
+  KinFileId,
+  KIN_MESSAGE_FILE_REFS_CAP,
   KinMemberId,
   KinMessageId,
   KinPersonId,
   KinWakeupId,
   TrimmedNonEmptyString,
   formatKinWhen,
+  type KinAttachment,
   type KinWidgetId,
   type KinOrgId,
 } from "@t3tools/contracts";
@@ -30,6 +33,7 @@ import { ownerZone, recordName } from "../work/recordRows.ts";
 
 import type { McpInvocationScope } from "../../mcp/McpInvocationContext.ts";
 import { toPersistenceSqlError } from "../../persistence/Errors.ts";
+import { KinAttachmentStore } from "../chat/KinAttachmentStore.ts";
 import { KinChatRepository } from "../chat/KinChatRepository.ts";
 import { KinChatService } from "../chat/KinChatServiceKey.ts";
 import { KinIdentity } from "../chat/KinIdentity.ts";
@@ -64,6 +68,8 @@ import { queuePersonPush } from "../push/personPost.ts";
 import { heldUntil, holdFor, holdLine, theirTime, urgentNow } from "../triggers/quietHold.ts";
 import { unreadableBy } from "../work/teamView.ts";
 import { relayBurst } from "./relayBurst.ts";
+import { sendFiles } from "../files/chatFiles.ts";
+import { KinFiles } from "../files/KinFiles.ts";
 import { TurnEvent } from "./eventIds.ts";
 
 export const LeadsResult = Schema.Struct({
@@ -130,6 +136,13 @@ export const TakePrivateResult = Schema.Struct({
   continued: Schema.Literal(true),
 });
 
+/** `kin_relay`'s and `kin_send`'s files (`files/chatFiles.ts`). */
+export const FilesToSend = Schema.Array(KinFileId)
+  .check(Schema.isMaxLength(KIN_MESSAGE_FILE_REFS_CAP))
+  .annotate({
+    description:
+      "Files by id, from files_list; each goes only if everyone it reaches can open it already.",
+  });
 export const RelayInput = Schema.Struct({
   to: TrimmedNonEmptyString.check(Schema.isMaxLength(200)).annotate({
     description: "The person, by name as people_read gives it.",
@@ -150,11 +163,14 @@ export const RelayInput = Schema.Struct({
     description:
       "true: not now but at the owner's next check-in with you, which Avalon Flow gives it to tell them once. Only to the owner.",
   }),
+  files: Schema.optional(FilesToSend),
 });
 export const RelayResult = Schema.Struct({
   to: Schema.String,
   sent: Schema.Literal(true),
   note: Schema.String,
+  // The names of the files that went with it.
+  files: Schema.optional(Schema.Array(Schema.String)),
   // After an outside read: what it went with, as this turn may name it.
   source: Schema.optional(Schema.String),
 });
@@ -368,6 +384,8 @@ const make = Effect.gen(function* () {
   const chat = yield* KinChatService;
   const repo = yield* KinChatRepository;
   const queue = yield* KinEventQueue;
+  const kinFiles = yield* Effect.serviceOption(KinFiles);
+  const store = yield* Effect.serviceOption(KinAttachmentStore);
   const dailyTurns = yield* LeadAccess.dailyTurns;
   const lead = (scope: McpInvocationScope) =>
     resolveLead(scope).pipe(
@@ -926,6 +944,28 @@ const make = Effect.gen(function* () {
       return yield* refuse(
         `None of your check-ins with ${to.name} is on: leave out checkIn to send it now.`,
       );
+    const fileIds = input.files ?? [];
+    if (fileIds.length > 0 && input.checkIn === true)
+      return yield* refuse("Files can't wait for a check-in: leave out checkIn to send them now.");
+    const attach = <A, E, R>(
+      post: (attachments: ReadonlyArray<KinAttachment>) => Effect.Effect<A, E, R>,
+      kept: (posted: A) => ReadonlyArray<KinAttachment>,
+    ) =>
+      fileIds.length === 0
+        ? post([]).pipe(Effect.map((posted) => ({ posted, names: [] as ReadonlyArray<string> })))
+        : Option.isNone(kinFiles)
+          ? Effect.fail(unavailable())
+          : sendFiles(ctx, fileIds, [to.personId], post, (posted) =>
+              Effect.succeed(kept(posted)),
+            ).pipe(
+              Effect.provideService(KinFiles, kinFiles.value),
+              Option.isSome(store)
+                ? Effect.provideService(KinAttachmentStore, store.value)
+                : (effect) => effect,
+              access,
+            );
+    const sentFiles = (names: ReadonlyArray<string>) =>
+      names.length === 0 ? {} : { files: names };
     const messageId = KinMessageId.make(
       next === undefined ? `${relayPrefix(ctx.wakeupId)}${hash}` : leftKind(ctx.wakeupId, hash),
     );
@@ -1031,18 +1071,19 @@ const make = Effect.gen(function* () {
           ...named,
         };
       }
-      const posted = yield* postTo(
-        { ...ctx, wakeupId: KinWakeupId.make(ctx.wakeupId) },
-        to.personId,
-        {
-          chatId: direct.chatId,
-          clientMessageId: messageId,
-          body: input.text,
-          intent: "answer",
-          urgent: input.urgent,
-          heldWords: unseen === undefined ? "relay_delivery" : "recipient_not_signed_in",
-          ...sentBy,
-        },
+      const { posted, names } = yield* attach(
+        (attachments) =>
+          postTo({ ...ctx, wakeupId: KinWakeupId.make(ctx.wakeupId) }, to.personId, {
+            chatId: direct.chatId,
+            clientMessageId: messageId,
+            body: input.text,
+            intent: "answer",
+            urgent: input.urgent,
+            heldWords: unseen === undefined ? "relay_delivery" : "recipient_not_signed_in",
+            ...sentBy,
+            ...(attachments.length === 0 ? {} : { preStoredAttachments: attachments }),
+          }),
+        (posted) => (isHeld(posted) ? [] : (posted.attachments ?? [])),
       );
       if (isHeld(posted))
         yield* sql.withTransaction(
@@ -1063,6 +1104,7 @@ const make = Effect.gen(function* () {
             : `Sent in ${to.name}'s chat with you; their answer arrives there.`)
         }${isHeld(posted) ? "" : replacedLine(to.name, posted.replaced)}${sentAs}`,
         ...named,
+        ...sentFiles(names),
       };
     }
     // A teammate's turn: their request or their words, to anyone in the company.
@@ -1176,6 +1218,8 @@ const make = Effect.gen(function* () {
                 chat,
               ).pipe(access);
         const held = input.urgent === undefined ? yield* holdFor(where).pipe(access) : undefined;
+        if (held?.why === "away" && fileIds.length > 0)
+          return yield* refuse(`${to.name} is away, and files can't wait for them.`);
         if (held?.why === "away") {
           const at = yield* holdLine({
             ...where,
@@ -1212,17 +1256,22 @@ const make = Effect.gen(function* () {
             asker,
             messageId,
           }).pipe(access));
-        yield* chat.notice({
-          orgId: ctx.orgId,
-          chatId,
-          audience: "chat",
-          messageId,
-          waitingFor: to.personId,
-          body,
-          from: ctx.agentId,
-          relay,
-          composedIn: { agentId: ctx.agentId, wakeupId: ctx.wakeupId },
-        });
+        const { names } = yield* attach(
+          (attachments) =>
+            chat.notice({
+              orgId: ctx.orgId,
+              chatId,
+              audience: "chat",
+              messageId,
+              waitingFor: to.personId,
+              body,
+              from: ctx.agentId,
+              relay,
+              composedIn: { agentId: ctx.agentId, wakeupId: ctx.wakeupId },
+              ...(attachments.length === 0 ? {} : { attachments }),
+            }),
+          (posted) => posted.message.attachments ?? [],
+        );
         if (!quietBurst)
           yield* queuePersonPush(
             {
@@ -1242,6 +1291,7 @@ const make = Effect.gen(function* () {
             `It waits on ${to.name} in their chat with you, quoted as ${who?.name ?? "the asker"}'s words. Tell them it is with ${to.name}; the answer comes back through you.`
           }${replacedLine(to.name, replaced)}${sentAs}`,
           ...named,
+          ...sentFiles(names),
         };
       }),
     );

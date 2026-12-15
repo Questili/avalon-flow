@@ -9,7 +9,16 @@ import * as Ref from "effect/Ref";
 import * as Layer from "effect/Layer";
 import * as Schema from "effect/Schema";
 import * as SqlClient from "effect/sql/SqlClient";
-import { AuthSessionId, KinChatError, KinFileItem, KinOrgId } from "@t3tools/contracts";
+import {
+  AuthSessionId,
+  KinChatError,
+  KinChatId,
+  KinFileItem,
+  KinOrgId,
+  type KinPersonId,
+} from "@t3tools/contracts";
+import { KinAttachmentStore } from "../chat/KinAttachmentStore.ts";
+import { chatPeople, sendFiles } from "./chatFiles.ts";
 import { KinDocRenderer } from "../gendocs/render.ts";
 import {
   labelledReadByAgent,
@@ -2064,4 +2073,161 @@ test("saving a file after reading a team list entry's amount confines it to owne
         ),
       ),
     );
+  }));
+
+// Files a turn sends with a message (`chatFiles.ts`): a copy goes only to people who can already
+// open the item, and a refusal names who can't by name and kind, never the item or its client.
+const WAY_OUT =
+  "An owner or co-owner can open it to them in Files, or send it by hand with Send to chat, which shows who can't open it. Nothing was sent.";
+const filesTurn = { orgId, agentId: finance, wakeupId: "files-test-wakeup" };
+const copier = () => {
+  const stored: Array<{ readonly name: string; readonly text: string }> = [];
+  const unused = () => Effect.die("unused");
+  const layer = Layer.succeed(KinAttachmentStore, {
+    claim: unused,
+    release: unused,
+    discardPending: unused,
+    storePage: unused,
+    storeFile: unused,
+    storeImage: unused,
+    stored: unused,
+    storeUpload: (input) =>
+      Effect.sync(() => {
+        stored.push({ name: input.name, text: new TextDecoder().decode(input.bytes) });
+        return {
+          type: "file" as const,
+          id: `copy-${stored.length}`,
+          name: input.name,
+          mimeType: input.mimeType,
+          sizeBytes: input.bytes.byteLength,
+        };
+      }),
+    remove: () => Effect.void,
+  });
+  return { stored, layer };
+};
+const sendTo = (
+  files: KinFiles["Service"],
+  copies: ReturnType<typeof copier>,
+  ids: ReadonlyArray<string>,
+  to: ReadonlyArray<KinPersonId>,
+) =>
+  sendFiles(filesTurn, ids, to, Effect.succeed, Effect.succeed).pipe(
+    Effect.map(({ names }) => names),
+    Effect.provideService(KinFiles, files),
+    Effect.provide(copies.layer),
+  );
+const refusalOf = <A, E, R>(effect: Effect.Effect<A, E, R>) =>
+  failure(effect).pipe(Effect.map((error) => error.message));
+
+test("a turn sends a file to someone who opens it already, never one kept from them", () =>
+  Effect.gen(function* () {
+    const { files, sql, upload } = yield* setup;
+    const parentId = yield* clientFolder(files, sql);
+    yield* seedFilesTurn(false);
+    const brief = yield* upload(owner, parentId, "Brief.txt", "Starts Monday");
+    const rates = yield* upload(owner, parentId, "Rates.txt", "Invented day rates");
+    yield* files.label(orgId, owner, rates.id, "owners");
+    const copies = copier();
+    assert.deepStrictEqual(yield* sendTo(files, copies, [brief.id], [meera]), ["Brief.txt"]);
+    assert.deepStrictEqual(copies.stored, [{ name: "Brief.txt", text: "Starts Monday" }]);
+    assert.strictEqual(
+      yield* refusalOf(sendTo(files, copies, [brief.id, rates.id], [meera])),
+      `1 person can't open ${rates.id}: Meera (member). ${WAY_OUT}`,
+    );
+    assert.lengthOf(copies.stored, 1, "a refusal copies nothing");
+    assert.deepStrictEqual(yield* sendTo(files, copies, [rates.id], [ravi]), ["Rates.txt"]);
+    // Copper made private: the refusal names neither the client nor the file.
+    yield* sql`UPDATE kin_records SET sensitive = 1 WHERE org_id = ${orgId} AND record_id = 'c1'`;
+    const hidden = yield* refusalOf(sendTo(files, copies, [brief.id], [meera]));
+    assert.strictEqual(hidden, `1 person can't open ${brief.id}: Meera (member). ${WAY_OUT}`);
+    assert.notInclude(hidden, "Copper");
+  }));
+
+test("after reading something private, a turn's note kept to the owners goes to a co-owner only", () =>
+  Effect.gen(function* () {
+    const { files, sql, upload } = yield* setup;
+    const parentId = yield* clientFolder(files, sql);
+    const turn = yield* seedFilesTurn(false);
+    const brief = yield* upload(owner, parentId, "Brief.txt", "Starts Monday");
+    yield* sql`INSERT INTO kin_wakeup_sensitive_reads (org_id, wakeup_id, read_at)
+      VALUES (${orgId}, ${filesTurn.wakeupId}, 1)`;
+    const note = yield* save(turn.scope, {
+      target: { parentId, name: "Call notes.md" },
+      text: "A darker teal.",
+    }).pipe(
+      Effect.provide(
+        Layer.mergeAll(
+          turn.identity,
+          Layer.succeed(KinFiles, files),
+          Layer.succeed(KinDocRenderer, {
+            render: () => Effect.die("unused"),
+            drawable: () => Effect.undefined,
+            store: () => Effect.die("unused"),
+            sheet: () => Effect.die("unused"),
+          }),
+        ),
+      ),
+    );
+    assert.strictEqual((yield* files.get(orgId, owner, { id: note.id })).item.audience, "owners");
+    const copies = copier();
+    assert.strictEqual(
+      yield* refusalOf(sendTo(files, copies, [note.id], [meera])),
+      `1 person can't open ${note.id}: Meera (member). ${WAY_OUT}`,
+    );
+    assert.deepStrictEqual(yield* sendTo(files, copies, [note.id], [ravi]), ["Call notes.md"]);
+    // Even a file she opens waits: what this turn sends goes to the owner level only.
+    assert.strictEqual(
+      yield* refusalOf(sendTo(files, copies, [brief.id], [meera])),
+      `This turn saw private information, so it sends files only to owners and co-owners. ${WAY_OUT}`,
+    );
+    assert.deepStrictEqual(copies.stored, [{ name: "Call notes.md", text: "A darker teal." }]);
+  }));
+
+test("a member's turn can't send what she can't open, nor tell it from an id that isn't there", () =>
+  Effect.gen(function* () {
+    const { files, sql, upload } = yield* setup;
+    const parentId = yield* clientFolder(files, sql);
+    yield* seedFilesTurn(true);
+    yield* sql`UPDATE kin_messages SET author_person_id = ${meera}, author_member_id = 'member-seat',
+        author_role = 'member' WHERE message_id = 'files-ask'`;
+    const brief = yield* upload(owner, parentId, "Brief.txt", "Starts Monday");
+    const rates = yield* upload(owner, parentId, "Rates.txt", "Invented day rates");
+    yield* files.label(orgId, owner, rates.id, "owners");
+    const copies = copier();
+    const everyone = yield* chatPeople(orgId, KinChatId.make("files-team-chat"));
+    assert.deepStrictEqual(yield* sendTo(files, copies, [brief.id], everyone), ["Brief.txt"]);
+    const missing = "F-999999999";
+    const unseen = (id: string) => `Avalon Flow couldn't find ${id} in Files. Nothing was sent.`;
+    assert.strictEqual(
+      yield* refusalOf(sendTo(files, copies, [rates.id], [rhea])),
+      unseen(rates.id),
+    );
+    assert.strictEqual(yield* refusalOf(sendTo(files, copies, [missing], [rhea])), unseen(missing));
+    yield* sql`UPDATE kin_records SET sensitive = 1 WHERE org_id = ${orgId} AND record_id = 'c1'`;
+    assert.strictEqual(
+      yield* refusalOf(sendTo(files, copies, [brief.id], [rhea])),
+      unseen(brief.id),
+    );
+    assert.lengthOf(copies.stored, 1);
+  }));
+
+test("in a group, the owner's turn sends only what everyone there opens, and says how many can't", () =>
+  Effect.gen(function* () {
+    const { files, sql, upload } = yield* setup;
+    const parentId = yield* clientFolder(files, sql);
+    yield* seedFilesTurn(true);
+    const brief = yield* upload(owner, parentId, "Brief.txt", "Starts Monday");
+    const rates = yield* upload(owner, parentId, "Rates.txt", "Invented day rates");
+    yield* files.label(orgId, owner, rates.id, "owners");
+    const copies = copier();
+    const everyone = yield* chatPeople(orgId, KinChatId.make("files-team-chat"));
+    // Only the owner asked, but Meera reads the turn: the lowest reader decides, recipients or not.
+    for (const to of [everyone, []])
+      assert.strictEqual(
+        yield* refusalOf(sendTo(files, copies, [rates.id], to)),
+        `1 person can't open ${rates.id}: Meera (member). ${WAY_OUT}`,
+      );
+    assert.deepStrictEqual(yield* sendTo(files, copies, [brief.id], everyone), ["Brief.txt"]);
+    assert.lengthOf(copies.stored, 1);
   }));

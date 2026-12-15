@@ -231,16 +231,21 @@ export const KinLeadToolkit = turnEventToolkit(
         description:
           "now rings: money at risk, a blocker only the owner can clear, an answer someone is waiting on, or a check-in's page. quiet shows it in the chat without a notification: worth having, needs nothing now. check_in gives it to the owner at the next check-in with you instead (the owner's own chat only). A due reminder always rings. update shows a line of progress at once, without a notification, and the turn goes on; only in a direct chat, in a turn a person started. One before a big job (many lines, records or files, or several tasks), another only when something changes; none for a quick answer. An update is never the reply.",
       }),
+      files: Schema.optional(Handoff.FilesToSend),
     }),
     success: Schema.Union([
-      Schema.Struct({ sent: Schema.Literal(true), messageId: KinMessageId }),
+      Schema.Struct({
+        sent: Schema.Literal(true),
+        messageId: KinMessageId,
+        files: Schema.optional(Schema.Array(Schema.String)),
+      }),
       Schema.Struct({ held: Schema.Literal(true), when: Schema.String }),
       Schema.Struct({ shown: Schema.Literal(true), messageId: KinMessageId }),
     ]),
     toModelOutput: (result) => [
       Prompt.textPart({ text: "shown" in result ? UPDATE_SHOWN : JSON.stringify(result) }),
     ],
-    dependencies: [...shared.dependencies, KinIdentity, SqlClient.SqlClient],
+    dependencies: [...shared.dependencies, KinIdentity, SqlClient.SqlClient, KinServer],
   })
     .annotate(ToolResultTransform, endClaudeTurn)
     .annotate(McpSchema.EnabledWhen, enabled),
