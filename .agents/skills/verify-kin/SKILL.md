@@ -82,7 +82,7 @@ kv as owner web click --name "Add task"    # exact name first; --role option, --
 kv as owner web type --name "What needs doing" "Check the logo files" --enter
 kv as zoya web wait "Check the logo files" # or --gone; 20 s by default
 kv as owner web screenshot /tmp/proof/new-task.png   # refuses any path under ~/.t3
-kv as owner web view --width 390 --dark       # phone width or wide, light or dark; the size stays until changed
+kv as owner web view --width 390 --touch --dark  # phone width or wide, touch or mouse, light or dark; each stays until changed
 kv as dev rpc kin.work.list '{"project":"P-1"}'      # orgId is filled in
 kv as meera wire kin.work.create '{"clientRequestId":"x","title":"Plan"}' --watch owner,zoya --find Plan  # what each open page got
 kv tool finance money_summary '{}'                   # one real agent turn, no model
@@ -122,6 +122,10 @@ kv device add chat1 --scope kin:chat                   # a narrower pairing; the
 - Each person has their own headless Chrome, signed in the way they would sign in (pairing link
   for the owner, an invite link for others). It stays open between commands, so a page you opened
   is still there for `snapshot` and `click`.
+- `view` sizes the person's Chrome window, so a phone-width popup or drawer opened by one command
+  is still open for the next. `--touch` restarts that Chrome as a phone's touch screen (no hover,
+  so touch-only controls show) and `click` then taps with a finger; `--mouse` goes back. Without a
+  `view`, each browser is 1280×900 with a mouse.
 - `tool` sends `[kv:<id>]` as the person to the agent's direct chat. The real wake-up starts the
   scripted agent (`scripts/kin-verify/script-agent.ts`), which calls the tool on `/kin/mcp` with the
   turn's own credentials, so the gate, levels and posting rules all apply. `"$event"` in the JSON
@@ -204,6 +208,7 @@ bash .agents/skills/verify-kin/scripts/relay-owner-to-member.sh   # one, on the 
 | `promise-kept`             | a promise to ask Zoya in a minute wakes Chief of staff once to ask her, with no card in the owner's chat; a promise to ask the owner comes back as his card (about a minute of real time)                                                                                                                                                                                                                                                                                   |
 | `retry-agent-reply`        | a retried agent reply leaves one original message, and both people see the reply with no give-up line, live and after a reconnect                                                                                                                                                                                                                                                                                                                                           |
 | `task-discuss`             | a task's Discuss opens its chat on first use; the other person sees it in Waiting on you until read; a coding agent key posts an update and a file and reads them back; someone not on the task can't read it until the task is given to them, then sees the earlier messages                                                                                                                                                                                               |
+| `phone-view-holds`         | at 390 px with touch, the owner's Filter and view popup on Tasks (with Mine and Team) and the drawer's row menu (with its items) are each still open in the next command                                                                                                                                                                                                                                                                                                    |
 
 `github-events` is left out of `run-all.sh`: its teammate-PR and label wakes relied on the scripted shell skipping Kin's session check. Rewrite them on `kin_github_review` and an owner-authored issue wake before adding it back.
 
