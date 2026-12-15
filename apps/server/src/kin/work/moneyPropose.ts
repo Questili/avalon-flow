@@ -17,6 +17,7 @@ import { sensitiveShown } from "./sensitiveReads.ts";
 import { KinAsks } from "../questions/KinAsks.ts";
 import { prepareForCall } from "../widgets/actionCatalogue.ts";
 import { MONEY_ACTIONS } from "../widgets/cardPlans.ts";
+import { owedAbout } from "./owedExpense.ts";
 
 const bounded = (max: number) => KinTrimmedText.check(Schema.isMaxLength(max));
 
@@ -44,6 +45,8 @@ const built = {
   mark_bill_paid: [],
   correct_payment: ["amount", "day", "invoice"],
   invoice_amount: ["amount"],
+  owed_expense: ["amount", "day", "person"],
+  repay_partner: [],
 } as const satisfies Record<Kind, ReadonlyArray<keyof Input>>;
 const later = {
   partner_received: ["amount", "day", "person"],
@@ -134,7 +137,9 @@ const openMoneyCard = Effect.fn("KinMoneyPropose.openCard")(function* (
   given: unknown,
 ) {
   const asks = yield* KinAsks;
-  const { target } = yield* askRecipient(lead, chatId, to, true);
+  // What someone paid is put to them, teammate or not: every other kind to the owner level.
+  const owed = name === MONEY_ACTIONS.owed_expense;
+  const { target, direct } = yield* askRecipient(lead, chatId, to, !owed);
   const request = askRequest(lead, chatId, target, tool, input);
   const previous = yield* asks.retry(request);
   if (previous !== undefined) {
@@ -144,9 +149,24 @@ const openMoneyCard = Effect.fn("KinMoneyPropose.openCard")(function* (
   }
   const prepared = yield* prepareForCall(lead, chatId, name, given);
   const plan = prepared.plan;
-  if (!("key" in plan) || !(isBuilt(plan.kind) || plan.kind === "issue_invoice"))
+  if (!(isBuilt(plan.kind) || plan.kind === "issue_invoice"))
     return yield* refuseAsk("Choose a supported money proposal.");
-  const primary = plan.kind === "record_payment" && "bankKey" in plan ? plan.bankKey : plan.key;
+  // What a partner paid is put to them alone, in their own chat with the agent.
+  if (plan.kind === "owed_expense" && (target !== plan.personId || direct !== plan.personId))
+    return yield* refuseAsk(
+      `What ${plan.name} paid goes on a card to ${plan.name} alone, in their own chat with you: leave to out there. Nothing was put to anyone.`,
+    );
+  // An expense a partner paid has no entry until their tap: the charge itself is its subject.
+  const primary =
+    plan.kind === "record_payment" && "bankKey" in plan
+      ? plan.bankKey
+      : "key" in plan
+        ? plan.key
+        : plan.kind === "owed_expense"
+          ? owedAbout(plan)
+          : plan.kind === "repay_partner"
+            ? plan.entries[0]?.key
+            : undefined;
   const hasLongFacts = prepared.line.length > 200;
   const line = hasLongFacts ? "See the exact figures above." : prepared.line;
   const label = prepared.button;
@@ -200,7 +220,7 @@ const openMoneyCard = Effect.fn("KinMoneyPropose.openCard")(function* (
     question: label + "?",
     options: [{ label }, { label: "Not now" }],
     ...(detail === undefined ? {} : { detail }),
-    about: [primary],
+    about: primary === undefined ? [] : [primary],
     plans: [{ plan, label, line }],
     blocks,
   });

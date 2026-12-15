@@ -3239,7 +3239,7 @@ describe("bills in bulk", () => {
               "invalid_state",
               "That message has no bills from a person.",
             ]),
-            ["not_allowed", "Only the owner or a co-owner adds bills to Expenses."],
+            ["not_allowed", "Only an owner adds bills to Expenses."],
           ],
         );
         yield* sql`UPDATE kin_messages SET status = 'posted' WHERE message_id = 'rhea-notes'`;

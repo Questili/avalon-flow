@@ -1,4 +1,10 @@
-import { KIN_SCOPE_OWNERS, KinPersonId, type KinAgentId, type KinOrgId } from "@t3tools/contracts";
+import {
+  KIN_SCOPE_OWNERS,
+  KinPersonId,
+  type KinAgentId,
+  type KinHandoverThing,
+  type KinOrgId,
+} from "@t3tools/contracts";
 import * as Clock from "effect/Clock";
 import * as Effect from "effect/Effect";
 import * as SqlClient from "effect/sql/SqlClient";
@@ -274,6 +280,7 @@ const turnReach = Effect.fn("KinAudience.turnReach")(function* (turn: Turn) {
       ...new Set([...members, ...reach.readers.filter((person) => !behind.level.has(person))]),
     ].toSorted(),
     askers: behind.askers,
+    level: behind.level,
     owner: behind.owner,
   };
 });
@@ -490,12 +497,36 @@ export const chatAsker = Effect.fn("KinAudience.chatAsker")(function* (turn: Tur
 });
 
 /**
+ * The one person whose own live schedule or reminder alone woke this turn: every event is a due
+ * item they set, by `dueSetters`' rule, with nobody else's words behind it and no one asking.
+ */
+export const scheduleSetter = Effect.fn("KinAudience.scheduleSetter")(function* (turn: Turn) {
+  if (yield* aborted(turn)) return null;
+  const sql = yield* SqlClient.SqlClient;
+  const [other] = yield* sql`SELECT 1 FROM kin_events e WHERE e.org_id = ${turn.orgId}
+      AND e.agent_id = ${turn.agentId} AND e.wakeup_id = ${turn.wakeupId}
+      AND NOT (e.tag = 'deferral.due' AND json_extract(e.json, '$.subject.type')
+        IN ('scheduled_task', 'reminder', 'deferral'))
+    LIMIT 1`;
+  if (other !== undefined) return null;
+  if (((yield* peopleBehind(turn))?.askers.size ?? 1) > 0) return null;
+  const due = yield* dueSetters(turn);
+  const setters = new Set(due.map((one) => one.setter));
+  const [setter] = setters;
+  if (setters.size !== 1 || setter == null || due.some((one) => one.also.length > 0)) return null;
+  return (yield* stillHere(turn.orgId, [setter])).length === 1 ? KinPersonId.make(setter) : null;
+});
+
+/**
  * Who a turn acts for: the people who asked in it, the setters of the schedules, routines and
  * reminders that woke it (`dueSetters`), and anyone whose words those may be (`also`); `unowned`
  * when one of them names no setter. Wider than `chatAsker` on purpose: more people only holds more.
  */
-const turnActors = Effect.fnUntraced(function* (turn: Turn) {
-  const behind = yield* peopleBehind(turn);
+const turnActors = Effect.fnUntraced(function* (
+  turn: Turn,
+  reach?: Effect.Success<ReturnType<typeof turnReach>>,
+) {
+  const behind = reach ?? (yield* peopleBehind(turn));
   if (behind === undefined) return undefined;
   const actors = new Set<string>(behind.askers);
   let unowned = false;
@@ -589,6 +620,28 @@ export const effectiveAudience = Effect.fn("KinAudience.effectiveAudience")(
     Effect.logWarning("Kin turn audience unavailable; treating the turn as shared", {
       cause,
     }).pipe(Effect.as<TurnAudience>("shared")),
+  ),
+);
+
+/** Every asker and reader, including scope readers, must hold the same handover now. */
+export const turnHolds = Effect.fn("KinAudience.turnHolds")(
+  function* (turn: Turn & { readonly sharedOnly?: true }, thing: KinHandoverThing, scope?: string) {
+    if (!turn.sharedOnly && (yield* effectiveAudience(turn)) === "owner_only") return true;
+    if (yield* aborted(turn)) return false;
+    const reach = yield* turnReach(turn);
+    if (reach === undefined || reach.people.length === 0) return false;
+    const actors = yield* turnActors(turn, reach);
+    if (actors === undefined || actors.unowned || actors.actors.size === 0) return false;
+    // Loading the handover service with the audience pulls provider setup into its own adapter.
+    const { holders } = yield* Effect.promise(() => import("../people/KinHandovers.ts"));
+    const allowed = yield* holders(turn.orgId, thing, scope);
+    return (
+      reach.people.every((person) => allowed.has(person)) &&
+      [...actors.actors].every((person) => allowed.has(KinPersonId.make(person)))
+    );
+  },
+  Effect.catchCause((cause) =>
+    Effect.logWarning("Kin turn handover unavailable", { cause }).pipe(Effect.as(false)),
   ),
 );
 
@@ -802,7 +855,7 @@ export const AUDIENCE_MOVED =
   "Someone else joined this chat while you were working, so nothing was sent.";
 /** The one line a tool refused in a chat other people can read answers with. */
 export const SHARED_REFUSAL =
-  "Nothing was done or saved: other people read this chat, and this needs a chat only the owner and co-owners read.";
+  "Nothing was done or saved: other people read this chat, and this needs a chat only owners read.";
 /** Why a full session's hook refused a shell, edit, web or sub-agent call: the model reads it. */
 export const SESSION_REFUSAL = {
   shared:

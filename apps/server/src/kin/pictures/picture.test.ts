@@ -382,7 +382,7 @@ describe("kin_picture", () => {
         assert.deepStrictEqual(placed.at(-1)!.doc, { key: "D-1", version: 2 });
 
         // Deleted, it isn't changed out of sight: the change is a new doc.
-        yield* Docs.deleteByHand(orgId, ownerId, { personId: ownerId }, { key: "D-1" }, true);
+        yield* Docs.deleteByHand(orgId, ownerId, { key: "D-1" }, true);
         yield* turn(3);
         const afterDelete = yield* makePicture(scope, post("60px", { doc: "D-1" }));
         assert.deepInclude(afterDelete, { doc: "D-2", version: 1 });

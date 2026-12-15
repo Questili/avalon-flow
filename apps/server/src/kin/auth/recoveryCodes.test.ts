@@ -224,7 +224,7 @@ describe("recovery codes", () => {
     Effect.gen(function* () {
       const { recovery, people, sql, orgId, meera, zoya } = yield* setup;
       const refused = yield* Effect.flip(recovery.make(zoya.session, orgId));
-      assert.strictEqual(refused.message, "Only the owner or a co-owner can make a recovery code.");
+      assert.strictEqual(refused.message, "Only an owner can make a recovery code.");
       assert.isTrue(yield* Effect.isFailure(recovery.state(zoya.session, orgId)));
       // A co-owner put back to member.
       const lowered = yield* recovery.make(meera.session, orgId);

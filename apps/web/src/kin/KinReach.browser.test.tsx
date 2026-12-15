@@ -178,9 +178,7 @@ describe("who can message whom", () => {
     );
     await expect
       .element(
-        page.getByText(
-          "Meera Iyer can message everyone, as an owner or co-owner. That can't be restricted.",
-        ),
+        page.getByText("Meera Iyer can message everyone, as an owner. That can't be restricted."),
       )
       .toBeVisible();
     const agents = page.getByRole("region", { name: "Agents" });

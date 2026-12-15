@@ -948,8 +948,9 @@ const make = Effect.gen(function* () {
     const brief = yield* briefIn(wake);
     if (brief !== undefined) return kinAsPage(text, SEEDED_BRIEFS.has(brief.scheduleId));
     // Any other schedule's turn (a teammate's own check-in, a scheduled run) that sent text in
-    // place of its page: its labels become headings, and a single thing stays as written.
-    return (yield* scheduledWake(wake.orgId, wake.wakeupId, wake.lane).pipe(
+    // place of its page: its labels become headings, and a single thing stays as written. Plain
+    // text reaches the chat only without the send-only voice, so the voice is not asked here.
+    return (yield* scheduledWake(wake.orgId, wake.wakeupId, { ...wake.lane, voice: "send" }).pipe(
       Effect.provideService(SqlClient.SqlClient, sql),
       Effect.orElseSucceed(() => false),
     ))

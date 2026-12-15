@@ -13,6 +13,7 @@ import * as SqlClient from "effect/sql/SqlClient";
 import type * as Statement from "effect/sql/Statement";
 import { toPersistenceSqlError } from "../../persistence/Errors.ts";
 import { typedSql } from "../chat/keySent.ts";
+import { heldHandovers } from "./handoverRows.ts";
 
 // The one owner-level rule: `kin_people.access` is owner or co_owner; a row with none set yet is
 // the owner when it owns a lead, as before kinds were stored. Read per request; no agent writes it.
@@ -78,7 +79,12 @@ export const mayDo = Effect.fn("KinAccess.mayDo")(function* (
   personId: KinPersonId,
   level: KinRpcAccess,
 ) {
-  return kinAccessAllows(yield* accessOf(orgId, personId), level);
+  const kind = yield* accessOf(orgId, personId);
+  const held =
+    kind === "member" && level.startsWith("handover:")
+      ? yield* heldHandovers(orgId, personId)
+      : undefined;
+  return kinAccessAllows(kind, level, held);
 });
 
 export const ownerLevel = Effect.fn("KinAccess.ownerLevel")(
@@ -238,40 +244,15 @@ export const ownerLevelPeople = Effect.fn("KinAccess.ownerLevelPeople")(function
   return new Set(rows.map((row) => row.personId));
 });
 
-/** Who is the company's owner now (`access = 'owner'`), as a set of person ids. */
-export const companyOwnerPeople = Effect.fn("KinAccess.companyOwnerPeople")(function* (
-  orgId: KinOrgId,
-) {
-  const sql = yield* SqlClient.SqlClient;
-  const rows = yield* sql<{ personId: string }>`SELECT p.person_id AS "personId"
-    FROM kin_people p WHERE p.org_id = ${orgId}
-      AND ${sql.literal(companyOwnerSql("p.org_id", "p.person_id"))}
-    ORDER BY p.person_id`;
-  return new Set(rows.map((row) => row.personId));
-});
-
-/** May act as owner here: the owner himself or anyone owner-level. Authority checks ask this. */
-export const mayActAsOwner = Effect.fn("KinAccess.mayActAsOwner")(function* (
-  orgId: KinOrgId,
-  personId: KinPersonId,
-  owner: { readonly personId: string },
-) {
-  return isOwnerHimself(owner, personId) || (yield* ownerLevel(orgId, personId));
-});
-
 export const requireOwnerLevel = Effect.fn("KinAccess.requireOwnerLevel")(function* (
   orgId: KinOrgId,
   personId: KinPersonId,
-  owner: { readonly personId: string },
   refusal: KinChatError,
 ) {
-  if (!(yield* mayActAsOwner(orgId, personId, owner))) return yield* refusal;
+  if (!(yield* ownerLevel(orgId, personId))) return yield* refusal;
 });
 
-/**
- * The owner himself, never a co-owner. Only for what is his alone: his private chats and own
- * leads, statement notices, and managing co-owners.
- */
+/** The host sign-in identity, never a rank check. */
 export const isOwnerHimself = (
   owner: { readonly personId: string },
   personId: string | null | undefined,

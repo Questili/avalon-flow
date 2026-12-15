@@ -1,11 +1,11 @@
-import type { KinPersonAccess } from "@t3tools/contracts";
+import { kinOwnerLevel, type KinPersonAccess } from "@t3tools/contracts";
 import { mFallback, msg } from "gt-i18n";
 import type { M } from "gt-i18n";
 
 /** What shows where a limit's control was while the host switches limits off, on web and phone. */
 const KIN_LIMITS_OFF = {
   line: msg("Limits are switched off on Avalon Flow's computer."),
-  /** Only the owner, who looks after that computer, is told where. */
+  /** Owners can ask the person who runs the host. */
   where: msg("To turn them on, ask whoever set up Avalon Flow's computer."),
 };
 
@@ -19,5 +19,5 @@ export function kinLimitsOffLines(
   resolve: M = mFallback,
 ): ReadonlyArray<string> {
   const line = resolve(KIN_LIMITS_OFF.line);
-  return viewer === "owner" ? [line, resolve(KIN_LIMITS_OFF.where)] : [line];
+  return kinOwnerLevel(viewer ?? undefined) ? [line, resolve(KIN_LIMITS_OFF.where)] : [line];
 }

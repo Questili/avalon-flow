@@ -177,11 +177,11 @@ export const KIN_PLACES = [
     ],
     "roles": {
       "owner": "both",
-      "co_owner": "none",
+      "co_owner": "both",
       "lead": "none",
       "member": "none"
     },
-    "note": "Each agent's character is a private company doc it owns (kept on its page, owner level). The owner changes it by telling the agent in its chat, or from the host with `kin lead character`; its history brings back an older one. Other people's turns carry only its voice. \"Undo it\" in the owner's chat shows the agent what it changed lately, so it can put it back.",
+    "note": "Each agent's character is a private company doc it owns (kept on its page, owner level). An owner changes it by telling the agent in its chat, or from the host with `kin lead character`; its history brings back an older one. Other people's turns carry only its voice. \"Undo it\" in the owner's chat shows the agent what it changed lately, so it can put it back.",
     "form": false
   },
   {
@@ -370,6 +370,25 @@ export const KIN_PLACES = [
       "member": "none"
     },
     "note": "Through T3's delegate_task in an owner-level chat, under the daily limit for tasks; the agent stops one with task_cancel. A teammate's coding request goes to the owner as a question.",
+    "form": false
+  },
+  {
+    "id": "research-helpers",
+    "name": "An agent starts research helpers and writes one report from what they found",
+    "web": [
+      "chat"
+    ],
+    "phone": [
+      "tab:chats",
+      "KinChat"
+    ],
+    "roles": {
+      "owner": "both",
+      "co_owner": "both",
+      "lead": "none",
+      "member": "none"
+    },
+    "note": "Up to four read-only helpers act as the owner-level turn that started them, with its marks; the chat shows one busy line with Stop while they read, and messages wait for the report.",
     "form": false
   },
   {
@@ -2901,7 +2920,7 @@ export const KIN_PLACES = [
       "lead": "none",
       "member": "none"
     },
-    "note": "Removing access changes access only: open tasks stay theirs and show under Needs you, and a new link from the owner brings back their level, places, chats and tasks.",
+    "note": "Removing access changes access only: open tasks stay theirs and show under Needs you, and a new link from any owner brings back their places, chats and tasks at the chosen level.",
     "form": false
   },
   {
@@ -3179,7 +3198,7 @@ export const KIN_PLACES = [
       "lead": "none",
       "member": "none"
     },
-    "note": "The host lets a co-owner edit a teammate's profile, but both clients offer the edit to the owner himself only (kinMayEditProfile).",
+    "note": "Owners edit other profiles. Everyone edits their own.",
     "form": true
   },
   {
@@ -3250,7 +3269,7 @@ export const KIN_PLACES = [
       "lead": "none",
       "member": "none"
     },
-    "note": "The owner sets or confirms anyone's username; a co-owner can do this for a member. A name an owner or co-owner sets for themselves or on Team is confirmed at once.",
+    "note": "Any owner can set or confirm a GitHub username. A name an owner or co-owner sets for themselves or on Team is confirmed at once.",
     "form": false
   },
   {
@@ -3294,7 +3313,7 @@ export const KIN_PLACES = [
       "lead": "none",
       "member": "none"
     },
-    "note": "Read and Remove only; nobody makes a key for someone else. The host lets a co-owner remove a member's keys but not the owner's or another co-owner's, and removing access ends them all.",
+    "note": "Read and Remove only; nobody makes a key for someone else. Any owner may remove another person's keys. Removing access ends them all.",
     "form": false
   },
   {

@@ -1311,8 +1311,8 @@ it.effect("Remove is offered exactly where revoke would take it", () =>
     const rows = [
       ["her own key", zoya, zoya, true],
       ["the owner, a co-owner's", rhea, zoya, true],
-      ["a co-owner, the owner's", zoya, rhea, false],
-      ["a co-owner, another co-owner's", zoya, meera, false],
+      ["a co-owner, the owner's", zoya, rhea, true],
+      ["a co-owner, another co-owner's", zoya, meera, true],
       ["a co-owner, a member's", zoya, arjun, true],
       ["a member, a co-owner's", arjun, zoya, false],
     ] as const;
