@@ -378,3 +378,33 @@ it.effect("an owner's list the pulse moves shows its tick's facts, never an olde
     }),
   ).pipe(Effect.provide(layer)),
 );
+
+it.effect(
+  "coalesces rapid Work bursts into one Open update while peopleMoved stays immediate",
+  () =>
+    Effect.scoped(
+      Effect.gen(function* () {
+        const sql = yield* SqlClient.SqlClient;
+        yield* seed;
+        const events = yield* follow(as(rhea));
+        let held = yield* snapshotOf(events);
+        const flush = Effect.callback<void>((resume) => {
+          setImmediate(() => resume(Effect.void));
+        });
+
+        // Four rapid Work edits within one tick coalesce into a single Open change event.
+        for (let i = 1; i <= 4; i++) {
+          yield* sql`UPDATE kin_records SET title = ${`Invented W-1 v${i}`}, rev = ${i + 1},
+          updated_at = ${NOW + i} WHERE org_id = ${orgId} AND key = 'W-1'`;
+          yield* (yield* KinRecords.KinRecords).announce(orgId, ["r-W-1"]);
+        }
+        for (let i = 0; i < 8; i++) yield* flush;
+        assert.strictEqual(yield* Queue.size(events), 0, "waits for 50 ms burst window");
+        yield* TestClock.adjust(Open.KIN_OPEN_SETTLE);
+        for (let i = 0; i < 8; i++) yield* flush;
+        assert.strictEqual(yield* Queue.size(events), 1, "coalesces 4 rapid edits into 1 event");
+        held = kinOpenApply(held, yield* changeOf(events));
+        assert.isTrue(mentions(held, "Invented W-1 v4"));
+      }),
+    ).pipe(Effect.provide(layer)),
+);

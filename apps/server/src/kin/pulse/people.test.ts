@@ -291,6 +291,7 @@ it.effect("Tasks' Needs you count rides the stream that asks for it and moves wi
 
       // A task late for the owner moves the count with no pulse tick, and only the count.
       yield* importTasks("pulse-people-count", [lateTask("t2", "Invented: book the caterer")]);
+      yield* TestClock.adjust(Pulse.KIN_PULSE_SETTLE);
       const change = yield* Queue.take(events);
       if (change._tag !== "changed") return yield* Effect.die(new Error("No change."));
       assert.deepStrictEqual([change.updated, change.removed], [[], []]);
