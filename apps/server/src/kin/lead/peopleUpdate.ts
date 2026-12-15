@@ -1,16 +1,26 @@
-import { KinChatError, KinPeopleUpdateProfileInput, KinPersonId } from "@t3tools/contracts";
+import {
+  KIN_AGENT_INSTRUCTIONS_MAX,
+  KinChatError,
+  KinPeopleUpdateProfileInput,
+  KinPersonId,
+} from "@t3tools/contracts";
 import * as DateTime from "effect/DateTime";
 import * as Effect from "effect/Effect";
 import * as Schema from "effect/Schema";
 import * as SqlClient from "effect/sql/SqlClient";
 
 import { KinRefreshObserver } from "../chat/KinRefreshHub.ts";
+import { privateTo } from "../connections/privateTurn.ts";
+import { mailboxPerson } from "../connections/turnMailbox.ts";
 import { ownerLevel } from "../people/KinAccess.ts";
 import { personMiss, personNamed } from "../people/personNamed.ts";
 import { profileSets } from "../people/profileFields.ts";
 import { reholdAfter } from "../triggers/quietHold.ts";
 import { turnAsker } from "./Audience.ts";
+import { tooLong, writeInstructions } from "./agentInstructions.ts";
+import { holdInstructionsCard } from "./characterCard.ts";
 import type { resolveLead } from "./LeadMemory.ts";
+import { outsideStamp } from "./OutsideContent.ts";
 
 const { displayName, roleTags, skills, timeZone, workHours, talkStyle } =
   KinPeopleUpdateProfileInput.fields;
@@ -25,18 +35,53 @@ export const PeopleUpdateInput = Schema.Struct({
   timeZone,
   workHours,
   talkStyle,
+  instructions: Schema.optional(Schema.String).annotate({
+    description:
+      'What they want from you alone from now on ("answer me in Hindi"), said in their own chat: the whole text, kept lines included; "" forgets them. Never your character.',
+  }),
 });
 export type PeopleUpdateInput = typeof PeopleUpdateInput.Type;
 export const PeopleUpdateResult = Schema.Struct({ saved: Schema.String });
 
 const refused = (message: string) => new KinChatError({ reason: "not_allowed", message });
 
+type Lead = Effect.Success<ReturnType<typeof resolveLead>>;
+
+/**
+ * The asker's own instructions for this agent, only from a turn that is theirs alone. After
+ * outside text or someone's mail they go to the asker as a card, unwritten until their tap.
+ */
+const saveInstructions = Effect.fn("KinPeopleUpdate.instructions")(function* (
+  lead: Lead,
+  asker: KinPersonId,
+  body: string,
+) {
+  const turn = { orgId: lead.orgId, agentId: lead.agentId, wakeupId: lead.wakeupId };
+  if ((yield* mailboxPerson(turn)) !== asker)
+    return yield* refused(
+      "Someone's own instructions for you are saved only in their own chat with you, so nothing was saved. Ask them to say it there.",
+    );
+  const stamp = yield* outsideStamp(turn);
+  const mail = stamp === undefined ? yield* privateTo(turn) : null;
+  if (stamp !== undefined || mail !== null) {
+    if (body.trim().length > KIN_AGENT_INSTRUCTIONS_MAX) return yield* tooLong;
+    yield* holdInstructionsCard(lead, asker, { after: stamp ?? null, body: body.trim() });
+    return "Not saved yet: this turn read outside text, so they have a card showing the new words, and nothing changes until they tap it. Say in one line it waits for them; don't say it's done.";
+  }
+  const written = yield* writeInstructions(lead.orgId, lead.agentId, asker, body);
+  return written.outcome === "cleared"
+    ? "Forgot their own instructions for you."
+    : written.outcome === "unchanged"
+      ? "Their own instructions for you already say this."
+      : "Saved their own instructions for you, used in your turns with them alone.";
+});
+
 /**
  * Saves a profile for the one person who asked, with their own rights: anyone their own, the
  * owner anyone's, a co-owner a member's. A change no single person asked for is never saved.
  */
 export const updatePeople = Effect.fn("KinPeopleUpdate.update")(function* (
-  lead: Effect.Success<ReturnType<typeof resolveLead>>,
+  lead: Lead,
   input: PeopleUpdateInput,
 ) {
   const sql = yield* SqlClient.SqlClient;
@@ -69,6 +114,8 @@ export const updatePeople = Effect.fn("KinPeopleUpdate.update")(function* (
           );
   if (target.personId !== asker && input.talkStyle !== undefined)
     return yield* refused("Only they can say how they like to be spoken to.");
+  if (target.personId !== asker && input.instructions !== undefined)
+    return yield* refused("Only they can give their own instructions for you.");
   if (target.personId !== asker) {
     const level = (person: KinPersonId) => ownerLevel(lead.orgId, person);
     if (!(yield* level(asker))) return yield* refused("A teammate changes only their own profile.");
@@ -77,9 +124,15 @@ export const updatePeople = Effect.fn("KinPeopleUpdate.update")(function* (
     if (asker !== ownerId && (yield* level(target.personId)))
       return yield* refused("Only the owner changes a co-owner's profile.");
   }
+  const { instructions, ...profile } = input;
+  const own =
+    instructions === undefined ? undefined : yield* saveInstructions(lead, asker, instructions);
   const now = (yield* DateTime.now).epochMilliseconds;
-  const set = yield* profileSets(input, now);
-  if (set.length === 1) return yield* refused("Say what to change: nothing was given to save.");
+  const set = yield* profileSets(profile, now);
+  if (set.length === 1) {
+    if (own !== undefined) return { saved: own };
+    return yield* refused("Say what to change: nothing was given to save.");
+  }
   yield* reholdAfter(
     lead.orgId,
     target.personId,
@@ -97,5 +150,6 @@ export const updatePeople = Effect.fn("KinPeopleUpdate.update")(function* (
     input.workHours === undefined ? null : "working hours",
     input.talkStyle === undefined ? null : "how they like to be spoken to",
   ].filter((part) => part !== null);
-  return { saved: `Saved ${saved?.name ?? "their"}'s ${changed.join(", ")}.` };
+  const line = `Saved ${saved?.name ?? "their"}'s ${changed.join(", ")}.`;
+  return { saved: own === undefined ? line : `${line} ${own}` };
 });

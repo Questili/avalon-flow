@@ -2372,6 +2372,7 @@ export class KinLeadPrompt extends Context.Service<
               agentId,
               ownerOnly,
               now,
+              wakeupId: input.wakeupId,
               memory: snap?.items,
             }).pipe(
               Effect.provideService(SqlClient.SqlClient, sql),

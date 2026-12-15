@@ -360,6 +360,21 @@ export const KinAgentCharacterSetInput = Schema.Struct({
   body: TrimmedString.check(Schema.isMaxLength(20_000)),
 });
 export type KinAgentCharacterSetInput = typeof KinAgentCharacterSetInput.Type;
+/** The longest a person's own instructions for one agent may be; the host says so in words. */
+export const KIN_AGENT_INSTRUCTIONS_MAX = 2000;
+/**
+ * One person's own instructions for one agent, on top of its character, read only in turns that
+ * are theirs alone; "" when they have none. Only that person reads or writes them.
+ */
+export const KinAgentInstructions = Schema.Struct({ agentId: KinAgentId, body: Schema.String });
+export type KinAgentInstructions = typeof KinAgentInstructions.Type;
+/** "" clears them. */
+export const KinAgentInstructionsSetInput = Schema.Struct({
+  orgId: KinOrgId,
+  agentId: KinAgentId,
+  body: TrimmedString.check(Schema.isMaxLength(20_000)),
+});
+export type KinAgentInstructionsSetInput = typeof KinAgentInstructionsSetInput.Type;
 export const KinAgentDefaultsInput = Schema.Struct({ orgId: KinOrgId });
 export type KinAgentDefaultsInput = typeof KinAgentDefaultsInput.Type;
 /**
