@@ -234,6 +234,8 @@ export const STOPPED_MEMORY_LOST =
   "Avalon Flow couldn't save what this turn was adding to memory when it was stopped. If it mattered, tell the agent again.";
 const isSteerRun = (wakeupId: KinWakeupId, run: { readonly userMessageId: string }) =>
   KinIdentity.isSteerMessage(wakeupId, run.userMessageId);
+/** The wake-up a run Kin's server queued belongs to: its own, a steer, a rescue or a nudge. */
+const KIN_RUN_MESSAGE = /^kin-(?:wakeup|steer|rescue|nudge)-msg:([^:]+)/;
 type ActiveWakeups = Map<KinWakeupId, KinAgentId>;
 
 const belowWakeupLimit = (active: ActiveWakeups, agentId: KinAgentId, maxActive: number) =>
@@ -3680,6 +3682,49 @@ const make = Effect.gen(function* () {
         ),
       ),
   );
+  /**
+   * A stop cuts a wake-up off before it cancels its queued steer; T3 holds it at the next start and
+   * the thread reads as busy for good. The wake-up's messages were requeued, so a held run of an
+   * ended wake-up goes, as at a normal end (also freeing threads older builds left stuck).
+   */
+  const cancelHeld = (orgId: KinOrgId, threadId: string, runId: string, wakeupId: string) =>
+    threads
+      .dispatch({
+        type: "queued-run.cancel",
+        commandId: CommandId.make(`kin-orphan-cancel:${runId}`),
+        threadId: ThreadId.make(threadId),
+        runId: RunId.make(runId),
+      })
+      .pipe(
+        Effect.catchCause((cause) =>
+          Effect.logWarning("Kin could not cancel a queued run its wake-up left", {
+            orgId,
+            wakeupId,
+            cause,
+          }),
+        ),
+      );
+  const cancelOrphanedRuns = Effect.fn("WakeupRunner.cancelOrphanedRuns")(function* (
+    orgId: KinOrgId,
+  ) {
+    const queued = yield* sql<{ threadId: string; runId: string; messageId: string | null }>`
+      SELECT r.thread_id AS "threadId", r.run_id AS "runId",
+        json_extract(r.payload_json, '$.userMessageId') AS "messageId"
+      FROM orchestration_v2_projection_runs r
+        INDEXED BY orchestration_v2_projection_runs_thread_status_idx
+      WHERE r.status = 'queued' AND json_extract(r.payload_json, '$.queueHeld') = 1
+        AND r.thread_id IN (
+        SELECT thread_id FROM kin_leads WHERE org_id = ${orgId} AND thread_id IS NOT NULL
+        UNION SELECT thread_id FROM kin_agent_threads WHERE org_id = ${orgId})`;
+    for (const run of queued) {
+      const owner = KIN_RUN_MESSAGE.exec(run.messageId ?? "")?.[1];
+      if (owner === undefined) continue;
+      const [ended] = yield* sql`SELECT 1 FROM kin_wakeups
+        WHERE org_id = ${orgId} AND wakeup_id = ${owner} AND status <> 'running'`;
+      if (ended === undefined) continue;
+      yield* cancelHeld(orgId, run.threadId, run.runId, owner);
+    }
+  });
   const recoverOrg = Effect.fn("WakeupRunner.recoverOrg")(
     function* (
       orgId: KinOrgId,
@@ -3687,6 +3732,7 @@ const make = Effect.gen(function* () {
       wake: Effect.Effect<void> = Effect.void,
       forkRecoveries = false,
     ) {
+      yield* cancelOrphanedRuns(orgId);
       const rows = yield* sql<{
         wakeupId: string;
         agentId: string;
@@ -3756,6 +3802,12 @@ const make = Effect.gen(function* () {
               return;
             }
             row = { ...row, runId: run.id };
+            // Killed before its run started, which T3's start then held: nothing starts it, so it
+            // goes and the wake-up's messages return to the queue.
+            if (run.status === "queued" && run.queueHeld === true) {
+              yield* cancelHeld(orgId, projection.thread.id, run.id, row.wakeupId);
+              return yield* cleanup(row, true);
+            }
             yield* sql`UPDATE kin_wakeups SET run_id = ${run.id} WHERE org_id = ${row.orgId} AND agent_id = ${row.agentId} AND wakeup_id = ${row.wakeupId} AND status = 'running'`;
             const record = yield* lead(row.orgId, row.agentId);
             if (record.retiredAt !== null) {

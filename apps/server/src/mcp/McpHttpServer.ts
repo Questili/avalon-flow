@@ -1816,7 +1816,9 @@ const registerToolCall = Effect.fn("McpHttpServer.registerToolCall")(function* (
           (typeof rawArgs !== "object" || rawArgs === null || Array.isArray(rawArgs))
         ) {
           return Effect.fail(
-            new McpSchema.InvalidParams({ message: "arguments must be a JSON object." }),
+            new McpSchema.InvalidParams({
+              message: `arguments must be a JSON object, not a string. Call tool_call with {"name":${JSON.stringify(name)},"arguments":{...}}.`,
+            }),
           );
         }
         const requestContext = Context.getOrUndefined(fiber.context, McpSchema.McpRequestContext);

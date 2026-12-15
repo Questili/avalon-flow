@@ -6,6 +6,8 @@ import * as NodePath from "node:path";
 import { assert, describe, it } from "@effect/vitest";
 import * as Effect from "effect/Effect";
 import * as Exit from "effect/Exit";
+import * as Fiber from "effect/Fiber";
+import { vi } from "vite-plus/test";
 
 import * as BlobStore from "./BlobStore.ts";
 
@@ -286,5 +288,35 @@ describe("BlobStore", () => {
           );
         }),
       ),
+  );
+
+  // A server stop interrupts reads mid-open; Node 26 then fails the process when GC closes the handle.
+  it.effect("closes a blob it was opening when a get or pathFor is interrupted", () =>
+    withTempStore((_rootDir, store) =>
+      Effect.gen(function* () {
+        const { sha256 } = yield* store.put(new TextEncoder().encode("read while stopping"));
+        for (const read of [store.get(sha256), store.pathFor(sha256)]) {
+          const open = NodeFS.promises.open.bind(NodeFS.promises);
+          const opened = Promise.withResolvers<NodeFS.promises.FileHandle>();
+          const proceed = Promise.withResolvers<void>();
+          using _open = vi.spyOn(NodeFS.promises, "open").mockImplementation((async (
+            target: NodeFS.PathLike,
+            flags?: string | number,
+          ) => {
+            const handle = await open(target, flags);
+            opened.resolve(handle);
+            await proceed.promise;
+            return handle;
+          }) as typeof NodeFS.promises.open);
+          const fiber = yield* Effect.forkChild(read);
+          const handle = yield* Effect.promise(() => opened.promise);
+          // Interrupted while the open is still pending, as a stop finds it.
+          yield* Effect.sync(() => fiber.interruptUnsafe());
+          proceed.resolve();
+          yield* Fiber.await(fiber);
+          assert.strictEqual(handle.fd, -1);
+        }
+      }),
+    ),
   );
 });

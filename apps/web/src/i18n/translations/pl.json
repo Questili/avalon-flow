@@ -27431,5 +27431,7 @@
   "c76c3a8105e439f3": "Pokaż opcje",
   "2824efb5d344ebb9": "Widok",
   "338b2d08f8cf87d1": ["Nowa odpowiedź od ", ["name"]],
-  "2536ef25a1531f9a": ["Wybrano: ", ["name"]]
+  "2536ef25a1531f9a": ["Wybrano: ", ["name"]],
+  "7dc2b1e0aa9ec694": "Kody odzyskiwania są dla właściciela i współwłaścicieli. Członek zespołu? Poproś właściciela o nowy link z zaproszeniem.",
+  "fe30900a1ff861e2": ["Ta przeglądarka została wylogowana z ", ["name"]]
 }

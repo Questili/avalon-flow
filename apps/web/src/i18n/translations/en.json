@@ -25388,5 +25388,7 @@
   "c76c3a8105e439f3": "Show options",
   "2824efb5d344ebb9": "View",
   "338b2d08f8cf87d1": ["New reply from ", ["name"]],
-  "2536ef25a1531f9a": [["name"], " chosen"]
+  "2536ef25a1531f9a": [["name"], " chosen"],
+  "7dc2b1e0aa9ec694": "Recovery codes are for the owner and co-owners. Teammates: ask the owner for a new invite link.",
+  "fe30900a1ff861e2": ["This browser was signed out of ", ["name"]]
 }
