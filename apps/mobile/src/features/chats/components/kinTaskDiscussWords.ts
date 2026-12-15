@@ -22,6 +22,7 @@ export const kinTaskDiscussWords = (gt: GT, resolve: M) => ({
   notOpened: resolve(KIN_TASK_DISCUSS_COPY.notOpened),
   taskChats: gt`Task chats`,
   taskChat: gt`Task chat`,
+  lateTaskChat: gt`Late task chat`,
   openTask: gt`Opens the task`,
   openChat: gt`Opens the chat`,
   lostDraft: gt`You can no longer see that chat. What you were writing is copied.`,

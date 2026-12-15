@@ -660,6 +660,8 @@ describe("ClientsHome", () => {
     await userEvent.click(tools.getByRole("button", { name: "Filter", exact: true }));
     await userEvent.click(page.getByRole("menuitemradio", { name: "Vendors" }));
     await vi.waitFor(() => expect(reads().at(-1)).toMatchObject({ kind: "vendor" }));
+    // A pick in the list's own menu isn't a press outside the popup: it stays open for the next.
+    await expect.element(filterAndView).toHaveAttribute("aria-expanded", "true");
     await userEvent.keyboard("{Escape}");
     await expect.element(page.getByRole("dialog")).not.toBeInTheDocument();
     await expect.element(filterAndView).toHaveAttribute("aria-pressed", "true");

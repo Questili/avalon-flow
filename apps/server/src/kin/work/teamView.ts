@@ -36,6 +36,7 @@ import {
   keySensitive,
   keyWithheld,
   notFound,
+  ownerOnly,
   type RecordRow,
   samePrincipal,
   sensitiveNow,
@@ -1525,10 +1526,8 @@ const teamFactsOf = Effect.fn("KinTeamView.facts")(function* (
           AND r.record_id IN ${sql.in([...new Set(recordIds)])} AND ${personSees(sql, personId)}
         ORDER BY r.record_id`;
   const byId = new Map(seen.map((row) => [row.recordId, row]));
-  const [switched] = yield* sql<{ on: number }>`SELECT sees_clients AS "on" FROM kin_people
-    WHERE org_id = ${orgId} AND person_id = ${personId}`;
   const clients = {
-    on: switched?.on === 1,
+    on: yield* allSeeClients(orgId, [personId]),
     seen: yield* teamClients(orgId, personId, [
       ...partyIds,
       ...seen.flatMap((row) => (row.partyId === null ? [] : [row.partyId])),
@@ -1576,6 +1575,15 @@ const teamListEdit = (facts: TeamFacts, write: TeamWrite) => {
  */
 const teamRule = (facts: TeamFacts, write: TeamWrite): KinChatError | undefined => {
   if (!facts.member) return noLongerTeam;
+  // Without Clients, a client and its contacts are names they change nothing of, as their Clients
+  // page refuses (`memberParty`); holding the record doesn't change that.
+  const list =
+    write.row === undefined
+      ? typeof write.input.list === "string"
+        ? write.input.list
+        : "work"
+      : facts.seen?.registerId;
+  if (!facts.clients.on && (list === "clients" || list === "contacts")) return ownerOnly;
   if (facts.seen?.teamList === 1) return teamListEdit(facts, write);
   if (write.changes && withOnly(facts)) return WITH_REFUSED;
   // Who is on a task besides its holder is set by whoever may change the task.
