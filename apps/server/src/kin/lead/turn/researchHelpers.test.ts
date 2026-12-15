@@ -266,10 +266,7 @@ helperJourney("a member's turn starts no helpers", (ctx) =>
     const [asked] = yield* ctx.play(lead.threadId, [
       { name: "kin_helpers", arguments: { helpers: [{ title: "Mail", brief: "Read it all" }] } },
     ]);
-    assert.strictEqual(
-      asked?.response?.error?.message,
-      "Only the owner or a co-owner can do that.",
-    );
+    assert.strictEqual(asked?.response?.error?.message, "Only an owner can do that.");
     assert.deepStrictEqual(yield* ctx.sql`SELECT 1 FROM kin_helper_batches`, []);
   }),
 );
