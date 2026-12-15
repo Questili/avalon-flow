@@ -55,6 +55,7 @@ const out = NodePath.resolve(
   label,
 );
 const throttle = !flag("no-throttle");
+const coldOnly = flag("cold-only");
 const quietMs = Number(arg("quiet", "5000"));
 NodeFS.mkdirSync(out, { recursive: true });
 
@@ -75,6 +76,14 @@ const READY: Record<string, { path: string; texts: ReadonlyArray<string> }> = {
     texts: ["Waiting on you", "re:^[A-Z][a-z]+ the .+ \\(\\d+\\)$"],
   },
 };
+const LIFECYCLE_READY: Record<string, { path: string; texts: ReadonlyArray<string> }> = {
+  chats: { path: "/kin", texts: ["Chief of staff", "Finance"] },
+  tasks: {
+    path: "/kin/{env}/{org}/tasks",
+    texts: ["Design the booking flow screens", "Patient onboarding copy and walkthrough"],
+  },
+};
+let activeReady = READY;
 
 // With --tap: after the list settles, tap this row and wait until what it opens is drawn.
 const TAP: Record<string, { text: string; opened: string }> = {
@@ -361,7 +370,7 @@ async function measure(
       navMonotonic = event.timestamp * 1000;
   });
   await page.addInitScript(
-    INIT.replace("__TEXTS__", JSON.stringify(READY[screen]!.texts)).replace(
+    INIT.replace("__TEXTS__", JSON.stringify(activeReady[screen]!.texts)).replace(
       "__OPENED__",
       e2e ? JSON.stringify(OPENED_TEXTS[screen]) : "null",
     ),
@@ -1147,11 +1156,16 @@ async function main() {
   const seed = readSeed(instance);
   if (seed === undefined)
     throw new Error(`instance ${instance.name} has no seed; run kin-verify up first`);
+  activeReady = seed.name === "lifecycle" ? LIFECYCLE_READY : READY;
   log(`checkout ${checkout}; out ${out}`);
   const server = await startServer(instance);
   log(`server ${server.origin} pid ${server.pid}`);
-  await keepStudioFloorAwake();
-  const browser = await chromium.launch({ executablePath: chromePath(), headless: true });
+  if (seed.name === "bench") await keepStudioFloorAwake();
+  const browser = await chromium.launch({
+    executablePath: chromePath(),
+    headless: true,
+    ...(process.getuid?.() === 0 ? { args: ["--no-sandbox"] } : {}),
+  });
   const samples: Array<Sample> = [];
   const e2eSamples: Array<Record<string, number | string>> = [];
   try {
@@ -1228,7 +1242,7 @@ async function main() {
     }
     for (let run = 0; run < runs; run++) {
       for (const screen of screens) {
-        const url = `${server.origin}${READY[screen]!.path.replace("{env}", seed.environmentId).replace("{org}", ORG)}`;
+        const url = `${server.origin}${activeReady[screen]!.path.replace("{env}", seed.environmentId).replace("{org}", ORG)}`;
         if (e2e) {
           const context = await browser.newContext({ ...PHONE, storageState: storage });
           try {
@@ -1264,17 +1278,24 @@ async function main() {
             "cold",
             run === 0 ? NodePath.join(out, `${screen}-cold.png`) : undefined,
           );
-          const warm = await measure(
-            context,
-            url,
-            screen,
-            "warm",
-            run === 0 ? NodePath.join(out, `${screen}-warm.png`) : undefined,
-          );
-          samples.push(cold, warm);
-          log(
-            `run ${run + 1} ${screen}: cold visible ${cold.visibleMs.toFixed(0)} responsive ${cold.responsiveMs.toFixed(0)} script ${cold.scriptEncodedB} (${cold.scriptRequests}) ws ${cold.wsPayloadB} heap ${cold.heapMB.toFixed(1)}MB | warm visible ${warm.visibleMs.toFixed(0)} responsive ${warm.responsiveMs.toFixed(0)} transfer ${warm.scriptTransferB}${tap ? ` | tap cold ${cold.tapOpenMs?.toFixed(0)} warm ${warm.tapOpenMs?.toFixed(0)}` : ""}`,
-          );
+          if (coldOnly) {
+            samples.push(cold);
+            log(
+              `run ${run + 1} ${screen}: cold fcp ${(cold.fcpMs ?? 0).toFixed(0)} visible ${cold.visibleMs.toFixed(0)} responsive ${cold.responsiveMs.toFixed(0)} script ${cold.scriptEncodedB} (${cold.scriptRequests}) ws ${cold.wsPayloadB} heap ${cold.heapMB.toFixed(1)}MB`,
+            );
+          } else {
+            const warm = await measure(
+              context,
+              url,
+              screen,
+              "warm",
+              run === 0 ? NodePath.join(out, `${screen}-warm.png`) : undefined,
+            );
+            samples.push(cold, warm);
+            log(
+              `run ${run + 1} ${screen}: cold visible ${cold.visibleMs.toFixed(0)} responsive ${cold.responsiveMs.toFixed(0)} script ${cold.scriptEncodedB} (${cold.scriptRequests}) ws ${cold.wsPayloadB} heap ${cold.heapMB.toFixed(1)}MB | warm visible ${warm.visibleMs.toFixed(0)} responsive ${warm.responsiveMs.toFixed(0)} transfer ${warm.scriptTransferB}${tap ? ` | tap cold ${cold.tapOpenMs?.toFixed(0)} warm ${warm.tapOpenMs?.toFixed(0)}` : ""}`,
+            );
+          }
         } finally {
           await context.close();
         }
@@ -1338,8 +1359,9 @@ async function main() {
     "tapScriptTransferB",
   ] as const;
   const summary: Record<string, Record<string, number>> = {};
+  const modes = coldOnly ? (["cold"] as const) : (["cold", "warm"] as const);
   for (const screen of screens)
-    for (const mode of ["cold", "warm"] as const) {
+    for (const mode of modes) {
       const group = samples.filter((sample) => sample.screen === screen && sample.mode === mode);
       summary[`${screen}-${mode}`] = Object.fromEntries(
         keys.map((key) => [key, median(group.map((sample) => Number(sample[key] ?? 0)))]),
