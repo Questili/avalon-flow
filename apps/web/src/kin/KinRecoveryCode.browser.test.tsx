@@ -6,6 +6,8 @@ import "~/index.css";
 import { render } from "../../test/render";
 import { HostedEmptyState } from "../components/HostedEmptyState";
 import { SidebarProvider } from "../components/ui/sidebar";
+import { AppAtomRegistryProvider } from "../rpc/atomRegistry";
+import { KinConnectServer, KinSignedOutHost } from "./KinConnectServer";
 import { KinRecoveryAddressEntry, KinRecoveryEntry } from "./KinRecoveryCode";
 
 const CODE = "INVENTED-RECOVERY-CODE-1234";
@@ -41,7 +43,52 @@ function teamHost() {
   };
 }
 
+/** This page served as the hosted app, for one test. */
+function hostedHere() {
+  vi.stubEnv("VITE_HOSTED_APP_URL", window.location.origin);
+  return { [Symbol.dispose]: () => void vi.unstubAllEnvs() };
+}
+
+const OWNER_ONLY =
+  "Only the owner has a recovery code. Teammates: ask the owner for a new invite link.";
+
 describe("the hosted app's way to a recovery code", () => {
+  it("is under Connect a server when nothing is connected, and only on the hosted app", async () => {
+    const connect = (
+      <AppAtomRegistryProvider>
+        <KinConnectServer />
+      </AppAtomRegistryProvider>
+    );
+    {
+      await using screen = await render(connect);
+      await expect.element(screen.getByRole("button", { name: "Connect a server" })).toBeVisible();
+      expect(screen.getByRole("button", { name: "Use a recovery code" }).elements()).toEqual([]);
+    }
+    using _hosted = hostedHere();
+    await using screen = await render(connect);
+    await screen.getByRole("button", { name: "Use a recovery code" }).click();
+    await expect.element(screen.getByLabelText("Avalon Flow address")).toHaveValue("");
+    await expect.element(screen.getByText(OWNER_ONLY)).toBeVisible();
+  });
+
+  it("says which team signed this browser out, with both ways back and its address filled in", async () => {
+    using _hosted = hostedHere();
+    await using screen = await render(
+      <AppAtomRegistryProvider>
+        <KinSignedOutHost host={{ name: "Ambermill Studio", address: "https://team.example" }} />
+      </AppAtomRegistryProvider>,
+    );
+    await expect
+      .element(screen.getByText("This browser was signed out of Ambermill Studio"))
+      .toBeVisible();
+    await expect.element(screen.getByRole("button", { name: "Sign in again" })).toBeVisible();
+    await screen.getByRole("button", { name: "Use a recovery code" }).click();
+    await expect
+      .element(screen.getByLabelText("Avalon Flow address"))
+      .toHaveValue("https://team.example");
+    await expect.element(screen.getByText(OWNER_ONLY)).toBeVisible();
+  });
+
   it("offers it signed out, and a bad address shows the problem and goes nowhere", async () => {
     const before = window.location.href;
     await using screen = await render(

@@ -1,6 +1,10 @@
+import { useAtomValue } from "@effect/atom-react";
+import { connectionRoutes, routeHttpBaseUrl } from "@t3tools/client-runtime/connection";
+import { kinHostSignedOut, type KinHost } from "@t3tools/client-runtime/kin/kinHost";
 import { KIN_NO_HOST } from "@t3tools/client-runtime/kin/kinScreenState";
+import * as Option from "effect/Option";
 import { useState } from "react";
-import { useMessages } from "gt-react";
+import { useGT, useMessages } from "gt-react";
 
 import { AddEnvironmentDialog } from "../components/settings/AddEnvironmentDialog";
 import { Button } from "../components/ui/button";
@@ -11,7 +15,11 @@ import {
   EmptyHeader,
   EmptyTitle,
 } from "../components/ui/empty";
+import { isHostedStaticApp } from "../hostedPairing";
 import { useMediaQuery } from "../hooks/useMediaQuery";
+import { environmentPresentations } from "../state/presentation";
+import { kinEndedEnvironmentsAtom } from "./kinPrimaryAccessEnded";
+import { KinRecoveryAddressEntry } from "./KinRecoveryCode";
 import { kinWebAcceptsPastedJoinLinks } from "./kinWebOnly";
 import { useEnvironments } from "../state/environments";
 
@@ -42,12 +50,56 @@ export function KinConnectServer(props: { readonly inList?: boolean }) {
           <KinConnectServerButton />
         </EmptyContent>
       ) : null}
+      {/* The host's own web app offers it on its sign-in page instead. */}
+      {full && isHostedStaticApp() ? <KinRecoveryAddressEntry /> : null}
+    </Empty>
+  );
+}
+
+/** The team whose host signed this browser out, while Kin has nothing else to show; else null. */
+export function useKinSignedOutHost(host: KinHost) {
+  const ended = [...useAtomValue(kinEndedEnvironmentsAtom)];
+  const presentations = useAtomValue(environmentPresentations.presentationsAtom);
+  if (!kinHostSignedOut(host, ended)) return null;
+  const environmentId = host._tag === "host" ? host.environmentId : ended[0];
+  const entry = environmentId === undefined ? undefined : presentations.get(environmentId)?.entry;
+  const base = entry === undefined ? null : connectionRoutes(entry).map(routeHttpBaseUrl)[0];
+  const address = base !== null && base !== undefined && URL.canParse(base) ? new URL(base) : null;
+  const label = entry === undefined ? "" : (Option.getOrNull(entry.profile)?.label ?? "");
+  return {
+    name: label.trim() || address?.host || "Avalon Flow",
+    address: address?.origin ?? null,
+  };
+}
+
+/** A host that signed this browser out: one line, and the two ways back in. */
+export function KinSignedOutHost(props: {
+  readonly host: NonNullable<ReturnType<typeof useKinSignedOutHost>>;
+  readonly inList?: boolean;
+}) {
+  const gt = useGT();
+  const wide = useMediaQuery("md");
+  const full = props.inList !== true || !wide;
+  const { name, address } = props.host;
+  return (
+    <Empty size="compact">
+      <EmptyHeader>
+        <EmptyTitle>{gt`This browser was signed out of ${{ name }}`}</EmptyTitle>
+      </EmptyHeader>
+      {full ? (
+        <EmptyContent>
+          <KinConnectServerButton label={gt`Sign in again`} />
+        </EmptyContent>
+      ) : null}
+      {full && isHostedStaticApp() ? (
+        <KinRecoveryAddressEntry {...(address === null ? {} : { address })} />
+      ) : null}
     </Empty>
   );
 }
 
 /** "Connect a server", opening the add-environment dialog. */
-export function KinConnectServerButton() {
+export function KinConnectServerButton(props: { readonly label?: string }) {
   const m = useMessages();
   const [open, setOpen] = useState(false);
   const [error, setError] = useState<string | null>(null);
@@ -60,7 +112,7 @@ export function KinConnectServerButton() {
       routeTarget={null}
       error={error}
       savedEnvironments={savedEnvironments}
-      trigger={<Button size="sm">{m(COPY.action)}</Button>}
+      trigger={<Button size="sm">{props.label ?? m(COPY.action)}</Button>}
       onOpenChange={(next) => {
         setOpen(next);
         if (!next) setError(null);

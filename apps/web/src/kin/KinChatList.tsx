@@ -93,7 +93,7 @@ import { KinLoadingLine } from "./KinPageLine";
 import { KinWaitsForFolds } from "./KinWaitsFor";
 import { kinWaitingAskView } from "@t3tools/client-runtime/kin/kinWaitingAsk";
 import { KinStandInLine } from "./KinStandInLine";
-import { KinConnectServer } from "./KinConnectServer";
+import { KinConnectServer, KinSignedOutHost, useKinSignedOutHost } from "./KinConnectServer";
 import { kinDeadEndCopy } from "./kinTeammateMark";
 import { useKinInboxShown } from "./useKinAttention";
 import { useKinPausedAgents } from "./useKinStop";
@@ -131,6 +131,8 @@ export function KinChatList() {
   const paused = useKinPausedAgents(keptTarget);
   const nowMs = useNowMinuteMs();
   const { isMobile, setOpenMobile } = useSidebar();
+  const signedOut = useKinSignedOutHost(host);
+  if (signedOut !== null) return <KinSignedOutHost host={signedOut} inList />;
   if (state._tag === "loading") {
     return (
       <div className="flex flex-col gap-1" role="status" aria-label="Loading chats">
