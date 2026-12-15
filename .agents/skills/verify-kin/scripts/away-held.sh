@@ -6,9 +6,8 @@ source "$(dirname "$0")/lib.sh"
 q() { kv db "$1" | tail -n +2 | tail -1; }
 CAPTURE="$ROOT/.t3/kin-verify/${KIN_VERIFY_INSTANCE:-default}/userdata/kin-push-capture.jsonl"
 ZOYA="$(q "select person_id from kin_people where display_name = 'Zoya Sheikh'")"
-# The instance's now (its clock may have moved ahead of the host's), as ISO.
-now_iso() { kv clock show | sed -E 's/.* · ([0-9T:-]+Z) UTC .*/\1/'; }
-BACK="$(node -e 'const d=new Date(Date.parse(process.argv[1])+3*864e5);process.stdout.write(d.toLocaleDateString("en-CA",{timeZone:"Asia/Kolkata"}))' "$(now_iso)")"
+NOW="$(now_iso)"
+BACK="$(node -e 'const d=new Date(Date.parse(process.argv[1])+3*864e5);process.stdout.write(d.toLocaleDateString("en-CA",{timeZone:"Asia/Kolkata"}))' "$NOW")"
 kv clock advance 11m >/dev/null
 TOKEN="$(node -e 'process.stdout.write(require("node:crypto").createHash("sha256").update("zoya-away-"+process.argv[1]).digest("hex"))' "$RUN")"
 kv as zoya rpc kin.push.registerDevice "{\"token\":\"$TOKEN\",\"platform\":\"ios\",\"apsEnvironment\":\"development\"}" >/dev/null

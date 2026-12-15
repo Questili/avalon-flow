@@ -4,8 +4,19 @@
 # staff". Zoya's answer comes back to Rhea the same way.
 source "$(dirname "$0")/lib.sh"
 q() { kv db "$1" | tail -n +2 | tail -1; }
-zone_at() { node -e 'const h=new Date().getUTCHours();let n=((+process.argv[1]-h)%24+24)%24;if(n>14)n-=24;process.stdout.write(n===0?"Etc/GMT":`Etc/GMT${n>0?"-":"+"}${Math.abs(n)}`)' "$1"; }
+# The message's own article on <person>'s open page: the chat list's preview holds the same words.
+article() {
+  local line
+  for _ in $(seq 1 20); do
+    line="$(kv as "$1" web snapshot | grep -F "article" | grep -F "$2" || true)"
+    [[ -n "$line" ]] && break
+    sleep 1
+  done
+  echo "$line"
+}
 ZOYA="$(q "select person_id from kin_people where display_name = 'Zoya Sheikh'")"
+# Past the ten minutes in which a line to someone who just wrote answers them (a run before this).
+kv clock advance 11m >/dev/null
 # Midday for both, so neither's quiet hours silence what this checks.
 COMPANY="$(q "select time_zone from kin_trigger_settings limit 1")"
 NOON="$(zone_at 12)"
@@ -20,8 +31,8 @@ expect_in "$out" "kin_relay: ok" "the relay was refused: $out"
 relay="$(q "select relay_json from kin_messages where body = '$ASK'")"
 expect_in "$relay" '"personId":"kin-default-owner"' "the relay doesn't say Rhea sent it: $relay"
 kv as zoya web open chat:chief >/dev/null
-kv as zoya web wait "$ASK" >/dev/null || fail "the relay never showed in Zoya's chat"
-seen="$(kv as zoya web snapshot)"
+seen="$(article zoya "$ASK")"
+[[ -n "$seen" ]] || fail "the relay never showed in Zoya's chat"
 expect_in "$seen" "Sent by Rhea Kapoor" "Zoya's chat doesn't say Rhea sent it"
 expect_in "$seen" "via Chief of staff" "Zoya's chat doesn't say the agent carried it"
 for _ in $(seq 1 20); do contains "$(kv push sent)" "Rhea, via Chief of staff: Proof m$RUN" && break; sleep 1; done
@@ -33,8 +44,9 @@ expect_in "$out" "kin_relay: ok" "Zoya's answer was refused: $out"
 back="$(q "select relay_json from kin_messages where body like '%$ANSWER%' and author_kind = 'agent'")"
 expect_in "$back" "\"personId\":\"$ZOYA\"" "the answer in Rhea's chat doesn't say Zoya sent it: $back"
 kv as owner web open chat:chief >/dev/null
-kv as owner web wait "$ANSWER" >/dev/null || fail "Zoya's answer never showed in Rhea's chat"
-expect_in "$(kv as owner web snapshot)" "Sent by Zoya Sheikh" "Rhea's chat doesn't say Zoya sent it"
+seen="$(article owner "$ANSWER")"
+[[ -n "$seen" ]] || fail "Zoya's answer never showed in Rhea's chat"
+expect_in "$seen" "Sent by Zoya Sheikh" "Rhea's chat doesn't say Zoya sent it"
 for _ in $(seq 1 20); do contains "$(kv push sent)" "Zoya, via Chief of staff" && break; sleep 1; done
 expect_in "$(kv push sent)" "Zoya, via Chief of staff" "Rhea's push doesn't name Zoya"
 kv as owner rpc kin.triggers.setTimeZone "{\"timeZone\":\"${COMPANY:-Asia/Kolkata}\"}" >/dev/null

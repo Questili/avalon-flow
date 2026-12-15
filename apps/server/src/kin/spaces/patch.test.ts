@@ -174,6 +174,7 @@ describe("applyOps", () => {
           into: "home",
           part: { id: "pipeline", type: "figure", source: { list: "deals" }, agg: { op: "count" } },
         },
+        { op: "set", part: "prospects", props: { sort: { field: "title", dir: "asc" } } },
       ],
       both,
     );
@@ -188,12 +189,14 @@ describe("applyOps", () => {
       ["ops[5]", "not_a_space_change"],
       ["ops[6]", "unknown_op"],
       ["ops[7]", "duplicate_id"],
+      ["ops[8]", "bad_value"],
     ]);
     expect(out.errors[2]).toMatchObject({
       fix: { op: "set", part: "prospects", props: { groupBy: "owner" } },
     });
     expect(out.errors[3]!.message).toContain("Settings → Team");
     expect(out.errors[7]).toMatchObject({ allowed: ["pipeline-2"] });
+    expect(out.errors[8]!.message).toBe("A list doesn't take sort; it goes in source.sort.");
   });
 
   it("refuses a group a field can't feed, naming the ones that can", () => {

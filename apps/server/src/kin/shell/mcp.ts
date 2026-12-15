@@ -23,6 +23,7 @@ import { get, listSectionsRefusal, shellRefusal } from "./KinShell.ts";
 const invalid = (message: string) => new KinChatError({ reason: "invalid_state", message });
 const SECTION_IDS = ["clients", "deals", "money", "invoices"] as const;
 const Word = Schema.NullOr(KinToolText(40));
+const OWN_BAR = "A person's own bottom bar: space_shape bar.";
 
 export const CompanySectionsInput = Schema.Struct({
   sections: Schema.Array(
@@ -33,7 +34,7 @@ export const CompanySectionsInput = Schema.Struct({
       ]).annotate({ description: "A section, or list:<list id> to show a company list as one." }),
       on: Schema.optional(Schema.Boolean),
       dock: Schema.optional(Schema.Boolean).annotate({
-        description: "A list section only: in the phone's dock.",
+        description: "Money, Clients or a list section: in everyone's phone dock.",
       }),
       name: Schema.optional(Word).annotate({
         description: "Clients only: plural, as shown; null for Avalon Flow's.",
@@ -71,10 +72,13 @@ const runPropose = Effect.fnUntraced(function* (
   // The setter's own checks, in its words, before the owner sees a card it would refuse.
   const refusal =
     shellRefusal(next) ?? (yield* listSectionsRefusal(lead.orgId, next, shell.sections));
-  if (refusal !== undefined) return yield* invalid(refusal);
+  if (refusal !== undefined)
+    return yield* invalid(
+      input.sections.some((one) => one.dock !== undefined) ? `${refusal} ${OWN_BAR}` : refusal,
+    );
   const lines = shellChangeLines(shell.sections, next, yield* listNames(lead.orgId, next));
   if (lines.length === 0)
-    return yield* invalid("The company is already set up that way. Nothing was asked.");
+    return yield* invalid(`The company is already set up that way. Nothing was asked. ${OWN_BAR}`);
   // Asked where the turn was asked: a co-owner's turn can't post in the owner's own chat.
   const chat = yield* turnChat(lead);
   if (chat === undefined) return yield* invalid("There is no owner chat to confirm this in.");
@@ -142,7 +146,7 @@ export const companySections = Tool.make("company_sections", {
     SqlClient.SqlClient,
   ],
   description:
-    "Proposes turning a section of Avalon Flow on or off for this company (Clients, Deals, Money, Invoices and quotes, or a company list shown as a section of its own), or calling a section by the company's own word. Avalon Flow shows the owner or a co-owner one card listing each change; nothing changes until they tap Confirm, and a newer card replaces an unanswered one. When someone else asks, pass it to the owner with kin_relay.",
+    "Proposes turning a section of Avalon Flow on or off for this company (Clients, Deals, Money, Invoices and quotes, or a company list shown as a section of its own), or calling a section by the company's own word. Avalon Flow shows the owner or a co-owner one card listing each change; nothing changes until they tap Confirm, and a newer card replaces an unanswered one. When someone else asks, pass it to the owner with kin_relay. A person's own bottom bar is space_shape bar, not this.",
   parameters: CompanySectionsInput,
   success: CompanySectionsResult,
 }).annotate(McpSchema.EnabledWhen, enabled);

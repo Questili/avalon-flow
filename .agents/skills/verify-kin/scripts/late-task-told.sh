@@ -5,7 +5,9 @@ source "$(dirname "$0")/lib.sh"
 q() { kv db "$1" | tail -n +2 | tail -1; }
 CHIEF="$(q "select agent_id from kin_leads where domain = 'chief' limit 1")"
 ARJUN="$(q "select person_id from kin_people where display_name = 'Arjun Rao'")"
-day() { node -e 'process.stdout.write(new Date(Date.now()+(+process.argv[1])*86400000).toISOString().slice(0,10))' -- "$1"; }
+# Days after the instance's now (its clock may be ahead of the host's).
+NOW_MS="$(now_ms)"
+day() { node -e 'process.stdout.write(new Date(+process.argv[2]+(+process.argv[1])*86400000).toISOString().slice(0,10))' -- "$1" "$NOW_MS"; }
 # Create the pair in one call so a pulse can't run between two agent turns.
 due="$(day -1)"
 kv tool chief record_create "{\"records\":[

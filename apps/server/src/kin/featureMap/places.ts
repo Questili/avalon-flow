@@ -290,7 +290,7 @@ export const KIN_PLACES = [
   },
   {
     "id": "open-questions",
-    "name": "An agent's question with its default and day, asked once",
+    "name": "An agent's question on a card, with its day and its end",
     "web": [
       "home",
       "section:Waiting on you",
@@ -309,7 +309,7 @@ export const KIN_PLACES = [
       "lead": "both",
       "member": "both"
     },
-    "note": "Stored only for a direct chat with one person. A repeat (same intent about a shared record) is refused; at its day Avalon Flow takes the default once, or raises a question with no safe default once on the next working morning. Text questions close on the person's next message. Only the asker records an answer in words, in a turn woken by the person's message in that chat; its note's Undo reopens the question. kin_ask_person puts a card with no default in someone else's chat with the agent, saying who asks; their answer comes back to the asking chat as Avalon Flow's line and one turn there, and at its day the asker is told once that it is still open. On the web, Needs attention's \"Dismiss all questions\" dismisses what waits on the person (kin.asks.dismissAll); the phone has no such action yet.",
+    "note": "kin_ask puts one person's question on a card in their chat with the agent (a member's work approval in a group posts there, only they can tap): choices, fields to fill, or their own words. There is no default answer: an ask that names one is refused and waits for nobody. A new ask about the same record replaces the agent's open one. At its day the asker is woken once, told it is unanswered, and the card stays open; it ends unanswered a week after. An answer wakes the asker where the card lives; other chats hear only that it ended. The asker closes its own with kin_ask close, with their words as the answer when they replied in words. On the web, Needs attention's \"Dismiss all questions\" dismisses what waits on the person (kin.asks.dismissAll); the phone has no such action yet.",
     "form": false
   },
   {

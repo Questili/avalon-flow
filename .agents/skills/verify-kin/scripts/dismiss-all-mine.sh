@@ -11,17 +11,25 @@ kv as owner web open chat:finance >/dev/null
 kv as owner web wait "$RUN-b" >/dev/null || fail "the owner's chat doesn't show the questions"
 out="$(keep dismiss-all.json kv as owner rpc kin.asks.dismissAll '{}')"
 expect_in "$out" '"dismissed":' "dismiss all gave no count: $out"
+# Dismissed, not answered: Finance isn't woken for it (e334c54c63), it reads them on its next turn.
 for id in "$A" "$B"; do
   expect_no_row "select 1 from kin_asks where ask_id = '$id' and ending is null" "$id is still open after dismiss all"
-  expect_row "select 1 from kin_events where dedupe_key like 'ask:$id:%'" "Finance was never told $id ended"
+  expect_row "select 1 from kin_asks where ask_id = '$id' and json_extract(answer_json, '\$.dismissed') = 1" "$id didn't close as dismissed"
+  expect_no_row "select 1 from kin_events where dedupe_key like 'ask:$id:%'" "dismissing $id woke Finance"
 done
 expect_row "select 1 from kin_asks where ask_id = '$Z' and ending is null" "the owner's dismiss all closed Zoya's question"
 # The owner's page stays open: the card must turn dismissed there without a reload.
 for _ in $(seq 1 20); do
-  rg -F "$RUN-a" <<<"$(kv as owner web snapshot)" | rg -q Dismissed && break
+  rg -F "$RUN-a" <<<"$(kv as owner web snapshot)" | rg -q "You dismissed this" && break
   sleep 0.5
 done
-rg -F "$RUN-a" <<<"$(keep page.txt kv as owner web snapshot)" | rg -q Dismissed || fail "the owner's open page didn't show the question dismissed"
+rg -F "$RUN-a" <<<"$(keep page.txt kv as owner web snapshot)" | rg -q "You dismissed this" || fail "the owner's open page didn't show the question dismissed"
+kv tool finance pulse_read '{}' --say "Anything new? ($RUN)" >/dev/null
+told="$(kv prompt wait "dismissed without a choice" --timeout 60)"
+prompt="$(node -e 'process.stdout.write(JSON.parse(require("node:fs").readFileSync(process.argv[1],"utf8")).prompt)' "$ROOT/$(sed -n 's/^(prompt \(.*\))$/\1/p' <<<"$told")")"
+expect_in "$prompt" "$RUN-a" "Finance's next turn wasn't told the INV-1 question was dismissed"
+expect_in "$prompt" "$RUN-b" "Finance's next turn wasn't told the P-2 question was dismissed"
+expect_not_in "$prompt" "$RUN-z" "Finance's next turn was told about Zoya's question"
 again="$(kv as owner rpc kin.asks.dismissAll '{}')"
 expect_in "$again" '"dismissed":0' "a second dismiss all cleared more: $again"
-pass "two questions dismissed live with Finance told, Zoya's left open, the second call cleared none"
+pass "two questions dismissed live, Finance not woken and told on its next turn, Zoya's left open, the second call cleared none"

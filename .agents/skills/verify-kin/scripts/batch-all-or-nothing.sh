@@ -21,7 +21,10 @@ keys="$(grep -o 'W-[0-9]*' <<<"$made" | head -2 | paste -sd, - | sed 's/\([^,]*\
 [[ "$keys" == *,* ]] || fail "Chief of staff couldn't make the two tasks: $made"
 dropped="$(kv tool chief record_update "{\"keys\":[$keys],\"state\":\"dropped\"}" --as-turn-of owner --raw)"
 expect_in "$dropped" "entries" "record_update keys didn't answer per entry: $dropped"
+# Nobody holds them, so an open one would be under Team, not Mine; Arjun's W-5 shows it loaded.
 kv as owner web open tasks >/dev/null
-expect_not_in "$(kv as owner web snapshot)" "$TITLE task" "a dropped task still shows on Tasks"
+kv as owner web click --name "Team" --within "Whose list" >/dev/null
+kv as owner web wait "SMS reminder integration" >/dev/null || fail "the owner's Team list never loaded"
+expect_not_in "$(kv as owner web snapshot --full)" "$TITLE task" "a dropped task still shows on Tasks"
 
 pass "a refused row saved nothing and was named; one keys call dropped both tasks"

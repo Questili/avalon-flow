@@ -2082,6 +2082,7 @@ it.effect(
       const preview = yield* SpaceTools.shape(scope, {
         space: "tasks",
         workflow: { preview: def },
+        why: "The owner asked for a review step",
       });
       assert.isTrue(preview.ok);
       assert.isEmpty(yield* state);
@@ -2577,6 +2578,7 @@ it.effect(
       const paused = yield* change("pause", name);
       if (!paused.ok) return assert.fail("Expected pause");
       assert.include(paused.receipt, name);
+      assert.include(paused.receipt, "(it was on)");
       assert.include(paused.receipt.toLowerCase(), "resume");
       yield* Effect.flip(change("resume", name));
       yield* ownChatOf(rhea);

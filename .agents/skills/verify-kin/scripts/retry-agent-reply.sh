@@ -31,7 +31,7 @@ capture owner owner-gave-up 1150
 capture member member-gave-up 390
 
 printf '%s\n' '{"reply":"Done."}' > "$script"
-owner web click --name "Retry" --role button >/dev/null
+owner web click --name "Try again" --role button >/dev/null
 owner web wait "Done." --timeout 60 >/dev/null
 member web wait "Done." >/dev/null
 owner_snapshot="$(owner web snapshot)"

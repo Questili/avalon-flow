@@ -6,7 +6,9 @@
 //   node scripts/kin-fake-social.ts <file> fail-next <accountId> "Instagram refused the picture."
 //   node scripts/kin-fake-social.ts <file> posts | accounts <profileId> | shift <ms>
 import * as NodeFS from "node:fs";
+import * as NodePath from "node:path";
 
+import { DEV_CLOCK_FILE } from "../src/kin/DevClock.ts";
 import { type FakeSocialPast, fileStore, makeFakeZernio } from "../src/kin/social/FakeZernio.ts";
 
 const [path, command, ...rest] = process.argv.slice(2);
@@ -17,7 +19,13 @@ if (path === undefined || command === undefined) {
   process.exit(2);
 }
 const store = fileStore(path);
-const fake = makeFakeZernio(store);
+// The dev server's moved clock (`kv clock`), kept beside the fake in the state folder.
+const clockFile = NodePath.join(NodePath.dirname(path), DEV_CLOCK_FILE);
+const offsetMs = NodeFS.existsSync(clockFile)
+  ? (JSON.parse(NodeFS.readFileSync(clockFile, "utf8")) as { offsetMs: number }).offsetMs
+  : 0;
+const now = () => Date.now() + offsetMs;
+const fake = makeFakeZernio(store, now);
 const fail = (message: string) => {
   console.error(message);
   process.exit(2);
@@ -53,8 +61,7 @@ switch (command) {
           accountId: account!.accountId,
           platform: row.platform,
           content: row.content ?? `Post ${index + 1}`,
-          publishedAt:
-            row.publishedAt ?? new Date(Date.now() - (index + 1) * 86_400_000).toISOString(),
+          publishedAt: row.publishedAt ?? new Date(now() - (index + 1) * 86_400_000).toISOString(),
           mediaType: row.mediaType ?? "image",
           likes: row.likes ?? 0,
           comments: row.comments ?? 0,

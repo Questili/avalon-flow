@@ -13,9 +13,7 @@ chat="$(json "$(kv as zoya rpc kin.chats.withPerson "{\"personId\":\"$ARJUN\"}")
 # 20:00 on Arjun's clock, after his 10:00 to 18:00 and before quiet hours (Etc/GMT-N is UTC+N).
 ARJUN_ZONE="$(kv db "select time_zone from kin_people where person_id = '$ARJUN'" | tail -1)"
 trap 'kv as owner rpc kin.people.updateProfile "{\"personId\":\"$ARJUN\",\"timeZone\":\"$ARJUN_ZONE\",\"workHours\":null}" >/dev/null' EXIT
-# The instance's now (its clock may have moved ahead of the host's), as ISO.
-now_iso() { kv clock show | sed -E 's/.* · ([0-9T:-]+Z) UTC .*/\1/'; }
-EVENING="$(node -e 'let n=((20-new Date(process.argv[1]).getUTCHours())%24+24)%24;if(n>14)n-=24;process.stdout.write(n===0?"Etc/GMT":`Etc/GMT${n>0?"-":"+"}${Math.abs(n)}`)' "$(now_iso)")"
+EVENING="$(zone_at 20)"
 kv as owner rpc kin.people.updateProfile "{\"personId\":\"$ARJUN\",\"timeZone\":\"$EVENING\",\"workHours\":{\"days\":[0,1,2,3,4,5,6],\"start\":\"10:00\",\"end\":\"18:00\"}}" >/dev/null
 TOKEN="$(node -e 'process.stdout.write(require("node:crypto").createHash("sha256").update("arjun-"+process.argv[1]).digest("hex"))' "$RUN")"
 kv as arjun rpc kin.push.registerDevice "{\"token\":\"$TOKEN\",\"platform\":\"ios\",\"apsEnvironment\":\"development\"}" >/dev/null

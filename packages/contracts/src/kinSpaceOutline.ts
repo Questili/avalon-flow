@@ -5,6 +5,7 @@ import {
   kinSpaceDateBucket,
   kinSpaceGroups,
   kinSpaceListOf,
+  kinSpaceRowColumns,
   kinSpaceSourceRows,
   kinSpaceValueKey,
   type KinSpaceBlock,
@@ -222,7 +223,10 @@ export function kinSpaceOutline(view: KinSpaceView, now: number, shared = false)
           continue;
         }
         case "list": {
-          const shows = block.columns.map(label);
+          // As screens draw a row: named by its title first, then the other columns.
+          const row = list === undefined ? undefined : kinSpaceRowColumns(block, list.fields);
+          const columns = row === undefined ? block.columns : [row.name, ...row.rest];
+          const shows = columns.map(label);
           if (list === undefined || page.param !== undefined) {
             lines.push(
               `${named} · ${block.layout} of ${block.source.list}${page.param === undefined ? "" : " · for the open record"} · shows ${shows.join(", ")}`,
@@ -276,12 +280,12 @@ export function kinSpaceOutline(view: KinSpaceView, now: number, shared = false)
                     rows: one.rows,
                   }));
           if (groups === undefined) {
-            const listed = titles(rows, block.columns, count);
+            const listed = titles(rows, columns, count);
             if (listed !== "") lines.push(`${pad}    ${listed}`);
           } else
             for (const one of groups)
               lines.push(
-                `${pad}    ${one.value} ${one.count}${one.rows.length === 0 ? "" : `: ${titles(one.rows, block.columns.slice(0, 1), one.count)}`}`,
+                `${pad}    ${one.value} ${one.count}${one.rows.length === 0 ? "" : `: ${titles(one.rows, columns.slice(0, 1), one.count)}`}`,
               );
           if (block.total !== undefined)
             missing(rows, block.total, "they add nothing to the total", count, summary?.missing);
