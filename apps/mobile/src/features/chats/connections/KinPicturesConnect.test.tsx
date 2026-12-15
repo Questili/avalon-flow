@@ -158,10 +158,10 @@ describe("Pictures on the phone: monthly limit", () => {
     expect(intro(on)).toBe(INTRO_ON);
   });
 
-  it("tells only the owner where limits are switched on", async () => {
+  it("tells both owners where limits are switched on", async () => {
     const container = await render(false, "co_owner");
     expect(container.textContent).toContain(OFF);
-    expect(container.textContent).not.toContain(WHERE);
+    expect(container.textContent).toContain(WHERE);
   });
 
   it("with limits on, offers the choices and saves the one pressed", async () => {
