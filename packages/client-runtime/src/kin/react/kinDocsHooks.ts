@@ -204,8 +204,11 @@ export function makeKinDocsHooks<R, ER>(app: KinHookApp<R, ER>, uses: KinDocsUse
           }),
       }),
     );
-    // oxlint-disable-next-line t3code/no-unreasoned-state-sync -- abandons the search in flight when its box leaves the screen
-    useEffect(() => search.dispose, [search]);
+    // oxlint-disable-next-line t3code/no-unreasoned-state-sync -- abandons the search in flight when its box leaves the screen, and asks again if it comes back
+    useEffect(() => {
+      search.resume();
+      return search.dispose;
+    }, [search]);
     return { state, search };
   }
 
