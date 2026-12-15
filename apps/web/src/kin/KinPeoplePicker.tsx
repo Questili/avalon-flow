@@ -5,7 +5,7 @@ import {
 } from "@t3tools/client-runtime/kin/kinWorkList";
 import { useGT } from "gt-react";
 import { CheckIcon } from "lucide-react";
-import { type ReactElement, type RefObject, useId, useState } from "react";
+import { type ReactElement, type RefObject, useId, useRef, useState } from "react";
 
 import { Checkbox } from "../components/ui/checkbox";
 import { Input } from "../components/ui/input";
@@ -39,6 +39,9 @@ function PickerRowText(props: { readonly row: KinPeoplePickerRow }) {
   );
 }
 
+const usable = (element: HTMLElement | null) =>
+  element?.isConnected === true && !element.matches(":disabled") ? element : null;
+
 /**
  * The one picker for a person or an agent, under the button that opens it: search (focused),
  * Suggested, Agents with what each does, then everyone else A to Z. One pick closes it. A
@@ -67,6 +70,11 @@ export function KinPeoplePickerButton(
   const view = kinPeoplePicker({ ...props, query });
   const rows = view.groups.flatMap((group) => group.rows);
   const keys = rows.map((row) => row.key);
+  // A pick can disable or replace the button (it saves, then shows the new holder) before the
+  // popup closes; focus then goes to what held the button rather than the page.
+  const opener = useRef<HTMLButtonElement>(null);
+  const home = useRef<HTMLElement | null>(null);
+  const back = () => usable(opener.current) ?? usable(home.current) ?? true;
   return (
     <Combobox
       items={keys}
@@ -76,6 +84,7 @@ export function KinPeoplePickerButton(
       value={null}
       open={props.from?.open ?? shown}
       onOpenChange={(open) => {
+        if (open) home.current = opener.current?.parentElement?.closest("[tabindex]") ?? null;
         if (!open) setQuery("");
         setShown(open);
         props.from?.onOpenChange(open);
@@ -87,11 +96,13 @@ export function KinPeoplePickerButton(
         props.onPick(row);
       }}
     >
-      {props.trigger === undefined ? null : <ComboboxTrigger render={props.trigger} />}
+      {props.trigger === undefined ? null : <ComboboxTrigger ref={opener} render={props.trigger} />}
       <ComboboxPopup
         align="start"
+        aria-label={search}
         className="w-72"
-        {...(props.from && { anchor: props.from.anchor, finalFocus: props.from.anchor })}
+        {...(props.from && { anchor: props.from.anchor })}
+        finalFocus={props.from?.anchor ?? back}
       >
         <ComboboxSearchInput
           value={query}
