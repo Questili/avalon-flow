@@ -4,10 +4,6 @@ on:
   pull_request:
     types: [opened, synchronize, reopened, edited, labeled, unlabeled]
 
-concurrency:
-  group: kin-pr-reminders-${{ github.event.pull_request.number }}
-  cancel-in-progress: true
-
 permissions:
   contents: read
   pull-requests: write
@@ -15,7 +11,19 @@ permissions:
 
 jobs:
   reminders:
-    name: PR reminders
+    # Unrelated label events skip under a separate check name so they never emit a
+    # skipped "PR reminders" check run that would satisfy the required check and mask a failure.
+    name: >-
+      ${{ ((github.event.action != 'labeled' && github.event.action != 'unlabeled') ||
+      github.event.label.name == 'reminders-acknowledged' ||
+      github.event.label.name == 'no-visual-change') && 'PR reminders' || 'PR reminders (ignored label)' }}
+    if: >-
+      (github.event.action != 'labeled' && github.event.action != 'unlabeled') ||
+      github.event.label.name == 'reminders-acknowledged' ||
+      github.event.label.name == 'no-visual-change'
+    concurrency:
+      group: kin-pr-reminders-${{ github.event.pull_request.number }}
+      cancel-in-progress: false
     runs-on: ubuntu-24.04
     timeout-minutes: 3
     steps:
