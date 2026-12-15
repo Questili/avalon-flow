@@ -179,7 +179,7 @@ export function makeKinDocsHooks<R, ER>(app: KinHookApp<R, ER>, uses: KinDocsUse
     );
   }
 
-  /** One search box: everything this viewer may open (money and memory too), or only the kinds named, with deals if asked. */
+  /** One search box: everything this viewer may open (money, memory and chat messages too), or only the kinds named, with deals if asked. */
   function useKinSearch(
     { environmentId, orgId }: KinScreenTarget,
     kinds: ReadonlyArray<KinSearchKind> | null,
@@ -198,7 +198,7 @@ export function makeKinDocsHooks<R, ER>(app: KinHookApp<R, ER>, uses: KinDocsUse
               text,
               closed,
               limit,
-              ...(kinds === null ? { everything: true } : { kinds }),
+              ...(kinds === null ? { everything: true, messages: true } : { kinds }),
               ...(deals ? { deals: true } : {}),
             },
           }),
