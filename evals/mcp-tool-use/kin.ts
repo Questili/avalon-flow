@@ -94,6 +94,10 @@ import {
   SEVERAL_ACCOUNTS,
 } from "../../apps/server/src/kin/connections/ConnectionsService.ts";
 import { readCallArguments } from "../../apps/server/src/kin/connections/callArguments.ts";
+import {
+  OTHERS_OWN_MAILBOXES,
+  SOMEONE_ELSES_MAILBOX,
+} from "../../apps/server/src/kin/connections/turnMailbox.ts";
 import { microsoftMail } from "../../apps/server/src/kin/connections/Microsoft.ts";
 import { readLine } from "../../apps/server/src/kin/connections/ConnectionRows.ts";
 import { resultText } from "../../apps/server/src/kin/connections/ResultText.ts";
@@ -1410,6 +1414,13 @@ export const fillKinRules = (prompt: string, world?: McpToolUseCase["setup"]["wo
     })
     .replaceAll("{{CONNECTION_ASKED}}", ASKED)
     .replaceAll("{{SEVERAL_ACCOUNTS}}", SEVERAL_ACCOUNTS)
+    // A teammate's own mailbox as an owner-only turn hears of it (`{{OTHERS_OWN_MAILBOXES:Zoya}}`).
+    .replace(/\{\{OTHERS_OWN_MAILBOXES:([^}]+)\}\}/g, (_, owner: string) =>
+      JSON.stringify(OTHERS_OWN_MAILBOXES([owner])).slice(1, -1),
+    )
+    .replace(/\{\{SOMEONE_ELSES_MAILBOX:([^}]+)\}\}/g, (_, owner: string) =>
+      JSON.stringify(SOMEONE_ELSES_MAILBOX(owner)).slice(1, -1),
+    )
     .replaceAll("{{UNREAD_RULE}}", UNREAD_RULE)
     .replaceAll("{{REMINDER_DUE}}", REMINDER_DUE)
     .replaceAll("{{TRIGGER_HEADER}}", () => triggerHeader(fillCardTaps(prompt), world))
