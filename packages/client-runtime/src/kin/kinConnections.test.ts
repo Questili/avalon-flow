@@ -31,6 +31,7 @@ import {
   kinServicesToAdd,
   kinWaitingCount,
   KIN_OWNER_CLIENT_SETUP,
+  kinSignInAnswer,
   kinSignInCheck,
   kinSignInClientCheck,
   kinSuggestedModes,
@@ -310,6 +311,24 @@ describe("kinConnectionAddCheck", () => {
     expect(Redacted.isRedacted(keyed.input.key)).toBe(true);
     expect(Redacted.value(keyed.input.key!)).toBe("phx_invented");
     expect(JSON.stringify(keyed.input)).not.toContain("phx_invented");
+  });
+});
+
+describe("kinSignInAnswer", () => {
+  it("passes on only the answer to the sign-in this phone started", () => {
+    const back = "https://app.avalonflow.app/kin-oauth?code=c&state=a.mine";
+    expect(kinSignInAnswer("a.mine", back)).toBe(back);
+    expect(kinSignInAnswer("a.mine", "kin://kin-oauth?code=c&state=a.mine")).toBe(
+      "kin://kin-oauth?code=c&state=a.mine",
+    );
+    for (const other of [
+      "https://app.avalonflow.app/kin-oauth?code=c&state=a.other",
+      "https://app.avalonflow.app/kin-oauth?code=c&state=a.mine&state=a.other",
+      "https://app.avalonflow.app/kin-oauth?code=c",
+      "not an address",
+      null,
+    ])
+      expect(kinSignInAnswer("a.mine", other)).toBeNull();
   });
 });
 

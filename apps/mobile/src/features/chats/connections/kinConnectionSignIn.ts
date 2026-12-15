@@ -1,4 +1,7 @@
-import { createKinConnectionActions } from "@t3tools/client-runtime/kin/kinConnections";
+import {
+  createKinConnectionActions,
+  kinSignInAnswer,
+} from "@t3tools/client-runtime/kin/kinConnections";
 import {
   type EnvironmentId,
   KIN_SIGN_IN_APP_RETURN_URL,
@@ -34,9 +37,13 @@ export const kinSignInReturn = (): KinConnectionSignInReturn => {
 /**
  * Opens the service's sign-in page in the in-app browser and waits for the return page to hand
  * the result back. On iOS the store app's sheet ends at its https return, which only this app can
- * claim; Android's return page names this app's package. `null` when the owner closed it first.
+ * claim; Android's return page names this app's package. `null` when the owner closed it first,
+ * or when what came back answers another sign-in than `signInId`.
  */
-export async function kinSignInInApp(authorizationUrl: string): Promise<string | null> {
+export async function kinSignInInApp(
+  authorizationUrl: string,
+  signInId: string,
+): Promise<string | null> {
   const scheme = appScheme();
   const https = Platform.OS === "ios" && scheme === "kin";
   const result = await WebBrowser.openAuthSessionAsync(
@@ -44,7 +51,7 @@ export async function kinSignInInApp(authorizationUrl: string): Promise<string |
     https ? KIN_SIGN_IN_APP_RETURN_URL : scheme === undefined ? null : `${scheme}://kin-oauth`,
     https ? { preferUniversalLinks: true } : undefined,
   );
-  return result.type === "success" ? result.url : null;
+  return kinSignInAnswer(signInId, result.type === "success" ? result.url : null);
 }
 
 /** The owner's connection changes, wired to this environment's commands. */

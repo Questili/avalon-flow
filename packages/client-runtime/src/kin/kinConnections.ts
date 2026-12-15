@@ -733,6 +733,16 @@ export function kinSignInClientCheck(
   };
 }
 
+/**
+ * The address a phone's sign-in sheet came back with, only when it answers the sign-in this phone
+ * started (its `state` is the sign-in id); anything else is dropped before the host sees it.
+ */
+export function kinSignInAnswer(signInId: string, returned: string | null): string | null {
+  if (returned === null || !URL.canParse(returned)) return null;
+  const states = new URL(returned).searchParams.getAll("state");
+  return states.length === 1 && states[0] === signInId ? returned : null;
+}
+
 /** The sign-in to start for a draft, or the one thing to fix first. */
 export function kinSignInCheck(
   orgId: KinOrgId,

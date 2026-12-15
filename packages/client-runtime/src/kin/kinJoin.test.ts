@@ -17,6 +17,8 @@ import {
   kinAccessEnded,
   kinAccessEndedCopy,
   kinAppShell,
+  kinJoinArrived,
+  kinJoinPressed,
   kinBrowserJoinStanding,
   kinChatOnlyEnvironments,
   kinDockTabs,
@@ -39,6 +41,35 @@ describe("kinJoinTarget", () => {
   it("reads the link and the address it joins from pasted text", () => {
     expect(kinJoinTarget(`Join us: ${link}`)).toEqual({ link, address: "kin.example.test" });
     expect(kinJoinTarget("https://kin.example.test/pair#token=abc")).toBeNull();
+  });
+});
+
+describe("the phone's join form", () => {
+  const link = "https://evil.example.test/kin/invite#org.invite.secret";
+  const environmentId = EnvironmentId.make("env-in");
+
+  it("only fills the form for an opened or scanned link; Join is what sends it", () => {
+    const asked: Array<string> = [];
+    const standingOf = (target: { readonly address: string }) => {
+      asked.push(target.address);
+      return { _tag: "new" } as const;
+    };
+    // Opening or scanning reads where this phone stands and nothing else: no redeem to run.
+    expect(kinJoinArrived(link, standingOf)).toEqual({ problem: null, standing: null });
+    expect(kinJoinArrived("", standingOf)).toEqual({ problem: null, standing: null });
+    expect(kinJoinArrived("https://x.example/pair#token=t", standingOf).problem).not.toBeNull();
+    expect(asked).toEqual(["evil.example.test"]);
+    expect(kinJoinPressed(link, standingOf)).toEqual({
+      _tag: "redeem",
+      target: { link, address: "evil.example.test" },
+    });
+  });
+
+  it("shows where the phone already stands instead of spending the link", () => {
+    const member = { _tag: "member", environmentId } as const;
+    expect(kinJoinArrived(link, () => member)).toEqual({ problem: null, standing: member });
+    expect(kinJoinPressed(link, () => member)).toEqual({ _tag: "known", standing: member });
+    expect(kinJoinPressed("not a link", () => member)._tag).toBe("problem");
   });
 });
 

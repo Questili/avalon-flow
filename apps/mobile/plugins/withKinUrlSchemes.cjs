@@ -51,5 +51,3 @@ function withKinUrlSchemes(config) {
 }
 
 module.exports = withKinUrlSchemes;
-module.exports.onlyIosSchemes = onlyIosSchemes;
-module.exports.onlyAndroidSchemes = onlyAndroidSchemes;

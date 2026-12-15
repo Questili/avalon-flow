@@ -7,18 +7,18 @@ import {
 } from "@react-navigation/native";
 import {
   KIN_JOIN_NEW_LINK,
-  kinJoinReadProblem,
+  kinJoinArrived,
   kinJoinNeedsNewLink,
+  kinJoinPressed,
   kinJoinTarget,
   type KinJoinStanding,
   type KinJoinTarget,
 } from "@t3tools/client-runtime/kin/kinJoin";
-import { inspectKinJoinLink } from "@t3tools/shared/kinJoinLink";
 import type { EnvironmentId } from "@t3tools/contracts";
 import { kinJoinStandingCopy, kinJoinSwitchCopy } from "@t3tools/client-runtime/kin/kinDevice";
 import { useCameraPermissions } from "expo-camera";
 import { useGT, useMessages } from "gt-react-native";
-import { useEffect, useRef, useState, type ComponentRef } from "react";
+import { useRef, useState, type ComponentRef } from "react";
 import { Linking, TextInput, View } from "react-native";
 
 import { AppBar } from "../../components/ui/AppBar";
@@ -68,18 +68,10 @@ function KinJoinForm(props: { readonly openedLink: string; readonly signingOut: 
   const [text, setText] = useState(props.openedLink);
   const [joining, setJoining] = useState(false);
   const { signingOut } = props;
-  const [problem, setProblem] = useState<string | null>(() => {
-    if (props.openedLink === "") return null;
-    const read = inspectKinJoinLink(props.openedLink);
-    return read._tag === "Link" ? null : kinJoinReadProblem(read._tag);
-  });
-  // An opened link is checked at once, so a second tap on it says "already in" without a press.
-  const [standing, setStanding] = useState<Standing | null>(() => {
-    if (signingOut) return null;
-    const opened = kinJoinTarget(props.openedLink);
-    const found = opened === null ? null : readKinJoinStanding(opened);
-    return found === null || found._tag === "new" ? null : found;
-  });
+  // An opened link fills the form and shows its host; nothing is sent until Join is pressed.
+  const [arrived] = useState(() => kinJoinArrived(props.openedLink, readKinJoinStanding));
+  const [problem, setProblem] = useState<string | null>(arrived.problem);
+  const [standing, setStanding] = useState<Standing | null>(signingOut ? null : arrived.standing);
   const [cameraPermission, requestCameraPermission] = useCameraPermissions();
   const focused = useIsFocused();
   const [scanning, setScanning] = useState(false);
@@ -122,24 +114,12 @@ function KinJoinForm(props: { readonly openedLink: string; readonly signingOut: 
 
   const join = (value: string) => {
     if (joining || signingOut) return;
-    const read = inspectKinJoinLink(value);
-    if (read._tag !== "Link") return setProblem(kinJoinReadProblem(read._tag));
-    const joinTarget = { link: read.url, address: new URL(read.url).host };
-    const found = readKinJoinStanding(joinTarget);
-    if (found._tag === "new") void redeem(joinTarget);
-    else setStanding(found);
+    const pressed = kinJoinPressed(value, readKinJoinStanding);
+    if (pressed._tag === "problem") setProblem(pressed.problem);
+    else if (pressed._tag === "known") setStanding(pressed.standing);
+    else void redeem(pressed.target);
   };
 
-  // An opened link joins at once: the person already chose it by tapping it.
-  const autoJoined = useRef(false);
-  // oxlint-disable-next-line t3code/no-unreasoned-state-sync -- an opened join link is spent once, on arrival, instead of waiting for a second tap on Join
-  useEffect(() => {
-    if (autoJoined.current || standing !== null || signingOut) return;
-    const opened = kinJoinTarget(props.openedLink);
-    if (opened === null || readKinJoinStanding(opened)._tag !== "new") return;
-    autoJoined.current = true;
-    queueMicrotask(() => void redeem(opened));
-  });
   const startScanning = async () => {
     linkField.current?.blur();
     const permission = await requestCameraPermission();
@@ -157,10 +137,12 @@ function KinJoinForm(props: { readonly openedLink: string; readonly signingOut: 
 
   const onScan = ({ data }: { readonly data: string }) => {
     if (!scanning) return;
-    // One read per scan; a code that isn't a join link leaves the camera off and says so.
+    // One read per scan. Like an opened link it only fills the form; Join sends it.
     setScanning(false);
     setText(data);
-    join(data);
+    const scanned = kinJoinArrived(data, readKinJoinStanding);
+    setProblem(scanned.problem);
+    if (!signingOut) setStanding(scanned.standing);
   };
 
   return (

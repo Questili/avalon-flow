@@ -29,6 +29,10 @@
         opacity: 0.75;
         margin: 0 0 16px;
       }
+      #host {
+        opacity: 1;
+        font-weight: 600;
+      }
       button,
       a {
         display: inline-block;
@@ -49,6 +53,7 @@
       <h1 id="title">Nothing to open</h1>
       <p id="detail">This address opens the Avalon Flow phone app.</p>
       <div id="invite" hidden>
+        <p id="host"></p>
         <button id="copy" type="button">Copy invite link</button>
         <a id="browser" href="#">Join in the browser</a>
       </div>
@@ -65,18 +70,32 @@
         };
         var link = new URLSearchParams(location.hash.slice(1)).get("link") || "";
         history.replaceState(null, "", location.pathname);
+        // Only a whole https invite page link, so the button never leads anywhere else.
+        var invite = null;
+        if (
+          /^https:\/\/[^/@?#\\%\s]+\/kin\/invite#[\w.-]+$/.test(link) &&
+          !/[\u0000-\u001f\u007f-\u009f]/.test(link)
+        ) {
+          try {
+            var parsed = new URL(link);
+            if (parsed.protocol === "https:" && parsed.pathname === "/kin/invite") invite = parsed;
+          } catch (error) {
+            invite = null;
+          }
+        }
         if (location.pathname.replace(/\/$/, "") === "/kin-oauth") {
           show(
             "Finish in the Avalon Flow app",
             "This sign-in goes back to the Avalon Flow app on your phone. If the app didn't open, update it and start the sign-in again, or sign in from Avalon Flow on the web.",
           );
-        } else if (/^https:\/\/[^/@?#\\%\s]+\/kin\/invite#[\w.-]+$/.test(link)) {
+        } else if (invite) {
           show(
             "Open your invite",
             "Avalon Flow didn't open on this phone. If it's installed, update it, then paste the invite link in it. Or join in the browser.",
           );
+          document.getElementById("host").textContent = "This invite is for " + invite.host;
           document.getElementById("invite").hidden = false;
-          document.getElementById("browser").href = link;
+          document.getElementById("browser").href = invite.href;
           document.getElementById("copy").onclick = function () {
             navigator.clipboard.writeText(link).then(function () {
               document.getElementById("copy").textContent = "Copied";

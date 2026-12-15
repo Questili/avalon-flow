@@ -353,6 +353,7 @@ function KinInviteView() {
                 render={
                   <a
                     href={kinJoinOpenInAppLink(start.app.appScheme, window.location.href)}
+                    rel="noreferrer"
                     onClick={() => setTriedApp(true)}
                   />
                 }

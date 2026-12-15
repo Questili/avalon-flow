@@ -1,12 +1,13 @@
 import * as NodeFS from "node:fs";
+import * as NodeModule from "node:module";
 import * as NodeOS from "node:os";
 import * as NodePath from "node:path";
 import * as NodeURL from "node:url";
 
 import { describe, expect, it } from "@effect/vitest";
 import * as Effect from "effect/Effect";
-import { AndroidConfig, IOSConfig } from "expo/config-plugins";
 import type { ExpoConfig } from "expo/config";
+import type { ConfigPlugin, StaticPlugin } from "expo/config-plugins";
 import { afterAll, afterEach, vi } from "vite-plus/test";
 
 import { brandSource, parseBrandRules } from "../../scripts/lib/kinBrandEngine.ts";
@@ -56,51 +57,62 @@ const brandedConfig = (variant: "development" | "preview" | "production") =>
     return loaded.default as ExpoConfig;
   });
 
-// The schemes Expo's prebuild registers for this config: its own, the iOS bundle id, the dev
-// client's `exp+<slug>`, then what Avalon Flow's scheme plugin keeps of them.
-interface SchemesPlugin {
-  readonly onlyIosSchemes: <P>(plist: P, allowed: ReadonlyArray<string>) => P;
-  readonly onlyAndroidSchemes: <M>(manifest: M, allowed: ReadonlyArray<string>) => M;
-}
+const fromExpo = NodeModule.createRequire(
+  NodeModule.createRequire(import.meta.url).resolve("expo/package.json"),
+);
+const ConfigPlugins: typeof import("expo/config-plugins") = fromExpo("@expo/config-plugins");
+const DefaultPlugins = fromExpo("@expo/prebuild-config/build/plugins/withDefaultPlugins");
 
-async function registeredSchemes(config: ExpoConfig) {
-  const plugin = (await import("./plugins/withKinUrlSchemes.cjs")) as unknown as SchemesPlugin;
-  const devClientIos = await import("expo-dev-client/plugin/build/withGeneratedIosScheme.js");
-  const devClientAndroid =
-    await import("expo-dev-client/plugin/build/withGeneratedAndroidScheme.js");
-  let plist = IOSConfig.Scheme.setScheme(config, {});
-  plist = devClientIos.setGeneratedIosScheme(config, plist);
-  let manifest = {
-    manifest: {
-      application: [
-        {
-          activity: [
-            {
-              $: { "android:name": ".MainActivity", "android:launchMode": "singleTask" },
-              "intent-filter": [],
-            },
-          ],
-        },
-      ],
-    },
-  } as unknown as AndroidConfig.Manifest.AndroidManifest;
-  manifest = AndroidConfig.IntentFilters.setAndroidIntentFilters(config, manifest);
-  manifest = AndroidConfig.Scheme.setScheme(config, manifest);
-  manifest = devClientAndroid.setGeneratedAndroidScheme(config, manifest);
-  const allowed = [config.scheme].flat().filter((scheme) => scheme !== undefined);
-  return {
-    before: {
-      ios: IOSConfig.Scheme.getSchemesFromPlist(plist),
-      android: AndroidConfig.Scheme.getSchemesFromManifest(manifest),
-    },
-    after: {
-      ios: IOSConfig.Scheme.getSchemesFromPlist(plugin.onlyIosSchemes(plist, allowed)),
-      android: AndroidConfig.Scheme.getSchemesFromManifest(
-        plugin.onlyAndroidSchemes(manifest, allowed),
+type Plugin = StaticPlugin | string | ConfigPlugin;
+
+// The custom schemes `expo prebuild` registers: the declared plugins in their order (Clerk's among
+// them), then Expo's SDK, dev client and Scheme/IntentFilters mods, with no native files written.
+const registeredSchemes = (config: ExpoConfig, plugins: ReadonlyArray<Plugin>) =>
+  Effect.promise(async () => {
+    let next = ConfigPlugins.withPlugins(
+      { ...config, plugins: [], _internal: { projectRoot: mobile } },
+      plugins.map((plugin) =>
+        typeof plugin === "function"
+          ? plugin
+          : (current: ExpoConfig) => ConfigPlugins.withStaticPlugin(current, { plugin }),
       ),
+    );
+    next = DefaultPlugins.withVersionedExpoSDKPlugins(next);
+    next = DefaultPlugins.withLegacyExpoPlugins(next);
+    next = DefaultPlugins.withIosExpoPlugins(next, {
+      bundleIdentifier: config.ios?.bundleIdentifier,
+    });
+    next = DefaultPlugins.withAndroidExpoPlugins(next, {
+      package: config.android?.package,
+      projectRoot: mobile,
+    });
+    const compiled = await ConfigPlugins.compileModsAsync(next, {
+      projectRoot: mobile,
+      introspect: true,
+      platforms: ["ios", "android"],
+      assertMissingModProviders: false,
+    });
+    const results = compiled._internal?.modResults;
+    return {
+      ios: ConfigPlugins.IOSConfig.Scheme.getSchemesFromPlist(results.ios.infoPlist),
+      android: ConfigPlugins.AndroidConfig.Scheme.getSchemesFromManifest(
+        results.android.manifest,
+      ).filter((scheme) => scheme !== "https" && scheme !== "content"),
+    };
+  });
+
+// Another plugin that registers a scheme, as Clerk and the dev client do.
+const rogue: ConfigPlugin = (config) =>
+  ConfigPlugins.withAndroidManifest(
+    ConfigPlugins.withInfoPlist(config, (next) => {
+      next.modResults = ConfigPlugins.IOSConfig.Scheme.appendScheme("rogue", next.modResults);
+      return next;
+    }),
+    (next) => {
+      next.modResults = ConfigPlugins.AndroidConfig.Scheme.appendScheme("rogue", next.modResults);
+      return next;
     },
-  };
-}
+  );
 
 describe("the Avalon Flow phone app's URL schemes", () => {
   it.effect(
@@ -109,7 +121,6 @@ describe("the Avalon Flow phone app's URL schemes", () => {
       Effect.gen(function* () {
         const config = yield* brandedConfig("production");
         expect(config.scheme).toBe("kin");
-        expect(config.plugins?.[0]).toBe(KIN_URL_SCHEMES_PLUGIN);
         expect(config.ios?.associatedDomains).toEqual([
           "applinks:app.avalonflow.app",
           "webcredentials:app.avalonflow.app",
@@ -123,26 +134,43 @@ describe("the Avalon Flow phone app's URL schemes", () => {
             ],
           }),
         ]);
-
-        const { before, after } = yield* Effect.promise(() => registeredSchemes(config));
-        // What Expo alone would register, so the plugin is what keeps the rest out.
-        expect(before.ios).toEqual(["kin", "com.gldroger.kin", "exp+kin"]);
-        expect(before.android.filter((scheme) => scheme !== "https")).toEqual(["kin", "exp+kin"]);
-        expect(after.ios).toEqual(["kin"]);
-        expect(after.android.filter((scheme) => scheme !== "https")).toEqual(["kin"]);
+        const plugins = (config.plugins ?? []) as ReadonlyArray<Plugin>;
+        // Without the scheme plugin, prebuild registers the bundle id, the dev client and Clerk too.
+        const without = yield* registeredSchemes(config, plugins.slice(1));
+        expect(without.ios).toEqual(expect.arrayContaining(["kin", "com.gldroger.kin", "exp+kin"]));
+        expect(without.android).toEqual(expect.arrayContaining(["kin", "exp+kin", "clerk"]));
+        expect(yield* registeredSchemes(config, plugins)).toEqual({
+          ios: ["kin"],
+          android: ["kin"],
+        });
       }),
   );
 
   it.effect.each([
+    ["production", "kin"],
     ["development", "kin-dev"],
     ["preview", "kin-preview"],
-  ] as const)("registers only its own scheme in the %s build", ([variant, scheme]) =>
-    Effect.gen(function* () {
-      const config = yield* brandedConfig(variant);
-      expect(config.ios?.associatedDomains).toEqual([]);
-      const { after } = yield* Effect.promise(() => registeredSchemes(config));
-      expect(after.ios).toEqual([scheme]);
-      expect(after.android.filter((one) => one !== "https")).toEqual([scheme]);
-    }),
+  ] as const)(
+    "runs the scheme plugin last in the %s build, so it keeps only %s",
+    ([variant, scheme]) =>
+      Effect.gen(function* () {
+        const config = yield* brandedConfig(variant);
+        const plugins = (config.plugins ?? []) as ReadonlyArray<Plugin>;
+        expect(plugins[0]).toBe(KIN_URL_SCHEMES_PLUGIN);
+        if (variant !== "production") expect(config.ios?.associatedDomains).toEqual([]);
+        expect(yield* registeredSchemes(config, plugins)).toEqual({
+          ios: [scheme],
+          android: [scheme],
+        });
+        // A plugin that adds a scheme is stripped wherever it is listed after the scheme plugin;
+        // listed before it, it would run last and survive, which the first-place check forbids.
+        for (let index = 0; index <= plugins.length; index++) {
+          const listed = [...plugins.slice(0, index), rogue, ...plugins.slice(index)];
+          const kept = yield* registeredSchemes(config, listed);
+          const only = { ios: [scheme], android: [scheme] };
+          if (index === 0) expect(kept).not.toEqual(only);
+          else expect([index, kept]).toEqual([index, only]);
+        }
+      }),
   );
 });

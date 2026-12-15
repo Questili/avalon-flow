@@ -13,7 +13,11 @@ describe("shouldHandleAppLink", () => {
     expect(shouldHandleAppLink(url, true)).toBe(true);
   });
 
-  it.each(["t3code-dev://kin-oauth?code=c&state=d.s"])("ignores lifecycle URL %s", (url) => {
+  it.each([
+    "t3code-dev://kin-oauth?code=c&state=d.s",
+    "https://app.avalonflow.app/kin-oauth?code=c&state=a.s",
+    "https://app.avalonflow.app/kin-oauth/?code=c&state=a.s",
+  ])("ignores lifecycle URL %s", (url) => {
     expect(shouldHandleAppLink(url, true)).toBe(false);
   });
 

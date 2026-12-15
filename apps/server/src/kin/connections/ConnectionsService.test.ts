@@ -2803,41 +2803,45 @@ describe("KinConnections sign-in", () => {
     assert.isUndefined(headers.find((header) => header.key === "Cross-Origin-Opener-Policy"));
   });
 
-  it("hands each Avalon Flow phone app's sign-in only to that app, never by a bare scheme", () => {
-    const sentTo = (returnTo: KinConnectionSignInReturn, userAgent: string) =>
-      landOnReturnPage(
-        `?state=${Connections.RETURN_PREFIX[returnTo]}.tok&code=abc`,
-        false,
-        userAgent,
-      ).replaced;
-    const intent = (prefix: string, scheme: string, pkg: string) =>
-      `intent://kin-oauth?code=abc&state=${prefix}.tok#Intent;scheme=${scheme};package=${pkg};S.browser_fallback_url=${encodeURIComponent(KIN_SIGN_IN_APP_RETURN_URL)};end`;
-    // Android names the app's package, so only that app receives it.
-    assert.deepStrictEqual(sentTo("app", ANDROID), [intent("a", "kin", "com.gldroger.kin")]);
-    assert.deepStrictEqual(sentTo("app-dev", ANDROID), [
-      intent("d", "kin-dev", "com.gldroger.kin.dev"),
-    ]);
-    assert.deepStrictEqual(sentTo("app-preview", ANDROID), [
-      intent("p", "kin-preview", "com.gldroger.kin.preview"),
-    ]);
-    // Each Avalon Flow build still asks for the return by its own scheme.
+  it("hands a phone sign-in only to the store app, never by a bare scheme", () => {
+    const sentTo = (prefix: string, userAgent: string) =>
+      landOnReturnPage(`?state=${prefix}.tok&code=abc`, false, userAgent).replaced;
+    const intent = `intent://kin-oauth?code=abc&state=a.tok#Intent;scheme=kin;package=com.gldroger.kin;S.browser_fallback_url=${encodeURIComponent(KIN_SIGN_IN_APP_RETURN_URL)};end`;
+    // Every return the host can ask for, with where the page sends it on each phone. A new
+    // return value fails here until someone decides where it goes. Dev and preview package names
+    // could be taken by an app installed beside the store app, so they copy and paste.
+    const decided: Record<KinConnectionSignInReturn, { iPhone: string[]; android: string[] }> = {
+      web: { iPhone: [], android: [] },
+      app: { iPhone: [`${KIN_SIGN_IN_APP_RETURN_URL}?code=abc&state=a.tok`], android: [intent] },
+      "app-dev": { iPhone: [], android: [] },
+      "app-preview": { iPhone: [], android: [] },
+      "t3-app": { iPhone: [], android: [] },
+      "t3-app-dev": { iPhone: [], android: [] },
+      "t3-app-preview": { iPhone: [], android: [] },
+    };
+    for (const returnTo of Object.keys(
+      Connections.RETURN_PREFIX,
+    ) as Array<KinConnectionSignInReturn>) {
+      const prefix = Connections.RETURN_PREFIX[returnTo];
+      assert.deepStrictEqual(
+        { iPhone: sentTo(prefix, IPHONE), android: sentTo(prefix, ANDROID) },
+        decided[returnTo],
+        returnTo,
+      );
+    }
     assert.deepStrictEqual(
-      [KIN_SIGN_IN_RETURN_BY_SCHEME.kin, KIN_SIGN_IN_RETURN_BY_SCHEME["kin-dev"]],
-      ["app", "app-dev"],
+      Object.keys(decided).sort(),
+      Object.keys(Connections.RETURN_PREFIX).sort(),
     );
-    // iOS: only the store app owns the https return; other builds copy and paste.
-    assert.deepStrictEqual(sentTo("app", IPHONE), [
-      `${KIN_SIGN_IN_APP_RETURN_URL}?code=abc&state=a.tok`,
-    ]);
-    for (const returnTo of ["app-dev", "app-preview"] as const)
-      assert.deepStrictEqual(sentTo(returnTo, IPHONE), []);
-    // T3 Code's own apps aren't Avalon Flow builds: the address to copy, on either phone.
-    for (const returnTo of ["t3-app", "t3-app-dev", "t3-app-preview", "web"] as const)
-      for (const userAgent of [IPHONE, ANDROID]) {
-        assert.deepStrictEqual(sentTo(returnTo, userAgent), []);
-      }
-    // No other way out: the page names no scheme link but the package-bound intent.
-    assert.notMatch(returnPage().replaceAll("intent://kin-oauth", ""), /:\/\/kin-oauth|t3code/);
+    // Only Avalon Flow's store build asks for the store return.
+    assert.strictEqual(KIN_SIGN_IN_RETURN_BY_SCHEME.kin, "app");
+    for (const prefix of ["A", "aa", "a ", "toString", "__proto__"])
+      assert.deepStrictEqual([sentTo(prefix, IPHONE), sentTo(prefix, ANDROID)], [[], []], prefix);
+    // No other way out: the page names no scheme link but the store app's package intent.
+    assert.notMatch(
+      returnPage().replaceAll("intent://kin-oauth", ""),
+      /:\/\/kin-oauth|t3code|kin-dev|kin-preview/,
+    );
   });
 
   it.effect("signs in to a remote server, lists its tools and reads with the token", () =>

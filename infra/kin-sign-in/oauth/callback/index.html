@@ -80,30 +80,20 @@
           if (value !== null) kept.set(key, value);
         });
         var response = location.origin + location.pathname + "?" + kept.toString();
-        // Android hands an intent naming the app's package only to that app. iOS gets the store
-        // app's https address, which its sign-in sheet claims by the app's associated domain.
-        var android = /Android/i.test(navigator.userAgent);
-        var apps = {
-          a: { scheme: "kin", package: "com.gldroger.kin" },
-          d: { scheme: "kin-dev", package: "com.gldroger.kin.dev" },
-          p: { scheme: "kin-preview", package: "com.gldroger.kin.preview" },
-        };
-        var prefix = (kept.get("state") || "").split(".")[0];
-        var app = Object.prototype.hasOwnProperty.call(apps, prefix) ? apps[prefix] : undefined;
-        var target =
-          app && android
+        // Only the store app gets the code: on Android by an intent naming its package, which no
+        // other installed app can take (a dev or preview package name could be taken by an app
+        // installed beside it), and on iOS by its https address, which its sign-in sheet claims
+        // by the app's associated domain. Every other build copies and pastes.
+        var store = (kept.get("state") || "").split(".")[0] === "a";
+        var target = !store
+          ? undefined
+          : /Android/i.test(navigator.userAgent)
             ? "intent://kin-oauth?" +
               kept.toString() +
-              "#Intent;scheme=" +
-              app.scheme +
-              ";package=" +
-              app.package +
-              ";S.browser_fallback_url=" +
+              "#Intent;scheme=kin;package=com.gldroger.kin;S.browser_fallback_url=" +
               encodeURIComponent("https://app.avalonflow.app/kin-oauth") +
               ";end"
-            : prefix === "a"
-              ? "https://app.avalonflow.app/kin-oauth?" + kept.toString()
-              : undefined;
+            : "https://app.avalonflow.app/kin-oauth?" + kept.toString();
         var show = function (title, detail, copy) {
           document.getElementById("title").textContent = title;
           document.getElementById("detail").textContent = detail;
