@@ -815,33 +815,33 @@ function KinTeammatePlaces(props: {
     >
       {maySetPlaces ? (
         <>
-      {KIN_PLACE_SWITCHES.map((entry) =>
-        row(
-          entry.place,
-          named(entry.label),
-          named(entry.detail),
-          places[entry.place],
-          (on) => void place(entry.place, on),
-        ),
-      )}
-      {KIN_HANDOVER_SWITCHES.map((entry) =>
-        row(
-          entry.thing,
-          m(entry.label),
-          m(entry.detail),
-          held.some((one) => one.thing === entry.thing),
-          (on) => void hand(entry.thing, on),
-        ),
-      )}
-      {mailboxes.map((one) =>
-        row(
-          `mailbox:${one.scope}`,
-          m(KIN_HANDOVER_COPY.mailbox(connections?.get(one.scope ?? "") ?? one.scope ?? "")),
-          m(KIN_HANDOVER_COPY.mailboxDetail),
-          true,
-          (on) => void hand("mailbox", on, one.scope),
-        ),
-      )}
+          {KIN_PLACE_SWITCHES.map((entry) =>
+            row(
+              entry.place,
+              named(entry.label),
+              named(entry.detail),
+              places[entry.place],
+              (on) => void place(entry.place, on),
+            ),
+          )}
+          {KIN_HANDOVER_SWITCHES.map((entry) =>
+            row(
+              entry.thing,
+              m(entry.label),
+              m(entry.detail),
+              held.some((one) => one.thing === entry.thing),
+              (on) => void hand(entry.thing, on),
+            ),
+          )}
+          {mailboxes.map((one) =>
+            row(
+              `mailbox:${one.scope}`,
+              m(KIN_HANDOVER_COPY.mailbox(connections?.get(one.scope ?? "") ?? one.scope ?? "")),
+              m(KIN_HANDOVER_COPY.mailboxDetail),
+              true,
+              (on) => void hand("mailbox", on, one.scope),
+            ),
+          )}
         </>
       ) : (
         KIN_PLACE_SWITCHES.map((entry) => (

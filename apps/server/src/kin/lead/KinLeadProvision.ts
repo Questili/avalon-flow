@@ -948,8 +948,13 @@ const ownedLead = Effect.fn("KinLeadProvision.ownedLead")(function* (input: {
   readonly orgId: KinOrgId;
   readonly agentId: KinAgentId;
 }) {
-  const person: PersonIdentity = yield* reachEditor(input.editor, input.orgId);
+  const person = yield* creatorFor(input.editor);
+  if (
+    !(yield* holds(person.orgId, person.personId, "people").pipe(Effect.orElseSucceed(() => false)))
+  )
+    return yield* refuse("not_owner", "Only an owner can change who may message this agent.");
   const missing = refuse("not_found", `Org ${input.orgId} has no agent ${input.agentId}.`);
+  if (person.orgId !== input.orgId) return yield* missing;
   const [lead] = yield* leadsIn(person.orgId, { liveOnly: true, agentId: input.agentId });
   const { owner } = yield* KinIdentity;
   if (lead === undefined || lead.ownerPersonId !== owner.personId) return yield* missing;

@@ -400,6 +400,7 @@ export const make = Effect.gen(function* () {
         message: "This session cannot manage devices as the owner.",
       });
     if (caller.personId === personId) return caller;
+    if (isOwnerHimself(identity.owner, personId)) return yield* denied;
     const manager = yield* managesPeople(session, orgId);
     yield* targetAllowed(manager, orgId, personId);
     return manager;
@@ -1986,8 +1987,7 @@ export const make = Effect.gen(function* () {
                 message: "That GitHub login is already linked to someone.",
               });
           }
-          const pending =
-            !isOwner && githubLogin !== null && githubLogin !== current.githubLogin;
+          const pending = !isOwner && githubLogin !== null && githubLogin !== current.githubLogin;
           yield* sql`UPDATE kin_people
             SET github_login = ${pending ? null : githubLogin},
                 github_login_pending = ${pending ? githubLogin : null}
@@ -2515,7 +2515,12 @@ export const make = Effect.gen(function* () {
     const written = yield* sql
       .withTransaction(
         Effect.gen(function* () {
-          if (caller.personId !== input.personId) yield* owner(session, input.orgId);
+          if (caller.personId !== input.personId)
+            yield* targetAllowed(
+              yield* managesPeople(session, input.orgId),
+              input.orgId,
+              input.personId,
+            );
           const [before] = yield* sql<{ pictureId: string | null }>`
             SELECT avatar_attachment_id AS "pictureId" FROM kin_people
             WHERE org_id = ${input.orgId} AND person_id = ${input.personId}`.pipe(

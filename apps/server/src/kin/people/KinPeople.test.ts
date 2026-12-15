@@ -5463,7 +5463,7 @@ it.effect(
         "kin.lead.access.revoke",
       ])
         assert.strictEqual(kinRpcAccess(tag), kinHandoverAccess("people"), tag);
-      assert.strictEqual(kinRpcAccess("kin.people.setOwnerName"), "org_owner");
+      assert.strictEqual(kinRpcAccess("kin.people.setOwnerName"), "owner_level");
       for (const tag of [
         "kin.people.setAccess",
         "kin.people.setPlaces",
@@ -5848,6 +5848,23 @@ it.effect(
       });
       assert.strictEqual(liftOwn._tag, "refused");
       if (liftOwn._tag === "refused") assert.include(liftOwn.message, "Ask an owner");
+      // Through kin.lead.access.grant too: no letting themselves back to an agent.
+      const grantOwn = yield* LeadProvision.allow({
+        editor: raviEditor,
+        orgId,
+        agentId: chief,
+        personId: ravi.personId,
+      }).pipe(Effect.flip);
+      assert.include(grantOwn.message, "Ask an owner");
+      // Their own access is an owner's to remove, as it was before they held People.
+      assert.strictEqual(
+        refusal(
+          yield* people
+            .removeAccess(ravi.session, { orgId, personId: ravi.personId })
+            .pipe(Effect.flip),
+        ).reason,
+        "not_allowed",
+      );
 
       // A teammate without `people` (Sam) is still refused as today.
       assert.strictEqual(
