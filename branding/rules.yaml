@@ -1595,7 +1595,8 @@ leaks:
     - reason: >-
         The Kin host runs the server from source with `--base-dir ~/.t3` (ops/kin/host). The host
         scripts, the agent runner/client, and the host CLI's hints read or guard that home; all
-        name the host's real paths.
+        name the host's real paths. The release check's fake host lays that home out in a
+        throwaway folder to back it up and restore it.
       leak: t3-home
       files:
         - ops/kin/agent/client.ts
@@ -1611,6 +1612,7 @@ leaks:
         - ops/kin/host/update.sh
         - ops/kin/host/wipe-company.sh
         - apps/server/src/kin/lead/hostSpace.ts
+        - scripts/kin-release-check/fakeHost.ts
     - reason: >-
         kin-verify drives the unbranded dev client from a source checkout (T3's dev scheme and
         bundle id); nobody runs it from the branded copy.
