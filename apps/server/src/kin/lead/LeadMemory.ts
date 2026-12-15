@@ -2198,6 +2198,8 @@ const make = Effect.gen(function* () {
           // Said in the owner's time; the native task runs on the host's (`followOwnerZone`).
           const zone = yield* ownerZone(ctx.orgId).pipe(provideSql);
           const days = [...new Set(input.days)].toSorted((a, b) => a - b);
+          // Set in a turn that read someone's own mailbox: its words are theirs alone.
+          const secret = yield* privateTo(ctx).pipe(provideSql);
           const save = (
             scheduleId: KinMemoryItemId,
             existing: boolean,
@@ -2223,6 +2225,7 @@ const make = Effect.gen(function* () {
                   ownerTime: { at: input.at, days },
                   around: input.around ?? (kept !== undefined && kept.looseAt !== null),
                   checkIn: input.checkIn ?? kept?.checkIn === 1,
+                  ...(secret === null ? {} : { privateTo: secret }),
                   now,
                 }),
               ),

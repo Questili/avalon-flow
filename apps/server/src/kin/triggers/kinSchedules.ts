@@ -275,6 +275,8 @@ export interface SaveInput {
   readonly ownerTime?: MemoryItemEvery | undefined;
   /** The person who confirmed it just asked for it to run: a pause, from any screen, ends. */
   readonly resume?: true | undefined;
+  /** Set in a turn private to this person: anyone else sees only that it exists (`private_to`). */
+  readonly privateTo?: string | undefined;
   readonly now: number;
 }
 
@@ -395,12 +397,13 @@ const make = Effect.gen(function* () {
     // After the task: a crash between leaves a task with no row, which the sink refuses.
     yield* sql`INSERT INTO kin_schedules (task_id, org_id, schedule_id, agent_id, chat_id,
         source_event, said_by, audience, content_sha256, inbox_thread_id, created_at, updated_at,
-        loose_at, check_in, owner_time_json, scheduled_zone)
+        loose_at, check_in, owner_time_json, scheduled_zone, private_to)
       VALUES (${taskId}, ${input.orgId}, ${input.scheduleId}, ${input.agentId}, ${input.chatId},
         ${input.sourceEvent}, ${input.saidBy}, ${input.audience ?? "owner_only"}, ${hash}, ${inbox}, ${input.now},
         ${input.now}, ${input.around === true ? input.every.at : null},
         ${input.checkIn === true ? 1 : 0},
-        ${input.ownerTime === undefined ? null : yield* encodeOwnerTime({ ...input.ownerTime, host: input.every })}, ${hostTimeZone()})
+        ${input.ownerTime === undefined ? null : yield* encodeOwnerTime({ ...input.ownerTime, host: input.every })}, ${hostTimeZone()},
+        ${input.privateTo ?? null})
       ON CONFLICT (task_id) DO UPDATE SET agent_id = excluded.agent_id, chat_id = excluded.chat_id,
         pending_enabled = CASE WHEN ${input.resume === true ? 1 : 0} THEN NULL
           ELSE pending_enabled END,
@@ -410,6 +413,7 @@ const make = Effect.gen(function* () {
         audience = excluded.audience,
         content_sha256 = CASE WHEN ${keep} THEN content_sha256 ELSE excluded.content_sha256 END,
         inbox_thread_id = excluded.inbox_thread_id,
+        private_to = COALESCE(kin_schedules.private_to, excluded.private_to),
         asked_sha256 = CASE WHEN ${keep} THEN asked_sha256 ELSE NULL END,
         updated_at = excluded.updated_at`.pipe(
       Effect.catch((cause) =>

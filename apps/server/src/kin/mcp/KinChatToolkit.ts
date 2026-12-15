@@ -36,6 +36,7 @@ import { searchMessages } from "../chat/messageSearch.ts";
 import { chatAsker } from "../lead/Audience.ts";
 import { directKey } from "../lead/LeadAccess.ts";
 import { resolveLead } from "../lead/LeadMemory.ts";
+import { readablePrivately } from "../connections/privateCarry.ts";
 import { chatMessagesShown, turnAllTypedByPerson } from "../lead/OutsideContent.ts";
 import { endCarry } from "../lead/sessionCarry.ts";
 import { KinLevelGate } from "../lead/LevelGate.ts";
@@ -328,6 +329,20 @@ export const handlers = McpToolAccess.toLayer(KinChatToolkit, {
           : rawChatId!;
       if (chatId === null) return [];
       return yield* read(agent, { ...rest, chatId }).pipe(
+        // What a turn private to someone posted stays theirs (`readablePrivately`).
+        Effect.flatMap((messages) =>
+          Effect.gen(function* () {
+            const sql = Context.get(services, SqlClient.SqlClient);
+            const [turn] = yield* sql<{ wakeupId: string }>`SELECT wakeup_id AS "wakeupId"
+              FROM kin_wakeups WHERE org_id = ${agent.orgId} AND agent_id = ${agent.agentId}
+                AND thread_id = ${agent.threadId} AND status = 'running'
+              ORDER BY started_at, wakeup_id LIMIT 1`;
+            return yield* readablePrivately(
+              { orgId: agent.orgId, agentId: agent.agentId, wakeupId: turn?.wakeupId ?? "" },
+              messages,
+            ).pipe(Effect.provideService(SqlClient.SqlClient, sql));
+          }),
+        ),
         Effect.map((messages) =>
           messages.map((message) =>
             rest.messageId === undefined
@@ -349,10 +364,14 @@ export const handlers = McpToolAccess.toLayer(KinChatToolkit, {
         if (person === null)
           return yield* new KinChatError({ reason: "not_allowed", message: CHAT_SEARCH_PRIVATE });
         // The person's own Search: the same read, the same hits, the first few of them.
-        const hits = (yield* searchMessages(
+        let hits = (yield* searchMessages(
           [{ _tag: "person", orgId: lead.orgId, personId: person }],
           { orgId: lead.orgId, text: input.text, messages: true },
         )).slice(0, input.limit ?? 5);
+        const readable = new Set(
+          (yield* readablePrivately(lead, hits)).map((hit) => hit.messageId),
+        );
+        hits = hits.filter((hit) => readable.has(hit.messageId));
         // Hits can come from chats the session's change notes don't follow, so it isn't carried.
         if (hits.length > 0) yield* endCarry(lead, "chat_search");
         const labels = yield* chatMessagesShown(
