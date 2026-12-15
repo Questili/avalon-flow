@@ -172,4 +172,28 @@ describe("kinRecoveryPairPage", () => {
     ])
       expect(kinRecoveryPairPage(typed)).toEqual({ _tag: "NotAnAddress" });
   });
+
+  it("never reads a mistyped scheme, a backslash or a hidden character as a host", () => {
+    for (const typed of [
+      "https:/team.example",
+      "https:\\\\team.example",
+      "\u200bhttps://team.example",
+      "team\u200b.example",
+      "javascript:/alert(1)",
+      "data:/text/html,x",
+      "\\\\team.example",
+      "https://@team.example",
+      "@team.example",
+      ":@team.example",
+      `${"a".repeat(300)}.example`,
+    ])
+      expect(kinRecoveryPairPage(typed)).toEqual({ _tag: "NotAnAddress" });
+    for (const typed of ["http:/team.example", "HTTP:team.example"])
+      expect(kinRecoveryPairPage(typed)).toEqual({ _tag: "Insecure" });
+    expect(kinRecoveryPairPage("localhost:3773/pair")).toEqual({
+      _tag: "Page",
+      url: "https://localhost:3773/pair",
+      origin: "https://localhost:3773",
+    });
+  });
 });
