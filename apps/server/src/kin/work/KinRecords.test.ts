@@ -8699,7 +8699,7 @@ it.effect(
       assert.strictEqual(yield* holder(camera.key), `person:${ownerId}`);
       assert.deepInclude(camera, {
         owner: "Rhea (owner)",
-        routed: "Held by Rhea (owner), who asked: pass owner to give it to someone else.",
+        routed: `Held by Rhea (owner), who asked; to give it to someone else, record_update ${camera.key} with owner.`,
       });
       // Named: as given, with no note.
       const tripod = yield* add([{ list: "bookings", title: "Invented tripod", owner: "Zoya" }]);
@@ -8709,27 +8709,106 @@ it.effect(
       const task = yield* add([{ title: "Invented: charge the camera" }]);
       assert.strictEqual(yield* holder(task.key), `agent:${lead}`);
       assert.isUndefined(task.routed);
-      // A check-in has no one asking: the agent holds what it adds, as before.
-      yield* sql`UPDATE kin_wakeups SET status = 'completed' WHERE org_id = ${orgId} AND wakeup_id = 'wake'`;
-      yield* sql`INSERT INTO kin_wakeups (wakeup_id, org_id, agent_id, thread_id, model, event_ids,
-        started_at, status, audience)
-      VALUES ('check-wake', ${orgId}, ${lead}, 'lead-thread', 'test', '["check-in"]', 1, 'running',
-        'owner_only')`;
-      yield* sql`INSERT INTO kin_events (event_id, org_id, agent_id, tag, priority, json,
-        received_at, queued_at, state, wakeup_id)
-      VALUES ('check-in', ${orgId}, ${lead}, 'pulse', 'P1', ${JSON.stringify({
-        _tag: "pulse",
-        orgId,
-        agentId: lead,
-        eventId: "check-in",
-        receivedAt: at,
-        dedupeKey: null,
-        provenance: { _tag: "system" },
-        factKeys: [],
-      })}, 1, 1, 'claimed', 'check-wake')`;
-      const lens = yield* add([{ list: "bookings", title: "Invented lens" }], "check-in");
-      assert.strictEqual(yield* holder(lens.key), `agent:${lead}`);
-      assert.isUndefined(lens.routed);
+      // A retry makes nothing new and says nothing about who holds it.
+      const again = yield* add([{ list: "bookings", title: "Invented camera, back Friday" }]);
+      assert.deepInclude(again, { key: camera.key, created: false });
+      assert.isUndefined(again.routed);
+      // Only a person's own message or tap that woke the turn makes them the one who asked.
+      yield* sql`INSERT INTO kin_chat_members (member_id, org_id, chat_id, principal_kind, person_id, role, joined_at)
+        VALUES ('lead-chat-meera', ${orgId}, 'lead-chat', 'person', ${meera.personId}, 'member', ${at})`;
+      let seq = 1;
+      const wake = Effect.fn("wake")(function* (
+        id: string,
+        events: ReadonlyArray<{
+          readonly tag: string;
+          readonly json: object;
+          readonly by?: string;
+        }>,
+      ) {
+        yield* sql`UPDATE kin_wakeups SET status = 'completed' WHERE org_id = ${orgId} AND status = 'running'`;
+        yield* sql`INSERT INTO kin_wakeups (wakeup_id, org_id, agent_id, thread_id, model, event_ids,
+          started_at, status, audience)
+        VALUES (${id}, ${orgId}, ${lead}, 'lead-thread', 'test',
+          ${JSON.stringify(events.map((_, at) => `${id}-${at}`))}, 1, 'running', 'owner_only')`;
+        for (const [index, event] of events.entries()) {
+          const eventId = `${id}-${index}`;
+          const by = event.by;
+          if (by !== undefined) {
+            seq += 1;
+            yield* sql`INSERT INTO kin_messages (message_id, org_id, chat_id, seq, author_kind,
+                author_person_id, author_member_id, author_role, kind, body, mentions_json, status, created_at)
+              VALUES (${eventId}, ${orgId}, 'lead-chat', ${seq}, 'human', ${by},
+                ${by === ownerId ? "lead-chat-owner" : "lead-chat-meera"},
+                ${by === ownerId ? "owner" : "member"}, 'text', 'Invented ask', '[]', 'posted', ${at})`;
+          }
+          const json = {
+            orgId,
+            agentId: lead,
+            eventId,
+            receivedAt: at,
+            dedupeKey: null,
+            ...(by === undefined
+              ? { provenance: { _tag: "system" } }
+              : {
+                  provenance: { _tag: "human", personId: by, memberId: "lead-chat-owner" },
+                  chatId: "lead-chat",
+                  messageId: eventId,
+                }),
+            ...event.json,
+          };
+          yield* sql`INSERT INTO kin_events (event_id, org_id, agent_id, tag, priority, json,
+              received_at, queued_at, state, wakeup_id)
+            VALUES (${eventId}, ${orgId}, ${lead}, ${event.tag}, 'P1', ${JSON.stringify(json)}, 1, 1,
+              'claimed', ${id})`;
+        }
+        return `${id}-0`;
+      });
+      const origin = { agentId: lead, chatId: "lead-chat", personId: ownerId };
+      const agentHolds = Effect.fn("agentHolds")(function* (title: string, sourceEventId: string) {
+        const made = yield* add([{ list: "bookings", title }], sourceEventId);
+        assert.strictEqual(yield* holder(made.key), `agent:${lead}`, title);
+        assert.isUndefined(made.routed, title);
+      });
+      // A personal check-in carries the person it is for, but nobody asked: the agent holds it.
+      yield* agentHolds(
+        "Invented lens",
+        yield* wake("check-wake", [
+          { tag: "pulse", json: { _tag: "pulse", factKeys: [], origin } },
+        ]),
+      );
+      // Nor does a question's answer coming due, though it names the person it is for.
+      yield* agentHolds(
+        "Invented hood",
+        yield* wake("due-wake", [
+          {
+            tag: "deferral.due",
+            json: {
+              _tag: "deferral.due",
+              subject: { type: "question", questionId: "q-1" },
+              lateByMs: 0,
+              chatId: "lead-chat",
+              origin,
+            },
+          },
+        ]),
+      );
+      // Two people's messages in one wake-up: no one person asked, so the agent holds it.
+      yield* agentHolds(
+        "Invented bag",
+        yield* wake("both-wake", [
+          { tag: "chat.message", json: { _tag: "chat.message" }, by: ownerId },
+          { tag: "chat.message", json: { _tag: "chat.message" }, by: meera.personId },
+        ]),
+      );
+      // The bank is money whatever it is called: what the agent records there stays the agent's.
+      const asked = yield* wake("bank-wake", [
+        { tag: "chat.message", json: { _tag: "chat.message" }, by: ownerId },
+      ]);
+      const filter = yield* add([{ list: "bookings", title: "Invented filter" }], asked);
+      assert.strictEqual(yield* holder(filter.key), `person:${ownerId}`);
+      yield* sql`UPDATE kin_registers SET bank_register = 1 WHERE org_id = ${orgId}
+        AND register_id = 'bookings'`;
+      yield* agentHolds("Invented sling", asked);
     }).pipe(Effect.provide(bookingLayer)),
 );
 
