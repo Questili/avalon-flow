@@ -829,7 +829,6 @@ export const memberChangesContact = Effect.fn("KinWork.crm.memberChangesContact"
   if (input.ownersFields) return yield* MEMBER_FIELDS;
 });
 
-/** With `contact`, the client and its first contact are saved in one transaction, or neither. */
 /** Read in the write's own transaction, so a client is never written once Clients is off. */
 const clientsOn = Effect.fn("KinWork.crm.clientsOn")(function* (orgId: KinOrgId) {
   const shell = yield* shellOf(orgId);
@@ -840,6 +839,7 @@ const clientsOn = Effect.fn("KinWork.crm.clientsOn")(function* (orgId: KinOrgId)
     });
 });
 
+/** With `contact`, the client and its first contact are saved in one transaction, or neither. */
 export const createParty = Effect.fn("KinWork.createParty")(function* (
   people: ReadonlyArray<PersonIdentity>,
   input: KinPartyCreateInput,
