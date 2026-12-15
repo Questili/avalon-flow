@@ -136,6 +136,7 @@ export const SECTIONS = {
     pipeline_read: "deals",
     web_page: null,
     orchestrator_capabilities: null,
+    kin_helpers: null,
     delegate_task: null,
     task_status: null,
     task_cancel: null,

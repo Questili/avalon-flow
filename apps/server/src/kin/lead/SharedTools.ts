@@ -205,6 +205,8 @@ const ownerLevelTools = {
   social_lookup: "connections",
   social_week: "connections",
   social_pack: "connections",
+  // Helpers start only for an owner or co-owner's own ask (`helperBatch`), never in a shared turn.
+  kin_helpers: "refused",
 } as const;
 
 export const SHARED_TOOLS = {

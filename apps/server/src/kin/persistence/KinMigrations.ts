@@ -218,7 +218,8 @@ import OpenQuestionsWidgetIndexes from "./migrations/K304_OpenQuestionsWidgetInd
 import PairingLinkMakers from "./migrations/K305_PairingLinkMakers.ts";
 import SenderCheckReason from "./migrations/K306_SenderCheckReason.ts";
 import AgentInstructions from "./migrations/K307_AgentInstructions.ts";
-import Handovers from "./migrations/K308_Handovers.ts";
+import ResearchHelpers from "./migrations/K308_ResearchHelpers.ts";
+import Handovers from "./migrations/K309_Handovers.ts";
 
 import * as Effect from "effect/Effect";
 import * as Migrator from "effect/sql/Migrator";
@@ -538,7 +539,8 @@ const migrations = {
   "305_PairingLinkMakers": PairingLinkMakers,
   "306_SenderCheckReason": SenderCheckReason,
   "307_AgentInstructions": AgentInstructions,
-  "308_Handovers": Handovers,
+  "308_ResearchHelpers": ResearchHelpers,
+  "309_Handovers": Handovers,
 };
 export const kinMigrationLoader = Migrator.fromRecord(migrations);
 

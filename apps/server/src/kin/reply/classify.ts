@@ -275,6 +275,7 @@ const TOOL_LABELS: ReadonlyArray<readonly [RegExp, string | null]> = [
   [/(?:^|__|\.)people_update$/, "Updating a profile"],
   [/(?:^|__|\.)away_set$/, "Noting when you're away"],
   [/(?:^|__|\.)kin_hand_off$/, "Passing this on"],
+  [/(?:^|__|\.)kin_helpers$/, "Starting helpers"],
   [/(?:^|__|\.)team_(?:open|say)$/, "Talking it over with the team"],
   [/(?:^|__|\.)kin_take_private$/, "Answering you directly"],
   [/(?:^|__|\.)kin_relay$/, "Passing this on"],
