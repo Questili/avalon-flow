@@ -3328,6 +3328,7 @@ it.effect("no lead write makes anything less sensitive; the owner's own may", ()
         key: "C-1",
         title: "Invented Acme Ltd",
         created: false,
+        owner: "Owner (owner)",
         sensitive: true,
         sensitiveFields: ["terms"],
       },
