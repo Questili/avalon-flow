@@ -221,7 +221,7 @@
   "packages/client-runtime/src/kin/kinInvoices.ts": 14,
   "packages/client-runtime/src/kin/kinLeadPresentation.ts": 26,
   "packages/client-runtime/src/kin/kinLinked.ts": 1,
-  "packages/client-runtime/src/kin/kinLists.ts": 28,
+  "packages/client-runtime/src/kin/kinLists.ts": 27,
   "packages/client-runtime/src/kin/kinLive.ts": 2,
   "packages/client-runtime/src/kin/kinMailRules.ts": 20,
   "packages/client-runtime/src/kin/kinMarketing.ts": 4,

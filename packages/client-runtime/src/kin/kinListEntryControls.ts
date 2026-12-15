@@ -4,6 +4,7 @@ import {
   type KinListDefinition,
   type KinRecordDetail,
 } from "@t3tools/contracts";
+import { mFallback, type M } from "gt-i18n";
 
 import { kinIsBillToField } from "./kinBillTo.ts";
 import {
@@ -27,6 +28,7 @@ export function kinListEntryControls(
   context: KinListContext,
   me: Pick<KinAccessMeResult, "access" | "places" | "leads" | "shell"> | null,
   mayUpdate: boolean,
+  resolve: M = mFallback,
 ) {
   const ownerLevel = kinOwnerLevel(me?.access);
   const team = def !== null && kinListOpenToTeam(def, me?.shell);
@@ -47,8 +49,8 @@ export function kinListEntryControls(
   // A list definition includes private fields even when the host withholds their values.
   const restricted = def?.team === true && !ownerLevel && me?.places?.money !== true;
   const entry = restricted
-    ? kinListEntryView(withoutMoney(item), kinListFieldsForViewer(def, false), context)
-    : kinListEntryView(item, def, context);
+    ? kinListEntryView(withoutMoney(item), kinListFieldsForViewer(def, false), context, resolve)
+    : kinListEntryView(item, def, context, resolve);
   const states =
     allowed && (ownerLevel || team)
       ? entry.states.filter(
