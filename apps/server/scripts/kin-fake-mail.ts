@@ -2,7 +2,7 @@
 // Delivers mail to, or lists what was sent from, a dev server's fake mailbox (KIN_VERIFY_FAKE_MAIL).
 //   node scripts/kin-fake-mail.ts <stateDir>/kin-fake-mail.json deliver --to hello@invented-co.example \
 //     --from "Ravi Menon <ravi@lumen.example>" --subject "Launch date" --body "Can we move it?" [--thread ft3] \
-//     [--auth "mx.invented.example; dmarc=pass header.from=lumen.example"]
+//     [--auth "mx.invented.example; dmarc=pass header.from=lumen.example"] [--file|--attach invoice.pdf]…
 //   node scripts/kin-fake-mail.ts <stateDir>/kin-fake-mail.json sent
 //   node scripts/kin-fake-mail.ts <stateDir>/kin-fake-mail.json fail <address> <status|off>
 //   node scripts/kin-fake-mail.ts <stateDir>/kin-fake-mail.json expire hello@invented-co.example [--back]
@@ -88,6 +88,7 @@ if (command === "sent") {
       body: { type: "string" },
       thread: { type: "string" },
       auth: { type: "string" },
+      file: { type: "string", multiple: true },
       attach: { type: "string", multiple: true },
     },
   });
@@ -95,7 +96,8 @@ if (command === "sent") {
     console.error("deliver needs --to, --from, --subject and --body.");
     process.exit(2);
   }
-  const files = (values.attach ?? []).map((filePath) => {
+  // --file and --attach are the same: each attaches one file, typed by its name.
+  const files = [...(values.file ?? []), ...(values.attach ?? [])].map((filePath) => {
     const name = NodePath.basename(filePath);
     return {
       name,
@@ -109,9 +111,11 @@ if (command === "sent") {
     subject: values.subject,
     body: values.body,
     at: kinNow(),
-    ...(files.length === 0 ? {} : { files }),
     ...(values.thread === undefined ? {} : { threadId: values.thread }),
     ...(values.auth === undefined ? {} : { authResults: [values.auth] }),
+    ...(files.length === 0 ? {} : { files }),
   });
-  console.log(JSON.stringify({ threadId: message.threadId, messageId: message.messageId }));
+  console.log(
+    JSON.stringify({ threadId: message.threadId, messageId: message.messageId, id: message.id }),
+  );
 }

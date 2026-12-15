@@ -1,5 +1,6 @@
 import type { MailArrival, MailAutomation } from "./MailProvider.ts";
-import { senderVerdictForAddress, looksLikeSignInMail } from "./MailText.ts";
+import { looksLikeSignInMail } from "./mailSecretGuard.ts";
+import { senderVerdictForAddress } from "./MailText.ts";
 
 const AUTOMATED_SENDER =
   /^(?:no-?reply|do-?not-?reply|donotreply|notifications?|notify|mailer-daemon|postmaster|bounces?|news(?:letter)?|marketing|digest|alerts?|updates?|receipts|billing|bills|invoices?|payments|orders|statements)(?:[+._-]|@)/i;
