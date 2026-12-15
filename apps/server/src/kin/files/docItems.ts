@@ -8,11 +8,11 @@ import {
 import * as Effect from "effect/Effect";
 import * as SqlClient from "effect/sql/SqlClient";
 
-import { KinIdentity } from "../chat/KinIdentity.ts";
 import * as Docs from "../work/docs.ts";
 import { DOC_UNDOABLE } from "./core.ts";
 import { filedByCaller } from "./docFiling.ts";
 import { KinFiles } from "./KinFiles.ts";
+import { checkName } from "./names.ts";
 import { type FilesActor, filingRole, roleRecord, viewerOf, visible } from "./visibility.ts";
 
 /**
@@ -73,18 +73,14 @@ const throughDoc = Effect.fn("KinFiles.docs.change")(function* <E, R>(
   orgId: KinOrgId,
   actor: FilesActor,
   doc: NonNullable<Effect.Success<ReturnType<typeof docItem>>>,
-  change: (
-    personId: KinPersonId,
-    owner: { readonly personId: string },
-  ) => Effect.Effect<unknown, E, R>,
+  change: (personId: KinPersonId) => Effect.Effect<unknown, E, R>,
   batchId = doc.files.own.newBatch(),
 ) {
   const personId = yield* personOf(actor);
   // Seen in Files first: a doc nobody may see there is no doc to change.
   yield* doc.files.get(orgId, actor, { id: doc.fileId });
-  const { owner } = yield* KinIdentity;
   // Files places the file itself below, as this person's change in this batch, so Undo is theirs.
-  yield* filedByCaller(change(personId, owner));
+  yield* filedByCaller(change(personId));
   // The doc's change is kept; its file catches up on the next sweep if this one fails.
   if (!(yield* doc.files.syncDoc(orgId, doc.recordId, { actor, batchId }))) return yield* LATE;
   const { item } = yield* doc.files.get(orgId, actor, { id: doc.fileId });
@@ -99,19 +95,21 @@ export const rename = Effect.fn("KinFiles.docs.rename")(function* (
 ) {
   const doc = yield* docItem(orgId, actor, [id]);
   if (doc === undefined) return yield* (yield* KinFiles).rename(orgId, actor, id, name);
-  const title = name.replace(/\.md$/i, "").trim() || name;
+  const checked = checkName(name);
+  if (typeof checked !== "string") return yield* invalid(checked.refused);
+  const title = checked.replace(/\.md$/i, "").trim() || checked;
   // The version it renames, so naming it back and forth is a new rename each time.
   const [at] = yield* doc.files.own.sql<{ version: number }>`SELECT MAX(version) AS version
     FROM kin_doc_versions WHERE org_id = ${orgId} AND record_id = ${doc.recordId}`;
-  return yield* throughDoc(orgId, actor, doc, (personId, owner) =>
+  return yield* throughDoc(orgId, actor, doc, (personId) =>
     Docs.retitleByHand(
       orgId,
       personId,
-      owner,
       { key: doc.key },
       {
         title,
-        originKey: `files-rename:${personId}:${doc.recordId}:${at?.version ?? 0}:${title}`,
+        fileName: checked,
+        originKey: `files-rename:${personId}:${doc.recordId}:${at?.version ?? 0}:${checked}`,
       },
     ),
   );
@@ -127,8 +125,8 @@ const deleted = (wanted: boolean) =>
     const files = yield* KinFiles;
     if (doc === undefined)
       return yield* wanted ? files.trash(orgId, actor, ids) : files.restore(orgId, actor, ids);
-    return yield* throughDoc(orgId, actor, doc, (personId, owner) =>
-      Docs.deleteByHand(orgId, personId, owner, { key: doc.key }, wanted),
+    return yield* throughDoc(orgId, actor, doc, (personId) =>
+      Docs.deleteByHand(orgId, personId, { key: doc.key }, wanted),
     );
   });
 export const trash = deleted(true);
@@ -205,8 +203,7 @@ const placeDoc = Effect.fn("KinFiles.docs.move")(function* (
             : undefined;
   if (filing === undefined) return yield* NOT_A_HOME;
   if (role === home) return yield* change();
-  const { owner } = yield* KinIdentity;
-  const refused = yield* Docs.fileRefusal(orgId, personId, owner, { key: doc.key }, filing);
+  const refused = yield* Docs.fileRefusal(orgId, personId, { key: doc.key }, filing);
   if (refused !== undefined) return yield* refused;
   // A draft (anywhere) going to Company, or an owner-only-turn doc (outside projects) going to
   // Company or a project, is kept to the owners in the move itself: nobody gains, and nothing
@@ -261,8 +258,8 @@ const refile = Effect.fn("KinFiles.docs.refile")(function* <E, R>(
     orgId,
     actor,
     doc,
-    (by, ownerNow) =>
-      Docs.fileByHand(orgId, by, ownerNow, { key: doc.key }, filing).pipe(
+    (by) =>
+      Docs.fileByHand(orgId, by, { key: doc.key }, filing).pipe(
         Effect.tapError(() =>
           putBack.pipe(
             Effect.catchCause((cause) =>

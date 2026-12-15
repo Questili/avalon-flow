@@ -41,7 +41,7 @@ import { KinChatHub } from "../chat/KinChatHub.ts";
 import { KinChatRepository } from "../chat/KinChatRepository.ts";
 import { turnHolds, turnChat } from "../lead/Audience.ts";
 import { readableFrom } from "../chat/sharing.ts";
-import { holdsSql } from "../people/KinHandovers.ts";
+import { holdsSql } from "../people/handoverRows.ts";
 import { textLocale, type TextClock } from "../work/companyProfile.ts";
 import { ownerZone } from "../work/recordRows.ts";
 import {
@@ -87,7 +87,10 @@ const socialAudience = Effect.fn("KinSocialCards.awaiting")(function* (
   chatId: KinChatId,
 ) {
   const sql = yield* SqlClient.SqlClient;
-  const awaiting = yield* sql<{ personId: KinPersonId; allowed: number }>`SELECT m.person_id AS "personId",
+  const awaiting = yield* sql<{
+    personId: KinPersonId;
+    allowed: number;
+  }>`SELECT m.person_id AS "personId",
       ${sql.literal(holdsSql("p.org_id", "p.person_id", "connections"))} AS allowed
     FROM kin_chat_members m JOIN kin_chats c USING (org_id, chat_id)
     JOIN kin_people p USING (org_id, person_id)
@@ -106,14 +109,12 @@ const cardTarget = Effect.fn("KinSocialCards.target")(function* (turn: {
   const lane = yield* turnChat(turn);
   const refused = new KinChatError({
     reason: "not_allowed",
-    message: "Social's cards need a chat only the owner or co-owners read.",
+    message: "Social's cards need a chat only owners read.",
   });
-  if (lane === undefined || !(yield* turnHolds(turn, "connections")))
-    return yield* refused;
+  if (lane === undefined || !(yield* turnHolds(turn, "connections"))) return yield* refused;
   const chatId = KinChatId.make(lane.chatId);
   const awaiting = yield* socialAudience(turn.orgId, chatId);
-  if (awaiting.length === 0)
-    return yield* refused;
+  if (awaiting.length === 0) return yield* refused;
   return { chatId, awaiting };
 });
 
@@ -255,10 +256,7 @@ export const refreshEditedPostCard = Effect.fn("KinSocialCards.refreshEditedPost
           ),
   };
   const state = yield* weekState(orgId, cardId, card);
-  const awaiting =
-    state.digest === null || state.replaced
-      ? []
-      : readers;
+  const awaiting = state.digest === null || state.replaced ? [] : readers;
   const done = state.posts.every((post) => ["removed", "cancelled", "posted"].includes(post.state));
   const at = iso(yield* Clock.currentTimeMillis);
   const widget = yield* repo.updateWidget({
@@ -405,7 +403,7 @@ const socialTap = Effect.fn("KinSocialCards.ownerTap")(function* (
   if (!(yield* socialAudience(widget.orgId, widget.chatId)).includes(KinPersonId.make(personId)))
     return yield* new KinChatError({
       reason: "not_allowed",
-      message: "Only the owner or a co-owner confirms posts.",
+      message: "Only an owner confirms posts.",
     });
 });
 

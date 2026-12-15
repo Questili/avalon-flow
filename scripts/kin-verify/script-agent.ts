@@ -357,10 +357,17 @@ function turnEvents(prompt: string) {
       continue;
     }
   }
-  // A mail rule's own words may carry the marker, so the turn its mail wakes runs that script.
+  // A mail rule's or scheduled task's own words may carry the marker, so its turn runs that script.
   const rule = /^> BEGIN QUOTE: mail rule, as turned on\n> ("[^\n]*")\n> END QUOTE$/m.exec(prompt);
+  const scheduled =
+    /^> BEGIN QUOTE: (?:owner request|request made in this chat) \(scheduled task\)\n> (\{[^\n]*\})\n> END QUOTE$/m.exec(
+      prompt,
+    );
   const ruled =
-    pulse === undefined || rule === null ? undefined : [...rule[1]!.matchAll(MARKER)].at(-1)?.[1];
+    (pulse !== undefined && rule !== null
+      ? [...rule[1]!.matchAll(MARKER)].at(-1)?.[1]
+      : undefined) ??
+    (scheduled === null ? undefined : [...scheduled[1]!.matchAll(MARKER)].at(-1)?.[1]);
   return { pulse, marker, ruled };
 }
 

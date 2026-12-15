@@ -66,7 +66,8 @@ const fromTurn = Effect.fnUntraced(function* (
   turn: OutsideMediaComposer,
   address: string,
 ): Effect.fn.Return<Verdict, SqlError, SqlClient.SqlClient> {
-  const decision = yield* webAddressForFetch({ orgId, ...turn }, address);
+  // After outside text, only an address a person gave loads by itself, never one that text showed.
+  const decision = yield* webAddressForFetch({ orgId, ...turn }, address, { seen: false });
   return decision._tag === "open"
     ? { load: "auto", fetchUrl: decision.url }
     : { load: "tap", fetchUrl: address };

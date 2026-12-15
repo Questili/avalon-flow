@@ -37,7 +37,7 @@ import { looksLikeSignInMail } from "../connections/mailSecretGuard.ts";
 import { type SenderCheckReason, type SenderCheckVerdict } from "../connections/MailText.ts";
 import { DAY_MS } from "../durations.ts";
 import { KinEventQueue } from "../lead/KinEventQueue.ts";
-import { holdsSql } from "../people/KinHandovers.ts";
+import { holdsSql } from "../people/handoverRows.ts";
 import { requireOwnerZone } from "../work/recordRows.ts";
 import { mailGapCatchUpOf } from "./mailGapCatchUp.ts";
 import { mailRuleContentHash } from "./ruleContent.ts";

@@ -91,8 +91,7 @@ const sourceOf = Effect.fn("KinMailRules.proposalSource")(function* (
   yield* mailRuleDirectLead(turn.orgId, source.personId, turn.agentId, source.chatId).pipe(
     Effect.catchTags({ KinChatError: () => directChatOnly }),
   );
-  if (!(yield* turnHolds(turn, "connections")))
-    return yield* directChatOnly;
+  if (!(yield* turnHolds(turn, "connections"))) return yield* directChatOnly;
   return { _tag: "person" as const, orgId: turn.orgId, personId: source.personId };
 });
 

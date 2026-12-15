@@ -177,7 +177,7 @@ describe("kinMailRuleState: the state → sentence table", () => {
       {
         label: "Paused",
         tone: "quiet",
-        detail: "Paused by the owner or a co-owner.",
+        detail: "Paused by an owner.",
         needsLead: false,
       },
     ],
@@ -222,7 +222,7 @@ describe("kinMailRuleState: the state → sentence table", () => {
       {
         label: "Paused",
         tone: "quiet",
-        detail: "Paused by the owner or a co-owner.",
+        detail: "Paused by an owner.",
         needsLead: true,
       },
     ],
@@ -265,7 +265,7 @@ describe("kinMailRuleState: the state → sentence table", () => {
         label: "Held",
         tone: "attention",
         detail:
-          "Held: Meera turned this on and is no longer an owner or co-owner. An owner or co-owner can turn it on again.",
+          "Held: Meera turned this on and is no longer an owner. An owner can turn it on again.",
         needsLead: false,
       },
     ],
@@ -275,7 +275,7 @@ describe("kinMailRuleState: the state → sentence table", () => {
         label: "Held",
         tone: "attention",
         detail:
-          "Held: Meera turned this on and is no longer an owner or co-owner. An owner or co-owner can turn it on again.",
+          "Held: Meera turned this on and is no longer an owner. An owner can turn it on again.",
         needsLead: false,
       },
     ],
@@ -285,7 +285,7 @@ describe("kinMailRuleState: the state → sentence table", () => {
         label: "Held",
         tone: "attention",
         detail:
-          "Held: the person who set it up turned this on and is no longer an owner or co-owner. An owner or co-owner can turn it on again.",
+          "Held: the person who set it up turned this on and is no longer an owner. An owner can turn it on again.",
         needsLead: false,
       },
     ],
@@ -712,7 +712,7 @@ describe("kinMailRulesRead: loading, empty, error and an older server", () => {
         Cause.fail(
           new KinChatError({
             reason: "not_allowed",
-            message: "Only the owner or a co-owner can manage mail rules.",
+            message: "Only an owner can manage mail rules.",
           }),
         ),
       ),
@@ -888,7 +888,7 @@ describe("kinMailRuleHistoryRows: what matched, when, and what happened", () => 
         holdReason: "setter_demoted" as const,
         runOutcome: "held" as const,
       },
-      "Held: the person who set it up is no longer an owner or co-owner",
+      "Held: the person who set it up is no longer an owner",
       "attention",
     ],
     [
@@ -1195,7 +1195,7 @@ describe("kinMailRuleBreaks: addresses never cut, broken only after @ and .", ()
       "From orders@junipercold.example or tidewater.example",
       ["From orders@", "junipercold.", "example or tidewater.", "example"],
     ],
-    ["Paused by the owner or a co-owner.", ["Paused by the owner or a co-owner."]],
+    ["Paused by an owner.", ["Paused by an owner."]],
     ["Filed it. Then tell me", ["Filed it. Then tell me"]],
   ])("%s", (text, parts) => {
     expect(kinMailRuleBreaks(text)).toEqual(parts);
@@ -1761,7 +1761,7 @@ describe("createKinMailRuleCardActions: a tap posts once, through the card's act
     ],
     [
       "not_allowed",
-      "Only the owner or a co-owner can answer this mail rule card.",
+      "Only an owner can answer this mail rule card.",
       { kind: "error", holding: false },
     ],
     [

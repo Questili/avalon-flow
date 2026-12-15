@@ -44,12 +44,13 @@ import {
   canChatAudienceReadWidget,
   canPersonReadCard,
   canPersonReadChoiceWidget,
+  ownExpenseWidget,
   sendAskLine,
 } from "../chat/privateCards.ts";
 import { KinChatRepository } from "../chat/KinChatRepository.ts";
 import { KinChatService, type ServiceError } from "../chat/KinChatServiceKey.ts";
 import type { PersonIdentity } from "../chat/KinIdentity.ts";
-import { markPrivate, privateTo } from "../connections/privateTurn.ts";
+import { confinedAsker, markPrivate, privateTo } from "../connections/privateTurn.ts";
 import { DAY_MS } from "../durations.ts";
 import { KinEventQueue } from "../lead/KinEventQueue.ts";
 import * as LeadAccess from "../lead/LeadAccess.ts";
@@ -61,13 +62,13 @@ import {
   mailOutcome,
 } from "../lead/cardTapDeliveries.ts";
 import { hashedEventId } from "../lead/eventIds.ts";
-import { mayReadChat, turnAsker } from "../lead/Audience.ts";
+import { mayReadChat } from "../lead/Audience.ts";
 import { OUTSIDE_ASK, outsideStamp, stampEvent, storedStamp } from "../lead/OutsideContent.ts";
 import { retell } from "../pulse/retell.ts";
 import { REFUSAL_WORDS } from "../refusalWords.ts";
 import { answerFromWords } from "./answerFromWords.ts";
 import { isOwnerLevelSql, ownerLevel, ownsAgent } from "../people/KinAccess.ts";
-import { holders, holds } from "../people/KinHandovers.ts";
+import { holders, holds } from "../people/handoverRows.ts";
 import { personHoldNow } from "../triggers/quietHold.ts";
 import { hoursStartAfter } from "../triggers/quietHours.ts";
 import {
@@ -79,6 +80,7 @@ import {
   isMailAskPlan,
   isMoneyAskPlan,
   isStalePlan,
+  ownExpenseCard,
   staleRetell,
   planFor,
   sealPlans,
@@ -391,6 +393,8 @@ const mayAnswerRole = Effect.fn("KinAsks.mayAnswerRole")(function* (
   if (ask.handover != null) return (yield* holders(ask.orgId, ask.handover)).has(personId);
   if (yield* ownerLevel(ask.orgId, personId)) return true;
   if (ask.recipient !== "person") return false;
+  // Below the owner level, a card for a cost its own person paid (`owedExpense.ts`).
+  if (yield* ownExpenseWidget(ask.orgId, personId, ask.widgetId)) return true;
   const thing = cardHandover([...(yield* plansOf(ask.orgId, ask.widgetId)).values()]);
   return thing !== undefined && (yield* holds(ask.orgId, personId, thing));
 });
@@ -507,12 +511,13 @@ const make = Effect.gen(function* () {
     const outside = yield* outsideStamp({ orgId, wakeupId });
     const privatePerson = yield* privateTo({ orgId, wakeupId });
     if (outside !== undefined || privatePerson !== null) {
-      const asker = yield* turnAsker({ orgId, agentId, wakeupId });
+      const direct = yield* personOfChat(orgId, askerChatId);
+      const asker = yield* confinedAsker({ orgId, agentId, wakeupId }, direct);
       if (
         typeof input.to !== "string" ||
         asker !== input.to ||
         (privatePerson !== null && privatePerson !== asker) ||
-        (yield* personOfChat(orgId, askerChatId)) !== asker
+        direct !== asker
       )
         return yield* invalid(OUTSIDE_ASK);
     }
@@ -905,7 +910,7 @@ const make = Effect.gen(function* () {
           ...(where.protectedAsk && !namedHolder ? { protected: true } : {}),
         };
       }),
-      ...(where.owner ? { status: { text: "Owner or co-owner" } } : {}),
+      ...(where.owner ? { status: { text: "Owners" } } : {}),
     });
     if (
       (card.blocks !== undefined &&
@@ -973,7 +978,6 @@ const make = Effect.gen(function* () {
       const entry = entryFor(one.plan);
       return (
         isCompanyAskPlan(one.plan) ||
-        one.plan.kind === "create_list" ||
         entry?.protected === true ||
         (entry !== undefined && entry.tapper !== "turn_people")
       );
@@ -1075,6 +1079,13 @@ const make = Effect.gen(function* () {
     if (
       protectedAsk &&
       !isOwner &&
+      !(
+        !owner &&
+        ownExpenseCard(
+          plans.map((one) => one?.plan),
+          personId,
+        )
+      ) &&
       (thing === undefined || !(yield* holds(orgId, personId, thing)))
     )
       return yield* notAllowed;

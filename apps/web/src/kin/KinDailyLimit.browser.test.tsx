@@ -111,11 +111,11 @@ describe("Settings → Daily limit", () => {
     expect(page.getByRole("combobox", { name: "Daily limit" }).elements()).toHaveLength(0);
   });
 
-  it("tells only the owner where limits are switched on", async () => {
+  it("tells both owners where limits are switched on", async () => {
     setup(false, "co_owner");
     await using _screen = await render(setting());
     await expect.element(page.getByText(OFF)).toBeVisible();
-    expect(page.getByText(WHERE).elements()).toHaveLength(0);
+    await expect.element(page.getByText(WHERE)).toBeVisible();
   });
 
   it("with limits on, offers the choice and saves it, and says nothing of them being off", async () => {

@@ -145,6 +145,8 @@ const MEMBER = [
   "kin.groups.removeMember",
   "kin.groups.rename",
   "kin.groups.setLead",
+  "kin.lead.instructions",
+  "kin.lead.instructions.set",
   "kin.lead.interrupt",
   "kin.leads.list",
   "kin.media.issueUrl",
@@ -232,6 +234,7 @@ const MEMBER = [
   "kin.work.dealStages",
   "kin.work.dealStep",
   "kin.work.deals",
+  "kin.work.defineList",
   "kin.work.discuss",
   "kin.work.exportContacts",
   "kin.work.get",
@@ -262,6 +265,7 @@ const MEMBER = [
   "kin.work.update",
   "kin.work.updateContact",
   "kin.work.updateDeal",
+  "kin.work.updateList",
   "kin.work.updateParty",
   "kin.work.updateProject",
 ];
@@ -279,7 +283,7 @@ const accessLayer = KinIdentity.layer.pipe(
 );
 it.layer(accessLayer)("KIN_RPC_ACCESS", (it) => {
   it.effect(
-    "lets the owner do everything, a co-owner all but change kinds, a member only their own, read per call",
+    "checks the current level per call: both owners can use every method and teammates only their own",
     () =>
       Effect.gen(function* () {
         const sql = yield* SqlClient.SqlClient;
@@ -381,7 +385,8 @@ it.layer(accessLayer)("KIN_RPC_ACCESS", (it) => {
         assert.deepStrictEqual(
           ownerLevelRows.filter(
             (method) =>
-              kinRpcAccess(method) !== "owner_level" ||
+              kinRpcAccess(method) !==
+                (method.startsWith("kin.memory.") ? "handover:agents" : "owner_level") ||
               !table.coOwner.includes(method) ||
               table.member.includes(method),
           ),
@@ -389,7 +394,7 @@ it.layer(accessLayer)("KIN_RPC_ACCESS", (it) => {
         );
         assert.deepStrictEqual(
           methods.filter((method) => !table.coOwner.includes(method)),
-          ["kin.people.setAccess", "kin.people.setOwnerName"],
+          [],
         );
         assert.deepStrictEqual(table.member, MEMBER);
         assert.isFalse(
@@ -537,6 +542,27 @@ it.layer(accessLayer)("KIN_RPC_ACCESS", (it) => {
           assert.isFalse(yield* allowed("ravi", method));
           assert.isTrue(yield* allowed("meera", method));
         }
+        yield* sql`INSERT INTO kin_handovers (org_id, person_id, thing, given_by, given_at)
+          VALUES (${orgId}, 'ravi', 'connections', 'kin-default-owner', 1)`;
+        for (const method of [
+          "kin.connections.list",
+          "kin.connections.update",
+          "kin.connections.moveMailbox",
+          "kin.mailRules.create",
+          "kin.github.repos.set",
+          "kin.pictures.set",
+          "kin.social.list",
+        ])
+          assert.isTrue(yield* allowed("ravi", method), method);
+        for (const method of [
+          "kin.connections.setKey",
+          "kin.connections.setSignInClient",
+          "kin.connections.sendEdited",
+          "kin.github.connect.start",
+          "kin.social.check",
+        ])
+          assert.isFalse(yield* allowed("ravi", method), method);
+        yield* sql`DELETE FROM kin_handovers WHERE org_id = ${orgId} AND person_id = 'ravi' AND thing = 'connections'`;
         // Someone the org doesn't know is refused, not admitted as a member of nothing.
         assert.isFalse(yield* allowed("stranger", "kin.work.recordPayment"));
         // Team memory is the owner's call: a co-owner (now Meera) may set it, a member never.

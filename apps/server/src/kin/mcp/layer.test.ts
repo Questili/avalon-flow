@@ -1,4 +1,3 @@
-import { PERSONAL_RUN_TOOLS } from "../scheduled/personalTools.ts";
 import { McpSignIn } from "../../mcpApps/McpSignIn.ts";
 import { WorkspaceFolders } from "../../workspace/WorkspaceFolders.ts";
 import * as ScheduledTasks from "../triggers/scheduledTasks.ts";
@@ -59,7 +58,6 @@ import {
   EventId,
   KIN_HOST_POLICY,
   KinAgentId,
-  KinHandoverThing,
   KinMemoryItemId,
   KinOrgId,
   KinPersonId,
@@ -229,7 +227,6 @@ import { GitVcsDriver } from "../../vcs/GitVcsDriver.ts";
 import { VcsStatusBroadcaster } from "../../vcs/VcsStatusBroadcaster.ts";
 import { DocumentText } from "../../provider/DocumentText.ts";
 import { ProviderRegistry } from "../../provider/ProviderRegistry.ts";
-const isHandover = Schema.is(KinHandoverThing);
 const decodeToolList = Schema.decodeUnknownSync(
   Schema.fromJsonString(
     Schema.Struct({
@@ -580,9 +577,9 @@ it.effect.each(["enabled", "disabled", "run-now"] as const)(
         const http = yield* HttpRouter.toHttpEffect(routes);
         // The wake-up runner, the chat wake bridge, the worker tracker, the finished-task watch
         // and its five-minute look again, the Work import, the issued amounts check, archiving earlier projects, offline notices,
-        // the document toolchain warm-up, and the scheduler's tick with its look in Sent and Space workflows.
+        // the document toolchain warm-up, the research helpers' sweep, and the scheduler's tick with its look in Sent and Space workflows.
         if (mode !== "run-now")
-          assert.strictEqual(yield* Queue.size(runnerStarts), enabled ? 13 : 0);
+          assert.strictEqual(yield* Queue.size(runnerStarts), enabled ? 14 : 0);
         const services = yield* Deferred.await(ready);
         const kin = Context.get(services, Kin.KinServer);
         const registry = Context.get(services, McpSessions.McpSessionRegistry);
@@ -1016,11 +1013,6 @@ it.effect.each(["enabled", "disabled", "run-now"] as const)(
         const discovered = (thread: ThreadId = threadId) =>
           Effect.filter(Object.keys(SHARED_TOOLS), (name) =>
             visibleOnKinEndpoint(name, thread).pipe(Effect.provideService(Kin.KinServer, kin)),
-          );
-        for (const name of yield* discovered(ThreadId.make("kin-shared:lead-group")))
-          assert.isTrue(
-            PERSONAL_RUN_TOOLS.has(name) || isHandover(Reflect.get(SHARED_TOOLS, name)),
-            `Unclassified personal-run tool: ${name}`,
           );
         const ownerListSha = Context.get(services, KinAgentSessions).lastToolList(threadId);
         const ownerRoster = yield* bodyOf(toolList);
@@ -3538,9 +3530,7 @@ it.effect.each(["enabled", "disabled", "run-now"] as const)(
         yield* sql`UPDATE kin_chats SET kind = 'direct', team_id = NULL, direct_key = ${direct!.directKey}
           WHERE chat_id = ${chat.chatId}`;
         yield* sql`UPDATE kin_people SET access = 'member' WHERE person_id = ${person.personId}`;
-        expect
-          .soft(yield* propose(proposal))
-          .toContain("Only the owner or a co-owner can manage mail rules.");
+        expect.soft(yield* propose(proposal)).toContain("Only an owner can manage mail rules.");
         yield* sql`UPDATE kin_people SET access = 'co_owner' WHERE person_id = ${person.personId}`;
         // Reading an email in the same turn still lets an owner/co-owner get the Confirm card.
         yield* sql`INSERT INTO kin_wakeup_outside_reads (org_id, wakeup_id, read_at, source)
@@ -3694,9 +3684,7 @@ it.effect.each(["enabled", "disabled", "run-now"] as const)(
             .soft(yield* refused({ ...action, revision: action.revision + 1 }))
             .toBe("This mail rule card has changed, so open the latest card.");
           yield* sql`UPDATE kin_people SET access = 'member' WHERE person_id = ${person.personId}`;
-          expect
-            .soft(yield* refused())
-            .toBe("Only the owner or a co-owner can answer this mail rule card.");
+          expect.soft(yield* refused()).toBe("Only an owner can answer this mail rule card.");
           yield* sql`UPDATE kin_people SET access = 'co_owner' WHERE person_id = ${person.personId}`;
           yield* sql`UPDATE kin_connections SET removed_at = 1 WHERE connection_id = ${proposal.connectionId}`;
           const noMailbox =

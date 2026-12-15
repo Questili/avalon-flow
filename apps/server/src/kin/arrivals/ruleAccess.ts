@@ -4,7 +4,7 @@ import * as SqlClient from "effect/sql/SqlClient";
 
 import { MAIL_PRESETS } from "../connections/mailProviders.ts";
 import { directKey } from "../lead/LeadAccess.ts";
-import { holdsSql } from "../people/KinHandovers.ts";
+import { holdsSql } from "../people/handoverRows.ts";
 import { turnThreadSql } from "../lead/turnThread.ts";
 
 export const ruleSetter = Effect.fn("KinMailRules.setter")(function* (

@@ -75,10 +75,9 @@ export const teammateWipeBlock = Effect.fn("KinChatSharing.teammateWipeBlock")(f
         OR EXISTS (SELECT 1 FROM kin_widgets w WHERE w.org_id = ${chat.orgId}
           AND w.chat_id = ${chat.chatId} AND w.type = 'approval' AND w.closed_at IS NULL)) AS open`;
   if (row === undefined || row.caller === 1) return undefined;
-  if (row.owners === 1)
-    return `An owner or co-owner is in this group, so only the owner or a co-owner can ${action} it.`;
+  if (row.owners === 1) return `An owner is in this group, so only an owner can ${action} it.`;
   if (action === "clear" && row.open === 1)
-    return "A Confirm card here still waits on someone's tap. Clear the group once it is answered, or ask the owner or a co-owner.";
+    return "A Confirm card here still waits on someone's tap. Clear the group once it is answered, or ask an owner.";
   return undefined;
 });
 

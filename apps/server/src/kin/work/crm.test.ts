@@ -1,4 +1,5 @@
 import * as KinChatHub from "../chat/KinChatHub.ts";
+import { handoverList } from "../people/handoverTool.ts";
 import * as KinChatRepository from "../chat/KinChatRepository.ts";
 import { moneyInCheck } from "./statements/moneyInCheck.ts";
 import * as KinShell from "../shell/KinShell.ts";
@@ -529,9 +530,9 @@ it.effect("client tax number aliases go through the India check in both record w
 const fieldTurns = ["the owner", "a co-owner", "a teammate", "two teammates together"] as const;
 const OK = "ok";
 const HOLDS = "refused: Only whoever holds <key>, or gave it to them, can change it.";
-const OWNERS = "refused: Only the owner or a co-owner changes that.";
+const OWNERS = "refused: Only an owner changes that.";
 const CRM =
-  "refused: Only the owner or a co-owner sets a client's terms, tax details, address, billing contact, Keep private or who looks after it, or closes it.";
+  "refused: Only an owner sets a client's terms, tax details, address, billing contact, Keep private or who looks after it, or closes it.";
 const UNSEEN = "refused: No entry <key> in Work.";
 const PRINTED =
   "refused: Invoices to this client leave the tax to the client and print this number. Turn off Accounts for the tax themselves first. Nothing changed.";
@@ -1633,7 +1634,7 @@ it.effect("a project lead edits only their own project's details, not its access
       }).pipe(Effect.flip),
       {
         reason: "not_allowed",
-        message: "Only the owner or a co-owner can change whether this is a campaign.",
+        message: "Only an owner can change whether this is a campaign.",
       },
     );
     assert.propertyVal(
@@ -3144,6 +3145,8 @@ it.effect("every Work tool whose result shows the lead a sensitive entry marks i
         false,
       ],
       space_catalogue: [Effect.exit(SpaceMcp.catalogue(scope, {})), false],
+      // Who holds what names people and things, never an entry.
+      handover: [Effect.exit(handoverList(scope, { action: "list" })), false],
       touch_log: [
         LeadClients.logTouch(scope, {
           sourceEventId: "ask-event",
@@ -4469,7 +4472,7 @@ it.effect(
       }).pipe(Effect.flip);
       assert.deepInclude(kept, {
         reason: "not_allowed",
-        message: `${held.key} is part of a project for another client, so it keeps that client. The owner or a co-owner can take it out of the project first.`,
+        message: `${held.key} is part of a project for another client, so it keeps that client. An owner can take it out of the project first.`,
       });
       const still = yield* OwnerWork.get([owner], { orgId, key: held.key });
       assert.deepStrictEqual([still.project?.key, still.party?.key], ["P-1", "C-1"]);
@@ -4552,7 +4555,7 @@ it.effect(
         );
       assert.deepInclude(yield* into(onIt.key), {
         reason: "not_allowed",
-        message: "Only the owner, a co-owner or that project's lead can put a task in it.",
+        message: "Only an owner or that project's lead can put a task in it.",
       });
       assert.strictEqual((yield* into(offIt.key)).reason, "not_found");
       const refiled = yield* OwnerWork.update([mate], {
@@ -5377,7 +5380,7 @@ it.effect(
         (yield* refused([
           { list: "clients", title: "Invented Tallmoor Freight", terms: "Invented net 30" },
         ])).message,
-        "Only the owner or a co-owner sets a client's terms",
+        "Only an owner sets a client's terms",
       );
       // A prospect is theirs only as their form makes it: no terms, nobody else to look after it.
       for (const extra of [{ terms: "Invented net 30" }, { owner: "owner" }])
@@ -5385,7 +5388,7 @@ it.effect(
           (yield* refused([
             { list: "clients", title: "Invented Tallmoor Freight", kind: "prospect", ...extra },
           ])).message,
-          "Only the owner or a co-owner sets a client's terms",
+          "Only an owner sets a client's terms",
         );
       assert.deepStrictEqual(yield* stored(), []);
       // A client or vendor of their own is theirs to add through their agent too.
@@ -5501,13 +5504,13 @@ it.effect(
         const decoded = yield* decodeCreate({ sourceEventId: "mate-event", records: [record] });
         assert.include(
           (yield* refused(decoded.records)).message,
-          "Only the owner or a co-owner sets a client's terms",
+          "Only an owner sets a client's terms",
         );
         const key = prospect!.key;
         const input = yield* decodeUpdate({ key, sourceEventId: "mate-event", ...change });
         assert.include(
           (yield* LeadWork.update(scope, { ...input, key }).pipe(Effect.flip)).message,
-          "Only the owner or a co-owner",
+          "Only an owner",
         );
       }
       // Not its client or label, and not a contact on a client someone else looks after.
@@ -5522,9 +5525,9 @@ it.effect(
         clientRequestId: "odd",
       });
       for (const [key, change, message] of [
-        [ingridRow!.key, { client: "Invented Acme" }, "Only the owner or a co-owner sets"],
-        [ingridRow!.key, { sensitive: true as const }, "Only the owner or a co-owner sets"],
-        [odd.key, { phones: ["+00 2", "+00 3"] }, "Only whoever looks after"],
+        [ingridRow!.key, { client: "Invented Acme" }, "Only an owner sets"],
+        [ingridRow!.key, { sensitive: true as const }, "Only an owner sets"],
+        [odd.key, { phones: ["+00 2", "+00 3"] }, "Only the person who looks after"],
       ] as const)
         assert.include(
           (yield* LeadWork.update(scope, { key, sourceEventId: "mate-event", ...change }).pipe(
@@ -5543,7 +5546,7 @@ it.effect(
         (yield* refused([
           { list: "contacts", title: "Invented Odd", client: "Invented Acme", phone: "+00 1" },
         ])).message,
-        "Only whoever looks after",
+        "Only the person who looks after",
       );
       assert.include(
         (yield* refused([
@@ -5554,7 +5557,7 @@ it.effect(
             sensitive: true,
           },
         ])).message,
-        "Only the owner or a co-owner sets a client's terms",
+        "Only an owner sets a client's terms",
       );
       const row = (yield* Clients.parties([mate], { orgId, owner: me })).parties.find(
         (one) => one.key === prospect!.key,
@@ -8182,7 +8185,7 @@ it.effect(
       // Why the agent's reads come back short: the place that is off, as Mate's screens say it,
       // whatever is or isn't hidden. Ravi is found by his name; by words only in his notes, not.
       const offFor = (place: string) =>
-        `${place} is off for Mate: only the owner or a co-owner can turn it on, in Settings → Team.`;
+        `${place} is off for Mate: only an owner can turn it on, in Settings → Team.`;
       const asked = Effect.gen(function* () {
         const byName = yield* LeadWork.query(scope, { list: "contacts", text: "Ravi" });
         const byNotes = yield* LeadWork.query(scope, { list: "contacts", text: "mobile" });

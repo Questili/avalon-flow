@@ -53,7 +53,7 @@ import * as Hub from "../chat/KinChatHub.ts";
 import * as Repository from "../chat/KinChatRepository.ts";
 import { KinIdentity, type PersonIdentity } from "../chat/KinIdentity.ts";
 import { DREAM_LEFT_OUT_PREFIX } from "../dreaming/checkDream.ts";
-import { mayDo, ownerLevel } from "../people/KinAccess.ts";
+import { isOwnerLevelSql, ownerLevel } from "../people/KinAccess.ts";
 import { endedBy } from "./frontMatter.ts";
 import { CHAT_SOURCE, readableSources } from "./quoteAccess.ts";
 import type { MemoryItem } from "./MemoryCache.ts";
@@ -223,10 +223,7 @@ const refused = (reason: KinChatError["reason"], message: string) =>
   new KinChatError({ reason, message });
 const notFound = refused("not_found", "Avalon Flow record not found.");
 const notAllowed = refused("not_allowed", "Only the agent's owner can undo its memory changes.");
-const rulesNotAllowed = refused(
-  "not_allowed",
-  "Only the owner or a co-owner can see or change standing rules.",
-);
+const rulesNotAllowed = refused("not_allowed", "Only an owner can see or change standing rules.");
 const ownerOnly = refused("not_allowed", "Only the owner can see or change this.");
 const unavailable = refused("unavailable", "Avalon Flow memory is unavailable. Try again.");
 const stale = refused("conflict", "This changed again since, so it wasn't undone.");
@@ -239,6 +236,8 @@ const previewOf = ({ head, body }: MemoryItem) =>
   cutText(oneLine(head.what ?? body), PREVIEW_MAX, { trimEnd: true });
 
 const make = Effect.gen(function* () {
+  // Importing the handover service during provider setup would load the adapter again.
+  const { holds } = yield* Effect.promise(() => import("../people/KinHandovers.ts"));
   const sql = yield* SqlClient.SqlClient;
   const repo = yield* Repository.KinChatRepository;
   const hub = yield* Hub.KinChatHub;
@@ -336,7 +335,7 @@ const make = Effect.gen(function* () {
       const caller = (yield* identity.resolve(session)).find((person) => person.orgId === orgId);
       if (
         caller === undefined ||
-        !(yield* mayDo(orgId, caller.personId, "owner_level").pipe(
+        !(yield* holds(orgId, caller.personId, "agents").pipe(
           Effect.mapError(() => rulesNotAllowed),
         ))
       )
@@ -386,6 +385,7 @@ const make = Effect.gen(function* () {
     if (person === undefined) return yield* notFound;
     if (
       person.orgId !== owner.orgId ||
+      // What agents remember holds money and client facts, so it is no handover's: owners only.
       !(yield* ownerLevel(orgId, person.personId).pipe(
         Effect.provideService(SqlClient.SqlClient, sql),
         Effect.orElseSucceed(() => false),
@@ -401,8 +401,8 @@ const make = Effect.gen(function* () {
     orgId: KinOrgId,
   ) {
     const found = yield* ownerOf(people, orgId);
-    const [here] = yield* sql`SELECT 1 AS one FROM kin_people WHERE org_id = ${orgId}
-      AND person_id = ${found.person.personId} AND removed_at IS NULL`.pipe(
+    const [here] = yield* sql`SELECT 1 AS one FROM kin_people p WHERE org_id = ${orgId}
+      AND person_id = ${found.person.personId} AND removed_at IS NULL AND ${sql.literal(isOwnerLevelSql("p"))}`.pipe(
       Effect.orElseSucceed(() => []),
     );
     if (here === undefined) return yield* ownerOnly;

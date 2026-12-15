@@ -29,16 +29,26 @@ import {
 } from "../chat/KinChatServiceKey.ts";
 import { isNotChecked, KinConnections, type StaleAsk } from "../connections/ConnectionsService.ts";
 import { messageOutsideStamp, questionOutsideStamp, storedStamp } from "../lead/OutsideContent.ts";
+import { sendHeldRelay } from "../lead/relayCard.ts";
 import { cardDecision } from "../memory/decisions.ts";
 import { KinMemoryChanges } from "../memory/MemoryChanges.ts";
+import { runAgentCreation } from "../lead/agentUpdate.ts";
 import { ownerLevel } from "../people/KinAccess.ts";
 import { answerCard } from "../questions/openQuestions.ts";
 import { dismissQuestion, undismissQuestion } from "../questions/dismissed.ts";
 import { answerReceiptCard } from "../gendocs/receiptProposals.ts";
 import { receiptDocument } from "../gendocs/receipts.ts";
+import { remakeForEntry } from "../gendocs/make.ts";
 import { answerCurrencyCard } from "./statements/statementReview.ts";
 import * as CardActions from "../widgets/cardActions.ts";
-import { archiveCards, isCharacterPlan, isFactCard, isQuiet } from "../widgets/cardPlans.ts";
+import {
+  archiveCards,
+  isCharacterPlan,
+  isFactCard,
+  isPrivateShare,
+  isQuiet,
+  isStalePlan,
+} from "../widgets/cardPlans.ts";
 import { KinRecords } from "./KinRecords.ts";
 import { answerUnconfirmed } from "./unconfirmedFacts.ts";
 import { iso } from "../dayText.ts";
@@ -76,6 +86,7 @@ export const answerChoice = Effect.fn("KinCardAnswers.answer")(function* (
     );
     return { title: "Applied", text: "You can undo these changes in Files → Activity." };
   }
+  if (input.plan?.kind === "agent_create") return yield* runAgentCreation(input, input.plan);
   if (input.plan?.kind === "space_archive") {
     const shown = input.plan;
     if (input.via !== "tap" || input.personId !== shown.personId)
@@ -155,6 +166,8 @@ export const answerChoice = Effect.fn("KinCardAnswers.answer")(function* (
     if (input.plan.kind === "mail_send")
       yield* sql.afterCommit(afterTap(sendConfirmed(input, input.plan.connectionAskId), scope));
     if (input.plan.kind === "mail_cancel") yield* sql.afterCommit(tasksReread(input.orgId));
+    if (input.plan.kind === "relay_send")
+      yield* sql.afterCommit(afterTap(sendHeldRelay(input.orgId, input.plan), scope));
     return done;
   }
   // Kin's own route, suggestion, sender, leaver, quiet-run, character and fact cards: no decision
@@ -166,7 +179,10 @@ export const answerChoice = Effect.fn("KinCardAnswers.answer")(function* (
     input.plan?.kind === "leaver" ||
     input.plan?.kind === "undo_repaid" ||
     (input.plan !== undefined &&
-      (isQuiet(input.plan) || isCharacterPlan(input.plan) || isFactCard(input.plan)))
+      (isQuiet(input.plan) ||
+        isCharacterPlan(input.plan) ||
+        isPrivateShare(input.plan) ||
+        isFactCard(input.plan)))
   )
     return yield* CardActions.run(input, input.plan, {
       records: yield* KinRecords,
@@ -258,6 +274,23 @@ export const answerChoice = Effect.fn("KinCardAnswers.answer")(function* (
           key: made.key,
           number: made.number,
           requester: { _tag: "owner", personId: made.personId as KinPersonId, writer: made.writer },
+          admit: Effect.void,
+        }),
+        scope,
+      ),
+    );
+  // An Issue tap's documents are made again with the number once it commits, as Issue on screen does.
+  if (input.plan?.kind === "issue_invoice" && ran !== undefined && !isStalePlan(ran))
+    yield* sql.afterCommit(
+      afterTap(
+        remakeForEntry({
+          orgId: input.orgId,
+          entryKey: input.plan.key,
+          requester: {
+            _tag: "owner",
+            personId: input.personId,
+            writer: { actor: { _tag: "person", personId: input.personId }, via: "owner" },
+          },
           admit: Effect.void,
         }),
         scope,

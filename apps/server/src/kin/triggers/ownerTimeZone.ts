@@ -27,7 +27,7 @@ const notFound = new KinChatError({
 });
 const notAllowed = new KinChatError({
   reason: "not_allowed",
-  message: "Only the owner or a co-owner can set Avalon Flow's time zone.",
+  message: "Only an owner can set Avalon Flow's time zone.",
 });
 const invalid = new KinChatError({
   reason: "invalid_state",

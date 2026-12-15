@@ -1001,118 +1001,123 @@ it.effect(
   },
 );
 
-it.effect.each(["co_owner", "holder"] as const)("Social’s full seat and confirmation follow the %s in their own chat", (role) => {
-  const { fake, run } = harness();
-  return run(
-    Effect.gen(function* () {
-      yield* setUp;
-      const social = yield* KinSocial;
-      const chats = yield* Chat.KinChatService;
-      const sql = yield* SqlClient.SqlClient;
-      yield* connectGroup(fake, { kind: "own" }, OWN);
-      const mate = KinPersonId.make("mate");
-      const member = KinPersonId.make("social-member");
-      if (role === "co_owner") yield* sql`UPDATE kin_people SET access = 'co_owner' WHERE org_id = ${orgId} AND person_id = ${mate}`;
-      else yield* sql`INSERT INTO kin_handovers (org_id, person_id, thing, given_by, given_at)
-        VALUES (${orgId}, ${mate}, 'connections', ${owner}, ${NOW})`;
-      yield* sql`INSERT INTO kin_people (person_id, org_id, handle, display_name, created_at, access)
-      VALUES (${member}, ${orgId}, 'beryl', 'Beryl', ${iso(NOW)}, 'member')`;
-      const threadId = scope.thread!.threadId;
-      const turn = { orgId, agentId: lead, wakeupId: "turn-1" };
-      const post = {
-        group: "our own",
-        account: "linkedin",
-        caption: "The spring launch is next week.",
-        at: iso(NOW + DAY),
-      };
-      const { postId } = (yield* social.draft(scope, post)) as { postId: string };
-      const results = [];
-      const probe = <A, E, R>(action: Effect.Effect<A, E, R>) =>
-        action.pipe(
-          Effect.match({
-            onFailure: (error) => (isKinError(error) ? error.message : String(error)),
-            onSuccess: () => "allowed",
-          }),
-        );
-      for (const [personId, caption] of [
-        [owner, "First"],
-        [mate, "Second"],
-        [member, "Third"],
-      ] as const) {
-        const caller = person(personId)[0]!;
-        const { chatId } =
-          personId === owner
-            ? { chatId: KinChatId.make(`chat-${orgId}`) }
-            : yield* chats.createDirect(caller, { orgId, agentId: lead });
-        if (personId === owner)
-          yield* sql`INSERT INTO kin_agent_threads (thread_id, org_id, agent_id, started_at, chat_id)
-          VALUES (${threadId}, ${orgId}, ${lead}, ${iso(NOW)}, NULL)`;
+it.effect.each(["co_owner", "holder"] as const)(
+  "Social’s full seat and confirmation follow the %s in their own chat",
+  (role) => {
+    const { fake, run } = harness();
+    return run(
+      Effect.gen(function* () {
+        yield* setUp;
+        const social = yield* KinSocial;
+        const chats = yield* Chat.KinChatService;
+        const sql = yield* SqlClient.SqlClient;
+        yield* connectGroup(fake, { kind: "own" }, OWN);
+        const mate = KinPersonId.make("mate");
+        const member = KinPersonId.make("social-member");
+        if (role === "co_owner")
+          yield* sql`UPDATE kin_people SET access = 'co_owner' WHERE org_id = ${orgId} AND person_id = ${mate}`;
         else
-          yield* sql`UPDATE kin_agent_threads SET chat_id = ${chatId} WHERE thread_id = ${threadId}`;
-        const message = yield* chats.send(caller, {
-          chatId,
-          body: caption,
-          clientMessageId: caption,
-        });
-        yield* sql`DELETE FROM kin_events WHERE wakeup_id = ${turn.wakeupId}`;
-        yield* sql`INSERT INTO kin_events (event_id, org_id, agent_id, tag, priority, json, received_at,
+          yield* sql`INSERT INTO kin_handovers (org_id, person_id, thing, given_by, given_at)
+        VALUES (${orgId}, ${mate}, 'connections', ${owner}, ${NOW})`;
+        yield* sql`INSERT INTO kin_people (person_id, org_id, handle, display_name, created_at, access)
+      VALUES (${member}, ${orgId}, 'beryl', 'Beryl', ${iso(NOW)}, 'member')`;
+        const threadId = scope.thread!.threadId;
+        const turn = { orgId, agentId: lead, wakeupId: "turn-1" };
+        const post = {
+          group: "our own",
+          account: "linkedin",
+          caption: "The spring launch is next week.",
+          at: iso(NOW + DAY),
+        };
+        const { postId } = (yield* social.draft(scope, post)) as { postId: string };
+        const results = [];
+        const probe = <A, E, R>(action: Effect.Effect<A, E, R>) =>
+          action.pipe(
+            Effect.match({
+              onFailure: (error) => (isKinError(error) ? error.message : String(error)),
+              onSuccess: () => "allowed",
+            }),
+          );
+        for (const [personId, caption] of [
+          [owner, "First"],
+          [mate, "Second"],
+          [member, "Third"],
+        ] as const) {
+          const caller = person(personId)[0]!;
+          const { chatId } =
+            personId === owner
+              ? { chatId: KinChatId.make(`chat-${orgId}`) }
+              : yield* chats.createDirect(caller, { orgId, agentId: lead });
+          if (personId === owner)
+            yield* sql`INSERT INTO kin_agent_threads (thread_id, org_id, agent_id, started_at, chat_id)
+          VALUES (${threadId}, ${orgId}, ${lead}, ${iso(NOW)}, NULL)`;
+          else
+            yield* sql`UPDATE kin_agent_threads SET chat_id = ${chatId} WHERE thread_id = ${threadId}`;
+          const message = yield* chats.send(caller, {
+            chatId,
+            body: caption,
+            clientMessageId: caption,
+          });
+          yield* sql`DELETE FROM kin_events WHERE wakeup_id = ${turn.wakeupId}`;
+          yield* sql`INSERT INTO kin_events (event_id, org_id, agent_id, tag, priority, json, received_at,
           queued_at, state, wakeup_id) VALUES (${caption}, ${orgId}, ${lead}, 'chat.message', 'P1',
           ${JSON.stringify({ chatId, messageId: message.messageId })}, 0, 0, 'claimed', ${turn.wakeupId})`;
-        yield* recordAudience(turn, yield* turnAudience(turn));
-        results.push({
-          lists: yield* socialSeatThread(threadId),
-          gate: yield* toolAdmitted(turn, "social_week", { group: post.group }),
-          edit: yield* probe(social.draft(scope, { postId, caption })),
-        });
-        if (personId === mate) {
-          const privateFile =
-            "That file isn't one Avalon Flow has from a chat. Use the id of a picture or video sent in a chat.";
-          assert.equal(
-            yield* failure(social.draft(scope, { ...post, media: PICTURE })),
-            privateFile,
-          );
-          assert.equal(
-            yield* failure(
-              social.pack(scope, {
-                where: "Channel",
-                why: "Not connected",
-                caption,
-                at: post.at,
-                media: PICTURE,
-                reminderId: null,
-              }),
-            ),
-            privateFile,
-          );
-          const made = decodeWeekResult(yield* social.week(scope, { group: post.group }));
-          const [card] = yield* weekCard;
-          assert.equal(card!.widgetId, made.cardId);
-          assert.deepStrictEqual(
-            yield* sql`SELECT chat_id FROM kin_widgets WHERE org_id = ${orgId} AND widget_id = ${made.cardId}`,
-            [{ chat_id: chatId }],
-          );
-          assert.equal(
-            yield* failure(tap(card!, "confirm", card!.card.digest, owner)),
-            "Avalon Flow record not found.",
-          );
-          // The tap's own commit wakes the scheduler, so whether it has posted yet is a race.
-          assert.equal(yield* probe(tap(card!, "confirm", card!.card.digest, mate)), "allowed");
-          yield* social.runDue;
-          assert.lengthOf(fake.load().posts, 1);
+          yield* recordAudience(turn, yield* turnAudience(turn));
+          results.push({
+            lists: yield* socialSeatThread(threadId),
+            gate: yield* toolAdmitted(turn, "social_week", { group: post.group }),
+            edit: yield* probe(social.draft(scope, { postId, caption })),
+          });
+          if (personId === mate) {
+            const privateFile =
+              "That file isn't one Avalon Flow has from a chat. Use the id of a picture or video sent in a chat.";
+            assert.equal(
+              yield* failure(social.draft(scope, { ...post, media: PICTURE })),
+              privateFile,
+            );
+            assert.equal(
+              yield* failure(
+                social.pack(scope, {
+                  where: "Channel",
+                  why: "Not connected",
+                  caption,
+                  at: post.at,
+                  media: PICTURE,
+                  reminderId: null,
+                }),
+              ),
+              privateFile,
+            );
+            const made = decodeWeekResult(yield* social.week(scope, { group: post.group }));
+            const [card] = yield* weekCard;
+            assert.equal(card!.widgetId, made.cardId);
+            assert.deepStrictEqual(
+              yield* sql`SELECT chat_id FROM kin_widgets WHERE org_id = ${orgId} AND widget_id = ${made.cardId}`,
+              [{ chat_id: chatId }],
+            );
+            assert.equal(
+              yield* failure(tap(card!, "confirm", card!.card.digest, owner)),
+              "Avalon Flow record not found.",
+            );
+            // The tap's own commit wakes the scheduler, so whether it has posted yet is a race.
+            assert.equal(yield* probe(tap(card!, "confirm", card!.card.digest, mate)), "allowed");
+            yield* social.runDue;
+            assert.lengthOf(fake.load().posts, 1);
+          }
         }
-      }
-      assert.deepStrictEqual(results, [
-        { lists: true, gate: true, edit: "allowed" },
-        { lists: true, gate: true, edit: "allowed" },
-        {
-          lists: false,
-          gate: false,
-          edit: "Start a new social draft in your own chat with this agent.",
-        },
-      ]);
-    }),
-  );
-});
+        assert.deepStrictEqual(results, [
+          { lists: true, gate: true, edit: "allowed" },
+          { lists: true, gate: true, edit: "allowed" },
+          {
+            lists: false,
+            gate: false,
+            edit: "Start a new social draft in your own chat with this agent.",
+          },
+        ]);
+      }),
+    );
+  },
+);
 
 it.effect("a Confirm runs once, as one governed record sealed over the posts it showed", () => {
   const { fake, run } = harness();

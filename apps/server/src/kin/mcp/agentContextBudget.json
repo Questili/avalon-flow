@@ -9,8 +9,12 @@
   "kinLeadOwnerNativeTools": ["Bash", "Read", "Edit", "Write", "WebSearch"],
   "kinLeadToolBytes": {
     "agent_update": {
-      "desc": 91,
-      "schema": 132
+      "desc": 165,
+      "schema": 261
+    },
+    "handover": {
+      "desc": 361,
+      "schema": 431
     },
     "away_set": {
       "desc": 367,
@@ -146,7 +150,7 @@
       "schema": 46
     },
     "kin_connection_call": {
-      "desc": 961,
+      "desc": 1008,
       "schema": 178
     },
     "kin_connection_key": {
@@ -206,7 +210,7 @@
       "schema": 738
     },
     "kin_issue": {
-      "desc": 1243,
+      "desc": 1406,
       "schema": 405
     },
     "kin_journal": {
@@ -307,11 +311,11 @@
       "schema": 288
     },
     "money_propose": {
-      "desc": 769,
+      "desc": 1079,
       "schema": 292
     },
     "money_query": {
-      "desc": 970,
+      "desc": 1044,
       "schema": 579
     },
     "money_summary": {
@@ -339,8 +343,8 @@
       "schema": 46
     },
     "people_update": {
-      "desc": 292,
-      "schema": 647
+      "desc": 339,
+      "schema": 866
     },
     "pipeline_read": {
       "desc": 723,
@@ -461,11 +465,11 @@
     "groupReply": 3108,
     "teamRoom": 2761
   },
-  "kinToolIndexBytes": 9551,
+  "kinToolIndexBytes": 9617,
   "kinTurnStartBytes": {
-    "claudeAgent": 37781,
-    "codex": 37643,
-    "acpRegistry": 39241,
-    "antigravity": 38032
+    "claudeAgent": 37845,
+    "codex": 37707,
+    "acpRegistry": 39305,
+    "antigravity": 38096
   }
 }

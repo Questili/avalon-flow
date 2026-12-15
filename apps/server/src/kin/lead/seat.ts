@@ -10,6 +10,8 @@ import * as SqlClient from "effect/sql/SqlClient";
 
 import { cutLine } from "../text.ts";
 import { characterForTurn, characters, colleagueLine } from "./characters.ts";
+import { instructionsForTurn, instructionsOf } from "./agentInstructions.ts";
+import { mailboxPerson } from "../connections/turnMailbox.ts";
 import { validZone } from "../triggers/quietHold.ts";
 import { stillAway, storedWorkHours, workingAt } from "../triggers/quietHours.ts";
 import { dayIn } from "../work/money.ts";
@@ -104,6 +106,8 @@ export const buildSeat = Effect.fn("KinLeadPrompt.seat")(function* (input: {
   readonly agentId: KinAgentId;
   readonly ownerOnly: boolean;
   readonly now: number;
+  /** The turn, whose one person's own instructions it carries when it is theirs alone. */
+  readonly wakeupId?: string;
   /** The memory the turn may read, owner-only turns alone. */
   readonly memory: ReadonlyArray<MemoryItemHead> | undefined;
 }) {
@@ -112,7 +116,21 @@ export const buildSeat = Effect.fn("KinLeadPrompt.seat")(function* (input: {
   const load = ownerOnly ? yield* loads(orgId, now) : undefined;
   const all = yield* characters(orgId);
   const own = all.find((one) => one.agentId === agentId);
-  const character = own === undefined ? undefined : characterForTurn(own, ownerOnly);
+  const base = own === undefined ? undefined : characterForTurn(own, ownerOnly);
+  const alone =
+    input.wakeupId === undefined
+      ? null
+      : yield* mailboxPerson({ orgId, agentId, wakeupId: input.wakeupId });
+  const mine = alone === null ? undefined : yield* instructionsOf(orgId, agentId, alone);
+  const [them] =
+    mine === undefined
+      ? []
+      : yield* sql<{ name: string }>`SELECT display_name AS name FROM kin_people
+          WHERE org_id = ${orgId} AND person_id = ${alone}`;
+  const personal =
+    mine === undefined ? undefined : instructionsForTurn(them?.name ?? "This person", mine.body);
+  const character =
+    base === undefined || personal === undefined ? (base ?? personal) : `${base}\n\n${personal}`;
   const colleagues = all
     .filter((one) => one.agentId !== agentId)
     .map((one) => {

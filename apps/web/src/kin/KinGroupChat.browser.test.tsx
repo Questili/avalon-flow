@@ -479,7 +479,7 @@ describe("naming with @", () => {
     await expect.element(bubble.getByText("@ana-k")).toHaveProperty("tagName", "STRONG");
     await expect.element(bubble.getByText("@meera-i")).toHaveProperty("tagName", "STRONG");
     await expect
-      .element(bubble.getByRole("link", { name: "the quote" }))
+      .element(bubble.getByRole("link", { name: "the quote · x.example" }))
       .toHaveAttribute("href", "https://x.example/@Finance");
     const strong = [...bubble.element().querySelectorAll("strong")].map((one) => one.textContent);
     expect(strong).toEqual(["@ana-k", "@meera-i", "@Finance"]);

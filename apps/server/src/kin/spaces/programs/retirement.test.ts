@@ -274,7 +274,7 @@ it.effect("a pause by another owner tells the maker once, from the screen or a C
       yield* sql`UPDATE kin_people SET access='member' WHERE org_id=${orgId} AND person_id=${personId}`;
       assert.strictEqual(
         (yield* resume).message,
-        `${maker!.name} is no longer an owner or co-owner, so nobody can turn on or run “Weekly numbers”. You can remove it in its Space.`,
+        `${maker!.name} is no longer an owner, so nobody can turn on or run “Weekly numbers”. You can remove it in its Space.`,
       );
     }),
   ),

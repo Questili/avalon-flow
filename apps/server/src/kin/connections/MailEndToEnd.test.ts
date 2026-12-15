@@ -129,13 +129,11 @@ import {
   NOT_CHECKED,
   REPLACED,
   type SaveCards,
-  SHARED_CONNECTIONS,
   ASKED_OWN,
   type CloseCards,
   MAILBOX_GONE,
   MAILBOX_MOVED,
   MOVE_ADDRESS_TWICE,
-  MOVE_OWNER_ONLY,
   MOVE_PAUSED,
   NO_OWN_MAILBOX,
   OWN_CONFIRM_ONLY,
@@ -153,6 +151,7 @@ import {
   privateTo,
 } from "./privateTurn.ts";
 import * as Connections from "./ConnectionsService.ts";
+import { NOT_FOUND_HERE, OWN_MAILBOX_NOT_HERE, SOMEONE_ELSES_MAILBOX } from "./turnMailbox.ts";
 import { make as makeFiles } from "../files/KinFiles.ts";
 import * as BlobStore from "../storage/BlobStore.ts";
 import { guarded } from "./EgressGuard.ts";
@@ -8447,7 +8446,7 @@ describe("Kin mail end to end, on a fake mailbox", () => {
             const refused = yield* callTool(MEERA, "mail_search", { query: "kickoff" }).pipe(
               Effect.flip,
             );
-            assert.strictEqual(refused.reason, "not_found");
+            assert.strictEqual(refused.message, SOMEONE_ELSES_MAILBOX("Meera"));
           }
           // And she can't confirm a company send.
           yield* wake({ person: owner });
@@ -8668,6 +8667,12 @@ describe("Kin mail end to end, on a fake mailbox", () => {
           const connectionId = yield* connect(fake, service, address);
           const connections = yield* KinConnections;
           const before = yield* connections.get(people(owner), { orgId, connectionId });
+          // Each call is its own turn, with nothing read from outside before it.
+          const cleanSql = yield* SqlClient.SqlClient;
+          const callClean = (connection: string, tool: string, args: Record<string, unknown>) =>
+            cleanSql`DELETE FROM kin_wakeup_outside_reads WHERE org_id = ${orgId}`.pipe(
+              Effect.andThen(callTool(connection, tool, args)),
+            );
           // Enable Allowed (read) for calendar_save_event and calendar_delete_event.
           yield* connections.setToolModes(people(owner), {
             orgId,
@@ -8708,7 +8713,7 @@ describe("Kin mail end to end, on a fake mailbox", () => {
           });
 
           // 1a. Single solo event deletes directly without a tap on both Google and Microsoft.
-          const deletedSoloSingle = yield* callTool(address, "calendar_delete_event", {
+          const deletedSoloSingle = yield* callClean(address, "calendar_delete_event", {
             eventId: "solo-single",
           });
           assert.include(deletedSoloSingle.quoted ?? "", String.raw`\"deleted\":true`);
@@ -8719,7 +8724,7 @@ describe("Kin mail end to end, on a fake mailbox", () => {
           );
 
           // 1b. Clean finite solo series deletes without a tap on Google, and always asks on Microsoft (SF-B).
-          const soloSeriesOut = yield* callTool(address, "calendar_delete_event", {
+          const soloSeriesOut = yield* callClean(address, "calendar_delete_event", {
             eventId: "solo-series",
           });
           if (service === "google") {
@@ -8749,7 +8754,7 @@ describe("Kin mail end to end, on a fake mailbox", () => {
           const cardsAfterSoloSeries = cards.length;
 
           // 2. Repeating series with other invitees MUST ask even when calendar_delete_event is Allowed.
-          yield* callTool(address, "calendar_delete_event", { eventId: "team-series" });
+          yield* callClean(address, "calendar_delete_event", { eventId: "team-series" });
           assert.lengthOf(cards, cardsAfterSoloSeries + 1);
           assert.include(cards.at(-1)!.question, "Delete this repeating series?");
           assert.strictEqual(
@@ -8766,13 +8771,13 @@ describe("Kin mail end to end, on a fake mailbox", () => {
           );
 
           // 3. Deleting someone else's invited event refuses and points to calendar_decline_event.
-          const deleteInvited = yield* callTool(address, "calendar_delete_event", {
+          const deleteInvited = yield* callClean(address, "calendar_delete_event", {
             eventId: "invited-one",
           }).pipe(Effect.flip);
           assert.include(deleteInvited.message, "calendar_decline_event");
 
           // 4. Declining someone else's invited event always asks on a Confirm card and declines on tap.
-          const declineDraft = yield* callTool(address, "calendar_decline_event", {
+          const declineDraft = yield* callClean(address, "calendar_decline_event", {
             eventId: "invited-one",
           });
           assert.include(declineDraft.note ?? "", "Nothing was declined yet");
@@ -8795,7 +8800,7 @@ describe("Kin mail end to end, on a fake mailbox", () => {
 
           // 5. Declining an event organized by this account refuses and points to calendar_delete_event.
           fake.putEvent({ ...base, id: "own-event", title: "My own block" });
-          const declineOwn = yield* callTool(address, "calendar_decline_event", {
+          const declineOwn = yield* callClean(address, "calendar_decline_event", {
             eventId: "own-event",
           }).pipe(Effect.flip);
           assert.include(declineOwn.message, "calendar_delete_event");
@@ -8804,7 +8809,7 @@ describe("Kin mail end to end, on a fake mailbox", () => {
   );
 
   it.effect.each(["google", "microsoft"] as const)(
-    "H1/H2/H3 & SF3/SF4/SF5 on %s: alias asks, a 412 race is never sent again, series checks occurrences, guest-less other-org asks, secondary calendar asks, outside-text logs sendsMail",
+    "H1/H2/H3 & SF3/SF4/SF5 on %s: alias asks, a 412 race is never sent again, series checks occurrences, guest-less other-org asks, secondary calendar asks, outside text holds no Allowed call",
     (service) =>
       setUp((fake, cards, gates) =>
         Effect.gen(function* () {
@@ -9053,8 +9058,8 @@ describe("Kin mail end to end, on a fake mailbox", () => {
           assert.strictEqual(out409.message, Connections.EVENT_CHANGED);
           assert.lengthOf(cards, cardsBefore409);
 
-          // SF5: Allowed calendar call forced to Confirm by outside text logs mark 'sendsMail' (not 'read').
-          // Stamp outside text in a fresh turn via a clean single-event solo write, then set reach open.
+          // SF5: after outside text an Allowed solo calendar call still runs as its mode says, open
+          // reach or not, and nothing is held. Stamp outside text via a clean single-event solo write.
           wakes += 20;
           yield* wake({ person: owner });
           yield* sql`UPDATE kin_chats SET last_seq = MAX(last_seq, ${wakes})
@@ -9070,21 +9075,17 @@ describe("Kin mail end to end, on a fake mailbox", () => {
             n: number;
           }>`SELECT COUNT(*) AS n FROM kin_operations
             WHERE org_id = ${orgId} AND operation = 'mail.send' AND status = 'held'`)[0]!.n;
-          yield* callTool(address, "calendar_save_event", {
+          const afterOutside = yield* callTool(address, "calendar_save_event", {
             title: "Solo after outside text",
             start: "2026-12-21T10:00:00Z",
             end: "2026-12-21T11:00:00Z",
           });
-          const latestHeld = yield* sql<{ mark: string; operation: string }>`SELECT mark, operation
-            FROM kin_operations
-            WHERE org_id = ${orgId} AND operation = 'mail.send' AND status = 'held'
-            ORDER BY rowid DESC LIMIT 1`;
-          assert.isAbove(
+          assert.include(afterOutside.quoted ?? "", String.raw`\"saved\":true`);
+          assert.strictEqual(
             (yield* sql<{ n: number }>`SELECT COUNT(*) AS n FROM kin_operations
               WHERE org_id = ${orgId} AND operation = 'mail.send' AND status = 'held'`)[0]!.n,
             heldCountBefore,
           );
-          assert.strictEqual(latestHeld[0]!.mark, "sendsMail");
         }),
       ),
   );
@@ -9109,7 +9110,7 @@ describe("Kin mail end to end, on a fake mailbox", () => {
           VALUES ('cos-mate-asha', ${orgId}, ${`cos-${member}`}, 'person', ${coOwner}, 'member',
             ${stamp})`;
         const joined = yield* callTool(MEERA, "mail_search", { query: "x" }).pipe(Effect.flip);
-        assert.strictEqual(joined.message, SHARED_CONNECTIONS);
+        assert.strictEqual(joined.message, OWN_MAILBOX_NOT_HERE("Meera"));
         // Removed from the team, her waiting send can't be confirmed, even by her.
         yield* sql`UPDATE kin_people SET removed_at = ${NOW} WHERE person_id = ${member}`;
         const gone = yield* tap(card.widgetId, member).pipe(Effect.flip);
@@ -9300,8 +9301,8 @@ describe("Kin mail end to end, on a fake mailbox", () => {
           assert.deepStrictEqual((yield* connections.tools(scope, {})).connections, []);
           assert.strictEqual(
             (yield* callTool(ACCOUNTS, "mail_search", { query: "November" }).pipe(Effect.flip))
-              .reason,
-            "not_found",
+              .message,
+            SOMEONE_ELSES_MAILBOX("Arjun"),
           );
           yield* wake({ person: owner });
           assert.deepStrictEqual(
@@ -9478,8 +9479,8 @@ describe("Kin mail end to end, on a fake mailbox", () => {
             );
             for (const address of homes)
               assert.strictEqual(
-                (yield* callTool(address, "mail_search", { query: "x" }).pipe(Effect.flip)).reason,
-                "not_found",
+                (yield* callTool(address, "mail_search", { query: "x" }).pipe(Effect.flip)).message,
+                SOMEONE_ELSES_MAILBOX("Meera"),
               );
           }
           // The company's watch reads none of them.
@@ -9534,7 +9535,7 @@ describe("Kin mail end to end, on a fake mailbox", () => {
             ${stamp})`;
           assert.strictEqual(
             (yield* callTool(homes[1]!, "mail_search", { query: "x" }).pipe(Effect.flip)).message,
-            SHARED_CONNECTIONS,
+            OWN_MAILBOX_NOT_HERE("Meera"),
           );
         }),
       ),
@@ -9750,6 +9751,93 @@ describe("Kin mail end to end, on a fake mailbox", () => {
   );
 
   it.effect(
+    "an own mailbox is read in any turn that is its person's alone, refused with why elsewhere",
+    () =>
+      setUp((fake) =>
+        Effect.gen(function* () {
+          const sql = yield* SqlClient.SqlClient;
+          const connections = yield* KinConnections;
+          fake.addAccount({ provider: "google", address: ARJUN_OWN, name: "Arjun" });
+          fake.addAccount({ provider: "google", address: MEERA, name: "Meera" });
+          yield* connectOwn(fake, owner, ARJUN_OWN);
+          yield* connectOwn(fake, member, MEERA);
+          const running = Effect.gen(function* () {
+            const [row] = yield* sql<{ wakeupId: string }>`SELECT wakeup_id AS "wakeupId"
+            FROM kin_wakeups WHERE org_id = ${orgId} AND status = 'running'`;
+            return { orgId, agentId: lead, wakeupId: row!.wakeupId };
+          });
+          const refusal = (address: string) =>
+            callTool(address, "mail_search", { query: "November" }).pipe(
+              Effect.flip,
+              Effect.map((error) => error.message),
+            );
+
+          // Meera's own turn reads hers; the owner's is named as his, with the way forward.
+          yield* wake({ person: member });
+          yield* callTool(MEERA, "mail_search", { query: "November" });
+          assert.strictEqual(yield* privateTo(yield* running), member);
+          // His, and a name nothing answers to, get the same words: a guess learns nothing.
+          assert.strictEqual(yield* refusal(ARJUN_OWN), NOT_FOUND_HERE);
+          assert.strictEqual(yield* refusal("nobody@nowhere.example"), NOT_FOUND_HERE);
+          // Both labelled "Inbox": the one this turn reaches answers, the other doesn't refuse it.
+          yield* sql`UPDATE kin_connections SET label = 'Inbox' WHERE person_id IS NOT NULL`;
+          yield* callTool("Inbox", "mail_search", { query: "November" });
+          assert.notInclude(JSON.stringify(yield* connections.tools(scope, {})), ARJUN_OWN);
+
+          // His own turn, batched with Finance passing on for him, is still his alone.
+          yield* wake({ person: owner, says: "Anything new in my own inbox?" });
+          const batched = yield* running;
+          // Finance's pass-on, as `Handoff.passFact` posts and queues it.
+          yield* sql`INSERT INTO kin_messages (message_id, org_id, chat_id, seq, author_kind,
+              author_role, kind, body, mentions_json, status, created_at)
+            VALUES ('m-from-finance', ${orgId}, 'cos-owner', 900, 'system', 'member', 'system',
+              'Finance passed on: the school fee receipt?', '[]', 'posted', ${stamp})`;
+          const passedOn = {
+            _tag: "chat.message",
+            orgId,
+            agentId: lead,
+            eventId: "handoff-from-finance",
+            receivedAt: stamp,
+            dedupeKey: "handoff-from-finance",
+            provenance: {
+              _tag: "agent",
+              agentId: finance,
+              memberId: "fin-owner-lead",
+              ownerPersonId: owner,
+              threadId: "fin-thread",
+            },
+            chatId: "cos-owner",
+            messageId: "m-from-finance",
+            origin: { agentId: finance, chatId: "fin-owner" },
+          };
+          yield* sql`INSERT INTO kin_events (event_id, org_id, agent_id, tag, priority, json,
+            received_at, queued_at, state, wakeup_id)
+          VALUES ('handoff-from-finance', ${orgId}, ${lead}, 'chat.message', 'P0',
+            ${JSON.stringify(passedOn)}, 0, 0, 'claimed', ${batched.wakeupId})`;
+          yield* callTool(ARJUN_OWN, "mail_search", { query: "November" });
+          assert.strictEqual(yield* privateTo(batched), owner);
+          assert.strictEqual(
+            yield* privateRefusal(batched, "memory_write", {}),
+            PRIVATE_MEMORY("Arjun"),
+          );
+          assert.strictEqual(yield* refusal(MEERA), SOMEONE_ELSES_MAILBOX("Meera"));
+
+          // Meera reading his chat this turn: his own mailbox isn't read, and the agent hears why.
+          yield* sql`INSERT INTO kin_chat_members (member_id, org_id, chat_id, principal_kind,
+            person_id, role, joined_at)
+          VALUES ('mate-in-owner', ${orgId}, 'cos-owner', 'person', ${member}, 'member', ${stamp})`;
+          yield* wake({ person: owner });
+          assert.strictEqual(yield* refusal(ARJUN_OWN), OWN_MAILBOX_NOT_HERE("Arjun"));
+          const listed = JSON.stringify(
+            yield* connections.tools(scope, {}).pipe(Effect.orElseSucceed(() => ({}))),
+          );
+          assert.notInclude(listed, ARJUN_OWN);
+          assert.isNull(yield* privateTo(yield* running));
+        }),
+      ),
+  );
+
+  it.effect(
     "a moved mailbox's state is worked out again; a failed send on its old row stays off",
     () =>
       setUp((fake, cards) =>
@@ -9825,7 +9913,7 @@ describe("Kin mail end to end, on a fake mailbox", () => {
       ),
   );
 
-  it.effect("only the owner takes a company mailbox, and owner level gives only their own", () =>
+  it.effect("any owner takes a company mailbox and gives only their own", () =>
     setUp((fake, _cards, gates) =>
       Effect.gen(function* () {
         const sql = yield* SqlClient.SqlClient;
@@ -9845,22 +9933,19 @@ describe("Kin mail end to end, on a fake mailbox", () => {
         // Nobody moves another person's own mailbox: it answers as unknown.
         for (const to of ["mine", "company"] as const)
           assert.strictEqual((yield* refused(owner, meera, to)).reason, "not_found");
-        // A co-owner takes no company mailbox: she disconnects it and connects it as her own.
-        assert.strictEqual((yield* refused(coOwner, hello, "mine")).message, MOVE_OWNER_ONLY);
-        // The owner, made a co-owner after his check and before the move's transaction, is
-        // refused inside it, and nothing moves.
+        // A demotion between the initial check and the transaction must stop the move.
         const reached = yield* Deferred.make<void>();
         const release = yield* Deferred.make<void>();
         gates.keep = Effect.suspend(() => {
           delete gates.keep;
           return Deferred.succeed(reached, undefined).pipe(Effect.andThen(Deferred.await(release)));
         });
-        const going = yield* Effect.forkChild(refused(owner, hello, "mine"));
+        const going = yield* Effect.forkChild(refused(coOwner, hello, "mine"));
         yield* Deferred.await(reached);
-        yield* sql`UPDATE kin_people SET access = 'co_owner' WHERE person_id = ${owner}`;
+        yield* sql`UPDATE kin_people SET access = 'member' WHERE person_id = ${coOwner}`;
         yield* Deferred.succeed(release, undefined);
-        assert.strictEqual((yield* Fiber.join(going)).message, MOVE_OWNER_ONLY);
-        yield* sql`UPDATE kin_people SET access = 'owner' WHERE person_id = ${owner}`;
+        assert.strictEqual((yield* Fiber.join(going)).reason, "not_allowed");
+        yield* sql`UPDATE kin_people SET access = 'co_owner' WHERE person_id = ${coOwner}`;
         assert.include(
           (yield* connections.list(people(owner), { orgId })).connections.map(
             (one) => one.connectionId,
@@ -9917,6 +10002,30 @@ describe("Kin mail end to end, on a fake mailbox", () => {
             (one) => one.accountLabel,
           ),
           ASHA_OWN,
+        );
+        const company = (yield* connections.list(people(coOwner), { orgId })).connections.find(
+          (c) => c.accountLabel === ASHA_OWN,
+        )!;
+        const mine = yield* connections.moveMailbox(people(coOwner), {
+          orgId,
+          connectionId: company.connectionId,
+          to: "mine",
+        });
+        assert.strictEqual(mine.mailbox?.account, ASHA_OWN);
+        yield* sql`INSERT INTO kin_handovers (org_id, person_id, thing, given_by, given_at)
+          VALUES (${orgId}, ${member}, 'connections', ${owner}, 1)`;
+        const shared = yield* connections.moveMailbox(people(member), {
+          orgId,
+          connectionId: meera as never,
+          to: "company",
+        });
+        assert.isNull(shared.mailbox);
+        const listed = yield* connections.list(people(member), { orgId });
+        assert.isUndefined(listed.mailboxes);
+        const moved = listed.connections.find((one) => one.accountLabel === MEERA)!;
+        assert.strictEqual(
+          (yield* refused(member, moved.connectionId, "mine")).reason,
+          "not_allowed",
         );
       }),
     ),

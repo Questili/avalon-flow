@@ -16,7 +16,7 @@ import * as Schema from "effect/Schema";
 import * as SqlClient from "effect/sql/SqlClient";
 
 import { KinChatService } from "../chat/KinChatServiceKey.ts";
-import { privateTo } from "../connections/privateTurn.ts";
+import { confinedAsker, privateTo } from "../connections/privateTurn.ts";
 import { mayReadChat, SHARED_REFUSAL, turnAsker } from "../lead/Audience.ts";
 import { KinEventQueue } from "../lead/KinEventQueue.ts";
 import type { resolveLead } from "../lead/LeadMemory.ts";
@@ -25,7 +25,7 @@ import { outsideStamp } from "../lead/OutsideContent.ts";
 import { refuseOutsideWords } from "./answerFromWords.ts";
 import * as Reach from "../lead/Reach.ts";
 import { toolAdmitted } from "../lead/SharedTools.ts";
-import { holds } from "../people/KinHandovers.ts";
+import { holds } from "../people/handoverRows.ts";
 import { ownerLevel } from "../people/KinAccess.ts";
 import { personMiss, personNamed } from "../people/personNamed.ts";
 import { laneFor } from "../reply/replyLane.ts";
@@ -48,7 +48,7 @@ import { namedDue } from "./rules.ts";
 type Lead = Omit<Effect.Success<ReturnType<typeof resolveLead>>, "wakeupId"> & {
   readonly wakeupId: KinWakeupId;
 };
-type Tool = "kin_ask" | "money_propose";
+type Tool = "kin_ask" | "money_propose" | "kin_issue";
 
 export const refuseAsk = (message: string) =>
   new KinChatError({ reason: "invalid_state", message });
@@ -121,10 +121,10 @@ export const askRecipient = Effect.fn("KinAskTool.recipient")(function* (
   to: string | undefined,
   company: boolean,
 ) {
-  const asker = yield* turnAsker(lead);
   const direct = yield* personOfChat(lead.orgId, chatId);
   const source = yield* outsideStamp(lead);
   const privatePerson = yield* privateTo(lead);
+  const asker = yield* confinedAsker(lead, direct);
   const confined = source !== undefined || privatePerson !== null;
 
   let target: Recipient;

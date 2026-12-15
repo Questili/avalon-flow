@@ -21,7 +21,7 @@ import * as LeadAccess from "../lead/LeadAccess.ts";
 import { resolveLead } from "../lead/LeadMemory.ts";
 import * as Reach from "../lead/Reach.ts";
 import { toolAdmitted } from "../lead/SharedTools.ts";
-import { isOwnerHimself, KIN_OWN_REFUSAL, kinOwnTurn, mayActAsOwner } from "../people/KinAccess.ts";
+import { isOwnerHimself, KIN_OWN_REFUSAL, kinOwnTurn, ownerLevel } from "../people/KinAccess.ts";
 import { cutText } from "../text.ts";
 import { reviewAccessRefused } from "./askedFor.ts";
 import { blocksKey, boundReview, headKey, POSTING, receiptOf } from "./boundReview.ts";
@@ -313,7 +313,7 @@ export const askReview = Effect.fn("KinGitHubReviewAsk.ask")(function* (
     return yield* refuse(ASK_REFUSAL.restricted(asker.name, agentName));
   const now = yield* Clock.currentTimeMillis;
   // Each review is a turn of theirs, counted as ChatWake counts their messages, owner-level never.
-  const exempt = yield* mayActAsOwner(orgId, asker.personId, owner);
+  const exempt = yield* ownerLevel(orgId, asker.personId);
   const dailyTurns = yield* LeadAccess.dailyTurns;
   const overLimit = exempt
     ? Effect.succeed(false)

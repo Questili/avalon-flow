@@ -43,6 +43,7 @@ import {
   askersDirectChat,
   effectiveAudience,
   turnAsker,
+  turnHolds,
   turnChat,
   type TurnAudience,
 } from "./Audience.ts";
@@ -637,13 +638,9 @@ const make = Effect.gen(function* () {
     if (yield* aborted(ctx).pipe(provideSql)) return yield* invalid(SHARED_REFUSAL);
     return { ctx, audience: yield* effectiveAudience(ctx).pipe(provideSql) };
   });
-  /**
-   * Scheduled tasks, cancellations and who may know an item are the owner's: a turn someone else
-   * reads changes none of them.
-   */
   const notes = Effect.fn("LeadMemory.notes")(function* (scope: McpInvocationScope) {
-    const { ctx, audience } = yield* turn(scope);
-    if (audience !== "owner_only") return yield* invalid(SHARED_REFUSAL);
+    const { ctx } = yield* turn(scope);
+    if (!(yield* turnHolds(ctx, "agents").pipe(provideSql))) return yield* invalid(SHARED_REFUSAL);
     return ctx;
   });
   /** Whether this turn was asked in `chatId` and it is an open chat that is not a direct one. */
@@ -1920,9 +1917,13 @@ const make = Effect.gen(function* () {
         Effect.gen(function* () {
           const ctx = yield* notes(scope);
           yield* checkSource(ctx, input.sourceEventId);
-          // Letting the team know is a disclosure, so only the owner's own words decide it.
-          const said = input.sensitive ? undefined : yield* ownerSaid(ctx, input.sourceEventId);
-          if (!input.sensitive && said === undefined) return yield* invalid(SHARE_NEEDS_OWNER);
+          // Letting the team know is a disclosure: only an owner's own message in this turn decides it.
+          const said = input.sensitive ? undefined : yield* speaker(ctx, input.sourceEventId);
+          if (
+            !input.sensitive &&
+            (said === undefined || !(yield* ownerLevel(ctx.orgId, said.person).pipe(provideSql)))
+          )
+            return yield* invalid(SHARE_NEEDS_OWNER);
           const owner = said?.person;
           const itemIds = [...new Set(input.itemIds)];
           // Every item is found before any is changed, so a bad id changes none of them.

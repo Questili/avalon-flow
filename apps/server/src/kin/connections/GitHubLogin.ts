@@ -1,6 +1,5 @@
 import {
   KinChatError,
-  kinHandoverAccess,
   type KinGitHubAccount,
   type KinGitHubConnectInput,
   type KinGitHubInput,
@@ -32,7 +31,8 @@ import { capText, oneLine } from "../text.ts";
 import { ServerSettingsService } from "../../serverSettings.ts";
 import { KinIdentity, type PersonIdentity } from "../chat/KinIdentity.ts";
 import { KinRefreshObserver } from "../chat/KinRefreshHub.ts";
-import { mayDo, ownerLevel } from "../people/KinAccess.ts";
+import { ownerLevel } from "../people/KinAccess.ts";
+import { holds } from "../people/handoverRows.ts";
 import { REFUSAL_WORDS } from "../refusalWords.ts";
 import { KinGhTool } from "./ghTool.ts";
 
@@ -507,11 +507,21 @@ export const make = Effect.fn("KinGitHubLogin.make")(function* (
   ) {
     const caller = people.find((person) => person.orgId === input.orgId);
     if (caller === undefined) return yield* notFound;
-    if (orgId !== input.orgId || !(yield* mayDo(orgId, caller.personId, kinHandoverAccess("connections")).pipe(
-      Effect.provideService(SqlClient.SqlClient, sql),
-    ))) return yield* notOwner;
+    if (
+      orgId !== input.orgId ||
+      !(yield* holds(orgId, caller.personId, "connections").pipe(
+        Effect.provideService(SqlClient.SqlClient, sql),
+      ))
+    )
+      return yield* notOwner;
     const status = yield* view();
-    if (status.signIn === null || (yield* ownerLevel(orgId, caller.personId).pipe(Effect.provideService(SqlClient.SqlClient, sql)))) return status;
+    if (
+      status.signIn === null ||
+      (yield* ownerLevel(orgId, caller.personId).pipe(
+        Effect.provideService(SqlClient.SqlClient, sql),
+      ))
+    )
+      return status;
     return { ...status, signIn: null };
   }, settle);
 
