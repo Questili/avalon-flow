@@ -986,7 +986,11 @@ const encodeInserts = (toInsert: ReadonlyArray<SensedFact>) =>
         ),
       ).pipe(Effect.flatMap(encodeTickRows));
 
-export const tick = Effect.fn("KinPulse.tick")(function* (orgId: KinOrgId, at: number) {
+export const tick = Effect.fn("KinPulse.tick")(function* (
+  orgId: KinOrgId,
+  at: number,
+  beforeWrite?: Effect.Effect<void>,
+) {
   const sql = yield* SqlClient.SqlClient;
   const queue = yield* KinEventQueue.KinEventQueue;
   const refreshes = yield* KinRefreshObserver;
@@ -1014,6 +1018,7 @@ export const tick = Effect.fn("KinPulse.tick")(function* (orgId: KinOrgId, at: n
     .pipe(NodeSqliteClient.readOnly);
   const preDiff = diffTickFacts(facts, pre.stored, pre.openKeys);
   const preInsertRows = yield* encodeInserts(preDiff.toInsert);
+  if (beforeWrite !== undefined) yield* beforeWrite;
   let gone: ReadonlyArray<string> = [];
   const result = yield* sql.withTransaction(
     Effect.gen(function* () {

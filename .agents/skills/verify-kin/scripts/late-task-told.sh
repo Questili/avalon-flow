@@ -40,14 +40,16 @@ done
 [[ "$(q "select count(*) from kin_events where agent_id = '$CHIEF' and dedupe_key like 'holders:%' and json like '%task_late:$mine:%' and json like '%task_late:$also:%'")" == 1 ]] ||
   fail "the Chief's two late tasks didn't come in one wake"
 
-# A change so the pulse runs again: nothing told twice.
-seen="$(q "select max(last_seen_at) from kin_pulse_facts")"
-kv tool chief record_create "{\"records\":[{\"title\":\"Invented note $RUN\",\"owner\":\"me\"}]}" --as-turn-of owner >/dev/null
+# A new late task of the owner's so the pulse runs again and inserts one fact: the three
+# unchanged tasks are neither told nor woken twice.
+kv tool chief record_create "{\"records\":[{\"title\":\"Invented canary $RUN\",\"owner\":\"me\",\"due\":\"$due\"}]}" --as-turn-of owner >/dev/null
+canary="$(q "select key from kin_records where title = 'Invented canary $RUN'")"
+[[ -n "$canary" ]] || fail "couldn't make the canary late task"
 for _ in $(seq 1 60); do
-  [[ "$(q "select max(last_seen_at) from kin_pulse_facts")" != "$seen" ]] && break
+  [[ "$(q "select count(*) from kin_pulse_facts where fact_key like 'task_late:$canary:%'")" == 1 ]] && break
   sleep 1
 done
-[[ "$(q "select max(last_seen_at) from kin_pulse_facts")" != "$seen" ]] || fail "the pulse didn't run after the change"
+[[ "$(q "select count(*) from kin_pulse_facts where fact_key like 'task_late:$canary:%'")" == 1 ]] || fail "the pulse didn't run after the change"
 for one in "$his:$ARJUN" "$mine:agent:$CHIEF" "$also:agent:$CHIEF"; do
   [[ "$(told "${one%%:*}" "${one#*:}")" == 1 ]] || fail "${one%%:*} was told again on the next pass"
 done
