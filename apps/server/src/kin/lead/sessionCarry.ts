@@ -30,7 +30,7 @@ import {
 } from "./sessionAudience.ts";
 
 /** Why a turn ends its session's carry itself: what it showed can't be kept true when carried. */
-export const CARRY_ENDS = ["chat_search"] as const;
+const CARRY_ENDS = ["chat_search"] as const;
 export type CarryEnd = (typeof CARRY_ENDS)[number];
 const isCarryEnd = (value: unknown): value is CarryEnd =>
   CARRY_ENDS.some((reason) => reason === value);
