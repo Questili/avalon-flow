@@ -386,10 +386,7 @@ it.effect(
         },
       );
       const everyone = { orgId, scope: "everyone" as const };
-      assert.include(
-        (yield* Effect.flip(service.list(member, everyone))).message,
-        "Only the owner or a co-owner",
-      );
+      assert.include((yield* Effect.flip(service.list(member, everyone))).message, "Only an owner");
       for (const actor of [owner, coOwner]) {
         const all = yield* service.list(actor, everyone);
         assert.lengthOf(all.items, 3);
@@ -421,11 +418,11 @@ it.effect("records the pauser, locks a member out of owner pauses, but lets them
     assert.isTrue(item.can.delete);
     assert.include(
       (yield* Effect.flip(service.resume(member, key(reminderId)))).message,
-      "Only the owner or a co-owner",
+      "Only an owner",
     );
     assert.include(
       (yield* Effect.flip(service.runNow(member, key(reminderId)))).message,
-      "Only the owner or a co-owner",
+      "Only an owner",
     );
     assert.include(
       (yield* Effect.flip(service.runNow(coOwner, key(reminderId)))).message,
@@ -510,7 +507,7 @@ it.effect(
             else {
               assert.include(
                 refusal.value.message,
-                viewer === member ? "Only the owner or a co-owner" : "the owner's own",
+                viewer === member ? "Only an owner" : "the owner's own",
               );
               cells.push(shown.value.item.can.resume ? "?" : "no");
             }

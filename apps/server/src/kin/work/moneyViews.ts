@@ -815,7 +815,7 @@ type SectionDate = {
 };
 /** What the section says of its suggestions: only what the server guarantees about them. */
 const SUGGESTED_NOTE =
-  "Entries an agent suggested that the owner or a co-owner hasn't kept. No figure here counts them or any payment recorded on them: none is owed, due, received or spent until it is kept.";
+  "Entries an agent suggested that no owner has kept. No figure here counts them or any payment recorded on them: none is owed, due, received or spent until it is kept.";
 
 export const moneySummaryForAgent = Effect.fn("KinMoneyViews.agentSummary")(function* (
   orgId: KinOrgId,

@@ -42,7 +42,7 @@ export const restrictedLine = (name: string, agentName: string, asker?: string |
       : `${asker === undefined ? "The owner can lift it" : `Tell ${asker} in one line that the owner can lift it`}. Don't try another way.`
   }`;
 
-export const UNRESTRICTABLE = "Owners and co-owners can message everyone.";
+export const UNRESTRICTABLE = "Owners can message everyone.";
 const OWN_AGENT = "An agent's own owner can always message it.";
 
 /**
@@ -178,7 +178,7 @@ export const setLimit = Effect.fn("KinReach.setLimit")(function* (input: {
     return result({
       _tag: "refused",
       reason: "not_allowed",
-      message: "Only the owner or a co-owner can restrict who messages whom.",
+      message: "Only an owner can restrict who messages whom.",
     });
   const sa = yield* standing(orgId, input.a);
   const sb = yield* standing(orgId, input.b);

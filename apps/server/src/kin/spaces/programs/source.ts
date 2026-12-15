@@ -334,7 +334,7 @@ export const eventInputs = Effect.fn("KinPrograms.eventInputs")(function* (
         AND p.removed_at IS NULL AND ${sql.literal(isOwnerLevelSql("p"))}
       LIMIT 1`;
   if (activeOwner === undefined) {
-    return yield* refused("Only an active owner or co-owner can run this workflow.");
+    return yield* refused("Only an active owner can run this workflow.");
   }
 
   const source = yield* checkedSource(orgId, process);

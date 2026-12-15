@@ -12,7 +12,7 @@ export const KIN_OWN_CONNECTIONS_COPY = {
     "Connect a service of your own, such as your own analytics or a courier portal. Only your agents use it, and only in your own chat with them.",
   ),
   reads: msg(
-    "Only your agents use these, and only in your own chat with them: never in a group or anyone else's chat. The owner and co-owners can see each one and remove it, never its key.",
+    "Only your agents use these, and only in your own chat with them: never in a group or anyone else's chat. Owners can see each one and remove it, never its key.",
   ),
   add: msg("Add a connection"),
   addTitle: msg("Add a connection of your own"),

@@ -1757,10 +1757,7 @@ it.effect(
       }).pipe(Effect.flip);
       if (zoyaRefused._tag !== "KinChatError") return assert.fail("Expected KinChatError.");
       assert.strictEqual(zoyaRefused.reason, "not_allowed");
-      assert.strictEqual(
-        zoyaRefused.message,
-        "Only the owner or a co-owner can manage mail rules.",
-      );
+      assert.strictEqual(zoyaRefused.message, "Only an owner can manage mail rules.");
 
       // 3. Owner in a group chat is refused with the direct-chat reason.
       const groupChat = KinChatId.make("ops-group");

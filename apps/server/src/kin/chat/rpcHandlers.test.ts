@@ -244,7 +244,7 @@ it.effect("serves revision-checked company settings only to the owner level", ()
       const handlers = yield* asPerson(id);
       for (const call of [callSet(handlers, change), handlers[getTag]({ orgId })]) {
         const failure = yield* Effect.flip(call);
-        assert.strictEqual(failure.message, "Only the owner or a co-owner can do that.");
+        assert.strictEqual(failure.message, "Only an owner can do that.");
         assert.instanceOf(failure, EnvironmentAuthorizationError);
       }
     }
@@ -338,7 +338,7 @@ it.effect("refuses bad input plainly over the wire, and only after the access ch
     // A call its caller may not make, by role or by scope, gets the same refusal whatever its payload.
     const unscoped = yield* serveRaw(yield* makeKinHandlers(session), [AuthOrchestrationReadScope]);
     for (const [client, message] of [
-      [member, "Only the owner or a co-owner can do that."],
+      [member, "Only an owner can do that."],
       [unscoped, undefined],
     ] as const) {
       const malformed = refusal(yield* Effect.exit(client["kin.budget.get"]({})));
