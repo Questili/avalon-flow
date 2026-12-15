@@ -391,6 +391,8 @@ vi.mock(import("./kinClient"), async (importOriginal) => {
                   chatId: input.chatId,
                   clientMessageId: input.clientMessageId,
                   body: input.body,
+                  // The host stamps the sender, so it reads as the reader's own.
+                  author: { _tag: "human", personId: "p-1", memberId: "m-me" },
                 })
               : AsyncResult.failure(
                   Cause.fail(new Refused({ reason: "not_allowed", message: host.refuse })),
@@ -527,6 +529,9 @@ describe("a task's chat", () => {
   });
 });
 
+const said = () =>
+  document.querySelector('p.sr-only[aria-live="polite"][aria-atomic="true"]')?.textContent;
+
 describe("sending from a chat", () => {
   it("sends what was typed once, to this chat, and empties the box", async () => {
     setup(null);
@@ -543,6 +548,8 @@ describe("sending from a chat", () => {
 
     await expect.element(box).toHaveValue("");
     await expect.element(page.getByText("Sending…")).not.toBeInTheDocument();
+    // One polite line tells a screen reader it went.
+    await vi.waitFor(() => expect(said()).toBe("Sent"));
     expect(host.sends).toHaveLength(1);
     expect(host.sends[0]).toMatchObject({
       chatId: "chat-a",
@@ -589,6 +596,7 @@ describe("sending from a chat", () => {
     await expect
       .element(page.getByRole("alert"))
       .toHaveTextContent("Not sent: you can't post here");
+    expect(said()).toBe("Not sent");
     await userEvent.click(page.getByRole("button", { name: "Edit" }));
     await expect.element(box).toHaveValue("Invented: the van is booked for Saturday");
     expect(host.sends).toHaveLength(1);

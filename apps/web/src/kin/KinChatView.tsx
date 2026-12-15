@@ -1063,6 +1063,24 @@ function KinChatFeed(props: {
     props.viewer.personId,
   );
   const { streamed, widgets, rows, display, landIndex, openRow } = feed;
+  // One polite line for screen readers: this person's last send, and each reply after opening.
+  const lastSend = outbox.at(-1);
+  const sendHeard = lastSend && `${lastSend.clientMessageId} ${lastSend.state} ${lastSend.refusal}`;
+  const reply = rows.findLast((row) => row.type === "message" && !row.own);
+  const [heard, setHeard] = useState({ send: sendHeard, reply: reply?.key, line: "" });
+  if (heard.send !== sendHeard || heard.reply !== reply?.key) {
+    const line =
+      heard.reply !== reply?.key && reply?.type === "message"
+        ? gt`New reply from ${{ name: reply.authorLabel }}`
+        : lastSend === undefined
+          ? heard.line
+          : lastSend.state === "failed" || lastSend.refusal !== undefined
+            ? gt`Not sent`
+            : lastSend.state === "sent"
+              ? gt`Sent`
+              : gt`Sending…`;
+    setHeard({ send: sendHeard, reply: reply?.key, line });
+  }
   const echoedKey = feed.echoed.join("\n");
   // oxlint-disable-next-line t3code/no-unreasoned-state-sync -- frees outbox entries once the stream carries their message
   useEffect(() => {
@@ -1739,6 +1757,9 @@ function KinChatFeed(props: {
 
   return (
     <div className="relative flex min-h-0 flex-1 flex-col">
+      <p className="sr-only" aria-live="polite" aria-atomic="true">
+        {heard.line}
+      </p>
       <div className="relative flex min-h-0 flex-1 flex-col">
         <LegendList<KinChatRow>
           ref={listRef}

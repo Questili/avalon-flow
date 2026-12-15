@@ -25358,5 +25358,8 @@
   "53397f46cf3e1882": "Paid",
   "6eb3f2da699aca99": "Accepted",
   "6ceb2b1912551889": "Closed",
-  "924fa2414ba4bdcf": "To pay"
+  "924fa2414ba4bdcf": "To pay",
+  "c76c3a8105e439f3": "Show options",
+  "2824efb5d344ebb9": "View",
+  "338b2d08f8cf87d1": ["New reply from ", ["name"]]
 }

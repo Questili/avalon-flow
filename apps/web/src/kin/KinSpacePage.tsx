@@ -558,7 +558,7 @@ function ReadySpace(
               >
                 <SlidersHorizontalIcon />
               </PopoverTrigger>
-              <PopoverPopup align="end" width="md" touchBackdrop>
+              <PopoverPopup aria-label={gt`Filter and view`} align="end" width="md" touchBackdrop>
                 <div className="flex max-h-[60dvh] flex-col gap-4 overflow-y-auto">
                   {nativeSearch && focus && plan.search ? (
                     <SpaceSearchToggle focus={focus} />
