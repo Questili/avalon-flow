@@ -1320,6 +1320,56 @@ it.effect(
     }).pipe(Effect.provide(layer)),
 );
 
+it.effect("a new client with its deal saves nothing at all while Clients is off", () =>
+  Effect.gen(function* () {
+    const sql = yield* SqlClient.SqlClient;
+    yield* seed;
+    const tables = yield* sql<{ name: string }>`SELECT name FROM sqlite_master
+      WHERE type = 'table' AND name LIKE 'kin_%' ORDER BY name`;
+    const counts = Effect.forEach(tables, ({ name }) =>
+      sql<{ n: number }>`SELECT COUNT(*) AS n FROM ${sql(name)}`.pipe(
+        Effect.map((rows) => `${name}:${rows[0]!.n}`),
+      ),
+    );
+    const clientsTo = (on: boolean) =>
+      KinShell.KinShell.use((shell) =>
+        Effect.flatMap(shell.get(orgId), ({ rev }) =>
+          shell.set(orgId, ownerId, rev, [{ id: "clients", on }]),
+        ),
+      ).pipe(Effect.provide(KinShell.layer));
+    // Zoya's deal with a next step: made, it would also hold a post telling her of the step.
+    const input = {
+      orgId,
+      name: "Invented Saltmarsh",
+      prospect: true,
+      contact: { name: "Invented Ines" },
+      deal: {
+        title: "Invented Saltmarsh fit-out",
+        value: euros(250_000),
+        owner: asZoya,
+        next: { title: "Invented: send the floor plan" },
+      },
+      clientRequestId: "saltmarsh",
+    };
+    yield* clientsTo(false);
+    const before = yield* counts;
+    for (const writer of [owner, zoya])
+      assert.deepInclude(
+        yield* Effect.flip(
+          Clients.createPartyWithDeal([writer], {
+            ...input,
+            clientRequestId: `saltmarsh-${writer.personId}`,
+          }),
+        ),
+        { reason: "not_allowed", message: "Clients is turned off for this company." },
+      );
+    assert.deepStrictEqual(yield* counts, before);
+    yield* clientsTo(true);
+    const made = yield* Clients.createPartyWithDeal([owner], input);
+    assert.strictEqual(made.deal?.party.key, made.party.key);
+  }).pipe(Effect.provide(layer)),
+);
+
 const setShellFixture = Effect.fn("test.setShell")(function* (on: boolean) {
   const shell = yield* KinShell.KinShell;
   const { rev } = yield* shell.get(orgId);

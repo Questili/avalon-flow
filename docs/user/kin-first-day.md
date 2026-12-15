@@ -16,8 +16,8 @@ with the owner's access. Open it on the device you use most:
 
 The link works once and only for a short time. If it has expired or was already used, the page shows
 an error instead of opening Avalon Flow. Ask the person who sent it for a new one. To add your other
-devices later, choose **Link a device** under **Your devices** in **Settings → Profile** on the web,
-once for each.
+devices later, choose **Link a device** under **Your devices**, once for each: on the web in **Settings →
+Profile**, on the phone in **Settings → This phone**.
 
 ## 2. Sign in an AI account
 
@@ -62,8 +62,9 @@ the phone. Ask for something to happen every week, and it shows under **Schedule
 ## 5. Invite your team
 
 Choose **New → Add teammate**, type their name and choose **Make link**. Avalon Flow doesn't send the
-link for you. Send it yourself; it works once, for a week. They open it in a browser, tap **Join a
-team** in the phone app, or paste it into the desktop app.
+link for you. Send it yourself; it works once, for a week, and stops working if you sign out of the
+device you made it on. They open it in a browser, tap **Join a team** in the phone app, or paste it
+into the desktop app.
 
 | Who      | Sees                                                                                                                                                                                                                                                                               |
 | -------- | ---------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |

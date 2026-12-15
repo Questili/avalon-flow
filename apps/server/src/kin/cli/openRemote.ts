@@ -1,6 +1,7 @@
 import {
   AuthAccessTokenType,
   AuthEnvironmentBootstrapTokenType,
+  AuthStandardClientScopes,
   AuthTokenExchangeGrantType,
   ORCHESTRATION_PROTOCOL_HEADER,
   ORCHESTRATION_PROTOCOL_QUERY_PARAM,
@@ -16,6 +17,7 @@ import { RpcClient, RpcGroup, RpcSerialization, Rpc } from "effect/rpc";
 import { Socket } from "effect/socket";
 import * as ServerConfig from "../../config.ts";
 import * as EnvironmentAuth from "../auth/EnvironmentAuthRuntime.ts";
+import { KIN_HOST_SUBJECT } from "../auth/sessionHooks.ts";
 
 /**
  * What `openRemote` runs on: the host's auth over the running server's database as it stands,
@@ -44,7 +46,11 @@ export const openRemote = Effect.fn("kin.cli.openRemote")(function* <R extends R
   const auth = yield* EnvironmentAuth.EnvironmentAuth;
   const tag = Buffer.from(yield* (yield* SecureRandom.SecureRandom).randomBytes(4)).toString("hex");
   const label = `${labelPrefix} ${tag}`;
-  const pairing = yield* auth.issuePairingCredential({ label });
+  const pairing = yield* auth.createPairingLink({
+    label,
+    subject: KIN_HOST_SUBJECT,
+    scopes: AuthStandardClientScopes,
+  });
   yield* Effect.addFinalizer(() =>
     Effect.andThen(
       Effect.ignore(auth.revokePairingLink(pairing.id)),

@@ -238,6 +238,12 @@ export const readHealth = Effect.fn("KinWhy.readHealth")(function* (
     yield* add("background_errors", "push_log", "background_error_count", {
       used: yield* sender.value.lostDecisions,
     });
+  const pulseError = runtime.pulseErrors.get(orgId);
+  if (pulseError !== undefined)
+    yield* add("background_errors", "pulse", "background_error_count", {
+      used: pulseError.count,
+      at: pulseError.since,
+    });
 
   entries.sort((a, b) =>
     a.kind < b.kind ? -1 : a.kind > b.kind ? 1 : a.id < b.id ? -1 : a.id > b.id ? 1 : 0,

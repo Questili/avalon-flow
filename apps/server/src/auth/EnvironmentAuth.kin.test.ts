@@ -1,13 +1,14 @@
 import * as NodePlatformCrypto from "@effect/platform-node/NodeCrypto";
 import * as NodeServices from "@effect/platform-node/NodeServices";
 import { expect, it } from "@effect/vitest";
+import * as Duration from "effect/Duration";
 import * as Effect from "effect/Effect";
 import * as Layer from "effect/Layer";
 import * as Redacted from "effect/Redacted";
 import * as TestClock from "effect/testing/TestClock";
 import * as HttpServerRequest from "effect/http/HttpServerRequest";
 
-import { AuthStandardClientScopes } from "@t3tools/contracts";
+import { AuthStandardClientScopes, type AuthSessionId } from "@t3tools/contracts";
 import * as SqlClient from "effect/sql/SqlClient";
 
 import * as ServerConfig from "../config.ts";
@@ -222,6 +223,52 @@ it.layer(Layer.mergeAll(NodeServices.layer, NodePlatformCrypto.layer))(
 it.layer(
   Layer.mergeAll(NodeServices.layer, NodePlatformCrypto.layer, layerKinAuthTest("kin-phone-key-")),
 )("A phone on a Kin host", (it) => {
+  it.effect(
+    "an MCP sign-in is refused, leaving no session, once its approver ends: before, as it is issued, or by running out",
+    () =>
+      Effect.gen(function* () {
+        const auth = yield* EnvironmentAuth.EnvironmentAuth;
+        const sql = yield* SqlClient.SqlClient;
+        const signIn = (approvedBy: AuthSessionId) =>
+          auth.issueMcpClientSession({
+            label: "Claude Code",
+            access: "read-only",
+            peerLink: false,
+            client: { deviceType: "bot" },
+            approvedBy,
+          });
+        const liveMcp = sql<{ n: number }>`SELECT COUNT(*) AS n FROM auth_sessions
+          WHERE subject = 'mcp-client' AND revoked_at IS NULL`.pipe(
+          Effect.map((rows) => rows[0]?.n ?? 0),
+        );
+        const refused = (approvedBy: AuthSessionId) =>
+          signIn(approvedBy).pipe(
+            Effect.flip,
+            Effect.map((error) => error._tag),
+          );
+
+        const kept = yield* auth.issueSession({ label: "Approver" });
+        yield* signIn(kept.sessionId);
+        const before = yield* liveMcp;
+
+        // Signed out as the app's session is being written: that session is signed out too.
+        const racing = yield* auth.issueSession({ label: "Racing approver" });
+        yield* sql`CREATE TEMP TRIGGER test_mcp_race AFTER INSERT ON auth_sessions
+          WHEN NEW.subject = 'mcp-client' BEGIN
+            UPDATE auth_sessions SET revoked_at = '1970-01-01T00:00:00.000Z'
+            WHERE session_id = ${sql.literal(`'${racing.sessionId}'`)};
+          END`;
+        expect(yield* refused(racing.sessionId)).toBe("ServerAuthInvalidCredentialError");
+        yield* sql`DROP TRIGGER test_mcp_race`;
+        expect(yield* liveMcp).toBe(before);
+
+        // Ran out within the code's minute: refused the same way.
+        const brief = yield* auth.issueSession({ label: "Brief", ttl: Duration.minutes(1) });
+        yield* TestClock.adjust(Duration.minutes(2));
+        expect(yield* refused(brief.sessionId)).toBe("ServerAuthInvalidCredentialError");
+        expect(yield* liveMcp).toBe(before);
+      }),
+  );
   it.effect(
     "a T3 Connect phone signed out on purpose, let back in, waits for approval once approval is on, even after retrying while it was off",
     () =>

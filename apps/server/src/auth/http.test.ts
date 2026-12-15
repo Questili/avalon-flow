@@ -160,6 +160,7 @@ it.effect("sets the selected browser session cookies through the HTTP route", ()
             requestContext,
           );
           expect(pairingResponse.status).toBe(200);
+          expect(pairingResponse.headers.get("cache-control")).toBe("no-store");
           // Only a session with a proof key can bind a code to it.
           const unboundKeyResponse = await environmentA.handler(
             postJson(
@@ -170,6 +171,7 @@ it.effect("sets the selected browser session cookies through the HTTP route", ()
             requestContext,
           );
           expect(unboundKeyResponse.status).toBe(400);
+          expect(unboundKeyResponse.headers.get("cache-control")).toBe("no-store");
           expect(await unboundKeyResponse.json()).toMatchObject({ reason: "session_key_required" });
           const pairing = (await pairingResponse.json()) as { credential: string };
           const restrictedResponse = await environmentA.handler(

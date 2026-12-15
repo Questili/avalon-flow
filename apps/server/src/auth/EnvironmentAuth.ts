@@ -681,6 +681,7 @@ export class EnvironmentAuth extends Context.Service<
        * refused when "revoke all others" has run since.
        */
       readonly approvedAtRevocationCount?: number;
+      readonly approvedBy?: AuthSessionId | undefined;
     }) => Effect.Effect<
       {
         readonly sessionId: AuthSessionId;
@@ -1079,7 +1080,11 @@ export const make = Effect.gen(function* () {
     );
     yield* kinHooks
       .recordPairedSession(session.sessionId, grant)
-      .pipe(Effect.mapError((cause) => new ServerAuthAuthenticatedSessionIssueError({ cause })));
+      .pipe(
+        Effect.mapError(
+          kinHooks.issueRefusal((cause) => new ServerAuthAuthenticatedSessionIssueError({ cause })),
+        ),
+      );
     return {
       response: {
         authenticated: true,
@@ -1130,6 +1135,7 @@ export const make = Effect.gen(function* () {
               ? cause
               : toBootstrapExchangeError(cause),
         ),
+        Effect.tap((grant) => kinHooks.refuseOrphanedLink(grant)),
       );
     }
     return sessions.verify(credential).pipe(
@@ -1247,7 +1253,9 @@ export const make = Effect.gen(function* () {
                 .pipe(
                   Effect.tap((session) => kinHooks.recordPairedSession(session.sessionId, grant)),
                   Effect.mapError(
-                    (cause) => new ServerAuthAuthenticatedAccessTokenIssueError({ cause }),
+                    kinHooks.issueRefusal(
+                      (cause) => new ServerAuthAuthenticatedAccessTokenIssueError({ cause }),
+                    ),
                   ),
                 );
               // A proof-key exchange holds the lock from before it spends its credential.
@@ -1793,10 +1801,13 @@ export const make = Effect.gen(function* () {
         })),
         Effect.mapError((cause) => new ServerAuthSessionTokenIssueError({ cause })),
       );
+    const approved = Effect.tap(issue, (issued) =>
+      kinHooks.refuseEndedApprover(input.approvedBy, issued.sessionId),
+    );
     return (
       input.approvedAtRevocationCount === undefined
-        ? issue
-        : issueUnlessOthersRevokedSince(input.approvedAtRevocationCount, issue)
+        ? approved
+        : issueUnlessOthersRevokedSince(input.approvedAtRevocationCount, approved)
     ).pipe(Effect.withSpan("EnvironmentAuth.issueMcpClientSession"));
   };
 

@@ -351,7 +351,7 @@ function KinOutsideAudio(props: {
         >
           {/* A Modal is its own native hierarchy, so it measures its own safe area. */}
           <SafeAreaProvider style={{ flex: 1 }}>
-            <View className="flex-1 bg-sheet">
+            <View accessibilityViewIsModal className="flex-1 bg-sheet">
               <SafeAreaView style={{ flex: 1 }}>
                 <View className="flex-row items-center gap-3 border-b border-border px-4 py-3">
                   <View className="min-w-0 flex-1 gap-0.5">

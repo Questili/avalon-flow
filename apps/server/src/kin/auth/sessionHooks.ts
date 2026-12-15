@@ -4,6 +4,7 @@ import * as Duration from "effect/Duration";
 import * as Effect from "effect/Effect";
 import * as Layer from "effect/Layer";
 import * as Option from "effect/Option";
+import * as Schema from "effect/Schema";
 import * as SessionStore from "../../auth/SessionStore.ts";
 import { PersistenceSqlError } from "../../persistence/Errors.ts";
 import type * as Ref from "effect/Ref";
@@ -16,8 +17,16 @@ import {
 import { allowsGeneralSession, allowsSessionToken } from "../tasksKey/audience.ts";
 
 export const KIN_MEMBER_SUBJECT = "kin-member";
+/** The host operator's own CLI session (`openRemote`): the host speaking, not a device. */
+export const KIN_HOST_SUBJECT = "kin-host";
 export const KIN_MEMBER_SESSION_TTL = Duration.days(30);
 export const KIN_MEMBER_RENEWAL_STEP = Duration.days(1);
+
+/** A session issued from a link whose maker has signed out; it was revoked as it was made. */
+export class KinLinkMakerSignedOutError extends Schema.TaggedError<KinLinkMakerSignedOutError>()(
+  "KinLinkMakerSignedOutError",
+  {},
+) {}
 
 export const isKinMemberSession = (session: {
   readonly subject: string;
@@ -103,15 +112,24 @@ export class SessionHooks extends Context.Reference<{
       readonly pairingLinkId?: string;
     },
   ) => Effect.Effect<boolean, PersistenceSqlError>;
-  /** A session a pairing credential was exchanged for; only these can resolve to a Kin person. */
+  /**
+   * A session a pairing credential was exchanged for; only these can resolve to a Kin person.
+   * Fails, the session revoked, when the link's maker signed out while it was being spent.
+   */
   readonly recordPairedSession: (
     sessionId: AuthSessionId,
     grant: { readonly method: string; readonly pairingLinkId?: string },
-  ) => Effect.Effect<void, PersistenceSqlError>;
+  ) => Effect.Effect<void, PersistenceSqlError | KinLinkMakerSignedOutError>;
+  /** Whether a link may still be spent: false once the session that made it has signed out. */
+  readonly linkMakerPresent: (
+    pairingLinkId: string | undefined,
+  ) => Effect.Effect<boolean, PersistenceSqlError>;
   /** Whether revoking a keyed client for this caller ends only that session, not the device. */
   readonly revokesSessionOnly: (
     callerSessionId: AuthSessionId | undefined,
   ) => Effect.Effect<boolean, PersistenceSqlError>;
+  /** The pairing grant store hands over how it tells open pages a link is gone. */
+  readonly attachLinkRemoved: (emit: (pairingLinkId: string) => Effect.Effect<void>) => void;
 }>("kin/auth/SessionHooks", {
   defaultValue: () => ({
     audience,
@@ -126,7 +144,9 @@ export class SessionHooks extends Context.Reference<{
     wrap: () => (store) => store,
     checkExchange: () => Effect.succeed(true),
     recordPairedSession: () => Effect.void,
+    linkMakerPresent: () => Effect.succeed(true),
     revokesSessionOnly: () => Effect.succeed(false),
+    attachLinkRemoved: () => undefined,
   }),
 }) {}
 

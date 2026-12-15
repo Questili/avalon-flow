@@ -80,7 +80,7 @@ export function SpaceHeading(props: {
         <SpaceCount count={props.count} />
       )}
       {props.aside === undefined || props.aside === null ? null : (
-        <span className="ms-auto shrink-0 truncate text-xs text-muted-foreground">
+        <span className="ms-auto max-w-full shrink-0 truncate text-xs text-muted-foreground">
           {props.aside}
         </span>
       )}

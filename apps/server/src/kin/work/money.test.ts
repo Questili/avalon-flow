@@ -1042,8 +1042,8 @@ describe("lists through the tools", () => {
       assert.deepStrictEqual(
         entryTold.map((one) => [one.to, one.key.split("=")[0]]),
         [
-          [`agent:${lead}`, "entry_late:BOO-1:due"],
-          [`agent:${lead}`, "entry_late:BOO-2:soon"],
+          ["owner", "entry_late:BOO-1:due"],
+          ["owner", "entry_late:BOO-2:soon"],
         ],
       );
       const stop = yield* turn(4, "Stop the reminders");
@@ -1093,7 +1093,7 @@ describe("lists through the tools", () => {
         retold.told
           .filter((one) => one.key.startsWith("entry_late:"))
           .map((one) => [one.to, one.key.split("=")[0]]),
-        [[`agent:${lead}`, "entry_late:BOO-3:due"]],
+        [["owner", "entry_late:BOO-3:due"]],
       );
 
       const cleared = yield* OwnerMoney.updateList(people, {
@@ -1279,6 +1279,13 @@ describe("lists through the tools", () => {
         created.records.map((one) => one.key),
         ["EXP-1", "EXP-2", "EXP-3", "EXP-4", "EXP-5"],
       );
+      // A money list keeps its own rule: what the agent records there stays the agent's.
+      const held = yield* sql<{
+        held: string;
+      }>`SELECT DISTINCT owner_kind || ':' || owner_id AS held
+        FROM kin_records WHERE register_id = 'expenses'`;
+      assert.deepStrictEqual(held, [{ held: `agent:${lead}` }]);
+      assert.isTrue(created.records.every((one) => one.routed === undefined));
       const all = yield* LeadWork.query(scope, { list: "expenses", groupBy: "category" });
       assert.deepStrictEqual(all.totals, ["₹4,20,000.30", "$13.00"]);
       assert.isTrue(all.sensitive);

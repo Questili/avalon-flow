@@ -55,14 +55,14 @@ function NewChatTrigger({
           type="button"
           aria-label={label}
           {...rest}
-          className="relative size-7 shrink-0"
+          className="relative size-7 shrink-0 pointer-coarse:overflow-visible"
         />
       }
     >
       {children}
       <span
         aria-hidden
-        className="pointer-events-none absolute left-1/2 top-1/2 size-[max(100%,3rem)] -translate-1/2 pointer-fine:hidden"
+        className="absolute left-1/2 top-1/2 size-[max(100%,48px)] -translate-1/2 pointer-fine:hidden"
       />
     </SharedTooltipTrigger>
   );

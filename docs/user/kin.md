@@ -59,7 +59,9 @@ under **Paste your join link**. To pair a phone with a
 computer you run instead, tap **Connect my computer** and use the pairing code from **Settings →
 Sharing & access → Authorized clients** on that computer.
 
-A join link works once and lasts a week. If yours has expired or was used, ask for a new one.
+A join link works once and lasts a week. It also stops working if the device that made it signs out or is
+removed, or if whoever made it leaves the team or stops being a co-owner. If yours has stopped working,
+ask for a new one.
 
 ### The desktop app
 
@@ -85,7 +87,7 @@ the old one; your data stays.
 Once you're in, you add your other devices yourself. Open **Your devices** (on the web, **Settings →
 Profile**; on the phone, **Settings → This phone → Your devices**) and choose **Link a device**.
 Avalon Flow shows a link and a QR code that work once, for 10 minutes; the owner's link works once, for
-a few minutes. On a phone, the owner makes the link on the web instead. Scan the QR code with the new phone, or open the link in the new
+a few minutes. Scan the QR code with the new phone, or open the link in the new
 browser. Each time a device is linked, Avalon Flow tells you in your chat with the Team agent; without a
 Team agent, in your direct chats. Your phones with notifications on also get an alert, when phone
 alerts are set up for your team's Avalon Flow. If no notice reaches you, check **Your devices** for any
@@ -94,18 +96,19 @@ you didn't add.
 A linked device stays signed in while you use it; one left unused for 30 days signs out, and you
 link it again the same way. You can link as many devices as you like. Remove a device from the same list to
 sign out only that device, cancel any open one-time device links it made, and end any coding agent
-keys made on it, without signing out your other devices. An owner's device is the exception: a link it
-made stays usable until it runs out a few minutes later. Signing a device out from **Sharing & access** does the same. If you're the owner, one of your own devices signed out this way can't link again until you let it back in: **Let back in** on it under **Your devices** in **Settings → Profile** (on a phone, **Settings → This phone**). Then a new device link works as usual; a device still signed in to your T3 Connect account can also sign in again through it without one. Signing out on the device itself is different: it ends that device's sign-in and its alerts, and you can link it again with a new link at once, with nobody letting it back in. A device removed from another device stays out until it is let back in. On the web, the owner's **Sign out of this browser**, last in **Settings → Profile**, signs that browser out and keeps your other devices signed in. It asks first, saying how many of your other devices stay signed in, or, on your last one, how you get back in: your recovery code, or a new sign-in link from the computer your Avalon Flow runs on. On a phone, **Sign out of** your team under **Settings → This phone** forgets the team on that
-phone, on every computer the phone holds for it, and asks your team's Avalon Flow to stop that team's
-notifications there. If a computer doesn't confirm, alerts may keep coming. If you're the owner,
-remove it from **Your devices** in **Settings → Profile** on the web. If you joined with an invitation, use **Your devices** on another device or ask your team
-owner to remove the phone. The phone stays in your list until it is removed. Any signed-in device of yours
+keys made on it, without signing out your other devices. Signing a device out from **Sharing & access** does the same. If you're the owner, one of your own devices signed out this way can't link again until you let it back in: **Let back in** on it under **Your devices** in **Settings → Profile** (on a phone, **Settings → This phone → Your devices**). Then a new device link works as usual; a device still signed in to your T3 Connect account can also sign in again through it without one. Signing out on the device itself is different: it ends that device's sign-in, its alerts, and the sign-in and join links it made that nobody has used, and you can link it again with a new link at once, with nobody letting it back in. A device removed from another device stays out until it is let back in. On the web, the owner's **Sign out of this browser**, last in **Settings → Profile**, signs that browser out, cancels the open links it made, and keeps your other devices signed in. It asks first, saying how many of your other devices stay signed in, or, on your last one, how you get back in: your recovery code, or a new sign-in link from the computer your Avalon Flow runs on. On a phone, **Sign out of** your team under **Settings → This phone** signs the phone out on your
+team's Avalon Flow, asks it to stop that team's notifications there, and forgets the team on every
+computer the phone holds for it. It asks first; for the owner it says how many other devices stay
+signed in, or how you get back in: a teammate asks the team owner for a new join link, and the owner
+links the phone again from another device, or with a recovery code or a new sign-in link. If the phone can't reach your team's Avalon Flow, it still forgets the team but stays
+listed, and may still get alerts, until it is removed under **Your devices** on another device (a
+teammate asks the team owner). Any signed-in device of yours
 can remove any other device of yours. The owner can see and remove a teammate's devices on the **Team** page.
 
 ### If you lose your devices
 
 The owner and co-owners can keep a recovery code. On the web or in the desktop app, open **Settings →
-Profile** and choose **Make a recovery code**; a co-owner can also make one on the phone, in **Your
+Profile** and choose **Make a recovery code**; on the phone it is under **Settings → This phone → Your
 devices**. Copy it or save it somewhere safe that isn't the device you're on (on a phone, **Share**
 sends it to another app): you see it only once. Making a new one stops the old one working, and
 **Remove** deletes it.

@@ -37,6 +37,8 @@ describe("decides carry only when every condition holds", () => {
     ["thread", { ownerThread: false, sameChat: false }],
     ["chat", { sameChat: false, previousCompleted: false }],
     ["marked", { marked: true, previousCompleted: false }],
+    ["chat_search", { endsCarry: "chat_search", audienceChanged: true }],
+    ["sensitive_read", { endsCarry: "sensitive_read", audienceChanged: true }],
     ["ended", { previousCompleted: false, foreignRun: true }],
     ["foreign_run", { foreignRun: true, gapMs: null }],
     ["model", { sameModel: false, sameInstructions: false }],
@@ -198,6 +200,27 @@ effectIt.effect("names the lane, mark source and ending behind a refusal", () =>
       carry: false,
       reason: "marked",
     });
+    // A turn whose chat search showed hits ends the carry under its own reason.
+    yield* sql`UPDATE kin_events SET json = json_remove(json, '$.subject')
+      WHERE org_id = ${orgId} AND wakeup_id = ${prior!.wakeupId}`;
+    yield* sql`UPDATE kin_wakeups SET status = 'completed' WHERE wakeup_id = ${prior!.wakeupId}`;
+    const before = yield* compare;
+    expect(before.facts.endsCarry).toBeUndefined();
+    yield* sql`UPDATE kin_wakeups SET carry_json = json_set(carry_json, '$.endsCarry', 'chat_search')
+      WHERE wakeup_id = ${prior!.wakeupId}`;
+    const searched = yield* compare;
+    expect(searched.facts.endsCarry).toBe("chat_search");
+    // Without it this session stops only later, at its instructions.
+    expect(decideCarry({ ...before.facts, enabled: true })).toEqual({
+      carry: false,
+      reason: "instructions",
+    });
+    expect(decideCarry({ ...searched.facts, enabled: true })).toEqual({
+      carry: false,
+      reason: "chat_search",
+    });
+    yield* sql`UPDATE kin_wakeups SET carry_json = json_remove(carry_json, '$.endsCarry')
+      WHERE wakeup_id = ${prior!.wakeupId}`;
     yield* sql`UPDATE kin_wakeups SET status = 'completed',
       carry_json = json_set(carry_json, '$.sessionStart', 'missing-session')
       WHERE wakeup_id = ${prior!.wakeupId}`;

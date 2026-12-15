@@ -3902,7 +3902,7 @@ it.effect("measures the combined agent tool list separately from ordinary thread
       inputSchema: tool.inputSchema,
     }));
     const kinTools = tools.filter((tool) => Object.hasOwn(KinChatToolkit.tools, tool.name));
-    assert.lengthOf(kinTools, 3);
+    assert.lengthOf(kinTools, 4);
     const measured = {
       mcpToolListJsonBytes: Buffer.byteLength(JSON.stringify(tools), "utf8"),
       kinToolListJsonBytes: Buffer.byteLength(JSON.stringify(kinTools), "utf8"),

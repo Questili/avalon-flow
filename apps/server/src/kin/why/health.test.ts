@@ -97,3 +97,42 @@ it.effect(
       );
     }).pipe(withWorkLimitsForTest(true), Effect.provide(database)),
 );
+
+it.effect(
+  "reports failing pulse ticks with count and first-failure time, and clears when healthy",
+  () =>
+    Effect.gen(function* () {
+      yield* TestClock.setTime(now);
+      const sql = yield* SqlClient.SqlClient;
+      yield* sql`INSERT INTO kin_orgs VALUES (${orgId}, 'Test company', '2026-11-07T00:00:00.000Z'),
+        ('other', 'Other company', '2026-11-07T00:00:00.000Z')`;
+      yield* sql`INSERT INTO kin_people (person_id, org_id, handle, display_name, created_at, access, time_zone)
+        VALUES ('cam', ${orgId}, 'cam', 'Cam', '2026-11-07T00:00:00.000Z', 'owner', 'UTC')`;
+
+      const probe = whyHealthState(sql);
+      const since = now - 60_000;
+      probe.pulseErrors.set(orgId, { count: 2, since });
+      probe.pulseErrors.set(KinOrgId.make("other"), { count: 9, since: now });
+
+      const diagnostics = yield* KinWhy.KinWhy.pipe(Effect.provide(KinWhy.layer));
+      const failing = (yield* diagnostics.health({ orgId })).entries.find(
+        (one) => one.kind === "background_errors" && one.id === "pulse",
+      );
+      assert.include(failing, {
+        kind: "background_errors",
+        id: KinWhyId.make("pulse"),
+        code: "background_error_count",
+        used: 2,
+      });
+      assert.strictEqual(
+        failing?.at ? DateTime.formatIso(failing.at) : null,
+        "2026-11-20T08:59:00.000Z",
+      );
+
+      probe.pulseErrors.delete(orgId);
+      const cleared = (yield* diagnostics.health({ orgId })).entries.find(
+        (one) => one.kind === "background_errors" && one.id === "pulse",
+      );
+      assert.isUndefined(cleared);
+    }).pipe(Effect.provide(database)),
+);

@@ -4,6 +4,24 @@ import * as Effect from "effect/Effect";
 import * as SqlClient from "effect/sql/SqlClient";
 
 /**
+ * Moves the unspent teammate invites `replaced` sent to the session that replaced them (a browser
+ * re-pairing itself, a desktop re-bootstrapping): they keep working and end with the new session.
+ */
+export const moveInvitesToReplacement = Effect.fn("KinLinkedDevices.moveInvites")(function* (
+  sql: SqlClient.SqlClient,
+  replaced: ReadonlyArray<string>,
+  replacement: string,
+) {
+  if (replaced.length === 0) return;
+  const column = yield* sql`SELECT 1 FROM pragma_table_info('kin_people_invites')
+    WHERE name = 'made_by_session_id'`;
+  if (column.length === 0) return;
+  yield* sql`UPDATE kin_people_invites SET made_by_session_id = ${replacement}
+    WHERE made_by_person_id IS NULL AND consumed_at IS NULL AND revoked_at IS NULL
+    AND made_by_session_id IN ${sql.in(replaced)}`;
+});
+
+/**
  * Cleans up Kin state for sessions that were signed out: their own open device-link invites,
  * session bindings, and coding-agent keys. Never cascades to other devices linked from them.
  */
@@ -28,15 +46,14 @@ export const revokeLinkedDevices = Effect.fn("KinLinkedDevices.revoke")(function
   const has = new Set(columns.map((column) => column.tbl));
   if (!has.has("bindings")) return none;
   const now = yield* DateTime.now;
-  if (has.has("invites")) {
-    yield* sql`UPDATE kin_people_invites SET revoked_at = ${now.epochMilliseconds}
-      WHERE consumed_at IS NULL AND revoked_at IS NULL
-      AND made_by_session_id IS NOT ${keep}
-      AND (org_id, made_by_person_id, made_by_session_id) IN (
-        SELECT org_id, person_id, session_id FROM kin_session_bindings
-        WHERE session_id IN ${sql.in(from)} AND session_id IS NOT ${keep}
-      )`;
-  }
+  // A device's own links and the teammate invites a session sent alike.
+  const invites = has.has("invites")
+    ? yield* sql<{ org_id: KinOrgId }>`UPDATE kin_people_invites
+        SET revoked_at = ${now.epochMilliseconds}
+        WHERE consumed_at IS NULL AND revoked_at IS NULL
+        AND made_by_session_id IS NOT ${keep} AND made_by_session_id IN ${sql.in(from)}
+        RETURNING org_id`
+    : [];
   const devices = yield* sql<{
     org_id: KinOrgId;
   }>`UPDATE kin_session_bindings SET revoked_at = ${now.epochMilliseconds}
@@ -69,6 +86,6 @@ export const revokeLinkedDevices = Effect.fn("KinLinkedDevices.revoke")(function
   }
   return {
     signedOut: signedOutIds,
-    orgs: [...new Set([...devices, ...keys].map((row) => row.org_id))],
+    orgs: [...new Set([...invites, ...devices, ...keys].map((row) => row.org_id))],
   };
 });

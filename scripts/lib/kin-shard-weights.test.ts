@@ -1,6 +1,6 @@
 import { expect, it } from "vite-plus/test";
 
-import { executedFileSeconds } from "./kin-shard-timings.ts";
+import { executedFileSeconds, shardWeights } from "./kin-shard-timings.ts";
 
 it("pairs concurrent file results with their durations without counting replays or audits", () => {
   const log = [
@@ -44,4 +44,21 @@ it("does not carry unfinished duration pairings into a new cache run", () => {
     "   Duration  2.25s (tests 1%)",
   ].join("\n");
   expect([...executedFileSeconds(log)]).toEqual([["src/c.test.ts", 2.25]]);
+});
+
+it("keeps a recorded weight only for a file the logs never ran, and only when asked", () => {
+  const samples = new Map([["src/a.test.ts", [3, 1, 2]]]);
+  const recorded = { "src/a.test.ts": 9, "src/b.test.ts": 4.5 };
+  expect(shardWeights(["src/b.test.ts", "src/a.test.ts"], samples, recorded)).toEqual({
+    weights: { "src/a.test.ts": 2, "src/b.test.ts": 4.5 },
+    fromLogs: 1,
+    fromKept: 1,
+    missing: [],
+  });
+  expect(shardWeights(["src/a.test.ts", "src/b.test.ts"], samples).missing).toEqual([
+    "src/b.test.ts",
+  ]);
+  expect(shardWeights(["src/a.test.ts", "src/c.test.ts"], samples, recorded).missing).toEqual([
+    "src/c.test.ts",
+  ]);
 });
