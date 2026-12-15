@@ -14,7 +14,6 @@ import * as Schema from "effect/Schema";
 import * as SqlClient from "effect/sql/SqlClient";
 
 import { KinIdentity } from "../chat/KinIdentity.ts";
-import * as Operations from "../operations/Operations.ts";
 import * as Bills from "../work/bills.ts";
 import { KinConnections } from "../connections/ConnectionsService.ts";
 import { toolAdmitted } from "../lead/SharedTools.ts";
@@ -354,8 +353,9 @@ const KIN_CARD_FIXTURES = {
         give: true,
         personId: zoya.personId,
         personName: "Zoya",
-        thing: "books" as const,
-        thingName: "the books",
+        // No other card's tapper reads files, so Zoya keeping it changes no later entry.
+        thing: "files" as const,
+        thingName: "files",
       },
     };
     return {
@@ -914,12 +914,7 @@ it.effect("every catalogue entry prepares a card, refuses a stale record, and ru
       yield* sql.withTransaction(entry.run(offered.plan, ctx)).pipe(Effect.exit);
       assert.strictEqual(JSON.stringify(yield* witness), once, `${name} applied once`);
     }
-  }).pipe(
-    tidewater,
-    Effect.provide(
-      Layer.mergeAll(connectionsStub, Operations.layer).pipe(Layer.provideMerge(layer)),
-    ),
-  ),
+  }).pipe(tidewater, Effect.provide(connectionsStub.pipe(Layer.provideMerge(layer)))),
 );
 
 // Kin's own cards' actions are the host's alone: no agent turn seals one, through the catalogue,

@@ -2312,8 +2312,7 @@ features:
     synonyms: [Let someone keep the books, Who can send from a mailbox, Give a teammate access]
     tab: settings
     web: [settings, section:Team, sheet:Teammate]
-    phone: []
-    roles: { owner: both, co_owner: both, lead: none, member: none }
+    roles: { owner: web, co_owner: web, lead: none, member: none }
     tools: [handover]
     note: >-
       Owners and co-owners hold every one. Asked in chat, the agent posts one card, to the asker if

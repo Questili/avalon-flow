@@ -1,7 +1,6 @@
 import type { KinChoiceOutcome } from "@t3tools/contracts";
 import {
   type KinChatId,
-  type KinHandoverThing,
   KinMessageId,
   KinMailRuleCardState,
   KinMoney,

@@ -5,10 +5,9 @@ import {
   type KinOrgId,
 } from "@t3tools/contracts";
 import * as Effect from "effect/Effect";
-import * as Option from "effect/Option";
 import * as SqlClient from "effect/sql/SqlClient";
 
-import { Operations } from "../operations/Operations.ts";
+import { Operations, resolve as resolveOperations } from "../operations/Operations.ts";
 import type { HandoverPlan } from "../widgets/cardPlans.ts";
 import * as Handovers from "./KinHandovers.ts";
 import { isOwnerLevelSql } from "./KinAccess.ts";
@@ -65,14 +64,8 @@ export const runHandover = Effect.fn("KinHandovers.runCard")(function* (
   },
   plan: HandoverPlan,
 ) {
-  // The host's services hold the ledger; the tap's own context doesn't name it.
-  const ops = yield* Effect.serviceOption(Operations);
-  if (Option.isNone(ops))
-    return yield* new KinChatError({
-      reason: "unavailable",
-      message: "Avalon Flow is unavailable.",
-    });
-  const service = yield* Handovers.make.pipe(Effect.provideService(Operations, ops.value));
+  const ops = yield* resolveOperations();
+  const service = yield* Handovers.make.pipe(Effect.provideService(Operations, ops));
   const actor = { orgId: tap.orgId, personId: tap.personId, via: "card" } as const;
   const input = {
     orgId: tap.orgId,
