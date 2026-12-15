@@ -638,7 +638,12 @@ journey(
       const { agent, ask, play, tap, chat, zoya, rhea, orgId, sql, taps } = ctx;
       const lead = yield* agent("Finance", "finance");
       const own = yield* chat.createDirect(zoya, { orgId, agentId: lead.agentId });
-      yield* ask(lead, "I paid our Figma seat on my own card, 1,650. Can I be paid back?", zoya, own.chatId);
+      yield* ask(
+        lead,
+        "I paid our Figma seat on my own card, 1,650. Can I be paid back?",
+        zoya,
+        own.chatId,
+      );
       const [proposed, repay] = yield* play(lead.threadId, [
         {
           name: "money_propose",

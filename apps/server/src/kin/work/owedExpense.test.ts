@@ -292,7 +292,11 @@ it.effect(
     Effect.gen(function* () {
       const { chat } = yield* seed();
       const own = yield* chat.createDirect(zoya, { orgId, agentId });
-      const lead = yield* askTurn("I paid for Figma on my card, the company owes me", own.chatId, zoya);
+      const lead = yield* askTurn(
+        "I paid for Figma on my card, the company owes me",
+        own.chatId,
+        zoya,
+      );
       assert.isTrue(yield* toolAdmitted(lead, "money_propose", charge));
       assert.isFalse(
         yield* toolAdmitted(lead, "money_propose", { kind: "repay_partner", target: "Zoya" }),
@@ -313,12 +317,20 @@ it.effect(
             clientActionId: `not-${other.personId}`,
           })
           .pipe(Effect.flip);
-        assert.oneOf("reason" in refused ? refused.reason : refused._tag, ["not_allowed", "not_found"]);
+        assert.oneOf("reason" in refused ? refused.reason : refused._tag, [
+          "not_allowed",
+          "not_found",
+        ]);
       }
       assert.deepStrictEqual(yield* ownExpenses, []);
       yield* confirm(opened.askId, "zoya-records", zoya);
       const [kept] = yield* ownExpenses;
-      assert.deepInclude(kept, { key: "EXP-1", funder: "person:zoya", owed: "owed", state: "done" });
+      assert.deepInclude(kept, {
+        key: "EXP-1",
+        funder: "person:zoya",
+        owed: "owed",
+        state: "done",
+      });
       const sql = yield* SqlClient.SqlClient;
       const [row] = yield* sql<{ id: string }>`SELECT record_id AS id FROM kin_records
         WHERE org_id = ${orgId} AND key = 'EXP-1'`;
@@ -338,7 +350,10 @@ it.effect(
       yield* endTurns;
       const owner = yield* chat.createDirect(rhea, { orgId, agentId });
       const repay = yield* askTurn("I paid Zoya back today", owner.chatId, rhea);
-      yield* confirm((yield* proposeMoney(repay, { kind: "repay_partner", target: "Zoya" })).askId, "repay");
+      yield* confirm(
+        (yield* proposeMoney(repay, { kind: "repay_partner", target: "Zoya" })).askId,
+        "repay",
+      );
       assert.deepStrictEqual(yield* partnersOwed(orgId, "INR"), []);
     }).pipe(Effect.provide(layer)),
 );

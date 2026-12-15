@@ -312,7 +312,10 @@ export const ownExpenseWidget = Effect.fn("KinPrivateCards.ownExpenseWidget")(fu
   personId: KinPersonId,
   widgetId: KinWidgetId,
 ) {
-  return ownExpenseCard((yield* loadPlansByWidget(orgId, [widgetId])).get(widgetId) ?? [], personId);
+  return ownExpenseCard(
+    (yield* loadPlansByWidget(orgId, [widgetId])).get(widgetId) ?? [],
+    personId,
+  );
 });
 
 /**

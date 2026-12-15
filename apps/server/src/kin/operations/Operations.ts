@@ -354,10 +354,7 @@ const make = Effect.gen(function* () {
     }
     const humanOnly = "humanOnly" in entry && entry.humanOnly === true;
     if ((entry.access === "person" && !humanOnly) || options?.allowPersonalMailbox === true) return;
-    if (
-      humanOnly &&
-      (caller.actor.kind !== "person" || caller.via.startsWith("key:"))
-    ) {
+    if (humanOnly && (caller.actor.kind !== "person" || caller.via.startsWith("key:"))) {
       const message = REFUSAL_WORDS.ownerOnly;
       yield* record({
         orgId: caller.orgId,

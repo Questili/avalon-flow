@@ -43,11 +43,9 @@ import { shortDay } from "./statements/bankKnown.ts";
 import { lastChanges } from "./statements/repaidCard.ts";
 
 /**
- * A company cost someone here paid personally, owner or teammate, put to them alone on a card in
- * their own chat: their tap records one kept, paid expense funded by them and owed back
- * (`reimbursement.ts`). Only the fields on the card are written; where the agent read them, such
- * as their own mailbox, isn't. `repay_partner` marks every expense owed to one person repaid on
- * one owner-level tap.
+ * A cost someone here paid personally, owner or teammate, goes on a card to them alone in their
+ * own chat; their tap records it funded by them and owed back (`reimbursement.ts`), with only the
+ * card's fields, never where the agent read them. `repay_partner` is one owner-level tap.
  */
 
 const refuse = (message: string) => new KinChatError({ reason: "invalid_state", message });
