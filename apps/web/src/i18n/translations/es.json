@@ -3911,6 +3911,22 @@
       }
     ]
   ],
+  "21576bbd2ed228f2": [
+    [
+      "count",
+      "plural",
+      {
+        "one": [
+          ["count"],
+          " enlace de invitación que creó y que nadie ha usado dejará de funcionar."
+        ],
+        "other": [
+          ["count"],
+          " enlaces de invitación que creó y que nadie ha usado dejarán de funcionar."
+        ]
+      }
+    ]
+  ],
   "5d96b44bc819fed8": "Este es el último dispositivo con tu sesión iniciada. Para volver, usa tu código de recuperación o un nuevo enlace de inicio de sesión desde el ordenador donde se ejecuta tu Avalon Flow.",
   "92959ef4b18eb5c0": "Este es el último dispositivo con tu sesión iniciada. Para volver, necesitarás un nuevo enlace de inicio de sesión desde el ordenador donde se ejecuta tu Avalon Flow, o un código de recuperación creado antes.",
   "3faca3e42e26a2dc": "Este enlace ha caducado. Crea uno nuevo para el dispositivo.",

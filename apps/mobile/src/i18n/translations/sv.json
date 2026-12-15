@@ -8398,6 +8398,22 @@
       }
     ]
   ],
+  "21576bbd2ed228f2": [
+    [
+      "count",
+      "plural",
+      {
+        "one": [
+          ["count"],
+          " inbjudningslänk som den skapade och som ingen har använt slutar fungera."
+        ],
+        "other": [
+          ["count"],
+          " inbjudningslänkar som den skapade och som ingen har använt slutar fungera."
+        ]
+      }
+    ]
+  ],
   "5d96b44bc819fed8": "Det här är den sista enheten där du är inloggad. För att komma tillbaka använder du din återställningskod eller en ny inloggningslänk från datorn där ditt Avalon Flow körs.",
   "92959ef4b18eb5c0": "Det här är den sista enheten där du är inloggad. För att komma tillbaka behöver du en ny inloggningslänk från datorn där ditt Avalon Flow körs, eller en återställningskod som du har skapat innan.",
   "3faca3e42e26a2dc": "Den här länken har gått ut. Skapa en ny för enheten.",

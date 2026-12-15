@@ -1074,6 +1074,31 @@ it.layer(Layer.mergeAll(NodeServices.layer, NodeCrypto.layer))("Kin proof key se
     }).pipe(Effect.scoped, Effect.provide(layer)),
   );
 
+  it.effect("a desktop re-bootstrapping keeps the links it made, still usable", () =>
+    Effect.gen(function* () {
+      const sessions = yield* SessionStore.SessionStore;
+      const post = yield* serveAuth();
+      const desktop = () =>
+        sessions.issue({
+          subject: "desktop-bootstrap",
+          method: "bearer-access-token",
+          scopes: AuthStandardClientScopes,
+          replaceActiveForSubjectAndMethod: true,
+        });
+      const before = yield* desktop();
+      const made = yield* post("/api/auth/pairing-token", {}, bearer(before.token));
+      expect(made.status).toBe(200);
+      const link = (yield* Effect.promise(() => made.json())) as { readonly credential: string };
+      // The desktop bootstraps again: its earlier session is replaced.
+      yield* desktop();
+      expect(yield* sessions.verify(before.token).pipe(Effect.flip)).toMatchObject({
+        _tag: "SessionTokenRevokedError",
+      });
+      const spent = yield* post("/api/auth/browser-session", { credential: link.credential });
+      expect(spent.status).toBe(200);
+    }).pipe(Effect.scoped, Effect.provide(layer)),
+  );
+
   it.effect("an MCP approval code whose maker signed out is refused at the decision", () =>
     Effect.gen(function* () {
       const auth = yield* EnvironmentAuth.EnvironmentAuth;
