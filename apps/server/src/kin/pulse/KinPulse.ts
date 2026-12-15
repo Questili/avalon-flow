@@ -150,17 +150,35 @@ export const context = Effect.fn("KinPulse.context")(function* (orgId: KinOrgId,
   } satisfies SenseContext;
 });
 
+/** Yields once to Node's I/O loop so unrelated RPCs interleave with multi-subscriber fan-out. */
+export const yieldToLoop = Effect.callback<void>((resume) => {
+  setImmediate(() => resume(Effect.void));
+});
+
 /** Every sense over the org's rows as of `ctx.at`, before handling and viewers. */
-const senseIn = Effect.fn("KinPulse.sense")(function* (ctx: SenseContext) {
+const senseIn = Effect.fn("KinPulse.sense")(function* (ctx: SenseContext, yieldBetween = false) {
+  const pause = yieldBetween ? yieldToLoop : Effect.void;
+  const work = yield* workSenses(ctx);
+  yield* pause;
+  const money = yield* moneySenses(ctx);
+  yield* pause;
+  const system = yield* systemSenses(ctx);
+  const clients = yield* clientSenses(ctx);
+  yield* pause;
+  const goals = yield* goalSenses(ctx);
+  const numbers = yield* numberSenses(ctx);
+  const projects = yield* projectSenses(ctx);
+  yield* pause;
+  const deals = yield* dealSenses(ctx);
   const facts = [
-    ...(yield* workSenses(ctx)),
-    ...(yield* moneySenses(ctx)),
-    ...(yield* systemSenses(ctx)),
-    ...(yield* clientSenses(ctx)),
-    ...(yield* goalSenses(ctx)),
-    ...(yield* numberSenses(ctx)),
-    ...(yield* projectSenses(ctx)),
-    ...(yield* dealSenses(ctx)),
+    ...work,
+    ...money,
+    ...system,
+    ...clients,
+    ...goals,
+    ...numbers,
+    ...projects,
+    ...deals,
   ];
   return facts.toSorted(
     (a, b) =>
@@ -894,7 +912,7 @@ export const tick = Effect.fn("KinPulse.tick")(function* (orgId: KinOrgId, at: n
   const refreshes = yield* KinRefreshObserver;
   // Sensed from committed rows before the transaction, on a reader: off the writer it needs.
   const ctx = yield* context(orgId, at).pipe(NodeSqliteClient.readOnly);
-  const facts = yield* senseIn(ctx).pipe(NodeSqliteClient.readOnly);
+  const facts = yield* senseIn(ctx, true).pipe(NodeSqliteClient.readOnly);
   const sensedText = yield* encodeSensed(
     facts.map((fact) => (fact.sense === "sense_overflow" ? { ...fact, since: iso(0) } : fact)),
   );
