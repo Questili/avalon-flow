@@ -11,7 +11,7 @@ import { cutText } from "../text.ts";
 import { cutBillPage } from "../work/billCutter.ts";
 import { readPdfPages } from "../work/statements/statementFiles.ts";
 import type { MailAttachment, MailFile } from "./MailProvider.ts";
-import { looksLikeSignInMail, WITHHELD, withheldSignIn } from "./MailText.ts";
+import { guardMailText, looksLikeSignInMail, WITHHELD } from "./mailSecretGuard.ts";
 import { failure } from "./MailTools.ts";
 
 /** One read's text, then where to read on: enough for a long contract in a few calls. */
@@ -97,10 +97,11 @@ export const makeMailAttachmentReader = Effect.gen(function* () {
     turn: PageBudget,
   ) {
     const signIn = file.within.some((mail) => looksLikeSignInMail(mail.subject, mail.text));
+    // The same guard mail_read_thread puts on a mail body: codes and reset links hidden.
     const cut = (subject: string, whole: string) => {
-      const text = signIn ? WITHHELD : withheldSignIn(subject, whole);
-      if (text !== whole) return text;
-      const rest = text.slice(offset);
+      const guarded = guardMailText(subject, whole);
+      if (signIn || guarded.withheld) return WITHHELD;
+      const rest = guarded.text.slice(offset);
       return cutText(rest, TEXT_CHARS, {
         boundary: "codeUnit",
         mark: (omitted) =>

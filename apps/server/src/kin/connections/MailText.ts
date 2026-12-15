@@ -1,6 +1,7 @@
 /**
  * Mail as text an agent can read: the plain part when there is one, else the HTML with hidden
- * text dropped, and bodies of sign-in and security mail withheld. All of it stays outside text.
+ * text dropped, plus sender-check verdict parsing. Sign-in code/link guarding lives in
+ * `mailSecretGuard.ts`.
  */
 
 import { isPlainAddress, type MailAuthResults } from "./MailProvider.ts";
@@ -60,19 +61,6 @@ const tidy = (text: string) =>
     .replace(/ *\n */g, "\n")
     .replace(/\n{3,}/g, "\n\n")
     .trim();
-
-const SIGN_IN_MAIL =
-  /\b(verification|security|confirmation|one[- ]time|sign[- ]?in|log[- ]?in|login|access|auth(?:entication)?) (code|link|pin)\b|\bpassword reset\b|\breset your password\b|\bmagic link\b|\b2fa\b|\botp\b|\bverify your (email|account|identity)\b/i;
-
-/** Sign-in codes and reset links: an agent that reads them could be talked into using them. */
-export const looksLikeSignInMail = (subject: string, body: string) =>
-  SIGN_IN_MAIL.test(subject) || SIGN_IN_MAIL.test(body.slice(0, 2000));
-
-export const WITHHELD = "[body withheld: this looks like a sign-in or security message]";
-
-/** What an agent may see of a mail's text, or of a file it carries, under the sign-in rule. */
-export const withheldSignIn = (subject: string, text: string) =>
-  looksLikeSignInMail(subject, text) ? WITHHELD : text;
 
 export type SenderCheckVerdict = "passed" | "failed" | "not checked";
 export type SenderCheckReason =

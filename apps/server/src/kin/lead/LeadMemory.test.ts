@@ -1379,6 +1379,7 @@ it.live(
             yield* setOwnerWords(body);
             const request = { ...dailyInput, title: body };
             const made = yield* service.schedule(scope, request);
+            assert.notProperty(made, "note");
             assert.deepInclude(nativeSaves.pop(), { scheduleId: made.itemId, checkIn: true });
             yield* markOutside(outsideTurn, "invented-mail", [mail]);
             expect
@@ -4082,6 +4083,12 @@ it.effect(
         );
         assert.include((yield* labelOf(planted.sched.itemId)) ?? "", "lena@brightwell.example");
         assert.include((yield* labelOf(planted.def.itemId)) ?? "", "lena@brightwell.example");
+        // The routine is saved paused, saying why: only its person's Resume starts it.
+        assert.include(planted.sched.note ?? "", "taps Resume");
+        const [held] = yield* sql<{ note: string }>`SELECT note FROM kin_scheduled_control
+          WHERE org_id = ${orgId} AND id = ${`native:${planted.sched.itemId}`}
+            AND paused_at IS NOT NULL AND paused_by IS NULL AND paused_by_owner = 0`;
+        assert.include(held?.note ?? "", "tap Resume");
 
         yield* seedNative(
           planted.sched.itemId,
