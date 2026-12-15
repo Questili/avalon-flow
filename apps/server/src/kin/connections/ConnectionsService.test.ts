@@ -2714,6 +2714,8 @@ describe("KinConnections sign-in", () => {
       },
     ]);
     assert.isTrue(web.copy);
+    // It can't tell whether the message arrived, so it never says the sign-in is done.
+    assert.strictEqual(web.title, "Finish in Avalon Flow");
     assert.deepStrictEqual(web.replaced, []);
 
     const alone = landOnReturnPage("?state=w.tok&code=abc", false);
