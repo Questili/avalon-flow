@@ -8,6 +8,7 @@ import {
 } from "@t3tools/contracts";
 import * as Cause from "effect/Cause";
 import { AsyncResult } from "effect/reactivity";
+import { mFallback, type M, type Msg } from "gt-i18n";
 import { describe, expect, it } from "vite-plus/test";
 
 import {
@@ -731,6 +732,15 @@ describe("Money's list tabs", () => {
       { label: "All", selected: false },
       { label: "Overdue", selected: true },
     ]);
+    // Each tab, and the chip beside them, is read from the catalog.
+    const marked = ((message: string | Msg) => `«${mFallback(message)}»`) as M;
+    const late = { ...KIN_LIST_DEFAULT_FILTER, late: true };
+    expect(
+      [invoices, list("quotes")]
+        .flatMap((def) => kinMoneyListChips(def, late, "2026-11", marked) ?? [])
+        .map((chip) => chip.label)
+        .filter((label) => !label.startsWith("«")),
+    ).toEqual([]);
   });
 
   it("leaves every other list to its own status chips", () => {

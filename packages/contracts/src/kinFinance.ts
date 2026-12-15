@@ -292,6 +292,7 @@ export const KIN_LISTS_NEVER_TEAM = [
   "quotes",
   "payments",
   "bank_transactions",
+  "credit_notes",
 ] as const;
 
 /**

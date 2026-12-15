@@ -33,8 +33,12 @@ import {
   kinIsBillToField,
 } from "./kinBillTo.ts";
 import {
-  kinListDueColumnText,
+  KIN_LIST_DAY,
+  KIN_LIST_DUE,
+  kinListDateText,
+  kinListDueText,
   kinListFieldColumnText,
+  kinListStateText,
   kinListTitleColumnText,
 } from "./kinListColumnCopy.ts";
 import { kinRecordOwes } from "./kinOwes.ts";
@@ -187,7 +191,7 @@ export const KIN_LISTS = {
   listGone: msg("You can't open this list"),
   goneDetail: msg("It's no longer shared with you, or it's in another company."),
   title: "Lists",
-  search: "Search this list",
+  search: msg("Search this list"),
   /** A list opened from a Money figure: only what the figure counted. */
   kept: "Counted in Money",
   loadFailed: "Couldn't load your lists",
@@ -201,8 +205,8 @@ export const KIN_LISTS = {
   askMessage: "Start tracking ",
   archived: "Put away",
   showArchived: "Show lists you put away",
-  all: "All",
-  late: "Overdue",
+  all: msg("All"),
+  late: msg("Overdue"),
   expired: "Expired",
   noCategory: "No category",
   noClient: "No client",
@@ -232,15 +236,15 @@ export const KIN_LISTS = {
     amount: msg("Amount"),
     category: msg("Category"),
     client: msg("Client"),
-    project: "Project",
-    owner: "With",
-    repeats: "Repeats",
-    notes: "Notes",
-    files: "Files",
-    history: "History",
-    noDate: "No date",
-    payments: "Payments",
-    noPayments: "No payments yet.",
+    project: msg("Project"),
+    owner: msg({ context: "list field: who has an entry" })`With`,
+    repeats: msg("Repeats"),
+    notes: msg("Notes"),
+    files: msg("Files"),
+    history: msg("History"),
+    noDate: msg("No date"),
+    payments: msg("Payments"),
+    noPayments: msg("No payments yet."),
     recordPayment: "Record a payment",
     markPaid: "Mark paid",
     markedPaid: (title: string) => `Marked paid: ${title}`,
@@ -263,9 +267,9 @@ export const KIN_LISTS = {
     stopRepeat: "Stop repeating",
     askChange: "Ask an agent to change this",
     title: "Title",
-    edit: "Edit",
-    save: "Save",
-    none: "None",
+    edit: msg("Edit"),
+    save: msg("Save"),
+    none: msg("None"),
     addFile: "Add a file",
     removeFile: "Remove",
     filesTitle: "Files from your chats",
@@ -473,7 +477,7 @@ export const kinListStateLabel = (
   def?.stateLabels[state] ??
   (def?.list === "work" ? KIN_TASK_STATE_WORDS : KIN_RECORD_STATE_WORDS)[state];
 
-export const KIN_SUGGESTED = "Suggested";
+export const KIN_SUGGESTED = msg("Suggested");
 /**
  * An entry nobody with the right has kept or dropped, whatever its state or amount: it waits on
  * Keep. The host counts it in no figure.
@@ -517,21 +521,30 @@ const KIN_ISSUED_LISTS: ReadonlySet<string> = new Set(["quotes", "invoices"]);
 export const kinSuggestionText = (
   record: Pick<KinRecord, "confirmed" | "state" | "list">,
   label: string,
+  resolve: M = mFallback,
 ) =>
   !kinSuggestion(record)
     ? label
     : record.state === "waiting" && KIN_ISSUED_LISTS.has(record.list ?? "work")
-      ? KIN_SUGGESTED
-      : `${KIN_SUGGESTED} · ${label}`;
-const KIN_DAY = "Date";
+      ? resolve(KIN_SUGGESTED)
+      : `${resolve(KIN_SUGGESTED)} · ${label}`;
+const KIN_DAY = KIN_LIST_DAY;
 /** The day's label, or the plain one on a suggestion or draft where it names a state, as Issued does. */
 const kinDayLabel = (
   def: Pick<KinListDefinition, "dateLabel" | "states" | "stateLabels">,
   notIssued: boolean,
 ) =>
   notIssued && def.states.some((state) => kinListStateLabel(def, state) === def.dateLabel)
-    ? KIN_DAY
+    ? mFallback(KIN_DAY)
     : def.dateLabel;
+const kinDayLabelText = (
+  def: Pick<KinListDefinition, "list" | "dateLabel" | "states" | "stateLabels">,
+  notIssued: boolean,
+  resolve: M,
+) => {
+  const said = kinDayLabel(def, notIssued);
+  return said === undefined ? undefined : kinListDateText(def, said, resolve);
+};
 /** Not gone out yet: a suggestion or a draft, whose day is no issue day. */
 const kinNotIssued = (item: Pick<KinRecord, "confirmed" | "state">) =>
   kinSuggestion(item) || item.state === "open";
@@ -539,9 +552,15 @@ const kinNotIssued = (item: Pick<KinRecord, "confirmed" | "state">) =>
 const kinLateShown = (record: Pick<KinRecord, "late" | "confirmed" | "list">) =>
   record.late && (record.confirmed || !KIN_MONEY_LISTS.has(record.list ?? "work"));
 const kinSuggestionStateLabel = (
-  def: Pick<KinListDefinition, "stateLabels"> | null,
+  def: (Pick<KinListDefinition, "stateLabels"> & { readonly list?: string }) | null,
   record: Pick<KinRecord, "confirmed" | "state" | "list">,
-) => kinSuggestionText(record, kinListStateLabel(def, record.state));
+  resolve: M = mFallback,
+) =>
+  kinSuggestionText(
+    record,
+    kinListStateText(def, record.state, kinListStateLabel(def, record.state), resolve),
+    resolve,
+  );
 
 /**
  * What Kin watches on a list shown as a section, read only: its check and the day it reminds on.
@@ -842,18 +861,19 @@ export interface KinListChip {
 export function kinListChips(
   def: KinListDefinition,
   filter: KinListFilter,
+  resolve: M = mFallback,
 ): ReadonlyArray<KinListChip> {
   const plain = !filter.late;
   return [
     {
       id: "all",
-      label: KIN_LISTS.all,
+      label: resolve(KIN_LISTS.all),
       selected: plain && (filter.show === "all" || filter.show === "notClosed"),
       filter: { ...filter, show: "all", late: false },
     },
     ...def.states.map((state) => ({
       id: state,
-      label: kinListStateLabel(def, state),
+      label: kinListStateText(def, state, kinListStateLabel(def, state), resolve),
       selected: plain && filter.show === state,
       filter: { ...filter, show: state, late: false },
     })),
@@ -862,7 +882,7 @@ export function kinListChips(
       : [
           {
             id: "late",
-            label: KIN_LISTS.late,
+            label: resolve(KIN_LISTS.late),
             selected: filter.late,
             filter: { ...filter, show: "all" as const, late: true },
           },
@@ -1306,10 +1326,19 @@ export function kinListColumns(
     ...(def.categories.length > 0 ? [text("category", resolve(KIN_LISTS.entry.category))] : []),
     ...(def.dateLabel === undefined
       ? []
-      : [text("date", kinDayLabel(def, records.some(kinNotIssued)) ?? def.dateLabel)]),
+      : [
+          text(
+            "date",
+            kinListDateText(
+              def,
+              kinDayLabel(def, records.some(kinNotIssued)) ?? def.dateLabel,
+              resolve,
+            ),
+          ),
+        ]),
     ...(def.dueLabel === undefined
       ? []
-      : [text("due", kinListDueColumnText(def, def.dueLabel, resolve))]),
+      : [text("due", kinListDueText(def, def.dueLabel, resolve))]),
     ...(records.some((record) => record.party !== undefined)
       ? [text("party", resolve(KIN_LISTS.entry.client))]
       : []),
@@ -1566,6 +1595,7 @@ export function kinListEntryView(
   item: KinRecordDetail,
   def: KinListDefinition | null,
   context: KinListContext,
+  resolve: M = mFallback,
 ): KinListEntryView {
   const { names, now } = context;
   const closed = kinWorkClosed(item.state);
@@ -1589,7 +1619,12 @@ export function kinListEntryView(
     return [
       {
         key: field.key,
-        label: kinFieldLabel(item.list, field),
+        label: kinListFieldColumnText(
+          kinFieldLabel(item.list, field),
+          item.list ?? "work",
+          field.key,
+          resolve,
+        ),
         type,
         text,
         value: value === undefined || text === null ? null : value,
@@ -1636,7 +1671,7 @@ export function kinListEntryView(
       : [
           {
             id: "category" as const,
-            label: KIN_LISTS.entry.category,
+            label: resolve(KIN_LISTS.entry.category),
             value:
               item.listCategory === undefined ? null : kinCategoryLabel(item.listCategory, def),
             opens: null,
@@ -1646,7 +1681,7 @@ export function kinListEntryView(
         ]),
     {
       id: "party",
-      label: KIN_LISTS.entry.client,
+      label: resolve(KIN_LISTS.entry.client),
       value: item.party?.title ?? null,
       opens: item.party?.key ?? null,
       choices: [],
@@ -1654,7 +1689,7 @@ export function kinListEntryView(
     },
     {
       id: "project",
-      label: KIN_LISTS.entry.project,
+      label: resolve(KIN_LISTS.entry.project),
       value: item.project?.title ?? null,
       opens: item.project?.key ?? null,
       choices: [],
@@ -1662,7 +1697,7 @@ export function kinListEntryView(
     },
     {
       id: "owner",
-      label: KIN_LISTS.entry.owner,
+      label: resolve(KIN_LISTS.entry.owner),
       value: kinWorkName(item.owner, names),
       opens: null,
       choices: [],
@@ -1685,7 +1720,7 @@ export function kinListEntryView(
         ? kinRecordName(item.key, item.fields?.number)
         : `${kinRecordName(item.key, item.fields?.number)} · ${def.name}`,
     state: item.state,
-    stateLabel: kinSuggestionStateLabel(def, item),
+    stateLabel: kinSuggestionStateLabel(def, item, resolve),
     suggested,
     closed,
     late: kinLateShown(item),
@@ -1744,7 +1779,7 @@ export function kinListEntryView(
       .filter((state) => state === item.state || moves === null || !moves.has(state))
       .map((state) => ({
         state,
-        label: kinListStateLabel(def, state),
+        label: kinListStateText(def, state, kinListStateLabel(def, state), resolve),
         current: state === item.state,
       })),
     finish: canFinish
@@ -1753,15 +1788,22 @@ export function kinListEntryView(
           pays: item.balance !== undefined && item.balance.minor > 0 ? item.balance : null,
         }
       : null,
-    dueLabel: def === null ? (item.dueAt === null ? null : "Due") : (def.dueLabel ?? null),
+    dueLabel:
+      def === null
+        ? item.dueAt === null
+          ? null
+          : resolve(KIN_LIST_DUE)
+        : def.dueLabel === undefined
+          ? null
+          : kinListDueText(def, def.dueLabel, resolve),
     dateLabel:
       def === null
         ? item.dateAt === undefined
           ? null
-          : KIN_DAY
+          : resolve(KIN_DAY)
         : toPay
           ? null
-          : (kinDayLabel(def, kinNotIssued(item)) ?? null),
+          : (kinDayLabelText(def, kinNotIssued(item), resolve) ?? null),
     dueDay: kinWorkAllDay(dueAt, dueAllDay, names),
     dateDay: kinWorkAllDay(item.dateAt ?? null, item.dateAllDay ?? true, names),
     due,
@@ -2023,17 +2065,19 @@ export const kinListCanTogglePayments = (def: KinListDefinition) =>
   def.amount && !def.builtIn && def.list !== "invoices";
 
 /** Whether the list's settings offer opening it to the team: a company-made list that isn't sensitive. */
+/** Sharing a sensitive list lifts its label (the host's `teamListChange`), so it may be shared too. */
 export const kinListCanOpenToTeam = (
-  def: Pick<KinListDefinition, "list" | "builtIn" | "sensitive" | "team" | "bankRegister">,
-) => def.team === true || teamable(def);
+  def: Pick<KinListDefinition, "list" | "builtIn" | "team" | "bankRegister">,
+) => def.team === true || shareable(def);
+
+const shareable = (def: Pick<KinListDefinition, "list" | "builtIn" | "bankRegister">) =>
+  !def.builtIn &&
+  !(KIN_LISTS_NEVER_TEAM as ReadonlyArray<string>).includes(def.list) &&
+  !kinIsBankRegister(def);
 
 const teamable = (
   def: Pick<KinListDefinition, "list" | "builtIn" | "sensitive" | "bankRegister">,
-) =>
-  !def.builtIn &&
-  !def.sensitive &&
-  !(KIN_LISTS_NEVER_TEAM as ReadonlyArray<string>).includes(def.list) &&
-  !kinIsBankRegister(def);
+) => shareable(def) && !def.sensitive;
 
 /** A team list the host accepts on Work create, apart from the archive check. */
 export const kinListOpenToTeam = (

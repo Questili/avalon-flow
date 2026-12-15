@@ -10,6 +10,7 @@ import {
 } from "@t3tools/client-runtime/kin/kinBillTo";
 import { useKinListViewer } from "./state/kinChatOnly";
 import { kinListEntryControls } from "@t3tools/client-runtime/kin/kinListEntryControls";
+import { kinListVoidText } from "@t3tools/client-runtime/kin/kinListColumnCopy";
 import { kinHasNotesHistory } from "@t3tools/client-runtime/kin/kinTemplates";
 import { kinAskRecordDraft } from "@t3tools/client-runtime/kin/kinAskRecord";
 import { useNavigation, type StaticScreenProps } from "@react-navigation/native";
@@ -190,7 +191,8 @@ function DayRow(props: {
   /** Opens the calendar, for a day the menu doesn't offer. */
   readonly onOther: () => void;
 }) {
-  const shown = props.text ?? KIN_LISTS.entry.noDate;
+  const m = useMessages();
+  const shown = props.text ?? m(KIN_LISTS.entry.noDate);
   return (
     <Menu
       title={props.label}
@@ -207,7 +209,7 @@ function DayRow(props: {
           };
         }),
         { id: OTHER_DAY, title: "Pick a day", image: "calendar" },
-        ...(props.text === null ? [] : [{ id: NO_DAY, title: KIN_LISTS.entry.noDate }]),
+        ...(props.text === null ? [] : [{ id: NO_DAY, title: m(KIN_LISTS.entry.noDate) }]),
       ]}
       onPressAction={({ nativeEvent: { event } }) => {
         if (props.disabled) return;
@@ -246,6 +248,7 @@ export function KinListEntryBody(
   },
 ) {
   const headingInBar = useKinSpaceHeading(props.item.key);
+  const m = useMessages();
   const navigation = useNavigation();
   const openRecord = useKinWorkLink();
   const { item, view, environmentId, orgId } = props;
@@ -270,6 +273,7 @@ export function KinListEntryBody(
       context,
       me,
       mayUpdate && lists.state._tag === "ready" && !lists.state.stale,
+      m,
     );
   const whoSees = kinEntryWhoSees(item, def, me?.shell, ownerLevel);
   const canPay = useAtomValue(kinClient.workPaymentRecord.permissionAtom(environmentId));
@@ -337,9 +341,9 @@ export function KinListEntryBody(
         quote !== null ||
         creditNote !== null ? null : (
           <Menu
-            title={KIN_LISTS.entry.status}
+            title={m(KIN_LISTS.entry.status)}
             accessibilityRole="button"
-            accessibilityLabel={`${KIN_LISTS.entry.status}: ${entry.stateLabel}. Change`}
+            accessibilityLabel={`${m(KIN_LISTS.entry.status)}: ${entry.stateLabel}. Change`}
             actions={states.map((choice) => ({
               id: `${STATE}${choice.state}`,
               title: choice.label,
@@ -354,7 +358,7 @@ export function KinListEntryBody(
             <View pointerEvents="none">
               <ListRowLayout
                 label={entry.stateLabel}
-                detail={KIN_LISTS.entry.status}
+                detail={m(KIN_LISTS.entry.status)}
                 disabled={busy}
               />
             </View>
@@ -379,7 +383,7 @@ export function KinListEntryBody(
         ) : (
           <ListRowLayout
             icon="clock"
-            label={entry.date ?? KIN_LISTS.entry.noDate}
+            label={entry.date ?? m(KIN_LISTS.entry.noDate)}
             detail={entry.dateLabel}
           />
         )}
@@ -402,7 +406,7 @@ export function KinListEntryBody(
         ) : (
           <ListRowLayout
             icon="clock"
-            label={entry.due ?? KIN_LISTS.entry.noDate}
+            label={entry.due ?? m(KIN_LISTS.entry.noDate)}
             detail={entry.dueLabel}
           />
         )}
@@ -505,7 +509,7 @@ export function KinListEntryBody(
         ) : null}
         {entry.repeat === null ? null : (
           <>
-            <ListRowLayout label={entry.repeat} detail={KIN_LISTS.entry.repeats} />
+            <ListRowLayout label={entry.repeat} detail={m(KIN_LISTS.entry.repeats)} />
             {canChange ? (
               <ListActionRow
                 label={KIN_LISTS.entry.stopRepeat}
@@ -723,7 +727,7 @@ export function KinListEntryBody(
       {entry.otherFiles.length === 0 ? null : (
         <View className="gap-2 px-2">
           <Text textRole="footnote" className="text-foreground-muted">
-            {KIN_LISTS.entry.files}
+            {m(KIN_LISTS.entry.files)}
           </Text>
           <EntryFiles
             environmentId={environmentId}
@@ -783,7 +787,7 @@ export function KinListEntryBody(
         ) : entry.amountEdit !== null && canDraft ? (
           <Pressable
             accessibilityRole="button"
-            accessibilityLabel={`${KIN_LISTS.entry.amount}: ${entry.amount ?? KIN_LISTS.entry.none}. ${KIN_LISTS.entry.edit}`}
+            accessibilityLabel={`${m(KIN_LISTS.entry.amount)}: ${entry.amount ?? m(KIN_LISTS.entry.none)}. ${m(KIN_LISTS.entry.edit)}`}
             disabled={busy}
             onPress={() => edit("amount")}
             className="min-h-11 flex-row items-center gap-2 self-start active:opacity-60"
@@ -811,14 +815,14 @@ export function KinListEntryBody(
             {quote?.stateLabel ?? creditNote?.stateLabel ?? entry.stateLabel}
           </Text>
           {invoice?.void === true ? (
-            entry.stateLabel === KIN_INVOICES.void ? null : (
+            entry.stateLabel === kinListVoidText(m) ? null : (
               <Text textRole="footnote" className="font-t3-medium text-foreground-muted">
                 {KIN_INVOICES.void}
               </Text>
             )
           ) : entry.late && quote === null && creditNote === null && due === null ? (
             <Text textRole="footnote" className="font-t3-medium text-danger-foreground">
-              {KIN_LISTS.late}
+              {m(KIN_LISTS.late)}
             </Text>
           ) : null}
         </View>
@@ -1002,7 +1006,7 @@ export function KinListEntryBody(
               <ListSection>
                 {entry.amountEdit !== null && canDraft ? (
                   <ListRow
-                    label={entry.amount ?? KIN_LISTS.entry.none}
+                    label={entry.amount ?? m(KIN_LISTS.entry.none)}
                     detail={KIN_INVOICES.total}
                     disabled={busy}
                     onPress={() => edit("amount")}
@@ -1018,10 +1022,10 @@ export function KinListEntryBody(
           </KinPageFold>
         </>
       ) : entry.balance === null ? null : (
-        <ListSection title={KIN_LISTS.entry.payments}>
+        <ListSection title={m(KIN_LISTS.entry.payments)}>
           {entry.payments.length === 0 ? (
             <Text textRole="body" className="px-4 py-3 text-foreground-muted">
-              {KIN_LISTS.entry.noPayments}
+              {m(KIN_LISTS.entry.noPayments)}
             </Text>
           ) : (
             entry.payments.map((payment) => {
@@ -1057,7 +1061,7 @@ export function KinListEntryBody(
       {view.notes === null && !kinHasNotesHistory(item) ? null : (
         <View className="gap-2 px-2">
           <Text textRole="footnote" className="text-foreground-muted">
-            {KIN_LISTS.entry.notes}
+            {m(KIN_LISTS.entry.notes)}
           </Text>
           {view.notes === null ? null : (
             <Text textRole="body" selectable className="text-foreground">

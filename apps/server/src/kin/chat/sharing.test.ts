@@ -12,6 +12,7 @@ import {
   KinPersonId,
   type KinPushToken,
   KinWakeupId,
+  KinWidgetId,
   type KinChatStreamEvent,
   ThreadId,
 } from "@t3tools/contracts";
@@ -2422,6 +2423,259 @@ it.effect(
       assert.include(
         ownerHist.messages.map((m) => m.body),
         earlier.body,
+      );
+    }).pipe(Effect.provide(layer));
+  },
+);
+
+it.effect(
+  "fromHistoryFloor drops a post-join tap on a pre-join choice card while keeping a post-join card's tap",
+  () => {
+    const { layer } = makeHarness();
+    return Effect.gen(function* () {
+      const { sql, repo, chats, groups, owner, priya, orgId, tech, activeMemberId } = yield* seed;
+
+      const group = yield* groups.create([owner], {
+        orgId,
+        title: "Floor guard group",
+        agentIds: [tech.agentId],
+        personIds: [],
+      });
+      const ownerMemberId = yield* activeMemberId(group.chatId, owner.personId);
+      const [leadMember] = yield* sql<{ memberId: KinMemberId }>`SELECT member_id AS "memberId"
+        FROM kin_chat_members
+        WHERE org_id = ${orgId} AND chat_id = ${group.chatId}
+          AND principal_kind = 'agent' AND agent_id = ${tech.agentId} AND left_at IS NULL`;
+      assert.isDefined(leadMember);
+
+      // Card 1 posted BEFORE Priya joins (below the history floor).
+      const preCardMsg = KinMessageId.make("msg-pre-join-list-card");
+      const preCardId = KinWidgetId.make("choice:pre-join-list");
+      const preAnchor = yield* repo.insertMessage({
+        audience: "chat",
+        orgId,
+        chatId: group.chatId,
+        messageId: preCardMsg,
+        author: { _tag: "system" },
+        kind: "text",
+        body: "Pre-join list card.",
+        intent: null,
+        mentions: [],
+        replyTo: null,
+        widgetId: null,
+        floorRunId: null,
+        status: "posted",
+        sentBy: null,
+        createdAt: AT,
+        editedAt: null,
+        clientMessageId: null,
+      });
+      yield* repo.insertWidget({
+        orgId,
+        chatId: group.chatId,
+        widgetId: preCardId,
+        messageId: preCardMsg,
+        type: "choice",
+        widgetClass: "native",
+        feed: null,
+        source: null,
+        audience: "chat",
+        state: {
+          question: "Create the list Private salaries?",
+          detail: null,
+          options: [
+            { optionId: "option-1", label: "Create it", kind: "yes" },
+            { optionId: "option-2", label: "Not now", kind: "no" },
+          ],
+          answer: {
+            optionId: "option-1",
+            personId: owner.personId,
+            via: "tap",
+            emoji: null,
+            answeredAt: AT,
+          },
+          outcome: {
+            title: "List created",
+            text: "Created. It's in Lists → Secret private outcome 999.",
+          },
+        },
+        awaiting: [],
+        pinnedAt: null,
+        updatedAt: AT,
+        closedAt: AT,
+      });
+
+      // Priya joins, raising historyFloor above preAnchor.seq.
+      yield* groups.addMember([owner], {
+        chatId: group.chatId,
+        principal: { _tag: "person", personId: priya.personId },
+      });
+      const [floorRow] = yield* sql<{ floor: number | null }>`SELECT
+        ${historyFloor(sql, orgId, group.chatId)} AS floor`;
+      const floor = floorRow?.floor;
+      assert.isNumber(floor);
+      assert.isBelow(preAnchor.seq, floor!);
+
+      // Owner taps Card 1 AFTER Priya joined (tap.seq >= floor, but anchor.seq < floor).
+      const preTapId = KinMessageId.make("tap-pre-join-list");
+      const preTap = yield* repo.insertMessage({
+        audience: "chat",
+        orgId,
+        chatId: group.chatId,
+        messageId: preTapId,
+        author: { _tag: "human", personId: owner.personId, memberId: ownerMemberId },
+        kind: "widget_action",
+        body: JSON.stringify({
+          widgetId: preCardId,
+          revision: 1,
+          actionId: "choose",
+          value: "option-1",
+          text: 'Chose "Create it" on "Create the list Private salaries?"',
+          handled: true,
+        }),
+        intent: null,
+        mentions: [],
+        replyTo: preCardMsg,
+        widgetId: preCardId,
+        floorRunId: null,
+        status: "posted",
+        sentBy: null,
+        createdAt: AT,
+        editedAt: null,
+        clientMessageId: null,
+      });
+      yield* sql`INSERT INTO kin_card_plans (org_id, widget_id, option_id, chat_id, plan_json, created_at, ran_message_id)
+        VALUES (${orgId}, ${preCardId}, 'option-1', ${group.chatId}, ${JSON.stringify({ kind: "create_list" })}, ${NOW}, ${preTapId})`;
+      assert.isAtLeast(preTap.seq, floor!);
+
+      // Counterexample: Card 2 posted AFTER Priya joined (anchor.seq >= floor) and tapped after.
+      const postCardMsg = KinMessageId.make("msg-post-join-list-card");
+      const postCardId = KinWidgetId.make("choice:post-join-list");
+      const postTapId = KinMessageId.make("tap-post-join-list");
+      const postAnchor = yield* repo.insertMessage({
+        audience: "chat",
+        orgId,
+        chatId: group.chatId,
+        messageId: postCardMsg,
+        author: { _tag: "system" },
+        kind: "text",
+        body: "Post-join list card.",
+        intent: null,
+        mentions: [],
+        replyTo: null,
+        widgetId: null,
+        floorRunId: null,
+        status: "posted",
+        sentBy: null,
+        createdAt: AT,
+        editedAt: null,
+        clientMessageId: null,
+      });
+      yield* repo.insertWidget({
+        orgId,
+        chatId: group.chatId,
+        widgetId: postCardId,
+        messageId: postCardMsg,
+        type: "choice",
+        widgetClass: "native",
+        feed: null,
+        source: null,
+        audience: "chat",
+        state: {
+          question: "Create the list Shared trackers?",
+          detail: null,
+          options: [
+            { optionId: "option-1", label: "Create it", kind: "yes" },
+            { optionId: "option-2", label: "Not now", kind: "no" },
+          ],
+          answer: {
+            optionId: "option-1",
+            personId: owner.personId,
+            via: "tap",
+            emoji: null,
+            answeredAt: AT,
+          },
+          outcome: {
+            title: "List created",
+            text: "Created. It's in Lists → Shared trackers.",
+          },
+        },
+        awaiting: [],
+        pinnedAt: null,
+        updatedAt: AT,
+        closedAt: AT,
+      });
+      const postTap = yield* repo.insertMessage({
+        audience: "chat",
+        orgId,
+        chatId: group.chatId,
+        messageId: postTapId,
+        author: { _tag: "human", personId: owner.personId, memberId: ownerMemberId },
+        kind: "widget_action",
+        body: JSON.stringify({
+          widgetId: postCardId,
+          revision: 1,
+          actionId: "choose",
+          value: "option-1",
+          text: 'Chose "Create it" on "Create the list Shared trackers?"',
+          handled: true,
+        }),
+        intent: null,
+        mentions: [],
+        replyTo: postCardMsg,
+        widgetId: postCardId,
+        floorRunId: null,
+        status: "posted",
+        sentBy: null,
+        createdAt: AT,
+        editedAt: null,
+        clientMessageId: null,
+      });
+      yield* sql`INSERT INTO kin_card_plans (org_id, widget_id, option_id, chat_id, plan_json, created_at, ran_message_id)
+        VALUES (${orgId}, ${postCardId}, 'option-1', ${group.chatId}, ${JSON.stringify({ kind: "create_list" })}, ${NOW}, ${postTapId})`;
+      assert.isAtLeast(postAnchor.seq, floor!);
+      assert.isAtLeast(postTap.seq, floor!);
+
+      // Shared-turn history read (the exact read LeadPrompt.recentMessages runs): readableFrom
+      // drops preTap and its widget before LeadPrompt sees them, while keeping postTap + widget.
+      const sharedPage = yield* repo.history({
+        orgId,
+        chatId: group.chatId,
+        beforeSeq: 999,
+        limit: 50,
+        viewerMemberId: leadMember!.memberId,
+        fromHistoryFloor: true,
+      });
+      assert.notInclude(
+        sharedPage.messages.map((m) => m.messageId),
+        preTapId,
+      );
+      assert.notInclude(
+        sharedPage.widgets.map((w) => w.widgetId),
+        preCardId,
+      );
+      assert.include(
+        sharedPage.messages.map((m) => m.messageId),
+        postTapId,
+      );
+      assert.include(
+        sharedPage.widgets.map((w) => w.widgetId),
+        postCardId,
+      );
+
+      // Teammate's own history read enforces the same rule.
+      const priyaPage = yield* chats.history(priya, {
+        chatId: group.chatId,
+        beforeSeq: 999,
+        limit: 50,
+      });
+      assert.notInclude(
+        priyaPage.messages.map((m) => m.messageId),
+        preTapId,
+      );
+      assert.include(
+        priyaPage.messages.map((m) => m.messageId),
+        postTapId,
       );
     }).pipe(Effect.provide(layer));
   },

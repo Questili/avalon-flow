@@ -363,17 +363,21 @@ describe("KinRefreshHub", () => {
         const input = { orgId, list: "bookings", rev, team };
         return Money.updateList([rhea], input);
       };
+      // Who sees it moved: their lists, their list sections and their pulse are each told.
       yield* change(true, 1);
-      assert.deepStrictEqual(
-        yield* Stream.runHead(refreshes),
-        Option.some({ ...first, workLists: 1 }),
-      );
+      const at = (step: number) => ({
+        workLists: (first.workLists ?? 0) + step,
+        shell: (first.shell ?? 0) + step,
+        pulse: (first.pulse ?? 0) + step,
+      });
+      const opened = at(1);
+      assert.deepInclude(Option.getOrThrow(yield* Stream.runHead(refreshes)), opened);
       yield* TestClock.adjust(RefreshHub.KIN_REFRESH_SETTLE);
-      assert.deepInclude(yield* Queue.take(queue), { workLists: 1 });
+      assert.deepInclude(yield* Queue.take(queue), opened);
       yield* change(false, 2);
       yield* TestClock.adjust(RefreshHub.KIN_REFRESH_SETTLE);
-      assert.deepInclude(yield* Queue.take(queue), { workLists: 2 });
-    }).pipe(Effect.scoped, Effect.provide(paired)),
+      assert.deepInclude(yield* Queue.take(queue), at(2));
+    }).pipe(Effect.scoped, Effect.provide(withRecords)),
   );
 
   it.effect("a member hears connections only when their own connections read changed", () => {

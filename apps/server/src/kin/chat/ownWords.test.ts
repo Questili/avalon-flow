@@ -80,3 +80,32 @@ it.effect("a take-private copy is never the owner's own word in their chat", () 
     assert.include(yield* carry("copy"), "The owner hasn't answered this proposal yet");
   }).pipe(Effect.provide(layer)),
 );
+
+it.effect("who sees a list changes only on a tap on its card, never on a typed yes", () =>
+  Effect.gen(function* () {
+    yield* seed;
+    const sql = yield* SqlClient.SqlClient;
+    const share = (id: string, team: boolean) =>
+      JSON.stringify({
+        _tag: "extend",
+        id,
+        fields: [],
+        categories: [],
+        choices: {},
+        stateLabels: {},
+        team,
+      });
+    yield* sql`INSERT INTO kin_list_proposals (org_id, proposal_id, agent_id, chat_id, wakeup_id,
+        register_id, extends_existing, definition_json, chat_seq, proposed_at)
+      VALUES (${orgId}, 'share', 'chief', 'direct', 'earlier', 'bookings', 1, ${share("bookings", true)}, 1, 0),
+        (${orgId}, 'close', 'chief', 'direct', 'earlier', 'bookings', 1, ${share("bookings", false)}, 1, 0)`;
+    for (const proposalId of ["share", "close"])
+      assert.strictEqual(
+        yield* carryOut({ ...turn("typed"), proposalId, now: 0 }).pipe(
+          Effect.flip,
+          Effect.map((error) => error.message),
+        ),
+        "Who sees this list changes only when an owner or co-owner taps yes on its card; nothing changed yet.",
+      );
+  }).pipe(Effect.provide(layer)),
+);
