@@ -346,7 +346,7 @@ interface DomElement {
 
 /** Where a person can act: the topmost open dialog or sheet (it blocks the rest), else the page. */
 async function reachable(page: Page): Promise<Page | Locator> {
-  // A dialog behind another is inert or aria-hidden; the one left is the one in front.
+  // A dialog or menu behind another is inert or aria-hidden; the one left is the one in front.
   const top = await page.evaluate(() => {
     const document = (
       globalThis as unknown as {
@@ -355,7 +355,9 @@ async function reachable(page: Page): Promise<Page | Locator> {
     ).document;
     for (const marked of document.querySelectorAll("[data-kin-verify-top]"))
       marked.removeAttribute("data-kin-verify-top");
-    const open = [...document.querySelectorAll("[role=dialog], [role=alertdialog]")].filter(
+    const open = [
+      ...document.querySelectorAll("[role=dialog], [role=alertdialog], [role=menu]"),
+    ].filter(
       (element) =>
         element.offsetParent !== null &&
         element.closest('[aria-hidden="true"], [inert], [data-base-ui-inert]') === null,
@@ -544,11 +546,17 @@ export async function view(
   NodeFS.writeFileSync(session.viewFile, JSON.stringify(size));
   if ((before.touch === true) !== (size.touch === true)) {
     const url = session.page.url();
-    await stopTree(readState(session.instance)?.chrome?.[session.person]);
+    const pid = readState(session.instance)?.chrome?.[session.person];
+    // A kill drops cookies Chrome hasn't written yet, such as a sign-in moments old; a close writes them.
+    const browser = await session.page.context().browser()?.newBrowserCDPSession();
+    await browser?.send("Browser.close").catch(() => undefined);
+    for (let waited = 0; waited < 8000 && isAlive(pid); waited += 200) await sleep(200);
+    await stopTree(pid);
     const page = await livePage(session.instance, session.person);
     await recorderListening(session.instance, session.person);
     await applyZone(page, session.zoneFile);
     if (url.startsWith(session.web)) await page.goto(url);
+    await applyClock(page, session.instance, session.web);
     session = { ...session, page };
   }
   await applyView(session.page, session.viewFile);
