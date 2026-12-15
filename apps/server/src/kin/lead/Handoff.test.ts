@@ -287,6 +287,20 @@ const assertInputOnly = Effect.fn("HandoffTest.assertInputOnly")(function* (
   );
 });
 
+/** The company's mailbox, a connector closed to teammates, and Meera's own mailbox. */
+const connectThree = (orgId: string) =>
+  Effect.gen(function* () {
+    const sql = yield* SqlClient.SqlClient;
+    yield* sql`INSERT INTO kin_connections (org_id, connection_id, preset, label, account_label,
+        kind, url_host, auth, reach, state, created_at, updated_at, person_id, teammates_allowed)
+      VALUES (${orgId}, 'company-mail', 'google', 'Mail', 'accounts@invented.example', 'builtin',
+          'gmail.googleapis.com', 'oauth', 'closed', 'active', 1, 1, NULL, 1),
+        (${orgId}, 'closed-crm', NULL, 'CRM', NULL, 'remote', 'crm.invented.example', 'oauth',
+          'closed', 'active', 1, 1, NULL, 0),
+        (${orgId}, 'meera-own', 'google', 'Meera', 'meera.home@invented.example', 'builtin',
+          'gmail.googleapis.com', 'oauth', 'closed', 'active', 1, 1, 'meera', 1)`;
+  });
+
 it.effect("a hand-off row stored before relay data existed is hidden from people too", () =>
   run(({ ctx }) =>
     Effect.gen(function* () {
@@ -1983,8 +1997,12 @@ it.effect(
           assert.isFalse(yield* toolAdmitted(techWake, tool, {}), tool);
         assert.isTrue(yield* toolAdmitted(techWake, "records_query", {}));
         // Working for her alone, it may reach her own mailbox, never a company connection.
+        yield* connectThree(orgId);
         assert.isTrue(yield* toolAdmitted(techWake, "kin_connection_call", {}));
-        assert.deepStrictEqual((yield* turnMailboxes(techWake)).rows, []);
+        assert.deepStrictEqual(
+          (yield* turnMailboxes(techWake)).rows.map((row) => row.connectionId),
+          ["meera-own"],
+        );
 
         // The copy stops there: it can't be passed on again, and no answer travels back.
         const again = yield* Effect.flip(mate.pass("Ops", event.eventId, tech));
@@ -2487,7 +2505,12 @@ it.effect(
         const turn = yield* techTurn(ctx, routed!.eventId);
         for (const tool of [...LEAD_T3_TOOLS, "kin_github_review", "money_query", "payment_record"])
           assert.isFalse(yield* toolAdmitted(turn, tool, {}), tool);
-        assert.deepStrictEqual((yield* turnMailboxes(turn)).rows, []);
+        // Her own mailbox, as in her own chat; no company mailbox or connector closed to teammates.
+        yield* connectThree(orgId);
+        assert.deepStrictEqual(
+          (yield* turnMailboxes(turn)).rows.map((row) => row.connectionId),
+          ["meera-own"],
+        );
         // Lifted: her next request reaches Ops.
         yield* limit(false);
         yield* mate.ask("meera-second", "And the read replica's?");

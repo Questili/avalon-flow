@@ -146,7 +146,7 @@ import {
   privateTo,
 } from "./privateTurn.ts";
 import * as Connections from "./ConnectionsService.ts";
-import { OWN_MAILBOX_NOT_HERE, SOMEONE_ELSES_MAILBOX } from "./turnMailbox.ts";
+import { NOT_FOUND_HERE, OWN_MAILBOX_NOT_HERE, SOMEONE_ELSES_MAILBOX } from "./turnMailbox.ts";
 import { make as makeFiles } from "../files/KinFiles.ts";
 import * as BlobStore from "../storage/BlobStore.ts";
 import { guarded } from "./EgressGuard.ts";
@@ -8718,27 +8718,44 @@ describe("Kin mail end to end, on a fake mailbox", () => {
           yield* wake({ person: member });
           yield* callTool(MEERA, "mail_search", { query: "November" });
           assert.strictEqual(yield* privateTo(yield* running), member);
-          assert.strictEqual(yield* refusal(ARJUN_OWN), SOMEONE_ELSES_MAILBOX("Arjun"));
+          // His, and a name nothing answers to, get the same words: a guess learns nothing.
+          assert.strictEqual(yield* refusal(ARJUN_OWN), NOT_FOUND_HERE);
+          assert.strictEqual(yield* refusal("nobody@nowhere.example"), NOT_FOUND_HERE);
+          // Both labelled "Inbox": the one this turn reaches answers, the other doesn't refuse it.
+          yield* sql`UPDATE kin_connections SET label = 'Inbox' WHERE person_id IS NOT NULL`;
+          yield* callTool("Inbox", "mail_search", { query: "November" });
           assert.notInclude(JSON.stringify(yield* connections.tools(scope, {})), ARJUN_OWN);
 
-          // His own turn, batched across his own chats with two agents, is still his alone.
-          yield* wake({ person: owner });
+          // His own turn, batched with Finance passing on for him, is still his alone.
+          yield* wake({ person: owner, says: "Anything new in my own inbox?" });
           const batched = yield* running;
-          const fromFinance = {
+          // Finance's pass-on, as `Handoff.passFact` posts and queues it.
+          yield* sql`INSERT INTO kin_messages (message_id, org_id, chat_id, seq, author_kind,
+              author_role, kind, body, mentions_json, status, created_at)
+            VALUES ('m-from-finance', ${orgId}, 'cos-owner', 900, 'system', 'member', 'system',
+              'Finance passed on: the school fee receipt?', '[]', 'posted', ${stamp})`;
+          const passedOn = {
             _tag: "chat.message",
             orgId,
             agentId: lead,
-            eventId: "own-from-finance",
+            eventId: "handoff-from-finance",
             receivedAt: stamp,
-            dedupeKey: null,
-            provenance: { _tag: "system" },
+            dedupeKey: "handoff-from-finance",
+            provenance: {
+              _tag: "agent",
+              agentId: finance,
+              memberId: "fin-owner-lead",
+              ownerPersonId: owner,
+              threadId: "fin-thread",
+            },
             chatId: "cos-owner",
-            origin: { chatId: "fin-owner", personId: owner },
+            messageId: "m-from-finance",
+            origin: { agentId: finance, chatId: "fin-owner" },
           };
           yield* sql`INSERT INTO kin_events (event_id, org_id, agent_id, tag, priority, json,
             received_at, queued_at, state, wakeup_id)
-          VALUES ('own-from-finance', ${orgId}, ${lead}, 'record.changed', 'P2',
-            ${JSON.stringify(fromFinance)}, 0, 0, 'claimed', ${batched.wakeupId})`;
+          VALUES ('handoff-from-finance', ${orgId}, ${lead}, 'chat.message', 'P0',
+            ${JSON.stringify(passedOn)}, 0, 0, 'claimed', ${batched.wakeupId})`;
           yield* callTool(ARJUN_OWN, "mail_search", { query: "November" });
           assert.strictEqual(yield* privateTo(batched), owner);
           assert.strictEqual(

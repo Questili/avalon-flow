@@ -432,13 +432,13 @@ it.effect("tells a person's own direct turn which own mailboxes it reads, and wh
         .join("\n"),
     ).toBe(ownerBefore);
     expect(yield* prompt.build(room)).toBe(groupBefore);
-    // Someone else reading his own chat this turn: his mailbox is not read, and the agent hears why.
+    // Someone else reading his own chat this turn: not read, and the agent hears why, never how many.
     yield* sql`INSERT INTO kin_chat_members (member_id, org_id, chat_id, principal_kind, person_id, role, joined_at)
       VALUES ('mate-in-owner', ${orgId}, ${chatId}, 'person', ${teammateId}, 'member', ${timestamp})`;
     const ownerShared = yield* prompt.build(owner);
     expect(ownerShared).not.toContain("owner@ambermill.example");
     expect(ownerShared).toContain(
-      "They have an own mailbox connected, not read in this turn: someone else asked or reads here. Asked about their mail, say so; you read it when they ask in their own chat with you and nobody else is in the turn.",
+      "Their own mail is connected but not read in this turn: it is read only when they ask in their own chat with an agent and nobody else is in the turn. Asked about their mail, say so.",
     );
     yield* sql`DELETE FROM kin_chat_members WHERE member_id = 'mate-in-owner'`;
 
