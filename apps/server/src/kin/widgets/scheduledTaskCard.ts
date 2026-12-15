@@ -21,7 +21,13 @@ import * as SqlClient from "effect/sql/SqlClient";
 import { nextScheduledRunAt } from "../../scheduledTasks/Schedule.ts";
 import { type KinSchedule, listScheduleStates, readSchedule } from "../triggers/kinSchedules.ts";
 import { pauseTriggers } from "../triggers/KinTriggerStore.ts";
-import { canResume, paused, resumeSchedule, resumedCard } from "../scheduled/controls.ts";
+import {
+  canResume,
+  heldAfterOutside,
+  paused,
+  resumeSchedule,
+  resumedCard,
+} from "../scheduled/controls.ts";
 import { personAccess, scheduleRows, scheduledId } from "../scheduled/rows.ts";
 import { scheduledMoved } from "../scheduled/wait.ts";
 import { iso } from "../dayText.ts";
@@ -120,7 +126,10 @@ export const applyScheduledTaskTap = Effect.fn("KinScheduledTasks.applyTap")(fun
       return { state: resumedCard(card, next), closed: false };
     }
     if (action === "pause" && paused(listed)) return yield* invalid("It's already paused.");
-    if (action === "run_now" && (listed.pausedByOwner === 1 || listed.ownerLeft === 1))
+    if (
+      action === "run_now" &&
+      (listed.pausedByOwner === 1 || listed.ownerLeft === 1 || heldAfterOutside(listed))
+    )
       return yield* invalid("Resume this item before running it now.");
   }
   if (schedule !== undefined) return yield* applyNativeTap(sql, schedule, card, action, now);
