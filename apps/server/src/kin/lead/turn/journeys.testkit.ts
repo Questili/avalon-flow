@@ -319,10 +319,18 @@ export const company = Effect.fn("test.journeyCompany")(function* () {
     });
     return yield* startAgentWakeup({ ...lead, message });
   });
-  const play = Effect.fnUntraced(function* (threadId: ThreadId, calls: ReadonlyArray<Call>) {
+  const play = Effect.fnUntraced(function* (
+    threadId: ThreadId,
+    calls: ReadonlyArray<Call>,
+    options?: { readonly subagent?: boolean },
+  ) {
     const id = `journey-${++sequence}`;
     yield* fs.writeFileString(NodePath.join(turns, `${id}.json`), JSON.stringify({ calls }));
-    const credential = yield* mcp.issue({ threadId, providerInstanceId: instanceId });
+    const credential = yield* mcp.issue({
+      threadId,
+      providerInstanceId: instanceId,
+      ...(options?.subagent === true ? { subagent: true } : {}),
+    });
     const acp = yield* acpFake.open({
       thread: threadId,
       cwd,

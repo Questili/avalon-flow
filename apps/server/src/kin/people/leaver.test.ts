@@ -1414,6 +1414,8 @@ const HOLDS_SOMEONE: Record<string, string> = {
   kin_gate_hits: "agent_id person_id",
   kin_github_handled: "agent_id",
   kin_handoffs: "from_agent_id to_agent_id",
+  // A batch of research helpers lasts its turn: the agent that ran it, never a person.
+  kin_helper_batches: "agent_id",
   kin_held_posts: "agent_id person_id",
   kin_holds: "for_person_id lifted_by_id set_by_id",
   kin_import_runs: "person_id",

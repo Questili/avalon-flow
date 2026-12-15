@@ -88,6 +88,7 @@ import * as McpGateway from "./McpGateway.ts";
 import { ReadWaits } from "./outsideFailure.ts";
 import { heldCallOutcome, heldCallText, heldResultShown } from "../lead/cardTapDeliveries.ts";
 import { KinConnectionsToolkit } from "./mcp.ts";
+import { HELPER_REFUSAL, KinResearchHelper } from "../lead/helperTurn.ts";
 import { GOOGLE_SCOPES, googleGrant, googleMail } from "./Google.ts";
 import { microsoftReadsCalendar } from "./Microsoft.ts";
 import { challengeOf } from "./OAuth.ts";
@@ -1053,6 +1054,40 @@ describe("KinConnections", () => {
           assert.strictEqual(back.connection.state, "active");
         }),
       ),
+  );
+
+  it.effect("a research helper runs only a tool recorded as a read, and raises no card", () =>
+    withAsks(BASE, (fake, cards) =>
+      Effect.gen(function* () {
+        const connections = yield* KinConnections;
+        const id = (yield* addPosthog).connection.connectionId;
+        const shown = yield* connections.get(owner, { orgId, connectionId: id });
+        yield* connections.setToolModes(owner, {
+          orgId,
+          connectionId: id,
+          modes: [
+            { tool: "delete_flag", mode: "ask", digest: toolOf(shown, "delete_flag")!.pinDigest },
+          ],
+        });
+        yield* markRead(id, ["query"]);
+        const asHelper = Effect.provideService(KinResearchHelper, {
+          childThreadId: ThreadId.make("task:helper-1"),
+        });
+        const before = fake.requests.length;
+        const asked = yield* connections
+          .call(scope, { connection: id, tool: "delete_flag", arguments: { flag: "beta" } })
+          .pipe(asHelper, Effect.flip);
+        assert.strictEqual(asked.message, HELPER_REFUSAL);
+        assert.lengthOf(cards, 0);
+        assert.strictEqual(fake.requests.length, before);
+        const read = yield* call(id, "query").pipe(asHelper);
+        assert.isDefined(read.quoted);
+        assert.deepStrictEqual(
+          (yield* toolCalls(fake)).map((one) => one.name),
+          ["query"],
+        );
+      }),
+    ),
   );
 
   it.effect("waits on the owner's card for a tool marked Ask me, whatever hints it sends", () =>

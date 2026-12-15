@@ -217,6 +217,7 @@ import RecoveryCodes from "./migrations/K303_RecoveryCodes.ts";
 import OpenQuestionsWidgetIndexes from "./migrations/K304_OpenQuestionsWidgetIndexes.ts";
 import PairingLinkMakers from "./migrations/K305_PairingLinkMakers.ts";
 import SenderCheckReason from "./migrations/K306_SenderCheckReason.ts";
+import ResearchHelpers from "./migrations/K307_ResearchHelpers.ts";
 
 import * as Effect from "effect/Effect";
 import * as Migrator from "effect/sql/Migrator";
@@ -535,6 +536,7 @@ const migrations = {
   "304_OpenQuestionsWidgetIndexes": OpenQuestionsWidgetIndexes,
   "305_PairingLinkMakers": PairingLinkMakers,
   "306_SenderCheckReason": SenderCheckReason,
+  "307_ResearchHelpers": ResearchHelpers,
 };
 export const kinMigrationLoader = Migrator.fromRecord(migrations);
 

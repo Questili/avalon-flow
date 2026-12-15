@@ -144,6 +144,14 @@ export const replayColumns = new Map([
     "accepted_at action_id approver_human_id compact consumed_at exp_s grant_id iat_s jti key_thumbprint org_id revision",
   ],
   [
+    "kin_helper_batches",
+    "agent_id chat_id deadline_at ended_at org_id reported_at started_at wakeup_id",
+  ],
+  [
+    "kin_helpers",
+    "brief child_thread_id ended_at findings ordinal org_id state task_id title wakeup_id",
+  ],
+  [
     "kin_handoffs",
     "asked_message_id created_at event_id from_agent_id message_id org_id reply_message_id route_state route_widget_id to_agent_id to_chat_id wants_answer",
   ],

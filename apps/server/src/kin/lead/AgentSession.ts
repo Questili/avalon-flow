@@ -40,6 +40,12 @@ import { wakeupOfActiveRun, wakeupOfRuns } from "../chat/wakeupRuns.ts";
 import { isSocialTool } from "../social/mcp.ts";
 import { socialSeatThread } from "../social/seat.ts";
 import { seatOf } from "./characterDefaults.ts";
+import {
+  HELPER_SESSION_REFUSAL,
+  HELPER_TOOLS,
+  isHelperTurn,
+  KinResearchHelper,
+} from "./helperTurn.ts";
 import { leftToHome, seatHomeOf } from "./seatHome.ts";
 
 const leadT3Tools: ReadonlySet<string> = new Set(LEAD_T3_TOOLS);
@@ -215,8 +221,9 @@ const followsOthersAnswer = Effect.fn("KinAgentSession.followsOthersAnswer")(fun
  */
 export const fullSessionRefusal = Effect.fn("KinAgentSession.fullSessionRefusal")(
   function* (threadId: ThreadId) {
-    const { turn, taskRoot } = yield* companyWorkWithTask(threadId);
+    const { work, turn, taskRoot } = yield* companyWorkWithTask(threadId);
     if (turn === undefined) return SESSION_REFUSAL.none;
+    if (work === "task" && (yield* isHelperTurn(turn))) return HELPER_SESSION_REFUSAL;
     if ((yield* approvalOf(turn))._tag !== "none") return SESSION_REFUSAL.approved;
     if (yield* aborted(turn)) return SESSION_REFUSAL.aborted;
     if ((yield* effectiveAudience(turn)) !== "owner_only") return SESSION_REFUSAL.shared;
@@ -240,9 +247,10 @@ export const fullSessionRefusal = Effect.fn("KinAgentSession.fullSessionRefusal"
  */
 export const webSearchRefusal = Effect.fn("KinAgentSession.webSearchRefusal")(
   function* (threadId: ThreadId, host?: string) {
-    const { turn, taskRoot } = yield* companyWorkWithTask(threadId);
+    const { work, turn, taskRoot } = yield* companyWorkWithTask(threadId);
     if (turn === undefined) return SESSION_REFUSAL.none;
     if (yield* aborted(turn)) return SESSION_REFUSAL.aborted;
+    if (work === "task" && (yield* isHelperTurn(turn))) return HELPER_SESSION_REFUSAL;
     const target = taskRoot === undefined ? turn : taskOutsideTurn(turn, taskRoot);
     yield* markOutside(target, host === undefined ? "web search" : `web:${host.slice(0, 120)}`);
     return undefined;
@@ -401,7 +409,9 @@ export const leadCatalog = Effect.fn("KinAgentSession.toolCatalog")(function* (t
 export const discovery = Effect.fn("KinAgentSession.discovery")(function* (name: string) {
   const scope = yield* Effect.serviceOption(McpInvocationContext);
   const thread = Option.getOrUndefined(scope)?.thread?.threadId;
-  return thread === undefined ? false : yield* visibleForDiscovery(name, thread);
+  if (thread === undefined) return false;
+  if (Option.isSome(yield* Effect.serviceOption(KinResearchHelper))) return HELPER_TOOLS.has(name);
+  return yield* visibleForDiscovery(name, thread);
 });
 
 export const endpointVisibility = McpToolPolicy.toolVisibility((name, method) =>
@@ -410,6 +420,12 @@ export const endpointVisibility = McpToolPolicy.toolVisibility((name, method) =>
     const thread = Option.getOrUndefined(scope)?.thread?.threadId;
     if (thread === undefined) return false;
     if (isDiscoveryTool(name)) return true;
+    // A helper runs as its lead's turn, so the lead's own tools are not its to see or call.
+    if (Option.isSome(yield* Effect.serviceOption(KinResearchHelper))) {
+      if (HELPER_TOOLS.has(name)) return true;
+      if (method !== "tools/list") yield* recordHiddenTool(thread, name);
+      return false;
+    }
     if (method === "tools/list") return yield* visibleForDiscovery(name, thread);
     // Calls on a triage thread get the running turn's refusal from KinToolGate.
     if (thread.startsWith(TRIAGE_THREAD_PREFIX)) return true;

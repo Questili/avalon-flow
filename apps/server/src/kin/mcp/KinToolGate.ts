@@ -1,4 +1,5 @@
 import * as KinBlocks from "../blocks/KinBlocks.ts";
+import { HELPER_REFUSAL, isHelperTurn } from "../lead/helperTurn.ts";
 import { isEngineeringDomain } from "../lead/t3Tools.ts";
 import * as Context from "effect/Context";
 import * as Effect from "effect/Effect";
@@ -302,6 +303,21 @@ export const taskAdmitted: Check = Effect.fn("KinToolGate.taskAdmitted")(
     ),
   ),
 );
+
+/** Every task a turn with research helpers hands out is a helper, so delegate_task makes none. */
+const noTaskBesideHelpers: Check = Effect.fn("KinToolGate.noTaskBesideHelpers")(
+  function* (turn, tool) {
+    return tool !== "delegate_task" || !(yield* isHelperTurn(turn));
+  },
+  Effect.catchCause((cause) =>
+    Effect.logWarning("Kin couldn't read this turn's helpers; refusing", { cause }).pipe(
+      Effect.as(false),
+    ),
+  ),
+);
+
+const HELPERS_STARTED_REFUSAL =
+  "This turn started research helpers, so it hands out no other task and nothing started. Finish with what they found, or ask again in a new turn.";
 
 /**
  * Runs `check` on the calling lead's running turn: no running lead turn admits nothing. The
@@ -710,6 +726,13 @@ export const workerPolicy = (services: Context.Context<Services>, host: HelperMo
         const attempted = tool;
         if (work === "ended")
           return yield* deny("tool.outside_work", outsideWork("ended_thread"), attempted);
+        // A helper reads only on Kin's endpoint, as its lead's turn; nothing of T3's is its.
+        if (
+          work === "task" &&
+          turn !== undefined &&
+          (yield* isHelperTurn(turn).pipe(Effect.provideService(SqlClient.SqlClient, sql)))
+        )
+          return yield* deny("tool.worker", HELPER_REFUSAL, attempted);
         if (reach === "none") return yield* deny("tool.worker", WORKER_REFUSAL, attempted);
         if (yield* namesOtherMachine(args))
           return yield* deny("tool.other_machine", REMOTE_REFUSAL, attempted);
@@ -833,6 +856,7 @@ export const layer = ReadTools.layer.pipe(
       gate("tool.outside", outside, (_args, tool) => outsideToolRefusal(tool)),
       leadCallRefusal(Effect.succeed(privateGate), recordTool("tool.private")),
       gate("cap.daily_task", taskAdmitted, TASK_LIMIT_REFUSAL),
+      gate("tool.worker", noTaskBesideHelpers, HELPERS_STARTED_REFUSAL),
       helperModels,
       leadCallRefusal(
         Effect.succeed(inRunningTurn("KinToolGate.triage", triageRefusal, TRIAGE_REFUSAL)),
