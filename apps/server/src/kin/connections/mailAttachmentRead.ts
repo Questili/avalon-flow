@@ -35,7 +35,7 @@ const jpeg = (bytes: Uint8Array): AttachmentPicture => ({
 const refused = (message: string) => Effect.fail(failure("protocol", message));
 const PICTURE_WITHHELD =
   "[picture withheld: it came with a mail that looks like a sign-in or security message, and could show a code or link. Ask the person what it shows.]";
-const BUDGET_SPENT = `This turn has already drawn ${PDF_PAGE_IMAGES.pagesPerTurn} pages or ${PDF_PAGE_IMAGES.bytesPerTurn / MB} MB of attachment pictures, the most one turn takes. Answer from what you have read, and say which attachment is left to read.`;
+const NO_MORE_PICTURES = `This turn has already drawn ${PDF_PAGE_IMAGES.pagesPerTurn} pages or ${PDF_PAGE_IMAGES.bytesPerTurn / MB} MB of attachment pictures, the most one turn takes. Answer from what you have read, and say which attachment is left to read.`;
 
 const kindOf = (file: Pick<MailFile, "name" | "type">) => {
   const type = file.type.toLowerCase();
@@ -137,7 +137,7 @@ export const makeMailAttachmentReader = Effect.gen(function* () {
         );
       if (failed._tag === "scanned") {
         if (signIn) return { text: PICTURE_WITHHELD, pictures: [] };
-        if (turn.pages <= 0 || turn.bytes <= 0) return yield* refused(BUDGET_SPENT);
+        if (turn.pages <= 0 || turn.bytes <= 0) return yield* refused(NO_MORE_PICTURES);
         const drawn = yield* Effect.promise(() =>
           renderPdfPages(file.bytes, {
             pages: Math.min(PAGES_PER_READ, turn.pages),
@@ -160,7 +160,7 @@ export const makeMailAttachmentReader = Effect.gen(function* () {
     }
     if (kind._tag === "picture") {
       if (signIn) return { text: PICTURE_WITHHELD, pictures: [] };
-      if (turn.pages <= 0 || turn.bytes <= 0) return yield* refused(BUDGET_SPENT);
+      if (turn.pages <= 0 || turn.bytes <= 0) return yield* refused(NO_MORE_PICTURES);
       const { outcome } = yield* cutBillPage({
         kind: "photo",
         bytes: file.bytes,
@@ -171,7 +171,7 @@ export const makeMailAttachmentReader = Effect.gen(function* () {
         return yield* refused(
           "Avalon Flow couldn't open that picture attachment. Ask for it again, or as a PDF.",
         );
-      if (outcome.preview.byteLength > turn.bytes) return yield* refused(BUDGET_SPENT);
+      if (outcome.preview.byteLength > turn.bytes) return yield* refused(NO_MORE_PICTURES);
       return { text: "[The picture is attached.]", pictures: pictures([outcome.preview]) };
     }
     if (kind._tag === "document")
