@@ -255,9 +255,7 @@ const runner = Layer.effectDiscard(
     const ownerTimeZone = yield* Effect.serviceOption(OwnerTimeZone.KinOwnerTimeZone);
     const scheduled = yield* Effect.serviceOption(KinScheduled);
     const native = yield* Effect.serviceOption(KinSchedules.KinSchedules);
-    // The owner's Undo on a memory change card runs on this runtime's writer.
     const writer = yield* Effect.serviceOption(Writer.MemoryWriter);
-    const memoryChanges = yield* Effect.serviceOption(KinMemoryChanges);
     const hub = yield* KinChatHub;
     const team = yield* Effect.serviceOption(Team.KinTeam);
     // A cleared chat's messages are gone, so are the words memory quoted from them.
@@ -281,18 +279,6 @@ const runner = Layer.effectDiscard(
           ),
         yield* KinDeferralGithubReader,
       );
-    if (Option.isSome(writer) && Option.isSome(memoryChanges))
-      yield* memoryChanges.value.attachWriter({
-        undo: writer.value.undoChange,
-        relabel: writer.value.relabel,
-        retire: writer.value.retire,
-        restore: writer.value.restore,
-        recordDecision: writer.value.recordDecision,
-        readRulesBook: writer.value.readRulesBook,
-        saveRulesBook: writer.value.saveRulesBook,
-        items: (orgId) => memory.items(orgId),
-        snapshot: (orgId) => memory.snapshotItems(orgId),
-      });
     const initialPass = yield* OfflineCatchUp.InitialPass;
     yield* Effect.gen(function* () {
       const context = yield* Layer.build(routineRuntime).pipe(
@@ -377,7 +363,28 @@ const registration = Layer.mergeAll(
   registerLeadToolkit(KinPictureToolkit, pictureHandlers),
   registerLeadToolkit(KinPulseToolkit, pulseHandlers),
 );
-const toolkit = LeadMemory.layer.pipe(
+// The owner's Undo on a memory change card and a decided discussion's save run on this writer.
+// Attached below the Team room, so a save its scope waits for at a stop still finds it.
+const memoryWriter = Layer.effectDiscard(
+  Effect.gen(function* () {
+    const writer = yield* Writer.MemoryWriter;
+    const memory = yield* Memory.Memory;
+    const memoryChanges = yield* Effect.serviceOption(KinMemoryChanges);
+    if (Option.isNone(memoryChanges)) return;
+    yield* memoryChanges.value.attachWriter({
+      undo: writer.undoChange,
+      relabel: writer.relabel,
+      retire: writer.retire,
+      restore: writer.restore,
+      recordDecision: writer.recordDecision,
+      readRulesBook: writer.readRulesBook,
+      saveRulesBook: writer.saveRulesBook,
+      items: (orgId) => memory.items(orgId),
+      snapshot: (orgId) => memory.snapshotItems(orgId),
+    });
+  }),
+);
+const toolkit = Layer.merge(LeadMemory.layer, memoryWriter).pipe(
   Layer.provideMerge(KinSchedules.layer),
   Layer.provideMerge(Writer.layer),
   Layer.provide(LeadMemory.authority),
