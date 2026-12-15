@@ -32,7 +32,12 @@ import * as BlobStore from "../storage/BlobStore.ts";
 import * as ScopedMarkdownMemory from "../storage/ScopedMarkdownMemory.ts";
 import * as ScopedMemoryStore from "../storage/ScopedMemoryStore.ts";
 import { withRuns } from "../triggers/deferralRuns.ts";
-import { buildIndex, indexIsStale } from "./buildIndex.ts";
+import {
+  OUTSIDE_INDEX_ID_PREFIX,
+  buildIndex,
+  indexIsStale,
+  outsideIndexRef,
+} from "./buildIndex.ts";
 import {
   memoryDateMillis as dateMillis,
   openBy,
@@ -1287,7 +1292,11 @@ const make = Effect.gen(function* () {
     const { items } = yield* load(orgId, false, view);
     const matches = items.filter(
       (item) =>
-        (item.head.id === id || (recordRead && item.head.path === id)) && (admit?.(item) ?? true),
+        (item.head.id === id ||
+          (recordRead &&
+            (item.head.path === id ||
+              (id.startsWith(OUTSIDE_INDEX_ID_PREFIX) && outsideIndexRef(item.head.id) === id)))) &&
+        (admit?.(item) ?? true),
     );
     const item = matches[0];
     if (!item) return yield* new MemoryNotFound({ orgId, id });

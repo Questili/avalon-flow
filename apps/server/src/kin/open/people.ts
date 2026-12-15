@@ -28,6 +28,9 @@ import { HOUR_MS } from "../durations.ts";
 
 /** The open list on people's screens: `KinOpen.compute` as the session's person, each time. */
 
+/** Coalescing window for Work bursts on `kin.open.subscribe`, matching Money and Work streams. */
+export const KIN_OPEN_SETTLE = Duration.millis(50);
+
 /** Chat events that can move what waits on someone; their data is never forwarded. */
 const WAITING_EVENTS = new Set(["waiting.updated", "widget.updated", "member.removed"]);
 
@@ -120,6 +123,11 @@ export const subscribe = (people: ReadonlyArray<PersonIdentity>, input: KinOpenS
         Stream.changes,
       );
       let member = viewer._tag !== "owner";
+      const WORK_MOVED = -1;
+      const WAITING_MOVED = -2;
+      const DAY_TURNED = -3;
+      const LAPSED = -4;
+      const PEOPLE_MOVED = -5;
       const work = (yield* KinRecords).changes(input.orgId).pipe(
         // The first is where Work stands, not a change.
         Stream.drop(1),
@@ -128,26 +136,29 @@ export const subscribe = (people: ReadonlyArray<PersonIdentity>, input: KinOpenS
             return viewerIn(people, input.orgId).pipe(
               Effect.map((now) => {
                 member = now.viewer._tag !== "owner";
-                return true;
+                return PEOPLE_MOVED;
               }),
               // Gone from the org: the read says so and ends the stream.
-              Effect.orElseSucceed(() => true),
+              Effect.orElseSucceed(() => PEOPLE_MOVED),
             );
           // Their own tasks are Work too: owner level hears every change, a member theirs.
           return Effect.succeed(
-            !member || tick.key === undefined || tick.team?.has(person.personId) === true,
+            !member || tick.key === undefined || tick.team?.has(person.personId) === true
+              ? WORK_MOVED
+              : null,
           );
         }),
-        Stream.filter((moved) => moved),
-        Stream.map(() => -1),
+        Stream.filter((moved) => moved !== null),
       );
       const chats = yield* KinChatHub;
       const sql = yield* SqlClient.SqlClient;
       // Behind or failed, it builds once and listens again: the build reads what it missed.
       const waiting: Stream.Stream<number> = Stream.unwrap(chats.subscribeForViewer(person)).pipe(
         Stream.filter((event) => WAITING_EVENTS.has(event.type)),
-        Stream.map(() => -2),
-        Stream.catch(() => Stream.make(-2).pipe(Stream.concat(Stream.suspend(() => waiting)))),
+        Stream.map(() => WAITING_MOVED),
+        Stream.catch(() =>
+          Stream.make(WAITING_MOVED).pipe(Stream.concat(Stream.suspend(() => waiting))),
+        ),
       );
       // A teammate never hears of them, and the owner's arrive as the owner's own events above.
       const owners: Stream.Stream<number> = Stream.unwrap(chats.subscribeWaiting(input.orgId)).pipe(
@@ -159,8 +170,10 @@ export const subscribe = (people: ReadonlyArray<PersonIdentity>, input: KinOpenS
                 Effect.orElseSucceed(() => false),
               ),
         ),
-        Stream.map(() => -2),
-        Stream.catch(() => Stream.make(-2).pipe(Stream.concat(Stream.suspend(() => owners)))),
+        Stream.map(() => WAITING_MOVED),
+        Stream.catch(() =>
+          Stream.make(WAITING_MOVED).pipe(Stream.concat(Stream.suspend(() => owners))),
+        ),
       );
       const dayTurns = Stream.fromEffectRepeat(
         Effect.gen(function* () {
@@ -169,7 +182,7 @@ export const subscribe = (people: ReadonlyArray<PersonIdentity>, input: KinOpenS
             Effect.orElseSucceed(() => now + HOUR_MS),
           );
           yield* Effect.sleep(Duration.millis(Math.max(1, end - now)));
-          return -3;
+          return DAY_TURNED;
         }),
       );
       // Each build sets the next lapse; a newer one replaces the timer waiting before it.
@@ -182,7 +195,7 @@ export const subscribe = (people: ReadonlyArray<PersonIdentity>, input: KinOpenS
                 Effect.gen(function* () {
                   const now = yield* Clock.currentTimeMillis;
                   yield* Effect.sleep(Duration.millis(Math.max(0, at - now)));
-                  return -4;
+                  return LAPSED;
                 }),
               ),
         ),
@@ -196,22 +209,26 @@ export const subscribe = (people: ReadonlyArray<PersonIdentity>, input: KinOpenS
       });
       // Owner level, it shows what the last tick sensed if no older than what it shows; a Work
       // change or a day's turn is sensed afresh, so it shows at once.
+      let started = false;
       let shownAt: number | undefined;
       return coalesced(
         Stream.mergeAll([pulse, work, waiting, owners, dayTurns, lapsed], { concurrency: 6 }),
         (asked) =>
           Effect.gen(function* () {
+            if (started) yield* KinPulse.yieldToLoop;
             const at = yield* Clock.currentTimeMillis;
             const tick = KinPulse.lastTick(input.orgId);
             const reuse =
               !member &&
-              !asked.includes(-1) &&
-              !asked.includes(-3) &&
+              !asked.includes(WORK_MOVED) &&
+              !asked.includes(PEOPLE_MOVED) &&
+              !asked.includes(DAY_TURNED) &&
               shownAt !== undefined &&
               tick !== undefined &&
               tick.at >= shownAt;
             shownAt = reuse ? tick.at : at;
             const list = yield* read(people, readInput, reuse ? tick.facts : undefined);
+            started = true;
             yield* Queue.offer(
               lapses,
               yield* nextLapse(input.orgId, person.personId, at).pipe(
@@ -220,6 +237,8 @@ export const subscribe = (people: ReadonlyArray<PersonIdentity>, input: KinOpenS
             );
             return live.next(list);
           }),
+        (asked) =>
+          started && asked.every((one) => one === WORK_MOVED) ? KIN_OPEN_SETTLE : undefined,
       );
     }),
   );

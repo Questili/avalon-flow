@@ -396,6 +396,25 @@ export const recordOutsideLabels = Effect.fn("KinSensitivity.recordOutsideLabels
 });
 
 /**
+ * Backfills missing `outside_source` stamps without ever removing or overwriting an existing
+ * stamp, and notifies open Memory views when any item gained a stamp.
+ */
+export const backfillOutsideLabels = Effect.fn("KinSensitivity.backfillOutsideLabels")(function* (
+  orgId: KinOrgId,
+  items: ReadonlyArray<{ readonly itemId: string; readonly outsideSource: string }>,
+) {
+  if (items.length === 0) return;
+  const sql = yield* SqlClient.SqlClient;
+  for (const { itemId, outsideSource } of items) {
+    yield* sql`INSERT INTO kin_memory_labels (org_id, item_id, outside_source)
+      VALUES (${orgId}, ${itemId}, ${outsideSource})
+      ON CONFLICT (org_id, item_id) DO UPDATE SET
+        outside_source = COALESCE(kin_memory_labels.outside_source, excluded.outside_source)`;
+  }
+  yield* (yield* KinRefreshObserver).touch(orgId, "memory");
+});
+
+/**
  * Something other than the owner said the team could know `content`: the owner is asked, and
  * until they confirm it stays theirs alone. Nothing to ask when the team already knows it.
  */

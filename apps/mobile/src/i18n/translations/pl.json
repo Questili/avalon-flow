@@ -9209,6 +9209,27 @@
   "1eff1b3f7992256f": "Zaloguj się zamiast tego tym linkiem",
   "76d455336ce548ad": "Nie udało się wczytać urządzeń",
   "7bf658f8048ebff7": "Twoje urządzenia",
+  "63d18a156d3f56c8": "Wyloguj się z tej przeglądarki",
+  "e78bdb5d05357f3a": "Wyloguj się z tego telefonu",
+  "733d526d1cd6ac2c": "Wylogować się z tej przeglądarki?",
+  "462c401f9a008d79": "Wylogować się z tego telefonu?",
+  "fef9ac44fe7506f6": "Twój zespół i jego czaty pozostają bez zmian.",
+  "7be83f8f805ae534": "Nie udało się wylogować. Nic się nie zmieniło.",
+  "b4dd0d8067ac875f": [
+    [
+      "count",
+      "plural",
+      {
+        "one": ["Na ", ["count"], " innym urządzeniu nadal jesteś zalogowany."],
+        "few": ["Na ", ["count"], " innych urządzeniach nadal jesteś zalogowany."],
+        "many": ["Na ", ["count"], " innych urządzeniach nadal jesteś zalogowany."],
+        "other": ["Na ", ["count"], " innego urządzenia nadal jesteś zalogowany."]
+      }
+    ]
+  ],
+  "5d96b44bc819fed8": "To ostatnie urządzenie, na którym jesteś zalogowany. Aby wrócić, użyj kodu odzyskiwania albo nowego linku logowania z komputera, na którym działa Twój Avalon Flow.",
+  "92959ef4b18eb5c0": "To ostatnie urządzenie, na którym jesteś zalogowany. Aby wrócić, potrzebny będzie nowy link logowania z komputera, na którym działa Twój Avalon Flow, albo wcześniej utworzony kod odzyskiwania.",
+  "3faca3e42e26a2dc": "Ten link wygasł. Utwórz nowy dla urządzenia.",
   "6762a8f0a8394ec0": "Wylogowane celowo. Nie zaloguje się ponownie, dopóki znów go nie dopuścisz.",
   "036093e877d1ec68": "Jeśli nadal jest zalogowane na Twoim koncie T3 Connect, po ponownym dopuszczeniu zaloguje się bez nowego linku.",
   "98bec5786ed903a4": "Wylogowane celowo. Tylko właściciel może je ponownie dopuścić.",
@@ -9575,6 +9596,7 @@
   "52fa0ad99edc7294": "Pokaż wszystko",
   "0061f88bc6dfe614": "Ustawienia finansów",
   "5aa125c38df86dc4": "Faktury",
+  "ba8b3dd515587ffc": "Oferty",
   "cb04e75649e0f062": "Wydatki",
   "3a0b5786297d181f": "Raporty",
   "063404cd5a667474": "Profil",

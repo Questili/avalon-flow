@@ -28,7 +28,7 @@ vi.mock("react-native", () => ({
       {children}
     </button>
   ),
-  StyleSheet: { create: <T,>(styles: T) => styles, hairlineWidth: 1 },
+  StyleSheet: { create: <T,>(styles: T) => styles, flatten: () => undefined, hairlineWidth: 1 },
   useWindowDimensions: () => ({ width: 390, height: 844, fontScale: 1 }),
   View: ({
     children,
@@ -87,7 +87,9 @@ vi.mock("../../../components/ui/Dialog", () => ({
   alert,
   confirm: (ask: (typeof asked)[number]) => asked.push(ask),
 }));
-vi.mock("../../../components/ui/FilePreviewGallery", () => ({ FilePreviewGallery: nothing }));
+vi.mock("../../../components/ui/FilePreviewGallery", () => ({
+  FilePreviewGallery: ({ children }: Props) => <>{children}</>,
+}));
 vi.mock("../../../components/ui/Button", () => ({ Button: nothing }));
 vi.mock("../../../components/ui/Chip", () => ({ Chip: nothing }));
 vi.mock("../../../components/ui/AppSymbol", () => ({ SymbolView: nothing }));
@@ -103,7 +105,16 @@ vi.mock("../../../lib/sentImageHandoff", () => ({ sentImageHandoff: {} }));
 vi.mock("../../../native/SelectableMarkdownText", () => ({ SelectableMarkdownText: nothing }));
 vi.mock("../../threads/ThreadFeed", () => ({
   AgentMessageFoldHeader: nothing,
-  MessageAttachmentList: nothing,
+  // Each file a tap that opens its preview, as the thread feed's list is.
+  MessageAttachmentList: (props: {
+    attachments: ReadonlyArray<{ id: string; name: string }>;
+    onPressPreview: (source: { id: string }) => void;
+  }) =>
+    props.attachments.map((file) => (
+      <button key={file.id} type="button" onClick={() => props.onPressPreview({ id: file.id })}>
+        {file.name}
+      </button>
+    )),
 }));
 vi.mock("../../threads/messageImageGallery", () => ({ attachmentImageGallery: () => [] }));
 vi.mock("../state/kinOutboxDelivery", async () => {
@@ -130,7 +141,7 @@ import { buildKinFeedRows } from "@t3tools/client-runtime/kin/kinChatFeed";
 import { makeKinFixtureMessages } from "@t3tools/client-runtime/kin/kinChatFixtures";
 import type { KinMessage } from "@t3tools/contracts";
 
-import { KinMessageBubble, KinPendingBubble } from "./KinMessageBubble";
+import { KinMessageBubble, KinPendingBubble, KinRelayBubble } from "./KinMessageBubble";
 
 const refused = (extra: Partial<KinOutboxEntry> = {}) =>
   ({
@@ -340,5 +351,63 @@ describe("an agent's message it put new words in after reading a mail, on the ph
     await unmount?.();
     unmount = null;
     expect(await drawn()).not.toContain("after reading");
+  });
+});
+
+describe("a file an agent passed on with someone's words, on the phone", () => {
+  it("shows in Zoya's chat under the Sent by line and opens", async () => {
+    const relayed = {
+      ...makeKinFixtureMessages(1)[0]!,
+      messageId: "kin-relay-notes",
+      author: {
+        _tag: "agent",
+        agentId: "chief",
+        memberId: "member-chief",
+        ownerPersonId: "rhea",
+        threadId: "thread-chief",
+      },
+      kind: "text",
+      status: "posted",
+      body: "Here are the Lumen call notes for tomorrow.",
+      relay: { kind: "sent_by", agentId: "chief", personId: "rhea", personName: "Rhea Kapoor" },
+      attachments: [
+        {
+          type: "file",
+          id: "kin-chat-notes-md",
+          name: "Call notes.md",
+          mimeType: "text/markdown",
+          sizeBytes: 1024,
+        },
+      ],
+    } as unknown as KinMessage;
+    const row = buildKinFeedRows(
+      [relayed],
+      { personId: "zoya" as never, agentNames: new Map([["chief" as never, "Chief of staff"]]) },
+      new Set(),
+    ).find((one) => one.type === "relay");
+    if (row?.type !== "relay") throw new Error("no relay row");
+    const opened: Array<unknown> = [];
+    (globalThis as { IS_REACT_ACT_ENVIRONMENT?: boolean }).IS_REACT_ACT_ENVIRONMENT = true;
+    const container = document.createElement("div");
+    const root = createRoot(container);
+    await act(async () =>
+      root.render(
+        <KinRelayBubble
+          row={row}
+          environmentId={"env-1" as never}
+          markdownStyle={{} as never}
+          onLinkPress={() => {}}
+          onPressPreview={(source) => opened.push(source)}
+          onOpenDiscussion={null}
+        />,
+      ),
+    );
+    unmount = () => act(async () => root.unmount());
+    expect(container.textContent).toContain("Sent by Rhea Kapoor");
+    const file = [...container.querySelectorAll("button")].find(
+      (button) => button.textContent === "Call notes.md",
+    );
+    await act(async () => file?.click());
+    expect(opened).toEqual([{ id: "kin-chat-notes-md" }]);
   });
 });

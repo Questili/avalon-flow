@@ -15,6 +15,7 @@ import * as Electron from "electron";
 import { msg } from "gt-i18n";
 
 import { kinJoinReadProblem } from "@t3tools/client-runtime/kin/kinJoin";
+import { kinRecoveryPairPage } from "@t3tools/client-runtime/kin/kinRecoveryAddress";
 import { KIN_INVITE_BROWSER_ACCEPT_ROUTE } from "@t3tools/contracts";
 
 import * as DesktopAssets from "../app/DesktopAssets.ts";
@@ -355,6 +356,33 @@ const make = Effect.gen(function* () {
     return { problem: null, leaving: true };
   });
 
+  /**
+   * A recovery code is typed on the host's own sign-in page, so this only opens it, as a pasted
+   * device link would; signing in there remembers the team the same way.
+   */
+  const recoverAt = Effect.fn("KinShell.recoverAt")(function* (address: string) {
+    const page = kinRecoveryPairPage(address);
+    if (page._tag !== "Page") {
+      const problem =
+        page._tag === "Insecure" ? KIN_SHELL_COPY.recoverInsecure : KIN_SHELL_COPY.notAnAddress;
+      return { problem, leaving: false };
+    }
+    const question = kinShellJoinQuestion({
+      origin: page.origin,
+      current: owner.remembered(),
+      fromOutside: false,
+    });
+    if (question !== null && !(yield* ask(question))) return { problem: null, leaving: false };
+    owner.startRecovery(page.origin, PAIR_PAGE, [
+      PAIR_SESSION_ROUTE,
+      KIN_INVITE_BROWSER_ACCEPT_ROUTE,
+    ]);
+    retried = false;
+    yield* logInfo("recovering", { host: readableHost(page.origin) });
+    yield* goHost(page.url);
+    return { problem: null, leaving: true };
+  });
+
   const openStart = Effect.gen(function* () {
     const launch = yield* locked(
       Effect.gen(function* () {
@@ -561,7 +589,9 @@ const make = Effect.gen(function* () {
       if (attempt !== null && target.pathname === attempt.page) {
         // The host has no such page, so nothing will redeem the link.
         if (httpResponseCode >= 400 && !HOST_DOWN_STATUSES.has(httpResponseCode)) {
-          void runPromise(locked(joinFailed(attempt.generation, KIN_SHELL_COPY.notALink)));
+          const problem =
+            attempt.kind === "recovery" ? KIN_SHELL_COPY.notAHost : KIN_SHELL_COPY.notALink;
+          void runPromise(locked(joinFailed(attempt.generation, problem)));
           return;
         }
       }
@@ -769,11 +799,9 @@ const make = Effect.gen(function* () {
     details: { readonly url: string; readonly method: string; readonly webContentsId?: number },
     status: number | null,
   ) => {
-    const attempt = owner.attempt();
-    if (attempt === null || !attempt.committed || details.method !== "POST") return;
-    if (!URL.canParse(details.url)) return;
-    const url = new URL(details.url);
-    if (url.origin !== attempt.origin || url.pathname !== attempt.redeemRoute) return;
+    if (details.method !== "POST" || !URL.canParse(details.url)) return;
+    const attempt = owner.redeems(new URL(details.url));
+    if (attempt === null) return;
     void runPromise(
       Effect.gen(function* () {
         const window = yield* mainWindow;
@@ -865,6 +893,14 @@ const make = Effect.gen(function* () {
         payload: Schema.String,
         result: Schema.Struct({ problem: Schema.NullOr(Schema.String), leaving: Schema.Boolean }),
         handler: (text) => locked(joinWith(text, false)),
+      }),
+    );
+    yield* ipc.handle(
+      DesktopIpc.makeIpcMethod({
+        channel: Channels.KIN_SHELL_RECOVER_CHANNEL,
+        payload: Schema.String,
+        result: Schema.Struct({ problem: Schema.NullOr(Schema.String), leaving: Schema.Boolean }),
+        handler: (address) => locked(recoverAt(address)),
       }),
     );
     yield* ipc.handle(

@@ -36,10 +36,13 @@ import * as Schema from "effect/Schema";
 import * as SqlClient from "effect/sql/SqlClient";
 
 import * as KinChatRepository from "../chat/KinChatRepository.ts";
+import { KinRefreshObserver } from "../chat/KinRefreshHub.ts";
 import * as Memory from "../memory/Memory.ts";
 import * as MemoryConfig from "../memory/MemoryConfig.ts";
+import { makeDecisionOutsideStampRepairRunner } from "../memory/repairDecisionOutsideStamps.ts";
 import { collectBlobGarbage } from "../storage/BlobRefs.ts";
 import * as BlobStore from "../storage/BlobStore.ts";
+import * as ScopedMemoryStore from "../storage/ScopedMemoryStore.ts";
 import { whyHealthState } from "../why/healthState.ts";
 import * as KinPersistence from "../persistence/KinPersistence.ts";
 import * as Writer from "../memory/MemoryWriter.ts";
@@ -175,6 +178,9 @@ const memoryMaintenance = Effect.fn("KinMemory.maintenanceDue")(function* (
 ) {
   const sql = yield* SqlClient.SqlClient;
   const blobs = yield* Effect.serviceOption(BlobStore.BlobStore);
+  const store = yield* Effect.serviceOption(ScopedMemoryStore.ScopedMemoryStore);
+  const refresh = yield* Effect.serviceOption(KinRefreshObserver);
+  const repairDecisions = makeDecisionOutsideStampRepairRunner();
   let due = 0;
   return Effect.gen(function* () {
     if (Option.isNone(writer)) return;
@@ -192,6 +198,25 @@ const memoryMaintenance = Effect.fn("KinMemory.maintenanceDue")(function* (
               orgId,
               cause: Cause.pretty(cause),
             }),
+          ),
+          Effect.andThen(
+            Option.isNone(store)
+              ? Effect.void
+              : repairDecisions(orgId).pipe(
+                  Effect.provideService(SqlClient.SqlClient, sql),
+                  Effect.provideService(ScopedMemoryStore.ScopedMemoryStore, store.value),
+                  Effect.provideService(
+                    KinRefreshObserver,
+                    Option.getOrElse(refresh, () => ({ touch: () => Effect.void })),
+                  ),
+                  Effect.asVoid,
+                  Effect.catchCause((cause) =>
+                    Effect.logWarning("Kin could not repair decision outside stamps", {
+                      orgId,
+                      cause: Cause.pretty(cause),
+                    }),
+                  ),
+                ),
           ),
           Effect.andThen(stripQuotes(writer.value, orgId)),
         ),

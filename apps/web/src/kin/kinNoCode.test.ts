@@ -98,6 +98,20 @@ describe("the Kin web app's settings", () => {
     ).toEqual([{ to: "/settings/keybindings" }]);
   });
 
+  it("over Avalon Flow in the full app, offers no coding page until Developer mode is on", () => {
+    const overKin = paths(kinSettingsNavGroups(groups, { overKin: true, kinOnly: false }));
+    for (const hidden of ["/settings/devices", "/settings/browser", "/settings/worktrees"])
+      expect(overKin).not.toContain(hidden);
+    expect(overKin).toEqual(
+      expect.arrayContaining(["/settings/providers", "/settings/access", "/settings/about"]),
+    );
+    const developer = paths(
+      kinSettingsNavGroups(groups, { overKin: true, kinOnly: false, developer: true }),
+    );
+    expect(developer).toContain("/settings/devices");
+    expect(developer).not.toContain("/settings/scheduled-tasks");
+  });
+
   it("leaves T3 Code's own build as it was", () => {
     expect(kinSettingsNavGroups(groups, { overKin: false, kinOnly: false })).toBe(groups);
     const items = [{ to: "/settings/threads" }];
@@ -223,6 +237,18 @@ describe("the Kin web app's settings", () => {
       expect(kinKeyListed("kin.developer", false, kinOnly)).toBe(false);
       expect(kinKeyListed("commandPalette.toggle", false, kinOnly)).toBe(true);
     }
+  });
+
+  it("over Avalon Flow, search finds no coding page until Developer mode is on", () => {
+    const over = (codingPagesHidden: boolean) =>
+      SETTINGS_SEARCH_ITEMS.filter(
+        kinSettingsSearchHidden({ host: true, dealsOn: true, codingPagesHidden }, false),
+      ).map((item) => item.to);
+    expect(over(true)).toEqual(
+      expect.arrayContaining(["/settings/devices", "/settings/worktrees"]),
+    );
+    expect(over(true).every((to) => KIN_CODING_SETTINGS.has(to))).toBe(true);
+    expect(over(false)).toEqual([]);
   });
 
   it("draws every row of every page in T3 Code's own build", () => {

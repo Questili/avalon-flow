@@ -48,6 +48,8 @@ const decodeDream = Schema.decodeUnknownEffect(Schema.fromJsonString(DreamJson))
 const EDIT_QUOTE = "an item from an edit quotes only what the person typed in it";
 const EDIT_BODY = "an item from an edit uses only its quote as the body";
 export const DREAM_LEFT_OUT_PREFIX = "Left out ";
+/** Content-free stub placed at each held-back path in a dream checkout. */
+export const HELD_BACK_STUB = "held back, do not edit\n";
 const rank = (trust: MemoryTrust) => ["external", "agent", "member", "owner"].indexOf(trust);
 /**
  * The code checks a dream must pass before anything is committed. `base` is the checkout as the
@@ -64,12 +66,20 @@ export const checkDream = Effect.fn("DreamRunner.check")(function* (input: {
   readonly dreamJson: string | undefined;
   readonly material: ReadonlyArray<MaterialEntry>;
   readonly requireResolutions: boolean;
+  /** Stored paths held back from this dream (content-free stub or stripped journal in `base`). */
+  readonly heldBack?: ReadonlySet<string>;
 }) {
   const failures: Array<string> = [];
   const changes = new Map<string, string>();
+  const isHeldBack = (path: string) =>
+    input.heldBack?.has(path) === true || (input.stored.has(path) && !input.base.has(path));
+  const dropped = new Map<string, string>();
   for (const path of input.special) failures.push(`${path} is not a regular file`);
   for (const path of input.base.keys())
-    if (!input.tree.has(path)) failures.push(`${path} was deleted`);
+    if (!input.tree.has(path)) {
+      if (isHeldBack(path)) dropped.set(path, "held back from this dream");
+      else failures.push(`${path} was deleted`);
+    }
   for (const [path, text] of input.tree) if (input.base.get(path) !== text) changes.set(path, text);
 
   const dream =
@@ -98,6 +108,11 @@ export const checkDream = Effect.fn("DreamRunner.check")(function* (input: {
     }
     if (!isCheckoutPath(path) || kinShapeFailure(path) !== undefined) {
       failures.push(`${path} is outside item files and journal/`);
+      continue;
+    }
+    if (isHeldBack(path)) {
+      dropped.set(path, "held back from this dream");
+      changes.delete(path);
       continue;
     }
     const cited = listed.get(path);
@@ -258,24 +273,44 @@ export const checkDream = Effect.fn("DreamRunner.check")(function* (input: {
     const item = yield* parseFrontMatter(input.orgId, path, text, false, true).pipe(Effect.option);
     return item._tag === "Some" ? item.value.frontMatter.id : undefined;
   });
-  const holders = new Map<string, Array<{ readonly path: string; readonly kept: boolean }>>();
+  const holders = new Map<
+    string,
+    Array<{ readonly path: string; readonly kept: boolean; readonly heldBack: boolean }>
+  >();
+  for (const [path, text] of input.stored) {
+    if (!isHeldBack(path)) continue;
+    const id = yield* idOf(path, text);
+    if (id !== undefined) holders.set(id, [{ path, kept: true, heldBack: true }]);
+  }
   for (const [path, text] of input.tree) {
+    if (isHeldBack(path)) continue;
     const id = yield* idOf(path, text);
     if (id === undefined) continue;
     const kept = (yield* idOf(path, input.base.get(path))) === id;
-    holders.set(id, [...(holders.get(id) ?? []), { path, kept }]);
+    holders.set(id, [...(holders.get(id) ?? []), { path, kept, heldBack: false }]);
   }
   for (const held of holders.values()) {
     if (held.length < 2) continue;
-    for (const taker of held.filter((file) => !file.kept))
-      failures.push(
-        `${taker.path} takes the id of ${held.find((file) => file.path !== taker.path)!.path}`,
-      );
+    const clashesHeldBack = held.some((file) => file.heldBack);
+    for (const taker of held.filter((file) => !file.kept)) {
+      if (clashesHeldBack && isItemPath(taker.path)) {
+        changes.delete(taker.path);
+        dropped.set(taker.path, "takes the id of a held-back item");
+        for (let i = failures.length - 1; i >= 0; i--)
+          if (failures[i]!.startsWith(`${taker.path} `)) failures.splice(i, 1);
+      } else {
+        failures.push(
+          `${taker.path} takes the id of ${held.find((file) => file.path !== taker.path)!.path}`,
+        );
+      }
+    }
   }
 
   if (report !== undefined) {
     const refs = [
-      ...report.changes.flatMap((entry) => entry.sources),
+      ...report.changes
+        .filter((entry) => !dropped.has(entry.path))
+        .flatMap((entry) => entry.sources),
       ...report.merges.flatMap((entry) => entry.sources),
       ...report.supersessions.flatMap((entry) => entry.sources),
       ...report.contradictions.flatMap((entry) => entry.sources),
@@ -294,8 +329,8 @@ export const checkDream = Effect.fn("DreamRunner.check")(function* (input: {
     ...(report?.supersessions.flatMap((entry) => [entry.id, entry.superseded_by ?? ""]) ?? []),
     ...(report?.contradictions.flatMap((entry) => entry.items) ?? []),
   ]);
-  const dropped = new Map<string, string>();
   for (const [path, { id, reason }] of untyped) {
+    if (dropped.has(path)) continue;
     const own = failures.filter((line) => line.startsWith(`${path} `));
     if (
       input.base.has(path) ||
@@ -309,11 +344,17 @@ export const checkDream = Effect.fn("DreamRunner.check")(function* (input: {
     changes.delete(path);
     dropped.set(path, reason);
   }
-  const committed = new Map(
-    [...input.tree.keys()]
-      .filter((path) => !dropped.has(path))
-      .map((path) => [path, changes.get(path) ?? input.stored.get(path) ?? input.tree.get(path)!]),
-  );
+  const committed = new Map<string, string>();
+  for (const [path, text] of input.stored) if (isHeldBack(path)) committed.set(path, text);
+  for (const path of input.tree.keys()) {
+    if (isHeldBack(path)) continue;
+    if (dropped.has(path)) {
+      const prior = input.stored.get(path);
+      if (prior !== undefined) committed.set(path, prior);
+      continue;
+    }
+    committed.set(path, changes.get(path) ?? input.stored.get(path) ?? input.tree.get(path)!);
+  }
   const reported =
     report === undefined
       ? undefined
