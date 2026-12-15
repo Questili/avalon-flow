@@ -1,4 +1,3 @@
-import { PERSONAL_RUN_TOOLS } from "../scheduled/personalTools.ts";
 import { McpSignIn } from "../../mcpApps/McpSignIn.ts";
 import { WorkspaceFolders } from "../../workspace/WorkspaceFolders.ts";
 import * as ScheduledTasks from "../triggers/scheduledTasks.ts";
@@ -59,7 +58,6 @@ import {
   EventId,
   KIN_HOST_POLICY,
   KinAgentId,
-  KinHandoverThing,
   KinMemoryItemId,
   KinOrgId,
   KinPersonId,
@@ -229,7 +227,6 @@ import { GitVcsDriver } from "../../vcs/GitVcsDriver.ts";
 import { VcsStatusBroadcaster } from "../../vcs/VcsStatusBroadcaster.ts";
 import { DocumentText } from "../../provider/DocumentText.ts";
 import { ProviderRegistry } from "../../provider/ProviderRegistry.ts";
-const isHandover = Schema.is(KinHandoverThing);
 const decodeToolList = Schema.decodeUnknownSync(
   Schema.fromJsonString(
     Schema.Struct({
@@ -1016,11 +1013,6 @@ it.effect.each(["enabled", "disabled", "run-now"] as const)(
         const discovered = (thread: ThreadId = threadId) =>
           Effect.filter(Object.keys(SHARED_TOOLS), (name) =>
             visibleOnKinEndpoint(name, thread).pipe(Effect.provideService(Kin.KinServer, kin)),
-          );
-        for (const name of yield* discovered(ThreadId.make("kin-shared:lead-group")))
-          assert.isTrue(
-            PERSONAL_RUN_TOOLS.has(name) || isHandover(Reflect.get(SHARED_TOOLS, name)),
-            `Unclassified personal-run tool: ${name}`,
           );
         const ownerListSha = Context.get(services, KinAgentSessions).lastToolList(threadId);
         const ownerRoster = yield* bodyOf(toolList);

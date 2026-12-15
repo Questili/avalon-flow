@@ -132,6 +132,9 @@ const labelOf = (plan: PresentedPlan): string => {
     case "mark_bill_paid":
     case "correct_payment":
     case "invoice_amount":
+    case "owed_expense":
+    case "repay_partner":
+    case "issue_invoice":
     case "bill_duplicate":
     case "mail_send":
     case "mail_cancel":
@@ -186,6 +189,9 @@ const lineOf = (plan: PresentedPlan): string => {
     case "mark_bill_paid":
     case "correct_payment":
     case "invoice_amount":
+    case "owed_expense":
+    case "repay_partner":
+    case "issue_invoice":
     case "bill_duplicate":
     case "mail_send":
     case "mail_cancel":
@@ -327,6 +333,9 @@ const drawDefault = Effect.fn("KinCardActions.drawDefault")(function* (
     sealed?.kind === "undo_repaid" ||
     sealed?.kind === "correct_payment" ||
     sealed?.kind === "invoice_amount" ||
+    sealed?.kind === "owed_expense" ||
+    sealed?.kind === "repay_partner" ||
+    sealed?.kind === "issue_invoice" ||
     (sealed !== undefined &&
       (isFactCard(sealed) || isQuiet(sealed) || isCharacterPlan(sealed) || isMailPlan(sealed)))
   )
@@ -471,6 +480,9 @@ export const redraw = Effect.fn("KinCardActions.redraw")(function* (
     sealed.kind === "undo_repaid" ||
     sealed.kind === "correct_payment" ||
     sealed.kind === "invoice_amount" ||
+    sealed.kind === "owed_expense" ||
+    sealed.kind === "repay_partner" ||
+    sealed.kind === "issue_invoice" ||
     isMailPlan(sealed) ||
     isFactCard(sealed) ||
     isTaken(sealed) ||
