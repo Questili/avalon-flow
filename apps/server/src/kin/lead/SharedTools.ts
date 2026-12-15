@@ -153,6 +153,11 @@ const connectionToolAllowed: Condition = Effect.fnUntraced(function* (turn, args
   return (yield* turnMailboxes(turn)).rows.length > 0;
 });
 
+/** Only a cost the person paid themselves, on a card to them in their own direct chat. */
+const ownExpense: Condition = Effect.fnUntraced(function* (turn, args) {
+  return field(args, "kind") === "owed_expense" && (yield* ownDirectTurn(turn, args));
+});
+
 /** One person explicitly asked in chat (by message or card tap) in this turn. */
 const spaceAsker: Condition = Effect.fnUntraced(function* (turn) {
   return (yield* chatAsker(turn)) !== null;
@@ -371,6 +376,8 @@ export const sharedToolAllowed = Effect.fn("KinSharedTools.allowed")(
     if (policy === "allowed" || policy === "team_memory" || policy === "view") return true;
     // A request only draws a card. Creating the agent takes a holder’s tap.
     if (name === "agent_update" && field(args, "create") !== undefined) return true;
+    // A cost the person paid themselves needs no handover: its card goes to them alone.
+    if (name === "money_propose" && (yield* ownExpense(turn, args))) return true;
     if (typeof policy === "string") return yield* turnHolds({ ...turn, sharedOnly: true }, policy);
     return yield* policy(turn, args);
   },

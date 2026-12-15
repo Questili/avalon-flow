@@ -43,10 +43,9 @@ import { shortDay } from "./statements/bankKnown.ts";
 import { lastChanges } from "./statements/repaidCard.ts";
 
 /**
- * A company cost a partner paid personally, put to that partner alone on a card in their own
- * chat: their tap records one kept, paid expense funded by them and owed back (`reimbursement.ts`).
- * Only the fields on the card are written; where the agent read them, such as their own mailbox,
- * isn't. `repay_partner` marks every expense owed to one partner repaid on one owner-level tap.
+ * A cost someone here paid personally, owner or teammate, goes on a card to them alone in their
+ * own chat; their tap records it funded by them and owed back (`reimbursement.ts`), with only the
+ * card's fields, never where the agent read them. `repay_partner` is one owner-level tap.
  */
 
 const refuse = (message: string) => new KinChatError({ reason: "invalid_state", message });
@@ -70,8 +69,8 @@ const dayShown = (day: string, today: string) =>
   day.slice(0, 4) === today.slice(0, 4) ? shortDay(day) : `${shortDay(day)} ${day.slice(0, 4)}`;
 
 /**
- * The one owner-level person the turn is for: its one asker, or the setter of the schedule or
- * reminder that alone woke it. A mailbox read never names them: whose it was only narrows it.
+ * The one person the turn is for, and its only reader: its one asker, or the setter of the
+ * schedule or reminder that alone woke it. A mailbox read never names them: it only narrows it.
  */
 const payerOf = Effect.fnUntraced(function* (
   lead: { readonly orgId: KinOrgId; readonly agentId: KinAgentId; readonly wakeupId: string },
@@ -83,8 +82,8 @@ const payerOf = Effect.fnUntraced(function* (
       : draw.askers.length === 0
         ? ((yield* scheduleSetter(lead)) ?? undefined)
         : undefined;
-  if (one === undefined || !(yield* ownerLevel(lead.orgId, KinPersonId.make(one))))
-    return undefined;
+  if (one === undefined || draw.people.some((person) => person !== one)) return undefined;
+  if ((yield* personName(lead.orgId, one)) === undefined) return undefined;
   const mailbox = yield* privateTo(lead);
   return mailbox === null || mailbox === one ? one : undefined;
 });
@@ -149,10 +148,14 @@ const farAboveUsual = Effect.fnUntraced(function* (
     FROM kin_records r WHERE r.org_id = ${orgId} AND r.register_id = 'expenses'
       AND r.currency = ${money.currency} AND r.amount_minor >= 0 AND ${countedEntry(sql)}
       AND json_extract(r.fields_json, ${`$.${FUNDED_BY}`}) = ${`person:${personId}`}`;
+  // A teammate's card never measures them against the company's own expenses.
   const largest =
     own?.largest != null
       ? BigInt(own.largest)
-      : yield* largestIn(orgId, "expenses", money.currency);
+      : (yield* ownerLevel(orgId, KinPersonId.make(personId)))
+        ? yield* largestIn(orgId, "expenses", money.currency)
+        : undefined;
+  if (largest === undefined) return false;
   return farAbove("Expenses", money, largest, yield* homeCurrency(orgId)) !== undefined;
 });
 
@@ -170,7 +173,7 @@ export const drawOwedExpense = Effect.fn("KinOwedExpense.draw")(function* (
   const payer = yield* payerOf(lead, draw);
   if (payer === undefined)
     return yield* refuse(
-      `Only the owner or a co-owner who paid it says so, in their own chat with you. ${NOTHING_ASKED}`,
+      `Only the person who paid it says so, in their own chat with you. ${NOTHING_ASKED}`,
     );
   const name = (yield* personName(orgId, payer)) ?? "them";
   const said = input.person?.trim() ?? "me";
