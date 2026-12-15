@@ -828,10 +828,10 @@ person alone: when they ask in their own direct chat with it (or with another ag
 ask on), and when Avalon Flow prepares something for the person who set up the host. Never in a
 shared or group chat or for someone else: asked there, the agent tells them to ask in their own chat,
 and tells the owners whose mailbox it is and that it stays private to them. Avalon Flow never watches
-them for the company. Only they confirm what goes from them. An owner can move a company mailbox to
-their own account without signing in again. Open the account and choose **Make this my own
-mailbox**. To share your own mailbox instead, choose **Make this the company's mailbox** under
-**Your mailboxes**. From then on Avalon Flow watches it, or stops
+them for the company. Only they confirm what goes
+from them. An owner can move a company mailbox to their own account without signing in again.
+Open the account and choose **Make this my own mailbox**. To share your own mailbox instead,
+choose **Make this the company's mailbox** under **Your mailboxes**. From then on Avalon Flow watches it, or stops
 watching it, for the company; notes, tasks and drafts it already made from that mail stay.
 
 Google and Microsoft each need a sign-in client set up once; Settings shows the steps. If your
