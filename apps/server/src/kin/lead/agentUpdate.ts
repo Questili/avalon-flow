@@ -181,8 +181,8 @@ export const runAgentCreation = Effect.fn("KinAgentUpdate.create")(function* (
       AND json_extract(p.plan_json, '$.request') = ${plan.request} ORDER BY w.widget_id`;
   if (plan.create) {
     const settings = yield* Effect.serviceOption(ServerSettingsService);
-    if (Option.isNone(settings))
-      return yield* refused("unavailable", "Agent settings are unavailable.");
+    const unavailable = refused("unavailable", "Agent settings are unavailable.");
+    if (Option.isNone(settings)) return yield* unavailable;
     yield* create({
       creator: { _tag: "person", personId },
       name: plan.name,
@@ -193,6 +193,7 @@ export const runAgentCreation = Effect.fn("KinAgentUpdate.create")(function* (
       Effect.provideService(ServerSettingsService, settings.value),
       Effect.catchTags({
         KinLeadProvisionError: (e) => Effect.fail(refused("invalid_state", e.message)),
+        ServerSettingsError: () => Effect.fail(unavailable),
       }),
     );
     yield* seedCharacters(orgId);

@@ -54,7 +54,6 @@ import * as Repository from "../chat/KinChatRepository.ts";
 import { KinIdentity, type PersonIdentity } from "../chat/KinIdentity.ts";
 import { DREAM_LEFT_OUT_PREFIX } from "../dreaming/checkDream.ts";
 import { isOwnerLevelSql, ownerLevel } from "../people/KinAccess.ts";
-import { holds } from "../people/KinHandovers.ts";
 import { endedBy } from "./frontMatter.ts";
 import { CHAT_SOURCE, readableSources } from "./quoteAccess.ts";
 import type { MemoryItem } from "./MemoryCache.ts";
@@ -240,6 +239,8 @@ const previewOf = ({ head, body }: MemoryItem) =>
   cutText(oneLine(head.what ?? body), PREVIEW_MAX, { trimEnd: true });
 
 const make = Effect.gen(function* () {
+  // Importing the handover service during provider setup would load the adapter again.
+  const { holds } = yield* Effect.promise(() => import("../people/KinHandovers.ts"));
   const sql = yield* SqlClient.SqlClient;
   const repo = yield* Repository.KinChatRepository;
   const hub = yield* Hub.KinChatHub;
