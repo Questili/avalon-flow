@@ -94,3 +94,11 @@ it("keeps indentation on the opening line of a reply", () => {
   const body = "    vp test run\n\nThen push.";
   expect(kinReplyBubbles(body)).toEqual([body]);
 });
+
+it("reads a heading with a very long run of spaces or marks at once", () => {
+  const wide = " ".repeat(200_000);
+  expect(kinPageShape(`# Money${wide}today\n\nAll quiet.`)).toBe("page");
+  expect(kinPageShape(`# Money${wide}##${wide}\n\nAll quiet.`)).toBe("page");
+  expect(kinPageShape(`**Money**${wide}today\n\nAll quiet.`)).toBe("bubble");
+  expect(kinReplyBubbles(`**Money**${wide}:\n\nAll quiet.`)).toHaveLength(1);
+});
