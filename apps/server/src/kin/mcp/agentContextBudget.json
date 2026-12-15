@@ -340,7 +340,7 @@
     },
     "pipeline_read": {
       "desc": 723,
-      "schema": 113
+      "schema": 93
     },
     "project_note": {
       "desc": 189,
@@ -419,7 +419,7 @@
       "schema": 409
     },
     "space_shape": {
-      "desc": 1297,
+      "desc": 1277,
       "schema": 4013
     },
     "statement_read": {
