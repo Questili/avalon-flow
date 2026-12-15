@@ -157,7 +157,7 @@ function PostRow(props: {
           <div className="flex flex-wrap items-center gap-2 pt-0.5">
             {post.url === null ? null : (
               <a
-                className="text-xs font-medium text-primary underline-offset-2 hover:underline"
+                className="text-xs font-medium text-primary underline-offset-2 hover:underline dark:text-info-foreground"
                 href={post.url}
                 target="_blank"
                 rel="noopener noreferrer"
@@ -278,7 +278,7 @@ function PreviewFile(props: {
   ]);
   return href == null ? null : (
     <a
-      className="text-xs font-medium text-primary underline-offset-2 hover:underline"
+      className="text-xs font-medium text-primary underline-offset-2 hover:underline dark:text-info-foreground"
       href={href}
       download={props.media.name}
       target="_blank"

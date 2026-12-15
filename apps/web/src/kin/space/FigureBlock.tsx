@@ -48,7 +48,7 @@ export function FigureBlock(props: {
       <h2
         className={cn(
           "min-w-0 flex-1 text-xs font-medium wrap-anywhere",
-          selected ? "text-primary" : "text-muted-foreground",
+          selected ? "text-primary dark:text-info-foreground" : "text-muted-foreground",
         )}
       >
         {title}
@@ -143,7 +143,7 @@ export function FigureBlock(props: {
                 late && one.amount > 0
                   ? "text-destructive"
                   : selected
-                    ? "text-primary"
+                    ? "text-primary dark:text-info-foreground"
                     : "text-foreground",
               )}
             />

@@ -543,7 +543,9 @@ function KinClientRowLine(props: { readonly row: KinClientRowView }) {
             : "text-muted-foreground",
       )}
     >
-      {mark === null ? null : <span className="font-medium text-primary">{mark}</span>}
+      {mark === null ? null : (
+        <span className="font-medium text-primary dark:text-info-foreground">{mark}</span>
+      )}
       {mark !== null && line !== "" ? " · " : null}
       {line}
     </span>
@@ -858,7 +860,7 @@ function KinWorkProjectRow(props: {
       {risk === null ? null : (
         <button
           type="button"
-          className={`${KIN_TOUCH_HIT} max-w-full rounded-md px-2 py-1 text-start text-xs text-primary underline-offset-4 outline-none hover:underline focus-visible:ring-2 focus-visible:ring-ring focus-visible:ring-inset`}
+          className={`${KIN_TOUCH_HIT} max-w-full rounded-md px-2 py-1 text-start text-xs text-primary underline-offset-4 outline-none hover:underline dark:text-info-foreground focus-visible:ring-2 focus-visible:ring-ring focus-visible:ring-inset`}
           onClick={() => (risk.opensClient ? props.onOpenClient : props.onOpenTask)(risk.key)}
         >
           {risk.label}
@@ -1119,7 +1121,13 @@ function ClientPage(
                 {view.privacy.private ? <KinWorkPrivateMark /> : null}
               </div>
               <p className="text-sm text-muted-foreground">
-                <span className={cn(view.prospect && "font-medium text-primary")}>{view.line}</span>
+                <span
+                  className={cn(
+                    view.prospect && "font-medium text-primary dark:text-info-foreground",
+                  )}
+                >
+                  {view.line}
+                </span>
               </p>
               {panel?.fields.some((field) => field.name === "owner") ? null : (
                 <p className="flex min-w-0 items-center gap-1.5 text-sm text-muted-foreground">
