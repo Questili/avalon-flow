@@ -1682,6 +1682,31 @@ describe("KinConnections", () => {
               "PostHog gave no clear answer. This may or may not have gone. Check before sending again.",
           });
           yield* fake.set(BASE);
+          // A server stop interrupts a send whose request is out: it waits for the answer and
+          // records it, so the restart doesn't call it "may have gone" and offer it again.
+          const fifteen = yield* drawn("fifteen");
+          const out = Promise.withResolvers<void>();
+          const answered = Promise.withResolvers<void>();
+          yield* fake.set({
+            ...BASE,
+            held: {
+              method: "tools/call",
+              until: () => {
+                out.resolve();
+                return answered.promise;
+              },
+            },
+          });
+          const stopping = yield* connections.sendAsk(orgId, fifteen).pipe(Effect.forkChild);
+          yield* Effect.promise(() => out.promise);
+          yield* Effect.sync(() => stopping.interruptUnsafe());
+          answered.resolve();
+          yield* Fiber.await(stopping);
+          yield* fake.set(BASE);
+          assert.deepStrictEqual(
+            yield* sql`SELECT state FROM kin_connection_asks WHERE ask_id = ${fifteen}`,
+            [{ state: "sent" }],
+          );
           // The one sent, the ones whose answer never came or failed, and nothing else.
           assert.deepStrictEqual(yield* ran(), [
             { q: "one" },
@@ -1690,6 +1715,7 @@ describe("KinConnections", () => {
             { q: "ten" },
             { q: "eleven" },
             { q: "fourteen" },
+            { q: "fifteen" },
           ]);
         }),
       ),

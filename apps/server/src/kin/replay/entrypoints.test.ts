@@ -1,3 +1,4 @@
+import * as NodeEvents from "node:events";
 import { assert, it } from "@effect/vitest";
 import {
   AuthKinChatScope,
@@ -33,7 +34,7 @@ import { offlineInstallers } from "./providerInstallers.ts";
 import { KinSealed } from "./sealed.ts";
 import { analytics, providerInstances, usageSources } from "./hostServices.ts";
 import { withoutReplayRecovery } from "./runtimeRecovery.ts";
-import { connectAllowed } from "./serverLayers.ts";
+import { connectAllowed, exitOnSecondSignal } from "./serverLayers.ts";
 import { releaseLayer as releases, rpcScopes } from "./socketPolicy.ts";
 
 const sealed = { takenAt: 1 };
@@ -244,4 +245,35 @@ it.effect("blocks external HTTP before either underlying transport is called", (
     );
     assert.deepEqual(sent, []);
   }).pipe(Effect.provideService(KinSealed, sealed)),
+);
+
+it.effect("the first stop signal leaves the clean stop running; a second exits at once", () =>
+  Effect.gen(function* () {
+    const hostOf = () => {
+      const signals = new NodeEvents.EventEmitter();
+      const exits: Array<number> = [];
+      const host = {
+        on: (event: "SIGINT" | "SIGTERM", listener: (signal: NodeJS.Signals) => void) =>
+          signals.on(event, listener),
+        off: (event: "SIGINT" | "SIGTERM", listener: (signal: NodeJS.Signals) => void) =>
+          signals.off(event, listener),
+        exit: (code: number) => void exits.push(code),
+      };
+      return { signals, exits, host };
+    };
+    const stopped = hostOf();
+    yield* Effect.scoped(
+      Effect.gen(function* () {
+        yield* Layer.build(exitOnSecondSignal(stopped.host));
+        stopped.signals.emit("SIGTERM", "SIGTERM");
+        assert.deepEqual(stopped.exits, []);
+        stopped.signals.emit("SIGINT", "SIGINT");
+        assert.deepEqual(stopped.exits, [130]);
+      }),
+    );
+    // A server that ends without a signal leaves nothing listening.
+    const ended = hostOf();
+    yield* Effect.scoped(Layer.build(exitOnSecondSignal(ended.host)));
+    assert.deepEqual(ended.signals.eventNames(), []);
+  }),
 );

@@ -70,8 +70,45 @@ export const withRunningKin = <E, R, E2, R2>(
     Layer.provide(Layer.succeed(ReferenceRates.HostFetches, true)),
   );
 
+type SignalListener = (signal: NodeJS.Signals) => void;
+interface SignalHost {
+  readonly on: (event: "SIGINT" | "SIGTERM", listener: SignalListener) => unknown;
+  readonly off: (event: "SIGINT" | "SIGTERM", listener: SignalListener) => unknown;
+  readonly exit: (code: number) => unknown;
+}
+
+/**
+ * The runtime stops cleanly on the first SIGINT or SIGTERM and ignores the next, so a stop held
+ * by a slow outside request could only be killed. A second signal exits at once; the next start
+ * recovers what the clean stop didn't finish.
+ */
+export const exitOnSecondSignal = (host: SignalHost = process) =>
+  Layer.effectDiscard(
+    Effect.acquireRelease(
+      Effect.sync(() => {
+        const again: SignalListener = (signal) => host.exit(signal === "SIGINT" ? 130 : 143);
+        const first: SignalListener = () => {
+          host.off("SIGINT", first);
+          host.off("SIGTERM", first);
+          // Kept past the server's release: the process is on its way out.
+          host.on("SIGINT", again);
+          host.on("SIGTERM", again);
+        };
+        host.on("SIGINT", first);
+        host.on("SIGTERM", first);
+        return first;
+      }),
+      (first) =>
+        Effect.sync(() => {
+          host.off("SIGINT", first);
+          host.off("SIGTERM", first);
+        }),
+    ),
+  );
+
 export const beforeServing = <A, E, R>(application: Layer.Layer<A, E, R>) =>
   application.pipe(
     Layer.provide(ToolBlockStarts.layer),
     Layer.provide(Seal.layer.pipe(Layer.provide(ManagedPolicy.layer))),
+    Layer.provide(exitOnSecondSignal()),
   );

@@ -463,6 +463,10 @@ const settle = <A, E, R>(effect: Effect.Effect<A, E, R>) =>
             ).pipe(Effect.andThen(Effect.fail(unavailable))),
     ),
   );
+// A server stop waits for a send's answer: cut off after the request left, it would read as
+// "may have gone" and the same mail would come back to Confirm.
+const settleUnstopped = <A, E, R>(effect: Effect.Effect<A, E, R>) =>
+  Effect.uninterruptible(settle(effect));
 const decodeTool = Schema.decodeUnknownEffect(Schema.fromJsonString(McpSchema.Tool));
 const Json = Schema.fromJsonString(Schema.Unknown);
 const toJson = Schema.encodeSync(Json);
@@ -8202,7 +8206,7 @@ const make = Effect.gen(function* () {
         ),
       );
     return done;
-  }, settle);
+  }, settleUnstopped);
 
   type OpenCard = {
     askId: string;

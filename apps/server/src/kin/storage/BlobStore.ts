@@ -216,6 +216,10 @@ const openBlobNoFollow = Effect.fnUntraced(function* (
   }
   return { handle, blobPath };
 });
+// Opened only as an acquire: an interrupted open still closes, and Node 26 fails the process on
+// a FileHandle that garbage collection closes.
+const closeBlob = ({ handle }: { readonly handle: NodeFS.promises.FileHandle }) =>
+  Effect.promise(() => handle.close().catch(() => undefined));
 
 const matchesContent = async (
   handle: NodeFS.promises.FileHandle,
@@ -434,11 +438,15 @@ const make = Effect.fnUntraced(function* (rootDir: string) {
     sha256: string,
     options?: { readonly verify?: boolean },
   ) {
-    const { handle } = yield* openBlobNoFollow(resolvedRoot, sha256, "get");
-    const buffer = yield* Effect.tryPromise({
-      try: () => handle.readFile(),
-      catch: (cause) => new BlobStorageError({ operation: "get", cause }),
-    }).pipe(Effect.ensuring(Effect.promise(() => handle.close().catch(() => undefined))));
+    const buffer = yield* Effect.acquireUseRelease(
+      openBlobNoFollow(resolvedRoot, sha256, "get"),
+      ({ handle }) =>
+        Effect.tryPromise({
+          try: () => handle.readFile(),
+          catch: (cause) => new BlobStorageError({ operation: "get", cause }),
+        }),
+      closeBlob,
+    );
 
     const bytes = new Uint8Array(buffer.buffer, buffer.byteOffset, buffer.byteLength);
     if (options?.verify === true) {
@@ -483,9 +491,11 @@ const make = Effect.fnUntraced(function* (rootDir: string) {
   });
 
   const pathFor = Effect.fn("BlobStore.pathFor")(function* (sha256: string) {
-    const { handle, blobPath } = yield* openBlobNoFollow(resolvedRoot, sha256, "pathFor");
-    yield* Effect.promise(() => handle.close().catch(() => undefined));
-    return blobPath;
+    return yield* Effect.acquireUseRelease(
+      openBlobNoFollow(resolvedRoot, sha256, "pathFor"),
+      ({ blobPath }) => Effect.succeed(blobPath),
+      closeBlob,
+    );
   });
 
   const deleteUnreferenced = Effect.fn("BlobStore.deleteUnreferenced")(function* (
