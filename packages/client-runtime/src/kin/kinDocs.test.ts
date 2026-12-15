@@ -1,5 +1,6 @@
 // oxlint-disable effecttsgo/global-date -- Fixtures build ISO times relative to a fixed clock.
 import {
+  EnvironmentAuthorizationError,
   KinAgentId,
   KinChatError,
   KinChatId,
@@ -825,6 +826,35 @@ describe("createKinSearch", () => {
     expect(states.at(-1)?.messages).toEqual([said]);
     search.setText("  ");
     expect(states.at(-1)).toMatchObject({ hits: null, messages: [], loading: false });
+
+    // A failed read keeps what was found; a refused one takes it off the screen.
+    search.setText("launch");
+    timers.shift()?.();
+    waiting[4]!.answer(AsyncResult.success({ ...hit("D-5"), messages: [said] }));
+    await Promise.resolve();
+    const fail = (error: unknown) =>
+      AsyncResult.failure(Cause.fail(error)) as AtomCommandResult<never, unknown>;
+    search.retry();
+    timers.shift()?.();
+    waiting[5]!.answer(fail(new Error("offline")));
+    await Promise.resolve();
+    expect(states.at(-1)).toMatchObject({ answered: "launch", messages: [said] });
+    expect(states.at(-1)?.hits?.map((held) => held.key)).toEqual(["D-5"]);
+    for (const [at, refused] of [
+      [6, new KinChatError({ reason: "not_allowed", message: "Not yours." })],
+      [8, new EnvironmentAuthorizationError({ message: "no scope", requiredScope: "kin:chat" })],
+    ] as const) {
+      search.retry();
+      timers.shift()?.();
+      waiting[at]!.answer(fail(refused));
+      await Promise.resolve();
+      expect(states.at(-1)).toMatchObject({ hits: null, messages: [], answered: "" });
+      expect(states.at(-1)?.failed).not.toBeNull();
+      search.retry();
+      timers.shift()?.();
+      waiting[at + 1]!.answer(AsyncResult.success({ ...hit("D-6"), messages: [said] }));
+      await Promise.resolve();
+    }
   });
 
   it("draws a found message as who said it, in which chat, and its plain excerpt", () => {

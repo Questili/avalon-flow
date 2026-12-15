@@ -1,7 +1,7 @@
 // oxlint-disable effecttsgo/global-date -- Pure view helpers format host ISO times for React render, outside an Effect runtime.
 import { mFallback, msg, type M } from "gt-i18n";
 import { KIN_SCOPE_ALL, type KinViewerScope } from "./kinViewerScope.ts";
-import { KIN_CHECK_CONNECTION, kinFailureText } from "./kinAnswers.ts";
+import { KIN_CHECK_CONNECTION, kinFailure, kinFailureText } from "./kinAnswers.ts";
 import { kinIsDealKey } from "./kinDeals.ts";
 import {
   KinDocCardState,
@@ -1352,6 +1352,9 @@ export function createKinSearch(options: {
         loading: false,
         failed: null,
       });
+    // Refused now: what an earlier, allowed search found must not stay on screen under the error.
+    else if (kinFailure(result, "").kind === "refused")
+      set({ hits: null, messages: [], answered: "", loading: false, failed: { cause: result } });
     else set({ loading: false, failed: { cause: result } });
   };
   const stop = () => {
