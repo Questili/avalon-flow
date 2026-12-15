@@ -1,5 +1,8 @@
 import { kinVisualPageDocument } from "@t3tools/shared/kinVisual";
 import { assert, it } from "@effect/vitest";
+import * as Effect from "effect/Effect";
+
+import { reviewVisual } from "../pictures/visualReview.ts";
 
 import { pageText, plainBriefPage, withBriefStyle } from "./briefPage.ts";
 
@@ -49,3 +52,16 @@ it.each([
 ])("previews a scheduled page unless only the house sheet draws it: %s", (html, plain) => {
   assert.strictEqual(plainBriefPage(html), plain);
 });
+
+it.effect("posts a plain scheduled page without a preview, even one asked for", () =>
+  Effect.gen(function* () {
+    const page = {
+      title: "Tuesday evening",
+      html: withBriefStyle("<section><h2>Done</h2><p>W-12</p></section>"),
+    };
+    assert.isNull(yield* reviewVisual("w", { ...page, review: "preview" }, undefined, true));
+    assert.isNull(yield* reviewVisual("w", page, undefined, true));
+    // Any other page still previews: with no renderer here, it is refused, not posted.
+    assert.isTrue(yield* Effect.isFailure(reviewVisual("w", { ...page, review: "preview" })));
+  }),
+);
