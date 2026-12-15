@@ -116,7 +116,7 @@ function OpenAiAgents(props: KinWorkTarget) {
         wrap
         detail={
           <KinManagedDetail managedBy={managedBy} id="kin-other-agents-lock">
-            {KIN_OTHER_PROVIDER_AGENTS.rowDetail}
+            {KIN_OTHER_PROVIDER_AGENTS.rowDetail(KIN_OTHER_PROVIDER_AGENTS.signInWeb)}
           </KinManagedDetail>
         }
         control={

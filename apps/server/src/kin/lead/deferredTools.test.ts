@@ -227,3 +227,36 @@ it("tells leads to post the list_define card for an owner or co-owner and limits
   );
   assert.strictEqual(summarizeToolDescription(recordsQuery), "Find tasks and list rows");
 });
+
+it("describes draft workflow activation, team scope, kin_place about, and files_save target accurately", () => {
+  const spaceShapeDesc = Tool.getDescription(KinWorkToolkit.tools.space_shape) ?? "";
+  assert.notInclude(spaceShapeDesc, "owner activates");
+  assert.include(spaceShapeDesc, "person who asked turns it on");
+
+  for (const name of ["space_read", "space_shape"] as const) {
+    const schema = advertisedJsonSchema(KinWorkToolkit.tools[name], { kin: true });
+    const desc = (schema.properties as Record<string, { description?: string }> | undefined)?.team
+      ?.description;
+    assert.isString(desc, `${name}.team should be described`);
+    assert.include(desc!.toLowerCase(), "everyone");
+  }
+
+  const listDefineSchema = advertisedJsonSchema(KinWorkToolkit.tools.list_define, { kin: true });
+  const listTeamDesc = (
+    listDefineSchema.properties as Record<string, { description?: string }> | undefined
+  )?.team?.description;
+  assert.isString(listTeamDesc);
+  assert.include(listTeamDesc!.toLowerCase(), "only when asked");
+
+  const placeSchema = advertisedJsonSchema(KinPlaceToolkit.tools.kin_place, { kin: true });
+  const aboutDesc = (placeSchema.properties as Record<string, { description?: string }> | undefined)
+    ?.about?.description;
+  assert.isString(aboutDesc);
+  assert.notProperty(placeSchema.properties, "query");
+
+  const filesSaveDesc = Tool.getDescription(KinFilesSaveToolkit.tools.files_save) ?? "";
+  assert.include(filesSaveDesc, "target {parentId, name}");
+  assert.include(filesSaveDesc, "target {task, name}");
+  assert.include(filesSaveDesc, "target {id, revision}");
+  assert.notInclude(filesSaveDesc, "(parentId and name)");
+});

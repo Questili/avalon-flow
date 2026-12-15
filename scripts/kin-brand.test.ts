@@ -10,7 +10,7 @@ import { ChildProcess, ChildProcessSpawner } from "effect/process";
 import * as TestConsole from "effect/testing/TestConsole";
 
 import { kinBrand } from "./kin-brand.ts";
-import { brandSource, matchesAny, parseBrandRules } from "./lib/kinBrandEngine.ts";
+import { brandSource, isAllowedLeak, matchesAny, parseBrandRules } from "./lib/kinBrandEngine.ts";
 import { applyGuards, GUARDS, type Guard } from "./lib/kinBrandGuards.ts";
 import { decodeBrandVersion, versionGuards } from "./lib/kinBrandVersion.ts";
 
@@ -623,6 +623,92 @@ describe("kin-brand", () => {
         assert.include(unbranded, "const hasFeedConfig = yield* hasUpdateFeedConfig;");
         assert.notInclude(brand(updates, unbranded).output, "const hasFeedConfig = yield*");
       }).pipe(Effect.provide(TestLayer)),
+  );
+
+  it.effect("legal links on web, phone and desktop open Avalon Flow's hosted pages", () =>
+    Effect.gen(function* () {
+      const fs = yield* FileSystem.FileSystem;
+      const path = yield* Path.Path;
+      const checkout = yield* path.fromFileUrl(new URL("..", import.meta.url));
+      const read = (file: string) => fs.readFileString(path.join(checkout, file));
+      const rules = yield* parseBrandRules(yield* read("branding/rules.yaml"));
+      const refused = (file: string, source: string) =>
+        brandSource(rules, file, source).leaks.filter(
+          ({ leak, text }) => !isAllowedLeak(rules, file, leak, text),
+        );
+      const hosted = "https://app.avalonflow.app";
+
+      const web = "apps/web/src/legalLinks.ts";
+      const webSource = yield* read(web);
+      const webScoped = { ...rules, text: rules.text.filter((rule) => !rule.fullBrandOnly) };
+      for (const scopedRules of [rules, webScoped]) {
+        assert.include(
+          brandSource(scopedRules, web, webSource).output,
+          `"${hosted}/privacy-policy"`,
+        );
+      }
+      assert.isTrue(matchesAny(web, rules.scopes?.web?.files ?? []));
+
+      const desktop = "apps/desktop/src/window/DesktopFrontendPages.ts";
+      const desktopOutput = brandSource(rules, desktop, yield* read(desktop)).output;
+      assert.include(desktopOutput, `"${hosted}/terms-of-service#liability"`);
+      assert.include(desktopOutput, "Questili LLP’s liability is limited.");
+
+      const phone = "apps/mobile/src/features/settings/lib/legal-document-url.ts";
+      const phoneOutput = brandSource(rules, phone, yield* read(phone)).output;
+      const dir = yield* fs.makeTempDirectoryScoped({ prefix: "kin-legal-url-" });
+      yield* fs.writeFileString(path.join(dir, "legal-document-url.ts"), phoneOutput);
+      const phoneUrls = yield* Effect.promise(
+        () =>
+          import(path.join(dir, "legal-document-url.ts")) as Promise<
+            typeof import("../apps/mobile/src/features/settings/lib/legal-document-url.ts")
+          >,
+      );
+      assert.strictEqual(phoneUrls.LEGAL_URL, `${hosted}/legal`);
+      for (const page of ["legal", "privacy-policy", "terms-of-service", "security-policy"]) {
+        assert.isTrue(phoneUrls.isLegalDocumentUrl(`${hosted}/${page}`), page);
+        assert.isFalse(phoneUrls.isLegalDocumentUrl(`https://t3.codes/${page}`), page);
+      }
+
+      for (const [file, source] of [
+        [web, webSource],
+        [desktop, yield* read(desktop)],
+        [phone, yield* read(phone)],
+      ] as const) {
+        assert.deepStrictEqual(refused(file, source), [], file);
+      }
+    }).pipe(Effect.scoped, Effect.provide(TestLayer)),
+  );
+
+  it.effect("the brand check refuses a T3 legal link, even where other T3 links are excused", () =>
+    Effect.gen(function* () {
+      const fs = yield* FileSystem.FileSystem;
+      const path = yield* Path.Path;
+      const checkout = yield* path.fromFileUrl(new URL("..", import.meta.url));
+      const rules = yield* parseBrandRules(
+        yield* fs.readFileString(path.join(checkout, "branding/rules.yaml")),
+      );
+      const refused = (file: string, source: string) =>
+        brandSource(rules, file, source)
+          .leaks.filter(({ leak, text }) => !isAllowedLeak(rules, file, leak, text))
+          .map(({ leak }) => leak);
+      // An upstream link the rules don't rewrite, in a file they used to excuse.
+      assert.includeMembers(
+        refused(
+          "apps/web/src/legalLinks.ts",
+          'export const TERMS_URL = "https://t3.codes/terms-of-service";\n',
+        ),
+        ["t3-domain", "t3-legal"],
+      );
+      // A file whose T3 installer links are excused still can't keep a T3 legal link.
+      assert.deepStrictEqual(
+        refused(
+          "apps/server/src/cloud/servicePreflight.ts",
+          'export const a = "https://t3.codes/install.sh";\nexport const b = "https://t3.codes/privacy-policy";\n',
+        ),
+        ["t3-legal"],
+      );
+    }).pipe(Effect.provide(TestLayer)),
   );
 
   it.live("brands web and host together without changing host identities", () =>

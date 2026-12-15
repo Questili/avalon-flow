@@ -9,6 +9,7 @@ import {
   kinBriefTitle,
   kinBriefTurnsOff,
   kinCheckInDays,
+  kinCheckInName,
   kinBriefSheetFields,
   kinClockChoices,
   kinWeeklyBrief,
@@ -23,6 +24,18 @@ describe("kinCheckInDays", () => {
     [[0, 3, 1], "Mon, Wed, Sun"],
   ])("%j reads %s", (days, label) => {
     expect(kinCheckInDays(days)).toBe(label);
+  });
+});
+
+describe("a check-in's name in the company's list", () => {
+  const checkIn = (scheduleId: string, title: string) =>
+    ({ scheduleId, title }) as Pick<KinCheckIn, "scheduleId" | "title">;
+
+  it("names the seeded evening one as Your check-ins does, and keeps any name someone gave", () => {
+    expect(kinCheckInName(checkIn("checkin-evening", "Evening summary"))).toBe("Evening check-in");
+    expect(kinCheckInName(checkIn("checkin-evening", "Day's wrap"))).toBe("Day's wrap");
+    expect(kinCheckInName(checkIn("checkin-morning", "Morning check-in"))).toBe("Morning check-in");
+    expect(kinCheckInName(checkIn("own-1", "Evening summary"))).toBe("Evening summary");
   });
 });
 
