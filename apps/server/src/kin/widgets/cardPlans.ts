@@ -4,6 +4,7 @@ import {
   KinMessageId,
   KinMailRuleCardState,
   KinMoney,
+  KinSignedMoney,
   type KinOrgId,
   KinPersonId,
   KinRecordState,
@@ -262,11 +263,14 @@ const RepaidUndoRecord = Schema.Struct({
 export const RepaidUndoPlan = Schema.Struct({
   kind: Schema.Literal("undo_repaid"),
   personId: KinPersonId,
-  bank: Schema.Struct({
-    ...RepaidUndoRecord.fields,
-    state: KinRecordState,
-    category: Schema.NullOr(Schema.String),
-  }),
+  /** The debit a matched repayment explained; none for `repay_partner`'s, which had no bank line. */
+  bank: Schema.optionalKey(
+    Schema.Struct({
+      ...RepaidUndoRecord.fields,
+      state: KinRecordState,
+      category: Schema.NullOr(Schema.String),
+    }),
+  ),
   expenses: Schema.Array(
     Schema.Struct({
       ...RepaidUndoRecord.fields,
@@ -380,6 +384,10 @@ const OwedExpensePlan = Schema.Struct({
   amountMinor: Schema.Number,
   currency: Schema.String,
   day: Schema.String,
+  /** The day as the card says it, with the year when it isn't this year. */
+  dayShown: Schema.String,
+  /** Lines the card adds: figures read from a mail, an unusual amount, a likely duplicate. */
+  notes: Schema.Array(Schema.String),
   draw: CardDraw,
 });
 export type OwedExpensePlan = typeof OwedExpensePlan.Type;
@@ -389,9 +397,19 @@ const RepayPartnerPlan = Schema.Struct({
   personId: Schema.String,
   name: Schema.String,
   day: Schema.String,
-  totals: Schema.Array(KinMoney),
+  dayShown: Schema.String,
+  /** Signed: an entry they hold back, such as a refund, lowers what is owed. */
+  totals: Schema.Array(KinSignedMoney),
   entries: Schema.Array(
-    Schema.Struct({ recordId: Schema.String, key: Schema.String, rev: Schema.Number }),
+    Schema.Struct({
+      recordId: Schema.String,
+      key: Schema.String,
+      rev: Schema.Number,
+      title: Schema.String,
+      minor: Schema.Number,
+      currency: Schema.String,
+      dayShown: Schema.String,
+    }),
   ),
   draw: CardDraw,
 });

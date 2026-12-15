@@ -17,6 +17,7 @@ import { sensitiveShown } from "./sensitiveReads.ts";
 import { KinAsks } from "../questions/KinAsks.ts";
 import { prepareForCall } from "../widgets/actionCatalogue.ts";
 import { MONEY_ACTIONS } from "../widgets/cardPlans.ts";
+import { owedAbout } from "./owedExpense.ts";
 
 const bounded = (max: number) => KinTrimmedText.check(Schema.isMaxLength(max));
 
@@ -101,7 +102,7 @@ export const proposeMoney = (
       const action = select(input);
       if ("refusal" in action) return yield* refuseAsk(action.refusal);
       const asks = yield* KinAsks;
-      const { target } = yield* askRecipient(lead, chatId, input.to, true);
+      const { target, direct } = yield* askRecipient(lead, chatId, input.to, true);
       const request = askRequest(lead, chatId, target, "money_propose", input);
       const previous = yield* asks.retry(request);
       if (previous !== undefined) {
@@ -117,15 +118,22 @@ export const proposeMoney = (
       );
       const plan = prepared.plan;
       if (!isBuilt(plan.kind)) return yield* refuseAsk("Choose a supported money proposal.");
-      // An expense a partner paid has no entry until their tap; a repayment is about its first.
+      // What a partner paid is put to them alone, in their own chat with the agent.
+      if (plan.kind === "owed_expense" && (target !== plan.personId || direct !== plan.personId))
+        return yield* refuseAsk(
+          `What ${plan.name} paid goes on a card to ${plan.name} alone, in their own chat with you: leave to out there. Nothing was put to anyone.`,
+        );
+      // An expense a partner paid has no entry until their tap: the charge itself is its subject.
       const primary =
         plan.kind === "record_payment" && "bankKey" in plan
           ? plan.bankKey
           : "key" in plan
             ? plan.key
-            : plan.kind === "repay_partner"
-              ? plan.entries[0]?.key
-              : undefined;
+            : plan.kind === "owed_expense"
+              ? owedAbout(plan)
+              : plan.kind === "repay_partner"
+                ? plan.entries[0]?.key
+                : undefined;
       const hasLongFacts = prepared.line.length > 200;
       const line = hasLongFacts ? "See the exact figures above." : prepared.line;
       const label = prepared.button;

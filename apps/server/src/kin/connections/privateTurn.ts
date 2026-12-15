@@ -4,7 +4,7 @@ import * as Effect from "effect/Effect";
 import * as Predicate from "effect/Predicate";
 import * as SqlClient from "effect/sql/SqlClient";
 
-import { turnAsker, turnChat } from "../lead/Audience.ts";
+import { scheduleSetter, turnAsker, turnChat } from "../lead/Audience.ts";
 import { directKey } from "../lead/LeadAccess.ts";
 import { ownerLevel } from "../people/KinAccess.ts";
 import { mailboxPerson } from "./turnMailbox.ts";
@@ -30,8 +30,9 @@ export const privateTo = Effect.fn("KinPrivateTurn.privateTo")(function* (
 });
 
 /**
- * Whom a turn that read outside text may ask: its one asker; else, for a run nobody started that
- * is private to someone (their own reminder or schedule), that person, in their own chat only.
+ * Whom a turn may ask: its one asker; else, for a run that only that person's own live schedule
+ * or reminder woke (`scheduleSetter`), its setter, in their own chat, unless the turn read
+ * someone else's mailbox. Being private to someone says nothing about who woke the turn.
  */
 export const confinedAsker = Effect.fn("KinPrivateTurn.confinedAsker")(function* (
   turn: Turn,
@@ -39,8 +40,10 @@ export const confinedAsker = Effect.fn("KinPrivateTurn.confinedAsker")(function*
 ) {
   const asker = yield* turnAsker(turn);
   if (asker !== null) return asker;
+  const setter = yield* scheduleSetter(turn);
+  if (setter === null || direct !== setter) return null;
   const mine = yield* privateTo(turn);
-  return mine !== null && direct === mine ? KinPersonId.make(mine) : null;
+  return mine === null || mine === setter ? setter : null;
 });
 
 /**

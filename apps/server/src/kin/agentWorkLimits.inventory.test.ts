@@ -159,6 +159,8 @@ const exceptions: Readonly<Record<string, string>> = {
   "work/moneyAnswers.ts": "REPEATS_PER_ENTRY",
   "work/moneyViews.ts": "DATES_CAP SUGGESTED_CAP",
   "work/offerings.ts": "INDEX_MAX",
+  // What one owed-expense or repayment card shows: the vendor kept, its rows and their tables.
+  "work/owedExpense.ts": "VENDOR_MAX REPAY_MAX ROWS_PER_TABLE",
   "work/ownerWork.ts": "KIN_TASK_HISTORY_READ_MAX",
   "work/playbooks.ts": "INDEX_MAX LINE_MAX",
   "work/referenceRates.ts": "MAX_BYTES",

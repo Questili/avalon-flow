@@ -112,8 +112,10 @@ import {
   drawRepayPartner,
   markPartnerRepaid,
   owedAlready,
+  owedBlocks,
   owedExpenseLine,
   recordOwedExpense,
+  repayBlocks,
   repayLabel,
   repayLine,
 } from "../work/owedExpense.ts";
@@ -795,7 +797,7 @@ const undoRepaidEntry = define({
     ctx: HostCtx,
   ) {
     const undo = input.undo;
-    for (const one of [undo.bank, ...undo.expenses]) {
+    for (const one of [...(undo.bank === undefined ? [] : [undo.bank]), ...undo.expenses]) {
       const row = yield* recordRow(ctx.orgId, { recordId: one.recordId });
       if (row?.rev !== one.rev)
         return yield* refuse(
@@ -810,7 +812,7 @@ const undoRepaidEntry = define({
     if (!(yield* ownerLevel(orgId, personId)))
       return yield* notAllowed("Only the owner or a co-owner can undo a repayment.");
     yield* refuseOff(orgId, "expenses");
-    yield* refuseOff(orgId, "bank_transactions");
+    if (plan.bank !== undefined) yield* refuseOff(orgId, "bank_transactions");
     // An Undo that can't apply is refused, and its card stays as it is.
     yield* undoRefused(orgId, plan, ctx.records);
   }),
@@ -1638,7 +1640,7 @@ const owedExpenseEntry = define({
     // A card in the payer's own chat, as money_propose admits it there, mailbox read or not.
     yield* ownerTier(ctx, "money_propose", { kind: "owed_expense", target: input.target });
     const plan = yield* drawOwedExpense(ctx.lead, input, ctx.turn.drawn);
-    return { plan, ...owedShown(plan) };
+    return { plan, ...owedShown(plan), show: owedBlocks(plan) };
   }),
   check: Effect.fn("KinActionCatalogue.checkOwed")(function* (plan: OwedExpensePlan, ctx: TapCtx) {
     if (!ctx.owner || ctx.tap.personId !== plan.personId)
@@ -1670,7 +1672,7 @@ const repayPartnerEntry = define({
   prepare: Effect.fn("KinActionCatalogue.prepareRepay")(function* (input: Target, ctx: AgentCtx) {
     yield* ownerTier(ctx, "record_update", { kind: "repay_partner", target: input.target });
     const plan = yield* drawRepayPartner(ctx.lead.orgId, input.target, ctx.turn.drawn);
-    return { plan, ...repayShown(plan) };
+    return { plan, ...repayShown(plan), show: repayBlocks(plan) };
   }),
   check: Effect.fn("KinActionCatalogue.checkRepay")(function* (
     plan: RepayPartnerPlan,
@@ -1688,7 +1690,16 @@ const repayPartnerEntry = define({
     );
   }),
   run: Effect.fn("KinActionCatalogue.runRepay")(function* (plan: RepayPartnerPlan, ctx: TapCtx) {
-    return yield* markPartnerRepaid(ctx.tap.orgId, plan, tapWriter(ctx), ctx.records);
+    const done = yield* markPartnerRepaid(ctx.tap.orgId, plan, tapWriter(ctx), ctx.records);
+    // Its Undo is a host-sealed `money.undo_repaid` on the same card, as a matched repayment's.
+    yield* sealPlans({
+      orgId: ctx.tap.orgId,
+      widgetId: ctx.tap.widget.widgetId,
+      chatId: ctx.tap.widget.chatId,
+      plans: [{ optionId: KIN_CHOICE_UNDO_ACTION, plan: done.undo }],
+      now: ctx.tap.now,
+    });
+    return done.outcome;
   }),
 });
 

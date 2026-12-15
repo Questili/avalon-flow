@@ -490,6 +490,27 @@ export const chatAsker = Effect.fn("KinAudience.chatAsker")(function* (turn: Tur
 });
 
 /**
+ * The one person whose own live schedule or reminder alone woke this turn: every event is a due
+ * item they set, by `dueSetters`' rule, with nobody else's words behind it and no one asking.
+ */
+export const scheduleSetter = Effect.fn("KinAudience.scheduleSetter")(function* (turn: Turn) {
+  if (yield* aborted(turn)) return null;
+  const sql = yield* SqlClient.SqlClient;
+  const [other] = yield* sql`SELECT 1 FROM kin_events e WHERE e.org_id = ${turn.orgId}
+      AND e.agent_id = ${turn.agentId} AND e.wakeup_id = ${turn.wakeupId}
+      AND NOT (e.tag = 'deferral.due' AND json_extract(e.json, '$.subject.type')
+        IN ('scheduled_task', 'reminder', 'deferral'))
+    LIMIT 1`;
+  if (other !== undefined) return null;
+  if (((yield* peopleBehind(turn))?.askers.size ?? 1) > 0) return null;
+  const due = yield* dueSetters(turn);
+  const setters = new Set(due.map((one) => one.setter));
+  const [setter] = setters;
+  if (setters.size !== 1 || setter == null || due.some((one) => one.also.length > 0)) return null;
+  return (yield* stillHere(turn.orgId, [setter])).length === 1 ? KinPersonId.make(setter) : null;
+});
+
+/**
  * Who a turn acts for: the people who asked in it, the setters of the schedules, routines and
  * reminders that woke it (`dueSetters`), and anyone whose words those may be (`also`); `unowned`
  * when one of them names no setter. Wider than `chatAsker` on purpose: more people only holds more.

@@ -221,7 +221,7 @@ const linkDebit = Effect.fn("KinRepaidCard.linkDebit")(function* (
   return { evidence, relates };
 });
 
-const lastChanges = Effect.fn("KinRepaidCard.lastChanges")(function* (
+export const lastChanges = Effect.fn("KinRepaidCard.lastChanges")(function* (
   orgId: KinOrgId,
   ids: ReadonlyArray<string>,
 ) {
@@ -357,7 +357,10 @@ export const markRepaid = Effect.fn("KinRepaidCard.mark")(function* (
 export const undoRepaidLine = (plan: RepaidUndoPlan) =>
   fittedKeys(
     plan.expenses.map((one) => one.key),
-    (keys) => `Mark ${keys} owed again and put ${plan.bank.key} back as it was`,
+    (keys) =>
+      plan.bank === undefined
+        ? `Mark ${keys} owed again`
+        : `Mark ${keys} owed again and put ${plan.bank.key} back as it was`,
     200,
   );
 
@@ -371,7 +374,7 @@ export const undoRefused = Effect.fn("KinRepaidCard.undoRefused")(function* (
   records: KinRecords["Service"],
 ) {
   const sql = yield* SqlClient.SqlClient;
-  const entries = [plan.bank, ...plan.expenses];
+  const entries = [...(plan.bank === undefined ? [] : [plan.bank]), ...plan.expenses];
   const changes = yield* lastChanges(
     orgId,
     entries.map((one) => one.recordId),
@@ -403,23 +406,26 @@ export const undoRepaid = Effect.fn("KinRepaidCard.undo")(function* (
 ) {
   yield* undoRefused(orgId, plan, records);
   yield* checkRepaymentUndo(orgId, plan.expenses);
+  const bank = plan.bank;
   for (const one of plan.expenses) {
     if (
+      bank !== undefined &&
       one.evidence &&
       !(yield* records.unlink(orgId, writer, one.recordId, {
         kind: "record",
-        target: plan.bank.recordId,
+        target: bank.recordId,
       }))
     )
       return yield* changedSince(one.key);
     if (
+      bank !== undefined &&
       one.relates &&
-      !(yield* records.unlink(orgId, writer, plan.bank.recordId, {
+      !(yield* records.unlink(orgId, writer, bank.recordId, {
         kind: "record",
         target: one.recordId,
       }))
     )
-      return yield* changedSince(plan.bank.key);
+      return yield* changedSince(bank.key);
     yield* records.update(
       orgId,
       writer,
@@ -430,7 +436,16 @@ export const undoRepaid = Effect.fn("KinRepaidCard.undo")(function* (
       one.rev,
     );
   }
-  const bank = plan.bank;
+  const keys = plan.expenses.map((one) => one.key);
+  if (bank === undefined)
+    return {
+      title: "Repayment undone",
+      text: fittedKeys(
+        keys,
+        (listed) => `${listed} ${keys.length === 1 ? "is" : "are"} owed again.`,
+        600,
+      ),
+    } satisfies KinChoiceOutcome;
   yield* records.update(
     orgId,
     writer,
@@ -443,9 +458,9 @@ export const undoRepaid = Effect.fn("KinRepaidCard.undo")(function* (
   return {
     title: "Repayment undone",
     text: fittedKeys(
-      plan.expenses.map((one) => one.key),
-      (keys) =>
-        `${keys} ${plan.expenses.length === 1 ? "is" : "are"} owed again, and ${bank.key} is back as it was in Bank transactions.`,
+      keys,
+      (listed) =>
+        `${listed} ${keys.length === 1 ? "is" : "are"} owed again, and ${bank.key} is back as it was in Bank transactions.`,
       600,
     ),
   } satisfies KinChoiceOutcome;
