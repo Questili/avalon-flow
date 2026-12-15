@@ -50,7 +50,7 @@ import { numberSenses } from "./senses/numbers.ts";
 import { projectSenses } from "./senses/projects.ts";
 import { iso, type SenseContext, type SensedFact } from "./senses/shared.ts";
 import { systemSenses } from "./senses/system.ts";
-import { keepTick, senseAfresh } from "./lastTick.ts";
+import { keepTick, pulseEpoch, senseAfresh } from "./lastTick.ts";
 import { workSenses } from "./senses/work.ts";
 import { fromConnections, noOutside, poll } from "./outside.ts";
 import { alertsOnMail } from "../work/statements/alertMail.ts";
@@ -638,11 +638,12 @@ const tellHolders = Effect.fn("KinPulse.tellHolders")(function* (
   stored: ReadonlyMap<string, StoredRow>,
   holds: ReadonlyArray<Hold>,
   shell: Shell,
+  preloadedOnDeals?: ReadonlySet<string>,
 ) {
   const sql = yield* SqlClient.SqlClient;
   const queue = yield* KinEventQueue.KinEventQueue;
   const { orgId, at, zone } = ctx;
-  const onDeals = yield* promisesOnDeals(orgId, shell);
+  const onDeals = preloadedOnDeals ?? (yield* promisesOnDeals(orgId, shell));
   const due = facts.flatMap((sensed): Array<KinPulseFact> => {
     if (quiet(sensed, shell, onDeals)) return [];
     const {
@@ -935,60 +936,134 @@ const settleNotices = Effect.fn("KinPulse.settleNotices")(function* (
   yield* push.value.settle(orgId, { keys: keys.map((key) => `fact:${key}`) });
 });
 
+/** Compact snapshot stamp to detect any concurrent pulse/hold/shell write between pre-read and tx. */
+const readTickStamp = Effect.fnUntraced(function* (orgId: KinOrgId) {
+  const sql = yield* SqlClient.SqlClient;
+  const [f] = yield* sql<{ s: string }>`SELECT
+      COUNT(*) || ':' || COUNT(cleared_at) || ':' || COUNT(handled_at) || ':' ||
+      COALESCE(SUM(handled_at), 0) || ':' || COALESCE(SUM(handled_until), 0) || ':' ||
+      COUNT(woke_at) || ':' || COALESCE(SUM(woke_at), 0) AS s
+    FROM kin_pulse_facts WHERE org_id = ${orgId}`;
+  const [h] = yield* sql<{ s: string }>`SELECT
+      COUNT(*) || ':' || COALESCE(SUM(set_at), 0) AS s
+    FROM kin_holds WHERE org_id = ${orgId} AND lifted_at IS NULL`;
+  const [sh] = yield* sql<{ rev: number }>`SELECT rev FROM kin_company_shell
+    WHERE org_id = ${orgId}`;
+  return `${f?.s ?? ""}|${h?.s ?? ""}|${sh?.rev ?? -1}`;
+});
+
+const diffTickFacts = (
+  facts: ReadonlyArray<SensedFact>,
+  stored: ReadonlyMap<string, StoredRow>,
+  openKeys: ReadonlyArray<string>,
+) => {
+  const sensedKeys = new Set(facts.map((fact) => fact.key));
+  return {
+    toInsert: facts.filter((fact) => !stored.has(fact.key)),
+    toReopen: facts
+      .filter((fact) => stored.get(fact.key)?.clearedAt != null)
+      .map((fact) => fact.key),
+    toClear: openKeys.filter((key) => !sensedKeys.has(key)),
+  };
+};
+
+const encodeInserts = (toInsert: ReadonlyArray<SensedFact>) =>
+  toInsert.length === 0
+    ? Effect.succeed("")
+    : Effect.forEach(toInsert, (fact) =>
+        encodeScope(fact.scope).pipe(
+          Effect.map((scope) => ({
+            key: fact.key,
+            sense: fact.sense,
+            record: fact.subject.recordId ?? null,
+            scope,
+          })),
+        ),
+      ).pipe(Effect.flatMap(encodeTickRows));
+
 export const tick = Effect.fn("KinPulse.tick")(function* (orgId: KinOrgId, at: number) {
   const sql = yield* SqlClient.SqlClient;
   const queue = yield* KinEventQueue.KinEventQueue;
   const refreshes = yield* KinRefreshObserver;
-  // Sensed from committed rows before the transaction, on a reader: off the writer it needs.
+  // Sensed and pre-read from committed rows on a reader before taking the writer lock.
   const ctx = yield* context(orgId, at).pipe(NodeSqliteClient.readOnly);
   const facts = yield* senseIn(ctx, true).pipe(NodeSqliteClient.readOnly);
   const sensedText = yield* encodeSensed(
     facts.map((fact) => (fact.sense === "sense_overflow" ? { ...fact, since: iso(0) } : fact)),
   );
+  const factKeys = facts.map((fact) => fact.key);
+  const preEpoch = pulseEpoch(orgId);
+  const pre = yield* sql
+    .withTransaction(
+      Effect.gen(function* () {
+        const shell = yield* KinShell.get(orgId);
+        const onDeals = yield* promisesOnDeals(orgId, shell);
+        const holds = yield* liveHolds(orgId, at);
+        const stored = yield* storedRows(orgId, factKeys);
+        const openKeys = (yield* sql<{ key: string }>`SELECT fact_key AS key FROM kin_pulse_facts
+          WHERE org_id = ${orgId} AND cleared_at IS NULL`).map((row) => row.key);
+        const stamp = yield* readTickStamp(orgId);
+        return { shell, onDeals, holds, stored, openKeys, stamp };
+      }),
+    )
+    .pipe(NodeSqliteClient.readOnly);
+  const preDiff = diffTickFacts(facts, pre.stored, pre.openKeys);
+  const preInsertRows = yield* encodeInserts(preDiff.toInsert);
   let gone: ReadonlyArray<string> = [];
   const result = yield* sql.withTransaction(
     Effect.gen(function* () {
-      const shell = yield* KinShell.get(orgId);
-      // Set-wise over one JSON array: a tick can sense thousands of facts.
-      const rows = yield* encodeTickRows(
-        yield* Effect.forEach(facts, (fact) =>
-          encodeScope(fact.scope).pipe(
-            Effect.map((scope) => ({
-              key: fact.key,
-              sense: fact.sense,
-              record: fact.subject.recordId ?? null,
-              scope,
-            })),
-          ),
-        ),
+      const raced = pulseEpoch(orgId) !== preEpoch || (yield* readTickStamp(orgId)) !== pre.stamp;
+      const shell = raced ? yield* KinShell.get(orgId) : pre.shell;
+      const onDeals = raced ? yield* promisesOnDeals(orgId, shell) : pre.onDeals;
+      const holds = raced ? yield* liveHolds(orgId, at) : pre.holds;
+      const stored = new Map<string, StoredRow>(
+        raced ? yield* storedRows(orgId, factKeys) : pre.stored,
       );
-      const sensedKeys = sql`SELECT json_extract(value, '$.key') FROM json_each(${rows})`;
-      const inserted = yield* sql`INSERT INTO kin_pulse_facts (org_id, fact_key, sense,
-          subject_record_id, scope_json, first_seen_at, last_seen_at)
-        SELECT ${orgId}, json_extract(value, '$.key'), json_extract(value, '$.sense'),
-          json_extract(value, '$.record'), json_extract(value, '$.scope'), ${at}, ${at}
-        FROM json_each(${rows}) WHERE true
-        ON CONFLICT (org_id, fact_key) DO NOTHING RETURNING fact_key`;
-      const reopened = yield* sql<{ key: string }>`UPDATE kin_pulse_facts
-        SET cleared_at = NULL, woke_at = NULL
-        WHERE org_id = ${orgId} AND cleared_at IS NOT NULL AND fact_key IN (${sensedKeys})
-        RETURNING fact_key AS key`;
+      const openKeys = raced
+        ? (yield* sql<{ key: string }>`SELECT fact_key AS key FROM kin_pulse_facts
+            WHERE org_id = ${orgId} AND cleared_at IS NULL`).map((row) => row.key)
+        : pre.openKeys;
+      const { toInsert, toReopen, toClear } = raced
+        ? diffTickFacts(facts, stored, openKeys)
+        : preDiff;
+      const insertRows = raced ? yield* encodeInserts(toInsert) : preInsertRows;
+      // Set-wise over only changed keys: unchanged open facts are not rewritten.
+      const inserted =
+        toInsert.length === 0
+          ? []
+          : yield* sql<{ fact_key: string }>`INSERT INTO kin_pulse_facts (org_id, fact_key, sense,
+              subject_record_id, scope_json, first_seen_at, last_seen_at)
+            SELECT ${orgId}, json_extract(value, '$.key'), json_extract(value, '$.sense'),
+              json_extract(value, '$.record'), json_extract(value, '$.scope'), ${at}, ${at}
+            FROM json_each(${insertRows}) WHERE true
+            ON CONFLICT (org_id, fact_key) DO NOTHING RETURNING fact_key`;
+      const reopened =
+        toReopen.length === 0
+          ? []
+          : yield* sql<{ key: string }>`UPDATE kin_pulse_facts
+              SET cleared_at = NULL, woke_at = NULL, last_seen_at = ${at}
+              WHERE org_id = ${orgId} AND cleared_at IS NOT NULL
+                AND fact_key IN (SELECT value FROM json_each(${encodeKeys(toReopen)}))
+              RETURNING fact_key AS key`;
       // Back after it stopped being true: its holder and the check-ins hear of it again.
       if (reopened.length > 0)
         yield* sql`DELETE FROM kin_pulse_told WHERE org_id = ${orgId}
           AND fact_key IN (SELECT value FROM json_each(${encodeKeys(reopened.map((row) => row.key))}))`;
-      yield* sql`UPDATE kin_pulse_facts SET last_seen_at = ${at}
-        WHERE org_id = ${orgId} AND fact_key IN (${sensedKeys})`;
-      const cleared = yield* sql<{ fact_key: string }>`UPDATE kin_pulse_facts SET cleared_at = ${at}
-        WHERE org_id = ${orgId} AND cleared_at IS NULL AND last_seen_at < ${at}
-        RETURNING fact_key`;
+      const cleared =
+        toClear.length === 0
+          ? []
+          : yield* sql<{ fact_key: string }>`UPDATE kin_pulse_facts SET cleared_at = ${at}
+              WHERE org_id = ${orgId} AND cleared_at IS NULL
+                AND fact_key IN (SELECT value FROM json_each(${encodeKeys(toClear)}))
+              RETURNING fact_key`;
       const moved = inserted.length + reopened.length + cleared.length;
-
-      const stored = yield* storedRows(
-        orgId,
-        facts.map((fact) => fact.key),
-      );
-      const holds = yield* liveHolds(orgId, at);
+      if (inserted.length > 0 || reopened.length > 0) {
+        const refreshed = yield* storedRows(orgId, [
+          ...inserted.map((row) => row.fact_key),
+          ...reopened.map((row) => row.key),
+        ]);
+        for (const [key, row] of refreshed) stored.set(key, row);
+      }
       // Owner-level screens read Needs attention again only on this topic, so any change to what
       // was sensed or is set aside moves it: a fact's words, progress, or a handling running out.
       const handled = facts.filter(
@@ -1002,7 +1077,6 @@ export const tick = Effect.fn("KinPulse.tick")(function* (orgId: KinOrgId, at: n
         `${sensedText}\0${handled.map((fact) => fact.key).join("\n")}\0${holds.map((hold) => hold.holdId).join("\n")}`,
         32,
       );
-      const onDeals = yield* promisesOnDeals(orgId, shell);
       const muted = facts.filter((fact) => quiet(fact, shell, onDeals));
       if (muted.length > 0) yield* markQuiet(ctx, muted);
       const woken: Array<string> = [];
@@ -1112,7 +1186,7 @@ export const tick = Effect.fn("KinPulse.tick")(function* (orgId: KinOrgId, at: n
         sees: (personId) => visibleTo(orgId, { _tag: "people", people: [personId] }, facts, shell),
         shell,
       });
-      const told = yield* tellHolders(ctx, facts, stored, holds, shell);
+      const told = yield* tellHolders(ctx, facts, stored, holds, shell, onDeals);
       const open = facts.flatMap((sensed): Array<KinPulseFact> => {
         const {
           yours: _yours,

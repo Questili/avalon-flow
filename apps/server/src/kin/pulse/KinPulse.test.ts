@@ -20,6 +20,7 @@ import * as Layer from "effect/Layer";
 import * as Schema from "effect/Schema";
 import * as Stream from "effect/Stream";
 import * as SqlClient from "effect/sql/SqlClient";
+import * as Statement from "effect/sql/Statement";
 import * as TestClock from "effect/testing/TestClock";
 
 import * as ArrivalStore from "../arrivals/ArrivalStore.ts";
@@ -4885,5 +4886,90 @@ describe("list sections", () => {
         ])
           assert.notInclude(notices, secret);
       }).pipe(Effect.provide(KinRecords.layer.pipe(Layer.provideMerge(chatLayer)))),
+  );
+
+  it.effect(
+    "a second tick over unchanged facts writes zero rows to kin_pulse_facts, while a changed fact still updates and handling is never resurrected",
+    () =>
+      Effect.gen(function* () {
+        yield* seed;
+        const sql = yield* SqlClient.SqlClient;
+        const at = B + DAY + 12 * HOUR;
+        yield* insert({
+          id: "W-101",
+          title: "Unchanged overdue task",
+          ownerKind: "person",
+          ownerId: owner,
+          dueAt: at - 2 * DAY,
+        });
+        yield* insert({
+          id: "W-102",
+          title: "Closing soon task",
+          ownerKind: "person",
+          ownerId: owner,
+          dueAt: at - 2 * DAY,
+        });
+
+        const first = yield* KinPulse.tick(orgId, at);
+        assert.isAbove(first.facts, 0);
+
+        // Second tick at a later timestamp over identical facts writes zero rows to kin_pulse_facts.
+        const writes: Array<string> = [];
+        const transformer: Statement.Transformer = (statement) =>
+          Effect.sync(() => {
+            const text = statement.compile()[0].replace(/\s+/g, " ");
+            if (/\b(?:INSERT|UPDATE|DELETE)\b/i.test(text) && /\bkin_pulse_facts\b/i.test(text))
+              writes.push(text);
+            return statement;
+          });
+        const second = yield* KinPulse.tick(orgId, at + 5_000).pipe(
+          Effect.provideService(Statement.CurrentTransformer, transformer),
+        );
+        assert.strictEqual(second.facts, first.facts);
+        assert.strictEqual(second.cleared, 0);
+        assert.deepStrictEqual(writes, []);
+
+        // Handle W-101 and close W-102; tick 3 clears W-102, inserts W-103, and preserves W-101's handling.
+        const key101 = (yield* sql<{ key: string }>`SELECT fact_key AS key FROM kin_pulse_facts
+          WHERE org_id = ${orgId} AND subject_record_id = 'r-W-101' AND cleared_at IS NULL`)[0]!
+          .key;
+        const key102 = (yield* sql<{ key: string }>`SELECT fact_key AS key FROM kin_pulse_facts
+          WHERE org_id = ${orgId} AND subject_record_id = 'r-W-102' AND cleared_at IS NULL`)[0]!
+          .key;
+        yield* KinPulse.handle({
+          orgId,
+          factKey: key101,
+          action: "got_it",
+          by: { _tag: "person", personId: owner },
+          viewer: { _tag: "owner" },
+          at: at + 6_000,
+        });
+        yield* sql`UPDATE kin_records SET state = 'done', closed_at = ${at + 6_000}
+          WHERE org_id = ${orgId} AND record_id = 'r-W-102'`;
+        yield* insert({
+          id: "W-103",
+          title: "Newly overdue task",
+          ownerKind: "person",
+          ownerId: owner,
+          dueAt: at - DAY,
+        });
+
+        const third = yield* KinPulse.tick(orgId, at + 10_000);
+        assert.isAtLeast(third.cleared, 1);
+        const rows = yield* sql<{
+          recordId: string | null;
+          clearedAt: number | null;
+          handledAt: number | null;
+        }>`SELECT subject_record_id AS "recordId", cleared_at AS "clearedAt", handled_at AS "handledAt"
+          FROM kin_pulse_facts
+          WHERE org_id = ${orgId} AND subject_record_id IN ('r-W-101', 'r-W-102', 'r-W-103')
+          ORDER BY subject_record_id`;
+        assert.deepStrictEqual(rows, [
+          { recordId: "r-W-101", clearedAt: null, handledAt: at + 6_000 },
+          { recordId: "r-W-102", clearedAt: at + 10_000, handledAt: null },
+          { recordId: "r-W-103", clearedAt: null, handledAt: null },
+        ]);
+        assert.isTrue(key102.length > 0);
+      }).pipe(Effect.provide(layer)),
   );
 });
