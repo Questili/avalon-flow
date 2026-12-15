@@ -30,6 +30,8 @@ describe("Kin feature map", () => {
     rpcs: new Set(["kin.work.deals", "kin.org.pause"]),
     calledRpcs: new Set(["kin.work.deals"]),
   };
+  const exists = (path: string) =>
+    ["proof.ts", "apps/web/proof.test.ts", "packages/client-runtime/proof.test.ts"].includes(path);
   const pauseUnlisted = { "rpc:kin.org.pause": "no client offers the stop switch yet" };
   const base: Feature = {
     id: "tasks-assign",
@@ -40,7 +42,8 @@ describe("Kin feature map", () => {
     roles: { owner: "both", co_owner: "both", lead: "both", member: "none" },
     form: true,
     tools: ["record_assign", "record_get"],
-    proof: ["proof.ts"],
+    proof: ["proof.ts", "apps/web/proof.test.ts"],
+    walk: ["phone"],
   };
   const others: Feature = {
     ...base,
@@ -54,7 +57,7 @@ describe("Kin feature map", () => {
     checkFeatureMap(
       { features: [{ ...base, ...feature }, others], unlisted: { ...pauseUnlisted, ...unlisted } },
       inventory,
-      (path) => path === "proof.ts",
+      exists,
     );
 
   it("holds for a map that follows the rules", () => {
@@ -85,6 +88,16 @@ describe("Kin feature map", () => {
       { roles: { ...base.roles, lead: "web", member: "both" } },
       "member reaches it on phone, but lead",
     ],
+    [
+      { walk: [] },
+      "no proof on phone: name a test under apps/mobile/, or put phone in shared or walk",
+    ],
+    [{ walk: ["phone", "web"] }, "web is proved by test and walk; keep one"],
+    [{ walk: [], shared: ["phone"] }, "shared needs a proof file under packages/client-runtime/"],
+    [
+      { roles: { owner: "web", co_owner: "web", lead: "web", member: "none" } },
+      "walk: no role reaches it on phone",
+    ],
   ] satisfies ReadonlyArray<[Partial<Feature>, string]>)(
     "catches a broken map: %j",
     (feature, problem) => {
@@ -92,10 +105,21 @@ describe("Kin feature map", () => {
     },
   );
 
+  it("takes a shared client-runtime test or the walk as a surface's proof", () => {
+    expect(
+      check({
+        proof: ["packages/client-runtime/proof.test.ts"],
+        shared: ["web"],
+        walk: ["phone"],
+      }),
+    ).toEqual([]);
+    expect(check({ proof: "none", walk: ["web", "phone"] })).toEqual([]);
+  });
+
   it("asks a reason for every RPC no client calls, and drops it once one does", () => {
     const map = { features: [base, others] };
     const rpcCheck = (unlisted: Record<string, string>) =>
-      checkFeatureMap({ ...map, unlisted }, inventory, (path) => path === "proof.ts");
+      checkFeatureMap({ ...map, unlisted }, inventory, exists);
     expect(rpcCheck({})).toEqual([
       'RPC "kin.org.pause" has no client caller; list it under unlisted with why',
     ]);
