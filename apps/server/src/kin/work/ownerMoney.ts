@@ -72,6 +72,7 @@ import {
   sectionOffRefusal,
   sectionOptionsRefusal,
   storedCategoryLabels,
+  followTeamChange,
   teamListChange,
   teamListRefusal,
   toDefinition,
@@ -123,6 +124,18 @@ export const lists = Effect.fn("KinMoney.lists")(function* (
 }, workFailure);
 
 /** Rename, archive or restore a defined list, and retire or restore its fields. Never deletes. */
+/**
+ * Who sees a list moved: open Work pages read again from scratch, and the shell's list sections
+ * and the pulse are told, by the chat path and the settings path alike. After commit.
+ */
+export const announceTeamChange = Effect.fn("KinMoney.announceTeamChange")(function* (
+  orgId: KinOrgId,
+) {
+  yield* (yield* KinRecords).announce(orgId);
+  const refresh = yield* KinRefreshObserver;
+  for (const topic of ["workLists", "shell", "pulse"] as const) yield* refresh.touch(orgId, topic);
+});
+
 export const updateList = Effect.fn("KinMoney.updateList")(function* (
   people: ReadonlyArray<PersonIdentity>,
   input: KinListUpdateInput,
@@ -170,14 +183,9 @@ export const updateList = Effect.fn("KinMoney.updateList")(function* (
             : null;
       const name = input.name ?? def.name;
       if ((input.team ?? def.team) === true) {
-        const refused = teamListRefusal(
-          def.id,
-          yield* isBankRegister(input.orgId, def.id),
-          def.sensitive,
-        );
+        const refused = teamListRefusal(def.id, yield* isBankRegister(input.orgId, def.id));
         if (refused !== undefined) return yield* refused;
       }
-      const team = teamListChange(def, input.team, now);
       const unused = Object.keys(input.stateLabels ?? {}).filter(
         (state) => !def.states.some((one) => one === state),
       );
@@ -234,24 +242,29 @@ export const updateList = Effect.fn("KinMoney.updateList")(function* (
             ? undefined
             : remindTarget(fields, def, input.remindOn);
       const check = input.check === undefined ? previousCheck : (input.check ?? undefined);
-      const next = {
-        ...definition,
-        ...team,
-        fields,
-        stateLabels,
-        ...(reminder === undefined || reminder === "due" ? {} : { remindOn: reminder }),
-        ...(check === undefined ? {} : { check }),
-        ...(numbering === undefined ? {} : { numbering }),
-        ...(Object.keys(categoryLabels).length === 0 ? {} : { categoryLabels }),
-        ...(payments ? { payments: true as const } : {}),
-      };
+      const next = teamListChange(
+        def,
+        {
+          ...definition,
+          fields,
+          stateLabels,
+          ...(reminder === undefined || reminder === "due" ? {} : { remindOn: reminder }),
+          ...(check === undefined ? {} : { check }),
+          ...(numbering === undefined ? {} : { numbering }),
+          ...(Object.keys(categoryLabels).length === 0 ? {} : { categoryLabels }),
+          ...(payments ? { payments: true as const } : {}),
+        },
+        input.team,
+        now,
+      );
+      const teamMoved = next.team !== def.team;
       const watchRefused = checkWatch(next);
       if (watchRefused !== undefined) return yield* watchRefused;
       const sameLabels = (a: Readonly<Record<string, string>>, b: typeof a) =>
         Object.keys(a).length === Object.keys(b).length &&
         Object.entries(a).every(([key, label]) => b[key] === label);
       const changed =
-        team.team !== undefined ||
+        teamMoved ||
         name !== def.name ||
         payments !== (def.payments === true) ||
         !sameLabels(categoryLabels, def.categoryLabels ?? {}) ||
@@ -276,13 +289,16 @@ export const updateList = Effect.fn("KinMoney.updateList")(function* (
             definition_json = ${yield* encodeDefinition(next)},
             rev = rev + 1
           WHERE org_id = ${input.orgId} AND register_id = ${def.id}`;
-        if (archivedAt !== def.archivedAt) {
-          if (archivedAt !== null) yield* pauseForList(input.orgId, def.id, now);
+        // Closed or put away, the workflows that need it to be the team's pause.
+        const closed = yield* followTeamChange(input.orgId, def, next);
+        if (archivedAt !== def.archivedAt || closed) {
+          if (archivedAt !== null || closed) yield* pauseForList(input.orgId, def.id, now);
           yield* (yield* KinRefreshObserver).touch(input.orgId, "shell");
         }
         // Opened to the team or closed again: its entries are where the list now puts them.
         yield* liveScopes(sql).followListFacts(input.orgId, [def.id]);
         yield* (yield* KinRefreshObserver).touch(input.orgId, "workLists");
+        if (teamMoved) yield* announceTeamChange(input.orgId);
       }
       const stored = yield* listDef(input.orgId, def.id);
       if (stored === undefined) return yield* unknownList(def.id);
