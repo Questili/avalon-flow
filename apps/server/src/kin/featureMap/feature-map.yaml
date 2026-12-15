@@ -451,6 +451,7 @@ features:
 
   - id: agent-details
     name: An agent's page, who may message it, retire and restore
+    synonyms: [Pause one agent, Turn one agent off, Retire an agent]
     tab: chats
     web: [chat, sheet:Agent]
     phone: [tab:chats, KinChat, KinLead]
@@ -1500,7 +1501,13 @@ features:
 
   - id: company
     name: Company details, country, brand and templates
-    synonyms: [Set the country, Set the company country]
+    synonyms:
+      - Set the country
+      - Set the company country
+      - Our logo
+      - Logo on invoices
+      - Letterhead
+      - How our invoices look
     tab: settings
     web: [settings, section:Company details]
     phone: [SettingsKin, KinCompany]
@@ -1664,7 +1671,7 @@ features:
 
   - id: daily-limit
     name: Time zone and the daily spending limit
-    synonyms: [Set the daily limit]
+    synonyms: [Set the daily limit, Company time zone, Change the company time zone]
     tab: settings
     web: [settings, section:Company details, section:Daily limit]
     roles: { owner: web, co_owner: web, lead: none, member: none }
@@ -1727,7 +1734,13 @@ features:
 
   - id: check-ins
     name: Add, change or pause a check-in
-    synonyms: [Add a check-in, Pause a check-in, Pause the afternoon check-in, Change the check-in]
+    synonyms:
+      - Add a check-in
+      - Pause a check-in
+      - Pause the afternoon check-in
+      - Change the check-in
+      - Check-in times
+      - Change a check-in's time
     tab: settings
     web: [settings, section:Check-ins, sheet:Add check-in]
     phone: [tab:tasks, KinScheduled, KinScheduledItem, KinCheckInForm]
@@ -1750,6 +1763,7 @@ features:
 
   - id: briefs
     name: Your briefs, when the morning brief, afternoon check-in and evening summary come
+    synonyms: [Morning brief time, Evening summary time]
     tab: settings
     web: [settings, section:Your check-ins, dialog:Morning check-in]
     phone: [tab:tasks, KinScheduled, KinScheduledItem, KinBriefForm]
@@ -2075,6 +2089,7 @@ features:
 
   - id: teammate
     name: A teammate's access, places and devices
+    synonyms: [Who can see what, What a teammate can see, Change a teammate's access]
     tab: settings
     web: [settings, section:Team, sheet:Teammate]
     phone: [SettingsKin, KinTeam, KinTeammate]
@@ -2135,6 +2150,8 @@ features:
       - Add a device
       - Remove a device
       - Remove my phone
+      - My devices
+      - Sign out a device
     tab: settings
     web: [settings, section:Profile, section:Your devices, dialog:Link a device]
     phone: [SettingsKin, KinThisPhone, KinDevices]
@@ -2151,7 +2168,14 @@ features:
 
   - id: owner-linked-devices
     name: Link and remove the owner's own devices
-    synonyms: [Pair my phone, Link a device, Add a device, Remove a device, Remove my phone]
+    synonyms:
+      - Pair my phone
+      - Link a device
+      - Add a device
+      - Remove a device
+      - Remove my phone
+      - My devices
+      - Sign out a device
     tab: settings
     web: [settings, section:Sharing & access]
     roles: { owner: web, co_owner: none, lead: none, member: none }
@@ -2239,7 +2263,12 @@ features:
 
   - id: profile
     name: Change your profile, name, time zone, hours and how to talk to you
-    synonyms: [Change my name]
+    synonyms:
+      - Change my name
+      - Quiet hours
+      - Stop notifications at night
+      - Phone buzzing late at night
+      - Change my time zone
     tab: settings
     web: [settings, section:Profile]
     phone: [SettingsKin, KinProfile, KinProfileEdit]

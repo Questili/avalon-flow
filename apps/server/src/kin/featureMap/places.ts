@@ -585,6 +585,11 @@ export const KIN_PLACES = [
   {
     "id": "agent-details",
     "name": "An agent's page, who may message it, retire and restore",
+    "synonyms": [
+      "Pause one agent",
+      "Turn one agent off",
+      "Retire an agent"
+    ],
     "web": [
       "chat",
       "sheet:Agent"
@@ -2129,7 +2134,11 @@ export const KIN_PLACES = [
     "name": "Company details, country, brand and templates",
     "synonyms": [
       "Set the country",
-      "Set the company country"
+      "Set the company country",
+      "Our logo",
+      "Logo on invoices",
+      "Letterhead",
+      "How our invoices look"
     ],
     "web": [
       "settings",
@@ -2303,7 +2312,9 @@ export const KIN_PLACES = [
     "id": "daily-limit",
     "name": "Time zone and the daily spending limit",
     "synonyms": [
-      "Set the daily limit"
+      "Set the daily limit",
+      "Company time zone",
+      "Change the company time zone"
     ],
     "web": [
       "settings",
@@ -2379,7 +2390,9 @@ export const KIN_PLACES = [
       "Add a check-in",
       "Pause a check-in",
       "Pause the afternoon check-in",
-      "Change the check-in"
+      "Change the check-in",
+      "Check-in times",
+      "Change a check-in's time"
     ],
     "web": [
       "settings",
@@ -2404,6 +2417,10 @@ export const KIN_PLACES = [
   {
     "id": "briefs",
     "name": "Your briefs, when the morning brief, afternoon check-in and evening summary come",
+    "synonyms": [
+      "Morning brief time",
+      "Evening summary time"
+    ],
     "web": [
       "settings",
       "section:Your check-ins",
@@ -2836,6 +2853,11 @@ export const KIN_PLACES = [
   {
     "id": "teammate",
     "name": "A teammate's access, places and devices",
+    "synonyms": [
+      "Who can see what",
+      "What a teammate can see",
+      "Change a teammate's access"
+    ],
     "web": [
       "settings",
       "section:Team",
@@ -2915,7 +2937,9 @@ export const KIN_PLACES = [
       "Link a device",
       "Add a device",
       "Remove a device",
-      "Remove my phone"
+      "Remove my phone",
+      "My devices",
+      "Sign out a device"
     ],
     "web": [
       "settings",
@@ -2945,7 +2969,9 @@ export const KIN_PLACES = [
       "Link a device",
       "Add a device",
       "Remove a device",
-      "Remove my phone"
+      "Remove my phone",
+      "My devices",
+      "Sign out a device"
     ],
     "web": [
       "settings",
@@ -3133,7 +3159,11 @@ export const KIN_PLACES = [
     "id": "profile",
     "name": "Change your profile, name, time zone, hours and how to talk to you",
     "synonyms": [
-      "Change my name"
+      "Change my name",
+      "Quiet hours",
+      "Stop notifications at night",
+      "Phone buzzing late at night",
+      "Change my time zone"
     ],
     "web": [
       "settings",
