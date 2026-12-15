@@ -188,6 +188,7 @@ import {
   REPAID_ON,
 } from "./reimbursement.ts";
 import { withArticle } from "../article.ts";
+import { get as shellOf, sectionName } from "../shell/KinShell.ts";
 import { automaticMilestone } from "./milestoneMatching.ts";
 import { anchorOf, nextDates } from "./repeat.ts";
 import {
@@ -204,6 +205,8 @@ import {
   crmSees,
   teamPairs,
   personSees,
+  scopeLabelled,
+  teamListOf,
   legacySeenBy,
   listMoneySeenBy,
   notesSeenBy,
@@ -1869,6 +1872,66 @@ const make = Effect.gen(function* () {
   });
 
   /**
+   * Whoever is given an entry of one of the company's lists can open it there, as an owner-level
+   * person always can; else they would hold what they can't find. Kin's own copies keep their holder.
+   * Below the owner level, only an entry the whole team sees is given to someone else, and any other
+   * is refused alike whoever it went to, so a try tells nothing of who sees what.
+   */
+  const holderSees = Effect.fn("KinRecords.holderSees")(function* (
+    orgId: KinOrgId,
+    writer: Writer,
+    row: RecordRow,
+  ) {
+    if (
+      writer.actor._tag === "system" ||
+      row.ownerKind !== "person" ||
+      TEAM_LIST_RESERVED.includes(row.registerId)
+    )
+      return;
+    const [entry] = yield* sql<{
+      name: string;
+      list: string;
+      open: number;
+      closed: number;
+      wide: number;
+      left: number;
+      top: number;
+      sees: number;
+    }>`SELECT p.display_name AS name, g.name AS list, ${teamListOf(sql, "open")} AS open,
+        ${teamListOf(sql, "closed")} AS closed,
+        (${teamListOf(sql, "open")} AND r.scope_id = 'company' AND NOT ${scopeLabelled(sql)}) AS wide,
+        p.removed_at IS NOT NULL AS "left", ${sql.literal(isOwnerLevelSql("p"))} AS top,
+        ${personSees(sql, KinPersonId.make(row.ownerId))} AS sees
+      FROM kin_records r
+      JOIN kin_people p ON p.org_id = r.org_id AND p.person_id = r.owner_id
+      JOIN kin_registers g ON g.org_id = r.org_id AND g.register_id = r.register_id
+      WHERE r.org_id = ${orgId} AND r.record_id = ${row.recordId} AND g.bank_register = 0`;
+    if (entry === undefined) return;
+    const callers: ReadonlyArray<string> =
+      writer.actor._tag === "person" && writer.teammate === true
+        ? [writer.actor.personId]
+        : (writer.view?.people ?? []);
+    const refuse = (message: string) => new KinChatError({ reason: "not_allowed", message });
+    if (callers.length > 0 && entry.wide !== 1 && !callers.includes(row.ownerId))
+      return yield* refuse("Only the owner or a co-owner can give this entry to someone else.");
+    const name = entry.name.trim() || "They";
+    if (entry.left === 1)
+      return yield* refuse(`${name} has left the company. Pick someone on the team.`);
+    if (entry.top === 1 || entry.sees === 1) return;
+    if (entry.closed === 1) {
+      const section = sectionName(yield* shellOf(orgId).pipe(provideSql), "money");
+      return yield* refuse(
+        `${name} can't see ${entry.list} while ${section} is turned off for this company.`,
+      );
+    }
+    return yield* refuse(
+      entry.open === 1
+        ? `${name} can't see ${row.key}. Pick someone who can see it.`
+        : `${name} can't see ${entry.list}. Turn on "The team works on this list" in its settings first, or pick someone who can see it.`,
+    );
+  });
+
+  /**
    * Who a write leaves on a task besides its holder (`fields.alsoOn`): someone here, each once, at
    * most `KIN_WORK_ALSO_ON_MAX`, never the holder. Given to someone on it, they come off it. An
    * agent with no person asking in its turn may not change it: being put on one is no one's ask.
@@ -2706,6 +2769,7 @@ const make = Effect.gen(function* () {
         const result = yield* insert(orgId, writer, input, { wake: true });
         if (!result.created && result.row.state === "dropped" && input.state !== "dropped")
           return yield* undoneRetry("entry");
+        if (result.created) yield* holderSees(orgId, writer, result.row);
         if (
           result.created &&
           result.row.registerId === "contacts" &&
@@ -3953,6 +4017,7 @@ const make = Effect.gen(function* () {
         }
         const updated = yield* byId(orgId, row.recordId).pipe(provideSql);
         if (updated === undefined) return yield* unavailable;
+        if (reassigned !== undefined) yield* holderSees(orgId, writer, updated);
         if (!patch.mistaken && !isClosed(row.state) && isClosed(updated.state))
           yield* spawnNext(orgId, writer, updated);
         if (
