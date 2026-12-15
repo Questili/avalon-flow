@@ -119,7 +119,7 @@ const notFound = new KinChatError({
 });
 const notAllowed = new KinChatError({
   reason: "not_allowed",
-  message: "You need the Company handover to stop or resume Avalon Flow.",
+  message: "Only owners and teammates who manage company settings can stop or resume Avalon Flow.",
 });
 const notTheirTurn = new KinChatError({
   reason: "not_allowed",

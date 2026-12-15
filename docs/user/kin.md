@@ -1194,7 +1194,7 @@ someone on a project does there on top of what a teammate does.
 | Hand back a task                                     | Not needed                                            | Yes                                                                                                                                                                                                              |                                                             |
 | Money                                                | All                                                   | Nothing, or read-only shared figures with **Can see Money**                                                                                                                                                      | With **Can see Money**, their projects' quotes and invoices |
 | Record payments, make PDFs and receipts, set budgets | Yes                                                   | No                                                                                                                                                                                                               |                                                             |
-| Clients                                              | All, with what they owe                               | Names, contacts, their projects, the **Prospects** space, and adding clients and the projects they lead, with **Can see Clients**; never what they owe                                                           | Their projects' clients and contacts, by name               |
+| Clients                                              | All, with what they owe                               | Names, contacts, their projects, the **Prospects** space, and adding clients and the projects they lead, with **Can see Clients**; never what they owe                                                           |                                                             |
 | Add a milestone                                      | Yes                                                   | No; they see milestones                                                                                                                                                                                          | On their projects                                           |
 | Add or take people off a project                     | Yes                                                   | No                                                                                                                                                                                                               | On their projects                                           |
 | Files                                                | All, except mail someone saved from their own mailbox | Items they can open through every folder above them, subject to private, **Owners only**, Money and mailbox restrictions                                                                                         | As a member                                                 |
@@ -1205,6 +1205,29 @@ someone on a project does there on top of what a teammate does.
 Owners can edit profiles, change levels and invite people back. Private chats between people
 stay private. Agents act with the authority of whoever is asking, never more. Owner access
 doesn’t give someone the host computer’s sign-in or another person’s GitHub login.
+
+### What an owner can hand to a teammate
+
+There are two kinds of people: owners and teammates. A **No** in the Teammate column above can
+change, because an owner can hand a teammate part of what owners do. Open the person in
+**Settings → Team** and use the switches under **What they can see and do**, or ask an agent in
+chat ("let Zoya manage connections") and confirm the card it makes. Each one stays until an owner
+switches it off. A teammate can't pass one on, and one never opens what another one covers.
+
+| Switch                       | They can                                                                                        | Stays with owners                              |
+| ---------------------------- | ----------------------------------------------------------------------------------------------- | ---------------------------------------------- |
+| **Keeps the books**          | See Money, record a payment or undo one, and confirm cards about payments, bills and repayments | Issuing invoices, budgets and sending money    |
+| **Manages people**           | Invite and remove teammates and their devices                                                   | Owners, who is an owner, and these switches    |
+| **Manages agents**           | Create and change agents, their check-ins and the team rules                                    | What agents remember                           |
+| **Manages connections**      | Connect company services and approve their tools, including GitHub and Social                   | Mail rules and the list of calls agents made   |
+| **Manages files**            | Organise company files and docs, set who opens a folder, and empty the trash                    | Document templates and **What we sell**        |
+| **Manages company settings** | Company details, time zone, AI limits, goals and numbers to watch; pause and resume the company | The host computer, updates, backups and export |
+
+A shared mailbox is handed over in chat, by its name. Agents can then read it and draft from it
+for that teammate; sending still waits for an owner's tap. Turning on **Keeps the books** also
+turns on **Can see Money**, and turning Money off turns the books off.
+
+When a chat has several people in it, an agent does only what every one of them may do.
 
 ## Running Avalon Flow on your own host
 

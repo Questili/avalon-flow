@@ -27,7 +27,7 @@ const notFound = new KinChatError({
 });
 const notAllowed = new KinChatError({
   reason: "not_allowed",
-  message: "You need the Company handover to set Avalon Flow's time zone.",
+  message: "Only owners and teammates who manage company settings can set Avalon Flow's time zone.",
 });
 const invalid = new KinChatError({
   reason: "invalid_state",

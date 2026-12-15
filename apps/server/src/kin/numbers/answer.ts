@@ -33,7 +33,7 @@ export const answerNumbersChange = Effect.fn("KinNumbersWatch.answer")(function*
   if (!(yield* holds(input.orgId, input.personId, "company").pipe(Effect.orDie)))
     return yield* new KinChatError({
       reason: "not_allowed",
-      message: "You need the Company handover to decide which numbers Avalon Flow watches.",
+      message: "Only owners and teammates who manage company settings can decide which numbers Avalon Flow watches.",
     });
   if (input.via === "reaction")
     return yield* new KinChatError({
