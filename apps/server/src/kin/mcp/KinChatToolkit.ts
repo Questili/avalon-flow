@@ -37,6 +37,7 @@ import { chatAsker } from "../lead/Audience.ts";
 import { directKey } from "../lead/LeadAccess.ts";
 import { resolveLead } from "../lead/LeadMemory.ts";
 import { chatMessagesShown, turnAllTypedByPerson } from "../lead/OutsideContent.ts";
+import { endCarry } from "../lead/sessionCarry.ts";
 import { KinLevelGate } from "../lead/LevelGate.ts";
 import { planTaskChatForAgent } from "../work/taskDiscuss.ts";
 
@@ -352,6 +353,8 @@ export const handlers = McpToolAccess.toLayer(KinChatToolkit, {
           [{ _tag: "person", orgId: lead.orgId, personId: person }],
           { orgId: lead.orgId, text: input.text, messages: true },
         )).slice(0, input.limit ?? 5);
+        // Hits can come from chats the session's change notes don't follow, so it isn't carried.
+        if (hits.length > 0) yield* endCarry(lead, "chat_search");
         const labels = yield* chatMessagesShown(
           lead,
           hits.map((hit) => hit.messageId),

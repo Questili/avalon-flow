@@ -585,8 +585,12 @@ it.effect(
 
       // A task chat only the teammate is in: owners and co-owners open it later all the same.
       yield* chatWith("task-room", ["teammate"], "task_record_id=invented-task");
-      yield* typedIn("task-room", "teammate", "Find the logo files");
+      const taskTurn = yield* typedIn("task-room", "teammate", "Find the logo files");
       yield* refused("task chat");
+      // A refused search showed nothing: it leaves the session's carry alone.
+      const [refusedCarry] = yield* sql<{ ends: string | null }>`SELECT
+          json_extract(carry_json, '$.endsCarry') AS ends FROM kin_wakeups WHERE wakeup_id = ${taskTurn}`;
+      assert.isNull(refusedCarry?.ends ?? null);
       // A group, and the Team room, even with nobody but the owner in it.
       yield* chatWith("room", [person.personId, "teammate"], "");
       yield* typedIn("room", person.personId, "Find the logo files");
@@ -711,6 +715,16 @@ it.effect("kin_chat_search marks the turn for a hit holding pasted mail, and lab
     });
     const turn = { orgId: person.orgId, wakeupId };
     assert.isUndefined(yield* outsideStamp(turn));
+    const sql = yield* SqlClient.SqlClient;
+    const endsCarry = Effect.map(
+      sql<{ ends: string | null }>`SELECT json_extract(carry_json, '$.endsCarry') AS ends
+        FROM kin_wakeups WHERE wakeup_id = ${wakeupId}`,
+      ([row]) => row?.ends ?? null,
+    );
+    // No hits: nothing was shown, so the session may still be carried.
+    const empty = yield* call("kin_chat_search", { text: "quarterly zebra" });
+    assert.deepStrictEqual((empty.structuredContent as { hits: unknown[] }).hits, []);
+    assert.isNull(yield* endsCarry);
     const result = yield* call("kin_chat_search", { text: "invoice" });
     assert.isFalse(result.isError, JSON.stringify(result.content));
     const { hits } = result.structuredContent as {
@@ -719,6 +733,8 @@ it.effect("kin_chat_search marks the turn for a hit holding pasted mail, and lab
     assert.isDefined(hits.find((hit) => hit.messageId === mail.messageId)?.afterReading);
     assert.isUndefined(hits.find((hit) => hit.messageId === ask.messageId)?.afterReading);
     assert.isDefined(yield* outsideStamp(turn));
+    // Hits from chats the session's change notes don't follow: the next turn starts fresh.
+    assert.strictEqual(yield* endsCarry, "chat_search");
   }).pipe(Effect.provide(gatedLayer)),
 );
 
