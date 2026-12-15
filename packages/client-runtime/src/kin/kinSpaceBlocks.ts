@@ -18,7 +18,7 @@ import {
 } from "@t3tools/contracts";
 import type { KinMoneyBlock } from "./kinMoney.ts";
 
-export { kinSpaceFocusFor } from "@t3tools/contracts";
+export { kinSpaceFocusFor, kinSpaceRowColumns } from "@t3tools/contracts";
 
 /** On a phone, adjacent totals share a strip even when saved as individual blocks. */
 export function kinSpaceCompactFigures(blocks: readonly KinSpaceBlock[]): readonly KinSpaceBlock[] {
@@ -117,21 +117,6 @@ export function kinComposedIntent(
           ? ("projects" as const)
           : null,
   };
-}
-
-/**
- * The column a Space row is named by, and the chosen columns after it in their order. A list with
- * a title is named by it wherever the layout puts it, or if it leaves it out: a date or a person
- * chosen first then leads the rest instead of standing in for the name.
- */
-export function kinSpaceRowColumns(
-  block: Pick<KinSpaceListBlock, "columns">,
-  fields: ReadonlyArray<Pick<KinSpaceField, "name">>,
-) {
-  const name = fields.some((field) => field.name === "title")
-    ? "title"
-    : (block.columns[0] ?? "title");
-  return { name, rest: block.columns.filter((column) => column !== name) };
 }
 
 /** A table earns its columns from four up; fewer read better as rows. */

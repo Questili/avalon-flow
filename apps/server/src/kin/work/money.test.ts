@@ -1927,6 +1927,8 @@ describe("a list proposed again", () => {
         assert.lengthOf(yield* cards(), 0);
         const asked = yield* turn(1, "Track dates");
         const first = yield* LeadMoney.define(scope, { sourceEventId: asked, template: "dates" });
+        // The card is in the turn's own chat, whoever's it is: the reply must not send them elsewhere.
+        assert.include(first.next, "posted the card in this chat");
         // A co-owner taps Create it; the tap's turn proposes the same list instead of carrying it out.
         const yes = yield* tap(2, cardOf(`kin-list:${first.proposal!}`), "yes", "co-owner");
         const again = yield* LeadMoney.define(scope, { sourceEventId: yes, template: "dates" });

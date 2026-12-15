@@ -627,7 +627,7 @@ const runDefine = Effect.fnUntraced(function* (lead: Lead, input: typeof DefineI
         ? proposedMoves === undefined
           ? "Nothing is created yet. Put these fields to the owner in one short message and ask. Once they say yes, call list_define with this proposal in that later turn."
           : "Nothing is created yet. Put these fields and allowed status moves to the owner in one short message and ask. Once they say yes, call list_define with this proposal in that later turn."
-        : "Nothing is created yet. Avalon Flow has posted the card that asks the owner, with Create it and Not now: add no kin_ask or card of your own. Ask in one short line without listing the fields again. Once they tap yes or say yes, call list_define with this proposal in that later turn.",
+        : "Nothing is created yet. Avalon Flow has posted the card in this chat, with Create it and Not now: add no kin_ask or card of your own. Ask in one short line without listing the fields again. Once they tap yes or say yes, call list_define with this proposal in that later turn.",
   };
 });
 export const define = leadTool("KinWorkTools.define", runDefine);
