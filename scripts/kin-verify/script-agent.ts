@@ -376,9 +376,19 @@ async function runTurn(host: TurnHost, prompt: string, report?: Report): Promise
   const { pulse, marker } = turnEvents(prompt);
   const checkIn = pulse?.scheduleId;
   const due = pulse === undefined && DUE.test(prompt);
-  const marked =
-    due || trigger
-      ? undefined
+  const triggerMarker = trigger
+    ? [...prompt.matchAll(MARKER)]
+        .map((match) => match[1]!)
+        .findLast(
+          (candidate) =>
+            NodeFS.existsSync(NodePath.join(directory, "turns", `${candidate}.json`)) &&
+            !NodeFS.existsSync(NodePath.join(directory, "turns", `${candidate}.result.json`)),
+        )
+    : undefined;
+  const marked = due
+    ? undefined
+    : trigger
+      ? triggerMarker
       : pulse === undefined
         ? [...prompt.matchAll(MARKER)].at(-1)?.[1]
         : marker;

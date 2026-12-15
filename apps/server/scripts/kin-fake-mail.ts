@@ -11,7 +11,29 @@ import * as NodeFS from "node:fs";
 import * as NodePath from "node:path";
 import * as NodeUtil from "node:util";
 
-import { fileStore, makeFakeMail } from "../src/kin/connections/FakeMail.ts";
+import { type FakeMailFile, fileStore, makeFakeMail } from "../src/kin/connections/FakeMail.ts";
+
+const mimeFor = (filePath: string) => {
+  switch (NodePath.extname(filePath).toLowerCase()) {
+    case ".pdf":
+      return "application/pdf";
+    case ".png":
+      return "image/png";
+    case ".jpg":
+    case ".jpeg":
+      return "image/jpeg";
+    case ".csv":
+      return "text/csv";
+    case ".xlsx":
+      return "application/vnd.openxmlformats-officedocument.spreadsheetml.sheet";
+    case ".eml":
+      return "message/rfc822";
+    case ".txt":
+      return "text/plain";
+    default:
+      return "application/octet-stream";
+  }
+};
 
 const [path, command, ...rest] = process.argv.slice(2);
 if (
@@ -20,10 +42,12 @@ if (
     command !== "sent" &&
     command !== "expire" &&
     command !== "approve" &&
-    command !== "fail")
+    command !== "fail" &&
+    command !== "put-event" &&
+    command !== "add-account")
 ) {
   console.error(
-    "Usage: kin-fake-mail.ts <mailbox.json> deliver --to --from --subject --body | sent | expire <address> [--back] | approve <authorizationUrl> <address> | fail <address> <status|off>",
+    "Usage: kin-fake-mail.ts <mailbox.json> deliver --to --from --subject --body [--at ms|iso] [--file path] | sent | expire <address> [--back] | approve <authorizationUrl> <address> | fail <address> <status|off> | add-account <google|microsoft> <address> [name] | put-event --account --id --title --start --end",
   );
   process.exit(2);
 }
@@ -77,6 +101,50 @@ if (command === "sent") {
   }
   fake.setExpired(address, false);
   console.log(fake.approve(authorizationUrl, address));
+} else if (command === "add-account") {
+  const [provider, address, name] = rest;
+  if ((provider !== "google" && provider !== "microsoft") || address === undefined) {
+    console.error("add-account needs <google|microsoft> <address> [name].");
+    process.exit(2);
+  }
+  fake.addAccount({ provider, address, name: name ?? address });
+  console.log(JSON.stringify({ provider, address }));
+} else if (command === "put-event") {
+  const { values } = NodeUtil.parseArgs({
+    args: rest,
+    options: {
+      account: { type: "string" },
+      id: { type: "string" },
+      title: { type: "string" },
+      start: { type: "string" },
+      end: { type: "string" },
+      location: { type: "string" },
+      notes: { type: "string" },
+    },
+  });
+  const start = values.start ? Number(values.start) || Date.parse(values.start) : Number.NaN;
+  const end = values.end ? Number(values.end) || Date.parse(values.end) : Number.NaN;
+  if (
+    !values.account ||
+    !values.id ||
+    !values.title ||
+    !Number.isFinite(start) ||
+    !Number.isFinite(end)
+  ) {
+    console.error("put-event needs --account, --id, --title, --start, --end.");
+    process.exit(2);
+  }
+  fake.putEvent({
+    account: values.account,
+    id: values.id,
+    title: values.title,
+    start,
+    end,
+    updated: kinNow(),
+    ...(values.location === undefined ? {} : { location: values.location }),
+    ...(values.notes === undefined ? {} : { notes: values.notes }),
+  });
+  console.log(JSON.stringify({ id: values.id, account: values.account }));
 } else {
   const { values } = NodeUtil.parseArgs({
     args: rest,
@@ -87,20 +155,34 @@ if (command === "sent") {
       body: { type: "string" },
       thread: { type: "string" },
       auth: { type: "string" },
+      at: { type: "string" },
+      file: { type: "string", multiple: true },
     },
   });
   if (!values.to || !values.from || !values.subject || !values.body) {
     console.error("deliver needs --to, --from, --subject and --body.");
     process.exit(2);
   }
+  const atParsed = values.at === undefined ? kinNow() : Number(values.at) || Date.parse(values.at);
+  const files: ReadonlyArray<FakeMailFile> | undefined =
+    values.file === undefined
+      ? undefined
+      : values.file.map((filePath) => ({
+          name: NodePath.basename(filePath),
+          mimeType: mimeFor(filePath),
+          data: NodeFS.readFileSync(filePath).toString("base64"),
+        }));
   const message = fake.deliver({
     to: values.to,
     from: values.from,
     subject: values.subject,
     body: values.body,
-    at: kinNow(),
+    at: Number.isFinite(atParsed) ? atParsed : kinNow(),
     ...(values.thread === undefined ? {} : { threadId: values.thread }),
     ...(values.auth === undefined ? {} : { authResults: [values.auth] }),
+    ...(files === undefined ? {} : { files }),
   });
-  console.log(JSON.stringify({ threadId: message.threadId, messageId: message.messageId }));
+  console.log(
+    JSON.stringify({ id: message.id, threadId: message.threadId, messageId: message.messageId }),
+  );
 }

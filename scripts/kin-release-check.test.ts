@@ -134,13 +134,14 @@ describe("kin release check", () => {
     );
   });
 
-  it("runs every lifecycle script: run-all's list is the scripts folder, less the five that aren't", () => {
+  it("runs every lifecycle script: run-all's list is the scripts folder, less the six that aren't", () => {
     const dir = NodePath.resolve(import.meta.dirname, "../.agents/skills/verify-kin/scripts");
-    // github-events drove a shell that skipped the session rules; it is out until rewritten.
+    // github-events drove a shell that skipped the session rules; connector-journeys has its own stage.
     const notLifecycle = [
       "lib",
       "run-all",
       "card-gallery",
+      "connector-journeys",
       "provider-conformance",
       "github-events",
     ];

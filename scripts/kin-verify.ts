@@ -64,6 +64,7 @@ import {
   pushTap,
 } from "./kin-verify/observe.ts";
 import { exchangePairing, RpcFailure, VerifyError } from "./kin-verify/rpc.ts";
+import { runConnectorJourneys } from "./kin-verify/connector-journeys.ts";
 import { verify } from "./kin-verify/run.ts";
 import { SEEDS, type SeedName, seed, seedTurns } from "./kin-verify/seed.ts";
 import * as Web from "./kin-verify/web.ts";
@@ -74,6 +75,7 @@ const HELP = `kin-verify [--instance <name>] <command>
   up [--seed lifecycle|empty|bench|lookbook] [--fresh] start (or reuse) an isolated Kin, seeded; prints when ready
   verify <scenario>… [--fresh] [--down]   up, run each scenario script with the wire recorded; PASS/FAIL
                                           per scenario and an evidence folder (logs, wire, mail, pushes)
+  connector-journeys [--fresh] [--down]   run the standing connector & mailbox journey grid and print GRID.md
   journeys                                run ten offline journeys through Kin's rules
   doctor                                  is this instance ours, on this commit, healthy?
   down [--wipe]                           stop exactly what up started (--wipe deletes its state)
@@ -958,6 +960,28 @@ async function main() {
         down: () => down(instance, false),
         stopAfter: args.flags.has("down"),
       });
+    }
+    case "connector-journeys-run":
+      return runConnectorJourneys(instance.name, flag(args, "evidence") ?? "");
+    case "connector-journeys": {
+      const fresh = args.flags.has("fresh");
+      await verify(instance, ["connector-journeys"], {
+        up: () => up(instance, parse(fresh ? ["--fresh"] : [])),
+        down: () => down(instance, false),
+        stopAfter: args.flags.has("down"),
+      });
+      const evidenceRoot = NodePath.join(instance.home, "..", "evidence", instance.name);
+      const latest = NodeFS.existsSync(evidenceRoot)
+        ? NodeFS.readdirSync(evidenceRoot).sort().at(-1)
+        : undefined;
+      const gridPath =
+        latest === undefined
+          ? undefined
+          : NodePath.join(evidenceRoot, latest, "connector-journeys", "GRID.md");
+      if (gridPath !== undefined && NodeFS.existsSync(gridPath)) {
+        console.log(`\n${NodeFS.readFileSync(gridPath, "utf8")}`);
+      }
+      return;
     }
     case "clock":
       return clock(instance, args);
