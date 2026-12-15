@@ -76,7 +76,7 @@ import { sectionsOf } from "./docBody.ts";
 import { milestoneRisk } from "./projectSpine.ts";
 import { effectivelySensitive } from "./recordRows.ts";
 import { presetDefinition } from "./registers.ts";
-import { KIN_OWNER_LEVEL, viewerOfPeople } from "./teamView.ts";
+import { allSeeClients, KIN_OWNER_LEVEL, viewerOfPeople } from "./teamView.ts";
 import * as Touches from "./touches.ts";
 import * as Comments from "./workComments.ts";
 import { readWatched, recordWatched } from "../numbers/mcp.ts";
@@ -7813,6 +7813,15 @@ it.effect(
         kind: "call",
         note: "Invented call about the site",
       });
+      // A second client answering to the same words, on a project of its own.
+      const twin = (yield* LeadWork.create(scope, {
+        sourceEventId: "ask-event",
+        records: [{ list: "clients", title: "Invented Acme Dental" }],
+      })).records[0]!.key;
+      yield* LeadWork.create(scope, {
+        sourceEventId: "ask-event",
+        records: [{ list: "projects", title: "Invented twin site", client: twin }],
+      });
       const ravi = (yield* LeadWork.query(scope, { list: "contacts" })).records.find(
         (row) => row.title === "Invented Ravi",
       )!.key;
@@ -7822,21 +7831,49 @@ it.effect(
         const contact = yield* LeadClients.contact(scope, { key: "C-1" });
         const clients = yield* LeadWork.query(scope, { list: "clients" });
         const contacts = yield* LeadWork.query(scope, { list: "contacts" });
+        const person = yield* LeadWork.get(scope, { key: ravi });
         return {
           address: record.address ?? null,
           notes: record.notes,
           history: record.history.length > 0,
+          contactHistory: person.history.length > 0,
           touches: contact.touches.length,
           lastContact: contact.lastContact !== null,
           listedAddress: clients.records.find((row) => row.key === "C-1")?.address ?? null,
-          email: (yield* LeadWork.get(scope, { key: ravi })).email ?? null,
+          email: person.email ?? null,
           listedEmail: contacts.records.find((row) => row.key === ravi)?.email ?? null,
         };
       });
+      // Naming a client two answer to: whether the question tells them apart by C-1's address.
+      const ambiguity = (sourceEventId: string) =>
+        LeadWork.create(scope, {
+          sourceEventId,
+          records: [{ title: "Invented ping", client: "invented acme" }],
+        }).pipe(
+          Effect.flip,
+          Effect.map((error) => {
+            const message = isChatError(error) ? error.message : String(error);
+            assert.include(message, "Several clients could be");
+            return message.includes("1 Invented Road");
+          }),
+        );
+      // Logging contact, which their Clients page refuses without Clients.
+      const logRefused = (sourceEventId: string) =>
+        LeadClients.logTouch(scope, {
+          sourceEventId,
+          client: "C-1",
+          kind: "call",
+          note: "Invented refused call",
+        }).pipe(
+          Effect.flip,
+          Effect.map((error) => (isChatError(error) ? error.reason : String(error))),
+        );
+      assert.isTrue(yield* ambiguity("ask-event"));
       const whole = {
         address: "1 Invented Road, Pune",
         notes: "Invented: prefers calls after noon",
         history: true,
+        contactHistory: true,
         touches: 1,
         lastContact: true,
         listedAddress: "1 Invented Road, Pune",
@@ -7863,6 +7900,7 @@ it.effect(
         address: null,
         notes: "",
         history: false,
+        contactHistory: true,
         touches: 0,
         lastContact: false,
         listedAddress: null,
@@ -7870,6 +7908,8 @@ it.effect(
         listedEmail: null,
       };
       assert.deepStrictEqual(yield* reads, named, "a shared turn reads as its lowest reader");
+      assert.isFalse(yield* ambiguity("ask-event"));
+      assert.strictEqual(yield* logRefused("ask-event"), "not_allowed");
 
       // Mate's own turn, in their direct chat.
       yield* sql`INSERT INTO kin_chats (chat_id, org_id, kind, direct_key, last_seq, created_at)
@@ -7901,16 +7941,25 @@ it.effect(
       yield* sql`UPDATE kin_wakeups SET event_ids = '["mate-event"]', audience = 'shared'
         WHERE wakeup_id = 'wake'`;
       assert.deepStrictEqual(yield* reads, named, "the lead's own turn");
+      assert.isFalse(yield* ambiguity("mate-event"));
+      assert.strictEqual(yield* logRefused("mate-event"), "not_allowed");
 
       // With Clients on, the lead reads what they read before.
       yield* sql`UPDATE kin_people SET sees_clients = 1 WHERE person_id = ${mateId}`;
       yield* scopesNamed(orgId);
       assert.deepStrictEqual(yield* reads, whole, "a lead with Clients on");
+      assert.isTrue(yield* ambiguity("mate-event"));
       // And a member with Clients on who leads nothing.
       yield* sql`UPDATE kin_records SET owner_kind = 'person', owner_id = ${ownerId}
         WHERE register_id = 'projects'`;
       yield* scopesNamed(orgId);
       assert.deepStrictEqual(yield* reads, whole, "a member with Clients on");
+      // With the company's Clients section off, the switch alone reads names only.
+      yield* sql`INSERT INTO kin_company_shell (org_id, rev, shell_json, set_by, set_at)
+        VALUES (${orgId}, 1, '[{"id":"clients","on":false}]', ${ownerId}, 0)`;
+      yield* KinShell.invalidate(orgId);
+      assert.deepStrictEqual(yield* reads, named, "a member with Clients on, the section off");
+      assert.isFalse(yield* allSeeClients(orgId, []));
     }).pipe(Effect.provide(layer)),
 );
 
