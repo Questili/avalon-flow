@@ -178,7 +178,9 @@ function ConnectionRecord(props: {
     setBusy("signIn");
     setProblem(null);
     const started = await actions.signInAgain(props.connectionId, kinSignInReturn());
-    const response = started.ok ? await kinSignInInApp(started.value.authorizationUrl) : null;
+    const response = started.ok
+      ? await kinSignInInApp(started.value.authorizationUrl, started.value.signInId)
+      : null;
     const done = response === null ? null : await actions.signInFinish(response);
     setBusy(null);
     reload();

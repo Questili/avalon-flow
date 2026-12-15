@@ -13,7 +13,11 @@ import { kinDestinations, type KinDestination, type KinPlacesRefused } from "./k
 import { kinSectionOn, type KinListSectionId } from "./kinShell.ts";
 import { msg } from "gt-i18n";
 import type { ConnectionAttemptError } from "../connection/model.ts";
-import { readKinJoinLink, type KinJoinLinkRead } from "@t3tools/shared/kinJoinLink";
+import {
+  inspectKinJoinLink,
+  readKinJoinLink,
+  type KinJoinLinkRead,
+} from "@t3tools/shared/kinJoinLink";
 
 /** A join link a teammate gave the app, and the address it points at, shown before joining. */
 export interface KinJoinTarget {
@@ -96,6 +100,39 @@ export function kinJoinReadProblem(tag: Exclude<KinJoinLinkRead["_tag"], "Link">
   if (tag === "Ambiguous") return KIN_JOIN_AMBIGUOUS;
   if (tag === "Insecure") return KIN_JOIN_INSECURE;
   return KIN_JOIN_NO_LINK;
+}
+
+type KinJoinKnown = Exclude<KinJoinStanding, { readonly _tag: "new" }>;
+type KinJoinStandingOf = (target: KinJoinTarget) => KinJoinStanding;
+
+/**
+ * What the phone's join form shows for a link that was opened or scanned. It only fills the form:
+ * the person sees which host the link names before Join sends its secret there.
+ */
+export function kinJoinArrived(
+  text: string,
+  standingOf: KinJoinStandingOf,
+): { readonly problem: string | null; readonly standing: KinJoinKnown | null } {
+  if (text.trim() === "") return { problem: null, standing: null };
+  const read = inspectKinJoinLink(text);
+  if (read._tag !== "Link") return { problem: kinJoinReadProblem(read._tag), standing: null };
+  const found = standingOf({ link: read.url, address: new URL(read.url).host });
+  return { problem: null, standing: found._tag === "new" ? null : found };
+}
+
+/** What pressing Join does: only a link for a host this phone isn't in yet is spent. */
+export function kinJoinPressed(
+  text: string,
+  standingOf: KinJoinStandingOf,
+):
+  | { readonly _tag: "problem"; readonly problem: string }
+  | { readonly _tag: "known"; readonly standing: KinJoinKnown }
+  | { readonly _tag: "redeem"; readonly target: KinJoinTarget } {
+  const read = inspectKinJoinLink(text);
+  if (read._tag !== "Link") return { _tag: "problem", problem: kinJoinReadProblem(read._tag) };
+  const target = { link: read.url, address: new URL(read.url).host };
+  const found = standingOf(target);
+  return found._tag === "new" ? { _tag: "redeem", target } : { _tag: "known", standing: found };
 }
 
 export const KIN_JOIN_UNREACHABLE =

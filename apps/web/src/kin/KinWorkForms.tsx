@@ -225,7 +225,7 @@ function KinDayField(props: {
           {value === null ? KIN_WORK_COPY.pickDate : kinFormDayText(value)}
         </span>
       </PopoverTrigger>
-      <PopoverPopup align="start">
+      <PopoverPopup align="start" touchBackdrop>
         <Calendar
           mode="single"
           {...(weekStartsOn === undefined ? {} : { weekStartsOn })}
@@ -1277,7 +1277,7 @@ export function KinProjectDialog(
                 <PlusIcon />
                 {KIN_PROJECT_PEOPLE.add}
               </PopoverTrigger>
-              <PopoverPopup align="start" className="w-80">
+              <PopoverPopup align="start" className="w-80" touchBackdrop>
                 <div className="flex max-h-80 flex-col overflow-y-auto">
                   <KinProjectPeoplePicker
                     people={directory.people}

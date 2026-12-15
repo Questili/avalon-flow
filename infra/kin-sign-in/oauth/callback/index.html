@@ -66,9 +66,11 @@
     <script>
       // Avalon Flow's sign-in return page. The code it carries is enough to sign in for anyone who
       // started the sign-in, because public clients (Microsoft native apps, and the clients Sentry
-      // and Zoho register) have no secret. So it only goes to Avalon Flow: to a phone app by its
-      // fixed scheme, or to an opener at Avalon Flow's web address (the browser drops it for any
-      // other opener). It always shows the address too, as this page can't tell if it arrived.
+      // and Zoho register) have no secret. So it only goes to Avalon Flow: to a phone app by an
+      // address no other app can claim (any app can claim a URL scheme, and on iOS any app can
+      // catch one in its own sign-in sheet), or to an opener at Avalon Flow's web address (the
+      // browser drops it for any other opener). It always shows the address too, as this page
+      // can't tell if it arrived.
       (function () {
         var params = new URLSearchParams(location.search);
         history.replaceState(null, "", location.pathname);
@@ -78,18 +80,20 @@
           if (value !== null) kept.set(key, value);
         });
         var response = location.origin + location.pathname + "?" + kept.toString();
-        var schemes = {
-          a: "kin",
-          d: "kin-dev",
-          p: "kin-preview",
-          ta: "t3code",
-          td: "t3code-dev",
-          tp: "t3code-preview",
-        };
-        var prefix = (kept.get("state") || "").split(".")[0];
-        var scheme = Object.prototype.hasOwnProperty.call(schemes, prefix)
-          ? schemes[prefix]
-          : undefined;
+        // Only the store app gets the code: on Android by an intent naming its package, which no
+        // other installed app can take (a dev or preview package name could be taken by an app
+        // installed beside it), and on iOS by its https address, which its sign-in sheet claims
+        // by the app's associated domain. Every other build copies and pastes.
+        var store = (kept.get("state") || "").split(".")[0] === "a";
+        var target = !store
+          ? undefined
+          : /Android/i.test(navigator.userAgent)
+            ? "intent://kin-oauth?" +
+              kept.toString() +
+              "#Intent;scheme=kin;package=com.gldroger.kin;S.browser_fallback_url=" +
+              encodeURIComponent("https://app.avalonflow.app/kin-oauth") +
+              ";end"
+            : "https://app.avalonflow.app/kin-oauth?" + kept.toString();
         var show = function (title, detail, copy) {
           document.getElementById("title").textContent = title;
           document.getElementById("detail").textContent = detail;
@@ -108,13 +112,13 @@
             "This page only finishes a sign-in started in Avalon Flow.",
             false,
           );
-        } else if (scheme) {
+        } else if (target) {
           show(
             "Returning to Avalon Flow…",
-            "If Avalon Flow doesn't open, copy this address and paste it in its sign-in sheet.",
-            true,
+            "If Avalon Flow doesn't open, update it on this phone and start the sign-in again.",
+            false,
           );
-          location.replace(scheme + "://kin-oauth?" + kept.toString());
+          location.replace(target);
         } else if (window.opener) {
           window.opener.postMessage(
             { type: "kin-sign-in", response: response },

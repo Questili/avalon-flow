@@ -20,7 +20,7 @@ import { AsyncResult, Atom, type AtomRegistry } from "effect/reactivity";
 import { useMessages } from "gt-react";
 import { useState, type ReactNode } from "react";
 import { describe, expect, it, vi } from "vite-plus/test";
-import { page, userEvent } from "vite-plus/test/browser";
+import { cdp, page, userEvent } from "vite-plus/test/browser";
 
 import "~/index.css";
 import { render } from "../../../test/render";
@@ -688,6 +688,31 @@ describe("ClientsHome", () => {
     await expect.element(filterAndView).toHaveAttribute("aria-pressed", "false");
     expect(page.getByRole("button", { name: "Clear", exact: true }).elements()).toHaveLength(0);
     await userEvent.keyboard("{Escape}");
+    // On a phone, a tap outside the popup closes it and reaches nothing beneath it.
+    const touch = async (enabled: boolean) => {
+      await cdp().send("Emulation.setTouchEmulationEnabled", { enabled, maxTouchPoints: 1 });
+    };
+    const tap = async (target: Element) => {
+      const frame = window.frameElement?.getBoundingClientRect() ?? { left: 0, top: 0 };
+      const box = target.getBoundingClientRect();
+      const point = {
+        x: frame.left + box.x + box.width / 2,
+        y: frame.top + box.y + box.height / 2,
+      };
+      await cdp().send("Input.dispatchTouchEvent", { type: "touchStart", touchPoints: [point] });
+      await cdp().send("Input.dispatchTouchEvent", { type: "touchEnd", touchPoints: [] });
+    };
+    await expect.element(page.getByRole("dialog")).not.toBeInTheDocument();
+    await touch(true);
+    await vi.waitFor(() => expect(matchMedia("(pointer: coarse)").matches).toBe(true));
+    {
+      await using _touch = { [Symbol.asyncDispose]: () => touch(false) };
+      await tap(filterAndView.element());
+      await expect.element(page.getByRole("dialog")).toBeVisible();
+      await tap(header.getByRole("button", { name: "Search", exact: true }).element());
+      await expect.element(page.getByRole("dialog")).not.toBeInTheDocument();
+      await expect.element(page.getByRole("searchbox")).not.toBeInTheDocument();
+    }
     await page.viewport(1280, 800);
     await inHeader("Search your work");
     await expect.element(page.getByRole("searchbox", { name: "Search clients" })).toBeVisible();
