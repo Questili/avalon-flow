@@ -11,6 +11,8 @@ import * as RpcSchema from "effect/rpc/RpcSchema";
 import * as Schema from "effect/Schema";
 import {
   KinAgentCharacterSetInput,
+  KinAgentInstructions,
+  KinAgentInstructionsSetInput,
   KinAgentDefaults,
   KinAgentDefaultsInput,
   KinAgentDefaultsSetInput,
@@ -164,6 +166,17 @@ const KinLeadRpcs = [
   Rpc.make("kin.lead.character.set", {
     payload: KinAgentCharacterSetInput,
     success: KinAgentPage,
+    error: KinError,
+  }),
+  // A person's own instructions for an agent: each person reads and writes only theirs.
+  Rpc.make("kin.lead.instructions", {
+    payload: KinAgentPageInput,
+    success: KinAgentInstructions,
+    error: KinError,
+  }),
+  Rpc.make("kin.lead.instructions.set", {
+    payload: KinAgentInstructionsSetInput,
+    success: KinAgentInstructions,
     error: KinError,
   }),
   Rpc.make("kin.lead.pause", {
@@ -341,6 +354,8 @@ export const KIN_RPC_SCOPES = {
   "kin.lead.page": AuthKinChatScope,
   "kin.lead.undoChange": AuthKinChatScope,
   "kin.lead.character.set": AuthKinChatScope,
+  "kin.lead.instructions": AuthKinChatScope,
+  "kin.lead.instructions.set": AuthKinChatScope,
   "kin.lead.pause": AuthKinChatScope,
   "kin.lead.resume": AuthKinChatScope,
   "kin.agents.defaults": AuthKinChatScope,
@@ -359,8 +374,8 @@ export const KIN_RPC_SCOPES = {
 
 /**
  * Who may call each Kin method, from the caller's stored kind (`kin_people.access`): `person` is
- * anyone in the org, the service deciding the rest; `owner_level` the owner or a co-owner;
- * `org_owner` the owner alone, for changes to owners or co-owners. The server applies this
+ * anyone in the org, the service deciding the rest; `owner_level` any owner.
+ * `org_owner` is reserved for the host sign-in fallback for unknown methods. The server applies this
  * gate in addition to the method's scope; clients read it to offer a control.
  */
 export type KinRpcAccess = "person" | "owner_level" | "org_owner" | KinHandoverAccess;
@@ -402,7 +417,7 @@ const KIN_RPC_ACCESS = {
   "kin.media.issueUrl": "person",
   // Anyone makes a group and runs it as its manager; the service checks who runs each one.
   "kin.groups.create": "person",
-  "kin.groups.setCompany": "owner_level",
+  "kin.groups.setCompany": kinHandoverAccess("agents"),
   "kin.groups.addMember": "person",
   "kin.groups.removeMember": "person",
   "kin.groups.setLead": "person",
@@ -426,19 +441,20 @@ const KIN_RPC_ACCESS = {
   "kin.reach.list": "owner_level",
   "kin.reach.set": "owner_level",
   "kin.leads.list": "person",
-  "kin.lead.update": "owner_level",
-  "kin.lead.retire": "owner_level",
-  "kin.lead.restore": "owner_level",
-  "kin.lead.page": "owner_level",
-  "kin.lead.undoChange": "owner_level",
-  "kin.lead.character.set": "owner_level",
-  "kin.lead.pause": "owner_level",
-  "kin.lead.resume": "owner_level",
-  // The model new agents start on: whoever holds Agents reads it. Changing it stays owner level.
-  "kin.agents.defaults": "handover:agents",
-  "kin.agents.defaults.set": "owner_level",
+  "kin.lead.update": kinHandoverAccess("agents"),
+  "kin.lead.retire": kinHandoverAccess("agents"),
+  "kin.lead.restore": kinHandoverAccess("agents"),
+  "kin.lead.page": kinHandoverAccess("agents"),
+  "kin.lead.undoChange": kinHandoverAccess("agents"),
+  "kin.lead.character.set": kinHandoverAccess("agents"),
+  "kin.lead.instructions": "person",
+  "kin.lead.instructions.set": "person",
+  "kin.lead.pause": kinHandoverAccess("agents"),
+  "kin.lead.resume": kinHandoverAccess("agents"),
+  "kin.agents.defaults": kinHandoverAccess("agents"),
+  "kin.agents.defaults.set": kinHandoverAccess("agents"),
   "kin.lead.interrupt": "person",
-  "kin.lead.create": "owner_level",
+  "kin.lead.create": kinHandoverAccess("agents"),
   "kin.triggers.getTimeZone": "person",
   "kin.triggers.setTimeZone": kinHandoverAccess("company"),
   "kin.visuals.hosts.list": "owner_level",
@@ -457,9 +473,9 @@ const KIN_RPC_ACCESS = {
   "kin.approvals.revokeKey": "owner_level",
   "kin.audit.list": "owner_level",
   "kin.audit.verify": "owner_level",
-  "kin.levels.get": "owner_level",
-  "kin.levels.lower": "owner_level",
-  "kin.levels.raise": "owner_level",
+  "kin.levels.get": kinHandoverAccess("agents"),
+  "kin.levels.lower": kinHandoverAccess("agents"),
+  "kin.levels.raise": kinHandoverAccess("agents"),
   "kin.memory.undo": "owner_level",
   "kin.memory.list": "owner_level",
   "kin.memory.setVisibility": "owner_level",
@@ -467,8 +483,8 @@ const KIN_RPC_ACCESS = {
   "kin.memory.forget": "owner_level",
   "kin.memory.restore": "owner_level",
   "kin.memory.setTeamMemory": "owner_level",
-  "kin.memory.readRules": "owner_level",
-  "kin.memory.saveRules": "owner_level",
+  "kin.memory.readRules": kinHandoverAccess("agents"),
+  "kin.memory.saveRules": kinHandoverAccess("agents"),
   "kin.work.summary": "person",
   "kin.work.list": "person",
   "kin.work.get": "person",
@@ -573,8 +589,8 @@ const KIN_RPC_ACCESS = {
   "kin.files.label": "owner_level",
   "kin.files.check": "owner_level",
   "kin.work.lists": "person",
-  "kin.work.updateList": "owner_level",
-  "kin.work.defineList": "owner_level",
+  "kin.work.updateList": "person",
+  "kin.work.defineList": "person",
   "kin.work.dates": "person",
   "kin.work.money": "person",
   "kin.work.cash": "owner_level",
@@ -648,7 +664,7 @@ const KIN_RPC_ACCESS = {
   "kin.people.removeRecoveryCode": "owner_level",
   "kin.people.removeAccess": "owner_level",
   "kin.people.setGithubLogin": "person",
-  "kin.people.setAccess": "org_owner",
+  "kin.people.setAccess": "owner_level",
   "kin.people.setPlaces": "owner_level",
   "kin.handovers.give": "owner_level",
   "kin.handovers.takeBack": "owner_level",
@@ -714,19 +730,19 @@ const KIN_RPC_ACCESS = {
   "kin.numbers.record": "person",
   "kin.numbers.definitions": kinHandoverAccess("company"),
   "kin.numbers.save": kinHandoverAccess("company"),
-  "kin.checkIns.list": "owner_level",
-  "kin.checkIns.save": "owner_level",
-  "kin.checkIns.act": "owner_level",
+  "kin.checkIns.list": kinHandoverAccess("agents"),
+  "kin.checkIns.save": kinHandoverAccess("agents"),
+  "kin.checkIns.act": kinHandoverAccess("agents"),
   // A person's own briefs; the service changes only the ones they receive.
   "kin.briefs.list": "person",
   "kin.briefs.save": "person",
-  "kin.people.setOwnerName": "org_owner",
+  "kin.people.setOwnerName": "owner_level",
   // The host CLI's own writes, from the owner's session.
   "kin.refreshes.announce": "owner_level",
   // Everyone reads profiles; the service decides whose a person may edit.
   "kin.people.profiles": "person",
   "kin.people.updateProfile": "person",
-  "kin.org.setTeamAgent": "owner_level",
+  "kin.org.setTeamAgent": kinHandoverAccess("agents"),
   "kin.connections.list": "owner_level",
   "kin.connections.get": "owner_level",
   "kin.connections.add": "owner_level",
@@ -919,6 +935,8 @@ export const KIN_RPC_AGGREGATES = {
   "kin.lead.page": "kin-chat",
   "kin.lead.undoChange": "kin-chat",
   "kin.lead.character.set": "kin-chat",
+  "kin.lead.instructions": "kin-chat",
+  "kin.lead.instructions.set": "kin-chat",
   "kin.lead.pause": "kin-chat",
   "kin.lead.resume": "kin-chat",
   "kin.agents.defaults": "kin-chat",

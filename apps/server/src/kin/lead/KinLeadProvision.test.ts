@@ -1513,16 +1513,6 @@ describe("KinLeadProvision", () => {
           yield* refusal(Provision.setAgentDefaults(teammate, tech.orgId, sonnet)),
           "not_owner",
         );
-        // Handed Agents, a teammate reads the default; changing it stays the owner level's.
-        yield* sql`INSERT INTO kin_handovers (org_id, person_id, thing, given_by, given_at)
-          VALUES (${tech.orgId}, 'teammate', 'agents', 'owner', 0)`;
-        assert.deepInclude(yield* Provision.agentDefaults(teammate, tech.orgId), { chosen: false });
-        assert.strictEqual(
-          yield* refusal(Provision.setAgentDefaults(teammate, tech.orgId, sonnet)),
-          "not_owner",
-        );
-        yield* sql`DELETE FROM kin_handovers WHERE person_id = 'teammate'`;
-
         // New agents start on the company default once it is chosen.
         // Until one is chosen, new agents start on the first agent's.
         assert.deepInclude(yield* Provision.agentDefaults(owner, tech.orgId), { chosen: false });
@@ -1530,7 +1520,11 @@ describe("KinLeadProvision", () => {
           (yield* Provision.agentDefaults(owner, tech.orgId)).model?.model,
           "claude-sonnet-4-6",
         );
-        yield* Provision.setAgentDefaults(owner, tech.orgId, sonnet);
+        yield* sql`INSERT INTO kin_handovers (org_id, person_id, thing, given_by, given_at)
+          VALUES (${tech.orgId}, 'teammate', 'agents', 'owner', 0)`;
+        yield* Provision.setAgentDefaults(teammate, tech.orgId, sonnet);
+        assert.deepInclude(yield* Provision.agentDefaults(teammate, tech.orgId), { chosen: true });
+        yield* sql`DELETE FROM kin_handovers WHERE person_id = 'teammate'`;
         const { model: _given, ...unnamed } = input(owner, []);
         const growth = (yield* Provision.create({ ...unnamed, name: "Growth", domain: "growth" }))
           .lead;

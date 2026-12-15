@@ -361,6 +361,16 @@ describe("kinSettingsGroups", () => {
     ]);
     expect(kinSettingsPageOf("workspace", member)).toBe("deals");
     expect(kinSettingsPageOf("agents", member)).toBe("profile");
+    const delegated = kinSettingsGroups({
+      ...ROLES.member,
+      notifications: false,
+      recommendations: false,
+      agents: true,
+      rules: true,
+    });
+    // What agents remember stays with owners: no handover opens Memory.
+    expect(delegated[1]?.pages).toEqual(["agents", "check-ins", "rules", "connections", "watches"]);
+    expect(kinSettingsPageOf("team", delegated)).toBe("profile");
   });
 
   it("keeps the phone's Settings to the day's rows: Company for the owner level, the log for a teammate", () => {

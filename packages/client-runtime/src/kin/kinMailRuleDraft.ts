@@ -57,7 +57,7 @@ export const KIN_MAIL_RULE_DRAFT = {
   newRule: msg("New rule"),
   request: msg("Draft a mail rule"),
   requestHelp: msg(
-    "The agent receives the mailbox name and your request in your direct chat. Your existing draft stays put. A proposal sends no mail and stays off until an owner or co-owner confirms it.",
+    "The agent receives the mailbox name and your request in your direct chat. Your existing draft stays put. A proposal sends no mail and stays off until an owner confirms it.",
   ),
   requestText: msg("Your request"),
   requestExample: msg(

@@ -539,6 +539,8 @@ const reach: Readonly<Record<string, ReadonlyArray<string> | string>> = {
   "kin.lead.page": "not a person action (screens only: an agent's page)",
   "kin.lead.undoChange": "stays in the app: 5 (host, company sections and settings)",
   "kin.lead.character.set": "stays in the app: 5 (host, company sections and settings)",
+  "kin.lead.instructions": "not a person action (screens only: an agent's page)",
+  "kin.lead.instructions.set": ["ask_agent"],
   "kin.lead.pause": "stays in the app: 5 (host, company sections and settings)",
   "kin.lead.resume": "stays in the app: 5 (host, company sections and settings)",
   "kin.agents.defaults": "not a person action (screens only: Settings → Agents)",

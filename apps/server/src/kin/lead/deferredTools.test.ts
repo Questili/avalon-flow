@@ -208,9 +208,9 @@ it("omits the retired known_biller class from the advertised mail_rule schema", 
   assert.include(JSON.stringify(advertised), "client");
 });
 
-it("tells leads to post the list_define card for an owner or co-owner and limits records_query side to tasks and promises", () => {
+it("tells leads to post the list_define card for whoever asked and limits records_query side to tasks and promises", () => {
   const listDefine = Tool.getDescription(KinWorkToolkit.tools.list_define) ?? "";
-  assert.include(listDefine, "posts the card in this chat, for the owner or a co-owner to tap");
+  assert.include(listDefine, "posts the card in this chat, for whoever asked to tap");
   assert.notInclude(listDefine, "asking the owner");
   assert.strictEqual(leadToolSummaries.list_define, "Call as soon as asked to track something new");
 

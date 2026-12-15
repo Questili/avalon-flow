@@ -350,7 +350,7 @@ export function kinSettingsGroups(input: {
   readonly company?: boolean;
   /** The company's deal stages: the owner level changes them, a teammate with Clients on reads. */
   readonly deals?: boolean;
-  /** The owner and co-owners: `memorySaveRules.permissionAtom`. */
+  readonly agents?: boolean;
   readonly rules?: boolean;
 }): ReadonlyArray<KinSettingsGroup> {
   const you = kinSettingsGroup("you", [
@@ -366,6 +366,8 @@ export function kinSettingsGroups(input: {
       kinSettingsGroup("company", [
         ...(input.company === true ? (["company", "host"] as const) : []),
         ...(input.recommendations ? (["recommendations"] as const) : []),
+        ...(input.agents === true ? (["agents", "check-ins"] as const) : []),
+        ...(input.rules === true ? (["rules"] as const) : []),
         ...(input.deals === true ? (["deals"] as const) : []),
         "watches",
         "connections",

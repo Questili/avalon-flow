@@ -8,7 +8,7 @@ import * as Effect from "effect/Effect";
 import * as SqlClient from "effect/sql/SqlClient";
 
 import { personReads } from "../chat/sharing.ts";
-import { holds } from "../people/KinHandovers.ts";
+import { holds } from "../people/handoverRows.ts";
 
 export const computerNotice = (
   sql: SqlClient.SqlClient,

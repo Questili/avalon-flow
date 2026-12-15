@@ -341,7 +341,7 @@ describe("a GitHub username on a profile", () => {
     expect(state.saved).toEqual([{ personId: zoya, githubLogin: "invented-zoya", confirm: true }]);
   });
 
-  it("tells a member their own unconfirmed username waits for the owner or a co-owner", async () => {
+  it("tells a member their own unconfirmed username waits for an owner", async () => {
     setup({}, "saved", false, false);
     const profile = {
       personId: rhea,
@@ -368,7 +368,7 @@ describe("a GitHub username on a profile", () => {
       { router: "/kin" },
     );
     await expect
-      .element(page.getByText("invented-rhea · Waiting for the owner or a co-owner to confirm it"))
+      .element(page.getByText("invented-rhea · Waiting for an owner to confirm it"))
       .toBeVisible();
     await expect
       .element(page.getByRole("button", { name: "Confirm", exact: true }))

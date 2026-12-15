@@ -21,7 +21,7 @@ import { KinChatService } from "../chat/KinChatServiceKey.ts";
 import type { AgentIdentity, PersonIdentity } from "../chat/KinIdentity.ts";
 import * as LeadAccess from "../lead/LeadAccess.ts";
 import * as Reach from "../lead/Reach.ts";
-import { holders, holdsSql } from "../people/KinHandovers.ts";
+import { holders, holdsSql } from "../people/handoverRows.ts";
 import type { SenseContext } from "../pulse/senses/shared.ts";
 import { DAY_MS } from "../pulse/thresholds.ts";
 import { holdFor } from "../triggers/quietHold.ts";

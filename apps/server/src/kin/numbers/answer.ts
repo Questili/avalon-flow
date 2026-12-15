@@ -2,7 +2,7 @@ import { KinAgentId, KinChatError, type KinOrgId, type KinPersonId } from "@t3to
 import * as Effect from "effect/Effect";
 import * as SqlClient from "effect/sql/SqlClient";
 
-import { holds } from "../people/KinHandovers.ts";
+import { holds } from "../people/handoverRows.ts";
 import { goalFields } from "../work/goals.ts";
 import { KinRecords } from "../work/KinRecords.ts";
 import { ownerWriter } from "../work/ownerWork.ts";

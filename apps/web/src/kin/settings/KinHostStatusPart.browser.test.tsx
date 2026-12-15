@@ -239,9 +239,7 @@ describe("KinHostStatusPart", () => {
   it("says a refusal without a retry", async () => {
     answer({ fail: "refused" });
     await using _screen = await render(part);
-    await expect
-      .element(page.getByText("Only the owner or a co-owner can see this status."))
-      .toBeVisible();
+    await expect.element(page.getByText("Only an owner can see this status.")).toBeVisible();
     await expect.element(page.getByRole("button", { name: "Try again" })).not.toBeInTheDocument();
   });
 

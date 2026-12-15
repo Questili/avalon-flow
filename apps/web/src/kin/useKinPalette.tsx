@@ -137,6 +137,7 @@ export function useKinPalette(input: {
       notifications: true,
       recommendations: canSeeKinRecommendations,
       deals: seesKinClients && kinDealsOn,
+      agents: canCreateKinLead,
       rules: canEditKinRules,
     }).flatMap((group) => group.pages),
   );
@@ -365,7 +366,11 @@ export function useKinPalette(input: {
             settingsSearchItems: settingsItems.flatMap((item) => {
               const found = kinSettingFound(item.value.slice(SETTING_VALUE.length));
               if (found === null) return [];
-              const page = found.target === "kin-stop" && !ownerLevel ? "company" : found.page;
+              if (found.target === "kin-stop" && !ownerLevel && !company) return [];
+              const page =
+                found.target === "kin-stop" && !settingsPages.has("agents")
+                  ? "company"
+                  : found.page;
               if (!settingsPages.has(page)) return [];
               return [
                 {

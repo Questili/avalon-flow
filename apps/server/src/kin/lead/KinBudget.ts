@@ -43,7 +43,7 @@ import * as CompanySettings from "../companySettings/KinCompanySettings.ts";
 import * as MemoryCache from "../memory/MemoryCache.ts";
 import * as Queue from "./KinEventQueue.ts";
 import { CHIEF_OF_STAFF_DOMAIN, liveLead } from "./orgLeads.ts";
-import { holds } from "../people/KinHandovers.ts";
+import { holds } from "../people/handoverRows.ts";
 import { trackedCardTapIds } from "./cardTapDeliveries.ts";
 import { ownerInChatSql, ownerLevelSql } from "../people/KinAccess.ts";
 import * as Status from "../host/statusRows.ts";

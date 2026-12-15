@@ -43,7 +43,7 @@ it.effect("only an owner gives and takes back, and the one store answers who hol
 
     assert.strictEqual(
       yield* outcome(service.give(as("ravi"), to("zoya", "books"))),
-      "Only the owner or a co-owner can do that.",
+      "Only an owner can do that.",
     );
     assert.strictEqual(yield* outcome(service.give(as("co"), to("zoya", "books"))), "done");
     assert.isTrue(yield* Handovers.holds(orgId, person("zoya"), "books"));
@@ -65,7 +65,7 @@ it.effect("only an owner gives and takes back, and the one store answers who hol
     // A holder can't pass it on.
     assert.strictEqual(
       yield* outcome(service.give(as("zoya"), to("ravi", "books"))),
-      "Only the owner or a co-owner can do that.",
+      "Only an owner can do that.",
     );
 
     // Money is the Team page's switch: written to its column, and its scope follows.

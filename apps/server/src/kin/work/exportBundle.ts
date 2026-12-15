@@ -163,7 +163,7 @@ const isChatError = Schema.is(KinChatError);
 
 const ownerOnly = new KinChatError({
   reason: "not_allowed",
-  message: "Only the owner or a co-owner can download everything.",
+  message: "Only an owner can download everything.",
 });
 
 const activeOwner = Effect.fn("KinExport.activeOwner")(function* (

@@ -6,7 +6,6 @@ import { KIN_COMPANY_SETTINGS } from "@t3tools/client-runtime/kin/kinCompanyProf
 import { KinCompanyExportSection, KinCompanyProfileSettings } from "../KinCompanyProfile";
 import { KinCompanyTimeZoneSetting, useKinCanSetTimeZone } from "../KinCompanyTimeZone";
 import { KinStopSetting } from "../KinStopSetting";
-import { useKinOwnerLevel } from "../useKinOwnerLevel";
 import { KinDailyLimitSetting } from "../KinDailyLimit";
 import { kinNewLeadTarget } from "../KinNewLeadButton";
 import { kinClient } from "../kinClient";
@@ -34,7 +33,7 @@ export function KinCompanyPage() {
 }
 
 function TimeAndLimits(props: KinWorkTarget) {
-  const owner = useKinOwnerLevel(props.environmentId);
+  const agents = useAtomValue(kinClient.leadCreate.permissionAtom(props.environmentId));
   const zone = useKinCanSetTimeZone(props.environmentId);
   const limit = useAtomValue(kinClient.budgetSet.permissionAtom(props.environmentId));
   if (!zone && !limit) return null;
@@ -44,7 +43,7 @@ function TimeAndLimits(props: KinWorkTarget) {
         <KinCompanyTimeZoneSetting />
         <KinDailyLimitSetting />
       </KinSettingsSection>
-      {owner ? null : <KinStopSetting />}
+      {agents ? null : <KinStopSetting />}
     </>
   );
 }

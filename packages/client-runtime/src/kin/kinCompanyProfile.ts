@@ -22,7 +22,7 @@ export const KIN_COMPANY = {
   title: "Company details",
   summary: "Legal name, tax ids and bank details",
   private:
-    "Private. Only the owner and co-owners see these. Agents read them only when asked for something that needs them, like an invoice.",
+    "Private. Only owners see these. Agents read them only when asked for something that needs them, like an invoice.",
   loadFailed: "Couldn't load your company details",
   edit: "Edit",
   save: "Save",
@@ -55,8 +55,7 @@ export const KIN_COMPANY = {
     "These changed while you were editing. What you typed is still here. Check what's new, then save again.",
   onlyOwner: {
     title: "Company details aren't open to you",
-    detail:
-      "The owner and co-owners keep the company's details. Ask one of them if something needs changing.",
+    detail: "Owners keep the company's details. Ask one of them if something needs changing.",
   },
   noKin: {
     title: "No company here",
@@ -81,8 +80,7 @@ export const KIN_COMPANY = {
 
 /** Web Settings → Company details, said to whoever runs the company. */
 export const KIN_COMPANY_SETTINGS = {
-  purpose:
-    "Your company's details for invoices and receipts. Only you and your co-owners see them.",
+  purpose: "Your company's details for invoices and receipts. Only owners see them.",
   company: "Company",
   companyDetail: "Agents read these only for work that needs them, like an invoice.",
   bank: "Bank account",

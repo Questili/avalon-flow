@@ -121,9 +121,7 @@ export const KIN_MONEY_FORMS = {
     noReceipt: "No receipt",
     attachReceipt: msg("Attach receipt"),
     removeReceipt: msg("Remove receipt"),
-    directHint: msg(
-      "Attach a file without posting it in a chat. Only the owner and co-owners can open it.",
-    ),
+    directHint: msg("Attach a file without posting it in a chat. Only owners can open it."),
     receiptHint: msg("Anyone who can read the original chat message can still see its file."),
     firstList: "This starts your Expenses list.",
     save: "Save expense",

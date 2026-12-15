@@ -1,12 +1,14 @@
 import type { KinChoiceOutcome } from "@t3tools/contracts";
 import {
   type KinChatId,
-  type KinHandoverThing,
+  KinLeadCreateInput,
   KinMessageId,
   KinMailRuleCardState,
   KinMoney,
+  KinSignedMoney,
   type KinOrgId,
   KinPersonId,
+  KinHandoverThing,
   KinRecordState,
   KinTrimmedText,
   type KinWidgetId,
@@ -30,6 +32,8 @@ export const MONEY_ACTIONS = {
   mark_bill_paid: "money.mark_bill_paid",
   correct_payment: "money.correct_payment",
   invoice_amount: "money.invoice_amount",
+  owed_expense: "money.owed_expense",
+  repay_partner: "money.repay_partner",
 } as const;
 
 /** A connection's Confirm card: sealed only by the host, owner level without being money. */
@@ -46,6 +50,8 @@ export const KIN_CARD_ACTIONS = {
   "bills.sender": "bill_sender",
   "bills.duplicate": "bill_duplicate",
   "people.leaver": "leaver",
+  "people.handover": "handover",
+  "relay.send": "relay_send",
   "facts.waited": "waited_answer",
   "facts.move_due": "move_due",
   "facts.keep_due": "keep_due",
@@ -69,7 +75,10 @@ export const ASK_ACTIONS = {
   [MONEY_ACTIONS.mark_bill_paid]: "mark_bill_paid",
   [MONEY_ACTIONS.correct_payment]: "correct_payment",
   [MONEY_ACTIONS.invoice_amount]: "invoice_amount",
+  [MONEY_ACTIONS.owed_expense]: "owed_expense",
+  [MONEY_ACTIONS.repay_partner]: "repay_partner",
   ...MAIL_ACTIONS,
+  "money.issue": "issue_invoice",
 } as const;
 export type ActionName = keyof typeof ASK_ACTIONS;
 
@@ -82,9 +91,9 @@ export const CARD_HANDOVERS = {
   mark_bill_paid: "books",
   correct_payment: "books",
   invoice_amount: "books",
+  repay_partner: "books",
   bill_duplicate: "books",
   bill_sender: "books",
-  create_list: "company",
   recommend: "company",
   leaver: "people",
 } as const satisfies Partial<Record<CardPlan["kind"], KinHandoverThing>>;
@@ -102,7 +111,18 @@ export const isCompanyAskPlan = (plan: CardPlan) => Object.hasOwn(MONEY_ACTIONS,
 
 /** Plans that move or record company money: always asked privately of an owner-level decider. */
 export const isMoneyAskPlan = (plan: CardPlan) =>
-  isCompanyAskPlan(plan) || plan.kind === "undo_repaid" || plan.kind === "bill_duplicate";
+  isCompanyAskPlan(plan) ||
+  plan.kind === "undo_repaid" ||
+  plan.kind === "bill_duplicate" ||
+  plan.kind === "issue_invoice";
+
+/**
+ * A card whose every plan is a cost `personId` paid themselves: the one money card put to anyone
+ * below the owner level, to that payer alone (`owedExpense.ts`).
+ */
+export const ownExpenseCard = (plans: ReadonlyArray<CardPlan | undefined>, personId: string) =>
+  plans.length > 0 &&
+  plans.every((plan) => plan?.kind === "owed_expense" && plan.personId === personId);
 
 /** Plans that send or cancel outbound mail: always asked privately of the decider. */
 export const isMailAskPlan = (plan: CardPlan) =>
@@ -284,11 +304,14 @@ const RepaidUndoRecord = Schema.Struct({
 export const RepaidUndoPlan = Schema.Struct({
   kind: Schema.Literal("undo_repaid"),
   personId: KinPersonId,
-  bank: Schema.Struct({
-    ...RepaidUndoRecord.fields,
-    state: KinRecordState,
-    category: Schema.NullOr(Schema.String),
-  }),
+  /** The debit a matched repayment explained; none for `repay_partner`'s, which had no bank line. */
+  bank: Schema.optionalKey(
+    Schema.Struct({
+      ...RepaidUndoRecord.fields,
+      state: KinRecordState,
+      category: Schema.NullOr(Schema.String),
+    }),
+  ),
   expenses: Schema.Array(
     Schema.Struct({
       ...RepaidUndoRecord.fields,
@@ -393,6 +416,58 @@ const InvoiceAmountPlan = Schema.Struct({
   draw: CardDraw,
 });
 export type InvoiceAmountPlan = typeof InvoiceAmountPlan.Type;
+/** A cost `personId` paid personally, as their card shows it: their tap records it owed back. */
+const OwedExpensePlan = Schema.Struct({
+  kind: Schema.Literal("owed_expense"),
+  personId: Schema.String,
+  name: Schema.String,
+  vendor: Schema.String,
+  amountMinor: Schema.Number,
+  currency: Schema.String,
+  day: Schema.String,
+  /** The day as the card says it, with the year when it isn't this year. */
+  dayShown: Schema.String,
+  /** Lines the card adds: figures read from a mail, an unusual amount, a likely duplicate. */
+  notes: Schema.Array(Schema.String),
+  draw: CardDraw,
+});
+export type OwedExpensePlan = typeof OwedExpensePlan.Type;
+/** Every expense owed to one partner as drawn, each at its revision, marked repaid on `day`. */
+const RepayPartnerPlan = Schema.Struct({
+  kind: Schema.Literal("repay_partner"),
+  personId: Schema.String,
+  name: Schema.String,
+  day: Schema.String,
+  dayShown: Schema.String,
+  /** Signed: an entry they hold back, such as a refund, lowers what is owed. */
+  totals: Schema.Array(KinSignedMoney),
+  entries: Schema.Array(
+    Schema.Struct({
+      recordId: Schema.String,
+      key: Schema.String,
+      rev: Schema.Number,
+      title: Schema.String,
+      minor: Schema.Number,
+      currency: Schema.String,
+      dayShown: Schema.String,
+    }),
+  ),
+  draw: CardDraw,
+});
+export type RepayPartnerPlan = typeof RepayPartnerPlan.Type;
+/**
+ * A draft issued by this tap, as its card showed it: the entry at its revision and the number it
+ * takes. `kin_issue` draws it instead of issuing once its turn read outside text.
+ */
+const IssuePlan = Schema.Struct({
+  kind: Schema.Literal("issue_invoice"),
+  recordId: Schema.String,
+  key: Schema.String,
+  rev: Schema.Number,
+  number: Schema.String,
+  draw: CardDraw,
+});
+export type IssuePlan = typeof IssuePlan.Type;
 /**
  * What a connection's Confirm card does on a tap: send, or drop, the one proposal in
  * `kin_connection_asks` it names. Sealed by the host when it posts the card, never by an agent.
@@ -578,6 +653,47 @@ const LeaverPlan = Schema.Struct({
 });
 export type LeaverPlan = typeof LeaverPlan.Type;
 /**
+ * Kin's own card for handing a teammate one of the owner's things, or taking it back
+ * (`people/handoverTool.ts`): the owner level's tap applies it once. Never drawn by an agent.
+ */
+const HandoverPlan = Schema.Struct({
+  kind: Schema.Literal("handover"),
+  give: Schema.Boolean,
+  personId: Schema.String,
+  personName: Schema.String,
+  thing: KinHandoverThing,
+  scope: Schema.optionalKey(Schema.String),
+  /** The thing as the card names it, such as a shared mailbox's own name. */
+  thingName: Schema.String,
+});
+export type HandoverPlan = typeof HandoverPlan.Type;
+
+/**
+ * Kin's own card for a `kin_relay` a turn wrote after reading outside text (`lead/relayCard.ts`):
+ * the exact words go to `to` on the asking person's tap, or not at all. Never drawn by an agent.
+ */
+const RelayPlan = Schema.Struct({
+  kind: Schema.Literal("relay_send"),
+  send: Schema.Boolean,
+  agentId: Schema.String,
+  wakeupId: Schema.String,
+  /** Who may tap it: the person the turn acted for, or the owner level when it was nobody's. */
+  asker: Schema.NullOr(Schema.String),
+  to: Schema.Struct({ personId: Schema.String, name: Schema.String }),
+  chatId: Schema.String,
+  messageId: Schema.String,
+  body: Schema.String,
+  relay: Schema.Struct({
+    personId: Schema.optionalKey(Schema.String),
+    personName: Schema.optionalKey(Schema.String),
+    afterReading: Schema.optionalKey(Schema.String),
+  }),
+  sourceChatId: Schema.optionalKey(Schema.String),
+  /** A teammate's request passed on: the recipient's answer is awaited, as a sent one's is. */
+  waits: Schema.optionalKey(Schema.Literal(true)),
+});
+export type RelayPlan = typeof RelayPlan.Type;
+/**
  * What every card Kin posts about one pulse fact names (`pulse/factCards.ts`): the fact it stands
  * on, the card's round on it, the one person who may answer, and the agent whose chat it is in.
  */
@@ -662,6 +778,8 @@ export const isQuiet = Schema.is(QuietPlan);
 /**
  * An agent's change to a character, held because its turn read outside text (`docs.ts`): Apply
  * writes `body` as the tapper's own change while the doc is still at `baseVersion`. Never drawn.
+ * With `forPerson`, it is that person's own instructions for agent `recordId` instead
+ * (`agentInstructions.ts`), `baseVersion` their `updatedAt` (0 for none), and only they apply it.
  */
 const CharacterPlan = Schema.Struct({
   kind: Schema.Literals(["character_apply", "character_keep"]),
@@ -670,6 +788,7 @@ const CharacterPlan = Schema.Struct({
   name: Schema.String,
   baseVersion: Schema.Number,
   body: Schema.String,
+  forPerson: Schema.optional(Schema.String),
 });
 export type CharacterPlan = typeof CharacterPlan.Type;
 export const isCharacterPlan = Schema.is(CharacterPlan);
@@ -694,8 +813,32 @@ const FilingPlan = Schema.Struct({
   ),
 });
 export type FilingPlan = typeof FilingPlan.Type;
+/**
+ * A post a turn private to `personId` (it read their own mailbox) would make in `chatId`, where
+ * others read: only their tap on Send posts it (`privateShare.ts`).
+ */
+const PrivateSharePlan = Schema.Struct({
+  kind: Schema.Literals(["private_send", "private_keep"]),
+  personId: Schema.String,
+  agentId: Schema.String,
+  agentName: Schema.String,
+  toName: Schema.String,
+  chatId: Schema.String,
+  text: Schema.String,
+  afterReading: Schema.optional(Schema.String),
+});
+export type PrivateSharePlan = typeof PrivateSharePlan.Type;
+export const isPrivateShare = Schema.is(PrivateSharePlan);
 export const CardPlan = Schema.Union([
   FilingPlan,
+  Schema.Struct({
+    kind: Schema.Literal("agent_create"),
+    request: Schema.String,
+    name: KinLeadCreateInput.fields.name,
+    domain: KinLeadCreateInput.fields.domain,
+    charter: KinLeadCreateInput.fields.charter,
+    create: Schema.Boolean,
+  }),
   Schema.Struct({
     kind: Schema.Literal("space_archive"),
     personId: KinPersonId,
@@ -723,6 +866,8 @@ export const CardPlan = Schema.Union([
   DuplicateBillPlan,
   AnsweredPlan,
   LeaverPlan,
+  HandoverPlan,
+  RelayPlan,
   WaitedPlan,
   StallPlan,
   DuePlan,
@@ -732,8 +877,12 @@ export const CardPlan = Schema.Union([
   BillPaidPlan,
   QuietPlan,
   CharacterPlan,
+  PrivateSharePlan,
   CorrectPlan,
   InvoiceAmountPlan,
+  IssuePlan,
+  OwedExpensePlan,
+  RepayPartnerPlan,
   MailPlan,
 ]);
 export type CardPlan = typeof CardPlan.Type;

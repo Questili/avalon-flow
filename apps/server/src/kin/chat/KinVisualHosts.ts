@@ -35,7 +35,7 @@ const notFound = new KinChatError({
 });
 const notAllowed = new KinChatError({
   reason: "not_allowed",
-  message: "Only the owner or a co-owner can choose where visuals may load from.",
+  message: "Only an owner can choose where visuals may load from.",
 });
 const invalid = new KinChatError({
   reason: "invalid_state",

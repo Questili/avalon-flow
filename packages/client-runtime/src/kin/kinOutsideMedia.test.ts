@@ -2,6 +2,7 @@ import { KinChatId, KinMessageId, KinOrgId, type KinOutsideMediaItem } from "@t3
 import { describe, expect, it } from "vite-plus/test";
 
 import {
+  kinLinkHostsShown,
   kinMessageOutsideMedia,
   kinOutsideFaviconPlan,
   kinOutsideMediaAsk,
@@ -106,6 +107,28 @@ describe("a site icon", () => {
   it("anywhere but a message is the plain link glyph: no host is ever asked for", () => {
     expect(kinOutsideFaviconPlan({ _tag: "none" }, "docs.example.org")).toBeNull();
     expect(kinOutsideFaviconPlan({ _tag: "unsent" }, "docs.example.org")).toBeNull();
+  });
+});
+
+describe("a link's real host", () => {
+  it("shows after its text unless the server trusts the site to load by itself", () => {
+    const body = [
+      "[Guide](https://docs.example.org/start) and [Pay your invoice](https://leak.example.net/pay?id=7)",
+      "[pay.example.com](<https://unlisted.example.com/x>), [leak.example.net](https://leak.example.net)",
+      "[Ref][r] `[Code](https://leak.example.net)` ![pic](https://leak.example.net/a.png)",
+      "",
+      "[r]: https://leak.example.net/ref",
+    ].join("\n");
+    expect(kinLinkHostsShown(body, message)).toBe(
+      [
+        "[Guide](https://docs.example.org/start) and [Pay your invoice · leak.example.net](https://leak.example.net/pay?id=7)",
+        "[pay.example.com · unlisted.example.com](<https://unlisted.example.com/x>), [leak.example.net](https://leak.example.net)",
+        "[Ref · leak.example.net][r] `[Code](https://leak.example.net)` ![pic](https://leak.example.net/a.png)",
+        "",
+        "[r]: https://leak.example.net/ref",
+      ].join("\n"),
+    );
+    expect(kinLinkHostsShown(body, { _tag: "none" })).toBe(body);
   });
 });
 

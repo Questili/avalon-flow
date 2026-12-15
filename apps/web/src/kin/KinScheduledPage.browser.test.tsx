@@ -216,7 +216,7 @@ describe("Scheduled, list", () => {
   });
 
   it("gives a member asking for Everyone's the host's refusal and the way back to Mine", async () => {
-    const words = "Only the owner or a co-owner can see everyone's scheduled items.";
+    const words = "Only an owner can see everyone's scheduled items.";
     setup({ list: new KinChatError({ reason: "not_allowed", message: words }) });
     await using _screen = await render(scheduledPage({ scope: "everyone" }));
     await expect.element(page.getByText(words)).toBeVisible();

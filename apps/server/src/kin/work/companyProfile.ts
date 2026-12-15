@@ -18,7 +18,7 @@ import * as SqlClient from "effect/sql/SqlClient";
 
 import { KinRefreshObserver } from "../chat/KinRefreshHub.ts";
 import { accessSql } from "../people/KinAccess.ts";
-import { holds } from "../people/KinHandovers.ts";
+import { holds } from "../people/handoverRows.ts";
 import { countryCurrency } from "./countryCurrency.ts";
 import { referenceView } from "./referenceRates.ts";
 import { iso } from "./recordRows.ts";

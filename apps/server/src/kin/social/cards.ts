@@ -106,7 +106,7 @@ const ownerCardTarget = Effect.fn("KinSocialCards.target")(function* (turn: {
   const lane = yield* turnChat(turn);
   const refused = new KinChatError({
     reason: "not_allowed",
-    message: "Social's cards need a chat only the owner or co-owners read.",
+    message: "Social's cards need a chat only owners read.",
   });
   if (lane === undefined || (yield* effectiveAudience(turn)) !== "owner_only")
     return yield* refused;
@@ -409,7 +409,7 @@ const ownerTap = Effect.fn("KinSocialCards.ownerTap")(function* (
   if (member === undefined || (yield* chatShared(sql, widget)))
     return yield* new KinChatError({
       reason: "not_allowed",
-      message: "Only the owner or a co-owner confirms posts.",
+      message: "Only an owner confirms posts.",
     });
 });
 

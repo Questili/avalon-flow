@@ -12,6 +12,7 @@ import {
   KinWidgetId,
 } from "@t3tools/contracts";
 import * as NodeSqliteClient from "@t3tools/shared/nodeSqliteClient";
+import { ownsAgent } from "../people/KinAccess.ts";
 import * as Clock from "effect/Clock";
 import * as Effect from "effect/Effect";
 import * as Layer from "effect/Layer";
@@ -43,7 +44,7 @@ import {
   dayOf,
   encodeChange,
   factFingerprint,
-  isOwner,
+  currentOwner,
   isQuieted,
   requireRecommendationAccess,
   quietForCandidate,
@@ -79,7 +80,8 @@ const notFound = () =>
 const seat = Effect.fn("KinRecommend.seat")(function* (orgId: KinOrgId, at: number) {
   const sql = yield* SqlClient.SqlClient;
   const lead = yield* liveLead(sql, orgId, { prefer: CHIEF_OF_STAFF_DOMAIN });
-  if (lead === undefined || !(yield* isOwner(orgId, lead.ownerPersonId))) return undefined;
+  if (lead === undefined || !ownsAgent(lead, (yield* currentOwner(orgId))?.personId))
+    return undefined;
   return { lead, ctx: yield* ruleContext(orgId, lead.ownerPersonId, at) };
 });
 

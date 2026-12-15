@@ -36,6 +36,7 @@ import {
 import { defineList, listDef, presetDefinition, proposalFor, propose } from "../work/registers.ts";
 import { drawPayment } from "../work/statements/creditPayment.ts";
 import { ensureBankList } from "../work/statements/bankList.ts";
+import { recordOwedExpense } from "../work/owedExpense.ts";
 import {
   CATALOGUE,
   type PrepareCtx,
@@ -51,6 +52,7 @@ import {
   type ActionName,
   type CardPlan,
   KIN_CARD_ACTIONS,
+  type OwedExpensePlan,
   planFor,
 } from "./cardPlans.ts";
 
@@ -342,6 +344,57 @@ const KIN_CARD_FIXTURES = {
       witness: env.records.get(orgId, client.key).pipe(Effect.map((row) => row?.ownerId)),
     };
   }),
+  "people.handover": Effect.fn("test.handover")(function* (env: Env) {
+    yield* env.sql`DELETE FROM kin_handovers WHERE org_id = ${orgId}`;
+    const away = (at: number | null) =>
+      env.sql`UPDATE kin_people SET removed_at = ${at}
+        WHERE org_id = ${orgId} AND person_id = ${zoya.personId}`;
+    const input = {
+      plan: {
+        kind: "handover" as const,
+        give: true,
+        personId: zoya.personId,
+        personName: "Zoya",
+        // No other card's tapper reads files, so Zoya keeping it changes no later entry.
+        thing: "files" as const,
+        thingName: "files",
+      },
+    };
+    return {
+      ready: { input, ctx: hostCtx },
+      change: away(started),
+      again: away(null).pipe(Effect.as({ input, ctx: hostCtx })),
+      witness: env.sql`SELECT thing, given_by FROM kin_handovers
+        WHERE org_id = ${orgId} AND person_id = ${zoya.personId}`,
+    };
+  }),
+  "relay.send": (env: Env) => {
+    const plan = {
+      kind: "relay_send" as const,
+      send: true,
+      agentId: env.lead.agentId,
+      wakeupId: env.lead.wakeupId,
+      asker: meera.personId,
+      to: { personId: zoya.personId, name: "Zoya" },
+      chatId: env.direct.chatId,
+      messageId: "relay-card-test",
+      body: "Send the revised pilot quote today.",
+      relay: { personId: meera.personId, personName: "Meera" },
+    };
+    const key = "relay:card:relay-card-test";
+    const input = { plan };
+    return Effect.succeed({
+      ready: { input, ctx: hostCtx },
+      change: env.sql`INSERT INTO kin_lead_tool_calls (org_id, wakeup_id, call_key, request_hash)
+        VALUES (${orgId}, ${plan.wakeupId}, ${key}, 'declined')`,
+      again:
+        env.sql`DELETE FROM kin_lead_tool_calls WHERE org_id = ${orgId} AND call_key = ${key}`.pipe(
+          Effect.as({ input, ctx: hostCtx }),
+        ),
+      witness: env.sql`SELECT request_hash FROM kin_lead_tool_calls
+        WHERE org_id = ${orgId} AND call_key = ${key}`,
+    });
+  },
   "facts.waited": Effect.fn("test.waited")(function* (env: Env) {
     const { row } = yield* env.records.create(orgId, writer, {
       list: "work",
@@ -696,6 +749,70 @@ const FIXTURES = {
       witness: env.records.get(orgId, invoice.key).pipe(Effect.map((row) => row?.amountMinor)),
     };
   }),
+  "money.owed_expense": Effect.fn("test.owedExpense")(function* (env: Env) {
+    yield* expensesList(env);
+    const drawn = yield* drawOf(env.lead);
+    // Meera, who taps every fixture, is the one who paid: only the payer confirms.
+    const ctx: PrepareCtx = {
+      by: "agent",
+      lead: env.lead,
+      turn: {
+        drawn: { ...drawn, askers: [meera.personId], people: [meera.personId] },
+        teammates: [],
+      },
+      live: env.lead,
+    };
+    const input = { target: "Linear", amount: "800", day: "2026-11-03", person: "me" };
+    return {
+      ready: { input, ctx },
+      change: prepare("money.owed_expense", input, ctx).pipe(
+        Effect.flatMap(({ plan }) =>
+          recordOwedExpense(orgId, plan as OwedExpensePlan, writer, env.records),
+        ),
+      ),
+      again: Effect.succeed({ input: { ...input, day: "2026-11-04" }, ctx }),
+      witness: env.sql`SELECT key, amount_minor AS minor,
+          json_extract(fields_json, '$.fundedBy') AS funder,
+          json_extract(fields_json, '$.reimbursement') AS owed
+        FROM kin_records WHERE org_id = ${orgId} AND register_id = 'expenses' ORDER BY key`,
+    };
+  }),
+  "money.repay_partner": Effect.fn("test.repayPartner")(function* (env: Env) {
+    const { expense } = yield* repayment(env, 1_500, "repay");
+    const ctx = yield* agentCtx(env);
+    return {
+      ready: { input: target("Zoya"), ctx },
+      change: notes(env, expense.key, "Receipt filed."),
+      again: notes(env, expense.key, "").pipe(Effect.as({ input: target("Zoya"), ctx })),
+      witness: env.records.get(orgId, expense.key).pipe(Effect.map((row) => row?.fieldsJson)),
+    };
+  }),
+  "money.issue": Effect.fn("test.issue")(function* (env: Env) {
+    yield* invoicesList;
+    const { row: client } = yield* env.records.create(orgId, writer, {
+      list: "clients",
+      title: "Client draft 035",
+      owner,
+      originKey: "client-draft-035",
+    });
+    const { row: draft } = yield* env.records.create(orgId, writer, {
+      list: "invoices",
+      title: "Cold storage draft 035",
+      owner,
+      partyId: client.recordId,
+      amount: INR(500),
+      originKey: "invoice-draft-035",
+    });
+    const ctx = yield* agentCtx(env);
+    const input = { target: draft.key };
+    return {
+      ready: { input, ctx },
+      change: env.records.update(orgId, writer, draft.key, { notes: "Checked the figures." }),
+      again: Effect.succeed({ input, ctx }),
+      witness: env.sql`SELECT number FROM kin_issued_numbers
+        WHERE org_id = ${orgId} AND record_id = ${draft.recordId}`,
+    };
+  }),
   "mail.send": (env: Env) => mailFixture(env, "mail.send"),
   "mail.cancel": (env: Env) => mailFixture(env, "mail.cancel"),
 } satisfies Record<ActionName, unknown>;
@@ -967,13 +1084,16 @@ it("each action names its handover, owner level or the turn’s people", () => {
       "bills.sender": ["books", false],
       "bills.duplicate": ["books", true],
       "people.leaver": ["people", true],
+      // Giving or taking back a handover is never itself handed over.
+      "people.handover": ["owner_level", true],
+      "relay.send": ["turn_people", false],
       "facts.waited": ["turn_people", false],
       "facts.move_due": ["turn_people", false],
       "facts.keep_due": ["turn_people", false],
       "recommend.suggestion": ["company", true],
       "task.done": ["turn_people", false],
       "task.drop": ["turn_people", false],
-      "list.create": ["company", false],
+      "list.create": ["turn_people", false],
       "money.record_payment": ["books", true],
       "money.apply_credit": ["books", true],
       "money.mark_repaid": ["books", true],
@@ -982,6 +1102,9 @@ it("each action names its handover, owner level or the turn’s people", () => {
       "money.mark_bill_paid": ["books", true],
       "money.correct_payment": ["books", true],
       "money.invoice_amount": ["books", true],
+      "money.owed_expense": ["turn_people", true],
+      "money.repay_partner": ["books", true],
+      "money.issue": ["owner_level", true],
       "mail.send": ["owner_level", true],
       "mail.cancel": ["owner_level", true],
     },

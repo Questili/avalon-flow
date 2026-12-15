@@ -219,6 +219,7 @@ import {
   ulid,
   type PromptFingerprint,
 } from "./sessionCarry.ts";
+import { helpersReading } from "./helperTurn.ts";
 import { closeQuietRunCards, postQuietRunCard } from "./quietRunCard.ts";
 import {
   inheritSession,
@@ -1663,6 +1664,14 @@ const make = Effect.gen(function* () {
       const steerWhileWaiting = Effect.gen(function* () {
         while (true) {
           const turnChanged = Deferred.await(steering.turnChanged);
+          // A provider that steers by restarting would cut research helpers off mid-read, so
+          // messages wait until they finish and then reach this turn before its report.
+          if (yield* helpersReading(orgId, wakeupId).pipe(provideSql)) {
+            yield* turnChanged.pipe(
+              Effect.timeoutOrElse({ duration: "2 seconds", orElse: () => Effect.void }),
+            );
+            continue;
+          }
           const changed = yield* queue.changes(orgId);
           const progressed = yield* steering.lock.withPermits(1)(
             steer().pipe(

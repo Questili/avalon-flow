@@ -26,7 +26,7 @@ import {
 
 export { noteCandidate, sendersOf } from "./bankSenderRows.ts";
 
-const OWNER_ONLY = "Only an owner or co-owner can change bank alert addresses.";
+const OWNER_ONLY = "Only an owner can change bank alert addresses.";
 
 const settingsList = Effect.fn("KinBankSenders.list")(function* (
   orgId: KinOrgId,

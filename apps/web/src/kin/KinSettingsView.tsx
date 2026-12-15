@@ -134,7 +134,7 @@ function useKinSettingsGroups(environmentId: EnvironmentId): ReadonlyArray<KinSe
   const recommendations = useAtomValue(
     kinClient.recommendationAskAgain.permissionAtom(environmentId),
   );
-  // The owner and co-owners, as the host gates `kin.memory.saveRules`.
+  const agents = useAtomValue(kinClient.leadCreate.permissionAtom(environmentId));
   const rules = useAtomValue(kinClient.memorySaveRules.permissionAtom(environmentId));
   return kinSettingsGroups({
     ownerLevel,
@@ -143,6 +143,7 @@ function useKinSettingsGroups(environmentId: EnvironmentId): ReadonlyArray<KinSe
     notifications: true,
     recommendations,
     deals,
+    agents,
     rules,
   });
 }

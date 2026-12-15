@@ -1186,7 +1186,7 @@ const paymentBlocks = {
       line: PAYMENT_LINE,
     },
   ],
-  status: { text: "Owner or co-owner · due today" },
+  status: { text: "Owners · due today" },
 };
 const oneAsk = (blocks: unknown, change: Record<string, unknown> = {}): KinWidget =>
   asked({
@@ -1307,8 +1307,8 @@ describe("an ask card", () => {
       [Symbol.asyncDispose]: () => page.viewport(viewport.width, viewport.height),
     };
     await using screen = await render(view(oneAsk(paymentBlocks)));
-    await expect.element(screen.getByText("For owner or co-owner")).toBeVisible();
-    await expect.element(screen.getByText("Owner or co-owner · due today")).toBeVisible();
+    await expect.element(screen.getByText("For owners")).toBeVisible();
+    await expect.element(screen.getByText("Owners · due today")).toBeVisible();
     const record = page.getByRole("button", { name: "Record correction" });
     const leave = page.getByRole("button", { name: "Leave it as recorded" });
     await expect.element(record).toHaveClass("bg-primary");
@@ -1419,7 +1419,7 @@ describe("an ask card", () => {
     setup();
     // The same card with blocks this build draws them; malformed, it is today's card.
     await using screen = await render(view(oneAsk(paymentBlocks)));
-    await expect.element(screen.getByText("For owner or co-owner")).toBeVisible();
+    await expect.element(screen.getByText("For owners")).toBeVisible();
     await screen.rerender(view(oneAsk({ v: 1, show: "not blocks", buttons: [] })));
     await expect.element(screen.getByText("Correct the Juniper Cold Chain payment?")).toBeVisible();
     await expect
@@ -1427,7 +1427,7 @@ describe("an ask card", () => {
       .toBeVisible();
     for (const name of ["Record correction", "Leave it as recorded"])
       await expect.element(page.getByRole("button", { name })).not.toHaveClass("bg-primary");
-    await expect.element(screen.getByText("For owner or co-owner")).not.toBeInTheDocument();
+    await expect.element(screen.getByText("For owners")).not.toBeInTheDocument();
   });
 });
 
@@ -1629,7 +1629,7 @@ describe("an ask in Waiting on you", () => {
       resolution: null,
       question: "Correct the Juniper Cold Chain payment?",
       askId: "ask-1",
-      status: "Owner or co-owner",
+      status: "Owners",
       ask: {
         agent: "Finance",
         default: null,
@@ -1642,7 +1642,7 @@ describe("an ask in Waiting on you", () => {
       },
     } as unknown as KinWaitingItem;
     await using screen = await renderWaiting(item, []);
-    await expect.element(screen.getByText("Owner or co-owner", { exact: true })).toBeVisible();
+    await expect.element(screen.getByText("Owners", { exact: true })).toBeVisible();
     expect(screen.container.textContent).not.toContain("Told at");
     // Short: the main button with its facts line; the row itself opens the whole card.
     await expect.element(screen.getByText(PAYMENT_LINE)).toBeVisible();
@@ -1657,7 +1657,7 @@ describe("an ask in Waiting on you", () => {
     (row.element() as HTMLElement).focus();
     await userEvent.keyboard("{Enter}");
     const dialog = page.getByRole("dialog");
-    await expect.element(dialog.getByText("For owner or co-owner")).toBeVisible();
+    await expect.element(dialog.getByText("For owners")).toBeVisible();
     await expect
       .element(dialog.getByRole("button", { name: "Leave it as recorded" }))
       .toBeVisible();
@@ -1720,7 +1720,7 @@ describe("an ask in Waiting on you", () => {
     );
     const line = "Everyone in this chat will see your answer.";
     const dialog = page.getByRole("dialog");
-    await expect.element(dialog.getByText("For owner or co-owner")).toBeVisible();
+    await expect.element(dialog.getByText("For owners")).toBeVisible();
     // The dialog is portalled out of the container, so the container is the inline row alone.
     expect(screen.container.textContent?.includes(PAYMENT_LINE)).toBe(true);
     expect(screen.container.textContent?.includes(line)).toBe(shown);
@@ -1967,13 +1967,11 @@ describe("a closed follow-up card", () => {
     }
     // Rhea set it here; the host refuses anyway (say, she left the chat): its words show.
     state.actRefusal =
-      "Only the person who set it or stopped it, or the owner or a co-owner in its chat, can start it again.";
+      "Only the person who set it or stopped it, or an owner in its chat, can start it again.";
     await using screen = await render(view(shared("rhea")));
     await userEvent.click(screen.getByRole("button", { name: "Start this follow-up again" }));
     await expect
-      .element(
-        screen.getByText(/Only the person who set it or stopped it, or the owner or a co-owner/),
-      )
+      .element(screen.getByText(/Only the person who set it or stopped it, or an owner/))
       .toBeVisible();
   });
 });

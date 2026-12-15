@@ -171,7 +171,6 @@ export interface LeadBoundedRecentOptions {
   readonly timeZone: string | undefined;
   readonly notice: boolean;
   readonly names?: ReadonlyMap<string, string> | undefined;
-  readonly coOwners?: ReadonlySet<string> | undefined;
   readonly owners?: ReadonlySet<string> | undefined;
 }
 
@@ -202,6 +201,10 @@ export interface LeadContext {
   readonly memoryReader: string | undefined;
   readonly ownLevel: boolean;
   readonly ownRows: ReadonlyArray<LeadConnectionRow> | null;
+  /** The person's own mailboxes this turn reads none of: signed out or paused, by address. */
+  readonly ownLapsed: ReadonlyArray<string>;
+  /** The person has own mailboxes this turn isn't theirs alone to read; never how many. */
+  readonly ownElsewhere: boolean;
   readonly sql: SqlClient.SqlClient;
   readonly memory: Memory.Memory["Service"];
   readonly chat: Chat.KinChatRepository["Service"];

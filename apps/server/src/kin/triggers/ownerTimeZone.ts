@@ -15,7 +15,7 @@ import { isSqlError } from "effect/sql/SqlError";
 
 import { PersistenceSqlError, toPersistenceSqlError } from "../../persistence/Errors.ts";
 import type { PersonIdentity } from "../chat/KinIdentity.ts";
-import { holds } from "../people/KinHandovers.ts";
+import { holds } from "../people/handoverRows.ts";
 import { readOwnerZone } from "../work/recordRows.ts";
 import type * as Routines from "./routines.ts";
 

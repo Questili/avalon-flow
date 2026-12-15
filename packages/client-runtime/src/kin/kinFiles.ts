@@ -487,21 +487,24 @@ export type KinFileAction = "open" | "rename" | "move" | "copy" | "trash" | "res
 export function kinFileActions(
   item: Pick<KinFileItem, "doc" | "trashed" | "parentId">,
 ): ReadonlyArray<{ readonly action: KinFileAction; readonly off: string | null }> {
-  if (item.trashed !== undefined) return [{ action: "restore", off: null }];
+  const can = item.doc?.can;
+  if (item.trashed !== undefined)
+    return can?.trash === false ? [] : [{ action: "restore", off: null }];
   if (item.parentId === null) return [{ action: "open", off: null }];
   return [
     { action: "open", off: null },
-    { action: "rename", off: null },
-    { action: "move", off: null },
+    ...(can?.rename === false ? [] : [{ action: "rename" as const, off: null }]),
+    ...(can?.move === false ? [] : [{ action: "move" as const, off: null }]),
     ...(item.doc === undefined ? [{ action: "copy" as const, off: null }] : []),
-    { action: "trash", off: null },
+    ...(can?.trash === false ? [] : [{ action: "trash" as const, off: null }]),
   ];
 }
 
 /**
  * The "Owners only" switch on one item's menu, for the owner level: on when its own label keeps it
  * to the owners, off when the team's folder decides. Null where no one may change it here: Kin's
- * own mark (Money, From mail, from outside), a doc (its sight is the doc's), Trash, the top.
+ * own mark (Money, From mail, from outside), a doc without its own owners-only file label, Trash,
+ * or the top.
  */
 export function kinFileOwnersOnlySwitch(
   item: Pick<
@@ -510,7 +513,8 @@ export function kinFileOwnersOnlySwitch(
   >,
   resolve: M = mFallback,
 ): { readonly checked: boolean; readonly off: string | null } | null {
-  if (item.trashed !== undefined || item.parentId === null || item.doc !== undefined) return null;
+  if (item.trashed !== undefined || item.parentId === null) return null;
+  if (item.doc !== undefined && item.narrower !== true) return null;
   // The host refuses to lift its own mark: no switch there, as with Kin's own folders.
   const kinMark =
     item.ownersFixed === true ||
@@ -573,7 +577,16 @@ export function kinFilesChangedText(
         : resolve(msg`Moved ${{ count }} items to Trash`);
     case "restore": {
       const placed = changed.placed?.[0];
-      if (!one || placed === undefined) return resolve(msg`Restored ${{ count }} items`);
+      if (!one || placed === undefined)
+        return resolve(
+          msg`${plural(
+            { count },
+            {
+              one: part`Restored ${{ count }} item`,
+              other: part`Restored ${{ count }} items`,
+            },
+          )}`,
+        );
       const folder = placed.folder.name === "" ? resolve(KIN_FILES.top) : placed.folder.name;
       if (placed.elsewhere)
         return resolve(msg`Restored ${{ name }} to ${{ folder }}, as its old folder is gone`);

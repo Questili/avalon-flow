@@ -35,8 +35,8 @@ import * as SqlClient from "effect/sql/SqlClient";
 import type { PersonIdentity } from "../chat/KinIdentity.ts";
 import { sectionOnFor } from "../shell/KinShell.ts";
 import { taskWorkflowOrigin } from "../spaces/programs/origin.ts";
-import { holds } from "../people/KinHandovers.ts";
-import { mayActAsOwner, ownerLevelSql, requireOwnerLevel } from "../people/KinAccess.ts";
+import { holds } from "../people/handoverRows.ts";
+import { ownerLevel, ownerLevelSql, requireOwnerLevel } from "../people/KinAccess.ts";
 import { KinIdentity } from "../chat/KinIdentity.ts";
 import { KinChatService } from "../chat/KinChatServiceKey.ts";
 import { readableFrom } from "../chat/sharing.ts";
@@ -136,7 +136,7 @@ export { ownerOnly } from "./recordRows.ts";
 
 const notTheirProject = new KinChatError({
   reason: "not_allowed",
-  message: "Only the owner, a co-owner or that project's lead can put a task in it.",
+  message: "Only an owner or that project's lead can put a task in it.",
 });
 
 export const theOwner = Effect.fn("KinWork.owner")(function* (
@@ -162,7 +162,7 @@ export const viewerOf = Effect.fn("KinWork.viewer")(function* (
     person,
     teammate:
       person.orgId !== owner.orgId ||
-      !(yield* mayActAsOwner(orgId, person.personId, owner).pipe(Effect.mapError(() => ownerOnly))),
+      !(yield* ownerLevel(orgId, person.personId).pipe(Effect.mapError(() => ownerOnly))),
   };
 });
 export type Viewer = Effect.Success<ReturnType<typeof viewerOf>>;
@@ -189,12 +189,10 @@ export const ownerAtSave = Effect.fn("KinWork.ownerAtSave")(function* (
   handover?: KinHandoverThing,
 ) {
   if (person.orgId !== owner.orgId) return yield* ownerOnly;
-  if (
-    handover !== undefined &&
-    (yield* holds(person.orgId, person.personId, handover).pipe(workFailure))
-  )
-    return;
-  yield* requireOwnerLevel(person.orgId, person.personId, owner, ownerOnly).pipe(workFailure);
+  if (handover === undefined)
+    return yield* requireOwnerLevel(person.orgId, person.personId, ownerOnly).pipe(workFailure);
+  if (!(yield* holds(person.orgId, person.personId, handover).pipe(workFailure)))
+    return yield* ownerOnly;
 });
 
 /** The write and its answer run in one transaction; an owner-level caller is asked again inside it. */
@@ -1638,7 +1636,7 @@ export const handOver = Effect.fn("KinWork.handOver")(function* (
   if (viewer.teammate && !(input.from._tag === "person" && fromId === person.personId))
     return yield* new KinChatError({
       reason: "not_allowed",
-      message: "Only the owner or a co-owner gives someone else's tasks away.",
+      message: "Only an owner gives someone else's tasks away.",
     });
   const sql = yield* SqlClient.SqlClient;
   // oxlint-disable-next-line t3code/kin-viewer-scoped-reads -- the holder's own tasks, or an owner-level caller's
@@ -2152,7 +2150,7 @@ export const share = Effect.fn("KinWork.share")(function* (
               if (yield* isBankRegister(input.orgId, row.registerId))
                 return yield* new KinChatError({
                   reason: "invalid_state",
-                  message: `${key.slice(0, 40)} is a bank line: those stay with the owner and co-owners.`,
+                  message: `${key.slice(0, 40)} is a bank line: only owners can see those.`,
                 });
               if (UNSHARED.has(row.registerId))
                 return yield* new KinChatError({

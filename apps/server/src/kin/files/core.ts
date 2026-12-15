@@ -56,7 +56,8 @@ import {
 import type { FilingPlan } from "../widgets/cardPlans.ts";
 import { writtenByEarlierCleanTurn } from "../lead/outsideLabels.ts";
 import { isOwnerLevelSql } from "../people/KinAccess.ts";
-import { fileOpen } from "../work/teamView.ts";
+import { docFileActions } from "../work/docs.ts";
+import { fileOpen, KIN_OWNER_LEVEL, seenBy, viewerOfPeople } from "../work/teamView.ts";
 import { iso } from "../work/recordRows.ts";
 import { turnSensitive } from "../work/sensitiveReads.ts";
 import { recordBlobRef, withBlobRefGuard } from "../storage/BlobRefs.ts";
@@ -123,7 +124,7 @@ const invalid = (message: string) => new KinChatError({ reason: "invalid_state",
 export const ASK_OWNER =
   "Only a person can let more people see a file, from their own Avalon Flow app. Ask the owner to do it.";
 export { OUTSIDE_FILES };
-const OWNERS_ONLY = "Only the owner or a co-owner can do that, from their own Avalon Flow app.";
+const OWNERS_ONLY = "Only an owner can do that, from their own Avalon Flow app.";
 /** Money and From mail, and every folder under their roles: the owners' by rule, wherever they go. */
 export const ownersRole = (role: string) => role === "found" || moneyRole(role) || role === "mail";
 export const moneyRole = (role: string) => role === "money" || role.startsWith("money.");
@@ -280,7 +281,12 @@ export function build(
     return chain;
   });
 
-  const itemOf = (chain: ReadonlyArray<Row>, now: number, afterReading?: string): KinFileItem => {
+  const itemOf = (
+    chain: ReadonlyArray<Row>,
+    now: number,
+    afterReading?: string,
+    docCan?: { readonly rename: boolean; readonly move: boolean; readonly trash: boolean },
+  ): KinFileItem => {
     const row = chain.at(-1)!;
     const parentAudience = audienceOf(chain.slice(0, -1));
     return {
@@ -301,6 +307,7 @@ export function build(
             doc: {
               key: row.docKey,
               ...(row.whatWeSell === 1 ? { whatWeSell: true as const } : {}),
+              ...(docCan === undefined ? {} : { can: docCan }),
             },
           }),
       ...(row.kind === "file" && row.bytes !== null ? { bytes: row.bytes } : {}),
@@ -346,6 +353,38 @@ export function build(
         rendered.set(row.fileId, renderSource(row.afterReading, viewer.all, reader));
     }
     return rendered;
+  });
+  const docAccessFor = Effect.fn("KinFiles.docAccessFor")(function* (
+    orgId: KinOrgId,
+    viewer: Viewer,
+    chains: ReadonlyArray<ReadonlyArray<Row>>,
+  ) {
+    const recordIds = chains.flatMap((chain) => {
+      const row = chain.at(-1);
+      return row?.recordId == null ? [] : [row.recordId];
+    });
+    if (recordIds.length === 0)
+      return new Map<
+        string,
+        { readonly rename: boolean; readonly move: boolean; readonly trash: boolean }
+      >();
+    if (viewer.all) {
+      const restricted = new Map<
+        string,
+        { readonly rename: boolean; readonly move: boolean; readonly trash: boolean }
+      >();
+      for (const chain of chains) {
+        const row = chain.at(-1);
+        if (row?.recordId != null && row.whatWeSell === 1)
+          restricted.set(row.recordId, { rename: true, move: true, trash: false });
+      }
+      return restricted;
+    }
+    return yield* docFileActions(
+      orgId,
+      viewerOfPeople(viewer.people.map((person) => person.personId)),
+      recordIds,
+    ).pipe(Effect.provideService(SqlClient.SqlClient, sql));
   });
   const stepsOf = (chain: ReadonlyArray<Row>): ReadonlyArray<KinFileStep> =>
     chain.slice(0, -1).map((row) => ({ id: row.fileId, name: row.name }));
@@ -1519,12 +1558,21 @@ export function build(
         (chain) => filed === undefined || chain.some((node) => node.fileId === filed),
       );
       const labels = yield* outsideLabelsFor(orgId, viewer, shown, actor);
+      const access = yield* docAccessFor(orgId, viewer, shown);
       const page: KinFilesListResult = {
         path: [],
         ...(input.view === "trash" && filed === undefined
           ? { trashRevision: trashRevision(shown.map((chain) => chain.at(-1)!)) }
           : {}),
-        items: shown.map((chain) => itemOf(chain, now, labels.get(chain.at(-1)!.fileId))),
+        items: shown.map((chain) => {
+          const row = chain.at(-1)!;
+          return itemOf(
+            chain,
+            now,
+            labels.get(row.fileId),
+            row.recordId === null ? undefined : access.get(row.recordId),
+          );
+        }),
       };
       return page;
     }
@@ -1550,9 +1598,16 @@ export function build(
           : a.at(-1)!.name.localeCompare(b.at(-1)!.name),
       );
     const labels = yield* outsideLabelsFor(orgId, viewer, visibleChains, actor);
-    const items = visibleChains.map((chain) =>
-      itemOf(chain, now, labels.get(chain.at(-1)!.fileId)),
-    );
+    const access = yield* docAccessFor(orgId, viewer, visibleChains);
+    const items = visibleChains.map((chain) => {
+      const row = chain.at(-1)!;
+      return itemOf(
+        chain,
+        now,
+        labels.get(row.fileId),
+        row.recordId === null ? undefined : access.get(row.recordId),
+      );
+    });
     return { folder: itemOf(folderChain, now), path: stepsOf(folderChain), items };
   });
 
@@ -1598,8 +1653,14 @@ export function build(
     const now = yield* Clock.currentTimeMillis;
     const copy = row.kind === "file" && !trashedIn(chain) ? yield* storedOf(orgId, row) : undefined;
     const labels = yield* outsideLabelsFor(orgId, viewer, [chain], actor);
+    const access = yield* docAccessFor(orgId, viewer, [chain]);
     return {
-      item: itemOf(chain, now, labels.get(row.fileId)),
+      item: itemOf(
+        chain,
+        now,
+        labels.get(row.fileId),
+        row.recordId === null ? undefined : access.get(row.recordId),
+      ),
       path: stepsOf(chain),
       ...(copy === undefined
         ? {}
@@ -1722,11 +1783,20 @@ export function build(
     );
     const now = yield* Clock.currentTimeMillis;
     const labels = yield* outsideLabelsFor(orgId, viewer, chains, actor);
+    const access = yield* docAccessFor(orgId, viewer, chains);
     return {
-      hits: chains.map((chain) => ({
-        item: itemOf(chain, now, labels.get(chain.at(-1)!.fileId)),
-        path: stepsOf(chain),
-      })),
+      hits: chains.map((chain) => {
+        const row = chain.at(-1)!;
+        return {
+          item: itemOf(
+            chain,
+            now,
+            labels.get(row.fileId),
+            row.recordId === null ? undefined : access.get(row.recordId),
+          ),
+          path: stepsOf(chain),
+        };
+      }),
     };
   });
 
@@ -1910,9 +1980,19 @@ export function build(
     const shown = yield* visible(orgId, viewer, ids);
     const now = yield* Clock.currentTimeMillis;
     const labels = yield* outsideLabelsFor(orgId, viewer, [...shown.values()]);
+    const access = yield* docAccessFor(orgId, viewer, [...shown.values()]);
     return ids.flatMap((id) => {
       const chain = shown.get(id);
-      return chain === undefined ? [] : [itemOf(chain, now, labels.get(id))];
+      if (chain === undefined) return [];
+      const row = chain.at(-1)!;
+      return [
+        itemOf(
+          chain,
+          now,
+          labels.get(id),
+          row.recordId === null ? undefined : access.get(row.recordId),
+        ),
+      ];
     });
   });
   const liveFolder = Effect.fn("KinFiles.liveFolder")(function* (
@@ -3745,7 +3825,19 @@ export function build(
     const latest = yield* activity(orgId, actor, { limit: 1 });
     const [all] = yield* sql<{ seq: number | null }>`SELECT MAX(seq) AS seq FROM kin_file_changes
       WHERE org_id = ${orgId}`;
-    return `${latest.changes[0]?.id ?? ""}:${(yield* viewerOf(orgId, actor)).all ? (all?.seq ?? 0) : 0}`;
+    const viewer = yield* viewerOf(orgId, actor);
+    const docsViewer = viewer.all
+      ? KIN_OWNER_LEVEL
+      : viewer.people.length > 0
+        ? viewerOfPeople(viewer.people.map((person) => person.personId))
+        : null;
+    const [docs] =
+      docsViewer === null
+        ? [{ total: 0 }]
+        : yield* sql<{ total: number }>`SELECT COALESCE(SUM(r.rev), 0) AS total
+            FROM kin_records r
+            WHERE r.org_id = ${orgId} AND r.register_id = 'docs' AND ${seenBy(sql, docsViewer)}`;
+    return `${latest.changes[0]?.id ?? ""}:${viewer.all ? (all?.seq ?? 0) : 0}:${docs?.total ?? 0}`;
   });
   const changes = (orgId: KinOrgId, actor: FilesActor) =>
     Stream.unwrap(
@@ -3843,6 +3935,50 @@ export function build(
     return { checkedAt: iso(yield* Clock.currentTimeMillis), problems };
   });
 
+  const docHasOwnOwnersLabel = Effect.fn("KinFiles.docHasOwnOwnersLabel")(function* (
+    orgId: KinOrgId,
+    recordId: string,
+  ) {
+    const [row] = yield* rowsBy(sql`f.org_id = ${orgId} AND f.record_id = ${recordId}`);
+    if (row === undefined) return false;
+    const chain = yield* chainOf(orgId, row.fileId);
+    const leaf = chain.at(-1);
+    return (
+      leaf !== undefined &&
+      !trashedIn(chain) &&
+      leaf.audience === "owners" &&
+      leaf.untrusted === 0 &&
+      !kinMarkFixed(chain) &&
+      audienceOf(chain.slice(0, -1)) === "team"
+    );
+  });
+
+  const clearDocOwnersLabel = Effect.fn("KinFiles.clearDocOwnersLabel")(function* (
+    orgId: KinOrgId,
+    personId: KinPersonId,
+    recordId: string,
+  ) {
+    yield* lockedChange(
+      Effect.gen(function* () {
+        const [row] = yield* rowsBy(sql`f.org_id = ${orgId} AND f.record_id = ${recordId}`);
+        if (row === undefined) return;
+        const chain = yield* chainOf(orgId, row.fileId);
+        const leaf = chain.at(-1);
+        if (
+          leaf === undefined ||
+          trashedIn(chain) ||
+          leaf.audience !== "owners" ||
+          leaf.untrusted === 1 ||
+          kinMarkFixed(chain)
+        )
+          return;
+        const draft = draftOf(orgId);
+        planLabel(draft, { _tag: "person", personId, ownTap: true }, newBatch(), chain, null);
+        yield* run([...draft.steps, announce(orgId)]);
+      }),
+    );
+  });
+
   return {
     ensureTree,
     list,
@@ -3887,6 +4023,8 @@ export function build(
     readForAgent,
     saveForAgent,
     check,
+    docHasOwnOwnersLabel,
+    clearDocOwnersLabel,
     /** Kin's own filing, for docs, bills and the backfill (`upkeep.ts`): no viewer, no refusals. */
     own: {
       sql,
@@ -3908,6 +4046,7 @@ export function build(
       chainNow,
       planMove,
       run,
+      announce,
       trashedIn,
       blobs,
       starting: STARTING,

@@ -17,7 +17,7 @@ import type { PersistenceSqlError } from "../../persistence/Errors.ts";
 import type { PersonIdentity } from "../chat/KinIdentity.ts";
 import { KinRefreshObserver } from "../chat/KinRefreshHub.ts";
 import { ownerLevel } from "../people/KinAccess.ts";
-import { holds } from "../people/KinHandovers.ts";
+import { holds } from "../people/handoverRows.ts";
 
 const decodeDocument = Schema.decodeUnknownEffect(Schema.fromJsonString(Schema.JsonObject));
 const decodeValues = Schema.decodeUnknownEffect(KinCompanySettingsValues);

@@ -77,6 +77,14 @@ export const KinFileItem = Schema.Struct({
       key: KinRecordKey,
       /** The company's What we sell, which Files › Company pins. */
       whatWeSell: Schema.optional(Schema.Literal(true)),
+      /** Actions the host allows this viewer on this doc; omitted when all three are allowed. */
+      can: Schema.optional(
+        Schema.Struct({
+          rename: Schema.Boolean,
+          move: Schema.Boolean,
+          trash: Schema.Boolean,
+        }),
+      ),
     }),
   ),
   bytes: Schema.optional(NonNegativeInt),

@@ -224,6 +224,12 @@ export function makeKinClient<R, ER>(
   });
   const readAgentPage = kinGuardedRead(agentPageRead);
 
+  const instructionsRead = createKinRpcCommand(runtime, {
+    label: "kin:agent-instructions:read",
+    tag: "kin.lead.instructions",
+  });
+  const readInstructions = kinGuardedRead(instructionsRead);
+
   const agentDefaultsRead = createKinRpcCommand(runtime, {
     label: "kin:agent-defaults:read",
     tag: "kin.agents.defaults",
@@ -932,6 +938,20 @@ export function makeKinClient<R, ER>(
       tag: "kin.agents.defaults.set",
       concurrency: { mode: "singleFlight", key: ({ input }) => input.orgId },
     }),
+    /** The signed-in person's own instructions for one agent; nobody reads another's. */
+    instructions: createKinQueryAtomFamily(runtime, {
+      label: "kin:agent-instructions",
+      execute: Effect.fn("KinClient.instructions")(function* (input: KinAgentPageInput) {
+        return yield* readInstructions(input);
+      }),
+      staleTimeMs: 30_000,
+      refreshTrigger: kinRefreshOn("people"),
+    }),
+    instructionsSet: createKinRpcCommand(runtime, {
+      label: "kin:lead:instructions",
+      tag: "kin.lead.instructions.set",
+      concurrency: { mode: "singleFlight", key: ({ input }) => input.agentId },
+    }),
     characterSet: createKinRpcCommand(runtime, {
       label: "kin:lead:character",
       tag: "kin.lead.character.set",
@@ -1412,6 +1432,22 @@ export function makeKinClient<R, ER>(
       label: "kin:person:set-places",
       tag: KIN_PEOPLE_WS_METHODS.peopleSetPlaces,
       concurrency: { mode: "singleFlight", key: ({ input }) => input.personId },
+    }),
+    handoverGive: createKinRpcCommand(runtime, {
+      label: "kin:handover:give",
+      tag: KIN_PEOPLE_WS_METHODS.handoversGive,
+      concurrency: {
+        mode: "singleFlight",
+        key: ({ input }) => `${input.personId}:${input.thing}:${input.scope ?? ""}`,
+      },
+    }),
+    handoverTakeBack: createKinRpcCommand(runtime, {
+      label: "kin:handover:take-back",
+      tag: KIN_PEOPLE_WS_METHODS.handoversTakeBack,
+      concurrency: {
+        mode: "singleFlight",
+        key: ({ input }) => `${input.personId}:${input.thing}:${input.scope ?? ""}`,
+      },
     }),
     /** A person's GitHub username; null clears it. */
     personSetGithubLogin: createKinRpcCommand(runtime, {

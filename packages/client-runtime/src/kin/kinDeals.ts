@@ -108,7 +108,7 @@ export const KIN_DEALS = {
   notesPlaceholder: "Prices mentioned, rough numbers",
   notesHint: "Anything to remember when you talk numbers.",
   privateLabel: "Keep private",
-  privateOn: "Private. Only the owner and co-owners see this deal and the promises made on it.",
+  privateOn: "Private. Only owners see this deal and the promises made on it.",
   privateOff: "Whoever sees the client sees this deal and its promises.",
   stepPlaceholder: "What happens next",
   cameFromPlaceholder: "Such as a referral or an event",
@@ -124,7 +124,7 @@ export const KIN_DEALS = {
   },
   refused: {
     title: "Deals aren't yours to see",
-    detail: "They're for the owner, co-owners and teammates with Clients on.",
+    detail: "They're for owners and teammates with Clients on.",
   },
   more: (n: number) => `${n} more not shown; narrow the filters to see them.`,
   estimate: (about: string) => `${about}, an estimate at the company's rates`,
@@ -302,7 +302,7 @@ export const KIN_DEAL_QUIET = {
   unit: (text: string) => (text.trim() === "1" ? "day" : "days"),
   detail:
     "No contact, note, stage move or next-step change for this long, and whoever looks after it hears.",
-  readOnly: "The owner and co-owners set this.",
+  readOnly: "Owners set this.",
   save: "Save",
 } as const;
 
