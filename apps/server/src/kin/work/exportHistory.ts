@@ -129,12 +129,13 @@ export const entryHistoryFor = (orgId: KinOrgId) =>
         return yield* sql<{
           seq: number;
           key: string;
+          list: string;
           at: number;
           by: string | null;
           via: string;
           kind: string;
           fieldsJson: string;
-        }>`SELECT c.seq, r.key, c.at, ${nameOf(sql, "c.actor_kind", "c.actor_id")} AS by,
+        }>`SELECT c.seq, r.key, r.register_id AS list, c.at, ${nameOf(sql, "c.actor_kind", "c.actor_id")} AS by,
             c.via, c.kind, c.fields_json AS "fieldsJson"
           FROM kin_record_changes c
           JOIN kin_records r ON r.org_id = c.org_id AND r.record_id = c.record_id
@@ -143,8 +144,11 @@ export const entryHistoryFor = (orgId: KinOrgId) =>
       }),
     (row) => row.seq,
   ).pipe(
-    Stream.map(({ key, at, by, via, kind, fieldsJson }) => {
-      const fields = parseChanges(fieldsJson).filter(({ field }) => field.trim() !== "");
+    Stream.map(({ key, list, at, by, via, kind, fieldsJson }) => {
+      // As a task's page shows it: `from` points at a message the reader may not be in.
+      const fields = parseChanges(fieldsJson).filter(
+        ({ field }) => field.trim() !== "" && !(list === "work" && field === "from"),
+      );
       const when = iso(at);
       return {
         row: { entry: key, at: when, by: by ?? "someone", via, kind, fields },

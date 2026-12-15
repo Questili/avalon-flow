@@ -14,8 +14,13 @@ import { docFileGone } from "./teamView.ts";
 const MAX_BYTES = 3.5 * 1024 ** 3;
 const MAX_ITEMS = 60_000;
 const UNSIZED_ATTACHMENT_BYTES = 1024 ** 2;
+// A history line's words around its fields: time, entry, who, via, keys and quotes.
+const CHANGE_LINE_BYTES = 200;
 
-/** A metadata estimate, not a traversal of the stores. Filed docs also have a copy in docs/. */
+/**
+ * A metadata estimate, not a traversal of the stores. Filed docs also have a copy in docs/, and
+ * each earlier text version of a doc is a file of its own in docs/history/.
+ */
 export const checkExportSize = Effect.fn("KinExport.checkSize")(function* (
   orgId: KinOrgId,
   personId: KinPersonId,
@@ -39,6 +44,11 @@ export const checkExportSize = Effect.fn("KinExport.checkSize")(function* (
       SELECT a.attachment_id AS id, json_extract(j.value,'$.sizeBytes') AS bytes FROM chat m
       JOIN kin_message_attachments a ON a.org_id = ${orgId} AND a.chat_id = m.chat_id AND a.message_id = m.message_id
       JOIN json_each(m.attachments_json) j ON json_extract(j.value,'$.id') = a.attachment_id
+    ), earlier AS (
+      SELECT length(CAST(v.body AS BLOB)) AS bytes FROM docs
+      JOIN kin_doc_versions v ON v.org_id = ${orgId} AND v.record_id = docs.record_id
+      WHERE v.body_kind <> 'file' AND v.version < (SELECT max(version) FROM kin_doc_versions d
+        WHERE d.org_id = v.org_id AND d.record_id = v.record_id)
     ), entries(bytes) AS (
       SELECT bytes FROM attachments
       UNION ALL SELECT json_extract(j.value,'$.sizeBytes') FROM kin_record_comments c,
@@ -57,8 +67,14 @@ export const checkExportSize = Effect.fn("KinExport.checkSize")(function* (
         LEFT JOIN attachments a ON a.id = j.value
         WHERE r.org_id = ${orgId} AND r.register_id NOT IN ('clients','projects','docs')
     )
-    SELECT count(*) AS entries, total(coalesce(bytes, ${UNSIZED_ATTACHMENT_BYTES}))
-      + (SELECT 2 * total(bodyBytes) FROM chat) AS bytes FROM entries`;
+    SELECT count(*) + (SELECT count(*) FROM earlier) AS entries,
+      total(coalesce(bytes, ${UNSIZED_ATTACHMENT_BYTES}))
+      + (SELECT 2 * total(bodyBytes) FROM chat)
+      + (SELECT total(bytes) FROM earlier)
+      -- entry-history is written twice, as .jsonl and .txt.
+      + (SELECT 2 * total(length(CAST(c.fields_json AS BLOB)) + ${CHANGE_LINE_BYTES})
+        FROM kin_record_changes c JOIN kin_records r ON r.org_id = c.org_id AND r.record_id = c.record_id
+        WHERE c.org_id = ${orgId} AND r.register_id <> 'docs') AS bytes FROM entries`;
   if (files.bytes + other!.bytes > MAX_BYTES || files.entries + other!.entries > MAX_ITEMS)
     return yield* new KinChatError({ reason: "limit", message: KIN_EXPORT_TOO_LARGE });
 });
