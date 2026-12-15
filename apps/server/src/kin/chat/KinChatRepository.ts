@@ -74,6 +74,7 @@ import {
   recheckMessageOutsideMedia,
   recordMessageOutsideMedia,
 } from "../media/messageMedia.ts";
+import { PRIVATE_HELD_WRITE, reachesOthers } from "../connections/privateReach.ts";
 import { dismissedSystemLineSql, messageForViewer } from "./messageView.ts";
 import { typedSql } from "./keySent.ts";
 import { syncAskOperations } from "../operations/Operations.ts";
@@ -3091,6 +3092,24 @@ const make = Effect.gen(function* () {
                         AND thread_id = ${called} AND status = 'running'
                       ORDER BY started_at DESC, wakeup_id LIMIT 1`)[0]?.wakeupId ?? null)
                   : null;
+            // The last word on a turn that read someone's own mailbox: its words reach nobody else
+            // here; what it passes on waits on that person's card (`relayCard.ts`, `privateShare.ts`).
+            // A server post, as a held relay sent on that card's tap, is theirs, not the turn's.
+            const turnWords =
+              input.serverPosted === undefined
+                ? (postingWakeupId ?? input.composedIn?.wakeupId ?? null)
+                : null;
+            if (
+              author._tag === "agent" &&
+              turnWords !== null &&
+              (yield* reachesOthers({ orgId: input.orgId, wakeupId: turnWords }, input.chatId).pipe(
+                Effect.provideService(SqlClient.SqlClient, sql),
+              ))
+            )
+              return yield* new KinChatError({
+                reason: "not_allowed",
+                message: PRIVATE_HELD_WRITE,
+              });
             const inserted =
               yield* sql`INSERT INTO kin_messages (message_id, org_id, chat_id, seq, author_kind, author_person_id, author_agent_id,
  author_owner_person_id, author_thread_id, author_member_id, author_role, kind, body, attachments_json, refs_json, intent, mentions_json, reply_to,
