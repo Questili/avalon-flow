@@ -473,6 +473,8 @@ const runDefine = Effect.fnUntraced(function* (lead: Lead, input: typeof DefineI
   yield* sourceOf(lead, input.sourceEventId);
   const sql = yield* SqlClient.SqlClient;
   const now = yield* Clock.currentTimeMillis;
+  const ownerOnlyTurn = (yield* viewOf(lead)) === undefined;
+  const ownerOnly = (message: string) => new KinChatError({ reason: "not_allowed", message });
   if (input.proposal !== undefined) {
     const done = yield* sql.withTransaction(
       Effect.gen(function* () {
@@ -504,6 +506,7 @@ const runDefine = Effect.fnUntraced(function* (lead: Lead, input: typeof DefineI
   }
   // Only the template named: the preset as it ships, which a recipe already knows.
   const plainRecipe =
+    ownerOnlyTurn &&
     input.template !== undefined &&
     isRecipeList(input.template) &&
     Object.entries(input).every(
@@ -520,17 +523,61 @@ const runDefine = Effect.fnUntraced(function* (lead: Lead, input: typeof DefineI
       return made;
     }
   }
-  const list =
-    input.list === undefined || (yield* listDef(lead.orgId, input.list)) !== undefined
-      ? input.list
-      : (yield* listByName(lead.orgId, input.list, false)).id;
+  if (!ownerOnlyTurn) {
+    if (input.template !== undefined)
+      return yield* ownerOnly(
+        "Only an owner can set up Avalon Flow's built-in money or date templates, in their own chat with you.",
+      );
+    if (
+      input.amount === true ||
+      input.currency !== undefined ||
+      input.sensitive === true ||
+      (input.fields ?? []).some((one) => one.type === "money" || one.sensitive === true)
+    )
+      return yield* ownerOnly(
+        "Only an owner can define a list with amounts, money fields or private fields, in their own chat with you.",
+      );
+    if (input.section === true || input.dock === true)
+      return yield* ownerOnly(
+        "Only an owner can add a list to the company's sections, in their own chat with you.",
+      );
+    if (input.list === undefined && input.team === false)
+      return yield* ownerOnly("Only an owner can make a private list, in their own chat with you.");
+    if (input.list !== undefined && input.team !== undefined)
+      return yield* ownerOnly(
+        "Only an owner can change who sees a list, in their own chat with you.",
+      );
+  }
+  const existingById =
+    input.list === undefined ? undefined : yield* listDef(lead.orgId, input.list);
+  const existing =
+    input.list === undefined
+      ? undefined
+      : (existingById ?? (yield* listByName(lead.orgId, input.list, false)));
+  if (
+    !ownerOnlyTurn &&
+    existing !== undefined &&
+    existing.builtIn === null &&
+    existing.team !== true
+  )
+    return yield* ownerOnly("Only an owner can change a private list, in their own chat with you.");
+  const list = existing?.id;
   // A field that repeats an entry's own column is that column: "Owner" is who holds each entry.
   const ownColumns = (input.fields ?? []).flatMap((one) => {
     const column = ownColumnOf(one);
     return column === undefined ? [] : [`${one.label} is each entry's own ${column}, not a field.`];
   });
   const fields = input.fields?.filter((one) => ownColumnOf(one) === undefined);
-  const asked = yield* proposalFor(lead.orgId, { ...input, list, fields });
+  const asked = yield* proposalFor(lead.orgId, {
+    ...input,
+    list,
+    fields,
+    ...(input.list === undefined && !ownerOnlyTurn ? { team: true } : {}),
+  });
+  if (!ownerOnlyTurn && asked.section === true)
+    return yield* ownerOnly(
+      "Only an owner can add a list to the company's sections, in their own chat with you.",
+    );
   const chat = yield* turnChat(lead);
   if (chat === undefined) return yield* invalid("This turn has no chat to propose a list in.");
   const proposalId = yield* propose({
@@ -685,8 +732,8 @@ const runDefine = Effect.fnUntraced(function* (lead: Lead, input: typeof DefineI
       ? sharing
         ? "Nothing changed: Avalon Flow couldn't post the card, and only a tap on it shares or closes a list. Say so in one line."
         : proposedMoves === undefined
-          ? "Nothing is created yet. Put these fields to the owner in one short message and ask. Once they say yes, call list_define with this proposal in that later turn."
-          : "Nothing is created yet. Put these fields and allowed status moves to the owner in one short message and ask. Once they say yes, call list_define with this proposal in that later turn."
+          ? `Nothing is created yet. Put these fields to ${ownerOnlyTurn ? "the owner" : "them"} in one short message and ask. Once they say yes, call list_define with this proposal in that later turn.`
+          : `Nothing is created yet. Put these fields and allowed status moves to ${ownerOnlyTurn ? "the owner" : "them"} in one short message and ask. Once they say yes, call list_define with this proposal in that later turn.`
       : sharing
         ? "Nothing changed yet. Avalon Flow has posted the card in this chat: add no kin_ask or card of your own. Ask in one short line. Only an owner's or co-owner's tap on it counts, not a typed yes; once they tap, call list_define with this proposal in that later turn."
         : "Nothing is created yet. Avalon Flow has posted the card in this chat, with Create it and Not now: add no kin_ask or card of your own. Ask in one short line without listing the fields again. Once they tap yes or say yes, call list_define with this proposal in that later turn.";

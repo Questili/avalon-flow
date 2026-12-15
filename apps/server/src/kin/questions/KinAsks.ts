@@ -978,7 +978,6 @@ const make = Effect.gen(function* () {
       const entry = entryFor(one.plan);
       return (
         isCompanyAskPlan(one.plan) ||
-        one.plan.kind === "create_list" ||
         entry?.protected === true ||
         (entry !== undefined && entry.tapper !== "turn_people")
       );
