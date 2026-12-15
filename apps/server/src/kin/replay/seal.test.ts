@@ -36,7 +36,9 @@ import { layerTest as settings } from "../../serverSettings.ts";
 import { ServerActivation } from "../../serverActivation.ts";
 import * as KinAttachmentStore from "../chat/KinAttachmentStore.ts";
 import { environment } from "../chat/TaskCard.testkit.ts";
-import { authorityLayer } from "../chat/WakeupAuthority.testkit.ts";
+import { authorityLayerWithDatabase } from "../chat/WakeupAuthority.testkit.ts";
+import * as KinPersistence from "../persistence/KinPersistence.ts";
+import { makeMigratedSqliteLayer } from "../persistence/migratedSqlite.testkit.ts";
 import { KinServer } from "../KinServer.ts";
 import * as Kin from "../layer.ts";
 import * as Lead from "../lead/layer.ts";
@@ -106,7 +108,13 @@ const seed = Effect.gen(function* () {
     VALUES (${org}, 'due-post', 'post', 'Invented post', ${old}, 'scheduling', 'lead', ${old}, ${old})`;
 });
 
-const seeded = Layer.effectDiscard(seed).pipe(Layer.provideMerge(authorityLayer));
+// Loops on, so the seal alone is what stops retention and the daily sweeps.
+const database = KinPersistence.layer.pipe(
+  Layer.provideMerge(makeMigratedSqliteLayer({ backgroundLoops: true })),
+);
+const seeded = Layer.effectDiscard(seed).pipe(
+  Layer.provideMerge(authorityLayerWithDatabase(database)),
+);
 const host = Layer.effect(
   ServerConfig,
   Effect.map(ServerConfig, (config) => ({ ...config, devUrl: new URL("http://localhost:54321") })),

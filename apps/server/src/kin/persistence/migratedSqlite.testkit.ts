@@ -15,6 +15,7 @@ import * as SqlClient from "effect/sql/SqlClient";
 import type * as SqlError from "effect/sql/SqlError";
 
 import { migrationManifest } from "../../persistence/Migrations.ts";
+import { withoutBackgroundLoops } from "../backgroundLoops.ts";
 import * as Sqlite from "../../persistence/Sqlite.ts";
 import { kinMigrations, runKinMigrations } from "./KinMigrations.ts";
 
@@ -500,12 +501,14 @@ export interface MigratedSqliteLayerOptions {
   readonly storage?: "memory" | "file" | undefined;
   readonly templateKey?: string | undefined;
   readonly buildTemplate?: (() => Effect.Effect<Uint8Array, TemplateError>) | undefined;
+  /** Off unless asked: a test that jumps the TestClock would replay every daily loop it skips. */
+  readonly backgroundLoops?: boolean | undefined;
 }
 
 // One migrated template per fingerprint/worker; each layer build gets an isolated copy.
 export function makeMigratedSqliteLayer(options?: MigratedSqliteLayerOptions) {
   const storage = options?.storage ?? "memory";
-  return Layer.unwrap(
+  const replica = Layer.unwrap(
     Effect.gen(function* () {
       const bytes = yield* getMigratedSqliteTemplateBytes({
         templateKey: options?.templateKey,
@@ -529,4 +532,5 @@ export function makeMigratedSqliteLayer(options?: MigratedSqliteLayerOptions) {
       );
     }),
   );
+  return options?.backgroundLoops ? replica : Layer.merge(replica, withoutBackgroundLoops);
 }
