@@ -42,7 +42,7 @@ export const availableClient = Effect.fn("SpaceProcesses.availableClient")(funct
 });
 
 /** The list a date start watches when only owner-level people see it, else null. */
-export const privateStartList = Effect.fn("SpaceProcesses.privateStartList")(function* (
+const privateStartList = Effect.fn("SpaceProcesses.privateStartList")(function* (
   orgId: KinOrgId,
   process: Process,
 ) {
