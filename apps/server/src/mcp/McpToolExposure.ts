@@ -91,6 +91,7 @@ export interface ExposureProfile {
   readonly mode: McpToolExposureMode;
   readonly directTools: ReadonlySet<string>;
   readonly searchDescription?: string;
+  readonly callHint?: (name: string) => string;
 }
 
 export const make = (
@@ -159,7 +160,12 @@ export const make = (
           }
           break;
         }
-        return results;
+        return profile?.callHint
+          ? results.map((tool) => ({
+              ...tool,
+              description: `${profile.callHint!(tool.name)} ${tool.description}`,
+            }))
+          : results;
       }
       if (found.length > 0) {
         load(

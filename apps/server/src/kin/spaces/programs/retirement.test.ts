@@ -11,6 +11,7 @@ import { run, person, actor, at, chief, drain, reasonOf, type Ctx } from "./work
 import { control, propose } from "./lifecycle.ts";
 import type { Process } from "./model.ts";
 import { cards } from "./store.ts";
+import { directKey } from "../../lead/LeadAccess.ts";
 // Changing and retiring Space workflows. Invented company and work only.
 const runs = (ctx: Ctx, id: string) =>
   ctx.sql<{ status: string }>`SELECT status FROM kin_process_runs
@@ -175,6 +176,108 @@ it.effect(
         }
       }),
     ),
+);
+
+it.effect("a pause by another owner tells the maker once, from the screen or a Chief", () =>
+  run((ctx) =>
+    Effect.gen(function* () {
+      const { orgId, personId, sql } = ctx;
+      const meera = KinPersonId.make("meera");
+      const member = KinPersonId.make("member");
+      yield* sql`INSERT INTO kin_people(person_id,org_id,handle,display_name,access,created_at) VALUES
+      (${meera},${orgId},'meera','Meera','co_owner',${at}),
+      (${member},${orgId},'member','Member','member',${at})`;
+      yield* scopesNamed(orgId);
+      const who = (id: KinPersonId) => ({ _tag: "person" as const, orgId, personId: id });
+      const meeraChat = (yield* (yield* KinChatService).createDirect(who(meera), {
+        orgId,
+        agentId: chief,
+      })).chatId;
+      const told = (to: KinPersonId) =>
+        sql<{ body: string }>`SELECT m.body FROM kin_messages m
+          JOIN kin_chats c ON c.org_id = m.org_id AND c.chat_id = m.chat_id
+          WHERE m.org_id = ${orgId} AND c.direct_key = ${directKey(to, chief)}
+            AND m.body LIKE '% paused “%' ORDER BY m.seq`.pipe(
+          Effect.map((rows) => rows.map((row) => row.body)),
+        );
+      const tap = (as: KinPersonId, id: string, action: "activate" | "pause", rev: number) =>
+        Effect.gen(function* () {
+          const caller = KinSpaces.personCaller([who(as)], orgId, "kin.spaces.shape");
+          if (!("person" in caller)) return yield* caller;
+          return yield* KinSpaces.shape(caller, {
+            orgId,
+            space: "tasks",
+            processAction: { id, action, rev, requestId: action + as + rev },
+          });
+        });
+      // Meera asks her Chief in her own chat with it: this turn is hers.
+      const [seat] = yield* sql<{ memberId: string }>`SELECT member_id AS "memberId"
+        FROM kin_chat_members WHERE chat_id = ${meeraChat} AND person_id = ${meera}`;
+      yield* sql`INSERT INTO kin_messages (message_id, org_id, chat_id, seq, author_kind, author_person_id,
+          author_member_id, author_role, kind, body, mentions_json, status, created_at)
+        VALUES ('meera-ask', ${orgId}, ${meeraChat}, 1000, 'human', ${meera}, ${seat!.memberId},
+          'member', 'text', 'Pause the weekly numbers.', '[]', 'posted', ${at})`;
+      yield* sql`INSERT INTO kin_wakeups (wakeup_id, org_id, agent_id, thread_id, model, started_at,
+          status, event_ids, audience)
+        VALUES ('meera-wake', ${orgId}, ${chief}, 'chief-thread', 'test', 0, 'running',
+          '["meera-event"]', 'owner_only')`;
+      const event = {
+        _tag: "chat.message",
+        orgId,
+        agentId: chief,
+        eventId: "meera-event",
+        receivedAt: at,
+        dedupeKey: null,
+        provenance: { _tag: "human", personId: meera, memberId: seat!.memberId },
+        chatId: meeraChat,
+        messageId: "meera-ask",
+      };
+      yield* sql`INSERT INTO kin_events (event_id, org_id, agent_id, tag, priority, json, received_at,
+          queued_at, state, wakeup_id)
+        VALUES ('meera-event', ${orgId}, ${chief}, 'chat.message', 'P0', ${JSON.stringify(event)},
+          0, 0, 'claimed', 'meera-wake')`;
+      const byChief = KinSpaces.workflow(
+        { orgId, personId: meera, agentId: chief, space: "tasks" },
+        "meera-wake",
+        { action: "pause", target: "Weekly numbers" },
+      );
+
+      const id = (yield* draft(ctx, { ...reviewed, name: "Weekly numbers" })).id;
+      yield* tap(personId, id, "activate", 1);
+      yield* Effect.flip(tap(member, id, "pause", 2));
+      assert.deepStrictEqual(yield* told(personId), []);
+      const [maker] = yield* sql<{ name: string }>`SELECT display_name AS name FROM kin_people
+        WHERE org_id = ${orgId} AND person_id = ${personId}`;
+      assert.include((yield* byChief).receipt, `${maker!.name} can resume it.`);
+      const notice = "Meera paused “Weekly numbers” on Tasks. You can turn it back on there.";
+      assert.deepStrictEqual(yield* told(personId), [notice]);
+      yield* Effect.flip(byChief);
+      yield* Effect.flip(tap(meera, id, "pause", 3));
+      assert.deepStrictEqual(yield* told(personId), [notice]);
+      assert.deepStrictEqual(yield* told(meera), []);
+
+      yield* tap(personId, id, "activate", 3);
+      yield* tap(personId, id, "pause", 4);
+      assert.deepStrictEqual(yield* told(personId), [notice]);
+      yield* tap(personId, id, "activate", 5);
+      yield* tap(meera, id, "pause", 6);
+      assert.deepStrictEqual(yield* told(personId), [notice, notice]);
+      assert.deepStrictEqual(yield* told(meera), []);
+      const resume = propose({ ...actor(ctx), personId: meera }, "resume", {
+        action: "resume",
+        target: "Weekly numbers",
+      }).pipe(Effect.flip);
+      assert.strictEqual(
+        (yield* resume).message,
+        `Only ${maker!.name} can turn on or run “Weekly numbers”.`,
+      );
+      yield* sql`UPDATE kin_people SET access='member' WHERE org_id=${orgId} AND person_id=${personId}`;
+      assert.strictEqual(
+        (yield* resume).message,
+        `${maker!.name} is no longer an owner or co-owner, so nobody can turn on or run “Weekly numbers”. You can remove it in its Space.`,
+      );
+    }),
+  ),
 );
 
 it.effect("owners can retire only inactive shared workflows left by a former owner", () =>

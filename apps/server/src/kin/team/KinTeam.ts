@@ -192,6 +192,8 @@ const Json = Schema.fromJsonString(Schema.Unknown);
 const decodeJson = Schema.decodeUnknownSync(Json);
 const encodeJson = Schema.encodeSync(Json);
 const NOTHING = "Nothing was posted.";
+// Its share of the host unit's 30 s stop window, beside the other writes a stop waits for.
+const SAVE_BOUND = "10 seconds";
 const refuse = (message: string) =>
   new KinChatError({ reason: "not_allowed", message: `${message} ${NOTHING}` });
 const missing = (message = "Avalon Flow record not found.") =>
@@ -254,6 +256,7 @@ const make = Effect.gen(function* () {
   const hub = yield* KinChatHub;
   const queue = yield* KinEventQueue;
   const stop = yield* Effect.serviceOption(KinStop);
+  const serviceScope = yield* Effect.scope;
   const access = Effect.provideService(SqlClient.SqlClient, sql);
   const lead = (scope: McpInvocationScope) =>
     resolveLead(scope).pipe(
@@ -563,9 +566,29 @@ const make = Effect.gen(function* () {
           messageId: last.messageId,
           ...(outsideSource === undefined ? {} : { outsideSource }),
         });
-        // Saving it is a git commit; the turn that ended the discussion doesn't wait for it.
+        // Saving it writes the memory store; the turn that ended the discussion doesn't wait for
+        // it. Started at once and past a server stop, which waits up to SAVE_BOUND for it.
         yield* sql.afterCommit(
-          memory.value.recordDecision(orgId, decision).pipe(Effect.forkDetach, Effect.asVoid),
+          memory.value.recordDecision(orgId, decision).pipe(
+            Effect.timeoutOption(SAVE_BOUND),
+            Effect.flatMap((saved) =>
+              Option.isSome(saved)
+                ? Effect.void
+                : Effect.logWarning("Kin gave up saving a decision to memory", {
+                    orgId,
+                    itemId: decision.itemId,
+                  }),
+            ),
+            Effect.catchCause((cause) =>
+              Effect.logWarning("Kin couldn't save a decision to memory", {
+                orgId,
+                itemId: decision.itemId,
+                cause,
+              }),
+            ),
+            Effect.forkIn(serviceScope, { startImmediately: true, uninterruptible: true }),
+            Effect.asVoid,
+          ),
         );
       }
     }

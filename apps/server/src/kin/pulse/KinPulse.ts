@@ -1147,7 +1147,9 @@ export const tick = Effect.fn("KinPulse.tick")(function* (orgId: KinOrgId, at: n
       const drafted = yield* draftWakes({
         ctx,
         open,
-        sees: (personId, some) => visibleTo(orgId, { _tag: "people", people: [personId] }, some),
+        shell,
+        sees: (personId, some) =>
+          visibleTo(orgId, { _tag: "people", people: [personId] }, some, shell),
       });
       if (moved > 0 || expired.length > 0 || sensedNow !== lastSensed.get(orgId))
         yield* refreshes.touch(orgId, "pulse");

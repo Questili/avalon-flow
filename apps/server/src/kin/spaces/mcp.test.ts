@@ -580,7 +580,7 @@ it.effect("space_shape changes only the asker's bar and checks live Space access
     const full = yield* Effect.flip(act("prospects", "pin"));
     assert.strictEqual(
       full.message,
-      "Your bottom bar is full. After Chats: Tasks, Clients, Team board. Which Space should I unpin?",
+      "Your bottom bar is full. Chats stays. Which of Tasks, Clients, Team board should I unpin?",
     );
     const moved = yield* act(team, "first");
     if (!moved.ok) return assert.fail("Move refused");
@@ -977,42 +977,59 @@ it.effect(
     }).pipe(Effect.provide(layer)),
 );
 
-it.effect("space_read hides removed workflows only while a private Space is archived", () =>
-  Effect.gen(function* () {
-    yield* seed;
-    yield* chiefRequest;
-    const made = yield* createDesk();
-    if (!made.ok || !made.space) return assert.fail("Expected a private Space");
-    const caller = KinSpaces.personCaller([owner], orgId, "kin.spaces.shape");
-    if (isChatError(caller)) return yield* caller;
-    const space = made.space;
-    const target = { orgId, space };
-    yield* SpaceTools.shape(scope, {
-      space,
-      workflow: {
-        draft: {
-          name: "File receipts",
-          start: { when: "button" },
-          steps: [{ action: "createTask", with: { title: "Check receipts" } }],
+it.effect.each([false, true])(
+  "space_read hides removed workflows only while their Space is archived (team: %s)",
+  (team) =>
+    Effect.gen(function* () {
+      yield* seed;
+      yield* chiefRequest;
+      const made = yield* createDesk(team);
+      if (!made.ok || !made.space) return assert.fail("Expected a Space");
+      const caller = KinSpaces.personCaller([owner], orgId, "kin.spaces.shape");
+      if (isChatError(caller)) return yield* caller;
+      const space = made.space;
+      const target = { orgId, space };
+      yield* SpaceTools.shape(scope, {
+        space,
+        workflow: {
+          draft: {
+            name: "File receipts",
+            start: { when: "button" },
+            steps: [{ action: "createTask", with: { title: "Check receipts" } }],
+          },
         },
-      },
-    });
-    const flow = (yield* KinSpaces.view([owner], target)).processes![0]!;
-    yield* KinSpaces.shape(caller, {
-      ...target,
-      processAction: { id: flow.id, rev: flow.rev, action: "remove", requestId: "remove-private" },
-    });
-    const read = SpaceTools.read(scope, { space });
-    assert.deepStrictEqual((yield* read).removedWorkflows, [
-      { id: flow.id, name: "File receipts", rev: 2, version: 1 },
-    ]);
-    const archived = yield* KinSpaces.shape(caller, { ...target, rev: made.rev, archive: true });
-    assert.isUndefined((yield* read).removedWorkflows);
-    yield* KinSpaces.shape(caller, { ...target, rev: archived.rev, archive: false });
-    assert.deepStrictEqual((yield* read).removedWorkflows, [
-      { id: flow.id, name: "File receipts", rev: 2, version: 1 },
-    ]);
-  }).pipe(Effect.provide(layer)),
+      });
+      const flow = (yield* KinSpaces.view([owner], target)).processes![0]!;
+      yield* KinSpaces.shape(caller, {
+        ...target,
+        processAction: {
+          id: flow.id,
+          rev: flow.rev,
+          action: "remove",
+          requestId: "remove-private",
+        },
+      });
+      const read = SpaceTools.read(scope, { space });
+      assert.deepStrictEqual((yield* read).removedWorkflows, [
+        { id: flow.id, name: "File receipts", rev: 2, version: 1 },
+      ]);
+      const archived = yield* KinSpaces.shape(caller, {
+        ...target,
+        rev: made.rev,
+        archive: true,
+        ...(team ? { team } : {}),
+      });
+      assert.isUndefined((yield* read).removedWorkflows);
+      yield* KinSpaces.shape(caller, {
+        ...target,
+        rev: archived.rev,
+        archive: false,
+        ...(team ? { team } : {}),
+      });
+      assert.deepStrictEqual((yield* read).removedWorkflows, [
+        { id: flow.id, name: "File receipts", rev: 2, version: 1 },
+      ]);
+    }).pipe(Effect.provide(layer)),
 );
 
 it.effect(
@@ -2802,6 +2819,10 @@ it.effect(
         workflow: { action: "pause", target: name },
       }).pipe(Effect.flip);
       assert.match(member.message, /Only the owner or a co-owner/);
+      assert.strictEqual(
+        yield* refused(SpaceTools.read(scope, { space: "tasks", workflow: name })),
+        "not_found",
+      );
     }).pipe(Effect.provide(layer)),
 );
 

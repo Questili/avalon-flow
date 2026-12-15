@@ -48,6 +48,8 @@ export const KIN_NO_HOST = {
   linkFromBrowser: msg(
     "Ask whoever runs your team's Avalon Flow to make a join link in Settings → Team → Add teammate → Make link, then open it in your browser.",
   ),
+  /** A host that refused this device's session: back in through a new link. */
+  signInAgain: msg("Sign in again"),
 };
 
 /**

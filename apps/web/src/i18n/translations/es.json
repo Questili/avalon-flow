@@ -25755,5 +25755,7 @@
   "c76c3a8105e439f3": "Mostrar opciones",
   "2824efb5d344ebb9": "Vista",
   "338b2d08f8cf87d1": ["Nueva respuesta de ", ["name"]],
-  "2536ef25a1531f9a": [["name"], " elegido"]
+  "2536ef25a1531f9a": [["name"], " elegido"],
+  "7dc2b1e0aa9ec694": "Los códigos de recuperación son para el propietario y los copropietarios. Si eres compañero de equipo, pide un enlace de invitación nuevo al propietario.",
+  "fe30900a1ff861e2": ["Se cerró la sesión de ", ["name"], " en este navegador"]
 }

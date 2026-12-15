@@ -100,7 +100,7 @@ import {
 } from "./goals.ts";
 import { FieldInputs, RawRecordFields, turnFiles, typedFields } from "./leadFields.ts";
 import * as KinShell from "../shell/KinShell.ts";
-import { sectionOfKey } from "../shell/sections.ts";
+import { placeOfList, sectionOfKey } from "../shell/sections.ts";
 import * as Deals from "./deals.ts";
 import { dealValueSeen, dealValuesSeen } from "./dealValues.ts";
 import { stagesOf } from "./dealStages.ts";
@@ -195,6 +195,7 @@ import {
   listLinksFor,
   crmSeenBy,
   allSeeClients,
+  placesOffNote,
   crmVisible,
   KIN_OWNER_LEVEL,
   TEAM_REFUSED,
@@ -475,6 +476,8 @@ export const QueryResult = Schema.Struct({
   sensitive: Schema.optional(Schema.Literal(true)),
   /** A text search that found nothing outside clients and contacts: what text matches. */
   textNote: Schema.optional(Schema.String),
+  /** A place this turn's person doesn't have keeps rows or details out: say it as written. */
+  placeNote: Schema.optional(Schema.String),
   withoutText: Schema.optional(Schema.Number).annotate({
     description:
       "Clients or contacts: how many the same query finds without text, which matches only their own words, never what kind of business they are.",
@@ -2692,8 +2695,15 @@ const runQuery = Effect.fnUntraced(function* (lead: Lead, input: typeof QueryInp
   const next = page.total > shownTo && page.rows.length > 0 ? { next: shownTo } : {};
   const now = yield* Clock.currentTimeMillis;
   const keys = input.summary === true ? { keys: page.rows.map((row) => row.key) } : undefined;
+  const place =
+    team === undefined || list === undefined ? undefined : placeOfList(list.builtIn ?? list.id);
+  const placeNote =
+    team === undefined || place === undefined
+      ? undefined
+      : yield* placesOffNote(lead.orgId, team.people, [place]);
+  const placeSaid = placeNote === undefined ? {} : { placeNote };
   if (team !== undefined && keys !== undefined)
-    return { asOf: iso(now), total: page.total, records: [], ...keys, ...next };
+    return { asOf: iso(now), total: page.total, records: [], ...keys, ...next, ...placeSaid };
   const view = yield* viewFor(lead, page.rows);
   const deals = keys === undefined ? yield* dealsShown(lead, team, view, page.rows) : undefined;
   const reader = (yield* privateTo(lead).pipe(Effect.orElseSucceed(() => null))) ?? undefined;
@@ -2758,6 +2768,7 @@ const runQuery = Effect.fnUntraced(function* (lead: Lead, input: typeof QueryInp
       ...next,
       ...withoutText,
       ...textNote,
+      ...placeSaid,
     };
     return shown;
   }

@@ -8,6 +8,7 @@ import {
   ThreadId,
 } from "@t3tools/contracts";
 import * as Effect from "effect/Effect";
+import * as Option from "effect/Option";
 import * as SqlClient from "effect/sql/SqlClient";
 
 import { toPersistenceSqlError } from "../../../persistence/Errors.ts";
@@ -187,3 +188,44 @@ export const tellOwnersOrphaned = Effect.fn("KinPrograms.tellOwnersOrphaned")(fu
       );
   }
 });
+
+/**
+ * Tells a workflow's maker, once per pause, in their own chat with the Chief of staff, that
+ * someone else paused it. Called after the pause commits; pausing one's own tells nobody.
+ */
+export const tellMakerPaused = Effect.fn("KinPrograms.tellMakerPaused")(
+  function* (input: {
+    readonly orgId: KinOrgId;
+    readonly by: KinPersonId;
+    readonly id: string;
+    readonly space: string;
+  }) {
+    const chats = yield* Effect.serviceOption(KinChatService);
+    if (Option.isNone(chats)) return;
+    const sql = yield* SqlClient.SqlClient;
+    const [row] = yield* sql<{
+      maker: KinPersonId;
+      agentId: KinAgentId;
+      rev: number;
+      name: string;
+      by: string;
+    }>`SELECT p.person_id AS maker, p.agent_id AS "agentId", p.rev,
+      json_extract(v.body, '$.name') AS name, b.display_name AS by
+    FROM kin_space_processes p JOIN kin_process_versions v USING(org_id,process_id,version)
+    JOIN kin_people m ON m.org_id = p.org_id AND m.person_id = p.person_id AND m.removed_at IS NULL
+    JOIN kin_people b ON b.org_id = p.org_id AND b.person_id = ${input.by}
+    WHERE p.org_id = ${input.orgId} AND p.process_id = ${input.id} AND p.status = 'paused'
+      AND p.person_id <> ${input.by}`;
+    if (!row) return;
+    yield* sendPrivate({
+      orgId: input.orgId,
+      personId: row.maker,
+      agentId: row.agentId,
+      token: `paused:${input.id}:${row.rev}`,
+      text: `${row.by} paused “${escape(row.name, "”")}” on ${input.space}. You can turn it back on there.`,
+    }).pipe(Effect.provideService(KinChatService, chats.value));
+  },
+  Effect.catchCause((cause) =>
+    Effect.logWarning("Kin couldn't tell a maker their workflow paused", { cause }),
+  ),
+);

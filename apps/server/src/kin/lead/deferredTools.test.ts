@@ -151,7 +151,7 @@ it("an exact-name search can return each deferred tool in full within the proxy 
         tools: [
           {
             name: tool.name,
-            description: Tool.getDescription(tool) ?? "",
+            description: `${kinExposure.callHint(tool.name)} ${Tool.getDescription(tool) ?? ""}`,
             inputSchema: advertisedJsonSchema(tool, { kin: true }),
           },
         ],
@@ -232,6 +232,11 @@ it("describes draft workflow activation, team scope, kin_place about, and files_
   const spaceShapeDesc = Tool.getDescription(KinWorkToolkit.tools.space_shape) ?? "";
   assert.notInclude(spaceShapeDesc, "owner activates");
   assert.include(spaceShapeDesc, "person who asked turns it on");
+  assert.include(spaceShapeDesc.slice(0, 200).toLowerCase(), "pause a workflow");
+  assert.include(spaceShapeDesc, '"source":{"list":"deals","sort":{"field":"due","dir":"asc"}}');
+
+  const pipelineSchema = advertisedJsonSchema(KinSalesToolkit.tools.pipeline_read, { kin: true });
+  assert.notInclude((pipelineSchema.required as ReadonlyArray<string> | undefined) ?? [], "view");
 
   for (const name of ["space_read", "space_shape"] as const) {
     const schema = advertisedJsonSchema(KinWorkToolkit.tools[name], { kin: true });
