@@ -30,6 +30,7 @@ import * as FileSystem from "effect/FileSystem";
 import * as HttpClient from "effect/http/HttpClient";
 import * as Layer from "effect/Layer";
 import * as Option from "effect/Option";
+import * as Result from "effect/Result";
 import * as Schema from "effect/Schema";
 import * as Redacted from "effect/Redacted";
 import * as Semaphore from "effect/Semaphore";
@@ -111,6 +112,8 @@ const asKinError = (cause: unknown) =>
 const CHECK_TTL_MS = 10 * 60_000;
 /** Taps wake the scheduler at once; this pass only reads back what went out. */
 const TICK = Duration.minutes(5);
+/** Bounded wait for one mutating provider call inside an uninterruptible hand-off. */
+const HANDOFF_TIMEOUT = Duration.seconds(15);
 /** How late a confirmed post may still go, in the words its card uses. */
 const LATE_MINUTES = Math.round(LATE_MS / 60_000);
 const SOCIAL_SEAT =
@@ -273,11 +276,14 @@ const make = Effect.fn("KinSocial.make")(function* (provider: SocialProvider) {
     );
   });
 
-  const run = <A>(effect: Effect.Effect<A, SocialProviderError, HttpClient.HttpClient>) =>
+  const run = <A>(
+    effect: Effect.Effect<A, SocialProviderError, HttpClient.HttpClient>,
+    timeout: Duration.Input = Duration.seconds(30),
+  ) =>
     effect.pipe(
       Effect.provideService(HttpClient.HttpClient, http),
       Effect.timeoutOrElse({
-        duration: Duration.seconds(30),
+        duration: timeout,
         orElse: () =>
           Effect.fail(
             new SocialProviderError({
@@ -287,6 +293,8 @@ const make = Effect.fn("KinSocial.make")(function* (provider: SocialProvider) {
           ),
       }),
     );
+
+  const statusUnconfirmed = `Status not confirmed. Check the post at ${provider.label}.`;
 
   const ownerOf = Effect.fn("KinSocial.ownerOf")(function* (
     people: ReadonlyArray<PersonIdentity>,
@@ -1004,15 +1012,11 @@ const make = Effect.fn("KinSocial.make")(function* (provider: SocialProvider) {
           `An earlier attempt may have reached ${provider.label}, so it can't be edited here. Check the post there.`,
         );
       if (!(yield* canManageDrafts(lead))) return yield* ownDraftChat;
-      // (b) Outside any transaction: cancel the provider's copy first so SQLite's writer never waits on the network.
+      // (b) Outside any transaction: read status first (interruptible), then take back & record together.
+      let key: SocialKey | undefined;
+      let needsCancel = false;
       if (servicePostId !== null) {
-        const key = yield* keyOf(group);
-        const unchanged = (error: SocialProviderError) =>
-          error.kind === "unavailable" || error.kind === "rate_limit"
-            ? unavailable(
-                `Couldn't take the scheduled post back from ${provider.label} just now, so nothing changed. ${error.message}`,
-              )
-            : invalid(error.message);
+        key = yield* keyOf(group);
         // The service decides: it also accepts a cancel of a post it has started sending, which may
         // still go out, so only one it still holds, before its time, is taken back.
         const unchecked = `Couldn't check the post at ${provider.label}, so nothing changed.`;
@@ -1040,14 +1044,7 @@ const make = Effect.fn("KinSocial.make")(function* (provider: SocialProvider) {
           return yield* invalid(
             `${provider.label} is publishing that post now, so it wasn't edited.`,
           );
-        if (seen.state === "scheduled")
-          yield* run(provider.cancel(key, servicePostId)).pipe(
-            Effect.catchIf(
-              (error) => error.kind === "not_found",
-              () => Effect.void,
-            ),
-            Effect.mapError(unchanged),
-          );
+        needsCancel = seen.state === "scheduled";
       }
       const takenBack =
         servicePostId === null
@@ -1055,7 +1052,7 @@ const make = Effect.fn("KinSocial.make")(function* (provider: SocialProvider) {
           : ` It was taken back from ${provider.label}, so it is not scheduled now: draft it again.`;
       // (c) One short transaction: guarded UPDATE matching the exact cancelled service_post_id plus card refresh.
       const nextState = fresh.cardId === null ? "draft" : "proposed";
-      const saved = yield* Effect.gen(function* () {
+      const saveEdit = Effect.gen(function* () {
         const currentNow = yield* Clock.currentTimeMillis;
         const updated = yield* sql`UPDATE kin_social_posts SET account_id = ${account.accountId},
               caption = ${caption}, media_json = ${mediaJson}, at_ms = ${atMs},
@@ -1074,12 +1071,79 @@ const make = Effect.fn("KinSocial.make")(function* (provider: SocialProvider) {
             input.media === undefined ? undefined : { postId, media },
           );
         return true;
-      }).pipe(
-        sql.withTransaction,
-        Effect.scoped,
-        Effect.provide(context),
-        Effect.mapError(() => unavailable(`Avalon Flow couldn't save the edit.${takenBack}`)),
-      );
+      }).pipe(sql.withTransaction, Effect.scoped, Effect.provide(context));
+      const saved = needsCancel
+        ? yield* Effect.uninterruptible(
+            Effect.gen(function* () {
+              // Mark unconfirmed before calling cancel so a hard kill cannot leave a clean "scheduled" row;
+              // stamp polled_at so no pass races this row during the bounded 15s cancel window.
+              const claimNow = yield* Clock.currentTimeMillis;
+              const claimed = yield* sql`UPDATE kin_social_posts
+                    SET reason = ${statusUnconfirmed}, polled_at = ${claimNow},
+                      updated_at = ${claimNow}
+                  WHERE org_id = ${lead.orgId} AND post_id = ${postId}
+                    AND state = 'scheduled' AND service_post_id IS ${servicePostId}
+                  RETURNING post_id`;
+              if (claimed.length === 0)
+                return yield* invalid(
+                  "That post is already publishing or has been published, so it can't be edited now.",
+                );
+              const cancelled = yield* run(
+                provider.cancel(key!, servicePostId!),
+                HANDOFF_TIMEOUT,
+              ).pipe(
+                Effect.catchIf(
+                  (error) => error.kind === "not_found",
+                  () => Effect.void,
+                ),
+                Effect.result,
+              );
+              if (Result.isFailure(cancelled)) {
+                const error = cancelled.failure;
+                if (error.kind !== "unavailable" && error.kind !== "conflict") {
+                  yield* sql`UPDATE kin_social_posts
+                        SET reason = ${fresh.reason}, polled_at = ${fresh.polledAt}
+                      WHERE org_id = ${lead.orgId} AND post_id = ${postId}
+                        AND state = 'scheduled' AND service_post_id IS ${servicePostId}
+                        AND reason = ${statusUnconfirmed}`.pipe(Effect.ignore);
+                  return yield* error.kind === "rate_limit"
+                    ? unavailable(
+                        `Couldn't take the scheduled post back from ${provider.label} just now, so nothing changed. ${error.message}`,
+                      )
+                    : invalid(error.message);
+                }
+                yield* Effect.gen(function* () {
+                  const failedAt = yield* Clock.currentTimeMillis;
+                  yield* sql`UPDATE kin_social_posts
+                        SET reason = ${statusUnconfirmed}, polled_at = NULL,
+                          updated_at = ${failedAt}
+                      WHERE org_id = ${lead.orgId} AND post_id = ${postId}
+                        AND state = 'scheduled' AND service_post_id IS ${servicePostId}`;
+                  if (fresh.cardId !== null) yield* Cards.refreshWeekCard(lead.orgId, fresh.cardId);
+                }).pipe(sql.withTransaction, Effect.provide(context), Effect.ignore);
+                return yield* unavailable(
+                  `Couldn't confirm taking the scheduled post back from ${provider.label}. Check the post there. ${error.message}`,
+                );
+              }
+              const savedResult = yield* saveEdit.pipe(Effect.result);
+              if (Result.isFailure(savedResult)) {
+                yield* Effect.gen(function* () {
+                  const failedAt = yield* Clock.currentTimeMillis;
+                  yield* sql`UPDATE kin_social_posts
+                        SET state = 'cancelled', reason = ${`Removed at ${provider.label}.`},
+                          polled_at = ${failedAt}, updated_at = ${failedAt}
+                      WHERE org_id = ${lead.orgId} AND post_id = ${postId}
+                        AND state = 'scheduled' AND service_post_id IS ${servicePostId}`;
+                  if (fresh.cardId !== null) yield* Cards.refreshWeekCard(lead.orgId, fresh.cardId);
+                }).pipe(sql.withTransaction, Effect.provide(context), Effect.ignore);
+                return yield* unavailable(`Avalon Flow couldn't save the edit.${takenBack}`);
+              }
+              return savedResult.success;
+            }),
+          )
+        : yield* saveEdit.pipe(
+            Effect.mapError(() => unavailable(`Avalon Flow couldn't save the edit.${takenBack}`)),
+          );
       if (!saved)
         return yield* invalid(
           servicePostId !== null
@@ -1323,9 +1387,24 @@ const make = Effect.fn("KinSocial.make")(function* (provider: SocialProvider) {
     // A saved id is at the service already: read it, and retry only one that failed.
     if (post.servicePostId !== null) {
       const seen = yield* run(provider.status(key, post.servicePostId));
-      const after =
-        seen.state === "failed" ? yield* run(provider.retry(key, post.servicePostId)) : seen;
-      return yield* settle(post, after.state, after.url, after.reason, now);
+      if (seen.state !== "failed")
+        return yield* settle(post, seen.state, seen.url, seen.reason, now);
+      return yield* Effect.uninterruptible(
+        Effect.gen(function* () {
+          const retried = yield* run(
+            provider.retry(key, post.servicePostId!),
+            HANDOFF_TIMEOUT,
+          ).pipe(Effect.result);
+          if (Result.isFailure(retried)) return yield* onError(post, retried.failure);
+          return yield* settle(
+            post,
+            retried.success.state,
+            retried.success.url,
+            retried.success.reason,
+            now,
+          );
+        }),
+      );
     }
     // Never send late on our own. A failed account check or upload is not a handover.
     if (post.atMs < now - LATE_MS && (post.confirmedAt ?? 0) < post.atMs)
@@ -1370,44 +1449,54 @@ const make = Effect.fn("KinSocial.make")(function* (provider: SocialProvider) {
               onProgress,
             }),
           );
-    const claimed = yield* sql`UPDATE kin_social_posts SET attempt_at = ${now}
-        WHERE org_id = ${post.orgId} AND post_id = ${post.postId}
-          AND state = 'scheduling' AND attempt_at IS NULL RETURNING post_id`;
-    if (!claimed.length) return;
-    const made = yield* run(
-      provider.schedule(key, {
-        profileId: group.profileId,
-        accountId: account.accountId,
-        platform: account.platform,
-        caption: post.caption,
-        media:
-          uploaded === null || media === null
-            ? null
-            : { url: uploaded.url, mimeType: media.mimeType },
-        at: iso(Math.max(post.atMs, now)),
-        idempotencyKey: idempotencyKey(post),
-      }),
-    ).pipe(
-      // Only a definite refusal releases the claim. Even a fresh Retry after a lost
-      // response must look up the existing handover rather than create another one.
-      Effect.catchIf(
-        (error) => error.kind !== "unavailable" && error.kind !== "conflict",
-        (error) =>
-          Effect.gen(function* () {
-            yield* sql`UPDATE kin_social_posts SET attempt_at = NULL
-            WHERE org_id = ${post.orgId} AND post_id = ${post.postId} AND attempt_at = ${now}`;
-            if (error.kind === "rate_limit") return yield* invalid(error.message);
-            return yield* error;
+    return yield* Effect.uninterruptible(
+      Effect.gen(function* () {
+        const claimed = yield* sql`UPDATE kin_social_posts SET attempt_at = ${now}
+            WHERE org_id = ${post.orgId} AND post_id = ${post.postId}
+              AND state = 'scheduling' AND attempt_at IS NULL RETURNING post_id`;
+        if (!claimed.length) return;
+        const scheduled = yield* run(
+          provider.schedule(key, {
+            profileId: group.profileId,
+            accountId: account.accountId,
+            platform: account.platform,
+            caption: post.caption,
+            media:
+              uploaded === null || media === null
+                ? null
+                : { url: uploaded.url, mimeType: media.mimeType },
+            at: iso(Math.max(post.atMs, now)),
+            idempotencyKey: idempotencyKey(post),
           }),
-      ),
+          HANDOFF_TIMEOUT,
+        ).pipe(Effect.result);
+        if (Result.isFailure(scheduled)) {
+          const error = scheduled.failure;
+          // Only a definite refusal releases the claim. Even a fresh Retry after a lost
+          // response must look up the existing handover rather than create another one.
+          if (error.kind !== "unavailable" && error.kind !== "conflict") {
+            yield* sql`UPDATE kin_social_posts SET attempt_at = NULL
+                WHERE org_id = ${post.orgId} AND post_id = ${post.postId} AND attempt_at = ${now}`;
+            return yield* onError(
+              post,
+              error.kind === "rate_limit" ? invalid(error.message) : error,
+            );
+          }
+          return yield* onError(post, error);
+        }
+        const made = scheduled.success;
+        yield* Effect.gen(function* () {
+          const savedAt = yield* Clock.currentTimeMillis;
+          // Saved whatever the post's state now: an Undo may have landed during the call.
+          yield* sql`UPDATE kin_social_posts SET service_post_id = ${made.id}
+              WHERE org_id = ${post.orgId} AND post_id = ${post.postId}`;
+          yield* sql`UPDATE kin_social_posts SET state = 'scheduled', reason = NULL,
+                updated_at = ${savedAt}
+              WHERE org_id = ${post.orgId} AND post_id = ${post.postId} AND state = ${post.state}`;
+          if (post.cardId !== null) yield* Cards.refreshWeekCard(post.orgId, post.cardId);
+        }).pipe(sql.withTransaction, Effect.provide(context));
+      }),
     );
-    // Saved whatever the post's state now: an Undo may have landed during the call.
-    yield* sql`UPDATE kin_social_posts SET service_post_id = ${made.id}
-        WHERE org_id = ${post.orgId} AND post_id = ${post.postId}`;
-    return yield* setPost(post, {
-      state: "scheduled",
-      reason: null,
-    });
   });
 
   const settle = (
@@ -1433,10 +1522,7 @@ const make = Effect.fn("KinSocial.make")(function* (provider: SocialProvider) {
             })
           : setPost(post, {
               state: "scheduled",
-              reason:
-                state === "unknown"
-                  ? `Status not confirmed. Check the post at ${provider.label}.`
-                  : null,
+              reason: state === "unknown" ? statusUnconfirmed : null,
               polledAt: now,
             });
 
@@ -1457,11 +1543,18 @@ const make = Effect.fn("KinSocial.make")(function* (provider: SocialProvider) {
         return yield* unavailable("The service could already be publishing it.");
       if (status.state !== "scheduled")
         return yield* settle(post, status.state, status.url, status.reason, now);
-      yield* run(provider.cancel(key, id)).pipe(
-        Effect.catchIf(
-          (error) => error.kind === "not_found",
-          () => Effect.void,
-        ),
+      return yield* Effect.uninterruptible(
+        Effect.gen(function* () {
+          const cancelled = yield* run(provider.cancel(key, id), HANDOFF_TIMEOUT).pipe(
+            Effect.catchIf(
+              (error) => error.kind === "not_found",
+              () => Effect.void,
+            ),
+            Effect.result,
+          );
+          if (Result.isFailure(cancelled)) return yield* onError(post, cancelled.failure);
+          return yield* setPost(post, { state: "cancelled", reason: null, polledAt: now });
+        }),
       );
     }
     return yield* setPost(post, { state: "cancelled", reason: null, polledAt: now });
@@ -1494,9 +1587,7 @@ const make = Effect.fn("KinSocial.make")(function* (provider: SocialProvider) {
         post.state === "scheduling" && current.servicePostId === null && post.atMs < now - LATE_MS;
       return yield* setPost(current, {
         state: missed ? "failed" : current.servicePostId !== null ? "scheduled" : post.state,
-        reason: missed
-          ? uncertainDelivery
-          : `Status not confirmed. Check the post at ${provider.label}.`,
+        reason: missed ? uncertainDelivery : statusUnconfirmed,
         polledAt: now,
       });
     }
