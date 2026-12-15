@@ -28,6 +28,7 @@ BUILDS="$HOME/kin-builds"
 DB="$HOME/.t3/userdata/statev2.sqlite"
 BACKUP_DIR="${KIN_UPDATE_BACKUPS:-$HOME/kin-update-backups}"
 SERVICE_ENV="$HOME/.t3/service.env"
+STATE_LOCK="$HOME/.t3/.kin-state.lock"
 AGENT_TOOLS_DIR="${KIN_AGENT_TOOLS_DIR:-/var/lib/kin-agent/tools}"
 AGENT_OPT_DIR="${KIN_AGENT_OPT_DIR:-/opt/kin-agent}"
 # Written by backup.sh after each nightly run.
@@ -514,12 +515,25 @@ restore_previous() {
   return "$ok"
 }
 
+# Non-blocking exclusive lock shared by update.sh and restore.sh so state swaps never overlap.
+acquire_state_lock() {
+  local lock="${1:-$STATE_LOCK}"
+  command -v flock >/dev/null 2>&1 || return 0
+  mkdir -p "$(dirname "$lock")" || return 1
+  exec 8>>"$lock" || return 1
+  flock -n 8
+}
+
 # From a finished build to a running one: stop, back up, switch, start, check, and go back on failure.
 # Every way out ends with one update.sh: line saying what runs now.
 deploy() {
   local sha="$1" build="$2" previous="$3" node_version="$4" before problem
   local has_previous=""
   if [ -n "$previous" ] && [ "$previous" != "$build" ] && [ -f "$previous/apps/server/dist/bin.mjs" ]; then has_previous=1; fi
+  if ! acquire_state_lock; then
+    say "another update or restore is already running ($STATE_LOCK). Nothing changed; the server still runs ${previous:-nothing}."
+    return 1
+  fi
   before="$(db_heads)"
   problem="$(space_short)"
   if [ -n "$problem" ]; then
