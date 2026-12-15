@@ -63,6 +63,7 @@ import * as Repository from "./KinChatRepository.ts";
 import * as Service from "./KinChatService.ts";
 import * as Groups from "./KinGroups.ts";
 import * as Identity from "./KinIdentity.ts";
+import { KinChatService } from "./KinChatServiceKey.ts";
 import { searchMessages } from "./messageSearch.ts";
 import {
   canChatAudienceReadWidget,
@@ -2687,10 +2688,43 @@ it.effect(
   () => {
     const { layer } = makeHarness();
     return Effect.gen(function* () {
-      const { sql, chats, groups, owner, orgId, tech, priya, sam, startWakeup, activeMemberId } =
-        yield* seed;
+      const {
+        sql,
+        chats,
+        groups,
+        people,
+        owner,
+        orgId,
+        tech,
+        priya,
+        sam,
+        meera,
+        startWakeup,
+        activeMemberId,
+      } = yield* seed;
       const find = (who: typeof priya | typeof owner, text: string) =>
         searchMessages([who], { orgId, text, messages: true });
+      // How many chat reads a search makes and how many messages they ask for; `refuse` hides them all.
+      const counted = (who: typeof priya | typeof owner, text: string, refuse = false) =>
+        Effect.gen(function* () {
+          const service = yield* KinChatService;
+          let reads = 0;
+          let read = 0;
+          const hits = yield* find(who, text).pipe(
+            Effect.provideService(KinChatService, {
+              ...service,
+              history: (identity, input, messageIds, options) => {
+                reads++;
+                read += messageIds?.length ?? 0;
+                const page = service.history(identity, input, messageIds, options);
+                return refuse
+                  ? page.pipe(Effect.map((shown) => ({ ...shown, messages: [] })))
+                  : page;
+              },
+            }),
+          );
+          return { hits, reads, read };
+        });
 
       const launch = yield* groups.create([owner], {
         orgId,
@@ -2779,7 +2813,7 @@ it.effect(
       assert.include(ownerSees, "Zebra owner-only margin");
       assert.notInclude(ownerSees, "Zebra withdrawn words");
 
-      // Cards for the owner level name a client she is shown nothing of.
+      // Cards for the owner level name a client she is shown nothing of; card text is never searched.
       const asked = yield* chats.send(priya, {
         chatId: launch.chatId,
         body: "Any cards?",
@@ -2794,8 +2828,7 @@ it.effect(
         authorMemberId: yield* activeMemberId(launch.chatId, priya.personId),
         audience: "shared",
       });
-      // More of them than one read of candidates holds, all newer than what she may find.
-      for (let card = 0; card < 55; card++)
+      for (let card = 0; card < 3; card++)
         yield* chats.postAsk(
           {
             _tag: "agent",
@@ -2826,13 +2859,94 @@ it.effect(
       // The agent's words on each card's message: the reader the card is withheld from gets a notice instead.
       yield* sql`UPDATE kin_messages SET body = 'Zebra Holdings retainer: approve?'
         WHERE org_id = ${orgId} AND chat_id = ${launch.chatId} AND widget_id IS NOT NULL`;
-      assert.lengthOf(yield* find(owner, "holdings"), 20);
+      assert.deepStrictEqual((yield* counted(owner, "holdings")).reads, 0);
+      assert.deepStrictEqual(yield* counted(priya, "holdings"), { hits: [], reads: 0, read: 0 });
 
+      // Chats she can't open now are never read for her, though her member row may still be there.
+      const team = yield* KinTeam.KinTeam;
+      const room = yield* team.ensureRoom(orgId);
+      yield* chats.send(meera, {
+        chatId: room.chatId,
+        body: "Quokka Team room note",
+        clientMessageId: "search-team",
+      });
+      // Demoted with her Team-room row still active, as before `ensureRoom` next runs.
+      yield* sql`UPDATE kin_people SET access = 'member'
+        WHERE org_id = ${orgId} AND person_id = ${meera.personId}`;
+      const shut = (title: string) =>
+        Effect.gen(function* () {
+          const chat = yield* groups.create([owner], {
+            orgId,
+            title,
+            agentIds: [],
+            personIds: [priya.personId],
+          });
+          yield* chats.send(owner, {
+            chatId: chat.chatId,
+            body: `Quokka ${title} note`,
+            clientMessageId: `search-${title}`,
+          });
+          return chat.chatId;
+        });
+      // A task chat whose task she doesn't see, an invoice chat whose invoice she doesn't see, an archived chat.
+      yield* sql`UPDATE kin_chats SET task_record_id = 'task-not-hers'
+        WHERE org_id = ${orgId} AND chat_id = ${yield* shut("Task")}`;
+      yield* sql`UPDATE kin_chats SET team_id = 'invoice:inv-not-hers'
+        WHERE org_id = ${orgId} AND chat_id = ${yield* shut("Invoice")}`;
+      yield* sql`UPDATE kin_chats SET archived_at = ${AT}
+        WHERE org_id = ${orgId} AND chat_id = ${yield* shut("Archived")}`;
+      assert.deepStrictEqual(yield* counted(meera, "quokka"), { hits: [], reads: 0, read: 0 });
+      assert.deepStrictEqual(yield* counted(priya, "quokka"), { hits: [], reads: 0, read: 0 });
+      // The words do match: the owner opens the Team room and the task chat.
+      assert.sameMembers(
+        (yield* find(owner, "quokka")).map((hit) => hit.chat),
+        ["Team room", "Task"],
+      );
+      // A removed person: nothing, not even chats they were in.
+      assert.lengthOf(yield* find(sam, "zebra board"), 1);
+      yield* people.removeAccess(ownerSession, { orgId, personId: sam.personId });
+      assert.deepStrictEqual(yield* counted(sam, "zebra board"), { hits: [], reads: 0, read: 0 });
+
+      // Lower case finds a word at the start of a sentence, or in capitals, in other alphabets too.
+      for (const [line, at] of [
+        ["Привет команда", 0],
+        ["ПРИВЕТ всем", 1],
+        ["и снова привет", 2],
+        ["Über den Plan", 3],
+        ["ÜBER ALLES", 4],
+        ["darüber über uns", 5],
+      ] as const)
+        yield* chats.send(owner, {
+          chatId: launch.chatId,
+          body: line,
+          clientMessageId: `search-case-${at}`,
+        });
+      for (const typed of ["привет", "Привет", "ПРИВЕТ"])
+        assert.lengthOf(yield* find(priya, typed), 3, typed);
+      for (const typed of ["über", "Über", "ÜBER"])
+        assert.lengthOf(yield* find(priya, typed), 3, typed);
+
+      // Hidden matches take no slot: her answer is what it was.
       const after = yield* find(priya, "zebra");
       assert.deepStrictEqual(after, mine);
       assert.notInclude(JSON.stringify(after), "Holdings");
-      assert.deepStrictEqual(yield* find(priya, "holdings"), []);
       assert.deepStrictEqual(yield* find(priya, "zebra board"), []);
+
+      // Work is capped: 210 matches `history` refuses are read 200 at most, and the search still answers.
+      for (let line = 0; line < 210; line++)
+        yield* chats.send(owner, {
+          chatId: launch.chatId,
+          body: `Wombat line ${line}`,
+          clientMessageId: `search-wombat-${line}`,
+        });
+      assert.deepStrictEqual(yield* counted(priya, "wombat", true), {
+        hits: [],
+        reads: 4,
+        read: 200,
+      });
+      const shown = yield* counted(priya, "wombat");
+      assert.lengthOf(shown.hits, 20);
+      assert.strictEqual(shown.read, 50);
     }).pipe(Effect.provide(layer));
   },
 );
