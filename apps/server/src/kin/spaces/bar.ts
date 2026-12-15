@@ -5,6 +5,7 @@ import {
   type KinShell,
 } from "@t3tools/contracts";
 import * as Effect from "effect/Effect";
+import * as Option from "effect/Option";
 import * as Schema from "effect/Schema";
 import * as SqlClient from "effect/sql/SqlClient";
 
@@ -23,10 +24,12 @@ type Spaces = ReadonlyArray<{
   readonly archived?: true;
 }>;
 // Only the visible bar is limited to three. Keep the same tab validation for dormant pins.
+const TabSchema = KinSpaceSetBarInput.fields.tabs.members[0].value;
+const isBarTab = Schema.is(TabSchema);
+const RawTabsJson = Schema.fromJsonString(Schema.NullOr(Schema.Array(Schema.Unknown)));
+const decodeRaw = Schema.decodeUnknownOption(RawTabsJson);
 const TabsJson = Schema.fromJsonString(
-  Schema.NullOr(
-    Schema.Array(KinSpaceSetBarInput.fields.tabs.members[0].value).check(Schema.isUnique()),
-  ),
+  Schema.NullOr(Schema.Array(TabSchema).check(Schema.isUnique())),
 );
 const decode = Schema.decodeUnknownEffect(TabsJson);
 const encode = Schema.encodeEffect(TabsJson);
@@ -80,12 +83,49 @@ const visible = (spaces: Spaces, bar: KinSpaceBar, shell?: KinShell, deals = fal
   return { bar: { team: choice(bar.team, true), personal: choice(bar.personal, false) }, offered };
 };
 
-export const forViewer = Effect.fn("KinSpaces.barForViewer")(function* (
+const readLenient = Effect.fn("KinSpaces.readBarLenient")(function* ({
+  orgId,
+  personId,
+}: PersonIdentity) {
+  const sql = yield* SqlClient.SqlClient;
+  const rows = yield* sql<{ audience: string; rev: number; json: string }>`
+    SELECT audience, rev, tabs_json AS json FROM kin_space_bars
+    WHERE org_id = ${orgId} AND audience IN ('team', ${`person:${personId}`})`;
+  let team: KinSpaceBar["team"] = { rev: 0, tabs: null };
+  let personal: KinSpaceBar["personal"] = { rev: 0, tabs: null };
+  let skipped = 0;
+  for (const row of rows) {
+    const parsed = decodeRaw(row.json);
+    if (Option.isNone(parsed)) {
+      skipped += 1;
+      continue;
+    }
+    let tabs: Array<typeof TabSchema.Type> | null = null;
+    if (parsed.value !== null) {
+      const seen = new Set<typeof TabSchema.Type>();
+      tabs = [];
+      for (const item of parsed.value) {
+        if (isBarTab(item) && !seen.has(item)) {
+          seen.add(item);
+          tabs.push(item);
+        } else {
+          skipped += 1;
+        }
+      }
+    }
+    const choice = { rev: row.rev, tabs };
+    if (row.audience === "team") team = choice;
+    else personal = choice;
+  }
+  return { bar: { team, personal }, skipped };
+});
+
+const filterForViewer = Effect.fn("KinSpaces.filterBarForViewer")(function* (
   person: PersonIdentity,
   spaces: Spaces,
+  bar: KinSpaceBar,
 ) {
   const { orgId, personId } = person;
-  const bar = yield* read(person);
   const needsShell = [bar.team, bar.personal].some((choice) =>
     choice.tabs?.some((tab) => tab.startsWith("list:") || tab === "deals"),
   );
@@ -94,6 +134,22 @@ export const forViewer = Effect.fn("KinSpaces.barForViewer")(function* (
   const shell = yield* shellFor(orgId, owner ? KIN_OWNER_LEVEL : viewerOfPeople([personId]));
   const deals = sectionOn(shell, "deals") && (owner || (yield* placesOf(orgId, personId)).clients);
   return visible(spaces, bar, shell, deals).bar;
+});
+
+export const forViewer = Effect.fn("KinSpaces.barForViewer")(function* (
+  person: PersonIdentity,
+  spaces: Spaces,
+) {
+  return yield* filterForViewer(person, spaces, yield* read(person));
+});
+
+/** Export-only lenient bar read: skips unknown/corrupt pins and counts them without failing the section. */
+export const forViewerExport = Effect.fn("KinSpaces.barForViewerExport")(function* (
+  person: PersonIdentity,
+  spaces: Spaces,
+) {
+  const { bar, skipped } = yield* readLenient(person);
+  return { bar: yield* filterForViewer(person, spaces, bar), skipped };
 });
 
 /** In the same transaction as the active membership and visible spaces reads. */

@@ -56,8 +56,9 @@ const nameMaps = Effect.fn("KinExport.nameMaps")(function* (orgId: KinOrgId) {
 });
 
 /** Company settings visible to the exporting owner; other people's personal bar pins stay out. */
-export const settingsFor = (viewer: PersonIdentity) =>
-  Stream.unwrap(
+export const settingsFor = (viewer: PersonIdentity, missing: Array<string>) => {
+  let reportedBar = false;
+  return Stream.unwrap(
     Effect.gen(function* () {
       const sql = yield* SqlClient.SqlClient;
       const { orgId } = viewer;
@@ -91,8 +92,14 @@ export const settingsFor = (viewer: PersonIdentity) =>
         });
       }
 
-      // Spaces.list uses Bar.forViewer: only the team default bar and this owner's own pins.
-      const { bar } = yield* Spaces.list([viewer], orgId);
+      // Spaces.listForExport uses Bar.forViewerExport: team + viewer's own pins, skipping unreadable ones.
+      const { bar, skippedBarPins } = yield* Spaces.listForExport([viewer], orgId);
+      if (skippedBarPins > 0 && !reportedBar) {
+        reportedBar = true;
+        missing.push(
+          `settings/bar  ${skippedBarPins} unreadable bar ${skippedBarPins === 1 ? "pin was" : "pins were"} skipped`,
+        );
+      }
       out.push({
         row: { kind: "bar", team: bar.team.tabs, personal: bar.personal.tabs },
         text: `Bar pins: team=${(bar.team.tabs ?? []).join(", ") || "(default)"}; personal=${(bar.personal.tabs ?? []).join(", ") || "(default)"}`,
@@ -184,6 +191,7 @@ export const settingsFor = (viewer: PersonIdentity) =>
       return Stream.fromIterable(out);
     }),
   );
+};
 
 /** Connected services without tokens, keys, auth headers, raw URLs, or service IDs. */
 export const connectionsFor = (viewer: PersonIdentity) =>
@@ -235,21 +243,33 @@ export const connectionsFor = (viewer: PersonIdentity) =>
         });
       }
 
-      // Mirrors KinConnections.view: owners see who connected a mailbox/service and its state, never contents.
+      // Mirrors KinConnections.view: own key services expose label/preset/host/keyed/state (never account);
+      // mailbox rows expose preset/account/state (never contents or notes).
       for (const row of yield* peopleMailboxes(orgId)) {
         const person = people.get(row.personId!) ?? row.personId!;
         const ownService = isOwnService(row);
-        const item = {
-          kind: "personConnection" as const,
-          person,
-          preset: row.preset,
-          ...(ownService ? { label: row.label, host: row.urlHost, keyed: row.auth === "key" } : {}),
-          account: row.accountLabel,
-          state: row.state,
-        };
+        const item = ownService
+          ? {
+              kind: "personConnection" as const,
+              person,
+              preset: row.preset,
+              label: row.label,
+              host: row.urlHost,
+              keyed: row.auth === "key",
+              state: row.state,
+            }
+          : {
+              kind: "personConnection" as const,
+              person,
+              preset: row.preset,
+              account: row.accountLabel,
+              state: row.state,
+            };
         out.push({
           row: item,
-          text: `${person}: ${ownService ? row.label : (row.accountLabel ?? row.preset ?? "mailbox")} (${row.state})`,
+          text: ownService
+            ? `${person}: ${row.label} (${row.urlHost}, ${row.state})`
+            : `${person}: ${row.accountLabel ?? row.preset ?? "mailbox"} (${row.state})`,
         });
       }
 
@@ -474,7 +494,10 @@ export const fileHistoryFor = (viewer: PersonIdentity, actor: FilesActor) =>
             : "Avalon Flow";
       return Stream.paginate(undefined as string | undefined, (before) =>
         library
-          .activity(orgId, actor, { limit: PAGE, ...(before === undefined ? {} : { before }) })
+          .exportActivity(orgId, actor, {
+            limit: PAGE,
+            ...(before === undefined ? {} : { before }),
+          })
           .pipe(
             Effect.map(({ changes }) => {
               const last = changes.at(-1);

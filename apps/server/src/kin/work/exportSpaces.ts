@@ -1,6 +1,7 @@
 import type { KinSpaceBlock, KinTriggerSchedule } from "@t3tools/contracts";
 import * as Effect from "effect/Effect";
 import * as Option from "effect/Option";
+import * as SqlClient from "effect/sql/SqlClient";
 import * as Stream from "effect/Stream";
 import type { PersonIdentity } from "../chat/KinIdentity.ts";
 import { KinScheduled } from "../scheduled/KinScheduled.ts";
@@ -19,7 +20,8 @@ const blockLines = (blocks: ReadonlyArray<KinSpaceBlock>, pad = "  "): string[] 
 export const spacesFor = (viewer: PersonIdentity) =>
   Stream.unwrap(
     Effect.gen(function* () {
-      const { spaces } = yield* Spaces.list([viewer], viewer.orgId);
+      const { spaces } = yield* Spaces.listForExport([viewer], viewer.orgId);
+      const sql = yield* SqlClient.SqlClient;
       return Stream.fromIterable(spaces).pipe(
         Stream.mapEffect(({ id, archived }) =>
           Effect.gen(function* () {
@@ -44,6 +46,7 @@ export const spacesFor = (viewer: PersonIdentity) =>
               history.push(...next.notes);
               cursor = next.next;
             }
+            const names = new Map(people.map((p) => [p.id, p.name] as const));
             const teamHistory: typeof history = [];
             if (team !== undefined && team.rev > 0) {
               let before: number | undefined;
@@ -60,7 +63,23 @@ export const spacesFor = (viewer: PersonIdentity) =>
                 before = page.value.view.historyBefore;
               }
             }
-            const names = new Map(people.map((p) => [p.id, p.name] as const));
+            // historyOf labels every human edit "you"; resolve team layout authors to their real names.
+            let namedTeamHistory = teamHistory;
+            if (teamHistory.length > 0) {
+              const revs = teamHistory.map((note) => note.rev);
+              const authors = new Map(
+                (yield* sql<{ rev: number; setBy: string }>`SELECT rev, set_by AS "setBy"
+                  FROM kin_space_shapes
+                  WHERE org_id = ${viewer.orgId} AND space_id = ${id} AND person_id = ''
+                    AND rev IN ${sql.in(revs)}`).map((row) => [row.rev, row.setBy] as const),
+              );
+              namedTeamHistory = teamHistory.map((note) => {
+                const setBy = authors.get(note.rev);
+                if (setBy === undefined) return note;
+                const by = names.get(setBy) ?? (setBy.startsWith("agent:") ? note.by : "teammate");
+                return { ...note, by };
+              });
+            }
             const editors = (team?.editors ?? []).map((pid) => names.get(`person:${pid}`) ?? pid);
             const workflows = processes.map(
               ({
@@ -96,7 +115,7 @@ export const spacesFor = (viewer: PersonIdentity) =>
                 ...(editors.length > 0 ? { editors } : {}),
                 workflows,
                 ...(history.length > 0 ? { history } : {}),
-                ...(teamHistory.length > 0 ? { teamHistory } : {}),
+                ...(namedTeamHistory.length > 0 ? { teamHistory: namedTeamHistory } : {}),
               },
               text: [
                 `# ${body.name} (${id})${archived ? " [archived]" : ""}`,
@@ -113,7 +132,7 @@ export const spacesFor = (viewer: PersonIdentity) =>
                   (note) =>
                     `Layout rev ${note.rev} (${note.at}) by ${note.by} (${note.via})${note.why ? `: ${note.why}` : ""}`,
                 ),
-                ...teamHistory.map(
+                ...namedTeamHistory.map(
                   (note) => `Team layout rev ${note.rev} (${note.at}) by ${note.by} (${note.via})`,
                 ),
               ].join("\n"),
