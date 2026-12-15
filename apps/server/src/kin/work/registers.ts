@@ -92,6 +92,8 @@ export const StoredDefinition = Schema.Struct({
   remindOn: KinListDefinition.fields.remindOn,
   check: KinListDefinition.fields.check,
   sensitive: Schema.Boolean,
+  /** It was sensitive when shared: stopping sharing puts the label back (`teamListChange`). */
+  sharedSensitive: Schema.optional(Schema.Literal(true)),
   team: KinListDefinition.fields.team,
   teamSince: KinListDefinition.fields.teamSince,
   amount: Schema.Boolean,
@@ -572,24 +574,41 @@ export const teamListRefusal = (id: string, bank: boolean, sensitive?: boolean) 
       : undefined;
 
 /**
- * Sharing a list lifts its own sensitive label; closing one that keeps amounts or money puts it
- * back. `followTeamChange` does the same to the entries the list labelled.
+ * Sharing a list lifts its own sensitive label; closing one that keeps amounts or money, or was
+ * sensitive when shared, puts it back. `followTeamChange` does the same to the entries it labelled.
  */
 export const teamListChange = (
-  def: Pick<StoredDefinition, "team" | "teamSince" | "sensitive" | "amount" | "fields">,
+  def: Pick<
+    StoredDefinition,
+    "team" | "teamSince" | "sensitive" | "sharedSensitive" | "amount" | "fields"
+  >,
   team: boolean | undefined,
   now: number,
 ) => {
   if (team === undefined || team === (def.team === true)) return {};
-  return {
-    team,
-    teamSince: team ? now : (def.teamSince ?? null),
-    sensitive: team ? false : def.sensitive || keepsMoney(def),
-  };
+  return team
+    ? {
+        team,
+        teamSince: now,
+        sensitive: false,
+        sharedSensitive:
+          def.sensitive || def.sharedSensitive === true ? (true as const) : undefined,
+      }
+    : {
+        team,
+        teamSince: def.teamSince ?? null,
+        sensitive: closesSensitive(def),
+        sharedSensitive: undefined,
+      };
 };
 
-const keepsMoney = (def: Pick<StoredDefinition, "amount" | "fields">) =>
-  def.amount || def.fields.some((one) => one.type === "money");
+const closesSensitive = (
+  def: Pick<StoredDefinition, "sensitive" | "sharedSensitive" | "amount" | "fields">,
+) =>
+  def.sensitive ||
+  def.sharedSensitive === true ||
+  def.amount ||
+  def.fields.some((one) => one.type === "money");
 
 /**
  * The entries `def` labelled by being sensitive follow it once `teamListChange` is stored: a
@@ -598,7 +617,7 @@ const keepsMoney = (def: Pick<StoredDefinition, "amount" | "fields">) =>
  */
 export const followTeamChange = Effect.fn("KinRegisters.followTeamChange")(function* (
   orgId: KinOrgId,
-  def: Pick<ListDef, "id" | "team" | "amount" | "fields">,
+  def: Pick<ListDef, "id" | "team" | "sensitive" | "sharedSensitive" | "amount" | "fields">,
   team: boolean | undefined,
 ) {
   if (team === undefined || team === (def.team === true)) return false;
@@ -608,7 +627,7 @@ export const followTeamChange = Effect.fn("KinRegisters.followTeamChange")(funct
       AND register_id = ${def.id} AND sensitive = 1 AND marked_by_person_id IS NULL`;
     return false;
   }
-  if (keepsMoney(def))
+  if (closesSensitive(def))
     yield* sql`UPDATE kin_records SET sensitive = 1 WHERE org_id = ${orgId}
       AND register_id = ${def.id} AND sensitive = 0`;
   return true;

@@ -107,7 +107,7 @@ import {
   viewerOfPeople,
 } from "./teamView.ts";
 import * as KinShell from "../shell/KinShell.ts";
-import { sensitiveShown } from "./sensitiveReads.ts";
+import { entriesShown, sensitiveShown } from "./sensitiveReads.ts";
 import { KinWorkToolkit } from "./mcp/tools.ts";
 import { handlers as workHandlers } from "./mcp/handlers.ts";
 import * as Docs from "./docs.ts";
@@ -8177,6 +8177,56 @@ it.effect(
       assert.include(yield* Effect.flip(OwnerWork.get([arjun], { orgId, key: after.key })), {
         reason: "not_found",
       });
+    }).pipe(Effect.provide(bookingLayer)),
+);
+
+it.effect(
+  "a list sensitive by choice, with no amounts, is sensitive again once it stops being shared",
+  () =>
+    Effect.gen(function* () {
+      yield* bookingList();
+      const sql = yield* SqlClient.SqlClient;
+      const notes = { orgId, list: "disciplinary" };
+      yield* defineList(
+        orgId,
+        yield* proposalFor(orgId, {
+          id: "disciplinary",
+          name: "Disciplinary notes",
+          amount: false,
+          sensitive: true,
+          fields: [{ label: "Note", type: "text" }],
+        }),
+        bookingTime,
+      );
+      const warning = yield* ownerTask("Quillfern warning", { list: notes.list });
+      // A turn shown its entries is marked, so what the agent writes next stays the owners'.
+      const marks = (wakeupId: string) =>
+        Effect.gen(function* () {
+          yield* entriesShown({ orgId, wakeupId, recordIds: [], keys: [warning.key] });
+          return (yield* sql`SELECT 1 FROM kin_wakeup_sensitive_reads
+            WHERE org_id = ${orgId} AND wakeup_id = ${wakeupId}`).length;
+        });
+      assert.strictEqual(yield* marks("read-before"), 1);
+      const share = (team: boolean, rev: number) =>
+        OwnerMoney.updateList([meera], { ...notes, rev, team });
+      yield* TestClock.adjust("1 millis");
+      assert.include(yield* share(true, 1), { team: true, sensitive: false });
+      yield* ownerTask("Quillfern review", { list: notes.list });
+      assert.include(yield* share(false, 2), { team: false, sensitive: true });
+      const flags = yield* sql<{ title: string; sensitive: number }>`SELECT title, sensitive
+        FROM kin_records WHERE org_id = ${orgId} AND register_id = ${notes.list} ORDER BY title`;
+      assert.deepStrictEqual(
+        flags.map((row) => [row.title, row.sensitive]),
+        [
+          ["Invented Quillfern review", 1],
+          ["Invented Quillfern warning", 1],
+        ],
+      );
+      assert.strictEqual(yield* marks("read-after"), 1);
+      // Shared and closed again, it comes back labelled again.
+      assert.include(yield* share(true, 3), { team: true, sensitive: false });
+      assert.include(yield* share(false, 4), { team: false, sensitive: true });
+      assert.strictEqual(yield* marks("read-again"), 1);
     }).pipe(Effect.provide(bookingLayer)),
 );
 
