@@ -56,7 +56,7 @@ import {
 import type { FilingPlan } from "../widgets/cardPlans.ts";
 import { writtenByEarlierCleanTurn } from "../lead/outsideLabels.ts";
 import { isOwnerLevelSql } from "../people/KinAccess.ts";
-import { fileOpen } from "../work/teamView.ts";
+import { fileOpen, KIN_OWNER_LEVEL, seenBy, viewerOfPeople } from "../work/teamView.ts";
 import { iso } from "../work/recordRows.ts";
 import { turnSensitive } from "../work/sensitiveReads.ts";
 import { recordBlobRef, withBlobRefGuard } from "../storage/BlobRefs.ts";
@@ -3745,7 +3745,19 @@ export function build(
     const latest = yield* activity(orgId, actor, { limit: 1 });
     const [all] = yield* sql<{ seq: number | null }>`SELECT MAX(seq) AS seq FROM kin_file_changes
       WHERE org_id = ${orgId}`;
-    return `${latest.changes[0]?.id ?? ""}:${(yield* viewerOf(orgId, actor)).all ? (all?.seq ?? 0) : 0}`;
+    const viewer = yield* viewerOf(orgId, actor);
+    const docsViewer = viewer.all
+      ? KIN_OWNER_LEVEL
+      : viewer.people.length > 0
+        ? viewerOfPeople(viewer.people.map((person) => person.personId))
+        : null;
+    const [docs] =
+      docsViewer === null
+        ? [{ total: 0 }]
+        : yield* sql<{ total: number }>`SELECT COALESCE(SUM(r.rev), 0) AS total
+            FROM kin_records r
+            WHERE r.org_id = ${orgId} AND r.register_id = 'docs' AND ${seenBy(sql, docsViewer)}`;
+    return `${latest.changes[0]?.id ?? ""}:${viewer.all ? (all?.seq ?? 0) : 0}:${docs?.total ?? 0}`;
   });
   const changes = (orgId: KinOrgId, actor: FilesActor) =>
     Stream.unwrap(
@@ -3908,6 +3920,7 @@ export function build(
       chainNow,
       planMove,
       run,
+      announce,
       trashedIn,
       blobs,
       starting: STARTING,

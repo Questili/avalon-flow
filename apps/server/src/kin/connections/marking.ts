@@ -22,7 +22,7 @@ import * as Schema from "effect/Schema";
 
 import { ServerConfig } from "../../config.ts";
 import { ServerSettingsService } from "../../serverSettings.ts";
-import { requiresTap, type OperationMark } from "../operations/registry.ts";
+import { toolRequiresTap, type OperationMark } from "../operations/registry.ts";
 import { makeSmallModel } from "../reader/smallModel.ts";
 import { MAIL_SEND_TOOL_NAMES } from "./MailProvider.ts";
 import type { ListedTool } from "./Pinning.ts";
@@ -253,12 +253,12 @@ const riskMarkFromStoredMarks = (marks: StoredToolMarks, alwaysAsk: boolean): Op
   return "read";
 };
 
-/** Money leaving, mail leaving, and unjudged/unsure tools wait for a person's tap; everything else runs open. */
+/** Money or mail leaving, access changes, deletes for good and unjudged/unsure tools wait for a tap. */
 export const suggestedModeFromMarks = (
   marks: StoredToolMarks,
   alwaysAsk: boolean,
 ): KinConnectionToolMode =>
-  requiresTap(riskMarkFromStoredMarks(marks, alwaysAsk)) ? "ask" : "read";
+  toolRequiresTap(riskMarkFromStoredMarks(marks, alwaysAsk)) ? "ask" : "read";
 
 /**
  * Positively judged access changes and irreversible deletes (`"yes"` only) are owner-level by

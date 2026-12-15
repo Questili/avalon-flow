@@ -131,7 +131,10 @@ const registrations = Layer.mergeAll(
     leadHandlers,
   ),
   selected(Toolkit.make(KinBillToolkit.tools.bills_add), billHandlers),
-  selected(Toolkit.make(KinWorkToolkit.tools.money_propose), workHandlers),
+  selected(
+    Toolkit.make(KinWorkToolkit.tools.money_propose, KinWorkToolkit.tools.records_query),
+    workHandlers,
+  ),
   selected(
     Toolkit.make(
       OrchestratorToolkit.tools.delegate_task,

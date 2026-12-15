@@ -315,7 +315,9 @@ clip, and passes it on.
 When an agent writes an outside address after reading something from outside, or when Avalon Flow
 can't tell whose words it came from, nothing is fetched on its own. You see **Load picture**,
 **Load video** or **Load audio** instead, and the server fetches it only when you tap. Your tap
-loads it for you alone, not for anyone else in the chat.
+loads it for you alone, not for anyone else in the chat. This holds for an address copied from
+the mail or page it read too; only one you or a teammate typed loads by itself. A link in such a
+message shows the website it really goes to next to its words.
 
 Everywhere else, such as Files and coding threads, outside pictures, video and audio show as plain
 links and never load in place.
@@ -707,16 +709,19 @@ hosting", "the GST filing is due on the 20th". It records the entry and answers 
   **Going out**, and refunds they hold under **Coming in**; one partner never offsets another.
   Under **Partners to name**, pick **Who is this?** beside expenses marked owed with an address or
   no partner, to set that teammate as Funded by on all of them.
-- **Company costs on your own card.** In your own chat with an agent, say a charge is a company
-  cost you paid ("the Linear charge in my personal inbox, the company owes me for it"). It can read
-  your own mailbox there, or take the figures you type or a receipt you send. It shows you one card
-  with the vendor, amount and day; **Record as owed to me** records the expense once, funded by you
-  and owed. Only you see the card, and nothing from the mail is kept beyond what the card shows. For
-  a charge that comes every month, ask it to keep checking that sender; it checks weekly in your own
-  chat and brings each new receipt as the same card; a charge already recorded isn't asked again.
-  When the company pays you back with no bank statement row to show it, ask it to mark you repaid:
-  the card lists every expense it marks, which then count as company money out that day, and
-  **Undo** marks them owed again.
+- **Company costs on your own card.** Anyone on the team, owner or teammate, can do this. In your
+  own chat with an agent, say a charge is a company cost you paid ("the Linear charge in my
+  personal inbox, the company owes me for it"). It can read your own mailbox there, or take the
+  figures you type or a receipt you send. It shows you one card with the vendor, amount and day;
+  **Record as owed to me** records the expense once, funded by you and owed. Only you see the card,
+  and nothing from the mail is kept beyond what the card shows; a charge already recorded isn't
+  asked again. A teammate sees the expenses they paid and nothing else in Money; owners see them
+  with every other partner's under what the company owes. An owner or co-owner with a charge that
+  comes every month can ask the agent to keep checking that sender; it checks weekly in their own
+  chat and brings each new receipt as the same card. When the company pays someone back with no
+  bank statement row to show it, an owner or co-owner asks the agent to mark them repaid: the card
+  lists every expense it marks, which then count as company money out that day, and **Undo** marks
+  them owed again.
 - **Imported expenses a partner paid.** An import can say a partner paid with an email address,
   without saying who that is in Avalon Flow or whether they were paid back. Until you say, those expenses
   count as the company's own spending, as they did before. **Paid personally, not counted as owed
@@ -807,8 +812,10 @@ on the playbook: it opens their chat with the team agent with the playbook attac
 suggestion goes to the owner as a question. Mark a playbook private to keep it to owners; it then leaves teammates' folders and search, and agents working for them can't open it.
 
 **Lists** (the sidebar or the command palette; on the phone, **Tasks → More actions → Lists** or **Settings → More actions → Lists** if you don't have Tasks) holds the lists the company keeps beside Money:
-equipment, renewals, anything with a name and a few details. An owner makes one
-with **New list**, or asks the Chief. A list whose entries carry an amount stays with owners. A list shared with the team can be used in a Space, and its dates can start a workflow.
+equipment, renewals, anything with a name and a few details. Anyone can start or edit a team list
+with **New list**, or ask an agent. Lists with amounts or money fields, private lists, sharing
+changes and archiving a list that has entries stay with owners. A list shared with
+the team can be used in a Space, and its dates can start a workflow.
 A private list's dates can start one too, kept to owners (see Workflows above).
 
 ## Email and connections
@@ -880,9 +887,10 @@ For each tool on a company connection, owners set **When asked**:
 
 While teammates can use the connection, each tool also has **Who can use it**: **Teammates can use
 this** or **Owner level only**. Tools that change who has access or delete something for good start
-as **Owner level only**. A tool that sends money or mail, or whose risk Avalon Flow couldn't tell,
-still waits for an owner to **Confirm** when a teammate asks, and when anyone asks in a
-chat teammates can read.
+as **Owner level only**, and when an owner asks for one, it waits for their tap, even when set to
+**Allowed**. A tool that sends money or mail, or whose risk Avalon Flow couldn't tell, still waits
+for an owner to **Confirm** when a teammate asks, and when anyone asks in a chat teammates can read.
+Reading a mail, a web page or a service's answer first changes none of this.
 
 ### Charts
 

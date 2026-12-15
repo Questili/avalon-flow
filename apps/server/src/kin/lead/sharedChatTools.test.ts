@@ -276,24 +276,39 @@ it.effect(
             sourceEventId,
             ...extra,
           });
-        const askList = (sourceEventId: string) =>
+        const askList = (sourceEventId: string, extra: Record<string, unknown> = {}) =>
           call("list_define", {
             sourceEventId,
             name: "Suppliers",
             noun: "supplier",
             prefix: "SUP",
             team: true,
+            ...extra,
           });
         const ask = "Create a team list of suppliers.";
-        assert.deepStrictEqual(yield* askList(yield* sayDirect(ask)), {
-          ok: false,
-          text: REFUSAL_WORDS.ownerOnly,
+        const directList = yield* askList(yield* sayDirect(ask));
+        assert.isTrue(directList.ok, directList.text);
+        assert.include(directList.text, "proposed");
+        for (const speaker of [owner, teammate]) {
+          const groupList = yield* askList(yield* says(speaker, ask));
+          assert.isTrue(groupList.ok, groupList.text);
+          assert.include(groupList.text, "proposed");
+        }
+        // Money and private lists stay owner-level in shared and teammate turns.
+        const moneyRefused = yield* askList(yield* sayDirect("Track supplier spend."), {
+          name: "Spend",
+          prefix: "SPD",
+          amount: true,
         });
-        for (const speaker of [owner, teammate])
-          assert.deepStrictEqual(yield* askList(yield* says(speaker, ask)), {
-            ok: false,
-            text: SHARED_REFUSAL,
-          });
+        assert.isFalse(moneyRefused.ok);
+        assert.include(moneyRefused.text, "Only an owner");
+        const privateRefused = yield* askList(yield* sayDirect("Make a private list."), {
+          name: "Secrets",
+          prefix: "SEC",
+          team: false,
+        });
+        assert.isFalse(privateRefused.ok);
+        assert.include(privateRefused.text, "Only an owner");
         const request = yield* chats.send(owner, {
           chatId: ownerChat,
           body: ask,
@@ -399,10 +414,17 @@ it.effect(
           sourceEventId: scheduledEventId,
         });
         assert.isTrue(relayed.ok, relayed.text);
-        assert.deepStrictEqual(yield* askList(scheduledEventId), {
+        assert.deepStrictEqual(yield* call("money_query", { view: "cash" }), {
           ok: false,
           text: REFUSAL_WORDS.ownerOnly,
         });
+        const moneyListScheduled = yield* askList(scheduledEventId, {
+          name: "Scheduled spend",
+          prefix: "SSP",
+          amount: true,
+        });
+        assert.isFalse(moneyListScheduled.ok);
+        assert.include(moneyListScheduled.text, "Only an owner");
         // Runaway bound: a scheduled run cannot create, modify or cancel schedules or reminders.
         assert.isFalse((yield* personal(scheduledEventId)).ok);
         assert.isFalse((yield* remind(scheduledEventId, "Runaway reminder")).ok);

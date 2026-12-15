@@ -60,8 +60,8 @@ it.effect(
       const records = yield* KinRecords.KinRecords;
       let zone = "America/Bogota";
       yield* sql`INSERT INTO kin_orgs VALUES (${orgId}, 'Ambermill', '2026-11-01T00:00:00.000Z')`;
-      yield* sql`INSERT INTO kin_people (person_id, org_id, handle, display_name, created_at)
-        VALUES (${ownerId}, ${orgId}, 'rhea', 'Rhea', '2026-11-01T00:00:00.000Z')`;
+      yield* sql`INSERT INTO kin_people (person_id, org_id, handle, display_name, created_at, access)
+        VALUES (${ownerId}, ${orgId}, 'rhea', 'Rhea', '2026-11-01T00:00:00.000Z', 'owner')`;
       yield* sql`INSERT INTO kin_trigger_settings (org_id, time_zone, morning_brief,
           evening_summary, dream, full_rebuild_weekday, owner_check_weekday, owner_check,
           quiet_hours_json)

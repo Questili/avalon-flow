@@ -230,6 +230,21 @@ export function makeKinDocsHooks<R, ER>(app: KinHookApp<R, ER>, uses: KinDocsUse
           }),
       });
       if (!sent.ok) setProblem(sent.problem);
+      else {
+        registry.refresh(
+          kinClient.doc({
+            environmentId: target.environmentId,
+            input: { orgId: target.orgId, key: doc.key },
+          }),
+        );
+        if (doc.version.version !== doc.latest.version)
+          registry.refresh(
+            kinClient.doc({
+              environmentId: target.environmentId,
+              input: { orgId: target.orgId, key: doc.key, version: doc.version.version },
+            }),
+          );
+      }
     };
     return {
       action,

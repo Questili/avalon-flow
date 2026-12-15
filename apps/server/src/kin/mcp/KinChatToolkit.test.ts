@@ -64,7 +64,6 @@ import { KinLevelGate } from "../lead/LevelGate.ts";
 import {
   ADDRESS_IN_TITLE,
   markOutside,
-  OUTSIDE_REFUSAL,
   outsideSource,
   outsideStamp,
   splitTypedText,
@@ -679,9 +678,8 @@ it.effect(
         { orgId, wakeupId: read },
         outsideSource("invented-connection", [{ k: "service", id: "invented-connection" }]),
       );
-      // The outside gate refuses it before the search runs, with its own words.
-      const afterRead = yield* Effect.flip(call("kin_chat_search", { text: "logo" }));
-      assert.include(`${afterRead}`, OUTSIDE_REFUSAL);
+      // Reading outside text first changes nothing: it is still her own ask, and it searches.
+      yield* works;
       // Her own typed ask in her own chat with nobody else in it: it searches.
       yield* ownAsk("Find the logo files now");
       yield* works;
