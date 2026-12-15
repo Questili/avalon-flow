@@ -43,6 +43,7 @@ import {
   archiveCards,
   isCharacterPlan,
   isFactCard,
+  isPrivateShare,
   isQuiet,
   isStalePlan,
 } from "../widgets/cardPlans.ts";
@@ -173,7 +174,10 @@ export const answerChoice = Effect.fn("KinCardAnswers.answer")(function* (
     input.plan?.kind === "leaver" ||
     input.plan?.kind === "undo_repaid" ||
     (input.plan !== undefined &&
-      (isQuiet(input.plan) || isCharacterPlan(input.plan) || isFactCard(input.plan)))
+      (isQuiet(input.plan) ||
+        isCharacterPlan(input.plan) ||
+        isPrivateShare(input.plan) ||
+        isFactCard(input.plan)))
   )
     return yield* CardActions.run(input, input.plan, {
       records: yield* KinRecords,

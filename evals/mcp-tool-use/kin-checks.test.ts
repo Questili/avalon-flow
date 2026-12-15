@@ -24,8 +24,10 @@ it.each([
   ],
   [
     "a key the tool never writes",
-    { kin_relay: { relayed: true } },
-    ['kin_relay is not an answer kin_relay gives: Expected no excess property at ["relayed"]'],
+    { kin_take_private: { person: "Rhea", agent: "Finance", continued: true, relayed: true } },
+    [
+      'kin_take_private is not an answer kin_take_private gives: Expected no excess property at ["relayed"]',
+    ],
   ],
   ["a declared failure", { kin_relay: { $error: refusal } }, []],
   [

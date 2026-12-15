@@ -685,6 +685,23 @@ const FilingPlan = Schema.Struct({
   ),
 });
 export type FilingPlan = typeof FilingPlan.Type;
+/**
+ * Words a turn private to `personId` (it read their own mailbox) would pass on to a person
+ * (`toPersonId`) or a chat (`chatId`): only their tap on Send sends them (`privateShare.ts`).
+ */
+const PrivateSharePlan = Schema.Struct({
+  kind: Schema.Literals(["private_send", "private_keep"]),
+  personId: Schema.String,
+  agentId: Schema.String,
+  agentName: Schema.String,
+  toName: Schema.String,
+  toPersonId: Schema.optional(Schema.String),
+  chatId: Schema.optional(Schema.String),
+  text: Schema.String,
+  afterReading: Schema.optional(Schema.String),
+});
+export type PrivateSharePlan = typeof PrivateSharePlan.Type;
+export const isPrivateShare = Schema.is(PrivateSharePlan);
 export const CardPlan = Schema.Union([
   FilingPlan,
   Schema.Struct({
@@ -723,6 +740,7 @@ export const CardPlan = Schema.Union([
   BillPaidPlan,
   QuietPlan,
   CharacterPlan,
+  PrivateSharePlan,
   CorrectPlan,
   InvoiceAmountPlan,
   IssuePlan,

@@ -36,6 +36,7 @@ import { toPersistenceSqlError } from "../../persistence/Errors.ts";
 import { KinAttachmentStore } from "../chat/KinAttachmentStore.ts";
 import { KinChatRepository } from "../chat/KinChatRepository.ts";
 import { KinChatService } from "../chat/KinChatServiceKey.ts";
+import { holdPrivateShare } from "./privateShare.ts";
 import { KinIdentity } from "../chat/KinIdentity.ts";
 import { takenPrivateClientId, typedBy } from "../chat/keySent.ts";
 import {
@@ -178,15 +179,19 @@ export const RelayInput = Schema.Struct({
   }),
   files: Schema.optional(FilesToSend),
 });
-export const RelayResult = Schema.Struct({
-  to: Schema.String,
-  sent: Schema.Literal(true),
-  note: Schema.String,
-  // The names of the files that went with it.
-  files: Schema.optional(Schema.Array(Schema.String)),
-  // After an outside read: what it went with, as this turn may name it.
-  source: Schema.optional(Schema.String),
-});
+export const RelayResult = Schema.Union([
+  Schema.Struct({
+    to: Schema.String,
+    sent: Schema.Literal(true),
+    note: Schema.String,
+    // The names of the files that went with it.
+    files: Schema.optional(Schema.Array(Schema.String)),
+    // After an outside read: what it went with, as this turn may name it.
+    source: Schema.optional(Schema.String),
+  }),
+  // Waiting on the tap of the person whose own mailbox this turn read: the note says so.
+  Schema.Struct({ to: Schema.String, sent: Schema.Literal(false), note: Schema.String }),
+]);
 /** What the agent tells the asker of a line left for the owner's check-in (`leftForCheckIn.ts`). */
 export const leftNote = (
   name: string,
@@ -1334,6 +1339,21 @@ const make = Effect.gen(function* () {
       AND event_id = ${input.sourceEventId} LIMIT 1`;
     if (source === undefined) return yield* missing();
     const to = yield* personNamedIn(ctx, input.to);
+    const held = yield* holdPrivateShare(ctx, to, input.text).pipe(
+      Effect.provideService(SqlClient.SqlClient, sql),
+      Effect.provideService(KinChatService, chat),
+    );
+    if (held !== undefined)
+      return yield* report(false).pipe(
+        Effect.as({
+          to: to.name,
+          sent: false as const,
+          note:
+            (input.files?.length ?? 0) > 0
+              ? `${held.note} The files didn't go on the card: send them once they say who gets them.`
+              : held.note,
+        }),
+      );
     return yield* relayTo(ctx, input, postTo, to, source).pipe(
       Effect.tapError((error) => (refusedOverFiles(error) ? Effect.void : report(false))),
       Effect.tap(() => report(true)),

@@ -8,7 +8,7 @@ import {
   EnvironmentId,
   KinAgentId,
   type KinChatError,
-  type KinChatId,
+  KinChatId,
   type KinEvent,
   KinFileId,
   KinMemoryItemId,
@@ -65,6 +65,9 @@ import * as KinLevels from "./KinLevels.ts";
 import * as LeadProvision from "./KinLeadProvision.ts";
 import { KinEventQueue } from "./KinEventQueue.ts";
 import { KinLevelGate } from "./LevelGate.ts";
+import { markPrivate } from "../connections/privateTurn.ts";
+import { PRIVATE_HELD_WRITE } from "../connections/privateReach.ts";
+import { holdPrivateShare } from "./privateShare.ts";
 import { toolAdmitted } from "./SharedTools.ts";
 import { LEAD_T3_TOOLS } from "./t3Tools.ts";
 import { workFor } from "./workFor.ts";
@@ -3540,6 +3543,105 @@ it.effect("each relay's pictures are decided by the turn that relayed them", () 
         { address: "https://cdn.example/plan.png", load: "tap" },
         { address: "https://cdn.example/qa.png", load: "auto" },
       ]);
+    }),
+  ),
+);
+
+// Reproduced: a turn that read the owner's own mailbox relayed its words straight to a co-owner.
+// Now anything it passes on to anyone else waits, word for word, on one Send card of his.
+it.effect("a turn private to the owner passes words on to anyone else only on his tap", () =>
+  run(({ ctx, handoff }) =>
+    Effect.gen(function* () {
+      const { sql, orgId, owner, chats, services, chiefChat } = ctx;
+      yield* sql`INSERT INTO kin_people (person_id, org_id, handle, display_name, created_at, access)
+          VALUES ('meera', ${orgId}, 'meera', 'Meera Shah', ${at}, 'co_owner'),
+            ('zoya', ${orgId}, 'zoya', 'Zoya Sheikh', ${at}, 'member')`;
+      yield* markPrivate({ orgId, wakeupId: "chief-wake" }, owner.personId);
+      const { postTo } = Context.get(services, KinLevelGate);
+      const chatOf = (personId: string) =>
+        chats
+          .createDirect(
+            { _tag: "person", orgId, personId: KinPersonId.make(personId) },
+            { orgId, agentId: chief },
+          )
+          .pipe(Effect.map((chat) => chat.chatId));
+      const bodies = (chatId: KinChatId) =>
+        sql<{ body: string }>`SELECT body FROM kin_messages
+            WHERE org_id = ${orgId} AND chat_id = ${chatId} AND author_kind = 'agent'
+            ORDER BY seq`.pipe(Effect.map((rows) => rows.map((row) => row.body)));
+      const fromTurn = {
+        _tag: "agent" as const,
+        orgId,
+        agentId: chief,
+        ownerPersonId: owner.personId,
+        threadId: ThreadId.make("chief-thread"),
+        wakeupId: KinWakeupId.make("chief-wake"),
+      };
+      const words = "The crate from Lumen arrives Thursday.";
+      const held = yield* handoff.relay(
+        scopeFor(chief),
+        { to: "Meera", text: words, sourceEventId: "ask-event" },
+        postTo,
+      );
+      assert.deepInclude(held, { to: "Meera Shah", sent: false });
+      const meeraChat = yield* chatOf("meera");
+      assert.deepStrictEqual(yield* bodies(meeraChat), []);
+      // The final write holds whatever else this turn would post where someone else reads it.
+      const direct = yield* Effect.flip(
+        chats.send(fromTurn, {
+          chatId: meeraChat,
+          clientMessageId: "straight-in",
+          body: words,
+          intent: "answer",
+          forChat: true,
+        }),
+      );
+      assert.strictEqual(direct.message, PRIVATE_HELD_WRITE);
+      assert.deepStrictEqual(yield* bodies(meeraChat), []);
+      // His own chat stays free.
+      yield* chats.send(fromTurn, {
+        chatId: chiefChat,
+        clientMessageId: "to-him",
+        body: words,
+        intent: "answer",
+      });
+      // One card shows him the exact words and who gets them; his tap sends them, as from him.
+      const [card] = (yield* ownerCard(ctx)).filter((one) =>
+        one.state.question.startsWith("Send this to Meera Shah?"),
+      );
+      assert.isTrue(card!.state.detail.startsWith(words));
+      assert.deepStrictEqual(
+        card!.state.options.map((option) => option.label),
+        ["Send to Meera Shah", "Don't send"],
+      );
+      yield* tap(ctx, card!.widgetId, card!.state.options[0]!.optionId);
+      assert.deepStrictEqual(yield* bodies(meeraChat), [words]);
+      const [sent] = yield* sql<{ relay: string }>`SELECT relay_json AS relay FROM kin_messages
+          WHERE org_id = ${orgId} AND chat_id = ${meeraChat} AND author_kind = 'agent'`;
+      assert.include(JSON.parse(sent!.relay), { kind: "sent_by", personId: owner.personId });
+      // Don't send: nothing goes.
+      yield* handoff.relay(
+        scopeFor(chief),
+        { to: "Zoya", text: words, sourceEventId: "ask-event" },
+        postTo,
+      );
+      const [kept] = (yield* ownerCard(ctx)).filter((one) =>
+        one.state.question.startsWith("Send this to Zoya Sheikh?"),
+      );
+      yield* tap(ctx, kept!.widgetId, kept!.state.options[1]!.optionId);
+      assert.deepStrictEqual(yield* bodies(yield* chatOf("zoya")), []);
+      // A post for a group (kin_chat_post) waits on the same card, and his tap posts it there.
+      yield* room(ctx);
+      const group = KinChatId.make("company");
+      const posted = yield* holdPrivateShare(fromTurn, { chatId: group }, words).pipe(
+        Effect.provideContext(services),
+      );
+      assert.include(posted?.note, "go to Company chat only when");
+      const [forGroup] = (yield* ownerCard(ctx)).filter((one) =>
+        one.state.question.startsWith("Send this to Company chat?"),
+      );
+      yield* tap(ctx, forGroup!.widgetId, forGroup!.state.options[0]!.optionId);
+      assert.deepStrictEqual(yield* bodies(group), [words]);
     }),
   ),
 );
