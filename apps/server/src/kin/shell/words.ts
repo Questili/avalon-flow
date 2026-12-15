@@ -130,7 +130,7 @@ export const thisCompanyLines = (
       : [
           "List sections: use records_query, record_create and record_update.",
           "Use list_define for number warnings (check) or to remind whoever holds an entry on its date only (remindOn).",
-          "To act days before or after a date on a list, an owner or co-owner can have a Space workflow do it (space_catalogue). On a private list, draft it and say in one line that only owners and co-owners see it and the tasks it makes; suggest sharing the list only if asked. If nothing can watch it, say so in one sentence and offer a schedule for approval. Don't start it unasked or create tasks now.",
+          "To act days before or after a date on a list, an owner or co-owner can have a Space workflow do it (space_catalogue). On a private list, draft it and say in one line that only owners and co-owners see it and its tasks (a teammate it names sees just their own task's plain title and notes); suggest sharing the list only if asked. If nothing can watch it, say so in one sentence and offer a schedule for approval. Don't start it unasked or create tasks now.",
           ...lists.map(listLine),
         ]),
     ...(watched.length === 0
