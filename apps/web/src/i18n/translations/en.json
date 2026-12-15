@@ -3951,7 +3951,16 @@
   "4b67394f3211c938": ["Copied ", ["count"], " items to ", ["folder"]],
   "7533ad3bccabda9f": ["Moved ", ["name"], " to Trash"],
   "83a3c98711e702bc": ["Moved ", ["count"], " items to Trash"],
-  "b442b47cd14814b9": ["Restored ", ["count"], " items"],
+  "9f97e24d9c47cf5e": [
+    [
+      "count",
+      "plural",
+      {
+        "one": ["Restored ", ["count"], " item"],
+        "other": ["Restored ", ["count"], " items"]
+      }
+    ]
+  ],
   "3998b1cd08043040": ["Restored ", ["name"], " to ", ["folder"], ", as its old folder is gone"],
   "62a3b8c85dfd993b": ["Restored ", ["name"], " to ", ["folder"]],
   "c1e34dbee6fcc5d3": "Undone",

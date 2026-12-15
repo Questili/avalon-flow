@@ -237,6 +237,27 @@ describe("kinFileActions", () => {
       );
     expect(offered({})).toEqual(["open", "rename", "move", "copy", "trash"]);
     expect(offered({ doc: { key: "D-1" as never } })).toEqual(["open", "rename", "move", "trash"]);
+    expect(
+      offered({
+        doc: { key: "D-1" as never, can: { rename: false, move: false, trash: false } },
+      }),
+    ).toEqual(["open"]);
+    expect(
+      offered({
+        doc: { key: "D-1" as never, can: { rename: false, move: true, trash: false } },
+      }),
+    ).toEqual(["open", "move"]);
+    expect(
+      offered({
+        doc: { key: "D-1" as never, can: { rename: true, move: true, trash: false } },
+      }),
+    ).toEqual(["open", "rename", "move"]);
+    expect(
+      offered({
+        doc: { key: "D-1" as never, can: { rename: false, move: false, trash: false } },
+        trashed: { at: "", by: { _tag: "system" }, daysLeft: 3 },
+      }),
+    ).toEqual([]);
     expect(offered({ trashed: { at: "", by: { _tag: "system" }, daysLeft: 3 } })).toEqual([
       "restore",
     ]);
@@ -395,6 +416,10 @@ describe("changes and refusals", () => {
     expect(kinFilesChangedText("restore", restored, null)).toBe(
       "Restored Brief.txt to Files, as its old folder is gone",
     );
+    expect(kinFilesChangedText("restore", { items: [item({})] }, null)).toBe("Restored 1 item");
+    expect(kinFilesChangedText("restore", { items: [item({}), item({ id: "F-9" })] }, null)).toBe(
+      "Restored 2 items",
+    );
     expect(kinFilesChangedText("move", { items: [item({}), item({ id: "F-9" })] }, "Clients")).toBe(
       "Moved 2 items to Clients",
     );
@@ -494,6 +519,24 @@ describe("the Owners only switch", () => {
       kinFileOwnersOnlySwitch(item({ audience: "owners", narrower: true, ownersFixed: true })),
     ).toBeNull();
     expect(kinFileOwnersOnlySwitch(item({ doc: { key: "D-1" as never } }))).toBeNull();
+    expect(
+      kinFileOwnersOnlySwitch(
+        item({ doc: { key: "D-1" as never }, audience: "owners", narrower: true }),
+      ),
+    ).toEqual({ checked: true, off: null });
+    expect(
+      kinFileOwnersOnlySwitch(
+        item({
+          doc: { key: "D-1" as never },
+          audience: "owners",
+          narrower: true,
+          ownersFixed: true,
+        }),
+      ),
+    ).toBeNull();
+    expect(
+      kinFileOwnersOnlySwitch(item({ doc: { key: "D-1" as never }, audience: "owners" })),
+    ).toBeNull();
     expect(
       kinFileOwnersOnlySwitch(
         item({ trashed: { at: "2026-12-05T10:00:00.000Z", by: { _tag: "system" } } }),

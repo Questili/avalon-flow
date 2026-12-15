@@ -8667,7 +8667,16 @@
   "4b67394f3211c938": [["count"], " éléments copiés vers ", ["folder"]],
   "7533ad3bccabda9f": [["name"], " mis à la corbeille"],
   "83a3c98711e702bc": [["count"], " éléments mis à la corbeille"],
-  "b442b47cd14814b9": [["count"], " éléments restaurés"],
+  "9f97e24d9c47cf5e": [
+    [
+      "count",
+      "plural",
+      {
+        "one": [["count"], " élément restauré"],
+        "other": [["count"], " éléments restaurés"]
+      }
+    ]
+  ],
   "3998b1cd08043040": [
     ["name"],
     " restauré dans ",
