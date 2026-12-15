@@ -410,6 +410,20 @@ const refuseSectionOff = Effect.fnUntraced(function* (orgId: KinOrgId, section: 
 const canTap = (ctx: TapCtx, plan: { readonly kind: keyof typeof CARD_HANDOVERS }) =>
   Handovers.holds(ctx.tap.orgId, ctx.tap.personId, CARD_HANDOVERS[plan.kind]);
 
+/** Owner-only drawing for the cards that name no handover yet. */
+const ownerTier = Effect.fn("KinActionCatalogue.ownerTier")(function* (
+  ctx: AgentCtx,
+  tool: string,
+  input: unknown,
+) {
+  if (
+    ctx.turn.drawn.ceiling !== "owner" ||
+    ctx.turn.teammates.length > 0 ||
+    !(yield* toolAdmitted(ctx.lead, tool, input))
+  )
+    return yield* notAllowed(SHARED_REFUSAL);
+});
+
 /** The tool gate covers the turn. A redrawn card may have a different chat's readers. */
 const mayDraw = Effect.fn("KinActionCatalogue.mayDraw")(function* (
   ctx: AgentCtx,

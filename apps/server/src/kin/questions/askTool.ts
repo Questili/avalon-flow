@@ -49,7 +49,6 @@ type Lead = Omit<Effect.Success<ReturnType<typeof resolveLead>>, "wakeupId"> & {
   readonly wakeupId: KinWakeupId;
 };
 type Tool = "kin_ask" | "money_propose" | "kin_issue";
-type Target = KinPersonId | { readonly level: "owner" };
 
 export const refuseAsk = (message: string) =>
   new KinChatError({ reason: "invalid_state", message });
