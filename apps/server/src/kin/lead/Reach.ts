@@ -3,7 +3,7 @@ import * as Clock from "effect/Clock";
 import * as Effect from "effect/Effect";
 import * as SqlClient from "effect/sql/SqlClient";
 
-import { accessSql } from "../people/KinAccess.ts";
+import { accessSql, holdsSql } from "../people/KinAccess.ts";
 import { shortHash } from "../shortHash.ts";
 import { teamAgent } from "./LeadAccess.ts";
 
@@ -174,11 +174,24 @@ export const setLimit = Effect.fn("KinReach.setLimit")(function* (input: {
   const { orgId } = input;
   const result = (change: LimitChange) => change;
   const setter = yield* standing(orgId, person(input.by));
-  if (setter._tag !== "live" || !setter.ownerLevel)
+  const [allowed] = yield* sql<{ held: number }>`SELECT ${sql.literal(
+    holdsSql("o.org_id", "o.person_id", "people"),
+  )} AS held FROM (SELECT ${orgId} AS org_id, ${input.by} AS person_id) o`;
+  if (setter._tag !== "live" || allowed?.held !== 1)
     return result({
       _tag: "refused",
       reason: "not_allowed",
       message: "Only the owner or a co-owner can restrict who messages whom.",
+    });
+  if (
+    !setter.ownerLevel &&
+    !input.restricted &&
+    (same(input.a, person(input.by)) || same(input.b, person(input.by)))
+  )
+    return result({
+      _tag: "refused",
+      reason: "not_allowed",
+      message: "Ask an owner to lift a limit on who you can message.",
     });
   const sa = yield* standing(orgId, input.a);
   const sb = yield* standing(orgId, input.b);
@@ -190,7 +203,7 @@ export const setLimit = Effect.fn("KinReach.setLimit")(function* (input: {
   )
     return result({ _tag: "refused", reason: "not_found", message: "No such pair here." });
   const why = exempt(input.a, input.b, sa, sb);
-  if (why !== undefined && input.restricted)
+  if (why !== undefined && (input.restricted || !setter.ownerLevel))
     return result({ _tag: "refused", reason: "not_allowed", message: why });
   const now = yield* Clock.currentTimeMillis;
   const { one, other } = ordered(input.a, input.b);

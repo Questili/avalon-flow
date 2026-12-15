@@ -33,12 +33,14 @@ export function KinTalkToSection(props: {
   const reach = useAtomValue(kinClient.reach({ environmentId, input: { orgId } }));
   const setTeamAgent = useAtomCommand(kinClient.teamAgentSet, { reportFailure: false });
   const setCompany = useAtomCommand(kinClient.groupSetCompany, { reportFailure: false });
+  const maySetTeamAgent = useAtomValue(kinClient.teamAgentSet.permissionAtom(environmentId));
+  const maySetCompany = useAtomValue(kinClient.groupSetCompany.permissionAtom(environmentId));
   const save = useKinSettingsSave();
   // What was just picked, shown until the host's next read agrees or refuses.
   const [picked, setPicked] = useState<{ readonly key: string; readonly value: string } | null>(
     null,
   );
-  if (held === null) return null;
+  if (held === null || (!maySetTeamAgent && !maySetCompany)) return null;
   const choices = kinTeamAgentChoices(held.leads);
   const teamAgent = held.teamAgentId ?? null;
   const companyAgent = held.companyChat?.leadAgentId ?? null;
@@ -68,48 +70,52 @@ export function KinTalkToSection(props: {
     KIN_TEAM_AGENT_COPY.detail;
   return (
     <KinSettingsSection title={KIN_TEAM_PAGE.talkTo} problem={save.problem}>
-      <KinSettingsRow
-        title={KIN_TEAM_AGENT_COPY.label}
-        wrap
-        detail={restricted ? KIN_TEAM_PAGE.teamAgentRestricted : KIN_TEAM_PAGE.teamAgentDetail}
-        control={
-          <KinSettingsChoice
-            label={KIN_TEAM_AGENT_COPY.label}
-            value={shown("team-agent", teamAgent)}
-            options={options(teamAgent, true)}
-            disabled={save.busy !== null}
-            onChange={(value) =>
-              void pick("team-agent", value, KIN_TEAM_AGENT_COPY.failed, () =>
-                setTeamAgent({
-                  environmentId,
-                  input: { orgId, agentId: value === OFF ? null : KinAgentId.make(value) },
-                }),
-              )
-            }
-          />
-        }
-      />
-      <KinSettingsRow
-        title={KIN_COMPANY_CHAT_COPY.label}
-        wrap
-        detail={KIN_TEAM_PAGE.companyChatDetail}
-        control={
-          <KinSettingsChoice
-            label={KIN_COMPANY_CHAT_COPY.label}
-            value={shown("company-chat", companyAgent)}
-            options={options(companyAgent, false)}
-            disabled={save.busy !== null}
-            onChange={(value) =>
-              void pick("company-chat", value, KIN_COMPANY_CHAT_COPY.failed, () =>
-                setCompany({
-                  environmentId,
-                  input: { orgId, leadAgentId: value === OFF ? null : KinAgentId.make(value) },
-                }),
-              )
-            }
-          />
-        }
-      />
+      {maySetTeamAgent ? (
+        <KinSettingsRow
+          title={KIN_TEAM_AGENT_COPY.label}
+          wrap
+          detail={restricted ? KIN_TEAM_PAGE.teamAgentRestricted : KIN_TEAM_PAGE.teamAgentDetail}
+          control={
+            <KinSettingsChoice
+              label={KIN_TEAM_AGENT_COPY.label}
+              value={shown("team-agent", teamAgent)}
+              options={options(teamAgent, true)}
+              disabled={save.busy !== null}
+              onChange={(value) =>
+                void pick("team-agent", value, KIN_TEAM_AGENT_COPY.failed, () =>
+                  setTeamAgent({
+                    environmentId,
+                    input: { orgId, agentId: value === OFF ? null : KinAgentId.make(value) },
+                  }),
+                )
+              }
+            />
+          }
+        />
+      ) : null}
+      {maySetCompany ? (
+        <KinSettingsRow
+          title={KIN_COMPANY_CHAT_COPY.label}
+          wrap
+          detail={KIN_TEAM_PAGE.companyChatDetail}
+          control={
+            <KinSettingsChoice
+              label={KIN_COMPANY_CHAT_COPY.label}
+              value={shown("company-chat", companyAgent)}
+              options={options(companyAgent, false)}
+              disabled={save.busy !== null}
+              onChange={(value) =>
+                void pick("company-chat", value, KIN_COMPANY_CHAT_COPY.failed, () =>
+                  setCompany({
+                    environmentId,
+                    input: { orgId, leadAgentId: value === OFF ? null : KinAgentId.make(value) },
+                  }),
+                )
+              }
+            />
+          }
+        />
+      ) : null}
     </KinSettingsSection>
   );
 }

@@ -136,6 +136,8 @@ function useKinSettingsGroups(environmentId: EnvironmentId): ReadonlyArray<KinSe
   );
   // The owner and co-owners, as the host gates `kin.memory.saveRules`.
   const rules = useAtomValue(kinClient.memorySaveRules.permissionAtom(environmentId));
+  // The owner level, or a teammate handed `people`, as the host gates `kin.people.createInvite`.
+  const team = useAtomValue(kinClient.inviteCreate.permissionAtom(environmentId));
   return kinSettingsGroups({
     ownerLevel,
     computer: !isChatOnlySession(),
@@ -143,6 +145,7 @@ function useKinSettingsGroups(environmentId: EnvironmentId): ReadonlyArray<KinSe
     recommendations,
     deals,
     rules,
+    team,
   });
 }
 

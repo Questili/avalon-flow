@@ -51,6 +51,7 @@ import {
   ownerLevelSql,
   ownsAgent,
 } from "../people/KinAccess.ts";
+import * as Handovers from "../people/KinHandovers.ts";
 import { closeDirect, setPeoplePair } from "./directClose.ts";
 import { KinEventQueue } from "./KinEventQueue.ts";
 import * as KinLevels from "./KinLevels.ts";
@@ -969,16 +970,14 @@ export const setAgentDefaults = Effect.fn("KinLeadProvision.setAgentDefaults")(f
   return { orgId, model, chosen: true };
 });
 
-/** The caller as the org's owner and the live lead of theirs being shared; anything else is refused. */
+/** The caller when owner-level or handed `people`, and the live lead being shared. */
 const ownedLead = Effect.fn("KinLeadProvision.ownedLead")(function* (input: {
   readonly editor: LeadCreator;
   readonly orgId: KinOrgId;
   readonly agentId: KinAgentId;
 }) {
-  const person: PersonIdentity = yield* creatorFor(input.editor);
-  yield* mayCreate(person);
+  const person: PersonIdentity = yield* reachEditor(input.editor, input.orgId);
   const missing = refuse("not_found", `Org ${input.orgId} has no agent ${input.agentId}.`);
-  if (person.orgId !== input.orgId) return yield* missing;
   const [lead] = yield* leadsIn(person.orgId, { liveOnly: true, agentId: input.agentId });
   const { owner } = yield* KinIdentity;
   if (lead === undefined || lead.ownerPersonId !== owner.personId) return yield* missing;
@@ -1167,7 +1166,7 @@ const reachRows = Effect.fn("KinLeadProvision.reachRows")(
   Effect.mapError(toPersistenceSqlError("KinLeadProvision.reachRows")),
 );
 
-/** The caller, when they are an owner or co-owner of this org. */
+/** The caller, when owner-level or handed `people` in this org. */
 const reachEditor = Effect.fn("KinLeadProvision.reachEditor")(function* (
   editor: LeadCreator,
   orgId: KinOrgId,
@@ -1175,7 +1174,9 @@ const reachEditor = Effect.fn("KinLeadProvision.reachEditor")(function* (
   const person = yield* creatorFor(editor);
   if (
     person.orgId !== orgId ||
-    !(yield* ownerLevel(person.orgId, person.personId).pipe(Effect.orElseSucceed(() => false)))
+    !(yield* Handovers.holds(person.orgId, person.personId, "people").pipe(
+      Effect.orElseSucceed(() => false),
+    ))
   )
     return yield* refuse("not_owner", "Only the owner or a co-owner restricts who messages whom.");
   return person;

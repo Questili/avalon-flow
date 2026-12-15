@@ -6,6 +6,7 @@ import {
   type EnvironmentId,
   type KinAccessMeInput,
   type KinAccessMeResult,
+  type KinHandover,
   type KinPersonAccess,
   type KinRpcAccess,
 } from "@t3tools/contracts";
@@ -40,6 +41,8 @@ export function kinPermission(input: {
   /** `undefined` until the host has said; null when it answered with no kind. */
   readonly kind: KinPersonAccess | null | undefined;
   readonly access: KinRpcAccess | undefined;
+  /** What owners handed the viewer; absent from older hosts or when none are held. */
+  readonly handovers?: ReadonlyArray<KinHandover> | undefined;
   /** The last read of the scopes or the kind failed without an answer, and none is in flight. */
   readonly failed: boolean;
 }): KinPermission {
@@ -48,7 +51,7 @@ export function kinPermission(input: {
   if (!input.scopesGranted) return "refused";
   if (input.access === undefined || input.access === "person") return "granted";
   if (input.kind === undefined) return pending;
-  return kinAccessAllows(input.kind, input.access) ? "granted" : "refused";
+  return kinAccessAllows(input.kind, input.access, input.handovers) ? "granted" : "refused";
 }
 
 /**
@@ -325,6 +328,7 @@ export function createKinRpcCommand<
     if (atom === undefined) {
       const session = sessions.sessionStateAtom(environmentId);
       const kind = kinAccessAtoms(runtime).knownAtom(environmentId);
+      const me = kinAccessAtoms(runtime).meAtom(environmentId);
       const kindFailed = kinAccessAtoms(runtime).kindFailedAtom(environmentId);
       const needsKind = access !== undefined && access !== "person";
       atom = Atom.make((get) => {
@@ -336,6 +340,7 @@ export function createKinRpcCommand<
           scopesGranted: get(granted),
           kind: needsKind ? get(kind) : null,
           access,
+          handovers: needsKind ? get(me)?.handovers : undefined,
           failed: failedWithoutAnswer(state, SESSION_REFUSED) || (needsKind && get(kindFailed)),
         });
       });
@@ -349,10 +354,13 @@ export function createKinRpcCommand<
     const granted = command.permissionAtom(environmentId, input);
     if (environmentId === null) return granted;
     const kind = kinAccessAtom(runtime, environmentId);
+    const me = kinAccessAtoms(runtime).meAtom(environmentId);
     let atom = combined.get(granted);
     if (atom === undefined) {
       atom = Atom.make(
-        (get) => get(granted) && (access === undefined || kinAccessAllows(get(kind), access)),
+        (get) =>
+          get(granted) &&
+          (access === undefined || kinAccessAllows(get(kind), access, get(me)?.handovers)),
       );
       combined.set(granted, atom);
     }

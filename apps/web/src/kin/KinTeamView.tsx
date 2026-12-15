@@ -70,6 +70,7 @@ import { KinConfirm } from "./KinConfirm";
 import { useNowMinuteMs } from "./useKinClock";
 import { KIN_PLACE_PATH } from "./kinPlaces";
 import { useKinProfiles } from "./kinPictures";
+import { KIN_BRIEFS } from "@t3tools/client-runtime/kin/kinCheckIns";
 import { KIN_HAND_OVER } from "@t3tools/client-runtime/kin/kinHandOver";
 import { KIN_PERSON_TASKS, kinTaskLine } from "@t3tools/client-runtime/kin/kinTasksList";
 import { kinClient } from "./kinClient";
@@ -420,6 +421,7 @@ function KinTeammatePage(props: {
   const personId = teammate.personId;
   const agentsLine = kinTeammateAgentsLine(teammate);
   const removable = offered.remove && personId !== null;
+  const mayManagePeople = useAtomValue(kinClient.inviteCreate.permissionAtom(props.environmentId));
 
   const makeLink = async () => {
     if (busy) return;
@@ -451,7 +453,7 @@ function KinTeammatePage(props: {
             }}
           />
           <KinTeammateAway {...target} personId={personId} />
-          {props.viewer === "owner" || props.viewer === "co_owner" ? (
+          {props.viewer === "owner" || props.viewer === "co_owner" || mayManagePeople ? (
             <KinTeammateGithubLogin {...target} personId={personId} />
           ) : null}
         </KinSettingsSection>
@@ -733,6 +735,7 @@ function KinTeammatePlaces(props: {
   const m = useMessages();
   const { places, personId, environmentId, orgId } = props;
   const named = useKinSectionNamed(environmentId);
+  const maySetPlaces = useAtomValue(kinClient.personSetPlaces.permissionAtom(environmentId));
   const setPlaces = useAtomCommand(kinClient.personSetPlaces, { reportFailure: false });
   // What the owner just switched, shown until the host's next read agrees or refuses.
   const [asked, setAsked] = useState<Partial<KinPersonPlaceSwitches>>({});
@@ -764,14 +767,24 @@ function KinTeammatePlaces(props: {
           title={named(entry.label)}
           wrap
           detail={named(entry.detail)}
-          control={
-            <Switch
-              aria-label={named(entry.label)}
-              checked={asked[entry.place] ?? places[entry.place]}
-              disabled={asked[entry.place] !== undefined}
-              onCheckedChange={(on) => void flip(entry.place, on)}
-            />
-          }
+          {...(maySetPlaces
+            ? {
+                control: (
+                  <Switch
+                    aria-label={named(entry.label)}
+                    checked={asked[entry.place] ?? places[entry.place]}
+                    disabled={asked[entry.place] !== undefined}
+                    onCheckedChange={(on) => void flip(entry.place, on)}
+                  />
+                ),
+              }
+            : {
+                status: (
+                  <KinSettingsStatus tone="quiet">
+                    {places[entry.place] ? KIN_BRIEFS.on : KIN_BRIEFS.off}
+                  </KinSettingsStatus>
+                ),
+              })}
         />
       ))}
     </KinSettingsSection>

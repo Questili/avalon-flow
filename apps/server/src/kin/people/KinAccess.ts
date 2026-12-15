@@ -1,5 +1,6 @@
 import {
   KinChatError,
+  KinHandoverThing,
   KinPersonAccess,
   kinAccessAllows,
   type KinRpcAccess,
@@ -31,6 +32,28 @@ export const isOwnerLevelSql = (p: string) => `${accessSql(p)} IN ('owner', 'co_
 export const ownerLevelSql = (org: string, person: string) =>
   `EXISTS (SELECT 1 FROM kin_people ol WHERE ol.org_id = ${org} AND ol.person_id = ${person}
     AND ${isOwnerLevelSql("ol")})`;
+
+const HANDOVER_SWITCHES = { money: "sees_money", clients: "sees_clients" } as const;
+const isHandoverSwitch = (thing: KinHandoverThing): thing is keyof typeof HANDOVER_SWITCHES =>
+  thing in HANDOVER_SWITCHES;
+const isHandoverThing = Schema.is(KinHandoverThing);
+
+/**
+ * SQL over trusted column names, for `sql.literal`: `person` of `org` holds `thing` now. `scope` is
+ * a trusted SQL expression for the item (a shared mailbox's connection id); left out, any counts.
+ */
+export const holdsSql = (org: string, person: string, thing: KinHandoverThing, scope?: string) => {
+  // `thing` is checked against the list so no caller's text reaches the SQL.
+  if (!isHandoverThing(thing)) throw new Error(`not a handover: ${String(thing)}`);
+  const held = isHandoverSwitch(thing)
+    ? `EXISTS (SELECT 1 FROM kin_people hp WHERE hp.org_id = ${org} AND hp.person_id = ${person}
+        AND hp.removed_at IS NULL AND hp.${HANDOVER_SWITCHES[thing]} = 1)`
+    : `EXISTS (SELECT 1 FROM kin_handovers h JOIN kin_people hp ON hp.org_id = h.org_id
+        AND hp.person_id = h.person_id AND hp.removed_at IS NULL
+        WHERE h.org_id = ${org} AND h.person_id = ${person} AND h.thing = '${thing}'
+        ${scope === undefined ? "" : `AND h.scope = ${scope}`})`;
+  return `(${ownerLevelSql(org, person)} OR ${held})`;
+};
 
 /**
  * `person` is owner level now and still in `chat`: the one test for someone's own words in a

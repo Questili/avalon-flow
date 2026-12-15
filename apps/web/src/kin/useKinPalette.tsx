@@ -134,6 +134,7 @@ export function useKinPalette(input: {
       recommendations: canSeeKinRecommendations,
       deals: seesKinClients && kinDealsOn,
       rules: canEditKinRules,
+      team: canManageKinTeam,
     }).flatMap((group) => group.pages),
   );
   const developerOn = useAtomValue(kinDeveloperOnAtom);
