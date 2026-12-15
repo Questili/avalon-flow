@@ -5,6 +5,13 @@
       "src": "/\\.well-known/apple-app-site-association",
       "dest": "/.well-known/apple-app-site-association.json"
     },
+    { "src": "^/(privacy-policy|terms-of-service)/?$", "dest": "/legal/$1.html" },
+    { "src": "^/legal/?$", "dest": "/legal/index.html" },
+    {
+      "src": "^/security-policy/?$",
+      "status": 308,
+      "headers": { "Location": "https://github.com/Questili/avalon-flow/security/policy" }
+    },
     { "handle": "filesystem" },
     { "src": "/(.*)", "dest": "/index.html" }
   ]
