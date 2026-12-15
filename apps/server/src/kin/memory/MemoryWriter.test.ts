@@ -431,6 +431,18 @@ it.effect(
           ),
         ).toBe(dreamContent);
 
+        // Review: the stored index is built for no one reader, so a private item stays out of it.
+        yield* store.write(
+          { orgId: orgA, scopeId: KIN_SCOPE_COMPANY, path: "claims/clm-private.md" },
+          {
+            content: claimMd({ id: "clm-private", title: "INVENTED-PRIVATE-INDEX-904" }).replace(
+              "links: []",
+              `links: []\nprivate_to: "${leaverA}"`,
+            ),
+            by: "agent",
+            admitted: new Set([KIN_SCOPE_COMPANY]),
+          },
+        );
         let landedCommit: string | undefined;
         yield* writer.landDream(orgA, {
           base: base.head,
@@ -445,6 +457,12 @@ it.effect(
         expect((yield* memory.readItem(orgA, KinMemoryItemId.make("clm-dream"))).head.title).toBe(
           "Dreamed insight",
         );
+        const index = yield* store.read(
+          { orgId: orgA, scopeId: KIN_SCOPE_COMPANY, path: "INDEX.md" },
+          new Set([KIN_SCOPE_COMPANY]),
+        );
+        expect(index).toContain("Dreamed insight");
+        expect(index).not.toContain("INVENTED-PRIVATE-INDEX-904");
 
         yield* writer.deleteDreamBranch(orgA, "dream/2026-12-11");
         expect(
