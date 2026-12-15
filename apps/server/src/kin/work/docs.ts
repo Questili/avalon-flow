@@ -1017,6 +1017,24 @@ const sectionMoved = new KinChatError({
     "This section changed since you opened it, so your change wasn't saved. Copy what you wrote, then open the doc again.",
 });
 
+/** Who may change a doc by hand (D3): owner level, or the doc's project lead for non-playbooks. */
+const handAuthorRefusal = Effect.fn("KinDocs.handAuthorRefusal")(function* (
+  orgId: KinOrgId,
+  personId: KinPersonId,
+  ownerLevel: boolean,
+  row: Pick<RecordRow, "key" | "originKey" | "projectId" | "category">,
+) {
+  if (row.originKey.startsWith(CHARACTER_ORIGIN)) return characterByHand;
+  if (ownerLevel) return undefined;
+  if (row.projectId === null || kindOf(row) === "playbook" || row.originKey === OFFERINGS_ORIGIN)
+    return notHandEditor;
+  const sql = yield* SqlClient.SqlClient;
+  const leads = yield* sql`SELECT 1 FROM kin_records p WHERE p.org_id = ${orgId}
+    AND p.register_id = 'projects' AND p.record_id = ${row.projectId}
+    AND p.owner_kind = 'person' AND p.owner_id = ${personId} LIMIT 1`;
+  return leads.length === 0 ? notHandEditor : undefined;
+});
+
 /**
  * Why this person may not change this doc's text by hand, from stored rows (D3); undefined when
  * they may. The owner level may change any text doc they read but an agent's character, which its
@@ -1032,14 +1050,7 @@ export const handRefusal = Effect.fn("KinDocs.handRefusal")(function* (
 ) {
   if (row.originKey.startsWith(CHARACTER_ORIGIN)) return characterByHand;
   if (latest.bodyKind === "file") return fileOnly(row.key);
-  if (ownerLevel) return undefined;
-  if (row.projectId === null || kindOf(row) === "playbook" || row.originKey === OFFERINGS_ORIGIN)
-    return notHandEditor;
-  const sql = yield* SqlClient.SqlClient;
-  const leads = yield* sql`SELECT 1 FROM kin_records p WHERE p.org_id = ${orgId}
-    AND p.register_id = 'projects' AND p.record_id = ${row.projectId}
-    AND p.owner_kind = 'person' AND p.owner_id = ${personId} LIMIT 1`;
-  return leads.length === 0 ? notHandEditor : undefined;
+  return yield* handAuthorRefusal(orgId, personId, ownerLevel, row);
 });
 
 /**
@@ -1121,7 +1132,7 @@ export const retitleByHand = Effect.fn("KinDocs.retitleByHand")(function* (
   /** The host's own owner (`KinIdentity`), never the caller's word. */
   owner: { readonly personId: string },
   ref: { readonly key: string },
-  input: { readonly title: string; readonly originKey: string },
+  input: { readonly title: string; readonly fileName?: string; readonly originKey: string },
 ) {
   return yield* transaction(
     Effect.gen(function* () {
@@ -1133,21 +1144,40 @@ export const retitleByHand = Effect.fn("KinDocs.retitleByHand")(function* (
       );
       const current = yield* versionOf(orgId, row.recordId);
       if (current === undefined) return yield* unavailable;
-      const refused = yield* handRefusal(orgId, personId, ownerLevel, row, current);
+      const refused = yield* handAuthorRefusal(orgId, personId, ownerLevel, row);
       if (refused !== undefined) return yield* refused;
       const again = yield* retried(orgId, row.recordId, input.originKey);
       if (again !== undefined) return again;
-      const applied = applyOperations(current.body, row.title, [
-        { op: "retitle", title: input.title },
-      ]);
-      if (applied._tag === "refused") return yield* refusedOn(row, applied.error);
-      if (applied.title === row.title) return { row, version: current, created: false };
       const writer: Writer = {
         actor: { _tag: "person", personId },
         via: "owner",
         askedBy: personId,
         ...(ownerLevel ? {} : { teammate: true }),
       };
+      if (current.bodyKind === "file") {
+        const file =
+          current.fileJson === null
+            ? undefined
+            : Option.getOrUndefined(decodeFile(current.fileJson));
+        if (file === undefined) return yield* fileOnly(row.key);
+        const nextName = (input.fileName ?? input.title).trim();
+        if (nextName === "") return yield* fileOnly(row.key);
+        if (nextName === file.name) return { row, version: current, created: false };
+        return yield* revise(orgId, writer, {}, row, current, {
+          title: nextName,
+          body: current.body,
+          kind: "edited",
+          summary: `Renamed it "${nextName}"`,
+          operations: [{ op: "retitle" }],
+          originKey: input.originKey,
+          file: { ...file, name: nextName },
+        });
+      }
+      const applied = applyOperations(current.body, row.title, [
+        { op: "retitle", title: input.title },
+      ]);
+      if (applied._tag === "refused") return yield* refusedOn(row, applied.error);
+      if (applied.title === row.title) return { row, version: current, created: false };
       return yield* revise(orgId, writer, {}, row, current, {
         title: applied.title,
         body: current.body,

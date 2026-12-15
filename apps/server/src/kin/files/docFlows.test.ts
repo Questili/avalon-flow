@@ -1,7 +1,10 @@
 import { assert, describe } from "@effect/vitest";
 import { KinRecordKey, KinRpcs, type KinPersonId } from "@t3tools/contracts";
 import * as Effect from "effect/Effect";
+import * as Queue from "effect/Queue";
 import * as SqlClient from "effect/sql/SqlClient";
+import * as Stream from "effect/Stream";
+import * as TestClock from "effect/testing/TestClock";
 
 import { servedWsRpcGroup } from "../rpcHandlers.ts";
 import * as Docs from "../work/docs.ts";
@@ -205,6 +208,43 @@ describe("A doc's write files it before it returns", () => {
         WHERE f.org_id = ${orgId} AND (f.trashed_at IS NOT NULL) <> (r.state = 'dropped')`;
         assert.strictEqual(behind!.n, 0);
         assert.strictEqual(yield* files.syncDocs(orgId), 0);
+      }),
+  );
+
+  flowTest(
+    "marking a doc private advances Files' live stream for owners and affected teammates without leaking private-only edits",
+    () =>
+      Effect.gen(function* () {
+        const { files } = yield* seedFlow;
+        yield* files.syncDocs(orgId);
+        const ownerEvents = yield* Stream.toQueue(files.changes(orgId, owner), {
+          capacity: "unbounded",
+        });
+        const memberEvents = yield* Stream.toQueue(files.changes(orgId, tap(people.member)), {
+          capacity: "unbounded",
+        });
+        assert.deepStrictEqual(yield* Queue.take(ownerEvents), { _tag: "changed", rev: 0 });
+        assert.deepStrictEqual(yield* Queue.take(memberEvents), { _tag: "changed", rev: 0 });
+
+        // Marking a team-visible doc private updates both owners and teammates who lost sight of it.
+        yield* OwnerDocs.label(asPerson(rhea), { orgId, key: key("D-1"), sensitive: true });
+        yield* Effect.yieldNow;
+        yield* TestClock.adjust("250 millis");
+        assert.deepStrictEqual(yield* Queue.take(ownerEvents), { _tag: "changed", rev: 1 });
+        assert.deepStrictEqual(yield* Queue.take(memberEvents), { _tag: "changed", rev: 1 });
+
+        // Changing a doc that was already private notifies owners only, never teammates.
+        yield* Docs.move(
+          orgId,
+          { actor: { _tag: "person", personId: rhea }, via: "owner", askedBy: rhea },
+          { key: "D-13" },
+          { kind: "notes" },
+        );
+        yield* Effect.yieldNow;
+        yield* TestClock.adjust("250 millis");
+        assert.deepStrictEqual(yield* Queue.take(ownerEvents), { _tag: "changed", rev: 2 });
+        yield* Effect.yieldNow;
+        assert.strictEqual(yield* Queue.size(memberEvents), 0);
       }),
   );
 
@@ -427,6 +467,37 @@ describe("A doc renamed, moved, deleted and brought back in Files", () => {
       );
       assert.strictEqual(lead.reason, "not_allowed");
       assert.strictEqual(yield* folderOf("D-4"), "Clients › Harbourline › Harbour refit");
+    }),
+  );
+
+  flowTest("renames a generated file doc in Files and Undo puts back its old name", () =>
+    Effect.gen(function* () {
+      const { files } = yield* seedFlow;
+      yield* files.syncDocs(orgId);
+      const before = yield* OwnerDocs.get(asPerson(rhea), { orgId, key: key("D-8") });
+      const beforeFile = before.version.file!;
+      const fileId = (yield* itemOf("D-8")).fileId;
+
+      // A teammate who can see the invoice PDF (Files + Money on) still cannot rename it.
+      const teammateRefused = yield* failure(
+        DocItems.rename(orgId, tap(people.teammate), fileId, "Denied.pdf"),
+      );
+      assert.strictEqual(teammateRefused.reason, "not_allowed");
+
+      const renamed = yield* DocItems.rename(orgId, owner, fileId, "April-invoice.pdf");
+      if (renamed._tag !== "changed") return assert.fail("renamed");
+      assert.strictEqual((yield* itemOf("D-8")).name, "April-invoice.pdf");
+      assert.strictEqual((yield* itemOf("D-8")).docVersion, 2);
+      const after = yield* OwnerDocs.get(asPerson(rhea), { orgId, key: key("D-8") });
+      assert.strictEqual(after.title, "April-invoice.pdf");
+      assert.strictEqual(after.version.file?.name, "April-invoice.pdf");
+      assert.strictEqual(after.version.file?.sha256, beforeFile.sha256);
+      assert.strictEqual(after.version.file?.attachmentId, beforeFile.attachmentId);
+
+      yield* DocItems.undo(orgId, owner, renamed.batchId);
+      assert.strictEqual((yield* itemOf("D-8")).name, beforeFile.name);
+      const undone = yield* OwnerDocs.get(asPerson(rhea), { orgId, key: key("D-8") });
+      assert.strictEqual(undone.version.file?.name, beforeFile.name);
     }),
   );
 });
