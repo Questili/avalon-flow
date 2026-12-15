@@ -39,6 +39,7 @@ import * as ManagedPolicy from "../../policy/ManagedPolicy.ts";
 import { SessionHooks } from "./sessionHooks.ts";
 import { seedMigratedSqliteFile } from "../persistence/migratedSqlite.testkit.ts";
 import * as ProofKeySessions from "./ProofKeySessions.ts";
+import { madeBySignedOutSession } from "./linkMakers.ts";
 
 class AuthRoutes extends HttpApi.make("environment").add(EnvironmentHttpApi.groups.auth) {}
 
@@ -1056,6 +1057,8 @@ it.layer(Layer.mergeAll(NodeServices.layer, NodeCrypto.layer))("Kin proof key se
       yield* sql`INSERT INTO kin_auth_pairing_link_makers (pairing_link_id, maker_session_id, made_at)
           VALUES (${link.id}, ${older.sessionId}, 0)`;
       yield* TestClock.adjust(Duration.minutes(2));
+      // A maker that ran out counts as signed out: its link can't be spent either.
+      expect(yield* madeBySignedOutSession(sql, link.id)).toBe(true);
       const newer = yield* sessions.issue({
         method: "dpop-access-token",
         proofKeyThumbprint: "shared-key",
