@@ -136,7 +136,7 @@ export function kinDeviceJustLinked(
 }
 
 /** The teammate join links a device sent that nobody used, which end with it; null when none. */
-export const kinInvitesEndLine = (count: number, resolve: M = mFallback): string | null =>
+const kinInvitesEndLine = (count: number, resolve: M = mFallback): string | null =>
   count === 0
     ? null
     : resolve(
