@@ -10011,6 +10011,21 @@ describe("Kin mail end to end, on a fake mailbox", () => {
           to: "mine",
         });
         assert.strictEqual(mine.mailbox?.account, ASHA_OWN);
+        yield* sql`INSERT INTO kin_handovers (org_id, person_id, thing, given_by, given_at)
+          VALUES (${orgId}, ${member}, 'connections', ${owner}, 1)`;
+        const shared = yield* connections.moveMailbox(people(member), {
+          orgId,
+          connectionId: meera as never,
+          to: "company",
+        });
+        assert.isNull(shared.mailbox);
+        const listed = yield* connections.list(people(member), { orgId });
+        assert.isUndefined(listed.mailboxes);
+        const moved = listed.connections.find((one) => one.accountLabel === MEERA)!;
+        assert.strictEqual(
+          (yield* refused(member, moved.connectionId, "mine")).reason,
+          "not_allowed",
+        );
       }),
     ),
   );

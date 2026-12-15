@@ -529,7 +529,7 @@ it.layer(accessLayer)("KIN_RPC_ACCESS", (it) => {
         // Keeping them on the card unsent is for the same people.
         assert.isFalse(yield* allowed("ravi", "kin.connections.sendEdited"));
         assert.isFalse(yield* allowed("ravi", "kin.connections.saveEdited"));
-        // Moving a mailbox into or out of the company's is the owner level's, as they stand now.
+        // The service checks the direction of a mailbox move.
         assert.isFalse(yield* allowed("ravi", "kin.connections.moveMailbox"));
         yield* sql`UPDATE kin_people SET access = 'co_owner' WHERE person_id = 'meera'`;
         assert.isTrue(yield* allowed("meera", "kin.work.recordPayment"));
@@ -541,6 +541,29 @@ it.layer(accessLayer)("KIN_RPC_ACCESS", (it) => {
           assert.isFalse(yield* allowed("ravi", method));
           assert.isTrue(yield* allowed("meera", method));
         }
+        yield* sql`INSERT INTO kin_handovers (org_id, person_id, thing, given_by, given_at)
+          VALUES (${orgId}, 'ravi', 'connections', 'kin-default-owner', 1)`;
+        for (const method of [
+          "kin.connections.list",
+          "kin.connections.update",
+          "kin.connections.moveMailbox",
+          "kin.github.repos.set",
+          "kin.pictures.set",
+          "kin.social.list",
+        ])
+          assert.isTrue(yield* allowed("ravi", method), method);
+        for (const method of [
+          "kin.connections.calls",
+          "kin.mailRules.create",
+          "kin.mailRules.preview",
+          "kin.connections.setKey",
+          "kin.connections.setSignInClient",
+          "kin.connections.sendEdited",
+          "kin.github.connect.start",
+          "kin.social.check",
+        ])
+          assert.isFalse(yield* allowed("ravi", method), method);
+        yield* sql`DELETE FROM kin_handovers WHERE org_id = ${orgId} AND person_id = 'ravi' AND thing = 'connections'`;
         // Someone the org doesn't know is refused, not admitted as a member of nothing.
         assert.isFalse(yield* allowed("stranger", "kin.work.recordPayment"));
         // Team memory is the owner's call: a co-owner (now Meera) may set it, a member never.
