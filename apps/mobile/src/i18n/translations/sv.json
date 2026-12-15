@@ -16416,5 +16416,21 @@
     ["projects"],
     " visas här. Det finns inga än."
   ],
-  "b83ea1da7a69fd8d": "Öppnar en agentchatt för foton eller PDF-filer. Ägarna kan se skannade fakturor."
+  "b83ea1da7a69fd8d": "Öppnar en agentchatt för foton eller PDF-filer. Ägarna kan se skannade fakturor.",
+  "885fe4af92ce56e9": "Sköter bokföringen",
+  "1e5a01d9356e5ca4": "Registrerar och bekräftar pengar.",
+  "8b3046fe1d4e447c": "Hanterar personer",
+  "1e75bae74887749a": "Bjuder in och tar bort teammedlemmar och deras enheter. Gör aldrig någon till ägare.",
+  "0d9976ddf0c85d68": "Hanterar agenter",
+  "e6c2380d736af7ab": "Skapar agenter och anger deras instruktioner och teamregler.",
+  "d63118bed0283f8d": "Hanterar anslutningar",
+  "7102e38e9ea3ece6": "Ansluter tjänster och godkänner deras verktyg.",
+  "55e610d2f80c25a5": "Hanterar filer",
+  "f20df530196a0269": "Ordnar företagets filer, vem som läser dem och papperskorgen.",
+  "614325e35c3ac5a2": "Hanterar företagsinställningar",
+  "b70b3960f7b10cfc": "Företagsuppgifter, avstämningar, uppdateringar och gränser.",
+  "87bbc9c3606103d9": "Vad de kan se och göra",
+  "c1130c03d2e967e4": "De ser alltid uppgifter som delas med teamet. Varje del gäller tills du stänger av den.",
+  "b64f8b362fc11a3b": ["Skickar från ", ["name"]],
+  "bba7e095c8d9db46": "Läser och skickar från den här delade brevlådan."
 }

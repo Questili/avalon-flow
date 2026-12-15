@@ -344,6 +344,57 @@ const KIN_CARD_FIXTURES = {
       witness: env.records.get(orgId, client.key).pipe(Effect.map((row) => row?.ownerId)),
     };
   }),
+  "people.handover": Effect.fn("test.handover")(function* (env: Env) {
+    yield* env.sql`DELETE FROM kin_handovers WHERE org_id = ${orgId}`;
+    const away = (at: number | null) =>
+      env.sql`UPDATE kin_people SET removed_at = ${at}
+        WHERE org_id = ${orgId} AND person_id = ${zoya.personId}`;
+    const input = {
+      plan: {
+        kind: "handover" as const,
+        give: true,
+        personId: zoya.personId,
+        personName: "Zoya",
+        // No other card's tapper reads files, so Zoya keeping it changes no later entry.
+        thing: "files" as const,
+        thingName: "files",
+      },
+    };
+    return {
+      ready: { input, ctx: hostCtx },
+      change: away(started),
+      again: away(null).pipe(Effect.as({ input, ctx: hostCtx })),
+      witness: env.sql`SELECT thing, given_by FROM kin_handovers
+        WHERE org_id = ${orgId} AND person_id = ${zoya.personId}`,
+    };
+  }),
+  "relay.send": (env: Env) => {
+    const plan = {
+      kind: "relay_send" as const,
+      send: true,
+      agentId: env.lead.agentId,
+      wakeupId: env.lead.wakeupId,
+      asker: meera.personId,
+      to: { personId: zoya.personId, name: "Zoya" },
+      chatId: env.direct.chatId,
+      messageId: "relay-card-test",
+      body: "Send the revised pilot quote today.",
+      relay: { personId: meera.personId, personName: "Meera" },
+    };
+    const key = "relay:card:relay-card-test";
+    const input = { plan };
+    return Effect.succeed({
+      ready: { input, ctx: hostCtx },
+      change: env.sql`INSERT INTO kin_lead_tool_calls (org_id, wakeup_id, call_key, request_hash)
+        VALUES (${orgId}, ${plan.wakeupId}, ${key}, 'declined')`,
+      again:
+        env.sql`DELETE FROM kin_lead_tool_calls WHERE org_id = ${orgId} AND call_key = ${key}`.pipe(
+          Effect.as({ input, ctx: hostCtx }),
+        ),
+      witness: env.sql`SELECT request_hash FROM kin_lead_tool_calls
+        WHERE org_id = ${orgId} AND call_key = ${key}`,
+    });
+  },
   "facts.waited": Effect.fn("test.waited")(function* (env: Env) {
     const { row } = yield* env.records.create(orgId, writer, {
       list: "work",
@@ -1033,6 +1084,9 @@ it("each action names its handover, owner level or the turn’s people", () => {
       "bills.sender": ["books", false],
       "bills.duplicate": ["books", true],
       "people.leaver": ["people", true],
+      // Giving or taking back a handover is never itself handed over.
+      "people.handover": ["owner_level", true],
+      "relay.send": ["turn_people", false],
       "facts.waited": ["turn_people", false],
       "facts.move_due": ["turn_people", false],
       "facts.keep_due": ["turn_people", false],

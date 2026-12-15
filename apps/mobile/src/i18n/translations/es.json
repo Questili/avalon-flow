@@ -16593,5 +16593,21 @@
     ["projects"],
     " aparece aquí. Todavía no hay."
   ],
-  "b83ea1da7a69fd8d": "Abre un chat con un agente para enviar fotos o PDF. El propietario pueden ver las facturas escaneadas."
+  "b83ea1da7a69fd8d": "Abre un chat con un agente para enviar fotos o PDF. El propietario pueden ver las facturas escaneadas.",
+  "885fe4af92ce56e9": "Lleva la contabilidad",
+  "1e5a01d9356e5ca4": "Registra y confirma el dinero.",
+  "8b3046fe1d4e447c": "Gestiona personas",
+  "1e75bae74887749a": "Invita y quita compañeros y sus dispositivos. Nunca nombra a un propietario.",
+  "0d9976ddf0c85d68": "Gestiona agentes",
+  "e6c2380d736af7ab": "Crea agentes y define sus instrucciones y reglas de equipo.",
+  "d63118bed0283f8d": "Gestiona conexiones",
+  "7102e38e9ea3ece6": "Conecta servicios y aprueba sus herramientas.",
+  "55e610d2f80c25a5": "Gestiona archivos",
+  "f20df530196a0269": "Organiza los archivos de la empresa, quién los lee y la papelera.",
+  "614325e35c3ac5a2": "Gestiona los ajustes de la empresa",
+  "b70b3960f7b10cfc": "Datos de la empresa, seguimientos, actualizaciones y límites.",
+  "87bbc9c3606103d9": "Lo que puede ver y hacer",
+  "c1130c03d2e967e4": "Siempre ve las tareas compartidas con el equipo. Cada una sigue hasta que la desactives.",
+  "b64f8b362fc11a3b": ["Envía desde ", ["name"]],
+  "bba7e095c8d9db46": "Lee y envía desde este buzón compartido."
 }

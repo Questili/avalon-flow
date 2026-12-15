@@ -16290,5 +16290,21 @@
     ["projects"],
     " shows here. There is none yet."
   ],
-  "b83ea1da7a69fd8d": "Opens an agent chat for photos or PDFs. Owners can see scanned bills."
+  "b83ea1da7a69fd8d": "Opens an agent chat for photos or PDFs. Owners can see scanned bills.",
+  "885fe4af92ce56e9": "Keeps the books",
+  "1e5a01d9356e5ca4": "Records and confirms money.",
+  "8b3046fe1d4e447c": "Manages people",
+  "1e75bae74887749a": "Invites and removes teammates and their devices. Never makes an owner.",
+  "0d9976ddf0c85d68": "Manages agents",
+  "e6c2380d736af7ab": "Creates agents and sets their instructions and team rules.",
+  "d63118bed0283f8d": "Manages connections",
+  "7102e38e9ea3ece6": "Connects services and approves their tools.",
+  "55e610d2f80c25a5": "Manages files",
+  "f20df530196a0269": "Organises company files, who reads them, and the trash.",
+  "614325e35c3ac5a2": "Manages company settings",
+  "b70b3960f7b10cfc": "Company details, check-ins, updates and limits.",
+  "87bbc9c3606103d9": "What they can see and do",
+  "c1130c03d2e967e4": "They always see Tasks shared with the team. Each one stays until you switch it off.",
+  "b64f8b362fc11a3b": ["Sends from ", ["name"]],
+  "bba7e095c8d9db46": "Reads and sends from this shared mailbox."
 }

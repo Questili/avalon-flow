@@ -50,6 +50,7 @@ import {
 } from "@t3tools/client-runtime/kin/kinChatFeed";
 import {
   KIN_UNSENT_OUTSIDE_MEDIA,
+  kinLinkHostsShown,
   kinMessageOutsideMedia,
 } from "@t3tools/client-runtime/kin/kinOutsideMedia";
 import {
@@ -1040,7 +1041,7 @@ function KinRelayBubbleBody(props: {
   const done = row.discussionId === null ? "" : kinPlainText(rest.join("\n")).trim();
   const markdown = (source: string) => (
     <SelectableMarkdownText
-      markdown={kinBodyMarkdown(source)}
+      markdown={kinBodyMarkdown(kinLinkHostsShown(source, kinMessageOutsideMedia(row.message)))}
       textStyle={props.markdownStyle}
       preserveSoftBreaks
       onLinkPress={props.onLinkPress}

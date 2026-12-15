@@ -45,6 +45,13 @@ import { billPaidFactKey } from "../work/statements/debitBill.ts";
 import * as Bills from "../work/bills.ts";
 import * as BillSenders from "../work/billMail/billSenders.ts";
 import { leaverShown, runLeaver } from "../people/leaver.ts";
+import {
+  HANDOVER_OWNERS_ONLY,
+  handoverGone,
+  handoverShown,
+  runHandover,
+} from "../people/handoverCard.ts";
+import { claimRelay, relayBlocked, relayShown, relayWaits } from "../lead/relayCard.ts";
 import { factCardShown } from "../pulse/factCards.ts";
 import { runFactCard } from "../pulse/factCardTaps.ts";
 import { recommendShown, runRecommend } from "../recommend/card.ts";
@@ -148,7 +155,9 @@ import {
   type CorrectPlan,
   type DuePlan,
   type FactCardPlan,
+  type HandoverPlan,
   type LeaverPlan,
+  type RelayPlan,
   type RecommendPlan,
   type InvoiceAmountPlan,
   type IssuePlan,
@@ -1096,6 +1105,42 @@ const leaverEntry = define({
   }),
 });
 
+const relayEntry = define({
+  name: "relay.send",
+  kind: "relay_send",
+  protected: false,
+  tapper: "turn_people",
+  sealedBy: "host",
+  input: HostPlan,
+  shown: (plan: RelayPlan) => relayShown(plan),
+  prepare: Effect.fn("KinActionCatalogue.prepareRelay")(function* (
+    input: typeof HostPlan.Type,
+    ctx: HostCtx,
+  ) {
+    const plan = input.plan;
+    if (plan.kind !== "relay_send") return yield* notTheKind();
+    if (!(yield* relayWaits(ctx.orgId, plan)))
+      return yield* refuse("This message was already answered.");
+    return { plan, ...relayShown(plan) };
+  }),
+  check: Effect.fn("KinActionCatalogue.checkRelay")(function* (plan: RelayPlan, ctx: TapCtx) {
+    if (plan.asker === null ? !ctx.owner : ctx.tap.personId !== plan.asker)
+      return yield* notAllowed("Only the person this message was written for can send it.");
+    if (!(yield* relayWaits(ctx.tap.orgId, plan)))
+      return yield* stale("this message was already answered");
+    if (!plan.send) return;
+    const why = yield* relayBlocked(ctx.tap.orgId, plan);
+    if (why !== undefined) return yield* stale(why);
+  }),
+  run: Effect.fn("KinActionCatalogue.runRelay")(function* (plan: RelayPlan, ctx: TapCtx) {
+    if (!(yield* claimRelay(ctx.tap.orgId, plan)))
+      return nothingDone("this message was already answered");
+    return plan.send
+      ? { title: "Sending it", text: `Avalon Flow is sending it to ${plan.to.name}.` }
+      : { title: "Not sent", text: `Nothing was sent to ${plan.to.name}.` };
+  }),
+});
+
 const factShown = (plan: FactCardPlan) => {
   const shown = factCardShown(plan);
   return { button: shown.label, line: shown.line };
@@ -1245,10 +1290,44 @@ const suggestionEntry = define({
   }),
 });
 
+const handoverPlanShown = (plan: HandoverPlan) => {
+  const shown = handoverShown(plan);
+  return { button: shown.label, line: shown.line };
+};
+const handoverEntry = define({
+  name: "people.handover",
+  kind: "handover",
+  protected: true,
+  tapper: "owner_level",
+  sealedBy: "host",
+  input: HostPlan,
+  shown: (plan: HandoverPlan) => handoverPlanShown(plan),
+  prepare: Effect.fn("KinActionCatalogue.prepareHandover")(function* (
+    input: typeof HostPlan.Type,
+    ctx: HostCtx,
+  ) {
+    const plan = input.plan;
+    if (plan.kind !== "handover") return yield* notTheKind();
+    const gone = yield* handoverGone(ctx.orgId, plan);
+    if (gone !== undefined) return yield* refuse(`${gone}.`);
+    return { plan, ...handoverPlanShown(plan) };
+  }),
+  check: Effect.fn("KinActionCatalogue.checkHandover")(function* (plan: HandoverPlan, ctx: TapCtx) {
+    if (!ctx.owner) return yield* HANDOVER_OWNERS_ONLY;
+    const gone = yield* handoverGone(ctx.tap.orgId, plan);
+    if (gone !== undefined) return yield* stale(gone);
+  }),
+  run: Effect.fn("KinActionCatalogue.runHandover")(function* (plan: HandoverPlan, ctx: TapCtx) {
+    return yield* runHandover(ctx.tap, plan);
+  }),
+});
+
 const KIN_CARD_ENTRIES = [
   billSenderEntry,
   duplicateBillEntry,
   leaverEntry,
+  handoverEntry,
+  relayEntry,
   waitedEntry,
   dueEntry("facts.move_due", "move_due"),
   dueEntry("facts.keep_due", "keep_due"),
