@@ -8465,6 +8465,22 @@
       }
     ]
   ],
+  "21576bbd2ed228f2": [
+    [
+      "count",
+      "plural",
+      {
+        "one": [
+          ["count"],
+          " Beitrittslink, den es erstellt hat und den noch niemand genutzt hat, funktioniert dann nicht mehr."
+        ],
+        "other": [
+          ["count"],
+          " Beitrittslinks, die es erstellt hat und die noch niemand genutzt hat, funktionieren dann nicht mehr."
+        ]
+      }
+    ]
+  ],
   "5d96b44bc819fed8": "Das ist das letzte Gerät, auf dem du angemeldet bist. Um zurückzukommen, nutze deinen Wiederherstellungscode oder einen neuen Anmeldelink von dem Computer, auf dem dein Avalon Flow läuft.",
   "92959ef4b18eb5c0": "Das ist das letzte Gerät, auf dem du angemeldet bist. Um zurückzukommen, brauchst du einen neuen Anmeldelink von dem Computer, auf dem dein Avalon Flow läuft, oder einen vorher erstellten Wiederherstellungscode.",
   "3faca3e42e26a2dc": "Dieser Link ist abgelaufen. Erstelle einen neuen für das Gerät.",
