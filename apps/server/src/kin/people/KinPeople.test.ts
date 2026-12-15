@@ -2576,6 +2576,21 @@ it.effect(
       yield* say(tomas.person, group.chatId, "Invented-tomas-in-group");
       assert.deepStrictEqual(yield* states(mira.person.personId), ["claimed", "queued", "queued"]);
       const tomasBefore = yield* states(tomas.person.personId);
+      // Tomas has his chat with her and his list open.
+      const pair = yield* groups.withPerson([tomas.person], {
+        orgId,
+        personId: mira.person.personId,
+      });
+      const tomasList = yield* Stream.toQueue(chats.subscribeChats([tomas.person], {}), {
+        capacity: "unbounded",
+      });
+      assert.strictEqual((yield* Queue.take(tomasList))._tag, "snapshot");
+      const pairRow = Effect.gen(function* () {
+        for (;;) {
+          const event = yield* Queue.take(tomasList);
+          if (event._tag === "chat" && event.chat.chatId === pair.chatId) return event.chat;
+        }
+      });
 
       // A caller on another clock (a request's, under a moved dev clock) still leaves her chats
       // after what was said in them.
@@ -2591,6 +2606,20 @@ it.effect(
         FROM kin_chat_members m WHERE m.chat_id = ${direct.chatId}
           AND m.person_id = ${mira.person.personId}`;
       assert.isAtLeast(Date.parse(lastSaid!.leftAt), Date.parse(lastSaid!.createdAt));
+      // His open list rereads their chat with her gone from it, and it takes nothing new.
+      assert.isTrue(
+        (yield* pairRow).members.some(
+          (row) =>
+            row.principal._tag === "person" &&
+            row.principal.personId === mira.person.personId &&
+            row.leftAt !== null,
+        ),
+      );
+      assert.propertyVal(
+        yield* Effect.flip(say(tomas.person, pair.chatId, "Invented-after-removal")),
+        "reason",
+        "not_found",
+      );
 
       // The turn answering her is aborted and stopped, and may post nowhere.
       assert.deepStrictEqual(stopped, [running.wakeupId]);
@@ -2686,11 +2715,12 @@ it.effect(
         })).secret,
       });
       assert.strictEqual(back.person.personId, mira.person.personId);
+      yield* say(tomas.person, pair.chatId, "Invented-welcome-back");
       assert.sameMembers(
         (yield* repo.listMembersByPerson({ orgId, personId: mira.person.personId }))
           .filter((member) => member.leftAt === null)
           .map((member) => member.chatId),
-        [direct.chatId, group.chatId],
+        [direct.chatId, group.chatId, pair.chatId],
       );
       assert.strictEqual(yield* reach, "allowed");
       const said = (chatId: KinChatId) =>

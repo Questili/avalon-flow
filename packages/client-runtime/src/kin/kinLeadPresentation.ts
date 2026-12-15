@@ -433,11 +433,17 @@ export { kinNoticesOnlyChat } from "@t3tools/contracts";
 export const KIN_NOTICES_ONLY_LINE =
   "Avalon Flow posts notices here. To ask for something, message an agent.";
 
+/** What Avalon Flow says of a teammate whose access was removed, wherever it comes up. */
+export const KIN_PERSON_GONE_LINE = "That person is no longer on the team.";
+
 /** The one line where the composer was, in a chat the viewer can only read: with an agent or a person. */
 export function kinChatReadOnlyLine(other: {
   readonly kind: "agent" | "person";
   readonly name: string | null;
+  /** The person's access was removed. */
+  readonly gone?: boolean;
 }): string {
+  if (other.kind === "person" && other.gone === true) return KIN_PERSON_GONE_LINE;
   if (other.kind === "person")
     return other.name === null
       ? "You can read this chat, but you two can no longer message each other."

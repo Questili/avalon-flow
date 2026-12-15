@@ -7,7 +7,7 @@ import {
 } from "@t3tools/contracts";
 
 import { KIN_CHECK_CONNECTION, kinFailureText } from "./kinAnswers.ts";
-import { kinLeadOwnerSeesLine } from "./kinLeadPresentation.ts";
+import { KIN_PERSON_GONE_LINE, kinLeadOwnerSeesLine } from "./kinLeadPresentation.ts";
 
 /**
  * A chat between two people. Anyone starts one with anyone on the team, and starting it again
@@ -31,7 +31,7 @@ export const KIN_PEOPLE_CHAT = {
 export const kinPeopleChatProblem = (error: unknown) =>
   kinFailureText(error, "Couldn't open that chat.", {
     refused: "You can't message this person.",
-    gone: "That person is no longer on the team.",
+    gone: KIN_PERSON_GONE_LINE,
   });
 
 /** The other person in a chat between two people; null for any other chat. */

@@ -3307,6 +3307,16 @@ const make = Effect.gen(function* () {
         reason: "invalid_state",
         message: "This task was dropped, so its discussion chat is read-only.",
       });
+    // A chat with someone whose access was removed keeps its history and takes nothing new, as
+    // opening a chat with them doesn't (`KinGroups.withPerson`).
+    if (identity._tag === "person" && Option.isNone(existing) && kinIsPeopleChat(chat)) {
+      const gone = yield* sql`SELECT 1 FROM kin_chat_members m
+        JOIN kin_people p ON p.org_id = m.org_id AND p.person_id = m.person_id
+        WHERE m.org_id = ${chat.orgId} AND m.chat_id = ${chat.chatId}
+          AND m.person_id <> ${identity.personId} AND p.removed_at IS NOT NULL
+        LIMIT 1`.pipe(Effect.mapError(toPersistenceSqlError("KinChatService.sendToRemoved")));
+      if (gone.length > 0) return yield* notFound;
+    }
     if (
       input.keyTeamMessage === true &&
       (identity._tag !== "person" ||

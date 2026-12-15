@@ -2,8 +2,10 @@
 # Removing Arjun changes his access only: his task stays his, shows under Needs you as held by
 # someone whose access was removed, no agent starts on it, and its history says who removed him.
 # His browser then says his access ended instead of asking to pair, and Zoya's chat with him leaves
-# her list. A new link from the owner brings him back as the same person: his level, his chat with
-# its history, and his task, and Zoya's chat with him is listed again.
+# her list; opened, it keeps its history with "That person is no longer on the team." where she'd
+# type, the host refuses her a new message there, and her Message someone doesn't offer him.
+# A new link from the owner brings him back as the same person: his level, his chat with its
+# history, and his task, and Zoya's chat with him is listed again and takes her words again.
 # What an agent asked him closes with him, its card saying so, and that agent is told once that
 # its ask ended, while his task stays his and starts no one. Adding
 # "Arjun Rao" again offers to bring him back instead of making a second person, and yes is the link.
@@ -86,6 +88,18 @@ AID="$(q "select ask_id from kin_asks where question = '$ASK'")"
   fail "an agent started work on $task or for Arjun when he was removed"
 
 expect_not_in "$(zoya_list)" "$ROW" "Zoya's chat with Arjun stayed listed after his access ended"
+GONE="That person is no longer on the team."
+kv as zoya web open "$pair" >/dev/null
+kv as zoya web wait "Proof g$RUN: see you Monday" >/dev/null || fail "Zoya's chat with Arjun lost its history"
+opened="$(kv as zoya web snapshot)"
+expect_in "$opened" "$GONE" "Zoya's chat with Arjun doesn't say he's no longer on the team"
+expect_not_in "$opened" 'textbox "Message Arjun Rao"' "Zoya can still type to Arjun after his access ended"
+expect_in "$(kv as zoya rpc kin.messages.send "{\"chatId\":\"$pair\",\"clientMessageId\":\"dead-$RUN\",\"body\":\"Proof d$RUN\"}" 2>&1 || true)" \
+  "not_found" "the host took Zoya's message to Arjun after his access ended"
+kv as zoya web click --name "New chat" >/dev/null
+kv as zoya web click --name "Message someone" >/dev/null
+kv as zoya web wait "Only you and they can read it." >/dev/null || fail "Zoya's Message someone didn't open"
+expect_not_in "$(kv as zoya web snapshot)" 'button "Message Arjun Rao"' "Zoya's Message someone offers Arjun after his access ended"
 
 kv as arjun web open /kin >/dev/null || true
 # "Your access to Avalon Flow has ended" on the pairing page; the in-app gate names the company.
@@ -122,5 +136,9 @@ kv as arjun web wait "$SAID" >/dev/null || fail "Arjun's chat came back without 
 kv as arjun web open tasks >/dev/null
 kv as arjun web wait "$TITLE" >/dev/null || fail "Arjun's task isn't his after he came back"
 expect_in "$(zoya_list)" "$ROW" "Zoya's chat with Arjun didn't come back when he did"
+kv as zoya web open "$pair" >/dev/null
+kv as zoya web wait "Proof g$RUN: see you Monday" >/dev/null || fail "Zoya's chat with Arjun came back without its history"
+expect_in "$(kv as zoya web snapshot)" 'textbox "Message Arjun Rao"' \
+  "Zoya's chat with Arjun didn't take her words again when he came back"
 [[ "$(q "select count(*) from kin_people")" == "$people" ]] || fail "bringing Arjun back made a second person"
-pass "removing Arjun from his page in web Settings kept $task his, under Needs you, with no agent started on it, and closed Chief of staff's question to him, telling it once; his browser said his access ended and Zoya's chat with him left her list; adding Arjun Rao again offered to bring him back, and that link brought back his level, chat history and task, and that chat"
+pass "removing Arjun from his page in web Settings kept $task his, under Needs you, with no agent started on it, and closed Chief of staff's question to him, telling it once; his browser said his access ended and Zoya's chat with him left her list, read-only and refused, and her Message someone left him out; adding Arjun Rao again offered to bring him back, and that link brought back his level, chat history and task, and that chat"

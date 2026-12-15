@@ -703,7 +703,11 @@ function Conversation(props: ChatViewProps) {
                             kind: "agent",
                             name: screen.agentName,
                           }
-                        : { kind: "person", name: pairProfile?.displayName ?? null },
+                        : {
+                            kind: "person",
+                            name: pairProfile?.displayName ?? null,
+                            gone: screen.pairGone,
+                          },
                     )
           }
           retired={screen.retired === null ? null : { name: screen.retired.name, restorable }}
