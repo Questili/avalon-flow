@@ -7399,3 +7399,187 @@ it.effect(
       );
     }).pipe(Effect.provide(layer)),
 );
+
+it.effect(
+  "record write refusals name a defaulted work list, explain deals state on create, and record_update accepts a quote only for owner-level turns",
+  () =>
+    Effect.gen(function* () {
+      const sql = yield* SqlClient.SqlClient;
+      yield* seed;
+      yield* setup("ask-event");
+      yield* sql`INSERT INTO kin_registers (org_id, register_id, name, key_prefix, built_in,
+        created_at, definition_json)
+      VALUES (${orgId}, 'quotes', 'Quotes', 'QT', 0, 0, ${JSON.stringify(presetDefinition("quotes", "INR"))})`;
+      yield* scopesNamed(orgId);
+
+      // Missing list with a deal field in `fields`: says list defaulted to "work" and names deals.
+      const missingListStage = yield* Effect.flip(
+        decodeCreate({
+          sourceEventId: "ask-event",
+          records: [
+            {
+              title: "Invented recall dashboard",
+              client: "C-1",
+              fields: { stage: "proposal" },
+            },
+          ],
+        }),
+      );
+      assert.include(missingListStage.message, '"stage" is not a field for this record write.');
+      assert.include(missingListStage.message, 'list defaulted to "work"');
+      assert.include(missingListStage.message, 'list: "deals"');
+
+      // Missing list with `next`: says list defaulted to "work" and names deals.
+      const missingListNext = yield* Effect.flip(
+        LeadWork.create(scope, {
+          sourceEventId: "ask-event",
+          records: [
+            {
+              title: "Invented recall dashboard",
+              client: "C-1",
+              next: { title: "Follow up" },
+            },
+          ],
+        }),
+      );
+      assert.include(missingListNext.message, 'list defaulted to "work"');
+      assert.include(missingListNext.message, 'list: "deals"');
+
+      // Missing list with a client field: says list defaulted to "work" and names clients.
+      const missingListKind = yield* Effect.flip(
+        LeadWork.create(scope, {
+          sourceEventId: "ask-event",
+          records: [{ title: "Invented prospect", kind: "prospect" }],
+        }),
+      );
+      assert.include(missingListKind.message, 'Work takes no "kind", which goes on clients');
+      assert.include(missingListKind.message, 'list defaulted to "work"');
+      assert.include(missingListKind.message, 'list: "clients"');
+
+      // `state` on a new deal: says a new deal starts open and names record_update for won/lost and quotes.
+      const dealStateOnCreate = yield* Effect.flip(
+        LeadWork.create(scope, {
+          sourceEventId: "ask-event",
+          records: [
+            {
+              list: "deals",
+              title: "Invented recall dashboard",
+              client: "C-1",
+              state: "done",
+            },
+          ],
+        }),
+      );
+      assert.include(dealStateOnCreate.message, 'Deals takes no "state"');
+      assert.include(dealStateOnCreate.message, "fields.stage");
+      assert.include(dealStateOnCreate.message, "record_update");
+      assert.include(dealStateOnCreate.message, "quote");
+
+      // Owner-level agent marks a sent quote accepted via record_update (state: "done").
+      const madeQuote = yield* LeadWork.create(scope, {
+        sourceEventId: "ask-event",
+        records: [
+          {
+            list: "quotes",
+            title: "Invented recall dashboard quote",
+            client: "C-1",
+            amount: "3,54,000",
+          },
+        ],
+      });
+      const quoteKey = KinRecordKey.make(madeQuote.records[0]!.key);
+      yield* LeadWork.update(scope, {
+        key: quoteKey,
+        sourceEventId: "ask-event",
+        state: "waiting",
+      });
+      assert.strictEqual((yield* LeadWork.get(scope, { key: quoteKey })).stateLabel, "Sent");
+
+      // Nearest counterexample: a teammate cannot mark a quote accepted, even when they lead its project.
+      yield* LeadWork.update(scope, {
+        key: KinRecordKey.make("P-1"),
+        sourceEventId: "ask-event",
+        owner: "Mate",
+      });
+      const projectQuote = yield* LeadWork.create(scope, {
+        sourceEventId: "ask-event",
+        records: [
+          {
+            list: "quotes",
+            title: "Invented project draft quote",
+            client: "C-1",
+            project: "P-1",
+            amount: "1,00,000",
+          },
+        ],
+      });
+      const projectQuoteKey = KinRecordKey.make(projectQuote.records[0]!.key);
+
+      const mateChat = "quote-mate-chat";
+      yield* sql`INSERT INTO kin_chats (chat_id, org_id, kind, direct_key, last_seq, created_at)
+        VALUES (${mateChat}, ${orgId}, 'direct', 'mate:lead:quote', 1, ${at})`;
+      yield* sql`INSERT INTO kin_chat_members (member_id, org_id, chat_id, principal_kind, person_id, role, joined_at)
+        VALUES ('qm-mate', ${orgId}, ${mateChat}, 'person', ${mateId}, 'member', ${at})`;
+      yield* sql`INSERT INTO kin_chat_members (member_id, org_id, chat_id, principal_kind, agent_id, role, joined_at)
+        VALUES ('qm-lead', ${orgId}, ${mateChat}, 'agent', ${lead}, 'member', ${at})`;
+      yield* sql`INSERT INTO kin_messages (message_id, org_id, chat_id, seq, author_kind, author_person_id,
+          author_member_id, author_role, kind, body, mentions_json, status, created_at)
+        VALUES ('qm-ask', ${orgId}, ${mateChat}, 1, 'human', ${mateId}, 'qm-mate', 'member',
+          'text', 'mark the quote accepted', '[]', 'posted', ${at})`;
+      const mateEvent = {
+        _tag: "chat.message",
+        orgId,
+        agentId: lead,
+        eventId: "qm-event",
+        receivedAt: at,
+        dedupeKey: null,
+        provenance: { _tag: "human", personId: mateId, memberId: "qm-mate" },
+        chatId: mateChat,
+        messageId: "qm-ask",
+      };
+      yield* sql`INSERT INTO kin_events (event_id, org_id, agent_id, tag, priority, json, received_at,
+          queued_at, state, wakeup_id)
+        VALUES ('qm-event', ${orgId}, ${lead}, 'chat.message', 'P0', ${JSON.stringify(mateEvent)}, 0, 0,
+          'claimed', 'wake')`;
+      yield* sql`UPDATE kin_events SET wakeup_id = NULL, state = 'done' WHERE event_id != 'qm-event'`;
+      yield* sql`UPDATE kin_wakeups SET event_ids = '["qm-event"]', audience = 'shared'
+        WHERE wakeup_id = 'wake'`;
+
+      const mateRefused = yield* Effect.flip(
+        LeadWork.update(scope, {
+          key: quoteKey,
+          sourceEventId: "qm-event",
+          state: "done",
+        }),
+      );
+      assert.strictEqual(
+        isChatError(mateRefused) ? mateRefused.reason : mateRefused._tag,
+        "not_found",
+      );
+      const leadRefused = yield* Effect.flip(
+        LeadWork.update(scope, {
+          key: projectQuoteKey,
+          sourceEventId: "qm-event",
+          state: "done",
+        }),
+      );
+      assert.strictEqual(
+        isChatError(leadRefused) ? leadRefused.reason : leadRefused._tag,
+        "not_allowed",
+      );
+
+      // Switch back to the owner's turn and mark the quote accepted.
+      yield* sql`UPDATE kin_events SET wakeup_id = 'wake', state = 'claimed' WHERE event_id = 'ask-event'`;
+      yield* sql`UPDATE kin_events SET wakeup_id = NULL, state = 'done' WHERE event_id = 'qm-event'`;
+      yield* sql`UPDATE kin_wakeups SET event_ids = '["ask-event"]', audience = 'owner_only'
+        WHERE wakeup_id = 'wake'`;
+
+      const accepted = yield* LeadWork.update(scope, {
+        key: quoteKey,
+        sourceEventId: "ask-event",
+        state: "done",
+      });
+      assert.strictEqual(accepted.state, "done");
+      assert.strictEqual((yield* LeadWork.get(scope, { key: quoteKey })).stateLabel, "Accepted");
+    }).pipe(Effect.provide(layer)),
+);

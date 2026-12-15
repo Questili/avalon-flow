@@ -848,6 +848,14 @@ const isPartyKind = Schema.is(NewPartyKind);
 const clientTaxNumberAlias = Symbol("clientTaxNumberAlias");
 const TaxNumberAlias = { [clientTaxNumberAlias]: Schema.optionalKey(Schema.Literal(true)) };
 
+const DEAL_FIELDS: ReadonlyArray<string> = ["stage", "source", "lostReason", "concerns"];
+const fieldOwnerLists = (key: string): ReadonlyArray<string> => {
+  if (DEAL_FIELDS.includes(key)) return ["deals"];
+  return Object.entries(recordFields)
+    .filter(([, keys]) => (keys as ReadonlyArray<string>).includes(key))
+    .map(([list]) => list);
+};
+
 const liftRecordFields = Effect.fnUntraced(function* (
   {
     fields,
@@ -859,6 +867,7 @@ const liftRecordFields = Effect.fnUntraced(function* (
   },
   lists: ReadonlyArray<FieldList>,
   rowKeys: object,
+  defaulted = false,
 ) {
   if (lists.length === 0) {
     if (taxNumber !== undefined || taxPlace !== undefined)
@@ -873,10 +882,18 @@ const liftRecordFields = Effect.fnUntraced(function* (
     if (
       !Object.hasOwn(rowKeys, key) ||
       !lists.every((list) => (recordFields[list] as ReadonlyArray<string>).includes(key))
-    )
-      return yield* Effect.fail(
-        parameterIssue(`${quoteFieldName(name)} is not a field for this record write.`),
-      );
+    ) {
+      const owners = fieldOwnerLists(key).filter((list) => !lists.includes(list as FieldList));
+      const base = `${quoteFieldName(name)} is not a field for this record write.`;
+      const detail = defaulted
+        ? owners.length > 0
+          ? ` No list was given, so list defaulted to "work"; ${quoteFieldName(name)} goes on ${owners.join(" or ")} (pass list: ${quoteFieldName(owners[0]!)}).`
+          : ' No list was given, so list defaulted to "work"; pass list to write to another list.'
+        : owners.length > 0
+          ? ` ${quoteFieldName(name)} goes on ${owners.join(" or ")}.`
+          : "";
+      return yield* Effect.fail(parameterIssue(`${base}${detail}`));
+    }
     if (out[key] !== undefined && !Equal.equals(out[key], value))
       return yield* Effect.fail(parameterIssue(`${name} given twice with different values.`));
     out[key] = value;
@@ -888,7 +905,13 @@ const liftRecordFields = Effect.fnUntraced(function* (
   ] as const) {
     if (value === undefined) continue;
     if (!lists.every((list) => list === "clients"))
-      return yield* Effect.fail(parameterIssue(`${name} goes on clients.`));
+      return yield* Effect.fail(
+        parameterIssue(
+          defaulted
+            ? `${name} goes on clients (no list was given, so list defaulted to "work"; pass list: "clients").`
+            : `${name} goes on clients.`,
+        ),
+      );
     const key = canonicalField(name);
     if (out[key] !== undefined && !Equal.equals(out[key], value))
       return yield* Effect.fail(parameterIssue(`${name} given twice with different values.`));
@@ -917,8 +940,9 @@ const createRowWithFields = rawCreate.pipe(
   Schema.toEncoded,
   Schema.decodeTo(Schema.Unknown, {
     decode: SchemaGetter.transformEffect((row) => {
+      const defaulted = row.list === undefined;
       const list = typedName(row.list ?? "work");
-      return liftRecordFields(row, isFieldList(list) ? [list] : [], CreateRow.fields);
+      return liftRecordFields(row, isFieldList(list) ? [list] : [], CreateRow.fields, defaulted);
     }),
     encode: SchemaGetter.transform((value) => {
       const {
@@ -1022,6 +1046,7 @@ const recordArgumentError = (
   input: object,
   op: "create" | "update",
   def?: ListDef,
+  defaulted = false,
 ) => {
   const keys = op === "create" ? createKeys : updateKeys;
   const takes = (key: string) => {
@@ -1051,10 +1076,20 @@ const recordArgumentError = (
     ? (routedFields.get(key) ?? storedFieldLists.get(key))?.filter((other) => other !== list)
     : undefined;
   const valid = keys.filter(takes).join(", ");
+  if (list === "deals" && op === "create" && key === "state")
+    return invalid(
+      `${name} takes no ${quoted} on create: a new deal starts open (optional fields.stage from deal_stages); mark a deal won (state "done") or lost (state "dropped", fields.lostReason), or a quote accepted (state "done"), with record_update. Pass one of: ${valid}.`,
+    );
+  const defaultedNote =
+    op === "create" && defaulted
+      ? belongs !== undefined && belongs.length > 0
+        ? ` (No list was given, so list defaulted to "work"; pass list: ${JSON.stringify(belongs[0])}.)`
+        : ' (No list was given, so list defaulted to "work"; pass list to write to another list.)'
+      : "";
   return invalid(
     belongs !== undefined && belongs.length > 0
-      ? `${name} takes no ${quoted}, which goes on ${belongs.join(" or ")}; pass one of: ${valid}.`
-      : `${name} takes no ${quoted}; pass one of: ${valid}.`,
+      ? `${name} takes no ${quoted}, which goes on ${belongs.join(" or ")}; pass one of: ${valid}.${defaultedNote}`
+      : `${name} takes no ${quoted}; pass one of: ${valid}.${defaultedNote}`,
   );
 };
 
@@ -3423,7 +3458,14 @@ const createRow = Effect.fnUntraced(function* (
     !(yield* allSeeMoney(lead.orgId, team.people))
   )
     return yield* TEAM_REFUSED;
-  const refusal = recordArgumentError(list, def.name, asked, "create", def);
+  const refusal = recordArgumentError(
+    list,
+    def.name,
+    asked,
+    "create",
+    def,
+    asked.list === undefined,
+  );
   if (refusal !== undefined) return yield* refusal;
   // A deal's rules are `deals.ts`'s, whoever writes it.
   if (list === "deals")
@@ -3442,7 +3484,8 @@ const createRow = Effect.fnUntraced(function* (
       ? { ...asked, category: "obligation" as const }
       : asked,
   );
-  if (row.next !== undefined) return yield* NEXT_IS_A_DEALS;
+  if (row.next !== undefined)
+    return yield* asked.list === undefined ? NEXT_IS_A_DEALS_DEFAULTED : NEXT_IS_A_DEALS;
   // For a teammate alone in the turn, a client, prospect or vendor, or a contact, is what their own
   // Clients form adds (`memberAdds`, `memberAddsContact`).
   const [only, ...others] = team?.people ?? [];
@@ -3779,7 +3822,6 @@ const createRow = Effect.fnUntraced(function* (
 export const suggestedBillResult = (key: string) =>
   `${key} waits as a suggested bill to pay; it counts in To pay once the owner records it. Put it to the owners once with money_propose, kind record_bill, target ${key}.`;
 
-const DEAL_FIELDS = ["stage", "source", "lostReason", "concerns"];
 const dealFields = Effect.fn("KinWorkTools.dealFields")(function* (
   fields: FieldInputs | undefined,
 ) {
@@ -3874,6 +3916,9 @@ const dealOpenAlready = (
   `${client} already has ${open.length === 1 ? "an open deal" : "open deals"}: ${open.map((one) => `${one.key} "${one.title}"`).join(", ")}. Put what you heard on ${open.length === 1 ? "it" : "the one it belongs to"} with record_update (fields.concerns, next); only if the person says this is separate business, pass besides: [${open.map((one) => `"${one.key}"`).join(", ")}] to open another.`;
 
 const NEXT_IS_A_DEALS = invalid("next is a deal's next step; give a task its own due.");
+const NEXT_IS_A_DEALS_DEFAULTED = invalid(
+  'next is a deal\'s next step (no list was given, so list defaulted to "work"; pass list: "deals" for a deal); give a task its own due.',
+);
 
 /** A deal's next step as its page's Add next step sends it. */
 const stepOf = (next: typeof DealNext.Type) =>
