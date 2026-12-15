@@ -259,7 +259,7 @@ export function applyOps(
           fail({
             code: "bad_value",
             part,
-            message: `A ${type} doesn't take ${key}.`,
+            message: `A ${type} doesn't take ${key}${type === "list" && key === "sort" ? "; it goes in source.sort" : ""}.`,
             allowed,
             ...(meant !== undefined && allowed.includes(meant)
               ? { fix: { op: "set", part, props: { [meant]: props[key] } } }

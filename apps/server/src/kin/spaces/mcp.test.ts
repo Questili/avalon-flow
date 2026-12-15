@@ -2577,6 +2577,7 @@ it.effect(
       const paused = yield* change("pause", name);
       if (!paused.ok) return assert.fail("Expected pause");
       assert.include(paused.receipt, name);
+      assert.include(paused.receipt, "(it was on)");
       assert.include(paused.receipt.toLowerCase(), "resume");
       yield* Effect.flip(change("resume", name));
       yield* ownChatOf(rhea);
