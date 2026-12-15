@@ -2531,6 +2531,10 @@ const runQuery = Effect.fnUntraced(function* (lead: Lead, input: typeof QueryInp
     return yield* TEAM_REFUSED;
   const list =
     input.list === undefined ? undefined : yield* listFor(lead, input.list, team !== undefined);
+  if (input.side !== undefined && list !== undefined && list.id !== "work")
+    return yield* invalid(
+      "side only applies to tasks and promises (list: work); drop side to query this list.",
+    );
   const owner = input.owner === undefined ? undefined : yield* resolveWho(lead, input.owner);
   const dueBy = input.dueBefore === undefined ? undefined : calendarTimeMillis(input.dueBefore);
   if (dueBy !== undefined && !Number.isFinite(dueBy))

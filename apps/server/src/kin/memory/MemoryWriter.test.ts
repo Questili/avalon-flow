@@ -978,3 +978,42 @@ it.effect(
       { level: "L0" },
     ),
 );
+
+it.effect(
+  "recordDecision indexes approved list-creation card decisions by their settled answer without rewriting stored titles",
+  () =>
+    withWriterEnv(({ memory, writer }) =>
+      Effect.gen(function* () {
+        const itemId = KinMemoryItemId.make("decision-tool-renewals");
+        yield* writer.recordDecision(orgA, {
+          itemId,
+          title: "Create the list Tool renewals?",
+          body: "Chose “Create it” over “Not now”.\n\nVendor\nRenewal date (date)",
+          saidBy: ownerA,
+          trust: "owner",
+          source: "kin:chat:c1:message:m1",
+          chat: KinChatId.make("c1"),
+          link: "card:choice:tool-renewals",
+        });
+
+        const wake = yield* memory.prepareWakeup(orgA);
+        const snapshot = yield* memory.readPromptSnapshot(orgA, wake.head);
+        expect(snapshot.index).toContain(
+          "- [decision] Create the list Tool renewals: Create it (decisions/decision-tool-renewals.md)",
+        );
+        expect(snapshot.index).not.toContain("[decision] Create the list Tool renewals?");
+
+        // Stored frontmatter title stays intact (no rewrite or migration).
+        const stored = snapshot.items.find((item) => item.id === itemId);
+        expect(stored?.title).toBe("Create the list Tool renewals?");
+
+        // Rebuilding the index produces the same settled title.
+        yield* memory.rebuildIndex(orgA);
+        const wakeRebuilt = yield* memory.prepareWakeup(orgA);
+        const rebuilt = yield* memory.readPromptSnapshot(orgA, wakeRebuilt.head);
+        expect(rebuilt.index).toContain(
+          "- [decision] Create the list Tool renewals: Create it (decisions/decision-tool-renewals.md)",
+        );
+      }),
+    ),
+);
