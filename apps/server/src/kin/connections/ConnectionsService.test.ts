@@ -1486,8 +1486,7 @@ describe("KinConnections", () => {
           yield* sql`UPDATE kin_people SET access = 'member' WHERE person_id = ${mateId}`;
           assert.deepStrictEqual(yield* connections.sendAsk(orgId, two), {
             state: "failed",
-            reason:
-              "Only the owner or a co-owner confirms what Avalon Flow sends, so nothing was sent.",
+            reason: "Only an owner confirms what Avalon Flow sends, so nothing was sent.",
           });
 
           // Signed out between the tap and the send: nothing is claimed and nothing goes.

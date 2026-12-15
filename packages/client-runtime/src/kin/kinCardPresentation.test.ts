@@ -1100,21 +1100,19 @@ describe("choice cards", () => {
     const asked = (why: string) =>
       call({ askedBy: { name: "Maya\u200B", why } }, "Run x on Ledgerly?").send?.call?.askedBy;
     expect(asked("money")).toBe(
-      "Maya asked for this. It may send money, so it waits for an owner or co-owner.",
+      "Maya asked for this. It may send money, so it waits for an owner.",
     );
-    expect(asked("mail")).toBe(
-      "Maya asked for this. It may send mail, so it waits for an owner or co-owner.",
-    );
+    expect(asked("mail")).toBe("Maya asked for this. It may send mail, so it waits for an owner.");
     expect(asked("delete")).toBe(
-      "Maya asked for this. It may delete something for good, so it waits for an owner or co-owner.",
+      "Maya asked for this. It may delete something for good, so it waits for an owner.",
     );
     expect(asked("access")).toBe(
-      "Maya asked for this. It may change who has access, so it waits for an owner or co-owner.",
+      "Maya asked for this. It may change who has access, so it waits for an owner.",
     );
     expect(asked("unjudged")).toBe(
-      "Maya asked for this. Avalon Flow hasn't checked what this tool does yet, so it waits for an owner or co-owner.",
+      "Maya asked for this. Avalon Flow hasn't checked what this tool does yet, so it waits for an owner.",
     );
-    expect(asked("other")).toBe("Maya asked for this. It waits for an owner or co-owner.");
+    expect(asked("other")).toBe("Maya asked for this. It waits for an owner.");
     // Settled, it no longer waits: only who asked stays.
     const settledCall = (extra: Record<string, unknown>, send: Record<string, unknown> = {}) =>
       choice({
@@ -1763,7 +1761,7 @@ describe("choice cards", () => {
     });
   const zoya = KinPersonId.make("zoya");
 
-  it("offers a settled card's Undo to owners and co-owners only, and to nobody once undone", () => {
+  it("offers a settled card's Undo to owners only, and to nobody once undone", () => {
     const card = repaid();
     const line = "Mark EXP-2 owed again and put BNK-7 back as it was";
     const offered = { label: "Undo", line, busy: false, disabled: false, notice: null };
@@ -1883,7 +1881,7 @@ describe("choice cards", () => {
 
     // Each other refusal reads as the host said it.
     for (const [reason, message, kind] of [
-      ["not_allowed", "Only the owner or a co-owner can undo a repayment.", "error"],
+      ["not_allowed", "Only an owner can undo a repayment.", "error"],
       ["invalid_state", "Nothing was undone. EXP-2 is no longer there.", "error"],
       [
         "invalid_state",

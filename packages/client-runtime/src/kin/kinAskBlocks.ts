@@ -248,7 +248,7 @@ export function kinAskRefAskedLine(asked: KinAskRefAsked, resolve: M = mFallback
 
 /** Whom an ask card asks, at its top, in the same words on web and phone. */
 export const KIN_ASK_FOR_COPY = {
-  forOwners: "For owner or co-owner",
+  forOwners: "For owners",
   forPerson: (name: string) => `For ${name}`,
   forYou: "For you",
 } as const;

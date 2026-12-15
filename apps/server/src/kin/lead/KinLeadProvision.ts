@@ -565,9 +565,10 @@ export const profiles = Effect.fn("KinLeadProvision.profiles")(function* (
       )
     : undefined;
   const own = (yield* leadsIn(person.orgId, { liveOnly: !includeRetired })).flatMap((lead) => {
-    if (chatsOf === undefined) return ownsAgent(lead, person.personId) ? [lead] : [];
+    if (ownsAgent(lead, person.personId)) return [lead];
+    if (chatsOf === undefined) return [];
     const chatId = chatsOf.get(lead.agentId);
-    return lead.ownerPersonId === owner.personId && chatId !== undefined
+    return ownsAgent(lead, owner.personId) && chatId !== undefined
       ? [{ ...lead, ownerChatId: chatId }]
       : [];
   });

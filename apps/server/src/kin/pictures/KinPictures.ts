@@ -31,12 +31,12 @@ import * as SqlClient from "effect/sql/SqlClient";
 
 import { KinChatService } from "../chat/KinChatServiceKey.ts";
 import { sha256Hex, shortHash } from "../shortHash.ts";
-import { KinIdentity, type PersonIdentity } from "../chat/KinIdentity.ts";
+import type { PersonIdentity } from "../chat/KinIdentity.ts";
 import { KinRefreshObserver } from "../chat/KinRefreshHub.ts";
 import { KinConnectionSecrets } from "../connections/ConnectionSecrets.ts";
 import { KinDocRenderer } from "../gendocs/render.ts";
 import { CHIEF_OF_STAFF_DOMAIN, liveLead } from "../lead/orgLeads.ts";
-import { mayActAsOwner } from "../people/KinAccess.ts";
+import { ownerLevel } from "../people/KinAccess.ts";
 import { dayIn, monthOf, shiftMonth } from "../work/money.ts";
 import { ownerZone } from "../work/recordRows.ts";
 import { ImageVendorError, type KinImageVendor, type PixelSize } from "./ImageVendor.ts";
@@ -125,7 +125,7 @@ const invalid = (message: string) => new KinChatError({ reason: "invalid_state",
 const notFound = (message: string) => new KinChatError({ reason: "not_found", message });
 const notAllowed = new KinChatError({
   reason: "not_allowed",
-  message: "Only the owner or a co-owner can change the picture service.",
+  message: "Only an owner can change the picture service.",
 });
 const unavailable = new KinChatError({
   reason: "unavailable",
@@ -282,7 +282,6 @@ const make = Effect.fn("KinPictures.make")(function* (vendor: KinImageVendor) {
   const secrets = yield* KinConnectionSecrets;
   const renderer = yield* KinDocRenderer;
   const chat = yield* KinChatService;
-  const identity = yield* KinIdentity;
   const refreshes = yield* KinRefreshObserver;
   const db = <A, E>(effect: Effect.Effect<A, E, SqlClient.SqlClient>) =>
     effect.pipe(Effect.provideService(SqlClient.SqlClient, sql));
@@ -293,7 +292,7 @@ const make = Effect.fn("KinPictures.make")(function* (vendor: KinImageVendor) {
   ) {
     const person = people.find((one) => one.orgId === orgId);
     if (person === undefined) return yield* notAllowed;
-    const allowed = yield* db(mayActAsOwner(orgId, person.personId, identity.owner)).pipe(
+    const allowed = yield* db(ownerLevel(orgId, person.personId)).pipe(
       Effect.mapError(() => unavailable),
     );
     if (!allowed) return yield* notAllowed;

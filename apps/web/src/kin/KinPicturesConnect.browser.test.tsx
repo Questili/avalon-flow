@@ -117,11 +117,11 @@ describe("Settings → Connections → Pictures: monthly limit", () => {
     expect(page.getByRole("combobox", { name: "Monthly limit" }).elements()).toHaveLength(0);
   });
 
-  it("tells a co-owner limits are off, but not where they are switched on", async () => {
+  it("tells both owners where limits are switched on", async () => {
     setup(false, { viewer: "co_owner" });
     await using _screen = await render(section());
     await expect.element(page.getByText(OFF)).toBeVisible();
-    expect(page.getByText(WHERE).elements()).toHaveLength(0);
+    await expect.element(page.getByText(WHERE)).toBeVisible();
     await expect.element(page.getByText("12 this month", { exact: true })).toBeVisible();
   });
 

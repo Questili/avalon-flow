@@ -91,7 +91,7 @@ vi.mock(import("./kinClient"), async (importOriginal) => {
           Cause.fail(
             new KinChatError({
               reason: "not_allowed",
-              message: "Only the owner or a co-owner can stop or resume Avalon Flow.",
+              message: "Only an owner can stop or resume Avalon Flow.",
             }),
           ),
         );
@@ -325,7 +325,7 @@ describe("Settings → Stop all agents", () => {
       .toHaveTextContent("Paused, but this is still running: Ledger. Try again.");
     host.leaves.push("refused");
     await userEvent.click(page.getByRole("button", { name: "Try again" }));
-    await expect.element(page.getByText(/can.t change this|owner or a co-owner/i)).toBeVisible();
+    await expect.element(page.getByText(/can.t change this|only an owner/i)).toBeVisible();
     await expect
       .element(page.getByRole("status"))
       .toHaveTextContent("Paused, but this is still running: Ledger. Try again.");

@@ -169,7 +169,7 @@ export const make = Effect.gen(function* () {
         Effect.orElseSucceed(() => false),
       ));
     if (person === undefined || !allowed)
-      return yield* refuse("Only the owner or a co-owner can set up Avalon Flow's GitHub App.");
+      return yield* refuse("Only an owner can set up Avalon Flow's GitHub App.");
     const [named] = yield* sql<{ name: string }>`SELECT display_name AS name FROM kin_people
       WHERE org_id = ${orgId} AND person_id = ${person.personId}`.pipe(
       Effect.orElseSucceed(() => []),

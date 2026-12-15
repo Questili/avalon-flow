@@ -12,7 +12,7 @@ describe("a place refused to a teammate", () => {
       KIN_COMPANY.onlyOwner.detail,
     ]) {
       expect(detail).not.toMatch(/whoever runs/);
-      expect(detail).toMatch(/^The owner and co-owners keep .+\. Ask one of them/);
+      expect(detail).toMatch(/^Owners keep .+\. Ask one of them/);
     }
   });
 });
@@ -20,8 +20,6 @@ describe("a place refused to a teammate", () => {
 describe("Money switched off for a teammate", () => {
   it("says it isn't on for them and who decides, as Clients does", () => {
     expect(KIN_MONEY.onlyOwner.title).toBe("Money isn't on for you");
-    expect(KIN_MONEY.onlyOwner.detail).toMatch(
-      /^The owner and co-owners keep Money and decide who sees it\./,
-    );
+    expect(KIN_MONEY.onlyOwner.detail).toMatch(/^Owners keep Money and decide who sees it\./);
   });
 });

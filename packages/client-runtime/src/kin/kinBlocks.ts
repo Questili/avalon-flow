@@ -19,7 +19,7 @@ const PLACES: Readonly<Record<string, string>> = {
   teammate: "a teammate's request",
   chat: "a chat",
   member: "a teammate's app",
-  co_owner: "a co-owner's app",
+  co_owner: "an owner's app",
   unknown: "an unknown place",
 };
 

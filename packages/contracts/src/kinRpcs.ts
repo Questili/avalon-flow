@@ -359,8 +359,8 @@ export const KIN_RPC_SCOPES = {
 
 /**
  * Who may call each Kin method, from the caller's stored kind (`kin_people.access`): `person` is
- * anyone in the org, the service deciding the rest; `owner_level` the owner or a co-owner;
- * `org_owner` the owner alone, for changes to owners or co-owners. The server applies this
+ * anyone in the org, the service deciding the rest; `owner_level` any owner.
+ * `org_owner` is reserved for the host sign-in fallback for unknown methods. The server applies this
  * gate in addition to the method's scope; clients read it to offer a control.
  */
 export type KinRpcAccess = "person" | "owner_level" | "org_owner" | KinHandoverAccess;
@@ -647,7 +647,7 @@ const KIN_RPC_ACCESS = {
   "kin.people.removeRecoveryCode": "owner_level",
   "kin.people.removeAccess": "owner_level",
   "kin.people.setGithubLogin": "person",
-  "kin.people.setAccess": "org_owner",
+  "kin.people.setAccess": "owner_level",
   "kin.people.setPlaces": "owner_level",
   "kin.handovers.give": "owner_level",
   "kin.handovers.takeBack": "owner_level",
@@ -719,7 +719,7 @@ const KIN_RPC_ACCESS = {
   // A person's own briefs; the service changes only the ones they receive.
   "kin.briefs.list": "person",
   "kin.briefs.save": "person",
-  "kin.people.setOwnerName": "org_owner",
+  "kin.people.setOwnerName": "owner_level",
   // The host CLI's own writes, from the owner's session.
   "kin.refreshes.announce": "owner_level",
   // Everyone reads profiles; the service decides whose a person may edit.

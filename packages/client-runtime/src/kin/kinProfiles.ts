@@ -73,9 +73,8 @@ export const KIN_GITHUB_LOGIN = {
   who: "Only for people whose code is on GitHub.",
   none: "Not set",
   unconfirmed: (person: string) => `Set by ${person}, not confirmed`,
-  waiting: "Waiting for the owner or a co-owner to confirm it",
-  confirmedBy:
-    "The owner or a co-owner confirms it in Team before Avalon Flow uses it for private repos.",
+  waiting: "Waiting for an owner to confirm it",
+  confirmedBy: "An owner confirms it in Team before Avalon Flow uses it for private repos.",
   toConfirm: "Confirm GitHub",
   confirm: "Confirm",
   confirmFailed: "Couldn't confirm the GitHub username.",

@@ -88,9 +88,7 @@ describe("KinReadProblem", () => {
     setup("rows");
     await using _screen = await render(screen({ _tag: "refused" }));
     await expect.element(page.getByText("You don't have access to this.")).toBeVisible();
-    await expect
-      .element(page.getByText("The owner or a co-owner can change what you see."))
-      .toBeVisible();
+    await expect.element(page.getByText("An owner can change what you see.")).toBeVisible();
     await expect.element(page.getByRole("button")).not.toBeInTheDocument();
   });
 
@@ -99,7 +97,7 @@ describe("KinReadProblem", () => {
     await using _screen = await render(screen({ _tag: "refused", device: true }));
     await expect.element(page.getByText("This device isn't allowed to see this.")).toBeVisible();
     await expect
-      .element(page.getByText("The owner or a co-owner can change what you see."))
+      .element(page.getByText("An owner can change what you see."))
       .not.toBeInTheDocument();
     await expect.element(page.getByRole("button")).not.toBeInTheDocument();
   });
