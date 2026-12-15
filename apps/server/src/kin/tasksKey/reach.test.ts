@@ -96,6 +96,7 @@ it.effect(
           "quotes",
           "payments",
           "bank_transactions",
+          "credit_notes",
           "subscriptions",
         ],
       );

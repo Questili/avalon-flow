@@ -8387,13 +8387,13 @@ it.effect(
 );
 
 it.effect(
-  "closing and reopening a team list preserves entries with a fresh cutoff and its creator exception",
+  "closing and reopening a team list keeps a fresh cutoff, and its creator exception without money",
   () =>
     Effect.gen(function* () {
       yield* bookingList();
       yield* setBookingTeam(true, 1);
       yield* book("Previous opening");
-      const made = yield* addBooking("Arjun's booking");
+      yield* addBooking("Arjun's booking");
       const closed = yield* setBookingTeam(false, 2);
       assert.include(closed, { team: false, teamSince: bookingTime });
       const seen = OwnerWork.list([arjun], bookings).pipe(Effect.map(keysOf));
@@ -8403,8 +8403,34 @@ it.effect(
       yield* TestClock.adjust("1 millis");
       assert.include(yield* setBookingTeam(true, 3), { team: true, teamSince: bookingTime + 2 });
       const newest = yield* book("New opening");
-      assert.deepStrictEqual(yield* seen, [made.key, newest.key]);
+      // Bookings keep amounts, so closing labelled every entry and reopening un-hid none: his too.
+      assert.deepStrictEqual(yield* seen, [newest.key]);
       assert.lengthOf((yield* OwnerWork.list([owner], bookings)).records, 4);
+
+      // A list with no money keeps its creator exception through a close and a reopening.
+      const rota = { orgId, list: "rota" };
+      yield* defineList(
+        orgId,
+        yield* proposalFor(orgId, {
+          id: "rota",
+          name: "Rota",
+          fields: [{ label: "Note", type: "text" }],
+        }),
+        bookingTime,
+      );
+      const rotaTeam = (team: boolean, rev: number) =>
+        OwnerMoney.updateList([owner], { ...rota, rev, team });
+      yield* rotaTeam(true, 1);
+      const his = yield* OwnerWork.create([arjun], {
+        ...rota,
+        title: "Arjun's shift",
+        clientRequestId: "shift",
+      });
+      yield* rotaTeam(false, 2);
+      assert.deepStrictEqual(keysOf(yield* OwnerWork.list([arjun], rota)), []);
+      yield* TestClock.adjust("1 millis");
+      yield* rotaTeam(true, 3);
+      assert.deepStrictEqual(keysOf(yield* OwnerWork.list([arjun], rota)), [his.key]);
     }).pipe(Effect.provide(bookingLayer)),
 );
 
