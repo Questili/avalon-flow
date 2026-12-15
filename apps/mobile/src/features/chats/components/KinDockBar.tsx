@@ -111,16 +111,18 @@ export function KinDockBar(props: {
                     top: ios ? -3 : 0,
                     left: 38,
                     minWidth: 16,
-                    height: 16,
+                    minHeight: 16,
                     paddingHorizontal: 4,
-                    borderRadius: 8,
+                    borderRadius: 999,
                     alignItems: "center",
                     justifyContent: "center",
                     backgroundColor: colors.badge,
                   }}
                 >
                   <AppText
-                    allowFontScaling={false}
+                    {...(ios
+                      ? { maxFontSizeMultiplier: TAB_LABEL_MAX_FONT_SCALE }
+                      : { allowFontScaling: false })}
                     numberOfLines={1}
                     style={{
                       color: colors.badgeText,
@@ -135,6 +137,8 @@ export function KinDockBar(props: {
                 </View>
               )}
             </View>
+            {/* At the 1.3× cap, icon, gap and label take about 48 pt of the iOS bar's 62; a name too
+                wide truncates, and the tab's label still reads it whole. */}
             <AppText
               numberOfLines={1}
               {...(ios
