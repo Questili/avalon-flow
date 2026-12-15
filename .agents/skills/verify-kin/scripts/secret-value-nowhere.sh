@@ -19,7 +19,21 @@ listing() { (cd "$SECRETS" && find . -type f | sort); }
 
 # The tool's answer from a `--raw` turn: field $2 of the first result named $1.
 result_of() { node -e 'for (const line of require("fs").readFileSync(process.argv[1], "utf8").split("\n")) { try { const r = JSON.parse(line); if (r.name === process.argv[2]) { const v = process.argv[3].split(".").reduce((a, k) => a?.[k], r); process.stdout.write(typeof v === "string" ? v : JSON.stringify(v ?? "")); break } } catch {} }' "$1" "$2" "$3"; }
+tool_err() { local r; r="$(result_of "$1" "$2" response)"; printf '%s' "${r:-$(head -c 600 "$1")}"; }
 answer_as() { kv as "$1" rpc secrets.answerRequest "{\"threadId\":\"$thread\",\"turnItemId\":\"$2\",\"answer\":{\"type\":\"save\",\"secret\":\"Wrong-$RUN\"}}" 2>&1 || true; }
+
+# Earlier scripts or clock/timezone moves can leave a queued pulse or ask notice in Finance's
+# owner-chat lane; drain it first so this turn carries only the owner's direct message.
+drain_owner_lane() {
+  local agent="$1" id
+  id="$(rows "select agent_id from kin_agents where lower(display_name) = lower('$agent') limit 1")"
+  [[ -n "$id" ]] || return 0
+  for _ in 1 2 3; do
+    [[ -n "$(rows "select 1 from kin_events e join kin_leads l on l.org_id = e.org_id and l.agent_id = e.agent_id where e.agent_id = '$id' and e.state = 'queued' and (coalesce(json_extract(e.json, '$.chatId'), '') = coalesce(l.owner_chat_id, '') or (e.tag in ('pulse', 'watchdog', 'deferral.due') and not (e.tag = 'pulse' and (e.dedupe_key like 'quote_unanswered:%' or e.dedupe_key like 'renewal_due:%')))) limit 1")" ]] || break
+    printf '%s' '{"calls":[],"reply":"Ready."}' >"$OUT/script-drain.json"
+    kv tool "$agent" --script "$OUT/script-drain.json" --as-turn-of owner >/dev/null
+  done
+}
 
 # --- The owner replaces ShipBob's key on the card. ---
 secret="phx-Invented-Key-$RUN"
@@ -29,6 +43,7 @@ added="$(kv as owner rpc kin.connections.add "{\"service\":\"custom\",\"label\":
 connection="$(node -e 'process.stdout.write(JSON.parse(process.argv[1]).connection.connectionId)' "$added")"
 [[ -n "$connection" ]] || fail "the key connection wasn't added: $added"
 
+drain_owner_lane finance
 printf '%s' "{\"calls\":[{\"name\":\"kin_connection_key\",\"arguments\":{\"connection\":\"$label\",\"reason\":\"It expired; make a new one in ShipBob.\"}}]}" >"$OUT/script-owner.json"
 kv tool finance --script "$OUT/script-owner.json" --as-turn-of owner --hold 3 --raw >"$OUT/turn-owner.json" 2>&1 &
 turn=$!
@@ -64,7 +79,7 @@ kv as owner wire secrets.answerRequest "{\"threadId\":\"$thread\",\"turnItemId\"
   || fail "the owner's own answer was refused: $(head -c 400 "$OUT/wire-owner.txt")"
 wait "$turn" || fail "Finance's turn did not finish: $(head -c 400 "$OUT/turn-owner.json")"
 [[ "$(result_of "$OUT/turn-owner.json" kin_connection_key response.result.structuredContent.status)" == saved ]] \
-  || fail "kin_connection_key didn't save: $(head -c 400 "$OUT/turn-owner.json")"
+  || fail "kin_connection_key didn't save: $(tool_err "$OUT/turn-owner.json" kin_connection_key)"
 expect_not_in "$(cat "$OUT/turn-owner.json")" "$secret" "the agent's turn saw the value"
 expect_row "select 1 from kin_widgets where widget_id = 'kin-secret-request:$item' and json_extract(state_json, '$.secretStatus') = 'saved'" \
   "the key card doesn't say it was saved"
