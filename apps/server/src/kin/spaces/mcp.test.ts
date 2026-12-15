@@ -44,6 +44,8 @@ import {
   turnHeldAskers,
 } from "../lead/Audience.ts";
 import * as KinEventQueue from "../lead/KinEventQueue.ts";
+import * as BlobStore from "../storage/BlobStore.ts";
+import * as KinFiles from "../files/KinFiles.ts";
 import { directKey } from "../lead/LeadAccess.ts";
 import { KinLevelGate } from "../lead/LevelGate.ts";
 import { SPACE_ASKER_REFUSAL, sharedToolAllowed, toolRefusal } from "../lead/SharedTools.ts";
@@ -108,6 +110,11 @@ const layer = Layer.mergeAll(KinRecords.layer, identity, gate, KinShell.layer).p
   Layer.provideMerge(ConfigProvider.layer(ConfigProvider.fromUnknown({ KIN_ENABLED: true }))),
   Layer.provideMerge(ServerConfig.layerTest(process.cwd(), { prefix: "kin-space-tools-" })),
   Layer.provideMerge(NodeServices.layer),
+);
+
+const layerWithFiles = KinFiles.layer.pipe(
+  Layer.provideMerge(BlobStore.hostLayer),
+  Layer.provideMerge(layer),
 );
 
 /**
@@ -1951,6 +1958,471 @@ it.effect("a read or change whose page counted a private deal marks the turn", (
     yield* SpaceTools.read(scope, { space });
     assert.isFalse(yield* turnSensitive(orgId, "wake"));
   }).pipe(Effect.provide(layer)),
+);
+
+it.effect(
+  "space_read on a custom team list marks an owner turn only when a hidden column is populated, leaving member reads and built-in sources unchanged",
+  () =>
+    Effect.gen(function* () {
+      const sql = yield* SqlClient.SqlClient;
+      yield* seed;
+      yield* chiefRequest;
+      yield* sql`INSERT INTO kin_registers (org_id, register_id, name, key_prefix, built_in, created_at, definition_json)
+        VALUES (${orgId}, 'bookings', 'Bookings', 'BK', 0, 0, ${JSON.stringify({
+          noun: "booking",
+          states: ["open", "done", "dropped"],
+          stateLabels: {},
+          defaultState: "open",
+          categories: [],
+          fields: [
+            { key: "note", label: "Note", type: "text", sensitive: false },
+            { key: "privateNote", label: "Private note", type: "text", sensitive: true },
+          ],
+          sensitive: false,
+          amount: true,
+          currency: "INR",
+          team: true,
+          teamSince: 0,
+        })})`;
+      const made = yield* SpaceTools.shape(scope, {
+        space: KinSpaceId.make("new"),
+        create: "Bookings desk",
+        team: true,
+        ops: [
+          {
+            op: "add",
+            into: "home",
+            after: "start",
+            part: {
+              id: "bookings-list",
+              type: "list",
+              title: "Bookings",
+              layout: "table",
+              source: { list: "list:bookings" },
+              columns: ["title", "note", "amount", "privateNote"],
+            },
+          },
+        ],
+      });
+      if (!made.ok || !made.space)
+        return assert.fail(`Expected Bookings desk: ${JSON.stringify(made)}`);
+      const desk = made.space;
+
+      // 1. Plain custom team-list entry (no amount, no sensitive field): owner read stays unmarked.
+      yield* sql`INSERT INTO kin_records (org_id, record_id, register_id, key, title, owner_kind, owner_id,
+          created_by_kind, origin_key, created_at, updated_at, state, sensitive, amount_minor, currency, fields_json)
+        VALUES (${orgId}, 'bk-1', 'bookings', 'BK-1', 'Plain booking', 'person', ${rhea},
+          'person', 'seed:bk1', 1, 1, 'open', 0, NULL, NULL, '{"note":"Front desk"}')`;
+      yield* scopesNamed(orgId);
+      yield* sql`DELETE FROM kin_wakeup_sensitive_reads`;
+      yield* SpaceTools.read(scope, { space: desk });
+      assert.isFalse(yield* turnSensitive(orgId, "wake"));
+
+      // 2. Populated amount on a custom team list: owner read marks the turn.
+      yield* sql`INSERT INTO kin_records (org_id, record_id, register_id, key, title, owner_kind, owner_id,
+          created_by_kind, origin_key, created_at, updated_at, state, sensitive, amount_minor, currency, fields_json)
+        VALUES (${orgId}, 'bk-2', 'bookings', 'BK-2', 'Priced booking', 'person', ${rhea},
+          'person', 'seed:bk2', 2, 2, 'open', 0, 70000, 'INR', '{"note":"Front desk"}')`;
+      yield* scopesNamed(orgId);
+      yield* sql`DELETE FROM kin_wakeup_sensitive_reads`;
+      yield* SpaceTools.read(scope, { space: desk });
+      assert.isTrue(yield* turnSensitive(orgId, "wake"));
+
+      // 3. Populated sensitive custom field (without amount): owner read marks the turn.
+      yield* sql`DELETE FROM kin_records WHERE org_id = ${orgId} AND record_id = 'bk-2'`;
+      yield* sql`INSERT INTO kin_records (org_id, record_id, register_id, key, title, owner_kind, owner_id,
+          created_by_kind, origin_key, created_at, updated_at, state, sensitive, amount_minor, currency, fields_json)
+        VALUES (${orgId}, 'bk-3', 'bookings', 'BK-3', 'Private note booking', 'person', ${rhea},
+          'person', 'seed:bk3', 3, 3, 'open', 0, NULL, NULL, '{"note":"Front desk","privateNote":"VIP"}')`;
+      yield* scopesNamed(orgId);
+      yield* sql`DELETE FROM kin_wakeup_sensitive_reads`;
+      yield* SpaceTools.read(scope, { space: desk });
+      assert.isTrue(yield* turnSensitive(orgId, "wake"));
+
+      // 4. Built-in source (`tasks` with a non-sensitive task carrying an amount): owner read stays unmarked as on main.
+      yield* sql`INSERT OR IGNORE INTO kin_registers (org_id, register_id, name, key_prefix, built_in, created_at, definition_json)
+        VALUES (${orgId}, 'work', 'Tasks', 'W', 1, 0, '{}')`;
+      yield* sql`INSERT INTO kin_records (org_id, record_id, register_id, key, title, owner_kind, owner_id,
+          created_by_kind, origin_key, created_at, updated_at, state, sensitive, amount_minor, currency, fields_json)
+        VALUES (${orgId}, 'w-amt', 'work', 'W-99', 'Priced task', 'person', ${rhea},
+          'person', 'seed:w99', 4, 4, 'open', 0, 5000, 'INR', '{}')`;
+      yield* scopesNamed(orgId);
+      yield* sql`DELETE FROM kin_wakeup_sensitive_reads`;
+      yield* SpaceTools.read(scope, { space: "tasks" });
+      assert.isFalse(yield* turnSensitive(orgId, "wake"));
+
+      // 5. Plain member read (no Money): values stripped, so neither populated amount nor sensitive field marks the turn.
+      yield* sql`INSERT INTO kin_records (org_id, record_id, register_id, key, title, owner_kind, owner_id,
+          created_by_kind, origin_key, created_at, updated_at, state, sensitive, amount_minor, currency, fields_json)
+        VALUES (${orgId}, 'bk-2', 'bookings', 'BK-2', 'Priced booking', 'person', ${rhea},
+          'person', 'seed:bk2', 2, 2, 'open', 0, 70000, 'INR', '{"note":"Front desk"}')`;
+      yield* scopesNamed(orgId);
+      yield* sql`DELETE FROM kin_wakeup_sensitive_reads`;
+      yield* ownChatOf(zoya);
+      yield* SpaceTools.read(scope, { space: desk });
+      assert.isFalse(yield* turnSensitive(orgId, "wake"));
+    }).pipe(Effect.provide(layer)),
+);
+
+it.effect(
+  "space_read on a custom team list marks only when a shown part uses a populated hidden column, keeping clean team saves open",
+  () =>
+    Effect.gen(function* () {
+      const sql = yield* SqlClient.SqlClient;
+      const files = yield* KinFiles.KinFiles;
+      yield* seed;
+      yield* chiefRequest;
+      const party = (yield* Clients.parties([owner], { orgId })).parties[0]!;
+      const [partyRow] = yield* sql<{ id: string }>`SELECT record_id AS id FROM kin_records
+        WHERE org_id = ${orgId} AND key = ${party.key}`;
+      yield* sql`INSERT INTO kin_registers (org_id, register_id, name, key_prefix, built_in, created_at, definition_json)
+        VALUES (${orgId}, 'bookings', 'Bookings', 'BK', 0, 0, ${JSON.stringify({
+          noun: "booking",
+          states: ["open", "done", "dropped"],
+          stateLabels: {},
+          defaultState: "open",
+          categories: [],
+          fields: [
+            { key: "note", label: "Note", type: "text", sensitive: false },
+            { key: "privateNote", label: "Private note", type: "text", sensitive: true },
+            { key: "deposit", label: "Deposit", type: "money", sensitive: false },
+          ],
+          sensitive: false,
+          amount: true,
+          currency: "INR",
+          team: true,
+          teamSince: 0,
+        })})`;
+      // Entries 1..4 are newer and carry no hidden values; entry 5 (past outline sample) has amount + hidden note.
+      for (const n of [1, 2, 3, 4]) {
+        yield* sql`INSERT INTO kin_records (org_id, record_id, register_id, key, title, owner_kind, owner_id,
+            created_by_kind, origin_key, created_at, updated_at, state, sensitive, amount_minor, currency, fields_json)
+          VALUES (${orgId}, ${`bk-${n}`}, 'bookings', ${`BK-${n}`}, ${`Plain booking ${n}`}, 'person', ${rhea},
+            'person', ${`seed:bk${n}`}, ${10 + n}, ${10 + n}, 'open', 0, NULL, NULL, '{"note":"Lobby"}')`;
+      }
+      yield* sql`INSERT INTO kin_records (org_id, record_id, register_id, key, title, owner_kind, owner_id,
+          created_by_kind, origin_key, created_at, updated_at, state, sensitive, amount_minor, currency, fields_json)
+        VALUES (${orgId}, 'bk-5', 'bookings', 'BK-5', 'Late priced booking', 'person', ${rhea},
+          'person', 'seed:bk5', 1, 1, 'open', 0, 70000, 'INR', '{"note":"Suite","privateNote":"VIP"}')`;
+      yield* scopesNamed(orgId);
+
+      // 1. Three parts using NO hidden column (count figure, count-by-status chart, title+note list):
+      // owner read stays unmarked, and a later save to the client's folder stays visible to Zoya.
+      const cleanSpace = yield* SpaceTools.shape(scope, {
+        space: KinSpaceId.make("new"),
+        create: "Bookings overview",
+        team: true,
+        ops: [
+          {
+            op: "add",
+            into: "home",
+            after: "start",
+            part: {
+              id: "bk-count",
+              type: "figure",
+              title: "Bookings count",
+              source: { list: "list:bookings" },
+              agg: { op: "count" },
+            },
+          },
+          {
+            op: "add",
+            into: "home",
+            after: "bk-count",
+            part: {
+              id: "bk-chart",
+              type: "chart",
+              title: "By status",
+              chart: "bar",
+              source: { list: "list:bookings" },
+              axis: "state",
+              agg: { op: "count" },
+            },
+          },
+          {
+            op: "add",
+            into: "home",
+            after: "bk-chart",
+            part: {
+              id: "bk-plain",
+              type: "list",
+              title: "Bookings",
+              layout: "table",
+              source: { list: "list:bookings" },
+              columns: ["title", "note"],
+            },
+          },
+          {
+            op: "add",
+            into: "home",
+            after: "bk-plain",
+            part: {
+              id: "bk-hidden-sum",
+              type: "figure",
+              title: "Hidden total",
+              hidden: true,
+              source: { list: "list:bookings" },
+              agg: { op: "sum", field: "amount" },
+            },
+          },
+        ],
+      });
+      if (!cleanSpace.ok || !cleanSpace.space)
+        return assert.fail(`Expected clean space: ${JSON.stringify(cleanSpace)}`);
+      yield* sql`DELETE FROM kin_wakeup_sensitive_reads`;
+      yield* SpaceTools.read(scope, { space: cleanSpace.space });
+      assert.isFalse(yield* turnSensitive(orgId, "wake"));
+      const clientFolder = yield* files.folderFor(orgId, `client:${partyRow!.id}`);
+      const saved = yield* files.saveForAgent(
+        orgId,
+        Effect.succeed({
+          _tag: "agent",
+          agentId: lead,
+          people: [rhea],
+          wakeupId: "wake",
+          forPerson: rhea,
+        }),
+        { parentId: clientFolder, name: "Bookings notes.md" },
+        "summary",
+        () => Effect.succeed(new TextEncoder().encode("Five open bookings.")),
+      );
+      assert.isUndefined(saved.keptToOwners);
+      const zoyaOpened = yield* files.get(
+        orgId,
+        { _tag: "person", personId: zoya, ownTap: true },
+        { id: saved.id },
+      );
+      assert.strictEqual(zoyaOpened.item.audience, "team");
+
+      // 2. A figure that only sums amount IS marked.
+      const sumSpace = yield* SpaceTools.shape(scope, {
+        space: KinSpaceId.make("new"),
+        create: "Bookings total",
+        team: true,
+        ops: [
+          {
+            op: "add",
+            into: "home",
+            after: "start",
+            part: {
+              id: "bk-sum",
+              type: "figure",
+              title: "Total",
+              source: { list: "list:bookings" },
+              agg: { op: "sum", field: "amount" },
+            },
+          },
+        ],
+      });
+      if (!sumSpace.ok || !sumSpace.space)
+        return assert.fail(`Expected sum space: ${JSON.stringify(sumSpace)}`);
+      yield* sql`DELETE FROM kin_wakeup_sensitive_reads`;
+      yield* SpaceTools.read(scope, { space: sumSpace.space });
+      assert.isTrue(yield* turnSensitive(orgId, "wake"));
+
+      // 3. A list sorted by amount showing only titles IS marked.
+      const sortedSpace = yield* SpaceTools.shape(scope, {
+        space: KinSpaceId.make("new"),
+        create: "Bookings by amount",
+        team: true,
+        ops: [
+          {
+            op: "add",
+            into: "home",
+            after: "start",
+            part: {
+              id: "bk-sorted",
+              type: "list",
+              title: "Sorted",
+              layout: "table",
+              source: { list: "list:bookings", sort: { field: "amount", dir: "desc" } },
+              columns: ["title"],
+            },
+          },
+        ],
+      });
+      if (!sortedSpace.ok || !sortedSpace.space)
+        return assert.fail(`Expected sorted space: ${JSON.stringify(sortedSpace)}`);
+      yield* sql`DELETE FROM kin_wakeup_sensitive_reads`;
+      yield* SpaceTools.read(scope, { space: sortedSpace.space });
+      assert.isTrue(yield* turnSensitive(orgId, "wake"));
+
+      // 4. A list filtered by amount showing only titles IS marked (both `set` and `empty`).
+      const filteredSpace = yield* SpaceTools.shape(scope, {
+        space: KinSpaceId.make("new"),
+        create: "Unpriced bookings",
+        team: true,
+        ops: [
+          {
+            op: "add",
+            into: "home",
+            after: "start",
+            part: {
+              id: "bk-filtered",
+              type: "list",
+              title: "Unpriced",
+              layout: "table",
+              source: { list: "list:bookings", where: [{ field: "amount", op: "empty" }] },
+              columns: ["title"],
+            },
+          },
+        ],
+      });
+      if (!filteredSpace.ok || !filteredSpace.space)
+        return assert.fail(`Expected filtered space: ${JSON.stringify(filteredSpace)}`);
+      yield* sql`DELETE FROM kin_wakeup_sensitive_reads`;
+      yield* SpaceTools.read(scope, { space: filteredSpace.space });
+      assert.isTrue(yield* turnSensitive(orgId, "wake"));
+
+      // 5. A hidden value only on a late row (past outline sample) IS marked when its column is shown.
+      const lateRowSpace = yield* SpaceTools.shape(scope, {
+        space: KinSpaceId.make("new"),
+        create: "Bookings amounts",
+        team: true,
+        ops: [
+          {
+            op: "add",
+            into: "home",
+            after: "start",
+            part: {
+              id: "bk-amounts",
+              type: "list",
+              title: "Amounts",
+              layout: "table",
+              source: { list: "list:bookings", sort: { field: "updated", dir: "desc" } },
+              columns: ["title", "amount"],
+            },
+          },
+        ],
+      });
+      if (!lateRowSpace.ok || !lateRowSpace.space)
+        return assert.fail(`Expected late row space: ${JSON.stringify(lateRowSpace)}`);
+      yield* sql`DELETE FROM kin_wakeup_sensitive_reads`;
+      yield* SpaceTools.read(scope, { space: lateRowSpace.space });
+      assert.isTrue(yield* turnSensitive(orgId, "wake"));
+
+      // 6. A money-type field NOT flagged sensitive IS marked when shown, and NOT marked when unused.
+      yield* sql`DELETE FROM kin_records WHERE org_id = ${orgId} AND register_id = 'bookings'`;
+      yield* sql`INSERT INTO kin_records (org_id, record_id, register_id, key, title, owner_kind, owner_id,
+          created_by_kind, origin_key, created_at, updated_at, state, sensitive, amount_minor, currency, fields_json)
+        VALUES (${orgId}, 'bk-dep', 'bookings', 'BK-6', 'Deposit booking', 'person', ${rhea},
+          'person', 'seed:bk6', 20, 20, 'open', 0, NULL, NULL,
+          '{"note":"Front","deposit":{"minor":25000,"currency":"INR"}}')`;
+      yield* scopesNamed(orgId);
+      const depositSpace = yield* SpaceTools.shape(scope, {
+        space: KinSpaceId.make("new"),
+        create: "Deposits",
+        team: true,
+        ops: [
+          {
+            op: "add",
+            into: "home",
+            after: "start",
+            part: {
+              id: "bk-deposit",
+              type: "list",
+              title: "Deposits",
+              layout: "table",
+              source: { list: "list:bookings" },
+              columns: ["title", "deposit"],
+            },
+          },
+        ],
+      });
+      if (!depositSpace.ok || !depositSpace.space)
+        return assert.fail(`Expected deposit space: ${JSON.stringify(depositSpace)}`);
+      yield* sql`DELETE FROM kin_wakeup_sensitive_reads`;
+      yield* SpaceTools.read(scope, { space: cleanSpace.space });
+      assert.isFalse(yield* turnSensitive(orgId, "wake"));
+      yield* SpaceTools.read(scope, { space: depositSpace.space });
+      assert.isTrue(yield* turnSensitive(orgId, "wake"));
+    }).pipe(Effect.provide(layerWithFiles)),
+);
+
+it.effect(
+  "space_read on a custom team list with a plain link to a private client marks the owner turn, redacts the outline, and hides it from members",
+  () =>
+    Effect.gen(function* () {
+      const sql = yield* SqlClient.SqlClient;
+      yield* seed;
+      yield* chiefRequest;
+      const secretClient = yield* Clients.createParty([owner], {
+        orgId,
+        name: "Invented Velvet Holdings",
+        sensitive: true,
+        clientRequestId: "velvet-private",
+      });
+      const publicClient = (yield* Clients.parties([owner], { orgId })).parties.find(
+        (one) => one.key !== secretClient.key,
+      )!;
+      const [secretRow] = yield* sql<{ id: string }>`SELECT record_id AS id FROM kin_records
+        WHERE org_id = ${orgId} AND key = ${secretClient.key}`;
+      const [publicRow] = yield* sql<{ id: string }>`SELECT record_id AS id FROM kin_records
+        WHERE org_id = ${orgId} AND key = ${publicClient.key}`;
+      yield* sql`INSERT INTO kin_registers (org_id, register_id, name, key_prefix, built_in, created_at, definition_json)
+        VALUES (${orgId}, 'referrals', 'Referrals', 'RF', 0, 0, ${JSON.stringify({
+          noun: "referral",
+          states: ["open", "done", "dropped"],
+          stateLabels: {},
+          defaultState: "open",
+          categories: [],
+          fields: [
+            { key: "client", label: "Client", type: "link", link: "clients", sensitive: false },
+          ],
+          sensitive: false,
+          amount: false,
+          currency: "INR",
+          team: true,
+          teamSince: 0,
+        })})`;
+      yield* sql`INSERT INTO kin_records (org_id, record_id, register_id, key, title, owner_kind, owner_id,
+          created_by_kind, origin_key, created_at, updated_at, state, sensitive, amount_minor, currency, fields_json)
+        VALUES
+          (${orgId}, 'rf-1', 'referrals', 'RF-1', 'Secret intro', 'person', ${rhea},
+            'person', 'seed:rf1', 1, 1, 'open', 0, NULL, NULL, ${JSON.stringify({ client: secretRow!.id })}),
+          (${orgId}, 'rf-2', 'referrals', 'RF-2', 'Open intro', 'person', ${rhea},
+            'person', 'seed:rf2', 2, 2, 'open', 0, NULL, NULL, ${JSON.stringify({ client: publicRow!.id })})`;
+      yield* scopesNamed(orgId);
+      const made = yield* SpaceTools.shape(scope, {
+        space: KinSpaceId.make("new"),
+        create: "Referral tracker",
+        team: true,
+        ops: [
+          {
+            op: "add",
+            into: "home",
+            after: "start",
+            part: {
+              id: "rf-list",
+              type: "list",
+              title: "Referrals",
+              layout: "table",
+              source: { list: "list:referrals" },
+              columns: ["title", "client"],
+            },
+          },
+        ],
+      });
+      if (!made.ok || !made.space)
+        return assert.fail(`Expected Referral tracker: ${JSON.stringify(made)}`);
+      const tracker = made.space;
+
+      // Owner read: marked sensitive, and outline does NOT print the private client's name.
+      yield* sql`DELETE FROM kin_wakeup_sensitive_reads`;
+      const ownerRead = yield* SpaceTools.read(scope, { space: tracker });
+      assert.isTrue(yield* turnSensitive(orgId, "wake"));
+      assert.notInclude(ownerRead.outline, "Invented Velvet Holdings");
+      assert.include(ownerRead.outline, publicClient.name);
+
+      // Member read (Zoya has Clients place): sees the public link, sees nothing of the private client, stays unmarked.
+      yield* sql`DELETE FROM kin_wakeup_sensitive_reads`;
+      yield* ownChatOf(zoya);
+      const memberRead = yield* SpaceTools.read(scope, { space: tracker });
+      assert.isFalse(yield* turnSensitive(orgId, "wake"));
+      assert.notInclude(memberRead.outline, "Invented Velvet Holdings");
+      assert.include(memberRead.outline, "Secret intro");
+      assert.include(memberRead.outline, publicClient.name);
+    }).pipe(Effect.provide(layer)),
 );
 
 it.effect(
