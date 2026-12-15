@@ -19,6 +19,7 @@ import { capText } from "../text.ts";
 import type { ActionTap } from "../widgets/cardActions.ts";
 import { sealPlans, type PrivateSharePlan } from "../widgets/cardPlans.ts";
 import { outsideStamp, renderSource } from "./OutsideContent.ts";
+import { turnThreadSql } from "./turnThread.ts";
 
 /*
  * A turn private to one person (it read their own mailbox) never posts its words where anyone
@@ -120,7 +121,8 @@ export const runPrivateShare = Effect.fn("KinPrivateShare.run")(function* (
   const agentId = KinAgentId.make(plan.agentId);
   const personId = KinPersonId.make(plan.personId);
   const [lead] = yield* sql<{ owner: KinPersonId; threadId: ThreadId; person: string }>`SELECT
-      a.owner_person_id AS owner, l.thread_id AS "threadId", p.display_name AS person
+      a.owner_person_id AS owner, ${turnThreadSql(sql, "l", sql`${plan.chatId}`)} AS "threadId",
+      p.display_name AS person
     FROM kin_leads l JOIN kin_agents a ON a.org_id = l.org_id AND a.agent_id = l.agent_id
     JOIN kin_people p ON p.org_id = l.org_id AND p.person_id = ${personId}
     WHERE l.org_id = ${orgId} AND l.agent_id = ${agentId} AND a.retired_at IS NULL`;
