@@ -336,6 +336,17 @@ export const KIN_BLOCK_RULES: Readonly<Record<KinBlockRuleId, KinBlockRule>> &
     stops: "Teammates' requests once their share of today's limit is used up.",
     shown: "[Agent] will pick this up at [time]: today's limit for teammates' requests is used up.",
   },
+  "bill.mail_skipped": {
+    name: "Bill mail skipped",
+    stops: "Reading a queued bill mail that failed checks or could not be opened.",
+    shown: null,
+  },
+  "cap.bill_senders": {
+    name: "Daily billing-sender card limit",
+    stops:
+      "Posting more than the daily limit of new billing-sender approval cards; waiting senders carry over.",
+    shown: null,
+  },
 };
 
 type DetailCopy = { readonly shown: string | null; readonly name?: string };
@@ -576,6 +587,15 @@ export const KIN_BLOCK_DETAILS = {
       "[Match]: this mail rule on [mailbox] reached its limit of [runs] and is held until [date]. Matched mail stays in the rule’s history in Settings → Connections.",
     ),
     silent: noWords,
+  },
+  "bill.mail_skipped": {
+    sender_failed: title("Bill mail failed sender check", null),
+    not_approved: title("Bill mail sender not approved", null),
+    unverified: title("Bill mail header or id mismatch", null),
+    same_mail: title("Bill mail already read", null),
+    gone: title("Bill mail or mailbox gone", null),
+    removed: title("Bill sender removed while reading", null),
+    no_parts: title("Bill mail had no readable files", null),
   },
 } satisfies DetailTable;
 

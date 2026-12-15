@@ -173,6 +173,7 @@ export const KIN_BILLS = {
   /** The host's own words on the expense a mailed bill becomes. */
   fromMail: (address: string, date: string) =>
     `Read by Avalon Flow from a mail from ${address}, received ${date}.`,
+  senderUnconfirmed: "Sender not confirmed by the mail server.",
 } as const;
 
 const dayOfYear = kinWhenFormat("dateYear", { zone: "UTC" });
@@ -451,13 +452,16 @@ export function kinBillRowView(
   const mailLine =
     row.mail === undefined
       ? null
-      : KIN_BILLS.fromMail(
-          row.mail.from,
-          formatKinWhen(new Date(row.mail.receivedAt), "date", {
-            zone: options.zone,
-            locale: options.locale,
-          }),
-        );
+      : [
+          KIN_BILLS.fromMail(
+            row.mail.from,
+            formatKinWhen(new Date(row.mail.receivedAt), "date", {
+              zone: options.zone,
+              locale: options.locale,
+            }),
+          ),
+          ...(row.mail.unconfirmed === true ? [KIN_BILLS.senderUnconfirmed] : []),
+        ].join(" ");
   return {
     key: row.sha256,
     row,
@@ -741,8 +745,19 @@ export function kinBillBatchCardView(widget: KinWidget): KinBillBatchCardView | 
   if (widget.type !== KIN_BILL_BATCH_CARD) return null;
   const card = decodeCard(widget.state);
   if (Option.isNone(card)) return null;
-  const { text, status, done, total, batchId, pausedUntil, totals, needs, needsMore, keepable } =
-    card.value;
+  const {
+    text,
+    status,
+    done,
+    total,
+    batchId,
+    pausedUntil,
+    totals,
+    needs,
+    needsMore,
+    notes,
+    keepable,
+  } = card.value;
   return {
     orgId: widget.orgId,
     batchId,
@@ -761,7 +776,7 @@ export function kinBillBatchCardView(widget: KinWidget): KinBillBatchCardView | 
               .join(" · "),
           ],
     ),
-    needs: (needs ?? []).map((one) => `${one.name}: ${one.reason}`),
+    needs: [...(notes ?? []), ...(needs ?? []).map((one) => `${one.name}: ${one.reason}`)],
     needsMore: needsMore === undefined || needsMore === 0 ? null : KIN_BILLS.card.more(needsMore),
     keepable:
       keepable === undefined ? null : { count: keepable.count, revision: keepable.revision },

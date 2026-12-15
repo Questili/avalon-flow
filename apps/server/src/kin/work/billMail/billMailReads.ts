@@ -2,16 +2,23 @@ import { sha256Hex } from "../../shortHash.ts";
 
 import {
   formatKinWhen,
+  isProviderSendTurnSupportedImageMimeType,
   KIN_TEXT_LOCALE,
   PROVIDER_SEND_TURN_MAX_FILE_BYTES,
   type KinOrgId,
   KinPersonId,
 } from "@t3tools/contracts";
+import {
+  IMAGE_DIMENSIONS_HEADER_BYTES,
+  readImageDimensions,
+} from "@t3tools/shared/imageDimensions";
+import { BILL_PHOTO_MAX_PIXELS } from "@t3tools/shared/kinBillPhotoSize";
 import * as Effect from "effect/Effect";
 import * as Exit from "effect/Exit";
 import * as SqlClient from "effect/sql/SqlClient";
 
 import { arrivalIdOf, mailKeyOf } from "../../arrivals/ArrivalStore.ts";
+import * as KinBlocks from "../../blocks/KinBlocks.ts";
 import { KinAttachmentStore } from "../../chat/KinAttachmentStore.ts";
 import { connectionById, ownUntil } from "../../connections/ConnectionRows.ts";
 import { KinConnections } from "../../connections/ConnectionsService.ts";
@@ -20,11 +27,12 @@ import {
   type MailMessage,
   receivedAfter,
 } from "../../connections/MailProvider.ts";
-import { verifiedBillingAddress } from "../../connections/MailSignals.ts";
-import { httpsLink, mailFileType } from "../../connections/MailTools.ts";
+import { billingSenderOf } from "../../connections/MailSignals.ts";
+import { httpsLink, mailFileType, safeMailFileName } from "../../connections/MailTools.ts";
 import { cappedBackoffMs, HOUR_MS, MINUTE_MS } from "../../durations.ts";
 import { ownerLevelSql } from "../../people/KinAccess.ts";
 import { sectionOnFor } from "../../shell/KinShell.ts";
+import { capText } from "../../text.ts";
 import { addMailBills, mailBillsReady } from "../bills.ts";
 import { ownerZone } from "../recordRows.ts";
 import { orgOwner } from "../toolNames.ts";
@@ -32,6 +40,7 @@ import { orgOwner } from "../toolNames.ts";
 const MAX_DUE = 10;
 const MAX_PDFS = 5;
 const CLAIM_MS = 30 * MINUTE_MS;
+const SENDER_UNCONFIRMED = "Sender not confirmed by the mail server.";
 
 type Row = {
   readonly connectionId: string;
@@ -40,21 +49,81 @@ type Row = {
   readonly askedBy: string | null;
   readonly tries: number;
 };
-type Skip = "not_approved" | "unverified" | "same_mail" | "gone" | "removed" | "no_parts";
+type Skip =
+  | "sender_failed"
+  | "not_approved"
+  | "unverified"
+  | "same_mail"
+  | "gone"
+  | "removed"
+  | "no_parts";
 type File = Parameters<typeof addMailBills>[0]["files"][number];
+type SkippedPart = { readonly name: string; readonly reason: string };
 
-const partsOf = (message: MailMessage) =>
-  (message.body?.attachments ?? [])
-    .flatMap((part) =>
-      part.attachmentId !== undefined &&
-      part.bytes !== null &&
-      part.bytes > 0 &&
-      part.bytes <= PROVIDER_SEND_TURN_MAX_FILE_BYTES &&
-      mailFileType(part.name) === "application/pdf"
-        ? [part.attachmentId]
-        : [],
-    )
-    .slice(0, MAX_PDFS);
+type ImageExtension = "png" | "jpg" | "webp" | "gif";
+const imageExtensionOf = (mimeType: string): ImageExtension => {
+  switch (mimeType.toLowerCase()) {
+    case "image/png":
+      return "png";
+    case "image/webp":
+      return "webp";
+    case "image/gif":
+      return "gif";
+    default:
+      return "jpg";
+  }
+};
+
+const isReadableBillMime = (mimeType: string) =>
+  mimeType === "application/pdf" || isProviderSendTurnSupportedImageMimeType(mimeType);
+
+const classifyParts = (message: MailMessage) => {
+  const readable: Array<{ readonly id: string; readonly name: string }> = [];
+  const notRead: Array<SkippedPart> = [];
+  for (const part of message.body?.attachments ?? []) {
+    const name = capText(safeMailFileName(part.name), 80);
+    const mimeType = mailFileType(part.name);
+    if (!isReadableBillMime(mimeType)) {
+      notRead.push({ name, reason: "not a photo or PDF" });
+      continue;
+    }
+    if (part.attachmentId === undefined || part.bytes === null || part.bytes <= 0) {
+      notRead.push({ name, reason: "empty" });
+      continue;
+    }
+    if (part.bytes > PROVIDER_SEND_TURN_MAX_FILE_BYTES) {
+      notRead.push({ name, reason: "too large" });
+      continue;
+    }
+    if (readable.length >= MAX_PDFS) {
+      notRead.push({ name, reason: `past the ${MAX_PDFS}-file limit` });
+      continue;
+    }
+    readable.push({ id: part.attachmentId, name });
+  }
+  return { readable, notRead };
+};
+
+const unreadNote = (address: string, notRead: ReadonlyArray<SkippedPart>) => {
+  const prefix = `Not read from ${address}: `;
+  const items: Array<string> = [];
+  for (let i = 0; i < notRead.length; i++) {
+    const part = notRead[i]!;
+    const entry = `${part.name} (${part.reason})`;
+    const left = notRead.length - i - 1;
+    const tail = left === 0 ? "." : `, and ${left} more.`;
+    if (prefix.length + [...items, entry].join(", ").length + tail.length <= 300) {
+      items.push(entry);
+    } else {
+      const rest = notRead.length - items.length;
+      return capText(
+        `${prefix}${items.length === 0 ? `${rest} ${rest === 1 ? "file" : "files"}` : `${items.join(", ")}, and ${rest} more`}.`,
+        300,
+      );
+    }
+  }
+  return `${prefix}${items.join(", ")}.`;
+};
 
 const bodyFile = (message: MailMessage, address: string, date: string) => {
   const link = httpsLink(message.webLink);
@@ -119,7 +188,15 @@ const readOne = Effect.fn("KinBillMail.readOne")(function* (
     sql`UPDATE kin_bill_mail SET state = 'skipped', reason = ${reason}, done_at = ${now}
       WHERE ${where} RETURNING reason`.pipe(
       Effect.tap((rows) =>
-        rows.length === 0 ? Effect.void : Effect.logDebug("Kin skipped bill mail", { reason }),
+        rows.length === 0
+          ? Effect.void
+          : KinBlocks.record({
+              rule: "bill.mail_skipped",
+              attempted: "bill_mail",
+              place: "bills",
+              orgId,
+              detail: reason,
+            }),
       ),
       Effect.asVoid,
     );
@@ -210,27 +287,37 @@ const readOne = Effect.fn("KinBillMail.readOne")(function* (
   const stored = new Set<string>();
   const save = Effect.fn("KinBillMail.save")(function* (
     bytes: Uint8Array,
-    extension: "pdf" | "txt",
+    kind:
+      | { readonly type: "file"; readonly extension: "pdf" | "txt"; readonly mimeType: string }
+      | { readonly type: "image"; readonly extension: ImageExtension; readonly mimeType: string },
     date: string,
     part = "",
   ) {
-    const suffix = `${part}.${extension}`;
+    const suffix = `${part}.${kind.extension}`;
     const name = `Mail from ${address}, ${date}`.slice(0, 200 - suffix.length) + suffix;
-    const id = yield* store.storeFile(bytes, extension);
+    const id =
+      kind.type === "image"
+        ? yield* store.storeImage(bytes, kind.extension)
+        : yield* store.storeFile(bytes, kind.extension);
     stored.add(id);
     return {
       attachment: {
         id,
         name,
-        type: "file",
-        mimeType: extension === "pdf" ? "application/pdf" : "text/plain",
+        type: kind.type,
+        mimeType: kind.mimeType,
         sizeBytes: bytes.byteLength,
       },
       sha256: sha256Hex(bytes),
     } satisfies File;
   }, Effect.uninterruptible);
 
-  const write = (files: [File, ...Array<File>], at: number) =>
+  const write = (
+    files: [File, ...Array<File>],
+    at: number,
+    unconfirmed: boolean,
+    notes: ReadonlyArray<string>,
+  ) =>
     sql
       .withTransaction(
         Effect.gen(function* () {
@@ -249,12 +336,19 @@ const readOne = Effect.fn("KinBillMail.readOne")(function* (
           const added =
             adder === undefined
               ? undefined
-              : yield* addMailBills({ orgId, adder, files, mail: { from: address, at } });
+              : yield* addMailBills({
+                  orgId,
+                  adder,
+                  files,
+                  mail: { from: address, at },
+                  ...(notes.length === 0 ? {} : { notes }),
+                });
           if (added?._tag !== "added") {
             yield* wait(HOUR_MS);
             return [];
           }
-          yield* sql`UPDATE kin_bill_mail SET state = 'done', batch_id = ${added.batchId}, done_at = ${now}
+          yield* sql`UPDATE kin_bill_mail SET state = 'done', batch_id = ${added.batchId},
+            reason = ${unconfirmed ? "unconfirmed" : null}, done_at = ${now}
         WHERE ${claimed}`;
           return added.keptFiles;
         }),
@@ -271,9 +365,11 @@ const readOne = Effect.fn("KinBillMail.readOne")(function* (
   const read = Effect.gen(function* () {
     const arrival = yield* connections.billHeaders(orgId, connectionId, messageId);
     if (arrival === null) return yield* skip("gone");
-    // On Gmail, aligned DKIM and SPF can vouch for a bill, which a person still has to keep.
-    if (verifiedBillingAddress(arrival) !== address) return yield* skip("unverified");
+    const sender = billingSenderOf(arrival);
+    if (sender === undefined || sender.address !== address) return yield* skip("unverified");
     if (!(yield* claimOnce(arrival))) return;
+    if (sender.check === "failed") return yield* skip("sender_failed");
+    const unconfirmed = sender.check === "not_checked";
 
     const message = yield* connections.billMessage(orgId, connectionId, messageId);
     if (message === null) return yield* skip("gone");
@@ -290,21 +386,59 @@ const readOne = Effect.fn("KinBillMail.readOne")(function* (
       zone: yield* ownerZone(orgId),
       locale: KIN_TEXT_LOCALE,
     });
-    const parts = partsOf(message);
+    const { readable, notRead } = classifyParts(message);
     const files: Array<File> = [];
-    if (parts.length === 0) files.push(yield* save(bodyFile(message, address, date), "txt", date));
-    for (const [index, id] of parts.entries()) {
+    for (const [index, part] of readable.entries()) {
       if ((yield* liveClaim).length === 0) return;
       if ((yield* approved).length === 0) return yield* skip("removed");
-      const file = yield* connections.billAttachment(orgId, connectionId, messageId, id);
+      const file = yield* connections.billAttachment(orgId, connectionId, messageId, part.id);
+      const ordinal = readable.length === 1 ? "" : `, ${index + 1} of ${readable.length}`;
       if (file.mimeType === "application/pdf") {
-        const ordinal = parts.length === 1 ? "" : `, ${index + 1} of ${parts.length}`;
-        files.push(yield* save(file.bytes, "pdf", date, ordinal));
+        files.push(
+          yield* save(
+            file.bytes,
+            { type: "file", extension: "pdf", mimeType: "application/pdf" },
+            date,
+            ordinal,
+          ),
+        );
+      } else if (isProviderSendTurnSupportedImageMimeType(file.mimeType)) {
+        const size = readImageDimensions(file.bytes.subarray(0, IMAGE_DIMENSIONS_HEADER_BYTES));
+        if (size !== null && size.width * size.height > BILL_PHOTO_MAX_PIXELS) {
+          notRead.push({ name: part.name, reason: "too large" });
+        } else {
+          files.push(
+            yield* save(
+              file.bytes,
+              {
+                type: "image",
+                extension: imageExtensionOf(file.mimeType),
+                mimeType: file.mimeType,
+              },
+              date,
+              ordinal,
+            ),
+          );
+        }
+      } else {
+        notRead.push({ name: part.name, reason: "not a photo or PDF" });
       }
     }
+    if (files.length === 0 && (readable.length === 0 || notRead.length > 0))
+      files.push(
+        yield* save(
+          bodyFile(message, address, date),
+          { type: "file", extension: "txt", mimeType: "text/plain" },
+          date,
+        ),
+      );
     const [first, ...rest] = files;
     if (first === undefined) return yield* skip("no_parts");
-    yield* write([first, ...rest], at);
+    const notes = [
+      ...(unconfirmed ? [SENDER_UNCONFIRMED] : []),
+      ...(notRead.length > 0 ? [unreadNote(address, notRead)] : []),
+    ];
+    yield* write([first, ...rest], at, unconfirmed, notes);
   }).pipe(
     Effect.catchTags({
       KinChatError: (error) => (error.reason === "not_found" ? skip("gone") : wait(backoff)),

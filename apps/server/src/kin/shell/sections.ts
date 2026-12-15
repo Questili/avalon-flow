@@ -276,6 +276,7 @@ export const SECTIONS = {
     notice_due: null,
     bill_due: "money",
     bill_paid_seen: "money",
+    bill_mail_skipped: "money",
   } satisfies Record<
     Exclude<KinPulseSense, "pr_open_long" | "pr_failing" | "pr_review_waiting" | "pr_ready">,
     SectionId | null

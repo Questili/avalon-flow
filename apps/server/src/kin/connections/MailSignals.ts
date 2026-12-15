@@ -30,18 +30,23 @@ export const normalizeAddress = (value: string | null | undefined) => {
 /** A reply or forward cannot be authorized as a fresh message from a sender. */
 export const isReplyOrForward = (subject: string) => /^\s*(?:re|fwd?)\s*:/i.test(subject);
 
-export const verifiedBillingAddress = (
+export type BillingSenderCheck = "passed" | "not_checked" | "failed";
+
+export const billingSenderOf = (
   mail: Pick<MailArrival, "from" | "fromAddress" | "subject" | "authResults">,
-) => {
+): { readonly address: string; readonly check: BillingSenderCheck } | undefined => {
   const address = normalizeAddress(mail.fromAddress);
   if (
     address === undefined ||
     isReplyOrForward(mail.subject) ||
-    (mail.from?.match(ADDRESS) ?? []).some((written) => written.toLowerCase() !== address) ||
-    senderVerdictForAddress(mail.authResults, address) !== "passed"
+    (mail.from?.match(ADDRESS) ?? []).some((written) => written.toLowerCase() !== address)
   )
     return undefined;
-  return address;
+  const verdict = senderVerdictForAddress(mail.authResults, address);
+  return {
+    address,
+    check: verdict === "passed" ? "passed" : verdict === "failed" ? "failed" : "not_checked",
+  };
 };
 
 const BILL_WORD =
@@ -49,14 +54,14 @@ const BILL_WORD =
 
 /** The address and subject hint after checking only what arrived in the message headers. */
 export const billingHint = (mail: Omit<MailArrival, "hasBillFile">) => {
-  const address = verifiedBillingAddress(mail);
-  if (
-    address === undefined ||
-    looksLikeSignInMail(mail.subject, "") ||
-    automationOf(mail, address) === undefined
-  )
+  const sender = billingSenderOf(mail);
+  if (sender === undefined || sender.check === "failed" || looksLikeSignInMail(mail.subject, ""))
     return undefined;
-  return { address, billSubject: BILL_WORD.test(mail.subject) };
+  return {
+    address: sender.address,
+    check: sender.check,
+    billSubject: automationOf(mail, sender.address) !== undefined && BILL_WORD.test(mail.subject),
+  };
 };
 
 export const isBillFile = (name: string | undefined, mimeType: string | undefined) => {

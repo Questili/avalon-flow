@@ -285,6 +285,7 @@ type Row = {
   readonly cut: number;
   readonly mailFrom: string | null;
   readonly mailAt: number | null;
+  readonly mailUnconfirmed: number;
 };
 // A crop keeps its source's provenance through the two supported cuts.
 const mailColumn = (column: "mail_from" | "mail_at") =>
@@ -301,7 +302,10 @@ const COLUMNS = `sha256, attachment_id AS "attachmentId", preview_id AS "preview
   event_id AS "eventId", reads, read_json AS "readJson", said_json AS "saidJson", problem, duplicate_of AS "duplicateOf",
   record_id AS "recordId", dismissed_at AS "dismissedAt", parent_sha256 AS "parentSha256",
   cut_page AS "cutPage", cut_box_json AS "cutBoxJson", json_type(read_json) IS 'array' AS cut,
-  ${mailColumn("mail_from")} AS "mailFrom", ${mailColumn("mail_at")} AS "mailAt"`;
+  ${mailColumn("mail_from")} AS "mailFrom", ${mailColumn("mail_at")} AS "mailAt",
+  EXISTS (SELECT 1 FROM kin_bill_mail m WHERE m.org_id = b.org_id AND m.batch_id = b.batch_id
+    AND m.address = ${mailColumn("mail_from")} AND m.received_at = ${mailColumn("mail_at")}
+    AND m.reason = 'unconfirmed') AS "mailUnconfirmed"`;
 
 const batchRows = Effect.fn("KinBills.batchRows")(function* (
   orgId: KinOrgId,
@@ -986,11 +990,13 @@ const refreshCard = Effect.fn("KinBills.refreshCard")(function* (
     pause,
     newlyAlready = 0,
     appended = [],
+    appendedNotes = [],
     progressOnly = false,
   }: {
     readonly pause?: number | null;
     readonly newlyAlready?: number;
     readonly appended?: ReadonlyArray<SourceSlot>;
+    readonly appendedNotes?: ReadonlyArray<string>;
     readonly progressOnly?: boolean;
   } = {},
 ) {
@@ -1052,7 +1058,14 @@ const refreshCard = Effect.fn("KinBills.refreshCard")(function* (
           ? undefined
           : Date.parse(stored.pausedUntil);
   const pausedUntil = status === "reading" && held !== undefined && held > now ? held : undefined;
-  const { pausedUntil: _held, said: _said, saidMore: _saidMore, ...rest } = stored;
+  const {
+    pausedUntil: _held,
+    said: _said,
+    saidMore: _saidMore,
+    notes: storedNotes,
+    ...rest
+  } = stored;
+  const notes = mergeCardNotes(storedNotes, appendedNotes);
   const base = {
     ...rest,
     status,
@@ -1065,6 +1078,7 @@ const refreshCard = Effect.fn("KinBills.refreshCard")(function* (
     ...(said.more === 0
       ? {}
       : { saidMore: `And ${said.more} more changes of yours: keep those in Review.` }),
+    ...(notes.length === 0 ? {} : { notes }),
     totals: cardTotals(
       keepable,
       keepable.size === 0 ? [] : ((yield* listDef(orgId, "expenses"))?.categories ?? []),
@@ -1196,6 +1210,13 @@ export const resumed = Effect.fn("KinBills.resumed")(function* (
 });
 
 type BillMail = { readonly from: string; readonly at: number };
+const mergeCardNotes = (
+  existing: ReadonlyArray<string> | undefined,
+  added: ReadonlyArray<string> | undefined,
+) =>
+  [...new Set([...(existing ?? []), ...(added ?? []).map((line) => capText(line.trim(), 300))])]
+    .filter((line) => line !== "")
+    .slice(0, 10);
 
 /** Bills stored and waiting to be queued, in one transaction with their card. */
 const insertBills = Effect.fn("KinBills.insertBills")(function* (input: {
@@ -1335,6 +1356,7 @@ const startBatch = Effect.fn("KinBills.startBatch")(function* (input: {
   readonly prepared: Prepared;
   readonly saidJson?: string;
   readonly mail?: BillMail;
+  readonly notes?: ReadonlyArray<string>;
   readonly photos?: ReadonlyMap<string, ChatAttachment | undefined>;
   /** Files added from Money ride on the card's message; files from chat stay on theirs. */
   readonly source:
@@ -1379,6 +1401,9 @@ const startBatch = Effect.fn("KinBills.startBatch")(function* (input: {
     ...(input.prepared.refused.length === 0 ? {} : { refused: input.prepared.refused.length }),
     addedBy: KinPersonId.make(input.addedBy),
     ...(input.mail === undefined ? {} : { from: "mail" as const }),
+    ...(mergeCardNotes(undefined, input.notes).length === 0
+      ? {}
+      : { notes: mergeCardNotes(undefined, input.notes) }),
   };
   // Nothing new to read is no decision: no card, only the answer.
   const posted =
@@ -1439,14 +1464,15 @@ export const mailBillsReady = Effect.fn("KinBills.mailBillsReady")(function* (
   return reader !== undefined && (yield* cardChat(orgId, adder, reader.agentId)) !== undefined;
 });
 
-/** Adds the verified parts of one mail in the caller's transaction. */
+/** Adds the parts of one mail in the caller's transaction. */
 export const addMailBills = Effect.fn("KinBills.addMailBills")(function* (input: {
   readonly orgId: KinOrgId;
   readonly adder: KinPersonId;
   readonly files: readonly [Prepared["accepted"][number], ...Prepared["accepted"]];
   readonly mail: BillMail;
+  readonly notes?: ReadonlyArray<string>;
 }) {
-  const { orgId, adder, files, mail } = input;
+  const { orgId, adder, files, mail, notes } = input;
   const reader = yield* billReader(orgId);
   if (reader === undefined) return { _tag: "wait" } as const;
   const chatId = yield* cardChat(orgId, adder, reader.agentId);
@@ -1478,10 +1504,11 @@ export const addMailBills = Effect.fn("KinBills.addMailBills")(function* (input:
   const added = yield* posted === undefined
     ? startBatch({
         ...batch,
+        ...(notes === undefined ? {} : { notes }),
         prepared: { accepted: files, refused: [] },
         source: { _tag: "card" },
       }).pipe(Effect.map((result) => result.added.map((file) => file.sha256)))
-    : appendMailBills(batch, files);
+    : appendMailBills(batch, files, notes);
 
   return {
     _tag: "added",
@@ -1502,6 +1529,7 @@ const appendMailBills = Effect.fn("KinBills.appendMailBills")(function* (
     "orgId" | "batchId" | "agentId" | "cardChatId" | "addedBy" | "mail"
   >,
   files: Prepared["accepted"],
+  notes?: ReadonlyArray<string>,
 ) {
   const { orgId, batchId, cardChatId: chatId } = batch;
   const sql = yield* SqlClient.SqlClient;
@@ -1535,6 +1563,7 @@ const appendMailBills = Effect.fn("KinBills.appendMailBills")(function* (
   yield* refreshCard(orgId, batchId, {
     newlyAlready: files.length - added.length,
     appended: files.map(({ attachment }) => sourceSlot(attachment)),
+    ...(notes === undefined ? {} : { appendedNotes: notes }),
   });
   for (const oldBatch of new Set(added.map((hash) => known.get(hash)?.batchId)))
     if (oldBatch !== undefined && oldBatch !== batchId) yield* refreshCard(orgId, oldBatch);
@@ -2692,7 +2721,7 @@ const makeExpense = Effect.fn("KinBills.makeExpense")(function* (
       by !== undefined
         ? `Entered by ${by.name} from a bill Avalon Flow couldn't read cleanly.`
         : fromMail
-          ? `Read by Avalon Flow from a mail from ${row.mailFrom}, received ${formatKinWhen(row.mailAt, "date", { zone, locale: KIN_TEXT_LOCALE })}.`
+          ? `Read by Avalon Flow from a mail from ${row.mailFrom}, received ${formatKinWhen(row.mailAt, "date", { zone, locale: KIN_TEXT_LOCALE })}.${row.mailUnconfirmed === 1 ? " Sender not confirmed by the mail server." : ""}`
           : `Read by Avalon Flow from a photo ${adder?.name ?? "someone"} added.`,
     sensitive: true,
     confirmed: false,
@@ -3307,7 +3336,13 @@ const rowView = Effect.fn("KinBills.rowView")(function* (
     ...(twin === undefined ? {} : { duplicateOf: { key: twin.key, title: twin.title } }),
     ...(row.mailFrom === null || row.mailAt === null
       ? {}
-      : { mail: { from: row.mailFrom, receivedAt: iso(row.mailAt) } }),
+      : {
+          mail: {
+            from: row.mailFrom,
+            receivedAt: iso(row.mailAt),
+            ...(row.mailUnconfirmed === 1 ? { unconfirmed: true as const } : {}),
+          },
+        }),
     addedAt: iso(row.addedAt),
   } satisfies KinBillRow;
 });

@@ -1003,6 +1003,31 @@ describe("the bills card in chat", () => {
       "And 1 more in Review.",
     );
     expect(kinBillBatchCardView(doneCard({ needsMore: 0 }))?.needsMore).toBeNull();
+    expect(
+      kinBillBatchCardView(
+        doneCard({
+          notes: [
+            "Sender not confirmed by the mail server.",
+            "Not read from billing@inkspot.example: notes.zip (not a photo or PDF).",
+          ],
+        }),
+      )?.needs.slice(0, 2),
+    ).toEqual([
+      "Sender not confirmed by the mail server.",
+      "Not read from billing@inkspot.example: notes.zip (not a photo or PDF).",
+    ]);
+    expect(
+      kinBillRowView(
+        row({
+          mail: {
+            from: "billing@inkspot.example",
+            receivedAt: "2026-11-16T00:00:00.000Z",
+            unconfirmed: true,
+          },
+        }),
+        { zone: "UTC", locale: "en-US" },
+      ).mailLine,
+    ).toContain("Sender not confirmed by the mail server.");
     // A refund leaves a category below zero; a figure that won't read stays as sent.
     expect(
       kinBillBatchCardView(

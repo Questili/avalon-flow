@@ -154,6 +154,8 @@ export const KinBillBatchCard = Schema.Struct({
     Schema.Array(Schema.Struct({ name: Label, reason: Text })).check(Schema.isMaxLength(5)),
   ),
   needsMore: Schema.optional(NonNegativeInt),
+  /** Plain notes for mail batches (unconfirmed sender, files not read). */
+  notes: Schema.optional(Schema.Array(Text).check(Schema.isMaxLength(10))),
   said: Schema.optional(Schema.Array(Text).check(Schema.isMaxLength(10))),
   saidMore: Schema.optional(Text),
   keepable: Schema.optional(Keepable),
@@ -251,6 +253,7 @@ export const KinBillRow = Schema.Struct({
     Schema.Struct({
       from: TrimmedNonEmptyString.check(Schema.isMaxLength(254)),
       receivedAt: IsoDateTime,
+      unconfirmed: Schema.optional(Schema.Literal(true)),
     }),
   ),
   preview: Schema.optional(KinFileRef),

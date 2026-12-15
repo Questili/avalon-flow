@@ -36,7 +36,7 @@ export const decisionOutcome = (
   state === "approved"
     ? {
         title: "Billing sender approved",
-        text: `Avalon Flow can suggest expenses from verified mail from ${address}.`,
+        text: `Avalon Flow can suggest expenses from mail from ${address}.`,
       }
     : {
         title: "Billing sender declined",

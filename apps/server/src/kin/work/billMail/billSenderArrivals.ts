@@ -5,7 +5,7 @@ import * as SqlClient from "effect/sql/SqlClient";
 import { arrivalIdOf, mailKeyOf } from "../../arrivals/ArrivalStore.ts";
 import { KinRefreshObserver } from "../../chat/KinRefreshHub.ts";
 import type { MailArrival } from "../../connections/MailProvider.ts";
-import { billingHint, verifiedBillingAddress } from "../../connections/MailSignals.ts";
+import { billingHint, billingSenderOf } from "../../connections/MailSignals.ts";
 import { DAY_MS } from "../../durations.ts";
 import { sectionOnFor } from "../../shell/KinShell.ts";
 
@@ -22,8 +22,9 @@ export const billsOnMail = Effect.fn("KinBillSenders.onMail")(function* (input: 
 }) {
   if (!input.moneyOn) return;
   const { orgId, connectionId, mail, now } = input;
-  const address = verifiedBillingAddress(mail);
-  if (address === undefined) return;
+  const sender = billingSenderOf(mail);
+  if (sender === undefined) return;
+  const { address } = sender;
   const sql = yield* SqlClient.SqlClient;
   const mailbox = yield* sql`SELECT 1 FROM kin_connections WHERE org_id = ${orgId}
     AND connection_id = ${connectionId} AND person_id IS NULL AND state = 'active'

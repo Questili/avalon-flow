@@ -12,6 +12,7 @@ import * as NodePath from "node:path";
 import * as NodeUtil from "node:util";
 
 import { fileStore, makeFakeMail } from "../src/kin/connections/FakeMail.ts";
+import { mailFileType } from "../src/kin/connections/MailTools.ts";
 
 const [path, command, ...rest] = process.argv.slice(2);
 if (
@@ -87,18 +88,28 @@ if (command === "sent") {
       body: { type: "string" },
       thread: { type: "string" },
       auth: { type: "string" },
+      attach: { type: "string", multiple: true },
     },
   });
   if (!values.to || !values.from || !values.subject || !values.body) {
     console.error("deliver needs --to, --from, --subject and --body.");
     process.exit(2);
   }
+  const files = (values.attach ?? []).map((filePath) => {
+    const name = NodePath.basename(filePath);
+    return {
+      name,
+      mimeType: mailFileType(name),
+      data: NodeFS.readFileSync(filePath).toString("base64"),
+    };
+  });
   const message = fake.deliver({
     to: values.to,
     from: values.from,
     subject: values.subject,
     body: values.body,
     at: kinNow(),
+    ...(files.length === 0 ? {} : { files }),
     ...(values.thread === undefined ? {} : { threadId: values.thread }),
     ...(values.auth === undefined ? {} : { authResults: [values.auth] }),
   });

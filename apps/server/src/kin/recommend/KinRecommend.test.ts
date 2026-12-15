@@ -1972,6 +1972,11 @@ it.effect.each([false, true])(
         assert.lengthOf(drawn, limited ? 3 : addresses.length);
         assert.isTrue(drawn.every((card) => card.chatId === ctx.chiefChat));
         if (!limited) return;
+        assert.deepStrictEqual(
+          yield* ctx.sql`SELECT rule, attempted, place FROM kin_gate_hits
+            WHERE org_id = ${ctx.orgId} AND rule = 'cap.bill_senders'`,
+          [{ rule: "cap.bill_senders", attempted: "bill_mail", place: "bills" }],
+        );
         const harbor = drawn.find((card) => card.address === "billing@harbor.example")!;
         const state = JSON.parse(harbor.state) as {
           question: string;
@@ -1985,7 +1990,7 @@ it.effect.each([false, true])(
         );
         assert.include(
           state.detail,
-          "Approving lets mail from this exact address, when its mail server vouches for it, become suggested expenses.",
+          "Approving lets mail from this exact address become suggested expenses, flagging any whose sender the mail server couldn't confirm.",
         );
         assert.include(
           state.detail,

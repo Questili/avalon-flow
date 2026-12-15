@@ -70,6 +70,7 @@ type Attempt =
   | "chat_read"
   | "memory_write"
   | "mail_rule"
+  | "bill_mail"
   | "outside_server";
 
 type BlockPlace =
