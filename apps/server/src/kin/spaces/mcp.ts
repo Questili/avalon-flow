@@ -533,7 +533,7 @@ const runShape = Effect.fnUntraced(function* (lead: Lead, input: typeof SpaceSha
         reason: "not_allowed",
         message: "Only the owner or a co-owner can set up or change workflows.",
       });
-    if (Object.keys(input).some((key) => key !== "space" && key !== "workflow"))
+    if (Object.keys(input).some((key) => key !== "space" && key !== "workflow" && key !== "why"))
       return yield* invalid("Change the workflow separately from the layout.");
     const out = yield* KinSpaces.workflow(
       { orgId, personId, agentId: lead.agentId, space: input.space },

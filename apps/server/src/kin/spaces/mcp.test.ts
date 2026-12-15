@@ -2082,6 +2082,7 @@ it.effect(
       const preview = yield* SpaceTools.shape(scope, {
         space: "tasks",
         workflow: { preview: def },
+        why: "The owner asked for a review step",
       });
       assert.isTrue(preview.ok);
       assert.isEmpty(yield* state);

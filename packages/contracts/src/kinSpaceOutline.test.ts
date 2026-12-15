@@ -122,6 +122,33 @@ describe("kinSpaceOutline", () => {
     ]);
   });
 
+  it("lists columns as screens draw a row: named by its title first", () => {
+    const dated: KinSpaceView = {
+      ...view,
+      body: {
+        ...view.body,
+        pages: [
+          {
+            id: "home",
+            blocks: [
+              {
+                type: "list",
+                id: "soon",
+                source: { list: "deals" },
+                layout: "rows",
+                columns: ["expected", "title", "owner"],
+              },
+            ],
+          },
+        ],
+      },
+    };
+    const outline = kinSpaceOutline(dated, 0);
+    expect(outline.parts[0]?.shows).toEqual(["Deal", "Expected", "Looks after"]);
+    expect(outline.text).toContain("shows Deal, Expected, Looks after");
+    expect(outline.text).toMatch(/Studio site · .*2026.* · Zoya Sheikh/);
+  });
+
   it("marks private rows without naming them", () => {
     expect(text).toContain("Won 1: (private)");
     expect(text).not.toContain("Clinic portal");

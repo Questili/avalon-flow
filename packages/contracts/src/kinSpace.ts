@@ -1451,6 +1451,21 @@ export function kinSpaceComposeHome(space: string, body: KinSpaceBody): KinSpace
   };
 }
 
+/**
+ * The column a Space row is named by, and the chosen columns after it in their order. A list with
+ * a title is named by it wherever the layout puts it (web, phone and the agent outline), or if it leaves it out: a date or a person
+ * chosen first then leads the rest instead of standing in for the name.
+ */
+export function kinSpaceRowColumns(
+  block: Pick<KinSpaceListBlock, "columns">,
+  fields: ReadonlyArray<Pick<KinSpaceField, "name">>,
+) {
+  const name = fields.some((field) => field.name === "title")
+    ? "title"
+    : (block.columns[0] ?? "title");
+  return { name, rest: block.columns.filter((column) => column !== name) };
+}
+
 /** The list a block reads, or null for one that reads none. */
 export const kinSpaceListOf = (block: KinSpaceBlock): KinSpaceList | null =>
   "source" in block
