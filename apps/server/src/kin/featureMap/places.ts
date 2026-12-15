@@ -2186,11 +2186,14 @@ export const KIN_PLACES = [
       "Export company data",
       "Export all our data",
       "Export all company data",
+      "Export a copy of our data",
       "Export a copy of all company data",
       "Download everything",
       "Download company data",
       "Download all our data",
       "Download all company data",
+      "Download a copy of our data",
+      "Download a copy of all company data",
       "Copy of our data",
       "Copy of all our data",
       "Copy of company data",
@@ -2850,7 +2853,10 @@ export const KIN_PLACES = [
     "name": "Add or invite a teammate",
     "synonyms": [
       "Add a teammate",
-      "Invite a teammate"
+      "Invite a teammate",
+      "Add a team member",
+      "Invite a team member",
+      "Add someone to the team"
     ],
     "web": [
       "settings",
@@ -2926,7 +2932,10 @@ export const KIN_PLACES = [
       "Recovery code",
       "Lost my phone",
       "Lost all my devices",
-      "Locked out"
+      "Locked out",
+      "Change my password",
+      "Reset password",
+      "Forgot password"
     ],
     "web": [
       "settings",
@@ -3178,11 +3187,12 @@ export const KIN_PLACES = [
   },
   {
     "id": "profile",
-    "name": "Change your profile, name, time zone, hours and how to talk to you",
+    "name": "Change your profile, name, time zone, quiet hours, notifications and how to talk to you",
     "synonyms": [
       "Change my name",
       "Quiet hours",
       "Stop notifications at night",
+      "Stop phone notifications at night",
       "Phone buzzing late at night",
       "Change my time zone"
     ],
