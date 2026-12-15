@@ -252,26 +252,35 @@ it.effect("the first stop signal leaves the clean stop running; a second exits a
     const hostOf = () => {
       const signals = new NodeEvents.EventEmitter();
       const exits: Array<number> = [];
+      const clock = { now: 0 };
       const host = {
         on: (event: "SIGINT" | "SIGTERM", listener: (signal: NodeJS.Signals) => void) =>
           signals.on(event, listener),
         off: (event: "SIGINT" | "SIGTERM", listener: (signal: NodeJS.Signals) => void) =>
           signals.off(event, listener),
         exit: (code: number) => void exits.push(code),
+        now: () => clock.now,
       };
-      return { signals, exits, host };
+      return { signals, exits, clock, host };
     };
     const stopped = hostOf();
     yield* Effect.scoped(
       Effect.gen(function* () {
         yield* Layer.build(exitOnSecondSignal(stopped.host));
+        stopped.clock.now = 1_000;
         stopped.signals.emit("SIGTERM", "SIGTERM");
         assert.deepEqual(stopped.exits, []);
+        // A reflex double Ctrl-C, or the same signal sent to the group, keeps the clean stop.
+        stopped.clock.now = 1_300;
+        stopped.signals.emit("SIGINT", "SIGINT");
+        assert.deepEqual(stopped.exits, []);
+        stopped.clock.now = 1_600;
         stopped.signals.emit("SIGINT", "SIGINT");
         assert.deepEqual(stopped.exits, [130]);
       }),
     );
-    // A server that ends without a signal leaves nothing listening.
+    // Released, after a signal or without one, it leaves nothing listening.
+    assert.deepEqual(stopped.signals.eventNames(), []);
     const ended = hostOf();
     yield* Effect.scoped(Layer.build(exitOnSecondSignal(ended.host)));
     assert.deepEqual(ended.signals.eventNames(), []);

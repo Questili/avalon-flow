@@ -3743,6 +3743,60 @@ describe("KinConnections sending", () => {
     ),
   );
 
+  // A server stop interrupts sends; one cut off before its request left must not read as sent or
+  // as "may have gone", and a token server that never answers must not hold the stop.
+  it.effect(
+    "a stop before a confirmed mail leaves ends it not sent; a silent token server times out",
+    () =>
+      withGoogle((vendor, cards) =>
+        Effect.gen(function* () {
+          const connections = yield* KinConnections;
+          const sql = yield* SqlClient.SqlClient;
+          yield* connectGoogle(vendor);
+          const confirmed = (subject: string) =>
+            Effect.gen(function* () {
+              yield* sendCall("mail_send", { to: ["ana@client.example"], subject, body: "Hi." });
+              const card = cards.find((one) => one.send?.subject === subject)!;
+              return (yield* answer(card.widgetId, ownerId, true))!.askId;
+            });
+          const stopped = yield* confirmed("Stopped while refreshing");
+          yield* TestClock.adjust("2 hours");
+          const arrived = Promise.withResolvers<void>();
+          const release = Promise.withResolvers<void>();
+          vendor.vendor.hold = { arrived: arrived.resolve, release: release.promise };
+          const stopping = yield* connections.sendAsk(orgId, stopped).pipe(Effect.forkChild);
+          yield* Effect.promise(() => arrived.promise);
+          yield* Effect.sync(() => stopping.interruptUnsafe());
+          release.resolve();
+          yield* Fiber.await(stopping);
+          assert.lengthOf(vendor.vendor.sent, 0);
+          assert.deepStrictEqual(
+            yield* sql`SELECT state, reason, owes_card FROM kin_connection_asks WHERE ask_id = ${stopped}`,
+            [
+              {
+                state: "failed",
+                reason:
+                  "Avalon Flow restarted before sending this, so nothing was sent. The same mail is below to try again.",
+                owes_card: 1,
+              },
+            ],
+          );
+          const silent = yield* confirmed("Token server silent");
+          const reached = Promise.withResolvers<void>();
+          const late = Promise.withResolvers<void>();
+          vendor.vendor.hold = { arrived: reached.resolve, release: late.promise };
+          const waiting = yield* connections.sendAsk(orgId, silent).pipe(Effect.forkChild);
+          yield* Effect.promise(() => reached.promise);
+          yield* TestClock.adjust("31 seconds");
+          late.resolve();
+          const outcome = yield* Fiber.join(waiting);
+          assert.strictEqual(outcome.state, "failed");
+          assert.include(outcome.reason ?? "", "couldn't reach the service's sign-in server");
+          assert.lengthOf(vendor.vendor.sent, 0);
+        }),
+      ),
+  );
+
   it.effect.each([
     { start: "2026-11-01T01:30:00", why: "This time happens twice on that date." },
     { start: "2026-03-08T02:30:00", why: "The clocks skip this time on that date." },

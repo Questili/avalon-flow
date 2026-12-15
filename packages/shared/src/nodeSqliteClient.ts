@@ -686,6 +686,7 @@ const makeReader = Effect.fnUntraced(function* (filename: string, pool: { unavai
           Effect.map((connection) => (pool.unavailable ? undefined : connection)),
           Effect.catch((error) => {
             if (pool.unavailable) return Effect.undefined;
+            if (scope.state._tag === "Closed") return Effect.undefined;
             pool.unavailable = true;
             const { reason, permanent } = startFailure(error);
             // Pool state belongs to the client: never log or retry with the failed read's services.

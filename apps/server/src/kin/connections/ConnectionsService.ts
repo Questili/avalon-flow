@@ -106,12 +106,14 @@ import * as Duration from "effect/Duration";
 import * as Effect from "effect/Effect";
 import * as Equal from "effect/Equal";
 import * as Exit from "effect/Exit";
+import * as Fiber from "effect/Fiber";
 import * as FileSystem from "effect/FileSystem";
 import * as Layer from "effect/Layer";
 import * as Path from "effect/Path";
 import * as Option from "effect/Option";
 import * as Predicate from "effect/Predicate";
 import * as Redacted from "effect/Redacted";
+import * as Result from "effect/Result";
 import * as Schedule from "effect/Schedule";
 import * as Schema from "effect/Schema";
 import * as Semaphore from "effect/Semaphore";
@@ -464,9 +466,11 @@ const settle = <A, E, R>(effect: Effect.Effect<A, E, R>) =>
     ),
   );
 // A server stop waits for a send's answer: cut off after the request left, it would read as
-// "may have gone" and the same mail would come back to Confirm.
+// "may have gone" and the same mail would come back to Confirm. `sendAsk` lets the stop cut the
+// part before the request leaves.
 const settleUnstopped = <A, E, R>(effect: Effect.Effect<A, E, R>) =>
   Effect.uninterruptible(settle(effect));
+const STOPPED_BEFORE_SENDING = "Avalon Flow restarted before sending this, so nothing was sent.";
 const decodeTool = Schema.decodeUnknownEffect(Schema.fromJsonString(McpSchema.Tool));
 const Json = Schema.fromJsonString(Schema.Unknown);
 const toJson = Schema.encodeSync(Json);
@@ -7943,8 +7947,12 @@ const make = Effect.gen(function* () {
           }),
         ),
       );
-    const leaving = Effect.sync(() => {
+    // A server stop cuts a send off only before it leaves: once leaving, it waits for the answer.
+    let stopping = false;
+    const leaving = Effect.suspend(() => {
+      if (stopping) return Effect.fail(fail("unavailable", STOPPED_BEFORE_SENDING));
       started = true;
+      return Effect.void;
     });
     // The card's account, as the vault checks it; a refusal reads as the card's own.
     const shown = { signInGen: row.signInGen, accountLabel: row.account };
@@ -7979,7 +7987,7 @@ const make = Effect.gen(function* () {
             error instanceof ReadFailed ? Effect.fail(error.error) : notAsShown(error),
           ),
         );
-    const sent = yield* Effect.gen(function* () {
+    const sending = yield* Effect.gen(function* () {
       if (prepared._tag === "call") {
         if (definition === undefined) return yield* unavailable;
         const result = yield* withSignIn(orgId, connection, (force) =>
@@ -8062,7 +8070,17 @@ const make = Effect.gen(function* () {
           ),
         ),
       );
-    }).pipe(Effect.result);
+    }).pipe(Effect.result, Effect.interruptible, Effect.forkChild);
+    const waited = yield* Effect.exit(Effect.interruptible(Fiber.join(sending)));
+    if (Exit.isFailure(waited)) {
+      stopping = true;
+      if (!started) yield* Fiber.interrupt(sending);
+    }
+    const sent = Exit.isSuccess(waited)
+      ? waited.value
+      : started
+        ? yield* Fiber.join(sending)
+        : Result.fail(fail("unavailable", STOPPED_BEFORE_SENDING));
     if (sent._tag === "Failure") {
       const failure = answer === undefined ? sent.failure : answer.error;
       const ended = sendEnded(started || answer !== undefined, failure);
