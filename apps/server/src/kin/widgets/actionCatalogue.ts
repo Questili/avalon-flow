@@ -1719,21 +1719,29 @@ const issueEntry = define({
       return yield* stale(`the next number is ${number} now, not ${plan.number}`);
   }),
   run: Effect.fn("KinActionCatalogue.runIssue")(function* (plan: IssuePlan, ctx: TapCtx) {
-    // Issuing reads the entry's documents; their services are read here, so no other card needs them.
+    const sql = yield* SqlClient.SqlClient;
+    const [made] = yield* sql`SELECT 1 FROM kin_doc_jobs WHERE org_id = ${ctx.tap.orgId}
+      AND entry_record_id = ${plan.recordId} AND given_json IS NOT NULL AND recipe IS NOT NULL
+      AND outcome_json IS NOT NULL LIMIT 1`;
+    // An entry with documents is issued with their total, read through the services the host's
+    // tap carries (`layer.ts`); read here, so no other card's tap needs them.
     const workspace = yield* Effect.serviceOption(KinWorkspace);
     const files = yield* Effect.serviceOption(FileSystem.FileSystem);
     const config = yield* Effect.serviceOption(ServerConfig);
-    if (Option.isNone(workspace) || Option.isNone(files) || Option.isNone(config))
-      return yield* new KinChatError({
-        reason: "unavailable",
-        message: "Avalon Flow is unavailable.",
-      });
-    const issued = yield* issueDraft(ctx.tap.orgId, tapWriter(ctx), plan.key, plan.number).pipe(
-      Effect.provideService(KinRecords, ctx.records),
-      Effect.provideService(KinWorkspace, workspace.value),
-      Effect.provideService(FileSystem.FileSystem, files.value),
-      Effect.provideService(ServerConfig, config.value),
-    );
+    const writer = tapWriter(ctx);
+    const issued = yield* (
+      made === undefined
+        ? Numbers.issue(ctx.tap.orgId, writer, plan.key, undefined, plan.number)
+        : Option.isNone(workspace) || Option.isNone(files) || Option.isNone(config)
+          ? Effect.fail(
+              new KinChatError({ reason: "unavailable", message: "Avalon Flow is unavailable." }),
+            )
+          : issueDraft(ctx.tap.orgId, writer, plan.key, plan.number).pipe(
+              Effect.provideService(KinWorkspace, workspace.value),
+              Effect.provideService(FileSystem.FileSystem, files.value),
+              Effect.provideService(ServerConfig, config.value),
+            )
+    ).pipe(Effect.provideService(KinRecords, ctx.records));
     return {
       title: "Issued",
       text: `${plan.key} is issued as ${issued.number ?? plan.number}. Its documents are made again with the number.`,

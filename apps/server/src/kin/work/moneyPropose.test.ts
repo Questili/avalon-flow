@@ -1033,7 +1033,8 @@ it.effect(
       yield* chat.act(rhea, tapOf(widget, "issue"));
       assert.deepStrictEqual(yield* numbered(), [{ number }]);
       assert.strictEqual((yield* records.get(orgId, draft.key))!.state, "waiting");
-      yield* chat.act(rhea, tapOf(widget, "again")).pipe(Effect.exit);
+      const twice = yield* chat.act(rhea, tapOf(widget, "again")).pipe(Effect.flip);
+      assert.isString(twice.message);
       assert.deepStrictEqual(yield* numbered(), [{ number }]);
     }).pipe(Effect.provide(layer)),
 );
