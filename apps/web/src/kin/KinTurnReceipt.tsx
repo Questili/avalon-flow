@@ -25,6 +25,7 @@ import { Popover, PopoverPopup, PopoverTrigger } from "../components/ui/popover"
 import { useAtomCommand } from "../state/use-atom-command";
 import { kinClient } from "./kinClient";
 import { kinRecordPlace } from "./kinPlaces";
+import { KIN_TOUCH_HIT } from "./kinTouchHit";
 
 /** "Changed W-25 and W-26" under an agent's reply; a click lists each change with its Undo. */
 export function KinTurnReceipt(props: {
@@ -43,11 +44,11 @@ export function KinTurnReceipt(props: {
           <button
             type="button"
             aria-label={kinTurnReceiptOpen(props.line)}
-            className="max-w-full truncate rounded-md px-1 text-left text-xs text-muted-foreground tabular-nums outline-none ring-ring hover:text-foreground focus-visible:ring-2 focus-visible:ring-inset"
+            className={`${KIN_TOUCH_HIT} max-w-full rounded-md pointer-coarse:mb-3.5 px-1 text-left text-xs text-muted-foreground tabular-nums outline-none ring-ring hover:text-foreground focus-visible:ring-2 focus-visible:ring-inset`}
           />
         }
       >
-        {props.line}
+        <span className="block truncate">{props.line}</span>
       </PopoverTrigger>
       <PopoverPopup width="md" padding="compact" align="start" touchBackdrop>
         <KinTurnReceiptList {...props} onOpenEntry={() => setOpen(false)} />
