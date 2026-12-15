@@ -91,6 +91,7 @@ import {
   kinHeldAnswer,
   kinPickerSearchView,
   kinProjectSuggest,
+  type KinPeoplePickerRow,
 } from "@t3tools/client-runtime/kin/kinWorkList";
 import { Link, useNavigate } from "@tanstack/react-router";
 import * as Option from "effect/Option";
@@ -172,7 +173,7 @@ import {
 } from "./KinTaskRecord";
 import { KinTaskDiscussCard, useKinOpenTaskChat } from "./KinTaskDiscuss";
 import { KinListEntry } from "./KinWorkEntry";
-import { KinPeoplePickerMenu } from "./KinPeoplePicker";
+import { KinPeoplePickerButton } from "./KinPeoplePicker";
 import { KinWorkAudienceRow } from "./KinWorkShareRow";
 import { KinTasksUndoToast, KinWorkRow } from "./KinWorkTasks";
 import { KinWorkSection as Section } from "./KinWorkParts";
@@ -339,26 +340,29 @@ export function KinWorkItemSheet(
         give={
           !kinRecordHeld({ item: state.item, view: entryView, names, give: canGive })
             .opens ? null : (
-            <Menu>
-              <MenuTrigger render={<Button size="sm" variant="outline" disabled={saving} />}>
-                {entryView.assignLabel}
-                <ChevronDownIcon />
-              </MenuTrigger>
-              <MenuPopup align="start">
-                <KinPeoplePickerMenu
-                  choices={kinWorkAssignees({
-                    ...props.directory,
-                    orgId,
-                    current: entryView.owner.principal,
-                  })}
-                  me={names.me}
-                  agentLine={KIN_PEOPLE_PICKER.agentStarts}
-                  onPick={(to) =>
-                    void changes.run(state.item, { type: "give", to: to.principal }, names)
-                  }
-                />
-              </MenuPopup>
-            </Menu>
+            <KinPeoplePickerButton
+              choices={kinWorkAssignees({
+                ...props.directory,
+                orgId,
+                current: entryView.owner.principal,
+              })}
+              me={names.me}
+              agentLine={KIN_PEOPLE_PICKER.agentStarts}
+              onPick={(to) =>
+                void changes.run(state.item, { type: "give", to: to.principal }, names)
+              }
+              trigger={
+                <Button
+                  size="sm"
+                  variant="outline"
+                  disabled={saving}
+                  aria-label={entryView.assignLabel ?? undefined}
+                >
+                  {entryView.assignLabel}
+                  <ChevronDownIcon />
+                </Button>
+              }
+            />
           )
         }
         links={
@@ -933,16 +937,19 @@ function KinWorkItem(
           kinClient.workProject({ environmentId, input: { orgId, key: shown.project.key } }),
         )?.project ?? null),
   );
+  // Give to… in the ⋯ menu opens the picker under ⋯, once the menu has gone.
+  const moreRef = useRef<HTMLButtonElement>(null);
+  const [giveFromMore, setGiveFromMore] = useState(false);
   const givePicker =
-    give === null ? null : (
-      <KinPeoplePickerMenu
-        choices={assignees}
-        me={names.me}
-        suggest={suggest}
-        agentLine={KIN_PEOPLE_PICKER.agentStarts}
-        onPick={(to) => give({ type: "give", to: to.principal })}
-      />
-    );
+    give === null
+      ? null
+      : {
+          choices: assignees,
+          me: names.me,
+          suggest,
+          agentLine: KIN_PEOPLE_PICKER.agentStarts,
+          onPick: (to: KinPeoplePickerRow) => give({ type: "give", to: to.principal }),
+        };
   return (
     <>
       <Frame.Header>
@@ -1002,6 +1009,7 @@ function KinWorkItem(
                   <MenuTrigger
                     render={
                       <Button
+                        ref={moreRef}
                         size="icon-sm"
                         variant="ghost"
                         disabled={saving}
@@ -1033,10 +1041,7 @@ function KinWorkItem(
                       </MenuItem>
                     )}
                     {!menu.give || givePicker === null || view.assignLabel === null ? null : (
-                      <MenuSub>
-                        <MenuSubTrigger>{view.assignLabel}</MenuSubTrigger>
-                        <MenuSubPopup>{givePicker}</MenuSubPopup>
-                      </MenuSub>
+                      <MenuItem onClick={() => setGiveFromMore(true)}>{view.assignLabel}</MenuItem>
                     )}
                     {!controls.menu.takeBack || give === null ? null : (
                       <MenuItem onClick={() => give({ type: "takeBack" })}>
@@ -1072,6 +1077,12 @@ function KinWorkItem(
                     )}
                   </MenuPopup>
                 </Menu>
+              )}
+              {givePicker === null ? null : (
+                <KinPeoplePickerButton
+                  {...givePicker}
+                  from={{ open: giveFromMore, onOpenChange: setGiveFromMore, anchor: moreRef }}
+                />
               )}
             </div>
           </div>
@@ -1201,22 +1212,20 @@ function KinWorkItem(
             head={
               <div className="-ms-2 flex flex-wrap items-center gap-1">
                 {holderOnCard && held.opens && givePicker !== null ? (
-                  <Menu>
-                    <MenuTrigger
-                      render={
-                        <Button
-                          size="sm"
-                          variant="ghost"
-                          disabled={saving}
-                          aria-label={`${held.name}. ${view.assignLabel ?? KIN_TASK_RECORD.heldBy}`}
-                        />
-                      }
-                    >
-                      <KinNextStepWho step={step} />
-                      <ChevronDownIcon />
-                    </MenuTrigger>
-                    <MenuPopup align="start">{givePicker}</MenuPopup>
-                  </Menu>
+                  <KinPeoplePickerButton
+                    {...givePicker}
+                    trigger={
+                      <Button
+                        size="sm"
+                        variant="ghost"
+                        disabled={saving}
+                        aria-label={`${held.name}. ${view.assignLabel ?? KIN_TASK_RECORD.heldBy}`}
+                      >
+                        <KinNextStepWho step={step} />
+                        <ChevronDownIcon />
+                      </Button>
+                    }
+                  />
                 ) : (
                   <span className="px-2">
                     <KinNextStepWho step={step} />
@@ -1283,15 +1292,21 @@ function KinWorkItem(
                     );
                   if (act.id === "give")
                     return givePicker === null ? null : (
-                      <Menu key={act.id}>
-                        <MenuTrigger
-                          render={<Button size="sm" variant={variant} disabled={saving} />}
-                        >
-                          {act.label}
-                          <ChevronDownIcon />
-                        </MenuTrigger>
-                        <MenuPopup align="start">{givePicker}</MenuPopup>
-                      </Menu>
+                      <KinPeoplePickerButton
+                        key={act.id}
+                        {...givePicker}
+                        trigger={
+                          <Button
+                            size="sm"
+                            variant={variant}
+                            disabled={saving}
+                            aria-label={act.label}
+                          >
+                            {act.label}
+                            <ChevronDownIcon />
+                          </Button>
+                        }
+                      />
                     );
                   if (act.id === "handBack")
                     return (
@@ -1360,15 +1375,13 @@ function KinWorkItem(
               <KinTaskWithLine
                 with={withView}
                 saving={saving}
-                picker={
-                  <KinPeoplePickerMenu
-                    choices={withChoices}
-                    me={names.me}
-                    suggest={suggest}
-                    agentLine={null}
-                    onPick={(to) => setWith("added", to.principal)}
-                  />
-                }
+                picker={{
+                  choices: withChoices,
+                  me: names.me,
+                  suggest,
+                  agentLine: null,
+                  onPick: (to) => setWith("added", to.principal),
+                }}
                 onRemove={(key) => {
                   const who = withView.people.find((one) => one.key === key);
                   if (who !== undefined) setWith("removed", who.principal);
