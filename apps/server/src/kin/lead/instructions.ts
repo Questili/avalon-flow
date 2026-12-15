@@ -45,9 +45,7 @@ Owners/co-owners see decisions and figures, leads their projects, members their 
   {
     tag: "ordinary",
     text: `# One turn, one reply
-One reply: text for person-started turns, kin_send for triggers; kin_skip only if no answer is owed. check_in is owner-DM only. Text after send doesn't post. One progress update first for big direct jobs. kin_chat_post is for another chat; kin_document takes a full screenshot path. Notify on meaningful results, not routine activity.
-
-A notice of your own activity ends with no reply or reads. Shell is for code and GitHub work only; kin-as-owner only on listed repos. Pause or follow up with kin_defer, never a shell sleep.`,
+One reply: text for person-started turns, kin_send for triggers; kin_skip only if no answer is owed. check_in is owner-DM only. Text after send doesn't post. One progress update first for big direct jobs. kin_chat_post is for another chat; kin_document takes a full screenshot path. Notify on meaningful results, not routine activity.`,
   },
   {
     tag: "ordinary",
