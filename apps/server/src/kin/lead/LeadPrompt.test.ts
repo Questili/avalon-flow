@@ -6221,7 +6221,7 @@ it.effect(
 );
 
 it.effect(
-  "recent chat includes a settled choice card's stored outcome inside the quoted line, without leaking owner-only cards into shared turns",
+  "recent chat appends stored outcomes only for allow-listed sealed card plans, keeping untrusted card outcomes off the tap line",
   () =>
     Effect.gen(function* () {
       const repo = yield* seed;
@@ -6230,7 +6230,6 @@ it.effect(
       const coMemberId = KinMemberId.make("member-co");
       const leadMemberId = KinMemberId.make("member-lead-choice");
       const directChat = KinChatId.make("chat-co-choice");
-      const groupChat = KinChatId.make("chat-group-choice");
       yield* repo.insertPerson({
         orgId,
         personId: coOwnerId,
@@ -6282,163 +6281,212 @@ it.effect(
         mutedUntil: null,
       });
 
-      const createdCardId = KinWidgetId.make("choice:list-created");
-      const plainCardId = KinWidgetId.make("choice:plain-no-outcome");
-      const createdCardMsg = KinMessageId.make("msg-list-card");
-      const plainCardMsg = KinMessageId.make("msg-plain-card");
-      yield* repo.insertMessage({
-        audience: "chat",
-        orgId,
-        chatId: directChat,
-        messageId: createdCardMsg,
-        author: { _tag: "system" },
-        kind: "text",
-        body: "Put the list card up.",
-        intent: null,
-        mentions: [],
-        replyTo: null,
-        widgetId: null,
-        floorRunId: null,
-        status: "posted",
-        sentBy: null,
-        createdAt: timestamp,
-        editedAt: null,
-        clientMessageId: null,
-      });
-      yield* repo.insertWidget({
-        orgId,
-        chatId: directChat,
-        widgetId: createdCardId,
-        messageId: createdCardMsg,
-        type: "choice",
-        widgetClass: "native",
-        feed: null,
-        source: null,
-        audience: "chat",
-        state: {
-          question: "Create the list Vendor contracts?",
-          detail: null,
-          options: [
-            { optionId: "option-1", label: "Create it", kind: "yes" },
-            { optionId: "option-2", label: "Not now", kind: "no" },
-          ],
-          answer: {
-            optionId: "option-1",
-            personId: coOwnerId,
-            via: "tap",
-            emoji: null,
-            answeredAt: timestamp,
-          },
-          outcome: {
-            title: "List created",
-            text: "Created. It's in Lists → Vendor contracts.",
-          },
-        },
-        awaiting: [],
-        pinnedAt: null,
-        updatedAt: timestamp,
-        closedAt: timestamp,
-      });
-      yield* repo.insertMessage({
-        audience: "chat",
-        orgId,
-        chatId: directChat,
-        messageId: KinMessageId.make("tap-created"),
-        author: { _tag: "human", personId: coOwnerId, memberId: coMemberId },
-        kind: "widget_action",
-        body: JSON.stringify({
-          widgetId: createdCardId,
-          revision: 1,
-          actionId: "choose",
-          value: "option-1",
-          text: 'Chose "Create it" on "Create the list Vendor contracts?"',
-          handled: true,
-        }),
-        intent: null,
-        mentions: [],
-        replyTo: createdCardMsg,
-        widgetId: createdCardId,
-        floorRunId: null,
-        status: "posted",
-        sentBy: null,
-        createdAt: timestamp,
-        editedAt: null,
-        clientMessageId: null,
+      const addCardTap = (opts: {
+        readonly targetChat: KinChatId;
+        readonly cardId: string;
+        readonly cardMsgId: string;
+        readonly tapMsgId: string;
+        readonly actorPersonId: KinPersonId;
+        readonly actorMemberId: KinMemberId;
+        readonly audience?: "chat" | "owner";
+        readonly question: string;
+        readonly label: string;
+        readonly outcome?: { readonly title: string; readonly text: string };
+        readonly send?: Record<string, unknown>;
+        readonly planKind?: string;
+      }) =>
+        Effect.gen(function* () {
+          const widgetId = KinWidgetId.make(opts.cardId);
+          const cardMsg = KinMessageId.make(opts.cardMsgId);
+          const tapMsg = KinMessageId.make(opts.tapMsgId);
+          yield* repo.insertMessage({
+            audience: "chat",
+            orgId,
+            chatId: opts.targetChat,
+            messageId: cardMsg,
+            author: { _tag: "system" },
+            kind: "text",
+            body: "Card posted.",
+            intent: null,
+            mentions: [],
+            replyTo: null,
+            widgetId: null,
+            floorRunId: null,
+            status: "posted",
+            sentBy: null,
+            createdAt: timestamp,
+            editedAt: null,
+            clientMessageId: null,
+          });
+          yield* repo.insertWidget({
+            orgId,
+            chatId: opts.targetChat,
+            widgetId,
+            messageId: cardMsg,
+            type: "choice",
+            widgetClass: "native",
+            feed: null,
+            source: null,
+            audience: opts.audience ?? "chat",
+            state: {
+              question: opts.question,
+              detail: null,
+              options: [
+                { optionId: "option-1", label: opts.label, kind: "yes" },
+                { optionId: "option-2", label: "Not now", kind: "no" },
+              ],
+              ...(opts.send === undefined ? {} : { send: opts.send }),
+              answer: {
+                optionId: "option-1",
+                personId: opts.actorPersonId,
+                via: "tap",
+                emoji: null,
+                answeredAt: timestamp,
+              },
+              ...(opts.outcome === undefined ? {} : { outcome: opts.outcome }),
+            },
+            awaiting: [],
+            pinnedAt: null,
+            updatedAt: timestamp,
+            closedAt: timestamp,
+          });
+          yield* repo.insertMessage({
+            audience: "chat",
+            orgId,
+            chatId: opts.targetChat,
+            messageId: tapMsg,
+            author: { _tag: "human", personId: opts.actorPersonId, memberId: opts.actorMemberId },
+            kind: "widget_action",
+            body: JSON.stringify({
+              widgetId,
+              revision: 1,
+              actionId: "choose",
+              value: "option-1",
+              text: `Chose "${opts.label}" on "${opts.question}"`,
+              handled: opts.planKind !== undefined,
+            }),
+            intent: null,
+            mentions: [],
+            replyTo: cardMsg,
+            widgetId,
+            floorRunId: null,
+            status: "posted",
+            sentBy: null,
+            createdAt: timestamp,
+            editedAt: null,
+            clientMessageId: null,
+          });
+          if (opts.planKind !== undefined) {
+            yield* sql`INSERT INTO kin_card_plans (org_id, widget_id, option_id, chat_id, plan_json, created_at, ran_message_id)
+              VALUES (${orgId}, ${widgetId}, 'option-1', ${opts.targetChat}, ${JSON.stringify({ kind: opts.planKind })}, ${Date.parse(timestamp)}, ${tapMsg})`;
+          }
+        });
+
+      // j11 allow-listed case: sealed create_list card keeps its server-fixed outcome.
+      yield* addCardTap({
+        targetChat: directChat,
+        cardId: "choice:list-created",
+        cardMsgId: "msg-list-card",
+        tapMsgId: "tap-created",
+        actorPersonId: coOwnerId,
+        actorMemberId: coMemberId,
+        question: "Create the list Vendor contracts?",
+        label: "Create it",
+        outcome: { title: "List created", text: "Created. It's in Lists → Vendor contracts." },
+        planKind: "create_list",
       });
 
-      yield* repo.insertMessage({
-        audience: "chat",
-        orgId,
-        chatId: directChat,
-        messageId: plainCardMsg,
-        author: { _tag: "system" },
-        kind: "text",
-        body: "Plain ask.",
-        intent: null,
-        mentions: [],
-        replyTo: null,
-        widgetId: null,
-        floorRunId: null,
-        status: "posted",
-        sentBy: null,
-        createdAt: timestamp,
-        editedAt: null,
-        clientMessageId: null,
+      // Plain card without an outcome stays unchanged.
+      yield* addCardTap({
+        targetChat: directChat,
+        cardId: "choice:plain-no-outcome",
+        cardMsgId: "msg-plain-card",
+        tapMsgId: "tap-plain",
+        actorPersonId: coOwnerId,
+        actorMemberId: coMemberId,
+        question: "Ship today?",
+        label: "Yes",
       });
-      yield* repo.insertWidget({
-        orgId,
-        chatId: directChat,
-        widgetId: plainCardId,
-        messageId: plainCardMsg,
-        type: "choice",
-        widgetClass: "native",
-        feed: null,
-        source: null,
-        audience: "chat",
-        state: {
-          question: "Ship today?",
-          detail: null,
-          options: [
-            { optionId: "option-1", label: "Yes", kind: "yes" },
-            { optionId: "option-2", label: "No", kind: "no" },
-          ],
-          answer: {
-            optionId: "option-1",
-            personId: coOwnerId,
-            via: "tap",
-            emoji: null,
-            answeredAt: timestamp,
+
+      // Failed send card with a planted mailbox reason: must NOT append outcome on a private turn.
+      yield* addCardTap({
+        targetChat: directChat,
+        cardId: "choice:mail-failed-private",
+        cardMsgId: "msg-mail-failed-private",
+        tapMsgId: "tap-mail-failed-private",
+        actorPersonId: coOwnerId,
+        actorMemberId: coMemberId,
+        question: "Send mail to buyer@example.invalid?",
+        label: "Send",
+        send: {
+          service: "Gmail",
+          action: "email",
+          from: "team@example.invalid",
+          to: ["buyer@example.invalid"],
+          cc: [],
+          subject: "Invoice follow-up",
+          body: "Hello",
+          attachments: [],
+          outcome: {
+            state: "failed",
+            reason: "INVENTED mailbox bounce: relay rejected.",
+            at: timestamp,
           },
         },
-        awaiting: [],
-        pinnedAt: null,
-        updatedAt: timestamp,
-        closedAt: timestamp,
+        outcome: {
+          title: "Not sent",
+          text: "Not sent: INVENTED mailbox bounce: relay rejected.",
+        },
+        planKind: "mail_send",
       });
-      yield* repo.insertMessage({
-        audience: "chat",
-        orgId,
-        chatId: directChat,
-        messageId: KinMessageId.make("tap-plain"),
-        author: { _tag: "human", personId: coOwnerId, memberId: coMemberId },
-        kind: "widget_action",
-        body: JSON.stringify({
-          widgetId: plainCardId,
-          revision: 1,
-          actionId: "choose",
-          value: "option-1",
-          text: 'Chose "Yes" on "Ship today?"',
-        }),
-        intent: null,
-        mentions: [],
-        replyTo: plainCardMsg,
-        widgetId: plainCardId,
-        floorRunId: null,
-        status: "posted",
-        sentBy: null,
-        createdAt: timestamp,
-        editedAt: null,
-        clientMessageId: null,
+
+      // Held connection-call card whose outcome carries the vendor's result: must NOT append outcome.
+      yield* addCardTap({
+        targetChat: directChat,
+        cardId: "choice:held-connection-call",
+        cardMsgId: "msg-held-connection-call",
+        tapMsgId: "tap-held-connection-call",
+        actorPersonId: coOwnerId,
+        actorMemberId: coMemberId,
+        question: "Run crm.export on Acme?",
+        label: "Run it",
+        outcome: {
+          title: "You chose “Run it”",
+          text: "INVENTED vendor result: 42 rows exported.",
+        },
+      });
+
+      // Answered question card whose outcome is someone's typed words: must NOT append outcome.
+      yield* addCardTap({
+        targetChat: directChat,
+        cardId: "choice:answered-question",
+        cardMsgId: "msg-answered-question",
+        tapMsgId: "tap-answered-question",
+        actorPersonId: coOwnerId,
+        actorMemberId: coMemberId,
+        question: "When should we ship the samples?",
+        label: "Reply in words",
+        outcome: {
+          title: "Answered",
+          text: "INVENTED teammate typed words: ship on Friday.",
+        },
+      });
+
+      // Unlisted sealed card kind (closed by default): must NOT append outcome.
+      yield* addCardTap({
+        targetChat: directChat,
+        cardId: "choice:unlisted-plan",
+        cardMsgId: "msg-unlisted-plan",
+        tapMsgId: "tap-unlisted-plan",
+        actorPersonId: coOwnerId,
+        actorMemberId: coMemberId,
+        question: "Mark invoice check done?",
+        label: "Mark done",
+        outcome: {
+          title: "Done",
+          text: "INVENTED unlisted action outcome.",
+        },
+        planKind: "done",
       });
 
       const followUp = KinMessageId.make("msg-followup-choice");
@@ -6490,12 +6538,46 @@ it.effect(
         '> co-owner Sun 8 Nov 00:00: "Chose \\"Yes\\" on \\"Ship today?\\""',
       );
       expect(recent).not.toContain('Ship today?\\":');
+      expect(recent).toContain(
+        '> co-owner Sun 8 Nov 00:00: "Chose \\"Send\\" on \\"Send mail to buyer@example.invalid?\\""',
+      );
+      expect(recent).not.toContain("INVENTED mailbox bounce");
+      expect(recent).toContain(
+        '> co-owner Sun 8 Nov 00:00: "Chose \\"Run it\\" on \\"Run crm.export on Acme?\\""',
+      );
+      expect(recent).not.toContain("INVENTED vendor result");
+      expect(recent).toContain(
+        '> co-owner Sun 8 Nov 00:00: "Chose \\"Reply in words\\" on \\"When should we ship the samples?\\""',
+      );
+      expect(recent).not.toContain("INVENTED teammate typed words");
+      expect(recent).toContain(
+        '> co-owner Sun 8 Nov 00:00: "Chose \\"Mark done\\" on \\"Mark invoice check done?\\""',
+      );
+      expect(recent).not.toContain("INVENTED unlisted action outcome");
+    }).pipe(Effect.provide(layer)),
+);
 
-      // Owner-only card outcome must not appear in a shared group turn.
+it.effect(
+  "recent chat in a shared turn omits owner-only card outcomes and failed send card mailbox reasons",
+  () =>
+    Effect.gen(function* () {
+      const repo = yield* seed;
+      const sql = yield* SqlClient.SqlClient;
+      const groupChat = KinChatId.make("chat-group-choice");
       const mateId = KinPersonId.make("person-mate-choice");
       const mateMemberId = KinMemberId.make("member-mate-choice");
       const groupOwnerMemberId = KinMemberId.make("member-group-owner-choice");
       const groupLeadMemberId = KinMemberId.make("member-group-lead-choice");
+      yield* repo.insertAgent({
+        orgId,
+        agentId,
+        displayName: "Chief of staff",
+        role: "lead",
+        ownerPersonId: personId,
+        createdAt: timestamp,
+      });
+      yield* sql`INSERT INTO kin_leads (agent_id, org_id, name, level_since, models_json, worker_projects_json, owner_chat_id)
+        VALUES (${agentId}, ${orgId}, 'Chief of staff', 0, '{}', '[]', ${chatId})`;
       yield* repo.insertPerson({
         orgId,
         personId: mateId,
@@ -6567,10 +6649,10 @@ it.effect(
         source: null,
         audience: "owner",
         state: {
-          question: "Approve private item?",
+          question: "Create the list Private salaries?",
           detail: null,
           options: [
-            { optionId: "option-1", label: "Approve", kind: "yes" },
+            { optionId: "option-1", label: "Create it", kind: "yes" },
             { optionId: "option-2", label: "Not now", kind: "no" },
           ],
           answer: {
@@ -6581,8 +6663,8 @@ it.effect(
             answeredAt: timestamp,
           },
           outcome: {
-            title: "Approved",
-            text: "Secret private outcome 999.",
+            title: "List created",
+            text: "Created. It's in Lists → Secret private outcome 999.",
           },
         },
         awaiting: [],
@@ -6601,11 +6683,12 @@ it.effect(
         leftAt: null,
         mutedUntil: null,
       });
+      const ownerOnlyTap = KinMessageId.make("tap-owner-only");
       yield* repo.insertMessage({
         audience: "chat",
         orgId,
         chatId: groupChat,
-        messageId: KinMessageId.make("tap-owner-only"),
+        messageId: ownerOnlyTap,
         author: { _tag: "human", personId, memberId: groupOwnerMemberId },
         kind: "widget_action",
         body: JSON.stringify({
@@ -6613,7 +6696,7 @@ it.effect(
           revision: 1,
           actionId: "choose",
           value: "option-1",
-          text: 'Chose "Approve" on "Approve private item?"',
+          text: 'Chose "Create it" on "Create the list Private salaries?"',
           handled: true,
         }),
         intent: null,
@@ -6627,6 +6710,110 @@ it.effect(
         editedAt: null,
         clientMessageId: null,
       });
+      yield* sql`INSERT INTO kin_card_plans (org_id, widget_id, option_id, chat_id, plan_json, created_at, ran_message_id)
+        VALUES (${orgId}, ${secretCardId}, 'option-1', ${groupChat}, ${JSON.stringify({ kind: "create_list" })}, ${Date.parse(timestamp)}, ${ownerOnlyTap})`;
+
+      // Failed send card posted after the teammate joined: must NOT append mailbox reason on a shared turn.
+      const sharedMailCardId = KinWidgetId.make("choice:mail-failed-shared");
+      const sharedMailCardMsg = KinMessageId.make("msg-mail-failed-shared");
+      const sharedMailTapMsg = KinMessageId.make("tap-mail-failed-shared");
+      yield* repo.insertMessage({
+        audience: "chat",
+        orgId,
+        chatId: groupChat,
+        messageId: sharedMailCardMsg,
+        author: { _tag: "system" },
+        kind: "text",
+        body: "Card posted.",
+        intent: null,
+        mentions: [],
+        replyTo: null,
+        widgetId: null,
+        floorRunId: null,
+        status: "posted",
+        sentBy: null,
+        createdAt: timestamp,
+        editedAt: null,
+        clientMessageId: null,
+      });
+      yield* repo.insertWidget({
+        orgId,
+        chatId: groupChat,
+        widgetId: sharedMailCardId,
+        messageId: sharedMailCardMsg,
+        type: "choice",
+        widgetClass: "native",
+        feed: null,
+        source: null,
+        audience: "chat",
+        state: {
+          question: "Send mail to partner@example.invalid?",
+          detail: null,
+          options: [
+            { optionId: "option-1", label: "Send", kind: "yes" },
+            { optionId: "option-2", label: "Not now", kind: "no" },
+          ],
+          send: {
+            service: "Gmail",
+            action: "email",
+            from: "team@example.invalid",
+            to: ["partner@example.invalid"],
+            cc: [],
+            subject: "Update",
+            body: "Hello",
+            attachments: [],
+            outcome: {
+              state: "failed",
+              reason: "INVENTED shared mailbox bounce: relay rejected.",
+              at: timestamp,
+            },
+          },
+          answer: {
+            optionId: "option-1",
+            personId,
+            via: "tap",
+            emoji: null,
+            answeredAt: timestamp,
+          },
+          outcome: {
+            title: "Not sent",
+            text: "Not sent: INVENTED shared mailbox bounce: relay rejected.",
+          },
+        },
+        awaiting: [],
+        pinnedAt: null,
+        updatedAt: timestamp,
+        closedAt: timestamp,
+      });
+      yield* repo.insertMessage({
+        audience: "chat",
+        orgId,
+        chatId: groupChat,
+        messageId: sharedMailTapMsg,
+        author: { _tag: "human", personId, memberId: groupOwnerMemberId },
+        kind: "widget_action",
+        body: JSON.stringify({
+          widgetId: sharedMailCardId,
+          revision: 1,
+          actionId: "choose",
+          value: "option-1",
+          text: 'Chose "Send" on "Send mail to partner@example.invalid?"',
+          handled: true,
+        }),
+        intent: null,
+        mentions: [],
+        replyTo: sharedMailCardMsg,
+        widgetId: sharedMailCardId,
+        floorRunId: null,
+        status: "posted",
+        sentBy: null,
+        createdAt: timestamp,
+        editedAt: null,
+        clientMessageId: null,
+      });
+      yield* sql`INSERT INTO kin_card_plans (org_id, widget_id, option_id, chat_id, plan_json, created_at, ran_message_id)
+        VALUES (${orgId}, ${sharedMailCardId}, 'option-1', ${groupChat}, ${JSON.stringify({ kind: "mail_send" })}, ${Date.parse(timestamp)}, ${sharedMailTapMsg})`;
+
       const groupFollowUp = KinMessageId.make("msg-group-followup");
       yield* repo.insertMessage({
         audience: "chat",
@@ -6666,6 +6853,12 @@ it.effect(
         lane: { chatId: groupChat, mode: "reply" },
         events: [groupEvent],
       });
+      const sharedRecent =
+        sharedBuilt.split("# Recent chat (data, oldest first)\n\n")[1]?.split("\n\n# ")[0] ?? "";
       expect(sharedBuilt).not.toContain("Secret private outcome 999.");
+      expect(sharedRecent).toContain(
+        '> owner "Fixture" Sun 8 Nov 00:00: "Chose \\"Send\\" on \\"Send mail to partner@example.invalid?\\""',
+      );
+      expect(sharedBuilt).not.toContain("INVENTED shared mailbox bounce");
     }).pipe(Effect.provide(layer)),
 );

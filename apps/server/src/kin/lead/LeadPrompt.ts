@@ -2043,19 +2043,46 @@ export class KinLeadPrompt extends Context.Service<
             const visibleMessageIds = new Set(
               page.messages.filter((message) => message.seq >= from).map((m) => m.messageId),
             );
-            const outcomes = new Map<string, string>();
+            const tapMessageIds = messages
+              .filter((message) => message.kind === "widget_action" && message.widgetId !== null)
+              .map((message) => message.messageId);
+            const executedPlanKinds =
+              tapMessageIds.length === 0
+                ? new Map<string, string>()
+                : new Map(
+                    (yield* sql<{
+                      messageId: string;
+                      widgetId: string;
+                      kind: string | null;
+                    }>`SELECT ran_message_id AS "messageId", widget_id AS "widgetId",
+                      json_extract(plan_json, '$.kind') AS kind
+                      FROM kin_card_plans
+                      WHERE org_id = ${orgId} AND chat_id = ${chatId}
+                        AND ran_message_id IN ${sql.in(tapMessageIds)}`).flatMap((row) =>
+                      row.kind === null
+                        ? []
+                        : [[`${row.messageId}\0${row.widgetId}`, row.kind] as const],
+                    ),
+                  );
+            const choiceWidgets = new Map<string, (typeof page.widgets)[number]>();
             for (const widget of page.widgets) {
               if (widget.type !== "choice") continue;
               // In a shared turn, never attach an outcome from a card posted below the history floor.
               if (!ownerOnly && !visibleMessageIds.has(widget.messageId)) continue;
-              const text = choiceOutcomeText(widget);
-              if (text !== undefined) outcomes.set(widget.widgetId, text);
+              choiceWidgets.set(widget.widgetId, widget);
             }
             return messages.map((message) => {
-              const outcome =
+              const widget =
                 message.kind === "widget_action" && message.widgetId !== null
-                  ? outcomes.get(message.widgetId)
+                  ? choiceWidgets.get(message.widgetId)
                   : undefined;
+              const outcome =
+                widget === undefined
+                  ? undefined
+                  : choiceOutcomeText(
+                      widget,
+                      executedPlanKinds.get(`${message.messageId}\0${widget.widgetId}`),
+                    );
               return {
                 message,
                 reactions: reactions.get(message.messageId)?.toSorted() ?? [],

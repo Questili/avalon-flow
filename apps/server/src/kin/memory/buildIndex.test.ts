@@ -134,6 +134,7 @@ it("titles settled choice-card decisions by their answer while leaving other ite
         ...item("dec-create", {
           kind: "decision",
           title: "Create the list Tool renewals?",
+          links: ["card:choice:tool-renewals"],
         }),
         body: "Chose “Create it” over “Not now”.\n\nVendor\nRenewal date (date)",
       },
@@ -141,6 +142,7 @@ it("titles settled choice-card decisions by their answer while leaving other ite
         ...item("dec-add", {
           kind: "decision",
           title: "Add to Vendor contracts?",
+          links: ["card:choice:vendor-contracts"],
         }),
         body: "Chose “Add them” over “Not now”.",
       },
@@ -148,6 +150,7 @@ it("titles settled choice-card decisions by their answer while leaving other ite
         ...item("dec-decline", {
           kind: "decision",
           title: "Create the list Software renewals?",
+          links: ["card:choice:software-renewals"],
         }),
         body: "Chose “Not now” over “Create it”.",
       },
@@ -155,6 +158,7 @@ it("titles settled choice-card decisions by their answer while leaving other ite
         ...item("dec-choice", {
           kind: "decision",
           title: "Courier for the Ostara samples?",
+          links: ["card:choice:ostara-courier"],
         }),
         body: "Chose “Bluedart” over “DTDC”.\n\nBluedart is a day faster.",
       },
@@ -166,9 +170,27 @@ it("titles settled choice-card decisions by their answer while leaving other ite
         body: "Agreed in standup.",
       },
       {
+        ...item("dec-non-card-body", {
+          kind: "decision",
+          title: "Send customer update?",
+          links: ["discussion:d-1"],
+        }),
+        body: "Chose “INVENTED outside text” after reading thread.",
+      },
+      {
+        ...item("dec-non-owner", {
+          kind: "decision",
+          title: "Approve vendor?",
+          trust: "agent",
+          links: ["card:choice:agent-forged"],
+        }),
+        body: "Chose “INVENTED agent text” over “No”.",
+      },
+      {
         ...item("claim-question", {
           kind: "claim",
           title: "Create the list Tool renewals?",
+          links: ["card:choice:not-a-decision"],
         }),
         body: "Chose “Create it” over “Not now”.",
       },
@@ -186,5 +208,9 @@ it("titles settled choice-card decisions by their answer while leaving other ite
     "- [decision] Courier for the Ostara samples: Bluedart (decisions/dec-choice.md)",
   );
   expect(index).toContain("- [decision] Use strict mode? (decisions/dec-plain.md)");
+  expect(index).toContain("- [decision] Send customer update? (decisions/dec-non-card-body.md)");
+  expect(index).not.toContain("INVENTED outside text");
+  expect(index).toContain("- [decision] Approve vendor? (decisions/dec-non-owner.md)");
+  expect(index).not.toContain("INVENTED agent text");
   expect(index).toContain("- [claim] Create the list Tool renewals? (claims/claim-question.md)");
 });

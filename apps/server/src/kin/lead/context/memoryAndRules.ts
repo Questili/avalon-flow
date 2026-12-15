@@ -102,9 +102,15 @@ export const memoryAndRulesProviders: ReadonlyArray<LeadContextProvider> = [
             const stamp = outside.get(item.head.id);
             const afterReading =
               stamp === undefined ? undefined : ctx.renderMemoryMark(stamp, false);
+            const cardDecision =
+              item.head.kind === "decision" &&
+              item.head.trust === "owner" &&
+              item.head.links.length === 1 &&
+              (item.head.links[0]?.startsWith("card:") ?? false);
             return {
               ...head,
               body,
+              ...(cardDecision ? { cardDecision: true as const } : {}),
               ...(afterReading === undefined ? {} : { afterReading }),
             };
           }),

@@ -185,13 +185,22 @@ export const choiceExpired = (widget: Pick<KinWidget, "updatedAt" | "state">, no
   !(Predicate.hasProperty(widget.state, "untilAnswered") && widget.state.untilAnswered === true) &&
   now - Date.parse(widget.updatedAt) >= KIN_CHOICE_CARD_TTL_MS;
 
-/** The card's stored outcome line, when settled with one. */
+/**
+ * Sealed card-plan kinds whose stored outcome is built solely from server-fixed words and names
+ * the reader already sees, so it may be appended to the person's tap line in recent chat.
+ * Closed by default: every other card keeps only its plain tap line.
+ */
+const RECENT_CHAT_OUTCOME_PLAN_KINDS: ReadonlySet<string> = new Set(["create_list"]);
+
+/** The card's stored outcome line, only when its executed sealed plan kind is allow-listed. */
 export const choiceOutcomeText = (
   widget: Pick<KinWidget, "type" | "state">,
+  planKind: string | undefined,
 ): string | undefined => {
   if (widget.type !== "choice") return undefined;
+  if (planKind === undefined || !RECENT_CHAT_OUTCOME_PLAN_KINDS.has(planKind)) return undefined;
   const card = Option.getOrUndefined(decodeOption(widget.state));
-  if (card?.outcome === undefined) return undefined;
+  if (card?.outcome === undefined || card.send !== undefined) return undefined;
   const text = oneLine(card.outcome.text).trim();
   if (text !== "") return text;
   const title = oneLine(card.outcome.title).trim();

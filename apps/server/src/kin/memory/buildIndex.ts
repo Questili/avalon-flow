@@ -17,19 +17,36 @@ type IndexItem = MemoryItemHead & {
   readonly body?: string;
 };
 
+const isOwnerCardDecision = (item: {
+  readonly kind: string;
+  readonly trust?: string;
+  readonly links?: ReadonlyArray<string>;
+  readonly cardDecision?: boolean;
+}) =>
+  item.kind === "decision" &&
+  (item.cardDecision === true ||
+    (item.trust === "owner" &&
+      item.links !== undefined &&
+      item.links.length === 1 &&
+      (item.links[0]?.startsWith("card:") ?? false)));
+
 /**
- * A settled choice-card decision is stored under its question; in the index, show its answer so
- * it reads as decided rather than still open.
+ * A settled owner choice-card decision is stored under its question; in the index, show its
+ * button label so it reads as decided rather than still open. Restricted to server-written
+ * card decisions (trust: "owner" with a single card: link) matching cardDecision's exact line.
  */
 const decisionTitle = (item: {
   readonly kind: string;
   readonly title: string;
+  readonly trust?: string;
+  readonly links?: ReadonlyArray<string>;
+  readonly cardDecision?: boolean;
   readonly body?: string;
 }) => {
   const title = oneLine(item.title);
-  if (item.kind !== "decision" || item.body === undefined) return title;
+  if (!isOwnerCardDecision(item) || item.body === undefined) return title;
   const firstLine = item.body.trimStart().split(/\r?\n/, 1)[0]?.trim() ?? "";
-  const chosen = /^Chose [“"]([^”"]+)[”"]/u.exec(firstLine)?.[1];
+  const chosen = /^Chose “([^”]{1,80})”(?: over “[^”]+”(?:, “[^”]+”)*)?\.$/u.exec(firstLine)?.[1];
   if (chosen === undefined) return title;
   const choice = oneLine(chosen).trim();
   const trimmed = title.trim();
@@ -158,7 +175,11 @@ export function buildIndex(
  */
 export function buildTeamIndex(
   items: ReadonlyArray<
-    Omit<SharedItem, "body"> & { readonly body?: string; readonly afterReading?: string }
+    Omit<SharedItem, "body"> & {
+      readonly body?: string;
+      readonly cardDecision?: boolean;
+      readonly afterReading?: string;
+    }
   >,
 ): string {
   const counts = new Map<string, number>();
