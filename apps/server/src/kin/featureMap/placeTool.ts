@@ -262,10 +262,10 @@ function sayPlace(place: Place, action: string | undefined, words?: ReadonlyArra
 
 function phonePlace(place: Place, action: string | undefined) {
   if (place.id === "space-workflows")
-    return "On the phone, open All spaces › the Space › Workflows.";
+    return "On the phone, open Settings › Spaces › the Space › Workflows.";
   if (place.id === "space-archive")
     return (
-      "On the phone, open All spaces" +
+      "On the phone, open Settings › Spaces" +
       (restoring(action) ? " › Archived" : "") +
       " › the Space › More."
     );

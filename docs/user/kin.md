@@ -13,7 +13,7 @@ On your phone, open **Settings → Spaces → Bottom bar** to choose up to three
 **Files**: Tasks, Money, Clients, Prospects, a list or any Space you can open. Remove a tab to make
 room, add one, use the arrows to reorder it, then save. You can also ask your agent in your own chat
 ("put Prospects on my bar", "move Money first"). To open something you left off the bar, go to
-**Chats → All spaces**.
+**Settings → Spaces**.
 
 To search without leaving Chats, pull down at the top of the list. Tap the search field and enter a conversation name. To find work, search in its Space. In Files, open **Recent files** for the latest updates across folders.
 
@@ -579,7 +579,7 @@ To build a Space from scratch, message your **Chief of Staff** directly. For exa
 > Make me a Space called Cash desk. On the first tab show amounts due and a button
 > to set up bank alerts. On the second, put a chart of tasks by status above my queue.
 
-Find it under **More spaces** in the sidebar, or **All spaces** on the phone. Ask for changes in the
+Find it under **More spaces** in the sidebar, or **Settings → Spaces** on the phone. Ask for changes in the
 same chat: “Move bank setup to its own tab” or “Hide the chart.” Adding a setup button doesn’t turn
 alerts on, and removing it doesn’t turn them off.
 

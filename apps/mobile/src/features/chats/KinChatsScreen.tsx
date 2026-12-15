@@ -362,7 +362,6 @@ function useKinChatsBar(
   const navigation = useNavigation();
   const gt = useGT();
   const environmentId = target?.environmentId ?? NO_ENVIRONMENT;
-  const canOpenSpaces = useAtomValue(kinClient.workRead.permissionAtom(environmentId));
   const canAddGroup = useAtomValue(kinClient.groupCreate.permissionAtom(environmentId));
   const canAddTeammate = useAtomValue(kinClient.inviteCreate.permissionAtom(environmentId));
   const base = { title: "Avalon Flow", ...bar };
@@ -401,16 +400,6 @@ function useKinChatsBar(
     actions: [
       ...(items.length === 1
         ? [{ ...add, accessibilityLabel: message.title, onPress: message.onPress }]
-        : []),
-      ...(canOpenSpaces
-        ? [
-            {
-              icon: "square.grid.2x2" as const,
-              accessibilityLabel: gt`All spaces`,
-              primary: true,
-              onPress: () => navigation.navigate("KinBarPlaces", target),
-            },
-          ]
         : []),
       ...(bar.actions ?? []),
     ],

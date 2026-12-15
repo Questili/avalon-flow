@@ -297,14 +297,16 @@ export function KinSettings(props: {
                     />
                   );
                 case "appearance":
-                  return inCodingApp ? null : (
+                  return (
                     <Fragment key={page}>
-                      <SettingsRow
-                        labelWholeWords
-                        icon="paintbrush"
-                        label={KIN_SETTINGS_PAGE_TITLES.appearance}
-                        onPress={() => navigation.navigate("KinAppearance")}
-                      />
+                      {inCodingApp ? null : (
+                        <SettingsRow
+                          labelWholeWords
+                          icon="paintbrush"
+                          label={KIN_SETTINGS_PAGE_TITLES.appearance}
+                          onPress={() => navigation.navigate("KinAppearance")}
+                        />
+                      )}
                       {here !== null && kinHomeTabs(session, ownerLevel).includes("work") ? (
                         <SettingsRow
                           labelWholeWords
@@ -313,7 +315,7 @@ export function KinSettings(props: {
                           onPress={() => navigation.navigate("KinBarPlaces", here)}
                         />
                       ) : null}
-                      <KinLanguageRow />
+                      {inCodingApp ? null : <KinLanguageRow />}
                     </Fragment>
                   );
                 default:
