@@ -29,7 +29,13 @@ import { reviewToolAllowed } from "./outsideReview.ts";
 import { boundIssue } from "../github/boundIssue.ts";
 import { boundReview } from "../github/boundReview.ts";
 import { scheduledRunValid } from "../scheduled/personalTools.ts";
-import { closedToTeammates, mailboxPerson, turnMailboxes } from "../connections/turnMailbox.ts";
+import {
+  closedToTeammates,
+  mailboxPerson,
+  ownMailboxesOutOfTurn,
+  ownMailboxOutOfTurn,
+  turnMailboxes,
+} from "../connections/turnMailbox.ts";
 import { secretAddressee, teammateAlone } from "./secretAddressee.ts";
 
 type Turn = {
@@ -263,6 +269,8 @@ export const SHARED_TOOLS = {
   kin_take_private: "allowed",
   // The asker's request, quoted as theirs, to someone who decides for them (`KinHandoff.relay`).
   kin_relay: "allowed",
+  // Only a card, to the owners when a teammate asks; their tap applies it. Listing is everyone's.
+  handover: "allowed",
   // Speaking needs the agent's discussion turn, not just an owner-level asker.
   team_say: "refused",
   memory_search: "team_memory",
@@ -458,6 +466,16 @@ export const toolRefusal = Effect.fn("KinSharedTools.refusal")(
     if (name === "kin_connection_tools" && field(args, "connection") === undefined) {
       const closed = yield* closedToTeammates(turn);
       if (closed !== undefined) return closed;
+    }
+    // Refused here before the connection tools run: say why for a person's own mailbox too.
+    if (name === "kin_connection_tools" || name === "kin_connection_call") {
+      const named = field(args, "connection");
+      const { rows } = yield* turnMailboxes(turn);
+      const own =
+        typeof named === "string" ? yield* ownMailboxOutOfTurn(turn, named, rows) : undefined;
+      if (own !== undefined) return own;
+      const note = yield* ownMailboxesOutOfTurn(turn, rows);
+      if (note !== undefined) return `${refusal} ${note}`;
     }
     if (Object.hasOwn(ownerLevelTools, name) && (yield* ownDirectTurn(turn, args)))
       return REFUSAL_WORDS.ownerOnly;

@@ -45,6 +45,12 @@ import { billPaidFactKey } from "../work/statements/debitBill.ts";
 import * as Bills from "../work/bills.ts";
 import * as BillSenders from "../work/billMail/billSenders.ts";
 import { leaverShown, runLeaver } from "../people/leaver.ts";
+import {
+  HANDOVER_OWNERS_ONLY,
+  handoverGone,
+  handoverShown,
+  runHandover,
+} from "../people/handoverCard.ts";
 import { claimRelay, relayBlocked, relayShown, relayWaits } from "../lead/relayCard.ts";
 import { factCardShown } from "../pulse/factCards.ts";
 import { runFactCard } from "../pulse/factCardTaps.ts";
@@ -149,6 +155,7 @@ import {
   type CorrectPlan,
   type DuePlan,
   type FactCardPlan,
+  type HandoverPlan,
   type LeaverPlan,
   type RelayPlan,
   type RecommendPlan,
@@ -1283,10 +1290,43 @@ const suggestionEntry = define({
   }),
 });
 
+const handoverPlanShown = (plan: HandoverPlan) => {
+  const shown = handoverShown(plan);
+  return { button: shown.label, line: shown.line };
+};
+const handoverEntry = define({
+  name: "people.handover",
+  kind: "handover",
+  protected: true,
+  tapper: "owner_level",
+  sealedBy: "host",
+  input: HostPlan,
+  shown: (plan: HandoverPlan) => handoverPlanShown(plan),
+  prepare: Effect.fn("KinActionCatalogue.prepareHandover")(function* (
+    input: typeof HostPlan.Type,
+    ctx: HostCtx,
+  ) {
+    const plan = input.plan;
+    if (plan.kind !== "handover") return yield* notTheKind();
+    const gone = yield* handoverGone(ctx.orgId, plan);
+    if (gone !== undefined) return yield* refuse(`${gone}.`);
+    return { plan, ...handoverPlanShown(plan) };
+  }),
+  check: Effect.fn("KinActionCatalogue.checkHandover")(function* (plan: HandoverPlan, ctx: TapCtx) {
+    if (!ctx.owner) return yield* HANDOVER_OWNERS_ONLY;
+    const gone = yield* handoverGone(ctx.tap.orgId, plan);
+    if (gone !== undefined) return yield* stale(gone);
+  }),
+  run: Effect.fn("KinActionCatalogue.runHandover")(function* (plan: HandoverPlan, ctx: TapCtx) {
+    return yield* runHandover(ctx.tap, plan);
+  }),
+});
+
 const KIN_CARD_ENTRIES = [
   billSenderEntry,
   duplicateBillEntry,
   leaverEntry,
+  handoverEntry,
   relayEntry,
   waitedEntry,
   dueEntry("facts.move_due", "move_due"),

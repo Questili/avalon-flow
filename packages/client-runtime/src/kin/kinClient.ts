@@ -1431,6 +1431,22 @@ export function makeKinClient<R, ER>(
       tag: KIN_PEOPLE_WS_METHODS.peopleSetPlaces,
       concurrency: { mode: "singleFlight", key: ({ input }) => input.personId },
     }),
+    handoverGive: createKinRpcCommand(runtime, {
+      label: "kin:handover:give",
+      tag: KIN_PEOPLE_WS_METHODS.handoversGive,
+      concurrency: {
+        mode: "singleFlight",
+        key: ({ input }) => `${input.personId}:${input.thing}:${input.scope ?? ""}`,
+      },
+    }),
+    handoverTakeBack: createKinRpcCommand(runtime, {
+      label: "kin:handover:take-back",
+      tag: KIN_PEOPLE_WS_METHODS.handoversTakeBack,
+      concurrency: {
+        mode: "singleFlight",
+        key: ({ input }) => `${input.personId}:${input.thing}:${input.scope ?? ""}`,
+      },
+    }),
     /** A person's GitHub username; null clears it. */
     personSetGithubLogin: createKinRpcCommand(runtime, {
       label: "kin:person:set-github-login",

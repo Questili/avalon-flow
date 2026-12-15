@@ -194,6 +194,53 @@ export const KIN_PLACE_SWITCHES = [
   },
 ] as const;
 
+/**
+ * The owner's things a teammate can be handed beyond Money and Clients (`KIN_HANDOVERS`), as
+ * switches below those two. A shared mailbox is given in chat, where it can be named.
+ */
+export const KIN_HANDOVER_SWITCHES = [
+  {
+    thing: "books",
+    label: msg("Keeps the books"),
+    detail: msg("Records and confirms money."),
+  },
+  {
+    thing: "people",
+    label: msg("Manages people"),
+    detail: msg("Invites and removes teammates and their devices. Never makes an owner."),
+  },
+  {
+    thing: "agents",
+    label: msg("Manages agents"),
+    detail: msg("Creates agents and sets their instructions and team rules."),
+  },
+  {
+    thing: "connections",
+    label: msg("Manages connections"),
+    detail: msg("Connects services and approves their tools."),
+  },
+  {
+    thing: "files",
+    label: msg("Manages files"),
+    detail: msg("Organises company files, who reads them, and the trash."),
+  },
+  {
+    thing: "company",
+    label: msg("Manages company settings"),
+    detail: msg("Company details, check-ins, updates and limits."),
+  },
+] as const;
+
+/** A teammate's page: the list that holds Money, Clients and what else they were handed. */
+export const KIN_HANDOVER_COPY = {
+  title: msg("What they can see and do"),
+  description: msg(
+    "They always see Tasks shared with the team. Each one stays until you switch it off.",
+  ),
+  mailbox: (name: string) => msg`Sends from ${{ name }}`,
+  mailboxDetail: msg("Reads and sends from this shared mailbox."),
+} as const;
+
 /** Whether Add teammate asks before it closes: a name typed, or a switch moved from where it starts. */
 export const kinInviteTyped = (draft: {
   readonly name: string;
