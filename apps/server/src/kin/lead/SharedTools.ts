@@ -29,7 +29,7 @@ import { reviewToolAllowed } from "./outsideReview.ts";
 import { boundIssue } from "../github/boundIssue.ts";
 import { boundReview } from "../github/boundReview.ts";
 import { scheduledRunValid } from "../scheduled/personalTools.ts";
-import { closedToTeammates, mailboxPerson, turnMailboxes } from "../connections/turnMailbox.ts";
+import { closedToTeammates, connectionsFor, mailboxPerson } from "../connections/turnMailbox.ts";
 import { secretAddressee, teammateAlone } from "./secretAddressee.ts";
 
 type Turn = {
@@ -145,7 +145,7 @@ const ownDirectTurn: Condition = Effect.fnUntraced(function* (turn) {
 /** A person's own direct chat, or any internal turn that can reach a live connection. */
 const connectionToolAllowed: Condition = Effect.fnUntraced(function* (turn, args) {
   if (yield* ownDirectTurn(turn, args)) return true;
-  return (yield* turnMailboxes(turn)).rows.length > 0;
+  return (yield* connectionsFor(turn)).rows.length > 0;
 });
 
 /** Only a cost the person paid themselves, on a card to them in their own direct chat. */
@@ -222,6 +222,8 @@ const ownerLevelTools = {
   social_pack: "connections",
   // Helpers start only for an owner's own ask (`helperBatch`), never in a shared turn.
   kin_helpers: "refused",
+  // A mail ask opens only what whoever asked may (`helperMailboxes`), in a group too.
+  kin_mail: "allowed",
 } as const;
 
 export const SHARED_TOOLS = {

@@ -149,7 +149,7 @@ const registrations = Layer.mergeAll(
 
 const taskId = NodeId.make("node:build-dispatch-labels");
 
-/** A research batch's tasks: `started` runs once each child exists, `ends` is how each stands. */
+/** Helper tasks: `started` runs once each child exists, `ends` is how each stands (a wait returns it). */
 export type HelperScript = {
   readonly started?: (child: ThreadId) => Effect.Effect<void>;
   readonly ends: (ordinal: number) => {
@@ -198,8 +198,8 @@ const tasks = (sql: SqlClient.SqlClient) => {
     layer: Layer.mock(OrchestratorMcpService)({
       delegateTask: (caller, input) =>
         Effect.gen(function* () {
-          const ordinal = input.clientRequestId?.startsWith("kin-helper:")
-            ? Number(input.clientRequestId.split(":").at(-1))
+          const ordinal = /^kin-(?:helper|mail):/.test(input.clientRequestId ?? "")
+            ? Number(input.clientRequestId!.split(":").at(-1))
             : undefined;
           const parent = caller.thread?.threadId;
           if (ordinal !== undefined && parent !== undefined) {
@@ -213,7 +213,9 @@ const tasks = (sql: SqlClient.SqlClient) => {
               Effect.orDie,
             );
             yield* helpers.script?.started?.(task.childThreadId) ?? Effect.void;
-            return snapshot("running", { ...task, summary: null });
+            if (input.mode !== "wait") return snapshot("running", { ...task, summary: null });
+            const end = helpers.script!.ends(ordinal);
+            return snapshot(end.status, { ...task, summary: end.summary });
           }
           state = "running";
           const parentThreadId = caller.thread?.threadId;

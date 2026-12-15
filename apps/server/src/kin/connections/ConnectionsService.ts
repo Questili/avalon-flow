@@ -188,7 +188,7 @@ import {
 } from "./ConnectionSecrets.ts";
 import { urlRefusal } from "./EgressGuard.ts";
 import { DAY_MS, MINUTE_MS, WEEK_MS } from "../durations.ts";
-import { closedToTeammates, ownDirectChat, turnMailboxes } from "./turnMailbox.ts";
+import { closedToTeammates, connectionsFor, ownDirectChat, turnMailboxes } from "./turnMailbox.ts";
 import { callPrivacy, markPrivate } from "./privateTurn.ts";
 import { CONNECTION_LIMITS } from "./limits.ts";
 import { KinGatewayError, KinMcpGateway, type GatewayTarget } from "./McpGateway.ts";
@@ -4877,14 +4877,14 @@ const make = Effect.gen(function* () {
   /**
    * The lead's running turn: `ownerOnly` when only the owner level reads it (mailboxes),
    * `ownerAsker` when who asked (or who set up the schedule) is owner-level, and `reach`, the
-   * connections it may use (`turnMailboxes`).
+   * connections it may use (`connectionsFor`).
    */
   const ownerTurn = Effect.fn("KinConnections.ownerTurn")(function* (scope: McpInvocationScope) {
     const turn = yield* resolveLead(scope).pipe(
       Effect.provideService(KinIdentity, identity),
       provideSql,
     );
-    const reach = yield* turnMailboxes(turn).pipe(provideSql);
+    const reach = yield* connectionsFor(turn).pipe(provideSql);
     const ownerAsker = yield* turnAskerIsOwnerLevel(turn).pipe(provideSql);
     return { turn, ownerOnly: reach.company, ownerAsker, reach };
   });
@@ -5397,6 +5397,7 @@ const make = Effect.gen(function* () {
     base: Omit<Parameters<typeof record>[1], "status">,
     ownerAsker: boolean,
     ownerOnly: boolean,
+    held: ReadonlySet<string>,
   ) {
     const args = input.arguments ?? {};
     if (row.pausedAt !== null)
@@ -5528,8 +5529,11 @@ const make = Effect.gen(function* () {
     };
     const loggedArgs = isBuiltinMailSend ? mailCallArgsSummary(args) : args;
     // Company remote tools are authorized per tool by asker level in `toolVisibleToTurn`.
+    // A company mailbox a helper opened for an asker who holds it (`helperMailboxes`) reads as theirs.
     const allowCall =
-      row.personId != null || (opName === "connection.call" && row.kind === "remote");
+      row.personId != null ||
+      held.has(row.connectionId) ||
+      (opName === "connection.call" && row.kind === "remote");
     if (mustHold) {
       const outcome = yield* ops
         .run(opName, caller, {
@@ -5805,10 +5809,10 @@ const make = Effect.gen(function* () {
           reach.rows,
         );
         if (home !== undefined)
-          return yield* callOn(turn, home, input, base, ownerAsker, ownerOnly);
+          return yield* callOn(turn, home, input, base, ownerAsker, ownerOnly, reach.held);
       }
       if (found._tag === "found")
-        return yield* callOn(turn, found.row, input, base, ownerAsker, ownerOnly);
+        return yield* callOn(turn, found.row, input, base, ownerAsker, ownerOnly, reach.held);
       const several = found.live.filter(
         (row) =>
           row.preset === wanted ||
@@ -5825,7 +5829,7 @@ const make = Effect.gen(function* () {
         // One minute for the whole read, as for one account: a later account gets what is left.
         const deadline = (yield* Clock.currentTimeMillis) + CALL_MS;
         const parts = yield* Effect.forEach(several, (row) =>
-          callOn(turn, row, input, base, ownerAsker, ownerOnly).pipe(
+          callOn(turn, row, input, base, ownerAsker, ownerOnly, reach.held).pipe(
             Effect.map((result) => ({
               row,
               text: "quoted" in result ? result.quoted : result.note,

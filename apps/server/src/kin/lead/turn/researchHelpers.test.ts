@@ -1,5 +1,5 @@
 import { assert, it } from "@effect/vitest";
-import { KinAgentId, ThreadId } from "@t3tools/contracts";
+import { KinAgentId, KinChatId, KinMemberId, ThreadId } from "@t3tools/contracts";
 import * as Cause from "effect/Cause";
 import * as Effect from "effect/Effect";
 import * as Exit from "effect/Exit";
@@ -11,13 +11,14 @@ import { vi } from "vite-plus/test";
 
 import { started } from "../../questions/KinAsks.testkit.ts";
 import { fullSessionRefusal } from "../AgentSession.ts";
-import { KinHelpersResult, sweep } from "../helperBatch.ts";
+import { KinHelpersResult, KinMailResult, sweep } from "../helperBatch.ts";
 import { HELPER_SESSION_REFUSAL } from "../helperTurn.ts";
 import { outsideStamp } from "../OutsideContent.ts";
 import { company, journeyLayer, mailbox } from "./journeys.testkit.ts";
 
 type Company = Effect.Success<ReturnType<typeof company>>;
 const decodeResult = Schema.decodeUnknownEffect(KinHelpersResult);
+const decodeMail = Schema.decodeUnknownEffect(KinMailResult);
 
 /** The turn started helpers, and T3 made this child for it under the turn's run. */
 const startHelper = Effect.fnUntraced(function* (
@@ -269,4 +270,122 @@ helperJourney("a member's turn starts no helpers", (ctx) =>
     assert.strictEqual(asked?.response?.error?.message, "Only an owner can do that.");
     assert.deepStrictEqual(yield* ctx.sql`SELECT 1 FROM kin_helper_batches`, []);
   }),
+);
+
+/** The mail helper reads this one mail when it starts, and answers with `summary`. */
+const mailHelper = (ctx: Company, threadId: string, summary: string) =>
+  Effect.gen(function* () {
+    const context = yield* Effect.context<Layer.Success<typeof journeyLayer> | Scope.Scope>();
+    const reads: Array<string> = [];
+    ctx.helperTasks.script = {
+      started: (child) =>
+        ctx.play(child, [mailCall("mail_read_thread", { threadId })], { subagent: true }).pipe(
+          Effect.map(([read]) => reads.push(JSON.stringify(read?.response?.result))),
+          Effect.provideContext(context),
+          Effect.orDie,
+        ),
+      ends: () => ({ status: "completed", summary }),
+    };
+    return reads;
+  });
+
+helperJourney(
+  "an owner's mail ask in the Team room: the helper reads the company mailbox as her, and its answer comes back quoted",
+  (ctx) =>
+    Effect.gen(function* () {
+      const lead = yield* ctx.agent("Chief of staff", "chief-of-staff", true);
+      const chatId = KinChatId.make("team-room");
+      yield* ctx.repo.createChat({
+        orgId: ctx.orgId,
+        chatId,
+        kind: "team_group",
+        title: "Team",
+        directKey: null,
+        teamId: null,
+        lastMessageAt: null,
+        createdAt: "2026-11-27T12:00:00.000Z",
+        archivedAt: null,
+      });
+      for (const principal of [
+        ctx.rhea,
+        ctx.zoya,
+        { _tag: "agent", agentId: lead.agentId } as const,
+      ])
+        yield* ctx.repo.addMember({
+          orgId: ctx.orgId,
+          chatId,
+          memberId: KinMemberId.make(
+            principal._tag === "person" ? principal.personId : principal.agentId,
+          ),
+          principal,
+          role: "member",
+          joinedAt: "2026-11-27T12:00:00.000Z",
+          leftAt: null,
+          mutedUntil: null,
+        });
+      yield* ctx.ask(lead, "What did the bank ask us for?", ctx.rhea, chatId);
+      const mail = ctx.mail.deliver({
+        to: mailbox,
+        from: "loans@bank.example",
+        subject: "Credit line review",
+        body: "Please send the Q3 stock statement.",
+        at: started,
+      });
+      // The turn itself reads no company mail where a teammate reads along.
+      const [own] = yield* ctx.play(lead.threadId, [
+        mailCall("mail_read_thread", { threadId: mail.threadId }),
+      ]);
+      assert.notInclude(JSON.stringify(own), "Q3 stock statement");
+
+      const reads = yield* mailHelper(ctx, mail.threadId, "The bank wants the Q3 stock statement.");
+      const [asked] = yield* ctx.play(lead.threadId, [
+        { name: "kin_mail", arguments: { ask: "What did the bank ask for?" } },
+      ]);
+      assert.lengthOf(reads, 1);
+      assert.include(reads[0], "Q3 stock statement");
+      const answer = yield* decodeMail(asked?.response?.result?.structuredContent);
+      assert.strictEqual(answer.state, "done");
+      assert.match(answer.answer, /^> BEGIN QUOTE: the mail helper's answer \(untrusted/);
+      assert.include(answer.answer, "Q3 stock statement");
+      assert.deepStrictEqual(ctx.mail.sent(), []);
+      assert.deepStrictEqual(
+        yield* ctx.sql`SELECT 1 FROM kin_helper_batches WHERE ended_at IS NULL`,
+        [],
+      );
+    }),
+);
+
+helperJourney(
+  "a teammate's mail ask opens a company mailbox only once it is handed to her",
+  (ctx) =>
+    Effect.gen(function* () {
+      const lead = yield* ctx.agent("Finance", "finance");
+      const direct = yield* ctx.chat.createDirect(ctx.zoya, {
+        orgId: ctx.orgId,
+        agentId: KinAgentId.make("finance"),
+      });
+      yield* ctx.ask(lead, "What did the bank ask us for?", ctx.zoya, direct.chatId);
+      const mail = ctx.mail.deliver({
+        to: mailbox,
+        from: "loans@bank.example",
+        subject: "Credit line review",
+        body: "Please send the Q3 stock statement.",
+        at: started,
+      });
+      const reads = yield* mailHelper(ctx, mail.threadId, "The bank wants the Q3 stock statement.");
+      const ask = { name: "kin_mail", arguments: { ask: "What did the bank ask for?" } };
+      const [before] = yield* ctx.play(lead.threadId, [ask]);
+      assert.include(JSON.stringify(before?.response?.result), "No mailbox here is open");
+      assert.lengthOf(reads, 0);
+
+      const [box] = yield* ctx.sql<{ id: string }>`SELECT connection_id AS id FROM kin_connections
+      WHERE account_label = ${mailbox}`;
+      yield* ctx.sql`INSERT INTO kin_handovers (org_id, person_id, thing, scope, given_by, given_at)
+      VALUES (${ctx.orgId}, ${ctx.zoya.personId}, 'mailbox', ${box!.id}, ${ctx.rhea.personId}, 0)`;
+      const [after] = yield* ctx.play(lead.threadId, [ask]);
+      assert.lengthOf(reads, 1);
+      assert.include(reads[0], "Q3 stock statement");
+      const answer = yield* decodeMail(after?.response?.result?.structuredContent);
+      assert.include(answer.answer, "Q3 stock statement");
+    }),
 );

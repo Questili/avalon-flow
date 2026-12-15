@@ -137,6 +137,7 @@ export const SECTIONS = {
     web_page: null,
     orchestrator_capabilities: null,
     kin_helpers: null,
+    kin_mail: null,
     delegate_task: null,
     task_status: null,
     task_cancel: null,

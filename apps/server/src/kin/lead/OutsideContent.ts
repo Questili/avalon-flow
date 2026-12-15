@@ -324,6 +324,7 @@ export const OUTSIDE_TOOLS = {
   orchestrator_capabilities: "allowed",
   // Helpers read as this turn, so what they read marks it as its own reads would.
   kin_helpers: "allowed",
+  kin_mail: "allowed",
   delegate_task: "allowed",
   task_status: "allowed",
   task_cancel: "allowed",

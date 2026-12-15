@@ -13,10 +13,13 @@ import { KinChatService } from "../chat/KinChatServiceKey.ts";
 import { KinIdentity } from "../chat/KinIdentity.ts";
 import { registerLeadToolkit } from "../mcp/registerToolkit.ts";
 import {
+  askMail,
   HELPER_LIMIT,
   HELPER_MINUTES,
   KinHelpersInput,
   KinHelpersResult,
+  KinMailInput,
+  KinMailResult,
   start,
 } from "./helperBatch.ts";
 import { KinBudget } from "./KinBudget.ts";
@@ -50,6 +53,21 @@ export const KinHelpersToolkit = Toolkit.make(
     parameters: KinHelpersInput,
     success: KinHelpersResult,
   }).annotate(McpSchema.EnabledWhen, enabled),
+  Tool.make("kin_mail", {
+    failure: Schema.Union([KinChatError, OrchestratorMcpFailure]),
+    failureMode: "return",
+    dependencies: [
+      McpInvocationContext,
+      KinIdentity,
+      KinBudget,
+      KinChatService,
+      SqlClient.SqlClient,
+      ThreadManagementService,
+    ],
+    description: `Ask a mail helper about mail, here or in a group: what's new, what a mail or thread says (attachments too), or the words for a reply. It opens the mailboxes the person who asked may (in a group, never their own), as this turn, and returns its answer in this call, quoted as outside text. ask: what to find, with the names, subjects and dates you know. It sends nothing: to send, call mail_send or mail_reply with its draft, which waits for the person's tap. For a long read across months of mail, use kin_helpers.`,
+    parameters: KinMailInput,
+    success: KinMailResult,
+  }).annotate(McpSchema.EnabledWhen, enabled),
 );
 
 // The caller comes only from the MCP scope; no input names an org, agent or turn.
@@ -57,6 +75,17 @@ const handlers = McpToolAccess.toLayer(KinHelpersToolkit, {
   kin_helpers: McpToolAccess.actsAsCaller(
     Effect.fn("KinHelpersToolkit.helpers")(function* (input) {
       return yield* start(yield* McpInvocationContext, input).pipe(
+        Effect.catchTags({
+          SqlError: Effect.die,
+          PersistenceSqlError: Effect.die,
+          PersistenceDecodeError: Effect.die,
+        }),
+      );
+    }),
+  ),
+  kin_mail: McpToolAccess.actsAsCaller(
+    Effect.fn("KinHelpersToolkit.mail")(function* (input) {
+      return yield* askMail(yield* McpInvocationContext, input).pipe(
         Effect.catchTags({
           SqlError: Effect.die,
           PersistenceSqlError: Effect.die,

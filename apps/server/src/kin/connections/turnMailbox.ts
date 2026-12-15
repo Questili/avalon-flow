@@ -1,5 +1,6 @@
 import { KinAgentId, KinPersonId, type KinOrgId } from "@t3tools/contracts";
 import * as Effect from "effect/Effect";
+import * as Option from "effect/Option";
 import * as SqlClient from "effect/sql/SqlClient";
 
 import {
@@ -12,6 +13,8 @@ import {
 import { outsideReview } from "../lead/outsideReview.ts";
 import { outsideTriage } from "../lead/outsideTriage.ts";
 import { directKey } from "../lead/LeadAccess.ts";
+import { KinResearchHelper } from "../lead/helperTurn.ts";
+import { holds } from "../people/handoverRows.ts";
 import {
   connectionAllowsTeammates,
   liveConnections,
@@ -82,6 +85,50 @@ export const turnMailboxes = Effect.fn("KinConnections.turnMailboxes")(function*
   const rows: ReadonlyArray<ConnectionRow> = [...own, ...companyRows];
   // `alone`: the turn is one person's, mailbox or not; `person`: theirs is connected.
   return { company, person: own.length === 0 ? null : person, alone: person, rows };
+});
+
+/**
+ * Which mailboxes a helper may open for the people a turn is for, beside what the turn reaches
+ * (`turnMailboxes`): an asker's own only in a turn that is theirs alone, and a company mailbox
+ * every asker holds (an owner or co-owner holds all, a teammate the ones handed to them), in a
+ * group or the Team room too. `held`: the company mailboxes only that opens.
+ */
+export const helperMailboxes = Effect.fn("KinConnections.helperMailboxes")(function* (turn: Turn) {
+  const reach = yield* turnMailboxes(turn);
+  const opened = { ...reach, held: new Set<string>() as ReadonlySet<string> };
+  if (reach.company || (yield* aborted(turn))) return opened;
+  if ((yield* outsideTriage(turn)) !== undefined || (yield* outsideReview(turn)) !== undefined)
+    return opened;
+  const askers = [...((yield* peopleBehind(turn))?.askers ?? [])];
+  if (askers.length === 0) return opened;
+  const reached = new Set(reach.rows.map((row) => row.connectionId));
+  const held: Array<ConnectionRow> = [];
+  for (const row of yield* liveConnections(turn.orgId)) {
+    if (row.kind !== "builtin" || reached.has(row.connectionId)) continue;
+    // A hold that can't be read is not held.
+    const all = yield* Effect.forEach(askers, (person) =>
+      holds(turn.orgId, person, "mailbox", row.connectionId).pipe(
+        Effect.catchCause((cause) =>
+          Effect.logWarning("Kin couldn't read who holds a mailbox", { cause }).pipe(
+            Effect.as(false),
+          ),
+        ),
+      ),
+    );
+    if (all.every(Boolean)) held.push(row);
+  }
+  return {
+    ...reach,
+    rows: [...reach.rows, ...held],
+    held: new Set(held.map((row) => row.connectionId)),
+  };
+});
+
+/** The connections a call may use: a helper's are `helperMailboxes`, any other's `turnMailboxes`. */
+export const connectionsFor = Effect.fn("KinConnections.connectionsFor")(function* (turn: Turn) {
+  if (Option.isSome(yield* Effect.serviceOption(KinResearchHelper)))
+    return yield* helperMailboxes(turn);
+  return { ...(yield* turnMailboxes(turn)), held: new Set<string>() as ReadonlySet<string> };
 });
 
 /** Names no connection, so a teammate reading the chat learns none's name. */

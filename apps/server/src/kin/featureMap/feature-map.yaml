@@ -332,6 +332,20 @@ features:
       - apps/server/src/kin/lead/turn/researchHelpers.test.ts
     walk: [web, phone]
 
+  - id: mail-helper
+    name: An agent asks a mail helper and answers from what it found
+    tab: chats
+    web: [chat]
+    phone: [tab:chats, KinChat]
+    roles: { owner: both, co_owner: both, lead: both, member: both }
+    tools: [kin_mail]
+    note: >-
+      One call: a helper opens the mailboxes the asker may (their own only in their own chat, a
+      company one an owner holds or was handed) as the turn, and its answer comes back quoted.
+    proof:
+      - apps/server/src/kin/lead/turn/researchHelpers.test.ts
+    walk: [web, phone]
+
   - id: github
     name: GitHub reviews, linked issues and events
     tab: chats
