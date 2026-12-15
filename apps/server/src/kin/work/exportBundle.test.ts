@@ -320,7 +320,93 @@ describe("Download everything", () => {
       yield* sql`UPDATE kin_people SET avatar_attachment_id = ${GONE} WHERE person_id = ${owner}`;
       yield* sql`UPDATE kin_files SET bytes=1, trashed_at=NULL WHERE file_id='big'`;
       yield* refused;
+
+      // History counts too: an entry's changes are written twice, a doc's earlier versions once.
+      yield* sql`DELETE FROM kin_files WHERE file_id LIKE 'id-%'`;
+      yield* sql`UPDATE kin_people SET avatar_attachment_id = NULL WHERE person_id = ${owner}`;
+      yield* sql`UPDATE kin_files SET bytes = ${margin - 3000} WHERE file_id = 'big'`;
+      yield* sql`INSERT INTO kin_registers (org_id, register_id, name, key_prefix, built_in, created_at)
+        VALUES (${from}, 'work', 'Tasks', 'T', 1, ${NOW}), (${from}, 'docs', 'Docs', 'D', 1, ${NOW})
+        ON CONFLICT DO NOTHING`;
+      yield* sql`INSERT INTO kin_records (org_id, record_id, register_id, key, title, owner_kind,
+          owner_id, created_by_kind, origin_key, created_at, updated_at)
+        VALUES (${from}, 'task1', 'work', 'T-1', 'Invented task', 'person', ${owner}, 'person',
+          'test:task1', ${NOW}, ${NOW}), (${from}, 'doc1', 'docs', 'D-1', 'Invented doc', 'person',
+          ${owner}, 'person', 'test:doc1', ${NOW}, ${NOW})`;
+      yield* sql`INSERT INTO kin_doc_versions (org_id, record_id, version, body, title, kind,
+          summary, operations_json, actor_kind, via, origin_key, created_at)
+        VALUES (${from}, 'doc1', 1, 'Now.', 'Invented doc', 'created', '', '[]', 'person', 'owner',
+          'test:v1', ${NOW})`;
+      yield* allowed;
+      const changes = JSON.stringify([{ field: "notes", from: null, to: "y".repeat(2000) }]);
+      yield* sql`INSERT INTO kin_record_changes (org_id, record_id, rev, at, actor_kind, actor_id,
+          via, kind, fields_json)
+        VALUES (${from}, 'task1', 1, ${NOW}, 'person', ${owner}, 'owner', 'updated', ${changes})`;
+      yield* refused;
+      yield* sql`DELETE FROM kin_record_changes WHERE org_id = ${from}`;
+      yield* allowed;
+      yield* sql`UPDATE kin_doc_versions SET version = 2 WHERE org_id = ${from} AND record_id = 'doc1'`;
+      yield* sql`INSERT INTO kin_doc_versions (org_id, record_id, version, body, title, kind,
+          summary, operations_json, actor_kind, via, origin_key, created_at)
+        VALUES (${from}, 'doc1', 1, ${"z".repeat(6000)}, 'Invented doc', 'created', '', '[]',
+          'person', 'owner', 'test:v0', ${NOW})`;
+      yield* refused;
     }).pipe(Effect.provide(layer)),
+  );
+  it.effect(
+    "writes earlier doc versions without a secret in their title, past one it can't read",
+    () =>
+      Effect.gen(function* () {
+        yield* org(from, "Invented Studio", owner);
+        const sql = yield* SqlClient.SqlClient;
+        yield* sql`INSERT INTO kin_registers (org_id, register_id, name, key_prefix, built_in, created_at)
+        VALUES (${from}, 'docs', 'Docs', 'D', 1, ${NOW}) ON CONFLICT DO NOTHING`;
+        yield* sql`INSERT INTO kin_records (org_id, record_id, register_id, key, title, owner_kind,
+          owner_id, created_by_kind, origin_key, created_at, updated_at, category)
+        VALUES (${from}, 'doc9', 'docs', 'D-9', 'Plan', 'person', ${owner}, 'person', 'test:doc9',
+          ${NOW}, ${NOW}, 'reference')`;
+        const keyed = "Plan " + "x".repeat(90) + " ghp_INVENTED" + "X".repeat(28);
+        for (const [version, title, body] of [
+          [1, "Plan", "First plan."],
+          [2, keyed, "Second plan."],
+          [3, "Plan", "Third plan."],
+          [4, "Plan", "Fourth plan."],
+          [5, "Plan", "Fifth plan."],
+        ] as const)
+          yield* sql`INSERT INTO kin_doc_versions (org_id, record_id, version, body, title, kind,
+            summary, operations_json, actor_kind, via, origin_key, created_at)
+          VALUES (${from}, 'doc9', ${version}, ${body}, ${title}, 'edited', '', '[]', 'person',
+            'owner', ${`test:doc9:${version}`}, ${NOW})`;
+        // Version 3 goes while the download runs: listed by History, gone when it is read.
+        let gone = false;
+        const bytes = Buffer.concat(
+          yield* Stream.runCollect(
+            (yield* exportZip(from, owner)).pipe(
+              Stream.tap((chunk) =>
+                gone || !Buffer.from(chunk).includes("docs/history/D-9 v4")
+                  ? Effect.void
+                  : Effect.gen(function* () {
+                      gone = true;
+                      yield* sql`DELETE FROM kin_doc_versions
+                      WHERE org_id = ${from} AND record_id = 'doc9' AND version = 3`;
+                    }),
+              ),
+            ),
+          ),
+        );
+        assert.isTrue(gone);
+        const zip = yield* unzip(bytes);
+        const written = [...zip.keys()].filter((name) => name.startsWith("docs/history/"));
+        assert.deepStrictEqual(written, [
+          "docs/history/D-9 v4 Plan.md",
+          "docs/history/D-9 v1 Plan.md",
+        ]);
+        const missing = zip.get("MISSING.txt")!.toString();
+        assert.include(missing, "docs/history/D-9 v3  could not be read");
+        assert.include(missing, "docs/history/D-9 v2  1 item did not pass the secret check");
+        assert.notInclude(missing, "xxxx");
+        for (const [, body] of zip) assert.notInclude(body.toString(), "ghp_");
+      }).pipe(Effect.provide(layer)),
   );
   it.effect("streams the current Files tree, not the Bin, private mail or another company", () =>
     Effect.gen(function* () {
@@ -519,7 +605,7 @@ describe("Download everything", () => {
         }
         assert.include(
           zip.get("MISSING.txt")!.toString(),
-          "schedules  an item did not pass the secret check",
+          "schedules  1 item did not pass the secret check",
         );
       }).pipe(Effect.provide(layer)),
   );
@@ -761,7 +847,7 @@ describe("Download everything", () => {
         }
         assert.include(
           zip.get("MISSING.txt")!.toString(),
-          "agents  an item did not pass the secret check",
+          "agents  1 item did not pass the secret check",
         );
         NodeFS.writeFileSync(
           NodePath.join(attachmentsDir, attachmentId + ".svg"),
@@ -1287,10 +1373,35 @@ ${body}`;
       yield* sql`UPDATE kin_records SET owner_kind = 'person', owner_id = ${coOwner},
           fields_json = json_set(fields_json, '$.members', json_array(${`person:${member}`}, 'agent:gone'))
         WHERE org_id = ${from} AND title = 'Website'`;
+      // Who gave the task, who else is on it, how it repeats, and two changes made to it.
+      const [held] = yield* sql<{ fields: string }>`SELECT fields_json AS fields FROM kin_records
+        WHERE org_id = ${from} AND record_id = ${task!.id}`;
+      yield* sql`UPDATE kin_records SET assigned_by_person_id = ${coOwner},
+          repeat_json = ${JSON.stringify({ rule: { every: "month" }, dueDay: 8 })},
+          fields_json = json_set(fields_json, '$.alsoOn', json_array(${`person:${member}`}))
+        WHERE org_id = ${from} AND record_id = ${task!.id}`;
+      const change = (rev: number, field: string, to: string) =>
+        sql`INSERT INTO kin_record_changes (org_id, record_id, rev, at, actor_kind, actor_id, via,
+            kind, fields_json)
+          VALUES (${from}, ${task!.id}, ${rev}, ${NOW}, 'person', ${coOwner}, 'owner', 'updated',
+            ${JSON.stringify([{ field, from: "open", to }])})`;
+      yield* change(90, "state", "done");
+      yield* change(91, "notes", "login ghp_INVENTED" + "X".repeat(28));
+      // A promise's source message: a task's page leaves it out, and so does the export.
+      yield* change(92, "from", "message:INVENTED-source");
+      // A doc's changes stay out of the entry history: docs/history/ has its own gated reads.
+      const [doc] = yield* sql<{ id: string }>`SELECT record_id AS id FROM kin_records
+        WHERE org_id = ${from} AND key = 'D-1'`;
+      yield* sql`INSERT INTO kin_record_changes (org_id, record_id, rev, at, actor_kind, actor_id, via,
+          kind, fields_json)
+        VALUES (${from}, ${doc!.id}, 92, ${NOW}, 'person', ${coOwner}, 'owner', 'updated',
+          ${JSON.stringify([{ field: "title", from: "Brand guide", to: "Renamed guide" }])})`;
       const bytes = yield* download(coOwner);
       // Import doesn't make people's places again, so compare without them.
       yield* sql`UPDATE kin_records SET fields_json = ${project!.fields}
         WHERE org_id = ${from} AND title = 'Website'`;
+      yield* sql`UPDATE kin_records SET fields_json = ${held!.fields}
+        WHERE org_id = ${from} AND record_id = ${task!.id}`;
       const zip = yield* unzip(bytes);
       assert.deepStrictEqual(JSON.parse(zip.get("project-members.jsonl")!.toString()), {
         project: project!.key,
@@ -1300,6 +1411,47 @@ ${body}`;
         members: ["Zoya"],
       });
       assert.include(zip.get("project-members.txt")!.toString(), "Lead: Meera\nOn it: Zoya");
+      const assigned = zip
+        .get("assignments.jsonl")!
+        .toString()
+        .trimEnd()
+        .split("\n")
+        .map((row) => JSON.parse(row))
+        .find((row) => row.entry === task!.key);
+      assert.deepInclude(assigned, {
+        holder: ownerName!.name,
+        givenBy: "Meera",
+        alsoOn: ["Zoya"],
+        repeat: { rule: { every: "month" }, dueDay: 8 },
+      });
+      assert.deepInclude(JSON.parse(zip.get("number-series.jsonl")!.toString()), {
+        list: "invoices",
+        lastNumber: "INV/2026-27/004",
+      });
+      assert.include(
+        zip.get("entry-history.jsonl")!.toString(),
+        JSON.stringify({ field: "state", from: "open", to: "done" }),
+      );
+      assert.include(
+        zip.get("entry-history.txt")!.toString(),
+        `${task!.key} updated by Meera (owner)`,
+      );
+      assert.include(zip.get("entry-history.txt")!.toString(), "state: open → done");
+      assert.notInclude(zip.get("entry-history.jsonl")!.toString(), "INVENTED-source");
+      assert.notInclude(zip.get("entry-history.txt")!.toString(), "INVENTED-source");
+      assert.notInclude(zip.get("entry-history.txt")!.toString(), "Renamed guide");
+      assert.strictEqual(
+        zip.get("docs/history/D-1 v1 Brand guide.md")!.toString().split("\n").at(-2),
+        "Old words.",
+      );
+      for (const file of [
+        "assignments.jsonl",
+        "number-series.jsonl",
+        "entry-history.jsonl",
+        "docs/history/",
+      ])
+        assert.include(zip.get("README.txt")!.toString(), file);
+      for (const [, body] of zip) assert.notInclude(body.toString(), "ghp_");
       assert.deepStrictEqual(
         [...zip.keys()],
         [
@@ -1331,7 +1483,14 @@ ${body}`;
           "social-posts.txt",
           "project-members.jsonl",
           "project-members.txt",
+          "assignments.jsonl",
+          "assignments.txt",
+          "number-series.jsonl",
+          "number-series.txt",
+          "entry-history.jsonl",
+          "entry-history.txt",
           "docs/D-1 Brand guide.md",
+          "docs/history/D-1 v1 Brand guide.md",
           `docs/D-1/${ATTACHMENT}.png`,
           `docs/D-1/${UNREADABLE}.png`,
           "MISSING.txt",
@@ -1340,6 +1499,7 @@ ${body}`;
       assert.strictEqual(
         zip.get("MISSING.txt")!.toString(),
         "These files belong in this export but aren't fully in it:\n\n" +
+          "entry-history  1 item did not pass the secret check\n" +
           `docs/D-1/${GONE}  not found on this computer\n` +
           `docs/D-1/${UNREADABLE}.png  couldn't be read; the copy here is cut short\n`,
       );
@@ -1454,6 +1614,8 @@ ${body}`;
         "kin_scheduled_memory",
         "kin_social_groups",
         "kin_social_posts",
+        "kin_number_series",
+        "kin_record_changes",
       ]);
 
       // Restore is kin import, into a company that has nothing yet.
@@ -1534,6 +1696,13 @@ ${body}`;
       const memberFile = `docs/D-1/${ATTACHMENT}.png`;
       assert.isTrue((yield* unzip(yield* download(owner))).has(memberFile));
       assert.isFalse((yield* unzip(yield* download(coOwner))).has(memberFile));
+      // Nor does that doc's history: one version was filed from the owner's own mail.
+      const earlier = (zip: Map<string, Buffer>) =>
+        [...zip.keys()].filter((name) => name.startsWith("docs/history/D-1 "));
+      assert.deepStrictEqual(earlier(yield* unzip(yield* download(owner))), [
+        "docs/history/D-1 v1 Brand guide.md",
+      ]);
+      assert.deepStrictEqual(earlier(yield* unzip(yield* download(coOwner))), []);
     }).pipe(Effect.provide(layer)),
   );
 });

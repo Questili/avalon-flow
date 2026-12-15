@@ -14,6 +14,7 @@ import {
   type KinExportLinkInput,
   type KinOrgId,
   type KinPersonId,
+  type KinRecordKey,
 } from "@t3tools/contracts";
 import * as Clock from "effect/Clock";
 import * as Effect from "effect/Effect";
@@ -63,6 +64,8 @@ import { spacesFor, schedulesFor } from "./exportSpaces.ts";
 import { numbersFor, budgetsFor, linksFor, statementsFor } from "./exportFigures.ts";
 import { agentsFor, companyFor, projectMembersFor } from "./exportCompany.ts";
 import { socialPostsFor } from "./exportSocial.ts";
+import { assignmentsFor, entryHistoryFor, numberSeriesFor } from "./exportHistory.ts";
+import * as OwnerDocs from "./ownerDocs.ts";
 import { zipStream, type ZipEntry } from "./zipStream.ts";
 
 /**
@@ -102,6 +105,8 @@ export const EXPORT_READS = [
   "kin_scheduled_memory",
   "kin_social_groups",
   "kin_social_posts",
+  "kin_number_series",
+  "kin_record_changes",
 ] as const;
 
 /** Rows `kin import` takes as entries; the rest are rows of their own or files here. */
@@ -109,6 +114,7 @@ const NOT_ENTRIES = ["clients", "projects", "docs"];
 const PAGE = 200;
 const MISSING_FILE = "MISSING.txt";
 const RULES_FILE = "standing-rules.md";
+const HELD_MARK = "\u0000";
 const MISSING_HEAD = "These files belong in this export but aren't fully in it:";
 const LINK_TTL_MS = 10 * 60 * 1000;
 const NUMBER = /^[A-Za-z0-9/-]{1,32}$/;
@@ -550,6 +556,71 @@ const make = Effect.fn("KinExport.make")(function* (
     Stream.flatMap((entries) => Stream.fromIterable(entries)),
   );
 
+  /**
+   * Each doc's earlier versions, newest first, through the reads its History uses; the current
+   * one is in docs/ already, and a file version's file isn't written. A doc any version of which
+   * was filed from another person's mailbox stays out, as `docEntries` keeps its file out.
+   */
+  const docHistory = pages(["docs"], false).pipe(
+    Stream.flatMap((row) =>
+      Stream.unwrap(
+        Effect.gen(function* () {
+          const [mailed] = yield* sql`SELECT 1 AS one FROM kin_doc_versions
+            WHERE org_id = ${orgId} AND record_id = ${row.recordId} AND json_valid(file_json)
+              AND json_extract(file_json, '$.source.privateTo') IS NOT NULL
+              AND json_extract(file_json, '$.source.privateTo') <> ${personId} LIMIT 1`;
+          if (mailed !== undefined) return Stream.empty;
+          const key = row.key as KinRecordKey;
+          // Labels never hold the title: a secret in it must not reach a path or MISSING.txt.
+          const label = `docs/history/${row.key}`;
+          return Stream.paginate(undefined as string | undefined, (cursor) =>
+            OwnerDocs.history([viewer], {
+              orgId,
+              key,
+              limit: 50,
+              ...(cursor === undefined ? {} : { cursor }),
+            }).pipe(
+              Effect.map(
+                ({ versions, nextCursor }) =>
+                  [
+                    versions,
+                    nextCursor === null ? Option.none() : Option.some(nextCursor),
+                  ] as const,
+              ),
+              Effect.catch((error) => {
+                // Only a doc this person can't open at all is skipped without a word.
+                if (cursor !== undefined || !isChatError(error) || error.reason !== "not_found")
+                  missing.push(`${label}  some earlier versions could not be read`);
+                return Effect.succeed([[], Option.none<string>()] as const);
+              }),
+            ),
+          ).pipe(
+            Stream.drop(1),
+            Stream.filter((version) => version.file === undefined),
+            Stream.mapEffect((version) =>
+              Effect.gen(function* () {
+                const name = `${label} v${version.version}`;
+                const read = yield* OwnerDocs.get([viewer], {
+                  orgId,
+                  key,
+                  version: version.version,
+                }).pipe(Effect.result);
+                if (read._tag === "Failure") {
+                  missing.push(`${name}  could not be read`);
+                  return [];
+                }
+                const rendered = `# ${version.title}\n\n${version.at}\n\n${read.success.body}\n`;
+                if (!(yield* safeToWrite(name, rendered))) return [];
+                return [{ name: `${name} ${safeName(version.title)}.md`, data: text(rendered) }];
+              }),
+            ),
+            Stream.flatMap((entries) => Stream.fromIterable(entries)),
+          );
+        }),
+      ),
+    ),
+  );
+
   /** Each entry's comments, oldest first, and the files they hold. */
   const commentRows = Stream.paginate({ key: "", seq: 0 }, (after: { key: string; seq: number }) =>
     sql<{
@@ -816,6 +887,7 @@ const make = Effect.fn("KinExport.make")(function* (
 
   // A file the zip couldn't hold, or holds only part of, is named in MISSING.txt at the end.
   const missing: Array<string> = [];
+  const heldCounts = new Map<string, number>();
   const service = yield* KinMemoryChanges;
   const scanner = yield* SecretScan.KinSecretScan.pipe(Effect.provide(SecretScan.layer));
   const safeToWrite = Effect.fn("KinExport.safeToWrite")(function* (
@@ -830,7 +902,12 @@ const make = Effect.fn("KinExport.make")(function* (
       })
       .pipe(Effect.option);
     if (Option.isSome(checked) && checked.value.length === 0) return true;
-    if (report) missing.push(`${name}  an item did not pass the secret check`);
+    if (report) {
+      // One line per section in MISSING.txt, counted when it is written.
+      const count = heldCounts.get(name) ?? 0;
+      if (count === 0) missing.push(HELD_MARK + name);
+      heldCounts.set(name, count + 1);
+    }
     return false;
   });
   // Read twice so neither format needs an in-memory copy of the company. Screen the same projection for both.
@@ -846,11 +923,21 @@ const make = Effect.fn("KinExport.make")(function* (
             name: `${name}.${format}`,
             data: source.pipe(
               Stream.provideContext(context),
-              Stream.mapEffect(({ row, text }) =>
+              // A page is checked at once (the check reads the allow-list each time); rows only
+              // when the page has a hit, so one row's secret holds back that row alone.
+              Stream.grouped(PAGE),
+              Stream.mapEffect((page) =>
                 Effect.gen(function* () {
-                  const json = line(row);
-                  if (!(yield* safeToWrite(name, json + text, format === "jsonl"))) return "";
-                  return format === "jsonl" ? json : text + "\n\n";
+                  const rows = page.map(({ row, text }) => ({ json: line(row), text }));
+                  const out = (one: { json: string; text: string }) =>
+                    format === "jsonl" ? one.json : one.text + "\n\n";
+                  const all = rows.map((one) => one.json + one.text).join("\n");
+                  if (yield* safeToWrite(name, all, false)) return rows.map(out).join("");
+                  const kept: Array<string> = [];
+                  for (const one of rows)
+                    if (yield* safeToWrite(name, one.json + one.text, format === "jsonl"))
+                      kept.push(out(one));
+                  return kept.join("");
                 }),
               ),
               Stream.catch(() => {
@@ -973,7 +1060,15 @@ const make = Effect.fn("KinExport.make")(function* (
       ? Stream.empty
       : Stream.make({
           name: MISSING_FILE,
-          data: text(`${MISSING_HEAD}\n\n${missing.join("\n")}\n`),
+          data: text(
+            `${MISSING_HEAD}\n\n${missing
+              .map((one) => {
+                if (!one.startsWith(HELD_MARK)) return one;
+                const count = heldCounts.get(one.slice(HELD_MARK.length)) ?? 1;
+                return `${one.slice(HELD_MARK.length)}  ${count} ${count === 1 ? "item" : "items"} did not pass the secret check`;
+              })
+              .join("\n")}\n`,
+          ),
         }),
   );
 
@@ -994,7 +1089,6 @@ const make = Effect.fn("KinExport.make")(function* (
     "spaces.txt and spaces.jsonl  Layouts for your Spaces and the workflow summaries you can see.",
     "schedules.txt and schedules.jsonl  Schedules and check-ins in the company list, including recent completed items.",
     "numbers.txt and numbers.jsonl  Tracked numbers and recorded values, including corrections.",
-    "The counter that picks the next invoice number is not included; numbers already given are on each document.",
     "budgets.txt and budgets.jsonl  Spending limits and this month’s spending.",
     "links.txt and links.jsonl  Links between entries you can open.",
     "statements.txt and statements.jsonl  Statement review cards and rows you can see. Recorded transactions are in the entries.",
@@ -1002,7 +1096,12 @@ const make = Effect.fn("KinExport.make")(function* (
     "company.txt and company.jsonl  Company details without bank information. The current logo is in company/ if you can open it.",
     "social-posts.txt and social-posts.jsonl  Social posts, drafts and scheduled ones too: what each says, its state, the account and when.",
     "project-members.txt and project-members.jsonl  Who leads each project and who is on it.",
-    "Not included: private chats and memory you cannot open, connections and their keys, the Files Bin, settings, assignments, repeats, doc and entry history, chat pins and promises.",
+    "assignments.txt and assignments.jsonl  Who holds each entry, who gave it and who else is on it, and how repeating tasks repeat.",
+    "number-series.txt and number-series.jsonl  The last number given in each numbering series. kin import also starts each series after the highest number it brings in.",
+    "entry-history.txt and entry-history.jsonl  Every change to every entry, oldest first: who, when and each field's before and after.",
+    "Entry history holds earlier values of notes and fields; values that look like passwords or keys are left out.",
+    "docs/history/  Each doc's earlier versions as its History shows them. Earlier versions of file docs are not included.",
+    "Not included: private chats and memory you cannot open, connections and their keys, the Files Bin, settings, other people's Space layouts, chat pins and promises.",
     "",
     `${EXPORT_RECORDS_FILE}  Clients, contacts, projects, every list and its entries with their payments, in the format \`kin import\` reads.`,
     `                   Restore it as the server owner on the computer running Avalon Flow with: kin import --file ${EXPORT_RECORDS_FILE} --apply`,
@@ -1059,9 +1158,15 @@ const make = Effect.fn("KinExport.make")(function* (
       Stream.concat(section("agents", agentsFor(viewer))),
       Stream.concat(section("company", Stream.make(company))),
       Stream.concat(section("social-posts", socialPostsFor(orgId))),
-      Stream.concat(section("project-members", projectMembersFor(orgId))),
+      Stream.concat(
+        section("project-members", projectMembersFor(orgId)).pipe(
+          Stream.concat(section("assignments", assignmentsFor(orgId))),
+          Stream.concat(section("number-series", numberSeriesFor(orgId))),
+          Stream.concat(section("entry-history", entryHistoryFor(orgId))),
+        ),
+      ),
       Stream.concat(companyLogo),
-      Stream.concat(docEntries),
+      Stream.concat(docEntries.pipe(Stream.concat(docHistory))),
       Stream.concat(companyFiles),
       // Last: the docs and entries above named the files.
       Stream.concat(fileEntries),

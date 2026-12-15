@@ -1125,8 +1125,10 @@ On the phone, the same row downloads the ZIP and opens the share sheet.
 The ZIP includes clients, contacts, projects, lists, entries, payments, comments, contact
 history, current docs and their files. It includes teammates, roles, access and who is on each
 project. You also get the chats, attachments, files and folders you can open, except items in
-the Bin. Company memory comes in full, with the standing rules and social posts. Import
-restores clients, contacts, projects and entries. Keep the other files for reference.
+the Bin. Company memory comes in full, with the standing rules and social posts. It also holds
+who each task is with and how it repeats, every change to entries, earlier doc versions and the
+last number in each numbering series. Import restores clients, contacts, projects and entries.
+Keep the other files for reference.
 
 It is not a full backup. Credentials, sessions and bank details stay out. See README.txt for
 details.
