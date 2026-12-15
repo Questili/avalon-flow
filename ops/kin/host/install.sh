@@ -1,13 +1,28 @@
 #!/usr/bin/env bash
 # Stage this file as /root/install.sh from the checked release. No login or pairing tokens here.
 set -euo pipefail
+usage() {
+  echo "Usage: install.sh [--dry-run] [--support-email <address>] <commit SHA>" >&2
+  exit 2
+}
 dry=no
-if [ "${1:-}" = --dry-run ]; then dry=yes; shift; fi
-if [ "$#" -ne 1 ] || ! [[ "$1" =~ ^[0-9a-f]{7,40}$ ]]; then
-  echo "Usage: install.sh [--dry-run] <commit SHA>" >&2
+# What Settings → Get help shows the client; KIN_SUPPORT_EMAIL in root's environment works too.
+support="${KIN_SUPPORT_EMAIL:-support@avalonflow.com}"
+while [ "$#" -gt 1 ]; do
+  case "$1" in
+    --dry-run) dry=yes ;;
+    --support-email) support="$2"; shift ;;
+    *) usage ;;
+  esac
+  shift
+done
+if [ "$#" -ne 1 ] || ! [[ "$1" =~ ^[0-9a-f]{7,40}$ ]]; then usage; fi
+commit="$1"
+# The server shows only a plain address (parseKinSupportContact), and this one goes into an env file.
+if [ "${#support}" -gt 254 ] || ! [[ "$support" =~ ^[A-Za-z0-9_.+-]+@[A-Za-z0-9-]+(\.[A-Za-z0-9-]+)+$ ]]; then
+  echo "The support address must be a plain email address, like support@avalonflow.com." >&2
   exit 2
 fi
-commit="$1"
 repo=https://github.com/Questili/avalon-flow
 root=/root/kin-ops
 host="$root/ops/kin/host"
@@ -103,15 +118,26 @@ if [ "$dry" = no ]; then
   ' bash "$node" "$vp"
 fi
 
-echo "3. kin: clone main if ~/t3code is absent; copy .env.example only if .env is missing; update.sh $commit checks kin-current before building, testing and starting."
+echo "3. kin: clone main if ~/t3code is absent; copy .env.example only if .env is missing; add KIN_SUPPORT_EMAIL=$support to ~/.t3/service.env only if it sets none; update.sh $commit checks kin-current before building, testing and starting."
 if [ "$dry" = no ]; then
+  # A KIN_SUPPORT_EMAIL line already there, even an empty one, is the operator's and stays.
   # shellcheck disable=SC2016 # the positional arguments belong to kin's shell.
   kin bash -eu -c '
     [ -d t3code/.git ] || git clone --branch main "$1" t3code
+    env_file=.t3/service.env
+    if ! grep -Eqs "^[[:space:]]*(export[[:space:]]+)?KIN_SUPPORT_EMAIL[[:space:]]*=" "$env_file"; then
+      mkdir -p -m 700 .t3
+      (
+        umask 077
+        if [ -s "$env_file" ] && [ -n "$(tail -c1 "$env_file")" ]; then echo >>"$env_file"; fi
+        echo "KIN_SUPPORT_EMAIL=$3" >>"$env_file"
+      )
+      echo "Added KIN_SUPPORT_EMAIL=$3 to ~/.t3/service.env; a server already running shows it after its next restart."
+    fi
     cd t3code
     [ -f .env ] || cp .env.example .env
     exec ops/kin/host/update.sh "$2"
-  ' bash "$repo" "$sha"
+  ' bash "$repo" "$sha" "$support"
 fi
 
 echo "4. Root: rerun setup.sh at the same commit; reconcile and verify tools, build, services, backups and sandbox."

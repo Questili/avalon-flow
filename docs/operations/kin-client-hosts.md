@@ -103,7 +103,7 @@ If the owner later turns on the agent fence (`KIN_AGENT_FENCE=on`), fenced agent
 - Phone notifications: set up the keys as in [Phone notifications](../../ops/kin/host/README.md#phone-notifications).
 - Run `health.sh` once more. Exit 0, every line `OK`.
 - Add the host to your hosts file. Its line in `fleet-health.sh` ends in `OK`.
-- Support contact: set `KIN_SUPPORT_EMAIL=support@avalonflow.com` in `~kin/.t3/service.env` (add `KIN_SUPPORT_URL`, an `https://` page, if you have one) and restart `kin-server`, so **Settings → Get help** shows how to reach us. It is the address the privacy policy and terms give for support, privacy and deletion requests. Unset or malformed values show nothing.
+- Support contact: `install.sh` writes `KIN_SUPPORT_EMAIL=support@avalonflow.com` into `~kin/.t3/service.env`, so **Settings → Get help** shows how to reach us. It is the address the privacy policy and terms give for support, privacy and deletion requests. Pass `--support-email <address>` to `install.sh` (or set `KIN_SUPPORT_EMAIL` for it) to use another. A rerun or an update never changes a `KIN_SUPPORT_EMAIL` line already there, even an empty one. To change the address or add `KIN_SUPPORT_URL` (an `https://` page), edit `service.env` and restart `kin-server`; unset or malformed values show nothing. Neither `update.sh` nor `setup.sh` writes `service.env`, so a host installed before `install.sh` did this has no address until you add the line by hand.
 
 ## 2. Routine
 

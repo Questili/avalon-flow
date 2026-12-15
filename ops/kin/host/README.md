@@ -50,7 +50,7 @@ sudo -iu kin ./t3code/ops/kin/host/health.sh            # add --json for one obj
 sudo -iu kin ./t3code/ops/kin/host/update.sh <commit>   # later releases
 ```
 
-`install.sh --dry-run <commit>` prints the plan without root, network or writes. The installer fast-forwards a clean root clone to the named commit, verifies the runner’s Node download against its SHA-256 checksum and runs the steps below. Retry the same command after an interruption. It preserves an existing `.env` and skips a build already current. The server runs from `~/kin-current`, not the source clone.
+`install.sh --dry-run <commit>` prints the plan without root, network or writes. The installer fast-forwards a clean root clone to the named commit, verifies the runner’s Node download against its SHA-256 checksum and runs the steps below. Retry the same command after an interruption. It preserves an existing `.env` and skips a build already current. It adds the support address **Settings → Get help** shows (`KIN_SUPPORT_EMAIL`, by default `support@avalonflow.com`, or `--support-email <address>`) to `~/.t3/service.env` only when that file sets none. The server runs from `~/kin-current`, not the source clone.
 
 **Finish by hand.** The installer prints the pairing command, not a link. A fresh server can be running while install and health still exit nonzero for missing backups and sign-in.
 
