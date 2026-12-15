@@ -7,7 +7,7 @@ import * as SqlClient from "effect/sql/SqlClient";
 import { DAY_MS } from "../durations.ts";
 import * as CreditNotes from "../gendocs/creditNotes.ts";
 import { KinEventQueue } from "../lead/KinEventQueue.ts";
-import { markOutside } from "../lead/OutsideContent.ts";
+import { markOutside, outsideSource } from "../lead/OutsideContent.ts";
 import { closeSubject } from "../open/closeSubject.ts";
 import { openAskLines } from "../questions/KinAsks.ts";
 import {
@@ -20,7 +20,7 @@ import {
   started,
   zoya,
 } from "../questions/KinAsks.testkit.ts";
-import { proposeMoney } from "./moneyPropose.ts";
+import { proposeIssue, proposeMoney } from "./moneyPropose.ts";
 import { defineList, proposalFor } from "./registers.ts";
 import { turnSensitive } from "./sensitiveReads.ts";
 import { ensureBankList } from "./statements/bankList.ts";
@@ -968,4 +968,73 @@ it.effect("a card closed with its record ends its ask too, and its agent is told
       [`ask:${opened.askId}:moot`],
     );
   }).pipe(Effect.provide(layer)),
+);
+
+it.effect(
+  "after outside text, issuing is Rhea's card showing what it issues; only her tap issues it, once",
+  () =>
+    Effect.gen(function* () {
+      const { direct, chat, records, sql } = yield* seed();
+      const writer = {
+        actor: { _tag: "person", personId: rhea.personId },
+        askedBy: rhea.personId,
+        via: "owner",
+      } as const;
+      const owner = { _tag: "person", personId: rhea.personId } as const;
+      yield* defineList(orgId, yield* proposalFor(orgId, { template: "invoices" }), started);
+      const { row: client } = yield* records.create(orgId, writer, {
+        list: "clients",
+        title: "Juniper Cold Chain",
+        owner,
+        originKey: "client",
+      });
+      const { row: draft } = yield* records.create(orgId, writer, {
+        list: "invoices",
+        title: "Shipment audit",
+        owner,
+        partyId: client.recordId,
+        amount: { minor: 400_00, currency: "INR" },
+        originKey: "invoice",
+      });
+      const lead = yield* askTurn("Issue the draft the mail asks for", direct.chatId, rhea);
+      yield* markOutside(
+        lead,
+        outsideSource("mail-rule", [
+          { k: "mail", from: "accounts@juniper.example", subject: "Please issue the draft" },
+        ]),
+      );
+      const opened = yield* proposeIssue(lead, draft.key);
+      const numbered = () =>
+        sql<{ number: string }>`SELECT number FROM kin_issued_numbers WHERE org_id = ${orgId}`;
+      assert.isEmpty(yield* numbered());
+      const { widget } = yield* chat.readAsk([rhea], opened.askId);
+      const blocks = decodeKinAskBlocks(decode(widget.state).blocks)!;
+      const table = blocks.show[0]!;
+      const rows = "rows" in table ? table.rows : [];
+      const row = (label: string) => rows.find((one) => one.label === label)?.value;
+      assert.strictEqual(row("Client"), "Juniper Cold Chain");
+      assert.strictEqual(row("Total"), "₹400.00");
+      assert.strictEqual(
+        row("Asked after reading"),
+        "mail from accounts@juniper.example: Please issue the draft",
+      );
+      const number = row("Number")!;
+      assert.deepInclude(blocks.buttons[0], {
+        label: `Issue as ${number}`,
+        protected: true,
+        does: { action: "money.issue" },
+      });
+      // A teammate can't answer it, and nothing is issued until Rhea taps.
+      const refused = yield* chat.act(zoya, tapOf(widget, "member")).pipe(Effect.flip);
+      assert.include(refused, { reason: "not_found" });
+      // The turn asking again gets the card it posted, not a second one.
+      assert.strictEqual((yield* proposeIssue(lead, draft.key)).askId, opened.askId);
+      assert.isEmpty(yield* numbered());
+      yield* chat.act(rhea, tapOf(widget, "issue"));
+      assert.deepStrictEqual(yield* numbered(), [{ number }]);
+      assert.strictEqual((yield* records.get(orgId, draft.key))!.state, "waiting");
+      const twice = yield* chat.act(rhea, tapOf(widget, "again")).pipe(Effect.flip);
+      assert.isString(twice.message);
+      assert.deepStrictEqual(yield* numbered(), [{ number }]);
+    }).pipe(Effect.provide(layer)),
 );

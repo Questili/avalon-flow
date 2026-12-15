@@ -313,7 +313,7 @@ it.effect(
             clientActionId: `not-${other.personId}`,
           })
           .pipe(Effect.flip);
-        assert.oneOf(refused.reason, ["not_allowed", "not_found"]);
+        assert.oneOf("reason" in refused ? refused.reason : refused._tag, ["not_allowed", "not_found"]);
       }
       assert.deepStrictEqual(yield* ownExpenses, []);
       yield* confirm(opened.askId, "zoya-records", zoya);

@@ -101,103 +101,133 @@ export const proposeMoney = (
     Effect.gen(function* () {
       const action = select(input);
       if ("refusal" in action) return yield* refuseAsk(action.refusal);
-      const asks = yield* KinAsks;
-      // What someone paid is put to them, teammate or not: every other kind to the owner level.
-      const owed = action.kind === "owed_expense";
-      const { target, direct } = yield* askRecipient(lead, chatId, input.to, !owed);
-      const request = askRequest(lead, chatId, target, "money_propose", input);
-      const previous = yield* asks.retry(request);
-      if (previous !== undefined) {
-        yield* sensitiveShown(lead);
-        yield* endCarry(lead, "sensitive_read");
-        return askReceipt(previous);
-      }
-      const prepared = yield* prepareForCall(
+      return yield* openMoneyCard(
         lead,
         chatId,
+        "money_propose",
+        input,
+        input.to,
         MONEY_ACTIONS[action.kind],
         action.given,
       );
-      const plan = prepared.plan;
-      if (!isBuilt(plan.kind)) return yield* refuseAsk("Choose a supported money proposal.");
-      // What a partner paid is put to them alone, in their own chat with the agent.
-      if (plan.kind === "owed_expense" && (target !== plan.personId || direct !== plan.personId))
-        return yield* refuseAsk(
-          `What ${plan.name} paid goes on a card to ${plan.name} alone, in their own chat with you: leave to out there. Nothing was put to anyone.`,
-        );
-      // An expense a partner paid has no entry until their tap: the charge itself is its subject.
-      const primary =
-        plan.kind === "record_payment" && "bankKey" in plan
-          ? plan.bankKey
-          : "key" in plan
-            ? plan.key
-            : plan.kind === "owed_expense"
-              ? owedAbout(plan)
-              : plan.kind === "repay_partner"
-                ? plan.entries[0]?.key
-                : undefined;
-      const hasLongFacts = prepared.line.length > 200;
-      const line = hasLongFacts ? "See the exact figures above." : prepared.line;
-      const label = prepared.button;
-      // A client that draws no blocks shows the detail: it states every figure the blocks do.
-      const facts = (prepared.show ?? []).flatMap((block) =>
-        "text" in block
-          ? [block.text]
-          : "rows" in block
-            ? block.rows.map((row) =>
-                row.was === undefined
-                  ? `${row.label}: ${row.value}`
-                  : `${row.label}: ${row.was} → ${row.value}`,
-              )
-            : [],
-      );
-      const detail =
-        facts.length > 0
-          ? capText([prepared.line, ...facts].join("\n"), 2000)
-          : hasLongFacts
-            ? prepared.line
-            : undefined;
-      const blocks: KinAskBlocks = {
-        v: KIN_ASK_BLOCKS_VERSION,
-        show: [
-          ...(prepared.show ?? []),
-          ...(hasLongFacts
-            ? [
-                {
-                  type: "text" as const,
-                  text: prepared.line,
-                  fallback: capText(prepared.line, 600),
-                },
-              ]
-            : []),
-        ],
-        ask: [],
-        buttons: [
-          {
-            id: "option-1",
-            label,
-            line,
-            main: true,
-            protected: true,
-            does: { action: MONEY_ACTIONS[action.kind] },
-          },
-          { id: "option-2", label: "Not now", does: "answer" },
-        ],
-      };
-      const opened = yield* asks.open({
-        ...request,
-        question: label + "?",
-        options: [{ label }, { label: "Not now" }],
-        ...(detail === undefined ? {} : { detail }),
-        about: primary === undefined ? [] : [primary],
-        plans: [{ plan, label, line }],
-        blocks,
-      });
-      yield* sensitiveShown(lead);
-      yield* endCarry(lead, "sensitive_read");
-      return askReceipt(opened);
     }),
   );
+
+/**
+ * `kin_issue` after outside text: the owner's Issue card for `entry`, and nothing issued. A retry
+ * of the call answers with the card it already posted.
+ */
+export const proposeIssue = (
+  caller: Effect.Success<ReturnType<typeof resolveLead>>,
+  entry: string,
+) =>
+  inAskTurn(caller, "kin_issue", { entry }, (lead, chatId) =>
+    openMoneyCard(lead, chatId, "kin_issue", { entry }, undefined, "money.issue", {
+      target: entry,
+    }),
+  );
+
+const openMoneyCard = Effect.fn("KinMoneyPropose.openCard")(function* (
+  lead: Parameters<typeof askRecipient>[0],
+  chatId: Parameters<typeof askRecipient>[1],
+  tool: "money_propose" | "kin_issue",
+  input: unknown,
+  to: string | undefined,
+  name: (typeof MONEY_ACTIONS)[Kind] | "money.issue",
+  given: unknown,
+) {
+  const asks = yield* KinAsks;
+  // What someone paid is put to them, teammate or not: every other kind to the owner level.
+  const owed = name === MONEY_ACTIONS.owed_expense;
+  const { target, direct } = yield* askRecipient(lead, chatId, to, !owed);
+  const request = askRequest(lead, chatId, target, tool, input);
+  const previous = yield* asks.retry(request);
+  if (previous !== undefined) {
+    yield* sensitiveShown(lead);
+    yield* endCarry(lead, "sensitive_read");
+    return askReceipt(previous);
+  }
+  const prepared = yield* prepareForCall(lead, chatId, name, given);
+  const plan = prepared.plan;
+  if (!(isBuilt(plan.kind) || plan.kind === "issue_invoice"))
+    return yield* refuseAsk("Choose a supported money proposal.");
+  // What a partner paid is put to them alone, in their own chat with the agent.
+  if (plan.kind === "owed_expense" && (target !== plan.personId || direct !== plan.personId))
+    return yield* refuseAsk(
+      `What ${plan.name} paid goes on a card to ${plan.name} alone, in their own chat with you: leave to out there. Nothing was put to anyone.`,
+    );
+  // An expense a partner paid has no entry until their tap: the charge itself is its subject.
+  const primary =
+    plan.kind === "record_payment" && "bankKey" in plan
+      ? plan.bankKey
+      : "key" in plan
+        ? plan.key
+        : plan.kind === "owed_expense"
+          ? owedAbout(plan)
+          : plan.kind === "repay_partner"
+            ? plan.entries[0]?.key
+            : undefined;
+  const hasLongFacts = prepared.line.length > 200;
+  const line = hasLongFacts ? "See the exact figures above." : prepared.line;
+  const label = prepared.button;
+  // A client that draws no blocks shows the detail: it states every figure the blocks do.
+  const facts = (prepared.show ?? []).flatMap((block) =>
+    "text" in block
+      ? [block.text]
+      : "rows" in block
+        ? block.rows.map((row) =>
+            row.was === undefined
+              ? `${row.label}: ${row.value}`
+              : `${row.label}: ${row.was} → ${row.value}`,
+          )
+        : [],
+  );
+  const detail =
+    facts.length > 0
+      ? capText([prepared.line, ...facts].join("\n"), 2000)
+      : hasLongFacts
+        ? prepared.line
+        : undefined;
+  const blocks: KinAskBlocks = {
+    v: KIN_ASK_BLOCKS_VERSION,
+    show: [
+      ...(prepared.show ?? []),
+      ...(hasLongFacts
+        ? [
+            {
+              type: "text" as const,
+              text: prepared.line,
+              fallback: capText(prepared.line, 600),
+            },
+          ]
+        : []),
+    ],
+    ask: [],
+    buttons: [
+      {
+        id: "option-1",
+        label,
+        line,
+        main: true,
+        protected: true,
+        does: { action: name },
+      },
+      { id: "option-2", label: "Not now", does: "answer" },
+    ],
+  };
+  const opened = yield* asks.open({
+    ...request,
+    question: label + "?",
+    options: [{ label }, { label: "Not now" }],
+    ...(detail === undefined ? {} : { detail }),
+    about: primary === undefined ? [] : [primary],
+    plans: [{ plan, label, line }],
+    blocks,
+  });
+  yield* sensitiveShown(lead);
+  yield* endCarry(lead, "sensitive_read");
+  return askReceipt(opened);
+});
 
 export const moneyPropose = Effect.fn("KinMoneyPropose.propose")(function* (
   scope: McpInvocationScope,

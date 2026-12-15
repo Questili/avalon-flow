@@ -729,6 +729,32 @@ const FIXTURES = {
       witness: env.records.get(orgId, expense.key).pipe(Effect.map((row) => row?.fieldsJson)),
     };
   }),
+  "money.issue": Effect.fn("test.issue")(function* (env: Env) {
+    yield* invoicesList;
+    const { row: client } = yield* env.records.create(orgId, writer, {
+      list: "clients",
+      title: "Client draft 035",
+      owner,
+      originKey: "client-draft-035",
+    });
+    const { row: draft } = yield* env.records.create(orgId, writer, {
+      list: "invoices",
+      title: "Cold storage draft 035",
+      owner,
+      partyId: client.recordId,
+      amount: INR(500),
+      originKey: "invoice-draft-035",
+    });
+    const ctx = yield* agentCtx(env);
+    const input = { target: draft.key };
+    return {
+      ready: { input, ctx },
+      change: env.records.update(orgId, writer, draft.key, { notes: "Checked the figures." }),
+      again: Effect.succeed({ input, ctx }),
+      witness: env.sql`SELECT number FROM kin_issued_numbers
+        WHERE org_id = ${orgId} AND record_id = ${draft.recordId}`,
+    };
+  }),
   "mail.send": (env: Env) => mailFixture(env, "mail.send"),
   "mail.cancel": (env: Env) => mailFixture(env, "mail.cancel"),
 } satisfies Record<ActionName, unknown>;
@@ -893,6 +919,7 @@ it("who may tap each action is the owner level, but for a task's own people and 
       "money.invoice_amount": ["owner_level", true],
       "money.owed_expense": ["turn_people", true],
       "money.repay_partner": ["owner_level", true],
+      "money.issue": ["owner_level", true],
       "mail.send": ["owner_level", true],
       "mail.cancel": ["owner_level", true],
     },

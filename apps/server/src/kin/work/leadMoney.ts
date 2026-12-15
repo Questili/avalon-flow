@@ -47,7 +47,8 @@ import {
   takeBackQuestion,
 } from "../gendocs/receiptProposals.ts";
 import { KinDocRenderer } from "../gendocs/render.ts";
-import { turnChat } from "../lead/Audience.ts";
+import { turnAsker, turnChat } from "../lead/Audience.ts";
+import { outsideStamp, renderSource } from "../lead/OutsideContent.ts";
 import { KinLevelGate } from "../lead/LevelGate.ts";
 import * as CardActions from "../widgets/cardActions.ts";
 import { sealPlans } from "../widgets/cardPlans.ts";
@@ -1520,13 +1521,20 @@ const runProfile = Effect.fnUntraced(function* (lead: Lead, input: typeof Profil
         now: yield* Clock.currentTimeMillis,
       });
       // Bank details and tax ids go on invoices: they change only by the owner's own Confirm.
+      const stamp = yield* outsideStamp(lead);
+      const read =
+        stamp === undefined
+          ? []
+          : [
+              `Asked after reading: ${renderSource(stamp, true, (yield* turnAsker(lead)) ?? undefined)}`,
+            ];
       yield* askOwner(
         lead,
         {
           chatId: chat.chatId,
           clientMessageId: `kin-profile:${changeId}`,
           question: "Change the company profile?",
-          detail: lines.join("\n"),
+          detail: [...lines, ...read].join("\n"),
           yes: "Confirm",
           no: "Cancel",
           ...(taken === undefined ? {} : { image: taken.shown }),

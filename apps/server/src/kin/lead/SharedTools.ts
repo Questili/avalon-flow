@@ -21,7 +21,7 @@ import { triageToolAllowed } from "./outsideTriage.ts";
 import { reviewToolAllowed } from "./outsideReview.ts";
 import { boundIssue } from "../github/boundIssue.ts";
 import { boundReview } from "../github/boundReview.ts";
-import { PERSONAL_RUN_REFUSAL, personalRunMayUse } from "../scheduled/personalTools.ts";
+import { scheduledRunValid } from "../scheduled/personalTools.ts";
 import { closedToTeammates, mailboxPerson, turnMailboxes } from "../connections/turnMailbox.ts";
 import { secretAddressee, teammateAlone } from "./secretAddressee.ts";
 
@@ -406,7 +406,7 @@ export { secretAddressee };
 export const toolRefusal = Effect.fn("KinSharedTools.refusal")(
   function* (turn: Turn, name: string, args: unknown, confined = false) {
     if (yield* aborted(turn)) return SHARED_REFUSAL;
-    if ((yield* personalRunMayUse(turn, name, args)) === false) return PERSONAL_RUN_REFUSAL;
+    if (!(yield* scheduledRunValid(turn))) return SHARED_REFUSAL;
     if (confined) return undefined;
     const refusal =
       name === "money_in_check"

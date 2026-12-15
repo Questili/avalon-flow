@@ -48,7 +48,6 @@ import {
 import { KinChatRepository } from "../chat/KinChatRepository.ts";
 import { KinChatService, type ServiceError } from "../chat/KinChatServiceKey.ts";
 import type { PersonIdentity } from "../chat/KinIdentity.ts";
-import { redactMailSecrets } from "../connections/mailSecretGuard.ts";
 import { confinedAsker, markPrivate, privateTo } from "../connections/privateTurn.ts";
 import { DAY_MS } from "../durations.ts";
 import { KinEventQueue } from "../lead/KinEventQueue.ts";
@@ -2095,7 +2094,7 @@ export const askTurn = Effect.fn("KinAsks.turn")(function* (input: {
       settled === undefined
         ? answer.outcome
         : settled.edited && settled.state === "sent"
-          ? `What went, as edited by ${answer.name}:\nSubject: ${settled.subject === null ? "" : redactMailSecrets(settled.subject, { subjectMode: true }).text}\nBody:\n${settled.body}`
+          ? `What went, as edited by ${answer.name}:\nSubject: ${settled.subject ?? ""}\nBody:\n${settled.body}`
           : settled.state === "failed"
             ? (settled.reason ?? undefined)
             : undefined,
