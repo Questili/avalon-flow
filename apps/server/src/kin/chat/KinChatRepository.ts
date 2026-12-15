@@ -44,7 +44,7 @@ import {
   KinChatError,
   KinChatHistoryInput,
   type KinChatHistoryResult,
-  kinIsPage,
+  kinAsPage,
   kinInvoiceChatRecordId,
   ThreadId,
   IsoDateTime,
@@ -1512,10 +1512,7 @@ const make = Effect.gen(function* () {
   /** The stored form and body: the brief's page, or a card's empty message it joins, opens headed. */
   const briefed = (form: "page" | "brief" | null, body: string, prior = "") => ({
     form: form === "page" ? ("brief" as const) : form,
-    body:
-      form === "page" && prior === "" && body !== "" && !kinIsPage(body)
-        ? `## Today\n\n${body}`
-        : body,
+    body: form === "page" && prior === "" ? kinAsPage(body) : body,
   });
   const replyCard = Effect.fn("KinChatRepository.replyCard")(
     function* (input: ReplyScope) {
@@ -2889,9 +2886,9 @@ const make = Effect.gen(function* () {
                     message: "Avalon Flow message author identity conflict.",
                   });
                 if (
-                  // The brief's page is stored under the heading Kin gave it (`briefed`).
+                  // The brief's page is stored with the headings Kin gave it (`briefed`).
                   (existing.value.body !== input.body &&
-                    existing.value.body !== `## Today\n\n${input.body}`) ||
+                    existing.value.body !== kinAsPage(input.body)) ||
                   existing.value.intent !== input.intent ||
                   existing.value.replyTo !== input.replyTo ||
                   existing.value.widgetId !== input.widgetId ||

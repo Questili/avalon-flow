@@ -232,6 +232,9 @@ function namedFigure(cash: KinCash, balance: KinNamedFigure, now: Date): KinBank
         ? `${KIN_MONEY_HOME.statementWord}, ${dateOnly(statementDay, now)}`
         : KIN_MONEY_HOME.asOfWord(dayLabel(statementDay, now));
   const who = accounts === 1 ? balance.label : KIN_MONEY_HOME.accounts(accounts);
+  // The host's note on it, such as alert mails since then that were set aside.
+  const noted = (source: string) =>
+    balance.line === undefined ? source : `${source} · ${balance.line}`;
   const estimated = estimate?.values[0];
   if (estimated !== undefined) {
     const amount = `about ${kinMoneyText(estimated)}`;
@@ -240,7 +243,9 @@ function namedFigure(cash: KinCash, balance: KinNamedFigure, now: Date): KinBank
       amount,
       basis: "estimate",
       large: amount.length <= 22,
-      source: KIN_MONEY_HOME.estimateMadeOf(exact(value), dateOnly(statementDay, now), parts),
+      source: noted(
+        KIN_MONEY_HOME.estimateMadeOf(exact(value), dateOnly(statementDay, now), parts),
+      ),
       since: null,
     };
   }
@@ -250,7 +255,7 @@ function namedFigure(cash: KinCash, balance: KinNamedFigure, now: Date): KinBank
     amount,
     basis: "bank",
     large: amount.length <= 16,
-    source: `${who} · ${when}`,
+    source: noted(`${who} · ${when}`),
     since: parts.length === 0 ? null : KIN_MONEY_HOME.since(parts),
   };
 }

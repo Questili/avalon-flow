@@ -151,7 +151,8 @@ describe("Your mailbox", () => {
       expect(host.finished).toEqual([
         { orgId: "org-1", response: "https://kin.invented/oauth/return?state=s&code=y" },
       ]);
-      expect(popup.closed).toBe(true);
+      // A window that was on its way to another address reports closed a moment after close().
+      await expect.poll(() => popup.closed).toBe(true);
     } finally {
       popup.close();
     }

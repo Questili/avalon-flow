@@ -76,7 +76,7 @@ export class KinAttachmentStore extends Context.Service<
     /** Keeps a picture Kin drew as a new image file of Kin's, read as any chat image is. */
     readonly storeImage: (
       bytes: Uint8Array,
-      extension?: "png" | "jpg" | "webp",
+      extension?: "png" | "jpg" | "webp" | "gif",
     ) => Effect.Effect<string, KinChatError>;
     /** Stores a file sent directly by a coding agent, reusing company attachment limits and storage. */
     readonly storeUpload: (input: {
