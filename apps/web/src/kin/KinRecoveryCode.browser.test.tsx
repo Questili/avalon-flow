@@ -16,6 +16,7 @@ const CODE = "INVENTED-RECOVERY-CODE-1234";
  */
 function teamHost() {
   const redeemed: string[] = [];
+  const others: string[] = [];
   const exchanged = Promise.withResolvers<{ url: string; body: string }>();
   const spy = vi.spyOn(globalThis, "fetch").mockImplementation(async (input, init) => {
     const request = new Request(input, init);
@@ -26,10 +27,18 @@ function teamHost() {
         ? Response.json({ signIn: "pair", credential: "pairing-INVENTED" })
         : new Response(null, { status: 400 });
     }
-    exchanged.resolve({ url: request.url, body });
+    // The page may ask the host other things first (its description); only the exchange counts.
+    others.push(request.url);
+    if (new URL(request.url).pathname === "/api/auth/browser-session")
+      exchanged.resolve({ url: request.url, body });
     return new Promise<Response>(() => {});
   });
-  return { redeemed, exchanged: exchanged.promise, [Symbol.dispose]: () => spy.mockRestore() };
+  return {
+    redeemed,
+    others,
+    exchanged: exchanged.promise,
+    [Symbol.dispose]: () => spy.mockRestore(),
+  };
 }
 
 describe("the hosted app's way to a recovery code", () => {
@@ -99,12 +108,11 @@ describe("the recovery entry on a host's own sign-in page", () => {
     await expect.element(screen.getByText(/Code accepted/)).toBeVisible();
     await screen.getByRole("button", { name: "Continue" }).click();
     const exchange = await host.exchanged;
-    expect(new URL(exchange.url).pathname).toBe("/api/auth/browser-session");
     expect(JSON.parse(exchange.body)).toMatchObject({ credential: "pairing-INVENTED" });
 
     const redeem = `${window.location.origin}${KIN_RECOVERY_REDEEM_ROUTE}`;
     expect(host.redeemed).toEqual([redeem, redeem]);
-    expect([...host.redeemed, exchange.url, window.location.href].join(" ")).not.toContain(CODE);
+    expect([...host.redeemed, ...host.others, window.location.href].join(" ")).not.toContain(CODE);
     expect(window.location.href).toBe(before);
   });
 });
