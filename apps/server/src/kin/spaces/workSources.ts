@@ -357,6 +357,17 @@ export const workRows = Effect.fn("KinSpaces.workRows")(function* (
               return found && (strictClient ? found.strict : found.led) ? found : undefined;
             })()
           : undefined;
+      const privateLink =
+        plan !== null &&
+        parsed !== undefined &&
+        plan.linkFields.some((field) => {
+          const raw = parsed[field.key];
+          return (
+            typeof raw === "string" &&
+            field.link !== undefined &&
+            links.get(`${field.link}:${raw}`)?.private === true
+          );
+        });
       return {
         key: row.key,
         rev: row.rev,
@@ -370,7 +381,9 @@ export const workRows = Effect.fn("KinSpaces.workRows")(function* (
           remove: false,
           ...(customDef?.moves ? { states: allowedNextStates(customDef, row.state) } : {}),
         },
-        ...(row.private || party?.private || list === "invoices" ? { sensitive: true } : {}),
+        ...(row.private || party?.private || privateLink || list === "invoices"
+          ? { sensitive: true }
+          : {}),
         values: {
           ...(plan && parsed ? registerValues(plan.storedFields, parsed, links) : {}),
           ...(extra.length && parsed ? customValues(extra, parsed) : {}),

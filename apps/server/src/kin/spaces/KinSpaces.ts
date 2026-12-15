@@ -2097,9 +2097,33 @@ const hasHiddenValue = (row: KinSpaceRow, columns: ReadonlyArray<string>): boole
     return value !== undefined && value !== null && value !== "";
   });
 
-const rowSensitive = (row: KinSpaceRow, list?: LoadedList): boolean =>
-  row.sensitive === true ||
-  (list?.hiddenColumns !== undefined && hasHiddenValue(row, list.hiddenColumns));
+const usedHiddenFields = (
+  list: LoadedList,
+  fields: ReadonlyArray<string | undefined>,
+): ReadonlyArray<string> => {
+  if (list.hiddenColumns === undefined || list.hiddenColumns.length === 0) return [];
+  const hidden = new Set(list.hiddenColumns);
+  const used: Array<string> = [];
+  for (const field of fields) {
+    if (field !== undefined && hidden.has(field) && !used.includes(field)) used.push(field);
+  }
+  return used;
+};
+
+const partSensitive = (
+  list: LoadedList,
+  kept: ReadonlyArray<KinSpaceRow>,
+  source: KinSpaceSource,
+  fields: ReadonlyArray<string | undefined>,
+): boolean => {
+  if (kept.some((row) => row.sensitive === true)) return true;
+  if (list.hiddenColumns === undefined || list.hiddenColumns.length === 0) return false;
+  const whereHidden = usedHiddenFields(list, source.where?.map((clause) => clause.field) ?? []);
+  if (whereHidden.length > 0 && list.rows.some((row) => hasHiddenValue(row, whereHidden)))
+    return true;
+  const used = usedHiddenFields(list, [...fields, source.sort?.field]);
+  return used.length > 0 && kept.some((row) => hasHiddenValue(row, used));
+};
 
 const summariesForPages = Effect.fn("KinSpaces.summariesForPages")(function* (
   pages: ReadonlyArray<{ readonly page: KinSpacePage; readonly param?: string }>,
@@ -2133,11 +2157,20 @@ const summariesForPages = Effect.fn("KinSpaces.summariesForPages")(function* (
         const list = focused.find((one) => one.list === block.source.list);
         if (list === undefined) continue;
         const kept = sourceRowsCached(cache, block.source, list, context, true);
-        if (!hasSensitive && kept.some((row) => rowSensitive(row, list))) hasSensitive = true;
         const groupBy =
           block.layout === "board"
             ? (block.groupBy ?? list.fields.find(kinSpaceFits.group)?.name)
             : block.groupBy;
+        if (
+          !hasSensitive &&
+          partSensitive(list, kept, block.source, [
+            ...block.columns,
+            block.total,
+            groupBy,
+            block.layout === "calendar" ? block.dateField : undefined,
+          ])
+        )
+          hasSensitive = true;
         const sumField = block.total;
         const currency =
           sumField === undefined ? null : kinSpaceCurrencyOf({ op: "sum", field: sumField }, kept);
@@ -2198,15 +2231,16 @@ const summariesForPages = Effect.fn("KinSpaces.summariesForPages")(function* (
         const list = listByName.get(block.source.list);
         if (list === undefined) continue;
         const kept = sourceRowsCached(cache, block.source, list, context, false);
-        if (!hasSensitive && kept.some((row) => rowSensitive(row, list))) hasSensitive = true;
         const sumField = block.agg.op === "sum" ? block.agg.field : undefined;
+        const along = block.type === "chart" ? block.axis : block.groupBy;
+        if (!hasSensitive && partSensitive(list, kept, block.source, [sumField, along]))
+          hasSensitive = true;
         const currency = kinSpaceCurrencyOf(block.agg, kept);
         const sums = kinSpaceAggregate(block.agg, kept, currency);
         const unseen =
           sumField !== undefined &&
           kept.length > 0 &&
           kept.every((row) => kinSpaceValueKey(row.values[sumField]) === null);
-        const along = block.type === "chart" ? block.axis : block.groupBy;
         const groups =
           along === undefined
             ? undefined
@@ -2608,13 +2642,8 @@ export const viewWithMeta = Effect.fn("KinSpaces.viewWithMeta")(function* (
     summaries = summarized.summaries;
     const listSensitive =
       !fieldsOnly &&
-      lists.some((one) => one.page?.private || one.rows.some((row) => rowSensitive(row, one)));
-    const openedSensitive = opened.some((one) =>
-      rowSensitive(
-        one.row,
-        lists.find((list) => list.list === one.list),
-      ),
-    );
+      lists.some((one) => one.page?.private || one.rows.some((row) => row.sensitive === true));
+    const openedSensitive = opened.some((one) => one.row.sensitive === true);
     hasSensitive = summarized.hasSensitive || listSensitive || openedSensitive;
   }
   const processes =
