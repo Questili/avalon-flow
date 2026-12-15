@@ -231,6 +231,16 @@ export const workRows = Effect.fn("KinSpaces.workRows")(function* (
     };
   }
   const plan = customDef ? yield* customPlan(orgId, viewer, customDef) : null;
+  const hiddenColumns =
+    plan === null
+      ? []
+      : [
+          ...(plan.hasAmount ? ["amount"] : []),
+          ...plan.storedFields
+            .filter((field) => field.sensitive || field.type === "money")
+            .map((field) => field.key),
+        ];
+  const hiddenMeta = hiddenColumns.length > 0 ? { hiddenColumns } : {};
   const registerId = customDef?.id ?? list;
   const sql = yield* SqlClient.SqlClient;
   const due = list === "invoices" && viewer._tag === "ownerLevel" ? invoiceDue(sql) : sql`r.due_at`;
@@ -390,7 +400,8 @@ export const workRows = Effect.fn("KinSpaces.workRows")(function* (
       };
     });
   });
-  if (page?.limit === 0) return { rows: page.openKey ? yield* select(page.openKey) : [] };
+  if (page?.limit === 0)
+    return { rows: page.openKey ? yield* select(page.openKey) : [], ...hiddenMeta };
   const rows = paged && (!stats || stats.n <= page.offset) ? [] : yield* select();
   const opened =
     page?.openKey && !rows.some((row) => row.key === page.openKey)
@@ -398,6 +409,7 @@ export const workRows = Effect.fn("KinSpaces.workRows")(function* (
       : undefined;
   return {
     rows,
+    ...hiddenMeta,
     ...(opened !== undefined ? { opened } : {}),
     ...(stats
       ? {

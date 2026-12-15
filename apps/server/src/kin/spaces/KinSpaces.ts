@@ -462,6 +462,8 @@ interface LoadedList {
     private: boolean;
   };
   readonly opened?: KinSpaceRow | undefined;
+  /** Custom-list sensitive/money columns actually present for this viewer (never on wire). */
+  readonly hiddenColumns?: ReadonlyArray<string>;
   /** Every key this reader may see in the list, built on first need. */
   keys?: ReadonlySet<string>;
 }
@@ -2089,6 +2091,16 @@ const missingCounts = (
   return counts.length > 0 ? counts : undefined;
 };
 
+const hasHiddenValue = (row: KinSpaceRow, columns: ReadonlyArray<string>): boolean =>
+  columns.some((key) => {
+    const value = row.values[key];
+    return value !== undefined && value !== null && value !== "";
+  });
+
+const rowSensitive = (row: KinSpaceRow, list?: LoadedList): boolean =>
+  row.sensitive === true ||
+  (list?.hiddenColumns !== undefined && hasHiddenValue(row, list.hiddenColumns));
+
 const summariesForPages = Effect.fn("KinSpaces.summariesForPages")(function* (
   pages: ReadonlyArray<{ readonly page: KinSpacePage; readonly param?: string }>,
   lists: ReadonlyArray<LoadedList>,
@@ -2121,7 +2133,7 @@ const summariesForPages = Effect.fn("KinSpaces.summariesForPages")(function* (
         const list = focused.find((one) => one.list === block.source.list);
         if (list === undefined) continue;
         const kept = sourceRowsCached(cache, block.source, list, context, true);
-        if (!hasSensitive && kept.some((row) => row.sensitive === true)) hasSensitive = true;
+        if (!hasSensitive && kept.some((row) => rowSensitive(row, list))) hasSensitive = true;
         const groupBy =
           block.layout === "board"
             ? (block.groupBy ?? list.fields.find(kinSpaceFits.group)?.name)
@@ -2186,7 +2198,7 @@ const summariesForPages = Effect.fn("KinSpaces.summariesForPages")(function* (
         const list = listByName.get(block.source.list);
         if (list === undefined) continue;
         const kept = sourceRowsCached(cache, block.source, list, context, false);
-        if (!hasSensitive && kept.some((row) => row.sensitive === true)) hasSensitive = true;
+        if (!hasSensitive && kept.some((row) => rowSensitive(row, list))) hasSensitive = true;
         const sumField = block.agg.op === "sum" ? block.agg.field : undefined;
         const currency = kinSpaceCurrencyOf(block.agg, kept);
         const sums = kinSpaceAggregate(block.agg, kept, currency);
@@ -2596,8 +2608,13 @@ export const viewWithMeta = Effect.fn("KinSpaces.viewWithMeta")(function* (
     summaries = summarized.summaries;
     const listSensitive =
       !fieldsOnly &&
-      lists.some((one) => one.page?.private || one.rows.some((row) => row.sensitive === true));
-    const openedSensitive = opened.some((one) => one.row.sensitive === true);
+      lists.some((one) => one.page?.private || one.rows.some((row) => rowSensitive(row, one)));
+    const openedSensitive = opened.some((one) =>
+      rowSensitive(
+        one.row,
+        lists.find((list) => list.list === one.list),
+      ),
+    );
     hasSensitive = summarized.hasSensitive || listSensitive || openedSensitive;
   }
   const processes =
