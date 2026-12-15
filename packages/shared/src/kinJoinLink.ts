@@ -6,6 +6,23 @@ export const KIN_INVITE_LINK_PATH = "/kin/invite";
 export const buildKinJoinAppLink = (scheme: string, joinLink: string): string =>
   `${scheme}://kin/join?${new URLSearchParams({ link: joinLink })}`;
 
+/**
+ * Where Avalon Flow's phone app takes an invite: an https address only that app can claim (any
+ * app can claim a scheme). The invite rides in the fragment, so it never reaches the web host.
+ */
+const KIN_APP_JOIN_LINK = "https://app.avalonflow.app/kin/join";
+const HOSTED_WRAPPER = /^https:\/\/app\.avalonflow\.app\/kin\/join#link=[^&#]+$/i;
+
+/** The invite page's "Open in the app": Avalon Flow's app by its hosted address, a fork's by scheme. */
+export const kinJoinOpenInAppLink = (appScheme: string, joinLink: string): string =>
+  appScheme === "kin"
+    ? `${KIN_APP_JOIN_LINK}#${new URLSearchParams({ link: joinLink })}`
+    : buildKinJoinAppLink(appScheme, joinLink);
+
+/** The app's route for a hosted join link: navigation reads the query, not the fragment. */
+export const kinJoinFragmentAsQuery = (path: string): string =>
+  path.replace(/^\/?kin\/join#(link=[^&#]+)$/, "kin/join?$1");
+
 export const kinLinkCandidates = (text: string): Iterable<string> =>
   text.split(/\s+/).map((word) => word.replace(/^[<("']+|[>)"',.;]+$/g, ""));
 
@@ -43,9 +60,10 @@ function readWebTarget(raw: string, url: URL): KinJoinLinkRead {
 }
 
 function readWrapper(raw: string, url: URL): KinJoinLinkRead {
-  const link = url.searchParams.get("link");
+  const hosted = url.protocol === "https:";
+  const link = (hosted ? new URLSearchParams(url.hash.slice(1)) : url.searchParams).get("link");
   if (
-    !/^[\w-]+:\/\/kin\/join\?link=[^&#]+$/i.test(raw) ||
+    !(hosted ? HOSTED_WRAPPER : /^[\w-]+:\/\/kin\/join\?link=[^&#]+$/i).test(raw) ||
     SPACE_OR_CONTROL.test(raw) ||
     link === null ||
     !URL.canParse(link)
@@ -72,6 +90,7 @@ export function inspectKinJoinLink(
     if (!web && !app && !/^[a-z][\w+.-]*:\/\//i.test(raw)) continue;
     links++;
     if (web && url.pathname === KIN_INVITE_LINK_PATH) invite = readWebTarget(raw, url);
+    if (web && `${url.origin}${url.pathname}` === KIN_APP_JOIN_LINK) invite = readWrapper(raw, url);
     if (app && kinJoinWrapperParam(url) !== null) invite = readWrapper(raw, url);
     if (links > 1 && invite._tag !== "NotALink") return { _tag: "Ambiguous" };
   }

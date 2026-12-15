@@ -239,6 +239,18 @@ describe("the Kin web app's settings", () => {
     }
   });
 
+  it("over Avalon Flow, search finds no coding page until Developer mode is on", () => {
+    const over = (codingPagesHidden: boolean) =>
+      SETTINGS_SEARCH_ITEMS.filter(
+        kinSettingsSearchHidden({ host: true, dealsOn: true, codingPagesHidden }, false),
+      ).map((item) => item.to);
+    expect(over(true)).toEqual(
+      expect.arrayContaining(["/settings/devices", "/settings/worktrees"]),
+    );
+    expect(over(true).every((to) => KIN_CODING_SETTINGS.has(to))).toBe(true);
+    expect(over(false)).toEqual([]);
+  });
+
   it("draws every row of every page in T3 Code's own build", () => {
     expect(kinSettingsShown(SETTINGS_SEARCH_ITEMS, false)).toBe(SETTINGS_SEARCH_ITEMS);
     const hidden = kinSettingsSearchHidden({ host: true, dealsOn: true }, false);

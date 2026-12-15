@@ -27,6 +27,7 @@ import {
   KinChatService,
 } from "../chat/KinChatServiceKey.ts";
 import { isNotChecked, KinConnections, type StaleAsk } from "../connections/ConnectionsService.ts";
+import { messageOutsideStamp, questionOutsideStamp, storedStamp } from "../lead/OutsideContent.ts";
 import { cardDecision } from "../memory/decisions.ts";
 import { KinMemoryChanges } from "../memory/MemoryChanges.ts";
 import { ownerLevel } from "../people/KinAccess.ts";
@@ -402,6 +403,40 @@ export const dismissChoice = Effect.fn("KinCardAnswers.dismiss")(function* (
     });
 });
 
+/**
+ * The outside-read stamp of the turn that wrote this card, if any: an ask's stored stamp,
+ * the card's posting turn (non-ask cards like list proposals), or the original question's
+ * stamp/turn (re-raised, reopened, or undo-note cards).
+ */
+const cardOutsideSource = Effect.fn("KinCardAnswers.cardOutsideSource")(function* (
+  input: Pick<Parameters<ChoiceAnswerHandler>[0], "orgId" | "widget" | "plan">,
+) {
+  const { orgId, widget, plan } = input;
+  if (
+    typeof widget.state === "object" &&
+    widget.state !== null &&
+    "askId" in widget.state &&
+    typeof widget.state.askId === "string"
+  )
+    return yield* storedStamp(orgId, `ask-source:${widget.state.askId}`);
+  const direct = yield* messageOutsideStamp(orgId, widget.messageId);
+  if (direct !== undefined) return direct;
+  const planQuestionId =
+    plan !== undefined && "questionId" in plan && typeof plan.questionId === "string"
+      ? plan.questionId
+      : undefined;
+  if (planQuestionId !== undefined) return yield* questionOutsideStamp(orgId, planQuestionId);
+  const sql = yield* SqlClient.SqlClient;
+  const [question] = yield* sql<{ questionId: string }>`SELECT question_id AS "questionId"
+    FROM kin_questions
+    WHERE org_id = ${orgId}
+      AND (widget_id = ${widget.widgetId} OR raise_widget_id = ${widget.widgetId})
+    ORDER BY asked_at DESC, question_id LIMIT 1`;
+  return question === undefined
+    ? undefined
+    : yield* questionOutsideStamp(orgId, question.questionId);
+});
+
 /** Saves the answer to memory once the tap commits, when the owner or a co-owner gave it. */
 const saveDecision = Effect.fn("KinCardAnswers.saveDecision")(function* (
   input: Parameters<ChoiceAnswerHandler>[0],
@@ -412,11 +447,13 @@ const saveDecision = Effect.fn("KinCardAnswers.saveDecision")(function* (
   const sql = yield* SqlClient.SqlClient;
   const [person] = yield* sql<{ handle: string }>`SELECT handle FROM kin_people
     WHERE org_id = ${input.orgId} AND person_id = ${input.personId}`;
+  const outsideSource = input.outsideSource ?? (yield* cardOutsideSource(input));
   const card = cardDecision({
     orgId: input.orgId,
     widget: input.widget,
     label: input.option.label,
     by: person?.handle ?? input.personId,
+    ...(outsideSource === undefined ? {} : { outsideSource }),
   });
   // A sections card is remembered in Kin's own words, never its text.
   const sections = yield* shellDecision(

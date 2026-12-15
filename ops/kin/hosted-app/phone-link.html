@@ -1,0 +1,134 @@
+<!doctype html>
+<html lang="en">
+  <head>
+    <meta charset="utf-8" />
+    <meta name="viewport" content="width=device-width, initial-scale=1" />
+    <meta name="referrer" content="no-referrer" />
+    <meta name="robots" content="noindex" />
+    <meta name="color-scheme" content="light dark" />
+    <title>Avalon Flow</title>
+    <style>
+      body {
+        font-family: system-ui, sans-serif;
+        display: grid;
+        place-items: center;
+        min-height: 90vh;
+        margin: 0;
+        padding: 24px;
+      }
+      main {
+        width: 100%;
+        max-width: 420px;
+      }
+      h1 {
+        font-size: 22px;
+        margin: 0 0 8px;
+      }
+      p {
+        line-height: 1.5;
+        opacity: 0.75;
+        margin: 0 0 16px;
+      }
+      #host {
+        opacity: 1;
+        font-weight: 600;
+      }
+      input:not([hidden]) {
+        display: block;
+        box-sizing: border-box;
+        width: 100%;
+        margin: 0 0 12px;
+        font: inherit;
+        padding: 8px 10px;
+        border-radius: 8px;
+        border: 1px solid #8886;
+        background: transparent;
+        color: inherit;
+      }
+      button,
+      a {
+        display: inline-block;
+        margin: 0 8px 8px 0;
+        font: inherit;
+        padding: 8px 14px;
+        border-radius: 8px;
+        border: 1px solid #8886;
+        background: transparent;
+        color: inherit;
+        cursor: pointer;
+        text-decoration: none;
+      }
+    </style>
+  </head>
+  <body>
+    <main>
+      <h1 id="title">Nothing to open</h1>
+      <p id="detail">This address opens the Avalon Flow phone app.</p>
+      <div id="invite" hidden>
+        <p id="host"></p>
+        <input id="link" type="text" readonly hidden aria-label="Invite link" />
+        <button id="copy" type="button">Copy invite link</button>
+        <a id="browser" href="#">Join in the browser</a>
+      </div>
+    </main>
+    <script>
+      // Where app.avalonflow.app/kin/join and /kin-oauth land when the phone app didn't take them:
+      // it isn't installed, or it is a build from before these links. They never reach a server
+      // with their secret: an invite rides in the fragment, and a sign-in's code is useless
+      // without the verifier its Avalon Flow host holds.
+      (function () {
+        var show = function (title, detail) {
+          document.getElementById("title").textContent = title;
+          document.getElementById("detail").textContent = detail;
+        };
+        var link = new URLSearchParams(location.hash.slice(1)).get("link") || "";
+        history.replaceState(null, "", location.pathname);
+        // Only a whole https invite page link, so the button never leads anywhere else.
+        var invite = null;
+        if (
+          /^https:\/\/[^/@?#\\%\s]+\/kin\/invite#[\w.-]+$/.test(link) &&
+          !/[\u0000-\u001f\u007f-\u009f]/.test(link)
+        ) {
+          try {
+            var parsed = new URL(link);
+            if (parsed.protocol === "https:" && parsed.pathname === "/kin/invite") invite = parsed;
+          } catch (error) {
+            invite = null;
+          }
+        }
+        if (location.pathname.replace(/\/$/, "") === "/kin-oauth") {
+          show(
+            "Finish in the Avalon Flow app",
+            "This sign-in goes back to the Avalon Flow app on your phone. If the app didn't open, update it and start the sign-in again, or sign in from Avalon Flow on the web.",
+          );
+        } else if (invite) {
+          show(
+            "Open your invite",
+            "Avalon Flow didn't open on this phone. If it's installed, update it, then paste the invite link in it. Or join in the browser.",
+          );
+          document.getElementById("host").textContent = "This invite is for " + invite.host;
+          document.getElementById("invite").hidden = false;
+          document.getElementById("browser").href = invite.href;
+          // Some in-app browsers have no clipboard or refuse it: then the link is shown, selected.
+          var byHand = function () {
+            var field = document.getElementById("link");
+            field.value = link;
+            field.hidden = false;
+            field.focus();
+            field.select();
+            document.getElementById("copy").textContent = "Copy it from here";
+          };
+          document.getElementById("copy").onclick = function () {
+            try {
+              navigator.clipboard.writeText(link).then(function () {
+                document.getElementById("copy").textContent = "Copied";
+              }, byHand);
+            } catch (error) {
+              byHand();
+            }
+          };
+        }
+      })();
+    </script>
+  </body>
+</html>

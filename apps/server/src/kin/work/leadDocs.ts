@@ -75,7 +75,9 @@ import { docCardId, draftCardOf } from "./draftCards.ts";
 import { isLongDraft } from "./draftOpening.ts";
 import { search } from "./search.ts";
 import { bankTextShown } from "./recordReads.ts";
+import { turnSensitive } from "./sensitiveReads.ts";
 import {
+  docOpenBelowOwner,
   DRAFT_OWN_CHAT_ONLY,
   KIN_OWNER_LEVEL,
   PICTURE_DOC_ORIGIN,
@@ -448,6 +450,18 @@ const filedOf = (row: RecordRow) => ({
     : {}),
 });
 const sensitiveOf = (row: RecordRow) => row.sensitive === 1 || row.inheritedSensitive === 1;
+const prependNote = (head: string | undefined, tail: string | undefined): string | undefined =>
+  head === undefined ? tail : tail === undefined ? head : `${head}\n${tail}`;
+const sensitiveAudienceNote = Effect.fn("KinDocTools.sensitiveAudienceNote")(function* (
+  lead: Lead,
+  row: RecordRow,
+) {
+  if (sensitiveOf(row)) return undefined;
+  if (!(yield* turnSensitive(lead.orgId, lead.wakeupId))) return undefined;
+  if (!(yield* docOpenBelowOwner(lead.orgId, row.recordId))) return undefined;
+  const readers = row.projectId !== null ? "this project's people" : "everyone in the company";
+  return `This turn read sensitive information, and ${readers} can read this doc; set sensitive: true with doc_move to keep it to owners.`;
+});
 const ownerOf = (row: RecordRow): KinWorkPrincipal =>
   row.ownerKind === "agent"
     ? { _tag: "agent", agentId: KinAgentId.make(row.ownerId) }
@@ -589,15 +603,14 @@ const runStartOfferings = Effect.fnUntraced(function* (lead: Lead, input: typeof
   const written = { row: started.row, version };
   if (started.made) yield* shown(lead, { ...written, created: true }, input.card ?? "answer");
   const key = started.row.key;
+  const note = started.made
+    ? yield* sensitiveAudienceNote(lead, started.row)
+    : started.restored
+      ? `What we sell is ${key}. It was archived; this call brought it back as it was and wrote nothing else. Change it with doc_edit.`
+      : `What we sell is already ${key}; this call wrote nothing. Change it with doc_edit.`;
   return {
     ...writeResult(written, started.made),
-    ...(started.made
-      ? {}
-      : {
-          note: started.restored
-            ? `What we sell is ${key}. It was archived; this call brought it back as it was and wrote nothing else. Change it with doc_edit.`
-            : `What we sell is already ${key}; this call wrote nothing. Change it with doc_edit.`,
-        }),
+    ...(note === undefined ? {} : { note }),
   };
 });
 
@@ -874,9 +887,13 @@ const runCreate = Effect.fnUntraced(function* (lead: Lead, input: typeof CreateI
     ...(untied ? [NOT_A_REDRAFT] : []),
     ...(back === undefined ? [] : [back.note]),
   ];
+  const note = prependNote(
+    yield* sensitiveAudienceNote(lead, written.row),
+    notes.length === 0 ? undefined : notes.join(" "),
+  );
   return {
     ...writeResult(written, written.created),
-    ...(notes.length === 0 ? {} : { note: notes.join(" ") }),
+    ...(note === undefined ? {} : { note }),
   };
 });
 export const create = leadTool("KinDocTools.create", runCreate);
@@ -1012,9 +1029,11 @@ const putBackOrShow = Effect.fnUntraced(function* (
           }),
         )
       : undefined;
+  const audience = yield* sensitiveAudienceNote(lead, written.row);
   if (redrafting !== undefined && "_tag" in redrafting) {
     yield* shown(lead, written, card);
-    return { ...writeResult(written, written.created), note: redrafting.note };
+    const note = prependNote(audience, redrafting.note);
+    return { ...writeResult(written, written.created), ...(note === undefined ? {} : { note }) };
   }
   const back =
     redrafting === undefined
@@ -1028,11 +1047,13 @@ const putBackOrShow = Effect.fnUntraced(function* (
           Effect.catchTags({ KinChatError: refusedBy(redrafting.of) }),
         );
   if (back?._tag !== "raised") yield* shown(lead, written, card);
+  const note = prependNote(
+    audience,
+    back === undefined ? undefined : back._tag === "raised" ? `This is ${back.note}` : back.note,
+  );
   return {
     ...writeResult(written, written.created),
-    ...(back === undefined
-      ? {}
-      : { note: back._tag === "raised" ? `This is ${back.note}` : back.note }),
+    ...(note === undefined ? {} : { note }),
   };
 });
 

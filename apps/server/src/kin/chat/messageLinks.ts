@@ -474,6 +474,18 @@ export const nameKeys = Effect.fn("KinMessageLinks.nameKeys")(function* (
       out = before + after.slice(2);
       continue;
     }
+    if (after.startsWith(", ")) {
+      const afterComma = after.slice(2);
+      if (afterComma.toLowerCase().startsWith(lower)) {
+        const rest = afterComma.slice(name.length);
+        if (rest === "" || /^(?:[.,;:!?)\]\n]| [–—-](?:\s|$)| \()/u.test(rest)) {
+          const title = afterComma.slice(0, name.length);
+          if (row.number === null) names.push({ text: title, key: row.key });
+          out = before + afterComma;
+          continue;
+        }
+      }
+    }
     if (after.startsWith(")") && before.endsWith(" (")) {
       const prefix = before.slice(0, -2);
       const folded = prefix.toLowerCase();

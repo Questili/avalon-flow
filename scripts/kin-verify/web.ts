@@ -208,15 +208,26 @@ async function recorderListening(instance: Instance, person: string) {
   throw new VerifyError(`the wire recorder never attached to ${person}'s browser`);
 }
 
+/** How a browser signs in on first use. */
+export interface WebSignIn {
+  readonly pairingUrl: () => string;
+  readonly inviteSecret: () => Promise<string>;
+  /** Another browser of the owner's, which `device add --web` made; nothing else pairs as one. */
+  readonly ownerBrowser?: boolean;
+}
+
+/** The owner, or a browser made as theirs, pairs; anyone else joins by an invite for their person. */
+export const pairsAsOwner = (person: string, signIn: Pick<WebSignIn, "ownerBrowser">) =>
+  person === "owner" || signIn.ownerBrowser === true;
+
 /**
  * Connects to the person's Chrome, signing it in the way that person would on first use: the
- * owner (or another device of theirs) opens a pairing link, anyone else an invite link made for
- * their existing person.
+ * owner opens a pairing link, anyone else an invite link made for their existing person.
  */
 export async function openWeb(
   instance: Instance,
   person: string,
-  signIn: { readonly pairingUrl: () => string; readonly inviteSecret: () => Promise<string> },
+  signIn: WebSignIn,
 ): Promise<WebSession> {
   const state = readState(instance);
   const seed = readSeed(instance);
@@ -231,8 +242,7 @@ export async function openWeb(
   const base = `${state.web}/kin/${seed.environmentId}/${ORG}`;
   const signedIn = NodePath.join(profileOf(instance, person), "kin-verify-signed-in");
   if (!NodeFS.existsSync(signedIn) || NodeFS.readFileSync(signedIn, "utf8") !== state.web) {
-    // A name `device add` made is another of the owner's devices, so it pairs as the owner does.
-    if (person === "owner" || seed.people[person] === undefined) {
+    if (pairsAsOwner(person, signIn)) {
       await page.goto(signIn.pairingUrl());
       await untilUrl(page, (url) => !url.pathname.startsWith("/pair"), 30_000);
     } else {

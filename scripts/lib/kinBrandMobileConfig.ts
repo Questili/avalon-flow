@@ -19,6 +19,10 @@ export const MOBILE_OPS_ENV = {
 
 const env = (name: keyof typeof MOBILE_OPS_ENV) => `process.env.${name}`;
 
+/** Drops every URL scheme but the build's own; first in `plugins`, so it runs last. */
+export const KIN_URL_SCHEMES_PLUGIN = "./plugins/withKinUrlSchemes.cjs";
+const KIN_JOIN_PATH = "/kin/join";
+
 const pairsNamed = (scope: SgNode, key: string) =>
   scope.findAll({
     rule: {
@@ -70,13 +74,25 @@ export function brandMobileConfig(source: string): {
   set(root, "owner", 1, () => env("KIN_EXPO_OWNER"));
   set(root, "appleTeamId", 1, () => env("KIN_APPLE_TEAM_ID"));
   set(root, "relyingParty", 3, () => "undefined");
-  // The hosted association lists only the store bundle ID.
+  // The hosted association lists only the store bundle ID. webcredentials lets a connection
+  // sign-in return to the app at an https address only it can claim.
   set(
     root,
     "associatedDomains",
     1,
     () =>
-      'APP_VARIANT === "production" && !isIosPersonalTeamBuild ? [`applinks:${HOSTED_APP_HOST}`] : []',
+      'APP_VARIANT === "production" && !isIosPersonalTeamBuild ? [`applinks:${HOSTED_APP_HOST}`, `webcredentials:${HOSTED_APP_HOST}`] : []',
+  );
+  // An invite opened on the phone reaches the app at the hosted address, never by its scheme.
+  const intentFilters = within(root, problems, "intentFilters");
+  if (intentFilters)
+    set(intentFilters, "data", 1, (current) =>
+      current
+        .text()
+        .replace(/\]$/, `, { scheme: "https", host: HOSTED_APP_HOST, path: "${KIN_JOIN_PATH}" }]`),
+    );
+  set(root, "plugins", 1, (current) =>
+    current.text().replace(/^\[/, `[\n    "${KIN_URL_SCHEMES_PLUGIN}",`),
   );
 
   const projectId = `${env("KIN_EAS_PROJECT_ID")}?.trim()`;

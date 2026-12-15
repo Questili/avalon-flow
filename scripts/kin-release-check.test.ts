@@ -7,12 +7,15 @@ import * as NodePath from "node:path";
 import { assert, describe, it } from "@effect/vitest";
 
 import {
+  baselineOf,
   compare,
   finding,
   firstError,
   gates,
   lookbookFindings,
   modelsRan,
+  releasesToMigrate,
+  rowsLost,
   run,
   stopChildren,
   streamRemote,
@@ -61,6 +64,41 @@ describe("kin release check", () => {
     assert.deepStrictEqual(diff.new, [fresh]);
     assert.deepStrictEqual(diff.fixed, [gone]);
     assert.deepStrictEqual(diff.still, [kept]);
+  });
+
+  it("upgrades from the last three releases, fewer when fewer, never the commit under check", () => {
+    const record = ["a1", "b2", "c3", "d4"].map((commit) => ({ commit, date: "2026-12-15" }));
+    assert.deepStrictEqual(
+      releasesToMigrate(record, "e5").map((one) => one.commit),
+      ["b2", "c3", "d4"],
+    );
+    assert.deepStrictEqual(
+      releasesToMigrate(record, "d4").map((one) => one.commit),
+      ["a1", "b2", "c3"],
+    );
+    assert.deepStrictEqual(
+      releasesToMigrate(record.slice(0, 1), "e5").map((one) => one.commit),
+      ["a1"],
+    );
+  });
+
+  it("compares with the last release a check recorded findings for, not one only added", () => {
+    const record = [
+      { commit: "a1", date: "2026-11-16", mode: "full" as const, findings: [] },
+      { commit: "b2", date: "2026-12-15" },
+    ];
+    assert.strictEqual(baselineOf(record, "c3"), "a1");
+    assert.strictEqual(baselineOf(record.slice(1), "c3"), undefined);
+  });
+
+  it("names each table that lost rows or went, except one a migration is declared to trim", () => {
+    const before = { kin_tasks: 4, kin_wakeups: 2, kin_notes: 3, kin_old: 1 };
+    const after = { kin_tasks: 4, kin_wakeups: 1, kin_notes: 5 };
+    assert.deepStrictEqual(rowsLost(before, after, []), [
+      "kin_wakeups: 2 rows before, 1 after",
+      "kin_old: 1 rows before, table gone after",
+    ]);
+    assert.deepStrictEqual(rowsLost(before, after, ["kin_wakeups", "kin_old"]), []);
   });
 
   it("fails on any deterministic finding, and on a fuzz finding only when it is NEW", () => {

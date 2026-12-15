@@ -1,10 +1,16 @@
 import {
+  AuthAccessWriteScope,
+  AuthStandardClientScopes,
   KIN_DEVICE_LINK_TTL_MINUTES,
   formatKinWhen,
   kinIsLocalOnlyHost,
+  managedCapabilityDenial,
+  sessionGrantsScope,
   type KinPersonDevice,
+  type ManagedPolicySummary,
+  type SessionGrantInput,
 } from "@t3tools/contracts";
-import { mFallback, msg, type M } from "gt-i18n";
+import { mFallback, msg, part, plural, type M } from "gt-i18n";
 
 import { kinFailureText } from "./kinAnswers.ts";
 import type { KinDevice } from "./kinDevice.ts";
@@ -150,21 +156,27 @@ export function kinRemoveDeviceCopy(
 
 /**
  * How long a fresh link still works, to the minute. `nowMs` may trail the real time by up to a
- * minute (the shared minute tick), so the count is capped at the code's lifetime.
+ * minute (the shared minute tick), so the count is capped at the code's lifetime: a teammate's
+ * link's, or the owner's pairing link's (`kinLinkLifetimeMinutes`).
  */
 export function kinDeviceLinkLeft(
   expiresAt: string,
   nowMs: number,
+  lifetimeMinutes: number = KIN_DEVICE_LINK_TTL_MINUTES,
 ): { readonly expired: true } | { readonly expired: false; readonly text: string } {
   const remaining = Date.parse(expiresAt) - nowMs;
   if (remaining <= 0) return { expired: true };
-  const minutes = Math.min(KIN_DEVICE_LINK_TTL_MINUTES, Math.ceil(remaining / 60_000));
+  const minutes = Math.min(lifetimeMinutes, Math.ceil(remaining / 60_000));
   const until = formatKinWhen(Date.parse(expiresAt), "time");
   return {
     expired: false,
     text: `Works once, until ${until} (${minutes} ${minutes === 1 ? "minute" : "minutes"} left).`,
   };
 }
+
+/** A link's lifetime in whole minutes, read from when it was made and when the host ends it. */
+export const kinLinkLifetimeMinutes = (expiresAt: string, madeAtMs: number) =>
+  Math.max(1, Math.round((Date.parse(expiresAt) - madeAtMs) / 60_000));
 
 /** Why no link was made, in the person's words. */
 export function kinDeviceLinkProblem(error: unknown): string {
@@ -193,8 +205,6 @@ export const KIN_OWNER_DEVICE_COPY = {
   signOutRow: msg("Your team and its chats stay as they are."),
   signOutAction: msg("Sign out"),
   signOutFailed: msg("Couldn't sign out. Nothing changed."),
-  /** Another device of the owner's is still signed in, so getting back in is easy. */
-  othersStay: msg("You stay signed in on your other devices."),
   lastWithCode: msg(
     "This is the last device signed in as you. To come back, use your recovery code, or a new sign-in link from the computer your Avalon Flow runs on.",
   ),
@@ -205,8 +215,9 @@ export const KIN_OWNER_DEVICE_COPY = {
 } as const;
 
 /**
- * What signing out tells the owner first: their other devices stay signed in, or, on the last
- * one, how they get back in. A co-owner can't make the owner a link, so a co-owner changes nothing.
+ * What signing out tells the owner first: how many other devices stay signed in, counted from the
+ * host's list so one they don't know is noticed, or, on the last one, how they get back in. A
+ * co-owner can't make the owner a link, so a co-owner changes nothing.
  */
 export function kinOwnerSignOutDetail(
   input: {
@@ -222,7 +233,16 @@ export function kinOwnerSignOutDetail(
       ? 0
       : kinActiveDevices(input.devices, input.nowMs).filter((device) => device.current !== true)
           .length;
-  if (others > 0) return resolve(KIN_OWNER_DEVICE_COPY.othersStay);
+  if (others > 0)
+    return resolve(
+      msg`${plural(
+        { count: others },
+        {
+          one: part`You stay signed in on ${{ count: others }} other device.`,
+          other: part`You stay signed in on ${{ count: others }} other devices.`,
+        },
+      )}`,
+    );
   return resolve(
     input.recoveryCode !== null && input.recoveryCode.usedAt === null
       ? KIN_OWNER_DEVICE_COPY.lastWithCode
@@ -235,6 +255,35 @@ export const kinOwnerSignOutCopy = (device: KinDevice, resolve: M = mFallback) =
   button: resolve(KIN_OWNER_DEVICE_COPY.signOut[device]),
   title: resolve(KIN_OWNER_DEVICE_COPY.signOutTitle[device]),
 });
+
+/**
+ * Whether this session may make the owner's link for a new device, as Sharing & access's Create
+ * link may: the host hands out only scopes the caller holds, and managed policy may forbid remote
+ * clients outright.
+ */
+export function kinOwnerMayLink(
+  session: SessionGrantInput | null,
+  policy: ManagedPolicySummary | undefined,
+): boolean {
+  return (
+    session !== null &&
+    [AuthAccessWriteScope, ...AuthStandardClientScopes].every((scope) =>
+      sessionGrantsScope(session, scope),
+    ) &&
+    managedCapabilityDenial(policy, "remoteClients") === undefined
+  );
+}
+
+/**
+ * The owner's device that a pairing link just brought in: one signed in now that wasn't when the
+ * link was made. Owner devices carry no link id, so the list gaining a row is how it shows.
+ */
+export function kinOwnerDeviceJustPaired(
+  devices: ReadonlyArray<KinPersonDevice>,
+  known: ReadonlySet<string>,
+): KinPersonDevice | null {
+  return devices.find((device) => device.current !== true && !known.has(device.sessionId)) ?? null;
+}
 
 /**
  * The owner's pairing link for a new device, at the host's public address when it has one. A

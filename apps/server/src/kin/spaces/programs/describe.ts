@@ -218,13 +218,14 @@ function action(
   args: Readonly<Record<string, Term>>,
   words: Words | undefined,
   say: Speaker,
+  privateTasks = false,
 ): { readonly text: string; readonly used: ReadonlySet<string> } {
   const arg = (name: string, about?: string) =>
     args[name] === undefined ? "nothing" : term(args[name], say, false, about);
   switch (kind) {
     case "createTask":
       return {
-        text: `Create a team task${args.assignee === undefined ? "" : ` for ${arg("assignee")}`} titled ${arg("title")}${args.notes === undefined ? "" : `, with notes ${arg("notes")}`}`,
+        text: `Create a ${privateTasks ? "private" : "team"} task${args.assignee === undefined ? "" : ` for ${arg("assignee")}`} titled ${arg("title")}${args.notes === undefined ? "" : `, with notes ${arg("notes")}`}`,
         used: new Set(["title", "notes", "assignee"]),
       };
     case "createEntry": {
@@ -277,6 +278,7 @@ type Context = {
   readonly routines: ReadonlySet<string>;
   readonly words: Words | undefined;
   readonly say: Speaker;
+  readonly privateTasks: boolean;
 };
 function steps(
   list: readonly Step[],
@@ -286,7 +288,7 @@ function steps(
   out: string[],
   first = 1,
 ): void {
-  const { routines, words, say } = context;
+  const { routines, words, say, privateTasks } = context;
   const pad = "  ".repeat(depth);
   if (list.length === 0) {
     out.push(`${pad}Nothing.`);
@@ -297,7 +299,7 @@ function steps(
     const line = (text: string) => out.push(`${pad}${number}. ${text}`);
     const nested = (inner: readonly Step[]) => steps(inner, `${number}.`, depth + 1, context, out);
     if ("action" in step) {
-      const done = action(step.action, step.with, words, say);
+      const done = action(step.action, step.with, words, say, privateTasks);
       const target =
         step.action === "createEntry" && typeof step.with.list === "string" && words
           ? speaker(words.get(step.with.list))
@@ -346,11 +348,12 @@ function steps(
  * Without `words` every list, field and value is its raw quoted name; with them, as the screens
  * name it, falling back to the raw name unquoted.
  */
-export function describe(process: Process, words?: Words): string {
+/** `privateTasks`: it watches a private list, so each task it makes is marked Only me. */
+export function describe(process: Process, words?: Words, privateTasks = false): string {
   const routines = process.routines ?? {};
   const list = "list" in process.start ? words?.get(process.start.list) : undefined;
   const say = words === undefined ? RAW : speaker(list);
-  const context = { routines: new Set(Object.keys(routines)), words, say };
+  const context = { routines: new Set(Object.keys(routines)), words, say, privateTasks };
   const out = [start(process.start, words, say)];
   if (process.condition !== undefined)
     out.push(`Only goes ahead if ${term(process.condition, say)}.`);

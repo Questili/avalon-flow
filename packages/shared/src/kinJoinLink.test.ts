@@ -3,6 +3,8 @@ import { expect, it } from "vite-plus/test";
 import {
   buildKinJoinAppLink,
   inspectKinJoinLink,
+  kinJoinFragmentAsQuery,
+  kinJoinOpenInAppLink,
   readKinJoinLink,
   resolveKinInviteTarget,
 } from "./kinJoinLink.ts";
@@ -123,4 +125,35 @@ it.each([
     httpBaseUrl: `http://${host}/`,
     wsBaseUrl: `ws://${host}/`,
   });
+});
+
+it("opens Avalon Flow's app by its hosted address, with the invite only in the fragment", () => {
+  const link = "https://kin.example.com/kin/invite#org.invite.secret";
+  const opened = kinJoinOpenInAppLink("kin", link);
+  expect(opened).toBe(`https://app.avalonflow.app/kin/join#link=${encodeURIComponent(link)}`);
+  expect(new URL(opened).search).toBe("");
+  expect(inspectKinJoinLink(opened, { exact: true })).toEqual({
+    _tag: "Link",
+    url: link,
+    origin: "https://kin.example.com",
+  });
+  expect(readKinJoinLink(`Join: ${opened}`)).toBe(link);
+  // A fork that brands its own app keeps its scheme.
+  expect(kinJoinOpenInAppLink("acme", link)).toBe(buildKinJoinAppLink("acme", link));
+  expect(kinJoinFragmentAsQuery(`/kin/join${new URL(opened).hash}`)).toBe(
+    `kin/join?link=${encodeURIComponent(link)}`,
+  );
+  expect(kinJoinFragmentAsQuery("/kin/join?link=x")).toBe("/kin/join?link=x");
+});
+
+it.each([
+  // The secret must never be in the query, where it reaches the web host.
+  `https://app.avalonflow.app/kin/join?link=${encodeURIComponent("https://kin.example.com/kin/invite#s1")}`,
+  `https://evil.example/kin/join#link=${encodeURIComponent("https://kin.example.com/kin/invite#s1")}`,
+  `http://app.avalonflow.app/kin/join#link=${encodeURIComponent("https://kin.example.com/kin/invite#s1")}`,
+  `https://app.avalonflow.app/kin/join#link=${encodeURIComponent("https://kin.example.com/kin/invite#s1")}&next=x`,
+  `https://app.avalonflow.app/kin/join#link=${encodeURIComponent("https://kin.example.com/pair#token=t")}`,
+  `https://user@app.avalonflow.app/kin/join#link=${encodeURIComponent("https://kin.example.com/kin/invite#s1")}`,
+])("does not read %s as an invite", (opened) => {
+  expect(inspectKinJoinLink(opened, { exact: true })._tag).not.toBe("Link");
 });

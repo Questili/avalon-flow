@@ -12,13 +12,18 @@ import {
   kinDeviceLinkProblem,
   kinDeviceRemovable,
   kinLetBackInTitle,
+  kinLinkLifetimeMinutes,
+  kinOwnerDeviceJustPaired,
+  kinOwnerMayLink,
   kinOwnerPairLink,
   kinOwnerSignOutCopy,
   kinOwnerSignOutDetail,
   kinRemoveDeviceCopy,
   kinRemoveDeviceProblem,
 } from "@t3tools/client-runtime/kin/kinDevices";
+import { deadlineStore } from "@t3tools/client-runtime/clock";
 import { kinFailure, kinFailureText } from "@t3tools/client-runtime/kin/kinAnswers";
+import { kinNowMs } from "@t3tools/client-runtime/kin/kinNow";
 import { kinShareLink } from "@t3tools/client-runtime/kin/kinTeam";
 import { executeAtomQuery, squashAtomCommandFailure } from "@t3tools/client-runtime/state/runtime";
 import {
@@ -34,7 +39,7 @@ import * as Option from "effect/Option";
 import { AsyncResult } from "effect/reactivity";
 import { CheckIcon, CopyIcon, PlusIcon } from "lucide-react";
 import { useGT, useMessages } from "gt-react";
-import { useState } from "react";
+import { useState, useSyncExternalStore } from "react";
 
 import { Alert, AlertDescription } from "../components/ui/alert";
 import { Button } from "../components/ui/button";
@@ -51,7 +56,12 @@ import { QRCodeSvg } from "../components/ui/qr-code";
 import { namedClipboardTarget, useCopyToClipboard } from "../hooks/useCopyToClipboard";
 import { appAtomRegistry } from "../rpc/atomRegistry";
 import { authEnvironment } from "../state/auth";
-import { useEnvironmentScope, usePreparedConnection } from "../state/session";
+import { useManagedPolicy } from "../state/managedPolicy";
+import {
+  useEnvironmentScope,
+  useEnvironmentSessionState,
+  usePreparedConnection,
+} from "../state/session";
 import { useKinPublicUrl } from "./useKinOwnerLevel";
 import { useAtomCommand } from "../state/use-atom-command";
 import { KinConfirm } from "./KinConfirm";
@@ -76,6 +86,8 @@ interface KinDeviceLinkMade {
   readonly linkId: string;
   readonly secret: string;
   readonly expiresAt: string;
+  /** The owner's link: how long it lives, and the devices already signed in when it was made. */
+  readonly owner?: { readonly lifetimeMinutes: number; readonly known: ReadonlySet<string> };
 }
 
 const devicesAtom = ({ environmentId, orgId, personId }: KinDevicesTarget) =>
@@ -122,6 +134,9 @@ export function KinMyDevices(props: KinDevicesTarget & { readonly owner?: boolea
   const pair = useAtomCommand(authEnvironment.createPairingCredential, { reportFailure: false });
   const managesAccess = useEnvironmentScope(props.environmentId, AuthAccessWriteScope);
   const readOnly = owner && !managesAccess;
+  const session = useEnvironmentSessionState(props.environmentId).data;
+  const policy = useManagedPolicy(props.environmentId);
+  const mayLink = !owner || kinOwnerMayLink(session, policy);
   const removal = useDeviceRemoval(props, true, owner);
   const letting = useLetBackIn(props);
   const [busy, setBusy] = useState(false);
@@ -130,7 +145,11 @@ export function KinMyDevices(props: KinDevicesTarget & { readonly owner?: boolea
   const [made, setMade] = useState<KinDeviceLinkMade | null>(null);
   // A device that joined with it: its join refreshes "people", which reads this list again.
   const joined =
-    made === null || devices === null ? null : kinDeviceJustLinked(devices, made.linkId);
+    made === null || devices === null
+      ? null
+      : made.owner === undefined
+        ? kinDeviceJustLinked(devices, made.linkId)
+        : kinOwnerDeviceJustPaired(devices, made.owner.known);
   const makeLink = async () => {
     if (busy) return;
     setBusy(true);
@@ -141,13 +160,18 @@ export function KinMyDevices(props: KinDevicesTarget & { readonly owner?: boolea
         input: { scopes: AuthStandardClientScopes },
       });
       setBusy(false);
-      if (AsyncResult.isSuccess(result))
+      if (AsyncResult.isSuccess(result)) {
+        const expiresAt = DateTime.formatIso(result.value.expiresAt);
         setMade({
           linkId: result.value.id,
           secret: result.value.credential,
-          expiresAt: DateTime.formatIso(result.value.expiresAt),
+          expiresAt,
+          owner: {
+            lifetimeMinutes: kinLinkLifetimeMinutes(expiresAt, kinNowMs()),
+            known: new Set((devices ?? []).map((device) => device.sessionId)),
+          },
         });
-      else setProblem(kinDeviceLinkProblem(squashAtomCommandFailure(result)));
+      } else setProblem(kinDeviceLinkProblem(squashAtomCommandFailure(result)));
       return;
     }
     const result = await link({
@@ -166,7 +190,7 @@ export function KinMyDevices(props: KinDevicesTarget & { readonly owner?: boolea
             description: gt`To remove one, use Sharing & access in Settings on a device that can manage access.`,
           }
         : {})}
-      {...(readOnly
+      {...(readOnly || !mayLink
         ? {}
         : {
             action: (
@@ -577,7 +601,15 @@ function KinLinkDeviceDialog(props: {
   const m = useMessages();
   const connection = Option.getOrNull(usePreparedConnection(props.environmentId));
   const publicUrl = useKinPublicUrl(props.environmentId);
-  const left = kinDeviceLinkLeft(made.expiresAt, useNowMinuteMs());
+  // The minute tick can trail the link's end by a minute; its own deadline ends it on time.
+  const deadline = deadlineStore(Date.parse(made.expiresAt));
+  const ended = useSyncExternalStore(
+    deadline.subscribe,
+    deadline.getSnapshot,
+    deadline.getSnapshot,
+  );
+  const counted = kinDeviceLinkLeft(made.expiresAt, useNowMinuteMs(), made.owner?.lifetimeMinutes);
+  const left = ended ? ({ expired: true } as const) : counted;
   const address = connection === null ? null : { publicUrl, httpBaseUrl: connection.httpBaseUrl };
   const shared =
     address === null

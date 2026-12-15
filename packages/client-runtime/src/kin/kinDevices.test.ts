@@ -1,5 +1,11 @@
 // oxlint-disable effecttsgo/global-date -- Fixtures build ISO times relative to a fixed clock.
-import { AuthSessionId, KinInviteId, type KinPersonDevice } from "@t3tools/contracts";
+import {
+  AuthAccessWriteScope,
+  AuthSessionId,
+  AuthStandardClientScopes,
+  KinInviteId,
+  type KinPersonDevice,
+} from "@t3tools/contracts";
 import { describe, expect, it } from "vite-plus/test";
 
 import {
@@ -7,6 +13,9 @@ import {
   kinDeviceJustLinked,
   kinDeviceLine,
   kinDeviceLinkLeft,
+  kinLinkLifetimeMinutes,
+  kinOwnerDeviceJustPaired,
+  kinOwnerMayLink,
   kinOwnerPairLink,
   kinOwnerSignOutDetail,
   kinRemoveDeviceCopy,
@@ -54,6 +63,16 @@ describe("kinDeviceLinkLeft", () => {
     const left = kinDeviceLinkLeft(new Date(now + before).toISOString(), now);
     expect(left.expired).toBe(expired);
     if (!left.expired) expect(left.text).toContain(text);
+  });
+
+  it("caps the owner's pairing link at its own lifetime, read from when it was made", () => {
+    const expiresAt = new Date(now + 5 * 60_000).toISOString();
+    const lifetime = kinLinkLifetimeMinutes(expiresAt, now);
+    expect(lifetime).toBe(5);
+    // The minute tick trails by up to a minute: the fresh link still reads 5, never 6.
+    const fresh = kinDeviceLinkLeft(expiresAt, now - 45_000, lifetime);
+    expect(fresh.expired === false && fresh.text).toContain("(5 minutes left)");
+    expect(kinDeviceLinkLeft(expiresAt, now + 5 * 60_000, lifetime).expired).toBe(true);
   });
 });
 
@@ -135,7 +154,14 @@ describe("kinOwnerSignOutDetail", () => {
   it("says the other devices stay signed in while one is", () => {
     expect(
       kinOwnerSignOutDetail({ devices: [here, device("phone")], recoveryCode: null, nowMs: now }),
-    ).toBe("You stay signed in on your other devices.");
+    ).toBe("You stay signed in on 1 other device.");
+    expect(
+      kinOwnerSignOutDetail({
+        devices: [here, device("phone"), device("tablet")],
+        recoveryCode: null,
+        nowMs: now,
+      }),
+    ).toBe("You stay signed in on 2 other devices.");
   });
 
   it("on the last device names the way back in, the recovery code only while it is unused", () => {
@@ -170,5 +196,43 @@ describe("kinOwnerPairLink", () => {
     expect(
       kinOwnerPairLink({ publicUrl: undefined, httpBaseUrl: "http://localhost:3773" }, "t").note,
     ).toMatch(/only works on this device/);
+  });
+});
+
+describe("kinOwnerMayLink", () => {
+  const full = {
+    authenticated: true,
+    scopes: [AuthAccessWriteScope, ...AuthStandardClientScopes],
+  } as const;
+  it("needs access:write, every scope the link hands out, and policy that allows remote clients", () => {
+    expect(kinOwnerMayLink(full, undefined)).toBe(true);
+    expect(kinOwnerMayLink(null, undefined)).toBe(false);
+    expect(
+      kinOwnerMayLink({ authenticated: true, scopes: [...AuthStandardClientScopes] }, undefined),
+    ).toBe(AuthStandardClientScopes.some((scope) => scope === AuthAccessWriteScope));
+    expect(
+      kinOwnerMayLink(
+        { authenticated: true, scopes: [AuthAccessWriteScope, "orchestration:read"] },
+        undefined,
+      ),
+    ).toBe(false);
+    const policy = (clients: ReadonlyArray<"local" | "remote">) => ({
+      organization: "Invented Org",
+      lockedSettings: [],
+      limits: { clients },
+    });
+    expect(kinOwnerMayLink(full, policy(["local"]) as never)).toBe(false);
+    expect(kinOwnerMayLink(full, policy(["local", "remote"]) as never)).toBe(true);
+  });
+});
+
+describe("kinOwnerDeviceJustPaired", () => {
+  it("names a device signed in since the link was made, never this one or one already there", () => {
+    const known = new Set(["this", "phone"]);
+    const here = device("this", { current: true });
+    expect(kinOwnerDeviceJustPaired([here, device("phone")], known)).toBeNull();
+    expect(kinOwnerDeviceJustPaired([here, device("phone"), device("laptop")], known)?.label).toBe(
+      "laptop",
+    );
   });
 });

@@ -1796,3 +1796,147 @@ it.effect("a teammate's Stop on a wake-up holding a Team-room turn is refused", 
     }).pipe(Effect.scoped, Effect.provide(layer)),
   ),
 );
+
+it.effect(
+  "stamps a Team-room decision when a marked opener is decided from a later clean turn, and leaves clean discussions unstamped",
+  () =>
+    Effect.andThen(
+      TestClock.setTime(Date.UTC(2026, 10, 16, 6)),
+      Effect.gen(function* () {
+        const { sql, chats, owner, orgId, chatOf, wake } = yield* ambermill;
+        const decisions: Array<KinDecision> = [];
+        let saved = yield* Deferred.make<void>();
+        yield* Context.get(
+          Option.getOrThrow((yield* Kin.KinServer).services),
+          KinMemoryChanges,
+        ).attachWriter({
+          undo: () => Effect.die("unused"),
+          relabel: () => Effect.die("unused"),
+          retire: () => Effect.die("unused"),
+          restore: () => Effect.die("unused"),
+          items: () => Effect.succeed([]),
+          recordDecision: (_org, decision) =>
+            Effect.sync(() => decisions.push(decision)).pipe(
+              Effect.andThen(Deferred.succeed(saved, undefined)),
+              Effect.as({ recorded: true }),
+            ),
+        });
+
+        // 1. Marked opener (Social) opens a discussion carrying planted text; Finance's team wake
+        // is stamped; Finance then decides from a different, CLEAN turn (owner message in Finance's chat).
+        const ask = yield* chats.send(owner, {
+          chatId: chatOf("social"),
+          body: "Check vendor terms with Finance.",
+          clientMessageId: "ask-outside-team",
+        });
+        const socialWake = yield* wake("social", ask);
+        const mailStamp = 'conn-mail\t{"r":[{"k":"mail","id":"conn-mail","subject":"Vendor"}]}';
+        yield* markOutside({ orgId, wakeupId: socialWake }, mailStamp).pipe(
+          Effect.provideService(SqlClient.SqlClient, sql),
+        );
+        const opened = yield* callAs("social", "team_open", {
+          topic: "INVENTED-TEAM-612 terms",
+          question: "Accept INVENTED-TEAM-612 vendor terms?",
+          decider: "Finance",
+          text: "Supplier asked for INVENTED-TEAM-612 terms.",
+        });
+        assert.isTrue(opened.ok, JSON.stringify(opened.value));
+        const discussionId = (opened.value as { readonly discussion: string }).discussion;
+
+        // Finance's queued team wake event carries Social's outside stamp.
+        const [financeTeamEvent] = yield* sql<{ eventId: string }>`SELECT event_id AS "eventId"
+          FROM kin_events
+          WHERE org_id = ${orgId} AND agent_id = 'finance'
+            AND dedupe_key LIKE ${`team:${discussionId}:%`}
+          ORDER BY rowid DESC LIMIT 1`;
+        assert.isDefined(financeTeamEvent);
+        assert.strictEqual(
+          yield* storedStamp(orgId, financeTeamEvent!.eventId).pipe(
+            Effect.provideService(SqlClient.SqlClient, sql),
+          ),
+          mailStamp,
+        );
+
+        // Finance decides from a DIFFERENT, CLEAN turn triggered in Finance's own chat.
+        const nudge = yield* chats.send(owner, {
+          chatId: chatOf("finance"),
+          body: `Decide ${discussionId}.`,
+          clientMessageId: "nudge-finance-clean",
+        });
+        const financeCleanWake = yield* wake("finance", nudge);
+        assert.isUndefined(
+          yield* outsideStamp({ orgId, wakeupId: financeCleanWake }).pipe(
+            Effect.provideService(SqlClient.SqlClient, sql),
+          ),
+        );
+        const decided = yield* callAs("finance", "team_say", {
+          discussion: discussionId,
+          text: "Accepting INVENTED-TEAM-612 terms.",
+          intent: "answer",
+          end: "decide",
+          outcome: "Accept INVENTED-TEAM-612 terms.",
+        });
+        assert.isTrue(decided.ok, JSON.stringify(decided.value));
+
+        // Fix 1(a): Social's objection wake stays stamped even though Finance decided in a clean turn.
+        const [socialObjEvent] = yield* sql<{ eventId: string }>`SELECT event_id AS "eventId"
+          FROM kin_events
+          WHERE org_id = ${orgId} AND agent_id = 'social'
+            AND dedupe_key LIKE ${`team:${discussionId}:%`}
+          ORDER BY rowid DESC LIMIT 1`;
+        assert.isDefined(socialObjEvent);
+        assert.strictEqual(
+          yield* storedStamp(orgId, socialObjEvent!.eventId).pipe(
+            Effect.provideService(SqlClient.SqlClient, sql),
+          ),
+          mailStamp,
+        );
+
+        // Social passes in a clean turn; Fix 1(b) stamps the saved decision from Social's opening turn.
+        const socialObjWake = yield* passedTurn(sql, orgId, "social", yield* wake("social"));
+        yield* (yield* Team.KinTeam).wakeupEnded({
+          orgId,
+          agentId: KinAgentId.make("social"),
+          wakeupId: socialObjWake,
+        });
+        yield* Deferred.await(saved);
+        assert.lengthOf(decisions, 1);
+        assert.strictEqual(decisions[0]?.outsideSource, mailStamp);
+
+        // 2. A discussion with no marked participant stays unstamped.
+        saved = yield* Deferred.make<void>();
+        const cleanAsk = yield* chats.send(owner, {
+          chatId: chatOf("social"),
+          body: "Confirm brochure paper weight with Finance.",
+          clientMessageId: "ask-clean-team",
+        });
+        yield* wake("social", cleanAsk);
+        const cleanOpened = yield* callAs("social", "team_open", {
+          topic: "Brochure paper weight",
+          question: "Use 170gsm matte stock?",
+          decider: "Finance",
+          text: "Confirm 170gsm matte stock for the autumn brochure.",
+        });
+        assert.isTrue(cleanOpened.ok, JSON.stringify(cleanOpened.value));
+        const cleanId = (cleanOpened.value as { readonly discussion: string }).discussion;
+        yield* wake("finance");
+        const cleanDecided = yield* callAs("finance", "team_say", {
+          discussion: cleanId,
+          text: "170gsm matte fits the budget.",
+          intent: "answer",
+          end: "decide",
+          outcome: "Use 170gsm matte stock.",
+        });
+        assert.isTrue(cleanDecided.ok, JSON.stringify(cleanDecided.value));
+        const cleanObjWake = yield* passedTurn(sql, orgId, "social", yield* wake("social"));
+        yield* (yield* Team.KinTeam).wakeupEnded({
+          orgId,
+          agentId: KinAgentId.make("social"),
+          wakeupId: cleanObjWake,
+        });
+        yield* Deferred.await(saved);
+        assert.lengthOf(decisions, 2);
+        assert.isUndefined(decisions[1]?.outsideSource);
+      }).pipe(Effect.scoped, Effect.provide(layer)),
+    ),
+);

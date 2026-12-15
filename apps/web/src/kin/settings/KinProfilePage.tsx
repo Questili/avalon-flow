@@ -12,6 +12,7 @@ import { endKinSession } from "../kinSessionEnd";
 import { KinBriefsSetting } from "../KinBriefs";
 import { KinConfirm } from "../KinConfirm";
 import { KinProfileBody, useKinMe } from "../KinProfileSheet";
+import { announceKinSignOut } from "../kinSignedOutHere";
 import { rememberKinTeammate } from "../kinTeammateMark";
 import { kinWaitingWatcher } from "../kinWaitingWatcher";
 import {
@@ -127,10 +128,12 @@ async function leaveThisBrowser(
   } catch {
     return false;
   }
+  announceKinSignOut();
   beforeEnd?.();
   // Signed out: nothing of this session stays in the browser for whoever uses it next.
   await endKinSession(environmentId, "sign_out");
-  window.location.assign("/pair");
+  // Replaced, so Back never returns to the signed-out company.
+  window.location.replace("/pair");
   return true;
 }
 

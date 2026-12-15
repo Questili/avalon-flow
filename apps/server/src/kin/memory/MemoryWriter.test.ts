@@ -1017,3 +1017,56 @@ it.effect(
       }),
     ),
 );
+
+it.effect(
+  "recordDecision persists outsideSource in kin_memory_labels across index rebuilds and restarts, while leaving clean decisions unmarked",
+  () =>
+    withWriterEnv(({ memory, writer, sql, reboot }) =>
+      Effect.gen(function* () {
+        const stampedId = KinMemoryItemId.make("decision-outside-mail");
+        const cleanId = KinMemoryItemId.make("decision-clean-card");
+        const mailStamp =
+          'conn-mail\t{"r":[{"k":"mail","id":"conn-mail","from":"Nadia <nadia@northport.example>","subject":"Supplier note"}]}';
+
+        yield* writer.recordDecision(orgA, {
+          itemId: stampedId,
+          title: "Approve INVENTED-VEX-882 policy?",
+          body: "Chose “Accept INVENTED-LBL-991” over “Skip”.",
+          saidBy: ownerA,
+          trust: "owner",
+          source: "kin:chat:c1:message:m1",
+          chat: KinChatId.make("c1"),
+          link: "card:choice:outside-1",
+          outsideSource: mailStamp,
+        });
+        yield* writer.recordDecision(orgA, {
+          itemId: cleanId,
+          title: "Keep weekly reviews?",
+          body: "Chose “Keep weekly” over “Switch to monthly”.",
+          saidBy: ownerA,
+          trust: "owner",
+          source: "kin:chat:c1:message:m2",
+          chat: KinChatId.make("c1"),
+          link: "card:choice:clean-1",
+        });
+
+        const readStamp = (id: KinMemoryItemId) =>
+          sql<{ outsideSource: string | null }>`SELECT outside_source AS "outsideSource"
+            FROM kin_memory_labels WHERE org_id = ${orgA} AND item_id = ${id}`.pipe(
+            Effect.map((rows) => rows[0]?.outsideSource ?? null),
+          );
+
+        expect(yield* readStamp(stampedId)).toBe(mailStamp);
+        expect(yield* readStamp(cleanId)).toBeNull();
+
+        yield* memory.rebuildIndex(orgA);
+        const fresh = yield* reboot;
+        const wake = yield* fresh.memory.prepareWakeup(orgA);
+        const snapshot = yield* fresh.memory.readPromptSnapshot(orgA, wake.head);
+        expect(snapshot.items.some((item) => item.id === stampedId)).toBe(true);
+        expect(snapshot.items.some((item) => item.id === cleanId)).toBe(true);
+        expect(yield* readStamp(stampedId)).toBe(mailStamp);
+        expect(yield* readStamp(cleanId)).toBeNull();
+      }),
+    ),
+);

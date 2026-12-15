@@ -1,5 +1,6 @@
 import { CommonActions, getStateFromPath, type StaticConfig } from "@react-navigation/native";
 import type { NativeStackTypeBag } from "@react-navigation/native-stack";
+import { kinJoinFragmentAsQuery } from "@t3tools/shared/kinJoinLink";
 import type { ComponentProps } from "react";
 import { Platform } from "react-native";
 import { startDevAutoConnect, withoutPairingTarget } from "../features/connection/devAutoConnect";
@@ -18,9 +19,12 @@ import * as kinRoutes from "./kinOnlyRoutes";
 
 const KIN_ONLY_ROUTES = KIN_ONLY ? kinRoutes.kinOnlyRouteNames(Object.keys(KIN_SCREENS)) : null;
 
-export function kinOnlyStateFromPath(...args: Parameters<typeof getStateFromPath>) {
+export function kinOnlyStateFromPath(...[path, options]: Parameters<typeof getStateFromPath>) {
   if (KIN_ONLY_ROUTES === null) return undefined;
-  const state = kinRoutes.kinOnlyLinkState(getStateFromPath(...args), KIN_ONLY_ROUTES);
+  const state = kinRoutes.kinOnlyLinkState(
+    getStateFromPath(kinJoinFragmentAsQuery(path), options),
+    KIN_ONLY_ROUTES,
+  );
   const settings = restoreSettingsLinkState(state, undefined);
   return startDevAutoConnect(withoutPairingTarget(settings));
 }
