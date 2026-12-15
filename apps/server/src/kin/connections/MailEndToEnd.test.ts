@@ -8667,6 +8667,12 @@ describe("Kin mail end to end, on a fake mailbox", () => {
           const connectionId = yield* connect(fake, service, address);
           const connections = yield* KinConnections;
           const before = yield* connections.get(people(owner), { orgId, connectionId });
+          // Each call is its own turn, with nothing read from outside before it.
+          const cleanSql = yield* SqlClient.SqlClient;
+          const callClean = (connection: string, tool: string, args: Record<string, unknown>) =>
+            cleanSql`DELETE FROM kin_wakeup_outside_reads WHERE org_id = ${orgId}`.pipe(
+              Effect.andThen(callTool(connection, tool, args)),
+            );
           // Enable Allowed (read) for calendar_save_event and calendar_delete_event.
           yield* connections.setToolModes(people(owner), {
             orgId,
@@ -8707,7 +8713,7 @@ describe("Kin mail end to end, on a fake mailbox", () => {
           });
 
           // 1a. Single solo event deletes directly without a tap on both Google and Microsoft.
-          const deletedSoloSingle = yield* callTool(address, "calendar_delete_event", {
+          const deletedSoloSingle = yield* callClean(address, "calendar_delete_event", {
             eventId: "solo-single",
           });
           assert.include(deletedSoloSingle.quoted ?? "", String.raw`\"deleted\":true`);
@@ -8718,7 +8724,7 @@ describe("Kin mail end to end, on a fake mailbox", () => {
           );
 
           // 1b. Clean finite solo series deletes without a tap on Google, and always asks on Microsoft (SF-B).
-          const soloSeriesOut = yield* callTool(address, "calendar_delete_event", {
+          const soloSeriesOut = yield* callClean(address, "calendar_delete_event", {
             eventId: "solo-series",
           });
           if (service === "google") {
@@ -8748,7 +8754,7 @@ describe("Kin mail end to end, on a fake mailbox", () => {
           const cardsAfterSoloSeries = cards.length;
 
           // 2. Repeating series with other invitees MUST ask even when calendar_delete_event is Allowed.
-          yield* callTool(address, "calendar_delete_event", { eventId: "team-series" });
+          yield* callClean(address, "calendar_delete_event", { eventId: "team-series" });
           assert.lengthOf(cards, cardsAfterSoloSeries + 1);
           assert.include(cards.at(-1)!.question, "Delete this repeating series?");
           assert.strictEqual(
@@ -8765,13 +8771,13 @@ describe("Kin mail end to end, on a fake mailbox", () => {
           );
 
           // 3. Deleting someone else's invited event refuses and points to calendar_decline_event.
-          const deleteInvited = yield* callTool(address, "calendar_delete_event", {
+          const deleteInvited = yield* callClean(address, "calendar_delete_event", {
             eventId: "invited-one",
           }).pipe(Effect.flip);
           assert.include(deleteInvited.message, "calendar_decline_event");
 
           // 4. Declining someone else's invited event always asks on a Confirm card and declines on tap.
-          const declineDraft = yield* callTool(address, "calendar_decline_event", {
+          const declineDraft = yield* callClean(address, "calendar_decline_event", {
             eventId: "invited-one",
           });
           assert.include(declineDraft.note ?? "", "Nothing was declined yet");
@@ -8794,7 +8800,7 @@ describe("Kin mail end to end, on a fake mailbox", () => {
 
           // 5. Declining an event organized by this account refuses and points to calendar_delete_event.
           fake.putEvent({ ...base, id: "own-event", title: "My own block" });
-          const declineOwn = yield* callTool(address, "calendar_decline_event", {
+          const declineOwn = yield* callClean(address, "calendar_decline_event", {
             eventId: "own-event",
           }).pipe(Effect.flip);
           assert.include(declineOwn.message, "calendar_delete_event");
@@ -8803,7 +8809,7 @@ describe("Kin mail end to end, on a fake mailbox", () => {
   );
 
   it.effect.each(["google", "microsoft"] as const)(
-    "H1/H2/H3 & SF3/SF4/SF5 on %s: alias asks, a 412 race is never sent again, series checks occurrences, guest-less other-org asks, secondary calendar asks, outside-text logs sendsMail",
+    "H1/H2/H3 & SF3/SF4/SF5 on %s: alias asks, a 412 race is never sent again, series checks occurrences, guest-less other-org asks, secondary calendar asks, outside text holds no Allowed call",
     (service) =>
       setUp((fake, cards, gates) =>
         Effect.gen(function* () {
@@ -9052,8 +9058,8 @@ describe("Kin mail end to end, on a fake mailbox", () => {
           assert.strictEqual(out409.message, Connections.EVENT_CHANGED);
           assert.lengthOf(cards, cardsBefore409);
 
-          // SF5: Allowed calendar call forced to Confirm by outside text logs mark 'sendsMail' (not 'read').
-          // Stamp outside text in a fresh turn via a clean single-event solo write, then set reach open.
+          // SF5: after outside text an Allowed solo calendar call still runs as its mode says, open
+          // reach or not, and nothing is held. Stamp outside text via a clean single-event solo write.
           wakes += 20;
           yield* wake({ person: owner });
           yield* sql`UPDATE kin_chats SET last_seq = MAX(last_seq, ${wakes})
@@ -9069,21 +9075,17 @@ describe("Kin mail end to end, on a fake mailbox", () => {
             n: number;
           }>`SELECT COUNT(*) AS n FROM kin_operations
             WHERE org_id = ${orgId} AND operation = 'mail.send' AND status = 'held'`)[0]!.n;
-          yield* callTool(address, "calendar_save_event", {
+          const afterOutside = yield* callTool(address, "calendar_save_event", {
             title: "Solo after outside text",
             start: "2026-12-21T10:00:00Z",
             end: "2026-12-21T11:00:00Z",
           });
-          const latestHeld = yield* sql<{ mark: string; operation: string }>`SELECT mark, operation
-            FROM kin_operations
-            WHERE org_id = ${orgId} AND operation = 'mail.send' AND status = 'held'
-            ORDER BY rowid DESC LIMIT 1`;
-          assert.isAbove(
+          assert.include(afterOutside.quoted ?? "", String.raw`\"saved\":true`);
+          assert.strictEqual(
             (yield* sql<{ n: number }>`SELECT COUNT(*) AS n FROM kin_operations
               WHERE org_id = ${orgId} AND operation = 'mail.send' AND status = 'held'`)[0]!.n,
             heldCountBefore,
           );
-          assert.strictEqual(latestHeld[0]!.mark, "sendsMail");
         }),
       ),
   );

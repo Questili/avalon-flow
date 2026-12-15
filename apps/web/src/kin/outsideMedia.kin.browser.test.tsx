@@ -374,13 +374,13 @@ describe("outside media in a chat message loads from our own server", () => {
         ],
       ),
     );
-    const listed = screen.getByRole("link", { name: "full plan" });
+    const listed = screen.getByRole("link", { name: "full plan · cdn.example" });
     await expect.element(listed).toHaveAttribute("data-own-media-src", full);
     await expect
-      .element(screen.getByRole("link", { name: "elsewhere" }))
+      .element(screen.getByRole("link", { name: "elsewhere · cdn.example" }))
       .not.toHaveAttribute("data-own-media-src");
     await expect
-      .element(screen.getByRole("link", { name: "held" }))
+      .element(screen.getByRole("link", { name: "held · cdn.example" }))
       .not.toHaveAttribute("data-own-media-src");
     await userEvent.click(listed);
     await vi.waitFor(() =>

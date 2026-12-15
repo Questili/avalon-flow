@@ -150,7 +150,7 @@
       "schema": 46
     },
     "kin_connection_call": {
-      "desc": 961,
+      "desc": 1008,
       "schema": 178
     },
     "kin_connection_key": {
@@ -311,7 +311,7 @@
       "schema": 288
     },
     "money_propose": {
-      "desc": 1036,
+      "desc": 1079,
       "schema": 292
     },
     "money_query": {

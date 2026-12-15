@@ -186,7 +186,10 @@ function KinListEntries(
   const gt = useGT();
   const { def } = props;
   const context = useKinListContext(props, props.directory);
-  const canEdit = useAtomValue(kinClient.workListUpdate.permissionAtom(props.environmentId));
+  const ownerLevel = useKinOwnerLevel(props.environmentId);
+  const canEdit =
+    useAtomValue(kinClient.workListUpdate.permissionAtom(props.environmentId)) &&
+    (ownerLevel || (!def.builtIn && def.team === true));
   const { state, entries, totals } = useKinListEntries(
     props,
     def.list,
@@ -229,7 +232,6 @@ function KinListEntries(
   const footer = kinListFooter(rows.length, state.total, state.more);
   const searchId = useId();
   const watches = kinListWatches(def);
-  const ownerLevel = useKinOwnerLevel(props.environmentId);
   const shell = useKinShell(props.environmentId);
   // The Space's own Add entry, under its own rule: a team list, added to through Work.
   const entryAdd =
@@ -942,6 +944,7 @@ function KinListSettings(
   props: KinWorkTarget & { readonly def: KinListDefinition; readonly onClose: () => void },
 ) {
   const { def, orgId } = props;
+  const ownerLevel = useKinOwnerLevel(props.environmentId);
   const changes = useKinListChanges(props);
   const [draft, setDraft] = useState(() => kinListEditDraftOf(def));
   const ids = {
@@ -1047,7 +1050,7 @@ function KinListSettings(
                   ))}
                 </fieldset>
               )}
-              {kinListCanTogglePayments(def) ? (
+              {ownerLevel && kinListCanTogglePayments(def) ? (
                 <div className="flex items-start gap-3">
                   <div className="flex min-w-0 flex-1 flex-col gap-0.5">
                     <Label htmlFor={ids.payments}>{KIN_LISTS.edit.payments}</Label>
@@ -1061,7 +1064,7 @@ function KinListSettings(
                   />
                 </div>
               ) : null}
-              {kinListCanOpenToTeam(def) ? (
+              {ownerLevel && kinListCanOpenToTeam(def) ? (
                 <div className="flex items-start gap-3">
                   <div className="flex min-w-0 flex-1 flex-col gap-0.5">
                     <Label htmlFor={ids.team}>{KIN_LISTS.edit.team}</Label>
@@ -1078,42 +1081,48 @@ function KinListSettings(
               {def.fields.length === 0 ? null : (
                 <KinWorkSection title={KIN_LISTS.edit.fields}>
                   <ul className="flex flex-col gap-1">
-                    {def.fields.map((field) => (
-                      <li key={field.key} className="flex items-center gap-3">
-                        <span className="flex min-w-0 flex-1 flex-col">
-                          <span
-                            className={cn(
-                              "truncate text-sm",
-                              field.retired ? "text-muted-foreground" : "text-foreground",
-                            )}
-                          >
-                            {field.label}
-                          </span>
-                          {field.retired ? (
-                            <span className="text-xs text-muted-foreground">
-                              {KIN_LISTS.edit.retired}
+                    {def.fields.map((field) => {
+                      const canChangeField =
+                        !locked &&
+                        (ownerLevel ||
+                          (field.type !== "money" && !(field.sensitive && field.type !== "file")));
+                      return (
+                        <li key={field.key} className="flex items-center gap-3">
+                          <span className="flex min-w-0 flex-1 flex-col">
+                            <span
+                              className={cn(
+                                "truncate text-sm",
+                                field.retired ? "text-muted-foreground" : "text-foreground",
+                              )}
+                            >
+                              {field.label}
                             </span>
+                            {field.retired ? (
+                              <span className="text-xs text-muted-foreground">
+                                {KIN_LISTS.edit.retired}
+                              </span>
+                            ) : null}
+                          </span>
+                          {canChangeField ? (
+                            <Button
+                              type="button"
+                              size="xs"
+                              variant="outline"
+                              disabled={changes.busy}
+                              onClick={() =>
+                                void change(
+                                  field.retired
+                                    ? { restoreFields: [field.key] }
+                                    : { retireFields: [field.key] },
+                                )
+                              }
+                            >
+                              {field.retired ? KIN_LISTS.edit.restore : KIN_LISTS.edit.retire}
+                            </Button>
                           ) : null}
-                        </span>
-                        {locked ? null : (
-                          <Button
-                            type="button"
-                            size="xs"
-                            variant="outline"
-                            disabled={changes.busy}
-                            onClick={() =>
-                              void change(
-                                field.retired
-                                  ? { restoreFields: [field.key] }
-                                  : { retireFields: [field.key] },
-                              )
-                            }
-                          >
-                            {field.retired ? KIN_LISTS.edit.restore : KIN_LISTS.edit.retire}
-                          </Button>
-                        )}
-                      </li>
-                    ))}
+                        </li>
+                      );
+                    })}
                   </ul>
                 </KinWorkSection>
               )}
@@ -1125,7 +1134,7 @@ function KinListSettings(
             </div>
           </DialogPanel>
           <DialogFooter>
-            {locked ? null : (
+            {locked || (!ownerLevel && def.archivedAt === null && def.open > 0) ? null : (
               <div className="me-auto">
                 <Button
                   type="button"

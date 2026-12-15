@@ -51,6 +51,7 @@ export const KIN_CARD_ACTIONS = {
   "bills.duplicate": "bill_duplicate",
   "people.leaver": "leaver",
   "people.handover": "handover",
+  "relay.send": "relay_send",
   "facts.waited": "waited_answer",
   "facts.move_due": "move_due",
   "facts.keep_due": "keep_due",
@@ -90,9 +91,9 @@ export const CARD_HANDOVERS = {
   mark_bill_paid: "books",
   correct_payment: "books",
   invoice_amount: "books",
+  repay_partner: "books",
   bill_duplicate: "books",
   bill_sender: "books",
-  create_list: "company",
   recommend: "company",
   leaver: "people",
 } as const satisfies Partial<Record<CardPlan["kind"], KinHandoverThing>>;
@@ -114,6 +115,14 @@ export const isMoneyAskPlan = (plan: CardPlan) =>
   plan.kind === "undo_repaid" ||
   plan.kind === "bill_duplicate" ||
   plan.kind === "issue_invoice";
+
+/**
+ * A card whose every plan is a cost `personId` paid themselves: the one money card put to anyone
+ * below the owner level, to that payer alone (`owedExpense.ts`).
+ */
+export const ownExpenseCard = (plans: ReadonlyArray<CardPlan | undefined>, personId: string) =>
+  plans.length > 0 &&
+  plans.every((plan) => plan?.kind === "owed_expense" && plan.personId === personId);
 
 /** Plans that send or cancel outbound mail: always asked privately of the decider. */
 export const isMailAskPlan = (plan: CardPlan) =>
@@ -658,6 +667,32 @@ const HandoverPlan = Schema.Struct({
   thingName: Schema.String,
 });
 export type HandoverPlan = typeof HandoverPlan.Type;
+
+/**
+ * Kin's own card for a `kin_relay` a turn wrote after reading outside text (`lead/relayCard.ts`):
+ * the exact words go to `to` on the asking person's tap, or not at all. Never drawn by an agent.
+ */
+const RelayPlan = Schema.Struct({
+  kind: Schema.Literal("relay_send"),
+  send: Schema.Boolean,
+  agentId: Schema.String,
+  wakeupId: Schema.String,
+  /** Who may tap it: the person the turn acted for, or the owner level when it was nobody's. */
+  asker: Schema.NullOr(Schema.String),
+  to: Schema.Struct({ personId: Schema.String, name: Schema.String }),
+  chatId: Schema.String,
+  messageId: Schema.String,
+  body: Schema.String,
+  relay: Schema.Struct({
+    personId: Schema.optionalKey(Schema.String),
+    personName: Schema.optionalKey(Schema.String),
+    afterReading: Schema.optionalKey(Schema.String),
+  }),
+  sourceChatId: Schema.optionalKey(Schema.String),
+  /** A teammate's request passed on: the recipient's answer is awaited, as a sent one's is. */
+  waits: Schema.optionalKey(Schema.Literal(true)),
+});
+export type RelayPlan = typeof RelayPlan.Type;
 /**
  * What every card Kin posts about one pulse fact names (`pulse/factCards.ts`): the fact it stands
  * on, the card's round on it, the one person who may answer, and the agent whose chat it is in.
@@ -816,6 +851,7 @@ export const CardPlan = Schema.Union([
   AnsweredPlan,
   LeaverPlan,
   HandoverPlan,
+  RelayPlan,
   WaitedPlan,
   StallPlan,
   DuePlan,
