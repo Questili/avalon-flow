@@ -1638,7 +1638,7 @@ it.effect.each<{
     name: "a bare label",
     scheduleId: "checkin-morning",
     written: ["Today:\nNothing needs you."],
-    stored: [`## Today\n\nToday:\nNothing needs you.`],
+    stored: ["## Today\nNothing needs you."],
   },
   {
     name: "a skipped morning",
@@ -1767,6 +1767,12 @@ it.effect.each<{
     stored: ["One client has gone quiet. A reminder is drafted."],
   },
   {
+    name: "an afternoon check-in with a label on each topic",
+    scheduleId: "checkin-afternoon",
+    written: ["Money: Orbit owes €1,200.\n\nWork: Two reviews wait."],
+    stored: ["## Money\nOrbit owes €1,200.\n\n## Work\nTwo reviews wait."],
+  },
+  {
     name: "a skipped afternoon",
     scheduleId: "checkin-afternoon",
     written: [],
@@ -1779,6 +1785,17 @@ it.effect.each<{
     written: ["Nothing moved today."],
     day: "1970-01-01",
     stored: ["## Today\n\nNothing moved today."],
+  },
+  {
+    name: "the evening summary written with bare labels",
+    scheduleId: "checkin-evening",
+    written: [
+      "Today\nNothing was finished today.\n\nSlipped\nThe reminder about Orbit no longer applies.\n\nTomorrow\nNothing is due.",
+    ],
+    day: "1970-01-01",
+    stored: [
+      "## Today\nNothing was finished today.\n\n## Slipped\nThe reminder about Orbit no longer applies.\n\n## Tomorrow\nNothing is due.",
+    ],
   },
   {
     name: "the evening summary, its day over by the time it would post",
@@ -1927,12 +1944,16 @@ it.effect("a teammate's check-in under a company brief's id never carries the we
           });
         }),
     });
-    fake.items = [text("t0", 1, "Invented: two of your tasks are late.", runId)];
+    fake.items = [
+      text("t0", 1, "Invented: two of your tasks are late.\n\nWork: one review waits.", runId),
+    ];
     yield* complete;
     const bodies = yield* sql<{ body: string }>`SELECT body FROM kin_messages
       WHERE author_kind = 'agent' ORDER BY seq`;
     assert.isAbove(bodies.length, 0);
     for (const { body } of bodies) assert.notInclude(body, WEEK_FIGURES_TITLE);
+    // Nor is it reshaped into the company's page: it stays as its owner's agent wrote it.
+    for (const { body } of bodies) assert.notInclude(body, "## ");
   }).pipe(Effect.provide(layer)),
 );
 
