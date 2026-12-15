@@ -263,6 +263,8 @@ export const SHARED_TOOLS = {
   kin_take_private: "allowed",
   // The asker's request, quoted as theirs, to someone who decides for them (`KinHandoff.relay`).
   kin_relay: "allowed",
+  // Only a card, to the owners when a teammate asks; their tap applies it. Listing is everyone's.
+  handover: "allowed",
   // Speaking needs the agent's discussion turn, not just an owner-level asker.
   team_say: "refused",
   memory_search: "team_memory",

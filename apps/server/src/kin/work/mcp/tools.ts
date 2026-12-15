@@ -35,6 +35,7 @@ import * as Comments from "../workComments.ts";
 import { numberRecordTool, numbersReadTool } from "../../numbers/mcp.ts";
 import * as McpToolAccess from "../../../mcp/McpToolAccess.ts";
 import { companySections } from "../../shell/mcp.ts";
+import { handoverTool } from "../../people/handoverTool.ts";
 import { spaceCatalogueTool, spaceReadTool, spaceShapeTool } from "../../spaces/mcp.ts";
 import { numbersWatchTool } from "../../numbers/watch.ts";
 
@@ -321,6 +322,7 @@ suggested true only on an expense, quote or invoice you inferred or couldn't rea
     success: Money.ProfileResult,
   }).annotate(McpSchema.EnabledWhen, enabled),
   companySections,
+  handoverTool,
   numbersWatchTool,
   spaceReadTool,
   spaceShapeTool,
