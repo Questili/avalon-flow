@@ -3025,6 +3025,15 @@ export const list = Effect.fn("KinSpaces.list")(function* (
   return { spaces, bar: yield* Bar.forViewer(person, spaces) };
 }, settled);
 
+export const listForExport = Effect.fn("KinSpaces.listForExport")(function* (
+  people: ReadonlyArray<PersonIdentity>,
+  orgId: KinOrgId,
+) {
+  const { person, spaces } = yield* listedSpaces(people, orgId, yield* viewerFor(people, orgId));
+  const { bar, skipped } = yield* Bar.forViewerExport(person, spaces);
+  return { spaces, bar, skippedBarPins: skipped };
+}, settled);
+
 export const setBar = Effect.fn("KinSpaces.setBar")(function* (
   people: ReadonlyArray<PersonIdentity>,
   input: KinSpaceSetBarInput,

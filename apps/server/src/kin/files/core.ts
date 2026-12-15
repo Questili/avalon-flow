@@ -3494,15 +3494,11 @@ export function build(
   };
   const lineId = (row: { batchId: string; op: string; fileId: string }) =>
     `${row.batchId}/${row.op}/${row.fileId}`;
-  const activity = Effect.fn("KinFiles.activity")(function* (
+  const readActivity = Effect.fn("KinFiles.readActivity")(function* (
     orgId: KinOrgId,
-    actor: FilesActor,
+    viewer: Viewer,
     input: Omit<KinFilesActivityInput, "orgId">,
   ) {
-    const viewer = yield* viewerOf(orgId, actor);
-    yield* rootOf(orgId);
-    if (input.folderId !== undefined) yield* seen(orgId, viewer, input.folderId, "either");
-    if (input.fileId !== undefined) yield* seen(orgId, viewer, input.fileId, "either");
     const limit = input.limit ?? 50;
     let before = Number.MAX_SAFE_INTEGER;
     if (input.before !== undefined) {
@@ -3538,6 +3534,25 @@ export function build(
       if (rows.length < PAGE) break;
     }
     return { changes: out };
+  });
+  const activity = Effect.fn("KinFiles.activity")(function* (
+    orgId: KinOrgId,
+    actor: FilesActor,
+    input: Omit<KinFilesActivityInput, "orgId">,
+  ) {
+    const viewer = yield* viewerOf(orgId, actor);
+    yield* rootOf(orgId);
+    if (input.folderId !== undefined) yield* seen(orgId, viewer, input.folderId, "either");
+    if (input.fileId !== undefined) yield* seen(orgId, viewer, input.fileId, "either");
+    return yield* readActivity(orgId, viewer, input);
+  });
+  /** Read-only activity feed for company export: applies the same visibility rules without seeding the tree. */
+  const exportActivity = Effect.fn("KinFiles.exportActivity")(function* (
+    orgId: KinOrgId,
+    actor: FilesActor,
+    input: Pick<KinFilesActivityInput, "before" | "limit">,
+  ) {
+    return yield* readActivity(orgId, yield* viewerOf(orgId, actor), input);
   });
   const addLines = Effect.fn("KinFiles.addLines")(function* (
     orgId: KinOrgId,
@@ -3759,6 +3774,7 @@ export function build(
     reach,
     bytesFor,
     exportPage,
+    exportActivity,
     findWebAddress,
     agentWroteOutsideRule,
     readForAgent,
