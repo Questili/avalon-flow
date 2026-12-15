@@ -145,9 +145,8 @@ export const switchedOn = Effect.fn("KinWork.crm.switchedOn")(function* (
   orgId: KinOrgId,
   viewer: KinViewer,
 ) {
-  const [person] = viewer._tag === "people" ? viewer.people : [];
-  if (person === undefined) return viewer._tag === "ownerLevel";
-  return yield* read(allSeeClients(orgId, [person]));
+  if (viewer._tag === "ownerLevel") return true;
+  return yield* read(allSeeClients(orgId, viewer.people));
 });
 /** A contact as someone without Clients reads it: its name, role and client, nothing it carries. */
 export const contactNamed = <A extends KinContact>({
@@ -161,6 +160,7 @@ export const contactNamed = <A extends KinContact>({
   emails: [],
   phones: [],
   notes: "",
+  sensitiveFields: [],
 });
 /**
  * A client row as anyone without the Clients switch reads it: who they are, not what is owed or

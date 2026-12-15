@@ -2449,6 +2449,29 @@ describe("KinPulse", () => {
         ownersOpen.map((one) => one.key),
         ["W-42", "W-41", "W-43"],
       );
+      // A past meeting with Lumen is its logged contact: hers with Clients, none without it.
+      yield* meeting("W-47", mate, B - 31 * DAY, "r-C-1");
+      const contacts = draftWakeText(orgId, hers).pipe(
+        Effect.map(
+          (one) =>
+            (one?.data as { lastContacts?: ReadonlyArray<unknown> } | undefined)?.lastContacts
+              ?.length,
+        ),
+      );
+      assert.strictEqual(yield* contacts, 1);
+      // Leading a Lumen project with Clients off, she still gets the note, without that log.
+      yield* insert({
+        id: "P-9",
+        list: "projects",
+        ownerKind: "person",
+        ownerId: mate,
+        partyId: "r-C-1",
+      });
+      yield* sql`UPDATE kin_people SET sees_clients = 0 WHERE person_id = ${mate}`;
+      yield* scopesNamed(orgId);
+      assert.strictEqual(yield* contacts, 0);
+      yield* sql`UPDATE kin_people SET sees_clients = 1 WHERE person_id = ${mate}`;
+      yield* scopesNamed(orgId);
       // Its turn's one doc is filed for her and linked to the meeting.
       yield* sql`INSERT INTO kin_wakeups (wakeup_id, org_id, agent_id, thread_id, model,
           started_at, status, event_ids)

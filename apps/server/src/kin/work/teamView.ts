@@ -79,7 +79,7 @@ const placeOn = (
   place: "sees_clients" | "sees_docs" | "sees_money",
 ) =>
   sql`EXISTS (SELECT 1 FROM kin_people sp WHERE sp.org_id = r.org_id AND sp.person_id = ${typeof personId === "string" ? stableBinding(sql, personId) : personId}
-    AND sp.${sql.literal(place)} = 1)`;
+    AND sp.${sql.literal(place)} = 1 AND sp.removed_at IS NULL)`;
 
 const listMoneyFor = (
   sql: SqlClient.SqlClient,
@@ -2110,12 +2110,14 @@ export const leadsEntryProject = (sql: SqlClient.SqlClient, viewer: KinViewer) =
 export const clientsPlaceSeenBy = (sql: SqlClient.SqlClient, viewer: KinViewer) =>
   viewer._tag === "ownerLevel"
     ? sql`1 = 1`
-    : sql.and([
-        sql`NOT EXISTS (SELECT 1 FROM kin_company_shell sh, json_each(sh.shell_json) j
+    : viewer.people.length === 0
+      ? sql`0 = 1`
+      : sql.and([
+          sql`NOT EXISTS (SELECT 1 FROM kin_company_shell sh, json_each(sh.shell_json) j
           WHERE sh.org_id = r.org_id AND json_extract(j.value, '$.id') = 'clients'
             AND json_extract(j.value, '$.on') = 0)`,
-        ...viewer.people.map((person) => placeOn(sql, person, "sees_clients")),
-      ]);
+          ...viewer.people.map((person) => placeOn(sql, person, "sees_clients")),
+        ]);
 
 /** `r`'s notes as its page shows them: a project's to its lead, a client's or contact's with Clients. */
 export const notesSeenBy = (sql: SqlClient.SqlClient, viewer: KinViewer) =>
