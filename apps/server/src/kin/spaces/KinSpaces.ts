@@ -1352,7 +1352,10 @@ export const shape = Effect.fn("KinSpaces.shape")(function* (
     if (
       !screenPerson ||
       authoring ||
-      Object.keys(input).some((key) => !["orgId", "space", "processAction"].includes(key))
+      Object.keys(input).some(
+        (key) => !["orgId", "space", "processAction", "team"].includes(key),
+      ) ||
+      (team && !(yield* ownerLevel(orgId, personId)))
     )
       return yield* notHere;
     const button = input.processAction;

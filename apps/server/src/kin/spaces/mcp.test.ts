@@ -33,6 +33,7 @@ import { ServerConfig } from "../../config.ts";
 import * as McpHttpServer from "../../mcp/McpHttpServer.ts";
 import { McpInvocationContext, type McpInvocationScope } from "../../mcp/McpInvocationContext.ts";
 import * as McpToolAccess from "../../mcp/McpToolAccess.ts";
+import { liveThreadsLayer } from "../../mcp/McpToolAccess.testkit.ts";
 import { KinIdentity } from "../chat/KinIdentity.ts";
 import { KinServer, type Services } from "../KinServer.ts";
 import {
@@ -2755,5 +2756,230 @@ it.effect(
       assert.notInclude(screen.receipt, "kept");
       const afterScreen = yield* SpaceTools.read(scope, { space, behind: "prospects" });
       assert.isTrue(afterScreen.behind?.some((row) => row.title === "Invented Cedar Co"));
+    }).pipe(Effect.provide(layer)),
+);
+
+const SpaceShapeToolkit = Toolkit.make(SpaceTools.spaceShapeTool, SpaceTools.spaceReadTool);
+const spaceShapeHandlers = McpToolAccess.toLayer(SpaceShapeToolkit, {
+  space_shape: SpaceTools.spaceHandlers.space_shape,
+  space_read: SpaceTools.spaceHandlers.space_read,
+});
+
+it.effect(
+  "space_shape workflow draft encodes cleanly over MCP with and without dropped parts",
+  () =>
+    Effect.gen(function* () {
+      yield* seed;
+      yield* chiefRequest;
+      const server = yield* McpServer.McpServer;
+      const activeScope: McpInvocationScope = {
+        ...scope,
+        thread: { ...scope.thread!, providerInstanceId: ProviderInstanceId.make("codex") },
+      };
+      const call = (args: Record<string, unknown>, name = "space_shape") =>
+        server
+          .callTool({ name, arguments: args })
+          .pipe(
+            Effect.provideService(McpSchema.McpServerClient, mcpClient),
+            Effect.provideService(McpInvocationContext, activeScope),
+          );
+      const full = {
+        name: "Invented kickoff",
+        start: { when: "button" },
+        condition: { calculation: "equal", values: ["a", "a"] },
+        steps: [
+          { action: "createTask", with: { title: "Invented step one" } },
+          { action: "createTask", with: { title: "Invented step two" } },
+        ],
+      };
+      const created = yield* call({ space: "tasks", workflow: { draft: full } });
+      assert.isFalse(created.isError, JSON.stringify(created.content));
+      const createdBody = created.structuredContent as {
+        ok?: boolean;
+        rev?: number;
+        workflow?: Record<string, unknown>;
+      };
+      assert.isTrue(createdBody.ok);
+      assert.strictEqual(createdBody.rev, 1);
+      assert.isString(createdBody.workflow?.id);
+      assert.strictEqual(createdBody.workflow?.version, 1);
+      assert.isFalse(Object.hasOwn(createdBody.workflow ?? {}, "dropped"));
+      // A workflow that has never run has no latest outcome; the read must still encode.
+      const read = yield* call({ space: "tasks" }, "space_read");
+      assert.isFalse(read.isError, JSON.stringify(read.content));
+      const [listed] = (read.structuredContent as { workflows?: Array<Record<string, unknown>> })
+        .workflows!;
+      assert.strictEqual(listed?.id, createdBody.workflow?.id);
+      assert.isFalse(Object.hasOwn(listed ?? {}, "latest"));
+      const one = yield* call({ space: "tasks", workflow: createdBody.workflow!.id }, "space_read");
+      assert.isFalse(one.isError, JSON.stringify(one.content));
+
+      const slimmed = yield* call({
+        space: "tasks",
+        workflow: {
+          id: createdBody.workflow!.id,
+          rev: createdBody.rev,
+          draft: {
+            name: "Invented kickoff",
+            start: { when: "button" },
+            steps: [{ action: "createTask", with: { title: "Invented step one" } }],
+          },
+        },
+      });
+      assert.isFalse(slimmed.isError, JSON.stringify(slimmed.content));
+      const slimmedBody = slimmed.structuredContent as {
+        ok?: boolean;
+        workflow?: Record<string, unknown>;
+      };
+      assert.isTrue(slimmedBody.ok);
+      assert.include(String(slimmedBody.workflow?.dropped), "the condition");
+    }).pipe(
+      Effect.provide(
+        McpHttpServer.toolkitRegistration(SpaceShapeToolkit, spaceShapeHandlers, {
+          kin: true,
+        }).pipe(
+          Layer.provideMerge(McpHttpServer.layerInProcessMcpServer),
+          Layer.provideMerge(liveThreadsLayer),
+          Layer.provideMerge(layer),
+        ),
+      ),
+    ),
+);
+
+it.effect(
+  "team Space workflow processAction accepts team:true for owners and still refuses members and coding-agent keys",
+  () =>
+    Effect.gen(function* () {
+      yield* seed;
+      yield* chiefRequest;
+      const sql = yield* SqlClient.SqlClient;
+      const meera = KinPersonId.make("meera");
+      yield* sql`INSERT INTO kin_people (person_id, org_id, handle, display_name, created_at, access)
+        VALUES (${meera}, ${orgId}, 'meera', 'Meera', ${at}, 'co_owner')`;
+      yield* scopesNamed(orgId);
+      const made = yield* createDesk(true);
+      if (!made.ok || !made.space) return assert.fail("Expected a team Space");
+      const teamSpace = made.space;
+      const personal = yield* createDesk(false);
+      if (!personal.ok || !personal.space) return assert.fail("Expected a personal Space");
+      const privateSpace = personal.space;
+
+      yield* grantEditor(teamSpace, made.rev);
+      const draftDef = {
+        name: "Invented launch workflow",
+        start: { when: "button" },
+        steps: [{ action: "createTask", with: { title: "Invented launch step" } }],
+      };
+      assert.isTrue(
+        (yield* SpaceTools.shape(scope, { space: teamSpace, workflow: { draft: draftDef } })).ok,
+      );
+      assert.isTrue(
+        (yield* SpaceTools.shape(scope, { space: privateSpace, workflow: { draft: draftDef } })).ok,
+      );
+      const teamFlow = (yield* KinSpaces.view([owner], { orgId, space: teamSpace })).processes![0]!;
+      const privateFlow = (yield* KinSpaces.view([owner], { orgId, space: privateSpace }))
+        .processes![0]!;
+
+      const ownerCaller = KinSpaces.personCaller([owner], orgId, "kin.spaces.shape");
+      const coOwnerCaller = KinSpaces.personCaller(
+        [{ _tag: "person", orgId, personId: meera }],
+        orgId,
+        "kin.spaces.shape",
+      );
+      const memberCaller = KinSpaces.personCaller(
+        [{ _tag: "person", orgId, personId: zoya }],
+        orgId,
+        "kin.spaces.shape",
+      );
+      if (isChatError(ownerCaller) || isChatError(coOwnerCaller) || isChatError(memberCaller))
+        return assert.fail("Expected callers");
+
+      const activate = {
+        orgId,
+        space: teamSpace,
+        team: true as const,
+        processAction: {
+          id: teamFlow.id,
+          rev: teamFlow.rev,
+          action: "activate" as const,
+          requestId: "activate-team-flag",
+        },
+      };
+
+      // Member (even a Space editor) is refused and workflow stays draft.
+      assert.strictEqual(yield* refused(KinSpaces.shape(memberCaller, activate)), "not_allowed");
+      // Coding-agent key is refused and workflow stays draft.
+      assert.strictEqual(
+        yield* refused(
+          KinSpaces.shape(ownerCaller, activate).pipe(
+            Effect.provideService(CodingAgentCall, "dev-key"),
+          ),
+        ),
+        "not_allowed",
+      );
+      // Extra keys alongside team + processAction stay refused.
+      assert.strictEqual(
+        yield* refused(KinSpaces.shape(ownerCaller, { ...activate, ops: [] })),
+        "not_allowed",
+      );
+      // Personal Space with team:true stays refused.
+      assert.strictEqual(
+        yield* refused(
+          KinSpaces.shape(ownerCaller, {
+            orgId,
+            space: privateSpace,
+            team: true,
+            processAction: {
+              id: privateFlow.id,
+              rev: privateFlow.rev,
+              action: "activate",
+              requestId: "activate-private-team-flag",
+            },
+          }),
+        ),
+        "not_allowed",
+      );
+      assert.strictEqual(
+        (yield* KinSpaces.view([owner], { orgId, space: teamSpace })).processes?.[0]?.status,
+        "draft",
+      );
+
+      // Owner with team:true activates the workflow.
+      assert.isTrue((yield* KinSpaces.shape(ownerCaller, activate)).ok);
+      assert.strictEqual(
+        (yield* KinSpaces.view([owner], { orgId, space: teamSpace })).processes?.[0]?.status,
+        "active",
+      );
+
+      // Co-owner with team:true can pause owner's active workflow, but cannot reactivate it.
+      assert.isTrue(
+        (yield* KinSpaces.shape(coOwnerCaller, {
+          orgId,
+          space: teamSpace,
+          team: true,
+          processAction: {
+            id: teamFlow.id,
+            rev: 2,
+            action: "pause",
+            requestId: "coowner-pause-team-flag",
+          },
+        })).ok,
+      );
+      assert.strictEqual(
+        yield* refused(
+          KinSpaces.shape(coOwnerCaller, {
+            orgId,
+            space: teamSpace,
+            team: true,
+            processAction: {
+              id: teamFlow.id,
+              rev: 3,
+              action: "activate",
+              requestId: "coowner-activate-team-flag",
+            },
+          }),
+        ),
+        "not_allowed",
+      );
     }).pipe(Effect.provide(layer)),
 );

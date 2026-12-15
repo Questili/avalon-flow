@@ -328,7 +328,8 @@ const runRead = Effect.fnUntraced(function* (lead: Lead, input: typeof SpaceRead
             name,
             rev,
             status,
-            latest,
+            // Never an undefined value: the tool result's JSON encoding refuses one.
+            ...(latest === undefined ? {} : { latest }),
           })),
         }
       : {}),
@@ -445,7 +446,7 @@ const runShape = Effect.fnUntraced(function* (lead: Lead, input: typeof SpaceSha
   const chief = yield* chiefRequest(lead, personId);
   if (input.archive !== undefined) {
     if (!chief) return yield* chiefOnly;
-    if (Object.keys(input).some((key) => key !== "archive" && key !== "space"))
+    if (Object.keys(input).some((key) => key !== "archive" && key !== "space" && key !== "team"))
       return yield* invalid("Send only space and archive.");
     const { snapshot, canResume } = yield* KinSpaces.retirement(person, input.space);
     const { space, rev, name, archived, workflows } = snapshot;
