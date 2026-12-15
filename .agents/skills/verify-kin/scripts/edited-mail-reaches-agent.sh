@@ -14,5 +14,8 @@ for _ in $(seq 1 20); do contains "$(kv mail sent --json)" "$WORDS" && break; sl
 expect_in "$(keep mail.json kv mail sent --json)" "\"body\": \"$WORDS\"" "the edited words didn't go out"
 expect_not_in "$(kv mail sent --json)" "\"body\": \"Original words $RUN\"" "the unedited mail went out"
 told="$(keep agent-prompt.txt kv prompt wait "$WORDS" --timeout 60)" || fail "Finance's next turn never heard the edited words"
-expect_in "$told" "edited by Rhea Kapoor and sent" "Finance wasn't told the mail was edited and sent"
+expect_in "$told" "What went, as edited by Rhea Kapoor:" "Finance wasn't told the mail went as Rhea Kapoor edited it"
+# The send's state is Kin's own line above the quoted event, so read the whole prompt for it.
+prompt="$ROOT/$(sed -n 's/^(prompt \(.*\))$/\1/p' <<<"$told")"
+expect_in "$(cat "$prompt")" "it was edited and confirmed, and the email was sent." "Finance wasn't told the edited mail was sent"
 pass "the edited mail went out with the owner's words, and Finance's next turn quoted them"
