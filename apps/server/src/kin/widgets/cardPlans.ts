@@ -6,6 +6,7 @@ import {
   KinMoney,
   type KinOrgId,
   KinPersonId,
+  KinHandoverThing,
   KinRecordState,
   KinTrimmedText,
   type KinWidgetId,
@@ -45,6 +46,7 @@ export const KIN_CARD_ACTIONS = {
   "bills.sender": "bill_sender",
   "bills.duplicate": "bill_duplicate",
   "people.leaver": "leaver",
+  "people.handover": "handover",
   "facts.waited": "waited_answer",
   "facts.move_due": "move_due",
   "facts.keep_due": "keep_due",
@@ -552,6 +554,21 @@ const LeaverPlan = Schema.Struct({
 });
 export type LeaverPlan = typeof LeaverPlan.Type;
 /**
+ * Kin's own card for handing a teammate one of the owner's things, or taking it back
+ * (`people/handoverTool.ts`): the owner level's tap applies it once. Never drawn by an agent.
+ */
+const HandoverPlan = Schema.Struct({
+  kind: Schema.Literal("handover"),
+  give: Schema.Boolean,
+  personId: Schema.String,
+  personName: Schema.String,
+  thing: KinHandoverThing,
+  scope: Schema.optionalKey(Schema.String),
+  /** The thing as the card names it, such as a shared mailbox's own name. */
+  thingName: Schema.String,
+});
+export type HandoverPlan = typeof HandoverPlan.Type;
+/**
  * What every card Kin posts about one pulse fact names (`pulse/factCards.ts`): the fact it stands
  * on, the card's round on it, the one person who may answer, and the agent whose chat it is in.
  */
@@ -697,6 +714,7 @@ export const CardPlan = Schema.Union([
   DuplicateBillPlan,
   AnsweredPlan,
   LeaverPlan,
+  HandoverPlan,
   WaitedPlan,
   StallPlan,
   DuePlan,

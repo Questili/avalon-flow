@@ -11,6 +11,7 @@ import * as Layer from "effect/Layer";
 import * as SqlClient from "effect/sql/SqlClient";
 
 import { KinIdentity } from "../chat/KinIdentity.ts";
+import * as Operations from "../operations/Operations.ts";
 import * as Bills from "../work/bills.ts";
 import { KinConnections } from "../connections/ConnectionsService.ts";
 import { DAY_MS } from "../durations.ts";
@@ -333,6 +334,29 @@ const KIN_CARD_FIXTURES = {
       change: gone(null),
       again: gone(removedAt).pipe(Effect.as({ input, ctx: hostCtx })),
       witness: env.records.get(orgId, client.key).pipe(Effect.map((row) => row?.ownerId)),
+    };
+  }),
+  "people.handover": Effect.fn("test.handover")(function* (env: Env) {
+    yield* env.sql`DELETE FROM kin_handovers WHERE org_id = ${orgId}`;
+    const away = (at: number | null) =>
+      env.sql`UPDATE kin_people SET removed_at = ${at}
+        WHERE org_id = ${orgId} AND person_id = ${zoya.personId}`;
+    const input = {
+      plan: {
+        kind: "handover" as const,
+        give: true,
+        personId: zoya.personId,
+        personName: "Zoya",
+        thing: "books" as const,
+        thingName: "the books",
+      },
+    };
+    return {
+      ready: { input, ctx: hostCtx },
+      change: away(started),
+      again: away(null).pipe(Effect.as({ input, ctx: hostCtx })),
+      witness: env.sql`SELECT thing, given_by FROM kin_handovers
+        WHERE org_id = ${orgId} AND person_id = ${zoya.personId}`,
     };
   }),
   "facts.waited": Effect.fn("test.waited")(function* (env: Env) {
@@ -759,7 +783,12 @@ it.effect("every catalogue entry prepares a card, refuses a stale record, and ru
       yield* sql.withTransaction(entry.run(offered.plan, ctx)).pipe(Effect.exit);
       assert.strictEqual(JSON.stringify(yield* witness), once, `${name} applied once`);
     }
-  }).pipe(tidewater, Effect.provide(connectionsStub.pipe(Layer.provideMerge(layer)))),
+  }).pipe(
+    tidewater,
+    Effect.provide(
+      Layer.mergeAll(connectionsStub, Operations.layer).pipe(Layer.provideMerge(layer)),
+    ),
+  ),
 );
 
 // Kin's own cards' actions are the host's alone: no agent turn seals one, through the catalogue,
@@ -836,6 +865,7 @@ it("who may tap each action is the owner level, but for a task's own people", ()
       "bills.sender": ["owner_level", false],
       "bills.duplicate": ["owner_level", true],
       "people.leaver": ["owner_level", true],
+      "people.handover": ["owner_level", true],
       "facts.waited": ["turn_people", false],
       "facts.move_due": ["turn_people", false],
       "facts.keep_due": ["turn_people", false],

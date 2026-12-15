@@ -268,6 +268,7 @@ export const OUTSIDE_TOOLS = {
   company_profile: "allowed",
   // Only a card: the owner's Confirm applies it, in their own tap.
   company_sections: "allowed",
+  handover: "allowed",
   // How the asker's own space looks; recorded and undone like any change, and grants nothing.
   space_read: "allowed",
   space_shape: "allowed",

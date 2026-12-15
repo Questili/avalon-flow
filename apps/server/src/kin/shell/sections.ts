@@ -103,6 +103,7 @@ export const SECTIONS = {
     dates_query: null,
     company_profile: null,
     company_sections: null,
+    handover: null,
     // A space is the person's own page; a part over a section that is off shows nothing.
     space_read: null,
     space_shape: null,
