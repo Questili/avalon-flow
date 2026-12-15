@@ -2392,3 +2392,666 @@ it.effect("a post the service kept failing past its time says only what is known
     }),
   );
 });
+
+it.effect(
+  "completes recording service_post_id and scheduled state when interrupted after provider.schedule accepts",
+  () => {
+    const { fake, run, afterFetch } = harness();
+    return run(
+      Effect.gen(function* () {
+        yield* setUp;
+        const social = yield* KinSocial;
+        const sql = yield* SqlClient.SqlClient;
+        yield* connectGroup(fake, { kind: "own" }, OWN);
+        const made = (yield* social.draft(scope, {
+          group: "our own",
+          account: "linkedin",
+          caption: "Interrupted after schedule",
+          at: iso(NOW + DAY),
+        })) as { postId: string };
+        yield* social.week(scope, { group: "our own" });
+        let [card] = yield* weekCard;
+        // Let the hub-triggered pass hit 503 and settle so our forked runDue owns the handover.
+        fake.setDown(true);
+        yield* tap(card!, "confirm", card!.card.digest);
+        yield* social.runDue;
+        yield* Effect.yieldNow;
+        yield* social.runDue;
+        fake.setDown(false);
+        yield* sql`UPDATE kin_social_posts SET polled_at = NULL WHERE post_id = ${made.postId}`;
+
+        let signalAccepted!: () => void;
+        const accepted = new Promise<void>((resolve) => {
+          signalAccepted = resolve;
+        });
+        let releaseResponse!: () => void;
+        const released = new Promise<void>((resolve) => {
+          releaseResponse = resolve;
+        });
+        afterFetch.run = async (request, response) => {
+          if (request.method === "POST" && new URL(request.url).pathname.endsWith("/posts")) {
+            assert.isTrue(response.ok);
+            afterFetch.run = undefined;
+            signalAccepted();
+            await released;
+          }
+        };
+
+        const runFiber = yield* social.runDue.pipe(Effect.forkChild);
+        yield* Effect.promise(() => accepted);
+        // Provider has accepted and created the post; interrupt before our record runs.
+        assert.lengthOf(fake.load().posts, 1);
+        const interrupting = yield* Fiber.interrupt(runFiber).pipe(Effect.forkChild);
+        yield* Effect.repeat(Effect.yieldNow, { times: 5 });
+        // Still inside the uninterruptible hand-off until the response finishes and records.
+        assert.isUndefined(interrupting.pollUnsafe());
+        releaseResponse();
+        yield* Fiber.join(interrupting);
+
+        assert.lengthOf(fake.load().posts, 1);
+        assert.lengthOf(
+          fake.load().calls.filter((call) => call === "POST /posts"),
+          1,
+        );
+        const [row] = yield* sql<{
+          state: string;
+          servicePostId: string | null;
+        }>`SELECT state, service_post_id AS "servicePostId" FROM kin_social_posts
+          WHERE org_id = ${orgId} AND post_id = ${made.postId}`;
+        assert.strictEqual(row?.servicePostId, fake.load().posts[0]!.id);
+        assert.strictEqual(row?.state, "scheduled");
+        [card] = yield* weekCard;
+        assert.strictEqual(card!.card.posts[0]?.state, "scheduled");
+        assert.isUndefined(card!.card.posts[0]?.outcomeUnknown);
+
+        // Also when retrying a failed post with a saved id: interrupted after provider.retry succeeds.
+        fake.load().posts[0]!.status = "failed";
+        fake.load().posts[0]!.error = "Temporary platform error";
+        yield* at(NOW + DAY + 5 * 60_000);
+        yield* social.runDue;
+        [card] = yield* weekCard;
+        assert.strictEqual(card!.card.posts[0]?.state, "failed");
+
+        fake.setDown(true);
+        yield* tap(card!, "retry", made.postId);
+        yield* social.runDue;
+        yield* Effect.repeat(Effect.yieldNow, { times: 5 });
+        yield* social.runDue;
+        fake.setDown(false);
+        yield* sql`UPDATE kin_social_posts SET state = 'scheduling', reason = NULL, polled_at = NULL
+          WHERE post_id = ${made.postId}`;
+
+        let signalRetried!: () => void;
+        const retried = new Promise<void>((resolve) => {
+          signalRetried = resolve;
+        });
+        let releaseRetry!: () => void;
+        const retryReleased = new Promise<void>((resolve) => {
+          releaseRetry = resolve;
+        });
+        afterFetch.run = async (request, response) => {
+          if (request.method === "POST" && new URL(request.url).pathname.endsWith("/retry")) {
+            assert.isTrue(response.ok);
+            afterFetch.run = undefined;
+            signalRetried();
+            await retryReleased;
+          }
+        };
+
+        const retryFiber = yield* social.runDue.pipe(Effect.forkChild);
+        yield* Effect.promise(() => retried);
+        const interruptingRetry = yield* Fiber.interrupt(retryFiber).pipe(Effect.forkChild);
+        yield* Effect.repeat(Effect.yieldNow, { times: 5 });
+        assert.isUndefined(interruptingRetry.pollUnsafe());
+        releaseRetry();
+        yield* Fiber.join(interruptingRetry);
+
+        [card] = yield* weekCard;
+        assert.strictEqual(card!.card.posts[0]?.state, "posted");
+        assert.isUndefined(card!.card.posts[0]?.outcomeUnknown);
+      }),
+    );
+  },
+);
+
+it.effect(
+  "completes recording a scheduled post edit when interrupted after provider.cancel succeeds",
+  () => {
+    const { fake, run, afterFetch } = harness();
+    return run(
+      Effect.gen(function* () {
+        yield* setUp;
+        const social = yield* KinSocial;
+        const sql = yield* SqlClient.SqlClient;
+        yield* connectGroup(fake, { kind: "own" }, OWN);
+        const made = (yield* social.draft(scope, {
+          group: "our own",
+          account: "linkedin",
+          caption: "Original scheduled",
+          at: iso(NOW + DAY),
+        })) as { postId: string };
+        yield* social.week(scope, { group: "our own" });
+        let [card] = yield* weekCard;
+        yield* tap(card!, "confirm", card!.card.digest);
+        yield* social.runDue;
+        assert.lengthOf(fake.load().posts, 1);
+
+        let signalCancelled!: () => void;
+        const cancelled = new Promise<void>((resolve) => {
+          signalCancelled = resolve;
+        });
+        let releaseResponse!: () => void;
+        const released = new Promise<void>((resolve) => {
+          releaseResponse = resolve;
+        });
+        afterFetch.run = async (request, response) => {
+          if (request.method === "DELETE") {
+            assert.isTrue(response.ok);
+            afterFetch.run = undefined;
+            signalCancelled();
+            await released;
+          }
+        };
+
+        const editFiber = yield* social
+          .draft(scope, {
+            postId: made.postId,
+            caption: "Edited before interrupt",
+          })
+          .pipe(Effect.forkChild);
+        yield* Effect.promise(() => cancelled);
+        // Provider already deleted the post; interrupt before our DB UPDATE runs.
+        assert.lengthOf(fake.load().posts, 0);
+        const interrupting = yield* Fiber.interrupt(editFiber).pipe(Effect.forkChild);
+        yield* Effect.repeat(Effect.yieldNow, { times: 5 });
+        assert.isUndefined(interrupting.pollUnsafe());
+        releaseResponse();
+        yield* Fiber.join(interrupting);
+
+        assert.lengthOf(fake.load().posts, 0);
+        const [row] = yield* sql<{
+          state: string;
+          caption: string;
+          servicePostId: string | null;
+        }>`SELECT state, caption, service_post_id AS "servicePostId" FROM kin_social_posts
+          WHERE org_id = ${orgId} AND post_id = ${made.postId}`;
+        assert.notStrictEqual(row?.state, "scheduled");
+        assert.strictEqual(row?.state, "proposed");
+        assert.strictEqual(row?.caption, "Edited before interrupt");
+        assert.isNull(row?.servicePostId);
+        [card] = yield* weekCard;
+        assert.strictEqual(card!.card.posts[0]?.state, "proposed");
+        assert.isNull(card!.card.confirmedAt);
+      }),
+    );
+  },
+);
+
+it.effect(
+  "completes recording an Undo cancellation when interrupted after provider.cancel succeeds",
+  () => {
+    const { fake, run, afterFetch } = harness();
+    return run(
+      Effect.gen(function* () {
+        yield* setUp;
+        const social = yield* KinSocial;
+        const sql = yield* SqlClient.SqlClient;
+        yield* connectGroup(fake, { kind: "own" }, OWN);
+        const made = (yield* social.draft(scope, {
+          group: "our own",
+          account: "linkedin",
+          caption: "Undo interrupted",
+          at: iso(NOW + DAY),
+        })) as { postId: string };
+        yield* social.week(scope, { group: "our own" });
+        let [card] = yield* weekCard;
+        yield* tap(card!, "confirm", card!.card.digest);
+        yield* social.runDue;
+        assert.lengthOf(fake.load().posts, 1);
+
+        // Drain hub-triggered runDue (and its onError card-refresh event) while provider is down.
+        fake.setDown(true);
+        [card] = yield* weekCard;
+        yield* tap(card!, "undo", made.postId);
+        yield* social.runDue;
+        yield* Effect.repeat(Effect.yieldNow, { times: 5 });
+        yield* social.runDue;
+        fake.setDown(false);
+        yield* sql`UPDATE kin_social_posts SET polled_at = NULL WHERE post_id = ${made.postId}`;
+
+        let signalCancelled!: () => void;
+        const cancelled = new Promise<void>((resolve) => {
+          signalCancelled = resolve;
+        });
+        let releaseResponse!: () => void;
+        const released = new Promise<void>((resolve) => {
+          releaseResponse = resolve;
+        });
+        afterFetch.run = async (request, response) => {
+          if (request.method === "DELETE") {
+            assert.isTrue(response.ok);
+            afterFetch.run = undefined;
+            signalCancelled();
+            await released;
+          }
+        };
+
+        const cancelFiber = yield* social.runDue.pipe(Effect.forkChild);
+        yield* Effect.promise(() => cancelled);
+        assert.lengthOf(fake.load().posts, 0);
+        const interrupting = yield* Fiber.interrupt(cancelFiber).pipe(Effect.forkChild);
+        yield* Effect.repeat(Effect.yieldNow, { times: 5 });
+        assert.isUndefined(interrupting.pollUnsafe());
+        releaseResponse();
+        yield* Fiber.join(interrupting);
+
+        const [row] = yield* sql<{ state: string }>`SELECT state FROM kin_social_posts
+          WHERE org_id = ${orgId} AND post_id = ${made.postId}`;
+        assert.strictEqual(row?.state, "cancelled");
+        [card] = yield* weekCard;
+        assert.strictEqual(card!.card.posts[0]?.state, "cancelled");
+      }),
+    );
+  },
+);
+
+it.effect(
+  "marks a scheduled post unknown instead of scheduled when an edit cancel loses its reply",
+  () => {
+    const { fake, run, beforeFetch } = harness();
+    return run(
+      Effect.gen(function* () {
+        yield* setUp;
+        const social = yield* KinSocial;
+        yield* connectGroup(fake, { kind: "own" }, OWN);
+        const made = (yield* social.draft(scope, {
+          group: "our own",
+          account: "linkedin",
+          caption: "Lost cancel reply",
+          at: iso(NOW + DAY),
+        })) as { postId: string };
+        yield* social.week(scope, { group: "our own" });
+        let [card] = yield* weekCard;
+        yield* tap(card!, "confirm", card!.card.digest);
+        yield* social.runDue;
+        assert.lengthOf(fake.load().posts, 1);
+
+        // Provider actually deletes the post, then the response is lost (503/network failure).
+        beforeFetch.run = async (request, next) => {
+          if (request.method === "DELETE") {
+            const response = await next(request);
+            assert.isTrue(response.ok);
+            return new Response(null, { status: 503 });
+          }
+          if (request.method === "GET" && new URL(request.url).pathname.includes("/posts/")) {
+            return fake.load().posts.length === 0
+              ? new Response(null, { status: 503 })
+              : next(request);
+          }
+          return next(request);
+        };
+
+        const message = yield* failure(
+          social.draft(scope, { postId: made.postId, caption: "Edited after lost delete" }),
+        );
+        assert.notMatch(message, /nothing changed/i);
+        assert.lengthOf(fake.load().posts, 0);
+        // Card must NOT keep showing clean "scheduled" while provider status is unconfirmed.
+        [card] = yield* weekCard;
+        assert.isTrue(card!.card.posts[0]?.outcomeUnknown);
+
+        // Once the provider answers again, the next pass settles it to cancelled (never stays scheduled).
+        beforeFetch.run = undefined;
+        yield* at(NOW + 11 * 60_000);
+        yield* social.runDue;
+        [card] = yield* weekCard;
+        assert.strictEqual(card!.card.posts[0]?.state, "cancelled");
+        assert.isUndefined(card!.card.posts[0]?.outcomeUnknown);
+      }),
+    );
+  },
+);
+
+it.effect(
+  "interrupting before provider.schedule or provider.cancel leaves the post untouched and retriable",
+  () => {
+    const { fake, run, beforeFetch } = harness();
+    return run(
+      Effect.gen(function* () {
+        yield* setUp;
+        const social = yield* KinSocial;
+        const sql = yield* SqlClient.SqlClient;
+        yield* connectGroup(fake, { kind: "own" }, OWN);
+
+        // Counterexample 1: interrupted during media upload (before provider.schedule) stops at once.
+        const mediaPost = (yield* social.draft(scope, {
+          group: "our own",
+          account: "instagram",
+          caption: "Interrupted during upload",
+          media: PICTURE,
+          at: iso(NOW + DAY),
+        })) as { postId: string };
+        yield* social.week(scope, { group: "our own" });
+        let [card] = yield* weekCard;
+        fake.setDown(true);
+        yield* tap(card!, "confirm", card!.card.digest);
+        yield* social.runDue;
+        yield* Effect.repeat(Effect.yieldNow, { times: 5 });
+        yield* social.runDue;
+        fake.setDown(false);
+        yield* sql`UPDATE kin_social_posts SET polled_at = NULL WHERE post_id = ${mediaPost.postId}`;
+
+        let signalUpload!: () => void;
+        const uploadStarted = new Promise<void>((resolve) => {
+          signalUpload = resolve;
+        });
+        let uploadAborted = false;
+        beforeFetch.run = async (request, next) => {
+          if (request.method === "PUT" && new URL(request.url).host === "uploads.zernio.example") {
+            signalUpload();
+            return await new Promise<Response>((_, reject) => {
+              request.signal.addEventListener("abort", () => {
+                uploadAborted = true;
+                reject(new Error("aborted"));
+              });
+            });
+          }
+          return next(request);
+        };
+
+        const uploadFiber = yield* social.runDue.pipe(Effect.forkChild);
+        yield* Effect.promise(() => uploadStarted);
+        // Must interrupt immediately without waiting on the 60s upload stall watchdog.
+        yield* Fiber.interrupt(uploadFiber);
+        beforeFetch.run = undefined;
+        assert.isTrue(uploadAborted);
+        assert.isEmpty(fake.load().posts);
+        assert.isFalse(fake.load().calls.includes("POST /posts"));
+        const [untouchedUpload] = yield* sql<{
+          state: string;
+          attemptAt: number | null;
+          servicePostId: string | null;
+        }>`SELECT state, attempt_at AS "attemptAt", service_post_id AS "servicePostId"
+          FROM kin_social_posts WHERE org_id = ${orgId} AND post_id = ${mediaPost.postId}`;
+        assert.deepStrictEqual(untouchedUpload, {
+          state: "scheduling",
+          attemptAt: null,
+          servicePostId: null,
+        });
+        // Retrying schedules cleanly once.
+        yield* social.runDue;
+        assert.lengthOf(fake.load().posts, 1);
+
+        // Counterexample 2: interrupted during provider.status before edit cancel leaves post scheduled.
+        let signalStatus!: () => void;
+        const statusStarted = new Promise<void>((resolve) => {
+          signalStatus = resolve;
+        });
+        let statusAborted = false;
+        beforeFetch.run = async (request, next) => {
+          if (request.method === "GET" && new URL(request.url).pathname.includes("/posts/")) {
+            signalStatus();
+            return await new Promise<Response>((_, reject) => {
+              request.signal.addEventListener("abort", () => {
+                statusAborted = true;
+                reject(new Error("aborted"));
+              });
+            });
+          }
+          return next(request);
+        };
+
+        const editFiber = yield* social
+          .draft(scope, { postId: mediaPost.postId, caption: "Should not cancel yet" })
+          .pipe(Effect.forkChild);
+        yield* Effect.promise(() => statusStarted);
+        yield* Fiber.interrupt(editFiber);
+        beforeFetch.run = undefined;
+        assert.isTrue(statusAborted);
+        assert.lengthOf(fake.load().posts, 1);
+        assert.isFalse(fake.load().calls.some((call) => call.startsWith("DELETE ")));
+        const [stillScheduled] = yield* sql<{
+          state: string;
+          caption: string;
+          reason: string | null;
+        }>`SELECT state, caption, reason FROM kin_social_posts
+          WHERE org_id = ${orgId} AND post_id = ${mediaPost.postId}`;
+        assert.deepStrictEqual(stillScheduled, {
+          state: "scheduled",
+          caption: "Interrupted during upload",
+          reason: null,
+        });
+        // Retrying the edit now cancels and updates cleanly.
+        yield* social.draft(scope, { postId: mediaPost.postId, caption: "Edited on retry" });
+        assert.isEmpty(fake.load().posts);
+        [card] = yield* weekCard;
+        assert.strictEqual(card!.card.posts[0]?.state, "proposed");
+        assert.strictEqual(card!.card.posts[0]?.caption, "Edited on retry");
+      }),
+    );
+  },
+);
+
+it.effect(
+  "bounds an interrupted uninterruptible schedule or edit-cancel hand-off to 15 seconds and marks unknown",
+  () => {
+    const { fake, run, beforeFetch } = harness();
+    return run(
+      Effect.gen(function* () {
+        yield* setUp;
+        const social = yield* KinSocial;
+        const sql = yield* SqlClient.SqlClient;
+        yield* connectGroup(fake, { kind: "own" }, OWN);
+        const first = (yield* social.draft(scope, {
+          group: "our own",
+          account: "linkedin",
+          caption: "Hanging schedule",
+          at: iso(NOW + DAY),
+        })) as { postId: string };
+        yield* social.week(scope, { group: "our own" });
+        let [card] = yield* weekCard;
+        fake.setDown(true);
+        yield* tap(card!, "confirm", card!.card.digest);
+        yield* social.runDue;
+        yield* Effect.repeat(Effect.yieldNow, { times: 5 });
+        yield* social.runDue;
+        fake.setDown(false);
+        yield* sql`UPDATE kin_social_posts SET polled_at = NULL WHERE post_id = ${first.postId}`;
+
+        let signalHang!: () => void;
+        const hangStarted = new Promise<void>((resolve) => {
+          signalHang = resolve;
+        });
+        let hangAborted = false;
+        beforeFetch.run = async (request, next) => {
+          if (request.method === "POST" && new URL(request.url).pathname.endsWith("/posts")) {
+            signalHang();
+            return await new Promise<Response>((_, reject) => {
+              request.signal.addEventListener("abort", () => {
+                hangAborted = true;
+                reject(new Error("aborted"));
+              });
+            });
+          }
+          return next(request);
+        };
+
+        const runFiber = yield* social.runDue.pipe(Effect.forkChild);
+        yield* Effect.promise(() => hangStarted);
+        const interrupting = yield* Fiber.interrupt(runFiber).pipe(Effect.forkChild);
+        yield* Effect.repeat(Effect.yieldNow, { times: 5 });
+        assert.isUndefined(interrupting.pollUnsafe());
+        // Still waiting at 14s; times out at 15s (well under 30s) and records unknown before exiting.
+        yield* at(clock + 14_000);
+        assert.isFalse(hangAborted);
+        yield* at(clock + 2_000);
+        yield* Fiber.join(interrupting);
+        beforeFetch.run = undefined;
+        assert.isTrue(hangAborted);
+        [card] = yield* weekCard;
+        assert.isTrue(card!.card.posts[0]?.outcomeUnknown);
+        assert.match(card!.card.posts[0]?.reason ?? "", /Status not confirmed/);
+
+        // Same 15s ceiling for a hanging edit cancel while interrupted.
+        const second = (yield* social.draft(scope, {
+          group: "our own",
+          account: "linkedin",
+          caption: "Hanging edit cancel",
+          at: iso(NOW + 2 * DAY),
+        })) as { postId: string };
+        yield* social.week(scope, { group: "our own" });
+        const cards = yield* weekCard;
+        const secondCard = cards.at(-1)!;
+        yield* tap(secondCard, "confirm", secondCard.card.digest);
+        yield* social.runDue;
+
+        let signalCancelHang!: () => void;
+        const cancelHangStarted = new Promise<void>((resolve) => {
+          signalCancelHang = resolve;
+        });
+        let cancelHangAborted = false;
+        beforeFetch.run = async (request, next) => {
+          if (request.method === "DELETE") {
+            signalCancelHang();
+            return await new Promise<Response>((_, reject) => {
+              request.signal.addEventListener("abort", () => {
+                cancelHangAborted = true;
+                reject(new Error("aborted"));
+              });
+            });
+          }
+          return next(request);
+        };
+
+        const editFiber = yield* social
+          .draft(scope, { postId: second.postId, caption: "Edited during hang" })
+          .pipe(Effect.forkChild);
+        yield* Effect.promise(() => cancelHangStarted);
+        const interruptingEdit = yield* Fiber.interrupt(editFiber).pipe(Effect.forkChild);
+        yield* Effect.repeat(Effect.yieldNow, { times: 5 });
+        assert.isUndefined(interruptingEdit.pollUnsafe());
+        yield* at(clock + 14_000);
+        assert.isFalse(cancelHangAborted);
+        yield* at(clock + 2_000);
+        yield* Fiber.join(interruptingEdit);
+        beforeFetch.run = undefined;
+        assert.isTrue(cancelHangAborted);
+        const latestCard = (yield* weekCard).at(-1)!;
+        assert.isTrue(latestCard.card.posts[0]?.outcomeUnknown);
+        assert.match(latestCard.card.posts[0]?.reason ?? "", /Status not confirmed/);
+      }),
+    );
+  },
+);
+
+it.effect(
+  "startup reconcile settles every hard-killed gap state honestly and never posts or retries",
+  () => {
+    const { fake, run, beforeFetch } = harness();
+    return run(
+      Effect.gen(function* () {
+        yield* setUp;
+        const social = yield* KinSocial;
+        const sql = yield* SqlClient.SqlClient;
+        yield* connectGroup(fake, { kind: "own" }, OWN);
+
+        // Create 6 posts on one week card so we can put each into a distinct hard-killed state.
+        const captions = [
+          "Unattempted scheduling",
+          "Attempted and found",
+          "Attempted and missing",
+          "Edit cancel succeeded before kill",
+          "Undo cancel succeeded before kill",
+          "Failed retry interrupted",
+        ] as const;
+        const ids: Array<string> = [];
+        for (const [index, caption] of captions.entries()) {
+          const saved = (yield* social.draft(scope, {
+            group: "our own",
+            account: "linkedin",
+            caption,
+            at: iso(NOW + (index + 1) * DAY),
+          })) as { postId: string };
+          ids.push(saved.postId);
+        }
+        yield* social.week(scope, { group: "our own" });
+        let [card] = yield* weekCard;
+        yield* tap(card!, "confirm", card!.card.digest);
+        yield* social.runDue;
+        assert.lengthOf(fake.load().posts, 6);
+
+        // Simulate the 6 distinct hard-killed stored states in SQLite and fake provider:
+        // 0: hard kill before provider.schedule (attempt_at NULL, service_post_id NULL) -> untouched.
+        fake.load().posts = fake.load().posts.filter((p) => p.content !== captions[0]);
+        yield* sql`UPDATE kin_social_posts
+            SET state = 'scheduling', attempt_at = NULL, service_post_id = NULL, reason = NULL, polled_at = NULL
+          WHERE post_id = ${ids[0]!}`;
+        // 1: hard kill after provider.schedule accepted, before service_post_id saved -> found & settled.
+        yield* sql`UPDATE kin_social_posts
+            SET state = 'scheduling', service_post_id = NULL, reason = NULL, polled_at = NULL
+          WHERE post_id = ${ids[1]!}`;
+        // 2: hard kill after attempt_at written, not found at provider -> marked unknown.
+        fake.load().posts = fake.load().posts.filter((p) => p.content !== captions[2]);
+        yield* sql`UPDATE kin_social_posts
+            SET state = 'scheduling', service_post_id = NULL, reason = NULL, polled_at = NULL
+          WHERE post_id = ${ids[2]!}`;
+        // 3: hard kill between draft's pre-cancel claim + provider.cancel and DB UPDATE -> settled cancelled.
+        fake.load().posts = fake.load().posts.filter((p) => p.content !== captions[3]);
+        yield* sql`UPDATE kin_social_posts
+            SET state = 'scheduled', reason = 'Status not confirmed. Check the post at Zernio.', polled_at = NULL
+          WHERE post_id = ${ids[3]!}`;
+        // 4: hard kill between cancelOne's provider.cancel and setPost -> settled cancelled.
+        fake.load().posts = fake.load().posts.filter((p) => p.content !== captions[4]);
+        yield* sql`UPDATE kin_social_posts
+            SET state = 'undoing', reason = NULL, polled_at = NULL
+          WHERE post_id = ${ids[4]!}`;
+        // 5: hard kill with saved service_post_id while provider post is failed -> settles failed, never calls retry.
+        fake.load().posts.find((p) => p.content === captions[5])!.status = "failed";
+        fake.load().posts.find((p) => p.content === captions[5])!.error = "Platform rejected";
+        yield* sql`UPDATE kin_social_posts
+            SET state = 'scheduling', reason = NULL, polled_at = NULL
+          WHERE post_id = ${ids[5]!}`;
+
+        const callsBefore = fake.load().calls.length;
+        yield* social.reconcile;
+        const reconcileCalls = fake.load().calls.slice(callsBefore);
+
+        // Reconcile NEVER posts, retries, uploads, or deletes.
+        assert.isFalse(reconcileCalls.some((call) => call.startsWith("POST ")));
+        assert.isFalse(reconcileCalls.some((call) => call.startsWith("DELETE ")));
+        assert.isFalse(reconcileCalls.some((call) => call.startsWith("PUT ")));
+
+        [card] = yield* weekCard;
+        const byId = new Map(card!.card.posts.map((post) => [post.postId, post]));
+        assert.strictEqual(byId.get(ids[0]!)?.state, "scheduling");
+        assert.isUndefined(byId.get(ids[0]!)?.outcomeUnknown);
+
+        assert.strictEqual(byId.get(ids[1]!)?.state, "scheduled");
+        assert.isUndefined(byId.get(ids[1]!)?.outcomeUnknown);
+
+        assert.strictEqual(byId.get(ids[2]!)?.state, "scheduling");
+        assert.isTrue(byId.get(ids[2]!)?.outcomeUnknown);
+
+        assert.strictEqual(byId.get(ids[3]!)?.state, "cancelled");
+        assert.isUndefined(byId.get(ids[3]!)?.outcomeUnknown);
+
+        assert.strictEqual(byId.get(ids[4]!)?.state, "cancelled");
+        assert.isUndefined(byId.get(ids[4]!)?.outcomeUnknown);
+
+        assert.strictEqual(byId.get(ids[5]!)?.state, "failed");
+        assert.match(byId.get(ids[5]!)?.reason ?? "", /Platform rejected/);
+
+        // When provider is down during reconcile, a hard-killed edit-cancel still flips the card to unknown.
+        yield* sql`UPDATE kin_social_posts
+            SET state = 'scheduled', reason = 'Status not confirmed. Check the post at Zernio.', polled_at = NULL
+          WHERE post_id = ${ids[1]!}`;
+        beforeFetch.run = async () => new Response(null, { status: 503 });
+        yield* social.reconcile;
+        beforeFetch.run = undefined;
+        [card] = yield* weekCard;
+        const downPost = card!.card.posts.find((post) => post.postId === ids[1]);
+        assert.isTrue(downPost?.outcomeUnknown);
+      }),
+    );
+  },
+);
