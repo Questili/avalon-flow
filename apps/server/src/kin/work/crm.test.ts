@@ -69,6 +69,7 @@ import * as Marketing from "./ownerMarketing.ts";
 import * as OwnerMoney from "./ownerMoney.ts";
 import * as OwnerWork from "./ownerWork.ts";
 import * as Docs from "./docs.ts";
+import * as LeadDocs from "./leadDocs.ts";
 import * as Search from "./search.ts";
 import * as KinPulse from "../pulse/KinPulse.ts";
 import * as Numbers from "../gendocs/numbering.ts";
@@ -8071,6 +8072,48 @@ it.effect(
       yield* sql`UPDATE kin_wakeups SET event_ids = '["mate-event"]', audience = 'shared'
         WHERE wakeup_id = 'wake'`;
       assert.deepStrictEqual(yield* reads, named, "the lead's own turn");
+      // Why the agent's reads come back short: the place that is off, as Mate's screens say it,
+      // whatever is or isn't hidden. Ravi is found by his name; by words only in his notes, not.
+      const offFor = (place: string) =>
+        `${place} is off for Mate: only the owner or a co-owner can turn it on, in Settings → Team.`;
+      const asked = Effect.gen(function* () {
+        const byName = yield* LeadWork.query(scope, { list: "contacts", text: "Ravi" });
+        const byNotes = yield* LeadWork.query(scope, { list: "contacts", text: "mobile" });
+        const found = (text: string) =>
+          LeadDocs.searchTool(scope, { text, kinds: ["contacts"] }).pipe(
+            Effect.map((result) => [result.hits.map((hit) => hit.title), result.placeNote]),
+          );
+        return {
+          byName: [byName.records.map((row) => row.title), byName.placeNote],
+          byNotes: [byNotes.total, byNotes.placeNote],
+          searchByName: yield* found("Ravi"),
+          searchByNotes: yield* found("mobile"),
+        };
+      });
+      const invoices = LeadWork.query(scope, { list: "invoices" }).pipe(
+        Effect.map((page) => [page.total, page.records.length, page.placeNote]),
+      );
+      yield* sql`INSERT INTO kin_registers (org_id, register_id, name, key_prefix, built_in,
+          created_at, definition_json)
+        VALUES (${orgId}, 'invoices', 'Invoices', 'INV', 0, 0,
+          ${JSON.stringify(presetDefinition("invoices", "INR"))})`;
+      yield* sql`INSERT INTO kin_records (org_id, record_id, register_id, key, title, owner_kind,
+          owner_id, created_by_kind, origin_key, created_at, updated_at, confirmed, state,
+          amount_minor, currency, project_id, party_id)
+        SELECT ${orgId}, 'r-inv', 'invoices', 'INV-1', 'Invented invoice', 'person', ${ownerId},
+          'system', 'r-inv', 0, 0, 1, 'waiting', 10000, 'INR', p.record_id, p.party_id
+        FROM kin_records p WHERE p.org_id = ${orgId} AND p.register_id = 'projects'
+          AND p.title = 'Invented site'`;
+      yield* sql`UPDATE kin_people SET sees_money = 0 WHERE person_id = ${mateId}`;
+      yield* scopesNamed(orgId);
+      assert.deepStrictEqual(yield* asked, {
+        byName: [["Invented Ravi"], offFor("Clients")],
+        byNotes: [0, offFor("Clients")],
+        searchByName: [["Invented Ravi"], offFor("Clients")],
+        searchByNotes: [[], offFor("Clients")],
+      });
+      // Leading the project, Mate reads its invoice without Money, as his own Money page shows it.
+      assert.deepStrictEqual(yield* invoices, [1, 1, offFor("Money")]);
       assert.isFalse(yield* ambiguity("mate-event"));
       assert.strictEqual(yield* logRefused("mate-event"), "not_allowed");
       // Deals and Prospects need the Clients switch: kin_place sends them to the owner level.
@@ -8082,6 +8125,18 @@ it.effect(
       yield* sql`UPDATE kin_people SET sees_clients = 1 WHERE person_id = ${mateId}`;
       yield* scopesNamed(orgId);
       assert.deepStrictEqual(yield* reads, teamWhole, "a lead with Clients on");
+      // With Clients and Money on, nothing is off: the same reads without a note.
+      yield* sql`UPDATE kin_people SET sees_money = 1 WHERE person_id = ${mateId}`;
+      yield* scopesNamed(orgId);
+      assert.deepStrictEqual(yield* asked, {
+        byName: [["Invented Ravi"], undefined],
+        byNotes: [1, undefined],
+        searchByName: [["Invented Ravi"], undefined],
+        searchByNotes: [["Invented Ravi"], undefined],
+      });
+      assert.deepStrictEqual(yield* invoices, [1, 1, undefined]);
+      yield* sql`UPDATE kin_people SET sees_money = 0 WHERE person_id = ${mateId}`;
+      yield* scopesNamed(orgId);
       assert.deepStrictEqual(yield* screens, screensWhole, "their screens with Clients");
       // Nobody, or someone removed whose switch was left on, reads no client.
       yield* sql`INSERT INTO kin_people (person_id, org_id, handle, display_name, created_at,
@@ -8104,6 +8159,14 @@ it.effect(
         WHERE register_id = 'projects'`;
       yield* scopesNamed(orgId);
       assert.deepStrictEqual(yield* reads, teamWhole, "a member with Clients on");
+      // Leading nothing, without Money: no invoice and no count of any, only why.
+      assert.deepStrictEqual(yield* invoices, [0, 0, offFor("Money")]);
+      yield* sql`UPDATE kin_people SET sees_money = 1 WHERE person_id = ${mateId}`;
+      yield* scopesNamed(orgId);
+      const withMoney = yield* invoices;
+      assert.isUndefined(withMoney[2]);
+      yield* sql`UPDATE kin_people SET sees_money = 0 WHERE person_id = ${mateId}`;
+      yield* scopesNamed(orgId);
       // With the company's Clients section off, the switch alone reads names only.
       yield* sql`INSERT INTO kin_company_shell (org_id, rev, shell_json, set_by, set_at)
         VALUES (${orgId}, 1, '[{"id":"clients","on":false}]', ${ownerId}, 0)`;

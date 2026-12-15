@@ -8,6 +8,10 @@ const lastFacts = new Map<
   KinOrgId,
   { readonly at: number; readonly facts: ReadonlyArray<SensedFact> }
 >();
+const stateEpochs = new Map<KinOrgId, number>();
+
+/** Monotonic in-process epoch bumped whenever pulse handling, holds, or snoozes mutate. */
+export const pulseEpoch = (orgId: KinOrgId) => stateEpochs.get(orgId) ?? 0;
 
 /**
  * What the org's last tick sensed and when, for screens it moves; none once something its facts
@@ -24,6 +28,7 @@ export const keepTick = (orgId: KinOrgId, at: number, facts: ReadonlyArray<Sense
  * pulse itself imports.
  */
 export const senseAfresh = Effect.fn("KinPulse.senseAfresh")(function* (orgId: KinOrgId) {
+  stateEpochs.set(orgId, (stateEpochs.get(orgId) ?? 0) + 1);
   lastFacts.delete(orgId);
   yield* (yield* KinRefreshObserver).touch(orgId, "pulse");
 });

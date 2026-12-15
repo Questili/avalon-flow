@@ -567,35 +567,45 @@ export const draftWakes = Effect.fn("KinPulse.draftWakes")(function* (input: {
           : undefined;
     if (holder !== undefined) byPerson.set(holder, [...(byPerson.get(holder) ?? []), fact]);
   }
+  const fallbackZone = yield* ownerZone(orgId);
+  const limited = yield* agentWorkLimits;
   for (const [person, facts] of byPerson) {
     const personId = KinPersonId.make(person);
+    const [personRow] = yield* sql<{ zone: string | null }>`SELECT time_zone AS zone
+      FROM kin_people WHERE org_id = ${orgId} AND person_id = ${personId} AND removed_at IS NULL`;
+    if (personRow === undefined) continue;
+    const zone = validZone(personRow.zone) ?? fallbackZone;
+    const day = dayIn(at, zone);
+    const takenSlots = new Set((yield* daySlots(orgId, personId, day)).map((row) => row.key));
+    if (limited && takenSlots.size >= HEAD_STARTS_PER_DAY) continue;
+    const candidates = facts
+      .toSorted((a, b) => (a.key < b.key ? -1 : 1))
+      .filter((fact) => !takenSlots.has(taskSlot(fact.subject.recordId!)));
+    if (candidates.length === 0) continue;
     const seen = new Set([
       ...(yield* input.sees(
         personId,
-        facts.filter((fact) => !ROUTED.has(fact.sense)),
+        candidates.filter((fact) => !ROUTED.has(fact.sense)),
       )).map((fact) => fact.key),
       // Each is checked against their own view as it is made (`stillAhead`, `stillUnplanned`).
-      ...facts.filter((fact) => ROUTED.has(fact.sense)).map((fact) => fact.key),
+      ...candidates.filter((fact) => ROUTED.has(fact.sense)).map((fact) => fact.key),
     ]);
-    const ready: Array<{ fact: KinPulseFact; recordId: string; zone: string; path: DraftPath }> =
-      [];
     const tasks = new Set<string>();
-    for (const fact of facts.toSorted((a, b) => (a.key < b.key ? -1 : 1))) {
+    let quietChecked = false;
+    let notBefore: number | undefined;
+    const chatWith = new Map<KinAgentId, KinChatId | undefined>();
+    for (const fact of candidates) {
       const recordId = fact.subject.recordId!;
       if (!seen.has(fact.key) || tasks.has(recordId)) continue;
+      if (takenSlots.has(taskSlot(recordId))) continue;
       const still = yield* stillWanted(orgId, personId, fact.key, recordId, at, sections);
       if (still === undefined) continue;
       tasks.add(recordId);
-      ready.push({ fact, recordId, ...still });
-    }
-    if (ready.length === 0) continue;
-    const zone = ready[0]!.zone;
-    const day = dayIn(at, zone);
-    const notBefore = yield* personQuietUntil(orgId, personId, at);
-    const chatWith = new Map<KinAgentId, KinChatId | undefined>();
-    for (const { fact, recordId, path } of ready) {
-      // One wake a task and day, whichever agent holds it: a held one is checked as it starts.
-      if (yield* slotTaken(orgId, personId, recordId, day)) continue;
+      const { path } = still;
+      if (!quietChecked) {
+        notBefore = yield* personQuietUntil(orgId, personId, at);
+        quietChecked = true;
+      }
       if (path === "doc" && (yield* triedOut(orgId, personId, recordId, day))) continue;
       let drafter: { agentId: KinAgentId; chatId: KinChatId } | undefined;
       for (const agentId of yield* draftersFor(orgId, recordId, path, ctx.chief)) {
@@ -645,7 +655,9 @@ export const draftWakes = Effect.fn("KinPulse.draftWakes")(function* (input: {
         yield* freeSlot(orgId, personId, eventId);
         continue;
       }
+      takenSlots.add(taskSlot(recordId));
       woken.push({ personId, key: fact.key });
+      if (limited && takenSlots.size >= HEAD_STARTS_PER_DAY) break;
     }
   }
   return woken;
@@ -672,15 +684,6 @@ const daySlots = Effect.fnUntraced(function* (orgId: KinOrgId, personId: KinPers
       event_id AS "eventId" FROM kin_pulse_told
     WHERE org_id = ${orgId} AND person_id = ${draftParty(personId)} AND sig = ${day}
     ORDER BY fact_key, event_id`;
-});
-
-const slotTaken = Effect.fnUntraced(function* (
-  orgId: KinOrgId,
-  personId: KinPersonId,
-  recordId: string,
-  day: string,
-) {
-  return (yield* daySlots(orgId, personId, day)).some((row) => row.key === taskSlot(recordId));
 });
 
 const windowFull = Effect.fnUntraced(function* (
