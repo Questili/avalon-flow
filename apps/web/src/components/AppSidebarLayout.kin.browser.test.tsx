@@ -65,7 +65,9 @@ describe("the sidebar toggle at phone width", () => {
     );
     const toggle = screen.getByRole("button", { name: toggleName }).element();
     await userEvent.click(screen.getByRole("button", { name: "New task" }));
-    const dialog = screen.getByRole("dialog", { name: "New task" }).element();
+    const dialog = await vi.waitFor(() =>
+      screen.getByRole("dialog", { name: "New task" }).element(),
+    );
 
     const rect = toggle.getBoundingClientRect();
     const atToggle = document.elementFromPoint(
