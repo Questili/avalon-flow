@@ -174,6 +174,7 @@ export interface KinDecision {
   readonly source: string;
   readonly chat: KinChatId;
   readonly link: string;
+  readonly outsideSource?: string;
 }
 
 export interface MemoryChange {
@@ -1524,7 +1525,20 @@ const make = Effect.gen(function* () {
             `${input.body.trim()}\n`,
           );
           yield* parseFrontMatter(orgId, filePath, text);
-          yield* writeFilesToScope(orgId, mainBranch, new Map([[filePath, text]]), "system");
+          yield* writeFilesToScope(
+            orgId,
+            mainBranch,
+            new Map([[filePath, text]]),
+            "system",
+            input.outsideSource === undefined
+              ? undefined
+              : {
+                  landed: () =>
+                    recordOutsideLabels(orgId, [
+                      { itemId: input.itemId, outsideSource: input.outsideSource },
+                    ]),
+                },
+          );
           return { recorded: true };
         }),
       ),
