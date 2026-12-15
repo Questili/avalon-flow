@@ -64,10 +64,14 @@ const T3_LEAD_TOOLKITS = [
 
 const leadT3Set: ReadonlySet<string> = new Set(LEAD_T3_TOOLS);
 
-/** Avalon-owned lead summaries for shared T3 tools, leaving upstream T3 descriptions untouched. */
-const LEAD_SUMMARY_OVERRIDES: Readonly<Record<string, string>> = {
+/**
+ * Index lines a description's 48-character first clause can't carry: shared T3 tools, whose
+ * upstream descriptions stay untouched, and space_shape, whose line must also name the bar.
+ */
+export const LEAD_SUMMARY_OVERRIDES: Readonly<Record<string, string>> = {
   delegate_task:
     "Run deep multi-source research, comparisons, synthesis or code in a child thread; its result wakes you",
+  space_shape: "Edit built-in/team columns, sort, board, fields; pin your bottom bar",
 };
 
 /** Listed at the top of `# Tools by name` so leads spot them without scanning the full list. */
@@ -78,7 +82,11 @@ const derivedEntries: Array<readonly [string, string]> = [];
 for (const toolkit of KIN_TOOLKITS) {
   for (const tool of Object.values(toolkit.tools) as ReadonlyArray<Tool.Any>) {
     if (!isCore(tool.name))
-      derivedEntries.push([tool.name, summarizeToolDescription(Tool.getDescription(tool) ?? "")]);
+      derivedEntries.push([
+        tool.name,
+        LEAD_SUMMARY_OVERRIDES[tool.name] ??
+          summarizeToolDescription(Tool.getDescription(tool) ?? ""),
+      ]);
   }
 }
 for (const toolkit of T3_LEAD_TOOLKITS) {

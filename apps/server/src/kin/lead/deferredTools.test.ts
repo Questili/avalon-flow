@@ -20,7 +20,12 @@ import { KinDocsToolkit } from "../work/mcp/docTools.ts";
 import { KinStatementToolkit } from "../work/mcp/statementTools.ts";
 import { KinWorkToolkit } from "../work/mcp/tools.ts";
 import { KIN_CORE, kinExposure, summarizeToolDescription } from "./toolCatalog.ts";
-import { leadToolNames, leadToolSummaries, PINNED_LEAD_TOOLS } from "./leadToolIndex.ts";
+import {
+  LEAD_SUMMARY_OVERRIDES,
+  leadToolNames,
+  leadToolSummaries,
+  PINNED_LEAD_TOOLS,
+} from "./leadToolIndex.ts";
 import { listedOnSharedThread, SHARED_TOOLS } from "./SharedTools.ts";
 import { LEAD_T3_TOOLS } from "./t3Tools.ts";
 import { KinLeadToolkit } from "./mcp/tools.ts";
@@ -67,7 +72,8 @@ it("the same core serves a private or shared lead, and everything else derives o
     assert.isString(summary, tool.name);
     assert.strictEqual(
       summary,
-      summarizeToolDescription(Tool.getDescription(tool) ?? ""),
+      LEAD_SUMMARY_OVERRIDES[tool.name] ??
+        summarizeToolDescription(Tool.getDescription(tool) ?? ""),
       tool.name,
     );
     assert.match(summary!, /^[^\n]{1,120}$/u, tool.name);
@@ -185,6 +191,14 @@ it("offers reversible schedule controls separately from cancellation", () => {
   const schema = advertisedJsonSchema(KinLeadToolkit.tools.kin_schedule_control, { kin: true });
   expect(schema.properties).toHaveProperty("action.enum", ["pause", "resume", "runNow"]);
   expect(Object.keys(schema.properties ?? {})).toEqual(["action", "target"]);
+});
+
+it("names a person's own bottom bar in space_shape's index line, and overrides only listed tools", () => {
+  // A model reading only the index must find where "my bottom bar" goes.
+  assert.include(leadToolSummaries.space_shape, "bottom bar");
+  assert.notMatch(leadToolSummaries.company_sections, /bar|dock/iu);
+  for (const name of Object.keys(LEAD_SUMMARY_OVERRIDES))
+    assert.include(leadToolNames, name, `stale index override: ${name}`);
 });
 
 it("omits the retired known_biller class from the advertised mail_rule schema", () => {
