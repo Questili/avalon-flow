@@ -1805,6 +1805,7 @@ features:
     web: [settings, section:Developer]
     phone: [SettingsKin, KinDeveloper]
     roles: { owner: both, co_owner: both, lead: none, member: none }
+    tools: [kin_why_read]
     note: >-
       Off until turned on per device. The web opens it from a corner marker, the palette, its shortcut
       and a hint beside a reply; the phone from Settings and a reply's or message's long-press sheet.

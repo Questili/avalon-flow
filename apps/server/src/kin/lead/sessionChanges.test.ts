@@ -561,6 +561,9 @@ it.effect(
         kin_computer: {
           uncovered: "live state, excepted in the note's words (step 3)",
         },
+        kin_why_read: {
+          uncovered: "reasons recorded at the time, read fresh each call",
+        },
         docs_search: "record changes",
         doc_read: "record changes",
         doc_history: "record changes",

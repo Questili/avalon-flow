@@ -14,6 +14,7 @@ const readOrKeep = [
   "kin_chat_read",
   "kin_leads",
   "kin_computer",
+  "kin_why_read",
   "kin_place",
   "people_read",
   "memory_search",

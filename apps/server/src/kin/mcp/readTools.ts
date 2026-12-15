@@ -34,6 +34,7 @@ const READS = [
   "people_read",
   "kin_leads",
   "kin_computer",
+  "kin_why_read",
   "docs_search",
   "doc_read",
   "doc_history",

@@ -34,6 +34,7 @@ export const SECTIONS = {
     kin_leads: null,
     agent_update: null,
     kin_computer: null,
+    kin_why_read: null,
     kin_place: null,
     people_read: null,
     people_update: null,

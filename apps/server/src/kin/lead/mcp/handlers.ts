@@ -47,6 +47,7 @@ import { KinLevelGate } from "../LevelGate.ts";
 import { LeadMemory, resolveLead } from "../LeadMemory.ts";
 import { readPeople } from "../peopleRead.ts";
 import { readKinComputer } from "../../host/agentRead.ts";
+import { readWhy } from "../../why/agentRead.ts";
 import { updatePeople } from "../peopleUpdate.ts";
 import { setAway } from "../awaySet.ts";
 import { updateAgent } from "../agentUpdate.ts";
@@ -161,6 +162,11 @@ export const handlers = McpToolAccess.toLayer(KinLeadToolkit, {
   kin_computer: McpToolAccess.reads(
     Effect.fn("KinLeadToolkit.computer")(function* () {
       return yield* readKinComputer(yield* resolveLead(yield* McpInvocationContext));
+    }, Effect.mapError(failure)),
+  ),
+  kin_why_read: McpToolAccess.reads(
+    Effect.fn("KinLeadToolkit.whyRead")(function* (input) {
+      return yield* readWhy(yield* resolveLead(yield* McpInvocationContext), input);
     }, Effect.mapError(failure)),
   ),
   people_read: McpToolAccess.reads(
