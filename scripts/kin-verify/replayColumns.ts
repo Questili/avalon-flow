@@ -10,7 +10,7 @@ export const replayColumns = new Map([
   ["kin_amount_notices", "chat_id message_id org_id record_id reported_at"],
   [
     "kin_arrivals",
-    "agent_id arrival_id class connection_id event_id from_address has_file mail_key message_id noticed_at org_id outcome reason received_at refs_json retry_at rule_held_at rule_hold_reason rule_id rule_mail_key rule_playbook_route rule_state sender_check settled_at state thread_id tries wakeup_id",
+    "agent_id arrival_id class connection_id event_id from_address has_file mail_key message_id noticed_at org_id outcome reason received_at refs_json retry_at rule_held_at rule_hold_reason rule_id rule_mail_key rule_playbook_route rule_state sender_check sender_check_reason settled_at state thread_id tries wakeup_id",
   ],
   [
     "kin_asks",

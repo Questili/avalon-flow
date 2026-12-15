@@ -246,6 +246,7 @@ export const SECTIONS = {
     task_stuck: null,
     work_held: null,
     mail_gap: null,
+    mail_sender_checks: null,
     client_quiet: "clients",
     client_cold: "clients",
     client_waiting_on_us: "clients",
