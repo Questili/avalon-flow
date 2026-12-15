@@ -214,7 +214,7 @@ export function KinDeviceList(props: {
   const devices = held === null ? null : kinActiveDevices(held.devices, nowMs);
 
   const remove = (device: KinPersonDevice) => {
-    const copy = kinRemoveDeviceCopy(device, props.self);
+    const copy = kinRemoveDeviceCopy(device, props.self, m);
     Dialog.confirm({
       title: copy.title,
       message: copy.detail,

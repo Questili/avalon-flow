@@ -15,6 +15,7 @@ import "~/index.css";
 
 import { render } from "../../test/render";
 import { Route } from "../routes/kin.invite";
+import { expectKinScreenAccessible } from "./kinA11y.testkit";
 
 const SESSION_STATE_ROUTE = "/api/auth/session";
 
@@ -80,6 +81,7 @@ describe("the invite page", () => {
     host.accept.resolve(new Response(null, { status: 400 }));
     await expect.element(screen.getByText("This invite link no longer works")).toBeVisible();
     expect(screen.getByText("Joining your team…").elements()).toHaveLength(0);
+    expectKinScreenAccessible();
   });
 
   it("shows the waiting line when mounted the way the app starts, after the router's first load", async () => {

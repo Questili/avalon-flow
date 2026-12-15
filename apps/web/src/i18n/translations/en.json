@@ -3804,6 +3804,16 @@
       }
     ]
   ],
+  "21576bbd2ed228f2": [
+    [
+      "count",
+      "plural",
+      {
+        "one": [["count"], " join link it made that nobody has used will stop working."],
+        "other": [["count"], " join links it made that nobody has used will stop working."]
+      }
+    ]
+  ],
   "5d96b44bc819fed8": "This is the last device signed in as you. To come back, use your recovery code, or a new sign-in link from the computer your Avalon Flow runs on.",
   "92959ef4b18eb5c0": "This is the last device signed in as you. To come back, you'll need a new sign-in link from the computer your Avalon Flow runs on, or a recovery code made first.",
   "3faca3e42e26a2dc": "This link has run out. Make a new one for the device.",
