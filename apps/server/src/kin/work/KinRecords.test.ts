@@ -8060,11 +8060,15 @@ it.effect(
       for (const input of [
         { sourceEventId, key, fields: { price: "INR 42" } },
         { sourceEventId, key, sensitive: true as const },
-        { sourceEventId, key, state: "dropped" as const },
       ])
         assert.include(yield* Effect.flip(LeadWork.update(scope, input)), {
           reason: "not_allowed",
         });
+      // He holds what his agent added for him, so he archives it as one he added on screen.
+      assert.include(
+        yield* LeadWork.update(scope, { sourceEventId, key, state: "dropped" as const }),
+        { state: "dropped" },
+      );
     }).pipe(Effect.provide(bookingLayer)),
 );
 

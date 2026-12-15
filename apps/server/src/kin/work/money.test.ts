@@ -1042,8 +1042,8 @@ describe("lists through the tools", () => {
       assert.deepStrictEqual(
         entryTold.map((one) => [one.to, one.key.split("=")[0]]),
         [
-          [`agent:${lead}`, "entry_late:BOO-1:due"],
-          [`agent:${lead}`, "entry_late:BOO-2:soon"],
+          ["owner", "entry_late:BOO-1:due"],
+          ["owner", "entry_late:BOO-2:soon"],
         ],
       );
       const stop = yield* turn(4, "Stop the reminders");
@@ -1093,7 +1093,7 @@ describe("lists through the tools", () => {
         retold.told
           .filter((one) => one.key.startsWith("entry_late:"))
           .map((one) => [one.to, one.key.split("=")[0]]),
-        [[`agent:${lead}`, "entry_late:BOO-3:due"]],
+        [["owner", "entry_late:BOO-3:due"]],
       );
 
       const cleared = yield* OwnerMoney.updateList(people, {
