@@ -816,7 +816,7 @@ it.effect("a space changes no client while Clients is switched off, and does onc
         const error = yield* Effect.flip(KinSpaces.change(caller(name), { ...space, change }));
         assert.strictEqual(
           isChatError(error) ? error.message : String(error),
-          "This space doesn't show clients.",
+          "Clients is turned off for this company.",
           `${name} ${change._tag}`,
         );
       }

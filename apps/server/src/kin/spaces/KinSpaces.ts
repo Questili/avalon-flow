@@ -3599,9 +3599,6 @@ export const change = Effect.fn("KinSpaces.change")(function* (
     return { key: outcome.value.deal.key, rev: outcome.value.deal.rev };
   }
   if (c.list !== "clients") return yield* invalid("Open the record to change it.");
-  // Clients' own writers don't check the section; while it is off, a Space changes no client.
-  if (!(yield* sectionOnFor(orgId, "clients")))
-    return yield* invalid(`This space doesn't show ${c.list}.`);
   switch (c._tag) {
     case "add": {
       const kind = textOf(c.values.kind);

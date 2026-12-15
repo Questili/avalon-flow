@@ -39,7 +39,12 @@ import type { PersonIdentity } from "../chat/KinIdentity.ts";
 import { priceDraft, pricedByDocuments } from "../gendocs/amounts.ts";
 import { readProfile } from "./companyProfile.ts";
 import * as Crm from "./crm.ts";
-import { sectionOnFor as sectionOn } from "../shell/KinShell.ts";
+import {
+  get as shellOf,
+  sectionName,
+  sectionOn as shellHas,
+  sectionOnFor as sectionOn,
+} from "../shell/KinShell.ts";
 import { DEALS_OFF } from "../shell/sections.ts";
 import { createdOut, createIn as createDealIn, dealSeesField } from "./deals.ts";
 import { KinRecords, requestHashOf, type Patch, type Writer } from "./KinRecords.ts";
@@ -825,6 +830,16 @@ export const memberChangesContact = Effect.fn("KinWork.crm.memberChangesContact"
 });
 
 /** With `contact`, the client and its first contact are saved in one transaction, or neither. */
+/** Read in the write's own transaction, so a client is never written once Clients is off. */
+const clientsOn = Effect.fn("KinWork.crm.clientsOn")(function* (orgId: KinOrgId) {
+  const shell = yield* shellOf(orgId);
+  if (!shellHas(shell, "clients"))
+    return yield* new KinChatError({
+      reason: "not_allowed",
+      message: `${sectionName(shell, "clients")} is turned off for this company.`,
+    });
+});
+
 export const createParty = Effect.fn("KinWork.createParty")(function* (
   people: ReadonlyArray<PersonIdentity>,
   input: KinPartyCreateInput,
@@ -868,6 +883,7 @@ export const createParty = Effect.fn("KinWork.createParty")(function* (
       });
   const { contact } = input;
   const write = Effect.gen(function* () {
+    yield* clientsOn(input.orgId);
     const party = yield* made;
     if (contact !== undefined)
       yield* contactIn(viewer, {
@@ -920,6 +936,7 @@ export const updateParty = Effect.fn("KinWork.updateParty")(function* (
   const { person } = viewer;
   const fields = { ...defined(partyFields(input)), ...defined(tagged(input)) };
   const write = Effect.gen(function* () {
+    yield* clientsOn(input.orgId);
     if (viewer.teammate) {
       yield* memberParty(person.personId, input.orgId, { key: input.key }, true);
       if (
