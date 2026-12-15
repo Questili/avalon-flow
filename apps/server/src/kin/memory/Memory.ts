@@ -25,6 +25,7 @@ import * as SqlClient from "effect/sql/SqlClient";
 
 import { toPersistenceSqlError } from "../../persistence/Errors.ts";
 import { KinRefreshObserver } from "../chat/KinRefreshHub.ts";
+import { memoryReader } from "../connections/privateTurn.ts";
 import * as KinLevels from "../lead/KinLevels.ts";
 import { isSealed } from "../replay/sealed.ts";
 import { sha256Hex, shortHash } from "../shortHash.ts";
@@ -420,6 +421,8 @@ export class Memory extends Context.Service<
       orgId: KinOrgId,
       view?: MemoryView,
     ) => Effect.Effect<ReadonlyArray<MemoryCache.MemoryItem>, MemoryFailure>;
+    /** Every item id on the main branch, private ones too: a new id must not reuse one. */
+    readonly takenIds?: (orgId: KinOrgId) => Effect.Effect<ReadonlySet<string>, MemoryFailure>;
     readonly snapshotItems: (
       orgId: KinOrgId,
     ) => Effect.Effect<ReadonlyArray<MemoryCache.MemoryItem> | undefined>;
@@ -892,6 +895,7 @@ const make = Effect.gen(function* () {
     orgId: KinOrgId,
     files: ReadonlyMap<string, string>,
     view?: LeadView,
+    everyone = false,
   ) {
     const items: Array<MemoryCache.MemoryItem> = [];
     const seen = new Set<string>();
@@ -914,6 +918,19 @@ const make = Effect.gen(function* () {
       );
       for (const [file, text] of stripped) effectiveFiles.set(file, text);
     }
+    // Whose private items this view may hold (`private_to`), worked out only once one turns up.
+    let reader: string | null | undefined;
+    const readerOf = Effect.fnUntraced(function* () {
+      if (reader !== undefined) return reader;
+      reader =
+        view?.wakeup === undefined
+          ? null
+          : yield* memoryReader({ orgId, agentId: view.lead, wakeupId: view.wakeup }).pipe(
+              Effect.provideService(SqlClient.SqlClient, sql),
+              Effect.orElseSucceed(() => null),
+            );
+      return reader;
+    });
     for (const [file, content] of [...effectiveFiles.entries()].toSorted(([a], [b]) =>
       a < b ? -1 : a > b ? 1 : 0,
     )) {
@@ -927,6 +944,8 @@ const make = Effect.gen(function* () {
       }).pipe(Effect.result);
       if (headResult._tag === "Failure") continue;
       const head = headResult.success;
+      if (!everyone && head.private_to !== undefined && head.private_to !== (yield* readerOf()))
+        continue;
       if (seen.has(head.id)) duplicateIds.add(head.id);
       seen.add(head.id);
       items.push({ head, body: parsed.success.body });
@@ -1694,6 +1713,19 @@ const make = Effect.gen(function* () {
     ),
     items: Effect.fn("Memory.items")((orgId, view) =>
       locked(orgId, load(orgId, false, view).pipe(Effect.map((snapshot) => snapshot.items))),
+    ),
+    takenIds: Effect.fn("Memory.takenIds")((orgId) =>
+      locked(
+        orgId,
+        Effect.gen(function* () {
+          const slots = yield* readScopeFiles(orgId, KIN_SCOPE_COMPANY);
+          const files = new Map([...slots].map(([file, entry]) => [file, entry.content] as const));
+          const { items } = yield* parseItems(orgId, files, undefined, true);
+          // A slot erased when its person left still holds its path, so its id stays taken.
+          const paths = [...files.keys()].flatMap((file) => /([^/]+)\.md$/.exec(file)?.[1] ?? []);
+          return new Set([...items.map((item) => item.head.id), ...paths]);
+        }),
+      ),
     ),
     snapshotItems: Effect.fn("Memory.snapshotItems")((orgId) =>
       Effect.sync(() => snapshots.get(snapshotKey(orgId, mainBranch))?.items),

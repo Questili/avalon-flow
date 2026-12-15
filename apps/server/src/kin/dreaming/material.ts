@@ -323,7 +323,12 @@ export const collectMaterial = Effect.fn("DreamMaterial.collect")(
       if (!itemFolders.some((folder) => path.startsWith(`${folder}/`))) continue;
       const parsed = yield* parseFrontMatter(orgId, path, text).pipe(Effect.option);
       if (parsed._tag === "None") continue;
-      if (outsideItems.has(parsed.value.frontMatter.id)) continue;
+      // One private to a person reaches only their own turns: never a dream's company output.
+      if (
+        outsideItems.has(parsed.value.frontMatter.id) ||
+        parsed.value.frontMatter.private_to !== undefined
+      )
+        continue;
       const unlabelled =
         parsed.value.frontMatter.sensitive === undefined &&
         input.classified?.has(parsed.value.frontMatter.id) !== true;

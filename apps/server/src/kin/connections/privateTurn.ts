@@ -82,6 +82,14 @@ export const inheritPrivacy = Effect.fn("KinPrivateTurn.inherit")(function* (
 });
 
 /**
+ * Who a memory view reads for: the person whose own mailbox the turn read, else the one person
+ * it is for alone (`mailboxPerson`). Only they see memory saved private to them (`private_to`).
+ */
+export const memoryReader = Effect.fn("KinPrivateTurn.memoryReader")(function* (turn: Turn) {
+  return (yield* privateTo(turn)) ?? (yield* mailboxPerson(turn));
+});
+
+/**
  * Whose a connection call is, for the owner's log: the turn's mailbox person once it read their
  * mailbox, or the one person below owner level a turn is for; else nobody's (the company's).
  */
@@ -131,6 +139,8 @@ const WOKEN_PRIVATE_TOOLS: ReadonlySet<string> = new Set([
   "doc_history",
   "memory_search",
   "memory_read",
+  // Saved private to them (`private_to`), as from their own ask.
+  "memory_write",
   "kin_chat_read",
   "kin_chat_post",
   "kin_widget_upsert",
@@ -147,16 +157,17 @@ const WOKEN_PRIVATE_TOOLS: ReadonlySet<string> = new Set([
   "kin_defer",
   "kin_cancel",
 ]);
-/** Memory is the owner's or the team's: nothing read in someone's own mailbox goes there. */
-const MEMORY_WRITES: ReadonlySet<string> = new Set(["memory_write", "memory_label", "kin_journal"]);
+/** The owner's journal, and who may know an item: nothing read in someone's own mailbox goes there. */
+const MEMORY_WRITES: ReadonlySet<string> = new Set(["memory_label", "kin_journal"]);
 
 export const PRIVATE_WRITE = (name: string) =>
   `This came from ${name}'s own mailbox: put it to them in this chat; they can tell you to add it.`;
-export const PRIVATE_MEMORY = (name: string) =>
-  `This turn read ${name}'s own mailbox, so nothing is saved to memory in it: put it to them in this chat.`;
+export const PRIVATE_NOTES = (name: string) =>
+  `This turn read ${name}'s own mailbox, so nothing from it goes in your journal or to the team: save it with memory_write, which keeps it private to ${name}.`;
 
 /**
- * Why a private turn may not call `tool`, or undefined. Every turn: no memory. A turn nobody
+ * Why a private turn may not call `tool`, or undefined. Every turn: no journal or labels; memory
+ * it writes is private to the person (`LeadMemory`). A turn nobody
  * asked in person (a draft wake, a reminder, another agent): only `WOKEN_PRIVATE_TOOLS`. One the
  * person started themself writes where they may, as any turn of theirs.
  */
@@ -171,7 +182,7 @@ export const privateRefusal = Effect.fn("KinPrivateTurn.refusal")(function* (
   const [person] = yield* sql<{ name: string }>`SELECT display_name AS name FROM kin_people
     WHERE org_id = ${turn.orgId} AND person_id = ${personId}`;
   const name = person?.name ?? "this person";
-  if (MEMORY_WRITES.has(tool)) return PRIVATE_MEMORY(name);
+  if (MEMORY_WRITES.has(tool)) return PRIVATE_NOTES(name);
   if (yield* startedBy(turn, personId)) return undefined;
   if (!WOKEN_PRIVATE_TOOLS.has(tool)) return PRIVATE_WRITE(name);
   // A post or card names its chat: only the turn's own, which is theirs.

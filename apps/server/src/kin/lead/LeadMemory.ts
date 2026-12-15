@@ -164,7 +164,8 @@ export const SearchInput = Schema.Struct({
   ),
 });
 export const ReadInput = Schema.Struct({ id: KinMemoryItemId });
-// The server writes these: where an item was asked, who said it, and who let the team know it.
+// The server writes these: where an item was asked, who said it, who let the team know it, and
+// whose alone it is.
 const {
   chat: _chat,
   source_event: _sourceEvent,
@@ -173,6 +174,7 @@ const {
   shared_by: _sharedBy,
   shared_from: _sharedFrom,
   for_chat: _forChat,
+  private_to: _privateTo,
   ...writableFields
 } = MemoryItemFrontMatter.fields;
 const WriteItem = Schema.Struct({
@@ -201,6 +203,7 @@ const legacyServerFields = [
   "shared_by",
   "shared_from",
   "for_chat",
+  "private_to",
   "orgId",
   "path",
 ];
@@ -360,6 +363,8 @@ const TEAM_REFUSAL =
   "That can't be saved from this chat: it may be for the owner alone, or clash with something already saved. Leave it, or save a different claim under a new id.";
 const TEAM_CLAIMS_ONLY =
   "From a chat other people read, save what someone said as a claim (kind claim), with create, update or invalidate.";
+const PRIVATE_NEW_ITEM =
+  "This turn's memory is private to the person it read for, and that item isn't: nothing changed. Save what you meant as a new item (memory_write create); it stays private to them.";
 const TEAM_OWN_ITEMS =
   "From a chat other people read you can change only what was saved from this same chat.";
 const TEAM_SOURCE = "sourceEventId must be the message, in this chat, of the person who said it.";
@@ -1383,7 +1388,10 @@ const make = Effect.gen(function* () {
   ) {
     if (input.op !== "create")
       return yield* invalid(`${input.op} needs \`id\`: the item's id, from memory_search.`);
-    const taken = new Set((yield* memory.items(ctx.orgId)).map((item) => item.head.id));
+    const taken =
+      memory.takenIds === undefined
+        ? new Set((yield* memory.items(ctx.orgId)).map((item) => item.head.id))
+        : yield* memory.takenIds(ctx.orgId);
     const base = slug(input.item.title, "item");
     for (let n = 1; ; n++) {
       const id = KinMemoryItemId.make(n === 1 ? base : `${base}-${n}`);
@@ -1425,7 +1433,22 @@ const make = Effect.gen(function* () {
     audience: TurnAudience,
     input: typeof WriteInput.Type & { readonly item: { readonly id: KinMemoryItemId } },
   ) {
-    yield* sharedWrites(ctx.orgId, audience);
+    const view = { lead: ctx.agentId, wakeup: ctx.wakeupId, latest: true as const };
+    const current = yield* memory
+      .readItemQuietly(ctx.orgId, input.item.id, view)
+      .pipe(Effect.asSome, Effect.catchTags({ MemoryNotFound: () => Effect.succeedNone }));
+    // A turn that read someone's own mailbox saves only what is private to them; an item already
+    // theirs stays theirs, written from any turn of theirs (`private_to`).
+    const privateFor =
+      (yield* privateTo(ctx).pipe(provideSql)) ??
+      (current._tag === "Some" ? (current.value.head.private_to ?? null) : null);
+    if (
+      privateFor !== null &&
+      current._tag === "Some" &&
+      current.value.head.private_to !== privateFor
+    )
+      return yield* invalid(PRIVATE_NEW_ITEM);
+    if (privateFor === null) yield* sharedWrites(ctx.orgId, audience);
     if (input.item.kind === "deferral" && input.op !== "update" && input.op !== "invalidate")
       return yield* new KinChatError({
         reason: "not_allowed",
@@ -1437,7 +1460,7 @@ const make = Effect.gen(function* () {
     // The quote is judged with the item's words: it is stored beside them.
     const judged = input.quote === undefined ? content : `${content}\n${input.quote}`;
     if (looksLikeSecret(judged)) return yield* invalid(SECRET_REFUSAL);
-    const shared = audience !== "owner_only";
+    const shared = audience !== "owner_only" && privateFor === null;
     if (shared && (given.kind !== "claim" || input.op === "supersede"))
       return yield* invalid(TEAM_CLAIMS_ONLY);
     // A chat other people read never stores, or says anything about, what is the owner's alone.
@@ -1450,13 +1473,6 @@ const make = Effect.gen(function* () {
       return yield* invalid("supersede needs `supersedes` naming another item's id.");
     if (input.op !== "supersede" && input.supersedes !== undefined)
       return yield* invalid("Only the supersede op takes `supersedes`.");
-    const current = yield* memory
-      .readItemQuietly(ctx.orgId, given.id, {
-        lead: ctx.agentId,
-        wakeup: ctx.wakeupId,
-        latest: true,
-      })
-      .pipe(Effect.asSome, Effect.catchTags({ MemoryNotFound: () => Effect.succeedNone }));
     const known = yield* storedLabels(ctx.orgId).pipe(provideSql);
     if (shared && current._tag === "Some") {
       // What this turn can't see refuses like any other refused write; what an owner's turn
@@ -1478,6 +1494,12 @@ const make = Effect.gen(function* () {
             })
             .pipe(Effect.option)
         : Option.none();
+    if (
+      privateFor !== null &&
+      replaced._tag === "Some" &&
+      replaced.value.head.private_to !== privateFor
+    )
+      return yield* invalid(PRIVATE_NEW_ITEM);
     const stored =
       input.op === "create" || current._tag === "None" ? undefined : current.value.head;
     const source =
@@ -1510,7 +1532,8 @@ const make = Effect.gen(function* () {
     // A turn shown something sensitive may be writing it down, so what it writes stays the owner's.
     const sensitive = shared
       ? false
-      : (yield* turnSensitive(ctx.orgId, ctx.wakeupId).pipe(provideSql)) ||
+      : privateFor !== null ||
+        (yield* turnSensitive(ctx.orgId, ctx.wakeupId).pipe(provideSql)) ||
         (stored !== undefined && input.op !== "supersede"
           ? asked || sensitiveBefore(stored)
           : asked ||
@@ -1520,6 +1543,7 @@ const make = Effect.gen(function* () {
       yield* hold(ctx.orgId, stored.id).pipe(provideSql);
     const labels = {
       sensitive,
+      ...(privateFor === null ? {} : { private_to: privateFor }),
       ...(shared ? { trust: "member" as const } : {}),
       ...(stored?.shared_from !== undefined
         ? { shared_from: stored.shared_from }
