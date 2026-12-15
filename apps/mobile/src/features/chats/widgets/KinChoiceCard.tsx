@@ -3,7 +3,10 @@ import { kinCardFold } from "@t3tools/client-runtime/kin/kinFold";
 import { KinFoldText } from "../components/KinFold";
 import { KIN_CARD_COPY } from "@t3tools/client-runtime/kin/kinCardPresentation";
 import { kinBodyMarkdown } from "@t3tools/client-runtime/kin/kinChatFeed";
-import { kinMessageOutsideMedia } from "@t3tools/client-runtime/kin/kinOutsideMedia";
+import {
+  kinLinkHostsShown,
+  kinMessageOutsideMedia,
+} from "@t3tools/client-runtime/kin/kinOutsideMedia";
 import { useAtomValue } from "@effect/atom-react";
 import { useNavigation } from "@react-navigation/native";
 import type {
@@ -484,7 +487,12 @@ function ChoiceDraft(props: {
           }}
         >
           <SelectableMarkdownText
-            markdown={kinBodyMarkdown(draft.folds && !open ? draft.preview : draft.markdown)}
+            markdown={kinBodyMarkdown(
+              kinLinkHostsShown(
+                draft.folds && !open ? draft.preview : draft.markdown,
+                kinMessageOutsideMedia(props.choice),
+              ),
+            )}
             textStyle={styles.nativeTextStyle}
             selectable
           />

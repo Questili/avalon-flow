@@ -15,6 +15,7 @@ import { msg } from "gt-i18n";
 import type * as EnvironmentRegistry from "../connection/registry.ts";
 import { createKinQueryAtomFamily, createKinRpcCommand } from "./kinAccess.ts";
 import type { kinGuardedRead } from "./kinClient.ts";
+import { kinLinkLabel, kinSafeWebUrl } from "./kinLinks.ts";
 
 /**
  * Where an outside picture, video, audio file or site icon is shown. Only a message loads one: it
@@ -208,3 +209,45 @@ export function kinMessageOutsideMedia(message: {
 }
 
 export const KIN_UNSENT_OUTSIDE_MEDIA: KinOutsideMediaPlace = { _tag: "unsent" };
+
+const CODE = /(```[\s\S]*?(?:```|$)|~~~[\s\S]*?(?:~~~|$)|`[^`\n]*`)/;
+const INLINE_LINK = /(?<!!)\[([^\]\n]+)\]\(\s*<?([^)\s>]+)/g;
+const REFERENCE_LINK = /(?<!!)\[([^\]\n]+)\]\[([^\]\n]*)\]/g;
+const REFERENCE_DEFINITION = /^[ \t]{0,3}\[([^\]]+)\]:[ \t]*<?([^>\s]+)/gm;
+const referenceKey = (label: string) => label.trim().replace(/\s+/g, " ").toLowerCase();
+
+/**
+ * A message's link text, with the real host after it (`Invoice · pay.example`) wherever the link's
+ * site isn't one the server trusts to load by itself: the words an agent wrote after reading
+ * outside text are not the person's own, so a label can't hide where a tap goes.
+ */
+export function kinLinkHostsShown(markdown: string, place: KinOutsideMediaPlace): string {
+  if (place._tag !== "message" || (!markdown.includes("](") && !markdown.includes("][")))
+    return markdown;
+  const targets = new Map<string, string>();
+  for (const definition of markdown.matchAll(REFERENCE_DEFINITION))
+    targets.set(referenceKey(definition[1]!), definition[2]!);
+  const shown = (label: string, href: string | undefined) => {
+    const url = href === undefined ? null : kinSafeWebUrl(href);
+    if (url === null) return label;
+    return kinLookupOutsideFavicon(place.items, url.hostname)?.load === "auto"
+      ? label
+      : kinLinkLabel(label, url);
+  };
+  return markdown
+    .split(CODE)
+    .map((part, index) =>
+      index % 2 === 1
+        ? part
+        : part
+            .replace(INLINE_LINK, (match, label: string, href: string) =>
+              match.replace(`[${label}]`, `[${shown(label, href)}]`),
+            )
+            .replace(
+              REFERENCE_LINK,
+              (match, label: string, reference: string) =>
+                `[${shown(label, targets.get(referenceKey(reference === "" ? label : reference)))}]${match.slice(label.length + 2)}`,
+            ),
+    )
+    .join("");
+}

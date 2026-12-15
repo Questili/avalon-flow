@@ -640,15 +640,15 @@ describe("KinOutsideMedia HTTP route and address rule", () => {
           body: [
             // Verbatim from person's waking message -> auto
             "![typed](https://cdn.example/from-mira.png)",
-            // Verbatim from read mail HTML (with &amp; decoded) -> auto
+            // Verbatim from read mail HTML (with &amp; decoded) -> tap: the mail chose it
             "![mail](https://cdn.example/mail-img.png?id=7&v=1)",
-            // Verbatim video from read mail -> auto
+            // Verbatim video from read mail -> tap
             "![video](https://media.example/mail-clip.mp4)",
             // Agent-composed brand new address after outside read -> tap
             "![composed](https://evil.example/exfil.png)",
             // Agent-composed query string appended to a read address after outside read -> tap
             "![queryleak](https://cdn.example/plain-read.png?d=secret-api-key)",
-            // Verbatim read link -> favicon auto; composed leak subdomain -> favicon tap
+            // Verbatim read link and composed leak subdomain -> favicon tap
             "[Article](https://read.example.org/article)",
             "[Leak](https://secret-leak.evil.example.net/go)",
           ].join("\n"),
@@ -697,7 +697,8 @@ describe("KinOutsideMedia HTTP route and address rule", () => {
           "auto",
         );
 
-        // Case 3: After outside read, person-typed and verbatim-read addresses -> auto
+        // Case 3: After outside read, a person-typed address -> auto; one the mail or a read
+        // page showed -> tap, so the person's screen fetches nothing the outside text picked.
         assert.strictEqual(
           kinLookupOutsideMedia(eOutside!.outsideMedia, "https://cdn.example/from-mira.png")?.load,
           "auto",
@@ -705,16 +706,16 @@ describe("KinOutsideMedia HTTP route and address rule", () => {
         assert.strictEqual(
           kinLookupOutsideMedia(eOutside!.outsideMedia, "https://cdn.example/mail-img.png?id=7&v=1")
             ?.load,
-          "auto",
+          "tap",
         );
         assert.strictEqual(
           kinLookupOutsideMedia(eOutside!.outsideMedia, "https://media.example/mail-clip.mp4")
             ?.load,
-          "auto",
+          "tap",
         );
         assert.strictEqual(
           kinLookupOutsideFavicon(eOutside!.outsideMedia, "read.example.org")?.load,
-          "auto",
+          "tap",
         );
 
         // Case 4: Agent-composed address & composed query string after outside read -> tap, and
