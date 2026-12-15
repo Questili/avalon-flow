@@ -1176,14 +1176,16 @@ On the phone, the same row downloads the ZIP and opens the share sheet.
 
 The ZIP includes clients, contacts, projects, lists, entries, payments, comments, contact history,
 current docs and their files. It includes teammates, roles, access and who is on each project. You
-also get the chats, attachments, files and folders you can open, except items in the Bin. Company
-memory comes in full, with the standing rules and social posts. It also holds who each task is with
-and how it repeats, every change to entries, earlier doc versions and the last number in each
-numbering series. Import restores clients, contacts, projects and entries. Keep the other files for
-reference.
+also get the chats, attachments, files and folders you can open. Company memory comes in full, with
+the standing rules and social posts. It also holds who each task is with and how it repeats, every
+change to entries, earlier doc versions and the last number in each numbering series, the Spaces you
+can open with their workflows, schedules and check-ins, agents and their characters, company
+settings, and which services are connected. Import restores clients, contacts, projects and entries.
+Keep the other files for reference.
 
-It is not a full backup. Credentials, sessions and bank details stay out. See README.txt for
-details.
+It is not a full backup. Passwords, keys, sign-ins, devices, recovery codes and full bank details
+stay out, and so do archived chats, other people's private chats, private memory, personal
+mailboxes, other people's own layouts and bars, and the Trash. See README.txt for details.
 
 `avalon-flow.jsonl` inside it is the file [Avalon Flow's import](./kin-import.md) reads (an export made
 before December 2026 calls it `kin.jsonl`; it imports the same way). On the computer running a new

@@ -159,7 +159,11 @@ import { billTurnText } from "../../apps/server/src/kin/work/billTurn.ts";
 import { addAnswer } from "../../apps/server/src/kin/work/leadBills.ts";
 import { PRESETS } from "../../apps/server/src/kin/work/registers.ts";
 import { KinWorkToolkit } from "../../apps/server/src/kin/work/mcp/tools.ts";
-import { findPlaces, KinPlaceToolkit } from "../../apps/server/src/kin/featureMap/placeTool.ts";
+import {
+  findPlaces,
+  KinPlaceToolkit,
+  placeQueryText,
+} from "../../apps/server/src/kin/featureMap/placeTool.ts";
 import { KinFilesReadToolkit } from "../../apps/server/src/kin/files/mcp/readTools.ts";
 import { KinFilesSaveToolkit } from "../../apps/server/src/kin/files/mcp/saveTool.ts";
 import { KinDocsToolkit } from "../../apps/server/src/kin/work/mcp/docTools.ts";
@@ -2998,9 +3002,12 @@ export const placeResult = (
   toolResult: (id: string, content: unknown) => Block,
 ): Block => {
   const decoded = decodePlace(input);
-  return Result.isSuccess(decoded)
-    ? toolResult(id, findPlaces(decoded.success.about, placeAskerRole(testCase)))
-    : { ...toolResult(id, decoded.failure.message), is_error: true };
+  if (!Result.isSuccess(decoded))
+    return { ...toolResult(id, decoded.failure.message), is_error: true };
+  const about = placeQueryText(decoded.success);
+  if (about === undefined)
+    return { ...toolResult(id, "Pass what the person asked about in about."), is_error: true };
+  return toolResult(id, findPlaces(about, placeAskerRole(testCase)));
 };
 export const kinSourceTools = new Set<Tool.Any>(
   KIN_TOOLKITS.flatMap((toolkit): ReadonlyArray<Tool.Any> => Object.values(toolkit.tools)),

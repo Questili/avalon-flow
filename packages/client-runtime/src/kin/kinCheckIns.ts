@@ -168,6 +168,18 @@ export const KIN_BRIEFS = {
   failed: "Couldn't change your check-in. It stays as it was.",
 } as const;
 
+// The seeded evening check-in is stored as "Evening summary", which its agent reads in its
+// "Scheduled:" line, so only the screens name it as Your check-ins does, until someone renames it.
+const SEEDED_NAMES: Readonly<Record<string, readonly [stored: string, shown: string]>> = {
+  "checkin-evening": ["Evening summary", KIN_BRIEFS.titles.evening],
+};
+
+/** A check-in's name in the company's list, the seeded ones as Your check-ins names them. */
+export function kinCheckInName(checkIn: Pick<KinCheckIn, "scheduleId" | "title">): string {
+  const seeded = SEEDED_NAMES[checkIn.scheduleId];
+  return seeded !== undefined && checkIn.title === seeded[0] ? seeded[1] : checkIn.title;
+}
+
 /** "Around 9:30 AM · Every day", or "Off · Around 6:30 PM · Weekdays". */
 export function kinBriefLine(brief: KinBrief, locale?: string, resolve: M = mFallback): string {
   const line = `${kinCheckInTime(brief.at, brief.around, resolve, locale)} · ${kinCheckInDays(brief.days)}`;
