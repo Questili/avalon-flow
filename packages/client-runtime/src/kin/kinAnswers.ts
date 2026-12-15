@@ -195,7 +195,7 @@ export const KIN_READ_COPY = {
     msg`${{ what }} Avalon Flow isn't answering right now. Try again in a moment.`,
   again: (what: string) => msg`${{ what }} Try again.`,
   refused: msg("You don't have access to this."),
-  refusedHelp: msg("The owner or a co-owner can change what you see."),
+  refusedHelp: msg("An owner can change what you see."),
   /** This device's sign-in may not read it, whoever uses it; the person's access isn't the reason. */
   device: msg("This device isn't allowed to see this."),
   gone: msg("This isn't here any more."),

@@ -15,7 +15,7 @@ import * as Fiber from "effect/Fiber";
 import * as Schema from "effect/Schema";
 import * as SqlClient from "effect/sql/SqlClient";
 
-import { McpInvocationContext } from "../../mcp/McpInvocationContext.ts";
+import { McpInvocationContext, type McpInvocationScope } from "../../mcp/McpInvocationContext.ts";
 import * as McpToolAccess from "../../mcp/McpToolAccess.ts";
 import { ThreadManagementService } from "../../orchestration-v2/ThreadManagementService.ts";
 import { KinChatService } from "../chat/KinChatServiceKey.ts";
@@ -198,11 +198,23 @@ const runChange = Effect.fn("KinHandoverTool.change")(function* (
   };
 });
 
-const run = Effect.fnUntraced(function* (lead: Lead, input: typeof HandoverInput.Type) {
-  yield* admitted(lead, "handover", input);
-  return input.action === "list" ? yield* runList(lead, input) : yield* runChange(lead, input);
-});
-export const handover = leadTool("KinHandoverTool.run", run);
+/** `list` reads only, so it needs no chat service. */
+export const handoverList = leadTool(
+  "KinHandoverTool.runList",
+  Effect.fnUntraced(function* (lead: Lead, input: typeof HandoverInput.Type) {
+    yield* admitted(lead, "handover", input);
+    return yield* runList(lead, input);
+  }),
+);
+const handoverChange = leadTool(
+  "KinHandoverTool.runChange",
+  Effect.fnUntraced(function* (lead: Lead, input: typeof HandoverInput.Type) {
+    yield* admitted(lead, "handover", input);
+    return yield* runChange(lead, input);
+  }),
+);
+export const handover = (scope: McpInvocationScope, input: typeof HandoverInput.Type) =>
+  input.action === "list" ? handoverList(scope, input) : handoverChange(scope, input);
 
 // tools/list runs this before handler services are provided; the Kin MCP endpoint provides `KinIdentity`.
 const enabled = McpToolAccess.threadBoundGate(() => {

@@ -332,7 +332,7 @@ const make = Effect.gen(function* () {
     const viewer = yield* viewerOf(actor, orgId);
     const canListEveryone = kinOwnerLevel(viewer.access);
     if (scope === "everyone" && !canListEveryone)
-      return yield* refused("Only the owner or a co-owner can see everyone's scheduled items.");
+      return yield* refused("Only an owner can see everyone's scheduled items.");
     const now = yield* Clock.currentTimeMillis;
     const finishedSince = now - FINISHED_DAYS * 86_400_000;
     const read = yield* scheduleRows(
@@ -395,7 +395,7 @@ const make = Effect.gen(function* () {
         return yield* refused(
           row.checkIn === 1
             ? CHECK_IN_CONTROLS
-            : "Only the person who set it, the owner, or a co-owner can pause an active item.",
+            : "Only the person who set it or an owner can pause an active item.",
         );
       }
       const now = yield* Clock.currentTimeMillis;
@@ -426,7 +426,7 @@ const make = Effect.gen(function* () {
           return yield* refused(
             "This is the owner's own, in their private chat or just for them. Only they can resume it.",
           );
-        return yield* refused("Only the owner or a co-owner can lift this pause.");
+        return yield* refused("Only an owner can lift this pause.");
       }
       const now = yield* Clock.currentTimeMillis;
       const next = yield* resumeSchedule(sql, input.orgId, row, now);
@@ -448,7 +448,7 @@ const make = Effect.gen(function* () {
         return yield* refused(
           row.checkIn === 1
             ? CHECK_IN_CONTROLS
-            : "Only the person who set it, the owner, or a co-owner can delete it.",
+            : "Only the person who set it or an owner can delete it.",
         );
       const now = yield* Clock.currentTimeMillis;
       const { orgId } = input;
@@ -508,7 +508,7 @@ const make = Effect.gen(function* () {
               : row.ownerId !== actor.personId
                 ? "Only the person who set it can run it now."
                 : row.pausedByOwner === 1
-                  ? "Only the owner or a co-owner can lift this pause before you can run it."
+                  ? "Only an owner can lift this pause before you can run it."
                   : paused(row)
                     ? "Resume this item before running it now."
                     : "This item has already finished.",

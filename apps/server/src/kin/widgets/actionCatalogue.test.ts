@@ -36,6 +36,7 @@ import {
 import { defineList, listDef, presetDefinition, proposalFor, propose } from "../work/registers.ts";
 import { drawPayment } from "../work/statements/creditPayment.ts";
 import { ensureBankList } from "../work/statements/bankList.ts";
+import { recordOwedExpense } from "../work/owedExpense.ts";
 import {
   CATALOGUE,
   type PrepareCtx,
@@ -51,6 +52,7 @@ import {
   type ActionName,
   type CardPlan,
   KIN_CARD_ACTIONS,
+  type OwedExpensePlan,
   planFor,
 } from "./cardPlans.ts";
 
@@ -720,6 +722,70 @@ const FIXTURES = {
       witness: env.records.get(orgId, invoice.key).pipe(Effect.map((row) => row?.amountMinor)),
     };
   }),
+  "money.owed_expense": Effect.fn("test.owedExpense")(function* (env: Env) {
+    yield* expensesList(env);
+    const drawn = yield* drawOf(env.lead);
+    // Meera, who taps every fixture, is the one who paid: only the payer confirms.
+    const ctx: PrepareCtx = {
+      by: "agent",
+      lead: env.lead,
+      turn: {
+        drawn: { ...drawn, askers: [meera.personId], people: [meera.personId] },
+        teammates: [],
+      },
+      live: env.lead,
+    };
+    const input = { target: "Linear", amount: "800", day: "2026-11-03", person: "me" };
+    return {
+      ready: { input, ctx },
+      change: prepare("money.owed_expense", input, ctx).pipe(
+        Effect.flatMap(({ plan }) =>
+          recordOwedExpense(orgId, plan as OwedExpensePlan, writer, env.records),
+        ),
+      ),
+      again: Effect.succeed({ input: { ...input, day: "2026-11-04" }, ctx }),
+      witness: env.sql`SELECT key, amount_minor AS minor,
+          json_extract(fields_json, '$.fundedBy') AS funder,
+          json_extract(fields_json, '$.reimbursement') AS owed
+        FROM kin_records WHERE org_id = ${orgId} AND register_id = 'expenses' ORDER BY key`,
+    };
+  }),
+  "money.repay_partner": Effect.fn("test.repayPartner")(function* (env: Env) {
+    const { expense } = yield* repayment(env, 1_500, "repay");
+    const ctx = yield* agentCtx(env);
+    return {
+      ready: { input: target("Zoya"), ctx },
+      change: notes(env, expense.key, "Receipt filed."),
+      again: notes(env, expense.key, "").pipe(Effect.as({ input: target("Zoya"), ctx })),
+      witness: env.records.get(orgId, expense.key).pipe(Effect.map((row) => row?.fieldsJson)),
+    };
+  }),
+  "money.issue": Effect.fn("test.issue")(function* (env: Env) {
+    yield* invoicesList;
+    const { row: client } = yield* env.records.create(orgId, writer, {
+      list: "clients",
+      title: "Client draft 035",
+      owner,
+      originKey: "client-draft-035",
+    });
+    const { row: draft } = yield* env.records.create(orgId, writer, {
+      list: "invoices",
+      title: "Cold storage draft 035",
+      owner,
+      partyId: client.recordId,
+      amount: INR(500),
+      originKey: "invoice-draft-035",
+    });
+    const ctx = yield* agentCtx(env);
+    const input = { target: draft.key };
+    return {
+      ready: { input, ctx },
+      change: env.records.update(orgId, writer, draft.key, { notes: "Checked the figures." }),
+      again: Effect.succeed({ input, ctx }),
+      witness: env.sql`SELECT number FROM kin_issued_numbers
+        WHERE org_id = ${orgId} AND record_id = ${draft.recordId}`,
+    };
+  }),
   "mail.send": (env: Env) => mailFixture(env, "mail.send"),
   "mail.cancel": (env: Env) => mailFixture(env, "mail.cancel"),
 } satisfies Record<ActionName, unknown>;
@@ -1008,6 +1074,9 @@ it("each action names its handover, owner level or the turn’s people", () => {
       "money.mark_bill_paid": ["books", true],
       "money.correct_payment": ["books", true],
       "money.invoice_amount": ["books", true],
+      "money.owed_expense": ["owner_level", true],
+      "money.repay_partner": ["owner_level", true],
+      "money.issue": ["owner_level", true],
       "mail.send": ["owner_level", true],
       "mail.cancel": ["owner_level", true],
     },

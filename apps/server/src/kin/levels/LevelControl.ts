@@ -16,7 +16,7 @@ import * as SqlClient from "effect/sql/SqlClient";
 import type * as SqlError from "effect/sql/SqlError";
 
 import { toPersistenceSqlError } from "../../persistence/Errors.ts";
-import { ownerLevelSql } from "../people/KinAccess.ts";
+import { holdsSql } from "../people/handoverRows.ts";
 import type { PersonIdentity } from "../chat/KinIdentity.ts";
 import * as KinLevels from "../lead/KinLevels.ts";
 import { iso } from "../dayText.ts";
@@ -89,7 +89,7 @@ const make = Effect.gen(function* () {
         WHERE l.org_id = ${lead.orgId} AND l.agent_id = ${lead.agentId}
           AND a.role = 'lead' AND a.retired_at IS NULL
           AND (a.owner_person_id = ${person.personId}
-            OR ${sql.literal(ownerLevelSql("l.org_id", "p2.person_id"))})
+            OR ${sql.literal(holdsSql("l.org_id", "p2.person_id", "agents"))})
         ORDER BY l.agent_id`,
     );
     if (rows.length === 0) return yield* notAllowed;

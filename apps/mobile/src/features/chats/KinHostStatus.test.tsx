@@ -113,7 +113,7 @@ describe("the phone's host Status", () => {
     const refused = draw(
       AsyncResult.failure(Cause.fail(new KinChatError({ reason: "not_allowed", message: "No." }))),
     );
-    expect(refused).toContain("Only the owner or a co-owner can see this status.");
+    expect(refused).toContain("Only an owner can see this status.");
     expect(buttons(refused)).toEqual([]);
     const failed = draw(
       AsyncResult.failure(

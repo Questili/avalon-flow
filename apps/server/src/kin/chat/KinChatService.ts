@@ -145,7 +145,7 @@ import { answerShellChange } from "../shell/changes.ts";
 import { KinRefreshHub, KinRefreshObserver, KinWorkRefresh } from "./KinRefreshHub.ts";
 import { failedReplyRequest, replaceSystemNotice } from "./systemNotice.ts";
 import { docsForViewer } from "./privateDocs.ts";
-import { holds } from "../people/KinHandovers.ts";
+import { holds } from "../people/handoverRows.ts";
 import { cardsForViewer, OPEN_CARD_HANDOVERS, sendTapRefused } from "./privateCards.ts";
 import { previewRow } from "./chatRowPreview.ts";
 import { compactInboxSnapshot } from "./inboxGroupRows.ts";
@@ -193,7 +193,7 @@ import * as Reactions from "./reactions.ts";
 import * as LeadAccess from "../lead/LeadAccess.ts";
 import * as Reach from "../lead/Reach.ts";
 import {
-  companyOwnerPeople,
+  ownerLevelPeople,
   isOwnerLevelSql,
   ownerLevel,
   ownerLevelSql,
@@ -4016,7 +4016,7 @@ const make = Effect.gen(function* () {
           reason: "not_allowed",
           message: kinIsPeopleChat(chat)
             ? "A chat between two people can't be cleared."
-            : "Only the owner, a co-owner, or the teammate who made this group and still runs it can clear it.",
+            : "Only an owner or the teammate who made this group and still runs it can clear it.",
         });
       // A teammate never clears a group while an owner or co-owner is in it, or while a Confirm
       // in it still waits; once they have left, what they wrote goes with the rest.
@@ -5107,11 +5107,11 @@ const make = Effect.gen(function* () {
         // Whatever page it asks for, a shared turn sees nothing below the chat's history floor.
         fromHistoryFloor: "sharedTurn" in viewer && viewer.sharedTurn,
       });
-      // An agent reads "owner" as the company's owner now: a chat's stored `owner` role only says
+      // An agent reads "owner" as an owner now: a chat's stored `owner` role only says
       // who runs a group, and a teammate can hold it.
       const owners =
         identity._tag === "agent"
-          ? yield* companyOwnerPeople(identity.orgId).pipe(
+          ? yield* ownerLevelPeople(identity.orgId).pipe(
               Effect.provideService(SqlClient.SqlClient, sql),
               Effect.mapError(toPersistenceSqlError("KinChatService.read")),
             )

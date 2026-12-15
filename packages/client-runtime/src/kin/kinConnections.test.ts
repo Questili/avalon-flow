@@ -787,7 +787,7 @@ describe("the teammate switch's words", () => {
     const detail = String(KIN_CONNECTIONS_COPY.teammatesDetail);
     expect(detail).not.toContain("teammates' agents");
     expect(detail).toContain("through the company's agents");
-    expect(detail).toContain("waits for an owner or co-owner to confirm");
+    expect(detail).toContain("waits for an owner to confirm");
   });
 });
 

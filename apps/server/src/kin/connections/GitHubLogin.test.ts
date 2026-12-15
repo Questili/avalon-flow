@@ -243,7 +243,7 @@ describe("KinGitHubLogin", () => {
       const h = yield* harness;
       assert.deepEqual(yield* refusal(h.login.status(member, { orgId })), {
         reason: "not_allowed",
-        message: "Only the owner or a co-owner manages connections.",
+        message: "Only an owner manages connections.",
       });
       assert.equal((yield* refusal(h.login.start(member, { orgId }))).reason, "not_allowed");
       assert.equal((yield* refusal(h.login.disconnect(member, { orgId }))).reason, "not_allowed");

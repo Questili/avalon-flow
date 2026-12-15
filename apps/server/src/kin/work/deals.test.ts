@@ -788,7 +788,7 @@ it.effect(
       const person = (personId: KinPersonId) => ({ _tag: "person" as const, personId });
       const agent = { _tag: "agent" as const, agentId: KinAgentId.make("lead") };
       const cantSee = (name: string) =>
-        `${name} can't see the new deal: give it to the owner, a co-owner or someone with Clients on who sees its client.`;
+        `${name} can't see the new deal: give it to an owner or someone with Clients on who sees its client.`;
       // What an agent's write goes through, in the turn of these people (none: an owner-only turn).
       const viaAgent = (people: ReadonlyArray<KinPersonId>) => (draft: Deals.DealDraft) =>
         Effect.gen(function* () {
@@ -1804,11 +1804,11 @@ it.effect(
       });
       assert.strictEqual(
         yield* message(handOver(arjunId, arjunId)),
-        "Only the owner or a co-owner gives away what someone who left looked after.",
+        "Only an owner gives away what someone who left looked after.",
       );
       assert.strictEqual(
         yield* message(handOver(ownerId, devId)),
-        "Dev can't take them: Clients is off for Dev. Give them to the owner, a co-owner or someone with Clients on.",
+        "Dev can't take them: Clients is off for Dev. Give them to an owner or someone with Clients on.",
       );
       const ownersOf = (keys: ReadonlyArray<string>) =>
         Effect.forEach(keys, (key) =>

@@ -1314,7 +1314,7 @@ const refusedBy = (holding: Holding) =>
     message:
       holding._tag === "refused"
         ? holding.message
-        : "Only the owner or a co-owner can lift what the company set aside.",
+        : "Only an owner can lift what the company set aside.",
   });
 
 /** Sets a record aside, or lifts its hold, for whom `holding` says; the hold as it stands now. */

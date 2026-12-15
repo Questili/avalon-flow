@@ -189,6 +189,7 @@ import {
 import { socialRules as kinSocialRules } from "../../apps/server/src/kin/social/instructions.ts";
 import { KinSocialToolkit } from "../../apps/server/src/kin/social/mcp.ts";
 import { KinSalesToolkit } from "../../apps/server/src/kin/sales/mcp.ts";
+import { KinHelpersToolkit } from "../../apps/server/src/kin/lead/helpersMcp.ts";
 import { salesRulesFor } from "../../apps/server/src/kin/sales/seat.ts";
 import { KinPulseToolkit } from "../../apps/server/src/kin/pulse/mcp.ts";
 import { TASKS_KEY_INSTRUCTIONS, TasksKeyToolkit } from "../../apps/server/src/kin/tasksKey/mcp.ts";
@@ -348,6 +349,7 @@ export const KIN_TOOLKITS = [
   KinPulseToolkit,
   KinSocialToolkit,
   KinSalesToolkit,
+  KinHelpersToolkit,
 ] as const;
 
 /** The world flags that shape a Kin turn's tool list and system text. */
@@ -386,6 +388,7 @@ const LEAD = names(
   KinPulseToolkit,
   KinConnectionsToolkit,
   KinSalesToolkit,
+  KinHelpersToolkit,
 );
 const SOCIAL = names(KinSocialToolkit);
 const FILES = names(KinFilesReadToolkit, KinFilesSaveToolkit);
@@ -403,6 +406,7 @@ const ANY_KIN = names(
   KinConnectionsToolkit,
   KinSocialToolkit,
   KinSalesToolkit,
+  KinHelpersToolkit,
 );
 
 /** Whether a T3 tool, by bare name, is listed to this turn as far as Kin decides (AgentSession). */

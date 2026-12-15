@@ -20,6 +20,7 @@ import {
 } from "@t3tools/contracts";
 import * as Clock from "effect/Clock";
 import * as Effect from "effect/Effect";
+import * as FileSystem from "effect/FileSystem";
 import * as Option from "effect/Option";
 import * as Schema from "effect/Schema";
 import * as SqlClient from "effect/sql/SqlClient";
@@ -114,7 +115,26 @@ import {
   undoRepaid,
   undoRepaidLine,
 } from "../work/statements/repaidCard.ts";
+import {
+  OWED_EXPENSE_LABEL,
+  drawOwedExpense,
+  drawRepayPartner,
+  markPartnerRepaid,
+  owedAlready,
+  owedBlocks,
+  owedExpenseLine,
+  recordOwedExpense,
+  repayBlocks,
+  repayLabel,
+  repayLine,
+} from "../work/owedExpense.ts";
 import { REFUSAL_WORDS } from "../refusalWords.ts";
+import { issueEntry as issueDraft } from "../gendocs/amounts.ts";
+import { KinWorkspace } from "../gendocs/workspace.ts";
+import { ServerConfig } from "../../config.ts";
+import * as Numbers from "../gendocs/numbering.ts";
+import { outsideStamp, renderSource } from "../lead/OutsideContent.ts";
+import { billToNameOf } from "../work/billTo.ts";
 import * as Operations from "../operations/Operations.ts";
 
 const isAuthError = Schema.is(EnvironmentAuthorizationError);
@@ -136,9 +156,12 @@ import {
   type LeaverPlan,
   type RecommendPlan,
   type InvoiceAmountPlan,
+  type IssuePlan,
   type MailPlan,
+  type OwedExpensePlan,
   type PaymentPlan,
   type RepaidPlan,
+  type RepayPartnerPlan,
   type WaitedPlan,
   RepaidUndoPlan,
   markStalePlan,
@@ -393,6 +416,20 @@ const refuseSectionOff = Effect.fnUntraced(function* (orgId: KinOrgId, section: 
 
 const canTap = (ctx: TapCtx, plan: { readonly kind: keyof typeof CARD_HANDOVERS }) =>
   Handovers.holds(ctx.tap.orgId, ctx.tap.personId, CARD_HANDOVERS[plan.kind]);
+
+/** Owner-only drawing for the cards that name no handover yet. */
+const ownerTier = Effect.fn("KinActionCatalogue.ownerTier")(function* (
+  ctx: AgentCtx,
+  tool: string,
+  input: unknown,
+) {
+  if (
+    ctx.turn.drawn.ceiling !== "owner" ||
+    ctx.turn.teammates.length > 0 ||
+    !(yield* toolAdmitted(ctx.lead, tool, input))
+  )
+    return yield* notAllowed(SHARED_REFUSAL);
+});
 
 /** The tool gate covers the turn. A redrawn card may have a different chat's readers. */
 const mayDraw = Effect.fn("KinActionCatalogue.mayDraw")(function* (
@@ -720,7 +757,7 @@ const applyCreditEntry = define({
   }),
   check: Effect.fn("KinActionCatalogue.checkApply")(function* (plan: ApplyPlan, ctx: TapCtx) {
     if (!(yield* canTap(ctx, plan)))
-      return yield* notAllowed("Only the owner or a co-owner can apply a client's credit.");
+      return yield* notAllowed("Only an owner can apply a client's credit.");
     yield* refuseOff(ctx.tap.orgId, "invoices");
     yield* holds(
       ctx,
@@ -811,7 +848,7 @@ const undoRepaidEntry = define({
     ctx: HostCtx,
   ) {
     const undo = input.undo;
-    for (const one of [undo.bank, ...undo.expenses]) {
+    for (const one of [...(undo.bank === undefined ? [] : [undo.bank]), ...undo.expenses]) {
       const row = yield* recordRow(ctx.orgId, { recordId: one.recordId });
       if (row?.rev !== one.rev)
         return yield* refuse(
@@ -824,9 +861,9 @@ const undoRepaidEntry = define({
     const { orgId, personId } = ctx.tap;
     // The tapper's live access, as for the repayment itself: whoever marked it may since be demoted.
     if (!(yield* Handovers.holds(orgId, personId, CARD_HANDOVERS.undo_repaid)))
-      return yield* notAllowed("Only the owner or a co-owner can undo a repayment.");
+      return yield* notAllowed("Only an owner can undo a repayment.");
     yield* refuseOff(orgId, "expenses");
-    yield* refuseOff(orgId, "bank_transactions");
+    if (plan.bank !== undefined) yield* refuseOff(orgId, "bank_transactions");
     // An Undo that can't apply is refused, and its card stays as it is.
     yield* undoRefused(orgId, plan, ctx.records);
   }),
@@ -844,7 +881,7 @@ const undoRepaidEntry = define({
   }),
 });
 
-const BILL_REFUSAL = "Only the owner or a co-owner can record a bill or mark it paid.";
+const BILL_REFUSAL = "Only an owner can record a bill or mark it paid.";
 
 const billShown = (plan: BillPlan) => ({ button: recordBillLabel, line: recordBillLine(plan) });
 
@@ -959,7 +996,7 @@ const duplicateBillEntry = define({
     ctx: TapCtx,
   ) {
     if (!(yield* canTap(ctx, plan)))
-      return yield* notAllowed("Only an owner or co-owner can choose which bills to keep.");
+      return yield* notAllowed("Only an owner can choose which bills to keep.");
     if (!(yield* Bills.duplicateStillWaits(ctx.tap.orgId, plan)))
       return yield* stale("the bills changed since this card was drawn");
   }),
@@ -1588,7 +1625,7 @@ const invoiceAmountEntry = define({
     ctx: TapCtx,
   ) {
     if (!(yield* canTap(ctx, plan)))
-      return yield* notAllowed("Only the owner or a co-owner changes an issued invoice's amount.");
+      return yield* notAllowed("Only an owner changes an issued invoice's amount.");
     yield* refuseOff(ctx.tap.orgId, "invoices");
     const held = yield* drawsHold(ctx.tap.orgId, ctx.draws, "books");
     if (held !== undefined) return yield* stale(held);
@@ -1638,6 +1675,181 @@ const invoiceAmountEntry = define({
   }),
 });
 
+const IssueInput = Schema.Struct({ target: KinTrimmedText.check(Schema.isMaxLength(200)) });
+const issueShown = (plan: IssuePlan) => ({
+  button: `Issue as ${plan.number}`,
+  line: `Issue ${plan.key} as ${plan.number}`,
+});
+const asText = (value: unknown) =>
+  value === undefined || value === null
+    ? ""
+    : typeof value === "object" && isMoney(value as KinMoney)
+      ? formatMoney(value as KinMoney)
+      : typeof value === "string" || typeof value === "number"
+        ? String(value).trim()
+        : "";
+/** What the entry's last document was made with and prints: its lines, billing address and notes. */
+const printedInputs = Effect.fn("KinActionCatalogue.printedInputs")(function* (
+  orgId: KinOrgId,
+  recordId: string,
+) {
+  const sql = yield* SqlClient.SqlClient;
+  const [job] = yield* sql<{ givenJson: string }>`SELECT given_json AS "givenJson"
+    FROM kin_doc_jobs WHERE org_id = ${orgId} AND entry_record_id = ${recordId}
+      AND given_json IS NOT NULL AND recipe IS NOT NULL AND outcome_json IS NOT NULL
+    ORDER BY created_at DESC, worker_id DESC LIMIT 1`;
+  const given = Option.getOrUndefined(
+    Option.liftThrowable(() => JSON.parse(job?.givenJson ?? "{}") as unknown)(),
+  );
+  const field = (name: string) =>
+    typeof given === "object" && given !== null ? Reflect.get(given, name) : undefined;
+  const raw = field("lines");
+  const lines = (Array.isArray(raw) ? raw : []).flatMap((line: unknown) => {
+    if (typeof line !== "object" || line === null) return [];
+    const part = (name: string) => asText(Reflect.get(line, name));
+    const quantity = [part("quantity"), part("unit")].filter(Boolean).join(" ");
+    const rate = part("rate");
+    const what = part("description") || "Line";
+    return [quantity !== "" && rate !== "" ? `${what}: ${quantity} × ${rate}` : what];
+  });
+  return { lines, billTo: asText(field("billTo")), notes: asText(field("notes")) };
+});
+const ISSUE_LINES_SHOWN = 5;
+
+/** A draft issued only by this tap, drawn when `kin_issue` follows outside text. */
+const issueEntry = define({
+  name: "money.issue",
+  kind: "issue_invoice",
+  protected: true,
+  tapper: "owner_level",
+  sealedBy: "agent",
+  input: IssueInput,
+  shown: issueShown,
+  prepare: Effect.fn("KinActionCatalogue.prepareIssue")(function* (
+    input: typeof IssueInput.Type,
+    ctx: AgentCtx,
+  ) {
+    const lead = yield* liveCall(ctx);
+    yield* ownerTier(ctx, "kin_issue", { entry: input.target });
+    const orgId = ctx.lead.orgId;
+    const row = yield* byKey(orgId, input.target.toUpperCase());
+    if (row === undefined) return yield* notFound(`entry ${input.target.slice(0, 40)}`);
+    if (isSuggestion(row)) return yield* refuse(stillSuggestion(row.key));
+    // Read here, as the tap reads its services, so no other card's prepare needs KinRecords.
+    const records = yield* Effect.serviceOption(KinRecords);
+    if (Option.isNone(records))
+      return yield* new KinChatError({
+        reason: "unavailable",
+        message: "Avalon Flow is unavailable.",
+      });
+    const { number } = yield* Numbers.numberPreview(orgId, row.key).pipe(
+      Effect.provideService(KinRecords, records.value),
+    );
+    if (number === null)
+      return yield* refuse(
+        `${row.key} takes no new number: it is issued or void already, or its list isn't numbered. Nothing was put to anyone.`,
+      );
+    // A draft carries its document's total (`priceDraft`); issuing refuses one that differs.
+    const total =
+      row.amountMinor === null || row.currency === null
+        ? "No amount yet"
+        : formatMoney({ minor: row.amountMinor, currency: row.currency });
+    const zone = yield* ownerZone(orgId);
+    const day = dayText(dayIn(row.dateAt ?? (yield* Clock.currentTimeMillis), zone));
+    const printed = yield* printedInputs(orgId, row.recordId);
+    const client = row.partyTitle ?? billToNameOf(parseFields(row.fieldsJson)) ?? "No client";
+    const stamp = yield* outsideStamp(lead);
+    const plan = {
+      kind: "issue_invoice" as const,
+      recordId: row.recordId,
+      key: row.key,
+      rev: row.rev,
+      number,
+      draw: ctx.turn.drawn,
+    };
+    const cell = (text: string) => capText(text, 200);
+    const shown = issueShown(plan);
+    const lines = printed.lines.slice(0, ISSUE_LINES_SHOWN);
+    const more = printed.lines.length - lines.length;
+    return {
+      plan,
+      ...shown,
+      show: [
+        {
+          type: "table" as const,
+          rows: [
+            { label: "Client", value: cell(client) },
+            ...lines.map((line, at) => ({
+              label: lines.length === 1 ? "Line" : `Line ${at + 1}`,
+              value: cell(line),
+            })),
+            ...(more > 0 ? [{ label: "More lines", value: `${more} more` }] : []),
+            ...(printed.billTo === "" ? [] : [{ label: "Bill to", value: cell(printed.billTo) }]),
+            ...(printed.notes === "" ? [] : [{ label: "Notes", value: cell(printed.notes) }]),
+            { label: "Total", value: total },
+            { label: "Date", value: day },
+            { label: "Number", value: number },
+            ...(stamp === undefined
+              ? []
+              : [
+                  {
+                    label: "Asked after reading",
+                    value: cell(renderSource(stamp, true, ctx.turn.drawn.askers[0])),
+                  },
+                ]),
+          ],
+          fallback: capText(`${shown.line}: ${client}, ${total}, dated ${day}.`, 600),
+        },
+      ],
+    };
+  }),
+  check: Effect.fn("KinActionCatalogue.checkIssue")(function* (plan: IssuePlan, ctx: TapCtx) {
+    if (!ctx.owner) return yield* notAllowed("Only an owner issues an invoice.");
+    const row = yield* ctx.records.get(ctx.tap.orgId, plan.key);
+    if (row === undefined || row.recordId !== plan.recordId)
+      return yield* stale(`${plan.key} is gone`);
+    yield* refuseOff(ctx.tap.orgId, row.registerId);
+    const held = yield* drawsHold(ctx.tap.orgId, ctx.draws);
+    if (held !== undefined) return yield* stale(held);
+    if (row.rev !== plan.rev) return yield* stale(`${plan.key} changed since this card was made`);
+    const { number } = yield* Numbers.numberPreview(ctx.tap.orgId, plan.key).pipe(
+      Effect.provideService(KinRecords, ctx.records),
+    );
+    if (number === null) return yield* stale(`${plan.key} is issued or void already`);
+    if (number !== plan.number)
+      return yield* stale(`the next number is ${number} now, not ${plan.number}`);
+  }),
+  run: Effect.fn("KinActionCatalogue.runIssue")(function* (plan: IssuePlan, ctx: TapCtx) {
+    const sql = yield* SqlClient.SqlClient;
+    const [made] = yield* sql`SELECT 1 FROM kin_doc_jobs WHERE org_id = ${ctx.tap.orgId}
+      AND entry_record_id = ${plan.recordId} AND given_json IS NOT NULL AND recipe IS NOT NULL
+      AND outcome_json IS NOT NULL LIMIT 1`;
+    // An entry with documents is issued with their total, read through the services the host's
+    // tap carries (`layer.ts`); read here, so no other card's tap needs them.
+    const workspace = yield* Effect.serviceOption(KinWorkspace);
+    const files = yield* Effect.serviceOption(FileSystem.FileSystem);
+    const config = yield* Effect.serviceOption(ServerConfig);
+    const writer = tapWriter(ctx);
+    const issued = yield* (
+      made === undefined
+        ? Numbers.issue(ctx.tap.orgId, writer, plan.key, undefined, plan.number)
+        : Option.isNone(workspace) || Option.isNone(files) || Option.isNone(config)
+          ? Effect.fail(
+              new KinChatError({ reason: "unavailable", message: "Avalon Flow is unavailable." }),
+            )
+          : issueDraft(ctx.tap.orgId, writer, plan.key, plan.number).pipe(
+              Effect.provideService(KinWorkspace, workspace.value),
+              Effect.provideService(FileSystem.FileSystem, files.value),
+              Effect.provideService(ServerConfig, config.value),
+            )
+    ).pipe(Effect.provideService(KinRecords, ctx.records));
+    return {
+      title: "Issued",
+      text: `${plan.key} is issued as ${issued.number ?? plan.number}. Its documents are made again with the number.`,
+    };
+  }),
+});
+
 /** A connection's Confirm card: the tap sends or drops the one proposal its plan names. */
 const MailInput = Schema.Struct({ connectionAskId: Schema.String });
 /** The sent-mail tick a Confirm on a mail that may have gone needs (`send.mayHaveGone`). */
@@ -1660,6 +1872,97 @@ const mailShown = (plan: MailPlan) =>
   plan.kind === "mail_send"
     ? { button: "Confirm", line: "Sends what this card shows, as it shows it." }
     : { button: "Cancel", line: "Drops it, and nothing is sent." };
+const OwedInput = Schema.Struct({
+  target: KinTrimmedText.check(Schema.isMaxLength(200)),
+  amount: Schema.optionalKey(KinTrimmedText.check(Schema.isMaxLength(40))),
+  day: Schema.optionalKey(KinDay),
+  person: Schema.optionalKey(KinTrimmedText.check(Schema.isMaxLength(120))),
+});
+const owedShown = (plan: OwedExpensePlan) => ({
+  button: OWED_EXPENSE_LABEL,
+  line: owedExpenseLine(plan),
+});
+
+/** A cost its payer paid personally: only their own tap records it, owed back to them. */
+const owedExpenseEntry = define({
+  name: "money.owed_expense",
+  kind: "owed_expense",
+  protected: true,
+  tapper: "owner_level",
+  sealedBy: "agent",
+  input: OwedInput,
+  shown: owedShown,
+  prepare: Effect.fn("KinActionCatalogue.prepareOwed")(function* (
+    input: typeof OwedInput.Type,
+    ctx: AgentCtx,
+  ) {
+    yield* liveCall(ctx);
+    // A card in the payer's own chat, as money_propose admits it there, mailbox read or not.
+    yield* ownerTier(ctx, "money_propose", { kind: "owed_expense", target: input.target });
+    const plan = yield* drawOwedExpense(ctx.lead, input, ctx.turn.drawn);
+    return { plan, ...owedShown(plan), show: owedBlocks(plan) };
+  }),
+  check: Effect.fn("KinActionCatalogue.checkOwed")(function* (plan: OwedExpensePlan, ctx: TapCtx) {
+    if (!ctx.owner || ctx.tap.personId !== plan.personId)
+      return yield* notAllowed(`Only ${plan.name} confirms what they paid themselves.`);
+    yield* refuseOff(ctx.tap.orgId, "expenses");
+    yield* holds(ctx, [], "the card's agent can't offer it any more");
+    const already = yield* owedAlready(ctx.tap.orgId, plan);
+    if (already !== undefined) return yield* stale(`${already} already records it`);
+  }),
+  run: Effect.fn("KinActionCatalogue.runOwed")(function* (plan: OwedExpensePlan, ctx: TapCtx) {
+    return yield* recordOwedExpense(ctx.tap.orgId, plan, tapWriter(ctx), ctx.records);
+  }),
+});
+
+const repayShown = (plan: RepayPartnerPlan) => ({
+  button: repayLabel(plan),
+  line: repayLine(plan),
+});
+
+/** Everything the company owes one partner, marked repaid today on one owner-level tap. */
+const repayPartnerEntry = define({
+  name: "money.repay_partner",
+  kind: "repay_partner",
+  protected: true,
+  tapper: "owner_level",
+  sealedBy: "agent",
+  input: Target,
+  shown: repayShown,
+  prepare: Effect.fn("KinActionCatalogue.prepareRepay")(function* (input: Target, ctx: AgentCtx) {
+    yield* ownerTier(ctx, "record_update", { kind: "repay_partner", target: input.target });
+    const plan = yield* drawRepayPartner(ctx.lead.orgId, input.target, ctx.turn.drawn);
+    return { plan, ...repayShown(plan), show: repayBlocks(plan) };
+  }),
+  check: Effect.fn("KinActionCatalogue.checkRepay")(function* (
+    plan: RepayPartnerPlan,
+    ctx: TapCtx,
+  ) {
+    if (!ctx.owner)
+      return yield* notAllowed(
+        "Only the owner or a co-owner marks what a partner is owed as repaid.",
+      );
+    yield* refuseOff(ctx.tap.orgId, "expenses");
+    yield* holds(
+      ctx,
+      plan.entries.map((one) => ({ at: { recordId: one.recordId }, rev: one.rev })),
+      "an expense on this card changed since it was offered",
+    );
+  }),
+  run: Effect.fn("KinActionCatalogue.runRepay")(function* (plan: RepayPartnerPlan, ctx: TapCtx) {
+    const done = yield* markPartnerRepaid(ctx.tap.orgId, plan, tapWriter(ctx), ctx.records);
+    // Its Undo is a host-sealed `money.undo_repaid` on the same card, as a matched repayment's.
+    yield* sealPlans({
+      orgId: ctx.tap.orgId,
+      widgetId: ctx.tap.widget.widgetId,
+      chatId: ctx.tap.widget.chatId,
+      plans: [{ optionId: KIN_CHOICE_UNDO_ACTION, plan: done.undo }],
+      now: ctx.tap.now,
+    });
+    return done.outcome;
+  }),
+});
+
 const mailEntry = <K extends MailPlan["kind"]>(name: "mail.send" | "mail.cancel", kind: K) =>
   define({
     name,
@@ -1763,6 +2066,9 @@ const ENTRIES = [
   markBillPaidEntry,
   correctPaymentEntry,
   invoiceAmountEntry,
+  owedExpenseEntry,
+  repayPartnerEntry,
+  issueEntry,
   mailSendEntry,
   mailCancelEntry,
 ] as const;

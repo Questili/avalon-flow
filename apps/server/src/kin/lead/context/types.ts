@@ -171,7 +171,6 @@ export interface LeadBoundedRecentOptions {
   readonly timeZone: string | undefined;
   readonly notice: boolean;
   readonly names?: ReadonlyMap<string, string> | undefined;
-  readonly coOwners?: ReadonlySet<string> | undefined;
   readonly owners?: ReadonlySet<string> | undefined;
 }
 
