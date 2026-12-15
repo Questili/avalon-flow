@@ -15,7 +15,7 @@ import type { resolveLead } from "../lead/LeadMemory.ts";
 import { secretAsker } from "../lead/secretAddressee.ts";
 import { KinWhy } from "./KinWhy.ts";
 
-export const WHY_READ_KINDS = [
+const WHY_READ_KINDS = [
   "bank_alert",
   "mail_rule",
   "bill_mail",
@@ -52,7 +52,7 @@ export const WhyReadResult = Schema.Struct({
   note: Schema.NullOr(Schema.String),
 });
 
-export const WHY_READ_SHARED =
+const WHY_READ_SHARED =
   "Reasons are read only in a person's own chat with you. Tell them to ask you in their direct chat.";
 export const WHY_READ_MEMBER =
   "A teammate can read why only for their own mailboxes and notifications; the rest is for the owner.";
