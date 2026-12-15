@@ -1566,7 +1566,7 @@ it.effect("record_update changes only named fields, logs each change, and both o
       assert.include(paid.failure, {
         reason: "invalid_state",
         message:
-          "Only the owner or a co-owner marks a bill paid, by a tap. Nothing changed. If a bank debit paid it, put it to them with money_propose mark_bill_paid on that debit's key; else say the owner or a co-owner marks it paid on EXP-1's page in Money.",
+          "Only an owner marks a bill paid, by a tap. Nothing changed. If a bank debit paid it, put it to them with money_propose mark_bill_paid on that debit's key; else say the owner or a co-owner marks it paid on EXP-1's page in Money.",
       });
     assert.deepStrictEqual(yield* records.get(orgId, bill.key), unchanged);
     const createExpense = (title: string, state: "open" | "done") =>
@@ -1621,8 +1621,8 @@ it.effect("record_update changes only named fields, logs each change, and both o
         reason: "invalid_state",
         message:
           patch.state === "done"
-            ? `Only the owner or a co-owner marks a bill paid, by a tap. Nothing changed. If a bank debit paid it, put it to them with money_propose mark_bill_paid on that debit's key; else say the owner or a co-owner marks it paid on ${key}'s page in Money.`
-            : `Only the owner or a co-owner puts a bill back to pay, on ${key}'s page in Money. Nothing changed.`,
+            ? `Only an owner marks a bill paid, by a tap. Nothing changed. If a bank debit paid it, put it to them with money_propose mark_bill_paid on that debit's key; else say the owner or a co-owner marks it paid on ${key}'s page in Money.`
+            : `Only an owner puts a bill back to pay, on ${key}'s page in Money. Nothing changed.`,
         unchanged: true,
       })),
     );
@@ -5197,7 +5197,7 @@ it.effect(
           yield* Effect.flip(
             OwnerWork.update([mate], { orgId, key: filed.key, rev: reopened.rev, ...owned }),
           ),
-          { reason: "not_allowed", message: "Only the owner or a co-owner changes that." },
+          { reason: "not_allowed", message: "Only an owner changes that." },
         );
       // Whoever gave a task says whether it comes back, once it has a day to come back from.
       assert.isTrue(reopened.can?.repeat);
@@ -5256,7 +5256,7 @@ it.effect(
         ),
         {
           reason: "not_allowed",
-          message: "Only the owner, a co-owner or whoever gave the task changes how it repeats.",
+          message: "Only an owner or whoever gave the task changes how it repeats.",
         },
       );
       // A task the owner shared with them is theirs to read, not to change.
@@ -7776,7 +7776,7 @@ it.effect("refuses a shared list's unreadable field on the screen and in a teamm
       );
       assert.include(refusal, {
         reason: "not_allowed",
-        message: "Only the owner or a co-owner changes that.",
+        message: "Only an owner changes that.",
       });
       assert.notInclude(JSON.stringify(refusal), secret);
       assert.deepStrictEqual((yield* read).fields, { privateNote: secret });
@@ -8154,7 +8154,7 @@ it.effect("refuses team flags from a teammate and for built-in lists", () =>
     yield* bookingList(true);
     assert.deepStrictEqual(yield* flipped(setBookingTeam(true, 1, arjun)), [
       "not_allowed",
-      "Only the owner or a co-owner can do that in Work.",
+      "Only an owner can do that in Work.",
     ]);
     for (const list of [
       "work",
@@ -8199,7 +8199,7 @@ it.effect(
       yield* book("Labelled", { sensitive: true });
       assert.deepStrictEqual(yield* flipped(setBookingTeam(true, 1, arjun)), [
         "not_allowed",
-        "Only the owner or a co-owner can do that in Work.",
+        "Only an owner can do that in Work.",
       ]);
       yield* TestClock.adjust("1 millis");
       assert.include(yield* setBookingTeam(true, 1, meera), { team: true, sensitive: false });
@@ -8702,7 +8702,7 @@ it.effect("on a team list whoever holds an entry may still archive it or give it
     assert.notInclude((yield* can(dev))?.states ?? [], "dropped");
     assert.deepStrictEqual(yield* flipped(drop(dev)), [
       "not_allowed",
-      "Only the owner or a co-owner can do that on this list.",
+      "Only an owner can do that on this list.",
     ]);
     assert.strictEqual((yield* flipped(give(dev, dev.personId)))[0], "not_allowed");
     // Made it but doesn't hold it: archive as before, no give.
@@ -8944,8 +8944,8 @@ it.effect(
         yield* flipped(giveTo(led.key, person(zoya.personId), arjun)),
       ];
       assert.deepStrictEqual(memberGives, [
-        ["not_allowed", "Only the owner or a co-owner can give this entry to someone else."],
-        ["not_allowed", "Only the owner or a co-owner can give this entry to someone else."],
+        ["not_allowed", "Only an owner can give this entry to someone else."],
+        ["not_allowed", "Only an owner can give this entry to someone else."],
       ]);
       assert.strictEqual(yield* holder(led.key), `person:${arjun.personId}`);
       yield* storedTeamList();
@@ -9028,7 +9028,7 @@ it.effect(
       ]);
       assert.include(yield* Effect.flip(viaAgent("Invented camera")), {
         reason: "not_allowed",
-        message: "Only the owner or a co-owner changes that.",
+        message: "Only an owner changes that.",
       });
       assert.strictEqual(yield* count, 0);
       yield* storedTeamList();
@@ -9390,7 +9390,7 @@ it.effect(
         {
           reason: "not_allowed",
           message:
-            "Only the owner or a co-owner issues, sends or marks a quote or invoice paid; someone on the project with Money keeps it a draft (state open).",
+            "Only an owner issues, sends or marks a quote or invoice paid; someone on the project with Money keeps it a draft (state open).",
         },
       );
       for (const method of ["kin.work.issue", "kin.work.recordPayment", "kin.work.void"])

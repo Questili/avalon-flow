@@ -25,6 +25,8 @@ const exceptions: Readonly<Record<string, string>> = {
   "connections/Google.ts": "UPLOAD_MAX",
   // SERIES_INSTANCE_MAX_PAGES bounds vendor /instances pagination on infinite series (fails closed to Confirm).
   "connections/MailProvider.ts": "SERIES_INSTANCE_MAX_PAGES",
+  // A scanned PDF's pages drawn in one read; the turn's allowance is the chat upload one.
+  "connections/mailAttachmentRead.ts": "PAGES_PER_READ",
   "connections/ghTool.ts": "MAX_DOWNLOAD_BYTES",
   "connections/limits.ts": "CONNECTION_LIMITS",
   // How often Kin itself tries a failed read again; the agent may always call again.
@@ -76,6 +78,8 @@ const exceptions: Readonly<Record<string, string>> = {
   "lead/declinedSection.ts": "DECLINED_CAP",
   // An added agent's catch-up: a fixed prompt-size ceiling and its shape.
   "lead/groupDigest.ts": "GROUP_DIGEST_MAX_BYTES LINE_CHAR_MAX RECENT_SAMPLE_MAX",
+  // The helper count is in kin_helpers' schema and description; findings are a fixed reply size.
+  "lead/helperBatch.ts": "HELPER_LIMIT FINDINGS_MAX",
   "lead/providerPlanWindows.ts": "MAX_AGE",
   // The daily-turn notice's id prefix and text; the cap itself is DEFAULT_TEAMMATE_DAILY_TURNS.
   "lead/queueForMessage.ts": "LIMIT_ID LIMIT_NOTICE",
@@ -161,6 +165,8 @@ const exceptions: Readonly<Record<string, string>> = {
   "work/moneyAnswers.ts": "REPEATS_PER_ENTRY",
   "work/moneyViews.ts": "DATES_CAP SUGGESTED_CAP",
   "work/offerings.ts": "INDEX_MAX",
+  // What one owed-expense or repayment card shows: the vendor kept, its rows and their tables.
+  "work/owedExpense.ts": "VENDOR_MAX REPAY_MAX ROWS_PER_TABLE",
   "work/ownerWork.ts": "KIN_TASK_HISTORY_READ_MAX",
   "work/playbooks.ts": "INDEX_MAX LINE_MAX",
   "work/referenceRates.ts": "MAX_BYTES",

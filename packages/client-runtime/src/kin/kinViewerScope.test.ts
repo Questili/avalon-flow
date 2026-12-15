@@ -23,7 +23,7 @@ describe("kinViewerScope", () => {
     }
     const member = kinViewerScope(me("member"));
     expect(kinNothingShown("money", member)?.title).toBe("Nothing shared with you");
-    expect(kinNothingOwed(member)).toContain("The owner or a co-owner decides");
+    expect(kinNothingOwed(member)).toContain("An owner decides");
     // Before the host has said who this is, never overclaim.
     expect(kinNothingShown("clients", kinViewerScope(null))?.title).toBe("No clients you can see");
   });

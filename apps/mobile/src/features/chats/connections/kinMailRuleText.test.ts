@@ -9,9 +9,7 @@ describe("the phone's mail rule text", () => {
     expect(kinPhoneBreakable("From orders@junipercold.example, with a file")).toBe(
       `From orders@${ZWSP}junipercold.${ZWSP}example, with a file`,
     );
-    expect(kinPhoneBreakable("Paused by the owner or a co-owner.")).toBe(
-      "Paused by the owner or a co-owner.",
-    );
+    expect(kinPhoneBreakable("Paused by an owner.")).toBe("Paused by an owner.");
   });
 
   it("says the lead and its words, why it isn't running, and this month's runs, a line each", () => {
@@ -19,10 +17,10 @@ describe("the phone's mail rule text", () => {
       kinMailRulePhoneLines({
         does: "Finance: File the bill.",
         counts: "12 of 30 this month · last ran 26 Nov, 10:42",
-        state: { detail: "Paused by the owner or a co-owner." },
+        state: { detail: "Paused by an owner." },
       }),
     ).toBe(
-      "Finance: File the bill.\nPaused by the owner or a co-owner.\n12 of 30 this month · last ran 26 Nov, 10:42",
+      "Finance: File the bill.\nPaused by an owner.\n12 of 30 this month · last ran 26 Nov, 10:42",
     );
     expect(
       kinMailRulePhoneLines({

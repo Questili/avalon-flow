@@ -66,9 +66,9 @@ describe("an open question in Waiting on you", () => {
     const row = {
       ...item({ agent: "Finance", default: null, by, revision: 1, options }),
       askId: "ask-14",
-      status: "Owner or co-owner",
+      status: "Owners",
     } as KinWaitingItem;
-    expect(kinWaitingAskView(row, now)?.status).toBe("Owner or co-owner");
+    expect(kinWaitingAskView(row, now)?.status).toBe("Owners");
     expect(kinWaitingAskView(item(undefined), now)).toBeNull();
     const plain = kinWaitingAskView(
       item({ agent: "Finance", default: null, by, revision: 1, options }),

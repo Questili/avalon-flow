@@ -94,8 +94,8 @@ export function kinTeammateNameMatch(
 }
 
 export const KIN_TEAM_ONLY_OWNER = {
-  title: "Only the owner can open this",
-  detail: "The team is managed by the person who runs this workspace.",
+  title: "Only an owner can open this",
+  detail: "Ask an owner to change someone’s access.",
 } as const;
 
 /** The people and unused invite links of an org, as the host last answered. */
@@ -148,9 +148,9 @@ export interface KinTeammate {
   readonly places: KinPersonPlaces | null;
   /** Their access was removed; a new link lets them back in. */
   readonly removed: boolean;
-  /** Removed, the level a new link brings them back at, as only the owner reads it. */
+  /** Removed, the level a new link brings them back at, as owners read it. */
   readonly backAs: KinPeopleSetAccessInput["access"] | null;
-  /** The Team list's one secondary line: their kind and roles ("Co-owner · Design"); "" when none. */
+  /** The Team list's one secondary line: their kind and roles ("Owner · Design"); "" when none. */
   readonly line: string;
   /** Said on the Team list only when they can't be reached as usual; null when all is well. */
   readonly status: KinTeammateStatus | null;
@@ -194,6 +194,53 @@ export const KIN_PLACE_SWITCHES = [
   },
 ] as const;
 
+/**
+ * The owner's things a teammate can be handed beyond Money and Clients (`KIN_HANDOVERS`), as
+ * switches below those two. A shared mailbox is given in chat, where it can be named.
+ */
+export const KIN_HANDOVER_SWITCHES = [
+  {
+    thing: "books",
+    label: msg("Keeps the books"),
+    detail: msg("Records and confirms money."),
+  },
+  {
+    thing: "people",
+    label: msg("Manages people"),
+    detail: msg("Invites and removes teammates and their devices. Never makes an owner."),
+  },
+  {
+    thing: "agents",
+    label: msg("Manages agents"),
+    detail: msg("Creates agents and sets their instructions and team rules."),
+  },
+  {
+    thing: "connections",
+    label: msg("Manages connections"),
+    detail: msg("Connects services and approves their tools."),
+  },
+  {
+    thing: "files",
+    label: msg("Manages files"),
+    detail: msg("Organises company files, who reads them, and the trash."),
+  },
+  {
+    thing: "company",
+    label: msg("Manages company settings"),
+    detail: msg("Company details, check-ins, updates and limits."),
+  },
+] as const;
+
+/** A teammate's page: the list that holds Money, Clients and what else they were handed. */
+export const KIN_HANDOVER_COPY = {
+  title: msg("What they can see and do"),
+  description: msg(
+    "They always see Tasks shared with the team. Each one stays until you switch it off.",
+  ),
+  mailbox: (name: string) => msg`Sends from ${{ name }}`,
+  mailboxDetail: msg("Reads and sends from this shared mailbox."),
+} as const;
+
 /** Whether Add teammate asks before it closes: a name typed, or a switch moved from where it starts. */
 export const kinInviteTyped = (draft: {
   readonly name: string;
@@ -224,11 +271,11 @@ const ORDER: Record<KinTeammateState, number> = {
 /** The words for each kind, as the Team screens say them. */
 export const KIN_ACCESS_LABELS: Record<KinPersonAccess, string> = {
   owner: msg("Owner"),
-  co_owner: msg("Co-owner"),
-  member: msg("Member"),
+  co_owner: msg("Owner"),
+  member: msg("Teammate"),
 };
 
-/** "Co-owner · Design", "You", "Leads Atlas": who they are, never whether they joined. */
+/** "Owner · Design", "You", "Leads Atlas": who they are, never whether they joined. */
 const kinTeammateLine = (
   roles: string,
   state: KinTeammateState,
@@ -251,6 +298,7 @@ export function kinTeamView(
   resolve: M = mFallback,
 ): ReadonlyArray<KinTeammate> {
   const joined = new Set<string>(list.joined);
+  const soleOwner = list.people.filter((p) => kinOwnerLevel(p.access)).length === 1;
   const invites = list.invites.filter((invite) => !edits.cancelled.has(invite.inviteId));
   const rows: Array<KinTeammate> = [];
   const roles = new Map(
@@ -301,7 +349,13 @@ export function kinTeamView(
       places,
       removed: gone !== undefined,
       backAs,
-      line: [namesake ?? "", kinTeammateLine(roleLine, state, person.access, places, resolve)]
+      line: [
+        namesake ?? "",
+        kinTeammateLine(roleLine, state, person.access, places, resolve),
+        you && soleOwner && kinOwnerLevel(access)
+          ? resolve(msg("You’re the last owner. Choose a teammate to make them an owner too."))
+          : "",
+      ]
         .filter((part) => part !== "")
         .join(" · "),
       status:
@@ -666,10 +720,7 @@ function kinCancelInviteCopy(teammate: KinTeammate) {
   };
 }
 
-/**
- * What a teammate's details offer, by where they stand and who is looking: only the owner acts on
- * a co-owner, and nobody on the owner.
- */
+/** The host's own sign-in uses pairing, never an invite or a teammate removal. */
 export function kinTeammateActions(
   teammate: KinTeammate,
   viewer: KinPersonAccess = "owner",
@@ -679,11 +730,7 @@ export function kinTeammateActions(
   readonly cancel: ReturnType<typeof kinCancelInviteCopy> | null;
   readonly remove: boolean;
 } {
-  if (
-    teammate.state === "you" ||
-    teammate.state === "owner" ||
-    (teammate.access === "co_owner" && viewer !== "owner")
-  )
+  if (teammate.state === "you" || teammate.state === "owner" || !kinOwnerLevel(viewer))
     return { link: null, cancel: null, remove: false };
   const replaces = teammate.inviteId !== null;
   return {
@@ -742,31 +789,34 @@ export function kinAccessChangeCopy(
   if (back)
     return access === "co_owner"
       ? {
-          title: `Make ${name} a co-owner?`,
-          detail: `A new link brings ${name} back as a co-owner.`,
-          confirm: "Make co-owner",
+          title: `Make ${name} an owner?`,
+          detail: `A new link brings ${name} back as an owner.`,
+          confirm: "Make owner",
         }
       : {
-          title: `Make ${name} a member?`,
-          detail: `A new link brings ${name} back as a member.`,
-          confirm: "Make member",
+          title: `Make ${name} a teammate?`,
+          detail: `A new link brings ${name} back as a teammate.`,
+          confirm: "Make teammate",
         };
   return access === "co_owner"
     ? {
-        title: `Make ${name} a co-owner?`,
-        detail: `${name} ${kinSectionNamed(shell, "will see Tasks, Money, Clients, Files and Settings, use every agent in their own chats with it, and confirm what you can. Only you can change who is a co-owner.")}`,
-        confirm: "Make co-owner",
+        title: `Make ${name} an owner?`,
+        detail: `${name} ${kinSectionNamed(shell, "will see Tasks, Money, Clients, Files and Settings, use every agent in their own chats with it, and confirm what you can. They can also add and remove owners.")}`,
+        confirm: "Make owner",
       }
     : {
-        title: `Make ${name} a member?`,
+        title: `Make ${name} a teammate?`,
         detail: `${name} goes back to chats and the tasks shared with them. Agent work they started stops now.`,
-        confirm: "Make member",
+        confirm: "Make teammate",
       };
 }
 
-/** Whether the viewer may change this teammate's kind: the owner, for anyone but themself. */
+/** Whether the viewer may change this teammate's kind: owners, except on their own and the host’s rows. */
 export const kinTeammateKindEditable = (teammate: KinTeammate, viewer: KinPersonAccess) =>
-  viewer === "owner" && teammate.personId !== null && teammate.access !== "owner";
+  kinOwnerLevel(viewer) &&
+  teammate.personId !== null &&
+  teammate.state !== "you" &&
+  teammate.access !== "owner";
 
 /** The owner and co-owners message every agent in their own chats: no per-agent switch applies. */
 export const kinTeammateAgentsLine = (teammate: KinTeammate): string | null =>
@@ -823,7 +873,7 @@ function kinTeamProblem(error: unknown, doing: string): string {
   if (isChatError(error) && error.reason === "disabled")
     return "Avalon Flow is turned off on this server.";
   return kinFailureText(error, `Couldn't ${doing}.`, {
-    refused: `Only the owner can ${doing}.`,
+    refused: `Only an owner can ${doing}.`,
     gone: "That person or link is no longer here.",
     device: `This device isn't allowed to ${doing}.`,
   });
@@ -948,7 +998,7 @@ export function createKinTeamActions(options: {
       if (!ok) void options.refresh();
       return ok;
     },
-    /** Makes them a co-owner or a member. Shown once the host has read it back. */
+    /** Makes them an owner or a teammate. Shown once the host has read it back. */
     setAccess: async (
       personId: KinPersonId,
       access: KinPeopleSetAccessInput["access"],
@@ -1058,8 +1108,8 @@ export const KIN_TEAM_GROUPS = {
     );
     const last = places[places.length - 1];
     return last === undefined
-      ? "Member · sees shared tasks only"
-      : `Member · can also see ${places.length === 1 ? last : `${places.slice(0, -1).join(", ")} and ${last}`}`;
+      ? "Teammate · sees shared tasks only"
+      : `Teammate · can also see ${places.length === 1 ? last : `${places.slice(0, -1).join(", ")} and ${last}`}`;
   },
 } as const;
 

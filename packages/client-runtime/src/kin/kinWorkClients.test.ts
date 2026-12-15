@@ -1457,14 +1457,14 @@ describe("kinClientPrivateNote", () => {
       true,
       false,
       undefined,
-      "Private. Only the owner and co-owners see this client, its projects and what's owed.",
+      "Private. Only owners see this client, its projects and what's owed.",
     ],
     [
       "keeps the plain line once private",
       true,
       true,
       ["Arjun"],
-      "Private. Only the owner and co-owners see this client, its projects and what's owed.",
+      "Private. Only owners see this client, its projects and what's owed.",
     ],
     [
       "says the team sees it when it isn't",

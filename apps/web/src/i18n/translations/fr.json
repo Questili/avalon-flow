@@ -3107,7 +3107,6 @@
   "da538f16f19de0d3": "Chargement…",
   "5f3f041b5aa73893": "Cela prend plus de temps que d'habitude.",
   "4919bd896676bb77": "Vous n'avez pas accès à ceci.",
-  "e46b7e0220d226eb": "Le propriétaire ou un copropriétaire peut modifier ce que vous voyez.",
   "7ddd91ea76a03738": "Cet appareil n'est pas autorisé à voir ceci.",
   "affd2eb00ece338d": "Ceci n'est plus ici.",
   "5e94729e75c7aba9": [["agent"], " a demandé aux propriétaires de confirmer un paiement."],
@@ -3351,11 +3350,6 @@
     ["agent"],
     "."
   ],
-  "4cd852c2326c20d6": [
-    "La réponse n'a pas été transmise à ",
-    ["name"],
-    " : cette personne n'est plus propriétaire ni copropriétaire."
-  ],
   "030e1e1fd50ca173": [
     "La réponse n'a pas été transmise à ",
     ["name"],
@@ -3397,12 +3391,6 @@
     " : Avalon Flow n'a pas pu la transmettre."
   ],
   "206ff8e10efce204": [["name"], " l’a demandé."],
-  "f5738fd6d5921355": "Il peut envoyer de l’argent, donc il attend un propriétaire ou un copropriétaire.",
-  "c6db0419a460e4c7": "Il peut envoyer des e-mails, donc il attend un propriétaire ou un copropriétaire.",
-  "9369a9a6d22f1545": "Il peut supprimer quelque chose définitivement, donc il attend un propriétaire ou un copropriétaire.",
-  "6b0f7105a66a78c8": "Il peut modifier qui a accès, donc il attend un propriétaire ou un copropriétaire.",
-  "5dd72d84091b1eb2": "Avalon Flow n’a pas encore vérifié ce que fait cet outil, donc il attend un propriétaire ou un copropriétaire.",
-  "b0b4685daf357c60": "Il attend un propriétaire ou un copropriétaire.",
   "2dbe34dbdb71b624": [["service"], " dit :"],
   "b7c1692327ee3683": [
     [
@@ -3429,7 +3417,6 @@
   "39fc977dd8f827cd": "Rien n'est encore connecté",
   "3d00b96530f7b818": "Connectez un service pour que vos agents puissent y consulter des informations pour vous.",
   "d9b351c426655183": "Impossible de charger vos connexions",
-  "d59da69f3bbd0191": "Seul le propriétaire gère les connexions.",
   "503277326e7c995c": "Ajouter une connexion",
   "cb36fd455e309749": "Service",
   "e0308a104e4739d2": "Choisir un service",
@@ -3496,7 +3483,6 @@
   "e6f963b11645a0eb": "Niveau propriétaire uniquement par défaut : modifie les accès.",
   "20cd852eead416eb": "Niveau propriétaire uniquement par défaut : supprime définitivement.",
   "817925558e958631": "Les coéquipiers peuvent utiliser cette connexion",
-  "9040b2799b9bff68": "Activé : les coéquipiers peuvent utiliser cette connexion via les agents de l’entreprise, sauf les outils réglés sur « Niveau propriétaire uniquement ». Tout ce qui envoie de l’argent ou des e-mails, ou pourrait supprimer quelque chose ou modifier qui a accès, attend la confirmation d’un propriétaire ou d’un copropriétaire. Désactivé : seuls le propriétaire et les copropriétaires peuvent l’utiliser.",
   "5ad9f5add8506f4d": "« Off » : les agents ne peuvent pas l’utiliser. « Allowed » : les agents l’utilisent quand ils en ont besoin. Attend votre validation : rien ne se passe tant que vous n’appuyez pas sur « Confirm » sur une carte qui montre exactement ce qu’il fera.",
   "993fd13378a432a6": "Envoie depuis votre compte : vous demande toujours",
   "e414a44451c54eea": "Pas encore examiné.",
@@ -3768,14 +3754,12 @@
   "aa58450cbe795d6e": "Compte d'entreprise",
   "8cccdd816828c82c": "À vous",
   "0242e39cacd83e6d": "En faire ma propre boîte mail",
-  "5db2d0548b512417": "Seul le propriétaire peut faire d'une boîte mail d'entreprise la sienne. S'il s'agit de votre compte personnel, supprimez-le ici et reconnectez-le sous Vos boîtes mail.",
   "9cab3f7090ca746b": "Avalon Flow cesse de la surveiller pour l'entreprise. Votre connexion reste active.",
   "e6d419ad4672bd94": ["Faire de ", ["address"], " votre propre boîte mail ?"],
   "1935e6b1eeb6ecc6": "Avalon Flow cessera de surveiller cette boîte mail pour l'entreprise et aucune alerte bancaire n'y sera lue. Désormais, vos agents ne la lisent que lorsqu'ils travaillent pour vous seul : dans vos propres discussions avec eux et lorsqu'Avalon Flow prépare quelque chose pour vous. Jamais pour quelqu'un d'autre ni dans une discussion partagée ou de groupe. Vous seul confirmez ce qui en part. Les cartes en attente d'envoi sont fermées sans être envoyées. Les notes, tâches et brouillons déjà créés par Avalon Flow restent à l'entreprise.",
   "415c9675cae25366": "La rendre personnelle",
   "fd1ade6736b95823": "En faire la boîte mail de l'entreprise",
   "0f48c8f8a26146d2": ["Faire de ", ["address"], " la boîte mail de l'entreprise ?"],
-  "6b3873f958ab3811": "Avalon Flow commence dès maintenant à la surveiller pour l'entreprise. Les e-mails reçus pendant qu'elle vous appartenait ne seront pas signalés, mais les agents de l'entreprise pourront les lire, ainsi que tout le reste, sur demande. Ce qui en part nécessite la confirmation d'un propriétaire ou copropriétaire. Les cartes en attente d'envoi sont fermées sans être envoyées. Ce que vous en avez envoyé reste à vous.",
   "2a6f6534ae148d78": "La passer à l'entreprise",
   "3478cdab6a59ef06": [
     [
@@ -3843,7 +3827,6 @@
   "0052568cab6b6f56": "Indiquez la devise avec le montant ou laissez le champ vide.",
   "aadab1f6c517e860": "Redémarrer",
   "3590667b393218ce": "Redémarrer ce suivi",
-  "bc3922648940a472": "Seule la personne qui l’a créé ou arrêté, ou le propriétaire ou un copropriétaire dans sa discussion, peut le relancer.",
   "f34b6aa4b1e1d2fc": "La personne qui l’a créé est partie, donc personne ne peut le relancer.",
   "021282afe0cd0363": "Vous ne pouvez pas le relancer : il fonctionne avec un agent avec lequel vous ne travaillez pas.",
   "bba3969e8f075977": "Avalon Flow n’a pas pris cette réponse. Dites-le plutôt à votre agent dans la discussion.",
@@ -3948,7 +3931,6 @@
   "3faca3e42e26a2dc": "Ce lien a expiré. Créez-en un nouveau pour l'appareil.",
   "6762a8f0a8394ec0": "Déconnecté volontairement. Il ne peut plus se connecter tant que vous ne l’avez pas réautorisé.",
   "036093e877d1ec68": "S’il est toujours connecté à votre compte T3 Connect, le réautoriser lui permet de se reconnecter sans nouveau lien.",
-  "98bec5786ed903a4": "Déconnecté volontairement. Seul le propriétaire peut le réautoriser.",
   "aa3fd36bf3663173": "Réautoriser",
   "9f1a3dbf02522a3e": "Il peut de nouveau se connecter : appairez-le comme d’habitude.",
   "ebe693ffebc71f82": "Il n’est pas bloqué : il peut déjà s’appairer comme d’habitude.",
@@ -4200,7 +4182,6 @@
   "91d4bb5c268624f3": "Actualiser",
   "c06d60cb0ed4f2ff": "Vérification de l’état de chaque composant…",
   "3a83a882d87ed9bb": "Impossible de lire le statut de l’ordinateur d’Avalon Flow.",
-  "cbe1bdcf08f98ee8": "Seul le propriétaire ou un copropriétaire peut voir ce statut.",
   "37117dad6b1970ad": "Avalon Flow n’a pas encore communiqué de statut.",
   "2c7233b7b0d7c44a": "Reconnexion en cours. Ces informations datent d’avant la coupure.",
   "5e1d358b28b9d770": "Marquer comme traité",
@@ -4276,7 +4257,6 @@
   "80674677d369e8d0": "Jusqu'à 30 catégories.",
   "969142aad3170675": "Chargement des listes",
   "e86c2e6a159a3f21": "Vous n’avez pas accès aux listes",
-  "93b92cb221e5fb7a": "Le propriétaire ou un copropriétaire décide qui voit les listes de l’entreprise.",
   "20fd5199e9e8a769": "Rechercher dans les listes",
   "1f86eb66534159bf": "Aucune liste ne porte ce nom.",
   "03ed2b35c6f2a73f": "Nouvelle règle",
@@ -4369,7 +4349,6 @@
   "2e35fff2f6b1b1e6": "Impossible de le charger.",
   "15ede662e5570f7f": "Vos propres connexions",
   "eb39d46ff8c3cedc": "Connectez un service à vous, comme vos propres statistiques ou un portail de transporteur. Seuls vos agents l’utilisent, et seulement dans votre propre discussion avec eux.",
-  "6859517f2eba4c49": "Seuls vos agents les utilisent, et seulement dans votre propre discussion avec eux : jamais dans un groupe ni dans la discussion de quelqu’un d’autre. Le propriétaire et les copropriétaires voient chacune et peuvent la supprimer, jamais voir sa clé.",
   "e0498140ff39d528": "Ajouter votre propre connexion",
   "a80e22391714d239": "Sa clé est effacée et vos agents cessent de l’utiliser. Ce qui attend votre « Confirmer » depuis elle est fermé sans être envoyé.",
   "7010347c455c99b7": "Connexions de l’équipe",
@@ -25151,7 +25130,6 @@
   "3e5e45243ecb88be": "Impossible de charger les mots de passe enregistrés.",
   "cf6efdba6cbdf5d6": "Mots de passe des relevés bancaires protégés qu’Avalon Flow conserve pour lire le suivant. Le mot de passe lui-même n’est jamais affiché.",
   "7a9d1fb87d592286": "Impossible d’oublier ce mot de passe.",
-  "59ccf8854dc26844": "Seul le propriétaire ou un copropriétaire peut oublier un mot de passe de relevé enregistré.",
   "d1b63eb9ffc1115b": "Aucun mot de passe de relevé n’est enregistré. Lorsqu’un relevé protégé arrivera, vous pourrez choisir d’enregistrer son mot de passe.",
   "b971c04708050a31": ["Enregistré ", ["when"]],
   "cfbd38542ffbb698": ["Oublier le mot de passe pour ", ["account"]],
@@ -25336,17 +25314,6 @@
   "d7aceddee439de39": "L’adresse et les coordonnées bancaires sont facultatives pour la facture de démarrage. D’autres modèles peuvent demander d’autres champs.",
   "b24de0b5b6bea9a7": "Ajoutez les informations manquantes dans Paramètres › Coordonnées de l’entreprise sur votre ordinateur.",
   "cdc20326b1470d0e": "Facultatif pour la facture de démarrage",
-  "ea5c45e7a9d289a9": "Connectez votre boîte personnelle Google ou Microsoft pour qu’Avalon Flow puisse rédiger des brouillons de relance. Vous seul pouvez confirmer un envoi. Les propriétaires et copropriétaires voient l’adresse et le statut de connexion, pas vos e-mails.",
-  "5bf6de88f8cd2930": [
-    [
-      "count",
-      "plural",
-      {
-        "=1": "Les agents ne la lisent que dans vos discussions directes avec eux, jamais pour surveiller l’entreprise. Les propriétaires et copropriétaires voient l’adresse et le statut de connexion, pas vos e-mails. Vous seul pouvez confirmer un envoi.",
-        "other": "Les agents ne les lisent que dans vos discussions directes avec eux, jamais pour surveiller l’entreprise. Les propriétaires et copropriétaires voient les adresses et le statut de connexion, pas vos e-mails. Vous seul pouvez confirmer un envoi."
-      }
-    ]
-  ],
   "75b9a3ddd64c9b31": ["Marquer comme gagnée et faire de ", ["party"], " un ", ["client"], "."],
   "4b5005ce84e5f5c0": "Rouvrir l’affaire n’annulera pas cette modification.",
   "26c6497e54ec1911": "Qui peut lire les nouveaux messages",
@@ -25371,7 +25338,6 @@
   "7dfd91433f666618": "L’agent lit ceci avant chaque réponse. Vos collègues ne le voient pas.",
   "29c9d886008f6108": "Requis",
   "97fbaa7f55824de2": "Rédiger une règle de messagerie",
-  "579aecd56b597dd2": "L’agent reçoit le nom de la boîte et votre demande dans votre discussion directe. Votre brouillon actuel reste intact. Une proposition n’envoie aucun e-mail et reste désactivée jusqu’à confirmation par un propriétaire ou copropriétaire.",
   "e0e815ef2fa0ee43": "Votre demande",
   "d7b66c38c4987d05": "Demandez une règle, par exemple : Proposez une règle pour signaler les factures des fournisseurs.",
   "62d781862361dd71": "Envoyer la demande",
@@ -25397,7 +25363,6 @@
   "15be995b64ca94ce": ["Objectif : ", ["count"], " ", ["unit"]],
   "25c684337ac01677": "Joindre un justificatif",
   "fe023048cb02029d": "Retirer le justificatif",
-  "f8cdbeb143f0dc0c": "Joignez un fichier sans le publier dans une discussion. Seuls le propriétaire et les copropriétaires peuvent l’ouvrir.",
   "bfdac56b9eafb188": "Toute personne pouvant lire le message d’origine peut toujours voir son fichier.",
   "17ec9090a5da5ea5": "Afficher tous les clients",
   "a905746ae9d9765b": ["Aucune facture ne correspond à « ", ["search"], " »"],
@@ -25452,7 +25417,6 @@
   "0b1d0f7ce370c7fc": ["Ouvrir une discussion directe avec ", ["first"]],
   "3887dee1d9012702": "Enregistré par erreur",
   "82e51b23022c7c0d": "Propriétaire",
-  "31f38d6dd3f5ee20": "Copropriétaire",
   "631e425feb87e760": "Terminés et abandonnés",
   "15a77cf7f2e0dd2b": "Abandonné",
   "5eb143fcfce2f9c5": "Jalon",
@@ -25723,7 +25687,6 @@
   ],
   "9ae4000ba3327b70": "Seulement les chiffres partagés avec l'équipe.",
   "0eea9719fe9b2c5f": "Rien n'est partagé avec vous",
-  "2a148ee9e40bf4c6": "Le propriétaire ou un copropriétaire partage les factures, paiements et dépenses avec l'équipe. Rien n'est encore partagé.",
   "0ad9235df250bfc5": "Créé par un workflow",
   "01668d2f3d2961e4": ["Créé par le workflow ", ["name"]],
   "fd11d2b11236decf": "Obtenir de l’aide",
@@ -25893,6 +25856,59 @@
   "2824efb5d344ebb9": "Affichage",
   "338b2d08f8cf87d1": ["Nouvelle réponse de ", ["name"]],
   "2536ef25a1531f9a": [["name"], " choisi"],
-  "7dc2b1e0aa9ec694": "Les codes de récupération sont réservés au propriétaire et aux copropriétaires. Coéquipiers : demandez un nouveau lien d’invitation au propriétaire.",
-  "fe30900a1ff861e2": ["Ce navigateur a été déconnecté de ", ["name"]]
+  "fe30900a1ff861e2": ["Ce navigateur a été déconnecté de ", ["name"]],
+  "a6f05d48ae4067b5": "Un propriétaire peut modifier ce que vous voyez.",
+  "10b63d85c5360e19": [
+    "La réponse n'a pas été transmise à ",
+    ["name"],
+    " : cette personne n'est plus propriétaire."
+  ],
+  "d47c106743c97646": "Il peut envoyer de l’argent, donc il attend un propriétaire.",
+  "cc5648bd47d3488e": "Il peut envoyer des e-mails, donc il attend un propriétaire.",
+  "7ee4011891be3f96": "Il peut supprimer quelque chose définitivement, donc il attend un propriétaire.",
+  "63b9a9a24bd45346": "Il peut modifier qui a accès, donc il attend un propriétaire.",
+  "94f3fd28a36b9af8": "Avalon Flow n’a pas encore vérifié ce que fait cet outil, donc il attend un propriétaire.",
+  "64176993cf5b1ce4": "Il attend un propriétaire.",
+  "26efb2256a0b42b0": "Seul le propriétaire gère les connexions.",
+  "9fde84fdddd4f378": "Activé : les coéquipiers peuvent utiliser cette connexion via les agents de l’entreprise, sauf les outils réglés sur « Niveau propriétaire uniquement ». Tout ce qui envoie de l’argent ou des e-mails, ou pourrait supprimer quelque chose ou modifier qui a accès, attend la confirmation d’un propriétaire. Désactivé : seuls les propriétaires peuvent l’utiliser.",
+  "00c8e27bbc4fef48": "Connectez votre boîte personnelle Google ou Microsoft pour qu’Avalon Flow puisse rédiger des brouillons de relance. Vous seul pouvez confirmer un envoi. Les propriétaires voient l’adresse et le statut de connexion, pas vos e-mails.",
+  "3db3a5118c85b020": "Avalon Flow commence dès maintenant à la surveiller pour l'entreprise. Les e-mails reçus pendant qu'elle vous appartenait ne seront pas signalés, mais les agents de l'entreprise pourront les lire, ainsi que tout le reste, sur demande. Ce qui en part nécessite la confirmation d'un propriétaire. Les cartes en attente d'envoi sont fermées sans être envoyées. Ce que vous en avez envoyé reste à vous.",
+  "ea9f93dea1eabe36": [
+    [
+      "count",
+      "plural",
+      {
+        "=1": "Les agents ne la lisent que dans vos discussions directes avec eux, jamais pour surveiller l’entreprise. Les propriétaires voient l’adresse et le statut de connexion, pas vos e-mails. Vous seul pouvez confirmer un envoi.",
+        "other": "Les agents ne les lisent que dans vos discussions directes avec eux, jamais pour surveiller l’entreprise. Les propriétaires voient les adresses et le statut de connexion, pas vos e-mails. Vous seul pouvez confirmer un envoi."
+      }
+    ]
+  ],
+  "4dbb4a2ad9862f10": "Seule la personne qui l’a créé ou arrêté, ou un propriétaire dans sa discussion, peut le relancer.",
+  "a670bda665d094f5": "Déconnexion volontaire. Utilisez un appareil qui peut gérer les accès pour le réautoriser.",
+  "ef5be8e84bf3ff29": "Seul un propriétaire peut voir ce statut.",
+  "8d04274f12f9090f": "Un propriétaire décide qui voit les listes de l’entreprise.",
+  "96ac443eb127200f": "L’agent reçoit le nom de la boîte et votre demande dans votre discussion directe. Votre brouillon actuel reste intact. Une proposition n’envoie aucun e-mail et reste désactivée jusqu’à confirmation par un propriétaire.",
+  "b47c4ee915c5ce89": "Joignez un fichier sans le publier dans une discussion. Seuls les propriétaires peuvent l’ouvrir.",
+  "aa087858aa40a47a": "Seuls vos agents les utilisent, et seulement dans votre propre discussion avec eux : jamais dans un groupe ni dans la discussion de quelqu’un d’autre. Les propriétaires voient chacune et peuvent la supprimer, jamais voir sa clé.",
+  "1dbe55ee6d9f14e0": "Membre de l’équipe",
+  "732cef65b246c22e": "Vous êtes la seule personne propriétaire. Choisissez un membre de l’équipe pour lui donner ce rôle aussi.",
+  "f362ffb35a2dc106": "Un propriétaire partage les factures, paiements et dépenses avec l'équipe. Rien n'est encore partagé.",
+  "964a5721055b7373": "Les codes de récupération sont réservés aux propriétaires. Coéquipiers : demandez un nouveau lien d’invitation au propriétaire.",
+  "aa7db366f1090d94": "Seul un propriétaire peut oublier un mot de passe de relevé enregistré.",
+  "885fe4af92ce56e9": "Tient les comptes",
+  "1e5a01d9356e5ca4": "Enregistre et confirme l'argent.",
+  "8b3046fe1d4e447c": "Gère les personnes",
+  "1e75bae74887749a": "Invite et retire des coéquipiers et leurs appareils. Ne nomme jamais de propriétaire.",
+  "0d9976ddf0c85d68": "Gère les agents",
+  "e6c2380d736af7ab": "Crée des agents et définit leurs instructions et règles d'équipe.",
+  "d63118bed0283f8d": "Gère les connexions",
+  "7102e38e9ea3ece6": "Connecte des services et approuve leurs outils.",
+  "55e610d2f80c25a5": "Gère les fichiers",
+  "f20df530196a0269": "Organise les fichiers de l'entreprise, qui les lit, et la corbeille.",
+  "614325e35c3ac5a2": "Gère les réglages de l'entreprise",
+  "b70b3960f7b10cfc": "Coordonnées de l'entreprise, points réguliers, mises à jour et limites.",
+  "87bbc9c3606103d9": "Ce qu'il peut voir et faire",
+  "c1130c03d2e967e4": "Il voit toujours les tâches partagées avec l'équipe. Chaque accès reste jusqu'à ce que vous le désactiviez.",
+  "b64f8b362fc11a3b": ["Envoie depuis ", ["name"]],
+  "bba7e095c8d9db46": "Lit et envoie depuis cette boîte partagée."
 }

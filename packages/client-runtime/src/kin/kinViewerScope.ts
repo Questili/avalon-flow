@@ -62,7 +62,7 @@ export function kinNothingShown(
         title: resolve(msg("Nothing shared with you")),
         detail: resolve(
           msg(
-            "The owner or a co-owner shares invoices, payments and expenses with the team. None are shared yet.",
+            "An owner shares invoices, payments and expenses with the team. None are shared yet.",
           ),
         ),
       };
@@ -99,5 +99,5 @@ export function kinNothingShown(
 export function kinNothingOwed(scope: KinViewerScope): string {
   return scope.all
     ? "Nobody owes you anything right now."
-    : "Nothing owed is shared with you. The owner or a co-owner decides what the team sees.";
+    : "Nothing owed is shared with you. An owner decides what the team sees.";
 }

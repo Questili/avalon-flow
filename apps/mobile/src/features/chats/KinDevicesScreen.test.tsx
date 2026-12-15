@@ -223,7 +223,9 @@ it("without leave to let devices in, still shows the blocked phone but offers no
   const container = await render();
   expect(button(container, "Let back in Rhea's invented phone")).toBeNull();
   const row = button(container, "Rhea's invented phone");
-  expect(row?.textContent).toContain("Signed out on purpose. Only the owner can let it back in.");
+  expect(row?.textContent).toContain(
+    "Signed out on purpose. Use a device that can manage access to let it back in.",
+  );
   expect(row?.textContent).not.toContain("until you let it back in");
   expect(row?.disabled).toBe(true);
 });

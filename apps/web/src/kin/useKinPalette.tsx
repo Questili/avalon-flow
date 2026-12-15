@@ -133,6 +133,7 @@ export function useKinPalette(input: {
       notifications: true,
       recommendations: canSeeKinRecommendations,
       deals: seesKinClients && kinDealsOn,
+      agents: canCreateKinLead,
       rules: canEditKinRules,
     }).flatMap((group) => group.pages),
   );

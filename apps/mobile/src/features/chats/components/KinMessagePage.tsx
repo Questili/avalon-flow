@@ -6,6 +6,7 @@ import {
   kinImageText,
 } from "@t3tools/client-runtime/kin/kinChatFeed";
 import { kinDocPieceKey, kinDocPieces } from "@t3tools/client-runtime/kin/kinDocs";
+import { kinLinkHostsShown } from "@t3tools/client-runtime/kin/kinOutsideMedia";
 import {
   kinLinkedMarkdown,
   kinLinkOf,
@@ -19,7 +20,7 @@ import {
   type KinMessageLink,
   type KinMessageLinkTarget,
 } from "@t3tools/contracts";
-import { Fragment, useState, type ReactNode } from "react";
+import { Fragment, use, useState, type ReactNode } from "react";
 import { Platform, Pressable, View } from "react-native";
 
 import { SymbolView } from "../../../components/ui/AppSymbol";
@@ -31,6 +32,7 @@ import {
   type NativeMarkdownTextStyle,
 } from "../../../native/SelectableMarkdownText";
 import { KinEmbedView } from "../widgets/KinEmbedView";
+import { KinOutsideMediaPlaceContext } from "./kinOutsidePlace";
 
 // A system serif that reads as chosen on each platform, with no font to ship.
 const GREETING_FONT = Platform.select({ ios: "Georgia", default: "serif" });
@@ -78,6 +80,7 @@ export function KinLinkedText(props: {
   readonly selectable?: boolean;
 }) {
   const { links } = props;
+  const { place } = use(KinOutsideMediaPlaceContext);
   const fileContextMenu = (href: string): MarkdownFileContextMenu | undefined => {
     const link = kinLinkOf(href, links);
     if (link === null) return undefined;
@@ -91,7 +94,11 @@ export function KinLinkedText(props: {
   };
   return (
     <SelectableMarkdownText
-      markdown={kinLinkedMarkdown(kinBodyMarkdown(props.markdown), links, "plain")}
+      markdown={kinLinkedMarkdown(
+        kinBodyMarkdown(kinLinkHostsShown(props.markdown, place)),
+        links,
+        "plain",
+      )}
       textStyle={props.textStyle}
       {...(props.selectable === undefined ? {} : { selectable: props.selectable })}
       preserveSoftBreaks

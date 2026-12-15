@@ -720,7 +720,7 @@ const repaidAhead = (fields: Readonly<Record<string, unknown>>, today: string) =
 /** Who funded an expense and whether it was paid back: a person's word, or one they gave in person. */
 const FUNDING = [FUNDED_BY, REIMBURSEMENT, REPAID_ON] as const;
 export const FUNDING_IS_THE_OWNERS =
-  "Only the owner or a co-owner says who funded an expense or that it was paid back, in their own message or tap before anything outside is read. Nothing changed. Put it to them as a card or a question.";
+  "Only an owner says who funded an expense or that it was paid back, in their own message or tap before anything outside is read. Nothing changed. Put it to them as a card or a question.";
 /**
  * Why a payment isn't taken back on its own: a split bank credit is undone whole, a credit
  * note's reduction goes with the note, and a payment from the client's credit is un-applied.
@@ -1913,7 +1913,7 @@ const make = Effect.gen(function* () {
         : (writer.view?.people ?? []);
     const refuse = (message: string) => new KinChatError({ reason: "not_allowed", message });
     if (callers.length > 0 && entry.wide !== 1 && !callers.includes(row.ownerId))
-      return yield* refuse("Only the owner or a co-owner can give this entry to someone else.");
+      return yield* refuse("Only an owner can give this entry to someone else.");
     const name = entry.name.trim() || "They";
     if (entry.left === 1)
       return yield* refuse(`${name} has left the company. Pick someone on the team.`);
@@ -3400,11 +3400,11 @@ const make = Effect.gen(function* () {
         if (agentExpense && row.state !== wanted) {
           if (wanted === "done")
             return yield* invalid(
-              `Only the owner or a co-owner marks a bill paid, by a tap. Nothing changed. If a bank debit paid it, put it to them with money_propose mark_bill_paid on that debit's key; else say the owner or a co-owner marks it paid on ${row.key}'s page in Money.`,
+              `Only an owner marks a bill paid, by a tap. Nothing changed. If a bank debit paid it, put it to them with money_propose mark_bill_paid on that debit's key; else say the owner or a co-owner marks it paid on ${row.key}'s page in Money.`,
             );
           if (wanted === "open" && !isSuggestion(row))
             return yield* invalid(
-              `Only the owner or a co-owner puts a bill back to pay, on ${row.key}'s page in Money. Nothing changed.`,
+              `Only an owner puts a bill back to pay, on ${row.key}'s page in Money. Nothing changed.`,
             );
         }
         // A turn no person started settles nothing paid over time, and voids or reopens no
@@ -4504,8 +4504,7 @@ const make = Effect.gen(function* () {
         )
           return yield* new KinChatError({
             reason: "not_allowed",
-            message:
-              "Only the owner or a co-owner can undo what a bank credit paid. Nothing changed.",
+            message: "Only an owner can undo what a bank credit paid. Nothing changed.",
           });
         yield* refuseKinOwn(orgId, writer, KIN_OWN_REFUSAL.payment).pipe(provideSql);
         const bank = yield* byKey(orgId, key).pipe(provideSql);

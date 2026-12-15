@@ -266,7 +266,7 @@ it.effect("a grant keeps the role it was given through a promotion and back", ()
       ),
       {
         reason: "not_allowed",
-        message: "Only the owner, a co-owner or whoever runs this space can change who sees this.",
+        message: "Only an owner or whoever runs this space can change who sees this.",
       },
     );
   }).pipe(Effect.provide(scopesLayer)),
@@ -828,7 +828,7 @@ it.effect("moving to another scope takes sight, authority, and a person's tap to
     });
     assert.deepStrictEqual(yield* refusal(move(tap("ravi"), "task", KIN_SCOPE_COMPANY)), {
       reason: "not_allowed",
-      message: "Only the owner, a co-owner or whoever runs this space can change who sees this.",
+      message: "Only an owner or whoever runs this space can change who sees this.",
     });
     assert.strictEqual(yield* scope("task"), w.harbor);
 
@@ -876,7 +876,7 @@ it.effect("moving to another scope takes sight, authority, and a person's tap to
     // Taking sight away needs authority too, but no tap: an agent may in an owner's turn only.
     assert.deepStrictEqual(yield* refusal(move(tap("bram"), "task", w.own("bram"))), {
       reason: "not_allowed",
-      message: "Only the owner, a co-owner or whoever runs this space can change who sees this.",
+      message: "Only an owner or whoever runs this space can change who sees this.",
     });
     assert.deepStrictEqual(
       (yield* refusal(move(agent("odile", "bram"), "task", KIN_SCOPE_OWNERS))).reason,
@@ -977,7 +977,7 @@ it.effect(
       });
       const noAuthority = {
         reason: "not_allowed",
-        message: "Only the owner, a co-owner or whoever runs this space can change who sees this.",
+        message: "Only an owner or whoever runs this space can change who sees this.",
       };
 
       // A founder alone: every scope she is in holds exactly her.
@@ -1099,7 +1099,7 @@ it.effect("nothing shared becomes one person's, and where it would go tells noth
     const missing = { reason: "not_found", message: "No such item." };
     const noAuthority = {
       reason: "not_allowed",
-      message: "Only the owner, a co-owner or whoever runs this space can change who sees this.",
+      message: "Only an owner or whoever runs this space can change who sees this.",
     };
     const onePerson = {
       reason: "not_allowed",

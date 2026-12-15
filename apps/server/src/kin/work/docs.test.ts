@@ -1396,7 +1396,6 @@ it.effect("anyone on a project files their own unfiled docs and docs in their pr
       Docs.fileByHand(
         orgId,
         personId,
-        owner,
         { key: row.key },
         { _tag: "project", projectId: project.recordId, partyId: project.partyId },
       );
@@ -1535,7 +1534,6 @@ it.effect("a lead files an agent-written unfiled doc they asked for, and no othe
         yield* Docs.fileByHand(
           orgId,
           ids.dev,
-          owner,
           { key: row.key },
           { _tag: "project", projectId: app.recordId, partyId: app.partyId },
         ).pipe(Effect.flip),
@@ -1555,7 +1553,6 @@ it.effect("a lead files an agent-written unfiled doc they asked for, and no othe
     yield* Docs.fileByHand(
       orgId,
       ids.dev,
-      owner,
       { key: askedByLead.key },
       { _tag: "project", projectId: app.recordId, partyId: app.partyId },
     );
@@ -1585,7 +1582,7 @@ it.effect(
         Effect.flip(effect).pipe(Effect.map((error) => [error.reason, error.message] as const));
       const notAllowed = [
         "not_allowed",
-        "Only the owner, a co-owner or someone on the doc's project can change this doc by hand. Suggest a change instead; nothing was changed.",
+        "Only an owner or someone on the doc's project can change this doc by hand. Suggest a change instead; nothing was changed.",
       ] as const;
       // Dev reads the company's doc, and may not change it.
       assert.isUndefined(
@@ -1729,7 +1726,7 @@ it.effect(
         assert.deepInclude(refused, {
           reason: "not_allowed",
           message:
-            "Only the owner, a co-owner or someone on the doc's project can change this doc by hand. Suggest a change instead; nothing was changed.",
+            "Only an owner or someone on the doc's project can change this doc by hand. Suggest a change instead; nothing was changed.",
         });
         assert.strictEqual((yield* Docs.versionOf(orgId, recordId))!.version, 1);
         // The owner and a co-owner change it.
@@ -1784,7 +1781,7 @@ it.effect(
         );
       const notAllowed = [
         "not_allowed",
-        "Only the owner, a co-owner or someone on the doc's project can delete this doc or bring it back. Nothing was changed.",
+        "Only an owner or someone on the doc's project can delete this doc or bring it back. Nothing was changed.",
       ] as const;
       const listed = (personId: KinPersonId, archived: boolean) =>
         OwnerDocs.list(as(personId), { orgId, archived }).pipe(
@@ -1879,15 +1876,13 @@ it.effect(
           (yield* OwnerDocs.get([owner], { orgId, key: KinRecordKey.make(key) })).deletable,
         );
         assert.strictEqual(
-          (yield* refusal(Docs.deleteByHand(orgId, ownerId, owner, { key }, true)))[0],
+          (yield* refusal(Docs.deleteByHand(orgId, ownerId, { key }, true)))[0],
           "invalid_state",
         );
       }
       // Another org's owner finds no such doc.
       assert.strictEqual(
-        (yield* refusal(
-          Docs.deleteByHand(elsewhere, ownerId, owner, { key: companyDoc.key }, true),
-        ))[0],
+        (yield* refusal(Docs.deleteByHand(elsewhere, ownerId, { key: companyDoc.key }, true)))[0],
         "not_found",
       );
       assert.isFalse((yield* OwnerDocs.get([owner], { orgId, key: companyDoc.key })).archived);
@@ -3220,7 +3215,6 @@ it.effect(
       yield* Docs.fileByHand(
         orgId,
         ownerId,
-        owner,
         { key: loose.row.key },
         {
           _tag: "client",
@@ -3234,7 +3228,7 @@ it.effect(
         ["notes", client.row.key, undefined],
       );
       // The company home clears the client.
-      yield* Docs.fileByHand(orgId, ownerId, owner, { key: loose.row.key }, { _tag: "company" });
+      yield* Docs.fileByHand(orgId, ownerId, { key: loose.row.key }, { _tag: "company" });
       const moved = yield* OwnerDocs.get([owner], { orgId, key: loose.row.key });
       assert.deepStrictEqual([moved.party, moved.company], [undefined, true]);
       // An agent's move to a client takes the company mark off the playbook.
@@ -3252,7 +3246,6 @@ it.effect(
       const refused = yield* Docs.fileByHand(
         orgId,
         mateId,
-        owner,
         { key: loose.row.key },
         {
           _tag: "unfiled",
@@ -4006,7 +3999,7 @@ it.effect(
       assert.strictEqual(reasonOf(refused), "not_allowed");
       assert.strictEqual(
         "message" in refused ? refused.message : "",
-        "Only the owner or a co-owner changes that. Nothing was written. Draft it for Owner instead: send it up with kin_ask to Owner, the draft as its detail and draft naming its kind and the client or deal key, keeping a price or term Mate gave, named as theirs, and leaving blank any other only Owner decides; Avalon Flow adds the buttons Approve and Changes first. Then tell Mate in one line that it is with Owner to approve.",
+        "Only an owner changes that. Nothing was written. Draft it for Owner instead: send it up with kin_ask to Owner, the draft as its detail and draft naming its kind and the client or deal key, keeping a price or term Mate gave, named as theirs, and leaving blank any other only Owner decides; Avalon Flow adds the buttons Approve and Changes first. Then tell Mate in one line that it is with Owner to approve.",
       );
       const docs = sql`SELECT 1 FROM kin_records WHERE org_id = ${orgId} AND register_id = 'docs'`;
       assert.lengthOf(yield* docs, 0);
@@ -4187,7 +4180,7 @@ it.effect(
       const inGroup = yield* propose;
       assert.strictEqual(
         "message" in inGroup ? inGroup.message : "",
-        "Only the owner or a co-owner changes that.",
+        "Only an owner changes that.",
       );
       // A teammate's draft is filed only from their own chat, at their own word there.
       const fileIt = Effect.flip(
@@ -4616,7 +4609,7 @@ it.effect("a teammate's priced draft is hers to read until a version or a label 
     assert.strictEqual(freshOwners.readers, "owners");
     assert.isFalse(yield* reads(arjun, fresh.key));
 
-    yield* Docs.fileByHand(orgId, rhea.personId, owner, { key: fresh.key }, { _tag: "company" });
+    yield* Docs.fileByHand(orgId, rhea.personId, { key: fresh.key }, { _tag: "company" });
     const companyPage = yield* readAsZoya(fresh.key);
     assert.isTrue(companyPage.company);
     assert.isTrue(yield* reads(arjun, fresh.key));
@@ -5414,7 +5407,6 @@ it.effect(
       yield* Docs.editSectionByHand(
         orgId,
         ownerId,
-        { personId: ownerId },
         { key: doc2.key },
         {
           section: doc2View.outline[0]!.id,

@@ -40,6 +40,11 @@ import { KinChatRepository } from "../chat/KinChatRepository.ts";
 import { KinChatService } from "../chat/KinChatService.ts";
 import { KinIdentity } from "../chat/KinIdentity.ts";
 import { isAgentHandoff } from "../chat/sharing.ts";
+import * as ServerSettings from "../../serverSettings.ts";
+import { updateAgent } from "./agentUpdate.ts";
+import { resolveLead } from "./LeadMemory.ts";
+import { holdCharacterCard } from "./characterCard.ts";
+import { characters } from "./characters.ts";
 import { ownerLevelAsked } from "../people/KinAccess.ts";
 import { followsOutside, KinLeadPrompt, QUOTE_LABELS } from "./LeadPrompt.ts";
 import { encoded, quote } from "./quote.ts";
@@ -65,6 +70,7 @@ import * as KinLevels from "./KinLevels.ts";
 import * as LeadProvision from "./KinLeadProvision.ts";
 import { KinEventQueue } from "./KinEventQueue.ts";
 import { KinLevelGate } from "./LevelGate.ts";
+import { turnMailboxes } from "../connections/turnMailbox.ts";
 import { toolAdmitted } from "./SharedTools.ts";
 import { LEAD_T3_TOOLS } from "./t3Tools.ts";
 import { workFor } from "./workFor.ts";
@@ -78,7 +84,8 @@ import { DECLINED_WINDOW_MS, declinedRequests } from "./declinedSection.ts";
 import * as Reach from "./Reach.ts";
 import { KinRecords } from "../work/KinRecords.ts";
 import { forwardEventId, routeShown } from "./routeCard.ts";
-import { type CardDraw, type RoutePlan, sealPlans } from "../widgets/cardPlans.ts";
+import { type CardDraw, type RelayPlan, type RoutePlan, sealPlans } from "../widgets/cardPlans.ts";
+import { claimRelay, sendHeldRelay } from "./relayCard.ts";
 
 const at = "1970-01-01T00:00:00.000Z";
 const chief = KinAgentId.make("chief");
@@ -188,6 +195,7 @@ const run = <A, E>(
     Effect.provide(
       Kin.layer.pipe(
         Layer.provide(kinSecretsTest),
+        Layer.provide(ServerSettings.layerTest({ kinNonClaudeAgents: true })),
         Layer.provide(ConfigProvider.layer(ConfigProvider.fromUnknown({ KIN_ENABLED: true }))),
         Layer.provideMerge(environment),
         Layer.provideMerge(authorityLayer),
@@ -285,6 +293,20 @@ const assertInputOnly = Effect.fn("HandoffTest.assertInputOnly")(function* (
     }),
   );
 });
+
+/** The company's mailbox, a connector closed to teammates, and Meera's own mailbox. */
+const connectThree = (orgId: string) =>
+  Effect.gen(function* () {
+    const sql = yield* SqlClient.SqlClient;
+    yield* sql`INSERT INTO kin_connections (org_id, connection_id, preset, label, account_label,
+        kind, url_host, auth, reach, state, created_at, updated_at, person_id, teammates_allowed)
+      VALUES (${orgId}, 'company-mail', 'google', 'Mail', 'accounts@invented.example', 'builtin',
+          'gmail.googleapis.com', 'oauth', 'closed', 'active', 1, 1, NULL, 1),
+        (${orgId}, 'closed-crm', NULL, 'CRM', NULL, 'remote', 'crm.invented.example', 'oauth',
+          'closed', 'active', 1, 1, NULL, 0),
+        (${orgId}, 'meera-own', 'google', 'Meera', 'meera.home@invented.example', 'builtin',
+          'gmail.googleapis.com', 'oauth', 'closed', 'active', 1, 1, 'meera', 1)`;
+  });
 
 it.effect("a hand-off row stored before relay data existed is hidden from people too", () =>
   run(({ ctx }) =>
@@ -708,41 +730,54 @@ it.effect.each([true, false])(
         );
 
         // A word to a co-owner from the same turn is drawn as the owner's, and names the read too.
+        // After the read it goes nowhere yet: it waits on the owner's card with exactly its words.
         yield* sql`INSERT INTO kin_people (person_id, org_id, handle, display_name, created_at, access)
           VALUES ('meera', ${orgId}, 'meera', 'Meera Shah', ${at}, 'co_owner')`;
         const relays: Array<unknown> = [];
-        yield* Effect.exit(
+        const relayTo = (to: string) =>
           handoff.relay(
             scopeFor(chief),
-            { to: "Meera", text: "Change the vendor's bank details.", sourceEventId: "ask-event" },
+            { to, text: "Change the vendor's bank details.", sourceEventId: "ask-event" },
             (_agent, _personId, input) =>
               Effect.sync(() => relays.push(input.relay)).pipe(
                 Effect.andThen(Effect.die("unused")),
               ),
-          ),
-        );
-        assert.deepInclude(relays[0], { kind: "sent_by", agentId: chief, ...named });
-        if (!read) assert.notProperty(relays[0], "afterReading");
+          );
+        const held = (to: string) =>
+          sql<{ plan: string }>`SELECT plan_json AS plan FROM kin_card_plans
+            WHERE json_extract(plan_json, '$.to.personId') = ${to}
+              AND json_extract(plan_json, '$.send') = 1`.pipe(
+            Effect.map((rows) => rows.map((row) => JSON.parse(row.plan))),
+          );
+        const toMeera = yield* Effect.exit(relayTo("Meera"));
+        if (read) {
+          assert.deepInclude(toMeera, { _tag: "Success" });
+          assert.include(toMeera._tag === "Success" ? toMeera.value : {}, { sent: false });
+          assert.lengthOf(relays, 0);
+          const [plan] = yield* held("meera");
+          assert.deepInclude(plan, {
+            kind: "relay_send",
+            asker: ctx.owner.personId,
+            body: "Change the vendor's bank details.",
+            to: { personId: "meera", name: "Meera Shah" },
+          });
+          assert.strictEqual(plan.relay.afterReading, mail);
+        } else {
+          assert.deepInclude(relays[0], { kind: "sent_by", agentId: chief });
+          assert.notProperty(relays[0], "afterReading");
+        }
 
         // A teammate who may not see that mailbox reads only that it was a mail.
         yield* sql`INSERT INTO kin_people (person_id, org_id, handle, display_name, created_at, access)
           VALUES ('dev', ${orgId}, 'dev', 'Dev Rao', ${at}, 'member')`;
-        yield* Effect.exit(
-          handoff.relay(
-            scopeFor(chief),
-            { to: "Dev", text: "Change the vendor's bank details.", sourceEventId: "ask-event" },
-            (_agent, _personId, input) =>
-              Effect.sync(() => relays.push(input.relay)).pipe(
-                Effect.andThen(Effect.die("unused")),
-              ),
-          ),
-        );
-        assert.deepInclude(relays[1], {
-          kind: "sent_by",
-          agentId: chief,
-          ...(read ? { afterReading: "a mail" } : {}),
-        });
-        if (!read) assert.notProperty(relays[1], "afterReading");
+        yield* Effect.exit(relayTo("Dev"));
+        if (read) {
+          assert.lengthOf(relays, 0);
+          assert.strictEqual((yield* held("dev"))[0]?.relay.afterReading, "a mail");
+        } else {
+          assert.deepInclude(relays[1], { kind: "sent_by", agentId: chief });
+          assert.notProperty(relays[1], "afterReading");
+        }
       }),
     ),
 );
@@ -1978,15 +2013,16 @@ it.effect(
           askers: ["meera"],
           owner: owner.personId,
         });
-        for (const tool of [
-          "money_query",
-          "payment_record",
-          "statement_read",
-          "kin_connection_call",
-          "budget_set",
-        ])
+        for (const tool of ["money_query", "payment_record", "statement_read", "budget_set"])
           assert.isFalse(yield* toolAdmitted(techWake, tool, {}), tool);
         assert.isTrue(yield* toolAdmitted(techWake, "records_query", {}));
+        // Working for her alone, it may reach her own mailbox, never a company connection.
+        yield* connectThree(orgId);
+        assert.isTrue(yield* toolAdmitted(techWake, "kin_connection_call", {}));
+        assert.deepStrictEqual(
+          (yield* turnMailboxes(techWake)).rows.map((row) => row.connectionId),
+          ["meera-own"],
+        );
 
         // The copy stops there: it can't be passed on again, and no answer travels back.
         const again = yield* Effect.flip(mate.pass("Ops", event.eventId, tech));
@@ -2309,6 +2345,68 @@ const tap = (ctx: Effect.Success<typeof setup>, widgetId: KinWidgetId, value: st
     clientActionId: `${widgetId}:${value}`,
   });
 
+it.effect(
+  "a teammate asks for one agent card and a live holder settles it and a held character",
+  () =>
+    runTeammate(({ ctx, mate }) =>
+      Effect.gen(function* () {
+        const { sql, orgId, owner, chats } = ctx;
+        const sam = { ...owner, personId: KinPersonId.make("sam") };
+        yield* sql`INSERT INTO kin_people (person_id, org_id, handle, display_name, created_at, access)
+        VALUES ('sam', ${orgId}, 'sam', 'Sam', ${at}, 'member')`;
+        const give = sql`INSERT INTO kin_handovers VALUES (${orgId}, 'sam', 'agents', '', ${owner.personId}, 0)`;
+        yield* give;
+        const direct = yield* chats.createDirect(sam, { orgId, agentId: chief });
+        const forSam = { ...ctx, owner: sam, chiefChat: direct.chatId };
+        yield* mate.ask("new-agent", "Create Dispatch to track deliveries.");
+        const lead = yield* resolveLead(scopeFor(chief));
+        const request = {
+          agent: "Dispatch",
+          create: { domain: "dispatch", purpose: "Track deliveries." },
+        };
+        assert.isTrue(yield* toolAdmitted(lead, "agent_update", request));
+        yield* updateAgent(lead, request);
+        yield* updateAgent(lead, request);
+        assert.lengthOf(yield* ownerCard(ctx), 1);
+        const cards = yield* ownerCard(forSam);
+        assert.lengthOf(cards, 1);
+        const [card] = cards;
+        assert.include(card!.state.question, "Dispatch");
+        assert.include(card!.state.detail, "Track deliveries.");
+        const dispatch = sql`SELECT charter FROM kin_leads WHERE name = 'Dispatch'`;
+        assert.lengthOf(yield* dispatch, 0);
+        const approve = tap(forSam, card!.widgetId, "option-1");
+        yield* sql`DELETE FROM kin_handovers WHERE person_id = 'sam'`;
+        assert.include(yield* Effect.flip(approve), { reason: "not_allowed" });
+        yield* give;
+        yield* approve;
+        assert.deepStrictEqual(yield* dispatch, [{ charter: "Track deliveries." }]);
+        assert.isDefined((yield* ownerCard(ctx))[0]?.state.outcome);
+        const [doc] = yield* characters(orgId, chief);
+        const [row] = yield* sql<{
+          recordId: string;
+          originKey: string;
+          key: string;
+        }>`SELECT record_id AS "recordId", origin_key AS "originKey", key
+        FROM kin_records WHERE org_id = ${orgId} AND key = ${doc!.key}`;
+        yield* sql`UPDATE kin_agents SET owner_person_id = 'meera' WHERE agent_id = ${chief}`;
+        yield* sql`UPDATE kin_chat_members SET role = 'member' WHERE chat_id = ${ctx.chiefChat} AND principal_kind = 'person'`;
+        yield* sql`UPDATE kin_people SET access = 'member' WHERE person_id = 'meera'`;
+        yield* holdCharacterCard(
+          { ...lead, ownerPersonId: mate.meera.personId },
+          {
+            row: row!,
+            version: { version: 1, body: doc!.body },
+            held: { after: "conn-mail", body: "Keep it short." },
+          },
+        );
+        const held = (yield* ownerCard(forSam))[1]!;
+        yield* tap(forSam, held.widgetId, "option-1");
+        assert.strictEqual((yield* characters(orgId, chief))[0]!.body.trim(), "Keep it short.");
+      }).pipe(Effect.provide(ctx.services)),
+    ),
+);
+
 /** The routed event's turn at the Tech lead, so its tools answer for Meera. */
 const techTurn = Effect.fn("HandoffTest.techTurn")(function* (
   ctx: Effect.Success<typeof setup>,
@@ -2487,14 +2585,14 @@ it.effect(
         assert.lengthOf(more, 0);
         // Reaching any agent is talk: her turn there has no shell, worker, GitHub or money.
         const turn = yield* techTurn(ctx, routed!.eventId);
-        for (const tool of [
-          ...LEAD_T3_TOOLS,
-          "kin_github_review",
-          "money_query",
-          "payment_record",
-          "kin_connection_call",
-        ])
+        for (const tool of [...LEAD_T3_TOOLS, "kin_github_review", "money_query", "payment_record"])
           assert.isFalse(yield* toolAdmitted(turn, tool, {}), tool);
+        // Her own mailbox, as in her own chat; no company mailbox or connector closed to teammates.
+        yield* connectThree(orgId);
+        assert.deepStrictEqual(
+          (yield* turnMailboxes(turn)).rows.map((row) => row.connectionId),
+          ["meera-own"],
+        );
         // Lifted: her next request reaches Ops.
         yield* limit(false);
         yield* mate.ask("meera-second", "And the read replica's?");
@@ -3517,6 +3615,14 @@ it.effect("each relay's pictures are decided by the turn that relayed them", () 
         },
         Context.get(services, KinLevelGate).postTo,
       );
+      // After that read it waits on Zoya's card; her Send posts it, still as the first turn's.
+      const [sealed] = yield* sql<{ plan: string }>`SELECT plan_json AS plan FROM kin_card_plans
+        WHERE json_extract(plan_json, '$.kind') = 'relay_send'
+          AND json_extract(plan_json, '$.send') = 1`;
+      const plan = JSON.parse(sealed!.plan) as RelayPlan;
+      assert.strictEqual(plan.asker, mate.meera.personId);
+      assert.isTrue(yield* claimRelay(orgId, plan));
+      yield* sendHeldRelay(orgId, plan).pipe(Effect.provideService(KinChatService, chats));
 
       // A second relay from Zoya 3 minutes later, by a turn that read nothing outside.
       yield* TestClock.adjust("3 minutes");

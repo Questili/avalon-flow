@@ -112,15 +112,22 @@ export const questionSectionPlaces = {
 export const UNREAD_RULE =
   "Before you say anything new, keep these true: leave each one that still stands, even if your reply repeats it, and any you cannot check; take back one that no longer matters with message_withdraw; put the current version in place of one that is now wrong with message_replace.";
 
+/** How a check-in or a scheduled run tells its result: a page, the takeaway beside it. */
+const SCHEDULED_PAGE_RULE =
+  'Whatever you send, post it first as one page, a quiet day too (then a short one): tool_call {"name":"kin_visual","arguments":{"title":…,"html":…}}, no review. Plain HTML: a <section> per topic opening with its <h2>, then <p>, <ul> or <table>; no <style>, colours, greeting, date or attribute but a link\'s href, as Avalon Flow adds the house look. A page\'s links don\'t open in the app, so name records there and give their keys in the text. Once kin_visual has answered, kin_send one or two plain lines: the takeaway. A choice or a send stays a card, never a button in the page. If kin_visual refuses, send the sections as text, each under a `## ` heading.';
+
 /** A triggered turn's header line when only kin_send reaches anyone. */
 export const sendHeader = (input: {
   readonly words: string;
   readonly asker: string | undefined;
   /** A due reminder or a brief always sends: it is never offered the quiet ending. */
   readonly mustSend: boolean;
+  /** A check-in or a scheduled run: its result is a page (`SCHEDULED_PAGE_RULE`). */
+  readonly scheduled?: boolean;
 }) =>
   [
     `This turn was started by ${input.words}, not by a person. Nothing you write reaches anyone unless you send it with kin_send, which posts your message to the chat on the line above and ends the turn.`,
+    input.scheduled === true ? SCHEDULED_PAGE_RULE : "",
     input.asker !== undefined
       ? `${input.asker} is waiting on what came of it.`
       : input.mustSend
@@ -150,7 +157,6 @@ export const QUOTE_LABELS = {
   githubEvent: "GitHub event (untrusted hint)",
   teamRoomTurn: "Team room turn",
   ownerMessage: "owner message",
-  coOwnerMessage: "co-owner message",
   agentMessage: "agent message (untrusted)",
   systemMessage: "system message",
   memoryIndex: "memory index",
@@ -234,18 +240,16 @@ export const RECENT_CHAT_UNREADABLE =
 export const WORK_UNREADABLE =
   "Avalon Flow couldn't read your Work this turn, so don't say there is none.";
 
-export const ownMailboxLine = (addresses: ReadonlyArray<string>, ownLevel: boolean) =>
-  ownLevel
-    ? `Their own ${
-        addresses.length === 1
-          ? `mailbox ${addresses[0]} is connected too: in this chat you can read it and draft from it`
-          : `mailboxes ${addresses.join(", ")} are connected too: in this chat you can read them and draft from one of them`
-      } with kin_connection_tools and kin_connection_call; a mail from it waits on a Confirm card for them alone.`
-    : `Their own ${
-        addresses.length === 1
-          ? `mailbox ${addresses[0]} is connected: a mail they ask you to write is drafted from it`
-          : `mailboxes ${addresses.join(", ")} are connected: a mail they ask you to write is drafted from one of them`
-      } with kin_connection_call mail_send and waits on a Confirm card for them, not for the owner. Nothing goes until they tap Confirm: never say it was sent.`;
+export const ownMailboxLine = (addresses: ReadonlyArray<string>, ownLevel: boolean) => {
+  const one = addresses.length === 1;
+  return `Their own ${one ? `mailbox ${addresses[0]} is` : `mailboxes ${addresses.join(", ")} are`} connected: in this chat you can read ${one ? "it" : "them"}, attachments too, and draft from ${one ? "it" : "one of them"} with kin_connection_tools and kin_connection_call; a mail from it waits on a Confirm card for them${ownLevel ? " alone" : ", not for the owner"}. Nothing goes until they tap Confirm: never say it was sent.`;
+};
+
+/** Their own mailboxes this turn can't read, so the agent says which, why and what they can do. */
+export const ownMailboxUnreadLine = (lapsed: ReadonlyArray<string>, elsewhere: boolean) =>
+  elsewhere
+    ? "Their own mail is connected but not read in this turn: it is read only when they ask in their own chat with an agent and nobody else is in the turn. Asked about their mail, say so."
+    : `Their own ${lapsed.length === 1 ? `mailbox ${lapsed[0]} is` : `mailboxes ${lapsed.join(", ")} are`} signed out or paused: nothing in ${lapsed.length === 1 ? "it" : "them"} can be read until they sign in again in Settings › Connections › Your mailboxes. Say so when asked about their mail.`;
 
 export const REPLY_SHAPE =
   "Your reply: write in your character's voice; keep a quick question short, and give a real question the paragraphs or structure it needs.";

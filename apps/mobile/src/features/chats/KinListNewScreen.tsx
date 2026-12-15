@@ -9,7 +9,12 @@ import {
   type KinListNewDraft,
   type KinListNewProblems,
 } from "@t3tools/client-runtime/kin/kinListNew";
-import { EnvironmentId, KinOrgId, type KinListNewFieldType } from "@t3tools/contracts";
+import {
+  EnvironmentId,
+  KinOrgId,
+  kinOwnerLevel,
+  type KinListNewFieldType,
+} from "@t3tools/contracts";
 import * as Option from "effect/Option";
 import * as Schema from "effect/Schema";
 import { useMessages } from "gt-react-native";
@@ -28,6 +33,7 @@ import { Menu } from "../../components/ui/Menu";
 import { ScreenContent } from "../../components/ui/ScreenContent";
 import { KinScrollView } from "./components/KinScrollView";
 import { KinWorkTextField } from "./components/KinWorkPieces";
+import { useKinListViewer } from "./state/kinChatOnly";
 import { useKinListNew } from "./state/useKinMoney";
 import type { KinWorkTarget } from "./state/useKinWork";
 
@@ -59,6 +65,10 @@ function NewListForm(props: KinWorkTarget) {
   const m = useMessages();
   const navigation = useNavigation();
   const { allowed, create } = useKinListNew(props);
+  const ownerLevel = kinOwnerLevel(useKinListViewer(environmentId, orgId)?.access);
+  const fieldTypes = ownerLevel
+    ? KIN_LIST_NEW_FIELD_TYPES
+    : KIN_LIST_NEW_FIELD_TYPES.filter((type) => type !== "money");
   const [draft, setDraft] = useState<KinListNewDraft>(kinListNewEmptyDraft);
   const [rows, setRows] = useState(0);
   const [problems, setProblems] = useState<KinListNewProblems>({});
@@ -179,14 +189,14 @@ function NewListForm(props: KinWorkTarget) {
                     title={m(COPY.fieldType)}
                     accessibilityRole="button"
                     accessibilityLabel={`${m(COPY.fieldType)}: ${type}`}
-                    actions={KIN_LIST_NEW_FIELD_TYPES.map((one) => ({
+                    actions={fieldTypes.map((one) => ({
                       id: one,
                       title: m(COPY.types[one]),
                       state: one === field.type ? ("on" as const) : ("off" as const),
                     }))}
                     onPressAction={({ nativeEvent: { event } }) => {
                       if (off) return;
-                      const picked = KIN_LIST_NEW_FIELD_TYPES.find((one) => one === event);
+                      const picked = fieldTypes.find((one) => one === event);
                       if (picked !== undefined)
                         editField(field.id, { type: picked as KinListNewFieldType });
                     }}
@@ -238,14 +248,16 @@ function NewListForm(props: KinWorkTarget) {
             </ListSection>
             {warn(problems.categories)}
           </View>
-          <ListSection footer={m(COPY.amountHelp)}>
-            <ListToggleRow
-              label={m(COPY.amount)}
-              value={draft.amount}
-              disabled={off}
-              onValueChange={(amount) => edit({ amount })}
-            />
-          </ListSection>
+          {ownerLevel ? (
+            <ListSection footer={m(COPY.amountHelp)}>
+              <ListToggleRow
+                label={m(COPY.amount)}
+                value={draft.amount}
+                disabled={off}
+                onValueChange={(amount) => edit({ amount })}
+              />
+            </ListSection>
+          ) : null}
         </KinScrollView>
       </ScreenContent>
     </View>

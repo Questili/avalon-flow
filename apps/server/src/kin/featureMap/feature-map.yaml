@@ -137,9 +137,9 @@ features:
     tab: chats
     web: [home, chat]
     phone: [tab:chats, KinChat]
-    roles: { owner: both, co_owner: none, lead: none, member: none }
+    roles: { owner: both, co_owner: both, lead: none, member: none }
     note: >-
-      Each agent's character is a private company doc it owns (kept on its page, owner level). The owner changes
+      Each agent's character is a private company doc it owns (kept on its page, owner level). An owner changes
       it by telling the agent in its chat, or from the host with `kin lead character`; its history
       brings back an older one. Other people's turns carry only its voice. "Undo it" in the owner's
       chat shows the agent what it changed lately, so it can put it back.
@@ -318,6 +318,20 @@ features:
       - apps/server/src/kin/lead/DelegatedTasks.test.ts
       - apps/server/src/kin/mcp/KinChatToolkit.test.ts
       - apps/server/src/kin/contract/delegateTask.kin-contract.test.ts
+    walk: [web, phone]
+
+  - id: research-helpers
+    name: An agent starts research helpers and writes one report from what they found
+    tab: chats
+    web: [chat]
+    phone: [tab:chats, KinChat]
+    roles: { owner: both, co_owner: both, lead: none, member: none }
+    tools: [kin_helpers]
+    note: >-
+      Up to four read-only helpers act as the owner-level turn that started them, with its marks;
+      the chat shows one busy line with Stop while they read, and messages wait for the report.
+    proof:
+      - apps/server/src/kin/lead/turn/researchHelpers.test.ts
     walk: [web, phone]
 
   - id: github
@@ -1606,12 +1620,13 @@ features:
     web: [lists, dialog:New list]
     phone: [KinLists, KinListNew]
     form: true
-    roles: { owner: both, co_owner: both, lead: none, member: none }
+    roles: { owner: both, co_owner: both, lead: both, member: both }
     note: >-
       Lists' New list names the list and picks its fields (kin.work.defineList) the way an agent's
-      list_define does. The tap is the agreement, so no proposal card is posted; the host's
-      refusals (a taken name or key prefix, Avalon Flow's own lists, a section turned off) show
-      as it says them.
+      list_define does. Anyone can start or edit a team list; money columns, private lists, sharing
+      toggles and archiving a list with entries stay owner-level. The tap is the agreement, so no
+      proposal card is posted; the host's refusals (a taken name or key prefix, Avalon Flow's own
+      lists, a section turned off) show as it says them.
     proof:
       - apps/server/src/kin/work/listNew.test.ts
       - packages/client-runtime/src/kin/kinListNew.test.ts
@@ -2303,7 +2318,7 @@ features:
     tools: [people_update]
     note: >-
       Removing access changes access only: open tasks stay theirs and show under Needs you, and a
-      new link from the owner brings back their level, places, chats and tasks.
+      new link from any owner brings back their places, chats and tasks at the chosen level.
     proof:
       - apps/server/src/kin/lead/peopleUpdate.test.ts
       - packages/client-runtime/src/kin/kinTeam.test.ts
@@ -2311,6 +2326,23 @@ features:
       - .agents/skills/verify-kin/scripts/remove-and-bring-back.sh
       - apps/web/src/kin/KinProfileSheet.browser.test.tsx
     walk: [phone]
+
+  - id: handovers
+    name: Hand a teammate one of the owner's things, and take it back
+    synonyms: [Let someone record money, Who can send from a mailbox, Give a teammate access]
+    tab: settings
+    web: [settings, section:Team, sheet:Teammate]
+    roles: { owner: web, co_owner: web, lead: none, member: none }
+    tools: [handover]
+    note: >-
+      Owners hold every one. On a teammate's page each is a switch beside Money and Clients; a shared
+      mailbox is given in chat and shows there once held. Asked in chat, the agent posts one card, to
+      the asker if an owner, else to the owners; the tap applies it once. The phone app shows none yet.
+    proof:
+      - apps/server/src/kin/people/KinHandovers.test.ts
+      - apps/server/src/kin/widgets/actionCatalogue.test.ts
+      - apps/server/src/kin/rpcAccess.test.ts
+      - apps/web/src/kin/KinTeamView.browser.test.tsx
 
   - id: who-can-message
     name: Who can message whom, restricted pairs and lifting them
@@ -2485,8 +2517,7 @@ features:
     form: true
     roles: { owner: both, co_owner: both, lead: none, member: none }
     note: >-
-      The host lets a co-owner edit a teammate's profile, but both clients offer the edit to the
-      owner himself only (kinMayEditProfile).
+      Owners edit other profiles. Everyone edits their own.
     proof:
       - packages/client-runtime/src/kin/kinProfiles.test.ts
       - apps/web/src/kin/KinProfileSheet.browser.test.tsx
@@ -2541,7 +2572,7 @@ features:
     web: [settings, section:Team, sheet:Teammate, section:GitHub username]
     roles: { owner: web, co_owner: web, lead: none, member: none }
     note: >-
-      The owner sets or confirms anyone's username; a co-owner can do this for a member.
+      Any owner can set or confirm a GitHub username.
       A name an owner or co-owner sets for themselves or on Team is confirmed at once.
     proof:
       - apps/web/src/kin/KinProfileSheet.browser.test.tsx
@@ -2641,8 +2672,8 @@ features:
     web: [home, sheet:Profile, section:Coding agent keys]
     roles: { owner: web, co_owner: web, lead: none, member: none }
     note: >-
-      Read and Remove only; nobody makes a key for someone else. The host lets a co-owner remove a
-      member's keys but not the owner's or another co-owner's, and removing access ends them all.
+      Read and Remove only; nobody makes a key for someone else. Any owner may remove another
+      person's keys. Removing access ends them all.
     proof:
       - apps/server/src/kin/tasksKey/TasksKeys.test.ts
       - apps/server/src/kin/people/KinPeople.test.ts

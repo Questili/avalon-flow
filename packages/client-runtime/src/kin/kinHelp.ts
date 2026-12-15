@@ -60,7 +60,7 @@ export function kinHelpDetails(state: KinHelpState): string {
     `App: ${SURFACES.has(state.surface) ? state.surface : "unknown"} ${version(state.appVersion)}, commit ${commit(state.appCommit)}`,
     `Host: ${version(state.help?.hostVersion)}, commit ${commit(state.help?.hostCommit)}`,
     `Migration level: ${Number.isSafeInteger(level) ? level : "unknown"}`,
-    `Access: ${isAccess(state.access) ? state.access.replace("_", "-") : "unknown"}`,
+    `Access: ${isAccess(state.access) ? (state.access === "member" ? "teammate" : "owner") : "unknown"}`,
     `Host care: ${state.status === null ? "not shown" : tags.length === 0 ? "none" : tags.join(" ")}`,
   ].join("\n");
 }

@@ -19,6 +19,7 @@ const host = vi.hoisted(() => ({
   people: null as unknown,
   invites: null as unknown,
   tasks: null as unknown,
+  sent: [] as Array<{ readonly label: string; readonly input: unknown }>,
 }));
 
 const environmentId = EnvironmentId.make("env-team");
@@ -90,7 +91,14 @@ vi.mock("./KinReach", () => ({ KinPersonReach: () => null, KinReachList: () => n
 vi.mock("./KinTeamAgent", () => ({ KinTalkToSection: () => null }));
 vi.mock("../state/use-atom-command", async () => {
   const { AsyncResult } = await import("effect/reactivity");
-  return { useAtomCommand: () => async () => AsyncResult.success({}) };
+  return {
+    useAtomCommand:
+      (command: { readonly label: string }) =>
+      async ({ input }: { readonly input: unknown }) => {
+        host.sent.push({ label: command.label, input });
+        return AsyncResult.success({});
+      },
+  };
 });
 vi.mock("./kinClient", async () => {
   const { Atom, AsyncResult: R } = await import("effect/reactivity");
@@ -108,6 +116,9 @@ vi.mock("./kinClient", async () => {
   const tasks = Atom.make(() => answer(host.tasks));
   const projects = Atom.make(R.success({ theirs: [], open: [] }));
   const reach = Atom.make(R.success({ limits: [] }));
+  const connections = Atom.make(
+    R.success({ connections: [{ connectionId: "box-sales", label: "Sales inbox" }] }),
+  );
   const allowed = Atom.make(true);
   const granted = Atom.make("granted" as const);
   const cmd = (label: string) => ({
@@ -129,6 +140,9 @@ vi.mock("./kinClient", async () => {
       workProjectPeople: cmd("kin:work:project-people"),
       reachSet: cmd("kin:reach:set"),
       personSetPlaces: cmd("kin:person:set-places"),
+      handoverGive: cmd("kin:handover:give"),
+      handoverTakeBack: cmd("kin:handover:take-back"),
+      connections: () => connections,
     },
   };
 });
@@ -216,5 +230,43 @@ describe("Settings → Team says what it offers", () => {
     await expect.element(adding).not.toBeInTheDocument();
     await expect.element(page.getByRole("dialog", { name: "Settings" })).toBeVisible();
     await expect.element(add).toHaveFocus();
+  });
+
+  it("lists what a teammate holds beside Money and Clients, and switching one off takes it back", async () => {
+    setup({
+      people: {
+        people: [person("rhea", "Rhea Kapoor", "owner"), person("zoya", "Zoya Sheikh", "member")],
+        joined: ["rhea", "zoya"],
+        places: [{ personId: "zoya", money: false, clients: true, leads: [] }],
+        handovers: [
+          { personId: "zoya", thing: "clients" },
+          { personId: "zoya", thing: "books" },
+          { personId: "zoya", thing: "mailbox", scope: "box-sales" },
+        ],
+      },
+    });
+    host.sent = [];
+    await using _screen = await renderTeam();
+    await page.getByRole("button", { name: "Open Zoya Sheikh" }).click();
+
+    await expect
+      .element(page.getByRole("heading", { name: "What they can see and do" }))
+      .toBeVisible();
+    await expect.element(page.getByRole("switch", { name: "Can see Clients" })).toBeChecked();
+    await expect.element(page.getByRole("switch", { name: "Keeps the books" })).toBeChecked();
+    await expect.element(page.getByRole("switch", { name: "Manages people" })).not.toBeChecked();
+    await expect
+      .element(page.getByRole("switch", { name: "Sends from Sales inbox" }))
+      .toBeChecked();
+
+    await page.getByRole("switch", { name: "Keeps the books" }).click();
+    await page.getByRole("switch", { name: "Manages people" }).click();
+    await expect
+      .poll(() => host.sent.map((one) => one.label))
+      .toEqual(["kin:handover:take-back", "kin:handover:give"]);
+    expect(host.sent.map((one) => one.input)).toEqual([
+      { orgId: "org-1", personId: "zoya", thing: "books" },
+      { orgId: "org-1", personId: "zoya", thing: "people" },
+    ]);
   });
 });

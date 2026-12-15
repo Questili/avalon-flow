@@ -49,9 +49,9 @@ import type * as Statement from "effect/sql/Statement";
 
 import { oneLine } from "../text.ts";
 import * as KinWatches from "../watches/KinWatches.ts";
-import { KinIdentity, type PersonIdentity } from "../chat/KinIdentity.ts";
+import type { PersonIdentity } from "../chat/KinIdentity.ts";
 import { type AssignNotice, movedNotices } from "./assignNotices.ts";
-import { mayActAsOwner } from "../people/KinAccess.ts";
+import { ownerLevel } from "../people/KinAccess.ts";
 import { sectionOnFor as sectionOn } from "../shell/KinShell.ts";
 import { DEALS_OFF } from "../shell/sections.ts";
 import { campaignsNamed, dealsFromCampaign, sourceShown } from "./crm.ts";
@@ -119,13 +119,13 @@ export type DealActor = {
 
 const refused = (message: string) => new KinChatError({ reason: "not_allowed", message });
 const invalid = (message: string) => new KinChatError({ reason: "invalid_state", message });
-const NO_CLIENTS = refused("Deals are for the owner, co-owners and teammates with Clients on.");
+const NO_CLIENTS = refused("Deals are for owners and teammates with Clients on.");
 const NOT_YOURS_TO_GIVE = refused(
-  "You add a deal you look after; the owner or a co-owner gives one to someone else.",
+  "You can add a deal you look after. An owner can assign it to someone else.",
 );
-const OWNERS_LABEL = refused("Only the owner or a co-owner keeps a deal private.");
+const OWNERS_LABEL = refused("Only an owner keeps a deal private.");
 const notTheirs = (key: string) =>
-  refused(`Only whoever looks after ${key}, the owner or a co-owner changes it.`);
+  refused(`Only the person who looks after ${key} or an owner can change it.`);
 const VENDOR = invalid("A deal is with a client or prospect, never a vendor.");
 const closedParty = (key: string) =>
   invalid(`${key} is closed. Reopen it before adding a deal to it.`);
@@ -165,10 +165,9 @@ export const agentActor = Effect.fn("KinDeals.agentActor")(function* (
   orgId: KinOrgId,
   writer: Writer,
 ) {
-  const { owner } = yield* KinIdentity;
   const members: Array<KinPersonId> = [];
   for (const person of writer.view?.people ?? [])
-    if (!(yield* mayActAsOwner(orgId, person, owner).pipe(workFailure))) members.push(person);
+    if (!(yield* ownerLevel(orgId, person).pipe(workFailure))) members.push(person);
   const { view: _view, teammate: _teammate, ...plain } = writer;
   return {
     orgId,
@@ -530,8 +529,7 @@ const seesItAfter = Effect.fn("KinDeals.seesItAfter")(function* (
   named: string = deal.key,
 ) {
   if (to._tag !== "person") return;
-  const { owner } = yield* KinIdentity;
-  if (yield* mayActAsOwner(orgId, to.personId, owner).pipe(workFailure)) return;
+  if (yield* ownerLevel(orgId, to.personId).pipe(workFailure)) return;
   const sees =
     (yield* placesOf(orgId, to.personId)).clients &&
     (yield* crmVisible(orgId, to.personId, [deal.recordId])).has(deal.recordId);
@@ -540,7 +538,7 @@ const seesItAfter = Effect.fn("KinDeals.seesItAfter")(function* (
   const [person] = yield* sql<{ name: string }>`SELECT display_name AS name FROM kin_people
     WHERE org_id = ${orgId} AND person_id = ${to.personId}`;
   return yield* invalid(
-    `${person?.name ?? "They"} can't see ${named}: give it to the owner, a co-owner or someone with Clients on who sees its client.`,
+    `${person?.name ?? "They"} can't see ${named}: give it to an owner or someone with Clients on who sees its client.`,
   );
 });
 
@@ -1857,8 +1855,7 @@ export const setQuietDays = Effect.fn("KinDeals.setQuietDays")(function* (
   input: KinDealQuietDaysSetInput,
 ) {
   const viewer = yield* viewerOf(people, input.orgId);
-  if (viewer.teammate)
-    return yield* refused("Only the owner or a co-owner sets when a deal goes quiet.");
+  if (viewer.teammate) return yield* refused("Only an owner sets when a deal goes quiet.");
   const sql = yield* SqlClient.SqlClient;
   const now = yield* Clock.currentTimeMillis;
   const found = yield* playbookThreshold(input.orgId, "deal_quiet_days").pipe(workFailure);
@@ -1986,7 +1983,7 @@ export const setStages = Effect.fn("KinDeals.setStages")(function* (
 });
 
 export const LEAVER_OWNERS_ONLY = refused(
-  "Only the owner or a co-owner gives away what someone who left looked after.",
+  "Only an owner gives away what someone who left looked after.",
 );
 
 /** What someone who left looked after, by kind, as one hand-over moves it. */
@@ -2049,16 +2046,15 @@ const leaverReceiver = Effect.fn("KinDeals.leaverReceiver")(function* (
   personId: KinPersonId,
 ) {
   const sql = yield* SqlClient.SqlClient;
-  const { owner } = yield* KinIdentity;
   const [row] = yield* sql<{ name: string; removed: number; clients: number }>`SELECT
       display_name AS name, removed_at IS NOT NULL AS removed, sees_clients AS clients
     FROM kin_people WHERE org_id = ${orgId} AND person_id = ${personId}`.pipe(workFailure);
   if (row === undefined) return yield* refused("Avalon Flow can't find who should take them.");
   if (row.removed === 1)
     return yield* refused(`${row.name} is no longer on the team. Choose someone else.`);
-  if (!(yield* mayActAsOwner(orgId, personId, owner).pipe(workFailure)) && row.clients !== 1)
+  if (!(yield* ownerLevel(orgId, personId).pipe(workFailure)) && row.clients !== 1)
     return yield* refused(
-      `${row.name} can't take them: Clients is off for ${row.name}. Give them to the owner, a co-owner or someone with Clients on.`,
+      `${row.name} can't take them: Clients is off for ${row.name}. Give them to an owner or someone with Clients on.`,
     );
   return row.name;
 });
@@ -2075,9 +2071,7 @@ export const handOverLeaver = Effect.fn("KinDeals.handOverLeaver")(function* (in
   readonly to: KinPersonId;
 }) {
   const { orgId } = input;
-  const { owner } = yield* KinIdentity;
-  if (!(yield* mayActAsOwner(orgId, input.by, owner).pipe(workFailure)))
-    return yield* LEAVER_OWNERS_ONLY;
+  if (!(yield* ownerLevel(orgId, input.by).pipe(workFailure))) return yield* LEAVER_OWNERS_ONLY;
   const sql = yield* SqlClient.SqlClient;
   const [gone] = yield* sql<{ removed: number }>`SELECT removed_at IS NOT NULL AS removed
     FROM kin_people WHERE org_id = ${orgId} AND person_id = ${input.from}`.pipe(workFailure);

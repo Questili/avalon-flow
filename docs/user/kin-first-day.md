@@ -66,11 +66,11 @@ link for you. Send it yourself; it works once, for a week, and stops working if 
 device you made it on. They open it in a browser, tap **Join a team** in the phone app, or paste it
 into the desktop app.
 
-| Who      | Sees                                                                                                                                                                                                                                                                                        |
-| -------- | ------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
-| Owner    | Everything.                                                                                                                                                                                                                                                                                 |
-| Co-owner | Everything, except the owner's private chats. Can add teammates and change settings.                                                                                                                                                                                                        |
-| Member   | Their own tasks, their projects' and the team's. Client names and contacts while **Can see Clients** is on (it starts on). No money, unless you turn on **Can see Money**, which shows read-only figures you share and their projects' quotes and invoices. Leading a project adds nothing. |
+| Who    | Sees                                                                                                                                                                                                                                                                                        |
+| ------ | ------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| Owner  | Everything.                                                                                                                                                                                                                                                                                 |
+| Owner  | Everything, except the owner's private chats. Can add teammates and change settings.                                                                                                                                                                                                        |
+| Member | Their own tasks, their projects' and the team's. Client names and contacts while **Can see Clients** is on (it starts on). No money, unless you turn on **Can see Money**, which shows read-only figures you share and their projects' quotes and invoices. Leading a project adds nothing. |
 
 Everyone starts as a member. To change that, open them under **Settings → Team** and set **Access**.
 The full list is in [Who sees and does what](./kin.md#who-sees-and-does-what).
@@ -83,7 +83,7 @@ On the phone, open **Settings → Spaces**, pin up to three, and open **Bottom b
 ask your agent: "put Prospects on my bar". Your order follows you across devices and doesn't change
 anyone else's.
 
-Owners and co-owners can ask the Chief of staff for new lists, Spaces and workflows in their own chat
+Owners can ask the Chief of staff for new lists, Spaces and workflows in their own chat
 with it. A workflow arrives as a draft. Open its Space and choose **Turn on** when it looks right.
 
 ## 7. Stop things
@@ -104,7 +104,7 @@ with it. A workflow arrives as a draft. Open its Space and choose **Turn on** wh
 
 ## 8. Get your data out
 
-The owner or a co-owner can choose **Settings → Company details → Download everything** (on the web,
+An owner can choose **Settings → Company details → Download everything** (on the web,
 under **Workspace**). You get one ZIP of your clients, projects, tasks, lists, docs, files, Spaces,
 schedules, memory and the chats you can read. On the phone it opens the share sheet.
 

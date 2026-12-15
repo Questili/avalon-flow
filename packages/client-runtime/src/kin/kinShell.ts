@@ -546,7 +546,7 @@ export const KIN_SECTIONS_PAGE = {
   olderHost: "This computer's Avalon Flow is too old for sections. Update it to choose them.",
   onlyOwner: {
     title: "Sections aren't open to you",
-    detail: "The owner or a co-owner chooses the sections this company uses.",
+    detail: "An owner chooses the sections this company uses.",
   },
   rename: {
     title: "What you call clients",

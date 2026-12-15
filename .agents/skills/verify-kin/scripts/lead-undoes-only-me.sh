@@ -16,7 +16,7 @@ team_tasks() {
   kv as zoya web wait "Design the booking flow screens" >/dev/null || fail "Zoya's Team list never loaded"
 }
 open_more dev
-kv as dev web click --name "Who can see this: Rhea Kapoor, co-owners, whoever has it, gave it or is with it, and the people on Lumen Grove patient booking app. Change" >/dev/null
+kv as dev web click --name "Who can see this: Owners, whoever has it, gave it or is with it, and the people on Lumen Grove patient booking app. Change" >/dev/null
 kv as dev web click --name "Owners and people on it" --role menuitemradio >/dev/null
 kv as dev web wait "Only you, the owners and whoever has it" >/dev/null || fail "Dev's sheet never said it is kept to him"
 team_tasks

@@ -22,6 +22,8 @@ import {
   kinTeamShareContext,
   kinTeamView,
   KIN_ACCESS_CHOICES,
+  KIN_HANDOVER_COPY,
+  KIN_HANDOVER_SWITCHES,
   KIN_PLACE_SWITCHES,
   kinAccessChangeCopy,
   kinTeammateActions,
@@ -36,7 +38,11 @@ import {
   KIN_TEAM_GROUPS as GROUPS,
   kinTeamGroups,
 } from "@t3tools/client-runtime/kin/kinTeam";
-import { executeAtomQuery, squashAtomCommandFailure } from "@t3tools/client-runtime/state/runtime";
+import {
+  type AtomCommandResult,
+  executeAtomQuery,
+  squashAtomCommandFailure,
+} from "@t3tools/client-runtime/state/runtime";
 import { kinAccessAtom } from "@t3tools/client-runtime/kin/kinAccess";
 import type {
   EnvironmentId,
@@ -50,7 +56,7 @@ import type {
 } from "@t3tools/contracts";
 import { useNavigate } from "@tanstack/react-router";
 import * as Option from "effect/Option";
-import { AsyncResult } from "effect/reactivity";
+import { AsyncResult, Atom } from "effect/reactivity";
 import { PlusIcon, XIcon } from "lucide-react";
 import { useEffect, useState } from "react";
 
@@ -151,7 +157,6 @@ function useKinTeam(target: KinTeamTarget) {
     ownerPersonId: personId,
     workspaceName,
     inviterName,
-    /** The viewer's own kind; a co-owner acts on members only. */
     viewer: viewer ?? "member",
     refresh: () => void refreshKinTeam(target),
   };
@@ -236,6 +241,7 @@ function KinTeamBody(props: KinTeamTarget) {
     return (
       <KinSettingsRow
         key={row.key}
+        wrap={row.state === "you"}
         leading={<KinAvatar avatar={row.avatar} size="sm" />}
         title={row.name}
         detail={row.line === "" ? undefined : row.line}
@@ -723,7 +729,12 @@ function KinTeammateProjects(props: {
   );
 }
 
-/** A member's places beyond Tasks (the projects they lead are under Projects). */
+type KinHandoverSwitch = (typeof KIN_HANDOVER_SWITCHES)[number]["thing"];
+
+/**
+ * What a teammate can see and do beyond Tasks: Money and Clients (`kin.people.setPlaces`), then each
+ * other owner's thing handed to them (`kin.handovers.*`). A shared mailbox shows only once given.
+ */
 function KinTeammatePlaces(props: {
   readonly places: KinPersonPlaces;
   readonly personId: KinPersonId;
@@ -734,48 +745,113 @@ function KinTeammatePlaces(props: {
   const { places, personId, environmentId, orgId } = props;
   const named = useKinSectionNamed(environmentId);
   const setPlaces = useAtomCommand(kinClient.personSetPlaces, { reportFailure: false });
+  const give = useAtomCommand(kinClient.handoverGive, { reportFailure: false });
+  const takeBack = useAtomCommand(kinClient.handoverTakeBack, { reportFailure: false });
+  const team = Option.getOrNull(
+    AsyncResult.value(useAtomValue(kinClient.people({ environmentId, input: { orgId } }))),
+  );
+  const held = (team?.handovers ?? []).filter((one) => one.personId === personId);
+  const mailboxes = held.filter((one) => one.thing === "mailbox" && one.scope !== undefined);
+  const connections = useKinMailboxNames(environmentId, orgId, mailboxes.length > 0);
   // What the owner just switched, shown until the host's next read agrees or refuses.
-  const [asked, setAsked] = useState<Partial<KinPersonPlaceSwitches>>({});
+  const [asked, setAsked] = useState<Readonly<Record<string, boolean>>>({});
   const [problem, setProblem] = useState<string | null>(null);
-  const flip = async (place: keyof KinPersonPlaceSwitches, on: boolean) => {
+  const flip = async (
+    key: string,
+    on: boolean,
+    send: () => Promise<AtomCommandResult<unknown, unknown>>,
+  ) => {
     setProblem(null);
-    setAsked((held) => ({ ...held, [place]: on }));
-    const result = await setPlaces({ environmentId, input: { orgId, personId, [place]: on } });
+    setAsked((was) => ({ ...was, [key]: on }));
+    const result = await send();
     if (AsyncResult.isFailure(result))
       setProblem(
         kinFailureText(squashAtomCommandFailure(result), KIN_TEAM_COPY.saveFailed, undefined, m),
       );
     await refreshKinTeam({ environmentId, orgId });
-    setAsked((held) => {
-      const rest = { ...held };
-      delete rest[place];
+    setAsked((was) => {
+      const rest = { ...was };
+      delete rest[key];
       return rest;
     });
   };
+  const place = (which: keyof KinPersonPlaceSwitches, on: boolean) =>
+    flip(which, on, () => setPlaces({ environmentId, input: { orgId, personId, [which]: on } }));
+  const hand = (thing: KinHandoverSwitch | "mailbox", on: boolean, scope?: string) =>
+    flip(scope === undefined ? thing : `${thing}:${scope}`, on, () => {
+      const input = { orgId, personId, thing, ...(scope === undefined ? {} : { scope }) };
+      return on ? give({ environmentId, input }) : takeBack({ environmentId, input });
+    });
+  const row = (
+    key: string,
+    label: string,
+    detail: string,
+    on: boolean,
+    change: (on: boolean) => void,
+  ) => (
+    <KinSettingsRow
+      key={key}
+      title={label}
+      wrap
+      detail={detail}
+      control={
+        <Switch
+          aria-label={label}
+          checked={asked[key] ?? on}
+          disabled={asked[key] !== undefined}
+          onCheckedChange={change}
+        />
+      }
+    />
+  );
   return (
     <KinSettingsSection
-      title={KIN_TEAM_COPY.canSee}
-      description={KIN_TEAM_COPY.sharedAlwaysLine}
+      title={m(KIN_HANDOVER_COPY.title)}
+      description={m(KIN_HANDOVER_COPY.description)}
       problem={problem}
     >
-      {KIN_PLACE_SWITCHES.map((entry) => (
-        <KinSettingsRow
-          key={entry.place}
-          title={named(entry.label)}
-          wrap
-          detail={named(entry.detail)}
-          control={
-            <Switch
-              aria-label={named(entry.label)}
-              checked={asked[entry.place] ?? places[entry.place]}
-              disabled={asked[entry.place] !== undefined}
-              onCheckedChange={(on) => void flip(entry.place, on)}
-            />
-          }
-        />
-      ))}
+      {KIN_PLACE_SWITCHES.map((entry) =>
+        row(
+          entry.place,
+          named(entry.label),
+          named(entry.detail),
+          places[entry.place],
+          (on) => void place(entry.place, on),
+        ),
+      )}
+      {KIN_HANDOVER_SWITCHES.map((entry) =>
+        row(
+          entry.thing,
+          m(entry.label),
+          m(entry.detail),
+          held.some((one) => one.thing === entry.thing),
+          (on) => void hand(entry.thing, on),
+        ),
+      )}
+      {mailboxes.map((one) =>
+        row(
+          `mailbox:${one.scope}`,
+          m(KIN_HANDOVER_COPY.mailbox(connections?.get(one.scope ?? "") ?? one.scope ?? "")),
+          m(KIN_HANDOVER_COPY.mailboxDetail),
+          true,
+          (on) => void hand("mailbox", on, one.scope),
+        ),
+      )}
     </KinSettingsSection>
   );
+}
+
+const kinNoConnectionsAtom = Atom.make(AsyncResult.initial<never, never>());
+
+/** Shared mailboxes' names by connection id, read only when the teammate holds one. */
+function useKinMailboxNames(environmentId: EnvironmentId, orgId: KinOrgId, wanted: boolean) {
+  const result = useAtomValue(
+    wanted ? kinClient.connections({ environmentId, input: { orgId } }) : kinNoConnectionsAtom,
+  );
+  const read = Option.getOrNull(AsyncResult.value(result));
+  return read === null
+    ? null
+    : new Map(read.connections.map((one) => [one.connectionId as string, one.label]));
 }
 
 function useKinProfile(environmentId: EnvironmentId, orgId: KinOrgId, personId: KinPersonId) {

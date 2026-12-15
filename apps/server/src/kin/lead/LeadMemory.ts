@@ -43,6 +43,7 @@ import {
   askersDirectChat,
   effectiveAudience,
   turnAsker,
+  turnHolds,
   turnChat,
   type TurnAudience,
 } from "./Audience.ts";
@@ -74,6 +75,7 @@ import {
   suggest,
   teamMemoryOn,
 } from "../memory/sensitivity.ts";
+import { holds } from "../people/handoverRows.ts";
 import { ownerLevel, ownerLevelSql } from "../people/KinAccess.ts";
 import { personMiss, personNamed } from "../people/personNamed.ts";
 import {
@@ -92,6 +94,7 @@ import { turnSensitive } from "../work/sensitiveReads.ts";
 import { TurnEvent } from "./eventIds.ts";
 import {
   OUTSIDE_REFUSAL,
+  askedInOwnWords,
   itemSource,
   labelledReadByAgent,
   markLabelledRead,
@@ -103,6 +106,7 @@ import {
   replacementStamp,
   setUpHere,
   snapshotSource,
+  splitTypedText,
   stampedTextSurvives,
   turnAllTypedByPerson,
 } from "./OutsideContent.ts";
@@ -114,6 +118,7 @@ import { ownerZone } from "../work/recordRows.ts";
 import { pauseTriggers } from "../triggers/KinTriggerStore.ts";
 import { keySentSql, typedSql } from "../chat/keySent.ts";
 import { ownTypedSql, ownTypedTurn } from "./awaySet.ts";
+import { holdUntilResumed } from "../scheduled/controls.ts";
 import { dropPersonalReminderSetup, recordPersonalSetup } from "../scheduled/personal.ts";
 import { personAccess } from "../scheduled/rows.ts";
 import { knownArguments } from "../mcp/knownArguments.ts";
@@ -265,6 +270,9 @@ export const ItemResult = Schema.Struct({
   itemId: KinMemoryItemId,
   note: Schema.optional(Schema.String),
 });
+/** What `kin_schedule` adds when its idea came from outside text: paused until its person's Resume. */
+const SCHEDULE_WAITS =
+  "Saved paused: its wording came from outside text, not the person's own words, so it starts only when the person it is for taps Resume on its card. Say it waits for their tap, not that it is set.";
 /** Told to the agent when a note it offered as a person's words was kept as its own. */
 export const SAVED_AS_OWN =
   "Saved as your own note, not as their words: the quote isn't word for word in their message. A standing permission or their mail voice counts only in their exact words. To save it as theirs, save it again as a new item with their exact words as the quote; otherwise say it is your note.";
@@ -631,13 +639,9 @@ const make = Effect.gen(function* () {
     if (yield* aborted(ctx).pipe(provideSql)) return yield* invalid(SHARED_REFUSAL);
     return { ctx, audience: yield* effectiveAudience(ctx).pipe(provideSql) };
   });
-  /**
-   * Scheduled tasks, cancellations and who may know an item are the owner's: a turn someone else
-   * reads changes none of them.
-   */
   const notes = Effect.fn("LeadMemory.notes")(function* (scope: McpInvocationScope) {
-    const { ctx, audience } = yield* turn(scope);
-    if (audience !== "owner_only") return yield* invalid(SHARED_REFUSAL);
+    const { ctx } = yield* turn(scope);
+    if (!(yield* turnHolds(ctx, "agents").pipe(provideSql))) return yield* invalid(SHARED_REFUSAL);
     return ctx;
   });
   /** Whether this turn was asked in `chatId` and it is an open chat that is not a direct one. */
@@ -1096,6 +1100,35 @@ const make = Effect.gen(function* () {
       [input.what, input.title ?? ""],
       prior,
     ).pipe(provideSql);
+  });
+  /** After outside or private reads, wording that is new and not the person's own waits for a tap. */
+  const scheduleNeedsTap = Effect.fn("LeadMemory.scheduleNeedsTap")(function* (
+    ctx: Effect.Success<ReturnType<typeof resolve>>,
+    input: typeof ScheduleInput.Type,
+  ) {
+    if (
+      (yield* outsideStamp(ctx).pipe(provideSql)) === undefined &&
+      (yield* privateTo(ctx).pipe(provideSql)) === null
+    )
+      return false;
+    const replaced =
+      input.replaces === undefined
+        ? undefined
+        : yield* KinSchedules.readSchedule(sql, ctx.orgId, input.replaces);
+    const task =
+      replaced === undefined ? undefined : yield* KinSchedules.readNativeTask(sql, replaced.taskId);
+    const kept = task === undefined ? [] : [task.prompt, task.title];
+    const fresh = [input.what, input.title ?? ""].filter(
+      (text) => text !== "" && !kept.includes(text),
+    );
+    if (fresh.length === 0) return false;
+    const [said] = yield* sql<{ body: string }>`SELECT m.body FROM kin_events e
+      JOIN kin_messages m ON m.org_id = e.org_id
+        AND m.message_id = json_extract(e.json, '$.messageId')
+        AND m.chat_id = json_extract(e.json, '$.chatId')
+      WHERE e.org_id = ${ctx.orgId} AND e.wakeup_id = ${ctx.wakeupId}
+        AND e.event_id = ${input.sourceEventId}`;
+    return said === undefined || !askedInOwnWords(splitTypedText(said.body).typedText, fresh);
   });
   const checkCancel = Effect.fn("LeadMemory.checkCancel")(function* (
     ctx: Effect.Success<ReturnType<typeof resolve>>,
@@ -1885,9 +1918,14 @@ const make = Effect.gen(function* () {
         Effect.gen(function* () {
           const ctx = yield* notes(scope);
           yield* checkSource(ctx, input.sourceEventId);
-          // Letting the team know is a disclosure, so only the owner's own words decide it.
-          const said = input.sensitive ? undefined : yield* ownerSaid(ctx, input.sourceEventId);
-          if (!input.sensitive && said === undefined) return yield* invalid(SHARE_NEEDS_OWNER);
+          // Sharing still needs the holder's own message in this turn.
+          const said = input.sensitive ? undefined : yield* speaker(ctx, input.sourceEventId);
+          if (
+            !input.sensitive &&
+            (said === undefined ||
+              !(yield* holds(ctx.orgId, said.person, "agents").pipe(provideSql)))
+          )
+            return yield* invalid(SHARE_NEEDS_OWNER);
           const owner = said?.person;
           const itemIds = [...new Set(input.itemIds)];
           // Every item is found before any is changed, so a bad id changes none of them.
@@ -2128,6 +2166,9 @@ const make = Effect.gen(function* () {
           // Again under the lock: a join may have aborted the turn since.
           const { ctx, chatId, forChat, setter, member } = yield* scheduledSetup(scope, input);
           if (setter === undefined) return yield* invalid(ownerOnly);
+          const waits = yield* scheduleNeedsTap(ctx, input);
+          const told = (itemId: KinMemoryItemId) =>
+            waits ? { itemId, note: SCHEDULE_WAITS } : { itemId };
           // A feed of watched numbers is the numbers card's to change, and its ids are its own.
           if (
             input.replaces !== undefined &&
@@ -2166,6 +2207,9 @@ const make = Effect.gen(function* () {
             kept?: KinSchedules.KinSchedule,
           ) =>
             Clock.currentTimeMillis.pipe(
+              Effect.tap((now) =>
+                waits ? holdUntilResumed(sql, ctx.orgId, scheduleId, now) : Effect.void,
+              ),
               Effect.flatMap((now) =>
                 schedules.save({
                   orgId: ctx.orgId,
@@ -2221,7 +2265,7 @@ const make = Effect.gen(function* () {
               ),
             );
             yield* snapshotSource(ctx, id, false, scheduleOutside ?? "").pipe(provideSql);
-            return { itemId: id };
+            return told(id);
           }
           if (replaced !== undefined) {
             // Changed in place, so the Scheduled tasks screen and the card keep one row.
@@ -2245,7 +2289,7 @@ const make = Effect.gen(function* () {
             yield* snapshotSource(ctx, replaced.scheduleId, true, scheduleOutside ?? "").pipe(
               provideSql,
             );
-            return { itemId: replaced.scheduleId };
+            return told(replaced.scheduleId);
           }
           const cut =
             input.replaces === undefined
@@ -2254,7 +2298,7 @@ const make = Effect.gen(function* () {
           yield* receipt(ctx, `schedule:${id}`, { ...input, itemId: id }, saveNew());
           if (cut !== undefined) yield* cut.told;
           yield* snapshotSource(ctx, id, false, scheduleOutside ?? "").pipe(provideSql);
-          return { itemId: id };
+          return told(id);
         }),
       );
     }, Effect.mapError(failure)),

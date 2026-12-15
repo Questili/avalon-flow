@@ -26,8 +26,7 @@ import { KinToolText } from "./leadSchemas.ts";
 import * as SqlClient from "effect/sql/SqlClient";
 
 import { KinChatService } from "../chat/KinChatServiceKey.ts";
-import { KinIdentity } from "../chat/KinIdentity.ts";
-import { mayActAsOwner } from "../people/KinAccess.ts";
+import { ownerLevel } from "../people/KinAccess.ts";
 import {
   type Redraft,
   OUTSIDE_REDRAFT_NOTE,
@@ -72,6 +71,7 @@ import {
 } from "./leadWork.ts";
 import { iso, type RecordRow, unavailable } from "./recordRows.ts";
 import { docCardId, draftCardOf } from "./draftCards.ts";
+import { holdCharacterCard } from "../lead/characterCard.ts";
 import { isLongDraft } from "./draftOpening.ts";
 import { search } from "./search.ts";
 import { placeOfList } from "../shell/sections.ts";
@@ -1061,6 +1061,18 @@ const putBackOrShow = Effect.fnUntraced(function* (
   };
 });
 
+/** A change to a character `Docs` held: the owner's card, and the line the agent passes on. */
+const heldForOwner = Effect.fnUntraced(function* (lead: Lead, written: Docs.HeldWrite) {
+  const { owner } = yield* holdCharacterCard(lead, written);
+  const sql = yield* SqlClient.SqlClient;
+  const [person] = yield* sql<{ name: string }>`SELECT display_name AS name FROM kin_people
+    WHERE org_id = ${lead.orgId} AND person_id = ${owner}`;
+  return {
+    ...writeResult(written, false),
+    note: `Not changed yet: this turn read outside text, so ${person?.name ?? "the owner"} has a card showing the new words, and it changes only on their tap. Say in one line it waits for them; don't say it's done.`,
+  };
+});
+
 const runEdit = Effect.fnUntraced(function* (lead: Lead, input: typeof EditInput.Type) {
   const context = yield* writeContext(lead, "doc_edit", input);
   const written = yield* Docs.edit(lead.orgId, context.writer, context.provenance, input, {
@@ -1068,6 +1080,7 @@ const runEdit = Effect.fnUntraced(function* (lead: Lead, input: typeof EditInput
     summary: input.summary,
     originKey: context.originKey,
   });
+  if (Docs.isHeld(written)) return yield* heldForOwner(lead, written);
   return yield* putBackOrShow(lead, written, input.card);
 });
 export const edit = leadTool("KinDocTools.edit", runEdit);
@@ -1080,6 +1093,7 @@ const runRewrite = Effect.fnUntraced(function* (lead: Lead, input: typeof Rewrit
     summary: input.summary,
     originKey: context.originKey,
   });
+  if (Docs.isHeld(written)) return yield* heldForOwner(lead, written);
   return yield* putBackOrShow(lead, written, input.card);
 });
 export const rewrite = leadTool("KinDocTools.rewrite", runRewrite);
@@ -1099,8 +1113,7 @@ const mayDelete = Effect.fn("KinDocTools.mayDelete")(
     if (writers.length === 0) return;
     const asker = answered?.author._tag === "person" ? answered.author.personId : undefined;
     if (asker !== undefined && writers.some((one) => one.personId === asker)) return;
-    const { owner } = yield* KinIdentity;
-    if (asker !== undefined && (yield* mayActAsOwner(lead.orgId, asker, owner))) return;
+    if (asker !== undefined && (yield* ownerLevel(lead.orgId, asker))) return;
     return yield* new KinChatError({
       reason: "not_allowed",
       message: `A person wrote part of ${key}, so it is deleted only when they or the owner ask for it in this turn. Nothing was deleted.`,
@@ -1311,6 +1324,7 @@ const runRestore = Effect.fnUntraced(function* (lead: Lead, input: typeof Restor
     latest: input.latest,
     originKey: context.originKey,
   });
+  if (Docs.isHeld(written)) return yield* heldForOwner(lead, written);
   yield* shown(lead, written, input.card);
   return writeResult(written, written.created);
 });

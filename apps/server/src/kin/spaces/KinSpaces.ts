@@ -182,13 +182,11 @@ const isoOf = (ms: number) => DateTime.formatIso(DateTime.makeUnsafe(ms));
 const unknownSpace = new KinChatError({ reason: "not_found", message: "There is no such space." });
 const editorOnly = new KinChatError({
   reason: "not_allowed",
-  message:
-    "Only the owner, a co-owner or a Space editor can change this team layout or its fields.",
+  message: "Only an owner or a Space editor can change this team layout or its fields.",
 });
 const editorReadsOnly = new KinChatError({
   reason: "not_allowed",
-  message:
-    "Only the owner, a co-owner or a Space editor reads the team layout. Read their own view instead.",
+  message: "Only an owner or a Space editor reads the team layout. Read their own view instead.",
 });
 const notHere = new KinChatError({ reason: "not_allowed", message: REFUSAL_WORDS.ownerOnly });
 const accessEnded = new KinChatError({

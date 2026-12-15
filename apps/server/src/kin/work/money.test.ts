@@ -1117,7 +1117,7 @@ describe("lists through the tools", () => {
         ),
         {
           reason: "not_allowed",
-          message: "Only the owner or a co-owner can do that in Work.",
+          message: "Only an owner can do that in Work.",
         },
       );
       assert.include(
@@ -2786,7 +2786,7 @@ describe("invoices", () => {
           const refused = yield* Effect.flip(tried);
           assert.deepStrictEqual(
             [refused.reason, refused.message],
-            ["not_allowed", "Only the owner or a co-owner can do that in Work."],
+            ["not_allowed", "Only an owner can do that in Work."],
           );
         }
         assert.deepStrictEqual((yield* owed).suggested, ["INV-2", "INV-3", "INV-4"]);
@@ -4587,7 +4587,7 @@ describe("the owner's taps", () => {
       const auditedBefore = (yield* audited)[0]!.n;
       assert.include(yield* Effect.flip(tap("zoya")), {
         reason: "not_allowed",
-        message: "Only the owner or a co-owner confirms money received.",
+        message: "Only an owner confirms money received.",
       });
       assert.deepStrictEqual(yield* read(), before);
       assert.deepStrictEqual(yield* governed, []);

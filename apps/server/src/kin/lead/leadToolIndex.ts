@@ -25,6 +25,7 @@ import { KinBillToolkit } from "../work/mcp/billTools.ts";
 import { KinDocsToolkit } from "../work/mcp/docTools.ts";
 import { KinStatementToolkit } from "../work/mcp/statementTools.ts";
 import { KinWorkToolkit } from "../work/mcp/tools.ts";
+import { KinHelpersToolkit } from "./helpersMcp.ts";
 import { KinLeadToolkit } from "./mcp/tools.ts";
 import type { LeadToolName } from "./SharedTools.ts";
 import { LEAD_T3_TOOLS } from "./t3Tools.ts";
@@ -46,6 +47,7 @@ export const KIN_TOOLKITS = [
   KinPulseToolkit,
   KinSocialToolkit,
   KinSalesToolkit,
+  KinHelpersToolkit,
 ] as const;
 
 const T3_LEAD_TOOLKITS = [

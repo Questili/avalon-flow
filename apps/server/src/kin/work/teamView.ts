@@ -29,6 +29,7 @@ import { targetless } from "../numbers/numberRows.ts";
 import { approvedDocOrigin } from "../questions/approval.ts";
 import { LISTS, TEAM_LIST_RESERVED } from "./lists.ts";
 import { listDef, sensitiveKeys } from "./registers.ts";
+import { FUNDED_BY } from "./reimbursement.ts";
 import {
   inheritedSensitive,
   iso,
@@ -667,10 +668,9 @@ const inScope = (sql: SqlClient.SqlClient, personId: KinPersonId | Statement.Fra
 };
 
 /**
- * What someone still in the company reads beside their scopes, whatever the scope: a task they
- * hold, are on, attend, marked private, or made or gave unlabelled; what is unlabelled in a
- * project they are on, with its client and contacts, but no money (`inOwnProject`); their own
- * unlabelled entry on a team list from before it opened.
+ * What someone still in the company reads beside their scopes: a task they hold, are on, attend,
+ * marked private, or made or gave unlabelled; a project of theirs (`inOwnProject`); their own
+ * unlabelled team-list entry from before it opened; an unlabelled expense they paid (`owedExpense.ts`).
  */
 const ownPart = (sql: SqlClient.SqlClient, personId: KinPersonId | Statement.Fragment) =>
   sql`(EXISTS (SELECT 1 FROM kin_people ap WHERE ap.org_id = r.org_id
@@ -682,7 +682,9 @@ const ownPart = (sql: SqlClient.SqlClient, personId: KinPersonId | Statement.Fra
         OR r.assigned_by_person_id = ${personId}))))
     OR ${inOwnProject(sql, personId)}
     OR (${onTeamList(sql)} AND r.sensitive = 0 AND NOT ${inheritedSensitive(sql)}
-      AND r.created_by_kind = 'person' AND r.created_by_id = ${personId})))`;
+      AND r.created_by_kind = 'person' AND r.created_by_id = ${personId})
+    OR (r.register_id = 'expenses' AND NOT ${scopeLabelled(sql)} AND NOT ${bankRow(sql)}
+      AND json_extract(r.fields_json, ${`$.${FUNDED_BY}`}) = 'person:' || ${personId})))`;
 
 /**
  * `personSees` for a record that is not a doc: tasks, clients, projects, list entries. Its scope
@@ -986,7 +988,7 @@ export const placesOffNote = Effect.fn("KinTeamView.placesOffNote")(function* (
   const said = off.map(
     (one, at) => `${one.place} ${at === 0 ? "is off for " : "for "}${listed(one.people)}`,
   );
-  return `${said.join(" and ")}: only the owner or a co-owner can turn ${off.length === 1 ? "it" : "them"} on, in Settings → Team.`;
+  return `${said.join(" and ")}: only an owner can turn ${off.length === 1 ? "it" : "them"} on, in Settings → Team.`;
 });
 
 /** What every one of these people sees: a turn's view (`turnPeople`). None sees nothing. */
@@ -1466,11 +1468,11 @@ export const VISIBLE_FIELDS_ONLY =
 
 export const TEAM_REFUSED = new KinChatError({
   reason: "not_allowed",
-  message: "Only the owner or a co-owner changes that.",
+  message: "Only an owner changes that.",
 });
 const REPEAT_REFUSED = new KinChatError({
   reason: "not_allowed",
-  message: "Only the owner, a co-owner or whoever gave the task changes how it repeats.",
+  message: "Only an owner or whoever gave the task changes how it repeats.",
 });
 const noLongerTeam = new KinChatError({
   reason: "not_allowed",
@@ -1511,12 +1513,11 @@ const PROJECT_REFUSED = ["confirmed", "repeat", "partyId", "source", "links"] as
 const DRAFTS_ONLY = new KinChatError({
   reason: "not_allowed",
   message:
-    "Only the owner or a co-owner issues, sends or marks a quote or invoice paid; someone on the project with Money keeps it a draft (state open).",
+    "Only an owner issues, sends or marks a quote or invoice paid; someone on the project with Money keeps it a draft (state open).",
 });
 const NO_MONEY = new KinChatError({
   reason: "not_allowed",
-  message:
-    "Quotes and invoices need Money. Only the owner or a co-owner can turn it on, in Settings → Team.",
+  message: "Quotes and invoices need Money. Only an owner can turn it on, in Settings → Team.",
 });
 
 type TeamWrite = {
@@ -1611,7 +1612,7 @@ type TeamFacts = ReturnType<Effect.Success<ReturnType<typeof teamFactsOf>>>;
 
 const TEAM_LIST_REFUSED = new KinChatError({
   reason: "not_allowed",
-  message: "Only the owner or a co-owner can do that on this list.",
+  message: "Only an owner can do that on this list.",
 });
 const TEAM_LIST_EDITS: ReadonlySet<string> = new Set([
   "state",
@@ -1765,7 +1766,7 @@ const leavesProject = (facts: TeamFacts, changes: boolean, input: TeamWrite["inp
 const keepsProject = (key: string) =>
   new KinChatError({
     reason: "not_allowed",
-    message: `${key} is part of a project for another client, so it keeps that client. The owner or a co-owner can take it out of the project first.`,
+    message: `${key} is part of a project for another client, so it keeps that client. An owner can take it out of the project first.`,
   });
 
 /**
