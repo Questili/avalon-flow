@@ -370,12 +370,12 @@ export const list = Effect.fn("KinGoals.list")(function* (
   return { goals, asOf: DateTime.makeUnsafe(at) };
 });
 
-/** The owner adds a goal, or changes, reaches or drops one. */
+/** A Company holder adds a goal, or changes, reaches or drops one. */
 export const save = Effect.fn("KinGoals.save")(function* (
   people: ReadonlyArray<PersonIdentity>,
   input: KinGoalSaveInput,
 ) {
-  const person = yield* theOwner(people, input.orgId);
+  const person = yield* theOwner(people, input.orgId, "company");
   const records = yield* KinRecords;
   const zone = yield* ownerZone(input.orgId);
   if (input.dueOn < input.startsOn) return yield* invalid("A goal's date comes after its start.");
@@ -419,9 +419,9 @@ export const save = Effect.fn("KinGoals.save")(function* (
           input.rev,
         );
   const at = yield* Clock.currentTimeMillis;
-  const { goals } = yield* goalsNow(input.orgId, at, { money: true }).pipe(
-    Effect.catchTags({ SqlError: unavailableOn }),
-  );
+  const { goals } = yield* goalsNow(input.orgId, at, {
+    money: yield* isOwnerOf(people, input.orgId),
+  }).pipe(Effect.catchTags({ SqlError: unavailableOn }));
   const goal = goals.find((one) => one.key === row.key);
   if (goal !== undefined) return goal;
   // A dropped goal leaves the list; answer with what was saved.

@@ -9,6 +9,7 @@ import {
   KinMemoryItemId,
   KinWidgetId,
   KinMemberId,
+  KinPersonId,
   KinWakeupId,
   type KinEvent,
   kinRpcAccess,
@@ -26,7 +27,7 @@ import {
 import { KinChatHub } from "../../chat/KinChatHub.ts";
 import { startAgentWakeup } from "../../chat/WakeupAuthority.testkit.ts";
 import { KinConnections } from "../../connections/ConnectionsService.ts";
-import { privateTo, PRIVATE_MEMORY } from "../../connections/privateTurn.ts";
+import { privateRefusal, privateTo } from "../../connections/privateTurn.ts";
 import { askTurnText } from "../../questions/KinAsks.ts";
 import { started } from "../../questions/KinAsks.testkit.ts";
 import { admits } from "../../rpcHandlers.ts";
@@ -428,7 +429,7 @@ journey(
 );
 
 journey(
-  "9. Remember an address from Rhea's own mailbox (known blocked: privateRefusal PRIVATE_MEMORY (friction #13))",
+  "9. Remember an address from Rhea's own mailbox: admitted, to be saved private to her (no memory store here)",
   (ctx) =>
     Effect.gen(function* () {
       const { agent, ask, play, rhea, orgId, services, mail, taps } = ctx;
@@ -450,19 +451,14 @@ journey(
         lead,
         "Read the supplier address in my own mailbox and remember it.",
       );
-      const [read, memory] = yield* play(lead.threadId, [
+      const [read] = yield* play(lead.threadId, [
         readMail(ctx, "New office", "Dispatch desk: 42 Juniper Way.", own),
-        {
-          name: "memory_write",
-          arguments: {
-            op: "create",
-            item: { title: "Dispatch desk", kind: "fact", body: "42 Juniper Way", sensitive: true },
-          },
-        },
       ]);
       assert.include(JSON.stringify(read), "42 Juniper Way");
       assert.strictEqual(yield* privateTo({ orgId, wakeupId }), rhea.personId);
-      assert.strictEqual(memory?.response?.error?.message, PRIVATE_MEMORY("Rhea"));
+      // The gate lets the save through; `LeadMemory.shared` and `Memory` tests prove it is hers.
+      const turn = { orgId, agentId: lead.agentId, wakeupId };
+      assert.isUndefined(yield* privateRefusal(turn, "memory_write", {}));
       assert.strictEqual(taps(), 0);
     }),
 );
@@ -693,5 +689,93 @@ journey(
       assert.include(seen, "Figma");
       assert.notInclude(seen, "Office rent");
       assert.strictEqual(taps(), 1);
+    }),
+);
+
+journey(
+  "13. Zoya reads the company mailbox only once it is handed to her, and not in a group with someone who doesn't hold it",
+  (ctx) =>
+    Effect.gen(function* () {
+      const { agent, ask, play, chat, repo, sql, rhea, zoya, orgId, taps } = ctx;
+      const lead = yield* agent("Finance", "finance", true);
+      const own = yield* chat.createDirect(zoya, { orgId, agentId: lead.agentId });
+      const question = "What did Arjun say about the pickup?";
+
+      yield* ask(lead, question, zoya, own.chatId);
+      const [refused] = yield* play(lead.threadId, [readMail(ctx, "Pickup", "Friday at nine.")]);
+      assert.notInclude(JSON.stringify(refused), "Friday at nine.");
+
+      const [row] = yield* sql<{ id: string }>`
+        SELECT connection_id AS id FROM kin_connections WHERE account_label = ${mailbox}`;
+      yield* sql`INSERT INTO kin_handovers (org_id, person_id, thing, scope, given_by, given_at)
+        VALUES (${orgId}, ${zoya.personId}, 'mailbox', ${row!.id}, ${rhea.personId}, 0)`;
+      yield* ask(lead, question, zoya, own.chatId);
+      const send = mailCall(mailbox, "mail_send", {
+        to: ["arjun@freight.example"],
+        subject: "Pickup",
+        body: "Saturday at ten works.",
+      });
+      const [read, afterRead] = yield* play(lead.threadId, [
+        readMail(ctx, "Pickup", "Saturday at ten."),
+        send,
+      ]);
+      assert.include(JSON.stringify(read), "Saturday at ten.");
+      // Her company send is still the owners' card in Rhea's chat, where mail read here can't go.
+      assert.include(JSON.stringify(afterRead), "An owner decision has to start in the owner's");
+      yield* ask(lead, "Tell Arjun Saturday at ten works.", zoya, own.chatId);
+      const [draft] = yield* play(lead.threadId, [send]);
+      assert.include(JSON.stringify(draft?.response?.result), "Confirm");
+      assert.deepStrictEqual(ctx.mail.sent(), []);
+      assert.deepStrictEqual(yield* sql`SELECT teammate_held AS held FROM kin_connection_asks`, [
+        { held: 1 },
+      ]);
+      yield* ask(lead, "What's the code from the freight portal?", zoya, own.chatId);
+      const [code] = yield* play(lead.threadId, [
+        readMail(ctx, "Your verification code", "Your verification code is 482913."),
+      ]);
+      assert.include(JSON.stringify(code), "body withheld");
+      assert.notInclude(JSON.stringify(code), "482913");
+
+      const chatId = KinChatId.make("dispatch-desk");
+      yield* repo.createChat({
+        orgId,
+        chatId,
+        kind: "team_group",
+        title: "Dispatch desk",
+        directKey: null,
+        teamId: null,
+        lastMessageAt: null,
+        createdAt: "2026-11-27T12:00:00.000Z",
+        archivedAt: null,
+      });
+      const arjun = { _tag: "person", orgId, personId: KinPersonId.make("arjun") } as const;
+      for (const principal of [zoya, arjun, { _tag: "agent", agentId: lead.agentId } as const]) {
+        yield* repo.addMember({
+          orgId,
+          chatId,
+          memberId: KinMemberId.make(
+            principal._tag === "person" ? principal.personId : principal.agentId,
+          ),
+          principal,
+          role: "member",
+          joinedAt: "2026-11-27T12:00:00.000Z",
+          leftAt: null,
+          mutedUntil: null,
+        });
+      }
+      yield* ask(lead, question, zoya, chatId);
+      const [group] = yield* play(lead.threadId, [readMail(ctx, "Pickup", "Sunday at noon.")]);
+      assert.notInclude(JSON.stringify(group), "Sunday at noon.");
+      yield* sql`INSERT INTO kin_handovers (org_id, person_id, thing, scope, given_by, given_at)
+        VALUES (${orgId}, ${arjun.personId}, 'mailbox', ${row!.id}, ${rhea.personId}, 0)`;
+      yield* ask(lead, question, zoya, chatId);
+      const [both] = yield* play(lead.threadId, [readMail(ctx, "Pickup", "Sunday at one.")]);
+      assert.include(JSON.stringify(both), "Sunday at one.");
+
+      const owner = yield* agent("Engineering", "engineering");
+      yield* ask(owner, question);
+      const [owners] = yield* play(owner.threadId, [readMail(ctx, "Pickup", "Monday at one.")]);
+      assert.include(JSON.stringify(owners), "Monday at one.");
+      assert.strictEqual(taps(), 0);
     }),
 );

@@ -135,7 +135,13 @@ import { type AgentIdentity, KinIdentity, type PersonIdentity } from "../chat/Ki
 import { KinRefreshObserver } from "../chat/KinRefreshHub.ts";
 import { KIN_MAIL_FILE_OWNER } from "../chat/KinAttachmentStore.ts";
 import { chatShared } from "../chat/sharing.ts";
-import { peopleBehind, turnAskerIsOwnerLevel, turnChat, turnHeldAskers } from "../lead/Audience.ts";
+import {
+  peopleBehind,
+  turnAskerIsOwnerLevel,
+  turnChat,
+  turnHolds,
+  turnHeldAskers,
+} from "../lead/Audience.ts";
 import { CHIEF_OF_STAFF_DOMAIN, liveLead } from "../lead/orgLeads.ts";
 import { KinLevelGate } from "../lead/LevelGate.ts";
 import { KinChatService } from "../chat/KinChatServiceKey.ts";
@@ -259,6 +265,7 @@ import {
   SIGN_IN_PRESETS,
 } from "./presets.ts";
 import { resultShownTexts, resultSource, resultText } from "./ResultText.ts";
+import { holds, holdsSql } from "../people/handoverRows.ts";
 import { ownerLevel, ownerLevelSql } from "../people/KinAccess.ts";
 import { viewVisible } from "../work/teamView.ts";
 import {
@@ -1524,12 +1531,18 @@ const make = Effect.gen(function* () {
     ? githubLogin.value.account()
     : Effect.succeed(null);
 
-  const owner = Effect.fn("KinConnections.owner")(function* (people: People, orgId: KinOrgId) {
-    if (!people.some((person) => person.orgId === orgId)) return yield* notFound;
-    const caller = people.find((person) => person.orgId === identity.owner.orgId);
-    const isOwner =
-      caller !== undefined && (yield* ownerLevel(caller.orgId, caller.personId).pipe(provideSql));
-    if (identity.owner.orgId !== orgId || !isOwner) return yield* notOwner;
+  const manage = Effect.fn("KinConnections.manage")(function* (
+    people: People,
+    orgId: KinOrgId,
+    ownerOnly = false,
+  ) {
+    const caller = people.find((person) => person.orgId === orgId);
+    if (caller === undefined) return yield* notFound;
+    if (identity.owner.orgId !== orgId) return yield* notOwner;
+    const allowed = ownerOnly
+      ? ownerLevel(orgId, caller.personId)
+      : holds(orgId, caller.personId, "connections");
+    if (!(yield* allowed.pipe(provideSql))) return yield* notOwner;
   });
   const touched = (orgId: KinOrgId) => refresh.touch(orgId, "connections");
 
@@ -1589,7 +1602,7 @@ const make = Effect.gen(function* () {
     Effect.map(sendSignInNeeded(row), (needed) =>
       needed ? { needsSignInToSend: true as const } : {},
     );
-  const view = Effect.fn("KinConnections.view")(function* (orgId: KinOrgId) {
+  const view = Effect.fn("KinConnections.view")(function* (orgId: KinOrgId, people: People) {
     const rows = yield* liveConnections(orgId).pipe(provideSql);
     const connections = yield* Effect.forEach(rows, (row) =>
       toolsOf(orgId, row.connectionId).pipe(
@@ -1597,7 +1610,10 @@ const make = Effect.gen(function* () {
         Effect.flatMap((tools) => withSendState(row, connectionView(row, tools))),
       ),
     );
-    const own = yield* peopleMailboxes(orgId).pipe(provideSql);
+    const caller = people.find((person) => person.orgId === orgId)!;
+    const own = (yield* ownerLevel(orgId, caller.personId).pipe(provideSql))
+      ? yield* peopleMailboxes(orgId).pipe(provideSql)
+      : [];
     const mailboxes = yield* Effect.forEach(
       own.filter((row) => !isOwnService(row)),
       (row) =>
@@ -2898,12 +2914,13 @@ const make = Effect.gen(function* () {
     );
   });
 
-  const ownerOp = <I extends { readonly orgId: KinOrgId }, A, E>(
+  const companyOp = <I extends { readonly orgId: KinOrgId }, A, E>(
     name: string,
     run: (input: I, people: People) => Effect.Effect<A, E>,
+    ownerOnly = false,
   ): Owner<I, A> =>
     Effect.fn(`KinConnections.${name}`)(function* (people: People, input: I) {
-      yield* owner(people, input.orgId);
+      yield* manage(people, input.orgId, ownerOnly);
       return yield* run(input, people);
     }, settle);
 
@@ -2973,9 +2990,14 @@ const make = Effect.gen(function* () {
     yield* saved.pipe(Effect.onError(() => forget(input.orgId, connectionId)));
     return row;
   });
-  const add = ownerOp("add", (input: KinConnectionAddInput) =>
-    addRow(input, null).pipe(Effect.flatMap((row) => detail(input.orgId, row.connectionId))),
-  );
+  const add = Effect.fn("KinConnections.add")(function* (
+    people: People,
+    input: KinConnectionAddInput,
+  ) {
+    yield* manage(people, input.orgId, input.key !== undefined);
+    const row = yield* addRow(input, null);
+    return yield* detail(input.orgId, row.connectionId);
+  }, settle);
 
   /**
    * A new key's generation, for a connection not removed: an Allowed chosen for the old key's
@@ -3086,14 +3108,17 @@ const make = Effect.gen(function* () {
     yield* gateway.invalidate(row.connectionId);
     yield* relist(input.orgId, row).pipe(Effect.ignore);
   });
-  const setKey = ownerOp("setKey", (input: KinConnectionSetKeyInput, people) =>
-    Effect.gen(function* () {
-      yield* replaceKey(input, people, "rpc", yield* live(input.orgId, input.connectionId));
-      return yield* detail(input.orgId, input.connectionId);
-    }),
+  const setKey = companyOp(
+    "setKey",
+    (input: KinConnectionSetKeyInput, people) =>
+      Effect.gen(function* () {
+        yield* replaceKey(input, people, "rpc", yield* live(input.orgId, input.connectionId));
+        return yield* detail(input.orgId, input.connectionId);
+      }),
+    true,
   );
 
-  const refreshTools = ownerOp("refreshTools", (input: KinConnectionRef) =>
+  const refreshTools = companyOp("refreshTools", (input: KinConnectionRef) =>
     Effect.gen(function* () {
       yield* relist(input.orgId, yield* live(input.orgId, input.connectionId));
       return yield* detail(input.orgId, input.connectionId);
@@ -3103,7 +3128,7 @@ const make = Effect.gen(function* () {
   const setToolModes: Owner<KinConnectionSetToolModesInput, KinConnectionDetail> = Effect.fn(
     "KinConnections.setToolModes",
   )(function* (people: People, input: KinConnectionSetToolModesInput) {
-    yield* owner(people, input.orgId);
+    yield* manage(people, input.orgId);
     const callerPerson = people.find((person) => person.orgId === input.orgId)!;
     const refused = yield* sql.withTransaction(
       Effect.gen(function* () {
@@ -3199,7 +3224,7 @@ const make = Effect.gen(function* () {
   const setToolAudience: Owner<KinConnectionSetToolAudienceInput, KinConnectionDetail> = Effect.fn(
     "KinConnections.setToolAudience",
   )(function* (people: People, input: KinConnectionSetToolAudienceInput) {
-    yield* owner(people, input.orgId);
+    yield* manage(people, input.orgId);
     const callerPerson = people.find((person) => person.orgId === input.orgId)!;
     const refused = yield* sql.withTransaction(
       Effect.gen(function* () {
@@ -3283,7 +3308,7 @@ const make = Effect.gen(function* () {
       people: People,
       input: KinConnectionSetTeammatesAllowedInput,
     ) {
-      yield* owner(people, input.orgId);
+      yield* manage(people, input.orgId);
       const callerPerson = people.find((person) => person.orgId === input.orgId)!;
       yield* sql.withTransaction(
         Effect.gen(function* () {
@@ -3335,7 +3360,7 @@ const make = Effect.gen(function* () {
       return yield* detail(input.orgId, input.connectionId);
     }, settle);
 
-  const acceptToolChanges = ownerOp("acceptToolChanges", (input: KinConnectionAcceptInput) =>
+  const acceptToolChanges = companyOp("acceptToolChanges", (input: KinConnectionAcceptInput) =>
     Effect.gen(function* () {
       yield* sql.withTransaction(
         Effect.gen(function* () {
@@ -3379,7 +3404,7 @@ const make = Effect.gen(function* () {
     }),
   );
 
-  const update = ownerOp("update", (input: KinConnectionUpdateInput) =>
+  const update = companyOp("update", (input: KinConnectionUpdateInput) =>
     Effect.gen(function* () {
       yield* live(input.orgId, input.connectionId);
       const now = yield* Clock.currentTimeMillis;
@@ -3394,7 +3419,7 @@ const make = Effect.gen(function* () {
     }),
   );
 
-  const setReach = ownerOp("setReach", (input: KinConnectionSetReachInput) =>
+  const setReach = companyOp("setReach", (input: KinConnectionSetReachInput) =>
     Effect.gen(function* () {
       yield* live(input.orgId, input.connectionId);
       const now = yield* Clock.currentTimeMillis;
@@ -3487,11 +3512,12 @@ const make = Effect.gen(function* () {
     input: KinConnectionRef,
     close: CloseCards = () => Effect.void,
   ) {
-    yield* owner(people, input.orgId);
+    yield* manage(people, input.orgId);
     const row = yield* connectionById(input.orgId, input.connectionId).pipe(provideSql);
     if (row === undefined) return yield* notFound;
     // A person's own mailbox or connection the owner level removes: its waiting cards close.
-    if (row.personId != null)
+    if (row.personId != null) {
+      yield* manage(people, input.orgId, true);
       yield* removeOwn(
         input.orgId,
         row,
@@ -3499,7 +3525,7 @@ const make = Effect.gen(function* () {
         people.find((person) => person.orgId === input.orgId)!.personId,
         "remove",
       );
-    else {
+    } else {
       const now = yield* Clock.currentTimeMillis;
       // Agents stop at once; the key goes after, and a failure there leaves nothing callable.
       // Under the fence a key replacement takes, so none stores a key after this lands.
@@ -3528,7 +3554,7 @@ const make = Effect.gen(function* () {
       yield* gateway.invalidate(input.connectionId);
       yield* secrets.remove(input.connectionId);
     }
-    return yield* view(input.orgId);
+    return yield* view(input.orgId, people);
   }, settle);
 
   /** The caller's person in `orgId`, for their own mailbox: anyone on the team. */
@@ -3850,8 +3876,7 @@ const make = Effect.gen(function* () {
   ) {
     const personId = yield* self(people, input.orgId);
     const orgId = input.orgId;
-    if (!(yield* ownerLevel(orgId, KinPersonId.make(personId)).pipe(provideSql)))
-      return yield* notOwner;
+    yield* manage(people, orgId, input.to === "mine");
     const to = input.to === "mine" ? personId : null;
     const row = yield* connectionEverById(orgId, input.connectionId).pipe(provideSql);
     // Someone else's own mailbox looks unknown, as everywhere.
@@ -3882,7 +3907,7 @@ const make = Effect.gen(function* () {
           Effect.gen(function* () {
             const mover = yield* sql`SELECT 1 FROM kin_people p WHERE p.org_id = ${orgId}
               AND p.person_id = ${personId} AND p.removed_at IS NULL
-              AND ${sql.literal(ownerLevelSql("p.org_id", "p.person_id"))}`;
+              AND ${sql.literal(to === null ? holdsSql("p.org_id", "p.person_id", "connections") : ownerLevelSql("p.org_id", "p.person_id"))}`;
             if (mover.length === 0) return yield* notOwner;
             const ended = yield* sql`UPDATE kin_connections
               SET removed_at = ${now}, updated_at = ${now}
@@ -3971,7 +3996,7 @@ const make = Effect.gen(function* () {
     people: People,
     input: KinConnectionCallsInput,
   ) {
-    yield* owner(people, input.orgId);
+    yield* manage(people, input.orgId, true);
     const caller = people.find((person) => person.orgId === input.orgId)?.personId;
     const limit = input.limit ?? 50;
     const [beforeAt, beforeId] = (input.before ?? "").split(":");
@@ -4160,7 +4185,7 @@ const make = Effect.gen(function* () {
       expiresAt,
     } satisfies KinConnectionSignInStart;
   });
-  const signInStart = ownerOp("signInStart", (input: KinConnectionSignInStartInput) =>
+  const signInStart = companyOp("signInStart", (input: KinConnectionSignInStartInput) =>
     startSignIn(input, null, undefined),
   );
 
@@ -4387,36 +4412,39 @@ const make = Effect.gen(function* () {
     yield* saved.pipe(Effect.onError(() => forget(input.orgId, connectionId)));
     return connectionId;
   });
-  const signInFinish = ownerOp("signInFinish", (input: KinConnectionSignInFinishInput) =>
+  const signInFinish = companyOp("signInFinish", (input: KinConnectionSignInFinishInput) =>
     finishSignIn(input, null).pipe(
       Effect.flatMap((connectionId) => detail(input.orgId, connectionId)),
     ),
   );
 
-  const setSignInClient = ownerOp("setSignInClient", (input: KinConnectionSetSignInClientInput) =>
-    Effect.gen(function* () {
-      const client = input.client;
-      const provider = mailProviderOf({ kind: "builtin", preset: input.service });
-      if (
-        client !== null &&
-        provider !== undefined &&
-        !provider.signIn.clientId.test(client.clientId)
-      )
-        return yield* fail("invalid_state", provider.signIn.notClient);
-      yield* secrets.setClient(
-        input.service,
-        client === null
-          ? Option.none()
-          : Option.some(
-              Redacted.make({
-                clientId: client.clientId,
-                clientSecret: secretOf(client.clientSecret),
-              }),
-            ),
-      );
-      yield* touched(input.orgId);
-      return yield* view(input.orgId);
-    }),
+  const setSignInClient = companyOp(
+    "setSignInClient",
+    (input: KinConnectionSetSignInClientInput, people) =>
+      Effect.gen(function* () {
+        const client = input.client;
+        const provider = mailProviderOf({ kind: "builtin", preset: input.service });
+        if (
+          client !== null &&
+          provider !== undefined &&
+          !provider.signIn.clientId.test(client.clientId)
+        )
+          return yield* fail("invalid_state", provider.signIn.notClient);
+        yield* secrets.setClient(
+          input.service,
+          client === null
+            ? Option.none()
+            : Option.some(
+                Redacted.make({
+                  clientId: client.clientId,
+                  clientSecret: secretOf(client.clientSecret),
+                }),
+              ),
+        );
+        yield* touched(input.orgId);
+        return yield* view(input.orgId, people);
+      }),
+    true,
   );
 
   const readableTools = Effect.fn("KinConnections.readableTools")(function* (
@@ -5440,6 +5468,7 @@ const make = Effect.gen(function* () {
     base: Omit<Parameters<typeof record>[1], "status">,
     ownerAsker: boolean,
     ownerOnly: boolean,
+    held: ReadonlySet<string>,
   ) {
     const args = input.arguments ?? {};
     if (row.pausedAt !== null)
@@ -5571,8 +5600,11 @@ const make = Effect.gen(function* () {
     };
     const loggedArgs = isBuiltinMailSend ? mailCallArgsSummary(args) : args;
     // Company remote tools are authorized per tool by asker level in `toolVisibleToTurn`.
+    // A company mailbox everyone behind the turn holds is theirs to use (`turnMailboxes`).
     const allowCall =
-      row.personId != null || (opName === "connection.call" && row.kind === "remote");
+      row.personId != null ||
+      held.has(row.connectionId) ||
+      (opName === "connection.call" && row.kind === "remote");
     if (mustHold) {
       const outcome = yield* ops
         .run(opName, caller, {
@@ -5851,10 +5883,10 @@ const make = Effect.gen(function* () {
           reach.rows,
         );
         if (home !== undefined)
-          return yield* callOn(turn, home, input, base, ownerAsker, ownerOnly);
+          return yield* callOn(turn, home, input, base, ownerAsker, ownerOnly, reach.held);
       }
       if (found._tag === "found")
-        return yield* callOn(turn, found.row, input, base, ownerAsker, ownerOnly);
+        return yield* callOn(turn, found.row, input, base, ownerAsker, ownerOnly, reach.held);
       const several = found.live.filter(
         (row) =>
           row.preset === wanted ||
@@ -5871,7 +5903,7 @@ const make = Effect.gen(function* () {
         // One minute for the whole read, as for one account: a later account gets what is left.
         const deadline = (yield* Clock.currentTimeMillis) + CALL_MS;
         const parts = yield* Effect.forEach(several, (row) =>
-          callOn(turn, row, input, base, ownerAsker, ownerOnly).pipe(
+          callOn(turn, row, input, base, ownerAsker, ownerOnly, reach.held).pipe(
             Effect.map((result) => ({
               row,
               text: "quoted" in result ? result.quoted : result.note,
@@ -6870,7 +6902,7 @@ const make = Effect.gen(function* () {
     // A person's own card: theirs to switch, among their own addresses (`choicesFor`). An ask's
     // card is not there for someone who may not answer it, as for a tap.
     if (mailboxOwner?.personId == null)
-      yield* owner(people, input.orgId).pipe(
+      yield* manage(people, input.orgId, true).pipe(
         Effect.catchIf(
           (error) => isChatError(error) && error.reason === "not_allowed",
           (error) =>
@@ -8774,7 +8806,8 @@ const make = Effect.gen(function* () {
 
   const offer = leadOp("offer", (scope, input: typeof KinConnectionOfferInput.Type) =>
     Effect.gen(function* () {
-      const { turn, ownerOnly, reach } = yield* ownerTurn(scope);
+      const { turn, reach } = yield* ownerTurn(scope);
+      const canManage = yield* turnHolds(turn, "connections").pipe(provideSql);
       const wanted = input.service.trim().toLowerCase();
       if (wanted === "github") {
         const entry = {
@@ -8784,7 +8817,7 @@ const make = Effect.gen(function* () {
           args: input,
           reason: undefined,
         };
-        if (!ownerOnly) return yield* refuse(turn, entry, fail("not_allowed", SHARED_CONNECTIONS));
+        if (!canManage) return yield* refuse(turn, entry, fail("not_allowed", SHARED_CONNECTIONS));
         const account = yield* githubAccount;
         if (account !== null && account.problem === null)
           return { note: `GitHub is already connected as ${account.login}.` };
@@ -8801,7 +8834,7 @@ const make = Effect.gen(function* () {
         args: input,
         reason: undefined,
       };
-      if (!ownerOnly) return yield* refuse(turn, entry, fail("not_allowed", SHARED_CONNECTIONS));
+      if (!canManage) return yield* refuse(turn, entry, fail("not_allowed", SHARED_CONNECTIONS));
       if (service === undefined)
         return yield* refuse(
           turn,
@@ -8832,7 +8865,8 @@ const make = Effect.gen(function* () {
 
   const note = leadOp("note", (scope, input: typeof KinConnectionNoteInput.Type) =>
     Effect.gen(function* () {
-      const { turn, ownerOnly } = yield* ownerTurn(scope);
+      const { turn } = yield* ownerTurn(scope);
+      const canManage = yield* turnHolds(turn, "connections").pipe(provideSql);
       const entry = {
         connectionId: null,
         toolName: "kin_connection_note",
@@ -8840,7 +8874,7 @@ const make = Effect.gen(function* () {
         args: input,
         reason: undefined,
       };
-      if (!ownerOnly) return yield* refuse(turn, entry, fail("not_allowed", SHARED_CONNECTIONS));
+      if (!canManage) return yield* refuse(turn, entry, fail("not_allowed", SHARED_CONNECTIONS));
       // Mail could ask to relabel an account; only a turn that read none of it may.
       if (yield* outsideRead(turn).pipe(provideSql))
         return yield* refuse(turn, entry, fail("not_allowed", OUTSIDE_REFUSAL));
@@ -8939,7 +8973,9 @@ const make = Effect.gen(function* () {
     // Who may replace it is asked again now: the card may have waited minutes.
     const current =
       row.personId == null
-        ? yield* owner(people, turn.orgId).pipe(Effect.andThen(live(turn.orgId, row.connectionId)))
+        ? yield* manage(people, turn.orgId, true).pipe(
+            Effect.andThen(live(turn.orgId, row.connectionId)),
+          )
         : (yield* personConnections(turn.orgId, person).pipe(provideSql)).find(
             (one) => one.connectionId === row.connectionId && isOwnService(one),
           );
@@ -9055,8 +9091,8 @@ const make = Effect.gen(function* () {
   });
 
   return KinConnections.of({
-    list: ownerOp("list", (input: KinConnectionsInput) => view(input.orgId)),
-    get: ownerOp("get", (input: KinConnectionRef) => detail(input.orgId, input.connectionId)),
+    list: companyOp("list", (input: KinConnectionsInput, people) => view(input.orgId, people)),
+    get: companyOp("get", (input: KinConnectionRef) => detail(input.orgId, input.connectionId)),
     add,
     setKey,
     refreshTools,

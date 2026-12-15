@@ -87,7 +87,7 @@ it.effect("asked of a co-owner in their own chat with the agent, on a turn they 
   }).pipe(Effect.provide(layer)),
 );
 
-it.effect("a member is never asked: nothing she may set up takes a key, so no card or file", () =>
+it.effect("a teammate can only be asked while holding connections in her own direct chat", () =>
   Effect.gen(function* () {
     yield* seed();
     const theirs = yield* (yield* KinChatService).createDirect(zoya, { orgId, agentId });
@@ -98,7 +98,13 @@ it.effect("a member is never asked: nothing she may set up takes a key, so no ca
         TEAMMATE_SECRET_REFUSAL,
       );
     assert.isUndefined(yield* secretAddressee(turn));
-    // A teammate's own chat runs on a shared thread, which lists no T3 tool at all.
+    const sql = yield* SqlClient.SqlClient;
+    yield* sql`INSERT INTO kin_handovers (org_id, person_id, thing, given_by, given_at)
+      VALUES (${orgId}, ${zoya.personId}, 'connections', ${rhea.personId}, 1)`;
+    assert.strictEqual(yield* secretAddressee(turn), zoya.personId);
+    assert.isUndefined(yield* toolRefusal(turn, "request_secret", ask));
+    yield* sql`DELETE FROM kin_handovers WHERE person_id = ${zoya.personId}`;
+    assert.isUndefined(yield* secretAddressee(turn));
     const shared = ThreadId.make(`${SHARED_THREAD_PREFIX}finance:${zoya.personId}`);
     for (const name of ["request_secret", "delegate_task", "t3_thread_send"])
       assert.isFalse(yield* visibleOnKinEndpoint(name, shared), name);

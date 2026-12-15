@@ -70,7 +70,14 @@ import * as KinLevels from "./KinLevels.ts";
 import * as LeadProvision from "./KinLeadProvision.ts";
 import { KinEventQueue } from "./KinEventQueue.ts";
 import { KinLevelGate } from "./LevelGate.ts";
-import { markPrivate } from "../connections/privateTurn.ts";
+import {
+  markPrivate,
+  memoryPrivateTo,
+  PRIVATE_NOTES,
+  privateRefusal,
+  privateTo,
+} from "../connections/privateTurn.ts";
+import { inheritCarried, readablePrivately } from "../connections/privateCarry.ts";
 import { PRIVATE_HELD_WRITE } from "../connections/privateReach.ts";
 import { holdPrivateShare } from "./privateShare.ts";
 import { turnMailboxes } from "../connections/turnMailbox.ts";
@@ -3649,6 +3656,107 @@ it.effect("each relay's pictures are decided by the turn that relayed them", () 
         { address: "https://cdn.example/plan.png", load: "tap" },
         { address: "https://cdn.example/qa.png", load: "auto" },
       ]);
+    }),
+  ),
+);
+
+// A message a private turn posted is its person's: a later turn of theirs alone reads it and is
+// private too; a turn for anyone else, who wasn't named for it, never reads it.
+it.effect("what a private turn posted reads only in its person's own later turns", () =>
+  run(({ ctx }) =>
+    Effect.gen(function* () {
+      const { sql, orgId, owner, chats, chiefChat } = ctx;
+      const turn = { orgId, agentId: chief, wakeupId: "chief-wake" };
+      yield* markPrivate(turn, owner.personId);
+      const posted = yield* chats.send(
+        {
+          _tag: "agent",
+          orgId,
+          agentId: chief,
+          ownerPersonId: owner.personId,
+          threadId: ThreadId.make("chief-thread"),
+          wakeupId: KinWakeupId.make("chief-wake"),
+        },
+        {
+          chatId: chiefChat,
+          clientMessageId: "from-mail",
+          body: "Lumen's refund cleared.",
+          intent: "answer",
+        },
+      );
+      // His next turn, his alone: it reads the message, and is his from then on.
+      yield* sql`UPDATE kin_wakeups SET status = 'completed' WHERE wakeup_id = 'chief-wake'`;
+      yield* sql`INSERT INTO kin_wakeups (wakeup_id, org_id, agent_id, thread_id, model, started_at, status, event_ids)
+        VALUES ('chief-next', ${orgId}, ${chief}, 'chief-thread', 'test', 0, 'running', '[]')`;
+      yield* sql`UPDATE kin_events SET wakeup_id = 'chief-next' WHERE event_id = 'ask-event'`;
+      const next = { orgId, agentId: chief, wakeupId: "chief-next" };
+      yield* recordAudience(next, yield* turnAudience(next));
+      assert.deepStrictEqual(
+        (yield* readablePrivately(next, [posted])).map((one) => one.messageId),
+        [posted.messageId],
+      );
+      assert.strictEqual(yield* privateTo(next), owner.personId);
+      // Private only by that history, his own typed turn saves to company memory as any turn of
+      // his; the turn that read his mailbox itself saves private to him and writes no journal.
+      assert.isNull(yield* memoryPrivateTo(next));
+      assert.isUndefined(yield* privateRefusal(next, "kin_journal", {}));
+      const [him] = yield* sql<{ name: string }>`SELECT display_name AS name FROM kin_people
+        WHERE org_id = ${orgId} AND person_id = ${owner.personId}`;
+      assert.strictEqual(yield* memoryPrivateTo(turn), owner.personId);
+      assert.strictEqual(yield* privateRefusal(turn, "kin_journal", {}), PRIVATE_NOTES(him!.name));
+      // Meera's turn, in her own chat: she was never named for it, so it is left out.
+      yield* sql`INSERT INTO kin_people (person_id, org_id, handle, display_name, created_at, access)
+        VALUES ('meera', ${orgId}, 'meera', 'Meera Shah', ${at}, 'co_owner')`;
+      const meeraChat = (yield* chats.createDirect(
+        { _tag: "person", orgId, personId: KinPersonId.make("meera") },
+        { orgId, agentId: chief },
+      )).chatId;
+      const asked = yield* chats.send(
+        { _tag: "person", orgId, personId: KinPersonId.make("meera") },
+        { chatId: meeraChat, clientMessageId: "meera-asks", body: "Any news on Lumen?" },
+      );
+      yield* sql`UPDATE kin_wakeups SET status = 'completed' WHERE wakeup_id = 'chief-next'`;
+      yield* sql`INSERT INTO kin_wakeups (wakeup_id, org_id, agent_id, thread_id, model, started_at, status, event_ids)
+        VALUES ('chief-meera', ${orgId}, ${chief}, 'chief-thread', 'test', 0, 'running', '[]')`;
+      yield* sql`INSERT INTO kin_events (event_id, org_id, agent_id, tag, priority, json, received_at, queued_at, state, wakeup_id)
+        VALUES ('meera-event', ${orgId}, ${chief}, 'chat.message', 'P0', ${JSON.stringify({
+          _tag: "chat.message",
+          orgId,
+          agentId: chief,
+          eventId: "meera-event",
+          receivedAt: at,
+          dedupeKey: null,
+          provenance: asked.author,
+          chatId: meeraChat,
+          messageId: asked.messageId,
+        })}, 0, 0, 'claimed', 'chief-meera')`;
+      const hers = { orgId, agentId: chief, wakeupId: "chief-meera" };
+      yield* recordAudience(hers, yield* turnAudience(hers));
+      assert.deepStrictEqual(yield* readablePrivately(hers, [posted]), []);
+      assert.isNull(yield* privateTo(hers));
+    }),
+  ),
+);
+
+// A hand-off from a turn private to the owner wakes the other agent private to him too.
+it.effect("a hand-off from a private turn makes the turn it wakes private to the same person", () =>
+  run(({ ctx, handoff }) =>
+    Effect.gen(function* () {
+      const { sql, orgId, owner } = ctx;
+      yield* markPrivate({ orgId, wakeupId: "chief-wake" }, owner.personId);
+      yield* handoff.handOff(scopeFor(chief), {
+        to: "Tech lead",
+        request: "Rhea's mail says the app repo's CI key expired; check it.",
+        sourceEventId: "ask-event",
+        wantsAnswer: false,
+      });
+      const [passed] = yield* passedOn(sql, orgId, tech);
+      yield* sql`UPDATE kin_events SET state = 'claimed', wakeup_id = 'tech-wake'
+        WHERE org_id = ${orgId} AND event_id = ${passed!.event.eventId}`;
+      const techTurn = { orgId, wakeupId: "tech-wake" };
+      assert.isNull(yield* privateTo(techTurn));
+      yield* inheritCarried(techTurn);
+      assert.strictEqual(yield* privateTo(techTurn), owner.personId);
     }),
   ),
 );

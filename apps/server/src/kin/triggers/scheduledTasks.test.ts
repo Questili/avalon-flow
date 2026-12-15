@@ -34,6 +34,7 @@ import * as Chat from "../chat/KinChatService.ts";
 import { KinIdentity } from "../chat/KinIdentity.ts";
 import { KinConnections } from "../connections/ConnectionsService.ts";
 import * as CheckIns from "../pulse/checkIns.ts";
+import { PRIVATE_SCHEDULE_TITLE } from "../scheduled/rows.ts";
 import { followOwnerZone, onHostClock, seedCheckIns } from "../pulse/checkInSeeds.ts";
 import { weeklyPipelineOf } from "../work/dealStages.ts";
 import { checkInIndex } from "../pulse/prompt.ts";
@@ -1695,6 +1696,14 @@ it.effect(
         days: [1, 3],
       });
       assert.include((yield* move).checkIns[0], { at: "11:00" });
+      // Set in a turn private to Sam: the owner reads only that it exists; Sam reads all of it.
+      yield* sql`UPDATE kin_schedules SET private_to = 'sam' WHERE schedule_id = ${made!.scheduleId}`;
+      assert.include((yield* CheckIns.list(people, orgId)).checkIns[0], {
+        title: PRIVATE_SCHEDULE_TITLE,
+        what: "",
+      });
+      assert.include((yield* CheckIns.list(member, orgId)).checkIns[0], { title: made!.title });
+      yield* sql`UPDATE kin_schedules SET private_to = NULL WHERE schedule_id = ${made!.scheduleId}`;
       assert.lengthOf((yield* tasks.list()).tasks, 2);
       const act = (action: "run_now" | "turn_off" | "turn_on" | "remove") =>
         CheckIns.act(people, { orgId, scheduleId: made!.scheduleId, action });

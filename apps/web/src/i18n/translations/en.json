@@ -25417,7 +25417,7 @@
   "55e610d2f80c25a5": "Manages files",
   "f20df530196a0269": "Organises company files, who reads them, and the trash.",
   "614325e35c3ac5a2": "Manages company settings",
-  "b70b3960f7b10cfc": "Company details, check-ins, updates and limits.",
+  "aa2e38413c9b0ded": "Sets company details, time zone, limits, goals and numbers to watch. Can pause and resume the company and view host and backup status.",
   "87bbc9c3606103d9": "What they can see and do",
   "c1130c03d2e967e4": "They always see Tasks shared with the team. Each one stays until you switch it off.",
   "b64f8b362fc11a3b": ["Sends from ", ["name"]],

@@ -132,6 +132,9 @@ export const activeCheckIns = (sql: SqlClient.SqlClient, orgId: KinOrgId) =>
     WHERE s.org_id = ${orgId} AND s.check_in = 1 AND s.deleted_at IS NULL
     GROUP BY s.schedule_id ORDER BY s.schedule_id`;
 
+/** What anyone but its person reads for a schedule set in their private turn. */
+export const PRIVATE_SCHEDULE_TITLE = "Private schedule";
+
 export const scheduleRows = Effect.fn("KinScheduled.rows")(function* (
   sql: SqlClient.SqlClient,
   orgId: KinOrgId,
@@ -144,13 +147,19 @@ export const scheduleRows = Effect.fn("KinScheduled.rows")(function* (
   } = {},
 ) {
   const nativeTable = (yield* isSealed) ? "kin_replay_native_schedules" : "scheduled_tasks";
+  // One set in a turn private to its person (`private_to`): anyone else reads only that it exists.
+  const hidden =
+    filter.reader === undefined
+      ? sql`0`
+      : sql`(s.private_to IS NOT NULL AND s.private_to <> ${filter.reader})`;
   const where = (id: string, owner: string) =>
     sql`${filter.id === undefined ? sql`` : sql`AND ${sql.literal(id)} = ${filter.id}`}
       ${filter.owner === undefined ? sql`` : sql`AND ${sql.literal(owner)} = ${filter.owner}`}`;
   return yield* sql<SourceRow>`WITH source AS (
     SELECT s.org_id, 'native:' || s.schedule_id AS id, 'native' AS kind, s.schedule_id AS item_id,
-      s.said_by AS owner_id, s.agent_id, s.chat_id, n.title,
-      CASE WHEN s.content_sha256 IS NULL THEN '' ELSE n.prompt END AS words,
+      s.said_by AS owner_id, s.agent_id, s.chat_id,
+      CASE WHEN ${hidden} THEN ${PRIVATE_SCHEDULE_TITLE} ELSE n.title END AS title,
+      CASE WHEN s.content_sha256 IS NULL OR ${hidden} THEN '' ELSE n.prompt END AS words,
       COALESCE(s.pending_enabled, n.enabled) AS on_switch, ${nativeSetupMissing(sql)} AS setup_missing,
       json_extract(n.schedule_json, '$.type') = 'once' AND n.next_run_at IS NULL
         AND n.last_run_at IS NOT NULL AS completed,

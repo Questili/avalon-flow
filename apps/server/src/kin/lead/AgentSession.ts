@@ -23,7 +23,7 @@ import { aborted, effectiveAudience, SESSION_REFUSAL, SHARED_THREAD_PREFIX } fro
 import { markFileRead, markOutside, outsideRead, OUTSIDE_TOOLS } from "./OutsideContent.ts";
 import { PAGE_NOT_GIVEN } from "../sales/text.ts";
 import { type CompanyWork, KinAgentSessionPolicy, workOfId } from "./sessionPolicy.ts";
-import { isLeadTool, listedOnSharedThread } from "./SharedTools.ts";
+import { isLeadTool, listedOnSharedThread, secretAddressee } from "./SharedTools.ts";
 import { BILLS_REFUSAL, BILLS_THREAD_PREFIX, BILLS_TOOLS } from "./billsOnly.ts";
 import { TRIAGE_REFUSAL, TRIAGE_THREAD_PREFIX, TRIAGE_TOOLS } from "./outsideTriage.ts";
 import {
@@ -358,6 +358,17 @@ export const visibleOnKinEndpoint = Effect.fn("KinAgentSession.visible")(functio
   if (threadId.startsWith(BILLS_THREAD_PREFIX)) return BILLS_TOOLS.has(name);
   if (threadId.startsWith(TRIAGE_THREAD_PREFIX)) return TRIAGE_TOOLS.has(name);
   const shared = threadId.startsWith(SHARED_THREAD_PREFIX);
+  if (shared && name === "request_secret" && !threadId.startsWith(REVIEW_THREAD_PREFIX)) {
+    const services = Option.flatMap(yield* Effect.serviceOption(KinServer), (kin) => kin.services);
+    if (Option.isNone(services)) return false;
+    const sql = Context.get(services.value, SqlClient.SqlClient);
+    return yield* governingTurn(threadId).pipe(
+      Effect.flatMap((turn) => (turn === undefined ? Effect.undefined : secretAddressee(turn))),
+      Effect.provideService(SqlClient.SqlClient, sql),
+      Effect.map((person) => person !== undefined),
+      Effect.orElseSucceed(() => false),
+    );
+  }
   if (
     threadId.startsWith(REVIEW_THREAD_PREFIX)
       ? !REVIEW_TOOLS.has(name) &&

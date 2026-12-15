@@ -351,7 +351,7 @@ it.effect("stripQuotes forgets pins after a committed erasure even if the next s
 );
 
 it.effect("leaverChatOwn atomically purges departing person's private memory scope", () =>
-  withWriterEnv(({ store, sql }) =>
+  withWriterEnv(({ store, sql, memory }) =>
     Effect.gen(function* () {
       const privateScope = kinPrivateScopeId(leaverA);
       yield* store.write(
@@ -362,6 +362,15 @@ it.effect("leaverChatOwn atomically purges departing person's private memory sco
         { orgId: orgA, scopeId: KIN_SCOPE_COMPANY, path: "MEMORY.md" },
         { content: "Company shared memory", by: "agent", admitted: new Set([KIN_SCOPE_COMPANY]) },
       );
+      // An item saved private to them (`private_to`), in its first and a later version.
+      const theirs = { orgId: orgA, scopeId: KIN_SCOPE_COMPANY, path: "claims/own-mail.md" };
+      const company = new Set([KIN_SCOPE_COMPANY]);
+      for (const words of ["Leaver's dentist", "Leaver's dentist, moved"])
+        yield* store.write(theirs, {
+          content: `---\nid: own-mail\nprivate_to: ${leaverA}\n---\n${words}\n`,
+          by: "agent",
+          admitted: company,
+        });
 
       yield* leaverChatOwn({
         orgId: orgA,
@@ -389,6 +398,12 @@ it.effect("leaverChatOwn atomically purges departing person's private memory sco
           new Set([KIN_SCOPE_COMPANY]),
         ),
       ).toBe("Company shared memory");
+      expect(yield* store.read(theirs, company)).toBe("");
+      // Only the emptied text is left: both versions that held their words are gone.
+      const kept = yield* store.history(theirs, company);
+      expect(kept.map((version) => version.byKind)).toEqual(["system"]);
+      // Review: its emptied slot keeps the id taken, so a new item never lands on it.
+      expect((yield* memory.takenIds!(orgA)).has("own-mail")).toBe(true);
     }),
   ),
 );
@@ -416,6 +431,18 @@ it.effect(
           ),
         ).toBe(dreamContent);
 
+        // Review: the stored index is built for no one reader, so a private item stays out of it.
+        yield* store.write(
+          { orgId: orgA, scopeId: KIN_SCOPE_COMPANY, path: "claims/clm-private.md" },
+          {
+            content: claimMd({ id: "clm-private", title: "INVENTED-PRIVATE-INDEX-904" }).replace(
+              "links: []",
+              `links: []\nprivate_to: "${leaverA}"`,
+            ),
+            by: "agent",
+            admitted: new Set([KIN_SCOPE_COMPANY]),
+          },
+        );
         let landedCommit: string | undefined;
         yield* writer.landDream(orgA, {
           base: base.head,
@@ -430,6 +457,12 @@ it.effect(
         expect((yield* memory.readItem(orgA, KinMemoryItemId.make("clm-dream"))).head.title).toBe(
           "Dreamed insight",
         );
+        const index = yield* store.read(
+          { orgId: orgA, scopeId: KIN_SCOPE_COMPANY, path: "INDEX.md" },
+          new Set([KIN_SCOPE_COMPANY]),
+        );
+        expect(index).toContain("Dreamed insight");
+        expect(index).not.toContain("INVENTED-PRIVATE-INDEX-904");
 
         yield* writer.deleteDreamBranch(orgA, "dream/2026-12-11");
         expect(

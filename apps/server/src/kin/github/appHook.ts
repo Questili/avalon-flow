@@ -14,7 +14,7 @@ import * as SqlClient from "effect/sql/SqlClient";
 
 import * as ServerSecretStore from "../../auth/ServerSecretStore.ts";
 import type { PersonIdentity } from "../chat/KinIdentity.ts";
-import { ownerLevel } from "../people/KinAccess.ts";
+import { holds } from "../people/handoverRows.ts";
 import { publicAddress } from "../publicAddress.ts";
 import { hookSecretName, hookSetName } from "./appKey.ts";
 import { repoList } from "./githubWatchStore.ts";
@@ -324,7 +324,7 @@ export const make = Effect.gen(function* () {
     const person = people.find((entry) => entry.orgId === orgId);
     if (
       person === undefined ||
-      !(yield* ownerLevel(orgId, person.personId).pipe(
+      !(yield* holds(orgId, person.personId, "connections").pipe(
         Effect.provideService(SqlClient.SqlClient, sql),
         Effect.orElseSucceed(() => false),
       ))

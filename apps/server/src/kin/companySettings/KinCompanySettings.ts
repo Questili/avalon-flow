@@ -17,14 +17,17 @@ import type { PersistenceSqlError } from "../../persistence/Errors.ts";
 import type { PersonIdentity } from "../chat/KinIdentity.ts";
 import { KinRefreshObserver } from "../chat/KinRefreshHub.ts";
 import { ownerLevel } from "../people/KinAccess.ts";
-import { REFUSAL_WORDS } from "../refusalWords.ts";
+import { holds } from "../people/handoverRows.ts";
 
 const decodeDocument = Schema.decodeUnknownEffect(Schema.fromJsonString(Schema.JsonObject));
 const decodeValues = Schema.decodeUnknownEffect(KinCompanySettingsValues);
 const encodeDocument = Schema.encodeEffect(
   Schema.fromJsonString(Schema.StructWithRest(KinCompanySettingsValues, [Schema.JsonObject])),
 );
-const notAllowed = new KinChatError({ reason: "not_allowed", message: REFUSAL_WORDS.ownerOnly });
+const notAllowed = new KinChatError({
+  reason: "not_allowed",
+  message: "You need the Company handover to manage company settings.",
+});
 const invalid = new KinChatError({
   reason: "invalid_state",
   message: "Invalid company settings.",
@@ -77,14 +80,14 @@ const make = Effect.gen(function* () {
     return (yield* read(orgId)).current;
   });
 
-  const requireOwner = Effect.fn("KinCompanySettings.requireOwner")(function* (
+  const requireCompany = Effect.fn("KinCompanySettings.requireCompany")(function* (
     people: ReadonlyArray<PersonIdentity>,
     orgId: KinOrgId,
   ) {
     const person = people.find((candidate) => candidate.orgId === orgId);
     if (
       person === undefined ||
-      !(yield* ownerLevel(orgId, person.personId).pipe(
+      !(yield* holds(orgId, person.personId, "company").pipe(
         Effect.provideService(SqlClient.SqlClient, sql),
       ))
     )
@@ -108,13 +111,13 @@ const make = Effect.gen(function* () {
       people: ReadonlyArray<PersonIdentity>,
       orgId: KinOrgId,
     ) {
-      yield* requireOwner(people, orgId);
+      yield* requireCompany(people, orgId);
       return yield* get(orgId);
     }),
     set: Effect.fn("KinCompanySettings.set")(
       function* (people: ReadonlyArray<PersonIdentity>, input: KinCompanySettingsSetInput) {
         const { orgId, key, value, rev } = input;
-        yield* requireOwner(people, orgId);
+        yield* requireCompany(people, orgId);
         const { current, document } = yield* read(orgId);
         if (rev !== current.rev)
           return yield* new KinChatError({

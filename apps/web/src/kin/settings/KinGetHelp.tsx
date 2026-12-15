@@ -60,7 +60,7 @@ function KinGetHelpDialog(props: {
     environmentId === null ? noAccess : kinAccessAtom(connectionAtomRuntime, environmentId),
   );
   // Only the owner and co-owners read the host's status, as Settings' attention dot does.
-  const statusAllowed = useAtomValue(kinClient.hostFreeSpace.permissionAtom(environmentId));
+  const statusAllowed = useAtomValue(kinClient.hostStatusRead.permissionAtom(environmentId));
   const statusRead = useAtomValue(
     !statusAllowed || props.target === null
       ? noStatus

@@ -7,7 +7,7 @@ import {
   KinChatError,
   KinRpcs,
   WsRpcGroup,
-  kinOwnerLevel,
+  kinHandoverAccess,
   authScopeRequiredResponse,
   kinAccessAllows,
   kinRpcAccess,
@@ -169,14 +169,14 @@ export const forPerson =
   (session: AuthenticatedSession, services: Option.Option<Context.Context<Services>>) =>
   (error: EnvironmentAuthorizationError | KinChatError) =>
     isKinChatError(error) && isCountryFirst(error) && Option.isSome(services)
-      ? kindOf(session, services.value).pipe(
-          Effect.map(({ kind }) => kind),
-          Effect.orElseSucceed(() => undefined),
-          Effect.flatMap((kind) =>
+      ? kindOf(session, services.value, true).pipe(
+          Effect.map(({ kind, held }) => kinAccessAllows(kind, kinHandoverAccess("company"), held)),
+          Effect.orElseSucceed(() => false),
+          Effect.flatMap((canChoose) =>
             Effect.fail(
               new KinChatError({
                 reason: "invalid_state",
-                message: countryFirstForPerson(kinOwnerLevel(kind)),
+                message: countryFirstForPerson(canChoose),
               }),
             ),
           ),

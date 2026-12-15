@@ -2269,8 +2269,8 @@ const make = Effect.gen(function* () {
         const at = yield* now;
         const updated = yield* repo.updateWidget({
           ...widget,
-          // Social's cards quote drafts that only owner-level readers may see.
-          audience: ownerCard ? "owner" : "chat",
+          // Social checked every reader in this tap's transaction.
+          audience: "chat",
           state: applied.state,
           ...(socialTap?.action !== "confirm" ? {} : { awaiting: [] }),
           expectedRevision: widget.revision,

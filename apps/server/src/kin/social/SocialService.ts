@@ -53,9 +53,10 @@ import { mailboxPerson } from "../connections/turnMailbox.ts";
 import { KinDocRenderer } from "../gendocs/render.ts";
 import { resolveLead } from "../lead/LeadMemory.ts";
 import { readableFrom } from "../chat/sharing.ts";
-import { aborted, effectiveAudience, turnChat } from "../lead/Audience.ts";
+import { aborted, turnHolds, turnChat } from "../lead/Audience.ts";
 import { markOutside } from "../lead/OutsideContent.ts";
 import { ownerLevel } from "../people/KinAccess.ts";
+import { holds } from "../people/handoverRows.ts";
 import { textLocale } from "../work/companyProfile.ts";
 import { dayIn } from "../work/money.ts";
 import { ownerZone } from "../work/recordRows.ts";
@@ -299,11 +300,14 @@ const make = Effect.fn("KinSocial.make")(function* (provider: SocialProvider) {
   const ownerOf = Effect.fn("KinSocial.ownerOf")(function* (
     people: ReadonlyArray<PersonIdentity>,
     orgId: KinOrgId,
+    takesKey = false,
   ) {
     const person = people.find((one) => one.orgId === orgId);
     if (person === undefined) return yield* notAllowed("Only owners manage social accounts.");
-    if (!(yield* ownerLevel(orgId, person.personId)))
-      return yield* notAllowed("Only owners manage social accounts.");
+    const allowed = takesKey
+      ? ownerLevel(orgId, person.personId)
+      : holds(orgId, person.personId, "connections");
+    if (!(yield* allowed)) return yield* notAllowed("Only owners manage social accounts.");
     return person;
   });
 
@@ -380,7 +384,7 @@ const make = Effect.fn("KinSocial.make")(function* (provider: SocialProvider) {
     people: ReadonlyArray<PersonIdentity>,
     input: KinSocialCheckInput,
   ) {
-    yield* ownerOf(people, input.orgId);
+    yield* ownerOf(people, input.orgId, true);
     if (yield* isSealed)
       return yield* invalid("Connecting social accounts is off in a sealed replay.");
     const now = yield* Clock.currentTimeMillis;
@@ -880,7 +884,7 @@ const make = Effect.fn("KinSocial.make")(function* (provider: SocialProvider) {
     return (
       !(yield* aborted(lead)) &&
       (yield* isSocialSeat(lead.orgId, lead.agentId)) &&
-      (yield* effectiveAudience(lead)) === "owner_only"
+      (yield* turnHolds(lead, "connections"))
     );
   });
 
