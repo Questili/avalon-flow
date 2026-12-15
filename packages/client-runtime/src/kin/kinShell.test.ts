@@ -241,17 +241,17 @@ describe("kinSectionNamed", () => {
     expect(kinSearchPlaceholder(off("clients", "invoices"))).toBe("Search tasks, docs and money");
     expect(kinSearchPlaceholder(off("money"))).toBe("Search tasks, clients and docs");
     expect(kinSearchHint({ all: false, leads: [], money: true }, defaults).detail).toBe(
-      "Tasks, clients, contacts, projects, docs and money you can see, by any words in them or an identifier like W-12. Chat messages aren't searched here.",
+      "Tasks, clients, contacts, projects, docs and money you can see, by any words in them or an identifier like W-12. Messages in your chats too.",
     );
     expect(kinSearchHint({ all: true, leads: [], money: true }, defaults).detail).toBe(
-      "Tasks, clients, contacts, projects, docs, money, and the decisions your agents remember, by any words in them or an identifier like W-12. Chat messages aren't searched here.",
+      "Tasks, clients, contacts, projects, docs, money, and the decisions your agents remember, by any words in them or an identifier like W-12. Messages in your chats too.",
     );
   });
 
   it("names money only to someone who can open it", () => {
     expect(kinSearchPlaceholder(defaults, false)).toBe("Search tasks, clients and docs");
     expect(kinSearchHint({ all: false, leads: [], money: true }, defaults, false).detail).toBe(
-      "Tasks, clients, contacts, projects and docs you can see, by any words in them or an identifier like W-12. Chat messages aren't searched here.",
+      "Tasks, clients, contacts, projects and docs you can see, by any words in them or an identifier like W-12. Messages in your chats too.",
     );
   });
 });

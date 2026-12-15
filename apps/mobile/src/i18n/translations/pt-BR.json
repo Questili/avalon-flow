@@ -8427,6 +8427,25 @@
   "1eff1b3f7992256f": "Entrar com este link em vez disso",
   "76d455336ce548ad": "Não foi possível carregar os dispositivos",
   "7bf658f8048ebff7": "Seus dispositivos",
+  "63d18a156d3f56c8": "Sair deste navegador",
+  "e78bdb5d05357f3a": "Sair deste celular",
+  "733d526d1cd6ac2c": "Sair deste navegador?",
+  "462c401f9a008d79": "Sair deste celular?",
+  "fef9ac44fe7506f6": "Sua equipe e as conversas dela continuam como estão.",
+  "7be83f8f805ae534": "Não foi possível sair. Nada mudou.",
+  "b4dd0d8067ac875f": [
+    [
+      "count",
+      "plural",
+      {
+        "one": ["Você continua conectado em ", ["count"], " outro dispositivo."],
+        "other": ["Você continua conectado em ", ["count"], " outros dispositivos."]
+      }
+    ]
+  ],
+  "5d96b44bc819fed8": "Este é o último dispositivo conectado com a sua conta. Para voltar, use seu código de recuperação ou um novo link de acesso do computador onde seu Avalon Flow roda.",
+  "92959ef4b18eb5c0": "Este é o último dispositivo conectado com a sua conta. Para voltar, você vai precisar de um novo link de acesso do computador onde seu Avalon Flow roda, ou de um código de recuperação criado antes.",
+  "3faca3e42e26a2dc": "Este link expirou. Crie um novo para o dispositivo.",
   "6762a8f0a8394ec0": "Desconectado de propósito. Ele só pode entrar de novo depois que você permitir a volta dele.",
   "036093e877d1ec68": "Se ele ainda estiver conectado à sua conta do T3 Connect, permitir a volta deixa que ele entre de novo sem um novo link.",
   "98bec5786ed903a4": "Desconectado de propósito. Só o dono pode permitir a volta dele.",
@@ -8441,6 +8460,7 @@
   "720bfb9de982ef26": "Por enquanto, só a pessoa que administra este espaço de trabalho pode lê-los.",
   "0918f8fb8164c9f4": "Este documento não está mais aqui",
   "1e9f4ccf76391950": "Abra Arquivos para ver o que há agora.",
+  "84173d68900b5a55": "Mensagens",
   "eaf8ab7dd440d5c3": "Arquivos recentes",
   "be7aa6291684e216": "Visualização em grade",
   "15f5f03f58a86ce7": "Visualização em lista",
@@ -12918,7 +12938,7 @@
   "9ff6445e740ca2d1": "Pesquisa indisponível",
   "870c18de8319c3fd": "Esta conta não permite pesquisar no trabalho desta equipe.",
   "e55b8c3bda430b8c": "Nome ou ID",
-  "270a75d75826e622": "Tente um nome ou ID, como W-12. A pesquisa não inclui mensagens de chat.",
+  "b1d197616747ee0c": "Tente um nome, um ID como W-12 ou palavras de um chat.",
   "4a37eeb3e7404b3e": ["Outras pastas em ", ["name"]],
   "6d960e309516f235": ["Delete ", ["title"], "?"],
   "271a68d16e86b149": "Delete group",
@@ -15651,6 +15671,7 @@
   "480f3a46839b09f6": "Reenviar mensagens pendentes",
   "53b1fcb426022b74": "De todos os seus chats neste computador, começando pelas mensagens mais antigas.",
   "37605504d713e342": "Reenvio solicitado.",
+  "089faecd772c96a1": "Mensagem enviada.",
   "45cfb56a9299d772": "Não foi possível reenviar as mensagens pendentes.",
   "f10aa55a563e2dc2": "Message actions",
   "0eb979abe083ba72": ["Message: ", ["excerpt"]],
@@ -15692,6 +15713,7 @@
   "48ec7d9a746fbf63": "Ainda não há mais ninguém na equipe.",
   "b127ec892326e487": "Chats de tarefas",
   "a665dea0f757d0db": "Chat de tarefa",
+  "d23d7bf305ad8d5a": "Chat de tarefa atrasada",
   "3e11a40337072e0c": "Abre a tarefa",
   "d60d765c10a63646": "Abre o chat",
   "507850bbe333d541": "Você não pode mais ver esse chat. O que você estava escrevendo foi copiado.",

@@ -19,7 +19,7 @@ import type { PersonIdentity } from "../chat/KinIdentity.ts";
 import * as Crm from "./crm.ts";
 import { fieldText, parseFields } from "./lists.ts";
 import { inList } from "./ownerWork.ts";
-import { read, reader, switchedOn } from "./ownerClients.ts";
+import { contactNamed, read, reader, switchedOn } from "./ownerClients.ts";
 import { notFound, selectRecords, type RecordRow } from "./recordRows.ts";
 import { companyTags, spellingsOf } from "./tags.ts";
 import { crmSeenBy, crmVisible, personSees, teamVisible, type KinViewer } from "./teamView.ts";
@@ -189,9 +189,7 @@ const contactsOf = Effect.fn("KinWork.list.contacts")(function* (
     const contact = Crm.toContact(row);
     const lookedAfterBy = (names.get(ownerOf.get(row.partyId ?? "") ?? "") ??
       "") as KinContactListRow["lookedAfterBy"];
-    if (details) return { ...contact, lookedAfterBy };
-    const { tags: _tags, ...named } = contact;
-    return { ...named, email: null, phone: null, emails: [], phones: [], lookedAfterBy };
+    return { ...(details ? contact : contactNamed(contact)), lookedAfterBy };
   });
   return {
     contacts,

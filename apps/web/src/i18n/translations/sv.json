@@ -18,6 +18,8 @@
   "f8784a9d48fa1b75": "Använd en återställningskod",
   "541f87189ef62a0b": "Har du förlorat dina enheter? Din återställningskod loggar in den här enheten som du. Den fungerar en gång.",
   "4d02ecdf17d79789": "Avalon Flow-adress",
+  "074f0dda912f5dac": "Ange ditt teams adress. Koden skriver du på nästa sida.",
+  "8654469c03047b7a": "Det där är ingen adress. Kontrollera att den är rätt skriven.",
   "fe3c4184ba7b83b7": "Koden fungerade inte. Kontrollera att den är rätt skriven.",
   "2b833989e6734e15": "Det gick inte att nå Avalon Flow på den adressen.",
   "05ed65ee4d8ecdf6": "Koden godkändes. Den är förbrukad nu, så skapa en ny under Dina enheter när du är inloggad.",
@@ -3849,6 +3851,26 @@
   "744985ab3a0d1e4e": "Avbryt",
   "76d455336ce548ad": "Det gick inte att läsa in enheterna",
   "7bf658f8048ebff7": "Dina enheter",
+  "63d18a156d3f56c8": "Logga ut från den här webbläsaren",
+  "e78bdb5d05357f3a": "Logga ut från den här telefonen",
+  "733d526d1cd6ac2c": "Logga ut från den här webbläsaren?",
+  "462c401f9a008d79": "Logga ut från den här telefonen?",
+  "fef9ac44fe7506f6": "Ditt team och dess chattar förblir som de är.",
+  "505a2a9deaa8fa0e": "Logga ut",
+  "7be83f8f805ae534": "Det gick inte att logga ut. Inget ändrades.",
+  "b4dd0d8067ac875f": [
+    [
+      "count",
+      "plural",
+      {
+        "one": ["Du förblir inloggad på ", ["count"], " annan enhet."],
+        "other": ["Du förblir inloggad på ", ["count"], " andra enheter."]
+      }
+    ]
+  ],
+  "5d96b44bc819fed8": "Det här är den sista enheten där du är inloggad. För att komma tillbaka använder du din återställningskod eller en ny inloggningslänk från datorn där ditt Avalon Flow körs.",
+  "92959ef4b18eb5c0": "Det här är den sista enheten där du är inloggad. För att komma tillbaka behöver du en ny inloggningslänk från datorn där ditt Avalon Flow körs, eller en återställningskod som du har skapat innan.",
+  "3faca3e42e26a2dc": "Den här länken har gått ut. Skapa en ny för enheten.",
   "6762a8f0a8394ec0": "Utloggad med avsikt. Den kan inte logga in igen förrän du släpper in den igen.",
   "036093e877d1ec68": "Om den fortfarande är inloggad på ditt T3 Connect-konto kan den logga in igen utan ny länk när du släppt in den.",
   "98bec5786ed903a4": "Utloggad med avsikt. Bara ägaren kan släppa in den igen.",
@@ -3864,6 +3886,7 @@
   "720bfb9de982ef26": "Just nu kan bara personen som driver den här arbetsytan läsa dem.",
   "0918f8fb8164c9f4": "Det här dokumentet finns inte längre här",
   "1e9f4ccf76391950": "Öppna Filer för att se vad som finns nu.",
+  "84173d68900b5a55": "Meddelanden",
   "eaf8ab7dd440d5c3": "Senaste filer",
   "be7aa6291684e216": "Rutnätsvy",
   "15f5f03f58a86ce7": "Listvy",
@@ -25523,5 +25546,9 @@
   "53397f46cf3e1882": "Betalda",
   "6eb3f2da699aca99": "Godkända",
   "6ceb2b1912551889": "Stängda",
-  "924fa2414ba4bdcf": "Att betala"
+  "924fa2414ba4bdcf": "Att betala",
+  "c76c3a8105e439f3": "Visa alternativ",
+  "2824efb5d344ebb9": "Vy",
+  "338b2d08f8cf87d1": ["Nytt svar från ", ["name"]],
+  "2536ef25a1531f9a": [["name"], " vald"]
 }

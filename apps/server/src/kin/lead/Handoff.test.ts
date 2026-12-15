@@ -10,6 +10,7 @@ import {
   type KinChatError,
   type KinChatId,
   type KinEvent,
+  KinFileId,
   KinMemoryItemId,
   KinMessageId,
   type KinOrgId,
@@ -1474,6 +1475,21 @@ it.effect(
               "Dev Kulkarni and Chief of staff can't message each other here, so nothing was sent. The owner can lift that.",
           },
         );
+        assert.lengthOf(sent, 2);
+        // Refused over a file, nothing was tried: no "Couldn't reach Zoya" line is owed for it.
+        const noFile = yield* Effect.flip(
+          handoff.relay(
+            scopeFor(chief),
+            { ...answer, files: [KinFileId.make("F-999999999")] },
+            postTo,
+            (attempt) => Effect.sync(() => attempted.push(attempt)),
+          ),
+        );
+        assert.strictEqual(
+          noFile.message,
+          "Avalon Flow couldn't find F-999999999 in Files. Nothing was sent.",
+        );
+        assert.lengthOf(attempted, 1);
         assert.lengthOf(sent, 2);
 
         // Zoya's own turn: her request waits on the owner in his chat, in her words.

@@ -22,6 +22,7 @@ const READERS: Record<string, readonly [human: number, provenance: number, key: 
   "kin/chat/KinChatService.ts": [6, 0, 0, SHOWN],
   "kin/chat/KinGroups.ts": [1, 0, 0, SHOWN],
   "kin/chat/inboxGroupRows.ts": [1, 0, 0, SHOWN],
+  "kin/chat/messageSearch.ts": [4, 0, 0, SHOWN],
   "kin/chat/messageView.ts": [1, 0, 0, SHOWN],
   "kin/chat/systemNotice.ts": [1, 2, 0, SHOWN],
   "kin/connections/Sending.ts": [1, 0, 0, SHOWN],

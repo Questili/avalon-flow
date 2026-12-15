@@ -22,6 +22,7 @@ import {
   useKinSpaceTabs,
 } from "./KinSpaceSlots";
 
+import { KinMoneyLedgerChips } from "./KinMoneyLedgers";
 import { kinSpaceCommandsOf } from "./state/kinSpaceCommands";
 import { kinSpaceMoneyParts, type KinSpaceKit } from "./state/kinSpaceKit";
 
@@ -34,6 +35,9 @@ const host = vi.hoisted(() => ({
 vi.mock("@react-navigation/native", () => ({ useNavigation: () => ({ navigate: host.navigate }) }));
 vi.mock("react-native", () => ({
   View: ({ children }: Children) => <div>{children}</div>,
+  ScrollView: ({ children, horizontal }: Children & { horizontal?: boolean }) => (
+    <div data-scroll={horizontal ? "sideways" : "down"}>{children}</div>
+  ),
   Pressable: ({
     children,
     onPress,
@@ -626,4 +630,38 @@ it("opens the whole deal only for a bare deal slot or an older link", () => {
   expect(kinSpaceStandaloneDeal(body, "old")).toBe(true);
   expect(kinSpaceStandaloneDeal(body, "details")).toBe(false);
   expect(kinSpaceStandaloneDeal(body, "context")).toBe(false);
+});
+
+it("puts Quotes beside Invoices for whoever the host sends quotes, on one line that scrolls sideways", async () => {
+  const list = (id: string) => ({ list: id, name: id, builtIn: true, states: [] }) as never;
+  const onOpenList = vi.fn();
+  const container = document.createElement("div");
+  const root = createRoot(container);
+  const draw = (lists: ReadonlyArray<never>) =>
+    act(async () =>
+      root.render(
+        <KinMoneyLedgerChips
+          lists={lists}
+          invoicesOn
+          onOpenList={onOpenList}
+          onReports={() => {}}
+        />,
+      ),
+    );
+  try {
+    // The owner and a co-owner: the host sends them every Money list.
+    await draw([list("invoices"), list("quotes"), list("expenses")]);
+    const strip = container.querySelector('[data-scroll="sideways"]');
+    expect(strip?.textContent).toBe("OverviewInvoicesQuotesExpensesBillsReports");
+    const quotes = [...container.querySelectorAll("button")].find(
+      (b) => b.textContent === "Quotes",
+    );
+    await act(async () => quotes?.click());
+    expect(onOpenList).toHaveBeenCalledWith(expect.objectContaining({ list: "quotes" }));
+    // A member without Money: the host sends no Money list, so no Quotes.
+    await draw([]);
+    expect(container.textContent).toBe("OverviewReports");
+  } finally {
+    await act(async () => root.unmount());
+  }
 });

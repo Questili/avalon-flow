@@ -205,6 +205,8 @@ describe("A picker past the first page", () => {
       </AppAtomRegistryProvider>,
     );
     const client = page.getByRole("combobox", { name: "Client" });
+    // Its list button has a name a screen reader can say.
+    await expect.element(page.getByRole("button", { name: "Show options" })).toBeInTheDocument();
     await userEvent.click(client);
     await userEvent.fill(client, "zephyr");
     await userEvent.click(page.getByRole("option", { name: "Zephyr Kitchens" }));

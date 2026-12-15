@@ -9,10 +9,8 @@ import { kinNow } from "@t3tools/client-runtime/kin/kinNow";
 import {
   KIN_MONEY_HOME,
   KIN_MONEY_HOME_COPY,
-  KIN_MONEY_TAB_LABELS,
   kinLookItems,
   kinMoneyLatePart,
-  kinMoneyTabs,
   kinBankHero,
   kinMonthFold,
   kinNextDaysLine,
@@ -29,7 +27,6 @@ import { Pressable, View } from "react-native";
 import { SymbolView } from "../../components/ui/AppSymbol";
 import { AppText as Text } from "../../components/ui/AppText";
 import { Button } from "../../components/ui/Button";
-import { Chip } from "../../components/ui/Chip";
 import { ListActionRow } from "../../components/ui/ListActionRow";
 import { KinStatusChip } from "./components/KinStatusChip";
 import { ListSection } from "../../components/ui/ListSection";
@@ -44,6 +41,7 @@ import {
 } from "./components/KinSkeletons";
 import { kinLines, useKinTextGrows } from "./components/kinTextGrows";
 import { KinPartnersToName } from "./KinMoneyAnswers";
+import { KinMoneyLedgerChips } from "./KinMoneyLedgers";
 import { kinClient } from "./state/kinClient";
 import { useKinAskAgent, useKinRates } from "./state/useKinMoney";
 import { useKinCash, useKinOutlook } from "./state/useKinMoneyAnswers";
@@ -624,39 +622,14 @@ export function KinMoneyLedgers(
     readonly onOpenList: (open: KinListOpen) => void;
   },
 ) {
-  const m = useMessages();
   const openPage = useKinOpenMoneyPage(props);
-  const tabs = kinMoneyTabs(props.lists, props.invoicesOn);
   return (
-    <View
-      accessibilityLabel={props.title ?? m(KIN_MONEY_HOME_COPY.ledgers)}
-      className="flex-row flex-wrap gap-2"
-    >
-      {props.title ? (
-        <Text textRole="footnote" className="w-full font-t3-medium text-foreground-muted">
-          {props.title}
-        </Text>
-      ) : null}
-      {tabs.map((tab) => {
-        const { open } = tab;
-        return (
-          <Chip
-            key={tab.id}
-            label={m(KIN_MONEY_TAB_LABELS[tab.id])}
-            selected={tab.id === "overview"}
-            {...(tab.id === "overview"
-              ? {}
-              : {
-                  onPress:
-                    tab.id === "reports"
-                      ? () => openPage("setup")
-                      : () => {
-                          if (open !== null) props.onOpenList(open);
-                        },
-                })}
-          />
-        );
-      })}
-    </View>
+    <KinMoneyLedgerChips
+      title={props.title}
+      lists={props.lists}
+      invoicesOn={props.invoicesOn}
+      onOpenList={props.onOpenList}
+      onReports={() => openPage("setup")}
+    />
   );
 }

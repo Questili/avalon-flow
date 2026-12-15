@@ -21,7 +21,7 @@ import { useKinResultReturn } from "./components/KinResultReturn";
 import { KinSearchHits } from "./components/KinSearchHits";
 import { KinTaskChatHits, useKinTaskChatHits } from "./components/KinTaskDiscuss";
 import { KinWorkFrame, KinWorkToggleRow } from "./components/KinWorkPieces";
-import { useKinOpenHit } from "./state/kinWorkLink";
+import { useKinOpenHit, useKinWorkLink } from "./state/kinWorkLink";
 import { useKinSearch } from "./state/useKinDocs";
 import type { KinWorkTarget } from "./state/useKinWork";
 
@@ -93,6 +93,7 @@ function KinSearch(props: SearchProps & { readonly me: KinAccessMeResult }) {
   const { scrollRef } = place;
   const input = useRef<TextInputInstance>(null);
   const open = useKinOpenHit(props);
+  const openRecord = useKinWorkLink();
   const taskChats = useKinTaskChatHits(
     props.environmentId,
     props.orgId,
@@ -129,7 +130,7 @@ function KinSearch(props: SearchProps & { readonly me: KinAccessMeResult }) {
       {inline ? null : closedToggle}
       {!words ? (
         <Text textRole="footnote" className="px-1 text-foreground-muted">
-          {gt`Try a name or ID, like W-12. Chat messages aren’t included.`}
+          {gt`Try a name, an ID like W-12, or words from a chat.`}
         </Text>
       ) : (
         <View className="-mx-4">
@@ -143,6 +144,15 @@ function KinSearch(props: SearchProps & { readonly me: KinAccessMeResult }) {
             shell={props.me.shell}
             onRetry={search.retry}
             onOpen={open}
+            // A message opens its chat at that message, as a notice's tap does.
+            onOpenMessage={(row) =>
+              openRecord("KinChat", {
+                environmentId: String(props.environmentId),
+                orgId: String(props.orgId),
+                chatId: String(row.chatId),
+                message: row.messageId,
+              })
+            }
             quietWhenNone={taskChats.length > 0}
           />
         </View>

@@ -165,19 +165,28 @@ export function createKinWorkRefreshTriggers<R, ER>(
   runtime: Atom.AtomRuntime<EnvironmentRegistry.EnvironmentRegistry | R, ER>,
   live: (target: KinWorkTarget) => Atom.Atom<AsyncResult.AsyncResult<KinWorkLive, unknown>>,
 ) {
-  return (lists: KinWorkListsCovered, also?: (target: KinWorkTarget) => Atom.Atom<unknown>) =>
-    (target: KinWorkTarget) => {
+  return <A = unknown>(
+    lists: KinWorkListsCovered,
+    also?: (target: KinWorkTarget) => Atom.Atom<unknown>,
+    movedOf?: (held: KinWorkLive, get: { readonly once: <T>(atom: Atom.Atom<T>) => T }) => number,
+  ) =>
+    (target: KinWorkTarget, _cache?: Atom.Atom<A>) => {
       let firstReach: string | undefined;
+      let firstEpoch: number | undefined;
       return Atom.make((get) => {
         const { environmentId } = target;
         const held = AsyncResult.getOrElse(
           get(live({ environmentId, input: { orgId: target.input.orgId } })),
           () => null,
         );
-        const moved = held === null ? 0 : kinWorkListsMoved(held, lists);
+        const moved =
+          held === null ? 0 : movedOf ? movedOf(held, get) : kinWorkListsMoved(held, lists);
         const topic = also === undefined ? "" : String(get(also(target)));
-        // A new epoch reads everything again, even where its number happens to match the old one.
-        const epoch = held?.rows?.epoch ?? 0;
+        // Learning the initial epoch when the Work stream first connects is not a restart;
+        // only a later epoch bump reads everything again.
+        const rawEpoch = held?.rows?.epoch;
+        if (rawEpoch !== undefined) firstEpoch ??= rawEpoch;
+        const epoch = rawEpoch === undefined || rawEpoch === firstEpoch ? 0 : rawEpoch;
         // A host that streams rows resumes from its number; an older one's reads follow each session.
         const sessions = get(environmentSessionGenerationAtom(runtime, environmentId));
         const unresumed = held?.rows === null ? Math.max(0, sessions - 1) : 0;

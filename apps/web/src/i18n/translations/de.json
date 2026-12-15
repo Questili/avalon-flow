@@ -18,6 +18,8 @@
   "f8784a9d48fa1b75": "Wiederherstellungscode verwenden",
   "541f87189ef62a0b": "Geräte verloren? Dein Wiederherstellungscode meldet dieses Gerät als dich an. Er funktioniert einmal.",
   "4d02ecdf17d79789": "Avalon Flow-Adresse",
+  "074f0dda912f5dac": "Gib die Adresse deines Teams ein. Den Code gibst du auf der nächsten Seite ein.",
+  "8654469c03047b7a": "Das ist keine Adresse. Prüfe sie auf Tippfehler.",
   "fe3c4184ba7b83b7": "Dieser Code hat nicht funktioniert. Prüfe ihn auf Tippfehler.",
   "2b833989e6734e15": "Avalon Flow ist unter dieser Adresse nicht erreichbar.",
   "05ed65ee4d8ecdf6": "Code angenommen. Er ist jetzt verbraucht, erstelle also einen neuen unter Deine Geräte, sobald du angemeldet bist.",
@@ -3893,6 +3895,26 @@
   "744985ab3a0d1e4e": "Abbrechen",
   "76d455336ce548ad": "Geräte konnten nicht geladen werden",
   "7bf658f8048ebff7": "Deine Geräte",
+  "63d18a156d3f56c8": "Von diesem Browser abmelden",
+  "e78bdb5d05357f3a": "Von diesem Telefon abmelden",
+  "733d526d1cd6ac2c": "Von diesem Browser abmelden?",
+  "462c401f9a008d79": "Von diesem Telefon abmelden?",
+  "fef9ac44fe7506f6": "Dein Team und seine Chats bleiben, wie sie sind.",
+  "505a2a9deaa8fa0e": "Abmelden",
+  "7be83f8f805ae534": "Abmelden fehlgeschlagen. Es wurde nichts geändert.",
+  "b4dd0d8067ac875f": [
+    [
+      "count",
+      "plural",
+      {
+        "one": ["Auf ", ["count"], " anderen Gerät bleibst du angemeldet."],
+        "other": ["Auf ", ["count"], " anderen Geräten bleibst du angemeldet."]
+      }
+    ]
+  ],
+  "5d96b44bc819fed8": "Das ist das letzte Gerät, auf dem du angemeldet bist. Um zurückzukommen, nutze deinen Wiederherstellungscode oder einen neuen Anmeldelink von dem Computer, auf dem dein Avalon Flow läuft.",
+  "92959ef4b18eb5c0": "Das ist das letzte Gerät, auf dem du angemeldet bist. Um zurückzukommen, brauchst du einen neuen Anmeldelink von dem Computer, auf dem dein Avalon Flow läuft, oder einen vorher erstellten Wiederherstellungscode.",
+  "3faca3e42e26a2dc": "Dieser Link ist abgelaufen. Erstelle einen neuen für das Gerät.",
   "6762a8f0a8394ec0": "Absichtlich abgemeldet. Es kann sich erst wieder anmelden, wenn du es wieder zulässt.",
   "036093e877d1ec68": "Ist es noch in deinem T3 Connect-Konto angemeldet, kann es sich nach dem Wiederzulassen ohne neuen Link wieder anmelden.",
   "98bec5786ed903a4": "Absichtlich abgemeldet. Nur der Besitzer kann es wieder zulassen.",
@@ -3908,6 +3930,7 @@
   "720bfb9de982ef26": "Vorerst kann nur die Person, die diesen Arbeitsbereich führt, sie lesen.",
   "0918f8fb8164c9f4": "Dieses Dokument ist nicht mehr da",
   "1e9f4ccf76391950": "Öffne Dateien, um zu sehen, was es jetzt gibt.",
+  "84173d68900b5a55": "Nachrichten",
   "eaf8ab7dd440d5c3": "Zuletzt geänderte Dateien",
   "be7aa6291684e216": "Rasteransicht",
   "15f5f03f58a86ce7": "Listenansicht",
@@ -25774,5 +25797,9 @@
   "53397f46cf3e1882": "Bezahlt",
   "6eb3f2da699aca99": "Angenommen",
   "6ceb2b1912551889": "Geschlossen",
-  "924fa2414ba4bdcf": "Zu zahlen"
+  "924fa2414ba4bdcf": "Zu zahlen",
+  "c76c3a8105e439f3": "Optionen anzeigen",
+  "2824efb5d344ebb9": "Ansicht",
+  "338b2d08f8cf87d1": ["Neue Antwort von ", ["name"]],
+  "2536ef25a1531f9a": [["name"], " ausgewählt"]
 }

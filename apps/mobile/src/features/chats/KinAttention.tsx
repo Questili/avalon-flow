@@ -130,6 +130,7 @@ export function KinAttentionItem(
         </View>
         <Menu
           title={row.title}
+          accessible
           accessibilityRole="button"
           accessibilityLabel={KIN_ATTENTION.menu(row.title)}
           actions={[

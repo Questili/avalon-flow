@@ -40,6 +40,7 @@ export function Button(props: ButtonProps) {
       accessibilityHint={props.accessibilityHint}
       accessibilityState={{ disabled, busy: Boolean(props.loading) }}
       disabled={disabled}
+      hitSlop={props.size === "compact" ? 2 : undefined}
       onPress={props.onPress}
       className={cn(
         "flex-row items-center justify-center gap-2 rounded-full active:opacity-70",
