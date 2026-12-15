@@ -240,11 +240,14 @@ const Frame = {
 };
 export type KinItemFrame = typeof Frame;
 
-const focusOnMount = (node: HTMLElement | null) => node?.focus({ preventScroll: true });
-// Mark done and the other step buttons give way once they land; focus goes to the task's title.
-const keepStepFocus = kinKeepFocus((part) =>
-  part.closest("[role=region]")?.querySelector<HTMLElement>("[data-kin-title]"),
+// Mark done and other buttons give way once they land; focus goes to the task's title.
+const keepSheetFocus = kinKeepFocus((sheet) =>
+  sheet.querySelector<HTMLElement>("[data-kin-title]"),
 );
+const focusOnMount = (node: HTMLElement | null) => {
+  node?.focus({ preventScroll: true });
+  return keepSheetFocus(node);
+};
 
 /**
  * One task: where it stands, its next step, who has it, and what happened to it. It opens in the
@@ -1257,7 +1260,7 @@ function KinWorkItem(
             }
           >
             {step.acts.length === 0 ? null : (
-              <div ref={keepStepFocus} className="flex flex-wrap items-center gap-2">
+              <div className="flex flex-wrap items-center gap-2">
                 {step.acts.map((act, index) => {
                   const variant = index === 0 ? "default" : "outline";
                   if (act.id === "openWaiting")
