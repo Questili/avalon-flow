@@ -39,9 +39,9 @@ import { ServerConfig } from "../../config.ts";
 import { KIN_ATTACHMENT_ID_PREFIX, keptFileId } from "../chat/attachmentIds.ts";
 import { KinChatHub } from "../chat/KinChatHub.ts";
 import { KinChatRepository } from "../chat/KinChatRepository.ts";
-import { effectiveAudience, turnChat } from "../lead/Audience.ts";
-import { chatShared, readableFrom } from "../chat/sharing.ts";
-import { isOwnerLevelSql } from "../people/KinAccess.ts";
+import { turnHolds, turnChat } from "../lead/Audience.ts";
+import { readableFrom } from "../chat/sharing.ts";
+import { holdsSql } from "../people/handoverRows.ts";
 import { textLocale, type TextClock } from "../work/companyProfile.ts";
 import { ownerZone } from "../work/recordRows.ts";
 import {
@@ -82,38 +82,39 @@ const isWeekAction = (actionId: string): actionId is KinSocialWeekCardAction =>
 const isPackAction = (actionId: string): actionId is KinSocialPackCardAction =>
   KIN_SOCIAL_PACK_CARD_ACTIONS.some((action) => action === actionId);
 
-const ownerLevelAwaiting = Effect.fn("KinSocialCards.awaiting")(function* (
+const socialAudience = Effect.fn("KinSocialCards.awaiting")(function* (
   orgId: KinOrgId,
   chatId: KinChatId,
 ) {
   const sql = yield* SqlClient.SqlClient;
-  const awaiting = yield* sql<{ personId: KinPersonId }>`SELECT m.person_id AS "personId"
+  const awaiting = yield* sql<{
+    personId: KinPersonId;
+    allowed: number;
+  }>`SELECT m.person_id AS "personId",
+      ${sql.literal(holdsSql("p.org_id", "p.person_id", "connections"))} AS allowed
     FROM kin_chat_members m JOIN kin_chats c USING (org_id, chat_id)
     JOIN kin_people p USING (org_id, person_id)
     WHERE m.org_id = ${orgId} AND m.chat_id = ${chatId} AND c.archived_at IS NULL
       AND m.principal_kind = 'person' AND m.left_at IS NULL
-      AND p.removed_at IS NULL AND ${sql.literal(isOwnerLevelSql("p"))}
+      AND p.removed_at IS NULL AND c.task_record_id IS NULL
     ORDER BY m.person_id`;
-  return awaiting.map(({ personId }) => personId);
+  return awaiting.every((row) => row.allowed === 1) ? awaiting.map(({ personId }) => personId) : [];
 });
 
-const ownerCardTarget = Effect.fn("KinSocialCards.target")(function* (turn: {
+const cardTarget = Effect.fn("KinSocialCards.target")(function* (turn: {
   readonly orgId: KinOrgId;
   readonly agentId: KinAgentId;
   readonly wakeupId: string;
 }) {
-  const sql = yield* SqlClient.SqlClient;
   const lane = yield* turnChat(turn);
   const refused = new KinChatError({
     reason: "not_allowed",
     message: "Social's cards need a chat only owners read.",
   });
-  if (lane === undefined || (yield* effectiveAudience(turn)) !== "owner_only")
-    return yield* refused;
+  if (lane === undefined || !(yield* turnHolds(turn, "connections"))) return yield* refused;
   const chatId = KinChatId.make(lane.chatId);
-  const awaiting = yield* ownerLevelAwaiting(turn.orgId, chatId);
-  if (awaiting.length === 0 || (yield* chatShared(sql, { orgId: turn.orgId, chatId })))
-    return yield* refused;
+  const awaiting = yield* socialAudience(turn.orgId, chatId);
+  if (awaiting.length === 0) return yield* refused;
   return { chatId, awaiting };
 });
 
@@ -205,16 +206,18 @@ export const refreshWeekCard = Effect.fn("KinSocialCards.refresh")(function* (
   const repo = yield* KinChatRepository;
   const hub = yield* KinChatHub;
   const found = yield* repo.getWidget({ orgId, widgetId: KinWidgetId.make(cardId) });
-  if (Option.isNone(found) || (yield* chatShared(sql, found.value))) return;
+  if (Option.isNone(found)) return;
+  const readers = yield* socialAudience(orgId, found.value.chatId);
+  if (readers.length === 0) return;
   const card = change(yield* decodeWeek(found.value.state));
   const state = yield* weekState(orgId, cardId, card);
   const done = state.posts.every((post) => ["removed", "cancelled", "posted"].includes(post.state));
   const at = iso(yield* Clock.currentTimeMillis);
   const widget = yield* repo.updateWidget({
     ...found.value,
-    audience: "owner",
+    audience: "chat",
     state,
-    awaiting: state.digest === null || state.replaced ? [] : found.value.awaiting,
+    awaiting: state.digest === null || state.replaced ? [] : readers,
     expectedRevision: found.value.revision,
     closedAt: state.replaced || (done && state.confirmedAt !== null) ? at : null,
     updatedAt: at,
@@ -232,7 +235,9 @@ export const refreshEditedPostCard = Effect.fn("KinSocialCards.refreshEditedPost
   const repo = yield* KinChatRepository;
   const hub = yield* KinChatHub;
   const found = yield* repo.getWidget({ orgId, widgetId: KinWidgetId.make(cardId) });
-  if (Option.isNone(found) || (yield* chatShared(sql, found.value))) return;
+  if (Option.isNone(found)) return;
+  const readers = yield* socialAudience(orgId, found.value.chatId);
+  if (readers.length === 0) return;
   const decoded = yield* decodeWeek(found.value.state);
   const nextMedia =
     editedMedia === undefined
@@ -251,17 +256,12 @@ export const refreshEditedPostCard = Effect.fn("KinSocialCards.refreshEditedPost
           ),
   };
   const state = yield* weekState(orgId, cardId, card);
-  const awaiting =
-    state.digest === null || state.replaced
-      ? []
-      : found.value.awaiting.length > 0
-        ? found.value.awaiting
-        : yield* ownerLevelAwaiting(orgId, found.value.chatId);
+  const awaiting = state.digest === null || state.replaced ? [] : readers;
   const done = state.posts.every((post) => ["removed", "cancelled", "posted"].includes(post.state));
   const at = iso(yield* Clock.currentTimeMillis);
   const widget = yield* repo.updateWidget({
     ...found.value,
-    audience: "owner",
+    audience: "chat",
     state,
     awaiting,
     expectedRevision: found.value.revision,
@@ -286,7 +286,7 @@ export const writeWeekCard = Effect.fn("KinSocialCards.writeWeek")(function* (in
   const sql = yield* SqlClient.SqlClient;
   const repo = yield* KinChatRepository;
   const hub = yield* KinChatHub;
-  const { chatId, awaiting } = yield* ownerCardTarget(input);
+  const { chatId, awaiting } = yield* cardTarget(input);
   const now = yield* Clock.currentTimeMillis;
   const at = iso(now);
   const older = yield* sql<{ cardId: string }>`SELECT DISTINCT card_id AS "cardId"
@@ -296,7 +296,7 @@ export const writeWeekCard = Effect.fn("KinSocialCards.writeWeek")(function* (in
   const message = yield* repo.insertMessage({
     orgId: input.orgId,
     chatId,
-    audience: "owner",
+    audience: "chat",
     messageId: KinMessageId.make(widgetId),
     author: { _tag: "system" },
     kind: "system",
@@ -354,7 +354,7 @@ export const writeWeekCard = Effect.fn("KinSocialCards.writeWeek")(function* (in
     closedAt: null,
     updatedAt: at,
   };
-  yield* repo.insertWidget({ ...widget, audience: "owner" });
+  yield* repo.insertWidget({ ...widget, audience: "chat" });
   for (const { cardId } of older)
     if (cardId !== widgetId)
       yield* refreshWeekCard(input.orgId, cardId, (card) => ({ ...card, replaced: true }));
@@ -396,17 +396,11 @@ export const describeWeekTap = Effect.fn("KinSocialCards.describeWeek")(function
   return { card, action: actionId, value, text, wake: false as const };
 });
 
-const ownerTap = Effect.fn("KinSocialCards.ownerTap")(function* (
+const socialTap = Effect.fn("KinSocialCards.ownerTap")(function* (
   widget: KinWidget,
   personId: string,
 ) {
-  const sql = yield* SqlClient.SqlClient;
-  const [member] =
-    yield* sql`SELECT 1 FROM kin_chat_members m JOIN kin_people p USING (org_id, person_id)
-    WHERE m.org_id = ${widget.orgId} AND m.chat_id = ${widget.chatId} AND m.person_id = ${personId}
-      AND m.principal_kind = 'person' AND m.left_at IS NULL AND p.removed_at IS NULL
-      AND ${sql.literal(isOwnerLevelSql("p"))} LIMIT 1`;
-  if (member === undefined || (yield* chatShared(sql, widget)))
+  if (!(yield* socialAudience(widget.orgId, widget.chatId)).includes(KinPersonId.make(personId)))
     return yield* new KinChatError({
       reason: "not_allowed",
       message: "Only an owner confirms posts.",
@@ -484,7 +478,7 @@ export const applyWeekTap = Effect.fn("KinSocialCards.applyWeek")(function* (
   personId: string,
   canReadMedia: (attachmentId: string) => Effect.Effect<boolean>,
 ) {
-  yield* ownerTap(widget, personId);
+  yield* socialTap(widget, personId);
   if (
     (tap.action === "confirm" || tap.action === "retry" || tap.action === "undo") &&
     (yield* isSealed)
@@ -686,13 +680,13 @@ export const writePackCard = Effect.fn("KinSocialCards.writePack")(function* (in
   const sql = yield* SqlClient.SqlClient;
   const repo = yield* KinChatRepository;
   const hub = yield* KinChatHub;
-  const { chatId } = yield* ownerCardTarget(input);
+  const { chatId } = yield* cardTarget(input);
   const at = iso(yield* Clock.currentTimeMillis);
   const widgetId = KinWidgetId.make(`kin-social-pack:${input.packId}`);
   const message = yield* repo.insertMessage({
     orgId: input.orgId,
     chatId,
-    audience: "owner",
+    audience: "chat",
     messageId: KinMessageId.make(widgetId),
     author: { _tag: "system" },
     kind: "system",
@@ -739,7 +733,7 @@ export const writePackCard = Effect.fn("KinSocialCards.writePack")(function* (in
     closedAt: null,
     updatedAt: at,
   };
-  yield* repo.insertWidget({ ...widget, audience: "owner" });
+  yield* repo.insertWidget({ ...widget, audience: "chat" });
   yield* sql.afterCommit(
     hub.publish({ type: "message.posted", orgId: input.orgId, message: { ...message, widgetId } }),
   );
@@ -770,7 +764,7 @@ export const applyPackTap = Effect.fn("KinSocialCards.applyPack")(function* (
   tap: Effect.Success<ReturnType<typeof describePackTap>>,
   personId: string,
 ) {
-  yield* ownerTap(widget, personId);
+  yield* socialTap(widget, personId);
   const sql = yield* SqlClient.SqlClient;
   const now = yield* Clock.currentTimeMillis;
   yield* sql`UPDATE kin_social_posts SET state = 'posted', updated_at = ${now}

@@ -8,6 +8,7 @@ import {
   effectiveAudience,
   peopleBehind,
   turnAskerIsOwnerLevel,
+  turnHolds,
 } from "../lead/Audience.ts";
 import { outsideReview } from "../lead/outsideReview.ts";
 import { outsideTriage } from "../lead/outsideTriage.ts";
@@ -90,13 +91,19 @@ export const readingPerson = Effect.fn("KinConnections.readingPerson")(function*
 
 /**
  * Which connections a turn may use, by stored rows alone; every connection tool goes through it.
- * Company mailboxes, and any connection closed to teammates, only where the owner level alone reads,
- * whoever asked: a shared turn can't tell an owner's new ask from a teammate's earlier one. A
+ * Company mailboxes where everyone behind the turn holds them (`held`, read as theirs by
+ * `Operations`); any other closed to teammates only where the owner level alone reads. A
  * person's own only in a turn that is theirs alone and they asked or set (`readingPerson`).
  */
 export const turnMailboxes = Effect.fn("KinConnections.turnMailboxes")(function* (turn: Turn) {
   if (yield* aborted(turn))
-    return { company: false, person: null, alone: null, rows: [] as ReadonlyArray<ConnectionRow> };
+    return {
+      company: false,
+      person: null,
+      alone: null,
+      rows: [] as ReadonlyArray<ConnectionRow>,
+      held: new Set<string>() as ReadonlySet<string>,
+    };
   const company = (yield* effectiveAudience(turn)) === "owner_only";
   const person = yield* readingPerson(turn);
   const own: ReadonlyArray<ConnectionRow> =
@@ -105,14 +112,29 @@ export const turnMailboxes = Effect.fn("KinConnections.turnMailboxes")(function*
     !company &&
     ((yield* outsideTriage(turn)) !== undefined || (yield* outsideReview(turn)) !== undefined);
   const live: ReadonlyArray<ConnectionRow> = outside ? [] : yield* liveConnections(turn.orgId);
+  const held = company ? new Set<string>() : yield* heldMailboxes(turn, live);
   const companyRows = live.filter((row) =>
-    row.kind === "builtin" ? company : company || connectionAllowsTeammates(row),
+    row.kind === "builtin"
+      ? company || held.has(row.connectionId)
+      : company || connectionAllowsTeammates(row),
   );
   const rows: ReadonlyArray<ConnectionRow> = [...own, ...companyRows];
   // `alone`: the turn is one person's, mailbox or not (`mailboxPerson`, for keys and offers);
   // `person`: theirs is connected and read here.
   const alone = yield* mailboxPerson(turn);
-  return { company, person: own.length === 0 ? null : person, alone, rows };
+  return { company, person: own.length === 0 ? null : person, alone, rows, held };
+});
+
+/** The company mailboxes among `live` that everyone behind a shared turn holds (`turnHolds`). */
+const heldMailboxes = Effect.fnUntraced(function* (turn: Turn, live: ReadonlyArray<ConnectionRow>) {
+  const held = new Set<string>();
+  for (const row of live)
+    if (
+      row.kind === "builtin" &&
+      (yield* turnHolds({ ...turn, sharedOnly: true }, "mailbox", row.connectionId))
+    )
+      held.add(row.connectionId);
+  return held;
 });
 
 /** Whether a connection answers to `name` as `resolveAmong` reads it: id, address or label. */

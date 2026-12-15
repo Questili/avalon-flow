@@ -227,7 +227,9 @@ export const KIN_HANDOVER_SWITCHES = [
   {
     thing: "company",
     label: msg("Manages company settings"),
-    detail: msg("Company details, check-ins, updates and limits."),
+    detail: msg(
+      "Sets company details, time zone, limits, goals and numbers to watch. Can pause and resume the company and view host and backup status.",
+    ),
   },
 ] as const;
 

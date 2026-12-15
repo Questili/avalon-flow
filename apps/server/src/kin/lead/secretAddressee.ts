@@ -5,7 +5,7 @@ import * as SqlClient from "effect/sql/SqlClient";
 import { typedBy } from "../chat/keySent.ts";
 import { mailboxPerson } from "../connections/turnMailbox.ts";
 import { ownerLevelSql } from "../people/KinAccess.ts";
-import { effectiveAudience, turnChat } from "./Audience.ts";
+import { turnHolds, turnChat } from "./Audience.ts";
 
 type Turn = { readonly orgId: KinOrgId; readonly agentId: KinAgentId; readonly wakeupId: string };
 
@@ -56,11 +56,11 @@ export const secretAsker = Effect.fn("KinSecretAsker")(function* (turn: Turn) {
     : undefined;
 });
 
-/** The owner or co-owner a secret card may ask: `secretAsker`, owner level, in an owner-only turn. */
+/** Only a person who manages connections may receive this request in their own direct chat. */
 export const secretAddressee = Effect.fn("KinSecretAddressee")(function* (turn: Turn) {
   const asker = yield* secretAsker(turn);
-  if (asker === undefined || !asker.ownerLevel) return undefined;
-  return (yield* effectiveAudience(turn)) === "owner_only" ? asker.personId : undefined;
+  if (asker === undefined) return undefined;
+  return (yield* turnHolds(turn, "connections")) ? asker.personId : undefined;
 });
 
 /**

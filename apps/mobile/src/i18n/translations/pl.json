@@ -17756,7 +17756,7 @@
   "55e610d2f80c25a5": "Zarządza plikami",
   "f20df530196a0269": "Porządkuje pliki firmy, kto je czyta, oraz kosz.",
   "614325e35c3ac5a2": "Zarządza ustawieniami firmy",
-  "b70b3960f7b10cfc": "Dane firmy, check-iny, aktualizacje i limity.",
+  "aa2e38413c9b0ded": "Ustawia dane firmy, strefę czasową, limity, cele i śledzone wskaźniki. Może wstrzymywać i wznawiać pracę firmy oraz sprawdzać stan serwera i kopii zapasowych.",
   "87bbc9c3606103d9": "Co może widzieć i robić",
   "c1130c03d2e967e4": "Zawsze widzi zadania udostępnione zespołowi. Każde zostaje, dopóki go nie wyłączysz.",
   "b64f8b362fc11a3b": ["Wysyła z ", ["name"]],

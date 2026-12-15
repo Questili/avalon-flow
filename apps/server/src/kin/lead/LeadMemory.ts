@@ -109,7 +109,7 @@ import {
   stampedTextSurvives,
   turnAllTypedByPerson,
 } from "./OutsideContent.ts";
-import { privateTo } from "../connections/privateTurn.ts";
+import { memoryPrivateTo, privateTo } from "../connections/privateTurn.ts";
 import { validZone } from "../triggers/quietHold.ts";
 import { stillAway } from "../triggers/quietHours.ts";
 import { onHostClock } from "../pulse/checkInSeeds.ts";
@@ -119,7 +119,7 @@ import { keySentSql, typedSql } from "../chat/keySent.ts";
 import { ownTypedSql, ownTypedTurn } from "./awaySet.ts";
 import { holdUntilResumed } from "../scheduled/controls.ts";
 import { dropPersonalReminderSetup, recordPersonalSetup } from "../scheduled/personal.ts";
-import { personAccess } from "../scheduled/rows.ts";
+import { PRIVATE_SCHEDULE_TITLE, personAccess } from "../scheduled/rows.ts";
 import { knownArguments } from "../mcp/knownArguments.ts";
 
 const text = Schema.String.check(Schema.isMaxLength(100_000));
@@ -1440,7 +1440,7 @@ const make = Effect.gen(function* () {
     // A turn that read someone's own mailbox saves only what is private to them; an item already
     // theirs stays theirs, written from any turn of theirs (`private_to`).
     const privateFor =
-      (yield* privateTo(ctx).pipe(provideSql)) ??
+      (yield* memoryPrivateTo(ctx).pipe(provideSql)) ??
       (current._tag === "Some" ? (current.value.head.private_to ?? null) : null);
     if (
       privateFor !== null &&
@@ -2223,6 +2223,8 @@ const make = Effect.gen(function* () {
           // Said in the owner's time; the native task runs on the host's (`followOwnerZone`).
           const zone = yield* ownerZone(ctx.orgId).pipe(provideSql);
           const days = [...new Set(input.days)].toSorted((a, b) => a - b);
+          // Set in a turn that read someone's own mailbox: its words are theirs alone.
+          const secret = yield* privateTo(ctx).pipe(provideSql);
           const save = (
             scheduleId: KinMemoryItemId,
             existing: boolean,
@@ -2248,6 +2250,7 @@ const make = Effect.gen(function* () {
                   ownerTime: { at: input.at, days },
                   around: input.around ?? (kept !== undefined && kept.looseAt !== null),
                   checkIn: input.checkIn ?? kept?.checkIn === 1,
+                  ...(secret === null ? {} : { privateTo: secret }),
                   now,
                 }),
               ),
@@ -2363,6 +2366,13 @@ const make = Effect.gen(function* () {
           const source = (yield* writerAuthority.resolve(ctx.orgId, ctx.wakeupId)).sources.get(
             input.sourceEventId,
           );
+          // Set in a turn private to one person: its words stay out of the stored receipt, and
+          // reach this turn only when it is private to that same person.
+          const turnPrivateTo = yield* privateTo(ctx).pipe(provideSql);
+          const stored = (title: string) =>
+            schedule.privateTo === null ? title : PRIVATE_SCHEDULE_TITLE;
+          const shown = (title: string) =>
+            schedule.privateTo === turnPrivateTo ? title : stored(title);
           // Its receipt: a cancelled item this lead set, in its chat, so a cancel after the row is
           // gone is still `cancelOwn`'s idempotent success, and only for this lead.
           if (task !== undefined && source !== undefined) {
@@ -2370,7 +2380,7 @@ const make = Effect.gen(function* () {
             const fields = {
               id: schedule.scheduleId,
               kind: "deferral" as const,
-              title: task.title,
+              title: stored(task.title),
               status: "cancelled" as const,
               due: null,
               recorded_at: recorded,
@@ -2391,7 +2401,7 @@ const make = Effect.gen(function* () {
               { cancel: schedule.scheduleId, sourceEventId: input.sourceEventId },
               writer.stage(ctx.orgId, ctx.wakeupId, {
                 path: `deferrals/${schedule.scheduleId}.md`,
-                content: `---\n${stringify(fields)}---\n${task.title}\n`,
+                content: `---\n${stringify(fields)}---\n${stored(task.title)}\n`,
                 sourceEventId: input.sourceEventId,
                 ...(cancelledStamp === undefined ? {} : { outsideSource: cancelledStamp }),
               }),
@@ -2400,7 +2410,7 @@ const make = Effect.gen(function* () {
           return {
             itemId: input.itemId,
             outcome: "stopped" as const,
-            ...(task === undefined ? {} : { title: task.title }),
+            ...(task === undefined ? {} : { title: shown(task.title) }),
             note: REPEAT_STOPPED,
           };
         }),

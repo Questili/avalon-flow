@@ -37,6 +37,7 @@ import { KinConnectionSecrets } from "../connections/ConnectionSecrets.ts";
 import { KinDocRenderer } from "../gendocs/render.ts";
 import { CHIEF_OF_STAFF_DOMAIN, liveLead } from "../lead/orgLeads.ts";
 import { ownerLevel } from "../people/KinAccess.ts";
+import { holds } from "../people/handoverRows.ts";
 import { dayIn, monthOf, shiftMonth } from "../work/money.ts";
 import { ownerZone } from "../work/recordRows.ts";
 import { ImageVendorError, type KinImageVendor, type PixelSize } from "./ImageVendor.ts";
@@ -289,13 +290,14 @@ const make = Effect.fn("KinPictures.make")(function* (vendor: KinImageVendor) {
   const ownerOf = Effect.fn("KinPictures.ownerOf")(function* (
     people: ReadonlyArray<PersonIdentity>,
     orgId: KinOrgId,
+    takesKey = false,
   ) {
     const person = people.find((one) => one.orgId === orgId);
     if (person === undefined) return yield* notAllowed;
-    const allowed = yield* db(ownerLevel(orgId, person.personId)).pipe(
-      Effect.mapError(() => unavailable),
-    );
-    if (!allowed) return yield* notAllowed;
+    const allowed = takesKey
+      ? ownerLevel(orgId, person.personId)
+      : holds(orgId, person.personId, "connections");
+    if (!(yield* db(allowed).pipe(Effect.mapError(() => unavailable)))) return yield* notAllowed;
     return person;
   });
 
@@ -355,7 +357,7 @@ const make = Effect.fn("KinPictures.make")(function* (vendor: KinImageVendor) {
 
   const set = Effect.fn("KinPictures.set")(
     function* (people: ReadonlyArray<PersonIdentity>, input: KinPicturesSetInput) {
-      const person = yield* ownerOf(people, input.orgId);
+      const person = yield* ownerOf(people, input.orgId, input.key !== undefined);
       if (input.disconnect === true && input.key !== undefined)
         return yield* invalid("Save a key or disconnect, not both at once.");
       const now = yield* Clock.currentTimeMillis;

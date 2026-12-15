@@ -364,9 +364,11 @@ export function makeKinClient<R, ER>(
     tag: "kin.companySettings.get",
   });
   const readCompanySettings = kinGuardedRead(companySettingsRead);
-  const readHostStatus = kinGuardedRead(
-    createKinRpcCommand(runtime, { label: "kin:host:status:read", tag: "kin.host.status" }),
-  );
+  const hostStatusRead = createKinRpcCommand(runtime, {
+    label: "kin:host:status:read",
+    tag: "kin.host.status",
+  });
+  const readHostStatus = kinGuardedRead(hostStatusRead);
   const readHostStatusList = kinGuardedRead(
     createKinRpcCommand(runtime, {
       label: "kin:host:status-list:read",
@@ -1932,7 +1934,8 @@ export function makeKinClient<R, ER>(
       tag: "kin.companySettings.set",
       concurrency: { mode: "singleFlight", key: ({ input }) => input.orgId },
     }),
-    /** Settings › Kin's computer: space, backups, what is failing. Owners and co-owners. */
+    hostStatusRead,
+    /** Settings › Kin's computer: space, backups, what is failing. */
     hostStatus: createKinQueryAtomFamily(runtime, {
       label: "kin:host",
       execute: Effect.fn("KinClient.hostStatus")(function* (input: KinHostInput) {
@@ -1958,7 +1961,6 @@ export function makeKinClient<R, ER>(
       tag: "kin.host.restartHandled",
       concurrency: { mode: "singleFlight", key: ({ input }) => input.orgId },
     }),
-    /** Its `permissionAtom` is whether Settings shows Kin's computer. */
     hostFreeSpace: createKinRpcCommand(runtime, {
       label: "kin:host:free-space",
       tag: "kin.host.freeSpace",

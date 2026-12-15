@@ -15,7 +15,7 @@ import { isSqlError } from "effect/sql/SqlError";
 
 import { PersistenceSqlError, toPersistenceSqlError } from "../../persistence/Errors.ts";
 import type { PersonIdentity } from "../chat/KinIdentity.ts";
-import { isOrgOwner } from "../lead/orgState.ts";
+import { holds } from "../people/handoverRows.ts";
 import { readOwnerZone } from "../work/recordRows.ts";
 import type * as Routines from "./routines.ts";
 
@@ -27,7 +27,7 @@ const notFound = new KinChatError({
 });
 const notAllowed = new KinChatError({
   reason: "not_allowed",
-  message: "Only an owner can set Avalon Flow's time zone.",
+  message: "You need the Company handover to set Avalon Flow's time zone.",
 });
 const invalid = new KinChatError({
   reason: "invalid_state",
@@ -81,12 +81,12 @@ const make = Effect.gen(function* () {
     if (rows.length === 0) return yield* notFound;
     return person;
   });
-  const owner = Effect.fn("KinOwnerTimeZone.owner")(function* (
+  const requireCompany = Effect.fn("KinOwnerTimeZone.requireCompany")(function* (
     people: ReadonlyArray<PersonIdentity>,
     orgId: KinOrgId,
   ) {
     const person = yield* member(people, orgId);
-    const allowed = yield* isOrgOwner(orgId, person.personId).pipe(
+    const allowed = yield* holds(orgId, person.personId, "company").pipe(
       Effect.provideService(SqlClient.SqlClient, sql),
     );
     if (!allowed) return yield* notAllowed;
@@ -105,14 +105,14 @@ const make = Effect.gen(function* () {
   });
 
   return KinOwnerTimeZone.of({
-    // Due times show in this zone for everyone; the owner level changes it.
+    // Due times show in this zone for everyone.
     get: Effect.fn("KinOwnerTimeZone.get")(function* (people, input) {
       yield* member(people, input.orgId);
       return yield* read(input.orgId);
     }, Effect.mapError(mapError)),
     set: Effect.fn("KinOwnerTimeZone.set")(function* (people, input) {
       const { orgId, timeZone } = yield* decodeInput(input);
-      yield* owner(people, orgId);
+      yield* requireCompany(people, orgId);
       if (attached === undefined) return yield* unavailable;
       yield* attached.setTimeZone(orgId, timeZone).pipe(
         Effect.tapError((cause) => Effect.logWarning("Kin time zone not saved", { orgId, cause })),

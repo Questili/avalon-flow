@@ -36,6 +36,7 @@ import { toPersistenceSqlError } from "../../persistence/Errors.ts";
 import { KinAttachmentStore } from "../chat/KinAttachmentStore.ts";
 import { KinChatRepository } from "../chat/KinChatRepository.ts";
 import { KinChatService } from "../chat/KinChatServiceKey.ts";
+import { carryPrivacy } from "../connections/privateCarry.ts";
 import { KinIdentity } from "../chat/KinIdentity.ts";
 import { takenPrivateClientId, typedBy } from "../chat/keySent.ts";
 import {
@@ -1610,6 +1611,7 @@ const make = Effect.gen(function* () {
     });
     // A check-in that showed outside text passes it on marked, like any hand-off.
     yield* stampEvent(ctx.orgId, `handoff-${id}`, read).pipe(
+      Effect.andThen(carryPrivacy(ctx, `handoff-${id}`)),
       Effect.provideService(SqlClient.SqlClient, sql),
     );
     return {
@@ -1762,6 +1764,7 @@ const make = Effect.gen(function* () {
         });
         // Passed on after an outside read: the other lead's turn starts outside-read too.
         yield* stampEvent(ctx.orgId, `handoff-${id}`, read).pipe(
+          Effect.andThen(carryPrivacy(ctx, `handoff-${id}`)),
           Effect.provideService(SqlClient.SqlClient, sql),
         );
         return {
@@ -1905,6 +1908,7 @@ const make = Effect.gen(function* () {
               .pipe(
                 Effect.tap(() =>
                   stampEvent(input.orgId, `handoff-back-${id}`, read).pipe(
+                    Effect.andThen(carryPrivacy(input, `handoff-back-${id}`)),
                     Effect.provideService(SqlClient.SqlClient, sql),
                   ),
                 ),

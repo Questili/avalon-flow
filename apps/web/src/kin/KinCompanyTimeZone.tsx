@@ -15,7 +15,6 @@ import { kinNewLeadTarget } from "./KinNewLeadButton";
 import { kinClient } from "./kinClient";
 import { KinSettingsRow } from "./settings/KinSettingsLayout";
 import { useKinHost } from "./useKinHost";
-import { useKinOwnerLevel } from "./useKinOwnerLevel";
 import type { KinWorkTarget } from "./useKinWork";
 
 const browserZone = (() => {
@@ -28,9 +27,7 @@ const browserZone = (() => {
 
 /** Whether this person may set the company's time zone, so its section knows to show. */
 export function useKinCanSetTimeZone(environmentId: KinWorkTarget["environmentId"]) {
-  const granted = useAtomValue(kinClient.timeZoneSet.permissionAtom(environmentId));
-  const ownerLevel = useKinOwnerLevel(environmentId);
-  return granted && ownerLevel;
+  return useAtomValue(kinClient.timeZoneSet.permissionAtom(environmentId));
 }
 
 /** The company's time zone, one row: what check-ins, due days and the agents' times follow. */

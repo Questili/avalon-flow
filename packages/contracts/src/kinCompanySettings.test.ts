@@ -14,9 +14,9 @@ it("fills omitted warning settings and exposes only this build's keys", () => {
   });
 });
 
-it("declares both settings calls owner level with the Kin Chat scope", () => {
+it("declares both settings calls for Company holders with the Kin Chat scope", () => {
   for (const { _tag } of KinCompanySettingsRpcs) {
     expect(CLIENT_GUARDED_RPC_SCOPES[_tag]).toBe(AuthKinChatScope);
-    expect(kinRpcAccess(_tag)).toBe("owner_level");
+    expect(kinRpcAccess(_tag)).toBe("handover:company");
   }
 });

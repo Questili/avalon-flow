@@ -337,7 +337,7 @@ function kinSettingsGroup(
 }
 
 /**
- * What Settings holds for this person. Everyone has You; the owner and co-owners add Company; This
+ * What Settings holds for this person. Everyone has You and their permitted Company pages. This
  * computer (the app's own settings) shows only where the session can open them. `notifications`
  * says whether this surface has Kin notifications to set; `recommendations` whether they may see
  * what Kin suggested; `rules` whether they may change the standing rules.
@@ -347,6 +347,7 @@ export function kinSettingsGroups(input: {
   readonly computer: boolean;
   readonly notifications: boolean;
   readonly recommendations: boolean;
+  readonly company?: boolean;
   /** The company's deal stages: the owner level changes them, a teammate with Clients on reads. */
   readonly deals?: boolean;
   readonly agents?: boolean;
@@ -366,6 +367,8 @@ export function kinSettingsGroups(input: {
       you,
       kinSettingsGroup("company", [
         ...(input.team === true ? (["team"] as const) : []),
+        ...(input.company === true ? (["company", "host"] as const) : []),
+        ...(input.recommendations ? (["recommendations"] as const) : []),
         ...(input.agents === true ? (["agents", "check-ins"] as const) : []),
         ...(input.rules === true ? (["rules"] as const) : []),
         ...(input.deals === true ? (["deals"] as const) : []),
