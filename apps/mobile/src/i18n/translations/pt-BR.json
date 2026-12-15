@@ -16529,5 +16529,21 @@
     ["projects"],
     " aparece aqui. Ainda não há nenhum."
   ],
-  "b83ea1da7a69fd8d": "Abre um chat com um agente para enviar fotos ou PDFs. O proprietário podem ver as faturas digitalizadas."
+  "b83ea1da7a69fd8d": "Abre um chat com um agente para enviar fotos ou PDFs. O proprietário podem ver as faturas digitalizadas.",
+  "885fe4af92ce56e9": "Cuida das contas",
+  "1e5a01d9356e5ca4": "Registra e confirma dinheiro.",
+  "8b3046fe1d4e447c": "Gerencia pessoas",
+  "1e75bae74887749a": "Convida e remove colegas e seus dispositivos. Nunca torna alguém proprietário.",
+  "0d9976ddf0c85d68": "Gerencia agentes",
+  "e6c2380d736af7ab": "Cria agentes e define suas instruções e regras de equipe.",
+  "d63118bed0283f8d": "Gerencia conexões",
+  "7102e38e9ea3ece6": "Conecta serviços e aprova suas ferramentas.",
+  "55e610d2f80c25a5": "Gerencia arquivos",
+  "f20df530196a0269": "Organiza os arquivos da empresa, quem os lê e a lixeira.",
+  "614325e35c3ac5a2": "Gerencia as configurações da empresa",
+  "b70b3960f7b10cfc": "Dados da empresa, check-ins, atualizações e limites.",
+  "87bbc9c3606103d9": "O que pode ver e fazer",
+  "c1130c03d2e967e4": "Sempre vê as tarefas compartilhadas com a equipe. Cada item fica até você desativá-lo.",
+  "b64f8b362fc11a3b": ["Envia de ", ["name"]],
+  "bba7e095c8d9db46": "Lê e envia desta caixa compartilhada."
 }

@@ -2924,6 +2924,29 @@ export const KIN_PLACES = [
     "form": false
   },
   {
+    "id": "handovers",
+    "name": "Hand a teammate one of the owner's things, and take it back",
+    "synonyms": [
+      "Let someone record money",
+      "Who can send from a mailbox",
+      "Give a teammate access"
+    ],
+    "web": [
+      "settings",
+      "section:Team",
+      "sheet:Teammate"
+    ],
+    "phone": [],
+    "roles": {
+      "owner": "web",
+      "co_owner": "web",
+      "lead": "none",
+      "member": "none"
+    },
+    "note": "Owners hold every one. On a teammate's page each is a switch beside Money and Clients; a shared mailbox is given in chat and shows there once held. Asked in chat, the agent posts one card, to the asker if an owner, else to the owners; the tap applies it once. The phone app shows none yet.",
+    "form": false
+  },
+  {
     "id": "who-can-message",
     "name": "Who can message whom, restricted pairs and lifting them",
     "web": [

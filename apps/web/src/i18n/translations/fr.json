@@ -25910,5 +25910,21 @@
     " s'affiche ici. Il n'y en a pas encore."
   ],
   "964a5721055b7373": "Les codes de récupération sont réservés aux propriétaires. Coéquipiers : demandez un nouveau lien d’invitation au propriétaire.",
-  "aa7db366f1090d94": "Seul un propriétaire peut oublier un mot de passe de relevé enregistré."
+  "aa7db366f1090d94": "Seul un propriétaire peut oublier un mot de passe de relevé enregistré.",
+  "885fe4af92ce56e9": "Tient les comptes",
+  "1e5a01d9356e5ca4": "Enregistre et confirme l'argent.",
+  "8b3046fe1d4e447c": "Gère les personnes",
+  "1e75bae74887749a": "Invite et retire des coéquipiers et leurs appareils. Ne nomme jamais de propriétaire.",
+  "0d9976ddf0c85d68": "Gère les agents",
+  "e6c2380d736af7ab": "Crée des agents et définit leurs instructions et règles d'équipe.",
+  "d63118bed0283f8d": "Gère les connexions",
+  "7102e38e9ea3ece6": "Connecte des services et approuve leurs outils.",
+  "55e610d2f80c25a5": "Gère les fichiers",
+  "f20df530196a0269": "Organise les fichiers de l'entreprise, qui les lit, et la corbeille.",
+  "614325e35c3ac5a2": "Gère les réglages de l'entreprise",
+  "b70b3960f7b10cfc": "Coordonnées de l'entreprise, points réguliers, mises à jour et limites.",
+  "87bbc9c3606103d9": "Ce qu'il peut voir et faire",
+  "c1130c03d2e967e4": "Il voit toujours les tâches partagées avec l'équipe. Chaque accès reste jusqu'à ce que vous le désactiviez.",
+  "b64f8b362fc11a3b": ["Envoie depuis ", ["name"]],
+  "bba7e095c8d9db46": "Lit et envoie depuis cette boîte partagée."
 }
