@@ -180,6 +180,7 @@ import {
   addressHost,
   addressKey,
 } from "./ConnectionRows.ts";
+import { HELPER_REFUSAL, KinResearchHelper } from "../lead/helperTurn.ts";
 import {
   KinConnectionSecrets,
   type ConnectionKey,
@@ -5417,6 +5418,18 @@ const make = Effect.gen(function* () {
         entry,
         fail("not_allowed", `${tool.name} is off. Only the owner can turn it on.`),
       );
+    // A helper runs only what is recorded as a read: never a send's card, a calendar change, a
+    // saved attachment, nor a tool the owner hasn't accepted as it is now.
+    if (
+      Option.isSome(yield* Effect.serviceOption(KinResearchHelper)) &&
+      (tool.mode !== "read" ||
+        MAIL_SEND_TOOL_NAMES.has(tool.name) ||
+        tool.name === MAIL_TOOL.saveAttachment ||
+        alwaysAsk(row, tool.name) ||
+        changed(tool) ||
+        (row.kind !== "builtin" && tool.acceptedDigest === null))
+    )
+      return yield* refuse(turn, entry, fail("not_allowed", HELPER_REFUSAL));
     const provider = input.tool === MAIL_TOOL.saveAttachment ? mailProviderOf(row) : undefined;
     if (provider !== undefined && tool.mode !== "read")
       return yield* refuse(turn, entry, saveReadRequired);
