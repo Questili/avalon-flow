@@ -254,9 +254,11 @@ export const kinInviteTyped = (draft: {
   KIN_PLACE_SWITCHES.some(({ place }) => draft.sees[place] !== KIN_NEW_TEAMMATE_SEES[place]);
 
 /** "Leads Atlas, Billing": the projects someone leads, a label, or nothing; `leads` from an older host. */
-const kinLeadsLine = (places: KinPersonPlaces | null) => {
+const kinLeadsLine = (places: KinPersonPlaces | null, resolve: M) => {
   const led = places === null ? [] : (places.leading ?? places.leads);
-  return led.length === 0 ? "" : `Leads ${led.map((project) => project.title).join(", ")}`;
+  if (led.length === 0) return "";
+  const projects = led.map((project) => project.title).join(", ");
+  return resolve(msg`Leads ${{ projects }}`);
 };
 
 const dayFormat = kinWhenFormat("date");
@@ -289,7 +291,7 @@ const kinTeammateLine = (
 ) => {
   const kind =
     access !== undefined && state !== "no_access" ? resolve(KIN_ACCESS_LABELS[access]) : "";
-  return [state === "you" ? resolve(msg("You")) : "", kind, roles || kinLeadsLine(places)]
+  return [state === "you" ? resolve(msg("You")) : "", kind, roles || kinLeadsLine(places, resolve)]
     .filter(Boolean)
     .join(" · ");
 };
@@ -376,7 +378,7 @@ export function kinTeamView(
           : state === "owner"
             ? resolve(KIN_ACCESS_LABELS.owner)
             : state === "joined"
-              ? `${access === "co_owner" ? resolve(KIN_ACCESS_LABELS.co_owner) : kinLeadsLine(places) || "Joined"}${
+              ? `${access === "co_owner" ? resolve(KIN_ACCESS_LABELS.co_owner) : kinLeadsLine(places, resolve) || "Joined"}${
                   invite === undefined
                     ? ""
                     : `. A link for another device hasn't been opened; it works until ${until}.`
