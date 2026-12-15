@@ -192,6 +192,7 @@ import {
 import { useNowMinuteMs } from "./useKinClock";
 import { kinListsOf, useKinLists } from "./useKinMoney";
 import { useKinPinActions } from "./useKinPins";
+import { kinKeepFocus } from "./kinFocus";
 import { KIN_WEB_ONLY } from "./kinWebOnly";
 import {
   useKinPickerSearch,
@@ -240,6 +241,10 @@ const Frame = {
 export type KinItemFrame = typeof Frame;
 
 const focusOnMount = (node: HTMLElement | null) => node?.focus({ preventScroll: true });
+// Mark done and the other step buttons give way once they land; focus goes to the task's title.
+const keepStepFocus = kinKeepFocus((part) =>
+  part.closest("[role=region]")?.querySelector<HTMLElement>("[data-kin-title]"),
+);
 
 /**
  * One task: where it stands, its next step, who has it, and what happened to it. It opens in the
@@ -1067,7 +1072,11 @@ function KinWorkItem(
               )}
             </div>
           </div>
-          {retitling ? null : <Frame.Title>{view.title}</Frame.Title>}
+          {retitling ? null : (
+            <Frame.Title tabIndex={-1} data-kin-title>
+              {view.title}
+            </Frame.Title>
+          )}
           <KinPromiseFrom
             environmentId={environmentId}
             orgId={orgId}
@@ -1248,7 +1257,7 @@ function KinWorkItem(
             }
           >
             {step.acts.length === 0 ? null : (
-              <div className="flex flex-wrap items-center gap-2">
+              <div ref={keepStepFocus} className="flex flex-wrap items-center gap-2">
                 {step.acts.map((act, index) => {
                   const variant = index === 0 ? "default" : "outline";
                   if (act.id === "openWaiting")

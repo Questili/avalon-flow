@@ -24,7 +24,7 @@ import {
 } from "~/components/ui/dialog-styles";
 import { ScrollArea } from "~/components/ui/scroll-area";
 import { usePortalContainer } from "./portal-container";
-import { useKinDialogFinalFocus } from "~/kin/kinDialogReturnFocus";
+import { useKinDialogFinalFocus } from "~/kin/kinFocus";
 
 const ControlledOpenContext = createContext<boolean | undefined>(undefined);
 

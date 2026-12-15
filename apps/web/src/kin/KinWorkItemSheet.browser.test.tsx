@@ -259,6 +259,13 @@ describe("changing a task from its sheet", () => {
     await userEvent.dblClick(page.getByRole("button", { name: "Mark done" }).first());
     await expect.element(page.getByRole("button", { name: "Reopen" }).first()).toBeVisible();
     expect(host.updates.slice(1)).toEqual([{ orgId, key: "T-41", rev: 5, state: "done" }]);
+    // From the keyboard, Reopen gives way to Mark done and focus goes to the title, not the page.
+    page.getByRole("button", { name: "Reopen" }).first().element().focus();
+    await userEvent.keyboard("{Enter}");
+    await expect.element(page.getByRole("button", { name: "Mark done" }).first()).toBeVisible();
+    await expect
+      .element(page.getByRole("heading", { name: /^Book the Ambermill van/, level: 2 }))
+      .toHaveFocus();
   });
 
   it("edits the brief where it stands, keeping the title, with Save and Cancel beside it", async () => {
