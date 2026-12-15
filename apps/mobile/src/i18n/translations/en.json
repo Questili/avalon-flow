@@ -16294,5 +16294,6 @@
   "87bbc9c3606103d9": "What they can see and do",
   "c1130c03d2e967e4": "They always see Tasks shared with the team. Each one stays until you switch it off.",
   "b64f8b362fc11a3b": ["Sends from ", ["name"]],
+  "e4dca5b9ccb53ffb": ["Leads ", ["projects"]],
   "bba7e095c8d9db46": "Reads and sends from this shared mailbox."
 }

@@ -2522,7 +2522,7 @@ describe("KinPulse", () => {
         ),
       );
       assert.strictEqual(yield* contacts, 1);
-      // Leading a Lumen project with Clients off, she still gets the note, without that log.
+      // Leading a Lumen project with Clients off, she gets no note: it would name the client.
       yield* insert({
         id: "P-9",
         list: "projects",
@@ -2532,7 +2532,7 @@ describe("KinPulse", () => {
       });
       yield* sql`UPDATE kin_people SET sees_clients = 0 WHERE person_id = ${mate}`;
       yield* scopesNamed(orgId);
-      assert.strictEqual(yield* contacts, 0);
+      assert.strictEqual(yield* draftWakeText(orgId, hers), undefined);
       yield* sql`UPDATE kin_people SET sees_clients = 1 WHERE person_id = ${mate}`;
       yield* scopesNamed(orgId);
       // Its turn's one doc is filed for her and linked to the meeting.
