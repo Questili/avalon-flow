@@ -661,9 +661,11 @@ describe("kin-brand", () => {
       yield* fs.writeFileString(path.join(dir, "legal-document-url.ts"), phoneOutput);
       const phoneUrls = yield* Effect.promise(
         () =>
-          import(path.join(dir, "legal-document-url.ts")) as Promise<
-            typeof import("../apps/mobile/src/features/settings/lib/legal-document-url.ts")
-          >,
+          // Typed by hand: importing the phone file's type would compile it under this project.
+          import(path.join(dir, "legal-document-url.ts")) as Promise<{
+            readonly LEGAL_URL: string;
+            readonly isLegalDocumentUrl: (value: string) => boolean;
+          }>,
       );
       assert.strictEqual(phoneUrls.LEGAL_URL, `${hosted}/legal`);
       for (const page of ["legal", "privacy-policy", "terms-of-service", "security-policy"]) {
