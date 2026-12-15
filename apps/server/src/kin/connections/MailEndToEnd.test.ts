@@ -9816,8 +9816,8 @@ describe("Kin mail end to end, on a fake mailbox", () => {
           yield* callTool(ARJUN_OWN, "mail_search", { query: "November" });
           assert.strictEqual(yield* privateTo(batched), owner);
           assert.strictEqual(
-            yield* privateRefusal(batched, "memory_write", {}),
-            PRIVATE_MEMORY("Arjun"),
+            yield* privateRefusal(batched, "kin_journal", {}),
+            PRIVATE_NOTES("Arjun"),
           );
           assert.strictEqual(yield* refusal(MEERA), SOMEONE_ELSES_MAILBOX("Meera"));
 
