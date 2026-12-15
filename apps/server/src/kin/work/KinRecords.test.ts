@@ -9403,6 +9403,7 @@ it.effect(
       );
       for (const method of ["kin.work.issue", "kin.work.void"])
         assert.strictEqual(kinRpcAccess(method), "owner_level", method);
+      // Recording a payment is the books handover's; being on a project gives no handover.
       assert.strictEqual(kinRpcAccess("kin.work.recordPayment"), "handover:books");
 
       // Their agent works at the same level in their chat with it, and no further.
