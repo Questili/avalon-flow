@@ -5808,3 +5808,54 @@ it.effect(
       assert.notInclude(String(restored.value.receipt), "workflows");
     }).pipe(Effect.scoped, Effect.provide(layer)),
 );
+
+it.effect(
+  "space_shape accepts team:true alongside archive and still refuses other extra keys",
+  () =>
+    Effect.gen(function* () {
+      const kin = yield* ambermill;
+      const { owner, orgId, sql } = kin;
+      const space = "team-archiveflag00001";
+      yield* sql`INSERT INTO kin_space_shapes(org_id,space_id,person_id,rev,body_json,set_by,via,set_at)
+      VALUES (${orgId},${space},'',1,'{"version":1,"name":"Launch board","pages":[{"id":"home","blocks":[{"type":"slot","id":"add-task","slot":"newTask"}]}]}','person:rhea','rpc',1)`;
+      const dev = kin.person("dev");
+      const { chatId: devChat } = yield* kin.chats.createDirect(dev, {
+        orgId,
+        agentId: KinAgentId.make("chief"),
+      });
+      yield* kin.turn("chief", devChat, "Archive Launch board", dev);
+      assert.isFalse(
+        (yield* callAs("chief", "space_shape", { space, archive: true, team: true })).ok,
+      );
+
+      const chat = kin.chatOf("chief");
+      yield* kin.turn("chief", chat, "Archive Launch board");
+      const extraArchive = yield* callAs("chief", "space_shape", {
+        space,
+        archive: true,
+        team: true,
+        ops: [],
+      });
+      assert.isFalse(extraArchive.ok);
+      assert.include(JSON.stringify(extraArchive.value), "Send only space and archive.");
+
+      const asked = yield* callAs("chief", "space_shape", { space, archive: true, team: true });
+      assert.isTrue(asked.ok, JSON.stringify(asked.value));
+      assert.isString(asked.value.widgetId);
+      yield* kin.tap(owner, asked.value.widgetId, "option-1", "confirmed");
+
+      yield* kin.turn("chief", chat, "Restore Launch board");
+      const extraRestore = yield* callAs("chief", "space_shape", {
+        space,
+        archive: false,
+        team: true,
+        ops: [],
+      });
+      assert.isFalse(extraRestore.ok);
+      assert.include(JSON.stringify(extraRestore.value), "Send only space and archive.");
+
+      const restored = yield* callAs("chief", "space_shape", { space, archive: false, team: true });
+      assert.isTrue(restored.ok, JSON.stringify(restored.value));
+      assert.include(String(restored.value.receipt), "Restored");
+    }).pipe(Effect.scoped, Effect.provide(layer)),
+);
