@@ -2,6 +2,7 @@
 export const replayColumns = new Map([
   ["effect_sql_migrations", "created_at migration_id name"],
   ["kin_agent_defaults", "models_json org_id scout_model_json"],
+  ["kin_agent_instructions", "agent_id body org_id person_id updated_at"],
   ["kin_agent_threads", "agent_id chat_id ended_at org_id started_at thread_id"],
   [
     "kin_agents",
@@ -144,9 +145,18 @@ export const replayColumns = new Map([
     "accepted_at action_id approver_human_id compact consumed_at exp_s grant_id iat_s jti key_thumbprint org_id revision",
   ],
   [
+    "kin_helper_batches",
+    "agent_id chat_id deadline_at ended_at org_id reported_at started_at wakeup_id",
+  ],
+  [
+    "kin_helpers",
+    "brief child_thread_id ended_at findings ordinal org_id state task_id title wakeup_id",
+  ],
+  [
     "kin_handoffs",
     "asked_message_id created_at event_id from_agent_id message_id org_id reply_message_id route_state route_widget_id to_agent_id to_chat_id wants_answer",
   ],
+  ["kin_handovers", "given_at given_by org_id person_id scope thing"],
   [
     "kin_held_posts",
     "agent_id audience body chat_id deliver_at delivered_at held_at hold_id kind org_id person_id relay_json waits why_code why_wakeup_id",

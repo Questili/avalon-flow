@@ -3184,7 +3184,7 @@ describe("Round 4: what the owner sees, shared chats, every asker, and dispatch"
               run(h.sql`UPDATE kin_people SET access = 'co_owner'
                 WHERE org_id = ${h.orgId} AND person_id = 'mira'`),
             ),
-            "Only the owner or a co-owner confirms",
+            "Only an owner confirms",
           );
           assert.include(
             yield* dispatchedAfter(

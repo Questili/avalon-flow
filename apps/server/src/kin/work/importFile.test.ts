@@ -1717,7 +1717,7 @@ describe("bringing a file in", () => {
           ...reviewed(checked),
         });
         assert.strictEqual(applied.added.clients, 1);
-        const refused = "not_allowed: Only the owner or a co-owner brings a file in.";
+        const refused = "not_allowed: Only an owner brings a file in.";
         assert.deepStrictEqual(
           [
             yield* refusal(ImportFile.check([zoya], { orgId, file })),

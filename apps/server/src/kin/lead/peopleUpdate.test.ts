@@ -73,7 +73,7 @@ describe("people_update", () => {
     ["mate", "Ravi", "A teammate changes only their own profile."],
     ["mate", "Meera", "A teammate changes only their own profile."],
     ["co", "Arjun", "saved"],
-    ["co", "owner", "Only the owner changes the owner's profile."],
+    ["co", "owner", "saved"],
     ["owner", "Meera", "saved"],
     ["none", "me", "Avalon Flow can't tell which one person asked"],
   ] as const)("%s sets %s's time zone: %s", ([asker, person, outcome]) =>

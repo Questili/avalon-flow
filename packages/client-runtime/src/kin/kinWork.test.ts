@@ -407,7 +407,7 @@ describe("kinWorkOnlyOwner", () => {
   it("tells a teammate Clients is switched off for them, as the client page does", () => {
     expect(kinWorkOnlyOwner("clients")).toEqual({
       title: "Clients isn't on for you",
-      detail: "The owner or a co-owner decides who sees Clients.",
+      detail: "An owner decides who sees Clients.",
     });
   });
 });
@@ -818,7 +818,7 @@ describe("kinWorkItemView", () => {
     const plain = kinWorkAudience({ ...at(false, false), project }, owner);
     expect(plain.current).toBe("people");
     expect(plain.answer).toBe(
-      "You, co-owners, whoever has it, gave it or is with it, and the people on Invented app",
+      "Owners, whoever has it, gave it or is with it, and the people on Invented app",
     );
     expect(plain.choices.map((one) => one.id)).toEqual(["people", "team", "me"]);
     // Marked private wins over an old share, so it reads as only you.
@@ -846,7 +846,7 @@ describe("kinWorkItemView", () => {
     const lead = { mark: true, unmark: false, share: false };
     const hers = kinWorkAudience({ ...at(false, false), project }, lead, priyas);
     expect(hers.answer).toBe(
-      "Invented Owner, co-owners, whoever has it, gave it or is with it, and the people on Invented app",
+      "Owners, whoever has it, gave it or is with it, and the people on Invented app",
     );
     // She may make it private; un-marking and sharing stay the owner's.
     expect(hers.choices.map((one) => one.id)).toEqual(["people", "me"]);

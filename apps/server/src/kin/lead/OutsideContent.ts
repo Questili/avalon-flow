@@ -63,6 +63,9 @@ export type OutsideToolPolicy = "allowed" | "refused" | Condition;
 export const OUTSIDE_REFUSAL =
   "This turn read text from a connected service, so it can't do this now. Finish what you can here and say what you'd do; a later turn can, if the person's own message asks for it. Next time, start the work before you read it.";
 
+export const OUTSIDE_FILES =
+  "I read outside text. Ask me in a new message to make this change, or do it in Files.";
+
 export const OUTSIDE_HTML_REFUSAL =
   "Not shown: after reading outside text, rendered HTML could load web addresses you wrote, which the address rule doesn't allow. Give the figures as text, a doc or kin_chart instead.";
 
@@ -70,11 +73,13 @@ export const OUTSIDE_VOID_REFUSAL =
   "This turn read a mail or other outside text, so it takes back no payment. Ask the owner to take it back in a turn that has read no mail, or on the invoice in Money.";
 
 export const outsideToolRefusal = (tool: string) =>
-  tool === "html_render" || tool === "html_preview"
-    ? OUTSIDE_HTML_REFUSAL
-    : tool === "payment_record"
-      ? OUTSIDE_VOID_REFUSAL
-      : OUTSIDE_REFUSAL;
+  tool.startsWith("files_")
+    ? OUTSIDE_FILES
+    : tool === "html_render" || tool === "html_preview"
+      ? OUTSIDE_HTML_REFUSAL
+      : tool === "payment_record"
+        ? OUTSIDE_VOID_REFUSAL
+        : OUTSIDE_REFUSAL;
 
 /** What every tool but reading and answering here gets, once a shared turn read a repo. */
 export const REPO_READ_REFUSAL = (name: string | undefined) =>
@@ -109,6 +114,8 @@ const recipeOnly: Condition = (_turn, args) =>
   Effect.succeed(
     typeof field(args, "recipe") === "string" && field(args, "writeRecipe") === undefined,
   );
+
+const personFiling: Condition = (turn) => turnAllTypedByPerson(turn, undefined, true);
 
 const notAfterCodingAgent: Condition = (turn) =>
   Effect.map(followsCodingAgent(turn), (follows) => !follows);
@@ -172,8 +179,17 @@ export const OUTSIDE_TOOLS = {
   kin_computer: "allowed",
   kin_place: "allowed",
   people_read: "allowed",
-  // Outside text could rename someone or move their hours.
-  people_update: "refused",
+  // Outside text could rename someone or move their hours. Their own instructions alone go to
+  // them as a card (`holdInstructionsCard`), written only on their tap.
+  people_update: (_turn, args) =>
+    Effect.succeed(
+      typeof field(args, "instructions") === "string" &&
+        Predicate.isObject(args) &&
+        Object.entries(args).every(
+          ([key, value]) =>
+            key === "instructions" || value === undefined || (key === "person" && value === "me"),
+        ),
+    ),
   // Only the speaker's own date (`setAway`): it holds lines to them alone, on their profile to clear.
   away_set: "allowed",
   // The event each makes carries the turn's stamp, so the turn it starts reads as outside.
@@ -233,9 +249,9 @@ export const OUTSIDE_TOOLS = {
   files_read: "allowed",
   doc_read: "allowed",
   doc_edit: "allowed",
-  files_make_folder: "refused",
-  files_rename: "refused",
-  files_move: "refused",
+  files_make_folder: personFiling,
+  files_rename: personFiling,
+  files_move: personFiling,
   files_trash: "refused",
   files_restore: "refused",
   // Kept inside the company, marked untrusted and carrying the turn's outside-read mark.
@@ -306,6 +322,8 @@ export const OUTSIDE_TOOLS = {
   // Handing work to a helper thread carries the outside mark on the brief and child scope, and
   // reading any child result marks the reader (`outsideWork`), so nothing is laundered.
   orchestrator_capabilities: "allowed",
+  // Helpers read as this turn, so what they read marks it as its own reads would.
+  kin_helpers: "allowed",
   delegate_task: "allowed",
   task_status: "allowed",
   task_cancel: "allowed",
@@ -2227,15 +2245,18 @@ export const markLabelledRecordsShown = Effect.fn("KinOutsideContent.markLabelle
 export const turnAllTypedByPerson = Effect.fn("KinOutsideContent.turnAllTypedByPerson")(function* (
   turn: Pick<Turn, "orgId" | "wakeupId">,
   sourceEventId?: string,
+  allowTap = false,
 ) {
   const sql = yield* SqlClient.SqlClient;
-  const ownTyped = `${typedSql("m")} AND m.kind = 'text' AND m.status = 'posted' AND m.relay_json IS NULL`;
+  const ownTyped = `${typedSql("m")} AND m.status = 'posted' AND m.relay_json IS NULL`;
   const events = yield* sql<{ eventId: string; typed: number }>`SELECT
       e.event_id AS "eventId",
-      (e.tag = 'chat.message' AND json_extract(e.json, '$.origin') IS NULL AND EXISTS (
+      (json_extract(e.json, '$.origin') IS NULL AND EXISTS (
         SELECT 1 FROM kin_messages m WHERE m.org_id = e.org_id
           AND m.chat_id = json_extract(e.json, '$.chatId')
           AND m.message_id = json_extract(e.json, '$.messageId')
+          AND ((e.tag = 'chat.message' AND m.kind = 'text')
+            OR (${allowTap ? 1 : 0} AND e.tag = 'widget.action' AND m.kind = 'widget_action'))
           AND ${sql.literal(ownTyped)}
       )) AS typed
     FROM kin_events e

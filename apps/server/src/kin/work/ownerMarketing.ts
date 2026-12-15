@@ -32,7 +32,7 @@ import { crmSeenBy, crmVisible, personSees, teamVisible, type KinViewer } from "
 
 const LISTS_NEED_CLIENTS = new KinChatError({
   reason: "not_allowed",
-  message: "Lists by tag and campaign are for the owner, co-owners and teammates with Clients on.",
+  message: "Lists by tag and campaign are for owners and teammates with Clients on.",
 });
 
 /** Every tag and every place a client came from that this reader sees in Clients. */

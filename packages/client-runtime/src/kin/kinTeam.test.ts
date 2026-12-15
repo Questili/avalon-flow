@@ -146,7 +146,7 @@ describe("kinTeamView", () => {
     });
   });
 
-  it("shows the owner and co-owners, and lets only the owner act on a co-owner or change a kind", () => {
+  it("shows both as owners, protects the host and lets either manage another owner", () => {
     const kinds: KinTeamList = {
       ...list,
       people: [
@@ -157,7 +157,7 @@ describe("kinTeamView", () => {
     // Mira, a co-owner, looking: the owner is shown as the owner, with nothing to do there.
     const [you, theOwner] = kinTeamView(kinds, KIN_TEAM_NO_EDITS, mira);
     expect([you?.detail, theOwner?.state, theOwner?.detail]).toEqual(["You", "owner", "Owner"]);
-    expect([you?.line, theOwner?.line]).toEqual(["You · Co-owner", "Owner"]);
+    expect([you?.line, theOwner?.line]).toEqual(["You · Owner", "Owner"]);
     expect(kinTeammateActions(theOwner!, "co_owner")).toEqual({
       link: null,
       cancel: null,
@@ -165,21 +165,21 @@ describe("kinTeamView", () => {
     });
     expect(kinTeammateKindEditable(theOwner!, "owner")).toBe(false);
     const [, coOwner] = kinTeamView(kinds, KIN_TEAM_NO_EDITS, owner);
-    expect([coOwner?.detail, coOwner?.line]).toEqual(["Co-owner", "Co-owner"]);
+    expect([coOwner?.detail, coOwner?.line]).toEqual(["Owner", "Owner"]);
     // Their kind comes first and their role after, written the same way on every row.
     const [, withRole] = kinTeamView(
       { ...kinds, profiles: [{ personId: mira, roleTags: ["design"] }] as never },
       KIN_TEAM_NO_EDITS,
       owner,
     );
-    expect(withRole?.line).toBe("Co-owner · Design");
+    expect(withRole?.line).toBe("Owner · Design");
     expect(KIN_TEAM_GROUPS.seesDefault(KIN_NEW_TEAMMATE_SEES)).toBe(
-      "Member · can also see Clients",
+      "Teammate · can also see Clients",
     );
-    expect(kinTeammateActions(coOwner!, "co_owner").remove).toBe(false);
+    expect(kinTeammateActions(coOwner!, "co_owner").remove).toBe(true);
     expect(kinTeammateActions(coOwner!, "owner").remove).toBe(true);
     expect(kinTeammateKindEditable(coOwner!, "owner")).toBe(true);
-    expect(kinTeammateKindEditable(coOwner!, "co_owner")).toBe(false);
+    expect(kinTeammateKindEditable(coOwner!, "co_owner")).toBe(true);
     // Removed, the owner's picker holds the level a new link brings them back at, not the
     // member's level the host holds meanwhile; a host that doesn't say keeps today's.
     const away = (back?: "co_owner" | "member") =>
@@ -217,7 +217,7 @@ describe("kinTeamView", () => {
     const [row] = kinTeamView(placed, KIN_TEAM_NO_EDITS, owner);
     expect([row?.detail, row?.line, row?.places?.clients]).toEqual([
       "Leads Atlas",
-      "Member · Leads Atlas",
+      "Teammate · Leads Atlas",
       true,
     ]);
   });
@@ -249,7 +249,7 @@ describe("kinTeamView", () => {
       link: "open",
       remove: true,
     });
-    // A co-owner looking at another: they see everything, so no switches, and only the owner acts.
+    // A co-owner looking at another: they can change the level, but there are no place switches.
     const coOwner = kinTeamView(
       { ...list, people: [{ ...person(mira, "Mira"), access: "co_owner" }] },
       KIN_TEAM_NO_EDITS,
@@ -257,10 +257,10 @@ describe("kinTeamView", () => {
     )[0]!;
     expect(kinTeammatePage(coOwner, "co_owner")).toEqual({
       canSee: false,
-      canDo: false,
-      folds: ["tasks", "reach", "profile"],
-      link: null,
-      remove: false,
+      canDo: true,
+      folds: ["tasks", "reach", "profile", "devices"],
+      link: "devices",
+      remove: true,
     });
   });
 
@@ -752,7 +752,7 @@ describe("createKinTeamActions", () => {
     expect(states(no.edits())).toContainEqual(["Mira", "no_access", null]);
     expect(await pending).toBe(false);
     expect(states(no.edits())).toContainEqual(["Mira", "joined", null]);
-    expect(no.edits().problem).toBe("Only the owner can remove their access.");
+    expect(no.edits().problem).toBe("Only an owner can remove their access.");
 
     const yes = harness({});
     expect(await yes.actions.removeAccess(tomas)).toBe(true);

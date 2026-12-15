@@ -44,6 +44,9 @@ import * as KinToolGate from "./KinToolGate.ts";
 
 import { KinAgentSessions } from "./KinAgentSessions.ts";
 import { KinBoot } from "../lead/sessionCarry.ts";
+import { KinResearchHelper } from "../lead/helperTurn.ts";
+import { helperOfThread } from "../lead/researchHelpers.ts";
+import * as SqlClient from "effect/sql/SqlClient";
 
 const registration = registerLeadToolkit(KinChatToolkit, handlers);
 
@@ -177,7 +180,13 @@ const auth = HttpRouter.middleware<{ provides: KinBearerScope | KinServer | KinI
           lease.initializing = true;
         }
       }
-      const response = yield* effect.pipe(
+      const helper =
+        lease === undefined ? registry.helperOf?.(scope.thread.providerSessionId) : undefined;
+      const response = yield* (
+        helper === undefined
+          ? effect
+          : effect.pipe(Effect.provideService(KinResearchHelper, { childThreadId: helper }))
+      ).pipe(
         Effect.provideService(KinBearerScope, scope),
         Effect.provideService(KinServer, kin),
         Effect.provideService(KinIdentity, identity),
@@ -209,7 +218,8 @@ const auth = HttpRouter.middleware<{ provides: KinBearerScope | KinServer | KinI
           yield* Deferred.succeed(lease.ready, matches);
           if (!matches) return HttpServerResponse.empty({ status: 409 });
         }
-      } else {
+      } else if (helper === undefined) {
+        // A helper's list is not its lead's: it never stands in for the lead's cached session.
         const list = yield* logToolList(request, response, scope.thread, registry).pipe(
           Effect.provideService(KinServer, kin),
           Effect.catchCause(() =>
@@ -333,13 +343,32 @@ export const registry = <E, R>(base: Layer.Layer<McpSessionRegistry.McpSessionRe
       // Dream threads read untrusted material, so they get no MCP authority on either endpoint.
       const readsUntrusted = (threadId: ThreadId) =>
         Option.isSome(kin.services) && threadId.startsWith(DreamSession.threadPrefix);
+      // A research helper's own session and thread: on Kin's endpoint only, as its lead's turn.
+      const helperSessions = new Map<string, ThreadId>();
+      const sqlOf = Option.map(kin.services, (services) =>
+        Context.get(services, SqlClient.SqlClient),
+      );
+      const helperOf = (threadId: ThreadId) =>
+        Option.isNone(sqlOf)
+          ? Effect.undefined
+          : helperOfThread(threadId).pipe(Effect.provideService(SqlClient.SqlClient, sqlOf.value));
       const resolveAgent = Effect.fn("KinMcp.resolveAgent")(function* (token: string) {
         const scope = yield* base.resolve(token);
-        return scope !== undefined &&
-          isAgentThread(scope.thread) &&
-          agentSessions.has(scope.thread.providerSessionId)
-          ? scope
-          : undefined;
+        if (scope === undefined) return undefined;
+        if (isAgentThread(scope.thread) && agentSessions.has(scope.thread.providerSessionId))
+          return scope;
+        if (helperSessions.get(scope.thread.providerSessionId) !== scope.thread.threadId)
+          return undefined;
+        const lead = (yield* helperOf(scope.thread.threadId))?.leadThread;
+        if (lead === undefined) return undefined;
+        return {
+          ...scope,
+          thread: {
+            threadId: lead,
+            providerSessionId: scope.thread.providerSessionId,
+            providerInstanceId: scope.thread.providerInstanceId,
+          },
+        };
       });
       const wrapped = McpSessionRegistry.McpSessionRegistry.of({
         ...base,
@@ -348,7 +377,8 @@ export const registry = <E, R>(base: Layer.Layer<McpSessionRegistry.McpSessionRe
           if (scope === undefined) return undefined;
           return isAgentThread(scope.thread) ||
             readsUntrusted(scope.thread.threadId) ||
-            agentSessions.has(scope.thread.providerSessionId)
+            agentSessions.has(scope.thread.providerSessionId) ||
+            helperSessions.has(scope.thread.providerSessionId)
             ? undefined
             : scope;
         }),
@@ -356,18 +386,22 @@ export const registry = <E, R>(base: Layer.Layer<McpSessionRegistry.McpSessionRe
           yield* base.revokeProviderSession(id);
           yield* tokens.revokeProviderSession(id);
           agentSessions.delete(id);
+          helperSessions.delete(id);
         }),
         revokeThread: Effect.fn("KinMcp.revokeThread")(function* (threadId) {
           yield* base.revokeThread(threadId);
           yield* tokens.revokeThread(threadId);
           toolLists.delete(threadId);
           for (const [id, owner] of agentSessions) if (owner === threadId) agentSessions.delete(id);
+          for (const [id, owner] of helperSessions)
+            if (owner === threadId) helperSessions.delete(id);
         }),
         revokeAll: base.revokeAll.pipe(
           Effect.andThen(tokens.revokeAll),
           Effect.tap(() =>
             Effect.sync(() => {
               agentSessions.clear();
+              helperSessions.clear();
               toolLists.clear();
             }),
           ),
@@ -384,7 +418,12 @@ export const registry = <E, R>(base: Layer.Layer<McpSessionRegistry.McpSessionRe
           });
           const isAgent = isAgentThread(request);
           if (isAgent) agentSessions.set(issued.config.providerSessionId, request.threadId);
-          return isAgent
+          const isHelper =
+            !isAgent &&
+            request.subagent === true &&
+            (yield* helperOf(request.threadId)) !== undefined;
+          if (isHelper) helperSessions.set(issued.config.providerSessionId, request.threadId);
+          return isAgent || isHelper
             ? {
                 config: {
                   ...issued.config,
@@ -395,7 +434,12 @@ export const registry = <E, R>(base: Layer.Layer<McpSessionRegistry.McpSessionRe
         }),
       });
       return Context.make(McpSessionRegistry.McpSessionRegistry, wrapped).pipe(
-        Context.add(KinAgentSessions, { resolveAgent, recordToolList, lastToolList }),
+        Context.add(KinAgentSessions, {
+          resolveAgent,
+          recordToolList,
+          lastToolList,
+          helperOf: (id) => helperSessions.get(id),
+        }),
         Context.add(KinIssuedTokens.KinIssuedTokens, tokens.service),
       );
     }),

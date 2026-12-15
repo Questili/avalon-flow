@@ -263,10 +263,10 @@ describe("a mail rule's page on the phone", () => {
     expect(buttons(container)).not.toContain("Change limit");
   });
 
-  it("tells a co-owner limits are off, but not where they are switched on", async () => {
+  it("tells both owners where limits are switched on", async () => {
     const container = await render(false, "co_owner");
     expect(seen(limitFact(container)?.querySelector("[data-value]"))).toBe(
-      ["12 this month", OFF].join("\n"),
+      ["12 this month", OFF, WHERE].join("\n"),
     );
   });
 

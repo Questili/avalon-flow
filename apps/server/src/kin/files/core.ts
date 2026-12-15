@@ -47,10 +47,13 @@ import {
   clearFileOutsideStamp,
   fileOutsideStamps,
   isDirectPersonHandEdit,
+  OUTSIDE_FILES,
+  standingTitle,
   outsideStamp,
   renderSource,
   setFileOutsideStamp,
 } from "../lead/OutsideContent.ts";
+import type { FilingPlan } from "../widgets/cardPlans.ts";
 import { writtenByEarlierCleanTurn } from "../lead/outsideLabels.ts";
 import { isOwnerLevelSql } from "../people/KinAccess.ts";
 import { fileOpen } from "../work/teamView.ts";
@@ -119,9 +122,8 @@ const refused = (message: string) => new KinChatError({ reason: "not_allowed", m
 const invalid = (message: string) => new KinChatError({ reason: "invalid_state", message });
 export const ASK_OWNER =
   "Only a person can let more people see a file, from their own Avalon Flow app. Ask the owner to do it.";
-export const OUTSIDE_FILES =
-  "This turn read text from outside the company, so it can only read files now: it can't move, rename, delete, restore or share one. Say what you'd do; a person can.";
-const OWNERS_ONLY = "Only the owner or a co-owner can do that, from their own Avalon Flow app.";
+export { OUTSIDE_FILES };
+const OWNERS_ONLY = "Only an owner can do that, from their own Avalon Flow app.";
 /** Money and From mail, and every folder under their roles: the owners' by rule, wherever they go. */
 export const ownersRole = (role: string) => role === "found" || moneyRole(role) || role === "mail";
 export const moneyRole = (role: string) => role === "money" || role.startsWith("money.");
@@ -745,7 +747,7 @@ export function build(
     return yield* readOutsideStamp({ orgId, wakeupId: turn.wakeupId as never });
   });
 
-  /** A turn that read outside text may read files it could already read, and change none. */
+  /** Filing after an outside read runs as an owner tap, never as the agent. */
   const guardChange = Effect.fn("KinFiles.guardChange")(function* (
     orgId: KinOrgId,
     actor: FilesActor,
@@ -1270,7 +1272,7 @@ export function build(
     actor: FilesActor,
     batchId: string,
     parent: ReadonlyArray<Row>,
-    fields: Omit<NewRow, "parentId" | "diskName" | "fileId" | "sha256" | "bytes">,
+    fields: Omit<NewRow, "parentId" | "diskName" | "sha256" | "bytes">,
     op: "make" | "copy" | "upload",
     content?: Content,
     nameMode: "change" | "numbered" | "agent-save" = "change",
@@ -1292,7 +1294,7 @@ export function build(
       }),
       allowOutsideSave,
     );
-    const fileId = yield* freshId(draft);
+    const fileId = fields.fileId ?? (yield* freshId(draft));
     if (fields.role !== undefined && fields.role !== null)
       yield* planRelease(draft, actor, fields.role, fileId);
     const { name: shownName, diskName } = yield* freeNames(
@@ -1683,6 +1685,9 @@ export function build(
       offset,
       extract,
     );
+    // A person uploading a document doesn't vouch for its text. Follow its bytes across renames.
+    const [upload] = yield* sql`SELECT 1 FROM kin_file_changes WHERE org_id = ${orgId}
+      AND file_id = ${row.fileId} AND op = 'make' AND actor_kind = 'person' AND after_sha = ${sha}`;
     const reach = reachOf(chain);
     return {
       id: row.fileId,
@@ -1692,7 +1697,7 @@ export function build(
       ...(reach.owners || reach.money === true || reach.gates.some((gate) => gate.includes("@"))
         ? { sensitive: true as const }
         : {}),
-      ...(row.untrusted === 1 ? { untrusted: true as const } : {}),
+      ...(row.untrusted === 1 || upload !== undefined ? { untrusted: true as const } : {}),
     };
   });
   const search = Effect.fn("KinFiles.search")(function* (
@@ -2342,6 +2347,106 @@ export function build(
         return changed(batchId, yield* itemsOf(orgId, viewer, [id]));
       }),
     );
+  });
+
+  // Build the same Files draft for the preview and the owner's tap. Only the tap runs it,
+  // in one undo batch, and it never substitutes for the separate widening confirmation.
+  const filing = Effect.fn("KinFiles.filing")(function* (
+    orgId: KinOrgId,
+    agent: Extract<FilesActor, { _tag: "agent" }>,
+    owner: KinPersonId,
+    changes: FilingPlan["changes"],
+    approved?: string,
+  ) {
+    const viewer = yield* viewerOf(orgId, { ...agent, people: [...agent.people, owner] });
+    const actor = { _tag: "person", personId: owner, ownTap: false } as const;
+    const draft = draftOf(orgId, viewer);
+    const batch = newBatch();
+    const lines: string[] = [];
+    const path = (chain: ReadonlyArray<Row>) =>
+      chain
+        .map((row) => row.name)
+        .filter(Boolean)
+        .join(" / ") || "Files";
+    const open = Effect.fnUntraced(function* (id: string) {
+      const chain = yield* chainNow(draft, id);
+      if (!chain.length || trashedIn(chain) || !(yield* seenNow(draft, viewer, [chain])).has(id))
+        return yield* notFound;
+      return chain;
+    });
+    for (const change of changes) {
+      const name = "name" in change ? change.name.normalize("NFC") : undefined;
+      if (name !== undefined) {
+        // Ignore a document suffix, which otherwise looks like a bare host.
+        const stem =
+          change.op === "rename"
+            ? name.replace(
+                /\.(pdf|txt|md|csv|docx?|xlsx?|pptx?|od[ts]|rtf|epub|ipynb|png|jpe?g)$/i,
+                "",
+              )
+            : name;
+        if (
+          typeof checkName(name) !== "string" ||
+          name.length > 120 ||
+          /[\p{Cf}\p{Zl}\p{Zp}]/u.test(name) ||
+          standingTitle(stem, true) !== stem
+        )
+          return yield* refused("Choose a short name without links, slashes or hidden characters.");
+      }
+      if (change.op === "make") {
+        const parent = yield* open(change.parentId);
+        if (parent.at(-1)?.kind !== "folder") return yield* notFound;
+        yield* guardAgentName(orgId, agent, parent);
+        yield* planNew(
+          draft,
+          actor,
+          batch,
+          parent,
+          { kind: "folder", name: name!, fileId: change.id },
+          "make",
+        );
+        lines.push(`Create “${name}” in ${path(parent)}`);
+        continue;
+      }
+      const chain = yield* open(change.id);
+      const row = chain.at(-1)!;
+      if (!row.parentId || row.recordId !== null)
+        return yield* invalid("Open this item in Files to change it.");
+      yield* guardAgentFolder(orgId, agent, viewer, chain);
+      const to = change.op === "move" ? yield* open(change.toId) : chain.slice(0, -1);
+      if (to.at(-1)?.kind !== "folder" || to.some((node) => node.fileId === row.fileId))
+        return yield* invalid("Choose another folder.");
+      if (name) yield* guardAgentName(orgId, agent, chain);
+      const plan = yield* movePlan(draft, chain);
+      const outcomes = outcomesOf(plan, to, (one) => one);
+      if (
+        plan.some(
+          (node, i) =>
+            node.source.at(-1)!.recordId !== null &&
+            filedUnder(node.source) !== filedUnder(outcomes[i]!.after),
+        )
+      )
+        return yield* invalid(DOCS_INSIDE);
+      yield* checkChange({ orgId, actor, viewer, outcomes, whenWider: "require" });
+      yield* planMove(draft, actor, batch, chain, to, {
+        op: change.op,
+        name: name ?? row.name,
+        audience: row.audience,
+      });
+      lines.push(
+        name ? `Rename ${path(chain)} to “${name}”` : `Move ${path(chain)} to ${path(to)}`,
+      );
+    }
+    const detail = lines.join("\n");
+    const seal = shortHash(stableStringify([changes, detail, [...draft.stored.values()]]), 32);
+    if (approved !== undefined) {
+      if (approved !== seal)
+        return yield* invalid("Files changed. Ask again to review the latest names and folders.");
+      // The tap holds a SQL transaction. Never wait here for a Files writer waiting on it.
+      if (Option.isNone(yield* lock.withPermitsIfAvailable(1)(run(draft.steps))))
+        return yield* invalid("Files is busy. Tap Apply again.");
+    }
+    return { detail, seal };
   });
 
   /**
@@ -3777,6 +3882,8 @@ export function build(
     exportActivity,
     findWebAddress,
     agentWroteOutsideRule,
+    filing,
+    newFolderId: (orgId: KinOrgId) => freshId(draftOf(orgId)),
     readForAgent,
     saveForAgent,
     check,

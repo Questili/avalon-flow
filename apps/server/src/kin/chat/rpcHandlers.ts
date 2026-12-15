@@ -12,6 +12,7 @@ import type { AuthenticatedSession } from "../../auth/EnvironmentAuth.ts";
 import { AssetSigner } from "../../assets/AssetSigner.ts";
 import { kinViewerSession } from "../media/tokens.ts";
 import { KinServer } from "../KinServer.ts";
+import { ownsAgent } from "../people/KinAccess.ts";
 import { KinBudget } from "../lead/KinBudget.ts";
 import * as LeadProvision from "../lead/KinLeadProvision.ts";
 import {
@@ -21,6 +22,7 @@ import {
 } from "../lead/agentPage.ts";
 import { ProviderRegistry } from "../../provider/ProviderRegistry.ts";
 import { seedCharacters } from "../lead/characters.ts";
+import { ownInstructions, setOwnInstructions } from "../lead/agentInstructions.ts";
 import { ServerSettingsService } from "../../serverSettings.ts";
 import { KinStop } from "../lead/KinStop.ts";
 import { KinOwnerTimeZone } from "../triggers/ownerTimeZone.ts";
@@ -470,16 +472,17 @@ export const makeKinChatHandlers = Effect.fn("makeKinChatHandlers")(function* (
       ),
     "kin.lead.create": (input) =>
       services.pipe(
-        Effect.flatMap(({ identity }) =>
+        Effect.flatMap(({ identity, chat }) =>
           Effect.gen(function* () {
             if (Option.isNone(kin) || Option.isNone(kin.value.services) || Option.isNone(settings))
               return yield* unavailable;
             // Only an org the session's person belongs to; the service decides who may create.
             const people = yield* identity.resolve(session);
-            if (!people.some((person) => person.orgId === input.orgId))
+            const creator = people.find((person) => person.orgId === input.orgId);
+            if (creator === undefined)
               return yield* new KinChatError({
                 reason: "not_allowed",
-                message: "Only the owner or a co-owner can create agents.",
+                message: "You can’t create agents here.",
               });
             const provision = LeadProvision.create({
               creator: { _tag: "session", session },
@@ -510,7 +513,12 @@ export const makeKinChatHandlers = Effect.fn("makeKinChatHandlers")(function* (
               name: lead.name,
               domain: lead.domain,
               level: lead.level,
-              ownerChatId: lead.ownerChatId,
+              ownerChatId: ownsAgent(lead, creator.personId)
+                ? lead.ownerChatId
+                : (yield* chat.createDirect(creator, {
+                    orgId: lead.orgId,
+                    agentId: lead.agentId,
+                  })).chatId,
               createdByPersonId: lead.createdByPersonId ?? lead.ownerPersonId,
             };
           }),
@@ -644,6 +652,38 @@ export const makeKinChatHandlers = Effect.fn("makeKinChatHandlers")(function* (
               ...input,
               by: { _tag: "session", session },
             }).pipe(withHostModels, Effect.provideContext(kin.value.services.value));
+          }),
+        ),
+        Effect.mapError(toLeadError),
+        Effect.tapError(logInfra),
+        Effect.mapError(mapError),
+        Effect.catchDefect(defect),
+      ),
+    "kin.lead.instructions": (input) =>
+      services.pipe(
+        Effect.flatMap(({ identity }) =>
+          Effect.gen(function* () {
+            if (Option.isNone(kin) || Option.isNone(kin.value.services)) return yield* unavailable;
+            const people = yield* identity.resolve(session);
+            return yield* ownInstructions(people, input).pipe(
+              Effect.provideContext(kin.value.services.value),
+            );
+          }),
+        ),
+        Effect.mapError(toLeadError),
+        Effect.tapError(logInfra),
+        Effect.mapError(mapError),
+        Effect.catchDefect(defect),
+      ),
+    "kin.lead.instructions.set": (input) =>
+      services.pipe(
+        Effect.flatMap(({ identity }) =>
+          Effect.gen(function* () {
+            if (Option.isNone(kin) || Option.isNone(kin.value.services)) return yield* unavailable;
+            const people = yield* identity.resolve(session);
+            return yield* setOwnInstructions(people, input).pipe(
+              Effect.provideContext(kin.value.services.value),
+            );
           }),
         ),
         Effect.mapError(toLeadError),

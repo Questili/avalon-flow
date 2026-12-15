@@ -846,15 +846,6 @@ const replyTarget = Effect.fn("KinMail.replyTarget")(function* (
   const who = (last.from ?? "").replace(/[\r\n]+/g, " ").trim();
   const body = last.body?.text ?? "";
   const guarded = guardMailText(last.subject, body, { alternateSubject: subject });
-  const quoteHeld = !guarded.withheld && (guarded.bodyCodes > 0 || guarded.bodyLinks > 0);
-  const quoteHeldLine =
-    guarded.bodyCodes > 0 && guarded.bodyLinks > 0
-      ? "Quoted text left out: it held a code and a reset link."
-      : guarded.bodyCodes > 0
-        ? "Quoted text left out: it held a code."
-        : "Quoted text left out: it held a sign-in or reset link.";
-  // Outgoing subject stays verbatim; quotes holding codes/reset links are omitted so neither the
-  // sent bytes nor any card history ever carries placeholders or leaked secrets.
   return {
     to,
     subject: /^re:/i.test(subject) ? subject : `Re: ${subject}`,
@@ -866,10 +857,9 @@ const replyTarget = Effect.fn("KinMail.replyTarget")(function* (
       subject: capText(subject, 400),
       replyingTo: capText(who, 400),
       date: last.date === null ? null : last.date.slice(0, 100),
-      lines: guarded.withheld ? "" : quoteHeld ? quoteHeldLine : firstLines(body),
+      lines: guarded.withheld ? "" : firstLines(body),
     },
-    quoted:
-      guarded.withheld || quoteHeld || body.trim() === "" ? null : quoteOf(last.date, who, body),
+    quoted: guarded.withheld || body.trim() === "" ? null : quoteOf(last.date, who, body),
   };
 });
 

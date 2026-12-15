@@ -2319,7 +2319,7 @@ it.effect(
             memberId: (yield* memberOf(crew, priya, sam)).memberId,
           }),
         ),
-        "Only the owner or a co-owner can take an owner or co-owner out of a group.",
+        "Only an owner can take another owner out of a group.",
       );
       yield* level(priya, "member");
       // Sam leaves: Priya takes it over and runs it, but it isn't hers to clear.
@@ -2399,11 +2399,11 @@ it.effect(
       // The owner is in it: Sam, who made it and runs it, neither clears nor deletes it.
       assert.equal(
         yield* probe(chats.clear([sam], { chatId, preview: true })),
-        "An owner or co-owner is in this group, so only the owner or a co-owner can clear it.",
+        "An owner is in this group, so only an owner can clear it.",
       );
       assert.equal(
         yield* probe(groups.remove([sam], { chatId })),
-        "An owner or co-owner is in this group, so only the owner or a co-owner can delete it.",
+        "An owner is in this group, so only an owner can delete it.",
       );
       assert.include(yield* groups.members([sam], { chatId }), {
         canManage: true,
@@ -2434,7 +2434,7 @@ it.effect(
       yield* card("w-confirm", false);
       assert.equal(
         yield* probe(chats.clear([sam], { chatId, preview: true })),
-        "A Confirm card here still waits on someone's tap. Clear the group once it is answered, or ask the owner or a co-owner.",
+        "A Confirm card here still waits on someone's tap. Clear the group once it is answered, or ask an owner.",
       );
       assert.include(yield* groups.members([sam], { chatId }), { canClear: false });
       yield* sql`UPDATE kin_card_plans SET ran_message_id = 'ran' WHERE widget_id = 'w-confirm'`;
@@ -2563,8 +2563,7 @@ it.effect("owner-level group management keeps membership and private-chat bounda
         "A chat between two people can't be cleared.",
       );
     }
-    const groupRefusal =
-      "Only the person who runs this group, or the owner or a co-owner in it, can change it.";
+    const groupRefusal = "Only the person who runs this group or an owner in it can change it.";
     const opened = {
       canManage: true,
       rename: "allowed",
@@ -2580,8 +2579,7 @@ it.effect("owner-level group management keeps membership and private-chat bounda
       setLead: groupRefusal,
       removeMember: groupRefusal,
       addMember: groupRefusal,
-      clear:
-        "Only the owner, a co-owner, or the teammate who made this group and still runs it can clear it.",
+      clear: "Only an owner or the teammate who made this group and still runs it can clear it.",
       delete: groupRefusal,
     };
     assert.deepStrictEqual(results, [

@@ -212,7 +212,9 @@ import {
   viewVisible,
 } from "./teamView.ts";
 import {
+  type ContactField,
   heldBack,
+  heldContact,
   type PrintedField,
   PRINTED_FIELDS,
   propose,
@@ -2175,12 +2177,53 @@ const printedAsked = (
   });
 };
 
+/**
+ * A contact's emails and phones as one value each, all of them, and its invoices mark, beside what
+ * it holds; a new contact holds none, so only its mark is asked.
+ */
+const contactAsked = (
+  row: Parameters<typeof fieldsFrom>[0],
+  before: RecordRow | undefined,
+): ReadonlyArray<{ field: ContactField; value: string | null; before: string | null }> => {
+  const stored = before === undefined ? {} : parseFields(before.fieldsJson);
+  const given = fieldsFrom(row);
+  const after = contactFields(stored, given);
+  const joined = (fields: Readonly<Record<string, unknown>>, kind: "email" | "phone") =>
+    contactAll(fields as Parameters<typeof contactAll>[0], kind).join(", ") || null;
+  return [
+    ...(before === undefined || isKinChatError(after)
+      ? []
+      : (["email", "phone"] as const).flatMap((kind) =>
+          given[kind] === undefined && given[`${kind}s`] === undefined
+            ? []
+            : [{ field: kind, value: joined(after, kind), before: joined(stored, kind) }],
+        )),
+    ...(given.billing === undefined
+      ? []
+      : [
+          {
+            field: "billing" as const,
+            value: given.billing === null ? null : "true",
+            before: fieldText(stored, "billing"),
+          },
+        ]),
+  ];
+};
+
+/** The fields a held value keeps out of a write: a contact's email or phone takes its list too. */
+const heldKeys = (held: ReadonlyArray<{ readonly field: string }>) =>
+  new Set(
+    held.flatMap((one) =>
+      one.field === "email" || one.field === "phone" ? [one.field, `${one.field}s`] : [one.field],
+    ),
+  );
+
 /** A write without what waits for a person's tap (`unconfirmedFacts.ts`). */
 const withoutHeld = <P extends { readonly title?: string; readonly fields?: object }>(
   patch: P,
   held: ReadonlyArray<{ readonly field: string }>,
 ): P => {
-  const out = new Set(held.map((one) => one.field));
+  const out = heldKeys(held);
   const { title, fields, ...rest } = patch;
   const left =
     fields === undefined
@@ -3324,7 +3367,9 @@ const runGet = Effect.fnUntraced(function* (lead: Lead, input: typeof GetInput.T
   ]);
   // A client's tax details are the owner level's, so only their turns read what waits on them.
   const unconfirmed =
-    list === "clients" && team === undefined ? yield* unconfirmedLines(lead, row) : [];
+    (list === "clients" || list === "contacts") && team === undefined
+      ? yield* unconfirmedLines(lead, row)
+      : [];
   const notBank =
     team === undefined &&
     moneyOn &&
@@ -3782,7 +3827,11 @@ const createRow = Effect.fnUntraced(function* (
   };
   const found = existing === undefined ? undefined : yield* records.get(lead.orgId, existing.key);
   const held =
-    list === "clients" ? yield* heldBack(lead, printedAsked(row, found), found?.recordId) : [];
+    list === "clients"
+      ? yield* heldBack(lead, printedAsked(row, found), found?.recordId)
+      : list === "contacts"
+        ? yield* heldContact(lead, contactAsked(row, found))
+        : [];
   // Who may make the whole row is decided as before; only then does a part wait for a tap.
   const checksTax = list === "clients" && row[clientTaxNumberAlias] === true;
   if ((held.length > 0 || checksTax) && writer.view !== undefined && crmFor === undefined) {
@@ -3793,9 +3842,7 @@ const createRow = Effect.fnUntraced(function* (
   const fields: typeof allFields =
     held.length === 0
       ? allFields
-      : Object.fromEntries(
-          Object.entries(allFields).filter(([key]) => !held.some((one) => one.field === key)),
-        );
+      : Object.fromEntries(Object.entries(allFields).filter(([key]) => !heldKeys(held).has(key)));
   const unconfirmedOn = (record: RecordRow) =>
     held.length === 0
       ? Effect.succeed({})
@@ -5015,7 +5062,9 @@ const updateCore = Effect.fnUntraced(function* (lead: Lead, key: string, asked: 
   const held =
     listOf(before.registerId) === "clients"
       ? yield* heldBack(lead, printedAsked(input, before), before.recordId)
-      : [];
+      : listOf(before.registerId) === "contacts"
+        ? yield* heldContact(lead, contactAsked(input, before))
+        : [];
   // Who may make the whole change is decided as before; only then does a part wait for a tap.
   // A cleared number is checked under either name: invoices may still print it.
   const checksTax =

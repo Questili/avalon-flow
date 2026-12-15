@@ -234,7 +234,7 @@ it.live("serves every routed method on a reader, for the owner and a teammate", 
         onFailure: (error) => error,
         onSuccess: () => assert.fail("Expected a role refusal"),
       });
-      assert.include(refusal, { message: "Only the owner or a co-owner can do that." });
+      assert.include(refusal, { message: "Only an owner can do that." });
     }
     assert.deepStrictEqual(
       yield* hits,
