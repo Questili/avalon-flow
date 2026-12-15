@@ -183,6 +183,11 @@ const editorOnly = new KinChatError({
   message:
     "Only the owner, a co-owner or a Space editor can change this team layout or its fields.",
 });
+const editorReadsOnly = new KinChatError({
+  reason: "not_allowed",
+  message:
+    "Only the owner, a co-owner or a Space editor reads the team layout. Read their own view instead.",
+});
 const notHere = new KinChatError({ reason: "not_allowed", message: REFUSAL_WORDS.ownerOnly });
 const accessEnded = new KinChatError({
   reason: "not_allowed",
@@ -2421,7 +2426,7 @@ export const viewWithMeta = Effect.fn("KinSpaces.viewWithMeta")(function* (
   const person = yield* personIn(people, orgId);
   const audience = authoring?.team ? TEAM : person.personId;
   if (authoring?.team && !(yield* teamRights(orgId, input.space, person.personId)).edit)
-    return yield* editorOnly;
+    return yield* editorReadsOnly;
   const now$ = yield* current(orgId, input.space, audience);
   if (authoring?.team && now$.archived && !(yield* ownerLevel(orgId, person.personId)))
     return yield* unknownSpace;

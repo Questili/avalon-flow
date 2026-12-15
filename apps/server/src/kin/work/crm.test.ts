@@ -57,6 +57,7 @@ import { KinChatService } from "../chat/KinChatService.ts";
 import { KinAsks } from "../questions/KinAsks.ts";
 import * as LeadMoney from "./leadMoney.ts";
 import * as LeadWork from "./leadWork.ts";
+import * as RecordReads from "./recordReads.ts";
 import { reversal } from "../lead/changeRows.ts";
 import { handlers as workHandlers } from "./mcp/handlers.ts";
 import { KinWorkToolkit } from "./mcp/tools.ts";
@@ -5666,6 +5667,108 @@ it.effect(
       yield* sql`UPDATE kin_people SET sees_clients = 1 WHERE person_id = ${mateId}`;
       yield* scopesNamed(orgId);
       for (const write of forRoom) yield* write;
+    }).pipe(Effect.provide(layer)),
+);
+
+it.effect(
+  "a teammate with Clients learns who needs a follow-up as their Clients list shows it, and no more",
+  () =>
+    Effect.gen(function* () {
+      const sql = yield* SqlClient.SqlClient;
+      yield* seed;
+      yield* setup("ask-event");
+      yield* LeadWork.create(scope, {
+        sourceEventId: "ask-event",
+        records: [
+          { list: "clients", title: "Invented Open Co" },
+          { list: "clients", title: "Invented Quiet Co" },
+          {
+            title: "Invented send Open Co the deck",
+            client: "Invented Open Co",
+            due: "1970-01-06",
+            owner: "Mate",
+          },
+          // Not theirs to see on their Clients list, so not their next step either.
+          { title: "Invented price Quiet Co", client: "Invented Quiet Co", due: "1970-01-04" },
+        ],
+      });
+      yield* LeadClients.logTouch(scope, {
+        sourceEventId: "ask-event",
+        client: "C-2",
+        kind: "call",
+        note: "Invented call",
+      });
+      // The owner's own turn reads every client by client filter, with no follow-up added.
+      const ownerOwn = yield* LeadWork.query(scope, { list: "clients" });
+      assert.deepStrictEqual(
+        ownerOwn.records.map((row) => [row.key, row.followUp]),
+        [
+          ["C-1", undefined],
+          ["C-2", undefined],
+          ["C-3", undefined],
+        ],
+      );
+      assert.isAbove((yield* LeadWork.query(scope, { client: "C-1" })).total, 0);
+      // C-1 is private to the owner level; the teammate sees clients and the turn becomes theirs too.
+      yield* LeadWork.update(scope, { key: "C-1", sourceEventId: "ask-event", sensitive: true });
+      yield* sql`UPDATE kin_people SET sees_clients = 1 WHERE person_id = ${mateId}`;
+      yield* scopesNamed(orgId);
+      yield* sql`INSERT INTO kin_chat_members (member_id, org_id, chat_id, principal_kind, person_id, role, joined_at)
+        VALUES ('lead-chat-mate', ${orgId}, 'lead-chat', 'person', ${mateId}, 'member', ${at})`;
+      yield* sql`UPDATE kin_wakeups SET audience = 'shared' WHERE wakeup_id = 'wake'`;
+
+      const listed = yield* LeadWork.query(scope, { list: "clients" });
+      const screen = (yield* Clients.parties([mate], { orgId })).parties;
+      assert.deepStrictEqual(
+        listed.records.map((row) => row.key),
+        screen.map((row) => row.key).toSorted(),
+      );
+      assert.notInclude(JSON.stringify(listed), "Invented Acme");
+      const byKey = new Map(listed.records.map((row) => [row.key, row.followUp]));
+      const open = screen.find((row) => row.key === "C-2")!;
+      assert.deepStrictEqual(byKey.get("C-2"), {
+        lastContact: "Thu 1 Jan 1970",
+        next: {
+          key: open.next!.key,
+          title: "Invented send Open Co the deck",
+          due: "1970-01-06",
+          dueDay: "Tue 6 Jan 1970",
+        },
+      });
+      assert.isNull(screen.find((row) => row.key === "C-3")!.next);
+      assert.deepStrictEqual(byKey.get("C-3"), { lastContact: null, next: null });
+
+      // A filter only the owner level uses is refused as a read, naming what answers instead, and
+      // says the same whatever client it names: a private one, a missing one or one they see.
+      const refusedWith = (input: Parameters<typeof LeadWork.query>[1]) =>
+        LeadWork.query(scope, input).pipe(
+          Effect.flip,
+          Effect.map((error) => (isChatError(error) ? error : assert.fail(String(error)))),
+        );
+      const asked = yield* refusedWith({ client: "C-2" });
+      assert.strictEqual(asked.reason, "not_allowed");
+      assert.notInclude(asked.message, "changes");
+      assert.include(asked.message, "query list clients");
+      for (const client of ["C-1", "C-9", "Invented Acme"])
+        assert.strictEqual((yield* refusedWith({ client })).message, asked.message);
+      assert.strictEqual((yield* refusedWith({ groupBy: "client" })).message, asked.message);
+      // The same on a list not made yet, which answers before Work reads anything.
+      const unmade = yield* RecordReads.query(scope, { list: "expenses", client: "C-2" }).pipe(
+        Effect.flip,
+      );
+      assert.strictEqual(isChatError(unmade) ? unmade.message : String(unmade), asked.message);
+
+      // Without the Clients switch: the same read wording, with no word of a clients list.
+      yield* sql`UPDATE kin_people SET sees_clients = 0 WHERE person_id = ${mateId}`;
+      yield* scopesNamed(orgId);
+      const off = yield* refusedWith({ client: "C-2" });
+      assert.strictEqual(off.reason, "not_allowed");
+      assert.isTrue(asked.message.startsWith(off.message));
+      assert.notInclude(off.message, "list clients");
+      for (const client of ["C-1", "C-9"])
+        assert.strictEqual((yield* refusedWith({ client })).message, off.message);
+      const plain = yield* LeadWork.query(scope, { list: "clients" });
+      assert.isTrue(plain.records.every((row) => row.followUp === undefined));
     }).pipe(Effect.provide(layer)),
 );
 
