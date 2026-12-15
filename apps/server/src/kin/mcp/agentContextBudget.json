@@ -89,13 +89,13 @@
       "schema": 157
     },
     "files_read": {
-      "desc": 198,
+      "desc": 186,
       "schema": 108
     },
-    "files_make_folder": { "desc": 71, "schema": 117 },
-    "files_rename": { "desc": 53, "schema": 105 },
-    "files_move": { "desc": 80, "schema": 105 },
-    "files_trash": { "desc": 69, "schema": 73 },
+    "files_make_folder": { "desc": 66, "schema": 117 },
+    "files_rename": { "desc": 50, "schema": 105 },
+    "files_move": { "desc": 76, "schema": 105 },
+    "files_trash": { "desc": 59, "schema": 73 },
     "files_restore": { "desc": 79, "schema": 73 },
     "files_save": {
       "desc": 442,
@@ -150,7 +150,7 @@
       "schema": 231
     },
     "kin_connection_call": {
-      "desc": 1058,
+      "desc": 961,
       "schema": 178
     },
     "kin_connection_key": {
@@ -458,9 +458,9 @@
   "kinLeadPromptBytes": {
     "ownerReply": 1596,
     "setUp": 3199,
-    "checkIn": 3168,
-    "pulse": 3208,
-    "scheduled": 3456,
+    "checkIn": 3497,
+    "pulse": 3537,
+    "scheduled": 3785,
     "reminder": 3635,
     "groupReply": 3108,
     "teamRoom": 2761
