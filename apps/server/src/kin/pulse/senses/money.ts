@@ -477,42 +477,50 @@ export const moneySenses = Effect.fn("KinPulse.moneySenses")(function* (ctx: Sen
   if (unreadable !== undefined) facts.push(unreadable);
   facts.push(...(yield* bankSenderWaiting(ctx)));
   const skippedBillMail = yield* sql<{
-    connectionId: string;
-    messageId: string;
-    mailKey: string | null;
     address: string;
     reason: string;
     receivedAt: number | null;
     doneAt: number;
-  }>`SELECT connection_id AS "connectionId", message_id AS "messageId", mail_key AS "mailKey",
-      address, reason, received_at AS "receivedAt", done_at AS "doneAt"
+  }>`SELECT address, reason, received_at AS "receivedAt", done_at AS "doneAt"
     FROM kin_bill_mail
     WHERE org_id = ${orgId} AND state = 'skipped'
       AND reason IN ('sender_failed', 'unverified', 'no_parts')
       AND done_at BETWEEN ${at - 14 * DAY_MS} AND ${at}
-    ORDER BY done_at, connection_id, message_id LIMIT 50`;
+    ORDER BY done_at DESC, connection_id, message_id LIMIT 50`;
+  const skippedBySenderDay = new Map<string, Array<(typeof skippedBillMail)[number]>>();
   for (const row of skippedBillMail) {
-    const when = formatKinWhen(row.receivedAt ?? row.doneAt, "day", {
+    const key = `${row.address}\0${dayOf(ctx, row.doneAt)}`;
+    const list = skippedBySenderDay.get(key);
+    if (list === undefined) skippedBySenderDay.set(key, [row]);
+    else list.push(row);
+  }
+  for (const [groupKey, group] of skippedBySenderDay) {
+    const newest = group[0]!;
+    const day = groupKey.slice(groupKey.indexOf("\0") + 1);
+    const count = group.length;
+    const when = formatKinWhen(newest.receivedAt ?? newest.doneAt, "day", {
       zone: ctx.zone,
       locale: KIN_TEXT_LOCALE,
     });
-    const why =
-      row.reason === "sender_failed"
-        ? "the mail server said the sender check failed"
-        : row.reason === "no_parts"
-          ? "none of its files could be read"
-          : "its sender headers or message id didn't match";
+    const mails = count === 1 ? "1 mail" : `${count} mails`;
+    const verb = count === 1 ? "wasn't" : "weren't";
+    const hasFailed = group.some((row) => row.reason === "sender_failed");
+    const consequence = hasFailed
+      ? `${mails} from ${newest.address} (${when}) ${verb} read as a bill: the mail server said the sender check failed, so ${count === 1 ? "it" : "they"} may be forged. Confirm directly with the biller before adding any expense by hand.`
+      : group.some((row) => row.reason === "no_parts")
+        ? `${mails} from ${newest.address} (${when}) ${verb} read as a bill: none of ${count === 1 ? "its" : "their"} files could be read. Open the mail to check it, or add the bill by hand.`
+        : `${mails} from ${newest.address} (${when}) ${verb} read as a bill: ${count === 1 ? "its" : "their"} sender headers or message id didn't match. Open the mail to check it, or add the bill by hand.`;
     facts.push({
       sense: "bill_mail_skipped",
       family: "money",
-      key: `bill_mail_skipped:${row.mailKey ?? `${row.connectionId}:${row.messageId}`}`,
-      subject: { kind: "mailbox", key: row.address, title: row.address },
+      key: `bill_mail_skipped:${newest.address}:${day}`,
+      subject: { kind: "mailbox", key: newest.address, title: newest.address },
       scope: {},
-      since: iso(row.doneAt),
-      consequence: `A mail from ${row.address} (${when}) wasn't read as a bill: ${why}. Open the mail to check it, or add the bill by hand.`,
+      since: iso(group.at(-1)!.doneAt),
+      consequence,
       actor: agentOrOwner(ctx.finance),
       sensitive: true,
-      wake: row.reason === "sender_failed" ? "now" : "brief",
+      wake: "brief",
     });
   }
   return facts;

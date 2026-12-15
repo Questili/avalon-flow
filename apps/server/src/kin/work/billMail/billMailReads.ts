@@ -5,6 +5,7 @@ import {
   isProviderSendTurnSupportedImageMimeType,
   KIN_TEXT_LOCALE,
   PROVIDER_SEND_TURN_MAX_FILE_BYTES,
+  PROVIDER_SEND_TURN_MAX_IMAGE_BYTES,
   type KinOrgId,
   KinPersonId,
 } from "@t3tools/contracts";
@@ -91,7 +92,11 @@ const classifyParts = (message: MailMessage) => {
       notRead.push({ name, reason: "empty" });
       continue;
     }
-    if (part.bytes > PROVIDER_SEND_TURN_MAX_FILE_BYTES) {
+    const maxBytes =
+      mimeType === "application/pdf"
+        ? PROVIDER_SEND_TURN_MAX_FILE_BYTES
+        : PROVIDER_SEND_TURN_MAX_IMAGE_BYTES;
+    if (part.bytes > maxBytes) {
       notRead.push({ name, reason: "too large" });
       continue;
     }
@@ -188,7 +193,7 @@ const readOne = Effect.fn("KinBillMail.readOne")(function* (
     sql`UPDATE kin_bill_mail SET state = 'skipped', reason = ${reason}, done_at = ${now}
       WHERE ${where} RETURNING reason`.pipe(
       Effect.tap((rows) =>
-        rows.length === 0
+        rows.length === 0 || reason === "same_mail" || reason === "gone"
           ? Effect.void
           : KinBlocks.record({
               rule: "bill.mail_skipped",
@@ -367,8 +372,9 @@ const readOne = Effect.fn("KinBillMail.readOne")(function* (
     if (arrival === null) return yield* skip("gone");
     const sender = billingSenderOf(arrival);
     if (sender === undefined || sender.address !== address) return yield* skip("unverified");
-    if (!(yield* claimOnce(arrival))) return;
+    // Reject failed checks before claiming `mail_key` so a forged Message-ID cannot block the real mail.
     if (sender.check === "failed") return yield* skip("sender_failed");
+    if (!(yield* claimOnce(arrival))) return;
     const unconfirmed = sender.check === "not_checked";
 
     const message = yield* connections.billMessage(orgId, connectionId, messageId);
@@ -404,7 +410,10 @@ const readOne = Effect.fn("KinBillMail.readOne")(function* (
         );
       } else if (isProviderSendTurnSupportedImageMimeType(file.mimeType)) {
         const size = readImageDimensions(file.bytes.subarray(0, IMAGE_DIMENSIONS_HEADER_BYTES));
-        if (size !== null && size.width * size.height > BILL_PHOTO_MAX_PIXELS) {
+        if (
+          file.bytes.byteLength > PROVIDER_SEND_TURN_MAX_IMAGE_BYTES ||
+          (size !== null && size.width * size.height > BILL_PHOTO_MAX_PIXELS)
+        ) {
           notRead.push({ name: part.name, reason: "too large" });
         } else {
           files.push(

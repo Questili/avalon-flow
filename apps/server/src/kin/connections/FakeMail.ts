@@ -572,6 +572,14 @@ export const makeFakeMail = (store: FakeMailStore = memoryStore(), now = Date.no
                 partId: String(index + 1),
                 mimeType: file.mimeType,
                 filename: file.name,
+                ...(file.inline === true
+                  ? {
+                      headers: [
+                        { name: "Content-Disposition", value: `inline; filename="${file.name}"` },
+                        { name: "Content-ID", value: `<${message.id}-a${index}@fake>` },
+                      ],
+                    }
+                  : {}),
                 body: { attachmentId: `${message.id}-a${index}`, size: sizeOf(file) },
               })),
             ],
@@ -817,7 +825,12 @@ export const makeFakeMail = (store: FakeMailStore = memoryStore(), now = Date.no
           ...full.payload.headers,
           {
             name: "Content-Type",
-            value: (one.files ?? []).length === 0 ? "text/plain" : "multipart/mixed; boundary=x",
+            value:
+              (one.files ?? []).length === 0
+                ? "text/plain"
+                : (one.files ?? []).every((file) => file.inline === true)
+                  ? "multipart/related; boundary=x"
+                  : "multipart/mixed; boundary=x",
           },
         ].filter((header) => asked.size === 0 || asked.has(lower(header.name)));
         if (url.searchParams.get("fields") === "internalDate,payload(headers)")
@@ -1044,7 +1057,7 @@ export const makeFakeMail = (store: FakeMailStore = memoryStore(), now = Date.no
     isRead: !message.unread,
     bodyPreview: capText(message.body, 100),
     internetMessageId: message.messageId,
-    hasAttachments: (message.files ?? []).length > 0,
+    hasAttachments: (message.files ?? []).some((file) => file.inline !== true),
     body: { contentType: "text", content: message.body },
     internetMessageHeaders: [
       ...headersOf(message),
@@ -1196,6 +1209,7 @@ export const makeFakeMail = (store: FakeMailStore = memoryStore(), now = Date.no
           id: `${message.id}-a${index}`,
           name: file.name,
           contentType: file.mimeType,
+          isInline: file.inline === true,
           size: sizeOf(file),
           ...(select === undefined || select.includes("contentBytes")
             ? { contentBytes: file.data }

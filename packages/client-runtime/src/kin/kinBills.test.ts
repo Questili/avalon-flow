@@ -93,6 +93,16 @@ describe("a bill on the review list", () => {
       expect(view.label).toBe(label);
       expect(view.actions).toEqual(actions);
     }
+    expect(
+      kinBillRowView(
+        row({
+          state: "duplicate",
+          expense: undefined,
+          duplicateOf: { key: "EXP-2", title: "Inkspot Cloud" },
+          problem: "Replaced by a confirmed bill for the same expense.",
+        }),
+      ).problem,
+    ).toBe("Replaced by a confirmed bill for the same expense.");
     // The host's own sentence, as it wrote it; Read again only where reading again can change it.
     const unread: ReadonlyArray<[string, "amount" | "date" | null, ReadonlyArray<string>]> = [
       [
@@ -845,6 +855,34 @@ describe("a batch", () => {
     expect(kinBillBatchSentence(counts, 2)).toBe("2 bills: 2 need their date.");
     // The host keeps only a clean read's expense, so Keep all has nothing to keep here.
     expect(kinBillsCanKeepAll(counts)).toBe(false);
+    expect(
+      kinBillsCanKeepAll({ ...counts, read: 1 }, [
+        row({
+          state: "read",
+          mail: {
+            from: "billing@inkspot.example",
+            receivedAt: "2026-11-24T09:00:00.000Z",
+            unconfirmed: true,
+          },
+        }),
+      ]),
+    ).toBe(false);
+    expect(
+      kinBillsCanKeepAll({ ...counts, read: 2 }, [
+        row({
+          state: "read",
+          mail: {
+            from: "billing@inkspot.example",
+            receivedAt: "2026-11-24T09:00:00.000Z",
+            unconfirmed: true,
+          },
+        }),
+        row({
+          state: "read",
+          mail: { from: "billing@inkspot.example", receivedAt: "2026-11-24T09:00:00.000Z" },
+        }),
+      ]),
+    ).toBe(true);
     const older = summary("b-0", "2025-03-02T09:00:00", { read: 1, unreadable: 3 });
     expect(kinBillsEntry([one, older], now)).toEqual({
       batchId: null,

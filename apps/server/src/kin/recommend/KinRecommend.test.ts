@@ -1954,8 +1954,8 @@ it.effect.each([false, true])(
         const addresses = [
           "bills@inkspot.example",
           "billing@harbor.example",
-          "invoice@inkspot.example",
-          "receipt@harbor.example",
+          "invoice@timber.example",
+          "receipt@cedar.example",
         ];
         for (const [index, address] of addresses.entries()) {
           yield* ctx.sql`INSERT INTO kin_bill_senders
@@ -1981,6 +1981,7 @@ it.effect.each([false, true])(
         const state = JSON.parse(harbor.state) as {
           question: string;
           detail: string;
+          blocks?: { show: ReadonlyArray<{ type: string; text?: string }> };
           options: ReadonlyArray<{ label: string }>;
         };
         assert.strictEqual(state.question, "Read bills from billing@harbor.example?");
@@ -1997,6 +1998,11 @@ it.effect.each([false, true])(
           "Approving also reads the mail Avalon Flow held from it in the last 30 days.",
         );
         assert.include(state.detail, "Nothing counts in Money until you keep it.");
+        assert.isTrue(state.detail.startsWith(state.blocks?.show[0]?.text ?? ""));
+        assert.include(
+          state.blocks?.show[0]?.text ?? "",
+          "Avalon Flow saw 2 mails from this address that look like bills",
+        );
         assert.deepStrictEqual(
           state.options.map(({ label }) => label),
           ["Approve", "Not a billing sender"],
@@ -2028,7 +2034,7 @@ it.effect.each([false, true])(
         yield* BillSenderCards.offer(ctx.orgId, yield* Clock.currentTimeMillis);
         assert.deepStrictEqual(
           (yield* billingCards(ctx)).map((card) => card.address),
-          [...drawn.map((card) => card.address), "receipt@harbor.example"].sort(),
+          [...drawn.map((card) => card.address), "receipt@cedar.example"].sort(),
         );
         // The day is the owner's: 23:30 and 00:30 in Kolkata are one UTC day but two of hers.
         yield* ctx.sql`UPDATE kin_trigger_settings SET time_zone = 'Asia/Kolkata'
@@ -2039,10 +2045,10 @@ it.effect.each([false, true])(
           VALUES (${ctx.orgId}, ${address}, 'candidate', 1, ${at}, ${at}, ${at})`;
         yield* TestClock.adjust("8 hours");
         const late = yield* Clock.currentTimeMillis;
-        for (const address of ["a@late.example", "b@late.example", "c@late.example"])
+        for (const address of ["a@late1.example", "b@late2.example", "c@late3.example"])
           yield* fresh(address, late);
         yield* BillSenderCards.offer(ctx.orgId, late);
-        yield* fresh("d@late.example", late);
+        yield* fresh("d@late4.example", late);
         yield* BillSenderCards.offer(ctx.orgId, late);
         yield* TestClock.adjust("1 hour");
         const early = yield* Clock.currentTimeMillis;
@@ -2051,13 +2057,100 @@ it.effect.each([false, true])(
         const days = yield* ctx.sql<{ address: string; day: string | null }>`SELECT address,
             card_day AS day FROM kin_bill_senders
           WHERE org_id = ${ctx.orgId}
-            AND (address LIKE '%@late.example' OR address = 'e@early.example')
+            AND (address LIKE '%@late_.example' OR address = 'e@early.example')
           ORDER BY address`;
         assert.deepStrictEqual(
           days.map((row) => row.day),
           ["1970-01-02", "1970-01-02", "1970-01-03", "1970-01-03", "1970-01-03"],
         );
       }).pipe(withWorkLimitsForTest(limited)),
+    ),
+);
+
+it.effect(
+  "billing sender cards post confirmed and automated first and cap to one card per domain per day",
+  () =>
+    run(({ ctx }) =>
+      Effect.gen(function* () {
+        yield* idle(ctx);
+        const now = yield* Clock.currentTimeMillis;
+        yield* ctx.sql`INSERT INTO kin_connections (org_id, connection_id, preset, label, kind,
+            url_host, auth, reach, state, account_label, created_at, updated_at)
+          VALUES (${ctx.orgId}, 'conn-1', 'google', 'Accounts', 'builtin', 'invented.example',
+            'oauth', 'closed', 'active', 'accounts@invented.example', 0, 0)`;
+        const addCandidate = (input: {
+          address: string;
+          at: number;
+          check: "passed" | "not checked";
+          kind: "automated_file" | "unknown_person";
+        }) =>
+          Effect.gen(function* () {
+            const msgId = `msg-${input.address}`;
+            yield* ctx.sql`INSERT INTO kin_bill_senders
+              (org_id, address, state, seen_count, first_seen_at, last_seen_at, created_at)
+              VALUES (${ctx.orgId}, ${input.address}, 'candidate', 1, ${input.at}, ${input.at}, ${input.at})`;
+            yield* ctx.sql`INSERT INTO kin_bill_sender_mail
+              (org_id, mail_key, address, connection_id, message_id, thread_id, received_at)
+              VALUES (${ctx.orgId}, ${`key:${msgId}`}, ${input.address}, 'conn-1', ${msgId}, ${msgId}, ${input.at})`;
+            yield* ctx.sql`INSERT INTO kin_arrivals
+              (arrival_id, org_id, connection_id, message_id, thread_id, class, state, sender_check, received_at, noticed_at)
+              VALUES (${`arr:${msgId}`}, ${ctx.orgId}, 'conn-1', ${msgId}, ${msgId}, ${input.kind}, 'settled', ${input.check}, ${input.at}, ${input.at})`;
+          });
+        // Earlier unconfirmed person mail vs later confirmed automated mail, plus a second address on the same domain.
+        yield* addCandidate({
+          address: "person@alpha.example",
+          at: now - 4000,
+          check: "not checked",
+          kind: "unknown_person",
+        });
+        yield* addCandidate({
+          address: "person@beta.example",
+          at: now - 3000,
+          check: "passed",
+          kind: "unknown_person",
+        });
+        yield* addCandidate({
+          address: "bills@gamma.example",
+          at: now - 2000,
+          check: "passed",
+          kind: "automated_file",
+        });
+        yield* addCandidate({
+          address: "invoice@gamma.example",
+          at: now - 1500,
+          check: "passed",
+          kind: "automated_file",
+        });
+        yield* addCandidate({
+          address: "bills@delta.example",
+          at: now - 1000,
+          check: "passed",
+          kind: "automated_file",
+        });
+        yield* BillSenderCards.offer(ctx.orgId, now);
+        // Under DAILY_CARDS = 3 and 1 per domain per day: confirmed automated (gamma, delta) + confirmed person (beta) first;
+        // invoice@gamma.example (same domain) and person@alpha.example (unconfirmed) wait for tomorrow.
+        assert.deepStrictEqual(
+          (yield* billingCards(ctx)).map((card) => card.address),
+          ["bills@delta.example", "bills@gamma.example", "person@beta.example"],
+        );
+        assert.deepStrictEqual(
+          yield* ctx.sql`SELECT rule FROM kin_gate_hits WHERE org_id = ${ctx.orgId} AND rule = 'cap.bill_senders'`,
+          [{ rule: "cap.bill_senders" }],
+        );
+        yield* TestClock.adjust("24 hours");
+        yield* BillSenderCards.offer(ctx.orgId, yield* Clock.currentTimeMillis);
+        assert.deepStrictEqual(
+          (yield* billingCards(ctx)).map((card) => card.address),
+          [
+            "bills@delta.example",
+            "bills@gamma.example",
+            "invoice@gamma.example",
+            "person@alpha.example",
+            "person@beta.example",
+          ],
+        );
+      }).pipe(withWorkLimitsForTest(true)),
     ),
 );
 

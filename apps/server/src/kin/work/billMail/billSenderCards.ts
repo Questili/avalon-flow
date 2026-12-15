@@ -21,6 +21,59 @@ import { turnThreadSql } from "../../lead/turnThread.ts";
 
 const DAILY_CARDS = 3;
 
+const domainOf = (address: string) => address.slice(address.lastIndexOf("@") + 1).toLowerCase();
+
+const domainRoot = (domain: string) => {
+  const labels = domain.toLowerCase().split(".").filter(Boolean);
+  if (labels.length <= 1) return (labels[0] ?? "").replaceAll("-", "");
+  const last = labels.at(-1)!;
+  const second = labels.at(-2)!;
+  const twoPartTld =
+    labels.length >= 3 &&
+    last.length === 2 &&
+    (second === "co" ||
+      second === "com" ||
+      second === "org" ||
+      second === "net" ||
+      second === "gov" ||
+      second === "ac");
+  return (twoPartTld ? labels.at(-3)! : second).replaceAll("-", "");
+};
+
+const containsDomain = (outer: string, inner: string) =>
+  outer.startsWith(`${inner}.`) || outer.endsWith(`.${inner}`) || outer.includes(`.${inner}.`);
+
+const editDistanceAtMost = (a: string, b: string, max: number) => {
+  if (Math.abs(a.length - b.length) > max) return false;
+  let prev = Array.from({ length: b.length + 1 }, (_, i) => i);
+  for (let i = 1; i <= a.length; i++) {
+    const next = [i];
+    let rowMin = i;
+    for (let j = 1; j <= b.length; j++) {
+      const cost = a[i - 1] === b[j - 1] ? 0 : 1;
+      const value = Math.min(prev[j]! + 1, next[j - 1]! + 1, prev[j - 1]! + cost);
+      next.push(value);
+      if (value < rowMin) rowMin = value;
+    }
+    if (rowMin > max) return false;
+    prev = next;
+  }
+  return prev[b.length]! <= max;
+};
+
+const domainResembles = (candidate: string, approved: string) => {
+  if (candidate === approved) return false;
+  if (containsDomain(candidate, approved) || containsDomain(approved, candidate)) return true;
+  const a = domainRoot(candidate);
+  const b = domainRoot(approved);
+  if (a.length >= 4 && a === b) return true;
+  return (
+    a.length >= 5 &&
+    b.length >= 5 &&
+    editDistanceAtMost(a, b, a.length >= 7 && b.length >= 7 ? 2 : 1)
+  );
+};
+
 export const offer = Effect.fn("KinBillSenders.offerCards")(function* (
   orgId: KinOrgId,
   now: number,
@@ -34,10 +87,9 @@ export const offer = Effect.fn("KinBillSenders.offerCards")(function* (
       const zone = yield* ownerZone(orgId);
       const day = dayIn(now, zone);
       const limited = yield* agentWorkLimits;
-      const [posted] = limited
-        ? yield* sql<{ count: number }>`SELECT COUNT(*) AS count FROM kin_bill_senders
-      WHERE org_id = ${orgId} AND card_day = ${day}`
-        : [];
+      const postedToday = yield* sql<{ address: string }>`SELECT address FROM kin_bill_senders
+        WHERE org_id = ${orgId} AND card_day = ${day}`;
+      const postedDomains = new Set(postedToday.map(({ address }) => domainOf(address)));
       const noteCapped = Effect.gen(function* () {
         const [waiting] = yield* sql<{ one: number }>`SELECT 1 AS one FROM kin_bill_senders
           WHERE org_id = ${orgId} AND state = 'candidate' AND widget_id IS NULL
@@ -54,17 +106,18 @@ export const offer = Effect.fn("KinBillSenders.offerCards")(function* (
           orgId,
         });
       });
-      const room = limited ? DAILY_CARDS - (posted?.count ?? 0) : -1;
+      const room = limited ? DAILY_CARDS - postedToday.length : -1;
       if (limited && room <= 0) {
         yield* noteCapped;
         return;
       }
-      const candidates = yield* sql<{
+      const waiting = yield* sql<{
         address: string;
         seenCount: number;
         lastSeenAt: number;
         knownBiller: number;
         unconfirmed: number;
+        automated: number;
       }>`SELECT s.address, s.seen_count AS "seenCount", s.last_seen_at AS "lastSeenAt",
         s.known_biller AS "knownBiller",
         (EXISTS (
@@ -77,11 +130,37 @@ export const offer = Effect.fn("KinBillSenders.offerCards")(function* (
           JOIN kin_arrivals a ON a.org_id = m.org_id AND a.connection_id = m.connection_id
             AND a.message_id = m.message_id
           WHERE m.org_id = s.org_id AND m.address = s.address AND a.sender_check = 'passed'
-        )) AS unconfirmed
+        )) AS unconfirmed,
+        EXISTS (
+          SELECT 1 FROM kin_bill_sender_mail m
+          JOIN kin_arrivals a ON a.org_id = m.org_id AND a.connection_id = m.connection_id
+            AND a.message_id = m.message_id
+          WHERE m.org_id = s.org_id AND m.address = s.address
+            AND a.class IN ('automated', 'automated_file', 'automated_notice')
+        ) AS automated
       FROM kin_bill_senders s WHERE s.org_id = ${orgId} AND s.state = 'candidate' AND s.widget_id IS NULL
         AND s.created_at <= ${now}
-      ORDER BY s.created_at, s.address LIMIT ${room}`;
-      if (candidates.length === 0 || (yield* isOrgPaused(orgId))) return;
+      ORDER BY unconfirmed ASC, automated DESC, s.created_at ASC, s.address ASC`;
+      const candidates: Array<(typeof waiting)[number]> = [];
+      let capped = false;
+      for (const candidate of waiting) {
+        if (limited && candidates.length >= room) {
+          capped = true;
+          break;
+        }
+        const domain = domainOf(candidate.address);
+        if (postedDomains.has(domain)) {
+          capped = true;
+          continue;
+        }
+        postedDomains.add(domain);
+        candidates.push(candidate);
+      }
+      if (candidates.length === 0) {
+        if (capped) yield* noteCapped;
+        return;
+      }
+      if (yield* isOrgPaused(orgId)) return;
       const reader = yield* billReader(orgId);
       const ownerId = yield* orgOwner(orgId);
       if (
@@ -99,12 +178,17 @@ export const offer = Effect.fn("KinBillSenders.offerCards")(function* (
         AND c.kind = 'direct' AND c.archived_at IS NULL
         AND c.direct_key = ${`${reader.ownerPersonId}:${reader.agentId}`}`;
       if (thread === undefined) return;
+      const approvedSenders = (yield* sql<{ address: string }>`SELECT address FROM kin_bill_senders
+        WHERE org_id = ${orgId} AND state = 'approved' ORDER BY address`).map((row) => row.address);
       for (const { address, seenCount, lastSeenAt, knownBiller, unconfirmed } of candidates) {
         const date = formatKinWhen(lastSeenAt, "date", { zone, locale: KIN_TEXT_LOCALE });
         const seen =
           seenCount === 1
             ? `Avalon Flow saw 1 mail from this address that looks like a bill, on ${date}.`
             : `Avalon Flow saw ${seenCount} mails from this address that look like bills, the newest on ${date}.`;
+        const resembling = approvedSenders.find((one) =>
+          domainResembles(domainOf(address), domainOf(one)),
+        );
         const question = `Read bills from ${address}?`;
         const plans = (["approved", "declined"] as const).map(
           (state) =>
@@ -129,6 +213,9 @@ export const offer = Effect.fn("KinBillSenders.offerCards")(function* (
               ...(question.length <= 240 ? [] : [address]),
               seen,
               ...(unconfirmed === 1 ? ["Sender not confirmed by the mail server."] : []),
+              ...(resembling === undefined
+                ? []
+                : [`This is NOT your approved billing address ${resembling}.`]),
               ...(knownBiller === 1 ? ["Avalon Flow filed a bill from this sender before."] : []),
               "Approving lets mail from this exact address become suggested expenses, flagging any whose sender the mail server couldn't confirm.",
               "Approving also reads the mail Avalon Flow held from it in the last 30 days.",
@@ -159,7 +246,7 @@ export const offer = Effect.fn("KinBillSenders.offerCards")(function* (
         yield* sql`UPDATE kin_bill_senders SET widget_id = ${widget.widgetId}, card_day = ${day}
         WHERE org_id = ${orgId} AND address = ${address}`;
       }
-      if (limited && candidates.length === room) yield* noteCapped;
+      if (capped) yield* noteCapped;
       yield* (yield* KinRefreshObserver).touch(orgId, "billSenders");
     }),
   );

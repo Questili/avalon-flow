@@ -137,15 +137,7 @@ export const KIN_BLOCK_DETAIL_CODES = {
   "cap.daily_teammates": ["reset", "expired_tap", "silent"],
   "cap.teammate_turns": ["notice_direct", "notice_group", "silent"],
   "cap.mail_rule": ["first_notice", "silent"],
-  "bill.mail_skipped": [
-    "sender_failed",
-    "not_approved",
-    "unverified",
-    "same_mail",
-    "gone",
-    "removed",
-    "no_parts",
-  ],
+  "bill.mail_skipped": ["sender_failed", "not_approved", "unverified", "removed", "no_parts"],
 } as const satisfies Partial<Record<KinBlockRuleId, ReadonlyArray<string>>>;
 
 export type KinBlockDetail =

@@ -7,7 +7,7 @@ import * as HttpClient from "effect/http/HttpClient";
 import * as HttpClientRequest from "effect/http/HttpClientRequest";
 import * as Schema from "effect/Schema";
 
-import { billingHint, isBillFile } from "./MailSignals.ts";
+import { billingHint, isCandidateBillFile } from "./MailSignals.ts";
 import {
   ACTIVITY_MAIL,
   AGENDA_PAGE,
@@ -711,12 +711,16 @@ const arrivalOf = Effect.fn("KinMicrosoft.arrival")(function* (
   const billing = billingHint(arrival);
   if (!arrival.hasFile || billing === undefined || billing.billSubject) return arrival;
   const attachments = yield* api(context, `${url}/attachments`, {
-    params: { $select: "name,contentType" },
+    params: { $select: "name,contentType,isInline" },
   });
   const hasBillFile = list(field(attachments, "value")).some(
     (part) =>
       field(part, "@odata.type") === "#microsoft.graph.fileAttachment" &&
-      isBillFile(text(field(part, "name")), text(field(part, "contentType"))),
+      field(part, "isInline") !== true &&
+      isCandidateBillFile(text(field(part, "name")), text(field(part, "contentType")), {
+        automated: billing.automated,
+        subject: arrival.subject,
+      }),
   );
   return hasBillFile ? { ...arrival, hasBillFile: true as const } : arrival;
 });

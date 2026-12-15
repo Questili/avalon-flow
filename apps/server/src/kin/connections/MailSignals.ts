@@ -57,10 +57,12 @@ export const billingHint = (mail: Omit<MailArrival, "hasBillFile">) => {
   const sender = billingSenderOf(mail);
   if (sender === undefined || sender.check === "failed" || looksLikeSignInMail(mail.subject, ""))
     return undefined;
+  const automated = automationOf(mail, sender.address) !== undefined;
   return {
     address: sender.address,
     check: sender.check,
-    billSubject: automationOf(mail, sender.address) !== undefined && BILL_WORD.test(mail.subject),
+    automated,
+    billSubject: automated && BILL_WORD.test(mail.subject),
   };
 };
 
@@ -68,4 +70,19 @@ export const isBillFile = (name: string | undefined, mimeType: string | undefine
   if (!name?.trim() || mimeType === undefined) return false;
   const mime = mimeType.split(";", 1)[0]?.trim().toLowerCase();
   return mime === "application/pdf" || mime?.startsWith("image/") === true;
+};
+
+/**
+ * For automated senders, any non-inline PDF or image counts. For people, require a PDF or a bill
+ * word in the subject or file name so signature logos or ordinary photos do not propose a card.
+ */
+export const isCandidateBillFile = (
+  name: string | undefined,
+  mimeType: string | undefined,
+  options: { readonly automated: boolean; readonly subject: string },
+) => {
+  if (!isBillFile(name, mimeType)) return false;
+  const mime = mimeType!.split(";", 1)[0]?.trim().toLowerCase();
+  if (options.automated || mime === "application/pdf") return true;
+  return BILL_WORD.test(options.subject) || BILL_WORD.test(name ?? "");
 };

@@ -592,8 +592,6 @@ export const KIN_BLOCK_DETAILS = {
     sender_failed: title("Bill mail failed sender check", null),
     not_approved: title("Bill mail sender not approved", null),
     unverified: title("Bill mail header or id mismatch", null),
-    same_mail: title("Bill mail already read", null),
-    gone: title("Bill mail or mailbox gone", null),
     removed: title("Bill sender removed while reading", null),
     no_parts: title("Bill mail had no readable files", null),
   },

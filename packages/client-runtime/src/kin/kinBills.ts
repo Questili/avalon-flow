@@ -437,13 +437,15 @@ export function kinBillRowView(
       ? KIN_BILLS.currencyAssumed(currency)
       : null;
   const problem =
-    row.state !== "unreadable" ||
-    row.problem === COULD_NOT_READ ||
-    row.problem === LEGACY_COULD_NOT_READ
-      ? null
-      : kinBillNeedsDate(row) && row.problem === "Couldn't read: date"
-        ? KIN_BILLS.needsDate
-        : (row.problem ?? null);
+    row.state === "duplicate"
+      ? (row.problem ?? null)
+      : row.state !== "unreadable" ||
+          row.problem === COULD_NOT_READ ||
+          row.problem === LEGACY_COULD_NOT_READ
+        ? null
+        : kinBillNeedsDate(row) && row.problem === "Couldn't read: date"
+          ? KIN_BILLS.needsDate
+          : (row.problem ?? null);
   const vendor = fields.find((field) => field.key === "vendor")?.value ?? null;
   const amount = fields.find((field) => field.key === "amount")?.value ?? null;
   const read = fields.flatMap((field) =>
@@ -616,7 +618,13 @@ export const kinBillsUnreadAgain = (views: ReadonlyArray<KinBillRowView>) =>
   views.filter((view) => view.actions.includes("readAgain"));
 
 /** Keep all is offered while at least one bill was read cleanly and is still a suggestion. */
-export const kinBillsCanKeepAll = (counts: KinBillCounts) => counts.read > 0;
+export const kinBillsCanKeepAll = (
+  counts: KinBillCounts,
+  rows?: ReadonlyArray<Pick<KinBillRow, "state" | "mail">>,
+) =>
+  counts.read > 0 &&
+  (rows === undefined ||
+    rows.some((row) => row.state === "read" && row.mail?.unconfirmed !== true));
 
 const ALL_BATCHES = { text: "" };
 
