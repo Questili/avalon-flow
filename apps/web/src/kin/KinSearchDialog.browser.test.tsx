@@ -1,4 +1,11 @@
-import { EnvironmentId, KinOrgId, KinRecordId, KinRecordKey } from "@t3tools/contracts";
+import {
+  EnvironmentId,
+  KinChatId,
+  KinMessageId,
+  KinOrgId,
+  KinRecordId,
+  KinRecordKey,
+} from "@t3tools/contracts";
 import type { KinSearchHitView, KinSearchState } from "@t3tools/client-runtime/kin/kinDocs";
 import { describe, expect, it, vi } from "vite-plus/test";
 import { userEvent } from "vite-plus/test/browser";
@@ -52,6 +59,7 @@ function setup(
     text: "",
     closed: false,
     hits: null,
+    messages: [],
     answered: "",
     loading: false,
     failed: null,
@@ -59,13 +67,17 @@ function setup(
   } satisfies KinSearchState;
 }
 
-const dialog = (onOpen: (hit: KinSearchHitView) => void = () => {}, initialText?: string) => (
+const dialog = (
+  onOpen: (hit: KinSearchHitView) => void = () => {},
+  initialText?: string,
+  onClose: () => void = () => {},
+) => (
   <AppAtomRegistryProvider>
     <KinSearchDialog
       environmentId={EnvironmentId.make("env-1")}
       orgId={KinOrgId.make("org-1")}
       onOpen={onOpen}
-      onClose={() => {}}
+      onClose={onClose}
       {...(initialText === undefined ? {} : { initialText })}
     />
   </AppAtomRegistryProvider>
@@ -122,6 +134,76 @@ describe("KinSearchDialog", () => {
     await userEvent.keyboard("x ");
     await expect.element(screen.getByRole("searchbox")).toHaveFocus();
     expect(onOpen).toHaveBeenCalledTimes(3);
+  });
+
+  it("lists the messages found under Messages, and opens a chat at its message", async () => {
+    const said = (id: string, excerpt: string) => ({
+      chatId: KinChatId.make("chat-cos"),
+      messageId: KinMessageId.make(id),
+      chat: "Chief of staff",
+      author: "Zoya",
+      at,
+      excerpt,
+    });
+    setup({
+      text: "budget",
+      answered: "budget",
+      hits: [
+        {
+          recordId: KinRecordId.make("r-W-5"),
+          key: KinRecordKey.make("W-5"),
+          kind: "work",
+          title: "Budget review",
+          snippet: "Budget review",
+          sensitive: false,
+          closed: false,
+          updatedAt: at,
+        },
+      ],
+      messages: [said("m-1", "…the **budget** for March is ready"), said("m-2", "Budget sent")],
+    });
+    const onClose = vi.fn();
+    await using screen = await render(dialog(undefined, undefined, onClose));
+    const group = screen.getByRole("list", { name: "Messages" });
+    await expect.element(group).toBeVisible();
+    const shown = group.element().textContent;
+    expect(shown).toContain("the budget for March is ready");
+    expect(shown).toContain("Zoya · Chief of staff · ");
+    expect(shown).not.toContain("**");
+
+    await userEvent.click(screen.getByRole("searchbox"));
+    await userEvent.keyboard("{ArrowDown}{ArrowDown}{Enter}");
+    expect(onClose).toHaveBeenCalledTimes(1);
+    await expect
+      .poll(() => screen.router?.state.location.href)
+      .toBe("/kin/env-1/org-1/chat-cos?message=m-1");
+  });
+
+  it("opens the first message on Enter when no record matched", async () => {
+    setup({
+      text: "march",
+      answered: "march",
+      hits: [],
+      messages: [
+        {
+          chatId: KinChatId.make("chat-cos"),
+          messageId: KinMessageId.make("m-1"),
+          chat: "Chief of staff",
+          author: "Zoya",
+          at,
+          excerpt: "Budget for March",
+        },
+      ],
+    });
+    const onOpen = vi.fn();
+    await using screen = await render(dialog(onOpen));
+    await expect.element(screen.getByText("Nothing found")).not.toBeInTheDocument();
+    await userEvent.click(screen.getByRole("searchbox"));
+    await userEvent.keyboard("{Enter}");
+    expect(onOpen).not.toHaveBeenCalled();
+    await expect
+      .poll(() => screen.router?.state.location.href)
+      .toBe("/kin/env-1/org-1/chat-cos?message=m-1");
   });
 
   it("opens nothing on Enter while the results still answer the words before", async () => {
