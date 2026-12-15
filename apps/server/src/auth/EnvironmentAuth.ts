@@ -681,6 +681,7 @@ export class EnvironmentAuth extends Context.Service<
        * refused when "revoke all others" has run since.
        */
       readonly approvedAtRevocationCount?: number;
+      readonly approvedBy?: AuthSessionId | undefined;
     }) => Effect.Effect<
       {
         readonly sessionId: AuthSessionId;
@@ -1793,10 +1794,11 @@ export const make = Effect.gen(function* () {
         })),
         Effect.mapError((cause) => new ServerAuthSessionTokenIssueError({ cause })),
       );
+    const approved = Effect.andThen(kinHooks.refuseEndedApprover(input.approvedBy), issue);
     return (
       input.approvedAtRevocationCount === undefined
-        ? issue
-        : issueUnlessOthersRevokedSince(input.approvedAtRevocationCount, issue)
+        ? approved
+        : issueUnlessOthersRevokedSince(input.approvedAtRevocationCount, approved)
     ).pipe(Effect.withSpan("EnvironmentAuth.issueMcpClientSession"));
   };
 

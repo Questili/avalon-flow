@@ -476,6 +476,9 @@ export const make = Effect.gen(function* () {
         "member");
     let expiresAt = now;
     const sees = input.sees === undefined ? null : seesJson(input.sees);
+    // An unspent invite ends with the session that sent it. The host CLI's session ends with its
+    // command, so the link it prints has no maker.
+    const madeBy = session.subject === "cli" ? null : session.sessionId;
     yield* sql
       .withTransaction(
         Effect.gen(function* () {
@@ -514,7 +517,8 @@ export const make = Effect.gen(function* () {
               handle = earlier.handle;
               // A fresh secret is this caller's say-so for the places too.
               yield* sql`UPDATE kin_people_invites SET secret_hash = ${hash(secret).toString("hex")},
-                expires_at = ${expiresAt}, sees_by_person_id = ${sees === null ? null : caller.personId}
+                expires_at = ${expiresAt}, sees_by_person_id = ${sees === null ? null : caller.personId},
+                made_by_session_id = ${madeBy}
                 WHERE org_id = ${input.orgId} AND invite_id = ${inviteId}`.pipe(
                 Effect.mapError(toPersistenceSqlError("KinPeople.createInvite")),
               );
@@ -526,9 +530,9 @@ export const make = Effect.gen(function* () {
             yield* notRemoved(input.orgId, input.displayName, handle);
             handle = yield* uniqueHandle(input.orgId, handle, now);
           }
-          yield* sql`INSERT INTO kin_people_invites (invite_id, org_id, person_id, display_name, handle, secret_hash, created_at, expires_at, sees_json, sees_by_person_id)
+          yield* sql`INSERT INTO kin_people_invites (invite_id, org_id, person_id, display_name, handle, secret_hash, created_at, expires_at, sees_json, sees_by_person_id, made_by_session_id)
         VALUES (${inviteId}, ${input.orgId}, ${input.personId ?? null}, ${input.displayName}, ${handle},
-          ${hash(secret).toString("hex")}, ${now}, ${expiresAt}, ${sees}, ${sees === null ? null : caller.personId})`.pipe(
+          ${hash(secret).toString("hex")}, ${now}, ${expiresAt}, ${sees}, ${sees === null ? null : caller.personId}, ${madeBy})`.pipe(
             Effect.mapError(toPersistenceSqlError("KinPeople.createInvite")),
           );
           yield* refresh.touch(input.orgId, "people");
@@ -1527,7 +1531,7 @@ export const make = Effect.gen(function* () {
           // other device can cancel it.
           yield* sql`UPDATE kin_people_invites SET revoked_at = ${now}
             WHERE org_id = ${input.orgId} AND made_by_session_id = ${session.sessionId}
-            AND consumed_at IS NULL AND revoked_at IS NULL`.pipe(
+            AND made_by_person_id IS NOT NULL AND consumed_at IS NULL AND revoked_at IS NULL`.pipe(
             Effect.mapError(toPersistenceSqlError("KinPeople.replaceLink")),
           );
           yield* sql`INSERT INTO kin_people_invites (invite_id, org_id, person_id, display_name, handle,

@@ -28,15 +28,14 @@ export const revokeLinkedDevices = Effect.fn("KinLinkedDevices.revoke")(function
   const has = new Set(columns.map((column) => column.tbl));
   if (!has.has("bindings")) return none;
   const now = yield* DateTime.now;
-  if (has.has("invites")) {
-    yield* sql`UPDATE kin_people_invites SET revoked_at = ${now.epochMilliseconds}
-      WHERE consumed_at IS NULL AND revoked_at IS NULL
-      AND made_by_session_id IS NOT ${keep}
-      AND (org_id, made_by_person_id, made_by_session_id) IN (
-        SELECT org_id, person_id, session_id FROM kin_session_bindings
-        WHERE session_id IN ${sql.in(from)} AND session_id IS NOT ${keep}
-      )`;
-  }
+  // A device's own links and the teammate invites a session sent alike.
+  const invites = has.has("invites")
+    ? yield* sql<{ org_id: KinOrgId }>`UPDATE kin_people_invites
+        SET revoked_at = ${now.epochMilliseconds}
+        WHERE consumed_at IS NULL AND revoked_at IS NULL
+        AND made_by_session_id IS NOT ${keep} AND made_by_session_id IN ${sql.in(from)}
+        RETURNING org_id`
+    : [];
   const devices = yield* sql<{
     org_id: KinOrgId;
   }>`UPDATE kin_session_bindings SET revoked_at = ${now.epochMilliseconds}
@@ -69,6 +68,6 @@ export const revokeLinkedDevices = Effect.fn("KinLinkedDevices.revoke")(function
   }
   return {
     signedOut: signedOutIds,
-    orgs: [...new Set([...devices, ...keys].map((row) => row.org_id))],
+    orgs: [...new Set([...invites, ...devices, ...keys].map((row) => row.org_id))],
   };
 });

@@ -982,7 +982,7 @@ const witness = Effect.fn("test.witness")(function* (personId: string) {
   const sql = yield* SqlClient.SqlClient;
   yield* sql`CREATE TABLE test_witness (what TEXT NOT NULL, seen TEXT)`;
   yield* sql`CREATE TRIGGER test_witness_link AFTER INSERT ON kin_people_invites
-    WHEN NEW.made_by_session_id IS NOT NULL BEGIN
+    WHEN NEW.made_by_person_id IS NOT NULL BEGIN
       INSERT INTO test_witness VALUES ('link', (SELECT CASE WHEN revoked_at IS NULL
         THEN 'live' ELSE 'signed out' END FROM auth_sessions
         WHERE session_id = NEW.made_by_session_id));
@@ -994,7 +994,7 @@ const witness = Effect.fn("test.witness")(function* (personId: string) {
         WHERE session_id = NEW.parent_session_id));
     END`;
   yield* sql`CREATE TRIGGER test_witness_invite AFTER INSERT ON kin_people_invites
-    WHEN NEW.made_by_session_id IS NULL BEGIN
+    WHEN NEW.made_by_person_id IS NULL BEGIN
       INSERT INTO test_witness VALUES ('invite',
         (SELECT access FROM kin_people WHERE person_id = ${sql.literal(`'${personId}'`)}));
     END`;
@@ -1645,6 +1645,74 @@ it.effect("GitHub routing logins are unique per org ignoring case", () =>
     });
     assert.deepInclude(yield* logins(ownerSession), [member.person.personId, null]);
   }).pipe(Effect.provide(layer)),
+);
+
+it.effect(
+  "an unspent invite dies with the session that made it and with its maker's removal, not the host CLI's",
+  () =>
+    Effect.gen(function* () {
+      const service = yield* People.KinPeople;
+      const identity = yield* KinIdentity;
+      const sessions = yield* SessionStore;
+      const orgId = identity.owner.orgId;
+      yield* pairSession(ownerSession.sessionId);
+      const gone = (invite: { readonly secret: string }) =>
+        service.accept({ secret: invite.secret }).pipe(
+          Effect.result,
+          Effect.map(
+            (result) =>
+              result._tag === "Failure" &&
+              "reason" in result.failure &&
+              result.failure.reason === "not_found",
+          ),
+        );
+      const device = Effect.fn("test.device")(function* (subject: string) {
+        const issued = yield* sessions.issue({ subject, scopes: AuthStandardClientScopes });
+        yield* pairSession(issued.sessionId);
+        return { issued, session: yield* sessions.verify(issued.token) };
+      });
+
+      // The owner's laptop signs out: what it sent goes; the owner's other device's stays.
+      const laptop = yield* device("browser");
+      const fromLaptop = yield* service.createInvite(laptop.session, {
+        orgId,
+        displayName: "Ravi",
+      });
+      const kept = yield* service.createInvite(ownerSession, { orgId, displayName: "Kept" });
+      yield* sessions.revoke(laptop.issued.sessionId);
+      assert.isTrue(yield* gone(fromLaptop));
+      assert.deepEqual(
+        (yield* service.listInvites(ownerSession, orgId)).invites.map((row) => row.inviteId),
+        [kept.inviteId],
+      );
+
+      // A co-owner removed from the team takes her unspent invite with her.
+      const asha = yield* service.accept({
+        secret: (yield* service.createInvite(ownerSession, { orgId, displayName: "Asha" })).secret,
+      });
+      yield* service.setAccess(ownerSession, {
+        orgId,
+        personId: asha.person.personId,
+        access: "co_owner",
+      });
+      const ashaSession = yield* sessions.verify(asha.accessToken);
+      const fromAsha = yield* service.createInvite(ashaSession, { orgId, displayName: "Guest" });
+      // Her next device link replaces only her last device link, never the invite she sent.
+      yield* service.linkDevice(ashaSession, { orgId });
+      assert.include(
+        (yield* service.listInvites(ownerSession, orgId)).invites.map((row) => row.inviteId),
+        fromAsha.inviteId,
+      );
+      yield* service.removeAccess(ownerSession, { orgId, personId: asha.person.personId });
+      assert.isTrue(yield* gone(fromAsha));
+
+      // The host CLI's session ends with its command; the link it printed still works.
+      const cli = yield* device("cli");
+      const fromCli = yield* service.createInvite(cli.session, { orgId, displayName: "Zoya" });
+      yield* sessions.revoke(cli.issued.sessionId);
+      assert.equal((yield* service.accept({ secret: fromCli.secret })).person.displayName, "Zoya");
+      assert.equal((yield* service.accept({ secret: kept.secret })).person.displayName, "Kept");
+    }).pipe(Effect.provide(layer)),
 );
 
 it.effect("only the owner can list and revoke pending invites; revoked secrets are unknown", () =>
@@ -4152,16 +4220,18 @@ it.effect(
       assert.strictEqual(yield* chooser(dev.inviteId), identity.owner.personId);
       assert.deepStrictEqual((yield* joined(remade.secret)).places, chosen);
 
-      // Removed before the join: the usual places.
       const eli = yield* service.createInvite(kiran.session, {
         orgId,
         displayName: "Eli",
         sees: chosen,
       });
+      // Removed before the join: the link goes with them.
       yield* service.removeAccess(ownerSession, { orgId, personId: kiran.personId });
-      assert.deepStrictEqual((yield* joined(eli.secret)).places, usual);
+      assert.isTrue(
+        (yield* service.accept({ secret: eli.secret }).pipe(Effect.result))._tag === "Failure",
+      );
 
-      // Signed out of the device that made it, still a co-owner: the link is not tied to it.
+      // Signed out of the device that made it, still a co-owner: the link goes with the device.
       const fay = yield* service.createInvite(nia.session, {
         orgId,
         displayName: "Fay",
@@ -4175,8 +4245,9 @@ it.effect(
       assert.isTrue(
         (yield* sessions.verify(nia.accessToken).pipe(Effect.result))._tag === "Failure",
       );
-      assert.strictEqual(yield* chooser(fay.inviteId), nia.personId);
-      assert.deepStrictEqual((yield* joined(fay.secret)).places, chosen);
+      assert.isTrue(
+        (yield* service.accept({ secret: fay.secret }).pipe(Effect.result))._tag === "Failure",
+      );
 
       // A stored choice with anything but the three switches, or with nobody behind it: the usual.
       const gus = yield* service.createInvite(ownerSession, {

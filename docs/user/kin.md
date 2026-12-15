@@ -59,7 +59,8 @@ under **Paste your join link**. To pair a phone with a
 computer you run instead, tap **Connect my computer** and use the pairing code from **Settings →
 Sharing & access → Authorized clients** on that computer.
 
-A join link works once and lasts a week. If yours has expired or was used, ask for a new one.
+A join link works once and lasts a week. It also stops working if the device that made it signs out or is
+removed, or if whoever made it leaves the team. If yours has stopped working, ask for a new one.
 
 ### The desktop app
 
