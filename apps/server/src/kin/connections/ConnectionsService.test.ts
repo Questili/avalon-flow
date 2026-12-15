@@ -1684,6 +1684,31 @@ describe("KinConnections", () => {
               "PostHog gave no clear answer. This may or may not have gone. Check before sending again.",
           });
           yield* fake.set(BASE);
+          // A server stop interrupts a send whose request is out: it waits for the answer and
+          // records it, so the restart doesn't call it "may have gone" and offer it again.
+          const fifteen = yield* drawn("fifteen");
+          const out = Promise.withResolvers<void>();
+          const answered = Promise.withResolvers<void>();
+          yield* fake.set({
+            ...BASE,
+            held: {
+              method: "tools/call",
+              until: () => {
+                out.resolve();
+                return answered.promise;
+              },
+            },
+          });
+          const stopping = yield* connections.sendAsk(orgId, fifteen).pipe(Effect.forkChild);
+          yield* Effect.promise(() => out.promise);
+          yield* Effect.sync(() => stopping.interruptUnsafe());
+          answered.resolve();
+          yield* Fiber.await(stopping);
+          yield* fake.set(BASE);
+          assert.deepStrictEqual(
+            yield* sql`SELECT state FROM kin_connection_asks WHERE ask_id = ${fifteen}`,
+            [{ state: "sent" }],
+          );
           // The one sent, the ones whose answer never came or failed, and nothing else.
           assert.deepStrictEqual(yield* ran(), [
             { q: "one" },
@@ -1692,6 +1717,7 @@ describe("KinConnections", () => {
             { q: "ten" },
             { q: "eleven" },
             { q: "fourteen" },
+            { q: "fifteen" },
           ]);
         }),
       ),
@@ -3739,6 +3765,60 @@ describe("KinConnections sending", () => {
         assert.deepStrictEqual(fresh.addressedTo, { kind: "person", personId: mateId });
       }),
     ),
+  );
+
+  // A server stop interrupts sends; one cut off before its request left must not read as sent or
+  // as "may have gone", and a token server that never answers must not hold the stop.
+  it.effect(
+    "a stop before a confirmed mail leaves ends it not sent; a silent token server times out",
+    () =>
+      withGoogle((vendor, cards) =>
+        Effect.gen(function* () {
+          const connections = yield* KinConnections;
+          const sql = yield* SqlClient.SqlClient;
+          yield* connectGoogle(vendor);
+          const confirmed = (subject: string) =>
+            Effect.gen(function* () {
+              yield* sendCall("mail_send", { to: ["ana@client.example"], subject, body: "Hi." });
+              const card = cards.find((one) => one.send?.subject === subject)!;
+              return (yield* answer(card.widgetId, ownerId, true))!.askId;
+            });
+          const stopped = yield* confirmed("Stopped while refreshing");
+          yield* TestClock.adjust("2 hours");
+          const arrived = Promise.withResolvers<void>();
+          const release = Promise.withResolvers<void>();
+          vendor.vendor.hold = { arrived: arrived.resolve, release: release.promise };
+          const stopping = yield* connections.sendAsk(orgId, stopped).pipe(Effect.forkChild);
+          yield* Effect.promise(() => arrived.promise);
+          yield* Effect.sync(() => stopping.interruptUnsafe());
+          release.resolve();
+          yield* Fiber.await(stopping);
+          assert.lengthOf(vendor.vendor.sent, 0);
+          assert.deepStrictEqual(
+            yield* sql`SELECT state, reason, owes_card FROM kin_connection_asks WHERE ask_id = ${stopped}`,
+            [
+              {
+                state: "failed",
+                reason:
+                  "Avalon Flow restarted before sending this, so nothing was sent. The same mail is below to try again.",
+                owes_card: 1,
+              },
+            ],
+          );
+          const silent = yield* confirmed("Token server silent");
+          const reached = Promise.withResolvers<void>();
+          const late = Promise.withResolvers<void>();
+          vendor.vendor.hold = { arrived: reached.resolve, release: late.promise };
+          const waiting = yield* connections.sendAsk(orgId, silent).pipe(Effect.forkChild);
+          yield* Effect.promise(() => reached.promise);
+          yield* TestClock.adjust("31 seconds");
+          late.resolve();
+          const outcome = yield* Fiber.join(waiting);
+          assert.strictEqual(outcome.state, "failed");
+          assert.include(outcome.reason ?? "", "couldn't reach the service's sign-in server");
+          assert.lengthOf(vendor.vendor.sent, 0);
+        }),
+      ),
   );
 
   it.effect.each([

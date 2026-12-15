@@ -25889,5 +25889,7 @@
   "c76c3a8105e439f3": "Afficher les options",
   "2824efb5d344ebb9": "Affichage",
   "338b2d08f8cf87d1": ["Nouvelle réponse de ", ["name"]],
-  "2536ef25a1531f9a": [["name"], " choisi"]
+  "2536ef25a1531f9a": [["name"], " choisi"],
+  "7dc2b1e0aa9ec694": "Les codes de récupération sont réservés au propriétaire et aux copropriétaires. Coéquipiers : demandez un nouveau lien d’invitation au propriétaire.",
+  "fe30900a1ff861e2": ["Ce navigateur a été déconnecté de ", ["name"]]
 }

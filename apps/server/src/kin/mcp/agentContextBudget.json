@@ -218,8 +218,8 @@
       "schema": 344
     },
     "kin_place": {
-      "desc": 281,
-      "schema": 131
+      "desc": 378,
+      "schema": 150
     },
     "kin_react": {
       "desc": 317,
@@ -340,7 +340,7 @@
     },
     "pipeline_read": {
       "desc": 723,
-      "schema": 113
+      "schema": 93
     },
     "project_note": {
       "desc": 189,
@@ -419,7 +419,7 @@
       "schema": 409
     },
     "space_shape": {
-      "desc": 1297,
+      "desc": 1277,
       "schema": 4013
     },
     "statement_read": {

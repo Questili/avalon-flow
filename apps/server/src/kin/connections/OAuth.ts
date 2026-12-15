@@ -7,6 +7,8 @@ import * as Schema from "effect/Schema";
 import * as HttpClient from "effect/http/HttpClient";
 import * as HttpClientRequest from "effect/http/HttpClientRequest";
 
+import { CONNECTION_LIMITS } from "./limits.ts";
+
 /** An authorization server as its own metadata describes it, checked against the issuer asked. */
 export type AuthServer = {
   readonly issuer: string;
@@ -271,9 +273,11 @@ const tokenRequest = Effect.fn("KinOAuth.tokenRequest")(function* (
       encodeURIComponent(client.clientId),
       encodeURIComponent(client.clientSecret),
     );
-  const response = yield* http
-    .execute(request)
-    .pipe(Effect.mapError(() => fail("Avalon Flow couldn't reach the service's sign-in server.")));
+  // A token server that takes the request and never answers would hold a send, or a stop, forever.
+  const response = yield* http.execute(request).pipe(
+    Effect.timeout(CONNECTION_LIMITS.timeout),
+    Effect.mapError(() => fail("Avalon Flow couldn't reach the service's sign-in server.")),
+  );
   const body = yield* response.json.pipe(Effect.orElseSucceed(() => undefined));
   if (response.status === 400 && str(body, "error") === "invalid_grant")
     return yield* new SignInExpired();

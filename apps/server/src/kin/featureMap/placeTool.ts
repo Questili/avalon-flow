@@ -234,7 +234,9 @@ const opensForm = (action: string | undefined) =>
 const restoring = (action?: string) =>
   action === "restore" || action === "unarchive" || action === "bring";
 
-function sayPlace(place: Place, action: string | undefined) {
+function sayPlace(place: Place, action: string | undefined, words?: ReadonlyArray<string>) {
+  if (place.id === "recovery-code" && words?.includes("password"))
+    return "Avalon Flow has no passwords. You get back in with a linked device or a recovery code under Settings › Profile › Your devices (teammates without a linked device ask the owner or a co-owner for a new link).";
   if (place.id === "bottom-bar")
     return `${placeWords(place.web)} › … beside the Space › Pin, Unpin, Move up or Move down`;
   const adding = opensForm(action);
@@ -320,7 +322,7 @@ export function findPlaces(
     const ownerOnly = own === "none";
     const reach = ownerOnly ? place.roles.owner : own;
     if (reach !== "both" && reach !== "web") return [];
-    const say = sayPlace(place, action);
+    const say = sayPlace(place, action, words);
     return GENERIC_PATHS.has(say) ? [] : [{ place, ownerOnly, say }];
   });
   const own = candidates.some(({ ownerOnly }) => !ownerOnly);
@@ -399,6 +401,7 @@ const NEAR_VERBS = new Set([
   "enable",
   "export",
   "forget",
+  "forgot",
   "log",
   "manage",
   "move",
@@ -535,7 +538,7 @@ const enabled = McpToolAccess.threadBoundGate(() => {
 const PlaceText = Schema.String.check(Schema.isMaxLength(80));
 export const PlaceInput = Schema.Struct({
   about: Schema.optional(PlaceText).annotate({
-    description: "What the person wants to find or do, in their own words.",
+    description: "What the person wants to find or do, in their own words (≤80 characters).",
   }),
   query: Schema.optional(PlaceText),
 });
@@ -548,7 +551,7 @@ export function placeQueryText(input: typeof PlaceInput.Type): string | undefine
 export const KinPlaceToolkit = Toolkit.make(
   Tool.make("kin_place", {
     description:
-      "Where something lives in Avalon Flow, for a person to do it themselves: the place on web and phone for what they asked, as Avalon Flow's own map gives it. Only for what no tool of yours does. about: their words. A near list is not an answer: if none fits, say you couldn't find it.",
+      "Where something lives in Avalon Flow, for a person to do it themselves (settings, export, download, backup, copy of data, where is…): the place on web and phone as Avalon Flow's own map gives it. Ask here before saying something cannot be done here. Only for what no tool of yours does. about: their words. A near list is not an answer: if none fits, say you couldn't find it.",
     parameters: PlaceInput,
     success: PlaceResult,
     failure: KinChatError,

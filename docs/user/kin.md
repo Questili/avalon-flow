@@ -112,8 +112,9 @@ sends it to another app): you see it only once. Making a new one stops the old o
 On a new device, choose **Use a recovery code**: in a browser, on the sign-in page at your team's
 Avalon Flow address; in the phone app, on the welcome screen or under **Join a team**, where you enter
 your team's address too. In the desktop app it's under the join link box, and on app.avalonflow.app
-it's on the screen you see before anything is connected: both ask for your team's address and open
-its sign-in page. Enter the code. It signs that device in as you, once. A phone sends the code only to an `https://` address, or to a plain `http://` one on your own network.
+it's on the screen you see before anything is connected and on the one that says the browser was
+signed out (with your team's address filled in): both ask for your team's address and open its
+sign-in page. Enter the code. It signs that device in as you, once. A phone sends the code only to an `https://` address, or to a plain `http://` one on your own network.
 Your other devices stay signed in: remove a lost one from **Your devices**. The owner and each co-owner
 are told about every sign-in with a recovery code in their own chat with the Team agent (with no Team
 agent, only the owner is told, in the lead's chat), and

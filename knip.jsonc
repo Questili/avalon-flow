@@ -83,7 +83,6 @@
         "scripts/kin-update-test-shard-weights.ts",
         "scripts/kin-verify-server.ts",
         "scripts/kin-week-measure.ts",
-        "scripts/kin-wire-scaled.ts",
         "scripts/probe-claude-fork-local-rollback-replay.ts",
         "scripts/update-test-shard-weights.ts",
         "scripts/verify-background-live.ts",
@@ -168,8 +167,6 @@
         "scripts/generate-device-stream.mts",
         "src/features/devices/device-stream.browser.ts!",
         "src/features/browser/preview-stream.browser.ts!",
-        // Kin's approval key has no importer until APPR-7's approval flow.
-        "modules/kin-approval-key/index.ts!",
       ],
       // Fonts are configured as asset paths; Expo autolinks the native packages.
       "ignoreDependencies": [
