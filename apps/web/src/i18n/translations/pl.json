@@ -27240,18 +27240,7 @@
     ". Poproś osobę, która go prowadzi, o konfigurację."
   ],
   "9ae4000ba3327b70": "Tylko kwoty udostępnione zespołowi.",
-  "4e915f07f7dc803c": [
-    "Tylko kwoty udostępnione zespołowi i pieniądze przypisane do ",
-    ["projects"],
-    "."
-  ],
-  "1123b8fd42e6a61f": ["Tylko pieniądze przypisane do ", ["projects"], "."],
   "0eea9719fe9b2c5f": "Nic ci nie udostępniono",
-  "fbe236c89d9bafd3": [
-    "Pieniądze przypisane do ",
-    ["projects"],
-    " pojawiają się tutaj. Na razie ich nie ma."
-  ],
   "0ad9235df250bfc5": "Utworzono przez przepływ pracy",
   "01668d2f3d2961e4": ["Utworzono przez przepływ pracy ", ["name"]],
   "fd11d2b11236decf": "Uzyskaj pomoc",
@@ -27460,11 +27449,6 @@
   "1dbe55ee6d9f14e0": "Członek zespołu",
   "732cef65b246c22e": "Tylko Ty masz rolę właściciela. Wybierz osobę z zespołu i nadaj jej tę rolę.",
   "f362ffb35a2dc106": "Właściciel udostępnia zespołowi faktury, płatności i wydatki. Nic jeszcze nie udostępniono.",
-  "fd3830bcef0b9da6": [
-    "Właściciel udostępnia zespołowi kwoty, a pieniądze przypisane do ",
-    ["projects"],
-    " pojawiają się tutaj. Na razie ich nie ma."
-  ],
   "964a5721055b7373": "Kody odzyskiwania są dla właścicieli. Członek zespołu? Poproś właściciela o nowy link z zaproszeniem.",
   "aa7db366f1090d94": "Zapisane hasło do wyciągu może zapomnieć tylko właściciel.",
   "885fe4af92ce56e9": "Prowadzi księgowość",

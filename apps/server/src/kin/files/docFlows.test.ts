@@ -6,6 +6,7 @@ import * as SqlClient from "effect/sql/SqlClient";
 import * as Stream from "effect/Stream";
 import * as TestClock from "effect/testing/TestClock";
 
+import { scopesNamed } from "../access/KinScopes.testkit.ts";
 import { servedWsRpcGroup } from "../rpcHandlers.ts";
 import * as Docs from "../work/docs.ts";
 import * as OwnerDocs from "../work/ownerDocs.ts";
@@ -402,10 +403,32 @@ describe("A doc renamed, moved, deleted and brought back in Files", () => {
       assert.strictEqual((yield* itemOf("D-1")).name, "Company handbook.md");
 
       const d4 = (yield* itemOf("D-4")).fileId;
-      const refused = yield* failure(DocItems.trash(orgId, tap(people.member), [d4]));
+      // Off the project, a teammate deletes none of its docs; anyone on it does, lead or not.
+      const refused = yield* failure(DocItems.trash(orgId, tap(people.teammate), [d4]));
       assert.strictEqual(refused.reason, "not_allowed");
       assert.strictEqual((yield* titleOf("D-4")).state, "open");
       assert.isNull((yield* itemOf("D-4")).trashedAt);
+      // A quote filed there is the owner level's, even to someone on the project who sees Money.
+      const [kind] = yield* sql<{ category: string | null }>`SELECT category FROM kin_records
+        WHERE org_id = ${orgId} AND key = 'D-4'`;
+      const quote = (category: string | null, money: number) =>
+        sql`UPDATE kin_records SET category = ${category} WHERE org_id = ${orgId} AND key = 'D-4'`.pipe(
+          Effect.andThen(
+            sql`UPDATE kin_people SET sees_money = ${money} WHERE person_id = ${people.member}`,
+          ),
+          Effect.andThen(scopesNamed(orgId)),
+        );
+      yield* quote("quote", 1);
+      assert.strictEqual(
+        (yield* failure(DocItems.trash(orgId, tap(people.member), [d4]))).reason,
+        "not_allowed",
+      );
+      yield* quote(kind?.category ?? null, 0);
+      const byMember = yield* DocItems.trash(orgId, tap(people.member), [d4]);
+      assert.strictEqual((yield* titleOf("D-4")).state, "dropped");
+      if (byMember._tag !== "changed") return assert.fail("trashed by a member");
+      yield* DocItems.undo(orgId, tap(people.member), byMember.batchId);
+      assert.strictEqual((yield* titleOf("D-4")).state, "open");
       const trashed = yield* DocItems.trash(orgId, tap(people.lead), [d4]);
       assert.strictEqual((yield* titleOf("D-4")).state, "dropped");
       assert.isNotNull((yield* itemOf("D-4")).trashedAt);
@@ -455,7 +478,7 @@ describe("A doc renamed, moved, deleted and brought back in Files", () => {
         ]),
       );
       assert.include(both.message, "on its own");
-      // A lead files their project's docs, and nothing past it.
+      // Its people file their project's docs, and nothing past it.
       const lead = yield* failure(
         DocItems.move(orgId, tap(people.lead), [(yield* itemOf("D-4")).fileId], company!.id),
       );

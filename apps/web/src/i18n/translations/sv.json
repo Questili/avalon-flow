@@ -25376,14 +25376,7 @@
     " än. Be den som sköter den att konfigurera det."
   ],
   "9ae4000ba3327b70": "Bara siffror som delas med teamet.",
-  "4e915f07f7dc803c": [
-    "Bara siffror som delas med teamet, och pengar som hör till ",
-    ["projects"],
-    "."
-  ],
-  "1123b8fd42e6a61f": ["Bara pengar som hör till ", ["projects"], "."],
   "0eea9719fe9b2c5f": "Inget delat med dig",
-  "fbe236c89d9bafd3": ["Pengar som hör till ", ["projects"], " visas här. Det finns inga än."],
   "0ad9235df250bfc5": "Skapad av ett arbetsflöde",
   "01668d2f3d2961e4": ["Skapad av arbetsflödet ", ["name"]],
   "fd11d2b11236decf": "Få hjälp",
@@ -25586,11 +25579,6 @@
   "1dbe55ee6d9f14e0": "Teammedlem",
   "732cef65b246c22e": "Du är den enda ägaren. Välj en teammedlem och gör även den personen till ägare.",
   "f362ffb35a2dc106": "En ägare delar fakturor, betalningar och utgifter med teamet. Inget är delat än.",
-  "fd3830bcef0b9da6": [
-    "En ägare delar siffror med teamet, och pengar som hör till ",
-    ["projects"],
-    " visas här. Det finns inga än."
-  ],
   "964a5721055b7373": "Återställningskoder är för ägarna. Teammedlemmar: be ägaren om en ny inbjudningslänk.",
   "aa7db366f1090d94": "Endast en ägare kan glömma ett sparat lösenord för kontoutdrag.",
   "885fe4af92ce56e9": "Sköter bokföringen",

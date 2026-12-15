@@ -25638,18 +25638,7 @@
     " noch nicht bereit. Bitte die Person, die ihn betreibt, es einzurichten."
   ],
   "9ae4000ba3327b70": "Nur Zahlen, die mit dem Team geteilt werden.",
-  "4e915f07f7dc803c": [
-    "Nur Zahlen, die mit dem Team geteilt werden, und Geld, das unter ",
-    ["projects"],
-    " abgelegt ist."
-  ],
-  "1123b8fd42e6a61f": ["Nur Geld, das unter ", ["projects"], " abgelegt ist."],
   "0eea9719fe9b2c5f": "Nichts mit dir geteilt",
-  "fbe236c89d9bafd3": [
-    "Geld, das unter ",
-    ["projects"],
-    " abgelegt ist, erscheint hier. Bisher gibt es keins."
-  ],
   "0ad9235df250bfc5": "Erstellt durch einen Workflow",
   "01668d2f3d2961e4": ["Erstellt durch den Workflow ", ["name"]],
   "fd11d2b11236decf": "Hilfe erhalten",
@@ -25855,11 +25844,6 @@
   "1dbe55ee6d9f14e0": "Teammitglied",
   "732cef65b246c22e": "Du bist das letzte Teammitglied mit Eigentümerrechten. Wähle ein weiteres Teammitglied aus und gib ihm diese Rechte.",
   "f362ffb35a2dc106": "Der Inhaber oder ein Mitinhaber teilt Rechnungen, Zahlungen und Ausgaben mit dem Team. Bisher ist nichts geteilt.",
-  "fd3830bcef0b9da6": [
-    "Der Inhaber oder ein Mitinhaber teilt Zahlen mit dem Team, und Geld, das unter ",
-    ["projects"],
-    " abgelegt ist, erscheint hier. Bisher gibt es keins."
-  ],
   "964a5721055b7373": "Wiederherstellungscodes sind für den Eigentümer. Teammitglieder: Bitte den Eigentümer um einen neuen Einladungslink.",
   "aa7db366f1090d94": "Nur ein Eigentümer kann ein gespeichertes Auszugs-Passwort vergessen.",
   "885fe4af92ce56e9": "Führt die Bücher",

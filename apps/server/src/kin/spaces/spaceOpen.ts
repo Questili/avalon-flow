@@ -51,8 +51,8 @@ export const spaceHomeOpenTo = Effect.fn("KinSpaces.homeOpenTo")(function* (
   if (viewer._tag === "ownerLevel") return true;
   if (!viewer.people.length) return false;
   for (const reader of viewer.people) {
-    // As Money's and Clients' own gates: a project they lead opens the home, its rows stay scoped.
-    if (!(yield* placesOf(orgId, reader)).reaches[kind]) return false;
+    // As Money's and Clients' own gates: their own switch, nothing else.
+    if (!(yield* placesOf(orgId, reader))[kind]) return false;
   }
   return true;
 });

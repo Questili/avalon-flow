@@ -16201,14 +16201,7 @@
   "fa4ed4ba3e58b479": "Det är ingen fullständig säkerhetskopia: importen återställer kunder, kontakter, projekt och poster. Nycklar, inloggningar och bankuppgifter följer inte med, och inte heller arkiverade chattar, privat minne eller Trash.",
   "631ee75d005b9f39": [["names"], " inloggad"],
   "9ae4000ba3327b70": "Bara siffror som delas med teamet.",
-  "4e915f07f7dc803c": [
-    "Bara siffror som delas med teamet, och pengar som hör till ",
-    ["projects"],
-    "."
-  ],
-  "1123b8fd42e6a61f": ["Bara pengar som hör till ", ["projects"], "."],
   "0eea9719fe9b2c5f": "Inget delat med dig",
-  "fbe236c89d9bafd3": ["Pengar som hör till ", ["projects"], " visas här. Det finns inga än."],
   "0ad9235df250bfc5": "Skapad av ett arbetsflöde",
   "01668d2f3d2961e4": ["Skapad av arbetsflödet ", ["name"]],
   "fd11d2b11236decf": "Få hjälp",
@@ -16411,11 +16404,6 @@
   "1dbe55ee6d9f14e0": "Teammedlem",
   "732cef65b246c22e": "Du är den enda ägaren. Välj en teammedlem och gör även den personen till ägare.",
   "f362ffb35a2dc106": "En ägare delar fakturor, betalningar och utgifter med teamet. Inget är delat än.",
-  "fd3830bcef0b9da6": [
-    "En ägare delar siffror med teamet, och pengar som hör till ",
-    ["projects"],
-    " visas här. Det finns inga än."
-  ],
   "b83ea1da7a69fd8d": "Öppnar en agentchatt för foton eller PDF-filer. Ägarna kan se skannade fakturor.",
   "885fe4af92ce56e9": "Sköter bokföringen",
   "b025c0d93ed74c81": "Ser Pengar och registrerar betalningar, leverantörsfakturor och återbetalningar. Bara ägare utfärdar fakturor eller skickar pengar.",

@@ -120,7 +120,7 @@ import { KinWorkPlacePicker } from "./components/KinWorkPlacePicker";
 import { KinProjectPeoplePicker } from "./KinProjectPeopleScreen";
 import { KinCameFromFields, KinTagFields, useKinMarketing } from "./KinMarketing";
 import { kinWorkRefParam, type KinWorkParams } from "./state/kinWorkParams";
-import { useKinIsOwnerLevel, useKinSeesClients } from "./state/kinChatOnly";
+import { useKinIsOwnerLevel, useKinPlaceReach, useKinSeesClients } from "./state/kinChatOnly";
 import { kinClient } from "./state/kinClient";
 import { kinHostConnected, useKinGate } from "./state/useKinHost";
 import {
@@ -1224,6 +1224,10 @@ function ProjectForm(
   const navigation = useNavigation();
   const { detailsOnly, environmentId, orgId, editing } = props;
   const named = useKinSectionNamed(environmentId);
+  const ownerLevel = useKinIsOwnerLevel(environmentId);
+  const reach = useKinPlaceReach(environmentId);
+  // A project's notes carry its terms, which the host keeps for Money; its shared note stays.
+  const notesShown = ownerLevel || reach?.money === true;
   const choices = useKinWorkChoices(props, true);
   const directory = useKinWorkDirectory(props, editing === null);
   const { zone } = useKinWorkZone(props);
@@ -1482,17 +1486,19 @@ function ProjectForm(
           onChangeText={(repos) => form.edit({ repos })}
         />
       </ListSection>
-      <ListSection>
-        <KinWorkTextField
-          label={COPY.project.notes}
-          value={draft.notes}
-          multiline
-          disabled={state.saving}
-          maxLength={KIN_WORK_FORM_LIMITS.notes}
-          moved={moved.notes}
-          onChangeText={(notes) => form.edit({ notes })}
-        />
-      </ListSection>
+      {notesShown ? (
+        <ListSection>
+          <KinWorkTextField
+            label={COPY.project.notes}
+            value={draft.notes}
+            multiline
+            disabled={state.saving}
+            maxLength={KIN_WORK_FORM_LIMITS.notes}
+            moved={moved.notes}
+            onChangeText={(notes) => form.edit({ notes })}
+          />
+        </ListSection>
+      ) : null}
       {detailsOnly ? null : (
         <ListSection>
           <KinWorkToggleRow

@@ -2232,13 +2232,10 @@ it.effect(
       );
       // Gone, she has no place; her switches show the places a new link brings back.
       const held = yield* TeamView.placesOf(orgId, personId);
-      assert.deepEqual(
-        [held.clients, held.money, held.reaches],
-        [false, false, { clients: false, money: false }],
-      );
+      assert.deepEqual([held.clients, held.money], [false, false]);
       assert.deepEqual(
         list.places?.find((one) => one?.personId === personId),
-        { personId, clients: true, docs: true, money: true, leads: [] },
+        { personId, clients: true, docs: true, money: true, leads: [], leading: [] },
       );
       // The way back: a new link from the owner returns the same person, as she was.
       const returned = yield* service.accept({ secret: (yield* link()).secret });
@@ -2250,7 +2247,7 @@ it.effect(
         (yield* service.list(ownerSession, orgId)).places?.find(
           (one) => one?.personId === personId,
         ),
-        { personId, clients: true, docs: true, money: true, leads: [] },
+        { personId, clients: true, docs: true, money: true, leads: [], leading: [] },
       );
       const still = (yield* records.get(orgId, task.key))!;
       assert.deepEqual([still.ownerKind, still.ownerId], ["person", personId]);

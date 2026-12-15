@@ -523,7 +523,7 @@ const KIN_RPC_ACCESS = {
   // A teammate starts a project they lead, with who is on it; its money stays owner level.
   "kin.work.createProject": "person",
   "kin.work.updateProject": "person",
-  // The project's lead too: the service checks who leads it (`teamGuard`).
+  // Anyone on the project too: the service checks who is on it (`teamGuard`).
   "kin.work.projectPeople": "person",
   "kin.work.logTouch": "person",
   "kin.work.removeTouch": "person",
@@ -560,7 +560,7 @@ const KIN_RPC_ACCESS = {
   "kin.docs.labelRecipe": "owner_level",
   "kin.docs.setDefaultRecipe": "owner_level",
   "kin.docs.startWhatWeSell": "owner_level",
-  // The owner level, or the lead of the doc's project: the service decides from stored rows.
+  // The owner level, or someone on the doc's project: the service decides from stored rows.
   "kin.docs.editSection": "person",
   "kin.docs.readers": "person",
   // A teammate's own draft card, in their own chat with the agent: the service decides from stored rows.
@@ -668,7 +668,7 @@ const KIN_RPC_ACCESS = {
   "kin.people.setPlaces": "owner_level",
   "kin.handovers.give": "owner_level",
   "kin.handovers.takeBack": "owner_level",
-  // Whoever runs the chat's scope: the owner level, or a project's lead (KinScopes checks which).
+  // Whoever runs the chat's scope: the owner level, or a person in their own (KinScopes checks which).
   "kin.scopes.transfer": "person",
   "kin.access.me": "person",
   // Each person's own coding-agent keys; the service lets the owner level see and end others'.

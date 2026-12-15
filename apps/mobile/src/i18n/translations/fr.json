@@ -16434,18 +16434,7 @@
   "fa4ed4ba3e58b479": "Ce n'est pas une sauvegarde complète : l'import restaure les clients, contacts, projets et entrées. Les clés, les connexions et les coordonnées bancaires restent dehors, tout comme les discussions archivées, la mémoire privée et Trash.",
   "631ee75d005b9f39": [["names"], " connecté"],
   "9ae4000ba3327b70": "Seulement les chiffres partagés avec l'équipe.",
-  "4e915f07f7dc803c": [
-    "Seulement les chiffres partagés avec l'équipe, et l'argent classé sous ",
-    ["projects"],
-    "."
-  ],
-  "1123b8fd42e6a61f": ["Seulement l'argent classé sous ", ["projects"], "."],
   "0eea9719fe9b2c5f": "Rien n'est partagé avec vous",
-  "fbe236c89d9bafd3": [
-    "L'argent classé sous ",
-    ["projects"],
-    " s'affiche ici. Il n'y en a pas encore."
-  ],
   "0ad9235df250bfc5": "Créé par un workflow",
   "01668d2f3d2961e4": ["Créé par le workflow ", ["name"]],
   "fd11d2b11236decf": "Obtenir de l’aide",
@@ -16652,11 +16641,6 @@
   "1dbe55ee6d9f14e0": "Membre de l’équipe",
   "732cef65b246c22e": "Vous êtes la seule personne propriétaire. Choisissez un membre de l’équipe pour lui donner ce rôle aussi.",
   "f362ffb35a2dc106": "Un propriétaire partage les factures, paiements et dépenses avec l'équipe. Rien n'est encore partagé.",
-  "fd3830bcef0b9da6": [
-    "Un propriétaire partage des chiffres avec l'équipe, et l'argent classé sous ",
-    ["projects"],
-    " s'affiche ici. Il n'y en a pas encore."
-  ],
   "b83ea1da7a69fd8d": "Ouvre une discussion avec un agent pour envoyer des photos ou des PDF. Les propriétaires peuvent voir les factures numérisées.",
   "885fe4af92ce56e9": "Tient les comptes",
   "b025c0d93ed74c81": "Voit Argent et enregistre les paiements, les factures fournisseurs et les remboursements. Seuls les propriétaires émettent des factures ou envoient de l'argent.",

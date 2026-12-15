@@ -130,10 +130,10 @@ it.effect("puts each person in the scopes their level, places and projects give 
     assert.deepStrictEqual(yield* w.scopesOf("gale"), []);
     const rows = yield* w.members;
     assert.isFalse(rows.some((row) => row.personId === w.person("gale")));
-    // A project's lead runs its scope; the people on it read it.
+    // A project's lead is one of its people: a member of its scope, as they are.
     const role = (scope: KinScopeId, id: string) =>
       rows.find((row) => row.scopeId === scope && row.personId === w.person(id))?.role;
-    assert.strictEqual(role(w.harbor, "tove"), "admin");
+    assert.strictEqual(role(w.harbor, "tove"), "member");
     assert.strictEqual(role(w.harbor, "ravi"), "member");
     assert.strictEqual(role(w.harbor, "odile"), "admin");
     assert.strictEqual(role(KIN_SCOPE_COMPANY, "bram"), "member");
@@ -223,12 +223,12 @@ it.effect("a grant keeps the role it was given through a promotion and back", ()
     assert.deepStrictEqual(yield* rows("sana"), granted.slice(0, 1));
     assert.deepStrictEqual(yield* rows("bram"), granted.slice(1));
 
-    // Sana becomes a co-owner and Bram the project's lead: each runs the scope while that lasts.
+    // Sana becomes a co-owner and runs the scope while that lasts; Bram leading it is a label.
     yield* level("sana", "co_owner");
     yield* leads("bram");
     yield* w.scopes.syncMemberships(w.orgId);
     assert.strictEqual(yield* runs(FINANCE, "sana"), "admin");
-    assert.strictEqual(yield* runs(w.harbor, "bram"), "admin");
+    assert.strictEqual(yield* runs(w.harbor, "bram"), "member");
     assert.strictEqual(yield* runs(w.harbor, "sana"), "admin");
     assert.strictEqual(yield* runs(w.harbor, "tove"), undefined);
     // What the owner gave by hand is still what it was.
@@ -245,7 +245,7 @@ it.effect("a grant keeps the role it was given through a promotion and back", ()
     assert.deepStrictEqual(yield* rows("bram"), granted.slice(1));
     assert.strictEqual(yield* runs(FINANCE, "sana"), "member");
     assert.strictEqual(yield* runs(w.harbor, "bram"), "member");
-    assert.strictEqual(yield* runs(w.harbor, "tove"), "admin");
+    assert.strictEqual(yield* runs(w.harbor, "tove"), "member");
     assert.deepStrictEqual(
       yield* refusal(
         w.scopes.transferScope(
@@ -812,7 +812,7 @@ it.effect("moving to another scope takes sight, authority, and a person's tap to
     yield* w.addRecord({ id: "unscoped", list: "docs" });
 
     // An agent never widens, whoever is behind its turn.
-    for (const actor of [agent("odile"), agent("odile", "casper"), agent("tove")])
+    for (const actor of [agent("odile"), agent("odile", "casper")])
       assert.deepStrictEqual(yield* refusal(move(actor, "task", KIN_SCOPE_COMPANY)), {
         reason: "not_allowed",
         message: "Only a person can let more people see this, with their own tap in Avalon Flow.",
@@ -862,8 +862,13 @@ it.effect("moving to another scope takes sight, authority, and a person's tap to
     );
     assert.strictEqual(yield* scope("fenn-note"), w.own("fenn"));
 
-    // The project's lead, by tap, lets the company in.
-    assert.deepStrictEqual(yield* move(tap("tove"), "task", KIN_SCOPE_COMPANY), {
+    // The project's lead is no one who runs its scope: their tap or turn moves nothing.
+    for (const actor of [tap("tove"), agent("tove")])
+      assert.deepStrictEqual(yield* refusal(move(actor, "task", KIN_SCOPE_COMPANY)), {
+        reason: "not_allowed",
+        message: "Only an owner or whoever runs this space can change who sees this.",
+      });
+    assert.deepStrictEqual(yield* move(tap("odile"), "task", KIN_SCOPE_COMPANY), {
       previousScopeId: w.harbor,
       scopeId: KIN_SCOPE_COMPANY,
       widened: true,
@@ -1102,13 +1107,13 @@ it.effect("nothing shared becomes one person's, and where it would go tells noth
     };
 
     // Into one person's own scope: theirs, another's, or someone's who left. The owner, a
-    // co-owner, a project's lead and an agent are all refused, and the same way for each.
+    // co-owner and an agent are all refused, and the same way for each.
     for (const actor of [tap("odile"), tap("casper"), agent("odile"), agent("odile", "casper")])
       for (const to of [w.own("odile"), w.own("fenn"), w.own("gale"), w.own("nobody")])
         for (const entry of ["handbook", "payroll"])
           assert.deepStrictEqual(yield* refusal(move(actor, entry, to)), onePerson);
     for (const to of [w.own("tove"), w.own("ravi"), w.own("gale")])
-      assert.deepStrictEqual(yield* refusal(move(tap("tove"), "task", to)), onePerson);
+      assert.deepStrictEqual(yield* refusal(move(tap("odile"), "task", to)), onePerson);
 
     // A scope nobody is in would swallow it: it answers as one that isn't there.
     for (const to of [empty, nowhere]) {
@@ -1123,8 +1128,9 @@ it.effect("nothing shared becomes one person's, and where it would go tells noth
         assert.deepStrictEqual(yield* refusal(move(actor, "handbook", to)), noAuthority);
     // Whoever runs the scope it is in moves it only to where they are themselves: a scope they
     // aren't in answers exactly as one that doesn't exist, the owners' included.
+    yield* w.addRecord({ id: "bram-note", list: "docs", scope: w.own("bram") });
     for (const to of [FINANCE, SALES, KIN_SCOPE_OWNERS, empty, nowhere])
-      assert.deepStrictEqual(yield* refusal(move(tap("tove"), "task", to)), missing);
+      assert.deepStrictEqual(yield* refusal(move(tap("bram"), "bram-note", to)), missing);
     for (const entry of ["handbook", "task", "payroll"])
       assert.strictEqual(
         yield* scope(entry),

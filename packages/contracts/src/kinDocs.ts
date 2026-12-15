@@ -372,7 +372,7 @@ export const KinDocRestoreInput = Schema.Struct({
 export type KinDocRestoreInput = typeof KinDocRestoreInput.Type;
 
 /**
- * One section changed by hand, as a new version: by the owner level, or the lead of the project
+ * One section changed by hand, as a new version: by the owner level, or anyone on the project
  * the doc is filed under. A section whose hash is no longer `hash` is refused, and nothing changes.
  */
 export const KinDocEditSectionInput = Schema.Struct({

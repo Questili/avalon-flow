@@ -16414,18 +16414,7 @@
   "fa4ed4ba3e58b479": "Das ist kein vollständiges Backup: Der Import stellt Kunden, Kontakte, Projekte und Einträge wieder her. Schlüssel, Anmeldungen und Bankdaten bleiben draußen, ebenso archivierte Chats, privates Gedächtnis und Trash.",
   "631ee75d005b9f39": [["names"], " angemeldet"],
   "9ae4000ba3327b70": "Nur Zahlen, die mit dem Team geteilt werden.",
-  "4e915f07f7dc803c": [
-    "Nur Zahlen, die mit dem Team geteilt werden, und Geld, das unter ",
-    ["projects"],
-    " abgelegt ist."
-  ],
-  "1123b8fd42e6a61f": ["Nur Geld, das unter ", ["projects"], " abgelegt ist."],
   "0eea9719fe9b2c5f": "Nichts mit dir geteilt",
-  "fbe236c89d9bafd3": [
-    "Geld, das unter ",
-    ["projects"],
-    " abgelegt ist, erscheint hier. Bisher gibt es keins."
-  ],
   "0ad9235df250bfc5": "Erstellt durch einen Workflow",
   "01668d2f3d2961e4": ["Erstellt durch den Workflow ", ["name"]],
   "fd11d2b11236decf": "Hilfe erhalten",
@@ -16631,11 +16620,6 @@
   "1dbe55ee6d9f14e0": "Teammitglied",
   "732cef65b246c22e": "Du bist das letzte Teammitglied mit Eigentümerrechten. Wähle ein weiteres Teammitglied aus und gib ihm diese Rechte.",
   "f362ffb35a2dc106": "Der Inhaber oder ein Mitinhaber teilt Rechnungen, Zahlungen und Ausgaben mit dem Team. Bisher ist nichts geteilt.",
-  "fd3830bcef0b9da6": [
-    "Der Inhaber oder ein Mitinhaber teilt Zahlen mit dem Team, und Geld, das unter ",
-    ["projects"],
-    " abgelegt ist, erscheint hier. Bisher gibt es keins."
-  ],
   "b83ea1da7a69fd8d": "Öffnet einen Agentenchat für Fotos oder PDFs. Der Inhaber und die Mitinhaber können gescannte Rechnungen sehen.",
   "885fe4af92ce56e9": "Führt die Bücher",
   "b025c0d93ed74c81": "Sieht Geld und erfasst Zahlungen, Rechnungen von Lieferanten und Rückzahlungen. Nur Eigentümer stellen Rechnungen aus oder senden Geld.",

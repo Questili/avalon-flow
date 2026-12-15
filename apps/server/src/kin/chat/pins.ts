@@ -115,7 +115,7 @@ const pinsSeen = Effect.fn("KinPins.seen")(function* (
     );
     const outside = projectIds.filter((id) => !inIt.has(id));
     if (outside.length === 0) continue;
-    const reaches = (yield* placesOf(orgId, personId)).reaches.clients;
+    const reaches = (yield* placesOf(orgId, personId)).clients;
     const visibleTo = reaches ? yield* teamVisible(orgId, personId, outside) : new Set<string>();
     for (const id of outside) if (!visibleTo.has(id)) seen.delete(id);
   }

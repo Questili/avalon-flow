@@ -253,11 +253,11 @@ export const kinInviteTyped = (draft: {
   draft.name.trim() !== "" ||
   KIN_PLACE_SWITCHES.some(({ place }) => draft.sees[place] !== KIN_NEW_TEAMMATE_SEES[place]);
 
-/** "Leads Atlas, Billing": the projects someone runs, or nothing. */
-const kinLeadsLine = (places: KinPersonPlaces | null) =>
-  places === null || places.leads.length === 0
-    ? ""
-    : `Leads ${places.leads.map((project) => project.title).join(", ")}`;
+/** "Leads Atlas, Billing": the projects someone leads, a label, or nothing; `leads` from an older host. */
+const kinLeadsLine = (places: KinPersonPlaces | null) => {
+  const led = places === null ? [] : (places.leading ?? places.leads);
+  return led.length === 0 ? "" : `Leads ${led.map((project) => project.title).join(", ")}`;
+};
 
 const dayFormat = kinWhenFormat("date");
 

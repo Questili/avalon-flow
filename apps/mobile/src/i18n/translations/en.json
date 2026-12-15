@@ -16075,14 +16075,7 @@
   "fa4ed4ba3e58b479": "It's not a full backup: import brings back clients, contacts, projects and entries. Keys, sign-ins and bank details stay out, and so do archived chats, private memory and the Trash.",
   "631ee75d005b9f39": [["names"], " signed in"],
   "9ae4000ba3327b70": "Only figures shared with the team.",
-  "4e915f07f7dc803c": [
-    "Only figures shared with the team, and money filed under ",
-    ["projects"],
-    "."
-  ],
-  "1123b8fd42e6a61f": ["Only money filed under ", ["projects"], "."],
   "0eea9719fe9b2c5f": "Nothing shared with you",
-  "fbe236c89d9bafd3": ["Money filed under ", ["projects"], " shows here. There is none yet."],
   "0ad9235df250bfc5": "Made by a workflow",
   "01668d2f3d2961e4": ["Made by the workflow ", ["name"]],
   "fd11d2b11236decf": "Get help",
@@ -16285,11 +16278,6 @@
   "1dbe55ee6d9f14e0": "Teammate",
   "732cef65b246c22e": "You’re the last owner. Choose a teammate to make them an owner too.",
   "f362ffb35a2dc106": "An owner shares invoices, payments and expenses with the team. None are shared yet.",
-  "fd3830bcef0b9da6": [
-    "An owner shares figures with the team, and money filed under ",
-    ["projects"],
-    " shows here. There is none yet."
-  ],
   "b83ea1da7a69fd8d": "Opens an agent chat for photos or PDFs. Owners can see scanned bills.",
   "885fe4af92ce56e9": "Keeps the books",
   "b025c0d93ed74c81": "Sees Money, and records payments, bills and repayments. Only owners issue invoices or send money.",

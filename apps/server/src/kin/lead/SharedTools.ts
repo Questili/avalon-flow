@@ -319,10 +319,10 @@ export const SHARED_TOOLS = {
   record_comment: "view",
   // A web link on an entry each of them may edit on their own screen.
   record_link: "view",
-  // A project's note for every task: when every person behind the turn leads it or is owner level.
+  // A project's note for every task: when every person behind the turn is on it or is owner level.
   project_note: "view",
-  // Docs every person behind the turn may see; writes, restoring included, as each of them may (a
-  // project's lead in their project).
+  // Docs every person behind the turn may see; writes, restoring included, as each of them may
+  // (someone on a project in it).
   doc_create: "view",
   files_list: "view",
   files_read: "view",

@@ -25543,18 +25543,7 @@
     ". Peça a quem o administra para configurá-lo."
   ],
   "9ae4000ba3327b70": "Só os números compartilhados com a equipe.",
-  "4e915f07f7dc803c": [
-    "Só os números compartilhados com a equipe e o dinheiro registrado em ",
-    ["projects"],
-    "."
-  ],
-  "1123b8fd42e6a61f": ["Só o dinheiro registrado em ", ["projects"], "."],
   "0eea9719fe9b2c5f": "Nada compartilhado com você",
-  "fbe236c89d9bafd3": [
-    "O dinheiro registrado em ",
-    ["projects"],
-    " aparece aqui. Ainda não há nenhum."
-  ],
   "0ad9235df250bfc5": "Criado por um fluxo de trabalho",
   "01668d2f3d2961e4": ["Criado pelo fluxo de trabalho ", ["name"]],
   "fd11d2b11236decf": "Obter ajuda",
@@ -25757,11 +25746,6 @@
   "1dbe55ee6d9f14e0": "Membro da equipe",
   "732cef65b246c22e": "Só você tem a função de proprietário. Escolha alguém da equipe para também ter essa função.",
   "f362ffb35a2dc106": "Um proprietário compartilha faturas, pagamentos e despesas com a equipe. Nada foi compartilhado ainda.",
-  "fd3830bcef0b9da6": [
-    "Um proprietário compartilha números com a equipe, e o dinheiro registrado em ",
-    ["projects"],
-    " aparece aqui. Ainda não há nenhum."
-  ],
   "964a5721055b7373": "Os códigos de recuperação são para os proprietários. Colegas de equipe: peçam um novo link de convite ao proprietário.",
   "aa7db366f1090d94": "Apenas um proprietário pode esquecer uma senha de extrato salva.",
   "885fe4af92ce56e9": "Cuida das contas",

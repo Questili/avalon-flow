@@ -9,8 +9,6 @@ import { useKinOpensClients, useKinOwnerLevel } from "./useKinOwnerLevel";
 import { KIN_RETRY } from "@t3tools/client-runtime/kin/kinAnswers";
 import { KIN_DOCS } from "@t3tools/client-runtime/kin/kinDocs";
 import { useAtomValue } from "@effect/atom-react";
-import { kinAccessMeAtom } from "@t3tools/client-runtime/kin/kinAccess";
-import { kinTaskProjectsAllowed } from "@t3tools/client-runtime/kin/kinWorkClients";
 import {
   KIN_WORK_ASSIGN,
   KIN_WORK_HAND_BACK,
@@ -133,7 +131,6 @@ import {
 } from "@t3tools/client-runtime/kin/kinSinceLooked";
 import { useId, useRef, useState, type ComponentProps } from "react";
 
-import { connectionAtomRuntime } from "../connection/runtime";
 import { PullRequestGlyph } from "../components/pullRequest/pullRequestIcons";
 import { Alert, AlertAction, AlertDescription } from "../components/ui/alert";
 import { Button } from "../components/ui/button";
@@ -202,6 +199,7 @@ import {
   useKinMilestoneLinks,
   useKinWorkItemWatch,
   useKinWorkPlace,
+  useKinWorkChoices,
   type KinWorkChangesHandle,
   type KinWorkChoices,
   type KinWorkDirectory,
@@ -773,10 +771,6 @@ function KinWorkItem(
   const canAddLink = useAtomValue(kinClient.workLinkAdd.permissionAtom(environmentId));
   const { orgs, people, joined, invited, names } = props.directory;
   const opensClients = useKinOpensClients(environmentId);
-  // A teammate moves a task only into a project they lead, as the host takes it.
-  const projectsAllowed = kinTaskProjectsAllowed(
-    useAtomValue(kinAccessMeAtom(connectionAtomRuntime, environmentId)),
-  );
   const [handingBack, setHandingBack] = useState(false);
   const activityRef = useRef<HTMLDivElement>(null);
   const [pinning, setPinning] = useState(false);
@@ -830,7 +824,9 @@ function KinWorkItem(
   const titleId = useId();
   const titleCountId = useId();
   const notesId = useId();
-  const { choices } = props;
+  // A task's pickers offer what it may move to: someone on a project with Clients off still gets it.
+  const forTask = useKinWorkChoices(props, props.choices !== null, true);
+  const choices = props.choices === null ? null : forTask;
   const titleCount = edit === null ? null : kinWorkTitleCount(edit.title);
   // Rename retypes the title where it stands; the brief's Edit keeps the title and the page.
   const retitling = edit !== null && edit.part !== "brief";
@@ -1403,7 +1399,6 @@ function KinWorkItem(
                     value={view.project}
                     choices={choices.projects}
                     done={choices.doneProjects}
-                    only={projectsAllowed}
                     saving={saving}
                     clearable={view.can.clearProject}
                     onPick={
@@ -1764,7 +1759,7 @@ export function KinTaskPlaceMenu(given: {
   readonly choices: ReadonlyArray<KinWorkRef>;
   /** Done projects, under their own heading after the open ones. */
   readonly done?: ReadonlyArray<KinWorkRef>;
-  /** The only keys this viewer may pick (`kinTaskProjectsAllowed`); null or absent for any. */
+  /** The only keys this viewer may pick; null or absent for any. */
   readonly only?: ReadonlySet<string> | null;
   readonly saving: boolean;
   /** Null where the task can't be changed, which leaves only opening it. */
@@ -1789,6 +1784,7 @@ export function KinTaskPlaceMenu(given: {
     props.target,
     props.noun === "client" ? "clients" : "projects",
     props.done !== undefined,
+    true,
   );
   const query = search.state.text;
   const view = kinPickerSearchView({
