@@ -56,7 +56,7 @@ sudo -iu kin ./t3code/ops/kin/host/update.sh <commit>   # later releases
 
 - Operator: set up [remote access](#link-the-laptop-and-phone) and give the first pairing link privately to the owner.
 - Operator: configure [push notification keys](#phone-notifications) and a separate encrypted [backup volume](#backups). Start the first backup with `systemctl --user start kin-backup` as kin.
-- Owner: sign in under **Settings → Providers**. No credentials go into the install command.
+- Owner: sign in under **Settings → This computer → AI accounts** (phone: **Settings → Agents & automation → Providers**). No credentials go into the install command.
 
 Run health again. Exit 0 means all checks passed. It compares the process commit with the current build, checks both migration heads and the installed sandbox version and port, and requires at least 1 GiB free on the database disk. Backup age includes the latest update snapshot, but a local snapshot never excuses a failed, missing or over-36-hour-old nightly backup. Sign-in checks the two installed CLIs, not plan limits or API availability. JSON has one `{ok, detail}` entry per check.
 

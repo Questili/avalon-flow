@@ -138,14 +138,14 @@ The last line `update.sh` prints says what runs now. Its exit code:
 
 One line per host: `name reachable commit=<sha> behind=<n> migrations=<t3>/K<kin> backup=<age> disk=<MiB free> AI=<state>`, then `OK` or `FAIL: <problem>`. Public hosts also show `HTTPS=ok` or `HTTPS=failed`. On failure, check DNS, nginx and certificate renewal: the site must answer within five seconds and its certificate must have more than 14 days left. `behind` counts commits on your named revision that the host lacks; lag alone is not a failure. `?` means unknown.
 
-| Line ends in                        | Meaning                                                               |
-| ----------------------------------- | --------------------------------------------------------------------- |
-| `unreachable FAIL: timed out`       | No answer within 40 seconds (`--timeout 60` for more).                |
-| `unreachable FAIL: SSH failed`      | Check SSH, the host key and that the host is up.                      |
-| `FAIL: nightly backups are off`     | `backup.env` is missing. Set backups up as on day one.                |
-| `FAIL: check the nightly backup`    | No backup succeeded in 36 hours. Run `health.sh` there.               |
-| `FAIL: AI sign-in needed`           | The owner signs in again under Settings → Providers.                  |
-| `FAIL: service is not stable`, etc. | Run `health.sh` on the host; its line for that check says what to do. |
+| Line ends in                        | Meaning                                                                |
+| ----------------------------------- | ---------------------------------------------------------------------- |
+| `unreachable FAIL: timed out`       | No answer within 40 seconds (`--timeout 60` for more).                 |
+| `unreachable FAIL: SSH failed`      | Check SSH, the host key and that the host is up.                       |
+| `FAIL: nightly backups are off`     | `backup.env` is missing. Set backups up as on day one.                 |
+| `FAIL: check the nightly backup`    | No backup succeeded in 36 hours. Run `health.sh` there.                |
+| `FAIL: AI sign-in needed`           | The owner signs in again under Settings → This computer → AI accounts. |
+| `FAIL: service is not stable`, etc. | Run `health.sh` on the host; its line for that check says what to do.  |
 
 ### Monthly restore drill
 
@@ -301,7 +301,7 @@ In a kin shell:
    - `... is not on a LUKS/dm-crypt volume.`: encrypt it, or set the flag if it is encrypted another way.
    - `destination ... does not exist.`: mount it or fix `KIN_BACKUP_DEST`.
    - `A file or memory blob in the backup is missing or damaged.`: the earlier backups are kept. Check the live store and run the backup again, as the message says.
-2. **`FAIL account: owner: sign in under Settings → Providers`.** No AI account is signed in on the host. The owner signs in again.
+2. **`FAIL account: owner: sign in under Settings → This computer → AI accounts (phone: Settings → Agents & automation → Providers)`.** No AI account is signed in on the host. The owner signs in again.
 3. **`update.sh: not enough disk space: <mount> has <n> free, and the update needs <n> there (...)`.** Nothing changed. **Free up space now** under **Settings → Activity & host → Avalon Flow's computer** removes old builds and update backups; see [Storage](../../ops/kin/host/README.md#storage).
 4. **`update.sh: <sha> is not healthy: ...`**, then `rolled back to <previous>`. The host runs the old build again. The reason is one of `it didn't stay up`, `it didn't answer on <url>`, or `the database is at migrations ...`. Read the server journal from that start. The failed build stays in `~/kin-builds/<sha>` until the next good update.
 5. **`sandbox version changed`** (exit 42) or **`FAIL sandbox: version or port mismatch; rerun setup.sh as root`.** Run the root step in [Update](../../ops/kin/host/README.md#update).

@@ -123,5 +123,5 @@ if [ "$dry" = no ]; then
   if [ "$result" = 0 ]; then echo "Host ready."; else echo "Host checks failed; follow the steps above and rerun health.sh."; fi
 fi
 echo 'First pairing link (run as kin): ~/.local/share/mise/shims/node ~/kin-current/apps/server/dist/bin.mjs pair'
-echo 'The owner signs in to AI accounts in the app under Settings → Providers.'
+echo 'The owner signs in to AI accounts in the app under Settings → This computer → AI accounts (phone: Settings → Agents & automation → Providers).'
 exit "$result"
