@@ -283,6 +283,7 @@ it.effect("links for each reader only what they may open; a hidden client leaves
     for (const [input, expected] of [
       ['W-1, "Logo files"', '"Logo files"'],
       ["W-1, “Logo files”", "“Logo files”"],
+      ["W-1, Logo files", "Logo files"],
       ["**Logo files** (W-1)", "**Logo files**"],
       ['"Logo files" (W-1)', '"Logo files"'],
       ["“Logo files” (W-1)", "“Logo files”"],
@@ -292,8 +293,25 @@ it.effect("links for each reader only what they may open; a hidden client leaves
       assert.strictEqual(result.body, `Moved ${expected}.`);
       assert.deepStrictEqual(result.names, named.names);
     }
+    const appositive = yield* nameKeys(orgId, "finance-chat", "Moved W-1, Logo files, to Arjun.");
+    assert.strictEqual(appositive.body, "Moved Logo files, to Arjun.");
+    assert.deepStrictEqual(appositive.names, named.names);
     const different = 'W-1, "Logo files approved"';
     assert.strictEqual((yield* nameKeys(orgId, "finance-chat", different)).body, different);
+    const longerUnquoted = yield* nameKeys(
+      orgId,
+      "finance-chat",
+      "Moved W-1, Logo files approved.",
+    );
+    assert.strictEqual(longerUnquoted.body, "Moved Logo files, Logo files approved.");
+    assert.deepStrictEqual(longerUnquoted.names, named.names);
+    const longerVersion = yield* nameKeys(
+      orgId,
+      "finance-chat",
+      "Moved W-1, Logo files v2, to Arjun.",
+    );
+    assert.strictEqual(longerVersion.body, "Moved Logo files, Logo files v2, to Arjun.");
+    assert.deepStrictEqual(longerVersion.names, named.names);
     // Where Zoya reads, the private client's key stays a key: its name would tell her more.
     yield* sql`INSERT INTO kin_chats (chat_id, org_id, kind, direct_key, last_seq, created_at)
       VALUES ('zoya-chat', ${orgId}, 'direct', 'zoya:finance', 0, ${at})`;
