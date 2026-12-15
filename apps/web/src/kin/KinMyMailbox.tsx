@@ -58,9 +58,12 @@ export function KinMyMailbox(props: Target & { readonly title?: string }) {
   const canMove = useAtomValue(kinClient.mailboxMove.permissionAtom(environmentId));
   const viewer = useAtomValue(kinAccessAtom(connectionAtomRuntime, environmentId));
   const [moving, setMoving] = useState<KinOwnMailbox | null>(null);
-  const [waiting, setWaiting] = useState<{ host: string; url: string; opened: boolean } | null>(
-    null,
-  );
+  const [waiting, setWaiting] = useState<{
+    host: string;
+    url: string;
+    signInId: string;
+    popup: Window | null;
+  } | null>(null);
   const [busy, setBusy] = useState(false);
   const [problem, setProblem] = useState<string | null>(null);
   if (view === null)
@@ -104,7 +107,8 @@ export function KinMyMailbox(props: Target & { readonly title?: string }) {
     setWaiting({
       host: started.value.host,
       url: started.value.authorizationUrl,
-      opened: popup !== null,
+      signInId: started.value.signInId,
+      popup,
     });
   };
   const disconnect = async (connectionId: KinConnectionId) => {
@@ -243,7 +247,8 @@ export function KinMyMailbox(props: Target & { readonly title?: string }) {
             host={waiting.host}
             authorizationUrl={waiting.url}
             signInAddress={view.signInAddress}
-            opened={waiting.opened}
+            signInId={waiting.signInId}
+            popup={waiting.popup}
             onFinish={async (response) => {
               const done = await finish({ environmentId, input: { orgId, response } });
               if (!AsyncResult.isSuccess(done))

@@ -14,11 +14,14 @@ import { Label } from "../components/ui/label";
 
 /**
  * Opens the window the service's sign-in page loads in. It opens blank on the owner's click, so
- * the browser doesn't block it while the host prepares the address.
+ * the browser doesn't block it while the host prepares the address. Unnamed, so no other page can
+ * find it by name.
  */
 export function openSignInWindow(): Window | null {
-  return window.open("about:blank", "kin-sign-in", "popup,width=520,height=720");
+  return window.open("about:blank", "", "popup,width=520,height=720");
 }
+
+const parseUrl = (text: string) => (URL.canParse(text) ? new URL(text) : null);
 
 /** The address to copy, with a Copy button. */
 function CopyAddress(props: { readonly address: string }) {
@@ -134,7 +137,9 @@ export function SignInWaiting(props: {
   readonly host: string;
   readonly authorizationUrl: string;
   readonly signInAddress: string;
-  readonly opened: boolean;
+  /** The `state` this sign-in was started with. */
+  readonly signInId: string;
+  readonly popup: Window | null;
   readonly onFinish: (response: string) => Promise<string | null>;
 }) {
   const m = useMessages();
@@ -154,17 +159,24 @@ export function SignInWaiting(props: {
 
   // oxlint-disable-next-line t3code/no-unreasoned-state-sync -- listens for the sign-in window's message, outside React.
   useEffect(() => {
-    const origin = new URL(props.signInAddress).origin;
+    const origin = parseUrl(props.signInAddress)?.origin;
+    const popup = props.popup;
+    const signInId = props.signInId;
+    if (origin === undefined || popup === null) return;
+    // Only this sign-in's own window, answering this sign-in: any page can post here.
     const receive = (event: MessageEvent) => {
       const data: unknown = event.data;
-      if (event.origin !== origin || typeof data !== "object" || data === null) return;
+      if (event.origin !== origin || event.source !== popup) return;
+      if (typeof data !== "object" || data === null) return;
       if (!("type" in data) || data.type !== "kin-sign-in") return;
       if (!("response" in data) || typeof data.response !== "string") return;
+      if (parseUrl(data.response)?.searchParams.get("state") !== signInId) return;
+      popup.close();
       received(data.response);
     };
     window.addEventListener("message", receive);
     return () => window.removeEventListener("message", receive);
-  }, [props.signInAddress]);
+  }, [props.signInAddress, props.popup, props.signInId]);
 
   return (
     <div className="flex flex-col gap-3">
@@ -172,7 +184,7 @@ export function SignInWaiting(props: {
         <h3 className="text-sm font-medium">{m(COPY.waiting)}</h3>
         <p className="text-xs text-muted-foreground">{COPY.waitingDetail(props.host, m)}</p>
       </div>
-      {props.opened ? null : (
+      {props.popup !== null ? null : (
         <Button
           className="self-start"
           render={<a href={props.authorizationUrl} target="_blank" rel="noopener noreferrer" />}

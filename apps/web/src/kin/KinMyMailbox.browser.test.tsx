@@ -7,6 +7,8 @@ const host = vi.hoisted(() => ({
   started: [] as Array<Record<string, unknown>>,
   finished: [] as Array<Record<string, unknown>>,
   removed: 0,
+  // The real sign-in windows a test opened; null keeps the others on the paste path.
+  popups: null as null | Array<Window | null>,
 }));
 
 vi.mock(import("./kinClient"), async (importOriginal) => {
@@ -65,10 +67,18 @@ vi.mock(import("./kinClient"), async (importOriginal) => {
     } as never,
   };
 });
-vi.mock(import("./KinConnectionSignIn"), async (importOriginal) => ({
-  ...(await importOriginal()),
-  openSignInWindow: () => null,
-}));
+vi.mock(import("./KinConnectionSignIn"), async (importOriginal) => {
+  const real = await importOriginal();
+  return {
+    ...real,
+    openSignInWindow: () => {
+      if (host.popups === null) return null;
+      const popup = real.openSignInWindow();
+      host.popups.push(popup);
+      return popup;
+    },
+  };
+});
 
 import "~/index.css";
 import { render } from "../../test/render";
@@ -80,6 +90,7 @@ function setup(mailbox: (typeof host)["mailbox"]) {
   host.started = [];
   host.finished = [];
   host.removed = 0;
+  host.popups = null;
 }
 
 const screen = () => (
@@ -108,6 +119,42 @@ describe("Your mailbox", () => {
     await userEvent.click(page.getByRole("button", { name: "Disconnect" }));
     await expect.element(page.getByRole("button", { name: "Connect Google" })).toBeVisible();
     expect(host.removed).toBe(1);
+  });
+
+  it("finishes only from its own sign-in window answering this sign-in, then closes it", async () => {
+    setup(null);
+    const popups: Array<Window | null> = [];
+    host.popups = popups;
+    await using _screen = await render(screen());
+    await userEvent.click(page.getByRole("button", { name: "Connect Google" }));
+    const popup = popups[0];
+    if (popup === null || popup === undefined) throw new Error("No sign-in window opened.");
+    const post = (source: Window, state: string, code: string) =>
+      window.dispatchEvent(
+        new MessageEvent("message", {
+          origin: "https://kin.invented",
+          source,
+          data: {
+            type: "kin-sign-in",
+            response: `https://kin.invented/oauth/return?state=${state}&code=${code}`,
+          },
+        }),
+      );
+    try {
+      // Another window at the sign-in address, and this window answering another sign-in.
+      post(window, "s", "elsewhere");
+      post(popup, "other", "stale");
+      post(popup, "s", "y");
+      await expect
+        .element(page.getByText("Connected as meera@ambermill.example", { exact: false }))
+        .toBeVisible();
+      expect(host.finished).toEqual([
+        { orgId: "org-1", response: "https://kin.invented/oauth/return?state=s&code=y" },
+      ]);
+      expect(popup.closed).toBe(true);
+    } finally {
+      popup.close();
+    }
   });
 
   it("asks for a sign-in again when the mailbox needs one", async () => {
