@@ -20,6 +20,7 @@ import { RegistryProvider } from "@effect/atom-react";
 import { AsyncResult, Atom } from "effect/reactivity";
 import { describe, expect, it, vi } from "vite-plus/test";
 import { page, userEvent } from "vite-plus/test/browser";
+import { expectKinScreenAccessible } from "./kinA11y.testkit";
 
 // What the host answers, set per test, and everything Money opened or asked.
 const host = vi.hoisted(() => ({
@@ -460,6 +461,7 @@ describe("Money's home", () => {
     expect(host.asked).toEqual([KIN_BANK.uploadMessage]);
     await back();
     expect(host.opened.at(-1)).toEqual({ place: "money", next: null });
+    expectKinScreenAccessible();
   });
 
   it("says a stale figure is an estimate, and names what it is made of", async () => {
