@@ -1,6 +1,12 @@
 // oxlint-disable effecttsgo/global-date -- Pure view helpers format host ISO times for React render, outside an Effect runtime.
-import type { KinDocDetail, KinRecipe, KinRecordDetail } from "@t3tools/contracts";
+import type {
+  KinDocDetail,
+  KinListDefinition,
+  KinRecipe,
+  KinRecordDetail,
+} from "@t3tools/contracts";
 
+import { kinListName } from "./kinLists.ts";
 import { formatKinTime } from "./kinScreenState.ts";
 import { kinWorkActorName, type KinWorkNames } from "./kinWork.ts";
 
@@ -47,12 +53,6 @@ export const KIN_TEMPLATES = {
   noPreviewEntry: "Preview needs an entry. Open one from its list and use Make invoice there.",
 };
 
-const LIST_NAMES: Readonly<Record<string, string>> = {
-  invoices: "Invoices",
-  receipts: "Receipts",
-  expenses: "Expenses",
-};
-
 export interface KinTemplateView {
   readonly name: string;
   readonly title: string;
@@ -92,6 +92,7 @@ export function kinTemplateGroups(
   recipes: ReadonlyArray<KinRecipe>,
   names: KinWorkNames,
   now: Date,
+  lists: ReadonlyArray<Pick<KinListDefinition, "list" | "name">> = [],
 ): ReadonlyArray<KinTemplateGroup> {
   const groups = new Map<string | null, KinTemplateView[]>();
   for (const recipe of recipes) {
@@ -119,7 +120,7 @@ export function kinTemplateGroups(
     .sort(([a], [b]) => order(a) - order(b) || String(a).localeCompare(String(b)))
     .map(([list, templates]) => ({
       list,
-      title: list === null ? "Other documents" : (LIST_NAMES[list] ?? list),
+      title: list === null ? "Other documents" : kinListName(list, lists),
       templates,
     }));
 }
