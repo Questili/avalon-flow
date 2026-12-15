@@ -2713,6 +2713,139 @@ it.effect(
 );
 
 it.effect(
+  "a pass running mid-cancel does not clear the edit claim before a lost cancel reply",
+  () => {
+    const { fake, run, beforeFetch } = harness();
+    return run(
+      Effect.gen(function* () {
+        yield* setUp;
+        const social = yield* KinSocial;
+        yield* connectGroup(fake, { kind: "own" }, OWN);
+        const made = (yield* social.draft(scope, {
+          group: "our own",
+          account: "linkedin",
+          caption: "Mid-cancel race, lost reply",
+          at: iso(NOW + DAY),
+        })) as { postId: string };
+        yield* social.week(scope, { group: "our own" });
+        let [card] = yield* weekCard;
+        yield* tap(card!, "confirm", card!.card.digest);
+        yield* social.runDue;
+        assert.lengthOf(fake.load().posts, 1);
+
+        let signalDeleteStarted!: () => void;
+        const deleteStarted = new Promise<void>((resolve) => {
+          signalDeleteStarted = resolve;
+        });
+        let releaseDelete!: () => void;
+        const deleteReleased = new Promise<void>((resolve) => {
+          releaseDelete = resolve;
+        });
+        let deleteSent = false;
+        beforeFetch.run = async (request, next) => {
+          if (request.method === "DELETE") {
+            signalDeleteStarted();
+            await deleteReleased;
+            deleteSent = true;
+            const response = await next(request);
+            assert.isTrue(response.ok);
+            return new Response(null, { status: 503 });
+          }
+          // After the DELETE lands and fails with 503, keep status unreachable until we check the card.
+          if (
+            deleteSent &&
+            request.method === "GET" &&
+            new URL(request.url).pathname.includes("/posts/")
+          ) {
+            return new Response(null, { status: 503 });
+          }
+          return next(request);
+        };
+
+        const editFiber = yield* failure(
+          social.draft(scope, { postId: made.postId, caption: "Edited during mid-cancel pass" }),
+        ).pipe(Effect.forkChild);
+        yield* Effect.promise(() => deleteStarted);
+        // A scheduler pass runs while DELETE is in flight (provider still holds the post).
+        yield* social.runDue;
+        releaseDelete();
+        const message = yield* Fiber.join(editFiber);
+        assert.notMatch(message, /nothing changed/i);
+        assert.lengthOf(fake.load().posts, 0);
+        // Card must NOT show a clean "scheduled" when the post is gone at the provider.
+        [card] = yield* weekCard;
+        assert.isTrue(card!.card.posts[0]?.outcomeUnknown);
+
+        // Once the provider answers again, the next pass settles it to cancelled promptly.
+        beforeFetch.run = undefined;
+        yield* at(NOW + 11 * 60_000);
+        yield* social.runDue;
+        [card] = yield* weekCard;
+        assert.strictEqual(card!.card.posts[0]?.state, "cancelled");
+        assert.isUndefined(card!.card.posts[0]?.outcomeUnknown);
+      }),
+    );
+  },
+);
+
+it.effect(
+  "a pass running after edit DELETE landed does not steal the row before the edit saves",
+  () => {
+    const { fake, run, afterFetch } = harness();
+    return run(
+      Effect.gen(function* () {
+        yield* setUp;
+        const social = yield* KinSocial;
+        yield* connectGroup(fake, { kind: "own" }, OWN);
+        const made = (yield* social.draft(scope, {
+          group: "our own",
+          account: "linkedin",
+          caption: "Mid-cancel race, edit lands",
+          at: iso(NOW + DAY),
+        })) as { postId: string };
+        yield* social.week(scope, { group: "our own" });
+        let [card] = yield* weekCard;
+        yield* tap(card!, "confirm", card!.card.digest);
+        yield* social.runDue;
+        assert.lengthOf(fake.load().posts, 1);
+
+        let signalDeleteDone!: () => void;
+        const deleteDone = new Promise<void>((resolve) => {
+          signalDeleteDone = resolve;
+        });
+        let releaseSave!: () => void;
+        const saveReleased = new Promise<void>((resolve) => {
+          releaseSave = resolve;
+        });
+        afterFetch.run = async (request, response) => {
+          if (request.method === "DELETE") {
+            assert.isTrue(response.ok);
+            afterFetch.run = undefined;
+            signalDeleteDone();
+            await saveReleased;
+          }
+        };
+
+        const editFiber = yield* social
+          .draft(scope, { postId: made.postId, caption: "Saved despite racing pass" })
+          .pipe(Effect.forkChild);
+        yield* Effect.promise(() => deleteDone);
+        // Provider already deleted the post; a pass runs before saveEdit commits.
+        assert.lengthOf(fake.load().posts, 0);
+        yield* social.runDue;
+        releaseSave();
+        const result = (yield* Fiber.join(editFiber)) as { state: string };
+        assert.strictEqual(result.state, "proposed");
+        [card] = yield* weekCard;
+        assert.strictEqual(card!.card.posts[0]?.state, "proposed");
+        assert.strictEqual(card!.card.posts[0]?.caption, "Saved despite racing pass");
+        assert.isNull(card!.card.confirmedAt);
+      }),
+    );
+  },
+);
+
+it.effect(
   "interrupting before provider.schedule or provider.cancel leaves the post untouched and retriable",
   () => {
     const { fake, run, beforeFetch } = harness();
@@ -2910,8 +3043,10 @@ it.effect(
           signalCancelHang = resolve;
         });
         let cancelHangAborted = false;
+        let cancelStarted = false;
         beforeFetch.run = async (request, next) => {
           if (request.method === "DELETE") {
+            cancelStarted = true;
             signalCancelHang();
             return await new Promise<Response>((_, reject) => {
               request.signal.addEventListener("abort", () => {
@@ -2919,6 +3054,14 @@ it.effect(
                 reject(new Error("aborted"));
               });
             });
+          }
+          // Keep status checks failing after the DELETE hang so the hub-triggered pass stays unknown.
+          if (
+            cancelStarted &&
+            request.method === "GET" &&
+            new URL(request.url).pathname.includes("/posts/")
+          ) {
+            return new Response(null, { status: 503 });
           }
           return next(request);
         };
@@ -2934,18 +3077,18 @@ it.effect(
         assert.isFalse(cancelHangAborted);
         yield* at(clock + 2_000);
         yield* Fiber.join(interruptingEdit);
-        beforeFetch.run = undefined;
         assert.isTrue(cancelHangAborted);
         const latestCard = (yield* weekCard).at(-1)!;
         assert.isTrue(latestCard.card.posts[0]?.outcomeUnknown);
         assert.match(latestCard.card.posts[0]?.reason ?? "", /Status not confirmed/);
+        beforeFetch.run = undefined;
       }),
     );
   },
 );
 
 it.effect(
-  "startup reconcile settles every hard-killed gap state honestly and never posts or retries",
+  "start-up runDue settles every hard-killed gap state and completes a pending Retry without duplicate posts",
   () => {
     const { fake, run, beforeFetch } = harness();
     return run(
@@ -2978,10 +3121,12 @@ it.effect(
         let [card] = yield* weekCard;
         yield* tap(card!, "confirm", card!.card.digest);
         yield* social.runDue;
+        yield* Effect.repeat(Effect.yieldNow, { times: 5 });
+        yield* social.runDue;
         assert.lengthOf(fake.load().posts, 6);
 
         // Simulate the 6 distinct hard-killed stored states in SQLite and fake provider:
-        // 0: hard kill before provider.schedule (attempt_at NULL, service_post_id NULL) -> untouched.
+        // 0: hard kill before provider.schedule (attempt_at NULL, service_post_id NULL) -> scheduled once.
         fake.load().posts = fake.load().posts.filter((p) => p.content !== captions[0]);
         yield* sql`UPDATE kin_social_posts
             SET state = 'scheduling', attempt_at = NULL, service_post_id = NULL, reason = NULL, polled_at = NULL
@@ -2990,7 +3135,7 @@ it.effect(
         yield* sql`UPDATE kin_social_posts
             SET state = 'scheduling', service_post_id = NULL, reason = NULL, polled_at = NULL
           WHERE post_id = ${ids[1]!}`;
-        // 2: hard kill after attempt_at written, not found at provider -> marked unknown.
+        // 2: hard kill after attempt_at written, not found at provider -> marked unknown (never reposted).
         fake.load().posts = fake.load().posts.filter((p) => p.content !== captions[2]);
         yield* sql`UPDATE kin_social_posts
             SET state = 'scheduling', service_post_id = NULL, reason = NULL, polled_at = NULL
@@ -2998,32 +3143,39 @@ it.effect(
         // 3: hard kill between draft's pre-cancel claim + provider.cancel and DB UPDATE -> settled cancelled.
         fake.load().posts = fake.load().posts.filter((p) => p.content !== captions[3]);
         yield* sql`UPDATE kin_social_posts
-            SET state = 'scheduled', reason = 'Status not confirmed. Check the post at Zernio.', polled_at = NULL
+            SET state = 'scheduled', reason = 'Status not confirmed. Check the post at Zernio.', polled_at = ${NOW}
           WHERE post_id = ${ids[3]!}`;
         // 4: hard kill between cancelOne's provider.cancel and setPost -> settled cancelled.
         fake.load().posts = fake.load().posts.filter((p) => p.content !== captions[4]);
         yield* sql`UPDATE kin_social_posts
             SET state = 'undoing', reason = NULL, polled_at = NULL
           WHERE post_id = ${ids[4]!}`;
-        // 5: hard kill with saved service_post_id while provider post is failed -> settles failed, never calls retry.
+        // 5: hard kill after Retry tap (scheduling with saved service_post_id) -> retried and posted.
         fake.load().posts.find((p) => p.content === captions[5])!.status = "failed";
         fake.load().posts.find((p) => p.content === captions[5])!.error = "Platform rejected";
         yield* sql`UPDATE kin_social_posts
             SET state = 'scheduling', reason = NULL, polled_at = NULL
           WHERE post_id = ${ids[5]!}`;
 
+        // Advance past the 10-minute reread window so state 3 (stamped polled_at = NOW) is also due.
         const callsBefore = fake.load().calls.length;
-        yield* social.reconcile;
-        const reconcileCalls = fake.load().calls.slice(callsBefore);
+        yield* at(NOW + 11 * 60_000);
+        yield* social.runDue;
+        const passCalls = fake.load().calls.slice(callsBefore);
 
-        // Reconcile NEVER posts, retries, uploads, or deletes.
-        assert.isFalse(reconcileCalls.some((call) => call.startsWith("POST ")));
-        assert.isFalse(reconcileCalls.some((call) => call.startsWith("DELETE ")));
-        assert.isFalse(reconcileCalls.some((call) => call.startsWith("PUT ")));
+        // Only state 0 called POST /posts (once); state 5 called /retry (once); states 1 & 2 never reposted.
+        assert.lengthOf(
+          passCalls.filter((call) => call === "POST /posts"),
+          1,
+        );
+        assert.lengthOf(
+          passCalls.filter((call) => call.endsWith("/retry")),
+          1,
+        );
 
         [card] = yield* weekCard;
         const byId = new Map(card!.card.posts.map((post) => [post.postId, post]));
-        assert.strictEqual(byId.get(ids[0]!)?.state, "scheduling");
+        assert.strictEqual(byId.get(ids[0]!)?.state, "scheduled");
         assert.isUndefined(byId.get(ids[0]!)?.outcomeUnknown);
 
         assert.strictEqual(byId.get(ids[1]!)?.state, "scheduled");
@@ -3038,15 +3190,15 @@ it.effect(
         assert.strictEqual(byId.get(ids[4]!)?.state, "cancelled");
         assert.isUndefined(byId.get(ids[4]!)?.outcomeUnknown);
 
-        assert.strictEqual(byId.get(ids[5]!)?.state, "failed");
-        assert.match(byId.get(ids[5]!)?.reason ?? "", /Platform rejected/);
+        assert.strictEqual(byId.get(ids[5]!)?.state, "posted");
+        assert.isUndefined(byId.get(ids[5]!)?.outcomeUnknown);
 
-        // When provider is down during reconcile, a hard-killed edit-cancel still flips the card to unknown.
+        // When provider is down on a hard-killed edit-cancel, runDue flips the card to unknown.
         yield* sql`UPDATE kin_social_posts
             SET state = 'scheduled', reason = 'Status not confirmed. Check the post at Zernio.', polled_at = NULL
           WHERE post_id = ${ids[1]!}`;
         beforeFetch.run = async () => new Response(null, { status: 503 });
-        yield* social.reconcile;
+        yield* social.runDue;
         beforeFetch.run = undefined;
         [card] = yield* weekCard;
         const downPost = card!.card.posts.find((post) => post.postId === ids[1]);

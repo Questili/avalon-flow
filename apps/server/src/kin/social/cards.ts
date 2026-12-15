@@ -220,7 +220,6 @@ export const refreshWeekCard = Effect.fn("KinSocialCards.refresh")(function* (
     updatedAt: at,
   });
   yield* sql.afterCommit(hub.publish({ type: "widget.updated", orgId, widget }));
-  return widget;
 });
 
 /** Refreshes a card after a scheduled post is edited in place, reopening Confirm on that same card. */
@@ -270,7 +269,6 @@ export const refreshEditedPostCard = Effect.fn("KinSocialCards.refreshEditedPost
     updatedAt: at,
   });
   yield* sql.afterCommit(hub.publish({ type: "widget.updated", orgId, widget }));
-  return widget;
 });
 
 /**

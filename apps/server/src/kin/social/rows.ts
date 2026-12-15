@@ -312,25 +312,6 @@ export const duePosts = Effect.fn("KinSocialRows.due")(function* (now: number) {
     ORDER BY at_ms, org_id, post_id LIMIT 100`;
 });
 
-/** Rows a hard kill could leave between a provider call and its stored result, paginated by key. */
-export const interruptedPosts = Effect.fn("KinSocialRows.interrupted")(function* (after?: {
-  readonly orgId: string;
-  readonly postId: string;
-}) {
-  const sql = yield* SqlClient.SqlClient;
-  const afterClause =
-    after === undefined
-      ? sql``
-      : sql`AND (org_id > ${after.orgId} OR (org_id = ${after.orgId} AND post_id > ${after.postId}))`;
-  return yield* sql<PostRow>`SELECT ${postColumns(sql)} FROM kin_social_posts
-    WHERE kind = 'post' AND (
-      (state = 'scheduling' AND (attempt_at IS NOT NULL OR service_post_id IS NOT NULL))
-      OR (state = 'scheduled' AND (service_post_id IS NULL OR reason IS NOT NULL))
-      OR state = 'undoing'
-    ) ${afterClause}
-    ORDER BY org_id, post_id LIMIT 100`;
-});
-
 export const newId = (prefix: string) => `${prefix}${NodeCrypto.randomBytes(10).toString("hex")}`;
 
 /** What Confirm signs: each post left on the card, exactly as it will go. */

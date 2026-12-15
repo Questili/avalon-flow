@@ -91,9 +91,11 @@ AgentDrafts(p, a) ==
                  reason, tried, card, service, clock, trouble>>
 
 (* SocialService.ts draft with postId: a draft or proposed post changes (a proposed post goes back
-   to draft and marks its card replaced), and a scheduled post that has not started publishing is
-   taken back from the service and returns to proposed on the same card with Confirm reopened.
-   Editing a post that is publishing or posted is refused (broken variant edit-after-confirm). *)
+   to draft and marks its card replaced). Editing a scheduled post before it starts publishing
+   first marks the row unconfirmed (reason = "edit-unknown"), then cancels at the service
+   (EditCancels) and saves back to proposed on the same card with Confirm reopened (EditSaves);
+   if the post was already gone at the service, no cancel is needed. Editing a post that is
+   publishing or posted is refused (broken variant edit-after-confirm). *)
 AgentEdits(p) ==
   /\ edits < 1
   /\ \/ /\ st[p] \in {"draft", "proposed"}
@@ -102,30 +104,87 @@ AgentEdits(p) ==
              THEN /\ st' = [st EXCEPT ![p] = "draft"]
                   /\ replaced' = [replaced EXCEPT ![Grp(p)] = TRUE]
              ELSE UNCHANGED <<st, replaced>>
-        /\ UNCHANGED <<shown, conShown, attempted, sid, calls, lateOk, retried, reason, tried,
+        /\ UNCHANGED <<shown, conShown, attempted, sid, pc, calls, lateOk, retried, reason, tried,
                        confirmed, svc>>
-     \/ /\ st[p] = "scheduled" /\ clock \notin After /\ Idle
+     \/ /\ st[p] = "scheduled" /\ sid[p] /\ clock \notin After /\ Idle
+        /\ svc[p][Key(p)] = "scheduled"
+        /\ reason' = [reason EXCEPT ![p] = IF Broken = "edit-no-claim" THEN "" ELSE "edit-unknown"]
+        /\ pc' = [pc EXCEPT ![p] = "edit-claimed"]
+        /\ UNCHANGED <<st, ver, shown, conShown, attempted, sid, calls, lateOk, retried, tried,
+                       replaced, confirmed, svc>>
+     \/ /\ st[p] = "scheduled" /\ sid[p] /\ clock \notin After /\ Idle
+        /\ svc[p][Key(p)] = "cancelled"
         /\ ver' = [ver EXCEPT ![p] = 2]
         /\ st' = [st EXCEPT ![p] = "proposed"]
         /\ shown' = [shown EXCEPT ![p] = 2]
         /\ confirmed' = [confirmed EXCEPT ![Grp(p)] = FALSE]
         /\ conShown' = [conShown EXCEPT ![p] = 0]
         /\ reason' = [reason EXCEPT ![p] = ""]
-        /\ svc' = [svc EXCEPT ![p][Key(p)] =
-                    IF svc[p][Key(p)] = "scheduled" THEN "cancelled" ELSE svc[p][Key(p)]]
         /\ EndPass(p)
-        /\ UNCHANGED replaced
+        /\ UNCHANGED <<pc, replaced, svc>>
      \/ /\ Broken = "edit-after-confirm"
         /\ (st[p] \in {"scheduling", "posted"} \/ (st[p] = "scheduled" /\ clock \in After))
         /\ ver' = [ver EXCEPT ![p] = 2]
         /\ IF st[p] = "scheduling"
              THEN UNCHANGED conShown
              ELSE conShown' = [conShown EXCEPT ![p] = 0]
-        /\ UNCHANGED <<st, shown, attempted, sid, calls, lateOk, retried, reason, tried,
+        /\ UNCHANGED <<st, shown, attempted, sid, pc, calls, lateOk, retried, reason, tried,
                        replaced, confirmed, svc>>
   /\ edits' = edits + 1
-  /\ UNCHANGED <<acct, removedEver, pc, drawn, svcVer, svcProf, prof, reach, clock,
+  /\ UNCHANGED <<acct, removedEver, drawn, svcVer, svcProf, prof, reach, clock,
                  restarts, errors, moves, widens>>
+
+(* SocialService.ts draft: cancel the scheduled post at the service after the claim is written.
+   Only a post still scheduled (or already gone/cancelled) is taken back; if the service has
+   already published or failed it, DELETE is refused and the claim is restored. *)
+EditCancels(p) ==
+  /\ pc[p] = "edit-claimed"
+  /\ IF svc[p][Key(p)] \in {"scheduled", "cancelled"}
+       THEN /\ svc' = [svc EXCEPT ![p][Key(p)] = "cancelled"]
+            /\ pc' = [pc EXCEPT ![p] = "editing"]
+            /\ UNCHANGED reason
+       ELSE /\ pc' = [pc EXCEPT ![p] = "idle"]
+            /\ reason' = [reason EXCEPT ![p] = IF st[p] = "scheduled" THEN "" ELSE reason[p]]
+            /\ UNCHANGED svc
+  /\ UNCHANGED <<st, ver, acct, shown, removedEver, conShown, attempted, sid, lateOk, retried,
+                 tried, card, svcVer, svcProf, calls, prof, reach, clock, trouble>>
+
+(* SocialService.ts draft saveEdit: guarded UPDATE matching state = 'scheduled' plus card refresh. *)
+EditSaves(p) ==
+  /\ pc[p] = "editing"
+  /\ IF st[p] = "scheduled"
+       THEN /\ ver' = [ver EXCEPT ![p] = 2]
+            /\ st' = [st EXCEPT ![p] = "proposed"]
+            /\ shown' = [shown EXCEPT ![p] = 2]
+            /\ confirmed' = [confirmed EXCEPT ![Grp(p)] = FALSE]
+            /\ conShown' = [conShown EXCEPT ![p] = 0]
+            /\ reason' = [reason EXCEPT ![p] = ""]
+            /\ EndPass(p)
+       ELSE UNCHANGED <<ver, st, shown, confirmed, conShown, reason, Pass>>
+  /\ pc' = [pc EXCEPT ![p] = "idle"]
+  /\ UNCHANGED <<acct, removedEver, drawn, replaced, svc, svcVer, svcProf, prof, reach, clock,
+                 trouble>>
+
+(* SocialService.ts draft: cancel reply lost after DELETE landed; keeps unconfirmed mark for read. *)
+EditCancelLost(p) ==
+  /\ pc[p] = "editing" /\ Calm
+  /\ pc' = [pc EXCEPT ![p] = "idle"] /\ errors' = errors + 1
+  /\ reason' = [reason EXCEPT ![p] =
+                 IF st[p] = "scheduled" /\ Broken # "edit-no-claim" THEN "edit-unknown" ELSE reason[p]]
+  /\ UNCHANGED <<st, ver, acct, shown, removedEver, conShown, attempted, sid, lateOk, retried,
+                 tried, card, service, clock, edits, restarts, moves, widens>>
+
+(* SocialService.ts draft: saveEdit failed after DELETE succeeded; fallback marks it cancelled. *)
+EditSaveFailed(p) ==
+  /\ pc[p] = "editing" /\ Calm
+  /\ pc' = [pc EXCEPT ![p] = "idle"] /\ errors' = errors + 1
+  /\ IF st[p] = "scheduled" /\ Broken # "edit-no-claim"
+       THEN /\ st' = [st EXCEPT ![p] = "cancelled"]
+            /\ reason' = [reason EXCEPT ![p] = ""]
+            /\ EndPass(p)
+       ELSE UNCHANGED <<st, reason, Pass>>
+  /\ UNCHANGED <<ver, acct, shown, removedEver, conShown, card, svc, svcVer, svcProf, prof, reach,
+                 clock, edits, restarts, moves, widens>>
 
 (* SocialService.ts week and cards.ts writeWeekCard: the group's drafts still to come, on one
    card that shows each post as it is now. *)
@@ -248,8 +307,9 @@ Restart ==
 OwnerUndoes(p) ==
   /\ st[p] \in {"scheduling", "scheduled"} /\ clock = "before"
   /\ st' = [st EXCEPT ![p] = "undoing"] /\ tried' = [tried EXCEPT ![p] = FALSE]
+  /\ reason' = [reason EXCEPT ![p] = ""]
   /\ UNCHANGED <<ver, acct, shown, removedEver, conShown, attempted, sid, pc, lateOk,
-                 retried, reason, card, service, clock, trouble>>
+                 retried, card, service, clock, trouble>>
 
 (* cancelOne: reconcile a lost reply first. Only cancel a still-scheduled post before its time. *)
 KinCancels(p) ==
@@ -282,14 +342,18 @@ CancelLost(p) ==
   /\ UNCHANGED <<ver, acct, shown, removedEver, conShown, attempted, sid, pc,
                  lateOk, retried, card, service, clock, edits, restarts, moves, widens>>
 
-(* The pass reads a scheduled post after its time (provider.status) and settles the card. *)
+(* The pass reads a scheduled post after its time, or earlier when its status is unconfirmed
+   (e.g. after an edit cancel lost its reply or crashed), and settles the card. *)
 KinReads(p) ==
-  /\ st[p] = "scheduled" /\ sid[p] /\ clock \in After /\ Idle
+  /\ st[p] = "scheduled" /\ sid[p] /\ (clock \in After \/ reason[p] # "") /\ Idle
   /\ LET s == svc[p][Key(p)] IN
-       /\ s \in {"posted", "failed", "cancelled"}
-       /\ st' = [st EXCEPT ![p] = s]
-       /\ reason' = [reason EXCEPT ![p] = IF s = "failed" THEN "platform" ELSE ""]
-       /\ IF s = "failed" THEN UNCHANGED Pass ELSE EndPass(p)
+       \/ /\ s \in {"posted", "failed", "cancelled"}
+          /\ st' = [st EXCEPT ![p] = s]
+          /\ reason' = [reason EXCEPT ![p] = IF s = "failed" THEN "platform" ELSE ""]
+          /\ IF s = "failed" THEN UNCHANGED Pass ELSE EndPass(p)
+       \/ /\ s = "scheduled" /\ reason[p] # ""
+          /\ reason' = [reason EXCEPT ![p] = ""]
+          /\ UNCHANGED <<st, Pass>>
   /\ UNCHANGED <<ver, acct, shown, removedEver, conShown, pc, card, svc, svcVer,
                  svcProf, prof, reach, clock, trouble>>
 
@@ -341,13 +405,15 @@ Tick ==
 Next ==
   \/ \E p \in Posts, a \in Accounts : AgentDrafts(p, a)
   \/ \E p \in Posts : OwnerRemoves(p)
-  \/ \E p \in Full : AgentEdits(p) \/ KinHandsOver(p) \/ KinSaves(p) \/ KinCancels(p)
+  \/ \E p \in Full : AgentEdits(p) \/ EditCancels(p) \/ EditSaves(p) \/ EditCancelLost(p)
+       \/ EditSaveFailed(p) \/ KinHandsOver(p) \/ KinSaves(p) \/ KinCancels(p)
        \/ AnswerLost(p) \/ OwnerUndoes(p) \/ CancelLost(p) \/ KinReads(p) \/ OwnerRetries(p)
   \/ \E g \in Groups : ShowWeek(g) \/ OwnerConfirms(g) \/ KeyWidens(g)
   \/ \E p \in Full, k \in Keys : ServicePosts(p, k) \/ ServiceFails(p, k)
   \/ Restart \/ AccountMoves \/ Tick
 
 Fair == \A p \in Full : WF_vars(KinHandsOver(p)) /\ WF_vars(KinSaves(p)) /\ WF_vars(KinCancels(p))
+                        /\ WF_vars(EditCancels(p)) /\ WF_vars(EditSaves(p))
 
 Spec == Init /\ [][Next]_vars /\ Fair
 
@@ -368,6 +434,8 @@ CancelledIsTrue == \A p \in Posts : st[p] = "cancelled" => \A k \in Keys : svc[p
 LateIsTrue == \A p \in Posts : (st[p] = "failed" /\ reason[p] = "late-unsent") => \A k \in Keys : ~Live(p, k)
 AccountFailIsTrue == \A p \in Posts : (st[p] = "failed" /\ reason[p] = "account") => \A k \in Keys : ~Live(p, k)
 PostedIsTrue == \A p \in Posts : st[p] = "posted" => \E k \in Keys : svc[p][k] = "posted"
+\* A clean Scheduled on the card means the service still holds a live entry for it.
+ScheduledIsTrue == \A p \in Posts : (st[p] = "scheduled" /\ reason[p] = "") => \E k \in Keys : Live(p, k)
 RetryNeverLate == \A p \in Posts : retried[p] => ~(st[p] = "failed" /\ reason[p] \in {"late-unsent", "late-unknown"})
 
 \* After Confirm, a post never stays on Scheduling: restarts don't lose it.

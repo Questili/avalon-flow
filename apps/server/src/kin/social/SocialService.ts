@@ -71,7 +71,6 @@ import {
   encodeAccounts,
   encodeMedia,
   idempotencyKey,
-  interruptedPosts,
   LATE_MS,
   mediaOf,
   mediaProblem,
@@ -212,8 +211,6 @@ export class KinSocial extends Context.Service<
     readonly isSocialSeat: (orgId: KinOrgId, agentId: KinAgentId) => Effect.Effect<boolean>;
     /** One pass of the scheduler: hand over, cancel and read back what is due. */
     readonly runDue: Effect.Effect<void>;
-    /** Read-only startup reconcile for rows left between a provider call and its record; never posts. */
-    readonly reconcile: Effect.Effect<void>;
   }
 >()("t3/kin/social/SocialService/KinSocial") {}
 
@@ -240,17 +237,6 @@ const make = Effect.fn("KinSocial.make")(function* (provider: SocialProvider) {
     effect.pipe(Effect.provide(context), Effect.mapError(asKinError));
   const held = new Map<string, Held>();
   const single = yield* Semaphore.make(1);
-  const sealed = yield* isSealed;
-  // Revisions written by SocialService itself update clients without queueing a follow-up runDue.
-  const ownRefreshes = new Set<string>();
-  const refreshCard = Effect.fn("KinSocial.refreshCard")(function* (
-    orgId: KinOrgId,
-    cardId: string,
-    change?: Parameters<typeof Cards.refreshWeekCard>[2],
-  ) {
-    const widget = yield* Cards.refreshWeekCard(orgId, cardId, change);
-    if (!sealed && widget !== undefined) ownRefreshes.add(`${widget.widgetId}:${widget.revision}`);
-  });
 
   const UPLOAD_STALL_MS = 60_000;
 
@@ -936,7 +922,7 @@ const make = Effect.fn("KinSocial.make")(function* (provider: SocialProvider) {
         if (discarded.length === 0)
           return yield* invalid("That post changed on its card meanwhile. Read the card again.");
         if (existing.cardId !== null && existing.state === "proposed")
-          yield* refreshCard(lead.orgId, existing.cardId, (card) => ({
+          yield* Cards.refreshWeekCard(lead.orgId, existing.cardId, (card) => ({
             ...card,
             replaced: true,
           }));
@@ -1089,10 +1075,12 @@ const make = Effect.fn("KinSocial.make")(function* (provider: SocialProvider) {
       const saved = needsCancel
         ? yield* Effect.uninterruptible(
             Effect.gen(function* () {
-              // Mark unconfirmed before calling cancel so a hard kill cannot leave a clean "scheduled" row.
+              // Mark unconfirmed before calling cancel so a hard kill cannot leave a clean "scheduled" row;
+              // stamp polled_at so no pass races this row during the bounded 15s cancel window.
+              const claimNow = yield* Clock.currentTimeMillis;
               const claimed = yield* sql`UPDATE kin_social_posts
-                    SET reason = ${statusUnconfirmed}, polled_at = NULL,
-                      updated_at = ${yield* Clock.currentTimeMillis}
+                    SET reason = ${statusUnconfirmed}, polled_at = ${claimNow},
+                      updated_at = ${claimNow}
                   WHERE org_id = ${lead.orgId} AND post_id = ${postId}
                     AND state = 'scheduled' AND service_post_id IS ${servicePostId}
                   RETURNING post_id`;
@@ -1124,12 +1112,15 @@ const make = Effect.fn("KinSocial.make")(function* (provider: SocialProvider) {
                       )
                     : invalid(error.message);
                 }
-                if (fresh.cardId !== null)
-                  yield* refreshCard(lead.orgId, fresh.cardId).pipe(
-                    sql.withTransaction,
-                    Effect.provide(context),
-                    Effect.ignore,
-                  );
+                yield* Effect.gen(function* () {
+                  const failedAt = yield* Clock.currentTimeMillis;
+                  yield* sql`UPDATE kin_social_posts
+                        SET reason = ${statusUnconfirmed}, polled_at = NULL,
+                          updated_at = ${failedAt}
+                      WHERE org_id = ${lead.orgId} AND post_id = ${postId}
+                        AND state = 'scheduled' AND service_post_id IS ${servicePostId}`;
+                  if (fresh.cardId !== null) yield* Cards.refreshWeekCard(lead.orgId, fresh.cardId);
+                }).pipe(sql.withTransaction, Effect.provide(context), Effect.ignore);
                 return yield* unavailable(
                   `Couldn't confirm taking the scheduled post back from ${provider.label}. Check the post there. ${error.message}`,
                 );
@@ -1143,7 +1134,7 @@ const make = Effect.fn("KinSocial.make")(function* (provider: SocialProvider) {
                           polled_at = ${failedAt}, updated_at = ${failedAt}
                       WHERE org_id = ${lead.orgId} AND post_id = ${postId}
                         AND state = 'scheduled' AND service_post_id IS ${servicePostId}`;
-                  if (fresh.cardId !== null) yield* refreshCard(lead.orgId, fresh.cardId);
+                  if (fresh.cardId !== null) yield* Cards.refreshWeekCard(lead.orgId, fresh.cardId);
                 }).pipe(sql.withTransaction, Effect.provide(context), Effect.ignore);
                 return yield* unavailable(`Avalon Flow couldn't save the edit.${takenBack}`);
               }
@@ -1194,7 +1185,7 @@ const make = Effect.fn("KinSocial.make")(function* (provider: SocialProvider) {
       if (existing === undefined) yield* madeUnderApproval(lead, { kind: "post", postId });
       // A changed post leaves the card it was on: that card no longer shows what would go.
       if (existing?.cardId != null && existing.state === "proposed")
-        yield* refreshCard(lead.orgId, existing.cardId, (card) => ({
+        yield* Cards.refreshWeekCard(lead.orgId, existing.cardId, (card) => ({
           ...card,
           replaced: true,
         }));
@@ -1346,7 +1337,8 @@ const make = Effect.fn("KinSocial.make")(function* (provider: SocialProvider) {
         fields.state === post.state &&
         post.reason !== null &&
         fields.reason === post.reason;
-      if (!repeatedWarning && post.cardId !== null) yield* refreshCard(post.orgId, post.cardId);
+      if (!repeatedWarning && post.cardId !== null)
+        yield* Cards.refreshWeekCard(post.orgId, post.cardId);
     }).pipe(sql.withTransaction, Effect.provide(context));
   });
 
@@ -1501,7 +1493,7 @@ const make = Effect.fn("KinSocial.make")(function* (provider: SocialProvider) {
           yield* sql`UPDATE kin_social_posts SET state = 'scheduled', reason = NULL,
                 updated_at = ${savedAt}
               WHERE org_id = ${post.orgId} AND post_id = ${post.postId} AND state = ${post.state}`;
-          if (post.cardId !== null) yield* refreshCard(post.orgId, post.cardId);
+          if (post.cardId !== null) yield* Cards.refreshWeekCard(post.orgId, post.cardId);
         }).pipe(sql.withTransaction, Effect.provide(context));
       }),
     );
@@ -1674,84 +1666,6 @@ const make = Effect.fn("KinSocial.make")(function* (provider: SocialProvider) {
     ),
   );
 
-  /**
-   * Read-only recovery for rows a hard kill left between a provider call and its stored result.
-   * Never calls `provider.schedule`, `provider.retry`, `provider.upload`, or `provider.cancel`.
-   */
-  const reconcileOne = Effect.fn("KinSocial.reconcileOne")(function* (post: PostRow, now: number) {
-    if (
-      post.state === "undoing" &&
-      post.servicePostId === null &&
-      (post.attemptAt === null || post.digest === null)
-    )
-      return yield* setPost(post, { state: "cancelled", reason: null, polledAt: now });
-    const group =
-      post.groupId === null ? undefined : yield* ownerLevelGroup(post.orgId, post.groupId);
-    if (group === undefined) {
-      if (post.state === "scheduling")
-        return yield* setPost(post, {
-          state: "failed",
-          reason: `Its accounts were disconnected in Avalon Flow. Check the post at ${provider.label}.`,
-          polledAt: now,
-        });
-      if (post.state === "undoing")
-        return yield* onError(post, unavailable("Its accounts were disconnected in Avalon Flow."));
-      return yield* setPost(post, {
-        state: "scheduled",
-        reason:
-          post.reason ??
-          `Its accounts were disconnected in Avalon Flow. Check the post at ${provider.label}.`,
-        polledAt: now,
-      });
-    }
-    const key = yield* keyOf(group);
-    const id = yield* recoverId(post, group, key);
-    const status = yield* run(provider.status(key, id));
-    if (post.state === "undoing") {
-      if (
-        status.state === "cancelled" ||
-        status.state === "gone" ||
-        status.state === "posted" ||
-        status.state === "failed"
-      )
-        return yield* settle(post, status.state, status.url, status.reason, now);
-      if (status.state === "scheduled" && post.atMs > now) {
-        yield* sql`UPDATE kin_social_posts SET polled_at = NULL
-            WHERE org_id = ${post.orgId} AND post_id = ${post.postId} AND state = 'undoing'`;
-        return;
-      }
-      return yield* unavailable("The service could already be publishing it.");
-    }
-    return yield* settle(post, status.state, status.url, status.reason, now);
-  });
-
-  const reconcilePass = Effect.fn("KinSocial.reconcilePass")(function* () {
-    const now = yield* Clock.currentTimeMillis;
-    let after: { readonly orgId: string; readonly postId: string } | undefined;
-    for (let full = true; full;) {
-      const rows = yield* interruptedPosts(after);
-      full = rows.length === 100;
-      const last = rows.at(-1);
-      if (last !== undefined) after = { orgId: last.orgId, postId: last.postId };
-      for (const post of rows)
-        yield* reconcileOne(post, now).pipe(
-          Effect.catch((error) => onError(post, error)),
-          Effect.catchCause((cause) =>
-            Effect.logWarning("Kin social reconcile step failed", { cause }),
-          ),
-        );
-    }
-  });
-
-  const reconcile = single.withPermits(1)(
-    reconcilePass().pipe(
-      Effect.provide(context),
-      Effect.catchCause((cause) =>
-        Effect.logWarning("Kin social startup reconcile failed", { cause }),
-      ),
-    ),
-  );
-
   const makePreview = Effect.fn("KinSocial.makePreview")(function* (
     orgId: KinOrgId,
     cardId: string,
@@ -1835,7 +1749,7 @@ const make = Effect.fn("KinSocial.make")(function* (provider: SocialProvider) {
         reason: result._tag === "failed" ? result.reason : "unknown",
       });
     // Rendering ran outside a transaction, so it never held the database's one writer.
-    yield* refreshCard(orgId, cardId, (state) =>
+    yield* Cards.refreshWeekCard(orgId, cardId, (state) =>
       state.clientReview === null
         ? state
         : { ...state, clientReview: { ...state.clientReview, making: false, preview } },
@@ -1844,12 +1758,10 @@ const make = Effect.fn("KinSocial.make")(function* (provider: SocialProvider) {
 
   // One pass now, one after every change to a card, and one every few minutes.
   const hub = yield* KinChatHub;
-  if (!sealed) {
+  if (!(yield* isSealed)) {
     const events = yield* hub.subscribeAll;
     yield* Stream.runForEach(events, (event) => {
       if (event.type !== "widget.updated" || event.widget.type !== KIN_SOCIAL_WEEK_CARD)
-        return Effect.void;
-      if (ownRefreshes.delete(`${event.widget.widgetId}:${event.widget.revision}`))
         return Effect.void;
       const card = Cards.readWeek(event.widget.state);
       const making = Option.isSome(card) && card.value.clientReview?.making === true;
@@ -1860,10 +1772,7 @@ const make = Effect.fn("KinSocial.make")(function* (provider: SocialProvider) {
           )
         : runDue;
     }).pipe(Effect.forkScoped);
-    yield* reconcile.pipe(
-      Effect.andThen(Effect.forever(runDue.pipe(Effect.andThen(Effect.sleep(TICK))))),
-      Effect.forkScoped,
-    );
+    yield* Effect.forever(runDue.pipe(Effect.andThen(Effect.sleep(TICK)))).pipe(Effect.forkScoped);
   }
 
   return KinSocial.of({
@@ -1884,7 +1793,6 @@ const make = Effect.fn("KinSocial.make")(function* (provider: SocialProvider) {
     pack: Effect.fn("KinSocial.pack")((scope, input) => pack(scope, input), bind),
     isSocialSeat,
     runDue: unlessSealed(runDue),
-    reconcile: unlessSealed(reconcile),
   });
 });
 
