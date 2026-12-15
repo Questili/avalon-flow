@@ -35,11 +35,10 @@ import { useState } from "react";
 
 import { Badge } from "../components/ui/badge";
 import { Button } from "../components/ui/button";
-import { Menu, MenuPopup, MenuTrigger } from "../components/ui/menu";
 import { useAtomCommand } from "../state/use-atom-command";
 import { KinAvatar } from "./KinAvatar";
 import { kinClient } from "./kinClient";
-import { KinPeoplePickerMenu } from "./KinPeoplePicker";
+import { KinPeoplePickerButton } from "./KinPeoplePicker";
 import { kinSideRoomNow, openKinSide } from "./kinSideStore";
 import { kinTaskChatIdOf, kinTaskChatLive } from "./kinTaskChatLive";
 import { useKinChatOpensIn } from "./useKinChatOpensIn";
@@ -79,7 +78,7 @@ export function KinTaskDiscussCard(
     readonly names: KinWorkNames;
     readonly now: Date;
     /** Teammates the reader could talk it over with, for a task only they are on. */
-    readonly teammates: Parameters<typeof KinPeoplePickerMenu>[0]["choices"];
+    readonly teammates: Parameters<typeof KinPeoplePickerButton>[0]["choices"];
   },
 ) {
   const { environmentId, item, names } = props;
@@ -180,23 +179,21 @@ export function KinTaskDiscussCard(
             {gt`Your agent`}
           </Button>
           {people.length === 0 ? null : (
-            <Menu>
-              <MenuTrigger render={<Button size="sm" variant="outline" disabled={busy} />}>
-                {gt`A teammate`}
-                <ChevronDownIcon />
-              </MenuTrigger>
-              <MenuPopup align="start">
-                <KinPeoplePickerMenu
-                  choices={{ leads: [], people }}
-                  me={names.me}
-                  agentLine={null}
-                  searchLabel={gt`Search people`}
-                  onPick={(to) => {
-                    if (to.principal._tag === "person") void run(to.principal.personId);
-                  }}
-                />
-              </MenuPopup>
-            </Menu>
+            <KinPeoplePickerButton
+              choices={{ leads: [], people }}
+              me={names.me}
+              agentLine={null}
+              searchLabel={gt`Search people`}
+              onPick={(to) => {
+                if (to.principal._tag === "person") void run(to.principal.personId);
+              }}
+              trigger={
+                <Button size="sm" variant="outline" disabled={busy} aria-label={gt`A teammate`}>
+                  {gt`A teammate`}
+                  <ChevronDownIcon />
+                </Button>
+              }
+            />
           )}
         </div>
         {problemLine}
