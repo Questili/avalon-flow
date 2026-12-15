@@ -205,6 +205,31 @@ describe("mailSecretGuard", () => {
         ["8f2k-qm41", "z7hd-03pa", "m1xw-99te"],
         true,
       ],
+      // Password reset loose-wording variants (r4 + 3 variants)
+      [
+        "Reset your Ledgerline password",
+        "Hi Rhea,\nUse the link below to set a new password.\nhttps://ledgerline.example/pw/new?code=7d2c9e41ab0f\nIf you did not ask, ignore this mail.",
+        ["7d2c9e41ab0f"],
+        true,
+      ],
+      [
+        "Ledgerline",
+        "Hi Rhea,\nUse the link below to set a new password.\nhttps://ledgerline.example/pw/new?code=7d2c9e41ab0f\nIf you did not ask, ignore this mail.",
+        ["7d2c9e41ab0f"],
+        true,
+      ],
+      [
+        "Ledgerline",
+        "Choose a new password here: https://ledgerline.example/pw/new?code=7d2c9e41ab0f",
+        ["7d2c9e41ab0f"],
+        true,
+      ],
+      [
+        "Password reset for Ledgerline",
+        "Hi Rhea,\nhttps://ledgerline.example/pw/new?code=7d2c9e41ab0f",
+        ["7d2c9e41ab0f"],
+        true,
+      ],
     ];
     for (const [subject, body, secrets, expectWithheld] of blindLeaks) {
       const guarded = guardMailText(subject, body);
