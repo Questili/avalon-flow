@@ -1279,6 +1279,13 @@ describe("lists through the tools", () => {
         created.records.map((one) => one.key),
         ["EXP-1", "EXP-2", "EXP-3", "EXP-4", "EXP-5"],
       );
+      // A money list keeps its own rule: what the agent records there stays the agent's.
+      const held = yield* sql<{
+        held: string;
+      }>`SELECT DISTINCT owner_kind || ':' || owner_id AS held
+        FROM kin_records WHERE register_id = 'expenses'`;
+      assert.deepStrictEqual(held, [{ held: `agent:${lead}` }]);
+      assert.isTrue(created.records.every((one) => one.routed === undefined));
       const all = yield* LeadWork.query(scope, { list: "expenses", groupBy: "category" });
       assert.deepStrictEqual(all.totals, ["₹4,20,000.30", "$13.00"]);
       assert.isTrue(all.sensitive);

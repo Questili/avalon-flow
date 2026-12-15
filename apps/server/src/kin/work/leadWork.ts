@@ -126,6 +126,7 @@ import {
   listOf,
   parseFields,
   shownField,
+  TEAM_LIST_RESERVED,
 } from "./lists.ts";
 import {
   addUp,
@@ -3642,8 +3643,9 @@ const createRow = Effect.fnUntraced(function* (
     !(yield* allSeeClients(lead.orgId, team.people))
   )
     return yield* ownerOnly;
-  // An entry of the company's own list is whoever asked for it, as one they add on screen is.
-  const asker = row.owner === undefined && !isBuiltIn(list) ? yield* turnAsker(lead) : null;
+  // An entry of a list the company made is whoever asked for it, as one they add on screen is.
+  const asker =
+    row.owner === undefined && !TEAM_LIST_RESERVED.includes(list) ? yield* turnAsker(lead) : null;
   // A client or contact is the owner's to look after unless told otherwise; theirs, they look after.
   const named =
     asker !== null
