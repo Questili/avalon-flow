@@ -16,7 +16,7 @@ import {
   type KinWorkPrincipal,
 } from "@t3tools/contracts";
 import { spacedName } from "./nameMatch.ts";
-import { sectionOnFor } from "../shell/KinShell.ts";
+import { get as shellOf, sectionName, sectionOn, sectionOnFor } from "../shell/KinShell.ts";
 import * as Effect from "effect/Effect";
 import * as SqlClient from "effect/sql/SqlClient";
 import type * as Statement from "effect/sql/Statement";
@@ -938,6 +938,43 @@ export const viewerSeesClients = Effect.fn("KinTeamView.viewerSeesClients")(func
 ) {
   if (viewer._tag === "people") return yield* allSeeClients(orgId, viewer.people);
   return yield* sectionOnFor(orgId, "clients");
+});
+
+/**
+ * Why an agent's read shows these people less: the places (Money, Clients) their own switch keeps
+ * off, in one sentence the agent can repeat, as their screens refuse it ("Only the owner or a
+ * co-owner can open Money for you"). It turns on the switch alone, never on what is hidden, so it
+ * tells no one whether hidden rows exist. A section the company switched off explains itself.
+ */
+export const placesOffNote = Effect.fn("KinTeamView.placesOffNote")(function* (
+  orgId: KinOrgId,
+  people: ReadonlyArray<KinPersonId>,
+  places: ReadonlyArray<"money" | "clients">,
+) {
+  const shell = yield* shellOf(orgId);
+  const off: Array<{ readonly place: string; readonly people: Array<KinPersonId> }> = [];
+  for (const place of new Set(places)) {
+    if (!sectionOn(shell, place)) continue;
+    const without: Array<KinPersonId> = [];
+    for (const person of new Set(people))
+      if (!(yield* placesOf(orgId, person))[place]) without.push(person);
+    if (without.length > 0) off.push({ place: sectionName(shell, place), people: without });
+  }
+  if (off.length === 0) return undefined;
+  const sql = yield* SqlClient.SqlClient;
+  const rows = yield* sql<{ personId: string; name: string }>`SELECT person_id AS "personId",
+      display_name AS name FROM kin_people
+    WHERE org_id = ${orgId} AND person_id IN ${sql.in(off.flatMap((one) => one.people))}
+    ORDER BY person_id`;
+  const names = new Map(rows.map((row) => [row.personId, row.name]));
+  const listed = (ids: ReadonlyArray<KinPersonId>) => {
+    const all = ids.map((id) => names.get(id) ?? "someone");
+    return all.length === 1 ? all[0]! : `${all.slice(0, -1).join(", ")} and ${all.at(-1)!}`;
+  };
+  const said = off.map(
+    (one, at) => `${one.place} ${at === 0 ? "is off for " : "for "}${listed(one.people)}`,
+  );
+  return `${said.join(" and ")}: only the owner or a co-owner can turn ${off.length === 1 ? "it" : "them"} on, in Settings → Team.`;
 });
 
 /** What every one of these people sees: a turn's view (`turnPeople`). None sees nothing. */

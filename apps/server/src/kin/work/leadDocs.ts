@@ -74,6 +74,7 @@ import { iso, type RecordRow, unavailable } from "./recordRows.ts";
 import { docCardId, draftCardOf } from "./draftCards.ts";
 import { isLongDraft } from "./draftOpening.ts";
 import { search } from "./search.ts";
+import { placeOfList } from "../shell/sections.ts";
 import { bankTextShown } from "./recordReads.ts";
 import { turnSensitive } from "./sensitiveReads.ts";
 import {
@@ -81,6 +82,7 @@ import {
   DRAFT_OWN_CHAT_ONLY,
   KIN_OWNER_LEVEL,
   PICTURE_DOC_ORIGIN,
+  placesOffNote,
   TEAM_REFUSED,
   viewSees,
   viewerOfPeople,
@@ -290,6 +292,8 @@ const WIDENED = "Nothing has every word, so these have some of them.";
 export const SearchResult = Schema.Struct({
   /** Said when no entry has every word and the hits share only some. */
   widened: Schema.optional(Schema.String),
+  /** A place this turn's person doesn't have keeps hits or details out: say it as written. */
+  placeNote: Schema.optional(Schema.String),
   hits: Schema.Array(
     Schema.Struct({
       key: Schema.String,
@@ -1170,6 +1174,21 @@ const runSearch = Effect.fnUntraced(function* (lead: Lead, input: typeof SearchI
     lead,
     hits.map((hit) => hit.key),
   );
+  // The kinds asked for; a search of every kind says so only when it found nothing.
+  const asked =
+    input.kinds !== undefined && input.kinds.length > 0
+      ? input.kinds
+      : hits.length === 0
+        ? (["invoices", "clients"] as const)
+        : [];
+  const places = asked.flatMap((kind) => {
+    const place = placeOfList(kind);
+    return place === undefined ? [] : [place];
+  });
+  const placeNote =
+    team === undefined || places.length === 0
+      ? undefined
+      : yield* placesOffNote(lead.orgId, team.people, places);
   const docs = hits.flatMap((hit) => (hit.kind === "docs" ? [hit.recordId] : []));
   const sourceViewer = yield* sourceViewerForTurn(lead, team === undefined);
   const docOutside = new Map<string, string>();
@@ -1214,6 +1233,7 @@ const runSearch = Effect.fnUntraced(function* (lead: Lead, input: typeof SearchI
   }
   return {
     ...(widened ? { widened: WIDENED } : {}),
+    ...(placeNote === undefined ? {} : { placeNote }),
     hits: hits.map((hit) => {
       const afterReading = docOutside.get(hit.recordId);
       return {

@@ -27,11 +27,13 @@ import {
   type KinTroubleCause,
 } from "@t3tools/contracts";
 import * as NodeSqliteClient from "@t3tools/shared/nodeSqliteClient";
+import * as Cause from "effect/Cause";
 import * as Clock from "effect/Clock";
 import * as Config from "effect/Config";
 import * as Context from "effect/Context";
 import * as Deferred from "effect/Deferred";
 import * as Effect from "effect/Effect";
+import * as Exit from "effect/Exit";
 import * as FileSystem from "effect/FileSystem";
 import * as Layer from "effect/Layer";
 import * as Option from "effect/Option";
@@ -74,6 +76,8 @@ export const HOLD_MS: Readonly<Partial<Record<KinTroubleCause, number>>> = {
 const HOST_WIDE: ReadonlySet<KinTroubleCause> = new Set(["space"]);
 // A low-space warning cleans at most this often; an out-of-space failure always cleans.
 const LOW_CLEAN_EVERY_MS = 10 * 60_000;
+// A tapped backup's result is recorded and told within this, so a stop past the wait isn't held.
+const STOP_BOUND = "10 seconds";
 const LOW_PERCENT = 20;
 const OUT_BYTES = 64 * 1024 * 1024;
 
@@ -339,6 +343,7 @@ const make = Effect.gen(function* () {
   const fs = yield* FileSystem.FileSystem;
   const path = yield* Path.Path;
   const config = yield* ServerConfig;
+  const serviceScope = yield* Effect.scope;
   const checkout = Option.getOrUndefined(yield* Config.option(Config.String("KIN_CHECKOUT")));
   // Dev only: a checkout whose clean script runs on this server's own temp folder, nothing else.
   const devCheckout =
@@ -426,7 +431,7 @@ const make = Effect.gen(function* () {
     yield* walk.pipe(
       Effect.catchCause((cause) => Effect.logWarning("Kin disk measure failed", { cause })),
       Effect.ensuring(Effect.sync(() => (measuring = false))),
-      Effect.forkDetach,
+      Effect.forkIn(serviceScope),
     );
   });
 
@@ -1551,49 +1556,64 @@ const make = Effect.gen(function* () {
       if (unit.value.code !== 0)
         return { started: false, reason: "unit_missing" } satisfies KinHostBackUpResult;
       // The same unit the nightly timer starts; systemd runs one at a time. Waited for in the
-      // background, so the backup notice follows its result as soon as it ends.
+      // background, so the backup notice follows its result as soon as it ends. The unit outlives
+      // a server stop, which cuts only the wait; recording and telling the result finish, within
+      // STOP_BOUND.
       const askedAt = yield* Clock.currentTimeMillis;
-      yield* HostBackup.settleTappedBackup({
-        orgId: _orgId,
-        statusFile: path.join(config.stateDir, HostBackup.BACKUP_STATUS_FILE),
-        askedAt,
-        run: runner.run({
-          command: "systemctl",
-          args: ["--user", "start", "--wait", "kin-backup.service"],
-          timeout: "2 hours",
-          maxOutputBytes: 4096,
-          outputMode: "truncate",
-        }),
-        stillRunning: runner
+      const notStopped = <E>(cause: Cause.Cause<E>) => !Cause.hasInterruptsOnly(cause);
+      yield* Effect.gen(function* () {
+        const ended = yield* runner
           .run({
             command: "systemctl",
-            args: ["--user", "is-active", "kin-backup.service"],
-            timeout: "30 seconds",
-            maxOutputBytes: 256,
+            args: ["--user", "start", "--wait", "kin-backup.service"],
+            timeout: "2 hours",
+            maxOutputBytes: 4096,
             outputMode: "truncate",
           })
-          .pipe(
-            Effect.map((out) => !["inactive", "failed"].includes(out.stdout.trim())),
-            Effect.orElseSucceed(() => true),
+          .pipe(Effect.interruptible, Effect.exit);
+        if (Exit.isFailure(ended) && Cause.hasInterruptsOnly(ended.cause)) return;
+        const told = yield* HostBackup.settleTappedBackup({
+          orgId: _orgId,
+          statusFile: path.join(config.stateDir, HostBackup.BACKUP_STATUS_FILE),
+          askedAt,
+          run: ended,
+          stillRunning: runner
+            .run({
+              command: "systemctl",
+              args: ["--user", "is-active", "kin-backup.service"],
+              timeout: "30 seconds",
+              maxOutputBytes: 256,
+              outputMode: "truncate",
+            })
+            .pipe(
+              Effect.map((out) => !["inactive", "failed"].includes(out.stdout.trim())),
+              Effect.orElseSucceed(() => true),
+              Effect.interruptible,
+            ),
+        }).pipe(
+          Effect.provideService(FileSystem.FileSystem, fs),
+          Effect.andThen(recheckBackup),
+          Effect.as(true),
+          Effect.catchCauseIf(notStopped, (cause) =>
+            Effect.logWarning("Kin couldn't settle a tapped backup", { orgId: _orgId, cause }).pipe(
+              Effect.as(false),
+            ),
           ),
-      }).pipe(
-        Effect.provideService(FileSystem.FileSystem, fs),
-        Effect.andThen(recheckBackup),
-        Effect.as(true),
-        Effect.catchCause((cause) =>
-          Effect.logWarning("Kin couldn't settle a tapped backup", { orgId: _orgId, cause }).pipe(
-            Effect.as(false),
+          Effect.flatMap((settled) => tellTappedBackupFailed(_orgId, askedAt, settled)),
+          Effect.catchCauseIf(notStopped, (cause) =>
+            Effect.logWarning("Kin couldn't tell the owner Back up now failed", {
+              orgId: _orgId,
+              cause,
+            }),
           ),
-        ),
-        Effect.flatMap((settled) => tellTappedBackupFailed(_orgId, askedAt, settled)),
-        Effect.catchCause((cause) =>
-          Effect.logWarning("Kin couldn't tell the owner Back up now failed", {
+          Effect.timeoutOption(STOP_BOUND),
+        );
+        if (Option.isNone(told))
+          yield* Effect.logWarning("Kin gave up recording a tapped backup's result", {
             orgId: _orgId,
-            cause,
-          }),
-        ),
-        Effect.forkDetach,
-      );
+            askedAt,
+          });
+      }).pipe(Effect.forkIn(serviceScope, { startImmediately: true, uninterruptible: true }));
       return { started: true } satisfies KinHostBackUpResult;
     },
     Effect.mapError(() => unavailable),
