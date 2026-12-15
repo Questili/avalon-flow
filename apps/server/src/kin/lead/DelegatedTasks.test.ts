@@ -145,6 +145,7 @@ it.effect(
             }),
             Layer.succeed(KinRefusedModels, {
               refused: (input) => Effect.sync(() => refused.push(input)).pipe(Effect.as(true)),
+              relisted: () => Effect.succeed(false),
             }),
           ),
         ),
@@ -179,7 +180,7 @@ it.effect(
       });
       yield* tasks.observe(turnedAway);
       yield* tasks.observe(turnedAway);
-      assert.deepStrictEqual(refused, [{ orgId: owner.orgId, selection: wren }]);
+      assert.deepStrictEqual(refused, [{ orgId: owner.orgId, selection: wren, kind: "provider" }]);
       yield* tasks.observe(
         task("failed", { completedAt: DateTime.makeUnsafe("2026-11-16T10:00:02.000Z") }),
       );

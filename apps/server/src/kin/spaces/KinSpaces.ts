@@ -2652,15 +2652,8 @@ export const viewWithMeta = Effect.fn("KinSpaces.viewWithMeta")(function* (
     hasSensitive = summarized.hasSensitive || listSensitive || openedSensitive;
   }
   const processes =
-    viewer._tag === "ownerLevel" &&
-    !viewer.keyed &&
-    !now$.archived &&
-    (!forOutline || authoring) &&
-    (yield* ownerLevel(orgId, person.personId))
-      ? yield* Processes.cards(
-          { orgId, personId: person.personId, space: input.space },
-          forOutline ? "maker" : "owners",
-        )
+    !now$.archived && (!forOutline || authoring) && (yield* seesWorkflows(viewer, person))
+      ? yield* Processes.cards({ orgId, personId: person.personId, space: input.space }, "owners")
       : [];
   return {
     hasSensitive,
@@ -3080,6 +3073,21 @@ export const list = Effect.fn("KinSpaces.list")(function* (
   const { person, spaces } = yield* listedSpaces(people, orgId, yield* viewerFor(people, orgId));
   return { spaces, bar: yield* Bar.forViewer(person, spaces) };
 }, settled);
+
+/**
+ * Whether a Space shows this person its workflows: owner level sees every shared one there with
+ * its maker (`Processes.saved` "owners"); anyone else sees none. Their Chief reads the same set.
+ */
+export const seesWorkflows = Effect.fn("KinSpaces.seesWorkflows")(function* (
+  viewer: KinViewer,
+  person: PersonIdentity,
+) {
+  return (
+    viewer._tag === "ownerLevel" &&
+    !viewer.keyed &&
+    (yield* ownerLevel(person.orgId, person.personId))
+  );
+});
 
 export const openSpacesFor = Effect.fn("KinSpaces.openSpacesFor")(function* (
   people: ReadonlyArray<PersonIdentity>,

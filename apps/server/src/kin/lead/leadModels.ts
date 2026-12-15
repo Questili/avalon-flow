@@ -88,6 +88,32 @@ export const modelLabel = (
     selection.model,
   )?.name ?? selection.model;
 
+/**
+ * Whether a snapshot's list says what the provider offers, so a model missing from it is gone.
+ * Drivers Kin runs no agent on keep the old reading: any list at all.
+ */
+export const hasFinalModelList = (provider: ServerProvider) => {
+  if (provider.models.length === 0) return false;
+  const facts = kinProviderFacts(provider.driver);
+  if (facts === undefined) return true;
+  if (
+    !provider.enabled ||
+    !provider.installed ||
+    provider.status !== "ready" ||
+    // A provider with no sign-in of its own stays "unknown" after its full check.
+    provider.auth.status === "unauthenticated" ||
+    provider.availability === "unavailable"
+  )
+    return false;
+  if (facts.modelList?.afterFullCheck === true && provider.nativeSessions === undefined)
+    return false;
+  return !(
+    provider.modelsIncomplete === true &&
+    provider.auth.type !== undefined &&
+    (facts.modelList?.incompleteOn?.includes(provider.auth.type) ?? false)
+  );
+};
+
 export const providerModelProblem = (
   settings: ServerSettings,
   provider: ServerProvider | undefined,
@@ -95,7 +121,7 @@ export const providerModelProblem = (
 ): string | undefined => {
   if (provider === undefined || !provider.enabled || !provider.installed) return undefined;
   const model = findProviderModel(provider.models, slug);
-  if (provider.models.length > 0 && model === undefined)
+  if (model === undefined && hasFinalModelList(provider))
     return `${slug} isn't offered by ${provider.displayName ?? provider.instanceId} on this server any more.`;
   if (
     model?.isCustom !== true &&

@@ -109,4 +109,28 @@ describe("synchronized model preferences", () => {
       }).providerModelPreferences?.[provider],
     ).toEqual({ hiddenModels: ["luna", "sol"], modelOrder: ["sol", "luna", "astra"] });
   });
+
+  it("un-hides on a list's refusal only a model the list refused, never the owner's own hide", () => {
+    const hidden = applyServerSettingsPatch(DEFAULT_SERVER_SETTINGS, {
+      setModelsHidden: [
+        { provider, model: "luna", hidden: true, refusedAt: 1_700, refusalKind: "list" },
+        { provider, model: "sol", hidden: true, refusedAt: 1_700, refusalKind: "provider" },
+        { provider, model: "astra", hidden: true },
+      ],
+    });
+    expect(hidden.providerModelPreferences?.[provider]?.refusedKind).toEqual({ luna: "list" });
+    const back = applyServerSettingsPatch(hidden, {
+      setModelsHidden: ["luna", "sol", "astra"].map((model) => ({
+        provider,
+        model,
+        hidden: false,
+        ifRefusedBy: "list" as const,
+      })),
+    });
+    expect(back.providerModelPreferences?.[provider]).toEqual({
+      hiddenModels: ["sol", "astra"],
+      modelOrder: [],
+      refusedAt: { sol: 1_700 },
+    });
+  });
 });

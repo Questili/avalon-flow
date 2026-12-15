@@ -1831,7 +1831,7 @@ const make = Effect.gen(function* () {
         Option.isSome(refusals) &&
         modelNotOffered(failure, ranOn.model)
       )
-        yield* refusals.value.refused({ orgId: row.orgId, selection: ranOn });
+        yield* refusals.value.refused({ orgId: row.orgId, selection: ranOn, kind: "provider" });
       // Someone besides the owner joined while it worked: it says nothing more, and a fresh
       // wake-up answers its events (`KinEventQueue.finish`).
       let abandoned = yield* isAborted(row);
@@ -2312,6 +2312,7 @@ const make = Effect.gen(function* () {
               yield* queue.finish({ orgId, wakeupId, status: "failed" });
               return yield* retire(current);
             }
+            if (Option.isSome(refusals)) yield* refusals.value.relisted({ orgId });
             // A model the host can't run falls back to the company default; the page says so.
             const hostSettings = yield* settings.getSettings;
             const devServer = yield* isDevServer;
@@ -2361,7 +2362,7 @@ const make = Effect.gen(function* () {
             if (wrongProvider !== undefined)
               return yield* new KinWakeupError({ orgId, agentId, cause: wrongProvider });
             if (missingFromProvider(own) && Option.isSome(refusals))
-              yield* refusals.value.refused({ orgId, selection: own });
+              yield* refusals.value.refused({ orgId, selection: own, kind: "list" });
             if (missingFromProvider(modelSelection)) {
               yield* finishWakeup(row, "failed", "model");
               return;
