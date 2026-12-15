@@ -5,7 +5,7 @@ import type { EnvironmentId, KinOrgId } from "@t3tools/contracts";
 import { AsyncResult, Atom } from "effect/reactivity";
 import Constants from "expo-constants";
 import * as Clipboard from "expo-clipboard";
-import { useMessages } from "gt-react-native";
+import { useGT, useMessages } from "gt-react-native";
 import { useState } from "react";
 import { Platform } from "react-native";
 
@@ -25,6 +25,7 @@ export function KinGetHelp(props: {
   readonly orgId: KinOrgId | null;
 }) {
   const m = useMessages();
+  const gt = useGT();
   const { environmentId, orgId } = props;
   const helpRead = useAtomValue(
     environmentId === null ? noHelp : kinClient.appHelp({ environmentId, input: {} }),
@@ -78,6 +79,7 @@ export function KinGetHelp(props: {
           onPress={() => void tryOpenExternalUrl(page)}
         />
       )}
+      <SettingsRow icon="doc.text" label={gt`Legal`} fullScreenTarget="SettingsLegal" />
       <SettingsRow
         labelWholeWords
         icon="doc.on.doc"

@@ -33,6 +33,7 @@ import {
   kinSpaceCommandAdd,
   kinSpaceCommandsOf,
   kinSpaceDedupeAdds,
+  kinSpaceSearchAll,
 } from "./kinSpaceCommands";
 
 const target = {
@@ -512,6 +513,18 @@ describe("kinSpaceCommands", () => {
         viewOwnerLevel: true,
       }),
     ).toBe(true);
+  });
+
+  it("offers Search your work in the bar of a page that keeps its own search, to whoever may search", () => {
+    const onPress = vi.fn();
+    expect(kinSpaceSearchAll({ ownSearch: true, canSearch: true, onPress })).toEqual({
+      accessibilityLabel: "Search",
+      icon: "magnifyingglass",
+      onPress,
+    });
+    // A page without its own search, such as Tasks or Clients, already has one; nobody else gets it.
+    expect(kinSpaceSearchAll({ ownSearch: false, canSearch: true, onPress })).toBeNull();
+    expect(kinSpaceSearchAll({ ownSearch: true, canSearch: false, onPress })).toBeNull();
   });
 
   it("gathers every placed command and deduplicates action, register and command adds cleanly", () => {

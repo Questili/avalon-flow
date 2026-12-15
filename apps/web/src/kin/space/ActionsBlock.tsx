@@ -130,7 +130,7 @@ function ActionItem(props: { readonly kit: Kit; readonly item: Item; readonly pr
           {props.item.label}
         </PopoverTrigger>
       )}
-      <PopoverPopup align="end" width="md" {...(lifted && anchor ? { anchor } : {})}>
+      <PopoverPopup align="end" width="md" touchBackdrop {...(lifted && anchor ? { anchor } : {})}>
         <AskForm kit={props.kit} item={props.item} onDone={() => setOpen(false)} />
       </PopoverPopup>
     </Popover>

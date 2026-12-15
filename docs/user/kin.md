@@ -43,8 +43,8 @@ Recommendations); **Workspace** (Company details, Sections and Deals); Connectio
 host** (What Avalon Flow checked and Avalon Flow's computer). Every member has a
 **Company** group with What Avalon Flow checked (watches on their own things) and Connections (their
 own mailbox), plus Deals (read-only) when they have **Can see Clients**. The owner also has **This
-computer**: **AI accounts** your agents run on, **Sharing & access** (links for the owner's own
-devices), and how much of each provider's usage your agents have spent. **Get help** is at the
+computer**: **AI accounts** your agents run on, **Sharing & access** (what is connected to the
+computer, and its pairing links), and how much of each provider's usage your agents have spent. **Get help** is at the
 bottom of the list for everyone.
 
 ## Getting started
@@ -84,8 +84,8 @@ the old one; your data stays.
 
 Once you're in, you add your other devices yourself. Open **Your devices** (on the web, **Settings →
 Profile**; on the phone, **Settings → This phone → Your devices**) and choose **Link a device**.
-Avalon Flow shows a link and a QR code that work once, for 10 minutes. The owner makes a link for a
-new device under **Settings → This computer → Sharing & access → Create link** instead. Scan the QR code with the new phone, or open the link in the new
+Avalon Flow shows a link and a QR code that work once, for 10 minutes; the owner's link works once, for
+a few minutes. On a phone, the owner makes the link on the web instead. Scan the QR code with the new phone, or open the link in the new
 browser. Each time a device is linked, Avalon Flow tells you in your chat with the Team agent; without a
 Team agent, in your direct chats. Your phones with notifications on also get an alert, when phone
 alerts are set up for your team's Avalon Flow. If no notice reaches you, check **Your devices** for any
@@ -94,11 +94,11 @@ you didn't add.
 A linked device stays signed in while you use it; one left unused for 30 days signs out, and you
 link it again the same way. You can link as many devices as you like. Remove a device from the same list to
 sign out only that device, cancel any open one-time device links it made, and end any coding agent
-keys made on it, without signing out your other devices. Signing a device out from **Sharing & access** does the same. If you're the owner, one of your own devices signed out this way can't link again until you let it back in: **Let back in** on it under **Your devices** in **Settings → Profile** (on a phone, **Settings → This phone**). Then a new device link works as usual; a device still signed in to your T3 Connect account can also sign in again through it without one. On a phone, **Sign out of** your team under **Settings → This phone** forgets the team on that
+keys made on it, without signing out your other devices. An owner's device is the exception: a link it
+made stays usable until it runs out a few minutes later. Signing a device out from **Sharing & access** does the same. If you're the owner, one of your own devices signed out this way can't link again until you let it back in: **Let back in** on it under **Your devices** in **Settings → Profile** (on a phone, **Settings → This phone**). Then a new device link works as usual; a device still signed in to your T3 Connect account can also sign in again through it without one. On the web, the owner's **Sign out of this browser**, last in **Settings → Profile**, signs that browser out and keeps your other devices signed in. It asks first, saying how many of your other devices stay signed in, or, on your last one, how you get back in: your recovery code, or a new sign-in link from the computer your Avalon Flow runs on. On a phone, **Sign out of** your team under **Settings → This phone** forgets the team on that
 phone, on every computer the phone holds for it, and asks your team's Avalon Flow to stop that team's
-notifications there. If a computer doesn't confirm, alerts may keep coming. If you paired the phone
-from your computer, remove it under **Settings → Sharing & access → Authorized clients** on that
-computer. If you joined with an invitation, use **Your devices** on another device or ask your team
+notifications there. If a computer doesn't confirm, alerts may keep coming. If you're the owner,
+remove it from **Your devices** in **Settings → Profile** on the web. If you joined with an invitation, use **Your devices** on another device or ask your team
 owner to remove the phone. The phone stays in your list until it is removed. Any signed-in device of yours
 can remove any other device of yours. The owner can see and remove a teammate's devices on the **Team** page.
 
@@ -112,7 +112,9 @@ sends it to another app): you see it only once. Making a new one stops the old o
 
 On a new device, choose **Use a recovery code**: in a browser, on the sign-in page at your team's
 Avalon Flow address; in the phone app, on the welcome screen or under **Join a team**, where you enter
-your team's address too. Enter the code. It signs that device in as you, once. A phone sends the code only to an `https://` address, or to a plain `http://` one on your own network.
+your team's address too. In the desktop app it's under the join link box, and on app.avalonflow.app
+it's on the screen you see before anything is connected: both ask for your team's address and open
+its sign-in page. Enter the code. It signs that device in as you, once. A phone sends the code only to an `https://` address, or to a plain `http://` one on your own network.
 Your other devices stay signed in: remove a lost one from **Your devices**. The owner and each co-owner
 are told about every sign-in with a recovery code in their own chat with the Team agent (with no Team
 agent, only the owner is told, in the lead's chat), and
@@ -157,10 +159,12 @@ Each teammate starts as a **Member**. Open them under **Settings → Team** to m
 turn on what they can see (Money, Clients), to restrict who they can message, or to
 **Remove access**.
 
-Removing access signs them out everywhere and changes nothing else. Their open tasks stay in their
-name and show under **Needs you** for you to give to someone else; no agent picks them up. To bring
-them back, choose **Make a new link** on their row: they return as the same person, with their
-role, places, chats and tasks. Only the owner's link brings back a co-owner as a co-owner.
+Removing access signs them out everywhere. It also deletes their private memory and the keys to
+their own mailbox, which disconnects it. Their open tasks stay in their name and show under
+**Needs you** for you to give to someone else; no agent picks them up. To bring them back, choose
+**Make a new link** on their row: they return as the same person, with their role, places, chats
+and tasks, but not their private memory, and they connect their mailbox again. Only the owner's
+link brings back a co-owner as a co-owner.
 
 ## Talking to an agent
 
@@ -282,11 +286,14 @@ card, and typing "yes" in the chat doesn't count:
 - sending or replying to an email, or saving a calendar event with another guest, on a shared
   calendar, or on one whose sharing can't be read (an event with no other guest on a calendar only
   you use goes ahead when its tool is set to **Allowed**);
-- posting on any social account, the company's own included, or commenting publicly on someone
-  else's repository;
+- posting on any social account, the company's own included;
 - recording what a bank statement shows (see [Bank and card statements](./kin-statements.md));
 - recording money received for a receipt that has no payment yet;
 - changing the company details.
+
+Comments and reviews an agent posts on GitHub don't wait for a card: they go out as soon as the
+agent posts them. On someone else's repository it asks you in its chat first (see
+[GitHub](#github)).
 
 ### Outside pictures, video, audio and link icons
 
@@ -622,8 +629,10 @@ Workflows can start when a shared task, project or shared list entry is added or
 changes, a set number of days before, on or after a date on a team list's entries, at a regular
 interval, or when you choose **Run now**. They can check conditions, calculate figures, wait, link
 records, give a task to a teammate and send you a private message.
-Private and sensitive records are excluded. A workflow's own changes don't start
-other workflows.
+Private and sensitive records are excluded, with one exception: an owner or co-owner can have a
+workflow act on a date in a list kept to the owner and co-owners. Only they see that workflow, and
+each task it makes is marked Only me. A teammate it names for a task sees that task's plain title
+and notes, nothing from the list. A workflow's own changes don't start other workflows.
 
 The host keeps working when you close the app. If it was offline for several
 intervals, it runs once when it comes back. **Pause** holds pending work.
@@ -787,6 +796,7 @@ co-owners; it then leaves teammates' folders and search, and agents working for 
 equipment, renewals, anything with a name and a few details. The owner or a co-owner makes one
 with **New list**, or asks the Chief. A list whose entries carry an amount stays with the owner and
 co-owners. A list shared with the team can be used in a Space, and its dates can start a workflow.
+A private list's dates can start one too, kept to the owner and co-owners (see Workflows above).
 
 ## Email and connections
 
@@ -1173,14 +1183,16 @@ On the phone, the same row downloads the ZIP and opens the share sheet.
 
 The ZIP includes clients, contacts, projects, lists, entries, payments, comments, contact history,
 current docs and their files. It includes teammates, roles, access and who is on each project. You
-also get the chats, attachments, files and folders you can open, except items in the Bin. Company
-memory comes in full, with the standing rules and social posts. It also holds who each task is with
-and how it repeats, every change to entries, earlier doc versions and the last number in each
-numbering series. Import restores clients, contacts, projects and entries. Keep the other files for
-reference.
+also get the chats, attachments, files and folders you can open. Company memory comes in full, with
+the standing rules and social posts. It also holds who each task is with and how it repeats, every
+change to entries, earlier doc versions and the last number in each numbering series, the Spaces you
+can open with their workflows, schedules and check-ins, agents and their characters, company
+settings, and which services are connected. Import restores clients, contacts, projects and entries.
+Keep the other files for reference.
 
-It is not a full backup. Credentials, sessions and bank details stay out. See README.txt for
-details.
+It is not a full backup. Passwords, keys, sign-ins, devices, recovery codes and full bank details
+stay out, and so do archived chats, other people's private chats, private memory, personal
+mailboxes, other people's own layouts and bars, and the Trash. See README.txt for details.
 
 `avalon-flow.jsonl` inside it is the file [Avalon Flow's import](./kin-import.md) reads (an export made
 before December 2026 calls it `kin.jsonl`; it imports the same way). On the computer running a new

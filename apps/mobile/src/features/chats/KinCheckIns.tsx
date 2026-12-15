@@ -11,6 +11,7 @@ import {
   kinBriefProblem,
   kinBriefSheetFields,
   kinCheckInLine,
+  kinCheckInName,
   kinCheckInsNameAgents,
   kinCheckInPipeline,
   kinClockChoices,
@@ -140,7 +141,7 @@ export function KinCheckInRows(
             <SettingsRow
               labelWholeWords
               icon={checkIn.on ? "clock" : "moon"}
-              label={checkIn.title}
+              label={kinCheckInName(checkIn)}
               valuePosition="below"
               value={[
                 checkIn.on
@@ -308,7 +309,7 @@ function CheckInForm(
 
   return (
     <FormShell
-      title={checkIn.title}
+      title={kinCheckInName(checkIn)}
       submit={KIN_CHECK_INS.save}
       saving={saving}
       canSave={invalid === null}

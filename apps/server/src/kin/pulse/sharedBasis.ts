@@ -6,7 +6,6 @@ import type {
   KinShell as Shell,
 } from "@t3tools/contracts";
 import * as NodeSqliteClient from "@t3tools/shared/nodeSqliteClient";
-import * as Duration from "effect/Duration";
 import * as Effect from "effect/Effect";
 import * as SqlClient from "effect/sql/SqlClient";
 import type * as SqlError from "effect/sql/SqlError";
@@ -21,9 +20,6 @@ import { asideRecords, liveHolds, type Hold } from "./holds.ts";
 import * as KinPulse from "./KinPulse.ts";
 import type { SensedFact } from "./senses/shared.ts";
 
-/** Coalescing window for Work bursts on Pulse and Open streams, matching Money and Work streams. */
-export const KIN_FANOUT_BATCH_WINDOW = Duration.millis(50);
-
 /** Same-tick sharing window across concurrent subscribers for identical `(seq, topics)`. */
 const SHARED_TTL_MS = 2_000;
 
@@ -35,11 +31,6 @@ export const basisKeyOf = (workSeq: number, topics: KinRefreshes | null): string
     .map(([k, v]) => `${k}=${v}`);
   return `${workSeq}|${parts.join(",")}`;
 };
-
-/** Yields once to Node's I/O loop so unrelated RPCs interleave with multi-subscriber fan-out. */
-export const yieldToLoop = Effect.callback<void>((resume) => {
-  setImmediate(() => resume(Effect.void));
-});
 
 /** The reminder count and open rows omit snoozed work. A separate waiting card still counts. */
 export const computeAttentionTasks = Effect.fn("KinPulsePeople.attentionTasks")(function* (

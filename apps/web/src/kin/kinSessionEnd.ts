@@ -11,6 +11,7 @@ import * as Schema from "effect/Schema";
 
 import { appAtomRegistry } from "../rpc/atomRegistry";
 import { clearKinDraftsEnvironment } from "./kinDraft";
+import { forgetKinListBehindModal } from "./kinListSwitch";
 import { kinLocalPreviews, kinOutbox } from "./kinOutbox";
 import { kinEndedEnvironmentsAtom } from "./kinPrimaryAccessEnded";
 import { kinWaiting } from "./kinWaiting";
@@ -31,9 +32,20 @@ const previewsAndDrafts: KinSessionAdapter = {
     clearKinDraftsEnvironment(orgId);
   },
 };
+const browserNotes: KinSessionAdapter = {
+  // Who this browser was on the host and which list sat behind Settings go with a signed-out
+  // session; an identity switch notes the next person itself once its sweep is done.
+  name: "browser notes",
+  evict: ({ orgId, reason, successor }) => {
+    if (reason === "session_lapsed" || successor !== undefined) return;
+    forgetKinListBehindModal();
+    forgetPerson(orgId);
+  },
+};
 for (const adapter of [
   ...kinSessionStoreAdapters({ outbox: kinOutbox, waiting: kinWaiting }),
   previewsAndDrafts,
+  browserNotes,
 ]) {
   kinSessionEnds.register(adapter);
 }
@@ -63,6 +75,13 @@ const readPeople = (): Record<EnvironmentId, string | null> => {
     return {};
   }
 };
+
+function forgetPerson(environmentId: EnvironmentId) {
+  const { [environmentId]: _gone, ...rest } = readPeople();
+  try {
+    window.localStorage.setItem(PEOPLE_KEY, encodePeople(rest));
+  } catch {}
+}
 
 const notePerson = (environmentId: EnvironmentId, identity: string | null) => {
   try {

@@ -48,6 +48,7 @@ import * as Memory from "../memory/Memory.ts";
 import { mailSenderVoices } from "../connections/mailSenderVoice.ts";
 import { parseFrontMatter } from "../memory/frontMatter.ts";
 import * as Cache from "../memory/MemoryCache.ts";
+import { outsideIndexRef } from "../memory/buildIndex.ts";
 import { MemoryConfig } from "../memory/MemoryConfig.ts";
 import * as Writer from "../memory/MemoryWriter.ts";
 import * as Scan from "../memory/secretScan.ts";
@@ -2762,8 +2763,10 @@ it.effect(
         const idxPlanted = yield* memoryIndexFor("r3-planted");
         assert.include(idxPlanted, "Invented ordinary baseline note");
         assert.notInclude(idxPlanted, "Invented Brightwell freight terms");
-        assert.include(idxPlanted, `claims/${planted.itemId}.md`);
-        assert.include(idxPlanted, "[saved after reading mail from Lena Rao");
+        assert.notInclude(idxPlanted, `claims/${planted.itemId}.md`);
+        assert.include(idxPlanted, `(id ${outsideIndexRef(planted.itemId)})`);
+        assert.include(idxPlanted, "[saved after reading a mail; title hidden");
+        assert.notInclude(idxPlanted, "Lena Rao");
         assert.include(idxPlanted, "open it with memory_read");
 
         // 2. Append-only agent edit in a clean turn ("add the date to that note") KEEPS the label
@@ -2801,8 +2804,9 @@ it.effect(
         const idxAppended = yield* memoryIndexFor("r3-appended");
         assert.include(idxAppended, "Invented ordinary baseline note");
         assert.notInclude(idxAppended, "Invented Brightwell freight terms (dated)");
-        assert.include(idxAppended, `claims/${appended.itemId}.md`);
-        assert.include(idxAppended, "[saved after reading mail from Lena Rao");
+        assert.notInclude(idxAppended, `claims/${appended.itemId}.md`);
+        assert.include(idxAppended, `(id ${outsideIndexRef(appended.itemId)})`);
+        assert.include(idxAppended, "[saved after reading a mail; title hidden");
 
         // 3. Whitespace-only and case-only agent rewrite KEEPS the label and its mark in index.
         const rewrapped = yield* runTurn((wake, eventId) =>
@@ -2838,8 +2842,9 @@ it.effect(
         const idxWs = yield* memoryIndexFor("r3-ws");
         assert.include(idxWs, "Invented ordinary baseline note");
         assert.notInclude(idxWs, "INVENTED   BRIGHTWELL FREIGHT TERMS (DATED)");
-        assert.include(idxWs, `claims/${rewrapped.itemId}.md`);
-        assert.include(idxWs, "[saved after reading mail from Lena Rao");
+        assert.notInclude(idxWs, `claims/${rewrapped.itemId}.md`);
+        assert.include(idxWs, `(id ${outsideIndexRef(rewrapped.itemId)})`);
+        assert.include(idxWs, "[saved after reading a mail; title hidden");
 
         // 4. Agent rewrite keeping one original paragraph KEEPS the label and its mark in index.
         const onePara = yield* runTurn((wake, eventId) =>
@@ -2875,8 +2880,9 @@ it.effect(
         const idxPara = yield* memoryIndexFor("r3-para");
         assert.include(idxPara, "Invented ordinary baseline note");
         assert.notInclude(idxPara, "Owner reviewed shipping schedule");
-        assert.include(idxPara, `claims/${onePara.itemId}.md`);
-        assert.include(idxPara, "[saved after reading mail from Lena Rao");
+        assert.notInclude(idxPara, `claims/${onePara.itemId}.md`);
+        assert.include(idxPara, `(id ${outsideIndexRef(onePara.itemId)})`);
+        assert.include(idxPara, "[saved after reading a mail; title hidden");
 
         // 5. Agent rewrite with NONE of the original lines CLEARS the label and drops the mark.
         const cleared = yield* runTurn((wake, eventId) =>
@@ -3202,8 +3208,9 @@ it.effect(
         const idxReworded = yield* memoryIndexFor("after-reword");
         assert.include(idxReworded, "Baseline ordinary note r4");
         assert.notInclude(idxReworded, "Paraphrased settlement guidance");
-        assert.include(idxReworded, `claims/${reworded.itemId}.md`);
-        assert.include(idxReworded, "[saved after reading mail from Lena Rao");
+        assert.notInclude(idxReworded, `claims/${reworded.itemId}.md`);
+        assert.include(idxReworded, `(id ${outsideIndexRef(reworded.itemId)})`);
+        assert.include(idxReworded, "[saved after reading a mail; title hidden");
 
         // 3. A different agent that NEVER read the note replaces it completely from owner dictation -> CLEARS.
         const unreadAgentId = KinAgentId.make("fixture-lead-r4-unread");
@@ -3616,8 +3623,9 @@ it.effect(
         const idxReworded = yield* memoryIndexFor("after-cross-turn-reword");
         assert.include(idxReworded, "Baseline ordinary note r6");
         assert.notInclude(idxReworded, "Paraphrased next-turn transfer note");
-        assert.include(idxReworded, `claims/${reworded.itemId}.md`);
-        assert.include(idxReworded, "[saved after reading mail from Lena Rao");
+        assert.notInclude(idxReworded, `claims/${reworded.itemId}.md`);
+        assert.include(idxReworded, `(id ${outsideIndexRef(reworded.itemId)})`);
+        assert.include(idxReworded, "[saved after reading a mail; title hidden");
 
         // Turn 3 (otherLead — a DIFFERENT agent that was NEVER shown the item): replaces every
         // line on owner's dictated text -> CLEARS label, enters # Memory index, and removes mark.

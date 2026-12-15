@@ -12,7 +12,7 @@ import {
   KinInviteAppResult,
 } from "@t3tools/contracts";
 import {
-  buildKinJoinAppLink,
+  kinJoinOpenInAppLink,
   inspectKinJoinLink,
   resolveKinInviteTarget,
 } from "@t3tools/shared/kinJoinLink";
@@ -35,6 +35,7 @@ import {
 import { Button } from "../components/ui/button";
 import { StandalonePage, StandalonePageHeader } from "../components/ui/standalone-page";
 import { acceptKinInvite, kinInviteMayRetry } from "../kin/kinInviteAccept";
+import { KinLegalLinks } from "../kin/KinLegalLinks";
 import { kinInviteLocale } from "../kin/kinInviteLanguage";
 
 const SESSION_STATE_ROUTE = "/api/auth/session";
@@ -352,7 +353,8 @@ function KinInviteView() {
               <Button
                 render={
                   <a
-                    href={buildKinJoinAppLink(start.app.appScheme, window.location.href)}
+                    href={kinJoinOpenInAppLink(start.app.appScheme, window.location.href)}
+                    rel="noreferrer"
                     onClick={() => setTriedApp(true)}
                   />
                 }
@@ -382,6 +384,9 @@ function KinInviteView() {
           ) : null}
         </>
       )}
+      <div className="mt-8">
+        <KinLegalLinks />
+      </div>
     </StandalonePage>
   );
 }

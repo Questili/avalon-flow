@@ -5,12 +5,13 @@ import {
   kinRecoverySignInLink,
   redeemKinRecoveryCode,
 } from "@t3tools/client-runtime/kin/kinRecovery";
+import { kinRecoveryPairPage } from "@t3tools/client-runtime/kin/kinRecoveryAddress";
 import { kinFailureText } from "@t3tools/client-runtime/kin/kinAnswers";
 import { executeAtomQuery, squashAtomCommandFailure } from "@t3tools/client-runtime/state/runtime";
 import type { EnvironmentId, KinOrgId, KinRecoveryCodeMade } from "@t3tools/contracts";
 import * as Option from "effect/Option";
 import { AsyncResult } from "effect/reactivity";
-import { useMessages } from "gt-react";
+import { msg, useMessages } from "gt-react";
 import { type ReactNode, useState } from "react";
 
 import { Alert, AlertDescription } from "../components/ui/alert";
@@ -323,5 +324,81 @@ function KinRecoveryRedeem(props: { readonly onBack: () => void }) {
         </form>
       )}
     </StandalonePage>
+  );
+}
+
+const ADDRESS_COPY = {
+  detail: msg("Enter your team's address. You'll type the code on the next page."),
+  notAnAddress: msg("That isn't an address. Check it for typos."),
+} as const;
+
+/**
+ * Where a signed-out person on the hosted app starts a recovery: it asks only for their team's
+ * address and opens that host's own sign-in page, so the code is never typed or sent from here.
+ */
+export function KinRecoveryAddressEntry(props: { readonly go?: (url: string) => void }) {
+  const m = useMessages();
+  const [open, setOpen] = useState(false);
+  const [address, setAddress] = useState("");
+  const [problem, setProblem] = useState<string | null>(null);
+  if (!open)
+    return (
+      <Button size="sm" variant="link" className="mt-6" onClick={() => setOpen(true)}>
+        {m(KIN_RECOVERY_COPY.entry)}
+      </Button>
+    );
+  const submit = (event: React.SubmitEvent<HTMLFormElement>) => {
+    event.preventDefault();
+    const page = kinRecoveryPairPage(address);
+    if (page._tag !== "Page")
+      return setProblem(
+        m(page._tag === "Insecure" ? KIN_RECOVERY_COPY.insecure : ADDRESS_COPY.notAnAddress),
+      );
+    (props.go ?? ((url) => window.location.assign(url)))(page.url);
+  };
+  return (
+    <form className="mt-6 w-full max-w-sm space-y-3 text-left text-pretty" onSubmit={submit}>
+      <div className="space-y-1">
+        <p className="text-sm font-medium">{m(KIN_RECOVERY_COPY.entry)}</p>
+        <p id="kin-recovery-address-detail" className="text-sm text-muted-foreground">
+          {m(ADDRESS_COPY.detail)}
+        </p>
+      </div>
+      <div className="space-y-2">
+        <label className="text-sm font-medium" htmlFor="kin-recovery-address">
+          {m(KIN_RECOVERY_COPY.address)}
+        </label>
+        <Input
+          id="kin-recovery-address"
+          autoCapitalize="none"
+          autoComplete="url"
+          autoCorrect="off"
+          aria-describedby="kin-recovery-address-detail"
+          aria-invalid={problem !== null}
+          inputMode="url"
+          nativeInput
+          onChange={(event) => {
+            setAddress(event.currentTarget.value);
+            setProblem(null);
+          }}
+          placeholder="https://"
+          spellCheck={false}
+          value={address}
+        />
+      </div>
+      {problem === null ? null : (
+        <Alert variant="error">
+          <AlertDescription>{problem}</AlertDescription>
+        </Alert>
+      )}
+      <div className="flex flex-wrap gap-2">
+        <Button size="sm" type="submit" disabled={address.trim() === ""}>
+          {m(KIN_RECOVERY_COPY.continue)}
+        </Button>
+        <Button size="sm" variant="outline" onClick={() => setOpen(false)}>
+          {m(KIN_RECOVERY_COPY.back)}
+        </Button>
+      </div>
+    </form>
   );
 }

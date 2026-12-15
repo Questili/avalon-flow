@@ -515,6 +515,24 @@ text:
     from: "https://t3.codes/docs/custom-frontends"
     to: "https://github.com/Questili/avalon-flow/blob/main/docs/user/custom-frontends.md"
     exact: true
+  # Legal links go to Avalon Flow's own pages (ops/kin/hosted-app/legal), always on the hosted
+  # app, so every host and phone shows the same current text.
+  - files: [apps/desktop/src/window/DesktopFrontendPages.ts]
+    from: "https://t3.codes/terms-of-service#liability"
+    to: "https://app.avalonflow.app/terms-of-service#liability"
+    exact: true
+  - files: [apps/desktop/src/window/DesktopFrontendPages.ts]
+    from: "Use at your own risk. T3 Tools’ liability is limited."
+    to: "Use at your own risk. Questili LLP’s liability is limited."
+    exact: true
+  - files: [apps/web/src/legalLinks.ts]
+    from: "https://t3.codes/privacy-policy"
+    to: "https://app.avalonflow.app/privacy-policy"
+    exact: true
+  - files: [apps/mobile/src/features/settings/lib/legal-document-url.ts]
+    from: "https://t3.codes"
+    to: "https://app.avalonflow.app"
+    exact: true
   - files:
       - apps/server/src/os-jank.ts
       - apps/web/vite/desktopFrontend.ts
@@ -1752,10 +1770,6 @@ leaks:
       leak: expo-owner
       text: "^pingdotgg/t3code$"
       files: [apps/web/src/components/GitHubStarPrompt.tsx]
-    - reason: The custom frontend warning cites T3 Tools' own terms, not an Avalon Flow policy.
-      leak: t3-domain
-      text: "^https://t3[.]codes/terms-of-service#liability$"
-      files: [apps/desktop/src/window/DesktopFrontendPages.ts]
     - reason: An in-memory story fixture builds a PR link for a simulated thread, never a live watch.
       leak: expo-owner
       text: "^(https://github[.]com/)?pingdotgg/t3code(/pull/)?$"
@@ -1764,6 +1778,12 @@ leaks:
       leak: t3-domain
       text: "^https://t3[.]codes(/(download|terms-of-service|privacy-policy|security-policy))?$"
       files: [apps/docs/blume.config.ts, apps/docs/theme.css]
+    - reason: >-
+        The same Blume footer's legal links, on the upstream documentation site Avalon Flow does
+        not publish. Shipped code has no t3-legal allowance: its legal links go to Avalon Flow's.
+      leak: t3-legal
+      text: "^https://t3[.]codes/(terms-of-service|privacy-policy|security-policy)$"
+      files: [apps/docs/blume.config.ts]
     - reason: Blume's edit and repository links point at the upstream docs sources.
       leak: expo-owner
       text: "^(pingdotgg|https://github[.]com/pingdotgg/t3code)$"
@@ -1854,12 +1874,6 @@ leaks:
       leak: t3-domain
       text: "^snap-shot@t3\\.codes$"
       files: [apps/desktop/gnome-extension/bundle.json, apps/desktop/gnome-extension/metadata.json]
-    - reason: >-
-        T3 Code's privacy policy and terms. Kin has no legal pages of its own yet; these describe
-        the software Kin is built on, and the owner should replace them before Kin ships.
-      leak: t3-domain
-      files:
-        [apps/web/src/legalLinks.ts, apps/mobile/src/features/settings/lib/legal-document-url.ts]
     - reason: >-
         The schema URL and description of t3.json, the project file teams commit; Kin reads the
         same file (like .t3code), so editors keep validating it.

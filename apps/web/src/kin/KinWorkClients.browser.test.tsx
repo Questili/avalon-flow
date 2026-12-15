@@ -15,6 +15,7 @@ const state = vi.hoisted(() => ({
   page: null as unknown,
   filters: [] as Array<unknown>,
   sees: false,
+  owner: null as boolean | null,
   prospects: true,
   home: false as boolean | null,
   asked: [] as Array<unknown>,
@@ -75,10 +76,15 @@ vi.mock(
   () => ({ KinWorkPlaceLists: () => null, KinPlaceOwedRow: () => null }) as never,
 );
 vi.mock(import("./KinFileList"), () => ({ KinFileList: () => null }) as never);
-vi.mock(import("./useKinOwnerLevel"), async (importOriginal) => ({
-  ...(await importOriginal()),
-  useKinSeesClients: () => state.sees,
-}));
+vi.mock(import("./useKinOwnerLevel"), async (importOriginal) => {
+  const original = await importOriginal();
+  return {
+    ...original,
+    useKinSeesClients: () => state.sees,
+    useKinOwnerLevel: (environmentId: Parameters<typeof original.useKinOwnerLevel>[0]) =>
+      state.owner ?? original.useKinOwnerLevel(environmentId),
+  };
+});
 vi.mock(import("./useKinSpace"), async (importOriginal) => ({
   ...(await importOriginal()),
   useKinProspectsShown: () => state.prospects,
@@ -119,6 +125,7 @@ function setup(input: {
   readonly clients?: ReadonlyArray<KinPartyRow>;
   readonly page?: unknown;
   readonly sees?: boolean;
+  readonly owner?: boolean;
   readonly prospects?: boolean;
   readonly home?: boolean | null;
 }) {
@@ -126,6 +133,7 @@ function setup(input: {
   state.page = input.page ?? null;
   state.filters = [];
   state.sees = input.sees ?? false;
+  state.owner = input.owner ?? null;
   state.prospects = input.prospects ?? true;
   state.home = input.home === undefined ? false : input.home;
   state.asked = [];
@@ -452,6 +460,20 @@ describe("a client's page", () => {
     await using _screen = await render(clientScreen(null));
     await expect.element(page.getByText("Brightwater Clinics").first()).toBeVisible();
     expect(page.getByText(/^Renews /).elements()).toHaveLength(0);
+  });
+
+  it("shows a teammate without Money no amount on a client's page", async () => {
+    const owing = {
+      owed: [{ minor: 2_720_000, currency: "INR" }],
+      owedOverdue: [{ minor: 2_720_000, currency: "INR" }],
+      oldestOverdueDays: 12,
+      onlyOwedInvoice: KinRecordKey.make("INV-1"),
+    };
+    setup({ page: clientPage(owing, { edit: false, log: true, owner: false }), owner: false });
+    await using _screen = await render(clientScreen(null));
+    await expect.element(page.getByText("Brightwater Clinics").first()).toBeVisible();
+    await expect.element(page.getByRole("button", { name: "Log contact" })).toBeVisible();
+    expect(document.body.textContent).not.toMatch(/₹|Owes|owed|overdue|Invoices and quotes/i);
   });
 
   it("keeps terms, who sees it and closing from a teammate the host says may only edit", async () => {

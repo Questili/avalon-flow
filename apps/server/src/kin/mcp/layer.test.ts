@@ -1500,6 +1500,11 @@ it.effect.each(["enabled", "disabled", "run-now"] as const)(
           arguments: { about: "set the country" },
         });
         assert.include(proxiedPlace, '"reach":"yes"');
+        const proxiedPlaceQuery = yield* leadCall("tool_call", {
+          name: "kin_place",
+          arguments: { query: "export a copy of all company data" },
+        });
+        assert.include(proxiedPlaceQuery, '"id":"company-export"');
         const exactSchema = (yield* search("doc_create")).find(
           (tool) => tool.name === "doc_create",
         );

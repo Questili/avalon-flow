@@ -26,4 +26,23 @@ removed="$(kv as owner rpc kin.people.revokeDevice "$(device "$phone")")"
 expect_in "$removed" '"revoked":true' "removing the other device failed"
 ended="$(kv as "phone-$RUN" rpc kin.access.me '{}' 2>&1 || true)"
 expect_in "$ended" "revoked" "the removed device still works: ${ended:0:200}"
-pass "own device current and kept, the other removed and cut off, chat-only and teammate refused"
+# A chat-only device is no browser of the owner's: it never opens one signed in as them.
+refused="$(kv as "chat-$RUN" web open home 2>&1 || true)"
+expect_in "$refused" "a device without a browser" "a chat-only device opened a browser: ${refused:0:200}"
+web="web-$RUN"
+kv device add "$web" --web >/dev/null
+kv as "$web" web open "/kin?settings=profile" >/dev/null
+kv as "$web" web wait "Sign out of this browser" >/dev/null || fail "the owner's Profile has no Sign out of this browser"
+expect_in "$(kv as "$web" web snapshot --full)" "This browser ·" "the owner's Profile doesn't mark this browser among their devices"
+revoked() { kv db "select count(*) as n from auth_sessions where revoked_at is not null" | tail -1; }
+before="$(revoked)"
+kv as "$web" web click --name "Sign out" >/dev/null
+expect_in "$(kv as "$web" web snapshot)" "other devices." "the confirm didn't count the other devices still signed in"
+# The confirm is in front, so this is its Sign out.
+kv as "$web" web click --name "Sign out" >/dev/null
+kv as "$web" web wait "Use a recovery code" >/dev/null || fail "the signed-out browser didn't land on the pairing page"
+[[ "$(revoked)" -gt "$before" ]] || fail "signing out didn't end the browser's session on the host"
+expect_in "$(kv as "$web" web open home)" "/pair" "the signed-out browser is back in after a reload"
+kv as owner web open "/kin?settings=profile" >/dev/null
+expect_in "$(kv as owner web snapshot --full)" "This browser ·" "the owner's first browser was signed out too"
+pass "own device current and kept, the other removed and cut off, chat-only and teammate refused; a second browser signs out from Profile and the first stays in"

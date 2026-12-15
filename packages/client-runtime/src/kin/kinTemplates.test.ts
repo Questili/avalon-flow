@@ -66,6 +66,20 @@ describe("kinTemplateGroups", () => {
     expect(groups[0]?.templates[0]?.isDefault).toBe(false);
     expect(groups[2]?.templates[0]?.forEntry).toBe(false);
   });
+
+  it("names a list by its own name, else by its id in words, never the raw id", () => {
+    const made = [recipe({ name: "credit", list: "credit_notes" }), recipe({ list: "quotes" })];
+    const titles = (lists?: ReadonlyArray<{ list: string; name: string }>) =>
+      kinTemplateGroups(made, names, now, lists).map((group) => group.title);
+    expect(titles([{ list: "credit_notes", name: "Credit notes" }])).toEqual([
+      "Credit notes",
+      "Quotes",
+    ]);
+    expect(titles([{ list: "quotes", name: "Quotations" }])).toEqual([
+      "Credit notes",
+      "Quotations",
+    ]);
+  });
 });
 
 describe("kinNotesVersions", () => {

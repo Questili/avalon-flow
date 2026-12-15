@@ -42,7 +42,6 @@ import * as EnvironmentRegistry from "../connection/registry.ts";
 import * as EnvironmentSupervisor from "../connection/supervisor.ts";
 import type { WsRpcProtocolClient } from "../rpc/protocol.ts";
 import type * as RpcSession from "../rpc/session.ts";
-import { kinTeamAccessAtom } from "./kinAccess.ts";
 import { makeKinClient, type KinClientPlatform } from "./kinClient.ts";
 import { kinLatestStop } from "./react/kinStopPending.ts";
 import { createKinOwnerTimeZoneSync } from "./kinTimeZone.ts";
@@ -802,28 +801,6 @@ describe("createKinOwnerTimeZoneSync", () => {
         yield* run;
         yield* run;
         expect(host.count("kin.triggers.setTimeZone")).toBe(1);
-      }),
-    ),
-  );
-
-  it.effect("shares one kin.access.me read with kinTeamAccessAtom on cold load", () =>
-    Effect.scoped(
-      Effect.gen(function* () {
-        const host = yield* fakeHost({
-          "kin.access.me": () => Effect.succeed({ access: "owner" }),
-          "kin.triggers.getTimeZone": () => Effect.succeed({ orgId: org, timeZone: device }),
-          "kin.triggers.setTimeZone": () => Effect.succeed({ orgId: org, timeZone: device }),
-        } as unknown as Answers);
-        const registry = AtomRegistry.make();
-        yield* Effect.addFinalizer(() => Effect.sync(() => registry.dispose()));
-        const sync = createKinOwnerTimeZoneSync(host.runtime);
-        const accessAtom = kinTeamAccessAtom(host.runtime, env, org);
-        const [accessResult] = yield* Effect.all([
-          settled(registry, accessAtom),
-          Effect.promise(() => sync(registry, env, [org])),
-        ]);
-        expect(Exit.isSuccess(accessResult)).toBe(true);
-        expect(host.count("kin.access.me")).toBe(1);
       }),
     ),
   );

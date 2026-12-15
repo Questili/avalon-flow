@@ -9,7 +9,6 @@ import * as Work from "./leadWork.ts";
 import { iso } from "./recordRows.ts";
 import { isRecipeList, listDef } from "./registers.ts";
 import { originKeyOf } from "./statements/bankList.ts";
-import { TEAM_REFUSED } from "./teamView.ts";
 
 /**
  * The turn is shown entries whose words a bank or a payer wrote: statement and alert rows, and the
@@ -63,7 +62,7 @@ export const query = Effect.fn("KinRecordReads.query")(function* (
         input.dateFrom !== undefined ||
         input.dateTo !== undefined)
     )
-      return yield* TEAM_REFUSED;
+      return yield* Work.teamQueryRefusal(lead, view);
     return {
       asOf: iso(yield* Clock.currentTimeMillis),
       total: 0,

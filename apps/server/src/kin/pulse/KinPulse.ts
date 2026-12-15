@@ -150,7 +150,8 @@ export const context = Effect.fn("KinPulse.context")(function* (orgId: KinOrgId,
   } satisfies SenseContext;
 });
 
-const yieldToLoop = Effect.callback<void>((resume) => {
+/** Yields once to Node's I/O loop so unrelated RPCs interleave with multi-subscriber fan-out. */
+export const yieldToLoop = Effect.callback<void>((resume) => {
   setImmediate(() => resume(Effect.void));
 });
 

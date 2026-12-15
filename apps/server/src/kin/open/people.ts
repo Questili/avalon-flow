@@ -22,13 +22,7 @@ import { coalesced, hashedLive, viewHash } from "../hashedLive.ts";
 import * as KinPulse from "../pulse/KinPulse.ts";
 import { viewerIn } from "../pulse/people.ts";
 import type { SensedFact } from "../pulse/senses/shared.ts";
-import {
-  basisKeyOf,
-  getSharedPulseBasis,
-  KIN_FANOUT_BATCH_WINDOW,
-  type SharedPulseBasis,
-  yieldToLoop,
-} from "../pulse/sharedBasis.ts";
+import { basisKeyOf, getSharedPulseBasis, type SharedPulseBasis } from "../pulse/sharedBasis.ts";
 import { accessSql } from "../people/KinAccess.ts";
 import { KinRecords } from "../work/KinRecords.ts";
 import * as KinOpen from "./KinOpen.ts";
@@ -36,8 +30,8 @@ import { HOUR_MS } from "../durations.ts";
 
 /** The open list on people's screens: `KinOpen.compute` as the session's person, each time. */
 
-/** Coalescing window for Work bursts on `kin.open.subscribe`. */
-export const KIN_OPEN_SETTLE = KIN_FANOUT_BATCH_WINDOW;
+/** Coalescing window for Work bursts on `kin.open.subscribe`, matching Money and Work streams. */
+export const KIN_OPEN_SETTLE = Duration.millis(50);
 
 /** Chat events that can move what waits on someone; their data is never forwarded. */
 const WAITING_EVENTS = new Set(["waiting.updated", "widget.updated", "member.removed"]);
@@ -235,7 +229,7 @@ export const subscribe = (people: ReadonlyArray<PersonIdentity>, input: KinOpenS
         diff: kinOpenDiff,
         apply: kinOpenApply,
       });
-      // Moved by the pulse alone, shows what the last tick sensed if no older than what it shows;
+      // Owner level, it shows what the last tick sensed if no older than what it shows;
       // Work changes share one org-wide sensed basis across every subscriber waking on that tick.
       let started = false;
       let shownAt: number | undefined;
@@ -243,7 +237,7 @@ export const subscribe = (people: ReadonlyArray<PersonIdentity>, input: KinOpenS
         Stream.mergeAll([pulse, work, waiting, owners, dayTurns, lapsed], { concurrency: 6 }),
         (asked) =>
           Effect.gen(function* () {
-            if (started) yield* yieldToLoop;
+            if (started) yield* KinPulse.yieldToLoop;
             const at = yield* Clock.currentTimeMillis;
             const tick = KinPulse.lastTick(input.orgId);
             const personalWake =
@@ -285,7 +279,7 @@ export const subscribe = (people: ReadonlyArray<PersonIdentity>, input: KinOpenS
             return live.next(list);
           }),
         (asked) =>
-          started && asked.every((one) => one === WORK_MOVED) ? KIN_FANOUT_BATCH_WINDOW : undefined,
+          started && asked.every((one) => one === WORK_MOVED) ? KIN_OPEN_SETTLE : undefined,
       );
     }),
   );

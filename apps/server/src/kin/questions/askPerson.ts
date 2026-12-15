@@ -70,7 +70,9 @@ import {
   draftCardsAbout,
   draftsOnHerCard,
   encodeHeldCard,
+  hiddenQuestionText,
   openFor,
+  openQuestionOutsideStamp,
   personClock,
   readQuestion,
   redoId,
@@ -727,12 +729,17 @@ const ask = Effect.fn("KinQuestions.ask")(function* (
         return row.forChatId !== null && (yield* mayReadChat(turn, row.forChatId));
       });
       const repeat = open.find((row) => askedAgain({ intent, about }, row));
-      if (repeat !== undefined)
+      if (repeat !== undefined) {
+        const canRead = yield* readable(repeat);
+        const outside = canRead ? yield* openQuestionOutsideStamp(orgId, repeat) : undefined;
         return yield* refuse(
-          (yield* readable(repeat))
-            ? `${repeat.agentName} already asked ${target.name} that: “${repeat.question}”. It waits on ${target.name}; don't ask it again.`
+          canRead
+            ? `${repeat.agentName} already asked ${target.name} that: ${
+                outside === undefined ? `“${repeat.question}”` : hiddenQuestionText(outside)
+              }. It waits on ${target.name}; don't ask it again.`
             : `${target.name} already has an open question on this; don't ask it again.`,
         );
+      }
       const forOthers = open.filter((row) => row.forChatId !== null);
       if (
         asker === null &&

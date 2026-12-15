@@ -379,6 +379,7 @@ describe("Space and Money subscriptions", () => {
           vi.useFakeTimers({ toFake: ["setTimeout", "clearTimeout", "Date"] });
           yield* Effect.addFinalizer(() => Effect.sync(() => vi.useRealTimers()));
           const active = new Set<KinMoneySubscribeInput>();
+          const openedParts: Array<ReadonlyArray<string>> = [];
           let opened = 0;
           const rpcSession = {
             client: {
@@ -387,6 +388,7 @@ describe("Space and Money subscriptions", () => {
                   Effect.acquireRelease(
                     Effect.sync(() => {
                       opened += 1;
+                      openedParts.push([...input.parts]);
                       active.add(input);
                     }),
                     () =>
@@ -429,11 +431,20 @@ describe("Space and Money subscriptions", () => {
           expect(AsyncResult.getOrThrow(registry.get(cash))).toEqual({ asOf: "today" });
           expect(AsyncResult.getOrThrow(registry.get(summary))).toEqual({ open: 1 });
           expect(opened).toBe(1);
+          expect(openedParts[0]).toHaveLength(7);
           expect(active.size).toBe(1);
+          // Home's summary-only read stays on the narrow `["summary"]` stream.
+          const homeSummary = reads.moneyLive(target, "summary", true, true, scope, true)!.atom;
+          const closeHomeSummary = registry.mount(homeSummary);
+          yield* Effect.yieldNow;
+          expect(AsyncResult.getOrThrow(registry.get(homeSummary))).toEqual({ open: 1 });
+          expect(opened).toBe(2);
+          expect(openedParts[1]).toEqual(["summary"]);
+          closeHomeSummary();
           closeBudgets();
           closeSummary();
           yield* Effect.yieldNow;
-          expect(active.size).toBe(1);
+          expect(active.size).toBe(2);
           const paused = registry.mount(
             reads.moneyLive(target, "cash", true, true, { ...scope, active: false })!.atom,
           );

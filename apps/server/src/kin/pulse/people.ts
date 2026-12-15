@@ -14,6 +14,7 @@ import {
   kinPulsePage,
 } from "@t3tools/contracts";
 import * as Clock from "effect/Clock";
+import * as Duration from "effect/Duration";
 import * as Effect from "effect/Effect";
 import * as SqlClient from "effect/sql/SqlClient";
 import * as Stream from "effect/Stream";
@@ -31,16 +32,14 @@ import {
   basisKeyOf,
   computeAttentionTasks,
   getSharedPulseBasis,
-  KIN_FANOUT_BATCH_WINDOW,
   type SharedPulseBasis,
-  yieldToLoop,
 } from "./sharedBasis.ts";
 
 /** "Needs attention" on people's screens: the same read and handling agents use, as that person. */
 
 const SCREEN_CAP = 200;
-/** Coalescing window for Work bursts on `kin.pulse.subscribe`. */
-export const KIN_PULSE_SETTLE = KIN_FANOUT_BATCH_WINDOW;
+/** Coalescing window for Work bursts on `kin.pulse.subscribe`, matching Money and Work streams. */
+export const KIN_PULSE_SETTLE = Duration.millis(50);
 
 /** A failed read of Kin's rows reaches a client as Kin being unavailable, logged here. */
 const unavailableOn = (cause: unknown) =>
@@ -266,7 +265,7 @@ export const subscribe = (people: ReadonlyArray<PersonIdentity>, input: KinPulse
         Stream.merge(pulse, work),
         (asked) =>
           Effect.gen(function* () {
-            if (started) yield* yieldToLoop;
+            if (started) yield* KinPulse.yieldToLoop;
             const tick = KinPulse.lastTick(input.orgId);
             const reuse =
               !asked.includes(RESENSE) &&
@@ -346,7 +345,7 @@ export const subscribe = (people: ReadonlyArray<PersonIdentity>, input: KinPulse
           started &&
           !asked.includes(PEOPLE_MOVED) &&
           asked.every((one) => one === RESENSE || one === RECOUNT)
-            ? KIN_FANOUT_BATCH_WINDOW
+            ? KIN_PULSE_SETTLE
             : undefined,
       );
     }),

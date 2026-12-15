@@ -292,7 +292,8 @@ export const updateList = Effect.fn("KinMoney.updateList")(function* (
         // Closed or put away, the workflows that need it to be the team's pause.
         const closed = yield* followTeamChange(input.orgId, def, next);
         if (archivedAt !== def.archivedAt || closed) {
-          if (archivedAt !== null || closed) yield* pauseForList(input.orgId, def.id, now);
+          if (archivedAt !== null || closed)
+            yield* pauseForList(input.orgId, def.id, now, archivedAt === null);
           yield* (yield* KinRefreshObserver).touch(input.orgId, "shell");
         }
         // Opened to the team or closed again: its entries are where the list now puts them.

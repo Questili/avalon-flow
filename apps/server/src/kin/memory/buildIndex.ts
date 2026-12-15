@@ -4,6 +4,7 @@ import * as DateTime from "effect/DateTime";
 import { endedBy, memoryDateMillis, openBy, reviewOverdueBy } from "./frontMatter.ts";
 import type { SharedItem } from "./sensitivity.ts";
 import { WEEK_MS } from "../durations.ts";
+import { shortHash } from "../shortHash.ts";
 
 const oneLine = (value: string) => value.replace(/[\r\n\u2028\u2029]/g, " ");
 const compareText = (a: string, b: string) => (a < b ? -1 : a > b ? 1 : 0);
@@ -53,6 +54,16 @@ const decisionTitle = (item: {
   const stem = title.trim().replace(/\?+$/u, "").trim();
   return stem === "" ? choice : `${stem}: ${choice}`;
 };
+
+export const OUTSIDE_INDEX_ID_PREFIX = "ref-";
+
+/**
+ * Short, stable, opaque handle for an outside-stamped item in an index line so an agent-chosen
+ * item id or path (up to 200 chars) never reaches clean prompts unframed. `Memory.readItem`
+ * resolves this handle back to the item.
+ */
+export const outsideIndexRef = (itemId: string) =>
+  `${OUTSIDE_INDEX_ID_PREFIX}${shortHash(`outside-index:${itemId}`, 12)}`;
 
 /**
  * An index line for an item saved after reading outside text: its kind, where to open it and the
@@ -190,7 +201,9 @@ export function buildTeamIndex(
       break;
     }
     if (item.afterReading !== undefined) {
-      lines.push(afterReadingIndexLine(item.kind, `id ${item.id}`, item.afterReading));
+      lines.push(
+        afterReadingIndexLine(item.kind, `id ${outsideIndexRef(item.id)}`, item.afterReading),
+      );
       continue;
     }
     lines.push(

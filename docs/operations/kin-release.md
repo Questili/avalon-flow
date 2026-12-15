@@ -10,7 +10,7 @@ An Avalon Flow release is a commit on `main` that runs on the host. The release 
 2. Read `summary.md` or `report.html` in the folder it prints. NEW findings block the release. STILL PRESENT ones were already there at the last release. FIXED ones are gone.
 3. Before deploying the host, check `KIN_REQUIRED_PHONE_LEVEL` in `apps/server/src/kin/appRequirement.ts` against what is currently running on the host. If the commit raises it, verify a phone build carrying that level (`KIN_APP_LEVEL` in `packages/client-runtime/src/kin/kinAppLevel.ts`) is already published and installable before running `update.sh` (see [Minimum phone app](../../ops/kin/host/README.md#minimum-phone-app)); otherwise older phones will be turned away as soon as the host restarts.
 4. Deploy the commit you checked: `ssh` to the host, then `sudo -iu kin ./t3code/ops/kin/host/update.sh <commit>`; `summary.md` ends with the line when the check passed. It builds that commit even if `main` has moved on, so a merge after the check doesn't ship unchecked. It backs up the database, switches, checks health, and rolls back by itself. A non-zero exit means the host is on the previous build again. Its last lines say why. The first deploy that brings the Avalon Flow name and its check needs the host's clone fast-forwarded first: see [Update](../../ops/kin/host/README.md#update).
-5. Mark it: `node scripts/kin-release-check.ts --mark-released <commit>`, then commit `ops/kin/releases.json` to `main`.
+5. Mark it: `node scripts/kin-release-check.ts --mark-released <commit>`, then `node scripts/kin-release-check.ts --add-release <commit>` to store its fixture, and commit `ops/kin/releases.json` and `ops/kin/release-fixtures/` to `main`.
 
 ## Cut a desktop release
 
@@ -46,7 +46,7 @@ umask 077
 
 Create a dedicated Vercel project in the hosted-app scope and attach the update domain. It must serve public files without a Vercel login. Add the DNS records Vercel gives you and wait for HTTPS to work. Keep these settings in the build Mac's local configuration, not in Git:
 
-- Both shells: `KIN_UPDATES_URL` (the HTTPS URL ending in `/manifest`), `KIN_UPDATES_CODE_SIGNING_CERT` (absolute path to the public certificate), and optional `KIN_UPDATES_CHANNEL` (default `production`). Leave `T3CODE_MOBILE_UPDATES_ENABLED` unset or set it to `1`. Leave `T3CODE_MOBILE_OTLP_TRACES_TOKEN` and `EXPO_PUBLIC_OTLP_TRACES_TOKEN` unset; Expo's public config can include the ingest token.
+- Both shells: `KIN_UPDATES_URL` (the HTTPS URL ending in `/manifest`), `KIN_UPDATES_CODE_SIGNING_CERT` (absolute path to the public certificate), and optional `KIN_UPDATES_CHANNEL` (default `production`). Leave `T3CODE_MOBILE_UPDATES_ENABLED` unset or set it to `1`. The privacy policy says the phone app sends no crash reports, and a production build holds to it: it stops, naming the setting, if any mobile trace setting is set (`EXPO_PUBLIC_OTLP_TRACES_URL`, `_DATASET` or `_TOKEN`, or the same under `T3CODE_MOBILE_OTLP_TRACES_`), and it points crash reports at an address that never resolves even when `T3CODE_RELAY_URL` is set, since that setting is also the phone's T3 Connect relay. Development and preview builds keep both.
 - Publishing only: `KIN_UPDATES_PRIVATE_KEY` (path outside Git) and `KIN_UPDATES_VERCEL_PROJECT` (the dedicated feed project's name). Keep the key out of build directories and the native build shell. Vercel deploy never needs the key.
 
 Before running the local native build, go to the branded copy's `apps/mobile` and stage the public certificate. Expo's native plugin needs a project-relative path:
@@ -107,23 +107,24 @@ To roll back to earlier code rather than the installed bundle, check out the ear
 
 ## The release check
 
-| Stage        | Runs                                                                                                | Mode  |
-| ------------ | --------------------------------------------------------------------------------------------------- | ----- |
-| `static`     | `vp run check:changed <last release>`, including the Avalon Flow rules in `docs/kin/RULES.md`       | quick |
-| `models`     | `node scripts/kin-model.ts`, skipping models `static`'s `check:changed` already ran                 | quick |
-| `properties` | the `*.property.test.ts` files beside Avalon Flow's pure rules                                      | quick |
-| `lifecycle`  | every verify-kin lifecycle script (`run-all.sh --list`), shared across parallel instances           | quick |
-| `migrate`    | the last release's company database, started on this build, then `doctor` and two lifecycle scripts | full  |
-| `ui-fuzz`    | Bombadil as owner, co-owner, lead and member, 2 minutes each (`--fuzz-time`)                        | full  |
-| `lookbook`   | the [look book](kin-lookbook.md) captured and compared with the owner's accepted set                | full  |
+| Stage        | Runs                                                                                          | Mode  |
+| ------------ | --------------------------------------------------------------------------------------------- | ----- |
+| `static`     | `vp run check:changed <last release>`, including the Avalon Flow rules in `docs/kin/RULES.md` | quick |
+| `models`     | `node scripts/kin-model.ts`, skipping models `static`'s `check:changed` already ran           | quick |
+| `properties` | the `*.property.test.ts` files beside Avalon Flow's pure rules                                | quick |
+| `lifecycle`  | every verify-kin lifecycle script (`run-all.sh --list`), shared across parallel instances     | quick |
+| `migrate`    | each of the last three releases' company databases, started on this build, then checked       | full  |
+| `ui-fuzz`    | Bombadil as owner, co-owner, lead and member, 2 minutes each (`--fuzz-time`)                  | full  |
+| `lookbook`   | the [look book](kin-lookbook.md) captured and compared with the owner's accepted set          | full  |
 
 - Every failure becomes a finding with a fingerprint built from the stage, check, step, role and normalised message, so the same failure matches across runs. `findings.json` holds them.
-- By default a run is compared with the last release in `ops/kin/releases.json`. `--against <commit|findings.json>` picks another. A finding that is not in the baseline is NEW.
+- By default a run is compared with the last release in `ops/kin/releases.json` that a check recorded findings for. `--against <commit|findings.json>` picks another. A finding that is not in the baseline is NEW.
 - The exit is non-zero on any finding from a deterministic stage, and on a NEW fuzz finding. A deterministic failure stops the later stages unless you pass `--keep-going`. `--only <stage,…>` runs a subset.
 - `lookbook` makes each changed, new, missing or uncaptured screen a finding, so a release with a screen the owner hasn't seen fails until he accepts the set (`kin-lookbook accept`). It compares with `~/.kin-lookbook/accepted` (or `$KIN_LOOKBOOK_ACCEPTED`) and skips, saying so, on a machine that has none.
 - No model is called. Provider CLIs are stubbed on `PATH` for every stage, and the fuzz runner fails if any agent turn produced a token.
 - `lifecycle` splits the scripts across `--lifecycle-workers N` instances (default: a third of the cores, at most 4), each taking the next script left. A script that needs another's state lives in that script, so order across workers doesn't matter.
-- A `--full` run keeps `<dir>/<commit>/fixture`, the first lifecycle instance's company after its share of the scripts (all of them with `--lifecycle-workers 1`). The next release's `migrate` stage starts the new build on a copy of it. If the last release has no fixture, `migrate` is skipped and says so. Fuzz traces are deleted after summarising, unless you pass `--keep-traces`.
+- `migrate` takes the last three releases in `ops/kin/releases.json` (fewer when fewer exist) one at a time. It starts this build on a copy of each release's fixture and fails a release unless both migration heads reach this build's, `integrity_check` and `foreign_key_check` pass, no table has fewer rows than before (a table a migration empties on purpose goes in `TRIMMED_BY_MIGRATION` in the script), `doctor` passes, and two lifecycle scripts pass. Each finding names its release (`from <commit>`). A release with no fixture is a finding. Three releases take about eight minutes.
+- A fixture is `ops/kin/release-fixtures/<commit>.tar.gz`, made by `--add-release <commit> [--date YYYY-MM-DD]`. That command checks the commit out beside this checkout and seeds kin-verify's invented lifecycle company with that commit's own `kin-verify up`. It packs the database, the fake mail sign-ins and `seed.json` with machine paths replaced (about 250 KB), and appends the entry if it is missing. List releases in the order the host ran them. An entry it added has no findings, so it is never the comparison baseline. A `--full` run also keeps `<dir>/<commit>/fixture`, the first lifecycle instance's company, which `migrate` uses for a release with no committed fixture. Fuzz traces are deleted after summarising, unless you pass `--keep-traces`.
 
 ## What update.sh does on the host
 

@@ -23,6 +23,7 @@ import * as SqlClient from "effect/sql/SqlClient";
 import { quoteLine, cutText } from "../text.ts";
 import type { KinChatService } from "../chat/KinChatServiceKey.ts";
 import { KinEventQueue } from "../lead/KinEventQueue.ts";
+import { questionOutsideStamp, stampEvent } from "../lead/OutsideContent.ts";
 import { putBack, reversal } from "../lead/changeRows.ts";
 import { ownerLevel } from "../people/KinAccess.ts";
 import { holdFor, holdLine } from "../triggers/quietHold.ts";
@@ -387,6 +388,7 @@ const tellUndone = Effect.fn("KinDefaultTaken.tellUndone")(function* (
       KinEventQueueUnknownEvent: () => Effect.fail(notNow(taken.name)),
     }),
   );
+  yield* stampEvent(orgId, event.eventId, yield* questionOutsideStamp(orgId, taken.questionId));
 });
 
 const notNow = (name: string) =>

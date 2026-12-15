@@ -396,6 +396,8 @@ export function kinPatchWorkPage(
       }
     }
   }
+  // If a shown row left while more matching rows exist beyond the page, refill from the host.
+  if (ignoreTotal && page.more && records.length < heldCap) return null;
   // A held row that didn't change keeps its object, so nothing redraws it.
   const before = new Map(page.records.map((record) => [record.key, record]));
   const kept = records.map((record) => {

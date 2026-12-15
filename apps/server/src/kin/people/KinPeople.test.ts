@@ -61,6 +61,7 @@ import { personClock } from "../questions/openQuestions.ts";
 import { personHoldNow } from "../triggers/quietHold.ts";
 import { newCompanyProfileJson, readProfile, setProfile } from "../work/companyProfile.ts";
 import * as Records from "../work/KinRecords.ts";
+import * as TeamView from "../work/teamView.ts";
 import { money as moneySummary } from "../work/ownerMoney.ts";
 import { list as docsList } from "../work/ownerDocs.ts";
 import { KinPushSender, type KinPushNotification } from "../push/KinPushSender.ts";
@@ -1808,6 +1809,16 @@ it.effect(
         list.people.map((held) => held.personId),
         personId,
       );
+      // Gone, she has no place; her switches show the places a new link brings back.
+      const held = yield* TeamView.placesOf(orgId, personId);
+      assert.deepEqual(
+        [held.clients, held.money, held.reaches],
+        [false, false, { clients: false, money: false }],
+      );
+      assert.deepEqual(
+        list.places?.find((one) => one?.personId === personId),
+        { personId, clients: true, docs: true, money: true, leads: [] },
+      );
       // The way back: a new link from the owner returns the same person, as she was.
       const returned = yield* service.accept({ secret: (yield* link()).secret });
       assert.equal(returned.person.personId, personId);
@@ -2489,6 +2500,9 @@ it.effect(
         VALUES (${orgId}, 'mira-phone', ${mira.person.personId}, 'ios', 'production',
           ${mira.accepted.sessionId}, 0, 0)`;
 
+      // The wake-up may still be reading the last message when the body returns. `Effect.scoped`
+      // stops it before teamLayer closes the database, whose late reads would open a new SQLite
+      // reader (and its -shm file) while the temp folder is being removed.
       const seen = yield* Queue.unbounded<string>();
       yield* Layer.build(
         ChatWake.layer.pipe(
@@ -2747,7 +2761,7 @@ it.effect(
         "expired",
         "expired",
       ]);
-    }).pipe(Effect.provide(teamLayer)),
+    }).pipe(Effect.scoped, Effect.provide(teamLayer)),
 );
 
 const memberSession = (sessionId: AuthSessionId) => ({
@@ -3237,7 +3251,7 @@ it.effect(
       assert.deepStrictEqual(yield* role(asha.person.personId, chief), [
         { role: "member", leftAt: null },
       ]);
-    }).pipe(Effect.provide(teamLayer)),
+    }).pipe(Effect.scoped, Effect.provide(teamLayer)),
 );
 
 it.effect(
@@ -3481,7 +3495,7 @@ it.effect(
       yield* writable(mira, finance);
       yield* away(mira, "Mira", ["co_owner", "member"]);
       yield* writable(mira, finance);
-    }).pipe(Effect.provide(teamLayer)),
+    }).pipe(Effect.scoped, Effect.provide(teamLayer)),
 );
 
 it.effect.each([

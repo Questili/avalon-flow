@@ -23,6 +23,8 @@ export const rules: Record<string, string> = {
   AccountFailIsTrue:
     "When the card says a post wasn't sent because its account left the group, the service really holds nothing for it.",
   PostedIsTrue: "The card says Posted only for a post the service posted.",
+  ScheduledIsTrue:
+    "When the card says Scheduled with no warning, the service still holds a live post for it.",
   RetryNeverLate:
     "Retry checks a previous attempt or sends a missed post now; it never fails as late again.",
   ConfirmedSettles:
@@ -92,6 +94,11 @@ export const variants = [
     breaks: "ConfirmedSettles",
     what: "after a restart the pass skips a post an earlier attempt touched",
   },
+  {
+    name: "edit-no-claim",
+    breaks: "ScheduledIsTrue",
+    what: "editing a scheduled post cancels at the service without marking it unconfirmed first, so a lost reply or crash leaves the card saying Scheduled",
+  },
 ];
 
 const card: Record<string, string> = {
@@ -133,7 +140,9 @@ export const state = (vars: Vars) => {
               : "Failed, with Retry"
       : st === "undoing" && why === "undo-unknown"
         ? "Unknown: Undo not confirmed"
-        : (card[st] ?? st);
+        : st === "scheduled" && why === "edit-unknown"
+          ? "Unknown: edit cancel not confirmed"
+          : (card[st] ?? st);
   return service === undefined || ["none", "draft", "proposed", "removed"].includes(st)
     ? says
     : `${says} · service: ${service}`;
@@ -147,6 +156,14 @@ export const step = (action: string, from: Vars, to: Vars) => {
       return "Social drafts the post";
     case "AgentEdits":
       return "Social edits the post";
+    case "EditCancels":
+      return "Avalon Flow cancels the scheduled post at the service for the edit";
+    case "EditSaves":
+      return "Avalon Flow saves the edited post and reopens Confirm";
+    case "EditCancelLost":
+      return "The cancel reply for the edit is lost";
+    case "EditSaveFailed":
+      return "Saving the edit fails after the service cancelled the post";
     case "ShowWeek":
       return "Social puts the week on a card";
     case "OwnerRemoves":
