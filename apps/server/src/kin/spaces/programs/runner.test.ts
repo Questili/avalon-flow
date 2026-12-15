@@ -25,6 +25,7 @@ import { CodingAgentCall } from "../../work/keyCall.ts";
 import * as Deals from "../../work/deals.ts";
 import * as LeadWork from "../../work/leadWork.ts";
 import * as KinWork from "../../work/ownerWork.ts";
+import * as OwnerDocs from "../../work/ownerDocs.ts";
 import { defineList, proposalFor } from "../../work/registers.ts";
 import * as KinShell from "../../shell/KinShell.ts";
 import * as KinSpaces from "../KinSpaces.ts";
@@ -1744,12 +1745,18 @@ it.effect(
           fields: [{ label: "Renewal", type: "date" }],
         });
         yield* defineList(orgId, privateList, 0);
-        const denied = yield* Effect.flip(
-          propose(actor(ctx), "private", {
-            draft: { ...def, start: { ...def.start, list: `list:${privateList.id}` } },
-          }),
-        );
-        assert.strictEqual(reasonOf(denied), "not_allowed");
+        // A private list is watched only on a date, and only to make owner-level tasks.
+        for (const draft of [
+          { ...def, start: { when: "created", list: `list:${privateList.id}` } },
+          {
+            ...def,
+            start: { ...def.start, list: `list:${privateList.id}` },
+            steps: [{ action: "createEntry", with: { list: `list:${list.id}`, title: "Copy" } }],
+          },
+        ] as const) {
+          const denied = yield* Effect.flip(propose(actor(ctx), "private", { draft }));
+          assert.strictEqual(reasonOf(denied), "not_allowed");
+        }
         yield* create("Aspen", "2026-11-01", list.id);
         yield* create("Beech", "2026-11-01T23:59", list.id);
         yield* sql`WITH RECURSIVE nums(n) AS (VALUES(1) UNION ALL SELECT n+1 FROM nums WHERE n<19998)
@@ -1776,6 +1783,122 @@ it.effect(
         assert.deepStrictEqual(yield* pending, [{ n: 19936 }]);
         yield* act(ctx, id, 4, "pause", "hold");
         assert.deepStrictEqual(yield* pending, [{ n: 0 }]);
+      }).pipe(Effect.provide(TestClock.layer())),
+    ),
+);
+
+it.effect(
+  "a date workflow on a private list makes Only me tasks, for owner level and the teammate it names",
+  () =>
+    run((ctx) =>
+      Effect.gen(function* () {
+        const { create, records, writer } = yield* calendar(ctx);
+        const { orgId, personId, sql } = ctx;
+        yield* TestClock.setTime(Date.parse("2026-11-02T14:00:00Z"));
+        yield* forZoya(ctx);
+        yield* sql`INSERT INTO kin_people (person_id, org_id, handle, display_name, access, created_at)
+          VALUES ('meera', ${orgId}, 'meera', 'Invented Meera', 'co_owner', ${at})`;
+        const vendors = yield* proposalFor(orgId, {
+          name: "Vendor contracts",
+          amount: true,
+          fields: [{ label: "Renewal", type: "date" }],
+        });
+        yield* defineList(orgId, vendors, 0);
+        const lumen = yield* create("Lumen Cloud", "2026-11-01", vendors.id);
+        assert.strictEqual(lumen.sensitive, 1);
+        // A person's own label stays theirs: no workflow reads it.
+        const marked = yield* create("Harbour Print", "2026-11-01", vendors.id);
+        yield* records.update(orgId, writer, marked.key, { sensitive: true }, marked.rev);
+        const renegotiate: Process = {
+          name: "Renegotiate before renewal",
+          start: { when: "date", list: `list:${vendors.id}`, field: "renewal", days: 1 },
+          steps: [
+            {
+              action: "createTask",
+              with: {
+                title: { calculation: "join", values: ["Renegotiate ", { field: "title" }] },
+              },
+            },
+            {
+              action: "createTask",
+              with: { title: "Check vendor terms", assignee: "Invented Zoya" },
+            },
+            {
+              action: "createTask",
+              with: { title: "Approve renewal", assignee: "Invented Meera" },
+            },
+          ],
+        };
+        // Before it is on, the maker reads who sees what, field by field.
+        const preview = yield* propose(actor(ctx), "sample", {
+          preview: {
+            ...renegotiate,
+            steps: [
+              {
+                action: "createTask",
+                with: { title: "Check vendor terms", assignee: "Invented Zoya" },
+              },
+            ],
+          },
+          example: { renewal: "2026-11-01" },
+        });
+        assert.include(
+          preview.workflow.summary!,
+          "It watches a private list: only owners and co-owners see this workflow, and each task it makes is marked Only me.\nInvented Zoya will see only the tasks given to them: the plain title and notes written here, and nothing from the list.\nChecks eligible private entries",
+        );
+        assert.include(
+          preview.workflow.summary!,
+          '1. Create a private task for "Invented Zoya" titled "Check vendor terms".',
+        );
+        const { id } = yield* activated(ctx, renegotiate);
+        yield* tick(orgId);
+        yield* drain(orgId);
+        const made = yield* sql<{
+          title: string;
+          holder: string;
+          sensitive: number;
+          markedBy: string;
+          teamShared: number;
+        }>`SELECT title, owner_id AS holder, sensitive, marked_by_person_id AS "markedBy",
+            team_shared AS "teamShared"
+          FROM kin_records WHERE org_id = ${orgId} AND register_id = 'work' ORDER BY rowid`;
+        const only = { sensitive: 1, markedBy: personId, teamShared: 0 };
+        assert.deepStrictEqual(made, [
+          { title: "Renegotiate Lumen Cloud", holder: personId, ...only },
+          { title: "Check vendor terms", holder: "zoya", ...only },
+          { title: "Approve renewal", holder: "meera", ...only },
+        ]);
+        const [run] = yield* runs(ctx, id);
+        assert.strictEqual(run?.status, "done");
+        assert.strictEqual(run?.outcome, "Completed");
+
+        // Zoya, a member, has the one task she was named for, and nothing else: no other task,
+        // no entry or amount, no workflow, no search hit.
+        const zoya = { _tag: "person" as const, orgId, personId: KinPersonId.make("zoya") };
+        const listed = yield* KinWork.list([zoya], { orgId, list: "work" });
+        assert.deepStrictEqual(
+          listed.records.map((record) => record.title),
+          ["Check vendor terms"],
+        );
+        assert.deepStrictEqual(
+          (yield* KinWork.list([zoya], { orgId, list: vendors.id })).records,
+          [],
+        );
+        const keys = yield* sql<{ key: string }>`SELECT key FROM kin_records
+          WHERE org_id = ${orgId} AND register_id IN ('work', ${vendors.id})
+            AND title <> 'Check vendor terms'`;
+        for (const { key } of keys)
+          assert.include(yield* Effect.flip(KinWork.get([zoya], { orgId, key })), {
+            reason: "not_found",
+          });
+        assert.notProperty(yield* KinSpaces.view([zoya], { orgId, space: "tasks" }), "processes");
+        const owner = { _tag: "person" as const, orgId, personId };
+        assert.lengthOf(
+          (yield* KinSpaces.view([owner], { orgId, space: "tasks" })).processes ?? [],
+          1,
+        );
+        const found = yield* OwnerDocs.search([zoya], { orgId, text: "Lumen", closed: true });
+        assert.deepStrictEqual(found.hits, []);
       }).pipe(Effect.provide(TestClock.layer())),
     ),
 );

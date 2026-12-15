@@ -124,6 +124,7 @@ import { live as liveKey } from "../tasksKey/TasksKeys.ts";
 import { staleAsksStranded } from "../connections/strandedAsks.ts";
 import { liveScopes } from "../access/liveScopes.ts";
 import { leaverBack, leaverCards, leaverChatOwn } from "./leaver.ts";
+import { tellOwnersOrphaned } from "../spaces/programs/message.ts";
 import { pruneTaskChatsForLostAccess } from "../work/taskDiscuss.ts";
 import { personConnections, revokeMailboxes } from "../connections/ConnectionRows.ts";
 import { KinConnections, MAILBOX_GONE } from "../connections/ConnectionsService.ts";
@@ -1820,6 +1821,11 @@ export const make = Effect.gen(function* () {
         widgetId: KinWidgetId.make(widgetId),
         outcome: { title: "Closed", text: `Closed: ${why}` },
       });
+    yield* tellOwnersOrphaned(orgId, gone).pipe(
+      Effect.provideService(SqlClient.SqlClient, sql),
+      Effect.provideService(KinChatService, chats.value),
+      Effect.mapError(toPersistenceSqlError("KinPeople.orphanedWorkflows")),
+    );
   });
   const setGithubLogin = Effect.fn("KinPeople.setGithubLogin")(function* (
     session: AuthenticatedSession,

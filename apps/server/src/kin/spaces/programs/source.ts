@@ -31,7 +31,14 @@ import {
 import { workflowClient, availableClient } from "./scope.ts";
 import { workflowRecord } from "./recordAccess.ts";
 import { DEAL_WON, eventSource, processGuide } from "./validate.ts";
-import { visitProcess, type Start, type Process, type Value, type Values } from "./model.ts";
+import {
+  visitProcess,
+  writesTeamEntries,
+  type Start,
+  type Process,
+  type Value,
+  type Values,
+} from "./model.ts";
 import { FORBIDDEN_KEYS, defineOwnValue } from "./values.ts";
 
 const TEAM_SAFE_VIEWER = viewerOfPeople([]);
@@ -81,7 +88,12 @@ interface ResolvedSource {
   readonly plan: CustomPlan | null;
   readonly allowedFields: ReadonlySet<string>;
   readonly fieldKinds: ReadonlyMap<string, FieldDef["type"] | "link-clients" | "link-projects">;
+  /** A custom list only owner-level people see: its workflow's work stays with them. */
+  readonly owners?: true;
 }
+
+const PRIVATE_LIST_STEPS =
+  "A workflow on a private list only makes tasks for owners and co-owners, asks for review or messages its maker.";
 
 const resolveSource = Effect.fn("KinPrograms.resolveSource")(function* (
   orgId: KinOrgId,
@@ -133,9 +145,17 @@ const resolveSource = Effect.fn("KinPrograms.resolveSource")(function* (
     } satisfies ResolvedSource;
   }
 
-  const customDef = yield* resolveCustomRegister(orgId, KIN_OWNER_LEVEL, list);
+  const teamDef = yield* resolveCustomRegister(orgId, KIN_OWNER_LEVEL, list);
+  // Created and changed starts are queued by a trigger that skips sensitive entries.
+  const ownersDef =
+    teamDef === null && start.when === "date"
+      ? yield* resolveCustomRegister(orgId, KIN_OWNER_LEVEL, list, "owners")
+      : null;
+  const customDef = teamDef ?? ownersDef;
   if (customDef === null) {
-    return yield* refused("That list is not an accessible team list.");
+    return yield* refused(
+      "That list is not an accessible team list. On a private list a workflow starts from a date.",
+    );
   }
   // Project with a non-money team viewer so amount, money, sensitive, file and retired fields never leak.
   const plan = yield* customPlan(orgId, TEAM_SAFE_VIEWER, customDef);
@@ -160,6 +180,7 @@ const resolveSource = Effect.fn("KinPrograms.resolveSource")(function* (
     plan,
     allowedFields: allowed,
     fieldKinds,
+    ...(ownersDef === null ? {} : { owners: true as const }),
   } satisfies ResolvedSource;
 });
 
@@ -178,7 +199,7 @@ const checkedSource = Effect.fn("SpaceProcesses.checkedSource")(function* (
   orgId: KinOrgId,
   process: Process,
 ) {
-  const source = yield* resolveSource(orgId, process.start);
+  const source: ResolvedSource = yield* resolveSource(orgId, process.start);
   for (const field of referencedFields(process)) {
     if (!source.allowedFields.has(field)) {
       return yield* refused(`Field "${field.slice(0, 40)}" is not accessible to this workflow.`);
@@ -193,18 +214,21 @@ const checkedSource = Effect.fn("SpaceProcesses.checkedSource")(function* (
     source.fieldKinds.get(start.field) !== "date"
   )
     return yield* invalid("Choose the due date or a shared date field on this list.");
+  if (source.owners && writesTeamEntries(process)) return yield* refused(PRIVATE_LIST_STEPS);
   return source;
 });
 
+/** Whether the workflow reads a private list, so its work must stay with owner-level people. */
 export const validateInputs = Effect.fn("SpaceProcesses.validateInputs")(function* (
   orgId: KinOrgId,
   process: Process,
 ) {
   if ("list" in process.start) {
-    yield* checkedSource(orgId, process);
+    return { owners: (yield* checkedSource(orgId, process)).owners === true };
   } else if (referencedFields(process).size) {
     return yield* invalid("Choose a record change to use record fields in this workflow.");
   }
+  return { owners: false };
 });
 
 type SafeLinks = ReadonlyMap<string, string>;
@@ -355,12 +379,13 @@ export const eventInputs = Effect.fn("KinPrograms.eventInputs")(function* (
     orgId,
     personId,
     source.list === "deals" ? { wonDealId: change.recordId } : { recordId: change.recordId },
+    source.owners ? source.registerId : undefined,
   );
   if (!row && source.list === "deals") return yield* unavailableDeal;
   if (row === undefined) return yield* missing("That record is no longer available.");
   if (row === null) return yield* refused("That record is not available to this workflow.");
   if (row.registerId !== source.registerId) return null;
-  if (source.customDef !== null) {
+  if (source.customDef !== null && !source.owners) {
     const teamSince = source.customDef.teamSince;
     if (typeof teamSince !== "number" || row.createdAt < teamSince)
       return yield* refused("Private list entries cannot be read by this workflow.");

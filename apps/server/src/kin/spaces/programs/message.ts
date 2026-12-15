@@ -17,7 +17,7 @@ import { chatSharedSql } from "../../chat/sharing.ts";
 import { directKey } from "../../lead/LeadAccess.ts";
 import { CHIEF_OF_STAFF_DOMAIN } from "../../lead/orgLeads.ts";
 import { turnThreadSql } from "../../lead/turnThread.ts";
-import { ownerLevelSql } from "../../people/KinAccess.ts";
+import { isOwnerLevelSql, ownerLevelSql } from "../../people/KinAccess.ts";
 import { sha256Hex } from "../../shortHash.ts";
 
 const notPrivate = new KinChatError({
@@ -114,4 +114,40 @@ export const sendPrivate = Effect.fn("KinPrograms.sendPrivate")(function* (input
       return sent.messageId;
     }),
   );
+});
+
+/**
+ * Someone's owner level was just taken, and with it the rights their workflows ran with (the
+ * K300 trigger pauses them). Each owner-level person still here is told, once per workflow.
+ */
+export const tellOwnersOrphaned = Effect.fn("KinPrograms.tellOwnersOrphaned")(function* (
+  orgId: KinOrgId,
+  maker: { readonly personId: KinPersonId; readonly displayName: string },
+) {
+  const sql = yield* SqlClient.SqlClient;
+  const made = yield* sql<{ id: string; rev: number; name: string }>`
+    SELECT p.process_id AS id, p.rev, json_extract(v.body, '$.name') AS name
+    FROM kin_space_processes p JOIN kin_process_versions v USING(org_id,process_id,version)
+    WHERE p.org_id = ${orgId} AND p.person_id = ${maker.personId} AND p.status = 'paused'
+    ORDER BY p.process_id`;
+  if (!made.length) return;
+  const chiefs = yield* sql<{ personId: KinPersonId; agentId: KinAgentId; domain: string }>`
+    SELECT a.owner_person_id AS "personId", a.agent_id AS "agentId", l.domain
+    FROM kin_agents a JOIN kin_leads l ON l.org_id = a.org_id AND l.agent_id = a.agent_id
+    JOIN kin_people o ON o.org_id = a.org_id AND o.person_id = a.owner_person_id
+    WHERE a.org_id = ${orgId} AND a.role = 'lead' AND a.retired_at IS NULL
+      AND o.removed_at IS NULL AND ${sql.literal(isOwnerLevelSql("o"))}
+    ORDER BY a.owner_person_id, a.agent_id`;
+  for (const flow of made)
+    for (const chief of chiefs) {
+      if (kinCharacterSeat(chief.domain) !== CHIEF_OF_STAFF_DOMAIN) continue;
+      // The change stands even if someone's Chief chat can't take the line.
+      yield* sendPrivate({
+        orgId,
+        personId: chief.personId,
+        agentId: chief.agentId,
+        token: `orphaned:${flow.id}:${flow.rev}`,
+        text: `“${flow.name}” is paused: ${maker.displayName} is no longer an owner or co-owner, so it can’t run for them. You can remove it from its Space.`,
+      }).pipe(Effect.ignore);
+    }
 });
