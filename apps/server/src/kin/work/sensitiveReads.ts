@@ -4,6 +4,7 @@ import * as Context from "effect/Context";
 import * as Effect from "effect/Effect";
 import * as SqlClient from "effect/sql/SqlClient";
 
+import { LISTS } from "./lists.ts";
 import { sensitiveNow } from "./recordRows.ts";
 
 export type SensitiveMark = { readonly orgId: KinOrgId; readonly wakeupId: string };
@@ -88,6 +89,10 @@ const hasOwnValue = (object: object, key: string): boolean => {
 };
 
 const hasSensitiveField = (object: object): boolean => {
+  // Only custom lists (`builtIn === null`, which emit `listName` and a non-built-in `list` id).
+  if (typeof Reflect.get(object, "listName") !== "string") return false;
+  const list = Reflect.get(object, "list");
+  if (typeof list !== "string" || list in LISTS) return false;
   const names = Reflect.get(object, "sensitiveFields");
   if (!Array.isArray(names) || names.length === 0) return false;
   const nested = Reflect.get(object, "fields");

@@ -40,7 +40,9 @@ const workFact = (
   ctx: SenseContext,
   row: EntryRow,
   fact: Pick<SensedFact, "sense" | "key" | "since" | "consequence" | "wake"> &
-    Partial<Pick<SensedFact, "measure" | "actor" | "yours" | "section" | "sensitive">>,
+    Partial<
+      Pick<SensedFact, "measure" | "actor" | "yours" | "section" | "sensitive" | "hideNumber">
+    >,
 ): SensedFact => ({
   family: "work",
   subject: entrySubject(row),
@@ -319,8 +321,7 @@ const entrySenses = Effect.fn("KinPulse.entrySenses")(function* (
   for (const def of yield* sectionLists(orgId)) {
     const section = KinShell.listSectionId(def.id);
     const hidden = new Set(sensitiveKeys(def));
-    const numberSensitive = (row: EntryRow) =>
-      hidden.has("number") && typeof row.number === "string" && row.number.trim() !== "";
+    const hideNumber = hidden.has("number") ? ({ hideNumber: true as const } as const) : {};
     // A field the list really has wins; else `date` is each entry's own date (`OWN_DATE`).
     const field = def.fields.some((one) => one.key === def.remindOn) ? def.remindOn : undefined;
     const remind = field;
@@ -371,7 +372,8 @@ const entrySenses = Effect.fn("KinPulse.entrySenses")(function* (
         section,
         wake: "sweep" as const,
         sense: "entry_late" as const,
-        sensitive: remindSensitive || numberSensitive(row),
+        sensitive: remindSensitive,
+        ...hideNumber,
       };
       if (due <= at - toMs(grace))
         facts.push(
@@ -438,7 +440,8 @@ const entrySenses = Effect.fn("KinPulse.entrySenses")(function* (
           since: iso(row.updatedAt),
           consequence: `${label(check.field)} is ${value}, ${side} ${typeof other === "number" ? other : `${label(other)} (${limit})`}.`,
           wake: "sweep",
-          sensitive: checkSensitive || numberSensitive(row),
+          sensitive: checkSensitive,
+          ...hideNumber,
         }),
       );
     }

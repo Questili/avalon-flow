@@ -199,6 +199,7 @@ const withStored = (
     quietForMs: _quietForMs,
     endsAt: _endsAt,
     section: _section,
+    hideNumber: _hideNumber,
     overflow: _overflow,
     extraSection: _extraSection,
     paymentChoice: _paymentChoice,
@@ -254,6 +255,7 @@ export const standingNow = Effect.fn("KinPulse.standingNow")(function* (
       yours: _yours,
       quietForMs: _quietForMs,
       section: _section,
+      hideNumber: _hideNumber,
       overflow: _overflow,
       extraSection: _extraSection,
       paymentChoice: _paymentChoice,
@@ -417,8 +419,10 @@ const visibleTo = Effect.fn("KinPulse.visibleTo")(function* (
       named.add(row.key);
   const work = shown.map((fact) => {
     const { projectKey, projectTitle, clientKey, clientTitle, ...rest } = fact.scope;
+    const { number: _number, ...plainSubject } = fact.subject;
     return {
       ...fact,
+      ...(fact.hideNumber ? { subject: plainSubject } : {}),
       scope: {
         ...rest,
         ...(projectKey !== undefined && named.has(projectKey) ? { projectKey, projectTitle } : {}),
@@ -598,6 +602,7 @@ const tellHolders = Effect.fn("KinPulse.tellHolders")(function* (
       yours: _yours,
       quietForMs: _quietForMs,
       section: _section,
+      hideNumber: _hideNumber,
       overflow: _overflow,
       extraSection: _extraSection,
       paymentChoice: _paymentChoice,

@@ -4742,11 +4742,21 @@ describe("list sections", () => {
           fields: [{ key: "bookedFor", label: "Booked for", type: "date", sensitive: false }],
           remindOn: "bookedFor",
         });
+        yield* defineList("policies", "POL", {
+          team: true,
+          teamSince: 0,
+          fields: [
+            { key: "renewOn", label: "Renew on", type: "date", sensitive: false },
+            { key: "number", label: "Policy number", type: "text", sensitive: true },
+          ],
+          remindOn: "renewOn",
+        });
         yield* showLists(1, [
           { id: "list:margins", on: true },
           { id: "list:floors", on: true },
           { id: "list:reviews", on: true },
           { id: "list:bookings", on: true },
+          { id: "list:policies", on: true },
         ]);
         yield* insert({
           id: "MRG-1",
@@ -4776,12 +4786,20 @@ describe("list sections", () => {
           ownerId: mate,
           fields: JSON.stringify({ bookedFor: "2026-11-02" }),
         });
+        yield* insert({
+          id: "POL-1",
+          list: "policies",
+          ownerKind: "person",
+          ownerId: mate,
+          fields: JSON.stringify({ renewOn: "2026-11-02", number: "POL-SECRET-99" }),
+        });
         const at = B + 3 * DAY + 12 * HOUR;
         yield* TestClock.setTime(at);
         const marginKey = "entry_check:MRG-1:margin:below=20";
         const floorKey = "entry_check:FLR-1:onHand:below=secretFloor";
         const reviewKey = `entry_late:REV-1:due=${B + 2 * DAY - 1}`;
         const bookingKey = `entry_late:BK-1:due=${B + 2 * DAY - 1}`;
+        const policyKey = `entry_late:POL-1:due=${B + 2 * DAY - 1}`;
 
         // Owner and co-owner see every fact, with hidden-field facts marked sensitive.
         const ownerRead = (yield* read(at, { _tag: "owner" })).facts.filter((fact) =>
@@ -4791,12 +4809,17 @@ describe("list sections", () => {
           ownerRead.map((fact) => [fact.key, fact.sensitive]),
           [
             [bookingKey, false],
+            [policyKey, false],
             [reviewKey, true],
             [floorKey, true],
             [marginKey, true],
           ],
         );
-        const openEntryKeys = (personId: KinPersonId, ownerLevel: boolean) =>
+        assert.strictEqual(
+          ownerRead.find((fact) => fact.key === policyKey)?.subject.number,
+          "POL-SECRET-99",
+        );
+        const openEntryFacts = (personId: KinPersonId, ownerLevel: boolean) =>
           KinOpen.compute({
             orgId,
             viewer: { personId, ownerLevel },
@@ -4804,43 +4827,56 @@ describe("list sections", () => {
             acceptSenses: ["entry_late", "entry_check"],
           }).pipe(
             Effect.map((page) =>
-              page.rows
-                .filter(
-                  (row) => row.item._tag === "fact" && row.item.fact.sense.startsWith("entry_"),
-                )
-                .map((row) => (row.item._tag === "fact" ? row.item.fact.key : "")),
+              page.rows.flatMap((row) =>
+                row.item._tag === "fact" && row.item.fact.sense.startsWith("entry_")
+                  ? [row.item.fact]
+                  : [],
+              ),
             ),
           );
         for (const ownerPerson of [owner, coOwner]) {
-          assert.sameMembers(yield* openEntryKeys(ownerPerson, true), [
-            bookingKey,
-            reviewKey,
-            floorKey,
-            marginKey,
-          ]);
-        }
-
-        // Plain member and Money teammate see only the plain-date booking fact in Pulse and Home.
-        for (const nonOwner of [mate, moneyMate]) {
-          assert.deepStrictEqual(
-            (yield* entryFacts(at, { _tag: "people", people: [nonOwner] })).map((fact) => fact.key),
-            [bookingKey],
+          assert.sameMembers(
+            (yield* openEntryFacts(ownerPerson, true)).map((fact) => fact.key),
+            [bookingKey, policyKey, reviewKey, floorKey, marginKey],
           );
-          assert.deepStrictEqual(yield* openEntryKeys(nonOwner, false), [bookingKey]);
         }
 
-        // Holder notices / pushes tell the member only the plain booking, never hidden values or "private task".
+        // Plain member and Money teammate see the plain-date booking and POL-1 (without its hidden number), never hidden-field facts.
+        for (const nonOwner of [mate, moneyMate]) {
+          const memberPulse = (yield* read(at, {
+            _tag: "people",
+            people: [nonOwner],
+          })).facts.filter((fact) => fact.sense.startsWith("entry_"));
+          assert.sameMembers(
+            memberPulse.map((fact) => fact.key),
+            [bookingKey, policyKey],
+          );
+          assert.isUndefined(memberPulse.find((fact) => fact.key === policyKey)?.subject.number);
+          const memberHome = yield* openEntryFacts(nonOwner, false);
+          assert.sameMembers(
+            memberHome.map((fact) => fact.key),
+            [bookingKey, policyKey],
+          );
+          assert.isUndefined(memberHome.find((fact) => fact.key === policyKey)?.subject.number);
+        }
+
+        // Holder notices / pushes tell the member BK-1 and POL-1 without its hidden number, never hidden values or "private task".
         const ticked = yield* KinPulse.tick(orgId, at);
-        assert.deepStrictEqual(
+        assert.sameDeepMembers(
           ticked.told.filter((one) => one.to === mate && one.key.startsWith("entry_")),
-          [{ agentId: chief, to: mate, key: bookingKey }],
+          [
+            { agentId: chief, to: mate, key: bookingKey },
+            { agentId: chief, to: mate, key: policyKey },
+          ],
         );
         const notices = (yield* mateNotices).join("\n");
         assert.include(notices, "BK-1");
+        assert.include(notices, "POL-1");
         for (const secret of [
           "MRG-1",
           "FLR-1",
           "REV-1",
+          "POL-SECRET-99",
           "Margin",
           "Secret",
           "12",
