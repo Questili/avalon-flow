@@ -8672,6 +8672,64 @@ it.effect("on a team list whoever holds an entry may still archive it or give it
   }).pipe(Effect.provide(bookingLayer)),
 );
 
+it.effect(
+  "an entry of a company list goes only to someone who can see that list, by any route",
+  () =>
+    Effect.gen(function* () {
+      yield* bookingList();
+      yield* turn();
+      const sql = yield* SqlClient.SqlClient;
+      const holder = (key: string) =>
+        sql<{ held: string }>`SELECT owner_kind || ':' || owner_id AS held FROM kin_records
+        WHERE org_id = ${orgId} AND key = ${key}`.pipe(Effect.map(([one]) => one?.held));
+      const count = sql<{ n: number }>`SELECT COUNT(*) AS n FROM kin_records
+      WHERE org_id = ${orgId} AND register_id = 'bookings'`.pipe(Effect.map(([one]) => one?.n));
+      const viaAgent = (title: string, owner: string) =>
+        LeadWork.create(scopeOf(lead), {
+          sourceEventId: "ask-event",
+          records: [{ list: bookings.list, title, owner }],
+        });
+      const giveTo = (key: string, personId: KinPersonId) =>
+        OwnerWork.assign([owner], { orgId, key, to: { _tag: "person", personId } });
+      const closed =
+        'Zoya can\'t see Bookings. Turn on "The team works on this list" in its settings first, or pick someone who can see it.';
+      // Bookings isn't the team's: Zoya, a member, is refused by the agent and on screen alike.
+      assert.include(yield* Effect.flip(viaAgent("Invented camera", "Zoya")), {
+        reason: "not_allowed",
+        message: closed,
+      });
+      assert.strictEqual(yield* count, 0);
+      const camera = yield* book("Invented camera");
+      assert.deepStrictEqual(yield* flipped(giveTo(camera.key, zoya.personId)), [
+        "not_allowed",
+        closed,
+      ]);
+      assert.include(
+        yield* Effect.flip(
+          LeadWork.update(scopeOf(lead), {
+            sourceEventId: "ask-event",
+            key: camera.key,
+            owner: "Zoya",
+          }),
+        ),
+        { reason: "not_allowed", message: closed },
+      );
+      assert.strictEqual(yield* holder(camera.key), `person:${ownerId}`);
+      // An owner-level person sees every company list: Meera, a co-owner, takes it either way.
+      const tripod = (yield* viaAgent("Invented tripod", "Meera")).records[0]!;
+      assert.strictEqual(yield* holder(tripod.key), `person:${meera.personId}`);
+      yield* giveTo(camera.key, meera.personId);
+      assert.strictEqual(yield* holder(camera.key), `person:${meera.personId}`);
+      // Open to the team, Zoya sees it, so she takes it by either route.
+      yield* storedTeamList();
+      const lens = (yield* viaAgent("Invented lens", "Zoya")).records[0]!;
+      assert.strictEqual(yield* holder(lens.key), `person:${zoya.personId}`);
+      const strap = yield* book("Invented strap");
+      yield* giveTo(strap.key, zoya.personId);
+      assert.strictEqual(yield* holder(strap.key), `person:${zoya.personId}`);
+    }).pipe(Effect.provide(bookingLayer)),
+);
+
 it.effect("a team list assigned to Money follows the company's Money section", () =>
   Effect.gen(function* () {
     yield* bookingList();

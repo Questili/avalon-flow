@@ -204,6 +204,7 @@ import {
   crmSees,
   teamPairs,
   personSees,
+  teamListOf,
   legacySeenBy,
   listMoneySeenBy,
   notesSeenBy,
@@ -1869,6 +1870,40 @@ const make = Effect.gen(function* () {
   });
 
   /**
+   * Whoever is given an entry of one of the company's lists can open it there, as an owner-level
+   * person always can; else they would hold what they can't find. Kin's own copies keep their holder.
+   */
+  const holderSees = Effect.fn("KinRecords.holderSees")(function* (
+    orgId: KinOrgId,
+    writer: Writer,
+    row: RecordRow,
+  ) {
+    if (
+      writer.actor._tag === "system" ||
+      row.ownerKind !== "person" ||
+      TEAM_LIST_RESERVED.includes(row.registerId)
+    )
+      return;
+    const [unseen] = yield* sql<{ name: string; list: string; open: number }>`SELECT
+        p.display_name AS name, g.name AS list, ${teamListOf(sql, "open")} AS open
+      FROM kin_records r
+      JOIN kin_people p ON p.org_id = r.org_id AND p.person_id = r.owner_id
+      JOIN kin_registers g ON g.org_id = r.org_id AND g.register_id = r.register_id
+      WHERE r.org_id = ${orgId} AND r.record_id = ${row.recordId}
+        AND NOT ${sql.literal(isOwnerLevelSql("p"))}
+        AND NOT ${personSees(sql, KinPersonId.make(row.ownerId))}`;
+    if (unseen === undefined) return;
+    const name = unseen.name.trim() || "They";
+    return yield* new KinChatError({
+      reason: "not_allowed",
+      message:
+        unseen.open === 1
+          ? `${name} can't see ${row.key}. Pick someone who can see it.`
+          : `${name} can't see ${unseen.list}. Turn on "The team works on this list" in its settings first, or pick someone who can see it.`,
+    });
+  });
+
+  /**
    * Who a write leaves on a task besides its holder (`fields.alsoOn`): someone here, each once, at
    * most `KIN_WORK_ALSO_ON_MAX`, never the holder. Given to someone on it, they come off it. An
    * agent with no person asking in its turn may not change it: being put on one is no one's ask.
@@ -2706,6 +2741,7 @@ const make = Effect.gen(function* () {
         const result = yield* insert(orgId, writer, input, { wake: true });
         if (!result.created && result.row.state === "dropped" && input.state !== "dropped")
           return yield* undoneRetry("entry");
+        if (result.created) yield* holderSees(orgId, writer, result.row);
         if (
           result.created &&
           result.row.registerId === "contacts" &&
@@ -3953,6 +3989,7 @@ const make = Effect.gen(function* () {
         }
         const updated = yield* byId(orgId, row.recordId).pipe(provideSql);
         if (updated === undefined) return yield* unavailable;
+        if (reassigned !== undefined) yield* holderSees(orgId, writer, updated);
         if (!patch.mistaken && !isClosed(row.state) && isClosed(updated.state))
           yield* spawnNext(orgId, writer, updated);
         if (
