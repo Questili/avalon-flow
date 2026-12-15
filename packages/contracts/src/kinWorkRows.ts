@@ -322,6 +322,10 @@ export function kinPatchWorkPage(
   page: KinWorkHeldPage,
   input: Omit<KinWorkListInput, "orgId">,
   rows: KinWorkRows,
+  options?: {
+    /** Callers that use only the held `records` (not `total`) can skip refetching when an unloaded row changes outside them. */
+    readonly ignoreTotal?: boolean | undefined;
+  },
 ): {
   readonly page: KinWorkHeldPage;
   /** Rows came into or left what is held. */
@@ -340,6 +344,8 @@ export function kinPatchWorkPage(
     };
   const list = input.list ?? "work";
   const dueFirst = input.dueBy !== undefined;
+  const ignoreTotal = options?.ignoreTotal === true;
+  const heldCap = page.records.length;
   const records = [...page.records];
   let { total } = page;
   const known = new Map(page.known);
@@ -368,10 +374,10 @@ export function kinPatchWorkPage(
     )
       was = false;
     else if (!page.more) was = false;
-    if (was === undefined) return null;
+    if (was === undefined && !ignoreTotal) return null;
     const now = entry.record === null ? false : kinWorkMatches(input, entry.record);
     if (now === undefined) return null;
-    total = Math.max(0, total + (now ? 1 : 0) - (was ? 1 : 0));
+    if (was !== undefined) total = Math.max(0, total + (now ? 1 : 0) - (was ? 1 : 0));
     if (at >= 0) records.splice(at, 1);
     known.set(entry.key, entry.record);
     const record = entry.record;
@@ -383,6 +389,10 @@ export function kinPatchWorkPage(
         const index = records.findIndex((held) => kinWorkOrder(record, held, dueFirst) < 0);
         records.splice(index < 0 ? records.length : index, 0, record);
         known.delete(entry.key);
+        if (ignoreTotal && page.more && records.length > heldCap) {
+          const pushedOut = records.pop();
+          if (pushedOut !== undefined) known.set(pushedOut.key, pushedOut);
+        }
       }
     }
   }
@@ -398,7 +408,7 @@ export function kinPatchWorkPage(
       ...page,
       records: kept,
       total,
-      more: page.more && kept.length < total,
+      more: ignoreTotal ? page.more : page.more && kept.length < total,
       mark: rows.arrival,
       known,
     },

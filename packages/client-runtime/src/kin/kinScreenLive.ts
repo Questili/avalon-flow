@@ -99,11 +99,13 @@ export function makeKinScreenLive<R, ER, Input, A, E>(
   runtime: Atom.AtomRuntime<EnvironmentRegistry.EnvironmentRegistry | R, ER>,
   label: string,
   subscribe: (input: Input) => Stream.Stream<A, E, EnvironmentSupervisor.EnvironmentSupervisor>,
+  options?: { readonly idleTtlMs?: number | undefined },
 ) {
+  const idleTtlMs = options?.idleTtlMs ?? 0;
   const stream = createEnvironmentSubscriptionAtomFamily(runtime, {
     label,
     sensitiveInput: true,
-    idleTtlMs: 0,
+    idleTtlMs,
     subscribe: ({ request }: { viewer: string; request: Input }) => subscribe(request),
   });
   type Result = Atom.Type<ReturnType<typeof stream>>;
