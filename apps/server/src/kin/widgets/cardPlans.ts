@@ -29,6 +29,8 @@ export const MONEY_ACTIONS = {
   mark_bill_paid: "money.mark_bill_paid",
   correct_payment: "money.correct_payment",
   invoice_amount: "money.invoice_amount",
+  owed_expense: "money.owed_expense",
+  repay_partner: "money.repay_partner",
 } as const;
 
 /** A connection's Confirm card: sealed only by the host, owner level without being money. */
@@ -68,6 +70,8 @@ export const ASK_ACTIONS = {
   [MONEY_ACTIONS.mark_bill_paid]: "mark_bill_paid",
   [MONEY_ACTIONS.correct_payment]: "correct_payment",
   [MONEY_ACTIONS.invoice_amount]: "invoice_amount",
+  [MONEY_ACTIONS.owed_expense]: "owed_expense",
+  [MONEY_ACTIONS.repay_partner]: "repay_partner",
   ...MAIL_ACTIONS,
 } as const;
 export type ActionName = keyof typeof ASK_ACTIONS;
@@ -367,6 +371,31 @@ const InvoiceAmountPlan = Schema.Struct({
   draw: CardDraw,
 });
 export type InvoiceAmountPlan = typeof InvoiceAmountPlan.Type;
+/** A cost `personId` paid personally, as their card shows it: their tap records it owed back. */
+const OwedExpensePlan = Schema.Struct({
+  kind: Schema.Literal("owed_expense"),
+  personId: Schema.String,
+  name: Schema.String,
+  vendor: Schema.String,
+  amountMinor: Schema.Number,
+  currency: Schema.String,
+  day: Schema.String,
+  draw: CardDraw,
+});
+export type OwedExpensePlan = typeof OwedExpensePlan.Type;
+/** Every expense owed to one partner as drawn, each at its revision, marked repaid on `day`. */
+const RepayPartnerPlan = Schema.Struct({
+  kind: Schema.Literal("repay_partner"),
+  personId: Schema.String,
+  name: Schema.String,
+  day: Schema.String,
+  totals: Schema.Array(KinMoney),
+  entries: Schema.Array(
+    Schema.Struct({ recordId: Schema.String, key: Schema.String, rev: Schema.Number }),
+  ),
+  draw: CardDraw,
+});
+export type RepayPartnerPlan = typeof RepayPartnerPlan.Type;
 /**
  * What a connection's Confirm card does on a tap: send, or drop, the one proposal in
  * `kin_connection_asks` it names. Sealed by the host when it posts the card, never by an agent.
@@ -671,6 +700,8 @@ export const CardPlan = Schema.Union([
   QuietPlan,
   CorrectPlan,
   InvoiceAmountPlan,
+  OwedExpensePlan,
+  RepayPartnerPlan,
   MailPlan,
 ]);
 export type CardPlan = typeof CardPlan.Type;

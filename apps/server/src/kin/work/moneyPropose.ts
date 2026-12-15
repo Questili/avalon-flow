@@ -44,6 +44,8 @@ const built = {
   mark_bill_paid: [],
   correct_payment: ["amount", "day", "invoice"],
   invoice_amount: ["amount"],
+  owed_expense: ["amount", "day", "person"],
+  repay_partner: [],
 } as const satisfies Record<Kind, ReadonlyArray<keyof Input>>;
 const later = {
   partner_received: ["amount", "day", "person"],
@@ -114,9 +116,16 @@ export const proposeMoney = (
         action.given,
       );
       const plan = prepared.plan;
-      if (!("key" in plan) || !isBuilt(plan.kind))
-        return yield* refuseAsk("Choose a supported money proposal.");
-      const primary = plan.kind === "record_payment" && "bankKey" in plan ? plan.bankKey : plan.key;
+      if (!isBuilt(plan.kind)) return yield* refuseAsk("Choose a supported money proposal.");
+      // An expense a partner paid has no entry until their tap; a repayment is about its first.
+      const primary =
+        plan.kind === "record_payment" && "bankKey" in plan
+          ? plan.bankKey
+          : "key" in plan
+            ? plan.key
+            : plan.kind === "repay_partner"
+              ? plan.entries[0]?.key
+              : undefined;
       const hasLongFacts = prepared.line.length > 200;
       const line = hasLongFacts ? "See the exact figures above." : prepared.line;
       const label = prepared.button;
@@ -170,7 +179,7 @@ export const proposeMoney = (
         question: label + "?",
         options: [{ label }, { label: "Not now" }],
         ...(detail === undefined ? {} : { detail }),
-        about: [primary],
+        about: primary === undefined ? [] : [primary],
         plans: [{ plan, label, line }],
         blocks,
       });

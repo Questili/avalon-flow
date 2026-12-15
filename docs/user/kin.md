@@ -705,6 +705,14 @@ hosting", "the GST filing is due on the 20th". It records the entry and answers 
   **Going out**, and refunds they hold under **Coming in**; one partner never offsets another.
   Under **Partners to name**, pick **Who is this?** beside expenses marked owed with an address or
   no partner, to set that teammate as Funded by on all of them.
+- **Company costs on your own card.** In your own chat with an agent, say a charge is a company
+  cost you paid ("the Linear charge in my personal inbox, the company owes me for it"). It can read
+  your own mailbox there, or take the figures you type or a receipt you send. It shows you one card
+  with the vendor, amount and day; **Record as owed to me** records the expense once, funded by you
+  and owed. Only you see the card, and nothing from the mail is kept beyond what the card shows. For
+  a charge that comes every month, ask it to keep checking that sender; it checks weekly in your own
+  chat and brings each new receipt as the same card. When the company pays you back, ask it to mark
+  you repaid: one tap marks everything you're owed as repaid today.
 - **Imported expenses a partner paid.** An import can say a partner paid with an email address,
   without saying who that is in Avalon Flow or whether they were paid back. Until you say, those expenses
   count as the company's own spending, as they did before. **Paid personally, not counted as owed

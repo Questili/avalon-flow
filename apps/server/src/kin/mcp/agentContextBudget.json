@@ -307,11 +307,11 @@
       "schema": 288
     },
     "money_propose": {
-      "desc": 769,
+      "desc": 965,
       "schema": 292
     },
     "money_query": {
-      "desc": 970,
+      "desc": 1044,
       "schema": 579
     },
     "money_summary": {

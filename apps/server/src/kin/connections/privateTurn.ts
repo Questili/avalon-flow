@@ -4,7 +4,7 @@ import * as Effect from "effect/Effect";
 import * as Predicate from "effect/Predicate";
 import * as SqlClient from "effect/sql/SqlClient";
 
-import { turnChat } from "../lead/Audience.ts";
+import { turnAsker, turnChat } from "../lead/Audience.ts";
 import { directKey } from "../lead/LeadAccess.ts";
 import { ownerLevel } from "../people/KinAccess.ts";
 import { mailboxPerson } from "./turnMailbox.ts";
@@ -27,6 +27,20 @@ export const privateTo = Effect.fn("KinPrivateTurn.privateTo")(function* (
   const [row] = yield* sql<{ personId: string | null }>`SELECT person_id AS "personId"
     FROM kin_private_turns WHERE org_id = ${turn.orgId} AND wakeup_id = ${turn.wakeupId}`;
   return row?.personId ?? null;
+});
+
+/**
+ * Whom a turn that read outside text may ask: its one asker; else, for a run nobody started that
+ * is private to someone (their own reminder or schedule), that person, in their own chat only.
+ */
+export const confinedAsker = Effect.fn("KinPrivateTurn.confinedAsker")(function* (
+  turn: Turn,
+  direct: string | undefined,
+) {
+  const asker = yield* turnAsker(turn);
+  if (asker !== null) return asker;
+  const mine = yield* privateTo(turn);
+  return mine !== null && direct === mine ? KinPersonId.make(mine) : null;
 });
 
 /**
