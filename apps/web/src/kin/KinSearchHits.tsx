@@ -1,10 +1,13 @@
 import { kinFailureText } from "@t3tools/client-runtime/kin/kinAnswers";
 import {
   KIN_SEARCH,
+  KIN_SEARCH_MESSAGES,
   kinSearchFull,
   kinSearchHit,
+  kinSearchMessageRow,
   kinSearchNothing,
   type KinSearchHitView,
+  type KinSearchMessageRow,
   type KinSearchState,
 } from "@t3tools/client-runtime/kin/kinDocs";
 import type { KinShell } from "@t3tools/contracts";
@@ -23,11 +26,15 @@ import {
 const ROW =
   "flex w-full items-start gap-3 rounded-md px-2 py-1.5 text-start outline-none ring-ring hover:bg-accent focus-visible:ring-2 focus-visible:ring-inset aria-[current=true]:bg-accent";
 
-/** What a search found: each hit opens the task, client, project or doc, a doc at the section. */
+/**
+ * What a search found: each hit opens the task, client, project or doc, a doc at the section; a
+ * message opens its chat at that message.
+ */
 export function KinSearchHits(props: {
   readonly state: KinSearchState;
   readonly onRetry: () => void;
   readonly onOpen: (hit: KinSearchHitView) => void;
+  readonly onOpenMessage?: (row: KinSearchMessageRow) => void;
   /** Hits are all docs, so none needs to say what it is. */
   readonly docsOnly?: boolean;
   readonly scope?: KinViewerScope;
@@ -51,7 +58,11 @@ export function KinSearchHits(props: {
     );
   }
   const hits = state.hits.map((hit) => kinSearchHit(hit, props.shell));
-  if (hits.length === 0)
+  const messages =
+    props.onOpenMessage === undefined
+      ? []
+      : state.messages.map((hit) => kinSearchMessageRow(hit, m));
+  if (hits.length === 0 && messages.length === 0)
     return <KinWorkNotice {...kinSearchNothing(state.answered, props.scope)} />;
   return (
     <ul className={cn("flex flex-col", state.loading && "opacity-70")} aria-label={gt`Results`}>
@@ -98,6 +109,30 @@ export function KinSearchHits(props: {
       {kinSearchFull(state) === null ? null : (
         <li>
           <p className="px-2 py-2 text-xs text-muted-foreground">{kinSearchFull(state)}</p>
+        </li>
+      )}
+      {messages.length === 0 ? null : (
+        <li>
+          <h3 className="px-2 pt-3 pb-1 text-xs font-medium text-muted-foreground">
+            {m(KIN_SEARCH_MESSAGES)}
+          </h3>
+          <ul className="flex flex-col" aria-label={m(KIN_SEARCH_MESSAGES)}>
+            {messages.map((row) => (
+              <li key={row.id} className="border-b border-border/60 py-1">
+                <button
+                  type="button"
+                  aria-label={row.accessibilityLabel}
+                  onClick={() => props.onOpenMessage?.(row)}
+                  className={ROW}
+                >
+                  <span className="flex min-w-0 flex-1 flex-col gap-0.5">
+                    <span className="line-clamp-2 text-sm text-foreground">{row.excerpt}</span>
+                    <span className="truncate text-xs text-muted-foreground">{row.meta}</span>
+                  </span>
+                </button>
+              </li>
+            ))}
+          </ul>
         </li>
       )}
     </ul>
