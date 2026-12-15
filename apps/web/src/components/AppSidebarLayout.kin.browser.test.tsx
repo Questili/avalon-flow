@@ -65,9 +65,9 @@ describe("the sidebar toggle at phone width", () => {
     );
     const toggle = screen.getByRole("button", { name: toggleName }).element();
     await userEvent.click(screen.getByRole("button", { name: "New task" }));
-    // A loaded runner can take over a second to mount the dialog; the default wait is one second.
+    // The dialog is drawn in a portal outside the render container, so it is found on the page.
     const dialog = await vi.waitFor(
-      () => screen.getByRole("dialog", { name: "New task" }).element(),
+      () => page.getByRole("dialog", { name: "New task" }).element(),
       { timeout: 10_000 },
     );
 
