@@ -4,6 +4,7 @@ import { Platform, Pressable, View, type StyleProp, type ViewStyle } from "react
 
 import { AppText } from "../../../components/ui/AppText";
 import { SymbolView } from "../../../components/ui/AppSymbol";
+import { TAB_LABEL_MAX_FONT_SCALE } from "../../../lib/androidControlSizing";
 import { kinDockShownBadges, kinDockSymbol } from "../kinBar";
 import { kinDockNativeTab } from "./kinDockTitles";
 
@@ -136,8 +137,9 @@ export function KinDockBar(props: {
             </View>
             <AppText
               numberOfLines={1}
-              allowFontScaling={!ios}
-              {...(ios ? {} : { adjustsFontSizeToFit: true, minimumFontScale: 0.8 })}
+              {...(ios
+                ? { maxFontSizeMultiplier: TAB_LABEL_MAX_FONT_SCALE }
+                : { adjustsFontSizeToFit: true, minimumFontScale: 0.8 })}
               style={{
                 marginTop: 4,
                 paddingHorizontal: 2,

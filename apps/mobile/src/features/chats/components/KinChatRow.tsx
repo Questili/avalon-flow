@@ -62,7 +62,9 @@ export function KinChatRow(props: {
   const resolve = useMessages();
   const task = row.chat.task ?? null;
   const accessibilityLabel =
-    task === null ? props.accessibilityLabel : `${taskWords.taskChat}, ${props.accessibilityLabel}`;
+    task === null
+      ? props.accessibilityLabel
+      : `${task.late ? taskWords.lateTaskChat : taskWords.taskChat}, ${props.accessibilityLabel}`;
   const content = (
     <>
       {task === null ? (
@@ -109,7 +111,7 @@ export function KinChatRow(props: {
             // A retired agent's chat is kept to read; its last line would look like a live one.
             <Text
               textRole="footnote"
-              numberOfLines={1}
+              numberOfLines={kinLines(1, grows)}
               className="min-w-0 flex-1 text-foreground-muted"
             >
               {KIN_RETIRED_LABEL}
@@ -117,7 +119,7 @@ export function KinChatRow(props: {
           ) : props.waiting != null ? (
             <Text
               textRole="footnote"
-              numberOfLines={1}
+              numberOfLines={kinLines(1, grows)}
               className="min-w-0 flex-1 text-foreground-muted"
             >
               {props.waiting}
@@ -125,7 +127,7 @@ export function KinChatRow(props: {
           ) : props.draft != null ? (
             <Text
               textRole="footnote"
-              numberOfLines={1}
+              numberOfLines={kinLines(1, grows)}
               className="min-w-0 flex-1 text-foreground-muted"
             >
               <Text textRole="footnote" className="font-t3-medium text-danger-foreground">
@@ -136,7 +138,7 @@ export function KinChatRow(props: {
           ) : row.working ? (
             <Text
               textRole="footnote"
-              numberOfLines={1}
+              numberOfLines={kinLines(1, grows)}
               className="min-w-0 flex-1 font-t3-medium text-primary"
             >
               Working…
@@ -180,7 +182,11 @@ export function KinChatRow(props: {
           ) : null}
         </View>
         {props.roomLine ? (
-          <Text textRole="caption" numberOfLines={1} className="text-foreground-muted">
+          <Text
+            textRole="caption"
+            numberOfLines={kinLines(1, grows)}
+            className="text-foreground-muted"
+          >
             {props.roomLine}
           </Text>
         ) : null}

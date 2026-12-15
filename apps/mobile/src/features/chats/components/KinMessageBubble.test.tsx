@@ -141,7 +141,14 @@ import { buildKinFeedRows } from "@t3tools/client-runtime/kin/kinChatFeed";
 import { makeKinFixtureMessages } from "@t3tools/client-runtime/kin/kinChatFixtures";
 import type { KinMessage } from "@t3tools/contracts";
 
-import { KinMessageBubble, KinPendingBubble, KinRelayBubble } from "./KinMessageBubble";
+import { mFallback } from "gt-react-native";
+
+import {
+  KinMessageBubble,
+  KinPendingBubble,
+  KinRelayBubble,
+  kinOutboxAnnouncement,
+} from "./KinMessageBubble";
 
 const refused = (extra: Partial<KinOutboxEntry> = {}) =>
   ({
@@ -203,6 +210,37 @@ async function bubble(entry: KinOutboxEntry) {
 }
 
 describe("an unsent message on the phone", () => {
+  it("tells a screen reader once when one fails or is sent, never for one there on opening", () => {
+    const sending = (id: string) => refused({ clientMessageId: id, state: "sending", error: null });
+    const step = (
+      heard: Parameters<typeof kinOutboxAnnouncement>[0],
+      outbox: ReadonlyArray<KinOutboxEntry>,
+      echoed: ReadonlyArray<string> = [],
+    ) => kinOutboxAnnouncement(heard, outbox, echoed, mFallback);
+    const opened = step(null, [refused({ clientMessageId: "old" })]);
+    expect(opened.say).toBeNull();
+    const queued = step(opened.heard, [sending("old"), sending("a"), sending("b")]);
+    expect(queued.say).toBeNull();
+    const failed = step(queued.heard, [
+      refused({ clientMessageId: "old" }),
+      refused(),
+      sending("b"),
+    ]);
+    expect(failed.say).toBe("Not sent: Couldn't send that.");
+    expect(step(failed.heard, [refused(), sending("b")]).say).toBeNull();
+    const stopped = refused({ clientMessageId: "b", state: "waiting", stopped: true });
+    expect(step(queued.heard, [stopped]).say).toBe(
+      "Not sent after 3 tries. Check your connection to the server and try again.",
+    );
+    const refusedTry = refused({ clientMessageId: "b", state: "waiting", refusal: "too long" });
+    expect(step(queued.heard, [refusedTry]).say).toBe("Not sent: too long. Try again.");
+    expect(step(queued.heard, [refused({ clientMessageId: "b", state: "sent" })]).say).toBe(
+      "Message sent.",
+    );
+    expect(step(queued.heard, [sending("b")], ["b"]).say).toBe("Message sent.");
+    expect(step(opened.heard, [sending("old")], ["old"]).say).toBeNull();
+  });
+
   it.each(["failed", "waiting"] as const)(
     "a hold offers actions without discarding %s text",
     async (state) => {
