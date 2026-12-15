@@ -1,0 +1,97 @@
+{
+  "mail.company.outlook.sender_check": {
+    "branch": "PR 1893 (connections/MailText.ts)",
+    "fault": "apps/server/src/kin/connections/MailText.ts:receiverVerdicts",
+    "note": "Real Exchange Online header (mx.microsoft.com 1; ...) fails METHOD_RESULT.test(header), leaving senderCheck='not checked'."
+  },
+  "mail.owner.outlook.sender_check": {
+    "branch": "PR 1893 (connections/MailText.ts)",
+    "fault": "apps/server/src/kin/connections/MailText.ts:receiverVerdicts",
+    "note": "Real Exchange Online header returns senderCheck='not checked' on owner's own Outlook mailbox."
+  },
+  "mail.meera.outlook.sender_check": {
+    "branch": "PR 1893 (connections/MailText.ts)",
+    "fault": "apps/server/src/kin/connections/MailText.ts:receiverVerdicts",
+    "note": "Real Exchange Online header returns senderCheck='not checked' on co-owner's own Outlook mailbox."
+  },
+  "mail.zoya.outlook.sender_check": {
+    "branch": "PR 1893 (connections/MailText.ts)",
+    "fault": "apps/server/src/kin/connections/MailText.ts:receiverVerdicts",
+    "note": "Real Exchange Online header returns senderCheck='not checked' on member's own Outlook mailbox."
+  },
+  "mail.attachments.direct_read": {
+    "branch": "fix/kin-agents-read-mail-attachments",
+    "fault": "apps/server/src/kin/connections/MailProvider.ts",
+    "note": "No mail_read_attachment tool exists, and mail_save_attachment still claims saving will not show what the file says."
+  },
+  "mail.attachments.scanned_pdf": {
+    "branch": "fix/kin-agents-read-mail-attachments",
+    "fault": "apps/server/src/kin/files/readContents.ts:readContents",
+    "note": "Scanned PDF without a text layer fails files_read with 'couldn't read a text layer in that PDF'."
+  },
+  "mail.attachments.image": {
+    "branch": "fix/kin-agents-read-mail-attachments",
+    "fault": "apps/server/src/kin/files/readContents.ts:readContents",
+    "note": "PNG/JPEG mail attachments are refused by files_read with no vision/image read path."
+  },
+  "mail.attachments.forwarded_eml": {
+    "branch": "fix/kin-agents-read-mail-attachments",
+    "fault": "apps/server/src/kin/files/readContents.ts:readContents, apps/server/src/kin/connections/Microsoft.ts:graphFile",
+    "note": "Forwarded message/rfc822 attachment is refused by files_read; Outlook #microsoft.graph.itemAttachment drops attachmentId."
+  },
+  "mail.own.member_prompt_reading": {
+    "branch": "fix/kin-own-mailbox-readable-in-own-chat",
+    "fault": "apps/server/src/kin/lead/context/constants.ts:ownMailboxLine",
+    "note": "Non-owner prompt line only mentions drafting with mail_send, omitting reading/searching the person's own mailbox."
+  },
+  "bank.outlook.verified_alert": {
+    "branch": "PR 1893 + owner silent-drop rule",
+    "fault": "apps/server/src/kin/connections/MailText.ts:receiverVerdicts, apps/server/src/kin/work/statements/bankAlerts.ts:takeAlerts",
+    "note": "Verified Outlook bank alert (mx.microsoft.com 1;) is recorded as unverified and silently set aside without moving the bank figure or posting a card."
+  },
+  "bank.gmail.verified_alert": {
+    "branch": "owner silent-drop rule + rig BankAlertReader",
+    "fault": "apps/server/src/kin/work/statements/bankAlerts.ts:takeAlerts",
+    "note": "Verified Gmail bank alert passes DMARC but without a live small model is recorded as unparsed and silently set aside with nobody told."
+  },
+  "bank.chat.payment_record_card": {
+    "branch": "fix/kin-bank-alert-turn-posts-its-card",
+    "fault": "apps/server/src/kin/lead/OutsideContent.ts:OUTSIDE_TOOLS",
+    "note": "After mail_read_thread on a bank alert, payment_record is refused by OUTSIDE_REFUSAL instead of posting a Confirm card."
+  },
+  "bills.outlook.verified_arrival": {
+    "branch": "PR 1893 + owner silent-drop rule",
+    "fault": "apps/server/src/kin/connections/MailText.ts:receiverVerdicts, apps/server/src/kin/work/billMail/billSenderArrivals.ts:billsOnMail",
+    "note": "Approved bill mail in Outlook (mx.microsoft.com 1;) fails verifiedBillingAddress and is silently dropped with no kin_bill_mail row."
+  },
+  "own.charges_owed_back": {
+    "branch": "fix/kin-own-mailbox-charges-owed-back",
+    "fault": "apps/server/src/kin/work/leadBills.ts:runAdd, apps/server/src/kin/connections/privateTurn.ts:privateRefusal",
+    "note": "Reading a personal receipt in an own mailbox has no working path to record an expense owed back (no expenses list in seed, bills_add requires chat upload)."
+  },
+  "automation.company.outlook.rule_fires": {
+    "branch": "PR 1893 + owner silent-drop rule",
+    "fault": "apps/server/src/kin/connections/MailText.ts:receiverVerdicts, apps/server/src/kin/arrivals/ruleMatch.ts",
+    "note": "Active Outlook company mail rule holds matching mail (mx.microsoft.com 1;) as held_unverified/sender_unverified silently with nobody told."
+  },
+  "automation.own.mailbox_rule_and_watch": {
+    "branch": "unassigned (own-mailbox automations)",
+    "fault": "apps/server/src/kin/arrivals/ruleAccess.ts:companyRuleMailbox, apps/server/src/kin/arrivals/ArrivalFeed.ts:watched",
+    "note": "Own mailboxes cannot have mail rules ('Choose a connected company mailbox.') and are never watched for arrivals, ending in silence."
+  },
+  "shared.chat.closed_connector_guidance": {
+    "branch": "unassigned (shared-chat refusal guidance)",
+    "fault": "apps/server/src/kin/connections/turnMailbox.ts:closedToTeammates, apps/server/src/kin/connections/ConnectionsService.ts:call",
+    "note": "When an open custom MCP exists, calling company mail or closed services in a shared chat returns bare not_found without telling the person to ask in their own chat."
+  },
+  "schedule.member.personal_connectors": {
+    "branch": "unassigned (personal scheduled runs)",
+    "fault": "apps/server/src/kin/scheduled/personalTools.ts:PERSONAL_RUN_TOOLS",
+    "note": "Member personal scheduled runs refuse kin_connection_call and social_draft even for the member's own connected mailbox."
+  },
+  "delegated.helper.kin_connectors": {
+    "branch": "unassigned (delegated helper connector access)",
+    "fault": "apps/server/src/kin/connections/mcp.ts:enabled, apps/server/src/kin/lead/KinToolGate.ts:workerPolicy",
+    "note": "Delegated helper threads receive T3 tools and shell (with gh) only; all Kin connector MCP tools (mail, calendar, custom MCP, social, kin_github_read) return Tool not found."
+  }
+}

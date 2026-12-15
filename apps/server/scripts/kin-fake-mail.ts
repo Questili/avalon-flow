@@ -21,10 +21,12 @@ if (
     command !== "sent" &&
     command !== "expire" &&
     command !== "approve" &&
-    command !== "fail")
+    command !== "fail" &&
+    command !== "put-event" &&
+    command !== "add-account")
 ) {
   console.error(
-    "Usage: kin-fake-mail.ts <mailbox.json> deliver --to --from --subject --body | sent | expire <address> [--back] | approve <authorizationUrl> <address> | fail <address> <status|off>",
+    "Usage: kin-fake-mail.ts <mailbox.json> deliver --to --from --subject --body [--at ms|iso] [--file path] | sent | expire <address> [--back] | approve <authorizationUrl> <address> | fail <address> <status|off> | add-account <google|microsoft> <address> [name] | put-event --account --id --title --start --end",
   );
   process.exit(2);
 }
@@ -78,6 +80,50 @@ if (command === "sent") {
   }
   fake.setExpired(address, false);
   console.log(fake.approve(authorizationUrl, address));
+} else if (command === "add-account") {
+  const [provider, address, name] = rest;
+  if ((provider !== "google" && provider !== "microsoft") || address === undefined) {
+    console.error("add-account needs <google|microsoft> <address> [name].");
+    process.exit(2);
+  }
+  fake.addAccount({ provider, address, name: name ?? address });
+  console.log(JSON.stringify({ provider, address }));
+} else if (command === "put-event") {
+  const { values } = NodeUtil.parseArgs({
+    args: rest,
+    options: {
+      account: { type: "string" },
+      id: { type: "string" },
+      title: { type: "string" },
+      start: { type: "string" },
+      end: { type: "string" },
+      location: { type: "string" },
+      notes: { type: "string" },
+    },
+  });
+  const start = values.start ? Number(values.start) || Date.parse(values.start) : Number.NaN;
+  const end = values.end ? Number(values.end) || Date.parse(values.end) : Number.NaN;
+  if (
+    !values.account ||
+    !values.id ||
+    !values.title ||
+    !Number.isFinite(start) ||
+    !Number.isFinite(end)
+  ) {
+    console.error("put-event needs --account, --id, --title, --start, --end.");
+    process.exit(2);
+  }
+  fake.putEvent({
+    account: values.account,
+    id: values.id,
+    title: values.title,
+    start,
+    end,
+    updated: kinNow(),
+    ...(values.location === undefined ? {} : { location: values.location }),
+    ...(values.notes === undefined ? {} : { notes: values.notes }),
+  });
+  console.log(JSON.stringify({ id: values.id, account: values.account }));
 } else {
   const { values } = NodeUtil.parseArgs({
     args: rest,
@@ -88,6 +134,7 @@ if (command === "sent") {
       body: { type: "string" },
       thread: { type: "string" },
       auth: { type: "string" },
+      at: { type: "string" },
       file: { type: "string", multiple: true },
       attach: { type: "string", multiple: true },
     },
@@ -96,6 +143,7 @@ if (command === "sent") {
     console.error("deliver needs --to, --from, --subject and --body.");
     process.exit(2);
   }
+  const atParsed = values.at === undefined ? kinNow() : Number(values.at) || Date.parse(values.at);
   // --file and --attach are the same: each attaches one file, typed by its name.
   const files = [...(values.file ?? []), ...(values.attach ?? [])].map((filePath) => {
     const name = NodePath.basename(filePath);
@@ -110,7 +158,7 @@ if (command === "sent") {
     from: values.from,
     subject: values.subject,
     body: values.body,
-    at: kinNow(),
+    at: Number.isFinite(atParsed) ? atParsed : kinNow(),
     ...(values.thread === undefined ? {} : { threadId: values.thread }),
     ...(values.auth === undefined ? {} : { authResults: [values.auth] }),
     ...(files.length === 0 ? {} : { files }),
