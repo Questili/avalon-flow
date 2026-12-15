@@ -434,7 +434,8 @@ const KIN_RPC_ACCESS = {
   "kin.lead.character.set": "owner_level",
   "kin.lead.pause": "owner_level",
   "kin.lead.resume": "owner_level",
-  "kin.agents.defaults": "owner_level",
+  // The model new agents start on: whoever holds Agents reads it. Changing it stays owner level.
+  "kin.agents.defaults": "handover:agents",
   "kin.agents.defaults.set": "owner_level",
   "kin.lead.interrupt": "person",
   "kin.lead.create": "owner_level",

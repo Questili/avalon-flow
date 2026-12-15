@@ -10,6 +10,7 @@ import {
   KinWidgetId,
   mentionsKinMoney,
 } from "@t3tools/contracts";
+import { KinFiles } from "../files/KinFiles.ts";
 import { answerNumbersChange } from "../numbers/answer.ts";
 import { shellDecision } from "../shell/changes.ts";
 import * as Clock from "effect/Clock";
@@ -37,7 +38,7 @@ import { answerReceiptCard } from "../gendocs/receiptProposals.ts";
 import { receiptDocument } from "../gendocs/receipts.ts";
 import { answerCurrencyCard } from "./statements/statementReview.ts";
 import * as CardActions from "../widgets/cardActions.ts";
-import { archiveCards, isFactCard, isQuiet } from "../widgets/cardPlans.ts";
+import { archiveCards, isCharacterPlan, isFactCard, isQuiet } from "../widgets/cardPlans.ts";
 import { KinRecords } from "./KinRecords.ts";
 import { answerUnconfirmed } from "./unconfirmedFacts.ts";
 import { iso } from "../dayText.ts";
@@ -51,6 +52,30 @@ export const answerChoice = Effect.fn("KinCardAnswers.answer")(function* (
   scope: Scope.Scope,
 ) {
   const sql = yield* SqlClient.SqlClient;
+  if (input.plan?.kind === "filing") {
+    const { orgId, personId, plan } = input;
+    if (input.via !== "tap" || !(yield* ownerLevel(orgId, personId)))
+      return yield* new KinChatError({
+        reason: "not_allowed",
+        message: "Ask an owner to review the Files card.",
+      });
+    if (!plan.apply) return { title: "Left as is", text: "No files changed." };
+    const { agentId, wakeupId, people } = plan;
+    const files = yield* Effect.serviceOption(KinFiles);
+    if (Option.isNone(files))
+      return yield* new KinChatError({
+        reason: "unavailable",
+        message: "Open Files to make this change.",
+      });
+    yield* files.value.filing(
+      orgId,
+      { _tag: "agent", agentId, wakeupId, people },
+      personId,
+      plan.changes,
+      plan.seal,
+    );
+    return { title: "Applied", text: "You can undo these changes in Files → Activity." };
+  }
   if (input.plan?.kind === "space_archive") {
     const shown = input.plan;
     if (input.via !== "tap" || input.personId !== shown.personId)
@@ -132,14 +157,16 @@ export const answerChoice = Effect.fn("KinCardAnswers.answer")(function* (
     if (input.plan.kind === "mail_cancel") yield* sql.afterCommit(tasksReread(input.orgId));
     return done;
   }
-  // Kin's own route, suggestion, sender, leaver, quiet-run and fact cards: no decision to remember.
+  // Kin's own route, suggestion, sender, leaver, quiet-run, character and fact cards: no decision
+  // to remember.
   if (
     input.plan?.kind === "let_talk" ||
     input.plan?.kind === "recommend" ||
     input.plan?.kind === "bill_sender" ||
     input.plan?.kind === "leaver" ||
     input.plan?.kind === "undo_repaid" ||
-    (input.plan !== undefined && (isQuiet(input.plan) || isFactCard(input.plan)))
+    (input.plan !== undefined &&
+      (isQuiet(input.plan) || isCharacterPlan(input.plan) || isFactCard(input.plan)))
   )
     return yield* CardActions.run(input, input.plan, {
       records: yield* KinRecords,

@@ -165,8 +165,8 @@ const reminderClauses = Effect.fn("KinMorningMoney.reminders")(function* (input:
 /**
  * The morning page's own Money lines, every morning until settled: each invoice past its due date
  * and each sent quote with no answer for its follow-up days (5 unless a playbook says otherwise),
- * as `viewer` may see them. An invoice set aside (`invoiceAsides`) is left out until its day; one
- * `said` (the agent's own Money section) names by number (else title) or client is not said again.
+ * as `viewer` may see them, less those set aside (`invoiceAsides`), those `said` (the agent's own
+ * Money section) names by number, title or client, and those whose number is in `numbers`.
  */
 export const morningMoneyLines = Effect.fn("KinMorningMoney.lines")(function* (input: {
   readonly orgId: KinOrgId;
@@ -174,6 +174,7 @@ export const morningMoneyLines = Effect.fn("KinMorningMoney.lines")(function* (i
   readonly viewer: KinViewer;
   readonly personId?: KinPersonId | undefined;
   readonly said?: string | undefined;
+  readonly numbers?: string | undefined;
   readonly offeredFacts?: ReadonlySet<string> | undefined;
 }) {
   const sql = yield* SqlClient.SqlClient;
@@ -181,9 +182,11 @@ export const morningMoneyLines = Effect.fn("KinMorningMoney.lines")(function* (i
   const shell = yield* KinShell.get(orgId);
   const seen = seenBy(sql, input.viewer);
   const said = ` ${fold(input.said ?? "")} `;
+  const numbers = ` ${fold(input.numbers ?? "")} `;
   const saysName = (number: unknown, title: string) => {
-    const name = fold(typeof number === "string" && number.trim() !== "" ? number : title);
-    return name !== "" && said.includes(` ${name} `);
+    const named = typeof number === "string" && number.trim() !== "";
+    const name = fold(named ? number : title);
+    return name !== "" && (said.includes(` ${name} `) || (named && numbers.includes(` ${name} `)));
   };
   const bankLines: Array<string> = [];
   if (
@@ -332,6 +335,7 @@ export const morningMoneyFor = Effect.fn("KinMorningMoney.forChat")(function* (i
   readonly chatId: KinChatId;
   readonly now: number;
   readonly said?: string | undefined;
+  readonly numbers?: string | undefined;
   readonly offeredFacts?: ReadonlySet<string> | undefined;
 }) {
   const sql = yield* SqlClient.SqlClient;
@@ -345,6 +349,7 @@ export const morningMoneyFor = Effect.fn("KinMorningMoney.forChat")(function* (i
     orgId: input.orgId,
     now: input.now,
     said: input.said,
+    numbers: input.numbers,
     offeredFacts: input.offeredFacts,
     personId: readers.length === 1 ? readers[0]?.personId : undefined,
     viewer: owners ? KIN_OWNER_LEVEL : viewerOfPeople(readers.map((reader) => reader.personId)),

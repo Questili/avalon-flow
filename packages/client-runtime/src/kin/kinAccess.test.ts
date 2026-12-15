@@ -13,7 +13,6 @@ describe("kinPermission", () => {
     ["a co-owner on an owner-level call", true, true, "co_owner", "owner_level", "granted"],
     ["a co-owner on an owner-only call", true, true, "co_owner", "org_owner", "refused"],
     ["a member", true, true, "member", "owner_level", "refused"],
-    ["a member without the people handover", true, true, "member", "handover:people", "refused"],
     ["someone the host has no kind for", true, true, null, "owner_level", "refused"],
   ] as const)("%s", (_name, sessionKnown, scopesGranted, kind, access, expected) => {
     expect(kinPermission({ sessionKnown, scopesGranted, kind, access, failed: false })).toBe(
@@ -21,38 +20,21 @@ describe("kinPermission", () => {
     );
   });
 
-  it("grants a handover-gated call to a member who holds it and keeps owner-level calls refused", () => {
-    const handovers = [{ thing: "people" as const }];
+  it.each([
+    ["a member an owner handed it", "member", [{ thing: "agents" }], "granted"],
+    ["a member who holds something else", "member", [{ thing: "books" }], "refused"],
+    ["a co-owner, who holds every one", "co_owner", undefined, "granted"],
+  ] as const)("a method naming a handover: %s", (_name, kind, handovers, expected) => {
     expect(
       kinPermission({
         sessionKnown: true,
         scopesGranted: true,
-        kind: "member",
-        access: "handover:people",
+        kind,
+        access: "handover:agents",
         handovers,
         failed: false,
       }),
-    ).toBe("granted");
-    expect(
-      kinPermission({
-        sessionKnown: true,
-        scopesGranted: true,
-        kind: "member",
-        access: "owner_level",
-        handovers,
-        failed: false,
-      }),
-    ).toBe("refused");
-    expect(
-      kinPermission({
-        sessionKnown: true,
-        scopesGranted: true,
-        kind: "member",
-        access: "org_owner",
-        handovers,
-        failed: false,
-      }),
-    ).toBe("refused");
+    ).toBe(expected);
   });
 
   it.each([

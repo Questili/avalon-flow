@@ -855,7 +855,7 @@ export class KinChatRepository extends Context.Service<
     readonly listOpenWaitingRelayedBy: (
       input: Scope & { readonly personId: KinPersonId },
     ) => Effect.Effect<ReadonlyArray<KinWaitingItem>, RepositoryError>;
-    /** What waits on the owner that this viewer, a co-owner, may see (`ownersWaiting`). */
+    /** What waits on the owner that this viewer may see (`ownersWaiting`). */
     readonly listOwnersOpenWaiting: (
       input: Scope & { readonly personId: KinPersonId },
     ) => Effect.Effect<ReadonlyArray<KinWaitingItem>, RepositoryError>;
@@ -863,7 +863,7 @@ export class KinChatRepository extends Context.Service<
     readonly getOwnersOpenWaiting: (
       input: Scope & { readonly personId: KinPersonId; readonly waitingId: KinWaitingId },
     ) => Effect.Effect<Option.Option<KinWaitingItem>, RepositoryError>;
-    /** Whether `ownersWaiting` gives this viewer any row at all: a co-owner, not removed. */
+    /** Whether `ownersWaiting` gives this viewer any row at all: a live co-owner or handover holder. */
     readonly seesOwnersWaiting: (
       input: Scope & { readonly personId: KinPersonId },
     ) => Effect.Effect<boolean, RepositoryError>;
@@ -1388,12 +1388,11 @@ const make = Effect.gen(function* () {
     sql`EXISTS (SELECT 1 FROM kin_people v WHERE v.org_id = ${input.orgId}
       AND v.person_id = ${input.personId} AND v.removed_at IS NULL
       AND ${sql.literal(accessSql("v"))} = 'co_owner')`;
-  /**
-   * The one rule for seeing what waits on someone else: a co-owner, not removed, sees the owner's
-   * open asks in chats he is still in, to look at only. A mention is between people, and a card
-   * already waiting on her shows once, as hers. Nobody else gets a row. An ask addressed to the
-   * owner level is hers to answer too, so it comes without `waitsFor`.
-   */
+  const seesHandovers = (input: Scope & { readonly personId: KinPersonId }) =>
+    sql`EXISTS (SELECT 1 FROM kin_handovers h JOIN kin_people v USING (org_id, person_id)
+      WHERE h.org_id = ${input.orgId} AND h.person_id = ${input.personId} AND v.removed_at IS NULL
+        AND h.thing IN ('books', 'company', 'people'))`;
+  /** Co-owners see the owner's rows. A holder sees only an ask addressed to that handover. */
   const ownersWaiting = (input: Scope & { readonly personId: KinPersonId }) =>
     sql`SELECT ${sql.literal(waitingColumns)},
         (SELECT p.display_name FROM kin_people p WHERE p.org_id = kin_waiting.org_id
@@ -1403,7 +1402,12 @@ const make = Effect.gen(function* () {
           AS "waitsForName"
       FROM kin_waiting
       WHERE org_id = ${input.orgId} AND resolved_at IS NULL AND reason <> 'mention'
-        AND person_id <> ${input.personId} AND ${coOwnerViewer(input)}
+        AND person_id <> ${input.personId} AND (${coOwnerViewer(input)} OR EXISTS (
+          SELECT 1 FROM kin_asks a JOIN kin_handovers h ON h.org_id = a.org_id
+            AND h.thing = json_extract(a.request_key, '$[4]')
+          JOIN kin_people v ON v.org_id = h.org_id AND v.person_id = h.person_id
+          WHERE a.org_id = kin_waiting.org_id AND a.widget_id = kin_waiting.widget_id
+            AND a.recipient = 'owner_level' AND v.person_id = ${input.personId} AND v.removed_at IS NULL))
         AND NOT EXISTS (SELECT 1 FROM kin_asks a WHERE a.org_id = kin_waiting.org_id
           AND a.widget_id = kin_waiting.widget_id AND a.recipient = 'person')
         AND EXISTS (SELECT 1 FROM kin_people o WHERE o.org_id = kin_waiting.org_id
@@ -1507,7 +1511,12 @@ const make = Effect.gen(function* () {
         AND m.kind = 'text' AND m.body <> '' AND m.status = 'posted'
         AND m.message_id <> ${input.messageId}
       LIMIT 1`;
-    return earlier.length === 0 ? ("page" as const) : null;
+    if (earlier.length > 0) return null;
+    // Beside the turn's own page (`kin_visual`) the text is its takeaway and keeps no heading.
+    const page = yield* sql`SELECT 1 FROM kin_turn_figures WHERE org_id = ${input.orgId}
+      AND wakeup_id = ${input.wakeupId} AND chat_id = ${input.chatId} AND kind = 'visual'
+      AND message_id IS NULL LIMIT 1`;
+    return page.length > 0 ? ("brief" as const) : ("page" as const);
   });
   /** The stored form and body: the brief's page, or a card's empty message it joins, opens headed. */
   const briefed = (form: "page" | "brief" | null, body: string, prior = "") => ({
@@ -2430,7 +2439,9 @@ const make = Effect.gen(function* () {
     ),
     seesOwnersWaiting: Effect.fn("KinChatRepository.seesOwnersWaiting")(
       function* (input) {
-        const [row] = yield* sql<{ sees: number }>`SELECT ${coOwnerViewer(input)} AS sees`.pipe(
+        const [row] = yield* sql<{
+          sees: number;
+        }>`SELECT (${coOwnerViewer(input)} OR ${seesHandovers(input)}) AS sees`.pipe(
           NodeSqliteClient.readOnly,
         );
         return row?.sees === 1;

@@ -1,6 +1,7 @@
 import type { KinChoiceOutcome } from "@t3tools/contracts";
 import {
   type KinChatId,
+  type KinHandoverThing,
   KinMessageId,
   KinMailRuleCardState,
   KinMoney,
@@ -71,6 +72,31 @@ export const ASK_ACTIONS = {
   ...MAIL_ACTIONS,
 } as const;
 export type ActionName = keyof typeof ASK_ACTIONS;
+
+export const CARD_HANDOVERS = {
+  record_payment: "books",
+  apply_credit: "books",
+  record_bill: "books",
+  mark_repaid: "books",
+  undo_repaid: "books",
+  mark_bill_paid: "books",
+  correct_payment: "books",
+  invoice_amount: "books",
+  bill_duplicate: "books",
+  bill_sender: "books",
+  create_list: "company",
+  recommend: "company",
+  leaver: "people",
+} as const satisfies Partial<Record<CardPlan["kind"], KinHandoverThing>>;
+
+/** Only a card whose sealed actions all require the same handover can go to its holders. */
+export const cardHandover = (plans: ReadonlyArray<CardPlan>) => {
+  const first = plans[0];
+  if (first === undefined || !Object.hasOwn(CARD_HANDOVERS, first.kind)) return undefined;
+  const byKind: Partial<Record<CardPlan["kind"], KinHandoverThing>> = CARD_HANDOVERS;
+  const thing = byKind[first.kind];
+  return plans.every((plan) => byKind[plan.kind] === thing) ? thing : undefined;
+};
 
 export const isCompanyAskPlan = (plan: CardPlan) => Object.hasOwn(MONEY_ACTIONS, plan.kind);
 
@@ -633,7 +659,43 @@ const QuietPlan = Schema.Struct({
 });
 export type QuietPlan = typeof QuietPlan.Type;
 export const isQuiet = Schema.is(QuietPlan);
+/**
+ * An agent's change to a character, held because its turn read outside text (`docs.ts`): Apply
+ * writes `body` as the tapper's own change while the doc is still at `baseVersion`. Never drawn.
+ */
+const CharacterPlan = Schema.Struct({
+  kind: Schema.Literals(["character_apply", "character_keep"]),
+  recordId: Schema.String,
+  key: Schema.String,
+  name: Schema.String,
+  baseVersion: Schema.Number,
+  body: Schema.String,
+});
+export type CharacterPlan = typeof CharacterPlan.Type;
+export const isCharacterPlan = Schema.is(CharacterPlan);
+const FilingPlan = Schema.Struct({
+  kind: Schema.Literal("filing"),
+  apply: Schema.Boolean,
+  wakeupId: Schema.String,
+  agentId: Schema.String,
+  people: Schema.Array(KinPersonId),
+  seal: Schema.String,
+  changes: Schema.Array(
+    Schema.Union([
+      Schema.Struct({
+        op: Schema.Literal("make"),
+        id: Schema.String,
+        parentId: Schema.String,
+        name: Schema.String,
+      }),
+      Schema.Struct({ op: Schema.Literal("rename"), id: Schema.String, name: Schema.String }),
+      Schema.Struct({ op: Schema.Literal("move"), id: Schema.String, toId: Schema.String }),
+    ]),
+  ),
+});
+export type FilingPlan = typeof FilingPlan.Type;
 export const CardPlan = Schema.Union([
+  FilingPlan,
   Schema.Struct({
     kind: Schema.Literal("space_archive"),
     personId: KinPersonId,
@@ -669,6 +731,7 @@ export const CardPlan = Schema.Union([
   BillPlan,
   BillPaidPlan,
   QuietPlan,
+  CharacterPlan,
   CorrectPlan,
   InvoiceAmountPlan,
   MailPlan,

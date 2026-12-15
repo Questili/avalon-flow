@@ -163,3 +163,11 @@ it.each<{
   expect(kinAsPage(body, underToday)).toBe(page);
   expect(kinAsPage(page, underToday)).toBe(page);
 });
+
+it("reads a heading with a very long run of spaces or marks at once", () => {
+  const wide = " ".repeat(200_000);
+  expect(kinPageShape(`# Money${wide}today\n\nAll quiet.`)).toBe("page");
+  expect(kinPageShape(`# Money${wide}##${wide}\n\nAll quiet.`)).toBe("page");
+  expect(kinPageShape(`**Money**${wide}today\n\nAll quiet.`)).toBe("bubble");
+  expect(kinReplyBubbles(`**Money**${wide}:\n\nAll quiet.`)).toHaveLength(1);
+});

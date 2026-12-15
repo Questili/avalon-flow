@@ -192,6 +192,40 @@ describe("Microsoft mail", () => {
     }).pipe(Effect.provide(graph.layer));
   });
 
+  it.effect(
+    "normalizes Unicode spaces, digits, and zero-width chars in Outlook bodyPreview and subjects",
+    () => {
+      const unicodeGraph = fakeGraph([
+        {
+          ...messages[2]!,
+          id: "m4",
+          conversationId: "c4",
+          subject: "Your code:\u00A0482913",
+          bodyPreview: "Your OTP is 48\u200B2913 and ٤٨٢٩١٣",
+        } as unknown as GraphMessage,
+        {
+          ...messages[2]!,
+          id: "m5",
+          conversationId: "c5",
+          subject: "Account notice",
+          bodyPreview: "Your OTP is 48\u200B2913",
+        } as unknown as GraphMessage,
+      ]);
+      return Effect.gen(function* () {
+        const http = yield* HttpClient.HttpClient;
+        const listed = resultJson(
+          yield* microsoftMail.call(http, TOKEN, mailbox, MAIL_TOOL.list, {}, 0),
+        );
+        assert.include(listed.threads[0].subject, "[code hidden]");
+        assert.include(listed.threads[0].preview, "withheld");
+        assert.include(listed.threads[1].preview, "withheld");
+        assert.notInclude(JSON.stringify(listed), "482913");
+        assert.notInclude(JSON.stringify(listed), "48\u200B2913");
+        assert.notInclude(JSON.stringify(listed), "٤٨٢٩١٣");
+      }).pipe(Effect.provide(unicodeGraph.layer));
+    },
+  );
+
   it.effect("reads a conversation without hidden text, oldest first", () => {
     const graph = fakeGraph();
     return Effect.gen(function* () {
