@@ -39,7 +39,7 @@ import * as KinChatRepository from "../chat/KinChatRepository.ts";
 import { KinRefreshObserver } from "../chat/KinRefreshHub.ts";
 import * as Memory from "../memory/Memory.ts";
 import * as MemoryConfig from "../memory/MemoryConfig.ts";
-import { runDecisionOutsideStampRepairOnce } from "../memory/repairDecisionOutsideStamps.ts";
+import { makeDecisionOutsideStampRepairRunner } from "../memory/repairDecisionOutsideStamps.ts";
 import { collectBlobGarbage } from "../storage/BlobRefs.ts";
 import * as BlobStore from "../storage/BlobStore.ts";
 import * as ScopedMemoryStore from "../storage/ScopedMemoryStore.ts";
@@ -180,6 +180,7 @@ const memoryMaintenance = Effect.fn("KinMemory.maintenanceDue")(function* (
   const blobs = yield* Effect.serviceOption(BlobStore.BlobStore);
   const store = yield* Effect.serviceOption(ScopedMemoryStore.ScopedMemoryStore);
   const refresh = yield* Effect.serviceOption(KinRefreshObserver);
+  const repairDecisions = makeDecisionOutsideStampRepairRunner();
   let due = 0;
   return Effect.gen(function* () {
     if (Option.isNone(writer)) return;
@@ -201,13 +202,14 @@ const memoryMaintenance = Effect.fn("KinMemory.maintenanceDue")(function* (
           Effect.andThen(
             Option.isNone(store)
               ? Effect.void
-              : runDecisionOutsideStampRepairOnce(orgId).pipe(
+              : repairDecisions(orgId).pipe(
                   Effect.provideService(SqlClient.SqlClient, sql),
                   Effect.provideService(ScopedMemoryStore.ScopedMemoryStore, store.value),
                   Effect.provideService(
                     KinRefreshObserver,
                     Option.getOrElse(refresh, () => ({ touch: () => Effect.void })),
                   ),
+                  Effect.asVoid,
                   Effect.catchCause((cause) =>
                     Effect.logWarning("Kin could not repair decision outside stamps", {
                       orgId,

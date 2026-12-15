@@ -38,6 +38,7 @@ import {
   questionOutsideStamp,
   renderSource,
   stampEvent,
+  storedStamp,
 } from "../lead/OutsideContent.ts";
 import { ownerLevel } from "../people/KinAccess.ts";
 import { signedIn } from "../people/signedIn.ts";
@@ -236,10 +237,14 @@ const aboutMoney = Effect.fn("KinQuestions.aboutMoney")(function* (
 });
 
 /** "already asked by Finance on Monday: “…”. Default “Draft it” on Wednesday." */
-const alreadyAsked = (open: QuestionRow, now: number, zone: string) =>
-  `Already asked by ${open.agentName} ${dayWord(open.askedAt, now, zone)}: “${open.question}”. ${
+const alreadyAsked = (open: QuestionRow, now: number, zone: string, outside?: string) =>
+  `Already asked by ${open.agentName} ${dayWord(open.askedAt, now, zone)}: ${
+    outside === undefined ? `“${open.question}”` : hiddenQuestionText(outside)
+  }. ${
     open.defaultLabel !== null && open.safe
-      ? `Default “${open.defaultLabel}” ${dayWord(open.dueAt, now, zone)}`
+      ? outside === undefined
+        ? `Default “${open.defaultLabel}” ${dayWord(open.dueAt, now, zone)}`
+        : `Default set ${dayWord(open.dueAt, now, zone)}`
       : "It has no safe default, so it waits for them"
   }. It is in their Waiting on you; don't ask it again.`;
 
@@ -333,8 +338,10 @@ export const planAsk = Effect.fn("KinQuestions.planAsk")(function* (input: {
   const intent = normaliseIntent(input.intent);
   if (seen === undefined) {
     for (const open of yield* openFor(input.orgId, personId))
-      if (repeats({ intent, about }, open))
-        return yield* refuse(alreadyAsked(open, input.now, clock.zone));
+      if (repeats({ intent, about }, open)) {
+        const outside = yield* openQuestionOutsideStamp(input.orgId, open);
+        return yield* refuse(alreadyAsked(open, input.now, clock.zone, outside));
+      }
     if (about.length > 0) {
       const text = yield* dismissedRepeat({ ...input, personId, intent, about }, clock.zone);
       if (text !== undefined) return yield* refuse(text);
@@ -422,16 +429,15 @@ export const recordAsk = Effect.fn("KinQuestions.recordAsk")(function* (
 export const textQuestionId = (wakeupId: string) => `q-${hash(`text:${wakeupId}`).slice(0, 12)}`;
 
 /** Outside-read stamp of an open question: its stored stamp, else its message's or card's turn. */
-const openQuestionOutsideStamp = Effect.fn("KinQuestions.openQuestionOutsideStamp")(function* (
-  orgId: KinOrgId,
-  row: Pick<QuestionRow, "questionId" | "messageId">,
-) {
-  const fromQuestion = yield* questionOutsideStamp(orgId, row.questionId);
-  if (fromQuestion !== undefined) return fromQuestion;
-  return row.messageId === null ? undefined : yield* messageOutsideStamp(orgId, row.messageId);
-});
+export const openQuestionOutsideStamp = Effect.fn("KinQuestions.openQuestionOutsideStamp")(
+  function* (orgId: KinOrgId, row: Pick<QuestionRow, "questionId" | "messageId">) {
+    const fromQuestion = yield* questionOutsideStamp(orgId, row.questionId);
+    if (fromQuestion !== undefined) return fromQuestion;
+    return row.messageId === null ? undefined : yield* messageOutsideStamp(orgId, row.messageId);
+  },
+);
 
-const hiddenQuestionText = (stamp: string) =>
+export const hiddenQuestionText = (stamp: string) =>
   `[asked after reading ${renderSource(stamp, false)
     .replace(/[\r\n\u2028\u2029()[\]]/g, " ")
     .replace(/\s+/g, " ")
@@ -2353,24 +2359,50 @@ export const recentDismissals = Effect.fn("KinQuestions.recentDismissals")(funct
   const { orgId, agentId, chatId, now, ownerOnly } = input;
   const personId = yield* personOfChat(orgId, chatId);
   if (personId === undefined) return [];
-  return yield* sql<{ question: string }>`WITH closed AS (
-    SELECT q.question, q.closed_at AS at, COALESCE(w.message_id, q.message_id) AS message_id
+  const rows = yield* sql<{
+    question: string;
+    questionId: string | null;
+    askId: string | null;
+    messageId: KinMessageId;
+  }>`WITH closed AS (
+    SELECT q.question, q.question_id AS question_id, NULL AS ask_id, q.closed_at AS at,
+        COALESCE(w.message_id, q.message_id) AS message_id
       FROM kin_questions q LEFT JOIN kin_widgets w ON w.org_id = q.org_id
         AND w.widget_id = COALESCE(q.raise_widget_id, q.widget_id)
       WHERE q.org_id = ${orgId} AND q.agent_id = ${agentId} AND q.chat_id = ${chatId}
         AND q.person_id = ${personId} AND q.state = 'dismissed'
     UNION ALL
-    SELECT a.question, a.ended_at AS at, w.message_id FROM kin_asks a
+    SELECT a.question, NULL AS question_id, a.ask_id AS ask_id, a.ended_at AS at, w.message_id
+      FROM kin_asks a
       JOIN kin_widgets w ON w.org_id = a.org_id AND w.widget_id = a.widget_id
       WHERE a.org_id = ${orgId} AND a.agent_id = ${agentId} AND a.chat_id = ${chatId}
         AND a.person_id = ${personId} AND json_extract(a.answer_json, '$.dismissed') = 1
   )
-  SELECT closed.question FROM closed JOIN kin_messages ON kin_messages.org_id = ${orgId}
-    AND kin_messages.chat_id = ${chatId} AND kin_messages.message_id = closed.message_id
-    AND kin_messages.status = 'posted'
-  WHERE closed.at BETWEEN ${now - DISMISSAL_WINDOW_MS} AND ${now}
-    AND ${readableBy(sql, orgId, undefined, ownerOnly ? undefined : chatId)}
-  ORDER BY closed.at DESC, closed.message_id LIMIT ${QUESTION_LINES}`;
+  SELECT closed.question, closed.question_id AS "questionId", closed.ask_id AS "askId",
+      closed.message_id AS "messageId"
+    FROM closed JOIN kin_messages ON kin_messages.org_id = ${orgId}
+      AND kin_messages.chat_id = ${chatId} AND kin_messages.message_id = closed.message_id
+      AND kin_messages.status = 'posted'
+    WHERE closed.at BETWEEN ${now - DISMISSAL_WINDOW_MS} AND ${now}
+      AND ${readableBy(sql, orgId, undefined, ownerOnly ? undefined : chatId)}
+    ORDER BY closed.at DESC, closed.message_id LIMIT ${QUESTION_LINES}`;
+  const hidden: Array<{ readonly question: string }> = [];
+  for (const row of rows) {
+    const outside =
+      row.askId !== null
+        ? ((yield* storedStamp(orgId, `ask-source:${row.askId}`)) ??
+          (yield* messageOutsideStamp(orgId, row.messageId)))
+        : row.questionId !== null
+          ? yield* openQuestionOutsideStamp(orgId, {
+              questionId: row.questionId,
+              messageId: row.messageId,
+            })
+          : yield* messageOutsideStamp(orgId, row.messageId);
+    hidden.push({
+      question: outside === undefined ? row.question : hiddenQuestionText(outside),
+    });
+  }
+  return hidden;
 });
 
 /**

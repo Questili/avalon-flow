@@ -80,7 +80,7 @@ const iso = (ms: number) => DateTime.formatIso(DateTime.makeUnsafe(ms));
 const ownerDate = (ms: number, timeZone: string) =>
   DateTime.formatIsoDate(DateTime.makeZonedUnsafe(ms, { timeZone }));
 
-const journalDate = (path: string) => {
+export const journalDate = (path: string) => {
   const match = /^journal\/(\d{4})\/(\d{2})-(\d{2})\.md$/.exec(path);
   return match ? `${match[1]}-${match[2]}-${match[3]}` : undefined;
 };
@@ -89,7 +89,7 @@ const journalDate = (path: string) => {
 const ENTRY_HEADING = /^## \d{2}:\d{2} · wake-up (.+) · (.+) · L[0-3]$/;
 
 /** A journal file's entries, each with the wake-up and lead its heading names. */
-const journalEntries = (text: string) => {
+export const journalEntries = (text: string) => {
   const entries: Array<{
     wakeupId?: string | undefined;
     agentId?: string | undefined;
@@ -153,6 +153,12 @@ export const collectMaterial = Effect.fn("DreamMaterial.collect")(
         WHERE org_id = ${orgId} AND (audience IS NOT 'owner_only' OR shared_since IS NOT NULL)
         ORDER BY wakeup_id`).map((row) => row.wakeupId),
     );
+    // Journal entries only record the wake-up's start HH:MM (no per-entry timestamp), so any
+    // wake-up that read outside text has all of its journal parts skipped.
+    const outsideWakeups = new Set(
+      (yield* sql<{ wakeupId: string }>`SELECT wakeup_id AS "wakeupId"
+        FROM kin_wakeup_outside_reads WHERE org_id = ${orgId}`).map((row) => row.wakeupId),
+    );
     const firstDay = from === 0 ? "" : ownerDate(from, input.timeZone);
     const lastDay = ownerDate(until, input.timeZone);
     for (const [path, text] of [...input.files].toSorted(([a], [b]) => (a < b ? -1 : 1))) {
@@ -160,7 +166,11 @@ export const collectMaterial = Effect.fn("DreamMaterial.collect")(
       if (day === undefined || day < firstDay || day > lastDay) continue;
       const parts = journalEntries(text);
       for (const [index, part] of parts.entries()) {
-        if (part.wakeupId !== undefined && sharedWakeups.has(part.wakeupId)) continue;
+        if (
+          part.wakeupId !== undefined &&
+          (sharedWakeups.has(part.wakeupId) || outsideWakeups.has(part.wakeupId))
+        )
+          continue;
         entries.push({
           ref:
             parts.length === 1
@@ -203,7 +213,16 @@ export const collectMaterial = Effect.fn("DreamMaterial.collect")(
               AND (w.audience IS NOT 'owner_only' OR w.shared_since IS NOT NULL)
               AND (w.wakeup_id = m.posting_wakeup_id OR (w.thread_id = m.author_thread_id
                 AND CAST(unixepoch(m.created_at, 'subsec') * 1000 AS INTEGER)
-                  BETWEEN w.started_at AND COALESCE(w.ended_at, ${until}))))))
+                  BETWEEN w.started_at AND COALESCE(w.ended_at, ${until}))))
+          AND NOT EXISTS (SELECT 1 FROM kin_wakeup_outside_reads r
+            WHERE r.org_id = m.org_id
+              AND r.read_at <= ${createdMs}
+              AND (r.wakeup_id = COALESCE(m.posting_wakeup_id, m.source_wakeup_id)
+                OR (COALESCE(m.posting_wakeup_id, m.source_wakeup_id) IS NULL
+                  AND EXISTS (SELECT 1 FROM kin_wakeups w
+                    WHERE w.org_id = r.org_id AND w.wakeup_id = r.wakeup_id
+                      AND w.thread_id = m.author_thread_id
+                      AND ${createdMs} BETWEEN w.started_at AND COALESCE(w.ended_at, ${until})))))))
       ORDER BY m.created_at, m.chat_id, m.seq`;
     for (const message of messages) {
       const human = message.authorKind === "human";

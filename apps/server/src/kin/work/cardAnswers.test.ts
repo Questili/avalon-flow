@@ -66,6 +66,7 @@ import {
   stampEvent,
   storedStamp,
 } from "../lead/OutsideContent.ts";
+import { outsideIndexRef } from "../memory/buildIndex.ts";
 import { discussionDecision } from "../memory/decisions.ts";
 import * as Memory from "../memory/Memory.ts";
 import * as MemoryCache from "../memory/MemoryCache.ts";
@@ -568,26 +569,30 @@ it.effect(
           });
           yield* shareForTeam(poisonedItem!.head.id);
 
-          // Both owner index and team index hide question title, chosen label, and mail sender/subject.
+          // Both owner index and team index hide question title, chosen label, path/raw id, and mail sender/subject.
+          const poisonedRef = outsideIndexRef(poisonedItem!.head.id);
           const ownerIdx = yield* ownerIndex(prompt, memory, "idx-owner-1");
           assert.notInclude(ownerIdx, "INVENTED-VEX-4918");
           assert.notInclude(ownerIdx, "INVENTED-LBL-7741");
+          assert.notInclude(ownerIdx, poisonedItem!.head.path);
           assert.notInclude(ownerIdx, "Supplier note");
           assert.notInclude(ownerIdx, "Nadia Vance");
           assert.include(
             ownerIdx,
-            `- [decision] (${poisonedItem!.head.path}) [saved after reading a mail; title hidden, open it with memory_read to read it]`,
+            `- [decision] (id ${poisonedRef}) [saved after reading a mail; title hidden, open it with memory_read to read it]`,
           );
 
           const teamIdx = yield* teamIndex(prompt, memory, "idx-team-1");
           assert.notInclude(teamIdx, "INVENTED-VEX-4918");
           assert.notInclude(teamIdx, "INVENTED-LBL-7741");
+          assert.notInclude(teamIdx, poisonedItem!.head.id);
           assert.include(
             teamIdx,
-            `- [decision] (id ${poisonedItem!.head.id}) [saved after reading a mail; title hidden, open it with memory_read to read it]`,
+            `- [decision] (id ${poisonedRef}) [saved after reading a mail; title hidden, open it with memory_read to read it]`,
           );
 
-          // Opening the item with memory_read shows it inside the usual marked form and marks the reading turn.
+          // Opening the item via its short stable ref in memory_read resolves it, shows the
+          // detailed afterReading form, and marks the reading turn.
           const readerTurn = yield* startTurn("read-decision-turn", ownerPerson, directChatId);
           yield* wakeupRun({
             threadId,
@@ -609,7 +614,11 @@ it.effect(
                 providerInstanceId: ProviderInstanceId.make("prov-read"),
               },
             },
-            { id: poisonedItem!.head.id },
+            { id: KinMemoryItemId.make(poisonedRef) },
+          );
+          assert.strictEqual(
+            "head" in readBack ? readBack.head.id : readBack.item.id,
+            poisonedItem!.head.id,
           );
           assert.include(readBack.afterReading ?? "", "Nadia Vance");
           assert.include(readBack.afterReading ?? "", "Supplier note");
@@ -627,7 +636,7 @@ it.effect(
           );
           assert.notInclude(ownerAfterRestart, "INVENTED-VEX-4918");
           assert.notInclude(ownerAfterRestart, "INVENTED-LBL-7741");
-          assert.include(ownerAfterRestart, `(${poisonedItem!.head.path}) [saved after reading `);
+          assert.include(ownerAfterRestart, `(id ${poisonedRef}) [saved after reading `);
 
           const teamAfterRestart = yield* teamIndex(
             restarted.prompt,
@@ -636,7 +645,7 @@ it.effect(
           );
           assert.notInclude(teamAfterRestart, "INVENTED-VEX-4918");
           assert.notInclude(teamAfterRestart, "INVENTED-LBL-7741");
-          assert.include(teamAfterRestart, `(id ${poisonedItem!.head.id}) [saved after reading `);
+          assert.include(teamAfterRestart, `(id ${poisonedRef}) [saved after reading `);
 
           // (2) & (4) A second clean card raised and answered later in the same chat is NOT stamped
           // and shows "<question>: <answer>" in both indexes.
@@ -732,7 +741,11 @@ it.effect(
           assert.strictEqual(listStamp?.outsideSource, mailStamp);
           const ownerIdx = yield* ownerIndex(prompt, memory, "idx-list-owner");
           assert.notInclude(ownerIdx, "INVENTED-LIST-302");
-          assert.include(ownerIdx, `(${listItem!.head.path}) [saved after reading `);
+          assert.notInclude(ownerIdx, listItem!.head.path);
+          assert.include(
+            ownerIdx,
+            `(id ${outsideIndexRef(listItem!.head.id)}) [saved after reading `,
+          );
 
           // Re-raised legacy question card (`STILL_OPEN:` -> `raise_widget_id` posted by sweep with no wakeupId).
           yield* resetDecisionWait();

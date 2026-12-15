@@ -42,7 +42,7 @@ import * as TestClock from "effect/testing/TestClock";
 import * as Chat from "../chat/KinChatRepository.ts";
 import { startWakeupRun } from "../chat/WakeupAuthority.testkit.ts";
 import * as Memory from "../memory/Memory.ts";
-import { indexIsStale } from "../memory/buildIndex.ts";
+import { indexIsStale, outsideIndexRef } from "../memory/buildIndex.ts";
 import { authorise, fingerprint } from "../memory/sensitivity.ts";
 import { salesRules } from "../sales/instructions.ts";
 import { instructions } from "./instructions.ts";
@@ -5991,29 +5991,33 @@ it.effect(
       const ownerPrompt = yield* Effect.flatMap(ownerInput("owner-0c-wake"), prompt.build);
       const memorySection =
         ownerPrompt.split(PROMPT_HEADINGS.memoryIndex)[1]?.split(TURN_DIVIDER)[0] ?? "";
-      // Outside-sourced notes appear by path and neutral source label only (never title, sender, or subject).
+      // Outside-sourced notes appear by short stable ref and neutral source label only (never title, path, raw id, sender, or subject).
       expect(memorySection).not.toContain("Invented-client-terms-zq");
+      expect(memorySection).not.toContain("claims/terms.md");
+      expect(memorySection).not.toContain("claims/permit.md");
+      expect(memorySection).not.toContain("claims/team.md");
       expect(memorySection).not.toContain("INVENTED-INDEX-SUBJECT-703");
       expect(memorySection).not.toContain("Lena Rao");
       expect(memorySection).not.toContain("INVENTED-OWN-SUBJECT-704");
       expect(memorySection).not.toContain("Nadia Vance");
       expect(memorySection).toContain(
-        "- [claim] (claims/terms.md) [saved after reading a mail; title hidden, open it with memory_read to read it]",
+        `- [claim] (id ${outsideIndexRef("terms")}) [saved after reading a mail; title hidden, open it with memory_read to read it]`,
       );
       expect(memorySection).toContain(
-        "- [decision] (claims/permit.md) [saved after reading a mail; title hidden, open it with memory_read to read it]",
+        `- [decision] (id ${outsideIndexRef("permit")}) [saved after reading a mail; title hidden, open it with memory_read to read it]`,
       );
       expect(memorySection).not.toContain("Invented-team-status-zq");
       expect(memorySection).toContain(
-        "- [claim] (claims/team.md) [saved after reading a web search; title hidden, open it with memory_read to read it]",
+        `- [claim] (id ${outsideIndexRef("team")}) [saved after reading a web search; title hidden, open it with memory_read to read it]`,
       );
       expect(memorySection).toContain("Invented-unlabelled-zq");
       expect(memorySection).not.toContain("claims/unlabelled.md) (saved");
-      // Shared turn's team index also shows outside-sourced team items by id + label without title.
+      // Shared turn's team index also shows outside-sourced team items by short stable ref + label without title or raw id.
       const sharedPrompt = yield* Effect.flatMap(sharedInput("shared-0c-wake"), prompt.build);
       expect(sharedPrompt).not.toContain("Invented-team-status-zq");
+      expect(sharedPrompt).not.toContain("(id team)");
       expect(sharedPrompt).toContain(
-        "- [claim] (id team) [saved after reading a web search; title hidden, open it with memory_read to read it]",
+        `- [claim] (id ${outsideIndexRef("team")}) [saved after reading a web search; title hidden, open it with memory_read to read it]`,
       );
       expect(sharedPrompt).toContain("Invented-teammate-said-zq");
     }).pipe(Effect.provide(layer)),

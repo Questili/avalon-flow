@@ -36,7 +36,7 @@ import { fingerprintPrompt } from "./sessionCarry.ts";
 
 import * as Memory from "../memory/Memory.ts";
 import * as MemoryCache from "../memory/MemoryCache.ts";
-import { afterReadingIndexLine } from "../memory/buildIndex.ts";
+import { afterReadingIndexLine, outsideIndexRef } from "../memory/buildIndex.ts";
 import { reaches, shareable, storedLabels } from "../memory/sensitivity.ts";
 import { checkRuleWake } from "../arrivals/ruleWake.ts";
 import * as Chat from "../chat/KinChatRepository.ts";
@@ -2222,7 +2222,14 @@ export class KinLeadPrompt extends Context.Service<
               const stamp = outside.get(item.id);
               return stamp === undefined
                 ? []
-                : [{ kind: item.kind, path: item.path.replace(/[\r\n\u2028\u2029]/g, " "), stamp }];
+                : [
+                    {
+                      id: item.id,
+                      kind: item.kind,
+                      path: item.path.replace(/[\r\n\u2028\u2029]/g, " "),
+                      stamp,
+                    },
+                  ];
             });
             if (labelled.length === 0) return index;
             return index
@@ -2234,7 +2241,7 @@ export class KinLeadPrompt extends Context.Service<
                   ? line
                   : afterReadingIndexLine(
                       match.kind,
-                      match.path,
+                      `id ${outsideIndexRef(match.id)}`,
                       renderMemoryMark(match.stamp, false),
                     );
               })

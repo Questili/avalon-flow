@@ -53,10 +53,17 @@ import { KinIssuedTokens } from "../mcp/KinIssuedTokens.ts";
 import * as KinTriggerInbox from "../triggers/KinTriggerInbox.ts";
 import * as KinTriggerStore from "../triggers/KinTriggerStore.ts";
 import { classify, storedLabels, suggest } from "../memory/sensitivity.ts";
-import { checkDream, DreamJson } from "./checkDream.ts";
+import { checkDream, DreamJson, HELD_BACK_STUB } from "./checkDream.ts";
 import { keepLabels } from "./labels.ts";
 import * as DreamSession from "./DreamSession.ts";
-import { collectMaterial, type DreamMaterial, materialFile, NO_MARKS } from "./material.ts";
+import {
+  collectMaterial,
+  type DreamMaterial,
+  journalDate,
+  journalEntries,
+  materialFile,
+  NO_MARKS,
+} from "./material.ts";
 import {
   DREAM_DRAIN_LIMIT,
   dreamFireWindow,
@@ -503,19 +510,40 @@ const make = Effect.gen(function* () {
       claimed.owner,
       [...stored].map(([file, text]) => ({ path: file, text })),
     ).pipe(Effect.provideService(SqlClient.SqlClient, sql));
-    // Stamped items stay out of both `material.json` and the checkout so the dream never reads,
-    // quotes, or launders them into unstamped items.
+    // Stamped items and marked turns' journal entries stay out of `material.json` and the checkout
+    // so the dream never reads, quotes, or launders them; content-free stubs hold their paths.
     const outsideItems = new Set(
       (yield* sql<{ itemId: string }>`SELECT item_id AS "itemId" FROM kin_memory_labels
         WHERE org_id = ${orgId} AND outside_source IS NOT NULL`).map((row) => row.itemId),
     );
+    const outsideWakeups = new Set(
+      (yield* sql<{ wakeupId: string }>`SELECT wakeup_id AS "wakeupId"
+        FROM kin_wakeup_outside_reads WHERE org_id = ${orgId}`).map((row) => row.wakeupId),
+    );
     const outsidePaths = new Set<string>();
-    if (outsideItems.size > 0) {
-      for (const [file, text] of stored) {
-        if (!isItemPath(file)) continue;
+    const heldBack = new Set<string>();
+    const maskedJournals = new Map<string, string>();
+    for (const [file, text] of stored) {
+      if (outsideItems.size > 0 && isItemPath(file)) {
         const parsed = yield* parseFrontMatter(orgId, file, text).pipe(Effect.option);
-        if (parsed._tag === "Some" && outsideItems.has(parsed.value.frontMatter.id))
+        if (parsed._tag === "Some" && outsideItems.has(parsed.value.frontMatter.id)) {
           outsidePaths.add(file);
+          heldBack.add(file);
+        }
+        continue;
+      }
+      if (outsideWakeups.size > 0 && journalDate(file) !== undefined) {
+        const parts = journalEntries(text);
+        if (
+          parts.some((part) => part.wakeupId !== undefined && outsideWakeups.has(part.wakeupId))
+        ) {
+          heldBack.add(file);
+          const clean = parts
+            .filter((part) => part.wakeupId === undefined || !outsideWakeups.has(part.wakeupId))
+            .map((part) => part.text)
+            .join("\n");
+          maskedJournals.set(file, clean.trim() === "" ? HELD_BACK_STUB : clean);
+        }
       }
     }
     const filterIndex = (text: string) =>
@@ -530,24 +558,20 @@ const make = Effect.gen(function* () {
                 ),
             )
             .join("\n");
-    const shown = new Map(
-      [...stored]
-        .filter(([file]) => !outsidePaths.has(file))
-        .map(([file, text]) => {
-          const visible = hidden.get(file) ?? text;
-          return [file, file === "INDEX.md" ? filterIndex(visible) : visible];
-        }),
-    );
+    const checkoutText = (file: string, raw: string) => {
+      if (outsidePaths.has(file)) return HELD_BACK_STUB;
+      const maskedJournal = maskedJournals.get(file);
+      if (maskedJournal !== undefined) return maskedJournal;
+      const visible = hidden.get(file) ?? raw;
+      return file === "INDEX.md" ? filterIndex(visible) : visible;
+    };
+    const shown = new Map([...stored].map(([file, text]) => [file, checkoutText(file, text)]));
     const files = new Map(
       [...base.files]
-        .filter(([file]) => isCheckoutPath(file) && !outsidePaths.has(file))
+        .filter(([file]) => isCheckoutPath(file))
         .map(([file, bytes]) => {
-          if (file === "INDEX.md") {
-            const visible = hidden.get(file) ?? bytes.toString("utf8");
-            return [file, Buffer.from(filterIndex(visible))];
-          }
-          const text = hidden.get(file);
-          return [file, text === undefined ? bytes : Buffer.from(text)];
+          const text = checkoutText(file, bytes.toString("utf8"));
+          return [file, Buffer.from(text)];
         }),
     );
     const labels = yield* storedLabels(orgId).pipe(Effect.provideService(SqlClient.SqlClient, sql));
@@ -628,6 +652,7 @@ const make = Effect.gen(function* () {
         dreamJson: checkout.dreamJson,
         material: material.entries,
         requireResolutions: true,
+        heldBack,
       });
       const { changes, classified, suggested } = yield* keepLabels({
         orgId,
