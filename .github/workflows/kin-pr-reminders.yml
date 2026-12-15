@@ -11,10 +11,10 @@ permissions:
 
 jobs:
   reminders:
-    # Expression-wrapped name: evaluates to "PR reminders" when the job runs (matching the
-    # required check), and stays unevaluated ("'PR reminders'") when `if` skips an unrelated
-    # label event so the skipped run cannot satisfy the required check or mask an earlier failure.
-    name: ${{ 'PR reminders' }}
+    # Context-dependent name: evaluates to "PR reminders" when the job runs (matching the
+    # required check), and stays unevaluated when `if` skips an unrelated label event so the
+    # skipped check run is not named "PR reminders" and cannot mask an earlier failure.
+    name: ${{ github.event_name && 'PR reminders' }}
     if: >-
       (github.event.action != 'labeled' && github.event.action != 'unlabeled') ||
       github.event.label.name == 'reminders-acknowledged' ||
