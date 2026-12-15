@@ -11,7 +11,6 @@ import {
   KIN_REPLY_FAILURE_KIND,
   KinAgentMessageBody,
   KinChatId,
-  KIN_TEAM_ROOM_TEAM_ID,
   KinChatError,
   RunId,
   KinEvent,
@@ -20,7 +19,6 @@ import {
   kinPageWithLines,
   kinPageSections,
   kinPageShape,
-  kinReplyBubbles,
   KIN_FIGURE_SCHEME,
   KinMessageId,
   KIN_TROUBLE_WHY,
@@ -1092,23 +1090,9 @@ const make = Effect.gen(function* () {
     );
   });
 
-  const wholeReply = Effect.fn("KinReplyBridge.wholeReply")(function* (wake: Wake) {
-    const [row] = yield* sql<{ whole: number }>`SELECT (
-      c.team_id = ${KIN_TEAM_ROOM_TEAM_ID} OR EXISTS (
-        SELECT 1 FROM kin_events e WHERE e.org_id = c.org_id AND e.wakeup_id = ${wake.wakeupId}
-          AND ((e.tag = 'pulse' AND json_extract(e.json, '$.checkIn') IS NOT NULL)
-            OR (e.tag = 'routine' AND json_extract(e.json, '$.routine') IN ('morning_brief', 'evening_summary')))
-          AND NOT EXISTS (SELECT 1 FROM kin_events m WHERE m.org_id = e.org_id
-            AND m.wakeup_id = e.wakeup_id AND m.tag = 'chat.message')
-      )
-    ) AS whole FROM kin_chats c WHERE c.org_id = ${wake.orgId} AND c.chat_id = ${wake.lane.chatId}`;
-    return row?.whole === 1;
-  });
-
   const replyParts = Effect.fn("KinReplyBridge.replyParts")(function* (wake: Wake, text: string) {
     const body = yield* underMorningHeading(wake, text);
-    const bubbles = (yield* wholeReply(wake)) ? [body] : kinReplyBubbles(body);
-    return bubbles.flatMap((bubble) => fitParts(bubble, REPLY_PART_CHARS));
+    return fitParts(body, REPLY_PART_CHARS);
   });
 
   const sentWords = Effect.fn("KinReplyBridge.sentWords")(function* (
@@ -1308,6 +1292,7 @@ const make = Effect.gen(function* () {
             author !== undefined &&
             wake.lane.mode === "reply" &&
             body.length <= 600 &&
+            !/\r?\n[ \t]*\r?\n/.test(body) &&
             !body.includes(KIN_FIGURE_SCHEME) &&
             kinPageShape(body) === "bubble" &&
             !(yield* hasFigures(wake)) &&

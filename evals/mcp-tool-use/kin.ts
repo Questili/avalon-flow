@@ -135,7 +135,6 @@ import { parseAmount } from "../../apps/server/src/kin/work/money.ts";
 import { goalLine } from "../../apps/server/src/kin/work/goals.ts";
 import {
   DEFAULT_SERVER_SETTINGS,
-  kinReplyBubbles,
   formatKinPicturesDay,
   KIN_TEXT_LOCALE,
   KinDocCardDraft,
@@ -962,19 +961,12 @@ export const kinDelivery = (
 ): Pick<SampleRun, "deliveredText" | "deliveredLevel" | "deliveredBubbles"> => {
   if (sample.testCase.setup.world?.kinLead !== true) return {};
   const text = deliveredText(sample, sendOnly);
-  const labels = quoteLabels(sample.testCase.prompt);
   const ending = replyEnding(sample.calls);
   const level = ending?.tool === "kin_send" ? sendLevel(sample.testCase, ending.input) : undefined;
-  const page =
-    labels.some((label) =>
-      /^(?:morning|weekly|evening|left for this check-in|routine facts|Team room turn)\b/.test(
-        label,
-      ),
-    ) || /^This turn is in the Team room, chat /m.test(sample.testCase.prompt);
   return {
     deliveredText: text,
     ...(level === undefined ? {} : { deliveredLevel: level }),
-    deliveredBubbles: text === "" ? [] : page ? [text] : kinReplyBubbles(text),
+    deliveredBubbles: text === "" ? [] : [text],
   };
 };
 
