@@ -25,9 +25,28 @@ export function mergeModelRefusal(
 ) {
   // A refusal cannot replace a manual hide or an earlier refusal.
   if (change.refusedAt !== undefined && preferences.hiddenModels.includes(change.model)) return;
-  const { refusedAt: previous, ...kept } = preferences;
+  // A conditional un-hide leaves the owner's own hide, and a refusal of another kind, as it is.
+  if (
+    change.ifRefusedBy !== undefined &&
+    (preferences.refusedAt?.[change.model] === undefined ||
+      (preferences.refusedKind?.[change.model] ?? "provider") !== change.ifRefusedBy)
+  )
+    return;
+  const { refusedAt: previous, refusedKind: previousKind, ...kept } = preferences;
   const refusedAt = { ...previous };
-  if (!change.hidden) delete refusedAt[change.model];
-  else if (change.refusedAt !== undefined) refusedAt[change.model] = change.refusedAt;
-  return { ...kept, hiddenModels, ...(Object.keys(refusedAt).length === 0 ? {} : { refusedAt }) };
+  const refusedKind = { ...previousKind };
+  if (!change.hidden) {
+    delete refusedAt[change.model];
+    delete refusedKind[change.model];
+  } else if (change.refusedAt !== undefined) {
+    refusedAt[change.model] = change.refusedAt;
+    // Only a list's refusal is stored with its kind; one with none is the provider's.
+    if (change.refusalKind === "list") refusedKind[change.model] = "list";
+  }
+  return {
+    ...kept,
+    hiddenModels,
+    ...(Object.keys(refusedAt).length === 0 ? {} : { refusedAt }),
+    ...(Object.keys(refusedKind).length === 0 ? {} : { refusedKind }),
+  };
 }

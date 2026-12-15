@@ -18,6 +18,8 @@
   "f8784a9d48fa1b75": "Use a recovery code",
   "541f87189ef62a0b": "Lost your devices? Your recovery code signs this device in as you. It works once.",
   "4d02ecdf17d79789": "Avalon Flow address",
+  "074f0dda912f5dac": "Enter your team's address. You'll type the code on the next page.",
+  "8654469c03047b7a": "That isn't an address. Check it for typos.",
   "fe3c4184ba7b83b7": "That code didn't work. Check it for typos.",
   "2b833989e6734e15": "Couldn't reach Avalon Flow at that address.",
   "05ed65ee4d8ecdf6": "Code accepted. It's used up now, so make a new one in Your devices once you're in.",
@@ -3820,6 +3822,7 @@
   "720bfb9de982ef26": "For now only the person who runs this workspace can read them.",
   "0918f8fb8164c9f4": "This doc isn't here any more",
   "1e9f4ccf76391950": "Open Files to see what there is now.",
+  "84173d68900b5a55": "Messages",
   "eaf8ab7dd440d5c3": "Recent files",
   "be7aa6291684e216": "Grid view",
   "15f5f03f58a86ce7": "List view",
@@ -25381,5 +25384,9 @@
   "53397f46cf3e1882": "Paid",
   "6eb3f2da699aca99": "Accepted",
   "6ceb2b1912551889": "Closed",
-  "924fa2414ba4bdcf": "To pay"
+  "924fa2414ba4bdcf": "To pay",
+  "c76c3a8105e439f3": "Show options",
+  "2824efb5d344ebb9": "View",
+  "338b2d08f8cf87d1": ["New reply from ", ["name"]],
+  "2536ef25a1531f9a": [["name"], " chosen"]
 }

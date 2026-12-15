@@ -142,8 +142,8 @@ const speaker = Effect.fn("KinTasksKeyChat.speaker")(function* (
 });
 
 export const chatName = Effect.fn("KinTasksKeyChat.chatName")(function* (
-  holder: TasksKeyHolder,
-  chat: KinChatSummary,
+  holder: Pick<TasksKeyHolder, "orgId" | "personId">,
+  chat: Pick<KinChatSummary, "members" | "title" | "kind" | "teamId">,
 ) {
   const repo = yield* KinChatRepository;
   const peer = chat.members.find(

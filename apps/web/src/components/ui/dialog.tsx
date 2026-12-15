@@ -24,6 +24,7 @@ import {
 } from "~/components/ui/dialog-styles";
 import { ScrollArea } from "~/components/ui/scroll-area";
 import { usePortalContainer } from "./portal-container";
+import { useKinDialogFinalFocus } from "~/kin/kinFocus";
 
 const ControlledOpenContext = createContext<boolean | undefined>(undefined);
 
@@ -133,6 +134,7 @@ function DialogPopup({
 }) {
   const gt = useGT();
   const { popupRef, initialFocus } = useDialogActionInitialFocus();
+  const finalFocus = useKinDialogFinalFocus(use(ControlledOpenContext));
   const popup = useRender({
     ref: popupRef,
     render: (
@@ -146,6 +148,7 @@ function DialogPopup({
         )}
         data-slot="dialog-popup"
         initialFocus={initialFocus}
+        {...(finalFocus && { finalFocus })}
         render={renderRetainedPopup}
         {...props}
       >

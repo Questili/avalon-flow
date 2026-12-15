@@ -33,7 +33,7 @@ import * as Option from "effect/Option";
 import { AsyncResult, Atom } from "effect/reactivity";
 import { useGT, useMessages } from "gt-react-native";
 import { Fragment, memo, useEffect, useEffectEvent, useRef, useState, type ReactNode } from "react";
-import { AppState, Pressable, ScrollView, TextInput, View } from "react-native";
+import { AccessibilityInfo, AppState, Pressable, ScrollView, TextInput, View } from "react-native";
 
 import { AppActivityIndicator } from "../../../components/ui/AppActivityIndicator";
 import { SymbolView } from "../../../components/ui/AppSymbol";
@@ -777,6 +777,10 @@ type KinMembersRead = AsyncResult.AsyncResult<KinChatMembersResult, unknown> | n
 const noMembersAtom: Atom.Atom<KinMembersRead> = Atom.make<KinMembersRead>(null);
 
 /** A lead's question with 2-4 answers. The owner's tap is their reply; it never approves anything. */
+/** What a screen reader says when a card's settled line changes: the new line, never on first sight. */
+export const kinChoiceSettledSay = (heard: string | null | undefined, line: string | null) =>
+  heard === undefined || line === null || line === heard ? null : line;
+
 export const KinChoiceCard = memo(function KinChoiceCard(props: {
   readonly choice: KinChoiceCardView;
   /** The card as an ask; its blocks are drawn when this build knows them, and never for a mail. */
@@ -846,6 +850,17 @@ export const KinChoiceCard = memo(function KinChoiceCard(props: {
       ? (blocks?.buttons.find((button) => button.id === lastStatus?.optionId)?.label ?? null)
       : null);
   const answered = kinChoiceAnswered(choice, props.viewerPersonId, sentLabel);
+  const sendOutcome = choice.send?.outcome;
+  const settledLine =
+    answered?.text ??
+    (sendOutcome == null || sendOutcome.tone === "pending" ? null : sendOutcome.text);
+  const heardSettled = useRef<string | null | undefined>(undefined);
+  // oxlint-disable-next-line t3code/no-unreasoned-state-sync -- tells the platform screen reader after the change commits
+  useEffect(() => {
+    const say = kinChoiceSettledSay(heardSettled.current, settledLine);
+    heardSettled.current = settledLine;
+    if (say !== null) AccessibilityInfo.announceForAccessibility(say);
+  }, [settledLine]);
   const cardFold = kinCardFold(answered === null && phase === "open");
   const sendTapOwner = kinSendTapOwner(choice, props.viewerPersonId);
   const editable =

@@ -629,6 +629,22 @@ it.effect("a coding agent key reaches no RPC: every method T3 and Kin serve refu
   }),
 );
 
+it.effect(
+  "a search for chat messages needs kin:chat: a key or a session without it is refused",
+  () =>
+    Effect.gen(function* () {
+      const input = { orgId, text: "zebra budget", messages: true };
+      const reached = (scopes: Parameters<typeof authorizeRpc>[0]) =>
+        authorizeRpc(scopes, "kin.search", input).pipe(
+          Effect.exit,
+          Effect.map((exit) => exit._tag),
+        );
+      assert.strictEqual(yield* reached([AuthKinTasksScope]), "Failure");
+      assert.strictEqual(yield* reached([AuthOrchestrationOperateScope]), "Failure");
+      assert.strictEqual(yield* reached([AuthKinChatScope]), "Success");
+    }),
+);
+
 const socketGroupWithFiles = servedWsRpcGroup;
 
 it.effect("the served socket preserves scope middleware and defers only Kin payload decoding", () =>

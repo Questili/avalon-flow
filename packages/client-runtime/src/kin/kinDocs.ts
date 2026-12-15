@@ -1,7 +1,7 @@
 // oxlint-disable effecttsgo/global-date -- Pure view helpers format host ISO times for React render, outside an Effect runtime.
-import { msg } from "gt-i18n";
+import { mFallback, msg, type M } from "gt-i18n";
 import { KIN_SCOPE_ALL, type KinViewerScope } from "./kinViewerScope.ts";
-import { KIN_CHECK_CONNECTION, kinFailureText } from "./kinAnswers.ts";
+import { KIN_CHECK_CONNECTION, kinFailure, kinFailureText } from "./kinAnswers.ts";
 import { kinIsDealKey } from "./kinDeals.ts";
 import {
   KinDocCardState,
@@ -26,6 +26,7 @@ import {
   type KinSearchHit,
   type KinMessageLinkTarget,
   type KinSearchKind,
+  type KinSearchMessageHit,
   type KinSearchResult,
   type KinWidget,
   type KinWorkActor,
@@ -53,6 +54,7 @@ import {
 import { kinWorkReadState, type KinWorkReadState } from "./kinWorkForms.ts";
 import { kinCount } from "./kinCount.ts";
 import { kinDaysBetween } from "./kinDays.ts";
+import { formatKinTime } from "./kinScreenState.ts";
 import { kinIsMine, type KinMineCount, type KinMineHeld } from "./kinWorkClients.ts";
 import { kinSectionNamed, kinSectionOn } from "./kinShell.ts";
 import type { KinShell } from "@t3tools/contracts";
@@ -191,9 +193,6 @@ export const kinDocPieceKey = (piece: KinDocPiece, index: number) =>
     ? `${index}:${piece.embed.attachmentId}`
     : `${index}:${piece.type}`;
 
-/** Search reads records, never what was said in a chat; both its empty states say so. */
-const NOT_CHATS = "Chat messages aren't searched here.";
-
 export const KIN_SEARCH = {
   title: "Search",
   placeholder: "Search tasks, clients, docs and money",
@@ -251,7 +250,7 @@ export const kinSearchHint = (scope: KinViewerScope, shell?: KinShell | null, se
 };
 
 // A task's prefix, so a teammate without Money is not shown one that finds nothing.
-const SEARCH_BY = `by any words in them or an identifier like W-12. ${NOT_CHATS}`;
+const SEARCH_BY = "by any words in them or an identifier like W-12. Messages in your chats too.";
 
 const upperFirst = (word: string) => word.charAt(0).toUpperCase() + word.slice(1);
 
@@ -1251,6 +1250,8 @@ export interface KinSearchState {
   readonly closed: boolean;
   /** Null before anything was asked. */
   readonly hits: ReadonlyArray<KinSearchHit> | null;
+  /** Chat messages, from a search that asks for them and a host that finds them. */
+  readonly messages: ReadonlyArray<KinSearchMessageHit>;
   /** The words `hits` answer. */
   readonly answered: string;
   readonly loading: boolean;
@@ -1262,10 +1263,45 @@ export const KIN_SEARCH_INITIAL: KinSearchState = {
   text: "",
   closed: false,
   hits: null,
+  messages: [],
   answered: "",
   loading: false,
   failed: null,
 };
+
+export const KIN_SEARCH_MESSAGES = msg("Messages");
+
+export interface KinSearchMessageRow {
+  readonly id: string;
+  readonly chatId: KinChatId;
+  readonly messageId: string;
+  readonly excerpt: string;
+  /** "Zoya · Chief of staff · 7 Nov". */
+  readonly meta: string;
+  readonly accessibilityLabel: string;
+}
+
+/** A message search found: who said it, in which chat, when, and the words around the match. */
+export function kinSearchMessageRow(
+  hit: KinSearchMessageHit,
+  resolve: M = mFallback,
+  now?: Date,
+): KinSearchMessageRow {
+  const meta = [
+    hit.mine === true ? resolve(msg("You")) : hit.author,
+    hit.chat,
+    formatKinTime(new Date(hit.at), now),
+  ].join(" · ");
+  const excerpt = snippetText(hit.excerpt);
+  return {
+    id: `message:${hit.messageId}`,
+    chatId: hit.chatId,
+    messageId: hit.messageId,
+    excerpt,
+    meta,
+    accessibilityLabel: `${meta}. ${excerpt}`,
+  };
+}
 
 /** Hits a search asks for: the host's own default, said so the box knows when it was cut. */
 export const KIN_SEARCH_LIMIT = 20;
@@ -1279,7 +1315,7 @@ const KIN_SEARCH_MAX = 200;
 
 export const kinSearchNothing = (text: string, scope: KinViewerScope = KIN_SCOPE_ALL) => ({
   title: scope.all ? "Nothing found" : "Nothing you can see matches",
-  detail: `Nothing ${scope.all ? "" : "you can see "}matches “${text.trim()}”. Try fewer or different words. ${NOT_CHATS}`,
+  detail: `Nothing ${scope.all ? "" : "you can see "}matches “${text.trim()}”. Try fewer or different words.`,
 });
 
 /**
@@ -1309,7 +1345,16 @@ export function createKinSearch(options: {
     const result = await options.read({ text, closed: state.closed, limit: KIN_SEARCH_LIMIT });
     if (mine !== generation) return;
     if (AsyncResult.isSuccess(result))
-      set({ hits: result.value.hits, answered: text, loading: false, failed: null });
+      set({
+        hits: result.value.hits,
+        messages: result.value.messages ?? [],
+        answered: text,
+        loading: false,
+        failed: null,
+      });
+    // Refused now: what an earlier, allowed search found must not stay on screen under the error.
+    else if (kinFailure(result, "").kind === "refused")
+      set({ hits: null, messages: [], answered: "", loading: false, failed: { cause: result } });
     else set({ loading: false, failed: { cause: result } });
   };
   const stop = () => {
@@ -1320,7 +1365,7 @@ export function createKinSearch(options: {
   const queue = (ms: number) => {
     stop();
     if (state.text.trim() === "") {
-      set({ hits: null, answered: "", loading: false, failed: null });
+      set({ hits: null, messages: [], answered: "", loading: false, failed: null });
       return;
     }
     set({ loading: true, failed: null });
@@ -1344,9 +1389,13 @@ export function createKinSearch(options: {
     // Back must re-read under current permissions, even when that next read fails.
     suspend: () => {
       stop();
-      set({ hits: null, answered: "", loading: false, failed: null });
+      set({ hits: null, messages: [], answered: "", loading: false, failed: null });
     },
     dispose: stop,
+    // A box mounted again, as React does once in development, asks again for words left waiting.
+    resume: () => {
+      if (state.loading) queue(0);
+    },
   };
 }
 

@@ -27,6 +27,8 @@ const harness = vi.hoisted(() => ({
   /** Each read's whole input, as the card's key. */
   askInputs: [] as Array<object>,
   posted: [] as Array<KinWidgetsActInput>,
+  /** What the screen reader was told, in order. */
+  announced: [] as Array<string>,
   /** How each tap is answered, in order: a refusal in the host's words, or none for done. */
   refusals: [] as Array<string>,
   /** While set, every tap waits for it: a send held on its way. */
@@ -64,6 +66,7 @@ vi.mock("react-native", () => {
     StyleSheet: { flatten: () => ({}), create: <T,>(styles: T) => styles },
     useWindowDimensions: () => ({ width: 390, height: 844, fontScale: 1 }),
     Alert: { alert: () => {} },
+    AccessibilityInfo: { announceForAccessibility: (line: string) => harness.announced.push(line) },
     AppState: { addEventListener: () => ({ remove: () => {} }) },
     View: box("div"),
     Text: box("span"),
@@ -330,6 +333,7 @@ import { KIN_CARD_REREAD_COPY } from "@t3tools/client-runtime/kin/kinChoicePrese
 import { KinFeedReveal } from "../components/kinFeedReveal";
 import { KinAttachments, KinMessageBubble, KinSystemLine } from "../components/KinMessageBubble";
 import { KinWidgetView } from "./KinWidgetView";
+import { kinChoiceSettledSay } from "./KinChoiceCard";
 import { KinAskWordsBox, kinAskFiles, uploadKinAskFiles } from "./KinAskBlocks";
 import { kinDraftKey } from "../state/kinDraftKey";
 import { composerAttachmentUploadKey } from "../../../lib/composerAttachmentUploadQueue";
@@ -401,6 +405,7 @@ function setup() {
   harness.askInputs.length = 0;
   harness.posted.length = 0;
   harness.refusals.length = 0;
+  harness.announced.length = 0;
   const container = document.createElement("div");
   document.body.append(container);
   const root = createRoot(container);
@@ -501,6 +506,14 @@ it("a card waiting for its answer shows its whole long detail; once answered it 
   );
   expect(screen.container.textContent).toContain("Show more");
   expect(screen.container.textContent).not.toContain("Invented term 30.");
+  expect(harness.announced).toEqual(["Record correction."]);
+});
+
+it("tells a screen reader once when a card settles, never for one already settled", () => {
+  expect(kinChoiceSettledSay(undefined, "You chose “Same terms”.")).toBeNull();
+  expect(kinChoiceSettledSay(null, null)).toBeNull();
+  expect(kinChoiceSettledSay(null, "You chose “Same terms”.")).toBe("You chose “Same terms”.");
+  expect(kinChoiceSettledSay("You chose “Same terms”.", "You chose “Same terms”.")).toBeNull();
 });
 
 it("a Reply in words box says when its words are too long to send", () => {
