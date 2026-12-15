@@ -1131,12 +1131,14 @@ text:
   - files: [apps/web/src/components/HostedEmptyState.tsx]
     from: Start T3 Code there first.
     to: Start Avalon Flow there first.
-  # Desktop downloads, startup recovery and update release notes open Avalon Flow's releases
-  # (.github/workflows/kin-desktop-release.yml), never T3 Code's. The reinstall link's tag path is
-  # dropped in kinBrandGuards.ts: release tags follow Avalon Flow's version, not the app's.
+  # Desktop download links open the hosted download page (ops/kin/hosted-app/download), which
+  # sends each computer to the latest of Avalon Flow's releases
+  # (.github/workflows/kin-desktop-release.yml). Startup recovery and update release notes open
+  # those releases directly, never T3 Code's. The reinstall link's tag path is dropped in
+  # kinBrandGuards.ts: release tags follow Avalon Flow's version, not the app's.
   - files: [apps/web/src/branding.ts, apps/web/src/lib/bootError.ts]
     from: https://t3.codes/download
-    to: https://github.com/Questili/avalon-flow/releases/latest
+    to: https://app.avalonflow.app/download
     exact: true
   - files: [apps/desktop/src/app/DesktopStartupRecovery.ts]
     from: https://github.com/pingdotgg/t3code/releases
@@ -1153,7 +1155,7 @@ text:
   # branded build never checks for one (kinBrandGuards.ts); this says where new versions are.
   - files: [apps/desktop/src/updates/DesktopUpdates.ts]
     from: Automatic updates are not available because no update feed is configured.
-    to: Avalon Flow doesn't update itself yet. Download new versions from Avalon Flow's releases page.
+    to: Avalon Flow doesn't update itself yet. Get new versions at app.avalonflow.app/download.
     exact: true
   # The startup error page's bug report goes to Kin's tracker, not T3 Code's.
   - files: [apps/web/src/lib/bootError.ts]

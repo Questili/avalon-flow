@@ -8677,6 +8677,64 @@ it.effect("on a team list whoever holds an entry may still archive it or give it
 );
 
 it.effect(
+  "an entry of a company list goes only to someone who can see that list, by any route",
+  () =>
+    Effect.gen(function* () {
+      yield* bookingList();
+      yield* turn();
+      const sql = yield* SqlClient.SqlClient;
+      const holder = (key: string) =>
+        sql<{ held: string }>`SELECT owner_kind || ':' || owner_id AS held FROM kin_records
+        WHERE org_id = ${orgId} AND key = ${key}`.pipe(Effect.map(([one]) => one?.held));
+      const count = sql<{ n: number }>`SELECT COUNT(*) AS n FROM kin_records
+      WHERE org_id = ${orgId} AND register_id = 'bookings'`.pipe(Effect.map(([one]) => one?.n));
+      const viaAgent = (title: string, owner: string) =>
+        LeadWork.create(scopeOf(lead), {
+          sourceEventId: "ask-event",
+          records: [{ list: bookings.list, title, owner }],
+        });
+      const giveTo = (key: string, personId: KinPersonId) =>
+        OwnerWork.assign([owner], { orgId, key, to: { _tag: "person", personId } });
+      const closed =
+        'Zoya can\'t see Bookings. Turn on "The team works on this list" in its settings first, or pick someone who can see it.';
+      // Bookings isn't the team's: Zoya, a member, is refused by the agent and on screen alike.
+      assert.include(yield* Effect.flip(viaAgent("Invented camera", "Zoya")), {
+        reason: "not_allowed",
+        message: closed,
+      });
+      assert.strictEqual(yield* count, 0);
+      const camera = yield* book("Invented camera");
+      assert.deepStrictEqual(yield* flipped(giveTo(camera.key, zoya.personId)), [
+        "not_allowed",
+        closed,
+      ]);
+      assert.include(
+        yield* Effect.flip(
+          LeadWork.update(scopeOf(lead), {
+            sourceEventId: "ask-event",
+            key: camera.key,
+            owner: "Zoya",
+          }),
+        ),
+        { reason: "not_allowed", message: closed },
+      );
+      assert.strictEqual(yield* holder(camera.key), `person:${ownerId}`);
+      // An owner-level person sees every company list: Meera, a co-owner, takes it either way.
+      const tripod = (yield* viaAgent("Invented tripod", "Meera")).records[0]!;
+      assert.strictEqual(yield* holder(tripod.key), `person:${meera.personId}`);
+      yield* giveTo(camera.key, meera.personId);
+      assert.strictEqual(yield* holder(camera.key), `person:${meera.personId}`);
+      // Open to the team, Zoya sees it, so she takes it by either route.
+      yield* storedTeamList();
+      const lens = (yield* viaAgent("Invented lens", "Zoya")).records[0]!;
+      assert.strictEqual(yield* holder(lens.key), `person:${zoya.personId}`);
+      const strap = yield* book("Invented strap");
+      yield* giveTo(strap.key, zoya.personId);
+      assert.strictEqual(yield* holder(strap.key), `person:${zoya.personId}`);
+    }).pipe(Effect.provide(bookingLayer)),
+);
+
+it.effect(
   "an entry the agent adds to a list is held by whoever asked, unless it names someone",
   () =>
     Effect.gen(function* () {
@@ -8809,6 +8867,95 @@ it.effect(
       yield* sql`UPDATE kin_registers SET bank_register = 1 WHERE org_id = ${orgId}
         AND register_id = 'bookings'`;
       yield* agentHolds("Invented sling", asked);
+    }).pipe(Effect.provide(bookingLayer)),
+);
+
+it.effect(
+  "who may be given a company list's entry: hidden entries, members giving, a closed section, people who left, and what is not checked",
+  () =>
+    Effect.gen(function* () {
+      yield* bookingList();
+      yield* OwnerMoney.updateList([owner], { ...bookings, rev: 1, payments: true });
+      const sql = yield* SqlClient.SqlClient;
+      const records = yield* KinRecords.KinRecords;
+      const holder = (key: string) =>
+        sql<{ held: string }>`SELECT owner_kind || ':' || owner_id AS held FROM kin_records
+          WHERE org_id = ${orgId} AND key = ${key}`.pipe(Effect.map(([one]) => one?.held));
+      const person = (personId: KinPersonId) => ({ _tag: "person" as const, personId });
+      const giveTo = (key: string, to: KinWorkPrincipal, by = owner) =>
+        OwnerWork.assign([by], { orgId, key, to });
+      // Arjun leads Atlas, so he sees and changes its entries, which the team doesn't, the list not being theirs:
+      // he gives one to nobody, and hears the same whoever he picked.
+      const atlas = yield* ownerTask("Atlas", { list: "projects", owner: person(arjun.personId) });
+      const led = yield* book("Invented Atlas tripod", {
+        projectId: atlas.recordId,
+        owner: person(arjun.personId),
+      });
+      const memberGives = [
+        yield* flipped(giveTo(led.key, person(meera.personId), arjun)),
+        yield* flipped(giveTo(led.key, person(zoya.personId), arjun)),
+      ];
+      assert.deepStrictEqual(memberGives, [
+        ["not_allowed", "Only the owner or a co-owner can give this entry to someone else."],
+        ["not_allowed", "Only the owner or a co-owner can give this entry to someone else."],
+      ]);
+      assert.strictEqual(yield* holder(led.key), `person:${arjun.personId}`);
+      yield* storedTeamList();
+      // On a list open to the team, an entry hidden from Zoya is named, not the list.
+      const marked = yield* book("Invented private lens", { sensitive: true });
+      assert.deepStrictEqual(yield* flipped(giveTo(marked.key, person(zoya.personId))), [
+        "not_allowed",
+        `Zoya can't see ${marked.key}. Pick someone who can see it.`,
+      ]);
+      // An entry the whole team sees he gives to a teammate as before.
+      const strap = yield* addBooking("Invented strap");
+      yield* giveTo(strap.key, person(zoya.personId), arjun);
+      assert.strictEqual(yield* holder(strap.key), `person:${zoya.personId}`);
+      // A repeating entry of Zoya's, for after the section goes off.
+      const weekly = yield* book("Invented weekly check", {
+        owner: person(zoya.personId),
+        dueAt: bookingTime + 86_400_000,
+        repeat: { every: "days", days: 7 },
+      });
+      // Money off for the company closes Bookings to the team: the line says so.
+      yield* KinShell.set(orgId, ownerId, 0, [{ id: "money", on: false }]);
+      const camera = yield* book("Invented camera");
+      assert.deepStrictEqual(yield* flipped(giveTo(camera.key, person(zoya.personId))), [
+        "not_allowed",
+        "Zoya can't see Bookings while Money is turned off for this company.",
+      ]);
+      // Kin's own next one keeps its holder; an agent holder isn't checked.
+      const current = yield* OwnerWork.get([owner], { orgId, key: weekly.key });
+      yield* OwnerWork.update([owner], { orgId, key: weekly.key, rev: current.rev, state: "done" });
+      const [next] = yield* sql<{ key: string }>`SELECT key FROM kin_records
+        WHERE org_id = ${orgId} AND origin_key = ${`repeat:${weekly.recordId}`}`;
+      assert.strictEqual(yield* holder(next!.key), `person:${zoya.personId}`);
+      yield* giveTo(camera.key, { _tag: "agent", agentId: lead });
+      assert.strictEqual(yield* holder(camera.key), `agent:${lead}`);
+      // Someone who has left is never given one, a co-owner included.
+      yield* sql`UPDATE kin_people SET removed_at = 1 WHERE org_id = ${orgId}
+        AND person_id = ${meera.personId}`;
+      assert.deepStrictEqual(yield* flipped(giveTo(camera.key, person(meera.personId))), [
+        "not_allowed",
+        "Meera has left the company. Pick someone on the team.",
+      ]);
+      // Money lists and the bank, whatever it is called, keep their own rules.
+      yield* sql`INSERT INTO kin_registers (org_id, register_id, name, key_prefix, built_in,
+          created_at, definition_json)
+        VALUES (${orgId}, 'invoices', 'Invoices', 'INV', 0, 0, ${JSON.stringify(presetDefinition("invoices", "INR"))})`;
+      const invoice = yield* records.create(orgId, ownerWrites, {
+        list: "invoices",
+        originKey: "invoice-for-zoya",
+        title: "Invented retainer",
+        owner: person(zoya.personId),
+        amount: { minor: 100_000, currency: "INR" },
+        state: "open",
+      });
+      assert.strictEqual(yield* holder(invoice.row.key), `person:${zoya.personId}`);
+      yield* sql`UPDATE kin_registers SET bank_register = 1 WHERE org_id = ${orgId}
+        AND register_id = 'bookings'`;
+      yield* giveTo(camera.key, person(zoya.personId));
+      assert.strictEqual(yield* holder(camera.key), `person:${zoya.personId}`);
     }).pipe(Effect.provide(bookingLayer)),
 );
 

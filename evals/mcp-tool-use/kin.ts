@@ -2648,9 +2648,19 @@ export const filledEvent = <U extends { readonly name: string; readonly input: u
   const name = normalize(use.name);
   if (testCase.setup.world?.kinLead !== true || !TURN_EVENT_TOOLS.has(name) || !isRecord(use.input))
     return use;
-  const events = [
+  const jsonEvents = [
     ...testCase.prompt.matchAll(/"event":\s*"([^"]+)"(?:,\s*"message":\s*"([^"]+)")?/g),
   ].map((match) => ({ eventId: match[1]!, messageId: match[2] }));
+  const plainEvents =
+    jsonEvents.length > 0
+      ? []
+      : [...new Set(testCase.prompt.match(/\b(?:event|pulse)-[A-Za-z0-9_-]+\b/g) ?? [])];
+  const events =
+    jsonEvents.length > 0
+      ? jsonEvents
+      : plainEvents.length === 1
+        ? [{ eventId: plainEvents[0]!, messageId: undefined }]
+        : [];
   const given = use.input.sourceEventId;
   if (events.some((event) => event.eventId === given)) return use;
   const chosen =

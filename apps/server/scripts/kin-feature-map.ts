@@ -11,8 +11,9 @@ import {
   type Feature,
   factsOf,
   loadFeatureMap,
-  phoneProofGap,
+  reachesSurface,
   readInventory,
+  surfaceProof,
 } from "../src/kin/featureMap/featureMap.ts";
 
 const map = loadFeatureMap();
@@ -53,9 +54,14 @@ const reach = (feature: Feature) =>
     .map(([role, where]) => `${role.replace("_", "-")}: ${where}`)
     .join(", ");
 const proof = (feature: Feature) =>
-  feature.proof === "none"
-    ? "**none**"
-    : feature.proof.map((file) => `\`${file.split("/").at(-1)}\``).join(", ");
+  [
+    feature.proof === "none"
+      ? "**none**"
+      : feature.proof.map((file) => `\`${file.split("/").at(-1)}\``).join(", "),
+    ...(["shared", "walk"] as const).flatMap((key) =>
+      feature[key] === undefined ? [] : [`${key}: ${feature[key].join(", ")}`],
+    ),
+  ].join("<br>");
 const deepest = (feature: Feature) =>
   Math.max(facts.get(feature.id)!.depth.web ?? 0, facts.get(feature.id)!.depth.phone ?? 0);
 
@@ -99,8 +105,14 @@ const lines = [
   "",
   `No proof (${noProof.length}): ${noProof.map((f) => f.id).join(", ") || "none"}.`,
   "",
-  `Reached on the phone with no proof under apps/mobile: ${phoneProofGap(map).length} of ${map.features.length}.`,
-  "",
+  ...(["web", "phone"] as const).flatMap((surface) => {
+    const reached = map.features.filter((f) => reachesSurface(f, surface));
+    const walked = reached.filter((f) => surfaceProof(f, surface).includes("walk"));
+    return [
+      `On ${surface}, ${reached.length} reached: ${reached.length - walked.length} with a test, ${walked.length} proved only by the release walk: ${walked.map((f) => f.id).join(", ") || "none"}.`,
+      "",
+    ];
+  }),
   `Some role reaches it on web only (${webOnly.length}): ${webOnly.map((f) => whoOnly(f, "web")).join(", ") || "none"}. On phone only (${phoneOnly.length}): ${phoneOnly.map((f) => whoOnly(f, "phone")).join(", ") || "none"}.`,
   "",
   ...byTab.flatMap(({ tab, features }) =>

@@ -162,7 +162,7 @@ export function KinSettingsRow(props: {
       )}
       {props.control === undefined || props.control === null ? null : (
         <div
-          className={`relative z-10 flex shrink-0 items-center gap-2${props.status == null ? " ms-auto" : ""}${stack ? " max-w-full flex-wrap justify-end" : ""}`}
+          className={`relative z-10 flex max-w-full shrink-0 items-center gap-2${props.status == null ? " ms-auto" : ""}${stack ? " flex-wrap justify-end" : ""}`}
         >
           {props.control}
         </div>

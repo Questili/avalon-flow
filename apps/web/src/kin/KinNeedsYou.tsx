@@ -277,7 +277,12 @@ export function KinNeedsYou(
         });
   const seeAll =
     read === null || !(cut?.more ?? false) ? undefined : (
-      <Button size="xs" variant="ghost" onClick={() => read.setExpanded(!read.expanded)}>
+      <Button
+        size="xs-multiline"
+        variant="ghost"
+        className="max-w-full"
+        onClick={() => read.setExpanded(!read.expanded)}
+      >
         {read.expanded ? KIN_WORK_HOME.seeFewer : KIN_WORK_HOME.seeAll(cut?.total ?? 0)}
       </Button>
     );
@@ -289,9 +294,14 @@ export function KinNeedsYou(
   const offerDismiss = dismissAll.allowed && questions >= 2;
   const action =
     !offerDismiss && seeAll === undefined ? undefined : (
-      <div className="flex items-center gap-1">
+      <div className="flex flex-wrap items-center justify-end gap-1">
         {offerDismiss ? (
-          <Button size="xs" variant="ghost" onClick={dismissAll.ask}>
+          <Button
+            size="xs-multiline"
+            variant="ghost"
+            className="max-w-full"
+            onClick={dismissAll.ask}
+          >
             {dismissAll.m(KIN_DISMISS_ALL.action)}
           </Button>
         ) : null}
@@ -301,7 +311,7 @@ export function KinNeedsYou(
   // One frame from failure to rows, so focus Try again leaves there lands on the rows.
   return (
     <section className="flex flex-col gap-2">
-      <SpaceHeading className="px-1" title={pane.title} aside={action} />
+      <SpaceHeading className="flex-wrap px-1" title={pane.title} aside={action} />
       <KinReadProblem
         environmentId={props.environmentId}
         state={read === null ? problem.state : { _tag: "ready" }}
