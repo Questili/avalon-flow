@@ -777,10 +777,24 @@ export function KinRelayRow(props: {
   readonly environmentId: EnvironmentId;
   readonly orgId: string;
   readonly teamRoomId: string | null;
+  readonly previewKey: string;
 }) {
   const { row } = props;
   const [expanded, setExpanded] = useState(false);
   const time = formatTime(row.message.createdAt);
+  // Files an agent sent with it, drawn as on any message; a fold leaves them in view.
+  const attachments = row.message.attachments ?? [];
+  const files =
+    attachments.length === 0 ? null : (
+      <div className="max-w-full">
+        <KinMessageAttachments
+          environmentId={props.environmentId}
+          attachments={attachments}
+          previewKey={props.previewKey}
+          own={row.personLabel === undefined && row.relay === "sent_by"}
+        />
+      </div>
+    );
   // A person's words an agent passed on: the header T3 gives a message from another thread,
   // naming whose words they are and who brought them; the words themselves stay open.
   if (row.personLabel !== undefined) {
@@ -815,6 +829,7 @@ export function KinRelayRow(props: {
             </p>
           )}
         </div>
+        {files}
       </div>
     );
   }
@@ -886,6 +901,7 @@ export function KinRelayRow(props: {
           ) : null}
           {seeHow === null ? null : <div className="flex px-3 pb-2">{seeHow}</div>}
         </div>
+        {files}
       </div>
     );
   // Held open: a reply holding a card, a figure, or a question to answer.
@@ -917,6 +933,7 @@ export function KinRelayRow(props: {
         )}
         {seeHow}
       </div>
+      {files}
     </div>
   );
 }

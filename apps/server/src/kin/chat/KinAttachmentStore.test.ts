@@ -45,6 +45,14 @@ it.effect(
         [store.storePage("new bytes"), "-html", "html", "The page could not be saved."],
         [store.storeFile(bytes, "pdf"), "-pdf", "pdf", "The file could not be saved."],
         [store.storeImage(bytes), "", "png", "The picture could not be saved."],
+        [
+          store
+            .storeUpload({ bytes, name: "Call notes.md", mimeType: "text/markdown" })
+            .pipe(Effect.map((stored) => stored.id)),
+          "-md",
+          "md",
+          "The file could not be saved.",
+        ],
       ] as const) {
         collide = false;
         const id = yield* save;

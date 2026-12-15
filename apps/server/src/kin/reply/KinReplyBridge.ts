@@ -27,6 +27,7 @@ import {
   MessageId,
   formatKinWhen,
   type KinAgentId,
+  type KinAttachment,
   type KinMessage,
   type KinTroubleCause,
   type KinOrgId,
@@ -268,7 +269,11 @@ type UpdateInput = {
 };
 
 type SendLevel = "now" | "quiet" | "check_in";
-type SendInput = UpdateInput & { readonly level: SendLevel | "update" };
+type SendInput = UpdateInput & {
+  readonly level: SendLevel | "update";
+  /** Copies of Files items `kin_send` checked first (`files/chatFiles.ts`), on its first part. */
+  readonly attachments?: ReadonlyArray<KinAttachment>;
+};
 type UpdateResult = { readonly shown: true; readonly messageId: KinMessageId };
 
 type SendResult =
@@ -804,6 +809,7 @@ const make = Effect.gen(function* () {
       readonly silent?: true | undefined;
       readonly namedOnly?: boolean;
       readonly answers?: false;
+      readonly attachments?: ReadonlyArray<KinAttachment> | undefined;
     } = {},
   ) {
     const lead = yield* agent(wake);
@@ -825,6 +831,9 @@ const make = Effect.gen(function* () {
           ...(options.silent === true || i > 0 ? { silent: true as const } : {}),
           intent: wake.lane.mode === "reply" ? "answer" : "evidence",
           ...(options.answers === false ? {} : { reply: true as const }),
+          ...(i === 0 && options.attachments !== undefined && options.attachments.length > 0
+            ? { preStoredAttachments: options.attachments }
+            : {}),
         })),
         options.answers === false ? () => Effect.void : repliedBy(wake, ordinal),
       )
@@ -1107,13 +1116,14 @@ const make = Effect.gen(function* () {
     key: string,
     body: string,
     silent?: true,
+    attachments?: ReadonlyArray<KinAttachment>,
   ) {
     const text = yield* replyText(wake, body);
     if (text === "") return yield* new KinReplySendError({ reason: "not posted" });
     if (alreadySaid(yield* saidBodies(wake), text))
       return yield* new KinReplySendError({ reason: "repeat" });
     const parts = yield* replyParts(wake, text);
-    const result = yield* deliver(wake, key, parts, Infinity, { silent });
+    const result = yield* deliver(wake, key, parts, Infinity, { silent, attachments });
     if (result._tag === "withheld") return yield* new KinReplySendError({ reason: "not posted" });
     return result;
   });
@@ -1555,6 +1565,7 @@ const make = Effect.gen(function* () {
                     clientMessageId,
                     body,
                     level === "quiet" ? true : undefined,
+                    input.attachments,
                   );
             const result: SendResult =
               delivered === undefined
