@@ -585,6 +585,7 @@
     "docs/internals/05_remote.md",
     "docs/internals/06_t3-connect.md",
     "docs/internals/09_connection-runtime.md",
+    "docs/internals/16_performance-regressions.md",
     "docs/operations/00_development.md",
     "docs/user/usage.md",
     "evals/README.md",

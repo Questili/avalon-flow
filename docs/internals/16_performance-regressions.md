@@ -1,15 +1,16 @@
 # Performance regression checks
 
-One benchmark per surface, a CI gate on wire size, and a startup profiler:
+One benchmark per surface, CI gates on wire and bundle size, and a startup profiler:
 
-| Checks                 | Run                               | Source                                                                       |
-| :--------------------- | :-------------------------------- | :--------------------------------------------------------------------------- |
-| Server process         | `vp run report:server`            | [`scripts/metrics/server`](../../scripts/metrics/server)                     |
-| Web client             | `vp run report:client`            | [`scripts/metrics/web`](../../scripts/metrics/web)                           |
-| Mobile client          | `vp run mobile:metrics`           | [`scripts/metrics/mobile`](../../scripts/metrics/mobile)                     |
-| Wire transfer (RX+TX)  | `vp run report:wire`              | [`scripts/metrics/wire`](../../scripts/metrics/wire)                         |
-| Thread payload budgets | CI (`thread-transfer-report.yml`) | [`apps/server/integration`](../../apps/server/integration) `TransferBudget*` |
-| Cold start             | `vp run profile:startup`          | [`scripts/profile-startup.mjs`](../../scripts/profile-startup.mjs)           |
+| Checks                 | Run                                              | Source                                                                       |
+| :--------------------- | :----------------------------------------------- | :--------------------------------------------------------------------------- |
+| Server process         | `vp run report:server`                           | [`scripts/metrics/server`](../../scripts/metrics/server)                     |
+| Web client             | `vp run report:client`                           | [`scripts/metrics/web`](../../scripts/metrics/web)                           |
+| Mobile client          | `vp run mobile:metrics`                          | [`scripts/metrics/mobile`](../../scripts/metrics/mobile)                     |
+| Wire transfer (RX+TX)  | `vp run report:wire`                             | [`scripts/metrics/wire`](../../scripts/metrics/wire)                         |
+| Thread payload budgets | CI (`thread-transfer-report.yml`)                | [`apps/server/integration`](../../apps/server/integration) `TransferBudget*` |
+| Web bundle size budget | `node scripts/kin-bundle-budget.ts` (CI `Build`) | [`scripts/kin-bundle-budget.ts`](../../scripts/kin-bundle-budget.ts)         |
+| Cold start             | `vp run profile:startup`                         | [`scripts/profile-startup.mjs`](../../scripts/profile-startup.mjs)           |
 
 Each benchmark takes `run`, `ab <checkoutA> <checkoutB>` and `compare`, and `--help` says what
 each case measures. Isolated runs on a loaded machine say nothing: compare refs with `ab` on one
@@ -58,6 +59,23 @@ Core wire invariants:
 - **Incremental shell sync.** Initial shells send active navigation rows only (omitting archived
   rows, idle subagents, and older settled threads), and resumes send deltas rather than full
   snapshots.
+
+## Bundle size budgets
+
+[`scripts/kin-bundle-budget.ts`](../../scripts/kin-bundle-budget.ts) reads a finished web build's
+Vite manifest (`apps/web/dist/.vite/manifest.json`) without running a build and checks the gzipped
+static-import closure (JS and CSS) that loads before the first screen for the app shell, Home
+(`/kin`), and Chat (`/kin/:env/:org/:chat`) against
+[`scripts/kin-bundle-budget.json`](../../scripts/kin-bundle-budget.json) (measured baseline plus a
+5% margin). Dynamic lazy chunks such as Office, PDF, and font assets stay outside these gates. The
+`Build` job in [`.github/workflows/ci.yml`](../../.github/workflows/ci.yml) runs this check directly
+against the `apps/web/dist` produced by `vp run build:desktop`.
+
+Phone JS/Hermes bundle baselines and budgets (`ios` and `android`, exported via `expo export`) live
+in the same JSON and can be checked locally with `--phone-export <dir>`. No active CI job on this
+fork runs a phone bundle export yet, so the phone budgets are recorded but not enforced in CI; a
+future CI job running `expo export --platform ios --platform android` in `apps/mobile` would enforce
+them with `node scripts/kin-bundle-budget.ts --skip-web --phone-export <dir>`.
 
 ## Server process metrics
 

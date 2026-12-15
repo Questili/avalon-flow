@@ -1,0 +1,46 @@
+{
+  "marginPercent": 5,
+  "gzipLevel": 9,
+  "measuredCommit": "14af723e3d",
+  "web": {
+    "web/app-shell": {
+      "description": "App shell boot closure loaded before any route mounts (index.html entry + app-shell static JS and CSS imports).",
+      "measuredBytesGz": 2253342,
+      "budgetBytesGz": 2366010,
+      "enforcedInCi": true
+    },
+    "web/home": {
+      "description": "Home (/kin) first-screen static JS and CSS closure (also covers Tasks via kin-start).",
+      "measuredBytesGz": 2426866,
+      "budgetBytesGz": 2548210,
+      "enforcedInCi": true
+    },
+    "web/chat": {
+      "description": "Chat (/kin/:environmentId/:orgId/:chatId) first-screen static JS and CSS closure.",
+      "measuredBytesGz": 3494057,
+      "budgetBytesGz": 3668760,
+      "enforcedInCi": true
+    }
+  },
+  "phone": {
+    "enforcedInCi": false,
+    "ciNote": "No active CI job on this fork exports a phone bundle yet. A CI job running `expo export --platform ios --platform android` in apps/mobile (e.g. a new job in .github/workflows/kin.yml or a future phone-export step in ci.yml) would enforce these with `node scripts/kin-bundle-budget.ts --skip-web --phone-export <dir>`.",
+    "measureCommand": "cd apps/mobile && EXPO_NO_DOTENV=1 EXPO_OFFLINE=1 EXPO_NO_TELEMETRY=1 APP_VARIANT=production ./node_modules/.bin/expo export --platform ios --platform android --output-dir <dir>",
+    "platforms": {
+      "ios": {
+        "description": "iOS production Hermes bytecode bundle exported by Expo.",
+        "measuredBytesRaw": 44575426,
+        "measuredBytesGz": 18873817,
+        "budgetBytesGz": 19817508,
+        "enforcedInCi": false
+      },
+      "android": {
+        "description": "Android production Hermes bytecode bundle exported by Expo.",
+        "measuredBytesRaw": 45126072,
+        "measuredBytesGz": 19082641,
+        "budgetBytesGz": 20036774,
+        "enforcedInCi": false
+      }
+    }
+  }
+}
