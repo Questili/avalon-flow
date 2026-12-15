@@ -31,7 +31,6 @@ import { useConnectionController } from "../../connection/useConnectionControlle
 import type { KinPushLeave } from "../notifications/kinPushRegistration";
 import { kinEndSessions } from "./kinCompanyDrop";
 import { kinLeavingAtom, kinLetGo, kinSignOutThenEnd } from "./kinLeaving";
-import { kinSignOutHere } from "./kinSignOutHere";
 import { kinCachedOrgsAtom, kinClient } from "./kinClient";
 import { useKinHostAt } from "./useKinHost";
 
@@ -188,6 +187,22 @@ export function useForgetReplacedComputers(enabled: boolean): void {
 }
 
 /**
+ * Ends this phone's own session on a computer. The command loads on use: it brings the
+ * connection runtime's HTTP machinery, which nothing else here needs.
+ */
+async function signOutHere(environmentId: EnvironmentId): Promise<boolean> {
+  const { kinSignOutHere } = await import("./kinSignOutHere");
+  return AsyncResult.isSuccess(
+    await runAtomCommand(
+      appAtomRegistry,
+      kinSignOutHere,
+      { environmentId, input: null },
+      { reportFailure: false, reportDefect: false },
+    ),
+  );
+}
+
+/**
  * What this phone is letting go of, and the way to let computers go, which gives back what each
  * said to taking this phone's notices back, for the caller to tell once.
  */
@@ -212,15 +227,7 @@ export function useKinLeaving(): {
         (outcome) => outcomes.set(id, outcome),
         async () => {
           const signedOut = await kinSignOutThenEnd(
-            async () =>
-              AsyncResult.isSuccess(
-                await runAtomCommand(
-                  appAtomRegistry,
-                  kinSignOutHere,
-                  { environmentId: id, input: null },
-                  { reportFailure: false, reportDefect: false },
-                ),
-              ),
+            () => signOutHere(id),
             () => kinEndSessions([id], "sign_out").then(() => undefined),
           );
           if (!signedOut) unreached.push(id);
