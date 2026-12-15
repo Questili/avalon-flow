@@ -39,6 +39,7 @@ import { layerTest as settings } from "../../../serverSettings.ts";
 import { layer as attachmentStore } from "../../chat/KinAttachmentStore.ts";
 import * as DocumentText from "../../../provider/DocumentText.ts";
 import { KinChatService } from "../../chat/KinChatServiceKey.ts";
+import * as HelpersMcp from "../helpersMcp.ts";
 import { KinChatRepository } from "../../chat/KinChatRepository.ts";
 import { KinIdentity } from "../../chat/KinIdentity.ts";
 import { environment } from "../../chat/TaskCard.testkit.ts";
@@ -137,6 +138,7 @@ const registrations = Layer.mergeAll(
     OrchestratorHandlers.layer,
   ),
   Connections.registration,
+  HelpersMcp.registration,
 );
 
 const taskId = NodeId.make("node:build-dispatch-labels");

@@ -76,6 +76,8 @@ const exceptions: Readonly<Record<string, string>> = {
   "lead/declinedSection.ts": "DECLINED_CAP",
   // An added agent's catch-up: a fixed prompt-size ceiling and its shape.
   "lead/groupDigest.ts": "GROUP_DIGEST_MAX_BYTES LINE_CHAR_MAX RECENT_SAMPLE_MAX",
+  // The helper count is in kin_helpers' schema and description; findings are a fixed reply size.
+  "lead/helperBatch.ts": "HELPER_LIMIT FINDINGS_MAX",
   "lead/providerPlanWindows.ts": "MAX_AGE",
   // The daily-turn notice's id prefix and text; the cap itself is DEFAULT_TEAMMATE_DAILY_TURNS.
   "lead/queueForMessage.ts": "LIMIT_ID LIMIT_NOTICE",

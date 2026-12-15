@@ -461,11 +461,11 @@
     "groupReply": 3108,
     "teamRoom": 2761
   },
-  "kinToolIndexBytes": 9551,
+  "kinToolIndexBytes": 9615,
   "kinTurnStartBytes": {
-    "claudeAgent": 37781,
-    "codex": 37643,
-    "acpRegistry": 39241,
-    "antigravity": 38032
+    "claudeAgent": 37845,
+    "codex": 37707,
+    "acpRegistry": 39305,
+    "antigravity": 38096
   }
 }

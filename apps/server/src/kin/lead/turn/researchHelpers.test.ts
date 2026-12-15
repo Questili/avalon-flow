@@ -10,6 +10,7 @@ import { vi } from "vite-plus/test";
 
 import { started } from "../../questions/KinAsks.testkit.ts";
 import { fullSessionRefusal } from "../AgentSession.ts";
+import { sweep } from "../helperBatch.ts";
 import { HELPER_SESSION_REFUSAL } from "../helperTurn.ts";
 import { outsideStamp } from "../OutsideContent.ts";
 import { company, journeyLayer, mailbox } from "./journeys.testkit.ts";
@@ -145,4 +146,44 @@ helperJourney("a helper of a member's turn reads no company mail", (ctx) =>
     assert.notInclude(JSON.stringify(read), "Private terms.");
     assert.include(JSON.stringify(read?.response?.result), '"isError":true');
   }),
+);
+
+helperJourney(
+  "helpers cut off by a restart lose nothing: one line says what was covered, the next turn picks it up",
+  (ctx) =>
+    Effect.gen(function* () {
+      const lead = yield* ctx.agent("Chief of staff", "chief-of-staff");
+      const first = yield* ctx.ask(lead, "Read two years of our mail for the bank's requests.");
+      const [asked] = yield* ctx.sql<{ chatId: string }>`SELECT json_extract(json, '$.chatId')
+          AS "chatId" FROM kin_events WHERE wakeup_id = ${first} LIMIT 1`;
+      yield* ctx.sql`INSERT INTO kin_helper_batches (org_id, wakeup_id, agent_id, chat_id,
+          started_at, deadline_at)
+        VALUES (${lead.orgId}, ${first}, ${lead.agentId}, ${asked!.chatId}, 0, 1200000)`;
+      yield* ctx.sql`INSERT INTO kin_helpers (org_id, wakeup_id, ordinal, title, brief, state,
+          findings)
+        VALUES (${lead.orgId}, ${first}, 1, 'Bank mail 2025', 'Read 2025', 'done',
+          'Northbank asked for audited accounts (loans@bank.example, 12 Mar 2025).'),
+          (${lead.orgId}, ${first}, 2, 'Bank mail 2026', 'Read 2026', 'running', NULL)`;
+      // The server went down mid-call: the turn no longer runs.
+      yield* ctx.sql`UPDATE kin_wakeups SET status = 'interrupted' WHERE wakeup_id = ${first}`;
+
+      const swept = sweep().pipe(Effect.provide(ctx.services));
+      yield* swept;
+      yield* swept;
+      const lines = yield* ctx.sql<{ body: string }>`SELECT body FROM kin_messages
+        WHERE chat_id = ${asked!.chatId} AND body LIKE 'The helpers stopped%'`;
+      assert.deepStrictEqual(
+        lines.map((line) => line.body),
+        [
+          "The helpers stopped when Avalon Flow restarted. Covered: Bank mail 2025. Not covered: Bank mail 2026. What they found is saved; ask me to pick it up.",
+        ],
+      );
+
+      yield* ctx.sql`UPDATE kin_wakeups SET status = 'completed' WHERE wakeup_id = ${first}`;
+      yield* ctx.ask(lead, "Pick up what the helpers found.");
+      const [pickUp] = yield* ctx.play(lead.threadId, [{ name: "kin_helpers", arguments: {} }]);
+      const found = JSON.stringify(pickUp?.response?.result);
+      assert.include(found, "audited accounts (loans@bank.example, 12 Mar 2025)");
+      assert.include(found, '\\"notCovered\\":[\\"Bank mail 2026\\"]');
+    }),
 );

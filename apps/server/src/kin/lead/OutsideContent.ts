@@ -300,6 +300,8 @@ export const OUTSIDE_TOOLS = {
   // Handing work to a helper thread carries the outside mark on the brief and child scope, and
   // reading any child result marks the reader (`outsideWork`), so nothing is laundered.
   orchestrator_capabilities: "allowed",
+  // Helpers read as this turn, so what they read marks it as its own reads would.
+  kin_helpers: "allowed",
   delegate_task: "allowed",
   task_status: "allowed",
   task_cancel: "allowed",

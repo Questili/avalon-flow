@@ -2,6 +2,8 @@ import { isSealed, unlessSealed } from "../replay/sealed.ts";
 import { KinScheduled } from "../scheduled/KinScheduled.ts";
 import { registerLeadToolkit } from "../mcp/registerToolkit.ts";
 import * as SocialMcp from "../social/mcp.ts";
+import * as HelpersMcp from "./helpersMcp.ts";
+import * as HelperBatch from "./helperBatch.ts";
 import * as SalesMcp from "../sales/mcp.ts";
 import * as ConnectionsMcp from "../connections/mcp.ts";
 import * as Scheduler from "../../scheduling/Scheduler.ts";
@@ -352,6 +354,7 @@ const withServices = <A, E, R>(entry: Layer.Layer<A, E, R>) =>
 
 const registration = Layer.mergeAll(
   SocialMcp.registration,
+  HelpersMcp.registration,
   SalesMcp.registration,
   registerLeadToolkit(KinLeadToolkit, handlers),
   registerLeadToolkit(KinWorkToolkit, workHandlers),
@@ -519,6 +522,7 @@ const production = withServices(
     ChatWake.layer,
     registration,
     TaskWake.layer,
+    HelperBatch.sweepLayer,
     DelegatedTasks.layer,
     workImport,
     issuedAmounts,

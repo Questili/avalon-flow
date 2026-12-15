@@ -578,9 +578,9 @@ it.effect.each(["enabled", "disabled", "run-now"] as const)(
         const http = yield* HttpRouter.toHttpEffect(routes);
         // The wake-up runner, the chat wake bridge, the worker tracker, the finished-task watch
         // and its five-minute look again, the Work import, the issued amounts check, archiving earlier projects, offline notices,
-        // the document toolchain warm-up, and the scheduler's tick with its look in Sent and Space workflows.
+        // the document toolchain warm-up, the research helpers' sweep, and the scheduler's tick with its look in Sent and Space workflows.
         if (mode !== "run-now")
-          assert.strictEqual(yield* Queue.size(runnerStarts), enabled ? 13 : 0);
+          assert.strictEqual(yield* Queue.size(runnerStarts), enabled ? 14 : 0);
         const services = yield* Deferred.await(ready);
         const kin = Context.get(services, Kin.KinServer);
         const registry = Context.get(services, McpSessions.McpSessionRegistry);

@@ -19,6 +19,7 @@ import { KinBudget } from "./KinBudget.ts";
 import { modelNotOffered } from "./leadModels.ts";
 import { KinRefusedModels } from "./refusedModels.ts";
 import { taskChat } from "./TaskWake.ts";
+import { isHelperRun } from "./helperTurn.ts";
 
 const ENDED: ReadonlySet<OrchestrationV2Subagent["status"]> = new Set([
   "completed",
@@ -84,6 +85,9 @@ export const make = Effect.gen(function* () {
       return;
     const lead = yield* taskChat(task.threadId).pipe(services);
     if (lead === undefined) return;
+    // A helper's progress is its batch's one line, not a card of its own.
+    if (!carded.has(child) && (yield* isHelperRun(task.threadId, task.runId).pipe(services)))
+      carded.add(child);
     if (!carded.has(child)) {
       yield* chat
         .createTaskCard({

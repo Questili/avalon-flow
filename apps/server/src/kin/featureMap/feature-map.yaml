@@ -318,6 +318,20 @@ features:
       - apps/server/src/kin/contract/delegateTask.kin-contract.test.ts
     walk: [web, phone]
 
+  - id: research-helpers
+    name: An agent starts research helpers and writes one report from what they found
+    tab: chats
+    web: [chat]
+    phone: [tab:chats, KinChat]
+    roles: { owner: both, co_owner: both, lead: none, member: none }
+    tools: [kin_helpers]
+    note: >-
+      Up to four read-only helpers act as the owner-level turn that started them, with its marks;
+      the chat shows one busy line with Stop while they read, and messages wait for the report.
+    proof:
+      - apps/server/src/kin/lead/turn/researchHelpers.test.ts
+    walk: [web, phone]
+
   - id: github
     name: GitHub reviews, linked issues and events
     tab: chats
