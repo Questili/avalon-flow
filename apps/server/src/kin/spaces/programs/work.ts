@@ -49,6 +49,8 @@ export interface WorkInput {
   /** Which workflow and Space ran this step; kept on the record's origin key. */
   readonly processId?: string;
   readonly space?: KinSpaceId;
+  /** The workflow reads a private list: its tasks carry "Only me", seen by owner level and their holder. */
+  readonly owners?: boolean;
   readonly effect: PendingAction;
 }
 
@@ -295,14 +297,24 @@ const createTask = Effect.fn("ProcessWork.createTask")(function* (input: WorkInp
       }
       const holder = kept !== undefined && note === undefined ? kept.id : input.personId;
       const records = yield* KinRecords;
-      const { row } = yield* records.create(input.orgId, writer, {
-        originKey,
-        list: "work",
-        title,
-        owner: { _tag: "person", personId: holder },
-        ...(notes === undefined || notes === "" ? {} : { notes }),
-      });
-      if (row.registerId !== "work" || row.sensitive !== 0)
+      const { row } = yield* records.create(
+        input.orgId,
+        input.owners ? { ...writer, teamShared: false } : writer,
+        {
+          originKey,
+          list: "work",
+          title,
+          owner: { _tag: "person", personId: holder },
+          ...(notes === undefined || notes === "" ? {} : { notes }),
+          // The one private-task rule ("Only me", marked by the maker): owner level and its holder.
+          ...(input.owners ? { sensitive: true } : {}),
+        },
+      );
+      if (
+        row.registerId !== "work" ||
+        row.sensitive !== (input.owners ? 1 : 0) ||
+        (input.owners && row.markedBy !== input.personId)
+      )
         return yield* refuse("scope", "That step's task isn't ordinary team work.");
       return { key: row.key, holder, ...(note === undefined ? {} : { note }) };
     }),
@@ -468,6 +480,8 @@ const isRefused = Schema.is(ProcessWorkRefused);
  */
 export const runStep = Effect.fn("ProcessWork.run")(function* (input: WorkInput) {
   if (!TOKEN.test(input.token)) return yield* refuse("input", "The step's token isn't usable.");
+  if (input.owners && input.effect.action !== "createTask")
+    return yield* refuse("scope", "A workflow on a private list only makes owner-level tasks.");
   const run = (() => {
     switch (input.effect.action) {
       case "createTask":

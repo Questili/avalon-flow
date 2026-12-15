@@ -15,7 +15,7 @@ import { directKey } from "../../lead/LeadAccess.ts";
 import { workflowSummary } from "./scope.ts";
 import { dependencies, describe, escape } from "./describe.ts";
 import { parseProcess } from "./validate.ts";
-import type { Process } from "./model.ts";
+import { runsOnPrivateList, type Process } from "./model.ts";
 
 export type Person = { orgId: KinOrgId; personId: KinPersonId; space: string };
 export type Actor = Person & { agentId: KinAgentId };
@@ -122,10 +122,14 @@ const readFigures = Schema.decodeEffect(
 );
 export const decode = (text: string) => readJson(text).pipe(Effect.flatMap(checked));
 
-/** The active workflows that read or write `list`, by id and name. */
+/**
+ * The active workflows that read or write `list`, by id and name. When it is only closing to the
+ * team, those that can go on with it private (owner-level workflows) are left out.
+ */
 export const watchingList = Effect.fn("SpaceProcesses.watchingList")(function* (
   orgId: KinOrgId,
   list: string,
+  closing = false,
 ) {
   const sql = yield* SqlClient.SqlClient;
   const ref = "list:" + list;
@@ -137,19 +141,21 @@ export const watchingList = Effect.fn("SpaceProcesses.watchingList")(function* (
   const watching: Array<{ readonly id: string; readonly name: string }> = [];
   for (const row of candidates) {
     const def = yield* decode(row.body);
-    if (dependencies(def).includes(ref)) watching.push({ id: row.id, name: def.name });
+    if (dependencies(def).includes(ref) && !(closing && runsOnPrivateList(def, ref)))
+      watching.push({ id: row.id, name: def.name });
   }
   return watching;
 });
 
-/** Pauses the active workflows that read or write `list`, and returns their names. */
+/** Pauses the active workflows `watchingList` names, and returns their names. */
 export const pauseForList = Effect.fn("SpaceProcesses.pauseForList")(function* (
   orgId: KinOrgId,
   list: string,
   now: number,
+  closing = false,
 ) {
   const sql = yield* SqlClient.SqlClient;
-  const watching = yield* watchingList(orgId, list);
+  const watching = yield* watchingList(orgId, list, closing);
   for (const row of watching)
     yield* sql`UPDATE kin_space_processes SET status='paused',rev=rev+1,next_at=NULL,changed_at=${now}
       WHERE org_id=${orgId} AND process_id=${row.id} AND status='active'`;

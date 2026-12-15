@@ -37,6 +37,8 @@ export const workflowRecord = Effect.fn("KinPrograms.workflowRecord")(function* 
   orgId: KinOrgId,
   personId: KinPersonId,
   target: { key: string } | { recordId: string } | { wonDealId: string } | { clientKey: string },
+  /** A private list whose own label (never a person's, never inherited) its date workflow reads. */
+  ownersList?: string,
 ) {
   const sql = yield* SqlClient.SqlClient;
   const viewer = keyedViewer(KIN_OWNER_LEVEL);
@@ -63,18 +65,28 @@ export const workflowRecord = Effect.fn("KinPrograms.workflowRecord")(function* 
     WHERE r.org_id = ${orgId} AND ${match}
     ORDER BY r.record_id LIMIT 1`;
   if (row === undefined) return undefined;
+  // For a custom list an inherited label is also `keySensitive`, so this leaves only the list's own.
+  const ownList =
+    ownersList !== undefined &&
+    row.registerId === ownersList &&
+    row.markedBy === null &&
+    row.inheritedSensitive === 0;
+  const listLabel = ownList && row.sensitive === 1;
+  // Its run's work stays owner level, so any scope its list gives it will do, never a person's own.
+  const ownersScope = ownList && !(row.scopeId ?? "").startsWith("private:");
   if (
     row.confirmed !== 1 ||
-    row.sensitive !== 0 ||
+    (row.sensitive !== 0 && !listLabel) ||
     row.inheritedSensitive !== 0 ||
-    row.keySensitive !== 0 ||
+    (row.keySensitive !== 0 && !listLabel) ||
     row.filesKept !== 0 ||
     row.visible !== 1 ||
     row.registerArchivedAt !== null ||
-    isPrivateScope(row.scopeId) ||
+    (isPrivateScope(row.scopeId) && !ownersScope) ||
     (row.registerId !== "projects" &&
       row.scopeId !== null &&
       row.scopeId !== KIN_SCOPE_COMPANY &&
+      !ownersScope &&
       !(
         ("clientKey" in target || "wonDealId" in target) &&
         row.scopeId === kinDeptScopeId("sales")

@@ -6,7 +6,8 @@ import * as SqlClient from "effect/sql/SqlClient";
 
 import { sensitiveNow } from "./recordRows.ts";
 
-const BUILT_IN_LISTS: ReadonlySet<string> = new Set([
+/** Built-in lists and the money templates; `files/agentSave.test.ts` checks it against both. */
+export const BUILT_IN_LISTS: ReadonlySet<string> = new Set([
   "work",
   "clients",
   "contacts",

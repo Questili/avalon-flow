@@ -622,8 +622,10 @@ Workflows can start when a shared task, project or shared list entry is added or
 changes, a set number of days before, on or after a date on a team list's entries, at a regular
 interval, or when you choose **Run now**. They can check conditions, calculate figures, wait, link
 records, give a task to a teammate and send you a private message.
-Private and sensitive records are excluded. A workflow's own changes don't start
-other workflows.
+Private and sensitive records are excluded, with one exception: an owner or co-owner can have a
+workflow act on a date in a list kept to the owner and co-owners. Only they see that workflow, and
+each task it makes is marked Only me. A teammate it names for a task sees that task's plain title
+and notes, nothing from the list. A workflow's own changes don't start other workflows.
 
 The host keeps working when you close the app. If it was offline for several
 intervals, it runs once when it comes back. **Pause** holds pending work.
@@ -787,6 +789,7 @@ co-owners; it then leaves teammates' folders and search, and agents working for 
 equipment, renewals, anything with a name and a few details. The owner or a co-owner makes one
 with **New list**, or asks the Chief. A list whose entries carry an amount stays with the owner and
 co-owners. A list shared with the team can be used in a Space, and its dates can start a workflow.
+A private list's dates can start one too, kept to the owner and co-owners (see Workflows above).
 
 ## Email and connections
 

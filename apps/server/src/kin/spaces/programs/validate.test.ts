@@ -485,7 +485,7 @@ describe("processGuide", () => {
       } else {
         // Pin the guide with the same readable lists as main.
         expect(sha256Hex(processGuide)).toBe(
-          "aed4833d44fcc256ac4ec022f9ef7c6215d1848d53ac1c8bfc9828a6d52b9a2a",
+          "a8ef3ee04ad9e5780bc0fd9d8a3c2ed9b3e080df3f4002fed993431cc858619f",
         );
       }
     },

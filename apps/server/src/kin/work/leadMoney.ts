@@ -474,7 +474,9 @@ const runDefine = Effect.fnUntraced(function* (lead: Lead, input: typeof DefineI
           now,
         });
         const paused =
-          "closed" in made && made.closed ? yield* pauseForList(lead.orgId, made.id, now) : [];
+          "closed" in made && made.closed
+            ? yield* pauseForList(lead.orgId, made.id, now, true)
+            : [];
         if ("shared" in made && made.shared) yield* announceTeamChange(lead.orgId);
         else if (paused.length > 0) yield* (yield* KinRefreshObserver).touch(lead.orgId, "shell");
         return { ...made, paused };
@@ -558,7 +560,7 @@ const runDefine = Effect.fnUntraced(function* (lead: Lead, input: typeof DefineI
   const sharing = proposal._tag === "extend" && teamChange !== undefined;
   const pausing =
     proposal._tag === "extend" && teamChange === false
-      ? (yield* watchingList(lead.orgId, proposal.id)).map((one) => one.name)
+      ? (yield* watchingList(lead.orgId, proposal.id, true)).map((one) => one.name)
       : [];
   const had = proposal._tag === "new" ? undefined : yield* listDef(lead.orgId, proposal.id);
   const watched =

@@ -53,21 +53,41 @@ it.effect("posts once as the Chief in the owner's private chat, without a turn",
   ),
 );
 
-it.effect("refuses anyone but the Chief's owner, and a chat someone else reads", () =>
-  run((ctx) =>
-    Effect.gen(function* () {
-      const meeraChat = yield* seedMeeraChat(ctx);
-      const notOwner = yield* Effect.flip(send(ctx, "t", "Hello", "meera" as KinPersonId));
-      assert.include(notOwner.message, "no longer private");
-      assert.lengthOf(yield* rows(ctx, meeraChat.chatId), 0);
-      yield* ctx.sql`INSERT INTO kin_chat_members (org_id, chat_id, member_id, principal_kind,
-          person_id, role, joined_at)
-        VALUES (${ctx.orgId}, ${ctx.chat}, 'meera-member', 'person', 'meera', 'member', ${at})`;
-      const shared = yield* Effect.flip(send(ctx, "t", "Hello"));
-      assert.include(shared.message, "no longer private");
-      assert.lengthOf(yield* rows(ctx, ctx.chat), 0);
-    }),
-  ),
+it.effect(
+  "reaches an owner-level person's own Chief chat, never a member's or a chat someone else reads",
+  () =>
+    run((ctx) =>
+      Effect.gen(function* () {
+        const meeraChat = yield* seedMeeraChat(ctx);
+        const meera = "meera" as KinPersonId;
+        const member = yield* Effect.flip(send(ctx, "t", "Hello", meera));
+        assert.include(member.message, "no longer private");
+        assert.lengthOf(yield* rows(ctx, meeraChat.chatId), 0);
+        // A co-owner's own chat with the Chief, and only hers.
+        yield* ctx.sql`UPDATE kin_people SET access = 'co_owner' WHERE person_id = 'meera'`;
+        yield* send(ctx, "t", "Hello", meera);
+        assert.deepStrictEqual(
+          (yield* rows(ctx, meeraChat.chatId)).map((row) => row.body),
+          ["Hello"],
+        );
+        assert.lengthOf(yield* rows(ctx, ctx.chat), 0);
+        // Anyone else in either chat, a member or not, closes it.
+        yield* ctx.sql`INSERT INTO kin_people (person_id, org_id, handle, display_name, created_at, access)
+          VALUES ('zoya', ${ctx.orgId}, 'zoya', 'Zoya', ${at}, 'member')`;
+        for (const [chatId, who] of [
+          [meeraChat.chatId, meera],
+          [ctx.chat, ctx.personId],
+        ] as const) {
+          yield* ctx.sql`INSERT INTO kin_chat_members (org_id, chat_id, member_id, principal_kind,
+              person_id, role, joined_at)
+            VALUES (${ctx.orgId}, ${chatId}, ${"zoya-" + chatId}, 'person', 'zoya', 'member', ${at})`;
+          const shared = yield* Effect.flip(send(ctx, "t2", "Again", who));
+          assert.include(shared.message, "no longer private");
+        }
+        assert.lengthOf(yield* rows(ctx, meeraChat.chatId), 1);
+        assert.lengthOf(yield* rows(ctx, ctx.chat), 0);
+      }),
+    ),
 );
 
 it.effect("refuses a retired Chief and a key a turn's own post holds", () =>
