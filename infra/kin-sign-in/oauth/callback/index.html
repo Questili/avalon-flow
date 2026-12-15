@@ -64,9 +64,11 @@
       </div>
     </main>
     <script>
-      // Kin's sign-in return page. It never sends anything anywhere but back to Kin: to the Kin app
-      // by its fixed scheme, or to the Kin window that opened it. The code it carries is useless
-      // without the secret only the owner's Kin host holds.
+      // Avalon Flow's sign-in return page. The code it carries is enough to sign in for anyone who
+      // started the sign-in, because public clients (Microsoft native apps, and the clients Sentry
+      // and Zoho register) have no secret. So it only goes to Avalon Flow: to a phone app by its
+      // fixed scheme, or to an opener at Avalon Flow's web address (the browser drops it for any
+      // other opener). It always shows the address too, as this page can't tell if it arrived.
       (function () {
         var params = new URLSearchParams(location.search);
         history.replaceState(null, "", location.pathname);
@@ -84,7 +86,10 @@
           td: "t3code-dev",
           tp: "t3code-preview",
         };
-        var scheme = schemes[(kept.get("state") || "").split(".")[0]];
+        var prefix = (kept.get("state") || "").split(".")[0];
+        var scheme = Object.prototype.hasOwnProperty.call(schemes, prefix)
+          ? schemes[prefix]
+          : undefined;
         var show = function (title, detail, copy) {
           document.getElementById("title").textContent = title;
           document.getElementById("detail").textContent = detail;
@@ -97,7 +102,7 @@
             });
           };
         };
-        if (!kept.get("state")) {
+        if (!kept.get("state") || !(kept.has("code") || kept.has("error"))) {
           show(
             "Nothing to finish",
             "This page only finishes a sign-in started in Avalon Flow.",
@@ -111,11 +116,15 @@
           );
           location.replace(scheme + "://kin-oauth?" + kept.toString());
         } else if (window.opener) {
-          window.opener.postMessage({ type: "kin-sign-in", response: response }, "*");
-          show("Signed in", "You can close this window and go back to Avalon Flow.", false);
-          setTimeout(function () {
-            window.close();
-          }, 500);
+          window.opener.postMessage(
+            { type: "kin-sign-in", response: response },
+            "https://app.avalonflow.app",
+          );
+          show(
+            "Signed in",
+            "You can close this window. If Avalon Flow is still waiting, copy this address and paste it in its sign-in sheet.",
+            true,
+          );
         } else {
           show(
             "Copy back to Avalon Flow",

@@ -74,7 +74,12 @@ import { useNowMinuteMs } from "./useKinClock";
 
 const makeKey = Schema.decodeSync(KinConnectionKey);
 
-type Waiting = { readonly host: string; readonly url: string; readonly opened: boolean };
+type Waiting = {
+  readonly host: string;
+  readonly url: string;
+  readonly signInId: string;
+  readonly popup: Window | null;
+};
 type Editing = "rename" | "key" | "note";
 /** Which section the last instant change came from, so its failure shows under that card. */
 type Place = "permissions" | "tools" | "account" | "end";
@@ -168,7 +173,8 @@ export function KinConnectionPage(props: {
     setWaiting({
       host: started.value.host,
       url: started.value.authorizationUrl,
-      opened: popup !== null,
+      signInId: started.value.signInId,
+      popup,
     });
   };
   const startSignInOnMount = useEffectEvent(() => {
@@ -363,7 +369,8 @@ export function KinConnectionPage(props: {
                 host={waiting.host}
                 authorizationUrl={waiting.url}
                 signInAddress={props.signInAddress}
-                opened={waiting.opened}
+                signInId={waiting.signInId}
+                popup={waiting.popup}
                 onFinish={async (response) => {
                   const done = await props.actions.signInFinish(response);
                   if (!done.ok) return done.problem;

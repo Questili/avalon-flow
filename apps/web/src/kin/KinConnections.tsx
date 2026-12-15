@@ -634,7 +634,12 @@ function MailWorkSection(
   );
 }
 
-type Waiting = { readonly host: string; readonly url: string; readonly opened: boolean };
+type Waiting = {
+  readonly host: string;
+  readonly url: string;
+  readonly signInId: string;
+  readonly popup: Window | null;
+};
 
 /** Adds a company connection, or with `own` one of the viewer's own (`mineAdd`). */
 export function AddDialog(props: {
@@ -709,7 +714,8 @@ export function AddDialog(props: {
       setWaiting({
         host: started.value.host,
         url: started.value.authorizationUrl,
-        opened: popup !== null,
+        signInId: started.value.signInId,
+        popup,
       });
       return;
     }
@@ -958,7 +964,8 @@ export function AddDialog(props: {
                   host={waiting.host}
                   authorizationUrl={waiting.url}
                   signInAddress={props.signInAddress}
-                  opened={waiting.opened}
+                  signInId={waiting.signInId}
+                  popup={waiting.popup}
                   onFinish={async (response) => {
                     if (props.actions === null) return null;
                     const done = await props.actions.signInFinish(response);

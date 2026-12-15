@@ -1,6 +1,7 @@
 // oxlint-disable effecttsgo/node-builtin-import -- a fixture file's hash.
 import * as NodeCrypto from "node:crypto";
 import * as NodeFS from "node:fs";
+import * as NodeVM from "node:vm";
 // Loaded first: the chat and trigger modules import each other.
 import "../chat/KinChatService.ts";
 import { assert, describe, it } from "@effect/vitest";
@@ -2664,12 +2665,101 @@ const signInSentry = (vendor: ReturnType<typeof makeVendor>) =>
     });
   });
 
+const returnPage = () =>
+  NodeFS.readFileSync(
+    new URL("../../../../../infra/kin-sign-in/oauth/callback/index.html", import.meta.url),
+    "utf8",
+  );
+
+/** Runs the return page's script at `search`, with or without an opener; what it did. */
+const landOnReturnPage = (search: string, opener: boolean) => {
+  const script = /<script>([\s\S]*?)<\/script>/.exec(returnPage())?.[1] ?? "";
+  const posted: Array<{ readonly message: unknown; readonly targetOrigin: string }> = [];
+  const replaced: Array<string> = [];
+  const elements: Record<string, { textContent: string; hidden: boolean; value: string }> = {};
+  for (const id of ["title", "detail", "copy", "address", "copy-button"])
+    elements[id] = { textContent: "", hidden: id === "copy", value: "" };
+  NodeVM.runInNewContext(script, {
+    URLSearchParams,
+    location: {
+      search,
+      origin: "https://signin.avalonflow.app",
+      pathname: "/oauth/callback/",
+      replace: (to: string) => replaced.push(to),
+    },
+    history: { replaceState: () => undefined },
+    document: { getElementById: (id: string) => elements[id] },
+    window: {
+      opener: opener
+        ? {
+            postMessage: (message: unknown, targetOrigin: string) =>
+              posted.push({ message, targetOrigin }),
+          }
+        : null,
+    },
+  });
+  return { posted, replaced, title: elements.title!.textContent, copy: !elements.copy!.hidden };
+};
+
 describe("KinConnections sign-in", () => {
-  it("sends each phone app's sign-in back to that app's own scheme", () => {
-    const page = NodeFS.readFileSync(
-      new URL("../../../../../infra/kin-sign-in/oauth/callback/index.html", import.meta.url),
-      "utf8",
+  it("hands a web sign-in only to Avalon Flow's web address, and always shows the address", () => {
+    const web = landOnReturnPage("?state=w.tok&code=abc", true);
+    assert.deepStrictEqual(web.posted, [
+      {
+        message: {
+          type: "kin-sign-in",
+          response: "https://signin.avalonflow.app/oauth/callback/?code=abc&state=w.tok",
+        },
+        targetOrigin: "https://app.avalonflow.app",
+      },
+    ]);
+    assert.isTrue(web.copy);
+    assert.deepStrictEqual(web.replaced, []);
+
+    const alone = landOnReturnPage("?state=w.tok&code=abc", false);
+    assert.deepStrictEqual([alone.posted, alone.copy], [[], true]);
+
+    const phone = landOnReturnPage("?state=a.tok&code=abc", true);
+    assert.deepStrictEqual(phone.replaced, ["kin://kin-oauth?code=abc&state=a.tok"]);
+    assert.deepStrictEqual(phone.posted, []);
+
+    // An inherited name is no scheme.
+    const inherited = landOnReturnPage("?state=toString.tok&code=abc", true);
+    assert.deepStrictEqual(inherited.replaced, []);
+
+    for (const search of ["?state=w.tok", "?code=abc", "?state=a.tok&iss=x", ""]) {
+      const nothing = landOnReturnPage(search, true);
+      assert.deepStrictEqual(
+        [nothing.posted, nothing.replaced, nothing.title],
+        [[], [], "Nothing to finish"],
+      );
+    }
+  });
+
+  it("serves the return page with a policy that allows only its own script and styles", () => {
+    const page = returnPage();
+    const hash = (text: string) =>
+      `'sha256-${NodeCrypto.createHash("sha256").update(text).digest("base64")}'`;
+    const headers: ReadonlyArray<{ key: string; value: string }> = JSON.parse(
+      NodeFS.readFileSync(
+        new URL("../../../../../infra/kin-sign-in/vercel.json", import.meta.url),
+        "utf8",
+      ),
+    ).headers[0].headers;
+    const policy = headers.find((header) => header.key === "Content-Security-Policy")?.value;
+    const scripts = [...page.matchAll(/<script>([\s\S]*?)<\/script>/g)];
+    const styles = [...page.matchAll(/<style>([\s\S]*?)<\/style>/g)];
+    assert.deepStrictEqual([scripts.length, styles.length, / style=/.test(page)], [1, 1, false]);
+    assert.strictEqual(
+      policy,
+      `default-src 'none'; script-src ${hash(scripts[0]![1]!)}; style-src ${hash(styles[0]![1]!)}; base-uri 'none'; form-action 'none'; frame-ancestors 'none'`,
     );
+    // An opener policy would cut the page off from the window that opened it.
+    assert.isUndefined(headers.find((header) => header.key === "Cross-Origin-Opener-Policy"));
+  });
+
+  it("sends each phone app's sign-in back to that app's own scheme", () => {
+    const page = returnPage();
     const table = /var schemes = (\{[^}]*\});/.exec(page)?.[1] ?? "{}";
     const schemes: Record<string, string> = JSON.parse(
       table.replace(/(\w+):/g, '"$1":').replace(/,(\s*\})/, "$1"),
