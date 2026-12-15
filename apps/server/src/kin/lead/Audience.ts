@@ -11,7 +11,6 @@ import * as SqlClient from "effect/sql/SqlClient";
 import { liveScopes } from "../access/liveScopes.ts";
 import { typedSql } from "../chat/keySent.ts";
 import { ownerRoutineSetter, personalSetter } from "../scheduled/personal.ts";
-import { holders } from "../people/KinHandovers.ts";
 import { ownerLevelPeople, ownerLevelSql } from "../people/KinAccess.ts";
 import { outsideTriage } from "./outsideTriage.ts";
 import { outsideReview } from "./outsideReview.ts";
@@ -612,6 +611,8 @@ export const turnHolds = Effect.fn("KinAudience.turnHolds")(
     if (reach === undefined || reach.people.length === 0) return false;
     const actors = yield* turnActors(turn, reach);
     if (actors === undefined || actors.unowned || actors.actors.size === 0) return false;
+    // Loading the handover service with the audience pulls provider setup into its own adapter.
+    const { holders } = yield* Effect.promise(() => import("../people/KinHandovers.ts"));
     const allowed = yield* holders(turn.orgId, thing, scope);
     return (
       reach.people.every((person) => allowed.has(person)) &&
