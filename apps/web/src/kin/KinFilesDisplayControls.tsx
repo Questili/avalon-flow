@@ -1,5 +1,5 @@
 import { KIN_FILES, KIN_FILES_SORTS } from "@t3tools/client-runtime/kin/kinFiles";
-import { useMessages } from "gt-react";
+import { useGT, useMessages } from "gt-react";
 import { ArrowDownUpIcon, ChevronDownIcon, LayoutGridIcon, ListIcon } from "lucide-react";
 
 import { Button } from "../components/ui/button";
@@ -15,6 +15,7 @@ export function KinFilesDisplayControls({
   setSort,
 }: ReturnType<typeof useKinFilesDisplay>) {
   const m = useMessages();
+  const gt = useGT();
   const label = m(KIN_FILES.sortLabels[sort]);
   return (
     <div className="ms-auto flex flex-wrap items-center justify-end gap-2">
@@ -50,7 +51,7 @@ export function KinFilesDisplayControls({
         </MenuPopup>
       </Menu>
       <ToggleGroup
-        aria-label={m(KIN_FILES.browse)}
+        aria-label={gt({ context: "how files are laid out, as a list or a grid" })`View`}
         value={[view]}
         onValueChange={([next]) => {
           if (next === "list" || next === "grid") setView(next);

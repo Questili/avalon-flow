@@ -200,12 +200,16 @@ import { appAtomRegistry } from "../rpc/atomRegistry";
 import { KinStatementPasswordCard, KinStatementReviewCard } from "./KinStatementCards";
 import { KinVisual } from "./KinVisual";
 import { kinClient } from "./kinClient";
+import { kinKeepFocus } from "./kinFocus";
 import { kinHostConnected, useKinHostAt } from "./useKinHost";
 import { KIN_WEB_ONLY } from "./kinWebOnly";
 import { toastManager } from "../components/ui/toast";
 import { useKinModelName } from "./useKinModelName";
 
 const CANT_ACT_TEXT = KIN_DEVICE_COPY.cantAct("browser", "answer");
+
+// A settled card's buttons go; focus stays on the card, whose name says what became of it.
+const keepCardFocus = kinKeepFocus();
 
 export function CardFrame(props: {
   readonly eyebrow?: string;
@@ -214,6 +218,8 @@ export function CardFrame(props: {
 }) {
   return (
     <section
+      ref={keepCardFocus}
+      tabIndex={-1}
       aria-label={props.label}
       className="flex flex-col gap-2 rounded-xl border border-border bg-card px-4 py-3 text-sm"
     >

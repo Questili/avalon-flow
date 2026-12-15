@@ -25751,5 +25751,9 @@
   "53397f46cf3e1882": "Pagadas",
   "6eb3f2da699aca99": "Aceptados",
   "6ceb2b1912551889": "Cerrados",
-  "924fa2414ba4bdcf": "Por pagar"
+  "924fa2414ba4bdcf": "Por pagar",
+  "c76c3a8105e439f3": "Mostrar opciones",
+  "2824efb5d344ebb9": "Vista",
+  "338b2d08f8cf87d1": ["Nueva respuesta de ", ["name"]],
+  "2536ef25a1531f9a": [["name"], " elegido"]
 }

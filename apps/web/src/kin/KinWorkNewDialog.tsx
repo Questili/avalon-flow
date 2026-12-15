@@ -73,7 +73,7 @@ import { useAtomCommand } from "../state/use-atom-command";
 import { KinAvatar } from "./KinAvatar";
 import { kinClient } from "./kinClient";
 import { useKinRoutedFormDiscard } from "./KinFormDiscard";
-import { KinPeoplePickerMenu } from "./KinPeoplePicker";
+import { KinPeoplePickerButton } from "./KinPeoplePicker";
 import { KinPlaceCombobox } from "./KinPlaceCombobox";
 import { KinWorkSection } from "./KinWorkParts";
 import { type KinWorkChoices, type KinWorkDirectory, type KinWorkTarget } from "./useKinWork";
@@ -230,41 +230,35 @@ export function KinWorkNewDialog(
                 <div className="grid gap-4 sm:grid-cols-2">
                   <div className="flex flex-col gap-1.5">
                     <Label>{KIN_WORK_NEW_COPY.ownerLabel}</Label>
-                    <Menu>
-                      <MenuTrigger
-                        render={
-                          <Button
-                            type="button"
-                            variant="outline"
-                            aria-label={`${KIN_WORK_NEW_COPY.ownerLabel}: ${holder?.name ?? "You"}`}
-                          />
-                        }
-                      >
-                        {holder === undefined ? null : (
-                          <KinAvatar avatar={holder.avatar} size="xs" />
-                        )}
-                        <span className="min-w-0 flex-1 truncate text-start">
-                          {holder?.name ?? "You"}
-                        </span>
-                        <ChevronsUpDownIcon />
-                      </MenuTrigger>
-                      <MenuPopup align="start">
-                        <KinPeoplePickerMenu
-                          choices={assignees}
-                          me={names.me}
-                          agentLine={KIN_PEOPLE_PICKER.agentStarts}
-                          onPick={(picked) =>
-                            setDraft(
-                              kinWorkDraftHolder(
-                                draft,
-                                picked.key === mine ? null : picked.principal,
-                                names.me,
-                              ),
-                            )
-                          }
-                        />
-                      </MenuPopup>
-                    </Menu>
+                    <KinPeoplePickerButton
+                      choices={assignees}
+                      me={names.me}
+                      agentLine={KIN_PEOPLE_PICKER.agentStarts}
+                      onPick={(picked) =>
+                        setDraft(
+                          kinWorkDraftHolder(
+                            draft,
+                            picked.key === mine ? null : picked.principal,
+                            names.me,
+                          ),
+                        )
+                      }
+                      trigger={
+                        <Button
+                          type="button"
+                          variant="outline"
+                          aria-label={`${KIN_WORK_NEW_COPY.ownerLabel}: ${holder?.name ?? "You"}`}
+                        >
+                          {holder === undefined ? null : (
+                            <KinAvatar avatar={holder.avatar} size="xs" />
+                          )}
+                          <span className="min-w-0 flex-1 truncate text-start">
+                            {holder?.name ?? "You"}
+                          </span>
+                          <ChevronsUpDownIcon />
+                        </Button>
+                      }
+                    />
                   </div>
                   <div className="flex flex-col gap-1.5">
                     <Label id={dueId}>{KIN_WORK_NEW_COPY.dueLabel}</Label>
@@ -514,28 +508,32 @@ function KinWorkNewWith(props: {
           </Button>
         </span>
       ))}
-      <Menu>
-        <MenuTrigger render={<Button type="button" size="xs" variant="ghost" />}>
-          <PlusIcon />
-          {KIN_TASK_WITH.label}
-        </MenuTrigger>
-        <MenuPopup align="start">
-          {full ? (
+      {full ? (
+        <Menu>
+          <MenuTrigger render={<Button type="button" size="xs" variant="ghost" />}>
+            <PlusIcon />
+            {KIN_TASK_WITH.label}
+          </MenuTrigger>
+          <MenuPopup align="start">
             <p className="max-w-64 px-2 py-1.5 text-xs text-muted-foreground">
               {KIN_TASK_WITH.full}
             </p>
-          ) : (
-            <KinPeoplePickerMenu
-              choices={choices}
-              me={props.me}
-              agentLine={null}
-              onPick={(picked) =>
-                props.onChange({ ...draft, alsoOn: [...alsoOn, picked.principal] })
-              }
-            />
-          )}
-        </MenuPopup>
-      </Menu>
+          </MenuPopup>
+        </Menu>
+      ) : (
+        <KinPeoplePickerButton
+          choices={choices}
+          me={props.me}
+          agentLine={null}
+          onPick={(picked) => props.onChange({ ...draft, alsoOn: [...alsoOn, picked.principal] })}
+          trigger={
+            <Button type="button" size="xs" variant="ghost" aria-label={KIN_TASK_WITH.label}>
+              <PlusIcon />
+              {KIN_TASK_WITH.label}
+            </Button>
+          }
+        />
+      )}
     </div>
   );
 }

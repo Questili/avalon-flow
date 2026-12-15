@@ -1410,6 +1410,9 @@ describe("an ask card", () => {
     expect(state.acted).toMatchObject([
       { actionId: "submit", value: { button: "else", words: "Hold it" } },
     ]);
+    // The box and its Send go once the answer holds; focus stays on the card, not the page.
+    await expect.element(page.getByRole("button", { name: "Send" })).not.toBeInTheDocument();
+    await expect.element(page.getByRole("region")).toHaveFocus();
   });
 
   it("a card with malformed blocks draws its legacy question and options", async () => {

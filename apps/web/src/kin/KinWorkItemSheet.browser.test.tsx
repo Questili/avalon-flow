@@ -78,6 +78,7 @@ vi.mock(import("./kinClient"), async (importOriginal) => {
       workItem: () => workItem,
       inbox: () => inbox,
       workDiscuss: { ...real.kinClient.workDiscuss, permissionAtom: () => allowed },
+      workAssign: { ...real.kinClient.workAssign, permissionAtom: () => allowed },
       workUpdate: {
         label: "test:workUpdate",
         permissionAtom: () => allowed,
@@ -259,6 +260,17 @@ describe("changing a task from its sheet", () => {
     await userEvent.dblClick(page.getByRole("button", { name: "Mark done" }).first());
     await expect.element(page.getByRole("button", { name: "Reopen" }).first()).toBeVisible();
     expect(host.updates.slice(1)).toEqual([{ orgId, key: "T-41", rev: 5, state: "done" }]);
+    // From the keyboard, each button that gives way leaves focus on the title, not the page.
+    const title = page.getByRole("heading", { name: /^Book the Ambermill van/, level: 2 });
+    for (const [press, next] of [
+      ["Reopen", "Mark done"],
+      ["Mark done", "Reopen"],
+    ] as const) {
+      page.getByRole("button", { name: press }).first().element().focus();
+      await userEvent.keyboard("{Enter}");
+      await expect.element(page.getByRole("button", { name: next }).first()).toBeVisible();
+      await expect.element(title).toHaveFocus();
+    }
   });
 
   it("edits the brief where it stands, keeping the title, with Save and Cancel beside it", async () => {
@@ -365,14 +377,25 @@ describe("changing a task from its sheet", () => {
     const opened = vi.fn();
     await using _screen = await screen("T-44", opened);
 
-    // The holder isn't offered, nor whoever is already on it.
+    // The holder isn't offered, nor whoever is already on it. From the keyboard it is a
+    // searchable list, not a menu: Escape gives focus back, typing narrows, Enter picks.
     await userEvent.click(page.getByRole("button", { name: /^More With/ }));
-    await userEvent.click(page.getByRole("button", { name: "Put someone on it" }));
+    const add = page.getByRole("combobox", { name: "Put someone on it" });
+    await expect.element(add).toBeVisible();
+    add.element().focus();
+    await userEvent.keyboard("{Enter}");
     await expect
-      .element(page.getByRole("menuitem", { name: "Dev Malhotra" }))
-      .not.toBeInTheDocument();
-    await userEvent.click(page.getByRole("menuitem", { name: "Meera Rao" }));
+      .element(page.getByRole("combobox", { name: "Search people and agents" }))
+      .toHaveFocus();
+    expect(document.querySelector('[role="menu"]')).toBeNull();
+    await expect.element(page.getByRole("option", { name: /^Meera Rao/ })).toBeVisible();
+    expect(page.getByRole("option", { name: /^Dev Malhotra/ }).query()).toBeNull();
+    await userEvent.keyboard("{Escape}");
+    await expect.element(add).toHaveFocus();
+    await userEvent.keyboard("{Enter}");
+    await userEvent.keyboard("Mee{Enter}");
     await expect.element(page.getByText("Meera Rao is on it.")).toBeVisible();
+    await vi.waitFor(() => expect(document.body.textContent).toContain("Meera Rao chosen"));
     expect(host.updates).toEqual([{ orgId, key: "T-44", rev: 4, alsoOn: [rhea, meera] }]);
 
     await userEvent.click(page.getByRole("button", { name: "Take Meera off it" }));
@@ -383,6 +406,19 @@ describe("changing a task from its sheet", () => {
     await userEvent.click(page.getByRole("button", { name: "Leave this task" }));
     await vi.waitFor(() => expect(opened.mock.calls.at(-1)?.[0]).toBeNull());
     expect(host.updates.slice(2)).toEqual([{ orgId, key: "T-44", rev: 6, alsoOn: [] }]);
+  });
+
+  it("gives a suggested task from ⋯ through a searchable list under ⋯", async () => {
+    await page.viewport(1440, 900);
+    setup("T-49", null, { confirmed: false });
+    await using _screen = await screen("T-49");
+
+    await userEvent.click(page.getByRole("button", { name: "More", exact: true }));
+    await userEvent.click(page.getByRole("menuitem", { name: /^Give/ }));
+    const search = page.getByRole("combobox", { name: "Search people and agents" });
+    await expect.element(search).toHaveFocus();
+    await userEvent.keyboard("{Escape}");
+    await expect.element(page.getByRole("button", { name: "More", exact: true })).toHaveFocus();
   });
 
   it("shows changes since the last look, including by the reader's agent, and posts looked once when visible", async () => {

@@ -25885,5 +25885,9 @@
   "53397f46cf3e1882": "Payées",
   "6eb3f2da699aca99": "Acceptés",
   "6ceb2b1912551889": "Clôturés",
-  "924fa2414ba4bdcf": "À payer"
+  "924fa2414ba4bdcf": "À payer",
+  "c76c3a8105e439f3": "Afficher les options",
+  "2824efb5d344ebb9": "Affichage",
+  "338b2d08f8cf87d1": ["Nouvelle réponse de ", ["name"]],
+  "2536ef25a1531f9a": [["name"], " choisi"]
 }

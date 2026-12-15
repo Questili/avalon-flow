@@ -43,11 +43,11 @@ import { useId, useState } from "react";
 import { Badge } from "../components/ui/badge";
 import { Button } from "../components/ui/button";
 import { Input } from "../components/ui/input";
-import { Menu, MenuPopup, MenuTrigger } from "../components/ui/menu";
 import { KinConfirm } from "./KinConfirm";
 import { appAtomRegistry } from "../rpc/atomRegistry";
 import { useAtomCommand } from "../state/use-atom-command";
 import { KinAvatar } from "./KinAvatar";
+import { KinPeoplePickerButton } from "./KinPeoplePicker";
 import { kinClient } from "./kinClient";
 import { useKinHostAt } from "./useKinHost";
 import type { KinWorkTarget } from "./useKinWork";
@@ -513,8 +513,8 @@ export function KinTaskLinkRemove(
 export function KinTaskWithLine(props: {
   readonly with: ReturnType<typeof kinTaskWith>;
   readonly saving: boolean;
-  /** The menu's items: whoever can still be put on it. */
-  readonly picker: React.ReactNode;
+  /** Whoever can still be put on it, opened from the + button it is given. */
+  readonly picker: Omit<React.ComponentProps<typeof KinPeoplePickerButton>, "trigger" | "from">;
   readonly onRemove: (key: string) => void;
   readonly onLeave: () => void;
 }) {
@@ -554,21 +554,19 @@ export function KinTaskWithLine(props: {
           </span>
         ))}
         {!add ? null : (
-          <Menu>
-            <MenuTrigger
-              render={
-                <Button
-                  size="icon-xs"
-                  variant="ghost"
-                  disabled={props.saving}
-                  aria-label={KIN_TASK_WITH.add}
-                />
-              }
-            >
-              <PlusIcon />
-            </MenuTrigger>
-            <MenuPopup align="start">{props.picker}</MenuPopup>
-          </Menu>
+          <KinPeoplePickerButton
+            {...props.picker}
+            trigger={
+              <Button
+                size="icon-xs"
+                variant="ghost"
+                disabled={props.saving}
+                aria-label={KIN_TASK_WITH.add}
+              >
+                <PlusIcon />
+              </Button>
+            }
+          />
         )}
       </dd>
       {full === null ? null : (
