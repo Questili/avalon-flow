@@ -959,9 +959,11 @@ export const ownerLevelStillToInvoice = Effect.fn("KinMoneyViews.stillToInvoice"
     const first = members[0]!;
     const money = (list: string) =>
       addUp(
-        members
-          .filter((one) => one.list === list)
-          .map((one) => ({ minor: one.minor!, currency: one.currency! })),
+        members.flatMap((one) =>
+          one.list === list && one.minor !== null && one.currency !== null
+            ? [{ minor: one.minor, currency: one.currency }]
+            : [],
+        ),
         home,
       );
     const accepted = money("quotes");
