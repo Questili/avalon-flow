@@ -157,10 +157,12 @@ Each teammate starts as a **Member**. Open them under **Settings → Team** to m
 turn on what they can see (Money, Clients), to restrict who they can message, or to
 **Remove access**.
 
-Removing access signs them out everywhere and changes nothing else. Their open tasks stay in their
-name and show under **Needs you** for you to give to someone else; no agent picks them up. To bring
-them back, choose **Make a new link** on their row: they return as the same person, with their
-role, places, chats and tasks. Only the owner's link brings back a co-owner as a co-owner.
+Removing access signs them out everywhere. It also deletes their private memory and the keys to
+their own mailbox, which disconnects it. Their open tasks stay in their name and show under
+**Needs you** for you to give to someone else; no agent picks them up. To bring them back, choose
+**Make a new link** on their row: they return as the same person, with their role, places, chats
+and tasks, but not their private memory, and they connect their mailbox again. Only the owner's
+link brings back a co-owner as a co-owner.
 
 ## Talking to an agent
 
@@ -282,11 +284,14 @@ card, and typing "yes" in the chat doesn't count:
 - sending or replying to an email, or saving a calendar event with another guest, on a shared
   calendar, or on one whose sharing can't be read (an event with no other guest on a calendar only
   you use goes ahead when its tool is set to **Allowed**);
-- posting on any social account, the company's own included, or commenting publicly on someone
-  else's repository;
+- posting on any social account, the company's own included;
 - recording what a bank statement shows (see [Bank and card statements](./kin-statements.md));
 - recording money received for a receipt that has no payment yet;
 - changing the company details.
+
+Comments and reviews an agent posts on GitHub don't wait for a card: they go out as soon as the
+agent posts them. On someone else's repository it asks you in its chat first (see
+[GitHub](#github)).
 
 ### Outside pictures, video, audio and link icons
 
@@ -622,8 +627,10 @@ Workflows can start when a shared task, project or shared list entry is added or
 changes, a set number of days before, on or after a date on a team list's entries, at a regular
 interval, or when you choose **Run now**. They can check conditions, calculate figures, wait, link
 records, give a task to a teammate and send you a private message.
-Private and sensitive records are excluded. A workflow's own changes don't start
-other workflows.
+Private and sensitive records are excluded, with one exception: an owner or co-owner can have a
+workflow act on a date in a list kept to the owner and co-owners. Only they see that workflow, and
+each task it makes is marked Only me. A teammate it names for a task sees that task's plain title
+and notes, nothing from the list. A workflow's own changes don't start other workflows.
 
 The host keeps working when you close the app. If it was offline for several
 intervals, it runs once when it comes back. **Pause** holds pending work.
@@ -787,6 +794,7 @@ co-owners; it then leaves teammates' folders and search, and agents working for 
 equipment, renewals, anything with a name and a few details. The owner or a co-owner makes one
 with **New list**, or asks the Chief. A list whose entries carry an amount stays with the owner and
 co-owners. A list shared with the team can be used in a Space, and its dates can start a workflow.
+A private list's dates can start one too, kept to the owner and co-owners (see Workflows above).
 
 ## Email and connections
 

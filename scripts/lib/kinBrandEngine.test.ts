@@ -358,8 +358,9 @@ describe("brandMobileConfig", () => {
     '  slug: "t3-code",',
     '  updates: { enabled: process.env.T3CODE_MOBILE_UPDATES_ENABLED !== "0", url: "https://u.expo.dev/d763fcb8" },',
     '  ios: { appleTeamId: "ARK85ZXQ4Z", associatedDomains: [`applinks:${HOSTED_APP_HOST}`] },',
-    "  android: { intentFilters: [{ autoVerify: true }] },",
-    '  extra: { eas: { projectId: "d763fcb8", observe: {} } },',
+    '  android: { intentFilters: [{ autoVerify: true, data: [{ scheme: "https", pathPrefix: "/threads/" }] }] },',
+    '  plugins: ["expo-router"],',
+    '  extra: { observability: { tracesToken: null }, eas: { projectId: "d763fcb8", observe: {} } },',
     '  owner: "pingdotgg",',
     "};",
   ].join("\n");
@@ -373,9 +374,13 @@ describe("brandMobileConfig", () => {
     assert.notInclude(output, "clerk.t3.codes");
     assert.include(
       output,
-      'associatedDomains: APP_VARIANT === "production" && !isIosPersonalTeamBuild ? [`applinks:${HOSTED_APP_HOST}`] : []',
+      'associatedDomains: APP_VARIANT === "production" && !isIosPersonalTeamBuild ? [`applinks:${HOSTED_APP_HOST}`, `webcredentials:${HOSTED_APP_HOST}`] : []',
     );
-    assert.include(output, "intentFilters: [{ autoVerify: true }]");
+    assert.include(
+      output,
+      'intentFilters: [{ autoVerify: true, data: [{ scheme: "https", pathPrefix: "/threads/" }, { scheme: "https", host: HOSTED_APP_HOST, path: "/kin/join" }] }]',
+    );
+    assert.include(output, 'plugins: [\n    "./plugins/withKinUrlSchemes.cjs","expo-router"]');
     assert.include(output, 'slug: "kin"');
     assert.include(output, "owner: process.env.KIN_EXPO_OWNER");
     assert.include(output, "appleTeamId: process.env.KIN_APPLE_TEAM_ID");

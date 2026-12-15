@@ -1067,6 +1067,7 @@ export function KinPlaceView({
           // The place's own header has the one Back, wide or narrow.
           onBack={null}
           backLabel={gt`Back to ${{ place: title }}`}
+          {...(listBeside ? { onClose: () => fromRecord.open(null) } : {})}
         />
       );
     if ("doc" in shown)

@@ -664,6 +664,10 @@ const restoreFixture = (sha: string, home: string) => {
   return true;
 };
 
+/** The mailbox a script found signed in before this build could send from it. */
+export const staleMailbox = (output: string) =>
+  /([\w.+-]+@[\w.-]+?) was signed in before Avalon Flow could send/.exec(output)?.[1];
+
 /** This build started on one release's fixture, then checked as it was before the upgrade. */
 const migrateFrom = async (ctx: Context, release: Release): Promise<Finding[]> => {
   const from = `from ${short(release.commit)}`;
@@ -697,14 +701,20 @@ const migrateFrom = async (ctx: Context, release: Release): Promise<Finding[]> =
       if (!/^started on /.test(problem!)) found.push(fail("doctor", "doctor", problem!));
     found.push(...upgradedDatabase(databaseOf(home), before, fail));
     for (const script of MIGRATE_SCRIPTS) {
-      const { code, output } = await run(
-        ctx.log("migrate"),
-        "bash",
-        [NodePath.join(LIFECYCLE, `${script}.sh`)],
-        {
+      const once = () =>
+        run(ctx.log("migrate"), "bash", [NodePath.join(LIFECYCLE, `${script}.sh`)], {
           env: { ...env, KIN_VERIFY_INSTANCE: instance },
-        },
-      );
+        });
+      let { code, output } = await once();
+      // A mailbox signed in before a later build needed more of it waits for the owner to sign it
+      // in again, as the build tells them; the check does that, then the script once more.
+      const stale = staleMailbox(output);
+      if (stale !== undefined) {
+        const signedIn = await kv(ctx, "migrate", instance, "mail", "signin", stale);
+        if (signedIn.code !== 0)
+          found.push(fail("mail", "sign in again", firstError(signedIn.output)));
+        else ({ code, output } = await once());
+      }
       const scriptFindings = lifecycleFindings("migrate", output, "lifecycle").map((one) =>
         finding("migrate", one.check, one.step, from, one.message),
       );

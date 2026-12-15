@@ -690,6 +690,23 @@ describe("folds", () => {
     expect(kinMoneyTabs(lists, false).map((tab) => tab.id)).not.toContain("invoices");
     expect(kinMoneyTabs([], true).map((tab) => tab.id)).toEqual(["overview", "reports"]);
   });
+
+  it("puts Quotes beside Invoices only for a viewer the host sends the quotes list", () => {
+    const withQuotes = [...lists, { list: "quotes", name: "Quotes", builtIn: true, states: [] }];
+    const tabs = kinMoneyTabs(withQuotes as never, true);
+    expect(tabs.map((tab) => tab.id)).toEqual([
+      "overview",
+      "invoices",
+      "quotes",
+      "expenses",
+      "bills",
+      "reports",
+    ]);
+    expect(tabs.find((tab) => tab.id === "quotes")?.open?.list).toBe("quotes");
+    // Quotes follow invoices: off with them, and absent for a viewer without the list.
+    expect(kinMoneyTabs(withQuotes as never, false).map((tab) => tab.id)).not.toContain("quotes");
+    expect(kinMoneyTabs(lists, true).map((tab) => tab.id)).not.toContain("quotes");
+  });
 });
 
 describe("kinRatesLine", () => {

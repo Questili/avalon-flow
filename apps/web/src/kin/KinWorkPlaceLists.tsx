@@ -124,10 +124,8 @@ export function KinPlaceOwedRow(props: Shared & { readonly party: KinWorkRef }) 
     <KinWorkSection
       title={KIN_CLIENT_PAGE.invoices}
       fold={{
-        summary:
-          client === undefined
-            ? KIN_CLIENT_PAGE.nothingOwed
-            : [client.invoices, client.overdue].filter((part) => part !== null).join(" · "),
+        // What they owe and how late is the page's own Owes line; this row counts what it opens.
+        summary: client === undefined ? KIN_CLIENT_PAGE.nothingOwed : client.invoices,
         onOpen: () => props.onOpenList(open),
       }}
     >

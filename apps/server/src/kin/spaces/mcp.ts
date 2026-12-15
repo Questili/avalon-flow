@@ -236,7 +236,7 @@ const runCatalogue = Effect.fnUntraced(function* (
   const viewer = yield* readViewerOf(lead, people);
   const available = yield* KinSpaces.catalogueFor(people, orgId, viewer);
   if (input.space === "archived") {
-    if (!(yield* chiefRequest(lead, personId))) return yield* chiefOnly;
+    if (!(yield* chiefRequest(lead, personId))) return yield* chiefListsArchived;
     const { spaces } = yield* KinSpaces.list(people, orgId);
     return { ...available, spaces: spaces.filter((one) => one.archived) };
   }
@@ -252,7 +252,7 @@ const runCatalogue = Effect.fnUntraced(function* (
           ...available,
           workflows:
             "Use space_shape with space and workflow only. {preview:details,example?:sampleFields} tests without saving. {draft:details} saves a draft for the person who asked to review and turn on in the Space's Workflows (only they can turn it on). Use {action:pause|resume|runNow,target:name or id} for one workflow. Ask which if several match. For changes pause first, then {id,rev,draft:details} or {id,rev,restore:version}. {id,rev,discard:true} deletes a draft that was never turned on. Use space_read with workflow:name or id for details and recent runs. recordButton accepts work, projects and shared custom lists, not yet clients, deals or invoices. Only the workflow maker sees its name as a button on that list’s record pages, never on sensitive records. createTask also takes assignee: one teammate’s name from people_read, with plain-text title and notes and no saveAs; at most 20 a day go to teammates, the rest to the maker. Without it, the task goes to the maker. " +
-            '\nDate start {when:"date", list, field, days}: due on shared tasks (work) or projects; due or a shared date field on team lists (list:<id>). Not Clients, Deals or Invoices. Whole days -365 to 365 (- before, 0 on, + after). No before.*. Records last edited by a coding agent are skipped. Include the date in an example to see runDay.\n' +
+            '\nDate start {when:"date", list, field, days}: due on shared tasks (work) or projects; due or a shared date field on team lists (list:<id>), or on a private list only owners and co-owners see, whose workflow only makes tasks (marked Only me; a named teammate sees just their plain title and notes), asks for review or messages the maker. Not Clients, Deals or Invoices. Whole days -365 to 365 (- before, 0 on, + after). No before.*. Records last edited by a coding agent are skipped. Include the date in an example to see runDay.\n' +
             (yield* workflowGuide(
               orgId,
               available.sources.map(({ list }) => list),
@@ -268,13 +268,23 @@ const chiefOnly = new KinChatError({
   reason: "not_allowed",
   message: "Ask the Chief of Staff in a direct chat to build a Space or edit the team layout.",
 });
+const chiefReadsOnly = new KinChatError({
+  reason: "not_allowed",
+  message:
+    "The team layout and a workflow's details are read by the Chief of Staff in a direct chat. Without team or workflow, space_read reads the asker's own view.",
+});
+const chiefListsArchived = new KinChatError({
+  reason: "not_allowed",
+  message:
+    "Archived Spaces are listed by the Chief of Staff in a direct chat. Without space, space_catalogue lists the Spaces the asker opens.",
+});
 const invalid = (message: string) => new KinChatError({ reason: "invalid_state", message });
 
 const runRead = Effect.fnUntraced(function* (lead: Lead, input: typeof SpaceReadInput.Type) {
   yield* admitted(lead, "space_read", input);
   const { orgId, people, personId } = yield* personOf(lead);
   const chief = yield* chiefRequest(lead, personId);
-  if ((input.team || input.workflow) && !chief) return yield* chiefOnly;
+  if ((input.team || input.workflow) && !chief) return yield* chiefReadsOnly;
   if (input.space === undefined) {
     if (
       input.workflow !== undefined ||
