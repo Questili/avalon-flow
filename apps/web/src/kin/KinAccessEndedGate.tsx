@@ -5,7 +5,9 @@ import { type ReactNode, useEffect, useState } from "react";
 import { Button } from "../components/ui/button";
 import { StandalonePage, StandalonePageHeader } from "../components/ui/standalone-page";
 import { peekPairingTokenFromUrl } from "../environments/primary";
-import { kinPrimaryAccessEndedAtom } from "./kinPrimaryAccessEnded";
+import { fetchSessionState } from "../environments/primary/auth";
+import { kinPrimaryAccessEndedAtom, kinPrimaryDroppedAtom } from "./kinPrimaryAccessEnded";
+import { onKinSignOutElsewhere } from "./kinSignedOutHere";
 import { KinRecoveryEntry } from "./KinRecoveryCode";
 import { leftKinTeam, wasKinTeammate } from "./kinTeammateMark";
 import { kinCachedOrgs } from "./useKinHost";
@@ -43,6 +45,52 @@ export function withKinAccessEndedGate(PairPage: () => ReactNode) {
     );
   };
 }
+
+/**
+ * The owner's app until this browser's session on its host ends elsewhere: then nothing of the
+ * company stays on screen, what the browser held of the session goes, and the pairing page opens.
+ */
+export function KinOwnerSessionGate(props: {
+  readonly children: ReactNode;
+  /** Where the browser goes once it ended; the pairing page unless a test says otherwise. */
+  readonly onEnded?: () => void;
+  /** Whether the host still has this browser signed in; T3 Code's session read unless a test says otherwise. */
+  readonly signedIn?: () => Promise<boolean>;
+}) {
+  const environmentId = useAtomValue(kinPrimaryAccessEndedAtom);
+  const dropped = useAtomValue(kinPrimaryDroppedAtom);
+  const [endedHere, setEndedHere] = useState(false);
+  const ended = environmentId !== null || endedHere;
+  const { onEnded, signedIn = stillSignedIn } = props;
+  // oxlint-disable-next-line t3code/no-unreasoned-state-sync -- listens for another tab of this browser signing out, which clears the cookie this tab uses
+  useEffect(() => onKinSignOutElsewhere(() => setEndedHere(true)), []);
+  // A browser removed from another device only loses its socket: ask the host once per drop.
+  // oxlint-disable-next-line t3code/no-unreasoned-state-sync -- asks the host whether this browser is still signed in when its connection drops
+  useEffect(() => {
+    if (dropped === null) return;
+    let current = true;
+    void signedIn().then(
+      (yes) => {
+        if (current && !yes) setEndedHere(true);
+      },
+      () => undefined,
+    );
+    return () => {
+      current = false;
+    };
+  }, [dropped, signedIn]);
+  // oxlint-disable-next-line t3code/no-unreasoned-state-sync -- leaves the page once this browser's session ended
+  useEffect(() => {
+    if (!ended) return;
+    startKinSessionEnds();
+    if (onEnded === undefined) window.location.replace("/pair");
+    else onEnded();
+  }, [ended, onEnded]);
+  return ended ? null : props.children;
+}
+
+/** Whether the host still has this browser signed in; unknown (unreachable) throws. */
+const stillSignedIn = async () => (await fetchSessionState()).authenticated;
 
 /** Covers the authenticated teammate shell, so its chat, sheets and settings unmount together. */
 export function KinLiveAccessEndedGate({ view }: { readonly view: ReactNode }) {

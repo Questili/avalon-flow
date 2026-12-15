@@ -2118,6 +2118,7 @@ function KinChatFeed(props: {
             environmentId={props.environmentId}
             markdownStyle={markdownStyle}
             onLinkPress={onLinkPress}
+            onPressPreview={setPreviewFile}
             onOpenDiscussion={
               room === null
                 ? null

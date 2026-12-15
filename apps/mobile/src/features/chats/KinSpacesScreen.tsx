@@ -98,6 +98,7 @@ import {
   kinSpaceAddBar,
   kinSpaceCommandsOf,
   kinSpaceIsCommandPart,
+  kinSpaceSearchAll,
   type KinSpaceAdd,
 } from "./state/kinSpaceCommands";
 import { useKinSeesClients } from "./state/kinChatOnly";
@@ -434,6 +435,19 @@ function ReadySpace({
     m(HOME_COPY.add),
     !layout.kind && !clientRecord,
   );
+  const canSearch = useAtomValue(kinClient.search.permissionAtom(target.environmentId));
+  const searchAll = kinSpaceSearchAll({
+    ownSearch: deals.search !== undefined,
+    canSearch,
+    onPress: () =>
+      navigation.dispatch(
+        StackActions.push("KinSearch", {
+          environmentId: String(target.environmentId),
+          orgId: String(target.orgId),
+        }),
+      ),
+  });
+  const barActions = searchAll ? [searchAll, ...addBar.actions] : addBar.actions;
   const [refreshId, setRefreshId] = useState(0);
   const pull = useKinListPull(deals.waiting, () => {
     setRefreshId((id) => id + 1);
@@ -576,7 +590,7 @@ function ReadySpace({
       items: choices,
     });
   // Keep a long name in the wrapping body instead of cutting it off in a single-line bar.
-  const buttons = 1 + menus.length + addBar.actions.length;
+  const buttons = 1 + menus.length + barActions.length;
   const heading =
     identity?.title &&
     !removal.undo &&
@@ -729,7 +743,7 @@ function ReadySpace({
       pull={pull}
       {...((deals.search ?? search) ? { search: deals.search ?? search } : {})}
       showTop={problem}
-      actions={addBar.actions}
+      actions={barActions}
       menus={menus}
     >
       {deals.results}
