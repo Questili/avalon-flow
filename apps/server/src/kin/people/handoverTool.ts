@@ -213,7 +213,7 @@ const handoverChange = leadTool(
     return yield* runChange(lead, input);
   }),
 );
-export const handover = (scope: McpInvocationScope, input: typeof HandoverInput.Type) =>
+const handover = (scope: McpInvocationScope, input: typeof HandoverInput.Type) =>
   input.action === "list" ? handoverList(scope, input) : handoverChange(scope, input);
 
 // tools/list runs this before handler services are provided; the Kin MCP endpoint provides `KinIdentity`.
