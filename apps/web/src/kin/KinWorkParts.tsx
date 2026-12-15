@@ -91,7 +91,7 @@ export function KinWorkSection(props: {
           onClick={props.fold.onOpen ?? (() => setOpen(!open))}
           className={`${KIN_TOUCH_HIT} flex min-w-0 flex-1 items-center gap-2 rounded-md px-2 py-1.5 text-start outline-none ring-ring hover:bg-accent focus-visible:ring-2 focus-visible:ring-inset`}
         >
-          <span className="shrink-0 text-sm text-foreground">{props.title}</span>
+          <span className="max-w-full shrink-0 text-sm text-foreground">{props.title}</span>
           {props.fold.summary === null ? null : (
             <span className="min-w-0 truncate text-sm text-muted-foreground">
               {props.fold.summary}
