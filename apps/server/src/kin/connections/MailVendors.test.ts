@@ -300,6 +300,52 @@ const CASES: ReadonlyArray<readonly [string, (run: Run) => Effect.Effect<void, K
         }),
     ],
     [
+      "reads a forwarded mail whole, and the invoice attached to it by its own id",
+      ({ fake, call, provider, http, token }) =>
+        Effect.gen(function* () {
+          const mail = fake.deliver({
+            to: BILLING,
+            from: CLIENT,
+            subject: "Fwd: Invoice INV-88",
+            body: "Forwarding the vendor's invoice.",
+            at: NOW - HOUR,
+            files: [
+              {
+                name: "Invoice INV-88",
+                mimeType: "message/rfc822",
+                data: "",
+                forwarded: {
+                  from: "Coastline Print <billing@coastline.example>",
+                  subject: "Invoice INV-88",
+                  body: "Total due 1,180.00 by 30 Nov.",
+                  files: [
+                    {
+                      name: "INV-88.pdf",
+                      mimeType: "application/pdf",
+                      data: Buffer.from("%PDF-1.7 INV-88").toString("base64"),
+                    },
+                  ],
+                },
+              },
+            ],
+          });
+          const thread = yield* call(MAIL_TOOL.read, { threadId: mail.threadId });
+          const listed = thread.messages[0].attachments.find(
+            (one: { type: string }) => one.type === "message/rfc822",
+          );
+          assert.isString(listed?.attachmentId);
+          const context = { http, token, mailbox };
+          const forwarded = yield* provider.attachment(context, mail.id, listed.attachmentId);
+          assert.strictEqual(forwarded.mail?.subject, "Invoice INV-88");
+          assert.include(forwarded.mail?.text, "Total due 1,180.00");
+          const [invoice] = forwarded.mail?.attachments ?? [];
+          assert.strictEqual(invoice?.name, "INV-88.pdf");
+          const file = yield* provider.attachment(context, mail.id, invoice!.attachmentId!);
+          assert.strictEqual(file.mimeType, "application/pdf");
+          assert.strictEqual(Buffer.from(file.bytes).toString(), "%PDF-1.7 INV-88");
+        }),
+    ],
+    [
       "omits the original mail link when the vendor supplies no id",
       ({ fake, call, omitLinkId }) =>
         Effect.gen(function* () {
@@ -986,6 +1032,39 @@ it.effect("reads a Google agenda to its last page, soonest first", () =>
         agenda.map(({ id }) => id),
         Array.from({ length: 500 }, (_, index) => `event_tidewater_${index}`),
       );
+    }),
+  ),
+);
+
+it.effect("an Outlook cloud link is listed without an id and its read says what to do", () =>
+  run(MAIL_PROVIDERS.microsoft, ({ provider, fake, http, token, call }) =>
+    Effect.gen(function* () {
+      const mail = fake.deliver({
+        to: BILLING,
+        from: CLIENT,
+        subject: "Statement",
+        body: "Linked below.",
+        at: NOW - HOUR,
+        files: [
+          { name: "Statement.xlsx", mimeType: "application/vnd.ms-excel", data: "", link: true },
+          { name: "logo.png", mimeType: "image/png", data: "iVBORw0K", inline: true },
+        ],
+      });
+      const thread = yield* call(MAIL_TOOL.read, { threadId: mail.threadId });
+      assert.deepStrictEqual(thread.messages[0].attachments, [
+        { name: "Statement.xlsx", type: "application/vnd.ms-excel", bytes: 300, link: true },
+        {
+          name: "logo.png",
+          type: "image/png",
+          bytes: 6,
+          attachmentId: `${mail.id}-a1`,
+          inline: true,
+        },
+      ]);
+      const refused = yield* provider
+        .attachment({ http, token, mailbox }, mail.id, `${mail.id}-a0`)
+        .pipe(Effect.flip, Effect.orDie);
+      assert.include(refused.message, "link to a file in the sender's cloud storage");
     }),
   ),
 );

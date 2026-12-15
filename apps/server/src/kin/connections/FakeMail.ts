@@ -69,6 +69,15 @@ export type FakeMailFile = {
   readonly inline?: true;
   /** Listed on an Outlook draft one byte under its bytes, as if cut. */
   readonly listedShort?: true;
+  /** A mail attached whole (`data` unused): an Outlook item, Gmail's unfolded message/rfc822. */
+  readonly forwarded?: {
+    readonly from: string;
+    readonly subject: string;
+    readonly body: string;
+    readonly files: ReadonlyArray<FakeMailFile>;
+  };
+  /** Outlook's link to a file in the sender's cloud storage: listed, never fetched. */
+  readonly link?: true;
 };
 
 /** A calendar event as both vendors keep it; `repeats` makes it a weekly series of that many. */
@@ -568,12 +577,52 @@ export const makeFakeMail = (store: FakeMailStore = memoryStore(), now = Date.no
                 filename: "",
                 body: { data: Buffer.from(message.body).toString("base64url") },
               },
-              ...(message.files ?? []).map((file, index) => ({
-                partId: String(index + 1),
-                mimeType: file.mimeType,
-                filename: file.name,
-                body: { attachmentId: `${message.id}-a${index}`, size: sizeOf(file) },
-              })),
+              ...(message.files ?? []).map((file, index) =>
+                file.forwarded === undefined
+                  ? {
+                      partId: String(index + 1),
+                      mimeType: file.mimeType,
+                      filename: file.name,
+                      body: { attachmentId: `${message.id}-a${index}`, size: sizeOf(file) },
+                    }
+                  : {
+                      partId: String(index + 1),
+                      mimeType: "message/rfc822",
+                      filename: file.name,
+                      body: { size: 0 },
+                      parts: [
+                        {
+                          partId: `${index + 1}.0`,
+                          mimeType: "multipart/mixed",
+                          filename: "",
+                          headers: [
+                            { name: "From", value: file.forwarded.from },
+                            { name: "Subject", value: file.forwarded.subject },
+                            { name: "Date", value: rfc2822(message.at) },
+                          ],
+                          parts: [
+                            {
+                              partId: `${index + 1}.0.0`,
+                              mimeType: "text/plain",
+                              filename: "",
+                              body: {
+                                data: Buffer.from(file.forwarded.body).toString("base64url"),
+                              },
+                            },
+                            ...file.forwarded.files.map((inner, at) => ({
+                              partId: `${index + 1}.0.${at + 1}`,
+                              mimeType: inner.mimeType,
+                              filename: inner.name,
+                              body: {
+                                attachmentId: `${message.id}-a${index}-${at}`,
+                                size: sizeOf(inner),
+                              },
+                            })),
+                          ],
+                        },
+                      ],
+                    },
+              ),
             ],
           }),
     },
@@ -767,7 +816,14 @@ export const makeFakeMail = (store: FakeMailStore = memoryStore(), now = Date.no
       if (attachment !== null) {
         const message = mine.find((one) => one.id === decodeURIComponent(attachment[1]!));
         const id = decodeURIComponent(attachment[2]!);
-        const file = message?.files?.find((_, index) => id === `${message.id}-a${index}`);
+        const file = message?.files
+          ?.flatMap((one, index) => [
+            [`${message.id}-a${index}`, one] as const,
+            ...(one.forwarded?.files ?? []).map(
+              (inner, at) => [`${message.id}-a${index}-${at}`, inner] as const,
+            ),
+          ])
+          .find(([key]) => key === id)?.[1];
         return file === undefined
           ? json({ error: { code: 404 } }, 404)
           : json({
@@ -1191,16 +1247,59 @@ export const makeFakeMail = (store: FakeMailStore = memoryStore(), now = Date.no
           });
         if (message === undefined) return missing();
         const select = url.searchParams.get("$select")?.split(",");
-        const found = (message.files ?? []).map((file, index) => ({
+        const expand = url.searchParams.get("$expand") === "microsoft.graph.itemattachment/item";
+        const graphFile = (file: FakeMailFile, id: string) => ({
           "@odata.type": "#microsoft.graph.fileAttachment",
-          id: `${message.id}-a${index}`,
+          id,
           name: file.name,
           contentType: file.mimeType,
           size: sizeOf(file),
+          isInline: file.inline === true,
           ...(select === undefined || select.includes("contentBytes")
             ? { contentBytes: file.data }
             : {}),
-        }));
+        });
+        const found = (message.files ?? []).map((file, index) => {
+          const id = `${message.id}-a${index}`;
+          const forwarded = file.forwarded;
+          if (file.link === true)
+            return {
+              "@odata.type": "#microsoft.graph.referenceAttachment",
+              id,
+              name: file.name,
+              contentType: file.mimeType,
+              size: 300,
+              isInline: false,
+            };
+          if (forwarded === undefined) return graphFile(file, id);
+          return {
+            "@odata.type": "#microsoft.graph.itemAttachment",
+            id,
+            name: file.name,
+            contentType: null,
+            size: forwarded.body.length + forwarded.files.reduce((n, one) => n + sizeOf(one), 0),
+            isInline: false,
+            ...(expand
+              ? {
+                  item: {
+                    "@odata.type": "#microsoft.graph.message",
+                    id: "",
+                    subject: forwarded.subject,
+                    sentDateTime: new Date(message.at).toISOString(),
+                    from: {
+                      emailAddress: {
+                        address: /<([^>]+)>/.exec(forwarded.from)?.[1] ?? forwarded.from,
+                      },
+                    },
+                    body: { contentType: "text", content: forwarded.body },
+                    attachments: forwarded.files.map((inner, at) =>
+                      graphFile(inner, `${message.id}-n${index}-${at}`),
+                    ),
+                  },
+                }
+              : {}),
+          };
+        });
         if (attachmentsOf[2] === undefined) return json({ value: found });
         const attachment = found.find((file) => file.id === decodeURIComponent(attachmentsOf[2]!));
         return attachment === undefined ? missing() : json(attachment);

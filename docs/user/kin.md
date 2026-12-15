@@ -806,7 +806,10 @@ A private list's dates can start one too, kept to the owner and co-owners (see W
 Owners and co-owners connect services under **Settings → Connections**: Google or Microsoft mail,
 GitHub, and others. Each mail account reads, and sends only on your Confirm. Tell an agent what an
 account is for ("accounts@ is for invoices") and it sends from the right one. A reply always goes
-from the account and thread the email is in.
+from the account and thread the email is in. An agent that reads an email reads its attachments
+too: a PDF (a scanned one as pictures of its pages), a photo, a spreadsheet or document, or a
+forwarded email and its files, so there's nothing to download and upload. A file the sender shared
+as a link to their cloud storage isn't in the email: open it from the email instead.
 
 Anyone can also connect their own mail under **Settings → Connections → Your mailboxes**, one
 account or several (**Connect another mailbox**). Their calendars' events show beside your

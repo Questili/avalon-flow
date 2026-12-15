@@ -204,6 +204,9 @@ export const resultSource = (input: {
         ...(subject === undefined ? {} : { subject }),
       };
   }
+  // A mail attachment's read: named for the mail's sender, as a read of the mail is.
+  const sender = Predicate.hasProperty(shown, "attachmentId") ? named(shown, "from") : undefined;
+  if (sender !== undefined) return { k: "mail", account: input.label, from: sender };
   if (Predicate.hasProperty(shown, "threads")) return { k: "mail", account: input.label };
   if (Predicate.hasProperty(shown, "events")) return { k: "calendar", account: input.label };
   return { k: "service", label: input.label, tool: input.tool };

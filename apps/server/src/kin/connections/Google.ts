@@ -26,7 +26,7 @@ import {
   type OutgoingMail,
 } from "./MailProvider.ts";
 import { billingHint, isBillFile, normalizeAddress } from "./MailSignals.ts";
-import { attachmentPart, htmlToText, messageBody } from "./MailText.ts";
+import { attachmentPart, forwardedPart, htmlToText, messageBody } from "./MailText.ts";
 import {
   agendaPages,
   agendaTime,
@@ -669,6 +669,20 @@ const attachmentOf: MailVendor["attachment"] = Effect.fn("KinGoogle.attachment")
       undefined,
       attachmentJsonLimit("Attachment"),
     );
+    const from = addressesIn(header(message, "From"))[0] ?? null;
+    const date = mailDate(header(message, "Date"), receivedOf(message));
+    const forwarded = forwardedPart(field(message, "payload"), attachmentId);
+    if (forwarded !== undefined) {
+      const { name, text: body, ...mail } = forwarded;
+      return {
+        name: safeMailFileName(name),
+        mimeType: "message/rfc822",
+        bytes: new Uint8Array(),
+        from,
+        date,
+        mail: { ...mail, text: body },
+      };
+    }
     const found = attachmentPart(field(message, "payload"), attachmentId);
     if (found === undefined)
       return yield* failure(
@@ -698,8 +712,8 @@ const attachmentOf: MailVendor["attachment"] = Effect.fn("KinGoogle.attachment")
       name,
       mimeType: part.type,
       bytes: yield* attachmentBytes(data, part, "base64url"),
-      from: addressesIn(header(message, "From"))[0] ?? null,
-      date: mailDate(header(message, "Date"), receivedOf(message)),
+      from,
+      date,
     };
   },
 );

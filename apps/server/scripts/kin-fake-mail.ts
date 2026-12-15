@@ -2,7 +2,7 @@
 // Delivers mail to, or lists what was sent from, a dev server's fake mailbox (KIN_VERIFY_FAKE_MAIL).
 //   node scripts/kin-fake-mail.ts <stateDir>/kin-fake-mail.json deliver --to hello@invented-co.example \
 //     --from "Ravi Menon <ravi@lumen.example>" --subject "Launch date" --body "Can we move it?" [--thread ft3] \
-//     [--auth "mx.invented.example; dmarc=pass header.from=lumen.example"]
+//     [--auth "mx.invented.example; dmarc=pass header.from=lumen.example"] [--file invoice.pdf]…
 //   node scripts/kin-fake-mail.ts <stateDir>/kin-fake-mail.json sent
 //   node scripts/kin-fake-mail.ts <stateDir>/kin-fake-mail.json fail <address> <status|off>
 //   node scripts/kin-fake-mail.ts <stateDir>/kin-fake-mail.json expire hello@invented-co.example [--back]
@@ -87,8 +87,24 @@ if (command === "sent") {
       body: { type: "string" },
       thread: { type: "string" },
       auth: { type: "string" },
+      file: { type: "string", multiple: true },
     },
   });
+  const types: Record<string, string> = {
+    pdf: "application/pdf",
+    png: "image/png",
+    jpg: "image/jpeg",
+    jpeg: "image/jpeg",
+    csv: "text/csv",
+    txt: "text/plain",
+    xlsx: "application/vnd.openxmlformats-officedocument.spreadsheetml.sheet",
+    docx: "application/vnd.openxmlformats-officedocument.wordprocessingml.document",
+  };
+  const files = (values.file ?? []).map((file) => ({
+    name: NodePath.basename(file),
+    mimeType: types[NodePath.extname(file).slice(1).toLowerCase()] ?? "application/octet-stream",
+    data: NodeFS.readFileSync(file).toString("base64"),
+  }));
   if (!values.to || !values.from || !values.subject || !values.body) {
     console.error("deliver needs --to, --from, --subject and --body.");
     process.exit(2);
@@ -101,6 +117,9 @@ if (command === "sent") {
     at: kinNow(),
     ...(values.thread === undefined ? {} : { threadId: values.thread }),
     ...(values.auth === undefined ? {} : { authResults: [values.auth] }),
+    ...(files.length === 0 ? {} : { files }),
   });
-  console.log(JSON.stringify({ threadId: message.threadId, messageId: message.messageId }));
+  console.log(
+    JSON.stringify({ threadId: message.threadId, messageId: message.messageId, id: message.id }),
+  );
 }

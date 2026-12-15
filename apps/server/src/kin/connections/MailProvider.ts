@@ -203,6 +203,10 @@ export type MailFile = {
   readonly name: string;
   readonly type: string;
   readonly bytes: number | null;
+  /** A picture shown in the body, such as a signature's logo. */
+  readonly inline?: true;
+  /** A link to a file kept in the sender's cloud storage: the mail holds no copy of it. */
+  readonly link?: true;
 };
 
 /** One message as a vendor's mapping reads it. The shared tools see mail only through this. */
@@ -288,6 +292,17 @@ export type MailAttachment = {
   readonly bytes: Uint8Array;
   readonly from: string | null;
   readonly date: string | null;
+  /** A mail attached to this one, such as a forwarded invoice mail: read, not its raw bytes. */
+  readonly mail?: ForwardedMail;
+};
+
+export type ForwardedMail = {
+  readonly from: string | null;
+  readonly subject: string;
+  readonly date: string | null;
+  readonly text: string;
+  /** Its own attachments, each read with its own attachmentId. */
+  readonly attachments: ReadonlyArray<MailFile>;
 };
 
 export type MailContext = {

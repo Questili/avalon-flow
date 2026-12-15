@@ -1,6 +1,9 @@
-// oxlint-disable effecttsgo/node-builtin-import -- a fixture file's hash.
+// oxlint-disable effecttsgo/node-builtin-import -- a fixture file's hash and bytes.
 import * as NodeCrypto from "node:crypto";
+import * as NodeFS from "node:fs";
+import * as NodeURL from "node:url";
 import { withWorkLimitsForTest } from "../agentWorkLimits.testkit.ts";
+import { pdf as statementPdf } from "../work/statements/statementPdf.testkit.ts";
 // Loaded first: the chat and trigger modules import each other.
 import "../chat/KinChatService.ts";
 import { assert, describe, it } from "@effect/vitest";
@@ -2831,6 +2834,85 @@ describe("Kin mail end to end, on a fake mailbox", () => {
           assert.include(JSON.parse(events[0]!.json).subject, { type: "ask", ending: "answered" });
         }),
     ),
+  );
+  it.effect(
+    "reads the figures in a text PDF, a scanned one and a sheet attached to a company Outlook mail, and names a locked one",
+    () =>
+      setUp((fake) =>
+        Effect.gen(function* () {
+          yield* connect(fake, "microsoft", HELLO);
+          const base64 = (bytes: Uint8Array | string) => Buffer.from(bytes).toString("base64");
+          const locked = NodeFS.readFileSync(
+            NodeURL.fileURLToPath(
+              new URL("../work/statements/fixtures/statement-layout-a-locked.pdf", import.meta.url),
+            ),
+          );
+          const mail = fake.deliver({
+            to: HELLO,
+            from: "Coastline Print <billing@coastline.example>",
+            subject: "Invoice INV-88",
+            body: "Your November invoice is attached.",
+            at: NOW - 60_000,
+            files: [
+              {
+                name: "INV-88.pdf",
+                mimeType: "application/pdf",
+                data: base64(
+                  statementPdf([
+                    [
+                      [{ x: 72, text: "Printing 1,000.00" }],
+                      [{ x: 72, text: "Total due 1,180.00" }],
+                    ],
+                  ]),
+                ),
+              },
+              {
+                name: "INV-88 scan.pdf",
+                mimeType: "application/pdf",
+                data: base64(
+                  statementPdf([[]], undefined, {
+                    dict: "",
+                    data: new TextEncoder().encode("0 0 1 rg 0 0 638 842 re f"),
+                  }),
+                ),
+              },
+              {
+                name: "Lines.csv",
+                mimeType: "text/csv",
+                data: base64("item,amount\nPrinting,1000.00\nGST,180.00\n"),
+              },
+              { name: "Locked.pdf", mimeType: "application/pdf", data: base64(locked) },
+            ],
+          });
+          yield* wake({
+            person: owner,
+            says: "Read the amount from its attached pdf and fill it.",
+          });
+          const read = (index: number) =>
+            callTool(HELLO, "mail_read_thread", {
+              threadId: mail.threadId,
+              messageId: mail.id,
+              attachmentId: `${mail.id}-a${index}`,
+            });
+          const text = yield* read(0);
+          assert.include(text.quoted ?? "", "Total due 1,180.00");
+          assert.isUndefined(text.pictures);
+          const scan = yield* read(1);
+          assert.include(scan.quoted ?? "", "No text layer");
+          assert.lengthOf(scan.pictures ?? [], 1);
+          assert.strictEqual(scan.pictures?.[0]?.mimeType, "image/jpeg");
+          const sheet = yield* read(2);
+          assert.include(sheet.quoted ?? "", "GST,180.00");
+          const refused = yield* Effect.flip(read(3));
+          assert.include(refused.message, "password-protected");
+          // Read like the mail itself: the turn is marked as having read this mailbox's mail.
+          const marked = renderSource(
+            (yield* outsideStamp({ orgId, wakeupId: `wake-${wakes}` })) ?? "",
+            true,
+          );
+          assert.strictEqual(marked, "mail from billing@coastline.example");
+        }),
+      ),
   );
   it.effect("refuses an Outlook reply to a malformed address before drawing a card", () =>
     setUp((fake, cards) =>

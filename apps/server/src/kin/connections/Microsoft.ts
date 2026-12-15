@@ -208,49 +208,109 @@ const linkOf = (message: unknown) => {
   const webLink = id ? httpsLink(text(field(message, "webLink"))) : null;
   return webLink === null ? {} : { webLink };
 };
-const graphFile = (file: unknown) => {
+const FILE = "#microsoft.graph.fileAttachment";
+const ITEM = "#microsoft.graph.itemAttachment";
+const LISTED = "id,name,contentType,size,isInline";
+/** A file inside a forwarded mail: Graph names it only within that mail's attachment. */
+const NESTED = "#";
+/**
+ * A mail's attachment as the tools list it: a file, or a forwarded mail (an Outlook item), each
+ * with its id; a link to a cloud file has none, since the mail holds no copy.
+ */
+const graphFile = (file: unknown, within?: string) => {
   const id = text(field(file, "id"));
   const size = field(file, "size");
+  const kind = field(file, "@odata.type");
+  const item = kind === ITEM;
+  const readable = id !== undefined && (kind === FILE || (item && within === undefined));
   return {
     name: text(field(file, "name")) ?? "",
-    type: mailFileMimeType(text(field(file, "contentType"))),
+    type: item ? "message/rfc822" : mailFileMimeType(text(field(file, "contentType"))),
     bytes: typeof size === "number" ? size : null,
-    ...(id === undefined || field(file, "@odata.type") !== "#microsoft.graph.fileAttachment"
-      ? {}
-      : { attachmentId: id }),
+    ...(readable ? { attachmentId: within === undefined ? id : `${within}${NESTED}${id}` } : {}),
+    ...(field(file, "isInline") === true ? { inline: true as const } : {}),
+    ...(kind === "#microsoft.graph.referenceAttachment" ? { link: true as const } : {}),
   };
 };
+const notFound = () =>
+  failure(
+    "protocol",
+    "Avalon Flow couldn't find that mail attachment. Read the thread again with mail_read_thread and use its messageId and attachmentId.",
+  );
 const attachmentOf: MailVendor["attachment"] = Effect.fn("KinMicrosoft.attachment")(
   function* (context, messageId, attachmentId) {
     const messageUrl = `${GRAPH}/messages/${encodeURIComponent(messageId)}`;
-    const fileUrl = `${messageUrl}/attachments/${encodeURIComponent(attachmentId)}`;
-    const listed = graphFile(
-      yield* api(context, fileUrl, {
-        params: { $select: "id,name,contentType,size" },
-        limit: { bytes: 64 * 1024, message: "Avalon Flow couldn't read that mail attachment." },
-      }),
-    );
-    const file = { ...listed, type: mailFileType(listed.name) };
-    if (file.attachmentId !== attachmentId)
+    const [outer, inner] = attachmentId.split(NESTED, 2) as [string, string | undefined];
+    const fileUrl = `${messageUrl}/attachments/${encodeURIComponent(outer)}`;
+    const head = yield* api(context, fileUrl, {
+      params: { $select: LISTED },
+      limit: { bytes: 64 * 1024, message: "Avalon Flow couldn't read that mail attachment." },
+    });
+    const listed = graphFile(head);
+    if (listed.link === true)
       return yield* failure(
         "protocol",
-        "Avalon Flow couldn't find that mail attachment. Read the thread again with mail_read_thread and use its messageId and attachmentId.",
+        `'${safeMailFileName(listed.name)}' is a link to a file in the sender's cloud storage, not a copy in the mail. Open it from the mail, or ask the sender to attach the file.`,
       );
-    const problem = checkMailFile(file);
-    if (problem !== undefined) return yield* problem;
-    const name = safeMailFileName(file.name);
+    if (listed.attachmentId !== outer) return yield* notFound();
+    const forwarded = field(head, "@odata.type") === ITEM;
+    // A file too large or of a kind Avalon Flow can't take is refused before it is fetched.
+    const early = forwarded
+      ? undefined
+      : checkMailFile({ ...listed, type: mailFileType(listed.name) });
+    if (early !== undefined) return yield* early;
     const message = yield* api(context, messageUrl, {
       params: { $select: "from,receivedDateTime" },
     });
-    // Graph documents contentBytes on the plain GET; selecting a fileAttachment property isn't.
-    const content = yield* api(context, fileUrl, { limit: attachmentJsonLimit(name) });
     const from = addressOf(field(message, "from"));
+    const sender = from !== null && isPlainAddress(from) ? from : null;
+    const date = mailDate(text(field(message, "receivedDateTime")) ?? null);
+    // A forwarded mail comes whole with its own files (attachment-get, example 4); a file alone.
+    const content = yield* api(context, fileUrl, {
+      ...(forwarded ? { params: { $expand: "microsoft.graph.itemattachment/item" } } : {}),
+      limit: attachmentJsonLimit(safeMailFileName(listed.name)),
+    });
+    if (forwarded && inner === undefined) {
+      const item = field(content, "item");
+      if (field(item, "@odata.type") !== "#microsoft.graph.message")
+        return yield* failure(
+          "protocol",
+          `'${safeMailFileName(listed.name)}' is an Outlook calendar item or contact, not a mail or file. Open it in Outlook.`,
+        );
+      return {
+        name: safeMailFileName(listed.name),
+        mimeType: "message/rfc822",
+        bytes: new Uint8Array(),
+        from: sender,
+        date,
+        mail: {
+          from: nameOf(field(item, "from")),
+          subject: text(field(item, "subject")) ?? "",
+          date: text(field(item, "sentDateTime")) ?? text(field(item, "receivedDateTime")) ?? null,
+          text: bodyText(item),
+          attachments: list(field(item, "attachments")).map((one) => graphFile(one, outer)),
+        },
+      };
+    }
+    const one =
+      inner === undefined
+        ? content
+        : forwarded
+          ? list(field(content, "item", "attachments")).find(
+              (nested) => text(field(nested, "id")) === inner,
+            )
+          : undefined;
+    if (one === undefined || field(one, "@odata.type") !== FILE) return yield* notFound();
+    const listedFile = graphFile(one);
+    const file = { ...listedFile, type: mailFileType(listedFile.name) };
+    const problem = checkMailFile(file);
+    if (problem !== undefined) return yield* problem;
     return {
-      name,
+      name: safeMailFileName(file.name),
       mimeType: file.type,
-      bytes: yield* attachmentBytes(text(field(content, "contentBytes")), file, "base64"),
-      from: from !== null && isPlainAddress(from) ? from : null,
-      date: mailDate(text(field(message, "receivedDateTime")) ?? null),
+      bytes: yield* attachmentBytes(text(field(one, "contentBytes")), file, "base64"),
+      from: sender,
+      date,
     };
   },
 );
@@ -279,7 +339,7 @@ const messageOf = (message: unknown, files?: unknown): MailMessage => ({
       ? null
       : {
           text: bodyText(message),
-          attachments: list(field(files, "value")).map(graphFile),
+          attachments: list(field(files, "value")).map((file) => graphFile(file)),
         },
 });
 
@@ -468,7 +528,7 @@ const conversation = (context: MailContext, threadId: string, files: boolean) =>
             ? api(
                 context,
                 `${GRAPH}/messages/${encodeURIComponent(text(field(message, "id")) ?? "")}/attachments`,
-                { params: { $select: "id,name,contentType,size" } },
+                { params: { $select: LISTED } },
               ).pipe(
                 Effect.orElseSucceed(() => undefined),
                 Effect.map((found) => messageOf(message, found)),
@@ -489,7 +549,7 @@ const singleMessage: MailVendor["message"] = Effect.fn("KinMicrosoft.message")(
     const files =
       field(message, "hasAttachments") === true
         ? yield* api(context, `${url}/attachments`, {
-            params: { $select: "id,name,contentType,size" },
+            params: { $select: LISTED },
           })
         : undefined;
     return messageOf(message, files);

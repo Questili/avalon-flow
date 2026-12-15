@@ -425,7 +425,7 @@ const attachmentTools = listed(write, [
     name: MAIL_TOOL.saveAttachment,
     title: "Save a mail attachment to Files",
     description:
-      "Copy one attachment from this mailbox into Files, only when someone asks to save or keep the file. Avalon Flow never reads the file's text, so saving won't show what it says. Use messageId and attachmentId from mail_read_thread on this mailbox; returns the Doc's key and title, also when it was already saved.",
+      "Copy one attachment from this mailbox into Files, only when someone asks to save or keep the file. To read what it says, use mail_read_thread with its attachmentId instead. Use messageId and attachmentId from mail_read_thread on this mailbox; returns the Doc's key and title, also when it was already saved.",
     inputSchema: {
       type: "object",
       properties: { messageId: { type: "string" }, attachmentId: { type: "string" } },
@@ -462,16 +462,21 @@ const readTools = (vendor: MailVendor) => {
     {
       name: MAIL_TOOL.read,
       title: "Read a mail thread",
-      description: `Read one ${words.thread} in this account: each message's sender, recipients, date, subject and text, and which of the account's addresses received it. A long text ends with where to read on.`,
+      description: `Read one ${words.thread} in this account: each message's sender, recipients, date, subject, text and attachments, and which of the account's addresses received it. A long text ends with where to read on. With messageId and attachmentId, read that attachment: a PDF's text (a scanned one's pages as pictures), a picture, a spreadsheet, document or text file, or a forwarded mail and its own attachments.`,
       inputSchema: {
         type: "object",
         properties: {
           threadId: { type: "string" },
           messageId: { type: "string", description: "Read on in this one message only." },
+          attachmentId: {
+            type: "string",
+            description: "Read this attachment of messageId, as the thread lists it.",
+          },
           offset: {
             type: "integer",
             minimum: 0,
-            description: "Where to read on in messageId's text, as its cut says.",
+            description:
+              "Where to read on in messageId's text or the attachment's, as its cut says.",
           },
         },
         required: ["threadId"],

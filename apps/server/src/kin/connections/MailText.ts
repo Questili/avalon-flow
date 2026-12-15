@@ -236,6 +236,7 @@ type Part = {
     readonly attachmentId?: unknown;
   };
   readonly parts?: unknown;
+  readonly headers?: unknown;
 };
 
 const fromBase64Url = (data: string) => Buffer.from(data, "base64url").toString("utf8");
@@ -248,10 +249,13 @@ const walk = (part: unknown, out: Array<Part>, depth = 0) => {
 };
 
 // Gmail gives an attachment a new attachmentId on every read of its message; its partId stays.
+const isForwarded = (part: Part) =>
+  part.mimeType === "message/rfc822" && Array.isArray(part.parts) && part.parts.length > 0;
 const attachmentIdOf = (part: Part) =>
   typeof part.partId === "string" &&
   ((typeof part.body?.attachmentId === "string" && part.body.attachmentId !== "") ||
-    typeof part.body?.data === "string")
+    typeof part.body?.data === "string" ||
+    isForwarded(part))
     ? `part:${part.partId}`
     : undefined;
 const isAttachment = (part: Part) => typeof part.filename === "string" && part.filename !== "";
@@ -276,6 +280,31 @@ export const attachmentPart = (payload: unknown, id: string) => {
         /** This read's own download id, good for this payload only. */
         fetchId: typeof part.body?.attachmentId === "string" ? part.body.attachmentId : undefined,
       };
+};
+
+/** A mail attached to the payload's message, as Gmail unfolds it: its headers, text and files. */
+export const forwardedPart = (payload: unknown, id: string) => {
+  const parts: Array<Part> = [];
+  walk(payload, parts);
+  const part = parts.find(
+    (item) => isAttachment(item) && attachmentIdOf(item) === id && isForwarded(item),
+  );
+  if (part === undefined) return undefined;
+  const inner = (part.parts as ReadonlyArray<Part>)[0]!;
+  const header = (name: string) => {
+    const found = (Array.isArray(inner.headers) ? inner.headers : []).find(
+      (one: { readonly name?: unknown }) =>
+        typeof one?.name === "string" && one.name.toLowerCase() === name.toLowerCase(),
+    ) as { readonly value?: unknown } | undefined;
+    return typeof found?.value === "string" ? found.value : null;
+  };
+  return {
+    name: String(part.filename),
+    from: header("From"),
+    subject: header("Subject") ?? "",
+    date: header("Date"),
+    ...messageBody({ parts: part.parts }),
+  };
 };
 
 /** A message payload's text, and the attachments it names (never fetched). */
