@@ -58,7 +58,7 @@ import {
   kinPendingStatus,
   type KinOutboxEntry,
 } from "@t3tools/client-runtime/kin/kinOutbox";
-import { KIN_RETRY } from "@t3tools/client-runtime/kin/kinAnswers";
+import { KIN_CHECK_CONNECTION, KIN_RETRY } from "@t3tools/client-runtime/kin/kinAnswers";
 import { Menu } from "../../../components/ui/Menu";
 import {
   KIN_REACTION_COPY,
@@ -73,7 +73,8 @@ import {
   kinTableWiderThan,
 } from "@t3tools/client-runtime/kin/kinScreenState";
 import { kinAuthorAvatar, kinSystemLineText } from "@t3tools/client-runtime/kin/kinGroups";
-import { useGT, useMessages } from "gt-react-native";
+import { msg, useGT, useMessages, type M } from "gt-react-native";
+import { m as resolveNow } from "../../../i18n/messages";
 import { kinMessageSummary } from "@t3tools/client-runtime/kin/kinAttachments";
 import { kinTurnReceiptOpen, kinTurnReceiptLine } from "@t3tools/client-runtime/kin/kinTurnReceipt";
 import { kinCardDraws, KIN_CARD_COPY } from "@t3tools/client-runtime/kin/kinCardPresentation";
@@ -91,7 +92,7 @@ import { Image as ExpoImage } from "expo-image";
 import { useResolveClassNames } from "uniwind";
 import { SymbolView } from "../../../components/ui/AppSymbol";
 import { useViewabilityAmount } from "@legendapp/list/react-native";
-import { useEffect, useState, type ReactNode } from "react";
+import { useEffect, useRef, useState, type ReactNode } from "react";
 
 import { kinFramesInView } from "./kinFramesInView";
 import { KinOutsideMediaPlaceContext } from "./kinOutsidePlace";
@@ -1324,6 +1325,68 @@ export function KinPendingBubble(props: {
       {stuck && props.queueHead ? <KinPendingRetry environmentId={props.environmentId} /> : null}
     </View>
   );
+}
+
+const KIN_OUTBOX_SENT = msg("Message sent.");
+
+/** How a screen reader last heard an unsent message; `opened` ones were there when the chat opened. */
+export type KinOutboxHeard = "opened" | "pending" | "failed" | "sent";
+
+/** After a failure's own words: Try again where the bubble offers it, nothing after a refusal for good. */
+const kinOutboxNext = (entry: KinOutboxEntry) =>
+  entry.state === "failed" ? null : entry.stopped === true ? KIN_CHECK_CONNECTION : KIN_RETRY;
+
+const kinOutboxHeard = (entry: KinOutboxEntry, carried: ReadonlySet<string>): KinOutboxHeard =>
+  entry.state === "sent" || carried.has(entry.clientMessageId)
+    ? "sent"
+    : entry.state === "failed" ||
+        (entry.state === "waiting" && (entry.refusal !== undefined || entry.stopped === true))
+      ? "failed"
+      : "pending";
+
+/**
+ * What a screen reader says when this chat's unsent messages change: once when one is refused,
+ * stops trying or is sent, never for one the chat opened with. `heard` is null on opening.
+ */
+export function kinOutboxAnnouncement(
+  heard: ReadonlyMap<string, KinOutboxHeard> | null,
+  outbox: ReadonlyArray<KinOutboxEntry>,
+  echoed: ReadonlyArray<string>,
+  resolve: M,
+): { readonly heard: ReadonlyMap<string, KinOutboxHeard>; readonly say: string | null } {
+  const carried = new Set(echoed);
+  const next = new Map<string, KinOutboxHeard>();
+  let say: string | null = null;
+  for (const entry of outbox) {
+    const before = heard === null ? "opened" : heard.get(entry.clientMessageId);
+    const now = before === "opened" ? before : kinOutboxHeard(entry, carried);
+    next.set(entry.clientMessageId, now);
+    if (now === before || now === "opened" || now === "pending") continue;
+    const then = kinOutboxNext(entry);
+    say =
+      now === "sent"
+        ? resolve(KIN_OUTBOX_SENT)
+        : kinSentences([
+            kinPendingStatus(entry, true, 0, resolve).text,
+            then === null ? null : resolve(then),
+          ]);
+  }
+  return { heard: next, say };
+}
+
+/** Speaks `kinOutboxAnnouncement` for the open chat; `echoedKey` is its echoed ids, one a line. */
+export function useKinOutboxAnnouncements(
+  outbox: ReadonlyArray<KinOutboxEntry>,
+  echoedKey: string,
+) {
+  const heard = useRef<ReadonlyMap<string, KinOutboxHeard> | null>(null);
+  // oxlint-disable-next-line t3code/no-unreasoned-state-sync -- tells the platform screen reader after the change commits
+  useEffect(() => {
+    const echoed = echoedKey === "" ? [] : echoedKey.split("\n");
+    const next = kinOutboxAnnouncement(heard.current, outbox, echoed, resolveNow);
+    heard.current = next.heard;
+    if (next.say !== null) AccessibilityInfo.announceForAccessibility(next.say);
+  }, [outbox, echoedKey]);
 }
 
 function KinPendingRetry({ environmentId }: { readonly environmentId: EnvironmentId }) {

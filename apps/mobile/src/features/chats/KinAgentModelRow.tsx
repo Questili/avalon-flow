@@ -129,7 +129,7 @@ export function KinAgentEffortRow(props: {
     >
       <Pressable
         disabled={props.disabled}
-        className="flex-row items-center gap-3 border-t border-border-subtle px-4 py-3"
+        className="min-h-11 flex-row items-center gap-3 border-t border-border-subtle px-4 py-3"
       >
         <Text className="min-w-0 flex-1 text-base text-foreground">{props.label}</Text>
         <Text className="shrink text-right text-base text-foreground-muted" numberOfLines={1}>
@@ -183,8 +183,8 @@ export function KinAgentModelRow(props: {
         disabled={props.disabled}
         className={
           props.borderTop
-            ? "flex-row items-center gap-3 border-t border-border-subtle px-4 py-3"
-            : "flex-row items-center gap-3 px-4 py-3"
+            ? "min-h-11 flex-row items-center gap-3 border-t border-border-subtle px-4 py-3"
+            : "min-h-11 flex-row items-center gap-3 px-4 py-3"
         }
       >
         <Text className="min-w-0 flex-1 text-base text-foreground">{props.label}</Text>

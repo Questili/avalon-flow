@@ -149,4 +149,25 @@ describe("Kin phone chrome", () => {
       .map(({ name }) => name);
     expect(unstacked).toEqual([]);
   });
+  it("lets a screen reader and larger text through the main journeys", () => {
+    const text = (file: string) => sources.find(({ name }) => name.endsWith(file))?.text ?? "";
+    // A Menu's label is read only when the Menu is the element; else its bare icon is.
+    expect(text("KinAttention.tsx")).toMatch(/<Menu\s+title=\{row\.title\}\s+accessible\s/);
+    // The iOS dock's labels grow to the tab label cap inside its fixed bar.
+    expect(text("KinDockBar.tsx")).toContain("maxFontSizeMultiplier: TAB_LABEL_MAX_FONT_SCALE");
+    expect(text("KinDockBar.tsx")).not.toContain("allowFontScaling={!ios}");
+    for (const file of ["KinChatRow.tsx", "KinSendToChatSheet.tsx"])
+      expect(text(file), file).not.toContain("numberOfLines={1}");
+    // A section that folds is a button; a late task chat says it is late, not only in red.
+    expect(text("KinMessagePage.tsx")).toMatch(
+      /<Pressable\s+accessibilityRole="button"\s+accessibilityLabel=\{props\.title\}\s+accessibilityState=\{\{ expanded: open \}\}/,
+    );
+    expect(text("KinChatRow.tsx")).toContain("task.late ? taskWords.lateTaskChat");
+    const button = NodeFS.readFileSync(
+      NodePath.join(root, "../../components/ui/Button.tsx"),
+      "utf8",
+    );
+    // 40pt drawn plus 2pt each side is the 44pt a finger needs.
+    expect(button).toContain('hitSlop={props.size === "compact" ? 2 : undefined}');
+  });
 });
