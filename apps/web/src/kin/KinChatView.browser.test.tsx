@@ -532,6 +532,11 @@ describe("sending from a chat", () => {
     setup(null);
     await using _screen = await screen("chat-a");
     const box = page.getByRole("textbox");
+    // Typing shows the ring an input shows, so the box says it has the keyboard.
+    const surface = () => box.element().closest("[data-chat-composer-main-surface]")!;
+    expect(getComputedStyle(surface()).boxShadow).toBe("none");
+    (box.element() as HTMLElement).focus();
+    await vi.waitFor(() => expect(getComputedStyle(surface()).boxShadow).not.toBe("none"));
     await userEvent.type(box, "Invented: the van is booked for Saturday");
     await userEvent.keyboard("{Enter}");
     await userEvent.keyboard("{Enter}");

@@ -378,6 +378,17 @@ const screen = (chatId: string) =>
 // Typing marks are times on the app clock, as the stream stamps them.
 const soon = (ms: number) => kinNowMs() + ms;
 
+describe("a group's header", () => {
+  it("puts its details button inside the chat's heading, never a heading or a list in a button", async () => {
+    setup();
+    await using _screen = await screen("chat-crew");
+    const details = page.getByRole("button", { name: /: open details$/ });
+    await expect.element(details).toBeVisible();
+    expect(details.element().closest("h1")).not.toBeNull();
+    expect(document.querySelector("button :is(h1, h2, nav, ol, li)")).toBeNull();
+  });
+});
+
 describe("typing in a group", () => {
   it("names who else is typing, two by name and more by count, never the viewer", async () => {
     setup();
