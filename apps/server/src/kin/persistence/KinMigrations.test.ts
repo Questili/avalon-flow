@@ -474,6 +474,8 @@ describe("Kin migrations", () => {
           { name: "idx_kin_gate_hits_org_at" },
           { name: "idx_kin_gate_hits_org_chat_at" },
           { name: "idx_kin_gate_hits_org_wakeup_at" },
+          { name: "idx_kin_helper_batches_open" },
+          { name: "idx_kin_helpers_child" },
           { name: "idx_kin_kept_files_org" },
           { name: "idx_kin_lead_access_person" },
           { name: "idx_kin_lead_deliveries_pending" },

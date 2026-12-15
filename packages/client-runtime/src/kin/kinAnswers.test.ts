@@ -132,7 +132,7 @@ describe("kinReadView", () => {
     expect(view(kinWorkReadState(AsyncResult.failure(Cause.fail(denied))))).toMatchObject(device);
     expect(view({ _tag: "refused" })).toMatchObject({
       text: "You don't have access to this.",
-      help: "The owner or a co-owner can change what you see.",
+      help: "An owner can change what you see.",
     });
   });
 
@@ -172,7 +172,7 @@ describe("kinReadView", () => {
     expect(view({ _tag: "refused" })).toEqual({
       kind: "refused",
       text: "You don't have access to this.",
-      help: "The owner or a co-owner can change what you see.",
+      help: "An owner can change what you see.",
       retry: false,
     });
     expect(failed(refusal("not_allowed", "Only the owner sees money."))?.text).toBe(

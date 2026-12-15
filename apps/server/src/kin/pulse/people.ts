@@ -23,7 +23,7 @@ import { KinIdentity, type PersonIdentity } from "../chat/KinIdentity.ts";
 import { KinRefreshHub } from "../chat/KinRefreshHub.ts";
 import { coalesced, hashedLive, viewHash } from "../hashedLive.ts";
 import { KinRecords } from "../work/KinRecords.ts";
-import { mayActAsOwner } from "../people/KinAccess.ts";
+import { ownerLevel } from "../people/KinAccess.ts";
 import { ownerZone, startOfDay } from "../work/recordRows.ts";
 import * as KinPulse from "./KinPulse.ts";
 import { holdsFor, liveHolds } from "./holds.ts";
@@ -78,7 +78,7 @@ export const viewerIn = Effect.fn("KinPulsePeople.viewer")(function* (
       message: "Avalon Flow couldn't find that.",
     });
   // Owner-level people (the owner and co-owners) see everything; a member, what they may see.
-  const viewer: KinPulse.Viewer = (yield* mayActAsOwner(orgId, person.personId, owner).pipe(
+  const viewer: KinPulse.Viewer = (yield* ownerLevel(orgId, person.personId).pipe(
     Effect.catch(unavailableOn),
   ))
     ? { _tag: "owner" }

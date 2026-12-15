@@ -19,7 +19,7 @@ export const KIN_HOST_STATUS_COPY = {
   openAgents: msg("Open Agents"),
   loading: msg("Reading how each part is doing…"),
   failed: msg("Couldn't read the status of Avalon Flow's computer."),
-  refused: msg("Only the owner or a co-owner can see this status."),
+  refused: msg("Only an owner can see this status."),
   empty: msg("Avalon Flow hasn't reported any status yet."),
   reconnecting: msg("Reconnecting. These are from before the connection dropped."),
   markHandled: msg("Mark as handled"),

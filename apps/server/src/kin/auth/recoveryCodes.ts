@@ -32,7 +32,7 @@ import { iso } from "../dayText.ts";
 import { CHIEF_OF_STAFF_DOMAIN, liveLead } from "../lead/orgLeads.ts";
 import * as LeadAccess from "../lead/LeadAccess.ts";
 import * as Reach from "../lead/Reach.ts";
-import { isOwnerHimself, mayActAsOwner, ownerLevelSql } from "../people/KinAccess.ts";
+import { isOwnerHimself, ownerLevel, ownerLevelSql } from "../people/KinAccess.ts";
 
 // Crockford base32: no I, L, O or U, so a code read aloud or retyped has one spelling.
 const ALPHABET = "0123456789ABCDEFGHJKMNPQRSTVWXYZ";
@@ -63,7 +63,7 @@ const isKinError = Schema.is(KinChatError);
 const missing = new KinChatError({ reason: "not_found", message: "Avalon Flow record not found." });
 const denied = new KinChatError({
   reason: "not_allowed",
-  message: "Only the owner or a co-owner can make a recovery code.",
+  message: "Only an owner can make a recovery code.",
 });
 const ownerSession = new KinChatError({
   reason: "not_allowed",
@@ -120,7 +120,7 @@ export const make = Effect.gen(function* () {
     if (orgId !== identity.owner.orgId) return yield* missing;
     const me = (yield* identity.resolve(session)).find((p) => p.orgId === orgId);
     if (me === undefined) return yield* denied;
-    const level = yield* mayActAsOwner(orgId, me.personId, identity.owner).pipe(
+    const level = yield* ownerLevel(orgId, me.personId).pipe(
       Effect.provideService(SqlClient.SqlClient, sql),
     );
     if (!level) return yield* denied;

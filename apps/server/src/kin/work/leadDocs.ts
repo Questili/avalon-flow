@@ -26,8 +26,7 @@ import { KinToolText } from "./leadSchemas.ts";
 import * as SqlClient from "effect/sql/SqlClient";
 
 import { KinChatService } from "../chat/KinChatServiceKey.ts";
-import { KinIdentity } from "../chat/KinIdentity.ts";
-import { mayActAsOwner } from "../people/KinAccess.ts";
+import { ownerLevel } from "../people/KinAccess.ts";
 import {
   type Redraft,
   OUTSIDE_REDRAFT_NOTE,
@@ -1114,8 +1113,7 @@ const mayDelete = Effect.fn("KinDocTools.mayDelete")(
     if (writers.length === 0) return;
     const asker = answered?.author._tag === "person" ? answered.author.personId : undefined;
     if (asker !== undefined && writers.some((one) => one.personId === asker)) return;
-    const { owner } = yield* KinIdentity;
-    if (asker !== undefined && (yield* mayActAsOwner(lead.orgId, asker, owner))) return;
+    if (asker !== undefined && (yield* ownerLevel(lead.orgId, asker))) return;
     return yield* new KinChatError({
       reason: "not_allowed",
       message: `A person wrote part of ${key}, so it is deleted only when they or the owner ask for it in this turn. Nothing was deleted.`,

@@ -16,8 +16,8 @@ closed="$(kv as zoya web snapshot)"
 expect_not_in "$closed" "Only figures shared with the team." "Zoya still sees the team summary after removal"
 expect_not_in "$closed" "Reports" "Zoya still sees Reports after removal"
 # Whichever read is refused first, the refusal is Money's one sentence: never a space's, the old owner-only one, or a load failure.
-expect_in "$closed" "The owner and co-owners keep Money and decide who sees it." "the refusal doesn't say who decides"
-for other in "This space isn't open to you" "Only the owner can open this" "Couldn't load" "Check your connection" "Retry"; do
+expect_in "$closed" "Owners keep Money and decide who sees it." "the refusal doesn't say who decides"
+for other in "This space isn't open to you" "Only owners can open this" "Couldn't load" "Check your connection" "Retry"; do
   expect_not_in "$closed" "$other" "Zoya's refusal reads \"$other\""
 done
 pass "Zoya's open Money page follows the owner's switch on and off without navigating"

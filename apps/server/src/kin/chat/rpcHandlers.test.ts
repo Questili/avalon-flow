@@ -244,7 +244,7 @@ it.effect("serves revision-checked company settings only to the owner level", ()
       const handlers = yield* asPerson(id);
       for (const call of [callSet(handlers, change), handlers[getTag]({ orgId })]) {
         const failure = yield* Effect.flip(call);
-        assert.strictEqual(failure.message, "Only the owner or a co-owner can do that.");
+        assert.strictEqual(failure.message, "Only an owner can do that.");
         assert.instanceOf(failure, EnvironmentAuthorizationError);
       }
     }
@@ -338,7 +338,7 @@ it.effect("refuses bad input plainly over the wire, and only after the access ch
     // A call its caller may not make, by role or by scope, gets the same refusal whatever its payload.
     const unscoped = yield* serveRaw(yield* makeKinHandlers(session), [AuthOrchestrationReadScope]);
     for (const [client, message] of [
-      [member, "Only the owner or a co-owner can do that."],
+      [member, "Only an owner can do that."],
       [unscoped, undefined],
     ] as const) {
       const malformed = refusal(yield* Effect.exit(client["kin.budget.get"]({})));
@@ -1773,7 +1773,7 @@ it.effect("lets only the owner stop and resume Kin over RPC; members may read th
   }).pipe(Effect.provide(root.pipe(Layer.provideMerge(makeMigratedSqliteLayer())))),
 );
 
-it.effect("creates many leads over RPC for the owner only, through the CLI's create", () =>
+it.effect("creates agents over RPC for owners and current Agents holders", () =>
   Effect.gen(function* () {
     const { person, repo } = yield* seed;
     const clientFor = (
@@ -1973,6 +1973,36 @@ it.effect("creates many leads over RPC for the owner only, through the CLI's cre
       "EnvironmentAuthorizationError",
     );
     assert.isUndefined((yield* client["kin.lead.restore"](target)).retired);
+    yield* sql`INSERT INTO kin_handovers VALUES (${person.orgId}, ${memberId}, 'agents', '', ${person.personId}, 0)`;
+    const create = member["kin.lead.create"]({ ...input, name: "Dispatch", domain: "dispatch" });
+    const made = yield* create;
+    assert.strictEqual(made.createdByPersonId, memberId);
+    const mine = (yield* member["kin.leads.list"](org)).leads.find(
+      (one) => one.agentId === made.agentId,
+    );
+    assert.strictEqual(mine?.ownerChatId, made.ownerChatId);
+    assert.notStrictEqual(
+      (yield* client["kin.lead.page"]({ ...org, agentId: made.agentId })).profile.ownerChatId,
+      made.ownerChatId,
+    );
+    const agent = { ...org, agentId: made.agentId };
+    const changeCharacter = member["kin.lead.character.set"]({
+      ...agent,
+      body: "Plain and direct.",
+    });
+    assert.strictEqual((yield* changeCharacter).ownCharacter?.trim(), "Plain and direct.");
+    const pause = member["kin.lead.pause"](agent);
+    assert.isDefined((yield* pause).paused);
+    assert.isDefined((yield* member["kin.lead.retire"](agent)).retired);
+    assert.isUndefined((yield* member["kin.lead.restore"](agent)).retired);
+    yield* sql`DELETE FROM kin_handovers WHERE person_id = ${memberId}`;
+    for (const operation of [
+      Effect.flip(create),
+      Effect.flip(changeCharacter),
+      Effect.flip(pause),
+      Effect.flip(member["kin.lead.restore"](agent)),
+    ])
+      assert.strictEqual((yield* operation)._tag, "EnvironmentAuthorizationError");
   }).pipe(Effect.provide(root.pipe(Layer.provideMerge(makeMigratedSqliteLayer())))),
 );
 

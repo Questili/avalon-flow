@@ -142,9 +142,9 @@ export function kinReachProblem(error: unknown): string {
   switch (reason) {
     case "not_owner":
     case "not_allowed":
-      return "Only the owner or a co-owner can restrict who messages whom.";
+      return "Only an owner can restrict who messages whom.";
     case "conflict":
-      return "Owners and co-owners can always message everyone.";
+      return "Owners can always message everyone.";
     case "not_found":
       return "That person or agent is no longer here.";
     default:
@@ -176,7 +176,7 @@ export const KIN_REACH_COPY = {
   lifted: (a: string, b: string) => `${a} and ${b} can message each other again.`,
   everyone: (person: string) => `${person} can message everyone on the team.`,
   ownerLevel: (person: string) =>
-    `${person} can message everyone, as an owner or co-owner. That can't be restricted.`,
+    `${person} can message everyone, as an owner. That can't be restricted.`,
   notJoined: (person: string) =>
     `Once ${person} joins, they can message every agent unless you restrict one here.`,
   allBody: "Everyone can message everyone, except these pairs.",

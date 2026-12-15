@@ -100,7 +100,7 @@ export const KIN_DEVELOPER_PANEL_COPY = {
   server: "Server",
   refresh: "Refresh",
   reconnecting: "Reconnecting. Rows below are from before the connection dropped.",
-  notPermitted: "Only the owner or a co-owner can see this server's records.",
+  notPermitted: "Only an owner can see this server's records.",
   thisTurn: "This reply",
   thisMessage: "This message",
   wholeChat: "Whole chat",

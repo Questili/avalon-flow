@@ -12,7 +12,8 @@ import * as SqlClient from "effect/sql/SqlClient";
 import * as SqlError from "effect/sql/SqlError";
 
 import { toPersistenceDecodeError, toPersistenceSqlError } from "../../persistence/Errors.ts";
-import { ownerLevel, ownerLevelSql, ownerSideSql } from "../people/KinAccess.ts";
+import { ownerLevel, ownerLevelSql } from "../people/KinAccess.ts";
+import { holdsSql } from "../people/handoverRows.ts";
 import { CHAT_ANSWER_TAGS } from "./Audience.ts";
 import { restrictedSql } from "./Reach.ts";
 
@@ -34,7 +35,7 @@ const OWNER_PLACED_LEVEL: KinLevel = "L2";
 
 /**
  * Whether the lead's owner placed it in `chatId`, from stored rows: its owner chat, a co-owner's
- * direct chat with it, or a group the owner level made and runs (`ownerSideSql`) with it in. A
+ * direct chat with it, or a group an owner made and an agent manager runs with it in. A
  * group a teammate made never counts, even once someone owner level runs it.
  */
 const ownerPlacedSql = (sql: SqlClient.SqlClient, chatId: KinChatId | null) => sql`(EXISTS (
@@ -49,8 +50,9 @@ const ownerPlacedSql = (sql: SqlClient.SqlClient, chatId: KinChatId | null) => s
     SELECT 1 FROM kin_chats g
     JOIN kin_chat_members o ON o.org_id = g.org_id AND o.chat_id = g.chat_id
       AND o.left_at IS NULL
-      AND (${sql.literal(ownerSideSql("o"))}
-        OR (o.role = 'owner' AND o.principal_kind = 'person' AND o.person_id = a.owner_person_id))
+      AND o.role = 'owner' AND o.principal_kind = 'person'
+      AND (${sql.literal(holdsSql("o.org_id", "o.person_id", "agents"))}
+        OR o.person_id = a.owner_person_id)
     JOIN kin_chat_members lm ON lm.org_id = g.org_id AND lm.chat_id = g.chat_id
       AND lm.principal_kind = 'agent' AND lm.agent_id = l.agent_id AND lm.left_at IS NULL
     WHERE g.org_id = l.org_id AND g.chat_id = ${chatId} AND g.kind <> 'direct'
