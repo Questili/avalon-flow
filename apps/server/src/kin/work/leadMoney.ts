@@ -130,6 +130,9 @@ import { moveLines, shownMoves } from "./listMoves.ts";
 import { DAY_MS } from "../durations.ts";
 import { setAsideOverdue } from "../pulse/invoiceAsides.ts";
 import { choiceExpired } from "../widgets/choiceCard.ts";
+import { pauseForList, watchingList } from "../spaces/programs/store.ts";
+import { announceTeamChange } from "./ownerMoney.ts";
+import { KinRefreshObserver } from "../chat/KinRefreshHub.ts";
 
 /** The lead tools for lists and money. Model-facing text lives in `mcp/tools.ts`. */
 
@@ -358,10 +361,11 @@ export const DefineInput = Schema.Struct({
   currency: Schema.optional(Schema.String.check(Schema.isPattern(/^[A-Z]{3}$/))),
   sensitive: Schema.optional(Schema.Boolean).annotate({
     description:
-      "New lists; defaults to amount. Sensitive stays owner level for good: no team, no Space workflow. false with team hides amounts and money fields from members.",
+      "New lists; defaults to amount: only the owner and co-owners see it. Say so in one line, and that it can be shared with the team with amounts hidden.",
   }),
   team: Schema.optional(Schema.Boolean).annotate({
-    description: "The whole team sees and adds its entries.",
+    description:
+      "The whole team sees and adds its entries. With list: true shares it (entries from then on; amounts hidden from anyone without Money), false makes it private again.",
   }),
   dueLabel: Schema.optional(Label),
   dateLabel: Schema.optional(Label),
@@ -461,19 +465,29 @@ const runDefine = Effect.fnUntraced(function* (lead: Lead, input: typeof DefineI
   const now = yield* Clock.currentTimeMillis;
   if (input.proposal !== undefined) {
     const done = yield* sql.withTransaction(
-      carryOut({
-        orgId: lead.orgId,
-        agentId: lead.agentId,
-        wakeupId: lead.wakeupId,
-        proposalId: input.proposal,
-        now,
+      Effect.gen(function* () {
+        const made = yield* carryOut({
+          orgId: lead.orgId,
+          agentId: lead.agentId,
+          wakeupId: lead.wakeupId,
+          proposalId: input.proposal!,
+          now,
+        });
+        const paused =
+          "closed" in made && made.closed ? yield* pauseForList(lead.orgId, made.id, now) : [];
+        if ("shared" in made && made.shared) yield* announceTeamChange(lead.orgId);
+        else if (paused.length > 0) yield* (yield* KinRefreshObserver).touch(lead.orgId, "shell");
+        return { ...made, paused };
       }),
     );
     return {
       status: "defined" as const,
       proposal: input.proposal,
       ...(yield* describeDefined(lead, done.id)),
-      next: "Created. Say so in one line, without listing the fields again.",
+      next:
+        done.paused.length === 0
+          ? "Created. Say so in one line, without listing the fields again."
+          : `Done. These workflows paused because they need a team list: ${done.paused.join(", ")}. Say so in one line.`,
     };
   }
   // Only the template named: the preset as it ships, which a recipe already knows.
@@ -541,6 +555,11 @@ const runDefine = Effect.fnUntraced(function* (lead: Lead, input: typeof DefineI
         )
       : undefined;
   const teamChange = proposal._tag === "new" ? proposal.definition.team : proposal.team;
+  const sharing = proposal._tag === "extend" && teamChange !== undefined;
+  const pausing =
+    proposal._tag === "extend" && teamChange === false
+      ? (yield* watchingList(lead.orgId, proposal.id)).map((one) => one.name)
+      : [];
   const had = proposal._tag === "new" ? undefined : yield* listDef(lead.orgId, proposal.id);
   const watched =
     proposal._tag === "new"
@@ -568,14 +587,25 @@ const runDefine = Effect.fnUntraced(function* (lead: Lead, input: typeof DefineI
     {
       chatId: chat.chatId,
       clientMessageId: `kin-list:${proposalId}`,
-      question: `${proposal._tag === "new" ? "Create the list" : "Add to"} ${shown.name}?`,
+      question: sharing
+        ? `${teamChange ? "Share" : "Stop sharing"} ${shown.name} with the team?`
+        : `${proposal._tag === "new" ? "Create the list" : "Add to"} ${shown.name}?`,
       detail: [
         ...shown.fields.map(fieldLine),
         ...(shown.categories.length === 0 ? [] : [`Categories: ${shown.categories.join(", ")}`]),
         ...(teamChange === true
-          ? ["The whole team will see and add entries."]
+          ? [
+              sharing
+                ? "The whole team will see and add entries made from now on. Amounts stay hidden from anyone without Money."
+                : "The whole team will see and add entries.",
+            ]
           : teamChange === false && proposal._tag === "extend"
-            ? ["The team will no longer see this list."]
+            ? [
+                "The team will no longer see this list.",
+                ...(pausing.length === 0
+                  ? []
+                  : [`These workflows will pause: ${pausing.join(", ")}.`]),
+              ]
             : []),
         ...(proposal.section === true
           ? [
@@ -598,7 +628,14 @@ const runDefine = Effect.fnUntraced(function* (lead: Lead, input: typeof DefineI
           ? ["Avalon Flow will stop reminding on its entries' date."]
           : []),
       ].join("\n"),
-      yes: proposal._tag === "new" ? "Create it" : "Add them",
+      yes:
+        proposal._tag === "new"
+          ? "Create it"
+          : sharing
+            ? teamChange
+              ? "Share it"
+              : "Stop sharing"
+            : "Add them",
       no: "Not now",
     },
     (widgetId) =>
@@ -627,10 +664,14 @@ const runDefine = Effect.fnUntraced(function* (lead: Lead, input: typeof DefineI
     ...shown,
     next:
       card === undefined
-        ? proposedMoves === undefined
-          ? "Nothing is created yet. Put these fields to the owner in one short message and ask. Once they say yes, call list_define with this proposal in that later turn."
-          : "Nothing is created yet. Put these fields and allowed status moves to the owner in one short message and ask. Once they say yes, call list_define with this proposal in that later turn."
-        : "Nothing is created yet. Avalon Flow has posted the card in this chat, with Create it and Not now: add no kin_ask or card of your own. Ask in one short line without listing the fields again. Once they tap yes or say yes, call list_define with this proposal in that later turn.",
+        ? sharing
+          ? "Nothing changed: Avalon Flow couldn't post the card, and only a tap on it shares or closes a list. Say so in one line."
+          : proposedMoves === undefined
+            ? "Nothing is created yet. Put these fields to the owner in one short message and ask. Once they say yes, call list_define with this proposal in that later turn."
+            : "Nothing is created yet. Put these fields and allowed status moves to the owner in one short message and ask. Once they say yes, call list_define with this proposal in that later turn."
+        : sharing
+          ? "Nothing changed yet. Avalon Flow has posted the card in this chat: add no kin_ask or card of your own. Ask in one short line. Only an owner's or co-owner's tap on it counts, not a typed yes; once they tap, call list_define with this proposal in that later turn."
+          : "Nothing is created yet. Avalon Flow has posted the card in this chat, with Create it and Not now: add no kin_ask or card of your own. Ask in one short line without listing the fields again. Once they tap yes or say yes, call list_define with this proposal in that later turn.",
   };
 });
 export const define = leadTool("KinWorkTools.define", runDefine);
