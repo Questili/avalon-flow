@@ -2,6 +2,7 @@
 export const replayColumns = new Map([
   ["effect_sql_migrations", "created_at migration_id name"],
   ["kin_agent_defaults", "models_json org_id scout_model_json"],
+  ["kin_agent_instructions", "agent_id body org_id person_id updated_at"],
   ["kin_agent_threads", "agent_id chat_id ended_at org_id started_at thread_id"],
   [
     "kin_agents",

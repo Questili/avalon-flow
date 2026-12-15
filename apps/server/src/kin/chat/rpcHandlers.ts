@@ -22,6 +22,7 @@ import {
 } from "../lead/agentPage.ts";
 import { ProviderRegistry } from "../../provider/ProviderRegistry.ts";
 import { seedCharacters } from "../lead/characters.ts";
+import { ownInstructions, setOwnInstructions } from "../lead/agentInstructions.ts";
 import { ServerSettingsService } from "../../serverSettings.ts";
 import { KinStop } from "../lead/KinStop.ts";
 import { KinOwnerTimeZone } from "../triggers/ownerTimeZone.ts";
@@ -651,6 +652,38 @@ export const makeKinChatHandlers = Effect.fn("makeKinChatHandlers")(function* (
               ...input,
               by: { _tag: "session", session },
             }).pipe(withHostModels, Effect.provideContext(kin.value.services.value));
+          }),
+        ),
+        Effect.mapError(toLeadError),
+        Effect.tapError(logInfra),
+        Effect.mapError(mapError),
+        Effect.catchDefect(defect),
+      ),
+    "kin.lead.instructions": (input) =>
+      services.pipe(
+        Effect.flatMap(({ identity }) =>
+          Effect.gen(function* () {
+            if (Option.isNone(kin) || Option.isNone(kin.value.services)) return yield* unavailable;
+            const people = yield* identity.resolve(session);
+            return yield* ownInstructions(people, input).pipe(
+              Effect.provideContext(kin.value.services.value),
+            );
+          }),
+        ),
+        Effect.mapError(toLeadError),
+        Effect.tapError(logInfra),
+        Effect.mapError(mapError),
+        Effect.catchDefect(defect),
+      ),
+    "kin.lead.instructions.set": (input) =>
+      services.pipe(
+        Effect.flatMap(({ identity }) =>
+          Effect.gen(function* () {
+            if (Option.isNone(kin) || Option.isNone(kin.value.services)) return yield* unavailable;
+            const people = yield* identity.resolve(session);
+            return yield* setOwnInstructions(people, input).pipe(
+              Effect.provideContext(kin.value.services.value),
+            );
           }),
         ),
         Effect.mapError(toLeadError),

@@ -144,6 +144,8 @@ const MEMBER = [
   "kin.groups.removeMember",
   "kin.groups.rename",
   "kin.groups.setLead",
+  "kin.lead.instructions",
+  "kin.lead.instructions.set",
   "kin.lead.interrupt",
   "kin.leads.list",
   "kin.media.issueUrl",

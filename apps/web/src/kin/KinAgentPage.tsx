@@ -66,6 +66,7 @@ import { prefillKinDraft } from "./kinDraft";
 import { openKinSettingsInstead } from "./kinSettingsAddress";
 import { kinClient, refreshKinAgents } from "./kinClient";
 import { KinAgentSection } from "./KinLeadAccess";
+import { KinAgentInstructions } from "./KinAgentInstructions";
 import { KinAgentReach } from "./KinReach";
 import { kinLeadFormAtom } from "./kinLeadForm";
 import { KIN_PLACE_PATH } from "./kinPlaces";
@@ -194,6 +195,14 @@ function KinAgentSheet(props: { readonly target: KinAgentPageTarget }) {
               </Button>
             </KinAgentSection>
           )}
+          {can.card !== "full" && contact !== undefined ? (
+            <KinAgentInstructions
+              environmentId={environmentId}
+              orgId={orgId}
+              agentId={agentId}
+              name={contact.name}
+            />
+          ) : null}
         </div>
       </SheetPopup>
     </Sheet>
@@ -353,6 +362,13 @@ function AgentPageBody(props: {
       ) : null}
       <AgentModels {...props} retired={retired} />
       <AgentCharacter {...props} retired={retired} onRewrite={openChatWith} />
+      <KinAgentInstructions
+        environmentId={environmentId}
+        orgId={orgId}
+        agentId={lead.agentId}
+        name={lead.name}
+        retired={retired}
+      />
       <AgentCheckIns
         environmentId={environmentId}
         orgId={orgId}
