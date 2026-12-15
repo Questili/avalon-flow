@@ -1,6 +1,7 @@
 import { createKinConnectionActions } from "@t3tools/client-runtime/kin/kinConnections";
 import {
   type EnvironmentId,
+  KIN_SIGN_IN_APP_RETURN_URL,
   KIN_SIGN_IN_RETURN_BY_SCHEME,
   type KinConnectionSignInReturn,
   type KinOrgId,
@@ -8,6 +9,7 @@ import {
 import Constants from "expo-constants";
 import * as WebBrowser from "expo-web-browser";
 import { useMessages } from "gt-react-native";
+import { Platform } from "react-native";
 
 import { useAtomCommand } from "../../../state/use-atom-command";
 import { kinClient } from "../state/kinClient";
@@ -31,13 +33,16 @@ export const kinSignInReturn = (): KinConnectionSignInReturn => {
 
 /**
  * Opens the service's sign-in page in the in-app browser and waits for the return page to hand
- * the result back by this app's scheme. `null` when the owner closed it first.
+ * the result back. On iOS the store app's sheet ends at its https return, which only this app can
+ * claim; Android's return page names this app's package. `null` when the owner closed it first.
  */
 export async function kinSignInInApp(authorizationUrl: string): Promise<string | null> {
   const scheme = appScheme();
+  const https = Platform.OS === "ios" && scheme === "kin";
   const result = await WebBrowser.openAuthSessionAsync(
     authorizationUrl,
-    scheme === undefined ? null : `${scheme}://kin-oauth`,
+    https ? KIN_SIGN_IN_APP_RETURN_URL : scheme === undefined ? null : `${scheme}://kin-oauth`,
+    https ? { preferUniversalLinks: true } : undefined,
   );
   return result.type === "success" ? result.url : null;
 }

@@ -10,6 +10,7 @@ import * as NodeServices from "@effect/platform-node/NodeServices";
 import {
   EnvironmentId,
   KIN_COMPANY_CHAT_TEAM_ID,
+  KIN_SIGN_IN_APP_RETURN_URL,
   KIN_SIGN_IN_RETURN_BY_SCHEME,
   KIN_TEAM_ROOM_TEAM_ID,
   KinAgentId,
@@ -20,6 +21,7 @@ import {
   KinPersonId,
   KinWidgetId,
   ProviderInstanceId,
+  type KinConnectionSignInReturn,
   type KinRefreshTopic,
   ThreadId,
 } from "@t3tools/contracts";
@@ -2707,8 +2709,11 @@ const returnPage = () =>
     "utf8",
   );
 
+const IPHONE = "Mozilla/5.0 (iPhone; CPU iPhone OS 18_0 like Mac OS X) AppleWebKit/605.1.15";
+const ANDROID = "Mozilla/5.0 (Linux; Android 15; Pixel 9) AppleWebKit/537.36 Chrome/131.0 Mobile";
+
 /** Runs the return page's script at `search`, with or without an opener; what it did. */
-const landOnReturnPage = (search: string, opener: boolean) => {
+const landOnReturnPage = (search: string, opener: boolean, userAgent = IPHONE) => {
   const script = /<script>([\s\S]*?)<\/script>/.exec(returnPage())?.[1] ?? "";
   const posted: Array<{ readonly message: unknown; readonly targetOrigin: string }> = [];
   const replaced: Array<string> = [];
@@ -2724,6 +2729,7 @@ const landOnReturnPage = (search: string, opener: boolean) => {
       replace: (to: string) => replaced.push(to),
     },
     history: { replaceState: () => undefined },
+    navigator: { userAgent },
     document: { getElementById: (id: string) => elements[id] },
     window: {
       opener: opener
@@ -2757,8 +2763,9 @@ describe("KinConnections sign-in", () => {
     const alone = landOnReturnPage("?state=w.tok&code=abc", false);
     assert.deepStrictEqual([alone.posted, alone.copy], [[], true]);
 
+    // Never to a bare scheme, which any app can claim or catch in its own sign-in sheet.
     const phone = landOnReturnPage("?state=a.tok&code=abc", true);
-    assert.deepStrictEqual(phone.replaced, ["kin://kin-oauth?code=abc&state=a.tok"]);
+    assert.deepStrictEqual(phone.replaced, [`${KIN_SIGN_IN_APP_RETURN_URL}?code=abc&state=a.tok`]);
     assert.deepStrictEqual(phone.posted, []);
 
     // An inherited name is no scheme.
@@ -2796,28 +2803,41 @@ describe("KinConnections sign-in", () => {
     assert.isUndefined(headers.find((header) => header.key === "Cross-Origin-Opener-Policy"));
   });
 
-  it("sends each phone app's sign-in back to that app's own scheme", () => {
-    const page = returnPage();
-    const table = /var schemes = (\{[^}]*\});/.exec(page)?.[1] ?? "{}";
-    const schemes: Record<string, string> = JSON.parse(
-      table.replace(/(\w+):/g, '"$1":').replace(/,(\s*\})/, "$1"),
-    );
-    const sentTo = Object.fromEntries(
-      Object.values(KIN_SIGN_IN_RETURN_BY_SCHEME).map((returnTo) => [
-        returnTo,
-        schemes[Connections.RETURN_PREFIX[returnTo]],
-      ]),
-    );
+  it("hands each Avalon Flow phone app's sign-in only to that app, never by a bare scheme", () => {
+    const sentTo = (returnTo: KinConnectionSignInReturn, userAgent: string) =>
+      landOnReturnPage(
+        `?state=${Connections.RETURN_PREFIX[returnTo]}.tok&code=abc`,
+        false,
+        userAgent,
+      ).replaced;
+    const intent = (prefix: string, scheme: string, pkg: string) =>
+      `intent://kin-oauth?code=abc&state=${prefix}.tok#Intent;scheme=${scheme};package=${pkg};S.browser_fallback_url=${encodeURIComponent(KIN_SIGN_IN_APP_RETURN_URL)};end`;
+    // Android names the app's package, so only that app receives it.
+    assert.deepStrictEqual(sentTo("app", ANDROID), [intent("a", "kin", "com.gldroger.kin")]);
+    assert.deepStrictEqual(sentTo("app-dev", ANDROID), [
+      intent("d", "kin-dev", "com.gldroger.kin.dev"),
+    ]);
+    assert.deepStrictEqual(sentTo("app-preview", ANDROID), [
+      intent("p", "kin-preview", "com.gldroger.kin.preview"),
+    ]);
+    // Each Avalon Flow build still asks for the return by its own scheme.
     assert.deepStrictEqual(
-      sentTo,
-      Object.fromEntries(
-        Object.entries(KIN_SIGN_IN_RETURN_BY_SCHEME).map(([scheme, returnTo]) => [
-          returnTo,
-          scheme,
-        ]),
-      ),
+      [KIN_SIGN_IN_RETURN_BY_SCHEME.kin, KIN_SIGN_IN_RETURN_BY_SCHEME["kin-dev"]],
+      ["app", "app-dev"],
     );
-    assert.strictEqual(schemes[Connections.RETURN_PREFIX.web], undefined);
+    // iOS: only the store app owns the https return; other builds copy and paste.
+    assert.deepStrictEqual(sentTo("app", IPHONE), [
+      `${KIN_SIGN_IN_APP_RETURN_URL}?code=abc&state=a.tok`,
+    ]);
+    for (const returnTo of ["app-dev", "app-preview"] as const)
+      assert.deepStrictEqual(sentTo(returnTo, IPHONE), []);
+    // T3 Code's own apps aren't Avalon Flow builds: the address to copy, on either phone.
+    for (const returnTo of ["t3-app", "t3-app-dev", "t3-app-preview", "web"] as const)
+      for (const userAgent of [IPHONE, ANDROID]) {
+        assert.deepStrictEqual(sentTo(returnTo, userAgent), []);
+      }
+    // No other way out: the page names no scheme link but the package-bound intent.
+    assert.notMatch(returnPage().replaceAll("intent://kin-oauth", ""), /:\/\/kin-oauth|t3code/);
   });
 
   it.effect("signs in to a remote server, lists its tools and reads with the token", () =>

@@ -30,6 +30,7 @@ case "${1:-}" in
     mv "$scratch/source/apps/web/dist" "$scratch/deploy/.vercel/output/static"
     mv "$scratch/app-links/"*.json "$scratch/deploy/.vercel/output/static/.well-known/"
     cp "$repo/ops/kin/hosted-app/vercel-output.json" "$scratch/deploy/.vercel/output/config.json"
+    cp "$repo/ops/kin/hosted-app/phone-link.html" "$scratch/deploy/.vercel/output/static/"
     trap 'rm -rf -- "$scratch/source" "$scratch/app-links"' EXIT
     printf 'Prebuilt output: %s\n' "$scratch/deploy"
     ;;
