@@ -1250,6 +1250,45 @@ const PINNED_JOIN: readonly [World, ReadonlyArray<Step>] = [
 ];
 
 /** A task leaving a teammate takes the project off their other tasks there. */
+const PINNED_LEAVE: readonly [World, ReadonlyArray<Step>] = [
+  {
+    clients: [
+      { sensitive: false, shared: false },
+      { sensitive: false, shared: false },
+    ],
+    projects: [
+      { lead: "ana", party: "c1", members: [], sensitive: false, shared: false },
+      { lead: "ben", party: null, members: ["ana"], sensitive: false, shared: false },
+    ],
+    places: [
+      { clients: false, docs: false, money: false },
+      { clients: false, docs: false, money: false },
+    ],
+    entries: [
+      {
+        list: "work",
+        owner: "owner",
+        createdBy: "ana",
+        assignedBy: null,
+        sensitive: false,
+        shared: false,
+        project: "p1",
+        party: "c1",
+        attendees: [],
+        alsoOn: [],
+        company: false,
+        title: "Plan launch",
+      },
+    ],
+  },
+  [
+    { op: { _tag: "members", project: "P-2", ana: false, ben: false }, away: null },
+    { op: { _tag: "create", by: "ana", owner: "ana", project: null, due: 3 }, away: "cora" },
+    { op: { _tag: "remove", who: "ben" }, away: "ben" },
+    { op: { _tag: "share", pick: 0, on: false }, away: "ana" },
+  ],
+];
+
 const PINNED_MOVE: readonly [World, ReadonlyArray<Step>] = [
   {
     clients: [
@@ -1699,6 +1738,10 @@ layer(testLayer.pipe(withFixtureClock(streamStart)))("Work's live stream", (it) 
   );
   it.effect("a teammate whose task in a project leaves them reads its other tasks afresh", () =>
     streamCase(PINNED_MOVE),
+  );
+  it.effect(
+    "a teammate who leaves one project reads what they may do with their other tasks afresh",
+    () => streamCase(PINNED_LEAVE),
   );
 
   it.effect("a shared receipt follows its payment's invoice and client visibility", () =>
