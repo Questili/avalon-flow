@@ -593,7 +593,7 @@ describe("kin-brand", () => {
   );
 
   it.effect(
-    "the full brand sends desktop downloads to Avalon Flow's releases and never updates",
+    "the full brand sends desktop downloads to Avalon Flow's download page, recovery to its releases, and never updates",
     () =>
       Effect.gen(function* () {
         const fs = yield* FileSystem.FileSystem;
@@ -604,9 +604,10 @@ describe("kin-brand", () => {
         const brand = (file: string, source: string) =>
           applyGuards(file, brandSource(rules, file, source).output);
         const releases = "https://github.com/Questili/avalon-flow/releases";
+        const download = "https://app.avalonflow.app/download";
         for (const [file, expected] of [
-          ["apps/web/src/branding.ts", `"${releases}/latest"`],
-          ["apps/web/src/lib/bootError.ts", `"${releases}/latest"`],
+          ["apps/web/src/branding.ts", `"${download}"`],
+          ["apps/web/src/lib/bootError.ts", `"${download}"`],
           ["apps/desktop/src/app/DesktopStartupRecovery.ts", `"${releases}"`],
           ["apps/web/src/components/desktopUpdate.logic.ts", '"Questili/avalon-flow"'],
           ["apps/desktop/src/updates/DesktopUpdates.ts", "(yield* hasUpdateFeedConfig) && false"],
