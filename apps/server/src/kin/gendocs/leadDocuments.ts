@@ -16,7 +16,7 @@ import { toolAdmitted } from "../lead/SharedTools.ts";
 import { shown } from "../work/leadDocs.ts";
 import { proposeMoney } from "../work/leadMoney.ts";
 import { proposeIssue } from "../work/moneyPropose.ts";
-import { outsideRead } from "../lead/OutsideContent.ts";
+import { followsCodingAgent, outsideRead } from "../lead/OutsideContent.ts";
 import { KIN_OWN_REFUSAL, refuseKinOwn } from "../people/KinAccess.ts";
 import { notRegisteredFact, readProfile, recordingCurrency } from "../work/companyProfile.ts";
 import { KinRecords } from "../work/KinRecords.ts";
@@ -492,6 +492,7 @@ export const issue = leadTool("KinDocuments.issue", (lead, input: typeof IssueIn
       input.void !== true &&
       input.unvoid !== true &&
       (yield* outsideRead(lead)) &&
+      !(yield* followsCodingAgent(lead)) &&
       (yield* Numbers.numberPreview(lead.orgId, input.entry)).number !== null
     ) {
       const asked = yield* proposeIssue(lead, input.entry);

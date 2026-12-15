@@ -145,6 +145,8 @@ const shownCardTitles = new Map<string, unknown>();
 const gate = Layer.unwrap(
   Effect.map(SqlClient.SqlClient, (sql) =>
     Layer.mock(KinLevelGate)({
+      amend: () =>
+        Effect.fail(new KinChatError({ reason: "unavailable", message: "No chat here." })),
       askTo: () =>
         Effect.fail(new KinChatError({ reason: "unavailable", message: "No chat here." })),
       showCard: (_agent, input) =>
@@ -1072,13 +1074,16 @@ describe("recipe documents", () => {
             },
           );
         assert.deepStrictEqual(yield* state, before);
-        // Any other outside read keeps today's behaviour.
+        // Any other outside read takes no number either: the owner's tap on a card does
+        // (`moneyPropose.test.ts`; this harness posts no cards).
         yield* follows("web:invented.example");
-        const issued = yield* LeadDocuments.issue(scope, {
-          entry: KinRecordKey.make("INV-1"),
-          sourceEventId: "event-3",
-        });
-        assert.strictEqual(issued.number, "INV/26-27/001");
+        yield* Effect.exit(
+          LeadDocuments.issue(scope, {
+            entry: KinRecordKey.make("INV-1"),
+            sourceEventId: "event-3",
+          }),
+        );
+        assert.deepStrictEqual(yield* state, before);
       }).pipe(Effect.provide(layer)),
   );
 
