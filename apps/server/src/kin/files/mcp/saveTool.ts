@@ -15,6 +15,7 @@ import * as Organise from "../agentOrganise.ts";
 import { McpInvocationContext } from "../../../mcp/McpInvocationContext.ts";
 import * as McpToolAccess from "../../../mcp/McpToolAccess.ts";
 import { ThreadManagementService } from "../../../orchestration-v2/ThreadManagementService.ts";
+import { KinChatService } from "../../chat/KinChatServiceKey.ts";
 import { KinIdentity } from "../../chat/KinIdentity.ts";
 import { KinRecords } from "../../work/KinRecords.ts";
 import { KinDocRenderer } from "../../gendocs/render.ts";
@@ -37,6 +38,7 @@ const shared = {
   dependencies: [
     McpInvocationContext,
     KinIdentity,
+    KinChatService,
     KinFiles,
     KinRecords,
     ThreadManagementService,
@@ -44,26 +46,23 @@ const shared = {
   ],
   failure: Schema.Union([KinChatError, OrchestratorMcpFailure]),
   failureMode: "return" as const,
-  success: Schema.Struct({ id: KinFileId }),
+  success: Schema.Struct({ id: KinFileId, pending: Schema.optional(Schema.String) }),
 };
 
 export const KinFilesSaveToolkit = Toolkit.make(
   Tool.make("files_make_folder", {
     ...shared,
-    description:
-      "Create a folder under parentId. After outside reads use the person's exact short name.",
+    description: "Create under parentId. After outside reads, add to the owner card.",
     parameters: Organise.FolderInput,
   }).annotate(McpSchema.EnabledWhen, enabled),
   Tool.make("files_rename", {
     ...shared,
-    description:
-      "Rename by ID. For docs use doc_edit. After outside reads use the person's exact short file name, no links.",
+    description: "Rename by ID. After outside reads, one owner card.",
     parameters: Organise.RenameInput,
   }).annotate(McpSchema.EnabledWhen, enabled),
   Tool.make("files_move", {
     ...shared,
-    description:
-      "Move into folder toId. After outside reads file only the named file or upload in the folder the person named. Access changes need a tap in Files.",
+    description: "Move into folder toId. Same owner card after outside reads. No wider access.",
     parameters: Organise.MoveInput,
   }).annotate(McpSchema.EnabledWhen, enabled),
   Tool.make("files_trash", {

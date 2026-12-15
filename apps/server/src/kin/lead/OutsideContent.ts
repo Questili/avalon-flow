@@ -115,43 +115,7 @@ const recipeOnly: Condition = (_turn, args) =>
     typeof field(args, "recipe") === "string" && field(args, "writeRecipe") === undefined,
   );
 
-// A schedule can have a setter and a relay an origin. Neither is a person asking here.
-// For a card take only the submitted value, never the prompt or title supplied by an agent.
-export const filingRequest = Effect.fn("KinOutsideContent.filingRequest")(function* (turn: {
-  readonly orgId: KinOrgId;
-  readonly agentId: string;
-  readonly wakeupId: string;
-}) {
-  const sql = yield* SqlClient.SqlClient;
-  const events = yield* sql<{ person: string | null; words: string | null }>`
-    SELECT m.author_person_id AS person, CASE WHEN m.kind = 'text' THEN m.body
-      WHEN json_type(m.body, '$.value') = 'text' THEN json_extract(m.body, '$.value') END AS words
-    FROM kin_events e LEFT JOIN kin_messages m ON m.org_id = e.org_id
-      AND m.chat_id = json_extract(e.json, '$.chatId')
-      AND m.message_id = json_extract(e.json, '$.messageId')
-      AND json_extract(e.json, '$.origin') IS NULL AND m.relay_json IS NULL
-      AND m.status = 'posted' AND ${sql.literal(typedSql("m"))}
-      AND ((e.tag = 'chat.message' AND m.kind = 'text')
-        OR (e.tag = 'widget.action' AND m.kind = 'widget_action'))
-    WHERE e.org_id = ${turn.orgId} AND e.agent_id = ${turn.agentId}
-      AND e.wakeup_id = ${turn.wakeupId}`;
-  const person = events[0]?.person;
-  if (!person || events.some((event) => event.person !== person)) return undefined;
-  const words = events.map((event) => splitTypedText(event.words ?? "").typedText.normalize("NFC"));
-  return {
-    person,
-    names: (name: string) => {
-      const part = new RegExp(
-        `(?<![\\p{L}\\p{N}_.-])${RegExp.escape(name)}(?![\\p{L}\\p{N}_-]|\\.\\w)`,
-        "u",
-      );
-      return name !== "" && words.some((text) => part.test(text));
-    },
-  };
-});
-
-const personFiling: Condition = (turn) =>
-  Effect.map(filingRequest(turn), (request) => request !== undefined);
+const personFiling: Condition = (turn) => turnAllTypedByPerson(turn, undefined, true);
 
 const notAfterCodingAgent: Condition = (turn) =>
   Effect.map(followsCodingAgent(turn), (follows) => !follows);
@@ -2271,15 +2235,18 @@ export const markLabelledRecordsShown = Effect.fn("KinOutsideContent.markLabelle
 export const turnAllTypedByPerson = Effect.fn("KinOutsideContent.turnAllTypedByPerson")(function* (
   turn: Pick<Turn, "orgId" | "wakeupId">,
   sourceEventId?: string,
+  allowTap = false,
 ) {
   const sql = yield* SqlClient.SqlClient;
-  const ownTyped = `${typedSql("m")} AND m.kind = 'text' AND m.status = 'posted' AND m.relay_json IS NULL`;
+  const ownTyped = `${typedSql("m")} AND m.status = 'posted' AND m.relay_json IS NULL`;
   const events = yield* sql<{ eventId: string; typed: number }>`SELECT
       e.event_id AS "eventId",
-      (e.tag = 'chat.message' AND json_extract(e.json, '$.origin') IS NULL AND EXISTS (
+      (json_extract(e.json, '$.origin') IS NULL AND EXISTS (
         SELECT 1 FROM kin_messages m WHERE m.org_id = e.org_id
           AND m.chat_id = json_extract(e.json, '$.chatId')
           AND m.message_id = json_extract(e.json, '$.messageId')
+          AND ((e.tag = 'chat.message' AND m.kind = 'text')
+            OR (${allowTap ? 1 : 0} AND e.tag = 'widget.action' AND m.kind = 'widget_action'))
           AND ${sql.literal(ownTyped)}
       )) AS typed
     FROM kin_events e
