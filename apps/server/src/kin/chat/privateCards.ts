@@ -20,7 +20,7 @@ import * as SqlClient from "effect/sql/SqlClient";
 
 import { iso } from "../dayText.ts";
 import { isOwnerLevelSql, ownerLevel } from "../people/KinAccess.ts";
-import { holders, holds } from "../people/KinHandovers.ts";
+import { holders, holds } from "../people/handoverRows.ts";
 import {
   CardPlan,
   cardHandover,

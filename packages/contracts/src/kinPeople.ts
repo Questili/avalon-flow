@@ -83,8 +83,7 @@ export const KinPeopleListResult = Schema.Struct({
   apart: Schema.optional(Schema.Array(KinPersonId)),
   // Absent from a host older than places.
   places: Schema.optional(Schema.Array(KinPersonPlaces)),
-  // Whose access was removed, for the owner and co-owners; `access`, the owner's alone, is the
-  // level a new link brings them back at. Absent from an older host.
+  // Owners see who was removed and the level a new link restores. Absent from older hosts.
   removed: Schema.optional(
     Schema.Array(
       Schema.Struct({
@@ -280,7 +279,7 @@ export const KinPeopleSetGithubLoginInput = Schema.Struct({
 });
 export type KinPeopleSetGithubLoginInput = typeof KinPeopleSetGithubLoginInput.Type;
 
-/** The owner makes someone a co-owner or puts them back to member. Nobody else changes a kind. */
+/** Owners choose the level now or on return. The host sign-in keeps its reserved kind. */
 export const KinPeopleSetAccessInput = Schema.Struct({
   orgId: KinOrgId,
   personId: KinPersonId,
@@ -288,7 +287,7 @@ export const KinPeopleSetAccessInput = Schema.Struct({
 });
 export type KinPeopleSetAccessInput = typeof KinPeopleSetAccessInput.Type;
 
-/** The owner or a co-owner switches what a member may see; a switch left out stays as it is. */
+/** An owner switches what a teammate may see; a switch left out stays as it is. */
 export const KinPeopleSetPlacesInput = Schema.Struct({
   orgId: KinOrgId,
   personId: KinPersonId,
@@ -391,7 +390,7 @@ export const KinPersonProfile = Schema.Struct({
   awayUntil: Schema.optional(KinDay),
   /** Their access was removed: kept so history still names them, never offered to message. */
   removed: Schema.optional(Schema.Literal(true)),
-  /** The tasks they hold now; only the owner reads it. */
+  /** The tasks they hold now, visible to owners. */
   load: Schema.optional(Schema.Struct({ open: NonNegativeInt, late: NonNegativeInt })),
   /** The reader may change this profile (the check `kin.people.updateProfile` runs); absent from older hosts. */
   canEdit: Schema.optional(Schema.Boolean),
@@ -445,7 +444,7 @@ export const KinOrgSetTeamAgentInput = Schema.Struct({
 export type KinOrgSetTeamAgentInput = typeof KinOrgSetTeamAgentInput.Type;
 export const KinOrgSetTeamAgentResult = Schema.Struct({ teamAgentId: Schema.NullOr(KinAgentId) });
 export type KinOrgSetTeamAgentResult = typeof KinOrgSetTeamAgentResult.Type;
-/** The owner's own name, as agents address them and teammates see them. Owner only. */
+/** An owner's own name, as agents address them and teammates see them. */
 export const KinPeopleSetOwnerNameInput = Schema.Struct({
   orgId: KinOrgId,
   displayName: KinTrimmedText.check(Schema.isMaxLength(80)),

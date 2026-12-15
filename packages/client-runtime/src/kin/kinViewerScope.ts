@@ -82,12 +82,12 @@ export function kinNothingShown(
           led === null
             ? resolve(
                 msg(
-                  "The owner or a co-owner shares invoices, payments and expenses with the team. None are shared yet.",
+                  "An owner shares invoices, payments and expenses with the team. None are shared yet.",
                 ),
               )
             : scope.money
               ? resolve(
-                  msg`The owner or a co-owner shares figures with the team, and money filed under ${{ projects: led }} shows here. There is none yet.`,
+                  msg`An owner shares figures with the team, and money filed under ${{ projects: led }} shows here. There is none yet.`,
                 )
               : resolve(msg`Money filed under ${{ projects: led }} shows here. There is none yet.`),
       };
@@ -124,5 +124,5 @@ export function kinNothingShown(
 export function kinNothingOwed(scope: KinViewerScope): string {
   return scope.all
     ? "Nobody owes you anything right now."
-    : "Nothing owed is shared with you. The owner or a co-owner decides what the team sees.";
+    : "Nothing owed is shared with you. An owner decides what the team sees.";
 }

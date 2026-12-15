@@ -106,7 +106,7 @@ import {
 
 const noDocs = new KinChatError({
   reason: "not_allowed",
-  message: "Only the owner or a co-owner can open Files for you.",
+  message: "Only an owner can open Files for you.",
 });
 /** The caller, and who they are if not owner-level. */
 const readerOf = Effect.fn("KinDocs.reader")(function* (
@@ -662,7 +662,6 @@ export const editSection = Effect.fn("KinDocs.editSection")(
     // A company the caller isn't in has no doc of that name for them.
     if (!people.some((one) => one.orgId === input.orgId)) return yield* Docs.docNotFound(input.key);
     const { personId } = yield* readerOf(people, input.orgId);
-    const { owner } = yield* KinIdentity;
     const asked = stableStringify({
       key: input.key,
       section: input.section,
@@ -673,7 +672,6 @@ export const editSection = Effect.fn("KinDocs.editSection")(
     const written = yield* Docs.editSectionByHand(
       input.orgId,
       personId,
-      owner,
       { key: input.key },
       {
         section: input.section,

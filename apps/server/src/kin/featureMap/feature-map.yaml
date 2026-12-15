@@ -135,9 +135,9 @@ features:
     tab: chats
     web: [home, chat]
     phone: [tab:chats, KinChat]
-    roles: { owner: both, co_owner: none, lead: none, member: none }
+    roles: { owner: both, co_owner: both, lead: none, member: none }
     note: >-
-      Each agent's character is a private company doc it owns (kept on its page, owner level). The owner changes
+      Each agent's character is a private company doc it owns (kept on its page, owner level). An owner changes
       it by telling the agent in its chat, or from the host with `kin lead character`; its history
       brings back an older one. Other people's turns carry only its voice. "Undo it" in the owner's
       chat shows the agent what it changed lately, so it can put it back.
@@ -316,6 +316,20 @@ features:
       - apps/server/src/kin/lead/DelegatedTasks.test.ts
       - apps/server/src/kin/mcp/KinChatToolkit.test.ts
       - apps/server/src/kin/contract/delegateTask.kin-contract.test.ts
+    walk: [web, phone]
+
+  - id: research-helpers
+    name: An agent starts research helpers and writes one report from what they found
+    tab: chats
+    web: [chat]
+    phone: [tab:chats, KinChat]
+    roles: { owner: both, co_owner: both, lead: none, member: none }
+    tools: [kin_helpers]
+    note: >-
+      Up to four read-only helpers act as the owner-level turn that started them, with its marks;
+      the chat shows one busy line with Stop while they read, and messages wait for the report.
+    proof:
+      - apps/server/src/kin/lead/turn/researchHelpers.test.ts
     walk: [web, phone]
 
   - id: github
@@ -2298,7 +2312,7 @@ features:
     tools: [people_update]
     note: >-
       Removing access changes access only: open tasks stay theirs and show under Needs you, and a
-      new link from the owner brings back their level, places, chats and tasks.
+      new link from any owner brings back their places, chats and tasks at the chosen level.
     proof:
       - apps/server/src/kin/lead/peopleUpdate.test.ts
       - packages/client-runtime/src/kin/kinTeam.test.ts
@@ -2480,8 +2494,7 @@ features:
     form: true
     roles: { owner: both, co_owner: both, lead: none, member: none }
     note: >-
-      The host lets a co-owner edit a teammate's profile, but both clients offer the edit to the
-      owner himself only (kinMayEditProfile).
+      Owners edit other profiles. Everyone edits their own.
     proof:
       - packages/client-runtime/src/kin/kinProfiles.test.ts
       - apps/web/src/kin/KinProfileSheet.browser.test.tsx
@@ -2536,7 +2549,7 @@ features:
     web: [settings, section:Team, sheet:Teammate, section:GitHub username]
     roles: { owner: web, co_owner: web, lead: none, member: none }
     note: >-
-      The owner sets or confirms anyone's username; a co-owner can do this for a member.
+      Any owner can set or confirm a GitHub username.
       A name an owner or co-owner sets for themselves or on Team is confirmed at once.
     proof:
       - apps/web/src/kin/KinProfileSheet.browser.test.tsx
@@ -2636,8 +2649,8 @@ features:
     web: [home, sheet:Profile, section:Coding agent keys]
     roles: { owner: web, co_owner: web, lead: none, member: none }
     note: >-
-      Read and Remove only; nobody makes a key for someone else. The host lets a co-owner remove a
-      member's keys but not the owner's or another co-owner's, and removing access ends them all.
+      Read and Remove only; nobody makes a key for someone else. Any owner may remove another
+      person's keys. Removing access ends them all.
     proof:
       - apps/server/src/kin/tasksKey/TasksKeys.test.ts
       - apps/server/src/kin/people/KinPeople.test.ts

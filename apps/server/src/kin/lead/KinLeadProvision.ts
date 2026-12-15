@@ -44,14 +44,9 @@ import * as KinPersistence from "../persistence/KinPersistence.ts";
 import { modelChangeNotice } from "../dreaming/dreamModel.ts";
 import * as Memory from "../memory/Memory.ts";
 import { KinPresence, syncQueued } from "../reply/KinPresence.ts";
-import {
-  isOwnerHimself,
-  mayActAsOwner,
-  ownerLevel,
-  ownerLevelSql,
-  ownsAgent,
-} from "../people/KinAccess.ts";
-import { holds } from "../people/KinHandovers.ts";
+import { isOwnerHimself, ownerLevel, ownerLevelSql, ownsAgent } from "../people/KinAccess.ts";
+import { holders, holds } from "../people/handoverRows.ts";
+import { directChatWith } from "../triggers/deferralOrigin.ts";
 import { closeDirect, setPeoplePair } from "./directClose.ts";
 import { KinEventQueue } from "./KinEventQueue.ts";
 import * as KinLevels from "./KinLevels.ts";
@@ -83,11 +78,6 @@ import {
 } from "../../provider/providerStatusCache.ts";
 import { KinRefreshObserver } from "../chat/KinRefreshHub.ts";
 
-// `create`, `retire` and `restore` have two callers: the host's `kin lead` CLI and the owner's
-// RPCs. `profiles`, `contacts` and `update` back `kin.leads.list` and `kin.lead.update`; `access`,
-// `allow` and `disallow` back `kin.lead.access.*`. The rest is CLI only. No MCP tool or agent
-// reaches any of it.
-
 export class KinLeadProvisionError extends Schema.TaggedError<KinLeadProvisionError>()(
   "KinLeadProvisionError",
   {
@@ -109,7 +99,7 @@ export class KinLeadProvisionError extends Schema.TaggedError<KinLeadProvisionEr
   override readonly [Runtime.errorReported] = false;
 }
 
-/** Who is creating the lead; the lead belongs to them and its authority comes from them. */
+/** Who asked to create or manage a company agent. */
 export type LeadCreator =
   | { readonly _tag: "session"; readonly session: AuthenticatedSession }
   | { readonly _tag: "person"; readonly personId: KinPersonId };
@@ -245,31 +235,18 @@ const creatorFor = Effect.fn("KinLeadProvision.creatorFor")(function* (creator: 
   return { _tag: "person", orgId: identity.owner.orgId, personId: creator.personId } as const;
 });
 
-/**
- * Who may create a lead: the owner or a co-owner. A co-owner's lead is the company's, owned by the
- * owner like every other; members will create their own, capped at theirs, through this check.
- */
+/** A delegated creator makes a company agent. Its owner stays the company's owner. */
 const mayCreate = Effect.fn("KinLeadProvision.mayCreate")(function* (person: PersonIdentity) {
   const { owner } = yield* KinIdentity;
   if (
     person.orgId === owner.orgId &&
-    (yield* ownerLevel(person.orgId, person.personId).pipe(Effect.orElseSucceed(() => false)))
+    (yield* holds(person.orgId, person.personId, "agents").pipe(Effect.orElseSucceed(() => false)))
   )
     return;
   return yield* refuse(
     "not_owner",
-    `Person ${person.personId} isn't owner-level in Avalon Flow org ${owner.orgId}. Only the owner or a co-owner can create agents.`,
+    `Person ${person.personId} doesn't hold Agents in Avalon Flow org ${owner.orgId}.`,
   );
-});
-
-/** The org's co-owners, from their stored kind. */
-export const coOwners = Effect.fn("KinLeadProvision.coOwners")(function* (orgId: KinOrgId) {
-  const sql = yield* SqlClient.SqlClient;
-  const rows = yield* sql<{ personId: KinPersonId }>`SELECT person_id AS "personId"
-    FROM kin_people WHERE org_id = ${orgId} AND access = 'co_owner' ORDER BY person_id`.pipe(
-    Effect.mapError(toPersistenceSqlError("KinLeadProvision.coOwners")),
-  );
-  return rows.map((row): PersonIdentity => ({ _tag: "person", orgId, personId: row.personId }));
 });
 
 /** The model a lead gets when none is named: the company default, else the first live lead's. */
@@ -326,9 +303,9 @@ export const create = Effect.fn("KinLeadProvision.create")(function* (input: Cre
         createdAt: DateTime.formatIso(now),
       });
       const chat = yield* chats.createDirect(owner, { orgId, agentId });
-      // Every co-owner gets their own chat with it; the owner's stays his.
-      for (const coOwner of yield* coOwners(orgId))
-        yield* chats.createDirect(coOwner, { orgId, agentId });
+      for (const personId of yield* holders(orgId, "agents"))
+        if (!isOwnerHimself(owner, personId))
+          yield* chats.createDirect({ _tag: "person", orgId, personId }, { orgId, agentId });
       // Both were decoded by the caller, so re-encoding them can't fail.
       const modelsJson = encodeLeadModel(model);
       const workerProjects = yield* encodeProjects(projects).pipe(Effect.orDie);
@@ -560,28 +537,23 @@ const profileOf = (
       }),
 });
 
-/**
- * The person's own live leads, oldest first, then with `includeRetired` their retired ones; only
- * the org's owner sees retired leads, and anyone else's ask is ignored. Someone with none, such as
- * a teammate, gets none. Plain reads, outside a transaction, so a client's list never holds the
- * writer's lock.
- */
+/** Managers see company agents, including retired ones on request, in their own chats. */
 export const profiles = Effect.fn("KinLeadProvision.profiles")(function* (
   person: PersonIdentity,
   options: { readonly includeRetired?: boolean | undefined } = {},
 ) {
   const sql = yield* SqlClient.SqlClient;
   const { owner } = yield* KinIdentity;
-  // A co-owner sees the company's leads as the owner does, each opening their own chat with it.
-  const coOwner =
+  // Show each manager their own chat with the agent.
+  const manager =
     person.orgId === owner.orgId &&
     !isOwnerHimself(owner, person.personId) &&
-    (yield* ownerLevel(person.orgId, person.personId).pipe(Effect.orElseSucceed(() => false)));
+    (yield* holds(person.orgId, person.personId, "agents").pipe(Effect.orElseSucceed(() => false)));
   const includeRetired =
     options.includeRetired === true &&
     person.orgId === owner.orgId &&
-    (isOwnerHimself(owner, person.personId) || coOwner);
-  const chatsOf = coOwner
+    (isOwnerHimself(owner, person.personId) || manager);
+  const chatsOf = manager
     ? new Map(
         (yield* sql<{ agentId: string; chatId: KinChatId }>`SELECT l.agent_id AS "agentId",
             c.chat_id AS "chatId" FROM kin_leads l
@@ -593,9 +565,10 @@ export const profiles = Effect.fn("KinLeadProvision.profiles")(function* (
       )
     : undefined;
   const own = (yield* leadsIn(person.orgId, { liveOnly: !includeRetired })).flatMap((lead) => {
-    if (chatsOf === undefined) return ownsAgent(lead, person.personId) ? [lead] : [];
+    if (ownsAgent(lead, person.personId)) return [lead];
+    if (chatsOf === undefined) return [];
     const chatId = chatsOf.get(lead.agentId);
-    return lead.ownerPersonId === owner.personId && chatId !== undefined
+    return ownsAgent(lead, owner.personId) && chatId !== undefined
       ? [{ ...lead, ownerChatId: chatId }]
       : [];
   });
@@ -689,19 +662,20 @@ export const profileIn = Effect.fn("KinLeadProvision.profileIn")(function* (
     AND agent_id = ${lead.agentId} AND status = 'running' ORDER BY wakeup_id`.pipe(
     Effect.mapError(toPersistenceSqlError("KinLeadProvision.profileIn")),
   );
+  const chatId = ownsAgent(lead, reader)
+    ? undefined
+    : yield* directChatWith(sql, lead.orgId, reader, lead.agentId).pipe(
+        Effect.mapError(toPersistenceSqlError("KinLeadProvision.profileIn")),
+      );
   return profileOf(
-    lead,
+    chatId === undefined ? lead : { ...lead, ownerChatId: chatId },
     new Set(running.length > 0 ? [lead.agentId] : []),
     yield* tracked(lead.orgId),
     yield* readableBy(lead.orgId, reader),
   );
 });
 
-/**
- * The lead a person may retire or restore, by the authority that may make it: the owner or a
- * co-owner, any of the org's; its creator, their own once members may create (`mayCreate`);
- * anyone else's reads as not found. The host's command acts as the owner. Inside the transaction.
- */
+/** Checks management access inside the transaction. The host command acts as the owner. */
 export const retirable = Effect.fn("KinLeadProvision.retirable")(function* (input: {
   readonly by: LeadActor;
   readonly orgId: KinOrgId;
@@ -715,12 +689,10 @@ export const retirable = Effect.fn("KinLeadProvision.retirable")(function* (inpu
   if (orgId !== input.orgId) return yield* missing;
   const [lead] = yield* leadsIn(orgId, { liveOnly: false, agentId: input.agentId });
   if (lead === undefined) return yield* missing;
-  const ownerTier =
-    person === undefined ||
-    (yield* mayActAsOwner(person.orgId, person.personId, owner).pipe(
-      Effect.orElseSucceed(() => false),
-    ));
-  if (person !== undefined && !ownerTier) {
+  if (
+    person !== undefined &&
+    !(yield* holds(orgId, person.personId, "agents").pipe(Effect.orElseSucceed(() => false)))
+  ) {
     if (!ownsAgent(lead, person.personId)) return yield* missing;
     yield* mayCreate(person);
   }
@@ -941,15 +913,7 @@ export const agentDefaults = Effect.fn("KinLeadProvision.agentDefaults")(functio
   orgId: KinOrgId,
 ) {
   const person: PersonIdentity = yield* creatorFor(editor);
-  const { owner } = yield* KinIdentity;
-  if (
-    person.orgId !== owner.orgId ||
-    !(yield* holds(person.orgId, person.personId, "agents").pipe(Effect.orElseSucceed(() => false)))
-  )
-    return yield* refuse(
-      "not_owner",
-      `Person ${person.personId} doesn't hold Agents in Avalon Flow org ${owner.orgId}.`,
-    );
+  yield* mayCreate(person);
   if (person.orgId !== orgId) return yield* refuse("not_found", `No org ${orgId}.`);
   const model = yield* companyDefaultModel(orgId).pipe(
     Effect.mapError(toPersistenceSqlError("KinLeadProvision.agentDefaults")),

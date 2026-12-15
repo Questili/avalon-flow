@@ -122,7 +122,7 @@ const asOf = Effect.fn("KinWork.crm.asOf")(function* (orgId: KinOrgId, viewer: K
 
 const noClients = new KinChatError({
   reason: "not_allowed",
-  message: "Only the owner or a co-owner can open Clients for you.",
+  message: "Only an owner can open Clients for you.",
 });
 const requireClients = Effect.fn("KinWork.crm.requireClients")(function* (
   orgId: KinOrgId,
@@ -706,12 +706,12 @@ const looksAfter = (row: RecordRow, personId: KinPersonId) =>
 const MEMBER_FIELDS = new KinChatError({
   reason: "not_allowed",
   message:
-    "Only the owner or a co-owner sets a client's terms, tax details, address, billing contact, Keep private or who looks after it, or closes it.",
+    "Only an owner sets a client's terms, tax details, address, billing contact, Keep private or who looks after it, or closes it.",
 });
 const notTheirs = (key: string) =>
   new KinChatError({
     reason: "not_allowed",
-    message: `Only whoever looks after ${key}, the owner or a co-owner changes it.`,
+    message: `Only the person who looks after ${key} or an owner can change it.`,
   });
 
 /** Whether they look after an open deal at this client: its people are theirs to keep too. */
@@ -1129,7 +1129,7 @@ const changesHourly = (input: KinProjectCreateInput | KinProjectUpdateInput) =>
 
 const PEOPLE_REFUSED = new KinChatError({
   reason: "not_allowed",
-  message: "Only the owner, a co-owner or the project's lead changes who is on it.",
+  message: "Only an owner or the project's lead changes who is on it.",
 });
 
 /**
@@ -1285,7 +1285,7 @@ export const updateProject = Effect.fn("KinWork.updateProject")(function* (
       if (viewer.teammate && input.campaign !== undefined)
         return yield* new KinChatError({
           reason: "not_allowed",
-          message: "Only the owner or a co-owner can change whether this is a campaign.",
+          message: "Only an owner can change whether this is a campaign.",
         });
       if (
         viewer.teammate &&
@@ -1459,7 +1459,7 @@ export const removeTouch = Effect.fn("KinWork.removeTouch")(function* (
           if (logged.byKind !== "person" || logged.byId !== viewer.person.personId)
             return yield* new KinChatError({
               reason: "not_allowed",
-              message: "Only whoever logged it, the owner or a co-owner removes a contact.",
+              message: "Only the person who logged a contact or an owner can remove it.",
             });
           return yield* remove;
         }),

@@ -174,12 +174,12 @@ describe("Settings → Connections → a mail rule's page", () => {
     expect(page.getByRole("button", { name: "Change limit" }).elements()).toHaveLength(0);
   });
 
-  it("tells a co-owner limits are off, but not where they are switched on", async () => {
+  it("tells both owners where limits are switched on", async () => {
     setup(false, "co_owner");
     await using _screen = await render(screen());
     const text = await shown();
     expect(text).toContain(OFF);
-    expect(text).not.toContain(WHERE);
+    expect(text).toContain(WHERE);
   });
 
   it("with limits on, shows the limit, offers to change it, and Run now says it goes past it", async () => {

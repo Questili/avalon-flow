@@ -370,6 +370,22 @@ describe("kinSettingsGroups", () => {
     expect(peopleHolder[1]?.pages).toContain("team");
     expect(kinSettingsPageOf("team", peopleHolder)).toBe("team");
     expect(kinSettingsPageOf("team", member)).toBe("profile");
+    const delegated = kinSettingsGroups({
+      ...ROLES.member,
+      notifications: false,
+      recommendations: false,
+      agents: true,
+      rules: true,
+    });
+    expect(delegated[1]?.pages).toEqual([
+      "agents",
+      "check-ins",
+      "rules",
+      "memory",
+      "connections",
+      "watches",
+    ]);
+    expect(kinSettingsPageOf("team", delegated)).toBe("profile");
   });
 
   it("keeps the phone's Settings to the day's rows: Company for the owner level, the log for a teammate", () => {

@@ -49,7 +49,7 @@ export default defineRule({
         context.report({
           node,
           message:
-            "Comparing a person with the owner's id leaves co-owners out. For authority use `mayActAsOwner` from people/KinAccess.ts; where only the owner himself is meant (his private chats, statement notices, managing co-owners) use `isOwnerHimself`, and `ownsAgent` for an agent's own owner.",
+            "Comparing a person with the owner's id leaves co-owners out. For authority use `ownerLevel` from people/KinAccess.ts; for the host sign-in use `isOwnerHimself`, and `ownsAgent` for an agent's own owner.",
         });
       },
     };

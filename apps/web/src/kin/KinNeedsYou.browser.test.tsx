@@ -616,9 +616,7 @@ describe("Needs you when its read fails", () => {
     ];
     await using _screen = await render(<TodayWithDueTasks />);
     await expect.element(page.getByText("You don't have access to this.")).toBeVisible();
-    await expect
-      .element(page.getByText("The owner or a co-owner can change what you see."))
-      .toBeVisible();
+    await expect.element(page.getByText("An owner can change what you see.")).toBeVisible();
     await expect.element(page.getByRole("button", { name: "Try again" })).not.toBeInTheDocument();
   });
 });

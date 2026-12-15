@@ -118,6 +118,7 @@ const layer = People.layer.pipe(
   Layer.provideMerge(identities),
   Layer.provideMerge(database),
 );
+const decodeAccessInput = Schema.decodeSync(KinPeopleSetAccessInput);
 const isAccessInput = Schema.is(KinPeopleSetAccessInput);
 const isKinChatError = Schema.is(KinChatError);
 const ownerSession = {
@@ -424,16 +425,6 @@ it.effect(
             method: "kin.people.letDeviceBackIn",
             owner: "allowed",
             coOwner: "The authenticated token is missing required scope: access:write.",
-          },
-          {
-            method: "kin.people.setAccess",
-            owner: "allowed",
-            coOwner: "Only the owner can do that.",
-          },
-          {
-            method: "kin.people.setOwnerName",
-            owner: "allowed",
-            coOwner: "Only the owner can do that.",
           },
           {
             method: "kin.refreshes.announce",
@@ -1602,8 +1593,7 @@ it.effect(
         access: "co_owner",
       });
 
-      // Cross-person isolation: a member cannot sign out another member, and a co-owner cannot
-      // sign out another co-owner's device (while owner can, and co-owner can sign out a member).
+      // Only owners can sign out someone else.
       assert.equal(
         yield* refused(
           service.revokeDevice(yield* as(ravi), {
@@ -1614,15 +1604,12 @@ it.effect(
         ),
         "not_allowed",
       );
-      assert.equal(
-        yield* refused(
-          service.revokeDevice(yield* as(meera), {
-            orgId,
-            personId: dev.person.personId,
-            sessionId: dev.sessionId,
-          }),
-        ),
-        "not_allowed",
+      assert.isTrue(
+        (yield* service.revokeDevice(yield* as(meera), {
+          orgId,
+          personId: dev.person.personId,
+          sessionId: dev.sessionId,
+        })).revoked,
       );
 
       // Atomicity: a failure while revoking the last device rolls back ALL of Asha's revocations.
@@ -2080,7 +2067,7 @@ it.effect("an invite the host's own command makes outlives the command", () =>
   }).pipe(Effect.scoped, Effect.provide(layer)),
 );
 
-it.effect("only the owner can list and revoke pending invites; revoked secrets are unknown", () =>
+it.effect("only owners can list and revoke pending invites; revoked secrets are unknown", () =>
   Effect.gen(function* () {
     const service = yield* People.KinPeople;
     const identity = yield* KinIdentity;
@@ -2151,7 +2138,7 @@ it.effect("only the owner can list and revoke pending invites; revoked secrets a
 );
 
 it.effect(
-  "removing access signs every device out, cancels unused links and keeps the person; only the owner may",
+  "removing access signs every device out, cancels unused links and keeps the person; only owners may",
   () =>
     Effect.gen(function* () {
       const service = yield* People.KinPeople;
@@ -2271,7 +2258,7 @@ it.effect(
 );
 
 it.effect(
-  "the owner alone makes a co-owner or a member; a co-owner acts on members but changes no kind; places switch per member",
+  "owners manage teammates and other owners, including the level a removed person returns at",
   () =>
     Effect.gen(function* () {
       const service = yield* People.KinPeople;
@@ -2499,31 +2486,14 @@ it.effect(
       // The Team list's load counts are owner-level, so a co-owner gets them too.
       const asCoOwner = yield* service.profiles(raviSession, orgId);
       assert.isDefined(asCoOwner.profiles[0]?.load);
-      // Their sheet offers Edit profile where updateProfile takes it: anyone but the owner.
-      assert.deepStrictEqual(
-        asCoOwner.profiles.map((profile) => [
-          profile.personId === identity.owner.personId,
-          profile.canEdit,
-        ]),
-        asCoOwner.profiles.map((profile) => [
-          profile.personId === identity.owner.personId,
-          profile.personId !== identity.owner.personId,
-        ]),
-      );
-      // A co-owner hands out links and takes a member's access away like the owner...
+      assert.isTrue(asCoOwner.profiles.every((profile) => profile.canEdit));
+      // A co-owner hands out links and takes a member's access away like the owner.
       const link = yield* service.createInvite(raviSession, {
         orgId,
         displayName: "Meera",
         personId: meera.person.personId,
       });
       yield* service.revokeInvite(raviSession, { orgId, inviteId: link.inviteId });
-      const selfRemove = yield* service
-        .removeAccess(raviSession, { orgId, personId: ravi.person.personId })
-        .pipe(Effect.flip);
-      assert.include(selfRemove, {
-        reason: "not_allowed",
-        message: "Only the owner changes who is a co-owner.",
-      });
       const ownLink = yield* service.linkDevice(raviSession, { orgId });
       const ownLinked = yield* service.accept({ secret: ownLink.secret });
       const ownDevice = yield* sessions.verify(ownLinked.accessToken);
@@ -2542,80 +2512,44 @@ it.effect(
           personId: memberToRemove.personId,
         })).revoked,
       );
-      // ...but changes nobody's kind, their own included, and never acts on the owner.
-      for (const change of [
-        { personId: meera.person.personId, access: "co_owner" as const },
-        { personId: ravi.person.personId, access: "member" as const },
-      ])
-        assert.propertyVal(
-          yield* service.setAccess(raviSession, { orgId, ...change }).pipe(Effect.flip),
-          "reason",
-          "not_allowed",
-        );
-      assert.propertyVal(
-        yield* service
-          .removeAccess(raviSession, { orgId, personId: identity.owner.personId })
-          .pipe(Effect.flip),
-        "reason",
-        "not_allowed",
-      );
-      assert.propertyVal(
-        yield* service
-          .setAccess(ownerSession, { orgId, personId: identity.owner.personId, access: "member" })
-          .pipe(Effect.flip),
-        "reason",
-        "not_allowed",
-      );
-
-      assert.propertyVal(
-        yield* service
-          .setOwnerName(raviSession, { orgId, displayName: "Not the owner" })
-          .pipe(Effect.flip),
-        "reason",
-        "not_allowed",
-      );
-
-      // A removed co-owner comes back a co-owner, so only the owner's link brings her back.
-      yield* service.setAccess(ownerSession, {
-        orgId,
-        personId: meera.person.personId,
-        access: "co_owner",
-      });
+      const target = { orgId, personId: meera.person.personId };
+      // The installed app sends these literals, including when changing a return level.
+      const change = (access: "co_owner" | "member") =>
+        service.setAccess(raviSession, decodeAccessInput({ ...target, access }));
+      assert.equal((yield* change("co_owner")).access, "co_owner");
+      assert.equal((yield* change("member")).access, "member");
+      assert.equal(yield* kind(meeraSession), "member");
+      yield* change("co_owner");
+      const host = { orgId, personId: identity.owner.personId };
       for (const action of [
-        service.removeAccess(raviSession, { orgId, personId: meera.person.personId }),
-        service.revokeDevice(raviSession, {
-          orgId,
-          personId: meera.person.personId,
-          sessionId: meeraSession.sessionId,
-        }),
+        service.removeAccess(raviSession, host).pipe(Effect.asVoid),
+        service.setAccess(raviSession, { ...host, access: "member" }).pipe(Effect.asVoid),
       ])
-        assert.propertyVal(yield* action.pipe(Effect.flip), "reason", "not_allowed");
-      yield* service.removeAccess(ownerSession, { orgId, personId: meera.person.personId });
-      assert.propertyVal(
-        yield* service
-          .createInvite(raviSession, {
-            orgId,
-            displayName: "Meera",
-            personId: meera.person.personId,
-          })
-          .pipe(Effect.flip),
-        "reason",
-        "not_allowed",
+        assert.include(yield* action.pipe(Effect.flip), {
+          reason: "not_allowed",
+          message: "This account signs in to the host. It must stay an owner.",
+        });
+      assert.equal(
+        (yield* service.setOwnerName(raviSession, { orgId, displayName: "Ravi K" })).personId,
+        ravi.person.personId,
       );
-      // The level she comes back at is the owner's to read and set, not a co-owner's.
+      yield* service.removeAccess(raviSession, target);
       assert.deepStrictEqual(
         (yield* service.list(raviSession, orgId)).removed?.find(
-          (one) => one.personId === meera.person.personId,
+          (one) => one.personId === target.personId,
         ),
-        { personId: meera.person.personId },
+        { personId: target.personId, access: "co_owner" },
       );
-      assert.propertyVal(
-        yield* service
-          .setAccess(raviSession, { orgId, personId: meera.person.personId, access: "member" })
-          .pipe(Effect.flip),
-        "reason",
-        "not_allowed",
+      const back = yield* service.createInvite(raviSession, { ...target, displayName: "Meera" });
+      assert.isTrue(
+        (yield* service.listInvites(raviSession, orgId)).invites.some(
+          (i) => i.inviteId === back.inviteId,
+        ),
       );
+      yield* change("member");
+      const returned = yield* service.accept({ secret: back.secret });
+      assert.equal(returned.person.personId, target.personId);
+      assert.equal(returned.person.access, "member");
 
       // Back to member: the next request reads it, and owner-level work is refused again.
       yield* service.setAccess(ownerSession, {
@@ -2630,6 +2564,53 @@ it.effect(
         "not_allowed",
       );
     }).pipe(Effect.provide(layer)),
+);
+
+it.effect("competing owners cannot remove each other or leave the company without an owner", () =>
+  Effect.gen(function* () {
+    const service = yield* People.KinPeople;
+    const { owner } = yield* KinIdentity;
+    const sessions = yield* SessionStore;
+    const sql = yield* SqlClient.SqlClient;
+    const { orgId } = owner;
+    yield* pairSession(ownerSession.sessionId);
+    const join = Effect.fn("test.joinOwner")(function* (displayName: string) {
+      const link = yield* service.createInvite(ownerSession, { orgId, displayName });
+      const joined = yield* service.accept({ secret: link.secret });
+      const target = { orgId, personId: joined.person.personId };
+      yield* service.setAccess(ownerSession, { ...target, access: "co_owner" });
+      return { target, session: yield* sessions.verify(joined.accessToken) };
+    });
+    const a = yield* join("Ana");
+    const b = yield* join("Bea");
+    // Exercise the last-owner rule independently of the host-seat rule.
+    yield* sql`UPDATE kin_people SET access='member' WHERE person_id=${owner.personId}`;
+    const outcomes = yield* Effect.all(
+      [
+        Effect.result(service.removeAccess(a.session, b.target)),
+        Effect.result(service.removeAccess(b.session, a.target)),
+      ],
+      { concurrency: "unbounded" },
+    );
+    assert.lengthOf(outcomes.filter(Result.isSuccess), 1);
+    const left = Result.isSuccess(outcomes[0]) ? a : b;
+    for (const action of [
+      service.removeAccess(left.session, left.target).pipe(Effect.asVoid),
+      service.setAccess(left.session, { ...left.target, access: "member" }).pipe(Effect.asVoid),
+    ])
+      assert.include(yield* action.pipe(Effect.flip), {
+        reason: "not_allowed",
+        message: "Make another teammate an owner first. The team needs at least one owner.",
+      });
+    assert.deepEqual(
+      (yield* sql<{
+        id: string;
+      }>`SELECT person_id AS id FROM kin_people WHERE access IN ('owner','co_owner') AND removed_at IS NULL`).map(
+        (r) => r.id,
+      ),
+      [left.target.personId],
+    );
+  }).pipe(Effect.provide(layer)),
 );
 
 const at = "1970-01-01T00:00:00.000Z";
@@ -5482,9 +5463,9 @@ it.effect(
         "kin.lead.access.revoke",
       ])
         assert.strictEqual(kinRpcAccess(tag), kinHandoverAccess("people"), tag);
-      assert.strictEqual(kinRpcAccess("kin.people.setAccess"), "org_owner");
       assert.strictEqual(kinRpcAccess("kin.people.setOwnerName"), "org_owner");
       for (const tag of [
+        "kin.people.setAccess",
         "kin.people.setPlaces",
         "kin.handovers.give",
         "kin.handovers.takeBack",

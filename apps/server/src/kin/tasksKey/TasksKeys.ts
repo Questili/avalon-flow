@@ -23,8 +23,8 @@ import { SessionStore } from "../../auth/SessionStore.ts";
 import { KinIdentity } from "../chat/KinIdentity.ts";
 import { publicAddress } from "../publicAddress.ts";
 import { KinRefreshObserver } from "../chat/KinRefreshHub.ts";
-import { isOwnerHimself, ownerLevel } from "../people/KinAccess.ts";
-import * as Handovers from "../people/KinHandovers.ts";
+import { ownerLevel } from "../people/KinAccess.ts";
+import { holds } from "../people/handoverRows.ts";
 import { workFailure } from "../work/recordRows.ts";
 import { isTasksKey, TasksKeyAudience } from "./audience.ts";
 import { iso } from "../dayText.ts";
@@ -113,19 +113,16 @@ const liveKeys = Effect.fn("KinTasksKeys.liveKeys")(function* (
   return rows.map(({ subject, ...row }) => ({ ...row, reach: reachOf(subject) }));
 });
 
-/** Who may end a key: its holder, the owner for anyone, or owner-level / `people` for a teammate's. */
+/** Who may end a key: its holder, any owner, or a `people` holder for a teammate's. */
 const mayRevoke = Effect.fn("KinTasksKeys.mayRevoke")(function* (
   orgId: KinOrgId,
   by: KinPersonId,
   holder: KinPersonId,
 ) {
-  const { owner } = yield* KinIdentity;
   return (
     holder === by ||
-    isOwnerHimself(owner, by) ||
-    ((yield* Handovers.holds(orgId, by, "people")) &&
-      !isOwnerHimself(owner, holder) &&
-      !(yield* ownerLevel(orgId, holder)))
+    (yield* ownerLevel(orgId, by)) ||
+    ((yield* holds(orgId, by, "people")) && !(yield* ownerLevel(orgId, holder)))
   );
 });
 

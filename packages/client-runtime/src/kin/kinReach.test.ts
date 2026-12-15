@@ -153,8 +153,8 @@ describe("who can message whom", () => {
   });
 
   it.each([
-    ["not_owner", "Only the owner or a co-owner can restrict who messages whom."],
-    ["conflict", "Owners and co-owners can always message everyone."],
+    ["not_owner", "Only an owner can restrict who messages whom."],
+    ["conflict", "Owners can always message everyone."],
     ["not_found", "That person or agent is no longer here."],
   ])("explains a %s refusal", (reason, text) => {
     expect(kinReachProblem({ reason })).toBe(text);

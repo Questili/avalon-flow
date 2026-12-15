@@ -152,7 +152,6 @@ function useKinTeam(target: KinTeamTarget) {
     ownerPersonId: personId,
     workspaceName,
     inviterName,
-    /** The viewer's own kind; a co-owner acts on members only. */
     viewer: viewer ?? "member",
     refresh: () => void refreshKinTeam(target),
   };
@@ -237,6 +236,7 @@ function KinTeamBody(props: KinTeamTarget) {
     return (
       <KinSettingsRow
         key={row.key}
+        wrap={row.state === "you"}
         leading={<KinAvatar avatar={row.avatar} size="sm" />}
         title={row.name}
         detail={row.line === "" ? undefined : row.line}

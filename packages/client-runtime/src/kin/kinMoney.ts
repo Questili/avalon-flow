@@ -87,7 +87,7 @@ export const KIN_MONEY = {
   onlyOwner: {
     title: "Money isn't on for you",
     detail:
-      "The owner and co-owners keep Money and decide who sees it. Ask one of them if you need something from it.",
+      "Owners keep Money and decide who sees it. Ask one of them if you need something from it.",
   },
   /** A company made new records no money until its country is chosen (`countryNeeded`). */
   countryFirst: {

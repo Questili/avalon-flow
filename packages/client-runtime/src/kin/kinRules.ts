@@ -26,7 +26,7 @@ export const KIN_RULES_MAX_BYTES = 256 * 1024;
 export const KIN_RULES_COPY = {
   title: "Standing rules",
   purpose:
-    "What every agent in your company follows, in every chat and task. Only you and your co-owners see them.",
+    "What every agent in your company follows, in every chat and task. Only owners see them.",
   /** Above the list while there are no rules yet. */
   empty:
     "Standing rules tell every agent how your company works. Add your first, or start from an example.",
@@ -85,8 +85,7 @@ export const KIN_RULES_COPY = {
     discardDetail: "Your text is replaced with the current rules.",
     emptyCurrent: "There are no standing rules now.",
   },
-  refused:
-    "Only the company's owner and co-owners can change standing rules, from their own signed-in device.",
+  refused: "Only owners can change standing rules, from their own signed-in device.",
   device: "This device isn't allowed to open standing rules.",
   /** A device paired before the host recorded how, which the host asks to be paired again. */
   pairAgain: (device: KinDevice) =>
@@ -107,7 +106,7 @@ export const KIN_RULES_COPY = {
   loadFailed: "Couldn't load your standing rules.",
   saveFailed: "Couldn't save your rules. Your text is kept.",
   ownerOnly: "Only owners can open this",
-  ownerOnlyDetail: "Standing rules are shown to the company's owner and co-owners.",
+  ownerOnlyDetail: "Standing rules are shown to owners.",
 } as const;
 
 /** Why the rules couldn't be read or saved, and whether another go could help. */

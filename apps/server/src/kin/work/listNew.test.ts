@@ -123,7 +123,7 @@ describe("a list made with New list", () => {
       yield* seed;
       assert.strictEqual(
         yield* refusal(OwnerMoney.defineList(as(zoyaId), leave)),
-        "Only the owner or a co-owner can do that in Work.",
+        "Only an owner can do that in Work.",
       );
       assert.isUndefined(yield* listDef(orgId, "leave_requests"));
     }).pipe(Effect.provide(layer)),

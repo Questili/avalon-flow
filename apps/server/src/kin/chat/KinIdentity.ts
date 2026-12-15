@@ -111,7 +111,7 @@ type AgentThreadInput = {
 export class KinIdentity extends Context.Service<
   KinIdentity,
   {
-    /** The org owner bootstrapped at startup; the only person allowed owner-only actions. */
+    /** The person paired to this host at bootstrap, distinct from owner-level permissions. */
     readonly owner: PersonIdentity;
     /** The owner, for a session with the standard scopes that a pairing credential was exchanged for. */
     readonly resolve: (

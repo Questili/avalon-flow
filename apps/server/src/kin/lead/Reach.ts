@@ -3,7 +3,8 @@ import * as Clock from "effect/Clock";
 import * as Effect from "effect/Effect";
 import * as SqlClient from "effect/sql/SqlClient";
 
-import { accessSql, holdsSql } from "../people/KinAccess.ts";
+import { accessSql } from "../people/KinAccess.ts";
+import { holdsSql } from "../people/handoverRows.ts";
 import { shortHash } from "../shortHash.ts";
 import { teamAgent } from "./LeadAccess.ts";
 
@@ -42,7 +43,7 @@ export const restrictedLine = (name: string, agentName: string, asker?: string |
       : `${asker === undefined ? "The owner can lift it" : `Tell ${asker} in one line that the owner can lift it`}. Don't try another way.`
   }`;
 
-export const UNRESTRICTABLE = "Owners and co-owners can message everyone.";
+export const UNRESTRICTABLE = "Owners can message everyone.";
 const OWN_AGENT = "An agent's own owner can always message it.";
 
 /**
@@ -181,7 +182,7 @@ export const setLimit = Effect.fn("KinReach.setLimit")(function* (input: {
     return result({
       _tag: "refused",
       reason: "not_allowed",
-      message: "Only the owner or a co-owner can restrict who messages whom.",
+      message: "Only an owner can restrict who messages whom.",
     });
   if (
     !setter.ownerLevel &&
