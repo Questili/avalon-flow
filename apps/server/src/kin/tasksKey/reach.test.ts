@@ -767,6 +767,8 @@ const reach: Readonly<Record<string, ReadonlyArray<string> | string>> = {
   "kin.people.setGithubLogin": "stays in the app: 4 (connections, sign-ins, keys)",
   "kin.people.setAccess": "stays in the app: 3 (people, roles, switches, invitations, removing)",
   "kin.people.setPlaces": "stays in the app: 3 (people, roles, switches, invitations, removing)",
+  "kin.handovers.give": "stays in the app: 3 (people, roles, switches, invitations, removing)",
+  "kin.handovers.takeBack": "stays in the app: 3 (people, roles, switches, invitations, removing)",
   "kin.scopes.transfer": "stays in the app: 3 (people, roles, switches, invitations, removing)",
   "kin.access.me": "not a person action (screens only: what the signed-in screen may show)",
   "kin.tasksKeys.issue": "stays in the app: 4 (connections, sign-ins, keys)",

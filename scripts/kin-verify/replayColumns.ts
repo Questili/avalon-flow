@@ -156,6 +156,7 @@ export const replayColumns = new Map([
     "kin_handoffs",
     "asked_message_id created_at event_id from_agent_id message_id org_id reply_message_id route_state route_widget_id to_agent_id to_chat_id wants_answer",
   ],
+  ["kin_handovers", "given_at given_by org_id person_id scope thing"],
   [
     "kin_held_posts",
     "agent_id audience body chat_id deliver_at delivered_at held_at hold_id kind org_id person_id relay_json waits why_code why_wakeup_id",

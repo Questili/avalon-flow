@@ -58,6 +58,7 @@ import { invoiceReaders } from "../work/teamView.ts";
 import { KinRecords } from "../work/KinRecords.ts";
 import { putOnTask, syncTaskChatHistoryFloor } from "../work/taskDiscuss.ts";
 import * as Reach from "../lead/Reach.ts";
+import { holds } from "../people/handoverRows.ts";
 import { ownerLevel } from "../people/KinAccess.ts";
 import { KinPresence, syncQueued } from "../reply/KinPresence.ts";
 import * as Hub from "./KinChatHub.ts";
@@ -748,7 +749,13 @@ const make = Effect.gen(function* () {
     setCompany: Effect.fn("KinGroups.setCompany")(function* (caller, input) {
       const person = caller.find((entry) => entry.orgId === input.orgId);
       if (person === undefined) return yield* notFound;
-      if (!(yield* isOwner(person))) return yield* ownerOnly;
+      if (
+        person.orgId !== owner.orgId ||
+        !(yield* holds(person.orgId, person.personId, "agents").pipe(
+          Effect.provideService(SqlClient.SqlClient, sql),
+        ))
+      )
+        return yield* ownerOnly;
       const found = yield* companyChat(input.orgId);
       if (input.leadAgentId === null) {
         if (found === undefined) return { chat: null };
