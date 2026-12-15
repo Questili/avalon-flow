@@ -193,6 +193,7 @@ import {
   recordFieldAccess,
   listLinksFor,
   crmSeenBy,
+  allSeeClients,
   crmVisible,
   KIN_OWNER_LEVEL,
   TEAM_REFUSED,
@@ -2322,6 +2323,20 @@ const teamRow = ({
   ...row
 }: typeof Row.Type) => row;
 
+/**
+ * A client or contact row as a teammate without the Clients switch reads it on their Clients
+ * page: no address, and a contact's name without how to reach them.
+ */
+const namedRow = <A extends Partial<typeof Row.Type>>({
+  address: _address,
+  email: _email,
+  phone: _phone,
+  emails: _emails,
+  phones: _phones,
+  ...row
+}: A) => row;
+const NAMED_LISTS: ReadonlySet<string> = new Set(["clients", "contacts"]);
+
 /** A writer acting for the people behind a shared turn; the one who asked is its assigner. */
 export const viewWriter = (writer: Writer, view: View): Writer => ({
   ...writer,
@@ -2636,10 +2651,14 @@ const runQuery = Effect.fnUntraced(function* (lead: Lead, input: typeof QueryInp
     return afterReading === undefined ? shown : { ...shown, afterReading };
   };
   if (team !== undefined && deals !== undefined) {
+    const details = yield* allSeeClients(lead.orgId, team.people);
     const records = [];
     for (const row of page.rows) {
       const shown = withAfterReading(row, rowFor(view, row, now));
-      records.push(withDeal(deals, (yield* viewWhole(lead, team, row)) ? shown : teamRow(shown)));
+      const asTeam = (yield* viewWhole(lead, team, row)) ? shown : teamRow(shown);
+      records.push(
+        withDeal(deals, details || !NAMED_LISTS.has(row.registerId) ? asTeam : namedRow(asTeam)),
+      );
     }
     const shown: typeof QueryResult.Type = {
       ...(records.length === 0 ? {} : { visibility: VISIBLE_FIELDS_ONLY }),
@@ -3140,16 +3159,24 @@ const runGet = Effect.fnUntraced(function* (lead: Lead, input: typeof GetInput.T
           }
         : { madeByWorkflow: true as const };
   if (team !== undefined && !whole) {
+    // Without the Clients switch, a client or contact reads as its Clients page: a name, and a
+    // client's notes, links and history not at all.
+    const named =
+      NAMED_LISTS.has(row.registerId) && !(yield* allSeeClients(lead.orgId, team.people));
+    const client = named && row.registerId === "clients";
+    const teamShown = teamRow(rowFor(view, row, now));
     const shown: typeof GetResult.Type = {
-      ...withDeal(deals, teamRow(rowFor(view, row, now))),
+      ...withDeal(deals, named ? namedRow(teamShown) : teamShown),
       ...(recordAfterReading === undefined ? {} : { afterReading: recordAfterReading }),
-      notes: detail.notes,
+      notes: client ? "" : detail.notes,
       ...(assignedBy === undefined ? {} : { assignedBy }),
       ...(workflow === undefined ? {} : { workflow }),
-      links: detail.links.flatMap((link) =>
-        link.kind === "pull_request" || link.kind === "url" ? [linkShown(link)] : [],
-      ),
-      history: teamChanges(detail.changes).map((change) => ({
+      links: named
+        ? []
+        : detail.links.flatMap((link) =>
+            link.kind === "pull_request" || link.kind === "url" ? [linkShown(link)] : [],
+          ),
+      history: (named ? [] : teamChanges(detail.changes)).map((change) => ({
         at: change.at,
         by: actor(change.by),
         ...viaKey(change),

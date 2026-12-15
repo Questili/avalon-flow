@@ -7620,3 +7620,123 @@ it.effect(
       assert.strictEqual(unfiltered.total, onWork.total);
     }).pipe(Effect.provide(layer)),
 );
+
+it.effect(
+  "a project lead without Clients reads its client and contacts as their Clients page shows them: names only",
+  () =>
+    Effect.gen(function* () {
+      const sql = yield* SqlClient.SqlClient;
+      yield* seed;
+      yield* setup("ask-event");
+      yield* LeadWork.update(scope, {
+        key: "C-1",
+        sourceEventId: "ask-event",
+        notes: "Invented: prefers calls after noon",
+        address: "1 Invented Road, Pune",
+      });
+      yield* LeadClients.logTouch(scope, {
+        sourceEventId: "ask-event",
+        client: "C-1",
+        kind: "call",
+        note: "Invented call about the site",
+      });
+      const ravi = (yield* LeadWork.query(scope, { list: "contacts" })).records.find(
+        (row) => row.title === "Invented Ravi",
+      )!.key;
+      // What the agent is told of the client and its contact Ravi, by every read it has.
+      const reads = Effect.gen(function* () {
+        const record = yield* LeadWork.get(scope, { key: "C-1" });
+        const contact = yield* LeadClients.contact(scope, { key: "C-1" });
+        const clients = yield* LeadWork.query(scope, { list: "clients" });
+        const contacts = yield* LeadWork.query(scope, { list: "contacts" });
+        return {
+          address: record.address ?? null,
+          notes: record.notes,
+          history: record.history.length > 0,
+          touches: contact.touches.length,
+          lastContact: contact.lastContact !== null,
+          listedAddress: clients.records.find((row) => row.key === "C-1")?.address ?? null,
+          email: (yield* LeadWork.get(scope, { key: ravi })).email ?? null,
+          listedEmail: contacts.records.find((row) => row.key === ravi)?.email ?? null,
+        };
+      });
+      const whole = {
+        address: "1 Invented Road, Pune",
+        notes: "Invented: prefers calls after noon",
+        history: true,
+        touches: 1,
+        lastContact: true,
+        listedAddress: "1 Invented Road, Pune",
+        email: "ravi@x.invalid",
+        listedEmail: "ravi@x.invalid",
+      };
+      assert.deepStrictEqual(yield* reads, whole, "the owner's own turn");
+
+      // Mate leads the client's project, with the Clients switch off; the owner's chat is shared.
+      yield* sql`UPDATE kin_records SET owner_kind = 'person', owner_id = ${mateId}
+        WHERE register_id = 'projects'`;
+      yield* sql`UPDATE kin_people SET sees_clients = 0 WHERE person_id = ${mateId}`;
+      yield* scopesNamed(orgId);
+      yield* sql`INSERT INTO kin_chat_members (member_id, org_id, chat_id, principal_kind, person_id, role, joined_at)
+        VALUES ('lead-chat-mate', ${orgId}, 'lead-chat', 'person', ${mateId}, 'member', ${at})`;
+      yield* sql`UPDATE kin_wakeups SET audience = 'shared' WHERE wakeup_id = 'wake'`;
+      const screen = yield* Clients.party([mate], { orgId, key: "C-1" });
+      assert.deepStrictEqual(
+        [screen.party.notes, screen.party.address, screen.touches ?? []],
+        ["", null, []],
+      );
+      assert.isNull(screen.contacts.find((one) => one.key === ravi)?.email ?? null);
+      const named = {
+        address: null,
+        notes: "",
+        history: false,
+        touches: 0,
+        lastContact: false,
+        listedAddress: null,
+        email: null,
+        listedEmail: null,
+      };
+      assert.deepStrictEqual(yield* reads, named, "a shared turn reads as its lowest reader");
+
+      // Mate's own turn, in their direct chat.
+      yield* sql`INSERT INTO kin_chats (chat_id, org_id, kind, direct_key, last_seq, created_at)
+        VALUES ('mate-chat', ${orgId}, 'direct', 'mate:lead', 1, ${at})`;
+      yield* sql`INSERT INTO kin_chat_members (member_id, org_id, chat_id, principal_kind, person_id, role, joined_at)
+        VALUES ('mate-chat-mate', ${orgId}, 'mate-chat', 'person', ${mateId}, 'member', ${at})`;
+      yield* sql`INSERT INTO kin_chat_members (member_id, org_id, chat_id, principal_kind, agent_id, role, joined_at)
+        VALUES ('mate-chat-lead', ${orgId}, 'mate-chat', 'agent', ${lead}, 'member', ${at})`;
+      yield* sql`INSERT INTO kin_messages (message_id, org_id, chat_id, seq, author_kind, author_person_id,
+          author_member_id, author_role, kind, body, mentions_json, status, created_at)
+        VALUES ('mate-ask', ${orgId}, 'mate-chat', 1, 'human', ${mateId}, 'mate-chat-mate', 'member',
+          'text', 'What do we know about Acme?', '[]', 'posted', ${at})`;
+      const event = {
+        _tag: "chat.message",
+        orgId,
+        agentId: lead,
+        eventId: "mate-event",
+        receivedAt: at,
+        dedupeKey: null,
+        provenance: { _tag: "human", personId: mateId, memberId: "mate-chat-mate" },
+        chatId: "mate-chat",
+        messageId: "mate-ask",
+      };
+      yield* sql`INSERT INTO kin_events (event_id, org_id, agent_id, tag, priority, json, received_at,
+          queued_at, state, wakeup_id)
+        VALUES ('mate-event', ${orgId}, ${lead}, 'chat.message', 'P0', ${JSON.stringify(event)}, 0, 0,
+          'claimed', 'wake')`;
+      yield* sql`UPDATE kin_events SET wakeup_id = NULL, state = 'done' WHERE event_id != 'mate-event'`;
+      yield* sql`UPDATE kin_wakeups SET event_ids = '["mate-event"]', audience = 'shared'
+        WHERE wakeup_id = 'wake'`;
+      assert.deepStrictEqual(yield* reads, named, "the lead's own turn");
+
+      // With Clients on, the lead reads what they read before.
+      yield* sql`UPDATE kin_people SET sees_clients = 1 WHERE person_id = ${mateId}`;
+      yield* scopesNamed(orgId);
+      assert.deepStrictEqual(yield* reads, whole, "a lead with Clients on");
+      // And a member with Clients on who leads nothing.
+      yield* sql`UPDATE kin_records SET owner_kind = 'person', owner_id = ${ownerId}
+        WHERE register_id = 'projects'`;
+      yield* scopesNamed(orgId);
+      assert.deepStrictEqual(yield* reads, whole, "a member with Clients on");
+    }).pipe(Effect.provide(layer)),
+);

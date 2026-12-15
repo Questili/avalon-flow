@@ -913,6 +913,18 @@ export const viewReadsWhole = Effect.fn("KinTeamView.readsWhole")(function* (
   return true;
 });
 
+/**
+ * Whether every one of these people has the Clients switch on. Without it, a project they lead
+ * shows its client and contacts by name only (`ownerClients.ts` `party`).
+ */
+export const allSeeClients = Effect.fn("KinTeamView.allSeeClients")(function* (
+  orgId: KinOrgId,
+  people: ReadonlyArray<KinPersonId>,
+) {
+  for (const person of people) if (!(yield* placesOf(orgId, person)).clients) return false;
+  return true;
+});
+
 /** What every one of these people sees: a turn's view (`turnPeople`). None sees nothing. */
 export const viewSees = (sql: SqlClient.SqlClient, people: ReadonlyArray<KinPersonId>) =>
   people.length === 0
