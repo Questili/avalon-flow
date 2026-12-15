@@ -25,7 +25,7 @@ import {
   type MailVendor,
   type OutgoingMail,
 } from "./MailProvider.ts";
-import { billingHint, isBillFile, normalizeAddress } from "./MailSignals.ts";
+import { billingHint, isCandidateBillFile, normalizeAddress } from "./MailSignals.ts";
 import { attachmentPart, htmlToText, messageBody } from "./MailText.ts";
 import {
   agendaPages,
@@ -430,15 +430,37 @@ const fromForArrival = (message: unknown) => {
   return normalizeAddress(angled?.[1] ?? from) ?? null;
 };
 
-// The metadata format omits MIME parts. A partial response supplies their names and types only.
-const PART_FIELDS = "filename,mimeType";
+// The metadata format omits MIME parts. A partial response supplies their names, types and headers only.
+const PART_FIELDS = "filename,mimeType,headers(name,value)";
 const ARRIVAL_PARTS = `payload(${Array.from({ length: 6 }).reduce<string>(
   (fields) => `${PART_FIELDS},parts(${fields})`,
   PART_FIELDS,
 )})`;
-const hasBillPart = (part: unknown): boolean =>
-  isBillFile(text(field(part, "filename")), text(field(part, "mimeType"))) ||
-  list(field(part, "parts")).some(hasBillPart);
+const partHeader = (part: unknown, name: string) =>
+  list(field(part, "headers")).find(
+    (entry) => text(field(entry, "name"))?.toLowerCase() === name.toLowerCase(),
+  )
+    ? text(
+        field(
+          list(field(part, "headers")).find(
+            (entry) => text(field(entry, "name"))?.toLowerCase() === name.toLowerCase(),
+          ),
+          "value",
+        ),
+      )
+    : undefined;
+const isInlinePart = (part: unknown) => {
+  const disposition = partHeader(part, "Content-Disposition");
+  if (disposition !== undefined && /^\s*inline\b/i.test(disposition)) return true;
+  return disposition === undefined && partHeader(part, "Content-ID") !== undefined;
+};
+const hasBillPart = (
+  part: unknown,
+  options: { readonly automated: boolean; readonly subject: string },
+): boolean =>
+  (!isInlinePart(part) &&
+    isCandidateBillFile(text(field(part, "filename")), text(field(part, "mimeType")), options)) ||
+  list(field(part, "parts")).some((child) => hasBillPart(child, options));
 
 const arrivalOf = Effect.fn("KinGoogle.arrival")(function* (
   context: MailContext,
@@ -488,7 +510,10 @@ const arrivalOf = Effect.fn("KinGoogle.arrival")(function* (
   const billing = billingHint(arrival);
   if (!arrival.hasFile || billing === undefined || billing.billSubject) return arrival;
   const parts = yield* api(context, url, { format: "full", fields: ARRIVAL_PARTS });
-  return hasBillPart(field(parts, "payload"))
+  return hasBillPart(field(parts, "payload"), {
+    automated: billing.automated,
+    subject: arrival.subject,
+  })
     ? { ...arrival, hasBillFile: true as const }
     : arrival;
 });

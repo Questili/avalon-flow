@@ -294,6 +294,25 @@ describe("a developer row in words", () => {
       providerId: null,
     } as unknown as KinWhyHealthEntry);
     expect([health.figure, health.full, health.said]).toEqual(["20 of 20", true, null]);
+    const mailHealth = kinWhyHealthRowView({
+      kind: "mail_sender_checks",
+      id: "outlook-1",
+      code: "mail_sender_checks_unreadable",
+      used: 10,
+      limit: null,
+      total: 10,
+      mailbox: "accounts@ambermill.example (Outlook)",
+      resetsAt: null,
+      at: null,
+      personId: null,
+      personName: null,
+      providerId: null,
+    } as unknown as KinWhyHealthEntry);
+    expect([mailHealth.figure, mailHealth.full, mailHealth.facts]).toEqual([
+      "10 of 10 mails",
+      false,
+      [{ key: "mailbox", text: "accounts@ambermill.example (Outlook)" }],
+    ]);
     const block = kinBlockRowView({
       seq: 1,
       at,

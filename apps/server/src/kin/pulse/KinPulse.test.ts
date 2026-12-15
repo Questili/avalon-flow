@@ -3630,6 +3630,17 @@ describe("KinPulse", () => {
         `Sent between Tue 17 Nov and Thu 19 Nov. No model was available to read them. ${advice}`,
       );
       yield* sql`UPDATE kin_bank_alerts SET reference = NULL WHERE org_id = ${orgId}`;
+      // One the receiving server didn't vouch for is set aside too, and the fact says so.
+      yield* sql`UPDATE kin_bank_alerts SET outcome = 'unverified'
+        WHERE org_id = ${orgId} AND alert_id = 'second'`;
+      const setAside = (yield* facts())[0];
+      assert.equal(setAside?.subject.title, "2 bank alerts could not be counted");
+      assert.equal(
+        setAside?.consequence,
+        `Sent between Tue 17 Nov and Thu 19 Nov. The receiving mail server couldn't confirm 1 of them came from the bank. ${advice}`,
+      );
+      yield* sql`UPDATE kin_bank_alerts SET outcome = 'unparsed'
+        WHERE org_id = ${orgId} AND alert_id = 'second'`;
 
       const told = { orgId, personId: owner, at, zone };
       yield* markTold({ ...told, eventId: "first-checkin", facts: [one!] });
@@ -5186,6 +5197,121 @@ describe("list sections", () => {
         );
         assert.isUndefined(after);
       }).pipe(Effect.provide(KinWhy.layer.pipe(Layer.provideMerge(layer)))),
+  );
+
+  it.effect(
+    "unreadable mailbox sender checks wake Chief of staff once, stay clear on failed or no-DMARC mail after recovery, and wake again only if stamps turn unreadable again",
+    () =>
+      Effect.gen(function* () {
+        yield* seed;
+        const sql = yield* SqlClient.SqlClient;
+        const t1 = B + DAY + 12 * HOUR;
+        const t2 = t1 + HOUR;
+        const t3 = t2 + HOUR;
+        const t4 = t3 + HOUR;
+        const t5 = t4 + HOUR;
+        yield* sql`INSERT INTO kin_connections (org_id, connection_id, preset, label, account_label, kind, url_host, auth,
+          reach, state, created_at, updated_at, person_id)
+          VALUES (${orgId}, 'mb-outlook', 'microsoft', 'Outlook', 'accounts@ambermill.example', 'builtin', 'graph.microsoft.com', 'oauth', 'closed', 'active', 1, 1, NULL)`;
+        for (let i = 0; i < 20; i++)
+          yield* sql`INSERT INTO kin_arrivals (org_id, arrival_id, connection_id, message_id, noticed_at, class, state, sender_check, sender_check_reason)
+            VALUES (${orgId}, ${`sc-${i}`}, 'mb-outlook', ${`m-sc-${i}`}, ${t1 - (25 - i) * MINUTE}, 'other', 'settled', 'not checked', 'unknown_stamp')`;
+
+        yield* TestClock.setTime(t1);
+        const first = yield* KinPulse.tick(orgId, t1);
+        assert.include(first.woken, "mail_sender_checks:mb-outlook");
+        const fact = (yield* KinPulse.sense(orgId, t1)).find(
+          (one) => one.key === "mail_sender_checks:mb-outlook",
+        );
+        assert.strictEqual(
+          fact?.consequence,
+          "accounts@ambermill.example (Outlook): Avalon Flow couldn't read the mail server's sender check on 20 of 20 mails this week. Bank mail and bills from it wait for you to confirm them.",
+        );
+        // Chief of staff finished telling the owner about the first wake.
+        yield* sql`UPDATE kin_events SET state = 'done'
+          WHERE org_id = ${orgId} AND tag = 'pulse'
+            AND dedupe_key LIKE 'mail_sender_checks:mb-outlook:%'`;
+
+        // One more unreadable mail updates the count but does not wake Chief of staff a second time.
+        yield* sql`INSERT INTO kin_arrivals (org_id, arrival_id, connection_id, message_id, noticed_at, class, state, sender_check, sender_check_reason)
+          VALUES (${orgId}, 'sc-20', 'mb-outlook', 'm-sc-20', ${t2 - MINUTE}, 'other', 'settled', 'not checked', 'unknown_stamp')`;
+        yield* TestClock.setTime(t2);
+        const second = yield* KinPulse.tick(orgId, t2);
+        assert.notInclude(second.woken, "mail_sender_checks:mb-outlook");
+
+        // Once 3 new mails carry readable stamps, the pulse fact clears on the next tick.
+        for (let i = 0; i < 3; i++)
+          yield* sql`INSERT INTO kin_arrivals (org_id, arrival_id, connection_id, message_id, noticed_at, class, state, sender_check, sender_check_reason)
+            VALUES (${orgId}, ${`sc-ok-${i}`}, 'mb-outlook', ${`m-sc-ok-${i}`}, ${t3 - (3 - i) * MINUTE}, 'other', 'settled', 'passed', NULL)`;
+        yield* TestClock.setTime(t3);
+        const third = yield* KinPulse.tick(orgId, t3);
+        assert.isUndefined(
+          (yield* KinPulse.sense(orgId, t3)).find(
+            (one) => one.key === "mail_sender_checks:mb-outlook",
+          ),
+        );
+        assert.isAtLeast(third.cleared, 1);
+
+        // After recovery, failed spam and readable no_dmarc_for_domain mail keep it clear and do not wake again.
+        yield* sql`INSERT INTO kin_arrivals (org_id, arrival_id, connection_id, message_id, noticed_at, class, state, sender_check, sender_check_reason)
+          VALUES (${orgId}, 'sc-spam', 'mb-outlook', 'm-sc-spam', ${t4 - 2 * MINUTE}, 'other', 'settled', 'failed', NULL),
+          (${orgId}, 'sc-nodmarc', 'mb-outlook', 'm-sc-nodmarc', ${t4 - MINUTE}, 'other', 'settled', 'not checked', 'no_dmarc_for_domain')`;
+        yield* TestClock.setTime(t4);
+        const fourth = yield* KinPulse.tick(orgId, t4);
+        assert.notInclude(fourth.woken, "mail_sender_checks:mb-outlook");
+        assert.isUndefined(
+          (yield* KinPulse.sense(orgId, t4)).find(
+            (one) => one.key === "mail_sender_checks:mb-outlook",
+          ),
+        );
+
+        // Only when an unreadable stamp returns does the fact reopen and wake Chief of staff again.
+        yield* sql`INSERT INTO kin_arrivals (org_id, arrival_id, connection_id, message_id, noticed_at, class, state, sender_check, sender_check_reason)
+          VALUES (${orgId}, 'sc-again', 'mb-outlook', 'm-sc-again', ${t5 - MINUTE}, 'other', 'settled', 'not checked', 'unknown_stamp')`;
+        yield* TestClock.setTime(t5);
+        const fifth = yield* KinPulse.tick(orgId, t5);
+        assert.include(fifth.woken, "mail_sender_checks:mb-outlook");
+      }).pipe(Effect.provide(layer)),
+  );
+
+  it.effect(
+    "personal mailbox sender-check alert is shown only to its own person and never wakes Chief of staff",
+    () =>
+      Effect.gen(function* () {
+        yield* seed;
+        yield* letMate;
+        const sql = yield* SqlClient.SqlClient;
+        const t1 = B + DAY + 12 * HOUR;
+        yield* sql`INSERT INTO kin_connections (org_id, connection_id, preset, label, account_label, kind, url_host, auth,
+          reach, state, created_at, updated_at, person_id)
+          VALUES (${orgId}, 'mb-mate', 'microsoft', 'Outlook', 'mate@ambermill.example', 'builtin', 'graph.microsoft.com', 'oauth', 'closed', 'active', 1, 1, ${mate})`;
+        for (let i = 0; i < 10; i++)
+          yield* sql`INSERT INTO kin_arrivals (org_id, arrival_id, connection_id, message_id, noticed_at, class, state, sender_check, sender_check_reason)
+            VALUES (${orgId}, ${`pm-${i}`}, 'mb-mate', ${`m-pm-${i}`}, ${t1 - (15 - i) * MINUTE}, 'other', 'settled', 'not checked', 'unknown_stamp')`;
+
+        yield* TestClock.setTime(t1);
+        const tick = yield* KinPulse.tick(orgId, t1);
+        assert.notInclude(tick.woken, "mail_sender_checks:mb-mate");
+
+        const checksFor = (viewer: KinPulse.Viewer, personId?: string) =>
+          KinPulse.read({ orgId, at: t1, viewer, personId }).pipe(
+            Effect.map(({ facts }) => facts.filter((fact) => fact.sense === "mail_sender_checks")),
+          );
+
+        const own = yield* checksFor({ _tag: "people", people: [mate] });
+        assert.lengthOf(own, 1);
+        assert.deepStrictEqual(own[0]!.actor, { _tag: "person", personId: mate });
+        assert.strictEqual(own[0]!.wake, "brief");
+        assert.strictEqual(
+          own[0]!.consequence,
+          "mate@ambermill.example (Outlook): Avalon Flow couldn't read the mail server's sender check on 10 of 10 mails this week.",
+        );
+        assert.isEmpty(yield* checksFor({ _tag: "owner" }, owner));
+        assert.isEmpty(yield* checksFor({ _tag: "owner" }));
+        assert.isEmpty(yield* checksFor({ _tag: "people", people: [KinPersonId.make("zoya")] }));
+        assert.isEmpty(yield* checksFor({ _tag: "people", people: [mate, owner] }));
+        assert.isEmpty(yield* checksFor({ _tag: "people", people: [mate], excludeOwnMail: true }));
+      }).pipe(Effect.provide(layer)),
   );
 });
 

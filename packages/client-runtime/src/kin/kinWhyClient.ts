@@ -1,10 +1,11 @@
-import type {
-  KinWhyChatInput,
-  KinWhyHeldInput,
-  KinWhyHealthInput,
-  KinWhyPushInput,
-  KinWhyTurnsInput,
-  KinWhyTriggersInput,
+import {
+  KIN_WHY_HEALTH_LATER_KINDS,
+  type KinWhyChatInput,
+  type KinWhyHeldInput,
+  type KinWhyHealthInput,
+  type KinWhyPushInput,
+  type KinWhyTurnsInput,
+  type KinWhyTriggersInput,
 } from "@t3tools/contracts";
 import * as Effect from "effect/Effect";
 import type { Atom } from "effect/reactivity";
@@ -48,7 +49,10 @@ export function makeKinWhy<R, ER>(
     whyHealth: createKinQueryAtomFamily(runtime, {
       label: "kin:why:health",
       execute: Effect.fn("KinClient.whyHealth")(function* (input: KinWhyHealthInput) {
-        return yield* readHealth(input);
+        return yield* readHealth({
+          ...input,
+          acceptKinds: input.acceptKinds ?? KIN_WHY_HEALTH_LATER_KINDS,
+        });
       }),
       staleTimeMs: 15_000,
       refreshTrigger: refreshOn("budget"),

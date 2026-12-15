@@ -284,6 +284,9 @@ const PARSER_MARKER = "parser:0003";
 export const UNREAD_ALERT_MARKER = "parser:0000";
 
 const REMOVED_MARKER = "removed:pending";
+// Unverified rows have no reference; this marks one read under today's sender check. Rows set
+// aside before it are read once more, and one that still fails keeps it, so it isn't read again.
+const SENDER_CHECK_MARKER = "check:0001";
 
 const retryableOnApproval = (sql: SqlClient.SqlClient, now: number) =>
   sql`(outcome = 'held' OR (outcome = 'sender' AND reference = ${REMOVED_MARKER})
@@ -298,9 +301,14 @@ const unparsedRetry = (sql: SqlClient.SqlClient, now: number) =>
   sql`outcome = 'unparsed' AND sent_at BETWEEN ${now - ALERT_RETRY_WINDOW} AND ${now}
     AND COALESCE(reference, '') < ${PARSER_MARKER}`;
 
+const unverifiedRetry = (sql: SqlClient.SqlClient, now: number) =>
+  sql`outcome = 'unverified' AND sent_at BETWEEN ${now - ALERT_RETRY_WINDOW} AND ${now}
+    AND COALESCE(reference, '') < ${SENDER_CHECK_MARKER}`;
+
 const canRetryAlert = (sql: SqlClient.SqlClient, now: number, address?: string) =>
   address === undefined
-    ? sql`((${unparsedRetry(sql, now)}) OR (${retryableOnApproval(sql, now)}))`
+    ? sql`((${unparsedRetry(sql, now)}) OR (${unverifiedRetry(sql, now)})
+        OR (${retryableOnApproval(sql, now)}))`
     : sql`(sender_address = ${address} AND ${retryableOnApproval(sql, now)})`;
 
 export const retryAlertThreads = Effect.fn("KinBankAlerts.retryThreads")(function* (
@@ -560,7 +568,12 @@ export const takeAlerts = Effect.fn("KinBankAlerts.take")(function* (
               ...identity,
               outcome,
               account: null,
-              reference: outcome === "unparsed" ? PARSER_MARKER : null,
+              reference:
+                outcome === "unparsed"
+                  ? PARSER_MARKER
+                  : outcome === "unverified"
+                    ? SENDER_CHECK_MARKER
+                    : null,
             };
           }
           const { alert } = reading;
