@@ -4,6 +4,7 @@ import {
   KinChatId,
   KinMemberId,
   KinMessageId,
+  KIN_SCOPE_OWNERS,
   type KinPersonId,
   type KinOrgId,
   KinWidgetId,
@@ -21,10 +22,10 @@ import { KinChatHub } from "../../chat/KinChatHub.ts";
 import { KinChatService } from "../../chat/KinChatServiceKey.ts";
 import { KinChatRepository } from "../../chat/KinChatRepository.ts";
 import { KinFloor } from "../../floor/KinFloor.ts";
-import { ownerOnlyChat } from "../../lead/Audience.ts";
 import { wakeEvent } from "../../lead/ChatWake.ts";
 import { KinEventQueue } from "../../lead/KinEventQueue.ts";
-import { mayActForAgentOwner, ownsAgent } from "../../people/KinAccess.ts";
+import { ownerLevel, ownsAgent } from "../../people/KinAccess.ts";
+import { holds, holdsSql } from "../../people/handoverRows.ts";
 import { formatMoney } from "../money.ts";
 import { factsOf, type Settled } from "./statementReading.ts";
 
@@ -122,18 +123,34 @@ export const tellLead = Effect.fn("KinStatements.tellLead")(function* (input: {
   if (owner === undefined) return yield* invalid("The statement is gone.");
   const personId = input.personId ?? owner.personId;
   const anotherOwner = !ownsAgent({ ownerPersonId: owner.personId }, personId);
-  if (anotherOwner && !(yield* mayActForAgentOwner(input.orgId, personId, owner.personId)))
+  if (
+    anotherOwner &&
+    (!(yield* holds(input.orgId, personId, "books")) ||
+      !(yield* ownerLevel(input.orgId, owner.personId)))
+  )
     return yield* invalid("That person can't answer this statement for this agent.");
+  const booksOnlyChat = (chatId: string) =>
+    sql<{ others: number; taskRecordId: string | null; wide: number }>`
+      SELECT (SELECT COUNT(*) FROM kin_chat_members m
+          WHERE m.org_id = c.org_id AND m.chat_id = c.chat_id AND m.principal_kind = 'person'
+            AND m.left_at IS NULL
+            AND m.person_id IS NOT (SELECT a.owner_person_id FROM kin_agents a
+              WHERE a.org_id = c.org_id AND a.agent_id = ${owner.agentId})
+            AND NOT ${sql.literal(holdsSql("m.org_id", "m.person_id", "books"))}) AS others,
+        c.task_record_id AS "taskRecordId",
+        (c.scope_id IS NOT NULL AND c.scope_id <> ${KIN_SCOPE_OWNERS}
+          AND c.scope_id NOT LIKE 'private:%') AS wide
+      FROM kin_chats c WHERE c.org_id = ${input.orgId} AND c.chat_id = ${chatId}
+      ORDER BY c.chat_id`.pipe(
+      Effect.map((rows) =>
+        rows.every((row) => row.others === 0 && row.taskRecordId === null && row.wide === 0),
+      ),
+    );
   const memberIn = (chatId: string) =>
     sql<{ memberId: string }>`SELECT member_id AS "memberId" FROM kin_chat_members
       WHERE org_id = ${input.orgId} AND chat_id = ${chatId} AND principal_kind = 'person'
         AND person_id = ${personId} AND left_at IS NULL ORDER BY member_id`;
-  const shared =
-    card !== undefined &&
-    !(yield* ownerOnlyChat(
-      { orgId: input.orgId, agentId: KinAgentId.make(owner.agentId) },
-      card.chatId,
-    ));
+  const shared = card !== undefined && !(yield* booksOnlyChat(card.chatId));
   const onCard = card !== undefined && !shared && !anotherOwner;
   let target = onCard ? card.chatId : undefined;
   if (anotherOwner) {
@@ -144,8 +161,7 @@ export const tellLead = Effect.fn("KinStatements.tellLead")(function* (input: {
       { _tag: "person", orgId: input.orgId, personId },
       { orgId: input.orgId, agentId: owner.agentId },
     );
-    if (!(yield* ownerOnlyChat({ orgId: input.orgId, agentId: owner.agentId }, direct.chatId)))
-      return yield* noPrivateChat;
+    if (!(yield* booksOnlyChat(direct.chatId))) return yield* noPrivateChat;
     target = direct.chatId;
   } else if (target === undefined) {
     const [own] = yield* sql<{ chatId: KinChatId }>`SELECT owner_chat_id AS "chatId" FROM kin_leads
@@ -170,9 +186,10 @@ export const tellLead = Effect.fn("KinStatements.tellLead")(function* (input: {
       3_000,
     ),
   });
+  const ownerChat = !onCard && (yield* ownerLevel(input.orgId, personId));
   const message = yield* repo.insertMessage({
     orgId: input.orgId,
-    audience: onCard ? "chat" : "owner",
+    audience: ownerChat ? "owner" : "chat",
     chatId,
     messageId: KinMessageId.make(`kin-statement-tap:${input.statementId}:${input.tap}:${now}`),
     author: {

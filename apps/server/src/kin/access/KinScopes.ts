@@ -339,7 +339,9 @@ export const scopesOver = (sql: SqlClient.SqlClient): KinScopes["Service"] => {
       SELECT 'company', person_id, CASE WHEN top THEN 'admin' ELSE 'member' END FROM active
       UNION ALL SELECT 'owners', person_id, 'admin' FROM active WHERE top
       UNION ALL SELECT 'private:' || person_id, person_id, 'admin' FROM active
-      UNION ALL SELECT 'dept:finance', person_id, 'member' FROM active WHERE sees_money = 1
+      UNION ALL SELECT 'dept:finance', person_id, 'member' FROM active
+        WHERE sees_money = 1 OR EXISTS (SELECT 1 FROM kin_handovers bh
+          WHERE bh.org_id = ${orgId} AND bh.person_id = active.person_id AND bh.thing = 'books')
       UNION ALL SELECT 'dept:sales', person_id, 'member' FROM active WHERE sees_clients = 1
       UNION ALL SELECT 'dept:docs', person_id, 'member' FROM active WHERE sees_docs = 1
       UNION ALL SELECT s.scope_id, a.person_id, 'admin' FROM kin_scopes s JOIN active a ON a.top

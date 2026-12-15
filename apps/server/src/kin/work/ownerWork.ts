@@ -34,7 +34,8 @@ import * as SqlClient from "effect/sql/SqlClient";
 import type { PersonIdentity } from "../chat/KinIdentity.ts";
 import { sectionOnFor } from "../shell/KinShell.ts";
 import { taskWorkflowOrigin } from "../spaces/programs/origin.ts";
-import { mayActAsOwner, ownerLevelSql, requireOwnerLevel } from "../people/KinAccess.ts";
+import { mayActAsOwner, requireOwnerLevel } from "../people/KinAccess.ts";
+import { holds, holdsSql } from "../people/handoverRows.ts";
 import { KinIdentity } from "../chat/KinIdentity.ts";
 import { KinChatService } from "../chat/KinChatServiceKey.ts";
 import { readableFrom } from "../chat/sharing.ts";
@@ -146,6 +147,22 @@ export const theOwner = Effect.fn("KinWork.owner")(function* (
   return viewer.person;
 });
 
+/** The caller in this org when they hold `books` (owners hold every handover). */
+export const booksHolder = Effect.fn("KinWork.booksHolder")(function* (
+  people: ReadonlyArray<PersonIdentity>,
+  orgId: KinOrgId,
+) {
+  const { owner } = yield* KinIdentity;
+  const person = people.find((candidate) => candidate.orgId === orgId);
+  if (
+    person === undefined ||
+    person.orgId !== owner.orgId ||
+    !(yield* holds(orgId, person.personId, "books").pipe(Effect.mapError(() => ownerOnly)))
+  )
+    return yield* ownerOnly;
+  return person;
+});
+
 /** The caller in this org, and whether they are a teammate rather than owner-level. */
 export const viewerOf = Effect.fn("KinWork.viewer")(function* (
   people: ReadonlyArray<PersonIdentity>,
@@ -185,6 +202,27 @@ export const ownerAtSave = Effect.fn("KinWork.ownerAtSave")(function* (
 ) {
   if (person.orgId !== owner.orgId) return yield* ownerOnly;
   yield* requireOwnerLevel(person.orgId, person.personId, owner, ownerOnly).pipe(workFailure);
+});
+
+export const booksAtSave = Effect.fn("KinWork.booksAtSave")(function* (
+  person: PersonIdentity,
+  owner: PersonIdentity,
+) {
+  if (
+    person.orgId !== owner.orgId ||
+    !(yield* holds(person.orgId, person.personId, "books").pipe(workFailure))
+  )
+    return yield* ownerOnly;
+});
+
+/** The write and its answer run in one transaction; a `books` holder is asked again inside it. */
+export const asBooks = Effect.fn("KinWork.asBooks")(function* <A, R>(
+  person: PersonIdentity,
+  write: Effect.Effect<A, { readonly _tag: string }, R>,
+) {
+  const sql = yield* SqlClient.SqlClient;
+  const guard = Effect.flatMap(KinIdentity, ({ owner }) => booksAtSave(person, owner));
+  return yield* guard.pipe(Effect.andThen(write), sql.withTransaction, workFailure);
 });
 
 /** The write and its answer run in one transaction; an owner-level caller is asked again inside it. */
@@ -1982,27 +2020,60 @@ export const ownFiles = Effect.fn("KinWork.ownFiles")(function* (
     UNION SELECT b.attachment_id FROM kin_bill_reads b
     JOIN kin_people p ON p.org_id = b.org_id AND p.person_id = ${person.personId}
     WHERE b.org_id = ${person.orgId} AND b.attachment_id IN ${sql.in(added)}
-      AND ${sql.literal(ownerLevelSql("p.org_id", "p.person_id"))}`;
+      AND ${sql.literal(holdsSql("p.org_id", "p.person_id", "books"))}`;
   if (mine.length !== added.length)
     return yield* new KinChatError({ reason: "not_found", message: "No such file in your chats." });
 });
+
+const MONEY_SUGGESTION_LISTS: ReadonlySet<string> = new Set([
+  "quotes",
+  "invoices",
+  "expenses",
+  "receipts",
+  "credit_notes",
+]);
 
 /** Keeps a lead's suggestion: it counts as the owner's from now on. */
 export const confirm = Effect.fn("KinWork.confirm")(function* (
   people: ReadonlyArray<PersonIdentity>,
   input: KinWorkConfirmInput,
 ) {
-  const person = yield* theOwner(people, input.orgId);
+  const viewer = yield* viewerOf(people, input.orgId);
   const records = yield* KinRecords;
   // Read only to word the notices once the write is through; it decides nothing.
   const before = yield* records.get(input.orgId, input.key);
-  const shown = yield* change(
-    { person, teammate: false },
-    input.orgId,
-    input.key,
-    { confirmed: true },
-    input.rev,
-  );
+  const books =
+    viewer.teammate &&
+    before !== undefined &&
+    MONEY_SUGGESTION_LISTS.has(before.registerId) &&
+    (yield* holds(input.orgId, viewer.person.personId, "books").pipe(workFailure));
+  if (viewer.teammate && !books) return yield* ownerOnly;
+  const person = viewer.person;
+  const shown = books
+    ? yield* asBooks(
+        person,
+        Effect.gen(function* () {
+          const current = yield* records.get(input.orgId, input.key);
+          if (current === undefined || !MONEY_SUGGESTION_LISTS.has(current.registerId))
+            return yield* ownerOnly;
+          const row = yield* records.update(
+            input.orgId,
+            ownerWriter(person),
+            input.key,
+            { confirmed: true },
+            input.rev,
+          );
+          const detail = yield* records.detail(row, KIN_RECORD_CHANGES_CAP);
+          return yield* shownTo({ person, teammate: false }, detail, row, row, undefined, false);
+        }),
+      )
+    : yield* change(
+        { person, teammate: false },
+        input.orgId,
+        input.key,
+        { confirmed: true },
+        input.rev,
+      );
   yield* tellMoved(person, before, yield* records.get(input.orgId, input.key));
   return shown;
 });

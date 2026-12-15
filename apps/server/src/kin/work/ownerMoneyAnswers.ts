@@ -48,7 +48,15 @@ import { findBankList } from "./statements/bankList.ts";
 import { type AlertBalance, rejectedAlerts } from "./statements/bankAlerts.ts";
 import { KinRecords, requestHashOf } from "./KinRecords.ts";
 import { answeredByHand } from "./bills.ts";
-import { asViewer, dueMillis, ownFiles, ownerAtSave, ownerWriter, theOwner } from "./ownerWork.ts";
+import {
+  asBooks,
+  booksAtSave,
+  booksHolder,
+  dueMillis,
+  ownFiles,
+  ownerWriter,
+  theOwner,
+} from "./ownerWork.ts";
 import { isOwnerOnly, iso, notFound, type RecordRow, workFailure } from "./recordRows.ts";
 import { matchPartner as matchPartnerOf, partnersOwed } from "./partnersOwed.ts";
 import { ClaimedExpenseReceipt, listDef, presetList } from "./registers.ts";
@@ -290,7 +298,7 @@ export const setBudget = Effect.fn("KinMoneyAnswers.rpc.setBudget")(function* (
   people: ReadonlyArray<PersonIdentity>,
   input: KinMoneyBudgetSetInput,
 ) {
-  const person = yield* theOwner(people, input.orgId);
+  const person = yield* booksHolder(people, input.orgId);
   if (input.category === null && input.project === null)
     return yield* invalid("A budget is for a category, a project, or a category in a project.");
   if (input.limitMinor !== null) yield* countryFirst(input.orgId);
@@ -310,7 +318,7 @@ export const setBudget = Effect.fn("KinMoneyAnswers.rpc.setBudget")(function* (
       return yield* notFound(input.project);
     projectId = project.recordId;
   }
-  yield* asViewer(
+  yield* asBooks(
     person,
     setBudgetFor(
       input.orgId,
@@ -335,7 +343,7 @@ export const entryLines = Effect.fn("KinMoneyAnswers.rpc.entryLines")(function* 
   people: ReadonlyArray<PersonIdentity>,
   input: KinEntryLinesInput,
 ) {
-  yield* theOwner(people, input.orgId);
+  yield* booksHolder(people, input.orgId);
   const given = yield* entryInputs(input.orgId, input.key, { includeTypedDraft: true });
   // Lines are kept as they were given; an agent may have said a quantity or rate as a number.
   const said = Array.isArray(given.lines)
@@ -384,7 +392,7 @@ const draftDocument = Effect.fn("KinMoneyAnswers.draftDocument")(function* (
     title: recipe.title,
     requester: { _tag: "owner", personId: person.personId, writer: ownerWriter(person) },
     jobKey,
-    admit: ownerAtSave(person, (yield* KinIdentity).owner),
+    admit: booksAtSave(person, (yield* KinIdentity).owner),
   }).pipe(
     Effect.map((document) => ({
       invoice: invoice.key,
@@ -432,8 +440,8 @@ export const invoiceFromQuote = Effect.fn("KinMoneyAnswers.rpc.invoiceFromQuote"
   people: ReadonlyArray<PersonIdentity>,
   input: KinInvoiceFromQuoteInput,
 ) {
-  const person = yield* theOwner(people, input.orgId);
-  const made = yield* asViewer(person, draftFromQuote(input.orgId, ownerWriter(person), input.key));
+  const person = yield* booksHolder(people, input.orgId);
+  const made = yield* asBooks(person, draftFromQuote(input.orgId, ownerWriter(person), input.key));
   const recipe = yield* invoiceTemplate(input.orgId);
   if (recipe === undefined)
     return {
@@ -468,7 +476,7 @@ export const newInvoice = Effect.fn("KinMoneyAnswers.rpc.newInvoice")(function* 
   people: ReadonlyArray<PersonIdentity>,
   input: KinNewInvoiceInput,
 ) {
-  const person = yield* theOwner(people, input.orgId);
+  const person = yield* booksHolder(people, input.orgId);
   if ((input.client === undefined) === (input.billTo === undefined))
     return yield* invalid(
       "Say who the invoice is for: a client, or a name to bill. Nothing was saved.",
@@ -499,7 +507,7 @@ export const newInvoice = Effect.fn("KinMoneyAnswers.rpc.newInvoice")(function* 
     input.orgId,
     "invoices",
     yield* Clock.currentTimeMillis,
-    ownerAtSave(person, (yield* KinIdentity).owner),
+    booksAtSave(person, (yield* KinIdentity).owner),
   );
   const { amountConfirmed, ...request } = input;
   const total = linesBeforeTax(input.lines, yield* homeCurrency(input.orgId));
@@ -512,7 +520,7 @@ export const newInvoice = Effect.fn("KinMoneyAnswers.rpc.newInvoice")(function* 
     lines: input.lines,
     ...(input.gstRate === undefined ? {} : { gstRate: input.gstRate }),
   };
-  const invoice = yield* asViewer(
+  const invoice = yield* asBooks(
     person,
     Effect.gen(function* () {
       const { row } = yield* records.create(input.orgId, ownerWriter(person), {
@@ -557,12 +565,13 @@ const sameWord = (choices: ReadonlyArray<string>, given: string | undefined) =>
  * An expense typed by hand, Paid on its day or To pay when that is still ahead. The company's
  * Expenses list is made from its preset the first time, as a statement's expense makes it.
  */
+// oxlint-disable-next-line t3code/kin-viewer-scoped-reads -- booksHolder gates this write; the lookup only retries the caller's own clientRequestId.
 export const newExpense = Effect.fn("KinMoneyAnswers.rpc.newExpense")(function* (
   people: ReadonlyArray<PersonIdentity>,
   input: KinNewExpenseInput,
   uploader?: PendingUploadOwner,
 ) {
-  const person = yield* theOwner(people, input.orgId);
+  const person = yield* booksHolder(people, input.orgId);
   const { amountConfirmed, ...request } = input;
   yield* countryFirst(input.orgId);
   const upload = input.receiptUpload;
@@ -570,7 +579,7 @@ export const newExpense = Effect.fn("KinMoneyAnswers.rpc.newExpense")(function* 
   const originKey = `owner:${input.clientRequestId}`;
   const requestHash = requestHashOf(request);
   const save = (file?: KinAttachment) =>
-    asViewer(
+    asBooks(
       person,
       Effect.gen(function* () {
         const def = yield* presetList(input.orgId, "expenses", yield* Clock.currentTimeMillis);
@@ -629,7 +638,7 @@ export const newExpense = Effect.fn("KinMoneyAnswers.rpc.newExpense")(function* 
   if (Option.isNone(store) || uploader === undefined)
     return yield* invalid("Receipts can't be uploaded here.");
   // After a lost reply the first claim has already consumed the pending upload.
-  const [saved] = yield* asViewer(
+  const [saved] = yield* asBooks(
     person,
     sql<{ expense: KinRecordKey }>`
     SELECT key AS expense FROM kin_records WHERE org_id = ${input.orgId}
@@ -661,9 +670,9 @@ export const matchPartner = Effect.fn("KinMoneyAnswers.rpc.matchPartner")(functi
   people: ReadonlyArray<PersonIdentity>,
   input: KinMatchPartnerInput,
 ) {
-  const person = yield* theOwner(people, input.orgId);
+  const person = yield* booksHolder(people, input.orgId);
   // The teammate, the rows and their totals are read and written in one transaction.
-  const matched = yield* asViewer(
+  const matched = yield* asBooks(
     person,
     matchPartnerOf(
       input.orgId,

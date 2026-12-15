@@ -6,7 +6,7 @@ import * as Effect from "effect/Effect";
 import * as Layer from "effect/Layer";
 import * as SqlClient from "effect/sql/SqlClient";
 
-import { ownerLevel } from "../people/KinAccess.ts";
+import { holds } from "../people/handoverRows.ts";
 import { CREDIT_NOTE_TAP, KinRecords, type Writer } from "../work/KinRecords.ts";
 import { fieldText, parseFields } from "../work/lists.ts";
 import { dayIn } from "../work/money.ts";
@@ -94,7 +94,7 @@ const draft = Effect.fn("KinCreditNotes.draft")(function* (
         writer.view !== undefined ||
         writer.codingAgentKey !== undefined ||
         writer.actor._tag === "system" ||
-        (writer.actor._tag === "person" && !(yield* ownerLevel(orgId, writer.actor.personId)))
+        (writer.actor._tag === "person" && !(yield* holds(orgId, writer.actor.personId, "books")))
       )
         return yield* new KinChatError({
           reason: "not_allowed",
@@ -153,7 +153,7 @@ const authorized = Effect.fn("KinCreditNotes.authorized")(function* (
   if (
     writer.actor._tag !== "person" ||
     writer.codingAgentKey !== undefined ||
-    !(yield* ownerLevel(orgId, writer.actor.personId))
+    !(yield* holds(orgId, writer.actor.personId, "books"))
   )
     return yield* tapOnly;
   return { ...writer, creditNote: true } as const;

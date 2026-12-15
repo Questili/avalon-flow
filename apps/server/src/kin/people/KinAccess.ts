@@ -91,18 +91,6 @@ export const ownerLevel = Effect.fn("KinAccess.ownerLevel")(
   (orgId: KinOrgId, personId: KinPersonId) => mayDo(orgId, personId, "owner_level"),
 );
 
-export const mayActForAgentOwner = Effect.fn("KinAccess.mayActForAgentOwner")(function* (
-  orgId: KinOrgId,
-  personId: KinPersonId,
-  agentOwner: KinPersonId | undefined,
-) {
-  return (
-    agentOwner !== undefined &&
-    (yield* ownerLevel(orgId, personId)) &&
-    (personId === agentOwner || (yield* ownerLevel(orgId, agentOwner)))
-  );
-});
-
 /**
  * Whether an owner-level person asked this turn in person: every event that woke it is their own
  * message or card tap, passed on by no agent, their own act on a task (`OWN_TASK_ACT`), or their

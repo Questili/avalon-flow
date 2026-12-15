@@ -31,7 +31,7 @@ import {
 import { billingSenderOf } from "../../connections/MailSignals.ts";
 import { httpsLink, mailFileType, safeMailFileName } from "../../connections/MailTools.ts";
 import { cappedBackoffMs, HOUR_MS, MINUTE_MS } from "../../durations.ts";
-import { ownerLevelSql } from "../../people/KinAccess.ts";
+import { holdsSql } from "../../people/handoverRows.ts";
 import { sectionOnFor } from "../../shell/KinShell.ts";
 import { capText } from "../../text.ts";
 import { addMailBills, mailBillsReady } from "../bills.ts";
@@ -216,7 +216,7 @@ const readOne = Effect.fn("KinBillMail.readOne")(function* (
       ? Effect.undefined
       : sql<{ id: string }>`SELECT p.person_id AS id FROM kin_people p
       WHERE p.org_id = ${orgId} AND p.person_id = ${id} AND p.removed_at IS NULL
-        AND ${sql.literal(ownerLevelSql("p.org_id", "p.person_id"))}`.pipe(
+        AND ${sql.literal(holdsSql("p.org_id", "p.person_id", "books"))}`.pipe(
           Effect.map(([person]) =>
             person === undefined ? undefined : KinPersonId.make(person.id),
           ),

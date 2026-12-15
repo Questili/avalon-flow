@@ -63,6 +63,7 @@ import {
   ownsAgent,
   refuseKinOwn,
 } from "../people/KinAccess.ts";
+import { holds } from "../people/handoverRows.ts";
 import { approvedClient, approvedFor, DRAFT_LIST, recordMade } from "../questions/approval.ts";
 import {
   changeStampKey,
@@ -2139,10 +2140,16 @@ const make = Effect.gen(function* () {
     } satisfies StoredRepeat;
   });
 
-  /** Who keeps a suggestion: an owner-level person now, or an agent one asked in person. */
-  const mayKeep = Effect.fn("KinRecords.mayKeep")(function* (orgId: KinOrgId, writer: Writer) {
+  /** Who keeps a suggestion: an owner-level person (or `books` holder on money lists), or an agent one asked in person. */
+  const mayKeep = Effect.fn("KinRecords.mayKeep")(function* (
+    orgId: KinOrgId,
+    writer: Writer,
+    list?: string,
+  ) {
     if (writer.actor._tag === "person")
-      return yield* ownerLevel(orgId, writer.actor.personId).pipe(provideSql);
+      return list !== undefined && MONEY_LISTS.has(list)
+        ? yield* holds(orgId, writer.actor.personId, "books").pipe(provideSql)
+        : yield* ownerLevel(orgId, writer.actor.personId).pipe(provideSql);
     if (writer.actor._tag === "agent" && writer.wakeupId !== undefined)
       return yield* ownerLevelAsked(orgId, writer.actor.agentId, writer.wakeupId).pipe(provideSql);
     return false;
@@ -2180,7 +2187,7 @@ const make = Effect.gen(function* () {
     }
     if (list === "credit_notes" || !ISSUED_LISTS.has(list) || writer.actor._tag === "system")
       return true;
-    return yield* mayKeep(orgId, writer);
+    return yield* mayKeep(orgId, writer, list);
   });
 
   /**
@@ -3516,7 +3523,7 @@ const make = Effect.gen(function* () {
           patch.confirmed === true &&
           isSuggestion(row) &&
           (!agentExpense || state === "dropped") &&
-          (yield* mayKeep(orgId, writer));
+          (yield* mayKeep(orgId, writer, list));
         if (agentExpense && patch.confirmed === true && isSuggestion(row) && !keeping)
           return yield* invalid(
             "Nothing was changed: an agent doesn't keep a suggested expense. The owner or a co-owner keeps it in Money → Bills added → Keep.",
@@ -3525,7 +3532,9 @@ const make = Effect.gen(function* () {
           patch.confirmed === false &&
           !isSuggestion(row) &&
           writer.actor._tag === "person" &&
-          (yield* ownerLevel(orgId, writer.actor.personId).pipe(provideSql));
+          (MONEY_LISTS.has(list)
+            ? yield* holds(orgId, writer.actor.personId, "books").pipe(provideSql)
+            : yield* ownerLevel(orgId, writer.actor.personId).pipe(provideSql));
         // Until it is kept, a suggestion is issued, sent or paid by nobody; undoing its drop
         // puts back only what it was.
         if (
@@ -4500,7 +4509,7 @@ const make = Effect.gen(function* () {
       Effect.gen(function* () {
         if (
           writer.actor._tag !== "person" ||
-          !(yield* ownerLevel(orgId, writer.actor.personId).pipe(provideSql))
+          !(yield* holds(orgId, writer.actor.personId, "books").pipe(provideSql))
         )
           return yield* new KinChatError({
             reason: "not_allowed",

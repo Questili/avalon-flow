@@ -731,7 +731,9 @@ it.effect.each(["direct", "group"])(
       assert.strictEqual(yield* admitted, !group);
       if (group) yield* giveBooks(arjun);
       assert.isTrue(yield* admitted);
-      assert.isFalse(yield* toolAdmitted(turn, "money_query", {}));
+      // Holding `books` also lets them read Money while recording, never unrelated handovers.
+      assert.isTrue(yield* toolAdmitted(turn, "money_query", {}));
+      assert.isFalse(yield* toolAdmitted(turn, "company_profile", {}));
     }).pipe(Effect.provide(layer)),
 );
 
@@ -744,7 +746,7 @@ it.effect(
       const home = yield* chat.createDirect(arjun, { orgId, agentId });
       const lead = yield* askTurn("Ask about this payment", home.chatId, arjun);
       yield* giveBooks(zoya);
-      const { ready } = yield* FIXTURES["money.record_payment"]({ ...env, lead });
+      const { ready, witness } = yield* FIXTURES["money.record_payment"]({ ...env, lead });
       const plan = yield* drawPayment(orgId, ready.input.target, yield* drawOf(lead));
       const { target } = yield* askRecipient(lead, home.chatId, undefined, true);
       const result = yield* asks.open({
@@ -805,8 +807,10 @@ it.effect(
       assert.isEmpty(yield* asks.waiting(zoya));
       assert.propertyVal(yield* Effect.flip(chat.act([zoya], tap)), "reason", "not_found");
       yield* giveBooks(zoya);
-      // A protected card also needs a live holder to decline. Confirm is exercised at the catalogue below.
-      yield* chat.act([zoya], { ...tap, value: "option-2" });
+      // Confirming the card runs the sealed payment through `Operations` (`money.confirm`) end to end.
+      const before = yield* witness;
+      yield* chat.act([zoya], tap);
+      assert.notDeepEqual(yield* witness, before);
       assert.isEmpty(yield* asks.waiting(rhea));
     }).pipe(tidewater, Effect.provide(withConnections)),
 );

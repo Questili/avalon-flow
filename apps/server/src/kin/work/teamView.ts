@@ -72,14 +72,21 @@ export const bankRow = (sql: SqlClient.SqlClient) =>
   sql`(r.register_id = 'bank_transactions' OR EXISTS (SELECT 1 FROM kin_registers bk
     WHERE bk.org_id = r.org_id AND bk.register_id = r.register_id AND bk.bank_register = 1))`;
 
-/** A place the owner switched on for this person (`kin_people.sees_*`). */
+/** A place the owner switched on for this person (`kin_people.sees_*`); `books` reads Money too. */
 const placeOn = (
   sql: SqlClient.SqlClient,
   personId: KinPersonId | Statement.Fragment,
   place: "sees_clients" | "sees_docs" | "sees_money",
-) =>
-  sql`EXISTS (SELECT 1 FROM kin_people sp WHERE sp.org_id = r.org_id AND sp.person_id = ${typeof personId === "string" ? stableBinding(sql, personId) : personId}
-    AND sp.${sql.literal(place)} = 1 AND sp.removed_at IS NULL)`;
+) => {
+  const person = typeof personId === "string" ? stableBinding(sql, personId) : personId;
+  return place === "sees_money"
+    ? sql`EXISTS (SELECT 1 FROM kin_people sp WHERE sp.org_id = r.org_id AND sp.person_id = ${person}
+        AND sp.removed_at IS NULL AND (sp.sees_money = 1
+          OR EXISTS (SELECT 1 FROM kin_handovers bh WHERE bh.org_id = sp.org_id
+            AND bh.person_id = sp.person_id AND bh.thing = 'books')))`
+    : sql`EXISTS (SELECT 1 FROM kin_people sp WHERE sp.org_id = r.org_id AND sp.person_id = ${person}
+        AND sp.${sql.literal(place)} = 1 AND sp.removed_at IS NULL)`;
+};
 
 const listMoneyFor = (
   sql: SqlClient.SqlClient,
@@ -332,10 +339,12 @@ export const peopleSeeingMoney = Effect.fn("KinTeamView.peopleSeeingMoney")(func
   const ids = [...new Set(people)];
   if (ids.length === 0) return new Set<string>();
   const sql = yield* SqlClient.SqlClient;
-  const rows = yield* sql<{ id: string }>`SELECT person_id AS id FROM kin_people
-    WHERE org_id = ${orgId} AND person_id IN ${sql.in(ids)}
-      AND removed_at IS NULL AND sees_money = 1
-    ORDER BY person_id`;
+  const rows = yield* sql<{ id: string }>`SELECT p.person_id AS id FROM kin_people p
+    WHERE p.org_id = ${orgId} AND p.person_id IN ${sql.in(ids)}
+      AND p.removed_at IS NULL
+      AND (p.sees_money = 1 OR EXISTS (SELECT 1 FROM kin_handovers bh
+        WHERE bh.org_id = p.org_id AND bh.person_id = p.person_id AND bh.thing = 'books'))
+    ORDER BY p.person_id`;
   return new Set(rows.map((row) => row.id));
 });
 
@@ -406,7 +415,9 @@ const fileOwnerHas = (
 ) =>
   sql`EXISTS (SELECT 1 FROM kin_people sp WHERE sp.org_id = s.org_id
     AND sp.person_id = ${typeof personId === "string" ? stableBinding(sql, personId) : personId}
-    AND sp.${sql.literal(place)} = 1)`;
+    AND (sp.${sql.literal(place)} = 1 OR (sp.removed_at IS NULL
+      AND EXISTS (SELECT 1 FROM kin_handovers bh WHERE bh.org_id = sp.org_id
+        AND bh.person_id = sp.person_id AND bh.thing = 'books'))))`;
 /**
  * The client, project or task `r` behind a folder, as this person reaches it: a task by Work's
  * own rule, so only who sees the task sees its folder, its holder whatever they labelled; a
@@ -846,20 +857,24 @@ export const placesOf = Effect.fn("KinTeamView.placesOf")(function* (
   personId: KinPersonId,
 ) {
   const sql = yield* SqlClient.SqlClient;
-  const [row] = yield* sql<{ clients: number; money: number }>`SELECT
-      sees_clients AS clients, sees_money AS money
-    FROM kin_people WHERE org_id = ${orgId} AND person_id = ${personId} AND removed_at IS NULL`;
+  const [row] = yield* sql<{ clients: number; money: number; books: number }>`SELECT
+      p.sees_clients AS clients, p.sees_money AS money,
+      EXISTS (SELECT 1 FROM kin_handovers bh WHERE bh.org_id = p.org_id
+        AND bh.person_id = p.person_id AND bh.thing = 'books') AS books
+    FROM kin_people p WHERE p.org_id = ${orgId} AND p.person_id = ${personId} AND p.removed_at IS NULL`;
   const leads = yield* ledProjects(orgId, personId);
   // Removed, they have no place, whatever project still names them.
   const lead = row !== undefined && leads.length > 0;
+  const seesMoney = row?.money === 1 || row?.books === 1;
   return {
     clients: row?.clients === 1,
-    money: row?.money === 1,
+    money: seesMoney,
+    moneySwitch: row?.money === 1,
     leads,
-    /** Whether they have the place at all: switched on, or leading a project that has one. */
+    /** Whether they have the place at all: switched on, holding `books`, or leading a project. */
     reaches: {
       clients: row?.clients === 1 || lead,
-      money: row?.money === 1 || lead,
+      money: seesMoney || lead,
     },
   };
 });

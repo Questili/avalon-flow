@@ -17,7 +17,9 @@ import * as SqlClient from "effect/sql/SqlClient";
 
 import { turnChat } from "../../lead/Audience.ts";
 import { MONEY_IN_CHECK_REFUSAL, toolAdmitted } from "../../lead/SharedTools.ts";
+import { typedSql } from "../../chat/keySent.ts";
 import { ownerLevelAsked } from "../../people/KinAccess.ts";
+import { holdsSql } from "../../people/handoverRows.ts";
 import { leadTool, type Lead } from "../leadWork.ts";
 import { parseFields } from "../lists.ts";
 import { dayIn, formatMinor } from "../money.ts";
@@ -506,13 +508,33 @@ export const checkMoneyIn = Effect.fn("KinMoneyInCheck.snapshot")(function* (
   return yield* readCheck(orgId, input, now).pipe(sql.withTransaction, readOnly);
 });
 
+const booksAsked = Effect.fn("KinMoneyInCheck.booksAsked")(function* (
+  orgId: KinOrgId,
+  agentId: string,
+  wakeupId: string,
+) {
+  if (yield* ownerLevelAsked(orgId, agentId, wakeupId)) return true;
+  const sql = yield* SqlClient.SqlClient;
+  const rows = yield* sql<{ direct: number }>`SELECT COALESCE(
+      e.tag IN ('chat.message', 'widget.action') AND json_extract(e.json, '$.origin') IS NULL
+        AND m.chat_id = json_extract(e.json, '$.chatId') AND ${sql.literal(typedSql("m"))}
+        AND ${sql.literal(holdsSql("m.org_id", "m.author_person_id", "books"))}, 0) AS direct
+    FROM kin_events e
+    LEFT JOIN kin_messages m ON m.org_id = e.org_id AND e.tag IN ('chat.message', 'widget.action')
+      AND m.message_id = json_extract(e.json, '$.messageId')
+      AND (m.kind = 'widget_action') = (e.tag = 'widget.action')
+    WHERE e.org_id = ${orgId} AND e.agent_id = ${agentId} AND e.wakeup_id = ${wakeupId}
+    ORDER BY e.event_id`;
+  return rows.length > 0 && rows.every((row) => row.direct === 1);
+});
+
 const decodeState = Schema.decodeUnknownOption(Schema.fromJsonString(KinMoneyInCheckCard));
 const checkChat = Effect.fn("KinMoneyInCheck.chat")(function* (lead: Lead, input: Input) {
   const chat = yield* turnChat(lead);
   if (
     chat?.asked !== true ||
     !(yield* toolAdmitted(lead, TYPE, input)) ||
-    !(yield* ownerLevelAsked(lead.orgId, lead.agentId, lead.wakeupId))
+    !(yield* booksAsked(lead.orgId, lead.agentId, lead.wakeupId))
   )
     return yield* new KinChatError({ reason: "not_allowed", message: MONEY_IN_CHECK_REFUSAL });
   return chat.chatId;

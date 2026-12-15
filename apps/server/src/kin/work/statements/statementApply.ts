@@ -17,7 +17,8 @@ import * as Option from "effect/Option";
 import * as Schema from "effect/Schema";
 import * as SqlClient from "effect/sql/SqlClient";
 
-import { mayActForAgentOwner } from "../../people/KinAccess.ts";
+import { ownerLevel } from "../../people/KinAccess.ts";
+import { holds } from "../../people/handoverRows.ts";
 import { KinRefreshObserver } from "../../chat/KinRefreshHub.ts";
 import { REFUSAL_WORDS } from "../../refusalWords.ts";
 import { KinRecords, type Writer } from "../KinRecords.ts";
@@ -160,7 +161,11 @@ const ownersReview = Effect.fn("KinStatements.ownersReview")(function* (
   if (stored === undefined)
     return yield* new KinChatError({ reason: "not_found", message: "No such statement." });
   const agentOwner = yield* ownerOf(input.orgId, stored.agentId);
-  if (!(yield* mayActForAgentOwner(input.orgId, personId, agentOwner)))
+  const mayAct =
+    agentOwner !== undefined &&
+    (yield* holds(input.orgId, personId, "books")) &&
+    (personId === agentOwner || (yield* ownerLevel(input.orgId, agentOwner)));
+  if (!mayAct)
     return yield* new KinChatError({
       reason: "not_allowed",
       message: `Only this agent's owner can ${what}.`,
@@ -861,10 +866,11 @@ export const undoStatement = Effect.fn("KinStatements.undo")(function* (input: {
       if (stored === undefined)
         return yield* new KinChatError({ reason: "not_found", message: "No such statement." });
       const agentOwner = yield* ownerOf(input.orgId, stored.agentId);
-      if (
-        agentOwner === undefined ||
-        !(yield* mayActForAgentOwner(input.orgId, input.personId, agentOwner))
-      )
+      const mayAct =
+        agentOwner !== undefined &&
+        (yield* holds(input.orgId, input.personId, "books")) &&
+        (input.personId === agentOwner || (yield* ownerLevel(input.orgId, agentOwner)));
+      if (!mayAct)
         return yield* new KinChatError({
           reason: "not_allowed",
           message: "Only this agent's owner can undo this statement.",

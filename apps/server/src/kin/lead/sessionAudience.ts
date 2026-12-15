@@ -25,7 +25,9 @@ export const sessionAudience = Effect.fn("KinSessionAudience.read")(
         const members = yield* sql<{ person: string | null; access: string | null }>`
     SELECT m.member_id, m.person_id AS person, m.role, m.joined_at,
       m.joined_seq, CASE WHEN p.person_id IS NULL THEN NULL ELSE ${sql.literal(accessSql("p"))} END AS access,
-      p.removed_at, p.sees_clients, p.sees_money
+      p.removed_at, p.sees_clients, p.sees_money,
+      EXISTS (SELECT 1 FROM kin_handovers bh WHERE bh.org_id = p.org_id
+        AND bh.person_id = p.person_id AND bh.thing = 'books') AS holds_books
     FROM kin_chat_members m LEFT JOIN kin_people p ON p.org_id = m.org_id AND p.person_id = m.person_id
     WHERE m.org_id = ${orgId} AND m.chat_id = ${chatId} AND m.left_at IS NULL
       AND m.principal_kind = 'person'

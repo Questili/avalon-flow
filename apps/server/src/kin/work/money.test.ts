@@ -56,8 +56,12 @@ import { HandlersLayer } from "../../mcp/McpToolAccess.ts";
 import { ThreadManagementService } from "../../orchestration-v2/ThreadManagementService.ts";
 import { pairSession } from "../auth/ProofKeySessions.testkit.ts";
 import { KinChatService } from "../chat/KinChatService.ts";
+import * as KinChatHub from "../chat/KinChatHub.ts";
 import * as KinChatRepository from "../chat/KinChatRepository.ts";
+import * as KinRefreshHub from "../chat/KinRefreshHub.ts";
 import { KinIdentity, type PersonIdentity } from "../chat/KinIdentity.ts";
+import * as Operations from "../operations/Operations.ts";
+import * as Handovers from "../people/KinHandovers.ts";
 import { environment } from "../chat/TaskCard.testkit.ts";
 import { authorityLayer } from "../chat/WakeupAuthority.testkit.ts";
 import type { Services } from "../KinServer.ts";
@@ -11296,4 +11300,212 @@ it.effect.each([
         [[["INV-997", true]], [["INV-997", true]], []],
       );
     }).pipe(Effect.provide(layer)),
+);
+
+const booksHandoverLayer = Layer.effect(Handovers.KinHandovers, Handovers.make).pipe(
+  Layer.provideMerge(Operations.layer),
+  Layer.provideMerge(KinChatHub.layer),
+  Layer.provideMerge(KinChatRepository.layer),
+  Layer.provideMerge(KinRefreshHub.layer),
+  Layer.provideMerge(layer),
+);
+
+it.effect(
+  "a books holder issues, records payment, voids and confirms a payment card; taking books back stops all of it at once",
+  () =>
+    Effect.gen(function* () {
+      yield* seed;
+      yield* TestClock.setTime(NOW);
+      const sql = yield* SqlClient.SqlClient;
+      const handovers = yield* Handovers.KinHandovers;
+      const zoya = KinPersonId.make("zoya");
+      const ravi = KinPersonId.make("ravi");
+      yield* sql`INSERT INTO kin_people (person_id, org_id, handle, display_name, created_at, access, sees_money)
+        VALUES (${zoya}, ${orgId}, 'zoya', 'Zoya', ${at}, 'member', 0),
+               (${ravi}, ${orgId}, 'ravi', 'Ravi', ${at}, 'member', 0)`;
+      yield* scopesNamed(orgId);
+      const asPerson = (personId: KinPersonId): ReadonlyArray<PersonIdentity> => [
+        { _tag: "person", orgId, personId },
+      ];
+      const sourceEventId = yield* turn(1, "Draft three invoices for Juniper Cold Chain");
+      yield* LeadWork.create(scope, {
+        sourceEventId,
+        records: [{ list: "clients", title: "Juniper Cold Chain" }],
+      });
+      yield* LeadWork.create(scope, {
+        sourceEventId,
+        records: [
+          {
+            list: "invoices",
+            title: "First",
+            client: "Juniper Cold Chain",
+            amount: "50k",
+            date: "2026-10-01",
+          },
+          {
+            list: "invoices",
+            title: "Second",
+            client: "Juniper Cold Chain",
+            amount: "60k",
+            date: "2026-10-02",
+          },
+          {
+            list: "invoices",
+            title: "Third",
+            client: "Juniper Cold Chain",
+            amount: "70k",
+            date: "2026-10-03",
+          },
+        ],
+      });
+
+      // Without books (and without sees_money), Zoya is refused everywhere.
+      assert.strictEqual(
+        (yield* OwnerMoney.money(asPerson(zoya), { orgId }).pipe(Effect.flip)).reason,
+        "not_allowed",
+      );
+      assert.strictEqual(
+        (yield* OwnerMoney.issue(asPerson(zoya), {
+          orgId,
+          key: KinRecordKey.make("INV-1"),
+        }).pipe(Effect.flip)).reason,
+        "not_allowed",
+      );
+
+      // Hand Zoya `books` (keeping sees_money = 0).
+      yield* handovers.give(
+        { orgId, personId: ownerId, via: "rpc" },
+        { orgId, personId: zoya, thing: "books" },
+      );
+
+      // Even without sees_money, a books holder reads Money to record against it.
+      const summary = yield* OwnerMoney.money(asPerson(zoya), { orgId });
+      assert.isDefined(summary.asOf);
+      // Ravi (without books) is still refused.
+      assert.strictEqual(
+        (yield* OwnerMoney.money(asPerson(ravi), { orgId }).pipe(Effect.flip)).reason,
+        "not_allowed",
+      );
+
+      // Zoya issues INV-1 and INV-2, records a payment on INV-1, and voids INV-2.
+      const issued1 = yield* OwnerMoney.issue(asPerson(zoya), {
+        orgId,
+        key: KinRecordKey.make("INV-1"),
+      });
+      assert.isNotNull(issued1.number);
+      assert.strictEqual(issued1.state, "waiting");
+
+      const paid = yield* OwnerMoney.recordPayment(asPerson(zoya), {
+        orgId,
+        key: KinRecordKey.make("INV-1"),
+        amount: { minor: 2_000_000, currency: "INR" },
+        paidOn: "2026-10-05",
+        clientRequestId: "books-pay-1",
+      });
+      assert.strictEqual(paid.payments?.[0]?.amount.minor, 2_000_000);
+
+      const issued2 = yield* OwnerMoney.issue(asPerson(zoya), {
+        orgId,
+        key: KinRecordKey.make("INV-2"),
+      });
+      assert.isNotNull(issued2.number);
+      const voided2 = yield* OwnerMoney.voidEntry(asPerson(zoya), {
+        orgId,
+        key: KinRecordKey.make("INV-2"),
+      });
+      assert.strictEqual(voided2.state, "dropped");
+
+      // Teammate without books is still refused on issue, payment, and void.
+      assert.strictEqual(
+        (yield* OwnerMoney.issue(asPerson(ravi), {
+          orgId,
+          key: KinRecordKey.make("INV-3"),
+        }).pipe(Effect.flip)).reason,
+        "not_allowed",
+      );
+      assert.strictEqual(
+        (yield* OwnerMoney.recordPayment(asPerson(ravi), {
+          orgId,
+          key: KinRecordKey.make("INV-1"),
+          amount: { minor: 100_000, currency: "INR" },
+          paidOn: "2026-10-06",
+          clientRequestId: "ravi-pay-1",
+        }).pipe(Effect.flip)).reason,
+        "not_allowed",
+      );
+      assert.strictEqual(
+        (yield* OwnerMoney.voidEntry(asPerson(ravi), {
+          orgId,
+          key: KinRecordKey.make("INV-1"),
+        }).pipe(Effect.flip)).reason,
+        "not_allowed",
+      );
+
+      // A payment proposal card: Ravi cannot confirm it; Zoya's tap confirms it and records money.confirm.
+      const drawn1 = yield* LeadMoney.payment(scope, {
+        sourceEventId,
+        key: "INV-1",
+        amount: "10k",
+        paidOn: "2026-10-07",
+      });
+      if (!("status" in drawn1) || drawn1.status !== "proposed")
+        return assert.fail("expected a payment card");
+      assert.strictEqual(
+        (yield* agentPaymentTap(orgId, ravi, drawn1.proposal).pipe(Effect.flip)).reason,
+        "not_allowed",
+      );
+      const tapped = yield* agentPaymentTap(orgId, zoya, drawn1.proposal);
+      assert.strictEqual(tapped?._tag, "paid");
+      const [op] = yield* sql<{ status: string; tappedBy: string }>`SELECT status,
+          tapped_by AS "tappedBy" FROM kin_operations
+        WHERE org_id = ${orgId} AND operation = 'money.confirm' ORDER BY at DESC LIMIT 1`;
+      assert.deepStrictEqual(op, { status: "ok", tappedBy: zoya });
+
+      // Take `books` back: every service write, Money read, and payment card tap stops at once.
+      yield* handovers.takeBack(
+        { orgId, personId: ownerId, via: "rpc" },
+        { orgId, personId: zoya, thing: "books" },
+      );
+
+      assert.strictEqual(
+        (yield* OwnerMoney.money(asPerson(zoya), { orgId }).pipe(Effect.flip)).reason,
+        "not_allowed",
+      );
+      assert.strictEqual(
+        (yield* OwnerMoney.issue(asPerson(zoya), {
+          orgId,
+          key: KinRecordKey.make("INV-3"),
+        }).pipe(Effect.flip)).reason,
+        "not_allowed",
+      );
+      assert.strictEqual(
+        (yield* OwnerMoney.recordPayment(asPerson(zoya), {
+          orgId,
+          key: KinRecordKey.make("INV-1"),
+          amount: { minor: 500_000, currency: "INR" },
+          paidOn: "2026-10-08",
+          clientRequestId: "books-pay-after-takeback",
+        }).pipe(Effect.flip)).reason,
+        "not_allowed",
+      );
+      assert.strictEqual(
+        (yield* OwnerMoney.voidEntry(asPerson(zoya), {
+          orgId,
+          key: KinRecordKey.make("INV-1"),
+        }).pipe(Effect.flip)).reason,
+        "not_allowed",
+      );
+      const drawn2 = yield* LeadMoney.payment(scope, {
+        sourceEventId,
+        key: "INV-1",
+        amount: "5k",
+        paidOn: "2026-10-09",
+      });
+      if (!("status" in drawn2) || drawn2.status !== "proposed")
+        return assert.fail("expected a second payment card");
+      assert.strictEqual(
+        (yield* agentPaymentTap(orgId, zoya, drawn2.proposal).pipe(Effect.flip)).reason,
+        "not_allowed",
+      );
+    }).pipe(Effect.provide(booksHandoverLayer)),
 );

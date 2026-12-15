@@ -204,7 +204,7 @@ export const offer = Effect.fn("KinBillSenders.offerCards")(function* (
           source: "host",
           orgId,
           agentId: reader.agentId,
-          to: { level: "owner" },
+          to: { holders: "books" },
           about: [address],
           clientId: `kin-bill-sender:${address}`,
           render: () => {

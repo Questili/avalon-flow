@@ -12,6 +12,7 @@ import {
   KinOrgId,
   KinRpcs,
   RpcScopeAuthorization,
+  kinHandoverAccess,
   kinRpcAccess,
   WsRpcGroup,
 } from "@t3tools/contracts";
@@ -326,6 +327,27 @@ it.layer(accessLayer)("KIN_RPC_ACCESS", (it) => {
           VALUES (${orgId}, 'meera', 'agents', 'kin-default-owner', 0)`;
         assert.isTrue(yield* allowed("meera", defaults));
         yield* sql`DELETE FROM kin_handovers WHERE person_id = 'meera'`;
+        const booksRpcs = [
+          "kin.work.issue",
+          "kin.work.recordPayment",
+          "kin.work.void",
+          "kin.bills.keepRead",
+          "kin.bankSenders.add",
+          "kin.billSenders.approve",
+          "kin.work.answerCountryCard",
+        ] as const;
+        for (const method of booksRpcs) {
+          assert.strictEqual(kinRpcAccess(method), kinHandoverAccess("books"));
+          assert.isFalse(yield* allowed("meera", method), `${method} without books`);
+        }
+        yield* sql`INSERT INTO kin_handovers (org_id, person_id, thing, given_by, given_at)
+          VALUES (${orgId}, 'meera', 'books', 'kin-default-owner', 0)`;
+        for (const method of booksRpcs)
+          assert.isTrue(yield* allowed("meera", method), `${method} with books`);
+        assert.isFalse(yield* allowed("meera", "kin.work.setCompanyProfile"));
+        yield* sql`DELETE FROM kin_handovers WHERE person_id = 'meera'`;
+        for (const method of booksRpcs)
+          assert.isFalse(yield* allowed("meera", method), `${method} after takeBack`);
         const daily = "kin.host.cacheDaily";
         assert.include(table.owner, daily);
         assert.notInclude(table.member, daily);
@@ -351,6 +373,12 @@ it.layer(accessLayer)("KIN_RPC_ACCESS", (it) => {
           "kin.work.statementSelect",
           "kin.work.statementRows",
         ] as const;
+        const statementRows = new Set([
+          "kin.work.statementApply",
+          "kin.work.statementUndo",
+          "kin.work.statementSelect",
+          "kin.work.statementRows",
+        ]);
         const unpairedApiSession = {
           ...session("unpaired-api"),
           method: "bearer-access-token" as const,
@@ -380,7 +408,8 @@ it.layer(accessLayer)("KIN_RPC_ACCESS", (it) => {
         assert.deepStrictEqual(
           ownerLevelRows.filter(
             (method) =>
-              kinRpcAccess(method) !== "owner_level" ||
+              kinRpcAccess(method) !==
+                (statementRows.has(method) ? kinHandoverAccess("books") : "owner_level") ||
               !table.coOwner.includes(method) ||
               table.member.includes(method),
           ),
@@ -400,7 +429,7 @@ it.layer(accessLayer)("KIN_RPC_ACCESS", (it) => {
           "kin.work.unapplyCredit",
           "kin.work.draftCreditNote",
         ] as const) {
-          assert.strictEqual(kinRpcAccess(method), "owner_level");
+          assert.strictEqual(kinRpcAccess(method), kinHandoverAccess("books"));
           assert.strictEqual(CLIENT_GUARDED_RPC_SCOPES[method], AuthKinChatScope);
         }
         for (const method of [

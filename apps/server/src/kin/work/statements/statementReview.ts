@@ -28,7 +28,7 @@ import { resolveAttachmentPathById } from "../../../attachmentStore.ts";
 import { billedParty } from "../billTo.ts";
 import * as ServerSecretStore from "../../../auth/ServerSecretStore.ts";
 import * as ServerConfig from "../../../config.ts";
-import { ownerLevel } from "../../people/KinAccess.ts";
+import { holds } from "../../people/handoverRows.ts";
 import { KinRefreshObserver } from "../../chat/KinRefreshHub.ts";
 import { KinChatRepository } from "../../chat/KinChatRepository.ts";
 import { choiceCardState } from "../../widgets/choiceCard.ts";
@@ -804,7 +804,7 @@ export const answerCurrencyCard = Effect.fn("KinStatements.answerCurrency")(func
   const statementId = input.widgetId.slice(CURRENCY_CARD.length).split(":")[0]!;
   const stored = yield* statementRow(input.orgId, statementId);
   if (stored === undefined) return;
-  if (!(yield* ownerLevel(input.orgId, KinPersonId.make(input.personId))))
+  if (!(yield* holds(input.orgId, KinPersonId.make(input.personId), "books")))
     return yield* new KinChatError({
       reason: "not_allowed",
       message: "Only the owner or a co-owner picks a statement's currency.",

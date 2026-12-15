@@ -1,4 +1,9 @@
-import { kinRpcAccess, type KinBillSendersResult, type KinOrgId } from "@t3tools/contracts";
+import {
+  kinHandoverAccess,
+  kinRpcAccess,
+  type KinBillSendersResult,
+  type KinOrgId,
+} from "@t3tools/contracts";
 import { describe, expect, it } from "vite-plus/test";
 
 import { kinPermission } from "./kinAccess.ts";
@@ -210,10 +215,10 @@ describe("adding a billing sender", () => {
 });
 
 describe("who sees billing senders", () => {
-  it("guards every method at owner level: owners and co-owners in, teammates out", () => {
+  it("guards every method at handover:books: owners and co-owners in, teammates without books out", () => {
     for (const method of Object.values(KIN_BILL_SENDER_METHODS)) {
       const access = kinRpcAccess(method);
-      expect(access).toBe("owner_level");
+      expect(access).toBe(kinHandoverAccess("books"));
       const as = (kind: "owner" | "co_owner" | "member" | null) =>
         kinPermission({ sessionKnown: true, scopesGranted: true, kind, access, failed: false });
       expect([as("owner"), as("co_owner"), as("member"), as(null)]).toEqual([

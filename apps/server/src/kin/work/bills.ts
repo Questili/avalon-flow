@@ -78,7 +78,7 @@ import { hashedEventId } from "../lead/eventIds.ts";
 import { KinEventQueue } from "../lead/KinEventQueue.ts";
 import { shownAsPicture } from "../lead/turn/content.ts";
 import { PDF_PAGE_IMAGES } from "../lead/turn/pdfPageImages.ts";
-import { ownerLevelSql, requireOwnerLevel } from "../people/KinAccess.ts";
+import { holdsSql } from "../people/handoverRows.ts";
 import { directChatWith } from "../triggers/deferralOrigin.ts";
 import { personNamed } from "../people/personNamed.ts";
 import { REFUSAL_WORDS } from "../refusalWords.ts";
@@ -98,7 +98,7 @@ import { billReader } from "./billReader.ts";
 import { KinRecords, type Writer } from "./KinRecords.ts";
 import { currencyDigits, dayIn, farAbove, largestIn } from "./money.ts";
 import { fold } from "./nameMatch.ts";
-import { asViewer, confirm, ownerOnly, theOwner, update } from "./ownerWork.ts";
+import { asBooks, booksAtSave, booksHolder, confirm, ownerWriter } from "./ownerWork.ts";
 import { payloadHashOf } from "../operations/ActionGateway.ts";
 import * as Operations from "../operations/Operations.ts";
 import { endOfDay, ownerZone, workFailure } from "./recordRows.ts";
@@ -1624,7 +1624,7 @@ export const add = Effect.fn("KinBills.add")(function* (
   },
   uploader: PendingUploadOwner,
 ) {
-  const person = yield* theOwner(people, input.orgId);
+  const person = yield* booksHolder(people, input.orgId);
   const inputHash = sha256(
     input.attachments
       .map((file) => file.id)
@@ -1733,7 +1733,7 @@ export const addFromMessage = Effect.fn("KinBills.addFromMessage")(function* (in
   const personId = found.value.author.personId;
   const [level] = yield* sql<{ ok: number }>`SELECT 1 AS ok FROM kin_people p
     WHERE p.org_id = ${input.orgId} AND p.person_id = ${personId} AND p.removed_at IS NULL
-      AND ${sql.literal(ownerLevelSql("p.org_id", "p.person_id"))}`;
+      AND ${sql.literal(holdsSql("p.org_id", "p.person_id", "books"))}`;
   if (level === undefined)
     return yield* new KinChatError({
       reason: "not_allowed",
@@ -1875,7 +1875,7 @@ const billSpeaker = Effect.fn("KinBills.billSpeaker")(function* (
     owner: number;
   }>`SELECT e.event_id AS id, m.message_id AS "messageId", m.chat_id AS "chatId",
       m.author_person_id AS "personId", m.body,
-      ${sql.literal(ownerLevelSql("m.org_id", "m.author_person_id"))} AS owner
+      ${sql.literal(holdsSql("m.org_id", "m.author_person_id", "books"))} AS owner
     FROM kin_wakeups w JOIN json_each(w.event_ids) j
     JOIN kin_events e ON e.org_id = w.org_id AND e.wakeup_id = w.wakeup_id
       AND e.event_id = j.value AND e.state = 'claimed'
@@ -3435,7 +3435,7 @@ export const list = Effect.fn("KinBills.list")(function* (
   people: ReadonlyArray<PersonIdentity>,
   input: KinBillsListInput,
 ) {
-  yield* theOwner(people, input.orgId);
+  yield* booksHolder(people, input.orgId);
   const sql = yield* SqlClient.SqlClient;
   const offset = input.cursor ?? 0;
   if (input.batchId !== undefined) {
@@ -3558,7 +3558,7 @@ const governedKeep = Effect.fn("KinBills.governedKeep")(function* <
   const { owner } = yield* KinIdentity;
   // The keeper's level, then the governed check, in one transaction: a refusal's row under the
   // request's own id rolls back with it, so a retry once allowed again still records.
-  const done = yield* requireOwnerLevel(orgId, person.personId, owner, ownerOnly).pipe(
+  const done = yield* booksAtSave(person, owner).pipe(
     Effect.andThen(
       ops.run(
         "bills.keep",
@@ -3595,7 +3595,7 @@ const governedKeep = Effect.fn("KinBills.governedKeep")(function* <
  */
 export const keepRead = Effect.fn("KinBills.keepRead")(
   function* (people: ReadonlyArray<PersonIdentity>, input: KinBillsKeepReadInput) {
-    const person = yield* theOwner(people, input.orgId);
+    const person = yield* booksHolder(people, input.orgId);
     const inputHash =
       input.expect === undefined
         ? input.batchId
@@ -3773,7 +3773,7 @@ export const addAnyway = Effect.fn("KinBills.addAnyway")(function* (
   input: KinBillsAddAnywayInput,
 ) {
   const { orgId, clientRequestId, sha256: hash } = input;
-  const person = yield* theOwner(people, orgId);
+  const person = yield* booksHolder(people, orgId);
   const { personId } = person;
   const inputHash = sha256(`addAnyway:${hash}`);
   const sql = yield* SqlClient.SqlClient;
@@ -3784,7 +3784,7 @@ export const addAnyway = Effect.fn("KinBills.addAnyway")(function* (
     target: hash,
     inputHash,
   } as const;
-  return yield* asViewer(
+  return yield* asBooks(
     person,
     Effect.gen(function* () {
       const stored = yield* storedAnswer(
@@ -3840,7 +3840,7 @@ export const keepEntered = Effect.fn("KinBills.keepEntered")(function* (
   input: KinBillsKeepEnteredInput,
 ) {
   const { orgId, clientRequestId, sha256: hash } = input;
-  const person = yield* theOwner(people, orgId);
+  const person = yield* booksHolder(people, orgId);
   const { personId } = person;
   const figures = enteredFigures(withCurrency(input.entered, yield* homeCurrency(orgId)));
   const normalized =
@@ -3863,7 +3863,7 @@ export const keepEntered = Effect.fn("KinBills.keepEntered")(function* (
     target: hash,
     inputHash,
   } as const;
-  return yield* asViewer(
+  return yield* asBooks(
     person,
     Effect.gen(function* () {
       // Both modes use one receipt namespace; older Add anyway answers used just the bill hash.
@@ -3916,9 +3916,9 @@ export const dismiss = Effect.fn("KinBills.dismiss")(function* (
   people: ReadonlyArray<PersonIdentity>,
   input: KinBillsDismissInput,
 ) {
-  const person = yield* theOwner(people, input.orgId);
+  const person = yield* booksHolder(people, input.orgId);
   const sql = yield* SqlClient.SqlClient;
-  return yield* asViewer(
+  return yield* asBooks(
     person,
     Effect.gen(function* () {
       const row = yield* billRow(input.orgId, input.sha256);
@@ -3952,7 +3952,7 @@ export const readAgain = Effect.fn("KinBills.readAgain")(function* (
   people: ReadonlyArray<PersonIdentity>,
   input: KinBillsReadAgainInput,
 ) {
-  const person = yield* theOwner(people, input.orgId);
+  const person = yield* booksHolder(people, input.orgId);
   if ((input.sha256 === undefined) === (input.batchId === undefined))
     return yield* invalid("Name one bill or one batch.");
   const sql = yield* SqlClient.SqlClient;
@@ -3969,7 +3969,7 @@ export const readAgain = Effect.fn("KinBills.readAgain")(function* (
     candidates.filter((row) => legacyCurrencyRead(row) === undefined).map(rowAttachment),
   );
   const readsByAttachment = new Map(candidates.map((row) => [row.attachmentId, row.reads]));
-  return yield* asViewer(
+  return yield* asBooks(
     person,
     Effect.gen(function* () {
       const rows = yield* selected;
@@ -4172,7 +4172,7 @@ const offerDuplicate = Effect.fn("KinBills.offerDuplicate")(function* (
     source: "host",
     orgId,
     agentId: KinAgentId.make(row.agentId),
-    to: { level: "owner" },
+    to: { holders: "books" },
     about: [`bill:${hash}`],
     clientId: `bill-review:${signature}`,
     render: () => ({
@@ -4202,9 +4202,15 @@ export const answerDuplicate = Effect.fn("KinBills.answerDuplicate")(function* (
   const match = yield* checkedDuplicate(orgId, plan);
   if (!match) return yield* invalid("These bills changed. Review them again.");
   const people = [{ _tag: "person" as const, orgId, personId }];
+  const person = yield* booksHolder(people, orgId);
+  const records = yield* KinRecords;
   const { old } = match;
   const existing = { orgId, key: KinRecordKey.make(old.key), rev: old.rev };
-  if (plan.keep === "new") yield* update(people, { ...existing, state: "dropped" });
+  if (plan.keep === "new")
+    yield* asBooks(
+      person,
+      records.update(orgId, ownerWriter(person), existing.key, { state: "dropped" }, existing.rev),
+    );
   else if (!old.confirmed) yield* confirm(people, existing);
   if (plan.keep === "existing") {
     yield* dismiss(people, { orgId, sha256: plan.hash });

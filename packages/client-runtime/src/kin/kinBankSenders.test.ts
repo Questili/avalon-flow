@@ -1,4 +1,9 @@
-import { kinRpcAccess, type KinBankSendersResult, type KinOrgId } from "@t3tools/contracts";
+import {
+  kinHandoverAccess,
+  kinRpcAccess,
+  type KinBankSendersResult,
+  type KinOrgId,
+} from "@t3tools/contracts";
 import { describe, expect, it } from "vite-plus/test";
 
 import { kinPermission } from "./kinAccess.ts";
@@ -402,10 +407,10 @@ describe("kinBankSenderRowView", () => {
 });
 
 describe("bank senders permission gating", () => {
-  it("guards all three RPCs at owner_level so teammates are refused and owners/co-owners are granted", () => {
+  it("guards bank sender RPCs at handover:books so teammates without books are refused and owners/co-owners are granted", () => {
     for (const method of Object.values(KIN_BANK_SENDER_METHODS)) {
       const access = kinRpcAccess(method);
-      expect(access).toBe("owner_level");
+      expect(access).toBe(kinHandoverAccess("books"));
       expect(
         kinPermission({
           sessionKnown: true,

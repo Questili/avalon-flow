@@ -52,7 +52,16 @@ import { readProfile, setProfile, waitingOnCountry } from "./companyProfile.ts";
 import { wakeRefused } from "./countryWake.ts";
 import { KinRecords } from "./KinRecords.ts";
 import { dates as datesView, moneySummary } from "./moneyViews.ts";
-import { asViewer, found, ownerAtSave, ownerWriter, placeRefusals, theOwner } from "./ownerWork.ts";
+import {
+  asBooks,
+  asViewer,
+  booksAtSave,
+  booksHolder,
+  found,
+  ownerWriter,
+  placeRefusals,
+  theOwner,
+} from "./ownerWork.ts";
 import { lookaheadPage } from "./page.ts";
 import { chatLinksFor, iso, workFailure } from "./recordRows.ts";
 import { findBankList } from "./statements/bankList.ts";
@@ -462,11 +471,11 @@ export const moneyViewer = (orgId: KinOrgId, personId: KinPersonId) =>
  */
 export const issue = Effect.fn("KinMoney.issue")(
   function* (people: ReadonlyArray<PersonIdentity>, input: KinIssueInput) {
-    const person = yield* theOwner(people, input.orgId);
+    const person = yield* booksHolder(people, input.orgId);
     const writer = ownerWriter(person);
     const records = yield* KinRecords;
     const notes = yield* CreditNotes.CreditNotes;
-    return yield* asViewer(
+    return yield* asBooks(
       person,
       Effect.gen(function* () {
         const issueAndMarkSent = Effect.gen(function* () {
@@ -485,7 +494,7 @@ export const issue = Effect.fn("KinMoney.issue")(
                 orgId: input.orgId,
                 entryKey: issued.key,
                 requester: { _tag: "owner", personId: person.personId, writer },
-                admit: ownerAtSave(person, (yield* KinIdentity).owner),
+                admit: booksAtSave(person, (yield* KinIdentity).owner),
               }).pipe(Effect.provideService(WriteTransactionRenderKind, "issued-entry"))
             : { documents: [], problems: [] };
         return {
@@ -512,7 +521,7 @@ const withoutDocuments = <A extends object>(entry: A) => ({
 /** The owner's Void tap: kept with its number, so the series stays complete. */
 export const voidEntry = Effect.fn("KinMoney.void")(
   function* (people: ReadonlyArray<PersonIdentity>, input: KinVoidInput) {
-    const person = yield* theOwner(people, input.orgId);
+    const person = yield* booksHolder(people, input.orgId);
     const records = yield* KinRecords;
     const row = yield* records.get(input.orgId, input.key);
     const notes = yield* CreditNotes.CreditNotes;
@@ -521,7 +530,7 @@ export const voidEntry = Effect.fn("KinMoney.void")(
       row?.registerId === "credit_notes"
         ? notes.voidEntry(input.orgId, writer, input.key)
         : Numbers.voidEntry(input.orgId, writer, input.key);
-    return withoutDocuments(yield* asViewer(person, write));
+    return withoutDocuments(yield* asBooks(person, write));
   },
   (effect) => effect.pipe(Effect.provide(CreditNotes.layer), workFailure),
 );
@@ -531,9 +540,9 @@ export const unvoidEntry = Effect.fn("KinMoney.unvoid")(function* (
   people: ReadonlyArray<PersonIdentity>,
   input: KinVoidInput,
 ) {
-  const person = yield* theOwner(people, input.orgId);
+  const person = yield* booksHolder(people, input.orgId);
   const write = Numbers.unvoidEntry(input.orgId, ownerWriter(person), input.key);
-  return withoutDocuments(yield* asViewer(person, write));
+  return withoutDocuments(yield* asBooks(person, write));
 }, workFailure);
 
 /** What Issue's confirmation shows: the number it would give now, which a concurrent issue may take. */
@@ -541,7 +550,7 @@ export const nextNumber = Effect.fn("KinMoney.nextNumber")(function* (
   people: ReadonlyArray<PersonIdentity>,
   input: KinIssueInput,
 ) {
-  yield* theOwner(people, input.orgId);
+  yield* booksHolder(people, input.orgId);
   return yield* Numbers.numberPreview(input.orgId, input.key);
 }, workFailure);
 
@@ -549,7 +558,7 @@ export const recordPayment = Effect.fn("KinMoney.recordPayment")(function* (
   people: ReadonlyArray<PersonIdentity>,
   input: KinPaymentInput,
 ) {
-  const person = yield* theOwner(people, input.orgId);
+  const person = yield* booksHolder(people, input.orgId);
   const records = yield* KinRecords;
   // A draft invoice isn't owed until it is issued, so nothing can be paid on it yet.
   const entry = yield* records.get(input.orgId, input.key);
@@ -570,7 +579,7 @@ export const recordPayment = Effect.fn("KinMoney.recordPayment")(function* (
       .pipe(Effect.map(({ row }) => row));
   const { tds } = input;
   // The cash and the TDS are recorded together or not at all.
-  const row = yield* asViewer(
+  const row = yield* asBooks(
     person,
     tds === undefined
       ? pay(input.amount, false)
@@ -589,10 +598,10 @@ export const voidPayment = Effect.fn("KinMoney.voidPayment")(function* (
   people: ReadonlyArray<PersonIdentity>,
   input: KinPaymentVoidInput,
 ) {
-  const person = yield* theOwner(people, input.orgId);
+  const person = yield* booksHolder(people, input.orgId);
   const records = yield* KinRecords;
   yield* found(input.orgId, input);
-  const row = yield* asViewer(
+  const row = yield* asBooks(
     person,
     records.voidPayment(input.orgId, ownerWriter(person), input.key, input.paymentId),
   );
@@ -612,7 +621,7 @@ export const files = Effect.fn("KinMoney.files")(function* (
   people: ReadonlyArray<PersonIdentity>,
   input: KinWorkFilesInput,
 ) {
-  const person = yield* theOwner(people, input.orgId);
+  const person = yield* booksHolder(people, input.orgId);
   return yield* readableFiles(input.orgId, person.personId, input);
 }, workFailure);
 
@@ -759,7 +768,7 @@ export const makeReceipt = Effect.fn("KinMoney.makeReceipt")(function* (
   people: ReadonlyArray<PersonIdentity>,
   input: KinMakeReceiptInput,
 ) {
-  const person = yield* theOwner(people, input.orgId);
+  const person = yield* booksHolder(people, input.orgId);
   const writer = ownerWriter(person);
   const made = yield* makeReceiptFor({
     orgId: input.orgId,
@@ -778,7 +787,7 @@ export const makeReceipt = Effect.fn("KinMoney.makeReceipt")(function* (
           },
     against: input.against,
     extras: { towards: input.towards, mode: input.mode, reference: input.reference },
-    admit: ownerAtSave(person, (yield* KinIdentity).owner),
+    admit: booksAtSave(person, (yield* KinIdentity).owner),
   });
   if (made.receipt === undefined)
     return yield* new KinChatError({
@@ -792,7 +801,7 @@ export const undoCreditPayment = Effect.fn("KinMoney.undoCreditPayment")(functio
   people: ReadonlyArray<PersonIdentity>,
   input: KinIssueInput,
 ) {
-  const person = yield* theOwner(people, input.orgId);
+  const person = yield* booksHolder(people, input.orgId);
   const result = yield* undo(input.orgId, ownerWriter(person), input.key);
   return { key: KinRecordKey.make(result.key) };
 }, workFailure);
@@ -801,14 +810,14 @@ export const unapplyCredit = Effect.fn("KinMoney.unapplyCredit")(function* (
   people: ReadonlyArray<PersonIdentity>,
   input: KinIssueInput,
 ) {
-  const person = yield* theOwner(people, input.orgId);
+  const person = yield* booksHolder(people, input.orgId);
   const result = yield* unsetAgainst(input.orgId, ownerWriter(person), input.key);
   return { key: KinRecordKey.make(result.key) };
 }, workFailure);
 
 export const draftCreditNote = Effect.fn("KinMoney.draftCreditNote")(
   function* (people: ReadonlyArray<PersonIdentity>, input: KinDraftCreditNoteInput) {
-    const person = yield* theOwner(people, input.orgId);
+    const person = yield* booksHolder(people, input.orgId);
     const notes = yield* CreditNotes.CreditNotes;
     const { row } = yield* notes.draft(input.orgId, ownerWriter(person), input);
     return { key: KinRecordKey.make(row.key) };

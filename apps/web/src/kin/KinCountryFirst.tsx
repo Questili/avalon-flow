@@ -1,4 +1,4 @@
-import type { EnvironmentId } from "@t3tools/contracts";
+import { kinHandoverHeld, type EnvironmentId } from "@t3tools/contracts";
 import { KIN_MONEY } from "@t3tools/client-runtime/kin/kinMoney";
 import { useRouter } from "@tanstack/react-router";
 
@@ -6,7 +6,7 @@ import { Button } from "../components/ui/button";
 import { Label } from "../components/ui/label";
 import { openKinSettings } from "./kinSettingsAddress";
 import { useKinCountryNeeded } from "./useKinMoney";
-import { useKinOwnerLevel, useKinPlaceReach } from "./useKinOwnerLevel";
+import { useKinAccessMeAt, useKinOwnerLevel, useKinPlaceReach } from "./useKinOwnerLevel";
 import { KinWorkNotice } from "./KinWorkParts";
 
 /** Opens Company details over this page, so saving it comes back here. */
@@ -35,8 +35,10 @@ export function KinCountryFirst(props: {
 }) {
   const needed = useKinCountryNeeded(props);
   const ownerLevel = useKinOwnerLevel(props.environmentId);
+  const me = useKinAccessMeAt(props.environmentId);
+  const holdsBooks = ownerLevel || kinHandoverHeld(me?.handovers, "books");
   const reach = useKinPlaceReach(props.environmentId);
-  if (!needed || (!ownerLevel && reach?.money !== true)) return props.children;
+  if (!needed || (!holdsBooks && reach?.money !== true)) return props.children;
   const notice = ownerLevel ? (
     <KinWorkNotice {...KIN_MONEY.countryFirst} action={<ChooseCountry />} />
   ) : (

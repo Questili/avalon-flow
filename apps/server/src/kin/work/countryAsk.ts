@@ -21,7 +21,7 @@ import { KinChatService } from "../chat/KinChatServiceKey.ts";
 import type { AgentIdentity, PersonIdentity } from "../chat/KinIdentity.ts";
 import * as LeadAccess from "../lead/LeadAccess.ts";
 import * as Reach from "../lead/Reach.ts";
-import { ownerLevelPeople, ownerLevelSql } from "../people/KinAccess.ts";
+import { holders, holdsSql } from "../people/handoverRows.ts";
 import type { SenseContext } from "../pulse/senses/shared.ts";
 import { DAY_MS } from "../pulse/thresholds.ts";
 import { holdFor } from "../triggers/quietHold.ts";
@@ -34,7 +34,7 @@ import {
   writeCountryAsk,
 } from "./companyProfile.ts";
 import { COUNTRY_CURRENCIES, countryCurrency } from "./countryCurrency.ts";
-import { theOwner } from "./ownerWork.ts";
+import { booksHolder } from "./ownerWork.ts";
 import { iso, workFailure } from "./recordRows.ts";
 import { turnThreadFor, turnThreadSql } from "../lead/turnThread.ts";
 
@@ -190,7 +190,7 @@ export const postCountryAskIn = Effect.fn("KinCountryAsk.postIn")(function* (
         AND t.agent_id = a.agent_id AND t.ended_at IS NULL
       WHERE c.org_id = ${orgId} AND c.chat_id = ${chatId} AND c.kind = 'direct'
         AND c.archived_at IS NULL AND c.direct_key = p.person_id || ':' || a.agent_id
-        AND ${sql.literal(ownerLevelSql("p.org_id", "p.person_id"))}`;
+        AND ${sql.literal(holdsSql("p.org_id", "p.person_id", "books"))}`;
       if (direct === undefined) return;
       const round = nextAt !== null ? 2 : (profile.ask?.round ?? 1);
       const posted = yield* postCard(
@@ -246,7 +246,7 @@ export const postCountryAsk = Effect.fn("KinCountryAsk.post")(
         // A held owner can still receive this round while another owner's card waits for an answer.
         if (!starts && !cards.some((card) => card.closedAt === null)) return;
         const alreadyAsked = new Set(cards.map((card) => card.clientId));
-        const people = [...(yield* ownerLevelPeople(orgId))].filter(
+        const people = [...(yield* holders(orgId, "books"))].filter(
           (personId) => !alreadyAsked.has(clientMessageId(round, personId)),
         );
         if (people.length === 0) return;
@@ -319,7 +319,7 @@ export const answerCountryCard = Effect.fn("KinCountryAsk.answer")(function* (
   const hub = yield* KinChatHub;
   return yield* sql.withTransaction(
     Effect.gen(function* () {
-      const { personId } = yield* theOwner(people, orgId);
+      const { personId } = yield* booksHolder(people, orgId);
       const found = yield* repo.getWidget({ orgId, widgetId });
       if (Option.isNone(found) || found.value.type !== "country") return yield* notFound;
       const widget = found.value;

@@ -14,7 +14,13 @@ import {
 import { clientRpcRequiredScopes } from "./clientRpcPermissions.ts";
 import { KinCacheDailyInput } from "./kinHostCare.ts";
 import { KinBankSenderRpcs } from "./kinBankSenders.ts";
-import { KIN_RPC_AGGREGATES, KIN_RPC_SCOPES, kinAccessAllows, kinRpcAccess } from "./kinRpcs.ts";
+import {
+  KIN_RPC_AGGREGATES,
+  KIN_RPC_SCOPES,
+  kinAccessAllows,
+  kinHandoverAccess,
+  kinRpcAccess,
+} from "./kinRpcs.ts";
 
 it("calls a session chat-only when it reaches Kin chats and none of the coding app", () => {
   const granted = (permissions: ReadonlyArray<AuthEnvironmentScope>) => ({
@@ -51,10 +57,10 @@ it("decodes a coding-agent key's scope without allowing a pairing grant to mint 
 });
 
 it.each(KinBankSenderRpcs)(
-  "guards $._tag for owners and co-owners with the Kin chat grant",
+  "guards $._tag for owners, co-owners and books holders with the Kin chat grant",
   ({ _tag }) => {
     expect(clientRpcRequiredScopes(_tag, undefined)).toEqual([AuthKinChatScope]);
-    expect(kinRpcAccess(_tag)).toBe("owner_level");
+    expect(kinRpcAccess(_tag)).toBe(kinHandoverAccess("books"));
   },
 );
 
@@ -70,11 +76,16 @@ it("requires the person scope for kin.work.looked even in the kin-work aggregate
 });
 
 const billSenderRpcs = ["list", "approve", "decline", "remove", "add", "readSince"] as const;
-it.each(billSenderRpcs)("guards billing sender %s for owners and co-owners", (method) => {
-  const tag = `kin.billSenders.${method}`;
-  expect(clientRpcRequiredScopes(tag, undefined)).toEqual([AuthKinChatScope]);
-  expect(kinRpcAccess(tag as Parameters<typeof kinRpcAccess>[0])).toBe("owner_level");
-});
+it.each(billSenderRpcs)(
+  "guards billing sender %s for owners, co-owners and books holders",
+  (method) => {
+    const tag = `kin.billSenders.${method}`;
+    expect(clientRpcRequiredScopes(tag, undefined)).toEqual([AuthKinChatScope]);
+    expect(kinRpcAccess(tag as Parameters<typeof kinRpcAccess>[0])).toBe(
+      kinHandoverAccess("books"),
+    );
+  },
+);
 
 it("requires the Usage grant and the owner level for daily cache figures, with a real local date", () => {
   const tag = "kin.host.cacheDaily";

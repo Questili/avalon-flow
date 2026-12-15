@@ -210,7 +210,8 @@ export const viewerOf = Effect.fn("KinFiles.viewerOf")(function* (
   const rows = yield* sql<{ personId: KinPersonId; owner: number; money: number }>`
     SELECT p.person_id AS "personId",
       ${sql.literal(isOwnerLevelSql("p"))} AS owner,
-      COALESCE(p.sees_money, 0) AS money
+      (COALESCE(p.sees_money, 0) = 1 OR EXISTS (SELECT 1 FROM kin_handovers bh
+        WHERE bh.org_id = p.org_id AND bh.person_id = p.person_id AND bh.thing = 'books')) AS money
     FROM kin_people p
     WHERE p.org_id = ${orgId} AND p.person_id IN ${sql.in(ids)} AND p.removed_at IS NULL`;
   // Someone the company doesn't know, or who has left, sees nothing: the whole ask does neither.

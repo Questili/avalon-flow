@@ -22,6 +22,7 @@ import {
   type KinViewerScope,
 } from "@t3tools/client-runtime/kin/kinViewerScope";
 import {
+  kinHandoverHeld,
   kinOwnerLevel,
   type EnvironmentId,
   type KinAccessMeResult,
@@ -151,6 +152,7 @@ export type KinMoneyAccess =
   | {
       readonly _tag: "allowed";
       readonly ownerLevel: boolean;
+      readonly holdsBooks: boolean;
       readonly shell: KinShell | null | undefined;
       readonly scope: KinViewerScope;
       readonly countryNeeded?: boolean;
@@ -182,18 +184,19 @@ export function useKinMoneyAccess(
   const me = teamMe ?? (otherOrg ? null : envMe);
   const shell = teamMe !== null ? teamMe.shell : otherOrg ? null : envShell;
   const ownerLevel = me !== null ? kinOwnerLevel(me.access) : otherOrg ? false : envOwnerLevel;
+  const holdsBooks = ownerLevel || kinHandoverHeld(me?.handovers, "books");
   const reach = teamMe !== null ? kinPlaceReach(teamMe) : otherOrg ? null : envReach;
   if (workAllowed === "refused") return { _tag: "workRefused" };
   const sectionOff = kinSectionOffNotice(shell, "money", ownerLevel);
   if (sectionOff !== null) return { _tag: "sectionOff", notice: sectionOff };
-  if (me?.refused?.money === true || (!ownerLevel && reach !== null && !reach.money))
+  if (me?.refused?.money === true || (!holdsBooks && reach !== null && !reach.money))
     return { _tag: "refused" };
   if (me === null && needsTeam && teamResult._tag === "Failure" && !teamResult.waiting) {
     if (kinWorkFailuresOf(teamResult.cause).some(kinWorkRefused)) return { _tag: "refused" };
     return { _tag: "failed", cause: teamResult.cause };
   }
   if (otherOrg && me === null) return { _tag: "pending" };
-  if (!ownerLevel && reach === null) {
+  if (!holdsBooks && reach === null) {
     // Hosts older than `places` expose Money only to owner-level viewers.
     return me !== null ? { _tag: "refused" } : { _tag: "pending" };
   }
@@ -203,6 +206,7 @@ export function useKinMoneyAccess(
   return {
     _tag: "allowed",
     ownerLevel,
+    holdsBooks,
     shell,
     scope: me !== null ? kinViewerScope(me) : envScope,
     ...(me !== null ? { countryNeeded: me.countryNeeded === true } : {}),
@@ -307,9 +311,11 @@ function CountryQuiet(props: {
 }) {
   const needed = useKinCountryNeeded(props);
   const ownerLevel = useKinOwnerLevel(props.environmentId);
+  const me = useKinAccessMeAt(props.environmentId);
+  const holdsBooks = ownerLevel || kinHandoverHeld(me?.handovers, "books");
   const reach = useKinPlaceReach(props.environmentId);
   // KinCountryFirst's own test for showing its step instead of what it wraps.
-  return needed && (ownerLevel || reach?.money === true) ? null : props.children;
+  return needed && (holdsBooks || reach?.money === true) ? null : props.children;
 }
 
 /** Money while the country waits: no figures and nothing that records money; Dates and Goals stay. */
@@ -613,6 +619,7 @@ export function KinMoneyActions(props: KinMoneyActionsProps) {
     <MoneyActions
       {...props}
       ownerLevel={access.ownerLevel}
+      holdsBooks={access.holdsBooks}
       shell={access.shell}
       {...(access.countryNeeded === undefined ? {} : { countryNeeded: access.countryNeeded })}
     />
@@ -628,6 +635,7 @@ export function useKinMoneyAdds(
   target: KinWorkTarget,
   access: {
     readonly ownerLevel: boolean;
+    readonly holdsBooks?: boolean;
     readonly shell: KinShell | null | undefined;
     readonly countryNeeded?: boolean;
   },
@@ -635,21 +643,21 @@ export function useKinMoneyAdds(
 ) {
   const { environmentId, orgId } = target;
   const { ownerLevel } = access;
+  const canRecord = access.holdsBooks ?? ownerLevel;
   const envNeeded = useKinCountryNeeded(target);
   const records = !(access.countryNeeded ?? envNeeded);
-  const receipt = useAtomValue(kinClient.makeReceipt.permissionAtom(environmentId)) && ownerLevel;
+  const receipt = useAtomValue(kinClient.makeReceipt.permissionAtom(environmentId)) && canRecord;
   const invoice =
     useAtomValue(kinClient.workNewInvoice.permissionAtom(environmentId)) &&
     kinSectionOn(access.shell, "invoices") &&
-    ownerLevel;
-  const expense =
-    useAtomValue(kinClient.workNewExpense.permissionAtom(environmentId)) && ownerLevel;
+    canRecord;
+  const expense = useAtomValue(kinClient.workNewExpense.permissionAtom(environmentId)) && canRecord;
   const rates = useAtomValue(kinClient.companyRead.permissionAtom(environmentId)) && ownerLevel;
   const reader = useKinBillReader(billsFor);
   const openBills = useKinOpenBillsChat();
   // Bills are added in the chat with the agent that reads them.
   const bills =
-    useAtomValue(kinClient.billsAdd.permissionAtom(environmentId)) && ownerLevel && reader != null;
+    useAtomValue(kinClient.billsAdd.permissionAtom(environmentId)) && canRecord && reader != null;
   return {
     records,
     receipt: records && receipt,
@@ -668,6 +676,7 @@ export function useKinMoneyAdds(
 function MoneyActions(
   props: KinMoneyActionsProps & {
     readonly ownerLevel: boolean;
+    readonly holdsBooks: boolean;
     readonly shell: KinShell | null | undefined;
     readonly countryNeeded?: boolean;
   },
@@ -694,7 +703,7 @@ function MoneyActions(
   const canList = useAtomValue(kinClient.bankSendersList.permissionAtom(props.environmentId));
   // The same gate as the placed slot's own button, so moving it here grants nothing new.
   const canAdd = useAtomValue(kinClient.bankSendersAdd.permissionAtom(props.environmentId));
-  const canAlerts = bankSetup ? canList : placed?.alerts === true && bankRead && canAdd;
+  const canAlerts = !props.inline ? canList : placed?.alerts === true && bankRead && canAdd;
   const [adding, setAdding] = useState<"receipt" | "invoice" | "expense" | null>(null);
   const [ratesOpen, setRatesOpen] = useState(false);
   // A saved form opens its record, which takes the form out of the address by itself.

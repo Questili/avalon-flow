@@ -416,6 +416,84 @@ describe("Operations runner", () => {
     }).pipe(Effect.scoped, Effect.provide(baseLayer)),
   );
 
+  it.effect(
+    "money.confirm and bills.keep admit a books holder's own tap, refuse without it, and stop when taken back",
+    () =>
+      Effect.gen(function* () {
+        const { orgId, ownerId, memberId, agentId } = yield* seedPeopleAndAgent();
+        const ops = yield* Operations.Operations;
+        const sql = yield* SqlClient.SqlClient;
+        let ran = 0;
+        const execute = () => Effect.sync(() => ++ran);
+
+        for (const name of ["money.confirm", "bills.keep"] as const) {
+          const denied = yield* ops
+            .run(
+              name,
+              {
+                orgId,
+                actor: { kind: "person", personId: memberId },
+                via: "card:1",
+                tappedBy: memberId,
+              },
+              { target: name, execute },
+            )
+            .pipe(Effect.exit);
+          assert.isTrue(Exit.isFailure(denied), `${name} without books`);
+        }
+
+        yield* sql`INSERT INTO kin_handovers (org_id, person_id, thing, scope, given_by, given_at)
+          VALUES (${orgId}, ${memberId}, 'books', '', ${ownerId}, 1)`;
+
+        for (const name of ["money.confirm", "bills.keep"] as const) {
+          const ok = yield* ops.run(
+            name,
+            {
+              orgId,
+              actor: { kind: "person", personId: memberId },
+              via: "card:2",
+              tappedBy: memberId,
+            },
+            { target: name, execute },
+          );
+          assert.strictEqual(ok._tag, "done");
+          const agentDenied = yield* ops
+            .run(
+              name,
+              {
+                orgId,
+                actor: { kind: "agent", agentId, personId: memberId },
+                via: "turn:1",
+                tappedBy: memberId,
+              },
+              { target: name, execute },
+            )
+            .pipe(Effect.exit);
+          assert.isTrue(Exit.isFailure(agentDenied), `${name} agent even with books`);
+        }
+        assert.strictEqual(ran, 2);
+
+        yield* sql`DELETE FROM kin_handovers WHERE org_id = ${orgId} AND person_id = ${memberId} AND thing = 'books'`;
+
+        for (const name of ["money.confirm", "bills.keep"] as const) {
+          const stopped = yield* ops
+            .run(
+              name,
+              {
+                orgId,
+                actor: { kind: "person", personId: memberId },
+                via: "card:3",
+                tappedBy: memberId,
+              },
+              { target: name, execute },
+            )
+            .pipe(Effect.exit);
+          assert.isTrue(Exit.isFailure(stopped), `${name} after takeBack`);
+        }
+        assert.strictEqual(ran, 2);
+      }).pipe(Effect.scoped, Effect.provide(baseLayer)),
+  );
+
   it.effect("a rolled-back write leaves no row in kin_operations", () =>
     Effect.gen(function* () {
       const { orgId, ownerId } = yield* seedPeopleAndAgent();

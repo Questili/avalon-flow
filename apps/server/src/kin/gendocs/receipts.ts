@@ -14,7 +14,8 @@ import * as Schema from "effect/Schema";
 import * as SqlClient from "effect/sql/SqlClient";
 
 import { KinRecords, paymentIdFor, type Writer } from "../work/KinRecords.ts";
-import { KIN_OWN_REFUSAL, ownerLevel, refuseKinOwn } from "../people/KinAccess.ts";
+import { KIN_OWN_REFUSAL, refuseKinOwn } from "../people/KinAccess.ts";
+import { holds } from "../people/handoverRows.ts";
 import { dayIn, formatMoney } from "../work/money.ts";
 import {
   endOfDay,
@@ -601,7 +602,7 @@ export const unsetAgainst = Effect.fn("KinReceipts.unsetAgainst")(function* (
   const records = yield* KinRecords;
   return yield* sql.withTransaction(
     Effect.gen(function* () {
-      if (writer.actor._tag !== "person" || !(yield* ownerLevel(orgId, writer.actor.personId)))
+      if (writer.actor._tag !== "person" || !(yield* holds(orgId, writer.actor.personId, "books")))
         return yield* new KinChatError({
           reason: "not_allowed",
           message: "Only the owner or a co-owner can un-apply a client's credit.",

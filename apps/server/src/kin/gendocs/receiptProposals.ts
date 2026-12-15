@@ -19,7 +19,7 @@ import { isSqlError } from "effect/sql/SqlError";
 
 import * as KinShell from "../shell/KinShell.ts";
 import { shortHash } from "../shortHash.ts";
-import { ownerLevel } from "../people/KinAccess.ts";
+import { holds } from "../people/handoverRows.ts";
 import { KinRecords, type Writer } from "../work/KinRecords.ts";
 import { dayIn, formatMoney } from "../work/money.ts";
 import { billedParty } from "../work/billTo.ts";
@@ -771,7 +771,7 @@ export const answerReceiptCard = Effect.fn("KinReceipts.answerCard")(function* (
     FROM kin_receipt_proposals p
     WHERE p.org_id = ${input.orgId} AND p.widget_id = ${input.widgetId}`;
   if (row === undefined) return undefined;
-  if (!(yield* ownerLevel(input.orgId, KinPersonId.make(input.personId))))
+  if (!(yield* holds(input.orgId, KinPersonId.make(input.personId), "books")))
     return yield* refused(REFUSAL_WORDS.confirmPayment);
   if (input.via === "reaction")
     return yield* refused("Tap Confirm or Cancel on the card to answer a receipt.");

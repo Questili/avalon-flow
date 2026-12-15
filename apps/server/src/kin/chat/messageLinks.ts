@@ -178,7 +178,9 @@ export const linkAccessStamp = Effect.fn("KinMessageLinks.accessStamp")(function
   const [row] = yield* sql<{ grants: string }>`
     WITH reader AS (
       SELECT ${sql.literal(accessSql("p"))} AS access, ${sql.literal(isOwnerLevelSql("p"))} AS owner_level,
-        sees_clients, sees_money
+        sees_clients,
+        (sees_money = 1 OR (p.removed_at IS NULL AND EXISTS (SELECT 1 FROM kin_handovers bh
+          WHERE bh.org_id = p.org_id AND bh.person_id = p.person_id AND bh.thing = 'books'))) AS sees_money
         FROM kin_people p WHERE p.org_id = ${orgId} AND p.person_id = ${personId}
     ), openAgentChats AS (
       SELECT c.chat_id ${directAgentChats(sql, orgId, personId)}

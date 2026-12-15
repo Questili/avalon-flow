@@ -781,7 +781,9 @@ export function build(
       money: number;
       ownerLevel: number;
     }>`SELECT p.person_id AS "personId",
-        p.display_name AS name, COALESCE(p.sees_money, 0) AS money,
+        p.display_name AS name,
+        (COALESCE(p.sees_money, 0) = 1 OR EXISTS (SELECT 1 FROM kin_handovers bh
+          WHERE bh.org_id = p.org_id AND bh.person_id = p.person_id AND bh.thing = 'books')) AS money,
         CASE WHEN ${sql.literal(isOwnerLevelSql("p"))} THEN 1 ELSE 0 END AS "ownerLevel"
       FROM kin_people p
       WHERE p.org_id = ${orgId} AND p.removed_at IS NULL

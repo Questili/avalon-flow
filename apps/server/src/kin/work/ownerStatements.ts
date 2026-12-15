@@ -22,7 +22,7 @@ import * as SqlClient from "effect/sql/SqlClient";
 import { homeCurrency } from "./companyProfile.ts";
 import { KinChatRepository } from "../chat/KinChatRepository.ts";
 import { KinIdentity, type PersonIdentity } from "../chat/KinIdentity.ts";
-import { asViewer, ownerAtSave, theOwner } from "./ownerWork.ts";
+import { asBooks, booksAtSave, booksHolder } from "./ownerWork.ts";
 import { workFailure } from "./recordRows.ts";
 import {
   applyStatement,
@@ -76,7 +76,7 @@ export const unlock = Effect.fn("KinStatements.unlock")(function* (
   people: ReadonlyArray<PersonIdentity>,
   input: KinStatementUnlockInput,
 ) {
-  const person = yield* theOwner(people, input.orgId);
+  const person = yield* booksHolder(people, input.orgId);
   const stored = yield* statementRow(input.orgId, input.statementId);
   if (stored === undefined) return yield* notFound;
   if (stored.status === "read" || isReading(stored)) return { status: "opened" as const };
@@ -106,13 +106,13 @@ export const unlock = Effect.fn("KinStatements.unlock")(function* (
     "card",
     file,
     now,
-    ownerAtSave(person, (yield* KinIdentity).owner),
+    booksAtSave(person, (yield* KinIdentity).owner),
   );
   // Out of tries, the card stays open for the right password once the wait is over.
   const spent = (refillAt: number) =>
     waitLine(input.orgId, refillAt).pipe(
       Effect.flatMap((detail) =>
-        asViewer(person, setCard({ ...base, status: "locked", detail }, false)),
+        asBooks(person, setCard({ ...base, status: "locked", detail }, false)),
       ),
       Effect.as({ status: "limit" as const }),
     );
@@ -121,12 +121,12 @@ export const unlock = Effect.fn("KinStatements.unlock")(function* (
   if (outcome._tag === "wrong_password" || outcome._tag === "needs_password") {
     const last = yield* spentUntil(input.orgId, "card", file, now);
     if (last !== undefined) return yield* spent(last);
-    yield* asViewer(person, setCard({ ...base, status: "wrong" }, false));
+    yield* asBooks(person, setCard({ ...base, status: "wrong" }, false));
     return { status: "wrong" as const };
   }
-  yield* asViewer(person, clearTries(input.orgId, file));
+  yield* asBooks(person, clearTries(input.orgId, file));
   if (outcome._tag === "unreadable") {
-    yield* asViewer(
+    yield* asBooks(
       person,
       Effect.gen(function* () {
         yield* sql`UPDATE kin_bank_statements SET status = 'unreadable', reason = ${outcome.reason}
@@ -142,7 +142,7 @@ export const unlock = Effect.fn("KinStatements.unlock")(function* (
       : outcome._tag === "pages"
         ? outcome.facts
         : { bank: null, account: null, kind: "account" as const };
-  const settled = yield* asViewer(
+  const settled = yield* asBooks(
     person,
     Effect.gen(function* () {
       const settled = yield* settleOutcome({
@@ -170,6 +170,7 @@ export const unlock = Effect.fn("KinStatements.unlock")(function* (
       orgId: input.orgId,
       statementId: input.statementId,
       widgetId: stored.passwordWidgetId,
+      personId: person.personId,
       tap: "unlock",
       outcome: settledLine(settled),
     });
@@ -203,7 +204,7 @@ export const rereadStatement = Effect.fn("KinStatements.reread")(function* (
   const now = yield* Clock.currentTimeMillis;
   if (outcome._tag === "needs_password" || outcome._tag === "wrong_password") {
     // Read again asks on a fresh card; the file's wrong tries stand, there and from the chat.
-    yield* asViewer(
+    yield* asBooks(
       person,
       Effect.gen(function* () {
         const widgetId = yield* askPassword({
@@ -249,7 +250,7 @@ export const rereadStatement = Effect.fn("KinStatements.reread")(function* (
     ...(stored.account === null ? {} : { account: stored.account }),
     outcome,
   });
-  const settled = yield* asViewer(person, write);
+  const settled = yield* asBooks(person, write);
   return {
     status: settled._tag === "card" ? ("read" as const) : ("reading" as const),
     stored: (yield* statementRow(orgId, statementId)) ?? stored,
@@ -314,10 +315,10 @@ export const reread = Effect.fn("KinStatements.rereadRpc")(function* (
   people: ReadonlyArray<PersonIdentity>,
   input: KinStatementRereadInput,
 ) {
-  const person = yield* theOwner(people, input.orgId);
+  const person = yield* booksHolder(people, input.orgId);
   const done = yield* rereadStatement(person, input.statementId);
   const tap = rereadTap(done, input.orgId);
-  if (tap !== undefined) yield* tell(tap);
+  if (tap !== undefined) yield* tell({ ...tap, personId: person.personId });
   return { status: done.status };
 }, workFailure);
 
@@ -326,16 +327,16 @@ export const forgetPassword = Effect.fn("KinStatements.forget")(function* (
   people: ReadonlyArray<PersonIdentity>,
   input: KinStatementForgetPasswordInput,
 ) {
-  const person = yield* theOwner(people, input.orgId);
+  const person = yield* booksHolder(people, input.orgId);
   const stored = yield* statementRow(input.orgId, input.statementId);
   const review =
     stored?.reviewJson === null || stored === undefined ? undefined : reviewOf(stored.reviewJson);
   if (stored === undefined || review === undefined) return yield* notFound;
-  yield* asViewer(person, forgetKept(input.orgId, review.statement));
+  yield* asBooks(person, forgetKept(input.orgId, review.statement));
   const card = yield* passwordCard(input.orgId, stored.passwordWidgetId);
   if (card !== undefined && stored.passwordWidgetId !== null) {
     const { remembered: _remembered, ...rest } = card;
-    yield* asViewer(person, updateCard(input.orgId, stored.passwordWidgetId, rest, true));
+    yield* asBooks(person, updateCard(input.orgId, stored.passwordWidgetId, rest, true));
   }
   return { status: "opened" as const };
 }, workFailure);
@@ -344,7 +345,7 @@ export const select = Effect.fn("KinStatements.selectRpc")(function* (
   people: ReadonlyArray<PersonIdentity>,
   input: KinStatementSelectInput,
 ) {
-  const person = yield* theOwner(people, input.orgId);
+  const person = yield* booksHolder(people, input.orgId);
   return yield* selectRows({ ...input, personId: person.personId });
 }, workFailure);
 
@@ -352,7 +353,7 @@ export const rows = Effect.fn("KinStatements.rowsRpc")(function* (
   people: ReadonlyArray<PersonIdentity>,
   input: KinStatementRowsInput,
 ) {
-  const person = yield* theOwner(people, input.orgId);
+  const person = yield* booksHolder(people, input.orgId);
   return yield* statementRows({ ...input, personId: person.personId });
 }, workFailure);
 
@@ -360,8 +361,8 @@ export const passwords = Effect.fn("KinStatements.passwordsRpc")(function* (
   people: ReadonlyArray<PersonIdentity>,
   input: KinStatementPasswordsInput,
 ) {
-  const person = yield* theOwner(people, input.orgId);
-  return yield* asViewer(person, keptAccounts(input.orgId));
+  const person = yield* booksHolder(people, input.orgId);
+  return yield* asBooks(person, keptAccounts(input.orgId));
 }, workFailure);
 
 /** Forgets one kept account's password from the list, outside any statement's card. */
@@ -369,16 +370,16 @@ export const forgetAccount = Effect.fn("KinStatements.forgetAccountRpc")(functio
   people: ReadonlyArray<PersonIdentity>,
   input: KinStatementForgetAccountInput,
 ) {
-  const person = yield* theOwner(people, input.orgId);
-  yield* asViewer(person, forgetKeptAccount(input.orgId, input.account));
-  return yield* asViewer(person, keptAccounts(input.orgId));
+  const person = yield* booksHolder(people, input.orgId);
+  yield* asBooks(person, forgetKeptAccount(input.orgId, input.account));
+  return yield* asBooks(person, keptAccounts(input.orgId));
 }, workFailure);
 
 export const apply = Effect.fn("KinStatements.applyRpc")(function* (
   people: ReadonlyArray<PersonIdentity>,
   input: KinStatementApplyInput,
 ) {
-  const person = yield* theOwner(people, input.orgId);
+  const person = yield* booksHolder(people, input.orgId);
   const { card, leadResult } = yield* applyStatement({
     ...input,
     personId: person.personId,
@@ -410,7 +411,7 @@ export const undo = Effect.fn("KinStatements.undoRpc")(function* (
   people: ReadonlyArray<PersonIdentity>,
   input: KinStatementUndoInput,
 ) {
-  const person = yield* theOwner(people, input.orgId);
+  const person = yield* booksHolder(people, input.orgId);
   const result = yield* undoStatement({
     ...input,
     personId: person.personId,

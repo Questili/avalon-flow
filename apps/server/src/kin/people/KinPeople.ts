@@ -985,7 +985,7 @@ export const make = Effect.gen(function* () {
         clients: kept === undefined ? places.clients : kept.clients === 1,
         // Files is everyone's; kept on the wire for apps that still show the switch.
         docs: true,
-        money: kept === undefined ? places.money : kept.money === 1,
+        money: kept === undefined ? places.moneySwitch : kept.money === 1,
         leads: places.leads,
       } satisfies KinPersonPlaces;
     },
