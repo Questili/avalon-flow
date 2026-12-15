@@ -6,7 +6,7 @@ import { useAtomValue } from "@effect/atom-react";
 import * as Option from "effect/Option";
 import { AsyncResult } from "effect/reactivity";
 import { T, useGT, useMessages } from "gt-react";
-import { ArrowLeftIcon, DownloadIcon, HistoryIcon, SendIcon } from "lucide-react";
+import { ArrowLeftIcon, DownloadIcon, HistoryIcon, SendIcon, XIcon } from "lucide-react";
 import { useEffect, useState, type ReactNode } from "react";
 
 import { Alert, AlertDescription } from "../components/ui/alert";
@@ -99,6 +99,8 @@ export function KinFileViewer(
     /** Back to the folder; absent where the folder is already beside it. */
     readonly onBack: (() => void) | null;
     readonly backLabel: string;
+    /** Closes it where the folder is beside it, as a doc's pane does; absent elsewhere. */
+    readonly onClose?: () => void;
   },
 ) {
   const m = useMessages();
@@ -252,6 +254,11 @@ export function KinFileViewer(
           >
             <DownloadIcon />
             <span className="hidden sm:inline">{m(KIN_FILES.download)}</span>
+          </Button>
+        )}
+        {props.onClose === undefined ? null : (
+          <Button size="icon-sm" variant="ghost" aria-label={gt`Close`} onClick={props.onClose}>
+            <XIcon />
           </Button>
         )}
       </div>
