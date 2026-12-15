@@ -1900,12 +1900,12 @@ it.effect("an invite the host's own command makes outlives the command", () =>
       Effect.scoped,
       Effect.provide(Layer.mergeAll(FetchHttpClient.layer, NodeServices.layer, NodeCrypto.layer)),
     );
-    // The command's session ended with it; what it printed did not.
+    // What the command printed outlives it; its own session ended with it.
+    assert.equal((yield* service.accept({ secret: invite.secret })).person.displayName, "Zoya");
     assert.deepEqual(
       yield* sql`SELECT revoked_at IS NOT NULL AS ended FROM auth_sessions WHERE subject = 'kin-host'`,
       [{ ended: 1 }],
     );
-    assert.equal((yield* service.accept({ secret: invite.secret })).person.displayName, "Zoya");
   }).pipe(Effect.scoped, Effect.provide(layer)),
 );
 
