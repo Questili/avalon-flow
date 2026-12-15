@@ -7611,7 +7611,7 @@ describe("Kin mail end to end, on a fake mailbox", () => {
           const connectionId = yield* connect(fake, service, address);
           const connections = yield* KinConnections;
           const before = yield* connections.get(people(owner), { orgId, connectionId });
-          // Each call is its own turn: a calendar's answer is outside text, after which writes wait.
+          // Each call is its own turn, with nothing read from outside before it.
           const cleanSql = yield* SqlClient.SqlClient;
           const callClean = (connection: string, tool: string, args: Record<string, unknown>) =>
             cleanSql`DELETE FROM kin_wakeup_outside_reads WHERE org_id = ${orgId}`.pipe(
@@ -7753,7 +7753,7 @@ describe("Kin mail end to end, on a fake mailbox", () => {
   );
 
   it.effect.each(["google", "microsoft"] as const)(
-    "H1/H2/H3 & SF3/SF4/SF5 on %s: alias asks, a 412 race is never sent again, series checks occurrences, guest-less other-org asks, secondary calendar asks, outside-text logs sendsMail",
+    "H1/H2/H3 & SF3/SF4/SF5 on %s: alias asks, a 412 race is never sent again, series checks occurrences, guest-less other-org asks, secondary calendar asks, outside text holds no Allowed call",
     (service) =>
       setUp((fake, cards, gates) =>
         Effect.gen(function* () {
@@ -8002,8 +8002,8 @@ describe("Kin mail end to end, on a fake mailbox", () => {
           assert.strictEqual(out409.message, Connections.EVENT_CHANGED);
           assert.lengthOf(cards, cardsBefore409);
 
-          // SF5: Allowed calendar call forced to Confirm by outside text logs mark 'sendsMail' (not 'read').
-          // Stamp outside text in a fresh turn via a clean single-event solo write, then set reach open.
+          // SF5: after outside text an Allowed solo calendar call still runs as its mode says, open
+          // reach or not, and nothing is held. Stamp outside text via a clean single-event solo write.
           wakes += 20;
           yield* wake({ person: owner });
           yield* sql`UPDATE kin_chats SET last_seq = MAX(last_seq, ${wakes})
@@ -8019,21 +8019,17 @@ describe("Kin mail end to end, on a fake mailbox", () => {
             n: number;
           }>`SELECT COUNT(*) AS n FROM kin_operations
             WHERE org_id = ${orgId} AND operation = 'mail.send' AND status = 'held'`)[0]!.n;
-          yield* callTool(address, "calendar_save_event", {
+          const afterOutside = yield* callTool(address, "calendar_save_event", {
             title: "Solo after outside text",
             start: "2026-12-21T10:00:00Z",
             end: "2026-12-21T11:00:00Z",
           });
-          const latestHeld = yield* sql<{ mark: string; operation: string }>`SELECT mark, operation
-            FROM kin_operations
-            WHERE org_id = ${orgId} AND operation = 'mail.send' AND status = 'held'
-            ORDER BY rowid DESC LIMIT 1`;
-          assert.isAbove(
+          assert.include(afterOutside.quoted ?? "", String.raw`\"saved\":true`);
+          assert.strictEqual(
             (yield* sql<{ n: number }>`SELECT COUNT(*) AS n FROM kin_operations
               WHERE org_id = ${orgId} AND operation = 'mail.send' AND status = 'held'`)[0]!.n,
             heldCountBefore,
           );
-          assert.strictEqual(latestHeld[0]!.mark, "sendsMail");
         }),
       ),
   );

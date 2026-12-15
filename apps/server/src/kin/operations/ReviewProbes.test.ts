@@ -1846,9 +1846,6 @@ describe("Review probes: spaces backbone step 1", () => {
             tool: "read_metrics",
             arguments: {},
           });
-          // A new turn: read_metrics' answer was outside text, after which a write would wait.
-          yield* (yield* SqlClient.SqlClient)`DELETE FROM kin_wakeup_outside_reads
-            WHERE org_id = ${orgId}`;
           yield* connections.call(leadScope, {
             connection: id,
             tool: "ambiguous_tool",
@@ -1904,7 +1901,6 @@ describe("Review probes: spaces backbone step 1", () => {
           assert.strictEqual(duringOutage.get("read_metrics")!.mode, "read");
           assert.strictEqual(duringOutage.get("read_metrics")!.hold, undefined);
           assert.strictEqual(duringOutage.get("read_metrics")!.marks?.ownerSet, true);
-          yield* sql`DELETE FROM kin_wakeup_outside_reads WHERE org_id = ${orgId}`;
           yield* connections.call(leadScope, {
             connection: id,
             tool: "read_metrics",
@@ -2659,11 +2655,11 @@ describe("Third review probes: a new key and a list that can't be fetched", () =
               held: [
                 ["export_csv", false],
                 ["list_orders", false],
-                // Allowed, but after list_orders' answer (outside text) a write waits for a tap.
-                ["refund_payment", true],
+                // The owner's Allowed still stands; outside text read first changes nothing.
+                ["refund_payment", false],
                 ["sync_orders", true],
               ],
-              ran: ["list_orders"],
+              ran: ["list_orders", "refund_payment"],
             },
           );
         }).pipe(Effect.provide(makeLayer(fetch, model)));

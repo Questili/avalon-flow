@@ -2,7 +2,7 @@ import { backgroundLoopsEnabled } from "../backgroundLoops.ts";
 import { isSealed } from "../replay/sealed.ts";
 import { capText } from "../text.ts";
 import * as Operations from "../operations/Operations.ts";
-import { toolRequiresTap, type OperationMark } from "../operations/registry.ts";
+import { requiresTap, toolRequiresTap, type OperationMark } from "../operations/registry.ts";
 import {
   KinDecisionModel,
   activeOwnerAudience,
@@ -5334,8 +5334,6 @@ const make = Effect.gen(function* () {
     const provider = input.tool === MAIL_TOOL.saveAttachment ? mailProviderOf(row) : undefined;
     if (provider !== undefined && tool.mode !== "read")
       return yield* refuse(turn, entry, saveReadRequired);
-    // After outside text, anything but a read-only call is only drafted, whatever its mode or reach.
-    const outside = yield* outsideStamp(turn).pipe(provideSql);
     const isBuiltinMailSend = row.kind === "builtin" && MAIL_SEND_TOOL_NAMES.has(tool.name);
     const isSoloCalendarTool = row.kind === "builtin" && SOLO_ALLOWED_CALENDAR_TOOLS.has(tool.name);
     const baseMark: OperationMark = operationMarkFromTool(
@@ -5352,20 +5350,14 @@ const make = Effect.gen(function* () {
       );
     }
     const teammateConfirm = heldForOwner(row, tool, ownerAsker, ownerOnly);
-    // Read-only as the owner accepted it. Saving an attachment only copies into Avalon Flow's Files,
-    // and this connection's own tool listing, which the owner accepted, is how the agent found it.
     const acceptedReadOnly = tool.acceptedJson !== null && sentReadOnly(stored(tool.acceptedJson));
+    // The tool's own marks and mode decide, the same before and after the turn read outside text.
+    // An owner's access change or delete for good is her one tap; a teammate's is `heldForOwner`'s.
     const baseMustHold =
       tool.mode === "ask" ||
       alwaysAsk(row, tool.name) ||
-      toolRequiresTap(baseMark) ||
-      teammateConfirm.hold ||
-      (outside !== undefined &&
-        (row.reach === "open" ||
-          tool.openWorld === 1 ||
-          (!acceptedReadOnly &&
-            provider === undefined &&
-            !isOnlyToolListingOf(outside, row.connectionId))));
+      (ownerAsker ? toolRequiresTap(baseMark) : requiresTap(baseMark)) ||
+      teammateConfirm.hold;
     let preparedCalendar:
       | { readonly prepared: Prepared; readonly picked: string | null; readonly solo: boolean }
       | undefined;

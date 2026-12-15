@@ -581,8 +581,6 @@ describe("Spaces Backbone Step 1 proofs", () => {
           const afterChange = yield* connections.refreshTools(owner, { orgId, connectionId: id });
           assert.strictEqual(seenRequests.length, 2);
           assert.strictEqual(afterChange.connection.state, "active");
-          // A new turn: the earlier answers were outside text, after which a write would wait.
-          yield* sql`DELETE FROM kin_wakeup_outside_reads WHERE org_id = ${orgId}`;
           assert.include(
             (yield* connections.call(leadScope, { connection: id, tool: "list_orders" })).quoted ??
               "",

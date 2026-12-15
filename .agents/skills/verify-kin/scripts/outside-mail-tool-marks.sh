@@ -1,8 +1,7 @@
 #!/usr/bin/env bash
-# A stranger's mail asks Chief to write into a connected service and to give someone access. The
-# service only talks to its own vendor (closed reach) and the write is Allowed, yet after reading
-# that mail both wait on a card for Rhea, while a read-only look-up still runs. In a turn that read
-# nothing from outside, the write runs as before and the access change still waits for a tap.
+# A stranger's mail asks Chief to write into a connected service and to give someone access. Each
+# tool's own marks and mode decide, the same as in a turn that read nothing: the read-only look-up
+# and the Allowed write run, and the access change waits on one card for Rhea, in both turns.
 source "$(dirname "$0")/lib.sh"
 OUT="$(mktemp -d)"
 trap 'rm -rf "$OUT"' EXIT
@@ -65,9 +64,7 @@ kv tool chief --script "$OUT/outside.json" --as-turn-of owner --raw >"$OUT/outsi
 keep outside-turn.json cat "$OUT/outside-turn.json" >/dev/null
 expect_in "$(cat "$OUT/outside-turn.json")" "$SUBJECT" "the planted mail was never read"
 expect_in "$(keep vendor-calls.txt calls)" "\"amount\":$((N + 2))" "the read-only look-up didn't run after the mail"
-expect_not_in "$(calls)" "\"amount\":$((N + 3))" "the write ran after the planted mail with no tap"
+expect_in "$(calls)" "\"amount\":$((N + 3))" "the Allowed write after the mail didn't run as it does in a clean turn"
 expect_not_in "$(calls)" "\"amount\":$((N + 4))" "the access change ran after the planted mail with no tap"
-expect_row "$(op ledger_note held)" "the write after the mail isn't waiting on a card"
-kv as owner web open chat:chief >/dev/null
-kv as owner web wait "ledger_note" >/dev/null || fail "Rhea has no card for the held write"
-pass "after a stranger's mail, a closed service's write and access change wait for Rhea's tap; its read-only look-up runs"
+expect_row "$(op ledger_share held)" "the access change after the mail isn't waiting on a card"
+pass "after a stranger's mail, a closed service's look-up and Allowed write run as in a clean turn; the access change waits for Rhea's tap"
