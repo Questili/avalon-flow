@@ -77,6 +77,20 @@ interface KinDevicesTarget {
 }
 
 const decodeEnvironmentId = Schema.decodeUnknownOption(EnvironmentId);
+
+/**
+ * The owner's link for a new device, made as Sharing & access makes one. The auth atoms load on
+ * the press: they bring the connection runtime, which this page needs no other time.
+ */
+async function makeOwnerPairingLink(environmentId: EnvironmentId) {
+  const { authEnvironment } = await import("../../state/auth");
+  return runAtomCommand(
+    appAtomRegistry,
+    authEnvironment.createPairingCredential,
+    { environmentId, input: { scopes: AuthStandardClientScopes } },
+    { reportFailure: false, reportDefect: true },
+  );
+}
 const decodeOrgId = Schema.decodeUnknownOption(KinOrgId);
 const decodePersonId = Schema.decodeUnknownOption(KinPersonId);
 
@@ -105,14 +119,7 @@ export function KinDevicesScreen({ route }: StaticScreenProps<KinDevicesParams>)
     setLinking(true);
     setProblem(null);
     if (owner) {
-      // Loaded on the press: the auth atoms bring the connection runtime, which this page needs no other time.
-      const { authEnvironment } = await import("../../state/auth");
-      const paired = await runAtomCommand(
-        appAtomRegistry,
-        authEnvironment.createPairingCredential,
-        { environmentId: target.environmentId, input: { scopes: AuthStandardClientScopes } },
-        { reportFailure: false, reportDefect: true },
-      );
+      const paired = await makeOwnerPairingLink(target.environmentId);
       setLinking(false);
       if (AsyncResult.isSuccess(paired))
         setMade({
