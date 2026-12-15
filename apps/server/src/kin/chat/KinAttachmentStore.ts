@@ -220,7 +220,7 @@ export const layer = Layer.effect(
             : cleanName;
         const ext = isImage
           ? (inferImageExtension({ mimeType, fileName: name })?.replace(/^\./, "") ?? "png")
-          : (attachmentFileExtension(name) ?? "bin");
+          : attachmentFileExtension(name).slice(1);
         const id = yield* save(input.bytes, ext, isImage ? "picture" : "file");
         return isImage
           ? {

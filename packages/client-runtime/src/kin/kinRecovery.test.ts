@@ -7,6 +7,7 @@ import {
   kinRecoverySignInLink,
   redeemKinRecoveryCode,
 } from "./kinRecovery.ts";
+import { kinRecoveryPairPage } from "./kinRecoveryAddress.ts";
 
 const answering = (status: number, body?: unknown) => {
   const asked: Array<{ url: string; init: RequestInit | undefined }> = [];
@@ -124,5 +125,75 @@ describe("continueKinRecovery", () => {
     expect(await continueKinRecovery(teammate, phone)).toEqual({ ok: true });
     expect(phone.joined).toEqual(["https://team.example/kin/invite#org.invite.INVENTED"]);
     expect(phone.paired).toEqual([]);
+  });
+});
+
+describe("kinRecoveryPairPage", () => {
+  it("reads a typed host address as its https sign-in page, dropping anything after the host", () => {
+    for (const typed of [
+      "team.example",
+      "  https://team.example/  ",
+      "//team.example",
+      "https://team.example/kin/invite#org.invite.INVENTED",
+      "team.example/pair?token=INVENTED#token=INVENTED",
+    ])
+      expect(kinRecoveryPairPage(typed)).toEqual({
+        _tag: "Page",
+        url: "https://team.example/pair",
+        origin: "https://team.example",
+      });
+    expect(kinRecoveryPairPage("Team.Example:8443")).toEqual({
+      _tag: "Page",
+      url: "https://team.example:8443/pair",
+      origin: "https://team.example:8443",
+    });
+  });
+
+  it("refuses http and every other scheme, so the code is typed only over https", () => {
+    for (const typed of [
+      "http://team.example",
+      "http://192.168.1.20:3773",
+      "http://localhost:3773",
+      "ftp://team.example",
+      "ws://team.example",
+    ])
+      expect(kinRecoveryPairPage(typed)).toEqual({ _tag: "Insecure" });
+  });
+
+  it("refuses what isn't an address", () => {
+    for (const typed of [
+      "",
+      "   ",
+      "team example",
+      "javascript:alert(1)",
+      "mailto:owner@team.example",
+      "https://owner:pw@team.example",
+      "https://",
+    ])
+      expect(kinRecoveryPairPage(typed)).toEqual({ _tag: "NotAnAddress" });
+  });
+
+  it("never reads a mistyped scheme, a backslash or a hidden character as a host", () => {
+    for (const typed of [
+      "https:/team.example",
+      "https:\\\\team.example",
+      "\u200bhttps://team.example",
+      "team\u200b.example",
+      "javascript:/alert(1)",
+      "data:/text/html,x",
+      "\\\\team.example",
+      "https://@team.example",
+      "@team.example",
+      ":@team.example",
+      `${"a".repeat(300)}.example`,
+    ])
+      expect(kinRecoveryPairPage(typed)).toEqual({ _tag: "NotAnAddress" });
+    for (const typed of ["http:/team.example", "HTTP:team.example"])
+      expect(kinRecoveryPairPage(typed)).toEqual({ _tag: "Insecure" });
+    expect(kinRecoveryPairPage("localhost:3773/pair")).toEqual({
+      _tag: "Page",
+      url: "https://localhost:3773/pair",
+      origin: "https://localhost:3773",
+    });
   });
 });

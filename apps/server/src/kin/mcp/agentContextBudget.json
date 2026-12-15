@@ -239,7 +239,7 @@
     },
     "kin_relay": {
       "desc": 883,
-      "schema": 299
+      "schema": 427
     },
     "kin_schedule": {
       "desc": 859,
@@ -248,7 +248,7 @@
     "kin_schedule_control": { "desc": 137, "schema": 152 },
     "kin_send": {
       "desc": 93,
-      "schema": 882
+      "schema": 927
     },
     "kin_skip": {
       "desc": 94,

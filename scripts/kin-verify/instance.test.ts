@@ -9,10 +9,38 @@ import * as HostProcess from "@t3tools/shared/HostProcess";
 import * as Effect from "effect/Effect";
 import { vi } from "vite-plus/test";
 
-import { parseSsListenerPids, scriptedSettings, withoutRealModels } from "./instance.ts";
-import { chromePath } from "./web.ts";
+import {
+  instanceOf,
+  isOwnerBrowser,
+  parseSsListenerPids,
+  scriptedSettings,
+  withoutRealModels,
+  writeSession,
+} from "./instance.ts";
+import { chromePath, pairsAsOwner } from "./web.ts";
 
 describe("kin-verify instance", () => {
+  it.effect("signs in as the owner only the owner and a browser made as theirs", () =>
+    Effect.sync(() => {
+      const checkout = NodeFS.mkdtempSync(NodePath.join(NodeOS.tmpdir(), "kin-verify-owner-web-"));
+      try {
+        const instance = instanceOf("owner-web", checkout);
+        writeSession(instance, "chat-1", "chat-token");
+        writeSession(instance, "web-1", "web-token", true);
+        // A chat-only device, and a sealed replay's member or co-owner (named by a hash, no session).
+        for (const person of ["chat-1", "3f9a0c55e1b2d4c6a7e8"]) {
+          assert.isFalse(isOwnerBrowser(instance, person));
+          assert.isFalse(pairsAsOwner(person, { ownerBrowser: isOwnerBrowser(instance, person) }));
+          assert.isFalse(pairsAsOwner(person, {}));
+        }
+        assert.isTrue(pairsAsOwner("web-1", { ownerBrowser: isOwnerBrowser(instance, "web-1") }));
+        assert.isTrue(pairsAsOwner("owner", {}));
+      } finally {
+        NodeFS.rmSync(checkout, { recursive: true, force: true });
+      }
+    }),
+  );
+
   it.effect("reads process IDs from ss listener output", () =>
     Effect.sync(() => {
       assert.deepStrictEqual(

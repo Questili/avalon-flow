@@ -1,4 +1,4 @@
-import { KIN_CLIENT_PAGE } from "@t3tools/client-runtime/kin/kinWorkClients";
+import { KIN_CLIENT_PAGE, kinClientInvoicesLine } from "@t3tools/client-runtime/kin/kinWorkClients";
 import { kinSectionListed, kinSectionOn } from "@t3tools/client-runtime/kin/kinShell";
 import {
   KIN_LIST_DEFAULT_FILTER,
@@ -124,8 +124,7 @@ export function KinPlaceOwedRow(props: Shared & { readonly party: KinWorkRef }) 
     <KinWorkSection
       title={KIN_CLIENT_PAGE.invoices}
       fold={{
-        // What they owe and how late is the page's own Owes line; this row counts what it opens.
-        summary: client === undefined ? KIN_CLIENT_PAGE.nothingOwed : client.invoices,
+        summary: kinClientInvoicesLine(client),
         onOpen: () => props.onOpenList(open),
       }}
     >

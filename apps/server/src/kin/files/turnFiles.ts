@@ -8,7 +8,9 @@ import type { FilesActor } from "./visibility.ts";
 
 // Kept apart from `agentActor.ts`: outgoing mail reads Files for a turn, and must not load the
 // agent's work module that `writeActor` needs (an import cycle through goals).
-export const filesForTurn = Effect.fn("KinFiles.forTurn")(function* (lead: Lead) {
+export const filesForTurn = Effect.fn("KinFiles.forTurn")(function* (
+  lead: Pick<Lead, "orgId" | "agentId" | "wakeupId">,
+) {
   const files = yield* KinFiles;
   const audience = yield* effectiveAudience(lead);
   const behind = yield* peopleBehind(lead);

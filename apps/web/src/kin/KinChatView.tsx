@@ -1619,6 +1619,7 @@ function KinChatFeed(props: {
             environmentId={props.environmentId}
             orgId={props.orgId}
             teamRoomId={props.teamRoomId}
+            previewKey={previewKey}
           />
         );
       case "pending":
