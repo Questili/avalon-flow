@@ -156,6 +156,7 @@ import {
 } from "./LeadPrompt.ts";
 import * as KinPersistence from "../persistence/KinPersistence.ts";
 import { makeMigratedSqliteLayer } from "../persistence/migratedSqlite.testkit.ts";
+import * as ProviderRuntimeRecovery from "../../orchestration-v2/ProviderRuntimeRecoveryService.ts";
 import * as ThreadManagement from "../../orchestration-v2/ThreadManagementService.ts";
 import * as ThreadLaunch from "../../orchestration-v2/ThreadLaunchService.ts";
 import * as ScheduledTaskService from "../../scheduledTasks/ScheduledTaskService.ts";
@@ -11087,6 +11088,114 @@ describe("WakeupRunner", () => {
         ),
       );
     }).pipe(provideDeterministicTestRuntime),
+  );
+
+  // A server stop cuts the wake-up off before it cancels its queued steer; T3's restart then holds
+  // that steer for a person, and the thread reads as busy for good unless recovery cancels it.
+  it.effect.each(["once", "twice", "agent paused", "stop switch on"] as const)(
+    "a restart cancels a cut-off wake-up's held steer, and its messages wake once (stopped %s)",
+    (stop) =>
+      Effect.gen(function* () {
+        const holdRunning = yield* Deferred.make<void>();
+        yield* Effect.gen(function* () {
+          yield* seed;
+          const queue = yield* KinEventQueue.KinEventQueue;
+          const threads = yield* ThreadManagement.ThreadManagementService;
+          const runtime = yield* ProviderRuntimeRecovery.ProviderRuntimeRecoveryService;
+          const runner = yield* WakeupRunner.WakeupRunner;
+          const sql = yield* SqlClient.SqlClient;
+          yield* queue.enqueue(yield* ownerSays("ask"));
+          const fiber = yield* run();
+          const [wake] = yield* sql<{ wakeupId: KinWakeupId; threadId: ThreadId }>`
+          SELECT wakeup_id AS "wakeupId", thread_id AS "threadId" FROM kin_wakeups`;
+          const steerId = KinIdentity.steerMessageId(wake!.wakeupId, 1);
+          yield* queue.enqueue({
+            ...(yield* ownerSays("follow-up")),
+            receivedAt: yield* DateTime.now,
+          });
+          yield* threads
+            .streamStoredEventsFrom({ threadId: wake!.threadId, afterSequence: 0 })
+            .pipe(
+              Stream.filter(
+                ({ event }) =>
+                  (event.type === "run.created" || event.type === "run.updated") &&
+                  event.payload.userMessageId === steerId &&
+                  event.payload.status === "queued",
+              ),
+              Stream.take(1),
+              Stream.runDrain,
+            );
+          // The stop, in the server's order: T3 settles the run while it refuses new commands, the
+          // wake-up is cut off, and the next start holds the queue for a person.
+          yield* runtime.prepareForShutdown;
+          yield* runtime.reconcile("shutdown");
+          yield* Fiber.interrupt(fiber);
+          yield* runtime.reconcile("startup");
+          // A second stop before any repair, as a host an older build left stuck went through.
+          if (stop === "twice") {
+            yield* runtime.prepareForShutdown;
+            yield* runtime.reconcile("shutdown");
+            yield* runtime.reconcile("startup");
+          }
+          if (stop === "agent paused")
+            yield* sql`UPDATE kin_agents SET paused_at = '2026-11-08T00:00:00.000Z' WHERE agent_id = ${agentId}`;
+          if (stop === "stop switch on")
+            yield* sql`INSERT INTO kin_org_state (org_id, paused, paused_at, paused_by)
+            VALUES (${orgId}, 1, 0, 'owner')
+            ON CONFLICT (org_id) DO UPDATE SET paused = 1, paused_at = 0, paused_by = 'owner'`;
+          const steerOf = () =>
+            threads
+              .getThreadProjection(wake!.threadId)
+              .pipe(Effect.map(({ runs }) => runs.find((one) => one.userMessageId === steerId)));
+          assert.deepInclude(yield* steerOf(), { status: "queued", queueHeld: true });
+          yield* runner.recover;
+          assert.strictEqual((yield* steerOf())?.status, "cancelled");
+          // A second start finds nothing left to cancel.
+          yield* runner.recover;
+          // Held back, the messages wait in the queue; nothing is dropped.
+          assert.deepStrictEqual(yield* sql`SELECT state FROM kin_events ORDER BY event_id`, [
+            { state: "queued" },
+            { state: "queued" },
+          ]);
+          if (stop === "agent paused") {
+            assert.deepStrictEqual(yield* queue.readyLeads(orgId), []);
+            yield* sql`UPDATE kin_agents SET paused_at = NULL WHERE agent_id = ${agentId}`;
+          }
+          if (stop === "stop switch on")
+            yield* sql`UPDATE kin_org_state SET paused = 0, paused_at = NULL, paused_by = NULL`;
+          yield* Fiber.join(yield* run());
+          assert.deepStrictEqual(yield* sql`SELECT state FROM kin_events ORDER BY event_id`, [
+            { state: "done" },
+            { state: "done" },
+          ]);
+          assert.deepStrictEqual(
+            yield* sql`SELECT status FROM kin_wakeups ORDER BY started_at, wakeup_id`,
+            [{ status: "interrupted" }, { status: "completed" }],
+          );
+          // The steer never reached the provider; the one later turn saw both messages.
+          const { runs, providerTurns } = yield* threads.getThreadProjection(wake!.threadId);
+          assert.deepStrictEqual(
+            runs.map((entry) => entry.status),
+            ["cancelled", "cancelled", "completed"],
+          );
+          const steer = runs.find((entry) => entry.userMessageId === steerId)!;
+          assert.isFalse(providerTurns.some((turn) => turn.runAttemptId === steer.activeAttemptId));
+        }).pipe(
+          Effect.provide(
+            harness({
+              holdRunning: (ordinal) => (ordinal === 1 ? holdRunning : undefined),
+              onSteer: ({ providerTurnId }) =>
+                Effect.fail(
+                  new ProviderAdapterSteerDeclinedError({
+                    driver: ProviderDriverKind.make("claudeAgent"),
+                    providerThreadId: ProviderThreadId.make("native-1"),
+                    providerTurnId: ProviderTurnId.make(providerTurnId),
+                  }),
+                ),
+            }),
+          ),
+        );
+      }).pipe(provideDeterministicTestRuntime),
   );
 
   it.effect("answers the queued steer when completion wins against Stop", () =>
