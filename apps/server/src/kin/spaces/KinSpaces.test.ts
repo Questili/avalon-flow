@@ -3002,16 +3002,16 @@ it.effect(
       assert.strictEqual(ownerLed?.party, "Invented Harbor Co");
       assert.strictEqual(ownerLed?.milestone, "Invented Phase One");
 
-      // Project lead without Clients switch sees their led project, its client and unlabelled milestone.
+      // Its lead without the Clients switch sees the project and its unlabelled milestone, no client.
       const leadView = yield* openIn("dev", "tasks", ledTask.key);
       assert.strictEqual(leadView?.project, "Invented Harbor Build");
-      assert.strictEqual(leadView?.party, "Invented Harbor Co");
+      assert.isUndefined(leadView?.party);
       assert.strictEqual(leadView?.milestone, "Invented Phase One");
 
       // Project lead never sees a sensitive milestone on their led project.
       const leadSecretMs = yield* openIn("dev", "tasks", secretMilestoneTask.key);
       assert.strictEqual(leadSecretMs?.project, "Invented Harbor Build");
-      assert.strictEqual(leadSecretMs?.party, "Invented Harbor Co");
+      assert.isUndefined(leadSecretMs?.party);
       assert.isUndefined(leadSecretMs?.milestone);
       assert.strictEqual(
         (yield* openIn("rhea", "tasks", secretMilestoneTask.key))?.milestone,
@@ -3019,16 +3019,22 @@ it.effect(
       );
 
       // Leading is a label: anyone on a project, a task holder included, reads it as its lead does,
-      // with its client by name and its unlabelled milestone, Clients switch or not.
-      for (const [name, key, project, milestone] of [
-        ["zoya", ledTask.key, "Invented Harbor Build", "Invented Phase One"],
-        ["dev", memberPlainTask.key, "Invented Side Project", "Invented Side Milestone"],
-        ["mira", outsideTask.key, "Invented Side Project", "Invented Side Milestone"],
+      // with its unlabelled milestone; its client by name only with their own Clients switch.
+      for (const [name, key, project, party, milestone] of [
+        ["zoya", ledTask.key, "Invented Harbor Build", "Invented Harbor Co", "Invented Phase One"],
+        ["dev", memberPlainTask.key, "Invented Side Project", undefined, "Invented Side Milestone"],
+        [
+          "mira",
+          outsideTask.key,
+          "Invented Side Project",
+          "Invented Harbor Co",
+          "Invented Side Milestone",
+        ],
       ] as const) {
         const opened = yield* openIn(name, "tasks", key);
         assert.deepStrictEqual(
           [opened?.project, opened?.party, opened?.milestone],
-          [project, "Invented Harbor Co", milestone],
+          [project, party, milestone],
           name,
         );
       }
@@ -3066,11 +3072,11 @@ it.effect(
 
       yield* sql`UPDATE kin_people SET sees_clients = 0 WHERE org_id = ${orgId} AND person_id = 'mira'`;
       yield* scopesNamed(orgId);
-      // Mira holds a task in the side project, so she reads its client by name, never this
+      // Mira holds a task in the side project, but without Clients reads no client, and never this
       // invoice's project, which she isn't on.
       const moneyOnlyInvoice = yield* openIn("mira", "money", invoice.key);
       assert.isUndefined(moneyOnlyInvoice?.project);
-      assert.strictEqual(moneyOnlyInvoice?.party, "Invented Harbor Co");
+      assert.isUndefined(moneyOnlyInvoice?.party);
       assert.deepStrictEqual(moneyOnlyInvoice?.balance, { minor: 45_000, currency: "EUR" });
 
       // With Clients section switched off, no task or invoice surfaces project, party or milestone (even to owners).
@@ -5112,8 +5118,6 @@ describe("work task client link display in spaces", () => {
           page2SecondTask: page2ClientTask,
           page2PrivateTask,
           ledTask,
-          sideTask: memberPlainTask,
-          stealthTask,
           privateLedTask,
           unlinkedTask,
           ninaTask,
@@ -5290,23 +5294,13 @@ describe("work task client link display in spaces", () => {
         assert.notInclude(JSON.stringify(zoyaPage2), "Invented Private Client");
         assert.notInclude(JSON.stringify(zoyaPage2), privateClient.key);
 
-        // 4. Without sees_clients (dev): sees the client on tasks of the unlabelled projects he is on,
-        // led or not, never via stealthProject, never privateClient.
+        // 4. Without sees_clients (dev), on projects or leading one: no client field and no names.
         const devView = yield* KinSpaces.view(who("dev"), { orgId, space: "tasks" });
-        const devRows = devView.lists[0]!.rows;
-        assert.isTrue(devView.lists[0]!.fields.some((f) => f.name === "party"));
-        assert.deepStrictEqual(
-          devRows.find((r) => r.key === ledTask.key)?.values.party,
-          harborLink,
-        );
-        assert.deepStrictEqual(
-          devRows.find((r) => r.key === memberPlainTask.key)?.values.party,
-          harborLink,
-        );
-        assert.isNull(devRows.find((r) => r.key === stealthTask.key)?.values.party);
-        assert.isNull(devRows.find((r) => r.key === privateLedTask.key)?.values.party);
+        assert.isFalse(devView.lists[0]!.fields.some((f) => f.name === "party"));
+        const devLed = devView.lists[0]!.rows.find((r) => r.key === ledTask.key)!;
+        assert.isFalse("party" in devLed.values);
+        assert.notInclude(JSON.stringify(devView), "Invented Harbor Co");
         assert.notInclude(JSON.stringify(devView), "Invented Private Client");
-        assert.notInclude(JSON.stringify(devView), privateClient.key);
 
         // 5. Teammate without sees_clients and on no project (nina): party field and values omitted entirely.
         const ninaView = yield* KinSpaces.view(who("nina"), { orgId, space: "tasks" });
@@ -6078,9 +6072,9 @@ describe("server-side paging for focused Tasks Space", () => {
           ["zoya owners scope", "zoya", "Owners Scope", [], zoyaViewer, false],
           ["zoya owners key", "zoya", ownersScopedClient.key, [], zoyaViewer, false],
           ["zoya task title", "zoya", "Epsilon", [ownersScopeTask.key], zoyaViewer],
-          // Dev leads one Harbor project and is on another: both are his, by the client's name.
-          ["dev harbor", "dev", "Harbor Co", [ledTask.key, sideTask.key]],
-          ["dev harbor key", "dev", harbor.key, [ledTask.key, sideTask.key]],
+          // Dev leads one Harbor project and is on another: without Clients, no client name finds them.
+          ["dev harbor", "dev", "Harbor Co", []],
+          ["dev harbor key", "dev", harbor.key, []],
           ["dev private", "dev", "Private Vault", []],
           ["nina harbor", "nina", "Harbor Co", []],
           ["shared [zoya,mira] harbor", "zoya", "Harbor Co", teamHarbor, sharedClients],
@@ -6129,8 +6123,8 @@ describe("server-side paging for focused Tasks Space", () => {
         }
         yield* shell.set(orgId, id("rhea"), rev + 1, [{ id: "clients", on: true }]);
         assert.deepStrictEqual(
-          (yield* searchKeys("dev", "Harbor Co")).keys,
-          [ledTask.key, sideTask.key].sort(),
+          (yield* searchKeys("zoya", "Harbor Co")).keys,
+          [ledTask.key, sideTask.key, stealthTask.key].sort(),
         );
         assert.deepStrictEqual((yield* searchKeys("zoya", "kelvin")).keys, [page2KelvinTask.key]);
       }).pipe(Effect.provide(layer)),

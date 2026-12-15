@@ -4077,8 +4077,7 @@ it.effect(
         WHERE org_id = ${orgId} AND record_id = ${attributed.row.recordId}`;
       const notTheirsToSet = yield* OwnerDocs.get([mate], { orgId, key: attributed.row.key });
       assert.notProperty(notTheirsToSet, "readers");
-      // Filed under a project they are on, without Clients: its client comes with it, the name
-      // they see of it as one of the project's people.
+      // Filed under a project of theirs whose client they can't see: no client, and none shown.
       for (const [list, name, prefix] of [
         ["clients", "Clients", "C"],
         ["projects", "Projects", "P"],
@@ -4107,7 +4106,8 @@ it.effect(
       const [filedOn] = yield* sql<{ party: string | null; project: string | null }>`SELECT
           party_id AS party, project_id AS project FROM kin_records
         WHERE org_id = ${orgId} AND key = ${onProject.key}`;
-      assert.deepStrictEqual(filedOn, { party: "rec-acme", project: "rec-fitout" });
+      assert.deepStrictEqual(filedOn, { party: null, project: "rec-fitout" });
+      assert.notProperty(onProject, "client");
       // The owner's doc on that project is filed in its client's folder, unlabelled: she reads it.
       const ownersOnProject = yield* newDoc(plan, {
         title: "Invented fit-out budget",

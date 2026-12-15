@@ -7256,8 +7256,7 @@ it.effect("a member sees a place only while it is on, and nothing of it while it
     yield* places(1, 1, 1);
     const money = yield* OwnerMoney.money([mate], { orgId });
     assert.deepStrictEqual([money.owed.total, money.upcoming], [[], []]);
-    // H17: leading the client's project without Clients opens no Clients; its people are
-    // theirs to read by name only, as anyone on the project's are.
+    // H17: leading the client's project without Clients opens no Clients, and none of its people.
     yield* records.create(orgId, ownerWrites, {
       list: "projects",
       originKey: "acme project",
@@ -7271,9 +7270,9 @@ it.effect("a member sees a place only while it is on, and nothing of it while it
       yield* Effect.flip(OwnerClients.party([mate], { orgId, key: client.key })),
     ])
       assert.include(refused, { reason: "not_allowed" });
-    const named = yield* OwnerWork.get([mate], { orgId, key: priya.row.key });
-    assert.strictEqual(named.title, "Invented Priya");
-    assert.notInclude(JSON.stringify(named), "priya@juniper");
+    assert.include(yield* Effect.flip(OwnerWork.get([mate], { orgId, key: priya.row.key })), {
+      reason: "not_found",
+    });
     // Run 4: Money counted a lead's coming-up dates, then refused to list them. One read, one
     // rule: the list holds what the count counted, and not the owner's own dates. Money's dates
     // are money's: a task due as soon is on neither.
@@ -7489,7 +7488,8 @@ const gatedWorkSearch = (indexed: boolean, text: string) =>
         yield* sql`UPDATE kin_people SET sees_clients = 0 WHERE org_id = ${orgId} AND person_id = ${mateId}`;
         yield* scopesNamed(orgId);
         yield* sql`UPDATE kin_records SET owner_id = ${mateId} WHERE record_id = ${project.recordId}`;
-        assert.deepStrictEqual(keys(yield* asMember("Juniper Cold Chain")), [client.key]);
+        // Without Clients, leading the client's project finds no client, by name or notes.
+        assert.deepStrictEqual(keys(yield* asMember("Juniper Cold Chain")), []);
         assert.deepStrictEqual(keys(yield* asMember("almanac")), []);
       }
     }).pipe(Effect.provide(bookingLayer)),
@@ -7539,11 +7539,12 @@ it.effect("a teammate's list and record_query words match only what the page sho
       assert.deepStrictEqual(yield* find("projects", "Quillfern"), []);
       assert.deepStrictEqual(yield* find("work", "Pallet"), [task.key]);
     }
-    // Leading it gives no notes, which carry its terms; the Money switch does, lead or not.
+    // Leading it gives no notes, which carry its terms; the Money switch does, lead or not. Nor
+    // its client without the Clients switch.
     yield* sql`UPDATE kin_records SET owner_id = ${mateId} WHERE record_id = ${project.recordId}`;
     for (const find of [screen, tool]) {
       assert.deepStrictEqual(yield* find("projects", "Quillfern"), []);
-      assert.deepStrictEqual(yield* find("clients", "Juniper"), [client.key]);
+      assert.deepStrictEqual(yield* find("clients", "Juniper"), []);
       assert.deepStrictEqual(yield* find("clients", "almanac"), []);
     }
     yield* sql`UPDATE kin_people SET sees_money = 1 WHERE org_id = ${orgId} AND person_id = ${mateId}`;
@@ -9295,7 +9296,19 @@ it.effect(
             owner: { _tag: "person", personId: lead },
           })
           .pipe(Effect.map(({ row }) => row));
-      const mine = yield* project("Atlas", mateId);
+      const client = (yield* records.create(orgId, ownerWrites, {
+        list: "clients",
+        originKey: "atlas client",
+        title: "Invented Atlas Client",
+        owner: { _tag: "person", personId: ownerId },
+      })).row;
+      const mine = (yield* records.create(orgId, ownerWrites, {
+        list: "projects",
+        originKey: "Atlas",
+        title: "Invented Atlas",
+        owner: { _tag: "person", personId: mateId },
+        partyId: client.recordId,
+      })).row;
       const theirs = yield* project("Borealis", ownerId);
       const mineTask = yield* ownerTask("atlas task", { projectId: mine.recordId });
       const theirTask = yield* ownerTask("borealis task", { projectId: theirs.recordId });
@@ -9336,6 +9349,17 @@ it.effect(
       assert.include(yield* Effect.flip(OwnerWork.get([mate], { orgId, key: theirTask.key })), {
         reason: "not_found",
       });
+      // Its client is a name only with their own Clients switch.
+      assert.include(yield* Effect.flip(OwnerWork.get([mate], { orgId, key: client.key })), {
+        reason: "not_found",
+      });
+      // The project's own record is its form's (`updateProject`), not the holder's to rewrite.
+      assert.include(
+        yield* Effect.flip(
+          OwnerWork.update([mate], { orgId, key: mine.key, rev: mine.rev, title: "Invented" }),
+        ),
+        { reason: "not_allowed", message: "Only an owner changes that." },
+      );
 
       // They file, date and hand out its work, and add milestones, without asking.
       const filed = yield* OwnerWork.create([mate], {

@@ -47,7 +47,6 @@ import {
   allSeeMoney,
   hasLiveTeamSession,
   placesOf,
-  projectsOn,
   notesSeenBy,
   clientsPlaceSeenBy,
   crmSeenBy,
@@ -65,18 +64,9 @@ const workClientAccess = Effect.fnUntraced(function* (orgId: KinOrgId, viewer: K
   if (viewer._tag === "ownerLevel") return { strict: true, led: true } satisfies WorkClientAccess;
   const people = [...new Set(viewer.people)];
   if (!people.length) return null;
-  const multi = people.length > 1;
-  let strict = true;
-  let led = !multi;
-  for (const person of people) {
-    const flags = yield* placesOf(orgId, person);
-    if (multi && !flags.clients) return null;
-    if (!flags.clients) strict = false;
-    // Without Clients, one person still reads the names of their own projects' clients.
-    if (!multi && (yield* projectsOn(orgId, person)).length === 0) led = false;
-  }
-  if (!strict && !led) return null;
-  return { strict, led } satisfies WorkClientAccess;
+  // Clients follow each reader's own switch; being on a project opens no client name.
+  for (const person of people) if (!(yield* placesOf(orgId, person)).clients) return null;
+  return { strict: true, led: false } satisfies WorkClientAccess;
 });
 
 const workSeesClients = (orgId: KinOrgId, viewer: KinViewer) =>

@@ -62,6 +62,7 @@ import {
   PICTURE_DOC_ORIGIN,
   pictureVersionSeen,
   projectOpensFor,
+  moneyDocsOf,
   projectsOn,
   seenBy,
   viewerOfPeople,
@@ -1006,6 +1007,12 @@ export const replaceBody = Effect.fn("KinDocs.replaceBody")(function* (
   );
 });
 
+const moneyDocOwners = new KinChatError({
+  reason: "not_allowed",
+  message:
+    "Only an owner changes, renames or deletes a quote, proposal or invoice doc. Nothing was changed.",
+});
+
 const notHandEditor = new KinChatError({
   reason: "not_allowed",
   message:
@@ -1029,13 +1036,14 @@ const handAuthorRefusal = Effect.fn("KinDocs.handAuthorRefusal")(function* (
   orgId: KinOrgId,
   personId: KinPersonId,
   ownerLevel: boolean,
-  row: Pick<RecordRow, "key" | "originKey" | "projectId" | "category">,
+  row: Pick<RecordRow, "recordId" | "key" | "originKey" | "projectId" | "category">,
 ) {
   if (row.originKey.startsWith(CHARACTER_ORIGIN)) return characterByHand;
   if (ownerLevel) return undefined;
   if (row.projectId === null || kindOf(row) === "playbook" || row.originKey === OFFERINGS_ORIGIN)
     return notHandEditor;
-  return (yield* inProject(orgId, personId, row.projectId)) ? undefined : notHandEditor;
+  if (!(yield* inProject(orgId, personId, row.projectId))) return notHandEditor;
+  return (yield* moneyDocsOf(orgId, [row.recordId])).size === 0 ? undefined : moneyDocOwners;
 });
 
 /**
@@ -1048,7 +1056,7 @@ export const handRefusal = Effect.fn("KinDocs.handRefusal")(function* (
   orgId: KinOrgId,
   personId: KinPersonId,
   ownerLevel: boolean,
-  row: Pick<RecordRow, "key" | "originKey" | "projectId" | "category">,
+  row: Pick<RecordRow, "recordId" | "key" | "originKey" | "projectId" | "category">,
   latest: Pick<VersionRow, "bodyKind">,
 ) {
   if (row.originKey.startsWith(CHARACTER_ORIGIN)) return characterByHand;
@@ -1407,18 +1415,24 @@ const notDeletable = (row: Pick<RecordRow, "originKey">) =>
       : "What we sell stays in Files. Change what it says instead; nothing was changed.",
   });
 
-type Deletable = Pick<RecordRow, "originKey" | "projectId" | "category">;
+type Deletable = Pick<RecordRow, "recordId" | "originKey" | "projectId" | "category">;
 const special = (row: Pick<RecordRow, "originKey">) =>
   row.originKey.startsWith(CHARACTER_ORIGIN) || row.originKey === OFFERINGS_ORIGIN;
-/** As `handRefusal`: the owner level, or someone on the doc's project for any but a playbook. */
+/**
+ * As `handRefusal`: the owner level, or someone on the doc's project for any but a playbook or a
+ * money doc (`money`, from `moneyDocsOf`).
+ */
 const deletableBy = (
   row: Deletable,
   ownerLevel: boolean,
   on: ReadonlyArray<{ readonly recordId: string }>,
+  money: ReadonlySet<string> = new Set(),
 ) =>
   !special(row) &&
   (ownerLevel ||
-    (kindOf(row) !== "playbook" && on.some((project) => project.recordId === row.projectId)));
+    (kindOf(row) !== "playbook" &&
+      !money.has(row.recordId) &&
+      on.some((project) => project.recordId === row.projectId)));
 
 /** Which Files actions this viewer may run on each doc (`retitleByHand`, `fileRefusal`, `deleteRefusal`). */
 export const docFileActions = Effect.fn("KinDocs.docFileActions")(function* (
@@ -1452,14 +1466,19 @@ export const docFileActions = Effect.fn("KinDocs.docFileActions")(function* (
   }
   const on = yield* projectsOn(orgId, one);
   const filing = yield* projectFilingOf(orgId, one);
+  const money = yield* moneyDocsOf(
+    orgId,
+    rows.map((row) => row.recordId),
+  );
   for (const row of rows) {
     const rename =
       !special(row) &&
       row.projectId !== null &&
       kindOf(row) !== "playbook" &&
+      !money.has(row.recordId) &&
       on.some((project) => project.recordId === row.projectId);
     const move = projectFilingAllowed(row, filing);
-    const trash = deletableBy(row, false, on);
+    const trash = deletableBy(row, false, on, money);
     if (!rename || !move || !trash) result.set(row.recordId, { rename, move, trash });
   }
   return result;
@@ -1476,8 +1495,14 @@ export const deletableDocs = Effect.fn("KinDocs.deletableDocs")(function* (
   if (!ownerLevel && (one === undefined || more.length > 0)) return new Set<string>();
   const canOrganise = ownerLevel || (one !== undefined && (yield* hasFiles(orgId, one)));
   const on = canOrganise || one === undefined ? [] : yield* projectsOn(orgId, one);
+  const money = canOrganise
+    ? new Set<string>()
+    : yield* moneyDocsOf(
+        orgId,
+        rows.map((row) => row.recordId),
+      );
   return new Set(
-    rows.filter((row) => deletableBy(row, canOrganise, on)).map((row) => row.recordId),
+    rows.filter((row) => deletableBy(row, canOrganise, on, money)).map((row) => row.recordId),
   );
 });
 
@@ -1493,8 +1518,9 @@ const deleteRefusal = Effect.fn("KinDocs.deleteRefusal")(function* (
   row: Deletable,
 ) {
   if (special(row)) return notDeletable(row);
-  const on = ownerLevel ? [] : yield* projectsOn(orgId, personId);
-  return deletableBy(row, ownerLevel, on) ? undefined : notDeleter;
+  if (ownerLevel) return undefined;
+  if ((yield* moneyDocsOf(orgId, [row.recordId])).size > 0) return moneyDocOwners;
+  return deletableBy(row, false, yield* projectsOn(orgId, personId)) ? undefined : notDeleter;
 });
 
 /**

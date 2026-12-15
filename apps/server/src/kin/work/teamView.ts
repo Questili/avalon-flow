@@ -147,10 +147,10 @@ const projectPerson = (
         OR (pw.register_id = 'projects' AND pw.record_id = ${project}))))`;
 
 /**
- * `r` is unlabelled and a project of theirs (`projectPerson`), filed under one, or its client or a
- * contact; company-list entries (money, `moneyKind`) only with their own Money switch. Each way in
- * finds its project by key or client (`idx_kin_records_party`; `+` keeps the planner off the
- * list's own index), never by scanning projects.
+ * `r` is unlabelled and a project of theirs (`projectPerson`), filed under one, or, with their own
+ * Clients switch, its client or a contact; company-list entries (money, `moneyKind`) only with
+ * their own Money switch. Each way in finds its project by key or client (`idx_kin_records_party`;
+ * `+` keeps the planner off the list's own index), never by scanning projects.
  */
 const inOwnProject = (sql: SqlClient.SqlClient, personId: KinPersonId | Statement.Fragment) => {
   const clientProject = (party: Statement.Fragment) =>
@@ -161,9 +161,10 @@ const inOwnProject = (sql: SqlClient.SqlClient, personId: KinPersonId | Statemen
       OR (r.register_id NOT IN ${sql.in(NOT_LISTS)} AND ${placeOn(sql, personId, "sees_money")}))
     AND ((r.register_id = 'projects' AND ${projectPerson(sql, personId, sql`r.record_id`)})
       OR (r.project_id IS NOT NULL AND ${projectPerson(sql, personId)})
-      OR (r.register_id = 'clients' AND ${clientProject(sql`r.record_id`)})
+      OR (r.register_id = 'clients' AND ${placeOn(sql, personId, "sees_clients")}
+        AND ${clientProject(sql`r.record_id`)})
       OR (r.register_id = 'contacts' AND r.party_id IS NOT NULL
-        AND ${clientProject(sql`r.party_id`)})))`;
+        AND ${placeOn(sql, personId, "sees_clients")} AND ${clientProject(sql`r.party_id`)})))`;
 };
 
 /** Every picture's doc (`kin_picture`) has an origin key that starts with this. */
@@ -508,6 +509,17 @@ const fileVersion = (sql: SqlClient.SqlClient, kind: Statement.Fragment) =>
 const moneyDoc = (sql: SqlClient.SqlClient) =>
   sql`(COALESCE(r.category IN ${sql.in(MONEY_DOC_KINDS)}, 0) OR COALESCE(${moneyKind(sql)}, 0)
     OR ${fileVersion(sql, sql`json_valid(fv.file_json) AND json_extract(fv.file_json, '$.number') IS NOT NULL`)})`;
+/** Which of these docs hold company money (`moneyDoc`): below owner level, never changed by hand. */
+export const moneyDocsOf = Effect.fn("KinTeamView.moneyDocsOf")(function* (
+  orgId: KinOrgId,
+  recordIds: ReadonlyArray<string>,
+) {
+  if (recordIds.length === 0) return new Set<string>();
+  const sql = yield* SqlClient.SqlClient;
+  const rows = yield* sql<{ recordId: string }>`SELECT r.record_id AS "recordId" FROM kin_records r
+    WHERE r.org_id = ${orgId} AND r.record_id IN ${sql.in([...recordIds])} AND ${moneyDoc(sql)}`;
+  return new Set(rows.map((row) => row.recordId));
+});
 /** Doc `r` came from the company's mailbox or someone else's, or holds a file Kin can't read. */
 const othersMail = (sql: SqlClient.SqlClient, personId: KinPersonId | Statement.Fragment) =>
   fileVersion(
@@ -1697,6 +1709,8 @@ const teamRule = (facts: TeamFacts, write: TeamWrite): KinChatError | undefined 
     return REPEAT_REFUSED;
   if (row !== undefined && facts.on.has(row.recordId as KinRecordId) && peopleOnly(input))
     return facts.seen === null || facts.seen === undefined ? notFound(row.key) : undefined;
+  // A project's own record changes through its form (`updateProject`); here only who is on it.
+  if (write.changes && facts.seen?.registerId === "projects") return TEAM_REFUSED;
   const intoOwn = input.projectId === undefined || facts.on.has(input.projectId as KinRecordId);
   let project: { readonly draft: boolean } | undefined;
   if (row !== undefined) {

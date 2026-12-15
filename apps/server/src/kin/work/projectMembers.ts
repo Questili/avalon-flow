@@ -3,6 +3,7 @@ import * as Effect from "effect/Effect";
 import * as SqlClient from "effect/sql/SqlClient";
 
 import * as Reach from "../lead/Reach.ts";
+import { ownerLevel } from "../people/KinAccess.ts";
 
 const PEOPLE_GONE = new KinChatError({
   reason: "invalid_state",
@@ -11,6 +12,10 @@ const PEOPLE_GONE = new KinChatError({
 export const PEOPLE_APART = new KinChatError({
   reason: "not_allowed",
   message: "You can't message someone you picked here, so you can't put them on a project.",
+});
+export const OWNER_STAYS_ON = new KinChatError({
+  reason: "not_allowed",
+  message: "Only an owner takes an owner off a project.",
 });
 export const PEOPLE_KEPT_APART = new KinChatError({
   reason: "not_allowed",
@@ -50,6 +55,12 @@ export const projectMembersRefusal = Effect.fn("KinWork.projectMembersRefusal")(
     if (here === undefined) return PEOPLE_GONE;
   }
   if (askers.length === 0) return undefined;
+  // Only an owner takes an owner off.
+  for (const text of before) {
+    const party = after.includes(text) ? undefined : partyOf(text);
+    if (party?._tag === "person" && (yield* ownerLevel(orgId, party.personId)))
+      return OWNER_STAYS_ON;
+  }
   for (const text of added) {
     const party = partyOf(text)!;
     for (const asker of askers) {

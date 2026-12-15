@@ -532,9 +532,9 @@ who can see the project read it on a task.
 A member sees client names and contacts only when an owner turns on **Can see Clients**, and never
 what a client is charged or owes. With it on, they also find the projects they're on under their
 clients, can add clients, prospects and vendors they look after and manage their contacts, and can
-start projects they lead on clients they see. Without it, the project's people still see its
-client and contacts by name on the project, but Clients stays closed. Terms, tax details, address, marking a client
-private, whether it is active, and who looks after it stay with owners.
+start projects they lead on clients they see. Without it, being on a project or leading it shows
+none of its client: the project's people see its work, not who it's for. Terms, tax details,
+address, marking a client private, whether it is active, and who looks after it stay with owners.
 
 When you open a project, Avalon Flow says what changed since you last opened it; tap the line for its history.
 

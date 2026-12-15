@@ -93,7 +93,7 @@ import {
 } from "./teamView.ts";
 import { lookaheadPage } from "./page.ts";
 import * as Touches from "./touches.ts";
-import { PEOPLE_APART, PEOPLE_KEPT_APART } from "./projectMembers.ts";
+import { OWNER_STAYS_ON, PEOPLE_APART, PEOPLE_KEPT_APART } from "./projectMembers.ts";
 
 /**
  * The light CRM's pages and edits. The owner level does everything; anyone else reads what
@@ -1158,7 +1158,8 @@ export const projectPeople = Effect.fn("KinWork.projectPeople")(function* (
             viewer.teammate &&
             error.reason === "not_allowed" &&
             error !== PEOPLE_APART &&
-            error !== PEOPLE_KEPT_APART
+            error !== PEOPLE_KEPT_APART &&
+            error !== OWNER_STAYS_ON
               ? PEOPLE_REFUSED
               : error,
           ),
