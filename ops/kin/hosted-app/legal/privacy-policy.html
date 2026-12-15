@@ -66,8 +66,8 @@
           bills, and rows from bank or card statements that someone sends in.
         </li>
         <li>
-          <strong>Mail and calendar:</strong> when the company connects a mailbox, agents read mail
-          and calendars and keep notes, tasks and drafts made from them.
+          <strong>Mail and calendar:</strong> when the company or a team member connects a mailbox,
+          agents read mail and calendars and keep notes, tasks and drafts made from them.
         </li>
         <li>
           <strong>People in the team:</strong> name, role, access level, skills, time zone, working
@@ -80,16 +80,22 @@
         </li>
         <li><strong>Recovery codes:</strong> kept only in scrambled (hashed) form.</li>
         <li>
-          <strong>Keys for connected services:</strong> stored in files that only the account
-          running Avalon Flow can read. Avalon Flow does not add its own encryption to these files
-          or to the database.
+          <strong>Keys and saved passwords:</strong> keys for connected services, and any
+          bank-statement passwords an owner chooses to save, are stored in files that only the
+          account running Avalon Flow can read. Avalon Flow does not add its own encryption to these
+          files or to the database.
+        </li>
+        <li>
+          <strong>Audit records:</strong> a record of key actions and confirmations, kept until the
+          host is wiped. Shorter records of each operation are removed after 90 days.
         </li>
         <li>
           <strong>AI provider records:</strong> the AI providers' own programs on the host keep
           their sign-in and a transcript of each agent conversation.
         </li>
         <li>
-          <strong>Logs:</strong> technical logs on the host, kept in rotating files of limited size.
+          <strong>Logs:</strong> the server's own logs, terminal logs, and the AI providers' event
+          logs, which can include agents' messages and what their tools read and returned.
         </li>
         <li>
           <strong>Cached media:</strong> pictures, video and audio from other websites shown in
@@ -112,15 +118,17 @@
         </li>
         <li>
           <strong>Apple</strong> (iPhone notifications) and <strong>Google</strong> (Android
-          notifications) receive, for each alert, the sender or chat name, a short excerpt of the
-          message, and the phone's notification token. The host sends these straight to them, using
-          notification keys that belong to the Avalon Flow app, not to the company. We place those
-          keys on the hosts we manage.
+          notifications) receive, for each alert, the sender or chat name, the text of the message
+          (shortened only if it is too long for a notification), the IDs the app needs to open the
+          right chat or record, the unread count, and the phone's notification token. The host sends
+          these straight to them, using notification keys that belong to the Avalon Flow app, not to
+          the company. We place those keys on the hosts we manage.
         </li>
         <li>
           <strong>Google or Microsoft</strong> mail and calendar receive what is needed to read mail
-          and calendars, and mail or events a person has confirmed. These are the company's
-          accounts.
+          and calendars, mail and events a person has confirmed, and events on a person's own
+          calendar that the owner lets agents save without a tap. These are the company's or a team
+          member's own accounts.
         </li>
         <li>
           <strong>GitHub</strong> receives code, commits, comments and pull requests agents make,
@@ -131,12 +139,17 @@
           confirmed, and returns post statistics, through the company's account.
         </li>
         <li>
-          <strong>Other services the company connects</strong> (for example PostHog, Sentry, Zoho
-          Books, or any tool server) receive whatever the agent sends to that service's tools.
+          <strong>Other services the company or a team member connects</strong> (for example
+          PostHog, Sentry, Zoho Books, or any tool server) receive whatever the agent sends to that
+          service's tools.
         </li>
         <li>
-          <strong>Websites linked in chats:</strong> the host fetches outside pictures, video and
-          audio. Those websites see the host's address, not yours.
+          <strong>OpenAI image generation</strong>, only if an owner adds an OpenAI key for
+          pictures: the descriptions of pictures to make, through the company's account.
+        </li>
+        <li>
+          <strong>Websites linked in chats:</strong> the host fetches outside pictures, video, audio
+          and link icons. Those websites see the host's address, not yours.
         </li>
         <li>
           <strong>Websites used in charts:</strong> charts an agent builds can load maps and data
@@ -146,13 +159,14 @@
         <li><strong>The web:</strong> agents can visit websites to do their work.</li>
         <li>
           <strong>Voice transcription services</strong>, only if someone sets up a cloud
-          transcription key in the company's own account. Otherwise speech is turned into text on
-          the device or the host.
+          transcription key or signs in with OpenRouter. If transcript cleanup is turned on, the
+          finished text (never the audio) also goes to the chosen text model. Otherwise speech is
+          turned into text on the device or the host.
         </li>
         <li>
-          <strong>T3 Connect</strong>, a relay run by T3 Tools, Inc., only if the owner of a
-          self-run host chooses to link it, with the company's own T3 account. We do not use it for
-          managed hosts.
+          <strong>T3 Connect</strong>, a relay run by T3 Tools, Inc., only if an owner chooses to
+          link a host to it with their own T3 account. We do not set it up or use it for managed
+          hosts.
         </li>
         <li>
           <strong>Backup storage</strong> on managed hosts: a nightly copy of the host's data. See
@@ -160,9 +174,14 @@
         </li>
       </ul>
       <p>
+        The host also downloads daily reference exchange rates and, once, some tools and fonts it
+        needs. These requests carry no company or personal information.
+      </p>
+      <p>
         <strong>What anyone can see without signing in.</strong> A host that is reachable from the
-        internet shows the company's name on its join page and a host label. Nothing else is shown
-        without signing in.
+        internet shows the company's name on its join page, a host label, and the technical details
+        apps need to connect, such as its host ID and version. No company work is shown without
+        signing in.
       </p>
       <p>
         <strong>What we do not do.</strong> Avalon Flow sends no product analytics or usage
@@ -178,7 +197,9 @@
           downloads from our hosting provider, Vercel. After that, your browser talks to your
           company's host directly; your company's work does not pass through our servers. Vercel
           receives each visitor's IP address, browser details and the page address. Some links (for
-          example approving an agent's access) include your host's ID in the address.
+          example approving an agent's access to a host linked to T3 Connect) carry your host's ID
+          and the details of the request, such as which app is asking, what it asks for, and where
+          to return.
         </li>
         <li>
           <strong>The sign-in return page at signin.avalonflow.app</strong>, also on Vercel. When
@@ -194,6 +215,13 @@
           phone's IP address, its platform and the app version.
         </li>
         <li><strong>Crash reports.</strong> The phone app does not send crash reports.</li>
+        <li>
+          <strong>Cookies and storage.</strong> These legal pages set no cookies and use no scripts.
+          When you sign in on the web, your company's host sets a sign-in cookie. The web and phone
+          apps keep the hosts you connected to, your display settings, unsent drafts and recent
+          searches on your device, in your browser's storage on the web. We use no advertising or
+          tracking cookies.
+        </li>
         <li>
           <strong>When you contact us.</strong> If you write to us, we keep your message and contact
           details to answer you.
@@ -244,9 +272,10 @@
         <strong>Providers we use for managed hosts:</strong> the cloud provider and region chosen
         with the company, which also holds the backup disk; a storage bucket such as Cloudflare R2,
         only if continuous copying of the database is switched on; our DNS provider; Let's Encrypt
-        for certificates; Apple and Google (Firebase) for phone notifications; and Vercel for
-        app.avalonflow.app, signin.avalonflow.app and the phone update service. We tell the
-        company's owner 30 days before we add or replace one.
+        for certificates; Apple and Google (Firebase) for phone notifications; Vercel for
+        app.avalonflow.app, signin.avalonflow.app and the phone update service; and Expo, if a phone
+        build uses Expo's update service. We tell the company's owner 30 days before we add or
+        replace one.
       </p>
       <p>
         <strong>If something goes wrong.</strong> If a security breach affects a managed host, we
@@ -261,32 +290,36 @@
       <h2 id="retention">7. How long information is kept</h2>
       <ul>
         <li>
-          <strong>Work content</strong> stays until someone deletes it. Deleting a message removes
-          its text. There is no automatic expiry.
+          <strong>Work content</strong> stays until someone deletes it or clears a chat. Messages
+          can't be deleted one by one. When an agent withdraws a message, people no longer see it,
+          but its words stay stored until the chat is cleared. Files in Trash are deleted for good
+          after 30 days.
         </li>
         <li>
           <strong>Memory:</strong> "Forget" stops agents using an item. Older copies can stay in
           backups until those backups expire.
         </li>
         <li>
-          <strong>Clearing all chats</strong> is a fresh start, not a privacy wipe: the AI
-          providers' conversation records on the host stay.
+          <strong>Clearing all chats</strong> is a fresh start, not a privacy wipe: agents' old
+          conversations stay on the host, in its database and in the AI providers' records, and
+          memory, audit records and the backup taken before clearing stay until deleted.
         </li>
         <li>
           <strong>Backups on managed hosts:</strong> nightly backups are kept for 14 days. Copies of
-          the database taken before updates are kept as well (up to 10).
+          the database taken before updates are kept as well (up to 10). If continuous copying of
+          the database is switched on, that copy keeps 7 days of history.
         </li>
         <li>
           <strong>After a managed client leaves:</strong> we destroy the remaining backups within 14
           days of wiping the host (section 8).
         </li>
         <li>
-          <strong>Logs</strong> on the host rotate by size. System logs follow the server's default
-          settings.
+          <strong>Logs</strong> on the host rotate by size, and the AI providers' event logs are
+          also removed after 14 days. System logs follow the server's default settings.
         </li>
         <li>
           <strong>Information other services receive</strong> (AI providers, Apple, Google, mail
-          providers, Zernio, Vercel) is kept under their own policies.
+          providers, Zernio, Vercel, Expo) is kept under their own policies.
         </li>
       </ul>
 
@@ -295,15 +328,19 @@
         <strong>Download everything.</strong> The owner or a co-owner can download a ZIP of the
         company's records, files, settings and connected services (without their keys), and the
         chats they can open. It leaves out passwords, keys and sign-in sessions, full bank account
-        details, archived chats, private chats and memory the downloader can't open, personal
-        mailboxes, the Files Bin, and logs. It is not a full backup.
+        details, archived chats, private chats the downloader can't open, all private memory and
+        private mail notes, personal mailboxes and their mail rules, other people's personal
+        settings, items held back because they look like passwords or keys, Trash, audit records and
+        logs. It is not a full backup.
       </p>
       <p><strong>Leaving a managed host.</strong> When the service ends:</p>
       <ol>
         <li>The owner downloads the company's data and confirms they have opened it.</li>
         <li>
-          If the company asks, we hand over one full backup of the host by a secure transfer. It
-          holds the company's stored keys, so the company must keep it safe.
+          If the company asks, we hand over one full backup of the host by a secure transfer, with
+          our app notification keys removed. It holds the whole database and files, including
+          teammates' private chats and private memory, and the keys and mailbox sign-ins stored on
+          the host, all unencrypted. The company must keep it safe.
         </li>
         <li>
           The owner signs Avalon Flow out of AI accounts, GitHub and mail accounts. We cannot end
@@ -314,8 +351,9 @@
           receipt.
         </li>
         <li>
-          We destroy the server and its disks at our cloud provider, remove DNS records, and destroy
-          the remaining backups within 14 days of the wipe.
+          We destroy the server and its disks at our cloud provider, remove DNS records, delete any
+          continuous copy of the database, and destroy the remaining backups within 14 days of the
+          wipe.
         </li>
       </ol>
       <p>
@@ -336,16 +374,19 @@
         We answer within 30 days.
       </p>
       <p>
-        <strong>Phone app users.</strong> To remove your access, ask your company's owner to remove
-        you, or remove your devices under <strong>Your devices</strong>.
+        <strong>Leaving a company.</strong> You can't delete your own account from the app. You can
+        sign out your own devices under <strong>Your devices</strong>, or ask your company's owner
+        to remove you. Removing a person signs them out everywhere and deletes their notification
+        tokens, their own mailbox's keys and their private memory. Their work, messages and profile
+        stay on the host.
       </p>
 
       <h2 id="security">9. Security</h2>
       <p>What Avalon Flow does today:</p>
       <ul>
         <li>
-          Each device signs in with a one-time link and gets its own session, which can be signed
-          out at any time.
+          Each device signs in with a one-time link or a recovery code and gets its own session,
+          which can be signed out at any time.
         </li>
         <li>
           Managed hosts use HTTPS and accept connections only through a web server in front of
@@ -368,8 +409,8 @@
       <p>
         Agents can be wrong. They prepare, and a person decides. Sending email, posting on social
         media, and some money records wait for an owner or co-owner to tap
-        <strong>Confirm</strong>. Information agents use is sent to the AI provider the company
-        chose (section 4).
+        <strong>Confirm</strong>; mail from a team member's own mailbox waits for that team member.
+        Information agents use is sent to the AI provider the company chose (section 4).
       </p>
 
       <h2 id="children">11. Children</h2>
@@ -381,8 +422,8 @@
       <h2 id="where">12. Where information is processed</h2>
       <p>
         The host is wherever the company chose to put it or, for a managed host, in the region we
-        chose with the company. AI providers, Apple, Google, mail providers and Vercel may process
-        information in other countries.
+        chose with the company. AI providers, Apple, Google, mail providers, Vercel and Expo may
+        process information in other countries.
       </p>
 
       <h2 id="changes">13. Changes</h2>

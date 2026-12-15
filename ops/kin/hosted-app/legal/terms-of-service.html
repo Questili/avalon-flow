@@ -138,22 +138,25 @@
         </li>
         <li>
           <strong>A person decides before certain actions.</strong> These wait for an owner or
-          co-owner to tap <strong>Confirm</strong> on a card that shows what will happen. Typing
-          "yes" in a chat does not count:
+          co-owner to tap <strong>Confirm</strong> on a card that shows what will happen; mail from
+          a team member's own mailbox waits for that team member. Typing "yes" in a chat does not
+          count:
           <ul>
+            <li>sending or replying to email;</li>
             <li>
-              sending or replying to email, and calendar events with other guests or on a shared
-              calendar;
+              saving a calendar event with other guests, on a shared calendar, or on a calendar
+              whose sharing can't be read (an event on a person's own calendar can be saved without
+              a tap when you set that tool to <strong>Allowed</strong>);
             </li>
-            <li>
-              posting on social media, or commenting publicly on someone else's code repository;
-            </li>
+            <li>posting on social media;</li>
             <li>
               recording what a bank statement shows, or recording money received with no matching
               payment;
             </li>
             <li>changing the company's details.</li>
           </ul>
+          Agents are also told to ask before commenting on code repositories outside your company,
+          but Avalon Flow does not hold those comments for a tap.
         </li>
         <li>
           <strong>Money.</strong> Avalon Flow records money; it does not move money itself. A
@@ -288,9 +291,9 @@
         We use these providers to run managed hosts: the cloud provider and region chosen with you,
         which also holds the backup disk; a storage bucket such as Cloudflare R2, only if continuous
         copying of the database is switched on; our DNS provider; Let's Encrypt for certificates;
-        Apple and Google (Firebase) for phone notifications; and Vercel for the web app, the sign-in
-        return page and the phone update service. We tell your owner 30 days before we add or
-        replace one.
+        Apple and Google (Firebase) for phone notifications; Vercel for the web app, the sign-in
+        return page and the phone update service; and Expo, if a phone build uses Expo's update
+        service. We tell your owner 30 days before we add or replace one.
       </p>
 
       <h3 id="b6">B6. Fees</h3>
@@ -304,14 +307,17 @@
         <li>
           <strong>Get your data out.</strong> Your owner or a co-owner downloads
           <strong>Settings → Company details → Download everything</strong> and confirms they have
-          opened it. This ZIP is not a full backup: it leaves out keys, sessions, full bank account
-          details, archived chats, private chats the downloader can't open, personal mailboxes and
-          the Files Bin.
+          opened it. This ZIP is not a full backup: it leaves out passwords, keys and sign-in
+          sessions, full bank account details, archived chats, private chats the downloader can't
+          open, all private memory and private mail notes, personal mailboxes and their mail rules,
+          other people's personal settings, items held back because they look like passwords or
+          keys, Trash, audit records and logs.
         </li>
         <li>
           <strong>Full backup.</strong> On request, we give you one full copy of your latest nightly
-          backup by a secure transfer. It contains your stored keys in plain text, so you must store
-          it securely.
+          backup by a secure transfer, with our app notification keys removed. It holds the whole
+          database and files, including teammates' private chats and private memory, and the keys
+          and mailbox sign-ins stored on the host, all unencrypted, so you must store it securely.
         </li>
         <li>
           <strong>Disconnect your accounts.</strong> Your owner signs Avalon Flow out of AI
@@ -320,8 +326,8 @@
         <li>
           <strong>Wipe.</strong> After you confirm step 1, we run our wipe script, which deletes
           your company's data from the host and produces a receipt we send you. We then destroy the
-          server and its disks at our cloud provider, remove its DNS records, and destroy the
-          remaining backups within 14 days of the wipe.
+          server and its disks at our cloud provider, remove its DNS records, delete any continuous
+          copy of the database, and destroy the remaining backups within 14 days of the wipe.
         </li>
       </ol>
 

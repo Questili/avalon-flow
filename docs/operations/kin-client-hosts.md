@@ -242,6 +242,15 @@ It is not a full backup. It leaves out credentials, sessions and full bank accou
 
 Wait until the owner confirms they opened the ZIP.
 
+### Hand over a full backup (only if the owner asks)
+
+The legal pages promise one full backup, once, with our notification keys taken out. Do this before the wipe.
+
+1. Copy the newest `kin-<date>` folder from the backup destination to a private folder on your own machine over SSH.
+2. In the copy's `service.env`, delete every `KIN_APNS_*` line and the `KIN_FCM_SERVICE_ACCOUNT_FILE` line. They belong to the Avalon Flow app, not the client. The Android key file itself is never in the backup.
+3. Check the copy: `grep -E '^(KIN_APNS_|KIN_FCM_)' <copy>/service.env` prints nothing, and `<copy>/userdata/statev2.sqlite` is there.
+4. Tell the owner what it holds before sending it: the whole database and files, including teammates' private chats and private memory, and the keys and mailbox sign-ins stored on the host, all unencrypted. Send it by a secure transfer, then delete your copy.
+
 ### Remove the company
 
 Do not wipe the host until the owner has exported their data (**Download everything** above) and confirmed they opened the ZIP.
