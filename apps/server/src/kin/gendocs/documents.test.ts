@@ -1,4 +1,6 @@
 // Loaded first: the chat and trigger modules import each other.
+import * as KinAsks from "../questions/KinAsks.ts";
+import * as KinChatHub from "../chat/KinChatHub.ts";
 import "../chat/KinChatService.ts";
 // oxlint-disable-next-line effecttsgo/node-builtin-import -- the fake renderer's content hash.
 import * as NodeCrypto from "node:crypto";
@@ -259,6 +261,8 @@ const makeLayer = (
     Layer.provideMerge(toolchain),
     Layer.provideMerge(Workspace.layer),
     Layer.provideMerge(Vcs.layer),
+    Layer.provideMerge(KinAsks.layer),
+    Layer.provideMerge(KinChatHub.layer),
     Layer.provideMerge(chat),
     Layer.provideMerge(base),
     Layer.provideMerge(ServerConfig.layerTest(process.cwd(), baseDirOrPrefix)),

@@ -129,6 +129,7 @@ const labelOf = (plan: PresentedPlan): string => {
     case "mark_bill_paid":
     case "correct_payment":
     case "invoice_amount":
+    case "issue_invoice":
     case "bill_duplicate":
     case "mail_send":
     case "mail_cancel":
@@ -180,6 +181,7 @@ const lineOf = (plan: PresentedPlan): string => {
     case "mark_bill_paid":
     case "correct_payment":
     case "invoice_amount":
+    case "issue_invoice":
     case "bill_duplicate":
     case "mail_send":
     case "mail_cancel":
@@ -316,6 +318,7 @@ const drawDefault = Effect.fn("KinCardActions.drawDefault")(function* (
     sealed?.kind === "undo_repaid" ||
     sealed?.kind === "correct_payment" ||
     sealed?.kind === "invoice_amount" ||
+    sealed?.kind === "issue_invoice" ||
     (sealed !== undefined && (isFactCard(sealed) || isQuiet(sealed) || isMailPlan(sealed)))
   )
     return yield* refuse("That question has no default to take.");
@@ -457,6 +460,7 @@ export const redraw = Effect.fn("KinCardActions.redraw")(function* (
     sealed.kind === "undo_repaid" ||
     sealed.kind === "correct_payment" ||
     sealed.kind === "invoice_amount" ||
+    sealed.kind === "issue_invoice" ||
     isMailPlan(sealed) ||
     isFactCard(sealed) ||
     isTaken(sealed) ||
