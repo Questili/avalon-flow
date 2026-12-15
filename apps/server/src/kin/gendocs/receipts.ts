@@ -604,7 +604,7 @@ export const unsetAgainst = Effect.fn("KinReceipts.unsetAgainst")(function* (
       if (writer.actor._tag !== "person" || !(yield* ownerLevel(orgId, writer.actor.personId)))
         return yield* new KinChatError({
           reason: "not_allowed",
-          message: "Only the owner or a co-owner can un-apply a client's credit.",
+          message: "Only an owner can un-apply a client's credit.",
         });
       yield* refuseKinOwn(orgId, writer, KIN_OWN_REFUSAL.payment);
       const receipt = yield* records.get(orgId, receiptKey);

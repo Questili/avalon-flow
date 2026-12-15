@@ -160,7 +160,7 @@ describe("kinHostStatusFailure", () => {
     expect(kinHostStatusFailure(refused)).toEqual({
       refused: true,
       retry: false,
-      text: "Only the owner or a co-owner can see this status.",
+      text: "Only an owner can see this status.",
     });
     expect(kinHostStatusFailure(new Error("socket closed"))).toEqual({
       refused: false,

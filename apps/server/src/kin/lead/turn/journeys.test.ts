@@ -660,7 +660,7 @@ journey(
       const card = proposed?.response?.result?.structuredContent;
       if (!Predicate.hasProperty(card, "askId") || typeof card.askId !== "string")
         return yield* Effect.die(`No card: ${JSON.stringify(proposed)}`);
-      assert.include(JSON.stringify(repay), "only the owner and co-owners read");
+      assert.include(JSON.stringify(repay), "Only an owner can do that.");
       const { widget } = yield* chat.readAsk([zoya], card.askId);
       yield* tap(
         chat.act(zoya, {

@@ -43,6 +43,7 @@ import { makeKinOutsideMediaHandlers } from "./media/rpcHandlers.ts";
 import { makeKinMemoryHandlers } from "./memory/rpcHandlers.ts";
 import { KinServer, type Services } from "./KinServer.ts";
 import { accessOf } from "./people/KinAccess.ts";
+import { heldHandovers } from "./people/handoverRows.ts";
 import { makeKinPushHandlers } from "./push/rpcHandlers.ts";
 import { KIN_READ_RPCS, readOnlyStream } from "./readRpcs.ts";
 import { makeKinRetiredApprovalHandlers } from "./retiredApprovals.ts";
@@ -113,16 +114,23 @@ const payloadDecoder = (rpc: Rpc.AnyWithProps) => {
 const kindOf = Effect.fn("KinRpc.kindOf")(function* (
   session: AuthenticatedSession,
   services: Context.Context<Services>,
+  /** Also read what owners handed a teammate, for a method that names a handover. */
+  handovers = false,
 ) {
   return yield* Effect.gen(function* () {
     const identity = yield* KinIdentity;
     const person = (yield* identity.resolve(session)).find(
       (candidate) => candidate.orgId === identity.owner.orgId,
     );
+    const kind = person === undefined ? undefined : yield* accessOf(person.orgId, person.personId);
     return {
       orgId: identity.owner.orgId,
       personId: person?.personId,
-      kind: person === undefined ? undefined : yield* accessOf(person.orgId, person.personId),
+      kind,
+      held:
+        handovers && person !== undefined && kind === "member"
+          ? yield* heldHandovers(person.orgId, person.personId)
+          : undefined,
     };
   }).pipe(Effect.provideContext(services));
 });
@@ -136,12 +144,12 @@ export const admits = Effect.fn("KinRpc.admits")(function* (
 ) {
   if (access === "person") return;
   if (Option.isNone(services)) return yield* unavailable;
-  const read = kindOf(session, services.value);
-  const { kind, orgId, personId } = yield* (
+  const read = kindOf(session, services.value, access?.startsWith("handover:") === true);
+  const { kind, orgId, personId, held } = yield* (
     KIN_READ_RPCS.has(attempted ?? "") ? NodeSqliteClient.readOnly(read) : read
   ).pipe(Effect.mapError(() => unavailable));
-  if (kinAccessAllows(kind, access ?? "org_owner")) return;
-  const alone = access !== "owner_level";
+  if (kinAccessAllows(kind, access ?? "org_owner", held)) return;
+  const alone = access === undefined || access === "org_owner";
   const ownerWords = access === "org_owner" && kind === "co_owner";
   if (isKinTag(attempted)) {
     yield* KinBlocks.record({

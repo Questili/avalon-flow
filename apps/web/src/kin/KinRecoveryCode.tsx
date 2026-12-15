@@ -332,9 +332,7 @@ function KinRecoveryRedeem(props: { readonly onBack: () => void }) {
 const ADDRESS_COPY = {
   detail: msg("Enter your team's address. You'll type the code on the next page."),
   notAnAddress: msg("That isn't an address. Check it for typos."),
-  ownersOnly: msg(
-    "Recovery codes are for the owner and co-owners. Teammates: ask the owner for a new invite link.",
-  ),
+  ownersOnly: msg("Recovery codes are for owners. Teammates: ask an owner for a new invite link."),
 } as const;
 
 /**

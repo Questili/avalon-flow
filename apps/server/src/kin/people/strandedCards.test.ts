@@ -174,7 +174,7 @@ it.effect(
       // Meera made a member, still in Launch: its waiting mail goes stale and its card says why;
       // the one already sending, the owner's own chat and Books stay as they were.
       yield* service.setAccess(ownerSession, { orgId, personId: meera, access: "member" });
-      const why = "Meera is no longer a co-owner here, so this needs asking again.";
+      const why = "Meera is no longer an owner here, so this needs asking again.";
       assert.deepStrictEqual(yield* now, [
         { ...untouched[0]!, state: "stale", reason: why, closed: 1, said: `Closed: ${why}` },
         ...untouched.slice(1),
@@ -218,7 +218,7 @@ it.effect(
 
       // Removed while a co-owner, Zoya's Books mail closes the same way.
       yield* service.removeAccess(ownerSession, { orgId, personId: zoya });
-      const gone = "Zoya is no longer a co-owner here, so this needs asking again.";
+      const gone = "Zoya is no longer an owner here, so this needs asking again.";
       assert.deepInclude((yield* now).at(-1), {
         state: "stale",
         reason: gone,
@@ -305,7 +305,7 @@ it.effect(
         ),
       );
       const line = (flow: string, who: string) =>
-        `“Invented ${flow}” is paused: ${who} is no longer an owner or co-owner, so it can’t run for them. You can remove it from its Space.`;
+        `“Invented ${flow}” is paused: ${who} is no longer an owner, so it can’t run for them. You can remove it from its Space.`;
 
       const devChat = sql`SELECT 1 FROM kin_chats WHERE org_id = ${orgId}
         AND direct_key = ${`${dev}:${chief}`}`;

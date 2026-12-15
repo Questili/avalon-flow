@@ -287,7 +287,7 @@ it.effect("what a partner paid goes to them in their own chat, never to another 
 );
 
 it.effect(
-  "a teammate's own cost is their card alone: their tap records it owed, they read it, owners repay it",
+  "a teammate's own cost is their card alone: their tap records it owed, they read it, whoever keeps the books repays it",
   () =>
     Effect.gen(function* () {
       const { chat } = yield* seed();
@@ -348,12 +348,17 @@ it.effect(
         { reason: "not_allowed" },
       );
       yield* endTurns;
-      const owner = yield* chat.createDirect(rhea, { orgId, agentId });
-      const repay = yield* askTurn("I paid Zoya back today", owner.chatId, rhea);
-      yield* confirm(
-        (yield* proposeMoney(repay, { kind: "repay_partner", target: "Zoya" })).askId,
-        "repay",
+      // Arjun keeps the books: his card and his tap repay her, no owner's.
+      yield* sql`INSERT INTO kin_handovers (org_id, person_id, thing, given_by, given_at)
+        VALUES (${orgId}, ${arjun.personId}, 'books', ${rhea.personId}, 0)`;
+      const books = yield* chat.createDirect(arjun, { orgId, agentId });
+      const repay = yield* askTurn("I paid Zoya back today", books.chatId, arjun);
+      const repayCard = yield* proposeMoney(repay, { kind: "repay_partner", target: "Zoya" });
+      assert.deepStrictEqual(
+        (yield* openAsks).map((one) => one.personId),
+        [arjun.personId],
       );
+      yield* confirm(repayCard.askId, "repay", arjun);
       assert.deepStrictEqual(yield* partnersOwed(orgId, "INR"), []);
     }).pipe(Effect.provide(layer)),
 );

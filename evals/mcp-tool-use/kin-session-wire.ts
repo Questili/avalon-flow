@@ -204,15 +204,9 @@ const rememberExchange = (
   };
   const lines = message.split("\n");
   for (const [index, line] of lines.entries()) {
-    const from =
-      line === `> BEGIN QUOTE: ${QUOTE_LABELS.ownerMessage}`
-        ? "owner"
-        : line === `> BEGIN QUOTE: ${QUOTE_LABELS.coOwnerMessage}`
-          ? "co-owner"
-          : undefined;
-    if (from === undefined) continue;
+    if (line !== `> BEGIN QUOTE: ${QUOTE_LABELS.ownerMessage}`) continue;
     const body = eventBody(lines[index + 1]?.slice(2));
-    if (Option.isSome(body)) remember(from, body.value.body);
+    if (Option.isSome(body)) remember("owner", body.value.body);
   }
   if (reply !== undefined) remember("you", reply);
 };

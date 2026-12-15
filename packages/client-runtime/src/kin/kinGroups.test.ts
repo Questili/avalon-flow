@@ -162,8 +162,8 @@ describe("kin group mentions", () => {
       ],
     );
     expect(visible.map((view) => [view.name, view.detail])).toEqual([
-      ["Arjun", "Member · Runs this group"],
-      ["Zoya", "Co-owner"],
+      ["Arjun", "Teammate · Runs this group"],
+      ["Zoya", "Owner"],
     ]);
   });
 
@@ -325,10 +325,10 @@ describe("kinGroupManaged", () => {
   it("says a refusal in the host's words", () => {
     const refused = new KinChatError({
       reason: "not_allowed",
-      message: "Only the owner or a co-owner can change this group.",
+      message: "Only an owner can change this group.",
     });
     expect(kinGroupProblem(refused, "rename this group")).toBe(
-      "Only the owner or a co-owner can change this group.",
+      "Only an owner can change this group.",
     );
   });
 });
@@ -336,7 +336,7 @@ describe("kinGroupManaged", () => {
 describe("KIN_GROUP_PEOPLE_NOTE", () => {
   it("reads true for a co-owner as well as the owner", () => {
     expect(KIN_GROUP_PEOPLE_NOTE).not.toMatch(/only you/i);
-    expect(KIN_GROUP_PEOPLE_NOTE).toMatch(/the owner or a co-owner can have an agent start work/);
+    expect(KIN_GROUP_PEOPLE_NOTE).toMatch(/an owner can have an agent start work/);
   });
 });
 

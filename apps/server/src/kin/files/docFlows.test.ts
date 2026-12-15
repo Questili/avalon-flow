@@ -123,11 +123,11 @@ describe("The one-time move", () => {
       const { files } = yield* seedFlow;
       yield* files.syncDocs(orgId);
       const ref = (k: string) => ({ key: k });
-      yield* Docs.fileByHand(orgId, rhea, { personId: rhea }, ref("D-2"), { _tag: "company" });
+      yield* Docs.fileByHand(orgId, rhea, ref("D-2"), { _tag: "company" });
       assert.strictEqual(yield* folderOf("D-2"), "Company");
       assert.isNull((yield* itemOf("D-2")).audience, "as its folder");
       // From its project to the company would let in everyone with Files: kept to the owners.
-      yield* Docs.fileByHand(orgId, rhea, { personId: rhea }, ref("D-4"), { _tag: "company" });
+      yield* Docs.fileByHand(orgId, rhea, ref("D-4"), { _tag: "company" });
       assert.strictEqual(yield* folderOf("D-4"), "Company");
       assert.strictEqual((yield* itemOf("D-4")).audience, "owners");
       assert.strictEqual(
@@ -171,13 +171,7 @@ describe("A doc's write files it before it returns", () => {
             "not_found",
           );
         // Filed by hand from its project into Company: kept to the owners there, at once.
-        yield* Docs.fileByHand(
-          orgId,
-          rhea,
-          { personId: rhea },
-          { key: "D-4" },
-          { _tag: "company" },
-        );
+        yield* Docs.fileByHand(orgId, rhea, { key: "D-4" }, { _tag: "company" });
         assert.strictEqual((yield* itemOf("D-4")).audience, "owners");
         assert.strictEqual(
           (yield* failure(OwnerDocs.get(asPerson(people.lead), { orgId, key: key("D-4") }))).reason,
@@ -185,7 +179,7 @@ describe("A doc's write files it before it returns", () => {
         );
         // Deleted by hand: in Trash before anyone looks, for a teammate's turn too.
         const notes = (yield* itemOf("D-2")).fileId;
-        yield* Docs.deleteByHand(orgId, rhea, { personId: rhea }, { key: "D-2" }, true);
+        yield* Docs.deleteByHand(orgId, rhea, { key: "D-2" }, true);
         assert.isNotNull((yield* itemOf("D-2")).trashedAt);
         assert.isDefined((yield* files.get(orgId, agentOn("member"), { id: notes })).item.trashed);
         // Labelled private to the owners: no teammate reads it, in Docs or Files.
