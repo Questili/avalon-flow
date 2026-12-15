@@ -22,6 +22,11 @@ import * as SqlClient from "effect/sql/SqlClient";
 
 import { KinChatHub } from "../chat/KinChatHub.ts";
 import { KinChatRepository } from "../chat/KinChatRepository.ts";
+import {
+  senderCheckSummary,
+  type SenderCheckReason,
+  type SenderCheckVerdict,
+} from "../connections/MailText.ts";
 import { mailLine, wakeMatches } from "../pulse/outside.ts";
 import { textLocale } from "../work/companyProfile.ts";
 import { requireOwnerZone } from "../work/recordRows.ts";
@@ -61,6 +66,8 @@ export type WakeMail = {
   readonly threadId: string | null;
   readonly receivedAt: number | null;
   readonly mailKey: string | null;
+  readonly senderCheck?: SenderCheckVerdict | null;
+  readonly senderCheckReason?: SenderCheckReason | null;
 };
 
 const ruleColumns = `org_id AS "orgId", rule_id AS "ruleId",
@@ -70,7 +77,8 @@ const ruleColumns = `org_id AS "orgId", rule_id AS "ruleId",
   activation, paused_why AS "pausedWhy"`;
 
 const mailColumns = `arrival_id AS "arrivalId", from_address AS "fromAddress",
-  thread_id AS "threadId", received_at AS "receivedAt", COALESCE(rule_mail_key, mail_key) AS "mailKey"`;
+  thread_id AS "threadId", received_at AS "receivedAt", COALESCE(rule_mail_key, mail_key) AS "mailKey",
+  sender_check AS "senderCheck", sender_check_reason AS "senderCheckReason"`;
 
 export const activeRuleIds = Effect.fn("KinMailRules.activeIds")(function* (
   orgId: KinOrgId,
@@ -237,6 +245,7 @@ export const wakeRuleMail = Effect.fn("KinMailRules.wakeMail")(function* (
       threadId: mail.threadId ?? mail.arrivalId,
       receivedBy: null,
       subject: null,
+      senderCheck: senderCheckSummary(mail.senderCheck, mail.senderCheckReason),
     }),
     id: mail.arrivalId,
   });
