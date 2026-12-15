@@ -807,7 +807,7 @@ describe("an owner device's pairing links go with it", () => {
   );
 
   it.effect(
-    "a link spent just before its maker is signed out leaves no session, and open pages hear of a cancelled link",
+    "a link spent just before its maker is signed out is refused and leaves no session, and open pages hear of a cancelled link",
     () =>
       Effect.gen(function* () {
         const { sessions, madeBy, phone, remove } = yield* kit;
@@ -833,10 +833,13 @@ describe("an owner device's pairing links go with it", () => {
         // Spent, then the maker is removed, then the session from it is issued.
         const late = yield* sessions.issue({ scopes: AuthStandardClientScopes });
         yield* remove(tablet.sessionId);
-        yield* hooks.recordPairedSession(late.sessionId, {
-          method: "one-time-token",
-          pairingLinkId: spent.id,
-        });
+        const recorded = yield* hooks
+          .recordPairedSession(late.sessionId, {
+            method: "one-time-token",
+            pairingLinkId: spent.id,
+          })
+          .pipe(Effect.flip);
+        assert.strictEqual(recorded._tag, "KinLinkMakerSignedOutError");
         assert.isTrue(Exit.isFailure(yield* sessions.verify(late.token).pipe(Effect.exit)));
         const seen: Array<string> = [];
         while (!seen.includes(open.id)) {

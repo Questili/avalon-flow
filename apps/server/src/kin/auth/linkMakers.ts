@@ -2,7 +2,10 @@ import * as DateTime from "effect/DateTime";
 import * as Effect from "effect/Effect";
 import * as Option from "effect/Option";
 import * as SqlClient from "effect/sql/SqlClient";
-import { ServerAuthPairingLinkCreationError } from "../../auth/EnvironmentAuth.ts";
+import {
+  type EnvironmentAuth,
+  ServerAuthPairingLinkCreationError,
+} from "../../auth/EnvironmentAuth.ts";
 import * as KinEnabled from "../KinEnabled.ts";
 
 // The CLI can revoke before Kin's migrations have added the table.
@@ -14,10 +17,13 @@ const hasTable = (sql: SqlClient.SqlClient) =>
 
 /**
  * Records which signed-in session made a pairing link, before its credential is handed out: a
- * route that mints one for a session calls this, and fails, so nothing is handed out, if the
- * record can't be written. A no-op with Avalon Flow off or no database (a T3 Code route test).
+ * route that mints one for a session calls this. If the record can't be written, or the maker
+ * signed out meanwhile, the link is revoked (and open pages told) and nothing is handed out. A
+ * no-op with Avalon Flow off or no database (a T3 Code route test).
  */
-export const makeLinkMakerRecorder = Effect.gen(function* () {
+export const makeLinkMakerRecorder = Effect.fnUntraced(function* (
+  auth: Pick<EnvironmentAuth["Service"], "revokePairingLink">,
+) {
   const { enabled } = yield* KinEnabled.KinEnabled.pipe(Effect.provide(KinEnabled.layer));
   const sql = enabled ? yield* Effect.serviceOption(SqlClient.SqlClient) : Option.none();
   return <A extends { readonly credential: string }>(issued: A, makerSessionId: string) =>
@@ -25,6 +31,15 @@ export const makeLinkMakerRecorder = Effect.gen(function* () {
       ? Effect.succeed(issued)
       : recordLinkMaker(sql.value, issued.credential, makerSessionId).pipe(
           Effect.as(issued),
+          Effect.tapError(() =>
+            sql.value<{ id: string }>`SELECT id FROM auth_pairing_links
+              WHERE credential = ${issued.credential}`.pipe(
+              Effect.flatMap((rows) =>
+                Effect.forEach(rows, (row) => auth.revokePairingLink(row.id), { discard: true }),
+              ),
+              Effect.ignore,
+            ),
+          ),
           Effect.mapError((cause) =>
             cause._tag === "ServerAuthPairingLinkCreationError"
               ? cause
@@ -72,8 +87,9 @@ export const revokeLinksMadeBy = Effect.fn("KinLinkMakers.revokeMadeBy")(functio
 });
 
 /**
- * Whether the session that made `pairingLinkId` is signed out. A link spent just before its maker
- * was signed out must not leave a session behind, whichever of the two commits first.
+ * Whether the session that made `pairingLinkId` is signed out, or ran out (fail closed: a maker
+ * past its expiry is treated as gone). A link spent around its maker's sign-out must not leave a
+ * session behind, whichever of the two commits first.
  */
 export const madeBySignedOutSession = Effect.fn("KinLinkMakers.madeBySignedOut")(function* (
   sql: SqlClient.SqlClient,
@@ -82,6 +98,24 @@ export const madeBySignedOutSession = Effect.fn("KinLinkMakers.madeBySignedOut")
   if (!(yield* hasTable(sql))) return false;
   const rows = yield* sql`SELECT 1 FROM kin_auth_pairing_link_makers m
     JOIN auth_sessions s ON s.session_id = m.maker_session_id
-    WHERE m.pairing_link_id = ${pairingLinkId} AND s.revoked_at IS NOT NULL`;
+    WHERE m.pairing_link_id = ${pairingLinkId}
+      AND (s.revoked_at IS NOT NULL OR s.expires_at <= ${DateTime.formatIso(yield* DateTime.now)})`;
   return rows.length > 0;
+});
+
+/**
+ * Moves the unspent links `replaced` made to the session that replaced them (a browser re-pairing
+ * itself, a desktop re-bootstrapping): they stay usable and end with the new session.
+ */
+export const moveLinksToReplacement = Effect.fn("KinLinkMakers.moveToReplacement")(function* (
+  sql: SqlClient.SqlClient,
+  replaced: ReadonlyArray<string>,
+  replacement: string,
+) {
+  if (replaced.length === 0 || !(yield* hasTable(sql))) return;
+  const now = DateTime.formatIso(yield* DateTime.now);
+  yield* sql`UPDATE kin_auth_pairing_link_makers SET maker_session_id = ${replacement}
+    WHERE maker_session_id IN ${sql.in(replaced)}
+      AND pairing_link_id IN (SELECT id FROM auth_pairing_links
+        WHERE revoked_at IS NULL AND consumed_at IS NULL AND expires_at > ${now})`;
 });

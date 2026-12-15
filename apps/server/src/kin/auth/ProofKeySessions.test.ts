@@ -871,4 +871,202 @@ it.layer(Layer.mergeAll(NodeServices.layer, NodeCrypto.layer))("Kin proof key se
         );
       }).pipe(Effect.provide(layer)),
   );
+  /** Avalon Flow's auth routes as the server serves them, on this test's database. */
+  const serveAuth = Effect.fnUntraced(function* () {
+    const services = yield* Effect.context<
+      | EnvironmentAuth.EnvironmentAuth
+      | SessionStore.SessionStore
+      | Digest.Digest
+      | SqlClient.SqlClient
+    >();
+    const routes = HttpApiBuilder.layer(AuthRoutes).pipe(
+      Layer.provide(AuthHttp.layer),
+      Layer.provide(AuthHttp.layerAuthenticatedAuth),
+      Layer.provideMerge(Layer.succeedContext(services)),
+      Layer.provideMerge(
+        ServerSecretStore.layer.pipe(
+          Layer.provide(ServerConfig.layerTest(process.cwd(), { prefix: "kin-link-routes-" })),
+          Layer.provide(Layer.mergeAll(NodeServices.layer, NodeCrypto.layer)),
+        ),
+      ),
+      Layer.provide(configProvider(true)),
+      Layer.provide(HttpServer.layerServices),
+    );
+    const { handler, dispose } = HttpRouter.toWebHandler(routes, { disableLogger: true });
+    yield* Effect.addFinalizer(() => Effect.promise(dispose));
+    return (path: string, body: object, headers: Record<string, string> = {}) =>
+      Effect.promise(() =>
+        handler(
+          new Request(`http://avalon.example${path}`, {
+            method: "POST",
+            headers: { ...headers, "content-type": "application/json" },
+            body: JSON.stringify(body),
+          }),
+        ),
+      );
+  });
+  const bearer = (token: string) => ({ authorization: `Bearer ${token}` });
+  const liveLinks = (sql: SqlClient.SqlClient) =>
+    sql<{ n: number }>`SELECT COUNT(*) AS n FROM auth_pairing_links
+      WHERE revoked_at IS NULL AND consumed_at IS NULL`.pipe(Effect.map((rows) => rows[0]?.n ?? 0));
+  const liveSessions = (sql: SqlClient.SqlClient) =>
+    sql<{ n: number }>`SELECT COUNT(*) AS n FROM auth_sessions WHERE revoked_at IS NULL`.pipe(
+      Effect.map((rows) => rows[0]?.n ?? 0),
+    );
+  const ownerSession = (sessions: SessionStore.SessionStore["Service"], ttl?: Duration.Duration) =>
+    sessions.issue({
+      scopes: AuthStandardClientScopes,
+      method: "bearer-access-token",
+      subject: "paired-client",
+      ...(ttl === undefined ? {} : { ttl }),
+    });
+
+  it.effect(
+    "the pairing-token route records each link's maker; a maker gone meanwhile gets nothing; a spend racing its maker's sign-out is refused",
+    () =>
+      Effect.gen(function* () {
+        const auth = yield* EnvironmentAuth.EnvironmentAuth;
+        const sessions = yield* SessionStore.SessionStore;
+        const sql = yield* SqlClient.SqlClient;
+        const post = yield* serveAuth();
+        const mint = (token: string, body: object = {}) =>
+          post("/api/auth/pairing-token", body, bearer(token)).pipe(
+            Effect.flatMap((response) =>
+              Effect.promise(async () => ({
+                status: response.status,
+                link: (response.ok ? await response.json() : null) as {
+                  readonly id: string;
+                  readonly credential: string;
+                } | null,
+              })),
+            ),
+          );
+
+        // Recorded: the maker is the session that asked.
+        const a = yield* ownerSession(sessions);
+        const made = yield* mint(a.token);
+        expect(made.status).toBe(200);
+        expect(
+          yield* sql`SELECT maker_session_id FROM kin_auth_pairing_link_makers
+            WHERE pairing_link_id = ${made.link!.id}`,
+        ).toEqual([{ maker_session_id: a.sessionId }]);
+
+        // Signed out while the link was being made: no credential, and no live link left.
+        const b = yield* ownerSession(sessions);
+        const linksBefore = yield* liveLinks(sql);
+        yield* sql.unsafe(`CREATE TEMP TRIGGER kin_maker_leaves AFTER INSERT ON auth_pairing_links
+          BEGIN UPDATE auth_sessions SET revoked_at = '1970-01-01T00:00:00.000Z'
+            WHERE session_id = '${b.sessionId}'; END`);
+        const refusedMint = yield* mint(b.token);
+        yield* sql.unsafe("DROP TRIGGER kin_maker_leaves");
+        expect(refusedMint.status).toBe(500);
+        expect(refusedMint.link).toBeNull();
+        expect(yield* liveLinks(sql)).toBe(linksBefore);
+
+        // "Sign out other devices" ends the links the other devices made.
+        const c = yield* ownerSession(sessions);
+        const fromC = yield* mint(c.token);
+        const keeper = yield* ownerSession(sessions);
+        yield* auth.revokeOtherClientSessions(keeper.sessionId);
+        expect(
+          yield* sql`SELECT revoked_at IS NOT NULL AS revoked FROM auth_pairing_links
+            WHERE id = ${fromC.link!.id}`,
+        ).toEqual([{ revoked: 1 }]);
+
+        // Spent while its maker signs out: refused as a bad credential, and no session left.
+        const d = yield* ownerSession(sessions);
+        const fromD = yield* mint(d.token);
+        const sessionsBefore = yield* liveSessions(sql);
+        yield* sql.unsafe(`CREATE TEMP TRIGGER kin_maker_leaves AFTER INSERT ON auth_sessions
+          BEGIN UPDATE auth_sessions SET revoked_at = '1970-01-01T00:00:00.000Z'
+            WHERE session_id = '${d.sessionId}'; END`);
+        const spent = yield* post("/api/auth/browser-session", {
+          credential: fromD.link!.credential,
+        });
+        yield* sql.unsafe("DROP TRIGGER kin_maker_leaves");
+        expect(spent.status).toBe(401);
+        // The maker went (one fewer) and nothing new stayed signed in.
+        expect(yield* liveSessions(sql)).toBe(sessionsBefore - 1);
+      }).pipe(Effect.scoped, Effect.provide(layer)),
+  );
+
+  it.effect("a browser re-pairing itself keeps the links it made, still usable", () =>
+    Effect.gen(function* () {
+      const auth = yield* EnvironmentAuth.EnvironmentAuth;
+      const sessions = yield* SessionStore.SessionStore;
+      const post = yield* serveAuth();
+      const browser = yield* auth.createBrowserSession(
+        (yield* auth.createPairingLink()).credential,
+        metadata,
+      );
+      const cookie = { cookie: `${sessions.cookieName}=${browser.sessionToken}` };
+      const made = yield* post("/api/auth/pairing-token", {}, cookie);
+      expect(made.status).toBe(200);
+      const link = (yield* Effect.promise(() => made.json())) as { readonly credential: string };
+      // The same browser pairs again: its session is replaced.
+      const again = yield* post(
+        "/api/auth/browser-session",
+        { credential: (yield* auth.createPairingLink()).credential },
+        cookie,
+      );
+      expect(again.status).toBe(200);
+      expect(yield* sessions.verify(browser.sessionToken).pipe(Effect.flip)).toMatchObject({
+        _tag: "SessionTokenRevokedError",
+      });
+      // The link it made before still signs a new device in.
+      const spent = yield* post("/api/auth/browser-session", { credential: link.credential });
+      expect(spent.status).toBe(200);
+    }).pipe(Effect.scoped, Effect.provide(layer)),
+  );
+
+  it.effect("an MCP approval code whose maker signed out is refused at the decision", () =>
+    Effect.gen(function* () {
+      const auth = yield* EnvironmentAuth.EnvironmentAuth;
+      const sessions = yield* SessionStore.SessionStore;
+      const sql = yield* SqlClient.SqlClient;
+      const post = yield* serveAuth();
+      const a = yield* ownerSession(sessions);
+      const made = yield* post(
+        "/api/auth/pairing-token",
+        { access: "full-access" },
+        bearer(a.token),
+      );
+      expect(made.status).toBe(200);
+      const code = (yield* Effect.promise(() => made.json())) as { readonly credential: string };
+      // Signed out as the code is being spent (the link itself still unspent).
+      yield* sql`UPDATE auth_sessions SET revoked_at = ${"1970-01-01T00:00:00.000Z"}
+        WHERE session_id = ${a.sessionId}`;
+      expect(
+        (yield* auth.consumeMcpApprovalCode(code.credential, "full-access").pipe(Effect.flip))._tag,
+      ).toBe("ServerAuthMcpApprovalCodeError");
+    }).pipe(Effect.scoped, Effect.provide(layer)),
+  );
+
+  it.effect("removing a device ends the links an older, run-out session on its key made", () =>
+    Effect.gen(function* () {
+      const sessions = yield* SessionStore.SessionStore;
+      const sql = yield* SqlClient.SqlClient;
+      const older = yield* sessions.issue({
+        method: "dpop-access-token",
+        proofKeyThumbprint: "shared-key",
+        scopes: AuthStandardClientScopes,
+        ttl: Duration.minutes(1),
+      });
+      const link = yield* (yield* EnvironmentAuth.EnvironmentAuth).issuePairingCredential();
+      yield* sql`INSERT INTO kin_auth_pairing_link_makers (pairing_link_id, maker_session_id, made_at)
+          VALUES (${link.id}, ${older.sessionId}, 0)`;
+      yield* TestClock.adjust(Duration.minutes(2));
+      const newer = yield* sessions.issue({
+        method: "dpop-access-token",
+        proofKeyThumbprint: "shared-key",
+        scopes: AuthStandardClientScopes,
+      });
+      const owner = yield* ownerSession(sessions);
+      yield* sessions.revoke(newer.sessionId, owner.sessionId);
+      expect(
+        yield* sql`SELECT revoked_at IS NOT NULL AS revoked FROM auth_pairing_links
+            WHERE id = ${link.id}`,
+      ).toEqual([{ revoked: 1 }]);
+    }).pipe(Effect.scoped, Effect.provide(layer)),
+  );
 });

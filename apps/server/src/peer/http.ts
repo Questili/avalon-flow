@@ -30,7 +30,7 @@ export const layer = HttpApiBuilder.group(
   Effect.fnUntraced(function* (handlers) {
     const auth = yield* EnvironmentAuth.EnvironmentAuth;
     const issuer = yield* PeerClientPairing.PeerClientPairingIssuer;
-    const recordLinkMaker = yield* makeLinkMakerRecorder;
+    const recordLinkMaker = yield* makeLinkMakerRecorder(auth);
     return handlers.handle(
       "clientPairing",
       Effect.fn("environment.peerLink.clientPairing")(function* (args) {

@@ -298,7 +298,7 @@ export const layer = HttpApiBuilder.group(
   Effect.fnUntraced(function* (handlers) {
     const serverAuth = yield* EnvironmentAuth.EnvironmentAuth;
     const sessions = yield* SessionStore.SessionStore;
-    const recordLinkMaker = yield* makeLinkMakerRecorder;
+    const recordLinkMaker = yield* makeLinkMakerRecorder(serverAuth);
 
     return handlers
       .handle(
