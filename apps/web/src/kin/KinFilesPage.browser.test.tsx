@@ -306,6 +306,43 @@ describe("Files, rename", () => {
     expect(state.calls.map((call) => call.name)).toEqual(["rename", "rename", "undo"]);
     expect(state.calls.at(-1)?.input).toEqual({ orgId: "org-1", batchId: "b-1" });
   });
+
+  it("hides refused doc actions, shows Owners only for a narrowed doc, and pluralizes 1 restored item", async () => {
+    const restrictedDoc: KinFileItem = {
+      ...file("F-10", "Company playbook.md"),
+      doc: { key: "D-10" as never, can: { rename: false, move: false, trash: false } },
+    };
+    const narrowedDoc: KinFileItem = {
+      ...file("F-11", "Private note.md"),
+      audience: "owners",
+      narrower: true,
+      doc: { key: "D-11" as never },
+    };
+    setup((name) =>
+      name === "restore" ? { _tag: "changed", batchId: "b-r1", items: [narrowedDoc] } : null,
+    );
+    state.items = [
+      restrictedDoc,
+      narrowedDoc,
+      {
+        ...file("F-12", "Trashed doc.md"),
+        doc: { key: "D-12" as never },
+        trashed: { at: "2026-12-05T10:00:00.000Z", by: { _tag: "system" }, daysLeft: 29 },
+      },
+    ];
+    await using _screen = await render(filesPage());
+    // Restricted doc has no menu button when rename/move/trash are all refused and not owners-only.
+    expect(
+      page.getByRole("button", { name: "More actions for Company playbook.md" }).elements(),
+    ).toHaveLength(0);
+    // Narrowed doc offers the Owners only switch (checked) to an owner.
+    await userEvent.click(page.getByRole("button", { name: "More actions for Private note.md" }));
+    await expect.element(page.getByRole("menuitemcheckbox", { name: "Owners only" })).toBeVisible();
+    await userEvent.keyboard("{Escape}");
+    // Restoring 1 doc without `placed` reads "Restored 1 item", not "Restored 1 items".
+    await userEvent.click(page.getByRole("button", { name: "Restore" }));
+    await expect.element(page.getByText("Restored 1 item")).toBeVisible();
+  });
 });
 
 describe("Files, search", () => {

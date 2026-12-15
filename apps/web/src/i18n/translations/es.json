@@ -4067,7 +4067,16 @@
   "4b67394f3211c938": ["Se copiaron ", ["count"], " elementos a ", ["folder"]],
   "7533ad3bccabda9f": ["Se movió ", ["name"], " a la papelera"],
   "83a3c98711e702bc": ["Se movieron ", ["count"], " elementos a la papelera"],
-  "b442b47cd14814b9": ["Se restauraron ", ["count"], " elementos"],
+  "9f97e24d9c47cf5e": [
+    [
+      "count",
+      "plural",
+      {
+        "one": ["Se restauró ", ["count"], " elemento"],
+        "other": ["Se restauraron ", ["count"], " elementos"]
+      }
+    ]
+  ],
   "3998b1cd08043040": [
     "Se restauró ",
     ["name"],

@@ -844,6 +844,9 @@ from them. An owner can move a company mailbox to their own account without sign
 Open the account and choose **Make this my own mailbox**. To share your own mailbox instead,
 choose **Make this the company's mailbox** under **Your mailboxes**. From then on Avalon Flow watches it, or stops
 watching it, for the company; notes, tasks and drafts it already made from that mail stay.
+Anything an agent would pass on from someone's own mailbox to anyone else (a teammate, a group, a
+shared chat) waits on one **Send** card in that person's own chat, showing the exact words and where
+they go.
 What an agent remembers from someone's own mailbox is kept private to that person, even from the
 owners.
 

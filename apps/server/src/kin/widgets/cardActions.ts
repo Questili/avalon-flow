@@ -23,6 +23,7 @@ import { routeShown, runRoute } from "../lead/routeCard.ts";
 import { recommendShown, runRecommend } from "../recommend/card.ts";
 import { quietShown, runQuiet } from "../lead/quietRunCard.ts";
 import { characterShown, runCharacterCard } from "../lead/characterCard.ts";
+import { privateShareShown, runPrivateShare } from "../lead/privateShare.ts";
 import { leaverShown, runLeaver } from "../people/leaver.ts";
 import { handoverShown, runHandover } from "../people/handoverCard.ts";
 import { factCardShown } from "../pulse/factCards.ts";
@@ -77,6 +78,7 @@ import {
   isAnswered,
   isCharacterPlan,
   isQuiet,
+  isPrivateShare,
   isFactCard,
   isMoneyAskPlan,
   isStalePlan,
@@ -164,6 +166,9 @@ const labelOf = (plan: PresentedPlan): string => {
     case "character_apply":
     case "character_keep":
       return characterShown(plan).label;
+    case "private_send":
+    case "private_keep":
+      return privateShareShown(plan).label;
     case "waited_answer":
     case "stall_answer":
     case "move_due":
@@ -224,6 +229,9 @@ const lineOf = (plan: PresentedPlan): string => {
     case "character_apply":
     case "character_keep":
       return characterShown(plan).line;
+    case "private_send":
+    case "private_keep":
+      return privateShareShown(plan).line;
     case "waited_answer":
     case "stall_answer":
     case "move_due":
@@ -347,7 +355,11 @@ const drawDefault = Effect.fn("KinCardActions.drawDefault")(function* (
     sealed?.kind === "repay_partner" ||
     sealed?.kind === "issue_invoice" ||
     (sealed !== undefined &&
-      (isFactCard(sealed) || isQuiet(sealed) || isCharacterPlan(sealed) || isMailPlan(sealed)))
+      (isFactCard(sealed) ||
+        isQuiet(sealed) ||
+        isCharacterPlan(sealed) ||
+        isPrivateShare(sealed) ||
+        isMailPlan(sealed)))
   )
     return yield* refuse("That question has no default to take.");
   if (sealed?.kind === "take_default")
@@ -500,7 +512,8 @@ export const redraw = Effect.fn("KinCardActions.redraw")(function* (
     isTaken(sealed) ||
     isAnswered(sealed) ||
     isQuiet(sealed) ||
-    isCharacterPlan(sealed)
+    isCharacterPlan(sealed) ||
+    isPrivateShare(sealed)
   )
     return undefined;
   const lead = {
@@ -651,6 +664,7 @@ const runPlan = Effect.fn("KinCardActions.runPlan")(function* (
   if (isFactCard(plan)) return yield* runFactCard(tap, plan, deps.records);
   if (isQuiet(plan)) return yield* runQuiet(tap, plan);
   if (isCharacterPlan(plan)) return yield* runCharacterCard(tap, plan);
+  if (isPrivateShare(plan)) return yield* runPrivateShare(tap, plan);
   if (isAnswered(plan)) return yield* runAnswered(tap, plan, deps.chat);
   if (isTaken(plan))
     return yield* runTaken(
