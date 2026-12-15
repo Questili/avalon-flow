@@ -309,10 +309,17 @@ export function KinMoneyBank(
         {props.slot === undefined ? (
           <span className="flex flex-wrap items-center gap-2">
             {alerts === null ? null : (
-              <Button onClick={alerts}>{KIN_MONEY_HOME.turnOnAlerts}</Button>
+              <Button size="multiline" className="max-w-full" onClick={alerts}>
+                {KIN_MONEY_HOME.turnOnAlerts}
+              </Button>
             )}
             {statement === null ? null : (
-              <Button variant={alerts === null ? "default" : "ghost"} onClick={statement}>
+              <Button
+                size="multiline"
+                variant={alerts === null ? "default" : "ghost"}
+                className="max-w-full"
+                onClick={statement}
+              >
                 {alerts === null ? KIN_BANK.upload : KIN_MONEY_HOME.sendStatement}
               </Button>
             )}

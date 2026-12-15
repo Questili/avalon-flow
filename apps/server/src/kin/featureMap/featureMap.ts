@@ -18,8 +18,13 @@ const INLINE = ["menu", "card", "section", "button"] as const;
 /** Web panes that open over the place as a sheet; `?open` is Search or New task. */
 const SHEET_PANES = new Set(["task", "history", "open"]);
 
+const SURFACES = ["web", "phone"] as const;
+/** Where a surface's own tests live. Desktop wraps the web app, so it is not a surface here. */
+const APP_TESTS = { web: "apps/web/", phone: "apps/mobile/" } as const;
+
 type Role = (typeof ROLES)[number];
 type Reach = (typeof REACH)[number];
+export type Surface = (typeof SURFACES)[number];
 export type StepKind = "start" | "page" | "record" | "sheet" | "inline";
 
 export interface Feature {
@@ -34,6 +39,10 @@ export interface Feature {
   readonly tools?: ReadonlyArray<string>;
   readonly form?: boolean;
   readonly proof: ReadonlyArray<string> | "none";
+  /** Surfaces it reaches with no automated test there: the release walk proves them. */
+  readonly walk?: ReadonlyArray<Surface>;
+  /** Surfaces whose client only calls logic a listed packages/client-runtime test proves. */
+  readonly shared?: ReadonlyArray<Surface>;
   /** Why a path may break the depth rule. Required exactly when it does. */
   readonly depth_reason?: string;
 }
@@ -273,6 +282,7 @@ export function checkFeatureMap(
         for (const file of feature.proof)
           if (!exists(file)) problems.push(`${where}: proof file ${file} is missing`);
     }
+    problems.push(...surfaceProofProblems(feature).map((problem) => `${where}: ${problem}`));
   }
   const unlisted = map.unlisted ?? {};
   const unlistedOk = (key: string) => key in unlisted;
@@ -308,13 +318,45 @@ export function checkFeatureMap(
 const reaches = (reach: Reach | undefined, surface: "web" | "phone") =>
   reach === "both" || reach === surface;
 
-/**
- * Features some role reaches on the phone that name no proof under apps/mobile. A coverage count,
- * not a check of the role cells: the test pins it so it can only fall.
- */
-export const phoneProofGap = (map: FeatureMap) =>
-  map.features.filter(
-    (feature) =>
-      ROLES.some((role) => reaches(feature.roles[role], "phone")) &&
-      (feature.proof === "none" || !feature.proof.some((file) => file.startsWith("apps/mobile/"))),
-  );
+export const reachesSurface = (feature: Feature, surface: Surface) =>
+  ROLES.some((role) => reaches(feature.roles?.[role], surface));
+
+/** How a surface is proved: its own test, a shared client-runtime test, or the release walk. */
+export function surfaceProof(feature: Feature, surface: Surface) {
+  const files = Array.isArray(feature.proof) ? feature.proof : [];
+  return [
+    ...(files.some((file) => file.startsWith(APP_TESTS[surface])) ? (["test"] as const) : []),
+    ...(feature.shared?.includes(surface) ? (["shared"] as const) : []),
+    ...(feature.walk?.includes(surface) ? (["walk"] as const) : []),
+  ];
+}
+
+/** Every surface a feature reaches is proved exactly one way, and only those surfaces. */
+function surfaceProofProblems(feature: Feature): Array<string> {
+  const problems: Array<string> = [];
+  for (const key of ["walk", "shared"] as const)
+    for (const surface of feature[key] ?? [])
+      if (!(SURFACES as ReadonlyArray<string>).includes(surface))
+        problems.push(`${key}: "${surface}" is not web or phone`);
+      else if (!reachesSurface(feature, surface))
+        problems.push(`${key}: no role reaches it on ${surface}`);
+  for (const surface of SURFACES) {
+    if (!reachesSurface(feature, surface)) continue;
+    const ways = surfaceProof(feature, surface);
+    if (ways.length === 0)
+      problems.push(
+        `no proof on ${surface}: name a test under ${APP_TESTS[surface]}, or put ${surface} in shared or walk`,
+      );
+    else if (ways.length > 1)
+      problems.push(`${surface} is proved by ${ways.join(" and ")}; keep one`);
+  }
+  if (
+    (feature.shared ?? []).length > 0 &&
+    !(
+      Array.isArray(feature.proof) &&
+      feature.proof.some((file) => file.startsWith("packages/client-runtime/"))
+    )
+  )
+    problems.push("shared needs a proof file under packages/client-runtime/");
+  return problems;
+}

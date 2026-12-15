@@ -155,7 +155,7 @@ describe("the hosted phone link page", () => {
   });
 });
 
-describe("Avalon Flow hosted legal pages", () => {
+describe("Avalon Flow hosted legal and download pages", () => {
   const here = new URL(".", import.meta.url);
   const legalDir = new URL("legal/", here);
   const config = JSON.parse(NodeFS.readFileSync(new URL("vercel-output.json", here), "utf8")) as {
@@ -169,6 +169,7 @@ describe("Avalon Flow hosted legal pages", () => {
     "/index.html",
     "/.well-known/apple-app-site-association.json",
     ...legalFiles,
+    "/download/index.html",
   ]);
 
   // Vercel's routing for a prebuilt output: routes in order, then the filesystem, then the rest.
@@ -196,6 +197,8 @@ describe("Avalon Flow hosted legal pages", () => {
       ["/legal", "/legal/index.html"],
       ["/legal/", "/legal/index.html"],
       ["/legal/legal.css", "/legal/legal.css"],
+      ["/download", "/download/index.html"],
+      ["/download/", "/download/index.html"],
       ["/threads/abc", "/index.html"],
       ["/.well-known/apple-app-site-association", "/.well-known/apple-app-site-association.json"],
     ]) {
@@ -208,9 +211,50 @@ describe("Avalon Flow hosted legal pages", () => {
   });
 
   it("publishes the pages into the static output", () => {
-    expect(NodeFS.readFileSync(new URL("publish.sh", here), "utf8")).toContain(
-      'cp -R "$repo/ops/kin/hosted-app/legal" "$scratch/deploy/.vercel/output/static/legal"',
+    const publish = NodeFS.readFileSync(new URL("publish.sh", here), "utf8");
+    for (const dir of ["legal", "download"]) {
+      expect(publish).toContain(
+        `cp -R "$repo/ops/kin/hosted-app/${dir}" "$scratch/deploy/.vercel/output/static/${dir}"`,
+      );
+    }
+  });
+
+  it("the download page links only to pages that exist and to this repository's releases", () => {
+    const html = NodeFS.readFileSync(new URL("download/index.html", here), "utf8");
+    expect(html).not.toMatch(/t3\.codes|pingdotgg/);
+    const links = [...html.matchAll(/href="([^"#]+)/g)].map((match) => match[1]!);
+    for (const link of links.filter((link) => link.startsWith("/") && link !== "/favicon.ico")) {
+      expect(serve(link), link).toHaveProperty("file");
+    }
+    const releases = "https://github.com/Questili/avalon-flow/releases";
+    expect(links.filter((link) => link.startsWith("https:")).toSorted()).toEqual([
+      releases,
+      `${releases}/latest/download/Avalon-Flow-linux-x64.AppImage`,
+      `${releases}/latest/download/Avalon-Flow-mac-arm64.dmg`,
+      `${releases}/latest/download/Avalon-Flow-mac-x64.dmg`,
+      `${releases}/latest/download/Avalon-Flow-windows-x64.exe`,
+      `${releases}/latest/download/SHA256SUMS`,
+    ]);
+  });
+
+  it("the desktop release publishes the version-less file names the download page links to", () => {
+    const workflow = NodeFS.readFileSync(
+      new URL("../../../.github/workflows/kin-desktop-release.yml", here),
+      "utf8",
     );
+    expect(workflow).toContain('mv "$installer" "$RUNNER_TEMP/upload/Avalon-Flow-$NAME.$ext"');
+    expect(workflow).toContain("sha256sum -- * > SHA256SUMS");
+    for (const [name, target, ext] of [
+      ["mac-arm64", "dmg", "dmg"],
+      ["mac-x64", "dmg", "dmg"],
+      ["windows-x64", "nsis", "exe"],
+      ["linux-x64", "AppImage", "AppImage"],
+    ] as const) {
+      expect(workflow).toMatch(
+        new RegExp(`target: ${target}\\n(?:.*\\n){1,3}?\\s+name: ${name}\\n`),
+      );
+      expect(workflow).toContain(`${target}) ext=${ext} ;;`);
+    }
   });
 
   it.each(legalFiles.filter((file) => file.endsWith(".html")))(

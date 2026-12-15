@@ -3,11 +3,15 @@ name: Kin security
 # Avalon Flow security checks on GitHub's hosted runners (not required checks).
 # - secrets: scans commits added by every PR and push to main with a checksum-verified
 #   MIT gitleaks binary (no org licence key required) and redacts matched values.
-# - dependencies: runs weekly and on manual dispatch against pnpm-lock.yaml (vp pm audit)
-#   and ops/kin/agent/package-lock.json (npm audit), writes high/critical findings to the job
-#   summary, lists version-pinned assessed non-exposed advisories (ops/kin/security/audit-assessed.json)
-#   separately without failing, and fails only on unassessed apps/server or ops/kin/agent production
-#   advisories.
+# - dependencies: runs on PRs and pushes that change a lockfile, package manifest, or the
+#   assessed-advisory allowlist (as well as weekly and on manual dispatch) against
+#   pnpm-lock.yaml (vp pm audit) and ops/kin/agent/package-lock.json (npm audit), writes
+#   high/critical findings to the job summary, lists version-pinned assessed non-exposed
+#   advisories (ops/kin/security/audit-assessed.json) separately without failing, and fails
+#   only on unassessed apps/server or ops/kin/agent production advisories.
+# - codeql: runs GitHub CodeQL (default security query suite) for scoped JavaScript/TypeScript
+#   runtime paths and GitHub Actions workflows on PRs, pushes to main, weekly, and manual
+#   dispatch, reporting alerts to the repository Security tab.
 on:
   pull_request:
     branches:
@@ -24,12 +28,16 @@ permissions:
   contents: read
 
 concurrency:
-  group: kin-security-${{ github.event.pull_request.number || github.ref }}-${{ github.event_name }}
+  # Cancel superseded PR runs to save minutes, while giving every push to main
+  # its own group so a burst of merges never drops a queued security scan.
+  group: kin-security-${{ github.event.pull_request.number || github.sha }}-${{ github.event_name }}
   cancel-in-progress: ${{ github.event_name == 'pull_request' }}
 
 jobs:
   secrets:
     name: Secret scan
+    permissions:
+      contents: read
     if: github.event_name == 'pull_request' || github.event_name == 'push'
     runs-on: ubuntu-24.04
     timeout-minutes: 5
@@ -111,19 +119,104 @@ jobs:
 
   dependencies:
     name: Dependency vulnerabilities
-    if: github.event_name == 'schedule' || github.event_name == 'workflow_dispatch'
+    permissions:
+      contents: read
     runs-on: ubuntu-24.04
     timeout-minutes: 5
     steps:
+      # Sparse blobless checkout: only manifests, lockfiles, the allowlist, and setup-ci-deps
+      # are materialized; `git diff --name-only` still sees every path changed in the commit range.
       - name: Checkout
         uses: actions/checkout@d23441a48e516b6c34aea4fa41551a30e30af803 # v6.1.0
+        with:
+          fetch-depth: 2
+          filter: blob:none
+          sparse-checkout: |
+            /.github/actions/setup-ci-deps/
+            /.pnpmfile.cjs
+            /package.json
+            /pnpm-lock.yaml
+            /pnpm-workspace.yaml
+            /ops/kin/agent/package.json
+            /ops/kin/agent/package-lock.json
+            /ops/kin/security/audit-assessed.json
+            /*/package.json
+            /*/*/package.json
+            /apps/mobile-nitro/Modules/*/package.json
+            /apps/mobile/modules/*/package.json
+            !/.repos/
+          sparse-checkout-cone-mode: false
+
+      - name: Detect dependency file changes
+        id: detect
+        env:
+          EVENT_NAME: ${{ github.event_name }}
+          PR_BASE: ${{ github.event.pull_request.base.sha }}
+          PUSH_BEFORE: ${{ github.event.before }}
+        run: |
+          set -uo pipefail
+
+          fail_open() {
+            echo "$* Running dependency audit."
+            echo "run_audit=true" >> "$GITHUB_OUTPUT"
+            exit 0
+          }
+
+          if [[ "$EVENT_NAME" == "schedule" || "$EVENT_NAME" == "workflow_dispatch" ]]; then
+            echo "Event is $EVENT_NAME; running dependency audit."
+            echo "run_audit=true" >> "$GITHUB_OUTPUT"
+            exit 0
+          fi
+
+          if [[ "$EVENT_NAME" == "pull_request" ]]; then
+            if git rev-parse --verify HEAD^2 >/dev/null 2>&1; then
+              base="HEAD^1"
+            else
+              base="$PR_BASE"
+            fi
+          elif [[ "$EVENT_NAME" == "push" ]]; then
+            base="$PUSH_BEFORE"
+          else
+            fail_open "Unhandled event '$EVENT_NAME'."
+          fi
+
+          if [[ -z "$base" || "$base" =~ ^0+$ ]]; then
+            fail_open "Base commit '${base:-<empty>}' is unavailable."
+          fi
+
+          if ! git cat-file -e "${base}^{commit}" 2>/dev/null; then
+            git fetch --quiet --no-tags --depth=1 --filter=blob:none origin "$base" \
+              || fail_open "Could not fetch base commit ${base}."
+          fi
+
+          changed="$(git diff --name-only --no-renames "$base" HEAD)" \
+            || fail_open "Could not diff against ${base}."
+
+          while IFS= read -r file; do
+            [[ -z "$file" ]] && continue
+            case "$file" in
+              .repos/*)
+                continue
+                ;;
+              pnpm-lock.yaml | */pnpm-lock.yaml | pnpm-workspace.yaml | package-lock.json | */package-lock.json | package.json | */package.json | ops/kin/security/audit-assessed.json | .github/workflows/kin-security.yml)
+                echo "Dependency file changed ($file); running dependency audit."
+                echo "run_audit=true" >> "$GITHUB_OUTPUT"
+                exit 0
+                ;;
+            esac
+          done <<< "$changed"
+
+          echo "No lockfile or package manifest changed; skipping dependency audit."
+          echo "run_audit=false" >> "$GITHUB_OUTPUT"
 
       - name: Setup Vite+
+        if: steps.detect.outputs.run_audit == 'true'
         uses: ./.github/actions/setup-ci-deps
         with:
           install: "false"
 
       - name: Audit lockfile and write summary
+        if: steps.detect.outputs.run_audit == 'true'
         run: |
           set -euo pipefail
           all_json="$RUNNER_TEMP/audit-all.json"
@@ -432,3 +525,86 @@ jobs:
             process.exit(1);
           }
           JS
+
+  codeql:
+    name: CodeQL (${{ matrix.language }})
+    permissions:
+      contents: read
+      security-events: write
+      actions: read
+    runs-on: ubuntu-24.04
+    timeout-minutes: 35
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - language: javascript-typescript
+            build-mode: none
+          - language: actions
+            build-mode: none
+    steps:
+      - name: Checkout
+        uses: actions/checkout@d23441a48e516b6c34aea4fa41551a30e30af803 # v6.1.0
+        with:
+          sparse-checkout: |
+            /*
+            !/.repos/
+            !/apps/mobile/modules/t3-terminal/Vendor/**/*.a
+          sparse-checkout-cone-mode: false
+
+      - name: Initialize CodeQL (JavaScript/TypeScript)
+        if: matrix.language == 'javascript-typescript'
+        uses: github/codeql-action/init@536ab0cf61cdc964bbc218ac93b5274e7c297b2c # v4.39.7
+        with:
+          languages: ${{ matrix.language }}
+          build-mode: ${{ matrix.build-mode }}
+          config: |
+            name: Avalon Flow JavaScript/TypeScript
+            paths:
+              - apps/server/src
+              - apps/web/src
+              - apps/desktop/src
+              - infra/relay/src
+              - ops/kin
+              - packages
+            paths-ignore:
+              - .repos
+              - "**/dist"
+              - "**/dist-exe"
+              - "**/build"
+              - "**/.turbo"
+              - "**/.next"
+              - "**/.expo"
+              - "**/coverage"
+              - "**/node_modules"
+              - "**/_generated"
+              - "**/*.gen.ts"
+              - "**/*.gen.tsx"
+              - "**/*.test.*"
+              - "**/*.spec.*"
+              - "**/*.stories.*"
+              - "**/*.story.*"
+              - "**/*.testkit.*"
+              - "**/__tests__"
+              - "**/__fixtures__"
+              - "**/fixtures"
+              - "**/test"
+              - "**/tests"
+              - "**/testkit"
+              - "**/testUtils"
+
+      - name: Initialize CodeQL (GitHub Actions)
+        if: matrix.language == 'actions'
+        uses: github/codeql-action/init@536ab0cf61cdc964bbc218ac93b5274e7c297b2c # v4.39.7
+        with:
+          languages: ${{ matrix.language }}
+          build-mode: ${{ matrix.build-mode }}
+          config: |
+            name: Avalon Flow GitHub Actions
+            paths-ignore:
+              - .repos
+
+      - name: Perform CodeQL Analysis
+        uses: github/codeql-action/analyze@536ab0cf61cdc964bbc218ac93b5274e7c297b2c # v4.39.7
+        with:
+          category: "/language:${{ matrix.language }}"

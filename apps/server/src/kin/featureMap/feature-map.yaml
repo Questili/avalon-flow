@@ -4,6 +4,9 @@
 #   - every Kin RPC is named by a web, phone or client-runtime file, or is `unlisted` with why;
 #   - a lead reaches at least what a member reaches;
 #   - every proof file exists (`proof: none` is allowed and counted);
+#   - every surface a role reaches is proved exactly one way: a test under apps/web/ or apps/mobile/,
+#     `shared: [web|phone]` where that client only calls logic a listed packages/client-runtime/
+#     test proves, or `walk: [web|phone]` where no automated test exists and the release walk proves it;
 #   - paths keep the owner's rule: list → record, forms are sheets, at most three levels past
 #     where you start, never a page opened from a sheet. A path that breaks it says why.
 # Render it with `node apps/server/scripts/kin-feature-map.ts <out.md>`.
@@ -28,6 +31,8 @@ features:
     proof:
       - packages/client-runtime/src/kin/kinChatListRows.test.ts
       - apps/server/src/kin/chat/KinChatService.test.ts
+      - apps/web/src/kin/KinChatList.browser.test.tsx
+    shared: [phone]
 
   - id: chat-desktop-notifications
     name: Desktop notices for messages and cards while Avalon Flow is not in front
@@ -39,6 +44,7 @@ features:
       - packages/client-runtime/src/kin/kinMessageAlerts.test.ts
       - apps/server/src/kin/push/KinPushSender.test.ts
       - apps/desktop/src/kin/kinDesktopLink.test.ts
+    shared: [web]
 
   - id: chat-agent
     name: Talk to an agent
@@ -52,6 +58,8 @@ features:
       - apps/server/src/kin/lead/ChatWake.test.ts
       - apps/server/src/kin/reply/KinReplyBridge.test.ts
       - .agents/skills/verify-kin/scripts/retry-agent-reply.sh
+      - apps/web/src/kin/KinChatView.browser.test.tsx
+      - apps/mobile/src/features/chats/KinChatScreen.test.tsx
 
   - id: money-in-check
     name: Ask Finance whether incoming money matches the bank
@@ -63,6 +71,7 @@ features:
     note: Uses stored bank evidence, says what it covers, and changes no money.
     proof:
       - apps/server/src/kin/work/statements/moneyInCheck.test.ts
+    walk: [web, phone]
 
   - id: chat-kept-true
     name: An agent takes back or puts right its plain message nobody has read yet; the owner side can show what it said, the last version only
@@ -74,6 +83,7 @@ features:
     proof:
       - apps/server/src/kin/chat/ownMessages.test.ts
       - packages/client-runtime/src/kin/kinChatFeed.test.ts
+    walk: [web, phone]
 
   - id: chat-attachments
     name: Attach pictures, PDFs and documents in a chat
@@ -84,6 +94,8 @@ features:
     proof:
       - apps/server/src/kin/chat/KinChatService.test.ts
       - .agents/skills/verify-kin/scripts/member-attaches-file.sh
+      - apps/web/src/kin/KinComposerAttachments.browser.test.tsx
+      - apps/mobile/src/features/chats/state/kinLocalAttachment.test.ts
 
   - id: chat-waiting
     name: Set a message to go after the agent's reply; it stays on this device until then
@@ -99,6 +111,8 @@ features:
     proof:
       - packages/client-runtime/src/kin/kinWaiting.test.ts
       - packages/client-runtime/src/kin/kinWaitingStore.test.ts
+      - apps/web/src/kin/KinChatView.browser.test.tsx
+    walk: [phone]
 
   - id: chat-web
     name: An agent searches the web and reads public pages
@@ -114,6 +128,7 @@ features:
     proof:
       - apps/server/src/kin/sales/webPage.test.ts
       - apps/server/src/kin/lead/turn/providers/claude.test.ts
+    walk: [web, phone]
 
   - id: chat-character
     name: Each agent's own voice, and "undo it"
@@ -131,6 +146,7 @@ features:
       - apps/server/src/kin/lead/LeadPrompt.test.ts
       - apps/server/src/kin/work/docs.test.ts
       - .agents/skills/verify-kin/scripts/character-and-undo.sh
+    walk: [web, phone]
 
   - id: chat-cards
     name: Questions, charts and visuals in a chat
@@ -144,6 +160,8 @@ features:
       - apps/server/src/kin/visualSeal.test.ts
       - packages/client-runtime/src/kin/kinCardPresentation.test.ts
       - .agents/skills/verify-kin/scripts/card-gallery.sh
+      - apps/web/src/kin/KinCards.browser.test.tsx
+      - apps/mobile/src/features/chats/widgets/KinChoiceCard.test.tsx
 
   - id: chat-pictures
     name: Pictures an agent designs or generates, sent as image files and kept in Files
@@ -161,6 +179,7 @@ features:
       - apps/server/src/kin/pictures/picture.test.ts
       - apps/server/src/kin/pictures/renderer.test.ts
       - apps/server/src/kin/pictures/confine.test.ts
+    walk: [web, phone]
 
   - id: chat-pages
     name: Long replies as pages, briefs, and names that open what they name
@@ -175,6 +194,8 @@ features:
       - apps/server/src/kin/chat/messageLinks.test.ts
       - packages/client-runtime/src/kin/kinMessagePage.test.ts
       - packages/client-runtime/src/kin/kinChatFeed.test.ts
+      - apps/web/src/kin/KinMessageRows.browser.test.tsx
+    walk: [phone]
 
   - id: waiting-on-you
     name: Waiting on you
@@ -189,6 +210,8 @@ features:
     proof:
       - packages/client-runtime/src/kin/kinInboxModel.test.ts
       - apps/server/src/kin/questions/openQuestions.test.ts
+      - apps/web/src/kin/KinCards.browser.test.tsx
+    walk: [phone]
 
   - id: private-values
     name: An agent asks the owner or a co-owner for a password or a key on T3's secret card
@@ -243,6 +266,8 @@ features:
       - packages/client-runtime/src/kin/kinWaitingAsk.test.ts
       - verification/kin/questions/Questions.tla
       - .agents/skills/verify-kin/scripts/open-questions.sh
+      - apps/web/src/kin/KinNeedsYou.browser.test.tsx
+      - apps/mobile/src/features/chats/components/KinAskSheet.test.tsx
 
   - id: relay-and-hand-off
     name: An agent carries a message between people
@@ -261,6 +286,7 @@ features:
       - .agents/skills/verify-kin/scripts/member-request-to-owner.sh
       - .agents/skills/verify-kin/scripts/team-room-discussion.sh
       - .agents/skills/verify-kin/scripts/relay-marked.sh
+    walk: [web, phone]
 
   - id: team-room
     name: Agents settle something in the Team room and tell the owner once
@@ -275,6 +301,7 @@ features:
       - apps/server/src/kin/team/turns.property.test.ts
       - verification/kin/discussion/Discussion.tla
       - .agents/skills/verify-kin/scripts/team-room-discussion.sh
+    walk: [web, phone]
 
   - id: coding-tasks
     name: An agent hands code to a delegated task, with its card in the chat
@@ -289,6 +316,7 @@ features:
       - apps/server/src/kin/lead/DelegatedTasks.test.ts
       - apps/server/src/kin/mcp/KinChatToolkit.test.ts
       - apps/server/src/kin/contract/delegateTask.kin-contract.test.ts
+    walk: [web, phone]
 
   - id: github
     name: GitHub reviews, linked issues and events
@@ -318,6 +346,7 @@ features:
       - apps/server/src/kin/github/reviewAsk.test.ts
       - apps/server/src/kin/triggers/githubReaders.test.ts
       - .agents/skills/verify-kin/scripts/github-events.sh
+    walk: [web, phone]
 
   - id: come-back-later
     name: An agent comes back later or on a schedule
@@ -335,6 +364,8 @@ features:
       - .agents/skills/verify-kin/scripts/teammate-reminder.sh
       - apps/server/src/kin/triggers/KinTriggerScheduler.test.ts
       - apps/server/src/kin/contract/scheduledTask.kin-contract.test.ts
+      - apps/web/src/kin/KinCards.browser.test.tsx
+      - apps/mobile/src/features/chats/widgets/KinDeferralCard.test.tsx
 
   - id: send-mail
     name: Send or reply to mail, confirmed on a card
@@ -351,6 +382,8 @@ features:
       - .agents/skills/verify-kin/scripts/overdue-invoice-reminder.sh
       - packages/client-runtime/src/kin/kinCardPresentation.test.ts
       - .agents/skills/verify-kin/scripts/card-gallery.sh
+      - apps/web/src/kin/KinCards.browser.test.tsx
+      - apps/mobile/src/features/chats/widgets/KinChoiceCard.test.tsx
 
   - id: social-week
     name: Plan a week of social posts, confirmed on one card
@@ -365,6 +398,8 @@ features:
       - packages/client-runtime/src/kin/kinSocial.test.ts
       - .agents/skills/verify-kin/scripts/social-week.sh
       - verification/kin/social/Social.tla
+      - apps/mobile/src/features/chats/widgets/KinSocialCards.test.tsx
+    walk: [web]
 
   - id: social-pack
     name: A ready-to-post pack, with a reminder at its time
@@ -377,6 +412,7 @@ features:
     proof:
       - apps/server/src/kin/social/Social.test.ts
       - .agents/skills/verify-kin/scripts/social-week.sh
+    walk: [web, phone]
 
   - id: statements
     name: Read a bank statement and match its rows
@@ -388,6 +424,7 @@ features:
     proof:
       - apps/server/src/kin/work/statements/statements.test.ts
       - apps/server/src/kin/work/statements/statementMatch.test.ts
+    walk: [web, phone]
 
   - id: bills
     name: Read many bills at once into suggested expenses
@@ -400,6 +437,8 @@ features:
     proof:
       - apps/server/src/kin/work/bills.test.ts
       - packages/client-runtime/src/kin/kinBills.test.ts
+      - apps/web/src/kin/KinBills.browser.test.tsx
+      - apps/mobile/src/features/chats/state/kinBillsPick.test.ts
 
   - id: groups
     name: Start a group chat
@@ -411,6 +450,8 @@ features:
     proof:
       - apps/server/src/kin/chat/KinGroups.test.ts
       - packages/client-runtime/src/kin/kinGroups.test.ts
+      - apps/web/src/kin/KinGroupDialog.browser.test.tsx
+    walk: [phone]
 
   - id: chat-teammate
     name: Message someone
@@ -433,6 +474,7 @@ features:
       - packages/client-runtime/src/kin/kinPeopleChat.test.ts
       - apps/web/src/kin/KinPeopleChat.browser.test.tsx
       - .agents/skills/verify-kin/scripts/member-messages-teammate.sh
+      - apps/mobile/src/features/chats/KinPeoplePickScreen.test.tsx
 
   - id: group-details
     name: A group's members and who answers
@@ -472,6 +514,8 @@ features:
       - apps/server/src/kin/lead/KinLeadProvision.test.ts
       - apps/server/src/kin/lead/leadModels.test.ts
       - .agents/skills/verify-kin/scripts/agent-page.sh
+      - apps/web/src/kin/KinAgentPage.browser.test.tsx
+    walk: [phone]
 
   - id: agent-manage
     name: Pause, resume, retire or restore one agent
@@ -487,6 +531,7 @@ features:
     proof:
       - packages/client-runtime/src/kin/kinAgentRetire.test.ts
       - apps/server/src/kin/lead/KinStop.test.ts
+    walk: [web, phone]
 
   - id: agent-create
     name: Create or edit an agent
@@ -500,6 +545,8 @@ features:
       - apps/server/src/kin/lead/KinLeadProvision.test.ts
       - apps/server/src/kin/lead/WakeupRunner.test.ts
       - .agents/skills/verify-kin/scripts/checkin-new-agent.sh
+      - apps/web/src/kin/KinAgentModelPicker.browser.test.tsx
+      - apps/mobile/src/features/chats/KinAgentModelRow.test.tsx
 
   - id: ai-accounts
     name: Sign the AI accounts agents run on in or out
@@ -513,6 +560,7 @@ features:
     proof:
       - packages/contracts/src/kinProviders.test.ts
       - apps/mobile/src/lib/kinOnly.test.ts
+    walk: [web]
 
   - id: memory
     name: What Avalon Flow remembers
@@ -528,6 +576,8 @@ features:
       - apps/server/src/kin/memory/Memory.test.ts
       - apps/server/src/kin/memory/MemoryWriter.test.ts
       - apps/server/src/kin/memory/MemoryChanges.test.ts
+      - apps/web/src/kin/KinMemoryView.browser.test.tsx
+      - apps/mobile/src/features/chats/KinMemoryScreen.test.tsx
 
   - id: scheduled
     name: See the reminders and repeating agent runs set in chat, and pause, resume, run, edit or delete one
@@ -565,6 +615,7 @@ features:
       - packages/client-runtime/src/kin/kinRules.test.ts
       - apps/web/src/kin/settings/KinRulesPage.browser.test.tsx
       - apps/server/src/kin/memory/MemoryWriter.test.ts
+    walk: [phone]
 
   # ── Tasks ──────────────────────────────────────────────────────────────────────────────────
   - id: tasks
@@ -589,6 +640,8 @@ features:
       - packages/client-runtime/src/kin/kinTasksList.test.ts
       - .agents/skills/verify-kin/scripts/assign-member-sees.sh
       - .agents/skills/verify-kin/scripts/member-sees-agent-name.sh
+      - apps/web/src/kin/KinWorkTasks.browser.test.tsx
+      - apps/mobile/src/features/chats/KinSpaceRows.test.tsx
 
   - id: pulse
     name: Needs attention (the pulse)
@@ -604,6 +657,8 @@ features:
     proof:
       - apps/server/src/kin/pulse/KinPulse.test.ts
       - .agents/skills/verify-kin/scripts/overdue-invoice-reminder.sh
+      - apps/web/src/kin/KinWorkTasks.browser.test.tsx
+    walk: [phone]
 
   - id: task-new
     name: New task
@@ -620,6 +675,8 @@ features:
     proof:
       - packages/client-runtime/src/kin/kinWorkForms.test.ts
       - .agents/skills/verify-kin/scripts/assign-member-sees.sh
+      - apps/web/src/kin/KinWorkNewDialog.browser.test.tsx
+    walk: [phone]
 
   - id: task
     name: A task, its status, due date and notes
@@ -644,6 +701,8 @@ features:
       - packages/client-runtime/src/kin/kinWork.test.ts
       - packages/client-runtime/src/kin/kinWorkChanges.test.ts
       - packages/client-runtime/src/kin/kinTaskRecord.test.ts
+      - apps/web/src/kin/KinWorkItemSheet.browser.test.tsx
+    walk: [phone]
 
   - id: task-assign
     name: Give a task to someone, or take it back
@@ -656,6 +715,8 @@ features:
     proof:
       - apps/server/src/kin/lead/messagesToPeople.test.ts
       - .agents/skills/verify-kin/scripts/assign-member-sees.sh
+      - apps/web/src/kin/KinWorkItemSheet.browser.test.tsx
+    walk: [phone]
 
   - id: task-hand-back
     name: Hand a task back
@@ -672,6 +733,7 @@ features:
       - packages/client-runtime/src/kin/kinWork.test.ts
       - apps/server/src/kin/work/KinRecords.test.ts
       - .agents/skills/verify-kin/scripts/asker-is-giver.sh
+    walk: [web, phone]
 
   - id: task-comment
     name: Discuss a task, with files
@@ -687,6 +749,8 @@ features:
       - apps/server/src/kin/work/taskDiscuss.test.ts
       - packages/client-runtime/src/kin/kinChatListRows.test.ts
       - .agents/skills/verify-kin/scripts/task-discuss.sh
+      - apps/web/src/kin/KinTaskDiscuss.browser.test.tsx
+      - apps/mobile/src/features/chats/components/KinTaskDiscuss.test.tsx
 
   - id: task-private
     name: Private, a task kept to its people
@@ -705,6 +769,7 @@ features:
       - apps/server/src/kin/work/KinRecords.test.ts
       - .agents/skills/verify-kin/scripts/private-task-hidden.sh
       - .agents/skills/verify-kin/scripts/lead-undoes-only-me.sh
+    walk: [web, phone]
 
   - id: work-links
     name: Tasks, Money, Clients or Files opened from the coding app
@@ -713,7 +778,9 @@ features:
     phone: [tab:chats, KinWork]
     roles: { owner: both, co_owner: both, lead: both, member: both }
     note: Web `work` is the old link, redirected to its place; phone pushes a place outside the dock.
-    proof: [apps/web/src/kin/kinPlaces.test.ts]
+    proof:
+      - apps/web/src/kin/kinPlaces.test.ts
+      - apps/mobile/src/features/chats/kinLinkLanding.test.ts
 
   # ── Money ──────────────────────────────────────────────────────────────────────────────────
   - id: money
@@ -731,6 +798,8 @@ features:
       - apps/server/src/kin/work/money.test.ts
       - packages/client-runtime/src/kin/kinMoney.test.ts
       - .agents/skills/verify-kin/scripts/member-no-money.sh
+      - apps/web/src/kin/KinWorkMoney.browser.test.tsx
+      - apps/mobile/src/features/chats/KinSpaceValues.test.tsx
 
   - id: money-pages
     name: Money's pages behind its home, the bank, this month, the outlook, set-up and a figure's entries
@@ -745,6 +814,8 @@ features:
     proof:
       - packages/client-runtime/src/kin/kinMoneyHome.test.ts
       - apps/server/src/kin/work/money.test.ts
+      - apps/web/src/kin/KinWorkMoney.browser.test.tsx
+    walk: [phone]
 
   - id: list-entries
     name: A list's entries, invoices, expenses, quotes and custom lists
@@ -756,6 +827,8 @@ features:
       - packages/client-runtime/src/kin/kinLists.test.ts
       - packages/client-runtime/src/kin/kinMoneyLists.test.ts
       - apps/server/src/kin/work/KinRecords.test.ts
+      - apps/web/src/kin/space/ListBlock.browser.test.tsx
+      - apps/mobile/src/features/chats/KinSpaceSlots.test.tsx
 
   - id: shared-list-entry
     name: Add an entry in a team list
@@ -782,6 +855,8 @@ features:
     proof:
       - packages/client-runtime/src/kin/kinLists.test.ts
       - apps/server/src/kin/work/KinRecords.test.ts
+      - apps/mobile/src/features/chats/KinSpaceValues.test.tsx
+    walk: [web]
 
   - id: entry-edit
     name: Change a list entry
@@ -790,7 +865,10 @@ features:
     phone: [tab:money, KinList, KinWorkItem, KinEntryEdit]
     form: true
     roles: { owner: both, co_owner: both, lead: both, member: none }
-    proof: [apps/server/src/kin/work/KinRecords.test.ts]
+    proof:
+      - apps/server/src/kin/work/KinRecords.test.ts
+      - apps/web/src/kin/space/RecordBlock.browser.test.tsx
+      - apps/mobile/src/features/chats/KinSpaceValues.test.tsx
 
   - id: payment
     name: Record a payment
@@ -806,6 +884,7 @@ features:
     proof:
       - apps/server/src/kin/work/money.test.ts
       - .agents/skills/verify-kin/scripts/quote-invoice-loop.sh
+    walk: [web, phone]
 
   - id: make-document
     name: Make an invoice, quote or receipt PDF
@@ -823,6 +902,7 @@ features:
       - apps/server/src/kin/gendocs/render.test.ts
       - apps/server/src/kin/gendocs/documents.test.ts
       - packages/client-runtime/src/kin/kinInvoices.test.ts
+    walk: [web, phone]
 
   - id: receipt
     name: An advance receipt
@@ -833,6 +913,7 @@ features:
     roles: { owner: both, co_owner: both, lead: none, member: none }
     tools: [kin_receipt]
     proof: [apps/server/src/kin/gendocs/compute.test.ts]
+    walk: [web, phone]
 
   - id: invoice-by-hand
     name: An invoice typed by hand
@@ -847,6 +928,7 @@ features:
     proof:
       - apps/server/src/kin/gendocs/documents.test.ts
       - packages/client-runtime/src/kin/kinMoneyForms.test.ts
+    walk: [web, phone]
 
   - id: expense-by-hand
     name: An expense typed by hand
@@ -859,6 +941,8 @@ features:
     proof:
       - apps/server/src/kin/work/money.test.ts
       - packages/client-runtime/src/kin/kinMoneyForms.test.ts
+      - apps/mobile/src/features/chats/state/kinBillsPick.test.ts
+    walk: [web]
 
   - id: bills-add
     name: Add many bills at once, as photos or PDFs
@@ -873,6 +957,7 @@ features:
       - packages/client-runtime/src/kin/kinPhotoFit.test.ts
       - apps/web/src/kin/KinCards.browser.test.tsx
       - apps/server/src/kin/work/bills.test.ts
+    walk: [phone]
 
   - id: bills-review
     name: Review bills added at once, keeping each or every one read cleanly
@@ -912,6 +997,7 @@ features:
     proof:
       - apps/server/src/kin/gendocs/documents.test.ts
       - .agents/skills/verify-kin/scripts/owner-money-forms.sh
+    walk: [web, phone]
 
   - id: budget
     name: A spending budget
@@ -921,7 +1007,10 @@ features:
     form: true
     roles: { owner: both, co_owner: both, lead: none, member: none }
     tools: [budget_set]
-    proof: [packages/client-runtime/src/kin/kinBudget.test.ts]
+    proof:
+      - packages/client-runtime/src/kin/kinBudget.test.ts
+      - apps/web/src/kin/KinPlaceCombobox.browser.test.tsx
+    walk: [phone]
 
   - id: goal
     name: A goal
@@ -930,7 +1019,10 @@ features:
     phone: [tab:money, menu:Add, KinGoalForm]
     form: true
     roles: { owner: both, co_owner: both, lead: none, member: none }
-    proof: [.agents/skills/verify-kin/scripts/owner-money-forms.sh]
+    proof:
+      - .agents/skills/verify-kin/scripts/owner-money-forms.sh
+      - apps/web/src/kin/KinGoals.browser.test.tsx
+    walk: [phone]
 
   - id: subscriptions
     name: Subscriptions
@@ -939,6 +1031,7 @@ features:
     phone: [tab:money, KinSubscriptions]
     roles: { owner: both, co_owner: both, lead: none, member: none }
     proof: [packages/client-runtime/src/kin/kinSubscriptions.test.ts]
+    walk: [web, phone]
 
   - id: rates
     name: Exchange rates
@@ -948,6 +1041,7 @@ features:
     form: true
     roles: { owner: both, co_owner: both, lead: none, member: none }
     proof: [packages/client-runtime/src/kin/kinCurrency.test.ts]
+    walk: [web, phone]
 
   - id: dates
     name: All dates, renewals and dues
@@ -959,6 +1053,8 @@ features:
     proof:
       - apps/server/src/kin/work/money.test.ts
       - .agents/skills/verify-kin/scripts/owner-money-forms.sh
+      - apps/web/src/kin/KinWorkDates.browser.test.tsx
+    walk: [phone]
 
   - id: search
     name: Search everything
@@ -973,6 +1069,8 @@ features:
     proof:
       - packages/client-runtime/src/kin/kinDocs.test.ts
       - .agents/skills/verify-kin/scripts/private-task-hidden.sh
+      - apps/web/src/kin/KinSearchDialog.browser.test.tsx
+    walk: [phone]
 
   # ── Clients ────────────────────────────────────────────────────────────────────────────────
   - id: clients
@@ -990,6 +1088,8 @@ features:
     proof:
       - apps/server/src/kin/work/crm.test.ts
       - packages/client-runtime/src/kin/kinWorkClients.test.ts
+      - apps/web/src/kin/KinWorkClients.browser.test.tsx
+      - apps/mobile/src/features/chats/state/useKinClientsList.test.tsx
 
   - id: space-prospects
     name: Prospects, a space each person arranges for themselves, by a tap or through their agent
@@ -1031,6 +1131,8 @@ features:
       - packages/client-runtime/src/kin/kinWorkClients.test.ts
       - .agents/skills/verify-kin/scripts/member-no-money.sh
       - .agents/skills/verify-kin/scripts/member-refused-client.sh
+      - apps/web/src/kin/KinWorkClients.browser.test.tsx
+    walk: [phone]
 
   - id: client-form
     name: Add or change a client
@@ -1043,7 +1145,10 @@ features:
       A new client asks for its name, type and main contact; came from, tags, terms, address, tax
       and who sees it wait behind More details. Who sees it is the "Visible to the team" switch,
       off for a private client.
-    proof: [packages/client-runtime/src/kin/kinWorkClients.test.ts]
+    proof:
+      - packages/client-runtime/src/kin/kinWorkClients.test.ts
+      - apps/web/src/kin/KinClientDialog.browser.test.tsx
+      - apps/mobile/src/features/chats/KinSpaceActions.test.tsx
 
   - id: contact
     name: A client's contacts
@@ -1052,7 +1157,10 @@ features:
     phone: [tab:clients, KinClient, menu:Add, KinContactForm]
     form: true
     roles: { owner: both, co_owner: both, lead: none, member: none }
-    proof: [apps/server/src/kin/work/crm.test.ts]
+    proof:
+      - apps/server/src/kin/work/crm.test.ts
+      - apps/web/src/kin/KinContactDialog.browser.test.tsx
+    walk: [phone]
 
   - id: log-contact
     name: Log a call or meeting with a client
@@ -1066,6 +1174,8 @@ features:
     proof:
       - apps/server/src/kin/work/crm.test.ts
       - .agents/skills/verify-kin/scripts/private-client-unnamed.sh
+      - apps/web/src/kin/KinFormDiscardGuards.browser.test.tsx
+    walk: [phone]
 
   - id: project
     name: A project, its tasks, milestones and lead
@@ -1082,6 +1192,7 @@ features:
       - .agents/skills/verify-kin/scripts/private-task-hidden.sh
       - .agents/skills/verify-kin/scripts/lead-adds-milestone.sh
       - packages/client-runtime/src/kin/kinWorkForms.test.ts
+    walk: [web, phone]
 
   - id: deals
     name: Deals, by the company's stages
@@ -1100,6 +1211,7 @@ features:
       - apps/server/src/kin/sales/pipeline.test.ts
       - packages/client-runtime/src/kin/kinDeals.test.ts
       - apps/web/src/kin/KinDeals.browser.test.tsx
+      - apps/mobile/src/features/chats/KinSpaceSlots.test.tsx
 
   - id: deal-concerns
     name: What we hear, the concerns raised on deals
@@ -1115,6 +1227,8 @@ features:
       - apps/server/src/kin/work/deals.test.ts
       - apps/server/src/kin/sales/pipeline.test.ts
       - packages/client-runtime/src/kin/kinDeals.test.ts
+      - apps/web/src/kin/space/SpaceDealFigures.browser.test.tsx
+      - apps/mobile/src/features/chats/KinSpaceSlots.test.tsx
 
   - id: deal-concern-deals
     name: The deals a concern was raised on
@@ -1129,6 +1243,7 @@ features:
       - apps/server/src/kin/sales/pipeline.test.ts
       - packages/client-runtime/src/kin/kinDeals.test.ts
       - apps/mobile/src/features/chats/state/kinLinkStack.test.ts
+      - apps/web/src/kin/space/SpaceDealFigures.browser.test.tsx
 
   - id: deal
     name: A deal
@@ -1144,6 +1259,7 @@ features:
     proof:
       - apps/server/src/kin/work/deals.test.ts
       - apps/web/src/kin/KinDeals.browser.test.tsx
+    walk: [phone]
 
   - id: deal-form
     name: Add a deal
@@ -1153,7 +1269,10 @@ features:
     form: true
     roles: { owner: both, co_owner: both, lead: both, member: both }
     note: A new deal names its first next step, or says there is none yet.
-    proof: [apps/server/src/kin/work/deals.test.ts]
+    proof:
+      - apps/server/src/kin/work/deals.test.ts
+      - apps/web/src/kin/space/SpaceDeal.browser.test.tsx
+    walk: [phone]
 
   - id: import-file
     name: Bring clients, contacts and deals in from a file
@@ -1170,6 +1289,7 @@ features:
       - apps/server/src/kin/work/importFile.test.ts
       - packages/client-runtime/src/kin/kinImport.test.ts
       - apps/web/src/kin/KinImport.browser.test.tsx
+    walk: [phone]
 
   - id: deal-edit
     name: Edit a deal
@@ -1185,6 +1305,7 @@ features:
       - apps/server/src/kin/work/deals.test.ts
       - packages/client-runtime/src/kin/kinDeals.test.ts
       - apps/web/src/kin/KinDeals.browser.test.tsx
+    walk: [phone]
 
   - id: deal-stages
     name: The company's deal stages
@@ -1199,6 +1320,7 @@ features:
     proof:
       - apps/server/src/kin/work/deals.test.ts
       - apps/web/src/kin/KinDeals.browser.test.tsx
+    walk: [phone]
 
   - id: deals-switch
     name: We run deals, the switch that hides Deals everywhere
@@ -1218,6 +1340,7 @@ features:
       - packages/client-runtime/src/kin/kinShell.test.ts
       - apps/web/src/kin/KinDeals.browser.test.tsx
       - apps/server/src/kin/shell/KinShell.test.ts
+    walk: [phone]
 
   - id: sections-settings
     name: Switch off or remove sections such as Clients, Deals, Money, and Invoices and quotes; rename Clients
@@ -1242,6 +1365,7 @@ features:
       - packages/client-runtime/src/kin/kinShell.test.ts
       - packages/client-runtime/src/kin/kinNavigation.test.ts
       - apps/web/src/kin/KinDeals.browser.test.tsx
+    walk: [phone]
 
   - id: marketing-list
     name: A campaign's results, a tag's list, and Export list
@@ -1258,6 +1382,7 @@ features:
       - apps/server/src/kin/work/crm.test.ts
       - packages/client-runtime/src/kin/kinMarketing.test.ts
       - apps/web/src/kin/KinMarketing.browser.test.tsx
+    walk: [phone]
 
   - id: project-people
     name: Who is on a project
@@ -1275,6 +1400,7 @@ features:
       - apps/server/src/kin/work/KinRecords.test.ts
       - packages/client-runtime/src/kin/kinWorkClients.test.ts
       - .agents/skills/verify-kin/scripts/project-people-loop.sh
+    walk: [web, phone]
 
   - id: project-form
     name: Add or change a project
@@ -1283,7 +1409,10 @@ features:
     phone: [tab:clients, KinProjectForm]
     form: true
     roles: { owner: both, co_owner: both, lead: none, member: none }
-    proof: [packages/client-runtime/src/kin/kinWorkClients.test.ts]
+    proof:
+      - packages/client-runtime/src/kin/kinWorkClients.test.ts
+      - apps/web/src/kin/KinPlaceCombobox.browser.test.tsx
+    walk: [phone]
 
   - id: milestone
     name: Add a milestone
@@ -1294,6 +1423,7 @@ features:
     roles: { owner: both, co_owner: both, lead: both, member: none }
     note: Members see the milestones; only those who can add one are told to.
     proof: [.agents/skills/verify-kin/scripts/lead-adds-milestone.sh]
+    walk: [web, phone]
 
   - id: project-lead
     name: Change a project's lead
@@ -1303,6 +1433,7 @@ features:
     form: true
     roles: { owner: both, co_owner: both, lead: none, member: none }
     proof: [packages/client-runtime/src/kin/kinTeam.test.ts]
+    walk: [web, phone]
 
   # ── Files ──────────────────────────────────────────────────────────────────────────────────
   - id: docs
@@ -1331,6 +1462,7 @@ features:
       - apps/server/src/kin/work/docs.test.ts
       - apps/server/src/kin/files/docAccess.test.ts
       - apps/web/src/kin/KinFilesInPlace.browser.test.tsx
+      - apps/mobile/src/features/chats/KinFilesPhone.test.tsx
 
   - id: file-versions
     name: A file's versions, who saved each, bring the one before back
@@ -1345,6 +1477,7 @@ features:
     proof:
       - packages/client-runtime/src/kin/kinFiles.test.ts
       - apps/mobile/src/features/chats/KinFilesPhone.test.tsx
+      - apps/web/src/kin/KinFilesInPlace.browser.test.tsx
 
   - id: lists
     name: Lists, everything the agents keep track of
@@ -1356,7 +1489,9 @@ features:
       On the web Lists is in the sidebar; on the phone under More on Tasks. Without Money a person sees
       only the lists the company shares with the team.
     tools: [list_define]
-    proof: [apps/web/src/kin/KinListsPage.browser.test.tsx]
+    proof:
+      - apps/web/src/kin/KinListsPage.browser.test.tsx
+      - apps/mobile/src/features/chats/KinFilesPhone.test.tsx
 
   - id: file-send-to-chat
     name: Send a copy of a file to a chat, waiting in its message box until it is sent
@@ -1391,6 +1526,8 @@ features:
       - apps/server/src/kin/work/docs.test.ts
       - apps/server/src/kin/work/docBody.test.ts
       - apps/server/src/kin/chat/privateDocs.test.ts
+      - apps/web/src/kin/KinFilesInPlace.browser.test.tsx
+      - apps/mobile/src/features/chats/KinFilesPhone.test.tsx
 
   - id: doc-delete
     name: Delete a doc, Undo, Trash and Restore
@@ -1407,6 +1544,8 @@ features:
     proof:
       - apps/server/src/kin/work/docs.test.ts
       - apps/server/src/kin/connections/ConnectionsService.test.ts
+      - apps/web/src/kin/KinFilesPage.browser.test.tsx
+      - apps/mobile/src/features/chats/KinFilesPhone.test.tsx
 
   - id: doc-history
     name: A doc's versions, restore one
@@ -1417,6 +1556,7 @@ features:
     note: The owner level can restore a version; a project lead can restore versions they see on their own project.
     tools: [doc_history, doc_restore]
     proof: [packages/client-runtime/src/kin/kinDocChanges.test.ts]
+    walk: [web, phone]
 
   - id: doc-changes
     name: What changed between two versions
@@ -1425,6 +1565,7 @@ features:
     phone: [tab:files, KinDoc, KinDocChanges]
     roles: { owner: both, co_owner: both, lead: both, member: both }
     proof: [packages/client-runtime/src/kin/kinDocChanges.test.ts]
+    walk: [web, phone]
 
   - id: doc-file
     name: Move a doc to a client's, project's or the company's folder
@@ -1437,7 +1578,10 @@ features:
       A project lead can file their own unfiled doc, or move a doc between projects they lead.
       Company docs and policies stay with the owner or a co-owner.
     tools: [doc_move]
-    proof: [apps/server/src/kin/work/docs.test.ts]
+    proof:
+      - apps/server/src/kin/work/docs.test.ts
+      - apps/mobile/src/features/chats/KinFilesPhone.test.tsx
+    walk: [web]
 
   - id: file-share-in
     name: A file shared into Avalon Flow from another app goes to Files, a chat, Bills or client import
@@ -1467,6 +1611,7 @@ features:
       - apps/server/src/kin/work/listNew.test.ts
       - packages/client-runtime/src/kin/kinListNew.test.ts
       - apps/web/src/kin/KinListsPage.browser.test.tsx
+      - apps/mobile/src/features/chats/KinFilesPhone.test.tsx
 
   - id: draft-cards
     name: Each draft its own card, kept in Files, sent up to the owner
@@ -1482,6 +1627,7 @@ features:
     proof:
       - apps/server/src/kin/questions/openQuestions.test.ts
       - packages/client-runtime/src/kin/kinDocs.test.ts
+    walk: [web, phone]
 
   - id: list-settings
     name: List settings, set who can see a list
@@ -1496,6 +1642,7 @@ features:
     proof:
       - packages/client-runtime/src/kin/kinLists.test.ts
       - packages/client-runtime/src/kin/kinMoney.test.ts
+    walk: [web, phone]
 
   # ── Settings (the gear at the bottom left on web, on Chats on the phone) ──────────────────
   - id: kin-settings
@@ -1511,7 +1658,10 @@ features:
       open shows their profile. The phone keeps the day's rows (you, notifications, appearance,
       briefs, and for the owner level Team, Agents, Company details and Stop all agents) and one
       line naming what is set up on the computer.
-    proof: [.agents/skills/verify-kin/scripts/checkin-new-agent.sh]
+    proof:
+      - .agents/skills/verify-kin/scripts/checkin-new-agent.sh
+      - apps/web/src/kin/KinSettingsOffline.browser.test.tsx
+    walk: [phone]
 
   - id: company
     name: Company details, country, brand and templates
@@ -1539,6 +1689,8 @@ features:
       - packages/client-runtime/src/kin/kinMoney.test.ts
       - packages/client-runtime/src/kin/kinBrand.test.ts
       - packages/client-runtime/src/kin/kinTemplates.test.ts
+      - apps/web/src/kin/KinCompanyProfile.browser.test.tsx
+    walk: [phone]
 
   - id: company-export
     name: Download everything in the company's data
@@ -1577,6 +1729,7 @@ features:
     web: [settings, section:Company details, button:Download everything]
     roles: { owner: web, co_owner: web, lead: none, member: none }
     proof: [apps/server/src/kin/work/exportBundle.test.ts]
+    walk: [web]
 
   - id: bank-alert-addresses
     name: Bank alert addresses
@@ -1602,6 +1755,7 @@ features:
       - apps/server/src/kin/work/statements/bankSenders.test.ts
       - apps/web/src/kin/settings/KinBankSendersSection.browser.test.tsx
       - apps/web/src/kin/KinSettingsMoved.browser.test.tsx
+      - apps/mobile/src/features/chats/KinBankSenders.test.tsx
 
   - id: billing-senders
     name: Billing senders
@@ -1631,6 +1785,7 @@ features:
       - packages/client-runtime/src/kin/kinBillSenders.test.ts
       - apps/server/src/kin/connections/MailEndToEnd.test.ts
       - apps/web/src/kin/settings/KinBillSendersSection.browser.test.tsx
+    walk: [phone]
 
   - id: statement-passwords
     name: Saved statement passwords, and forgetting one
@@ -1698,6 +1853,7 @@ features:
     proof:
       - apps/server/src/kin/lead/KinBudget.test.ts
       - packages/client-runtime/src/kin/kinBudget.test.ts
+      - apps/web/src/kin/KinDailyLimit.browser.test.tsx
 
   - id: company-stop
     name: Stop every agent for the whole company, and resume
@@ -1777,6 +1933,8 @@ features:
       - packages/client-runtime/src/kin/kinCheckIns.test.ts
       - .agents/skills/verify-kin/scripts/checkin-new-agent.sh
       - .agents/skills/verify-kin/scripts/told-once-quiet-hours.sh
+      - apps/web/src/kin/KinCheckIns.browser.test.tsx
+      - apps/mobile/src/features/chats/KinScheduledScreen.test.tsx
 
   - id: briefs
     name: Your briefs, when the morning brief, afternoon check-in and evening summary come
@@ -1797,6 +1955,8 @@ features:
       - apps/server/src/kin/pulse/checkIn.test.ts
       - apps/server/src/kin/reply/KinReplyBridge.test.ts
       - packages/client-runtime/src/kin/kinCheckIns.test.ts
+      - apps/web/src/kin/KinBriefs.browser.test.tsx
+      - apps/mobile/src/features/chats/KinScheduledScreen.test.tsx
 
   - id: watches
     name: Avalon Flow keeps watch, the line on a watched record and What Avalon Flow checked
@@ -1815,6 +1975,7 @@ features:
       - apps/server/src/kin/watches/KinWatches.test.ts
       - packages/client-runtime/src/kin/kinWatches.test.ts
       - packages/client-runtime/src/kin/kinNavigation.test.ts
+    walk: [web, phone]
 
   - id: connections
     name: Mail and tool connections
@@ -1829,6 +1990,7 @@ features:
     proof:
       - apps/server/src/kin/connections/ConnectionsService.test.ts
       - packages/client-runtime/src/kin/kinConnections.test.ts
+      - apps/web/src/kin/KinConnections.browser.test.tsx
 
   - id: mail-rules
     name: Mail rules, a lead acting when mail like this arrives in a company mailbox
@@ -1851,6 +2013,7 @@ features:
       - apps/server/src/kin/connections/MailEndToEnd.test.ts
       - packages/client-runtime/src/kin/kinMailRules.test.ts
       - apps/mobile/src/features/chats/connections/kinMailRuleText.test.ts
+      - apps/web/src/kin/settings/KinMailRules.browser.test.tsx
 
   - id: own-mailbox
     name: Connect your own mailbox
@@ -1867,6 +2030,7 @@ features:
       - apps/server/src/kin/connections/MailEndToEnd.test.ts
       - apps/server/src/kin/pulse/KinPulse.test.ts
       - apps/web/src/kin/KinMyMailbox.browser.test.tsx
+    walk: [phone]
 
   - id: own-key-connection
     name: Add a connection of your own
@@ -1882,6 +2046,7 @@ features:
     proof:
       - apps/server/src/kin/connections/ConnectionsService.test.ts
       - apps/web/src/kin/KinOwnConnections.browser.test.tsx
+    walk: [phone]
 
   - id: own-key-connection-key
     name: Replace the key of your own connection
@@ -1894,6 +2059,7 @@ features:
     proof:
       - apps/server/src/kin/connections/keyCard.test.ts
       - apps/web/src/kin/KinOwnConnections.browser.test.tsx
+    walk: [phone]
 
   - id: social-accounts
     name: Social accounts, our own and each client's
@@ -1906,6 +2072,7 @@ features:
       - apps/server/src/kin/social/Social.test.ts
       - packages/client-runtime/src/kin/kinSocial.test.ts
       - .agents/skills/verify-kin/scripts/social-week.sh
+    walk: [web]
 
   - id: pictures-service
     name: A picture service and its monthly limit
@@ -1918,6 +2085,8 @@ features:
       - apps/server/src/kin/pictures/KinPictures.test.ts
       - apps/server/src/kin/pictures/OpenAiImages.test.ts
       - packages/client-runtime/src/kin/kinPictures.test.ts
+      - apps/web/src/kin/KinPicturesConnect.browser.test.tsx
+      - apps/mobile/src/features/chats/connections/KinPicturesConnect.test.tsx
 
   - id: social-connect
     name: Connect social accounts with a profile key
@@ -1929,6 +2098,7 @@ features:
     proof:
       - apps/server/src/kin/social/Social.test.ts
       - .agents/skills/verify-kin/scripts/social-week.sh
+    walk: [web]
 
   - id: social-link
     name: Send a connect link for an account
@@ -1937,6 +2107,7 @@ features:
     phone: [KinConnections, KinConnectionService, KinSocialLink]
     roles: { owner: web, co_owner: web, lead: none, member: none }
     proof: [apps/server/src/kin/social/Social.test.ts]
+    walk: [web]
 
   - id: connection-add
     name: Connect a company mailbox
@@ -1969,6 +2140,7 @@ features:
       A mail account's dialog reads Name in Avalon Flow; its page says when its sign-in stopped, and Sign
       in again asks first, naming what it keeps. Connections shows a stopped sign-in first.
     proof: [apps/server/src/kin/connections/ConnectionsService.test.ts]
+    walk: [web]
 
   - id: github-login
     name: Connect GitHub as the owner, and see who agents work as
@@ -2066,6 +2238,7 @@ features:
       - apps/server/src/kin/lead/TaskWake.test.ts
       - apps/server/src/kin/lead/WakeupRunner.test.ts
       - .agents/skills/verify-kin/scripts/github-delegated-task.sh
+    walk: [web, phone]
 
   - id: team
     name: See the team and remove a teammate
@@ -2085,6 +2258,8 @@ features:
     proof:
       - apps/server/src/kin/people/KinPeople.test.ts
       - packages/client-runtime/src/kin/kinTeam.test.ts
+      - apps/web/src/kin/KinTeamView.browser.test.tsx
+    walk: [phone]
 
   - id: invite
     name: Add or invite a teammate
@@ -2110,6 +2285,8 @@ features:
       - apps/server/src/kin/people/http.test.ts
       - apps/server/src/kin/people/KinPeople.test.ts
       - packages/client-runtime/src/kin/kinTeam.test.ts
+      - apps/web/src/kin/KinTeamView.invites.browser.test.tsx
+    walk: [phone]
 
   - id: teammate
     name: A teammate's access, places and devices
@@ -2127,6 +2304,8 @@ features:
       - packages/client-runtime/src/kin/kinTeam.test.ts
       - apps/server/src/kin/people/KinPeople.test.ts
       - .agents/skills/verify-kin/scripts/remove-and-bring-back.sh
+      - apps/web/src/kin/KinProfileSheet.browser.test.tsx
+    walk: [phone]
 
   - id: who-can-message
     name: Who can message whom, restricted pairs and lifting them
@@ -2146,6 +2325,7 @@ features:
       - apps/web/src/kin/KinReach.browser.test.tsx
       - apps/server/src/kin/lead/Reach.test.ts
       - apps/server/src/kin/lead/KinLeadProvision.test.ts
+    walk: [phone]
 
   - id: recovery-code
     name: Keep a recovery code and sign in with it
@@ -2168,6 +2348,8 @@ features:
       the person's usual one-time pairing or join link, spent the usual way.
     proof:
       - apps/server/src/kin/auth/recoveryCodes.test.ts
+      - apps/web/src/kin/KinRecoveryCode.browser.test.tsx
+    walk: [phone]
 
   - id: linked-devices
     name: Link and remove your own devices
@@ -2192,6 +2374,8 @@ features:
     proof:
       - apps/server/src/kin/people/KinPeople.test.ts
       - packages/client-runtime/src/kin/kinDevices.test.ts
+      - apps/web/src/kin/KinDevices.browser.test.tsx
+      - apps/mobile/src/features/chats/KinDevicesScreen.test.tsx
 
   - id: owner-linked-devices
     name: Link and remove the owner's own devices
@@ -2207,7 +2391,9 @@ features:
     web: [settings, section:Sharing & access]
     roles: { owner: web, co_owner: none, lead: none, member: none }
     note: On the host computer, Avalon Flow creates pairing links and revokes paired sessions under Authorized clients.
-    proof: [apps/server/src/kin/people/KinPeople.test.ts]
+    proof:
+      - apps/server/src/kin/people/KinPeople.test.ts
+      - apps/web/src/kin/KinDevices.browser.test.tsx
 
   - id: this-phone
     name: The computers and teams this phone holds, and signing out of each
@@ -2220,6 +2406,7 @@ features:
       forgotten by itself; any other row without its own Sign out offers Forget. A browser signs
       out of its one Avalon Flow from Settings.
     proof: [packages/client-runtime/src/kin/kinDevice.test.ts]
+    walk: [phone]
 
   - id: bottom-bar
     tools: [space_shape]
@@ -2234,6 +2421,7 @@ features:
     proof:
       - apps/mobile/src/features/chats/components/kinDockTitles.test.ts
       - apps/server/src/kin/spaces/KinSpaces.test.ts
+      - apps/web/src/kin/KinNav.browser.test.tsx
 
   - id: spaces-off-bar
     name: Open a Space that is not pinned
@@ -2245,7 +2433,9 @@ features:
       Tasks, Projects, Clients, Money and Prospects are Spaces. Owners can start another team
       Space. Owners and editors change shared fields, steps and layouts; personal views stay
       separate. A layout never grants access or changes notification or delegation rules.
-    proof: [apps/mobile/src/features/chats/kinHomeTabs.test.ts]
+    proof:
+      - apps/mobile/src/features/chats/kinHomeTabs.test.ts
+      - apps/web/src/kin/KinNav.browser.test.tsx
 
   - id: space-archive
     name: Archive or restore a Space
@@ -2255,7 +2445,10 @@ features:
     phone: [SettingsKin, KinBarPlaces, KinSpace]
     roles: { owner: both, co_owner: both, lead: both, member: both }
     note: For restore, start in Archived. Owners and co-owners manage team Spaces in Team layout.
-    proof: [apps/server/src/kin/widgets/cardActions.test.ts]
+    proof:
+      - apps/server/src/kin/widgets/cardActions.test.ts
+      - apps/web/src/kin/KinSpacePage.browser.test.tsx
+    walk: [phone]
 
   - id: space-workflows
     name: Space workflows
@@ -2264,7 +2457,9 @@ features:
     web: [home, "section:Spaces", "section:Workflows"]
     phone: [SettingsKin, KinBarPlaces, KinSpace, "section:Workflows"]
     roles: { owner: both, co_owner: both, lead: none, member: none }
-    proof: [apps/mobile/src/features/chats/KinSpaceActions.test.tsx]
+    proof:
+      - apps/mobile/src/features/chats/KinSpaceActions.test.tsx
+      - apps/web/src/kin/KinSpaceProcesses.browser.test.tsx
 
   - id: appearance
     name: Theme and text size on the phone
@@ -2275,6 +2470,7 @@ features:
       T3's own Theme, Text and (on Android) Navigation sections, without its coding ones. On web
       Settings' Appearance is light, dark or the device's own.
     proof: none
+    walk: [phone]
 
   - id: teammate-profile
     name: Change a teammate's profile
@@ -2286,7 +2482,10 @@ features:
     note: >-
       The host lets a co-owner edit a teammate's profile, but both clients offer the edit to the
       owner himself only (kinMayEditProfile).
-    proof: [packages/client-runtime/src/kin/kinProfiles.test.ts]
+    proof:
+      - packages/client-runtime/src/kin/kinProfiles.test.ts
+      - apps/web/src/kin/KinProfileSheet.browser.test.tsx
+    walk: [phone]
 
   - id: profile
     name: Change your profile, name, time zone, quiet hours, notifications and how to talk to you
@@ -2312,6 +2511,8 @@ features:
       - apps/server/src/kin/lead/awaySet.test.ts
       - apps/server/src/kin/lead/messagesToPeople.test.ts
       - .agents/skills/verify-kin/scripts/hours-two-zones.sh
+      - apps/web/src/kin/KinProfileSheet.browser.test.tsx
+    walk: [phone]
 
   - id: github-username
     name: Your GitHub username, for finding your pull requests
@@ -2327,6 +2528,7 @@ features:
       - packages/client-runtime/src/kin/kinProfiles.test.ts
       - apps/web/src/kin/KinProfileSheet.browser.test.tsx
       - apps/server/src/kin/people/KinPeople.test.ts
+    walk: [phone]
 
   - id: teammate-github-username
     name: Set or confirm a teammate's GitHub username
@@ -2439,6 +2641,7 @@ features:
     proof:
       - apps/server/src/kin/tasksKey/TasksKeys.test.ts
       - apps/server/src/kin/people/KinPeople.test.ts
+      - apps/web/src/kin/KinTasksKeys.browser.test.tsx
 
   # ── Joining ────────────────────────────────────────────────────────────────────────────────
   - id: join
@@ -2453,6 +2656,8 @@ features:
     proof:
       - apps/server/src/kin/people/http.test.ts
       - packages/client-runtime/src/kin/kinJoin.test.ts
+      - apps/web/src/kin/KinInviteRoute.browser.test.tsx
+    walk: [phone]
 
   - id: watched-numbers
     name: Read and record watched numbers with an agent

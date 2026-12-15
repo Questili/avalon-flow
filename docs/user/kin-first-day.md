@@ -11,8 +11,8 @@ with the owner's access. Open it on the device you use most:
 - **In a browser,** open the link. Avalon Flow opens.
 - **In the phone app,** tap **Connect my computer**, then scan the QR code or paste the link.
 - **In the desktop app,** paste the whole link under **Paste your join link** and choose **Join**.
-  Get the app from [Avalon Flow's releases](https://github.com/Questili/avalon-flow/releases/latest);
-  see [The desktop app](./kin.md#the-desktop-app) for opening it the first time.
+  Get the app from the [download page](https://app.avalonflow.app/download), which also says how to
+  open it the first time.
 
 The link works once and only for a short time. If it has expired or was already used, the page shows
 an error instead of opening Avalon Flow. Ask the person who sent it for a new one. To add your other

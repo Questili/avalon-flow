@@ -245,8 +245,10 @@ jobs:
               ;;
           esac
 
+          # No version in the name, so releases/latest/download/<name> always serves the newest
+          # build; the download page (ops/kin/hosted-app/download) links to these names.
           mkdir -p "$RUNNER_TEMP/upload"
-          mv "$installer" "$RUNNER_TEMP/upload/Avalon-Flow-$VERSION-$NAME.$ext"
+          mv "$installer" "$RUNNER_TEMP/upload/Avalon-Flow-$NAME.$ext"
 
       - name: Upload installer
         uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
@@ -281,13 +283,13 @@ jobs:
           set -euo pipefail
           missing=()
           for file in mac-arm64.dmg windows-x64.exe linux-x64.AppImage; do
-            [[ -f "Avalon-Flow-$VERSION-$file" ]] || missing+=("$file")
+            [[ -f "Avalon-Flow-$file" ]] || missing+=("$file")
           done
           if [[ ${#missing[@]} -gt 0 ]]; then
             echo "::error::Required builds missing: ${missing[*]}. No draft release made."
             exit 1
           fi
-          if [[ ! -f "Avalon-Flow-$VERSION-mac-x64.dmg" ]]; then
+          if [[ ! -f "Avalon-Flow-mac-x64.dmg" ]]; then
             echo "::warning::The Intel Mac build failed; the draft says it has no Intel Mac build."
           fi
           sha256sum -- * > SHA256SUMS
@@ -311,19 +313,19 @@ jobs:
             echo "::error::A tag named $tag already exists. Delete the tag or bump the version."
             exit 1
           fi
-          intel="Intel Mac: Avalon-Flow-$VERSION-mac-x64.dmg"
-          if [[ ! -f "dist/Avalon-Flow-$VERSION-mac-x64.dmg" ]]; then
+          intel="Intel Mac: Avalon-Flow-mac-x64.dmg"
+          if [[ ! -f "dist/Avalon-Flow-mac-x64.dmg" ]]; then
             intel="No Intel Mac build in this release."
           fi
           cat > notes.md <<EOF
           Avalon Flow $VERSION, built from $TARGET_SHA.
 
-          - Mac with Apple silicon: Avalon-Flow-$VERSION-mac-arm64.dmg
+          - Mac with Apple silicon: Avalon-Flow-mac-arm64.dmg
           - $intel
-          - Windows: Avalon-Flow-$VERSION-windows-x64.exe
-          - Linux: Avalon-Flow-$VERSION-linux-x64.AppImage
+          - Windows: Avalon-Flow-windows-x64.exe
+          - Linux: Avalon-Flow-linux-x64.AppImage
 
-          These builds are not signed. The first time you open one, macOS or Windows asks you to confirm; see "Cut a desktop release" in docs/operations/kin-release.md. The app doesn't update itself: download each new version from this page. Check a download against SHA256SUMS.
+          These builds are not signed. The first time you open one, macOS or Windows asks you to confirm; see "Cut a desktop release" in docs/operations/kin-release.md. The app doesn't update itself: get each new version from https://app.avalonflow.app/download. Check a download against SHA256SUMS.
           EOF
           gh release create "$tag" dist/* \
             --draft \

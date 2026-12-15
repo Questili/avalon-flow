@@ -1,6 +1,7 @@
 import { describe, expect, it } from "vite-plus/test";
 
 import { render } from "../../../test/render";
+import { Button } from "../../components/ui/button";
 import { KinSettingsRow } from "./KinSettingsLayout";
 import "~/index.css";
 
@@ -52,5 +53,24 @@ describe("a settings row with several controls", () => {
     const title = screen.getByTestId("title").element().getBoundingClientRect();
     const controls = screen.getByTestId("controls").element().getBoundingClientRect();
     expect(controls.top).toBeGreaterThanOrEqual(title.bottom);
+  });
+
+  it("wraps a control's label inside the row when it is wider than the row (large text)", async () => {
+    await using screen = await render(
+      <div data-testid="row" style={{ width: 160 }}>
+        <KinSettingsRow
+          title="Your recovery code"
+          control={
+            <Button size="xs-multiline" className="max-w-full" data-testid="control">
+              Make a recovery code for this account
+            </Button>
+          }
+        />
+      </div>,
+    );
+    const row = screen.getByTestId("row").element().getBoundingClientRect();
+    const control = screen.getByTestId("control").element().getBoundingClientRect();
+    expect(control.left).toBeGreaterThanOrEqual(row.left);
+    expect(control.right).toBeLessThanOrEqual(row.right);
   });
 });
