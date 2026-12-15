@@ -13,7 +13,7 @@ import { toPersistenceSqlError } from "../../persistence/Errors.ts";
 import * as KinEnabled from "../KinEnabled.ts";
 import * as RefreshHub from "../chat/KinRefreshHub.ts";
 import * as KinPersistence from "../persistence/KinPersistence.ts";
-import { revokeLinkedDevices } from "./linkedDevices.ts";
+import { revokeLinkedDevices, revokeOwnerPairingLinks } from "./linkedDevices.ts";
 import { KIN_MEMBER_SUBJECT, SessionHooks } from "./sessionHooks.ts";
 
 type Column = Statement.Fragment | string | number;
@@ -356,6 +356,11 @@ const enabled = (options: { readonly recordsPairings: boolean }) =>
                       ...blockedDevices.map((row) => row.session_id),
                     ],
                     caller,
+                  );
+                  // An owner device's open links go with it, so none brings it back as a new session.
+                  yield* revokeOwnerPairingLinks(
+                    sql,
+                    signedOut.map((row) => row.session_id),
                   );
                   // A coding-agent key signed out by its own session has no device to walk.
                   const keyed = yield* keyOrgs(signedOut.map((row) => row.session_id));

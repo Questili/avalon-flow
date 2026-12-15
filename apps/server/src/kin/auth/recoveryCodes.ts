@@ -29,6 +29,7 @@ import { KinChatService } from "../chat/KinChatServiceKey.ts";
 import { KinIdentity } from "../chat/KinIdentity.ts";
 import { KinRefreshObserver } from "../chat/KinRefreshHub.ts";
 import { iso } from "../dayText.ts";
+import { KIN_RECOVERY_PAIRING_LABEL } from "./linkedDevices.ts";
 import { CHIEF_OF_STAFF_DOMAIN, liveLead } from "../lead/orgLeads.ts";
 import * as LeadAccess from "../lead/LeadAccess.ts";
 import * as Reach from "../lead/Reach.ts";
@@ -194,7 +195,7 @@ export const make = Effect.gen(function* () {
         .createPairingLink({
           scopes: AuthStandardClientScopes,
           subject: "one-time-token",
-          label: "Recovery code",
+          label: KIN_RECOVERY_PAIRING_LABEL,
           ttl: Duration.minutes(SIGN_IN_TTL_MINUTES),
         })
         .pipe(Effect.mapError(() => unavailable));
