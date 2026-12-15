@@ -150,8 +150,9 @@ export const moneySenses = Effect.fn("KinPulse.moneySenses")(function* (ctx: Sen
   for (const row of invoices) {
     const chase = forClient("chase_invoice_after_days", row.clientId);
     if (row.base > at - toMs(chase)) continue;
+    if (row.amountMinor === null || row.currency === null) continue;
     const days = daysOverdue(row.base, at, ctx.zone);
-    const owed = formatMoneyPlain({ minor: row.amountMinor! - row.paid, currency: row.currency! });
+    const owed = formatMoneyPlain({ minor: row.amountMinor - row.paid, currency: row.currency });
     facts.push(
       moneyFact(ctx, row, {
         sense: "invoice_overdue",
