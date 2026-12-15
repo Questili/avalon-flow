@@ -535,6 +535,7 @@
     "apps/web/src/components/sidebar/SidebarUpdatePill.tsx",
     "apps/web/src/components/sidebar/mainAppLocation.ts",
     "apps/web/src/components/ui/button.tsx",
+    "apps/web/src/components/ui/combobox.tsx",
     "apps/web/src/components/ui/dialog-styles.ts",
     "apps/web/src/components/ui/dialog.tsx",
     "apps/web/src/components/ui/switch.tsx",
