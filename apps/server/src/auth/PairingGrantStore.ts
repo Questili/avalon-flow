@@ -33,6 +33,7 @@ import * as Stream from "effect/Stream";
 import * as ServerConfig from "../config.ts";
 import * as AuthConnectDevices from "../persistence/AuthConnectDevices.ts";
 import * as AuthPairingLinks from "../persistence/AuthPairingLinks.ts";
+import { SessionHooks } from "../kin/auth/sessionHooks.ts";
 
 export interface BootstrapGrant {
   readonly pairingLinkId?: string;
@@ -401,6 +402,7 @@ const make = Effect.gen(function* () {
       type: "pairingLinkRemoved",
       id,
     }).pipe(Effect.asVoid);
+  (yield* SessionHooks).attachLinkRemoved(emitRemoved);
 
   // Accept tokens derived from the rotating desktop secret; older desktops send only a token.
   const desktopBootstrapSecret = config.desktopBootstrapSecret;

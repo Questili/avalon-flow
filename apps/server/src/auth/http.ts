@@ -44,6 +44,7 @@ import { deriveAuthClientMetadata } from "./utils.ts";
 import { checkRequestDpopProof } from "./dpop.ts";
 import { requestUrl } from "../requestUrl.ts";
 import { makeSignOut } from "../kin/auth/signOut.ts";
+import { makeLinkMakerRecorder } from "../kin/auth/linkMakers.ts";
 
 const CREDENTIAL_RESPONSE_HEADERS = {
   "cache-control": "no-store",
@@ -297,6 +298,7 @@ export const layer = HttpApiBuilder.group(
   Effect.fnUntraced(function* (handlers) {
     const serverAuth = yield* EnvironmentAuth.EnvironmentAuth;
     const sessions = yield* SessionStore.SessionStore;
+    const recordLinkMaker = yield* makeLinkMakerRecorder;
 
     return handlers
       .handle(
@@ -513,6 +515,7 @@ export const layer = HttpApiBuilder.group(
         Effect.fn("environment.auth.pairingCredential")(
           function* (args) {
             yield* annotateEnvironmentRequest(args.endpoint.identifier);
+            yield* appendCredentialResponseHeaders;
             const session = yield* requireEnvironmentScope(AuthAccessWriteScope);
             const delegatedScopes = args.payload.access
               ? mcpClientScopes(args.payload.access)
@@ -533,10 +536,11 @@ export const layer = HttpApiBuilder.group(
             if (bindToSessionKey && !session.proofKeyThumbprint) {
               return yield* failEnvironmentInvalidRequest("session_key_required");
             }
-            return yield* serverAuth.issuePairingCredential(
+            const issued = yield* serverAuth.issuePairingCredential(
               args.payload,
               bindToSessionKey ? session.proofKeyThumbprint : undefined,
             );
+            return yield* recordLinkMaker(issued, session.sessionId);
           },
           Effect.catchIf(EnvironmentAuth.isServerAuthInternalError, (error) =>
             failEnvironmentInternal("pairing_credential_issuance_failed", error),

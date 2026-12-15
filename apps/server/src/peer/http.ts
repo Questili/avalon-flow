@@ -10,6 +10,7 @@ import * as HttpEffect from "effect/http/HttpEffect";
 import * as HttpApiBuilder from "effect/http-api/HttpApiBuilder";
 
 import * as EnvironmentAuth from "../auth/EnvironmentAuth.ts";
+import { makeLinkMakerRecorder } from "../kin/auth/linkMakers.ts";
 import * as PeerClientPairing from "./PeerClientPairing.ts";
 
 // The response is a credential.
@@ -29,6 +30,7 @@ export const layer = HttpApiBuilder.group(
   Effect.fnUntraced(function* (handlers) {
     const auth = yield* EnvironmentAuth.EnvironmentAuth;
     const issuer = yield* PeerClientPairing.PeerClientPairingIssuer;
+    const recordLinkMaker = yield* makeLinkMakerRecorder;
     return handlers.handle(
       "clientPairing",
       Effect.fn("environment.peerLink.clientPairing")(function* (args) {
@@ -52,6 +54,7 @@ export const layer = HttpApiBuilder.group(
           ),
         );
         return yield* issuer.issue(caller, args.payload).pipe(
+          Effect.flatMap((issued) => recordLinkMaker(issued, caller.sessionId)),
           Effect.catchTags({
             PeerClientPairingRefused: (error) =>
               Effect.fail(new EnvironmentHttpForbiddenError({ message: error.message })),

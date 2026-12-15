@@ -112,6 +112,8 @@ export class SessionHooks extends Context.Reference<{
   readonly revokesSessionOnly: (
     callerSessionId: AuthSessionId | undefined,
   ) => Effect.Effect<boolean, PersistenceSqlError>;
+  /** The pairing grant store hands over how it tells open pages a link is gone. */
+  readonly attachLinkRemoved: (emit: (pairingLinkId: string) => Effect.Effect<void>) => void;
 }>("kin/auth/SessionHooks", {
   defaultValue: () => ({
     audience,
@@ -127,6 +129,7 @@ export class SessionHooks extends Context.Reference<{
     checkExchange: () => Effect.succeed(true),
     recordPairedSession: () => Effect.void,
     revokesSessionOnly: () => Effect.succeed(false),
+    attachLinkRemoved: () => undefined,
   }),
 }) {}
 

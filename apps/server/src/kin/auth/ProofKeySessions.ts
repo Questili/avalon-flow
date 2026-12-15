@@ -13,6 +13,7 @@ import { toPersistenceSqlError } from "../../persistence/Errors.ts";
 import * as KinEnabled from "../KinEnabled.ts";
 import * as RefreshHub from "../chat/KinRefreshHub.ts";
 import * as KinPersistence from "../persistence/KinPersistence.ts";
+import { madeBySignedOutSession, revokeLinksMadeBy } from "./linkMakers.ts";
 import { revokeLinkedDevices } from "./linkedDevices.ts";
 import { KIN_MEMBER_SUBJECT, SessionHooks } from "./sessionHooks.ts";
 
@@ -257,6 +258,9 @@ const enabled = (options: { readonly recordsPairings: boolean }) =>
             .pipe(Effect.mapError(toPersistenceSqlError("ProofKeySessions.checkExchange")));
         }),
       };
+      // Set once the store is wrapped and the pairing store has attached: how sign-outs are told.
+      let sessionRemoved: (sessionId: AuthSessionId) => Effect.Effect<void> = () => Effect.void;
+      let linkRemoved: (pairingLinkId: string) => Effect.Effect<void> = () => Effect.void;
       const recordPairedSession = Effect.fn("ProofKeySessions.recordPairedSession")(
         function* (
           sessionId: AuthSessionId,
@@ -266,6 +270,14 @@ const enabled = (options: { readonly recordsPairings: boolean }) =>
           yield* sql`INSERT INTO kin_auth_paired_sessions (session_id, via, pairing_link_id, created_at)
           VALUES (${sessionId}, ${grant.method}, ${grant.pairingLinkId ?? null}, ${now.epochMilliseconds})
           ON CONFLICT (session_id) DO NOTHING RETURNING session_id`;
+          // A link spent just before its maker was signed out leaves no session behind.
+          if (grant.pairingLinkId !== undefined) {
+            if (yield* madeBySignedOutSession(sql, grant.pairingLinkId)) {
+              yield* sql`UPDATE auth_sessions SET revoked_at = ${DateTime.formatIso(now)}
+                WHERE session_id = ${sessionId} AND revoked_at IS NULL`;
+              yield* sessionRemoved(sessionId);
+            }
+          }
         },
         Effect.mapError(toPersistenceSqlError("ProofKeySessions.recordPairedSession")),
       );
@@ -287,6 +299,9 @@ const enabled = (options: { readonly recordsPairings: boolean }) =>
         recordRepair: hooks.recordRepair,
         checkExchange: hooks.checkExchange,
         revokesSessionOnly,
+        attachLinkRemoved: (emit) => {
+          linkRemoved = emit;
+        },
         // The CLI never exchanges a pairing credential, and may run before K027 has.
         recordPairedSession: options.recordsPairings ? recordPairedSession : () => Effect.void,
         wrap: (notifications) => (store) => {
@@ -296,6 +311,14 @@ const enabled = (options: { readonly recordsPairings: boolean }) =>
               next.delete(sessionId);
               return next;
             }).pipe(Effect.andThen(notifications.emitRemoved(sessionId)));
+          sessionRemoved = removed;
+          // The links the signed-out sessions made go with them; open pages are told after commit.
+          const revokeLinks = (sessionIds: ReadonlyArray<string>) =>
+            revokeLinksMadeBy(sql, sessionIds).pipe(
+              Effect.flatMap((ids) =>
+                sql.afterCommit(Effect.forEach(ids, (id) => linkRemoved(id), { discard: true })),
+              ),
+            );
           const revoke = (
             sessionId: AuthSessionId,
             bulk: boolean,
@@ -361,6 +384,7 @@ const enabled = (options: { readonly recordsPairings: boolean }) =>
                   const keyed = yield* keyOrgs(signedOut.map((row) => row.session_id));
                   yield* ended([...new Set([...linked.orgs, ...keyed])]);
                   const ids = [...signedOut.map((row) => row.session_id), ...linked.signedOut];
+                  yield* revokeLinks(ids);
                   // Told once the outermost write commits, so a rollback takes nothing back.
                   yield* sql.afterCommit(
                     Effect.forEach(ids, (id) => removed(id as AuthSessionId), { discard: true }),
@@ -488,6 +512,10 @@ const enabled = (options: { readonly recordsPairings: boolean }) =>
                       sql,
                       keyed.map((row) => row.session_id),
                     );
+                    yield* revokeLinks([
+                      ...keyed.map((row) => row.session_id),
+                      ...linked.signedOut,
+                    ]);
                     yield* ended(linked.orgs);
                     yield* sql.afterCommit(
                       Effect.forEach(linked.signedOut, (id) => removed(id as AuthSessionId), {

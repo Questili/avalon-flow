@@ -1,0 +1,87 @@
+import * as DateTime from "effect/DateTime";
+import * as Effect from "effect/Effect";
+import * as Option from "effect/Option";
+import * as SqlClient from "effect/sql/SqlClient";
+import { ServerAuthPairingLinkCreationError } from "../../auth/EnvironmentAuth.ts";
+import * as KinEnabled from "../KinEnabled.ts";
+
+// The CLI can revoke before Kin's migrations have added the table.
+const hasTable = (sql: SqlClient.SqlClient) =>
+  sql<{ name: string }>`SELECT name FROM sqlite_master
+    WHERE type = 'table' AND name = 'kin_pairing_link_makers'`.pipe(
+    Effect.map((rows) => rows.length > 0),
+  );
+
+/**
+ * Records which signed-in session made a pairing link, before its credential is handed out: a
+ * route that mints one for a session calls this, and fails, so nothing is handed out, if the
+ * record can't be written. A no-op with Avalon Flow off or no database (a T3 Code route test).
+ */
+export const makeLinkMakerRecorder = Effect.gen(function* () {
+  const { enabled } = yield* KinEnabled.KinEnabled.pipe(Effect.provide(KinEnabled.layer));
+  const sql = enabled ? yield* Effect.serviceOption(SqlClient.SqlClient) : Option.none();
+  return <A extends { readonly credential: string }>(issued: A, makerSessionId: string) =>
+    Option.isNone(sql)
+      ? Effect.succeed(issued)
+      : recordLinkMaker(sql.value, issued.credential, makerSessionId).pipe(
+          Effect.as(issued),
+          Effect.mapError((cause) =>
+            cause._tag === "ServerAuthPairingLinkCreationError"
+              ? cause
+              : new ServerAuthPairingLinkCreationError({ cause }),
+          ),
+        );
+});
+
+export const recordLinkMaker = Effect.fn("KinLinkMakers.record")(function* (
+  sql: SqlClient.SqlClient,
+  credential: string,
+  makerSessionId: string,
+) {
+  const now = yield* DateTime.now;
+  const recorded = yield* sql`INSERT INTO kin_pairing_link_makers
+      (pairing_link_id, maker_session_id, made_at)
+    SELECT id, ${makerSessionId}, ${now.epochMilliseconds} FROM auth_pairing_links
+    WHERE credential = ${credential}
+    RETURNING pairing_link_id`;
+  if (recorded.length !== 1)
+    return yield* new ServerAuthPairingLinkCreationError({ cause: "The pairing link is missing." });
+  // Signed out while it was making the link: nothing is handed out.
+  const maker = yield* sql`SELECT 1 FROM auth_sessions
+    WHERE session_id = ${makerSessionId} AND revoked_at IS NULL`;
+  if (maker.length === 0)
+    return yield* new ServerAuthPairingLinkCreationError({ cause: "The session is signed out." });
+});
+
+/**
+ * Revokes every unspent, unexpired pairing link made by one of `sessionIds`, whatever its scopes,
+ * subject or label; run in the transaction that signs them out. Gives back the revoked link ids.
+ */
+export const revokeLinksMadeBy = Effect.fn("KinLinkMakers.revokeMadeBy")(function* (
+  sql: SqlClient.SqlClient,
+  sessionIds: ReadonlyArray<string>,
+) {
+  if (sessionIds.length === 0 || !(yield* hasTable(sql))) return [];
+  const now = DateTime.formatIso(yield* DateTime.now);
+  const revoked = yield* sql<{ id: string }>`UPDATE auth_pairing_links SET revoked_at = ${now}
+    WHERE revoked_at IS NULL AND consumed_at IS NULL AND expires_at > ${now}
+      AND id IN (SELECT pairing_link_id FROM kin_pairing_link_makers
+        WHERE maker_session_id IN ${sql.in(sessionIds)})
+    RETURNING id`;
+  return revoked.map((row) => row.id);
+});
+
+/**
+ * Whether the session that made `pairingLinkId` is signed out. A link spent just before its maker
+ * was signed out must not leave a session behind, whichever of the two commits first.
+ */
+export const madeBySignedOutSession = Effect.fn("KinLinkMakers.madeBySignedOut")(function* (
+  sql: SqlClient.SqlClient,
+  pairingLinkId: string,
+) {
+  if (!(yield* hasTable(sql))) return false;
+  const rows = yield* sql`SELECT 1 FROM kin_pairing_link_makers m
+    JOIN auth_sessions s ON s.session_id = m.maker_session_id
+    WHERE m.pairing_link_id = ${pairingLinkId} AND s.revoked_at IS NOT NULL`;
+  return rows.length > 0;
+});

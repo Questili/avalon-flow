@@ -439,6 +439,7 @@
     "apps/server/src/peer/PeerMcpClient.ts",
     "apps/server/src/peer/handoff/HandoffImport.test.ts",
     "apps/server/src/peer/handoff/HandoffImport.ts",
+    "apps/server/src/peer/http.ts",
     "apps/server/src/persistence/AuthSessions.ts",
     "apps/server/src/policy/ManagedPolicy.ts",
     "apps/server/src/preview/ServerBrowserContexts.ts",
