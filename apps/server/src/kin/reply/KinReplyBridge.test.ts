@@ -1624,8 +1624,6 @@ it.effect.each<{
   readonly overdue?: true;
   /** The turn made its page with kin_visual before it wrote. */
   readonly page?: true;
-  /** Health counts the turn's text as standing in for its page. */
-  readonly missed?: true;
 }>([
   {
     name: "plain prose that says something needs the reader",
@@ -1809,7 +1807,6 @@ it.effect.each<{
       "Today\nNothing was finished today.\n\nSlipped\nThe reminder about Orbit no longer applies.\n\nTomorrow\nNothing is due.",
     ],
     day: "1970-01-01",
-    missed: true,
     stored: [
       "## Today\nNothing was finished today.\n\n## Slipped\nThe reminder about Orbit no longer applies.\n\n## Tomorrow\nNothing is due.",
     ],
@@ -1914,8 +1911,6 @@ it.effect.each<{
         VALUES (${owner.orgId}, 'f_testpage01', ${wakeupId}, ${lead.agentId}, ${chatId}, 'visual',
           ${JSON.stringify({ _tag: "visual", title: "Tuesday morning", attachmentId: "kin-page-1", height: 360 })},
           'kin-visual:page', 'kin-page-1', 0)`;
-      // An earlier day's miss: this page clears it.
-      whyHealthState(sql).pageMisses.set(owner.orgId, { count: 2, since: 0 });
     }
     fake.items = row.written.map((body, index) => text(`t${index}`, index + 1, body, runId));
     if (row.skip === true) yield* bridge.skip({ orgId: owner.orgId, wakeupId });
@@ -1938,11 +1933,8 @@ it.effect.each<{
       rows.map((one) => one.body),
       row.stored,
     );
-    if (row.missed === true || row.page === true)
-      assert.strictEqual(
-        whyHealthState(sql).pageMisses.get(owner.orgId)?.count,
-        row.missed === true ? 1 : undefined,
-      );
+    // Plain text reaches the chat here (no send-only voice), so no turn was told to post a page.
+    assert.isUndefined(whyHealthState(sql).pageMisses.get(owner.orgId));
     // As the clients draw it: the first a page under the greeting, never a bubble; all after it
     // ordinary messages under it. Beside its own page, the takeaway is no page of its own.
     if (row.scheduleId === "checkin-morning" && row.page !== true)
@@ -5467,6 +5459,41 @@ it.effect.each(["mixed", "steered"] as const)(
       );
       assert.strictEqual(yield* endingOf(sql, wakeupId), "text");
       assert.lengthOf(fake.prompts, 0);
+      // Someone spoke in it: the turn answers them, and isn't judged on a page.
+      assert.isUndefined(whyHealthState(sql).pageMisses.get(orgId));
+    }).pipe(Effect.provide(layer)),
+);
+
+it.effect.each([false, true])(
+  "a check-in told to post its page: text alone stands in with headings and Health counts it (page: %s)",
+  (page) =>
+    Effect.gen(function* () {
+      const { bridge, orgId, wakeupId, complete, sql, posted, chatId } = yield* setupSend({
+        sendOnly: "default",
+        event: checkInEvent("checkin-afternoon"),
+      });
+      const text = "Clients: Orbit Dental went quiet.\n\nWork: two reviews wait.";
+      if (page) {
+        // As `KinChatService.visual` stages a turn's page for the reply it goes under.
+        yield* sql`INSERT INTO kin_turn_figures (org_id, figure_id, wakeup_id, agent_id, chat_id,
+            kind, embed_json, client_message_id, attachment_id, created_at)
+          VALUES (${orgId}, 'f_testpage02', ${wakeupId}, ${agentId}, ${chatId}, 'visual',
+            ${JSON.stringify({ _tag: "visual", title: "Afternoon", attachmentId: "kin-page-2", height: 360 })},
+            'kin-visual:page2', 'kin-page-2', 0)`;
+        // An earlier miss: this check-in's page clears it.
+        whyHealthState(sql).pageMisses.set(orgId, { count: 2, since: 0 });
+      }
+      yield* bridge.send({ orgId, wakeupId, text, level: "now" });
+      yield* complete;
+      assert.deepStrictEqual(
+        (yield* posted).map((post) => post.body),
+        [
+          page
+            ? `${text}\n\n\`\`\`kin_visual Afternoon\nf_testpage02\n\`\`\``
+            : "## Clients\nOrbit Dental went quiet.\n\n## Work\ntwo reviews wait.",
+        ],
+      );
+      assert.strictEqual(whyHealthState(sql).pageMisses.get(orgId)?.count, page ? undefined : 1);
     }).pipe(Effect.provide(layer)),
 );
 

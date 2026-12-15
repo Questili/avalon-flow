@@ -46,7 +46,7 @@ import {
 import * as Clock from "effect/Clock";
 import * as FileSystem from "effect/FileSystem";
 import { KinAttachmentStore } from "../chat/KinAttachmentStore.ts";
-import { pageText, scheduledWake } from "../pulse/briefPage.ts";
+import { pageMoneyWords, pageSections, scheduledWake } from "../pulse/briefPage.ts";
 import { whyHealthState } from "../why/healthState.ts";
 import * as Duration from "effect/Duration";
 import * as Context from "effect/Context";
@@ -949,7 +949,7 @@ const make = Effect.gen(function* () {
     if (brief !== undefined) return kinAsPage(text, SEEDED_BRIEFS.has(brief.scheduleId));
     // Any other schedule's turn (a teammate's own check-in, a scheduled run) that sent text in
     // place of its page: its labels become headings, and a single thing stays as written.
-    return (yield* scheduledWake(wake.orgId, wake.wakeupId).pipe(
+    return (yield* scheduledWake(wake.orgId, wake.wakeupId, wake.lane).pipe(
       Effect.provideService(SqlClient.SqlClient, sql),
       Effect.orElseSucceed(() => false),
     ))
@@ -964,26 +964,27 @@ const make = Effect.gen(function* () {
       Effect.map((rows) => rows.length > 0),
       Effect.orElseSucceed(() => false),
     );
-  // The words of the pages this turn posted, so Kin's own lines leave out what they already say.
+  // The sections of the pages this turn posted, so Kin's own lines leave out what they already say.
   const pageWords = Effect.fn("KinReplyBridge.pageWords")(
     function* (wake: Wake) {
-      if (Option.isNone(pages) || Option.isNone(files)) return "";
+      if (Option.isNone(pages) || Option.isNone(files)) return [];
       const rows = yield* sql<{ id: string }>`SELECT attachment_id AS id FROM kin_turn_figures
         WHERE org_id = ${wake.orgId} AND wakeup_id = ${wake.wakeupId}
           AND chat_id = ${wake.lane.chatId} AND kind = 'visual' AND attachment_id IS NOT NULL`;
       const stored = yield* pages.value.stored(rows.map((row) => row.id));
       const texts = yield* Effect.forEach(stored, (file) => files.value.readFileString(file.path));
-      return pageText(texts.join(" "))
-        .replace(/&nbsp;/gi, " ")
-        .replace(/&amp;/gi, "&");
+      return pageSections(texts.join(" ")).map(({ title, text }) => ({
+        title,
+        text: text.replace(/&nbsp;/gi, " ").replace(/&amp;/gi, "&"),
+      }));
     },
-    Effect.orElseSucceed(() => ""),
+    Effect.orElseSucceed(() => []),
   );
   // A schedule's turn that said something without its page: the text stood in for it (the page
   // repair above), and Health counts the miss.
   const notePageMiss = Effect.fn("KinReplyBridge.notePageMiss")(
     function* (wake: Wake) {
-      if (!(yield* scheduledWake(wake.orgId, wake.wakeupId))) return;
+      if (!(yield* scheduledWake(wake.orgId, wake.wakeupId, wake.lane))) return;
       const misses = whyHealthState(sql).pageMisses;
       // A later page clears the count, as the pulse's next good run clears its error.
       if (yield* postedPage(wake)) {
@@ -1086,12 +1087,10 @@ const make = Effect.gen(function* () {
           offeredFacts: yield* toldBy(wake.orgId, [brief.eventId]).pipe(
             Effect.provideService(SqlClient.SqlClient, sql),
           ),
-          said: [
-            ...kinPageSections(slot.body)
-              .filter(({ title }) => title !== null && KIN_MONEY_SECTION.match.test(title.trim()))
-              .map(({ markdown }) => markdown),
-            ...(beside ? [yield* pageWords(wake)] : []),
-          ].join("\n"),
+          ...pageMoneyWords(
+            kinPageSections(slot.body).map(({ title, markdown }) => ({ title, text: markdown })),
+            beside ? yield* pageWords(wake) : [],
+          ),
         }).pipe(Effect.provideService(SqlClient.SqlClient, sql));
         if (money.length === 0) return;
         const page = kinPageWithLines(slot.body, KIN_MONEY_SECTION, money);

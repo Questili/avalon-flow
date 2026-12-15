@@ -272,7 +272,7 @@ export const handlers = McpToolAccess.toLayer(KinLeadToolkit, {
         });
       const inputs = yield* pictureInputs(lead, lane.value.chatId, input.html);
       // A scheduled turn's page wears the house look, in its preview as when posted.
-      const scheduled = yield* scheduledWake(lead.orgId, wakeupId).pipe(
+      const scheduled = yield* scheduledWake(lead.orgId, wakeupId, lane.value).pipe(
         Effect.orElseSucceed(() => false),
       );
       const html = scheduled ? withBriefStyle(input.html) : input.html;

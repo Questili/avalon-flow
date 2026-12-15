@@ -46,12 +46,34 @@ it.each([
 
 it.each([
   ["<section><h2>Done</h2><table><tr><td>W-12</td></tr></table></section>", true],
+  ['<!DOCTYPE html><p>Paid: <a href="https://pay.example/1">INV-1</a>, 3 < 4.<br/></p>', true],
+  [
+    "<ul>\n  <li><b>W-12</b> <em>late</em></li>\n</ul><a href=mailto:anita@orbit.example>Anita</a>",
+    true,
+  ],
+  // Anything else goes through the preview: the reviewer's payloads, then a few more.
+  ["<img src=x onerror=alert(1)>", false],
+  ["<svg onload=alert(1)>", false],
+  ["<details open ontoggle=alert(1)>", false],
+  ['<img src="https://track.example/p.gif">', false],
+  ['<p><a href="https://x.example" onclick="alert(1)">x</a></p>', false],
+  ['<div/style="background:url(https://x.example/a)">', false],
+  ['<svg><rect><animate attributeName="x" repeatCount="indefinite"/></rect></svg>', false],
+  ["<marquee>Done</marquee>", false],
+  ["<button>Approve</button>", false],
+  ['<table width="5000"><tr><td>W-12</td></tr></table>', false],
+  ['<section style="color:red"><h2>Done</h2></section>', false],
+  ['<a href="javascript:alert(1)">x</a>', false],
   ["<style>h2{color:red}</style><h2>Done</h2>", false],
-  ['<h2 STYLE ="color:red">Done</h2>', false],
   ["<h2>Done</h2><script>1</script>", false],
-])("previews a scheduled page unless only the house sheet draws it: %s", (html, plain) => {
-  assert.strictEqual(plainBriefPage(html), plain);
-});
+  ["<!-- note --><p>Done</p>", false],
+  ["<p>Done<b", false],
+])(
+  "posts a scheduled page unpreviewed only when the house sheet alone draws it: %s",
+  (html, plain) => {
+    assert.strictEqual(plainBriefPage(html), plain);
+  },
+);
 
 it.effect("posts a plain scheduled page without a preview, even one asked for", () =>
   Effect.gen(function* () {

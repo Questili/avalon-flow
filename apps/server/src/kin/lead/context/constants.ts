@@ -114,7 +114,7 @@ export const UNREAD_RULE =
 
 /** How a check-in or a scheduled run tells its result: a page, the takeaway beside it. */
 const SCHEDULED_PAGE_RULE =
-  "Whatever you send, post it first as one page with kin_visual, a quiet day too (then a short one): plain HTML, a <section> per topic opening with its <h2>, then <p>, <ul> or <table>; no <style>, colours, greeting or date, as Avalon Flow adds the house look. A page's links don't open in the app, so name records there and give their keys in the text. Then kin_send one or two plain lines: the takeaway. A choice or a send stays a card, never a button in the page. If kin_visual refuses, send the sections as text, each under a `## ` heading.";
+  'Whatever you send, post it first as one page, a quiet day too (then a short one): tool_call {"name":"kin_visual","arguments":{"title":…,"html":…}}, no review. Plain HTML: a <section> per topic opening with its <h2>, then <p>, <ul> or <table>; no <style>, colours, greeting, date or attribute but a link\'s href, as Avalon Flow adds the house look. A page\'s links don\'t open in the app, so name records there and give their keys in the text. Once kin_visual has answered, kin_send one or two plain lines: the takeaway. A choice or a send stays a card, never a button in the page. If kin_visual refuses, send the sections as text, each under a `## ` heading.';
 
 /** A triggered turn's header line when only kin_send reaches anyone. */
 export const sendHeader = (input: {
