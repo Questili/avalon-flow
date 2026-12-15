@@ -1,4 +1,4 @@
-import { KIN_CLIENT_PAGE } from "@t3tools/client-runtime/kin/kinWorkClients";
+import { KIN_CLIENT_PAGE, kinClientInvoicesLine } from "@t3tools/client-runtime/kin/kinWorkClients";
 import { kinSectionListed, kinSectionOn } from "@t3tools/client-runtime/kin/kinShell";
 import { useNavigation } from "@react-navigation/native";
 import {
@@ -118,14 +118,10 @@ export function KinPlaceOwedRow(props: Shared & { readonly party: KinWorkRef }) 
       ? null
       : { list: invoices.list, filter: { ...KIN_LIST_DEFAULT_FILTER, party: props.party } });
   if (open === null) return null;
-  const summary =
-    client === undefined
-      ? KIN_CLIENT_PAGE.nothingOwed
-      : [client.invoices, client.overdue].filter((part) => part !== null).join(" · ");
   return (
     <KinFoldSection
       title={KIN_CLIENT_PAGE.invoices}
-      summary={summary}
+      summary={kinClientInvoicesLine(client)}
       onOpen={() => openList(open)}
     />
   );

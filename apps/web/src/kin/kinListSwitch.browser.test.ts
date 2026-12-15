@@ -465,6 +465,23 @@ describe("startKinListTracking", () => {
     });
   });
 
+  it("keeps Kin behind Settings when the tab reloads onto Settings", async () => {
+    using stack = new DisposableStack();
+    const registry = stack.adopt(
+      AtomRegistry.make({ initialValues: [[kinHostAtom, KIN_HOST]] }),
+      (made) => made.dispose(),
+    );
+    // A reload runs the module afresh, with only what the tab kept.
+    const reload = (n: number): Promise<typeof import("./kinListSwitch")> =>
+      import(/* @vite-ignore */ `./kinListSwitch.ts?reload=${n}`);
+    const team = "/kin/kin-host/org-ambermill/team";
+    stack.defer(startKinListTracking(fakeRouter(team).router, registry));
+    const overKin = await reload(1);
+    expect(overKin.kinListShownAt("/settings/devices")).toBe("kin");
+    stack.defer(overKin.startKinListTracking(fakeRouter("/projects/p-1").router, registry));
+    expect((await reload(2)).kinListShownAt("/settings/devices")).toBe("threads");
+  });
+
   it("keeps Chats on the chat you left after a visit to Files", () => {
     using stack = new DisposableStack();
     const registry = stack.adopt(

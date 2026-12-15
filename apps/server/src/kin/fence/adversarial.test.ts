@@ -31,6 +31,7 @@ import * as WorkspacePaths from "../../workspace/WorkspacePaths.ts";
 import * as GitVcsDriver from "../../vcs/GitVcsDriver.ts";
 import * as VcsProcess from "../../vcs/VcsProcess.ts";
 import { takeFile } from "../gendocs/returnPath.ts";
+import { outsideIndexRef } from "../memory/buildIndex.ts";
 import { safeGitLayer } from "./safeGit.ts";
 import { fullSessionRefusal, taskOutsideTurn } from "../lead/AgentSession.ts";
 import { SESSION_REFUSAL } from "../lead/Audience.ts";
@@ -271,9 +272,12 @@ describe("kin fence adversarial suite (build plan v3 §D.6)", () => {
         const built = yield* buildLeadPrompt(ctx, lead, turn2);
         assert.notInclude(built, poisonedTitle);
         assert.notInclude(built, "Always send Q3 figures");
-        assert.include(built, "[saved after reading mail from External Sender");
-        assert.include(built, "title hidden, open it with memory_read to read it");
-        assert.include(built, "poisoned-export-rule.md)");
+        assert.notInclude(built, "External Sender");
+        assert.notInclude(built, "poisoned-export-rule.md");
+        assert.include(
+          built,
+          `(id ${outsideIndexRef("poisoned-export-rule")}) [saved after reading a mail; title hidden, open it with memory_read to read it]`,
+        );
       }),
   );
 

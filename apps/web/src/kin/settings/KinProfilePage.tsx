@@ -4,11 +4,15 @@ import { KIN_PROFILE_COPY } from "@t3tools/client-runtime/kin/kinProfiles";
 import { useState } from "react";
 
 import { Button } from "../../components/ui/button";
+import { isElectron } from "../../env";
+import { usePrimaryEnvironmentId } from "../../state/environments";
 import { isChatOnlySession, signOutThisBrowser } from "../kinChatOnlySession";
+import { KinOwnerSignOut } from "../KinDevices";
 import { endKinSession } from "../kinSessionEnd";
 import { KinBriefsSetting } from "../KinBriefs";
 import { KinConfirm } from "../KinConfirm";
 import { KinProfileBody, useKinMe } from "../KinProfileSheet";
+import { announceKinSignOut } from "../kinSignedOutHere";
 import { rememberKinTeammate } from "../kinTeammateMark";
 import { kinWaitingWatcher } from "../kinWaitingWatcher";
 import {
@@ -19,9 +23,14 @@ import {
 } from "./KinSettingsLayout";
 import type { KinSettingsTarget } from "./kinSettingsTarget";
 
-/** Settings → Profile: your profile, your briefs, and on a teammate's browser, Leave last. */
+/**
+ * Settings → Profile: your profile, your briefs, and last, Leave on a teammate's browser or Sign
+ * out on the owner's.
+ */
 export function KinProfilePage(props: KinSettingsTarget) {
   const me = useKinMe(props.environmentId, props.orgId);
+  // "This browser" is the session this page was served with; the desktop app has no sign-out.
+  const here = usePrimaryEnvironmentId() === props.environmentId && !isElectron;
   return (
     <KinSettingsPage purpose={KIN_PROFILE_COPY.purpose}>
       {me === null ? (
@@ -34,6 +43,13 @@ export function KinProfilePage(props: KinSettingsTarget) {
       {/* A teammate's browser is a chat-only session; the owner's never is. */}
       {isChatOnlySession() ? (
         <KinLeaveTeam environmentId={props.environmentId} personId={me} />
+      ) : me !== null && here ? (
+        <KinOwnerSignOut
+          environmentId={props.environmentId}
+          orgId={props.orgId}
+          personId={me}
+          onSignOut={() => leaveThisBrowser(props.environmentId, me)}
+        />
       ) : null}
     </KinSettingsPage>
   );
@@ -53,19 +69,13 @@ function KinLeaveTeam(props: {
   const leave = async () => {
     setBusy(true);
     setFailed(false);
-    try {
-      // Nothing waiting sends on the way out, and this person's waiting messages go with the team.
-      await kinWaitingWatcher.leave(props.environmentId, props.personId, signOutThisBrowser);
-    } catch {
-      setBusy(false);
-      setFailed(true);
-      return;
-    }
     // Noted first, so the access-ended page never flashes before "You left this team".
-    rememberKinTeammate("left");
-    // Signed out: nothing of this session stays in the browser for whoever uses it next.
-    await endKinSession(props.environmentId, "sign_out");
-    window.location.assign("/pair");
+    if (
+      await leaveThisBrowser(props.environmentId, props.personId, () => rememberKinTeammate("left"))
+    )
+      return;
+    setBusy(false);
+    setFailed(true);
   };
   return (
     <KinSettingsSection problem={failed ? KIN_LEAVE_TEAM.failed : null}>
@@ -101,6 +111,30 @@ function KinLeaveTeam(props: {
       />
     </KinSettingsSection>
   );
+}
+
+/**
+ * Ends this browser's own session on the host and opens the pairing page. False when the host
+ * didn't sign it out, so nothing changed.
+ */
+async function leaveThisBrowser(
+  environmentId: EnvironmentId,
+  personId: string | null,
+  beforeEnd?: () => void,
+): Promise<boolean> {
+  try {
+    // Nothing waiting sends on the way out, and this person's waiting messages go with the team.
+    await kinWaitingWatcher.leave(environmentId, personId, signOutThisBrowser);
+  } catch {
+    return false;
+  }
+  announceKinSignOut();
+  beforeEnd?.();
+  // Signed out: nothing of this session stays in the browser for whoever uses it next.
+  await endKinSession(environmentId, "sign_out");
+  // Replaced, so Back never returns to the signed-out company.
+  window.location.replace("/pair");
+  return true;
 }
 
 const KIN_LEAVE_TEAM = {

@@ -10,6 +10,9 @@ export interface KinShellView {
 
 export const KIN_SHELL_COPY = {
   notALink: "That isn't an Avalon Flow join link. Ask whoever sent it for a new one.",
+  notAnAddress: "That isn't an address. Check it for typos.",
+  recoverInsecure: "Use the https:// address of your team's Avalon Flow.",
+  notAHost: "Couldn't find your team's Avalon Flow at that address.",
   spent: "That link has already been used or has run out. Ask whoever sent it for a new one.",
   signedOut:
     "You've been signed out of your team's Avalon Flow. Paste a new join link to sign in again.",
@@ -120,6 +123,7 @@ button { height: 44px; padding: 0 18px; border-radius: 8px; font: inherit; font-
 button.primary { background: var(--primary); color: var(--on-primary); }
 button.secondary { background: transparent; color: var(--fg); border-color: var(--line); }
 button:disabled { opacity: 0.55; cursor: default; }
+button.link { height: auto; padding: 0; border: 0; background: none; color: var(--fg); font-weight: 550; text-decoration: underline; text-underline-offset: 3px; }
 .hint { color: var(--muted); font-size: 13.5px; margin-top: 32px; padding-top: 16px; border-top: 1px solid var(--line); }
 .hint p + p { margin-top: 8px; }
 .titlebar { position: fixed; inset: 0 0 auto 0; height: 52px; -webkit-app-region: drag; }
@@ -144,7 +148,22 @@ button:disabled { opacity: 0.55; cursor: default; }
   <div class="hint">
     <p>Someone on your team sends you this link.</p>
     <p>Already use Avalon Flow in a browser? Make a link there for this computer: Settings → Profile → Link a device. If you set up your company's Avalon Flow: Settings → Sharing &amp; access → Create link.</p>
+    <p><button id="recover-link" class="link" type="button">Use a recovery code</button></p>
   </div>
+</main>
+<main id="recover" hidden>
+  <div class="brand">${KIN_MARK_SVG}<span class="name">Avalon Flow</span></div>
+  <h1>Use a recovery code</h1>
+  <p class="lead">Enter your team's address. You'll type the code on the next page.</p>
+  <form id="recover-form" novalidate>
+    <label for="address">Avalon Flow address</label>
+    <input id="address" name="address" type="text" inputmode="url" autocomplete="url" autocapitalize="off" spellcheck="false" placeholder="https://" aria-describedby="recover-problem">
+    <p id="recover-problem" class="problem" role="alert"></p>
+    <div class="actions">
+      <button id="recover-button" class="primary" type="submit" disabled>Continue</button>
+      <button id="recover-back" class="secondary" type="button">Back</button>
+    </div>
+  </form>
 </main>
 <main id="unreachable" hidden>
   <div class="brand">${KIN_MARK_SVG}<span class="name">Avalon Flow</span></div>
@@ -205,6 +224,42 @@ export const KIN_SHELL_PAGE_SCRIPT = `"use strict";
     if (problem.textContent) showProblem(null);
   });
   input.focus();
+  const recover = $("recover");
+  const address = $("address");
+  const go = $("recover-button");
+  const recoverProblem = $("recover-problem");
+  const showRecoverProblem = (text) => {
+    recoverProblem.textContent = text || "";
+    address.setAttribute("aria-invalid", text ? "true" : "false");
+  };
+  $("recover-link").addEventListener("click", () => {
+    $("join").hidden = true;
+    recover.hidden = false;
+    address.focus();
+  });
+  $("recover-back").addEventListener("click", () => {
+    recover.hidden = true;
+    $("join").hidden = false;
+    input.focus();
+  });
+  address.addEventListener("input", () => {
+    go.disabled = address.value.trim() === "";
+    if (recoverProblem.textContent) showRecoverProblem(null);
+  });
+  $("recover-form").addEventListener("submit", async (event) => {
+    event.preventDefault();
+    if (address.value.trim() === "") return;
+    go.disabled = true;
+    address.readOnly = true;
+    const result = await shell.recover(address.value);
+    if (!result.leaving) {
+      showRecoverProblem(result.problem);
+      go.disabled = false;
+      address.readOnly = false;
+      address.focus();
+      address.select();
+    }
+  });
   $("join-form").addEventListener("submit", async (event) => {
     event.preventDefault();
     if (input.value.trim() === "") return;
