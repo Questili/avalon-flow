@@ -4027,7 +4027,16 @@
   "4b67394f3211c938": ["Kopierade ", ["count"], " objekt till ", ["folder"]],
   "7533ad3bccabda9f": ["Flyttade ", ["name"], " till papperskorgen"],
   "83a3c98711e702bc": ["Flyttade ", ["count"], " objekt till papperskorgen"],
-  "b442b47cd14814b9": ["Återställde ", ["count"], " objekt"],
+  "9f97e24d9c47cf5e": [
+    [
+      "count",
+      "plural",
+      {
+        "one": ["Återställde ", ["count"], " objekt"],
+        "other": ["Återställde ", ["count"], " objekt"]
+      }
+    ]
+  ],
   "3998b1cd08043040": [
     "Återställde ",
     ["name"],

@@ -38,6 +38,7 @@ import * as Option from "effect/Option";
 import * as Schema from "effect/Schema";
 import * as SqlClient from "effect/sql/SqlClient";
 
+import { KinDocFiling } from "../files/docFiling.ts";
 import { KinIdentity, type PersonIdentity } from "../chat/KinIdentity.ts";
 import { makeDocument } from "../gendocs/make.ts";
 import { defaultRecipes, setDefaultRecipe as setDefault } from "../gendocs/recipeDefaults.ts";
@@ -70,6 +71,7 @@ import {
 } from "./ownerWork.ts";
 import {
   chatLinksFor,
+  inheritedSensitive,
   iso,
   principalId,
   recordSeq,
@@ -305,6 +307,21 @@ const readersOf = (
   };
 };
 
+/** Whether a doc's inherited sensitivity comes from its client, project, deal, or a gone home. */
+const ownerLevelRecordInherited = Effect.fn("KinDocs.ownerLevelRecordInherited")(function* (
+  orgId: KinOrgId,
+  recordId: string,
+) {
+  const sql = yield* SqlClient.SqlClient;
+  const [found] = yield* sql<{ inherited: number }>`SELECT (${inheritedSensitive(sql)} OR
+      (r.party_id IS NOT NULL AND NOT EXISTS (SELECT 1 FROM kin_records gx
+        WHERE gx.org_id = r.org_id AND gx.record_id = r.party_id)) OR
+      (r.project_id IS NOT NULL AND NOT EXISTS (SELECT 1 FROM kin_records gx
+        WHERE gx.org_id = r.org_id AND gx.record_id = r.project_id))) AS inherited
+    FROM kin_records r WHERE r.org_id = ${orgId} AND r.record_id = ${recordId}`;
+  return found?.inherited !== 0;
+});
+
 const detailOf = Effect.fn("KinDocs.detail")(function* (
   orgId: KinOrgId,
   ref: { readonly key: string } | { readonly recordId: string },
@@ -347,13 +364,20 @@ const detailOf = Effect.fn("KinDocs.detail")(function* (
     detailed: viewer._tag === "ownerLevel",
     reader: readerId,
   };
+  const fileOwnersOnly =
+    viewer._tag === "ownerLevel" &&
+    row.inheritedSensitive === 1 &&
+    (yield* (yield* KinDocFiling).ownOwnersLabel(orgId, row.recordId)) &&
+    !(yield* ownerLevelRecordInherited(orgId, row.recordId));
+  const baseRow = docRowOf(row, latest, now, {
+    hidden: yield* unseenClients(orgId, viewer, [row]),
+    filing: yield* filingOf(orgId, viewer),
+    marks: yield* marksOf(orgId, viewer, [row]),
+    sourceViewer,
+  });
+  const { sensitiveInherited: _dropInherited, ...clearInherited } = baseRow;
   return {
-    ...docRowOf(row, latest, now, {
-      hidden: yield* unseenClients(orgId, viewer, [row]),
-      filing: yield* filingOf(orgId, viewer),
-      marks: yield* marksOf(orgId, viewer, [row]),
-      sourceViewer,
-    }),
+    ...(fileOwnersOnly ? { ...clearInherited, sensitive: true } : baseRow),
     version: Docs.toVersionFor(shown, sourceViewer),
     ...(mark === undefined ? {} : { lookedAt: mark === null ? null : iso(mark) }),
     ...(sinceLooked === undefined ? {} : { sinceLooked }),
@@ -375,7 +399,7 @@ const detailOf = Effect.fn("KinDocs.detail")(function* (
       ? { editable: true as const }
       : {}),
     ...(yield* kindLabelOf(orgId, row, readerId)),
-    ...readersOf(row, readerId, viewer._tag === "ownerLevel"),
+    ...(fileOwnersOnly ? {} : readersOf(row, readerId, viewer._tag === "ownerLevel")),
     ...(viewer._tag === "ownerLevel" ? yield* draftOfFor(orgId, row) : {}),
   } satisfies KinDocDetail;
 });
@@ -980,7 +1004,12 @@ export const setReaders = Effect.fn("KinDocs.setReaders")(
 export const label = Effect.fn("KinDocs.label")(
   function* (people: ReadonlyArray<PersonIdentity>, { orgId, key, sensitive }: KinDocLabelInput) {
     const person = yield* theOwner(people, orgId);
-    yield* asViewer(person, Docs.move(orgId, ownerWriter(person), { key }, { sensitive }));
+    const updated = yield* asViewer(
+      person,
+      Docs.move(orgId, ownerWriter(person), { key }, { sensitive }),
+    );
+    if (!sensitive)
+      yield* (yield* KinDocFiling).clearOwnersLabel(orgId, person.personId, updated.row.recordId);
     return yield* detailOf(orgId, { key }, KIN_OWNER_LEVEL, person.personId);
   },
   Effect.catchTags({ SqlError: () => unavailable }),
