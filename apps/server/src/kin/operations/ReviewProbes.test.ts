@@ -1906,7 +1906,8 @@ describe("Review probes: spaces backbone step 1", () => {
             tool: "read_metrics",
             arguments: {},
           });
-          assert.strictEqual(fakeMcp.calls.filter((c) => c.tool === "read_metrics").length, 2);
+          // Unjudged wording may change access or delete, so until judged it waits for a tap.
+          assert.strictEqual(fakeMcp.calls.filter((c) => c.tool === "read_metrics").length, 1);
           // Still only that one lapse notice (no duplicate on re-refresh).
           const noticesAfter = yield* sql`SELECT 1 FROM kin_messages
             WHERE org_id = ${orgId} AND message_id LIKE 'kin-tool-lapsed:%'`;
@@ -2654,6 +2655,7 @@ describe("Third review probes: a new key and a list that can't be fetched", () =
               held: [
                 ["export_csv", false],
                 ["list_orders", false],
+                // The owner's Allowed still stands; outside text read first changes nothing.
                 ["refund_payment", false],
                 ["sync_orders", true],
               ],

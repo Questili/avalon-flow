@@ -12,6 +12,10 @@
       "desc": 165,
       "schema": 261
     },
+    "handover": {
+      "desc": 361,
+      "schema": 431
+    },
     "away_set": {
       "desc": 367,
       "schema": 179
@@ -146,7 +150,7 @@
       "schema": 46
     },
     "kin_connection_call": {
-      "desc": 961,
+      "desc": 1008,
       "schema": 178
     },
     "kin_connection_key": {
@@ -461,7 +465,7 @@
     "groupReply": 3108,
     "teamRoom": 2761
   },
-  "kinToolIndexBytes": 9615,
+  "kinToolIndexBytes": 9617,
   "kinTurnStartBytes": {
     "claudeAgent": 37845,
     "codex": 37707,

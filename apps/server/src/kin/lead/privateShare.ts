@@ -19,18 +19,16 @@ import { capText } from "../text.ts";
 import type { ActionTap } from "../widgets/cardActions.ts";
 import { sealPlans, type PrivateSharePlan } from "../widgets/cardPlans.ts";
 import { outsideStamp, renderSource } from "./OutsideContent.ts";
-import * as Reach from "./Reach.ts";
 
 /*
- * A turn private to one person (it read their own mailbox) never puts its words in front of
- * anyone else on its own: what it would pass on waits, word for word and with where it goes, on
- * one Send card in that person's own chat with the agent, and only their tap sends it.
+ * A turn private to one person (it read their own mailbox) never posts its words where anyone
+ * else reads on its own: a post for a group, shared or task chat waits, word for word and with
+ * where it goes, on one Send card in that person's own chat. A relay to a person waits on the
+ * held-relay card instead (`relayCard.ts`).
  */
 
 type Turn = Omit<AgentIdentity, "wakeupId"> & { readonly wakeupId: string };
-export type ShareTo =
-  | { readonly personId: KinPersonId; readonly name: string }
-  | { readonly chatId: KinChatId };
+export type ShareTo = { readonly chatId: KinChatId };
 
 export const privateShareShown = (plan: Pick<PrivateSharePlan, "kind" | "toName">) =>
   plan.kind === "private_send"
@@ -52,19 +50,14 @@ export const holdPrivateShare = Effect.fn("KinPrivateShare.hold")(function* (
   const personId = yield* privateTo(ctx);
   if (personId === null) return undefined;
   const sql = yield* SqlClient.SqlClient;
-  if ("personId" in to) {
-    if (to.personId === personId) return undefined;
-  } else if ((yield* othersIn(ctx.orgId, to.chatId, personId)).length === 0) return undefined;
+  if ((yield* othersIn(ctx.orgId, to.chatId, personId)).length === 0) return undefined;
   const chat = yield* KinChatService;
   const [names] = yield* sql<{ person: string; agent: string }>`SELECT p.display_name AS person,
       l.name AS agent FROM kin_people p JOIN kin_leads l ON l.org_id = p.org_id
     WHERE p.org_id = ${ctx.orgId} AND p.person_id = ${personId} AND l.agent_id = ${ctx.agentId}`;
-  const [titled] =
-    "chatId" in to
-      ? yield* sql<{ title: string | null }>`SELECT title FROM kin_chats
-          WHERE org_id = ${ctx.orgId} AND chat_id = ${to.chatId}`
-      : [];
-  const toName = "personId" in to ? to.name : (titled?.title ?? "that chat");
+  const [titled] = yield* sql<{ title: string | null }>`SELECT title FROM kin_chats
+    WHERE org_id = ${ctx.orgId} AND chat_id = ${to.chatId}`;
+  const toName = titled?.title ?? "that chat";
   const person = names?.person ?? "them";
   const read = yield* outsideStamp(ctx);
   const own = yield* chat.createDirect(
@@ -77,7 +70,7 @@ export const holdPrivateShare = Effect.fn("KinPrivateShare.hold")(function* (
     agentId: ctx.agentId,
     agentName: names?.agent ?? "this agent",
     toName,
-    ...("personId" in to ? { toPersonId: to.personId } : { chatId: to.chatId }),
+    chatId: to.chatId,
     text,
     ...(read === undefined ? {} : { afterReading: renderSource(read, false) }),
   }));
@@ -132,28 +125,12 @@ export const runPrivateShare = Effect.fn("KinPrivateShare.run")(function* (
     JOIN kin_people p ON p.org_id = l.org_id AND p.person_id = ${personId}
     WHERE l.org_id = ${orgId} AND l.agent_id = ${agentId} AND a.retired_at IS NULL`;
   if (lead === undefined) return notSent(`${plan.agentName} is no longer here, so nothing went.`);
-  let chatId: KinChatId;
-  if (plan.toPersonId !== undefined) {
-    const toPersonId = KinPersonId.make(plan.toPersonId);
-    const reach = yield* Reach.mayReach(orgId, Reach.person(toPersonId), Reach.agent(agentId));
-    const pair = yield* Reach.mayReach(orgId, Reach.person(personId), Reach.person(toPersonId));
-    if (reach !== "allowed" || (pair !== "allowed" && pair !== "self"))
-      return notSent(`${plan.toName} can't be reached from here now, so nothing went.`);
-    chatId = KinChatId.make(
-      (yield* chat.createDirect(
-        { _tag: "person", orgId, personId: toPersonId },
-        { orgId, agentId },
-      )).chatId,
-    );
-  } else if (plan.chatId !== undefined) {
-    // The person must still read the chat their words go to.
-    const [member] = yield* sql`SELECT 1 FROM kin_chat_members WHERE org_id = ${orgId}
-      AND chat_id = ${plan.chatId} AND principal_kind = 'person' AND person_id = ${personId}
-      AND left_at IS NULL`;
-    if (member === undefined)
-      return notSent(`You're no longer in ${plan.toName}, so nothing went.`);
-    chatId = KinChatId.make(plan.chatId);
-  } else return notSent("Nothing went.");
+  // The person must still read the chat their words go to.
+  const [member] = yield* sql`SELECT 1 FROM kin_chat_members WHERE org_id = ${orgId}
+    AND chat_id = ${plan.chatId} AND principal_kind = 'person' AND person_id = ${personId}
+    AND left_at IS NULL`;
+  if (member === undefined) return notSent(`You're no longer in ${plan.toName}, so nothing went.`);
+  const chatId = KinChatId.make(plan.chatId);
   yield* chat.send(
     {
       _tag: "agent",

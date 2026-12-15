@@ -3093,8 +3093,12 @@ const make = Effect.gen(function* () {
                       ORDER BY started_at DESC, wakeup_id LIMIT 1`)[0]?.wakeupId ?? null)
                   : null;
             // The last word on a turn that read someone's own mailbox: its words reach nobody else
-            // here; what it passes on goes on that person's Send card (`privateShare.ts`).
-            const turnWords = postingWakeupId ?? input.composedIn?.wakeupId ?? null;
+            // here; what it passes on waits on that person's card (`relayCard.ts`, `privateShare.ts`).
+            // A server post, as a held relay sent on that card's tap, is theirs, not the turn's.
+            const turnWords =
+              input.serverPosted === undefined
+                ? (postingWakeupId ?? input.composedIn?.wakeupId ?? null)
+                : null;
             if (
               author._tag === "agent" &&
               turnWords !== null &&

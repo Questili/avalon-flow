@@ -94,6 +94,10 @@ import {
   SEVERAL_ACCOUNTS,
 } from "../../apps/server/src/kin/connections/ConnectionsService.ts";
 import { readCallArguments } from "../../apps/server/src/kin/connections/callArguments.ts";
+import {
+  OTHERS_OWN_MAILBOXES,
+  SOMEONE_ELSES_MAILBOX,
+} from "../../apps/server/src/kin/connections/turnMailbox.ts";
 import { microsoftMail } from "../../apps/server/src/kin/connections/Microsoft.ts";
 import { readLine } from "../../apps/server/src/kin/connections/ConnectionRows.ts";
 import { resultText } from "../../apps/server/src/kin/connections/ResultText.ts";
@@ -181,6 +185,7 @@ import { KinConnectionsToolkit } from "../../apps/server/src/kin/connections/mcp
 import { diffGoesOn, postedResult } from "../../apps/server/src/kin/github/GitHubWatch.ts";
 import { DIFF_REFUSAL } from "../../apps/server/src/kin/github/reviewAsk.ts";
 import { filePage, READ_NEXT, READ_REFUSAL } from "../../apps/server/src/kin/github/repoRead.ts";
+import { RELAY_WAITING } from "../../apps/server/src/kin/lead/relayCard.ts";
 import {
   OUTSIDE_REFUSAL,
   OUTSIDE_VOID_REFUSAL,
@@ -1409,6 +1414,13 @@ export const fillKinRules = (prompt: string, world?: McpToolUseCase["setup"]["wo
     })
     .replaceAll("{{CONNECTION_ASKED}}", ASKED)
     .replaceAll("{{SEVERAL_ACCOUNTS}}", SEVERAL_ACCOUNTS)
+    // A teammate's own mailbox as an owner-only turn hears of it (`{{OTHERS_OWN_MAILBOXES:Zoya}}`).
+    .replace(/\{\{OTHERS_OWN_MAILBOXES:([^}]+)\}\}/g, (_, owner: string) =>
+      JSON.stringify(OTHERS_OWN_MAILBOXES([owner])).slice(1, -1),
+    )
+    .replace(/\{\{SOMEONE_ELSES_MAILBOX:([^}]+)\}\}/g, (_, owner: string) =>
+      JSON.stringify(SOMEONE_ELSES_MAILBOX(owner)).slice(1, -1),
+    )
     .replaceAll("{{UNREAD_RULE}}", UNREAD_RULE)
     .replaceAll("{{REMINDER_DUE}}", REMINDER_DUE)
     .replaceAll("{{TRIGGER_HEADER}}", () => triggerHeader(fillCardTaps(prompt), world))
@@ -1861,6 +1873,13 @@ const MOCK_RENDERERS: Record<string, (input: never) => unknown> = {
     asOwner?: boolean;
   }) =>
     postedResult({ _tag: "posted", url: input.url, asOwner: input.asOwner ?? false }, input.review),
+  // kin_relay's answer when its words wait on a card after outside text (`relayCard.ts`).
+  relayWaiting: (input: { to: string; source: string }) => ({
+    to: input.to,
+    sent: false,
+    note: RELAY_WAITING(input.to, false),
+    source: input.source,
+  }),
   // bills_add's and bill_read's answers, as Kin words them (`leadBills.ts`, `bills.ts`).
   billsAdd: (input: { added: number; alreadyAdded: number; notBills: number }) => addAnswer(input),
   billRead: (input: { bill: string; outcome: "read" | "duplicate" | "unreadable" }) =>

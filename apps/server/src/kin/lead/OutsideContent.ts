@@ -171,8 +171,8 @@ export const OUTSIDE_TOOLS = {
   kin_visual: "allowed",
   kin_picture: "allowed",
   kin_chat_read: "allowed",
-  // It searches only for a turn its person typed in their own chat, before any outside read.
-  kin_chat_search: "refused",
+  // Only on its person's own typed message in their own chat; hits read after outside text are marked.
+  kin_chat_search: "allowed",
   kin_leads: "allowed",
   // Outside text could move an agent onto a costlier model.
   agent_update: "refused",
@@ -200,7 +200,7 @@ export const OUTSIDE_TOOLS = {
   team_say: "allowed",
   // Carries only the person's stored message, never what the turn read.
   kin_take_private: "allowed",
-  // Words to one person of the company, checked for what they may read.
+  // Words to one person of the company: after outside text they wait on the asker's card.
   kin_relay: "allowed",
   kin_defer: defersHere,
   // Stored with `snapshotSource`; every wake it triggers starts marked (`inheritOutside`).
@@ -277,6 +277,7 @@ export const OUTSIDE_TOOLS = {
   company_profile: "allowed",
   // Only a card: the owner's Confirm applies it, in their own tap.
   company_sections: "allowed",
+  handover: "allowed",
   // How the asker's own space looks; recorded and undone like any change, and grants nothing.
   space_read: "allowed",
   space_shape: "allowed",
@@ -297,8 +298,7 @@ export const OUTSIDE_TOOLS = {
   kin_recipe_undo: "allowed",
   kin_receipt: "allowed",
   kin_connection_tools: "allowed",
-  // `callOn` decides: a closed read runs, and anything that may reach the open world, whose
-  // arguments could carry what the outside text asked for, becomes one Confirm card instead.
+  // `callOn` decides from the tool's marks and mode, as it does before any outside read.
   kin_connection_call: "allowed",
   kin_connection_offer: "allowed",
   // Outside text could relabel which account is for what.
@@ -1409,7 +1409,10 @@ export const rememberTextLinks = (
   });
 
 /** The recorded canonical URL if this turn read it or saw it linked, else undefined. */
-const seenPage = (turn: Pick<Turn, "orgId" | "wakeupId">, address: string): string | undefined => {
+const seenPageOf = (
+  turn: Pick<Turn, "orgId" | "wakeupId">,
+  address: string,
+): string | undefined => {
   const page = normalizeWebAddress(address);
   return page === undefined ? undefined : pagesSeen.get(turnKey(turn))?.get(page);
 };
@@ -1722,9 +1725,13 @@ export const webAddressForFetch = Effect.fn("KinOutsideContent.webAddressForFetc
   options?: {
     readonly outside?: boolean;
     readonly seenScope?: Pick<Turn, "orgId" | "wakeupId"> | undefined;
+    /** Leaves out what the turn read or was shown: no person chose a link outside text holds. */
+    readonly seen?: false;
   },
 ): Effect.fn.Return<WebAddressDecision, SqlError, SqlClient.SqlClient> {
   const clean = stripWebFragment(address.trim());
+  const seenPage = (scope: Pick<Turn, "orgId" | "wakeupId">, page: string) =>
+    options?.seen === false ? undefined : seenPageOf(scope, page);
   const seen =
     (options?.seenScope === undefined ? undefined : seenPage(options.seenScope, clean)) ??
     seenPage(turn, clean);

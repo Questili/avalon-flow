@@ -2,7 +2,7 @@ import { backgroundLoopsEnabled } from "../backgroundLoops.ts";
 import { isSealed } from "../replay/sealed.ts";
 import { capText } from "../text.ts";
 import * as Operations from "../operations/Operations.ts";
-import { requiresTap, type OperationMark } from "../operations/registry.ts";
+import { requiresTap, toolRequiresTap, type OperationMark } from "../operations/registry.ts";
 import {
   KinDecisionModel,
   activeOwnerAudience,
@@ -188,7 +188,14 @@ import {
 } from "./ConnectionSecrets.ts";
 import { urlRefusal } from "./EgressGuard.ts";
 import { DAY_MS, MINUTE_MS, WEEK_MS } from "../durations.ts";
-import { closedToTeammates, ownDirectChat, turnMailboxes } from "./turnMailbox.ts";
+import {
+  closedToTeammates,
+  NOT_FOUND_HERE,
+  ownDirectChat,
+  ownMailboxesOutOfTurn,
+  ownMailboxOutOfTurn,
+  turnMailboxes,
+} from "./turnMailbox.ts";
 import { callPrivacy, markPrivate } from "./privateTurn.ts";
 import { CONNECTION_LIMITS } from "./limits.ts";
 import { KinGatewayError, KinMcpGateway, type GatewayTarget } from "./McpGateway.ts";
@@ -863,9 +870,9 @@ const teammateGone = Effect.fnUntraced(function* (
   return `${asker.name} is no longer in the chat they asked from, so nothing was sent.`;
 });
 /**
- * Why a confirmed ask may not go now, or null: checked at the tap and again at dispatch. A card
- * drawn after outside text, or held for an owner whatever the tool's mode (a teammate asked, or
- * others read the chat), may go with its tool marked Read; any other needs Ask me still.
+ * Why a confirmed ask may not go now, or null: checked at the tap and at dispatch. A card held
+ * whatever the tool's mode (outside text, a teammate, a shared chat, an always-tap tool, a
+ * calendar change that reaches others) may go with it Allowed; any other needs Ask me still.
  */
 const askBlocked = Effect.fnUntraced(function* (
   orgId: KinOrgId,
@@ -887,7 +894,18 @@ const askBlocked = Effect.fnUntraced(function* (
     !callable(tool) ||
     !(
       tool.mode === "ask" ||
-      ((row.outsideFrom !== null || row.teammateHeld === 1 || row.sharedHeld === 1) &&
+      ((row.outsideFrom !== null ||
+        row.teammateHeld === 1 ||
+        row.sharedHeld === 1 ||
+        toolRequiresTap(
+          operationMarkFromTool(
+            tool.marksJson,
+            tool.ownerMarksJson,
+            alwaysAsk(connection, tool.name),
+            tool.pinDigest,
+          ),
+        ) ||
+        (connection.kind === "builtin" && SOLO_ALLOWED_CALENDAR_TOOLS.has(tool.name))) &&
         tool.mode === "read")
     ) ||
     tool.pinDigest !== row.pinDigest
@@ -4881,6 +4899,26 @@ const make = Effect.gen(function* () {
   /** A turn with no connection it may use: shared, or one person's without their own mailbox. */
   const unreached = (reach: Effect.Success<ReturnType<typeof turnMailboxes>>) =>
     fail("not_allowed", reach.alone !== null ? NO_OWN_MAILBOX : SHARED_CONNECTIONS);
+  /** A named own mailbox this turn can't read, refused with whose it is and the way forward. */
+  const ownOutOfTurn = (
+    turn: Turn,
+    reach: Effect.Success<ReturnType<typeof turnMailboxes>>,
+    name: string,
+  ) =>
+    ownMailboxOutOfTurn(turn, name, reach.rows).pipe(
+      provideSql,
+      Effect.map((why) => (why === undefined ? undefined : fail("not_allowed", why))),
+    );
+  /** `unreached`, saying too when an asker's own mailboxes are connected but not read here. */
+  const unreachedHere = (turn: Turn, reach: Effect.Success<ReturnType<typeof turnMailboxes>>) =>
+    ownMailboxesOutOfTurn(turn, reach.rows).pipe(
+      provideSql,
+      Effect.map((elsewhere) =>
+        elsewhere === undefined || reach.alone !== null
+          ? unreached(reach)
+          : fail("not_allowed", `${SHARED_CONNECTIONS} ${elsewhere}`),
+      ),
+    );
 
   /**
    * The own mailboxes of the owner-level person a turn is alone for (`turnMailboxes` `alone`):
@@ -4999,8 +5037,15 @@ const make = Effect.gen(function* () {
     };
     const closed = input.connection === undefined ? yield* closedHere(turn) : undefined;
     if (closed !== undefined) return yield* refuse(turn, entry, fail("not_allowed", closed));
-    if (!ownerOnly && reach.rows.length === 0) return yield* refuse(turn, entry, unreached(reach));
+    const notHere =
+      input.connection === undefined
+        ? undefined
+        : yield* ownOutOfTurn(turn, reach, input.connection);
+    if (notHere !== undefined) return yield* refuse(turn, entry, notHere);
+    if (!ownerOnly && reach.rows.length === 0)
+      return yield* refuse(turn, entry, yield* unreachedHere(turn, reach));
     if (input.connection === undefined) {
+      const elsewhere = yield* ownMailboxesOutOfTurn(turn, reach.rows).pipe(provideSql);
       const rows = reach.rows;
       const voice = yield* voices(rows);
       const connections = yield* Effect.forEach(rows, (row) =>
@@ -5026,7 +5071,13 @@ const make = Effect.gen(function* () {
         ),
       );
       // A teammate's own turn hears of their mailbox alone: no company sends, offers or notes.
-      if (!ownerOnly) return { connections, note: "Call with connection to see its tools." };
+      if (!ownerOnly)
+        return {
+          connections,
+          note: ["Call with connection to see its tools.", ...(elsewhere ? [elsewhere] : [])].join(
+            " ",
+          ),
+        };
       const connected = new Set([
         ...rows.filter((row) => row.personId == null).map((row) => row.preset),
         ...(yield* ownersMailboxes(turn.orgId, reach.alone)).map((row) => row.preset),
@@ -5048,6 +5099,7 @@ const make = Effect.gen(function* () {
         note: [
           "Call with connection to see its tools; kin_connection_offer asks the owner to connect a service.",
           ...several,
+          ...(elsewhere === undefined ? [] : [elsewhere]),
         ].join(" "),
       };
     }
@@ -5057,7 +5109,9 @@ const make = Effect.gen(function* () {
         "not_found",
         found._tag === "ambiguous"
           ? "Several connections answer to that name. Use the connection id from kin_connection_tools."
-          : "No connection answers to that name. kin_connection_tools with no arguments lists them.",
+          : ownerOnly
+            ? "No connection answers to that name. kin_connection_tools with no arguments lists them."
+            : NOT_FOUND_HERE,
       );
     let row = found.row;
     if (row.pausedAt !== null) return { note: paused(row.label) };
@@ -5433,8 +5487,6 @@ const make = Effect.gen(function* () {
     const provider = input.tool === MAIL_TOOL.saveAttachment ? mailProviderOf(row) : undefined;
     if (provider !== undefined && tool.mode !== "read")
       return yield* refuse(turn, entry, saveReadRequired);
-    // After outside text, what may reach the open world is only drafted, whatever its mode.
-    const outside = yield* outsideStamp(turn).pipe(provideSql);
     const isBuiltinMailSend = row.kind === "builtin" && MAIL_SEND_TOOL_NAMES.has(tool.name);
     const isSoloCalendarTool = row.kind === "builtin" && SOLO_ALLOWED_CALENDAR_TOOLS.has(tool.name);
     const baseMark: OperationMark = operationMarkFromTool(
@@ -5451,12 +5503,14 @@ const make = Effect.gen(function* () {
       );
     }
     const teammateConfirm = heldForOwner(row, tool, ownerAsker, ownerOnly);
+    const acceptedReadOnly = tool.acceptedJson !== null && sentReadOnly(stored(tool.acceptedJson));
+    // The tool's own marks and mode decide, the same before and after the turn read outside text.
+    // An owner's access change or delete for good is her one tap; a teammate's is `heldForOwner`'s.
     const baseMustHold =
       tool.mode === "ask" ||
       alwaysAsk(row, tool.name) ||
-      requiresTap(baseMark) ||
-      teammateConfirm.hold ||
-      (outside !== undefined && (row.reach === "open" || tool.openWorld === 1));
+      (ownerAsker ? toolRequiresTap(baseMark) : requiresTap(baseMark)) ||
+      teammateConfirm.hold;
     let preparedCalendar:
       | { readonly prepared: Prepared; readonly picked: string | null; readonly solo: boolean }
       | undefined;
@@ -5501,7 +5555,7 @@ const make = Effect.gen(function* () {
           : "sendsMail"
         : isSoloCalendarTool && mustHold
           ? "sendsMail"
-          : teammateConfirm.hold && teammateConfirm.mark !== null && !requiresTap(baseMark)
+          : teammateConfirm.hold && teammateConfirm.mark !== null && !toolRequiresTap(baseMark)
             ? teammateConfirm.mark
             : baseMark;
     const opName = mustHold && isBuiltinMailSend ? "mail.send" : "connection.call";
@@ -5565,11 +5619,7 @@ const make = Effect.gen(function* () {
     // the owner accepted says it only reads. The tap's class alone can't say: a plain write
     // needs no tap either, and a live claim a server just made isn't accepted yet.
     const readOnly =
-      mark === "read" &&
-      row.reach !== "open" &&
-      tool.openWorld !== 1 &&
-      tool.acceptedJson !== null &&
-      sentReadOnly(stored(tool.acceptedJson));
+      mark === "read" && row.reach !== "open" && tool.openWorld !== 1 && acceptedReadOnly;
     const writeSoloCalendarOnce = Effect.fnUntraced(function* (prepared: Prepared) {
       const mailProvider = mailProviderOf(row)!;
       if (prepared._tag === "event") {
@@ -5787,7 +5837,10 @@ const make = Effect.gen(function* () {
         args: input.tool === MAIL_TOOL.saveAttachment ? undefined : args,
         reason: input.tool === MAIL_TOOL.saveAttachment ? undefined : input.reason,
       };
-      if (!ownerOnly && reach.rows.length === 0) return yield* refuse(turn, base, unreached(reach));
+      const notHere = yield* ownOutOfTurn(turn, reach, input.connection);
+      if (notHere !== undefined) return yield* refuse(turn, base, notHere);
+      if (!ownerOnly && reach.rows.length === 0)
+        return yield* refuse(turn, base, yield* unreachedHere(turn, reach));
       const found = resolveAmong(reach.rows, input.connection);
       const wanted = input.connection.trim().toLowerCase();
       if (input.tool === MAIL_TOOL.reply) {
@@ -5859,7 +5912,9 @@ const make = Effect.gen(function* () {
                     `${row.connectionId} (${row.accountLabel ?? row.label}${row.note === null ? "" : `, owner's note: ${row.note}`})`,
                 )
                 .join("; ")}. Name one by its id or address.`
-            : "No connection answers to that name. kin_connection_tools lists them.",
+            : ownerOnly
+              ? "No connection answers to that name. kin_connection_tools lists them."
+              : NOT_FOUND_HERE,
         ),
       );
     }),

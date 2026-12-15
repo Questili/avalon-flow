@@ -25,6 +25,7 @@ import { quietShown, runQuiet } from "../lead/quietRunCard.ts";
 import { characterShown, runCharacterCard } from "../lead/characterCard.ts";
 import { privateShareShown, runPrivateShare } from "../lead/privateShare.ts";
 import { leaverShown, runLeaver } from "../people/leaver.ts";
+import { handoverShown, runHandover } from "../people/handoverCard.ts";
 import { factCardShown } from "../pulse/factCards.ts";
 import { runFactCard } from "../pulse/factCardTaps.ts";
 import { toolAdmitted } from "../lead/SharedTools.ts";
@@ -141,6 +142,7 @@ const labelOf = (plan: PresentedPlan): string => {
     case "bill_duplicate":
     case "mail_send":
     case "mail_cancel":
+    case "relay_send":
       return catalogueShown(plan).button;
     case "start":
       return "Start it now";
@@ -156,6 +158,8 @@ const labelOf = (plan: PresentedPlan): string => {
       return BillSenders.decisionLabel(plan.state);
     case "leaver":
       return leaverShown(plan).label;
+    case "handover":
+      return handoverShown(plan).label;
     case "quiet_keep":
     case "quiet_stop":
       return quietShown(plan).label;
@@ -201,6 +205,7 @@ const lineOf = (plan: PresentedPlan): string => {
     case "bill_duplicate":
     case "mail_send":
     case "mail_cancel":
+    case "relay_send":
       return catalogueShown(plan).line;
     case "start":
       return `Start ${quoteLine(plan.title)} now`;
@@ -216,6 +221,8 @@ const lineOf = (plan: PresentedPlan): string => {
       return `${BillSenders.decisionLabel(plan.state)} · ${plan.address}`;
     case "leaver":
       return leaverShown(plan).line;
+    case "handover":
+      return handoverShown(plan).line;
     case "quiet_keep":
     case "quiet_stop":
       return quietShown(plan).line;
@@ -339,6 +346,8 @@ const drawDefault = Effect.fn("KinCardActions.drawDefault")(function* (
     sealed?.kind === "bill_sender" ||
     sealed?.kind === "bill_duplicate" ||
     sealed?.kind === "leaver" ||
+    sealed?.kind === "handover" ||
+    sealed?.kind === "relay_send" ||
     sealed?.kind === "undo_repaid" ||
     sealed?.kind === "correct_payment" ||
     sealed?.kind === "invoice_amount" ||
@@ -490,6 +499,8 @@ export const redraw = Effect.fn("KinCardActions.redraw")(function* (
     sealed.kind === "bill_sender" ||
     sealed.kind === "bill_duplicate" ||
     sealed.kind === "leaver" ||
+    sealed.kind === "handover" ||
+    sealed.kind === "relay_send" ||
     sealed.kind === "undo_repaid" ||
     sealed.kind === "correct_payment" ||
     sealed.kind === "invoice_amount" ||
@@ -648,6 +659,7 @@ const runPlan = Effect.fn("KinCardActions.runPlan")(function* (
     return BillSenders.decisionOutcome(plan.state, plan.address);
   }
   if (plan.kind === "leaver") return yield* runLeaver(tap, plan, deps.chat);
+  if (plan.kind === "handover") return yield* runHandover(tap, plan);
   if (plan.kind === "undo_repaid") return yield* runOne(tap, plan, deps, []);
   if (isFactCard(plan)) return yield* runFactCard(tap, plan, deps.records);
   if (isQuiet(plan)) return yield* runQuiet(tap, plan);

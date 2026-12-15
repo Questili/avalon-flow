@@ -36,7 +36,6 @@ import { toPersistenceSqlError } from "../../persistence/Errors.ts";
 import { KinAttachmentStore } from "../chat/KinAttachmentStore.ts";
 import { KinChatRepository } from "../chat/KinChatRepository.ts";
 import { KinChatService } from "../chat/KinChatServiceKey.ts";
-import { holdPrivateShare } from "./privateShare.ts";
 import { KinIdentity } from "../chat/KinIdentity.ts";
 import { takenPrivateClientId, typedBy } from "../chat/keySent.ts";
 import {
@@ -55,6 +54,8 @@ import * as LeadAccess from "./LeadAccess.ts";
 import * as Reach from "./Reach.ts";
 import { directKey } from "./LeadAccess.ts";
 import { outsideStamp, renderSource, stampEvent } from "./OutsideContent.ts";
+import { holdRelay, RELAY_WAITING } from "./relayCard.ts";
+import { privateTo } from "../connections/privateTurn.ts";
 import { type TeammateAsk, forward, forwardEventId } from "./routeCard.ts";
 import { choiceExpired } from "../widgets/choiceCard.ts";
 import { isHeld, type KinLevelGate } from "./LevelGate.ts";
@@ -179,19 +180,16 @@ export const RelayInput = Schema.Struct({
   }),
   files: Schema.optional(FilesToSend),
 });
-export const RelayResult = Schema.Union([
-  Schema.Struct({
-    to: Schema.String,
-    sent: Schema.Literal(true),
-    note: Schema.String,
-    // The names of the files that went with it.
-    files: Schema.optional(Schema.Array(Schema.String)),
-    // After an outside read: what it went with, as this turn may name it.
-    source: Schema.optional(Schema.String),
-  }),
-  // Waiting on the tap of the person whose own mailbox this turn read: the note says so.
-  Schema.Struct({ to: Schema.String, sent: Schema.Literal(false), note: Schema.String }),
-]);
+export const RelayResult = Schema.Struct({
+  to: Schema.String,
+  // false: it waits on a card for the person this turn acts for (after outside text).
+  sent: Schema.Boolean,
+  note: Schema.String,
+  // The names of the files that went with it.
+  files: Schema.optional(Schema.Array(Schema.String)),
+  // After an outside read: what it went with, as this turn may name it.
+  source: Schema.optional(Schema.String),
+});
 /** What the agent tells the asker of a line left for the owner's check-in (`leftForCheckIn.ts`). */
 export const leftNote = (
   name: string,
@@ -1056,6 +1054,10 @@ const make = Effect.gen(function* () {
     // Words sent after the turn read outside text say so wherever they are drawn as someone's.
     // Each reader is named what they may see of it (`renderSource`): the recipient, and this turn.
     const read = yield* outsideStamp(ctx).pipe(access);
+    // After someone's own mailbox the words wait on that person's card, as after outside text,
+    // and never on a check-in that would deliver them later with no tap.
+    const privateFor = yield* privateTo(ctx).pipe(access);
+    const held = read !== undefined || (privateFor !== null && privateFor !== to.personId);
     const ownerTurn = (yield* effectiveAudience(ctx).pipe(access)) === "owner_only";
     const afterReading =
       read === undefined ? {} : { afterReading: renderSource(read, toOwnerSide) };
@@ -1076,7 +1078,7 @@ const make = Effect.gen(function* () {
                 ...afterReading,
               },
             };
-      if (next !== undefined) {
+      if (next !== undefined && privateFor === null) {
         yield* holdLine({
           orgId: ctx.orgId,
           chatId: direct.chatId,
@@ -1094,6 +1096,28 @@ const make = Effect.gen(function* () {
           to: to.name,
           sent: true as const,
           note: `${leftNote(to.name, next, "the asker")}${sentAs}`,
+          ...named,
+        };
+      }
+      // After outside text the words wait on a card for the person the turn acts for.
+      if (held) {
+        yield* holdRelay(ctx, {
+          asker: privateFor ?? sender,
+          to: { personId: to.personId, name: to.name },
+          chatId: direct.chatId,
+          messageId,
+          body: input.text,
+          relay: {
+            ...(sender === null ? {} : { personId: sender }),
+            ...(senderRow === undefined ? {} : { personName: senderRow.name }),
+            ...afterReading,
+          },
+          ...(source.chatId === null ? {} : { sourceChatId: source.chatId }),
+        }).pipe(Effect.provideService(KinChatService, chat));
+        return {
+          to: to.name,
+          sent: false,
+          note: RELAY_WAITING(to.name, fileIds.length > 0),
           ...named,
         };
       }
@@ -1200,6 +1224,37 @@ const make = Effect.gen(function* () {
       ...(who === undefined ? {} : { personName: who.name }),
       ...afterReading,
     };
+    // After outside text the words wait on her card; a routed request is claimed for it now.
+    if (held && (next === undefined || privateFor !== null)) {
+      if (original !== undefined) {
+        const claimed = yield* sql`UPDATE kin_handoffs SET asked_message_id = ${messageId}
+          WHERE org_id = ${ctx.orgId} AND message_id = ${original.messageId}
+            AND route_state = 'passed'
+            AND (asked_message_id IS NULL OR asked_message_id = ${messageId})
+          RETURNING message_id`;
+        if (claimed.length === 0) return yield* refuse(askedAlready);
+      }
+      yield* holdRelay(ctx, {
+        asker: privateFor ?? asker,
+        to: { personId: to.personId, name: to.name },
+        chatId,
+        messageId,
+        body,
+        relay: {
+          personId: asker,
+          ...(who === undefined ? {} : { personName: who.name }),
+          ...afterReading,
+        },
+        ...(source.chatId === null ? {} : { sourceChatId: source.chatId }),
+        waits: true,
+      }).pipe(Effect.provideService(KinChatService, chat));
+      return {
+        to: to.name,
+        sent: false,
+        note: RELAY_WAITING(to.name, fileIds.length > 0),
+        ...named,
+      };
+    }
     // One step: the one ask about a routed request, and the message that carries it.
     const sent = sql.withTransaction(
       Effect.gen(function* () {
@@ -1339,21 +1394,6 @@ const make = Effect.gen(function* () {
       AND event_id = ${input.sourceEventId} LIMIT 1`;
     if (source === undefined) return yield* missing();
     const to = yield* personNamedIn(ctx, input.to);
-    const held = yield* holdPrivateShare(ctx, to, input.text).pipe(
-      Effect.provideService(SqlClient.SqlClient, sql),
-      Effect.provideService(KinChatService, chat),
-    );
-    if (held !== undefined)
-      return yield* report(false).pipe(
-        Effect.as({
-          to: to.name,
-          sent: false as const,
-          note:
-            (input.files?.length ?? 0) > 0
-              ? `${held.note} The files didn't go on the card: send them once they say who gets them.`
-              : held.note,
-        }),
-      );
     return yield* relayTo(ctx, input, postTo, to, source).pipe(
       Effect.tapError((error) => (refusedOverFiles(error) ? Effect.void : report(false))),
       Effect.tap(() => report(true)),

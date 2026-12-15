@@ -22,6 +22,7 @@ import * as RecordReads from "../recordReads.ts";
 import * as Comments from "../workComments.ts";
 import { liftMarks } from "../pageMarks.ts";
 import { proposeHandler } from "../../shell/mcp.ts";
+import { handoverHandler } from "../../people/handoverTool.ts";
 import { spaceHandlers } from "../../spaces/mcp.ts";
 import { watchHandler } from "../../numbers/watch.ts";
 import { KinWorkToolkit } from "./tools.ts";
@@ -198,6 +199,7 @@ export const handlers = McpToolAccess.toLayer(KinWorkToolkit, {
     }, failure),
   ),
   company_sections: proposeHandler,
+  handover: handoverHandler,
   numbers_watch: watchHandler,
   ...spaceHandlers,
 });
