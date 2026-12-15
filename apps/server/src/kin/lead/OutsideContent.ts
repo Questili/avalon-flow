@@ -807,6 +807,73 @@ export const storedStamp = Effect.fn("KinOutsideContent.storedStamp")(function* 
   return row?.source;
 });
 
+/**
+ * The outside-read stamp of the turn that posted `messageId`, only if that turn was already marked
+ * when it posted the message (`kin_wakeup_outside_reads.read_at <= created_at`; `markOutside`
+ * preserves the first `read_at`).
+ */
+export const messageOutsideStamp = Effect.fn("KinOutsideContent.messageOutsideStamp")(function* (
+  orgId: KinOrgId,
+  messageId: string,
+) {
+  const sql = yield* SqlClient.SqlClient;
+  const [row] = yield* sql<{
+    createdAt: string;
+    readAt: number;
+    source: string;
+  }>`SELECT m.created_at AS "createdAt", r.read_at AS "readAt", r.source
+    FROM kin_messages m
+    JOIN kin_wakeup_outside_reads r
+      ON r.org_id = m.org_id
+      AND r.wakeup_id = COALESCE(m.posting_wakeup_id, m.source_wakeup_id)
+    WHERE m.org_id = ${orgId} AND m.message_id = ${messageId}
+    LIMIT 1`;
+  if (row === undefined) return undefined;
+  const postedAt = Date.parse(row.createdAt);
+  return Number.isFinite(postedAt) && row.readAt <= postedAt ? row.source : undefined;
+});
+
+/**
+ * The first outside-read stamp among any turn that posted a message in `discussionId` after
+ * reading outside text, so a later clean turn deciding the discussion cannot launder it.
+ */
+export const discussionOutsideStamp = Effect.fn("KinOutsideContent.discussionOutsideStamp")(
+  function* (orgId: KinOrgId, discussionId: string) {
+    const sql = yield* SqlClient.SqlClient;
+    const rows = yield* sql<{
+      createdAt: string;
+      readAt: number;
+      source: string;
+    }>`SELECT m.created_at AS "createdAt", r.read_at AS "readAt", r.source
+      FROM kin_messages m
+      JOIN kin_wakeup_outside_reads r
+        ON r.org_id = m.org_id
+        AND r.wakeup_id = COALESCE(m.posting_wakeup_id, m.source_wakeup_id)
+      WHERE m.org_id = ${orgId} AND m.discussion_id = ${discussionId}
+      ORDER BY m.seq, m.rowid`;
+    for (const row of rows) {
+      const postedAt = Date.parse(row.createdAt);
+      if (Number.isFinite(postedAt) && row.readAt <= postedAt) return row.source;
+    }
+    return undefined;
+  },
+);
+
+/** The outside-read stamp of a legacy `kin_questions` row: its own stamp, else its card's turn. */
+export const questionOutsideStamp = Effect.fn("KinOutsideContent.questionOutsideStamp")(function* (
+  orgId: KinOrgId,
+  questionId: string,
+) {
+  const stamped = yield* storedStamp(orgId, questionId);
+  if (stamped !== undefined) return stamped;
+  const sql = yield* SqlClient.SqlClient;
+  const [row] = yield* sql<{ messageId: string | null }>`SELECT w.message_id AS "messageId"
+    FROM kin_questions q
+    JOIN kin_widgets w ON w.org_id = q.org_id AND w.widget_id = q.widget_id
+    WHERE q.org_id = ${orgId} AND q.question_id = ${questionId} LIMIT 1`;
+  return row?.messageId == null ? undefined : yield* messageOutsideStamp(orgId, row.messageId);
+});
+
 /** Where a schedule or deferral keeps the stamp that applied when it was made. */
 const itemSourceKey = (itemId: string) => `memory-item:${itemId}`;
 

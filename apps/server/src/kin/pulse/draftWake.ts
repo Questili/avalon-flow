@@ -37,7 +37,13 @@ import { DEFAULT_STAGES, stagesOf } from "../work/dealStages.ts";
 import { dayIn, formatMoneyPlain } from "../work/money.ts";
 import { principalOfText } from "../work/projectSpine.ts";
 import { labelledNow, owedInvoices, ownerZone, startOfDay } from "../work/recordRows.ts";
-import { crmSeenBy, seenBy, viewerOfPeople, VISIBLE_FIELDS_ONLY } from "../work/teamView.ts";
+import {
+  allSeeClients,
+  crmSeenBy,
+  seenBy,
+  viewerOfPeople,
+  VISIBLE_FIELDS_ONLY,
+} from "../work/teamView.ts";
 import { plainFactCardTap } from "./plainFactCardTap.ts";
 import { HEAD_STARTS_PER_DAY } from "./prepareSenses.ts";
 import { daysText, iso, type SenseContext } from "./senses/shared.ts";
@@ -1206,7 +1212,11 @@ const meetingPrep = Effect.fnUntraced(function* (
       AND r.state NOT IN ('done', 'dropped')
       AND COALESCE(r.party_id, pr.party_id) = ${meeting.partyId} AND ${seenBy(sql, viewer)}
     ORDER BY r.due_at IS NULL, r.due_at, r.key LIMIT ${PREP_OPEN}`;
-  const touches = yield* touchesOf(orgId, meeting.partyId, input.at, 3, viewer);
+  // Logged contact is the Clients page's, which a lead alone doesn't open.
+  const touches =
+    viewer._tag === "ownerLevel" || (yield* allSeeClients(orgId, viewer.people))
+      ? yield* touchesOf(orgId, meeting.partyId, input.at, 3, viewer)
+      : [];
   const overdue =
     viewer._tag === "ownerLevel" &&
     (yield* KinShell.sectionOnFor(orgId, "invoices").pipe(Effect.orElseSucceed(() => false)))

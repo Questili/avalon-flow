@@ -6,7 +6,7 @@ import { useAtomValue } from "@effect/atom-react";
 import * as Option from "effect/Option";
 import { AsyncResult } from "effect/reactivity";
 import { T, useGT, useMessages } from "gt-react";
-import { ArrowLeftIcon, DownloadIcon, HistoryIcon, SendIcon } from "lucide-react";
+import { ArrowLeftIcon, DownloadIcon, HistoryIcon, SendIcon, XIcon } from "lucide-react";
 import { useEffect, useState, type ReactNode } from "react";
 
 import { Alert, AlertDescription } from "../components/ui/alert";
@@ -22,6 +22,7 @@ import { kinSafePreview } from "./kinSafePreview";
 import { KinLoadFailed, KinWorkNotice } from "./KinWorkParts";
 import { useNowMinuteMs } from "./useKinClock";
 import { kinFiles, useKinFileItem, useKinFileLines, useKinFilesChanges } from "./useKinFiles";
+import { kinTakeLostFocus } from "./kinFocus";
 import { kinHostConnected } from "./useKinHost";
 import type { KinWorkDirectory, KinWorkTarget } from "./useKinWork";
 
@@ -99,6 +100,8 @@ export function KinFileViewer(
     /** Back to the folder; absent where the folder is already beside it. */
     readonly onBack: (() => void) | null;
     readonly backLabel: string;
+    /** Closes it where the folder is beside it, as a doc's pane does; absent elsewhere. */
+    readonly onClose?: () => void;
   },
 ) {
   const m = useMessages();
@@ -211,7 +214,11 @@ export function KinFileViewer(
     <div className="flex min-h-0 flex-1 flex-col">
       <div className="flex items-center gap-2 border-b border-border px-2 py-1.5">
         {back}
-        <h2 className="min-w-0 flex-1 truncate px-1 text-sm font-medium text-foreground">
+        <h2
+          ref={kinTakeLostFocus}
+          tabIndex={-1}
+          className="min-w-0 flex-1 truncate px-1 text-sm font-medium text-foreground"
+        >
           {item.name}
         </h2>
         <Button
@@ -252,6 +259,11 @@ export function KinFileViewer(
           >
             <DownloadIcon />
             <span className="hidden sm:inline">{m(KIN_FILES.download)}</span>
+          </Button>
+        )}
+        {props.onClose === undefined ? null : (
+          <Button size="icon-sm" variant="ghost" aria-label={gt`Close`} onClick={props.onClose}>
+            <XIcon />
           </Button>
         )}
       </div>

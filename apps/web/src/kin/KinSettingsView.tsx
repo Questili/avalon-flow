@@ -116,7 +116,8 @@ const THIS_COMPUTER = [
   { to: "/settings/keybindings", label: "Keyboard shortcuts", developer: true },
   { to: "/settings/access", label: "Sharing & access" },
   { to: "/settings/connections", label: "Environments", developer: true },
-  { to: "/settings/devices", label: "Devices" },
+  // Simulators and emulators for coding agents, not the person's signed-in devices.
+  { to: "/settings/devices", label: "Devices", developer: true },
   { to: "/settings/maintenance", label: "Maintenance" },
   { to: "/settings/about", label: "About" },
   { to: "/usage", label: "Usage" },

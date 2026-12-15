@@ -92,6 +92,8 @@ export const StoredDefinition = Schema.Struct({
   remindOn: KinListDefinition.fields.remindOn,
   check: KinListDefinition.fields.check,
   sensitive: Schema.Boolean,
+  /** It was sensitive when shared: stopping sharing puts the label back (`teamListChange`). */
+  sharedSensitive: Schema.optional(Schema.Literal(true)),
   team: KinListDefinition.fields.team,
   teamSince: KinListDefinition.fields.teamSince,
   amount: Schema.Boolean,
@@ -558,22 +560,78 @@ export const isBankRegister = Effect.fn("KinRegisters.isBankRegister")(function*
   return row !== undefined;
 });
 
-/** `bank` is whether the list is the bank register (`isBankRegister`): never a team list. */
+/**
+ * `bank` is whether the list is the bank register (`isBankRegister`): never a team list.
+ * `sensitive` is a new list's: one that exists is shared by `teamListChange`.
+ */
 export const teamListRefusal = (id: string, bank: boolean, sensitive?: boolean) =>
   TEAM_LIST_RESERVED.includes(id) || bank
     ? invalid("A built-in list can't be opened to the team.")
     : sensitive === true
-      ? invalid("A sensitive list can't be opened to the team. Unmark it as sensitive first.")
+      ? invalid(
+          "A sensitive list starts private. Create it first, then share it with the team; amounts stay hidden from anyone without Money.",
+        )
       : undefined;
 
-export const teamListChange = (
-  def: Pick<StoredDefinition, "team" | "teamSince">,
+/**
+ * Who sees a list: sharing opens it to entries made from now on (`teamSince`) and remembers
+ * whether it was sensitive; nothing that exists is un-hidden. Applied over `next`, the definition
+ * as it will be stored, so a money field added in the same change counts.
+ */
+export const teamListChange = <
+  D extends Pick<
+    StoredDefinition,
+    "team" | "teamSince" | "sensitive" | "sharedSensitive" | "amount" | "fields"
+  >,
+>(
+  def: Pick<StoredDefinition, "team" | "teamSince" | "sensitive" | "sharedSensitive">,
+  next: D,
   team: boolean | undefined,
   now: number,
-) => {
-  if (team === undefined || team === (def.team === true)) return {};
-  return { team, teamSince: team ? now : (def.teamSince ?? null) };
+): D => {
+  if (team === undefined || team === (def.team === true)) return next;
+  if (team)
+    return {
+      ...next,
+      team,
+      teamSince: now,
+      sensitive: false,
+      sharedSensitive: def.sensitive || def.sharedSensitive === true ? true : undefined,
+    };
+  return {
+    ...next,
+    team,
+    teamSince: def.teamSince ?? null,
+    // Sensitive again if it was when shared, or if it keeps amounts or money.
+    sensitive:
+      def.sharedSensitive === true ||
+      next.sensitive ||
+      next.amount ||
+      next.fields.some((one) => one.type === "money"),
+    sharedSensitive: undefined,
+  };
 };
+
+/**
+ * Once `teamListChange` is stored. Sharing touches no entry: those made before stay as hidden as
+ * they were. Closing a list that is sensitive again labels every entry and takes it off the team
+ * (`team_shared`), so its scope is the owners' (`followListFacts`, the caller's). True when it
+ * closed: the caller pauses the workflows that need it to be the team's (`pauseForList`).
+ */
+export const followTeamChange = Effect.fn("KinRegisters.followTeamChange")(function* (
+  orgId: KinOrgId,
+  def: Pick<ListDef, "id" | "team">,
+  next: Pick<StoredDefinition, "team" | "sensitive">,
+) {
+  if (next.team === undefined || next.team === (def.team === true) || next.team) return false;
+  if (next.sensitive) {
+    const sql = yield* SqlClient.SqlClient;
+    yield* sql`UPDATE kin_records SET sensitive = 1, team_shared = 0
+      WHERE org_id = ${orgId} AND register_id = ${def.id}
+        AND (sensitive = 0 OR team_shared = 1)`;
+  }
+  return true;
+});
 
 const isChatError = Schema.is(KinChatError);
 
@@ -938,6 +996,17 @@ const RESERVED_KEYS = new Set([
   "waitingOn",
 ]);
 const isFieldKey = Schema.is(KinListFieldKey);
+/** Own columns a field of the same type can only mean: an "Owner" person is who holds the entry. */
+const OWN_COLUMN_TYPES: Readonly<Record<string, FieldType>> = {
+  owner: "person",
+  due: "date",
+  notes: "text",
+};
+/** The own column a field only repeats, or undefined when it is a field of its own. */
+export const ownColumnOf = (field: { readonly label: string; readonly type: FieldType }) => {
+  const key = keyFor(plain(field.label));
+  return key !== undefined && OWN_COLUMN_TYPES[key] === field.type ? key : undefined;
+};
 /** `Paid by` is `paidBy`. */
 export const keyFor = (label: string) => {
   const words = label
@@ -1242,6 +1311,22 @@ export const sectionOptionsRefusal = Effect.fn("KinRegisters.sectionOptionsRefus
       );
 });
 
+/** A reminder or check on a list that can be a section asks for the section too, in the same call. */
+const withWatchSection = Effect.fn("KinRegisters.withWatchSection")(function* (
+  orgId: KinOrgId,
+  id: string,
+  input: ListInput,
+  canBeSection: boolean,
+) {
+  const watching =
+    (input.remindOn ?? undefined) !== undefined || (input.check ?? undefined) !== undefined;
+  if (!canBeSection || !watching || input.section !== undefined) return input;
+  const shell = yield* KinShell.get(orgId);
+  return shell.sections.some((one) => one.id === KinShell.listSectionId(id))
+    ? input
+    : { ...input, section: true };
+});
+
 const fieldDefs = (fields: NonNullable<ListInput["fields"]>) => {
   const defs: Array<FieldDef> = [];
   for (const one of fields) {
@@ -1281,7 +1366,7 @@ export const proposalFor = Effect.fn("KinRegisters.proposalFor")(function* (
     if (def.builtIn !== null)
       return yield* invalid(`${def.name} is built in; its fields are fixed.`);
     if (input.team === true) {
-      const refused = teamListRefusal(def.id, yield* isBankRegister(orgId, def.id), def.sensitive);
+      const refused = teamListRefusal(def.id, yield* isBankRegister(orgId, def.id));
       if (refused !== undefined) return yield* refused;
     }
     // A field named again with new choices adds those choices to it.
@@ -1294,7 +1379,13 @@ export const proposalFor = Effect.fn("KinRegisters.proposalFor")(function* (
       }
       return true;
     });
-    const refused = yield* sectionOptionsRefusal(orgId, def.id, input);
+    const sectionRefused = listSectionRefused({
+      id: def.id,
+      payments: def.payments === true ? 1 : null,
+      bankRegister: (yield* isBankRegister(orgId, def.id)) ? 1 : 0,
+    });
+    const asked = yield* withWatchSection(orgId, def.id, input, !sectionRefused);
+    const refused = yield* sectionOptionsRefusal(orgId, def.id, asked);
     if (refused !== undefined) return yield* refused;
     // A reminder on the due day stores none: the due day is sensed already.
     const onDue =
@@ -1306,14 +1397,7 @@ export const proposalFor = Effect.fn("KinRegisters.proposalFor")(function* (
         : []),
       ...(input.check === null && def.check !== undefined ? ["check" as const] : []),
     ];
-    if (
-      input.section === true &&
-      listSectionRefused({
-        id: def.id,
-        payments: def.payments === true ? 1 : null,
-        bankRegister: (yield* isBankRegister(orgId, def.id)) ? 1 : 0,
-      })
-    )
+    if (asked.section === true && sectionRefused)
       return yield* invalid(
         `${def.name} has its place in Avalon Flow already, so it can't be a section of its own.`,
       );
@@ -1329,7 +1413,7 @@ export const proposalFor = Effect.fn("KinRegisters.proposalFor")(function* (
         : {}),
       ...watchOf([...def.fields, ...added], input, def),
       ...(unwatch.length === 0 ? {} : { unwatch }),
-      ...shownAs(input),
+      ...shownAs(asked),
     } satisfies Proposal;
     const next = extended(def, extension);
     if (isChatError(next)) return yield* next;
@@ -1408,7 +1492,8 @@ export const proposalFor = Effect.fn("KinRegisters.proposalFor")(function* (
     return yield* invalid(
       `${name} has its place in Avalon Flow already, so it can't be a section of its own.`,
     );
-  const sectionRefused = yield* sectionOptionsRefusal(orgId, named, input);
+  const asked = yield* withWatchSection(orgId, named, input, preset === undefined);
+  const sectionRefused = yield* sectionOptionsRefusal(orgId, named, asked);
   if (sectionRefused !== undefined) return yield* sectionRefused;
   if (!isCurrency(definition.currency))
     return yield* invalid(`${definition.currency} is not a currency code.`);
@@ -1430,7 +1515,7 @@ export const proposalFor = Effect.fn("KinRegisters.proposalFor")(function* (
     return yield* invalid(
       `There is already a list ${draft.name}; propose fields to add to it with list instead.`,
     );
-  return { _tag: "new", ...draft, ...shownAs(input) } satisfies Proposal;
+  return { _tag: "new", ...draft, ...shownAs(asked) } satisfies Proposal;
 });
 
 const proposalIdFor = (orgId: string, agentId: string, wakeupId: string, json: string) =>
@@ -1555,6 +1640,8 @@ export const defineList = Effect.fn("KinRegisters.defineList")(function* (
   by?: string,
 ) {
   const sql = yield* SqlClient.SqlClient;
+  let closed = false;
+  let shared = false;
   if (proposal._tag === "new") {
     const { currencyPending, teamSince: _teamSince, ...made } = proposal.definition;
     // A proposal from before the country was chosen, said yes to after, takes today's currency.
@@ -1590,22 +1677,27 @@ export const defineList = Effect.fn("KinRegisters.defineList")(function* (
     const def = yield* listDef(orgId, proposal.id);
     if (def === undefined || def.builtIn !== null) return yield* unknownList(proposal.id);
     if (proposal.team === true) {
-      const refused = teamListRefusal(def.id, yield* isBankRegister(orgId, def.id), def.sensitive);
+      const refused = teamListRefusal(def.id, yield* isBankRegister(orgId, def.id));
       if (refused !== undefined) return yield* refused;
     }
-    const next = extended({ ...def, ...teamListChange(def, proposal.team, now) }, proposal);
-    if (isChatError(next)) return yield* next;
+    const grown = extended(def, proposal);
+    if (isChatError(grown)) return yield* grown;
+    const next = teamListChange(def, grown, proposal.team, now);
     const taken = def.id === "expenses" ? fundingKeyRefusal(next.fields) : undefined;
     if (taken !== undefined) return yield* invalid(taken);
     yield* sql`UPDATE kin_registers SET definition_json = ${yield* encodeDefinition(next)},
         rev = rev + 1
       WHERE org_id = ${orgId} AND register_id = ${proposal.id}`;
+    closed = yield* followTeamChange(orgId, def, next);
+    shared = next.team !== def.team;
     // Opened to the team, or its fields relabelled: its entries are where the list now puts them.
     yield* liveScopes(sql).followListFacts(orgId, [proposal.id]);
   }
   if (proposal.section === true && by !== undefined)
     yield* KinShell.showList(orgId, proposal.id, proposal.dock, by);
   yield* (yield* KinRefreshObserver).touch(orgId, "workLists");
+  /** `closed` when it closed a team list (`followTeamChange`); `shared` when who sees it moved. */
+  return { closed, shared };
 });
 
 /** Fails when the section the proposed list belongs to is turned off for this company. */
@@ -1669,6 +1761,9 @@ export const carryOut = Effect.fn("KinRegisters.carryOut")(function* (input: {
   if (yield* wasReplaced(sql, input.orgId, row.widgetId))
     return yield* new KinChatError({ reason: "not_allowed", message: LIST_REPLACED });
   const tapped = row.widgetId === null ? undefined : yield* cardAnswer(input.orgId, row.widgetId);
+  const proposal = Option.getOrUndefined(decodeProposal(row.json));
+  // Who sees a list's entries changes only on an owner-level tap on its card, never a typed yes.
+  const byTapOnly = proposal?._tag === "extend" && proposal.team !== undefined;
   if (tapped === "no")
     return yield* new KinChatError({
       reason: "not_allowed",
@@ -1688,23 +1783,29 @@ export const carryOut = Effect.fn("KinRegisters.carryOut")(function* (input: {
       AND json_extract(e.json, '$.provenance.personId') = m.author_person_id
       AND ${sql.literal(typedSql("m"))}
       AND ${sql.literal(ownerLevelSql("m.org_id", "m.author_person_id"))}
-      AND ((e.tag = 'chat.message' AND m.kind = 'text' AND m.seq > ${row.chatSeq})
+      AND ((e.tag = 'chat.message' AND m.kind = 'text' AND m.seq > ${row.chatSeq}
+          AND ${byTapOnly ? 0 : 1} = 1)
         OR (e.tag = 'widget.action' AND m.kind = 'widget_action'
           AND m.widget_id = ${row.widgetId ?? ""} AND ${tapped === "yes" ? 1 : 0} = 1))
     LIMIT 1`;
   if (answered.length === 0)
     return yield* new KinChatError({
       reason: "not_allowed",
-      message:
-        "The owner hasn't answered this proposal yet. Wait for their yes on its card or in a message; nothing was created.",
+      message: byTapOnly
+        ? "Who sees this list changes only when an owner or co-owner taps yes on its card; nothing changed yet."
+        : "The owner hasn't answered this proposal yet. Wait for their yes on its card or in a message; nothing was created.",
     });
-  const proposal = Option.getOrUndefined(decodeProposal(row.json));
   if (proposal === undefined) return yield* invalid("That proposal can no longer be read.");
   yield* sectionOffRefusal(input.orgId, proposal);
-  yield* defineList(input.orgId, proposal, input.now, answered[0]!.personId);
+  const { closed, shared } = yield* defineList(
+    input.orgId,
+    proposal,
+    input.now,
+    answered[0]!.personId,
+  );
   yield* sql`UPDATE kin_list_proposals SET defined_at = ${input.now}
     WHERE org_id = ${input.orgId} AND proposal_id = ${input.proposalId}`;
-  return { id: proposal.id, created: true };
+  return { id: proposal.id, created: true, closed, shared };
 });
 
 /**

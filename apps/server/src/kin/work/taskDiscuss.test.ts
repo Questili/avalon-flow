@@ -16,6 +16,7 @@ import {
   KinPushData,
   type KinPushToken,
   KinRecordKey,
+  KinMessageId,
   KinWakeupId,
   kinPeopleChatTeamId,
   kinDeptScopeId,
@@ -44,6 +45,7 @@ import { KinChatHub } from "../chat/KinChatHub.ts";
 import { KinChatRepository } from "../chat/KinChatRepository.ts";
 import { KinChatService } from "../chat/KinChatServiceKey.ts";
 import { KinGroups } from "../chat/KinGroups.ts";
+import { chatPeople, sendFiles } from "../files/chatFiles.ts";
 import { KinFiles } from "../files/KinFiles.ts";
 import { KinIdentity, type AgentIdentity, type PersonIdentity } from "../chat/KinIdentity.ts";
 import { environment } from "../chat/TaskCard.testkit.ts";
@@ -3845,4 +3847,133 @@ it.effect("task chats share full history with task people from the task chat flo
       );
     }),
   ),
+);
+
+// Review of the agent's file sends: a task's chat is read by everyone on the task, opened or
+// not, so a file the agent sends there must already open for each of them, not only for whoever
+// has opened Discuss so far.
+it.effect(
+  "an agent's file in a task's chat goes only if everyone who can open that chat later opens it",
+  () =>
+    run((ctx) =>
+      Effect.gen(function* () {
+        const project = yield* OwnerClients.createProject([ctx.rhea], {
+          orgId: ctx.orgId,
+          name: "Invented Clinic launch",
+          clientRequestId: "send-file-proj",
+        });
+        yield* OwnerClients.projectPeople([ctx.rhea], {
+          orgId: ctx.orgId,
+          key: project.key,
+          add: [
+            { _tag: "person", personId: zoyaId },
+            { _tag: "person", personId: arjunId },
+          ],
+        });
+        const shared = yield* OwnerWork.create([ctx.rhea], {
+          orgId: ctx.orgId,
+          title: "Invented: booking page copy",
+          owner: { _tag: "person", personId: arjunId },
+          project: project.key,
+          clientRequestId: "send-file-shared",
+        });
+        // Arjun's alone: Zoya can't see this task, so she opens nothing in its folder.
+        const his = yield* OwnerWork.create([ctx.rhea], {
+          orgId: ctx.orgId,
+          title: "Invented: Arjun's pay review",
+          owner: { _tag: "person", personId: arjunId },
+          clientRequestId: "send-file-his",
+        });
+        const files = yield* KinFiles;
+        const save = (task: string, name: string, text: string) =>
+          Effect.gen(function* () {
+            const parentId = yield* files.folderFor(ctx.orgId, `task:${task}`);
+            return yield* files.saveForAgent(
+              ctx.orgId,
+              Effect.succeed({
+                _tag: "agent" as const,
+                agentId: chief,
+                people: [ctx.rhea.personId],
+                forPerson: ctx.rhea.personId,
+                wakeupId: "send-file-save",
+              }),
+              { parentId, name },
+              name,
+              () => Effect.succeed(new TextEncoder().encode(text)),
+            );
+          });
+        const brief = yield* save(shared.recordId, "Copy brief.txt", "Warmer, shorter lines.");
+        const pay = yield* save(his.recordId, "Pay review.txt", "Invented figures.");
+
+        // Only Arjun has opened Discuss; he asks the agent there.
+        const opened = yield* discuss([ctx.arjun], { orgId: ctx.orgId, key: shared.key });
+        if (opened._tag !== "chat") return assert.fail("expected chat");
+        const chatId = opened.chat.chatId;
+        assert.isUndefined(
+          (yield* ctx.repo.listMembers(opened.chat)).find(
+            (m) => m.principal._tag === "person" && m.principal.personId === zoyaId,
+          ),
+          "Zoya hasn't opened it",
+        );
+        const asked = yield* ctx.chats.send(ctx.arjun, {
+          chatId,
+          body: "Send the files here, please.",
+          clientMessageId: "send-file-ask",
+        });
+        const wakeupId = KinWakeupId.make("send-file-wake");
+        yield* ctx.sql`INSERT INTO kin_wakeups (wakeup_id, org_id, agent_id, thread_id, model, started_at, status, event_ids, audience)
+          VALUES (${wakeupId}, ${ctx.orgId}, ${chief}, ${ctx.chiefAgent.threadId}, 'test', ${NOW}, 'running', '["ev-send-file"]', 'shared')`;
+        yield* ctx.sql`INSERT INTO kin_events (event_id, org_id, agent_id, tag, priority, json, received_at, queued_at, state, wakeup_id)
+          VALUES ('ev-send-file', ${ctx.orgId}, ${chief}, 'chat.message', 'P1',
+            ${JSON.stringify({ chatId, messageId: asked.messageId })},
+            ${NOW}, ${NOW}, 'claimed', ${wakeupId})`;
+        const turn = { orgId: ctx.orgId, agentId: chief, wakeupId };
+        const everyone = yield* chatPeople(ctx.orgId, chatId);
+        assert.includeMembers(
+          [...everyone],
+          [arjunId, zoyaId, ctx.rhea.personId, meeraId],
+          "everyone who can open the chat later",
+        );
+        const send = (id: string, n: number) =>
+          sendFiles(
+            turn,
+            [id],
+            everyone,
+            (attachments) =>
+              ctx.chats.notice({
+                orgId: ctx.orgId,
+                chatId,
+                audience: "chat",
+                messageId: KinMessageId.make(`send-file-${n}`),
+                body: "Here it is.",
+                attachments,
+              }),
+            (posted) => Effect.succeed(posted.message.attachments ?? []),
+          );
+
+        const refused = yield* Effect.flip(send(pay.id, 1));
+        assert.strictEqual(
+          refused.message,
+          `Avalon Flow couldn't find ${pay.id} in Files. Nothing was sent.`,
+        );
+        const sent = yield* send(brief.id, 2);
+        assert.deepStrictEqual(sent.names, ["Copy brief.txt"]);
+        const [copy] = sent.kept;
+
+        // Zoya opens Discuss later, reads the agent's message and opens its file.
+        yield* discuss([ctx.zoya], { orgId: ctx.orgId, key: shared.key });
+        const read = yield* ctx.chats.history(ctx.zoya, {
+          chatId,
+          beforeSeq: Number.MAX_SAFE_INTEGER,
+          limit: 20,
+        });
+        assert.isTrue(read.messages.some((m) => m.attachments?.[0]?.id === copy));
+        assert.deepStrictEqual(
+          read.messages.filter((m) => m.body === "Here it is.").map((m) => m.messageId),
+          ["send-file-2"],
+          "the refused send posted nothing",
+        );
+        assert.isTrue(yield* ctx.chats.attachmentReadable([ctx.zoya], copy!));
+      }),
+    ),
 );

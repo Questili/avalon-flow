@@ -15,7 +15,7 @@ import * as MoneyAnswers from "../work/ownerMoneyAnswers.ts";
 import { money, moneyViewer } from "../work/ownerMoney.ts";
 import { connectionViewer, list } from "../work/ownerWork.ts";
 import { workFailure } from "../work/recordRows.ts";
-import { placesOf } from "../work/teamView.ts";
+import { allSeeClients, placesOf } from "../work/teamView.ts";
 import {
   clientRows,
   clientSheet,
@@ -415,6 +415,13 @@ export const readsClients = Effect.fn("KinTasksKeyReads.readsClients")(function*
 ) {
   if (yield* ownerLevel(holder.orgId, holder.personId).pipe(workFailure)) return true;
   return (yield* placesOf(holder.orgId, holder.personId).pipe(workFailure)).reaches.clients;
+});
+/** Whether the person writes clients and reads deals, as those handlers decide (`switchedOn`). */
+export const writesClients = Effect.fn("KinTasksKeyReads.writesClients")(function* (
+  holder: TasksKeyHolder,
+) {
+  if (yield* ownerLevel(holder.orgId, holder.personId).pipe(workFailure)) return true;
+  return yield* allSeeClients(holder.orgId, [holder.personId]).pipe(workFailure);
 });
 
 /** Whether the person has a Memory page: the owner level, as that page checks. */

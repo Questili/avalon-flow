@@ -5,7 +5,7 @@
     "owner": 11389,
     "confined": 11378
   },
-  "kinSharedInstructionsHash": "6c47374586006eeff493eed47d3d7729343b1e64f989140acaa4bbec9f221d12",
+  "kinSharedInstructionsHash": "f2d120d507437b1913e1df71f6676ff50ee76fcb2299ea5a15eff42c4636e7d7",
   "kinLeadOwnerNativeTools": ["Bash", "Read", "Edit", "Write", "WebSearch"],
   "kinLeadToolBytes": {
     "agent_update": {
@@ -98,7 +98,7 @@
     "files_trash": { "desc": 69, "schema": 73 },
     "files_restore": { "desc": 79, "schema": 73 },
     "files_save": {
-      "desc": 438,
+      "desc": 442,
       "schema": 449
     },
     "doc_read": {
@@ -218,8 +218,8 @@
       "schema": 344
     },
     "kin_place": {
-      "desc": 211,
-      "schema": 79
+      "desc": 281,
+      "schema": 131
     },
     "kin_react": {
       "desc": 317,
@@ -239,7 +239,7 @@
     },
     "kin_relay": {
       "desc": 883,
-      "schema": 299
+      "schema": 427
     },
     "kin_schedule": {
       "desc": 859,
@@ -248,7 +248,7 @@
     "kin_schedule_control": { "desc": 137, "schema": 152 },
     "kin_send": {
       "desc": 93,
-      "schema": 882
+      "schema": 927
     },
     "kin_skip": {
       "desc": 94,
@@ -268,7 +268,7 @@
     },
     "list_define": {
       "desc": 651,
-      "schema": 2739
+      "schema": 2836
     },
     "mail_rule": {
       "desc": 446,
@@ -387,7 +387,7 @@
       "schema": 4028
     },
     "records_query": {
-      "desc": 952,
+      "desc": 1021,
       "schema": 1501
     },
     "social_draft": {
@@ -415,12 +415,12 @@
       "schema": 149
     },
     "space_read": {
-      "desc": 414,
-      "schema": 354
+      "desc": 408,
+      "schema": 409
     },
     "space_shape": {
-      "desc": 1262,
-      "schema": 3944
+      "desc": 1297,
+      "schema": 4013
     },
     "statement_read": {
       "desc": 1389,

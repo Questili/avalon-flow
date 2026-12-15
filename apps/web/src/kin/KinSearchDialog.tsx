@@ -5,7 +5,9 @@ import {
   kinSearchHit,
   kinSearchPlaceholder,
   type KinSearchHitView,
+  type KinSearchMessageRow,
 } from "@t3tools/client-runtime/kin/kinDocs";
+import { useNavigate } from "@tanstack/react-router";
 import { useEffect, useId, useRef, useState, type KeyboardEvent } from "react";
 
 import {
@@ -49,17 +51,30 @@ export function KinSearchDialog(
   const closedId = useId();
   const resultsRef = useRef<HTMLDivElement>(null);
   const inputRef = useRef<HTMLInputElement>(null);
+  const navigate = useNavigate();
+  // A message opens its chat at that message, as a notice's tap does; the dialog goes with it.
+  const openMessage = (row: Pick<KinSearchMessageRow, "chatId" | "messageId">) => {
+    props.onClose();
+    void navigate({
+      to: "/kin/$environmentId/$orgId/$chatId",
+      params: { environmentId: props.environmentId, orgId: props.orgId, chatId: row.chatId },
+      search: { message: row.messageId },
+    });
+  };
   // Enter in the box opens the first result; the arrows move focus through the result buttons,
   // where Enter is the button's own click.
   const onKeyDown = (event: KeyboardEvent<HTMLDivElement>) => {
     if (event.nativeEvent.isComposing) return;
     const fromBox = event.target === inputRef.current;
     const first = state.hits?.[0];
+    const said = state.messages[0];
     const text = state.text.trim();
     if (event.key === "Enter" && fromBox && text !== "") {
       event.preventDefault();
       // Results still on screen from the words before these are not what Enter was pressed on.
-      if (first !== undefined && state.answered === text) props.onOpen(kinSearchHit(first, shell));
+      if (state.answered !== text) return;
+      if (first !== undefined) props.onOpen(kinSearchHit(first, shell));
+      else if (said !== undefined) openMessage(said);
       return;
     }
     const rows = Array.from(resultsRef.current?.querySelectorAll("button") ?? []);
@@ -114,6 +129,7 @@ export function KinSearchDialog(
                   shell={shell}
                   onRetry={search.retry}
                   onOpen={props.onOpen}
+                  onOpenMessage={openMessage}
                 />
               </div>
             )}

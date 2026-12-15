@@ -58,7 +58,7 @@ import {
   kinPendingStatus,
   type KinOutboxEntry,
 } from "@t3tools/client-runtime/kin/kinOutbox";
-import { KIN_RETRY } from "@t3tools/client-runtime/kin/kinAnswers";
+import { KIN_CHECK_CONNECTION, KIN_RETRY } from "@t3tools/client-runtime/kin/kinAnswers";
 import { Menu } from "../../../components/ui/Menu";
 import {
   KIN_REACTION_COPY,
@@ -73,7 +73,8 @@ import {
   kinTableWiderThan,
 } from "@t3tools/client-runtime/kin/kinScreenState";
 import { kinAuthorAvatar, kinSystemLineText } from "@t3tools/client-runtime/kin/kinGroups";
-import { useGT, useMessages } from "gt-react-native";
+import { msg, useGT, useMessages, type M } from "gt-react-native";
+import { m as resolveNow } from "../../../i18n/messages";
 import { kinMessageSummary } from "@t3tools/client-runtime/kin/kinAttachments";
 import { kinTurnReceiptOpen, kinTurnReceiptLine } from "@t3tools/client-runtime/kin/kinTurnReceipt";
 import { kinCardDraws, KIN_CARD_COPY } from "@t3tools/client-runtime/kin/kinCardPresentation";
@@ -91,7 +92,7 @@ import { Image as ExpoImage } from "expo-image";
 import { useResolveClassNames } from "uniwind";
 import { SymbolView } from "../../../components/ui/AppSymbol";
 import { useViewabilityAmount } from "@legendapp/list/react-native";
-import { useEffect, useState, type ReactNode } from "react";
+import { useEffect, useRef, useState, type ReactNode } from "react";
 
 import { kinFramesInView } from "./kinFramesInView";
 import { KinOutsideMediaPlaceContext } from "./kinOutsidePlace";
@@ -974,6 +975,7 @@ function KinRelayBubbleBody(props: {
   readonly environmentId: EnvironmentId;
   readonly markdownStyle: NativeMarkdownTextStyle;
   readonly onLinkPress: (href: string) => void;
+  readonly onPressPreview: (source: FilePreviewSource) => void;
   /** Opens the Team room; null when there is none to open. */
   readonly onOpenDiscussion: (() => void) | null;
 }) {
@@ -983,11 +985,21 @@ function KinRelayBubbleBody(props: {
     StyleSheet.flatten(useResolveClassNames("text-icon-subtle"))?.color ?? "gray";
   const time = formatTime(row.message.createdAt);
   const text = kinPlainText(row.message.body);
+  // Files an agent sent with it, drawn as on any message; a fold leaves them in view.
+  const attachments = row.message.attachments ?? [];
+  const files =
+    attachments.length === 0 ? null : (
+      <KinAttachments
+        attachments={attachments}
+        environmentId={props.environmentId}
+        onPressPreview={props.onPressPreview}
+      />
+    );
   // A person's words an agent passed on: whose they are and who brought them, the words open.
   if (row.personLabel !== undefined) {
     const words = kinPlainText(row.text ?? row.message.body);
     return (
-      <View className="items-start px-4 pt-3">
+      <View className="items-start gap-1 px-4 pt-3">
         <View
           accessible
           accessibilityLabel={`Sent by ${row.personLabel}, via ${row.agentLabel}, ${time}: ${words}${row.afterReading === undefined ? "" : `. ${row.afterReading}`}`}
@@ -1016,6 +1028,7 @@ function KinRelayBubbleBody(props: {
             </Text>
           )}
         </View>
+        {files}
       </View>
     );
   }
@@ -1067,7 +1080,7 @@ function KinRelayBubbleBody(props: {
   // Folded as the thread feed folds a message from another thread: all of it is in its own chat.
   if (row.summary !== null)
     return (
-      <View className={cn("px-4 pt-3", sent ? "items-end" : "items-start")}>
+      <View className={cn("gap-1 px-4 pt-3", sent ? "items-end" : "items-start")}>
         <View
           className={cn(
             sent ? OWN_WIDTH_CLASS_NAME : OTHER_WIDTH_CLASS_NAME,
@@ -1099,11 +1112,12 @@ function KinRelayBubbleBody(props: {
           {expanded ? <View className="gap-1 px-3.5 pb-2.5">{words}</View> : null}
           {seeHow === null ? null : <View className="px-3.5 pb-1.5">{seeHow}</View>}
         </View>
+        {files}
       </View>
     );
   // Held open: a reply holding a card, a figure, or a question to answer.
   return (
-    <View className="items-start px-4 pt-3">
+    <View className="items-start gap-1 px-4 pt-3">
       <View
         className={cn(
           OTHER_WIDTH_CLASS_NAME,
@@ -1141,6 +1155,7 @@ function KinRelayBubbleBody(props: {
         </View>
         {seeHow}
       </View>
+      {files}
     </View>
   );
 }
@@ -1310,6 +1325,68 @@ export function KinPendingBubble(props: {
       {stuck && props.queueHead ? <KinPendingRetry environmentId={props.environmentId} /> : null}
     </View>
   );
+}
+
+const KIN_OUTBOX_SENT = msg("Message sent.");
+
+/** How a screen reader last heard an unsent message; `opened` ones were there when the chat opened. */
+export type KinOutboxHeard = "opened" | "pending" | "failed" | "sent";
+
+/** After a failure's own words: Try again where the bubble offers it, nothing after a refusal for good. */
+const kinOutboxNext = (entry: KinOutboxEntry) =>
+  entry.state === "failed" ? null : entry.stopped === true ? KIN_CHECK_CONNECTION : KIN_RETRY;
+
+const kinOutboxHeard = (entry: KinOutboxEntry, carried: ReadonlySet<string>): KinOutboxHeard =>
+  entry.state === "sent" || carried.has(entry.clientMessageId)
+    ? "sent"
+    : entry.state === "failed" ||
+        (entry.state === "waiting" && (entry.refusal !== undefined || entry.stopped === true))
+      ? "failed"
+      : "pending";
+
+/**
+ * What a screen reader says when this chat's unsent messages change: once when one is refused,
+ * stops trying or is sent, never for one the chat opened with. `heard` is null on opening.
+ */
+export function kinOutboxAnnouncement(
+  heard: ReadonlyMap<string, KinOutboxHeard> | null,
+  outbox: ReadonlyArray<KinOutboxEntry>,
+  echoed: ReadonlyArray<string>,
+  resolve: M,
+): { readonly heard: ReadonlyMap<string, KinOutboxHeard>; readonly say: string | null } {
+  const carried = new Set(echoed);
+  const next = new Map<string, KinOutboxHeard>();
+  let say: string | null = null;
+  for (const entry of outbox) {
+    const before = heard === null ? "opened" : heard.get(entry.clientMessageId);
+    const now = before === "opened" ? before : kinOutboxHeard(entry, carried);
+    next.set(entry.clientMessageId, now);
+    if (now === before || now === "opened" || now === "pending") continue;
+    const then = kinOutboxNext(entry);
+    say =
+      now === "sent"
+        ? resolve(KIN_OUTBOX_SENT)
+        : kinSentences([
+            kinPendingStatus(entry, true, 0, resolve).text,
+            then === null ? null : resolve(then),
+          ]);
+  }
+  return { heard: next, say };
+}
+
+/** Speaks `kinOutboxAnnouncement` for the open chat; `echoedKey` is its echoed ids, one a line. */
+export function useKinOutboxAnnouncements(
+  outbox: ReadonlyArray<KinOutboxEntry>,
+  echoedKey: string,
+) {
+  const heard = useRef<ReadonlyMap<string, KinOutboxHeard> | null>(null);
+  // oxlint-disable-next-line t3code/no-unreasoned-state-sync -- tells the platform screen reader after the change commits
+  useEffect(() => {
+    const echoed = echoedKey === "" ? [] : echoedKey.split("\n");
+    const next = kinOutboxAnnouncement(heard.current, outbox, echoed, resolveNow);
+    heard.current = next.heard;
+    if (next.say !== null) AccessibilityInfo.announceForAccessibility(next.say);
+  }, [outbox, echoedKey]);
 }
 
 function KinPendingRetry({ environmentId }: { readonly environmentId: EnvironmentId }) {

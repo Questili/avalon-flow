@@ -1,4 +1,4 @@
-import { KinChatError } from "@t3tools/contracts";
+import { KinChatError, type KinPersonId } from "@t3tools/contracts";
 import * as Context from "effect/Context";
 import * as Effect from "effect/Effect";
 import * as Fiber from "effect/Fiber";
@@ -6,13 +6,15 @@ import * as Schema from "effect/Schema";
 import * as SqlClient from "effect/sql/SqlClient";
 import { McpSchema, Tool, Toolkit } from "effect/ai";
 
+import { AcceptedUnadvertisedArguments } from "../../mcp/advertisedJsonSchema.ts";
 import { McpInvocationContext } from "../../mcp/McpInvocationContext.ts";
 import * as McpToolAccess from "../../mcp/McpToolAccess.ts";
 import { KinIdentity } from "../chat/KinIdentity.ts";
 import { peopleBehind } from "../lead/Audience.ts";
 import { resolveLead } from "../lead/LeadMemory.ts";
 import { accessOf } from "../people/KinAccess.ts";
-import { ledProjects } from "../work/teamView.ts";
+import { sectionOnFor } from "../shell/KinShell.ts";
+import { allSeeClients, ledProjects } from "../work/teamView.ts";
 import { KIN_PLACES } from "./places.ts";
 
 type Role = keyof (typeof KIN_PLACES)[number]["roles"];
@@ -181,10 +183,23 @@ const Match = Schema.Struct({
   reach: Schema.Literals(["yes", "owner"]),
   note: Schema.optional(Schema.String),
 });
-const PlaceResult = Schema.Struct({
-  matches: Schema.Array(Match).check(Schema.isMaxLength(3)),
-  note: Schema.optional(Schema.String),
+const NEAR_SHOWN = 5;
+const Near = Schema.Struct({
+  id: Schema.String,
+  name: Schema.String,
+  say: Schema.String,
+  phone: Schema.optional(Schema.String),
 });
+const PlaceResult = Schema.Union([
+  Schema.Struct({
+    matches: Schema.Array(Match).check(Schema.isMaxLength(3)),
+    note: Schema.optional(Schema.String),
+  }),
+  Schema.Struct({
+    note: Schema.String,
+    near: Schema.Array(Near).check(Schema.isMaxLength(NEAR_SHOWN)),
+  }),
+]);
 
 const NO_PLACE = {
   matches: [],
@@ -194,6 +209,9 @@ const CARD_BUTTON = {
   matches: [],
   note: "Avalon Flow's map has no place for that. If it is a button on a card, that card's own buttons do it. Don't guess a path.",
 } as const;
+
+const NEAR_NOTE =
+  "None of these is an exact match: they are places near those words on Avalon Flow's map. Use one only if it is plainly what the person wants; if none is, say you couldn't find that in Avalon Flow and don't name these.";
 
 const CANDIDATES_NOTE =
   "Candidates from Avalon Flow's map. Use one only when its name is what the person asked for. If none is, say you don't know where that is in Avalon Flow and do not name these.";
@@ -256,7 +274,37 @@ function phonePlace(place: Place, action: string | undefined) {
     return "On the phone, Settings is the gear on Chats.";
 }
 
-export function findPlaces(about: string, role: Role): typeof PlaceResult.Type {
+// A deal's places, which open only with the company's Deals section on (`Deals.*`, `DEALS_OFF`).
+const DEAL_PLACES: ReadonlySet<string> = new Set([
+  "deals",
+  "deal",
+  "deal-form",
+  "deal-edit",
+  "deal-concerns",
+  "deal-concern-deals",
+]);
+// Places whose screens need the Clients switch (`Deals.switchedOn`, the Prospects Space, stage
+// editing): a project lead alone doesn't open them.
+const NEEDS_CLIENTS: ReadonlySet<string> = new Set([
+  ...DEAL_PLACES,
+  "space-prospects",
+  "deal-stages",
+]);
+/** What the turn's people and the company's sections close, besides each place's own roles. */
+type Closed = { readonly withoutClients: boolean; readonly dealsOff: boolean };
+const OPEN: Closed = { withoutClients: false, dealsOff: false };
+const reachOf = (place: Place, role: Role, closed: Closed) =>
+  closed.dealsOff && DEAL_PLACES.has(place.id)
+    ? undefined
+    : closed.withoutClients && NEEDS_CLIENTS.has(place.id)
+      ? "none"
+      : place.roles[role];
+
+export function findPlaces(
+  about: string,
+  role: Role,
+  closed = OPEN,
+): Extract<typeof PlaceResult.Type, { readonly matches: unknown }> {
   if (
     /\bdismiss(?:ed|ing)?\b/i.test(about) ||
     (/\b(?:cards?|buttons?)\b/i.test(about) &&
@@ -267,8 +315,10 @@ export function findPlaces(about: string, role: Role): typeof PlaceResult.Type {
   const intent = [...new Set(words)].toSorted().join(" ");
   const action = words.find((word) => ACTIONS.has(word));
   const candidates = (intent === "" ? [] : (placesByIntent.get(intent) ?? [])).flatMap((place) => {
-    const ownerOnly = place.roles[role] === "none";
-    const reach = ownerOnly ? place.roles.owner : place.roles[role];
+    const own = reachOf(place, role, closed);
+    if (own === undefined) return [];
+    const ownerOnly = own === "none";
+    const reach = ownerOnly ? place.roles.owner : own;
     if (reach !== "both" && reach !== "web") return [];
     const say = sayPlace(place, action);
     return GENERIC_PATHS.has(say) ? [] : [{ place, ownerOnly, say }];
@@ -298,6 +348,179 @@ export function findPlaces(about: string, role: Role): typeof PlaceResult.Type {
   return matches.length > 0 ? { matches, note: CANDIDATES_NOTE } : NO_PLACE;
 }
 
+// Words in many place names or asks that say nothing about which place: the product's own name
+// and glue words the exact match keeps but closeness shouldn't count.
+const NEAR_IGNORED = new Set([
+  "avalon",
+  "flow",
+  "kin",
+  "on",
+  "off",
+  "up",
+  "out",
+  "by",
+  "from",
+  "as",
+  "about",
+  "into",
+  "over",
+  "so",
+  "if",
+  "what",
+  "which",
+  "who",
+  "whom",
+  "when",
+  "why",
+  "there",
+  "here",
+  "just",
+  "not",
+  "no",
+  "any",
+  "some",
+  "one",
+  "each",
+  "every",
+  "keep",
+  "show",
+  "put",
+  "stuff",
+  "thing",
+]);
+// Everyday verbs and filler (incl. password, subscription: rarely Avalon Flow's own) rank but
+// never make a near place; a common noun needs another word or a verb that destroys nothing. A
+// place named for stopping, removing, retiring or signing out needs that verb and its object.
+const NEAR_VERBS = new Set([
+  ...ACTIONS,
+  "call",
+  "cancel",
+  "connect",
+  "enable",
+  "export",
+  "forget",
+  "log",
+  "manage",
+  "move",
+  "open",
+  "print",
+  "read",
+  "reset",
+  "resume",
+  "retire",
+  "run",
+  "save",
+  "see",
+  "send",
+  "sign",
+  "start",
+  "stop",
+  "turn",
+  "use",
+  "view",
+]);
+const NEAR_FILLER = new Set([
+  "mode",
+  "company",
+  "account",
+  "list",
+  "setting",
+  "page",
+  "app",
+  "own",
+  "back",
+  "password",
+  "subscription",
+]);
+const NEAR_COMMON = new Set([
+  "agent",
+  "teammate",
+  "team",
+  "client",
+  "task",
+  "chat",
+  "message",
+  "file",
+  "key",
+  "card",
+  "space",
+  "deal",
+  "project",
+  "money",
+  "owner",
+  "time",
+  "phone",
+]);
+const DESTRUCTIVE = new Set(["stop", "remove", "retire", "sign"]);
+
+const nearWordsOf = (text: string) =>
+  new Set(wordsOf(text).filter((word) => !NEAR_IGNORED.has(word)));
+const phrasesOf = (place: { readonly name: string; readonly synonyms?: ReadonlyArray<string> }) =>
+  [place.name, ...(place.synonyms ?? [])].map(nearWordsOf).filter((words) => words.size > 0);
+const nearPhrases = KIN_PLACES.map((place) => {
+  const destructive = wordsOf(place.name).some((word) => DESTRUCTIVE.has(word));
+  return { place, phrases: phrasesOf(place), destructive };
+});
+
+function nearScore(phrase: ReadonlySet<string>, asked: ReadonlySet<string>, destructive: boolean) {
+  const shared = [...phrase].filter((word) => asked.has(word));
+  const verbs = shared.filter((word) => NEAR_VERBS.has(word));
+  const objects = shared.filter((word) => !NEAR_VERBS.has(word) && !NEAR_FILLER.has(word));
+  const common = objects.filter((word) => NEAR_COMMON.has(word)).length;
+  const telling = objects.length > common || common >= 2;
+  const near = destructive
+    ? telling && verbs.some((word) => DESTRUCTIVE.has(word))
+    : telling || (common > 0 && verbs.some((word) => !DESTRUCTIVE.has(word)));
+  return near
+    ? { words: objects.length, actions: verbs.length, fit: shared.length / phrase.size }
+    : undefined;
+}
+
+/**
+ * With no exact match: the places this role opens that share a telling word with the ask, most
+ * shared first (then shared verbs, then the closest-fitting phrase).
+ */
+function nearPlaces(about: string, role: Role, closed: Closed) {
+  const asked = nearWordsOf(about);
+  const action = wordsOf(about).find((word) => ACTIONS.has(word));
+  return nearPhrases
+    .flatMap(({ place, phrases, destructive }, order) => {
+      const reach = reachOf(place, role, closed);
+      if (reach !== "both" && reach !== "web") return [];
+      let best = { words: 0, actions: 0, fit: 0 };
+      for (const phrase of phrases) {
+        const score = nearScore(phrase, asked, destructive);
+        if (
+          score !== undefined &&
+          (score.words > best.words ||
+            (score.words === best.words &&
+              (score.actions > best.actions ||
+                (score.actions === best.actions && score.fit > best.fit))))
+        )
+          best = score;
+      }
+      if (best.words === 0) return [];
+      const say = sayPlace(place, action);
+      return GENERIC_PATHS.has(say) ? [] : [{ place, say, order, ...best }];
+    })
+    .toSorted(
+      (a, b) => b.words - a.words || b.actions - a.actions || b.fit - a.fit || a.order - b.order,
+    )
+    .slice(0, NEAR_SHOWN)
+    .map(({ place, say }) => {
+      const phone = phonePlace(place, action);
+      return { id: place.id, name: place.name, say, ...(phone === undefined ? {} : { phone }) };
+    });
+}
+
+/** The tool's answer: exact matches as `findPlaces` gives them, else the near places, else none. */
+export function placeAnswer(about: string, role: Role, closed = OPEN): typeof PlaceResult.Type {
+  const exact = findPlaces(about, role, closed);
+  if (exact !== NO_PLACE) return exact;
+  const near = nearPlaces(about, role, closed);
+  return near.length === 0 ? exact : { note: NEAR_NOTE, near };
+}
+
 const enabled = McpToolAccess.threadBoundGate(() => {
   const fiber = Fiber.getCurrent();
   if (!fiber) return false;
@@ -309,16 +532,31 @@ const enabled = McpToolAccess.threadBoundGate(() => {
   );
 });
 
+const PlaceText = Schema.String.check(Schema.isMaxLength(80));
+export const PlaceInput = Schema.Struct({
+  about: Schema.optional(PlaceText).annotate({
+    description: "What the person wants to find or do, in their own words.",
+  }),
+  query: Schema.optional(PlaceText),
+});
+
+export function placeQueryText(input: typeof PlaceInput.Type): string | undefined {
+  const text = input.about?.trim() ? input.about : input.query;
+  return text?.trim() ? text : undefined;
+}
+
 export const KinPlaceToolkit = Toolkit.make(
   Tool.make("kin_place", {
     description:
-      "Where something lives in Avalon Flow, for a person to do it themselves: the place on web and phone for what they asked, as Avalon Flow's own map gives it. Only for what no tool of yours does. about: their words.",
-    parameters: Schema.Struct({ about: Schema.String.check(Schema.isMaxLength(80)) }),
+      "Where something lives in Avalon Flow, for a person to do it themselves: the place on web and phone for what they asked, as Avalon Flow's own map gives it. Only for what no tool of yours does. about: their words. A near list is not an answer: if none fits, say you couldn't find it.",
+    parameters: PlaceInput,
     success: PlaceResult,
     failure: KinChatError,
     failureMode: "return",
     dependencies: [McpInvocationContext, KinIdentity, SqlClient.SqlClient],
-  }).annotate(McpSchema.EnabledWhen, enabled),
+  })
+    .annotate(McpSchema.EnabledWhen, enabled)
+    .annotate(AcceptedUnadvertisedArguments, ["query"]),
 );
 
 const isKinChatError = Schema.is(KinChatError);
@@ -326,18 +564,34 @@ const isKinChatError = Schema.is(KinChatError);
 export const handlers = McpToolAccess.toLayer(KinPlaceToolkit, {
   kin_place: McpToolAccess.reads(
     Effect.fn("KinPlace.find")(
-      function* ({ about }) {
+      function* (input) {
+        const about = placeQueryText(input);
+        if (about === undefined)
+          return yield* new KinChatError({
+            reason: "invalid_state",
+            message: "Pass what the person asked about in about.",
+          });
         const lead = yield* resolveLead(yield* McpInvocationContext);
         const people = yield* peopleBehind(lead);
         const audience = people && (people.askers.size > 0 ? people.askers : people.readers);
         const [person] = audience?.size === 1 ? audience : [];
-        if (person === undefined) return findPlaces(about, "member");
+        const dealsOff = !(yield* sectionOnFor(lead.orgId, "deals"));
+        if (person === undefined) {
+          // No one person: the turn's readers below the owner level, and none known reads as none.
+          const team: Array<KinPersonId> = [];
+          for (const reader of people?.readers ?? [])
+            if ((yield* accessOf(lead.orgId, reader)) === "member") team.push(reader);
+          const withoutClients = !(yield* allSeeClients(lead.orgId, team));
+          return placeAnswer(about, "member", { withoutClients, dealsOff });
+        }
         const access = yield* accessOf(lead.orgId, person);
         const role =
           access === "member" && (yield* ledProjects(lead.orgId, person)).length > 0
             ? "lead"
             : (access ?? "member");
-        return findPlaces(about, role);
+        const teammate = role === "lead" || role === "member";
+        const withoutClients = teammate && !(yield* allSeeClients(lead.orgId, [person]));
+        return placeAnswer(about, role, { withoutClients, dealsOff });
       },
       Effect.mapError((error) =>
         isKinChatError(error)

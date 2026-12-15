@@ -124,7 +124,10 @@ function AddForm(props: {
       ? await (async () => {
           const started = await actions.signInNew(shown, view.services, kinSignInReturn());
           if (!started.ok) return started;
-          const response = await kinSignInInApp(started.value.authorizationUrl);
+          const response = await kinSignInInApp(
+            started.value.authorizationUrl,
+            started.value.signInId,
+          );
           if (response === null)
             return { ok: false as const, problem: "The sign-in was closed before it finished." };
           return actions.signInFinish(response);

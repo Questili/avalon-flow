@@ -19,7 +19,7 @@ export const kinOnlyConnectCopy = (gt: GT) =>
 
 /**
  * Hands a teammate's join link to the join screen instead of spending it in the pairing form. That
- * screen joins a new team at once and asks first only where this phone already stands with it.
+ * screen shows the host the link names and spends it only when the person presses Join.
  * False when the text is not a join link; one it can't use goes to `refuse`, or is thrown.
  */
 export function openJoinLink(

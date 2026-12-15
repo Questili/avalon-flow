@@ -259,7 +259,7 @@ export const KIN_CLIENTS = {
   show: "Show",
   lookedAfterBy: "Looked after by",
   lookedAfterMe: "Looked after by me",
-  anyone: "Anyone",
+  anyone: "Everyone",
   me: "Me",
   someone: "Someone…",
   order: "Within each: late first, then no next step, then by name.",
@@ -643,7 +643,7 @@ export function kinMineChoices(counts: {
   ];
 }
 
-/** The clients filter's side: Anyone is Everyone, the viewer is Mine; anyone else is neither. */
+/** The clients filter's side: "anyone" is Everyone, the viewer is Mine; anyone else is neither. */
 export function kinClientsSide(
   lookedAfter: KinClientsFilter["lookedAfter"],
   me: KinPersonId | null,
@@ -748,7 +748,7 @@ export function kinCampaignResultOpens(
   };
 }
 
-/** "Me", "Anyone", or whoever else was picked, as the filter's chip names it. */
+/** "Me", "Everyone", or whoever else was picked, as the filter's chip names it. */
 export function kinClientsLookedAfterLabel(
   who: KinClientsFilter["lookedAfter"],
   names: KinWorkNames,
@@ -940,8 +940,8 @@ export function kinClientsNothing(
       : {
           title: "They don't look after any yet",
           detail: prospects
-            ? "Show Anyone to see every client and prospect."
-            : resolve(msg("Show Anyone to see every client.")),
+            ? "Show Everyone to see every client and prospect."
+            : resolve(msg("Show Everyone to see every client.")),
           offerNew: false,
         };
   const shown = kinNothingShown("clients", scope);
@@ -1485,6 +1485,13 @@ export function kinClientOwes(
         : KIN_CLIENT_PAGE.overdueBy(kinTotalsText(overdue), party.oldestOverdueDays ?? 0),
   };
 }
+
+/**
+ * A client's Invoices and quotes row: how many invoices it opens, or "Nothing owed". What is owed
+ * and how late is the page's Owes line, so the row never says it again.
+ */
+export const kinClientInvoicesLine = (client: { readonly invoices: string } | undefined): string =>
+  client === undefined ? KIN_CLIENT_PAGE.nothingOwed : client.invoices;
 
 /**
  * What closing a client leaves behind, said before it happens: what it still owes stays in Money,

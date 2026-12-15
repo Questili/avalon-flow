@@ -145,6 +145,23 @@ export function visitProcess(
   for (const figure of Object.values(process.figures ?? {})) visitTerm(figure);
 }
 
+/** Steps that write into entries the team sees: a workflow on a private list may not take them. */
+const TEAM_WRITES: ReadonlySet<string> = new Set(["createEntry", "updateRecord", "linkRecords"]);
+export function writesTeamEntries(process: Process): boolean {
+  let found = false;
+  visitProcess(process, {
+    onTerm: () => {},
+    onStep: (step) => {
+      if ("action" in step && TEAM_WRITES.has(step.action)) found = true;
+    },
+  });
+  return found;
+}
+
+/** Whether it can go on once `list` ("list:…") is private: a date start on it, writing no team entry. */
+export const runsOnPrivateList = (process: Process, list: string) =>
+  process.start.when === "date" && process.start.list === list && !writesTeamEntries(process);
+
 export const PROCESS_LIMITS = {
   maxSteps: 500,
   maxActions: 50,

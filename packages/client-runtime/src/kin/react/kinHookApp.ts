@@ -50,17 +50,28 @@ export function makeKinLiveHooks<R, ER>(app: KinHookApp<R, ER>) {
     return { ...access, active: visible && active };
   }
 
-  function useKinMoneyLive<P extends KinMoneyPart>(target: KinScreenTarget, part: P) {
+  function useKinMoneyLive<P extends KinMoneyPart>(
+    target: KinScreenTarget,
+    part: P,
+    summaryOnly = false,
+  ) {
     const { environmentId, orgId } = target;
     const streamed = useAtomValue(kinClient.moneyStreamed({ environmentId, input: { orgId } }));
     const access = useKinLiveScope(target);
     if (streamed === false) return null;
     if (access.viewer === null)
       return { atom: access.atom, refresh: () => registry.refresh(access.atom) };
-    return kinReads.moneyLive(target, part, kinOwnerLevel(access.me.access), streamed, {
-      viewer: access.viewer,
-      active: access.active,
-    });
+    return kinReads.moneyLive(
+      target,
+      part,
+      kinOwnerLevel(access.me.access),
+      streamed,
+      {
+        viewer: access.viewer,
+        active: access.active,
+      },
+      summaryOnly,
+    );
   }
 
   return { useKinLiveScope, useKinMoneyLive };
@@ -78,6 +89,7 @@ export type KinUseOpenChat = () => (
 export type KinUseMoneyLive = <P extends KinMoneyPart>(
   target: KinScreenTarget,
   part: P,
+  summaryOnly?: boolean,
 ) => KinMoneyLiveRead<P> | null | undefined;
 
 /** Reads again when Work says something changed; `seq` is null while that isn't known. */

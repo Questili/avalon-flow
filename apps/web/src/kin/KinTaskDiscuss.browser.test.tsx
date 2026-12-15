@@ -148,6 +148,7 @@ const teammates = {
   leads: [],
   people: [
     {
+      key: `person:${priya}`,
       principal: { _tag: "person" as const, personId: priya },
       name: "Priya",
       avatar: { kind: "person" as const, seed: "person:priya" },
@@ -307,9 +308,9 @@ describe("a task's Discuss card", () => {
     await using screen = await render(card({ discussion: solo }), {
       router: "/kin/env-1/org-1/tasks",
     });
-    await userEvent.click(page.getByRole("button", { name: "A teammate" }));
+    await userEvent.click(page.getByRole("combobox", { name: "A teammate" }));
     await expect.element(page.getByPlaceholder("Search people", { exact: true })).toBeVisible();
-    await userEvent.click(page.getByRole("menuitem", { name: /Priya/ }));
+    await userEvent.click(page.getByRole("option", { name: /Priya/ }));
     await vi.waitFor(() => expect(at(screen)).toBe("/kin/env-1/org-1/chat-priya"));
     expect(host.calls).toEqual([{ orgId, key, direct: { personId: priya } }]);
     expect(appAtomRegistry.get(kinDraftAtom(draftKey))).toBe(`About ${key} (${title}): `);
@@ -322,8 +323,8 @@ describe("a task's Discuss card", () => {
     await using screen = await render(card({ discussion: solo }), {
       router: "/kin/env-1/org-1/tasks",
     });
-    await userEvent.click(page.getByRole("button", { name: "A teammate" }));
-    await userEvent.click(page.getByRole("menuitem", { name: /Priya/ }));
+    await userEvent.click(page.getByRole("combobox", { name: "A teammate" }));
+    await userEvent.click(page.getByRole("option", { name: /Priya/ }));
     await expect
       .element(page.getByRole("alert"))
       .toHaveTextContent(

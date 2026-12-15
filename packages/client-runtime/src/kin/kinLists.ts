@@ -328,6 +328,17 @@ export const kinListMissing = (
     ? { title: KIN_LISTS.listGone, detail: KIN_LISTS.goneDetail }
     : KIN_LISTS.onlyOwner;
 
+/** A list as people know it: its own name, else its id in words ("Credit notes"), never the id. */
+export function kinListName(
+  list: string,
+  defs: ReadonlyArray<Pick<KinListDefinition, "list" | "name">>,
+): string {
+  const named = defs.find((def) => def.list === list)?.name;
+  if (named) return named;
+  const words = list.replace(/[_-]+/g, " ").trim();
+  return words.charAt(0).toUpperCase() + words.slice(1);
+}
+
 // Money
 
 /** How many digits follow the point in `currency`: 2 for rupees, 0 for yen. */
@@ -2065,17 +2076,19 @@ export const kinListCanTogglePayments = (def: KinListDefinition) =>
   def.amount && !def.builtIn && def.list !== "invoices";
 
 /** Whether the list's settings offer opening it to the team: a company-made list that isn't sensitive. */
+/** Sharing a sensitive list lifts its label (the host's `teamListChange`), so it may be shared too. */
 export const kinListCanOpenToTeam = (
-  def: Pick<KinListDefinition, "list" | "builtIn" | "sensitive" | "team" | "bankRegister">,
-) => def.team === true || teamable(def);
+  def: Pick<KinListDefinition, "list" | "builtIn" | "team" | "bankRegister">,
+) => def.team === true || shareable(def);
+
+const shareable = (def: Pick<KinListDefinition, "list" | "builtIn" | "bankRegister">) =>
+  !def.builtIn &&
+  !(KIN_LISTS_NEVER_TEAM as ReadonlyArray<string>).includes(def.list) &&
+  !kinIsBankRegister(def);
 
 const teamable = (
   def: Pick<KinListDefinition, "list" | "builtIn" | "sensitive" | "bankRegister">,
-) =>
-  !def.builtIn &&
-  !def.sensitive &&
-  !(KIN_LISTS_NEVER_TEAM as ReadonlyArray<string>).includes(def.list) &&
-  !kinIsBankRegister(def);
+) => shareable(def) && !def.sensitive;
 
 /** A team list the host accepts on Work create, apart from the archive check. */
 export const kinListOpenToTeam = (

@@ -361,7 +361,7 @@ export const KIN_CHATS_SETTLED = "Settled";
 
 /** Beside the Settled heading: what it holds, with the viewer's own interval since the newest message. */
 export const kinChatsSettledLine = (hours: KinChatsSettleAfterHours) =>
-  hours <= 0 ? msg("Chats you've read") : msg`Read chats with nothing new for ${{ hours }} hours`;
+  hours <= 0 ? msg("Chats you've read") : msg`Read, nothing new for ${{ hours }} hours`;
 
 /** Before the first line of what the viewer typed in a chat and hasn't sent, on this device. */
 export const KIN_CHATS_DRAFT = msg({

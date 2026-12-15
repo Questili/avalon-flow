@@ -1,5 +1,4 @@
 import {
-  KIN_SENSITIVE_FIELDS,
   KIN_RECORD_CHANGES_CAP,
   KinChatError,
   type KinOrgId,
@@ -118,6 +117,7 @@ import {
   recordFieldAccess,
   seesProjectTerms,
   placesOf,
+  allSeeClients,
   teamLists,
   teamSeq,
   teamVisible,
@@ -942,7 +942,6 @@ export const shownRecords = Effect.fn("KinWork.shownRecords")(function* (
 });
 
 /** A client's terms and tax details: the owner level's, now and in its changes. */
-const CONTACT_DETAILS: ReadonlySet<string> = new Set(KIN_SENSITIVE_FIELDS.contacts);
 const OWNERS_CLIENT_FIELDS: ReadonlySet<string> = new Set([
   "terms",
   "gstin",
@@ -1287,39 +1286,25 @@ const shownTo = Effect.fn("KinWork.shownTo")(function* (
   const { personId } = viewer.person;
   const number = seq ?? (yield* teamSeq(detail.orgId, personId).pipe(workFailure));
   const whole = !plainTask(row, yield* ledIds(viewer));
-  // A client's terms and tax details are the owner's, whoever else sees its name; a contact's email
-  // and phone reach those with the Clients place, not a project's lead alone.
+  const party = whole && (row.registerId === "clients" || row.registerId === "contacts");
+  const clientsOn = party && (yield* allSeeClients(detail.orgId, [personId]).pipe(workFailure));
+  // Without Clients, a client or contact is its name, as their Clients page shows it
+  // (`Clients.party`); with it, a client's terms and tax details stay the owner's.
   const { fields: _fields, ...unfielded } = detail;
-  const named = () => {
-    const {
-      email: _email,
-      phone: _phone,
-      emails: _emails,
-      phones: _phones,
-      ...rest
-    } = detail.fields ?? {};
-    return {
-      ...detail,
-      fields: rest,
-      changes: detail.changes.map((change) => ({
-        ...change,
-        fields: change.fields.filter((one) => !CONTACT_DETAILS.has(one.field)),
-      })),
-    };
-  };
-  const shown =
-    whole && row.registerId === "clients"
-      ? {
-          ...unfielded,
-          changes: detail.changes.flatMap((change) => {
-            const fields = change.fields.filter((one) => !OWNERS_CLIENT_FIELDS.has(one.field));
-            return change.kind === "updated" && fields.length === 0 ? [] : [{ ...change, fields }];
-          }),
-        }
-      : whole &&
-          row.registerId === "contacts" &&
-          !(yield* placesOf(detail.orgId, personId).pipe(workFailure)).clients
-        ? named()
+  const shown = !party
+    ? detail
+    : !clientsOn
+      ? { ...unfielded, notes: "", links: [], changes: [] }
+      : row.registerId === "clients"
+        ? {
+            ...unfielded,
+            changes: detail.changes.flatMap((change) => {
+              const fields = change.fields.filter((one) => !OWNERS_CLIENT_FIELDS.has(one.field));
+              return change.kind === "updated" && fields.length === 0
+                ? []
+                : [{ ...change, fields }];
+            }),
+          }
         : detail;
   const sheet = yield* teamDetail(
     whole && row.registerId === "work"

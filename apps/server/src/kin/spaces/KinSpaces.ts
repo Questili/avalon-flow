@@ -183,6 +183,11 @@ const editorOnly = new KinChatError({
   message:
     "Only the owner, a co-owner or a Space editor can change this team layout or its fields.",
 });
+const editorReadsOnly = new KinChatError({
+  reason: "not_allowed",
+  message:
+    "Only the owner, a co-owner or a Space editor reads the team layout. Read their own view instead.",
+});
 const notHere = new KinChatError({ reason: "not_allowed", message: REFUSAL_WORDS.ownerOnly });
 const accessEnded = new KinChatError({
   reason: "not_allowed",
@@ -462,6 +467,8 @@ interface LoadedList {
     private: boolean;
   };
   readonly opened?: KinSpaceRow | undefined;
+  /** Custom-list sensitive/money columns actually present for this viewer (never on wire). */
+  readonly hiddenColumns?: ReadonlyArray<string>;
   /** Every key this reader may see in the list, built on first need. */
   keys?: ReadonlySet<string>;
 }
@@ -2089,6 +2096,40 @@ const missingCounts = (
   return counts.length > 0 ? counts : undefined;
 };
 
+const hasHiddenValue = (row: KinSpaceRow, columns: ReadonlyArray<string>): boolean =>
+  columns.some((key) => {
+    const value = row.values[key];
+    return value !== undefined && value !== null && value !== "";
+  });
+
+const usedHiddenFields = (
+  list: LoadedList,
+  fields: ReadonlyArray<string | undefined>,
+): ReadonlyArray<string> => {
+  if (list.hiddenColumns === undefined || list.hiddenColumns.length === 0) return [];
+  const hidden = new Set(list.hiddenColumns);
+  const used: Array<string> = [];
+  for (const field of fields) {
+    if (field !== undefined && hidden.has(field) && !used.includes(field)) used.push(field);
+  }
+  return used;
+};
+
+const partSensitive = (
+  list: LoadedList,
+  kept: ReadonlyArray<KinSpaceRow>,
+  source: KinSpaceSource,
+  fields: ReadonlyArray<string | undefined>,
+): boolean => {
+  if (kept.some((row) => row.sensitive === true)) return true;
+  if (list.hiddenColumns === undefined || list.hiddenColumns.length === 0) return false;
+  const whereHidden = usedHiddenFields(list, source.where?.map((clause) => clause.field) ?? []);
+  if (whereHidden.length > 0 && list.rows.some((row) => hasHiddenValue(row, whereHidden)))
+    return true;
+  const used = usedHiddenFields(list, [...fields, source.sort?.field]);
+  return used.length > 0 && kept.some((row) => hasHiddenValue(row, used));
+};
+
 const summariesForPages = Effect.fn("KinSpaces.summariesForPages")(function* (
   pages: ReadonlyArray<{ readonly page: KinSpacePage; readonly param?: string }>,
   lists: ReadonlyArray<LoadedList>,
@@ -2121,11 +2162,20 @@ const summariesForPages = Effect.fn("KinSpaces.summariesForPages")(function* (
         const list = focused.find((one) => one.list === block.source.list);
         if (list === undefined) continue;
         const kept = sourceRowsCached(cache, block.source, list, context, true);
-        if (!hasSensitive && kept.some((row) => row.sensitive === true)) hasSensitive = true;
         const groupBy =
           block.layout === "board"
             ? (block.groupBy ?? list.fields.find(kinSpaceFits.group)?.name)
             : block.groupBy;
+        if (
+          !hasSensitive &&
+          partSensitive(list, kept, block.source, [
+            ...block.columns,
+            block.total,
+            groupBy,
+            block.layout === "calendar" ? block.dateField : undefined,
+          ])
+        )
+          hasSensitive = true;
         const sumField = block.total;
         const currency =
           sumField === undefined ? null : kinSpaceCurrencyOf({ op: "sum", field: sumField }, kept);
@@ -2186,15 +2236,16 @@ const summariesForPages = Effect.fn("KinSpaces.summariesForPages")(function* (
         const list = listByName.get(block.source.list);
         if (list === undefined) continue;
         const kept = sourceRowsCached(cache, block.source, list, context, false);
-        if (!hasSensitive && kept.some((row) => row.sensitive === true)) hasSensitive = true;
         const sumField = block.agg.op === "sum" ? block.agg.field : undefined;
+        const along = block.type === "chart" ? block.axis : block.groupBy;
+        if (!hasSensitive && partSensitive(list, kept, block.source, [sumField, along]))
+          hasSensitive = true;
         const currency = kinSpaceCurrencyOf(block.agg, kept);
         const sums = kinSpaceAggregate(block.agg, kept, currency);
         const unseen =
           sumField !== undefined &&
           kept.length > 0 &&
           kept.every((row) => kinSpaceValueKey(row.values[sumField]) === null);
-        const along = block.type === "chart" ? block.axis : block.groupBy;
         const groups =
           along === undefined
             ? undefined
@@ -2421,7 +2472,7 @@ export const viewWithMeta = Effect.fn("KinSpaces.viewWithMeta")(function* (
   const person = yield* personIn(people, orgId);
   const audience = authoring?.team ? TEAM : person.personId;
   if (authoring?.team && !(yield* teamRights(orgId, input.space, person.personId)).edit)
-    return yield* editorOnly;
+    return yield* editorReadsOnly;
   const now$ = yield* current(orgId, input.space, audience);
   if (authoring?.team && now$.archived && !(yield* ownerLevel(orgId, person.personId)))
     return yield* unknownSpace;
@@ -2601,15 +2652,8 @@ export const viewWithMeta = Effect.fn("KinSpaces.viewWithMeta")(function* (
     hasSensitive = summarized.hasSensitive || listSensitive || openedSensitive;
   }
   const processes =
-    viewer._tag === "ownerLevel" &&
-    !viewer.keyed &&
-    !now$.archived &&
-    (!forOutline || authoring) &&
-    (yield* ownerLevel(orgId, person.personId))
-      ? yield* Processes.cards(
-          { orgId, personId: person.personId, space: input.space },
-          forOutline ? "maker" : "owners",
-        )
+    !now$.archived && (!forOutline || authoring) && (yield* seesWorkflows(viewer, person))
+      ? yield* Processes.cards({ orgId, personId: person.personId, space: input.space }, "owners")
       : [];
   return {
     hasSensitive,
@@ -3028,6 +3072,30 @@ export const list = Effect.fn("KinSpaces.list")(function* (
 ) {
   const { person, spaces } = yield* listedSpaces(people, orgId, yield* viewerFor(people, orgId));
   return { spaces, bar: yield* Bar.forViewer(person, spaces) };
+}, settled);
+
+/**
+ * Whether a Space shows this person its workflows: owner level sees every shared one there with
+ * its maker (`Processes.saved` "owners"); anyone else sees none. Their Chief reads the same set.
+ */
+export const seesWorkflows = Effect.fn("KinSpaces.seesWorkflows")(function* (
+  viewer: KinViewer,
+  person: PersonIdentity,
+) {
+  return (
+    viewer._tag === "ownerLevel" &&
+    !viewer.keyed &&
+    (yield* ownerLevel(person.orgId, person.personId))
+  );
+});
+
+export const openSpacesFor = Effect.fn("KinSpaces.openSpacesFor")(function* (
+  people: ReadonlyArray<PersonIdentity>,
+  orgId: KinOrgId,
+  viewer: KinViewer,
+) {
+  const { spaces } = yield* listedSpaces(people, orgId, viewer, { all: true });
+  return spaces.map(({ id, name }) => ({ id, name }));
 }, settled);
 
 export const listForExport = Effect.fn("KinSpaces.listForExport")(function* (

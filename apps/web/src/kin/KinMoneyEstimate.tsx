@@ -67,7 +67,7 @@ export function KinEstimateText(props: {
       >
         {props.text}
       </PopoverTrigger>
-      <PopoverPopup width="sm" padding="compact">
+      <PopoverPopup width="sm" padding="compact" touchBackdrop>
         <div className="flex flex-col gap-1.5 text-xs">
           <p className="font-medium text-foreground">{KIN_CURRENCY.estimate}</p>
           {basis.map((line) => (

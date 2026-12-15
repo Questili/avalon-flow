@@ -22,13 +22,17 @@ export function appLinks(env: {
     );
   }
 
+  const appID = teamId ? `${teamId}.${packageName}` : undefined;
   return {
     "apple-app-site-association.json": {
+      // Invites open the app here instead of by its scheme, which any app can claim.
       applinks: {
-        details: teamId
-          ? [{ appIDs: [`${teamId}.${packageName}`], components: [{ "/": "/threads/*" }] }]
+        details: appID
+          ? [{ appIDs: [appID], components: [{ "/": "/threads/*" }, { "/": "/kin/join" }] }]
           : [],
       },
+      // Lets the app's sign-in sheet end at /kin-oauth on this host; no other app can.
+      webcredentials: { apps: appID ? [appID] : [] },
     },
     "assetlinks.json":
       fingerprints.length > 0

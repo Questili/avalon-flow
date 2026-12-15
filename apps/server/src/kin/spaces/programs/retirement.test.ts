@@ -297,6 +297,12 @@ it.effect("refuses to edit a workflow that is on or still has pending runs", () 
   ),
 );
 
+const datedOn = (list: `list:${string}`): Process => ({
+  name: "Check before the date",
+  start: { when: "date", list, field: "checkBy", days: -1 },
+  steps: [{ action: "createTask", with: { title: "Invented: check the desk" } }],
+});
+
 it.effect("archiving a list pauses its triggers and nested writes, not unrelated workflows", () =>
   run((ctx) =>
     Effect.gen(function* () {
@@ -306,7 +312,10 @@ it.effect("archiving a list pauses its triggers and nested writes, not unrelated
         autoPrefix: true,
         team: true,
         name: "Equipment Checks",
-        fields: [{ label: "Desk", type: "text" }],
+        fields: [
+          { label: "Desk", type: "text" },
+          { label: "Check by", type: "date" },
+        ],
       });
       yield* defineList(orgId, shared, 0);
       const list = `list:${shared.id}`;
@@ -328,7 +337,8 @@ it.effect("archiving a list pauses its triggers and nested writes, not unrelated
         name: "Unrelated",
         steps: [{ action: "createTask", with: { title: list } }],
       });
-      for (const flow of [watch, write, other]) {
+      const dated = yield* draft(ctx, datedOn(`list:${shared.id}`));
+      for (const flow of [watch, write, other, dated]) {
         yield* control(person(ctx), { ...flow, action: "activate", requestId: flow.id });
       }
       const rev = (yield* listDef(orgId, shared.id))!.rev;
@@ -337,7 +347,7 @@ it.effect("archiving a list pauses its triggers and nested writes, not unrelated
       yield* Effect.flip(change(true, rev + 1));
       assert.strictEqual((yield* stored(ctx, watch.id))?.status, "active");
       const archived = yield* change(true, rev);
-      for (const flow of [watch, write]) {
+      for (const flow of [watch, write, dated]) {
         assert.deepStrictEqual(yield* stored(ctx, flow.id), {
           status: "paused",
           rev: 3,
@@ -368,6 +378,46 @@ it.effect("archiving a list pauses its triggers and nested writes, not unrelated
           requestId: "resume" + flow.id,
         });
       }
+    }),
+  ),
+);
+
+it.effect("closing a team list pauses the workflows that use it, not unrelated ones", () =>
+  run((ctx) =>
+    Effect.gen(function* () {
+      const { orgId, personId } = ctx;
+      const people = [{ _tag: "person" as const, orgId, personId }];
+      const shared = yield* proposalFor(orgId, {
+        autoPrefix: true,
+        team: true,
+        name: "Equipment Checks",
+        fields: [
+          { label: "Desk", type: "text" },
+          { label: "Check by", type: "date" },
+        ],
+      });
+      yield* defineList(orgId, shared, 0);
+      const list = `list:${shared.id}`;
+      const watch = yield* draft(ctx, {
+        ...reviewed,
+        name: "Watch checks",
+        start: { when: "created", list },
+      });
+      const other = yield* draft(ctx, {
+        ...reviewed,
+        name: "Unrelated",
+        steps: [{ action: "createTask", with: { title: list } }],
+      });
+      // A date workflow that only makes tasks goes on with the list private, as an owner-level one.
+      const dated = yield* draft(ctx, datedOn(`list:${shared.id}`));
+      for (const flow of [watch, other, dated])
+        yield* control(person(ctx), { ...flow, action: "activate", requestId: flow.id });
+      const rev = (yield* listDef(orgId, shared.id))!.rev;
+      yield* updateList(people, { orgId, list: shared.id, rev, team: false });
+      assert.strictEqual((yield* stored(ctx, watch.id))?.status, "paused");
+      assert.strictEqual((yield* stored(ctx, other.id))?.status, "active");
+      assert.strictEqual((yield* stored(ctx, dated.id))?.status, "active");
+      assert.include((yield* card(ctx, dated.id))?.summary, "It watches a private list");
     }),
   ),
 );

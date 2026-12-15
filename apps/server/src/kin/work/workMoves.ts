@@ -112,12 +112,18 @@ export const placeMoves = Effect.fn("KinWork.placeMoves")(function* (input: {
   readonly ownerLevel: boolean;
   readonly filter: QueryInput;
   readonly at: number;
+  readonly preloaded?:
+    | {
+        readonly moveRows?: ReadonlyArray<MoveRow> | undefined;
+        readonly heldZone?: string | undefined;
+      }
+    | undefined;
 }) {
   const { orgId, personId, at } = input;
   const records = yield* KinRecords;
   const { states: _states, late: _late, open: _open, ...rest } = input.filter;
   const filter: QueryInput = { ...rest, open: true, at };
-  const light = yield* records.moveRows(orgId, filter);
+  const light = input.preloaded?.moveRows ?? (yield* records.moveRows(orgId, filter));
   const cards = yield* waitingCards(orgId, personId, light).pipe(workFailure);
   const unreadDiscussions = yield* unreadTaskChats(
     orgId,
@@ -128,7 +134,7 @@ export const placeMoves = Effect.fn("KinWork.placeMoves")(function* (input: {
   // Today's asks where each of the reader's own tasks stands: they keep it in Needs you, and
   // the same ones draw the row's note.
   const mineAll = light.filter((row) => row.ownerKind === "person" && row.ownerId === personId);
-  const heldZone = yield* ownerZone(orgId).pipe(workFailure);
+  const heldZone = input.preloaded?.heldZone ?? (yield* ownerZone(orgId).pipe(workFailure));
   const asked = yield* askedOf(
     orgId,
     personId,

@@ -40,13 +40,25 @@ export const backgroundModel = Schema.optionalKey(Schema.NullOr(ModelSelection))
 export const backgroundModelPatch = Schema.optionalKey(
   Schema.Union([backgroundModel.schema, Schema.Literal("default")]),
 );
-/** Hidden models the provider refused here, with when (epoch ms); un-hiding one clears it. */
-export const refusedModelTimes = Schema.optionalKey(Schema.Record(Schema.String, Schema.Number));
+/**
+ * Why a model was refused: "list" when its provider's full model list lacked it, "provider" when
+ * the provider turned a launched turn away. A refusal stored without one reads as "provider".
+ */
+export const ModelRefusalKind = Schema.Literals(["list", "provider"]);
+export type ModelRefusalKind = typeof ModelRefusalKind.Type;
+/** Hidden models refused here, with when (epoch ms) and why; un-hiding one clears both. */
+export const refusalFields = {
+  refusedAt: Schema.optionalKey(Schema.Record(Schema.String, Schema.Number)),
+  refusedKind: Schema.optionalKey(Schema.Record(Schema.String, ModelRefusalKind)),
+};
 export const hiddenModelPatch = <Fields extends Schema.Struct.Fields>(fields: Fields) =>
   Schema.Struct({
     ...fields,
     hidden: Schema.Boolean,
     refusedAt: Schema.optionalKey(Schema.Number),
+    refusalKind: Schema.optionalKey(ModelRefusalKind),
+    /** Un-hides only a model refused for this reason, never the owner's own hide. */
+    ifRefusedBy: Schema.optionalKey(ModelRefusalKind),
   });
 
 export const kinServerSettingsFields = {

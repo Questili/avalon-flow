@@ -258,7 +258,7 @@ export function KinChatPinsStrip(props: {
                 </>
               )}
             </PopoverTrigger>
-            <PopoverPopup align="end" width="md" padding="compact">
+            <PopoverPopup align="end" width="md" padding="compact" touchBackdrop>
               <div className="px-1 pb-2">
                 <PopoverTitle>{KIN_PINS_COPY.sheetTitle}</PopoverTitle>
               </div>

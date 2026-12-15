@@ -33,6 +33,7 @@ import { kinFilesCannotOpen, kinFilesChatFetch, kinFilesChatOpen } from "../stat
 import { useKinHostAt } from "../state/useKinHost";
 import { useKinOpenChat } from "../state/useKinOpenChat";
 import { KinAvatar } from "./KinAvatar";
+import { kinLines, useKinTextGrows } from "./kinTextGrows";
 
 /**
  * Send to chat: the chats this person can post in; `send` puts a copy in the picked chat's box,
@@ -57,6 +58,7 @@ export function KinSendToChatSheet(props: {
   const inboxResult = useAtomValue(kinClient.inbox({ environmentId, input: {} }));
   const openChat = useKinOpenChat();
   const [pending, setPending] = useState<KinChatId | null>(null);
+  const grows = useKinTextGrows();
   const [problem, setProblem] = useState<string | null>(null);
   const [asking, setAsking] = useState<{
     readonly chat: KinPinnableChat;
@@ -146,7 +148,11 @@ export function KinSendToChatSheet(props: {
               className="min-h-11 flex-row items-center gap-3 border-b border-border py-3 active:opacity-70"
             >
               <KinAvatar avatar={chat.avatar} size="small" />
-              <Text textRole="body" numberOfLines={1} className="min-w-0 flex-1 text-foreground">
+              <Text
+                textRole="body"
+                numberOfLines={kinLines(1, grows)}
+                className="min-w-0 flex-1 text-foreground"
+              >
                 {chat.title}
               </Text>
               {pending === chat.chatId ? <AppActivityIndicator size="small" /> : null}

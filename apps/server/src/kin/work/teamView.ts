@@ -16,6 +16,7 @@ import {
   type KinWorkPrincipal,
 } from "@t3tools/contracts";
 import { spacedName } from "./nameMatch.ts";
+import { sectionOnFor } from "../shell/KinShell.ts";
 import * as Effect from "effect/Effect";
 import * as SqlClient from "effect/sql/SqlClient";
 import type * as Statement from "effect/sql/Statement";
@@ -35,6 +36,7 @@ import {
   keySensitive,
   keyWithheld,
   notFound,
+  ownerOnly,
   type RecordRow,
   samePrincipal,
   sensitiveNow,
@@ -77,7 +79,7 @@ const placeOn = (
   place: "sees_clients" | "sees_docs" | "sees_money",
 ) =>
   sql`EXISTS (SELECT 1 FROM kin_people sp WHERE sp.org_id = r.org_id AND sp.person_id = ${typeof personId === "string" ? stableBinding(sql, personId) : personId}
-    AND sp.${sql.literal(place)} = 1)`;
+    AND sp.${sql.literal(place)} = 1 AND sp.removed_at IS NULL)`;
 
 const listMoneyFor = (
   sql: SqlClient.SqlClient,
@@ -592,6 +594,27 @@ const docOpen = (
 ) => sql`(${docOwnOpen(sql, personId, keptImages)} AND ${placeOpen(sql, personId)})`;
 
 /**
+ * Whether doc `recordId` is open below owner level under the one doc rule (`docOpen`): either to a
+ * plain member by its place and flags (even before teammates join) or to any current non-owner
+ * person in the company (such as a Money teammate or a draft's own writer).
+ */
+export const docOpenBelowOwner = Effect.fn("KinTeamView.docOpenBelowOwner")(function* (
+  orgId: KinOrgId,
+  recordId: string,
+) {
+  const sql = yield* SqlClient.SqlClient;
+  const rows = yield* sql<{ ok: number }>`SELECT 1 AS ok FROM kin_records r
+    WHERE r.org_id = ${orgId} AND r.record_id = ${recordId} AND r.register_id = 'docs'
+      AND (${docOpen(sql, sql`''`)}
+        OR EXISTS (SELECT 1 FROM kin_people p
+          WHERE p.org_id = r.org_id AND p.removed_at IS NULL
+            AND NOT ${sql.literal(isOwnerLevelSql("p"))}
+            AND ${docOpen(sql, sql`p.person_id`)}))
+    LIMIT 1`;
+  return rows.length > 0;
+});
+
+/**
  * A team list adds its unlabelled entries from its opening on; it takes nothing the older rule
  * gives. A doc is seen by the one rule for docs (`docOpen`).
  */
@@ -825,9 +848,10 @@ export const placesOf = Effect.fn("KinTeamView.placesOf")(function* (
   const sql = yield* SqlClient.SqlClient;
   const [row] = yield* sql<{ clients: number; money: number }>`SELECT
       sees_clients AS clients, sees_money AS money
-    FROM kin_people WHERE org_id = ${orgId} AND person_id = ${personId}`;
+    FROM kin_people WHERE org_id = ${orgId} AND person_id = ${personId} AND removed_at IS NULL`;
   const leads = yield* ledProjects(orgId, personId);
-  const lead = leads.length > 0;
+  // Removed, they have no place, whatever project still names them.
+  const lead = row !== undefined && leads.length > 0;
   return {
     clients: row?.clients === 1,
     money: row?.money === 1,
@@ -889,6 +913,21 @@ export const viewReadsWhole = Effect.fn("KinTeamView.readsWhole")(function* (
     const led = yield* ledProjects(orgId, person);
     if (!led.some((project) => project.recordId === projectId)) return false;
   }
+  return true;
+});
+
+/**
+ * Whether these people read clients' details: the company's Clients section on and each one's
+ * Clients switch. None reads nothing. Without it, a project they lead shows its client and
+ * contacts by name only (`ownerClients.ts` `party`).
+ */
+export const allSeeClients = Effect.fn("KinTeamView.allSeeClients")(function* (
+  orgId: KinOrgId,
+  people: ReadonlyArray<KinPersonId>,
+) {
+  const ids = [...new Set(people)];
+  if (ids.length === 0 || !(yield* sectionOnFor(orgId, "clients"))) return false;
+  for (const person of ids) if (!(yield* placesOf(orgId, person)).clients) return false;
   return true;
 });
 
@@ -1487,10 +1526,8 @@ const teamFactsOf = Effect.fn("KinTeamView.facts")(function* (
           AND r.record_id IN ${sql.in([...new Set(recordIds)])} AND ${personSees(sql, personId)}
         ORDER BY r.record_id`;
   const byId = new Map(seen.map((row) => [row.recordId, row]));
-  const [switched] = yield* sql<{ on: number }>`SELECT sees_clients AS "on" FROM kin_people
-    WHERE org_id = ${orgId} AND person_id = ${personId}`;
   const clients = {
-    on: switched?.on === 1,
+    on: yield* allSeeClients(orgId, [personId]),
     seen: yield* teamClients(orgId, personId, [
       ...partyIds,
       ...seen.flatMap((row) => (row.partyId === null ? [] : [row.partyId])),
@@ -1538,6 +1575,15 @@ const teamListEdit = (facts: TeamFacts, write: TeamWrite) => {
  */
 const teamRule = (facts: TeamFacts, write: TeamWrite): KinChatError | undefined => {
   if (!facts.member) return noLongerTeam;
+  // Without Clients, a client and its contacts are names they change nothing of, as their Clients
+  // page refuses (`memberParty`); holding the record doesn't change that.
+  const list =
+    write.row === undefined
+      ? typeof write.input.list === "string"
+        ? write.input.list
+        : "work"
+      : facts.seen?.registerId;
+  if (!facts.clients.on && (list === "clients" || list === "contacts")) return ownerOnly;
   if (facts.seen?.teamList === 1) return teamListEdit(facts, write);
   if (write.changes && withOnly(facts)) return WITH_REFUSED;
   // Who is on a task besides its holder is set by whoever may change the task.
@@ -2060,18 +2106,26 @@ export const leadsEntryProject = (sql: SqlClient.SqlClient, viewer: KinViewer) =
   sql`EXISTS (SELECT 1 FROM kin_records p WHERE p.org_id = r.org_id
     AND p.record_id = r.project_id AND p.register_id = 'projects' AND ${leadsProject(sql, viewer, "p")})`;
 
+/** `allSeeClients` in SQL for `r`'s company: its Clients section on and each person's switch. */
 export const clientsPlaceSeenBy = (sql: SqlClient.SqlClient, viewer: KinViewer) =>
   viewer._tag === "ownerLevel"
     ? sql`1 = 1`
-    : sql.and(viewer.people.map((person) => placeOn(sql, person, "sees_clients")));
+    : viewer.people.length === 0
+      ? sql`0 = 1`
+      : sql.and([
+          sql`NOT EXISTS (SELECT 1 FROM kin_company_shell sh, json_each(sh.shell_json) j
+          WHERE sh.org_id = r.org_id AND json_extract(j.value, '$.id') = 'clients'
+            AND json_extract(j.value, '$.on') = 0)`,
+          ...viewer.people.map((person) => placeOn(sql, person, "sees_clients")),
+        ]);
 
-/** `r`'s notes as its page shows them: a project's to its lead, a client's with Clients on. */
+/** `r`'s notes as its page shows them: a project's to its lead, a client's or contact's with Clients. */
 export const notesSeenBy = (sql: SqlClient.SqlClient, viewer: KinViewer) =>
   viewer._tag === "ownerLevel"
     ? sql`r.notes`
     : sql`CASE
         WHEN r.register_id = 'projects' AND NOT ${leadsProject(sql, viewer)} THEN ''
-        WHEN r.register_id = 'clients' AND NOT ${clientsPlaceSeenBy(sql, viewer)} THEN ''
+        WHEN r.register_id IN ('clients', 'contacts') AND NOT ${clientsPlaceSeenBy(sql, viewer)} THEN ''
         ELSE r.notes
       END`;
 

@@ -10,8 +10,10 @@ A coding agent you set up earlier has Avalon Flow under the name `kin` in its se
 working, so there is no need to add it again under the new name.
 
 On your phone, open **Settings → Spaces → Bottom bar** to choose up to three tabs between **Chats** and
-**Files**. Remove a tab to make room, add a place or Space, use the arrows to reorder it, then
-save. To open something you left off the bar, go to **Chats → All spaces**.
+**Files**: Tasks, Money, Clients, Prospects, a list or any Space you can open. Remove a tab to make
+room, add one, use the arrows to reorder it, then save. You can also ask your agent in your own chat
+("put Prospects on my bar", "move Money first"). To open something you left off the bar, go to
+**Chats → All spaces**.
 
 To search without leaving Chats, pull down at the top of the list. Tap the search field and enter a conversation name. To find work, search in its Space. In Files, open **Recent files** for the latest updates across folders.
 
@@ -23,8 +25,8 @@ On the web and desktop, **Chats** and **Files** sit at the top of the sidebar. U
 the ones on your bar, in its order, and every other Space you can open is under **More spaces**, open until you arrange a bar of your own. Pin
 or unpin a Space from its **…** menu, or move a pinned one up or down; it's the same bar as on your
 phone. The **…** beside **Spaces** takes you back to the team default, and lets owners and co-owners
-make their order the team default. **Scheduled** and **Lists** sit below them. In a narrow window, open the sidebar from
-the menu at the top left. `⌘1` to `⌘5` (`Ctrl` on Windows and Linux) open Chats, Tasks, Money,
+make their order the team default. **Scheduled** and **Lists** sit below them. In a narrow window,
+your bar sits at the bottom of the screen, and the menu at the top left opens the sidebar. `⌘1` to `⌘5` (`Ctrl` on Windows and Linux) open Chats, Tasks, Money,
 Clients and Files. The **+** beside Spaces opens your chat with your Chief of staff, where you can
 ask for a new Space. Archived Spaces stay under **Archived**. See [Spaces](#spaces).
 **Settings** is the gear at the bottom left on the web and the desktop app, and the gear on Chats on
@@ -40,9 +42,10 @@ On the web and desktop, Settings has **You** (your profile, notifications and ap
 Recommendations); **Workspace** (Company details, Sections and Deals); Connections; and **Activity &
 host** (What Avalon Flow checked and Avalon Flow's computer). Every member has a
 **Company** group with What Avalon Flow checked (watches on their own things) and Connections (their
-own mailbox), plus Deals (read-only) when they have **Can see Clients**. On the
-computer Avalon Flow runs on, **This computer** holds the app's own settings, such as providers and models,
-and how much of each provider's usage your agents have spent.
+own mailbox), plus Deals (read-only) when they have **Can see Clients**. The owner also has **This
+computer**: **AI accounts** your agents run on, **Sharing & access** (what is connected to the
+computer, and its pairing links), and how much of each provider's usage your agents have spent. **Get help** is at the
+bottom of the list for everyone.
 
 ## Getting started
 
@@ -51,17 +54,38 @@ Setting up a new company? Start with [Your company's first day](./kin-first-day.
 ### Joining a team
 
 Someone who runs the company sends you a join link. Open it in a browser, or in the Avalon Flow phone app:
-tap **Join a team** to paste the link or scan the invitation QR code. To pair a phone with a
+tap **Join a team** to paste the link or scan the invitation QR code. In the desktop app, paste it
+under **Paste your join link**. To pair a phone with a
 computer you run instead, tap **Connect my computer** and use the pairing code from **Settings →
 Sharing & access → Authorized clients** on that computer.
 
 A join link works once and lasts a week. If yours has expired or was used, ask for a new one.
 
+### The desktop app
+
+Download it for macOS, Windows or Linux from
+[Avalon Flow's releases](https://github.com/Questili/avalon-flow/releases/latest), and open it with
+your join link.
+
+The app isn't signed yet, so the first time you open it:
+
+- **macOS:** drag Avalon Flow to Applications and open it. When macOS says it can't verify it, choose
+  **Done**, open **System Settings → Privacy & Security**, choose **Open Anyway** under Security and
+  confirm. Later opens work normally.
+- **Windows:** when the installer says "Windows protected your PC", choose **More info**, then
+  **Run anyway**.
+- **Linux:** make the AppImage executable (`chmod +x Avalon-Flow-*.AppImage`) and run it. Ubuntu 24.04
+  needs `sudo apt install libfuse2t64` first.
+
+It doesn't update itself. To update, download the new version from the same page and install it over
+the old one; your data stays.
+
 ### Your devices
 
-Once you're in, you add your other devices yourself. Open **Your devices** (under your name on the
-web, in **Settings** on the phone) and choose **Link a device**. Avalon Flow shows a link and a QR code that
-work once, for 10 minutes. Scan the QR code with the new phone, or open the link in the new
+Once you're in, you add your other devices yourself. Open **Your devices** (on the web, **Settings →
+Profile**; on the phone, **Settings → This phone → Your devices**) and choose **Link a device**.
+Avalon Flow shows a link and a QR code that work once, for 10 minutes; the owner's link works once, for
+a few minutes. On a phone, the owner makes the link on the web instead. Scan the QR code with the new phone, or open the link in the new
 browser. Each time a device is linked, Avalon Flow tells you in your chat with the Team agent; without a
 Team agent, in your direct chats. Your phones with notifications on also get an alert, when phone
 alerts are set up for your team's Avalon Flow. If no notice reaches you, check **Your devices** for any
@@ -70,23 +94,27 @@ you didn't add.
 A linked device stays signed in while you use it; one left unused for 30 days signs out, and you
 link it again the same way. You can link as many devices as you like. Remove a device from the same list to
 sign out only that device, cancel any open one-time device links it made, and end any coding agent
-keys made on it, without signing out your other devices. Signing a device out from **Sharing & access** does the same. If you're the owner, one of your own devices signed out this way can't link again until you let it back in: **Let back in** on it under **Your devices** in **Settings → Profile** (on a phone, **Settings → This phone**). Then a new device link works as usual; a device still signed in to your T3 Connect account can also sign in again through it without one. On a phone, **Sign out of** your team under **Settings → This phone** forgets the team on that
+keys made on it, without signing out your other devices. An owner's device is the exception: a link it
+made stays usable until it runs out a few minutes later. Signing a device out from **Sharing & access** does the same. If you're the owner, one of your own devices signed out this way can't link again until you let it back in: **Let back in** on it under **Your devices** in **Settings → Profile** (on a phone, **Settings → This phone**). Then a new device link works as usual; a device still signed in to your T3 Connect account can also sign in again through it without one. On the web, the owner's **Sign out of this browser**, last in **Settings → Profile**, signs that browser out and keeps your other devices signed in. It asks first, saying how many of your other devices stay signed in, or, on your last one, how you get back in: your recovery code, or a new sign-in link from the computer your Avalon Flow runs on. On a phone, **Sign out of** your team under **Settings → This phone** forgets the team on that
 phone, on every computer the phone holds for it, and asks your team's Avalon Flow to stop that team's
-notifications there. If a computer doesn't confirm, alerts may keep coming. If you paired the phone
-from your computer, remove it under **Settings → Sharing & access → Authorized clients** on that
-computer. If you joined with an invitation, use **Your devices** on another device or ask your team
+notifications there. If a computer doesn't confirm, alerts may keep coming. If you're the owner,
+remove it from **Your devices** in **Settings → Profile** on the web. If you joined with an invitation, use **Your devices** on another device or ask your team
 owner to remove the phone. The phone stays in your list until it is removed. Any signed-in device of yours
 can remove any other device of yours. The owner can see and remove a teammate's devices on the **Team** page.
 
 ### If you lose your devices
 
-The owner and co-owners can keep a recovery code. In **Your devices**, choose **Make a recovery code**.
-Copy it or save it somewhere safe that isn't the device you're on (on a phone, **Share** sends it to
-another app): you see it only once. Making a new one stops the old one working, and **Remove** deletes it.
+The owner and co-owners can keep a recovery code. On the web or in the desktop app, open **Settings →
+Profile** and choose **Make a recovery code**; a co-owner can also make one on the phone, in **Your
+devices**. Copy it or save it somewhere safe that isn't the device you're on (on a phone, **Share**
+sends it to another app): you see it only once. Making a new one stops the old one working, and
+**Remove** deletes it.
 
-On a new device, choose **Use a recovery code** on the sign-in page (on a phone, in **Join your team**)
-and enter the code; on a phone, enter your team's Avalon Flow address too. It signs that device in as you,
-once. A phone sends the code only to an `https://` address, or to a plain `http://` one on your own network.
+On a new device, choose **Use a recovery code**: in a browser, on the sign-in page at your team's
+Avalon Flow address; in the phone app, on the welcome screen or under **Join a team**, where you enter
+your team's address too. In the desktop app it's under the join link box, and on app.avalonflow.app
+it's on the screen you see before anything is connected: both ask for your team's address and open
+its sign-in page. Enter the code. It signs that device in as you, once. A phone sends the code only to an `https://` address, or to a plain `http://` one on your own network.
 Your other devices stay signed in: remove a lost one from **Your devices**. The owner and each co-owner
 are told about every sign-in with a recovery code in their own chat with the Team agent (with no Team
 agent, only the owner is told, in the lead's chat), and
@@ -122,17 +150,21 @@ Settle read chats**).
 ### Adding a teammate (owner and co-owners)
 
 Choose **New**, then **Add teammate**, and give their name. Avalon Flow makes a link for you to send; it
-doesn't send it for you and won't show it again. Make the link from the address your team uses to
-reach Avalon Flow, not from `localhost`, or it won't open on anyone else's device.
+doesn't send it for you and won't show it again. When your team's Avalon Flow has a public address,
+the link always uses it. Otherwise make the link from the address your team uses to reach Avalon
+Flow, not from `localhost`, or it won't open on anyone else's device. Choose **More** before making
+the link to set what they can see.
 
 Each teammate starts as a **Member**. Open them under **Settings → Team** to make them a **Co-owner**, to
 turn on what they can see (Money, Clients), to restrict who they can message, or to
 **Remove access**.
 
-Removing access signs them out everywhere and changes nothing else. Their open tasks stay in their
-name and show under **Needs you** for you to give to someone else; no agent picks them up. To bring
-them back, choose **Make a new link** on their row: they return as the same person, with their
-role, places, chats and tasks. Only the owner's link brings back a co-owner as a co-owner.
+Removing access signs them out everywhere. It also deletes their private memory and the keys to
+their own mailbox, which disconnects it. Their open tasks stay in their name and show under
+**Needs you** for you to give to someone else; no agent picks them up. To bring them back, choose
+**Make a new link** on their row: they return as the same person, with their role, places, chats
+and tasks, but not their private memory, and they connect their mailbox again. Only the owner's
+link brings back a co-owner as a co-owner.
 
 ## Talking to an agent
 
@@ -203,7 +235,9 @@ Open an agent in Chats and write to it as you would to a colleague: "what's late
 - **It comes back later.** "Remind me Friday at 10" or "check on this in two hours" sets a reminder,
   and "every weekday at 9, tell me what's late" sets a repeating one, shown as a card you can **Run
   now**, **Pause**, **Edit** or **Delete**. Anyone can set either in their own direct chat with an
-  agent, and it arrives there, at that time, for them alone.
+  agent, and it arrives there, at that time, for them alone. Ask in the same chat to pause one,
+  start it again or run it now ("pause the Monday report"); a pause names who set it up and when, and
+  how to start it again. Check-ins work the same way.
   If a scheduled run is still waiting 30 minutes after its time, for example while the agent is
   paused, the chat says it is running late and why, and it still runs once it can. A repeating
   one never piles up: a time that comes round while the last run is still waiting joins that run.
@@ -252,11 +286,14 @@ card, and typing "yes" in the chat doesn't count:
 - sending or replying to an email, or saving a calendar event with another guest, on a shared
   calendar, or on one whose sharing can't be read (an event with no other guest on a calendar only
   you use goes ahead when its tool is set to **Allowed**);
-- posting on any social account, the company's own included, or commenting publicly on someone
-  else's repository;
+- posting on any social account, the company's own included;
 - recording what a bank statement shows (see [Bank and card statements](./kin-statements.md));
 - recording money received for a receipt that has no payment yet;
 - changing the company details.
+
+Comments and reviews an agent posts on GitHub don't wait for a card: they go out as soon as the
+agent posts them. On someone else's repository it asks you in its chat first (see
+[GitHub](#github)).
 
 ### Outside pictures, video, audio and link icons
 
@@ -277,7 +314,10 @@ links and never load in place.
 
 Anyone can message anyone else on the team: **New → Message someone**, or **Message** on their
 profile. It is a chat for the two of you, with no agent. Only you and they can read it, not the owner
-or a co-owner, and the chat says so at its top. Starting it again opens the same chat.
+or a co-owner, and the chat says so at its top. Starting it again opens the same chat. When
+someone's access is removed, your chat with them leaves Chats and **Message someone** no longer offers
+them. If you open the chat from a link, it shows its history and takes no new messages until they're
+back.
 
 **Message someone** also lists every agent you may message, with what teammates see about it. Your
 chat with an agent is your own; whoever runs the workspace can see it.
@@ -536,9 +576,13 @@ To build a Space from scratch, message your **Chief of Staff** directly. For exa
 > Make me a Space called Cash desk. On the first tab show amounts due and a button
 > to set up bank alerts. On the second, put a chart of tasks by status above my queue.
 
-Open **All spaces** to find it. Ask for changes in the same chat: “Move bank setup
-to its own tab” or “Hide the chart.” Adding a setup button doesn’t turn alerts on,
-and removing it doesn’t turn them off.
+Find it under **More spaces** in the sidebar, or **All spaces** on the phone. Ask for changes in the
+same chat: “Move bank setup to its own tab” or “Hide the chart.” Adding a setup button doesn’t turn
+alerts on, and removing it doesn’t turn them off.
+
+To put away a Space you no longer use, ask the Chief to archive it. A card lists the workflows that
+will pause, and nothing changes until you confirm. Archived Spaces stay under **Archived**. Ask to
+restore one; its workflows come back paused, so turn each on again when you're ready.
 
 Changes are personal unless you ask for a team Space. Owners can create team Spaces.
 Owners and their chosen editors can change a team layout without replacing anyone’s
@@ -569,7 +613,8 @@ field hides it without deleting its values. Restore it to see them again.
 
 ### Workflows
 
-An owner can ask the Chief of Staff in a direct chat to handle repeat work. For example:
+The owner or a co-owner can ask the Chief of Staff in a direct chat to handle repeat work. For
+example:
 
 > In Proof desk, when a shared task moves to Doing, ask me whether to send it for
 > review. If I approve, create a team task for the colour check. Show me what
@@ -581,14 +626,18 @@ Tasks it creates are shared with the team. A review lets the workflow continue;
 it never replaces an approval that Avalon Flow already requires.
 
 Workflows can start when a shared task, project or shared list entry is added or
-changes, at a regular interval, or when you choose **Run now**. They can check
-conditions, calculate figures, wait, link records and send you a private message.
-Private and sensitive records are excluded. A workflow's own changes don't start
-other workflows.
+changes, a set number of days before, on or after a date on a team list's entries, at a regular
+interval, or when you choose **Run now**. They can check conditions, calculate figures, wait, link
+records, give a task to a teammate and send you a private message.
+Private and sensitive records are excluded, with one exception: an owner or co-owner can have a
+workflow act on a date in a list kept to the owner and co-owners. Only they see that workflow, and
+each task it makes is marked Only me. A teammate it names for a task sees that task's plain title
+and notes, nothing from the list. A workflow's own changes don't start other workflows.
 
 The host keeps working when you close the app. If it was offline for several
 intervals, it runs once when it comes back. **Pause** holds pending work.
-**Stop pending runs** ends that work without undoing completed steps. Ask the
+**Stop pending runs** ends that work without undoing completed steps. You can also ask the Chief
+to pause, resume or run a workflow; its reply names who turned it on and when. Ask the
 Chief to change a paused workflow, explain a recent run or bring back an earlier
 version. Review the new draft before turning it on again.
 
@@ -729,6 +778,12 @@ confirm before opening the item to more people. A teammate's own draft has **Who
 A page someone uploaded is shown as its text, never run; a picture or video shows as itself, as it
 does in a chat; open a PDF or a written doc in place, and download anything else.
 
+**Send to chat**, on a file's menu or when it's open, puts a copy in the message box of a chat you
+pick; nothing is sent until you press Send. If some people in that chat can't open the file, it says
+how many first. On the phone, share a file from another app to Avalon Flow to save it to Files or
+send it to a chat; photos and PDFs can also go to **Scan bills**, and spreadsheets to importing
+clients.
+
 **Playbooks** are how your company works: taking on a client, running a project, chasing money,
 reviewing code, and so on. They are in Files › Company, beside **What we sell**. Agents read the
 right playbook before they act. Change one by saying so in a chat: "chase invoices after 7 days"
@@ -739,7 +794,9 @@ co-owners; it then leaves teammates' folders and search, and agents working for 
 
 **Lists** (the sidebar or the command palette; on the phone, **Tasks → More actions → Lists** or **Settings → More actions → Lists** if you don't have Tasks) holds the lists the company keeps beside Money:
 equipment, renewals, anything with a name and a few details. The owner or a co-owner makes one
-with **New list**.
+with **New list**, or asks the Chief. A list whose entries carry an amount stays with the owner and
+co-owners. A list shared with the team can be used in a Space, and its dates can start a workflow.
+A private list's dates can start one too, kept to the owner and co-owners (see Workflows above).
 
 ## Email and connections
 
@@ -762,6 +819,8 @@ watching it, for the company; notes, tasks and drafts it already made from that 
 Google and Microsoft each need a sign-in client set up once; Settings shows the steps. If your
 company already has one for a mail app (a Google client, or a Microsoft app with a Web redirect and
 a client secret), use it instead: add the return address Settings shows and paste its ID and secret.
+If the sign-in page ends on **Finish in Avalon Flow** or **Copy back to Avalon Flow** while Avalon
+Flow is still waiting, copy the address it shows and paste it into Avalon Flow's sign-in sheet.
 Outlook needs the `Mail.ReadWrite` permission alongside sending and calendar write permissions so
 Avalon Flow can send mail with attachments through a draft. If an older sign-in lacks write
 permissions (or its sign-in has lapsed), Avalon Flow pauses mail sends and calendar changes and
@@ -957,12 +1016,12 @@ check-in opens with what worked.
 ## Check-ins and the weekly brief
 
 A check-in is an agent's regular round: it looks over what needs attention and tells you what
-moved. By default the Chief of staff sends you a **Morning brief** around 9:30 every day, checks in
-around 15:30 on weekdays, sends an **Evening summary** of the day around 18:30 on weekdays (what got
-done, what moved, what carries to tomorrow), and writes the **Weekly brief** around 9:00 on Mondays.
-On Monday you get one page: whichever of the morning and weekly briefs comes first carries the week's
-figures, written by Avalon Flow from its records, and the other isn't sent. On the other mornings, the
-morning brief's **Money** section carries a line from Avalon Flow for each overdue invoice and each quote
+moved. To start with, the Chief of staff sends you a **Morning check-in** around 9:30 every day.
+Three more are there to turn on: an **Afternoon check-in** around 15:30 on weekdays, an **Evening
+check-in** around 18:30 on weekdays (what got done, what moved, what carries to tomorrow), and the
+**Weekly brief** around 9:00 on Mondays. With the weekly brief on, Monday brings one page: whichever
+of the morning and weekly briefs comes first carries the week's figures, written by Avalon Flow from
+its records, and the other isn't sent. On the other mornings, the morning check-in's **Money** section carries a line from Avalon Flow for each overdue invoice and each quote
 with no answer for five days (a playbook can change that number): who, how much and for how long,
 three of each at most, until it is settled.
 
@@ -971,8 +1030,8 @@ a plain time it keeps to it; say "around" or "-ish" for a loose one. The morning
 quiet day too. The evening summary comes only on a day with something to sum up, and only that
 day; another check-in with nothing to report stays quiet.
 
-On the web, open **Settings → Profile → Briefs** to choose which days the
-morning brief comes and when, and whether and when the afternoon check-in and evening summary come.
+Under **Your check-ins** in Settings (on the web, in **Profile**), choose which days the morning
+check-in comes and when, and turn the afternoon and evening check-ins on or off and set their times.
 Any brief that lands during your quiet hours still posts to chat with its alert silenced; an evening
 summary whose day is already over isn't sent.
 
@@ -981,7 +1040,7 @@ instead: on a working morning with something new about their clients, a "Good mo
 what needs them, their clients and what's coming up. Someone who may see Money also gets those
 Money lines on it, for what they may see, every morning until settled. It comes at the start of their working hours,
 or 08:00 on weekdays if they set none, with what is true at that minute; whatever stays open is also
-under **Needs you** in Tasks. They change its time and days, or turn it off, under **Settings → Morning page** on the phone or **Profile → Briefs** on the web. A change counts from the next time its time comes, so a page already sent today, or a
+under **Needs you** in Tasks. They change its time and days, or turn it off, under **Your check-ins** in Settings (on the web, in **Profile**). A change counts from the next time its time comes, so a page already sent today, or a
 time already past, starts tomorrow.
 
 On your phone, open **Tasks → More → Scheduled** and tap a check-in to change its time,
@@ -1108,9 +1167,9 @@ whoever is asking, never more.
 
 ## Running Avalon Flow on your own host
 
-Avalon Flow runs inside the T3 Code server on the owner's computer, and its data stays there. Teammates
-reach it the way any remote client does: T3 Connect, your local network, or Tailscale. See
-[Remote access](./remote-access.md). Keep the computer on and awake while the team works; see
+Avalon Flow runs inside the T3 Code server on your company's computer, and its data stays there. Teammates
+reach it at its public `https://` address when it has one, or the way any remote client does: T3
+Connect, your local network, or Tailscale. See [Remote access](./remote-access.md). Keep the computer on and awake while the team works; see
 [Run T3 Code in the background](./background-service.md). Make join links from the address
 teammates will use.
 
@@ -1122,16 +1181,18 @@ To give agents characters you wrote yourself, see
 The owner or a co-owner can save a ZIP from **Settings → Company details → Download everything**.
 On the phone, the same row downloads the ZIP and opens the share sheet.
 
-The ZIP includes clients, contacts, projects, lists, entries, payments, comments, contact
-history, current docs and their files. It includes teammates, roles, access and who is on each
-project. You also get the chats, attachments, files and folders you can open, except items in
-the Bin. Company memory comes in full, with the standing rules and social posts. It also holds
-who each task is with and how it repeats, every change to entries, earlier doc versions and the
-last number in each numbering series. Import restores clients, contacts, projects and entries.
+The ZIP includes clients, contacts, projects, lists, entries, payments, comments, contact history,
+current docs and their files. It includes teammates, roles, access and who is on each project. You
+also get the chats, attachments, files and folders you can open. Company memory comes in full, with
+the standing rules and social posts. It also holds who each task is with and how it repeats, every
+change to entries, earlier doc versions and the last number in each numbering series, the Spaces you
+can open with their workflows, schedules and check-ins, agents and their characters, company
+settings, and which services are connected. Import restores clients, contacts, projects and entries.
 Keep the other files for reference.
 
-It is not a full backup. Credentials, sessions and bank details stay out. See README.txt for
-details.
+It is not a full backup. Passwords, keys, sign-ins, devices, recovery codes and full bank details
+stay out, and so do archived chats, other people's private chats, private memory, personal
+mailboxes, other people's own layouts and bars, and the Trash. See README.txt for details.
 
 `avalon-flow.jsonl` inside it is the file [Avalon Flow's import](./kin-import.md) reads (an export made
 before December 2026 calls it `kin.jsonl`; it imports the same way). On the computer running a new

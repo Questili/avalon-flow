@@ -750,24 +750,19 @@ function KinChatHeader(props: {
   const gt = useGT();
   const backLabel = gt`Back to chats`;
   const subtitle = props.tasks;
-  const identity = (
-    <>
-      {props.taskFace !== null ? (
-        props.taskFace
-      ) : props.avatar === null ? null : (
-        <KinAvatar avatar={props.avatar} size="header" face={props.face} />
-      )}
-      <WorkspaceBreadcrumb ariaLabel="Chat" className="shrink">
-        <WorkspaceBreadcrumbItem current>
-          <h1 className="min-w-0">
-            <WorkspaceBreadcrumbText>
-              {props.title ?? <Skeleton className="inline-block h-3.5 w-24 align-middle" />}
-            </WorkspaceBreadcrumbText>
-          </h1>
-        </WorkspaceBreadcrumbItem>
-      </WorkspaceBreadcrumb>
-    </>
+  const titleId = useId();
+  const face =
+    props.taskFace !== null ? (
+      props.taskFace
+    ) : props.avatar === null ? null : (
+      <KinAvatar avatar={props.avatar} size="header" face={props.face} />
+    );
+  const title = (
+    <WorkspaceBreadcrumbText id={titleId}>
+      {props.title ?? <Skeleton className="inline-block h-3.5 w-24 align-middle" />}
+    </WorkspaceBreadcrumbText>
   );
+  const open = props.onOpenProfile;
   return (
     <WorkspacePageHeader electron={hasDesktopWindowChrome}>
       <Button
@@ -780,18 +775,30 @@ function KinChatHeader(props: {
       >
         <ArrowLeftIcon />
       </Button>
-      {props.onOpenProfile === null ? (
-        identity
-      ) : (
-        <button
-          type="button"
-          aria-label={`${props.title ?? "Chat"}: open details`}
-          className="-mx-1.5 flex min-w-0 shrink items-center gap-3 rounded-md px-1.5 py-1 outline-none ring-ring [-webkit-app-region:no-drag] hover:bg-accent focus-visible:ring-2 focus-visible:ring-inset"
-          onClick={props.onOpenProfile}
-        >
-          {identity}
-        </button>
-      )}
+      {open === null ? face : null}
+      {/* The details button sits in the heading, never a heading or a nav in a button. */}
+      <WorkspaceBreadcrumb
+        ariaLabel="Chat"
+        className={open === null ? "shrink" : "-mx-1.5 shrink [-webkit-app-region:no-drag]"}
+      >
+        <WorkspaceBreadcrumbItem current>
+          <h1 className="min-w-0" aria-labelledby={titleId}>
+            {open === null ? (
+              title
+            ) : (
+              <button
+                type="button"
+                aria-label={`${props.title ?? "Chat"}: open details`}
+                className="flex min-w-0 items-center gap-3 rounded-md px-1.5 py-1 outline-none ring-ring hover:bg-accent focus-visible:ring-2 focus-visible:ring-inset"
+                onClick={open}
+              >
+                {face}
+                {title}
+              </button>
+            )}
+          </h1>
+        </WorkspaceBreadcrumbItem>
+      </WorkspaceBreadcrumb>
       {props.muted ? <span className="sr-only">Muted</span> : null}
       {subtitle === null ? null : (
         <p className="line-clamp-2 min-w-0 flex-1 text-xs leading-tight text-muted-foreground sm:truncate sm:text-sm sm:leading-normal">
@@ -1056,6 +1063,24 @@ function KinChatFeed(props: {
     props.viewer.personId,
   );
   const { streamed, widgets, rows, display, landIndex, openRow } = feed;
+  // One polite line for screen readers: this person's last send, and each reply after opening.
+  const lastSend = outbox.at(-1);
+  const sendHeard = lastSend && `${lastSend.clientMessageId} ${lastSend.state} ${lastSend.refusal}`;
+  const reply = rows.findLast((row) => row.type === "message" && !row.own);
+  const [heard, setHeard] = useState({ send: sendHeard, reply: reply?.key, line: "" });
+  if (heard.send !== sendHeard || heard.reply !== reply?.key) {
+    const line =
+      heard.reply !== reply?.key && reply?.type === "message"
+        ? gt`New reply from ${{ name: reply.authorLabel }}`
+        : lastSend === undefined
+          ? heard.line
+          : lastSend.state === "failed" || lastSend.refusal !== undefined
+            ? gt`Not sent`
+            : lastSend.state === "sent"
+              ? gt`Sent`
+              : gt`Sending…`;
+    setHeard({ send: sendHeard, reply: reply?.key, line });
+  }
   const echoedKey = feed.echoed.join("\n");
   // oxlint-disable-next-line t3code/no-unreasoned-state-sync -- frees outbox entries once the stream carries their message
   useEffect(() => {
@@ -1594,6 +1619,7 @@ function KinChatFeed(props: {
             environmentId={props.environmentId}
             orgId={props.orgId}
             teamRoomId={props.teamRoomId}
+            previewKey={previewKey}
           />
         );
       case "pending":
@@ -1732,6 +1758,9 @@ function KinChatFeed(props: {
 
   return (
     <div className="relative flex min-h-0 flex-1 flex-col">
+      <p className="sr-only" aria-live="polite" aria-atomic="true">
+        {heard.line}
+      </p>
       <div className="relative flex min-h-0 flex-1 flex-col">
         <LegendList<KinChatRow>
           ref={listRef}
@@ -2389,7 +2418,13 @@ function KinComposer(props: {
       )}
       <ComposerSurface.Shell>
         <ComposerSurface.Host>
-          <div data-chat-composer-main-surface="true" className={composerMainSurfaceClassName()}>
+          <div
+            data-chat-composer-main-surface="true"
+            // The ring an input shows while typed in, so the box says it has the keyboard.
+            className={composerMainSurfaceClassName(
+              "ring-ring/24 has-[textarea:focus-visible]:ring-[3px] has-[textarea:focus-visible]:ring-inset has-[textarea:focus-visible]:after:border-ring",
+            )}
+          >
             <form
               className={cn(
                 dragOver && "rounded-[inherit] bg-accent/45 ring-1 ring-inset ring-primary/70",
@@ -2424,7 +2459,7 @@ function KinComposer(props: {
               {/* The thread composer's editor box, so both composers are one size. */}
               <div className="px-4 pt-3.5 pb-2 sm:pt-4">
                 <textarea
-                  className="-m-1 block field-sizing-content max-h-52 min-h-[calc(2lh+--spacing(2))] w-[calc(100%+--spacing(2))] resize-none overflow-y-auto bg-transparent p-1 text-sm leading-relaxed wrap-break-word text-foreground outline-none placeholder:text-placeholder"
+                  className="-m-1 block field-sizing-content max-h-52 min-h-[calc(2lh+--spacing(2))] w-[calc(100%+--spacing(2))] resize-none overflow-y-auto bg-transparent p-1 text-sm leading-relaxed wrap-break-word pointer-coarse:text-(length:--font-size-prompt-touch) text-foreground outline-none placeholder:text-placeholder"
                   ref={textareaRef}
                   // Arriving from a doc with a section in hand, the next thing is to type.
                   autoFocus={pending !== null}

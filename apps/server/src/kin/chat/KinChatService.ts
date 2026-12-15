@@ -284,6 +284,8 @@ export type ChoiceAnswerHandler = (input: {
   readonly now: number;
   /** The try the person's sent-mail tick acknowledges (`KinWidgetsActInput.checkedSent`). */
   readonly checkedSent?: KinSendTry;
+  /** Outside-read stamp carried from the ask (`KinAsks.answer`). */
+  readonly outsideSource?: string;
 }) => Effect.Effect<
   KinChoiceOutcome | undefined,
   KinChatError | Repository.RepositoryError | SqlError.SqlError | Schema.SchemaError
@@ -2566,7 +2568,7 @@ const make = Effect.gen(function* () {
                 Effect.mapError(askError),
                 Effect.filterOrFail(Predicate.isNotUndefined, () => askUnavailable),
               ),
-        decided: (option) =>
+        decided: ({ label, outsideSource }) =>
           handler === undefined
             ? Effect.void
             : handler({
@@ -2574,7 +2576,8 @@ const make = Effect.gen(function* () {
                 widget,
                 personId: identity.personId,
                 memberId: member?.memberId,
-                option,
+                option: { label },
+                ...(outsideSource === undefined ? {} : { outsideSource }),
                 via: "tap",
                 now: tapAt,
               }).pipe(Effect.asVoid, Effect.mapError(askError)),

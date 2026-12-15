@@ -53,6 +53,7 @@ import { Button } from "../components/ui/button";
 import { Popover, PopoverTrigger, PopoverPopup } from "../components/ui/popover";
 import { useMediaQuery } from "../hooks/useMediaQuery";
 import { SpacePageSearch } from "./space/ListTools";
+import { SpaceSearchAll } from "./space/SpaceSearchAll";
 import { useKinShell } from "./useKinShell";
 import { kinDestinationName, kinPrimarySpace } from "@t3tools/client-runtime/kin/kinNavigation";
 import {
@@ -541,8 +542,23 @@ function ReadySpace(
           {searchList && focus && !nativeSearch && !props.openKey ? (
             <SpaceSearchToggle focus={focus} />
           ) : null}
+          {/* Prospects keeps its own search on the page; the header still searches all work. */}
+          {dealFilters && !props.openKey ? <SpaceSearchAll target={kit.target} /> : null}
           {showTools ? (
-            <Popover>
+            <Popover
+              onOpenChange={(open, details) => {
+                // The list's own menus are portaled in from outside this popup's tree, so Base UI
+                // counts a pick in one, or in its submenu, as a press outside the popup.
+                const target = details.event.target;
+                if (
+                  !open &&
+                  details.reason === "outside-press" &&
+                  target instanceof Element &&
+                  target.closest('[data-slot="menu-positioner"]') !== null
+                )
+                  details.cancel();
+              }}
+            >
               <PopoverTrigger
                 render={
                   <Button
@@ -555,7 +571,7 @@ function ReadySpace(
               >
                 <SlidersHorizontalIcon />
               </PopoverTrigger>
-              <PopoverPopup align="end" width="md">
+              <PopoverPopup aria-label={gt`Filter and view`} align="end" width="md" touchBackdrop>
                 <div className="flex max-h-[60dvh] flex-col gap-4 overflow-y-auto">
                   {nativeSearch && focus && plan.search ? (
                     <SpaceSearchToggle focus={focus} />

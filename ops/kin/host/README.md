@@ -56,7 +56,7 @@ sudo -iu kin ./t3code/ops/kin/host/update.sh <commit>   # later releases
 
 - Operator: set up [remote access](#link-the-laptop-and-phone) and give the first pairing link privately to the owner.
 - Operator: configure [push notification keys](#phone-notifications) and a separate encrypted [backup volume](#backups). Start the first backup with `systemctl --user start kin-backup` as kin.
-- Owner: sign in under **Settings → Providers**. No credentials go into the install command.
+- Owner: sign in under **Settings → This computer → AI accounts** (phone: **Settings → Agents & automation → Providers**). No credentials go into the install command.
 
 Run health again. Exit 0 means all checks passed. It compares the process commit with the current build, checks both migration heads and the installed sandbox version and port, and requires at least 1 GiB free on the database disk. Backup age includes the latest update snapshot, but a local snapshot never excuses a failed, missing or over-36-hour-old nightly backup. Sign-in checks the two installed CLIs, not plan limits or API availability. JSON has one `{ok, detail}` entry per check.
 
@@ -84,7 +84,7 @@ The checks run in parallel as `kin` with a 40-second limit per host (override wi
 
 Owner overrides such as `T3CODE_LAN=true` go in `~/.t3/service.env`, which the unit reads and the backup copies. The unit reads it before `kin-server.env`, so it can't change `PATH`, the build or the Node version.
 
-On a phone, the invite page offers to open the join link in the app at `kin://`. A fork whose app registers another scheme sets `KIN_APP_SCHEME` (such as `kin-preview`) in `~/.t3/service.env` and restarts kin-server.
+On a phone, the invite page offers to open the join link in the app at `https://app.avalonflow.app/kin/join`, an address only Avalon Flow's store app can claim; the invite stays in the fragment. A fork whose app registers another scheme sets `KIN_APP_SCHEME` (such as `kin-preview`) in `~/.t3/service.env` and restarts kin-server; its invite page then opens that scheme instead.
 
 Team memory is the owner's switch in **Settings → Memory**, taking effect on the next reply. Until the owner sets it once, `KIN_TEAM_MEMORY=on` in `~/.t3/service.env` is its starting value (unset or any other value is off): while it is off, a chat other people read gets no memory at all, and your own chats, the Memory page and its suggestions work as before.
 

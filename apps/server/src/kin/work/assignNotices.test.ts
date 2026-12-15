@@ -6,6 +6,7 @@ import * as Logger from "effect/Logger";
 import * as SqlClient from "effect/sql/SqlClient";
 import * as TestClock from "effect/testing/TestClock";
 
+import { withoutBackgroundLoops } from "../backgroundLoops.ts";
 import * as ChatRepository from "../chat/KinChatRepository.ts";
 import { KinChatService } from "../chat/KinChatServiceKey.ts";
 import { makeMigratedSqliteLayer } from "../persistence/migratedSqlite.testkit.ts";
@@ -75,7 +76,11 @@ const harness = (logs: Array<unknown>, tries: { count: number }) =>
         }),
     }),
     Logger.layer([Logger.make((entry) => void logs.push(entry.message))]),
-  ).pipe(Layer.provideMerge(KinPersistence.layer), Layer.provideMerge(makeMigratedSqliteLayer()));
+  ).pipe(
+    Layer.provideMerge(KinPersistence.layer),
+    Layer.provideMerge(makeMigratedSqliteLayer()),
+    Layer.provide(withoutBackgroundLoops),
+  );
 
 it.effect(
   "task news with no chat to open goes as their task banner, once, and they are told",

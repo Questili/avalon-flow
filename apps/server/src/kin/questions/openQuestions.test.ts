@@ -6834,3 +6834,39 @@ it.effect("the legacy due pass and replies never settle a one-ask row", () =>
     assert.deepStrictEqual(yield* snapshot, before);
   }).pipe(Effect.provide(isolatedQuestionLayer)),
 );
+
+it.effect("askPerson repeat refusal hides a stamped open question's wording", () =>
+  Effect.andThen(
+    TestClock.setTime(IST_MON_1130),
+    Effect.gen(function* () {
+      const { sql, orgId, owner, chiefChat, wakeOn, askFor } = yield* askingTeam;
+      const rheaChat = yield* chiefChat("rhea");
+      const turn = yield* wakeOn("chief", "rhea", rheaChat, "Check shoot date with Zoya.");
+      const mailStamp =
+        'conn-mail\t{"r":[{"k":"mail","id":"conn-mail","subject":"INVENTED-ASKP-SUBJ-806"}]}';
+      const zoyaChat = yield* chiefChat("zoya");
+      yield* sql`INSERT INTO kin_questions (question_id, org_id, agent_id, person_id, chat_id, kind,
+          for_chat_id, question, options_json, default_label, safe, about, intent, asked_at, due_at,
+          act_at, state)
+        VALUES ('q-askp-stamped', ${orgId}, 'chief', 'zoya', ${zoyaChat}, 'card',
+          ${rheaChat}, 'Confirm INVENTED-ASKPERSON-805 date?', '["Yes","No"]', NULL, 0, 'P-4',
+          'date shoot', ${IST_MON_1130}, ${IST_MON_1130 + 86_400_000}, ${IST_MON_1130 + 86_400_000},
+          'open')`;
+      yield* sql`INSERT INTO kin_event_outside (org_id, event_id, outside_from)
+        VALUES (${orgId}, 'q-askp-stamped', ${mailStamp})`;
+
+      const refusal = yield* Effect.flip(
+        askFor("chief", turn, {
+          to: "Zoya",
+          question: "Ask Zoya about shoot date?",
+          about: ["P-4"],
+          intent: "shoot date",
+        }),
+      );
+      assert.notInclude(refusal.message, "INVENTED-ASKPERSON-805");
+      assert.notInclude(refusal.message, "INVENTED-ASKP-SUBJ-806");
+      assert.include(refusal.message, "[asked after reading a mail; wording hidden");
+      assert.isDefined(owner);
+    }).pipe(Effect.provide(layer)),
+  ),
+);

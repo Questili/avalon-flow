@@ -10,7 +10,7 @@ import { KinScheduled } from "../../scheduled/KinScheduled.ts";
 import { sha256Hex } from "../../shortHash.ts";
 import { capText } from "../../text.ts";
 import { UPDATE_REFUSALS } from "../../reply/turnVoice.ts";
-import { KinChatError, KinMemoryItemId, KinWakeupId } from "@t3tools/contracts";
+import { KinChatError, KinMemoryItemId, KinWakeupId, type KinAttachment } from "@t3tools/contracts";
 import { stableStringify } from "@t3tools/shared/relaySigning";
 import * as Clock from "effect/Clock";
 import * as Context from "effect/Context";
@@ -36,6 +36,8 @@ import {
 import { laneFor } from "../../reply/replyLane.ts";
 import { proposeMailRule } from "../../arrivals/proposeMailRule.ts";
 import { KinChatService } from "../../chat/KinChatServiceKey.ts";
+import { KinChatRepository } from "../../chat/KinChatRepository.ts";
+import { chatPeople, sendFiles } from "../../files/chatFiles.ts";
 import { KinServer } from "../../KinServer.ts";
 import { askQuestion, inAskTurn } from "../../questions/askTool.ts";
 import { KinHandoff } from "../Handoff.ts";
@@ -99,7 +101,7 @@ export const controlSchedule = Effect.fn("KinLeadToolkit.controlSchedule")(funct
             ? new KinChatError({
                 reason: "not_found",
                 message:
-                  "No schedule or check-in matches that. If it's a workflow in a Space, pause, resume or run it with space_shape: space and workflow {action, target}.",
+                  "No schedule or check-in matches that. If it's a workflow in a Space (space_read without space lists them by Space), pause, resume or run it with space_shape: space and workflow {action, target}.",
               })
             : error,
         ),
@@ -303,10 +305,42 @@ export const handlers = McpToolAccess.toLayer(KinLeadToolkit, {
             : new KinReplySendError({ reason: "not running" });
         const bridge = yield* Effect.serviceOption(KinReplyBridge);
         if (Option.isNone(bridge)) return yield* notRunning;
-        const { orgId, wakeupId } = yield* resolveLead(yield* McpInvocationContext).pipe(
+        const lead = yield* resolveLead(yield* McpInvocationContext).pipe(
           Effect.mapError(() => notRunning),
         );
-        return yield* bridge.value.send({ ...input, orgId, wakeupId: KinWakeupId.make(wakeupId) });
+        const { orgId } = lead;
+        const wakeupId = KinWakeupId.make(lead.wakeupId);
+        const { files = [], ...words } = input;
+        const send = (attachments: ReadonlyArray<KinAttachment>) =>
+          bridge.value.send({
+            ...words,
+            orgId,
+            wakeupId,
+            ...(attachments.length === 0 ? {} : { attachments }),
+          });
+        if (files.length === 0) return yield* send([]);
+        if (input.level === "update" || input.level === "check_in")
+          return yield* new KinChatError({
+            reason: "invalid_state",
+            message: "Nothing was sent: files go with your reply, now or quiet.",
+          });
+        const lane = yield* laneFor({ orgId, agentId: lead.agentId, wakeupId });
+        if (Option.isNone(lane)) return yield* notRunning;
+        const services = Option.getOrThrow((yield* KinServer).services);
+        const repo = Context.get(services, KinChatRepository);
+        const { posted, names } = yield* sendFiles(
+          lead,
+          files,
+          yield* chatPeople(orgId, lane.value.chatId),
+          send,
+          (result) =>
+            "sent" in result
+              ? repo
+                  .getMessage({ orgId, messageId: result.messageId })
+                  .pipe(Effect.map((one) => Option.getOrUndefined(one)?.attachments ?? []))
+              : Effect.succeed([]),
+        ).pipe(Effect.provideContext(services));
+        return names.length === 0 ? posted : { ...posted, files: names };
       },
       Effect.mapError(
         (error) => new KinChatError({ reason: "invalid_state", message: error.message }),
