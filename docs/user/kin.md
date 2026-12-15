@@ -250,7 +250,8 @@ Open an agent in Chats and write to it as you would to a colleague: "what's late
   now**, **Pause**, **Edit** or **Delete**. Anyone can set either in their own direct chat with an
   agent, and it arrives there, at that time, for them alone. Ask in the same chat to pause one,
   start it again or run it now ("pause the Monday report"); a pause names who set it up and when, and
-  how to start it again. Check-ins work the same way.
+  how to start it again. Check-ins work the same way. One set up right after the agent read your
+  own mailbox is yours alone: anyone else sees only that it exists, whose it is and when it runs.
   If a scheduled run is still waiting 30 minutes after its time, for example while the agent is
   paused, the chat says it is running late and why, and it still runs once it can. A repeating
   one never piles up: a time that comes round while the last run is still waiting joins that run.

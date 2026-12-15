@@ -43,6 +43,7 @@ import * as KinPersistence from "../persistence/KinPersistence.ts";
 import { SHARED_REFUSAL } from "./Audience.ts";
 import { outsideSource, outsideStamp } from "./OutsideContent.ts";
 import * as Lead from "./LeadMemory.ts";
+import { directKey } from "./LeadAccess.ts";
 import { recordingSchedules } from "../triggers/kinSchedules.testkit.ts";
 
 // Shared turns against a memory whose snapshots the test controls, so an interleaving is exact.
@@ -379,6 +380,33 @@ it.effect("a turn that read a teammate's own mailbox saves memory private to the
         [],
       );
   }).pipe(Effect.provide(withTeamMemory({}))),
+);
+
+// After an inbox question, the owner's next typed turn holds that private answer in its history
+// only: an update to a company item is an ordinary save of his, not private and not refused.
+it.effect("a typed turn private only by its history updates company memory", () =>
+  Effect.gen(function* () {
+    yield* setup;
+    const sql = yield* SqlClient.SqlClient;
+    // His own direct chat with lead o, where he typed this turn's message.
+    yield* sql`UPDATE kin_chats SET direct_key = ${directKey(ownerId, KinAgentId.make(leads.o))}
+      WHERE chat_id = 'owner-chat'`;
+    yield* sql`INSERT INTO kin_private_turns (org_id, wakeup_id, person_id, marked_at, from_history)
+      VALUES (${orgId}, ${`wake-${leads.o}`}, ${ownerId}, 1, 1)`;
+    const staged: Array<string> = [];
+    state.stage = (_wakeup, content) =>
+      Effect.sync(() => {
+        if (content !== undefined) staged.push(content);
+      });
+    state.items = [teamNote];
+    yield* write(leads.o, teamNote.head.id);
+    assert.lengthOf(staged, 1);
+    assert.notMatch(staged[0]!, /^private_to:/m);
+    // The turn that read his mailbox itself keeps X2's rule: the company item keeps its words.
+    yield* sql`UPDATE kin_private_turns SET from_history = 0 WHERE wakeup_id = ${`wake-${leads.o}`}`;
+    const refused = yield* write(leads.o, teamNote.head.id).pipe(Effect.flip);
+    assert.include(refused.message, "Save what you meant as a new item");
+  }).pipe(Effect.provide(layer)),
 );
 
 // The owner's switch in Settings → Memory outranks the host's value, and either way an item kept
