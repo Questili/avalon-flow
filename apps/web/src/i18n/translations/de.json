@@ -25831,5 +25831,7 @@
   "c76c3a8105e439f3": "Optionen anzeigen",
   "2824efb5d344ebb9": "Ansicht",
   "338b2d08f8cf87d1": ["Neue Antwort von ", ["name"]],
-  "2536ef25a1531f9a": [["name"], " ausgewählt"]
+  "2536ef25a1531f9a": [["name"], " ausgewählt"],
+  "7dc2b1e0aa9ec694": "Wiederherstellungscodes sind für den Eigentümer und Miteigentümer. Teammitglieder: Bitte den Eigentümer um einen neuen Einladungslink.",
+  "fe30900a1ff861e2": ["Dieser Browser wurde von ", ["name"], " abgemeldet"]
 }

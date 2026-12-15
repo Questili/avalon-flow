@@ -330,16 +330,23 @@ function KinRecoveryRedeem(props: { readonly onBack: () => void }) {
 const ADDRESS_COPY = {
   detail: msg("Enter your team's address. You'll type the code on the next page."),
   notAnAddress: msg("That isn't an address. Check it for typos."),
+  ownersOnly: msg(
+    "Recovery codes are for the owner and co-owners. Teammates: ask the owner for a new invite link.",
+  ),
 } as const;
 
 /**
  * Where a signed-out person on the hosted app starts a recovery: it asks only for their team's
  * address and opens that host's own sign-in page, so the code is never typed or sent from here.
  */
-export function KinRecoveryAddressEntry(props: { readonly go?: (url: string) => void }) {
+export function KinRecoveryAddressEntry(props: {
+  readonly go?: (url: string) => void;
+  /** The address the form opens with, such as the team whose session ended here. */
+  readonly address?: string;
+}) {
   const m = useMessages();
   const [open, setOpen] = useState(false);
-  const [address, setAddress] = useState("");
+  const [address, setAddress] = useState(props.address ?? "");
   const [problem, setProblem] = useState<string | null>(null);
   if (!open)
     return (
@@ -363,6 +370,7 @@ export function KinRecoveryAddressEntry(props: { readonly go?: (url: string) => 
         <p id="kin-recovery-address-detail" className="text-sm text-muted-foreground">
           {m(ADDRESS_COPY.detail)}
         </p>
+        <p className="text-sm text-muted-foreground">{m(ADDRESS_COPY.ownersOnly)}</p>
       </div>
       <div className="space-y-2">
         <label className="text-sm font-medium" htmlFor="kin-recovery-address">
