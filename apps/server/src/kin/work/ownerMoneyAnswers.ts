@@ -5,6 +5,7 @@ import {
   KinEntryLines,
   type KinAttachment,
   type KinCashInput,
+  type KinNamedFigure,
   type KinEntryLinesInput,
   type KinInvoiceFromQuoteInput,
   type KinMoneyBudgetSetInput,
@@ -44,7 +45,7 @@ import {
   recentMoney,
 } from "./moneyAnswers.ts";
 import { findBankList } from "./statements/bankList.ts";
-import type { AlertBalance } from "./statements/bankAlerts.ts";
+import { type AlertBalance, rejectedAlerts } from "./statements/bankAlerts.ts";
 import { KinRecords, requestHashOf } from "./KinRecords.ts";
 import { answeredByHand } from "./bills.ts";
 import { asViewer, dueMillis, ownFiles, ownerAtSave, ownerWriter, theOwner } from "./ownerWork.ts";
@@ -69,8 +70,20 @@ export const cash = Effect.fn("KinMoneyAnswers.rpc.cash")(function* (
   const locale = yield* textLocale(input.orgId);
   const bankList = yield* findBankList(input.orgId);
   const recent = yield* recentMoney(input.orgId, bankList, view.asOf);
+  // A balance says when alert mails since it were set aside: money may have moved it doesn't show.
+  const setAside = Effect.fn("KinMoneyAnswers.rpc.cash.setAside")(function* (
+    figure: KinNamedFigure,
+  ) {
+    if (figure.name !== "cash.balance" || figure.values.length === 0 || figure.asOf === null)
+      return figure;
+    const { unverified, unparsed } = yield* rejectedAlerts(input.orgId, Date.parse(figure.asOf));
+    const count = unverified + unparsed;
+    return count === 0
+      ? figure
+      : { ...figure, line: `${count} bank alert${count === 1 ? "" : "s"} since then set aside` };
+  });
   const figures = [
-    ...bankFiguresShown(view, bankList?.id, locale),
+    ...(yield* Effect.forEach(bankFiguresShown(view, bankList?.id, locale), setAside)),
     ...partnerFiguresShown(
       yield* partnersOwed(input.orgId, yield* homeCurrency(input.orgId)),
       view.asOf,

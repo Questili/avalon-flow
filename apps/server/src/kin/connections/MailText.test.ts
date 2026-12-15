@@ -3,7 +3,6 @@ import { describe, expect, it } from "@effect/vitest";
 import {
   dmarcPassedFor,
   htmlToText,
-  looksLikeSignInMail,
   messageBody,
   senderCheck,
   senderCheckSummary,
@@ -40,15 +39,6 @@ describe("MailText", () => {
     expect(body.attachments).toEqual([
       { name: "invoice.pdf", type: "application/pdf", bytes: 2048 },
     ]);
-  });
-
-  it.each([
-    ["Your verification code", "", true],
-    ["Reset your password", "", true],
-    ["Hello", "Use this one-time code: 123456", true],
-    ["Invoice for November", "Please pay by Friday.", false],
-  ])("withholds sign-in mail: %s", (subject, body, withheld) => {
-    expect(looksLikeSignInMail(subject, body)).toBe(withheld);
   });
 
   it.each([

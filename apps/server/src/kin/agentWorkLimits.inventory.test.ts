@@ -25,6 +25,8 @@ const exceptions: Readonly<Record<string, string>> = {
   "connections/Google.ts": "UPLOAD_MAX",
   // SERIES_INSTANCE_MAX_PAGES bounds vendor /instances pagination on infinite series (fails closed to Confirm).
   "connections/MailProvider.ts": "SERIES_INSTANCE_MAX_PAGES",
+  // A scanned PDF's pages drawn in one read; the turn's allowance is the chat upload one.
+  "connections/mailAttachmentRead.ts": "PAGES_PER_READ",
   "connections/ghTool.ts": "MAX_DOWNLOAD_BYTES",
   "connections/limits.ts": "CONNECTION_LIMITS",
   // How often Kin itself tries a failed read again; the agent may always call again.
@@ -155,6 +157,8 @@ const exceptions: Readonly<Record<string, string>> = {
   "work/crm.ts": "SUMMARY_CAP",
   "work/deals.ts": "CONCERN_LABEL_MAX KIN_DEAL_CONCERNS_CAP PIPELINE_MINE_CAP",
   "work/docBody.ts": "DOC_BODY_MAX",
+  // Payment cards outside text may ask for in one turn: a guard against flooding the owner.
+  "work/leadMoney.ts": "OUTSIDE_CARDS_PER_TURN",
   "work/draftOpening.ts": "DRAFT_TEXT_MAX OPENING_MAX",
   "work/importUndo.ts": "MAX_LISTED",
   "work/leadStatements.ts": "CHAT_LIMIT",

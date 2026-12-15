@@ -1,3 +1,4 @@
+import { whyHealthState } from "../why/healthState.ts";
 import { pairSession } from "../auth/ProofKeySessions.testkit.ts";
 import { withWorkLimitsForTest } from "../agentWorkLimits.testkit.ts";
 import { kinSecretsTest } from "../lead/layer.testkit.ts";
@@ -1621,6 +1622,8 @@ it.effect.each<{
   readonly day?: string;
   /** An invoice of the company's, 14 days past due. */
   readonly overdue?: true;
+  /** The turn made its page with kin_visual before it wrote. */
+  readonly page?: true;
 }>([
   {
     name: "plain prose that says something needs the reader",
@@ -1638,7 +1641,7 @@ it.effect.each<{
     name: "a bare label",
     scheduleId: "checkin-morning",
     written: ["Today:\nNothing needs you."],
-    stored: [`## Today\n\nToday:\nNothing needs you.`],
+    stored: ["## Today\nNothing needs you."],
   },
   {
     name: "a skipped morning",
@@ -1761,10 +1764,27 @@ it.effect.each<{
     ],
   },
   {
+    name: "its own page, and an invoice overdue",
+    scheduleId: "checkin-morning",
+    overdue: true,
+    page: true,
+    written: ["Two things need you today."],
+    stored: [
+      "Two things need you today.\n\n```kin_visual Tuesday morning\nf_testpage01\n```",
+      "## Money\n\n- Corran Tiles owes €1,200 on CT/101, 14 days overdue; no reminder sent through Avalon Flow yet.",
+    ],
+  },
+  {
     name: "an afternoon check-in",
     scheduleId: "checkin-afternoon",
     written: ["One client has gone quiet. A reminder is drafted."],
     stored: ["One client has gone quiet. A reminder is drafted."],
+  },
+  {
+    name: "an afternoon check-in with a label on each topic",
+    scheduleId: "checkin-afternoon",
+    written: ["Money: Orbit owes €1,200.\n\nWork: Two reviews wait."],
+    stored: ["## Money\nOrbit owes €1,200.\n\n## Work\nTwo reviews wait."],
   },
   {
     name: "a skipped afternoon",
@@ -1779,6 +1799,17 @@ it.effect.each<{
     written: ["Nothing moved today."],
     day: "1970-01-01",
     stored: ["## Today\n\nNothing moved today."],
+  },
+  {
+    name: "the evening summary written with bare labels",
+    scheduleId: "checkin-evening",
+    written: [
+      "Today\nNothing was finished today.\n\nSlipped\nThe reminder about Orbit no longer applies.\n\nTomorrow\nNothing is due.",
+    ],
+    day: "1970-01-01",
+    stored: [
+      "## Today\nNothing was finished today.\n\n## Slipped\nThe reminder about Orbit no longer applies.\n\n## Tomorrow\nNothing is due.",
+    ],
   },
   {
     name: "the evening summary, its day over by the time it would post",
@@ -1870,6 +1901,17 @@ it.effect.each<{
           ],
         },
       );
+    if (row.page === true) {
+      const lead = Option.getOrThrow(
+        yield* identity.agentForWakeup({ orgId: owner.orgId, wakeupId }),
+      );
+      // As `KinChatService.visual` stages a turn's page for the reply it goes under.
+      yield* sql`INSERT INTO kin_turn_figures (org_id, figure_id, wakeup_id, agent_id, chat_id,
+          kind, embed_json, client_message_id, attachment_id, created_at)
+        VALUES (${owner.orgId}, 'f_testpage01', ${wakeupId}, ${lead.agentId}, ${chatId}, 'visual',
+          ${JSON.stringify({ _tag: "visual", title: "Tuesday morning", attachmentId: "kin-page-1", height: 360 })},
+          'kin-visual:page', 'kin-page-1', 0)`;
+    }
     fake.items = row.written.map((body, index) => text(`t${index}`, index + 1, body, runId));
     if (row.skip === true) yield* bridge.skip({ orgId: owner.orgId, wakeupId });
     yield* row.failed === undefined
@@ -1891,9 +1933,11 @@ it.effect.each<{
       rows.map((one) => one.body),
       row.stored,
     );
+    // Plain text reaches the chat here (no send-only voice), so no turn was told to post a page.
+    assert.isUndefined(whyHealthState(sql).pageMisses.get(owner.orgId));
     // As the clients draw it: the first a page under the greeting, never a bubble; all after it
-    // ordinary messages under it.
-    if (row.scheduleId === "checkin-morning")
+    // ordinary messages under it. Beside its own page, the takeaway is no page of its own.
+    if (row.scheduleId === "checkin-morning" && row.page !== true)
       assert.deepStrictEqual(
         rows.map((one) => kinIsBrief(one.body, one.form)),
         rows.map((_, index) => index === 0),
@@ -1927,12 +1971,18 @@ it.effect("a teammate's check-in under a company brief's id never carries the we
           });
         }),
     });
-    fake.items = [text("t0", 1, "Invented: two of your tasks are late.", runId)];
+    fake.items = [text("t0", 1, "Tasks: two of yours are late.\n\nWork: one review waits.", runId)];
     yield* complete;
     const bodies = yield* sql<{ body: string }>`SELECT body FROM kin_messages
       WHERE author_kind = 'agent' ORDER BY seq`;
     assert.isAbove(bodies.length, 0);
     for (const { body } of bodies) assert.notInclude(body, WEEK_FIGURES_TITLE);
+    // Its labels become headings, as any schedule's text that stands in for its page; but it is
+    // never put under the company's "Today".
+    assert.deepStrictEqual(
+      bodies.map(({ body }) => body),
+      ["## Tasks\ntwo of yours are late.\n\n## Work\none review waits."],
+    );
   }).pipe(Effect.provide(layer)),
 );
 
@@ -2156,6 +2206,40 @@ it.effect.each(["reply", "standalone", "second bubble", "second part"] as const)
       }
       assert.lengthOf(yield* sql`SELECT 1 FROM kin_turn_figures WHERE message_id IS NOT NULL`, 1);
     }).pipe(Effect.provide(layer)),
+);
+
+it.effect("a card tapped while its turn still writes keeps the turn's line above the answer", () =>
+  Effect.gen(function* () {
+    const { chats, identity, owner, chatId, wakeupId, fake, runId, complete, posted } =
+      yield* setup({ ask: "Record the Orbit payment." });
+    const lead = Option.getOrThrow(
+      yield* identity.agentForWakeup({ orgId: owner.orgId, wakeupId }),
+    );
+    const card = yield* chats.ask(lead, {
+      chatId,
+      clientMessageId: "payment-card",
+      question: "Record this payment on INV-1?",
+      options: [{ label: "Confirm" }, { label: "Cancel" }],
+    });
+    yield* chats.act(owner, {
+      widgetId: card.widgetId,
+      revision: card.revision,
+      actionId: KIN_CHOICE_CARD_ACTION,
+      value: "option-1",
+      clientActionId: "confirmed",
+    });
+    fake.items = [
+      text("a", 1, "The card is up; nothing is recorded until you tap Confirm.", runId),
+    ];
+    yield* complete;
+    const rows = yield* posted;
+    const onCard = rows.find((row) => row.widgetId === card.widgetId && row.authorKind === "agent");
+    assert.strictEqual(onCard?.body, "The card is up; nothing is recorded until you tap Confirm.");
+    assert.isFalse(
+      rows.some((row) => row.authorKind === "agent" && row.widgetId === null),
+      "the turn's line came after the answer as its own message",
+    );
+  }).pipe(Effect.provide(layer)),
 );
 
 it.effect("charts past what the reply holds follow it as messages, never dropped", () =>
@@ -5375,6 +5459,41 @@ it.effect.each(["mixed", "steered"] as const)(
       );
       assert.strictEqual(yield* endingOf(sql, wakeupId), "text");
       assert.lengthOf(fake.prompts, 0);
+      // Someone spoke in it: the turn answers them, and isn't judged on a page.
+      assert.isUndefined(whyHealthState(sql).pageMisses.get(orgId));
+    }).pipe(Effect.provide(layer)),
+);
+
+it.effect.each([false, true])(
+  "a check-in told to post its page: text alone stands in with headings and Health counts it (page: %s)",
+  (page) =>
+    Effect.gen(function* () {
+      const { bridge, orgId, wakeupId, complete, sql, posted, chatId } = yield* setupSend({
+        sendOnly: "default",
+        event: checkInEvent("checkin-afternoon"),
+      });
+      const text = "Clients: Orbit Dental went quiet.\n\nWork: two reviews wait.";
+      if (page) {
+        // As `KinChatService.visual` stages a turn's page for the reply it goes under.
+        yield* sql`INSERT INTO kin_turn_figures (org_id, figure_id, wakeup_id, agent_id, chat_id,
+            kind, embed_json, client_message_id, attachment_id, created_at)
+          VALUES (${orgId}, 'f_testpage02', ${wakeupId}, ${agentId}, ${chatId}, 'visual',
+            ${JSON.stringify({ _tag: "visual", title: "Afternoon", attachmentId: "kin-page-2", height: 360 })},
+            'kin-visual:page2', 'kin-page-2', 0)`;
+        // An earlier miss: this check-in's page clears it.
+        whyHealthState(sql).pageMisses.set(orgId, { count: 2, since: 0 });
+      }
+      yield* bridge.send({ orgId, wakeupId, text, level: "now" });
+      yield* complete;
+      assert.deepStrictEqual(
+        (yield* posted).map((post) => post.body),
+        [
+          page
+            ? `${text}\n\n\`\`\`kin_visual Afternoon\nf_testpage02\n\`\`\``
+            : "## Clients\nOrbit Dental went quiet.\n\n## Work\ntwo reviews wait.",
+        ],
+      );
+      assert.strictEqual(whyHealthState(sql).pageMisses.get(orgId)?.count, page ? undefined : 1);
     }).pipe(Effect.provide(layer)),
 );
 

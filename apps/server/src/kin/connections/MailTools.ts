@@ -2,10 +2,7 @@ import { capText, cutText } from "../text.ts";
 import * as Schema from "effect/Schema";
 import * as Stream from "effect/Stream";
 import * as Mime from "effect/http/Mime";
-import {
-  classifyComposerAttachmentFile,
-  unsupportedImageAttachmentMessage,
-} from "@t3tools/shared/attachmentKind";
+import { classifyComposerAttachmentFile } from "@t3tools/shared/attachmentKind";
 import { KIN_SIGN_IN_CLIENTS, PROVIDER_SEND_TURN_MAX_FILE_BYTES } from "@t3tools/contracts";
 import { McpSchema } from "effect/ai";
 import * as DateTime from "effect/DateTime";
@@ -42,12 +39,8 @@ import {
   receivedAfter,
   receivedAmong,
 } from "./MailProvider.ts";
-import {
-  looksLikeSignInMail,
-  senderCheckForAddress,
-  senderCheckReasonText,
-  WITHHELD,
-} from "./MailText.ts";
+import { guardMailText, WITHHELD } from "./mailSecretGuard.ts";
+import { senderCheckForAddress, senderCheckReasonText } from "./MailText.ts";
 import type { ListedTool } from "./Pinning.ts";
 import { type MailFile } from "./MailProvider.ts";
 import { DAY_MS } from "../durations.ts";
@@ -286,11 +279,11 @@ export const vendorExchange = (
     : untilQuiet(vendor, request, answer);
 };
 
-const tooLarge = (name: string) =>
-  `'${name}' exceeds the ${PROVIDER_SEND_TURN_MAX_FILE_BYTES / (1024 * 1024)} MB attachment limit.`;
-export const attachmentJsonLimit = (name: string) => ({
+// A mail's own file is named only by kind: its name is the sender's words, outside any quote.
+const TOO_LARGE = `That attachment exceeds the ${PROVIDER_SEND_TURN_MAX_FILE_BYTES / (1024 * 1024)} MB attachment limit.`;
+export const attachmentJsonLimit = () => ({
   bytes: Math.ceil(PROVIDER_SEND_TURN_MAX_FILE_BYTES / 3) * 4 + 64 * 1024,
-  message: tooLarge(name),
+  message: TOO_LARGE,
 });
 export const safeMailFileName = (name: string) => {
   const leaf = name
@@ -314,14 +307,18 @@ export const mailFileMimeType = (value: string | undefined) => {
 /** A saved file's type, from its name as a browser gives an upload's; never the mail's own. */
 export const mailFileType = (name: string) =>
   Option.getOrElse(Mime.getType(safeMailFileName(name)), () => "application/octet-stream");
+/** A mail's own file, checked before it is fetched; refusals name it only by kind. */
 export const checkMailFile = (file: MailFile) => {
   const name = safeMailFileName(file.name);
   if (classifyComposerAttachmentFile({ name, type: file.type }) === "unsupported-image")
-    return failure("protocol", unsupportedImageAttachmentMessage(name));
+    return failure(
+      "protocol",
+      "That attachment is not a supported image type. Ask for it as GIF, HEIC, HEIF, JPEG, PNG, or WebP.",
+    );
   if (file.bytes !== null && file.bytes > PROVIDER_SEND_TURN_MAX_FILE_BYTES)
-    return failure("protocol", tooLarge(name));
+    return failure("protocol", TOO_LARGE);
   if (file.bytes !== null && file.bytes <= 0)
-    return failure("protocol", `'${name}' is empty or could not be read.`);
+    return failure("protocol", "That attachment is empty or could not be read.");
 };
 export const attachmentBytes = Effect.fn("KinMail.attachmentBytes")(function* (
   encoded: string | undefined,
@@ -430,7 +427,7 @@ const attachmentTools = listed(write, [
     name: MAIL_TOOL.saveAttachment,
     title: "Save a mail attachment to Files",
     description:
-      "Copy one attachment from this mailbox into Files, only when someone asks to save or keep the file. Avalon Flow never reads the file's text, so saving won't show what it says. Use messageId and attachmentId from mail_read_thread on this mailbox; returns the Doc's key and title, also when it was already saved.",
+      "Copy one attachment from this mailbox into Files, only when someone asks to save or keep the file. To read what it says, use mail_read_thread with its attachmentId instead. Use messageId and attachmentId from mail_read_thread on this mailbox; returns the Doc's key and title, also when it was already saved.",
     inputSchema: {
       type: "object",
       properties: { messageId: { type: "string" }, attachmentId: { type: "string" } },
@@ -467,16 +464,21 @@ const readTools = (vendor: MailVendor) => {
     {
       name: MAIL_TOOL.read,
       title: "Read a mail thread",
-      description: `Read one ${words.thread} in this account: each message's sender, recipients, date, subject and text, and which of the account's addresses received it. A long text ends with where to read on.`,
+      description: `Read one ${words.thread} in this account: each message's sender, recipients, date, subject, text and attachments, and which of the account's addresses received it. A long text ends with where to read on. With messageId and attachmentId, read that attachment: a PDF's text (a scanned one's pages as pictures), a picture, a spreadsheet, document or text file, or a forwarded mail and its own attachments.`,
       inputSchema: {
         type: "object",
         properties: {
           threadId: { type: "string" },
           messageId: { type: "string", description: "Read on in this one message only." },
+          attachmentId: {
+            type: "string",
+            description: "Read this attachment of messageId, as the thread lists it.",
+          },
           offset: {
             type: "integer",
             minimum: 0,
-            description: "Where to read on in messageId's text, as its cut says.",
+            description:
+              "Where to read on in messageId's text or the attachment's, as its cut says.",
           },
         },
         required: ["threadId"],
@@ -627,19 +629,34 @@ const sentBy = (mailbox: Mailbox, message: MailMessage) =>
 const receivedBy = (mailbox: Mailbox, message: MailMessage) =>
   receivedAmong(mailbox, message.deliveredTo);
 /**
- * What a message's text shows an agent from `offset` on: sign-in mail withheld, a long one cut
- * with a marker saying where to read on.
+ * What a message's text shows an agent from `offset` on: sign-in mail withheld, inline codes and
+ * reset links hidden, and a long message cut with a marker saying where to read on.
  */
-const shownText = (subject: string, text: string, messageId: string | null, offset = 0) => {
-  if (looksLikeSignInMail(subject, text)) return WITHHELD;
-  const rest = text.slice(offset);
-  return cutText(rest, MESSAGE_CHARS, {
-    boundary: "codeUnit",
-    mark: (omitted) =>
-      messageId === null
-        ? `\n[cut: ${omitted} more characters]`
-        : `\n[cut: ${omitted} more characters; read on with messageId ${messageId} and offset ${offset + rest.length - omitted}]`,
-  });
+const shownText = (
+  subject: string,
+  text: string,
+  messageId: string | null,
+  offset = 0,
+  alternateSubject?: string,
+) => {
+  const guarded = guardMailText(
+    subject,
+    text,
+    alternateSubject === undefined ? undefined : { alternateSubject },
+  );
+  if (guarded.withheld) return { subject: guarded.subject, text: WITHHELD, hidden: guarded.hidden };
+  const rest = guarded.text.slice(offset);
+  return {
+    subject: guarded.subject,
+    text: cutText(rest, MESSAGE_CHARS, {
+      boundary: "codeUnit",
+      mark: (omitted) =>
+        messageId === null
+          ? `\n[cut: ${omitted} more characters]`
+          : `\n[cut: ${omitted} more characters; read on with messageId ${messageId} and offset ${offset + rest.length - omitted}]`,
+    }),
+    ...(guarded.hidden === undefined ? {} : { hidden: guarded.hidden }),
+  };
 };
 
 /** A thread in one line: its first subject, its latest sender and preview. */
@@ -647,19 +664,19 @@ const threadSummary = (mailbox: Mailbox) => (messages: ReadonlyArray<MailMessage
   const first = messages[0]!;
   const last = messages.at(-1)!;
   const incoming = messages.findLast((message) => !sentBy(mailbox, message)) ?? last;
+  const guarded = guardMailText(first.subject, last.preview, { alternateSubject: last.subject });
   return {
     threadId: first.threadId,
     webLink: last.webLink,
     account: mailbox.account,
     receivedBy: receivedBy(mailbox, incoming),
-    subject: first.subject,
+    subject: guarded.subject,
     from: last.from,
     date: last.date,
     messages: messages.length,
     unread: messages.some((message) => message.unread),
-    preview: looksLikeSignInMail(first.subject, last.preview)
-      ? WITHHELD
-      : capText(last.preview, PREVIEW_CHARS),
+    preview: guarded.withheld ? WITHHELD : capText(guarded.text, PREVIEW_CHARS),
+    ...(guarded.hidden === undefined ? {} : { hidden: guarded.hidden }),
   };
 };
 
@@ -752,6 +769,13 @@ const call = Effect.fn("KinMail.call")(function* (
         account: mailbox.account,
         receivedBy: receivedBy(mailbox, incoming),
         messages: shown.map((message) => {
+          const rendered = shownText(
+            message.subject,
+            message.body?.text ?? "",
+            message.providerMessageId || null,
+            readOn === undefined ? 0 : from,
+            all[0]?.subject,
+          );
           const check = senderCheckForAddress(message.authResults, message.fromAddress);
           const checkReason = senderCheckReasonText(check.reason);
           return {
@@ -761,15 +785,11 @@ const call = Effect.fn("KinMail.call")(function* (
             to: message.toLine,
             cc: message.ccLine,
             date: message.date,
-            subject: message.subject,
+            subject: rendered.subject,
             senderCheck: check.verdict,
             ...(checkReason === null ? {} : { senderCheckReason: checkReason }),
-            text: shownText(
-              message.subject,
-              message.body?.text ?? "",
-              message.providerMessageId || null,
-              readOn === undefined ? 0 : from,
-            ),
+            text: rendered.text,
+            ...(rendered.hidden === undefined ? {} : { hidden: rendered.hidden }),
             attachments: message.body?.attachments ?? [],
           };
         }),
@@ -825,7 +845,7 @@ const replyTarget = Effect.fn("KinMail.replyTarget")(function* (
   const references = [last.references, last.messageId].filter((one) => one !== null);
   const who = (last.from ?? "").replace(/[\r\n]+/g, " ").trim();
   const body = last.body?.text ?? "";
-  const withheld = looksLikeSignInMail(last.subject, body);
+  const guarded = guardMailText(last.subject, body, { alternateSubject: subject });
   return {
     to,
     subject: /^re:/i.test(subject) ? subject : `Re: ${subject}`,
@@ -837,9 +857,9 @@ const replyTarget = Effect.fn("KinMail.replyTarget")(function* (
       subject: capText(subject, 400),
       replyingTo: capText(who, 400),
       date: last.date === null ? null : last.date.slice(0, 100),
-      lines: withheld ? "" : firstLines(body),
+      lines: guarded.withheld ? "" : firstLines(body),
     },
-    quoted: withheld || body.trim() === "" ? null : quoteOf(last.date, who, body),
+    quoted: guarded.withheld || body.trim() === "" ? null : quoteOf(last.date, who, body),
   };
 });
 

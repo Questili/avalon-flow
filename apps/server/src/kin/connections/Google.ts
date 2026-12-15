@@ -25,8 +25,14 @@ import {
   type MailVendor,
   type OutgoingMail,
 } from "./MailProvider.ts";
-import { billingHint, isBillFile, normalizeAddress } from "./MailSignals.ts";
-import { attachmentPart, htmlToText, messageBody } from "./MailText.ts";
+import { billingHint, isCandidateBillFile, normalizeAddress } from "./MailSignals.ts";
+import {
+  attachmentPart,
+  forwardedAround,
+  forwardedPart,
+  htmlToText,
+  messageBody,
+} from "./MailText.ts";
 import {
   agendaPages,
   agendaTime,
@@ -430,15 +436,37 @@ const fromForArrival = (message: unknown) => {
   return normalizeAddress(angled?.[1] ?? from) ?? null;
 };
 
-// The metadata format omits MIME parts. A partial response supplies their names and types only.
-const PART_FIELDS = "filename,mimeType";
+// The metadata format omits MIME parts. A partial response supplies their names, types and headers only.
+const PART_FIELDS = "filename,mimeType,headers(name,value)";
 const ARRIVAL_PARTS = `payload(${Array.from({ length: 6 }).reduce<string>(
   (fields) => `${PART_FIELDS},parts(${fields})`,
   PART_FIELDS,
 )})`;
-const hasBillPart = (part: unknown): boolean =>
-  isBillFile(text(field(part, "filename")), text(field(part, "mimeType"))) ||
-  list(field(part, "parts")).some(hasBillPart);
+const partHeader = (part: unknown, name: string) =>
+  list(field(part, "headers")).find(
+    (entry) => text(field(entry, "name"))?.toLowerCase() === name.toLowerCase(),
+  )
+    ? text(
+        field(
+          list(field(part, "headers")).find(
+            (entry) => text(field(entry, "name"))?.toLowerCase() === name.toLowerCase(),
+          ),
+          "value",
+        ),
+      )
+    : undefined;
+const isInlinePart = (part: unknown) => {
+  const disposition = partHeader(part, "Content-Disposition");
+  if (disposition !== undefined && /^\s*inline\b/i.test(disposition)) return true;
+  return disposition === undefined && partHeader(part, "Content-ID") !== undefined;
+};
+const hasBillPart = (
+  part: unknown,
+  options: { readonly automated: boolean; readonly subject: string },
+): boolean =>
+  (!isInlinePart(part) &&
+    isCandidateBillFile(text(field(part, "filename")), text(field(part, "mimeType")), options)) ||
+  list(field(part, "parts")).some((child) => hasBillPart(child, options));
 
 const arrivalOf = Effect.fn("KinGoogle.arrival")(function* (
   context: MailContext,
@@ -488,7 +516,10 @@ const arrivalOf = Effect.fn("KinGoogle.arrival")(function* (
   const billing = billingHint(arrival);
   if (!arrival.hasFile || billing === undefined || billing.billSubject) return arrival;
   const parts = yield* api(context, url, { format: "full", fields: ARRIVAL_PARTS });
-  return hasBillPart(field(parts, "payload"))
+  return hasBillPart(field(parts, "payload"), {
+    automated: billing.automated,
+    subject: arrival.subject,
+  })
     ? { ...arrival, hasBillFile: true as const }
     : arrival;
 });
@@ -660,25 +691,50 @@ const saveEvent = Effect.fn("KinGoogle.saveEvent")(function* (
 });
 
 const attachmentOf: MailVendor["attachment"] = Effect.fn("KinGoogle.attachment")(
-  function* (context, messageId, attachmentId) {
+  function* (context, messageId, attachmentId, admit) {
     const url = `${GMAIL}/messages/${encodeURIComponent(messageId)}`;
     const message = yield* api(
       context,
       url,
-      { format: "full", fields: "internalDate,payload" },
+      { format: "full", fields: "threadId,internalDate,payload" },
       undefined,
-      attachmentJsonLimit("Attachment"),
+      attachmentJsonLimit(),
     );
-    const found = attachmentPart(field(message, "payload"), attachmentId);
+    const from = addressesIn(header(message, "From"))[0] ?? null;
+    const date = mailDate(header(message, "Date"), receivedOf(message));
+    const threadId = text(field(message, "threadId")) ?? null;
+    const payload = field(message, "payload");
+    const within = [
+      { subject: header(message, "Subject") ?? "", text: messageBody(payload).text },
+      ...forwardedAround(payload, attachmentId),
+    ];
+    const forwarded = forwardedPart(payload, attachmentId);
+    if (forwarded !== undefined) {
+      const { name, text: body, ...mail } = forwarded;
+      return {
+        name: safeMailFileName(name),
+        mimeType: "message/rfc822",
+        bytes: new Uint8Array(),
+        from,
+        date,
+        threadId,
+        within,
+        mail: { ...mail, text: body },
+      };
+    }
+    const found = attachmentPart(payload, attachmentId);
     if (found === undefined)
       return yield* failure(
         "protocol",
         "Avalon Flow couldn't find that mail attachment. Read the thread again with mail_read_thread and use its messageId and attachmentId.",
       );
-    const part = { ...found, type: mailFileType(found.name) };
-    const problem = checkMailFile(part);
+    const part = {
+      ...found,
+      // Gmail may hand an attached mail over as an unopened message/rfc822 part.
+      type: found.type === "message/rfc822" ? found.type : mailFileType(found.name),
+    };
+    const problem = checkMailFile(part) ?? admit?.(part);
     if (problem !== undefined) return yield* problem;
-    const name = safeMailFileName(part.name);
     const data =
       part.fetchId === undefined
         ? part.data
@@ -689,17 +745,19 @@ const attachmentOf: MailVendor["attachment"] = Effect.fn("KinGoogle.attachment")
                 `${url}/attachments/${encodeURIComponent(part.fetchId)}`,
                 {},
                 undefined,
-                attachmentJsonLimit(name),
+                attachmentJsonLimit(),
               ),
               "data",
             ),
           );
     return {
-      name,
+      name: safeMailFileName(part.name),
       mimeType: part.type,
       bytes: yield* attachmentBytes(data, part, "base64url"),
-      from: addressesIn(header(message, "From"))[0] ?? null,
-      date: mailDate(header(message, "Date"), receivedOf(message)),
+      from,
+      date,
+      threadId,
+      within,
     };
   },
 );

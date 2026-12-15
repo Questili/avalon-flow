@@ -18,6 +18,8 @@ import { KinChatHub } from "../chat/KinChatHub.ts";
 import { KinChatRepository } from "../chat/KinChatRepository.ts";
 import * as Lead from "../lead/LeadMemory.ts";
 import { KinLevelGate } from "../lead/LevelGate.ts";
+import { KinChatService } from "../chat/KinChatServiceKey.ts";
+import { KinAsks } from "../questions/KinAsks.ts";
 import { KinRecords } from "../work/KinRecords.ts";
 import { fileDocument, writeRecipe } from "./agentFiles.ts";
 import * as Documents from "./leadDocuments.ts";
@@ -75,8 +77,10 @@ export const KinDocumentToolkit = turnEventToolkit(
   }).annotate(McpSchema.EnabledWhen, enabled),
   Tool.make("kin_issue", {
     ...shared,
+    // After outside text it posts the owner's Issue card instead (`proposeIssue`).
+    dependencies: [...shared.dependencies, KinAsks, KinChatService],
     description:
-      "Issue a draft entry of a numbered list, such as an invoice: Avalon Flow gives it the next number in its series for this financial year, dates it today if it had no date, marks it issued, and makes its documents again with the number, as new versions of the same docs. The number is for good: asking again returns it and makes again any of its documents that don't carry it yet, and a voided entry keeps it. void: true voids it instead; unvoid: true takes a void back with its number, so never issue a new one for it. An entry dated before one already issued still takes the next number, and the result's notice says so: warn the owner before issuing a backdated one. An invoice is issued with the total its own document shows, so make its document first when it has no amount; when the entry records a different amount, nothing is issued and the reason gives both: ask the owner which is right. Only when the owner asked, in a turn only the owner is in. A quote or estimate is a quotes-list entry (Avalon Flow makes the list), made with the quotation recipe, due its valid-until day. Numbered, it stays a draft until mail with it went out or someone says it was sent (record_update state waiting); the client's yes sets it done, a no drops it.",
+      "Issue a draft entry of a numbered list, such as an invoice: Avalon Flow gives it the next number in its series for this financial year, dates it today if it had no date, marks it issued, and makes its documents again with the number, as new versions of the same docs. The number is for good: asking again returns it and makes again any of its documents that don't carry it yet, and a voided entry keeps it. void: true voids it instead; unvoid: true takes a void back with its number, so never issue a new one for it. An entry dated before one already issued still takes the next number, and the result's notice says so: warn the owner before issuing a backdated one. An invoice is issued with the total its own document shows, so make its document first when it has no amount; when the entry records a different amount, nothing is issued and the reason gives both: ask the owner which is right. Only when the owner asked, in a turn only the owner is in. After this turn read outside text it issues nothing: Avalon Flow shows the owner a card with what it would issue and the number it takes, and their tap issues it. A quote or estimate is a quotes-list entry (Avalon Flow makes the list), made with the quotation recipe, due its valid-until day. Numbered, it stays a draft until mail with it went out or someone says it was sent (record_update state waiting); the client's yes sets it done, a no drops it.",
     parameters: Documents.IssueInput,
     success: Documents.IssueResult,
   }).annotate(McpSchema.EnabledWhen, enabled),
