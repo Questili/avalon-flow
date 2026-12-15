@@ -25,7 +25,9 @@ import * as NodeOS from "node:os";
 import * as NodePath from "node:path";
 import * as NodeSqlite from "node:sqlite";
 import * as NodeUtil from "node:util";
+import * as HostProcess from "@t3tools/shared/HostProcess";
 
+import { fakeHostEnv, HARNESS } from "./kin-release-check/fakeHost.ts";
 import { html, markdown } from "./kin-release-check/report.ts";
 
 const ROOT = NodePath.resolve(import.meta.dirname, "..");
@@ -51,6 +53,7 @@ const STAGES = [
   "static",
   "models",
   "properties",
+  "restore",
   "lifecycle",
   "migrate",
   "ui-fuzz",
@@ -416,6 +419,148 @@ const properties = async (ctx: Context): Promise<Finding[]> => {
     );
   return found;
 };
+
+export const RESTORE_BREAKS = ["blob", "db", "attachment"] as const;
+
+// After fakeHost.ts's HARNESS: adds what a host also keeps in userdata, backs it up as
+// kin-backup.service does, breaks the copy when asked, then restores it into an empty home.
+const RESTORE_DRILL = String.raw`
+mkdir -p "$HOME/.t3/userdata/kin/org-1/recipes" "$HOME/.t3/userdata/kin/org-1/memory-read-lead-1"
+printf '{"kin":{"weekStartsOn":"monday"}}\n' >"$HOME/.t3/userdata/settings.json"
+printf '[]\n' >"$HOME/.t3/userdata/keybindings.json"
+printf '# Invoice\nInvented recipe.\n' >"$HOME/.t3/userdata/kin/org-1/recipes/invoice.md"
+printf '# Team memory\nInvented note.\n' >"$HOME/.t3/userdata/kin/org-1/memory-read-lead-1/MEMORY.md"
+bash "$BACKUP_SCRIPT" --dest "$HOME/backup" --user "$(command id -un)" --i-know-dest-is-encrypted
+case "$DRILL_BREAK" in
+  blob) rm "$BACKUP_DIR_PATH/userdata/kin/blobs/$FILE_SHARD/$FILE_SHA" ;;
+  db) truncate -s -4096 "$BACKUP_DIR_PATH/userdata/statev2.sqlite" ;;
+  attachment) rm "$BACKUP_DIR_PATH/userdata/attachments/att-test-1.pdf" ;;
+esac
+mkdir "$HOME/clean-host"
+FAKE_HOME="$HOME/clean-host" restore_main "$BACKUP_DIR_PATH" --no-start
+`;
+
+/** Every file under `dir`, by its path from `dir`, with its sha256. */
+const filesUnder = (dir: string) =>
+  new Map(
+    NodeFS.readdirSync(dir, { recursive: true, withFileTypes: true })
+      .filter((entry) => entry.isFile())
+      .map((entry) => {
+        const path = NodePath.join(entry.parentPath, entry.name);
+        const hash = NodeCrypto.createHash("sha256").update(NodeFS.readFileSync(path));
+        return [NodePath.relative(dir, path), hash.digest("hex")] as const;
+      }),
+  );
+/** What a backup carries besides the database; the backup status describes the host that took it. */
+const carried = (t3: string) =>
+  new Map(
+    [...filesUnder(t3)].filter(
+      ([path]) =>
+        (path === "service.env" || path.startsWith("userdata/")) &&
+        !/^userdata\/(statev2\.sqlite(-wal|-shm)?|kin-backup-status\.json)$/.test(path),
+    ),
+  );
+const databaseFacts = (path: string) =>
+  readOnly(path, (db) => ({
+    heads: HEADS.map(
+      ([table]) =>
+        (
+          db.prepare(`SELECT coalesce(max(migration_id), 0) AS n FROM ${table}`).get() as {
+            n: number;
+          }
+        ).n,
+    ),
+    problems: (db.prepare("PRAGMA integrity_check").all() as Array<{ integrity_check: string }>)
+      .map((one) => one.integrity_check)
+      .filter((one) => one !== "ok"),
+    brokenLinks: db.prepare("PRAGMA foreign_key_check").all().length,
+    rows: rowCounts(db),
+  }));
+
+/**
+ * The invented company kin-restore.test.ts uses, backed up with backup.sh and restored with
+ * restore.sh into an empty home, then compared with the original: database and every file.
+ */
+export const restoreDrill = async (
+  log: string,
+  breakWith = "",
+  platform: string = HostProcess.Platform.defaultValue(),
+): Promise<Finding[] | string> => {
+  if (platform !== "linux")
+    return `skipped: restore.sh needs Linux (GNU tar, stat, sha256sum, mv -T, flock), not ${platform}; run the check on a Linux machine to cover it`;
+  if (breakWith !== "" && !(RESTORE_BREAKS as ReadonlyArray<string>).includes(breakWith))
+    throw new Error(`KIN_RELEASE_RESTORE_BREAK must be one of ${RESTORE_BREAKS.join(", ")}`);
+  const fail = (check: string, step: string, message: string) =>
+    finding("restore", check, step, "-", message);
+  const home = NodeFS.mkdtempSync(NodePath.join(NodeOS.tmpdir(), "kin-release-restore-"));
+  try {
+    const { code, output } = await run(
+      log,
+      "bash",
+      ["-c", `${HARNESS}\n${RESTORE_DRILL}`, "bash"],
+      {
+        env: { ...fakeHostEnv(home), DRILL_BREAK: breakWith },
+      },
+    );
+    if (code !== 0) {
+      const said = [...output.matchAll(/^(backup|restore)\.sh: (.*)$/gm)].at(-1);
+      return [
+        said
+          ? fail(`${said[1]}.sh`, "refused", said[2]!)
+          : fail("drill", "run", output.trim().split("\n").at(-1) ?? `exit ${code}`),
+      ];
+    }
+    const t3 = NodePath.join(home, ".t3");
+    const restoredT3 = NodePath.join(home, "clean-host", ".t3");
+    const before = databaseFacts(databaseOf(t3));
+    const after = databaseFacts(databaseOf(restoredT3));
+    const found = after.problems.map((problem) => fail("database", "integrity_check", problem));
+    if (after.brokenLinks > 0)
+      found.push(fail("database", "foreign_key_check", `${after.brokenLinks} rows`));
+    HEADS.forEach(([table, , , prefix], index) => {
+      if (after.heads[index] !== before.heads[index])
+        found.push(
+          fail(
+            "database",
+            `${table} head`,
+            `restored at ${prefix}${after.heads[index]}, original at ${prefix}${before.heads[index]}`,
+          ),
+        );
+    });
+    for (const table of new Set([...Object.keys(before.rows), ...Object.keys(after.rows)]))
+      if (before.rows[table] !== after.rows[table])
+        found.push(
+          fail(
+            "database",
+            table,
+            `${before.rows[table] ?? "no table"} rows before, ${after.rows[table] ?? "no table"} after`,
+          ),
+        );
+    const original = carried(t3);
+    const restored = carried(restoredT3);
+    for (const [path, hash] of original)
+      if (restored.get(path) !== hash)
+        found.push(fail("files", path, restored.has(path) ? "changed by the restore" : "missing"));
+    const kinds = new Map<string, number>();
+    for (const path of original.keys()) {
+      const kind = /^userdata\/kin\/blobs\//.test(path)
+        ? "blobs"
+        : /^userdata\/kin\//.test(path)
+          ? "memory and recipe files"
+          : path.replace(/^userdata\//, "").split("/")[0]!;
+      kinds.set(kind, (kinds.get(kind) ?? 0) + 1);
+    }
+    const summary = `restored ${HEADS.map(([, , , prefix], index) => `${prefix}${after.heads[index]}`).join("/")}, ${Object.keys(after.rows).length} tables, ${[...kinds].map(([kind, count]) => `${kind} ${count}`).join(", ")}`;
+    NodeFS.appendFileSync(log, `${summary}\n`);
+    console.log(`[release-check] restore: ${summary}`);
+    return found;
+  } finally {
+    NodeFS.rmSync(home, { recursive: true, force: true });
+  }
+};
+
+const restore = (ctx: Context) =>
+  restoreDrill(ctx.log("restore"), process.env.KIN_RELEASE_RESTORE_BREAK ?? "");
 
 /** FAIL and known lines from lifecycle scripts, plus a script that failed without saying why. */
 const lifecycleFindings = (stage: Stage, output: string, check: string) => {
@@ -851,6 +996,7 @@ const RUNNERS: Record<Stage, (ctx: Context) => Promise<Finding[] | string>> = {
   static: staticChecks,
   models,
   properties,
+  restore,
   lifecycle,
   migrate,
   "ui-fuzz": uiFuzz,
