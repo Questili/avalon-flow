@@ -64,6 +64,7 @@ import * as Layer from "effect/Layer";
 import * as Option from "effect/Option";
 import * as Schema from "effect/Schema";
 import * as SqlClient from "effect/sql/SqlClient";
+import type * as Statement from "effect/sql/Statement";
 import { EnvironmentAuth, type AuthenticatedSession } from "../../auth/EnvironmentAuth.ts";
 import { SessionStore } from "../../auth/SessionStore.ts";
 import {
@@ -1041,6 +1042,11 @@ export const make = Effect.gen(function* () {
       )
       .pipe(Effect.mapError(sqlError("KinPeople.revokeInvite")));
   });
+  /** A device's unspent teammate join links: what removing or signing it out ends. */
+  const openInvitesFrom = (orgId: KinOrgId, sessionId: Statement.Fragment, now: number) =>
+    sql`(SELECT COUNT(*) FROM kin_people_invites i WHERE i.org_id = ${orgId}
+      AND i.made_by_session_id = ${sessionId} AND i.made_by_person_id IS NULL
+      AND i.consumed_at IS NULL AND i.revoked_at IS NULL AND i.expires_at > ${now})`;
   const deviceRows = Effect.fn("KinPeople.deviceRows")(function* (
     orgId: KinOrgId,
     personId: KinPersonId,
@@ -1058,11 +1064,13 @@ export const make = Effect.gen(function* () {
       expires_at: string | null;
       last_connected_at: string | null;
       keys_made: number;
+      invites_made: number;
     }>`SELECT b.session_id, b.parent_session_id, b.link_id, b.bound_at, b.revoked_at,
         a.revoked_at AS session_revoked_at, a.client_label, a.client_device_type, a.expires_at,
         a.last_connected_at, (SELECT COUNT(*) FROM kin_tasks_keys k WHERE k.org_id = b.org_id
           AND k.person_id = b.person_id AND k.made_by_session_id = b.session_id
-          AND ${liveKey(sql, now)}) AS keys_made FROM kin_session_bindings b
+          AND ${liveKey(sql, now)}) AS keys_made,
+        ${openInvitesFrom(orgId, sql`b.session_id`, now)} AS invites_made FROM kin_session_bindings b
         LEFT JOIN auth_sessions a ON a.session_id = b.session_id
         WHERE b.org_id = ${orgId} AND b.person_id = ${personId} ORDER BY b.bound_at, b.session_id`.pipe(
       Effect.mapError(toPersistenceSqlError("KinPeople.listDevices")),
@@ -1167,19 +1175,20 @@ export const make = Effect.gen(function* () {
     });
     if (candidates.length === 0) return [];
     const now = yield* Clock.currentTimeMillis;
-    const rows = yield* sql<{ sessionId: AuthSessionId; keysMade: number }>`
+    const rows = yield* sql<{ sessionId: AuthSessionId; keysMade: number; invitesMade: number }>`
       SELECT a.session_id AS "sessionId", (SELECT COUNT(*) FROM kin_tasks_keys k
         WHERE k.org_id = ${orgId} AND k.person_id = ${identity.owner.personId}
-          AND k.made_by_session_id = a.session_id AND ${liveKey(sql, now)}) AS "keysMade"
+          AND k.made_by_session_id = a.session_id AND ${liveKey(sql, now)}) AS "keysMade",
+        ${openInvitesFrom(orgId, sql`a.session_id`, now)} AS "invitesMade"
       FROM auth_sessions a
       LEFT JOIN kin_auth_paired_sessions p ON p.session_id = a.session_id
       WHERE a.session_id IN ${sql.in(candidates.map((device) => device.sessionId))}
         AND (a.session_id = ${session.sessionId} OR p.session_id IS NOT NULL)
     `.pipe(Effect.mapError(sqlError("KinPeople.ownerDevices")));
-    const paired = new Map(rows.map((row) => [row.sessionId, row.keysMade]));
+    const paired = new Map(rows.map((row) => [row.sessionId, row]));
     return candidates.flatMap((device) => {
-      const keysMade = paired.get(device.sessionId);
-      if (keysMade === undefined) return [];
+      const made = paired.get(device.sessionId);
+      if (made === undefined) return [];
       const current = device.sessionId === session.sessionId;
       return [
         {
@@ -1195,7 +1204,8 @@ export const make = Effect.gen(function* () {
           linkedFrom: null,
           linkId: null,
           removable: !current,
-          keysMade,
+          keysMade: made.keysMade,
+          invitesMade: made.invitesMade,
         },
       ];
     });
@@ -1304,6 +1314,7 @@ export const make = Effect.gen(function* () {
           linkId: null,
           removable: false,
           keysMade: 0,
+          invitesMade: 0,
           blocked: true,
           ...(row.since === null ? {} : { keptOutSince: row.since }),
         },
@@ -1354,6 +1365,7 @@ export const make = Effect.gen(function* () {
           linkId: r.link_id,
           removable: true,
           keysMade: r.keys_made,
+          invitesMade: r.invites_made,
           ...(blocked.has(r.session_id)
             ? {
                 blocked: true,

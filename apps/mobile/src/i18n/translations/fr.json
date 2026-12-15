@@ -8518,6 +8518,22 @@
       }
     ]
   ],
+  "21576bbd2ed228f2": [
+    [
+      "count",
+      "plural",
+      {
+        "one": [
+          ["count"],
+          " lien d'invitation qu'il a créé et que personne n'a utilisé cessera de fonctionner."
+        ],
+        "other": [
+          ["count"],
+          " liens d'invitation qu'il a créés et que personne n'a utilisés cesseront de fonctionner."
+        ]
+      }
+    ]
+  ],
   "5d96b44bc819fed8": "C'est le dernier appareil connecté en votre nom. Pour revenir, utilisez votre code de récupération ou un nouveau lien de connexion depuis l'ordinateur sur lequel tourne votre Avalon Flow.",
   "92959ef4b18eb5c0": "C'est le dernier appareil connecté en votre nom. Pour revenir, il vous faudra un nouveau lien de connexion depuis l'ordinateur sur lequel tourne votre Avalon Flow, ou un code de récupération créé au préalable.",
   "3faca3e42e26a2dc": "Ce lien a expiré. Créez-en un nouveau pour l'appareil.",

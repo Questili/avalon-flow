@@ -38,7 +38,7 @@ describe("Kin places", () => {
     expect(findPlaces(about, "owner").matches[0]).toMatchObject({
       id,
       say: expect.stringContaining(about === "restore space" ? "Archived" : "Spaces"),
-      phone: expect.stringContaining("All spaces"),
+      phone: expect.stringContaining("Settings › Spaces"),
     });
   });
 

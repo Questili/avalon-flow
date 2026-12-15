@@ -549,8 +549,7 @@ export const KIN_SCREENS = {
     screen: ChatRoute,
     // Every Kin host uses the same org id, so the environment names the chat's host.
     linking: "kin/:environmentId/:orgId/chats/:chatId",
-    // Solid: the words scrolling up would otherwise show through the bar's avatar and name.
-    options: pageRoute({ header: "solid", duoMinimize: "onScrollUp" }),
+    options: pageRoute({ duoMinimize: "onScrollUp" }),
   }),
   KinLead: createNativeStackScreen({
     screen: KinLeadScreen,

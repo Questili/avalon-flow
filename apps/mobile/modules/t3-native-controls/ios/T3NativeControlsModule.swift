@@ -51,6 +51,7 @@ public final class T3NativeControlsModule: Module {
       Prop("showsLabels") { (view: T3SidebarTabBarView, value: Bool) in view.showsLabels = value }
       Prop("badges") { (view: T3SidebarTabBarView, value: [String: String]) in view.badges = value }
       Prop("titles") { (view: T3SidebarTabBarView, value: [String: String]) in view.titles = value }
+      Prop("symbols") { (view: T3SidebarTabBarView, value: [String: String]) in view.symbols = value }
     }
 
     View(T3LayoutMetricsView.self) {

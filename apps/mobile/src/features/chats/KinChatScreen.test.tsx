@@ -193,7 +193,6 @@ vi.mock("./components/KinMessageSheet", () => stub());
 vi.mock("./components/KinPausedLine", () => stub());
 vi.mock("./components/KinPresenceLine", () => stub());
 vi.mock("./components/KinScreenState", () => stub());
-vi.mock("./components/KinScrollToEnd", () => stub());
 vi.mock("./components/KinTurnReceiptSheet", () => stub());
 vi.mock("./components/KinWaitingSheet", () => stub());
 vi.mock("./components/KinWorkingSheet", () => stub());

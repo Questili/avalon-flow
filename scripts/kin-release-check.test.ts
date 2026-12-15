@@ -4,6 +4,7 @@ import * as NodeFS from "node:fs";
 import * as NodeOS from "node:os";
 import * as NodePath from "node:path";
 
+import * as HostProcess from "@t3tools/shared/HostProcess";
 import { assert, describe, it } from "@effect/vitest";
 
 import {
@@ -15,6 +16,7 @@ import {
   lookbookFindings,
   modelsRan,
   releasesToMigrate,
+  restoreDrill,
   rowsLost,
   run,
   staleMailbox,
@@ -191,6 +193,36 @@ describe("kin release check", () => {
       NodeFS.rmSync(dir, { recursive: true, force: true });
     }
   });
+
+  // restore.sh and backup.sh need GNU tools; on another platform the stage says it skipped.
+  it.skipIf(HostProcess.Platform.defaultValue() !== "linux")(
+    "restores a backup into an empty home, and fails on a missing blob, a cut database or a lost attachment",
+    async () => {
+      const dir = tempDir("kin-release-restore-test-");
+      try {
+        const said = async (breakWith?: string) => {
+          const found = await restoreDrill(NodePath.join(dir, "restore.log"), breakWith);
+          assert.isArray(found);
+          return (found as ReadonlyArray<{ check: string; step: string; message: string }>).map(
+            (one) => `${one.check} ${one.step}: ${one.message}`,
+          );
+        };
+        assert.deepStrictEqual(await said(), []);
+        assert.deepStrictEqual(await said("blob"), [
+          "restore.sh refused: a file or memory blob in the backup is missing or damaged.",
+        ]);
+        assert.deepStrictEqual(await said("db"), [
+          "restore.sh refused: backup does not contain an Avalon Flow database.",
+        ]);
+        assert.deepStrictEqual(await said("attachment"), [
+          "files userdata/attachments/att-test-1.pdf: missing",
+        ]);
+        assert.match(String(await restoreDrill("", "", "darwin")), /^skipped: .*not darwin/);
+      } finally {
+        NodeFS.rmSync(dir, { recursive: true, force: true });
+      }
+    },
+  );
 
   it("counts a model as checked only when check:changed ran it, not when it skipped without Java", () => {
     const output = [

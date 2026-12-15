@@ -10,7 +10,6 @@ import {
   kinBarSpaceTitle,
   kinDockBadges,
   kinDockIcons,
-  kinDockNativeDraws,
   kinDockShownBadges,
   kinDockSymbol,
 } from "./kinBar";
@@ -597,7 +596,7 @@ describe("mobile All spaces model, icons, badges, and personal pinning", () => {
     ).toEqual({});
   });
 
-  it("gives each dock tab its Space's chosen icon, and keeps a dock of built-ins on the native bar", () => {
+  it("gives each dock tab its Space's chosen icon", () => {
     const icons = kinDockIcons([
       { id: "tasks", name: "Tasks", icon: "flag" },
       { id: "proof-studio", name: "Proof studio", icon: "stamp" },
@@ -618,11 +617,6 @@ describe("mobile All spaces model, icons, badges, and personal pinning", () => {
       KIN_SPACE_SYMBOL.prospects,
       "doc.text",
     ]);
-    expect(kinDockNativeDraws(["chats", "tasks", "money", "clients", "list:L-1", "files"])).toBe(
-      true,
-    );
-    expect(kinDockNativeDraws(["chats", "tasks", "space:proof-studio", "files"])).toBe(false);
-    expect(kinDockNativeDraws(["chats", "deals", "files"])).toBe(false);
   });
 
   it("draws a badge only on a tab the dock holds", () => {

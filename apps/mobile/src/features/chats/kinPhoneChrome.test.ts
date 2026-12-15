@@ -72,6 +72,9 @@ describe("Kin phone chrome", () => {
     const home = sources.find(({ name }) => name === "KinHomeScreen.tsx")?.text ?? "";
     expect(home).toContain("value={docked ? { bottomClearance, settings, holdDraft } : null}");
     expect(home).not.toContain('navigate("KinBarPlaces"');
+    // All spaces lives in Settings only, not on Chats' bar.
+    const chats = sources.find(({ name }) => name === "KinChatsScreen.tsx")?.text ?? "";
+    expect(chats).not.toContain('navigate("KinBarPlaces"');
     expect(home).toContain("actions={[settings]}");
   });
 

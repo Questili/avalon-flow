@@ -38,7 +38,6 @@ export function KinDock(props: KinDockProps) {
         titles={kinDockNativeTitles(props.titles, m)}
         badges={props.badges}
         icons={props.icons}
-        indicator="icon"
         height={bar.height}
         labelSize={12 * bar.textScale}
         colors={{
