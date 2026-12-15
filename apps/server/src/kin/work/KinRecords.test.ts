@@ -17,6 +17,7 @@ import {
   KinAgentId,
   KinChat,
   KinChatError,
+  KIN_LISTS_NEVER_TEAM,
   KinChatId,
   KinEvent,
   KinMemberId,
@@ -107,6 +108,8 @@ import {
   viewerOfPeople,
 } from "./teamView.ts";
 import * as KinShell from "../shell/KinShell.ts";
+import { listSectionsShown } from "../shell/listSections.ts";
+import { entrySensitive } from "../gendocs/facts.ts";
 import { entriesShown, sensitiveShown } from "./sensitiveReads.ts";
 import { KinWorkToolkit } from "./mcp/tools.ts";
 import { handlers as workHandlers } from "./mcp/handlers.ts";
@@ -118,7 +121,7 @@ import * as OwnerWork from "./ownerWork.ts";
 import { makeKinWorkHandlers } from "./rpcHandlers.ts";
 import { discuss } from "./taskDiscuss.ts";
 import * as WorkStream from "./workStream.ts";
-import { defineList, proposalFor, presetDefinition, presetList } from "./registers.ts";
+import { defineList, listDef, proposalFor, presetDefinition, presetList } from "./registers.ts";
 import { ensureBankList, findBankList } from "./statements/bankList.ts";
 import { KinChatHub } from "../chat/KinChatHub.ts";
 import * as ChatHub from "../chat/KinChatHub.ts";
@@ -8124,28 +8127,26 @@ it.effect("refuses team flags from a teammate and for built-in lists", () =>
 );
 
 it.effect(
-  "sharing a sensitive list lifts its own label from it and its entries, and closing puts it back",
+  "sharing a sensitive list un-hides nothing that exists, and closing it takes every entry back",
   () =>
     Effect.gen(function* () {
       yield* bookingList(true);
       const sql = yield* SqlClient.SqlClient;
-      const flags = () =>
-        sql<{ title: string; sensitive: number }>`SELECT title, sensitive FROM kin_records
+      const rows = () =>
+        sql<{ title: string; sensitive: number; teamShared: number; scope: string }>`SELECT
+            title, sensitive, team_shared AS "teamShared", scope_id AS scope FROM kin_records
           WHERE org_id = ${orgId} AND register_id = 'bookings' ORDER BY title`.pipe(
-          Effect.map((rows) => rows.map((row) => [row.title, row.sensitive])),
+          Effect.map((found) =>
+            found.map((row) => [row.title, row.sensitive, row.teamShared, row.scope]),
+          ),
         );
       const listSensitive = () =>
         sql<{ sensitive: number }>`SELECT json_extract(definition_json, '$.sensitive') AS sensitive
           FROM kin_registers WHERE org_id = ${orgId} AND register_id = 'bookings'`.pipe(
           Effect.map(([row]) => row?.sensitive),
         );
-      yield* book("Before", { amount: { minor: 50000, currency: "INR" } });
+      const early = yield* book("Before", { amount: { minor: 50000, currency: "INR" } });
       yield* book("Labelled", { sensitive: true });
-      assert.deepStrictEqual(yield* flags(), [
-        ["Invented Before", 1],
-        ["Invented Labelled", 1],
-      ]);
-      const seen = OwnerWork.list([arjun], bookings);
       assert.deepStrictEqual(yield* flipped(setBookingTeam(true, 1, arjun)), [
         "not_allowed",
         "Only the owner or a co-owner can do that in Work.",
@@ -8153,30 +8154,172 @@ it.effect(
       yield* TestClock.adjust("1 millis");
       assert.include(yield* setBookingTeam(true, 1, meera), { team: true, sensitive: false });
       assert.strictEqual(yield* listSensitive(), 0);
-      // The list's own label lifts; a person's label stays.
-      assert.deepStrictEqual(yield* flags(), [
-        ["Invented Before", 0],
-        ["Invented Labelled", 1],
-      ]);
+      // What existed keeps its label: sharing opens the list to entries made from now on.
+      const before = yield* rows();
+      assert.deepStrictEqual(
+        before.map(([title, sensitive]) => [title, sensitive]),
+        [
+          ["Invented Before", 1],
+          ["Invented Labelled", 1],
+        ],
+      );
+      // A document made from it says sensitive, though the list no longer does.
+      const shownDef = yield* listDef(orgId, "bookings");
+      const stored = yield* (yield* KinRecords.KinRecords).get(orgId, early.key);
+      assert.isFalse(shownDef!.sensitive);
+      assert.isTrue(entrySensitive(stored!, shownDef));
       const after = yield* book("After", {
         amount: { minor: 70000, currency: "INR" },
         fields: { price: { minor: 70000, currency: "INR" }, note: "Front desk" },
       });
-      const shared = yield* seen;
-      assert.deepStrictEqual(keysOf(shared), [after.key]);
+      // As the agent writes in the company chat, or a Space workflow: kept for the team.
+      const kept = yield* book("Kept", { team: true });
+      const seen = (who: typeof arjun) => OwnerWork.list([who], bookings).pipe(Effect.map(keysOf));
+      assert.deepStrictEqual(yield* seen(arjun), [after.key, kept.key]);
+      const shared = yield* OwnerWork.list([arjun], bookings);
       assert.notProperty(shared.records[0]!, "amount");
       assert.deepStrictEqual(shared.records[0]!.fields, { note: "Front desk" });
+
       assert.include(yield* setBookingTeam(false, 2), { team: false, sensitive: true });
       assert.strictEqual(yield* listSensitive(), 1);
-      assert.deepStrictEqual(yield* flags(), [
-        ["Invented After", 1],
-        ["Invented Before", 1],
-        ["Invented Labelled", 1],
+      assert.deepStrictEqual(yield* rows(), [
+        ["Invented After", 1, 0, "owners"],
+        ["Invented Before", 1, 0, "owners"],
+        ["Invented Kept", 1, 0, "owners"],
+        ["Invented Labelled", 1, 0, "owners"],
       ]);
-      assert.deepStrictEqual(keysOf(yield* seen), []);
-      assert.include(yield* Effect.flip(OwnerWork.get([arjun], { orgId, key: after.key })), {
+      // Zoya has Money, Arjun hasn't: neither reads anything of it, nor finds the list.
+      for (const who of [zoya, arjun]) {
+        assert.deepStrictEqual(yield* seen(who), []);
+        for (const key of [after.key, kept.key])
+          assert.include(yield* Effect.flip(OwnerWork.get([who], { orgId, key })), {
+            reason: "not_found",
+          });
+        const found = yield* OwnerDocs.search([who], { orgId, text: "Invented", closed: true });
+        assert.deepStrictEqual(
+          found.hits.filter((hit) => hit.key.startsWith("BOO")),
+          [],
+        );
+        const listed = yield* OwnerMoney.lists([who], { orgId }).pipe(
+          Effect.map((all) => all.lists.map((def) => def.list)),
+          Effect.orElseSucceed(() => []),
+        );
+        assert.notInclude(listed, "bookings");
+      }
+    }).pipe(Effect.provide(bookingLayer)),
+);
+
+it.effect("a teammate's open Work page hears a list stop being shared", () =>
+  Effect.gen(function* () {
+    yield* bookingList();
+    yield* setBookingTeam(true, 1);
+    yield* TestClock.adjust("1 millis");
+    yield* book("Open to all");
+    const heard = yield* Queue.unbounded<{ readonly seq: number }>();
+    yield* WorkStream.subscribeChanged([arjun], { orgId }).pipe(
+      Stream.runForEach((event) => Queue.offer(heard, event)),
+      Effect.forkChild,
+    );
+    const opening = yield* Queue.take(heard);
+    const settle = Effect.forEach(Array.from({ length: 64 }), () => Effect.yieldNow, {
+      discard: true,
+    });
+    yield* settle;
+    yield* Queue.clear(heard);
+    assert.include(yield* setBookingTeam(false, 2), { team: false, sensitive: true });
+    yield* settle;
+    const told = yield* Queue.poll(heard);
+    assert.isTrue(Option.isSome(told), "the close reaches the open page");
+    assert.isAbove(Option.getOrThrow(told).seq, opening.seq);
+  }).pipe(Effect.scoped, Effect.provide(bookingLayer)),
+);
+
+it.effect("no list the company makes for money or the bank is ever shared with the team", () =>
+  Effect.gen(function* () {
+    yield* bookingList(true);
+    const sql = yield* SqlClient.SqlClient;
+    // Each is stored as a defined list (built_in = 0), sensitive with amounts, as Kin makes them.
+    const made = [...KIN_LISTS_NEVER_TEAM, "petty_cash"];
+    for (const id of made)
+      yield* sql`INSERT INTO kin_registers (org_id, register_id, name, key_prefix, built_in,
+          created_at, definition_json, rev, bank_register)
+        SELECT org_id, ${id}, ${id}, upper(substr(${id}, 1, 3)) || 'X', 0, created_at,
+          definition_json, 1, ${id === "petty_cash" ? 1 : 0}
+        FROM kin_registers WHERE org_id = ${orgId} AND register_id = 'bookings'
+        ON CONFLICT DO NOTHING`;
+    // A credit note is made only from its invoice; this one is written as that path stores it.
+    yield* sql`INSERT INTO kin_records (org_id, register_id, record_id, key, title, owner_kind,
+        owner_id, fields_json, created_by_kind, origin_key, created_at, updated_at, sensitive,
+        amount_minor, currency)
+      VALUES (${orgId}, 'credit_notes', 'credit-1', 'CRE-1', 'Credit for INV-4', 'person',
+        ${ownerId}, '{}', 'person', 'credit-1', 1, 1, 1, 12000, 'INR')`;
+    yield* scopesNamed(orgId);
+    const credit = { key: "CRE-1" };
+    for (const id of made) {
+      const rev = (yield* listDef(orgId, id))!.rev;
+      const shared = yield* Effect.flip(
+        OwnerMoney.updateList([owner], { orgId, list: id, rev, team: true }),
+      );
+      assert.include(shared, { message: "A built-in list can't be opened to the team." }, id);
+      const proposed = yield* Effect.flip(proposalFor(orgId, { list: id, team: true }));
+      assert.include(proposed, { message: "A built-in list can't be opened to the team." }, id);
+      const def = (yield* listDef(orgId, id))!;
+      assert.notStrictEqual(def.team, true, id);
+    }
+    for (const who of [zoya, arjun]) {
+      assert.include(yield* Effect.flip(OwnerWork.get([who], { orgId, key: credit.key })), {
         reason: "not_found",
       });
+    }
+  }).pipe(Effect.provide(bookingLayer)),
+);
+
+it.effect(
+  "sharing keeps an entry kept sensitive, and a money field added while closing labels the list",
+  () =>
+    Effect.gen(function* () {
+      yield* bookingList();
+      const sql = yield* SqlClient.SqlClient;
+      const rota = { orgId, list: "rota" };
+      yield* defineList(
+        orgId,
+        yield* proposalFor(orgId, {
+          id: "rota",
+          name: "Rota",
+          fields: [{ label: "Note", type: "text" }],
+        }),
+        bookingTime,
+      );
+      // Kept sensitive for safety, as the agent does with no person's label.
+      const held = yield* ownerTask("Night shift", { list: rota.list });
+      yield* sql`UPDATE kin_records SET sensitive = 1 WHERE record_id = ${held.recordId}`;
+      yield* TestClock.adjust("1 millis");
+      yield* defineList(
+        orgId,
+        yield* proposalFor(orgId, { list: "rota", team: true }),
+        bookingTime,
+      );
+      const [still] = yield* sql<{ sensitive: number }>`SELECT sensitive FROM kin_records
+        WHERE record_id = ${held.recordId}`;
+      assert.strictEqual(still?.sensitive, 1);
+      assert.include(yield* Effect.flip(OwnerWork.get([arjun], { orgId, key: held.key })), {
+        reason: "not_found",
+      });
+      const later = yield* ownerTask("Day shift", { list: rota.list });
+      // Closed in the same change that adds money: judged on the list as it will be stored.
+      yield* defineList(
+        orgId,
+        yield* proposalFor(orgId, {
+          list: "rota",
+          team: false,
+          fields: [{ label: "Overtime pay", type: "money" }],
+        }),
+        bookingTime,
+      );
+      assert.strictEqual((yield* listDef(orgId, "rota"))?.sensitive, true);
+      const [closed] = yield* sql<{ sensitive: number }>`SELECT sensitive FROM kin_records
+        WHERE record_id = ${later.recordId}`;
+      assert.strictEqual(closed?.sensitive, 1);
     }).pipe(Effect.provide(bookingLayer)),
 );
 
@@ -8211,7 +8354,14 @@ it.effect(
         OwnerMoney.updateList([meera], { ...notes, rev, team });
       yield* TestClock.adjust("1 millis");
       assert.include(yield* share(true, 1), { team: true, sensitive: false });
-      yield* ownerTask("Quillfern review", { list: notes.list });
+      // Kept for the team, as the agent writes in the company chat.
+      const review = yield* ownerTask("Quillfern review", { list: notes.list, team: true });
+      yield* KinShell.showList(orgId, notes.list, undefined, ownerId);
+      const sections = (who: typeof zoya) =>
+        listSectionsShown(orgId, viewerOfPeople([who.personId])).pipe(
+          Effect.map((shown) => shown.map((one) => one.id)),
+        );
+      assert.include(yield* sections(zoya), notes.list);
       assert.include(yield* share(false, 2), { team: false, sensitive: true });
       const flags = yield* sql<{ title: string; sensitive: number }>`SELECT title, sensitive
         FROM kin_records WHERE org_id = ${orgId} AND register_id = ${notes.list} ORDER BY title`;
@@ -8223,6 +8373,12 @@ it.effect(
         ],
       );
       assert.strictEqual(yield* marks("read-after"), 1);
+      // Zoya has Money: she reads nothing of it, and it leaves her list sections.
+      assert.deepStrictEqual(keysOf(yield* OwnerWork.list([zoya], notes)), []);
+      assert.include(yield* Effect.flip(OwnerWork.get([zoya], { orgId, key: review.key })), {
+        reason: "not_found",
+      });
+      assert.notInclude(yield* sections(zoya), notes.list);
       // Shared and closed again, it comes back labelled again.
       assert.include(yield* share(true, 3), { team: true, sensitive: false });
       assert.include(yield* share(false, 4), { team: false, sensitive: true });

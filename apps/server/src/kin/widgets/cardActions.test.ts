@@ -28,6 +28,7 @@ import * as Deferred from "effect/Deferred";
 import * as Effect from "effect/Effect";
 import * as Layer from "effect/Layer";
 import * as Option from "effect/Option";
+import * as Stream from "effect/Stream";
 import * as SqlClient from "effect/sql/SqlClient";
 import * as TestClock from "effect/testing/TestClock";
 import { McpSchema, McpServer } from "effect/ai";
@@ -46,6 +47,7 @@ import * as ServerConfig from "../../config.ts";
 import { KinIdentity } from "../chat/KinIdentity.ts";
 import { environment } from "../chat/TaskCard.testkit.ts";
 import { authorityLayer, startAgentWakeup } from "../chat/WakeupAuthority.testkit.ts";
+import { KinRefreshHub } from "../chat/KinRefreshHub.ts";
 import * as CreditNotes from "../gendocs/creditNotes.ts";
 import { withoutBackgroundLoops } from "../backgroundLoops.ts";
 import * as Kin from "../layer.ts";
@@ -2046,6 +2048,20 @@ it.effect("who sees a list changes on an owner or co-owner's tap and the turn it
       const carry = (woken: string, proposal: unknown) =>
         callAs("finance", "list_define", { sourceEventId: `event:${woken}`, proposal });
 
+      // Credit notes are Kin's own money list, stored as a defined one: never offered to share.
+      yield* sql`INSERT INTO kin_registers (org_id, register_id, name, key_prefix, built_in,
+          created_at, definition_json, rev)
+        SELECT org_id, 'credit_notes', 'Credit notes', 'CN', 0, created_at,
+          json_set(definition_json, '$.sensitive', json('true'), '$.amount', json('true')), 1
+        FROM kin_registers WHERE org_id = ${orgId} AND register_id = 'supplies'`;
+      const credit = yield* callAs("finance", "list_define", {
+        sourceEventId: `event:${yield* kin.turn("finance", meeraChat, "Share credit notes", meera)}`,
+        list: "credit_notes",
+        team: true,
+      });
+      assert.isFalse(credit.ok, JSON.stringify(credit.value));
+      assert.notStrictEqual((yield* listDef(orgId, "credit_notes"))?.team, true);
+
       const supplies = yield* propose(meeraChat, meera, "supplies", true);
       assert.strictEqual(card(yield* kin.widget(supplies.widgetId)).options[0]?.label, "Share it");
       // A member let into the chat after the card was drawn: their tap and their yes do nothing.
@@ -2138,6 +2154,10 @@ it.effect("a list change card says when it closes a team list", () =>
         ]);
         if (list === "stock")
           yield* defineList(orgId, yield* proposalFor(orgId, { list, team: true }), MON);
+        const shell = Stream.runHead(Context.get(kin.services, KinRefreshHub).changes(orgId)).pipe(
+          Effect.map((revisions) => Option.getOrThrow(revisions).shell),
+        );
+        const shellBefore = yield* shell;
         // Closing a team list is carried out only on a tap on its card, in the turn it wakes.
         const yes =
           detail.length > 1
@@ -2153,6 +2173,8 @@ it.effect("a list change card says when it closes a team list", () =>
         assert.strictEqual(applied.value.status, "defined", JSON.stringify(applied.value));
         const def = yield* listDef(orgId, list);
         assert.strictEqual(def?.team === true, staysOpen);
+        // Closed with no workflow to pause, the shell still hears it.
+        if (detail.length > 1) assert.isAbove(yield* shell, shellBefore);
         assert.include(def?.fields.map((field) => field.label) ?? [], label);
       }
     }).pipe(Effect.provide(layer)),

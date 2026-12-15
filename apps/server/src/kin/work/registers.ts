@@ -574,62 +574,62 @@ export const teamListRefusal = (id: string, bank: boolean, sensitive?: boolean) 
       : undefined;
 
 /**
- * Sharing a list lifts its own sensitive label; closing one that keeps amounts or money, or was
- * sensitive when shared, puts it back. `followTeamChange` does the same to the entries it labelled.
+ * Who sees a list: sharing opens it to entries made from now on (`teamSince`) and remembers
+ * whether it was sensitive; nothing that exists is un-hidden. Applied over `next`, the definition
+ * as it will be stored, so a money field added in the same change counts.
  */
-export const teamListChange = (
-  def: Pick<
+export const teamListChange = <
+  D extends Pick<
     StoredDefinition,
     "team" | "teamSince" | "sensitive" | "sharedSensitive" | "amount" | "fields"
   >,
+>(
+  def: Pick<StoredDefinition, "team" | "teamSince" | "sensitive" | "sharedSensitive">,
+  next: D,
   team: boolean | undefined,
   now: number,
-) => {
-  if (team === undefined || team === (def.team === true)) return {};
-  return team
-    ? {
-        team,
-        teamSince: now,
-        sensitive: false,
-        sharedSensitive:
-          def.sensitive || def.sharedSensitive === true ? (true as const) : undefined,
-      }
-    : {
-        team,
-        teamSince: def.teamSince ?? null,
-        sensitive: closesSensitive(def),
-        sharedSensitive: undefined,
-      };
+): D => {
+  if (team === undefined || team === (def.team === true)) return next;
+  if (team)
+    return {
+      ...next,
+      team,
+      teamSince: now,
+      sensitive: false,
+      sharedSensitive: def.sensitive || def.sharedSensitive === true ? true : undefined,
+    };
+  return {
+    ...next,
+    team,
+    teamSince: def.teamSince ?? null,
+    // Sensitive again if it was when shared, or if it keeps amounts or money.
+    sensitive:
+      def.sharedSensitive === true ||
+      next.sensitive ||
+      next.amount ||
+      next.fields.some((one) => one.type === "money"),
+    sharedSensitive: undefined,
+  };
 };
 
-const closesSensitive = (
-  def: Pick<StoredDefinition, "sensitive" | "sharedSensitive" | "amount" | "fields">,
-) =>
-  def.sensitive ||
-  def.sharedSensitive === true ||
-  def.amount ||
-  def.fields.some((one) => one.type === "money");
-
 /**
- * The entries `def` labelled by being sensitive follow it once `teamListChange` is stored: a
- * person's own label stays. True when it closed: the caller pauses the workflows that need it
- * to be the team's (`pauseForList`, which this module can't import).
+ * Once `teamListChange` is stored. Sharing touches no entry: those made before stay as hidden as
+ * they were. Closing a list that is sensitive again labels every entry and takes it off the team
+ * (`team_shared`), so its scope is the owners' (`followListFacts`, the caller's). True when it
+ * closed: the caller pauses the workflows that need it to be the team's (`pauseForList`).
  */
 export const followTeamChange = Effect.fn("KinRegisters.followTeamChange")(function* (
   orgId: KinOrgId,
-  def: Pick<ListDef, "id" | "team" | "sensitive" | "sharedSensitive" | "amount" | "fields">,
-  team: boolean | undefined,
+  def: Pick<ListDef, "id" | "team">,
+  next: Pick<StoredDefinition, "team" | "sensitive">,
 ) {
-  if (team === undefined || team === (def.team === true)) return false;
-  const sql = yield* SqlClient.SqlClient;
-  if (team) {
-    yield* sql`UPDATE kin_records SET sensitive = 0 WHERE org_id = ${orgId}
-      AND register_id = ${def.id} AND sensitive = 1 AND marked_by_person_id IS NULL`;
-    return false;
+  if (next.team === undefined || next.team === (def.team === true) || next.team) return false;
+  if (next.sensitive) {
+    const sql = yield* SqlClient.SqlClient;
+    yield* sql`UPDATE kin_records SET sensitive = 1, team_shared = 0
+      WHERE org_id = ${orgId} AND register_id = ${def.id}
+        AND (sensitive = 0 OR team_shared = 1)`;
   }
-  if (closesSensitive(def))
-    yield* sql`UPDATE kin_records SET sensitive = 1 WHERE org_id = ${orgId}
-      AND register_id = ${def.id} AND sensitive = 0`;
   return true;
 });
 
@@ -1614,6 +1614,7 @@ export const defineList = Effect.fn("KinRegisters.defineList")(function* (
 ) {
   const sql = yield* SqlClient.SqlClient;
   let closed = false;
+  let shared = false;
   if (proposal._tag === "new") {
     const { currencyPending, teamSince: _teamSince, ...made } = proposal.definition;
     // A proposal from before the country was chosen, said yes to after, takes today's currency.
@@ -1652,22 +1653,24 @@ export const defineList = Effect.fn("KinRegisters.defineList")(function* (
       const refused = teamListRefusal(def.id, yield* isBankRegister(orgId, def.id));
       if (refused !== undefined) return yield* refused;
     }
-    const next = extended({ ...def, ...teamListChange(def, proposal.team, now) }, proposal);
-    if (isChatError(next)) return yield* next;
+    const grown = extended(def, proposal);
+    if (isChatError(grown)) return yield* grown;
+    const next = teamListChange(def, grown, proposal.team, now);
     const taken = def.id === "expenses" ? fundingKeyRefusal(next.fields) : undefined;
     if (taken !== undefined) return yield* invalid(taken);
     yield* sql`UPDATE kin_registers SET definition_json = ${yield* encodeDefinition(next)},
         rev = rev + 1
       WHERE org_id = ${orgId} AND register_id = ${proposal.id}`;
-    closed = yield* followTeamChange(orgId, def, proposal.team);
+    closed = yield* followTeamChange(orgId, def, next);
+    shared = next.team !== def.team;
     // Opened to the team, or its fields relabelled: its entries are where the list now puts them.
     yield* liveScopes(sql).followListFacts(orgId, [proposal.id]);
   }
   if (proposal.section === true && by !== undefined)
     yield* KinShell.showList(orgId, proposal.id, proposal.dock, by);
   yield* (yield* KinRefreshObserver).touch(orgId, "workLists");
-  /** True when it closed a team list: see `followTeamChange`. */
-  return { closed };
+  /** `closed` when it closed a team list (`followTeamChange`); `shared` when who sees it moved. */
+  return { closed, shared };
 });
 
 /** Fails when the section the proposed list belongs to is turned off for this company. */
@@ -1767,10 +1770,15 @@ export const carryOut = Effect.fn("KinRegisters.carryOut")(function* (input: {
     });
   if (proposal === undefined) return yield* invalid("That proposal can no longer be read.");
   yield* sectionOffRefusal(input.orgId, proposal);
-  const { closed } = yield* defineList(input.orgId, proposal, input.now, answered[0]!.personId);
+  const { closed, shared } = yield* defineList(
+    input.orgId,
+    proposal,
+    input.now,
+    answered[0]!.personId,
+  );
   yield* sql`UPDATE kin_list_proposals SET defined_at = ${input.now}
     WHERE org_id = ${input.orgId} AND proposal_id = ${input.proposalId}`;
-  return { id: proposal.id, created: true, closed };
+  return { id: proposal.id, created: true, closed, shared };
 });
 
 /**
