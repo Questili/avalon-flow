@@ -77,6 +77,7 @@ import { Pressable, View } from "react-native";
 
 import { SymbolView } from "../../components/ui/AppSymbol";
 import { AppText as Text } from "../../components/ui/AppText";
+import { msg, useMessages } from "gt-react-native";
 import { Button } from "../../components/ui/Button";
 import * as Dialog from "../../components/ui/Dialog";
 import { EmptyState } from "../../components/ui/EmptyState";
@@ -1343,6 +1344,7 @@ export function KinListSettingsScreen({ route }: StaticScreenProps<KinListSettin
 }
 
 function KinListSettingsGate(props: KinWorkTarget & { readonly list: KinListId }) {
+  const m = useMessages();
   const navigation = useNavigation();
   const gate = useKinGate(
     kinClient.workListUpdate.permissionStateAtom(props.environmentId),
@@ -1369,7 +1371,12 @@ function KinListSettingsGate(props: KinWorkTarget & { readonly list: KinListId }
         {lists.state._tag === "loading" ? (
           <KinWorkLoading label="Loading list" />
         ) : (
-          <EmptyState variant="plain" title={KIN_LISTS.listGone} detail={KIN_LISTS.goneDetail} />
+          <EmptyState
+            variant="plain"
+            title={m(KIN_LISTS.listGone)}
+            detail={m(KIN_LISTS.goneDetail)}
+            action={<Button tone="secondary" label={m(msg("Close"))} onPress={close} />}
+          />
         )}
       </KinWorkFrame>
     );

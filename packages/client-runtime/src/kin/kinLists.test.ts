@@ -11,6 +11,7 @@ import {
   type KinRecord,
   type KinRecordDetail,
 } from "@t3tools/contracts";
+import { mFallback, type M, type Msg } from "gt-i18n";
 import { describe, expect, it } from "vite-plus/test";
 
 import {
@@ -1475,6 +1476,26 @@ describe("payment receipt entry fields", () => {
       prefix: "EQ",
     });
     expect(kinListColumns(customNoNoun, [record({ key: "EQ-1" })])[0]?.label).toBe("Entry");
+
+    // Every built-in column name is read from the catalog; a list's own words stay as they are.
+    const marked = ((message: string | Msg) => `«${mFallback(message)}»`) as M;
+    expect(
+      [
+        workDef,
+        projectsDef,
+        clientsDef,
+        contactsDef,
+        dealsDef,
+        goalsDef,
+        docsDef,
+        invoicesDef,
+        customNamed,
+        customNoNoun,
+      ]
+        .flatMap((def) => kinListColumns(def, [workRecord], marked))
+        .map((column) => column.label)
+        .filter((label) => !label.startsWith("«")),
+    ).toEqual(["Leave request", "Reason"]);
   });
 
   it("only revision-checked expenses offer inline settlement", () => {

@@ -191,6 +191,12 @@ export const kinProfileShowsTasks = (input: {
   readonly overTheirTasks: boolean;
 }): boolean => !input.mine && !input.overTheirTasks;
 
+/** A teammate's profile offers Message while they're on the team; never on your own. */
+export const kinProfileOffersMessage = (input: {
+  readonly mine: boolean;
+  readonly profile: Pick<KinPersonProfile, "personId" | "removed"> | null;
+}): boolean => !input.mine && input.profile !== null && input.profile.removed !== true;
+
 export interface KinProfileDraft {
   readonly displayName: string;
   readonly tags: string;

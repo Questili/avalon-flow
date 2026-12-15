@@ -74,7 +74,24 @@ export const checkExportSize = Effect.fn("KinExport.checkSize")(function* (
       -- entry-history is written twice, as .jsonl and .txt.
       + (SELECT 2 * total(length(CAST(c.fields_json AS BLOB)) + ${CHANGE_LINE_BYTES})
         FROM kin_record_changes c JOIN kin_records r ON r.org_id = c.org_id AND r.record_id = c.record_id
-        WHERE c.org_id = ${orgId} AND r.register_id <> 'docs') AS bytes FROM entries`;
+        WHERE c.org_id = ${orgId} AND r.register_id <> 'docs')
+      -- settings, connections, mail-rules, promises, file-history and space history are written twice (.jsonl and .txt).
+      + (SELECT 2 * total(length(CAST(what AS BLOB)) + length(CAST(match_json AS BLOB)) + ${CHANGE_LINE_BYTES})
+        FROM kin_mail_rules WHERE org_id = ${orgId} AND state <> 'removed')
+      + (SELECT 2 * total(length(CAST(address AS BLOB)) + length(CAST(coalesce(name, '') AS BLOB)) + 120)
+        FROM kin_bill_senders WHERE org_id = ${orgId} AND state <> 'removed')
+      + (SELECT 2 * total(length(CAST(address AS BLOB)) + length(CAST(bank_name AS BLOB)) + length(CAST(accounts_json AS BLOB)) + 120)
+        FROM kin_bank_senders WHERE org_id = ${orgId} AND state <> 'removed')
+      + (SELECT 2 * total(length(CAST(title AS BLOB)) + 120)
+        FROM kin_chat_promises WHERE org_id = ${orgId} AND person_id = ${personId} AND state IN ('open', 'done', 'dropped'))
+      + (SELECT 2 * total(length(CAST(coalesce(from_name, '') AS BLOB)) + length(CAST(coalesce(to_name, '') AS BLOB)) + ${CHANGE_LINE_BYTES})
+        FROM kin_file_changes WHERE org_id = ${orgId})
+      + (SELECT 2 * total(length(CAST(label AS BLOB)) + length(CAST(coalesce(note, '') AS BLOB)) + ${CHANGE_LINE_BYTES})
+        FROM kin_connections WHERE org_id = ${orgId} AND removed_at IS NULL)
+      + (SELECT 2 * total(length(CAST(tool_name AS BLOB)) + 60)
+        FROM kin_connection_tools WHERE org_id = ${orgId} AND removed_at IS NULL)
+      + (SELECT 2 * total(length(CAST(coalesce(why, '') AS BLOB)) + 120)
+        FROM kin_space_shapes WHERE org_id = ${orgId} AND person_id IN ('', ${personId})) AS bytes FROM entries`;
   if (files.bytes + other!.bytes > MAX_BYTES || files.entries + other!.entries > MAX_ITEMS)
     return yield* new KinChatError({ reason: "limit", message: KIN_EXPORT_TOO_LARGE });
 });

@@ -275,13 +275,13 @@ function KinListGate(
       <KinWorkFrame title={KIN_LISTS.title} onBack={back}>
         <EmptyState
           variant="plain"
-          title={found ? KIN_LISTS.listGone : KIN_LISTS.loadFailed}
-          detail={found ? KIN_LISTS.goneDetail : failure.text.trim()}
+          title={found ? m(KIN_LISTS.listGone) : KIN_LISTS.loadFailed}
+          detail={found ? m(KIN_LISTS.goneDetail) : failure.text.trim()}
           action={
             retry || back !== undefined ? (
               <Button
                 tone="secondary"
-                label={retry ? m(KIN_RETRY) : "Back"}
+                label={retry ? m(KIN_RETRY) : m(msg("Back"))}
                 onPress={retry || back === undefined ? lists.refresh : back}
               />
             ) : undefined
@@ -591,7 +591,7 @@ function KinListEntries(
   const narrowed = kinListFilterLabel(def, filter);
   const { clients } = useKinWorkChoices(props, true);
   const clientsOn = kinSectionOn(shell, "clients");
-  const columns = kinListColumns(def, state.records);
+  const columns = kinListColumns(def, state.records, m);
   const groupings = kinListGroupings(def);
   const footer = kinListFooter(state.records.length, state.total, state.more);
   const open = (task: KinRecordKey) =>

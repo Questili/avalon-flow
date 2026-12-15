@@ -360,6 +360,10 @@ describe("kinChatReadOnlyLine", () => {
     expect(kinChatReadOnlyLine({ kind: "person", name: null })).toBe(
       "You can read this chat, but you two can no longer message each other.",
     );
+    // Opening a chat with them says it too (`kinPeopleChatProblem`).
+    expect(kinChatReadOnlyLine({ kind: "person", name: "Arjun Rao", gone: true })).toBe(
+      "That person is no longer on the team.",
+    );
   });
 });
 
