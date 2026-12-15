@@ -202,7 +202,7 @@ export const kinListTitleColumnText = (said: string, list: string, resolve: M) =
 export const kinListFieldColumnText = (said: string, list: string, key: string, resolve: M) =>
   inLanguage(said, KIN_LIST_FIELD_COPY[list]?.[key], resolve);
 
-export const kinListDueColumnText = (
+const kinListDueColumnText = (
   def: Pick<KinListDefinition, "list" | "builtIn">,
   said: string,
   resolve: M,
