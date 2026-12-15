@@ -81,7 +81,8 @@ import {
   workFailure,
 } from "./recordRows.ts";
 import { KinMemoryChanges } from "../memory/MemoryChanges.ts";
-import { ownerLevelSql } from "../people/KinAccess.ts";
+import { ownerLevel, ownerLevelSql } from "../people/KinAccess.ts";
+import { holds } from "../people/handoverRows.ts";
 import { EVERY_RECORD_KIND, search as runSearch } from "./search.ts";
 import { docKindWords, keysOfSearch, searchIndexed } from "./searchIndex.ts";
 import {
@@ -722,6 +723,31 @@ export const editSection = Effect.fn("KinDocs.editSection")(
   Effect.catchTags({ SqlError: () => unavailable }),
 );
 
+/** The caller when owner-level or holding the Files handover, else refused. */
+const filesHolder = Effect.fn("KinDocs.filesHolder")(function* (
+  people: ReadonlyArray<PersonIdentity>,
+  orgId: KinOrgId,
+) {
+  const viewer = yield* viewerOf(people, orgId);
+  if (!viewer.teammate) return viewer;
+  if (!(yield* holds(orgId, viewer.person.personId, "files").pipe(workFailure)))
+    return yield* ownerOnly;
+  return viewer;
+});
+
+/** Re-checked inside a write's transaction: still owner-level or holding the Files handover. */
+const filesAtSave = Effect.fn("KinDocs.filesAtSave")(function* (
+  person: PersonIdentity,
+  owner: PersonIdentity,
+) {
+  if (person.orgId !== owner.orgId) return yield* ownerOnly;
+  if (
+    !(yield* ownerLevel(person.orgId, person.personId).pipe(workFailure)) &&
+    !(yield* holds(person.orgId, person.personId, "files").pipe(workFailure))
+  )
+    return yield* ownerOnly;
+});
+
 /** The owner level starts What we sell from its empty state, then talks it through with an agent. */
 export const startWhatWeSell = Effect.fn("KinDocs.startWhatWeSell")(
   function* (people: ReadonlyArray<PersonIdentity>, input: KinDocStartWhatWeSellInput) {
@@ -1000,17 +1026,26 @@ export const setReaders = Effect.fn("KinDocs.setReaders")(
   Effect.catchTags({ SqlError: () => unavailable }),
 );
 
-/** The owner's label on a doc: raising or lowering it, which only a person may do. */
+/** Raising or lowering a doc's label: owner level, or a Files holder on a doc they can see. */
 export const label = Effect.fn("KinDocs.label")(
   function* (people: ReadonlyArray<PersonIdentity>, { orgId, key, sensitive }: KinDocLabelInput) {
-    const person = yield* theOwner(people, orgId);
-    const updated = yield* asViewer(
-      person,
-      Docs.move(orgId, ownerWriter(person), { key }, { sensitive }),
-    );
-    if (!sensitive)
+    const viewer = yield* filesHolder(people, orgId);
+    const { person } = viewer;
+    const { owner } = yield* KinIdentity;
+    const view = viewer.teammate ? viewerOfPeople([person.personId]) : KIN_OWNER_LEVEL;
+    const sql = yield* SqlClient.SqlClient;
+    const updated = yield* sql
+      .withTransaction(
+        Effect.gen(function* () {
+          yield* filesAtSave(person, owner);
+          if (viewer.teammate) yield* Docs.docRow(orgId, { key }, view);
+          return yield* Docs.move(orgId, ownerWriter(person), { key }, { sensitive });
+        }),
+      )
+      .pipe(workFailure);
+    if (!sensitive && !viewer.teammate)
       yield* (yield* KinDocFiling).clearOwnersLabel(orgId, person.personId, updated.row.recordId);
-    return yield* detailOf(orgId, { key }, KIN_OWNER_LEVEL, person.personId);
+    return yield* detailOf(orgId, { key }, view, person.personId);
   },
   Effect.catchTags({ SqlError: () => unavailable }),
 );

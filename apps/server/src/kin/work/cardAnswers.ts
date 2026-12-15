@@ -34,6 +34,7 @@ import { cardDecision } from "../memory/decisions.ts";
 import { KinMemoryChanges } from "../memory/MemoryChanges.ts";
 import { runAgentCreation } from "../lead/agentUpdate.ts";
 import { ownerLevel } from "../people/KinAccess.ts";
+import { holds } from "../people/KinHandovers.ts";
 import { answerCard } from "../questions/openQuestions.ts";
 import { dismissQuestion, undismissQuestion } from "../questions/dismissed.ts";
 import { answerReceiptCard } from "../gendocs/receiptProposals.ts";
@@ -64,7 +65,7 @@ export const answerChoice = Effect.fn("KinCardAnswers.answer")(function* (
   const sql = yield* SqlClient.SqlClient;
   if (input.plan?.kind === "filing") {
     const { orgId, personId, plan } = input;
-    if (input.via !== "tap" || !(yield* ownerLevel(orgId, personId)))
+    if (input.via !== "tap" || !(yield* holds(orgId, personId, "files")))
       return yield* new KinChatError({
         reason: "not_allowed",
         message: "Ask an owner to review the Files card.",
