@@ -356,7 +356,10 @@ export const DefineInput = Schema.Struct({
     description: "Entries carry an amount (sums and totals come with it).",
   }),
   currency: Schema.optional(Schema.String.check(Schema.isPattern(/^[A-Z]{3}$/))),
-  sensitive: Schema.optional(Schema.Boolean),
+  sensitive: Schema.optional(Schema.Boolean).annotate({
+    description:
+      "New lists; defaults to amount. Sensitive stays owner level for good: no team, no Space workflow. false with team hides amounts and money fields from members.",
+  }),
   team: Schema.optional(Schema.Boolean).annotate({
     description: "The whole team sees and adds its entries.",
   }),
