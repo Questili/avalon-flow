@@ -2685,6 +2685,8 @@ features:
       - apps/server/src/kin/numbers/KinNumbers.test.ts
 
 unlisted:
+  "rpc:kin.handovers.give": Served; the Team page's control to give a handover lands in a later commit of this branch.
+  "rpc:kin.handovers.takeBack": Served; the Team page's Take back lands in a later commit of this branch.
   "rpc:kin.scopes.transfer": Served; moves a chat to another access scope. No screen offers it yet, and the server decides who may.
   "rpc:kin.spaces.catalogue": Served; agents read it through space_catalogue, and the screen derives the same fits from its view.
   "tool:kin_place": Reads paths across this whole map, not one feature in it.

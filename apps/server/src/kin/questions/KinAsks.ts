@@ -8,6 +8,7 @@ import {
   KinAskBlocks,
   decodeKinAskBlocks,
   type KinAskId,
+  type KinAskButton,
   KinChatError,
   KinChatId,
   KinChoiceCardState,
@@ -18,6 +19,7 @@ import {
   type KinAskSubmit,
   type KinChoiceOutcome,
   type KinOrgId,
+  type KinHandoverThing,
   type KinSendTry,
   type KinWakeupId,
   type KinWidget,
@@ -65,10 +67,13 @@ import { retell } from "../pulse/retell.ts";
 import { REFUSAL_WORDS } from "../refusalWords.ts";
 import { answerFromWords } from "./answerFromWords.ts";
 import { isOwnerLevelSql, ownerLevel, ownsAgent } from "../people/KinAccess.ts";
+import { holders, holds } from "../people/handoverRows.ts";
 import { personHoldNow } from "../triggers/quietHold.ts";
 import { hoursStartAfter } from "../triggers/quietHours.ts";
 import {
   ASK_ACTIONS,
+  cardHandover,
+  plansOf,
   isCompanyAskPlan,
   isFactCard,
   isMailAskPlan,
@@ -84,7 +89,10 @@ import { viewVisible } from "../work/teamView.ts";
 import { turnThreadFor } from "../lead/turnThread.ts";
 import { personClock, personOfChat } from "./openQuestions.ts";
 
-type Recipient = KinPersonId | { readonly level: "owner" };
+export type Recipient =
+  | KinPersonId
+  | { readonly level: "owner" }
+  | { readonly holders: KinHandoverThing };
 type Ending = "answered" | "withdrawn" | "replaced" | "expired" | "moot";
 /**
  * How an ask ended, as its readers are told: a stored ending, or `stale`, a tap whose record
@@ -194,6 +202,7 @@ type AskRow = {
   askerChatId: KinChatId;
   personId: KinPersonId;
   recipient: "person" | "owner_level";
+  handover: KinHandoverThing | null;
   chatId: KinChatId;
   widgetId: KinWidgetId;
   aboutJson: string;
@@ -211,7 +220,7 @@ type AskRow = {
   clientActionId: string | null;
 };
 const columns = `org_id AS "orgId", json_extract(request_key, '$[0]') AS source, ask_id AS "askId", agent_id AS "agentId",
-  asker_chat_id AS "askerChatId", person_id AS "personId", recipient, chat_id AS "chatId",
+  asker_chat_id AS "askerChatId", person_id AS "personId", recipient, json_extract(request_key, '$[4]') AS handover, chat_id AS "chatId",
   widget_id AS "widgetId", about_json AS "aboutJson", question, due_at AS "dueAt", expires_at AS "expiresAt",
   asked_at AS "askedAt", agent_name AS "agentName", person_name AS "personName",
   chat_name AS "chatName", buttons_json AS buttons, protected, ending, answer_json AS answer,
@@ -378,9 +387,12 @@ const mayAnswerRole = Effect.fn("KinAsks.mayAnswerRole")(function* (
 ) {
   if (ask.recipient === "person" && ask.personId !== personId) return false;
   if ((yield* personName(ask.orgId, personId)) === undefined) return false;
-  if (ask.protected !== 0 || ask.recipient !== "person")
-    return yield* ownerLevel(ask.orgId, personId);
-  return true;
+  if (ask.protected === 0 && ask.recipient === "person") return true;
+  if (ask.handover != null) return (yield* holders(ask.orgId, ask.handover)).has(personId);
+  if (yield* ownerLevel(ask.orgId, personId)) return true;
+  if (ask.recipient !== "person") return false;
+  const thing = cardHandover([...(yield* plansOf(ask.orgId, ask.widgetId)).values()]);
+  return thing !== undefined && (yield* holds(ask.orgId, personId, thing));
 });
 
 const mayAnswer = Effect.fn("KinAsks.mayAnswer")(function* (ask: AskRow, personId: KinPersonId) {
@@ -435,7 +447,11 @@ const make = Effect.gen(function* () {
     about: ReadonlyArray<string> = [],
   ) {
     const recipient =
-      typeof input.to === "string" ? ["person", input.to] : ["level", input.to?.level];
+      typeof input.to === "string"
+        ? ["person", input.to]
+        : "holders" in input.to
+          ? ["holders", input.to.holders]
+          : ["level", input.to.level];
     // Tool retries use decoded arguments; card callers, the whole sealed plan, not its draw-time labels.
     const content =
       input.source === "agent" && "toolInput" in input
@@ -457,7 +473,15 @@ const make = Effect.gen(function* () {
           ];
     const hash = sha256Hex(stableStringify([input.askerChatId ?? null, recipient, content]));
     const lane = input.source === "agent" ? input.wakeupId : (input.askerChatId ?? "");
-    const key = yield* encodeStrings([makerOf(input), lane, input.clientId, hash]);
+    // Keep one ask, one winner and one waiting row. Its recipient travels with its maker in
+    // the request key so both waiting lists and taps can check current holders after a retry.
+    const key = yield* encodeStrings([
+      makerOf(input),
+      lane,
+      input.clientId,
+      hash,
+      ...(typeof input.to !== "string" && "holders" in input.to ? [input.to.holders] : []),
+    ]);
     const [row] = yield* sql<AskRow>`SELECT ${sql.literal(columns)} FROM kin_asks
       WHERE org_id = ${input.orgId} AND agent_id = ${input.agentId} AND request_key = ${key}`;
     return { key, row };
@@ -852,6 +876,8 @@ const make = Effect.gen(function* () {
       actions: plans,
       untilAnswered: true,
     });
+    // A named holder can tap in both clients. The ask itself stays protected against words.
+    const namedHolder = !where.owner && handoverOf(card) !== undefined;
     const blocks = yield* decodeBlocks({
       v: KIN_ASK_BLOCKS_VERSION,
       ...(card.blocks?.wordsOnly === true ? { wordsOnly: true as const } : {}),
@@ -869,14 +895,15 @@ const make = Effect.gen(function* () {
         const sealed = plans[i];
         if (sealed === undefined) return button;
         const action = Object.entries(ASK_ACTIONS).find(([, kind]) => kind === sealed.plan.kind);
+        const { protected: _, ...plain }: KinAskButton = button;
         return {
-          ...button,
+          ...(namedHolder ? plain : button),
           ...(card.blocks === undefined && action !== undefined
             ? { does: { action: action[0] } }
             : {}),
           label: sealed.label,
           line: capText(sealed.line, 200),
-          ...(where.protectedAsk ? { protected: true } : {}),
+          ...(where.protectedAsk && !namedHolder ? { protected: true } : {}),
         };
       }),
       ...(where.owner ? { status: { text: "Owners" } } : {}),
@@ -923,6 +950,12 @@ const make = Effect.gen(function* () {
     return { state, blocks };
   });
 
+  const handoverOf = (card: CardContent) =>
+    card.extras?.send !== undefined ||
+    card.extras?.draft !== undefined ||
+    card.extras?.draftDoc !== undefined
+      ? undefined
+      : cardHandover((card.plans ?? []).flatMap((one) => (one === undefined ? [] : [one.plan])));
   const isMoneyAsk = (card: CardContent) =>
     (card.plans ?? []).some((one) => one !== undefined && isMoneyAskPlan(one.plan));
   const isMailAsk = (card: CardContent) =>
@@ -930,10 +963,7 @@ const make = Effect.gen(function* () {
     (card.plans ?? []).some((one) => one !== undefined && isMailAskPlan(one.plan));
   const isPrivateOnlyAsk = (card: CardContent) => isMoneyAsk(card) || isMailAsk(card);
 
-  /**
-   * The owners' decisions and a draft review are tapped by an owner or co-owner, never in words: as
-   * is any action the catalogue marks protected or keeps to the owner level.
-   */
+  /** A protected ask can only be answered by a person's tap, never by the agent's words. */
   const protects = (card: CardContent, owner: boolean, entryFor: EntryFor) =>
     owner ||
     isPrivateOnlyAsk(card) ||
@@ -946,7 +976,7 @@ const make = Effect.gen(function* () {
         isCompanyAskPlan(one.plan) ||
         one.plan.kind === "create_list" ||
         entry?.protected === true ||
-        entry?.tapper === "owner_level"
+        (entry !== undefined && entry.tapper !== "turn_people")
       );
     });
   /** A connection's Confirm card: only its host-sealed send plan carries what it sends. */
@@ -1019,8 +1049,12 @@ const make = Effect.gen(function* () {
     if (agent === undefined) return yield* notFound;
     const notAPerson =
       "That's a question for the group: write it in the chat. A card asks one person.";
-    if (typeof input.to !== "string" && input.to?.level !== "owner")
+    const handover =
+      typeof input.to !== "string" && "holders" in input.to ? input.to.holders : undefined;
+    if (typeof input.to !== "string" && !("holders" in input.to) && input.to.level !== "owner")
       return yield* invalid(notAPerson);
+    const thing = handoverOf(card);
+    if (handover !== undefined && handover !== thing) return yield* notAllowed;
     const owner = typeof input.to !== "string";
     const personId = owner ? agent.ownerPersonId : input.to;
     const name = yield* personName(orgId, personId);
@@ -1033,12 +1067,19 @@ const make = Effect.gen(function* () {
       // Only the host asks the owners without a company plan (a draft review, Kin's own card).
       (owner &&
         input.source === "agent" &&
+        handover === undefined &&
         !plans.some((one) => one !== undefined && isCompanyAskPlan(one.plan))) ||
       (card.extras?.send !== undefined && !(input.source === "host" && sendsMail(card)))
     )
       return yield* invalid("This action can't run from an ask.");
-    if (protectedAsk && !(yield* ownerLevel(orgId, personId))) return yield* notAllowed;
-    if (!owner && !(yield* ownerLevel(orgId, personId))) {
+    const isOwner = yield* ownerLevel(orgId, personId);
+    if (
+      protectedAsk &&
+      !isOwner &&
+      (thing === undefined || !(yield* holds(orgId, personId, thing)))
+    )
+      return yield* notAllowed;
+    if (!owner && !isOwner) {
       const preview = yield* buildCard(card, { owner: false, protectedAsk });
       const readable = yield* canPersonReadCard({
         orgId,
@@ -1122,6 +1163,7 @@ const make = Effect.gen(function* () {
     // Cards stay in the asking group when the decider is there; each reader's view is decided at
     // read time (`cardsForViewer`). Only payment and outbound mail confirmations use a direct chat.
     const groupEligible =
+      handover === undefined &&
       asked !== undefined &&
       askerChat !== undefined &&
       askerChat.kind !== "direct" &&
@@ -1362,7 +1404,10 @@ const make = Effect.gen(function* () {
       (card.extras?.send !== undefined && !sendsMail(card))
     )
       return yield* invalid("This action can't run from an ask.");
-    if ((protects(card, owner, entryFor) ? 1 : 0) !== row.protected)
+    if (
+      (row.handover !== null && row.handover !== handoverOf(card)) ||
+      (protects(card, owner, entryFor) ? 1 : 0) !== row.protected
+    )
       return yield* invalid("A revised card keeps who may answer it.");
     const { state, blocks } = yield* draw(card, {
       orgId: row.orgId,
@@ -1494,6 +1539,25 @@ const make = Effect.gen(function* () {
           continue;
       }
       const widget = yield* required(yield* repo.getWidget(row));
+      // The clients know a named tapper and the owner level. Present just this holder's own
+      // tap, leaving the protected ask and its single shared decision intact on the server.
+      if (
+        row.ending === null &&
+        row.handover !== null &&
+        !(yield* ownerLevel(row.orgId, person.personId))
+      ) {
+        const card = yield* decodeCard(widget.state);
+        const { status: _, ...blocks } = yield* decodeBlocks(card.blocks);
+        const state = {
+          ...card,
+          addressedTo: { kind: "person", personId: person.personId },
+          blocks: {
+            ...blocks,
+            buttons: blocks.buttons.map(({ protected: _, ...button }) => button),
+          },
+        } satisfies KinChoiceCardState;
+        return { askId, chatId: row.chatId, widget: { ...widget, state } };
+      }
       if (
         row.ending === null ||
         Option.isSome(yield* repo.activeMember({ ...row, principal: person }))

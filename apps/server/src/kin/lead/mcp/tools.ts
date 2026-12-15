@@ -150,7 +150,7 @@ export const KinLeadToolkit = turnEventToolkit(
   Tool.make("agent_update", {
     ...agentChange,
     description:
-      "Change which Claude model (and effort) an agent runs on, when the owner or a co-owner asks.",
+      "Request a new agent for anyone: agent is its name, create holds domain and purpose. Wait for the card tap. Omit create to change an existing agent's model or effort.",
     parameters: AgentUpdate.AgentUpdateInput,
     success: AgentUpdate.AgentUpdateResult,
   }).annotate(McpSchema.EnabledWhen, enabled),

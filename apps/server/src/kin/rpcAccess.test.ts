@@ -319,6 +319,15 @@ it.layer(accessLayer)("KIN_RPC_ACCESS", (it) => {
           if (yield* allowed("meera", method)) table.member.push(method);
         }
         assert.deepStrictEqual(table.owner, methods);
+        // A method that names a handover: the owner level always, a teammate once handed it.
+        const defaults = "kin.agents.defaults";
+        assert.strictEqual(kinRpcAccess(defaults), "handover:agents");
+        assert.isTrue(yield* allowed("ravi", defaults));
+        assert.isFalse(yield* allowed("meera", defaults));
+        yield* sql`INSERT INTO kin_handovers (org_id, person_id, thing, given_by, given_at)
+          VALUES (${orgId}, 'meera', 'agents', 'kin-default-owner', 0)`;
+        assert.isTrue(yield* allowed("meera", defaults));
+        yield* sql`DELETE FROM kin_handovers WHERE person_id = 'meera'`;
         const daily = "kin.host.cacheDaily";
         assert.include(table.owner, daily);
         assert.notInclude(table.member, daily);
@@ -373,7 +382,8 @@ it.layer(accessLayer)("KIN_RPC_ACCESS", (it) => {
         assert.deepStrictEqual(
           ownerLevelRows.filter(
             (method) =>
-              kinRpcAccess(method) !== "owner_level" ||
+              kinRpcAccess(method) !==
+                (method.startsWith("kin.memory.") ? "handover:agents" : "owner_level") ||
               !table.coOwner.includes(method) ||
               table.member.includes(method),
           ),
