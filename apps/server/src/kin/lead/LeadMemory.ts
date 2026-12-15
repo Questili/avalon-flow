@@ -75,7 +75,6 @@ import {
   suggest,
   teamMemoryOn,
 } from "../memory/sensitivity.ts";
-import { holds } from "../people/handoverRows.ts";
 import { ownerLevel, ownerLevelSql } from "../people/KinAccess.ts";
 import { personMiss, personNamed } from "../people/personNamed.ts";
 import {
@@ -1918,12 +1917,11 @@ const make = Effect.gen(function* () {
         Effect.gen(function* () {
           const ctx = yield* notes(scope);
           yield* checkSource(ctx, input.sourceEventId);
-          // Sharing still needs the holder's own message in this turn.
+          // Letting the team know is a disclosure: only an owner's own message in this turn decides it.
           const said = input.sensitive ? undefined : yield* speaker(ctx, input.sourceEventId);
           if (
             !input.sensitive &&
-            (said === undefined ||
-              !(yield* holds(ctx.orgId, said.person, "agents").pipe(provideSql)))
+            (said === undefined || !(yield* ownerLevel(ctx.orgId, said.person).pipe(provideSql)))
           )
             return yield* invalid(SHARE_NEEDS_OWNER);
           const owner = said?.person;
