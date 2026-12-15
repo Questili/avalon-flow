@@ -118,6 +118,7 @@ import {
   listByName,
   PRESET_IDS,
   propose,
+  ownColumnOf,
   proposalFor,
   stateLabel,
   storedProposal,
@@ -514,7 +515,13 @@ const runDefine = Effect.fnUntraced(function* (lead: Lead, input: typeof DefineI
     input.list === undefined || (yield* listDef(lead.orgId, input.list)) !== undefined
       ? input.list
       : (yield* listByName(lead.orgId, input.list, false)).id;
-  const asked = yield* proposalFor(lead.orgId, { ...input, list });
+  // A field that repeats an entry's own column is that column: "Owner" is who holds each entry.
+  const ownColumns = (input.fields ?? []).flatMap((one) => {
+    const column = ownColumnOf(one);
+    return column === undefined ? [] : [`${one.label} is each entry's own ${column}, not a field.`];
+  });
+  const fields = input.fields?.filter((one) => ownColumnOf(one) === undefined);
+  const asked = yield* proposalFor(lead.orgId, { ...input, list, fields });
   const chat = yield* turnChat(lead);
   if (chat === undefined) return yield* invalid("This turn has no chat to propose a list in.");
   const proposalId = yield* propose({
@@ -660,20 +667,25 @@ const runDefine = Effect.fnUntraced(function* (lead: Lead, input: typeof DefineI
         ),
     }),
   );
+  const madeSection =
+    input.section === undefined && proposal.section === true
+      ? [`${shown.name} will show as a section of its own: reminders and warnings need one.`]
+      : [];
+  const next =
+    card === undefined
+      ? sharing
+        ? "Nothing changed: Avalon Flow couldn't post the card, and only a tap on it shares or closes a list. Say so in one line."
+        : proposedMoves === undefined
+          ? "Nothing is created yet. Put these fields to the owner in one short message and ask. Once they say yes, call list_define with this proposal in that later turn."
+          : "Nothing is created yet. Put these fields and allowed status moves to the owner in one short message and ask. Once they say yes, call list_define with this proposal in that later turn."
+      : sharing
+        ? "Nothing changed yet. Avalon Flow has posted the card in this chat: add no kin_ask or card of your own. Ask in one short line. Only an owner's or co-owner's tap on it counts, not a typed yes; once they tap, call list_define with this proposal in that later turn."
+        : "Nothing is created yet. Avalon Flow has posted the card in this chat, with Create it and Not now: add no kin_ask or card of your own. Ask in one short line without listing the fields again. Once they tap yes or say yes, call list_define with this proposal in that later turn.";
   return {
     status: "proposed" as const,
     proposal: proposalId,
     ...shown,
-    next:
-      card === undefined
-        ? sharing
-          ? "Nothing changed: Avalon Flow couldn't post the card, and only a tap on it shares or closes a list. Say so in one line."
-          : proposedMoves === undefined
-            ? "Nothing is created yet. Put these fields to the owner in one short message and ask. Once they say yes, call list_define with this proposal in that later turn."
-            : "Nothing is created yet. Put these fields and allowed status moves to the owner in one short message and ask. Once they say yes, call list_define with this proposal in that later turn."
-        : sharing
-          ? "Nothing changed yet. Avalon Flow has posted the card in this chat: add no kin_ask or card of your own. Ask in one short line. Only an owner's or co-owner's tap on it counts, not a typed yes; once they tap, call list_define with this proposal in that later turn."
-          : "Nothing is created yet. Avalon Flow has posted the card in this chat, with Create it and Not now: add no kin_ask or card of your own. Ask in one short line without listing the fields again. Once they tap yes or say yes, call list_define with this proposal in that later turn.",
+    next: [...ownColumns, ...madeSection, next].join(" "),
   };
 });
 export const define = leadTool("KinWorkTools.define", runDefine);

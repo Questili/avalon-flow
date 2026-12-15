@@ -742,11 +742,11 @@ describe("lists through the tools", () => {
       };
       for (const [input, message] of [
         [
-          bookings,
+          { ...bookings, section: false },
           "Avalon Flow reminds and warns only for a list shown as a section: pass section true as well.",
         ],
         [
-          { ...bookings, dock: true },
+          { ...bookings, section: false, dock: true },
           "dock comes with section true: the phone's dock holds sections.",
         ],
         [
@@ -858,7 +858,7 @@ describe("lists through the tools", () => {
       const check = { field: "On hand", below: "Reorder point" };
       for (const [input, message] of [
         [
-          { check },
+          { check, section: false },
           "Avalon Flow reminds and warns only for a list shown as a section: pass section true as well.",
         ],
         [
@@ -912,6 +912,46 @@ describe("lists through the tools", () => {
       yield* LeadMoney.define(scope, { sourceEventId: fine, proposal: unwatch.proposal! });
       assert.isUndefined((yield* listDef(orgId, "stock"))?.check);
     }).pipe(Effect.provide(layer)),
+  );
+
+  it.effect(
+    "a list asked to remind is set up in one call: its section and an Owner as holder",
+    () =>
+      Effect.gen(function* () {
+        yield* seed;
+        const sql = yield* SqlClient.SqlClient;
+        const asked = yield* turn(1, "Track kit loans: who has what and when it's due back");
+        const proposed = yield* LeadMoney.define(scope, {
+          sourceEventId: asked,
+          name: "Kit loans",
+          fields: [
+            { label: "Owner", type: "person" },
+            { label: "Return date", type: "date" },
+          ],
+          remindOn: "Return date",
+        });
+        assert.strictEqual(proposed.status, "proposed");
+        assert.deepStrictEqual(
+          proposed.fields.map((one) => one.label),
+          ["Return date"],
+        );
+        assert.include(proposed.next, "Owner is each entry's own owner, not a field.");
+        assert.include(proposed.next, "Kit loans will show as a section of its own");
+        const [card] = yield* sql<{ state: string }>`SELECT state_json AS state FROM kin_widgets
+        WHERE widget_id = ${cardOf(`kin-list:${proposed.proposal!}`)}`;
+        assert.include(
+          (JSON.parse(card!.state) as { detail: string }).detail,
+          "Kit loans will show as a section of its own.",
+        );
+        yield* LeadMoney.define(scope, {
+          sourceEventId: yield* turn(2, "Yes"),
+          proposal: proposed.proposal!,
+        });
+        assert.strictEqual((yield* listDef(orgId, "kit_loans"))?.remindOn, "returnDate");
+        assert.isTrue(
+          (yield* KinShell.get(orgId)).sections.some(({ id }) => id === "list:kit_loans"),
+        );
+      }).pipe(Effect.provide(layer)),
   );
 
   it.effect(
