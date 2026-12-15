@@ -66,11 +66,17 @@ export const KinPersonPlaceSwitches = Schema.Struct({
   money: Schema.Boolean,
 });
 export type KinPersonPlaceSwitches = typeof KinPersonPlaceSwitches.Type;
-/** A person's places and the projects they lead, each lead's project also opening its places. */
+/** A person's places, and the projects they lead as a label that opens nothing. */
 export const KinPersonPlaces = Schema.Struct({
   personId: KinPersonId,
   ...KinPersonPlaceSwitches.fields,
+  /**
+   * Always empty now. Phones built before leading became a label open Money and Clients from
+   * it, so the host never fills it; `leading` carries the label.
+   */
   leads: Schema.Array(KinRecordRef),
+  /** The projects they lead: who is asked first about each. Absent from an older host. */
+  leading: Schema.optional(Schema.Array(KinRecordRef)),
 });
 export type KinPersonPlaces = typeof KinPersonPlaces.Type;
 
@@ -305,6 +311,7 @@ export const KinAccessMeResult = Schema.Struct({
   access: KinPersonAccess,
   // Absent from a host older than places; an owner-level person's are all on.
   places: Schema.optional(KinPersonPlaceSwitches),
+  /** Always empty now, as in `KinPersonPlaces`: older phones open places from it. */
   leads: Schema.optional(Schema.Array(KinRecordRef)),
   /**
    * The places this host refuses the caller, by the check Money refuses with; `docs` is never

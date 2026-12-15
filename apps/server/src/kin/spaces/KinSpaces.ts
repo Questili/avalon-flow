@@ -112,7 +112,7 @@ import {
   crmSeenBy,
   crmVisible,
   hasLiveTeamSession,
-  mayLeadWriteProject,
+  mayWriteProject,
   placesOf,
   teamClients,
   teamGuard,
@@ -3377,7 +3377,7 @@ const memberFieldEdit = Effect.fn("KinSpaces.memberFieldEdit")(function* (
       yield* teamGuard(orgId, personId, { row, changes: true, input: {} });
       return true;
     case "projects":
-      return yield* mayLeadWriteProject(orgId, personId, row);
+      return yield* mayWriteProject(orgId, personId, row);
     case "clients":
       return (
         row.ownerKind === "person" &&
@@ -3390,7 +3390,7 @@ const memberFieldEdit = Effect.fn("KinSpaces.memberFieldEdit")(function* (
         (yield* crmVisible(orgId, personId, [recordId])).has(recordId)
       );
     case "invoices":
-      // KinRecords checks the entire patch with writerOf, including project leadership.
+      // KinRecords checks the entire patch with writerOf: on the project, with Money, a draft.
       return row.state === "open";
     default:
       // A team list's entries change through Work (`change`), never as a space field.

@@ -214,7 +214,7 @@ export const KIN_HANDOVER_SWITCHES = [
   {
     thing: "agents",
     label: msg("Manages agents"),
-    detail: msg("Creates agents and sets their instructions and team rules."),
+    detail: msg("Creates agents and sets their instructions, check-ins and team rules."),
   },
   {
     thing: "connections",
@@ -230,7 +230,7 @@ export const KIN_HANDOVER_SWITCHES = [
     thing: "company",
     label: msg("Manages company settings"),
     detail: msg(
-      "Sets company details, time zone, limits, goals and numbers to watch. Can pause and resume the company and view host and backup status.",
+      "Sets company details, time zone, AI limits, goals and numbers to watch. Can pause and resume the company.",
     ),
   },
 ] as const;
@@ -253,11 +253,13 @@ export const kinInviteTyped = (draft: {
   draft.name.trim() !== "" ||
   KIN_PLACE_SWITCHES.some(({ place }) => draft.sees[place] !== KIN_NEW_TEAMMATE_SEES[place]);
 
-/** "Leads Atlas, Billing": the projects someone runs, or nothing. */
-const kinLeadsLine = (places: KinPersonPlaces | null) =>
-  places === null || places.leads.length === 0
-    ? ""
-    : `Leads ${places.leads.map((project) => project.title).join(", ")}`;
+/** "Leads Atlas, Billing": the projects someone leads, a label, or nothing; `leads` from an older host. */
+const kinLeadsLine = (places: KinPersonPlaces | null, resolve: M) => {
+  const led = places === null ? [] : (places.leading ?? places.leads);
+  if (led.length === 0) return "";
+  const projects = led.map((project) => project.title).join(", ");
+  return resolve(msg`Leads ${{ projects }}`);
+};
 
 const dayFormat = kinWhenFormat("date");
 
@@ -289,7 +291,7 @@ const kinTeammateLine = (
 ) => {
   const kind =
     access !== undefined && state !== "no_access" ? resolve(KIN_ACCESS_LABELS[access]) : "";
-  return [state === "you" ? resolve(msg("You")) : "", kind, roles || kinLeadsLine(places)]
+  return [state === "you" ? resolve(msg("You")) : "", kind, roles || kinLeadsLine(places, resolve)]
     .filter(Boolean)
     .join(" · ");
 };
@@ -376,7 +378,7 @@ export function kinTeamView(
           : state === "owner"
             ? resolve(KIN_ACCESS_LABELS.owner)
             : state === "joined"
-              ? `${access === "co_owner" ? resolve(KIN_ACCESS_LABELS.co_owner) : kinLeadsLine(places) || "Joined"}${
+              ? `${access === "co_owner" ? resolve(KIN_ACCESS_LABELS.co_owner) : kinLeadsLine(places, resolve) || "Joined"}${
                   invite === undefined
                     ? ""
                     : `. A link for another device hasn't been opened; it works until ${until}.`

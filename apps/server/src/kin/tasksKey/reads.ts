@@ -15,7 +15,7 @@ import * as MoneyAnswers from "../work/ownerMoneyAnswers.ts";
 import { money, moneyViewer } from "../work/ownerMoney.ts";
 import { connectionViewer, list } from "../work/ownerWork.ts";
 import { workFailure } from "../work/recordRows.ts";
-import { allSeeClients, placesOf } from "../work/teamView.ts";
+import { allSeeClients, placesOf, projectsOn } from "../work/teamView.ts";
 import {
   clientRows,
   clientSheet,
@@ -39,8 +39,6 @@ import type { TasksKeyHolder } from "./TasksKeys.ts";
 
 const ROWS = 50;
 const MEMORY_LINES = 20;
-/** Pages of the person's own open tasks read for the projects they are on, at most. */
-const TASK_PAGES = 20;
 const keyed = { keyed: true } as const;
 
 /** One answer for whatever this person can't open, and for what was never there. */
@@ -117,7 +115,7 @@ const paging = (input: Paging) => ({
 
 /**
  * The person's Projects list. Without Clients a member has no such list, so it is the projects
- * of their own open tasks, each as its project page opens to them, a page at a time.
+ * they are on, each as its project page opens to them, a page at a time.
  */
 export const listProjects = Effect.fn("KinTasksKeyReads.listProjects")(function* (
   holder: TasksKeyHolder,
@@ -143,7 +141,7 @@ export const listProjects = Effect.fn("KinTasksKeyReads.listProjects")(function*
       Effect.map((found) => ({ rows: found.projects, next: found.nextCursor })),
       Effect.catchIf(
         (error) => error.reason === "not_allowed" && input.client === undefined,
-        () => onMyTasks(holder, people, input).pipe(workFailure),
+        () => onTheirProjects(holder, people, input).pipe(workFailure),
       ),
       noneFor({ rows: [], next: null }),
       Effect.flatMap((page) => projectRows(connection, page.rows, page.next)),
@@ -151,21 +149,14 @@ export const listProjects = Effect.fn("KinTasksKeyReads.listProjects")(function*
   );
 });
 
-const onMyTasks = Effect.fn("KinTasksKeyReads.onMyTasks")(function* (
+const onTheirProjects = Effect.fn("KinTasksKeyReads.onTheirProjects")(function* (
   holder: TasksKeyHolder,
   people: ReadonlyArray<PersonIdentity>,
   input: Paging & { readonly text?: string | undefined },
 ) {
-  const keys = new Set<KinRecordKey>();
-  let cursor: string | undefined;
-  for (let read = 0; read < TASK_PAGES; read++) {
-    const page = yield* myOpenTasks(holder, people, cursor === undefined ? {} : { cursor });
-    for (const task of page.tasks) if (task.project !== undefined) keys.add(task.project.key);
-    if (page.next === null) break;
-    cursor = page.next;
-  }
+  const keys = (yield* projectsOn(holder.orgId, holder.personId)).map((row) => row.key);
   const words = input.text?.trim().toLowerCase() ?? "";
-  const opened = yield* Effect.forEach([...keys], (key) =>
+  const opened = yield* Effect.forEach(keys, (key) =>
     Clients.project(people, { orgId: holder.orgId, key }, keyed).pipe(
       Effect.flatMap((page) =>
         keyHidden(holder.orgId, [page.project.recordId]).pipe(
@@ -414,7 +405,7 @@ export const readsClients = Effect.fn("KinTasksKeyReads.readsClients")(function*
   holder: TasksKeyHolder,
 ) {
   if (yield* ownerLevel(holder.orgId, holder.personId).pipe(workFailure)) return true;
-  return (yield* placesOf(holder.orgId, holder.personId).pipe(workFailure)).reaches.clients;
+  return (yield* placesOf(holder.orgId, holder.personId).pipe(workFailure)).clients;
 });
 /** Whether the person writes clients and reads deals, as those handlers decide (`switchedOn`). */
 export const writesClients = Effect.fn("KinTasksKeyReads.writesClients")(function* (

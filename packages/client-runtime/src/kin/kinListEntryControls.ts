@@ -26,15 +26,14 @@ export function kinListEntryControls(
   item: KinRecordDetail,
   def: KinListDefinition | null,
   context: KinListContext,
-  me: Pick<KinAccessMeResult, "access" | "places" | "leads" | "shell"> | null,
+  me: Pick<KinAccessMeResult, "access" | "places" | "shell"> | null,
   mayUpdate: boolean,
   resolve: M = mFallback,
 ) {
   const ownerLevel = kinOwnerLevel(me?.access);
   const team = def !== null && kinListOpenToTeam(def, me?.shell);
-  const leads =
-    item.project !== undefined &&
-    me?.leads?.some((project) => project.key === item.project?.key) === true;
+  // Someone on its project drafts it where the host says they may (Money and a draft).
+  const onProject = item.project !== undefined && item.can?.edit === true;
   const creditNote = kinIsCreditNote(item) ? kinCreditNoteView(item) : null;
   const allowed =
     mayUpdate &&
@@ -43,8 +42,7 @@ export function kinListEntryControls(
     (creditNote === null || creditNote.state === "draft");
   // Older hosts have no per-entry permissions. Never infer a new team grant from that absence.
   const canChange = allowed && ownerLevel && (item.can?.party ?? true);
-  const canDraft =
-    allowed && (ownerLevel || leads || team) && (item.can?.edit ?? (ownerLevel || leads));
+  const canDraft = allowed && (ownerLevel || onProject || team) && (item.can?.edit ?? ownerLevel);
 
   // A list definition includes private fields even when the host withholds their values.
   const restricted = def?.team === true && !ownerLevel && me?.places?.money !== true;

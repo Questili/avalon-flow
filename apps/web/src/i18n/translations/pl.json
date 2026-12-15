@@ -27240,18 +27240,7 @@
     ". Poproś osobę, która go prowadzi, o konfigurację."
   ],
   "9ae4000ba3327b70": "Tylko kwoty udostępnione zespołowi.",
-  "4e915f07f7dc803c": [
-    "Tylko kwoty udostępnione zespołowi i pieniądze przypisane do ",
-    ["projects"],
-    "."
-  ],
-  "1123b8fd42e6a61f": ["Tylko pieniądze przypisane do ", ["projects"], "."],
   "0eea9719fe9b2c5f": "Nic ci nie udostępniono",
-  "fbe236c89d9bafd3": [
-    "Pieniądze przypisane do ",
-    ["projects"],
-    " pojawiają się tutaj. Na razie ich nie ma."
-  ],
   "0ad9235df250bfc5": "Utworzono przez przepływ pracy",
   "01668d2f3d2961e4": ["Utworzono przez przepływ pracy ", ["name"]],
   "fd11d2b11236decf": "Uzyskaj pomoc",
@@ -27460,11 +27449,6 @@
   "1dbe55ee6d9f14e0": "Członek zespołu",
   "732cef65b246c22e": "Tylko Ty masz rolę właściciela. Wybierz osobę z zespołu i nadaj jej tę rolę.",
   "f362ffb35a2dc106": "Właściciel udostępnia zespołowi faktury, płatności i wydatki. Nic jeszcze nie udostępniono.",
-  "fd3830bcef0b9da6": [
-    "Właściciel udostępnia zespołowi kwoty, a pieniądze przypisane do ",
-    ["projects"],
-    " pojawiają się tutaj. Na razie ich nie ma."
-  ],
   "964a5721055b7373": "Kody odzyskiwania są dla właścicieli. Członek zespołu? Poproś właściciela o nowy link z zaproszeniem.",
   "aa7db366f1090d94": "Zapisane hasło do wyciągu może zapomnieć tylko właściciel.",
   "885fe4af92ce56e9": "Prowadzi księgowość",
@@ -27472,15 +27456,16 @@
   "8b3046fe1d4e447c": "Zarządza osobami",
   "1e75bae74887749a": "Zaprasza i usuwa członków zespołu oraz ich urządzenia. Nigdy nie mianuje właściciela.",
   "0d9976ddf0c85d68": "Zarządza agentami",
-  "e6c2380d736af7ab": "Tworzy agentów i ustala ich instrukcje oraz zasady zespołu.",
+  "774f8bf4f04335fd": "Tworzy agentów i ustala ich instrukcje, check-iny oraz zasady zespołu.",
   "d63118bed0283f8d": "Zarządza połączeniami",
   "7102e38e9ea3ece6": "Łączy usługi i zatwierdza ich narzędzia.",
   "55e610d2f80c25a5": "Zarządza plikami",
   "f20df530196a0269": "Porządkuje pliki firmy, kto je czyta, oraz kosz.",
   "614325e35c3ac5a2": "Zarządza ustawieniami firmy",
-  "aa2e38413c9b0ded": "Ustawia dane firmy, strefę czasową, limity, cele i śledzone wskaźniki. Może wstrzymywać i wznawiać pracę firmy oraz sprawdzać stan serwera i kopii zapasowych.",
+  "3b2f87c177cd8a27": "Ustawia dane firmy, strefę czasową, limity AI, cele i śledzone wskaźniki. Może wstrzymywać i wznawiać pracę firmy.",
   "87bbc9c3606103d9": "Co może widzieć i robić",
   "c1130c03d2e967e4": "Zawsze widzi zadania udostępnione zespołowi. Każde zostaje, dopóki go nie wyłączysz.",
   "b64f8b362fc11a3b": ["Wysyła z ", ["name"]],
+  "e4dca5b9ccb53ffb": ["Prowadzi: ", ["projects"]],
   "bba7e095c8d9db46": "Czyta i wysyła z tej wspólnej skrzynki."
 }

@@ -164,6 +164,8 @@ export async function runTurn(
   input: {
     readonly agent: string;
     readonly person: string;
+    /** A group chat to speak in instead of the person's direct chat with the agent. */
+    readonly chat?: string;
     readonly calls: ReadonlyArray<ToolCall>;
     readonly reply?: string;
     /** What the person says with the marker, such as "undo it", for rules that read their words. */
@@ -192,7 +194,7 @@ export async function runTurn(
   let chatId: string;
   let seq: number;
   try {
-    chatId = await directChat(rpc, agent.agentId);
+    chatId = input.chat ?? (await directChat(rpc, agent.agentId));
     const sent = (await rpc.call("kin.messages.send", {
       chatId,
       clientMessageId: `kin-verify-${id}`,

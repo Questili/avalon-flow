@@ -16,7 +16,6 @@ import {
 import type { KinNotificationDestination } from "@t3tools/client-runtime/kin/kinNotificationDestination";
 import { useAtomValue } from "@effect/atom-react";
 import { kinAccessMeAtom } from "@t3tools/client-runtime/kin/kinAccess";
-import { kinTaskProjectsAllowed } from "@t3tools/client-runtime/kin/kinWorkClients";
 import {
   kinSectionNamed,
   kinSectionNamedWords,
@@ -416,11 +415,8 @@ function KinWorkItemBody(props: ItemTarget) {
   const ownerLevel = useKinIsOwnerLevel(environmentId);
   const hostClients =
     kinWorkHostClients(work._tag === "ready" ? work.live.summary : null) && clientsOn;
-  const choices = useKinWorkChoices(props, hostClients && canChange);
-  // A teammate moves a task only into a project they lead, as the host takes it.
-  const projectsAllowed = kinTaskProjectsAllowed(
-    useAtomValue(kinAccessMeAtom(connectionAtomRuntime, environmentId)),
-  );
+  // A task's pickers offer what it may move to: someone on a project with Clients off still gets it.
+  const choices = useKinWorkChoices(props, hostClients && canChange, true);
   const now = new Date(
     kinHostNowMs(useNowMinuteMs(), work._tag === "ready" ? work.live.summary : null),
   );
@@ -1347,7 +1343,7 @@ function KinWorkItemBody(props: ItemTarget) {
               wrapHeld
               choices={choices.projects}
               done={choices.doneProjects}
-              only={projectsAllowed}
+              forTask
               clearable={view.can.clearProject}
               disabled={saving}
               onPick={(project) => act({ type: "place", project })}
@@ -1386,6 +1382,7 @@ function KinWorkItemBody(props: ItemTarget) {
               held={view.party}
               wrapHeld
               choices={choices.clients}
+              forTask
               disabled={saving}
               onPick={(party) => act({ type: "place", party })}
               onOpen={openParty}

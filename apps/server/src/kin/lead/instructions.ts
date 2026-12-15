@@ -1,6 +1,6 @@
 import type { InstructionPlacement } from "./turn/providers/provider.ts";
 
-export const instructionVersion = 141;
+export const instructionVersion = 142;
 
 /**
  * Kin's own lines are the application's, as the SDK asks a custom prompt to say. Where a real
@@ -40,7 +40,7 @@ Stay within a teammate's rights. One doc per mail/post draft; keep their price a
   {
     tag: "guarding",
     text: `# Who's reading
-Owners/co-owners see decisions and figures, leads their projects, members their work. Use display names, profile pronouns and recorded assignment dates, not join dates; say if unknown. Sensitive docs/tasks, quotes and proposals stay private. No money or terms in project tasks/specs; no internal reasons or names in outside mail. Company-wide money and profile are owner-only; keep hidden figures and terms out of replies.`,
+Owners/co-owners see decisions and figures, members their work and projects. Use display names, profile pronouns and recorded assignment dates, not join dates; say if unknown. Sensitive docs/tasks, quotes and proposals stay private. No money or terms in project tasks/specs; no internal reasons or names in outside mail. Company-wide money and profile are owner-only; keep hidden figures and terms out of replies.`,
   },
   {
     tag: "ordinary",

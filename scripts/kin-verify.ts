@@ -94,7 +94,7 @@ const HELP = `kin-verify [--instance <name>] <command>
                                           the RPC as that person; prints what each watcher's open
                                           page received over its socket meanwhile, one JSON line each
                                           (found: frames in that carried the text)
-  tool <agent> <tool> ['<json>'] [--as-turn-of <person>] [--say "<text>"] [--reply "<text>"] [--hold <s>] [--fail] [--raw]
+  tool <agent> <tool> ['<json>'] [--as-turn-of <person>] [--chat <chat id>] [--say "<text>"] [--reply "<text>"] [--hold <s>] [--fail] [--raw]
                                           one real turn, no model: the agent calls the tool
   tool <agent> --script <file.json>       the same with several calls (and shell, file_read, file_write or sleep steps)
   mail sent [--json] | mail deliver --to a --from "N <b>" --subject s --body t [--thread id] [--auth results]
@@ -588,6 +588,7 @@ async function tool(instance: Instance, args: Args) {
   const results = await runTurn(instance, {
     agent,
     person: flag(args, "as-turn-of") ?? "owner",
+    ...(flag(args, "chat") === undefined ? {} : { chat: flag(args, "chat")! }),
     calls: scripted?.calls.map((call) => ({
       name: call.name,
       arguments: call.arguments ?? {},

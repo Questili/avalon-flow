@@ -472,7 +472,7 @@ export const money = Effect.fn("KinMoney.summary")(function* (
   options: { readonly keyed?: boolean } = {},
 ) {
   const team = yield* moneyReader(people, input.orgId);
-  // For a client's page, a teammate without the Money switch reads none, whichever project they lead.
+  // For a client's page, a teammate without the Money switch reads none, whatever project they are on.
   const hidden =
     input.party !== undefined && team !== undefined && !(yield* placesOf(input.orgId, team)).money;
   const base = team === undefined ? KIN_OWNER_LEVEL : viewerOfPeople(hidden ? [] : [team]);
@@ -509,7 +509,7 @@ const noMoney = new KinChatError({
   reason: "not_allowed",
   message: "Only an owner can open Money for you.",
 });
-/** The caller; for anyone besides the owner, only with the Money place or a project they lead. */
+/** The caller; for anyone besides the owner, only with the Money switch. */
 const moneyReader = Effect.fn("KinMoney.reader")(function* (
   people: ReadonlyArray<PersonIdentity>,
   orgId: KinOrgId,

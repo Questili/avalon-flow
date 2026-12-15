@@ -857,16 +857,26 @@ describe("a list by its definition", () => {
       expect(denied.states.some((choice) => !choice.current)).toBe(false);
     }
     const project = { recordId: KinRecordId.make("project"), key: "P-1", title: item.title };
-    const lead = kinListEntryControls(
+    const onIt = kinListEntryControls(
       { ...item, project },
       list({ ...team, team: false }),
       context,
-      { ...member, leads: [project] },
+      member,
       true,
     );
-    expect(lead.canDraft).toBe(true);
-    expect(lead.canChange).toBe(false);
-    expect(lead.states).toEqual([]);
+    expect(onIt.canDraft).toBe(true);
+    expect(onIt.canChange).toBe(false);
+    expect(onIt.states).toEqual([]);
+    // Leading it is a label: without the host's word that they may edit it, nothing to draft.
+    expect(
+      kinListEntryControls(
+        { ...item, project, can: undefined },
+        list({ ...team, team: false }),
+        context,
+        member,
+        true,
+      ).canDraft,
+    ).toBe(false);
     const issued = kinListEntryControls(
       {
         ...item,

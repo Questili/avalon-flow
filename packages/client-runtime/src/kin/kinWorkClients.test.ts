@@ -54,7 +54,6 @@ import {
   kinProjectsGroupCount,
   kinProjectTasks,
   kinProjectsByClient,
-  kinTaskProjectsAllowed,
   kinTouchAt,
   kinTouchNext,
   kinWorkTimeline,
@@ -1169,10 +1168,6 @@ describe("kinNewTaskChoices", () => {
     expect(
       kinNewTaskChoices(choices, { access: "member", leads, places: { clients: true } as never }),
     ).toEqual({ clients: ["C-1"], projects: [p1, p2] });
-    // A task's page moves it only into a project its picker may offer, found by search too.
-    expect(kinTaskProjectsAllowed({ access: "member", leads })).toEqual(new Set(["P-1"]));
-    expect(kinTaskProjectsAllowed({ access: "co_owner", leads })).toBeNull();
-    expect(kinTaskProjectsAllowed(null)).toBeNull();
   });
 });
 

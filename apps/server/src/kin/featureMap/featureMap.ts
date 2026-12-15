@@ -237,7 +237,7 @@ export function checkFeatureMap(
     if (!feature.name) problems.push(`${where}: no name`);
     if (![...DOCK_TABS, "settings", "join"].includes(feature.tab))
       problems.push(`${where}: tab "${feature.tab}" is not a dock tab, settings or join`);
-    // A lead is a member who leads a project, so a lead reaches everything a member does.
+    // A lead is a member with a label, so a lead reaches everything a member does.
     for (const surface of ["web", "phone"] as const)
       if (reaches(feature.roles?.member, surface) && !reaches(feature.roles?.lead, surface))
         problems.push(`${where}: member reaches it on ${surface}, but lead doesn't`);

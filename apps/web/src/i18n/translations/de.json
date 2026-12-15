@@ -25638,18 +25638,7 @@
     " noch nicht bereit. Bitte die Person, die ihn betreibt, es einzurichten."
   ],
   "9ae4000ba3327b70": "Nur Zahlen, die mit dem Team geteilt werden.",
-  "4e915f07f7dc803c": [
-    "Nur Zahlen, die mit dem Team geteilt werden, und Geld, das unter ",
-    ["projects"],
-    " abgelegt ist."
-  ],
-  "1123b8fd42e6a61f": ["Nur Geld, das unter ", ["projects"], " abgelegt ist."],
   "0eea9719fe9b2c5f": "Nichts mit dir geteilt",
-  "fbe236c89d9bafd3": [
-    "Geld, das unter ",
-    ["projects"],
-    " abgelegt ist, erscheint hier. Bisher gibt es keins."
-  ],
   "0ad9235df250bfc5": "Erstellt durch einen Workflow",
   "01668d2f3d2961e4": ["Erstellt durch den Workflow ", ["name"]],
   "fd11d2b11236decf": "Hilfe erhalten",
@@ -25855,11 +25844,6 @@
   "1dbe55ee6d9f14e0": "Teammitglied",
   "732cef65b246c22e": "Du bist das letzte Teammitglied mit Eigentümerrechten. Wähle ein weiteres Teammitglied aus und gib ihm diese Rechte.",
   "f362ffb35a2dc106": "Der Inhaber oder ein Mitinhaber teilt Rechnungen, Zahlungen und Ausgaben mit dem Team. Bisher ist nichts geteilt.",
-  "fd3830bcef0b9da6": [
-    "Der Inhaber oder ein Mitinhaber teilt Zahlen mit dem Team, und Geld, das unter ",
-    ["projects"],
-    " abgelegt ist, erscheint hier. Bisher gibt es keins."
-  ],
   "964a5721055b7373": "Wiederherstellungscodes sind für den Eigentümer. Teammitglieder: Bitte den Eigentümer um einen neuen Einladungslink.",
   "aa7db366f1090d94": "Nur ein Eigentümer kann ein gespeichertes Auszugs-Passwort vergessen.",
   "885fe4af92ce56e9": "Führt die Bücher",
@@ -25867,15 +25851,16 @@
   "8b3046fe1d4e447c": "Verwaltet Personen",
   "1e75bae74887749a": "Lädt Teammitglieder ein, entfernt sie und ihre Geräte. Macht nie jemanden zum Eigentümer.",
   "0d9976ddf0c85d68": "Verwaltet Agenten",
-  "e6c2380d736af7ab": "Erstellt Agenten und legt ihre Anweisungen und Teamregeln fest.",
+  "774f8bf4f04335fd": "Erstellt Agenten und legt ihre Anweisungen, Check-ins und Teamregeln fest.",
   "d63118bed0283f8d": "Verwaltet Verbindungen",
   "7102e38e9ea3ece6": "Verbindet Dienste und genehmigt ihre Werkzeuge.",
   "55e610d2f80c25a5": "Verwaltet Dateien",
   "f20df530196a0269": "Ordnet Firmendateien, wer sie liest, und den Papierkorb.",
   "614325e35c3ac5a2": "Verwaltet Firmeneinstellungen",
-  "aa2e38413c9b0ded": "Legt Firmendaten, Zeitzone, Limits, Ziele und zu beobachtende Kennzahlen fest. Kann den Betrieb des Unternehmens pausieren und fortsetzen sowie den Status von Host und Backups einsehen.",
+  "3b2f87c177cd8a27": "Legt Firmendaten, Zeitzone, KI-Limits, Ziele und zu beobachtende Kennzahlen fest. Kann den Betrieb des Unternehmens pausieren und fortsetzen.",
   "87bbc9c3606103d9": "Was sie sehen und tun können",
   "c1130c03d2e967e4": "Sie sehen immer Aufgaben, die mit dem Team geteilt sind. Jedes bleibt, bis du es ausschaltest.",
   "b64f8b362fc11a3b": ["Sendet von ", ["name"]],
+  "e4dca5b9ccb53ffb": ["Leitet ", ["projects"]],
   "bba7e095c8d9db46": "Liest und sendet aus diesem gemeinsamen Postfach."
 }

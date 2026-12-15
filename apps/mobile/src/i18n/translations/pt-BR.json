@@ -16319,18 +16319,7 @@
   "fa4ed4ba3e58b479": "Não é um backup completo: a importação recupera clientes, contatos, projetos e lançamentos. Chaves, logins e dados bancários ficam de fora, assim como conversas arquivadas, memória privada e Trash.",
   "631ee75d005b9f39": [["names"], " conectado"],
   "9ae4000ba3327b70": "Só os números compartilhados com a equipe.",
-  "4e915f07f7dc803c": [
-    "Só os números compartilhados com a equipe e o dinheiro registrado em ",
-    ["projects"],
-    "."
-  ],
-  "1123b8fd42e6a61f": ["Só o dinheiro registrado em ", ["projects"], "."],
   "0eea9719fe9b2c5f": "Nada compartilhado com você",
-  "fbe236c89d9bafd3": [
-    "O dinheiro registrado em ",
-    ["projects"],
-    " aparece aqui. Ainda não há nenhum."
-  ],
   "0ad9235df250bfc5": "Criado por um fluxo de trabalho",
   "01668d2f3d2961e4": ["Criado pelo fluxo de trabalho ", ["name"]],
   "fd11d2b11236decf": "Obter ajuda",
@@ -16533,26 +16522,22 @@
   "1dbe55ee6d9f14e0": "Membro da equipe",
   "732cef65b246c22e": "Só você tem a função de proprietário. Escolha alguém da equipe para também ter essa função.",
   "f362ffb35a2dc106": "Um proprietário compartilha faturas, pagamentos e despesas com a equipe. Nada foi compartilhado ainda.",
-  "fd3830bcef0b9da6": [
-    "Um proprietário compartilha números com a equipe, e o dinheiro registrado em ",
-    ["projects"],
-    " aparece aqui. Ainda não há nenhum."
-  ],
   "b83ea1da7a69fd8d": "Abre um chat com um agente para enviar fotos ou PDFs. O proprietário podem ver as faturas digitalizadas.",
   "885fe4af92ce56e9": "Cuida das contas",
   "b025c0d93ed74c81": "Vê Dinheiro e registra pagamentos, contas e reembolsos. Só os donos emitem faturas ou enviam dinheiro.",
   "8b3046fe1d4e447c": "Gerencia pessoas",
   "1e75bae74887749a": "Convida e remove colegas e seus dispositivos. Nunca torna alguém proprietário.",
   "0d9976ddf0c85d68": "Gerencia agentes",
-  "e6c2380d736af7ab": "Cria agentes e define suas instruções e regras de equipe.",
+  "774f8bf4f04335fd": "Cria agentes e define suas instruções, check-ins e regras de equipe.",
   "d63118bed0283f8d": "Gerencia conexões",
   "7102e38e9ea3ece6": "Conecta serviços e aprova suas ferramentas.",
   "55e610d2f80c25a5": "Gerencia arquivos",
   "f20df530196a0269": "Organiza os arquivos da empresa, quem os lê e a lixeira.",
   "614325e35c3ac5a2": "Gerencia as configurações da empresa",
-  "aa2e38413c9b0ded": "Define os dados da empresa, o fuso horário, os limites, as metas e os números a acompanhar. Pode pausar e retomar as atividades da empresa e consultar o status do servidor e dos backups.",
+  "3b2f87c177cd8a27": "Define os dados da empresa, o fuso horário, os limites de IA, as metas e os números a acompanhar. Pode pausar e retomar as atividades da empresa.",
   "87bbc9c3606103d9": "O que pode ver e fazer",
   "c1130c03d2e967e4": "Sempre vê as tarefas compartilhadas com a equipe. Cada item fica até você desativá-lo.",
   "b64f8b362fc11a3b": ["Envia de ", ["name"]],
+  "e4dca5b9ccb53ffb": ["Lidera ", ["projects"]],
   "bba7e095c8d9db46": "Lê e envia desta caixa compartilhada."
 }

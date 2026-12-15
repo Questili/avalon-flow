@@ -21,7 +21,7 @@ import * as KinShell from "../shell/KinShell.ts";
 import { KinRecords, type Tick } from "./KinRecords.ts";
 import { shownRecords, summaryOf, type Viewer, viewerOf } from "./ownerWork.ts";
 import { workFailure } from "./recordRows.ts";
-import { dependentRows, teamKeyLists, teamSeq } from "./teamView.ts";
+import { dependentRows, projectsOn, teamKeyLists, teamSeq } from "./teamView.ts";
 
 /**
  * `kin.work.subscribe` with `acceptRows`: T3's shell stream for Work. Each change goes to a viewer
@@ -100,6 +100,13 @@ export const makeWorkStream = Effect.fn("KinWorkStream.make")(function* (
   let seen = new Map<string, string>();
   /** The counts the client holds; null when it holds none we know of. */
   let held: KinWorkSummary | null = null;
+  /** A teammate's projects, which what they may do with each task follows (`teamCan`). */
+  let onProjects = "";
+  const projectsNow = (v: Viewer) =>
+    projectsOn(orgId, own(v)).pipe(
+      Effect.map((rows) => rows.map((row) => row.recordId).join(",")),
+      workFailure,
+    );
   /**
    * Every change numbered up to here has reached this session, so a client may resume from it.
    * Ticks publish after their commits release the lock, so one can overtake another: a client told
@@ -178,6 +185,7 @@ export const makeWorkStream = Effect.fn("KinWorkStream.make")(function* (
    */
   const restart = Effect.fn("KinWorkStream.restart")(function* (gap = 0) {
     seen = viewer.teammate ? yield* teamKeyLists(orgId, own(viewer)).pipe(workFailure) : new Map();
+    if (viewer.teammate) onProjects = yield* projectsNow(viewer);
     held = null;
     const seq = Math.max(yield* numberNow(viewer), viewer.teammate ? 0 : gap);
     // A restart can follow a committed switch before its cache invalidation callback runs.
@@ -241,7 +249,10 @@ export const makeWorkStream = Effect.fn("KinWorkStream.make")(function* (
   /** Where the client stands: the first counts, nothing missed, the gap, or a fresh read. */
   const start = Effect.fn("KinWorkStream.start")(function* (now: number) {
     const after = input.afterSeq;
-    if (viewer.teammate) seen = yield* teamKeyLists(orgId, own(viewer)).pipe(workFailure);
+    if (viewer.teammate) {
+      seen = yield* teamKeyLists(orgId, own(viewer)).pipe(workFailure);
+      onProjects = yield* projectsNow(viewer);
+    }
     let seq = viewer.teammate ? yield* numberNow(viewer) : now;
     if (!viewer.teammate && after !== undefined) {
       // Announcements reserve numbers without change rows. Replay must check through the allocator.
@@ -321,6 +332,13 @@ export const makeWorkStream = Effect.fn("KinWorkStream.make")(function* (
     const gaps = items.filter((one) => one.key === GAP);
     if (gaps.length > 0) return yield* restart(Math.max(...gaps.map((one) => one.sequence)));
     if (viewer.teammate && items.some((one) => one.key === PLACES)) return yield* restart();
+    // Joining or leaving a project moves what they may do with every task, not only its own.
+    if (
+      viewer.teammate &&
+      items.some((one) => one.key === RESCAN || one.list === "projects") &&
+      (yield* projectsNow(viewer)) !== onProjects
+    )
+      return yield* restart();
     const top = Math.max(...items.map((one) => one.sequence));
     const close = yield* resumable(top).pipe(workFailure);
     if (close === null) return yield* restart(top);

@@ -864,17 +864,17 @@ export const projectDetail = Effect.fn("KinCrm.projectDetail")(function* (
     viewer,
   );
   const fields = parseFields(row.fieldsJson);
-  // Someone in it who doesn't lead it gets no price or terms, which the notes often carry.
-  const leads = seesProjectTerms(viewer, row);
-  const billing = leads ? fieldText(fields, "billing") : null;
-  const value = leads ? fields.value : undefined;
+  // Its price and terms, which the notes often carry, are money: only with the Money switch.
+  const terms = yield* seesProjectTerms(orgId, viewer);
+  const billing = terms ? fieldText(fields, "billing") : null;
+  const value = terms ? fields.value : undefined;
   const day = (key: string) => {
     const text = fieldText(fields, key);
     return text !== null && isCalendarDay(text) ? text : null;
   };
   return {
     ...counted!.row,
-    notes: leads ? row.notes : "",
+    notes: terms ? row.notes : "",
     repos: [...fieldList(fields, "repos")],
     billing: KIN_PROJECT_BILLING.find((kind) => kind === billing) ?? null,
     value: value !== undefined && isMoney(value) ? value : null,

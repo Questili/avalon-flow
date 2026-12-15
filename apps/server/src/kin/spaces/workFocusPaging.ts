@@ -14,7 +14,7 @@ import { storedPrincipal } from "../work/recordRows.ts";
 import {
   clientsPlaceSeenBy,
   crmSeenBy,
-  leadsEntryProject,
+  onEntryProject,
   seenBy,
   type KinViewer,
 } from "../work/teamView.ts";
@@ -254,9 +254,9 @@ export function planWorkFocus(input: {
   };
 }
 
-/** Shared led-project visibility predicate so client projection and search use one rule. */
-export const leadsVisibleProject = (sql: SqlClient.SqlClient, orgId: KinOrgId, viewer: KinViewer) =>
-  sql`COALESCE(${leadsEntryProject(sql, viewer)} AND r.project_id IN (SELECT r.record_id FROM kin_records r WHERE r.org_id = ${orgId} AND r.register_id = 'projects' AND ${seenBy(sql, viewer)}), 0)`;
+/** Shared own-project visibility predicate so client projection and search use one rule. */
+export const onVisibleProject = (sql: SqlClient.SqlClient, orgId: KinOrgId, viewer: KinViewer) =>
+  sql`COALESCE(${onEntryProject(sql, viewer)} AND r.project_id IN (SELECT r.record_id FROM kin_records r WHERE r.org_id = ${orgId} AND r.register_id = 'projects' AND ${seenBy(sql, viewer)}), 0)`;
 
 // In Unicode, only U+0130 (İ -> i\u0307) and U+212A (K -> k) lowercase to ASCII outside A-Z.
 const asciiFoldMatch = (
@@ -353,7 +353,7 @@ const partyIdsSql = (
   if (match.both.length > 0) branches.push(sql`r.party_id IN ${sql.in(match.both)}`);
   if (match.ledOnly.length > 0)
     branches.push(
-      sql`(${leadsVisibleProject(sql, orgId, viewer)} AND r.party_id IN ${sql.in(match.ledOnly)})`,
+      sql`(${onVisibleProject(sql, orgId, viewer)} AND r.party_id IN ${sql.in(match.ledOnly)})`,
     );
   if (branches.length === 0) return null;
   return sql`(r.party_id IS NOT NULL AND (${sql.or(branches)}))`;

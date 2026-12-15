@@ -786,7 +786,7 @@ const readsQuotes = Effect.fn("KinDeals.readsQuotes")(function* (
   actor: DealActor,
 ) {
   for (const personId of actor.members)
-    if (!(yield* placesOf(orgId, personId).pipe(workFailure)).reaches.money) return false;
+    if (!(yield* placesOf(orgId, personId).pipe(workFailure)).money) return false;
   return true;
 });
 

@@ -25189,14 +25189,7 @@
   "d8da4e798b2c2f75": ["Ask whoever runs ", ["environment"], " to set up an AI account there."],
   "5682adc26bd4d0fc": ["Not ready on ", ["environment"], " yet. Ask whoever runs it to set it up."],
   "9ae4000ba3327b70": "Only figures shared with the team.",
-  "4e915f07f7dc803c": [
-    "Only figures shared with the team, and money filed under ",
-    ["projects"],
-    "."
-  ],
-  "1123b8fd42e6a61f": ["Only money filed under ", ["projects"], "."],
   "0eea9719fe9b2c5f": "Nothing shared with you",
-  "fbe236c89d9bafd3": ["Money filed under ", ["projects"], " shows here. There is none yet."],
   "0ad9235df250bfc5": "Made by a workflow",
   "01668d2f3d2961e4": ["Made by the workflow ", ["name"]],
   "fd11d2b11236decf": "Get help",
@@ -25399,11 +25392,6 @@
   "1dbe55ee6d9f14e0": "Teammate",
   "732cef65b246c22e": "You’re the last owner. Choose a teammate to make them an owner too.",
   "f362ffb35a2dc106": "An owner shares invoices, payments and expenses with the team. None are shared yet.",
-  "fd3830bcef0b9da6": [
-    "An owner shares figures with the team, and money filed under ",
-    ["projects"],
-    " shows here. There is none yet."
-  ],
   "964a5721055b7373": "Recovery codes are for owners. Teammates: ask an owner for a new invite link.",
   "aa7db366f1090d94": "Only an owner can forget a saved statement password.",
   "885fe4af92ce56e9": "Keeps the books",
@@ -25411,15 +25399,16 @@
   "8b3046fe1d4e447c": "Manages people",
   "1e75bae74887749a": "Invites and removes teammates and their devices. Never makes an owner.",
   "0d9976ddf0c85d68": "Manages agents",
-  "e6c2380d736af7ab": "Creates agents and sets their instructions and team rules.",
+  "774f8bf4f04335fd": "Creates agents and sets their instructions, check-ins and team rules.",
   "d63118bed0283f8d": "Manages connections",
   "7102e38e9ea3ece6": "Connects services and approves their tools.",
   "55e610d2f80c25a5": "Manages files",
   "f20df530196a0269": "Organises company files, who reads them, and the trash.",
   "614325e35c3ac5a2": "Manages company settings",
-  "aa2e38413c9b0ded": "Sets company details, time zone, limits, goals and numbers to watch. Can pause and resume the company and view host and backup status.",
+  "3b2f87c177cd8a27": "Sets company details, time zone, AI limits, goals and numbers to watch. Can pause and resume the company.",
   "87bbc9c3606103d9": "What they can see and do",
   "c1130c03d2e967e4": "They always see Tasks shared with the team. Each one stays until you switch it off.",
   "b64f8b362fc11a3b": ["Sends from ", ["name"]],
+  "e4dca5b9ccb53ffb": ["Leads ", ["projects"]],
   "bba7e095c8d9db46": "Reads and sends from this shared mailbox."
 }
