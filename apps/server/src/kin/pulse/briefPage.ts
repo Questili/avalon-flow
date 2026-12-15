@@ -91,7 +91,7 @@ const sticky = (pattern: RegExp, html: string, at: number) => {
  */
 export const plainBriefPage = (html: string) => {
   let at = 0;
-  for (;;) {
+  while (at < html.length) {
     const open = html.indexOf("<", at);
     if (open === -1) return true;
     const next = html[open + 1] ?? "";
@@ -111,7 +111,7 @@ export const plainBriefPage = (html: string) => {
     const tag = name.text.toLowerCase();
     if (!PLAIN_TAGS.has(tag)) return false;
     let i = name.end;
-    for (;;) {
+    while (i < html.length) {
       i = sticky(SPACE, html, i)?.end ?? i;
       if (html[i] === ">") break;
       const attribute = closing ? undefined : sticky(ATTRIBUTE, html, i);
@@ -140,8 +140,10 @@ export const plainBriefPage = (html: string) => {
       )
         return false;
     }
+    if (html[i] !== ">") return false;
     at = i + 1;
   }
+  return true;
 };
 
 const tagAt = (html: string, at: number, name: string) =>
