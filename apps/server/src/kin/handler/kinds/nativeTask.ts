@@ -167,7 +167,7 @@ export const makeNativeTask = Effect.fn("KinHandler.makeNativeTask")(function* (
       const setup = yield* nativeLane(sql, row);
       if (
         setup !== "personal" &&
-        (setup !== "owner" || !(yield* ownerRoutineSetter(sql, orgId, row.saidBy)))
+        (setup !== "owner" || !(yield* ownerRoutineSetter(sql, orgId, row.saidBy, row.sourceEvent)))
       )
         return { ...skipped, countsAsFailure: true as const };
       const personal = setup === "personal";

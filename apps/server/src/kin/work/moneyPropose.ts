@@ -137,7 +137,9 @@ const openMoneyCard = Effect.fn("KinMoneyPropose.openCard")(function* (
   given: unknown,
 ) {
   const asks = yield* KinAsks;
-  const { target, direct } = yield* askRecipient(lead, chatId, to, true);
+  // What someone paid is put to them, teammate or not: every other kind to the owner level.
+  const owed = name === MONEY_ACTIONS.owed_expense;
+  const { target, direct } = yield* askRecipient(lead, chatId, to, !owed);
   const request = askRequest(lead, chatId, target, tool, input);
   const previous = yield* asks.retry(request);
   if (previous !== undefined) {

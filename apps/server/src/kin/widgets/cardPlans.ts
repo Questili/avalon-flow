@@ -1,6 +1,8 @@
 import type { KinChoiceOutcome } from "@t3tools/contracts";
 import {
   type KinChatId,
+  KinLeadCreateInput,
+  type KinHandoverThing,
   KinMessageId,
   KinMailRuleCardState,
   KinMoney,
@@ -78,6 +80,31 @@ export const ASK_ACTIONS = {
 } as const;
 export type ActionName = keyof typeof ASK_ACTIONS;
 
+export const CARD_HANDOVERS = {
+  record_payment: "books",
+  apply_credit: "books",
+  record_bill: "books",
+  mark_repaid: "books",
+  undo_repaid: "books",
+  mark_bill_paid: "books",
+  correct_payment: "books",
+  invoice_amount: "books",
+  repay_partner: "books",
+  bill_duplicate: "books",
+  bill_sender: "books",
+  recommend: "company",
+  leaver: "people",
+} as const satisfies Partial<Record<CardPlan["kind"], KinHandoverThing>>;
+
+/** Only a card whose sealed actions all require the same handover can go to its holders. */
+export const cardHandover = (plans: ReadonlyArray<CardPlan>) => {
+  const first = plans[0];
+  if (first === undefined || !Object.hasOwn(CARD_HANDOVERS, first.kind)) return undefined;
+  const byKind: Partial<Record<CardPlan["kind"], KinHandoverThing>> = CARD_HANDOVERS;
+  const thing = byKind[first.kind];
+  return plans.every((plan) => byKind[plan.kind] === thing) ? thing : undefined;
+};
+
 export const isCompanyAskPlan = (plan: CardPlan) => Object.hasOwn(MONEY_ACTIONS, plan.kind);
 
 /** Plans that move or record company money: always asked privately of an owner-level decider. */
@@ -86,6 +113,14 @@ export const isMoneyAskPlan = (plan: CardPlan) =>
   plan.kind === "undo_repaid" ||
   plan.kind === "bill_duplicate" ||
   plan.kind === "issue_invoice";
+
+/**
+ * A card whose every plan is a cost `personId` paid themselves: the one money card put to anyone
+ * below the owner level, to that payer alone (`owedExpense.ts`).
+ */
+export const ownExpenseCard = (plans: ReadonlyArray<CardPlan | undefined>, personId: string) =>
+  plans.length > 0 &&
+  plans.every((plan) => plan?.kind === "owed_expense" && plan.personId === personId);
 
 /** Plans that send or cancel outbound mail: always asked privately of the decider. */
 export const isMailAskPlan = (plan: CardPlan) =>
@@ -700,6 +735,8 @@ export const isQuiet = Schema.is(QuietPlan);
 /**
  * An agent's change to a character, held because its turn read outside text (`docs.ts`): Apply
  * writes `body` as the tapper's own change while the doc is still at `baseVersion`. Never drawn.
+ * With `forPerson`, it is that person's own instructions for agent `recordId` instead
+ * (`agentInstructions.ts`), `baseVersion` their `updatedAt` (0 for none), and only they apply it.
  */
 const CharacterPlan = Schema.Struct({
   kind: Schema.Literals(["character_apply", "character_keep"]),
@@ -708,6 +745,7 @@ const CharacterPlan = Schema.Struct({
   name: Schema.String,
   baseVersion: Schema.Number,
   body: Schema.String,
+  forPerson: Schema.optional(Schema.String),
 });
 export type CharacterPlan = typeof CharacterPlan.Type;
 export const isCharacterPlan = Schema.is(CharacterPlan);
@@ -751,6 +789,14 @@ export type PrivateSharePlan = typeof PrivateSharePlan.Type;
 export const isPrivateShare = Schema.is(PrivateSharePlan);
 export const CardPlan = Schema.Union([
   FilingPlan,
+  Schema.Struct({
+    kind: Schema.Literal("agent_create"),
+    request: Schema.String,
+    name: KinLeadCreateInput.fields.name,
+    domain: KinLeadCreateInput.fields.domain,
+    charter: KinLeadCreateInput.fields.charter,
+    create: Schema.Boolean,
+  }),
   Schema.Struct({
     kind: Schema.Literal("space_archive"),
     personId: KinPersonId,

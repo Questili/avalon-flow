@@ -21,6 +21,23 @@ describe("kinPermission", () => {
   });
 
   it.each([
+    ["a member an owner handed it", "member", [{ thing: "agents" }], "granted"],
+    ["a member who holds something else", "member", [{ thing: "books" }], "refused"],
+    ["a co-owner, who holds every one", "co_owner", undefined, "granted"],
+  ] as const)("a method naming a handover: %s", (_name, kind, handovers, expected) => {
+    expect(
+      kinPermission({
+        sessionKnown: true,
+        scopesGranted: true,
+        kind,
+        access: "handover:agents",
+        handovers,
+        failed: false,
+      }),
+    ).toBe(expected);
+  });
+
+  it.each([
     ["the scopes' read failed", false, false, undefined, "person", "failed"],
     ["the kind's read failed", true, true, undefined, "owner_level", "failed"],
     [

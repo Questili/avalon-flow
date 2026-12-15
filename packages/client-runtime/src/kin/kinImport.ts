@@ -87,7 +87,7 @@ export const KIN_IMPORT = {
   another: "Import another file",
   undone: "Undone",
   close: "Close",
-  onlyOwner: "Only the owner or a co-owner brings a file in.",
+  onlyOwner: "Only an owner brings a file in.",
 } as const;
 
 export const KIN_IMPORT_TARGET_LABELS: Readonly<Record<KinImportTarget, string>> = {

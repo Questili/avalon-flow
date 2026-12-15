@@ -7559,7 +7559,6 @@
   "198044d135be304f": "Try again",
   "5f3f041b5aa73893": "This is taking longer than usual.",
   "4919bd896676bb77": "You don't have access to this.",
-  "e46b7e0220d226eb": "The owner or a co-owner can change what you see.",
   "7ddd91ea76a03738": "This device isn't allowed to see this.",
   "affd2eb00ece338d": "This isn't here any more.",
   "5e94729e75c7aba9": [["agent"], " asked the owners to confirm a payment."],
@@ -7787,11 +7786,6 @@
     ]
   ],
   "f3e88408e842ab40": ["Its answer is in ", ["name"], "'s own chat with ", ["agent"], "."],
-  "4cd852c2326c20d6": [
-    "Its answer wasn't given to ",
-    ["name"],
-    ": they are no longer an owner or co-owner."
-  ],
   "030e1e1fd50ca173": ["Its answer wasn't given to ", ["name"], ": ", ["agent"], " is retired."],
   "e5ec062181bbba1d": [
     "Its answer wasn't given to ",
@@ -7827,12 +7821,6 @@
     ": Avalon Flow couldn't hand it over."
   ],
   "206ff8e10efce204": [["name"], " asked for this."],
-  "f5738fd6d5921355": "It may send money, so it waits for an owner or co-owner.",
-  "c6db0419a460e4c7": "It may send mail, so it waits for an owner or co-owner.",
-  "9369a9a6d22f1545": "It may delete something for good, so it waits for an owner or co-owner.",
-  "6b0f7105a66a78c8": "It may change who has access, so it waits for an owner or co-owner.",
-  "5dd72d84091b1eb2": "Avalon Flow hasn't checked what this tool does yet, so it waits for an owner or co-owner.",
-  "b0b4685daf357c60": "It waits for an owner or co-owner.",
   "2dbe34dbdb71b624": [["service"], " says:"],
   "b7c1692327ee3683": [
     [
@@ -7858,7 +7846,6 @@
   "39fc977dd8f827cd": "Nothing connected yet",
   "3d00b96530f7b818": "Connect a service and your agents can look things up in it for you.",
   "d9b351c426655183": "Couldn't load your connections",
-  "d59da69f3bbd0191": "Only the owner manages connections.",
   "503277326e7c995c": "Add a connection",
   "cb36fd455e309749": "Service",
   "e0308a104e4739d2": "Choose a service",
@@ -7910,7 +7897,6 @@
   "e6f963b11645a0eb": "Owner level only by default: changes access.",
   "20cd852eead416eb": "Owner level only by default: deletes permanently.",
   "817925558e958631": "Teammates can use this connection",
-  "9040b2799b9bff68": "On: teammates can use this connection through the company's agents, except tools set to Owner level only. Anything that sends money or mail, or might delete something or change who has access, waits for an owner or co-owner to confirm. Off: only the owner and co-owners can use it.",
   "5ad9f5add8506f4d": "Off: agents can't use it. Allowed: agents use it when they need to. Waits for your tap: nothing happens until you tap Confirm on a card showing exactly what it will do.",
   "993fd13378a432a6": "Sends from your account: always asks you",
   "e414a44451c54eea": "Not looked at yet.",
@@ -8172,14 +8158,12 @@
   "aa58450cbe795d6e": "Company account",
   "8cccdd816828c82c": "Yours",
   "0242e39cacd83e6d": "Make this my own mailbox",
-  "5db2d0548b512417": "Only the owner can make a company mailbox their own. If this is your personal account, remove it here and connect it again under Your mailboxes.",
   "9cab3f7090ca746b": "Avalon Flow stops watching it for the company. Your sign-in stays.",
   "e6d419ad4672bd94": ["Make ", ["address"], " your own mailbox?"],
   "1935e6b1eeb6ecc6": "Avalon Flow will stop watching this mailbox for the company, and no bank alert is read from it. From now on your agents read it only when working for you alone: in your own chats with them, and when Avalon Flow prepares something for you. Never in anyone else's turn or in a shared or group chat. Only you confirm what goes from it. Cards waiting to send from it close unsent. Notes, tasks and drafts Avalon Flow already made from its mail stay the company's.",
   "415c9675cae25366": "Make it mine",
   "fd1ade6736b95823": "Make this the company's mailbox",
   "0f48c8f8a26146d2": ["Make ", ["address"], " the company's mailbox?"],
-  "6b3873f958ab3811": "Avalon Flow starts watching it for the company now. Mail that came while it was yours won't be flagged, but the company's agents can still read that mail, and everything else in it, when asked. What goes from it needs an owner's or co-owner's Confirm. Cards waiting to send from it close unsent. What you sent from it stays yours.",
   "2a6f6534ae148d78": "Make it the company's",
   "3478cdab6a59ef06": [
     [
@@ -8243,7 +8227,6 @@
   "0052568cab6b6f56": "Include the currency with the amount, or leave it blank.",
   "aadab1f6c517e860": "Start again",
   "3590667b393218ce": "Start this follow-up again",
-  "bc3922648940a472": "Only the person who set it or stopped it, or the owner or a co-owner in its chat, can start it again.",
   "f34b6aa4b1e1d2fc": "The person who set this has left, so no one can start it again.",
   "021282afe0cd0363": "You can't start this again: it runs with an agent you don't work with.",
   "bba3969e8f075977": "Avalon Flow didn't take that answer. Tell your agent in the chat instead.",
@@ -8332,7 +8315,6 @@
   "3faca3e42e26a2dc": "This link has run out. Make a new one for the device.",
   "6762a8f0a8394ec0": "Signed out on purpose. It can't sign in again until you let it back in.",
   "036093e877d1ec68": "If it's still signed in to your T3 Connect account, letting it back in lets it sign in again without a new link.",
-  "98bec5786ed903a4": "Signed out on purpose. Only the owner can let it back in.",
   "aa3fd36bf3663173": "Let back in",
   "9f1a3dbf02522a3e": "It can sign in again now: pair it the usual way.",
   "ebe693ffebc71f82": "It isn't kept out, so it can already pair the usual way.",
@@ -8563,7 +8545,6 @@
   "71d13cbd2a5688c9": "Status",
   "c06d60cb0ed4f2ff": "Reading how each part is doing…",
   "3a83a882d87ed9bb": "Couldn't read the status of Avalon Flow's computer.",
-  "cbe1bdcf08f98ee8": "Only the owner or a co-owner can see this status.",
   "37117dad6b1970ad": "Avalon Flow hasn't reported any status yet.",
   "2c7233b7b0d7c44a": "Reconnecting. These are from before the connection dropped.",
   "5e1d358b28b9d770": "Mark as handled",
@@ -8638,7 +8619,6 @@
   "80674677d369e8d0": "Up to 30 categories.",
   "969142aad3170675": "Loading lists",
   "e86c2e6a159a3f21": "Lists aren't open to you",
-  "93b92cb221e5fb7a": "The owner or a co-owner decides who sees the company's lists.",
   "20fd5199e9e8a769": "Search lists",
   "1f86eb66534159bf": "No list is called that.",
   "03ed2b35c6f2a73f": "New rule",
@@ -8728,7 +8708,6 @@
   "2e35fff2f6b1b1e6": "Couldn't load it.",
   "15ede662e5570f7f": "Your own connections",
   "eb39d46ff8c3cedc": "Connect a service of your own, such as your own analytics or a courier portal. Only your agents use it, and only in your own chat with them.",
-  "6859517f2eba4c49": "Only your agents use these, and only in your own chat with them: never in a group or anyone else's chat. The owner and co-owners can see each one and remove it, never its key.",
   "e0498140ff39d528": "Add a connection of your own",
   "a80e22391714d239": "Its key is deleted and your agents stop using it. Anything waiting on your Confirm from it closes unsent.",
   "7010347c455c99b7": "Teammates' connections",
@@ -12790,7 +12769,6 @@
   "4c81c5f1db1b3798": "You can also send a photo or file to an agent.",
   "3ed513c928cf3138": "This link doesn't open anything",
   "7fa7756e642611fb": "Open Lists from the More actions menu in Tasks or Settings.",
-  "65cbb73365aa54c2": "Opens an agent chat for photos or PDFs. The owner and co-owners can see scanned bills.",
   "8775023fdaf95558": "Settings",
   "245ada045b1bd15b": "You",
   "516d6fb6a01eb8a8": "Company",
@@ -15744,17 +15722,6 @@
   "d7aceddee439de39": "Address and bank details are optional for the starter invoice. Other templates may ask for different fields.",
   "b24de0b5b6bea9a7": "Add missing details in Settings › Company details on your computer.",
   "cdc20326b1470d0e": "Optional for the starter invoice",
-  "ea5c45e7a9d289a9": "Connect your personal Google or Microsoft mailbox so Avalon Flow can draft follow-ups. Only you can confirm a send. Owners and co-owners can see the address and connection status, not your mail.",
-  "5bf6de88f8cd2930": [
-    [
-      "count",
-      "plural",
-      {
-        "=1": "Agents read it only in your direct chats with them, never for company monitoring. Owners and co-owners can see the address and connection status, not your mail. Only you can confirm a send.",
-        "other": "Agents read these only in your direct chats with them, never for company monitoring. Owners and co-owners can see the addresses and connection status, not your mail. Only you can confirm a send."
-      }
-    ]
-  ],
   "75b9a3ddd64c9b31": ["Mark as won and make ", ["party"], " a ", ["client"], "."],
   "4b5005ce84e5f5c0": "Reopening the deal won’t undo this change.",
   "26c6497e54ec1911": "Who can read new messages",
@@ -15779,7 +15746,6 @@
   "7dfd91433f666618": "The agent reads this before every reply. Teammates don't see it.",
   "29c9d886008f6108": "Required",
   "97fbaa7f55824de2": "Draft a mail rule",
-  "579aecd56b597dd2": "The agent receives the mailbox name and your request in your direct chat. Your existing draft stays put. A proposal sends no mail and stays off until an owner or co-owner confirms it.",
   "e0e815ef2fa0ee43": "Your request",
   "d7b66c38c4987d05": "Ask for a rule, for example: Propose a rule to flag invoices from suppliers.",
   "62d781862361dd71": "Send request",
@@ -15802,7 +15768,6 @@
   "15be995b64ca94ce": ["Target: ", ["count"], " ", ["unit"]],
   "25c684337ac01677": "Attach receipt",
   "fe023048cb02029d": "Remove receipt",
-  "f8cdbeb143f0dc0c": "Attach a file without posting it in a chat. Only the owner and co-owners can open it.",
   "bfdac56b9eafb188": "Anyone who can read the original chat message can still see its file.",
   "17ec9090a5da5ea5": "Show all clients",
   "a905746ae9d9765b": ["No invoices match “", ["search"], "”"],
@@ -15856,7 +15821,6 @@
   "0b1d0f7ce370c7fc": ["Open a direct chat with ", ["first"]],
   "3887dee1d9012702": "Recorded by mistake",
   "82e51b23022c7c0d": "Owner",
-  "31f38d6dd3f5ee20": "Co-owner",
   "631e425feb87e760": "Done and dropped",
   "15a77cf7f2e0dd2b": "Dropped",
   "5eb143fcfce2f9c5": "Milestone",
@@ -16109,12 +16073,6 @@
   ],
   "1123b8fd42e6a61f": ["Only money filed under ", ["projects"], "."],
   "0eea9719fe9b2c5f": "Nothing shared with you",
-  "2a148ee9e40bf4c6": "The owner or a co-owner shares invoices, payments and expenses with the team. None are shared yet.",
-  "8df3ec986228741b": [
-    "The owner or a co-owner shares figures with the team, and money filed under ",
-    ["projects"],
-    " shows here. There is none yet."
-  ],
   "fbe236c89d9bafd3": ["Money filed under ", ["projects"], " shows here. There is none yet."],
   "0ad9235df250bfc5": "Made by a workflow",
   "01668d2f3d2961e4": ["Made by the workflow ", ["name"]],
@@ -16285,5 +16243,43 @@
   "53397f46cf3e1882": "Paid",
   "6eb3f2da699aca99": "Accepted",
   "6ceb2b1912551889": "Closed",
-  "924fa2414ba4bdcf": "To pay"
+  "924fa2414ba4bdcf": "To pay",
+  "a6f05d48ae4067b5": "An owner can change what you see.",
+  "10b63d85c5360e19": ["Its answer wasn't given to ", ["name"], ": they are no longer an owner."],
+  "d47c106743c97646": "It may send money, so it waits for an owner.",
+  "cc5648bd47d3488e": "It may send mail, so it waits for an owner.",
+  "7ee4011891be3f96": "It may delete something for good, so it waits for an owner.",
+  "63b9a9a24bd45346": "It may change who has access, so it waits for an owner.",
+  "94f3fd28a36b9af8": "Avalon Flow hasn't checked what this tool does yet, so it waits for an owner.",
+  "64176993cf5b1ce4": "It waits for an owner.",
+  "26efb2256a0b42b0": "Only owners manage connections.",
+  "9fde84fdddd4f378": "On: teammates can use this connection through the company's agents, except tools set to Owner level only. Anything that sends money or mail, or might delete something or change who has access, waits for an owner to confirm. Off: only owners can use it.",
+  "00c8e27bbc4fef48": "Connect your personal Google or Microsoft mailbox so Avalon Flow can draft follow-ups. Only you can confirm a send. Owners can see the address and connection status, not your mail.",
+  "3db3a5118c85b020": "Avalon Flow starts watching it for the company now. Mail that came while it was yours won't be flagged, but the company's agents can still read that mail, and everything else in it, when asked. What goes from it needs an owner's Confirm. Cards waiting to send from it close unsent. What you sent from it stays yours.",
+  "ea9f93dea1eabe36": [
+    [
+      "count",
+      "plural",
+      {
+        "=1": "Agents read it only in your direct chats with them, never for company monitoring. Owners can see the address and connection status, not your mail. Only you can confirm a send.",
+        "other": "Agents read these only in your direct chats with them, never for company monitoring. Owners can see the addresses and connection status, not your mail. Only you can confirm a send."
+      }
+    ]
+  ],
+  "4dbb4a2ad9862f10": "Only the person who set it or stopped it, or an owner in its chat, can start it again.",
+  "a670bda665d094f5": "Signed out on purpose. Use a device that can manage access to let it back in.",
+  "ef5be8e84bf3ff29": "Only an owner can see this status.",
+  "8d04274f12f9090f": "An owner decides who sees the company's lists.",
+  "96ac443eb127200f": "The agent receives the mailbox name and your request in your direct chat. Your existing draft stays put. A proposal sends no mail and stays off until an owner confirms it.",
+  "b47c4ee915c5ce89": "Attach a file without posting it in a chat. Only owners can open it.",
+  "aa087858aa40a47a": "Only your agents use these, and only in your own chat with them: never in a group or anyone else's chat. Owners can see each one and remove it, never its key.",
+  "1dbe55ee6d9f14e0": "Teammate",
+  "732cef65b246c22e": "You’re the last owner. Choose a teammate to make them an owner too.",
+  "f362ffb35a2dc106": "An owner shares invoices, payments and expenses with the team. None are shared yet.",
+  "fd3830bcef0b9da6": [
+    "An owner shares figures with the team, and money filed under ",
+    ["projects"],
+    " shows here. There is none yet."
+  ],
+  "b83ea1da7a69fd8d": "Opens an agent chat for photos or PDFs. Owners can see scanned bills."
 }

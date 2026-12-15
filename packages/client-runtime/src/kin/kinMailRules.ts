@@ -144,9 +144,9 @@ export const KIN_MAIL_RULES = {
   },
   heldUntil: (day: string) => `Held until ${day}: its monthly limit.`,
   setterDemoted: (setter: string) =>
-    `Held: ${setter === "" ? "the person who set it up" : setter} turned this on and is no longer an owner or co-owner. An owner or co-owner can turn it on again.`,
+    `Held: ${setter === "" ? "the person who set it up" : setter} turned this on and is no longer an owner. An owner can turn it on again.`,
   pausedWhy: {
-    person: "Paused by the owner or a co-owner.",
+    person: "Paused by an owner.",
     left: (setter: string) =>
       setter === ""
         ? "Paused because the person who set it up left the team."
@@ -183,7 +183,7 @@ export const KIN_MAIL_RULES = {
     paused: "Held: the rule was paused",
     removed: "Held: the rule was removed",
     setter_left: "Held: the person who set it up left the team",
-    setter_demoted: "Held: the person who set it up is no longer an owner or co-owner",
+    setter_demoted: "Held: the person who set it up is no longer an owner",
     mailbox_unavailable: "Held: the mailbox was no longer connected",
     destination_unavailable: "Held: its lead or chat was no longer available",
     wording_changed: "Held: the rule was changed outside Avalon Flow",

@@ -15,7 +15,7 @@ phone="$(node -e 'const d=JSON.parse(process.argv[1]).devices.find(x=>x.label===
 [[ -n "$phone" ]] || fail "the new device isn't listed as removable"
 self="$(kv as owner rpc kin.people.revokeDevice "$(device "$me")" 2>&1 || true)"
 expect_in "$self" "not_found" "removing the owner's own device wasn't refused with not_found: ${self:0:200}"
-for who in "chat-$RUN" zoya; do
+for who in "chat-$RUN" zoya meera; do
   refused="$(kv as "$who" rpc kin.people.listDevices "{$OWNER}" 2>&1 || true)"
   expect_in "$refused" "not_allowed" "$who listed the owner's devices: ${refused:0:200}"
   refused="$(kv as "$who" rpc kin.people.revokeDevice "$(device "$phone")" 2>&1 || true)"

@@ -210,7 +210,7 @@ describe("adding a billing sender", () => {
 });
 
 describe("who sees billing senders", () => {
-  it("guards every method at owner level: owners and co-owners in, teammates out", () => {
+  it("guards every method at owner level: owners in, teammates out", () => {
     for (const method of Object.values(KIN_BILL_SENDER_METHODS)) {
       const access = kinRpcAccess(method);
       expect(access).toBe("owner_level");

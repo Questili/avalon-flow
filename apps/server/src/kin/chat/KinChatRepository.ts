@@ -554,7 +554,7 @@ const waitingBaseColumns = `waiting_id AS "waitingId", org_id AS "orgId", person
 const waitingColumns = `${waitingBaseColumns},
  (SELECT a.ask_id FROM kin_asks a WHERE a.org_id = kin_waiting.org_id
     AND a.widget_id = kin_waiting.widget_id) AS "askId",
- (SELECT CASE WHEN a.recipient = 'owner_level' THEN 'Owner or co-owner'
+ (SELECT CASE WHEN a.recipient = 'owner_level' THEN 'Owners'
     WHEN a.due_woken_at IS NOT NULL THEN 'Due' ELSE 'Waiting' END FROM kin_asks a
     WHERE a.org_id = kin_waiting.org_id AND a.widget_id = kin_waiting.widget_id) AS "status", (SELECT json_extract(g.state_json, '$.question') FROM kin_widgets g WHERE g.widget_id = kin_waiting.widget_id) AS "question",
  COALESCE((SELECT json_object('agent', COALESCE(l.name, a.display_name, q.agent_id),
@@ -856,7 +856,7 @@ export class KinChatRepository extends Context.Service<
     readonly listOpenWaitingRelayedBy: (
       input: Scope & { readonly personId: KinPersonId },
     ) => Effect.Effect<ReadonlyArray<KinWaitingItem>, RepositoryError>;
-    /** What waits on the owner that this viewer, a co-owner, may see (`ownersWaiting`). */
+    /** What waits on the owner that this viewer may see (`ownersWaiting`). */
     readonly listOwnersOpenWaiting: (
       input: Scope & { readonly personId: KinPersonId },
     ) => Effect.Effect<ReadonlyArray<KinWaitingItem>, RepositoryError>;
@@ -864,7 +864,7 @@ export class KinChatRepository extends Context.Service<
     readonly getOwnersOpenWaiting: (
       input: Scope & { readonly personId: KinPersonId; readonly waitingId: KinWaitingId },
     ) => Effect.Effect<Option.Option<KinWaitingItem>, RepositoryError>;
-    /** Whether `ownersWaiting` gives this viewer any row at all: a co-owner, not removed. */
+    /** Whether `ownersWaiting` gives this viewer any row at all: a live co-owner or handover holder. */
     readonly seesOwnersWaiting: (
       input: Scope & { readonly personId: KinPersonId },
     ) => Effect.Effect<boolean, RepositoryError>;
@@ -1389,12 +1389,11 @@ const make = Effect.gen(function* () {
     sql`EXISTS (SELECT 1 FROM kin_people v WHERE v.org_id = ${input.orgId}
       AND v.person_id = ${input.personId} AND v.removed_at IS NULL
       AND ${sql.literal(accessSql("v"))} = 'co_owner')`;
-  /**
-   * The one rule for seeing what waits on someone else: a co-owner, not removed, sees the owner's
-   * open asks in chats he is still in, to look at only. A mention is between people, and a card
-   * already waiting on her shows once, as hers. Nobody else gets a row. An ask addressed to the
-   * owner level is hers to answer too, so it comes without `waitsFor`.
-   */
+  const seesHandovers = (input: Scope & { readonly personId: KinPersonId }) =>
+    sql`EXISTS (SELECT 1 FROM kin_handovers h JOIN kin_people v USING (org_id, person_id)
+      WHERE h.org_id = ${input.orgId} AND h.person_id = ${input.personId} AND v.removed_at IS NULL
+        AND h.thing IN ('books', 'company', 'people'))`;
+  /** Co-owners see the owner's rows. A holder sees only an ask addressed to that handover. */
   const ownersWaiting = (input: Scope & { readonly personId: KinPersonId }) =>
     sql`SELECT ${sql.literal(waitingColumns)},
         (SELECT p.display_name FROM kin_people p WHERE p.org_id = kin_waiting.org_id
@@ -1404,7 +1403,12 @@ const make = Effect.gen(function* () {
           AS "waitsForName"
       FROM kin_waiting
       WHERE org_id = ${input.orgId} AND resolved_at IS NULL AND reason <> 'mention'
-        AND person_id <> ${input.personId} AND ${coOwnerViewer(input)}
+        AND person_id <> ${input.personId} AND (${coOwnerViewer(input)} OR EXISTS (
+          SELECT 1 FROM kin_asks a JOIN kin_handovers h ON h.org_id = a.org_id
+            AND h.thing = json_extract(a.request_key, '$[4]')
+          JOIN kin_people v ON v.org_id = h.org_id AND v.person_id = h.person_id
+          WHERE a.org_id = kin_waiting.org_id AND a.widget_id = kin_waiting.widget_id
+            AND a.recipient = 'owner_level' AND v.person_id = ${input.personId} AND v.removed_at IS NULL))
         AND NOT EXISTS (SELECT 1 FROM kin_asks a WHERE a.org_id = kin_waiting.org_id
           AND a.widget_id = kin_waiting.widget_id AND a.recipient = 'person')
         AND EXISTS (SELECT 1 FROM kin_people o WHERE o.org_id = kin_waiting.org_id
@@ -2436,7 +2440,9 @@ const make = Effect.gen(function* () {
     ),
     seesOwnersWaiting: Effect.fn("KinChatRepository.seesOwnersWaiting")(
       function* (input) {
-        const [row] = yield* sql<{ sees: number }>`SELECT ${coOwnerViewer(input)} AS sees`.pipe(
+        const [row] = yield* sql<{
+          sees: number;
+        }>`SELECT (${coOwnerViewer(input)} OR ${seesHandovers(input)}) AS sees`.pipe(
           NodeSqliteClient.readOnly,
         );
         return row?.sees === 1;

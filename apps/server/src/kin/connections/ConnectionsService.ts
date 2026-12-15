@@ -180,6 +180,7 @@ import {
   addressHost,
   addressKey,
 } from "./ConnectionRows.ts";
+import { HELPER_REFUSAL, KinResearchHelper } from "../lead/helperTurn.ts";
 import {
   KinConnectionSecrets,
   type ConnectionKey,
@@ -251,7 +252,7 @@ import {
   SIGN_IN_PRESETS,
 } from "./presets.ts";
 import { resultShownTexts, resultSource, resultText } from "./ResultText.ts";
-import { accessOf, accessSql, ownerLevel, ownerLevelSql } from "../people/KinAccess.ts";
+import { ownerLevel, ownerLevelSql } from "../people/KinAccess.ts";
 import { viewVisible } from "../work/teamView.ts";
 import {
   attachmentOf,
@@ -391,9 +392,6 @@ export const MAILBOX_MOVED = {
 const MOVE_MAIL_ONLY = "Only a Google or Microsoft mailbox can move. Nothing changed.";
 export const MOVE_ADDRESS_TWICE = (address: string) =>
   `${address} is connected twice in Avalon Flow. Disconnect the other one first. Nothing changed.`;
-/** Kin keeps no record of who signed a company mailbox in, so only the owner takes one. */
-export const MOVE_OWNER_ONLY =
-  "Only the owner makes a company mailbox their own. If this is your personal account, remove it here and connect it again under Your mailboxes. Nothing changed.";
 export const MOVE_PAUSED =
   "This mailbox is paused. Resume it first, then make it your own. Nothing changed.";
 export const MONEY_CONFIRM =
@@ -1041,8 +1039,7 @@ export const confirmRefusal = Effect.fn("KinConnections.confirmRefusal")(functio
 ) {
   const level = yield* ownerLevel(orgId, KinPersonId.make(personId));
   const own = connection?.personId ?? null;
-  if (own === null)
-    return level ? null : "Only the owner or a co-owner confirms what Avalon Flow sends.";
+  if (own === null) return level ? null : "Only an owner confirms what Avalon Flow sends.";
   if (own !== personId) return OWN_CONFIRM_ONLY;
   const sql = yield* SqlClient.SqlClient;
   const present = yield* sql`SELECT 1 FROM kin_people WHERE org_id = ${orgId}
@@ -3853,11 +3850,6 @@ const make = Effect.gen(function* () {
       return yield* notFound;
     }
     if ((row.personId ?? null) === to) return yield* myMailbox(orgId, personId);
-    if (
-      to !== null &&
-      (yield* accessOf(orgId, KinPersonId.make(personId)).pipe(provideSql)) !== "owner"
-    )
-      return yield* fail("not_allowed", MOVE_OWNER_ONLY);
     if (mailProviderOf(row) === undefined || row.auth !== "oauth" || row.accountLabel === null)
       return yield* fail("invalid_state", MOVE_MAIL_ONLY);
     if (to !== null && row.pausedAt !== null) return yield* fail("invalid_state", MOVE_PAUSED);
@@ -3870,13 +3862,10 @@ const make = Effect.gen(function* () {
         if (Option.isSome(stored)) yield* secrets.setSignIn(connectionId, stored.value);
         yield* sql.withTransaction(
           Effect.gen(function* () {
-            // The mover is still on the team and may move it this way (the owner takes a company
-            // one; owner level gives their own), and the row still of the kind read.
             const mover = yield* sql`SELECT 1 FROM kin_people p WHERE p.org_id = ${orgId}
               AND p.person_id = ${personId} AND p.removed_at IS NULL
-              AND ${sql.literal(to === null ? ownerLevelSql("p.org_id", "p.person_id") : `${accessSql("p")} = 'owner'`)}`;
-            if (mover.length === 0)
-              return yield* to === null ? notOwner : fail("not_allowed", MOVE_OWNER_ONLY);
+              AND ${sql.literal(ownerLevelSql("p.org_id", "p.person_id"))}`;
+            if (mover.length === 0) return yield* notOwner;
             const ended = yield* sql`UPDATE kin_connections
               SET removed_at = ${now}, updated_at = ${now}
               WHERE org_id = ${orgId} AND connection_id = ${row.connectionId}
@@ -5429,6 +5418,18 @@ const make = Effect.gen(function* () {
         entry,
         fail("not_allowed", `${tool.name} is off. Only the owner can turn it on.`),
       );
+    // A helper runs only what is recorded as a read: never a send's card, a calendar change, a
+    // saved attachment, nor a tool the owner hasn't accepted as it is now.
+    if (
+      Option.isSome(yield* Effect.serviceOption(KinResearchHelper)) &&
+      (tool.mode !== "read" ||
+        MAIL_SEND_TOOL_NAMES.has(tool.name) ||
+        tool.name === MAIL_TOOL.saveAttachment ||
+        alwaysAsk(row, tool.name) ||
+        changed(tool) ||
+        (row.kind !== "builtin" && tool.acceptedDigest === null))
+    )
+      return yield* refuse(turn, entry, fail("not_allowed", HELPER_REFUSAL));
     const provider = input.tool === MAIL_TOOL.saveAttachment ? mailProviderOf(row) : undefined;
     if (provider !== undefined && tool.mode !== "read")
       return yield* refuse(turn, entry, saveReadRequired);
@@ -7416,7 +7417,7 @@ const make = Effect.gen(function* () {
                 "not_allowed",
                 mailbox?.personId != null
                   ? "Only the person whose mailbox this is changes what Avalon Flow sends from it."
-                  : "Only the owner or a co-owner changes what Avalon Flow sends.",
+                  : "Only an owner changes what Avalon Flow sends.",
               )
             : fail("not_found", "Avalon Flow couldn't find that card.");
         if (prepared?._tag !== "email")
@@ -8001,7 +8002,7 @@ const make = Effect.gen(function* () {
           connection ?? (yield* connectionEverById(orgId, row.connectionId).pipe(provideSql));
         const refused =
           row.decidedBy === null
-            ? "Only the owner or a co-owner confirms what Avalon Flow sends."
+            ? "Only an owner confirms what Avalon Flow sends."
             : yield* confirmRefusal(orgId, mailbox, row.decidedBy, prepared).pipe(provideSql);
         if (refused !== null)
           return yield* stop(

@@ -1,4 +1,9 @@
-import { KIN_COMPANY_CHAT_TEAM_ID, type KinAgentId, type KinOrgId } from "@t3tools/contracts";
+import {
+  KIN_COMPANY_CHAT_TEAM_ID,
+  type KinAgentId,
+  type KinHandoverThing,
+  type KinOrgId,
+} from "@t3tools/contracts";
 import * as Effect from "effect/Effect";
 import * as Predicate from "effect/Predicate";
 import * as SqlClient from "effect/sql/SqlClient";
@@ -6,6 +11,7 @@ import type { SqlError } from "effect/sql/SqlError";
 
 import { REFUSAL_WORDS } from "../refusalWords.ts";
 import { LEAD_T3_TOOLS } from "./t3Tools.ts";
+import { listDef, proposalNeedsOwner, storedProposal } from "../work/registers.ts";
 import { SALES_SHARED_TOOLS } from "../sales/policies.ts";
 import {
   aborted,
@@ -15,6 +21,7 @@ import {
   effectiveAudience,
   SHARED_REFUSAL,
   turnChat,
+  turnHolds,
 } from "./Audience.ts";
 import { billToolAllowed } from "./billsOnly.ts";
 import { triageToolAllowed } from "./outsideTriage.ts";
@@ -40,7 +47,13 @@ type Condition = (
  * without a line. Conditions read stored rows. `team_memory`: `LeadMemory` limits it to what the
  * team can know. `view`: its handler sees only what every person behind the turn may (`viewSees`).
  */
-export type SharedToolPolicy = "allowed" | "team_memory" | "view" | "refused" | Condition;
+export type SharedToolPolicy =
+  | "allowed"
+  | "team_memory"
+  | "view"
+  | "refused"
+  | KinHandoverThing
+  | Condition;
 
 const field = (args: unknown, name: string) =>
   Predicate.hasProperty(args, name) ? args[name] : undefined;
@@ -135,9 +148,24 @@ const connectionToolAllowed: Condition = Effect.fnUntraced(function* (turn, args
   return (yield* turnMailboxes(turn)).rows.length > 0;
 });
 
+/** Only a cost the person paid themselves, on a card to them in their own direct chat. */
+const ownExpense: Condition = Effect.fnUntraced(function* (turn, args) {
+  return field(args, "kind") === "owed_expense" && (yield* ownDirectTurn(turn, args));
+});
+
 /** One person explicitly asked in chat (by message or card tap) in this turn. */
 const spaceAsker: Condition = Effect.fnUntraced(function* (turn) {
   return (yield* chatAsker(turn)) !== null;
+});
+
+/** Shared turns may define or extend team lists, never carry out an owner-only list proposal. */
+const sharedListDefine: Condition = Effect.fnUntraced(function* (turn, args) {
+  const proposalId = field(args, "proposal");
+  if (typeof proposalId !== "string") return true;
+  const proposal = yield* storedProposal(turn.orgId, proposalId);
+  if (proposal === undefined) return true;
+  const existing = proposal._tag === "extend" ? yield* listDef(turn.orgId, proposal.id) : undefined;
+  return !proposalNeedsOwner(proposal, existing);
 });
 
 /** The turn answers in the company chat: what it makes is shared with the whole team. */
@@ -156,51 +184,44 @@ const t3ToolsRefused = Object.fromEntries(
 ) as Record<(typeof LEAD_T3_TOOLS)[number], "refused">;
 
 export const MONEY_IN_CHECK_REFUSAL =
-  "Only the owner or a co-owner can check money received against the bank, in their own chat with you.";
+  "Only an owner can check money received against the bank, in their own chat with you.";
 
 export const SPACE_ASKER_REFUSAL =
   "I read or change a space page for one person at a time, for whoever asks. Ask me again in your own message.";
 
-// These actions require owner level. A conditional tool like kin_defer can instead
-// refuse a destination, even in a teammate's own direct chat.
+// A shared thread lists these tools. Each call checks everyone behind this particular turn.
 const ownerLevelTools = {
-  // An agent's model is the owner's call, made in the owner's own chat.
-  agent_update: "refused",
-  team_open: "refused",
-  // Who may know an item is the owner's to decide.
-  memory_label: "refused",
-  kin_github_watch: "refused",
-  // Defining a list, payments and the company profile are the owner's (design 9.3, 4.9).
-  list_define: "refused",
-  payment_record: "refused",
-  money_propose: "refused",
-  money_query: "refused",
-  budget_set: "refused",
-  company_profile: "refused",
-  // How Kin is set up for the company is the owner level's to change.
-  company_sections: "refused",
-  numbers_watch: "refused",
-  // A statement is the owner's bank account; reading one marks the turn as a sensitive read.
-  statement_read: "refused",
-  statement_rows: "refused",
-  // Bills become the owner's expenses.
-  bills_add: "refused",
-  bills_list: "refused",
-  bill_set: "refused",
-  bill_recut: "refused",
-  // Generated files, recipes and issued numbers read and make the owner's records and money.
-  kin_document: "refused",
-  kin_recipes: "refused",
-  kin_issue: "refused",
-  kin_recipe_undo: "refused",
-  kin_receipt: "refused",
-  kin_connection_offer: "refused",
-  kin_connection_note: "refused",
-  mail_rule: "refused",
-  social_read: "refused",
-  social_lookup: "refused",
-  social_week: "refused",
-  social_pack: "refused",
+  agent_update: "agents",
+  team_open: "agents",
+  memory_label: "agents",
+  kin_github_watch: "connections",
+  payment_record: "books",
+  money_propose: "books",
+  money_query: "money",
+  budget_set: "books",
+  company_profile: "company",
+  company_sections: "company",
+  numbers_watch: "company",
+  statement_read: "books",
+  statement_rows: "money",
+  bills_add: "books",
+  bills_list: "money",
+  bill_set: "books",
+  bill_recut: "books",
+  kin_document: "files",
+  kin_recipes: "files",
+  kin_issue: "books",
+  kin_recipe_undo: "files",
+  kin_receipt: "books",
+  kin_connection_offer: "connections",
+  kin_connection_note: "connections",
+  mail_rule: "connections",
+  social_read: "connections",
+  social_lookup: "connections",
+  social_week: "connections",
+  social_pack: "connections",
+  // Helpers start only for an owner's own ask (`helperBatch`), never in a shared turn.
+  kin_helpers: "refused",
 } as const;
 
 export const SHARED_TOOLS = {
@@ -273,6 +294,8 @@ export const SHARED_TOOLS = {
   // Tasks, meetings and milestones for the people there, shared with the team (`viewGuard`).
   record_create: "view",
   record_update: "view",
+  // Anyone may define or extend a team list; money, private and section changes stay owner-level.
+  list_define: sharedListDefine,
   // Work facts on tasks every person behind the turn may see; money and system facts are the owner's.
   pulse_read: "view",
   pulse_handle: (_turn, args) => {
@@ -314,7 +337,7 @@ export const SHARED_TOOLS = {
   // The company's stage names: no deal, figure or client in them.
   deal_stages: "view",
   money_summary: "view",
-  money_in_check: "refused",
+  money_in_check: "books",
   // The numbers every person behind the turn sees; company money figures stay the owner level's.
   number_record: "view",
   numbers_read: "view",
@@ -323,8 +346,8 @@ export const SHARED_TOOLS = {
   space_read: spaceAsker,
   space_shape: spaceAsker,
   space_catalogue: spaceAsker,
-  bill_cut: "refused",
-  bill_read: "refused",
+  bill_cut: "books",
+  bill_read: "books",
   // Company mailboxes stay owner-only and personal connections stay own-direct (`turnMailboxes`);
   // company remote tools are authorized per tool by who asked (`ConnectionsService`), and a key
   // only on their own connection's card (`keyFromCard`).
@@ -357,6 +380,11 @@ export const sharedToolAllowed = Effect.fn("KinSharedTools.allowed")(
     const policy = isLeadTool(name) ? SHARED_TOOLS[name] : undefined;
     if (policy === undefined || policy === "refused") return false;
     if (policy === "allowed" || policy === "team_memory" || policy === "view") return true;
+    // A request only draws a card. Creating the agent takes a holder’s tap.
+    if (name === "agent_update" && field(args, "create") !== undefined) return true;
+    // A cost the person paid themselves needs no handover: its card goes to them alone.
+    if (name === "money_propose" && (yield* ownExpense(turn, args))) return true;
+    if (typeof policy === "string") return yield* turnHolds({ ...turn, sharedOnly: true }, policy);
     return yield* policy(turn, args);
   },
   Effect.catchCause((cause) =>

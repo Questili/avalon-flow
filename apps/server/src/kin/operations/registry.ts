@@ -118,6 +118,23 @@ export const OPERATION_REGISTRY = {
     mark: "changesAccess",
     transactional: true,
   },
+  // An owner hands a teammate one of the owner's things, or takes it back (`KinHandovers`).
+  "handovers.give": {
+    name: "handovers.give",
+    rpcTag: "kin.handovers.give",
+    access: accessFromRpc("kin.handovers.give"),
+    mark: "changesAccess",
+    transactional: true,
+    humanOnly: true,
+  },
+  "handovers.takeBack": {
+    name: "handovers.takeBack",
+    rpcTag: "kin.handovers.takeBack",
+    access: accessFromRpc("kin.handovers.takeBack"),
+    mark: "changesAccess",
+    transactional: true,
+    humanOnly: true,
+  },
   "schedule.fire": {
     name: "schedule.fire",
     rpcTag: undefined,
@@ -180,6 +197,24 @@ export const OPERATION_REGISTRY = {
     name: "money.confirm",
     rpcTag: "kin.widgets.act",
     access: "owner_level",
+    mark: "change",
+    transactional: true,
+    humanOnly: true,
+  },
+  /** A money card whose action is handed over with the books (`CARD_HANDOVERS`). */
+  "money.books": {
+    name: "money.books",
+    rpcTag: "kin.widgets.act",
+    access: "handover:books",
+    mark: "change",
+    transactional: true,
+    humanOnly: true,
+  },
+  /** A cost its own payer confirms on their card, owner or teammate (`owedExpense.ts`). */
+  "money.own_expense": {
+    name: "money.own_expense",
+    rpcTag: "kin.widgets.act",
+    access: "person",
     mark: "change",
     transactional: true,
     humanOnly: true,

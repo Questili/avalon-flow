@@ -154,7 +154,7 @@ export const applyDeferralTap = Effect.fn("KinDeferralCard.apply")(function* (
       if (!who.owner)
         return yield* new KinChatError({
           reason: "not_allowed",
-          message: "Only the owner or a co-owner can start this.",
+          message: "Only an owner can start this.",
         });
       const lead = yield* deferralLead(sql, orgId, item.head);
       if (lead !== undefined && (yield* agentPaused(sql, orgId, lead.agentId)))

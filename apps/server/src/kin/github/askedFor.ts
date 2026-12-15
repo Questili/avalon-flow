@@ -16,7 +16,7 @@ import * as KinLevels from "../lead/KinLevels.ts";
 import { directKey } from "../lead/LeadAccess.ts";
 import * as Reach from "../lead/Reach.ts";
 import { escapeMarkdown } from "../lead/routines.ts";
-import { mayActAsOwner } from "../people/KinAccess.ts";
+import { ownerLevel } from "../people/KinAccess.ts";
 import { commentFailKey, ownerFlagKey } from "./boundIssue.ts";
 import { blocksKey, headKey, receiptOf } from "./boundReview.ts";
 import { companyRepo } from "./githubWatchStore.ts";
@@ -304,7 +304,7 @@ export const settleReviews = Effect.fn("KinGitHubReviewAsk.settle")(function* (
       receipt._tag === "posted" &&
       hasBlocks &&
       event.ownerChatId !== null &&
-      !(yield* mayActAsOwner(orgId, personId, { personId: event.ownerPersonId ?? "" }))
+      !(yield* ownerLevel(orgId, personId))
     )
       yield* notice(
         { repo: deps.repo.value, hub: deps.hub },

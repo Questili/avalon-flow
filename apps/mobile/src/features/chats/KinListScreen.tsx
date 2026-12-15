@@ -522,7 +522,8 @@ function KinListEntries(
   // Late, due today or off its check, in the host's own words: the pulse read Tasks shares.
   const facts = kinEntryFacts(useKinAttention(props));
   const canEdit =
-    useAtomValue(kinClient.workListUpdate.permissionAtom(environmentId)) && ownerLevel;
+    useAtomValue(kinClient.workListUpdate.permissionAtom(environmentId)) &&
+    (ownerLevel || (!def.builtIn && def.team === true));
   const { shell } = props;
   const canInvoice = useAtomValue(kinClient.workNewInvoice.permissionAtom(environmentId));
   const canExpense = useAtomValue(kinClient.workNewExpense.permissionAtom(environmentId));

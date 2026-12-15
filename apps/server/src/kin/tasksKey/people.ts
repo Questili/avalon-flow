@@ -24,7 +24,7 @@ const personOf = (holder: TasksKeyHolder): PersonIdentity => ({
 
 /**
  * Everyone in the company and the agents the person may message, as their own screens name them:
- * a member reads who the owner is and everyone else as a teammate, as their Team list does.
+ * teammates can identify owners, as in Team.
  */
 export const listPeople = Effect.fn("KinTasksKey.people")(function* (holder: TasksKeyHolder) {
   const sql = yield* SqlClient.SqlClient;
@@ -38,11 +38,9 @@ export const listPeople = Effect.fn("KinTasksKey.people")(function* (holder: Tas
     const role = (row: (typeof rows)[number]) =>
       row.id === holder.personId
         ? "you"
-        : row.access === "owner"
+        : row.access === "owner" || row.access === "co_owner"
           ? "owner"
-          : row.access === "co_owner" && !viewer.teammate
-            ? "co-owner"
-            : "teammate";
+          : "teammate";
     return {
       people: [
         ...rows.map((row) => ({ name: row.name, kind: "person" as const, role: role(row) })),
