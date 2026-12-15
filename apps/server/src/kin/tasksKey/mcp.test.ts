@@ -450,6 +450,36 @@ it.effect(
         write_doc: write,
       };
       assert.deepStrictEqual(yield* toolsOf(issued.secret), { ...everyone, ...places });
+      // Leading a project with Clients off reaches its client by name: no client writes or deals,
+      // which those tools would refuse.
+      yield* records.create(
+        orgId,
+        {
+          actor: { _tag: "person", personId: rhea.personId },
+          via: "owner",
+          askedBy: rhea.personId,
+        },
+        {
+          originKey: "led",
+          list: "projects",
+          title: "Invented: a project Zoya leads",
+          owner: { _tag: "person", personId: zoya.personId },
+        },
+      );
+      const sqlNow = yield* SqlClient.SqlClient;
+      yield* sqlNow`UPDATE kin_people SET sees_clients = 0 WHERE person_id = ${zoya.personId}`;
+      // Leading a project also reaches its money, as the lead's screens do.
+      assert.deepStrictEqual(yield* toolsOf(issued.secret), {
+        ...everyone,
+        add_promise: write,
+        close_promise: write,
+        write_doc: write,
+        money_summary: read,
+        list_invoices: read,
+        open_invoice: read,
+      });
+      yield* sqlNow`UPDATE kin_people SET sees_clients = 1 WHERE person_id = ${zoya.personId}`;
+      yield* sqlNow`UPDATE kin_records SET owner_id = ${rhea.personId} WHERE origin_key = 'led'`;
       const owners = yield* TasksKeys.issue(rhea.app, { orgId, reach: "everything" });
       assert.deepStrictEqual(yield* toolsOf(owners.secret), {
         ...everyone,

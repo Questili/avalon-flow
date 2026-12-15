@@ -2106,18 +2106,24 @@ export const leadsEntryProject = (sql: SqlClient.SqlClient, viewer: KinViewer) =
   sql`EXISTS (SELECT 1 FROM kin_records p WHERE p.org_id = r.org_id
     AND p.record_id = r.project_id AND p.register_id = 'projects' AND ${leadsProject(sql, viewer, "p")})`;
 
+/** `allSeeClients` in SQL for `r`'s company: its Clients section on and each person's switch. */
 export const clientsPlaceSeenBy = (sql: SqlClient.SqlClient, viewer: KinViewer) =>
   viewer._tag === "ownerLevel"
     ? sql`1 = 1`
-    : sql.and(viewer.people.map((person) => placeOn(sql, person, "sees_clients")));
+    : sql.and([
+        sql`NOT EXISTS (SELECT 1 FROM kin_company_shell sh, json_each(sh.shell_json) j
+          WHERE sh.org_id = r.org_id AND json_extract(j.value, '$.id') = 'clients'
+            AND json_extract(j.value, '$.on') = 0)`,
+        ...viewer.people.map((person) => placeOn(sql, person, "sees_clients")),
+      ]);
 
-/** `r`'s notes as its page shows them: a project's to its lead, a client's with Clients on. */
+/** `r`'s notes as its page shows them: a project's to its lead, a client's or contact's with Clients. */
 export const notesSeenBy = (sql: SqlClient.SqlClient, viewer: KinViewer) =>
   viewer._tag === "ownerLevel"
     ? sql`r.notes`
     : sql`CASE
         WHEN r.register_id = 'projects' AND NOT ${leadsProject(sql, viewer)} THEN ''
-        WHEN r.register_id = 'clients' AND NOT ${clientsPlaceSeenBy(sql, viewer)} THEN ''
+        WHEN r.register_id IN ('clients', 'contacts') AND NOT ${clientsPlaceSeenBy(sql, viewer)} THEN ''
         ELSE r.notes
       END`;
 

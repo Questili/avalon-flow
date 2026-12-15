@@ -1,4 +1,5 @@
 import {
+  type KinContact,
   type KinContactCreateInput,
   type KinContactUpdateInput,
   type KinOrgId,
@@ -75,6 +76,7 @@ import {
   crmVisible,
   inProject,
   mayLeadWriteProject,
+  allSeeClients,
   placesOf,
   teamClients,
   teamRecordIn,
@@ -135,14 +137,30 @@ export const reader = Effect.fn("KinWork.crm.reader")(function* (
   yield* requireClients(orgId, viewer.person.personId);
   return viewerOfPeople([viewer.person.personId]);
 });
-/** Whether this member's Clients switch is on: a project they lead alone reaches names. */
+/**
+ * Whether this member reads Clients (`allSeeClients`: the company's section and their switch): a
+ * project they lead alone reaches names.
+ */
 export const switchedOn = Effect.fn("KinWork.crm.switchedOn")(function* (
   orgId: KinOrgId,
   viewer: KinViewer,
 ) {
   const [person] = viewer._tag === "people" ? viewer.people : [];
   if (person === undefined) return viewer._tag === "ownerLevel";
-  return (yield* read(placesOf(orgId, person))).clients;
+  return yield* read(allSeeClients(orgId, [person]));
+});
+/** A contact as someone without Clients reads it: its name, role and client, nothing it carries. */
+export const contactNamed = <A extends KinContact>({
+  tags: _tags,
+  billing: _billing,
+  ...one
+}: A): Omit<A, "tags" | "billing"> & Partial<Pick<KinContact, "tags" | "billing">> => ({
+  ...one,
+  email: null,
+  phone: null,
+  emails: [],
+  phones: [],
+  notes: "",
 });
 /**
  * A client row as anyone without the Clients switch reads it: who they are, not what is owed or
@@ -305,9 +323,7 @@ export const party = Effect.fn("KinWork.party")(function* (
       seq: page.party.seq,
     },
     // Leading a project alone gives its people's names, never how to reach them.
-    contacts: page.contacts
-      .filter((one) => shown.has(one.recordId))
-      .map((one) => ({ ...one, email: null, phone: null, emails: [], phones: [] })),
+    contacts: page.contacts.filter((one) => shown.has(one.recordId)).map(contactNamed),
     ...(page.contactsTotal === undefined ? {} : { contactsTotal: page.contactsTotal }),
     projects: page.projects.filter((one) => shown.has(one.recordId)),
     ...(page.projectsTotal === undefined ? {} : { projectsTotal: page.projectsTotal }),

@@ -76,7 +76,7 @@ import { sectionsOf } from "./docBody.ts";
 import { milestoneRisk } from "./projectSpine.ts";
 import { effectivelySensitive } from "./recordRows.ts";
 import { presetDefinition } from "./registers.ts";
-import { allSeeClients, KIN_OWNER_LEVEL, viewerOfPeople } from "./teamView.ts";
+import { allSeeClients, clientsPlaceSeenBy, KIN_OWNER_LEVEL, viewerOfPeople } from "./teamView.ts";
 import * as Touches from "./touches.ts";
 import * as Comments from "./workComments.ts";
 import { readWatched, recordWatched } from "../numbers/mcp.ts";
@@ -7883,6 +7883,50 @@ it.effect(
           Effect.flip,
           Effect.map((error) => (isChatError(error) ? error.reason : String(error))),
         );
+      // What Mate's own screens and key show of Ravi, and whether the SQL copy of the rule agrees.
+      const screens = Effect.gen(function* () {
+        const row = (yield* Clients.party([mate], { orgId, key: "C-1" })).contacts.find(
+          (one) => one.key === ravi,
+        )!;
+        const listed = (yield* Marketing.contactList([mate], {
+          orgId,
+          party: "C-1",
+        })).contacts.find((one) => one.key === ravi)!;
+        const file = yield* Marketing.exportContacts([mate], { orgId, party: "C-1" });
+        const found = (text: string) =>
+          Search.search(orgId, {
+            text,
+            limit: 10,
+            viewer: "team",
+            scope: viewerOfPeople([mateId]),
+          }).pipe(Effect.map((result) => result.hits.some((hit) => hit.key === ravi)));
+        const [sqlRule] = yield* sql<{ on: number }>`SELECT ${clientsPlaceSeenBy(
+          sql,
+          viewerOfPeople([mateId]),
+        )} AS "on" FROM kin_records r WHERE r.org_id = ${orgId} AND r.key = 'C-1'`;
+        assert.strictEqual(sqlRule?.on === 1, yield* allSeeClients(orgId, [mateId]), "one rule");
+        return {
+          page: [row.notes, row.tags, row.billing],
+          list: [listed.notes, listed.tags, listed.billing],
+          fileTag: file.csv.includes("vip"),
+          byNotes: yield* found("mobile"),
+          byTag: yield* found("vip"),
+        };
+      });
+      const screensNamed = {
+        page: ["", undefined, undefined],
+        list: ["", undefined, undefined],
+        fileTag: false,
+        byNotes: false,
+        byTag: false,
+      };
+      const screensWhole = {
+        page: ["Invented: Ravi's mobile is on the brief", ["invented vip"], true as const],
+        list: ["Invented: Ravi's mobile is on the brief", ["invented vip"], true as const],
+        fileTag: true,
+        byNotes: true,
+        byTag: true,
+      };
       assert.isTrue(yield* ambiguity("ask-event"));
       const whole = {
         address: "1 Invented Road, Pune",
@@ -7940,6 +7984,7 @@ it.effect(
         ["", null, []],
       );
       assert.isNull(screen.contacts.find((one) => one.key === ravi)?.email ?? null);
+      assert.deepStrictEqual(yield* screens, screensNamed, "their screens without Clients");
       const named = {
         address: null,
         notes: "",
@@ -8021,6 +8066,7 @@ it.effect(
       yield* sql`UPDATE kin_people SET sees_clients = 1 WHERE person_id = ${mateId}`;
       yield* scopesNamed(orgId);
       assert.deepStrictEqual(yield* reads, teamWhole, "a lead with Clients on");
+      assert.deepStrictEqual(yield* screens, screensWhole, "their screens with Clients");
       assert.isTrue(yield* ambiguity("mate-event"));
       assert.deepStrictEqual(yield* place("add a deal"), ["deal-form:yes"]);
       assert.include(yield* place("where are my prospects"), "near:space-prospects");
@@ -8042,6 +8088,7 @@ it.effect(
         VALUES (${orgId}, 1, '[{"id":"clients","on":false}]', ${ownerId}, 0)`;
       yield* KinShell.invalidate(orgId);
       assert.deepStrictEqual(yield* reads, named, "a member with Clients on, the section off");
+      assert.deepStrictEqual(yield* screens, screensNamed, "their screens with the section off");
       assert.isFalse(yield* allSeeClients(orgId, []));
     }).pipe(Effect.provide(layer)),
 );
