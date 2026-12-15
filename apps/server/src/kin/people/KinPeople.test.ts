@@ -5461,6 +5461,13 @@ it.effect(
         if (!isKinChatError(error)) assert.fail(`expected KinChatError, got ${String(error)}`);
         return error;
       };
+      const gateServices = Option.some(
+        Context.make(KinIdentity, identity).pipe(
+          Context.add(SqlClient.SqlClient, sql),
+        ) as unknown as Context.Context<Services>,
+      );
+      const admitted = (session: AuthenticatedSession, tag: string) =>
+        admits(session, gateServices, kinRpcAccess(tag)).pipe(Effect.isSuccess);
 
       // Retagged RPCs carry `handover:people`; owner-only and sign-in RPCs stay owner level.
       for (const tag of [
@@ -5539,6 +5546,8 @@ it.effect(
       const meeraKey = yield* TasksKeys.issue(meera.session, { orgId, label: "Meera key" });
 
       // Before the handover: Ravi is refused everywhere, and `list` gives names only.
+      assert.isFalse(yield* admitted(ravi.session, "kin.people.createInvite"));
+      assert.isFalse(yield* admitted(ravi.session, "kin.reach.set"));
       assert.strictEqual(
         reason(
           yield* people
@@ -5587,6 +5596,10 @@ it.effect(
         { thing: "clients" },
         { thing: "people" },
       ]);
+      assert.isTrue(yield* admitted(ravi.session, "kin.people.createInvite"));
+      assert.isTrue(yield* admitted(ravi.session, "kin.reach.set"));
+      assert.isFalse(yield* admitted(ravi.session, "kin.people.setPlaces"));
+      assert.isFalse(yield* admitted(ravi.session, "kin.people.setAccess"));
 
       // Ravi sees Team list places for teammates (never owners) and no handovers list.
       const listed = yield* people.list(ravi.session, orgId);
@@ -5875,6 +5888,8 @@ it.effect(
         displayName: "Pending",
       });
       yield* handovers.takeBack(ownerActor, { orgId, personId: ravi.personId, thing: "people" });
+      assert.isFalse(yield* admitted(ravi.session, "kin.people.createInvite"));
+      assert.isFalse(yield* admitted(ravi.session, "kin.reach.set"));
       assert.strictEqual(
         reason(yield* people.accept({ secret: pendingInvite.secret }).pipe(Effect.flip)),
         "not_found",
