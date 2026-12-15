@@ -157,7 +157,8 @@ export const OUTSIDE_TOOLS = {
   kin_visual: "allowed",
   kin_picture: "allowed",
   kin_chat_read: "allowed",
-  kin_chat_search: "allowed",
+  // It searches only for a turn its person typed in their own chat, before any outside read.
+  kin_chat_search: "refused",
   kin_leads: "allowed",
   // Outside text could move an agent onto a costlier model.
   agent_update: "refused",
@@ -999,6 +1000,58 @@ export const markNoticesRead = Effect.fn("KinOutsideContent.markNoticesRead")(fu
     WHERE org_id = ${turn.orgId} AND event_id IN ${sql.in(messageIds.map(noticeKey))}
     ORDER BY event_id`;
   for (const row of rows) yield* markOutside(turn, row.source, undefined, "wakeup");
+});
+
+/**
+ * Marks the turn for chat messages it is shown out of their chats (`kin_chat_search`): one a turn
+ * wrote after an outside read, a coding agent's key message, a notice, or mail pasted into it.
+ * Each such message's label by id, as `docs_search` and `memory_search` give theirs.
+ */
+export const chatMessagesShown = Effect.fn("KinOutsideContent.chatMessagesShown")(function* (
+  turn: Pick<Turn, "orgId" | "wakeupId">,
+  messageIds: ReadonlyArray<string>,
+  reader: string,
+) {
+  const labels = new Map<string, string>();
+  if (messageIds.length === 0) return labels;
+  const sql = yield* SqlClient.SqlClient;
+  const rows = yield* sql<{
+    messageId: string;
+    body: string;
+    posted: string | null;
+    key: string | null;
+    notice: string | null;
+  }>`SELECT m.message_id AS "messageId", m.body,
+      (SELECT r.source FROM kin_wakeup_outside_reads r
+        WHERE r.org_id = m.org_id AND r.wakeup_id = m.posting_wakeup_id) AS posted,
+      (SELECT o.outside_from FROM kin_event_outside o WHERE o.org_id = m.org_id
+        AND o.event_id = ${KEY_MESSAGE_SOURCE_PREFIX} || m.message_id AND o.outside_from <> '') AS "key",
+      (SELECT o.outside_from FROM kin_event_outside o WHERE o.org_id = m.org_id
+        AND o.event_id = ${noticeKey("")} || m.message_id) AS notice
+    FROM kin_messages m WHERE m.org_id = ${turn.orgId} AND m.message_id IN ${sql.in(messageIds)}`;
+  for (const row of rows) {
+    const stamps: Array<string> = [];
+    if (row.key !== null) {
+      yield* codingAgentTextShown(turn, row.key);
+      stamps.push(row.key);
+    }
+    for (const stamp of [row.posted, row.notice]) {
+      if (stamp === null) continue;
+      yield* markOutside(turn, stamp, undefined, "wakeup");
+      stamps.push(stamp);
+    }
+    if (splitTypedText(row.body).hasQuoted) {
+      const stamp = outsideSource(PASTED_MAIL_SOURCE, [{ k: "mail" }]);
+      yield* markOutside(turn, stamp, undefined, "wakeup");
+      stamps.push(stamp);
+    }
+    if (stamps.length > 0)
+      labels.set(
+        row.messageId,
+        joinRenderedSources(stamps.map((stamp) => renderSource(stamp, false, reader))),
+      );
+  }
+  return labels;
 });
 
 /**

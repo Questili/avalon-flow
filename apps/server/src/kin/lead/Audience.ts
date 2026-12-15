@@ -231,8 +231,6 @@ export const peopleBehind = Effect.fn("KinAudience.peopleBehind")(function* (tur
     ORDER BY person_id`;
   return {
     owner: KinPersonId.make(lead.owner),
-    /** The turn answers in a chat; otherwise it is background work shown in the owner chat. */
-    answersChat,
     readers: new Set([...members.map((row) => KinPersonId.make(row.personId)), ...joiners]),
     askers,
     level: (yield* ownerLevelPeople(turn.orgId)).add(lead.owner),
@@ -278,24 +276,6 @@ const turnReach = Effect.fn("KinAudience.turnReach")(function* (turn: Turn) {
     askers: behind.askers,
     owner: behind.owner,
   };
-});
-
-/**
- * The one person who alone reads what this turn says, or null: a turn answering a chat whose
- * askers, members and scope readers (a task's discussion is read by whoever reads the task) are
- * that same person. Background work and any turn a second person reads have none, owner included.
- */
-export const turnOnlyReader = Effect.fn("KinAudience.turnOnlyReader")(function* (turn: Turn) {
-  const behind = yield* peopleBehind(turn);
-  if (behind === undefined || !behind.answersChat) return null;
-  const people = new Set([...behind.readers, ...behind.askers]);
-  const reach = yield* liveScopes(yield* SqlClient.SqlClient).turnReach(turn.orgId, {
-    people: [...people],
-    chatIds: behind.chats,
-  });
-  for (const reader of reach.readers) people.add(reader);
-  const [only] = people;
-  return people.size === 1 && only !== undefined ? only : null;
 });
 
 /** The one person whose act the turn carries out, or null when there is none or more than one. */

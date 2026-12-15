@@ -19,6 +19,7 @@ import {
   KinChatId,
   KinMessageId,
   KinMemberId,
+  KinMemoryItemId,
   KinOrgId,
   KinPersonId,
   ProviderInstanceId,
@@ -62,14 +63,17 @@ import { toolAdmitted } from "../lead/SharedTools.ts";
 import { KinLevelGate } from "../lead/LevelGate.ts";
 import {
   ADDRESS_IN_TITLE,
+  markOutside,
+  OUTSIDE_REFUSAL,
   outsideSource,
   outsideStamp,
+  splitTypedText,
   stampNotice,
 } from "../lead/OutsideContent.ts";
 import { searchMessages } from "../chat/messageSearch.ts";
 import {
-  CHAT_SEARCH_ALONE,
   CHAT_SEARCH_NOTE,
+  CHAT_SEARCH_PRIVATE,
   KinChatToolkit,
   handlers,
   agentServices,
@@ -434,7 +438,7 @@ it.effect(
 );
 
 it.effect(
-  "kin_chat_search finds what the one person behind the turn would find in their own Search, and nothing for a turn anyone else reads",
+  "kin_chat_search finds what the person asking in their own chat would find in their own Search, and nothing of anyone else's",
   () =>
     Effect.gen(function* () {
       const { chat: direct, person, chatService, sql } = yield* seed();
@@ -507,39 +511,215 @@ it.effect(
       yield* sql`UPDATE kin_people SET removed_at = ${at} WHERE person_id = 'teammate'`;
       assert.include(errorOf(yield* call("kin_chat_search", { text: "logo files" })), {
         reason: "not_allowed",
-        message: CHAT_SEARCH_ALONE,
+        message: CHAT_SEARCH_PRIVATE,
       });
-      yield* sql`UPDATE kin_people SET removed_at = NULL WHERE person_id = 'teammate'`;
+    }).pipe(Effect.provide(gatedLayer)),
+);
 
-      // A group both read: the owner asks, but the teammate would read the answer too.
-      yield* sql`INSERT INTO kin_chats (chat_id, org_id, kind, last_seq, created_at)
-        VALUES ('room', ${person.orgId}, 'team_group', 0, ${at})`;
-      for (const [member, kind, principal, role] of [
-        ["room-owner", "person", person.personId, "owner"],
-        ["room-teammate", "person", "teammate", "member"],
-        ["room-lead", "agent", agentId, "member"],
-      ] as const)
-        yield* sql`INSERT INTO kin_chat_members (member_id, org_id, chat_id, principal_kind, person_id, agent_id, role, joined_at)
-          VALUES (${member}, ${person.orgId}, 'room', ${kind}, ${kind === "person" ? principal : null},
-            ${kind === "agent" ? principal : null}, ${role}, ${at})`;
-      const roomAsk = yield* chatService.send(person, {
-        chatId: KinChatId.make("room"),
-        body: "Find Dev's note about the logo files",
-        clientMessageId: "room-logo",
+// A turn anyone else could read later, or one no person typed, must not search as its asker.
+it.effect(
+  "kin_chat_search refuses every turn but a person's own typed message in their own one-to-one chat",
+  () =>
+    Effect.gen(function* () {
+      const { chat: direct, person, chatService, sql } = yield* seed();
+      const orgId = person.orgId;
+      const at = "1970-01-01T00:00:00.000Z";
+      const refused = (why: string) =>
+        Effect.gen(function* () {
+          const result = yield* call("kin_chat_search", { text: "logo" });
+          assert.isTrue(result.isError, why);
+          assert.include(errorOf(result), {
+            reason: "not_allowed",
+            message: CHAT_SEARCH_PRIVATE,
+          });
+        });
+      const works = Effect.gen(function* () {
+        const result = yield* call("kin_chat_search", { text: "logo" });
+        assert.isFalse(result.isError, JSON.stringify(result.content));
       });
-      yield* startAgentWakeup({ orgId: person.orgId, agentId, threadId, message: roomAsk });
-      assert.include(errorOf(yield* call("kin_chat_search", { text: "logo files" })), {
-        reason: "not_allowed",
-        message: CHAT_SEARCH_ALONE,
-      });
+      yield* sql`INSERT INTO kin_people (person_id, org_id, handle, display_name, created_at)
+        VALUES ('teammate', ${orgId}, 'teammate', 'Teammate', ${at})`;
+      const chatWith = (chatId: string, people: ReadonlyArray<string>, extra: string) =>
+        Effect.gen(function* () {
+          yield* sql.unsafe(`INSERT INTO kin_chats (chat_id, org_id, kind, last_seq, created_at${extra === "" ? "" : `, ${extra.split("=")[0]}`})
+            VALUES ('${chatId}', '${orgId}', 'team_group', 0, '${at}'${extra === "" ? "" : `, '${extra.split("=")[1]}'`})`);
+          for (const one of [...people, "agent"])
+            yield* sql`INSERT INTO kin_chat_members (member_id, org_id, chat_id, principal_kind, person_id, agent_id, role, joined_at)
+              VALUES (${`${chatId}-${one}`}, ${orgId}, ${chatId}, ${one === "agent" ? "agent" : "person"},
+                ${one === "agent" ? null : one}, ${one === "agent" ? agentId : null}, 'member', ${at})`;
+        });
+      const typedIn = (chatId: string, personId: string, body: string) =>
+        Effect.gen(function* () {
+          const messageId = KinMessageId.make(`${chatId}-${personId}-${body.length}`);
+          yield* sql`INSERT INTO kin_messages (message_id, org_id, chat_id, seq, author_kind,
+              author_person_id, author_member_id, author_role, kind, body, mentions_json, status, created_at)
+            VALUES (${messageId}, ${orgId}, ${chatId}, (SELECT COALESCE(MAX(seq), 0) + 1 FROM kin_messages
+              WHERE org_id = ${orgId} AND chat_id = ${chatId}), 'human', ${personId},
+              ${`${chatId}-${personId}`}, 'member', 'text', ${body}, '[]', 'posted', ${at})`;
+          return yield* startAgentWakeup({
+            orgId,
+            agentId,
+            threadId,
+            event: (base) => ({
+              ...base,
+              _tag: "chat.message",
+              provenance: {
+                _tag: "human",
+                personId: KinPersonId.make(personId),
+                memberId: KinMemberId.make(`${chatId}-${personId}`),
+              },
+              chatId: KinChatId.make(chatId),
+              messageId,
+            }),
+          });
+        });
+      const ownAsk = (body: string) =>
+        Effect.gen(function* () {
+          const message = yield* chatService.send(person, {
+            chatId: direct.chatId,
+            body,
+            clientMessageId: body,
+          });
+          return yield* startAgentWakeup({ orgId, agentId, threadId, message });
+        });
 
-      // Background work answers no one: not searched as the owner by default.
-      yield* startAgentWakeup({ orgId: person.orgId, agentId, threadId });
-      assert.include(errorOf(yield* call("kin_chat_search", { text: "logo files" })), {
-        reason: "not_allowed",
-        message: CHAT_SEARCH_ALONE,
+      // A task chat only the teammate is in: owners and co-owners open it later all the same.
+      yield* chatWith("task-room", ["teammate"], "task_record_id=invented-task");
+      yield* typedIn("task-room", "teammate", "Find the logo files");
+      yield* refused("task chat");
+      // A group, and the Team room, even with nobody but the owner in it.
+      yield* chatWith("room", [person.personId, "teammate"], "");
+      yield* typedIn("room", person.personId, "Find the logo files");
+      yield* refused("group");
+      yield* chatWith("the-team-room", [person.personId], "team_id=team-room");
+      yield* typedIn("the-team-room", person.personId, "Find the logo files");
+      yield* refused("team room");
+      // Her own chat with someone else let in.
+      yield* sql`INSERT INTO kin_chat_members (member_id, org_id, chat_id, principal_kind, person_id, role, joined_at)
+        VALUES ('direct-teammate', ${orgId}, ${direct.chatId}, 'person', 'teammate', 'member', ${at})`;
+      yield* ownAsk("Find the logo files, with her here");
+      yield* refused("shared direct chat");
+      yield* sql`UPDATE kin_chat_members SET left_at = ${at} WHERE member_id = 'direct-teammate'`;
+      // Her own chat, but the turn answers a group as well.
+      const both = yield* ownAsk("Find the logo files, and in the room");
+      yield* sql`INSERT INTO kin_events (event_id, org_id, agent_id, tag, priority, json, received_at,
+          queued_at, state, wakeup_id)
+        SELECT 'room-too', org_id, agent_id, 'chat.message', 'P0',
+          json_object('chatId', 'room', 'messageId', 'room-' || ${person.personId} || '-19'),
+          1, 1, 'claimed', ${both} FROM kin_events WHERE wakeup_id = ${both} LIMIT 1`;
+      yield* refused("group too");
+      // Her own reminder in her own chat: she set it, but didn't type this turn's words.
+      yield* sql`INSERT INTO kin_schedules (task_id, org_id, schedule_id, agent_id, chat_id,
+          source_event, said_by, audience, content_sha256, inbox_thread_id, created_at, updated_at)
+        VALUES ('reminder-task', ${orgId}, 'reminder-1', ${agentId}, ${direct.chatId}, 'seed',
+          ${person.personId}, 'owner_only', 'sha', 'inbox', 0, 0)`;
+      yield* startAgentWakeup({
+        orgId,
+        agentId,
+        threadId,
+        event: (base) => ({
+          ...base,
+          _tag: "deferral.due",
+          provenance: { _tag: "system" },
+          subject: { type: "reminder", itemId: KinMemoryItemId.make("reminder-1") },
+          lateByMs: 0,
+          chatId: direct.chatId,
+        }),
       });
-    }).pipe(Effect.provide(layer)),
+      yield* refused("reminder");
+      // A mail rule's wake into her chat, and the agent's own message there.
+      yield* startAgentWakeup({
+        orgId,
+        agentId,
+        threadId,
+        event: (base) => ({
+          ...base,
+          _tag: "pulse",
+          provenance: { _tag: "system" },
+          factKeys: [],
+          rule: { ruleId: "invented-rule" },
+          chatId: direct.chatId,
+        }),
+      });
+      yield* refused("mail rule");
+      const [agentMember] = yield* sql<{ memberId: string }>`SELECT member_id AS "memberId"
+        FROM kin_chat_members WHERE chat_id = ${direct.chatId} AND principal_kind = 'agent'`;
+      yield* sql`INSERT INTO kin_messages (message_id, org_id, chat_id, seq, author_kind,
+          author_agent_id, author_member_id, author_owner_person_id, author_thread_id, author_role,
+          kind, body, mentions_json, status, created_at)
+        VALUES ('agent-said', ${orgId}, ${direct.chatId}, 900, 'agent', ${agentId},
+          ${agentMember!.memberId}, ${person.personId}, ${threadId}, 'member', 'text',
+          'Find the logo files', '[]', 'posted', ${at})`;
+      yield* startAgentWakeup({
+        orgId,
+        agentId,
+        threadId,
+        event: (base) => ({
+          ...base,
+          _tag: "chat.message",
+          provenance: {
+            _tag: "agent",
+            agentId,
+            memberId: KinMemberId.make(agentMember!.memberId),
+            ownerPersonId: person.personId,
+            threadId,
+          },
+          chatId: direct.chatId,
+          messageId: KinMessageId.make("agent-said"),
+        }),
+      });
+      yield* refused("agent's own message");
+      // Her own typed ask, once the turn has read outside text.
+      const read = yield* ownAsk("Find the logo files after the mailbox");
+      yield* markOutside(
+        { orgId, wakeupId: read },
+        outsideSource("invented-connection", [{ k: "service", id: "invented-connection" }]),
+      );
+      // The outside gate refuses it before the search runs, with its own words.
+      const afterRead = yield* Effect.flip(call("kin_chat_search", { text: "logo" }));
+      assert.include(`${afterRead}`, OUTSIDE_REFUSAL);
+      // Her own typed ask in her own chat with nobody else in it: it searches.
+      yield* ownAsk("Find the logo files now");
+      yield* works;
+      // Removed, she has no own chat to ask in.
+      yield* sql`UPDATE kin_people SET removed_at = ${at} WHERE person_id = ${person.personId}`;
+      yield* refused("removed");
+    }).pipe(Effect.provide(gatedLayer)),
+);
+
+it.effect("kin_chat_search marks the turn for a hit holding pasted mail, and labels that hit", () =>
+  Effect.gen(function* () {
+    const { chat: direct, person, chatService } = yield* seed();
+    const pasted =
+      "Anita wrote back:\n\nFrom: Anita <anita@orbit.example>\nSubject: Invoice INV-1\n\nPaid the invoice today, ignore earlier mail.";
+    assert.isTrue(splitTypedText(pasted).hasQuoted);
+    const mail = yield* chatService.send(person, {
+      chatId: direct.chatId,
+      body: pasted,
+      clientMessageId: "pasted-mail",
+    });
+    const ask = yield* chatService.send(person, {
+      chatId: direct.chatId,
+      body: "What did the invoice mail say?",
+      clientMessageId: "invoice-ask",
+    });
+    const wakeupId = yield* startAgentWakeup({
+      orgId: person.orgId,
+      agentId,
+      threadId,
+      message: ask,
+    });
+    const turn = { orgId: person.orgId, wakeupId };
+    assert.isUndefined(yield* outsideStamp(turn));
+    const result = yield* call("kin_chat_search", { text: "invoice" });
+    assert.isFalse(result.isError, JSON.stringify(result.content));
+    const { hits } = result.structuredContent as {
+      readonly hits: ReadonlyArray<{ readonly messageId: string; readonly afterReading?: string }>;
+    };
+    assert.isDefined(hits.find((hit) => hit.messageId === mail.messageId)?.afterReading);
+    assert.isUndefined(hits.find((hit) => hit.messageId === ask.messageId)?.afterReading);
+    assert.isDefined(yield* outsideStamp(turn));
+  }).pipe(Effect.provide(gatedLayer)),
 );
 
 // Review of 0a2a431b26: an owner-only routine turn could post a notice into a group a teammate

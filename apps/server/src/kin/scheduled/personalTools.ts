@@ -121,7 +121,7 @@ export const PERSONAL_RUN_TOOLS = new Map<
   ["record_create", "create"],
   ["record_update", "update"],
   ...[
-    // Searches as the one person who alone reads a chat turn; an unattended run is none.
+    // Searches only for a person who typed the ask in their own chat; an unattended run never is.
     "kin_chat_search",
     "kin_chat_post",
     "kin_widget_upsert",

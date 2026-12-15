@@ -1,6 +1,6 @@
 {
-  "mcpToolListJsonBytes": 71693,
-  "kinToolListJsonBytes": 3562,
+  "mcpToolListJsonBytes": 71703,
+  "kinToolListJsonBytes": 3572,
   "kinInstructionsBytes": {
     "owner": 11389,
     "confined": 11378
@@ -138,7 +138,7 @@
       "schema": 271
     },
     "kin_chat_search": {
-      "desc": 311,
+      "desc": 321,
       "schema": 125
     },
     "kin_computer": {
