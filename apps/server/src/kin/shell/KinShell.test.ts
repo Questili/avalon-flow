@@ -435,3 +435,42 @@ it.effect(
       assert.deepStrictEqual(yield* lists(KIN_OWNER_LEVEL), ["stock", "payroll", "bookings"]);
     }).pipe(Effect.provide(layer)),
 );
+
+it.effect(
+  "display read carries the stored rev when shell_json fails to decode so an owner can heal it, while a real rev conflict is still refused",
+  () =>
+    Effect.gen(function* () {
+      const sql = yield* SqlClient.SqlClient;
+      const shell = yield* KinShell.KinShell;
+      yield* sql`INSERT INTO kin_orgs VALUES (${orgId}, 'Ambermill', '2026-11-22')`;
+      yield* sql`INSERT INTO kin_people (org_id, person_id, handle, display_name, access, created_at)
+        VALUES (${orgId}, ${rhea}, 'rhea', 'Rhea', 'owner', '2026-11-22'),
+        (${orgId}, ${zoya}, 'zoya', 'Zoya', 'co_owner', '2026-11-22')`;
+      yield* sql`INSERT INTO kin_company_shell (org_id, shell_json, rev, set_by, set_at)
+        VALUES (${orgId}, 'broken', 3, ${rhea}, 10)`;
+
+      // Strict reads still fail on corrupt storage; display reads fall back to defaults with rev 3.
+      assert.strictEqual((yield* Effect.result(shell.get(orgId)))._tag, "Failure");
+      const display = yield* KinShell.getForDisplay(orgId);
+      assert.deepStrictEqual(display, { ...KinShell.defaultShell(), rev: 3 });
+      assert.deepStrictEqual(yield* shellFor(orgId, KIN_OWNER_LEVEL), display);
+
+      // Saving with the carried rev overwrites the corrupt row at rev 4 and restores strict reads.
+      const healed = yield* shell.set(orgId, rhea, display.rev, [{ id: "deals", on: false }]);
+      assert.strictEqual(healed.rev, 4);
+      assert.isFalse(KinShell.sectionOn(healed, "deals"));
+      assert.deepStrictEqual(yield* shell.get(orgId), healed);
+
+      // Counterexample: a concurrent saver still holding stale rev 3 is refused on rev conflict.
+      const stale = yield* Effect.flip(
+        shell.set(orgId, zoya, display.rev, [{ id: "deals", on: true }]),
+      );
+      assert.strictEqual(stale.reason, "conflict");
+      assert.deepStrictEqual(yield* shell.get(orgId), healed);
+
+      // A database-level failure (not a decode error) still falls back to rev 0 defaults.
+      yield* KinShell.invalidate(orgId);
+      yield* sql`DROP TABLE kin_company_shell`;
+      assert.deepStrictEqual(yield* KinShell.getForDisplay(orgId), KinShell.defaultShell());
+    }).pipe(Effect.provide(layer)),
+);

@@ -27,6 +27,7 @@ export function KinPlainSheet(props: {
     >
       <View
         collapsable={false}
+        accessibilityViewIsModal
         accessibilityLabel={props.title}
         className="bg-sheet"
         onLayout={(event) => setContentHeight(Math.ceil(event.nativeEvent.layout.height))}

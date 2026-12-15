@@ -126,6 +126,7 @@ import {
   listOf,
   parseFields,
   shownField,
+  TEAM_LIST_RESERVED,
 } from "./lists.ts";
 import {
   addUp,
@@ -163,8 +164,10 @@ import {
   UNISSUED_INVOICE,
   workFailure,
 } from "./recordRows.ts";
+import { personInTurn } from "./dismissedHold.ts";
 import {
   allLists,
+  isBankRegister,
   isBuiltIn,
   isFieldNumber,
   isInvoiceDraft,
@@ -1355,6 +1358,8 @@ export const resolveWho = Effect.fn("KinWorkTools.resolveWho")(function* (
   return { _tag: "agent", agentId: KinAgentId.make(who) } satisfies KinWorkPrincipal;
 });
 
+const askerHolds = (name: string, key: string) =>
+  `Held by ${name}, who asked; to give it to someone else, record_update ${key} with owner.`;
 const ROUTED_TO_ASKER =
   "Avalon Flow gave it to the person who asked, not the owner: in someone else's chat a task is the owner's only with a reason only the owner can do it.";
 const NEEDS_OWNER =
@@ -3640,12 +3645,31 @@ const createRow = Effect.fnUntraced(function* (
     !(yield* allSeeClients(lead.orgId, team.people))
   )
     return yield* ownerOnly;
+  // An entry of a list the company made is whoever asked for it, as one they add on screen is:
+  // the one person whose own message or tap woke this turn. The bank, however named, is money.
+  const companyList =
+    row.owner === undefined &&
+    !TEAM_LIST_RESERVED.includes(list) &&
+    !(yield* isBankRegister(lead.orgId, list));
+  const turnPerson = companyList ? yield* turnAsker(lead) : null;
+  const asker =
+    turnPerson !== null &&
+    (yield* personInTurn(lead.orgId, lead.agentId, lead.wakeupId, turnPerson))
+      ? turnPerson
+      : null;
   // A client or contact is the owner's to look after unless told otherwise; theirs, they look after.
-  const named = yield* resolveWho(
-    lead,
-    row.owner ??
-      (crmFor !== undefined ? "me" : list === "clients" || list === "contacts" ? "owner" : "you"),
-  ).pipe(asField("owner"));
+  const named =
+    asker !== null
+      ? ({ _tag: "person", personId: asker } satisfies KinWorkPrincipal)
+      : yield* resolveWho(
+          lead,
+          row.owner ??
+            (crmFor !== undefined
+              ? "me"
+              : list === "clients" || list === "contacts"
+                ? "owner"
+                : "you"),
+        ).pipe(asField("owner"));
   const holder =
     list === "work"
       ? yield* routedTo(lead, named, row.reason)
@@ -3934,14 +3958,17 @@ const createRow = Effect.fnUntraced(function* (
     (twin === undefined
       ? undefined
       : `${twin.title} (${twin.key}) is a ${kind === "vendor" ? "client" : "vendor"} of the same name; this is the ${kind} ${stored.title} (${stored.key}).`);
+  const heldBy = name(toRecord(stored, 0).owner) ?? "someone";
+  const askerHeld =
+    asker !== null && created && stored.ownerKind === "person" && stored.ownerId === asker;
+  const routed =
+    holder.note ?? waitRoute.note ?? (askerHeld ? askerHolds(heldBy, stored.key) : undefined);
   return createdRow({
     key: stored.key,
     title: stored.title,
     created,
-    owner: name(toRecord(stored, 0).owner) ?? "someone",
-    ...((holder.note ?? waitRoute.note) === undefined
-      ? {}
-      : { routed: holder.note ?? waitRoute.note }),
+    owner: heldBy,
+    ...(routed === undefined ? {} : { routed }),
     ...(past ? { past: true as const } : {}),
     ...(isSuggestion(stored) && stored.state !== "dropped"
       ? {

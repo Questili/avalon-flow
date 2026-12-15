@@ -34,3 +34,32 @@ export function executedFileSeconds(log: string) {
   }
   return seconds;
 }
+
+/**
+ * Each test file's median sample. With `kept`, a file the logs never ran keeps its recorded
+ * weight; a file with neither is listed in `missing`.
+ */
+export function shardWeights(
+  keys: Iterable<string>,
+  samples: ReadonlyMap<string, ReadonlyArray<number>>,
+  kept?: Readonly<Record<string, number>>,
+) {
+  const weights: Record<string, number> = {};
+  const missing: string[] = [];
+  let fromLogs = 0;
+  let fromKept = 0;
+  for (const key of [...keys].sort()) {
+    const values = samples.get(key)?.toSorted((a, b) => a - b) ?? [];
+    const recorded = kept?.[key];
+    if (values.length > 0) {
+      const median =
+        (values[Math.floor((values.length - 1) / 2)]! + values[Math.floor(values.length / 2)]!) / 2;
+      weights[key] = Number(median.toFixed(3));
+      fromLogs++;
+    } else if (recorded !== undefined) {
+      weights[key] = recorded;
+      fromKept++;
+    } else missing.push(key);
+  }
+  return { weights, fromLogs, fromKept, missing };
+}

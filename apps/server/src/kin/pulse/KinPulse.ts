@@ -55,6 +55,7 @@ import { keepTick, pulseEpoch, senseAfresh } from "./lastTick.ts";
 import { workSenses } from "./senses/work.ts";
 import { fromConnections, noOutside, poll } from "./outside.ts";
 import { alertsOnMail } from "../work/statements/alertMail.ts";
+import { whyHealthState } from "../why/healthState.ts";
 import { DAY_MS } from "./thresholds.ts";
 import { KinPushSender } from "../push/KinPushSenderService.ts";
 import { handledOf, storedRows, type StoredRow } from "./factState.ts";
@@ -991,7 +992,7 @@ const encodeInserts = (toInsert: ReadonlyArray<SensedFact>) =>
         ),
       ).pipe(Effect.flatMap(encodeTickRows));
 
-export const tick = Effect.fn("KinPulse.tick")(function* (
+const runTick = Effect.fn("KinPulse.tick")(function* (
   orgId: KinOrgId,
   at: number,
   beforeWrite?: Effect.Effect<void>,
@@ -1263,6 +1264,26 @@ export const tick = Effect.fn("KinPulse.tick")(function* (
   yield* settleNotices(orgId, gone);
   return result;
 });
+
+export const tick = (orgId: KinOrgId, at: number, beforeWrite?: Effect.Effect<void>) =>
+  SqlClient.SqlClient.use((sql) =>
+    runTick(orgId, at, beforeWrite).pipe(
+      Effect.tap(() =>
+        Effect.sync(() => {
+          whyHealthState(sql).pulseErrors.delete(orgId);
+        }),
+      ),
+      Effect.tapCause((cause) =>
+        Cause.hasInterruptsOnly(cause)
+          ? Effect.void
+          : Effect.sync(() => {
+              const errors = whyHealthState(sql).pulseErrors;
+              const prev = errors.get(orgId);
+              errors.set(orgId, { count: (prev?.count ?? 0) + 1, since: prev?.since ?? at });
+            }),
+      ),
+    ),
+  );
 
 /**
  * Whose hold a caller may set or lift: the company's (`forPersonId` null) or a teammate's own, on

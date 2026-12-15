@@ -21,11 +21,18 @@ vi.hoisted(() => {
 vi.mock("react-native", async () => {
   const { useImperativeHandle } = await import("react");
   return {
-    View: ({ children, style, ref }: Props) => {
+    View: ({ children, style, ref, accessibilityViewIsModal }: Props) => {
       useImperativeHandle(ref as never, () => ({
         measureInWindow: (done: (x: number, y: number) => void) => done(0, place.top),
       }));
-      return <div style={style as Record<string, number> | undefined}>{children}</div>;
+      return (
+        <div
+          style={style as Record<string, number> | undefined}
+          aria-modal={accessibilityViewIsModal === true ? true : undefined}
+        >
+          {children}
+        </div>
+      );
     },
     Pressable: ({ children, onPress, disabled }: Props) => (
       <button type="button" disabled={disabled === true} onClick={onPress as () => void}>
@@ -445,6 +452,8 @@ it("a waiting page offers no Share and shows full screen only as its notice, unt
   expect(button(screen.host, "Save or share")).toBeUndefined();
   await act(async () => button(screen.host, "Full screen")!.click());
   const modal = screen.host.querySelector("[data-modal]")!;
+  // VoiceOver stays in the viewer: its first view is the modal one.
+  expect(modal.querySelector("div")?.getAttribute("aria-modal")).toBe("true");
   expect(modal.textContent).toContain(KIN_OUTSIDE_MEDIA_COPY.page.waits);
   expect(modal.querySelector("[data-frame]")).toBeNull();
   expect(button(modal as HTMLElement, "Save or share")).toBeUndefined();

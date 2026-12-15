@@ -9,6 +9,7 @@ import {
   KinPersonId,
   KinRecordId,
   KinWakeupId,
+  KinWhyId,
   type KinPulseFact,
 } from "@t3tools/contracts";
 import { scopesNamed } from "../access/KinScopes.testkit.ts";
@@ -38,6 +39,7 @@ import { KinRefreshObserver } from "../chat/KinRefreshHub.ts";
 import * as KinPersistence from "../persistence/KinPersistence.ts";
 import { wordOf } from "./holds.ts";
 import * as KinShell from "../shell/KinShell.ts";
+import * as KinWhy from "../why/KinWhy.ts";
 import * as Reach from "../lead/Reach.ts";
 import * as KinOpen from "../open/KinOpen.ts";
 import * as KinRecords from "../work/KinRecords.ts";
@@ -5137,6 +5139,53 @@ describe("list sections", () => {
           ],
         );
       }).pipe(Effect.provide(layer)),
+  );
+
+  it.effect(
+    "an unreadable shell records pulse failure health with its first-failure time, and saving Sections via getForDisplay heals the next tick and clears health",
+    () =>
+      Effect.gen(function* () {
+        yield* seed;
+        const sql = yield* SqlClient.SqlClient;
+        const diagnostics = yield* KinWhy.KinWhy;
+        yield* sql`UPDATE kin_people SET access = 'owner' WHERE org_id = ${orgId} AND person_id = ${owner}`;
+        yield* sql`INSERT INTO kin_company_shell (org_id, shell_json, rev, set_by, set_at)
+          VALUES (${orgId}, 'broken', 3, ${owner}, 0)`;
+
+        const t1 = B + DAY + 12 * HOUR;
+        const t2 = t1 + MINUTE;
+        const t3 = t2 + MINUTE;
+        yield* TestClock.setTime(t1);
+        assert.strictEqual((yield* Effect.result(KinPulse.tick(orgId, t1)))._tag, "Failure");
+        yield* TestClock.setTime(t2);
+        assert.strictEqual((yield* Effect.result(KinPulse.tick(orgId, t2)))._tag, "Failure");
+
+        const pulseHealth = (yield* diagnostics.health({ orgId })).entries.find(
+          (one) => one.kind === "background_errors" && one.id === "pulse",
+        );
+        assert.include(pulseHealth, {
+          kind: "background_errors",
+          id: KinWhyId.make("pulse"),
+          code: "background_error_count",
+          used: 2,
+        });
+        assert.strictEqual(pulseHealth?.at ? DateTime.toEpochMillis(pulseHealth.at) : null, t1);
+
+        // Display read carries rev 3; saving Sections overwrites the corrupt row at rev 4.
+        const shown = yield* KinShell.getForDisplay(orgId);
+        assert.deepStrictEqual(shown, { ...KinShell.defaultShell(), rev: 3 });
+        const saved = yield* KinShell.set(orgId, owner, shown.rev, [{ id: "deals", on: false }]);
+        assert.strictEqual(saved.rev, 4);
+
+        // The next pulse tick succeeds and clears the pulse failure from health.
+        yield* TestClock.setTime(t3);
+        const recovered = yield* KinPulse.tick(orgId, t3);
+        assert.isAbove(recovered.facts, 0);
+        const after = (yield* diagnostics.health({ orgId })).entries.find(
+          (one) => one.kind === "background_errors" && one.id === "pulse",
+        );
+        assert.isUndefined(after);
+      }).pipe(Effect.provide(KinWhy.layer.pipe(Layer.provideMerge(layer)))),
   );
 });
 
