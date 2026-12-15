@@ -526,7 +526,7 @@ const runDefine = Effect.fnUntraced(function* (lead: Lead, input: typeof DefineI
   if (!ownerOnlyTurn) {
     if (input.template !== undefined)
       return yield* ownerOnly(
-        "Only the owner or a co-owner can set up Avalon Flow's built-in money or date templates, in their own chat with you.",
+        "Only an owner can set up Avalon Flow's built-in money or date templates, in their own chat with you.",
       );
     if (
       input.amount === true ||
@@ -535,19 +535,17 @@ const runDefine = Effect.fnUntraced(function* (lead: Lead, input: typeof DefineI
       (input.fields ?? []).some((one) => one.type === "money" || one.sensitive === true)
     )
       return yield* ownerOnly(
-        "Only the owner or a co-owner can define a list with amounts, money fields or private fields, in their own chat with you.",
+        "Only an owner can define a list with amounts, money fields or private fields, in their own chat with you.",
       );
     if (input.section === true || input.dock === true)
       return yield* ownerOnly(
-        "Only the owner or a co-owner can add a list to the company's sections, in their own chat with you.",
+        "Only an owner can add a list to the company's sections, in their own chat with you.",
       );
     if (input.list === undefined && input.team === false)
-      return yield* ownerOnly(
-        "Only the owner or a co-owner can make a private list, in their own chat with you.",
-      );
+      return yield* ownerOnly("Only an owner can make a private list, in their own chat with you.");
     if (input.list !== undefined && input.team !== undefined)
       return yield* ownerOnly(
-        "Only the owner or a co-owner can change who sees a list, in their own chat with you.",
+        "Only an owner can change who sees a list, in their own chat with you.",
       );
   }
   const existingById =
@@ -562,9 +560,7 @@ const runDefine = Effect.fnUntraced(function* (lead: Lead, input: typeof DefineI
     existing.builtIn === null &&
     existing.team !== true
   )
-    return yield* ownerOnly(
-      "Only the owner or a co-owner can change a private list, in their own chat with you.",
-    );
+    return yield* ownerOnly("Only an owner can change a private list, in their own chat with you.");
   const list = existing?.id;
   // A field that repeats an entry's own column is that column: "Owner" is who holds each entry.
   const ownColumns = (input.fields ?? []).flatMap((one) => {
@@ -580,7 +576,7 @@ const runDefine = Effect.fnUntraced(function* (lead: Lead, input: typeof DefineI
   });
   if (!ownerOnlyTurn && asked.section === true)
     return yield* ownerOnly(
-      "Only the owner or a co-owner can add a list to the company's sections, in their own chat with you.",
+      "Only an owner can add a list to the company's sections, in their own chat with you.",
     );
   const chat = yield* turnChat(lead);
   if (chat === undefined) return yield* invalid("This turn has no chat to propose a list in.");

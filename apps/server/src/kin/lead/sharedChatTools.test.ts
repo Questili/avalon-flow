@@ -301,14 +301,14 @@ it.effect(
           amount: true,
         });
         assert.isFalse(moneyRefused.ok);
-        assert.include(moneyRefused.text, "Only the owner or a co-owner");
+        assert.include(moneyRefused.text, "Only an owner");
         const privateRefused = yield* askList(yield* sayDirect("Make a private list."), {
           name: "Secrets",
           prefix: "SEC",
           team: false,
         });
         assert.isFalse(privateRefused.ok);
-        assert.include(privateRefused.text, "Only the owner or a co-owner");
+        assert.include(privateRefused.text, "Only an owner");
         const request = yield* chats.send(owner, {
           chatId: ownerChat,
           body: ask,

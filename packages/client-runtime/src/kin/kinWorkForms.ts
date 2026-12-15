@@ -73,7 +73,7 @@ export const KIN_WORK_FORM_COPY = {
     sourcePlaceholder: "Where you met them, or who sent them",
     tags: "Tags",
     tagsPlaceholder: "Words to find them by, separated by commas",
-    memberHint: "Terms, tax details and who sees it stay with the owner and co-owners.",
+    memberHint: "Terms, tax details and who sees it stay with owners.",
     terms: "Terms",
     termsPlaceholder: "How and when they pay",
     termsHint: "Always private. Only you see the terms.",
@@ -122,7 +122,7 @@ export const KIN_WORK_FORM_COPY = {
     removePhone: "Remove this phone",
     /** Who sees a contact's emails and phone numbers, said once wherever they are typed or shown. */
     detailsHint:
-      "Only the owner, co-owners and teammates with Clients access see emails and phone numbers. Others see names.",
+      "Only owners and teammates with Clients access see emails and phone numbers. Others see names.",
     notes: "Notes",
     notesPlaceholder: "Anything worth remembering about them",
     billing: msg("Gets the invoices"),

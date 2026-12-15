@@ -40,7 +40,7 @@ export const mailRuleTap = Effect.fn("KinMailRules.answerCard")(function* ({
       KinChatError: () =>
         new KinChatError({
           reason: "not_allowed",
-          message: "Only the owner or a co-owner can answer this mail rule card.",
+          message: "Only an owner can answer this mail rule card.",
         }),
     }),
   );

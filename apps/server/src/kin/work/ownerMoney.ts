@@ -164,19 +164,16 @@ export const updateList = Effect.fn("KinMoney.updateList")(function* (
       if (def === undefined)
         return yield* isOwner
           ? unknownList(input.list)
-          : ownerOnly("Only the owner or a co-owner can do that in Work.");
+          : ownerOnly("Only an owner can do that in Work.");
       if (def.builtIn !== null) return yield* invalid(`${def.name} is built in and can't change.`);
       if (!isOwner) {
-        if (def.team !== true)
-          return yield* ownerOnly("Only the owner or a co-owner can do that in Work.");
+        if (def.team !== true) return yield* ownerOnly("Only an owner can do that in Work.");
         if (input.team !== undefined && input.team !== def.team)
-          return yield* ownerOnly("Only the owner or a co-owner can change who sees a list.");
+          return yield* ownerOnly("Only an owner can change who sees a list.");
         if (input.payments !== undefined && input.payments !== (def.payments === true))
-          return yield* ownerOnly(
-            "Only the owner or a co-owner can change a list's payment settings.",
-          );
+          return yield* ownerOnly("Only an owner can change a list's payment settings.");
         if (input.numbering !== undefined)
-          return yield* ownerOnly("Only the owner or a co-owner can change a list's numbering.");
+          return yield* ownerOnly("Only an owner can change a list's numbering.");
       }
       const retire = new Set(input.retireFields ?? []);
       const restore = new Set(input.restoreFields ?? []);
@@ -193,14 +190,10 @@ export const updateList = Effect.fn("KinMoney.updateList")(function* (
           );
         });
         if (restricted)
-          return yield* ownerOnly(
-            "Only the owner or a co-owner can change a list's money or private fields.",
-          );
+          return yield* ownerOnly("Only an owner can change a list's money or private fields.");
         if (input.archived === true && def.archivedAt === null) {
           if (yield* ownerLevelListHasEntries(sql, input.orgId, def.id))
-            return yield* ownerOnly(
-              "Only the owner or a co-owner can archive a list that has entries.",
-            );
+            return yield* ownerOnly("Only an owner can archive a list that has entries.");
         }
       }
       const problem =
@@ -378,12 +371,12 @@ export const defineList = Effect.fn("KinMoney.defineList")(function* (
         )
           return yield* new KinChatError({
             reason: "not_allowed",
-            message: "Only the owner or a co-owner can make a list with amounts or money fields.",
+            message: "Only an owner can make a list with amounts or money fields.",
           });
         if (input.team === false)
           return yield* new KinChatError({
             reason: "not_allowed",
-            message: "Only the owner or a co-owner can make a private list.",
+            message: "Only an owner can make a private list.",
           });
       }
       // A person names the list on a form with no prefix field; `list_define`'s refusals tell an
@@ -505,7 +498,7 @@ export const money = Effect.fn("KinMoney.summary")(function* (
 
 const noMoney = new KinChatError({
   reason: "not_allowed",
-  message: "Only the owner or a co-owner can open Money for you.",
+  message: "Only an owner can open Money for you.",
 });
 /** The caller; for anyone besides the owner, only with the Money place or a project they lead. */
 const moneyReader = Effect.fn("KinMoney.reader")(function* (

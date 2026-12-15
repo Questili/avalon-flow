@@ -45,6 +45,7 @@ import {
   visibleOnKinEndpoint,
 } from "../../AgentSession.ts";
 import { SESSION_REFUSAL } from "../../Audience.ts";
+import { HELPER_SESSION_REFUSAL } from "../../helperTurn.ts";
 import { BILLS_REFUSAL } from "../../billsOnly.ts";
 import { TRIAGE_SEAT_INSTRUCTIONS } from "../../outsideTriage.ts";
 import { KinAgentSessionPolicy } from "../../sessionPolicy.ts";
@@ -2298,6 +2299,19 @@ it.effect(
         SESSION_REFUSAL.aborted,
       );
       yield* sql`DELETE FROM kin_wakeup_outside_reads WHERE wakeup_id = 'wake-owner'`;
+      // The turn started research helpers: its task reads on Kin's endpoint, and nothing else runs.
+      yield* sql`INSERT INTO kin_helper_batches (org_id, wakeup_id, agent_id, started_at,
+          deadline_at)
+        VALUES (${orgId}, 'wake-owner', ${agentId}, 0, 1)`;
+      assert.isUndefined(yield* denial(child, "mcp__t3-code__records_query", { register: "x" }));
+      assert.isUndefined(yield* denial(child, "ToolSearch", { query: "mail" }));
+      for (const [tool, toolInput] of [
+        ["Bash", shell],
+        ["Read", { file_path: "notes.md" }],
+        ["WebSearch", { query: "invented vendor" }],
+        ["WebFetch", { url: "https://example.com/docs" }],
+      ] as const)
+        expect.soft(yield* denial(child, tool, toolInput), tool).toBe(HELPER_SESSION_REFUSAL);
 
       // A teammate's turn: no child or grandchild ever gets a shell or T3's tools.
       for (const threadId of ["child-mate", "grandchild-mate"]) {

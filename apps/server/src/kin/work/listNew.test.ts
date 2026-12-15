@@ -186,7 +186,7 @@ describe("a list made with New list", () => {
               archived: true,
             }),
           ),
-          "Only the owner or a co-owner can archive a list that has entries.",
+          "Only an owner can archive a list that has entries.",
         );
         // Changing who sees the list stays owner-level.
         assert.strictEqual(
@@ -198,7 +198,7 @@ describe("a list made with New list", () => {
               team: false,
             }),
           ),
-          "Only the owner or a co-owner can change who sees a list.",
+          "Only an owner can change who sees a list.",
         );
 
         // Money columns, amounts, currency and private lists stay owner-level.
@@ -211,7 +211,7 @@ describe("a list made with New list", () => {
               amount: true,
             }),
           ),
-          "Only the owner or a co-owner can make a list with amounts or money fields.",
+          "Only an owner can make a list with amounts or money fields.",
         );
         assert.strictEqual(
           yield* refusal(
@@ -221,7 +221,7 @@ describe("a list made with New list", () => {
               fields: [{ label: "Price", type: "money" }],
             }),
           ),
-          "Only the owner or a co-owner can make a list with amounts or money fields.",
+          "Only an owner can make a list with amounts or money fields.",
         );
         assert.strictEqual(
           yield* refusal(
@@ -232,7 +232,7 @@ describe("a list made with New list", () => {
               team: false,
             }),
           ),
-          "Only the owner or a co-owner can make a private list.",
+          "Only an owner can make a private list.",
         );
         // Retiring a money field on an owner-shared list stays owner-level.
         const priced = yield* OwnerMoney.defineList(as(ownerId), {
@@ -256,7 +256,7 @@ describe("a list made with New list", () => {
               retireFields: ["cost"],
             }),
           ),
-          "Only the owner or a co-owner can change a list's money or private fields.",
+          "Only an owner can change a list's money or private fields.",
         );
         assert.strictEqual(
           yield* refusal(
@@ -267,7 +267,7 @@ describe("a list made with New list", () => {
               payments: true,
             }),
           ),
-          "Only the owner or a co-owner can change a list's payment settings.",
+          "Only an owner can change a list's payment settings.",
         );
       }).pipe(Effect.provide(layer)),
   );

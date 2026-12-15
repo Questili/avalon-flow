@@ -3926,7 +3926,7 @@ it.effect("a foreign credit question refuses a teammate's tap", () =>
       WHERE org_id = ${kin.orgId} AND person_id = 'zoya'`;
       assert.include(
         yield* kin.tap(kin.person("zoya"), widget.widgetId, "option-1", "record").pipe(Effect.flip),
-        { reason: "not_allowed", message: "Only the owner or a co-owner confirms money received." },
+        { reason: "not_allowed", message: "Only an owner confirms money received." },
       );
       assert.deepStrictEqual(yield* kin.payments(), []);
     }),
@@ -5047,7 +5047,7 @@ it.effect("a tap records a bank credit as the invoice's payment the matcher rank
         ).pipe(Effect.flip),
         {
           reason: "not_allowed",
-          message: "Only the owner or a co-owner can apply a client's credit.",
+          message: "Only an owner can apply a client's credit.",
         },
       );
       const unappliedInvoice = (yield* records.get(orgId, next.key))!;

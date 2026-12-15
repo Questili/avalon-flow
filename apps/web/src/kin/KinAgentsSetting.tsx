@@ -43,15 +43,16 @@ import type { KinWorkTarget } from "./useKinWork";
 
 /**
  * Settings → Agents, below the list: what new agents start on, how their chats read, then the
- * experiment that lets agents run on other providers. The owner and co-owners only.
+ * experiment that lets agents run on other providers. Host switches stay with owners.
  */
 export function KinAgentDefaultsSections(props: KinWorkTarget) {
-  if (!useKinOwnerLevel(props.environmentId)) return null;
+  const owner = useKinOwnerLevel(props.environmentId);
+  const canSet = useAtomValue(kinClient.agentDefaultsSet.permissionAtom(props.environmentId));
   return (
     <>
-      <CompanyDefault {...props} />
-      <ClearUpdates {...props} />
-      <OpenAiAgents {...props} />
+      {canSet ? <CompanyDefault {...props} /> : null}
+      {owner ? <ClearUpdates {...props} /> : null}
+      {owner ? <OpenAiAgents {...props} /> : null}
     </>
   );
 }
