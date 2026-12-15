@@ -32,6 +32,9 @@ import * as Organise from "./agentOrganise.ts";
 import { KinFilesSaveToolkit } from "./mcp/saveTool.ts";
 import { save, SaveInput, SaveResult } from "./agentSave.ts";
 import * as LeadWork from "../work/leadWork.ts";
+import { LISTS } from "../work/lists.ts";
+import { PRESET_IDS } from "../work/registers.ts";
+import { BUILT_IN_LISTS } from "../work/sensitiveReads.ts";
 import * as OwnerWork from "../work/ownerWork.ts";
 import { getMine } from "../tasksKey/tasks.ts";
 import * as KinEventQueue from "../lead/KinEventQueue.ts";
@@ -2010,6 +2013,11 @@ test("saving a file after reading a team list entry's amount confines it to owne
         yield* read;
       }
       assert.lengthOf(yield* marked, 0);
+      // A new built-in list or template fails here until someone decides whether it marks turns; "dates" is shaped by the company, so it does.
+      assert.deepStrictEqual(
+        [...BUILT_IN_LISTS].sort(),
+        [...Object.keys(LISTS), ...PRESET_IDS.filter((id) => id !== "dates")].sort(),
+      );
       const notesSaved = yield* save(turn.scope, {
         target: { parentId, name: "Meeting notes.txt" },
         text: "Met with Arjun",
