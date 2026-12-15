@@ -6,7 +6,7 @@ import { ownTypedTurn } from "../awaySet.ts";
 import { chooseWork, workReceipt, workStarted, type WorkControl } from "../workControl.ts";
 import { ownerZone } from "../../work/recordRows.ts";
 import * as CheckIns from "../../pulse/checkIns.ts";
-import { scheduledWake, withBriefStyle } from "../../pulse/briefPage.ts";
+import { plainBriefPage, scheduledWake, withBriefStyle } from "../../pulse/briefPage.ts";
 import { KinScheduled } from "../../scheduled/KinScheduled.ts";
 import { sha256Hex } from "../../shortHash.ts";
 import { capText } from "../../text.ts";
@@ -272,12 +272,16 @@ export const handlers = McpToolAccess.toLayer(KinLeadToolkit, {
         });
       const inputs = yield* pictureInputs(lead, lane.value.chatId, input.html);
       // A scheduled turn's page wears the house look, in its preview as when posted.
-      const html = (yield* scheduledWake(lead.orgId, wakeupId).pipe(
+      const scheduled = yield* scheduledWake(lead.orgId, wakeupId).pipe(
         Effect.orElseSucceed(() => false),
-      ))
-        ? withBriefStyle(input.html)
-        : input.html;
-      const preview = yield* reviewVisual(wakeupId, { ...input, html }, inputs);
+      );
+      const html = scheduled ? withBriefStyle(input.html) : input.html;
+      const preview = yield* reviewVisual(
+        wakeupId,
+        { ...input, html },
+        inputs,
+        scheduled && plainBriefPage(input.html),
+      );
       if (preview !== null) return preview;
       const page = {
         title: input.title,

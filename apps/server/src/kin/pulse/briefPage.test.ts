@@ -1,0 +1,51 @@
+import { kinVisualPageDocument } from "@t3tools/shared/kinVisual";
+import { assert, it } from "@effect/vitest";
+
+import { pageText, plainBriefPage, withBriefStyle } from "./briefPage.ts";
+
+const SHEET = '<style id="kin-brief">';
+
+it.each([
+  ["plain sections", "<section><h2>Done</h2><p>W-12</p></section>", "<!doctype html>"],
+  ["a doctype", "<!DOCTYPE html><html><body><h2>Done</h2></body></html>", "<!DOCTYPE html>"],
+  ["a doctype after a byte-order mark", "﻿<!doctype html><h2>Done</h2>", "﻿<!doctype html>"],
+  [
+    "<html> with no doctype",
+    '<html lang="en"><head></head><body><h2>Done</h2></body></html>',
+    "<!doctype html>",
+  ],
+])("puts the house sheet behind the doctype of a page with %s", (_, html, doctype) => {
+  const page = withBriefStyle(html);
+  assert.isTrue(page.startsWith(doctype + SHEET));
+  assert.strictEqual(page.split(SHEET).length, 2);
+  assert.strictEqual(withBriefStyle(page), page);
+  // What a reader is served keeps a leading doctype, so the page never draws in quirks mode.
+  assert.isTrue(kinVisualPageDocument(page).startsWith("<!doctype html><script>"));
+});
+
+it.each([
+  ["tags", "<h2>Money</h2><p>INV-1 <b>late</b></p>", ["Money", "INV-1", "late"], []],
+  [
+    "script and style bodies",
+    "<style>p{x}</style><SCRIPT>zq<b</SCRIPT >Corran",
+    ["Corran"],
+    ["p{x}", "zq"],
+  ],
+  ["a tag that only starts like script", "<scripts>Corran</scripts>", ["Corran"], []],
+  ["an unclosed tag", "Corran <p class=", ["Corran"], ["class"]],
+  ["an unclosed script", "Corran<script>never", ["Corran"], ["never"]],
+  ["many opens", `Corran${"<script".repeat(2000)}`, ["Corran"], ["script"]],
+])("reads a page's words past %s", (_, html, kept, gone) => {
+  const words = pageText(html);
+  for (const word of kept) assert.include(words, word);
+  for (const word of gone) assert.notInclude(words, word);
+});
+
+it.each([
+  ["<section><h2>Done</h2><table><tr><td>W-12</td></tr></table></section>", true],
+  ["<style>h2{color:red}</style><h2>Done</h2>", false],
+  ['<h2 STYLE ="color:red">Done</h2>', false],
+  ["<h2>Done</h2><script>1</script>", false],
+])("previews a scheduled page unless only the house sheet draws it: %s", (html, plain) => {
+  assert.strictEqual(plainBriefPage(html), plain);
+});

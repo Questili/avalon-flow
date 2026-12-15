@@ -24,9 +24,55 @@ const BRIEF_PAGE_STYLE =
   "*{animation:none!important;transition:none!important}" +
   "</style>";
 
-/** The page with the house sheet ahead of the agent's own markup, once. */
-export const withBriefStyle = (html: string) =>
-  html.includes('<style id="kin-brief">') ? html : `${BRIEF_PAGE_STYLE}${html}`;
+const LEADING_DOCTYPE = /^\uFEFF?\s*<!doctype[^>]*>/i;
+
+/**
+ * The page with the house sheet ahead of the agent's own markup, once, behind a doctype: a sheet
+ * ahead of the doctype would leave the served page in quirks mode (`kinVisualPageDocument` keeps
+ * only a leading one). The parser puts a sheet before `<html>` or `<head>` in the head.
+ */
+export const withBriefStyle = (html: string) => {
+  if (html.includes('<style id="kin-brief">')) return html;
+  const doctype = LEADING_DOCTYPE.exec(html)?.[0];
+  return `${doctype ?? "<!doctype html>"}${BRIEF_PAGE_STYLE}${html.slice(doctype?.length ?? 0)}`;
+};
+
+/** A page that only the house sheet styles and nothing runs in: it draws the same every day. */
+export const plainBriefPage = (html: string) => !/<style|<script|\sstyle\s*=/i.test(html);
+
+const tagAt = (html: string, at: number, name: string) =>
+  html.slice(at, at + name.length).toLowerCase() === name &&
+  !/[\w-]/.test(html[at + name.length] ?? "");
+
+/**
+ * A page's words: tags, and script and style bodies, left out in one pass over a page of up to
+ * `KIN_VISUAL_MAX_BYTES`. Each search starts where the last ended; an unclosed tag ends the text.
+ */
+export const pageText = (html: string) => {
+  let out = "";
+  let at = 0;
+  while (at < html.length) {
+    const open = html.indexOf("<", at);
+    if (open === -1) return out + html.slice(at);
+    out += `${html.slice(at, open)} `;
+    const close = html.indexOf(">", open);
+    if (close === -1) return out;
+    at = close + 1;
+    const body = tagAt(html, open + 1, "script")
+      ? "script"
+      : tagAt(html, open + 1, "style")
+        ? "style"
+        : null;
+    if (body === null) continue;
+    let end = html.indexOf("</", at);
+    while (end !== -1 && !tagAt(html, end + 2, body)) end = html.indexOf("</", end + 2);
+    if (end === -1) return out;
+    const shut = html.indexOf(">", end);
+    if (shut === -1) return out;
+    at = shut + 1;
+  }
+  return out;
+};
 
 /** Whether a schedule woke this turn: a check-in (anyone's) or a scheduled run. */
 export const scheduledWake = Effect.fn("KinBriefPage.scheduledWake")(function* (

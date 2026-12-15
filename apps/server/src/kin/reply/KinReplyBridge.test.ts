@@ -1914,6 +1914,8 @@ it.effect.each<{
         VALUES (${owner.orgId}, 'f_testpage01', ${wakeupId}, ${lead.agentId}, ${chatId}, 'visual',
           ${JSON.stringify({ _tag: "visual", title: "Tuesday morning", attachmentId: "kin-page-1", height: 360 })},
           'kin-visual:page', 'kin-page-1', 0)`;
+      // An earlier day's miss: this page clears it.
+      whyHealthState(sql).pageMisses.set(owner.orgId, { count: 2, since: 0 });
     }
     fake.items = row.written.map((body, index) => text(`t${index}`, index + 1, body, runId));
     if (row.skip === true) yield* bridge.skip({ orgId: owner.orgId, wakeupId });

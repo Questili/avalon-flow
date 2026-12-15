@@ -46,7 +46,7 @@ import {
 import * as Clock from "effect/Clock";
 import * as FileSystem from "effect/FileSystem";
 import { KinAttachmentStore } from "../chat/KinAttachmentStore.ts";
-import { scheduledWake } from "../pulse/briefPage.ts";
+import { pageText, scheduledWake } from "../pulse/briefPage.ts";
 import { whyHealthState } from "../why/healthState.ts";
 import * as Duration from "effect/Duration";
 import * as Context from "effect/Context";
@@ -973,10 +973,7 @@ const make = Effect.gen(function* () {
           AND chat_id = ${wake.lane.chatId} AND kind = 'visual' AND attachment_id IS NOT NULL`;
       const stored = yield* pages.value.stored(rows.map((row) => row.id));
       const texts = yield* Effect.forEach(stored, (file) => files.value.readFileString(file.path));
-      return texts
-        .join(" ")
-        .replace(/<(script|style)\b[\s\S]*?<\/\1\s*>/gi, " ")
-        .replace(/<[^>]*>/g, " ")
+      return pageText(texts.join(" "))
         .replace(/&nbsp;/gi, " ")
         .replace(/&amp;/gi, "&");
     },
@@ -986,9 +983,14 @@ const make = Effect.gen(function* () {
   // repair above), and Health counts the miss.
   const notePageMiss = Effect.fn("KinReplyBridge.notePageMiss")(
     function* (wake: Wake) {
-      if (!wake.replied || !(yield* scheduledWake(wake.orgId, wake.wakeupId))) return;
-      if (yield* postedPage(wake)) return;
+      if (!(yield* scheduledWake(wake.orgId, wake.wakeupId))) return;
       const misses = whyHealthState(sql).pageMisses;
+      // A later page clears the count, as the pulse's next good run clears its error.
+      if (yield* postedPage(wake)) {
+        misses.delete(wake.orgId);
+        return;
+      }
+      if (!wake.replied) return;
       const now = yield* Clock.currentTimeMillis;
       const before = misses.get(wake.orgId);
       misses.set(wake.orgId, { count: (before?.count ?? 0) + 1, since: before?.since ?? now });
