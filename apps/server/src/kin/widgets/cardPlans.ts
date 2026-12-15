@@ -664,7 +664,29 @@ const CharacterPlan = Schema.Struct({
 });
 export type CharacterPlan = typeof CharacterPlan.Type;
 export const isCharacterPlan = Schema.is(CharacterPlan);
+const FilingPlan = Schema.Struct({
+  kind: Schema.Literal("filing"),
+  apply: Schema.Boolean,
+  wakeupId: Schema.String,
+  agentId: Schema.String,
+  people: Schema.Array(KinPersonId),
+  seal: Schema.String,
+  changes: Schema.Array(
+    Schema.Union([
+      Schema.Struct({
+        op: Schema.Literal("make"),
+        id: Schema.String,
+        parentId: Schema.String,
+        name: Schema.String,
+      }),
+      Schema.Struct({ op: Schema.Literal("rename"), id: Schema.String, name: Schema.String }),
+      Schema.Struct({ op: Schema.Literal("move"), id: Schema.String, toId: Schema.String }),
+    ]),
+  ),
+});
+export type FilingPlan = typeof FilingPlan.Type;
 export const CardPlan = Schema.Union([
+  FilingPlan,
   Schema.Struct({
     kind: Schema.Literal("space_archive"),
     personId: KinPersonId,
