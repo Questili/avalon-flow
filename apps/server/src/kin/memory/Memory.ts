@@ -1721,7 +1721,9 @@ const make = Effect.gen(function* () {
           const slots = yield* readScopeFiles(orgId, KIN_SCOPE_COMPANY);
           const files = new Map([...slots].map(([file, entry]) => [file, entry.content] as const));
           const { items } = yield* parseItems(orgId, files, undefined, true);
-          return new Set(items.map((item) => item.head.id));
+          // A slot erased when its person left still holds its path, so its id stays taken.
+          const paths = [...files.keys()].flatMap((file) => /([^/]+)\.md$/.exec(file)?.[1] ?? []);
+          return new Set([...items.map((item) => item.head.id), ...paths]);
         }),
       ),
     ),

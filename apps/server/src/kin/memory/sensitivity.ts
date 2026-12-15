@@ -214,10 +214,9 @@ const teamCanKnow = (item: Shown, labels: StoredLabels) =>
  */
 export const reaches = (audience: TurnAudience, item: Shown, labels: StoredLabels) =>
   audience === "owner_only" ||
-  // Private to one person: only a view of theirs holds it (`Memory.parseItems`).
-  item.head.private_to !== undefined ||
-  (labels.teamMemory &&
-    teamCanKnow(item, labels) &&
+  // Private to one person: only a view of theirs holds it (`Memory.parseItems`). Forgotten or
+  // replaced, it is gone for them as for the team.
+  ((item.head.private_to !== undefined || (labels.teamMemory && teamCanKnow(item, labels))) &&
     (item.head.invalid_at ?? null) === null &&
     (item.head.superseded_by ?? null) === null);
 

@@ -364,6 +364,20 @@ it.effect("a turn that read a teammate's own mailbox saves memory private to the
     const refused = yield* write(leads.a, teamNote.head.id).pipe(Effect.flip);
     assert.include(refused.message, "Save what you meant as a new item");
     assert.lengthOf(staged, 1);
+    // Review: one she had forgotten or replaced came back as current; now it is gone for her too.
+    const hers = {
+      head: head("own-mail-note", { private_to: KinPersonId.make("fixture-member") }),
+      body: "Invented.\n",
+    };
+    assert.lengthOf(yield* reaching(orgId, "shared", [hers]), 1);
+    for (const gone of [
+      { invalid_at: "2026-12-01" },
+      { superseded_by: KinMemoryItemId.make("newer") },
+    ])
+      assert.deepStrictEqual(
+        yield* reaching(orgId, "shared", [{ ...hers, head: { ...hers.head, ...gone } }]),
+        [],
+      );
   }).pipe(Effect.provide(withTeamMemory({}))),
 );
 

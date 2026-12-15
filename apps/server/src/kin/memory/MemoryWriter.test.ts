@@ -351,7 +351,7 @@ it.effect("stripQuotes forgets pins after a committed erasure even if the next s
 );
 
 it.effect("leaverChatOwn atomically purges departing person's private memory scope", () =>
-  withWriterEnv(({ store, sql }) =>
+  withWriterEnv(({ store, sql, memory }) =>
     Effect.gen(function* () {
       const privateScope = kinPrivateScopeId(leaverA);
       yield* store.write(
@@ -402,6 +402,8 @@ it.effect("leaverChatOwn atomically purges departing person's private memory sco
       // Only the emptied text is left: both versions that held their words are gone.
       const kept = yield* store.history(theirs, company);
       expect(kept.map((version) => version.byKind)).toEqual(["system"]);
+      // Review: its emptied slot keeps the id taken, so a new item never lands on it.
+      expect((yield* memory.takenIds!(orgA)).has("own-mail")).toBe(true);
     }),
   ),
 );
