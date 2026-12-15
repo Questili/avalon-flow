@@ -839,6 +839,57 @@ it.live(
   },
 );
 
+it.live("a dream holds back an item private to one person like an outside-stamped one", () => {
+  const privateDecision = fixtureItem({
+    id: "clm-private",
+    kind: "claim",
+    said_by: "owner",
+    title: "INVENTED-PRIVATE-DREAM-905",
+    private_to: "person-arjun",
+  });
+  return fixture(
+    ({ hooks }) =>
+      Effect.gen(function* () {
+        const fs = yield* FileSystem.FileSystem;
+        const before = yield* (yield* Writer.MemoryWriter).dreamBase(orgId);
+        const originalBytes = before.files.get("claims/private.md")?.toString("utf8");
+        let stubText = "";
+        let indexText = "";
+        hooks.extracted = (workspace) =>
+          Effect.gen(function* () {
+            stubText = yield* fs.readFileString(`${workspace}/claims/private.md`);
+            indexText = yield* fs.readFileString(`${workspace}/INDEX.md`);
+            yield* fs.writeFileString(`${workspace}/claims/private.md`, newClaim());
+            const dream = JSON.parse(dreamJson());
+            dream.changes.push({ path: "claims/private.md", sources: [ownerRef] });
+            yield* fs.writeFileString(`${workspace}/.kin-dream/dream.json`, JSON.stringify(dream));
+          }).pipe(Effect.orDie);
+        const outcome = yield* (yield* DreamRunner.DreamRunner).run(orgId, {
+          full: true,
+          ownerDate: "2026-11-08",
+        });
+        expect(outcome._tag).toBe("succeeded");
+        if (outcome._tag !== "succeeded") return;
+        expect(stubText).toBe("held back, do not edit\n");
+        expect(indexText).not.toContain("INVENTED-PRIVATE-DREAM-905");
+        expect(outcome.leftOut).toContain("Left out claims/private.md: held back from this dream");
+        const after = yield* (yield* Writer.MemoryWriter).dreamBase(orgId);
+        expect(after.files.get("claims/private.md")?.toString("utf8")).toBe(originalBytes);
+      }),
+    {
+      "claims/private.md": privateDecision,
+      "INDEX.md": [
+        `As of ${timestamp}`,
+        "",
+        "## Other memory",
+        "- [claim] INVENTED-PRIVATE-DREAM-905 (claims/private.md)",
+        "- [claim] Existing (claims/existing.md)",
+        "",
+      ].join("\n"),
+    },
+  );
+});
+
 it.live("dream recovery removes recorded scratch and refuses a symlinked dreams folder", () =>
   fixture(({ root, turns }) =>
     Effect.gen(function* () {

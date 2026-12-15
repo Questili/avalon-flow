@@ -37,6 +37,7 @@ import { chatAsker } from "../lead/Audience.ts";
 import { directKey } from "../lead/LeadAccess.ts";
 import { resolveLead } from "../lead/LeadMemory.ts";
 import { readablePrivately } from "../connections/privateCarry.ts";
+import { holdPrivateShare } from "../lead/privateShare.ts";
 import { chatMessagesShown, turnAllTypedByPerson } from "../lead/OutsideContent.ts";
 import { endCarry } from "../lead/sessionCarry.ts";
 import { KinLevelGate } from "../lead/LevelGate.ts";
@@ -298,6 +299,16 @@ export const handlers = McpToolAccess.toLayer(KinChatToolkit, {
           reason: "not_found",
           message: "Avalon Flow record not found.",
         });
+      // After someone's own mailbox, words for a chat others read wait on that person's Send card.
+      if (agent.turnWakeupId !== undefined) {
+        const held = yield* holdPrivateShare(
+          { ...agent, wakeupId: agent.turnWakeupId },
+          { chatId: plan.chatId },
+          input.body,
+        ).pipe(Effect.provideContext(services), Effect.mapError(failure));
+        if (held !== undefined)
+          return yield* new KinChatError({ reason: "not_allowed", message: held.note });
+      }
       return yield* post(
         agent,
         {

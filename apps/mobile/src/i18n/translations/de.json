@@ -8615,7 +8615,16 @@
   "4b67394f3211c938": [["count"], " Einträge nach ", ["folder"], " kopiert"],
   "7533ad3bccabda9f": [["name"], " in den Papierkorb verschoben"],
   "83a3c98711e702bc": [["count"], " Einträge in den Papierkorb verschoben"],
-  "b442b47cd14814b9": [["count"], " Einträge wiederhergestellt"],
+  "9f97e24d9c47cf5e": [
+    [
+      "count",
+      "plural",
+      {
+        "one": [["count"], " Eintrag wiederhergestellt"],
+        "other": [["count"], " Einträge wiederhergestellt"]
+      }
+    ]
+  ],
   "3998b1cd08043040": [
     ["name"],
     " in ",

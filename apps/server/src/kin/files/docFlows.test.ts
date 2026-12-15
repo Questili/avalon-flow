@@ -494,6 +494,75 @@ describe("A doc renamed, moved, deleted and brought back in Files", () => {
       assert.strictEqual(undone.version.file?.name, beforeFile.name);
     }),
   );
+
+  flowTest(
+    "tells teammates which doc actions are allowed and lets an owner undo a doc's own owners-only file label",
+    () =>
+      Effect.gen(function* () {
+        const { files } = yield* seedFlow;
+        yield* files.syncDocs(orgId);
+        const sql = yield* SqlClient.SqlClient;
+
+        // Item 1: teammate on Company/Unfiled docs gets can={rename:false,move:false,trash:false};
+        // project lead on their own project doc has all three allowed (can omitted).
+        const d1 = (yield* itemOf("D-1")).fileId;
+        const d2 = (yield* itemOf("D-2")).fileId;
+        const d4 = (yield* itemOf("D-4")).fileId;
+        const memberD1 = yield* files.get(orgId, tap(people.member), { id: d1 });
+        assert.deepStrictEqual(memberD1.item.doc?.can, {
+          rename: false,
+          move: false,
+          trash: false,
+        });
+        const memberD2 = yield* files.get(orgId, tap(people.member), { id: d2 });
+        assert.deepStrictEqual(memberD2.item.doc?.can, {
+          rename: false,
+          move: false,
+          trash: false,
+        });
+        const leadD4 = yield* files.get(orgId, tap(people.lead), { id: d4 });
+        assert.isUndefined(leadD4.item.doc?.can);
+        const ownerD1 = yield* files.get(orgId, owner, { id: d1 });
+        assert.isUndefined(ownerD1.item.doc?.can);
+
+        // Item 3: moving D-4 into Company keeps it to owners via kin_files.audience = 'owners'.
+        yield* Docs.fileByHand(orgId, rhea, { key: "D-4" }, { _tag: "company" });
+        assert.strictEqual((yield* itemOf("D-4")).audience, "owners");
+        assert.strictEqual(
+          (yield* failure(OwnerDocs.get(asPerson(people.member), { orgId, key: key("D-4") })))
+            .reason,
+          "not_found",
+        );
+
+        // Owner sees it as private (NOT sensitiveInherited) so "Mark as not private" is offered.
+        const keptDoc = yield* OwnerDocs.get(asPerson(rhea), { orgId, key: key("D-4") });
+        assert.isTrue(keptDoc.sensitive);
+        assert.isUndefined(keptDoc.sensitiveInherited);
+        const keptFile = yield* files.get(orgId, owner, { id: d4 });
+        assert.strictEqual(keptFile.item.audience, "owners");
+        assert.isTrue(keptFile.item.narrower);
+
+        // Owner tapping "Mark as not private" clears kin_files.audience so teammates can read it.
+        const unlabelled = yield* OwnerDocs.label(asPerson(rhea), {
+          orgId,
+          key: key("D-4"),
+          sensitive: false,
+        });
+        assert.isFalse(unlabelled.sensitive);
+        assert.isUndefined(unlabelled.sensitiveInherited);
+        assert.isNull((yield* itemOf("D-4")).audience);
+        assert.strictEqual(
+          (yield* OwnerDocs.get(asPerson(people.member), { orgId, key: key("D-4") })).key,
+          "D-4",
+        );
+
+        // A doc under a sensitive client still stays sensitiveInherited (not undoable from the doc).
+        yield* sql`UPDATE kin_records SET sensitive = 1, marked_by_person_id = ${rhea}
+          WHERE org_id = ${orgId} AND record_id = 'c1'`;
+        const inheritedDoc = yield* OwnerDocs.get(asPerson(rhea), { orgId, key: key("D-3") });
+        assert.isTrue(inheritedDoc.sensitiveInherited);
+      }),
+  );
 });
 
 describe("Agents read and write docs by Files' rule", () => {

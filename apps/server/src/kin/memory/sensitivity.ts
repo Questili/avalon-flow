@@ -49,6 +49,7 @@ export const NEVER_SHARED_FIELDS = [
   "sensitive",
   "shared_by",
   "sender_mail_voice",
+  "private_to",
 ] as const satisfies ReadonlyArray<keyof MemoryItemHead>;
 
 /** A teammate's attribution, by the names kept when it was said; never their person or chat id. */
@@ -74,6 +75,7 @@ interface Labelled extends Pick<Projected, "kind" | "title" | "links"> {
   readonly sensitive?: boolean | undefined;
   readonly invalid_at?: string | null | undefined;
   readonly superseded_by?: string | null | undefined;
+  readonly private_to?: string | undefined;
 }
 /** An item as a turn would read it: its head and body. */
 export interface Shown {
@@ -212,8 +214,9 @@ const teamCanKnow = (item: Shown, labels: StoredLabels) =>
  */
 export const reaches = (audience: TurnAudience, item: Shown, labels: StoredLabels) =>
   audience === "owner_only" ||
-  (labels.teamMemory &&
-    teamCanKnow(item, labels) &&
+  // Private to one person: only a view of theirs holds it (`Memory.parseItems`). Forgotten or
+  // replaced, it is gone for them as for the team.
+  ((item.head.private_to !== undefined || (labels.teamMemory && teamCanKnow(item, labels))) &&
     (item.head.invalid_at ?? null) === null &&
     (item.head.superseded_by ?? null) === null);
 

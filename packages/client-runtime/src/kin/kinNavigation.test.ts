@@ -368,14 +368,8 @@ describe("kinSettingsGroups", () => {
       agents: true,
       rules: true,
     });
-    expect(delegated[1]?.pages).toEqual([
-      "agents",
-      "check-ins",
-      "rules",
-      "memory",
-      "connections",
-      "watches",
-    ]);
+    // What agents remember stays with owners: no handover opens Memory.
+    expect(delegated[1]?.pages).toEqual(["agents", "check-ins", "rules", "connections", "watches"]);
     expect(kinSettingsPageOf("team", delegated)).toBe("profile");
   });
 

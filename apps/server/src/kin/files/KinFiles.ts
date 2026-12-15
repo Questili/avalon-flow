@@ -1,4 +1,4 @@
-import type { KinOrgId } from "@t3tools/contracts";
+import type { KinOrgId, KinPersonId } from "@t3tools/contracts";
 import * as Clock from "effect/Clock";
 import * as Context from "effect/Context";
 import * as Duration from "effect/Duration";
@@ -75,6 +75,22 @@ export const layer = Layer.effectContext(
             Effect.asVoid,
           ),
         ),
+      ),
+      ownOwnersLabel: Effect.fn("KinDocFiling.ownOwnersLabel")(
+        (orgId: KinOrgId, recordId: string) =>
+          files.docHasOwnOwnersLabel(orgId, recordId).pipe(
+            Effect.catchCause(() => Effect.succeed(false)),
+            Effect.provideService(SqlClient.SqlClient, sql),
+          ),
+      ),
+      clearOwnersLabel: Effect.fn("KinDocFiling.clearOwnersLabel")(
+        (orgId: KinOrgId, personId: KinPersonId, recordId: string) =>
+          files.clearDocOwnersLabel(orgId, personId, recordId).pipe(
+            Effect.catchCause((cause) =>
+              Effect.logWarning("Kin couldn't clear a doc's owners-only label in Files.", cause),
+            ),
+            Effect.provideService(SqlClient.SqlClient, sql),
+          ),
       ),
     };
     return Context.make(KinFiles, files).pipe(Context.add(KinDocFiling, filing));

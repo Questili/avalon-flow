@@ -4700,7 +4700,16 @@
   "4b67394f3211c938": ["Skopiowano elementy (", ["count"], ") do ", ["folder"]],
   "7533ad3bccabda9f": ["Przeniesiono ", ["name"], " do kosza"],
   "83a3c98711e702bc": ["Przeniesiono elementy do kosza: ", ["count"]],
-  "b442b47cd14814b9": ["Przywrócono elementy: ", ["count"]],
+  "9f97e24d9c47cf5e": [
+    [
+      "count",
+      "plural",
+      {
+        "one": ["Przywrócono ", ["count"], " element"],
+        "other": ["Przywrócono elementy: ", ["count"]]
+      }
+    ]
+  ],
   "3998b1cd08043040": [
     "Przywrócono ",
     ["name"],
