@@ -1,4 +1,10 @@
-import { KIN_SCOPE_OWNERS, KinPersonId, type KinAgentId, type KinOrgId } from "@t3tools/contracts";
+import {
+  KIN_SCOPE_OWNERS,
+  KinPersonId,
+  type KinAgentId,
+  type KinHandoverThing,
+  type KinOrgId,
+} from "@t3tools/contracts";
 import * as Clock from "effect/Clock";
 import * as Effect from "effect/Effect";
 import * as SqlClient from "effect/sql/SqlClient";
@@ -274,6 +280,7 @@ const turnReach = Effect.fn("KinAudience.turnReach")(function* (turn: Turn) {
       ...new Set([...members, ...reach.readers.filter((person) => !behind.level.has(person))]),
     ].toSorted(),
     askers: behind.askers,
+    level: behind.level,
     owner: behind.owner,
   };
 });
@@ -494,8 +501,11 @@ export const chatAsker = Effect.fn("KinAudience.chatAsker")(function* (turn: Tur
  * reminders that woke it (`dueSetters`), and anyone whose words those may be (`also`); `unowned`
  * when one of them names no setter. Wider than `chatAsker` on purpose: more people only holds more.
  */
-const turnActors = Effect.fnUntraced(function* (turn: Turn) {
-  const behind = yield* peopleBehind(turn);
+const turnActors = Effect.fnUntraced(function* (
+  turn: Turn,
+  reach?: Effect.Success<ReturnType<typeof turnReach>>,
+) {
+  const behind = reach ?? (yield* peopleBehind(turn));
   if (behind === undefined) return undefined;
   const actors = new Set<string>(behind.askers);
   let unowned = false;
@@ -589,6 +599,28 @@ export const effectiveAudience = Effect.fn("KinAudience.effectiveAudience")(
     Effect.logWarning("Kin turn audience unavailable; treating the turn as shared", {
       cause,
     }).pipe(Effect.as<TurnAudience>("shared")),
+  ),
+);
+
+/** Every asker and reader, including scope readers, must hold the same handover now. */
+export const turnHolds = Effect.fn("KinAudience.turnHolds")(
+  function* (turn: Turn & { readonly sharedOnly?: true }, thing: KinHandoverThing, scope?: string) {
+    if (!turn.sharedOnly && (yield* effectiveAudience(turn)) === "owner_only") return true;
+    if (yield* aborted(turn)) return false;
+    const reach = yield* turnReach(turn);
+    if (reach === undefined || reach.people.length === 0) return false;
+    const actors = yield* turnActors(turn, reach);
+    if (actors === undefined || actors.unowned || actors.actors.size === 0) return false;
+    // Loading the handover service with the audience pulls provider setup into its own adapter.
+    const { holders } = yield* Effect.promise(() => import("../people/KinHandovers.ts"));
+    const allowed = yield* holders(turn.orgId, thing, scope);
+    return (
+      reach.people.every((person) => allowed.has(person)) &&
+      [...actors.actors].every((person) => allowed.has(KinPersonId.make(person)))
+    );
+  },
+  Effect.catchCause((cause) =>
+    Effect.logWarning("Kin turn handover unavailable", { cause }).pipe(Effect.as(false)),
   ),
 );
 
