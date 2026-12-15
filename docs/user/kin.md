@@ -308,7 +308,9 @@ clip, and passes it on.
 When an agent writes an outside address after reading something from outside, or when Avalon Flow
 can't tell whose words it came from, nothing is fetched on its own. You see **Load picture**,
 **Load video** or **Load audio** instead, and the server fetches it only when you tap. Your tap
-loads it for you alone, not for anyone else in the chat.
+loads it for you alone, not for anyone else in the chat. This holds for an address copied from
+the mail or page it read too; only one you or a teammate typed loads by itself. A link in such a
+message shows the website it really goes to next to its words.
 
 Everywhere else, such as Files and coding threads, outside pictures, video and audio show as plain
 links and never load in place.
