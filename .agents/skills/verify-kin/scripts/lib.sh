@@ -66,7 +66,8 @@ clock_moved_minutes() {
 now_ms() {
   local moved
   moved="$(clock_moved_minutes)" || exit 1
-  echo $(($(date +%s%3N) + moved * 60000))
+  # Node, not `date +%s%3N`: BSD date (macOS) prints a literal "3N".
+  echo $(($(node -e 'process.stdout.write(String(Date.now()))') + moved * 60000))
 }
 # A zone whose wall clock reads hour $1 at the instance's now (Etc/GMT-N is UTC+N).
 zone_at() {
