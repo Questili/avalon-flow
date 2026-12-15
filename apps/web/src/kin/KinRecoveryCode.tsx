@@ -112,10 +112,11 @@ function KinRecoveryCodeSection(props: Target) {
           title={m(KIN_RECOVERY_COPY.shownTitle)}
           detail={code === null ? m(KIN_RECOVERY_COPY.none) : kinRecoveryCodeLine(code, now, m)}
           control={
-            <div className="flex gap-2">
+            <div className="flex flex-wrap justify-end gap-2">
               {code === null ? null : (
                 <Button
-                  size="xs"
+                  size="xs-multiline"
+                  className="max-w-full"
                   variant="ghost"
                   disabled={busy}
                   onClick={() => setAsked("remove")}
@@ -124,7 +125,8 @@ function KinRecoveryCodeSection(props: Target) {
                 </Button>
               )}
               <Button
-                size="xs"
+                size="xs-multiline"
+                className="max-w-full"
                 variant="outline"
                 disabled={busy}
                 aria-busy={busy}
