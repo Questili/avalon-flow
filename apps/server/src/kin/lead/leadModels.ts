@@ -94,25 +94,24 @@ export const modelLabel = (
  */
 export const hasFinalModelList = (provider: ServerProvider) => {
   if (provider.models.length === 0) return false;
-  if (kinProviderFacts(provider.driver) === undefined) return true;
+  const facts = kinProviderFacts(provider.driver);
+  if (facts === undefined) return true;
   if (
     !provider.enabled ||
     !provider.installed ||
     provider.status !== "ready" ||
-    // An ACP agent with no sign-in stays "unknown" after its full check.
+    // A provider with no sign-in of its own stays "unknown" after its full check.
     provider.auth.status === "unauthenticated" ||
     provider.availability === "unavailable"
   )
     return false;
-  // Before its first full check an ACP agent lists one placeholder, "default", as ready.
-  if (provider.driver === "acpRegistry") return provider.nativeSessions !== undefined;
-  // Claude marks every first-party list incomplete; only an endpoint's own models can be missing.
-  if (provider.driver === "claudeAgent")
-    return !(
-      provider.modelsIncomplete === true &&
-      (provider.auth.type === "customEndpoint" || provider.auth.type === "bedrock")
-    );
-  return true;
+  if (facts.modelList?.afterFullCheck === true && provider.nativeSessions === undefined)
+    return false;
+  return !(
+    provider.modelsIncomplete === true &&
+    provider.auth.type !== undefined &&
+    (facts.modelList?.incompleteOn?.includes(provider.auth.type) ?? false)
+  );
 };
 
 export const providerModelProblem = (
