@@ -867,7 +867,7 @@ it("an entry without check can't be defined", () => {
   );
 });
 
-it("who may tap each action is the owner level, but for a task's own people", () => {
+it("who may tap each action is the owner level, but for a task's own people and a payer's own cost", () => {
   assert.deepStrictEqual(
     Object.fromEntries(
       [...CATALOGUE].map(([name, entry]) => [name, [entry.tapper, entry.protected]]),
@@ -891,7 +891,7 @@ it("who may tap each action is the owner level, but for a task's own people", ()
       "money.mark_bill_paid": ["owner_level", true],
       "money.correct_payment": ["owner_level", true],
       "money.invoice_amount": ["owner_level", true],
-      "money.owed_expense": ["owner_level", true],
+      "money.owed_expense": ["turn_people", true],
       "money.repay_partner": ["owner_level", true],
       "mail.send": ["owner_level", true],
       "mail.cancel": ["owner_level", true],

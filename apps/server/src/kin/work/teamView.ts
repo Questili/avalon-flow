@@ -29,6 +29,7 @@ import { targetless } from "../numbers/numberRows.ts";
 import { approvedDocOrigin } from "../questions/approval.ts";
 import { LISTS, TEAM_LIST_RESERVED } from "./lists.ts";
 import { listDef, sensitiveKeys } from "./registers.ts";
+import { FUNDED_BY } from "./reimbursement.ts";
 import {
   inheritedSensitive,
   iso,
@@ -656,7 +657,7 @@ const inScope = (sql: SqlClient.SqlClient, personId: KinPersonId | Statement.Fra
  * What someone still in the company reads beside their scopes, whatever the scope: a task they
  * hold, are on, attend, marked private, or made or gave unlabelled; what is unlabelled in a
  * project they lead, with its client and contacts; their own unlabelled entry on a team list
- * from before it opened.
+ * from before it opened; an unlabelled expense they paid themselves (`owedExpense.ts`).
  */
 const ownPart = (sql: SqlClient.SqlClient, personId: KinPersonId | Statement.Fragment) =>
   sql`(EXISTS (SELECT 1 FROM kin_people ap WHERE ap.org_id = r.org_id
@@ -668,7 +669,9 @@ const ownPart = (sql: SqlClient.SqlClient, personId: KinPersonId | Statement.Fra
         OR r.assigned_by_person_id = ${personId}))))
     OR (NOT ${scopeLabelled(sql)} AND NOT ${bankRow(sql)} AND ${inLedProject(sql, personId)})
     OR (${onTeamList(sql)} AND r.sensitive = 0 AND NOT ${inheritedSensitive(sql)}
-      AND r.created_by_kind = 'person' AND r.created_by_id = ${personId})))`;
+      AND r.created_by_kind = 'person' AND r.created_by_id = ${personId})
+    OR (r.register_id = 'expenses' AND NOT ${scopeLabelled(sql)} AND NOT ${bankRow(sql)}
+      AND json_extract(r.fields_json, ${`$.${FUNDED_BY}`}) = 'person:' || ${personId})))`;
 
 /**
  * `personSees` for a record that is not a doc: tasks, clients, projects, list entries. Its scope

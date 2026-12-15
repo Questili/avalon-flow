@@ -102,7 +102,9 @@ export const proposeMoney = (
       const action = select(input);
       if ("refusal" in action) return yield* refuseAsk(action.refusal);
       const asks = yield* KinAsks;
-      const { target, direct } = yield* askRecipient(lead, chatId, input.to, true);
+      // What someone paid is put to them, teammate or not: every other kind to the owner level.
+      const owed = action.kind === "owed_expense";
+      const { target, direct } = yield* askRecipient(lead, chatId, input.to, !owed);
       const request = askRequest(lead, chatId, target, "money_propose", input);
       const previous = yield* asks.retry(request);
       if (previous !== undefined) {

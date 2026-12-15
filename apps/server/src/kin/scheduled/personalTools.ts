@@ -126,6 +126,8 @@ export const PERSONAL_RUN_TOOLS = new Map<
     "kin_chat_post",
     "kin_widget_upsert",
     "kin_ask",
+    // Their own expense card, like any ask, waits for them to ask in their own chat.
+    "money_propose",
     "kin_react",
     "message_withdraw",
     "message_replace",

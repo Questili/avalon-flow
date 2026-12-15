@@ -135,6 +135,11 @@ const connectionToolAllowed: Condition = Effect.fnUntraced(function* (turn, args
   return (yield* turnMailboxes(turn)).rows.length > 0;
 });
 
+/** Only a cost the person paid themselves, on a card to them in their own direct chat. */
+const ownExpense: Condition = Effect.fnUntraced(function* (turn, args) {
+  return field(args, "kind") === "owed_expense" && (yield* ownDirectTurn(turn, args));
+});
+
 /** One person explicitly asked in chat (by message or card tap) in this turn. */
 const spaceAsker: Condition = Effect.fnUntraced(function* (turn) {
   return (yield* chatAsker(turn)) !== null;
@@ -173,7 +178,6 @@ const ownerLevelTools = {
   // Defining a list, payments and the company profile are the owner's (design 9.3, 4.9).
   list_define: "refused",
   payment_record: "refused",
-  money_propose: "refused",
   money_query: "refused",
   budget_set: "refused",
   company_profile: "refused",
@@ -208,6 +212,8 @@ export const SHARED_TOOLS = {
   kin_chat_post: inTurnChat,
   kin_widget_upsert: inTurnChat,
   kin_ask: "allowed",
+  // The rest of Money is the owner level's; `owedExpense.ts` puts the card to the payer alone.
+  money_propose: ownExpense,
   kin_send: "allowed",
   kin_skip: "allowed",
   kin_react: "allowed",

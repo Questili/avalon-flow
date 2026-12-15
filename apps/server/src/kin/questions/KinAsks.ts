@@ -42,6 +42,7 @@ import {
   canChatAudienceReadWidget,
   canPersonReadCard,
   canPersonReadChoiceWidget,
+  ownExpenseWidget,
   sendAskLine,
 } from "../chat/privateCards.ts";
 import { KinChatRepository } from "../chat/KinChatRepository.ts";
@@ -75,6 +76,7 @@ import {
   isMailAskPlan,
   isMoneyAskPlan,
   isStalePlan,
+  ownExpenseCard,
   staleRetell,
   planFor,
   sealPlans,
@@ -380,14 +382,19 @@ const mayAnswerRole = Effect.fn("KinAsks.mayAnswerRole")(function* (
   if (ask.recipient === "person" && ask.personId !== personId) return false;
   if ((yield* personName(ask.orgId, personId)) === undefined) return false;
   if (ask.protected !== 0 || ask.recipient !== "person")
-    return yield* ownerLevel(ask.orgId, personId);
+    return (
+      (yield* ownerLevel(ask.orgId, personId)) ||
+      // Below the owner level, only a card for a cost its own person paid (`owedExpense.ts`).
+      (ask.recipient === "person" && (yield* ownExpenseWidget(ask.orgId, personId, ask.widgetId)))
+    );
   return true;
 });
 
 const mayAnswer = Effect.fn("KinAsks.mayAnswer")(function* (ask: AskRow, personId: KinPersonId) {
   if (!(yield* mayAnswerRole(ask, personId))) return false;
-  if (ask.protected !== 0 || ask.recipient !== "person") return true;
   if (yield* ownerLevel(ask.orgId, personId)) return true;
+  if (ask.protected !== 0 || ask.recipient !== "person")
+    return yield* canPersonReadChoiceWidget(ask.orgId, personId, ask.widgetId);
   return yield* canPersonReadChoiceWidget(ask.orgId, personId, ask.widgetId);
 });
 
@@ -1038,7 +1045,18 @@ const make = Effect.gen(function* () {
       (card.extras?.send !== undefined && !(input.source === "host" && sendsMail(card)))
     )
       return yield* invalid("This action can't run from an ask.");
-    if (protectedAsk && !(yield* ownerLevel(orgId, personId))) return yield* notAllowed;
+    if (
+      protectedAsk &&
+      !(
+        !owner &&
+        ownExpenseCard(
+          plans.map((one) => one?.plan),
+          personId,
+        )
+      ) &&
+      !(yield* ownerLevel(orgId, personId))
+    )
+      return yield* notAllowed;
     if (!owner && !(yield* ownerLevel(orgId, personId))) {
       const preview = yield* buildCard(card, { owner: false, protectedAsk });
       const readable = yield* canPersonReadCard({

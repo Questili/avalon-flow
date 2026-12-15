@@ -184,6 +184,15 @@ export const OPERATION_REGISTRY = {
     transactional: true,
     humanOnly: true,
   },
+  /** A cost its own payer confirms on their card, owner or teammate (`owedExpense.ts`). */
+  "money.own_expense": {
+    name: "money.own_expense",
+    rpcTag: "kin.widgets.act",
+    access: "person",
+    mark: "change",
+    transactional: true,
+    humanOnly: true,
+  },
   "bills.keep": {
     name: "bills.keep",
     rpcTag: "kin.bills.keepRead",

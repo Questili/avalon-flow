@@ -20,6 +20,7 @@ import { markOutside } from "../lead/OutsideContent.ts";
 import { KinAsks } from "../questions/KinAsks.ts";
 import {
   agentId,
+  arjun,
   askTurn,
   groupId,
   layer,
@@ -31,10 +32,12 @@ import {
   threadId,
   zoya,
 } from "../questions/KinAsks.testkit.ts";
+import { toolAdmitted } from "../lead/SharedTools.ts";
 import { proposeMoney } from "./moneyPropose.ts";
 import { partnersOwed } from "./partnersOwed.ts";
 import { presetList } from "./registers.ts";
 import { REPAYMENT_FIELDS_UNAVAILABLE } from "./reimbursement.ts";
+import { viewVisible } from "./teamView.ts";
 
 const decode = Schema.decodeUnknownSync(KinChoiceCardState);
 const charge = {
@@ -106,16 +109,20 @@ const ownMailTurn = Effect.fn("test.ownMailTurn")(function* (id: string, chatId:
   return lead;
 });
 
-const card = Effect.fn("test.owedCard")(function* (askId: string) {
+const card = Effect.fn("test.owedCard")(function* (askId: string, who = rhea) {
   const chat = yield* KinChatService;
-  const { widget } = yield* chat.readAsk([rhea], askId);
+  const { widget } = yield* chat.readAsk([who], askId);
   const state = decode(widget.state);
   return { widget, state, blocks: decodeKinAskBlocks(state.blocks)! };
 });
-const confirm = Effect.fn("test.confirmOwed")(function* (askId: string, clientActionId: string) {
+const confirm = Effect.fn("test.confirmOwed")(function* (
+  askId: string,
+  clientActionId: string,
+  who = rhea,
+) {
   const chat = yield* KinChatService;
-  const { widget } = yield* card(askId);
-  return yield* chat.act(rhea, {
+  const { widget } = yield* card(askId, who);
+  return yield* chat.act(who, {
     widgetId: widget.widgetId,
     revision: widget.revision,
     actionId: "choose",
@@ -277,6 +284,63 @@ it.effect("what a partner paid goes to them in their own chat, never to another 
     });
     assert.deepStrictEqual(yield* openAsks, []);
   }).pipe(Effect.provide(layer)),
+);
+
+it.effect(
+  "a teammate's own cost is their card alone: their tap records it owed, they read it, owners repay it",
+  () =>
+    Effect.gen(function* () {
+      const { chat } = yield* seed();
+      const own = yield* chat.createDirect(zoya, { orgId, agentId });
+      const lead = yield* askTurn("I paid for Figma on my card, the company owes me", own.chatId, zoya);
+      assert.isTrue(yield* toolAdmitted(lead, "money_propose", charge));
+      assert.isFalse(
+        yield* toolAdmitted(lead, "money_propose", { kind: "repay_partner", target: "Zoya" }),
+      );
+      const opened = yield* proposeMoney(lead, charge);
+      assert.deepStrictEqual(
+        (yield* openAsks).map((one) => [one.personId, one.chatId]),
+        [[zoya.personId, own.chatId]],
+      );
+      const { widget } = yield* card(opened.askId, zoya);
+      for (const other of [rhea, arjun]) {
+        const refused = yield* chat
+          .act(other, {
+            widgetId: widget.widgetId,
+            revision: widget.revision,
+            actionId: "choose",
+            value: "option-1",
+            clientActionId: `not-${other.personId}`,
+          })
+          .pipe(Effect.flip);
+        assert.oneOf(refused.reason, ["not_allowed", "not_found"]);
+      }
+      assert.deepStrictEqual(yield* ownExpenses, []);
+      yield* confirm(opened.askId, "zoya-records", zoya);
+      const [kept] = yield* ownExpenses;
+      assert.deepInclude(kept, { key: "EXP-1", funder: "person:zoya", owed: "owed", state: "done" });
+      const sql = yield* SqlClient.SqlClient;
+      const [row] = yield* sql<{ id: string }>`SELECT record_id AS id FROM kin_records
+        WHERE org_id = ${orgId} AND key = 'EXP-1'`;
+      assert.isTrue(yield* viewVisible(orgId, [zoya.personId], row!.id));
+      assert.isFalse(yield* viewVisible(orgId, [arjun.personId], row!.id));
+      assert.deepStrictEqual(
+        (yield* partnersOwed(orgId, "INR")).map((one) => [one.personId, one.owed]),
+        [[zoya.personId, [{ minor: 1650_00, currency: "INR" }]]],
+      );
+
+      yield* endTurns;
+      const theirs = yield* askTurn("Mark me repaid", own.chatId, zoya);
+      assert.include(
+        yield* proposeMoney(theirs, { kind: "repay_partner", target: "Zoya" }).pipe(Effect.flip),
+        { reason: "not_allowed" },
+      );
+      yield* endTurns;
+      const owner = yield* chat.createDirect(rhea, { orgId, agentId });
+      const repay = yield* askTurn("I paid Zoya back today", owner.chatId, rhea);
+      yield* confirm((yield* proposeMoney(repay, { kind: "repay_partner", target: "Zoya" })).askId, "repay");
+      assert.deepStrictEqual(yield* partnersOwed(orgId, "INR"), []);
+    }).pipe(Effect.provide(layer)),
 );
 
 it.effect("a dropped recording lets the same charge be recorded again, and its card ends", () =>

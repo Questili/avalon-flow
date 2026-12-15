@@ -19,7 +19,14 @@ import * as SqlClient from "effect/sql/SqlClient";
 
 import { iso } from "../dayText.ts";
 import { isOwnerLevelSql, ownerLevel } from "../people/KinAccess.ts";
-import { CardPlan, isCompanyAskPlan, isMailAskPlan, isMoneyAskPlan } from "../widgets/cardPlans.ts";
+import {
+  CardPlan,
+  isCompanyAskPlan,
+  isMailAskPlan,
+  isMoneyAskPlan,
+  ownExpenseCard,
+} from "../widgets/cardPlans.ts";
+import { formatMoney } from "../work/money.ts";
 import { ENTRY_KEY, unreadableBy, viewVisible } from "../work/teamView.ts";
 import { actorCanSeeChat, readableMemberForPerson } from "./memberAccess.ts";
 import { sensitiveDocs } from "./privateDocs.ts";
@@ -153,7 +160,12 @@ export const canPersonReadCard = Effect.fn("KinPrivateCards.canPersonRead")(func
         input.card.addressedTo.personId === input.personId))
   )
     return true;
-  if (isOwnerOnlyCard(input.card, input.ask, input.plans)) return false;
+  const ownExpense =
+    input.card.send === undefined &&
+    input.ask?.recipient === "person" &&
+    input.ask.personId === input.personId &&
+    ownExpenseCard(input.plans, input.personId);
+  if (!ownExpense && isOwnerOnlyCard(input.card, input.ask, input.plans)) return false;
   for (const recordId of cardRecordIds(input.card, input.plans)) {
     if (recordId === input.onTask?.recordId) continue;
     if (!(yield* viewVisible(input.orgId, [input.personId], recordId))) return false;
@@ -163,7 +175,19 @@ export const canPersonReadCard = Effect.fn("KinPrivateCards.canPersonRead")(func
       ? []
       : Option.getOrElse(decodeStringsJson(input.ask.aboutJson), () => []);
   const text = withoutTaskKey(cardVisibleText(input.card, about, input.plans), input.onTask);
-  return (yield* unreadableBy(input.orgId, input.personId, text)) === undefined;
+  // The payer's own amount and day are theirs to read; every other figure is still checked.
+  const own = ownExpense
+    ? input.plans
+        .flatMap((plan) =>
+          plan.kind === "owed_expense"
+            ? [
+                `${formatMoney({ minor: plan.amountMinor, currency: plan.currency })} ${plan.dayShown} ${plan.day}`,
+              ]
+            : [],
+        )
+        .join("\n")
+    : undefined;
+  return (yield* unreadableBy(input.orgId, input.personId, text, undefined, own)) === undefined;
 });
 
 /**
@@ -280,6 +304,15 @@ const loadPlansByWidget = Effect.fn("KinPrivateCards.loadPlans")(function* (
     else list.push(parsed.value);
   }
   return map;
+});
+
+/** The card on `widgetId` is only a cost `personId` paid themselves (`ownExpenseCard`). */
+export const ownExpenseWidget = Effect.fn("KinPrivateCards.ownExpenseWidget")(function* (
+  orgId: KinOrgId,
+  personId: KinPersonId,
+  widgetId: KinWidgetId,
+) {
+  return ownExpenseCard((yield* loadPlansByWidget(orgId, [widgetId])).get(widgetId) ?? [], personId);
 });
 
 /**

@@ -352,10 +352,10 @@ const make = Effect.gen(function* () {
         ? rpcRefusal(message)
         : new KinChatError({ reason: "not_allowed", message });
     }
-    if (entry.access === "person" || options?.allowPersonalMailbox === true) return;
+    const humanOnly = "humanOnly" in entry && entry.humanOnly === true;
+    if ((entry.access === "person" && !humanOnly) || options?.allowPersonalMailbox === true) return;
     if (
-      "humanOnly" in entry &&
-      entry.humanOnly === true &&
+      humanOnly &&
       (caller.actor.kind !== "person" || caller.via.startsWith("key:"))
     ) {
       const message = REFUSAL_WORDS.ownerOnly;
@@ -376,6 +376,7 @@ const make = Effect.gen(function* () {
         ? rpcRefusal(message)
         : new KinChatError({ reason: "not_allowed", message });
     }
+    if (entry.access === "person") return;
 
     const personId =
       caller.actor.kind === "person"

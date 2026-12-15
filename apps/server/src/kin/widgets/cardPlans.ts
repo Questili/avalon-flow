@@ -83,6 +83,14 @@ export const isCompanyAskPlan = (plan: CardPlan) => Object.hasOwn(MONEY_ACTIONS,
 export const isMoneyAskPlan = (plan: CardPlan) =>
   isCompanyAskPlan(plan) || plan.kind === "undo_repaid" || plan.kind === "bill_duplicate";
 
+/**
+ * A card whose every plan is a cost `personId` paid themselves: the one money card put to anyone
+ * below the owner level, to that payer alone (`owedExpense.ts`).
+ */
+export const ownExpenseCard = (plans: ReadonlyArray<CardPlan | undefined>, personId: string) =>
+  plans.length > 0 &&
+  plans.every((plan) => plan?.kind === "owed_expense" && plan.personId === personId);
+
 /** Plans that send or cancel outbound mail: always asked privately of the decider. */
 export const isMailAskPlan = (plan: CardPlan) =>
   plan.kind === "mail_send" || plan.kind === "mail_cancel";

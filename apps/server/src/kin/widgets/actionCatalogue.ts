@@ -1623,12 +1623,15 @@ const owedShown = (plan: OwedExpensePlan) => ({
   line: owedExpenseLine(plan),
 });
 
-/** A cost its payer paid personally: only their own tap records it, owed back to them. */
+/**
+ * A cost its payer paid personally, owner or teammate: only their own tap records it, owed back
+ * to them. Repaying or dropping it stays the owner level's.
+ */
 const owedExpenseEntry = define({
   name: "money.owed_expense",
   kind: "owed_expense",
   protected: true,
-  tapper: "owner_level",
+  tapper: "turn_people",
   sealedBy: "agent",
   input: OwedInput,
   shown: owedShown,
@@ -1638,12 +1641,18 @@ const owedExpenseEntry = define({
   ) {
     yield* liveCall(ctx);
     // A card in the payer's own chat, as money_propose admits it there, mailbox read or not.
-    yield* ownerTier(ctx, "money_propose", { kind: "owed_expense", target: input.target });
+    if (
+      !(yield* toolAdmitted(ctx.lead, "money_propose", {
+        kind: "owed_expense",
+        target: input.target,
+      }))
+    )
+      return yield* notAllowed(SHARED_REFUSAL);
     const plan = yield* drawOwedExpense(ctx.lead, input, ctx.turn.drawn);
     return { plan, ...owedShown(plan), show: owedBlocks(plan) };
   }),
   check: Effect.fn("KinActionCatalogue.checkOwed")(function* (plan: OwedExpensePlan, ctx: TapCtx) {
-    if (!ctx.owner || ctx.tap.personId !== plan.personId)
+    if (ctx.tap.personId !== plan.personId)
       return yield* notAllowed(`Only ${plan.name} confirms what they paid themselves.`);
     yield* refuseOff(ctx.tap.orgId, "expenses");
     yield* holds(ctx, [], "the card's agent can't offer it any more");
