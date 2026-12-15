@@ -242,7 +242,7 @@ function ClientsList(props: ClientsListProps & { readonly prospectsElsewhere: bo
   const { filter } = state;
   useSpaceWorkQuery(props.spaceTools, list, filter.text);
   const gt = useGT();
-  const showEveryone = gt`Show everyone's`;
+  const showEveryone = gt`Show everyone`;
   const listShown = kinListShown(state, kinHostLink(useKinHostAt(props.environmentId)));
   const prospects = useKinProspectsShown(props);
   const m = useMessages();

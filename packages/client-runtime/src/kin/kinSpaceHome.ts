@@ -3,6 +3,7 @@ import {
   KIN_SPACE_MONEY_OWNER_PARTS,
   KIN_SPACE_NATIVE_SLOTS,
   KIN_SPACE_COMMANDS,
+  KIN_SPACE_SLOT_PART,
   kinSpaceIsCommand,
   kinSpaceIsNativeSlot,
   kinSpaceHomeDefaults,
@@ -21,18 +22,26 @@ export const HOME_COPY = {
   add: msg("Add"),
   empty: msg("Choose a section from the layout menu to get started."),
 };
+// Each part by the heading it has on the page where web and phone share one; folds draws "This
+// month and next" on the web and a Reports row on the phone, so it keeps a name covering both.
 const titles = {
-  tasks: msg("Task queue"),
-  projects: msg("Project list"),
-  clients: msg("Client directory"),
+  tasks: msg("Tasks"),
+  projects: msg("Projects"),
+  clients: msg("Clients"),
   ledgers: msg("Ledgers"),
-  owed: msg("Amounts due"),
-  look: msg("Money overview"),
-  bank: msg("Bank accounts"),
-  recent: msg("Recent activity"),
+  owed: msg("Owed"),
+  look: msg("To look at"),
+  bank: msg("In the bank"),
+  recent: msg("Recent"),
   partners: msg("Partners"),
   folds: msg("Monthly reports"),
-  entries: msg("Record list"),
+} satisfies Record<Exclude<KinSpaceHomePart, "entries">, string>;
+// The plain list a home can add beside its own part: what it lists, by the page's own noun.
+const KIN_SPACE_LIST_OF = {
+  tasks: msg("Tasks as a list"),
+  projects: msg("Projects as a list"),
+  clients: msg("Clients as a list"),
+  money: msg("Invoices as a list"),
 };
 type Choice = {
   readonly id: string;
@@ -43,6 +52,12 @@ type Choice = {
 
 function blockName(block: KinSpaceBlock, m: M) {
   if (block.type === "slot" && kinSpaceIsCommand(block.slot)) return KIN_SPACE_COMMANDS[block.slot];
+  // A composed home's slot keeps the agent-facing name as its title until someone renames it.
+  if (block.type === "slot" && kinSpaceIsNativeSlot(block.slot)) {
+    const part = KIN_SPACE_SLOT_PART[block.slot];
+    if (part && (!block.title || block.title === KIN_SPACE_NATIVE_SLOTS[block.slot]))
+      return m(titles[part]);
+  }
   if (block.title) return block.title;
   if (block.type === "actions") return block.items.map((item) => item.label).join(" / ");
   if (block.type === "slot" && kinSpaceIsNativeSlot(block.slot))
@@ -84,11 +99,11 @@ export function kinSpaceHome(view: KinSpaceView, m: M, selected?: string) {
     else next.delete(id);
     choices.push({ id: "home:" + id, label, shown, change: { hiddenParts: [...next] } });
   };
-  for (const id of native) toggle(id, m(titles[id]));
+  for (const id of native) if (id !== "entries") toggle(id, m(titles[id]));
   for (const block of blocks) {
     if (gated(block)) continue;
-    if (block === entries && !block.hidden) {
-      toggle("entries", m(kind === "money" ? msg("Invoice list") : titles.entries));
+    if (kind && block === entries && !block.hidden) {
+      toggle("entries", m(KIN_SPACE_LIST_OF[kind]));
       continue;
     }
     choices.push({

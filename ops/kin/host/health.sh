@@ -125,7 +125,7 @@ health_main() {
       node -e "process.exit(JSON.parse(require('fs').readFileSync(0)).loggedIn === true ? 0 : 1)" >/dev/null 2>&1; then
     report account true "signed in"
   else
-    report account false "owner: sign in under Settings → Providers"
+    report account false "owner: sign in under Settings → This computer → AI accounts (phone: Settings → Agents & automation → Providers)"
   fi
   if [ "$json" = yes ]; then echo '}'; fi
   return "$failed"

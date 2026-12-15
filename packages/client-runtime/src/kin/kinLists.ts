@@ -328,6 +328,17 @@ export const kinListMissing = (
     ? { title: KIN_LISTS.listGone, detail: KIN_LISTS.goneDetail }
     : KIN_LISTS.onlyOwner;
 
+/** A list as people know it: its own name, else its id in words ("Credit notes"), never the id. */
+export function kinListName(
+  list: string,
+  defs: ReadonlyArray<Pick<KinListDefinition, "list" | "name">>,
+): string {
+  const named = defs.find((def) => def.list === list)?.name;
+  if (named) return named;
+  const words = list.replace(/[_-]+/g, " ").trim();
+  return words.charAt(0).toUpperCase() + words.slice(1);
+}
+
 // Money
 
 /** How many digits follow the point in `currency`: 2 for rupees, 0 for yen. */

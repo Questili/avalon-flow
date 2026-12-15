@@ -248,6 +248,24 @@ describe("kinSpaceHome", () => {
     expect(composedCustom.page?.blocks.map((block) => block.id)).toEqual(["entries", "task-queue"]);
   });
 
+  it("names a home's parts in its layout menu as their own pages do, never by the slot's name", () => {
+    const label = (view: KinSpaceView) =>
+      kinSpaceHome({ ...view, ownerLevel: true }, m).choices.map((one) => one.label);
+    expect(label(tasksView({ hiddenParts: [] }))).toEqual(["Tasks", "Tasks as a list"]);
+    const composed = kinSpaceComposeHome("tasks", tasksView({ hiddenParts: [] }).body);
+    expect(label({ ...tasksView(), body: composed })).toEqual(["Tasks", "Tasks"]);
+    const renamed = {
+      ...composed,
+      pages: composed.pages.map((page) => ({
+        ...page,
+        blocks: page.blocks.map((block) =>
+          block.id === "task-queue" ? { ...block, title: "Our queue" } : block,
+        ),
+      })),
+    };
+    expect(label({ ...tasksView(), body: renamed })).toEqual(["Tasks", "Our queue"]);
+  });
+
   it("orders composed Money parts to match KIN_MONEY_BLOCKS and keeps composed homes equivalent to rev0", () => {
     const parts = KIN_SPACE_HOME_SLOTS.money.flatMap(({ part }) => (part === null ? [] : [part]));
     expect([...new Set(parts)]).toEqual(KIN_MONEY_BLOCKS);
