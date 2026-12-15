@@ -3,7 +3,11 @@ import * as NodeURL from "node:url";
 import { getPublicSuffix } from "tldts";
 
 import type { MailArrival } from "../connections/MailProvider.ts";
-import { senderVerdict } from "../connections/MailText.ts";
+import {
+  senderCheck,
+  type SenderCheckReason,
+  type SenderCheckVerdict,
+} from "../connections/MailText.ts";
 import type { ArrivalClass } from "./classify.ts";
 
 export type MailRuleFilters = {
@@ -13,13 +17,13 @@ export type MailRuleFilters = {
   readonly classes: ReadonlyArray<ArrivalClass> | null;
 };
 
-type SenderCheck = ReturnType<typeof senderVerdict>;
 type Facts = {
   readonly connectionId: string;
   readonly fromAddress: string | null;
   readonly class: string | null;
   readonly hasFile: boolean | null;
-  readonly senderCheck: SenderCheck | null;
+  readonly senderCheck: SenderCheckVerdict | null;
+  readonly senderCheckReason?: SenderCheckReason | null;
   readonly subject?: string;
 };
 
@@ -117,7 +121,9 @@ const excluded = new Set<string>(["gap", "own", "sign_in", "failed_checks"]);
 
 export const mailRuleHeaderFacts = (
   mail: Pick<MailArrival, "from" | "fromAddress" | "hasFile" | "authResults">,
-): Pick<Facts, "fromAddress" | "hasFile" | "senderCheck"> => {
+): Pick<Facts, "fromAddress" | "hasFile" | "senderCheck"> & {
+  readonly senderCheckReason: SenderCheckReason | null;
+} => {
   // A provider's loose address parser can mistake a quoted display name for an address.
   const raw = mail.from?.trim();
   const angle = /<([^<>]+)>$/.exec(raw ?? "");
@@ -127,13 +133,15 @@ export const mailRuleHeaderFacts = (
       : raw !== undefined && raw.includes("@")
         ? mailRuleAddress(raw)
         : mailRuleAddress(mail.fromAddress ?? "");
+  const check = senderCheck(
+    mail.authResults,
+    fromAddress === null ? null : fromAddress.slice(fromAddress.lastIndexOf("@") + 1),
+  );
   return {
     fromAddress,
     hasFile: mail.hasFile,
-    senderCheck: senderVerdict(
-      mail.authResults,
-      fromAddress === null ? null : fromAddress.slice(fromAddress.lastIndexOf("@") + 1),
-    ),
+    senderCheck: check.verdict,
+    senderCheckReason: check.reason,
   };
 };
 

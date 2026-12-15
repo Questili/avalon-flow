@@ -44,7 +44,7 @@ import {
   KinChatError,
   KinChatHistoryInput,
   type KinChatHistoryResult,
-  kinIsPage,
+  kinAsPage,
   kinInvoiceChatRecordId,
   ThreadId,
   IsoDateTime,
@@ -1512,16 +1512,17 @@ const make = Effect.gen(function* () {
   /** The stored form and body: the brief's page, or a card's empty message it joins, opens headed. */
   const briefed = (form: "page" | "brief" | null, body: string, prior = "") => ({
     form: form === "page" ? ("brief" as const) : form,
-    body:
-      form === "page" && prior === "" && body !== "" && !kinIsPage(body)
-        ? `## Today\n\n${body}`
-        : body,
+    body: form === "page" && prior === "" ? kinAsPage(body) : body,
   });
   const replyCard = Effect.fn("KinChatRepository.replyCard")(
     function* (input: ReplyScope) {
       const cards = yield* sql<{ id: KinMessageId; eligible: number }>`SELECT m.message_id AS id,
-          (m.seq = c.last_seq AND m.body = '' AND m.status = 'posted' AND m.kind = 'text' AND w.type <> 'approval') AS eligible
-        FROM kin_messages m JOIN kin_chats c ON c.org_id = m.org_id AND c.chat_id = m.chat_id
+          (m.body = '' AND m.status = 'posted' AND m.kind = 'text' AND w.type <> 'approval'
+            -- Only the card's own answers may follow it: a quick tap keeps its lead-in above it.
+            AND NOT EXISTS (SELECT 1 FROM kin_messages a WHERE a.org_id = m.org_id
+              AND a.chat_id = m.chat_id AND a.seq > m.seq
+              AND NOT (a.kind = 'widget_action' AND a.widget_id IS m.widget_id))) AS eligible
+        FROM kin_messages m
         JOIN kin_widgets w ON w.org_id = m.org_id AND w.widget_id = m.widget_id
         WHERE m.org_id = ${input.orgId} AND m.chat_id = ${input.chatId}
           AND m.author_agent_id = ${input.agentId} AND m.author_thread_id = ${input.threadId}
@@ -2885,9 +2886,9 @@ const make = Effect.gen(function* () {
                     message: "Avalon Flow message author identity conflict.",
                   });
                 if (
-                  // The brief's page is stored under the heading Kin gave it (`briefed`).
+                  // The brief's page is stored with the headings Kin gave it (`briefed`).
                   (existing.value.body !== input.body &&
-                    existing.value.body !== `## Today\n\n${input.body}`) ||
+                    existing.value.body !== kinAsPage(input.body)) ||
                   existing.value.intent !== input.intent ||
                   existing.value.replyTo !== input.replyTo ||
                   existing.value.widgetId !== input.widgetId ||

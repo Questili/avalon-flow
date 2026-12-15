@@ -246,6 +246,7 @@ export const SECTIONS = {
     task_stuck: null,
     work_held: null,
     mail_gap: null,
+    mail_sender_checks: null,
     client_quiet: "clients",
     client_cold: "clients",
     client_waiting_on_us: "clients",
@@ -276,6 +277,7 @@ export const SECTIONS = {
     notice_due: null,
     bill_due: "money",
     bill_paid_seen: "money",
+    bill_mail_skipped: "money",
   } satisfies Record<
     Exclude<KinPulseSense, "pr_open_long" | "pr_failing" | "pr_review_waiting" | "pr_ready">,
     SectionId | null

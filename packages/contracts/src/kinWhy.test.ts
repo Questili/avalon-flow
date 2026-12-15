@@ -37,10 +37,12 @@ it("limits diagnostic rows to identifiers, classified reasons, times, counts and
     "id",
     "kind",
     "limit",
+    "mailbox",
     "personId",
     "personName",
     "providerId",
     "resetsAt",
+    "total",
     "used",
   ]);
   expect(Object.keys(KinWhyPage.fields).toSorted()).toEqual(["entries", "next"]);
