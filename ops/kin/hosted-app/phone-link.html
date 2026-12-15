@@ -116,6 +116,8 @@
             field.hidden = false;
             field.focus();
             field.select();
+            // iOS Safari can ignore select() on a read-only field.
+            field.setSelectionRange(0, field.value.length);
             document.getElementById("copy").textContent = "Copy it from here";
           };
           document.getElementById("copy").onclick = function () {
