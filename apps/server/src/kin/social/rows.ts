@@ -318,7 +318,7 @@ export const interruptedPosts = Effect.fn("KinSocialRows.interrupted")(function*
   readonly postId: string;
 }) {
   const sql = yield* SqlClient.SqlClient;
-  const cursor =
+  const afterClause =
     after === undefined
       ? sql``
       : sql`AND (org_id > ${after.orgId} OR (org_id = ${after.orgId} AND post_id > ${after.postId}))`;
@@ -327,7 +327,7 @@ export const interruptedPosts = Effect.fn("KinSocialRows.interrupted")(function*
       (state = 'scheduling' AND (attempt_at IS NOT NULL OR service_post_id IS NOT NULL))
       OR (state = 'scheduled' AND (service_post_id IS NULL OR reason IS NOT NULL))
       OR state = 'undoing'
-    ) ${cursor}
+    ) ${afterClause}
     ORDER BY org_id, post_id LIMIT 100`;
 });
 
