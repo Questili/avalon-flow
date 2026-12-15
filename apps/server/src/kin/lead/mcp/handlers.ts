@@ -92,7 +92,17 @@ export const controlSchedule = Effect.fn("KinLeadToolkit.controlSchedule")(funct
       const service = yield* KinScheduled;
       const choices = yield* service.targets(person);
       const target = choices.find(({ itemId }) => itemId === input.target)?.id ?? input.target;
-      const item = yield* chooseWork(target, choices);
+      const item = yield* chooseWork(target, choices).pipe(
+        Effect.mapError((error) =>
+          isKinChatError(error) && error.reason === "not_found"
+            ? new KinChatError({
+                reason: "not_found",
+                message:
+                  "No schedule or check-in matches that. If it's a workflow in a Space, pause, resume or run it with space_shape: space and workflow {action, target}.",
+              })
+            : error,
+        ),
+      );
       const { action } = input;
       if (item.checkIn) {
         const actions = { pause: "turn_off", resume: "turn_on", runNow: "run_now" } as const;

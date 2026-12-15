@@ -1149,7 +1149,9 @@ it.effect.each([
         const read = service.get(member, key(scheduleId));
         const next = (yield* read).item.nextAt;
         assert.isNotNull(next);
-        yield* Effect.flip(control("pause", nativeId));
+        const elsewhere = yield* Effect.flip(control("pause", nativeId));
+        assert.strictEqual(elsewhere.reason, "not_found");
+        assert.include(elsewhere.message, "space_shape");
         assert.isNull((yield* service.get(owner, key(nativeId))).item.pause);
         yield* service.pause(owner, key(scheduleId));
         const held = yield* control("pause", schedule.itemId);

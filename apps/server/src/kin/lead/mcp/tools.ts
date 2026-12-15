@@ -356,7 +356,7 @@ export const KinLeadToolkit = turnEventToolkit(
     ...chat,
     dependencies: [...chat.dependencies, KinScheduled],
     description:
-      "Pause, resume, stop or run now. Use a schedule or check-in title or id in direct chat. Ask which if several match.",
+      "Pause, resume, stop or run now a schedule or check-in by title or id, in direct chat. Ask which if several. Space workflows: space_shape.",
     parameters: WorkControl,
     success: Schema.Struct({ receipt: Schema.String }),
   }).annotate(McpSchema.EnabledWhen, enabled),
