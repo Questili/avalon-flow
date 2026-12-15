@@ -282,7 +282,7 @@ it.effect(
   () =>
     Effect.gen(function* () {
       const { chat, person, chatService, sql } = yield* seed();
-      assert.lengthOf(yield* visible.pipe(Effect.provideService(McpInvocationContext, scope)), 3);
+      assert.lengthOf(yield* visible.pipe(Effect.provideService(McpInvocationContext, scope)), 4);
       const registry = yield* McpSessions.McpSessionRegistry;
       for (const request of [
         thread,
