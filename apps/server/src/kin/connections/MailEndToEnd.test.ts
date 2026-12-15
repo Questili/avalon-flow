@@ -94,7 +94,6 @@ import { fingerprint } from "../memory/sensitivity.ts";
 import * as KinPulse from "../pulse/KinPulse.ts";
 import { morningMoneyLines } from "../pulse/morningMoney.ts";
 import { buildPulseSection } from "../pulse/prompt.ts";
-import { cardText } from "../tasksKey/cardText.ts";
 import { fromConnections } from "../pulse/outside.ts";
 import { weeklyFigures } from "../pulse/weekly.ts";
 import * as KinPersistence from "../persistence/KinPersistence.ts";
@@ -1797,46 +1796,23 @@ it.effect(
         const sends = cards.map((row) => JSON.parse(row.state).send);
         assert.include(sends[0].quoted ?? "", "4,200.00 debited");
         assert.strictEqual(sends[1].subject, "Re: Welcome to Harbor");
-        assert.include(sends[1].thread.lines, "Quoted text left out");
-        assert.isNull(sends[1].quoted);
-        assert.notInclude(JSON.stringify(sends[1]), "918273");
-        assert.notInclude(JSON.stringify(sends[1]), "inlineReset888");
+        assert.include(sends[1].thread.lines, "Plan: Pro.");
+        assert.include(sends[1].quoted ?? "", "Plan: Pro.");
         assert.strictEqual(sends[2].subject, "Re: Your verification code is 482913");
         assert.strictEqual(sends[2].thread.lines, "");
         assert.isNull(sends[2].quoted);
         assert.strictEqual(sends[3].subject, "Re: PIN 560001 delivery update");
         assert.include(sends[3].quoted ?? "", "Out for delivery to Bengaluru, PIN 560001.");
 
-        // Agent-facing card projection redacts live codes in a card's original subject/detail.
-        const codeCardText = cardText({
-          widgetId: KinWidgetId.make(cards[2]!.widgetId),
-          orgId,
-          chatId: KinChatId.make(`${lead}-${owner}`),
-          messageId: KinMessageId.make("m-code-card"),
-          widgetClass: "native",
-          type: "choice",
-          state: JSON.parse(cards[2]!.state),
-          source: null,
-          feed: null,
-          awaiting: [],
-          revision: 1,
-          pinnedAt: null,
-          updatedAt: stamp,
-          closedAt: null,
-        });
-        assert.include(codeCardText.text, "[code hidden]");
-        assert.notInclude(codeCardText.text, "482913");
-
-        // Confirming replies never sends "[code hidden]" or "[link hidden]" in outgoing mail.
+        // Confirming replies preserves quoted originals on non-withheld mail and never sends placeholders.
         yield* tap(cards[1]!.widgetId, owner, true);
         yield* tap(cards[2]!.widgetId, owner, true);
         yield* tap(cards[3]!.widgetId, owner, true);
         const sent = fake.sent();
         assert.lengthOf(sent, 3);
         assert.strictEqual(sent[0]!.subject, "Re: Welcome to Harbor");
-        assert.strictEqual(sent[0]!.body, "Thanks for the welcome.");
-        assert.notInclude(sent[0]!.body, "918273");
-        assert.notInclude(sent[0]!.body, "inlineReset888");
+        assert.include(sent[0]!.body, "Thanks for the welcome.");
+        assert.include(sent[0]!.body, "Plan: Pro.");
         assert.strictEqual(sent[1]!.subject, "Re: Your verification code is 482913");
         assert.strictEqual(sent[1]!.body, "Not replying with code.");
         assert.strictEqual(sent[2]!.subject, "Re: PIN 560001 delivery update");

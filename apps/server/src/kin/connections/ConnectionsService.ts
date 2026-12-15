@@ -154,7 +154,6 @@ import {
 } from "../lead/OutsideContent.ts";
 import { sensitiveShown } from "../work/sensitiveReads.ts";
 import { quote } from "../lead/quote.ts";
-import { redactMailSecrets } from "./mailSecretGuard.ts";
 import {
   callable,
   changed,
@@ -6300,7 +6299,7 @@ const make = Effect.gen(function* () {
               quoted: quote("The mail as it was sent", {
                 to: mail.to,
                 cc: mail.cc,
-                subject: redactMailSecrets(mail.subject, { subjectMode: true }).text,
+                subject: mail.subject,
                 body: mail.body,
               }),
             }
@@ -6353,7 +6352,7 @@ const make = Effect.gen(function* () {
             quoted: quote("Their words on the card this replaces", {
               to: shown.to,
               cc: shown.cc,
-              subject: redactMailSecrets(shown.subject, { subjectMode: true }).text,
+              subject: shown.subject,
               body: shown.body,
             }),
           });

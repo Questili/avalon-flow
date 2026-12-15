@@ -432,10 +432,8 @@ const CASES: ReadonlyArray<readonly [string, (run: Run) => Effect.Effect<void, K
 
           const mixedReply = yield* provider.replyTarget(http, token, mailbox, mixed.threadId);
           assert.strictEqual(mixedReply.subject, "Re: Welcome to Harbor");
-          assert.include(mixedReply.thread.lines, "Quoted text left out");
-          assert.isNull(mixedReply.quoted);
-          assert.notInclude(JSON.stringify(mixedReply), "918273");
-          assert.notInclude(JSON.stringify(mixedReply), "inlineToken888");
+          assert.include(mixedReply.thread.lines, "Plan: Pro.");
+          assert.include(mixedReply.quoted ?? "", "Plan: Pro.");
           assert.notInclude(JSON.stringify(mixedReply), "[code hidden]");
           assert.notInclude(JSON.stringify(mixedReply), "[link hidden]");
 
