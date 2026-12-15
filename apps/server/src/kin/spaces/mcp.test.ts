@@ -2627,10 +2627,11 @@ it.effect(
       yield* Effect.flip(change("runNow", name));
       const paused = yield* change("pause", name);
       if (!paused.ok) return assert.fail("Expected pause");
-      // Only the maker turns a workflow on; the time is the company's clock at activation.
-      assert.strictEqual(
+      // Only the maker turns a workflow on. This company has no zone set, so the time shows in the
+      // host's: the day and hour differ by machine, the shape doesn't.
+      assert.match(
         paused.receipt,
-        "Paused “Morning reminders” (turned on by Rhea, Thu 1 Jan, 05:30). Rhea can resume it.",
+        /^Paused “Morning reminders” \(turned on by Rhea, (Wed 31 Dec|Thu 1 Jan), \d\d:\d\d\)\. Rhea can resume it\.$/u,
       );
       yield* Effect.flip(change("resume", name));
       yield* ownChatOf(rhea);
