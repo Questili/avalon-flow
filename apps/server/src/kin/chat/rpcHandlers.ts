@@ -12,6 +12,7 @@ import type { AuthenticatedSession } from "../../auth/EnvironmentAuth.ts";
 import { AssetSigner } from "../../assets/AssetSigner.ts";
 import { kinViewerSession } from "../media/tokens.ts";
 import { KinServer } from "../KinServer.ts";
+import { ownsAgent } from "../people/KinAccess.ts";
 import { KinBudget } from "../lead/KinBudget.ts";
 import * as LeadProvision from "../lead/KinLeadProvision.ts";
 import {
@@ -470,16 +471,17 @@ export const makeKinChatHandlers = Effect.fn("makeKinChatHandlers")(function* (
       ),
     "kin.lead.create": (input) =>
       services.pipe(
-        Effect.flatMap(({ identity }) =>
+        Effect.flatMap(({ identity, chat }) =>
           Effect.gen(function* () {
             if (Option.isNone(kin) || Option.isNone(kin.value.services) || Option.isNone(settings))
               return yield* unavailable;
             // Only an org the session's person belongs to; the service decides who may create.
             const people = yield* identity.resolve(session);
-            if (!people.some((person) => person.orgId === input.orgId))
+            const creator = people.find((person) => person.orgId === input.orgId);
+            if (creator === undefined)
               return yield* new KinChatError({
                 reason: "not_allowed",
-                message: "Only the owner or a co-owner can create agents.",
+                message: "You can’t create agents here.",
               });
             const provision = LeadProvision.create({
               creator: { _tag: "session", session },
@@ -510,7 +512,12 @@ export const makeKinChatHandlers = Effect.fn("makeKinChatHandlers")(function* (
               name: lead.name,
               domain: lead.domain,
               level: lead.level,
-              ownerChatId: lead.ownerChatId,
+              ownerChatId: ownsAgent(lead, creator.personId)
+                ? lead.ownerChatId
+                : (yield* chat.createDirect(creator, {
+                    orgId: lead.orgId,
+                    agentId: lead.agentId,
+                  })).chatId,
               createdByPersonId: lead.createdByPersonId ?? lead.ownerPersonId,
             };
           }),

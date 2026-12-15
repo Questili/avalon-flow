@@ -2,7 +2,7 @@ import {
   EnvironmentAuthorizationError,
   KIN_SCOPED_HANDOVERS,
   KinChatError,
-  KinHandoverThing,
+  type KinHandoverThing,
   type KinChatId,
   type KinHandoverChangeInput,
   type KinHandoverChangeResult,
@@ -26,43 +26,21 @@ import { KinRefreshObserver } from "../chat/KinRefreshHub.ts";
 import { Operations } from "../operations/Operations.ts";
 import { pruneTaskChatsForLostAccess } from "../work/taskDiscuss.ts";
 import { KinRecords } from "../work/KinRecords.ts";
-import { isOwnerLevelSql, ownerLevel, ownerLevelSql } from "./KinAccess.ts";
-import { handoverRows, heldHandovers } from "./handoverRows.ts";
+import { isOwnerLevelSql, ownerLevel } from "./KinAccess.ts";
+import { handoverRows, heldHandovers, holdsSql, isSwitch } from "./handoverRows.ts";
+export { holdsSql } from "./handoverRows.ts";
 
 // The one question for the owner's things a teammate may be handed (`KIN_HANDOVERS`): who holds
 // one. The owner level holds every one; a removed person none. Money and Clients are stored as the
 // Team page's switches (`kin_people.sees_money`, `sees_clients`); the rest in `kin_handovers`.
 
-/** The handovers kept as a `kin_people` switch, by column. */
-const SWITCHES = { money: "sees_money", clients: "sees_clients" } as const;
-type Switch = keyof typeof SWITCHES;
-const isSwitch = (thing: KinHandoverThing): thing is Switch => thing in SWITCHES;
-const isThing = Schema.is(KinHandoverThing);
 const isKinError = Schema.is(KinChatError);
-const quoted = (thing: KinHandoverThing) => `'${thing}'`;
 const notFound = new KinChatError({ reason: "not_found", message: "No such teammate." });
 const refusal = (message: string) => new KinChatError({ reason: "not_allowed", message });
 const invalid = (message: string) => new KinChatError({ reason: "invalid_state", message });
 
 const isSqlError = Schema.is(PersistenceSqlError);
 const isAuthError = Schema.is(EnvironmentAuthorizationError);
-
-/**
- * SQL over trusted column names, for `sql.literal`: `person` of `org` holds `thing` now. `scope` is
- * a trusted SQL expression for the item (a shared mailbox's connection id); left out, any counts.
- */
-export const holdsSql = (org: string, person: string, thing: KinHandoverThing, scope?: string) => {
-  // `thing` is checked against the list so no caller's text reaches the SQL.
-  if (!isThing(thing)) throw new Error(`not a handover: ${String(thing)}`);
-  const held = isSwitch(thing)
-    ? `EXISTS (SELECT 1 FROM kin_people hp WHERE hp.org_id = ${org} AND hp.person_id = ${person}
-        AND hp.removed_at IS NULL AND hp.${SWITCHES[thing]} = 1)`
-    : `EXISTS (SELECT 1 FROM kin_handovers h JOIN kin_people hp ON hp.org_id = h.org_id
-        AND hp.person_id = h.person_id AND hp.removed_at IS NULL
-        WHERE h.org_id = ${org} AND h.person_id = ${person} AND h.thing = ${quoted(thing)}
-        ${scope === undefined ? "" : `AND h.scope = ${scope}`})`;
-  return `(${ownerLevelSql(org, person)} OR ${held})`;
-};
 
 /** Whether this person holds `thing` (and `scope`, when given) now. */
 export const holds = Effect.fn("KinHandovers.holds")(

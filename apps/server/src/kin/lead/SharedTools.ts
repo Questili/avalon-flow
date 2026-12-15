@@ -361,6 +361,8 @@ export const sharedToolAllowed = Effect.fn("KinSharedTools.allowed")(
     const policy = isLeadTool(name) ? SHARED_TOOLS[name] : undefined;
     if (policy === undefined || policy === "refused") return false;
     if (policy === "allowed" || policy === "team_memory" || policy === "view") return true;
+    // A request only draws a card. Creating the agent takes a holder’s tap.
+    if (name === "agent_update" && field(args, "create") !== undefined) return true;
     if (typeof policy === "string") return yield* turnHolds({ ...turn, sharedOnly: true }, policy);
     return yield* policy(turn, args);
   },

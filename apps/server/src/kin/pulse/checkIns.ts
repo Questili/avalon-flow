@@ -22,7 +22,8 @@ import * as KinSchedules from "../triggers/kinSchedules.ts";
 import { nativeTapPending } from "../triggers/nativeTap.ts";
 import { validZone } from "../runtime/NotificationPolicy.ts";
 import { setWeeklyPipeline, weeklyPipelineOf } from "../work/dealStages.ts";
-import { theOwner, viewerOf } from "../work/ownerWork.ts";
+import { holds } from "../people/KinHandovers.ts";
+import { ownerOnly, viewerOf } from "../work/ownerWork.ts";
 import { ownerZone } from "../work/recordRows.ts";
 import { coveredToday } from "./checkIn.ts";
 import { BRIEF_SLUGS, onHostClock } from "./checkInSeeds.ts";
@@ -95,11 +96,24 @@ const read = Effect.fn("KinCheckIns.read")(function* (orgId: KinOrgId) {
   };
 });
 
+const manager = Effect.fn("KinCheckIns.manager")(function* (
+  people: ReadonlyArray<PersonIdentity>,
+  orgId: KinOrgId,
+) {
+  const { person, teammate } = yield* viewerOf(people, orgId);
+  if (
+    teammate &&
+    !(yield* holds(orgId, person.personId, "agents").pipe(Effect.mapError(() => ownerOnly)))
+  )
+    return yield* ownerOnly;
+  return person;
+});
+
 export const list = Effect.fn("KinCheckIns.list")(function* (
   people: ReadonlyArray<PersonIdentity>,
   orgId: KinOrgId,
 ) {
-  yield* theOwner(people, orgId);
+  yield* manager(people, orgId);
   return yield* read(orgId);
 }, unread);
 
@@ -108,7 +122,7 @@ export const save = Effect.fn("KinCheckIns.save")(function* (
   input: KinCheckInSaveInput,
 ) {
   if (yield* isSealed) return yield* invalid("Scheduled is read-only in a sealed replay.");
-  const person = yield* theOwner(people, input.orgId);
+  const person = yield* manager(people, input.orgId);
   const sql = yield* SqlClient.SqlClient;
   const schedules = yield* KinSchedules.KinSchedules;
   const now = yield* Clock.currentTimeMillis;
@@ -154,7 +168,7 @@ export const act = Effect.fn("KinCheckIns.act")(function* (
   input: KinCheckInActInput,
 ) {
   if (yield* isSealed) return yield* invalid("Scheduled is read-only in a sealed replay.");
-  yield* theOwner(people, input.orgId);
+  yield* manager(people, input.orgId);
   const sql = yield* SqlClient.SqlClient;
   const now = yield* Clock.currentTimeMillis;
   const row = yield* KinSchedules.readSchedule(sql, input.orgId, input.scheduleId);

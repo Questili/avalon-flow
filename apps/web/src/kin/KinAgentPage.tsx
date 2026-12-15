@@ -74,7 +74,6 @@ import { KinLoadFailed } from "./KinWorkParts";
 import { kinNewLeadTarget } from "./KinNewLeadButton";
 import { useKinHost, useKinWorkingAgents } from "./useKinHost";
 import { useKinWorkDirectory } from "./useKinWork";
-import { useKinOwnerLevel } from "./useKinOwnerLevel";
 import { useNowMinuteMs } from "./useKinClock";
 import { Skeleton } from "../components/ui/skeleton";
 
@@ -85,10 +84,10 @@ type KinAgentOpenSettings = (
 
 /** Who the viewer is to an agent's page; the host decides again on every read and write. */
 function useKinAgentPageCan(environmentId: EnvironmentId) {
-  const ownerLevel = useKinOwnerLevel(environmentId);
+  const manages = useAtomValue(kinClient.leadUpdate.permissionAtom(environmentId));
   const me = useAtomValue(kinAccessMeAtom(connectionAtomRuntime, environmentId));
   return kinAgentPageCan({
-    access: ownerLevel
+    access: manages
       ? me?.access === "co_owner"
         ? "co_owner"
         : "owner"
@@ -253,7 +252,6 @@ function AgentPageBody(props: {
   const m = useMessages();
   const gt = useGT();
   const { environmentId, orgId, page } = props;
-  // The owner level alone, as Settings lists Memory.
   const canOpenMemory = useAtomValue(kinClient.memorySetVisibility.permissionAtom(environmentId));
   const lead = page.profile;
   const nowMs = useNowMinuteMs();

@@ -1,5 +1,7 @@
 import {
   KinChatError,
+  KinLeadCreateInput,
+  type KinWidgetId,
   type ModelSelection,
   type ServerProvider,
   TrimmedNonEmptyString,
@@ -8,17 +10,28 @@ import {
 import * as Effect from "effect/Effect";
 import * as Option from "effect/Option";
 import * as Schema from "effect/Schema";
+import * as SqlClient from "effect/sql/SqlClient";
 
 import { ProviderRegistry } from "../../provider/ProviderRegistry.ts";
 import { ServerSettingsService } from "../../serverSettings.ts";
-import { ownerLevel } from "../people/KinAccess.ts";
+import { KinChatService, type ChoiceAnswerHandler } from "../chat/KinChatServiceKey.ts";
+import type { CardPlan } from "../widgets/cardPlans.ts";
+import { seedCharacters } from "./characters.ts";
+import { holds } from "../people/KinHandovers.ts";
 import { turnAsker } from "./Audience.ts";
-import { leadsIn, update } from "./KinLeadProvision.ts";
+import { create, leadsIn, update } from "./KinLeadProvision.ts";
+import { askAgentCard } from "./characterCard.ts";
 import { isDevServer, kinAgentModels } from "./leadModels.ts";
 import type { resolveLead } from "./LeadMemory.ts";
 
 export const AgentUpdateInput = Schema.Struct({
-  agent: TrimmedNonEmptyString,
+  agent: KinLeadCreateInput.fields.name,
+  create: Schema.optional(
+    Schema.Struct({
+      domain: KinLeadCreateInput.fields.domain,
+      purpose: TrimmedNonEmptyString.check(Schema.isMaxLength(1000)),
+    }),
+  ),
   model: Schema.optional(TrimmedNonEmptyString),
   effort: Schema.optional(TrimmedNonEmptyString),
 });
@@ -75,16 +88,37 @@ export const matchModel = (
     : { instanceId, model, options: [{ id: choices!.id, value: choice.id }] };
 };
 
-/**
- * Changes which model an agent runs on, when the owner or a co-owner asked for it in their own
- * words. It saves through `kin.lead.update`'s method, so the same checks apply.
- */
+/** Request creation on a card, or save a model change through the agent page's writer. */
 export const updateAgent = Effect.fn("KinAgentUpdate.update")(function* (
   lead: Effect.Success<ReturnType<typeof resolveLead>>,
   input: AgentUpdateInput,
 ) {
   const asker = yield* turnAsker(lead);
-  if (asker === null || !(yield* ownerLevel(lead.orgId, asker)))
+  if (asker !== null && input.create !== undefined) {
+    const plan = {
+      kind: "agent_create" as const,
+      request: lead.wakeupId,
+      name: input.agent,
+      domain: input.create.domain,
+      charter: input.create.purpose,
+    };
+    yield* askAgentCard(lead, asker, {
+      clientMessageId: `kin-agent-create:${lead.wakeupId}`,
+      question: `Create ${input.agent}?`,
+      detail: `Area: ${plan.domain}\n\n${plan.charter}`,
+      whileOpen: "The agent starts only if you choose Create.",
+      plans: [
+        { ...plan, create: true },
+        { ...plan, create: false },
+      ],
+      actions: [
+        { label: "Create", line: `Add ${input.agent} with the default model` },
+        { label: "Not now", line: "Leave the agents as they are" },
+      ],
+    });
+    return { saved: "Asked on a card. The agent has not been created yet." };
+  }
+  if (asker === null || !(yield* holds(lead.orgId, asker, "agents")))
     return yield* refused("not_allowed", "Only the owner or a co-owner changes an agent's model.");
   const named = input.agent.trim().toLowerCase();
   const agent = (yield* leadsIn(lead.orgId, { liveOnly: true })).find(
@@ -128,4 +162,45 @@ export const updateAgent = Effect.fn("KinAgentUpdate.update")(function* (
   return {
     saved: `${agent.name} runs on ${model.model}${typeof effort === "string" ? ` at ${effort} effort` : ""} from its next reply.`,
   };
+});
+
+/** The first holder to answer settles the request in every recipient's chat. */
+export const runAgentCreation = Effect.fn("KinAgentUpdate.create")(function* (
+  tap: Parameters<ChoiceAnswerHandler>[0],
+  plan: Extract<CardPlan, { kind: "agent_create" }>,
+) {
+  const { orgId, personId } = tap;
+  if (tap.via !== "tap" || !(yield* holds(orgId, personId, "agents")))
+    return yield* refused("not_allowed", "You can’t answer this request.");
+  const sql = yield* SqlClient.SqlClient;
+  const chat = yield* KinChatService;
+  const others = yield* sql<{ widgetId: KinWidgetId }>`SELECT w.widget_id AS "widgetId"
+    FROM kin_widgets w JOIN kin_card_plans p ON p.org_id = w.org_id AND p.widget_id = w.widget_id
+    WHERE w.org_id = ${orgId} AND w.closed_at IS NULL AND w.widget_id <> ${tap.widget.widgetId}
+      AND p.option_id = 'option-1' AND json_extract(p.plan_json, '$.kind') = 'agent_create'
+      AND json_extract(p.plan_json, '$.request') = ${plan.request} ORDER BY w.widget_id`;
+  if (plan.create) {
+    const settings = yield* Effect.serviceOption(ServerSettingsService);
+    const unavailable = refused("unavailable", "Agent settings are unavailable.");
+    if (Option.isNone(settings)) return yield* unavailable;
+    yield* create({
+      creator: { _tag: "person", personId },
+      name: plan.name,
+      domain: plan.domain,
+      charter: plan.charter,
+      workerProjects: [],
+    }).pipe(
+      Effect.provideService(ServerSettingsService, settings.value),
+      Effect.catchTags({
+        KinLeadProvisionError: (e) => Effect.fail(refused("invalid_state", e.message)),
+        ServerSettingsError: () => Effect.fail(unavailable),
+      }),
+    );
+    yield* seedCharacters(orgId);
+  }
+  const outcome = plan.create
+    ? { title: "Created", text: `${plan.name} is ready.` }
+    : { title: "Not created", text: "The agents stayed as they were." };
+  for (const { widgetId } of others) yield* chat.closeReplaced({ orgId, widgetId, outcome });
+  return outcome;
 });
