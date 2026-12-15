@@ -285,6 +285,7 @@ type Row = {
   readonly cut: number;
   readonly mailFrom: string | null;
   readonly mailAt: number | null;
+  readonly mailUnconfirmed: number;
 };
 // A crop keeps its source's provenance through the two supported cuts.
 const mailColumn = (column: "mail_from" | "mail_at") =>
@@ -301,7 +302,10 @@ const COLUMNS = `sha256, attachment_id AS "attachmentId", preview_id AS "preview
   event_id AS "eventId", reads, read_json AS "readJson", said_json AS "saidJson", problem, duplicate_of AS "duplicateOf",
   record_id AS "recordId", dismissed_at AS "dismissedAt", parent_sha256 AS "parentSha256",
   cut_page AS "cutPage", cut_box_json AS "cutBoxJson", json_type(read_json) IS 'array' AS cut,
-  ${mailColumn("mail_from")} AS "mailFrom", ${mailColumn("mail_at")} AS "mailAt"`;
+  ${mailColumn("mail_from")} AS "mailFrom", ${mailColumn("mail_at")} AS "mailAt",
+  EXISTS (SELECT 1 FROM kin_bill_mail m WHERE m.org_id = b.org_id AND m.batch_id = b.batch_id
+    AND m.address = ${mailColumn("mail_from")} AND m.received_at = ${mailColumn("mail_at")}
+    AND m.reason = 'unconfirmed') AS "mailUnconfirmed"`;
 
 const batchRows = Effect.fn("KinBills.batchRows")(function* (
   orgId: KinOrgId,
@@ -808,6 +812,7 @@ const keepableRecords = (rows: ReadonlyArray<Row>, records: ReadonlyMap<string, 
       const record = row.recordId === null ? undefined : records.get(row.recordId);
       return row.dismissedAt === null &&
         row.state === "read" &&
+        row.mailUnconfirmed !== 1 &&
         record?.confirmed === 0 &&
         (record.state === "done" ||
           (record.state === "open" && row.mailFrom !== null && row.mailAt !== null))
@@ -876,7 +881,18 @@ const missingFields = ["date", "amount", "who was paid", "currency", "tax"];
 const listWords = (words: ReadonlyArray<string>) =>
   words.length <= 1 ? words.join("") : `${words.slice(0, -1).join(", ")} and ${words.at(-1)}`;
 
+const SUPERSEDED_BY_CONFIRMED = "Replaced by a confirmed bill for the same expense.";
+const UNCONFIRMED_KEEP_REASON =
+  "sender not confirmed by the mail server: keep it in Review only if you expected it.";
+
 const needReason = (row: Row, records: ReadonlyMap<string, RecordBrief>) => {
+  if (row.state === "duplicate" && row.problem === SUPERSEDED_BY_CONFIRMED) {
+    const twin = row.duplicateOf === null ? undefined : records.get(row.duplicateOf);
+    return twin !== undefined
+      ? `replaced by ${twin.key} from a confirmed sender.`
+      : "replaced by a confirmed bill for the same expense.";
+  }
+  if (row.mailUnconfirmed === 1) return UNCONFIRMED_KEEP_REASON;
   if (row.state === "duplicate") {
     const twin = row.duplicateOf === null ? undefined : records.get(row.duplicateOf);
     if (twin !== undefined) return `looks like ${twin.key}, already recorded.`;
@@ -986,11 +1002,13 @@ const refreshCard = Effect.fn("KinBills.refreshCard")(function* (
     pause,
     newlyAlready = 0,
     appended = [],
+    appendedNotes = [],
     progressOnly = false,
   }: {
     readonly pause?: number | null;
     readonly newlyAlready?: number;
     readonly appended?: ReadonlyArray<SourceSlot>;
+    readonly appendedNotes?: ReadonlyArray<string>;
     readonly progressOnly?: boolean;
   } = {},
 ) {
@@ -1052,7 +1070,14 @@ const refreshCard = Effect.fn("KinBills.refreshCard")(function* (
           ? undefined
           : Date.parse(stored.pausedUntil);
   const pausedUntil = status === "reading" && held !== undefined && held > now ? held : undefined;
-  const { pausedUntil: _held, said: _said, saidMore: _saidMore, ...rest } = stored;
+  const {
+    pausedUntil: _held,
+    said: _said,
+    saidMore: _saidMore,
+    notes: storedNotes,
+    ...rest
+  } = stored;
+  const notes = mergeCardNotes(storedNotes, appendedNotes);
   const base = {
     ...rest,
     status,
@@ -1065,6 +1090,7 @@ const refreshCard = Effect.fn("KinBills.refreshCard")(function* (
     ...(said.more === 0
       ? {}
       : { saidMore: `And ${said.more} more changes of yours: keep those in Review.` }),
+    ...(notes.length === 0 ? {} : { notes }),
     totals: cardTotals(
       keepable,
       keepable.size === 0 ? [] : ((yield* listDef(orgId, "expenses"))?.categories ?? []),
@@ -1196,6 +1222,20 @@ export const resumed = Effect.fn("KinBills.resumed")(function* (
 });
 
 type BillMail = { readonly from: string; readonly at: number };
+const MORE_NOTES_PATTERN = /^And (\d+) more notes\.$/u;
+const mergeCardNotes = (
+  existing: ReadonlyArray<string> | undefined,
+  added: ReadonlyArray<string> | undefined,
+) => {
+  const prevMore = Number(MORE_NOTES_PATTERN.exec(existing?.at(-1) ?? "")?.[1] ?? 0) || 0;
+  const prior = (existing ?? []).filter((line) => !MORE_NOTES_PATTERN.test(line));
+  const all = [
+    ...new Set([...prior, ...(added ?? []).map((line) => capText(line.trim(), 300))]),
+  ].filter((line) => line !== "");
+  if (all.length <= 10 && prevMore === 0) return all;
+  const overflow = Math.max(0, all.length - 9) + prevMore;
+  return [...all.slice(0, 9), `And ${overflow} more notes.`];
+};
 
 /** Bills stored and waiting to be queued, in one transaction with their card. */
 const insertBills = Effect.fn("KinBills.insertBills")(function* (input: {
@@ -1335,6 +1375,7 @@ const startBatch = Effect.fn("KinBills.startBatch")(function* (input: {
   readonly prepared: Prepared;
   readonly saidJson?: string;
   readonly mail?: BillMail;
+  readonly notes?: ReadonlyArray<string>;
   readonly photos?: ReadonlyMap<string, ChatAttachment | undefined>;
   /** Files added from Money ride on the card's message; files from chat stay on theirs. */
   readonly source:
@@ -1379,6 +1420,9 @@ const startBatch = Effect.fn("KinBills.startBatch")(function* (input: {
     ...(input.prepared.refused.length === 0 ? {} : { refused: input.prepared.refused.length }),
     addedBy: KinPersonId.make(input.addedBy),
     ...(input.mail === undefined ? {} : { from: "mail" as const }),
+    ...(mergeCardNotes(undefined, input.notes).length === 0
+      ? {}
+      : { notes: mergeCardNotes(undefined, input.notes) }),
   };
   // Nothing new to read is no decision: no card, only the answer.
   const posted =
@@ -1439,14 +1483,15 @@ export const mailBillsReady = Effect.fn("KinBills.mailBillsReady")(function* (
   return reader !== undefined && (yield* cardChat(orgId, adder, reader.agentId)) !== undefined;
 });
 
-/** Adds the verified parts of one mail in the caller's transaction. */
+/** Adds the parts of one mail in the caller's transaction. */
 export const addMailBills = Effect.fn("KinBills.addMailBills")(function* (input: {
   readonly orgId: KinOrgId;
   readonly adder: KinPersonId;
   readonly files: readonly [Prepared["accepted"][number], ...Prepared["accepted"]];
   readonly mail: BillMail;
+  readonly notes?: ReadonlyArray<string>;
 }) {
-  const { orgId, adder, files, mail } = input;
+  const { orgId, adder, files, mail, notes } = input;
   const reader = yield* billReader(orgId);
   if (reader === undefined) return { _tag: "wait" } as const;
   const chatId = yield* cardChat(orgId, adder, reader.agentId);
@@ -1478,10 +1523,11 @@ export const addMailBills = Effect.fn("KinBills.addMailBills")(function* (input:
   const added = yield* posted === undefined
     ? startBatch({
         ...batch,
+        ...(notes === undefined ? {} : { notes }),
         prepared: { accepted: files, refused: [] },
         source: { _tag: "card" },
       }).pipe(Effect.map((result) => result.added.map((file) => file.sha256)))
-    : appendMailBills(batch, files);
+    : appendMailBills(batch, files, notes);
 
   return {
     _tag: "added",
@@ -1502,6 +1548,7 @@ const appendMailBills = Effect.fn("KinBills.appendMailBills")(function* (
     "orgId" | "batchId" | "agentId" | "cardChatId" | "addedBy" | "mail"
   >,
   files: Prepared["accepted"],
+  notes?: ReadonlyArray<string>,
 ) {
   const { orgId, batchId, cardChatId: chatId } = batch;
   const sql = yield* SqlClient.SqlClient;
@@ -1535,6 +1582,7 @@ const appendMailBills = Effect.fn("KinBills.appendMailBills")(function* (
   yield* refreshCard(orgId, batchId, {
     newlyAlready: files.length - added.length,
     appended: files.map(({ attachment }) => sourceSlot(attachment)),
+    ...(notes === undefined ? {} : { appendedNotes: notes }),
   });
   for (const oldBatch of new Set(added.map((hash) => known.get(hash)?.batchId)))
     if (oldBatch !== undefined && oldBatch !== batchId) yield* refreshCard(orgId, oldBatch);
@@ -2506,24 +2554,59 @@ const settleRead = Effect.fn("KinBills.settleRead")(function* (
   if (read.date > today) return yield* unreadable(CHECK_IT.ahead);
   if (read.date < `${Number(today.slice(0, 4)) - 10}${today.slice(4)}`)
     return yield* unreadable(CHECK_IT.old);
-  const twin = yield* sameExpense(orgId, row.sha256, read.vendor, read.date, money, zone);
-  if (twin !== undefined) {
+  const matches = yield* sameExpenses(orgId, row.sha256, read.vendor, read.date, money, zone);
+  const authoritative = matches.find(
+    (one) => row.mailUnconfirmed === 1 || one.confirmed === 1 || one.billUnconfirmed !== 1,
+  );
+  if (authoritative !== undefined) {
     yield* withdrawSuggestion(orgId, row);
     yield* sql`UPDATE kin_bill_reads SET state = 'duplicate', read_json = ${json},
-        duplicate_of = ${twin}, problem = NULL, read_at = ${now}, record_id = NULL
+        duplicate_of = ${authoritative.recordId}, problem = NULL, read_at = ${now}, record_id = NULL
       WHERE org_id = ${orgId} AND sha256 = ${row.sha256}`;
     yield* offerDuplicate(orgId, row.sha256);
     return "duplicate" as const;
+  }
+  const superseded =
+    row.mailUnconfirmed === 1
+      ? []
+      : matches.filter(
+          (one) => one.confirmed === 0 && one.billUnconfirmed === 1 && one.billSha256 !== null,
+        );
+  const supersededRows: Array<Row> = [];
+  for (const old of superseded) {
+    const oldRow = yield* billRow(orgId, old.billSha256!);
+    if (oldRow !== undefined) {
+      yield* withdrawSuggestion(orgId, oldRow);
+      supersededRows.push(oldRow);
+    }
   }
   const made = yield* makeExpense(orgId, row, read, money, zone, "auto");
   yield* sql`UPDATE kin_bill_reads SET state = 'read', read_json = ${json}, record_id = ${made},
       problem = NULL, duplicate_of = NULL, read_at = ${now}
     WHERE org_id = ${orgId} AND sha256 = ${row.sha256}`;
+  for (const oldRow of supersededRows) {
+    yield* sql`UPDATE kin_bill_reads SET state = 'duplicate', duplicate_of = ${made},
+        record_id = NULL, problem = ${SUPERSEDED_BY_CONFIRMED}
+      WHERE org_id = ${orgId} AND sha256 = ${oldRow.sha256}`;
+  }
+  if (supersededRows.length > 0) {
+    const repo = yield* Effect.serviceOption(KinChatRepository);
+    const hub = yield* Effect.serviceOption(KinChatHub);
+    if (Option.isSome(repo) && Option.isSome(hub)) {
+      for (const batchId of new Set(
+        supersededRows.map((oldRow) => oldRow.batchId).filter((id) => id !== row.batchId),
+      ))
+        yield* refreshCard(orgId, batchId).pipe(
+          Effect.provideService(KinChatRepository, repo.value),
+          Effect.provideService(KinChatHub, hub.value),
+        );
+    }
+  }
   return "read" as const;
 });
 
-/** An expense already there for the same payee, day, amount and currency, not dropped. */
-const sameExpense = Effect.fn("KinBills.sameExpense")(function* (
+/** Expenses already there for the same payee, day, amount and currency, not dropped. */
+const sameExpenses = Effect.fn("KinBills.sameExpenses")(function* (
   orgId: KinOrgId,
   hash: string,
   vendor: string,
@@ -2535,15 +2618,27 @@ const sameExpense = Effect.fn("KinBills.sameExpense")(function* (
   const at = endOfDay(day, zone);
   const rows = yield* sql<{
     recordId: string;
+    confirmed: number;
     title: string;
     vendor: unknown;
     dateAt: number | null;
     printed: string | null;
-  }>`SELECT r.record_id AS "recordId", r.title, json_extract(r.fields_json, '$.vendor') AS vendor,
-      r.date_at AS "dateAt", b.printed
+    billSha256: string | null;
+    billUnconfirmed: number;
+  }>`SELECT r.record_id AS "recordId", r.confirmed, r.title,
+      json_extract(r.fields_json, '$.vendor') AS vendor,
+      r.date_at AS "dateAt", b.printed, b.sha256 AS "billSha256",
+      COALESCE(b.unconfirmed, 0) AS "billUnconfirmed"
     FROM kin_records r
-    LEFT JOIN (SELECT org_id, sha256, COALESCE(json_extract(said_json, '$.values.date'), json_extract(read_json, '$.date')) AS printed
-      FROM kin_bill_reads) b ON b.org_id = r.org_id AND b.sha256 = substr(r.origin_key, 6, 64)
+    LEFT JOIN (
+      SELECT b.org_id, b.sha256,
+        COALESCE(json_extract(b.said_json, '$.values.date'), json_extract(b.read_json, '$.date')) AS printed,
+        EXISTS (SELECT 1 FROM kin_bill_mail m WHERE m.org_id = b.org_id AND m.batch_id = b.batch_id
+          AND m.address = ${sql.literal(mailColumn("mail_from"))}
+          AND m.received_at = ${sql.literal(mailColumn("mail_at"))}
+          AND m.reason = 'unconfirmed') AS unconfirmed
+      FROM kin_bill_reads b
+    ) b ON b.org_id = r.org_id AND b.sha256 = substr(r.origin_key, 6, 64)
         AND (r.origin_key = 'bill:' || b.sha256 OR r.origin_key GLOB 'bill:' || b.sha256 || ':*')
     WHERE r.org_id = ${orgId} AND r.register_id = 'expenses' AND r.state != 'dropped'
       AND r.amount_minor = ${money.minor} AND r.currency = ${money.currency}
@@ -2553,13 +2648,23 @@ const sameExpense = Effect.fn("KinBills.sameExpense")(function* (
     ORDER BY r.created_at, r.record_id`;
   const payee = fold(vendor);
   // A mailed bill is dated only once paid, on that day: its own read keeps the printed day.
-  return rows.find(
+  return rows.filter(
     (one) =>
       (one.printed === day || (one.dateAt !== null && dayIn(one.dateAt, zone) === day)) &&
       payee !== "" &&
       (typeof one.vendor === "string" ? fold(one.vendor) === payee : fold(one.title) === payee),
-  )?.recordId;
+  );
 });
+
+const sameExpense = (
+  orgId: KinOrgId,
+  hash: string,
+  vendor: string,
+  day: string,
+  money: { readonly minor: number; readonly currency: string },
+  zone: string,
+) =>
+  sameExpenses(orgId, hash, vendor, day, money, zone).pipe(Effect.map((rows) => rows[0]?.recordId));
 
 const printedMoney = (value: string | undefined, currency: string | undefined) => {
   const plain = plainNumber(value, currency);
@@ -2692,7 +2797,7 @@ const makeExpense = Effect.fn("KinBills.makeExpense")(function* (
       by !== undefined
         ? `Entered by ${by.name} from a bill Avalon Flow couldn't read cleanly.`
         : fromMail
-          ? `Read by Avalon Flow from a mail from ${row.mailFrom}, received ${formatKinWhen(row.mailAt, "date", { zone, locale: KIN_TEXT_LOCALE })}.`
+          ? `Read by Avalon Flow from a mail from ${row.mailFrom}, received ${formatKinWhen(row.mailAt, "date", { zone, locale: KIN_TEXT_LOCALE })}.${row.mailUnconfirmed === 1 ? " Sender not confirmed by the mail server." : ""}`
           : `Read by Avalon Flow from a photo ${adder?.name ?? "someone"} added.`,
     sensitive: true,
     confirmed: false,
@@ -3307,7 +3412,13 @@ const rowView = Effect.fn("KinBills.rowView")(function* (
     ...(twin === undefined ? {} : { duplicateOf: { key: twin.key, title: twin.title } }),
     ...(row.mailFrom === null || row.mailAt === null
       ? {}
-      : { mail: { from: row.mailFrom, receivedAt: iso(row.mailAt) } }),
+      : {
+          mail: {
+            from: row.mailFrom,
+            receivedAt: iso(row.mailAt),
+            ...(row.mailUnconfirmed === 1 ? { unconfirmed: true as const } : {}),
+          },
+        }),
     addedAt: iso(row.addedAt),
   } satisfies KinBillRow;
 });
@@ -3543,19 +3654,23 @@ export const keepRead = Effect.fn("KinBills.keepRead")(
             continue;
           }
           const why =
-            row.state !== "read" || record === undefined
-              ? shown === "reading"
-                ? "Still being read."
-                : shown === "duplicate"
-                  ? "It looks like an expense already recorded."
-                  : shown === "unreadable"
-                    ? READ_CLEAN.get(row.problem ?? "") === "amount"
-                      ? "Its amount needs a check."
-                      : READ_CLEAN.has(row.problem ?? "")
-                        ? "Its date needs a check."
-                        : "It wasn't read cleanly."
-                    : "It has no expense of its own."
-              : "Its state was changed.";
+            row.mailUnconfirmed === 1 && row.state === "read" && record !== undefined
+              ? "Sender not confirmed by the mail server: keep it in Review only if you expected it."
+              : row.state !== "read" || record === undefined
+                ? shown === "reading"
+                  ? "Still being read."
+                  : shown === "duplicate"
+                    ? row.problem === SUPERSEDED_BY_CONFIRMED
+                      ? SUPERSEDED_BY_CONFIRMED
+                      : "It looks like an expense already recorded."
+                    : shown === "unreadable"
+                      ? READ_CLEAN.get(row.problem ?? "") === "amount"
+                        ? "Its amount needs a check."
+                        : READ_CLEAN.has(row.problem ?? "")
+                          ? "Its date needs a check."
+                          : "It wasn't read cleanly."
+                      : "It has no expense of its own."
+                : "Its state was changed.";
           skipped.push({
             sha256: row.sha256,
             ...(record === undefined ? {} : { key: record.key }),
