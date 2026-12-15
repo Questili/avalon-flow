@@ -2773,6 +2773,7 @@ describe("WakeupRunner", () => {
           [];
         const refusals = Layer.succeed(RefusedModels.KinRefusedModels, {
           refused: (input) => Effect.sync(() => refused.push(input)).pipe(Effect.as(true)),
+          relisted: () => Effect.succeed(false),
         });
         yield* Effect.gen(function* () {
           yield* seed;

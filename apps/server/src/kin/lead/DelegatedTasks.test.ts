@@ -145,6 +145,7 @@ it.effect(
             }),
             Layer.succeed(KinRefusedModels, {
               refused: (input) => Effect.sync(() => refused.push(input)).pipe(Effect.as(true)),
+              relisted: () => Effect.succeed(false),
             }),
           ),
         ),
