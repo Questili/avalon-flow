@@ -21,7 +21,9 @@ import * as Context from "effect/Context";
 import * as Deferred from "effect/Deferred";
 import * as Effect from "effect/Effect";
 import * as Exit from "effect/Exit";
+import * as Fiber from "effect/Fiber";
 import * as Layer from "effect/Layer";
+import * as Logger from "effect/Logger";
 import * as Option from "effect/Option";
 import * as Scope from "effect/Scope";
 import * as SqlClient from "effect/sql/SqlClient";
@@ -533,71 +535,122 @@ it.effect("a discussion the owner asked for runs its turns, ends, and is told on
   ),
 );
 
-it.effect("a decision being saved when the server stops is saved before it stops", () =>
-  Effect.andThen(
-    TestClock.setTime(Date.UTC(2026, 10, 16, 6)),
-    Effect.gen(function* () {
-      const server = yield* Scope.make();
-      const services = yield* Layer.buildWithScope(layer, server);
-      const happened: Array<string> = [];
-      const saving = yield* Deferred.make<void>();
-      yield* Effect.gen(function* () {
-        const { sql, chats, owner, orgId, chatOf, wake } = yield* ambermill;
-        yield* Context.get(
-          Option.getOrThrow((yield* Kin.KinServer).services),
-          KinMemoryChanges,
-        ).attachWriter({
-          undo: () => Effect.die("unused"),
-          relabel: () => Effect.die("unused"),
-          retire: () => Effect.die("unused"),
-          restore: () => Effect.die("unused"),
-          items: () => Effect.succeed([]),
-          // The commit is still going when the stop comes, and ends once the stop has asked.
-          recordDecision: () =>
-            Deferred.succeed(saving, undefined).pipe(
-              Effect.andThen(Effect.interruptible(Effect.never).pipe(Effect.exit)),
-              Effect.andThen(Effect.sync(() => happened.push("saved"))),
-              Effect.as({ recorded: true }),
-            ),
-        });
-        const ask = yield* chats.send(owner, {
-          chatId: chatOf("social"),
-          body: "Settle the stand size with the team.",
-          clientMessageId: "ask",
-        });
-        yield* wake("social", ask);
-        const opened = yield* callAs("social", "team_open", {
-          topic: "Stand size",
-          question: "Which stand do we book for the Kochi expo?",
-          decider: "Finance",
-          text: "3×3 m is ₹40,000; 3×6 m is ₹70,000.",
-        });
-        assert.isTrue(opened.ok, JSON.stringify(opened.value));
-        yield* wake("finance");
-        const decided = yield* callAs("finance", "team_say", {
-          text: "Book the 3×3 m stand.",
-          intent: "decision",
-          end: "decide",
-          outcome: "Book the 3×3 m stand for the Kochi expo.",
-        });
-        assert.isTrue(decided.ok, JSON.stringify(decided.value));
-        for (let i = 0; i < 4 && (yield* discussion(sql, orgId)).final === 0; i++) {
-          const holder = JSON.parse((yield* discussion(sql, orgId)).turn!) as { agentId: string };
-          yield* (yield* Team.KinTeam).wakeupEnded({
-            orgId,
-            agentId: KinAgentId.make(holder.agentId),
-            wakeupId: yield* passedTurn(sql, orgId, holder.agentId, yield* wake(holder.agentId)),
-          });
-        }
-        assert.strictEqual((yield* discussion(sql, orgId)).state, "decided");
+/**
+ * Finance decides the stand size and the last turn passes; `stop` then closes the server's scope
+ * straight after that commit. Memory's writer is `recordDecision`.
+ */
+const decisionAtStop = Effect.fn("test.decisionAtStop")(function* (
+  recordDecision: Parameters<KinMemoryChanges["Service"]["attachWriter"]>[0]["recordDecision"],
+  stop: (server: Scope.Closeable) => Effect.Effect<void>,
+) {
+  yield* TestClock.setTime(Date.UTC(2026, 10, 16, 6));
+  const server = yield* Scope.make();
+  const services = yield* Layer.buildWithScope(layer, server);
+  yield* Effect.gen(function* () {
+    const { sql, chats, owner, orgId, chatOf, wake } = yield* ambermill;
+    yield* Context.get(
+      Option.getOrThrow((yield* Kin.KinServer).services),
+      KinMemoryChanges,
+    ).attachWriter({
+      undo: () => Effect.die("unused"),
+      relabel: () => Effect.die("unused"),
+      retire: () => Effect.die("unused"),
+      restore: () => Effect.die("unused"),
+      items: () => Effect.succeed([]),
+      recordDecision,
+    });
+    const ask = yield* chats.send(owner, {
+      chatId: chatOf("social"),
+      body: "Settle the stand size with the team.",
+      clientMessageId: "ask",
+    });
+    yield* wake("social", ask);
+    const opened = yield* callAs("social", "team_open", {
+      topic: "Stand size",
+      question: "Which stand do we book for the Kochi expo?",
+      decider: "Finance",
+      text: "3×3 m is ₹40,000; 3×6 m is ₹70,000.",
+    });
+    assert.isTrue(opened.ok, JSON.stringify(opened.value));
+    yield* wake("finance");
+    const decided = yield* callAs("finance", "team_say", {
+      text: "Book the 3×3 m stand.",
+      intent: "decision",
+      end: "decide",
+      outcome: "Book the 3×3 m stand for the Kochi expo.",
+    });
+    assert.isTrue(decided.ok, JSON.stringify(decided.value));
+    const team = yield* Team.KinTeam;
+    const objector = JSON.parse((yield* discussion(sql, orgId)).turn!) as { agentId: string };
+    const wakeupId = yield* passedTurn(sql, orgId, objector.agentId, yield* wake(objector.agentId));
+    yield* team
+      .wakeupEnded({ orgId, agentId: KinAgentId.make(objector.agentId), wakeupId })
+      .pipe(Effect.andThen(stop(server)));
+  }).pipe(Effect.provide(services), Effect.provideService(Scope.Scope, server));
+});
+
+it.effect("a decision save under way when the server stops finishes before it stops", () => {
+  const happened: Array<string> = [];
+  const saving = Deferred.makeUnsafe<void>();
+  const stopAsked = Deferred.makeUnsafe<void>();
+  return decisionAtStop(
+    // The write is still going when the stop comes, and ends once the stop has asked.
+    () =>
+      Deferred.succeed(saving, undefined).pipe(
+        Effect.andThen(Deferred.await(stopAsked)),
+        Effect.andThen(Effect.sync(() => happened.push("saved"))),
+        Effect.as({ recorded: true }),
+      ),
+    (server) =>
+      Effect.gen(function* () {
         yield* Deferred.await(saving);
-      }).pipe(Effect.provide(services), Effect.provideService(Scope.Scope, server));
-      yield* Scope.close(server, Exit.void);
-      happened.push("stopped");
-      assert.deepStrictEqual(happened, ["saved", "stopped"]);
-    }),
-  ),
-);
+        // Runs first on close, before the stop waits for the Team room's work.
+        yield* Scope.addFinalizer(server, Deferred.succeed(stopAsked, undefined));
+        yield* Scope.close(server, Exit.void);
+        happened.push("stopped");
+      }),
+  ).pipe(Effect.andThen(Effect.sync(() => assert.deepStrictEqual(happened, ["saved", "stopped"]))));
+});
+
+it.effect("a decision committed just as the server stops is still saved", () => {
+  const happened: Array<string> = [];
+  return decisionAtStop(
+    () => Effect.sync(() => happened.push("saved")).pipe(Effect.as({ recorded: true })),
+    (server) =>
+      Scope.close(server, Exit.void).pipe(
+        Effect.andThen(Effect.sync(() => happened.push("stopped"))),
+      ),
+  ).pipe(Effect.andThen(Effect.sync(() => assert.deepStrictEqual(happened, ["saved", "stopped"]))));
+});
+
+it.effect("a decision save that hangs holds a server stop for ten seconds at most", () => {
+  const warnings: Array<string> = [];
+  const saving = Deferred.makeUnsafe<void>();
+  return decisionAtStop(
+    () => Deferred.succeed(saving, undefined).pipe(Effect.andThen(Effect.never)),
+    (server) =>
+      Effect.gen(function* () {
+        yield* Deferred.await(saving);
+        const stopping = yield* Scope.close(server, Exit.void).pipe(Effect.forkChild);
+        yield* TestClock.adjust("10 seconds");
+        yield* Fiber.join(stopping);
+      }),
+  ).pipe(
+    Effect.andThen(
+      Effect.sync(() => assert.include(warnings, "Kin gave up saving a decision to memory")),
+    ),
+    Effect.provide(
+      Logger.layer(
+        [
+          Logger.make(({ message }) => {
+            warnings.push(String(Array.isArray(message) ? message[0] : message));
+          }),
+        ],
+        { mergeWithExisting: false },
+      ),
+    ),
+  );
+});
 
 it.effect.each(["admission", "promotion"] as const)(
   "Team %s settles the in-flight owner ask in the join transaction without sharing its words",

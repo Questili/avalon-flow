@@ -26,8 +26,10 @@ import * as DateTime from "effect/DateTime";
 import * as Deferred from "effect/Deferred";
 import * as Effect from "effect/Effect";
 import * as Exit from "effect/Exit";
+import * as Fiber from "effect/Fiber";
 import * as FileSystem from "effect/FileSystem";
 import * as Layer from "effect/Layer";
+import * as Logger from "effect/Logger";
 import * as Option from "effect/Option";
 import * as Path from "effect/Path";
 import * as PlatformError from "effect/PlatformError";
@@ -1440,43 +1442,73 @@ it.effect("a Back up now that fails tells the owner, even with a recent good bac
   );
 });
 
-it.effect("a server stop cuts the disk measure, and it walks no further", () => {
+it.effect("a server stop cuts the disk measure quietly, and it walks no further", () => {
   const walked: Array<string> = [];
   const walking = Deferred.makeUnsafe<void>();
+  const failed = Deferred.makeUnsafe<void>();
+  const warnings: Array<string> = [];
   let cut = false;
+  let breaks = false;
   const runner = Layer.succeed(
     ProcessRunner.ProcessRunner,
     ProcessRunner.ProcessRunner.of({
       run: (input) =>
-        Effect.sync(() => walked.push(input.args?.at(-1) ?? "")).pipe(
-          Effect.andThen(Deferred.succeed(walking, undefined)),
-          Effect.andThen(Effect.never),
-          Effect.onInterrupt(() => Effect.sync(() => (cut = true))),
-        ),
+        breaks
+          ? Effect.die(new Error("du crashed"))
+          : Effect.sync(() => walked.push(input.args?.at(-1) ?? "")).pipe(
+              Effect.andThen(Deferred.succeed(walking, undefined)),
+              Effect.andThen(Effect.never),
+              Effect.onInterrupt(() => Effect.sync(() => (cut = true))),
+            ),
     }),
   );
+  const care = Layer.fresh(KinHostCare.layerWithoutRunner).pipe(Layer.provide(runner));
   return Effect.gen(function* () {
     // Its own care, started and stopped as the server's would be.
     const server = yield* Scope.make();
-    yield* Layer.buildWithScope(
-      Layer.fresh(KinHostCare.layerWithoutRunner).pipe(Layer.provide(runner)),
-      server,
-    );
+    yield* Layer.buildWithScope(care, server);
     yield* Deferred.await(walking);
     yield* Scope.close(server, Exit.void);
     assert.isTrue(cut);
     assert.lengthOf(walked, 1);
-  }).pipe(Effect.provide(services.pipe(withFixtureClock(NOW))));
+    assert.notInclude(warnings, "Kin disk measure failed");
+    // A walk that fails, not one a stop cut, is still told.
+    breaks = true;
+    const again = yield* Scope.make();
+    yield* Layer.buildWithScope(care, again);
+    yield* Deferred.await(failed);
+    yield* Scope.close(again, Exit.void);
+    assert.include(warnings, "Kin disk measure failed");
+  }).pipe(
+    Effect.provide(
+      Layer.merge(
+        services.pipe(withFixtureClock(NOW)),
+        Logger.layer(
+          [
+            Logger.make(({ message }) => {
+              const text = String(Array.isArray(message) ? message[0] : message);
+              warnings.push(text);
+              if (text === "Kin disk measure failed") Deferred.doneUnsafe(failed, Exit.void);
+            }),
+          ],
+          { mergeWithExisting: false },
+        ),
+      ),
+    ),
+  );
 });
 
 it.effect(
-  "a server stop cuts Back up now's wait without a failure notice, and lets a result being told finish",
+  "a server stop cuts Back up now's wait without a failure notice, and lets a result being told finish within its bound",
   () => {
     const seen: Array<string> = [];
     const waiting = Deferred.makeUnsafe<void>();
     const reading = Deferred.makeUnsafe<void>();
+    const stuck = Deferred.makeUnsafe<void>();
+    const stopAsked = Deferred.makeUnsafe<void>();
+    const warnings: Array<string> = [];
     let backupEnds = false;
-    let holdRead = false;
+    let holdRead: "no" | "until stopped" | "for good" = "no";
     const answer = (stdout: string, code: number) => ({
       stdout,
       stderr: "",
@@ -1524,9 +1556,11 @@ it.effect(
 
       seen.length = 0;
       backupEnds = true;
-      holdRead = true;
+      holdRead = "until stopped";
       const second = yield* Scope.make();
       const told = Context.get(yield* Layer.buildWithScope(care, second), KinHostCare.KinHostCare);
+      // Runs first when the stop comes, before the stop waits for the care's work.
+      yield* Scope.addFinalizer(second, Deferred.succeed(stopAsked, undefined));
       assert.deepStrictEqual(yield* told.backUpNow(orgId), { started: true });
       yield* Deferred.await(reading);
       yield* Scope.close(second, Exit.void);
@@ -1535,22 +1569,46 @@ it.effect(
       const posted = yield* notices;
       assert.lengthOf(posted, 2);
       assert.match(posted[1]!, /^Back up now failed: The backup stopped before it could record/);
+
+      // A result that can't be recorded holds the stop for ten seconds at most.
+      holdRead = "for good";
+      const third = yield* Scope.make();
+      const held = Context.get(yield* Layer.buildWithScope(care, third), KinHostCare.KinHostCare);
+      assert.deepStrictEqual(yield* held.backUpNow(orgId), { started: true });
+      yield* Deferred.await(stuck);
+      const stopping = yield* Scope.close(third, Exit.void).pipe(Effect.forkChild);
+      yield* TestClock.adjust("10 seconds");
+      yield* Fiber.join(stopping);
+      assert.include(warnings, "Kin gave up recording a tapped backup's result");
+      assert.lengthOf(yield* notices, 2);
     }).pipe(
       Effect.provide(
-        servicesWith({ KIN_CHECKOUT: "/srv/kin-current" }, runner, (fs) => ({
-          ...fs,
-          exists: (path) =>
-            path.endsWith("/.config/kin/backup.env") ? Effect.succeed(true) : fs.exists(path),
-          // Recording the result is under way when the stop comes, and goes on once it has.
-          readFileString: (path, encoding) =>
-            holdRead && path.endsWith(HostBackup.BACKUP_STATUS_FILE)
-              ? Deferred.succeed(reading, undefined).pipe(
-                  Effect.andThen(Effect.interruptible(Effect.never).pipe(Effect.exit)),
-                  Effect.andThen(Effect.sync(() => (holdRead = false))),
-                  Effect.andThen(fs.readFileString(path, encoding)),
-                )
-              : fs.readFileString(path, encoding),
-        })).pipe(withFixtureClock(DAY_START)),
+        Layer.merge(
+          servicesWith({ KIN_CHECKOUT: "/srv/kin-current" }, runner, (fs) => ({
+            ...fs,
+            exists: (path) =>
+              path.endsWith("/.config/kin/backup.env") ? Effect.succeed(true) : fs.exists(path),
+            // Recording the result is under way when the stop comes, and goes on once it has.
+            readFileString: (path, encoding) =>
+              holdRead === "no" || !path.endsWith(HostBackup.BACKUP_STATUS_FILE)
+                ? fs.readFileString(path, encoding)
+                : holdRead === "for good"
+                  ? Deferred.succeed(stuck, undefined).pipe(Effect.andThen(Effect.never))
+                  : Deferred.succeed(reading, undefined).pipe(
+                      Effect.andThen(Deferred.await(stopAsked)),
+                      Effect.andThen(Effect.sync(() => (holdRead = "no"))),
+                      Effect.andThen(fs.readFileString(path, encoding)),
+                    ),
+          })).pipe(withFixtureClock(DAY_START)),
+          Logger.layer(
+            [
+              Logger.make(({ message }) => {
+                warnings.push(String(Array.isArray(message) ? message[0] : message));
+              }),
+            ],
+            { mergeWithExisting: false },
+          ),
+        ),
       ),
     );
   },
