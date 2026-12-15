@@ -97,8 +97,10 @@ export function kinSpaceRowsOf(
 export function kinSpaceOutline(view: KinSpaceView, now: number, shared = false): KinSpaceOutline {
   const names = new Map(view.people.map((one) => [one.id, one.name]));
   const context = { me: view.me, now, zone: view.zone };
+  // The flag is read only for Prospects, and never by the bottom bar: no other Space mentions it.
+  const prospectsInClients = view.space === "prospects" && view.body.dock === false;
   const lines = [
-    `${view.body.name} · rev ${view.rev} · ${shared || (view.from === "starter" && view.team?.shown) ? "the team layout" : view.from === "mine" ? "their own layout" : "the starter layout"}${view.body.dock === false ? " · left out of the dock" : ""}`,
+    `${view.body.name} · rev ${view.rev} · ${shared || (view.from === "starter" && view.team?.shown) ? "the team layout" : view.from === "mine" ? "their own layout" : "the starter layout"}${prospectsInClients ? " · prospects show in Clients" : ""}`,
   ];
   const parts: Array<KinSpaceOutlinePart> = [];
   const warnings: Array<string> = [];
