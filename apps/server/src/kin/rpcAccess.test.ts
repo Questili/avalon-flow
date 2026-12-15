@@ -330,6 +330,20 @@ it.layer(accessLayer)("KIN_RPC_ACCESS", (it) => {
           VALUES (${orgId}, 'meera', 'agents', 'kin-default-owner', 0)`;
         assert.isTrue(yield* allowed("meera", defaults));
         yield* sql`DELETE FROM kin_handovers WHERE person_id = 'meera'`;
+        // Recording money in takes the books: seeing Money alone records nothing.
+        for (const method of ["kin.work.recordPayment", "kin.work.voidPayment"]) {
+          assert.strictEqual(kinRpcAccess(method), "handover:books", method);
+          assert.isFalse(yield* allowed("meera", method), method);
+        }
+        yield* sql`UPDATE kin_people SET sees_money = 1 WHERE person_id = 'meera'`;
+        assert.isFalse(yield* allowed("meera", "kin.work.recordPayment"));
+        yield* sql`INSERT INTO kin_handovers (org_id, person_id, thing, given_by, given_at)
+          VALUES (${orgId}, 'meera', 'books', 'kin-default-owner', 0)`;
+        for (const method of ["kin.work.recordPayment", "kin.work.voidPayment"])
+          assert.isTrue(yield* allowed("meera", method), method);
+        assert.isFalse(yield* allowed("meera", "kin.work.issue"));
+        yield* sql`DELETE FROM kin_handovers WHERE person_id = 'meera'`;
+        yield* sql`UPDATE kin_people SET sees_money = 0 WHERE person_id = 'meera'`;
         const daily = "kin.host.cacheDaily";
         assert.include(table.owner, daily);
         assert.notInclude(table.member, daily);

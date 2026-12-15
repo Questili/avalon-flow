@@ -35,6 +35,7 @@ import type { PersonIdentity } from "../chat/KinIdentity.ts";
 import { sectionOnFor } from "../shell/KinShell.ts";
 import { taskWorkflowOrigin } from "../spaces/programs/origin.ts";
 import { ownerLevel, ownerLevelSql, requireOwnerLevel } from "../people/KinAccess.ts";
+import { holds } from "../people/handoverRows.ts";
 import { KinIdentity } from "../chat/KinIdentity.ts";
 import { KinChatService } from "../chat/KinChatServiceKey.ts";
 import { readableFrom } from "../chat/sharing.ts";
@@ -185,6 +186,34 @@ export const ownerAtSave = Effect.fn("KinWork.ownerAtSave")(function* (
 ) {
   if (person.orgId !== owner.orgId) return yield* ownerOnly;
   yield* requireOwnerLevel(person.orgId, person.personId, ownerOnly).pipe(workFailure);
+});
+
+/** The caller in this org when they keep the books (`books`); an owner holds every handover. */
+export const booksHolder = Effect.fn("KinWork.booksHolder")(function* (
+  people: ReadonlyArray<PersonIdentity>,
+  orgId: KinOrgId,
+) {
+  const viewer = yield* viewerOf(people, orgId);
+  if (viewer.teammate && !(yield* holds(orgId, viewer.person.personId, "books").pipe(workFailure)))
+    return yield* ownerOnly;
+  return viewer.person;
+});
+
+/** As `asViewer`, with the books asked again inside the write: one taken back refuses it. */
+export const asBooks = Effect.fn("KinWork.asBooks")(function* <A, R>(
+  person: PersonIdentity,
+  write: Effect.Effect<A, { readonly _tag: string }, R>,
+) {
+  const sql = yield* SqlClient.SqlClient;
+  const guard = Effect.gen(function* () {
+    const { owner } = yield* KinIdentity;
+    if (
+      person.orgId !== owner.orgId ||
+      !(yield* holds(person.orgId, person.personId, "books").pipe(workFailure))
+    )
+      return yield* ownerOnly;
+  });
+  return yield* guard.pipe(Effect.andThen(write), sql.withTransaction, workFailure);
 });
 
 /** The write and its answer run in one transaction; an owner-level caller is asked again inside it. */

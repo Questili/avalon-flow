@@ -202,7 +202,9 @@ export const KIN_HANDOVER_SWITCHES = [
   {
     thing: "books",
     label: msg("Keeps the books"),
-    detail: msg("Records and confirms money."),
+    detail: msg(
+      "Sees Money, and records payments, bills and repayments. Only owners issue invoices or send money.",
+    ),
   },
   {
     thing: "people",
