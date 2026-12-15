@@ -1520,8 +1520,12 @@ const make = Effect.gen(function* () {
   const replyCard = Effect.fn("KinChatRepository.replyCard")(
     function* (input: ReplyScope) {
       const cards = yield* sql<{ id: KinMessageId; eligible: number }>`SELECT m.message_id AS id,
-          (m.seq = c.last_seq AND m.body = '' AND m.status = 'posted' AND m.kind = 'text' AND w.type <> 'approval') AS eligible
-        FROM kin_messages m JOIN kin_chats c ON c.org_id = m.org_id AND c.chat_id = m.chat_id
+          (m.body = '' AND m.status = 'posted' AND m.kind = 'text' AND w.type <> 'approval'
+            -- Only the card's own answers may follow it: a quick tap keeps its lead-in above it.
+            AND NOT EXISTS (SELECT 1 FROM kin_messages a WHERE a.org_id = m.org_id
+              AND a.chat_id = m.chat_id AND a.seq > m.seq
+              AND NOT (a.kind = 'widget_action' AND a.widget_id = m.widget_id))) AS eligible
+        FROM kin_messages m
         JOIN kin_widgets w ON w.org_id = m.org_id AND w.widget_id = m.widget_id
         WHERE m.org_id = ${input.orgId} AND m.chat_id = ${input.chatId}
           AND m.author_agent_id = ${input.agentId} AND m.author_thread_id = ${input.threadId}

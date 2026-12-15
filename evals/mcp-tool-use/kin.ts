@@ -1651,6 +1651,7 @@ const MOCK_RENDERERS: Record<string, (input: never) => unknown> = {
     paidOn: string | null;
     note?: string | null;
     noBankEvidence?: true;
+    outsideText?: true;
   }) => {
     const money = (text: string | null) => {
       if (text === null) return undefined;
@@ -1699,6 +1700,7 @@ const MOCK_RENDERERS: Record<string, (input: never) => unknown> = {
           received,
           version: 2,
           ...(input.noBankEvidence === true ? { noBankEvidence: true } : {}),
+          ...(input.outsideText === true ? { outsideText: true } : {}),
         },
         NOT_A_CORRECTION,
       ),

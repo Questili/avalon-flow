@@ -240,8 +240,8 @@ export const OUTSIDE_TOOLS = {
   doc_history: "allowed",
   doc_restore: "allowed",
   list_define: "allowed",
-  // A bank's or anyone's text must not become money received; a person's tap records it.
-  payment_record: "refused",
+  // Records nothing: the owner's card says it rests on outside text, and only their tap records.
+  payment_record: "allowed",
   deal_stages: "allowed",
   money_summary: "allowed",
   money_query: "allowed",

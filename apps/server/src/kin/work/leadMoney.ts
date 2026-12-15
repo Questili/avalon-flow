@@ -28,6 +28,7 @@ import * as Effect from "effect/Effect";
 import * as Option from "effect/Option";
 import * as Schema from "effect/Schema";
 import { mailboxPerson } from "../connections/turnMailbox.ts";
+import { outsideRead } from "../lead/OutsideContent.ts";
 import { KinToolText } from "./leadSchemas.ts";
 import * as SqlClient from "effect/sql/SqlClient";
 import type * as SqlError from "effect/sql/SqlError";
@@ -217,10 +218,12 @@ export const proposeMoney = Effect.fn("KinOwnerCards.proposeMoney")(function* (
     untilAnswered: number | null;
     detail: string | null;
     noBankEvidence: number | null;
+    outsideText: number | null;
   }>`SELECT p.state, p.snapshot_json AS snapshot, w.closed_at IS NOT NULL AS closed,
       w.updated_at AS "updatedAt", json_extract(w.state_json, '$.untilAnswered') AS "untilAnswered",
       json_extract(w.state_json, '$.detail') AS detail,
-      json_extract(p.request_json, '$.noBankEvidence') AS "noBankEvidence"
+      json_extract(p.request_json, '$.noBankEvidence') AS "noBankEvidence",
+      json_extract(p.request_json, '$.outsideText') AS "outsideText"
     FROM kin_receipt_proposals p
     LEFT JOIN kin_widgets w ON w.org_id = p.org_id AND w.widget_id = p.widget_id
     WHERE p.org_id = ${lead.orgId} AND p.proposal_id = ${proposal}`;
@@ -272,12 +275,17 @@ export const proposeMoney = Effect.fn("KinOwnerCards.proposeMoney")(function* (
         "The figures changed while Avalon Flow was asking the owner, so no card was shown and nothing changed. Ask them to do this themselves in Money.",
     });
   const noBankEvidence = row?.noBankEvidence === 1;
-  const { noBankEvidence: _computedEvidence, ...firstAsk } = asked;
+  const outsideText = noBankEvidence && row?.outsideText === 1;
+  const { noBankEvidence: _computedEvidence, outsideText: _computedOutside, ...firstAsk } = asked;
   const shown =
     row?.detail == null
       ? cardLines(
           snapshot,
-          { ...firstAsk, ...(noBankEvidence ? { noBankEvidence: true } : {}) },
+          {
+            ...firstAsk,
+            ...(noBankEvidence ? { noBankEvidence: true } : {}),
+            ...(outsideText ? { outsideText: true } : {}),
+          },
           firstAsk.correct === undefined
             ? ""
             : dayIn(now, yield* ownerZone(lead.orgId)).slice(0, 7),
@@ -1068,7 +1076,11 @@ const runPayment = Effect.fnUntraced(function* (lead: Lead, input: typeof Paymen
     const asked = yield* proposeMoney(
       lead,
       {
-        ...(bankShowsIt ? {} : { noBankEvidence: true }),
+        ...(bankShowsIt
+          ? {}
+          : (yield* outsideRead(lead))
+            ? { noBankEvidence: true, outsideText: true }
+            : { noBankEvidence: true }),
         received: {
           key: before.key,
           ...(cash === undefined ? {} : { amount: cash }),

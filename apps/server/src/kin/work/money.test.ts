@@ -2937,6 +2937,66 @@ describe("invoices", () => {
     }).pipe(Effect.provide(layer)),
   );
 
+  it.effect(
+    "put money a mail told of to the owner on a card that says so, recorded once on Confirm",
+    () =>
+      Effect.gen(function* () {
+        yield* seed;
+        yield* defined(1, { template: "invoices" });
+        const asked = yield* turn(3, "Invoice Invented Acme");
+        yield* LeadWork.create(scope, {
+          sourceEventId: asked,
+          records: [{ list: "clients", title: "Invented Acme" }],
+        });
+        yield* LeadWork.create(scope, {
+          sourceEventId: asked,
+          records: [
+            {
+              list: "invoices",
+              title: "Invented October retainer",
+              client: "Invented Acme",
+              amount: "45,000",
+              date: "2026-10-01",
+              due: "2026-11-01",
+            },
+          ],
+        });
+        yield* LeadDocuments.issue(scope, {
+          sourceEventId: asked,
+          entry: KinRecordKey.make("INV-1"),
+        });
+        // The turn read a bank's mail it couldn't confirm: the agent still puts up the one card,
+        // with what was received and the tax held back, and the card says what it rests on.
+        const paid = yield* turn(4, "Anything in the mail?");
+        yield* markOutside({ orgId, wakeupId: "wake-4" }, "mail:invented");
+        const said = {
+          sourceEventId: paid,
+          key: "INV-1",
+          amount: "40,500",
+          withheld: "4,500",
+          paidOn: "2026-11-05",
+        };
+        const proposed = yield* LeadMoney.payment(scope, said);
+        if (!("status" in proposed) || proposed.status !== "proposed")
+          return assert.fail("expected a card");
+        assert.includeMembers(proposed.shown, [
+          "Received: ₹40,500.00",
+          "Tax the client withheld: ₹4,500.00",
+          "It settles the invoice in full",
+          "No bank statement or alert shows this money yet. This rests on a mail or other outside text Avalon Flow couldn't confirm came from your bank.",
+        ]);
+        const sql = yield* SqlClient.SqlClient;
+        const payments = sql`SELECT COUNT(*) AS n FROM kin_record_payments WHERE org_id = ${orgId}`;
+        assert.deepStrictEqual(yield* payments, [{ n: 0 }]);
+        yield* agentPaymentTap(orgId, ownerId, proposed.proposal);
+        const recorded = (yield* payments)[0]?.n;
+        assert.isAbove(Number(recorded), 0);
+        // The same call again finds the payment recorded: no second card, nothing more recorded.
+        assert.deepInclude(yield* LeadMoney.payment(scope, said), { status: "already_recorded" });
+        assert.deepStrictEqual(yield* payments, [{ n: recorded }]);
+      }).pipe(Effect.provide(layer)),
+  );
+
   it.effect("take part payments exactly once each, refuse overpaying, and reopen on a void", () =>
     Effect.gen(function* () {
       yield* seed;
