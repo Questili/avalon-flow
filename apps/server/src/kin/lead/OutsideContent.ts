@@ -807,20 +807,57 @@ export const storedStamp = Effect.fn("KinOutsideContent.storedStamp")(function* 
   return row?.source;
 });
 
-/** The outside-read stamp of the turn that posted `messageId`, if any. */
+/**
+ * The outside-read stamp of the turn that posted `messageId`, only if that turn was already marked
+ * when it posted the message (`kin_wakeup_outside_reads.read_at <= created_at`; `markOutside`
+ * preserves the first `read_at`).
+ */
 export const messageOutsideStamp = Effect.fn("KinOutsideContent.messageOutsideStamp")(function* (
   orgId: KinOrgId,
   messageId: string,
 ) {
   const sql = yield* SqlClient.SqlClient;
   const [row] = yield* sql<{
-    postingWakeupId: string | null;
-    sourceWakeupId: string | null;
-  }>`SELECT posting_wakeup_id AS "postingWakeupId", source_wakeup_id AS "sourceWakeupId"
-    FROM kin_messages WHERE org_id = ${orgId} AND message_id = ${messageId}`;
-  const wakeupId = row?.postingWakeupId ?? row?.sourceWakeupId;
-  return wakeupId == null ? undefined : yield* outsideStamp({ orgId, wakeupId });
+    createdAt: string;
+    readAt: number;
+    source: string;
+  }>`SELECT m.created_at AS "createdAt", r.read_at AS "readAt", r.source
+    FROM kin_messages m
+    JOIN kin_wakeup_outside_reads r
+      ON r.org_id = m.org_id
+      AND r.wakeup_id = COALESCE(m.posting_wakeup_id, m.source_wakeup_id)
+    WHERE m.org_id = ${orgId} AND m.message_id = ${messageId}
+    LIMIT 1`;
+  if (row === undefined) return undefined;
+  const postedAt = Date.parse(row.createdAt);
+  return Number.isFinite(postedAt) && row.readAt <= postedAt ? row.source : undefined;
 });
+
+/**
+ * The first outside-read stamp among any turn that posted a message in `discussionId` after
+ * reading outside text, so a later clean turn deciding the discussion cannot launder it.
+ */
+export const discussionOutsideStamp = Effect.fn("KinOutsideContent.discussionOutsideStamp")(
+  function* (orgId: KinOrgId, discussionId: string) {
+    const sql = yield* SqlClient.SqlClient;
+    const rows = yield* sql<{
+      createdAt: string;
+      readAt: number;
+      source: string;
+    }>`SELECT m.created_at AS "createdAt", r.read_at AS "readAt", r.source
+      FROM kin_messages m
+      JOIN kin_wakeup_outside_reads r
+        ON r.org_id = m.org_id
+        AND r.wakeup_id = COALESCE(m.posting_wakeup_id, m.source_wakeup_id)
+      WHERE m.org_id = ${orgId} AND m.discussion_id = ${discussionId}
+      ORDER BY m.seq, m.rowid`;
+    for (const row of rows) {
+      const postedAt = Date.parse(row.createdAt);
+      if (Number.isFinite(postedAt) && row.readAt <= postedAt) return row.source;
+    }
+    return undefined;
+  },
+);
 
 /** The outside-read stamp of a legacy `kin_questions` row: its own stamp, else its card's turn. */
 export const questionOutsideStamp = Effect.fn("KinOutsideContent.questionOutsideStamp")(function* (

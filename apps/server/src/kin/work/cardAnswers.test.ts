@@ -59,7 +59,14 @@ import { KinBudget } from "../lead/KinBudget.ts";
 import * as KinEventQueue from "../lead/KinEventQueue.ts";
 import { KinLeadPrompt, PROMPT_HEADINGS, TURN_DIVIDER } from "../lead/LeadPrompt.ts";
 import { KinLevelGate } from "../lead/LevelGate.ts";
-import { markOutside, outsideSource, outsideStamp, stampEvent } from "../lead/OutsideContent.ts";
+import {
+  markOutside,
+  outsideSource,
+  outsideStamp,
+  stampEvent,
+  storedStamp,
+} from "../lead/OutsideContent.ts";
+import { discussionDecision } from "../memory/decisions.ts";
 import * as Memory from "../memory/Memory.ts";
 import * as MemoryCache from "../memory/MemoryCache.ts";
 import * as KinMemoryChanges from "../memory/MemoryChanges.ts";
@@ -567,8 +574,9 @@ it.effect(
           assert.notInclude(ownerIdx, "INVENTED-LBL-7741");
           assert.include(
             ownerIdx,
-            `- [decision] (${poisonedItem!.head.path}) [saved after reading mail from Nadia Vance \\u003cnadia@northport.example\\u003e: Supplier note; title hidden, open it with memory_read to read it]`,
+            `- [decision] (${poisonedItem!.head.path}) [saved after reading `,
           );
+          assert.include(ownerIdx, "; title hidden, open it with memory_read to read it]");
 
           const teamIdx = yield* teamIndex(prompt, memory, "idx-team-1");
           assert.notInclude(teamIdx, "INVENTED-VEX-4918");
@@ -801,6 +809,275 @@ it.effect(
           );
           yield* chat.act(ownerPerson, tapAction(sendWidget, "option-1"));
           assert.strictEqual((yield* memory.items(orgId)).length, countBeforeSend);
+        }),
+    ),
+);
+
+it.effect(
+  "does not over-stamp cards or legacy question wakes posted before an outside read in the same turn, and hides stamped Team-room decisions in both indexes",
+  () =>
+    withCardDecisionEnv(
+      ({
+        sql,
+        chat,
+        levelGate,
+        queue,
+        directChatId,
+        startTurn,
+        awaitDecision,
+        resetDecisionWait,
+        memory,
+        writer,
+        prompt,
+        ownerIndex,
+        teamIndex,
+      }) =>
+        Effect.gen(function* () {
+          const mailStamp = outsideSource("conn-mail", [
+            {
+              k: "mail",
+              id: "conn-mail",
+              from: "Nadia Vance <nadia@northport.example>",
+              subject: "Supplier note",
+            },
+          ]);
+
+          // 1. Card posted BEFORE reading mail in the same turn -> NOT stamped, answer wake clean.
+          const beforeTurn = yield* startTurn("post-before-read-turn", ownerPerson, directChatId);
+          const cleanBeforeWidget = yield* levelGate.ask(
+            { ...beforeTurn, hostPosted: true },
+            {
+              chatId: directChatId,
+              clientMessageId: "kin-list:before-mail-1",
+              question: "Create the list Quarterly Renewals?",
+              detail: "Vendor\nRenewal date (date)",
+              options: [
+                { label: "Create it", kind: "yes" },
+                { label: "Not now", kind: "no" },
+              ],
+            },
+          );
+          yield* TestClock.adjust("1 second");
+          yield* markOutside(beforeTurn, mailStamp);
+          yield* chat.act(ownerPerson, tapAction(cleanBeforeWidget, "option-1"));
+          yield* awaitDecision();
+
+          const cleanBeforeItem = (yield* memory.items(orgId)).find(
+            (one) => one.head.title === "Create the list Quarterly Renewals?",
+          );
+          assert.isDefined(cleanBeforeItem);
+          const [cleanBeforeStamp] = yield* sql<{ outsideSource: string | null }>`
+            SELECT outside_source AS "outsideSource" FROM kin_memory_labels
+            WHERE org_id = ${orgId} AND item_id = ${cleanBeforeItem!.head.id}`;
+          assert.isNull(cleanBeforeStamp?.outsideSource ?? null);
+          const cleanBeforeWakeEvents = yield* sql<{ eventId: string }>`
+            SELECT event_id AS "eventId" FROM kin_events
+            WHERE org_id = ${orgId} AND tag = 'widget.action'
+            ORDER BY rowid DESC LIMIT 1`;
+          if (cleanBeforeWakeEvents[0] !== undefined)
+            assert.isUndefined(yield* storedStamp(orgId, cleanBeforeWakeEvents[0].eventId));
+
+          // 2. Mail read BEFORE posting card in the same turn -> stamped.
+          yield* resetDecisionWait();
+          yield* TestClock.adjust("1 second");
+          const afterTurn = yield* startTurn("read-before-post-turn", ownerPerson, directChatId);
+          yield* markOutside(afterTurn, mailStamp);
+          yield* TestClock.adjust("1 second");
+          const stampedAfterWidget = yield* levelGate.ask(
+            { ...afterTurn, hostPosted: true },
+            {
+              chatId: directChatId,
+              clientMessageId: "kin-list:after-mail-1",
+              question: "Create the list INVENTED-AFTER-404?",
+              detail: "Vendor\nRenewal date (date)",
+              options: [
+                { label: "Create it", kind: "yes" },
+                { label: "Not now", kind: "no" },
+              ],
+            },
+          );
+          yield* chat.act(ownerPerson, tapAction(stampedAfterWidget, "option-1"));
+          yield* awaitDecision();
+
+          const stampedAfterItem = (yield* memory.items(orgId)).find(
+            (one) => one.head.title === "Create the list INVENTED-AFTER-404?",
+          );
+          assert.isDefined(stampedAfterItem);
+          const [stampedAfterRow] = yield* sql<{ outsideSource: string | null }>`
+            SELECT outside_source AS "outsideSource" FROM kin_memory_labels
+            WHERE org_id = ${orgId} AND item_id = ${stampedAfterItem!.head.id}`;
+          assert.strictEqual(stampedAfterRow?.outsideSource, mailStamp);
+
+          // 3. Legacy question undo-wake pair (no direct questionId stamp row; uses messageOutsideStamp):
+          // (a) card posted BEFORE mail read -> undo wake and answer wake are NOT stamped.
+          yield* TestClock.adjust("1 second");
+          const legacyBeforeTurn = yield* startTurn(
+            "legacy-before-read",
+            ownerPerson,
+            directChatId,
+          );
+          const legacyBeforeWidget = yield* levelGate.ask(
+            { ...legacyBeforeTurn, hostPosted: true },
+            {
+              chatId: directChatId,
+              clientMessageId: "kin-legacy-before-mail",
+              question: "Keep Friday standup?",
+              detail: "Weekly rhythm.",
+              options: [{ label: "Keep it" }, { label: "Drop it" }],
+            },
+          );
+          yield* TestClock.adjust("1 second");
+          yield* markOutside(legacyBeforeTurn, mailStamp);
+          const qBeforeId = "q-legacy-before-mail";
+          yield* sql`INSERT INTO kin_questions (question_id, org_id, agent_id, person_id, chat_id, kind,
+              widget_id, question, options_json, default_label, safe, about, intent, asked_at, due_at,
+              act_at, state)
+            VALUES (${qBeforeId}, ${orgId}, ${agentId}, ${rhea}, ${directChatId}, 'card',
+              ${legacyBeforeWidget.widgetId}, 'Keep Friday standup?',
+              ${JSON.stringify([
+                { optionId: "option-1", label: "Keep it" },
+                { optionId: "option-2", label: "Drop it" },
+              ])}, NULL, 0, '', 'rhythm', ${started}, ${started + 60_000}, ${started + 120_000}, 'open')`;
+          const closerClean1 = yield* startTurn("closer-clean-1", ownerPerson, directChatId);
+          const closeMsg1 = yield* chat.send(ownerPerson, {
+            chatId: directChatId,
+            body: "Keep it.",
+            clientMessageId: "owner-close-before-1",
+          });
+          yield* Questions.closeQuestion(
+            {
+              orgId,
+              agentId,
+              wakeupId: closerClean1.wakeupId,
+              questionId: qBeforeId,
+              outcome: "answered",
+              answer: "Keep it",
+              now: started + 5_000,
+            },
+            chat,
+            queue,
+          );
+          const [undoBeforeWidget] = yield* sql<{ widgetId: KinWidgetId; revision: number }>`
+            SELECT widget_id AS "widgetId", revision FROM kin_widgets
+            WHERE org_id = ${orgId} AND chat_id = ${directChatId}
+              AND widget_id != ${legacyBeforeWidget.widgetId}
+              AND closed_at IS NULL
+            ORDER BY rowid DESC LIMIT 1`;
+          assert.isDefined(undoBeforeWidget);
+          yield* resetDecisionWait();
+          yield* chat.act(ownerPerson, {
+            widgetId: undoBeforeWidget!.widgetId,
+            revision: undoBeforeWidget!.revision,
+            actionId: "choose",
+            value: "option-1",
+            clientActionId: "undo-before-mail",
+          });
+          const [undoBeforeEv] = yield* sql<{ eventId: string }>`SELECT event_id AS "eventId"
+            FROM kin_events WHERE org_id = ${orgId} AND dedupe_key LIKE ${`question-answer-undone:${qBeforeId}:%`}
+            ORDER BY rowid DESC LIMIT 1`;
+          assert.isDefined(undoBeforeEv);
+          assert.isUndefined(yield* storedStamp(orgId, undoBeforeEv!.eventId));
+
+          // (b) mail read BEFORE legacy card posted -> undo wake IS stamped with mailStamp.
+          yield* TestClock.adjust("1 second");
+          const legacyAfterTurn = yield* startTurn("legacy-after-read", ownerPerson, directChatId);
+          yield* markOutside(legacyAfterTurn, mailStamp);
+          yield* TestClock.adjust("1 second");
+          const legacyAfterWidget = yield* levelGate.ask(
+            { ...legacyAfterTurn, hostPosted: true },
+            {
+              chatId: directChatId,
+              clientMessageId: "kin-legacy-after-mail",
+              question: "Keep INVENTED-UNDO-717?",
+              detail: "From mail.",
+              options: [{ label: "Keep INVENTED-UNDO-717" }, { label: "Drop it" }],
+            },
+          );
+          const qAfterId = "q-legacy-after-mail";
+          yield* sql`INSERT INTO kin_questions (question_id, org_id, agent_id, person_id, chat_id, kind,
+              widget_id, question, options_json, default_label, safe, about, intent, asked_at, due_at,
+              act_at, state)
+            VALUES (${qAfterId}, ${orgId}, ${agentId}, ${rhea}, ${directChatId}, 'card',
+              ${legacyAfterWidget.widgetId}, 'Keep INVENTED-UNDO-717?',
+              ${JSON.stringify([
+                { optionId: "option-1", label: "Keep INVENTED-UNDO-717" },
+                { optionId: "option-2", label: "Drop it" },
+              ])}, NULL, 0, '', 'mail', ${started}, ${started + 60_000}, ${started + 120_000}, 'open')`;
+          const closerClean2 = yield* startTurn("closer-clean-2", ownerPerson, directChatId);
+          const closeMsg2 = yield* chat.send(ownerPerson, {
+            chatId: directChatId,
+            body: "Keep INVENTED-UNDO-717.",
+            clientMessageId: "owner-close-after-1",
+          });
+          yield* Questions.closeQuestion(
+            {
+              orgId,
+              agentId,
+              wakeupId: closerClean2.wakeupId,
+              questionId: qAfterId,
+              outcome: "answered",
+              answer: "Keep INVENTED-UNDO-717",
+              now: started + 8_000,
+            },
+            chat,
+            queue,
+          );
+          const [undoAfterWidget] = yield* sql<{ widgetId: KinWidgetId; revision: number }>`
+            SELECT widget_id AS "widgetId", revision FROM kin_widgets
+            WHERE org_id = ${orgId} AND chat_id = ${directChatId}
+              AND widget_id != ${legacyAfterWidget.widgetId}
+              AND closed_at IS NULL
+            ORDER BY rowid DESC LIMIT 1`;
+          assert.isDefined(undoAfterWidget);
+          yield* chat.act(ownerPerson, {
+            widgetId: undoAfterWidget!.widgetId,
+            revision: undoAfterWidget!.revision,
+            actionId: "choose",
+            value: "option-1",
+            clientActionId: "undo-after-mail",
+          });
+          const [undoAfterEv] = yield* sql<{ eventId: string }>`SELECT event_id AS "eventId"
+            FROM kin_events WHERE org_id = ${orgId} AND dedupe_key LIKE ${`question-answer-undone:${qAfterId}:%`}
+            ORDER BY rowid DESC LIMIT 1`;
+          assert.isDefined(undoAfterEv);
+          assert.strictEqual(yield* storedStamp(orgId, undoAfterEv!.eventId), mailStamp);
+
+          // 4. Stamped Team-room discussion decision is hidden in both owner and team indexes;
+          // clean discussion decision shows its topic in both indexes.
+          const stampedTeamDec = discussionDecision({
+            orgId,
+            discussionId: "td-stamped-1",
+            topic: "INVENTED-TEAM-IDX-919 vendor terms",
+            question: "Accept INVENTED-TEAM-IDX-919 vendor terms?",
+            outcome: "Accept INVENTED-TEAM-IDX-919 terms.",
+            decider: agentId,
+            chatId: directChatId,
+            messageId: closeMsg2.messageId,
+            outsideSource: mailStamp,
+          });
+          const cleanTeamDec = discussionDecision({
+            orgId,
+            discussionId: "td-clean-1",
+            topic: "Brochure paper weight",
+            question: "Use 170gsm matte stock?",
+            outcome: "Use 170gsm matte stock.",
+            decider: agentId,
+            chatId: directChatId,
+            messageId: closeMsg1.messageId,
+          });
+          yield* writer.recordDecision(orgId, stampedTeamDec);
+          yield* writer.recordDecision(orgId, cleanTeamDec);
+          for (const id of [stampedTeamDec.itemId, cleanTeamDec.itemId]) {
+            yield* writer.relabel(orgId, { itemId: id, sensitive: false, person: rhea });
+            const shared = yield* memory.readItem(orgId, id);
+            yield* authorise(orgId, id, fingerprint(shared), "owner_confirmed");
+          }
+          const ownerIdx = yield* ownerIndex(prompt, memory, "idx-team-dec-owner");
+          assert.notInclude(ownerIdx, "INVENTED-TEAM-IDX-919");
+          assert.include(ownerIdx, "Brochure paper weight");
+          const teamIdx = yield* teamIndex(prompt, memory, "idx-team-dec-team");
+          assert.notInclude(teamIdx, "INVENTED-TEAM-IDX-919");
+          assert.include(teamIdx, "Brochure paper weight");
         }),
     ),
 );

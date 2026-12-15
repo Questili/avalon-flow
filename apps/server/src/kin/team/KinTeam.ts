@@ -44,7 +44,7 @@ import { finishPersonJoin, onPersonJoined } from "../lead/ChatSharing.ts";
 import { kinStopRule } from "../lead/groupStop.ts";
 import { KinStop, type KinStopChatEnd } from "../lead/KinStop.ts";
 import {
-  messageOutsideStamp,
+  discussionOutsideStamp,
   outsideStamp,
   stampEvent,
   storedStamp,
@@ -549,9 +549,9 @@ const make = Effect.gen(function* () {
       const last = yield* latest(orgId, next);
       if (last !== undefined) {
         const outsideSource =
+          (yield* discussionOutsideStamp(orgId, row.discussionId).pipe(access)) ??
           changes.outside ??
-          (row.turn === null ? undefined : yield* turnStamp(orgId, row.turn)) ??
-          (yield* messageOutsideStamp(orgId, last.messageId).pipe(access));
+          (row.turn === null ? undefined : yield* turnStamp(orgId, row.turn));
         const decision = discussionDecision({
           orgId,
           discussionId: row.discussionId,
@@ -1106,7 +1106,10 @@ const make = Effect.gen(function* () {
         });
         const now = yield* Clock.currentTimeMillis;
         const next = Turns.afterSay(row.d, said, yield* agentWorkLimits);
-        const outside = yield* outsideStamp(ctx).pipe(access);
+        const outside =
+          (yield* outsideStamp(ctx).pipe(access)) ??
+          (row.turn === null ? undefined : yield* turnStamp(ctx.orgId, row.turn)) ??
+          (yield* discussionOutsideStamp(ctx.orgId, row.discussionId).pipe(access));
         yield* settle(ctx.orgId, row, next, {
           said: true,
           lastAt: now,
