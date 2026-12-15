@@ -14,7 +14,7 @@
         "X-Content-Type-Options": "nosniff",
         "X-Frame-Options": "DENY",
         "X-Robots-Tag": "noindex",
-        "Content-Security-Policy": "default-src 'none'; script-src 'sha256-AZZPsFvG/mLgURqZDG4lfU13bu40GAbpCEm2ZCJjFX4='; style-src 'sha256-VYVMGk+lSYHyTajxbCEKOByxrtbFfpgCvO8j+ztVD5s='; base-uri 'none'; form-action 'none'; frame-ancestors 'none'"
+        "Content-Security-Policy": "default-src 'none'; script-src 'sha256-gYf2YhuBdj6TiKD81hbMdl77AEnPm4HCm7qkH2hxRZw='; style-src 'sha256-ks9Whn+Nb+V6NNCmgEfGFPihWA82bEY7RU6vMbtfIzM='; base-uri 'none'; form-action 'none'; frame-ancestors 'none'"
       }
     },
     { "src": "^/(privacy-policy|terms-of-service)/?$", "dest": "/legal/$1.html" },

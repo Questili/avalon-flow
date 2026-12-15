@@ -33,6 +33,18 @@
         opacity: 1;
         font-weight: 600;
       }
+      input:not([hidden]) {
+        display: block;
+        box-sizing: border-box;
+        width: 100%;
+        margin: 0 0 12px;
+        font: inherit;
+        padding: 8px 10px;
+        border-radius: 8px;
+        border: 1px solid #8886;
+        background: transparent;
+        color: inherit;
+      }
       button,
       a {
         display: inline-block;
@@ -54,6 +66,7 @@
       <p id="detail">This address opens the Avalon Flow phone app.</p>
       <div id="invite" hidden>
         <p id="host"></p>
+        <input id="link" type="text" readonly hidden aria-label="Invite link" />
         <button id="copy" type="button">Copy invite link</button>
         <a id="browser" href="#">Join in the browser</a>
       </div>
@@ -96,10 +109,23 @@
           document.getElementById("host").textContent = "This invite is for " + invite.host;
           document.getElementById("invite").hidden = false;
           document.getElementById("browser").href = invite.href;
+          // Some in-app browsers have no clipboard or refuse it: then the link is shown, selected.
+          var byHand = function () {
+            var field = document.getElementById("link");
+            field.value = link;
+            field.hidden = false;
+            field.focus();
+            field.select();
+            document.getElementById("copy").textContent = "Copy it from here";
+          };
           document.getElementById("copy").onclick = function () {
-            navigator.clipboard.writeText(link).then(function () {
-              document.getElementById("copy").textContent = "Copied";
-            });
+            try {
+              navigator.clipboard.writeText(link).then(function () {
+                document.getElementById("copy").textContent = "Copied";
+              }, byHand);
+            } catch (error) {
+              byHand();
+            }
           };
         }
       })();
